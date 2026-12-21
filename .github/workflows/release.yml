@@ -9,7 +9,8 @@
 #   -> the desktop app symbolon-desktop_linux_amd64 (tools/desktop/Containerfile, OI-160) and the Flatpak bundle
 #      symbolon-desktop.flatpak with the FIDO device broker symbolon-hid.flatpak (packaging/flatpak/build.sh, OI-162,
 #      spec/27), each built on two runners and compared; the
-#      bundle passes the sandbox smoke test (make flatpak-smoke: enrolment, Secret Service, SSH agent)
+#      bundle passes the sandbox smoke test (make flatpak-smoke: enrolment, Secret Service, SSH agent, the path to
+#      the broker, OI-280)
 #   -> distribution packages deb and rpm (scripts/packages.sh with nfpm, OI-76) from exactly these binaries, built
 #      twice and compared; native OpenPGP signatures only with the secret PACKAGE_SIGNING_KEY of environment
 #      release-packages (without it the packages stay unsigned; SHA256SUMS and its signatures cover them either way)
@@ -213,12 +214,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Smoke test of the sandboxed app (OI-162): make flatpak-smoke against the bundle of build a, as the owner runs it
-  # with podman. The test runs as an unprivileged user in the image; for bubblewrap's user namespace and mounts
-  # docker needs its seccomp and AppArmor profiles off and /proc unmasked, and Ubuntu's restriction of unprivileged
-  # user namespaces is lifted on this throwaway runner. The sign job waits for it.
+  # Smoke test of the sandboxed app and its device broker (OI-162, OI-280): make flatpak-smoke against the bundles of
+  # build a, as the owner runs it with podman. The test runs as an unprivileged user in the image; for bubblewrap's
+  # user namespace and mounts docker needs its seccomp and AppArmor profiles off and /proc unmasked, and Ubuntu's
+  # restriction of unprivileged user namespaces is lifted on this throwaway runner. The sign job waits for it.
   flatpak-smoke:
-    name: Flatpak smoke test (enrolment, Secret Service, SSH agent through the sandbox)
+    name: Flatpak smoke test (enrolment, Secret Service, SSH agent, device broker through the sandbox)
     needs: flatpak
     runs-on: ubuntu-24.04
     timeout-minutes: 30

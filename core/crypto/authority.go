@@ -1,11 +1,9 @@
 package crypto
 
 import (
-	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/hpke"
 	"crypto/mldsa"
-	"crypto/mlkem"
 	"fmt"
 )
 
@@ -18,10 +16,9 @@ const (
 	// MinAuthoritySecret is the shortest secret DeriveAuthorityKeys accepts (128 bits).
 	MinAuthoritySecret = 16
 
-	edSeedEnd     = 32  // okm[0:32]: Ed25519 seed
-	mldsaSeedEnd  = 64  // okm[32:64]: ML-DSA-65 seed
-	mlkemSeedEnd  = 128 // okm[64:128]: ML-KEM-768 seed (d ‖ z)
-	x25519SeedEnd = 160 // okm[128:160]: X25519 private key
+	edSeedEnd    = 32  // okm[0:32]: Ed25519 seed
+	mldsaSeedEnd = 64  // okm[32:64]: ML-DSA seed; the rest is the generation's KEM seed (suite.kemKey)
+	mlkemSeedEnd = 128 // generation 1: okm[64:128] ML-KEM-768 seed (d ‖ z), okm[128:160] X25519 private key
 )
 
 // AuthorityKeys holds the private keys of one authority and its public Bundle. It is never printed: String,
@@ -34,49 +31,88 @@ type AuthorityKeys struct {
 	bundle *Bundle
 }
 
-// GenerateAuthorityKeys creates an authority with random keys (devices). The keys are built from a random
-// 160-byte seed in the A9 layout; Seed returns it for encrypted storage.
+// GenerateAuthorityKeys creates a generation-1 authority with random keys (devices). The keys are built from a
+// random 160-byte seed in the A9 layout; Seed returns it for encrypted storage.
 func GenerateAuthorityKeys() *AuthorityKeys {
-	return authorityFromSeed(randomBytes(AuthoritySeedSize))
+	var seed Secret
+	Erase(func() { seed = randomBytes(AuthoritySeedSize) }) // MH-1: the seed is erased when it is freed
+	return authorityFromSeed(gen1, seed)
 }
 
-// DeriveAuthorityKeys derives the authority keys deterministically from a secret (A9):
+// GenerateAuthorityKeysOf creates an authority of generation g with random keys from a random seed of that
+// generation's size (AuthoritySeedSizeOf). A generation this build does not implement is ErrGeneration.
+func GenerateAuthorityKeysOf(g uint64) (*AuthorityKeys, error) {
+	s, err := suiteOf(g)
+	if err != nil {
+		return nil, err
+	}
+	var seed Secret
+	Erase(func() { seed = randomBytes(s.seedSize) }) // MH-1
+	return authorityFromSeed(s, seed), nil
+}
+
+// DeriveAuthorityKeys derives generation-1 authority keys deterministically from a secret (A9):
 // okm = HKDF(ikm = secret, salt = authorityID, info = LABEL("authority-seed"), L = 160).
 // secret must be at least MinAuthoritySecret bytes.
 func DeriveAuthorityKeys(secret Secret, authorityID []byte) (*AuthorityKeys, error) {
+	return DeriveAuthorityKeysOf(Generation, secret, authorityID)
+}
+
+// DeriveAuthorityKeysOf derives the authority keys of generation g from a secret: okm = HKDF(ikm = secret, salt =
+// authorityID, info = LABEL_g("authority-seed"), L = the generation's seed size). The label is the generation's own
+// (GN-7), so one secret gives unrelated keys in two generations. A generation this build does not implement is
+// ErrGeneration, a secret shorter than MinAuthoritySecret ErrKeySize.
+func DeriveAuthorityKeysOf(g uint64, secret Secret, authorityID []byte) (*AuthorityKeys, error) {
+	s, err := suiteOf(g)
+	if err != nil {
+		return nil, err
+	}
 	if len(secret) < MinAuthoritySecret {
 		return nil, ErrKeySize
 	}
-	return authorityFromSeed(hkdfKey(secret, authorityID, Label(labelAuthoritySeed), AuthoritySeedSize)), nil
+	return authorityFromSeed(s, hkdfKey(secret, authorityID, s.label(labelAuthoritySeed), s.seedSize)), nil
 }
 
-// AuthorityKeysFromSeed rebuilds an authority from the 160-byte seed returned by Seed.
+// AuthorityKeysFromSeed rebuilds a generation-1 authority from the 160-byte seed returned by Seed.
 func AuthorityKeysFromSeed(seed Secret) (*AuthorityKeys, error) {
-	if len(seed) != AuthoritySeedSize {
+	return AuthorityKeysFromSeedOf(Generation, seed)
+}
+
+// AuthorityKeysFromSeedOf rebuilds an authority of generation g from the seed returned by Seed. The caller takes g
+// from the bundle the seed must yield (its record in a log) and compares the kids afterwards. A generation this
+// build does not implement is ErrGeneration, a seed of another size than the generation's ErrKeySize.
+func AuthorityKeysFromSeedOf(g uint64, seed Secret) (*AuthorityKeys, error) {
+	s, err := suiteOf(g)
+	if err != nil {
+		return nil, err
+	}
+	if len(seed) != s.seedSize {
 		return nil, ErrKeySize
 	}
-	return authorityFromSeed(clone(seed)), nil
+	return authorityFromSeed(s, clone(seed)), nil
 }
 
-// authorityFromSeed builds all keys from a 160-byte seed that the caller owns.
-func authorityFromSeed(seed Secret) *AuthorityKeys {
-	ed := ed25519.NewKeyFromSeed(seed[:edSeedEnd])
-	ml := must(mldsa.NewPrivateKey(mldsa.MLDSA65(), seed[edSeedEnd:mldsaSeedEnd]))
-	dk := must(mlkem.NewDecapsulationKey768(seed[mldsaSeedEnd:mlkemSeedEnd]))
-	x := must(ecdh.X25519().NewPrivateKey(seed[mlkemSeedEnd:x25519SeedEnd]))
-	kem := must(hpke.NewHybridPrivateKey(dk, x))
-	enc := encodeBundle(ed.Public().(ed25519.PublicKey), ml.PublicKey().Bytes(), kem.PublicKey().Bytes())
-	return &AuthorityKeys{
-		seed:   seed,
-		ed:     ed,
-		ml:     ml,
-		kem:    kem,
-		bundle: must(ParseBundle(enc)),
-	}
+// authorityFromSeed builds all keys of generation s from a seed of s.seedSize bytes that the caller owns.
+// The private keys are expanded inside Erase (MH-1): the expansion's temporaries are erased at once, and the
+// expanded keys, allocated there, are erased when the AuthorityKeys are freed. The public bundle is parsed outside.
+func authorityFromSeed(s *suite, seed Secret) *AuthorityKeys {
+	k := &AuthorityKeys{seed: seed}
+	var enc []byte
+	Erase(func() {
+		k.ed = ed25519.NewKeyFromSeed(seed[:edSeedEnd])
+		k.ml = must(mldsa.NewPrivateKey(s.mldsa, seed[edSeedEnd:mldsaSeedEnd]))
+		k.kem = s.kemKey(seed[mldsaSeedEnd:])
+		enc = encodeBundle(s.g, k.ed.Public().(ed25519.PublicKey), k.ml.PublicKey().Bytes(), k.kem.PublicKey().Bytes())
+	})
+	k.bundle = must(ParseBundle(enc))
+	return k
 }
 
-// Seed returns a copy of the 160-byte seed. Store it only encrypted (Wrap).
+// Seed returns a copy of the seed (160 bytes in generation 1). Store it only encrypted (Wrap).
 func (k *AuthorityKeys) Seed() Secret { return clone(k.seed) }
+
+// Generation returns the generation of the authority's keys (GN-1).
+func (k *AuthorityKeys) Generation() uint64 { return k.bundle.Generation() }
 
 // Bundle returns the public key bundle.
 func (k *AuthorityKeys) Bundle() *Bundle { return k.bundle }
@@ -92,3 +128,21 @@ func (AuthorityKeys) GoString() string { return Redacted }
 
 // Format writes Redacted for every verb.
 func (AuthorityKeys) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(Redacted)) }
+
+// WrapAuthority wraps the seed of keys under kek (Wrap with label and ad) in the generation of the keys, so that the
+// wrap names the generation of the seed inside it (GN-1, 28 CM-19): the reader rebuilds the keys with
+// UnwrapAuthority without knowing their generation beforehand (a device before its sign-in).
+func WrapAuthority(kek Secret, label string, ad []byte, keys *AuthorityKeys) ([]byte, error) {
+	return WrapOf(keys.Generation(), kek, label, ad, keys.seed)
+}
+
+// UnwrapAuthority reverses WrapAuthority: it unwraps the seed and rebuilds the keys in the generation the wrap names.
+// A seed of another size than that generation's is ErrKeySize; every other failure is Unwrap's.
+func UnwrapAuthority(kek Secret, label string, ad, wrapped []byte) (*AuthorityKeys, error) {
+	seed, err := Unwrap(kek, label, ad, wrapped)
+	if err != nil {
+		return nil, err
+	}
+	defer seed.Wipe()
+	return AuthorityKeysFromSeedOf(uint64(wrapped[0]), seed) // a wrap that opened has its generation byte
+}

@@ -151,6 +151,7 @@ func TestTransparencyStorageFailures(t *testing.T) {
 	alice := e.signUp("alice")
 	anon := e.anonymous()
 	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
+	var tick uint64
 	calls := map[string]func() error{
 		"head": func() error {
 			_, err := anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))
@@ -161,8 +162,9 @@ func TestTransparencyStorageFailures(t *testing.T) {
 			return err
 		},
 		"cosign": func() error {
+			tick++ // every co-signature is newer than the last
 			_, err := anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
-				Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), uint64(time.Now().UnixNano()))}))
+				Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), tick)}))
 			return err
 		},
 		"leaves": func() error {
@@ -197,4 +199,41 @@ func TestTransparencyStorageFailures(t *testing.T) {
 	// A frontier that does not match the size (a corrupt tree).
 	e.exec("update app.tlog_tree set frontier = '{}'")
 	expect(t, "corrupt frontier", calls["head"](), connect.CodeInternal)
+}
+
+// TestRule_TL15_CosigAhead: the server refuses a co-signature whose time lies more than 600 seconds after its clock
+// as invalid input, also at 2^63 and above (no overflow into a negative time and no internal error), and keeps one
+// exactly 600 seconds ahead; an earlier one of the same size does not replace it.
+func TestRule_TL15_CosigAhead(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	anon := e.anonymous()
+	e.signUp("alice")
+	now := time.Now()
+	e.now = func() time.Time { return now }
+	clock := uint64(now.Unix())
+	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
+	for name, at := range map[string]uint64{
+		"601 seconds ahead": clock + tlog.MaxAhead + 1,
+		"a year ahead":      clock + 365*86400,
+		"2^63":              1 << 63,
+		"the largest time":  ^uint64(0),
+	} {
+		_, err := anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
+			Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), at)}))
+		expect(t, name, err, connect.CodeInvalidArgument)
+	}
+	if n := len(must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg.GetCosignatures()); n != 0 {
+		t.Fatalf("%d co-signatures kept", n)
+	}
+	for _, tc := range []struct {
+		at     uint64
+		stored bool
+	}{{clock + tlog.MaxAhead, true}, {clock, false}} {
+		res := must(anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
+			Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), tc.at)})))
+		if res.Msg.GetStored() != tc.stored {
+			t.Fatalf("time %d: stored %v", tc.at, res.Msg.GetStored())
+		}
+	}
 }

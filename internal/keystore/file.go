@@ -25,13 +25,13 @@ func (f File) name(id string) string { return "platform-secret-" + id }
 
 // Create writes a new secret atomically (sync.FileStore: temporary file, sync, rename, mode 0600).
 func (f File) Create(_ context.Context, id string) (crypto.Secret, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	s := newSecret()
+	s := NewSecret()
 	if err := (sync.FileStore{Dir: f.Dir}).Save(f.name(id), s); err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (f File) Create(_ context.Context, id string) (crypto.Secret, error) {
 
 // Load reads the secret of id.
 func (f File) Load(_ context.Context, id string) (crypto.Secret, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return nil, err
 	}
 	b, err := (sync.FileStore{Dir: f.Dir}).Load(f.name(id))
@@ -58,7 +58,7 @@ func (f File) Load(_ context.Context, id string) (crypto.Secret, error) {
 
 // Delete removes the file of id.
 func (f File) Delete(_ context.Context, id string) error {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return err
 	}
 	err := os.Remove(filepath.Join(f.Dir, f.name(id)))

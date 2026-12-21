@@ -471,10 +471,19 @@ func TestPairingAndConfirmation(t *testing.T) {
 	bob := e.signUp("bob")
 	anon := e.anonymous()
 
+	openWindow := func(c *client) {
+		t.Helper()
+		must(c.pairing.OpenPairingWindow(ctx, req(&symbolonv1.OpenPairingWindowRequest{})))
+	}
 	pid := randBytes(16)
+	_, err := anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: pid, AccountId: alice.account[:], Request: []byte("U")}))
+	expect(t, "pairing without a window (PR-11)", err, connect.CodePermissionDenied)
+	_, err = anon.pairing.OpenPairingWindow(ctx, req(&symbolonv1.OpenPairingWindowRequest{}))
+	expect(t, "window without a session", err, connect.CodeUnauthenticated)
+	openWindow(alice)
 	created := must(anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: pid, AccountId: alice.account[:], Request: []byte("U")})))
 	poll := created.Msg.GetPollToken()
-	_, err := anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: pid, AccountId: alice.account[:], Request: []byte("U2")}))
+	_, err = anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: pid, AccountId: alice.account[:], Request: []byte("U2")}))
 	expect(t, "second U for the same pid", err, connect.CodeAlreadyExists)
 	_, err = anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16), AccountId: randBytes(16), Request: []byte("U")}))
 	expect(t, "unknown account", err, connect.CodeNotFound)
@@ -503,14 +512,23 @@ func TestPairingAndConfirmation(t *testing.T) {
 	_, err = anon.pairing.TakePairingResponse(ctx, req(&symbolonv1.TakePairingResponseRequest{PairingId: pid, PollToken: poll}))
 	expect(t, "take after delete", err, connect.CodeNotFound)
 
-	t.Run("open pairings per account are bounded", func(t *testing.T) {
+	_, err = anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16), AccountId: alice.account[:], Request: []byte("U")}))
+	expect(t, "the completed pairing closed the window", err, connect.CodePermissionDenied)
+
+	t.Run("pairings per window are bounded", func(t *testing.T) {
+		openWindow(bob)
 		var err error
 		for range 9 {
 			_, err = anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16), AccountId: bob.account[:], Request: []byte("U")}))
 		}
-		expect(t, "ninth open pairing", err, connect.CodeResourceExhausted)
+		expect(t, "ninth pairing of the window", err, connect.CodeResourceExhausted)
+		// OI-39: the occupied places do not block bob's real pairing; a new window starts from zero.
+		openWindow(bob)
+		_, err = anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16), AccountId: bob.account[:], Request: []byte("U")}))
+		expect(t, "pairing in a new window", err, 0)
 	})
 	t.Run("expired pairings are gone", func(t *testing.T) {
+		openWindow(alice)
 		id := randBytes(16)
 		c := must(anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: id, AccountId: alice.account[:], Request: []byte("U")})))
 		if _, err := e.db.Admin.Exec(ctx, "update app.pairing_sessions set expires_at = now() - interval '1 second' where id = $1", id); err != nil {

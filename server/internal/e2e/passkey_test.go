@@ -76,8 +76,11 @@ func TestSecurityKeyEndToEnd(t *testing.T) {
 	if _, _, err := login.Finish(ctx, bad); !errors.Is(err, client.ErrUnauthenticated) {
 		t.Fatalf("tampered assertion: %v", err)
 	}
-	if _, _, err := login.Finish(ctx, as.Response); err == nil {
-		t.Fatal("a ceremony was accepted twice")
+	// SV-2a: a refused attempt does not use the challenge up; the accepted one does.
+	_, _, err = login.Finish(ctx, as.Response)
+	ok(t, err)
+	if _, _, err := login.Finish(ctx, as.Response); !errors.Is(err, client.ErrUnauthenticated) {
+		t.Fatalf("a ceremony was accepted twice: %v", err)
 	}
 
 	// Sign-in and unlock on a fresh device (SK-7).

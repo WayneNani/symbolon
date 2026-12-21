@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -213,6 +214,61 @@ func TestTransparencyBackfill(t *testing.T) {
 		want := leafHash(accounts[i], 0, entries[i])
 		if string(got[i]) != string(want[:]) {
 			t.Fatalf("leaf %d", i)
+		}
+	}
+}
+
+// TestRule_TL15_MigrationDeletesAhead: migration 00031 deletes the co-signatures stored before TL-15 whose witness
+// time lies more than 600 seconds after the time they were stored; one exactly 600 seconds ahead and older ones stay.
+func TestRule_TL15_MigrationDeletesAhead(t *testing.T) {
+	ownerURL := testdb.Empty(t, true)
+	ctx := context.Background()
+	cfg, err := pgx.ParseConfig(ownerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := stdlib.OpenDB(*cfg)
+	t.Cleanup(func() { _ = db.Close() })
+	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 30); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(ctx, ownerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	const stored = 1_800_000_000
+	kept := map[byte]bool{}
+	for i, ahead := range []int64{-86400, 0, 600, 601, 86400 * 365} {
+		kid := bytes.Repeat([]byte{byte(i + 1)}, 32)
+		if _, err := conn.Exec(ctx, `insert into app.tlog_cosignatures (witness_kid, size, root, witness_time, cosig, updated_at)
+		                             values ($1, 1, $2, $3, '\x01', to_timestamp($4))`, kid, rnd(32), stored+ahead, stored); err != nil {
+			t.Fatal(err)
+		}
+		kept[byte(i+1)] = ahead <= 600
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := conn.Query(ctx, "select witness_kid from app.tlog_cosignatures")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := map[byte]bool{}
+	for _, k := range got {
+		left[k[0]] = true
+	}
+	for k, want := range kept {
+		if left[k] != want {
+			t.Fatalf("co-signature %d: kept %v, want %v", k, left[k], want)
 		}
 	}
 }

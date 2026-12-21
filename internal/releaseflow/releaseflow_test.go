@@ -1285,6 +1285,7 @@ func TestChecksLater(t *testing.T) {
 // TestHybridRelease: under a hybrid root the flow adds SHA256SUMS.sigs (the SSHSIG of SHA256SUMS.sig and the SLH-DSA
 // half, one more touch) before publishing and signs the targets with -pq.
 func TestHybridRelease(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := newWorld(t)
 	w.setHybrid()
 	cfg, out := w.config()
@@ -1304,6 +1305,7 @@ var errBoom = errors.New("boom")
 
 // TestHybridDraft: SHA256SUMS.sig and SHA256SUMS.sigs on the draft or in the assets from an earlier run.
 func TestHybridDraft(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	for name, tc := range map[string]struct {
 		draftSig, draftSigs, localSigs bool
 		sigsOK, pqSignOK, fail         bool
@@ -1366,6 +1368,7 @@ func TestHybridDraft(t *testing.T) {
 }
 
 func TestHybridRootFile(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	dir := t.TempDir()
 	if hybridRoot(dir) != nil || hybridRoot(filepath.Join(dir, "none")) != nil {
 		t.Fatal("no root")

@@ -24,10 +24,10 @@ const ErrJSON Error = "oidc: not strict JSON"
 // the rule for the member's value and everything in it (nil: any names). Elements of an array get the array's rule.
 type NameRule func(name string) (ok bool, below NameRule)
 
-// CheckJSON walks a JSON document and rejects duplicate member names (exact, and equal under case folding, because
-// encoding/json matches names case-insensitively), nesting deeper than 16 levels, trailing data and member names
-// the rule refuses (nil: no rule). The JSON readers of internal/broker (22 §4, its policy and requests) use it too,
-// so that both verifiers share one strict reader (OI-254).
+// CheckJSON walks a JSON document and rejects duplicate member names (exact, and equal under the case folding of
+// encoding/json, which matches names case-insensitively), nesting deeper than 16 levels, trailing data and member
+// names the rule refuses (nil: no rule). The JSON readers of internal/broker (22 §4, its policy and requests) use it
+// too, so that both verifiers share one strict reader (OI-254).
 func CheckJSON(b []byte, rule NameRule) error {
 	d := json.NewDecoder(bytes.NewReader(b))
 	if err := walk(d, 0, rule); err != nil {
@@ -66,7 +66,7 @@ func walkObject(d *json.Decoder, depth int, rule NameRule) error {
 	for d.More() {
 		t, _ := d.Token() // inside an object the decoder yields a string key; More excluded the end
 		k, _ := t.(string)
-		f := strings.ToLower(k)
+		f := strings.ToUpper(strings.ToLower(k)) // the folding of encoding/json: ſ is S, ı is I
 		if seen[f] {
 			return ErrJSON
 		}

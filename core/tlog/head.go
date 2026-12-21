@@ -85,6 +85,10 @@ func (c Cosig) Verify(h Head) (crypto.Kid, error) {
 	return b.Kid(), nil
 }
 
+// Ahead reports whether a co-signature's time lies more than MaxAhead after now, the verifier's clock in seconds
+// since 1970 (TL-15): such a co-signature is refused. now is a clock reading, so now+MaxAhead does not overflow.
+func Ahead(time, now uint64) bool { return time > now+MaxAhead }
+
 // WitnessState is the only state of a witness (WI-1): the origin it watches and the newest head it co-signed.
 type WitnessState struct {
 	V      uint64 `cbor:"v"`

@@ -2,6 +2,7 @@ package sync_test
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -43,15 +44,35 @@ func TestPairing(t *testing.T) {
 		t.Fatal("invalid code accepted")
 	}
 	want(t, x.e.ApprovePairing(w.ctx, x.d, "not a code", yes), crypto.ErrCodeFormat)
+	// Without a pairing window the server refuses the request (05 PR-11): ErrNoPairingWindow, which is also
+	// ErrForbidden. Other refusals pass unchanged.
+	n, err := account.StartPairing(acct, opts("tablet"))
+	ok(t, err)
+	_, err = sync.StartPairing(w.ctx, tr, n, acct)
+	want(t, err, sync.ErrNoPairingWindow)
+	want(t, err, sync.ErrForbidden)
+	_, err = sync.StartPairing(w.ctx, &faulty{Transport: tr, hook: failOn("CreatePairing")}, n, acct)
+	want(t, err, errBoom)
+	if errors.Is(err, sync.ErrNoPairingWindow) {
+		t.Fatal("another refusal reported as a missing pairing window")
+	}
+	// A window that the server does not open is reported, and nothing is opened.
+	x.withFaults(failOn("OpenPairingWindow"))
+	want(t, x.e.OpenPairingWindow(w.ctx), errBoom)
+	_, err = sync.StartPairing(w.ctx, tr, n, acct)
+	want(t, err, sync.ErrNoPairingWindow)
+	x.withFaults(nil)
 	start := func() (*account.NewDevice, []byte) {
+		ok(t, x.e.OpenPairingWindow(w.ctx)) // "add device" on x first
 		n, err := account.StartPairing(acct, opts("tablet"))
 		ok(t, err)
 		poll, err := sync.StartPairing(w.ctx, tr, n, acct)
 		ok(t, err)
 		return n, poll
 	}
+	ok(t, x.e.OpenPairingWindow(w.ctx))
 	// Unknown pairing id.
-	n, err := account.StartPairing(acct, opts("tablet"))
+	n, err = account.StartPairing(acct, opts("tablet"))
 	ok(t, err)
 	want(t, x.e.ApprovePairing(w.ctx, x.d, n.Code(), yes), sync.ErrNotFound)
 	// An undecodable or forged request.
@@ -113,6 +134,7 @@ func TestPairingInTwoSteps(t *testing.T) {
 	x := w.create("laptop")
 	acct := x.d.Log().Account()
 	tr := w.srv.Session(acct)
+	ok(t, x.e.OpenPairingWindow(w.ctx))
 	n, err := account.StartPairing(acct, opts("tablet"))
 	ok(t, err)
 	poll, err := sync.StartPairing(w.ctx, tr, n, acct)
@@ -148,7 +170,7 @@ func unlock(t testing.TB, x *dev) *dev {
 	out, err := x.d.AddPasskey(prf, id, []byte("cred-"+id.String()), true, "key")
 	ok(t, err)
 	ok(t, x.e.Publish(w.ctx, out))
-	keys, err := crypto.DeriveAuthorityKeys(prf, id[:])
+	keys, err := crypto.DeriveAuthorityKeysOf(testGen(), prf, id[:])
 	ok(t, err)
 	kid := keys.Kid()
 	got, err := x.tr.GetEnvelopes(w.ctx, kid[:], 0)

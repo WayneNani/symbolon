@@ -133,7 +133,7 @@ func (s *session) overview() Overview {
 		o.Vaults = append(o.Vaults, VaultSummary{ID: v.id.String(), Name: v.name, Section: v.section,
 			Color: accentColors[i%len(accentColors)], ItemCount: counts[v.id], Writable: v.writable})
 	}
-	o.SecurityAttention = s.report.Count(func(f *health.Finding) bool { return f.Problem() })
+	o.SecurityAttention = s.healthReport().Count(func(f *health.Finding) bool { return f.Problem() })
 	alerts := s.alertList()
 	o.Alerts = len(alerts)
 	if len(alerts) > 0 {
@@ -268,6 +268,7 @@ func (s *session) badges(e *entry) []string {
 	if s.vaultOf(e).shared {
 		b = append(b, "shared")
 	}
+	s.healthReport()
 	f, ok := s.findings[e.key]
 	if !ok {
 		return b

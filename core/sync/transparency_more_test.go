@@ -391,8 +391,9 @@ func TestTransparencyRecentEdges(t *testing.T) {
 	a.mustSync()
 	h, err := w.srv.Session(acct(a)).GetTreeHead(w.ctx)
 	ok(t, err)
-	// The witness's clock runs ahead: its co-signature is verified now and then not again for a day.
-	ahead := tlog.Cosign(k, tlog.NewHead(origin, h.Size, h.Root), w.clock+3*sync.StaleAfter)
+	// The witness's clock runs ahead within the tolerance (TL-15): its co-signature is verified now and then not again
+	// for a day.
+	ahead := tlog.Cosign(k, tlog.NewHead(origin, h.Size, h.Root), w.clock+tlog.MaxAhead)
 	tt.head = func(x tlog.Served) tlog.Served {
 		x.Cosigs = []tlog.ServedCosig{{Size: h.Size, Root: h.Root, Cosig: ahead.Encode()}}
 		return x

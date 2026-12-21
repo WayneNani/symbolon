@@ -103,7 +103,11 @@ var invariants = []struct{ name, sql string }{
 		          -- access-request gate of 00027 included), the ungated membership reads of the exemptions, the
 		          -- mirror, link, login and subject writes with their own checks
 		          'idp_open', 'vault_idp_open', 'vault_idp_gated', 'org_member_role', 'vault_idp_org', 'vault_idp_member',
-		          'set_org_idp', 'clear_org_idp', 'link_vault_org', 'put_idp_login', 'reset_idp_subject'])
+		          'set_org_idp', 'clear_org_idp', 'link_vault_org', 'put_idp_login', 'reset_idp_subject',
+		          -- pairing windows and stateless challenges (spec/05 PR-11, SV-2a): the window of the session's own
+		          -- account, its close when a pairing completes (the runtime role may not delete), the challenge keys
+		          -- (sensitive column) and the single-use record of accepted challenges
+		          'open_pairing_window', 'close_pairing_window', 'challenge_keys', 'use_challenge'])
 		        -- one name, one function: an overload could hide a second, unreviewed body
 		        or (select count(*) from pg_proc o where o.pronamespace = p.pronamespace and o.proname = p.proname) > 1
 		        or not exists (select 1 from unnest(p.proconfig) c where c like 'search_path=%'))`},
@@ -125,9 +129,11 @@ var invariants = []struct{ name, sql string }{
 		   -- fetch_attachment_chunk; a row trigger would jsonb-encode 1 MiB per chunk); push_delivery (delivery
 		   -- bookkeeping of a push subscription: no content, changes on every write and ping; the subscription
 		   -- itself is audited); tlog_leaves and tlog_tree (spec/20: append-only derivations of the audited
-		   -- account-log entries, written only by their trigger)
+		   -- account-log entries, written only by their trigger); used_challenges (spec/05 SV-2a: one tag per
+		   -- accepted sign-in for minutes, no state: the resulting session is audited)
 		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'proof_nonces', 'audit_log',
-		                               'access_log', 'attachment_chunks', 'push_delivery', 'tlog_leaves', 'tlog_tree'])
+		                               'access_log', 'attachment_chunks', 'push_delivery', 'tlog_leaves', 'tlog_tree',
+		                               'used_challenges'])
 		   -- enabled row triggers calling app.audit() that together cover insert (4), delete (8), update (16)
 		   and coalesce((select bit_or(t.tgtype & 28) from pg_trigger t
 		                  where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled in ('O', 'A')
@@ -155,10 +161,11 @@ var invariants = []struct{ name, sql string }{
 		select n.nspname from pg_namespace n join pg_roles r on r.oid = n.nspowner where r.rolname = 'app_rw'
 		union all
 		select p.proname from pg_proc p join pg_roles r on r.oid = p.proowner where r.rolname = 'app_rw'`},
-	{"runtime role cannot touch the audit and access logs, retention, membership history, former co-members, vault history, invites, challenges, recovery fetches, nonces or push delivery directly", `
+	{"runtime role cannot touch the audit and access logs, retention, membership history, former co-members, vault history, invites, challenges and their keys, recovery fetches, nonces, pairing windows or push delivery directly", `
 		select t from unnest(array['app.audit_log', 'app.invites', 'app.auth_challenges', 'app.recovery_fetches',
 		                           'app.proof_nonces', 'app.access_log', 'app.retention', 'app.past_members',
-		                           'app.former_peers', 'app.former_vault_members', 'app.push_delivery']) t
+		                           'app.former_peers', 'app.former_vault_members', 'app.push_delivery',
+		                           'app.challenge_keys', 'app.used_challenges', 'app.pairing_windows']) t
 		 where has_table_privilege('app_rw', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
 		    or has_any_column_privilege('app_rw', t, 'SELECT,INSERT,UPDATE')`},
 	{"runtime role never deletes or truncates", `

@@ -108,7 +108,8 @@ func (c *Session) GetConsistencyProof(_ context.Context, from, to uint64) ([]tlo
 }
 
 // AddCosignature stores a witness co-signature (TL-14): the witness must be allowed, the signature must verify over
-// the origin, size and root, the root must be the tree's at that size; an older one than the stored is ignored.
+// the origin, size and root, the root must be the tree's at that size, its time at most tlog.MaxAhead after the
+// server's clock (TL-15); an older one than the stored is ignored.
 func (c *Session) AddCosignature(_ context.Context, in tlog.ServedCosig) (bool, error) {
 	defer c.lock()()
 	hs := c.visibleTree()
@@ -130,6 +131,9 @@ func (c *Session) AddCosignature(_ context.Context, in tlog.ServedCosig) (bool, 
 		return false, sync.ErrInvalid
 	}
 	if !c.s.allowed(kid) {
+		return false, sync.ErrInvalid
+	}
+	if tlog.Ahead(d.Time, c.s.now()) {
 		return false, sync.ErrInvalid
 	}
 	old, ok := c.s.cosigs[kid]

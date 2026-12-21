@@ -38,6 +38,8 @@ EXPLAINED = {
     "map-key-type": "the decoded key has no hashable Go type (integer below -2^63, array, map); the input is "
     "rejected rather than mis-decoded",
     "too-large": "inputs above cbor.MaxInput (16 MiB) are rejected",
+    "type": "floats, map keys that are not text and simple values other than false, true and null are rejected at "
+    "every depth (01 EN-1, EN-2, EN-3)",
 }
 
 

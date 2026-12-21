@@ -28,15 +28,30 @@ type cborInner struct {
 	Long string `cbor:"long,omitempty"`
 }
 
+// cborClass returns the error class of a decoding error: "not-canonical" or "malformed".
+func cborClass(err error) string {
+	if errors.Is(err, cbor.ErrNotCanonical) {
+		return "not-canonical"
+	}
+	return "malformed"
+}
+
+// cborCheckAny decodes b without a schema (target any, as for a log body or an unknown policy value) and returns
+// the error class of a rejection, "" if b is accepted.
+func cborCheckAny(b []byte) string {
+	var v any
+	if err := cbor.Unmarshal(b, &v); err != nil {
+		return cborClass(err)
+	}
+	return ""
+}
+
 // cborCheck decodes b into the schema the way a verifier of a signed structure does (01 EN-1…EN-4) and returns the
 // error class of a rejection: "not-canonical", "malformed" or "not-nfc"; "" if b is accepted.
 func cborCheck(b []byte) string {
 	var s cborSample
 	if err := cbor.Unmarshal(b, &s); err != nil {
-		if errors.Is(err, cbor.ErrNotCanonical) {
-			return "not-canonical"
-		}
-		return "malformed"
+		return cborClass(err)
 	}
 	texts := []string{s.T}
 	if s.M != nil {
@@ -65,7 +80,10 @@ func genCBOR() (*File, error) {
 			"rejected). diag is the RFC 8949 §8 diagnostic notation, informational. A valid document decodes and " +
 			"re-encodes to the same bytes; encoders produce exactly these bytes for the value. error: not-canonical " +
 			"(decodes, but is not its own canonical encoding), malformed (does not decode into the schema), not-nfc " +
-			"(a text value is not in Unicode NFC, EN-4; checked after decoding)."}
+			"(a text value is not in Unicode NFC, EN-4; checked after decoding). Vectors with target \"any\" are " +
+			"decoded without a schema (a log body, an unknown policy value, an embedded raw value): EN-1 and EN-2 hold " +
+			"there too (no floats, text map keys only, no simple values but false, true and null, canonical and " +
+			"without duplicate keys at every depth)."}
 	long24 := "abcdefghijklmnopqrstuvwx"
 	pos := []struct {
 		name string
@@ -126,6 +144,39 @@ func genCBOR() (*File, error) {
 		}
 		f.Vectors = append(f.Vectors, Vector{Name: n.name, Input: map[string]string{"cbor": h(b), "diag": n.diag},
 			Valid: false, Error: c, Rule: n.rule})
+	}
+	return genCBORAny(f)
+}
+
+// genCBORAny adds the vectors of documents decoded without a schema (review note R1-3/R1-4 of 2026-12-21).
+func genCBORAny(f *File) (*File, error) {
+	in := func(b []byte, d string) map[string]string {
+		return map[string]string{"cbor": h(b), "diag": d, "target": "any"}
+	}
+	ok := mustCBOR(map[string]any{"x": []any{map[string]any{"a": uint64(1), "bb": int64(-1)}, []byte{0}, "t", true, nil}})
+	if c := cborCheckAny(ok); c != "" {
+		return nil, fmt.Errorf("positive case rejected: %s", c)
+	}
+	f.Vectors = append(f.Vectors, Vector{Name: "any: nested values", Valid: true,
+		Input: in(ok, `{"x": [{"a": 1, "bb": -1}, h'00', "t", true, null]}`)})
+	neg := []struct{ name, rule, hex, diag string }{
+		{"any: float", "EN-1", "f93e00", `1.5`},
+		{"any: float nested in a map", "EN-1", "a16178f93e00", `{"x": 1.5}`},
+		{"any: map key not text", "EN-2", "a10102", `{1: 2}`},
+		{"any: byte-string map key", "EN-2", "a1410101", `{h'01': 1}`},
+		{"any: simple value", "EN-3", "a16178e0", `{"x": simple(0)}`},
+		{"any: undefined", "EN-3", "a16178f7", `{"x": undefined}`},
+		{"any: duplicate key nested", "EN-1", "a16178a2616101616102", `{"x": {"a": 1, "a": 2}}`},
+		{"any: keys out of order nested", "EN-1", "a16178a2616201616102", `{"x": {"b": 1, "a": 2}}`},
+		{"any: integer not in shortest form nested", "EN-1", "a161788118" + "05", `{"x": [5_0]}`},
+	}
+	for _, n := range neg {
+		b := unhexMust(n.hex)
+		c := cborCheckAny(b)
+		if c == "" {
+			return nil, fmt.Errorf("negative case %q was accepted", n.name)
+		}
+		f.Vectors = append(f.Vectors, Vector{Name: n.name, Input: in(b, n.diag), Valid: false, Error: c, Rule: n.rule})
 	}
 	return f, nil
 }

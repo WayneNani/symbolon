@@ -43,7 +43,10 @@ const (
 	// nothing was decided. Only the mobile surface returns it (Mobile.DecideAgent): its screen shows the request
 	// anew, while the desktop dialog simply shows what the next poll finds (CodeIntegrity there).
 	CodeChanged Code = "changed"
-	CodeUnknown Code = "unknown"
+	// CodeNoPairingWindow: the server refused the new device's pairing request because no device of the account
+	// opened a pairing window (05 PR-11): start "add device" on an existing device first.
+	CodeNoPairingWindow Code = "no-pairing-window"
+	CodeUnknown         Code = "unknown"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -87,6 +90,7 @@ var codeMap = []struct {
 	{client.ErrUnavailable, CodeUnavailable},
 	{client.ErrUnauthenticated, CodeUnlockFailed},
 	{sync.ErrRateLimited, CodeQuota},
+	{sync.ErrNoPairingWindow, CodeNoPairingWindow}, // before ErrForbidden, which it matches
 	{sync.ErrStale, CodeInvalid},
 	{sync.ErrExpired, CodeInvalid},
 	{logs.ErrUnsupportedPolicy, CodeInvalid},

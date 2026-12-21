@@ -22,11 +22,13 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/broker"
 	"github.com/WayneNani/symbolon/internal/broker/pgroles"
 )
 
 func main() {
+	agentsock.HardenOrWarn(os.Stderr, "symbolon-broker") // 09 SA-21: the machine's keys and the issued credentials
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := broker.Main(ctx, os.Args[1:], env())
 	stop()

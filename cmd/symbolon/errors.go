@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tuf"
 	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/internal/keystore/tpmstore"
 	"github.com/WayneNani/symbolon/internal/update"
 )
 
@@ -20,9 +21,12 @@ var hints = []struct {
 	err  error
 	hint string
 }{
-	{sync.ErrRollback, "SECURITY: the server presented an older state than this device already saw (rollback)"},
+	{sync.ErrRollback, "SECURITY: the server presented an older state than this device already saw (rollback); if " +
+		"its operator announced a restore from a backup, 'symbolon reupload' uploads this device's newer entries again"},
 	{sync.ErrFork, "SECURITY: the server presented a state that diverges from what this device saw (fork)"},
 	{sync.ErrMissing, "the server withholds data that the accepted state requires"},
+	{sync.ErrGap, "this device no longer holds the entries between the server's state and its own; a device with a " +
+		"longer copy (or an admin of the org or vault) can re-upload them"},
 	{sync.ErrPeerLog, "the server does not deliver the account log of another account (deleted, or withheld); " +
 		"nothing it signed was accepted"},
 	{crypto.ErrKeyChanged, "SECURITY: a pinned account presents a different key"},
@@ -39,8 +43,21 @@ var hints = []struct {
 	{keystore.ErrCancelled, "the keyring's prompt was dismissed; nothing was changed"},
 	{keystore.ErrUnavailable, "no Secret Service on the session bus (a device created with --key-store file keeps " +
 		"its key in a file instead)"},
-	{keystore.ErrNotFound, "the device key is missing from the Secret Service (its collection or item was " +
-		"deleted): this device cannot be opened any more; pair or recover it again"},
+	{keystore.ErrNotFound, "the device key is missing from its key store (the Secret Service's collection or item, " +
+		"or the sealed TPM object tpm-<id> in the data directory, was deleted): this device cannot be opened any " +
+		"more; pair or recover it again"},
+	{tpmstore.ErrNoTPM, "this machine has no TPM 2.0 device (/dev/tpmrm0); choose --key-store secret-service or file"},
+	{tpmstore.ErrTPMAccess, "the TPM device /dev/tpmrm0 belongs to the group tss: add your user to it " +
+		"('sudo usermod -aG tss $USER', then log in again; docs/cli.md)"},
+	{tpmstore.ErrWrongPIN, "wrong TPM PIN: the TPM counts every wrong PIN and locks out after a few"},
+	{tpmstore.ErrLockout, "the TPM locks out PIN attempts after too many wrong PINs: it forgets one failure per " +
+		"lockout interval; the owner of the TPM's lockout authorization can reset it at once (docs/cli.md)"},
+	{tpmstore.ErrTPMChanged, "the TPM was cleared (for example in the firmware setup) or this is another machine: " +
+		"the device key is lost; recover this device with the recovery sheet into a new data directory"},
+	{tpmstore.ErrNoDA, "the TPM would not limit PIN guesses (its lockout interval is 0): set its " +
+		"dictionary-attack parameters or choose another key store (docs/cli.md)"},
+	{tpmstore.ErrOwnerPassword, "the TPM's owner hierarchy has a password, which the CLI does not ask for: choose " +
+		"another key store (docs/cli.md)"},
 	{account.ErrAuthorityLimit, "the account has too many active authorities for a new set of recovery codes; " +
 		"remove unused devices or passkeys first ('symbolon devices rm')"},
 	{sync.ErrDeclined, "cancelled"},

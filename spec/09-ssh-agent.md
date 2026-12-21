@@ -179,7 +179,18 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
 - SA-21 (process hardening, S20): the agent process sets `PR_SET_DUMPABLE` to 0 (Linux: no ptrace by the same user,
   no core dump) and `RLIMIT_CORE` to 0. Unencrypted keys are parsed from the item for each signature and dropped;
   only bcrypt-protected keys stay decrypted in memory while unlocked. Go cannot reliably erase memory; short
-  lifetimes are the best available.
+  lifetimes are the best available, and the signing itself runs inside `crypto.Erase` (01 §14 MH-1).
+  Extended 2026-12-21 to every client program: each program in `cmd/` (the CLI for every command, since most
+  unlock the device, the broker, the Kubernetes provider, the egress proxy, the native-messaging host, the FIDO
+  device broker, the witness and the release tools) and the desktop app harden themselves early in `main`, before
+  they read any secret (`agentsock.HardenOrWarn`, `TestEveryClientHardens`); a failure does not stop the program,
+  except for the agent (above) and `symbolon-tuf` (16 §10.2). The Android app relies on the platform (no ptrace by
+  other apps, `FLAG_SECURE` on every window); the server's programs hold no client secrets. Children inherit
+  `RLIMIT_CORE` 0 (for example the command of `symbolon run`), not the flag. A non-dumpable parent's forked child
+  is not dumpable until it execs, so its uid and gid map could not be written: the import worker (11 IE-2) is
+  started with the parent made dumpable for the moment of the start only (`sandbox.Start`; without that the start
+  fell back to a worker without namespaces). Limit: in that window another process of the user can attach with
+  `ptrace` where Yama allows it (`ptrace_scope` 0); core dumps stay off.
 
 ## 5. Transport (AP 2.11b, 2.12)
 

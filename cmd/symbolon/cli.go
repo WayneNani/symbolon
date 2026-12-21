@@ -23,6 +23,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/keystore/secretbus"
 	"github.com/WayneNani/symbolon/internal/pwned"
+	"github.com/WayneNani/symbolon/internal/tpm2"
 	"github.com/WayneNani/symbolon/internal/update"
 )
 
@@ -65,6 +66,8 @@ type env struct {
 	// secrets connects to the Secret Service on the session bus (--key-store secret-service, OI-38); tests use a
 	// fake service.
 	secrets func() (keystore.SecretAPI, error)
+	// tpm opens the TPM of --key-store tpm2 (07 KS-17; nil: /dev/tpmrm0); tests use swtpm.
+	tpm func() (tpm2.Transport, func() error, error)
 }
 
 func systemEnv() *env {
@@ -163,7 +166,7 @@ type command struct {
 func commands() map[string]command {
 	return map[string]command{
 		"init":           {cmdInit, "create a new account on this device"},
-		"pair":           {cmdPair, "pair this device with an existing one (--accept on the existing device)"},
+		"pair":           {cmdPair, "pair this device with an existing one (run --accept on the existing device first)"},
 		"confirm":        {cmdConfirm, "head confirmation of a device that joined by recovery (--accept, --history)"},
 		"recover":        {cmdRecover, "join this device with a recovery code"},
 		"unlock":         {cmdUnlock, "unlock --key: join this device with a FIDO2 security key (passkey with PRF)"},
@@ -172,6 +175,7 @@ func commands() map[string]command {
 		"recovery-codes": {cmdRecoveryCodes, "recovery-codes new: a new set of recovery codes replaces the active one"},
 		"status":         {cmdStatus, "sync and show the state of this device"},
 		"fork":           {cmdFork, "fork [show | accept | resolve | export]: compare, accept or resolve a forked account log"},
+		"reupload":       {cmdReupload, reuploadUsage},
 		"item":           {cmdItem, "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff"},
 		"trash":          {cmdTrash, "trash list|restore|purge: items moved to the trash (kept 30 days)"},
 		"totp":           {cmdTOTP, "print the current TOTP code of an item"},
@@ -248,7 +252,7 @@ func run(ctx context.Context, args []string, e *env) int {
 func usage(w io.Writer, cmds map[string]command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
-	for _, name := range []string{"init", "pair", "confirm", "recover", "unlock", "passkey", "devices", "recovery-codes", "status", "fork", "item", "trash", "totp",
+	for _, name := range []string{"init", "pair", "confirm", "recover", "unlock", "passkey", "devices", "recovery-codes", "status", "fork", "reupload", "item", "trash", "totp",
 		"vault", "run", "read", "inject", "machine", "broker", "share-link", "request-link", "account", "health", "ssh-key", "ssh-agent",
 		"ssh", "import", "export", "update", "version"} {
 		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)

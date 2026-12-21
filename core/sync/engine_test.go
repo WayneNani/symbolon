@@ -414,7 +414,7 @@ func TestPublishAfterPublish(t *testing.T) {
 	ok(t, err)
 }
 
-// TestPublishInTwoSteps (OI-32): Create and AddRecoveryCodes commit locally, then the genesis output is published
+// TestPublishInTwoSteps (RB-8, OI-32): Create and AddRecoveryCodes commit locally, then the genesis output is published
 // alone and the codes in a second Publish. The engine fetches the account log from the acknowledged prefix, not
 // from the end of the local copy, so the first sync sees the server's genesis instead of an empty log (which RB-2
 // would report as a lost race).

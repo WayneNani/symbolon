@@ -5,20 +5,17 @@
 package sysdep
 
 import (
-	"errors"
 	"io/fs"
 )
 
-var errUnsupported = errors.New("sysdep: not supported on this platform")
-
 // PeerCred is not available.
-func PeerCred(int) (uid, pid int, program string, err error) { return 0, 0, "", errUnsupported }
+func PeerCred(int) (uid, pid int, program string, err error) { return 0, 0, "", ErrUnsupported }
 
 // Harden is not available.
-func Harden() error { return errUnsupported }
+func Harden() error { return ErrUnsupported }
 
 // Hardened is not available.
-func Hardened() (bool, error) { return false, errUnsupported }
+func Hardened() (bool, error) { return false, ErrUnsupported }
 
 // Owner is unknown.
 func Owner(fs.FileInfo) int { return -1 }

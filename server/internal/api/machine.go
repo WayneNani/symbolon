@@ -140,15 +140,15 @@ func machineEnvelopeErr(err error) error {
 	return alreadyExists(err)
 }
 
+// BeginMachineSignIn stores nothing: the challenge is a server token naming account and machine (SV-2a).
 func (m machineServer) BeginMachineSignIn(ctx context.Context, req *connect.Request[symbolonv1.BeginMachineSignInRequest]) (*connect.Response[symbolonv1.BeginMachineSignInResponse], error) {
-	c := store.Challenge{ID: newID(), Kind: "machine", Account: id16(req.Msg.GetAccountId()),
-		AuthorityID: id16(req.Msg.GetMachineId()), Challenge: random(32)}
-	expires, err := m.st.CreateChallenge(ctx, c, challengeTTL)
+	token, c, err := m.sealChallenge(ctx, auth.Challenge{Kind: auth.KindMachine,
+		Account: id16(req.Msg.GetAccountId()), Subject: id16(req.Msg.GetMachineId())})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	return connect.NewResponse(&symbolonv1.BeginMachineSignInResponse{ChallengeId: c.ID[:], Challenge: c.Challenge,
-		ExpiresAt: ts(expires)}), nil
+	return connect.NewResponse(&symbolonv1.BeginMachineSignInResponse{ChallengeId: token, Challenge: c.Tag,
+		ExpiresAt: ts(c.Expires())}), nil
 }
 
 func (m machineServer) FinishMachineSignIn(ctx context.Context, req *connect.Request[symbolonv1.FinishMachineSignInRequest]) (*connect.Response[symbolonv1.FinishMachineSignInResponse], error) {
@@ -156,11 +156,12 @@ func (m machineServer) FinishMachineSignIn(ctx context.Context, req *connect.Req
 	if _, err := crypto.ParseSessionPublicKey(r.GetSessionKey()); err != nil {
 		return nil, invalid("invalid session key")
 	}
-	c, err := m.st.TakeChallenge(ctx, id16(r.GetChallengeId()), "machine")
+	c, err := m.openChallenge(ctx, auth.KindMachine, r.GetChallengeId())
 	if err != nil {
-		return nil, toConnect(ctx, signInErr(err))
+		return nil, toConnect(ctx, err)
 	}
-	stored, err := m.st.SigninMachine(ctx, c.Account, c.AuthorityID)
+	account, machine := store.ID(c.Account), store.ID(c.Subject)
+	stored, err := m.st.SigninMachine(ctx, account, machine)
 	if err != nil {
 		return nil, toConnect(ctx, signInErr(err))
 	}
@@ -168,12 +169,15 @@ func (m machineServer) FinishMachineSignIn(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, toConnect(ctx, err) // stored bundles were validated at registration
 	}
-	msg := auth.SignInMessage(m.origin, c.Account[:], c.AuthorityID[:], c.Challenge, r.GetSessionKey())
+	msg := auth.SignInMessage(m.origin, account[:], machine[:], c.Tag, r.GetSessionKey())
 	if err := auth.VerifySignIn(bundle, msg, r.GetSignature()); err != nil {
 		return nil, toConnect(ctx, errSignIn)
 	}
+	if err := m.useChallenge(ctx, c); err != nil {
+		return nil, toConnect(ctx, err)
+	}
 	token, hash := auth.NewToken()
-	expires, err := m.st.CreateMachineSession(ctx, c.Account, c.AuthorityID, hash, r.GetSessionKey(), m.ttl)
+	expires, err := m.st.CreateMachineSession(ctx, account, machine, hash, r.GetSessionKey(), m.ttl)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}

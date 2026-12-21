@@ -55,12 +55,7 @@ type ProposalView struct {
 // quorumIdentity returns the identity of a device that may propose or approve a quorum change: a confirmed device
 // only (AL-12, UC-2). An emergency-activated device is unconfirmed until the owner's device or the history check
 // confirms it (12 EA-25), so emergency access alone never adds an approval (13 QR-5).
-func quorumIdentity(d *account.Device) (*crypto.AuthorityKeys, error) {
-	if d.Status() != account.StatusConfirmed {
-		return nil, logs.ErrUnconfirmed
-	}
-	return identityOf(d)
-}
+func quorumIdentity(d *account.Device) (*crypto.AuthorityKeys, error) { return writerOf(d) }
 
 // ownSigner returns the own signer element at the account-log head (SR-2).
 func (e *Engine) ownSigner() logs.Signer {
@@ -74,8 +69,7 @@ func (e *Engine) propose(ctx context.Context, o *logs.OrgLog, c orgChange, ident
 	org := o.ID().ID
 	last, _ := o.Entry(o.Len() - 1) // a synced org log holds its genesis
 	now := e.now()
-	p := &logs.Proposal{Log: o.ID(), Type: c.typ, Body: must(cbor.Marshal(c.body)), Base: last.Ref(),
-		Proposal: logs.NewID(), Expiry: now + ProposalTTL, Time: now}
+	p := logs.NewProposal(o.ID(), c.typ, must(cbor.Marshal(c.body)), last.Ref(), logs.NewID(), now+ProposalTTL, now)
 	if err := o.CheckProposal(p); err != nil {
 		return QuorumOutcome{}, err
 	}

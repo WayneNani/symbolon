@@ -18,6 +18,17 @@
 // app opens at $XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon/ssh-agent.sock inside the sandbox, is usable
 // from outside: ssh-add lists the key, a login signature is made after the app's confirmation and verifies with
 // openssl, SSHSIG without a namespace rule is refused (OI-123); the socket is removed when the app shuts down.
+//
+// The FIDO device broker (spec/27, OI-280), installed from its own bundle: its permissions are exactly those of
+// HB-9; the session bus knows its exported D-Bus service file and nobody owns the name; the app's call of
+// ListFIDODevices, through the app's own D-Bus proxy and without --talk-name (the name lies below the app id),
+// activates the broker, which owns the name through its own proxy and answers with an empty list (no key in the
+// container): not ServiceUnknown, not AccessDenied. After its idle time (60 s, 27 HB-1) it gives up the name and
+// exits. Then the descriptor path: a stand-in broker (internal/hidbroker/hidbrokertest, the broker's own Serve with
+// a pipe instead of a hidraw node; only in this test binary, never in a release) runs in the broker's sandbox and
+// owns the name; the app's OpenFIDODevice receives the pipe's descriptor through both proxies and its check of
+// 27 HB-3 (hidraw.FromFD) refuses it in the sandbox as "not a character device"; the stand-in gives the name up
+// with ReleaseName through its proxy.
 package flatpak_test
 
 import (
@@ -45,6 +56,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/internal/agentsock"
+	"github.com/WayneNani/symbolon/internal/hidbroker"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/keystore/secretbus"
 	"github.com/WayneNani/symbolon/internal/keystore/secretbus/secretbustest"
@@ -57,13 +69,23 @@ import (
 
 const (
 	appID = "space.symbolon.Desktop"
-	// envSmoke is set by packaging/flatpak/smoke.sh once the bundle is installed; envDriver marks the driver in
-	// the sandbox. The server, invite and CA reach the driver through flatpak run --env.
+	// envSmoke is set by packaging/flatpak/smoke.sh once the bundles are installed; envDriver marks a driver in a
+	// sandbox and says which (driverApp, driverBroker, driverFake). The server, invite and CA reach the driver
+	// through flatpak run --env, and envBroker tells driverBroker which answer of the broker to expect.
 	envSmoke  = "SYMBOLON_FLATPAK_SMOKE"
 	envDriver = "SYMBOLON_FLATPAK_DRIVER"
 	envServer = "SYMBOLON_FLATPAK_SERVER"
 	envInvite = "SYMBOLON_FLATPAK_INVITE"
-	handle    = "flatpak-smoke"
+	envBroker = "SYMBOLON_FLATPAK_BROKER"
+	// driverApp plays the user in the app's sandbox, driverBroker asks the device broker for the security keys from
+	// the app's sandbox (as the app does at a ceremony), driverFake is the stand-in broker in the broker's sandbox.
+	driverApp    = "app"
+	driverBroker = "broker"
+	driverFake   = "fake-broker"
+	// What driverBroker expects: the real broker's empty list, or the stand-in's pipe, refused by the app's check.
+	brokerEmpty = "empty"
+	brokerPipe  = "pipe"
+	handle      = "flatpak-smoke"
 	// namespace of the ssh-keygen -Y signature the agent must refuse.
 	namespace = "symbolon-flatpak-smoke"
 	// event prefixes a line of the driver for the host (the rest of its output is go test's).
@@ -97,6 +119,15 @@ org.freedesktop.secrets=talk
 org.freedesktop.login1=talk
 `
 
+// hidPermissions is the same for the device broker: packaging/flatpak/space.symbolon.Desktop.Hid.yml, exactly the
+// permissions of spec/27 HB-9 (--unshare=network and --unshare=ipc are the default, so flatpak lists no "shared").
+const hidPermissions = `[Context]
+devices=all;
+
+[Session Bus Policy]
+space.symbolon.Desktop.Hid=own
+`
+
 // ready is the driver's report once the agent serves the key.
 type ready struct {
 	Socket      string `json:"socket"`
@@ -105,9 +136,19 @@ type ready struct {
 }
 
 func TestFlatpakSandbox(t *testing.T) {
-	if os.Getenv(envDriver) != "" {
+	switch os.Getenv(envDriver) {
+	case "":
+	case driverApp:
 		drive(t)
 		return
+	case driverBroker:
+		callBroker(t)
+		return
+	case driverFake:
+		fakeBroker(t)
+		return
+	default:
+		t.Fatalf("%s=%q", envDriver, os.Getenv(envDriver))
 	}
 	if os.Getenv(envSmoke) == "" {
 		t.Skip(envSmoke + " is not set: runs inside the Flatpak image only (make flatpak-smoke)")
@@ -120,9 +161,17 @@ func TestFlatpakSandbox(t *testing.T) {
 	if strings.TrimSpace(string(out)) != strings.TrimSpace(permissions) {
 		t.Fatalf("permissions of the installed bundle:\n%s\nwant:\n%s", out, permissions)
 	}
+	out, err = exec.CommandContext(ctx, "flatpak", "info", "--show-permissions", hidbroker.Name).Output()
+	must(t, err)
+	if strings.TrimSpace(string(out)) != strings.TrimSpace(hidPermissions) {
+		t.Fatalf("permissions of the installed broker:\n%s\nwant:\n%s", out, hidPermissions)
+	}
 
-	// The buses: flatpak run puts its filtering proxy in front of exactly these.
-	session, system := secretbustest.Bus(t), secretbustest.Bus(t)
+	// The buses: flatpak run puts its filtering proxy in front of exactly these. The session bus activates what
+	// Flatpak exported (the device broker's D-Bus service file), as a desktop session's bus does.
+	session := secretbustest.ActivationBus(t, filepath.Join(os.Getenv("HOME"), ".local", "share", "flatpak",
+		"exports", "share", "dbus-1", "services"))
+	system := secretbustest.Bus(t)
 	secrets := secretbustest.StartSecrets(t, session)
 	secretbustest.Own(t, system, systemAllowed)
 	for _, n := range sessionForbidden {
@@ -154,7 +203,7 @@ func TestFlatpakSandbox(t *testing.T) {
 	ca := filepath.Join(smoke, "ca.pem")
 	must(t, os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600))
 
-	cmd := exec.CommandContext(ctx, "flatpak", "run", "--command="+driver, "--env="+envDriver+"=1",
+	cmd := exec.CommandContext(ctx, "flatpak", "run", "--command="+driver, "--env="+envDriver+"="+driverApp,
 		"--env="+envServer+"="+srv.URL, "--env="+envInvite+"="+invite, "--env=SSL_CERT_FILE="+ca,
 		appID, "-test.run=^TestFlatpakSandbox$", "-test.count=1", "-test.timeout=4m")
 	stdin, err := cmd.StdinPipe()
@@ -275,6 +324,8 @@ func TestFlatpakSandbox(t *testing.T) {
 			t.Fatalf("Secret Service calls %v, missing %s", calls, want)
 		}
 	}
+
+	brokerPath(t, session, driver)
 }
 
 // shippedApp starts the shipped binary (the bundle's command) in its sandbox on a private X server and waits until
@@ -369,12 +420,7 @@ func server(t *testing.T) (*httptest.Server, string) {
 // drive is the driver inside the sandbox: the desktop app's backend wired as desktop/main.go wires it, driven
 // through its bindings as the UI drives them. It reports to the host on stdout and ends when its stdin closes.
 func drive(t *testing.T) {
-	if os.Getenv("FLATPAK_ID") != appID {
-		t.Fatalf("not in the sandbox of %s: FLATPAK_ID=%q", appID, os.Getenv("FLATPAK_ID"))
-	}
-	if _, err := os.Stat("/.flatpak-info"); err != nil {
-		t.Fatalf("not in a Flatpak sandbox: %v", err)
-	}
+	inSandbox(t, appID)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
@@ -461,6 +507,17 @@ func drive(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("the host did not finish")
 		}
+	}
+}
+
+// inSandbox fails unless the driver runs in the Flatpak sandbox of id.
+func inSandbox(t *testing.T, id string) {
+	t.Helper()
+	if os.Getenv("FLATPAK_ID") != id {
+		t.Fatalf("not in the sandbox of %s: FLATPAK_ID=%q", id, os.Getenv("FLATPAK_ID"))
+	}
+	if _, err := os.Stat("/.flatpak-info"); err != nil {
+		t.Fatalf("not in a Flatpak sandbox: %v", err)
 	}
 }
 

@@ -285,7 +285,9 @@ wird damit Teil der Vertrauensbasis.
   **Kopplungscode** (130 Bit, Format wie ein Recovery-Code). In Phase 1 tippst du ihn auf dem vorhandenen Gerät ein,
   später scannt die Kamera ihn als QR. Aus dem Code entsteht ein gemeinsamer Schlüssel. Damit authentisieren beide
   Seiten ihre Nachrichten: das neue Gerät sein Bündel, das alte Gerät den Umschlag mit AK und den Stand des Konto-Logs.
-  Ein Zahlenvergleich entfällt. Der Server reicht nur weiter und kann nichts unterschieben.
+  Ein Zahlenvergleich entfällt. Der Server reicht nur weiter und kann nichts unterschieben. Damit niemand die
+  Kopplungsplätze eines Kontos belegen kann, startest du „Gerät hinzufügen“ zuerst auf dem vorhandenen Gerät: Erst
+  dann nimmt der Server für 10 Minuten Anfragen neuer Geräte an (OI-39, spec/05 PR-11).
 - **Konto-Log als Sigchain.** Signiertes, verkettetes Log aller Autoritäten (Geräte, PRF-Passkeys, Recovery-Codes),
   der Passkeys nur zur Anmeldung und der Identitäten. Jeden Eintrag signiert eine aktive Autorität. Jedes Gerät prüft
   das Log beim Synchronisieren und zeigt Änderungen an („Neues Gerät *Pixel 10* am 22.11. hinzugefügt“). Eine

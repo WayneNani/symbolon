@@ -24,8 +24,8 @@ type KeySet = oidc.KeySet
 
 // ParseKeySet parses a JWK set with the rules of BR-20, which are those of core/oidc (oidc.ParseKeySet, spec/24
 // IP-10): a strict JSON object with only "keys", at most 32 keys; keys of other types, curves, uses or algorithms
-// and keys without kid are skipped; a malformed RSA or EC key, an alg that contradicts the key type, a duplicate kid
-// or a set without a usable key is ErrKeySet with the reason of core/oidc.
+// and keys without kid are skipped; a malformed RSA or EC key, one with members of a private key, an alg that
+// contradicts the key type, a duplicate kid or a set without a usable key is ErrKeySet with the reason of core/oidc.
 func ParseKeySet(b []byte) (*KeySet, error) {
 	s, err := oidc.ParseKeySet(b)
 	if err != nil {

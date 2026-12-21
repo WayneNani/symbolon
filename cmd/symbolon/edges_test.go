@@ -399,7 +399,7 @@ func TestDirectoryLookupOrder(t *testing.T) {
 // such a device from openDevice (the sync fails first); the check guards the writes anyway.
 func TestForkedDeviceRefusesWrites(t *testing.T) {
 	t.Parallel()
-	o := options(make(crypto.Secret, crypto.KeySize), "x", nil)
+	o := options(make(crypto.Secret, crypto.KeySize), logs.StorageSoftware, "x", nil)
 	d, out, err := account.Create(o)
 	noErr(t, err)
 	l, err := logs.ReplayAccount(d.Log().Account(), out.Account)
@@ -446,7 +446,7 @@ func TestClientConnectorSessions(t *testing.T) {
 	if _, err := c.SignIn(ctx, origin, logs.NewID(), logs.NewID(), crypto.GenerateAuthorityKeys()); err != nil {
 		t.Fatalf("sign-in: %v", err)
 	}
-	d, out, err := account.Create(options(make(crypto.Secret, 32), "x", nil))
+	d, out, err := account.Create(options(make(crypto.Secret, 32), logs.StorageSoftware, "x", nil))
 	noErr(t, err)
 	if _, err := c.CreateAccount(ctx, origin, "invite", "alice", out.Account[0], d.Keys()); err != nil {
 		t.Fatalf("create: %v", err)

@@ -251,6 +251,45 @@ func TestWorkerIsolation(t *testing.T) {
 	}
 }
 
+// TestStartNotDumpable: a non-dumpable parent (09 SA-21) still starts the worker in namespaces and is non-dumpable
+// again afterwards; a dumpable parent stays dumpable.
+func TestStartNotDumpable(t *testing.T) {
+	newCmd := func(bool) *exec.Cmd { return exec.Command(os.Args[0], "-test.run=^$") }
+	dumpable := func() int {
+		v, err := unix.PrctlRetInt(unix.PR_GET_DUMPABLE, 0, 0, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	start := func() bool {
+		cmd, ns, err := Start(newCmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatal(err)
+		}
+		return ns
+	}
+	if !start() {
+		t.Skip("the kernel refuses unprivileged user namespaces")
+	}
+	if dumpable() != 1 {
+		t.Fatal("a dumpable test process is no longer dumpable after Start")
+	}
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = unix.Prctl(unix.PR_SET_DUMPABLE, 1, 0, 0, 0) }()
+	if !start() {
+		t.Fatal("a non-dumpable parent starts the worker without namespaces")
+	}
+	if dumpable() != 0 {
+		t.Fatal("the parent is dumpable after Start")
+	}
+}
+
 // TestWorkerLimits: CPU time and memory limits stop the worker (IE-6).
 func TestWorkerLimits(t *testing.T) {
 	for _, mode := range []string{"cpu", "mem"} {

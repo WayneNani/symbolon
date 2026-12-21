@@ -50,7 +50,7 @@ func passkeyKeys(l *logs.AccountLog, id logs.ID, prf crypto.Secret) (*crypto.Aut
 	if a.Kind != logs.AuthorityPasskey {
 		return nil, logs.ErrBinding
 	}
-	keys, err := crypto.DeriveAuthorityKeys(prf, id[:])
+	keys, err := crypto.DeriveAuthorityKeysOf(recordGeneration(a), prf, id[:])
 	if err != nil {
 		return nil, err
 	}
@@ -69,9 +69,10 @@ func checkDerived(l *logs.AccountLog, a *logs.Authority, keys *crypto.AuthorityK
 	if a.Removed {
 		return logs.ErrBinding
 	}
-	kb := BindKey(secret, a.ID)
+	kb := bindKeyOf(recordGeneration(a), secret, a.ID)
 	defer kb.Wipe()
-	if BindTag(kb, l.Account(), l.GenesisHash(), a.ID, a.Kind, a.AddedAt) != *a.Bind {
+	msg := mustCBOR(bindMsg{l.Account(), l.GenesisHash(), a.ID, a.Kind, a.AddedAt})
+	if crypto.VerifyMAC(kb, bindLabel, msg, a.Bind[:]) != nil { // constant time (01 §2)
 		return logs.ErrBinding
 	}
 	return nil
@@ -84,7 +85,8 @@ func join(l *logs.AccountLog, by *crypto.AuthorityKeys, envs Envelopes, joined J
 	if err != nil {
 		return nil, nil, err
 	}
-	d := newDevice(l, crypto.GenerateAuthorityKeys(), o.authority(), ak, epoch, StatusUnconfirmed, joined, o)
+	d := newDevice(l, must(crypto.GenerateAuthorityKeysOf(accountGeneration(l))), o.authority(), ak, epoch,
+		StatusUnconfirmed, joined, o)
 	out, err := d.addSelf(by)
 	if err != nil {
 		return nil, nil, err
@@ -156,19 +158,21 @@ func Recover(account logs.ID, p RecoveryParams, o Options) (*Device, *Output, er
 	return d, out, nil
 }
 
-// findRecovery derives the code against every recovery authority and checks the match (RC-K1, AB-2). A code of a
-// removed authority is ErrCode, like a code of no authority.
+// findRecovery derives the code against every active recovery authority and checks the match (RC-K1, AB-2). A code
+// of a removed authority (used or replaced, RC-K4) is ErrCode, like a code of no authority; removed authorities are
+// skipped before any derivation, so the work stays within RC-K2 however often the codes were replaced.
 func findRecovery(l *logs.AccountLog, code crypto.Secret) (*logs.Authority, *crypto.AuthorityKeys, error) {
 	for _, a := range l.Authorities() {
 		if a.Kind != logs.AuthorityRecovery {
 			continue
 		}
-		keys := must(crypto.DeriveAuthorityKeys(code, a.ID[:]))
-		if keys.Kid() != a.Kid() {
+		if a.Removed {
 			continue
 		}
-		if a.Removed {
-			return nil, nil, ErrCode // a used or replaced code (RC-K4): not valid for this account any more
+		keys := must(crypto.DeriveAuthorityKeysOf(recordGeneration(a), code, a.ID[:]))
+		if keys.Kid() != a.Kid() {
+			keys.Wipe()
+			continue
 		}
 		if err := checkDerived(l, a, keys, code); err != nil {
 			return nil, nil, err

@@ -29,6 +29,7 @@ specification in `spec/`.
 | `internal/witness`, `cmd/symbolon-witness` | The optional witness (spec/20 §4): polls one server's public transparency API, verifies consistency, stores only its key and newest co-signed head, co-signs (gobco ≥ 95 %) |
 | `internal/update` | Updates of the client binaries (spec/16 §6): HTTPS mirrors, trusted state on disk, verified downloads, atomic replacement with self-test and rollback, the desktop app's consent flow; the shipped root in `internal/update/trust/root.json` (gobco ≥ 95 %) |
 | `internal/tufrepo`, `cmd/symbolon-tuf` | Repository tooling of the updates (docs/release.md): roots and targets for offline signing with `ssh-keygen -Y sign`, signatures, publication of snapshot and timestamp, client check of a site (gobco ≥ 95 %); `internal/tuftest` builds repositories for tests |
+| `internal/erasetest` | Test only: with `GOEXPERIMENT=runtimesecret`, `crypto.Erase` erases the stack it used (spec/01 §14 MH-4); outside `core/` because it reads stack memory through `unsafe` |
 | `internal/version` | Version and commit of a release build (set by `scripts/build-release.sh` for every binary that links it: CLI, `symbolon-nm`, server, admin) |
 | `internal/sandbox` | Confinement of the import worker (spec/11 IE-2, IE-3): namespaces, empty root, capabilities, no-new-privs, Landlock, rlimits; system calls per platform file |
 | `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening, accept loop, probe for a running Symbolon agent; system calls in `internal/agentsock/sysdep`, one file per platform (gobco ≥ 95 % for `internal/agentsock`) |
@@ -50,11 +51,13 @@ specification in `spec/`.
 | `api/` | Wire contract shared by server and clients: protos (`api/symbolon`), buf config, generated Go code in `api/gen` (committed, `make generate-api`), `api/tools` pinning buf |
 | `testing/harness` | Malicious-server test harness and attack scenarios (spec/06) |
 | `internal/testvectors` | Generator for `spec/test-vectors/*.json` |
+| `testing/conformance` | Independent recomputation of the test vectors with the standard library only (R1-9, no Symbolon imports) |
 | `server/` | API server |
 | `cmd/symbolon` | CLI |
 | `internal/vaultapp` | Logic of the desktop and mobile apps without Wails, gomobile or cgo: device record, pairing, unlock and lock, sync, the narrow bindings (`Bindings`, golden-tested), the two-step autofill surface (`Autofill`), clipboard clearing (`docs/desktop.md`) |
 | `mobile/` | gomobile surface of the core for the mobile apps (AP 3.1, `docs/android.md`): a thin layer over `internal/vaultapp` with bindable types only, golden test of the exports (`mobile/testdata/api.golden`), gobco ≥ 95 %; bound to an `.aar` by `make android-aar` from the module `android/gobind` |
-| `internal/keystore` | Key stores of the platform secret (spec/07 §2.4): Secret Service logic over a small interface, explicit file fallback |
+| `internal/keystore` | Key stores of the platform secret (spec/07 §2.4): Secret Service logic over a small interface, explicit file fallback; `internal/keystore/tpmstore` is the TPM2 store of the CLI (spec/07 §2.4a: sealed object file, PIN, dictionary-attack errors) |
+| `internal/tpm2` | TPM 2.0 client of the TPM2 key store (spec/07 KS-17…KS-24, OI-72), a thin layer over go-tpm: templates, policy, salted sessions with parameter encryption (go-tpm checks the response HMACs), checks of the storage key and the loaded object, retries, error mapping, `/dev/tpmrm0`; `internal/tpm2/swtpm` runs swtpm for the tests (only with `SYMBOLON_TEST_SWTPM`, depguard: tests only) |
 | `desktop/` | Desktop app (own Go module, cgo, Wails v2): shell, D-Bus adapters (Secret Service, logind, the RemoteDesktop portal of Auto-Type in `desktop/internal/portal`), CSP headers; built by `make desktop` in a container, checked by `make desktop-check` |
 | `ui/` | Shared React UI of the desktop app and the browser extension (own npm package, see `ui/README.md`) |
 | `extension/` | Browser extension (MV3, own npm package, no runtime dependency; `docs/extension.md`, `make extension`; same supply-chain rules as `ui/`) |
@@ -67,15 +70,57 @@ client; it links no server code).
 
 ## Attack surface
 
-- **Standard library first.** A new third-party dependency needs a written reason in the PR and must be small,
-  maintained and widely used. Approved list: `spec/review-draft0.md` A15 (`golang.org/x/crypto`, `github.com/fxamacker/cbor/v2`,
+- **Dependencies are a trade-off, not something to avoid at any cost.** The standard library comes first. Beyond
+  it, every piece of code we would otherwise write ourselves is weighed on five questions, and the answer goes into
+  the PR and `docs/entscheidungen.md`:
+  1. How hard is it to implement correctly ourselves (protocol or proof logic with edge cases, or a few hundred
+     lines with test vectors)?
+  2. How likely are mistakes in our own code, and how likely in the library (track record, advisories)?
+  3. How bad is a mistake (a broken proof or signature check is worse than a broken import of a foreign format)?
+  4. How much maintenance does each side need (following a moving protocol, copying upstream fixes into a copy)?
+  5. How well is the library maintained (who maintains it, release cadence, how widely it is used, how many
+     modules it pulls in)?
+
+  When a library wins, it comes in **scoped**: a pinned version in `go.mod`, one importing package (depguard
+  denies it everywhere else), only the sub-package we need, and no new indirect modules in the shipped binaries
+  without a reason. A vendored or trimmed copy of a maintained library is not the default: it moves the upstream
+  fixes to us. When our own code wins (a smaller attack surface, a strict subset, a library with a poor record),
+  we keep it and, where a reference library exists, compare against it in a differential test in its own module
+  under `tools/` (`tools/cbordiff`, `tools/josediff`), so the library never reaches the binary.
+  Approved list: `spec/review-draft0.md` A15 (`golang.org/x/crypto`, `github.com/fxamacker/cbor/v2`,
   `filippo.io/edwards25519`; test-only `pgregory.net/rapid`). `golang.org/x/sys` (already indirect) is a direct
   dependency of `internal/agentsock/sysdep` (`SO_PEERCRED`/`getpeereid`, `PR_SET_DUMPABLE` and
   `RLIMIT_CORE` of the SSH agent, spec/09 SA-10, SA-21) and `internal/sandbox` (namespaces, Landlock, capabilities
   and rlimits of the import worker, spec/11 IE-2) only; `golang.org/x/crypto/ssh` is used only in `core/crypto`
   and `golang.org/x/crypto/ssh/agent` nowhere (depguard). `github.com/godbus/dbus/v5` (pure Go, already in the desktop
   module through Wails) is a direct dependency of `internal/keystore/secretbus` only: the Secret Service client of the
-  desktop app and of the CLI's `--key-store secret-service` (spec/07 KS-1, KS-12; depguard). `github.com/fxamacker/cbor/v2` is used directly only by
+  desktop app and of the CLI's `--key-store secret-service` (spec/07 KS-1, KS-12; depguard).
+  `github.com/google/go-tpm` (pinned; already in the module graph and the server through go-webauthn's TPM
+  attestation) is a direct dependency of `internal/tpm2` only, the TPM client of the CLI's `--key-store tpm2`
+  (spec/07 §2.4a; depguard: go-tpm only there, `internal/tpm2` and `internal/keystore/tpmstore` only in
+  `cmd/symbolon`, so the desktop app and Android do not link it). The reason: a maintained, widely used library
+  instead of TPM protocol cryptography of our own; the cost (about 11 600 lines with reflection-based marshalling,
+  breaking API changes in the past) is bounded by the pin, the single importing package and the fuzzing of the
+  response handling through that package (docs/entscheidungen.md 2026-12-21).
+  `github.com/transparency-dev/merkle` (pinned to a commit of `main`: the last tag, v0.0.2, is from 2023 and lacks
+  the hardening of 2026) is a direct dependency of `core/tlog` only, its sub-packages `compact` and `proof`: the
+  compact ranges, the choice of proof nodes and the verification of inclusion and consistency proofs of the
+  transparency log (spec/20). The hashing stays ours (RFC 9162 over `core/crypto`'s SHA-256 as the library's
+  `LogHasher`; `rfc6962` only in a test that compares the two). The reason: proof arithmetic is exactly the kind of
+  edge-case logic where a broken check is worst, and the library is the RFC 6962/9162 code of the transparency-dev
+  maintainers behind Trillian and Tessera; it pulls in no module of its own (go-cmp only in its tests). The tests
+  compare it with RFC 9162's algorithms written out from the text (`core/tlog/reference_test.go`, also under
+  fuzzing). `github.com/cloudflare/circl` (pinned, v1.6.5) is a direct dependency of `core/crypto` only and there
+  only its `sign/slhdsa` (depguard: circl nowhere else, no other circl package in `core/crypto`): SLH-DSA-SHAKE-128s
+  of the hybrid update signatures (spec/16 §10). The reason: a hash-based signature scheme is a few hundred lines
+  with many places for a silent mistake, circl is Cloudflare's widely used and ACVP-tested implementation, and the
+  trimmed copy we had kept every upstream fix on our side. `core/crypto/slh.go` fixes the parameter set, the
+  deterministic pure variant with the namespace as context and the key encodings, and tests them against the ACVP
+  vectors and the seed order of PQ-1. It brings no further module; in every binary that links `core/crypto` it adds
+  circl's `sign/slhdsa`, `sign`, `xof`, `xof/k12`, `simd/keccakf1600`, `internal/sha3` and `internal/conv`, and
+  `blake2s` and `sha3` of `golang.org/x/crypto` (the linker keeps only what is called: about 80 circl symbols in the
+  CLI, 3 in the server). `github.com/fxamacker/cbor/v2` is used
+  directly only by
   `core/cbor` and, for the CTAP2 messages of a security key (a foreign protocol with its own canonical form and
   unknown keys that must be ignored), by `internal/ctap` with its own decoding limits.
 - Crypto primitives are imported **only** in `core/crypto` (enforced by depguard). No `math/rand`.
@@ -157,10 +202,13 @@ client; it links no server code).
      `docs/mutation-equivalents.md`; code is not contorted to kill it. `MUTONCE=<binary>` runs a local build
      instead of the pinned version. (Until 2026-11-25 the tool was called gomutant, and gremlins ran in CI; older
      entries in `docs/mutation-equivalents.md` name them.)
-   - **SLH-DSA** (`core/crypto/slhdsa`, adapted from circl, spec/16 §10.1): the NIST ACVP vectors of SHAKE-128s
-     (keyGen and verify in every run, one signing vector per interface; `make slhdsa-acvp` signs all 28), a toy
-     parameter set for fast forgery, mutation and MC/DC tests, and the comparison with circl in its own module
-     `tools/slhdsadiff` (`make slhdsa-diff`: keys, deterministic signatures, `Verify` on mutations, fuzzing; nightly).
+   - **SLH-DSA** (circl's `sign/slhdsa` behind `core/crypto/slh.go`, spec/16 §10.1): the NIST ACVP vectors of
+     SHAKE-128s for this package's variant through its own functions (keyGen and the verify vectors of the external
+     interface in every run, one deterministic signing vector; `make slhdsa-acvp` signs all seven, nightly), a test
+     that circl reads the three seeds in the order of PQ-1 (`TestSLHSeedOrder`), forgeries, lengths, the context
+     limit, the check after signing (PQ-8) and `FuzzVerifySLH`. circl's own tests cover the other interfaces and
+     parameter sets. Until 2026-12-21 a trimmed copy in `core/crypto/slhdsa` was compared with circl in
+     `tools/slhdsadiff`; with circl itself in the binary that comparison would be circl against circl.
    - **Differential CBOR test** against Python `cbor2` (`make cbordiff`, nightly): `tools/cbordiff` (own module, not
      shipped) builds a corpus from the committed and the nightly-generated `FuzzUnmarshal` corpus, hand-written edge
      cases, all inputs of up to two bytes and seeded random canonical, deviant and mutated encodings, and writes
@@ -170,7 +218,29 @@ client; it links no server code).
      and size limits); those rejections are counted per reason. The test **fails only** if `core/cbor` accepts an
      input that `cbor2` rejects or both accept and the decoded values differ. Locally: create a venv, `pip install
      --require-hashes -r tools/cbordiff/requirements.txt`, then `make cbordiff CBORDIFF_PYTHON=<venv>/bin/python`.
-   - **Model-based tests** with `pgregory.net/rapid` for log replay; **Wycheproof** vectors for the primitives.
+   - **Differential JOSE/OIDC test** against `github.com/coreos/go-oidc/v3` and `github.com/go-jose/go-jose/v4`
+     (`make josediff`, nightly): `tools/josediff` (own module, not shipped; the libraries never reach a binary) runs
+     `core/oidc.Verify` (spec/24 IP-10) and the broker's `Verifier` (spec/22 BR-15…BR-21) against go-oidc's
+     `IDTokenVerifier` with a `RemoteKeySet` and go-jose's `jwt` validation on the same tokens and JWK sets: valid
+     tokens of every key size (RSA 2048–8192, P-256), kid and audience form at the time boundaries, a catalogue of
+     attacks and of JWK set variants, and `FuzzVerify` (fuzzed headers and payloads, signed). It **fails** if
+     Symbolon accepts a token the libraries reject or both read different claims. Cases in which Symbolon is
+     stricter carry their reason in the test tables; the deliberate deviations in the other direction (D1–D5: the
+     skew on `exp`, RSA keys above go-jose's default of 4096 bits, claims Symbolon does not read, certificate members
+     of a JWK, case-sensitive claim names) are tests of their own.
+   - **Model-based tests** with `pgregory.net/rapid` for log replay; **Wycheproof** vectors for the primitives
+     (`core/crypto/testdata/wycheproof`), and subsets of Wycheproof and NIST ACVP run through the own layers
+     (bundle parsing, A9 seed slots, hybrid `Verify`, `hpkeOpen`; `spec/test-vectors/external/`, OI-302). A new
+     external vector file names its source commit and licence in that README and stays small (all of them < 2 MB).
+   - **Test generation** (spec/28 CM-17, tag `symbolon_testgen`): `core/crypto` gains generation 254 with other
+     algorithms, labels and lengths; the packages of `TESTGEN_PKGS` (Makefile) and `server/internal/e2e` create their
+     accounts in it through a `testGeneration` constant (one file per tag, `testgen_release_test.go` and
+     `testgen_testgen_test.go`). A test that derives or unwraps authority keys itself uses the generation of the
+     account or of the record (`crypto.DeriveAuthorityKeysOf`, `crypto.UnwrapAuthority`), never the generation-1
+     shorthand. `make test-testgen` runs them and `scripts/testgen-guard.sh`; nothing tagged is ever built for a
+     release (`scripts/build-release.sh` refuses tags). The coverage gates of `core/crypto` run in both builds: the
+     release build (`make mcdc`) and the tagged one (`GOFLAGS=-tags=symbolon_testgen scripts/mcdc.sh 100
+     ./core/crypto`), so the dispatch on a second generation is covered too.
 10. **No flaky tests**, no network access in tests, no sleeping. Randomness in tests comes from a seeded
    deterministic reader where determinism matters.
 11. `go test -race` must pass.

@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strings"
@@ -21,6 +22,9 @@ func TestCheckJSON(t *testing.T) {
 		{"too deep", deep, false},
 		{"duplicate", `{"a":1,"a":2}`, false},
 		{"duplicate under case folding", `{"aud":1,"AUD":2}`, false},
+		{"duplicate under the folding of encoding/json (long s)", "{\"sub\":1,\"\u017fub\":2}", false},
+		{"duplicate under the folding of encoding/json (Kelvin sign)", "{\"kid\":1,\"\u212aid\":2}", false},
+		{"duplicate under the folding of encoding/json (dotless i)", "{\"iss\":1,\"\u0131ss\":2}", false},
 		{"duplicate nested", `{"x":{"a":1,"a":2}}`, false},
 		{"duplicate in an array", `[{"a":1,"a":2}]`, false},
 		{"objects too deep", strings.Repeat(`{"a":`, maxDepth+2) + "1" + strings.Repeat("}", maxDepth+2), false},
@@ -254,6 +258,18 @@ func TestParseKeySet(t *testing.T) {
 		{"ec bad y", set(other, r(ec, "y", nil)), 0, "member y"},
 		{"ec off curve", set(other, r(ec, "y", b64(make([]byte, 32)))), 0, "EC key"},
 		{"trailing bits", set(other, r(ec, "x", "AB")), 0, "member x"},
+		{"rsa with d", set(other, r(rsa, "d", "AQAB")), 0, "private key"},
+		{"rsa with p", set(other, r(rsa, "p", "AQAB")), 0, "private key"},
+		{"rsa with q", set(other, r(rsa, "q", "AQAB")), 0, "private key"},
+		{"rsa with dp", set(other, r(rsa, "dp", "AQAB")), 0, "private key"},
+		{"rsa with dq", set(other, r(rsa, "dq", "AQAB")), 0, "private key"},
+		{"rsa with qi", set(other, r(rsa, "qi", "AQAB")), 0, "private key"},
+		{"rsa with oth", set(other, r(rsa, "oth", []any{})), 0, "private key"},
+		{"rsa with d null", set(other, r(rsa, "d", json.RawMessage("null"))), 0, "private key"},
+		{"ec with d", set(other, r(ec, "d", "AQAB")), 0, "private key"},
+		{"ec with p (no EC member)", set(r(ec, "p", "AQAB")), 1, ""},
+		{"rsa with k (no RSA member)", set(r(rsa, "k", "AQAB")), 1, ""},
+		{"skipped key with d", set(r(r(ec, "crv", "P-384"), "d", "AQAB"), other), 1, ""},
 	} {
 		s, err := ParseKeySet(c.in)
 		if c.n == 0 {

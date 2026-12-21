@@ -343,6 +343,9 @@ func (*MachineSession) FetchRecovery(context.Context, string) (sync.RecoveryMate
 	return sync.RecoveryMaterial{}, sync.ErrForbidden
 }
 
+// OpenPairingWindow implements sync.Transport: forbidden.
+func (*MachineSession) OpenPairingWindow(context.Context) error { return sync.ErrForbidden }
+
 // CreatePairing implements sync.Transport: forbidden.
 func (*MachineSession) CreatePairing(context.Context, sync.ID, sync.ID, []byte) ([]byte, error) {
 	return nil, sync.ErrForbidden

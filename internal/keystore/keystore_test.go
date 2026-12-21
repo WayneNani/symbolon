@@ -430,7 +430,7 @@ func TestFileStore(t *testing.T) {
 
 func TestNewID(t *testing.T) {
 	a, b := NewID(), NewID()
-	if checkID(a) != nil || a == b {
+	if CheckID(a) != nil || a == b {
 		t.Fatalf("ids %q %q", a, b)
 	}
 	if ErrCancelled.Error() == "" {

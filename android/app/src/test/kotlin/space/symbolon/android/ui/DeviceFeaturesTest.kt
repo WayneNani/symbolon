@@ -157,6 +157,8 @@ class DeviceFeaturesTest {
         val vm = unlocked(b)
         vm.openAddDevice()
         assertEquals(Screen.AddDevice, vm.state.value.screen)
+        advanceUntilIdle()
+        assertTrue("expect pairing" in b.calls) // the pairing window opens with the screen (spec/05 PR-11)
         vm.receivePairing(" BAD ")
         advanceUntilIdle()
         assertTrue("receive BAD" in b.calls)

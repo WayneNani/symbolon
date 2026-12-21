@@ -416,3 +416,46 @@ func TestRule_TL_EmptyHeadWitness(t *testing.T) {
 		t.Fatal("the honest tree was not co-signed")
 	}
 }
+
+// TestRule_TL_CosigAhead: an honest witness whose clock runs a day ahead. The server refuses its co-signature
+// (TL-15); a server that kept one (stored before the rule, or served on purpose) gets nothing from it at a device that
+// recovers: the co-signature is not counted, so it cannot pass as fresh for a day (TL-10). Once the witness's clock is
+// right again, its next co-signature counts.
+func TestRule_TL_CosigAhead(t *testing.T) {
+	n := newNet(t)
+	alice := n.create("alice")
+	w := n.newWitness(t)
+	n.back.SetTransparency(origin, w.Keys.Kid())
+	w.Now = func() time.Time { return time.Unix(int64(n.clock+86400), 0) }
+	if _, err := w.Poll(n.ctx); err == nil {
+		t.Fatal("a co-signature a day ahead was stored")
+	}
+	h, err := n.back.Session(logs.ID{}).GetTreeHead(n.ctx)
+	noErr(t, err)
+	if len(h.Cosigs) != 0 {
+		t.Fatal("the server kept the co-signature")
+	}
+	alice.store = sync.NewMemStore() // a device that recovers: no view yet
+	alice.transparent()
+	noErr(t, alice.e.SetWitnesses([]crypto.Kid{w.Keys.Kid()}, 1))
+	c := tlog.Cosign(w.Keys, tlog.NewHead(origin, h.Size, h.Root), n.clock+86400)
+	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"alice"}}, func(x *tlog.Served) {
+		x.Cosigs = []tlog.ServedCosig{{Size: h.Size, Root: h.Root, Cosig: c.Encode()}}
+	}))
+	noErr(t, alice.tsync())
+	if alice.e.Transparency().Witnessed != 0 {
+		t.Fatal("the co-signature from the future counted")
+	}
+	if !errors.Is(alice.e.CheckOwn(), sync.ErrUnwitnessed) {
+		t.Fatal("the co-signature from the future passed as fresh")
+	}
+	n.srv.Reset()
+	w.Now = func() time.Time { return time.Unix(int64(n.clock), 0) }
+	stored, err := w.Poll(n.ctx)
+	noErr(t, err)
+	if !stored {
+		t.Fatal("the honest co-signature was not stored")
+	}
+	noErr(t, alice.tsync())
+	noErr(t, alice.e.CheckOwn())
+}

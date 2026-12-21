@@ -382,6 +382,11 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     private val tablet = PairingRequestInfo("auth-1", "Tablet", "hardware")
 
+    override fun expectPairing() {
+        locked()
+        calls += "expect pairing"
+    }
+
     override fun receivePairing(code: String): PairingRequestInfo {
         locked()
         calls += "receive $code"

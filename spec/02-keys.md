@@ -203,7 +203,7 @@ no key material.
   `Wrap(KEK_dev, "authority", {authority}, seed)` locally (review LOW "device key": the signing and KEM private keys
   are random; "hardware-bound" applies to `KEK_dev`).
 - DV-2: `storage = "hardware"` when `KEK_dev` comes from Secure Enclave, StrongBox/Keystore with user authentication,
-  a TPM, or FIDO2 security keys that hold the platform secret alone (07 KS-14) and each passed the checks of 07
+  a TPM (07 KS-22), or FIDO2 security keys that hold the platform secret alone (07 KS-14) and each passed the checks of 07
   KS-14c (user verification enforced for `hmac-secret`, attestation checked locally); `"software"` when it comes
   from an OS keyring protected only by the login session, a file, or a security key that did not pass those checks.
   The UI shows software devices as weaker; an org policy MAY forbid them (phase 3).
@@ -229,7 +229,11 @@ derives `KEK_dev` per authority id itself (`account.DeviceKEK`) once it has chos
 
 ## 8. Machines
 
-- MK-1: a machine generates `seed = random(160)` and its bundle; the seed is stored under `KEK_machine`.
+- MK-1: a machine generates `seed = random(160)` and its bundle; the seed is stored under `KEK_machine` as
+  `Wrap(KEK_machine, "authority", CBOR{machine: id}, seed)` (§11). The label is the one of the device authority seed:
+  the same purpose (the seed of the holder's own keys) under a KEK of its own (salt = the machine id, `device-kek`),
+  and the AD names the holder kind (`machine`, not `authority`), so a wrap of one never opens as the other (documented
+  2026-12-21, review note R1-6).
 - MK-2: `symbolon machine init` prints the machine fingerprint (01 §11, 28 symbols). The approving admin compares it
   before the grant (05 §10). Grant bodies carry the full machine bundle (review M5).
 - MK-3: machines are principals of vault logs only; in v1 they hold role `read` only.
@@ -275,6 +279,7 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 |---|---|---|---|---|
 | `wrap/ak` | `KEK_dev` | `{account, authority, epoch}` | AK_e | device only |
 | `wrap/authority` | `KEK_dev` | `{authority}` | device authority seed (160 B) | device only |
+| `wrap/authority` | `KEK_machine` | `{machine}` | machine seed (160 B, MK-1) | machine only |
 | `wrap/state-key` | `KEK_dev` or `KEK_machine` | `{holder: id}` (authority or machine id) | `K_state` (07) | device / machine only |
 | `wrap/ak-prev` | AK_{e+1} | `{account, epoch: e}` | AK_e | server |
 | `wrap/identity` | AK_e | `{account, epoch: e, identity: kid}` | identity seed (160 B) | server |

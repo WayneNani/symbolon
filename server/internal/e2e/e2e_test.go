@@ -69,7 +69,7 @@ var kek = bytes.Repeat([]byte{0x42}, 32)
 
 func opts(name string) account.Options {
 	return account.Options{Platform: kek, Storage: logs.StorageHardware, Name: name,
-		Now: func() uint64 { return uint64(time.Now().Unix()) }}
+		Now: func() uint64 { return uint64(time.Now().Unix()) }, Generation: testGeneration}
 }
 
 // dev is one device: its account state, its session and its sync engine.
@@ -101,9 +101,7 @@ func keys(t *testing.T, d *account.Device) *crypto.AuthorityKeys {
 	ok(t, err)
 	dk, err := account.DeviceKEK(kek, d.Authority())
 	ok(t, err)
-	seed, err := crypto.Unwrap(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
-	ok(t, err)
-	k, err := crypto.AuthorityKeysFromSeed(seed)
+	k, err := crypto.UnwrapAuthority(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
 	ok(t, err)
 	return k
 }
@@ -151,7 +149,7 @@ func recoveryAuthority(t *testing.T, l *logs.AccountLog, code string) (logs.ID, 
 		if a.Kind != logs.AuthorityRecovery {
 			continue
 		}
-		k, err := crypto.DeriveAuthorityKeys(c, a.ID[:])
+		k, err := crypto.DeriveAuthorityKeysOf(a.Bundle.B.Generation(), c, a.ID[:])
 		ok(t, err)
 		if k.Kid() == a.Kid() {
 			return a.ID, k
@@ -197,6 +195,10 @@ func TestEndToEnd(t *testing.T) {
 	nd, err := account.StartPairing(acct, opts("phone"))
 	ok(t, err)
 	anon := w.cl.Anonymous()
+	if _, err := sync.StartPairing(ctx, anon, nd, acct); !errors.Is(err, sync.ErrNoPairingWindow) {
+		t.Fatalf("pairing before the window: %v", err) // PR-11
+	}
+	ok(t, a.e.OpenPairingWindow(ctx)) // "Gerät hinzufügen" on the existing device
 	poll, err := sync.StartPairing(ctx, anon, nd, acct)
 	ok(t, err)
 	if _, _, err := sync.FinishPairing(ctx, anon, nd, acct, poll); !errors.Is(err, sync.ErrNotReady) {

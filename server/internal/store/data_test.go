@@ -256,13 +256,30 @@ func TestRecovery(t *testing.T) {
 	is(t, "11th fetch in an hour", err, store.ErrRateLimited)
 }
 
-// TestRendezvous: pairings are created without a session, answered once by the account and taken once with the
-// poll token; confirmations are visible to their account only.
+// TestRendezvous: pairings are created without a session while the account's pairing window is open (05 PR-11),
+// answered once by the account and taken once with the poll token; confirmations are visible to their account only.
 func TestRendezvous(t *testing.T) {
 	w := newWorld(t)
 	alice := w.signUp("alice")
 	bob := w.signUp("bob")
+	openWindow := func(id store.Identity) error {
+		_, err := w.st.OpenPairingWindow(w.ctx, id)
+		return err
+	}
 	pairing, poll := rid(), rnd(32)
+	_, err := w.st.CreatePairing(w.ctx, pairing, alice.id, []byte("request"), poll)
+	is(t, "pairing without a window", err, store.ErrForbidden)
+	_, err = w.st.OpenPairingWindow(w.ctx, alice.with(store.AccountRead))
+	is(t, "window without account.write", err, store.ErrForbidden)
+	_, err = w.st.OpenPairingWindow(w.ctx, store.Identity{})
+	is(t, "window without a session", err, store.ErrForbidden)
+	is(t, "bob's window", openWindow(bob.full), nil)
+	_, err = w.st.CreatePairing(w.ctx, pairing, alice.id, []byte("request"), poll)
+	is(t, "pairing with another account's window", err, store.ErrForbidden)
+	if until, err := w.st.OpenPairingWindow(w.ctx, alice.full); err != nil || time.Until(until) > 10*time.Minute+time.Second ||
+		time.Until(until) < 9*time.Minute {
+		t.Fatalf("OpenPairingWindow: %v %v", until, err)
+	}
 	expires, err := w.st.CreatePairing(w.ctx, pairing, alice.id, []byte("request"), poll)
 	if err != nil || time.Until(expires) > 10*time.Minute+time.Second {
 		t.Fatalf("CreatePairing: %v %v", expires, err)
@@ -295,6 +312,8 @@ func TestRendezvous(t *testing.T) {
 	}
 	_, _, err = w.st.TakeRendezvousResponse(w.ctx, nil, store.Pairing, pairing, poll)
 	is(t, "take twice", err, store.ErrNotFound)
+	_, err = w.st.CreatePairing(w.ctx, rid(), alice.id, []byte("r"), rnd(32))
+	is(t, "a completed pairing closes the window", err, store.ErrForbidden)
 
 	for i := range 8 {
 		if _, err := w.st.CreatePairing(w.ctx, rid(), bob.id, []byte("r"), rnd(32)); err != nil {
@@ -302,7 +321,29 @@ func TestRendezvous(t *testing.T) {
 		}
 	}
 	_, err = w.st.CreatePairing(w.ctx, rid(), bob.id, []byte("r"), rnd(32))
-	is(t, "9th open pairing", err, store.ErrRateLimited)
+	is(t, "9th pairing of the window", err, store.ErrRateLimited)
+	// A new window: the 8 requests of the last one (still open) no longer count.
+	is(t, "bob's window renewed", openWindow(bob.full), nil)
+	_, err = w.st.CreatePairing(w.ctx, rid(), bob.id, []byte("r"), rnd(32))
+	is(t, "pairing in the renewed window", err, nil)
+	// The window ends with its time, and with the account (disabled or deleted).
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.pairing_windows set expires_at = now() - interval '1 second' where account_id = $1",
+		bob.id); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.st.CreatePairing(w.ctx, rid(), bob.id, []byte("r"), rnd(32))
+	is(t, "pairing after the window expired", err, store.ErrForbidden)
+	is(t, "bob's window again", openWindow(bob.full), nil)
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.accounts set disabled_at = now() where id = $1", bob.id); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := w.db.Admin.QueryRow(w.ctx, "select count(*) from app.pairing_windows where account_id = $1", bob.id).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("window of a disabled account: %d %v", left, err)
+	}
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.accounts set disabled_at = null where id = $1", bob.id); err != nil {
+		t.Fatal(err)
+	}
 
 	confirm, cpoll := rid(), rnd(32)
 	_, err = w.st.CreateConfirmation(w.ctx, alice.with(store.AccountRead), confirm, []byte("c"), cpoll)

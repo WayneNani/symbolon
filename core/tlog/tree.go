@@ -1,7 +1,8 @@
 package tlog
 
 import (
-	"math/bits"
+	"github.com/transparency-dev/merkle/compact"
+	"github.com/transparency-dev/merkle/proof"
 
 	"github.com/WayneNani/symbolon/core/crypto"
 )
@@ -31,8 +32,8 @@ const (
 )
 
 // MaxProof is the most hashes an inclusion or consistency proof of a tree of fewer than 2^64 leaves has (spec 20
-// §7, the wire limit). The verifiers need no check of their own: they stop with ErrProof once the path reaches the
-// root (sn = 0), after at most 64 hashes, whatever the length of the proof.
+// §7, the wire limit). The verifiers refuse a longer proof before they look at it; the library refuses any proof
+// whose length is not the one the sizes determine before it hashes.
 const MaxProof = 64
 
 // leafPrefix and nodePrefix are the domain separation bytes of RFC 9162 §2.1.1.
@@ -50,86 +51,59 @@ func LeafHash(input []byte) Hash { return crypto.Hash([]byte{leafPrefix}, input)
 // NodeHash returns SHA-256(0x01 ‖ left ‖ right).
 func NodeHash(left, right Hash) Hash { return crypto.Hash([]byte{nodePrefix}, left[:], right[:]) }
 
-// split returns the largest power of two smaller than n (n ≥ 2), RFC 9162 §2.1.1.
-func split(n uint64) uint64 { return uint64(1) << (bits.Len64(n-1) - 1) }
+// hasher is the tree hashing of RFC 9162 §2.1.1 (the same as RFC 6962's) as the merkle.LogHasher of
+// github.com/transparency-dev/merkle, over core/crypto's SHA-256. The library does the tree and proof arithmetic;
+// every hash it computes comes from here.
+type hasher struct{}
+
+func (hasher) EmptyRoot() []byte            { r := EmptyRoot(); return r[:] }
+func (hasher) HashLeaf(input []byte) []byte { r := LeafHash(input); return r[:] }
+func (hasher) HashChildren(left, right []byte) []byte {
+	r := crypto.Hash([]byte{nodePrefix}, left, right)
+	return r[:]
+}
+func (hasher) Size() int { return crypto.HashSize }
+
+// ranges builds the compact ranges of Frontier and Tree.
+var ranges = &compact.RangeFactory{Hash: hasher{}.HashChildren}
 
 // Root returns MTH(leaves) over leaf hashes (RFC 9162 §2.1.1).
 func Root(leaves []Hash) Hash {
-	if len(leaves) == 0 {
-		return EmptyRoot()
+	var f Frontier
+	for _, l := range leaves {
+		f.Append(l)
 	}
-	return mth(leaves)
-}
-
-// mth is MTH for a non-empty list.
-func mth(d []Hash) Hash {
-	n := uint64(len(d))
-	if n == 1 {
-		return d[0]
-	}
-	k := split(n)
-	return NodeHash(mth(d[:k]), mth(d[k:]))
+	return f.Root()
 }
 
 // InclusionProof returns PATH(index, leaves) of RFC 9162 §2.1.3.1 for the tree of all given leaf hashes.
 func InclusionProof(leaves []Hash, index uint64) ([]Hash, error) {
-	if index >= uint64(len(leaves)) {
-		return nil, ErrProof
-	}
-	return path(index, leaves), nil
-}
-
-func path(m uint64, d []Hash) []Hash {
-	n := uint64(len(d))
-	if n == 1 {
-		return nil
-	}
-	k := split(n)
-	if m < k {
-		return append(path(m, d[:k]), mth(d[k:]))
-	}
-	return append(path(m-k, d[k:]), mth(d[:k]))
+	t := treeOf(leaves)
+	return t.InclusionProof(index, t.Size())
 }
 
 // ConsistencyProof returns PROOF(m, leaves) of RFC 9162 §2.1.4.1 from the tree of the first m leaves to the tree of
 // all of them. m = 0 and m = len(leaves) give an empty proof; m beyond the leaves is ErrProof.
 func ConsistencyProof(leaves []Hash, m uint64) ([]Hash, error) {
-	n := uint64(len(leaves))
-	if m > n {
-		return nil, ErrProof
-	}
-	if m == 0 {
-		return nil, nil
-	}
-	return subproof(m, 0, n, true, func(start, k uint64) Hash { return mth(leaves[start : start+k]) }), nil
+	t := treeOf(leaves)
+	return t.ConsistencyProof(m, t.Size())
 }
 
-// subproof is SUBPROOF(m, D[start:start+n], whole) of RFC 9162 §2.1.4.1; hash returns MTH of the n leaves from start.
-func subproof(m, start, n uint64, whole bool, hash func(start, n uint64) Hash) []Hash {
-	if m == n {
-		return complete(start, n, whole, hash)
+func treeOf(leaves []Hash) *Tree {
+	t := new(Tree)
+	for _, l := range leaves {
+		t.Append(l)
 	}
-	k := split(n)
-	if m <= k {
-		return append(subproof(m, start, k, whole, hash), hash(start+k, n-k))
-	}
-	return append(subproof(m-k, start+k, n-k, false, hash), hash(start, k))
-}
-
-// complete ends a subproof at a subtree that equals the old tree's part: the old root itself needs no hash.
-func complete(start, n uint64, whole bool, hash func(start, n uint64) Hash) []Hash {
-	if whole {
-		return nil
-	}
-	return []Hash{hash(start, n)}
+	return t
 }
 
 // Tree is a tree whose leaves are appended, with the root of every perfect subtree kept: levels[l][i] is the root
-// of the leaves i·2^l ≤ index < (i+1)·2^l. The root and consistency proofs of every size up to its own come from
-// O(log² n) stored nodes instead of the leaves (the server's public proof API, TL-12). It keeps about two hashes per
-// leaf.
+// of the leaves i·2^l ≤ index < (i+1)·2^l. The root and the inclusion and consistency proofs of every size up to its
+// own come from O(log n) stored nodes instead of the leaves (the server's public proof API, TL-12): the library
+// names the nodes, the tree looks them up. It keeps about two hashes per leaf.
 type Tree struct {
 	levels [][]Hash
+	all    *compact.Range // the compact range of all leaves; it reports every perfect subtree it completes
 }
 
 // Size returns the number of leaves.
@@ -142,18 +116,29 @@ func (t *Tree) Size() uint64 {
 
 // Append adds a leaf hash and the perfect subtrees it completes.
 func (t *Tree) Append(leaf Hash) {
-	node := leaf
-	for l := 0; ; l++ {
-		if l == len(t.levels) {
-			t.levels = append(t.levels, nil)
-		}
-		t.levels[l] = append(t.levels[l], node)
-		i := len(t.levels[l]) - 1
-		if i%2 == 0 {
-			return
-		}
-		node = NodeHash(t.levels[l][i-1], node)
+	if t.all == nil {
+		t.all = ranges.NewEmptyRange(0)
 	}
+	// The only error is a range of 2^64 - 1 leaves.
+	_ = t.all.Append(leaf[:], t.store)
+}
+
+// store keeps a node the compact range completed; the nodes of one level come in the order of their index.
+func (t *Tree) store(id compact.NodeID, h []byte) {
+	for uint(len(t.levels)) <= id.Level {
+		t.levels = append(t.levels, nil)
+	}
+	t.levels[id.Level] = append(t.levels[id.Level], Hash(h))
+}
+
+// nodes returns the hashes of stored nodes.
+func (t *Tree) nodes(ids []compact.NodeID) [][]byte {
+	out := make([][]byte, len(ids))
+	for i, id := range ids {
+		h := t.levels[id.Level][id.Index]
+		out[i] = h[:]
+	}
+	return out
 }
 
 // Root returns the root of the tree of the first n leaves (ErrProof beyond the tree).
@@ -161,10 +146,20 @@ func (t *Tree) Root(n uint64) (Hash, error) {
 	if n > t.Size() {
 		return Hash{}, ErrProof
 	}
-	if n == 0 {
-		return EmptyRoot(), nil
+	f := Frontier{r: must(ranges.NewRange(0, n, t.nodes(compact.RangeNodes(0, n, nil))))}
+	return f.Root(), nil
+}
+
+// InclusionProof returns the inclusion proof of the leaf at index in the tree of the first n leaves, as the function
+// of the same name over those n leaves (ErrProof for index ≥ n or n beyond the tree).
+func (t *Tree) InclusionProof(index, n uint64) ([]Hash, error) {
+	if n > t.Size() {
+		return nil, ErrProof
 	}
-	return t.mth(0, n), nil
+	if index >= n {
+		return nil, ErrProof
+	}
+	return t.proof(must(proof.Inclusion(index, n))), nil
 }
 
 // ConsistencyProof returns the consistency proof from the tree of the first m leaves to the tree of the first n, as
@@ -179,75 +174,50 @@ func (t *Tree) ConsistencyProof(m, n uint64) ([]Hash, error) {
 	if m == 0 {
 		return nil, nil
 	}
-	return subproof(m, 0, n, true, t.mth), nil
+	return t.proof(must(proof.Consistency(m, n))), nil
 }
 
-// mth is MTH of the n ≥ 1 leaves from start. The callers split [0, size) as RFC 9162 does, so start is a multiple
-// of the smallest power of two ≥ n: a perfect range is a stored node, any other splits into a stored left part and a
-// smaller right one.
-func (t *Tree) mth(start, n uint64) Hash {
-	if bits.OnesCount64(n) == 1 {
-		l := bits.TrailingZeros64(n)
-		return t.levels[l][start>>l]
+// proof looks up the nodes the library names and hashes its ephemeral node from them.
+func (t *Tree) proof(n proof.Nodes) []Hash {
+	return hashes(must(n.Rehash(t.nodes(n.IDs), hasher{}.HashChildren)))
+}
+
+func hashes(b [][]byte) []Hash {
+	out := make([]Hash, len(b))
+	for i, h := range b {
+		out[i] = Hash(h)
 	}
-	k := split(n)
-	return NodeHash(t.mth(start, k), t.mth(start+k, n-k))
+	return out
+}
+
+func raw(p []Hash) [][]byte {
+	out := make([][]byte, len(p))
+	for i := range p {
+		out[i] = p[i][:]
+	}
+	return out
 }
 
 // VerifyInclusion verifies an inclusion proof of the leaf hash at index in the tree of size leaves with the given
 // root (RFC 9162 §2.1.3.2). Every failure is ErrProof.
-func VerifyInclusion(leaf Hash, index, size uint64, proof []Hash, root Hash) error {
-	if index >= size {
+func VerifyInclusion(leaf Hash, index, size uint64, p []Hash, root Hash) error {
+	if len(p) > MaxProof {
 		return ErrProof
 	}
-	fn, sn := index, size-1
-	r := leaf
-	for _, p := range proof {
-		if sn == 0 {
-			return ErrProof
-		}
-		if leftward(fn, sn) {
-			r = NodeHash(p, r)
-			fn, sn = shiftEven(fn, sn)
-		} else {
-			r = NodeHash(r, p)
-		}
-		fn, sn = fn>>1, sn>>1
-	}
-	if sn != 0 {
-		return ErrProof
-	}
-	return equal(r, root)
-}
-
-// leftward reports whether the proof hash is the left sibling: LSB(fn) is set or fn equals sn (RFC 9162).
-func leftward(fn, sn uint64) bool {
-	if fn&1 == 1 {
-		return true
-	}
-	return fn == sn
-}
-
-// shiftEven right-shifts fn and sn until LSB(fn) is set, if it is not set (RFC 9162 step 3 of the leftward case:
-// "until either LSB(fn) is set or fn is 0"). The callers reach it only with fn odd, or with fn = sn ≠ 0 (they stop
-// at sn = 0 before), so fn has a set bit and the loop ends; with LSB(fn) set it changes nothing.
-func shiftEven(fn, sn uint64) (uint64, uint64) {
-	for fn&1 == 0 {
-		fn, sn = fn>>1, sn>>1
-	}
-	return fn, sn
+	l, r := leaf, root // the copies escape to the library, the arguments do not: no allocation before the bound
+	return verdict(proof.VerifyInclusion(hasher{}, index, size, l[:], raw(p), r[:]))
 }
 
 // VerifyConsistency verifies a consistency proof from the tree of size m with root rootM to the tree of size n with
 // root rootN (RFC 9162 §2.1.4.2). The empty tree (root EmptyRoot) is consistent with every tree (empty proof); equal
 // sizes need an empty proof and equal roots, so the empty tree has only the empty root also as the newer tree. Every
 // failure is ErrProof.
-func VerifyConsistency(m, n uint64, rootM, rootN Hash, proof []Hash) error {
-	if m > n {
+func VerifyConsistency(m, n uint64, rootM, rootN Hash, p []Hash) error {
+	if len(p) > MaxProof {
 		return ErrProof
 	}
 	if m == 0 {
-		if err := emptyProof(proof); err != nil {
+		if err := emptyProof(p); err != nil {
 			return err
 		}
 		if err := equal(rootM, EmptyRoot()); err != nil {
@@ -255,45 +225,16 @@ func VerifyConsistency(m, n uint64, rootM, rootN Hash, proof []Hash) error {
 		}
 		return emptyTree(n, rootN)
 	}
-	if m == n {
-		if err := emptyProof(proof); err != nil {
-			return err
-		}
-		return equal(rootM, rootN)
-	}
-	if len(proof) == 0 {
+	a, b := rootM, rootN // as in VerifyInclusion
+	return verdict(proof.VerifyConsistency(hasher{}, m, n, raw(p), a[:], b[:]))
+}
+
+// verdict turns any error of the library into ErrProof.
+func verdict(err error) error {
+	if err != nil {
 		return ErrProof
 	}
-	// With m a power of two the old root itself starts the path (RFC 9162 step 2, without copying the proof).
-	first, rest := proof[0], proof[1:]
-	if bits.OnesCount64(m) == 1 {
-		first, rest = rootM, proof
-	}
-	fn, sn := m-1, n-1
-	for fn&1 == 1 {
-		fn, sn = fn>>1, sn>>1
-	}
-	fr, sr := first, first
-	for _, c := range rest {
-		if sn == 0 {
-			return ErrProof
-		}
-		if leftward(fn, sn) {
-			fr = NodeHash(c, fr)
-			sr = NodeHash(c, sr)
-			fn, sn = shiftEven(fn, sn)
-		} else {
-			sr = NodeHash(sr, c)
-		}
-		fn, sn = fn>>1, sn>>1
-	}
-	if sn != 0 {
-		return ErrProof
-	}
-	if err := equal(fr, rootM); err != nil {
-		return err
-	}
-	return equal(sr, rootN)
+	return nil
 }
 
 // emptyTree requires the empty root for a tree of size 0.
@@ -304,8 +245,8 @@ func emptyTree(n uint64, root Hash) error {
 	return equal(root, EmptyRoot())
 }
 
-func emptyProof(proof []Hash) error {
-	if len(proof) != 0 {
+func emptyProof(p []Hash) error {
+	if len(p) != 0 {
 		return ErrProof
 	}
 	return nil
@@ -319,48 +260,46 @@ func equal(a, b Hash) error {
 }
 
 // Frontier is the compact range [0, size) of a tree (RFC 9162 §2.1.2): the roots of its perfect subtrees from the
-// largest to the smallest, one per set bit of size. It extends a tree leaf by leaf and yields its root.
+// largest to the smallest, one per set bit of size. It extends a tree leaf by leaf and yields its root. The zero
+// value is the empty tree; a copy shares its state (NewFrontier(f.Size(), f.Nodes()) is an independent one).
 type Frontier struct {
-	size  uint64
-	nodes []Hash
+	r *compact.Range
 }
 
 // NewFrontier returns the frontier of a tree of size leaves from its subtree roots; their number must be the number
 // of set bits of size (ErrMalformed).
 func NewFrontier(size uint64, nodes []Hash) (Frontier, error) {
-	if len(nodes) != bits.OnesCount64(size) {
+	r, err := ranges.NewRange(0, size, raw(append([]Hash(nil), nodes...)))
+	if err != nil {
 		return Frontier{}, ErrMalformed
 	}
-	return Frontier{size: size, nodes: append([]Hash(nil), nodes...)}, nil
+	return Frontier{r: r}, nil
+}
+
+func (f *Frontier) rng() *compact.Range {
+	if f.r == nil {
+		f.r = ranges.NewEmptyRange(0)
+	}
+	return f.r
 }
 
 // Size returns the number of leaves.
-func (f *Frontier) Size() uint64 { return f.size }
+func (f *Frontier) Size() uint64 { return f.rng().End() }
 
 // Nodes returns a copy of the subtree roots.
-func (f *Frontier) Nodes() []Hash { return append([]Hash(nil), f.nodes...) }
+func (f *Frontier) Nodes() []Hash { return hashes(f.rng().Hashes()) }
 
 // Append adds a leaf hash.
 func (f *Frontier) Append(leaf Hash) {
-	node := leaf
-	for s := f.size; s&1 == 1; s >>= 1 {
-		last := len(f.nodes) - 1
-		node = NodeHash(f.nodes[last], node)
-		f.nodes = f.nodes[:last]
-	}
-	f.nodes = append(f.nodes, node)
-	f.size++
+	// The only error is a range of 2^64 - 1 leaves.
+	_ = f.rng().Append(leaf[:], nil)
 }
 
 // Root returns the root of the tree: the subtree roots folded from the right (EmptyRoot for no leaves).
 func (f *Frontier) Root() Hash {
-	if f.size == 0 {
+	r := must(f.rng().GetRootHash(nil)) // the range begins at 0
+	if r == nil {
 		return EmptyRoot()
 	}
-	last := len(f.nodes) - 1
-	r := f.nodes[last]
-	for i := last - 1; i >= 0; i-- {
-		r = NodeHash(f.nodes[i], r)
-	}
-	return r
+	return Hash(r)
 }

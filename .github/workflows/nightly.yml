@@ -185,7 +185,7 @@ jobs:
           fail=0
           for f in $(go test -list '^Fuzz' "$PKG" | grep '^Fuzz'); do
             echo "::group::$PKG $f"
-            go test -run='^$' -fuzz="^$f\$" -fuzztime="$FUZZTIME" "$PKG" || { echo "::error::$PKG $f failed"; fail=1; }
+            go test -run='^$' -fuzz="^$f\$" -fuzztime="$FUZZTIME" -fuzzminimizetime=10s "$PKG" || { echo "::error::$PKG $f failed"; fail=1; }
             echo "::endgroup::"
           done
           exit "$fail"
@@ -258,8 +258,8 @@ jobs:
           path: ${{ runner.temp }}/cbordiff-report.json
           retention-days: 14
 
-  # SLH-DSA (spec/16 §10.1): every ACVP signing vector of SHAKE-128s and the comparison with circl
-  # (tools/slhdsadiff, own module: keys, deterministic signatures, Verify on mutations, fuzzing).
+  # SLH-DSA (spec/16 §10.1): every ACVP signing vector of SHAKE-128s for the deterministic external variant of
+  # core/crypto (circl's sign/slhdsa since 2026-12-21; FuzzVerifySLH runs in the fuzz job).
   slhdsa:
     needs: changed
     if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
@@ -275,5 +275,76 @@ jobs:
           cache: false
       - name: ACVP vectors
         run: make slhdsa-acvp
-      - name: Comparison with circl
-        run: make slhdsa-diff SLHDSA_FUZZTIME=10m
+
+  # OIDC ID tokens (spec/24 IP-10, spec/22 BR-15…BR-21): core/crypto jose.go, core/oidc and the broker's verifier
+  # against go-oidc and go-jose (tools/josediff, own module: valid tokens, attack catalogue, JWK set variants, the
+  # deliberate deviations, fuzzing). Fails if Symbolon accepts a token the libraries reject.
+  josediff:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Comparison with go-oidc and go-jose
+        run: make josediff JOSEDIFF_FUZZTIME=10m JOSEDIFF_PARALLEL=4
+
+  # Reproducible builds (umsetzungsplan AP 5.2, docs/release.md "Selbst nachbauen"): scripts/rebuild.sh builds the
+  # release binaries, the link pages and the extension packages of this commit twice in fresh containers that differ
+  # in directory, user, umask, file times, time zone, locale and parallelism, and compares them byte for byte. On a
+  # mismatch the artifacts of both builds are uploaded for diffoscope.
+  rebuild:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Two builds in different environments (scripts/rebuild.sh --twice)
+        run: PODMAN=docker scripts/rebuild.sh --twice "$GITHUB_SHA"
+      - name: Upload both builds (mismatch)
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rebuild-twice
+          path: |
+            out/rebuild.*/a/
+            out/rebuild.*/b/
+          retention-days: 14
+
+  # The newest published release, rebuilt as a third party would (weekly and on a manual start): its signed
+  # SHA256SUMS against a fresh build of its tag. The release does not change, so a failure here means the pinned
+  # inputs (images, Go modules, npm packages, the Debian snapshot) can no longer be fetched or no longer give the
+  # same result.
+  rebuild-release:
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '47 3 * * 0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the release tags
+      - name: Rebuild the newest release and compare with its SHA256SUMS (scripts/rebuild.sh --release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          PODMAN=docker scripts/rebuild.sh --release "$tag"
+      - name: Upload the rebuilt artifacts (mismatch)
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rebuild-release
+          path: |
+            out/rebuild.*/a/
+            out/rebuild.*/release/
+          retention-days: 14

@@ -16,7 +16,7 @@ import (
 // transparencyServer implements TransparencyService (spec/20 TL-11…TL-14). The database appends the leaves with the
 // account-log entries and keeps the tree's compact range; this layer computes roots and proofs with core/tlog,
 // serves leaves only to account sessions, and keeps co-signatures of the witnesses the operator allows after
-// checking them (TL-14: they protect the server's storage, clients verify everything themselves).
+// checking them (TL-14, TL-15: they protect the server's storage, clients verify everything themselves).
 type transparencyServer struct{ *server }
 
 var errBadTree = connect.NewError(connect.CodeInvalidArgument, errors.New("invalid input"))
@@ -182,6 +182,10 @@ func (s transparencyServer) AddCosignature(ctx context.Context, req *connect.Req
 	if !s.allowed(kid[:]) {
 		return nil, errBadTree
 	}
+	// TL-15: a time more than tlog.MaxAhead after the server's clock is refused; this also bounds it below 2^63.
+	if tlog.Ahead(c.Time, uint64(s.now().Unix())) { //nolint:gosec // G115: a clock after 1970
+		return nil, errBadTree
+	}
 	size, head, err := s.head(ctx)
 	if err != nil {
 		return nil, toConnect(ctx, err)
@@ -201,7 +205,7 @@ func (s transparencyServer) AddCosignature(ctx context.Context, req *connect.Req
 	if at != root {
 		return nil, errBadTree
 	}
-	stored, err := s.st.PutTreeCosignature(ctx, storeCosig(kid, in), int64(c.Time)) //nolint:gosec // G115: a witness's clock
+	stored, err := s.st.PutTreeCosignature(ctx, storeCosig(kid, in), int64(c.Time)) //nolint:gosec // G115: at most the server's clock plus tlog.MaxAhead (TL-15)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}

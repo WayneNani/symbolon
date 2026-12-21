@@ -763,6 +763,17 @@ func (f *fake) GetItemBlobs(ctx context.Context, req *connect.Request[symbolonv1
 	return connect.NewResponse(res), nil
 }
 
+func (f *fake) OpenPairingWindow(ctx context.Context, _ *connect.Request[symbolonv1.OpenPairingWindowRequest]) (*connect.Response[symbolonv1.OpenPairingWindowResponse], error) {
+	m, err := f.mems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.OpenPairingWindow(ctx); err != nil {
+		return nil, codeOf(err)
+	}
+	return connect.NewResponse(&symbolonv1.OpenPairingWindowResponse{}), nil
+}
+
 func (f *fake) CreatePairing(ctx context.Context, req *connect.Request[symbolonv1.CreatePairingRequest]) (*connect.Response[symbolonv1.CreatePairingResponse], error) {
 	r := req.Msg
 	poll, err := f.mem.Session(logs.ID{}).CreatePairing(ctx, id(r.GetPairingId()), id(r.GetAccountId()), r.GetRequest())

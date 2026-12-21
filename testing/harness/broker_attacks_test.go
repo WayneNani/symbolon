@@ -210,3 +210,44 @@ func TestRule_BR_ForgedTokens(t *testing.T) {
 		t.Fatalf("replay: %v", err)
 	}
 }
+
+// TestRule_BR_PublishedSigningKey: a key set that carries the private members of its signing key (the platform
+// published the key, so anyone can sign tokens with it) is refused as a whole (BR-20, BR-21; found by the differential
+// test tools/josediff): a pinned set fails the policy, a fetched set is never used, and a token signed with the
+// published key gets nothing.
+func TestRule_BR_PublishedSigningKey(t *testing.T) {
+	ci := newCIIssuer(t)
+	leaked := ci.jwks()
+	k := leaked["keys"].([]any)[0].(map[string]any)
+	k["d"] = brB64(ci.key.D.Bytes())
+	p, err := broker.ParsePolicy([]byte(ci.policy()))
+	noErr(t, err)
+	set, _ := json.Marshal(leaked)
+	if _, err := broker.ParseKeySet(set); !errors.Is(err, broker.ErrKeySet) {
+		t.Fatalf("set with d: %v", err)
+	}
+	if _, err := broker.ParsePolicy([]byte(leakedPolicy(t, ci, leaked))); err == nil {
+		t.Fatal("a policy with a published private key was accepted")
+	}
+	at := int64(2_000_000_000)
+	now := func() time.Time { return time.Unix(at, 0) }
+	for _, iss := range p.Issuers {
+		iss.Pinned, iss.JWKSURL = nil, "https://token.actions.githubusercontent.com/.well-known/jwks"
+	}
+	v := &broker.Verifier{Audience: p.Audience, Issuers: p.Issuers, Now: now, Start: time.Unix(at-3600, 0),
+		Keys: &broker.KeySets{Now: now, Fetch: func(context.Context, *broker.Issuer) ([]byte, error) { return set, nil }}}
+	if _, err := v.Verify(context.Background(), ci.token(at, nil, nil)); !errors.Is(err, broker.ErrUnavailable) {
+		t.Fatalf("token of a fetched set with d: %v", err)
+	}
+}
+
+// leakedPolicy returns the policy of ci with the key set jwks pinned.
+func leakedPolicy(t *testing.T, ci *ciIssuer, jwks map[string]any) string {
+	t.Helper()
+	var p map[string]any
+	noErr(t, json.Unmarshal([]byte(ci.policy()), &p))
+	p["issuers"].([]any)[0].(map[string]any)["jwks"] = jwks
+	b, err := json.Marshal(p)
+	noErr(t, err)
+	return string(b)
+}

@@ -75,6 +75,7 @@ const CODES: readonly BackendErrorCode[] = [
   'rp-mismatch',
   'update',
   'setup-refused',
+  'no-pairing-window',
   'unknown',
 ];
 

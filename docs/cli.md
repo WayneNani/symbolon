@@ -20,16 +20,17 @@ weitermachen, sondern nachsehen.
 
 | Datei | Inhalt |
 |---|---|
-| `platform-secret` | 32 Zufallsbytes, aus denen der Geräte- bzw. Maschinen-KEK abgeleitet wird (02 §7); fehlt bei `--key-store secret-service` |
+| `platform-secret` | 32 Zufallsbytes, aus denen der Geräte- bzw. Maschinen-KEK abgeleitet wird (02 §7); fehlt bei `--key-store secret-service` und `tpm2` |
+| `tpm-<id>` | nur bei `--key-store tpm2`: das vom TPM versiegelte Plattform-Secret (07 KS-18); ohne dieses TPM und die PIN wertlos |
 | `device` | Geräte-Datensatz: Server, Konto, Autoritäts-ID, gewrappter Zustandsschlüssel, verschlüsselter Gerätezustand (07 CS-11, CS-12) |
 | `journal` | nur während einer Rotation: neuer Gerätezustand und noch nicht hochgeladene Teile (05 §18) |
 | `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins, Kopie des eigenen Konto-Logs), verschlüsselt (07 §3, CS-13) |
 | `sync/health` | Cache der Leak-Prüfung (nur MAC-Schlüssel, Treffer-Zahl, Zeit) und der Schalter `hibp off`, verschlüsselt unter dem Zustandsschlüssel (spec/10 HE-22) |
 | `machine/…` | Identität, Zustand und Secrets-Cache einer Maschine (07 §6) |
 
-### Schlüsselspeicher: Datei oder Secret Service (07 KS-6, KS-12)
+### Schlüsselspeicher: Datei, Secret Service oder TPM (07 KS-6, KS-12, §2.4a)
 
-`init`, `pair`, `recover` und `unlock --key` nehmen `--key-store file|secret-service`:
+`init`, `pair`, `recover` und `unlock --key` nehmen `--key-store file|secret-service|tpm2`:
 
 - `file` (Standard, für Server und Skripte): Der KEK hängt an der Datei `platform-secret` (Rechte 0600) und braucht
   **keine Nutzerbestätigung** (02 DV-3 ist nicht erfüllt). Wer die Dateien des Nutzers lesen kann, kann die
@@ -40,12 +41,60 @@ weitermachen, sondern nachsehen.
   auf dem Session-Bus bricht der Befehl ab; die CLI weicht nie von selbst auf die Datei aus. Wer den Schlüsselbund
   beim Login automatisch entsperren lässt, verliert die Bestätigung (07 KS-7).
 
-Beide melden sich als `storage: software` an; `symbolon status` zeigt den Speicher. Ein bestehendes Gerät wechselt
-den Speicher nicht: dafür neu koppeln. Für wertvolle Secrets gilt das Gate G1
+- `tpm2` (Linux mit TPM 2.0): Das TPM versiegelt das Geheimnis unter einer **PIN** (mindestens 6 Zeichen, beim
+  Einrichten zweimal). Jeder Befehl, der das Gerät öffnet, fragt nach der PIN. Das TPM zählt falsche PINs und sperrt
+  nach einigen Fehlversuchen (Wörterbuchangriff-Schutz); die Meldung nennt die verbleibenden Versuche. Die Datei
+  `tpm-<id>` im Datenverzeichnis öffnet sich nur mit diesem TPM; ein Backup allein reicht nicht mehr. Details unten.
+
+`file` und `secret-service` melden sich als `storage: software` an, `tpm2` als `storage: hardware` (außer auf einem
+Software-TPM wie swtpm, 07 KS-22); `symbolon status` zeigt den Speicher. Ein bestehendes Gerät wechselt den Speicher
+nicht: dafür neu koppeln. Für wertvolle Secrets gilt das Gate G1
 (`docs/umsetzungsplan.md`). Der KEK wird wie in 02 §7 mit der Autoritäts-ID als Salz abgeleitet; der gesicherte
 Gerätezustand (Status, Beitrittsweg, Recovery-Markierung, misstraute Autoritäten) liegt im Geräte-Datensatz nur
 verschlüsselt unter diesem KEK vor (07 CS-12). Geräte-Datensätze älterer Pre-Alpha-Versionen (Version 1) werden
 nicht migriert: Verzeichnis löschen und das Gerät neu koppeln bzw. wiederherstellen.
+
+#### TPM einrichten (`--key-store tpm2`, 07 KS-17…KS-24)
+
+**Zugriff.** Die CLI spricht das TPM über `/dev/tpmrm0` an (den Ressourcen-Manager des Kernels). Auf Fedora und
+Debian gehört das Gerät `root:tss` mit Rechten 0660; der Benutzer muss in die Gruppe `tss`:
+
+```sh
+sudo usermod -aG tss "$USER"    # danach ab- und wieder anmelden
+ls -l /dev/tpmrm0               # crw-rw----. root tss
+```
+
+Ohne TPM meldet die CLI „no TPM 2.0 device“, ohne Gruppe „belongs to the group tss“. Sie weicht nie von selbst auf
+einen anderen Speicher aus.
+
+**Was die Gruppe `tss` erlaubt.** Jedes Programm des Benutzers darf dann Befehle an das TPM schicken. Die PIN und das
+Geheimnis bekommt es dadurch nicht, aber es kann Fehlversuche verbrauchen (auch die anderer TPM-Nutzer, etwa einer
+LUKS-Platte mit TPM und PIN) und, solange die Lockout-Autorisierung des TPM leer ist, das TPM löschen. Wer das nicht
+will, setzt eine Lockout-Autorisierung (z. B. `tpm2_changeauth -c lockout`, Passwort sicher aufbewahren) oder
+nimmt `secret-service` bzw. einen Security-Key in der Desktop-App.
+
+**Voraussetzungen.** Die CLI legt den Speicherschlüssel jedes Mal neu im Owner-Bereich an (nichts bleibt im TPM) und
+braucht dafür ein **leeres Owner-Passwort** (der Normalfall unter Linux); mit Owner-Passwort bricht sie ab. Ein TPM
+ohne Wörterbuchangriff-Schutz (Lockout-Intervall 0) lehnt sie ab, weil es PIN-Raten nicht bremsen würde.
+
+**Schutz.** Die PIN geht nie im Klartext über den Bus zwischen CPU und TPM, auch das Geheimnis nicht: beide laufen
+verschlüsselt in einer Sitzung, die nur das TPM entschlüsseln kann, und die Antworten des TPM tragen einen geprüften
+HMAC (07 KS-20). Das hilft gegen jemanden, der den Bus abhört; wer beim Einrichten den Bus aktiv manipuliert, ist
+nicht abgedeckt. Es gibt **keine PCR-Bindung**: Firmware- und Kernel-Updates sperren nicht aus.
+
+**Falsche PIN, Sperre.** Jede falsche PIN zählt im TPM. Ist die Grenze erreicht, verweigert das TPM jeden Versuch,
+bis es einen Fehlversuch pro Lockout-Intervall vergessen hat (oft Minuten bis Stunden; `tpm2_getcap properties-variable`
+zeigt `TPM2_PT_LOCKOUT_COUNTER`, `TPM2_PT_MAX_AUTH_FAIL` und `TPM2_PT_LOCKOUT_INTERVAL`). Sofort zurücksetzen kann nur,
+wer die Lockout-Autorisierung hat: `tpm2_dictionarylockout --clear-lockout` (mit `-p`, falls gesetzt).
+
+**TPM gelöscht oder Rechner getauscht.** Nach „TPM löschen“ im Firmware-Setup, `tpm2_clear` oder einem neuen
+Mainboard ist das Geheimnis verloren („the TPM was cleared“). Dann das Gerät mit dem Wiederherstellungsblatt in ein
+neues Datenverzeichnis wiederherstellen (`symbolon recover`) oder von einem anderen Gerät koppeln und das alte Gerät
+entfernen. Eine PIN-Änderung gibt es nicht (eine alte Kopie der Datei würde mit der alten PIN weiter öffnen): neues
+Gerät koppeln, altes entfernen.
+
+**Tests.** Die Tests des TPM-Speichers laufen gegen swtpm (`apt install swtpm` bzw. `dnf install swtpm`), nur mit
+`SYMBOLON_TEST_SWTPM=1`; `make test` und `make mcdc-rest` setzen es, wenn swtpm installiert ist.
 
 ## Konto und Geräte
 
@@ -283,6 +332,22 @@ Recovery-Code, die Entfernungen des gepinnten Zweigs übernommen), behält den Z
 `verified`, die Sicherheitsnummer ändert sich nicht) und quittiert den Fork im Transparenz-Log. Reicht die Kopie
 nicht bis zum Fork, bleibt nur das ausdrückliche Neu-Pinnen nach Vergleich der Sicherheitsnummer:
 `contact verify --accept-change <name> <nummer>`.
+
+### Nach einem Server-Restore: `reupload` (spec/28 W-B, RU-1…RU-7)
+
+```sh
+symbolon reupload        # erst, wenn der Betreiber den Restore angekündigt hat
+```
+
+Öffnet das Gerät auf der Kopie seines eigenen Zweigs (07 CS-13), vergleicht jedes Log, das es hält (eigenes Konto-Log,
+die letzten Einträge der Tresor- und Org-Logs), mit dem, was der Server liefert, und hängt die Einträge, die dem Server
+fehlen, über den normalen Append wieder an: nur wenn der Server ein Präfix der Kopie liefert (sonst `fork`, nichts
+wird hochgeladen) und die Kopie weit genug zurückreicht (sonst „this device no longer holds the entries …“). Logs
+anderer Konten werden nie hochgeladen. Entfernte Autoritäten unter den nachgeladenen Einträgen meldet der Befehl
+danach beim Server ab (05 RV-5). Anschließend synchronisiert er wie jeder Befehl; scheitert das, nennt er den Grund
+(typisch: ein Tresor, in den dieses Gerät nach dem Backup geschrieben hat; Köpfe, Einträge und Umschläge lädt der
+Befehl nicht nach, RU-6). Exit-Code 1, wenn ein Log nicht nachgeladen werden konnte. Nutzer-Sicht:
+[handbuch.md](handbuch.md#nach-einem-backup-restore-des-servers-symbolon-reupload).
 
 ### Transparenz-Log (spec/20)
 

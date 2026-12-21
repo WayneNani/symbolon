@@ -78,6 +78,7 @@ func TestAccessMatrix(t *testing.T) {
 			t.Fatal(err)
 		}
 		pid = randBytes(16)
+		must(owner.pairing.OpenPairingWindow(ctx, req(&symbolonv1.OpenPairingWindowRequest{})))
 		res := must(anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: pid, AccountId: owner.account[:], Request: []byte("U")})))
 		return pid, res.Msg.GetPollToken()
 	}
@@ -245,7 +246,12 @@ func TestAccessMatrix(t *testing.T) {
 			if _, err := e.db.Admin.Exec(ctx, "delete from app.pairing_sessions where kind = 'pairing'"); err != nil {
 				t.Fatal(err)
 			}
+			must(owner.pairing.OpenPairingWindow(ctx, req(&symbolonv1.OpenPairingWindowRequest{})))
 			_, err := p.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16), AccountId: owner.account[:], Request: []byte("U")}))
+			return err
+		}},
+		"OpenPairingWindow of the own account": {"symbolon.v1.PairingService.OpenPairingWindow", func(ctx context.Context, p *client) error {
+			_, err := p.pairing.OpenPairingWindow(ctx, req(&symbolonv1.OpenPairingWindowRequest{}))
 			return err
 		}},
 		"GetPairingRequest of the owner's pairing": {"symbolon.v1.PairingService.GetPairingRequest", func(ctx context.Context, p *client) error {

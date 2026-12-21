@@ -43,10 +43,36 @@ race-cli:
 	@names="$$($(RACE_CLI_LIST) | paste -sd'|')" && test -n "$$names" && \
 	  nice -n 10 go test -timeout $(TEST_TIMEOUT) -race -count=1 -run "^($$names)$$" ./cmd/symbolon
 
+# Test generation (spec/28 CM-17): the tag symbolon_testgen adds a generation with other labels and other lengths
+# (ML-DSA-87, ML-KEM-1024 + P-384, a 176-byte seed) to core/crypto, and the packages of TESTGEN_PKGS run every test on
+# accounts of that generation, so that anything that hard-wires generation 1 fails. scripts/testgen-guard.sh checks
+# that no release can contain it. test-testgen-server runs the server's end-to-end tests the same way (needs
+# SYMBOLON_TEST_DATABASE_URL, CI job server-db).
+TESTGEN_PKGS := ./core/crypto/... ./core/account/... ./core/sync/... ./core/emergency/... ./core/access/... \
+  ./testing/harness/...
+.PHONY: test-testgen test-testgen-server
+test-testgen:
+	nice -n 10 go test $(GOFLAGS_LOCAL) -tags symbolon_testgen -count=1 $(TESTGEN_PKGS)
+	@nice -n 10 scripts/testgen-guard.sh
+test-testgen-server:
+	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "test-testgen-server: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi
+	nice -n 10 go test $(GOFLAGS_LOCAL) -tags symbolon_testgen -count=1 ./server/internal/e2e/
+
 # Statement coverage gate: 100 % for strict packages, 95 % for the rest of core (spec/review-draft0.md C1).
 cover:
 	@pkgs="$$(go list $(STRICT_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 100 $$pkgs
 	@pkgs="$$(go list $(CORE_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 95 $$pkgs
+
+# runtime/secret (spec/01 §14, MH-4): build everything and test the packages whose secrets go through crypto.Erase
+# with GOEXPERIMENT=runtimesecret, among them internal/erasetest (the stack is erased) and core/crypto's check of
+# secret mode. Release builds do not set the experiment yet (MH-4). Locally the go command must not switch
+# toolchains while the experiment is set (GOTOOLCHAIN=local with the go.mod toolchain first in PATH).
+RUNTIMESECRET_PKGS := ./core/crypto/... ./core/account ./core/items ./core/logs ./core/sync ./core/emergency \
+  ./core/machine ./core/agent ./core/tufpq ./internal/erasetest ./internal/vaultapp
+.PHONY: runtimesecret
+runtimesecret:
+	GOEXPERIMENT=runtimesecret go build ./...
+	GOEXPERIMENT=runtimesecret nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 $(RUNTIMESECRET_PKGS)
 
 # Short fuzz run of every Fuzz target (30 s each, 2 workers).
 fuzz:
@@ -94,7 +120,7 @@ mutonce:
 # database tests would skip). In every package each decision with && or || is covered in full, whatever the gate.
 # A decision mutonce cannot instrument counts as not covered. MCDC_MIN 90 % of the conditions is the former 95 % of
 # gobco, which counted both outcomes of a condition: a condition seen only one way was half a gap there.
-MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/keystore/tpmstore internal/tpm2 internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
 MCDC_MIN  ?= 90
 # Hardening that runs in a child process or only when a system call fails (seccomp, Landlock, namespaces, prctl):
 # no floor for the conditions, but every decision with && or || in full.
@@ -103,7 +129,13 @@ MCDC_ANDOR_DIRS ?= $(wildcard internal/sandbox internal/agentsock/sysdep)
 .PHONY: mcdc mcdc-rest mcdc-server
 mcdc:
 	@scripts/mcdc.sh 100 $(addprefix ./,$(STRICT_DIRS))
+# The TPM2 key store (internal/keystore/tpmstore, internal/tpm2, cmd/symbolon; spec/07 KS-17…KS-24) is tested against swtpm:
+# its tests run only with SYMBOLON_TEST_SWTPM set (internal/tpm2/swtpm), so mcdc-rest sets it and needs swtpm in PATH
+# (Debian/Ubuntu: apt install swtpm; Fedora: dnf install swtpm). `make test` runs them when swtpm is installed.
+SWTPM := $(shell command -v swtpm 2>/dev/null)
+export SYMBOLON_TEST_SWTPM ?= $(if $(SWTPM),1,)
 mcdc-rest:
+	@if [ -z "$$SYMBOLON_TEST_SWTPM" ]; then echo "mcdc-rest: swtpm is not installed (the TPM2 key store's tests need it)"; exit 1; fi
 	@scripts/mcdc.sh $(MCDC_MIN) $(addprefix ./,$(MCDC_DIRS))
 	@scripts/mcdc.sh 0 $(addprefix ./,$(MCDC_ANDOR_DIRS))
 mcdc-server:
@@ -126,17 +158,23 @@ cbordiff:
 	  -corpus "$$(go env GOCACHE)/fuzz/github.com/WayneNani/symbolon/core/cbor/FuzzUnmarshal"
 	nice -n 10 $(CBORDIFF_PYTHON) -I tools/cbordiff/check.py "$(CBORDIFF_OUT)/report.json"
 
-# SLH-DSA (core/crypto/slhdsa, spec/16 §10.1): every ACVP signing vector (about 30 s; the normal tests sign one per
-# interface) and the comparison with circl in its own module tools/slhdsadiff (keys, signatures, Verify on mutations,
-# SLHDSA_FUZZTIME of fuzzing).
-SLHDSA_FUZZTIME ?= 2m
-
-.PHONY: slhdsa-acvp slhdsa-diff
+# SLH-DSA (circl's sign/slhdsa behind core/crypto/slh.go, spec/16 §10.1): every ACVP signing vector of this
+# package's variant (seven, about 7 s; the normal tests sign one).
+.PHONY: slhdsa-acvp
 slhdsa-acvp:
-	SYMBOLON_SLHDSA_ACVP=all nice -n 10 go test -count=1 ./core/crypto/slhdsa
-slhdsa-diff:
-	nice -n 10 go test -C tools/slhdsadiff -count=1 ./...
-	nice -n 10 go test -C tools/slhdsadiff -run '^$$' -fuzz FuzzVerify -fuzztime $(SLHDSA_FUZZTIME) .
+	SYMBOLON_SLHDSA_ACVP=all nice -n 10 go test -count=1 -run 'SLH' ./core/crypto
+
+# OIDC ID tokens (core/crypto jose.go, core/oidc and the broker's verifier; spec/24 IP-10, spec/22 BR-15…BR-21) against
+# go-oidc and go-jose in their own module tools/josediff: valid tokens, an attack catalogue, JWK set variants, the
+# deliberate deviations and JOSEDIFF_FUZZTIME of fuzzing. Symbolon may be stricter than the libraries, never laxer.
+JOSEDIFF_FUZZTIME ?= 2m
+JOSEDIFF_PARALLEL ?= 2
+
+.PHONY: josediff
+josediff:
+	nice -n 10 go test -C tools/josediff -count=1 ./...
+	nice -n 10 go test -C tools/josediff -run '^$$' -fuzz FuzzVerify -fuzztime $(JOSEDIFF_FUZZTIME) \
+	  -parallel $(JOSEDIFF_PARALLEL) .
 
 # Release builds (scripts/build-release.sh holds the flags). The CLI joins once cmd/symbolon exists.
 RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon) $(wildcard cmd/symbolon-nm) $(wildcard cmd/symbolon-witness)
@@ -152,8 +190,11 @@ release-binaries:
 	done
 	@cd out/release && sha256sum linux_*/*
 
-# Builds symbolon-server twice from copies of the working tree in two different directories, the second with an
-# empty build cache, and compares the binaries byte for byte (spec/review-draft0.md H6b). Scratch space: out/.
+# Builds every release binary for every release architecture twice on this machine, from copies of the working tree
+# in two different directories, and compares them byte for byte (spec/review-draft0.md H6b). The second build runs
+# with an empty build cache, umask 077, file times of now, another time zone and locale, and with settings that
+# scripts/build-release.sh must override (GOAMD64, GOARM64, GOFIPS140, GOFLAGS). The independent check in fresh
+# containers, also against a published release, is make rebuild (scripts/rebuild.sh). Scratch space: out/.
 verify-reproducible:
 	@mkdir -p out && tmp="$$(mktemp -d "$(CURDIR)/out/reproducible.XXXXXX")" && \
 	  trap 'case "$$tmp" in "$(CURDIR)"/out/reproducible.?*) rm -rf -- "$$tmp";; esac' EXIT && \
@@ -162,12 +203,27 @@ verify-reproducible:
 	    git ls-files -z --cached --others --exclude-standard | \
 	      tar --null --ignore-failed-read -T - -cf - 2>/dev/null | tar -xf - -C "$$tmp/$$d/src" || exit 1; \
 	  done && \
-	  (cd "$$tmp/a/src" && RELEASE_GOFLAGS=-p=4 nice -n 10 scripts/build-release.sh "$$tmp/a/bin" server/cmd/symbolon-server) && \
-	  (cd "$$tmp/second-build-b/src" && GOCACHE="$$tmp/gocache" RELEASE_GOFLAGS=-p=4 nice -n 10 \
-	    scripts/build-release.sh "$$tmp/second-build-b/bin" server/cmd/symbolon-server) && \
-	  (cd "$$tmp" && sha256sum a/bin/symbolon-server second-build-b/bin/symbolon-server) && \
-	  cmp "$$tmp/a/bin/symbolon-server" "$$tmp/second-build-b/bin/symbolon-server" && \
-	  echo "verify-reproducible: symbolon-server is byte-identical"
+	  find "$$tmp/second-build-b/src" -exec touch {} + && \
+	  for a in $(RELEASE_ARCHS); do \
+	    (cd "$$tmp/a/src" && GOOS=linux GOARCH=$$a RELEASE_GOFLAGS=-p=4 nice -n 10 \
+	      scripts/build-release.sh "$$tmp/a/bin/linux_$$a" $(RELEASE_PKGS)) && \
+	    (cd "$$tmp/second-build-b/src" && umask 077 && GOCACHE="$$tmp/gocache" TZ=Pacific/Auckland LC_ALL=C \
+	      GOAMD64=v3 GOARM64=v9.0 GOFIPS140=latest GOFLAGS=-tags=rebuild GOOS=linux GOARCH=$$a RELEASE_GOFLAGS=-p=2 \
+	      nice -n 10 scripts/build-release.sh "$$tmp/second-build-b/bin/linux_$$a" $(RELEASE_PKGS)) || exit 1; \
+	  done && \
+	  (cd "$$tmp/a/bin" && sha256sum linux_*/*) && \
+	  for f in "$$tmp"/a/bin/linux_*/*; do cmp "$$f" "$$tmp/second-build-b/bin/$${f#$$tmp/a/bin/}" || exit 1; done && \
+	  echo "verify-reproducible: every release binary is byte-identical in both builds"
+
+# Independent rebuild in fresh containers pinned by the commit (scripts/rebuild.sh, docs/release.md "Selbst
+# nachbauen"): a release tag is compared with its signed SHA256SUMS, any other REF is built twice in two different
+# environments. REBUILD_FLAGS: --release, --twice, --desktop, --keep. One container at a time.
+REF           ?= HEAD
+REBUILD_FLAGS ?=
+
+.PHONY: rebuild
+rebuild:
+	PODMAN="$(PODMAN)" scripts/rebuild.sh $(REBUILD_FLAGS) $(REF)
 
 # Server container image (one build at a time, throttled). In a toolbox/distrobox: PODMAN="distrobox-host-exec podman".
 # The binaries carry the commit of HEAD when the tracked files are unchanged (start-up log, symbolon-admin status);
@@ -341,8 +397,8 @@ flatpak:
 	  -e "SYMBOLON_COMMIT=$(SYMBOLON_COMMIT)" -e "SOURCE_DATE_EPOCH=$$epoch" \
 	  $(FLATPAK_IMAGE) /src/packaging/flatpak/build.sh
 
-# Smoke test of the sandboxed app (OI-162, docs/release.md "Flatpak"): needs the bundle of make flatpak in
-# $(FLATPAK_OUT). Builds the test binary of server/internal/e2e/flatpak (static), starts a throwaway Postgres without
+# Smoke test of the sandboxed app and its FIDO device broker (OI-162, OI-280, docs/release.md "Flatpak"): needs both
+# bundles of make flatpak in $(FLATPAK_OUT). Builds the test binary of server/internal/e2e/flatpak (static), starts a throwaway Postgres without
 # any network (pinned like server-checks.yml) and runs packaging/flatpak/smoke.sh in the flatpak image inside the
 # database container's network namespace: only loopback, nothing is downloaded. The test runs as an unprivileged user
 # without added capabilities; bubblewrap then builds the sandbox in a user namespace and mounts a fresh /proc there,
@@ -356,7 +412,9 @@ FLATPAK_SMOKE_SECURITY ?= --security-opt systempaths=unconfined
 
 .PHONY: flatpak-smoke
 flatpak-smoke:
-	@test -f $(FLATPAK_OUT)/symbolon-desktop.flatpak || { echo "flatpak-smoke: no bundle in $(FLATPAK_OUT) (make flatpak)"; exit 1; }
+	@for b in symbolon-desktop symbolon-hid; do \
+	  test -f $(FLATPAK_OUT)/$$b.flatpak || { echo "flatpak-smoke: no $$b.flatpak in $(FLATPAK_OUT) (make flatpak)"; exit 1; }; \
+	done
 	@mkdir -p $(FLATPAK_OUT)/smoke
 	CGO_ENABLED=0 nice -n 10 go test -c -trimpath -o $(FLATPAK_OUT)/smoke/flatpak.test ./server/internal/e2e/flatpak
 	$(PODMAN) run --rm $(FLATPAK_IMAGE) cat /etc/passwd | awk -F: '$$3 != 1000' > $(FLATPAK_OUT)/smoke/passwd

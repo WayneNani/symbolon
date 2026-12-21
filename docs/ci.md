@@ -13,10 +13,10 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-cli-1`…`race-cli-4`, `gates`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff` | nichts |
+| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff`, `slhdsa`, `josediff`, `rebuild`, `rebuild-release` | nichts |
 | `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**`, von Hand | `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
@@ -32,22 +32,36 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   und `ci.yml`. Verglichen wird im Pull Request mit der Basis, beim Push mit dem vorigen Kopf von `main`. Ein
   Start von Hand, der Aufruf aus `nightly.yml` und ein Push ohne brauchbaren Vorgänger lassen alles laufen. Ein
   übersprungener Job zählt für die Required Checks als bestanden.
-- **go:** `go build`/`go vet`, alle Tests ohne Race-Detektor (mit privatem `dbus-daemon`; die Server-Tests
-  überspringen ohne Datenbank) und `make vuln`. Fuzzing läuft nur nachts.
-- **race:** `make race-rest`, alle Pakete unter `-race` außer `cmd/symbolon` und `server/`.
+- **go:** `go build`/`go vet`, alle Tests ohne Race-Detektor (mit privatem `dbus-daemon` und swtpm für den
+  TPM2-Schlüsselspeicher, `SYMBOLON_TEST_SWTPM=1`; die Server-Tests überspringen ohne Datenbank) und `make vuln`.
+  Fuzzing läuft nur nachts.
+- **race:** `make race-rest`, alle Pakete unter `-race` außer `cmd/symbolon` und `server/` (mit swtpm).
 - **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Top-Level-Tests von `cmd/symbolon` auf vier Jobs
   verteilt, zusammen jeder Test genau einmal. Erst die langsamen aus `RACE_CLI_HEAVY` (Makefile), dann die übrigen
   sortiert, hin und her ausgeteilt (1 2 3 4 4 3 2 1 …), damit sich die langsamen nicht in einem Shard sammeln.
+- **runtimesecret:** `make runtimesecret`: alles baut mit `GOEXPERIMENT=runtimesecret`, und die Pakete, deren
+  Geheimnisse durch `crypto.Erase` laufen (`core/crypto`, Konto, Einträge, Logs, Sync, Notfallzugang, Maschinen,
+  Agenten, `internal/vaultapp`), bestehen ihre Tests damit, einschließlich `internal/erasetest` (der Stack ist nach
+  `Erase` gelöscht; spec/01 §14, MH-4). Release-Builds setzen das Experiment noch nicht.
 - **gates:** Bedingungsabdeckung und MC/DC mit mutonce, je Paket: strenge Pakete 100 % (`make mcdc`), die übrigen
-  ≥ 90 % (`make mcdc-rest`), Entscheidungen mit `&&`/`||` überall vollständig; dazu die Anweisungsabdeckung
-  (`make cover`). Bis 2026-12-20 lief die Bedingungsabdeckung mit gobco in den Jobs `condcov` und `condcov-heavy`.
+  ≥ 90 % (`make mcdc-rest`, braucht swtpm: die Tests von `internal/tpm2`, `internal/keystore/tpmstore` und dem TPM-Teil von
+  `cmd/symbolon` laufen gegen einen Software-TPM), Entscheidungen mit `&&`/`||` überall vollständig; dazu die
+  Anweisungsabdeckung (`make cover`). swtpm hält seinen Zustand unter `SYMBOLON_SWTPM_DIR=/tmp`, weil Ubuntus
+  AppArmor-Profil für swtpm `/dev/shm` (`TMPDIR`) womöglich nicht erlaubt. Bis 2026-12-20 lief die Bedingungsabdeckung mit gobco in den Jobs `condcov` und `condcov-heavy`.
+- **testgen:** `make test-testgen`: die Tests von `core/crypto`, `core/account`, `core/sync`, `core/emergency`,
+  `core/access` und des Angriffs-Harness mit dem Build-Tag `symbolon_testgen`, also auf Konten der
+  Test-Generation (spec/28 CM-17: ML-DSA-87, ML-KEM-1024 + P-384, andere Labels und Längen). Danach
+  `scripts/testgen-guard.sh`: `build-release.sh` lehnt Build-Tags ab, ein Release-Binary enthält die Test-Generation
+  nicht (Marker `symbolon/testgen-`), und `symbolon_testgen` kompiliert nicht zusammen mit `production`.
 - **mutation-diff** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete
   (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis>"`, Schwelle 95 %, Bericht als Artefakt). Ohne geänderte Zeilen in
   den strengen Paketen ist der Job sofort grün.
 - **server-db:** die Server-Tests unter `-race` gegen einen Postgres-18-Service (Digest gepinnt), der
   Ende-zu-Ende-Test muss wirklich laufen, und `make generate-api` ohne Diff.
 - **server-gates:** gegen denselben Service die Anweisungsabdeckung des Servers (`make cover-server`) sowie
-  Bedingungsabdeckung und MC/DC der Server-Pakete (`make mcdc-server`, ≥ 90 % je Paket).
+  Bedingungsabdeckung und MC/DC der Server-Pakete (`make mcdc-server`, ≥ 90 % je Paket), danach die
+  Ende-zu-Ende-Tests in der Test-Generation (`make test-testgen-server`): echte API und echtes Schema mit den
+  größeren Bundles und Signaturen.
 - **ssh-interop:** `scripts/interop-ssh.sh` gegen das OpenSSH und Git des Runners, als root über `sudo`.
 - **lint:** golangci-lint (Version in der Action, Konfiguration `.golangci.yml`) über das Root-Modul. Renovate
   kennt die Version im `with: version:` der Action nicht; sie wird von Hand angehoben (das Release-Binary muss mit
@@ -96,6 +110,19 @@ alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
   weitergeht statt beim eingecheckten Korpus neu zu beginnen; gespeichert wird nur nach einem grünen Job. Ein
   manipulierter Korpus könnte nur das Fuzzing verschlechtern, er erreicht keinen Build und keinen Release.
 - **cbordiff:** der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt).
+- **josediff:** der Differenztest der eigenen Prüfung von OIDC-ID-Tokens (`core/crypto` jose.go, `core/oidc`, der
+  Verifier des Brokers) gegen `github.com/coreos/go-oidc/v3` und `github.com/go-jose/go-jose/v4` im eigenen Modul
+  `tools/josediff` (`make josediff`, nachts mit 10 min Fuzzing): gültige Tokens aller Schlüsselgrößen, ein Katalog
+  von Angriffen und JWK-Set-Varianten, die bewussten Abweichungen. Er schlägt fehl, wenn Symbolon ein Token annimmt,
+  das die Bibliotheken ablehnen, oder beide es verschieden lesen; strenger als die Bibliotheken darf Symbolon sein.
+- **rebuild:** `scripts/rebuild.sh --twice` auf dem Kopf von `main` (nur wenn er sich bewegt hat): Go-Binaries,
+  Link-Seiten und Erweiterungs-Pakete zweimal in frischen Containern, die sich in Pfad, Benutzer, umask,
+  Dateizeiten, Zeitzone, Locale und Parallelität unterscheiden, byte-genau verglichen; bei einer Abweichung beide
+  Builds als Artefakt `rebuild-twice` für `diffoscope` (`release.md` „Selbst nachbauen“).
+- **rebuild-release** (sonntags und von Hand): der neueste veröffentlichte Release, nachgebaut wie von Dritten
+  (`scripts/rebuild.sh --release`) und gegen sein signiertes `SHA256SUMS` verglichen. Am Release ändert sich nichts;
+  ein Fehlschlag heißt, dass festgenagelte Quellen (Images, Module, npm-Pakete, Debian-Snapshot) fehlen oder
+  anderes liefern.
 
 Läuft nur auf dem Default-Branch; in Forks sind Zeitpläne standardmäßig aus.
 

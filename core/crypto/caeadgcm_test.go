@@ -167,7 +167,7 @@ func TestCAEADGCMOpenRejectsAuthenticOversized(t *testing.T) {
 	nonce := bytes.Repeat([]byte{4}, GCMNonceSize)
 	pt := make([]byte, MaxCAEADPlaintext+1)
 	adHash := Hash(nil)
-	commit, ke := caeadDerive(key, nonce, "share", adHash[:])
+	commit, ke := caeadDerive(gen1, key, nonce, "share", adHash[:])
 	head := append(append([]byte{Generation}, nonce...), commit...)
 	short := newGCM(ke).Seal(bytes.Clone(head), nonce, pt[:MaxCAEADPlaintext], adHash[:])
 	if got, err := CAEADGCMOpen(key, "share", nil, short); err != nil || len(got) != MaxCAEADPlaintext {

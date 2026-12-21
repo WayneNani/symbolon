@@ -91,6 +91,7 @@ func (x *device) pair(name string) *device {
 	nd, err := account.StartPairing(acct, logsOpts(name))
 	noErr(n.t, err)
 	tr := n.srv.Client(name, acct)
+	noErr(n.t, x.e.OpenPairingWindow(n.ctx)) // "add device" on x first (05 PR-11)
 	poll, err := sync.StartPairing(n.ctx, tr, nd, acct)
 	noErr(n.t, err)
 	noErr(n.t, x.e.ApprovePairing(n.ctx, x.d, nd.Code(), func(*account.PairingRequest) bool { return true }))

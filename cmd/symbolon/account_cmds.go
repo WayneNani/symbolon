@@ -24,7 +24,7 @@ const rendezvousTimeout = 10 * time.Minute
 // cmdInit creates a new account on this device (05 §1): device authority, genesis, personal vault, a recovery-code
 // set that the user must type back (CD-1…CD-4) before anything is stored, then the account on the server.
 func cmdInit(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "init", "--server URL --handle NAME [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service]")
+	fs := flags(e, "init", "--server URL --handle NAME [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service|tpm2]")
 	server := fs.String("server", "", "server origin, e.g. https://vault.example.org")
 	handle := fs.String("handle", "", "account handle (lowercase, 3–64 characters)")
 	name := fs.String("name", "cli", "name of this device")
@@ -70,7 +70,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	if err := h.create(); err != nil {
 		return err
 	}
-	d, out, err := account.Create(options(ps, norm.NFC.String(*name), e.clock))
+	d, out, err := account.Create(options(ps, ref.storage(), norm.NFC.String(*name), e.clock))
 	if err != nil {
 		return err
 	}
@@ -101,7 +101,7 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Account created. This device: %s.\n", shortID(d.Authority()))
-	fmt.Fprintf(e.stdout, "Key storage: %s.\n", storageLine(x.f))
+	fmt.Fprintf(e.stdout, "Key storage: %s.\n", storageLine(registeredStorage(x.d.Log(), x.d.Authority()), x.f))
 	return nil
 }
 
@@ -219,7 +219,7 @@ func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k c
 // cmdPair pairs a new device (05 §3): without --accept on the new device (shows the code and waits), with
 // --accept on an existing device (the user types the code).
 func cmdPair(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "pair", "--server URL --account HANDLE [--name DEVICE] [--key-store file|secret-service] | --accept")
+	fs := flags(e, "pair", "--server URL --account HANDLE [--name DEVICE] [--key-store file|secret-service|tpm2] | --accept")
 	accept := fs.Bool("accept", false, "approve a new device on this (existing) device")
 	server := fs.String("server", "", "server origin (new device)")
 	handle := fs.String("account", "", "account handle (new device)")
@@ -252,7 +252,7 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	n, err := account.StartPairing(acct, options(ps, norm.NFC.String(*name), e.clock))
+	n, err := account.StartPairing(acct, options(ps, ref.storage(), norm.NFC.String(*name), e.clock))
 	if err != nil {
 		return err
 	}
@@ -263,11 +263,15 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	poll, err := sync.StartPairing(ctx, anon, n, acct)
+	if errors.Is(err, sync.ErrNoPairingWindow) {
+		return fmt.Errorf("%w: first run 'symbolon pair --accept' on a device that already belongs to the account "+
+			"(it waits for the code), then run this command again within 10 minutes", err)
+	}
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Pairing code: %s\n", n.Code())
-	fmt.Fprintln(e.stdout, "On a device that already belongs to the account run 'symbolon pair --accept' and type this code.")
+	fmt.Fprintln(e.stdout, "Type this code on the device where 'symbolon pair --accept' is waiting.")
 	fmt.Fprintln(e.stdout, "Only type codes that your own device shows: whoever has the code can pair a device (PR-6).")
 	var resp account.PairingResponse
 	err = waitFor(ctx, e, rendezvousTimeout, func() (bool, error) {
@@ -323,6 +327,12 @@ func pairAccept(ctx context.Context, e *env) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
+	// The server accepts the new device's request only while this window is open (05 PR-11).
+	if err := x.eng.OpenPairingWindow(ctx); err != nil {
+		return err
+	}
+	fmt.Fprintln(e.stdout, "Pairing window open for 10 minutes. On the new device run:")
+	fmt.Fprintln(e.stdout, "  symbolon pair --server <url> --account <handle>")
 	code, err := e.secret("Pairing code shown on the new device: ")
 	if err != nil {
 		return err
@@ -494,7 +504,7 @@ func (x *device) activeCodes() int {
 // cmdRecover joins this device with a recovery code (05 §4 steps 1–7). The device is unconfirmed until head
 // confirmation; the used code is removed afterwards (UC-4).
 func cmdRecover(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "recover", "--server URL --account HANDLE [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service]")
+	fs := flags(e, "recover", "--server URL --account HANDLE [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service|tpm2]")
 	server := fs.String("server", "", "server origin")
 	handle := fs.String("account", "", "account handle")
 	name := fs.String("name", "cli", "name of this device")
@@ -606,7 +616,7 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 	if err != nil {
 		return err
 	}
-	d, out, err := join(options(ps, norm.NFC.String(t.name), e.clock))
+	d, out, err := join(options(ps, ref.storage(), norm.NFC.String(t.name), e.clock))
 	if err != nil {
 		return err
 	}
@@ -786,7 +796,7 @@ func cmdStatus(ctx context.Context, e *env, args []string) error {
 	if x.d.Status() != account.StatusConfirmed {
 		fmt.Fprintln(e.stdout, "WARNING: unconfirmed device: read-only until 'symbolon confirm' (UC-2)")
 	}
-	fmt.Fprintf(e.stdout, "Key storage:         %s\n", storageLine(x.f))
+	fmt.Fprintf(e.stdout, "Key storage:         %s\n", storageLine(registeredStorage(x.d.Log(), x.d.Authority()), x.f))
 	fmt.Fprintf(e.stdout, "Account log:         entry %d, key epoch %d\n", st.Logs.Account.Seq, l.Epoch().Epoch)
 	fmt.Fprintf(e.stdout, "Recovery codes:      %d active\n", x.activeCodes())
 	if x.d.Saved().Recovery != nil {

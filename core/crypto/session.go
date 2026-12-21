@@ -33,7 +33,9 @@ type SessionPublicKey struct{ pk ed25519.PublicKey }
 
 // GenerateSessionKey creates a session key from a random seed.
 func GenerateSessionKey() *SessionKey {
-	return sessionFromSeed(randomBytes(SessionSeedSize))
+	var seed Secret
+	Erase(func() { seed = randomBytes(SessionSeedSize) }) // MH-1: the seed is erased when it is freed
+	return sessionFromSeed(seed)
 }
 
 // SessionKeyFromSeed rebuilds a session key from its 32-byte seed.
@@ -47,8 +49,12 @@ func SessionKeyFromSeed(seed Secret) (*SessionKey, error) {
 // sessionFromSeed builds the key from a 32-byte seed the caller owns. A public key derived from a clamped scalar
 // is never of small order, so it needs no validation.
 func sessionFromSeed(seed Secret) *SessionKey {
-	priv := ed25519.NewKeyFromSeed(seed)
-	return &SessionKey{seed: seed, priv: priv, pub: &SessionPublicKey{pk: priv.Public().(ed25519.PublicKey)}}
+	k := &SessionKey{seed: seed, pub: &SessionPublicKey{pk: make(ed25519.PublicKey, ed25519.PublicKeySize)}}
+	Erase(func() { // MH-1, MH-2: the private key is allocated inside, the public key outside
+		k.priv = ed25519.NewKeyFromSeed(seed)
+		copy(k.pub.pk, k.priv.Public().(ed25519.PublicKey))
+	})
+	return k
 }
 
 // Seed returns a copy of the seed.
@@ -62,7 +68,10 @@ func (k *SessionKey) Sign(label string, msg []byte) ([]byte, error) {
 	if err := checkLabel(label); err != nil {
 		return nil, err
 	}
-	return ed25519.Sign(k.priv, sessionMessage(label, msg)), nil
+	m := sessionMessage(label, msg)
+	sig := make([]byte, ed25519.SignatureSize)
+	Erase(func() { copy(sig, ed25519.Sign(k.priv, m)) }) // MH-1, MH-2
+	return sig, nil
 }
 
 // String returns Redacted.

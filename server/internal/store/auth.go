@@ -221,6 +221,40 @@ func (s *Store) UseNonce(ctx context.Context, nonce []byte, until time.Time) (fr
 	return fresh, err
 }
 
+// ChallengeKey is a MAC key of the stateless sign-in challenges (spec/05 SV-2a).
+type ChallengeKey struct {
+	ID      int64
+	Key     []byte
+	Created time.Time
+}
+
+// ChallengeKeys returns the current challenge keys, newest first. candidate (32 random bytes) becomes the new key
+// when no key is younger than a day; keys older than a day and 10 minutes are removed.
+func (s *Store) ChallengeKeys(ctx context.Context, candidate []byte) ([]ChallengeKey, error) {
+	var keys []ChallengeKey
+	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "select id, key, created_at from app.challenge_keys($1)", candidate)
+		if err != nil {
+			return err
+		}
+		keys, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (ChallengeKey, error) {
+			var k ChallengeKey
+			return k, r.Scan(&k.ID, &k.Key, &k.Created)
+		})
+		return err
+	})
+	return keys, err
+}
+
+// UseChallenge records the tag of an accepted stateless challenge until it expires and reports whether it was new
+// (a challenge signs in once).
+func (s *Store) UseChallenge(ctx context.Context, tag []byte, until time.Time) (fresh bool, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.use_challenge($1, $2)", tag, until).Scan(&fresh)
+	})
+	return fresh, err
+}
+
 // RevokeSession ends the session with the given token hash (sign-out).
 func (s *Store) RevokeSession(ctx context.Context, id Identity, tokenHash []byte) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {

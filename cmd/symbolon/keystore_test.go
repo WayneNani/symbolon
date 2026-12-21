@@ -8,7 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/internal/tpm2/swtpm"
 )
 
 // fakeSecrets is the Secret Service of the session bus as the CLI sees it (keystore.SecretAPI): one collection per
@@ -196,7 +200,7 @@ func TestKeyStoreSecretService(t *testing.T) {
 			delete(w.secrets.items, p)
 		}
 	}
-	b.fail("missing from the Secret Service", "", "status")
+	b.fail("missing from its key store", "", "status")
 
 	// Deleting the account removes the item; a service that is gone by then is only reported.
 	out := a.must("alice\n", "account", "delete")
@@ -231,5 +235,98 @@ func TestKeyStoreRecover(t *testing.T) {
 	}
 	if !strings.Contains(x.run("", "status").err, "no Symbolon device") {
 		t.Fatal("the device survived the deletion")
+	}
+}
+
+// TestKeyStoreTPM (07 KS-17…KS-24, OI-72): --key-store tpm2 seals the platform secret by the TPM under a PIN; the
+// PIN is asked twice at setup and once by every command that opens the device; a wrong PIN stops the command with
+// the attempts left; the device registers the storage of KS-22 (swtpm is a software TPM: "software"); pairing and
+// recovery choose the store as well; without a TPM, or after the TPM was cleared, the command stops.
+func TestKeyStoreTPM(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	if r := a.tryInitNamed("alice", "laptop", "--key-store", "tpm2"); r.code == 0 ||
+		!strings.Contains(r.err, "no TPM 2.0 device") {
+		t.Fatalf("init without a TPM: %+v", r)
+	}
+	w.swtpm = swtpm.Start(t)
+	for _, c := range []struct {
+		pins []string
+		want string
+	}{
+		{[]string{"123456", "654321"}, "the two PINs differ"},
+		{[]string{"12345"}, "at least 6 characters"},
+	} {
+		a.initPIN = c.pins
+		if r := a.tryInitNamed("alice", "laptop", "--key-store", "tpm2"); r.code == 0 || !strings.Contains(r.err, c.want) {
+			t.Fatalf("%v: %+v", c.pins, r)
+		}
+	}
+	a.initPIN = []string{"123456", "123456"}
+	r := a.tryInitNamed("alice", "laptop", "--key-store", "tpm2")
+	if r.code != 0 || !strings.Contains(r.out, "Key storage: software (sealed by the TPM under a PIN") {
+		t.Fatalf("init: %+v", r)
+	}
+	h := &home{dir: a.home}
+	f, err := h.loadDevice()
+	noErr(t, err)
+	if f.KeyStore != keystore.KindTPM2 || len(f.StoreID) != 32 {
+		t.Fatalf("record %+v", f)
+	}
+	if _, err := os.Stat(filepath.Join(a.home, "tpm-"+f.StoreID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(a.home, filePlatform)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a platform-secret file was written: %v", err)
+	}
+	if !strings.Contains(statusField(a.must("123456\n", "status"), "Key storage"), "TPM") {
+		t.Fatal("status does not name the TPM")
+	}
+	if r := a.fail("wrong TPM PIN", "000000\n", "status"); !strings.Contains(r.err, "attempts left") {
+		t.Fatalf("%+v", r)
+	}
+	a.must("123456\n", "health", "hibp", "status")
+
+	// Pairing and recovery with the TPM store.
+	b := w.cli()
+	w.onSleep = func() bool {
+		a.must("123456\n"+lastCode(b.out.String(), "Pairing code")+"\ny\n", "pair", "--accept")
+		return false
+	}
+	b.must("234567\n234567\n", "pair", "--server", origin, "--account", "alice", "--key-store", "tpm2")
+	b.must("234567\n", "status")
+	codes := w.cli().initAccount("carol")
+	c := w.cli()
+	c.must("y\n"+codes[0]+"\n345678\n345678\n", "recover", "--server", origin, "--account", "carol",
+		"--key-store", "tpm2")
+	c.must("345678\n", "status")
+
+	// The input ends at the first or at the repeated PIN prompt: nothing is created.
+	x := w.cli()
+	for _, in := range []string{"", "456789\n"} {
+		if r := x.run(in, "pair", "--server", origin, "--account", "alice", "--key-store", "tpm2"); r.code == 0 {
+			t.Fatalf("pair without a PIN: %+v", r)
+		}
+	}
+	if entries, _ := os.ReadDir(x.home); len(entries) != 0 {
+		t.Fatalf("left behind: %v", entries)
+	}
+
+	// A cleared TPM: the device key is lost.
+	w.swtpm.Clear(t)
+	a.fail("the TPM was cleared", "123456\n", "status")
+}
+
+// TestRegisteredStorage: the storage a device restores with is the one its log registered (02 DV-4).
+func TestRegisteredStorage(t *testing.T) {
+	d, _, err := account.Create(options(make(crypto.Secret, 32), logs.StorageHardware, "x", nil))
+	noErr(t, err)
+	if registeredStorage(d.Log(), d.Authority()) != logs.StorageHardware ||
+		registeredStorage(d.Log(), logs.ID{1}) != logs.StorageSoftware {
+		t.Fatal("registeredStorage")
+	}
+	if (keyRef{hardware: true}).storage() != logs.StorageHardware || (keyRef{}).storage() != logs.StorageSoftware {
+		t.Fatal("keyRef.storage")
 	}
 }

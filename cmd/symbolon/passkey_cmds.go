@@ -270,7 +270,7 @@ func passkeyKeys(ctx context.Context, e *env, args []string) error {
 // cmdUnlock joins this device with a security key (05 §2, SK-7): WebAuthn sign-in with the key's assertion, the
 // passkey authority from its hmac-secret output, an unconfirmed device signed by it.
 func cmdUnlock(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "unlock", "--key --server URL --account HANDLE [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service]")
+	fs := flags(e, "unlock", "--key --server URL --account HANDLE [--name DEVICE] [--rp-id RPID] [--key-store file|secret-service|tpm2]")
 	key := fs.Bool("key", false, "unlock with a FIDO2 security key registered by 'symbolon passkey add'")
 	server := fs.String("server", "", "server origin")
 	handle := fs.String("account", "", "account handle")
@@ -433,7 +433,7 @@ func joinWithKey(ctx context.Context, e *env, h *home, t joinTarget, conn Conn,
 	if err != nil {
 		return err
 	}
-	d, out, err := join(options(ps, norm.NFC.String(t.name), e.clock))
+	d, out, err := join(options(ps, ref.storage(), norm.NFC.String(t.name), e.clock))
 	if err != nil {
 		return err
 	}

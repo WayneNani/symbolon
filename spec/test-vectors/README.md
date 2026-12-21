@@ -15,7 +15,7 @@ implementation of them would need the file first.
 | `wrap.json` | Wrap for every label of 02 §11 | wrong AD field per schema, wrong epoch, label confusion, unknown generation byte | 0 |
 | `sign.json` | Hybrid Sign/Verify with labels (01 §6), container `{g, ed, ml}` | label confusion, Ed25519 part invalid, ML-DSA part invalid, non-canonical S, unknown or missing generation field | 0 |
 | `session-sig.json` | Session signatures (01 §6.1, 05 §17) | label confusion, modified message, wrong key, modified, non-canonical S or truncated signature, small-order key | 1 |
-| `kid.json` | Bundle encoding `{g, sig_ed, sig_ml, kem}`, kid and bundle validation (01 §7) | small-order Ed25519 key, non-canonical encoding, truncated keys, invalid ML-KEM key, low-order X25519 key, unknown or missing generation field | 0 |
+| `kid.json` | Bundle encoding `{g, sig_ed, sig_ml, kem}`, kid and bundle validation (01 §7) | small-order Ed25519 key, non-canonical encoding, truncated keys, invalid ML-KEM key, low-order X25519 key, non-canonical X25519 encoding, unknown or missing generation field | 0 |
 | `authority-seed.json` | A9 seed derivation and resulting bundles (01 §7) | – | 0 |
 | `hpke.json` | HPKE suite (01 §8): X-Wing key from the A9 seed, sealed under fixed test randomness and checked by opening (`core/crypto` TestVectorsHPKE) | wrong info, wrong aad, modified or truncated enc (ML-KEM and X25519 part), modified or truncated ct, other recipient | 0 |
 | `sc.json` | Signcryption (01 §9), envelope with field `g` and `g` in the HPKE info | wrong sender, wrong recipient, forwarded envelope, ctx mismatch, missing signature, unknown envelope generation, HPKE info of another generation | 0 |
@@ -40,6 +40,14 @@ implementation of them would need the file first.
 | `webpush.json` | WebPush message encryption (RFC 8291, aes128gcm) of the push ping (17 NT-4): the RFC 8291 example and the ping under fixed keys; checked by `core/crypto` and the Android app (`WebPushTest`) | modified tag or salt, wrong auth secret, idlen other than 65, record larger than rs, truncated record, sender key off the curve | 3 |
 | `idp.json` | IdP policy (24 IP-6, IP-12): nonce bound to a session key, subject binding, PKCE S256 challenge (RFC 7636 appendix B); checked by `core/oidc` | – (the token checks are table tests of `core/oidc`) | 4 |
 | `export.json` | Encrypted client export (05 EX-3): key from the export code, associated data of a chunk, a one-chunk file opened to its JSON; checked by `core/importer` TestExportVectors (multi-chunk files, 1 MiB per chunk, are covered by TestExportContainerRoundTrip and TestOpenExportTampered) | wrong code, changed `created` in the header, only chunk sealed as not last (truncation), first chunk with index 1, frame appended after the last chunk, trailing byte, header only, other kind, unknown header key, header frame above 1 KiB, chunk frame above 1 MiB plus overhead, version 1 | 3 |
+
+**Independent check (R1-9).** `testing/conformance` recomputes `caead.json`, `wrap.json`, `caead-gcm.json`,
+`mac.json`, `kid.json` (positive vectors), `authority-seed.json`, `sign.json`, `sc.json`, `prf.json`,
+`safety-number.json`, `fingerprint.json` and `code.json` from the formulas of 01 and 02 with the Go standard library
+only: it imports no Symbolon package, and CBOR, XChaCha20-Poly1305 and the code alphabet are written there from the
+RFCs and this specification. The generator and `core/crypto` share one implementation; a formula that it got wrong
+would be wrong in the committed vectors as well, and the conformance package would notice. Its depguard exception in
+`.golangci.yml` is limited to that directory.
 
 Format:
 

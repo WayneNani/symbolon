@@ -406,7 +406,7 @@ func DecodeApproval(b []byte) (*Approval, error) {
 // unsigned returns the entry a proposal becomes, without signers and signatures (QR-6).
 func (p *Proposal) unsigned() *Entry {
 	h := p.Base.Hash
-	return &Entry{EntryCore: EntryCore{V: entryVersion(p.Log.Kind, p.Type, p.Body), G: crypto.Generation, Log: p.Log, Seq: p.Base.Seq + 1, Prev: &h, Time: p.Time,
+	return &Entry{EntryCore: EntryCore{V: p.V, G: p.G, Log: p.Log, Seq: p.Base.Seq + 1, Prev: &h, Time: p.Time,
 		Type: p.Type, Body: p.Body, Proposal: &ProposalRef{ID: p.Proposal, Expiry: p.Expiry}}}
 }
 
@@ -424,17 +424,25 @@ func (p *Proposal) Entry(approvals []*Approval) *Entry {
 }
 
 // CheckProposal checks a relayed proposal against the validated copy as if its entry were appended at the head,
-// except for the signatures (13 QR-3, QR-4): the log, base = the head (ErrChain: stale), a usable base (AN-1),
-// text in NFC, an unused proposal id (QU-3), a quorum type and a body valid in the state (OL-1…OL-7).
+// except for the signatures (13 QR-3, QR-4): the generation and format version (LV-1, EV-2), the log, base = the
+// head (ErrChain: stale), a usable base (AN-1), text in NFC, an unused proposal id (QU-3), a quorum type and a body
+// valid in the state (OL-1…OL-7).
 func (o *OrgLog) CheckProposal(p *Proposal) error {
 	e := p.unsigned()
+	if err := checkGeneration(e.G, e.Seq); err != nil {
+		return err
+	}
 	if err := o.link(e); err != nil {
 		return err
 	}
 	if err := o.usableAt(p.Base); err != nil {
 		return err
 	}
-	if _, err := checkText(e); err != nil {
+	body, err := checkText(e)
+	if err != nil {
+		return err
+	}
+	if err := checkVersion(e, body); err != nil {
 		return err
 	}
 	if o.proposals[p.Proposal] {

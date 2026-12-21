@@ -28,7 +28,8 @@
 // ErrRollback, ErrFork and ErrMissing also match items.ErrRollback, items.ErrFork and items.ErrMissing, the
 // stand-ins core/items used before this package existed. Further errors: ErrState (a stored state that does not open
 // or belongs to another holder, account or server), ErrMalformed (a record from the server that does not decode),
-// ErrNoKey, ErrNotReady, ErrDeclined, ErrInvalid, ErrMismatch (a safety number that does not match), and the
+// ErrNoKey, ErrNotReady, ErrNoPairingWindow (05 PR-11), ErrDeclined, ErrInvalid, ErrMismatch (a safety number that
+// does not match), ErrGap (a log that a re-upload after a server restore cannot reconnect, 28 RU-2), and the
 // transport errors ErrConflict, ErrSequence, ErrNotFound,
 // ErrForbidden, ErrRateLimited and ErrTooLarge that Transport implementations return for the server's refusals.
 package sync

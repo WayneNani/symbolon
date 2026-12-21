@@ -119,16 +119,34 @@ func (o *device) approve(code string) error {
 
 // memNet is the connector over the memserver; down makes every call fail as unreachable; relay, when set, replaces
 // the open agent requests the server lists (a server that chooses which envelope it lists, spec/23 AG-10).
+// noWindow: no device of the account has "add device" open; otherwise the account's pairing window is opened right
+// before the new device's request (05 PR-11), as that screen does.
 type memNet struct {
-	w     *world
-	down  bool
-	relay func([]sync.AgentListing) []sync.AgentListing
+	w        *world
+	down     bool
+	relay    func([]sync.AgentListing) []sync.AgentListing
+	noWindow bool
 }
 
 var errDown = errors.New("server down")
 
 func (n *memNet) Anonymous(context.Context, string) (sync.Transport, error) {
-	return n.w.srv.Session(logs.ID{}), nil
+	return windowed{Session: n.w.srv.Session(logs.ID{}), n: n}, nil
+}
+
+// windowed is the anonymous rendezvous transport of the new device.
+type windowed struct {
+	*memserver.Session
+	n *memNet
+}
+
+func (a windowed) CreatePairing(ctx context.Context, pid, acct logs.ID, req []byte) ([]byte, error) {
+	if !a.n.noWindow {
+		if err := a.n.w.srv.Session(acct).OpenPairingWindow(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return a.Session.CreatePairing(ctx, pid, acct, req)
 }
 
 func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ *crypto.AuthorityKeys) (vaultapp.Conn, error) {

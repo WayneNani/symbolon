@@ -23,7 +23,10 @@ const (
 	CodeUpdate       = "update"
 	// CodeChanged: the agent request under the id is not the one shown; nothing was decided (DecideAgent).
 	CodeChanged = "changed"
-	CodeUnknown = "unknown"
+	// CodeNoPairingWindow: no device of the account opened "add device", so the server refused this device's pairing
+	// request (05 PR-11; StartPairing).
+	CodeNoPairingWindow = "no-pairing-window"
+	CodeUnknown         = "unknown"
 )
 
 // Lock states.

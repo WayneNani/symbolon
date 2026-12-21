@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 11 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 < 1 s, M18 ≈ 3 s, M18b ≈ 1 s, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 13 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 < 1 s, M18 ≈ 3 s, M18b ≈ 1 s, M19 ≈ 2 min, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -49,6 +49,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M17 | Anchoring after a rotation and the release of an account that cannot anchor (03 AN-1, AN-2, AN-4, SR-4; 05 RV-2b; OI-272) | `m17-anchor-release.pv` | done, all properties proved (an object signed with a superseded identity of an account without the right to anchor is used only if that account signed it or an honest owner or admin released it, although the server holds the account's old and new keys and a removed authority of an admin; an admin's object waits for its own anchor, a malicious admin cannot release it); a malicious admin releasing a member's forged objects kept as the stated limit (L1, the same power as removing the member); sanity attacks S1–S3 found as expected; under 1 s |
 | M18 | AI agents: grant to a broker, short-lived token sealed to the agent (23 AG-17…AG-19; 22 BR-39…BR-42) | `m18-agent-broker.pv` | done, all properties proved (the honest broker mints only for a grant a human approved for exactly that agent, request, role and broker, one token per grant; the agent uses only a token the broker the human approved minted for its own request; a token for an honest agent stays secret, although the attacker is the network between agent and broker and registers machines with any bundle); sanity attacks S1–S5 found as expected; ≈ 3 s |
 | M18b | AI agents: SSH certificates of a broker for a key the agent side generated (23 AG-20…AG-22, PX-15…PX-17; 22 BR-42) | `m18b-agent-ssh.pv` | done, all properties proved (the honest broker certifies only the key of a request a human approved, for that agent, request, broker and role, once; a login with a certificate of the honest CA uses a key a human approved for that role; the SSH key of an honest agent stays secret); sanity attack S6 (key from the posted body) found as expected; ≈ 1 s |
+| M19 | Recovery after both signature schemes broke: freeze at the HWM, rekey confirmed by the user or by `bind` and PK-4, `bind` with `at` for a fresh client with codes only, identity number between peers (28 W-S, CM-10, CM-14, CM-15, CM-18; 02 §3.4, PK-4, ID-1; 03 AL-15; OI-283 (7)) | `m19-crypto-recovery.pv` | done, all properties proved (past confidentiality holds; a frozen device accepts and delivers envelopes only for key holders the user confirmed or it checked itself, and trusts a g+1 rotation signed by a confirmed g+1 device; a fresh client with a post-freeze code set trusts exactly the genuine history up to `at` and the genuine AK; peers exchange a g+1 TK only with the genuine current identities); while modelling, `bind` alone was found insufficient for a passkey rekey (it does not cover the bundle; PK-4 on the g+1 bundle is needed, S2; 28 W-S step 3 now says so); codes from before the freeze kept as the stated limit (L1); sanity attacks S1–S6 found as expected; ≈ 2 min |
 
 ## Common abstractions and why they are adequate
 
@@ -897,3 +898,49 @@ Model-specific choices: the roles are fixed by the shapes (A rightless after its
 account logs are abstracted to V's knowledge which identity is current and which superseded; the release changes no
 role, so its only effect is that the waiting object becomes usable. The quorum of a release is not modelled: it is
 not a quorum type (AN-4 (iii)), and every released object passed QU-2 when it was appended (M3a).
+
+## M19 — recovery after both signature schemes broke (`m19-crypto-recovery.pv`)
+
+OI-283 (7). Worst case 28 W-S: Ed25519 and ML-DSA-65 are both broken, KEM, AEAD, HKDF and HMAC hold, and the
+signature of generation g+1 holds. At the break the attacker receives every generation-g **signing** key: device
+keys, identity keys and the signing halves derived from the passkey and recovery secrets (universal forgery), but
+no KEM key, no secret and no `K_bind`. Setting: an account log genesis → `g0` (adds D2, passkey P, recovery set R,
+`bind` with `at`), and the devices D1 and D2 installed the advisory at that head (HWM `h0`, CM-14); the break comes
+after it. Beyond `h0`: D1 rekeys itself and the user confirms it on D2 with a code over the entry hash (step 2),
+then D1 rotates with its g+1 key and a g+1 identity and seals the new AK1 to D2; P is rekeyed with one assertion and
+a fresh `bind` over its `at` (step 3); D1 adds a new g+1 recovery set R' with a `bind` over its `at` and seals AK0
+to it (steps 3, 4). A fresh client holding only the codes of R' sees a log the server chooses (genesis, one entry,
+the record). Peers: admin A delivers a vault's g+1 TK to member B's current identity, B accepts one from A's; the
+current identities come from logs the server can forge beyond the peer's HWM, and the users compare the identity
+number (CM-18) over an out-of-band channel.
+
+| ID | Query | Result |
+|---|---|---|
+| W1 | `attacker(AK0)`: the AK at the freeze stays secret after W-S (past confidentiality holds, the KEM holds) | true |
+| W2 | `attacker(AK1)`: the AK of the g+1 rotation stays secret | true |
+| F1 | `attacker(akd2(m_fix))`: an envelope D2 writes beyond its HWM reaches only genuine key holders | true |
+| F2 | `D2Accept(m_fix, e) ==> HonestEntry(e)`: a frozen device accepts an entry beyond its HWM that adds or rekeys a key holder only if an honest device wrote it (user confirmation, or for a passkey `bind` **and** PK-4 on the g+1 bundle) | true |
+| F3 | `D2AcceptRotate(r) ==> HonestEntry(r)`: a rotation signed by a g+1 key whose rekey D2 confirmed is genuine, without a further confirmation | true |
+| F4 | `D2AcceptAK(ak) ==> CurrentAK(ak)`: D2 accepts only the genuine AK of that rotation | true |
+| B1 | `FreshTrust(m_fix, m) ==> HonestEntry(m)`: a fresh client with a post-freeze code set trusts only the genuine history up to the record's `at`, although every signature in it can be forged | true |
+| B2 | `FreshAcceptAK(m_fix, ak) ==> CurrentAK(ak)`: and only the genuine AK of the epoch at `at` | true |
+| P1 | `attacker(tka(m_fix))`: after comparing identity numbers, A's g+1 TK reaches only B | true |
+| P2 | `BAccept(m_fix, tk) ==> AGrant(m_fix, tk)`: B accepts only the TK the genuine A granted | true |
+| S1 | sanity (`m_nofreeze`): D2 accepts entries beyond its HWM when the old (forgeable) and the new signature verify; the attacker rekeys D1 or adds a device of its own and receives D2's next AK | false (attack) |
+| S2 | sanity (`m_bindonly`): D2 checks the passkey rekey by its `bind` alone; the attacker copies the honest record's `bind` into a rekey of P to its own bundle at the same position (`bind` covers account, genesis, id, kind and `at`, not the bundle) and receives the AK | false (attack) |
+| S3 | sanity (`m_noat`): `bind` without `at`; the attacker inserts a forged rotation with its own AK commitment before the copied record, and the fresh client trusts that history and the attacker's AK | false (attack) |
+| S4 | sanity (`m_beyond`): the fresh client also follows an entry after the record (not covered by `bind`) and accepts the attacker's AK | false (attack) |
+| L1 | documented limit (`m_old`): with only codes from before the freeze (`bind` at the genesis) a fresh client cannot tell a forged history after `at` from the real one (28 W-S step 4, 00 CF-5) | false (as expected) |
+| S5 | sanity (`m_nocmp`): peers trust the identity in each other's log; the server forges a rotation to its own g+1 identity, receives A's TK and makes B accept its TK | false (attack) |
+| S6 | sanity (`m_genesis`): peers compare the regular safety number over the genesis kids (ID-1: never change), which matches whatever current identity the server shows; same attacks as S5 | false (attack) |
+| — | reachability: D2 accepts the AK of D1's g+1 rotation; D2 takes the passkey path; the fresh client accepts AK0; B accepts A's TK | `not event(...)` false, as expected |
+
+Model-specific choices: the honest devices' state at the freeze is given directly (as in M4); entries forged
+before a client froze, and history a writer had accepted before the freeze, are the stated "Remains" of W-S and are
+not modelled. Each honest post-freeze entry extends `h0` directly; the order of the steps of CM-6 does not matter
+for these properties, each of which is checked per entry. The fresh client checks no signature: every authority it
+could check was introduced by a generation-g signature or a rekey authorised by one, so the attacker can produce
+every such signature. The identity and safety numbers are `H` over a label and two kids (01 §11 without the digit
+encoding); the human comparison is a pair of private channels. Not modelled: `resolve-fork` only by a g+1 recovery
+authority (CM-15; fork resolution is M3b/M13), the advisory's own authenticity (16 §10) and vault-log entries other
+than the TK delivery (a forged `grant` or `rotate` there is the peers' case).

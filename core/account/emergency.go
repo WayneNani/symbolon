@@ -16,10 +16,11 @@ func (d *Device) AddEmergency(p logs.EmergencyParams) (crypto.Secret, logs.ID, *
 	}
 	l := d.log
 	secret, id := randomKey(), logs.NewID()
-	keys := must(crypto.DeriveAuthorityKeys(secret, id[:]))
+	g := d.Generation()
+	keys := must(crypto.DeriveAuthorityKeysOf(g, secret, id[:]))
 	rec := boundRecord{AuthorityRecord: logs.AuthorityRecord{ID: id, Kind: logs.AuthorityEmergency,
 		Bundle: logs.KeyOf(keys.Bundle()), Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "emergency access"),
-		Emergency: &p}, kb: BindKey(secret, id)}
+		Emergency: &p}, kb: bindKeyOf(g, secret, id)}
 	out, err := d.addAuthorities([]boundRecord{rec})
 	if err != nil {
 		return nil, logs.ID{}, nil, err
@@ -60,7 +61,7 @@ func JoinEmergency(account logs.ID, p EmergencyJoin, o Options) (*Device, *Outpu
 	if a.Removed {
 		return nil, nil, ErrCode
 	}
-	keys, err := crypto.DeriveAuthorityKeys(p.Secret, p.Authority[:])
+	keys, err := crypto.DeriveAuthorityKeysOf(recordGeneration(a), p.Secret, p.Authority[:])
 	if err != nil {
 		return nil, nil, ErrCode
 	}

@@ -120,7 +120,7 @@ func (e *Engine) ExpireGrants(ctx context.Context, d *account.Device, vault ID) 
 // RequestAccess signs an access request of the own account (15 AR-2) and stores it at the server. It returns the
 // request id (its nonce).
 func (e *Engine) RequestAccess(ctx context.Context, d *account.Device, at AccessTransport, p access.Params) (ID, error) {
-	identity, err := identityOf(d)
+	identity, err := writerOf(d)
 	if err != nil {
 		return ID{}, err
 	}
@@ -363,7 +363,7 @@ func (e *Engine) EndBreakGlass(ctx context.Context, d *account.Device, vault, re
 // and validated there before it is uploaded.
 func (e *Engine) vaultEntry(ctx context.Context, w *ClientState, d *account.Device, vault ID, typ string,
 	body any) error {
-	identity, err := identityOf(d)
+	identity, err := writerOf(d)
 	if err != nil {
 		return err
 	}

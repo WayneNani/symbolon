@@ -2,8 +2,8 @@
 
 Draft. The format hooks are part of format v1 and implemented: generation tags (01 §1.1), `bind` over the log
 position (02 §3.4), the permanent account identity (02 ID-1) and the reserved entry types `rekey-authority` and
-`set-generation` (03 §4.4). The procedures of §4–§6 are **not implemented**; they are what a release that introduces
-generation 2 has to build (OI-283). This document says, for every primitive and trust anchor Symbolon depends on,
+`set-generation` (03 §4.4). The test generation of §6 (CM-17) is implemented as the ground for them; the procedures of
+§4 and §5 are **not implemented**; they are what a release that introduces generation 2 has to build (OI-283). This document says, for every primitive and trust anchor Symbolon depends on,
 what happens if it fails, who can then exploit it, what a client does, how an account recovers and what no recovery
 can repair. Rules are `CM-`, worst cases `W-`.
 
@@ -162,7 +162,9 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
     channel.
 - **Client on the advisory (freeze, CM-14, CM-15):** accepts no entry beyond its own HWM per log at the moment the
   advisory release was installed, of any generation, that adds, rekeys or rotates a key holder, unless the user
-  confirmed it (step 2) or the client checked its `bind` itself (step 3); delivers no envelope to a bundle that was
+  confirmed it (step 2), the client checked the record itself (step 3), or it is signed by a `g+1` bundle the client
+  confirmed or checked in one of these two ways (a `g+1` signature holds; proven by M19 F3, owner decision
+  2026-12-21); delivers no envelope to a bundle that was
   not active at that HWM and is not confirmed that way; trusts only its own validated copy for everything before it.
 - **Recovery:**
   1. each device creates its own `g+1` bundle and appends `rekey-authority`; the old signature in it proves nothing
@@ -170,11 +172,17 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   2. other own devices accept that rekey only after the user confirms it on both devices, as in pairing (05 §3):
      device authorities have no `bind`, so the user is the only trust path;
   3. a passkey or security key is rekeyed with a fresh `bind` (AL-15), and every other device that wants to trust it
-     either checks that `bind` itself (one assertion on that device) or has the user confirm it as in step 2; a
-     recovery-code set is replaced by a new `g+1` set whose records carry a `bind` written after the freeze;
+     either checks the record itself with one assertion on that device, or has the user confirm it as in step 2.
+     Checking the record means both: the `g+1` bundle the device derives from the second PRF salt has the record's
+     kid (02 PK-4, GN-7), and the `bind` verifies over the entry's `at` (AB-2). `bind` does not cover the bundle, so
+     `bind` alone lets the server copy the honest record's tag into a rekey to its own bundle at the same position
+     (formal model M19, S2). A recovery-code set is replaced by a new `g+1` set whose records carry a `bind` written
+     after the freeze;
   4. a fresh client without any old device (codes only) can rely on `bind` only for a record written after the freeze
-     (the new set of step 3): it then trusts the history up to that record's `at`, removes every authority it cannot
-     authenticate through `bind` or its own creation, rotates and re-pairs the remaining devices. With only codes from
+     (the new set of step 3): it then trusts the history up to that record's `at` and the record itself (PK-4, AB-2),
+     but no entry after the record, which no `bind` covers (M19, S4): its AK is the one whose `ak_commit` is the
+     latest up to `at`. It removes every authority it cannot authenticate through `bind` or its own creation,
+     rotates and re-pairs the remaining devices. With only codes from
      before the freeze it has the residual limit of full-loss recovery (00 CF-5): it cannot tell a forged history
      after the code's `at` from the real one;
   5. peers compare the identity number (CM-18) again, out of band, before they grant or accept a `g+1` TK (CM-10):
@@ -184,6 +192,13 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   any history a writer had accepted before the freeze (`bind` authenticates what its writer had accepted, AB-3). The
   re-confirmation in step 2 and head confirmation (05 §3.1) expose them; the resulting fork is resolved as in 03
   FR-5, where after the freeze only a recovery authority of generation `g+1` may sign `resolve-fork`.
+- **Formal model:** M19 (`spec/formal/m19-crypto-recovery.pv`) proves, with every generation-`g` signing key in the
+  attacker's hands, that past confidentiality holds, that a frozen client accepts and delivers envelopes only for key
+  holders confirmed as above, that a fresh client with a post-freeze code set trusts only the genuine history up to
+  `at` and the genuine AK, and that peers exchange a `g+1` TK only with the genuine current identities after
+  comparing identity numbers. Without the freeze, without PK-4 in step 3, without `at` in `bind`, when the fresh
+  client follows entries after the record, and when peers compare the genesis safety number or nothing, it finds the
+  attacks; codes from before the freeze are the stated limit of step 4.
 
 ### W-H SHA-256 collisions practical
 
@@ -309,11 +324,59 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
 - **Cause:** a lost database or a restore from an older backup.
 - **Effect:** no secret leaks. Clients see an older head than their HWM and stop with `logs.ErrRollback` (03 FR-2);
   witnesses of the transparency log see an inconsistent tree.
-- **Recovery:** the operator restores the newest backup. Clients that hold newer validated entries upload them again
-  (their signatures still verify), until the server's head reaches every client's HWM; this re-upload path does not
-  exist yet (OI-283). Entries no client holds any more are lost; the clients that wrote them see a fork and resolve it
-  (03 FR-5).
-- **Remains:** changes that only the server held (items written by a device that was then lost).
+- **Recovery:** the operator restores the newest backup and announces it (with the time of the backup). Clients that
+  hold newer validated log entries upload them again (their signatures still verify) by the re-upload below, until
+  the server's logs reach every client's HWM. Entries no client holds any more are lost; the clients that wrote them
+  see a fork and resolve it (03 FR-5). Implemented for log entries (`sync.Engine.Reupload`, `symbolon reupload`);
+  heads, blobs and envelopes are not re-uploaded (RU-6, OI-300).
+- **Remains:** changes that only the server held (items written by a device that was then lost), and the objects of
+  RU-6 written after the backup.
+
+#### Re-upload (RU)
+
+A rollback is also what an attack looks like (03 FR-2), so the re-upload neither hides it nor trusts the server's
+claim of a restore: it hands the server only what the server held before and leaves every decision to the ordinary,
+fully validated sync afterwards.
+
+- RU-1 (source): a client re-uploads only entries it validated and the server acknowledged or served before: the
+  own account log from its CS-13 copy (07, replayed from genesis by `ClientState.AccountCopy`, acknowledged entries
+  only) and each org and vault log from its CS-16 copy (its last entries up to the mark). The logs of pinned
+  accounts are never uploaded: they belong to those accounts. The server learns nothing it did not hold.
+- RU-2 (prefix only): per log the client fetches the served log from the entry its copy starts after (the copy
+  names it by `prev`; from genesis for a copy that starts there) and compares entry hashes position by position up
+  to the copy's end. It uploads only when the served log holds that entry with the hash the copy names and every
+  served entry equals the copy's entry at its seq, and the served log ends before the copy does. A served entry that
+  differs is a fork (`sync.ErrFork`): nothing is uploaded and the log stays stopped (03 FR-4). A served log that ends
+  before the entry the copy starts after cannot be reconnected (`sync.ErrGap`; a device with a longer copy, or the
+  account's device with the CS-13 copy, can). A served log that reaches the copy's end needs nothing.
+- RU-3 (normal append): the missing entries are appended in order through the normal append (`AppendLog`) with the
+  seq, `prev` and hash of the copy; the server accepts only what continues its chain (03 §1, one entry per position),
+  and a refusal stops that log (the others continue). Server-side effects are those of an ordinary append: the
+  transport registers the authorities of re-uploaded `add-authority` entries (05 PR-5); the authorities that a
+  re-uploaded entry removes are staged for the server-side revocation before the upload (05 RV-5), because the
+  restored server still lets them sign in. Org and vault logs need the append right the restored server grants
+  (admin, its access mirror of that time).
+- RU-4 (the client decides): the re-upload moves no high-water mark, copy or pin. Afterwards the client syncs as
+  always (LV, AL, VL, OL, FR-2): a server that took the upload but keeps serving the old state is still a rollback,
+  one that serves something else is a fork, and a mark never moves backwards. A malicious server gains nothing from
+  a re-upload it provokes by a pretended loss: it receives entries it held, and the client stays stopped until the
+  served logs again reach its marks.
+- RU-5 (started by the user): the client never re-uploads on its own when it meets a rollback. The user starts it
+  (`symbolon reupload`) after the operator announced the restore; until then the rollback stays an alarm (G9). The
+  rollback message names the command.
+- RU-6 (limits): not re-uploaded are head records, item blobs, envelopes and wraps (AK envelopes of a rotation,
+  identity and keyring wraps, TK envelopes of grants and rotations), the server's access mirror, WebAuthn
+  credentials and machine registrations. No client keeps them: a client holds only its newest head per vault (07 §2
+  `heads`; the apps' CS-18 copy also its blobs), and an envelope is sealed once and kept only until its follow-up is
+  done (07 §2 `outbox`). So a vault whose head chain a client accepted beyond the restored server stays a rollback
+  (`sync.ErrRollback`) for that client; a rotation after the backup is re-uploaded but its envelopes are missing
+  (other devices cannot adopt it, `logs.ErrEnvelope`); a device paired after the backup can sign in again only once
+  a device the backup knew has re-uploaded its `add-authority`; a passkey registered after the backup signs in again
+  only after it is registered anew. Open (OI-283): a re-upload of heads, blobs and envelopes needs a client-side
+  journal of its own writes since the last backup the operator confirmed.
+- RU-7 (transparency): the restored tree is a rollback for clients and witnesses (20 TL-3, TL-7); re-uploaded
+  account-log entries become new leaves. The user acknowledges the alarm (`symbolon transparency accept`) only after
+  the operator's announcement; witnesses start a new state (docs/betrieb.md).
 
 ### W-X The project ends
 
@@ -382,8 +445,9 @@ account. Before a real generation exists, a test generation (§6) exercises the 
   - W-K and W-A: no new envelopes of `g`; no trust in signatures of `g` identities and `g` emergency authorities
     beyond the HWM; the emergency authority is removed at once.
   - W-S: as in W-S "Client on the advisory": nothing beyond the HWM that adds, rekeys or rotates a key holder without
-    the user's confirmation or the client's own `bind` check; no envelopes to bundles confirmed neither way;
-    `resolve-fork` only by a `g+1` recovery authority.
+    the user's confirmation, the client's own check of the record (PK-4 and `bind`) or a signature of a `g+1` bundle
+    confirmed in one of these ways; no envelopes to bundles confirmed neither way; `resolve-fork` only by a `g+1`
+    recovery authority.
   - W-H: no new entries hashed with `g`; the switch carries `history`.
   - Planned cases: no freeze.
 - CM-16 (FIDO): `hmac-secret` and the WebAuthn algorithms are fixed by FIDO and the authenticator firmware. If they
@@ -396,6 +460,48 @@ account. Before a real generation exists, a test generation (§6) exercises the 
   CI before a real generation is needed. Until it exists, the tags of 01 §1.1 are tested only for the rejection of
   unknown values.
 
+  **Implemented (2026-12-21) for the underpinning, not for §4.** The tag `symbolon_testgen` adds generation 254 to
+  `core/crypto` (`GenerationTest`): ML-DSA-87 (context `symbolon/testgen-254`), HPKE with ML-KEM-1024 + P-384 and
+  AES-256-GCM, a 176-byte authority seed (Ed25519 32 ‖ ML-DSA 32 ‖ ML-KEM 64 ‖ P-384 48) and the label prefix
+  `symbolon/testgen-254/` for every label of 01 §1.2 (GN-7). SHA-256, HKDF and XChaCha20 in CAEAD stay; a change of
+  hash (CM-13) is not exercised, and CAEAD-GCM (pages, 01 §5) stays generation 1. Every primitive dispatches on the
+  generation through one table (`suiteOf`): a release has one entry, a test build two. Under the tag the tests of
+  `core/crypto`, `core/account`, `core/sync`, `core/emergency`, `core/access`, the attack harness and the server's
+  end-to-end tests (real API and Postgres) create their accounts in the test generation (`account.Options.Generation`);
+  `core/account` adds accounts that mix both generations (`make test-testgen`, `make test-testgen-server`, CI).
+  Generation 1 output is unchanged byte for byte (test vectors).
+
+  Release guard: `scripts/build-release.sh` refuses build tags and refuses a binary that contains the label prefix
+  (`TestGenerationMarker`); the tags `symbolon_testgen` and `production` (the desktop release build) do not compile
+  together; `scripts/testgen-guard.sh` checks all three in CI.
+
+  **Found and fixed** (places that hard-wired generation 1): the bundle and hybrid signature bounds before decoding
+  (`MaxBundleSize`, `MaxSignatureSize` 4096 → 8192), the emergency request bound (12, `MaxRequestSize`), the API
+  contract (bundles, hybrid signatures and emergency requests, CM-20) and the schema (migration 00029); the authority
+  seed length (restoring keys from a wrap, CM-19); the derivations of passkey, recovery and emergency authorities and
+  `K_bind` (now per generation of the authority's record); the PRF input (`account.PRFInputOf`); the generation of
+  new devices, identities, passkeys, recovery and emergency authorities (CM-19).
+
+  **Decided not to build now:** the procedures of §4 and §5 (CM-6…CM-16: `rekey-authority`, `set-generation`, the
+  switch, freezes). They need a kid history per authority (`ActiveAt`, AL-10 and FR-5 judge an entry by the
+  authority's kid at its position, not the current one), AK delivery to a rekeyed bundle, the generation of a
+  `Draft` and of log entries (`G` is 1 everywhere), the write generation of CAEAD after the switch, the PRF salt of
+  the new generation in every passkey flow of the CLI and the desktop app, machines and agents in generation `g+1`
+  and a format version for the two entry types. That is the work of the release that introduces generation 2
+  (OI-283 (3)); the test generation is the ground it is tested on.
+- CM-19 (generation of new key holders): a new device, identity, passkey, security-key, recovery or emergency
+  authority of an account is of the generation of the account's current identity (`Device.Generation`). Before
+  `set-generation` exists, the generation is chosen once, when the account is created (`Options.Generation`, 0 for
+  the newest the release writes) and a joining device takes it from the log. A derived authority (passkey, code,
+  emergency) is re-derived in the generation of its record's bundle, so an account that holds both generations
+  (after a future rekey) opens with either. A wrap of an authority seed (the device's own, the identity blob, the
+  sealed state) carries the seed's generation in its `g` byte (01 §2.6), so a client rebuilds the keys before it has
+  any log (sign-in, restore).
+- CM-20 (size bounds): bounds that apply before decoding leave room for every generation a release reads: 8192 bytes
+  for a key bundle, a hybrid signature and an emergency request, in the client, the API contract and the schema.
+  Generation 1 needs at most about 3.4 KiB per bundle or signature, the test generation about 4.7 KiB. A new
+  generation that exceeds them raises them in the release that reads it, together with the API and a migration.
+
 ## 7. Relation to other parts
 
 - 00 G5 (no downgrade) and R6 are unchanged; a generation is the unit of migration.
@@ -404,4 +510,6 @@ account. Before a real generation exists, a test generation (§6) exercises the 
 - 03 EV-4 and AL-7 (`min_version`) version structures, not algorithms; `set-generation` is separate (AL-16).
 - 05 §6 (rotation) carries every key change.
 - 16 (updates) carries advisories; its classical signatures are the main gap (W-Q, W-S, W-U).
+- Formal model M19 covers the W-S recovery (freeze, steps 2–5, CM-10, CM-18); `resolve-fork` after the freeze is not
+  part of it.
 - Open: OI-283.

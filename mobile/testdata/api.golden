@@ -4,6 +4,7 @@ const CodeChanged = "changed"
 const CodeIntegrity = "integrity"
 const CodeInvalid = "invalid"
 const CodeLocked = "locked"
+const CodeNoPairingWindow = "no-pairing-window"
 const CodeNotFound = "not-found"
 const CodeQuota = "quota"
 const CodeUnavailable = "unavailable"
@@ -40,6 +41,7 @@ func (*App).CreateShareLink(string, *ShareLinkDraft) (*CreatedLink, error)
 func (*App).DecideAgent(string, string, bool) (error)
 func (*App).DeclinePairing() (error)
 func (*App).Diff(string, int64, int64) (*DiffList, error)
+func (*App).ExpectPairing() (error)
 func (*App).FinishIdPLogin(string) (*IdPLoginResult, error)
 func (*App).GeneratePassword() (string, error)
 func (*App).History(string) (*History, error)

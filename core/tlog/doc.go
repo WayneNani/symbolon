@@ -4,8 +4,14 @@
 // heads and witness co-signatures, the witness's append-only decision (WI-2, WI-3) and the client's view of the tree
 // with its per-account sequences, conflicts and monitoring checks (TL-3…TL-8). It does no I/O.
 //
+// The tree and proof arithmetic (compact ranges, which nodes a proof holds, the verification of inclusion and
+// consistency proofs) is github.com/transparency-dev/merkle's, with this package's hashing (docs/entscheidungen.md
+// 2026-12-21); the tests compare it with RFC 9162's algorithms written out from the text (reference_test.go).
+// Only this package imports the library (depguard).
+//
 // The server is an adversary: every leaf, head, proof and co-signature it serves is decoded strictly and verified
-// here; nothing it claims is trusted. Proof verifiers stop after at most 64 hashes whatever the length of a proof.
+// here; nothing it claims is trusted. Proof verifiers refuse a proof longer than MaxProof hashes before they look at
+// it, and any proof whose length is not the one the sizes determine before they hash.
 //
 // Errors: ErrMalformed (an encoding that does not decode strictly), ErrProof (a proof that does not verify),
 // ErrRollback (a head smaller than one seen before), ErrSplit (a head that is not an extension of one seen before),

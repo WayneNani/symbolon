@@ -260,6 +260,9 @@ SLH-Hälfte für den Online-Schlüssel.
   (`release-verify.sh`) und selbst signiert. Empfehlung: das Format jetzt schwellwertfähig machen (PQ-4), die
   Schwelle 2 einschalten, sobald ein zweiter Rechner bereitsteht.
 - **E3 (Implementierung), entschieden 2026-12-20: d** (gekürzte circl-Kopie in `core/crypto`, Auflagen aus Abschnitt 7).
+  **Revidiert 2026-12-21: b** (circl `sign/slhdsa` selbst, gepinnt, nur in `core/crypto`; Regel „Abhängigkeiten sind
+  eine Abwägung“, docs/entscheidungen.md 2026-12-21). Die Schlüsselerzeugung aus festen Seeds ist dabei per Test
+  gesichert (`TestSLHSeedOrder`, ACVP keyGen über `SLHKeyFromSeed`).
 - **E4 (Zeitpunkt), entschieden 2026-12-20:** vor 1.0, zusammen mit der nächsten Root-Erneuerung (spätestens nach einem Jahr ab Root 1).
 
 ## 11. Änderungen an der Spezifikation (Vorschlag)

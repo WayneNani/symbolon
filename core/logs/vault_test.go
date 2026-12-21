@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -600,4 +601,83 @@ func TestVaultTail(t *testing.T) {
 	if h, ok := v.EnvelopeFor(1, bob.id); !ok || h != (Hash{1}) {
 		t.Fatalf("grant envelope %v %v", h, ok)
 	}
+}
+
+// TestRule_VL3_PrincipalKeepsKind: a principal id keeps its kind across grants (VL-3). A machine grant that reuses the
+// id of a revoked account principal (or the other way round) is malformed; otherwise the account's write history
+// would belong to a principal without an account reference, and checking an old revision or head of that account
+// (Access.Writer, SR-5) would dereference nil. Regression of review finding S1 (2026-12-21).
+func TestRule_VL3_PrincipalKeepsKind(t *testing.T) {
+	revoked := func(w *world, id ID, keep ...string) {
+		w.add(TypeRevoke, RevokeBody{Principal: id}, "alice")
+		var envs []EnvelopeRef
+		for _, n := range keep {
+			envs = append(envs, EnvelopeRef{Principal: w.accts[n].id})
+		}
+		slices.SortFunc(envs, func(a, b EnvelopeRef) int { return compareID(a.Principal, b.Principal) })
+		w.add(TypeRotate, VaultRotateBody{Epoch: 1, TKCommit: TKCommit(w.log.ID, 1, ak(1)), Envelopes: envs}, "alice")
+	}
+	machine := func(id ID) GrantBody {
+		return GrantBody{Principal: Principal{Machine: &id}, Bundle: KeyOf(key(77).Bundle()), Role: RoleRead, Epoch: 1,
+			Envelope: Hash{1}}
+	}
+	t.Run("account_becomes_machine", func(t *testing.T) {
+		w := sharedVault(t)
+		bob := w.accts["bob"].id
+		revoked(w, bob, "carol")
+		v := w.vault()
+		n := v.Len()
+		wantRule(t, v.Append(w.draft(TypeGrant, machine(bob), "alice")), ErrMalformed, "VL-3")
+		if v.Len() != n {
+			t.Fatal("state changed")
+		}
+	})
+	t.Run("machine_becomes_account", func(t *testing.T) {
+		w := sharedVault(t)
+		dave := w.accts["dave"].id
+		b := machine(dave)
+		b.Epoch = 0
+		w.add(TypeGrant, b, "alice")
+		revoked(w, dave, "bob", "carol")
+		wantRule(t, w.vault().Append(w.draft(TypeGrant, w.grantBody("dave", RoleRead, 1), "alice")), ErrMalformed,
+			"VL-3")
+	})
+	t.Run("account_again", func(t *testing.T) {
+		w := sharedVault(t)
+		revoked(w, w.accts["bob"].id, "carol")
+		w.add(TypeGrant, w.grantBody("bob", RoleWrite, 1), "alice")
+		if r, _ := w.vault().RoleAt(w.accts["bob"].id, w.vault().Head()); r != RoleWrite {
+			t.Fatal("re-grant of an account", r)
+		}
+	})
+	t.Run("machine_again", func(t *testing.T) {
+		w := sharedVault(t)
+		m := ID{0xee}
+		b := machine(m)
+		b.Epoch = 0
+		w.add(TypeGrant, b, "alice")
+		revoked(w, m, "bob", "carol")
+		w.add(TypeGrant, machine(m), "alice")
+		if r, _ := w.vault().RoleAt(m, w.vault().Head()); r != RoleRead {
+			t.Fatal("re-grant of a machine", r)
+		}
+	})
+}
+
+// TestBoundWithoutAccount: SR-5 for a principal without an account reference (a machine, or an unknown id) is
+// ErrUnauthorised, never a nil dereference, whatever the log data (defence in depth behind VL-3 and MK-3).
+func TestBoundWithoutAccount(t *testing.T) {
+	w := sharedVault(t)
+	v := w.vault()
+	carol := w.accts["carol"]
+	acct, err := w.dir.Account(carol.id)
+	ok0(t, err)
+	wantRule(t, v.bound(2, ID{0x99}, acct), ErrUnauthorised, "SR-5")
+	v.principals[carol.id].Principal = Principal{Machine: &carol.id}
+	wantRule(t, v.bound(2, carol.id, acct), ErrUnauthorised, "SR-5")
+	a := NewAccess(w.dir)
+	a.AddVault(v)
+	v.principals[carol.id].roles.set(2, RoleWrite)
+	_, err = a.Writer(w.log.ID, v.Head(), Signer{Account: carol.id, Ref: carol.head()})
+	wantRule(t, err, ErrUnauthorised, "SR-5")
 }

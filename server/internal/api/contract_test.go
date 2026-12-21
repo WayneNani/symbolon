@@ -37,7 +37,7 @@ var publicAllowlist = map[protoreflect.FullName]string{
 	"symbolon.v1.AuthService.BeginWebAuthnLogin":          "assertion options and credential ids (PK-1)",
 	"symbolon.v1.AuthService.FinishWebAuthnLogin":         "sign-in",
 	"symbolon.v1.AccountService.FetchRecoveryMaterial":    "spec/05 §4 step 2, RC-K3; 10 per account and hour in the database",
-	"symbolon.v1.PairingService.CreatePairing":            "the new device has no session (spec/05 §3 step 2); 8 open per account",
+	"symbolon.v1.PairingService.CreatePairing":            "the new device has no session (spec/05 §3 step 2); only while a device of the account holds the pairing window open, 8 per window (PR-11)",
 	"symbolon.v1.PairingService.TakePairingResponse":      "needs the poll token of the creator",
 	"symbolon.v1.MachineService.CreateMachineRequest":     "the machine has no session (spec/05 §10 step 1); 8 open per account",
 	"symbolon.v1.MachineService.TakeMachineResponse":      "needs the poll token of the creator",
@@ -50,7 +50,7 @@ var publicAllowlist = map[protoreflect.FullName]string{
 	"symbolon.v1.RequestLinkService.SendRequestLinkCode":  "as SendShareLinkCode for a request with email",
 	"symbolon.v1.TransparencyService.GetTreeHead":         "witnesses have no account (spec/20 TL-12): size, root and co-signatures, no leaf; reveals the number of account-log entries of the instance",
 	"symbolon.v1.TransparencyService.GetConsistencyProof": "as GetTreeHead: inner node hashes only, no leaf (TP4)",
-	"symbolon.v1.TransparencyService.AddCosignature":      "a witness uploads its co-signature (TL-14): only allowed kids, verified signature over this origin and the tree's root at that size, the newest per witness",
+	"symbolon.v1.TransparencyService.AddCosignature":      "a witness uploads its co-signature (TL-14, TL-15): only allowed kids, verified signature over this origin and the tree's root at that size, a time at most 600 s ahead, the newest per witness",
 }
 
 // Responses with a repeated field that is bounded without page_size, with the reason.

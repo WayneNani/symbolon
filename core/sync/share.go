@@ -24,6 +24,42 @@ func newTK() crypto.Secret {
 	return tk
 }
 
+// writerOf returns the identity keys of a device that may write (07 UC-2, 03 FR-4): an unconfirmed device writes
+// nothing (logs.ErrUnconfirmed), nor does a device whose account log forked (logs.ErrFork) or that has not adopted
+// the current AK (account.ErrAKOutdated, 05 §6 step 7; its identity is superseded too). The frontends check the same
+// before they offer a write; the engine does not rely on it.
+func writerOf(d *account.Device) (*crypto.AuthorityKeys, error) {
+	if err := writable(d); err != nil {
+		return nil, err
+	}
+	if !d.AKCurrent() {
+		return nil, account.ErrAKOutdated
+	}
+	return identityOf(d)
+}
+
+// writable checks UC-2 and FR-4 for a device (see writerOf).
+func writable(d *account.Device) error {
+	if d.Forked() {
+		return logs.ErrFork
+	}
+	if d.Status() != account.StatusConfirmed {
+		return logs.ErrUnconfirmed
+	}
+	return nil
+}
+
+// mayWrite checks UC-2 and FR-4 for the engine's own device before an upload that carries no device (heads,
+// attachments, vault-log entries). A replica that is not an account.Device (a machine or a verifier) holds no write
+// right in any vault (MK-3) and is refused (ErrInvalid).
+func (e *Engine) mayWrite() error {
+	d, isDevice := e.cfg.Account.(*account.Device)
+	if !isDevice {
+		return ErrInvalid
+	}
+	return writable(d)
+}
+
 // identityOf returns the device's current identity keys (ID-K1); without them it cannot sign (ErrNoKey).
 func identityOf(d *account.Device) (*crypto.AuthorityKeys, error) {
 	id := d.Identity()
@@ -39,7 +75,7 @@ func identityOf(d *account.Device) (*crypto.AuthorityKeys, error) {
 func (e *Engine) CreateVault(ctx context.Context, d *account.Device, kind logs.VaultKind, org *ID) (ID, error) {
 	vault := logs.NewID()
 	err := e.run(ctx, func(w *ClientState) error {
-		identity, err := identityOf(d)
+		identity, err := writerOf(d)
 		if err != nil {
 			return err
 		}
@@ -65,10 +101,7 @@ func (e *Engine) CreateVault(ctx context.Context, d *account.Device, kind logs.V
 		if err := scratch.Append(g); err != nil {
 			return err
 		}
-		wrap, err := d.KeyringWrap(scratch, 0, tk)
-		if err != nil {
-			return err
-		}
+		wrap := must(d.KeyringWrap(scratch, 0, tk)) // writerOf checked the device; the TK matches the genesis
 		// The keyring wrap first: a wrap whose genesis never arrives is orphaned and harmless (TK-1), a genesis
 		// without the wrap would lose the TK.
 		if err := e.putKeyring(ctx, wrap); err != nil {
@@ -185,7 +218,7 @@ func (e *Engine) grant(ctx context.Context, w *ClientState, d *account.Device, v
 	if len(shares) == 0 {
 		return nil
 	}
-	if _, err := identityOf(d); err != nil {
+	if _, err := writerOf(d); err != nil {
 		return err
 	}
 	if err := e.loadVaultKeys(ctx, w, d, vault); err != nil {
@@ -335,7 +368,7 @@ func (e *Engine) RotateVault(ctx context.Context, d *account.Device, vault ID) e
 
 // rotate appends revoke entries for principals and a rotate (see Revoke and RotateVault).
 func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, vault ID, principals []ID) error {
-	identity, err := identityOf(d)
+	identity, err := writerOf(d)
 	if err != nil {
 		return err
 	}
@@ -383,10 +416,7 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 	for i := range fs {
 		fs[i].Entry = rot.Ref()
 	}
-	wrap, err := d.KeyringWrap(scratch, epoch, tk)
-	if err != nil {
-		return err
-	}
+	wrap := must(d.KeyringWrap(scratch, epoch, tk)) // writerOf checked the device; the TK matches the rotate
 	// The keyring wrap first (see CreateVault), then the entries, then the envelopes, then the mirror memberships of
 	// removed accounts are dropped (RV-1).
 	if err := e.putKeyring(ctx, wrap); err != nil {

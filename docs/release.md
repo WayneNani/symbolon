@@ -209,7 +209,109 @@ Kalendereintrag mit den Daten aus `symbolon update check` („valid until“) ge
   verlorenen Key sofort per Root-Rotation entfernen (oben) und das Secret `TUF_ONLINE_KEY` ersetzen. Abhilfe später:
   targets und Release auf getrennte YubiKeys oder Release-Schwelle 2 (OI-163).
 - **Ein bösartiger Release** (vom Owner signiert) ist nicht abgedeckt; dagegen helfen nur Reproduzierbarkeit und
-  unabhängige Prüfer (`betrieb.md` „Release prüfen“).
+  unabhängige Prüfer (Abschnitt „Selbst nachbauen“, `betrieb.md` „Release prüfen“).
+
+## Selbst nachbauen
+
+Wer dem Owner und der CI nicht vertrauen will, prüft mit **einem Befehl**, dass die Dateien eines Releases genau
+aus dem getaggten Quelltext entstehen (umsetzungsplan AP 5.2):
+
+```sh
+git clone https://github.com/WayneNani/symbolon && cd symbolon
+scripts/rebuild.sh v0.1.1          # oder: make rebuild REF=v0.1.1
+# in einer toolbox/distrobox:  PODMAN="distrobox-host-exec podman" scripts/rebuild.sh v0.1.1
+# mit docker:                  PODMAN=docker scripts/rebuild.sh v0.1.1
+```
+
+**Voraussetzungen:** bash, git, curl, `ssh-keygen` (OpenSSH ab 8.2, wegen der FIDO2-Schlüssel), podman oder docker,
+Netz, etwa 2 GB Platz für zwei Images (je etwa 250 MB) und Zwischenstände. Zwei Builds (`--twice`) dauern auf einem
+Rechner mit 16 Kernen und vorhandenen Images etwa zweieinhalb Minuten. Es läuft immer nur ein Container, jeder mit
+höchstens 6 GB Speicher (`REBUILD_MEMORY`); `REBUILD_MIN_AVAILABLE_GB=6` wartet vor jedem Container, bis so viel
+Speicher frei ist.
+
+**Was der Befehl tut:**
+
+1. Er nimmt den Quelltext des Tags mit `git archive` (nur versionierte Dateien, Dateirechte wie bei einem frischen
+   Checkout) und packt ihn in einem frischen Container aus.
+2. Die Bauumgebung legt der Commit selbst fest, nicht das Skript: die Images für Go und Node aus
+   `server/deploy/Containerfile` (per Digest), die Go-Version aus `go.mod`, die npm-Lockfiles, die Flags aus
+   `scripts/build-release.sh` und die Liste `RELEASE_PKGS` aus dem `Makefile` des Tags. Ein alter Tag wird also mit
+   den Werkzeugen gebaut, mit denen er erschienen ist. `zip` für die Erweiterung kommt aus dem Debian-Snapshot, aus
+   dem das Node-Image gebaut wurde.
+3. Er lädt `SHA256SUMS` und `SHA256SUMS.sig` des Releases, prüft die Offline-Signatur gegen
+   `release/allowed_signers` des Tags und vergleicht jedes nachgebaute Artefakt mit seiner Zeile. Die Link-Seiten
+   vergleicht er mit `share/SHA256SUMS` des Tags (diese Hashes stehen auch in den Release-Notizen).
+4. Er gibt je Artefakt eine Zeile aus: `identical`, `MISMATCH` (mit beiden Hashes), `NOT-LISTED` oder `not-rebuilt`
+   mit dem Grund. Exit-Status 0 nur, wenn alles Verglichene byte-gleich ist. Bei einer Abweichung bleibt
+   `out/rebuild.XXXXXX/` liegen, und das Skript nennt die `diffoscope`-Befehle für den Vergleich.
+
+**Zwei Builds statt Release** (`--twice`, Standard für alles, was kein Release-Tag ist, z. B.
+`scripts/rebuild.sh --twice HEAD`): Der Befehl baut zweimal und vergleicht die beiden Builds. Sie unterscheiden sich
+in Merkmalen, die keine Rolle spielen dürfen:
+
+| Merkmal | Build a | Build b |
+|---|---|---|
+| Verzeichnis | `/build/symbolon` | `/tmp/rebuild-b/a-different/and-longer-path/to-the/source` |
+| Benutzer | root | uid 4711 ohne Eintrag in `/etc/passwd` |
+| umask | 022 | 077 |
+| Dateizeiten des Quelltexts | Commit-Zeit | jetzt |
+| Zeitzone, Locale | UTC, `C.UTF-8` | `Pacific/Auckland` (im Januar 1980, dem Zeitstempel der Zip-Einträge, UTC+13), `de_DE.UTF-8` (im Image nicht vorhanden) |
+| Hostname, Parallelität | `rebuild-a`, `-p 4` | `rebuild-b-other-machine`, `-p 2` |
+| Caches, Uhrzeit | leer | leer, Minuten später |
+
+Mit `--release --twice` laufen beide Vergleiche. `--desktop` baut zusätzlich die Desktop-App
+(`tools/desktop/Containerfile` mit eigenem Debian-Snapshot, etwa 3 GB Images; in Build b ohne Build-Cache, die
+übrigen Unterschiede der Tabelle gelten dort nicht, weil der Containerfile die Umgebung festlegt) und damit die
+deb- und rpm-Pakete. `--keep` behält das Arbeitsverzeichnis auch bei Erfolg.
+
+**Was nachgebaut wird und was nicht** (Stand 2026-12-21, geprüft gegen v0.1.1: `scripts/rebuild.sh --desktop v0.1.1`
+fand 23 der 38 Assets und die sechs Link-Seiten byte-gleich, die übrigen 15 sind 13 SBOMs, der Image-Verweis und
+das Flatpak):
+
+| Artefakt | Im Release | `rebuild.sh` | Ergebnis |
+|---|---|---|---|
+| Go-Binaries `symbolon`, `symbolon-nm`, `symbolon-server`, `symbolon-admin`, `symbolon-witness` (linux amd64, arm64) | ja | ja | v0.1.1: alle 10 byte-gleich mit `SHA256SUMS`; zwei Builds byte-gleich |
+| Link-Seiten (`share/`, sechs Dateien) | im Image, Hashes in den Notizen | ja, gegen `share/SHA256SUMS` | byte-gleich in beiden Umgebungen |
+| Browser-Erweiterung `symbolon-{chromium,firefox}.zip` | ja | ja | v0.1.1: byte-gleich in der Umgebung des Runners (umask 022, UTC). v0.1.1 hängt aber von Zeitzone und Dateirechten ab, Build b weicht ab; seit 2026-12-21 behoben (unten) |
+| Desktop-App `symbolon-desktop_linux_amd64` | ja | mit `--desktop` | v0.1.1: byte-gleich; `release.yml` baut sie zusätzlich auf zwei Runnern und vergleicht |
+| deb- und rpm-Pakete (10) | ja | mit `--desktop` (sie enthalten die App) | v0.1.1: alle 10 byte-gleich (ohne native Signatur; mit ihr hilft `scripts/packages.sh compare`) |
+| Flatpak-Bundles | ja | nein: `make flatpak` (privilegierter Container) | `release.yml` baut zweimal, `release-verify.sh` baut nach |
+| Server-Image | Digest in `symbolon-server-image.txt` | nein | der Digest hängt am Builder (BuildKit); den Inhalt prüft `scripts/image-verify.sh` nach `make release-binaries` (`betrieb.md` „Release prüfen“) |
+| SBOMs `*.spdx.json` | ja | nein | syft schreibt Erstellungszeit und einen zufälligen Namensraum hinein; sie beschreiben, sie werden nicht ausgeführt |
+| Android `.aar`, APK | nein | nein | nicht geprüft (OI-90): Go-Teil ohne Pfade und Build-ID, Archiv mit `strip-nondeterminism`, APK ohne VCS-Stempel, aber nie zweimal gebaut und verglichen |
+
+**Gefunden und behoben (2026-12-21):**
+
+- **Erweiterung:** `zip` speichert die Dateirechte. `copyFileSync` übernahm sie aus dem Checkout (`popup.html`,
+  `popup.css`), `writeFileSync` aus der umask; ein Checkout mit umask 002 oder 077 ergab andere Pakete.
+  `extension/scripts/build.mjs` setzt jetzt 0644 wie die festen Dateizeiten. Die Zeitzone (`zip` speichert
+  Ortszeit) war schon vorher behoben (`TZ=UTC`), aber erst nach v0.1.1.
+- **Go-Binaries:** `scripts/build-release.sh` hielt `GOFLAGS`, `CGO_ENABLED` und die Toolchain fest, nicht aber
+  andere Einstellungen der Umgebung: `GOAMD64=v3`, `GOARM64=v9.0` oder `GOFIPS140=latest` in der Shell oder in
+  `go env -w` ergaben andere Binaries (nachgeprüft), ebenso wirken `GOEXPERIMENT` und ein `go.work` in einem
+  übergeordneten Verzeichnis (andere Modulversionen). Jetzt: `GOENV=off`, `GOWORK=off`, `GOAMD64=v1`,
+  `GOARM64=v8.0`, `GOFIPS140=off`, ohne `GOEXPERIMENT` und `GOROOT`. Die Releases ändern sich dadurch nicht (die
+  CI hatte diese Werte schon). `make verify-reproducible` baut jetzt alle Release-Binaries für beide Architekturen
+  zweimal auf dem eigenen Rechner, das zweite Mal mit umask 077, anderer Zeitzone und gesetzten `GOAMD64`,
+  `GOARM64`, `GOFIPS140`, `GOFLAGS` (mit dem alten Skript wichen die amd64-Binaries ab, jetzt sind alle gleich).
+
+**Vertrauen, das bleibt:** Beide Builds nutzen dieselben festgenagelten Images; ein manipuliertes Go- oder
+Node-Image von Docker Hub träfe beide und den Release gleich. Wer davon unabhängig sein will, baut die Binaries
+zusätzlich mit dem eigenen Go (`SYMBOLON_VERSION=X.Y.Z SYMBOLON_COMMIT=<Commit> make release-binaries`; der
+go-Befehl lädt die Toolchain aus `go.mod` gegen die Prüfsummen-Datenbank) und vergleicht mit `SHA256SUMS`.
+`release/allowed_signers` kommt aus demselben Repository wie das Skript; die Fingerprints der Release-Schlüssel aus
+einer zweiten Quelle vergleichen (`betrieb.md` „Release prüfen“, `symbolon-tuf verify-release`).
+
+**Abweichung gefunden?** Das ist ein Sicherheitsproblem, bis das Gegenteil feststeht: nach `SECURITY.md` melden,
+mit der Ausgabe des Skripts und, wenn möglich, dem `diffoscope`-Ergebnis.
+
+**In der CI:** Der Workflow `nightly` baut mit dem Job `rebuild` jede Nacht, in der sich `main` geändert hat, den
+Kopf zweimal (`--twice`) und lädt bei einer Abweichung beide Builds als Artefakt hoch. Der Job `rebuild-release`
+baut sonntags und bei manuellem Start den neuesten veröffentlichten Release nach und vergleicht mit dessen
+`SHA256SUMS`; schlägt er fehl, obwohl sich am Release nichts geändert hat, sind festgenagelte Quellen (Images,
+Module, npm-Pakete, Debian-Snapshot) nicht mehr erreichbar oder liefern anderes. Vor der Offline-Signatur bleibt
+`scripts/release-verify.sh` der Schritt des Owners (Entwurf statt veröffentlichtem Release, zusätzlich
+Desktop-App, Flatpak, Pakete und Image).
 
 ## Clients
 
@@ -286,9 +388,8 @@ Daneben baut das Skript den FIDO-Geräte-Vermittler `space.symbolon.Desktop.Hid`
 `space.symbolon.Desktop.Hid.yml`, D-Bus-Service-Datei `space.symbolon.Desktop.Hid.service`): dasselbe Go, dieselbe
 Reproduzierbarkeit, eigenes Bundle `symbolon-hid.flatpak`. Es prüft im installierten Bundle `--version`, dass die
 Rechte genau die von HB-9 sind (`devices=all`, kein Netz, kein IPC, kein Dateisystem, nur der eigene Bus-Name) und
-dass die D-Bus-Service-Datei exportiert ist (Start bei Bedarf). Den Weg App → Vermittler in der Sandbox (Start über
-den Bus, Aufruf ohne `--talk-name`, Übergabe des Deskriptors durch beide D-Bus-Proxys) prüft noch kein Test
-(OI-280).
+dass die D-Bus-Service-Datei exportiert ist (Start bei Bedarf). Den Weg App → Vermittler in der Sandbox prüft
+`make flatpak-smoke` (unten, OI-280).
 
 Im Release (OI-162) baut `release.yml` das Bundle auf zwei Runnern und vergleicht beide byte-genau (dazu die
 Dateiliste mit den OSTree-Prüfsummen, `symbolon-desktop.flatpak.files`, damit ein Unterschied zeigt, welche Datei
@@ -308,8 +409,9 @@ Flathub).
 
 ### Rauchtest in der Sandbox
 
-`make flatpak-smoke` prüft das gebaute Bundle über `--version` hinaus (OI-162). Voraussetzung ist `make flatpak`
-(das Bundle in `out/flatpak/`); auf dem Host wird nichts installiert.
+`make flatpak-smoke` prüft die gebauten Bundles über `--version` hinaus (OI-162, OI-280). Voraussetzung ist
+`make flatpak` (beide Bundles in `out/flatpak/`); auf dem Host wird nichts installiert. Dauer rund 1,5 Minuten, davon
+60 s Leerlaufzeit des Vermittlers.
 
 ```sh
 make flatpak flatpak-smoke PODMAN="distrobox-host-exec podman"
@@ -318,12 +420,15 @@ make flatpak flatpak-smoke PODMAN="distrobox-host-exec podman"
 Ablauf: Das Ziel baut den Test `server/internal/e2e/flatpak` als statisches Binary, startet ein Wegwerf-Postgres
 **ohne Netz** (Image wie in `server-checks.yml` per Digest festgenagelt) und dann `packaging/flatpak/smoke.sh` im
 festgenagelten Flatpak-Image im Netz-Namensraum der Datenbank (nur Loopback, kein Download). Das Skript installiert
-das Bundle für einen Wegwerf-Nutzer; die GNOME-Runtime kommt aus der System-Installation des Images. Der Test
-startet zwei private D-Bus-Busse (Session-Bus mit einem Test-Secret-Service, System-Bus mit dem Namen von logind),
-den API-Server über TLS gegen das Postgres und eine Einladung, und prüft dann:
+beide Bundles (App und Geräte-Vermittler) für einen Wegwerf-Nutzer; die GNOME-Runtime kommt aus der
+System-Installation des Images. Der Test startet zwei private D-Bus-Busse (Session-Bus mit einem
+Test-Secret-Service, der wie der Bus einer Desktop-Sitzung die von Flatpak exportierten D-Bus-Service-Dateien
+startet; System-Bus mit dem Namen von logind), den API-Server über TLS gegen das Postgres und eine Einladung, und
+prüft dann:
 
-- **Rechte:** `flatpak info --show-permissions` des installierten Bundles entspricht genau den `finish-args` des
-  Manifests. Eine neue Freigabe lässt den Test scheitern, bis sie dort (mit Begründung in der Spec) nachgetragen ist.
+- **Rechte:** `flatpak info --show-permissions` beider installierter Bundles entspricht genau den `finish-args` der
+  Manifeste (beim Vermittler HB-9: `devices=all` und der eigene Name). Eine neue Freigabe lässt den Test scheitern,
+  bis sie dort (mit Begründung in der Spec) nachgetragen ist.
 - **Die ausgelieferte App:** `symbolon-desktop` startet in der Sandbox auf einem Xvfb bis zu ihrem Start-Hook
   (Anfrage an logind), hat den Secret Service durch den D-Bus-Filter gefunden und den Socket der Browser-Erweiterung
   unter `$XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon/browser.sock` geöffnet.
@@ -340,6 +445,22 @@ den API-Server über TLS gegen das Postgres und eine Einladung, und prüft dann:
   `ssh-add -l` den Schlüssel; eine Login-Signatur kommt nach der Bestätigung (der Treiber bestätigt den Dialog einmal)
   und wird mit `openssl` gegen den öffentlichen Schlüssel geprüft; `ssh-keygen -Y sign` wird ohne Namespace-Regel
   abgelehnt (in der App noch nicht einstellbar, OI-123). Beim Beenden verschwindet der Socket.
+- **Geräte-Vermittler (spec/27, OI-280):** Der Session-Bus kennt die exportierte Service-Datei von
+  `space.symbolon.Desktop.Hid`, der Name hat noch keinen Besitzer. Ein Treiber in der Sandbox der App ruft den
+  Vermittler über denselben Weg wie die App beim Einrichten oder Entsperren mit einem Key (`hidbroker.Broker`):
+  `ListFIDODevices` ohne `--talk-name` (der Name liegt unter der App-ID) startet den Vermittler über den Bus, er
+  belegt seinen Namen durch seinen eigenen `xdg-dbus-proxy` (der Besitzer ist der Proxy mit der `.flatpak-info` des
+  Vermittlers) und antwortet mit einer leeren Liste (im Container steckt kein Key), nicht mit `ServiceUnknown` oder
+  `AccessDenied`. 60 s nach dem Aufruf gibt er den Namen ab und beendet sich (`flatpak ps`).
+- **Deskriptor durch beide Proxys:** Einen echten Key gibt es im Container nicht. Stattdessen läuft ein Ersatz-
+  Vermittler in der Sandbox des Vermittlers (`internal/hidbroker/hidbrokertest`: der Code des Vermittlers mit einer
+  Pipe statt eines hidraw-Knotens; er liegt wie der Treiber im App-eigenen Verzeichnis
+  `~/.var/app/space.symbolon.Desktop.Hid` und ist nur im Testbinary, nie in einem Release: ein Vermittler, der
+  beliebige Deskriptoren herausgibt, wäre zusätzliche Angriffsfläche; ein Lint-Verbot hält ihn aus allem außer
+  Tests). Er belegt den Namen durch seinen Proxy; der Treiber der App bekommt mit `OpenFIDODevice` den
+  Deskriptor der Pipe durch beide Proxys, und die Prüfung der App (27 HB-3, `hidraw.FromFD`) weist ihn in der
+  Sandbox als „not a character device“ ab. Danach gibt der Ersatz seinen Namen mit `ReleaseName` durch seinen
+  Proxy ab. Dass `FromFD` einen echten Key annimmt, bleibt eine manuelle Prüfung (`docs/desktop.md`, Punkt 9).
 
 Die Webview selbst wird nicht bedient. Der Test läuft als unprivilegierter Nutzer ohne zusätzliche Capabilities.
 bubblewrap baut die Sandbox in einem User-Namensraum und hängt dort ein frisches `/proc` ein; das verweigert der Kernel,

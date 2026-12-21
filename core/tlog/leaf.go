@@ -16,6 +16,9 @@ const (
 	LeavesPage = 1024
 	// MaxWitnesses bounds the witnesses of a client or a server (TL-5, TL-14).
 	MaxWitnesses = 8
+	// MaxAhead is how far a co-signature's time may lie after the clock of the party that verifies it (TL-15), in
+	// seconds.
+	MaxAhead = 600
 	// AccountSize is the size of an account id.
 	AccountSize = 16
 )

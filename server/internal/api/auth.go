@@ -83,15 +83,16 @@ func (a authServer) ResolveAccount(ctx context.Context, req *connect.Request[sym
 	return connect.NewResponse(&symbolonv1.ResolveAccountResponse{AccountId: id[:]}), nil
 }
 
+// BeginAuthoritySignIn stores nothing: the challenge is a token of the server (SV-2a) that names account and
+// authority, so it reveals nothing about either and nobody can occupy the account's challenge places.
 func (a authServer) BeginAuthoritySignIn(ctx context.Context, req *connect.Request[symbolonv1.BeginAuthoritySignInRequest]) (*connect.Response[symbolonv1.BeginAuthoritySignInResponse], error) {
-	c := store.Challenge{ID: newID(), Kind: "authority", Account: id16(req.Msg.GetAccountId()),
-		AuthorityID: id16(req.Msg.GetAuthorityId()), Challenge: random(32)}
-	expires, err := a.st.CreateChallenge(ctx, c, challengeTTL)
+	token, c, err := a.sealChallenge(ctx, auth.Challenge{Kind: auth.KindAuthority,
+		Account: id16(req.Msg.GetAccountId()), Subject: id16(req.Msg.GetAuthorityId())})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
 	return connect.NewResponse(&symbolonv1.BeginAuthoritySignInResponse{
-		ChallengeId: c.ID[:], Challenge: c.Challenge, ExpiresAt: ts(expires)}), nil
+		ChallengeId: token, Challenge: c.Tag, ExpiresAt: ts(c.Expires())}), nil
 }
 
 func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Request[symbolonv1.FinishAuthoritySignInRequest]) (*connect.Response[symbolonv1.FinishAuthoritySignInResponse], error) {
@@ -99,11 +100,12 @@ func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Requ
 	if _, err := crypto.ParseSessionPublicKey(m.GetSessionKey()); err != nil {
 		return nil, invalid("invalid session key")
 	}
-	c, err := a.st.TakeChallenge(ctx, id16(m.GetChallengeId()), "authority")
+	c, err := a.openChallenge(ctx, auth.KindAuthority, m.GetChallengeId())
 	if err != nil {
-		return nil, toConnect(ctx, signInErr(err))
+		return nil, toConnect(ctx, err)
 	}
-	_, stored, err := a.st.SigninAuthority(ctx, c.Account, c.AuthorityID)
+	account, authorityID := store.ID(c.Account), store.ID(c.Subject)
+	_, stored, err := a.st.SigninAuthority(ctx, account, authorityID)
 	if err != nil {
 		return nil, toConnect(ctx, signInErr(err))
 	}
@@ -112,13 +114,16 @@ func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Requ
 		return nil, toConnect(ctx, err) // stored bundles were validated at registration
 	}
 	// The authority's signature certifies the session key (a recovery authority certifies the new device's key).
-	msg := auth.SignInMessage(a.origin, c.Account[:], c.AuthorityID[:], c.Challenge, m.GetSessionKey())
+	msg := auth.SignInMessage(a.origin, account[:], authorityID[:], c.Tag, m.GetSessionKey())
 	if err := auth.VerifySignIn(authority, msg, m.GetAuthoritySignature()); err != nil {
 		return nil, toConnect(ctx, errSignIn)
 	}
+	if err := a.useChallenge(ctx, c); err != nil {
+		return nil, toConnect(ctx, err)
+	}
 	token, hash := auth.NewToken()
-	expires, err := a.st.CreateSession(ctx, c.Account, store.NewSession{TokenHash: hash, Method: "authority",
-		AuthorityID: c.AuthorityID, SessionKey: m.GetSessionKey(), Privileges: store.AllPrivileges, TTL: a.ttl})
+	expires, err := a.st.CreateSession(ctx, account, store.NewSession{TokenHash: hash, Method: "authority",
+		AuthorityID: authorityID, SessionKey: m.GetSessionKey(), Privileges: store.AllPrivileges, TTL: a.ttl})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
@@ -160,6 +165,19 @@ func decode(creds []store.Credential) ([][]byte, map[string]store.Credential) {
 	return raw, byID
 }
 
+// loginOptions returns the assertion options and go-webauthn session data of a WebAuthn login with the given
+// server nonce (the challenge's tag, SV-2a) for the account's current credentials.
+func (a authServer) loginOptions(account store.ID, creds []store.Credential, nonce, sessionKey []byte) (options, session []byte, err error) {
+	raw, _ := decode(creds)
+	parsed, err := auth.DecodeCredentials(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	return a.wa.BeginLogin(account[:], parsed, webauthnLoginChallenge(nonce, sessionKey))
+}
+
+// BeginWebAuthnLogin stores nothing: the nonce of the WebAuthn challenge is the tag of a server token that names
+// the account and the session key (SV-2a, SV-3).
 func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request[symbolonv1.BeginWebAuthnLoginRequest]) (*connect.Response[symbolonv1.BeginWebAuthnLoginResponse], error) {
 	account := id16(req.Msg.GetAccountId())
 	if _, err := crypto.ParseSessionPublicKey(req.Msg.GetSessionKey()); err != nil {
@@ -169,23 +187,16 @@ func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	raw, _ := decode(creds)
-	parsed, err := auth.DecodeCredentials(raw)
+	token, c, err := a.sealChallenge(ctx, auth.Challenge{Kind: auth.KindWebAuthnLogin, Account: account,
+		SessionKey: req.Msg.GetSessionKey()})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	nonce := random(32)
-	challenge := webauthnLoginChallenge(nonce, req.Msg.GetSessionKey())
-	options, session, err := a.wa.BeginLogin(account[:], parsed, challenge)
+	options, _, err := a.loginOptions(account, creds, c.Tag, c.SessionKey)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	c := store.Challenge{ID: newID(), Kind: "webauthn-login", Account: account, SessionKey: req.Msg.GetSessionKey(),
-		Challenge: challenge, Data: session}
-	if _, err := a.st.CreateChallenge(ctx, c, challengeTTL); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	res := &symbolonv1.BeginWebAuthnLoginResponse{ChallengeId: c.ID[:], OptionsJson: options, Nonce: nonce}
+	res := &symbolonv1.BeginWebAuthnLoginResponse{ChallengeId: token, OptionsJson: options, Nonce: c.Tag}
 	for _, cr := range creds {
 		ref := &symbolonv1.WebAuthnCredentialRef{CredentialId: cr.CredentialID}
 		if cr.AuthorityID != (store.ID{}) {
@@ -196,22 +207,29 @@ func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request
 	return connect.NewResponse(res), nil
 }
 
+// FinishWebAuthnLogin rebuilds the session data of the login from the token and the account's current credentials
+// (a credential removed in between no longer signs in), verifies the assertion and records the challenge as used.
 func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Request[symbolonv1.FinishWebAuthnLoginRequest]) (*connect.Response[symbolonv1.FinishWebAuthnLoginResponse], error) {
 	m := req.Msg
-	c, err := a.st.TakeChallenge(ctx, id16(m.GetChallengeId()), "webauthn-login")
+	c, err := a.openChallenge(ctx, auth.KindWebAuthnLogin, m.GetChallengeId())
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	account := store.ID(c.Account)
+	creds, err := a.loginCredentials(ctx, account)
 	if err != nil {
 		return nil, toConnect(ctx, signInErr(err))
 	}
-	creds, err := a.loginCredentials(ctx, c.Account)
+	_, session, err := a.loginOptions(account, creds, c.Tag, c.SessionKey)
 	if err != nil {
-		return nil, toConnect(ctx, signInErr(err))
+		return nil, toConnect(ctx, err)
 	}
 	raw, byID := decode(creds)
 	parsed, err := auth.DecodeCredentials(raw)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	cred, err := a.wa.FinishLogin(c.Account[:], parsed, c.Data, m.GetAssertionJson())
+	cred, err := a.wa.FinishLogin(account[:], parsed, session, m.GetAssertionJson())
 	if errors.Is(err, auth.ErrPRFOutput) {
 		return nil, toConnect(ctx, err)
 	}
@@ -219,10 +237,13 @@ func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Reques
 		logFailure(ctx, "webauthn login", err)
 		return nil, toConnect(ctx, errSignIn)
 	}
+	if err := a.useChallenge(ctx, c); err != nil {
+		return nil, toConnect(ctx, err)
+	}
 	updated, _ := json.Marshal(cred) // plain data (byte slices, strings, numbers, bools): cannot fail
 	stored := byID[string(cred.ID)]
 	token, hash := auth.NewToken()
-	expires, err := a.st.LoginSession(ctx, c.Account, store.Credential{CredentialID: stored.CredentialID, JSON: updated},
+	expires, err := a.st.LoginSession(ctx, account, store.Credential{CredentialID: stored.CredentialID, JSON: updated},
 		store.NewSession{TokenHash: hash, Method: "webauthn", CredentialID: stored.CredentialID,
 			SessionKey: c.SessionKey, Privileges: store.AllPrivileges, TTL: a.ttl})
 	if err != nil {

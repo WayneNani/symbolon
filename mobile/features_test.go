@@ -122,6 +122,11 @@ func TestApprovePairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := w.phone()
+	// The server takes the tablet's request only after this phone opened "add device" (05 PR-11).
+	q.net.noWindow = true
+	_, err := q.app.StartPairing(origin, handle, "Tablet")
+	wantCode(t, err, CodeNoPairingWindow)
+	must(t, p.app.ExpectPairing())
 	code, err := q.app.StartPairing(origin, handle, "Tablet")
 	must(t, err)
 	qr, err := PairingQR(code)
@@ -135,6 +140,7 @@ func TestApprovePairing(t *testing.T) {
 	_, err = p.app.ReceivePairing(code)
 	wantCode(t, err, CodeInvalid) // used once
 	must(t, q.app.CancelPairing())
+	q.net.noWindow = false
 	code, err = q.app.StartPairing(origin, handle, "Tablet")
 	must(t, err)
 	_, err = p.app.ReceivePairing(code)

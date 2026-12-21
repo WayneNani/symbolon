@@ -535,6 +535,7 @@ func TestShareVault(t *testing.T) {
 	want(t, err, logs.ErrMalformed)
 }
 
+// TestShareWithKeyChange: a key change stops a grant (SH-5) and makes the vault unusable until resolved (SH-7).
 func TestShareWithKeyChange(t *testing.T) {
 	f := newFam(t)
 	w, a := f.w, f.a
@@ -734,6 +735,8 @@ func mustCBOR(t testing.TB, v any) []byte {
 	return b
 }
 
+// TestLoadVaultKeysFailures (SH-6): unreferenced envelopes are ignored, an old envelope opens with the identity of
+// its epoch (AK-4), and a referenced envelope that does not open stops the operation (logs.ErrEnvelope).
 func TestLoadVaultKeysFailures(t *testing.T) {
 	f := newFam(t)
 	w, a := f.w, f.a

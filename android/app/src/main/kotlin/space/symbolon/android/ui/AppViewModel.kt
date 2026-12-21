@@ -750,6 +750,8 @@ class AppViewModel(
         _state.update {
             it.copy(screen = Screen.AddDevice, pairRequest = null, item = null, revealed = emptyMap(), totp = null)
         }
+        // The server accepts the new device's request only while this window is open (spec/05 PR-11).
+        launch { call { backend.expectPairing() } }
     }
 
     /** The camera scanner; [permitted] is false when the user refused the camera permission. */
@@ -1046,6 +1048,9 @@ class AppViewModel(
             ErrorCode.UPDATE ->
                 "Daten auf dem Server nutzen ein neueres Format. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen."
             ErrorCode.CHANGED -> Texts.AGENT_CHANGED
+            ErrorCode.NO_PAIRING_WINDOW ->
+                "Kein Gerät deines Kontos erwartet gerade eine Kopplung. Öffne zuerst auf einem Gerät, das schon zu " +
+                    "deinem Konto gehört, „Gerät hinzufügen“ und starte die Kopplung hier danach innerhalb von 10 Minuten."
             ErrorCode.UNKNOWN -> "Unbekannter Fehler."
         }
     }

@@ -70,15 +70,16 @@ amd64; Budgets als Test-Grenzen):
 |---|---|---|
 | Go-Heap, den die entsperrte App hält (entschlüsselter Index, Engine, Client-Zustand, Aufzeichnung für die Offline-Kopie) | ≈ 12,5 MiB | 32 MiB |
 | Nach dem Sperren | zurück auf den Stand vor dem Entsperren | – |
-| Allokationen eines Entsperrens (Sync ohne neue Einträge, Index, Gesundheitsprüfung, Prüfung der Offline-Kopie), Müll eingeschlossen | ≈ 300 MiB | 400 MiB |
-| Heap-Fußabdruck nach dem Entsperren (`HeapSys − HeapReleased`, mit Memserver und zweitem Gerät) | ≈ 71 MiB | – |
+| Allokationen eines Entsperrens (Sync ohne neue Einträge, Index, Prüfung der Offline-Kopie), Müll eingeschlossen | ≈ 85 MiB (vor OI-85 ≈ 300 MiB) | 128 MiB |
+| Heap-Fußabdruck nach dem Entsperren (`HeapSys − HeapReleased`, mit Memserver und zweitem Gerät) | ≈ 62 MiB | – |
 | Eine Autofill-Suche (Abgleich aller URLs) | ≈ 313 KiB, ≈ 4000 Allokationen, < 1 ms | 1 MiB |
 
 Bewertung: Für Android ist das unkritisch. Der Autofill-Dienst läuft im Prozess der App (es gibt keine eigene
-Speichergrenze wie bei der iOS-Erweiterung), und eine Suche kostet weniger als eine Millisekunde. Der größte Posten
-beim Entsperren ist die Stärkeschätzung der Gesundheitsprüfung (`core/health`, etwa 60 % der Allokationen) und das
-Dekodieren aller Einträge; für die iOS-Erweiterung (AP 3.2) mit ihrer engen Speichergrenze muss die Prüfung dort
-entfallen oder zwischengespeichert werden (OI-85). Das Risiko „gomobile zu schwach für Autofill-Erweiterungen“ ist
+Speichergrenze wie bei der iOS-Erweiterung), und eine Suche kostet weniger als eine Millisekunde. Seit OI-85
+(2026-12-21) läuft die Gesundheitsprüfung erst, wenn eine Ansicht sie braucht (Abzeichen, Übersicht,
+Sicherheitsbericht), die Stärkeschätzung allokiert je Passwort statt je Teilstück, und ein Sync dekodiert jeden Eintrag
+nur einmal; ein Entsperren, das nur dem Autofill dient, allokiert damit etwa 85 statt 300 MiB. Der größte Posten ist
+jetzt das Dekodieren aller Einträge (strenges CBOR mit Prüfung der kanonischen Form). Das Risiko „gomobile zu schwach für Autofill-Erweiterungen“ ist
 damit für Android ausgeräumt, für iOS bleibt die Messung in der Erweiterung offen.
 
 ## Bauen
@@ -531,7 +532,7 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 
 ## Offene Punkte
 
-OI-85 (Speicher und Laufzeit des Entsperrens: Gesundheitsprüfung, iOS-Erweiterung), OI-86 (Passkey-Anbieter),
+OI-91 (Speicher der iOS-Erweiterung; OI-85 ist seit 2026-12-21 erledigt), OI-86 (Passkey-Anbieter),
 OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Gerätetest der Prüfungen 13–15
 und 17: Anhänge, Teilen, QR-Kopplung, Inline-Vorschläge), OI-250 (Gerätetest der IdP-Anmeldung mit verifiziertem
 App-Link; die Domain, OI-12), OI-90 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid);

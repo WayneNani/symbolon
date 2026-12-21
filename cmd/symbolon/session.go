@@ -95,7 +95,7 @@ func openSession(ctx context.Context, e *env, own bool) (*device, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, applied, err := restoreWithJournal(l, saved, j, options(ps, f.Name, e.clock), k)
+	d, applied, err := restoreWithJournal(l, saved, j, options(ps, registeredStorage(l, saved.Authority), f.Name, e.clock), k)
 	if err != nil {
 		return nil, explainRestore(err, l, saved)
 	}
@@ -145,12 +145,11 @@ func authorityKeys(k crypto.Secret, s *account.Saved) (*crypto.AuthorityKeys, er
 	ad, _ := cbor.Marshal(struct {
 		Authority logs.ID `cbor:"authority"`
 	}{s.Authority})
-	seed, err := crypto.Unwrap(k, "authority", ad, s.Local.AuthorityWrap)
+	keys, err := crypto.UnwrapAuthority(k, "authority", ad, s.Local.AuthorityWrap)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the device keys do not open with this platform secret", account.ErrSaved)
 	}
-	defer seed.Wipe()
-	return crypto.AuthorityKeysFromSeed(seed)
+	return keys, nil
 }
 
 func decodeEntries(raw [][]byte) ([]*logs.Entry, error) { return devicelayer.DecodeEntries(raw) }

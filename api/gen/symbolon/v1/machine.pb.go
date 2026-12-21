@@ -1126,8 +1126,9 @@ func (x *BeginMachineSignInResponse) GetExpiresAt() *timestamppb.Timestamp {
 }
 
 type FinishMachineSignInRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	ChallengeId []byte                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The challenge token of the begin response, opaque to the client (spec/05 SV-2a).
+	ChallengeId []byte `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
 	// Signature by the machine bundle under label "server-signin" over the sign-in message with authority = machine id.
 	Signature     []byte `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	SessionKey    []byte `protobuf:"bytes,3,opt,name=session_key,json=sessionKey,proto3" json:"session_key,omitempty"`
@@ -1967,7 +1968,7 @@ const file_symbolon_v1_machine_proto_rawDesc = "" +
 	"\n" +
 	"machine_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\tmachineId\x12\"\n" +
 	"\x06bundle\x18\x02 \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80 R\x06bundle\"+\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\x06bundle\"+\n" +
 	"\x17RegisterMachineResponse\x12\x10\n" +
 	"\x03kid\x18\x01 \x01(\fR\x03kid\"\xc5\x01\n" +
 	"\x13ListMachinesRequest\x12\x85\x01\n" +
@@ -2011,11 +2012,12 @@ const file_symbolon_v1_machine_proto_rawDesc = "" +
 	"\fchallenge_id\x18\x01 \x01(\fR\vchallengeId\x12\x1c\n" +
 	"\tchallenge\x18\x02 \x01(\fR\tchallenge\x129\n" +
 	"\n" +
-	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x9c\x01\n" +
-	"\x1aFinishMachineSignInRequest\x12*\n" +
-	"\fchallenge_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vchallengeId\x12(\n" +
+	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x9f\x01\n" +
+	"\x1aFinishMachineSignInRequest\x12-\n" +
+	"\fchallenge_id\x18\x01 \x01(\fB\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80\x02R\vchallengeId\x12(\n" +
 	"\tsignature\x18\x02 \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80 R\tsignature\x12(\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\tsignature\x12(\n" +
 	"\vsession_key\x18\x03 \x01(\fB\a\xbaH\x04z\x02h R\n" +
 	"sessionKey\"}\n" +
 	"\x1bFinishMachineSignInResponse\x12#\n" +

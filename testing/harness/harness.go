@@ -32,6 +32,7 @@ const (
 	OpPutEnvelope              Op = "PutEnvelope"
 	OpGetEnvelopes             Op = "GetEnvelopes"
 	OpFetchRecovery            Op = "FetchRecovery"
+	OpOpenPairingWindow        Op = "OpenPairingWindow"
 	OpCreatePairing            Op = "CreatePairing"
 	OpGetPairingRequest        Op = "GetPairingRequest"
 	OpCompletePairing          Op = "CompletePairing"
@@ -344,6 +345,11 @@ func (c *client) rendezvousOut(call Call, msg []byte) []byte {
 		return nil
 	}
 	return b
+}
+
+func (c *client) OpenPairingWindow(ctx context.Context) error {
+	_, t := c.begin(OpOpenPairingWindow, "", logs.ID{})
+	return t.OpenPairingWindow(ctx)
 }
 
 func (c *client) CreatePairing(ctx context.Context, pid, account logs.ID, request []byte) ([]byte, error) {

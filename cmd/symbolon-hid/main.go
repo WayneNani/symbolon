@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/version"
 )
 
@@ -16,6 +17,7 @@ func main() {
 		_, _ = os.Stdout.WriteString("symbolon-hid " + version.Version + "\n") // nothing to do on failure
 		return
 	}
+	agentsock.HardenOrWarn(os.Stderr, "symbolon-hid") // 09 SA-21: costs nothing, though only descriptors pass
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if err := serve(context.Background(), log); err != nil {
 		log.Error("broker stopped", "error", err)

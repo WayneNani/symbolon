@@ -84,7 +84,7 @@ func TestVectorsCAEAD(t *testing.T) {
 			_, err := CAEADOpen(key, in["label"], ad, unhex(t, in["sealed"]))
 			return err
 		}
-		sealed, err := caeadSealNonce(key, in["label"], ad, unhex(t, in["pt"]), unhex(t, in["nonce"]))
+		sealed, err := caeadSealNonce(gen1, key, in["label"], ad, unhex(t, in["pt"]), unhex(t, in["nonce"]))
 		if err != nil {
 			return err
 		}
@@ -110,7 +110,7 @@ func TestVectorsWrap(t *testing.T) {
 			_, err := Unwrap(kek, in["label"], ad, unhex(t, in["wrapped"]))
 			return err
 		}
-		w, err := caeadSealNonce(kek, "wrap/"+in["label"], ad, unhex(t, in["key"]), unhex(t, in["nonce"]))
+		w, err := caeadSealNonce(gen1, kek, "wrap/"+in["label"], ad, unhex(t, in["key"]), unhex(t, in["nonce"]))
 		if err != nil {
 			return err
 		}
@@ -138,7 +138,7 @@ func TestVectorsSign(t *testing.T) {
 				return err
 			}
 			eqHex(t, "bundle", k.Bundle().Bytes(), in["bundle"])
-			eqHex(t, "sig_ed", ed25519.Sign(k.ed, signedMessage(Generation, in["label"], msg)), out["sig_ed"])
+			eqHex(t, "sig_ed", ed25519.Sign(k.ed, signedMessage(gen1, in["label"], msg)), out["sig_ed"])
 			sigHex = out["sig"]
 		}
 		sig, err := ParseSignature(unhex(t, sigHex))
@@ -176,7 +176,7 @@ func TestVectorsHPKE(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		pt, err := hpkeOpen(r.kem, unhex(t, in["enc"]), unhex(t, in["info"]), unhex(t, in["aad"]), unhex(t, in["ct"]))
+		pt, err := hpkeOpen(gen1, r.kem, unhex(t, in["enc"]), unhex(t, in["info"]), unhex(t, in["aad"]), unhex(t, in["ct"]))
 		if err != nil {
 			return err
 		}
@@ -218,7 +218,7 @@ func TestVectorsAuthoritySeed(t *testing.T) {
 		eqHex(t, "sig_ml", b.MLDSAPublicKey(), out["sig_ml"])
 		eqHex(t, "kem", b.KEMPublicKey(), out["kem"])
 		eqHex(t, "bundle", b.Bytes(), out["bundle"])
-		eqHex(t, "bundle encoding", encodeBundle(b.Ed25519PublicKey(), b.MLDSAPublicKey(), kem), out["bundle"])
+		eqHex(t, "bundle encoding", encodeBundle(Generation, b.Ed25519PublicKey(), b.MLDSAPublicKey(), kem), out["bundle"])
 		kid := k.Kid()
 		eqHex(t, "kid", kid[:], out["kid"])
 		return nil

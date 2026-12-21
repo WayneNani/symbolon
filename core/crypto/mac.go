@@ -35,7 +35,12 @@ func VerifyMAC(key Secret, label string, msg, tag []byte) error {
 // macTag computes the tag for validated arguments.
 func macTag(key []byte, label string, msg []byte) []byte {
 	h := Hash(msg)
-	m := hmac.New(sha256.New, key)
-	m.Write(append(appendLen16(Label(labelMAC), label), h[:]...))
-	return m.Sum(nil)
+	in := append(appendLen16(Label(labelMAC), label), h[:]...)
+	tag := make([]byte, 0, MACSize) // not secret: allocated outside Erase (MH-2)
+	Erase(func() {
+		m := hmac.New(sha256.New, key)
+		m.Write(in)
+		tag = m.Sum(tag)
+	})
+	return tag
 }

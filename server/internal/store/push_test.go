@@ -209,6 +209,8 @@ func TestPushTriggers(t *testing.T) {
 	_, err = w.st.CreateConfirmation(w.ctx, phone, rid(), []byte("r"), rnd(32))
 	is(t, "confirmation", err, nil)
 	w.wantPending("confirmation", aLaptop)
+	_, err = w.st.OpenPairingWindow(w.ctx, phone)
+	is(t, "pairing window", err, nil)
 	_, err = w.st.CreatePairing(w.ctx, rid(), alice.id, []byte("r"), rnd(32))
 	is(t, "pairing", err, nil)
 	is(t, "gossip", w.st.PutGossip(w.ctx, phone, store.Gossip{Authority: alice.authority, Record: []byte("g")}), nil)

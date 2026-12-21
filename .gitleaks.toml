@@ -16,6 +16,12 @@ paths = [
 ]
 
 [[allowlists]]
+description = "Test-only RSA key of 8192 bits for the differential JOSE test (generating one takes a minute); never used anywhere"
+paths = [
+  '''tools/josediff/testdata/rsa8192\.pem''',
+]
+
+[[allowlists]]
 description = "Test-only SSH keys generated with ssh-keygen for the parser tests (core/crypto, spec/09); never used anywhere"
 paths = [
   '''core/crypto/testdata/ssh/.*''',

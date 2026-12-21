@@ -256,7 +256,7 @@ func TestAttack_EA_SuppressedVeto(t *testing.T) {
 	_, _, err = account.JoinEmergency(ownerID, account.EmergencyJoin{Served: entries, Envelopes: account.Envelopes{},
 		Authority: s.auth, Secret: act.Secret}, logsOpts("heir"))
 	wantAny(t, "join with a vetoed secret", err, account.ErrCode)
-	keys, err := crypto.DeriveAuthorityKeys(act.Secret, s.auth[:])
+	keys, err := crypto.DeriveAuthorityKeysOf(testGen(), act.Secret, s.auth[:])
 	noErr(t, err)
 	kid := keys.Kid()
 	l, err := logs.ReplayAccount(ownerID, entries)
@@ -549,7 +549,7 @@ func TestRule_AL14_EmergencySigner(t *testing.T) {
 	_, err = s.owner.e.SyncAccount(n.ctx) // the activation entry is valid
 	noErr(t, err)
 	// the emergency authority signs the removal of the owner's device
-	keys, err := crypto.DeriveAuthorityKeys(act.Secret, s.auth[:])
+	keys, err := crypto.DeriveAuthorityKeysOf(testGen(), act.Secret, s.auth[:])
 	noErr(t, err)
 	l := s.owner.d.Log()
 	head := l.Head()

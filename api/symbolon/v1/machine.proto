@@ -158,7 +158,7 @@ message RegisterMachineRequest {
   bytes machine_id = 1 [(buf.validate.field).bytes.len = 16];
   bytes bundle = 2 [(buf.validate.field).bytes = {
     min_len: 1
-    max_len: 4096
+    max_len: 8192
   }];
 }
 
@@ -232,11 +232,15 @@ message BeginMachineSignInResponse {
 }
 
 message FinishMachineSignInRequest {
-  bytes challenge_id = 1 [(buf.validate.field).bytes.len = 16];
+  // The challenge token of the begin response, opaque to the client (spec/05 SV-2a).
+  bytes challenge_id = 1 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 256
+  }];
   // Signature by the machine bundle under label "server-signin" over the sign-in message with authority = machine id.
   bytes signature = 2 [(buf.validate.field).bytes = {
     min_len: 1
-    max_len: 4096
+    max_len: 8192
   }];
   bytes session_key = 3 [(buf.validate.field).bytes.len = 32];
 }

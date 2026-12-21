@@ -153,10 +153,7 @@ func authorityKeys(k crypto.Secret, s *account.Saved) *crypto.AuthorityKeys {
 	ad, _ := cbor.Marshal(struct {
 		Authority logs.ID `cbor:"authority"`
 	}{s.Authority})
-	seed, err := crypto.Unwrap(k, "authority", ad, s.Local.AuthorityWrap)
-	invariant(err)
-	defer seed.Wipe()
-	keys, err := crypto.AuthorityKeysFromSeed(seed)
+	keys, err := crypto.UnwrapAuthority(k, "authority", ad, s.Local.AuthorityWrap)
 	invariant(err)
 	return keys
 }

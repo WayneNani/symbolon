@@ -96,14 +96,14 @@ func (s SecretService) unlocked(ctx context.Context, col string, fn func() error
 
 // Create stores a new platform secret under id, creating the collection on first use.
 func (s SecretService) Create(ctx context.Context, id string) (crypto.Secret, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return nil, err
 	}
 	col, err := s.collection(ctx, true)
 	if err != nil {
 		return nil, err
 	}
-	sec := newSecret()
+	sec := NewSecret()
 	err = s.unlocked(ctx, col, func() error {
 		return s.API.CreateItem(ctx, col, itemLabel, attrs(id), sec)
 	})
@@ -116,7 +116,7 @@ func (s SecretService) Create(ctx context.Context, id string) (crypto.Secret, er
 
 // Load unlocks the collection (prompt), reads the secret of id and locks the collection again.
 func (s SecretService) Load(ctx context.Context, id string) (crypto.Secret, error) {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return nil, err
 	}
 	col, err := s.collection(ctx, false)
@@ -155,7 +155,7 @@ func (s SecretService) Load(ctx context.Context, id string) (crypto.Secret, erro
 
 // Delete removes every item of id; a missing collection or item is no error.
 func (s SecretService) Delete(ctx context.Context, id string) error {
-	if err := checkID(id); err != nil {
+	if err := CheckID(id); err != nil {
 		return err
 	}
 	col, err := s.collection(ctx, false)

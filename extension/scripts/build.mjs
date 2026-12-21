@@ -1,9 +1,10 @@
 // Builds the extension for each browser into dist/<browser>/ (spec/14 §7, docs/extension.md): three bundles without
 // runtime dependencies (background as an ES module, the popup as an ES module, the content script as one classic
 // script for scripting.executeScript), the popup page and the manifest from manifest.base.json plus the browser's
-// part of manifest.browsers.json. With --zip it also writes dist/symbolon-<browser>.zip with fixed file times.
+// part of manifest.browsers.json. With --zip it also writes dist/symbolon-<browser>.zip with fixed file times and
+// modes.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'vite';
 
@@ -50,7 +51,10 @@ for (const [browser, extra] of Object.entries(browsers)) {
   }
   if (zip) {
     const files = ['manifest.json', 'background.js', 'content.js', 'popup.js', 'popup.html', 'popup.css'];
+    // zip stores each file's mode: copyFileSync keeps the mode of the checkout and writeFileSync applies the umask,
+    // so both are fixed like the file times (a checkout with umask 002 gave other packages, AP 5.2).
     for (const f of files) {
+      chmodSync(join(dir, f), 0o644);
       utimesSync(join(dir, f), 315532800, 315532800);
     }
     // zip stores the file times in local time: TZ=UTC makes the archive the same in every time zone.

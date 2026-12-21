@@ -37,6 +37,9 @@ const (
 	ErrNoKey Error = "sync: no vault key"
 	// ErrNotReady: a rendezvous response is not available yet; poll again.
 	ErrNotReady Error = "sync: rendezvous response not ready"
+	// ErrNoPairingWindow: the server refused a pairing request because no existing device of the account opened a
+	// pairing window (05 PR-11): start adding a device on an existing device first, then pair within 10 minutes.
+	ErrNoPairingWindow Error = "sync: no device of the account expects a pairing"
 	// ErrDeclined: the user declined a pairing or confirmation request.
 	ErrDeclined Error = "sync: declined by the user"
 	// ErrInvalid: invalid input from the caller.
@@ -50,6 +53,10 @@ const (
 	// operation that needed it is refused (fail closed); a replay that needed the log reports it as an unauthorised
 	// signer (SR-2) as well, with this error and the transport's in front.
 	ErrPeerLog Error = "sync: the account log of another account could not be fetched"
+	// ErrGap: a re-upload after a server restore (28 RU-2) cannot reconnect a log: the client's copy does not reach
+	// back to the end of the log the server serves (an org or vault copy keeps only its last entries, 07 CS-16), or
+	// the state holds no copy of the own account log (07 CS-13).
+	ErrGap Error = "sync: this device's copy does not reach back to the server's end of the log"
 )
 
 // peerLogError is a transport failure while fetching another account's log. It matches ErrPeerLog and the

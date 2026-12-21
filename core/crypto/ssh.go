@@ -404,7 +404,8 @@ func (k *SSHKey) Sign(data []byte, alg string) ([]byte, error) {
 	if !slices.Contains(SSHSignatureAlgorithms(k.Type()), alg) {
 		return nil, ErrSSHAlgorithm
 	}
-	sig := must(k.signer.SignWithAlgorithm(rand.Reader, data, alg))
+	var sig *ssh.Signature
+	Erase(func() { sig = must(k.signer.SignWithAlgorithm(rand.Reader, data, alg)) }) // MH-1
 	return ssh.Marshal(sig), nil
 }
 

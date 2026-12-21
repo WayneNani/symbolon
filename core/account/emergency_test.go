@@ -51,7 +51,7 @@ func TestAddEmergencyAndJoin(t *testing.T) {
 		t.Fatal("emergency authority not recorded for completion")
 	}
 	act := out2.Account[0]
-	if act.Sigs[0].Kid != must(crypto.DeriveAuthorityKeys(secret, id[:])).Kid() {
+	if act.Sigs[0].Kid != deriveKeys(secret, id[:]).Kid() {
 		t.Fatal("activation entry not signed by the emergency authority")
 	}
 	w.store(out2)

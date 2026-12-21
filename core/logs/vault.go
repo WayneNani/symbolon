@@ -473,8 +473,15 @@ func (v *VaultLog) checkOrgOwner(e *Entry, b *VaultGenesisBody, s resolved) erro
 
 // bound checks SR-5 for an account that holds a role in the vault (an admin signer or a writer): its account log
 // has the genesis kid of its grant, or of the creator in the genesis. Only accounts hold write or admin (MK-3).
+// A principal without an account reference (a machine, or no principal at all) is unauthorised rather than a nil
+// dereference: VL-3 keeps a principal's kind, so this does not happen with a validated log, but the check does not
+// depend on it.
 func (v *VaultLog) bound(seq uint64, account ID, acct *AccountLog) error {
-	return bound("SR-5", seq, *v.principals[account].Principal.Account, acct)
+	p, ok := v.principals[account]
+	if !ok || p.Principal.Account == nil {
+		return fail("SR-5", seq, ErrUnauthorised)
+	}
+	return bound("SR-5", seq, *p.Principal.Account, acct)
 }
 
 // checkOrgRef checks VL-7: org_ref present, non-decreasing, a position of the validated org log.
@@ -617,6 +624,8 @@ func (v *VaultLog) grant(e *Entry, o *OrgLog) error {
 	if !ok {
 		p = &VaultPrincipal{ID: id}
 		v.principals[id] = p
+	} else if (p.Principal.Account == nil) != (b.Principal.Account == nil) {
+		return fail("VL-3", e.Seq, ErrMalformed) // a principal keeps its kind (account or machine)
 	}
 	p.Principal = b.Principal
 	p.Bundle = b.Bundle.B
@@ -908,7 +917,7 @@ func (v *VaultLog) checkTKs(seq uint64, pt []byte, epoch uint64, onlyLast bool) 
 	out := make([]TK, 0, n)
 	for i, tk := range p.TKs {
 		ep := p.First + uint64(i)
-		if TKCommit(v.id.ID, ep, tk) != v.tkCommits[ep] {
+		if !SameCommit(TKCommit(v.id.ID, ep, tk), v.tkCommits[ep]) {
 			return nil, fail("VL-6", seq, ErrTKCommit)
 		}
 		out = append(out, TK{Epoch: ep, Key: tk})
@@ -922,7 +931,7 @@ func (v *VaultLog) CheckTK(epoch uint64, tk crypto.Secret) error {
 	if !ok {
 		return fail("TK-1", 0, ErrTKCommit)
 	}
-	if TKCommit(v.id.ID, epoch, tk) != c {
+	if !SameCommit(TKCommit(v.id.ID, epoch, tk), c) {
 		return fail("TK-1", 0, ErrTKCommit)
 	}
 	return nil

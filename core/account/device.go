@@ -104,6 +104,19 @@ type Options struct {
 	// the caller chose it before the device exists (05 §1.1 step 3, §3, §4: security keys are anchored to it first);
 	// the zero id means a fresh one.
 	Authority logs.ID
+	// Generation is the generation of the keys of a new account (Create) or of a new device before it knows the
+	// account log (StartPairing); 0 means generation 1 (crypto.Generation). A device that knows the account log
+	// creates new key holders in the account's generation instead (Device.Generation, 28 CM-19). A generation this
+	// build does not implement is ErrOptions.
+	Generation uint64
+}
+
+// generation returns the generation of Options: Generation, or generation 1 for 0.
+func (o Options) generation() uint64 {
+	if o.Generation == 0 {
+		return crypto.Generation
+	}
+	return o.Generation
 }
 
 // authority returns the chosen device authority id, or a fresh one.
@@ -132,6 +145,9 @@ func (o Options) check() error {
 		return ErrOptions
 	}
 	if len(o.Name) > MaxName {
+		return ErrOptions
+	}
+	if crypto.CheckGeneration(o.generation()) != nil {
 		return ErrOptions
 	}
 	switch o.Storage {
@@ -521,7 +537,7 @@ func (d *Device) holds(epoch uint64, ak crypto.Secret) bool {
 	if !ok {
 		return false
 	}
-	return logs.AKCommit(d.log.Account(), epoch, ak) == ep.AKCommit
+	return logs.SameCommit(logs.AKCommit(d.log.Account(), epoch, ak), ep.AKCommit)
 }
 
 // heldAK returns the AK of epoch if the device holds it (current or history) and it matches ak_commit.
@@ -748,25 +764,61 @@ func DecryptName(ak crypto.Secret, account logs.ID, a *logs.Authority, epoch uin
 	return string(pt), nil
 }
 
-// BindKey returns K_bind = HKDF(secret, salt = authority, info = LABEL("authority-bind"), 32) (02 §3.4). The tag is
-// computed only over a head the writer has validated and K_bind is wiped right after; a writer that loses the
-// append race runs the whole operation again (RB-3: a passkey needs a new assertion), it never keeps K_bind.
+// BindKey returns K_bind = HKDF(secret, salt = authority, info = LABEL("authority-bind"), 32) (02 §3.4) of
+// generation 1. The tag is computed only over a head the writer has validated and K_bind is wiped right after; a
+// writer that loses the append race runs the whole operation again (RB-3: a passkey needs a new assertion), it never
+// keeps K_bind.
 func BindKey(secret crypto.Secret, authority logs.ID) crypto.Secret {
-	return must(crypto.HKDF(secret, authority[:], crypto.Label("authority-bind"), crypto.KeySize))
+	return bindKeyOf(crypto.Generation, secret, authority)
 }
+
+// bindKeyOf is BindKey of the generation g of the record's bundle, with that generation's label (01 GN-7). g is the
+// generation of a parsed bundle or of the account, so the build implements it.
+func bindKeyOf(g uint64, secret crypto.Secret, authority logs.ID) crypto.Secret {
+	return must(crypto.HKDF(secret, authority[:], must(crypto.LabelOf(g, "authority-bind")), crypto.KeySize))
+}
+
+// bindLabel is the MAC label of the binding tag (02 §3.4).
+const bindLabel = "authority-bind"
 
 // BindTag returns the authority binding tag (02 §3.4, formal finding F2): MAC(K_bind, "authority-bind", {account:
 // id, genesis: entry_hash of the genesis, authority: id, kind: text, at: LogRef}), where at = {seq − 1, prev} of the
-// add-authority entry that carries the record and kb = BindKey(secret, authority).
+// add-authority entry that carries the record and kb = BindKey(secret, authority). Verifiers compare it in constant
+// time (crypto.VerifyMAC, 01 §2).
 func BindTag(kb crypto.Secret, account logs.ID, genesis logs.Hash, authority logs.ID, kind logs.AuthorityKind,
 	at logs.LogRef) logs.Hash {
-	return logs.Hash(must(crypto.MAC(kb, "authority-bind", mustCBOR(bindMsg{account, genesis, authority, kind, at}))))
+	return logs.Hash(must(crypto.MAC(kb, bindLabel, mustCBOR(bindMsg{account, genesis, authority, kind, at}))))
 }
 
-// PRFInput returns the WebAuthn PRF input of a passkey authority: LABEL("prf") ‖ account ‖ authority (02 §3.2).
+// PRFInput returns the WebAuthn PRF input of a passkey authority of generation 1: LABEL("prf") ‖ account ‖
+// authority (02 §3.2).
 func PRFInput(account, authority logs.ID) []byte {
-	return append(append(crypto.Label("prf"), account[:]...), authority[:]...)
+	return must(PRFInputOf(crypto.Generation, account, authority))
 }
+
+// PRFInputOf returns the PRF input of a passkey authority of generation g, with that generation's label (01 GN-7):
+// a PRF output of one generation gives nothing in another. The caller takes g from the passkey's record (an existing
+// passkey) or from Device.Generation (a new one). A generation this build does not implement is
+// crypto.ErrGeneration.
+func PRFInputOf(g uint64, account, authority logs.ID) ([]byte, error) {
+	l, err := crypto.LabelOf(g, "prf")
+	if err != nil {
+		return nil, err
+	}
+	return append(append(l, account[:]...), authority[:]...), nil
+}
+
+// Generation returns the generation in which the device creates new key holders of the account (28 CM-19): the
+// generation of the account's current identity. New devices, passkeys, recovery codes, emergency authorities and
+// the identity of a rotation get it.
+func (d *Device) Generation() uint64 { return accountGeneration(d.log) }
+
+// accountGeneration returns the generation of the current identity of l (CM-19).
+func accountGeneration(l *logs.AccountLog) uint64 { return l.Epoch().Identity.Generation() }
+
+// recordGeneration returns the generation of an authority's recorded bundle: the generation in which its secret
+// derives its keys and its binding key (GN-7).
+func recordGeneration(a *logs.Authority) uint64 { return a.Bundle.B.Generation() }
 
 // wrapKey wraps a key under a KEK of the right size.
 func wrapKey(kek crypto.Secret, label string, ad any, key crypto.Secret) []byte {
@@ -777,9 +829,10 @@ func wrapKey(kek crypto.Secret, label string, ad any, key crypto.Secret) []byte 
 func (d *Device) local() *Local {
 	ep := d.akEpoch
 	return &Local{
-		AuthorityWrap: wrapKey(d.opts.kek(d.authority), "authority", authorityAD{d.authority}, d.keys.Seed()),
-		AKWrap:        wrapKey(d.opts.kek(d.authority), "ak", nameAD{d.log.Account(), d.authority, ep}, d.ak),
-		AKEpoch:       ep,
+		AuthorityWrap: must(crypto.WrapAuthority(d.opts.kek(d.authority), "authority", mustCBOR(authorityAD{d.authority}),
+			d.keys)),
+		AKWrap:  wrapKey(d.opts.kek(d.authority), "ak", nameAD{d.log.Account(), d.authority, ep}, d.ak),
+		AKEpoch: ep,
 	}
 }
 

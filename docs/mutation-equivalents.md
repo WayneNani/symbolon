@@ -44,6 +44,7 @@ of their section says.
 | core/oidc, core/agent, core/sync (OI-240…OI-254, `-diff main`, 2026-12-02) | 99.2 % (3 survivors of 379) | 99.7 % | 1 |
 | core/account, core/sync (OI-75 desktop, `-diff main`, 2026-12-02) | 89.7 % (7 survivors) | 96.9 % (64 mutants) | 2 |
 | core/tlog, core/sshagent (full run 2026-11-25) | 97.4 % / 99.6 % | 97.4 % (718 mutants) / 99.8 % (542 mutants, 24 timeouts counted as killed, 1 flaky) | 19 / 1 |
+| core/tlog (tree and proofs on transparency-dev/merkle, 2026-12-21) | 97.4 % (15 survivors) | 98.8 % (588 mutants, one timeout and one memory kill counted as killed) | 7 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -80,7 +81,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 ### Umgehbare Prüfungen (equivalent)
 
 - crypto/shamir.go:131 `checkShares` #2122 ROR `size == 0` → `size <= 0` (AP 3.6): a length is never negative.
-- crypto/caead.go:111 #668 and crypto/caeadgcm.go:60 #716 ROR `ConstantTimeCompare(...) != 1` → `< 1`, crypto/code.go:122 #855 ROR
+- crypto/caead.go:130 (`caeadOpenBody` since 2026-12-21, formerly :111 #668) and crypto/caeadgcm.go:60 #716 ROR `ConstantTimeCompare(...) != 1` → `< 1`, crypto/code.go:122 #855 ROR
   `ConstantTimeEq(...) != 1` → `< 1`, crypto/ed25519.go:20 #1050 ROR `Equal(...) == 1` → `>= 1`: these functions
   return only 0 or 1.
 - items/pad.go:44 #637 ROR `n <= padStep` → `<`: for `n == padStep`, `smallClass(padStep)` and
@@ -259,7 +260,7 @@ Restrictions that are not roles and the binding of a break-glass request to its 
 
 - sync/emergencyops.go:46 #575 SBR (`SetupEmergency`) `defer secret.Wipe()` (AP 3.6): wiping the local copy of the
   emergency secret has no observable effect in a test; it is kept as hygiene (12 EA-7).
-- crypto/shamir.go:54 `SplitSecret` #2045 AOR `k-1` → `k + 1` (AP 3.6): `split` reads only `k − 1` coefficient bytes
+- crypto/shamir.go:56 `SplitSecret` (inside `Erase` since 2026-12-21: #2222, formerly :54 #2045) AOR `k-1` → `k + 1` (AP 3.6): `split` reads only `k − 1` coefficient bytes
   per secret byte, so extra random bytes are never used.
 - logs/account.go:912 `validEmergency` #644 ROR `i < len(p.Trustees)` → `i != len(p.Trustees)` (AP 3.6): the loop
   starts at 1 and runs only for lists of at least two trustees (a shorter list fails the threshold check before).
@@ -380,36 +381,26 @@ survivors (`-diff main`, 42 mutants).
 - requestlink/requestlink.go:622 #399 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):
   `ConstantTimeCompare` returns only 0 or 1.
 
-### core/tlog (AP 4.2, ids of the full run of 2026-11-25)
+### core/tlog (ids of the run of 2026-12-21, after the tree and proof arithmetic moved to transparency-dev/merkle)
 
-`make mutonce MUTONCE_DIRS=core/tlog`: 97.4 % (718 mutants, 19 survivors, all equivalent; 97.6 % with 623 mutants on
-2026-11-24, before the tree cache of TL-12 and the frontier). The verifiers are
-pinned by inputs only the targeted check refuses (an index beyond a one-leaf tree with an empty path, `m > n` with a
-proof the algorithm would accept for the swapped sizes, a proof that ends before `sn` reaches 0), the decoders by
-non-canonical encodings of valid values and by allocation tests of the size limits (`TestDecoderBoundAllocations`).
-The proof verifiers have no length check of their own: they stop at `sn = 0` after at most 64 hashes (`TestLongProofs`).
+`scripts/mutonce.sh 95 ./core/tlog`: 98.8 % (588 mutants, 7 survivors, all equivalent; 97.4 % with 718 mutants on
+2026-11-25, before the library). The verifiers are pinned by inputs only the targeted check refuses (an index beyond
+a one-leaf tree with an empty path, `m > n` with a proof the algorithm would accept for the swapped sizes, a proof
+that is one hash short), by the reference algorithms of RFC 9162 in `reference_test.go` (every generated proof and
+every verdict on mutated proofs is compared with them), the decoders by non-canonical encodings of valid values and
+by allocation tests of the size limits (`TestDecoderBoundAllocations`). The bound `len(p) > MaxProof` of the
+verifiers refuses a proof the library would refuse as well; it is pinned by allocation (`TestLongProofs`: no
+allocation for an over-long proof) and by a valid proof of exactly 64 hashes in a tree of 2^63 + 1 leaves
+(`TestMaxProofReached`).
 
-- tlog/tree.go:67 #142 and :84 #157 ROR `n == 1` → `n <= 1` (`mth`, `path`): called only with at least one leaf.
-- tlog/tree.go:109 #183 ROR `m == n` → `m >= n` (`subproof`): `m ≤ n` on every call.
-- tlog/tree.go:225 #287 (`leftward`), :273 #349 (`VerifyConsistency`) and :346 #408 (`(*Frontier).Append`) ROR
-  `x&1 == 1` → `x&1 >= 1`: the masked value is 0 or 1.
-- tlog/tree.go:228 #291 ROR `fn == sn` → `fn >= sn` (`leftward`): `fn ≤ sn` holds from `index < size` (and `m < n`)
-  and is kept by the equal shifts.
-- tlog/tree.go:258 #329 ROR `m == n` → `m >= n` (`VerifyConsistency`): `m > n` was refused before.
-- tlog/tree.go:269 #342 ROR `OnesCount64(m) == 1` → `<= 1` (`VerifyConsistency`): `m ≥ 1` here, so the count is at
-  least 1.
-- tlog/tree.go:147 #209, #210 ROR `l == len(t.levels)` → `<=` and `>=` (`(*Tree).Append`, TL-12 tree cache): the
-  loop adds one level per step, so `l` never passes the number of levels; `<=` only adds empty levels above the
-  highest, which no lookup reaches.
-- tlog/tree.go:152 #214 ROR `i%2 == 0` → `<= 0` (`(*Tree).Append`): the remainder of an index is 0 or 1.
-- tlog/tree.go:189 #252 ROR `OnesCount64(n) == 1` → `<= 1` (`(*Tree).mth`): `n ≥ 1` on every call, so the count is
-  at least 1.
-- tlog/view.go:87 #469 ROR `i > 0` → `i != 0` (`checkTag`) and :125 #532 ROR `i == 0` → `i <= 0`
+- tlog/tree.go:128 #161 ROR `uint(len(t.levels)) <= id.Level` → `==` (`(*Tree).store`): the compact range reports
+  a node of level l + 1 only after one of level l, so the levels grow by at most one per node.
+- tlog/view.go:87 #339 ROR `i > 0` → `i != 0` (`checkTag`) and :125 #402 ROR `i == 0` → `i <= 0`
   (`checkConflicts`): loop indexes.
-- tlog/view.go:92 #479 ROR `len%32 != 0` → `> 0` (`checkTag`): a remainder of a length is never negative.
-- tlog/view.go:190 #597 ROR `len(Conflicts) < MaxConflicts` → `!=` (`add`): the list never grows beyond the cap.
-- tlog/view.go:193 #600 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
-- tlog/view.go:344 #691 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
+- tlog/view.go:92 #349 ROR `len%32 != 0` → `> 0` (`checkTag`): a remainder of a length is never negative.
+- tlog/view.go:190 #467 ROR `len(Conflicts) < MaxConflicts` → `!=` (`add`): the list never grows beyond the cap.
+- tlog/view.go:193 #470 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
+- tlog/view.go:344 #561 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
 
 ### core/sync, transparency (AP 4.2, `-diff main`; lines and ids of 2026-11-26)
 
@@ -527,6 +518,15 @@ changed lines), survivors equivalent:
 - webpush.go:121 #3038, #3071, 122 #3072 (`aead.Open` failure → ErrAuth): without the check the nil plaintext of the
   failed open reaches `webPushUnpad`, which rejects it with the same ErrAuth (no delimiter). The explicit check stays.
 
+### core/crypto, test generation (spec/28 CM-17, `-diff HEAD`, ids of 2026-12-21)
+
+`MUTONCE_FLAGS="-diff HEAD" scripts/mutonce.sh 95 ./core/crypto`, with and without the tag `symbolon_testgen`: one
+survivor, equivalent:
+
+- authority.go:146 (formerly :141 #407) SBR `defer seed.Wipe()` (`UnwrapAuthority`): `AuthorityKeysFromSeedOf` keeps a copy of the
+  seed (`clone`), so wiping the unwrapped buffer changes nothing a caller can see; it shortens the time the seed
+  lies in memory twice (as machine/identity.go:98 above).
+
 ### core/crypto, CTAP2 primitives (AP 2.3, `-diff main`, ids of 2026-11-25)
 
 Two guards of the first run were redundant and removed (the length of `y` in `CTAPKey.Shared`: with a 32-byte `x`
@@ -537,8 +537,17 @@ key, which would otherwise panic on the slice.
 
 | Location | Id / operator | Why equivalent |
 |---|---|---|
-| ctap.go:139 `CTAPDecrypt` | #943 ROR `len(ct) < aesBlock` → `<=` | with exactly 16 bytes (only the IV) the next check rejects the empty ciphertext with the same `ErrMalformed` |
-| ctap.go:164 `ctapAESKey` | #971 ERR `return nil, ErrKeySize` → `return nil, nil` | the nil key then fails AES-256-CBC's size check with the same `ErrKeySize`; removing the guard is killed (slice panic) |
+| ctap.go:148 `CTAPDecrypt` (formerly :139) | #943 ROR `len(ct) < aesBlock` → `<=` | with exactly 16 bytes (only the IV) the next check rejects the empty ciphertext with the same `ErrMalformed` |
+| ctap.go:174 `ctapAESKey` (formerly :164) | #971 ERR `return nil, ErrKeySize` → `return nil, nil` | the nil key then fails AES-256-CBC's size check with the same `ErrKeySize`; removing the guard is killed (slice panic) |
+
+### core/crypto, authValue of the TPM2 key store (07 KS-19, OI-72; `-diff main`, ids of 2026-12-21)
+
+8 of 9 mutants of the changed lines killed (88.9 %). The session cryptography of TPM 2.0 is go-tpm's since
+2026-12-21 (docs/entscheidungen.md); core/crypto keeps only `TPMAuthValue`.
+
+| Location | Id / operator | Why equivalent |
+|---|---|---|
+| tpm.go:16 `TPMAuthValue` | #3167 SBR `defer k.Wipe()` | wiping the HKDF output after its hex encoding has no observable effect |
 
 ### core/tuf (AP 2.10; lines and ids of 2026-11-26)
 
@@ -719,22 +728,40 @@ empty log and a log shorter than the position by more than one entry are killed 
 - account/join.go:56 #637 SBR `defer kb.Wipe()` (`checkDerived`): K_bind is a local value derived for the comparison
   only; wiping it has no observable effect.
 
-### core/crypto/slhdsa (spec/16 §10.1, ids of 2026-12-20)
+### core/cbor, core/crypto, core/account, core/logs, core/sync: review of 2026-12-21 (full runs, ids of 2026-12-21)
 
-`scripts/mutonce.sh 95 ./core/crypto/slhdsa`: 94.7 % (318 mutants) in the first run; the length check of the public
-key in `verifyInternal` (PK.root is now read as exactly n bytes, so a trailing byte would verify without it) and the
-context error of `Verify` (a signature over the empty M') are killed since. 96.9 % (319 mutants). Remaining, all
-equivalent:
+Full runs after the hardening of the review of 2026-12-21 (S1–S3, H1, R1-1…R1-10): core/cbor 96.1 % (128 mutants,
+after the scan of `scan.go` replaced a second, schema-less decoding),
+core/crypto 98.4 % (3273), core/account 98.4 % (1404), core/logs 97.2 % (3868), core/sync 99.0 % (5741). No
+survivor lies on a line of core/logs the review changed. Two survivors of core/cbor are the two of the table above
+(encoder options for time and indefinite lengths, which no value of the package reaches). New equivalent survivors:
 
-- slhdsa.go:236 #92 and :334 #168 ROR `z == 0` → `z <= 0` (`xmssNode`, `forsNode`): z is a non-negative height.
-- slhdsa.go:181 #56 ROR `j < start+steps` → `!=` (`chain`), :297 #136 and :314 #148 ROR `j < s.p.d` → `!=`
-  (`htSign`, `htVerify`): the counter starts at or below the bound and grows by one.
-- slhdsa.go:320 #158 ROR `ConstantTimeCompare(…) == 1` → `>= 1` (`htVerify`): it returns only 0 or 1.
-- slhdsa.go:237 #95, :255 #105, :264 #109 SBR `a.setTypeAndClear(addrWotsHash)` (`xmssNode`, `xmssSign`,
-  `xmssPkFromSig`): every caller passes an address whose type and last 12 bytes are still 0 (addresses are passed by
-  value; FIPS 205 sets them for generality).
-- slhdsa.go:336 #171 SBR `a.setTreeHeight(0)` (`forsNode`): the address comes from `forsSign` with the height cleared
-  by `setTypeAndClear` and is passed by value.
+- cbor/scan.go:25 #54 LCR (`&&` → `==`) and #61 LCR (`||` → `!=`) in `b[0] >= 0xe0 && (b[0] < 0xf4 || b[0] > 0xf6)`:
+  the mutants differ only for a byte below 0xe0 that lies in 0xf4…0xf6, or for a byte below 0xf4 and above 0xf6;
+  neither exists.
+- cbor/scan.go:30 #72 ROR `size != shortestSize(n)` → `>`: an argument always fits in the bytes its head gives it,
+  so `size` is never below the shortest size (the `!=` form kills the boundary mutants of `shortestSize`).
+
+- crypto/sc.go:114 #1997 SBR `defer clear(raw)` (`SCOpen`), account/ops.go:115 #808 and :146 #832 SBR
+  `defer seed.Wipe()` (`LoadIdentity`, `IdentityOf`), ops.go:121 #824 and :152 #849 SBR `id.Wipe()` (keys of a
+  kid mismatch), restore.go:172 #1361 SBR `defer kek.Wipe()` and :177 #1363 SBR `defer seed.Wipe()` (`Restore`),
+  join.go:173 #728 SBR `keys.Wipe()` (`findRecovery`, keys of another recovery authority): best-effort wiping of
+  local values that are not used after the statement (01 §2, R1-8); as #637 above, wiping has no observable effect.
+  `AuthorityKeys.Wipe` itself is killed by `TestAuthorityKeysWipe`. After the merge with the test generation
+  (2026-12-21) the seeds are unwrapped by `crypto.UnwrapAuthority`, which wipes them itself (authority.go:146, see
+  the test generation above); the survivors of `MUTONCE_FLAGS="-diff 597e25f"` on the merged branch are ops.go:117
+  and :144 SBR `id.Wipe()`, restore.go:172 SBR `defer kek.Wipe()` and join.go:174 SBR `keys.Wipe()`, the same
+  equivalent wipes: 68 of 72 mutants killed (94.4 %), every survivor equivalent.
+- sync/authority.go:90 #587 SBR, #590 ROR `e.Type != logs.TypeAnchor` → false, :91 #591 SBR (`releases`): without
+  the type check the body of any other entry type is decoded as `AnchorBody`; the strict decoder refuses every
+  other body (unknown keys), so the release list stays empty and the result is false as with the check.
+
+### core/crypto/slhdsa (spec/16 §10.1, ids of 2026-12-20; removed 2026-12-21)
+
+The trimmed copy of circl's `sign/slhdsa` and its equivalent mutants are gone: `core/crypto/slh.go` calls circl
+itself (docs/entscheidungen.md 2026-12-21). `MUTONCE_FLAGS="-diff haertung-gesamt" scripts/mutonce.sh 95
+./core/crypto` over the new wrapper: 100.0 % (42 mutants, no survivor); the error of circl's reader on a short seed
+and its context error are pinned by `TestSLHSeedOrder` and `TestSLH`.
 
 ### core/tuf, hybrid signatures (spec/16 §10.3–§10.4, ids of 2026-12-20)
 

@@ -14,14 +14,17 @@ import (
 const (
 	// Ed25519PublicKeySize is the size of the sig_ed field.
 	Ed25519PublicKeySize = ed25519.PublicKeySize
-	// MLDSAPublicKeySize is the size of the sig_ml field (ML-DSA-65).
+	// MLDSAPublicKeySize is the size of the sig_ml field in generation 1 (ML-DSA-65).
 	MLDSAPublicKeySize = mldsa.MLDSA65PublicKeySize
-	// KEMPublicKeySize is the size of the kem field (X-Wing: ML-KEM-768 encapsulation key ‖ X25519 point).
+	// KEMPublicKeySize is the size of the kem field in generation 1 (X-Wing: ML-KEM-768 encapsulation key ‖ X25519
+	// point).
 	KEMPublicKeySize = 1216
 	// x25519Size is the size of the X25519 part at the end of an X-Wing public key.
 	x25519Size = 32
-	// MaxBundleSize bounds the CBOR encoding of a bundle before it is decoded.
-	MaxBundleSize = 4096
+	// MaxBundleSize bounds the CBOR encoding of a bundle before it is decoded. It leaves room for a later generation
+	// with larger keys (28 CM-17: the test generation's bundle is about 4.3 KiB), so that the limit does not hard-wire
+	// generation 1.
+	MaxBundleSize = 8192
 	// KidSize is the size of a key identifier.
 	KidSize = HashSize
 )
@@ -40,10 +43,10 @@ type bundleWire struct {
 	KEM   []byte `cbor:"kem"`
 }
 
-// Bundle is the validated public key bundle of a principal or authority: Ed25519 and ML-DSA-65 verification keys
-// and an X-Wing encapsulation key of one generation (GN-1). A Bundle is immutable.
+// Bundle is the validated public key bundle of a principal or authority: Ed25519 and ML-DSA verification keys and
+// an HPKE encapsulation key of one generation (GN-1; ML-DSA-65 and X-Wing in generation 1). A Bundle is immutable.
 type Bundle struct {
-	g   byte
+	s   *suite
 	enc []byte
 	kid Kid
 	ed  ed25519.PublicKey
@@ -51,10 +54,11 @@ type Bundle struct {
 	kem hpke.PublicKey
 }
 
-// ParseBundle decodes and validates a key bundle (BV-1 to BV-5). It rejects oversized input, non-canonical CBOR,
-// unknown fields, wrong key sizes, non-canonical or small-order Ed25519 keys, invalid ML-DSA-65 keys, invalid
-// ML-KEM-768 keys and low-order X25519 points with ErrPublicKey, and a generation other than Generation with
-// ErrGeneration (BV-1).
+// ParseBundle decodes and validates a key bundle (BV-1 to BV-5) of any generation this build implements, with the
+// key types and sizes of that generation. It rejects oversized input, non-canonical CBOR, unknown fields, wrong key
+// sizes, non-canonical or small-order Ed25519 keys, invalid ML-DSA keys, invalid ML-KEM keys and non-canonical or
+// low-order X25519 points with ErrPublicKey, and a generation this build does not implement with ErrGeneration
+// (BV-1, GN-5).
 func ParseBundle(b []byte) (*Bundle, error) {
 	if len(b) > MaxBundleSize {
 		return nil, ErrPublicKey
@@ -63,33 +67,37 @@ func ParseBundle(b []byte) (*Bundle, error) {
 	if err := cbor.Unmarshal(b, &w); err != nil {
 		return nil, ErrPublicKey
 	}
-	if err := CheckGeneration(w.G); err != nil {
+	s, err := suiteOf(w.G)
+	if err != nil {
 		return nil, err
 	}
 	ed, err := parseEd25519(w.SigEd)
 	if err != nil {
 		return nil, err
 	}
-	ml, err := mldsa.NewPublicKey(mldsa.MLDSA65(), w.SigML)
+	ml, err := mldsa.NewPublicKey(s.mldsa, w.SigML)
 	if err != nil {
 		return nil, ErrPublicKey
 	}
-	kem, err := hpke.MLKEM768X25519().NewPublicKey(w.KEM)
+	kem, err := s.kem.NewPublicKey(w.KEM)
 	if err != nil {
 		return nil, ErrPublicKey
 	}
-	if x25519LowOrder(w.KEM[KEMPublicKeySize-x25519Size:]) {
+	if s.weakKEM(w.KEM) {
 		return nil, ErrPublicKey
 	}
 	return &Bundle{
-		g:   Generation,
+		s:   s,
 		enc: bytes.Clone(b),
-		kid: Kid(Hash(Label(labelKid), b)),
+		kid: Kid(Hash(s.label(labelKid), b)),
 		ed:  ed,
 		ml:  ml,
 		kem: kem,
 	}, nil
 }
+
+// Generation returns the bundle's generation g (GN-1).
+func (b *Bundle) Generation() uint64 { return uint64(b.s.g) }
 
 // Bytes returns the canonical CBOR encoding of the bundle.
 func (b *Bundle) Bytes() []byte { return bytes.Clone(b.enc) }
@@ -106,10 +114,10 @@ func (b *Bundle) Ed25519PublicKey() []byte { return bytes.Clone(b.ed) }
 // MLDSAPublicKey returns the sig_ml field.
 func (b *Bundle) MLDSAPublicKey() []byte { return b.ml.Bytes() }
 
-// KEMPublicKey returns the kem field (X-Wing public key).
+// KEMPublicKey returns the kem field (the X-Wing public key in generation 1).
 func (b *Bundle) KEMPublicKey() []byte { return b.kem.Bytes() }
 
-// encodeBundle returns the canonical CBOR encoding of a generation-1 bundle with the given public keys.
-func encodeBundle(ed, ml, kem []byte) []byte {
-	return must(cbor.Marshal(bundleWire{G: Generation, SigEd: ed, SigML: ml, KEM: kem}))
+// encodeBundle returns the canonical CBOR encoding of a bundle of generation g with the given public keys.
+func encodeBundle(g byte, ed, ml, kem []byte) []byte {
+	return must(cbor.Marshal(bundleWire{G: uint64(g), SigEd: ed, SigML: ml, KEM: kem}))
 }

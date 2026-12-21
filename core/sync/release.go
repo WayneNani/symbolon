@@ -59,7 +59,7 @@ func (e *Engine) Releasable(ctx context.Context, org ID) (Release, error) {
 func (e *Engine) ReleaseOrg(ctx context.Context, d *account.Device, org ID, shown logs.LogRef) ([]ID, error) {
 	var out []ID
 	err := e.run(ctx, func(w *ClientState) error {
-		identity, err := identityOf(d)
+		identity, err := writerOf(d)
 		if err != nil {
 			return err
 		}

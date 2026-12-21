@@ -350,6 +350,45 @@ func TestTreeCache(t *testing.T) {
 	}
 }
 
+// TestTreeCacheProofsVerify (TL-12, spec/20 §5.1): the server's proofs and roots, built in its tree cache as the
+// database grows leaf by leaf, pass the client's verification at every size up to 130 for every pair of sizes; and a
+// root the cache serves for a co-signature is the client's root of that prefix.
+func TestTreeCacheProofsVerify(t *testing.T) {
+	ctx := context.Background()
+	const leaves = 130
+	var db [][]byte
+	var hs []tlog.Hash
+	for i := range leaves {
+		h := tlog.LeafHash([]byte{byte(i), byte(i >> 8), 0x77})
+		db, hs = append(db, h[:]), append(hs, h)
+	}
+	c := &treeCache{leaves: func(_ context.Context, from, upto int64) ([][]byte, error) { return db[from:upto], nil }}
+	for size := uint64(1); size <= leaves; size++ {
+		rootN := tlog.Root(hs[:size]) // the client's view of the head
+		err := c.with(ctx, size, rootN, func(tr *tlog.Tree) error {
+			for to := uint64(1); to <= size; to++ {
+				rootTo := tlog.Root(hs[:to])
+				if r, err := tr.Root(to); err != nil || r != rootTo {
+					t.Fatalf("root at %d of %d: %v", to, size, err)
+				}
+				for from := uint64(1); from <= to; from++ {
+					p, err := tr.ConsistencyProof(from, to)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := tlog.VerifyConsistency(from, to, tlog.Root(hs[:from]), rootTo, p); err != nil {
+						t.Fatalf("%d → %d at size %d: %v", from, to, size, err)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestConsistencyProofBounds: the handler refuses from = 0 and from > to before it reads the database (the request's
 // validation refuses from = 0 as well).
 func TestConsistencyProofBounds(t *testing.T) {

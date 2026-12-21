@@ -24,6 +24,86 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type OpenPairingWindowRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenPairingWindowRequest) Reset() {
+	*x = OpenPairingWindowRequest{}
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenPairingWindowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenPairingWindowRequest) ProtoMessage() {}
+
+func (x *OpenPairingWindowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenPairingWindowRequest.ProtoReflect.Descriptor instead.
+func (*OpenPairingWindowRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{0}
+}
+
+type OpenPairingWindowResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenPairingWindowResponse) Reset() {
+	*x = OpenPairingWindowResponse{}
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenPairingWindowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenPairingWindowResponse) ProtoMessage() {}
+
+func (x *OpenPairingWindowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenPairingWindowResponse.ProtoReflect.Descriptor instead.
+func (*OpenPairingWindowResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *OpenPairingWindowResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
 type CreatePairingRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	PairingId []byte                 `protobuf:"bytes,1,opt,name=pairing_id,json=pairingId,proto3" json:"pairing_id,omitempty"`
@@ -37,7 +117,7 @@ type CreatePairingRequest struct {
 
 func (x *CreatePairingRequest) Reset() {
 	*x = CreatePairingRequest{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[0]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -49,7 +129,7 @@ func (x *CreatePairingRequest) String() string {
 func (*CreatePairingRequest) ProtoMessage() {}
 
 func (x *CreatePairingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[0]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -62,7 +142,7 @@ func (x *CreatePairingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePairingRequest.ProtoReflect.Descriptor instead.
 func (*CreatePairingRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{0}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *CreatePairingRequest) GetPairingId() []byte {
@@ -96,7 +176,7 @@ type CreatePairingResponse struct {
 
 func (x *CreatePairingResponse) Reset() {
 	*x = CreatePairingResponse{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[1]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -108,7 +188,7 @@ func (x *CreatePairingResponse) String() string {
 func (*CreatePairingResponse) ProtoMessage() {}
 
 func (x *CreatePairingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[1]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -121,7 +201,7 @@ func (x *CreatePairingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePairingResponse.ProtoReflect.Descriptor instead.
 func (*CreatePairingResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{1}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CreatePairingResponse) GetPollToken() []byte {
@@ -147,7 +227,7 @@ type GetPairingRequestRequest struct {
 
 func (x *GetPairingRequestRequest) Reset() {
 	*x = GetPairingRequestRequest{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[2]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -159,7 +239,7 @@ func (x *GetPairingRequestRequest) String() string {
 func (*GetPairingRequestRequest) ProtoMessage() {}
 
 func (x *GetPairingRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[2]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -172,7 +252,7 @@ func (x *GetPairingRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPairingRequestRequest.ProtoReflect.Descriptor instead.
 func (*GetPairingRequestRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{2}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetPairingRequestRequest) GetPairingId() []byte {
@@ -191,7 +271,7 @@ type GetPairingRequestResponse struct {
 
 func (x *GetPairingRequestResponse) Reset() {
 	*x = GetPairingRequestResponse{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[3]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -203,7 +283,7 @@ func (x *GetPairingRequestResponse) String() string {
 func (*GetPairingRequestResponse) ProtoMessage() {}
 
 func (x *GetPairingRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[3]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -216,7 +296,7 @@ func (x *GetPairingRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPairingRequestResponse.ProtoReflect.Descriptor instead.
 func (*GetPairingRequestResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{3}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetPairingRequestResponse) GetRequest() []byte {
@@ -237,7 +317,7 @@ type CompletePairingRequest struct {
 
 func (x *CompletePairingRequest) Reset() {
 	*x = CompletePairingRequest{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[4]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -249,7 +329,7 @@ func (x *CompletePairingRequest) String() string {
 func (*CompletePairingRequest) ProtoMessage() {}
 
 func (x *CompletePairingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[4]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -262,7 +342,7 @@ func (x *CompletePairingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompletePairingRequest.ProtoReflect.Descriptor instead.
 func (*CompletePairingRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{4}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CompletePairingRequest) GetPairingId() []byte {
@@ -287,7 +367,7 @@ type CompletePairingResponse struct {
 
 func (x *CompletePairingResponse) Reset() {
 	*x = CompletePairingResponse{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[5]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -299,7 +379,7 @@ func (x *CompletePairingResponse) String() string {
 func (*CompletePairingResponse) ProtoMessage() {}
 
 func (x *CompletePairingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[5]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -312,7 +392,7 @@ func (x *CompletePairingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompletePairingResponse.ProtoReflect.Descriptor instead.
 func (*CompletePairingResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{5}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{7}
 }
 
 type TakePairingResponseRequest struct {
@@ -325,7 +405,7 @@ type TakePairingResponseRequest struct {
 
 func (x *TakePairingResponseRequest) Reset() {
 	*x = TakePairingResponseRequest{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[6]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -337,7 +417,7 @@ func (x *TakePairingResponseRequest) String() string {
 func (*TakePairingResponseRequest) ProtoMessage() {}
 
 func (x *TakePairingResponseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[6]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -350,7 +430,7 @@ func (x *TakePairingResponseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakePairingResponseRequest.ProtoReflect.Descriptor instead.
 func (*TakePairingResponseRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{6}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *TakePairingResponseRequest) GetPairingId() []byte {
@@ -378,7 +458,7 @@ type TakePairingResponseResponse struct {
 
 func (x *TakePairingResponseResponse) Reset() {
 	*x = TakePairingResponseResponse{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[7]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -390,7 +470,7 @@ func (x *TakePairingResponseResponse) String() string {
 func (*TakePairingResponseResponse) ProtoMessage() {}
 
 func (x *TakePairingResponseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[7]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -403,7 +483,7 @@ func (x *TakePairingResponseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakePairingResponseResponse.ProtoReflect.Descriptor instead.
 func (*TakePairingResponseResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{7}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *TakePairingResponseResponse) GetReady() bool {
@@ -431,7 +511,7 @@ type CreateConfirmationRequest struct {
 
 func (x *CreateConfirmationRequest) Reset() {
 	*x = CreateConfirmationRequest{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[8]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -443,7 +523,7 @@ func (x *CreateConfirmationRequest) String() string {
 func (*CreateConfirmationRequest) ProtoMessage() {}
 
 func (x *CreateConfirmationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[8]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -456,7 +536,7 @@ func (x *CreateConfirmationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateConfirmationRequest.ProtoReflect.Descriptor instead.
 func (*CreateConfirmationRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{8}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateConfirmationRequest) GetConfirmationId() []byte {
@@ -483,7 +563,7 @@ type CreateConfirmationResponse struct {
 
 func (x *CreateConfirmationResponse) Reset() {
 	*x = CreateConfirmationResponse{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[9]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -495,7 +575,7 @@ func (x *CreateConfirmationResponse) String() string {
 func (*CreateConfirmationResponse) ProtoMessage() {}
 
 func (x *CreateConfirmationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[9]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -508,7 +588,7 @@ func (x *CreateConfirmationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateConfirmationResponse.ProtoReflect.Descriptor instead.
 func (*CreateConfirmationResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{9}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CreateConfirmationResponse) GetPollToken() []byte {
@@ -534,7 +614,7 @@ type GetConfirmationRequestRequest struct {
 
 func (x *GetConfirmationRequestRequest) Reset() {
 	*x = GetConfirmationRequestRequest{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[10]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -546,7 +626,7 @@ func (x *GetConfirmationRequestRequest) String() string {
 func (*GetConfirmationRequestRequest) ProtoMessage() {}
 
 func (x *GetConfirmationRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[10]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -559,7 +639,7 @@ func (x *GetConfirmationRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfirmationRequestRequest.ProtoReflect.Descriptor instead.
 func (*GetConfirmationRequestRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{10}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetConfirmationRequestRequest) GetConfirmationId() []byte {
@@ -578,7 +658,7 @@ type GetConfirmationRequestResponse struct {
 
 func (x *GetConfirmationRequestResponse) Reset() {
 	*x = GetConfirmationRequestResponse{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[11]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -590,7 +670,7 @@ func (x *GetConfirmationRequestResponse) String() string {
 func (*GetConfirmationRequestResponse) ProtoMessage() {}
 
 func (x *GetConfirmationRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[11]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -603,7 +683,7 @@ func (x *GetConfirmationRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConfirmationRequestResponse.ProtoReflect.Descriptor instead.
 func (*GetConfirmationRequestResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{11}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetConfirmationRequestResponse) GetRequest() []byte {
@@ -624,7 +704,7 @@ type CompleteConfirmationRequest struct {
 
 func (x *CompleteConfirmationRequest) Reset() {
 	*x = CompleteConfirmationRequest{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[12]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -636,7 +716,7 @@ func (x *CompleteConfirmationRequest) String() string {
 func (*CompleteConfirmationRequest) ProtoMessage() {}
 
 func (x *CompleteConfirmationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[12]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -649,7 +729,7 @@ func (x *CompleteConfirmationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteConfirmationRequest.ProtoReflect.Descriptor instead.
 func (*CompleteConfirmationRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{12}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CompleteConfirmationRequest) GetConfirmationId() []byte {
@@ -674,7 +754,7 @@ type CompleteConfirmationResponse struct {
 
 func (x *CompleteConfirmationResponse) Reset() {
 	*x = CompleteConfirmationResponse{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[13]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -686,7 +766,7 @@ func (x *CompleteConfirmationResponse) String() string {
 func (*CompleteConfirmationResponse) ProtoMessage() {}
 
 func (x *CompleteConfirmationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[13]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -699,7 +779,7 @@ func (x *CompleteConfirmationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteConfirmationResponse.ProtoReflect.Descriptor instead.
 func (*CompleteConfirmationResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{13}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{15}
 }
 
 type TakeConfirmationResponseRequest struct {
@@ -712,7 +792,7 @@ type TakeConfirmationResponseRequest struct {
 
 func (x *TakeConfirmationResponseRequest) Reset() {
 	*x = TakeConfirmationResponseRequest{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[14]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -724,7 +804,7 @@ func (x *TakeConfirmationResponseRequest) String() string {
 func (*TakeConfirmationResponseRequest) ProtoMessage() {}
 
 func (x *TakeConfirmationResponseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[14]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -737,7 +817,7 @@ func (x *TakeConfirmationResponseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeConfirmationResponseRequest.ProtoReflect.Descriptor instead.
 func (*TakeConfirmationResponseRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{14}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TakeConfirmationResponseRequest) GetConfirmationId() []byte {
@@ -764,7 +844,7 @@ type TakeConfirmationResponseResponse struct {
 
 func (x *TakeConfirmationResponseResponse) Reset() {
 	*x = TakeConfirmationResponseResponse{}
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[15]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -776,7 +856,7 @@ func (x *TakeConfirmationResponseResponse) String() string {
 func (*TakeConfirmationResponseResponse) ProtoMessage() {}
 
 func (x *TakeConfirmationResponseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_pairing_proto_msgTypes[15]
+	mi := &file_symbolon_v1_pairing_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -789,7 +869,7 @@ func (x *TakeConfirmationResponseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeConfirmationResponseResponse.ProtoReflect.Descriptor instead.
 func (*TakeConfirmationResponseResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{15}
+	return file_symbolon_v1_pairing_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *TakeConfirmationResponseResponse) GetReady() bool {
@@ -810,7 +890,11 @@ var File_symbolon_v1_pairing_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_pairing_proto_rawDesc = "" +
 	"\n" +
-	"\x19symbolon/v1/pairing.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\x8d\x01\n" +
+	"\x19symbolon/v1/pairing.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\x1a\n" +
+	"\x18OpenPairingWindowRequest\"V\n" +
+	"\x19OpenPairingWindowResponse\x129\n" +
+	"\n" +
+	"expires_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x8d\x01\n" +
 	"\x14CreatePairingRequest\x12&\n" +
 	"\n" +
 	"pairing_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\tpairingId\x12&\n" +
@@ -862,8 +946,9 @@ const file_symbolon_v1_pairing_proto_rawDesc = "" +
 	"poll_token\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\tpollToken\"T\n" +
 	" TakeConfirmationResponseResponse\x12\x14\n" +
 	"\x05ready\x18\x01 \x01(\bR\x05ready\x12\x1a\n" +
-	"\bresponse\x18\x02 \x01(\fR\bresponse2\xe0\a\n" +
-	"\x0ePairingService\x12b\n" +
+	"\bresponse\x18\x02 \x01(\fR\bresponse2\xd7\b\n" +
+	"\x0ePairingService\x12u\n" +
+	"\x11OpenPairingWindow\x12%.symbolon.v1.OpenPairingWindowRequest\x1a&.symbolon.v1.OpenPairingWindowResponse\"\x11\x8a\xb5\x18\raccount.write\x12b\n" +
 	"\rCreatePairing\x12!.symbolon.v1.CreatePairingRequest\x1a\".symbolon.v1.CreatePairingResponse\"\n" +
 	"\x8a\xb5\x18\x06public\x12u\n" +
 	"\x11GetPairingRequest\x12%.symbolon.v1.GetPairingRequestRequest\x1a&.symbolon.v1.GetPairingRequestResponse\"\x11\x8a\xb5\x18\raccount.write\x12o\n" +
@@ -887,50 +972,55 @@ func file_symbolon_v1_pairing_proto_rawDescGZIP() []byte {
 	return file_symbolon_v1_pairing_proto_rawDescData
 }
 
-var file_symbolon_v1_pairing_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_symbolon_v1_pairing_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_symbolon_v1_pairing_proto_goTypes = []any{
-	(*CreatePairingRequest)(nil),             // 0: symbolon.v1.CreatePairingRequest
-	(*CreatePairingResponse)(nil),            // 1: symbolon.v1.CreatePairingResponse
-	(*GetPairingRequestRequest)(nil),         // 2: symbolon.v1.GetPairingRequestRequest
-	(*GetPairingRequestResponse)(nil),        // 3: symbolon.v1.GetPairingRequestResponse
-	(*CompletePairingRequest)(nil),           // 4: symbolon.v1.CompletePairingRequest
-	(*CompletePairingResponse)(nil),          // 5: symbolon.v1.CompletePairingResponse
-	(*TakePairingResponseRequest)(nil),       // 6: symbolon.v1.TakePairingResponseRequest
-	(*TakePairingResponseResponse)(nil),      // 7: symbolon.v1.TakePairingResponseResponse
-	(*CreateConfirmationRequest)(nil),        // 8: symbolon.v1.CreateConfirmationRequest
-	(*CreateConfirmationResponse)(nil),       // 9: symbolon.v1.CreateConfirmationResponse
-	(*GetConfirmationRequestRequest)(nil),    // 10: symbolon.v1.GetConfirmationRequestRequest
-	(*GetConfirmationRequestResponse)(nil),   // 11: symbolon.v1.GetConfirmationRequestResponse
-	(*CompleteConfirmationRequest)(nil),      // 12: symbolon.v1.CompleteConfirmationRequest
-	(*CompleteConfirmationResponse)(nil),     // 13: symbolon.v1.CompleteConfirmationResponse
-	(*TakeConfirmationResponseRequest)(nil),  // 14: symbolon.v1.TakeConfirmationResponseRequest
-	(*TakeConfirmationResponseResponse)(nil), // 15: symbolon.v1.TakeConfirmationResponseResponse
-	(*timestamppb.Timestamp)(nil),            // 16: google.protobuf.Timestamp
+	(*OpenPairingWindowRequest)(nil),         // 0: symbolon.v1.OpenPairingWindowRequest
+	(*OpenPairingWindowResponse)(nil),        // 1: symbolon.v1.OpenPairingWindowResponse
+	(*CreatePairingRequest)(nil),             // 2: symbolon.v1.CreatePairingRequest
+	(*CreatePairingResponse)(nil),            // 3: symbolon.v1.CreatePairingResponse
+	(*GetPairingRequestRequest)(nil),         // 4: symbolon.v1.GetPairingRequestRequest
+	(*GetPairingRequestResponse)(nil),        // 5: symbolon.v1.GetPairingRequestResponse
+	(*CompletePairingRequest)(nil),           // 6: symbolon.v1.CompletePairingRequest
+	(*CompletePairingResponse)(nil),          // 7: symbolon.v1.CompletePairingResponse
+	(*TakePairingResponseRequest)(nil),       // 8: symbolon.v1.TakePairingResponseRequest
+	(*TakePairingResponseResponse)(nil),      // 9: symbolon.v1.TakePairingResponseResponse
+	(*CreateConfirmationRequest)(nil),        // 10: symbolon.v1.CreateConfirmationRequest
+	(*CreateConfirmationResponse)(nil),       // 11: symbolon.v1.CreateConfirmationResponse
+	(*GetConfirmationRequestRequest)(nil),    // 12: symbolon.v1.GetConfirmationRequestRequest
+	(*GetConfirmationRequestResponse)(nil),   // 13: symbolon.v1.GetConfirmationRequestResponse
+	(*CompleteConfirmationRequest)(nil),      // 14: symbolon.v1.CompleteConfirmationRequest
+	(*CompleteConfirmationResponse)(nil),     // 15: symbolon.v1.CompleteConfirmationResponse
+	(*TakeConfirmationResponseRequest)(nil),  // 16: symbolon.v1.TakeConfirmationResponseRequest
+	(*TakeConfirmationResponseResponse)(nil), // 17: symbolon.v1.TakeConfirmationResponseResponse
+	(*timestamppb.Timestamp)(nil),            // 18: google.protobuf.Timestamp
 }
 var file_symbolon_v1_pairing_proto_depIdxs = []int32{
-	16, // 0: symbolon.v1.CreatePairingResponse.expires_at:type_name -> google.protobuf.Timestamp
-	16, // 1: symbolon.v1.CreateConfirmationResponse.expires_at:type_name -> google.protobuf.Timestamp
-	0,  // 2: symbolon.v1.PairingService.CreatePairing:input_type -> symbolon.v1.CreatePairingRequest
-	2,  // 3: symbolon.v1.PairingService.GetPairingRequest:input_type -> symbolon.v1.GetPairingRequestRequest
-	4,  // 4: symbolon.v1.PairingService.CompletePairing:input_type -> symbolon.v1.CompletePairingRequest
-	6,  // 5: symbolon.v1.PairingService.TakePairingResponse:input_type -> symbolon.v1.TakePairingResponseRequest
-	8,  // 6: symbolon.v1.PairingService.CreateConfirmation:input_type -> symbolon.v1.CreateConfirmationRequest
-	10, // 7: symbolon.v1.PairingService.GetConfirmationRequest:input_type -> symbolon.v1.GetConfirmationRequestRequest
-	12, // 8: symbolon.v1.PairingService.CompleteConfirmation:input_type -> symbolon.v1.CompleteConfirmationRequest
-	14, // 9: symbolon.v1.PairingService.TakeConfirmationResponse:input_type -> symbolon.v1.TakeConfirmationResponseRequest
-	1,  // 10: symbolon.v1.PairingService.CreatePairing:output_type -> symbolon.v1.CreatePairingResponse
-	3,  // 11: symbolon.v1.PairingService.GetPairingRequest:output_type -> symbolon.v1.GetPairingRequestResponse
-	5,  // 12: symbolon.v1.PairingService.CompletePairing:output_type -> symbolon.v1.CompletePairingResponse
-	7,  // 13: symbolon.v1.PairingService.TakePairingResponse:output_type -> symbolon.v1.TakePairingResponseResponse
-	9,  // 14: symbolon.v1.PairingService.CreateConfirmation:output_type -> symbolon.v1.CreateConfirmationResponse
-	11, // 15: symbolon.v1.PairingService.GetConfirmationRequest:output_type -> symbolon.v1.GetConfirmationRequestResponse
-	13, // 16: symbolon.v1.PairingService.CompleteConfirmation:output_type -> symbolon.v1.CompleteConfirmationResponse
-	15, // 17: symbolon.v1.PairingService.TakeConfirmationResponse:output_type -> symbolon.v1.TakeConfirmationResponseResponse
-	10, // [10:18] is the sub-list for method output_type
-	2,  // [2:10] is the sub-list for method input_type
-	2,  // [2:2] is the sub-list for extension type_name
-	2,  // [2:2] is the sub-list for extension extendee
-	0,  // [0:2] is the sub-list for field type_name
+	18, // 0: symbolon.v1.OpenPairingWindowResponse.expires_at:type_name -> google.protobuf.Timestamp
+	18, // 1: symbolon.v1.CreatePairingResponse.expires_at:type_name -> google.protobuf.Timestamp
+	18, // 2: symbolon.v1.CreateConfirmationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 3: symbolon.v1.PairingService.OpenPairingWindow:input_type -> symbolon.v1.OpenPairingWindowRequest
+	2,  // 4: symbolon.v1.PairingService.CreatePairing:input_type -> symbolon.v1.CreatePairingRequest
+	4,  // 5: symbolon.v1.PairingService.GetPairingRequest:input_type -> symbolon.v1.GetPairingRequestRequest
+	6,  // 6: symbolon.v1.PairingService.CompletePairing:input_type -> symbolon.v1.CompletePairingRequest
+	8,  // 7: symbolon.v1.PairingService.TakePairingResponse:input_type -> symbolon.v1.TakePairingResponseRequest
+	10, // 8: symbolon.v1.PairingService.CreateConfirmation:input_type -> symbolon.v1.CreateConfirmationRequest
+	12, // 9: symbolon.v1.PairingService.GetConfirmationRequest:input_type -> symbolon.v1.GetConfirmationRequestRequest
+	14, // 10: symbolon.v1.PairingService.CompleteConfirmation:input_type -> symbolon.v1.CompleteConfirmationRequest
+	16, // 11: symbolon.v1.PairingService.TakeConfirmationResponse:input_type -> symbolon.v1.TakeConfirmationResponseRequest
+	1,  // 12: symbolon.v1.PairingService.OpenPairingWindow:output_type -> symbolon.v1.OpenPairingWindowResponse
+	3,  // 13: symbolon.v1.PairingService.CreatePairing:output_type -> symbolon.v1.CreatePairingResponse
+	5,  // 14: symbolon.v1.PairingService.GetPairingRequest:output_type -> symbolon.v1.GetPairingRequestResponse
+	7,  // 15: symbolon.v1.PairingService.CompletePairing:output_type -> symbolon.v1.CompletePairingResponse
+	9,  // 16: symbolon.v1.PairingService.TakePairingResponse:output_type -> symbolon.v1.TakePairingResponseResponse
+	11, // 17: symbolon.v1.PairingService.CreateConfirmation:output_type -> symbolon.v1.CreateConfirmationResponse
+	13, // 18: symbolon.v1.PairingService.GetConfirmationRequest:output_type -> symbolon.v1.GetConfirmationRequestResponse
+	15, // 19: symbolon.v1.PairingService.CompleteConfirmation:output_type -> symbolon.v1.CompleteConfirmationResponse
+	17, // 20: symbolon.v1.PairingService.TakeConfirmationResponse:output_type -> symbolon.v1.TakeConfirmationResponseResponse
+	12, // [12:21] is the sub-list for method output_type
+	3,  // [3:12] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_symbolon_v1_pairing_proto_init() }
@@ -944,7 +1034,7 @@ func file_symbolon_v1_pairing_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_pairing_proto_rawDesc), len(file_symbolon_v1_pairing_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

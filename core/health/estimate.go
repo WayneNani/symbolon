@@ -1,9 +1,10 @@
 package health
 
 import (
+	"bytes"
 	"math"
 	"slices"
-	"strings"
+	"unicode/utf8"
 )
 
 // Strength estimate (spec 10 §3, HE-7…HE-12): the minimum, over all splits of the password into segments, of the
@@ -32,9 +33,15 @@ const (
 // cardinality is the number of characters of each class (HE-8).
 var cardinality = [numClasses]float64{26, 26, 10, 33, 100}
 
-// keyboardRows are the keyboard rows of HE-9 (US and German layouts) and their reverses.
-var keyboardRows = []string{"qwertyuiop", "asdfghjkl", "zxcvbnm", "qwertzuiop", "yxcvbnm",
-	"poiuytrewq", "lkjhgfdsa", "mnbvcxz", "poiuztrewq", "mnbvcxy"}
+// keyboardRows are the keyboard rows of HE-9 (US and German layouts) and their reverses, as bytes so that a
+// segment is matched without converting it to a string (OI-85).
+var keyboardRows = [][]byte{[]byte("qwertyuiop"), []byte("asdfghjkl"), []byte("zxcvbnm"), []byte("qwertzuiop"),
+	[]byte("yxcvbnm"), []byte("poiuytrewq"), []byte("lkjhgfdsa"), []byte("mnbvcxz"), []byte("poiuztrewq"),
+	[]byte("mnbvcxy")}
+
+// segmentBuf is the size of the stack buffers that hold a lower-cased or folded segment: MaxEstimate ASCII code
+// points fit, longer encodings (non-ASCII text) grow on the heap.
+const segmentBuf = MaxEstimate
 
 var (
 	// keyboardBits is log2(2·L) with L = 43 letters in the five rows: the choice of row, start and direction.
@@ -164,9 +171,10 @@ func keyboard(s []rune) float64 {
 	if len(s) < 4 {
 		return inf
 	}
-	w := lower(s)
+	var buf [segmentBuf]byte
+	w := lower(buf[:0], s)
 	for _, row := range keyboardRows {
-		if strings.Contains(row, w) {
+		if bytes.Contains(row, w) {
 			return keyboardBits + log2n(len(s)) + caps(s)
 		}
 	}
@@ -194,38 +202,47 @@ func year(s []rune) float64 {
 	return yearBits
 }
 
-// word is the cost of a word of the list, directly or after the l33t folding.
+// word is the cost of a word of the list, directly or after the l33t folding. The map lookups with string(w)
+// do not allocate (OI-85).
 func word(s []rune) float64 {
-	w := lower(s)
-	if k, ok := wordRank[w]; ok {
+	var lw, fw [segmentBuf]byte
+	w := lower(lw[:0], s)
+	if k, ok := wordRank[string(w)]; ok {
 		return math.Log2(float64(k)) + caps(s)
 	}
-	if k, ok := wordRank[fold(w)]; ok {
+	if k, ok := wordRank[string(fold(fw[:0], s))]; ok {
 		return math.Log2(float64(k)) + caps(s) + 1
 	}
 	return inf
 }
 
-// lower lower-cases the ASCII letters of s.
-func lower(s []rune) string {
-	out := make([]rune, len(s))
-	for i, r := range s {
-		if classOf(r) == classUpper {
-			r += 'a' - 'A'
-		}
-		out[i] = r
+// lower appends the UTF-8 encoding of s with its ASCII letters lower-cased to dst.
+func lower(dst []byte, s []rune) []byte {
+	for _, r := range s {
+		dst = utf8.AppendRune(dst, lowerRune(r))
 	}
-	return string(out)
+	return dst
 }
 
-// fold applies the l33t folding.
-func fold(w string) string {
-	return strings.Map(func(r rune) rune {
+// lowerRune lower-cases an ASCII letter.
+func lowerRune(r rune) rune {
+	if classOf(r) == classUpper {
+		return r + 'a' - 'A'
+	}
+	return r
+}
+
+// fold appends the UTF-8 encoding of the l33t folding of the lower-cased s to dst. The folding maps digits and
+// symbols only, never a letter, so folding each lower-cased code point equals folding the lower-cased string.
+func fold(dst []byte, s []rune) []byte {
+	for _, r := range s {
+		r = lowerRune(r)
 		if m, ok := leet[r]; ok {
-			return m
+			r = m
 		}
-		return r
-	}, w)
+		dst = utf8.AppendRune(dst, r)
+	}
+	return dst
 }
 
 // caps is the cost of the capitalisation of a matched segment: 0 without upper-case letters, 1 if all letters or

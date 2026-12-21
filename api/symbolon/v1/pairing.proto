@@ -13,7 +13,15 @@ option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv
 // opaque response per id for 10 minutes (PR-5). The id is pid or cid, derived from the code by the client. The
 // creator gets a poll token that it needs to fetch the response; fetching a completed response deletes the session.
 service PairingService {
-  // CreatePairing stores U and mac_u (opaque) from a new device that has no session yet.
+  // OpenPairingWindow opens (or renews) the pairing window of the caller's account for 10 minutes (spec/05 PR-11):
+  // only while it is open does CreatePairing accept requests for the account, at most 8 per window. An existing
+  // device opens it when the user starts "add device"; completing a pairing closes it.
+  rpc OpenPairingWindow(OpenPairingWindowRequest) returns (OpenPairingWindowResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // CreatePairing stores U and mac_u (opaque) from a new device that has no session yet, only while the account's
+  // pairing window is open (PermissionDenied otherwise; NotFound for an unknown account).
   rpc CreatePairing(CreatePairingRequest) returns (CreatePairingResponse) {
     option (symbolon.authz.v1.privilege) = "public";
   }
@@ -52,6 +60,12 @@ service PairingService {
   rpc TakeConfirmationResponse(TakeConfirmationResponseRequest) returns (TakeConfirmationResponseResponse) {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
+}
+
+message OpenPairingWindowRequest {}
+
+message OpenPairingWindowResponse {
+  google.protobuf.Timestamp expires_at = 1;
 }
 
 message CreatePairingRequest {

@@ -699,6 +699,13 @@ RestrictAddressFamilies=AF_INET AF_INET6
 Restart=always
 ```
 
+Die **Uhr des Zeugen** muss stimmen (NTP, z. B. `systemd-timesyncd`). Server und Clients nehmen keine Gegenzeichnung
+an, deren Zeit nach ihrer eigenen Uhr mehr als 10 Minuten in der Zukunft liegt (spec/20 TL-15): Der Server lehnt den
+Upload mit `invalid_argument` ab, der Zeuge meldet bei jeder Runde `poll failed` im Journal, und die Clients warnen
+nach 24 Stunden, dass der Zeuge veraltet ist (TL-9). Sobald die Uhr wieder stimmt, zählt die nächste Runde.
+Gegenzeichnungen, die ein älterer Server von einem Zeugen mit vorgehender Uhr gespeichert hatte, löscht die Migration
+00031 einmalig.
+
 Meldet der Zeuge `ALARM: the server's tree does not extend the co-signed one`, hat der Server den Baum
 zurückgesetzt oder zwei verschiedene Bäume gezeigt. Der Zeuge zeichnet dann nichts mehr gegen, bis der Server wieder
 eine Erweiterung seines Stands zeigt; den Zustand nicht von Hand zurücksetzen, sondern den Betreiber fragen. Ein
@@ -906,6 +913,17 @@ monatlich.
   (Rollback) und einen Transparenz-Alarm, den sie erst nach dieser Auskunft bestätigen sollten
   ([handbuch.md](handbuch.md#sicherheitsmeldungen-forks-und-transparenz-alarme)); Zeugen brauchen einen neuen
   Zustand (Abschnitt 6b); nach dem Backup gelöschte Konten erneut löschen (unten).
+- **Nachladen durch die Clients** (spec/28 W-B, RU-1…RU-7): Nach der Ankündigung führen die Nutzer auf ihren Geräten
+  `symbolon reupload` aus ([handbuch.md](handbuch.md#nach-einem-backup-restore-des-servers-symbolon-reupload)). Jedes
+  Gerät lädt die Log-Einträge, die es neuer kennt als der Server, über den normalen Append-Pfad wieder hoch: Konto-Logs
+  aus der Kopie jedes Geräts, Tresor- und Org-Logs (nur durch deren Admins) aus den letzten Einträgen, die jedes Gerät
+  hält. Der Server nimmt wie immer nur an, was an seine Kette anschließt; die Clients prüfen danach alles neu. Am
+  Server ist dafür nichts zu tun. Grenzen: Tresor-Inhalte (Köpfe, Einträge, Anhänge) und Schlüssel-Umschläge aus der
+  Zeit nach dem Backup kommen so **nicht** zurück; ein Gerät, das nach dem Backup in einen Tresor geschrieben hat,
+  bleibt dort beim Rollback, und nach dem Backup gekoppelte Geräte melden sich erst an, wenn ein älteres Gerät
+  nachgeladen hat. Je kürzer der Abstand der Backups (oder Point-in-Time-Recovery mit WAL-Archiv), desto weniger geht
+  verloren. Die nachgeladenen Konto-Log-Einträge landen als neue Blätter im Transparenz-Baum; der Rollback des Baums
+  selbst bleibt ein Alarm, den die Nutzer nach der Ankündigung bestätigen.
 - Zusätzlich exportieren die Nutzer ihre Tresore verschlüsselt auf Offline-Datenträger (Recovery-Kit, konzept §13);
   das ersetzt kein Server-Backup und umgekehrt.
 
@@ -953,6 +971,36 @@ dem Einsatz selbst prüfen und testen. Für produktive Hochverfügbarkeit etabli
 
   Der Server löscht abgelaufene Einträge stündlich in Stapeln von 10 000; die Laufzeitrolle kann die Frist nicht
   ändern und sonst nichts löschen. Die Einträge sind Aussagen des Servers, kein Beweis gegenüber Nutzern (AU-6).
+
+## Schlüssel der Anmelde-Challenges (spec/05 SV-2a)
+
+Die öffentlichen Anmeldeschritte (`BeginAuthoritySignIn`, `BeginWebAuthnLogin`, `BeginMachineSignIn`) speichern
+nichts mehr. Die Challenge-ID ist ein Token mit einem MAC des Servers; erst eine angenommene Anmeldung vermerkt es
+für seine restliche Laufzeit (höchstens 5 Minuten) als verbraucht. So kann niemand die Anmeldeplätze eines Kontos
+belegen (OI-39).
+
+- **Erzeugung:** Der Server erzeugt den Schlüssel selbst (32 Byte aus `crypto/rand`). Er schlägt bei jedem Lesen
+  einen Kandidaten vor; die Datenbank (`app.challenge_keys(bytea)`, unter einer Advisory-Sperre) übernimmt ihn nur,
+  wenn kein Schlüssel jünger als ein Tag ist. Alle Instanzen nutzen damit dieselben Schlüssel, ohne dass der
+  Betreiber etwas einrichtet. Es gibt kein Secret und keine Umgebungsvariable dafür.
+- **Ablage:** Tabelle `app.challenge_keys` in der Datenbank, mit RLS und FORCE; `app_rw` kommt nur über die
+  Funktion heran, die Spalte ist als `sensitive` kommentiert. Damit liegt der Schlüssel auch im Backup. Wer ihn
+  kennt, kann Challenges ausstellen, aber ohne Signatur des Geräts oder Assertion des Passkeys keine Sitzung
+  bekommen; es ist Zugriffsschutz (spec/02 §13), kein Teil der Vertraulichkeit.
+- **Rotation:** automatisch. Der erste Anmeldebeginn einen Tag nach dem neuesten Schlüssel legt einen neuen an;
+  ein Schlüssel wird einen Tag und 10 Minuten nach seinem Anlegen gelöscht, damit laufende Tokens ihre 5 Minuten
+  zu Ende leben. Jede Instanz liest die Schlüssel höchstens eine Minute alt und sofort (frühestens nach 5 Sekunden)
+  wieder, wenn ein Token einen unbekannten Schlüssel nennt.
+- **Sofort rotieren** (etwa wenn ein Backup in falsche Hände kam):
+  `psql` als `app_owner`: `delete from app.challenge_keys;`. Spätestens nach einer Minute legt die nächste
+  Anmeldung einen neuen Schlüssel an; Anmeldungen, die gerade zwischen Beginn und Abschluss stecken, scheitern
+  einmal mit `Unauthenticated`, die Clients melden sich neu an. Sitzungen bleiben gültig.
+- **Verbrauchte Challenges:** `app.used_challenges` hält nur das Tag und die Ablaufzeit (höchstens 10 Minuten),
+  jeder Aufruf räumt Abgelaufenes ab. Geht die Tabelle bei einem Absturz verloren, könnte eine abgefangene
+  Anmeldung binnen 5 Minuten ein zweites Mal gelten; sie bindet aber den Sitzungsschlüssel des Geräts und nützt
+  ohne ihn nichts (spec/05 SV-8).
+- **Uhr:** Die Gültigkeit hängt an der Serveruhr (30 Sekunden Vorlauf erlaubt). Mehrere Instanzen brauchen NTP
+  ([Uhrzeit](#uhrzeit-ntp)).
 
 ## Upgrade
 
@@ -1091,13 +1139,18 @@ cosign verify "$(cat symbolon-server-image.txt)" \
 
 ### Reproduzierbarkeit lokal
 
-- `make verify-reproducible` baut `symbolon-server` zweimal aus Kopien des Arbeitsbaums in verschiedenen
-  Verzeichnissen, das zweite Mal mit leerem Build-Cache, und vergleicht byte-genau.
+- `scripts/rebuild.sh vX.Y.Z` (oder `make rebuild REF=vX.Y.Z`) baut einen veröffentlichten Release in frischen,
+  vom Tag festgenagelten Containern nach und vergleicht mit seinem signierten `SHA256SUMS`; mit `--twice` baut er
+  zweimal in unterschiedlichen Umgebungen (`release.md` „Selbst nachbauen“).
+- `make verify-reproducible` baut alle Release-Binaries für amd64 und arm64 zweimal aus Kopien des Arbeitsbaums in
+  verschiedenen Verzeichnissen, das zweite Mal mit leerem Build-Cache, umask 077, neuen Dateizeiten, anderer
+  Zeitzone und gesetzten `GOAMD64`, `GOARM64`, `GOFIPS140`, `GOFLAGS`, und vergleicht byte-genau.
 - `make release-binaries` baut die Release-Binaries nach `out/release/`; `scripts/build-release.sh` erzwingt die
   Go-Version aus `go.mod` (der go-Befehl lädt sie bei Bedarf geprüft nach), `CGO_ENABLED=0`, `-trimpath`,
   `-buildvcs=false`, `-ldflags=-s -w -buildid=`; Version und Commit nur über `-X` aus `SYMBOLON_VERSION` und
   `SYMBOLON_COMMIT` (ohne beide: `dev`, Commit unbekannt). `-trimpath` hält die Flags aus den eingebetteten
-  Build-Infos heraus.
+  Build-Infos heraus. Einstellungen der Shell und von `go env -w` wirken nicht (`GOENV=off`, `GOWORK=off`,
+  `GOAMD64=v1`, `GOARM64=v8.0`, `GOFIPS140=off`, kein `GOEXPERIMENT`).
 - `SYMBOLON_VERSION=X.Y.Z SYMBOLON_COMMIT=<Commit> make desktop` baut die Desktop-App im Container
   (Debian-Pakete aus snapshot.debian.org zum Datum des festgenagelten Basis-Images), `make flatpak` mit denselben
   Variablen das Flatpak-Bundle und danach `make packages` die deb- und rpm-Pakete; `scripts/release-verify.sh`

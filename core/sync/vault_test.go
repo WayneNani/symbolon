@@ -289,7 +289,7 @@ func TestLoadKeyringAndOpenAK(t *testing.T) {
 	id := logs.NewID()
 	pk, err := x.d.AddPasskey(prf, id, []byte("cred"), true, "key")
 	ok(t, err)
-	keys, err := crypto.DeriveAuthorityKeys(prf, id[:])
+	keys, err := crypto.DeriveAuthorityKeysOf(testGen(), prf, id[:])
 	ok(t, err)
 	kid := keys.Kid()
 	_, err = x.e.AppendAccount(w.ctx, pk.Account)
@@ -503,7 +503,7 @@ func TestAdoptRotation(t *testing.T) {
 	}
 }
 
-// TestRaceLoserKeepsItemWritable is the regression test of OI-77: a writer loses the head race (SY-3) after its
+// TestRaceLoserKeepsItemWritable is the regression test of OI-77 (RB-9): a writer loses the head race (SY-3) after its
 // blob of (item, rev) was stored. The loser stays at the server as a candidate that no head references; every later
 // write of the item, by the loser or by another writer, still succeeds (SY-6), and history and a restarted reader
 // follow the accepted revisions only.

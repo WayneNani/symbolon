@@ -568,7 +568,7 @@ func TestRule_A5_StrictEd25519(t *testing.T) {
 	x := n.create("laptop")
 	y := x.pair("phone")
 	prf, id := bytes.Repeat([]byte{3}, 32), logs.NewID()
-	pk, err := crypto.DeriveAuthorityKeys(prf, id[:])
+	pk, err := crypto.DeriveAuthorityKeysOf(testGen(), prf, id[:])
 	noErr(t, err)
 	out, err := x.d.AddPasskey(prf, id, []byte("cred"), true, "key")
 	noErr(t, err)
@@ -594,6 +594,35 @@ func TestRule_A5_StrictEd25519(t *testing.T) {
 		t.Fatalf("cause lost: %v", err)
 	}
 	unchanged(t, "non-canonical S", before, y.e.State())
+}
+
+// TestRule_BV4_NonCanonicalX25519: a bundle in a served entry whose X25519 key has bit 255 set (the same key under a
+// second encoding, so a second kid) is rejected at decoding like the small-order Ed25519 key of
+// TestRule_A5_StrictEd25519 (logs.ErrMalformed), and the state does not change.
+func TestRule_BV4_NonCanonicalX25519(t *testing.T) {
+	if testGen() != crypto.Generation {
+		t.Skip("BV-4 X25519 belongs to generation 1; the test generation's KEM has no X25519 part (28 CM-17)")
+	}
+	n := newNet(t)
+	x := n.create("laptop")
+	y := x.pair("phone")
+	prf, id := bytes.Repeat([]byte{4}, 32), logs.NewID()
+	pk, err := crypto.DeriveAuthorityKeys(prf, id[:])
+	noErr(t, err)
+	out, err := x.d.AddPasskey(prf, id, []byte("cred"), true, "key")
+	noErr(t, err)
+	noErr(t, x.e.Publish(n.ctx, out))
+	kem := pk.Bundle().KEMPublicKey()
+	twin := bytes.Clone(kem)
+	twin[len(twin)-1] |= 0x80
+	if _, err := crypto.ParseBundle(bytes.ReplaceAll(pk.Bundle().Bytes(), kem, twin)); !errors.Is(err, crypto.ErrPublicKey) {
+		t.Fatalf("non-canonical bundle: %v", err)
+	}
+	n.srv.Add(harness.SubstituteKey(accountSel(y.d), kem, twin))
+	before := y.e.State()
+	_, err = y.e.SyncAccount(n.ctx)
+	wantAny(t, "non-canonical x25519", err, logs.ErrMalformed)
+	unchanged(t, "non-canonical x25519", before, y.e.State())
 }
 
 // TestRule_A12_NonNFC: signed text is never normalised. An entry whose type the server rewrites to a non-NFC string
@@ -696,6 +725,7 @@ func TestSync_PairingMITM(t *testing.T) {
 	nd, err := account.StartPairing(acct, logsOpts("tablet"))
 	noErr(t, err)
 	tr := n.srv.Client("tablet", acct)
+	noErr(t, x.e.OpenPairingWindow(n.ctx))
 	_, err = sync.StartPairing(n.ctx, tr, nd, acct)
 	noErr(t, err)
 	n.srv.Add(harness.Pairing(harness.Sel{Clients: []string{"laptop"}, Op: harness.OpGetPairingRequest},
@@ -706,6 +736,7 @@ func TestSync_PairingMITM(t *testing.T) {
 	// A fresh pairing: the response is replaced by one for another device.
 	nd, err = account.StartPairing(acct, logsOpts("tablet"))
 	noErr(t, err)
+	noErr(t, x.e.OpenPairingWindow(n.ctx))
 	poll, err := sync.StartPairing(n.ctx, tr, nd, acct)
 	noErr(t, err)
 	noErr(t, x.e.ApprovePairing(n.ctx, x.d, nd.Code(), func(*account.PairingRequest) bool { return true }))
@@ -856,6 +887,7 @@ func TestRule_PR10_ShownRequest(t *testing.T) {
 	tr := n.srv.Client("tablet", acct)
 	nd, err := account.StartPairing(acct, logsOpts("tablet"))
 	noErr(t, err)
+	noErr(t, x.e.OpenPairingWindow(n.ctx))
 	poll, err := sync.StartPairing(n.ctx, tr, nd, acct)
 	noErr(t, err)
 	fetches := func() int {

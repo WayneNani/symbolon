@@ -1265,7 +1265,7 @@ func (l *AccountLog) OpenAK(recipient *crypto.AuthorityKeys, entry Hash, pairing
 		return nil, nil, fail("AK-3", d.Entry.Seq, ErrEnvelope)
 	}
 	ak := crypto.Secret(p.AK)
-	if AKCommit(l.id.ID, d.Epoch, ak) != l.epochs[d.Epoch].AKCommit {
+	if !SameCommit(AKCommit(l.id.ID, d.Epoch, ak), l.epochs[d.Epoch].AKCommit) {
 		return nil, nil, fail("AK-2", d.Entry.Seq, ErrEnvelope)
 	}
 	return ak, rawBytes(p.Handover), nil

@@ -7,6 +7,8 @@ import (
 	"math"
 	"math/big"
 	"testing"
+
+	fx "github.com/fxamacker/cbor/v2"
 )
 
 type sample struct {
@@ -205,5 +207,68 @@ func TestUnmarshalDecodeErrorWins(t *testing.T) {
 func TestMarshalRejectsTags(t *testing.T) {
 	if _, err := Marshal(new(big.Int).Lsh(big.NewInt(1), 70)); err == nil {
 		t.Fatal("bignum encoded with a tag")
+	}
+}
+
+// rawHolder keeps its field as raw bytes, like logs.RawCBOR: the typed decoder neither checks nor re-encodes them.
+type rawHolder struct {
+	X fx.RawMessage `cbor:"x"`
+}
+
+// TestStrictAtEveryDepth (01 EN-1, EN-2; review notes R1-3, R1-4 of 2026-12-21): floats, non-text map keys, simple
+// values, duplicate keys and non-canonical encodings are refused in values decoded into any and inside raw fields,
+// where neither a type mismatch nor the re-encoding of the typed value would notice them.
+func TestStrictAtEveryDepth(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		err  error // nil: any rejection
+	}{
+		{"float", "a16178f93e00", ErrType},
+		{"float in array", "a1617881f93e00", ErrType},
+		{"float after a valid element", "a161788201f93e00", ErrType},
+		{"float in a later map value", "a16178a26161016162f93e00", ErrType},
+		{"uint map key", "a16178a10102", ErrType},
+		{"byte-string map key", "a16178a1410101", ErrType},
+		{"simple value", "a16178e0", ErrType},
+		{"undefined", "a16178f7", ErrType},
+		{"raw not canonical", "a161781817", ErrNotCanonical},
+		{"raw keys out of order", "a16178a2616201616102", ErrNotCanonical},
+		{"raw duplicate key", "a16178a2616101616102", nil}, // the decoder (any) or the scan (raw)
+		{"raw invalid UTF-8", "a1617861ff", nil},
+		{"array map key", "a16178a18001", nil},
+		{"map key with invalid UTF-8", "a16178a161ff01", nil}, // the decoder (any) or the scan (raw)
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := mustHex(t, c.in)
+			var r rawHolder
+			var g any
+			for _, err := range []error{Unmarshal(b, &r), Unmarshal(b, &g)} {
+				switch {
+				case c.err != nil && !errors.Is(err, c.err):
+					t.Fatalf("error = %v, want %v", err, c.err)
+				case c.err == nil && err == nil:
+					t.Fatal("accepted")
+				}
+			}
+		})
+	}
+	// Accepted: text keys, integers of both signs, bytes, text, arrays, false, true, null, also inside raw fields.
+	ok, err := Marshal(map[string]any{"x": map[string]any{"a": []any{uint64(1), int64(-1), []byte{0}, "t", false, true,
+		nil}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r rawHolder
+	if err := Unmarshal(ok, &r); err != nil {
+		t.Fatal(err)
+	}
+	var g any
+	if err := Unmarshal(ok, &g); err != nil {
+		t.Fatal(err)
+	}
+	if re, _ := Marshal(g); !bytes.Equal(re, ok) {
+		t.Fatal("any round trip")
 	}
 }

@@ -281,7 +281,8 @@ func TestRule_AK4_ChainFaults(t *testing.T) {
 	is(t, err, ErrAK)
 }
 
-// TestRebase covers 05 §18: pending entries, acknowledgement, a lost race and a failed upload.
+// TestRebase covers 05 §18: pending entries, acknowledgement (RB-1), a lost race (RB-2, RB-3) and a failed or
+// partial upload (RB-4).
 func TestRebase(t *testing.T) {
 	w, d := newWorld(t)
 	e := pairWith(t, w, d, "e")
@@ -350,6 +351,7 @@ func TestRebase(t *testing.T) {
 	ok(t, err)
 }
 
+// TestAcknowledge: acknowledgement by the caller or by a served entry (RB-1).
 func TestAcknowledge(t *testing.T) {
 	w, d := newWorld(t)
 	ok(t, d.Acknowledge(d.Log().Head()))
@@ -392,7 +394,7 @@ func TestDiscardRotation(t *testing.T) {
 	is(t, f.Discard(), ErrState)
 }
 
-// TestSyncPendingFaults: with pending entries, a fork or rollback in the acknowledged prefix is still one.
+// TestSyncPendingFaults (RB-2): with pending entries, a fork or rollback in the acknowledged prefix is still one.
 func TestSyncPendingFaults(t *testing.T) {
 	w, d := newWorld(t)
 	e := pairWith(t, w, d, "e")
@@ -467,7 +469,7 @@ func TestRebaseBranchSwitch(t *testing.T) {
 	}
 }
 
-// TestResolveForkDiscard: a discarded fork resolution returns the device to its forked state.
+// TestResolveForkDiscard (RB-5): a discarded fork resolution returns the device to its forked state.
 func TestResolveForkDiscard(t *testing.T) {
 	w, d := newWorld(t)
 	codes, out, err := d.AddRecoveryCodes()
@@ -508,7 +510,7 @@ func TestResolveForkDiscard(t *testing.T) {
 	}
 }
 
-// TestCompletePersonalRotation: the account-log rotate was acknowledged, its personal-vault rotate was lost.
+// TestCompletePersonalRotation (RB-6): the account-log rotate was acknowledged, its personal-vault rotate was lost.
 func TestCompletePersonalRotation(t *testing.T) {
 	w, d := newWorld(t)
 	out, err := d.Rotate(logs.ReasonScheduled, w.personal())
@@ -656,7 +658,7 @@ func TestRestoreRejects(t *testing.T) {
 		f(&s)
 		return &s
 	}
-	pkKeys := must(crypto.DeriveAuthorityKeys(prf(1), pk[:]))
+	pkKeys := deriveKeys(prf(1), pk[:])
 	fake := logs.NewID()
 	other, od := newWorld(t)
 	_ = other
@@ -668,16 +670,16 @@ func TestRestoreRejects(t *testing.T) {
 		"joined":         {mod(func(s *Saved) { s.Joined = "x" }), nil},
 		"authority-wrap": {mod(func(s *Saved) { s.Local.AuthorityWrap = []byte("x") }), crypto.ErrAuth},
 		"seed-size": {mod(func(s *Saved) {
-			s.Local.AuthorityWrap = wrapKey(kek, "authority", authorityAD{s.Authority}, prf(1))
+			s.Local.AuthorityWrap = wrapSeed(kek, "authority", authorityAD{s.Authority}, prf(1))
 		}), nil},
 		"other-account": {od.Saved(), nil},
 		"other-id": {mod(func(s *Saved) {
 			s.Authority = fake
-			s.Local.AuthorityWrap = wrapKey(opts("x").kek(fake), "authority", authorityAD{fake}, d.keys.Seed())
+			s.Local.AuthorityWrap = wrapSeed(opts("x").kek(fake), "authority", authorityAD{fake}, d.keys.Seed())
 		}), nil},
 		"passkey": {mod(func(s *Saved) {
 			s.Authority = pk
-			s.Local.AuthorityWrap = wrapKey(opts("x").kek(pk), "authority", authorityAD{pk}, pkKeys.Seed())
+			s.Local.AuthorityWrap = wrapSeed(opts("x").kek(pk), "authority", authorityAD{pk}, pkKeys.Seed())
 		}), nil},
 		"ak-wrap":  {mod(func(s *Saved) { s.Local.AKWrap = []byte("x") }), crypto.ErrAuth},
 		"ak-epoch": {mod(func(s *Saved) { s.Local.AKEpoch = 1 }), crypto.ErrAuth},
@@ -743,7 +745,7 @@ func TestRendezvousIDs(t *testing.T) {
 	is(t, err, crypto.ErrCodeFormat)
 }
 
-// TestSyncFromInsidePending: a caller that fetches the log from its own length serves entries that start inside the
+// TestSyncFromInsidePending (RB-2): a caller that fetches the log from its own length serves entries that start inside the
 // pending entries (core/sync does).
 func TestSyncFromInsidePending(t *testing.T) {
 	w, d := newWorld(t)

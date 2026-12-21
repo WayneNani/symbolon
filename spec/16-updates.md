@@ -176,7 +176,9 @@ refresh and nothing derived from it is used.
   `SHA256SUMS` with a key of the root's release role (FIDO2 flags as UP-4), and `SHA256SUMS` (strict `sha256sum`
   format, no name twice) MUST list the asset with the target's SHA-256. This is the signature an operator checks with
   `ssh-keygen -Y verify -f release/allowed_signers …`; reproducibility is what the owner checked before signing it
-  (`scripts/release-verify.sh`). cosign and the SLSA provenance are not checked by the client (they would add the
+  (`scripts/release-verify.sh`) and what anyone can repeat for a published release (`scripts/rebuild.sh <tag>`:
+  fresh containers pinned by the tag, every rebuilt asset against the signed `SHA256SUMS`, docs/release.md
+  "Selbst nachbauen"). cosign and the SLSA provenance are not checked by the client (they would add the
   Sigstore stack); they stay for operators and auditors (OI-165).
 - UP-13 (installation): the verified binary is written next to the running one (same directory, so the rename is
   atomic), gets the old mode, and MUST pass a self-test (`<binary> --version` prints `<program> <version>`) before it
@@ -213,7 +215,7 @@ refresh and nothing derived from it is used.
 | Desktop, Linux (binary) | asset `symbolon-desktop_linux_amd64`, dialog | §5, §6 | implemented: `release.yml` builds it from `tools/desktop/Containerfile` with the tag's version and commit on two runners, compares both builds byte for byte and lists it in `SHA256SUMS` (OI-160) |
 | deb and rpm packages (`symbolon`, `symbolon-server`, `symbolon-desktop`) | release assets, the system's package manager | the package manager (optional native OpenPGP signature); `SHA256SUMS` with its signatures | packages built reproducibly from the release binaries; no in-app update of binaries in `/usr/bin`; no signed apt/dnf repository yet (OI-161) |
 | Native-messaging host `symbolon-nm`, Linux | asset `symbolon-nm_linux_<arch>`, replaced with the CLI or the desktop app (companion, UP-13) | §5, §6 | implemented; manifests stay as `scripts/install-native-host.sh` wrote them (the path does not change) |
-| Desktop, Linux (Flatpak) | own Flatpak repository or bundle, later Flathub | Flatpak (OSTree GPG signature of the repository) | manifest `packaging/flatpak/`; the release carries the bundle `symbolon-desktop.flatpak` and the bundle of the FIDO device broker `symbolon-hid.flatpak` (27 HB-9; both built on two runners, compared byte for byte, in `SHA256SUMS`; the broker's permissions and exported D-Bus service are checked by `build.sh`, its path from the app in the sandbox is not tested yet, OI-280; the app is tested in its sandbox by `make flatpak-smoke`: enrolment, Secret Service through the D-Bus filter, SSH agent from the host, OI-162); no in-app update in the sandbox (`FLATPAK_ID` set: check and apply skipped); distribution OI-161 |
+| Desktop, Linux (Flatpak) | own Flatpak repository or bundle, later Flathub | Flatpak (OSTree GPG signature of the repository) | manifest `packaging/flatpak/`; the release carries the bundle `symbolon-desktop.flatpak` and the bundle of the FIDO device broker `symbolon-hid.flatpak` (27 HB-9; both built on two runners, compared byte for byte, in `SHA256SUMS`; the broker's permissions and exported D-Bus service are checked by `build.sh`; the app is tested in its sandbox by `make flatpak-smoke`: enrolment, Secret Service through the D-Bus filter, SSH agent from the host, OI-162, and the path to the broker: activation, the call without `--talk-name`, the idle exit and a descriptor through both D-Bus proxies, OI-280); no in-app update in the sandbox (`FLATPAK_ID` set: check and apply skipped); distribution OI-161 |
 | FIDO device broker, Linux (Flatpak, 27 HB-9) | the same Flatpak repository or bundle as the desktop app | Flatpak (the same OSTree GPG signature) | manifest `packaging/flatpak/` (`space.symbolon.Desktop.Hid`); the release carries the bundle `symbolon-hid.flatpak` (built on two runners, compared byte for byte, in `SHA256SUMS`, and tested by `make flatpak-smoke` together with the app); no in-app update; distribution OI-161 |
 | Desktop, macOS / Windows | notarised DMG / Authenticode-signed MSI with the same TUF client | §5, §6 + platform signature | OI-166, OI-167 (accounts and certificates) |
 | Android | F-Droid or an own F-Droid repository first (reproducible APK), Play later | the store / the APK signature key | OI-90 |
@@ -266,7 +268,7 @@ check, root rotation, renewal), and that the timestamp lifetime covers three int
 
 ## 10. Hybrid signatures (post-quantum, OI-283 item 1)
 
-**Client side implemented (`core/crypto/slhdsa`, `core/tuf`); `symbolon-tuf` (§10.6: `core/tufpq`,
+**Client side implemented (`core/crypto` with circl's `sign/slhdsa`, `core/tuf`); `symbolon-tuf` (§10.6: `core/tufpq`,
 `internal/tufrepo`), `verify-release`, `symbolon-release` and the workflows (switched by the newest root having hybrid
 keys) implemented and tested with emulated keys, the tools also with a real YubiKey; the ceremony not yet.** Owner decisions of 2026-12-20 (`docs/entwurf-hybride-signaturen.md`, E1–E4). Until
 the switch (§10.5), §2–§9 describe the channel as it is. From the switch, every signature of the channel is
@@ -287,14 +289,19 @@ Ed25519 **and** SLH-DSA, and a signature counts only if both halves verify. Rule
   (`opt_rand = PK.seed`). Hash-based only, so it holds under W-Q and W-S; SHAKE, not the SHA2 variant, so it does not
   share SHA-2 with the other half. Rejected: ML-DSA (falls with W-S), LMS/XMSS (a state counter across three
   YubiKeys and machines; one reuse loses the key).
-- Implementation (decision E3): an adapted copy of `github.com/cloudflare/circl/sign/slhdsa` in `core/crypto` (BSD-3,
-  notice kept, no new module, like Argon2d), cut to this parameter set and the pure mode, circl's internal packages
-  replaced by `crypto/sha3`. It is held to the rules of a strict package (100 % statements and conditions, mutonce),
-  with a generic core that also runs a small toy parameter set for MC/DC and mutation runs. Tests: the NIST ACVP
-  vectors of FIPS 205 for this parameter set (keyGen, sigGen, sigVer), circl itself as an oracle in a separate test
-  module (not in the client's `go.mod`), fuzzing of `Verify` against it, and forgeries of every byte, the wrong
-  context, the wrong key, a length ±1 and halves taken from two entries. Fixes in circl are reviewed and carried
-  over (W-I).
+- Implementation (decision E3, revised 2026-12-21): `github.com/cloudflare/circl/sign/slhdsa` itself (pinned in
+  `go.mod`, imported only by `core/crypto`, depguard), instead of the adapted copy of 2026-12-20; upstream fixes come
+  with a version bump (W-I) instead of being carried over by hand. `core/crypto/slh.go` fixes the parameter set, the
+  pure deterministic variant with the namespace as context and the key encodings: circl has no key generation from
+  the three given seeds (its `DeriveKey` hashes a seed first, which would give other keys), so `SLHKeyFromSeed`
+  hands its `GenerateKey` a reader of exactly `SK.seed ‖ SK.prf ‖ PK.seed`, which
+  circl reads in that order with full reads (`slh_keygen_internal`, FIPS 205 Algorithm 21; full reads since v1.6.5,
+  so that version is the minimum); a test breaks if an update changes the order (`TestSLHSeedOrder`). Tests: the NIST ACVP vectors of FIPS 205 for this parameter set through these
+  functions (keyGen, deterministic external sigGen, external sigVer), forgeries, lengths ±1, the context limit, the
+  check after signing (PQ-8), fuzzing of `VerifySLH` (`FuzzVerifySLH`), and in `core/tuf` the wrong context, the
+  wrong key and halves taken from two entries. The memory hygiene of 01 §14 is unchanged: signing and key
+  generation run inside `crypto.Erase`; circl clears its hashing state and the stack of tree nodes itself and writes
+  the signature at its final size; only the encoding of M' (public) grows inside.
 
 ### 10.2 Keys (PQ-1)
 

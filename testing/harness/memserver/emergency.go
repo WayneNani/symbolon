@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/WayneNani/symbolon/core/emergency"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -23,7 +24,7 @@ const (
 	MaxOpenEmergencyRequests = 2       // per requester and setup
 	EmergencyReleaseWindow   = 2592000 // seconds after the waiting period until a request expires (30 days)
 	MaxEmergencyEnvelope     = 16 << 10
-	MaxEmergencyRequest      = 4096
+	MaxEmergencyRequest      = emergency.MaxRequestSize
 )
 
 type emSetup struct {

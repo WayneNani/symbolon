@@ -73,6 +73,19 @@ sig      = Sign(witness, "tlog-cosign", CBOR({ head: TreeHead, time: uint }))
 - TL-2: a co-signature states that the witness verified, at `time` by its own clock, that `head` extends every head it
   co-signed before (WI-2). It is identified by `kid(witness)`. Clients configure witnesses by kid (out of band: from
   the operator, `docs/betrieb.md`); a co-signature by any other key is ignored.
+- TL-15 (time bound): a co-signature whose `time` lies more than 600 seconds (`MaxAhead`) after the clock of the
+  party that verifies it is refused: the server does not store it (TL-14, `INVALID_ARGUMENT`; this also keeps every
+  stored time below 2^63), a client neither keeps nor counts it (TL-5, TL-10). A client still compares its head with
+  the view (TL-5a): a signed head that does not fit the view is a split whatever its time. Without the bound an
+  honest witness whose clock runs ahead (the signature is its own, so no forgery is needed) would make one
+  co-signature pass as fresh on a new device for as long as its clock is ahead (TL-10), and would keep its later,
+  honest co-signatures of the same size out at the server (TL-14) and at clients (TL-5: "newest"). 600 seconds
+  absorb ordinary clock drift between witness, server and devices. A co-signature kept before this rule (a client's
+  state, the server's table) whose time lies more than 600 seconds after its verification counts as **stale**: it is
+  not fresh for TL-10, TL-9 reports the witness, and the witness's next valid co-signature of the same or a larger
+  size replaces it, whatever its time. Its size still counts for the witnessed size (TL-5) like that of any older
+  co-signature: the size the witness signed does not depend on its clock. The server deletes such rows once
+  (migration 00031: witness time more than 600 seconds after the row was stored).
 
 ### 2.3 No server signature (decision)
 
@@ -104,8 +117,9 @@ long-lived signing key to manage, store and rotate. Detection rests on witnesses
   price of monitoring without an index the server could lie about.
 - TL-14 (co-signatures): the server keeps the newest co-signature per witness kid that the operator allows
   (`SYMBOLON_WITNESSES`, at most 8 kids). It stores one only if the signature verifies, `head.origin` is its own
-  origin, `1 ≤ head.size ≤ size`, `head.root` is its tree's root at `head.size`, and it is newer than the stored one
-  (a larger size, or the same size and a later time). The checks protect the server's storage, not the clients: a
+  origin, `time` is at most 600 seconds after the server's clock (TL-15; otherwise `INVALID_ARGUMENT`, like a
+  signature that does not verify), `1 ≤ head.size ≤ size`, `head.root` is its tree's root at `head.size`, and it is
+  newer than the stored one (a larger size, or the same size and a later time). The checks protect the server's storage, not the clients: a
   client re-verifies everything (TL-5).
 
 ## 4. Witnesses (WI-1…WI-6)
@@ -186,7 +200,8 @@ After the scan the client compares the view with the account logs it validated:
 
 - TL-5 (co-signatures): a holder may configure up to 8 witness kids and a threshold `k` (1 ≤ k ≤ number of kids;
   none configured: `k = 0`). For each co-signature whose kid is configured, it verifies the signature and
-  `head.origin`, and compares the co-signed head with its view (TL-5a). The **witnessed size** is the `k`-th largest
+  `head.origin`, and compares the co-signed head with its view (TL-5a); one more than 600 seconds ahead of the
+  client's clock is not kept (TL-15). The **witnessed size** is the `k`-th largest
   co-signed size among valid co-signatures, after each witness's newest valid one (0 with fewer than `k`).
 - TL-5a (comparing a head with the view): a head larger than the view is a rollback towards this client (the server
   showed a larger tree to someone else); the same size must have the same root; a smaller head must be proved a
@@ -261,7 +276,8 @@ After the scan the client compares the view with the account logs it validated:
   without a handover) scans from the first leaf. Before the user confirms a device by its history (CF-5), the client
   shows the transparency verdict of the presented own log: whether TL-4 holds for it against the whole tree, and,
   when witnesses are configured (the user types their kids on the fresh device, `docs/betrieb.md`), whether the
-  presented head is covered by `k` co-signatures that are **fresh** (time within 24 hours of the device's clock). An
+  presented head is covered by `k` co-signatures that are **fresh** (time within 24 hours of the device's clock and
+  not more than 600 seconds ahead of it, TL-15: nothing else bounds a co-signature this device verified just now). An
   alarm blocks the confirmation. Because an honest witness co-signs only extensions of its state (WI-3) and co-signs
   its current state on every poll (WI-2), a fresh co-signature covers every entry the witness saw more than a poll
   interval ago: a fork or a rollback of the own log behind it shows up as a conflict, a mismatch or a longer tag
@@ -287,6 +303,7 @@ After the scan the client compares the view with the account logs it validated:
 | leaves per `GetTreeLeaves` | ≤ 1024 |
 | consistency and inclusion proofs | ≤ 64 hashes |
 | witnesses per client or server | ≤ 8 |
+| co-signature time after the verifier's clock (TL-15) | ≤ 600 s |
 | conflicts kept as evidence | 64 |
 | leaves in a client view | 131 072 |
 

@@ -18,7 +18,8 @@ func Create(o Options) (*Device, *Output, error) {
 		return nil, nil, err
 	}
 	account, authority, vault := logs.NewID(), o.authority(), logs.NewID()
-	keys, identity := crypto.GenerateAuthorityKeys(), crypto.GenerateAuthorityKeys()
+	gen := o.generation()
+	keys, identity := must(crypto.GenerateAuthorityKeysOf(gen)), must(crypto.GenerateAuthorityKeysOf(gen))
 	ak, tk := randomKey(), randomKey()
 	rec := logs.AuthorityRecord{
 		ID: authority, Kind: logs.AuthorityDevice, Bundle: logs.KeyOf(keys.Bundle()),
@@ -50,7 +51,7 @@ func Create(o Options) (*Device, *Output, error) {
 
 // identityBlob returns Wrap(AK_e, "identity", {account, epoch, identity}, seed) (ID-K1).
 func (d *Device) identityBlob(ak crypto.Secret, epoch uint64, id *crypto.AuthorityKeys) Blob {
-	w := wrapKey(ak, "identity", identityAD{d.log.Account(), epoch, id.Kid()}, id.Seed())
+	w := must(crypto.WrapAuthority(ak, "identity", mustCBOR(identityAD{d.log.Account(), epoch, id.Kid()}), id))
 	return Blob{Kind: BlobIdentity, Ref: logs.HashOf(w), Bytes: w, Epoch: epoch}
 }
 
@@ -107,16 +108,13 @@ func (d *Device) LoadIdentity(wrap []byte) error {
 		return ErrAKOutdated
 	}
 	ep := d.log.Epoch()
-	seed, err := crypto.Unwrap(d.ak, "identity", mustCBOR(identityAD{d.log.Account(), ep.Epoch, ep.Identity.Kid()}),
-		wrap)
-	if err != nil {
-		return wrapErr(ErrIdentity, err)
-	}
-	id, err := crypto.AuthorityKeysFromSeed(seed)
+	id, err := crypto.UnwrapAuthority(d.ak, "identity",
+		mustCBOR(identityAD{d.log.Account(), ep.Epoch, ep.Identity.Kid()}), wrap)
 	if err != nil {
 		return wrapErr(ErrIdentity, err)
 	}
 	if id.Kid() != ep.Identity.Kid() {
+		id.Wipe()
 		return ErrIdentity
 	}
 	d.identity = id
@@ -137,15 +135,13 @@ func (d *Device) IdentityOf(epoch uint64, wrap []byte) (*crypto.AuthorityKeys, e
 	if !ok {
 		return nil, ErrAK
 	}
-	seed, err := crypto.Unwrap(ak, "identity", mustCBOR(identityAD{d.log.Account(), epoch, ep.Identity.Kid()}), wrap)
-	if err != nil {
-		return nil, wrapErr(ErrIdentity, err)
-	}
-	id, err := crypto.AuthorityKeysFromSeed(seed)
+	id, err := crypto.UnwrapAuthority(ak, "identity", mustCBOR(identityAD{d.log.Account(), epoch, ep.Identity.Kid()}),
+		wrap)
 	if err != nil {
 		return nil, wrapErr(ErrIdentity, err)
 	}
 	if id.Kid() != ep.Identity.Kid() {
+		id.Wipe()
 		return nil, ErrIdentity
 	}
 	return id, nil
@@ -159,7 +155,8 @@ func (d *Device) AddPasskey(prf crypto.Secret, authority logs.ID, credentialID [
 	if err := d.writableNoPending(); err != nil {
 		return nil, err
 	}
-	pk, err := crypto.DeriveAuthorityKeys(prf, authority[:])
+	g := d.Generation()
+	pk, err := crypto.DeriveAuthorityKeysOf(g, prf, authority[:])
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +165,7 @@ func (d *Device) AddPasskey(prf crypto.Secret, authority logs.ID, credentialID [
 		ID: authority, Kind: logs.AuthorityPasskey, Bundle: logs.KeyOf(pk.Bundle()),
 		Name:         encryptName(d.ak, l.Account(), authority, l.Epoch().Epoch, name),
 		CredentialID: credentialID, Synced: &synced,
-	}, kb: BindKey(prf, authority)}
+	}, kb: bindKeyOf(g, prf, authority)}
 	return d.addAuthorities([]boundRecord{rec})
 }
 
@@ -348,16 +345,16 @@ func (d *Device) newRecoverySet() ([]string, []boundRecord) {
 // recoveryRecords derives the recovery authorities of a set (RC-K1) with their binding keys and names under the
 // current AK.
 func (d *Device) recoveryRecords(s *RecoverySet) []boundRecord {
-	l := d.log
+	l, g := d.log, d.Generation()
 	recs := make([]boundRecord, 0, RecoverySetSize)
 	for i, code := range s.codes {
 		id := s.ids[i]
-		keys := must(crypto.DeriveAuthorityKeys(code, id[:]))
+		keys := must(crypto.DeriveAuthorityKeysOf(g, code, id[:]))
 		idx := uint64(i)
 		recs = append(recs, boundRecord{AuthorityRecord: logs.AuthorityRecord{
 			ID: id, Kind: logs.AuthorityRecovery, Bundle: logs.KeyOf(keys.Bundle()),
 			Name: encryptName(d.ak, l.Account(), id, l.Epoch().Epoch, "recovery code"), Set: &s.set, Index: &idx,
-		}, kb: BindKey(code, id)})
+		}, kb: bindKeyOf(g, code, id)})
 	}
 	return recs
 }
@@ -430,7 +427,7 @@ func (d *Device) rotate(b *builder, reason string, personal *logs.VaultLog) (*Ou
 	_, pe := d.log.PersonalVault()
 	l := d.log
 	account, cur := l.Account(), l.Epoch().Epoch
-	ak1, tk1, id1 := randomKey(), randomKey(), crypto.GenerateAuthorityKeys()
+	ak1, tk1, id1 := randomKey(), randomKey(), must(crypto.GenerateAuthorityKeysOf(d.Generation()))
 	prev := wrapKey(ak1, "ak-prev", akPrevAD{account, cur}, d.ak)
 	idBlob := d.identityBlob(ak1, cur+1, id1)
 	e := b.add(logs.TypeRotate, logs.RotateBody{

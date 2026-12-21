@@ -10,21 +10,21 @@ import (
 // HashSize is the output size of H (SHA-256).
 const HashSize = sha256.Size
 
-// Generation is the only algorithm generation this package implements (spec 01 §1.1, GN-1): the leading byte g of
-// CAEAD, CAEAD-GCM and Wrap outputs and the field g of signatures, bundles, envelopes and log entries. Objects of any
-// other generation are refused with ErrGeneration (GN-5); there is no fallback.
+// Generation is algorithm generation 1 (spec 01 §1.1, GN-1), the generation every account starts in and the only one
+// a release build implements: the leading byte g of CAEAD, CAEAD-GCM and Wrap outputs and the field g of
+// signatures, bundles, envelopes and log entries. Objects of a generation this build does not implement are refused
+// with ErrGeneration (GN-5); there is no fallback. A test build adds the test generation (generation_testgen.go,
+// 28 CM-17); Generations lists what a build implements.
 const Generation = 1
 
 // GenerationSize is the size of the generation byte g in front of CAEAD and CAEAD-GCM outputs.
 const GenerationSize = 1
 
-// CheckGeneration reports whether g is a generation this package implements (GN-5): nil for Generation,
+// CheckGeneration reports whether g is a generation this build implements (GN-5): nil for those of Generations,
 // ErrGeneration for every other value.
 func CheckGeneration(g uint64) error {
-	if g != Generation {
-		return ErrGeneration
-	}
-	return nil
+	_, err := suiteOf(g)
+	return err
 }
 
 // labelPrefix is prepended to every label (A1).
@@ -50,7 +50,6 @@ const (
 	labelSafetyDigits  = "safety-number-digits"
 	labelMAC           = "mac"
 	wrapPrefix         = "wrap/"
-	mldsaContext       = "symbolon/v1"
 )
 
 // Label returns LABEL(x) = "symbolon/v1/" ‖ x (A1).
@@ -81,9 +80,12 @@ func HKDF(ikm Secret, salt, info []byte, length int) (Secret, error) {
 	return hkdfKey(ikm, salt, info, length), nil
 }
 
-// hkdfKey is HKDF with a length the caller has already validated.
+// hkdfKey is HKDF with a length the caller has already validated. The pseudorandom key and the HMAC states exist
+// inside Erase only (MH-1); the output is secret and allocated there, so it is erased when it is freed.
 func hkdfKey(ikm, salt, info []byte, length int) Secret {
-	return must(hkdf.Key(sha256.New, ikm, salt, string(info), length))
+	var okm Secret
+	Erase(func() { okm = must(hkdf.Key(sha256.New, ikm, salt, string(info), length)) })
+	return okm
 }
 
 // checkLabel validates a caller-supplied purpose label: 1 to MaxLabel bytes.

@@ -520,8 +520,9 @@ func (x *BeginAuthoritySignInResponse) GetExpiresAt() *timestamppb.Timestamp {
 }
 
 type FinishAuthoritySignInRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	ChallengeId []byte                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The challenge token of the begin response, opaque to the client (spec/05 SV-2a: nothing is stored at begin).
+	ChallengeId []byte `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
 	// Signature by the authority under label "server-signin" over the sign-in message, which names session_key. A
 	// recovery or passkey authority signing in for a new device certifies that device's session key.
 	AuthoritySignature []byte `protobuf:"bytes,3,opt,name=authority_signature,json=authoritySignature,proto3" json:"authority_signature,omitempty"`
@@ -813,8 +814,9 @@ func (x *WebAuthnCredentialRef) GetAuthorityId() []byte {
 }
 
 type FinishWebAuthnLoginRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	ChallengeId []byte                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The challenge token of the begin response, opaque to the client (spec/05 SV-2a: nothing is stored at begin).
+	ChallengeId []byte `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
 	// PublicKeyCredential (assertion) as JSON. clientExtensionResults must not contain PRF results: they are the
 	// authority secret. The server rejects responses that carry any.
 	AssertionJson []byte `protobuf:"bytes,2,opt,name=assertion_json,json=assertionJson,proto3" json:"assertion_json,omitempty"`
@@ -1437,10 +1439,10 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\x06handle\x18\x03 \x01(\tB\"\xbaH\x1fr\x1d2\x1b^[a-z0-9][a-z0-9._-]{2,63}$R\x06handle\x12*\n" +
 	"\fauthority_id\x18\x04 \x01(\fB\a\xbaH\x04z\x02h\x10R\vauthorityId\x12\"\n" +
 	"\x06bundle\x18\x05 \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80 R\x06bundle\x128\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\x06bundle\x128\n" +
 	"\agenesis\x18\x06 \x01(\v2\x16.symbolon.v1.LogAppendB\x06\xbaH\x03\xc8\x01\x01R\agenesis\x12(\n" +
 	"\tsignature\x18\a \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80 R\tsignature\x12(\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\tsignature\x12(\n" +
 	"\vsession_key\x18\b \x01(\fB\a\xbaH\x04z\x02h R\n" +
 	"sessionKey\"w\n" +
 	"\x15CreateAccountResponse\x12#\n" +
@@ -1464,11 +1466,12 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\fchallenge_id\x18\x01 \x01(\fR\vchallengeId\x12\x1c\n" +
 	"\tchallenge\x18\x02 \x01(\fR\tchallenge\x129\n" +
 	"\n" +
-	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xe0\x01\n" +
-	"\x1cFinishAuthoritySignInRequest\x12*\n" +
-	"\fchallenge_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vchallengeId\x12;\n" +
+	"expires_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xe3\x01\n" +
+	"\x1cFinishAuthoritySignInRequest\x12-\n" +
+	"\fchallenge_id\x18\x01 \x01(\fB\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80\x02R\vchallengeId\x12;\n" +
 	"\x13authority_signature\x18\x03 \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80 R\x12authoritySignature\x12(\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\x12authoritySignature\x12(\n" +
 	"\vsession_key\x18\x05 \x01(\fB\a\xbaH\x04z\x02h R\n" +
 	"sessionKeyJ\x04\b\x02\x10\x03J\x04\b\x04\x10\x05R\x0esession_bundleR\x11session_signature\"\x7f\n" +
 	"\x1dFinishAuthoritySignInResponse\x12#\n" +
@@ -1487,9 +1490,10 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\x05nonce\x18\x04 \x01(\fR\x05nonce\"_\n" +
 	"\x15WebAuthnCredentialRef\x12#\n" +
 	"\rcredential_id\x18\x01 \x01(\fR\fcredentialId\x12!\n" +
-	"\fauthority_id\x18\x02 \x01(\fR\vauthorityId\"\xab\x01\n" +
-	"\x1aFinishWebAuthnLoginRequest\x12*\n" +
-	"\fchallenge_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vchallengeId\x122\n" +
+	"\fauthority_id\x18\x02 \x01(\fR\vauthorityId\"\xae\x01\n" +
+	"\x1aFinishWebAuthnLoginRequest\x12-\n" +
+	"\fchallenge_id\x18\x01 \x01(\fB\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80\x02R\vchallengeId\x122\n" +
 	"\x0eassertion_json\x18\x02 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x04R\rassertionJsonJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\x0esession_bundleR\x11session_signature\"\xa2\x01\n" +
 	"\x1bFinishWebAuthnLoginResponse\x12#\n" +
 	"\rsession_token\x18\x01 \x01(\tR\fsessionToken\x129\n" +
@@ -1512,7 +1516,7 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.symbolon.v1.AuthorityKindB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x04kind\x12\"\n" +
 	"\x06bundle\x18\x03 \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80 R\x06bundle\"-\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\x06bundle\"-\n" +
 	"\x19RegisterAuthorityResponse\x12\x10\n" +
 	"\x03kid\x18\x01 \x01(\fR\x03kid\"D\n" +
 	"\x16RevokeAuthorityRequest\x12*\n" +

@@ -42,3 +42,10 @@ description = "WebPush (spec/17): the example keys of RFC 8291 Appendix A, publi
 paths = [
   '''internal/testvectors/webpush\.go''',
 ]
+
+[[allowlists]]
+description = "Update channel (spec/16 §10 PQ-2): the name of the hybrid key type next to the word Key (an identifier, no secret)"
+regexTarget = "line"
+regexes = [
+  '''KeyTypeHybrid\s+= "symbolon-hybrid-v1"''',
+]

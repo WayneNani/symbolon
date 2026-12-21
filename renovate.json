@@ -114,6 +114,13 @@
       ]
     },
     {
+      "description": "golang.org/x/text holds the Unicode tables of the NFC check (spec/01 EN-4, EN-4a): an update that changes norm.Version fails TestUnicodeVersion in core/text and is a format change, so it comes on its own and does not hold up the other updates",
+      "matchDepNames": [
+        "golang.org/x/text"
+      ],
+      "groupName": "unicode tables (golang.org/x/text)"
+    },
+    {
       "description": "Separate tool modules (buf, mutonce, govulncheck, analyzers)",
       "matchFileNames": [
         "tools/**",
@@ -122,7 +129,7 @@
       "groupName": "go tools"
     },
     {
-      "description": "Go toolchain: go.mod and the builder image move together (scripts/build-release.sh takes the version from go.mod)",
+      "description": "Go toolchain: go.mod and the builder image move together (scripts/build-release.sh takes the version from go.mod); golang.org/x/text picks its Unicode tables by Go version, so a bump can fail TestUnicodeVersion (spec/01 EN-4a)",
       "matchDepNames": [
         "go",
         "golang",

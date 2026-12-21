@@ -87,7 +87,17 @@ vet:
 vuln:
 	go tool -modfile=tools/go.mod govulncheck ./...
 
-check: vet test race cover mcdc mcdc-rest vuln
+# Unicode version of the NFC check (spec/01 EN-4a, OI-296): TestUnicodeVersion of core/text in every module that
+# builds a shipped binary, since the desktop and gobind modules resolve golang.org/x/text on their own (a newer
+# version required by one of their dependencies would change the tables of that binary only).
+UNICODE_MODULES := . desktop android/gobind
+.PHONY: unicode-version
+unicode-version:
+	@for m in $(UNICODE_MODULES); do \
+	  (cd $$m && go test -count=1 -run '^TestUnicodeVersion$$' github.com/WayneNani/symbolon/core/text) || exit 1; \
+	done
+
+check: vet test race cover mcdc mcdc-rest vuln unicode-version
 
 # Server: statement coverage of server/ as a whole (>= 85 %, docs/engineering.md) against a real Postgres. Needs
 # SYMBOLON_TEST_DATABASE_URL (superuser URL of a disposable cluster); the CI job server-db provides one.

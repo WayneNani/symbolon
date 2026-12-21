@@ -89,3 +89,13 @@ func TestNFC(t *testing.T) { // EN-4, writers
 		}
 	}
 }
+
+// TestUnicodeVersion is the CI check of 01 EN-4a (OI-296): the NFC tables compiled in must be those of UnicodeVersion.
+func TestUnicodeVersion(t *testing.T) {
+	if norm.Version != UnicodeVersion {
+		t.Fatalf("golang.org/x/text/unicode/norm has Unicode %s, the format fixes %s: a change of the Unicode "+
+			"version of the NFC check is a format change (spec/01 EN-4a, OI-296): its own PR with a release note, "+
+			"the check of earlier versions for verifiers and the retry for passwords; otherwise keep the previous "+
+			"golang.org/x/text or Go version", norm.Version, UnicodeVersion)
+	}
+}

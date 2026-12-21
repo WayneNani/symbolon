@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -90,14 +91,7 @@ func (s *Session) ResumeOrgAnchors(ctx context.Context) {
 // with no entry signed by the current identity after it (the own anchor is missing). It only selects logs to
 // re-anchor; AnchorOrg validates everything.
 func (s *Session) ownAnchorPending(ctx context.Context, id logs.LogID) bool {
-	raw, err := s.Conn.GetLog(ctx, id, 0)
-	if err != nil {
-		return false
-	}
-	entries, err := DecodeEntries(raw)
-	if err != nil {
-		return false
-	}
+	entries := s.servedEntries(ctx, id)
 	l := s.D.Log()
 	cur := l.Epoch()
 	old := map[crypto.Kid]bool{}
@@ -120,10 +114,57 @@ func (s *Session) ownAnchorPending(ctx context.Context, id logs.LogID) bool {
 	return pending
 }
 
+// AnchorOwed writes the empty head of the re-anchoring (03 AN-2, HD-8) into a vault that the account writes and whose
+// accepted head chain ends, for the own account, with a head of a superseded identity: the rotation could not write it
+// while the vault waited for a release (03 AN-4, OI-297), and the own copy, accepted before the rotation, syncs
+// without an error. Only a writable device writes; for any other vault it does nothing.
+func (s *Session) AnchorOwed(ctx context.Context, vault logs.ID) error {
+	if s.Writable() != nil {
+		return nil
+	}
+	if !s.owesHead(vault) {
+		return nil
+	}
+	return s.AnchorVault(ctx, vault)
+}
+
+// owesHead reports whether the account writes a vault and its last head in the accepted chain was signed by an
+// identity before the current epoch (the highest author position, HD-6, lies before the epoch's rotate entry).
+func (s *Session) owesHead(vault logs.ID) bool {
+	if !s.writes(vault) {
+		return false
+	}
+	snap, _ := s.Eng.VaultState(vault).Snapshot() // without a head no authors
+	own := items.ID(s.D.Log().Account())
+	for _, a := range snap.Authors {
+		if a.Account == own {
+			return a.Seq < s.D.Log().Epoch().Since
+		}
+	}
+	return false
+}
+
+// servedEntries fetches and decodes a served log from its genesis, without validating it; nil if the log cannot be
+// read or an entry does not decode. It only selects logs to re-anchor or skip: the syncs validate everything.
+func (s *Session) servedEntries(ctx context.Context, id logs.LogID) []*logs.Entry {
+	raw, _ := s.Conn.GetLog(ctx, id, 0) // nil on an error
+	entries, _ := DecodeEntries(raw)
+	return entries
+}
+
+// ErrWaitsForRelease reports a vault whose log or heads wait for the anchor of accounts that cannot append it (03 AN-4,
+// 04 HD-3): a vault admin releases them (sync.Engine.ReleaseVault); a re-anchoring would change nothing.
+var ErrWaitsForRelease = fmt.Errorf("%w: it waits for accounts that cannot anchor it; a vault admin releases them "+
+	"(03 AN-4)", logs.ErrAnchorPending)
+
 // AnchorVault re-anchors a vault whose log or heads wait for an anchor of the own account (AN-1), found by a sync
-// after the account rotated (ReanchorVault). Only a writable device writes; others get logs.ErrAnchorPending (another
-// device must re-anchor it).
+// after the account rotated (ReanchorVault). A vault that waits for accounts that cannot anchor is left alone
+// (ErrWaitsForRelease). Only a writable device writes; others get logs.ErrAnchorPending (another device must re-anchor
+// it).
 func (s *Session) AnchorVault(ctx context.Context, vault logs.ID) error {
+	if s.waitsForRelease(ctx, vault) {
+		return ErrWaitsForRelease
+	}
 	if err := s.Writable(); err != nil {
 		return fmt.Errorf("%w (another device must re-anchor it)", logs.ErrAnchorPending)
 	}

@@ -146,35 +146,9 @@ func headKey(h HeadState) []byte { return h.Vault[:] }
 
 // syncHeads fetches the head records from the last accepted head on and accepts the chain after it.
 func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultReplica) ([]*items.Revision, error) {
-	cur, has := v.state.Head()
-	start := uint64(0)
-	if has {
-		start = cur.Seq
-	}
-	raw, err := e.cfg.Transport.GetHeads(ctx, id, start)
+	recs, steps, blobs, err := e.servedChain(ctx, id, v)
 	if err != nil {
 		return nil, err
-	}
-	recs, err := decodeRecords(raw)
-	if err != nil {
-		return nil, err
-	}
-	if has {
-		recs, err = dropAccepted(recs, cur)
-		if err != nil {
-			return nil, err
-		}
-	}
-	blobs, err := e.fetchBlobs(ctx, id, v, recs)
-	if err != nil {
-		return nil, err
-	}
-	steps := make([]items.Step, 0, len(recs))
-	for _, r := range recs {
-		steps = append(steps, r.step())
-	}
-	if err := v.state.CheckUnchanged(blobs, steps); err != nil {
-		return nil, classify(err)
 	}
 	// The accepted state stays readable when the chain after it is rejected, for example while a head waits for an
 	// anchor (AN-1 holds back only the state after that head): after a restart the device holds no blobs until here.
@@ -200,6 +174,43 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 		w.Heads = upsert(w.Heads, headState(snap), headKey)
 	}
 	return revs, nil
+}
+
+// servedChain fetches the head records after the last accepted head of a vault, as steps, with the blobs of the
+// accepted triples and of the records' changes; the accepted triples must be unchanged (HD-5a).
+func (e *Engine) servedChain(ctx context.Context, id ID, v *vaultReplica) (
+	[]*HeadRecord, []items.Step, items.BlobMap, error) {
+	cur, has := v.state.Head()
+	start := uint64(0)
+	if has {
+		start = cur.Seq
+	}
+	raw, err := e.cfg.Transport.GetHeads(ctx, id, start)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	recs, err := decodeRecords(raw)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if has {
+		recs, err = dropAccepted(recs, cur)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	blobs, err := e.fetchBlobs(ctx, id, v, recs)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	steps := make([]items.Step, 0, len(recs))
+	for _, r := range recs {
+		steps = append(steps, r.step())
+	}
+	if err := v.state.CheckUnchanged(blobs, steps); err != nil {
+		return nil, nil, nil, classify(err)
+	}
+	return recs, steps, blobs, nil
 }
 
 // acceptedBlobs returns the blobs of the accepted triples that blobs holds (fetchBlobs keys every blob by its own

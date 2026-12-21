@@ -33,7 +33,9 @@ func (x *device) layer() *devicelayer.Session {
 	}
 }
 
-// reanchorVaults lists the secrets vaults of the directory, then the vaults shared with the account.
+// reanchorVaults lists the secrets vaults of the directory, then the vaults shared with the account, then the shared
+// vaults that wait for a release (refreshShared did not sync them, but the own vault rotation applies to them as
+// well, 03 AN-2, AN-4; the re-anchoring reports them).
 func (x *device) reanchorVaults() ([]devicelayer.Vault, error) {
 	dir, err := x.directory()
 	if err != nil {
@@ -44,6 +46,9 @@ func (x *device) reanchorVaults() ([]devicelayer.Vault, error) {
 		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name})
 	}
 	for _, v := range x.shared {
+		out = append(out, devicelayer.Vault{ID: v, Name: x.vaultName(v)})
+	}
+	for _, v := range x.held {
 		out = append(out, devicelayer.Vault{ID: v, Name: x.vaultName(v)})
 	}
 	return out, nil

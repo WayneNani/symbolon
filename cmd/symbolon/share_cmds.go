@@ -398,6 +398,79 @@ func (x *device) orgRelease(ctx context.Context, name string) error {
 	return nil
 }
 
+// vaultRelease releases the accounts whose entries or heads in a vault wait for an anchor they cannot write (03 AN-4,
+// 04 HD-3, 05 RV-2b, OI-297): entries of an account that is no longer admin, heads of an author that holds neither
+// write nor admin. It lists what the release accepts, asks, and signs the release only on the position it showed.
+func (x *device) vaultRelease(ctx context.Context, name string) error {
+	if err := x.writable(); err != nil {
+		return err
+	}
+	v, err := x.releaseTarget(ctx, name)
+	if err != nil {
+		return err
+	}
+	r, err := x.eng.ReleasableVault(ctx, v)
+	if err != nil {
+		return err
+	}
+	ids := r.Accounts()
+	if len(ids) == 0 {
+		fmt.Fprintf(x.e.stdout, "Nothing in %s waits for an account that cannot anchor.\n", name)
+		return nil
+	}
+	if len(r.Objects) > 0 {
+		fmt.Fprintf(x.e.stdout, "These entries of %s were signed with an identity their account has replaced since, "+
+			"and that account is no longer admin of the vault:\n", name)
+		for _, o := range r.Objects {
+			fmt.Fprintf(x.e.stdout, "  seq %-4d %-14s by %s\n", o.Seq, o.Type, x.accountName(o.Account))
+		}
+	}
+	if len(r.Heads) > 0 {
+		fmt.Fprintf(x.e.stdout, "These changes to %s were written with an identity their author has replaced since, "+
+			"and the author can no longer write in the vault:\n", name)
+		for _, h := range r.Heads {
+			fmt.Fprintf(x.e.stdout, "  head %-4d by %s\n", h.Seq, x.accountName(h.Account))
+		}
+	}
+	var names []string
+	for _, id := range ids {
+		names = append(names, x.accountName(id))
+	}
+	if !yes(x.e, fmt.Sprintf("Accept them and release %s (ask them whether they made these changes)? [y/N] ",
+		strings.Join(names, ", "))) {
+		return sync.ErrDeclined
+	}
+	_, err = x.eng.ReleaseVault(ctx, x.d, v, r.Mark)
+	if err != nil && !errors.Is(err, logs.ErrAnchorPending) {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "Released %s in %s.\n", strings.Join(names, ", "), name)
+	if err != nil {
+		fmtNotice(x.e, fmt.Sprintf("vault %s still waits for the anchor of an admin: %s", name, describe(err)))
+	}
+	return nil
+}
+
+// releaseTarget resolves the vault of 'vault release': by name as every command does, else by an id prefix of at
+// least 8 digits among the vaults the server lists for the account. A shared vault whose log or heads wait for an
+// anchor cannot be synced, so it is neither among the usable shared vaults nor known by its name.
+func (x *device) releaseTarget(ctx context.Context, name string) (logs.ID, error) {
+	v, err := x.resolveVault(name)
+	if !errors.Is(err, sync.ErrNotFound) || len(name) < 8 {
+		return v, err
+	}
+	ids, lerr := x.sharedVaults(ctx)
+	if lerr != nil {
+		return logs.ID{}, lerr
+	}
+	for _, id := range ids {
+		if strings.HasPrefix(id.String(), name) {
+			return id, nil
+		}
+	}
+	return logs.ID{}, err
+}
+
 func checkLocalName(name string) error {
 	if err := machine.CheckName(name); err != nil {
 		return usageErr("invalid name %q (1–64 characters, no spaces, '/' or '@')", name)

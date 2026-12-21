@@ -855,3 +855,27 @@ func TestReanchorOrgsFirst(t *testing.T) {
 		t.Fatalf("order %v", order)
 	}
 }
+
+// TestReanchorReader (05 §6 step 5, 04 HD-3): in a vault the account only reads, the re-anchoring writes no empty
+// head (the server and every verifier would refuse it) and passes; heads the account wrote in an earlier role wait
+// for a release by an admin (03 AN-4, OI-297).
+func TestReanchorReader(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	rv, err := w.bobEng.CreateVault(w.ctx, w.bobD, logs.VaultShared, &w.bobOrg)
+	must(t, err)
+	_, err = w.bobEng.SyncVault(w.ctx, rv)
+	must(t, err)
+	w.putWith(w.bobEng, w.bobD, rv, "nur lesen")
+	must(t, w.bobEng.Grant(w.ctx, w.bobD, rv, []sync.Share{{Account: w.d.Log().Account(), Role: logs.RoleRead}}))
+	_, err = w.eng.LoadVaultKeys(w.ctx, w.d, rv)
+	must(t, err)
+	_, err = w.eng.SyncVault(w.ctx, rv)
+	must(t, err)
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	must(t, s.ReanchorVault(w.ctx, rv))
+	if h, _ := w.eng.VaultState(rv).Head(); h.Seq != 0 {
+		t.Fatalf("a reader wrote head %d", h.Seq)
+	}
+}

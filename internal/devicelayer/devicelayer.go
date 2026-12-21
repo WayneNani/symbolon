@@ -12,8 +12,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -162,9 +164,10 @@ func (s *Session) ResumeRevocations(ctx context.Context) {
 }
 
 // emptyHead writes a head without item changes by the current identity (HD-8), which anchors the heads written
-// with a superseded identity (AN-1). A vault without heads needs none. Before, it compares the head chain with the
-// position validated before the rotation (05 §6 step 5, 03 AN-2): a head of a superseded identity of the own account
-// after it may be a forgery by the removed authority and is not anchored (logs.ErrStaleIdentity, staleErr).
+// with a superseded identity (AN-1). A vault without heads needs none, nor does one the account only reads (AN-2:
+// only where it holds write). Before, it compares the head chain with the position validated before the rotation (05
+// §6 step 5, 03 AN-2): a head of a superseded identity of the own account after it may be a forgery by the removed
+// authority and is not anchored (logs.ErrStaleIdentity, staleErr).
 func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
 	if err := s.Eng.StaleHeads(ctx, vault); err != nil {
 		return staleErr(vault, err)
@@ -172,12 +175,22 @@ func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
 	if _, ok := s.Eng.VaultState(vault).Head(); !ok {
 		return nil
 	}
+	if !s.writes(vault) {
+		return nil // a reader writes no head (HD-3); its earlier heads wait for a release (03 AN-4, OI-297)
+	}
 	step, err := s.Eng.NextHead(vault, s.D.Identity(), nil)
 	if err != nil {
 		return err
 	}
 	_, err = s.Eng.WriteHead(ctx, vault, step, nil)
 	return err
+}
+
+// writes reports whether the account holds write or admin at the usable head of its copy of the vault log (HD-3).
+func (s *Session) writes(vault logs.ID) bool {
+	l := s.Eng.VaultLog(vault)
+	r, _ := l.RoleAt(s.D.Log().Account(), l.Head())
+	return r == logs.RoleWrite || r == logs.RoleAdmin
 }
 
 // MergeHandover merges the handover a new device received in its pairing envelope (05 §3 step 7, 07 §5) before any
@@ -245,7 +258,13 @@ func (s *Session) Reanchor(ctx context.Context) error {
 		return err
 	}
 	for _, v := range vaults {
-		if err := s.ReanchorVault(ctx, v.ID); err != nil {
+		err := s.ReanchorVault(ctx, v.ID)
+		if errors.Is(err, ErrWaitsForRelease) {
+			// The own anchor is on the server; only a release by a vault admin is left (03 AN-4, OI-297).
+			s.Notice(fmt.Sprintf("vault %s: %s", v.Name, s.Describe(err)))
+			continue
+		}
+		if err != nil {
 			return fmt.Errorf("vault %s: %w", v.Name, err)
 		}
 	}
@@ -265,20 +284,70 @@ func OrgRefused(err error) bool {
 // then an empty head (HD-8); in a vault where the account only writes, the empty head. core/sync checks before the
 // rotation that no entry or head signed with a superseded identity appeared after the positions validated before
 // the rotation (logs.ErrStaleIdentity, OI-37): such objects may be forgeries by the removed authority.
+//
+// One vault rotation per identity is enough: a log that already holds a rotate by the current identity (an earlier,
+// interrupted run) is not rotated again. A vault whose log or heads, after the own anchor, still wait for accounts
+// that cannot anchor them gets no further step and is reported with ErrWaitsForRelease (03 AN-4, OI-297): the empty
+// head follows once a vault admin released them (AnchorOwed).
 func (s *Session) ReanchorVault(ctx context.Context, vault logs.ID) error {
-	err := s.Eng.RotateVault(ctx, s.D, vault)
-	if errors.Is(err, logs.ErrUnauthorised) {
-		err = nil // not an admin: the log needs no anchor from this account
-	}
-	if err != nil {
+	if err := s.rotateOnce(ctx, vault); err != nil {
 		return staleErr(vault, err)
 	}
 	if err := s.SyncVault(ctx, vault); err != nil {
 		if !errors.Is(err, logs.ErrAnchorPending) {
-			return err
+			// Without a new rotate the sync validates the log (SR-3 refuses an entry of a superseded identity after
+			// the own rotate), so a stale object is explained as at the rotation.
+			return staleErr(vault, err)
+		}
+		if s.waitsForRelease(ctx, vault) {
+			return ErrWaitsForRelease
 		}
 	}
 	return s.emptyHead(ctx, vault)
+}
+
+// rotateOnce rotates a vault the account administers unless the served log holds a rotate by the current identity
+// already. RotateVault reports a log that waits for other accounts after the upload with logs.ErrAnchorPending; then
+// the rotate is on the server and the re-anchoring goes on.
+func (s *Session) rotateOnce(ctx context.Context, vault logs.ID) error {
+	if s.rotatedByIdentity(ctx, vault) {
+		return nil
+	}
+	err := s.Eng.RotateVault(ctx, s.D, vault)
+	if errors.Is(err, logs.ErrUnauthorised) {
+		return nil // not an admin: the log needs no anchor from this account
+	}
+	if errors.Is(err, logs.ErrAnchorPending) && s.rotatedByIdentity(ctx, vault) {
+		return nil
+	}
+	return err
+}
+
+// rotatedByIdentity reports whether the served vault log holds a rotate of this vault with a valid signature of the
+// device's current identity: only this account wrote it, after its rotation. A log that cannot be read counts as not
+// rotated. The rest of the log is validated by the sync after it (SR-3 refuses an entry of a superseded identity
+// after the rotate).
+func (s *Session) rotatedByIdentity(ctx context.Context, vault logs.ID) bool {
+	id := logs.LogID{Kind: logs.KindVault, ID: vault}
+	entries := s.servedEntries(ctx, id)
+	identity := s.D.Log().Epoch().Identity
+	signed := func(en *logs.Entry) func(logs.SignerSig) bool {
+		return func(sig logs.SignerSig) bool {
+			return crypto.Verify(identity, logs.SignatureLabel(logs.KindVault), en.Core(), sig.Sig.S) == nil
+		}
+	}
+	for _, en := range entries {
+		if en.Type == logs.TypeRotate && en.Log == id && slices.ContainsFunc(en.Sigs, signed(en)) {
+			return true
+		}
+	}
+	return false
+}
+
+// waitsForRelease reports whether a vault waits for accounts that cannot anchor it (03 AN-4).
+func (s *Session) waitsForRelease(ctx context.Context, vault logs.ID) bool {
+	r, _ := s.Eng.ReleasableVault(ctx, vault) // nothing to release when the log cannot be read
+	return len(r.Accounts()) > 0
 }
 
 // staleErr explains logs.ErrStaleIdentity from a re-anchoring; other errors pass unchanged.

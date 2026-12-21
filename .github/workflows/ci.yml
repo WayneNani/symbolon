@@ -93,6 +93,8 @@ jobs:
         run: go test -count=1 -timeout 30m ./...
       - name: govulncheck
         run: make vuln
+      - name: Unicode version of the NFC tables in every shipped module (spec/01 EN-4a)
+        run: make unicode-version
 
   # Race detector over every package except cmd/symbolon (race-cli-*) and server/ (server-db).
   race:

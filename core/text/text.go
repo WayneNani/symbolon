@@ -17,6 +17,11 @@ type Error string
 // Error implements the error interface.
 func (e Error) Error() string { return string(e) }
 
+// UnicodeVersion is the Unicode version of the NFC tables behind CheckNFC and NFC (spec 01 EN-4, EN-4a). It is part
+// of the format: TestUnicodeVersion fails when an update of golang.org/x/text or of the Go toolchain (x/text selects
+// its tables by Go version) changes norm.Version, and a change follows EN-4a.
+const UnicodeVersion = "17.0.0"
+
 // ErrNotNFC reports text that is not valid UTF-8 or not in Unicode NFC (EN-4).
 const ErrNotNFC Error = "text: not valid UTF-8 in NFC"
 

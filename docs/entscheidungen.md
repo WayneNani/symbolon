@@ -2,6 +2,13 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-21 (Unicode-Version der NFC-Prüfung, spec/01 EN-4a, OI-296)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| CI-Prüfung | **`TestUnicodeVersion`** in `core/text` vergleicht `norm.Version` mit `text.UnicodeVersion` (17.0.0); `make unicode-version` (CI-Job `go`) führt ihn im Wurzel-, Desktop- und gobind-Modul aus. Renovate bringt `golang.org/x/text` in einer eigenen Gruppe | Die Tabellen hängen an der x/text-Version und an der Go-Version (Build-Tags); Desktop und gobind lösen x/text selbst auf. Eine eigene Gruppe hält ein scheiterndes Update aus den wöchentlichen Sammel-Updates heraus | 6.1 |
+| Übergangsregel | **Vorschlag, Owner bestätigt (OI-296):** ein Wechsel ist eine Formatänderung mit Release-Note; Schreiber normalisieren mit der neuen Version, Prüfer nehmen NFC unter der neuen oder einer früheren Version **dauerhaft** an (erzeugte Liste je früherer Version statt zweiter Tabellen), Passwörter und PINs werden bei einem Fehlschlag einmal mit der alten Normalisierung versucht, Gleichheitsvergleiche laufen über die Form der neuen Version | Signaturen decken Bytes ab, Prüfer normalisieren nie: die weitere Annahme lässt nur Bytes durch, die ein Schlüsselinhaber geschrieben hat. Eine Übergangsfrist würde alte Logeinträge mit solchen Zeichen auf neuen Geräten unprüfbar machen. Die Seiten der Freigabe- und Anfrage-Links nutzen die Unicode-Version des Browsers; ein Unterschied schlägt geschlossen fehl (nur Verfügbarkeit) | 6.1 |
+
 ## 2026-12-21 (Abhängigkeiten abwägen, docs/engineering.md)
 
 | Thema | Entscheidung | Begründung | Konzept |
@@ -243,4 +250,5 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 - Budget für externe Reviews: Spec-Review an G0, Core-Review an G1 (deine Entscheidung; empfohlen)
 - Mac-Runner bzw. Mac für den iOS-Teil des RP-ID-Spikes
 - TMview-Suche für „Symbolon“ (EU, DE, US, Klassen 9 und 42) vor der öffentlichen Ankündigung
+- Übergangsregel für einen Wechsel der Unicode-Version der NFC-Prüfung bestätigen (spec/01 EN-4a, OI-296; empfohlen: A)
 - Rückmeldung zu den UI-Mockups ([design/mockups.html](design/mockups.html))

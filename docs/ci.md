@@ -33,8 +33,10 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   Start von Hand, der Aufruf aus `nightly.yml` und ein Push ohne brauchbaren Vorgänger lassen alles laufen. Ein
   übersprungener Job zählt für die Required Checks als bestanden.
 - **go:** `go build`/`go vet`, alle Tests ohne Race-Detektor (mit privatem `dbus-daemon` und swtpm für den
-  TPM2-Schlüsselspeicher, `SYMBOLON_TEST_SWTPM=1`; die Server-Tests überspringen ohne Datenbank) und `make vuln`.
-  Fuzzing läuft nur nachts.
+  TPM2-Schlüsselspeicher, `SYMBOLON_TEST_SWTPM=1`; die Server-Tests überspringen ohne Datenbank), `make vuln` und
+  `make unicode-version` (`TestUnicodeVersion` von `core/text` im Wurzel-, Desktop- und gobind-Modul: die NFC-Tabellen
+  jedes ausgelieferten Binarys haben die Unicode-Version des Formats, spec/01 EN-4a; ein Update von
+  `golang.org/x/text` oder von Go, das sie ändert, scheitert hier). Fuzzing läuft nur nachts.
 - **race:** `make race-rest`, alle Pakete unter `-race` außer `cmd/symbolon` und `server/` (mit swtpm).
 - **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Top-Level-Tests von `cmd/symbolon` auf vier Jobs
   verteilt, zusammen jeder Test genau einmal. Erst die langsamen aus `RACE_CLI_HEAVY` (Makefile), dann die übrigen
@@ -235,5 +237,6 @@ make lint-migrations SQUAWK=/pfad/zu/squawk
 # golangci-lint: Release-Binary v2.15.0 (Prüfsummen-Datei des Releases), dann
 golangci-lint run ./...
 make vuln
+make unicode-version
 go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --exit-code 1 --log-opts=--all .
 ```

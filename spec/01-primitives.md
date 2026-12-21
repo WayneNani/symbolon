@@ -343,8 +343,40 @@ Parsing (CD-1…CD-4):
   code points assigned in both versions agree across versions; a code point that is unassigned for the writer but a
   combining mark (non-zero canonical combining class) for a newer verifier can make the verifier reject text the
   writer took for NFC, never the other way round (a newer writer's output stays NFC for an older verifier). Every
-  client runs the same Go core (01 §8, OI-1), so the versions agree; a second implementation MUST use Unicode 17.0.0
-  NFC data, and a bump of `golang.org/x/text` that changes the Unicode version is a format change (OI-296).
+  client app runs the same Go core (01 §8, OI-1), so the versions agree; a second implementation MUST use Unicode
+  17.0.0 NFC data, and a change of the Unicode version follows EN-4a. The share-link and request-link pages (08, 18)
+  are the exception: they use the browser's `String.prototype.normalize` (EN-4a).
+- EN-4a (Unicode version, OI-296, 2026-12-21; the transition part awaits the owner's confirmation): the Unicode
+  version of the NFC check is part of the format (`core/text.UnicodeVersion`). `TestUnicodeVersion` fails when an
+  update of `golang.org/x/text` or of the Go toolchain (x/text selects its tables by Go version) changes `norm.Version`;
+  CI runs it in every module that builds a shipped binary (`make unicode-version`: root, `desktop`, `android/gobind`).
+  A change of the version is a format change: its own PR with a release note and, in the same release:
+  1. Writers normalise with the current version.
+  2. Verifiers accept text that is NFC under the current version or under any earlier version of the format, for
+     good and not only for a transition: log entries and item blobs signed under an earlier version stay in logs and
+     replicas and must still verify on a new device (03 LV-7, 04 IT-10). The check of an earlier version `v` needs
+     no second set of tables: a generated list `D(v)` holds the code points unassigned in `v` that the current
+     version does not treat as inert starters (non-zero combining class, a canonical decomposition, or part of a
+     canonical composition). For `v` they are starters that never combine, and Unicode's normalization stability
+     keeps every code point assigned in `v` as it was, so text is NFC under `v` exactly when every part between
+     code points of `D(v)` is NFC under the current tables. Text without a code point of `D(v)` gets the same answer
+     under both versions.
+  3. Inputs of a KDF or a PIN check (08 SL-6, 18 RL-6, 05 SK-6, 07 KS-19) are normalised, not checked, so the
+     change gives a different key or PIN for a secret with a code point of `D(v)`. A client of the new version that
+     fails with such a secret retries once with its normalisation under `v` (the same split, normalising the parts),
+     and says so; for a PIN with a retry counter that retry costs an attempt. Secrets without such a code point are
+     unaffected.
+  4. Comparisons of text for equality or uniqueness (field names of a form, 18 RL-9; duplicates on import, 11 IE-19;
+     hosts) compare the forms normalised under the current version.
+  Security of the wider acceptance in 2.: signatures, MACs, hashes and AD cover the encoded bytes and verifiers
+  never normalise (EN-4), so a verifier still accepts only bytes that a key holder wrote, and a server (A12) gains
+  nothing. What 2. gives up is one encoding per canonically equivalent text, and only for text with a code point of
+  `D(v)`: two names that the current version treats as equal (marks in another order around a new mark) can both
+  verify; 4. keeps them apart where uniqueness matters, and no identity or authorisation depends on such text (keys
+  and ids do; the hosts of autofill and icons, 04 AF-2, are compared under 4.). The share-link and request-link pages normalise and check with the browser engine's Unicode version,
+  which nobody controls; a mismatch concerns only text and passwords with code points new in one of the two
+  versions and fails closed (content shown as damaged, a password that does not open the link): availability,
+  not confidentiality or integrity.
 - EN-5: `time` values are seconds since the Unix epoch, informational only; nothing depends on them for security
   except where stated (share-link expiry is server-enforced).
 - EN-6: size limits are enforced before allocation: CBOR document ≤ 16 MiB, nesting ≤ 16, arrays ≤ 65 536 elements,

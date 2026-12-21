@@ -398,6 +398,11 @@ func TestTransport(t *testing.T) {
 	// Authorities.
 	ok(t, s.RevokeAuthority(ctx, rid))
 	is(t, "revoke unknown", s.RevokeAuthority(ctx, logs.NewID()), sync.ErrNotFound)
+	f.mu.Lock()
+	f.credentials["login-only"] = a.id
+	f.mu.Unlock()
+	ok(t, s.RevokeCredential(ctx, []byte("login-only")))
+	is(t, "revoke a removed credential", s.RevokeCredential(ctx, []byte("login-only")), sync.ErrNotFound)
 	_, err = c.SignIn(ctx, a.id, rid, recovery)
 	is(t, "revoked authority", err, client.ErrUnauthenticated)
 	ok(t, s.RegisterAuthority(ctx, a.device, logs.AuthorityDevice, a.keys.Bundle())) // again: accepted

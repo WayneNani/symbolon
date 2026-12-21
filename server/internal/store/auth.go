@@ -291,3 +291,18 @@ func (s *Store) RevokeAuthority(ctx context.Context, id Identity, authority ID) 
 		return err
 	})
 }
+
+// RevokeCredential marks a login-only credential of the caller's account removed and ends the sessions it signed in
+// (spec/05 RV-6). The credential of a passkey authority goes only with its authority (RevokeAuthority): for it, as for
+// an unknown, removed or foreign credential, the answer is ErrNotFound.
+func (s *Store) RevokeCredential(ctx context.Context, id Identity, credential []byte) error {
+	return s.tx(ctx, &id, func(tx pgx.Tx) error {
+		if err := affected(tx.Exec(ctx, `update app.webauthn_credentials set removed_at = now()
+		                                  where credential_id = $1 and authority_id is null and removed_at is null`,
+			credential)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "update app.sessions set revoked_at = now() where credential_id = $1 and revoked_at is null", credential)
+		return err
+	})
+}

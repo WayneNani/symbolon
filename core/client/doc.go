@@ -27,5 +27,6 @@
 // Uploading an add-authority entry to the account log also registers the authority with the server
 // (RegisterAuthority), as spec/05 §1 step 6, §3 PR-5 and §4 step 7 require. Removing an authority is not mirrored
 // automatically: the caller revokes it (RevokeAuthority) once the removal is published, because revoking the
-// authority that signed the current session in ends that session.
+// authority that signed the current session in ends that session. A removed login-only credential is revoked the
+// same way (RevokeCredential, spec/05 RV-6).
 package client

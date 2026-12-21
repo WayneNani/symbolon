@@ -230,14 +230,63 @@ func TestRule_SV5_SessionToken(t *testing.T) {
 		}
 	})
 
+	t.Run("ends when its login-only credential is revoked", func(t *testing.T) {
+		// OI-298: a login-only credential (02 §3.5) has no authority; RevokeCredential ends it (RV-6).
+		e := newEnv(t)
+		alice := e.signUp("alice")
+		full := store.Identity{Account: alice.account, Authority: alice.authority, Privileges: store.AllPrivileges}
+		cred := store.Credential{CredentialID: randBytes(16), JSON: []byte(`{}`)}
+		if err := e.st.AddCredential(ctx, full, cred); err != nil {
+			t.Fatal(err)
+		}
+		token, hash := auth.NewToken()
+		session := crypto.GenerateSessionKey()
+		if _, err := e.st.LoginSession(ctx, alice.account, cred, store.NewSession{TokenHash: hash, Method: "webauthn",
+			CredentialID: cred.CredentialID, SessionKey: session.Public().Bytes(), Privileges: store.AllPrivileges,
+			TTL: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		c := &client{e: e, account: alice.account, session: session, token: token}
+		c.connect()
+		expect(t, "login-only session before the revocation", alive(c), 0)
+		must(alice.auth.RevokeCredential(ctx, req(&symbolonv1.RevokeCredentialRequest{CredentialId: cred.CredentialID})))
+		expect(t, "session of the removed login-only credential", alive(c), connect.CodeUnauthenticated)
+		expect(t, "session of the device", alive(alice), 0)
+		var revoked bool
+		if err := e.db.Admin.QueryRow(ctx, "select revoked_at is not null from app.sessions where token_hash = $1",
+			hash).Scan(&revoked); err != nil || !revoked {
+			t.Fatalf("login-only session row revoked=%v (%v), want it ended at once", revoked, err)
+		}
+	})
+
 	t.Run("ends when the account is disabled", func(t *testing.T) {
+		// OI-299: the operator disables an account with symbolon-admin account disable (store.Admin).
 		e := newEnv(t)
 		alice, bob := e.signUp("alice"), e.signUp("bob")
-		if _, err := e.db.Admin.Exec(ctx, "update app.accounts set disabled_at = now() where id = $1", bob.account); err != nil {
+		owner, err := store.OpenAdmin(ctx, e.db.OwnerURL, false)
+		if err != nil {
 			t.Fatal(err)
+		}
+		defer func() { _ = owner.Close(ctx) }()
+		if s, err := owner.SetAccountDisabled(ctx, bob.account, true); err != nil || !s.Changed || s.Ended != 1 {
+			t.Fatalf("disable: %+v %v", s, err)
 		}
 		expect(t, "session of the disabled account", alive(bob), connect.CodeUnauthenticated)
 		expect(t, "session of another account", alive(alice), 0)
+		_, err = bob.signIn(bob.authority, bob.keys)
+		expect(t, "sign-in to the disabled account", err, connect.CodeUnauthenticated)
+		_, err = e.anonymous().auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "bob"}))
+		expect(t, "the disabled account's handle", err, connect.CodeNotFound)
+
+		if s, err := owner.SetAccountDisabled(ctx, bob.account, false); err != nil || !s.Changed {
+			t.Fatalf("enable: %+v %v", s, err)
+		}
+		expect(t, "a session ended by the disable stays ended", alive(bob), connect.CodeUnauthenticated)
+		again, err := bob.signIn(bob.authority, bob.keys)
+		if err != nil {
+			t.Fatalf("sign-in after the enable: %v", err)
+		}
+		expect(t, "a new session after the enable", alive(again), 0)
 	})
 
 	t.Run("ends when the client signs out", func(t *testing.T) {

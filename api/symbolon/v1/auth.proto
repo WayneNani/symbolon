@@ -78,6 +78,14 @@ service AuthService {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
 
+  // RevokeCredential removes a login-only passkey credential of the account (spec/02 §3.5) and ends every session it
+  // signed in (spec/05 §7 "Remove a login-only credential", RV-6). The credential of a passkey authority is removed
+  // only with its authority (RevokeAuthority); for it, as for an unknown or removed credential, the answer is
+  // NotFound.
+  rpc RevokeCredential(RevokeCredentialRequest) returns (RevokeCredentialResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
   // SignOut ends the calling session.
   rpc SignOut(SignOutRequest) returns (SignOutResponse) {
     option (symbolon.authz.v1.privilege) = "authenticated";
@@ -267,6 +275,17 @@ message RevokeAuthorityRequest {
 }
 
 message RevokeAuthorityResponse {}
+
+message RevokeCredentialRequest {
+  // The id of the credential as the account log's remove-credential entry names it (spec/03 AL-8); the length rule
+  // is the CHECK constraint on app.webauthn_credentials.credential_id.
+  bytes credential_id = 1 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 1023
+  }];
+}
+
+message RevokeCredentialResponse {}
 
 message SignOutRequest {}
 

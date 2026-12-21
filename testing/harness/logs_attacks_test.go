@@ -9,6 +9,7 @@ package harness_test
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -180,6 +181,44 @@ func TestRule_C1_RemovedAuthority(t *testing.T) {
 	// The genuine envelope opens.
 	_, _, err = l.OpenAK(pkKeys, rot.Hash(), nil, s.envs[account.EnvelopeKey{Entry: rot.Hash(), Recipient: pkKeys.Kid()}])
 	logsOK(t, err)
+}
+
+// TestRule_C1_RemovedCredential (03 AL-8, 05 RV-6, OI-298): remove-credential needs no rotation, the log no longer
+// lists the credential, and a remove-credential naming the credential of a passkey authority is refused. A server
+// that ignores RevokeCredential (the credential keeps signing in there) gains nothing against clients: the
+// credential never held key material, so nothing the clients validate depends on it.
+func TestRule_C1_RemovedCredential(t *testing.T) {
+	s, d := newLogServer(t)
+	dk := stealKeys(t, d)
+	pk := logs.NewID()
+	out, err := d.AddPasskey(prfOut(1), pk, []byte("prf-cred"), true, "key")
+	logsOK(t, err)
+	s.store(out)
+	out, err = d.AddCredential([]byte("login-only"), "old key")
+	logsOK(t, err)
+	s.store(out)
+	if c := s.log().Credentials(); len(c) != 1 || string(c[0].ID) != "login-only" {
+		t.Fatalf("credentials before the removal: %v", c)
+	}
+	l := s.log()
+	passkeyCred := next(t, s.account, s.entries, logs.TypeRemoveCredential,
+		logs.RemoveCredentialBody{CredentialID: []byte("prf-cred")}).Sign(dk)
+	want(t, l.Append(passkeyCred), logs.ErrMalformed)
+	rm := next(t, s.account, s.entries, logs.TypeRemoveCredential, logs.RemoveCredentialBody{CredentialID: []byte("login-only")}).Sign(dk)
+	l = s.log()
+	logsOK(t, l.Append(rm))
+	if l.PendingRotation() {
+		t.Error("remove-credential left a pending rotation (AL-8: none)")
+	}
+	if c := l.Credentials(); len(c) != 0 {
+		t.Errorf("credentials after the removal: %v", c)
+	}
+	if a, ok := l.Authority(pk); !ok || a.Removed {
+		t.Error("removing the login-only credential touched the passkey authority")
+	}
+	again := next(t, s.account, append(slices.Clone(s.entries), rm), logs.TypeRemoveCredential,
+		logs.RemoveCredentialBody{CredentialID: []byte("login-only")}).Sign(dk)
+	want(t, l.Append(again), logs.ErrMalformed)
 }
 
 // TestRule_C2_Pairing: the server substitutes N's bundle, E's envelope or head, replays an older head, or names

@@ -155,7 +155,8 @@ no key material.
 
 - LC-1 (OI-29): the server cannot check that a WebAuthn credential or an authority it stores appears in the account
   log: it does not parse log entries, and registering a credential or an authority (`RegisterAuthority`, 05 §17) is a
-  claim by an authenticated session of the account. Server-side WebAuthn and authority sign-in are access control
+  claim by an authenticated session of the account, as is revoking one (`RevokeAuthority`, `RevokeCredential`, 05
+  RV-5, RV-6). Server-side WebAuthn and authority sign-in are access control
   only (§13).
 - LC-2: clients compare the credentials and authorities the server lists (the credential list of a WebAuthn login,
   PK-1; the sign-in options) with their validated account log, flag every one the log does not list as an

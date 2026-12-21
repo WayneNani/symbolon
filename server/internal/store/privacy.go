@@ -114,8 +114,8 @@ type DeletionPreview struct {
 	ActiveTokens int64 // sessions that end now
 }
 
-// accountByHandle returns the id of a not yet deleted account.
-func (a *Admin) accountByHandle(ctx context.Context, handle string) (ID, error) {
+// AccountByHandle returns the id of an account that is not deleted, disabled or not (ErrNotFound otherwise).
+func (a *Admin) AccountByHandle(ctx context.Context, handle string) (ID, error) {
 	var id pgtype.UUID
 	err := a.conn.QueryRow(ctx, "select id from app.accounts where handle = $1 and deleted_at is null", handle).Scan(&id)
 	return id.Bytes, mapErr(err)
@@ -125,7 +125,7 @@ func (a *Admin) accountByHandle(ctx context.Context, handle string) (ID, error) 
 // unknown or deleted handle).
 func (a *Admin) PreviewDeletion(ctx context.Context, handle string) (DeletionPreview, error) {
 	p := DeletionPreview{}
-	id, err := a.accountByHandle(ctx, handle)
+	id, err := a.AccountByHandle(ctx, handle)
 	if err != nil {
 		return p, err
 	}
@@ -153,7 +153,7 @@ func (a *Admin) PreviewDeletion(ctx context.Context, handle string) (DeletionPre
 // DeleteAccount erases an account by handle with the rules of app.erase_account (AD-7): ErrNotFound for an unknown
 // or deleted handle, ErrBlocked while blockers exist.
 func (a *Admin) DeleteAccount(ctx context.Context, handle string) error {
-	id, err := a.accountByHandle(ctx, handle)
+	id, err := a.AccountByHandle(ctx, handle)
 	if err != nil {
 		return err
 	}

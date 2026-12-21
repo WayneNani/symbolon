@@ -47,8 +47,8 @@ IdP (6c). Zum Schluss die [Checkliste](#checkliste-für-betreiber) durchgehen.
 ## Überblick
 
 - **Was läuft:** `symbolon-server` (Connect-API, kein HTML, nur `POST` auf die Dienste und `GET /healthz`) und
-  Postgres. `symbolon-admin` läuft nur bei Bedarf (`migrate`, `invite`, `status`, `delete-account`,
-  `audit-retention`, `idp-clear`) mit der Owner-Rolle.
+  Postgres. `symbolon-admin` läuft nur bei Bedarf (`migrate`, `invite`, `status`, `account disable`/`enable`,
+  `delete-account`, `audit-retention`, `idp-clear`) mit der Owner-Rolle.
 - **Vertrauensmodell:** Die Clients behandeln den Server als Gegner. Er speichert nur Chiffrat und undurchsichtige
   Blobs. Die **Metadaten sind trotzdem sensibel:** Konten und Handles, Geräte-Autoritäten, Tresorgrößen,
   Zeitpunkte, Sitzungen und das Audit-Log. Backups und Zugänge zur Datenbank werden deshalb wie Secrets behandelt.
@@ -328,6 +328,7 @@ Datenbank-Hostnamen; nach einem Upgrade ist nichts nachzuziehen.
 ```
 symbolon-admin status                       # Build, Schema-Version, Zählerstände
 symbolon-admin invite                       # Token nur auf diesem Terminal
+symbolon-admin account disable alice        # sperrt das Konto, beendet alle Sitzungen sofort
 symbolon-admin delete-account alice         # Vorschau; mit --yes endgültig
 symbolon-admin audit-retention 30
 ```
@@ -838,7 +839,8 @@ symbolon-healthcheck.timer`.
 
 - Migrationen liegen eingebettet im Binary (`server/migrations`, goose). `symbolon-admin migrate` läuft als
   `app_owner`, der Server hat nur `app_rw`. `symbolon-admin status` zeigt Schema-Version und Zählerstände.
-  Weitere Befehle: `delete-account` und `audit-retention` (Abschnitt „Konten löschen und Aufbewahrung des Audits“).
+  Weitere Befehle: `account disable`/`enable` (Abschnitt „Konten sperren und entsperren“), `delete-account` und
+  `audit-retention` (Abschnitt „Konten löschen und Aufbewahrung des Audits“).
 - **Angewendete Migrationen ändern sich nie**, eine Korrektur ist eine neue Migration (`server-checks.yml` prüft das
   gegen die PR-Basis). Neue Migrationen prüft **squawk** (gepinnte Version und Prüfsumme, `make lint-migrations`)
   auf gefährliche Sperren und brechende Änderungen; 00001 bis 00025 sind älter als der Linter in der CI und bleiben
@@ -935,6 +937,33 @@ Streaming-Replikation auf einen Hot Standby mit manuellem Failover liegt in
 Selbstbauen, nicht Teil der Releases, ohne Kompatibilitätszusage und nicht von den Sicherheitsprüfungen erfasst; vor
 dem Einsatz selbst prüfen und testen. Für produktive Hochverfügbarkeit etablierte Werkzeuge nehmen (Patroni mit
 `synchronous_mode`, CloudNativePG auf Kubernetes). Replikation ersetzt in keinem Fall das Backup (oben).
+
+## Konten sperren und entsperren (spec 05 SV-5)
+
+Bei Missbrauch, einem gemeldeten Diebstahl oder bis zur Klärung einer Löschanfrage sperrt der Betreiber ein Konto,
+ohne etwas zu löschen:
+
+```
+symbolon-admin account disable alice                                    # per Handle
+symbolon-admin account disable --id 0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0  # per Konto-ID (z. B. aus dem Audit)
+symbolon-admin account enable alice                                     # wieder freigeben
+```
+
+- **Sperren** beendet sofort jede Sitzung des Kontos, auch die seiner Maschinen, und schließt ein offenes
+  Kopplungsfenster. Danach meldet sich keine Autorität, kein Passkey und keine Maschine des Kontos mehr an,
+  `ResolveAccount` kennt das Handle nicht mehr, und der Abruf des Wiederherstellungsmaterials ist gesperrt. Der Befehl
+  nennt die Zahl der beendeten Sitzungen; ein zweites `disable` beendet Sitzungen, die noch offen sind, und ändert
+  sonst nichts.
+- **Entsperren** hebt nur die Sperre auf. Beendete Sitzungen bleiben beendet; die Geräte melden sich neu an.
+- **Was bleibt:** Daten, Logs, Tresore und Mitgliedschaften bleiben unverändert; geteilte Tresore sehen das Konto
+  weiter als Mitglied. Freigabe- und Anfrage-Links des Kontos bleiben bis zu ihrem Ablauf abrufbar (sie brauchen
+  keine Sitzung); wer das nicht will, löscht das Konto. Die Sperre ist reine Zugangskontrolle des Servers, kein Schutz der Daten
+  gegenüber dem Betreiber (die Clients prüfen alles selbst, spec 02 §13).
+- **Gelöschte Konten** kommen nie zurück: Ihr Handle ist ersetzt, und auch per `--id` antwortet der Befehl „nicht
+  gefunden“.
+- **Protokoll:** Jede Sperre und Entsperrung steht im `audit_log` (Tabelle `accounts`, Operation `DISABLE` bzw.
+  `ENABLE`, Konto-ID als Zeilenschlüssel, ohne Akteur: der Betreiber), daneben die Änderungszeile des Audit-Triggers.
+  Die Laufzeitrolle `app_rw` kann die Funktion nicht aufrufen (Migration 00032).
 
 ## Konten löschen und Aufbewahrung des Audits (spec 05 §15)
 

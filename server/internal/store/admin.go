@@ -62,3 +62,19 @@ func (a *Admin) Status(ctx context.Context) (Status, error) {
 		Scan(&st.Accounts, &st.ActiveSessions, &st.OpenInvites, &st.Vaults, &st.LogEntries, &st.ItemBlobs)
 	return st, mapErr(err)
 }
+
+// AccountSwitch is the outcome of disabling or enabling an account (spec/05 SV-5, OI-299).
+type AccountSwitch struct {
+	Changed bool  // false: the account was already in that state
+	Ended   int64 // sessions ended by a disable
+}
+
+// SetAccountDisabled disables or enables an account that is not deleted. Disabling ends all its sessions at once
+// (also those of an account that was disabled already); every change of the mark is recorded in the audit log.
+// Enabling never revives a deleted account: ErrNotFound for an unknown or deleted account.
+func (a *Admin) SetAccountDisabled(ctx context.Context, account ID, disabled bool) (AccountSwitch, error) {
+	var s AccountSwitch
+	err := a.conn.QueryRow(ctx, "select * from app.operator_set_account_disabled($1, $2)", uid(account), disabled).
+		Scan(&s.Changed, &s.Ended)
+	return s, mapErr(err)
+}

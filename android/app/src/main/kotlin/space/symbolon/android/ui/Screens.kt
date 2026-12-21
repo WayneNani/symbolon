@@ -232,6 +232,9 @@ private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit
             else -> TextButton(onClick = { vm.setPush(false) }, enabled = !state.busy) { Text("Ausschalten") }
         }
     }
+    if (state.push == PushStatus.UNREGISTERED || state.push == PushStatus.VAPID_REQUIRED) {
+        TextButton(onClick = vm::reselectPush, enabled = !state.busy) { Text("UnifiedPush-App neu wählen") }
+    }
     if (state.push == PushStatus.CHOOSE) {
         Text("Welche UnifiedPush-App soll die Benachrichtigungen zustellen? Sie erfährt, wann dieses Gerät eine " +
             "bekommt, und kann sie zurückhalten.", style = MaterialTheme.typography.bodySmall)
@@ -296,6 +299,10 @@ fun pushText(s: PushStatus): String = when (s) {
     PushStatus.SERVER_OFF -> "der Server sendet keine"
     PushStatus.REFUSED -> "der Server lehnt den Push-Dienst dieser UnifiedPush-App ab"
     PushStatus.ERROR -> "Fehler"
+    PushStatus.RETRYING -> "die UnifiedPush-App konnte nicht anmelden, neuer Versuch folgt"
+    PushStatus.ACTION_REQUIRED -> "die UnifiedPush-App braucht eine Einstellung (z. B. Anmeldung bei ihrem Server)"
+    PushStatus.VAPID_REQUIRED -> "diese UnifiedPush-App verlangt VAPID, das Symbolon noch nicht kann"
+    PushStatus.UNREGISTERED -> "die UnifiedPush-App hat abgemeldet"
 }
 
 @Composable

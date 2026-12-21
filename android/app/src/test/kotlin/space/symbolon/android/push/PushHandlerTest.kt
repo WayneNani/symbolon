@@ -19,6 +19,9 @@ class MemoryPushStore : PushStore {
     override var keys: WebPush.Keys? = null
     override var endpoint: String? = null
     override var rotatedAt = 0L
+    override var problem: PushProblem? = null
+    override var attempts = 0
+    override var retryAt = 0L
 }
 
 class FakeDistributor(var installed: List<String> = listOf("io.heckel.ntfy")) : Distributor {
@@ -58,7 +61,7 @@ class PushHandlerTest {
         keys = PingVector.keys
     }
     private var scheduled = 0
-    private val handler = PushHandler(store) { scheduled++ }
+    private val handler = PushHandler(store, schedule = { scheduled++ })
 
     @Test
     fun validPingSchedulesTheSync() {
@@ -110,9 +113,171 @@ class PushHandlerTest {
         assertEquals("https://push.example.org/up", store.endpoint)
         assertEquals(1, scheduled)
         assertFalse(handler.onUnregistered("other"))
+        assertFalse(handler.onUnregistered(null))
         assertEquals("https://push.example.org/up", store.endpoint)
         assertTrue(handler.onUnregistered("t0k3n"))
         assertNull(store.endpoint)
+        assertNull(store.token) // spent: later broadcasts with it are dropped
+        assertEquals(PushProblem.UNREGISTERED, store.problem)
+        assertFalse(handler.onNewEndpoint("t0k3n", "https://push.example.org/up"))
+        assertFalse(handler.onUnregistered("t0k3n"))
+        assertEquals(1, scheduled)
+    }
+}
+
+/**
+ * spec/17 NT-22, the distributor's failures in AND_3.1: REGISTRATION_FAILED after an endpoint for the token is
+ * ignored; before one the token is spent and the reason decides (generic and network failures are retried with a
+ * backoff, the others wait for the user); UNREGISTERED leaves the choice to the user, also with `useDistributor`.
+ * Broadcasts with another token change nothing.
+ */
+class PushFailureTest {
+    private var clock = 1_000_000L
+    private val store = MemoryPushStore().apply {
+        enabled = true
+        token = "t0k3n"
+        distributor = "io.heckel.ntfy"
+        keys = PingVector.keys
+        rotatedAt = clock
+    }
+    private var scheduled = 0
+    private val retries = mutableListOf<Long>()
+    private val handler = PushHandler(store, schedule = { scheduled++ }, retry = { retries += it }, now = { clock })
+    private val backend = FakeBackend()
+    private val dist = FakeDistributor()
+    private val controller = PushController(store, backend, dist, now = { clock })
+
+    @Test
+    fun failedAfterAnEndpointKeepsTheEndpoint() {
+        assertTrue(handler.onNewEndpoint("t0k3n", "https://push.example.org/up"))
+        for (reason in listOf("NETWORK", "INTERNAL_ERROR", "ACTION_REQUIRED", "VAPID_REQUIRED", null)) {
+            assertFalse(handler.onRegistrationFailed("t0k3n", reason))
+        }
+        assertEquals("https://push.example.org/up", store.endpoint)
+        assertEquals("t0k3n", store.token)
+        assertNull(store.problem)
+        assertTrue(retries.isEmpty())
+        assertEquals(PushStatus.ACTIVE, controller.status())
+    }
+
+    @Test
+    fun foreignTokensChangeNothing() {
+        assertFalse(handler.onRegistrationFailed("other", "NETWORK"))
+        assertFalse(handler.onRegistrationFailed(null, "NETWORK"))
+        assertFalse(handler.onUnregistered("other"))
+        assertEquals("t0k3n", store.token)
+        assertNull(store.problem)
+        assertTrue(retries.isEmpty())
+        store.enabled = false
+        assertFalse(handler.onRegistrationFailed("t0k3n", "NETWORK"))
+        assertFalse(handler.onUnregistered("t0k3n"))
+        assertNull(store.problem)
+    }
+
+    @Test
+    fun genericFailuresAreRetriedWithABackoff() {
+        assertTrue(handler.onRegistrationFailed("t0k3n", "NETWORK"))
+        val t1 = store.token!!
+        assertNotEquals("t0k3n", t1) // AND_3: a new token for the next registration
+        assertEquals(32, t1.length)
+        assertEquals(PushProblem.RETRY, store.problem)
+        assertEquals(listOf(30_000L), retries)
+        assertEquals(PushStatus.RETRYING, controller.status())
+        assertFalse(handler.onRegistrationFailed("t0k3n", "NETWORK")) // the old token is spent
+
+        // The retry job before the backoff is over asks nobody; afterwards it registers the new token.
+        assertEquals(PushStatus.RETRYING, controller.retry())
+        assertTrue(dist.sent.isEmpty())
+        clock += 30_000
+        assertEquals(PushStatus.RETRYING, controller.retry())
+        assertEquals(listOf("register io.heckel.ntfy $t1"), dist.sent)
+
+        // Unknown or missing reasons are generic; the backoff doubles up to one hour, then only unlocks retry.
+        assertTrue(handler.onRegistrationFailed(t1, "SOMETHING_NEW"))
+        assertTrue(handler.onRegistrationFailed(store.token, null))
+        assertTrue(handler.onRegistrationFailed(store.token, "INTERNAL_ERROR"))
+        assertEquals(listOf(30_000L, 60_000L, 120_000L, 240_000L), retries)
+        repeat(10) { handler.onRegistrationFailed(store.token, "NETWORK") }
+        assertEquals(PushHandler.MAX_AUTO_RETRIES, retries.size)
+        assertEquals(3_600_000L, retries.last())
+        assertEquals(14, store.attempts)
+        assertEquals(3_600_000L, PushHandler.backoff(14))
+        assertEquals(1_920_000L, PushHandler.backoff(7))
+        assertEquals(30_000L, PushHandler.backoff(0))
+
+        // The endpoint arrives: everything is cleared and the next unlock registers it at the server.
+        clock += 3_600_000
+        dist.sent.clear()
+        backend.lockState.value = LockState.UNLOCKED
+        assertEquals(PushStatus.RETRYING, controller.refresh())
+        assertEquals(listOf("register io.heckel.ntfy ${store.token}"), dist.sent)
+        assertTrue(handler.onNewEndpoint(store.token, "https://push.example.org/up2"))
+        assertNull(store.problem)
+        assertEquals(0, store.attempts)
+        assertEquals(0L, store.retryAt)
+        assertEquals(PushStatus.ACTIVE, controller.refresh())
+        assertEquals("https://push.example.org/up2", backend.registered!!.first)
+    }
+
+    @Test
+    fun actionRequiredIsRetriedWhenTheUserComesBack() {
+        assertTrue(handler.onRegistrationFailed("t0k3n", "ACTION_REQUIRED"))
+        assertEquals(PushProblem.ACTION_REQUIRED, store.problem)
+        assertTrue(retries.isEmpty())
+        assertEquals(PushStatus.ACTION_REQUIRED, controller.status())
+        assertEquals(PushStatus.ACTION_REQUIRED, controller.retry()) // the retry job does not ask
+        assertTrue(dist.sent.isEmpty())
+        assertEquals(PushStatus.ACTION_REQUIRED, controller.refresh()) // an unlock does
+        assertEquals(listOf("register io.heckel.ntfy ${store.token}"), dist.sent)
+        assertNull(backend.registered)
+        // No rotation while a problem is open.
+        clock += PushController.ROTATE_AFTER_MS
+        val t = store.token
+        assertEquals(PushStatus.ACTION_REQUIRED, controller.refresh())
+        assertEquals(t, store.token)
+    }
+
+    @Test
+    fun vapidRequiredWaitsForTheUser() {
+        assertTrue(handler.onRegistrationFailed("t0k3n", "VAPID_REQUIRED"))
+        assertEquals(PushStatus.VAPID_REQUIRED, controller.status())
+        assertEquals(PushStatus.VAPID_REQUIRED, controller.refresh())
+        assertEquals(PushStatus.VAPID_REQUIRED, controller.retry())
+        assertTrue(dist.sent.isEmpty())
+        assertTrue(retries.isEmpty())
+        // Switching on again starts clean.
+        assertEquals(PushStatus.OFF, controller.disable())
+        assertEquals(PushStatus.WAITING, controller.enable())
+        assertNull(store.problem)
+    }
+
+    @Test
+    fun unregisteredAsksTheUserToChooseAgain() {
+        store.endpoint = "https://push.example.org/up"
+        assertTrue(handler.onUnregistered("t0k3n")) // with or without useDistributor: the receiver passes only the token
+        assertEquals(PushStatus.UNREGISTERED, controller.status())
+        assertEquals(PushStatus.UNREGISTERED, controller.retry())
+        assertFalse(backend.calls.contains("unregister"))
+        assertEquals(PushStatus.UNREGISTERED, controller.refresh()) // locked: the server keeps it for now
+        backend.lockState.value = LockState.UNLOCKED
+        assertEquals(PushStatus.UNREGISTERED, controller.refresh())
+        assertTrue(backend.calls.contains("unregister")) // the server's copy goes, its endpoint is gone
+        assertTrue(dist.sent.isEmpty()) // nothing registered anywhere by itself
+        clock += PushController.ROTATE_AFTER_MS
+        assertEquals(PushStatus.UNREGISTERED, controller.refresh())
+        assertTrue(dist.sent.isEmpty())
+        assertEquals("io.heckel.ntfy", controller.current()!!.pkg) // still shown until the user chooses
+        assertEquals(PushStatus.OFF, controller.disable())
+        assertTrue(dist.sent.isEmpty()) // no token left to unregister
+        store.enabled = true
+        store.problem = PushProblem.RETRY
+        assertEquals(PushStatus.NO_DISTRIBUTOR, controller.retry())
+        store.enabled = false
+        assertEquals(PushStatus.OFF, controller.retry())
+        store.enabled = true
+        store.distributor = "io.heckel.ntfy"
+        store.problem = null
+        assertEquals(PushStatus.WAITING, controller.retry()) // nothing reported: only the status
     }
 }
 

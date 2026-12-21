@@ -355,8 +355,13 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 
 - **Zustellung ohne Google-Dienste:** UnifiedPush mit einer Verteiler-App (z. B. **ntfy** aus F-Droid), die mit
   einem Push-Server verbunden ist, den der Symbolon-Betreiber erlaubt (`SYMBOLON_PUSH_ORIGINS`, `docs/betrieb.md`).
-  Kein FCM, keine Play-Dienste. Das AND_3-Protokoll ist direkt mit Broadcasts umgesetzt (`push/UnifiedPush.kt`);
-  die Connector-Bibliothek brächte mehr Abhängigkeiten (Tink, AndroidX) als Code spart. Der Verteiler erfährt,
+  Kein FCM, keine Play-Dienste. Das Protokoll AND_3.1 ist direkt mit Broadcasts umgesetzt (`push/UnifiedPush.kt`),
+  ohne die Connector-Bibliothek `org.unifiedpush.android:connector` (geprüft 3.3.6, docs/entscheidungen.md
+  2026-12-21): Sie zieht das JVM-Tink 1.24.0, `protobuf-java` 4.33.6, `gson` 2.13.2, `jsr305` und
+  `error_prone_annotations` herein (zusammen ≈ 5,3 MB vor R8, keine Variante ohne Tink), dazu `WAKE_LOCK`, einen
+  exportierten Dienst, eine Activity, einen zweiten exportierten Empfänger und eine eigene SQLite-Datenbank. Sie
+  wechselt auf Zuruf des Verteilers (`newDistributor`) ohne Wahl des Nutzers zu einem anderen Verteiler und reicht
+  eine Nachricht, die sich nicht entschlüsseln lässt, als Klartext weiter. Der Verteiler erfährt,
   wann das Gerät Pings bekommt, und kann sie zurückhalten; als Verteiler kann sich jede App ausgeben. Sind mehrere
   installiert, wählt man beim Einschalten selbst (jeder mit Namen und Paketname, denn den Namen sucht sich eine App
   selbst aus); vorher meldet die App nirgends an. Ist genau einer installiert, nimmt sie ihn. Solange
@@ -367,6 +372,20 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
   (`NEW_ENDPOINT`); die App meldet ihn beim nächsten Entsperren und nach jedem Entsperren erneut beim Server an
   (`registerPush`). Alle 30 Tage erneuert sie Token, Endpunkt und Schlüssel. Ausschalten meldet bei Verteiler und
   Server ab und vergisst alles.
+- **Fehler des Verteilers** (spec/17 NT-22): Meldet er `REGISTRATION_FAILED`, obwohl für das Token schon ein
+  Endpunkt kam, ignoriert die App das (AND_3.1). Sonst nimmt sie für den nächsten Versuch ein neues Token; bei
+  `NETWORK`, `INTERNAL_ERROR` oder ohne Grund versucht sie es selbst wieder (Job mit Netzbedingung nach 30 s, dann
+  doppelt so lange, höchstens eine Stunde; nach acht Versuchen nur noch beim Entsperren), bei `ACTION_REQUIRED`
+  zeigt sie „braucht eine Einstellung“ und versucht es bei jedem Entsperren, bei `VAPID_REQUIRED` zeigt sie
+  „verlangt VAPID“ (OI-181). Meldet der Verteiler `UNREGISTERED`, zeigt die App „hat abgemeldet“ mit „UnifiedPush-App
+  neu wählen“ (Aus und Ein in einem Schritt) und meldet das Abo nach dem nächsten Entsperren beim Server ab. Einen
+  vom Verteiler genannten Nachfolger (`useDistributor`) und Ausweich-Verteiler bei `TEMP_UNAVAILABLE` übernimmt sie
+  nie selbst (NT-6a).
+- **Bewusste Abweichungen von AND_3.1** (spec/17 NT-23): kein Dienst für `RAISE_TO_FOREGROUND` (ein Ping plant nur
+  einen JobScheduler-Job, kein Vordergrund-Dienst; der Dienst wäre eine weitere exportierte Komponente, die jede App
+  binden kann), keine Link-Activity (`unifiedpush://link`; die Wahl trifft der Nutzer in der Liste) und keine
+  AND_2-Extras (`application`, `features`: AND_3.1 kennt sie nicht, und ein Verteiler, der nur AND_2 spricht, ist
+  veraltet; mit ihm kommt kein Endpunkt zustande, die Einstellungen zeigen „warte“ oder den gemeldeten Fehler). Tests mit echten Verteilern: OI-305.
 - **Empfang:** Der Empfänger `PushReceiver` muss exportiert sein (der Verteiler ist eine andere App), also kann
   jede App ihm etwas schicken. `PushHandler` verwirft alles ohne das eigene Token, alles, was nicht unter den
   Schlüsseln dieses Abonnements entschlüsselt, und jeden anderen Klartext als den konstanten Ping. Ein gültiger
@@ -386,7 +405,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
   Abonnements schützen keine Tresordaten, sie liegen in den privaten Einstellungen (ohne Sicherung). Ein Server,
   der Pings unterdrückt oder fälscht, verzögert höchstens; der Sync bei Benutzung bleibt maßgeblich.
 - **Grenzen:** Akku-Sparmodi einiger Hersteller halten Verteiler und App an; dann den Verteiler ausnehmen.
-  Gerätetests mit einem echten Verteiler fehlen (OI-183).
+  Gerätetests mit einem echten Verteiler fehlen (OI-183, OI-305).
 
 ## Tests
 
@@ -400,7 +419,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
 | Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Text der Meldung ohne Inhalt), `PushSyncTest` (gesperrt nur die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
-| Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), Schalter und Auswahl im ViewModel | `make android-app` |
+| Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), `PushFailureTest` (Fehler des Verteilers nach NT-22: Fehlschlag nach Endpunkt behält ihn, neues Token, Backoff, Gründe, Abmeldung ohne Wechsel, fremde Tokens), Schalter, Auswahl und Neuwahl im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
 | Kotlin: Bildschirme, Fenster, Manifest | Instrumentation-Tests auf dem Emulator (`src/androidTest`, siehe unten) | `make android-emulator-test` |

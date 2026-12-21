@@ -171,6 +171,7 @@ func (w *pqWorld) hybridKey(name string) tuf.Key {
 // TestYubiKeySLHRefuses: the SLH-DSA half is made only by the YubiKey enrolled for the key and role, with the
 // right root password, and only with one key connected.
 func TestYubiKeySLHRefuses(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	opener := func(keys ...*ctaptest.Authenticator) ctap.Opener {
 		return func() ([]ctap.Conn, error) {
@@ -220,6 +221,7 @@ func TestYubiKeySLHRefuses(t *testing.T) {
 }
 
 func TestSLHKeyFile(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	dir := t.TempDir()
 	online := w.hybridKey("online")
@@ -257,6 +259,7 @@ func TestSLHKeyFile(t *testing.T) {
 
 // TestHybridSigningRules: a hybrid key needs its SLH half; the half must verify; SHA256SUMS.sigs needs a hybrid root.
 func TestHybridSigningRules(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	root2 := filepath.Join(w.r.Dir, "2.root.json")
 	file, _ := os.ReadFile(root2)
@@ -404,6 +407,7 @@ func mustRoot(t *testing.T, dir string) *tuf.Signed {
 // TestHybridTargetsAndRelease: under a hybrid root targets need sha3-256 (PQ-7) and a release needs
 // SHA256SUMS.sigs (PQ-4).
 func TestHybridTargetsAndRelease(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	// Targets 1 and 2 of the classical repository list no sha3-256.
 	code, out := w.run("renew", "-dir", w.r.Dir, "-expires", "90d")
@@ -501,6 +505,7 @@ func TestParseKey(t *testing.T) {
 
 // TestPQEnrollCommand: the command line of pq-enroll and its password rules (PQ-1c).
 func TestPQEnrollCommand(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := newPQWorld(t)
 	w.cur = w.fido["A"]
 	enroll := func(args ...string) (int, string) {
@@ -622,6 +627,7 @@ func TestPQEnrollCommand(t *testing.T) {
 // TestRootCommandRelease: -release-signers and -release exclude each other; a release threshold of 2 needs
 // hybrid keys.
 func TestRootCommandRelease(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	base := []string{"root", "-dir", w.r.Dir, "-expires", "365d", "-root", w.key("A-root"), "-root", w.key("B-root"),
 		"-root", w.key("C-root"), "-targets", w.key("A-targets"), "-online", w.key("online")}
@@ -736,6 +742,7 @@ func TestTerminalSecret(t *testing.T) {
 // TestSLHSignOffline: the air-gapped way (payload, ssh-keygen -Y sign and slh-sign elsewhere, add-signature -slh)
 // gives the same entries as sign -pq: one SSHSIG for the classical key of root 1 and the hybrid key of root 2.
 func TestSLHSignOffline(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	root2 := filepath.Join(w.r.Dir, "2.root.json")
 	payload := filepath.Join(w.keys, "payload")
@@ -779,6 +786,7 @@ func TestSLHSignOffline(t *testing.T) {
 
 // TestVerifyRelease: the operators' check of downloaded files with a root from an independent source.
 func TestVerifyRelease(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	w.switchRootSigned()
 	assets := w.assets("1.0.0")
@@ -843,6 +851,7 @@ func (w *pqWorld) switchRootSigned() {
 // TestSignReleaseWithSig: sign-release -sig takes the SSH half from SHA256SUMS.sig (symbolon-release: one touch
 // less) and checks it like a new one.
 func TestSignReleaseWithSig(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	assets := w.assets("1.0.0")
 	w.cur = w.fido["A"]

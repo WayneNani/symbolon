@@ -152,6 +152,7 @@ func (w *pqWorld) assets(v string) string {
 // TestHybridCeremony: the switch of spec/16 §10.5 with emulated YubiKeys, from enrolment to a client that ships
 // the classical root 1 and ends on the hybrid root 2 with a release it can verify.
 func TestHybridCeremony(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := newPQWorld(t)
 	w.enroll()
 	creds, err := os.ReadFile(filepath.Join(w.r.Dir, "pq-credentials.json"))
@@ -214,6 +215,7 @@ func TestHybridCeremony(t *testing.T) {
 // epoch; the newest release gets SHA256SUMS.sigs of the new release key and passes UP-12 for a client that ships
 // root 1; the keys of epoch 1 are no longer listed.
 func TestEpochChange(t *testing.T) {
+	tuftest.SkipRealSLHUnderRace(t)
 	w := newPQWorld(t)
 	w.enroll()
 	root2 := w.switchRoot()

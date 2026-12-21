@@ -600,6 +600,9 @@ func TestRule_A5_StrictEd25519(t *testing.T) {
 // second encoding, so a second kid) is rejected at decoding like the small-order Ed25519 key of
 // TestRule_A5_StrictEd25519 (logs.ErrMalformed), and the state does not change.
 func TestRule_BV4_NonCanonicalX25519(t *testing.T) {
+	if testGen() != crypto.Generation {
+		t.Skip("BV-4 X25519 belongs to generation 1; the test generation's KEM has no X25519 part (28 CM-17)")
+	}
 	n := newNet(t)
 	x := n.create("laptop")
 	y := x.pair("phone")

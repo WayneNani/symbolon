@@ -736,7 +736,9 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   Tresor, der deshalb nicht synchronisiert werden kann, steht nicht in `vault list`: Er wird dann mit den ersten
   mindestens 8 Stellen seiner ID angegeben (die Meldung beim Start nennt sie). Ein eigener Tresor, der auf eine
   Freigabe wartet, wird beim Start nur gemeldet; Befehle auf ihm melden `anchor pending`, bis er freigegeben ist.
-  Auch hier vorher beim Konto nachfragen. Wer in einem Tresor nur liest, schreibt nach einer Rotation dort keinen
+  Rotiert ein Admin sein Konto (`devices rm`), während einer seiner Tresore so wartet, rotiert er diesen Tresor einmal,
+  meldet ihn und schließt die Rotation für alle anderen ab; den leeren Kopf schreibt er beim ersten Start nach der
+  Freigabe nach. Auch hier vorher beim Konto nachfragen. Wer in einem Tresor nur liest, schreibt nach einer Rotation dort keinen
   leeren Kopf mehr. Die Desktop-App bietet die Tresor-Freigabe nicht an.
 
 ### Team: Quorum, Richtlinien, Verwaltung, Austritt (spec/13)

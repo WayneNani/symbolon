@@ -255,32 +255,7 @@ func TestAccountLog(t *testing.T) {
 func TestAnchorVaultWaitsForRelease(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()
-	me := w.d.Log().Account()
-	v, err := w.bobEng.CreateVault(w.ctx, w.bobD, logs.VaultShared, nil)
-	must(t, err)
-	must(t, w.bobEng.Grant(w.ctx, w.bobD, v, []sync.Share{{Account: me, Role: logs.RoleAdmin}}))
-	_, err = w.eng.LoadVaultKeys(w.ctx, w.d, v)
-	must(t, err)
-	_, err = w.eng.SyncVault(w.ctx, v)
-	must(t, err)
-	l := w.bobEng.VaultLog(v)
-	last, _ := l.Entry(l.Len() - 1)
-	h := last.Hash()
-	bl := w.bobD.Log()
-	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeSetRole,
-		Body:    logs.VaultSetRoleBody{Principal: w.bob, Role: logs.RoleRead},
-		Signers: []logs.Signer{{Account: w.bob, Ref: bl.Head()}}})
-	must(t, err)
-	must(t, w.bobEng.AppendVault(w.ctx, v, []*logs.Entry{en.Sign(w.bobD.Identity())}))
-	pv, _ := bl.PersonalVault()
-	must(t, w.bobEng.SyncVaultLog(w.ctx, pv))
-	out, err := w.bobD.Rotate(logs.ReasonScheduled, w.bobEng.VaultLog(pv))
-	must(t, err)
-	must(t, w.bobEng.Publish(w.ctx, out))
-	_, err = w.eng.SyncVault(w.ctx, v)
-	if !errors.Is(err, logs.ErrAnchorPending) {
-		t.Fatalf("setup: %v", err)
-	}
+	v := w.waitingVault()
 	n := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v}))
 	if err := s.AnchorVault(w.ctx, v); !errors.Is(err, ErrWaitsForRelease) {
 		t.Fatalf("anchor: %v", err)
@@ -291,5 +266,262 @@ func TestAnchorVaultWaitsForRelease(t *testing.T) {
 	w.tr.fail["GetLog:vault"] = errInjected
 	if err := s.AnchorVault(w.ctx, v); !errors.Is(err, errInjected) || errors.Is(err, ErrWaitsForRelease) {
 		t.Fatalf("failed load: %v", err)
+	}
+}
+
+// waitingVault returns a vault of bob where the phone is admin and wrote an item, and that waits for bob: he set his
+// own role to read and rotated, so he cannot anchor it (03 AN-4).
+func (w *world) waitingVault() logs.ID {
+	t := w.t
+	t.Helper()
+	me := w.d.Log().Account()
+	v, err := w.bobEng.CreateVault(w.ctx, w.bobD, logs.VaultShared, nil)
+	must(t, err)
+	must(t, w.bobEng.Grant(w.ctx, w.bobD, v, []sync.Share{{Account: me, Role: logs.RoleAdmin}}))
+	_, err = w.eng.LoadVaultKeys(w.ctx, w.d, v)
+	must(t, err)
+	_, err = w.eng.SyncVault(w.ctx, v)
+	must(t, err)
+	w.put(v, "eigen")
+	w.bobSetsRole(v, w.bob, logs.RoleRead)
+	bl := w.bobD.Log()
+	pv, _ := bl.PersonalVault()
+	must(t, w.bobEng.SyncVaultLog(w.ctx, pv))
+	out, err := w.bobD.Rotate(logs.ReasonScheduled, w.bobEng.VaultLog(pv))
+	must(t, err)
+	must(t, w.bobEng.Publish(w.ctx, out))
+	_, err = w.eng.SyncVault(w.ctx, v)
+	if !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("setup: %v", err)
+	}
+	return v
+}
+
+// noLogs is a connection whose logs cannot be read; everything else passes to the transport.
+type noLogs struct{ *faulty }
+
+func (noLogs) GetLog(context.Context, logs.LogID, uint64) ([][]byte, error) { return nil, errInjected }
+
+// TestReanchorWaitingForRelease (03 AN-2, AN-4, OI-297): a rotation while a vault waits for an account that cannot
+// anchor it appends the own vault rotation once, reports the vault and completes; a repeated re-anchoring rotates it
+// no more. The empty head follows after the release (AnchorOwed), once.
+func TestReanchorWaitingForRelease(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	v := w.waitingVault()
+	s.Vaults = func() ([]Vault, error) {
+		return []Vault{{ID: v, Name: "waiting"}, {ID: w.secrets, Name: "secrets"}}, nil
+	}
+	vlog := logs.LogID{Kind: logs.KindVault, ID: v}
+	n := len(w.srv.Log(vlog))
+	out, id := w.removal()
+	must(t, s.RotatePublish(w.ctx, out, id))
+	if len(w.notices) != 1 || !strings.HasPrefix(w.notices[0], "vault waiting: described ") {
+		t.Fatalf("notices %v", w.notices)
+	}
+	if err := w.eng.VaultLog(w.secrets).Pending(); err != nil {
+		t.Fatalf("the rotation stopped at the waiting vault: %v", err)
+	}
+	if got := len(w.srv.Log(vlog)); got != n+1 {
+		t.Fatalf("vault log %d entries, want %d (one rotate)", got, n+1)
+	}
+	must(t, s.Reanchor(w.ctx))
+	if got := len(w.srv.Log(vlog)); got != n+1 {
+		t.Fatalf("rotated again: %d entries", got)
+	}
+	if err := s.AnchorOwed(w.ctx, v); !errors.Is(err, ErrWaitsForRelease) {
+		t.Fatalf("owed anchor before the release: %v", err)
+	}
+
+	r, err := w.eng.ReleasableVault(w.ctx, v)
+	must(t, err)
+	_, err = w.eng.ReleaseVault(w.ctx, w.d, v, r.Mark)
+	must(t, err)
+	_, err = w.eng.SyncVault(w.ctx, v)
+	must(t, err) // the own heads were accepted before the rotation
+	if !s.owesHead(v) {
+		t.Fatal("no empty head owed")
+	}
+	s.Writable = func() error { return errInjected }
+	must(t, s.AnchorOwed(w.ctx, v)) // another device must write it
+	s.Writable = func() error { return nil }
+	must(t, s.AnchorOwed(w.ctx, v))
+	if s.owesHead(v) {
+		t.Fatal("the empty head is still owed")
+	}
+	h, _ := w.eng.VaultState(v).Head()
+	must(t, s.AnchorOwed(w.ctx, v))
+	if g, _ := w.eng.VaultState(v).Head(); g != h || len(w.srv.Log(vlog)) != n+2 {
+		t.Fatalf("head %d → %d, %d entries", h.Seq, g.Seq, len(w.srv.Log(vlog)))
+	}
+	if w.bobEng.VaultLog(v).Len() == 0 {
+		t.Fatal("setup")
+	}
+	if _, err := w.bobEng.SyncVault(w.ctx, v); err != nil {
+		t.Fatalf("bob does not read the vault: %v", err)
+	}
+	// A head written after the account log grew past the rotate owes nothing either.
+	add, err := w.d.AddCredential([]byte("cred"), "key")
+	must(t, err)
+	must(t, w.eng.Publish(w.ctx, add))
+	w.put(v, "danach")
+	if s.owesHead(v) {
+		t.Fatal("empty head owed after a later head")
+	}
+}
+
+// swappedLog serves the log of vault to when asked for vault from.
+type swappedLog struct {
+	*faulty
+	from, to logs.ID
+}
+
+func (c swappedLog) GetLog(ctx context.Context, id logs.LogID, after uint64) ([][]byte, error) {
+	if id.ID == c.from {
+		id.ID = c.to
+	}
+	return c.faulty.GetLog(ctx, id, after)
+}
+
+// TestRotateOnce: a rotation whose upload left the log waiting is not taken for done when the served log cannot be
+// read, and a vault without own heads owes no empty head.
+func TestRotateOnce(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	v := w.waitingVault()
+	demoted := w.bobVault(logs.RoleWrite) // the phone writes, then reads only: its heads wait for a release
+	w.put(demoted, "vor dem Lesen")
+	w.bobSetsRole(demoted, w.d.Log().Account(), logs.RoleRead)
+	_, err := w.eng.SyncVault(w.ctx, demoted)
+	must(t, err)
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	if s.owesHead(demoted) {
+		t.Fatal("a reader owes an empty head")
+	}
+	s.Conn = noLogs{w.tr}
+	if err := s.rotateOnce(w.ctx, v); !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("rotate: %v", err)
+	}
+	if s.rotatedByIdentity(w.ctx, v) {
+		t.Fatal("an unreadable log counts as rotated")
+	}
+	s.Conn = w.tr
+	if !s.rotatedByIdentity(w.ctx, v) {
+		t.Fatal("own rotate not found")
+	}
+	other := w.bobVault(logs.RoleRead)
+	must(t, w.bobEng.RotateVault(w.ctx, w.bobD, other))
+	if s.rotatedByIdentity(w.ctx, other) {
+		t.Fatal("bob's rotate counts as own")
+	}
+	s.Conn = swappedLog{w.tr, other, v}
+	if s.rotatedByIdentity(w.ctx, other) {
+		t.Fatal("the own rotate of another vault counts")
+	}
+	s.Conn = w.tr
+	for _, r := range []logs.Role{logs.RoleWrite, logs.RoleRead} {
+		if s.owesHead(w.bobVault(r)) {
+			t.Fatalf("%s: owed head without own heads", r)
+		}
+	}
+	if s.owesHead(logs.NewID()) {
+		t.Fatal("owed head in a vault without heads")
+	}
+	empty, err := w.bobEng.CreateVault(w.ctx, w.bobD, logs.VaultShared, nil)
+	must(t, err)
+	must(t, w.bobEng.Grant(w.ctx, w.bobD, empty, []sync.Share{{Account: w.d.Log().Account(), Role: logs.RoleWrite}}))
+	_, err = w.eng.LoadVaultKeys(w.ctx, w.d, empty)
+	must(t, err)
+	if s.owesHead(empty) {
+		t.Fatal("owed head in a vault without heads that the phone writes")
+	}
+	// An own entry of the current identity that is no rotate does not count as the vault rotation.
+	released := w.waitingVault()
+	r, err := w.eng.ReleasableVault(w.ctx, released)
+	must(t, err)
+	_, err = w.eng.ReleaseVault(w.ctx, w.d, released, r.Mark)
+	must(t, err)
+	if s.rotatedByIdentity(w.ctx, released) {
+		t.Fatal("a release counts as the vault rotation")
+	}
+	s.Conn = swappedLog{w.tr, other, released}
+	if s.rotatedByIdentity(w.ctx, other) {
+		t.Fatal("an own entry of another vault counts")
+	}
+}
+
+// bobSetsRole appends bob's set-role entry for principal to vault v.
+func (w *world) bobSetsRole(v, principal logs.ID, r logs.Role) {
+	w.t.Helper()
+	_, err := w.bobEng.SyncVault(w.ctx, v)
+	must(w.t, err)
+	l := w.bobEng.VaultLog(v)
+	last, _ := l.Entry(l.Len() - 1)
+	h := last.Hash()
+	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeSetRole,
+		Body:    logs.VaultSetRoleBody{Principal: principal, Role: r},
+		Signers: []logs.Signer{{Account: w.bob, Ref: w.bobD.Log().Head()}}})
+	must(w.t, err)
+	must(w.t, w.bobEng.AppendVault(w.ctx, v, []*logs.Entry{en.Sign(w.bobD.Identity())}))
+}
+
+// bobVault returns a vault of bob with an item of his that the phone reads with role r.
+func (w *world) bobVault(r logs.Role) logs.ID {
+	w.t.Helper()
+	v, err := w.bobEng.CreateVault(w.ctx, w.bobD, logs.VaultShared, nil)
+	must(w.t, err)
+	_, err = w.bobEng.SyncVault(w.ctx, v)
+	must(w.t, err)
+	w.putWith(w.bobEng, w.bobD, v, "von bob")
+	must(w.t, w.bobEng.Grant(w.ctx, w.bobD, v, []sync.Share{{Account: w.d.Log().Account(), Role: r}}))
+	_, err = w.eng.LoadVaultKeys(w.ctx, w.d, v)
+	must(w.t, err)
+	_, err = w.eng.SyncVault(w.ctx, v)
+	must(w.t, err)
+	return v
+}
+
+// TestReanchorWaitingForAdmin: a vault that waits for the anchor of another admin (it anchors on its next run) is no
+// vault for a release: the re-anchoring reports the pending anchor, not ErrWaitsForRelease.
+func TestReanchorWaitingForAdmin(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	v := w.bobVault(logs.RoleAdmin)
+	w.putWith(w.bobEng, w.bobD, v, "vor der Rotation") // a head the phone sees after bob rotated
+	bl := w.bobD.Log()
+	pv, _ := bl.PersonalVault()
+	must(t, w.bobEng.SyncVaultLog(w.ctx, pv))
+	out, err := w.bobD.Rotate(logs.ReasonScheduled, w.bobEng.VaultLog(pv))
+	must(t, err)
+	must(t, w.bobEng.Publish(w.ctx, out))
+	if _, err := w.eng.SyncVault(w.ctx, v); !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("setup: %v", err)
+	}
+	o, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, o, id))
+	if err := s.ReanchorVault(w.ctx, v); errors.Is(err, ErrWaitsForRelease) {
+		t.Fatalf("re-anchor: %v", err)
+	}
+}
+
+// TestRotateOnceEnvelopes: a rotation whose envelopes fail after the rotate was appended reports the failure (the
+// outbox completes them later); the next re-anchoring does not rotate again.
+func TestRotateOnceEnvelopes(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	v := w.bobVault(logs.RoleAdmin)
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	vlog := logs.LogID{Kind: logs.KindVault, ID: v}
+	n := len(w.srv.Log(vlog))
+	w.tr.fail["PutVaultEnvelope"] = errInjected
+	if err := s.rotateOnce(w.ctx, v); !errors.Is(err, errInjected) {
+		t.Fatalf("rotate: %v", err)
+	}
+	delete(w.tr.fail, "PutVaultEnvelope")
+	must(t, s.rotateOnce(w.ctx, v))
+	if got := len(w.srv.Log(vlog)); got != n+1 {
+		t.Fatalf("%d entries, want %d", got, n+1)
 	}
 }

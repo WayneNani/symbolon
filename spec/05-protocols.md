@@ -778,8 +778,10 @@ Phase-2 details:
 - RV-2a (resumed re-anchoring): a re-anchoring that a failure interrupted is completed by later runs, in the order
   of RV-2: org logs that hold an entry signed by a superseded identity of the own account with no entry by the
   current identity after it get their `anchor` (`AnchorOrg` repeats the AN-2 check) before any secrets or shared
-  vault is synced, then secrets vaults whose log waits for an anchor are re-anchored when they are synced (CLI
-  `refresh`). A vault whose replay stops at an entry whose org log waits for an anchor (03 AN-1) is reported as
+  vault is synced, then secrets and shared vaults whose log waits for an anchor are re-anchored when they are synced
+  (CLI `refresh`; a shared vault that cannot be synced before its own anchor is no exception, OI-297). A vault whose
+  log already holds a `rotate` signed by the current identity is not rotated again: its empty head completes the
+  re-anchoring. A vault whose replay stops at an entry whose org log waits for an anchor (03 AN-1) is reported as
   waiting (`logs.ErrAnchorPending`), never as a rollback, and nothing is written on it (OI-216). Logs that wait for another account's anchor are left alone.
   This needs the org pinned; a device that joined with a recovery code or the emergency secret pins it from the
   account's record before the rotation (§4 step 9, OI-83). An org log the server no longer serves to the account
@@ -804,10 +806,15 @@ Phase-2 details:
   (`vault release <vault>`, also by an id prefix for a shared vault that cannot be synced) and asks;
   `Engine.ReleaseVault` appends `anchor {release: [id]}` only on the position shown (the last log entry and the
   last served head: another one is `sync.ErrConflict`), validated on a scratch copy (RV-4). The release anchors the
-  waiting heads of the named accounts as well (HD-3). A client that finds a vault of its own directory waiting for
-  such accounts does not re-anchor it (that would change nothing) and reports it instead of failing
-  (`devicelayer.ErrWaitsForRelease`); a vault in which the rotating account only reads gets no empty head (AN-2:
-  only where it holds write). The desktop app has no vault admin view and offers no vault release.
+  waiting heads of the named accounts as well (HD-3). A client that finds a vault waiting for such accounts does not
+  re-anchor it (that would change nothing) and reports it instead of failing (`devicelayer.ErrWaitsForRelease`); a
+  vault in which the rotating account only reads gets no empty head (AN-2: only where it holds write). A rotation
+  while such a vault waits (also a shared one the client could not sync for it) appends its vault `rotate` once,
+  reports the vault and completes for every other log: its
+  re-anchoring counts as done once only the release by another admin is left. The empty head, which cannot be
+  written while the log waits, follows on the account's first sync after the release: a writable device writes it
+  into every vault it writes whose accepted head chain ends, for the own account, with a head of a superseded
+  identity (`devicelayer.Session.AnchorOwed`). The desktop app has no vault admin view and offers no vault release.
 - RV-4 (no invalid upload): every vault-log entry a client uploads is first validated on a scratch copy of the
   served log that holds the high-water mark (`Engine.AppendVault`, and the grant, revoke and rotate operations); an
   entry the rules reject (for example a second grant of an active principal, VL-3) never reaches the server, where

@@ -29,6 +29,7 @@ type device struct {
 	notices []sync.Notice
 	shared  []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
 	waiting map[logs.ID]error       // own-directory vaults that wait for a release (03 AN-4), not synced by refresh
+	held    []logs.ID               // shared vaults that wait for a release, not synced by refresh (reanchorVaults)
 	guard   *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
 	scanned bool                    // the transparency log was synced by this command (spec/20 TL-3b)
 	rpid    string                  // the RP ID a new client state pins (07 RI-2); "" for the default or a stored state
@@ -245,6 +246,7 @@ func (x *device) refresh(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("vault %s: %w", v.name, err)
 		}
+		x.anchorOwed(ctx, v.name, v.id)
 	}
 	if err := x.refreshShared(ctx); err != nil {
 		return err
@@ -302,14 +304,25 @@ func (x *device) refreshShared(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	x.shared = nil
+	x.shared, x.held = nil, nil
 	for _, v := range ids {
 		granted, err := x.syncShared(ctx, v)
+		if errors.Is(err, logs.ErrAnchorPending) {
+			// As in the directory's vaults: the own anchor after a rotation (AN-2, also one that an interrupted run
+			// left out), or a vault that only waits for a release (03 AN-4).
+			if err = x.anchorVault(ctx, v); err == nil {
+				granted, err = x.syncShared(ctx, v)
+			}
+		}
+		if errors.Is(err, devicelayer.ErrWaitsForRelease) {
+			x.held = append(x.held, v) // the re-anchoring after a rotation still visits it (reanchorVaults)
+		}
 		if err != nil {
 			fmtNotice(x.e, fmt.Sprintf("shared vault %s: %s", shortID(v), describe(err)))
 			continue
 		}
 		if granted {
+			x.anchorOwed(ctx, "shared vault "+shortID(v), v)
 			x.shared = append(x.shared, v)
 		}
 	}
@@ -385,4 +398,12 @@ func waitFor(ctx context.Context, e *env, timeout time.Duration, fn func() (bool
 // after the account rotated. Only a writable device writes; others report the pending anchor.
 func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
 	return x.layer().AnchorVault(ctx, vault)
+}
+
+// anchorOwed writes the empty head that a rotation left out while the vault waited for a release (03 AN-2, AN-4,
+// OI-297; devicelayer). A failure is reported, not fatal: the vault syncs, and the next run tries again.
+func (x *device) anchorOwed(ctx context.Context, name string, vault logs.ID) {
+	if err := x.layer().AnchorOwed(ctx, vault); err != nil {
+		fmtNotice(x.e, fmt.Sprintf("%s: %s", name, describe(err)))
+	}
 }

@@ -575,7 +575,8 @@ account-log position, so that every verifier evaluates the same identity.
   carries its threshold; (iv) a release signed with a superseded identity (a removed authority of the admin, with
   the server) clears nothing (AN-1: the obligations pass to its signer). The client of the admin lists the objects a
   release accepts (position, type, signer), asks, and builds the release only on the position it showed (05 §6 step
-  6). Residual: as with a removal, a release accepts objects that a removed authority of the released account forged
+  6, RV-2b); in a vault log these include the heads that wait for an author holding neither `write` nor `admin` (04
+  HD-3, OI-297). Residual: as with a removal, a release accepts objects that a removed authority of the released account forged
   after that account's rotation started; only that account's client holds the position validated before the
   rotation (AN-2) and can tell. The admin decides on what it is shown; until it releases, the log stays stopped
   (fail closed). Formal model M17 (spec/formal). Rejected alternatives: letting the account append its own anchor without a role (the server mirror

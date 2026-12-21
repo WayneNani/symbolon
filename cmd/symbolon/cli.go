@@ -179,7 +179,7 @@ func commands() map[string]command {
 		"item":           {cmdItem, "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff"},
 		"trash":          {cmdTrash, "trash list|restore|purge: items moved to the trash (kept 30 days)"},
 		"totp":           {cmdTOTP, "print the current TOTP code of an item"},
-		"vault":          {cmdVault, "vault create [--shared] [--org O] <name> | list | grant | request | requests | approve | deny | fork"},
+		"vault":          {cmdVault, "vault create [--shared] [--org O] <name> | list | grant | request | requests | approve | deny | release | fork"},
 		"contact":        {cmdContact, contactUsage},
 		"org":            {cmdOrg, "org create|invite|join|admit|members|remove|release|fork (families and teams)"},
 		"group":          {cmdGroup, "group set <org> <group> <member>...: the members of a group of an org"},

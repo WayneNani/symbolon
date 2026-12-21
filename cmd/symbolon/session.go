@@ -28,6 +28,7 @@ type device struct {
 	sk      crypto.Secret // K_state (07 §2.2), for local files beside the client state (health check, 10 HE-22)
 	notices []sync.Notice
 	shared  []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
+	waiting map[logs.ID]error       // own-directory vaults that wait for a release (03 AN-4), not synced by refresh
 	guard   *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
 	scanned bool                    // the transparency log was synced by this command (spec/20 TL-3b)
 	rpid    string                  // the RP ID a new client state pins (07 RI-2); "" for the default or a stored state
@@ -226,6 +227,7 @@ func (x *device) refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	x.waiting = map[logs.ID]error{}
 	for _, v := range dir {
 		err := x.syncSecretsVault(ctx, v.id)
 		if errors.Is(err, logs.ErrAnchorPending) {
@@ -233,6 +235,11 @@ func (x *device) refresh(ctx context.Context) error {
 		}
 		if policyRefused(err) {
 			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 13 PO-4…PO-6: not used, not fatal
+			continue
+		}
+		if errors.Is(err, devicelayer.ErrWaitsForRelease) {
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 03 AN-4: 'vault release', not fatal
+			x.waiting[v.id] = err
 			continue
 		}
 		if err != nil {

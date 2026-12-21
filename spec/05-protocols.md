@@ -794,9 +794,20 @@ Phase-2 details:
   stuck org with them, and both ask; `Engine.ReleaseOrg` appends
   `anchor {release: [id]}` only on the position shown (another one is `sync.ErrConflict`: show it again), validated
   on a scratch copy (RV-4). The released account then completes its own re-anchoring of the org's vaults (RV-2a).
-  Vault logs follow the same rule (03 AN-4), but no client signs a vault-log entry that ends its own admin right
-  (a `revoke` is followed by the revoker's `rotate` in one operation, and there is no command for a vault
-  `set-role`), so clients offer no vault release.
+  Vault logs follow the same rule (03 AN-4, OI-297): a vault admin that set its own role to read or write (another
+  client, a log-fork resolution) and then rotated leaves its `set-role` waiting, and a head written with a superseded
+  identity of an author that holds neither write nor admin waits as well (04 HD-3: its own demotion does not anchor
+  it). `Engine.ReleasableVault` replays the served vault log as `RotateVault` does (AN-2 check of the own superseded
+  identities in the log and the heads, high-water mark) and lists the entries that wait for an account that is not
+  admin and, once the log itself is usable, the heads after the accepted head that wait for such an author (seq,
+  account); an author that holds write or admin is not listed, it anchors its heads itself (AN-2). The CLI shows them
+  (`vault release <vault>`, also by an id prefix for a shared vault that cannot be synced) and asks;
+  `Engine.ReleaseVault` appends `anchor {release: [id]}` only on the position shown (the last log entry and the
+  last served head: another one is `sync.ErrConflict`), validated on a scratch copy (RV-4). The release anchors the
+  waiting heads of the named accounts as well (HD-3). A client that finds a vault of its own directory waiting for
+  such accounts does not re-anchor it (that would change nothing) and reports it instead of failing
+  (`devicelayer.ErrWaitsForRelease`); a vault in which the rotating account only reads gets no empty head (AN-2:
+  only where it holds write). The desktop app has no vault admin view and offers no vault release.
 - RV-4 (no invalid upload): every vault-log entry a client uploads is first validated on a scratch copy of the
   served log that holds the high-water mark (`Engine.AppendVault`, and the grant, revoke and rotate operations); an
   entry the rules reject (for example a second grant of an active principal, VL-3) never reaches the server, where

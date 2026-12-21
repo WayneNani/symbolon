@@ -428,7 +428,10 @@ Wartet das Org-Log auf die Verankerung eines Kontos, das nicht mehr Owner oder A
 die Organisation für alle blockiert. Die Ansicht zeigt sie trotzdem, mit dem Abschnitt „Wartet auf Verankerung“: die
 wartenden Einträge (Position, Typ, Konto) und „Freigeben“ mit derselben Rückfrage wie `symbolon org release`. Die App
 signiert die Freigabe nur auf der Position, die die Ansicht gezeigt hat; hat sich das Log inzwischen geändert, lehnt
-sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleiben bis zur Freigabe leer.
+sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleiben bis zur Freigabe leer. Einen Tresor,
+der auf ein solches Konto wartet (OI-297), gibt die App nicht frei, weil sie keine Verwaltung geteilter Tresore hat:
+Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freigabe macht ein Admin mit
+`symbolon vault release`.
 
 ## Sicherheitsmodell
 

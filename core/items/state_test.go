@@ -2,6 +2,7 @@ package items
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -459,6 +460,20 @@ func TestNextHeadErrors(t *testing.T) {
 	}
 }
 
+// rotatedAgain reports the identity at one account-log position as superseded by a second rotation at seq 10.
+type rotatedAgain struct {
+	*fakeAuth
+	at LogRef
+}
+
+func (a rotatedAgain) Writer(v ID, p LogRef, author Author) (Identity, error) {
+	id, err := a.fakeAuth.Writer(v, p, author)
+	if author.Ref == a.at {
+		id.Superseded, id.RotatedAt = true, 10
+	}
+	return id, err
+}
+
 func TestAnchoring(t *testing.T) { // AN-1 along the head chain
 	staleB := func(c *chainFixture) {
 		g := c.auth.grants[c.acctB]
@@ -504,6 +519,39 @@ func TestAnchoring(t *testing.T) { // AN-1 along the head chain
 		}
 		if _, err := c.state.AcceptChain(c.reader, []Step{s1, s2, s3}, c.blobs); err != nil {
 			t.Fatalf("anchored chain: %v", err)
+		}
+	})
+	t.Run("waiting", func(t *testing.T) { // the heads a release would accept (03 AN-4)
+		c := newChain(t)
+		staleB(c)
+		g := c.auth.grants[c.acctA]
+		g.rotatedAt = 6 // A rotated at account-log seq 6; authorA writes at ref 5
+		c.auth.grants[c.acctA] = g
+		s1 := headBy(t, c, nil, c.authorB, c.idB)
+		s2 := headBy(t, c, &s1, c.authorA, c.idA)
+		s3 := headBy(t, c, &s2, anchored, c.idB)
+		again := Author{Account: c.acctB, Ref: ref(9, 0xb9)} // superseded by a second rotation at 10
+		s4 := headBy(t, c, &s3, again, c.idB)                // reopens B's obligation at seq 4
+		reread := &Reader{Authority: rotatedAgain{fakeAuth: c.auth, at: again.Ref}, Keys: c.keys}
+		for range 8 { // sorted by seq, not by account or map order
+			got, err := c.state.Waiting(c.reader, []Step{s1, s2}, c.blobs)
+			if err != nil || !slices.Equal(got, []Waiting{{Account: c.acctB, Seq: 1}, {Account: c.acctA, Seq: 2}}) {
+				t.Fatalf("two authors: %v %v", got, err)
+			}
+		}
+		got, err := c.state.Waiting(reread, []Step{s1, s2, s3, s4}, c.blobs)
+		if err != nil || !slices.Equal(got, []Waiting{{Account: c.acctA, Seq: 2}, {Account: c.acctB, Seq: 4}}) {
+			t.Fatalf("reopened: %v %v", got, err)
+		}
+		got, err = c.state.Waiting(c.reader, []Step{s1, headBy(t, c, &s1, anchored, c.idB)}, c.blobs)
+		if err != nil || len(got) != 0 || got == nil {
+			t.Fatalf("anchored: %v %v", got, err)
+		}
+		if got, err := c.state.Waiting(c.reader, []Step{s2}, c.blobs); err == nil || got != nil {
+			t.Fatalf("broken chain: %v %v", got, err)
+		}
+		if h, _ := c.state.Head(); h.Seq != 0 {
+			t.Fatal("state moved")
 		}
 	})
 	t.Run("snapshot", func(t *testing.T) {

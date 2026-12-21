@@ -247,3 +247,49 @@ func TestAccountLog(t *testing.T) {
 		t.Fatal("Classify")
 	}
 }
+
+// TestAnchorVaultWaitsForRelease (03 AN-4, OI-297): bob made the account admin of his vault, set his own role to read
+// and rotated. The vault waits for bob's anchor, which he may not append: the account's client does not re-anchor
+// it (that would add a vault rotation and change nothing) but reports ErrWaitsForRelease, and nothing is uploaded. A
+// vault whose release cannot be judged (the log fails to load) goes the usual way and reports that failure.
+func TestAnchorVaultWaitsForRelease(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	me := w.d.Log().Account()
+	v, err := w.bobEng.CreateVault(w.ctx, w.bobD, logs.VaultShared, nil)
+	must(t, err)
+	must(t, w.bobEng.Grant(w.ctx, w.bobD, v, []sync.Share{{Account: me, Role: logs.RoleAdmin}}))
+	_, err = w.eng.LoadVaultKeys(w.ctx, w.d, v)
+	must(t, err)
+	_, err = w.eng.SyncVault(w.ctx, v)
+	must(t, err)
+	l := w.bobEng.VaultLog(v)
+	last, _ := l.Entry(l.Len() - 1)
+	h := last.Hash()
+	bl := w.bobD.Log()
+	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeSetRole,
+		Body:    logs.VaultSetRoleBody{Principal: w.bob, Role: logs.RoleRead},
+		Signers: []logs.Signer{{Account: w.bob, Ref: bl.Head()}}})
+	must(t, err)
+	must(t, w.bobEng.AppendVault(w.ctx, v, []*logs.Entry{en.Sign(w.bobD.Identity())}))
+	pv, _ := bl.PersonalVault()
+	must(t, w.bobEng.SyncVaultLog(w.ctx, pv))
+	out, err := w.bobD.Rotate(logs.ReasonScheduled, w.bobEng.VaultLog(pv))
+	must(t, err)
+	must(t, w.bobEng.Publish(w.ctx, out))
+	_, err = w.eng.SyncVault(w.ctx, v)
+	if !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("setup: %v", err)
+	}
+	n := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v}))
+	if err := s.AnchorVault(w.ctx, v); !errors.Is(err, ErrWaitsForRelease) {
+		t.Fatalf("anchor: %v", err)
+	}
+	if len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v})) != n {
+		t.Fatal("re-anchored a vault that waits for a release")
+	}
+	w.tr.fail["GetLog:vault"] = errInjected
+	if err := s.AnchorVault(w.ctx, v); !errors.Is(err, errInjected) || errors.Is(err, ErrWaitsForRelease) {
+		t.Fatalf("failed load: %v", err)
+	}
+}

@@ -2,6 +2,7 @@ package items
 
 import (
 	"bytes"
+	"cmp"
 	"maps"
 	"slices"
 
@@ -128,22 +129,62 @@ func (s *VaultState) prevOK(hd *Header) bool {
 // whose last revision in the chain is a tombstone (HD-5a, a purged item). It returns every revision of the chain's
 // changes that was opened and verified. On error the state is unchanged.
 func (s *VaultState) AcceptChain(r *Reader, steps []Step, blobs BlobSource) ([]*Revision, error) {
-	w := s.clone()
-	var out []*Revision
-	pending := map[ID]uint64{}
-	purged := s.purgedItems(r, steps, blobs)
-	for i := range steps {
-		revs, err := w.step(r, &steps[i], blobs, pending, purged)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, revs...)
+	w, out, pending, err := s.walk(r, steps, blobs)
+	if err != nil {
+		return nil, err
 	}
 	if len(pending) > 0 {
 		return nil, ErrAnchorPending
 	}
 	*s = *w
 	return out, nil
+}
+
+// Waiting is a head of a chain that waits for the anchor of its author (AN-1): the author's account and the head's
+// seq.
+type Waiting struct {
+	Account ID
+	Seq     uint64
+}
+
+// Waiting checks a chain as AcceptChain does and reports the heads for which AcceptChain would stop with
+// ErrAnchorPending: for every account whose obligation is still open at the end of the chain, the head that opened
+// it, sorted by seq. A chain that AcceptChain accepts has none; any other error is AcceptChain's. The state is never
+// changed (a release of the authors, 03 AN-4, is decided on this list).
+func (s *VaultState) Waiting(r *Reader, steps []Step, blobs BlobSource) ([]Waiting, error) {
+	_, _, pending, err := s.walk(r, steps, blobs)
+	if err != nil {
+		return nil, err
+	}
+	out := []Waiting{}
+	for account, o := range pending {
+		out = append(out, Waiting{Account: account, Seq: o.seq})
+	}
+	slices.SortFunc(out, func(a, b Waiting) int { return cmp.Compare(a.Seq, b.Seq) })
+	return out, nil
+}
+
+// obligation is an open AN-1 obligation of an account along a chain: the account-log position an anchoring head
+// must reach and the seq of the head that opened it.
+type obligation struct {
+	need, seq uint64
+}
+
+// walk verifies a chain on a copy of the state and returns the copy, the revisions and the obligations still open.
+func (s *VaultState) walk(r *Reader, steps []Step, blobs BlobSource) (
+	*VaultState, []*Revision, map[ID]obligation, error) {
+	w := s.clone()
+	var out []*Revision
+	pending := map[ID]obligation{}
+	purged := s.purgedItems(r, steps, blobs)
+	for i := range steps {
+		revs, err := w.step(r, &steps[i], blobs, pending, purged)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		out = append(out, revs...)
+	}
+	return w, out, pending, nil
 }
 
 // purgedItems returns, for every item that has a change without a blob in the chain, its last triple in the chain
@@ -179,7 +220,8 @@ func (s *VaultState) isTombstone(r *Reader, t Triple, blobs BlobSource) bool {
 }
 
 // step verifies one head against the working state and applies it.
-func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]uint64, purged map[ID]Triple) ([]*Revision, error) {
+func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]obligation,
+	purged map[ID]Triple) ([]*Revision, error) {
 	sh, err := s.decodeHead(st.Head)
 	if err != nil {
 		return nil, err
@@ -195,7 +237,7 @@ func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]
 	if err != nil {
 		return nil, err
 	}
-	anchor(pending, h.Author, identity)
+	anchor(pending, h.Seq, h.Author, identity)
 	revs, err := s.applyChanges(r, h, st.Changes, blobs, purged)
 	if err != nil {
 		return nil, err
@@ -207,22 +249,19 @@ func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]
 }
 
 // anchor applies AN-1 along a chain: a head by an account clears that account's obligation if its account-log
-// position is at or after the rotation; a head by a superseded identity opens (or raises) an obligation.
-func anchor(pending map[ID]uint64, a Author, id Identity) {
-	need, open := pending[a.Account]
-	if open {
-		clearIfAnchored(pending, a, need)
-	}
-	if id.Superseded {
-		pending[a.Account] = max(pending[a.Account], id.RotatedAt)
-	}
-}
-
-// clearIfAnchored removes the obligation of a.Account if a.Ref.Seq reaches need.
-func clearIfAnchored(pending map[ID]uint64, a Author, need uint64) {
-	if a.Ref.Seq >= need {
+// position is at or after the rotation; a head by a superseded identity opens (or raises) an obligation. An
+// obligation keeps the seq of the head that opened it.
+func anchor(pending map[ID]obligation, seq uint64, a Author, id Identity) {
+	o := pending[a.Account]
+	if a.Ref.Seq >= o.need { // also without an open obligation (need 0)
 		delete(pending, a.Account)
+		o = obligation{seq: seq}
 	}
+	if !id.Superseded {
+		return
+	}
+	o.need = max(o.need, id.RotatedAt)
+	pending[a.Account] = o
 }
 
 // decodeHead decodes a signed head and checks that it belongs to this vault.

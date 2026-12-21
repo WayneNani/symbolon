@@ -372,22 +372,8 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 	if err != nil {
 		return err
 	}
-	hwm, _ := lookup(w.Logs.Vaults, vault[:], hwmKey)
-	served, err := e.fetchLog(ctx, vaultLog(vault), 0)
+	scratch, err := e.servedVault(ctx, w, vault)
 	if err != nil {
-		return err
-	}
-	if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
-		return err
-	}
-	if err := e.staleHeads(ctx, w, vault); err != nil {
-		return err
-	}
-	scratch, err := logs.ReplayVault(vault, resolver{e}, served)
-	if err := anchorPendingOnly(scratch, served, err); err != nil {
-		return err
-	}
-	if err := contains(scratch, hwm.HWM); err != nil {
 		return err
 	}
 	orgRef := e.replayedOrgRef(scratch)
@@ -427,6 +413,32 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 	}
 	e.keys.put(vault, epoch, tk)
 	return nil
+}
+
+// servedVault fetches a vault log from its genesis and replays it for an entry that may follow objects waiting for an
+// anchor (RotateVault, ReleaseVault): no entry signed with a superseded identity of the own account after the
+// high-water mark and no such head after the head mark (AN-2, logs.ErrStaleIdentity), every served entry valid (a
+// pending anchor is the log's own state) and the mark contained (rollback, fork).
+func (e *Engine) servedVault(ctx context.Context, w *ClientState, vault ID) (*logs.VaultLog, error) {
+	hwm, _ := lookup(w.Logs.Vaults, vault[:], hwmKey)
+	served, err := e.fetchLog(ctx, vaultLog(vault), 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
+		return nil, err
+	}
+	if err := e.staleHeads(ctx, w, vault); err != nil {
+		return nil, err
+	}
+	scratch, err := logs.ReplayVault(vault, resolver{e}, served)
+	if err := anchorPendingOnly(scratch, served, err); err != nil {
+		return nil, err
+	}
+	if err := contains(scratch, hwm.HWM); err != nil {
+		return nil, err
+	}
+	return scratch, nil
 }
 
 // StaleHeads applies the head-chain check of AN-2 (staleHeads) against the persisted state before a re-anchoring

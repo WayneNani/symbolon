@@ -120,10 +120,19 @@ func (s *Session) ownAnchorPending(ctx context.Context, id logs.LogID) bool {
 	return pending
 }
 
+// ErrWaitsForRelease reports a vault whose log or heads wait for the anchor of accounts that cannot append it (03 AN-4,
+// 04 HD-3): a vault admin releases them (sync.Engine.ReleaseVault); a re-anchoring would change nothing.
+var ErrWaitsForRelease = fmt.Errorf("%w: it waits for accounts that cannot anchor it; a vault admin releases them "+
+	"(03 AN-4)", logs.ErrAnchorPending)
+
 // AnchorVault re-anchors a vault whose log or heads wait for an anchor of the own account (AN-1), found by a sync
-// after the account rotated (ReanchorVault). Only a writable device writes; others get logs.ErrAnchorPending (another
-// device must re-anchor it).
+// after the account rotated (ReanchorVault). A vault that waits for accounts that cannot anchor is left alone
+// (ErrWaitsForRelease). Only a writable device writes; others get logs.ErrAnchorPending (another device must re-anchor
+// it).
 func (s *Session) AnchorVault(ctx context.Context, vault logs.ID) error {
+	if r, err := s.Eng.ReleasableVault(ctx, vault); err == nil && len(r.Accounts()) > 0 {
+		return ErrWaitsForRelease
+	}
 	if err := s.Writable(); err != nil {
 		return fmt.Errorf("%w (another device must re-anchor it)", logs.ErrAnchorPending)
 	}

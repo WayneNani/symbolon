@@ -162,9 +162,10 @@ func (s *Session) ResumeRevocations(ctx context.Context) {
 }
 
 // emptyHead writes a head without item changes by the current identity (HD-8), which anchors the heads written
-// with a superseded identity (AN-1). A vault without heads needs none. Before, it compares the head chain with the
-// position validated before the rotation (05 §6 step 5, 03 AN-2): a head of a superseded identity of the own account
-// after it may be a forgery by the removed authority and is not anchored (logs.ErrStaleIdentity, staleErr).
+// with a superseded identity (AN-1). A vault without heads needs none, nor does one the account only reads (AN-2:
+// only where it holds write). Before, it compares the head chain with the position validated before the rotation (05
+// §6 step 5, 03 AN-2): a head of a superseded identity of the own account after it may be a forgery by the removed
+// authority and is not anchored (logs.ErrStaleIdentity, staleErr).
 func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
 	if err := s.Eng.StaleHeads(ctx, vault); err != nil {
 		return staleErr(vault, err)
@@ -172,12 +173,22 @@ func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
 	if _, ok := s.Eng.VaultState(vault).Head(); !ok {
 		return nil
 	}
+	if !s.writes(vault) {
+		return nil // a reader writes no head (HD-3); its earlier heads wait for a release (03 AN-4, OI-297)
+	}
 	step, err := s.Eng.NextHead(vault, s.D.Identity(), nil)
 	if err != nil {
 		return err
 	}
 	_, err = s.Eng.WriteHead(ctx, vault, step, nil)
 	return err
+}
+
+// writes reports whether the account holds write or admin at the usable head of its copy of the vault log (HD-3).
+func (s *Session) writes(vault logs.ID) bool {
+	l := s.Eng.VaultLog(vault)
+	r, _ := l.RoleAt(s.D.Log().Account(), l.Head())
+	return r == logs.RoleWrite || r == logs.RoleAdmin
 }
 
 // MergeHandover merges the handover a new device received in its pairing envelope (05 §3 step 7, 07 §5) before any

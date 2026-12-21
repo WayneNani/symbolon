@@ -51,11 +51,15 @@ func (x *device) entries(vault logs.ID) ([]entry, error) {
 
 // readEntries opens every accepted item of a vault. A vault the org's policy refuses to this device (13 PO-4…PO-6,
 // 24 IP-17) fails the read, also when the device holds no state of it yet (a device paired without an IdP login,
-// 07 HO-1). An item whose revision does not open fails the read (no blob for a vault restored from the local state
+// 07 HO-1). A vault of the own directory that waits for a release (03 AN-4) fails the read with that error. An item
+// whose revision does not open fails the read (no blob for a vault restored from the local state
 // but not synced in this run); a plaintext outside the schema is kept as an unsupported item.
 func (x *device) readEntries(vault logs.ID) ([]entry, error) {
 	if _, err := x.eng.HeldPolicy(vault); policyRefused(err) {
 		return nil, err
+	}
+	if err, ok := x.waiting[vault]; ok {
+		return nil, err // not synced in this run: it waits for a release (03 AN-4, 'vault release')
 	}
 	var out []entry
 	for _, t := range x.eng.VaultState(vault).Triples() {
@@ -244,7 +248,7 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 		}
 	}
 	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list | audit <vault> [--limit N] | "+
-		"fork <vault> [show | accept | resolve]")
+		"release <vault> | fork <vault> [show | accept | resolve]")
 	shared := fs.Bool("shared", false, "a vault for sharing with other accounts (kind shared) instead of a secrets vault")
 	org := fs.String("org", "", "owned by this org (implies --shared)")
 	limit := fs.Int("limit", 50, "audit: the number of newest access records to show")
@@ -253,7 +257,7 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return usageErr("vault create [--shared] [--org <org>] <name> | list | audit <vault>")
+		return usageErr("vault create [--shared] [--org <org>] <name> | list | audit <vault> | release <vault>")
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -266,8 +270,10 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 		return x.createVault(ctx, pos[1], *shared, *org)
 	case pos[0] == "audit" && len(pos) == 2:
 		return x.vaultAudit(ctx, pos[1], *limit)
+	case pos[0] == "release" && len(pos) == 2:
+		return x.vaultRelease(ctx, pos[1])
 	}
-	return usageErr("vault create [--shared] [--org <org>] <name> | list | audit <vault>")
+	return usageErr("vault create [--shared] [--org <org>] <name> | list | audit <vault> | release <vault>")
 }
 
 func (x *device) listVaults() error {

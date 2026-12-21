@@ -377,6 +377,7 @@ symbolon account export --plaintext --out alice.json       # unverschlüsselt, n
 symbolon import alice.sym                                  # fragt nach dem Export-Code, importiert in den persönlichen Tresor
 symbolon account delete                                    # fragt nach dem Handle, löscht das Konto endgültig
 symbolon vault audit home [--limit 50]                     # Abrufe eines Tresors, nur für dessen Admins
+symbolon vault release home                                # wartende Einträge freigeben (03 AN-4, nur Admins)
 ```
 
 - **Export (EX-2…EX-4):** alles, was dieses Gerät entschlüsseln kann: jeder Tresor (persönlich, Secrets, geteilt)
@@ -726,6 +727,17 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   `org release` die wartenden Einträge (Position, Typ, Konto), fragt nach und gibt das Konto frei. Seine Rolle bleibt,
   wie sie ist. Vorher beim Konto nachfragen, ob es diese Änderungen gemacht hat: Ein entferntes Gerät könnte sie
   gefälscht haben.
+- **`vault release <tresor>`** (03 AN-4, 04 HD-3, OI-297): dasselbe für einen Tresor. Hat ein Admin seine eigene Rolle
+  auf Lesen oder Schreiben gesetzt (mit einem anderen Client oder beim Auflösen eines Log-Forks) und danach rotiert,
+  wartet das Tresor-Log auf seine Verankerung; ebenso warten Köpfe, die ein Konto mit seiner alten Identität
+  geschrieben hat, wenn es im Tresor weder schreiben noch verwalten darf (es kann keinen verankernden Kopf mehr
+  schreiben). Ein Admin des Tresors zeigt mit `vault release` die wartenden Einträge (Position, Typ, Konto) und Köpfe
+  (Nummer, Konto), fragt nach und gibt die Konten frei; die Freigabe gilt nur für den gezeigten Stand. Ein geteilter
+  Tresor, der deshalb nicht synchronisiert werden kann, steht nicht in `vault list`: Er wird dann mit den ersten
+  mindestens 8 Stellen seiner ID angegeben (die Meldung beim Start nennt sie). Ein eigener Tresor, der auf eine
+  Freigabe wartet, wird beim Start nur gemeldet; Befehle auf ihm melden `anchor pending`, bis er freigegeben ist.
+  Auch hier vorher beim Konto nachfragen. Wer in einem Tresor nur liest, schreibt nach einer Rotation dort keinen
+  leeren Kopf mehr. Die Desktop-App bietet die Tresor-Freigabe nicht an.
 
 ### Team: Quorum, Richtlinien, Verwaltung, Austritt (spec/13)
 

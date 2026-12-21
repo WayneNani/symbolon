@@ -1,6 +1,6 @@
 # Entwurf: C2SP-Checkpoints und -Gegenzeichnungen für das Transparenz-Log
 
-Stand: Entwurf 2 vom 2026-12-21, **nicht normativ**. Es gilt `spec/`. Betrifft spec/20 (Transparenz-Log) und
+Stand: Entwurf 2 vom 2026-12-21, Entscheidungen des Eigentümers vom selben Tag (Abschnitt 12), **nicht normativ**. Es gilt `spec/`. Betrifft spec/20 (Transparenz-Log) und
 berührt 01 §1, §6 und §13, 07 §2, §5 und §7, 28 §2 und §3 sowie OI-200, OI-201, OI-203 und OI-300. Der offene
 Punkt dazu ist OI-303. Entwurf 1 wurde unabhängig geprüft (21 Befunde). Abschnitt 11 nennt alle mit ihrer
 Behandlung, die Abschnitte 0–9 sind schon angepasst. Abschnitt 10 hält die eigene Prüfung von Entwurf 1 fest,
@@ -695,7 +695,9 @@ Zu den Entscheidungen: Das Review stimmt E1, E4, E6, E7 und E9 zu, verlangt für
 Pinnen, lehnt E3 (b) in der Form von Entwurf 1 ab, schlägt für E5 `pq_min = 1` automatisch vor, für E8 die
 Reihenfolge „erst K-1, H-1, H-2“ und für E10 die Ergänzungen aus N-1. Alles ist in Abschnitt 12 übernommen.
 
-## 12. Offene Entscheidungen des Eigentümers
+## 12. Entscheidungen des Eigentümers
+
+**Entschieden am 2026-12-21, alle wie empfohlen:** E1 (a) vor 1.0, öffentliche Zeugen später als Opt-in; E2 ja; E3 (a) hostbasierter Origin `<host>/symbolon-tlog/<n>`; E4 (a); E5 ja mit automatischem `pq_min = 1`; E6 (a); E7 (a); E8 ja, erst nach P1–P4 einschließlich CP-1, CL-1 und LK-3; E9 später, als Option, standardmäßig aus; E10 umgesetzt als 20 TL-15 (OI-306); E11 (a) 15 Minuten, einstellbar. Als Nächstes folgen die Spec-Änderungen aus Abschnitt 13, dann P1–P6. Die Optionen bleiben unten zur Nachvollziehbarkeit stehen.
 
 - **E1 (ob und wann):** (a) Formate, Log-Schlüssel und eigener Zeuge nach C2SP (P1–P6) **vor 1.0**,
   öffentliche Zeugen als Opt-in später; (b) alles inklusive Aufnahme ins Witness-Netz jetzt; (c) beim heutigen

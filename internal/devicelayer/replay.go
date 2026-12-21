@@ -135,6 +135,9 @@ func (*Replay) FetchRecovery(context.Context, string) (sync.RecoveryMaterial, er
 	return sync.RecoveryMaterial{}, ErrOffline
 }
 
+// OpenPairingWindow implements sync.Transport.
+func (*Replay) OpenPairingWindow(context.Context) error { return ErrOffline }
+
 // CreatePairing implements sync.Transport.
 func (*Replay) CreatePairing(context.Context, logs.ID, logs.ID, []byte) ([]byte, error) {
 	return nil, ErrOffline

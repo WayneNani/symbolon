@@ -198,7 +198,9 @@ are in `core/crypto`.
   and on an unknown kid at most once per 60 s per issuer. A set is a JSON object (strict) with `keys`, at most 32 keys;
   a key with `use` other than `sig`, another `kty`, another curve or an `alg` other than RS256/ES256 is skipped; a
   key without `kid` is skipped; an RSA key needs `e` = 65537 and a modulus of 2048…8192 bits, an EC key P-256 and a
-  point on the curve; a malformed key of a supported type or a duplicate `kid` rejects the whole set. A failed
+  point on the curve; a malformed key of a supported type, a key of a supported type with a member of a private key
+  (`d`, for RSA also `p`, `q`, `dp`, `dq`, `qi`, `oth`: the platform published its signing key, so anyone can sign
+  tokens with it) or a duplicate `kid` rejects the whole set. A failed
   refresh keeps the last good set for at most 24 h; after that the issuer's tokens are 503. The key set is
   authenticated only by TLS to the issuer's host; inline keys (BR-21) remove that dependency.
 - BR-21 (pinned key sets): `jwks` holds the key set inline with the rules of BR-20 and is never fetched; a rotation
@@ -479,3 +481,4 @@ bound to an issuer) are found.
 | B28 | A Cloudflare token wider than intended: all zones or accounts, another user's resources, a policy that the strict reader lets through | BR-38: ids only, no wildcard, no nested resources, only `allow`; the parent token itself is as powerful as its user or account (B17) | `TestCheckCloudflarePolicies`, `TestAgentPolicyErrors` |
 | B29 | A Proxmox token with the rights of another user or with own ACLs; a bot user with a second factor whose half ticket is used | BR-38, BR-42: `privsep=0` on the configured user only, `full-tokenid` checked, `NeedTFA` refused | `TestProxmoxIssueRefusals`, `TestValidProxmoxUser` |
 | B30 | A refresh token or a rotated refresh token in the audit log, or an IdP with refresh token rotation and reuse detection revokes the grant | BR-44 (`rotated` only, never a token); rotation with reuse detection is not supported (OI-225) | `TestOAuth2Refresh` (internal/broker/tokens), `TestAgentMintTokens` |
+| B31 | A JWK set that publishes the private key of its signing key (anyone can sign tokens with it) | BR-20, BR-21: the whole set is refused | `TestParseKeySet` (core/oidc), `TestRule_BR_PublishedSigningKey`, the differential test `tools/josediff` |

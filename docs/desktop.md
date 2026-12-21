@@ -14,7 +14,7 @@ CLI) verbunden.
 |---|---|
 | `internal/vaultapp` | Logik der App ohne Wails und ohne cgo: Gerätedatensatz, Kopplung, Entsperren und Sperren (Leerlauf mit injizierbarer Uhr), Sync, die schmalen Bindings (`Bindings`, eine Methode pro Methode von `VaultBackend`), Zwischenablage mit Ablauf, Fehlercodes, SSH-Agent im App-Prozess (`sshagent.go`). Getestet mit dem Memserver, ohne Netz |
 | `internal/sshlocal`, `internal/agentsock`, `core/sshagent` | Mit der CLI geteilt: Einstellungen und Protokoll des Agenten (verschlüsselt unter K_state), Socket, Peer-Prüfung, Annahme-Schleife, Protokoll und Regeln (spec/09) |
-| `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch |
+| `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch; der TPM2-Speicher (KS-17…KS-24, `internal/keystore/tpmstore` über `internal/tpm2` und go-tpm) ist nur in der CLI und wird in die App nicht gelinkt |
 | `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
 | `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
 | `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
@@ -488,9 +488,12 @@ sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleibe
 - **Flatpak:** `packaging/flatpak/` (App-ID `space.symbolon.Desktop`, dazu der Geräte-Vermittler
   `space.symbolon.Desktop.Hid`), `make flatpak` baut im Container beide Bundles nach `out/flatpak/`. Sandbox ohne
   Home-Zugriff; Grenzen (Dateidialoge, Schlüsselbund-API, Name des anfragenden
-  Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161. `make flatpak-smoke` prüft das Bundle in
-  der Sandbox: Start der App, Konto anlegen gegen einen Testserver, Secret Service durch den D-Bus-Filter (nicht
-  freigegebene Namen bleiben verborgen) und den SSH-Agenten von außen (`docs/release.md` „Rauchtest in der Sandbox“).
+  Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161. `make flatpak-smoke` prüft beide Bundles
+  in der Sandbox: Start der App, Konto anlegen gegen einen Testserver, Secret Service durch den D-Bus-Filter (nicht
+  freigegebene Namen bleiben verborgen), den SSH-Agenten von außen und den Weg zum Geräte-Vermittler: Start über
+  den Session-Bus beim ersten Aufruf aus der App (ohne `--talk-name`), leere Liste ohne Key, Abgabe des Namens nach
+  60 s Leerlauf und ein Deskriptor durch beide D-Bus-Proxys, den die App in der Sandbox prüft und abweist (ein
+  Ersatz-Vermittler mit einer Pipe, nur im Test; `docs/release.md` „Rauchtest in der Sandbox“, OI-280).
 
 ## Benachrichtigungen (spec/17)
 
@@ -538,7 +541,10 @@ Linux-Desktop mit GNOME-Schlüsselbund:
    ohne dass der Schlüsselbund-Dialog erscheint. Falsche PIN: Hinweis, PIN-Feld bleibt. Key abziehen: „Kein
    passender Sicherheitsschlüssel“. Einen zweiten, nicht eingerichteten Key nehmen: „Entsperren fehlgeschlagen“.
    Mit einem YubiKey Bio entfällt die PIN (Fingerabdruck). „Entfernen“: nach dem Sperren nur noch die
-   Systemanmeldung.
+   Systemanmeldung. Im Flatpak (beide Bundles installiert, ohne `--device=all`) dasselbe über den Geräte-Vermittler:
+   `busctl --user status space.symbolon.Desktop.Hid` zeigt ihn während des Einrichtens, rund 60 s danach ist er
+   weg. Das ist der Teil, den `make flatpak-smoke` mangels Key nicht abdeckt (`hidraw.FromFD` nimmt einen echten
+   Key an).
 10. Auto-Type (GNOME und KDE, Wayland): Einstellungen → Auto-Type einschalten. Einen Login-Eintrag öffnen, vorher
     ein Textfeld in einem anderen Programm (z. B. gedit, ein Terminal mit `cat`) fokussieren, dann „In das vorige
     Fenster tippen": Das System fragt in seinem Dialog nach der Tastatur (nur Tastatur, kein Bildschirm); nach
@@ -550,7 +556,9 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 ## Offene Punkte
 
-OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux), OI-203
+OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux: in der CLI seit
+2026-12-21; in der App erst mit einem TPM-Relay neben dem Geräte-Vermittler, weil ein roher `/dev/tpmrm0`-Deskriptor
+der Sandbox das ganze TPM gäbe, spec/07 KS-25), OI-203
 (Meldungen und Transparenz in der Android-App; die Bestätigung über die Historie, CF-5, bleibt bei der CLI),
 OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS

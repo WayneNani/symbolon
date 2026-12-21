@@ -256,8 +256,8 @@ func TestTeamProposalStatus(t *testing.T) {
 	o, err := a.e.SyncOrg(w.ctx, org)
 	ok(t, err)
 	last, _ := o.Entry(o.Len() - 1)
-	inv := &logs.Proposal{Log: o.ID(), Type: logs.TypeRemoveMember, Body: must(cbor.Marshal(logs.RemoveMemberBody{
-		Member: logs.NewID()})), Base: last.Ref(), Proposal: logs.NewID(), Expiry: w.clock + 100, Time: w.clock}
+	inv := logs.NewProposal(o.ID(), logs.TypeRemoveMember, must(cbor.Marshal(logs.RemoveMemberBody{
+		Member: logs.NewID()})), last.Ref(), logs.NewID(), w.clock+100, w.clock)
 	ok(t, tr.PutOrgProposal(w.ctx, org, inv.Proposal, inv.Encode(), inv.Expiry))
 	for _, v := range tm.proposals(t, a) {
 		if v.ID == inv.Proposal && (v.Status != sync.ProposalInvalid || !errors.Is(v.Err, logs.ErrMalformed)) {
@@ -335,9 +335,8 @@ func TestTeamAddAdminProposal(t *testing.T) {
 	o, err := a.e.SyncOrg(w.ctx, org)
 	ok(t, err)
 	last, _ := o.Entry(o.Len() - 1)
-	p := &logs.Proposal{Log: o.ID(), Type: logs.TypeAddMember, Body: must(cbor.Marshal(logs.AddMemberBody{
-		Member: eve.d.Log().Ref(), Role: logs.OrgAdmin})), Base: last.Ref(), Proposal: logs.NewID(),
-		Expiry: w.clock + 100, Time: w.clock}
+	p := logs.NewProposal(o.ID(), logs.TypeAddMember, must(cbor.Marshal(logs.AddMemberBody{
+		Member: eve.d.Log().Ref(), Role: logs.OrgAdmin})), last.Ref(), logs.NewID(), w.clock+100, w.clock)
 	tr := w.srv.Session(acct(a))
 	ok(t, tr.PutOrgProposal(w.ctx, org, p.Proposal, p.Encode(), p.Expiry))
 	ok(t, qerr(a.e.Approve(w.ctx, a.d, org, p.Proposal)))

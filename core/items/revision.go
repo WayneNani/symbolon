@@ -73,7 +73,7 @@ type sigWire struct {
 
 // parseSig converts a decoded signature map into a crypto.Signature (SG-1).
 func parseSig(w sigWire) (*crypto.Signature, error) {
-	s, err := crypto.ParseSignature(must(cbor.Marshal(w)))
+	s, err := crypto.SignatureFromParts(w.G, w.Ed, w.ML)
 	if err != nil {
 		return nil, integrity(err)
 	}

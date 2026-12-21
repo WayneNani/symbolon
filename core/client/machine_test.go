@@ -130,6 +130,7 @@ func TestMachine(t *testing.T) {
 		"PutEnvelope":              second(m.PutEnvelope(ctx, sync.Envelope{})),
 		"GetEnvelopes":             second(m.GetEnvelopes(ctx, []byte("x"), 0)),
 		"FetchRecovery":            second(m.FetchRecovery(ctx, "alice")),
+		"OpenPairingWindow":        m.OpenPairingWindow(ctx),
 		"CreatePairing":            second(m.CreatePairing(ctx, logs.ID{}, logs.ID{}, nil)),
 		"GetPairingRequest":        second(m.GetPairingRequest(ctx, logs.ID{})),
 		"CompletePairing":          m.CompletePairing(ctx, logs.ID{}, nil),

@@ -77,7 +77,12 @@ func FuzzVerifyConsistency(f *testing.F) {
 		if n > uint64(len(lh)) {
 			n = uint64(len(lh))
 		}
-		err := VerifyConsistency(m, n, Root(lh[:min(m, n)]), Root(lh[:n]), proof)
+		rootM, rootN := Root(lh[:min(m, n)]), Root(lh[:n])
+		err := VerifyConsistency(m, n, rootM, rootN, proof)
+		// The library's verdict is RFC 9162's (the reference of reference_test.go).
+		if (err == nil) != refVerifyConsistency(m, n, rootM, rootN, proof) {
+			t.Fatalf("%d → %d: verdict %v differs from the reference", m, n, err)
+		}
 		if err != nil {
 			return
 		}
@@ -98,7 +103,11 @@ func FuzzVerifyInclusion(f *testing.F) {
 	f.Add(uint64(6), seed)
 	f.Fuzz(func(t *testing.T, index uint64, b []byte) {
 		index %= 16
-		err := VerifyInclusion(lh[index%13], index, 13, proofFrom(b), Root(lh))
+		proof, root := proofFrom(b), Root(lh)
+		err := VerifyInclusion(lh[index%13], index, 13, proof, root)
+		if (err == nil) != refVerifyInclusion(lh[index%13], index, 13, proof, root) {
+			t.Fatalf("index %d: verdict %v differs from the reference", index, err)
+		}
 		if err == nil {
 			if index >= 13 {
 				t.Fatal("accepted an index beyond the tree")

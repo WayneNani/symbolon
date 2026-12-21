@@ -34,7 +34,7 @@ server stores it outside the log, the other owners and admins approve it in thei
 threshold reached appends the entry.
 
 ```
-Proposal      = { log, type, body, base: LogRef, proposal: id, expiry: uint, time: uint }   # 03 §8
+Proposal      = { v, g, log, type, body, base: LogRef, proposal: id, expiry: uint, time: uint }   # 03 §8
 RelayProposal = { v: 1, proposal: Proposal }
 Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Signature }
                 sig = Sign(identity at signer.ref, "quorum", { proposal: Proposal, signer })     # 03 QU-1
@@ -80,7 +80,8 @@ Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Sig
   in the log: any owner or admin appends an entry (an `anchor` is enough), after which `base` is no longer the head
   and the approvals are useless (QU-1). The CLI offers this as `org withdraw --cancel`.
 - QR-8 (what the server cannot do): forge an approval (hybrid signatures, SR-2); count an approval for another
-  proposal, another org, another type or body, another time or expiry (the signature covers the whole proposal);
+  proposal, another org, another type or body, another time or expiry, another format version or generation (the
+  signature covers the whole proposal, `v` and `g` of the entry included, 03 QU-1);
   replay a proposal at another position or reorder two proposals (`base` binds the predecessor: two proposals at the
   same base exclude each other, and a proposal at an older base is stale); replay an applied proposal (QU-3, unique
   id); let a single admin or fewer than `threshold` admins pass a quorum entry (QU-2, distinct accounts that are
@@ -94,7 +95,9 @@ Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Sig
   proposal); and, with more
   than `threshold` approvals, assemble entries that differ only in the subset of genuine approvals they carry. Such
   variants have different entry hashes, so clients that see different ones detect a fork (FR-6); no change other
-  than the approved one can be made. `time` is part of the proposal (03 §8) so that the server cannot vary it.
+  than the approved one can be made. `time`, `v` and `g` are part of the proposal (03 §8) so that the server cannot
+  vary them (until 2026-12-21 `v` and `g` were not: the server could serve one set of approvals as entries with
+  `v = 1` and `v = 2`, a fork with identical content and signers that no admin caused; review finding S3).
 
 ## 3. Policies
 

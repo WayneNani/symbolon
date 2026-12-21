@@ -160,6 +160,9 @@ func classify(err error) string {
 	if errors.Is(err, cbor.ErrTooLarge) {
 		return "too-large"
 	}
+	if errors.Is(err, cbor.ErrType) {
+		return "type"
+	}
 	msg := err.Error()
 	for _, c := range []struct{ substr, reason string }{
 		// Malformed heads first: their messages name the major type ("... for type tag").

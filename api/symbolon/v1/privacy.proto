@@ -71,7 +71,7 @@ message DeleteAccountRequest {
   // Signature by the authority named at begin under label "account-delete" over the deletion request (AD-1).
   bytes signature = 2 [(buf.validate.field).bytes = {
     min_len: 1
-    max_len: 4096
+    max_len: 8192
   }];
 }
 

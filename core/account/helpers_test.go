@@ -22,7 +22,7 @@ type world struct {
 
 func opts(name string) Options {
 	return Options{Platform: bytes.Repeat([]byte{7}, 32), Storage: logs.StorageHardware, Name: name,
-		Now: func() uint64 { return 1700000000 }}
+		Now: func() uint64 { return 1700000000 }, Generation: testGeneration}
 }
 
 func newWorld(t *testing.T) (*world, *Device) {
@@ -100,3 +100,14 @@ func is(t *testing.T, err, want error) {
 }
 
 func prf(b byte) crypto.Secret { return bytes.Repeat([]byte{b}, 32) }
+
+// deriveKeys derives authority keys from a secret in the generation of the tests' accounts (testGeneration).
+func deriveKeys(secret crypto.Secret, id []byte) *crypto.AuthorityKeys {
+	return must(crypto.DeriveAuthorityKeysOf(opts("").generation(), secret, id))
+}
+
+// wrapSeed wraps an authority seed of the tests' generation as a device does (crypto.WrapAuthority): the wrap names
+// the generation of the seed.
+func wrapSeed(kek crypto.Secret, label string, ad any, seed crypto.Secret) []byte {
+	return must(crypto.WrapOf(opts("").generation(), kek, label, mustCBOR(ad), seed))
+}

@@ -64,7 +64,7 @@ func TestSignVerify(t *testing.T) {
 func TestSignedMessage(t *testing.T) {
 	h := Hash([]byte("m"))
 	want := append([]byte("symbolon/v1/sig\x01\x00\x03abc"), h[:]...)
-	if got := signedMessage(Generation, "abc", []byte("m")); !bytes.Equal(got, want) {
+	if got := signedMessage(gen1, "abc", []byte("m")); !bytes.Equal(got, want) {
 		t.Fatalf("m = %q", got)
 	}
 }
@@ -100,10 +100,10 @@ func TestVerifyGenerationMismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := *sig
-	other.g = 2
+	other.s = otherSuite(2)
 	wantErr(t, Verify(a.Bundle(), "x", []byte("m"), &other), ErrSignature)
 	b2 := *a.Bundle()
-	b2.g = 2
+	b2.s = otherSuite(2)
 	wantErr(t, Verify(&b2, "x", []byte("m"), sig), ErrSignature)
 	wantErr(t, Verify(&b2, "x", []byte("m"), &other), ErrSignature) // same g, but m was signed with g = 1
 	// A genuine signature of generation 2 (m with g = 2) verifies under the same keys of generation 2 only.
@@ -113,7 +113,7 @@ func TestVerifyGenerationMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sig2.g != 2 {
+	if sig2.s.g != 2 {
 		t.Fatal("signature generation is not the bundle's")
 	}
 	wantErr(t, Verify(&b2, "x", []byte("m"), sig2), nil)
@@ -155,6 +155,44 @@ func TestParseSignature(t *testing.T) {
 			}
 			if !bytes.Equal(got.Bytes(), tc.in) {
 				t.Fatal("re-encoding differs")
+			}
+			if err := Verify(a.Bundle(), "x", []byte("m"), got); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestSignatureFromParts: the parts of a strictly decoded container get the checks of ParseSignature (SG-1).
+func TestSignatureFromParts(t *testing.T) {
+	a, _, _, _ := fixtures(t)
+	sig, err := a.Sign("x", []byte("m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		g      uint64
+		ed, ml []byte
+		err    error
+	}{
+		{"valid", 1, sig.ed, sig.ml, nil},
+		{"ed short", 1, sig.ed[:63], sig.ml, ErrSignature},
+		{"ed missing", 1, nil, sig.ml, ErrSignature},
+		{"ml short", 1, sig.ed, sig.ml[1:], ErrSignature},
+		{"ml long", 1, sig.ed, append(bytes.Clone(sig.ml), 0), ErrSignature},
+		{"generation 0", 0, sig.ed, sig.ml, ErrGeneration},
+		{"generation 2", 2, sig.ed, sig.ml, ErrGeneration},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := SignatureFromParts(tc.g, tc.ed, tc.ml)
+			wantErr(t, err, tc.err)
+			if err != nil {
+				return
+			}
+			if !bytes.Equal(got.Bytes(), sig.Bytes()) {
+				t.Fatal("parts give another signature")
 			}
 			if err := Verify(a.Bundle(), "x", []byte("m"), got); err != nil {
 				t.Fatal(err)

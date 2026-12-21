@@ -46,6 +46,8 @@ func genKid() (*File, error) {
 	enc := func(ed, ml, kem []byte) []byte { return mustCBOR(bundle{G: 1, SigEd: ed, SigML: ml, KEM: kem}) }
 	lowX := bytes.Clone(kem)
 	copy(lowX[crypto.KEMPublicKeySize-32:], make([]byte, 32))
+	highX := bytes.Clone(kem)
+	highX[crypto.KEMPublicKeySize-1] |= 0x80 // bit 255: the same X25519 key, a second encoding
 	badKEM := bytes.Clone(kem)
 	copy(badKEM, bytes.Repeat([]byte{0xff}, 8))
 	nonCanonical := append([]byte{0xb9, 0x00, 0x04}, b.Bytes()[1:]...)
@@ -61,6 +63,7 @@ func genKid() (*File, error) {
 		{"ml-dsa key truncated", enc(ed, ml[:len(ml)-1], kem)},
 		{"ml-kem key not reduced", enc(ed, ml, badKEM)},
 		{"x25519 low-order point", enc(ed, ml, lowX)},
+		{"x25519 non-canonical encoding (bit 255 set)", enc(ed, ml, highX)},
 		{"kem key truncated", enc(ed, ml, kem[:len(kem)-1])},
 		{"unknown field", mustCBOR(bundleExtra{G: 1, SigEd: ed, SigML: ml, KEM: kem, V: 1})},
 		{"bundle of an unknown generation", mustCBOR(bundle{G: 2, SigEd: ed, SigML: ml, KEM: kem})},

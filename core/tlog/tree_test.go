@@ -1,10 +1,14 @@
 package tlog
 
 import (
+	"bytes"
 	"encoding/hex"
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/transparency-dev/merkle/proof"
+	"github.com/transparency-dev/merkle/rfc6962"
 
 	"github.com/WayneNani/symbolon/core/crypto"
 )
@@ -140,6 +144,9 @@ func TestInclusionProofs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !slices.Equal(p, refPath(uint64(i), lh[:n])) {
+				t.Fatalf("size %d index %d: not RFC 9162's PATH", n, i)
+			}
 			if err := VerifyInclusion(lh[i], uint64(i), uint64(n), p, root); err != nil {
 				t.Fatalf("size %d index %d: %v", n, i, err)
 			}
@@ -161,6 +168,9 @@ func mutateInclusion(t *testing.T, lh []Hash, i, n int, p []Hash, root Hash) {
 		t.Helper()
 		if err := VerifyInclusion(leaf, index, size, proof, r); !errors.Is(err, ErrProof) {
 			t.Fatalf("size %d index %d: %s accepted", n, i, what)
+		}
+		if refVerifyInclusion(leaf, index, size, proof, r) {
+			t.Fatalf("size %d index %d: %s accepted by the reference", n, i, what)
 		}
 	}
 	other := lh[(i+1)%len(lh)]
@@ -196,7 +206,7 @@ func TestVerifyInclusionBounds(t *testing.T) {
 		t.Fatal("missing path accepted")
 	}
 	// The largest tree: a leaf at the last index of 2^63 leaves takes a 63-hash path; a proof of MaxProof hashes
-	// reaches sn = 0 before it is used up.
+	// has the wrong length.
 	if err := VerifyInclusion(Hash{}, 1<<62, 1<<63, make([]Hash, MaxProof), Hash{}); !errors.Is(err, ErrProof) {
 		t.Fatal("proof beyond the tree height")
 	}
@@ -211,6 +221,9 @@ func TestConsistencyProofs(t *testing.T) {
 			p, err := ConsistencyProof(lh[:n], uint64(m))
 			if err != nil {
 				t.Fatal(err)
+			}
+			if !slices.Equal(p, refProof(uint64(m), lh[:n])) {
+				t.Fatalf("%d → %d: not RFC 9162's PROOF", m, n)
 			}
 			if err := VerifyConsistency(uint64(m), uint64(n), rootM, rootN, p); err != nil {
 				t.Fatalf("%d → %d: %v", m, n, err)
@@ -230,6 +243,9 @@ func mutateConsistency(t *testing.T, lh []Hash, m, n int, p []Hash, rootM, rootN
 		t.Helper()
 		if err := VerifyConsistency(a, b, ra, rb, proof); !errors.Is(err, ErrProof) {
 			t.Fatalf("%d → %d: %s accepted", m, n, what)
+		}
+		if refVerifyConsistency(a, b, ra, rb, proof) {
+			t.Fatalf("%d → %d: %s accepted by the reference", m, n, what)
 		}
 	}
 	other := NodeHash(rootM, rootN)
@@ -287,7 +303,7 @@ func TestVerifyConsistencyEdges(t *testing.T) {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 	}
-	// A proof longer than the tree's height runs into sn = 0.
+	// A proof longer than the tree's height has the wrong length.
 	p, _ := ConsistencyProof(lh, 3)
 	long := append(clone(p), make([]Hash, 8)...)
 	if err := VerifyConsistency(3, 8, r3, r8, long); !errors.Is(err, ErrProof) {
@@ -295,10 +311,31 @@ func TestVerifyConsistencyEdges(t *testing.T) {
 	}
 }
 
-func TestSplit(t *testing.T) {
+func TestRefSplit(t *testing.T) {
 	for _, tc := range [][2]uint64{{2, 1}, {3, 2}, {4, 2}, {5, 4}, {8, 4}, {9, 8}, {1 << 40, 1 << 39}, {1<<40 + 1, 1 << 40}} {
-		if got := split(tc[0]); got != tc[1] {
-			t.Fatalf("split(%d) = %d", tc[0], got)
+		if got := refSplit(tc[0]); got != tc[1] {
+			t.Fatalf("refSplit(%d) = %d", tc[0], got)
+		}
+	}
+}
+
+// The hasher handed to the library is RFC 6962's (the library's own SHA-256 hasher) byte for byte.
+func TestHasherIsRFC6962(t *testing.T) {
+	ref := rfc6962.DefaultHasher
+	var h hasher
+	if h.Size() != ref.Size() || !bytes.Equal(h.EmptyRoot(), ref.EmptyRoot()) {
+		t.Fatal("size or empty root")
+	}
+	for _, in := range inputs(5) {
+		if !bytes.Equal(h.HashLeaf(in), ref.HashLeaf(in)) {
+			t.Fatalf("leaf %x", in)
+		}
+		l, r := LeafHash(in), LeafHash(append(in, 1))
+		if !bytes.Equal(h.HashChildren(l[:], r[:]), ref.HashChildren(l[:], r[:])) {
+			t.Fatalf("children of %x", in)
+		}
+		if n := NodeHash(l, r); !bytes.Equal(h.HashChildren(l[:], r[:]), n[:]) {
+			t.Fatal("NodeHash")
 		}
 	}
 }
@@ -332,13 +369,13 @@ func TestVerifierBoundaries(t *testing.T) {
 	if err := VerifyConsistency(3, 2, a, NodeHash(a, b), []Hash{a, b}); !errors.Is(err, ErrProof) {
 		t.Fatal("shrinking tree")
 	}
-	// A proof that ends before sn reaches 0 but whose roots match the lie.
+	// A proof that is too short but whose roots match the lie.
 	if err := VerifyConsistency(1, 3, a, NodeHash(a, b), []Hash{b}); !errors.Is(err, ErrProof) {
 		t.Fatal("short proof")
 	}
 }
 
-// A proof of any length is refused after at most 64 hashes (the verifiers stop at sn = 0).
+// A proof of any length is refused without hashing (longer than MaxProof, or not the length the sizes determine).
 func TestLongProofs(t *testing.T) {
 	huge := make([]Hash, 1<<16)
 	if err := VerifyInclusion(Hash{}, 0, 1<<63, huge, Hash{}); !errors.Is(err, ErrProof) {
@@ -346,6 +383,40 @@ func TestLongProofs(t *testing.T) {
 	}
 	if err := VerifyConsistency(3, 1<<63, Hash{}, Hash{}, huge); !errors.Is(err, ErrProof) {
 		t.Fatal("consistency")
+	}
+	// The bound comes first: an over-long proof is not even converted for the library.
+	if n := testing.AllocsPerRun(10, func() { _ = VerifyInclusion(Hash{}, 0, 1<<63, huge, Hash{}) }); n != 0 {
+		t.Fatalf("inclusion: %v allocations", n)
+	}
+	if n := testing.AllocsPerRun(10, func() { _ = VerifyConsistency(3, 1<<63, Hash{}, Hash{}, huge) }); n != 0 {
+		t.Fatalf("consistency: %v allocations", n)
+	}
+}
+
+// A proof of exactly MaxProof hashes is valid in a tree of more than 2^63 leaves: the first leaf's path and the
+// consistency proof from the one-leaf tree have 64 hashes there.
+func TestMaxProofReached(t *testing.T) {
+	const size = 1<<63 + 1
+	p := make([]Hash, MaxProof)
+	for i := range p {
+		p[i] = Hash{byte(i)}
+	}
+	leaf := Hash{0xaa}
+	root, err := proof.RootFromInclusionProof(hasher{}, 0, size, leaf[:], raw(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyInclusion(leaf, 0, size, p, Hash(root)); err != nil {
+		t.Fatal(err)
+	}
+	if !refVerifyInclusion(leaf, 0, size, p, Hash(root)) {
+		t.Fatal("reference")
+	}
+	if err := VerifyConsistency(1, size, leaf, Hash(root), p); err != nil {
+		t.Fatal(err)
+	}
+	if !refVerifyConsistency(1, size, leaf, Hash(root), p) {
+		t.Fatal("reference consistency")
 	}
 }
 
@@ -362,15 +433,26 @@ func TestTree(t *testing.T) {
 			if r, err := tr.Root(uint64(k)); err != nil || r != Root(lh[:k]) {
 				t.Fatalf("root at %d of %d: %v", k, n, err)
 			}
+			if k > 0 && Root(lh[:k]) != refMTH(lh[:k]) {
+				t.Fatalf("root at %d is not RFC 9162's MTH", k)
+			}
 			for m := 0; m <= k; m++ {
 				got, err := tr.ConsistencyProof(uint64(m), uint64(k))
 				if err != nil {
 					t.Fatal(err)
 				}
-				want, _ := ConsistencyProof(lh[:k], uint64(m))
-				if !slices.Equal(got, want) {
+				if !slices.Equal(got, refProof(uint64(m), lh[:k])) {
 					t.Fatalf("proof %d → %d of %d", m, k, n)
 				}
+			}
+			for i := range k {
+				got, err := tr.InclusionProof(uint64(i), uint64(k))
+				if err != nil || !slices.Equal(got, refPath(uint64(i), lh[:k])) {
+					t.Fatalf("inclusion of %d in %d of %d: %v", i, k, n, err)
+				}
+			}
+			if _, err := tr.InclusionProof(uint64(k), uint64(k)); !errors.Is(err, ErrProof) {
+				t.Fatal("inclusion of an index beyond the size")
 			}
 		}
 		if _, err := tr.Root(uint64(n + 1)); !errors.Is(err, ErrProof) {
@@ -378,6 +460,9 @@ func TestTree(t *testing.T) {
 		}
 		if _, err := tr.ConsistencyProof(1, uint64(n+1)); !errors.Is(err, ErrProof) {
 			t.Fatal("proof beyond the tree")
+		}
+		if _, err := tr.InclusionProof(0, uint64(n+1)); !errors.Is(err, ErrProof) {
+			t.Fatal("inclusion proof beyond the tree")
 		}
 		if n < len(lh) {
 			tr.Append(lh[n])

@@ -33,6 +33,10 @@ func pairingRequest(v vaultapp.PairingRequestView, err error) (*PairingRequest, 
 	return &PairingRequest{AuthorityID: v.AuthorityID, Name: v.Name, Storage: v.Storage}, nil
 }
 
+// ExpectPairing opens the account's pairing window for 10 minutes (05 PR-11). The app calls it when the user opens
+// "add device": the server accepts the new device's request only while the window is open.
+func (x *App) ExpectPairing() error { return x.m.ExpectPairing() }
+
 // ReceivePairing fetches and verifies the request of a typed pairing code and keeps it until ApprovePairing or
 // DeclinePairing; a lock discards it. A code is used once on this device.
 func (x *App) ReceivePairing(code string) (*PairingRequest, error) {

@@ -411,7 +411,12 @@ Role      = "read" | "write" | "admin"
   verifier fetches the log from the principal's genesis kid); for a machine `bundle` is the machine's bundle (MK-2);
   `envelope` references `SC(signer identity → bundle, ctx {op: "tk", vault, epoch, principal: id}, {first, tks})`.
   For org-owned vaults an account principal is a member of the org at `org_ref`. `via` lists the groups whose expansion
-  produced the grant (informational, §6).
+  produced the grant (informational, §6). A principal id keeps its kind: an id that an earlier grant named as an
+  account is granted again only as an account, one named as a machine only as a machine (else `logs.ErrMalformed`;
+  review 2026-12-21: the role history of a principal id spans its grants, and a machine that took over the id of a
+  revoked account would own that account's former `write` without an account reference for SR-5). Verifiers treat a
+  principal without an account reference wherever SR-5 needs one as unauthorised (`logs.ErrUnauthorised`), never as
+  a fault.
 - VL-3a (how much of a principal's account log, OI-59): a verifier needs an account principal's log only as far as the
   vault log references it: up to the bundle of its `grant` (VL-3), the position of its org membership's `AccountRef`
   (SR-5) and the `ref` of each signature it made (SR-2). It validates whatever the server serves from the pin and its
@@ -582,14 +587,18 @@ account-log position, so that every verifier evaluates the same identity.
 ## 8. Quorum (phase 3, review M1)
 
 ```
-Proposal = { log: { kind, id }, type: text, body: map, base: LogRef, proposal: id, expiry: uint, time: uint }
+Proposal = { v: uint, g: uint, log: { kind, id }, type: text, body: map, base: LogRef, proposal: id, expiry: uint,
+             time: uint }
 quorum signature = Sign(identity, "quorum", { proposal: Proposal, signer: { account: id, ref: LogRef } })
 ```
 
 - QU-1: a quorum entry carries `proposal: {id, expiry}`; the verifier reconstructs `Proposal` from the entry with
-  `base = {seq: seq − 1, hash: prev}` and the entry's `time`, and verifies every signature over it together with that
-  signer's `signers` element. `time` is in the proposal so that a relayed entry cannot be varied by the server (13
-  QR-9).
+  the entry's `v` and `g`, `base = {seq: seq − 1, hash: prev}` and the entry's `time`, and verifies every signature
+  over it together with that signer's `signers` element. `time`, `v` and `g` are in the proposal so that a relayed
+  entry cannot be varied by the server (13 QR-8, QR-9): a quorum entry has no other signature that covers them, and
+  every reader accepts each `v` of its allow-list (EV-2), so without them one set of approvals would give entries
+  with different hashes (review 2026-12-21; changed before the first release, relay proposals keep `v: 1`). A
+  proposal whose `g` or `v` the reader does not implement is refused like such an entry (LV-1, EV-2).
 - QU-2: signers are distinct owners or admins in the state after `seq − 1`; their number is ≥ `threshold` in that
   state (`logs.ErrUnauthorised` otherwise).
 - QU-3: `proposal.id` is unique within the log (no replay of a proposal at another position; `base` already binds the

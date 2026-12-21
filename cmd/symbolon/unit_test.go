@@ -234,7 +234,7 @@ func TestClientConnector(t *testing.T) {
 	if _, err := off.SignIn(ctx, origin, logs.NewID(), logs.NewID(), crypto.GenerateAuthorityKeys()); err == nil {
 		t.Fatal("sign-in without a server")
 	}
-	d, out, err := account.Create(options(make(crypto.Secret, 32), "x", nil))
+	d, out, err := account.Create(options(make(crypto.Secret, 32), logs.StorageSoftware, "x", nil))
 	noErr(t, err)
 	if _, err := off.CreateAccount(ctx, origin, "invite", "alice", out.Account[0], d.Keys()); err == nil {
 		t.Fatal("create without a server")
@@ -305,7 +305,7 @@ func protoMarshal(m proto.Message) ([]byte, error) { return proto.Marshal(m) }
 func TestSealedSaved(t *testing.T) {
 	t.Parallel()
 	ps := make(crypto.Secret, 32)
-	d, _, err := account.Create(options(ps, "x", nil))
+	d, _, err := account.Create(options(ps, logs.StorageSoftware, "x", nil))
 	noErr(t, err)
 	id := d.Authority()
 	k := kek(ps, id)

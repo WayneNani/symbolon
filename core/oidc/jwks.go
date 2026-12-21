@@ -40,7 +40,8 @@ func (s *KeySet) Key(kid string) (*crypto.JWKKey, bool) {
 // ParseKeySet parses a JWK set (RFC 7517 §5) with the rules of IP-10 and 22 BR-20, for core/oidc and
 // internal/broker alike: a strict JSON object of at most 64 KiB with only "keys", at most 32 keys. Keys without kid, of other types or curves, for another use or with another alg are skipped; a malformed RSA
 // or EC key (core/crypto bounds), an alg that contradicts the key type, a duplicate kid or a set without a usable key
-// is a *Refusal of ErrKeySet with a fixed reason.
+// is a *Refusal of ErrKeySet with a fixed reason; so is an RSA or EC key with members of a private key (the issuer
+// published its signing key).
 func ParseKeySet(b []byte) (*KeySet, error) {
 	if len(b) > MaxDocument {
 		return nil, badSet("too large")
@@ -140,12 +141,27 @@ func parseJWK(m map[string]json.RawMessage) (*crypto.JWKKey, error) {
 	if err != nil {
 		return nil, err
 	}
+	if private(kty, m) {
+		return nil, badSet("private key")
+	}
 	if a, present := m["alg"]; present {
 		if alg, _ := JSONString(a); alg != k.Alg() {
 			return nil, badSet("alg contradicts the key type")
 		}
 	}
 	return k, nil
+}
+
+// privateMembers are the members of a private RSA or EC key (RFC 7518 §6.3.2, §6.2.2.1). A set that publishes one
+// has given its signing key away: anyone can sign tokens with it (BR-20).
+var privateMembers = map[string][]string{"RSA": {"d", "p", "q", "dp", "dq", "qi", "oth"}, "EC": {"d"}}
+
+// private reports whether the JWK m of type kty has a member of a private key.
+func private(kty string, m map[string]json.RawMessage) bool {
+	return slices.ContainsFunc(privateMembers[kty], func(name string) bool {
+		_, present := m[name]
+		return present
+	})
 }
 
 func rsaJWK(m map[string]json.RawMessage) (*crypto.JWKKey, error) {

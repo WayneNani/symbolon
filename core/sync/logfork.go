@@ -186,11 +186,8 @@ func (e *Engine) resetVault(w *ClientState, vault ID) {
 func (e *Engine) ResolveLogFork(ctx context.Context, d *account.Device, id logs.LogID, confirm func(LogFork) bool) (QuorumOutcome, error) {
 	var out QuorumOutcome
 	err := e.run(ctx, func(w *ClientState) error {
-		identity, err := quorumIdentity(d) // a confirmed device only (UC-2, 13 QR-5)
+		identity, err := quorumIdentity(d) // a confirmed device with the current AK only (UC-2, 13 QR-5, 05 §6 step 7)
 		if err != nil {
-			return err
-		}
-		if err := writableDevice(d); err != nil {
 			return err
 		}
 		b, fk, view, err := e.branch(ctx, w, id)
@@ -267,7 +264,7 @@ func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.De
 	if err != nil {
 		return classify(err)
 	}
-	// writableDevice and quorumIdentity checked the device; the TK matches the rotate just appended.
+	// quorumIdentity checked the device (writerOf); the TK matches the rotate just appended.
 	wrap := must(d.KeyringWrap(scratch, epoch, tk))
 	if err := e.putKeyring(ctx, wrap); err != nil {
 		return err
@@ -352,18 +349,6 @@ func carryRole(o *logs.OrgLog, c logs.Carried) orgChange {
 	}
 	return orgChange{typ: logs.TypeSetRole, body: logs.OrgSetRoleBody{Member: c.Account, Role: logs.OrgRole(c.Role)},
 		quorum: true, accounts: []ID{c.Account}}
-}
-
-// writableDevice refuses a device whose account log forked (FR-4) or that has not adopted the current AK (05 §6
-// step 7) before a resolution is built.
-func writableDevice(d *account.Device) error {
-	if d.Forked() {
-		return logs.ErrFork
-	}
-	if !d.AKCurrent() {
-		return account.ErrAKOutdated
-	}
-	return nil
 }
 
 // publish stages the follow-ups of new entries (SH-9), appends the entries and performs the follow-ups.

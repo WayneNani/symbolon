@@ -29,8 +29,10 @@ linters:
       require-specific: true
     depguard:
       rules:
+        # testing/conformance recomputes the vectors of spec/test-vectors with the standard library on purpose (review
+        # note R1-9): it must not share code with core/crypto, so it uses the primitives directly.
         crypto-only-in-core:
-          files: ["$all", "!**/core/crypto/**"]
+          files: ["$all", "!**/core/crypto/**", "!**/testing/conformance/**"]
           deny:
             - pkg: crypto/cipher
               desc: "symmetric crypto only via core/crypto"
@@ -95,6 +97,64 @@ linters:
           deny:
             - pkg: github.com/WayneNani/symbolon/internal/ctap/ctaptest
               desc: "the software security key is for tests only"
+        # The TPM2 key store (spec/07 §2.4a): go-tpm only in the thin client internal/tpm2 (docs/entscheidungen.md
+        # 2026-12-21); the client and the store only in the CLI, so that the desktop app and Android do not link
+        # go-tpm (07 KS-25).
+        go-tpm-only-in-tpm2:
+          files: ["$all", "!**/internal/tpm2/**"]
+          deny:
+            - pkg: github.com/google/go-tpm
+              desc: "go-tpm only in internal/tpm2 (docs/entscheidungen.md 2026-12-21)"
+        # The Merkle tree and proof arithmetic of the transparency log (spec/20) only in core/tlog, with its own hashing
+        # (docs/entscheidungen.md 2026-12-21).
+        merkle-only-in-tlog:
+          files: ["$all", "!**/core/tlog/**"]
+          deny:
+            - pkg: github.com/transparency-dev/merkle
+              desc: "transparency-dev/merkle only in core/tlog (docs/entscheidungen.md 2026-12-21)"
+        # SLH-DSA of the hybrid update signatures (spec/16 §10): circl only in core/crypto and there only its
+        # sign/slhdsa (docs/entscheidungen.md 2026-12-21). In core/crypto the longer allow entry wins over the deny.
+        circl-only-in-core-crypto:
+          files: ["$all", "!**/core/crypto/**"]
+          deny:
+            - pkg: github.com/cloudflare/circl
+              desc: "circl only in core/crypto (docs/entscheidungen.md 2026-12-21)"
+        circl-only-slhdsa:
+          list-mode: lax
+          files: ["**/core/crypto/**"]
+          allow:
+            - github.com/cloudflare/circl/sign/slhdsa
+          deny:
+            - pkg: github.com/cloudflare/circl
+              desc: "of circl only sign/slhdsa (SLH-DSA, spec/16 §10; docs/entscheidungen.md 2026-12-21)"
+        # JWT/JOSE and OIDC verification is Symbolon's own (core/crypto jose.go, core/oidc); go-jose and go-oidc are
+        # only the reference of the differential test in its own module tools/josediff and never reach a binary.
+        jose-libraries-only-in-josediff:
+          files: ["$all", "!**/tools/josediff/**"]
+          deny:
+            - pkg: github.com/go-jose/go-jose
+              desc: "go-jose only in the differential test tools/josediff (core/oidc verifies tokens)"
+            - pkg: github.com/coreos/go-oidc
+              desc: "go-oidc only in the differential test tools/josediff (core/oidc verifies tokens)"
+        tpm2-only-in-cli:
+          files: ["$all", "!**/internal/tpm2/**", "!**/internal/keystore/tpmstore/**", "!**/cmd/symbolon/**"]
+          deny:
+            - pkg: github.com/WayneNani/symbolon/internal/tpm2
+              desc: "the TPM2 key store is the CLI's (spec/07 KS-25)"
+            - pkg: github.com/WayneNani/symbolon/internal/keystore/tpmstore
+              desc: "the TPM2 key store is the CLI's (spec/07 KS-25)"
+        swtpm-only-in-tests:
+          files: ["$all", "!$test"]
+          deny:
+            - pkg: github.com/WayneNani/symbolon/internal/tpm2/swtpm
+              desc: "the software TPM (swtpm) is for tests only"
+        # The stand-in broker hands out a pipe instead of a hidraw node (smoke test of the sandbox, OI-280): never in
+        # the broker or the app.
+        hidbrokertest-only-in-tests:
+          files: ["$all", "!$test", "!**/internal/hidbroker/hidbrokertest/**"]
+          deny:
+            - pkg: github.com/WayneNani/symbolon/internal/hidbroker/hidbrokertest
+              desc: "the stand-in device broker is for tests only"
         idptest-only-in-tests:
           files: ["$all", "!$test", "!**/internal/idpflow/idptest/**"]
           deny:

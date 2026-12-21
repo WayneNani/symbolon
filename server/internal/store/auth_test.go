@@ -215,6 +215,82 @@ func TestChallenges(t *testing.T) {
 	is(t, "33rd open challenge", err, store.ErrRateLimited)
 }
 
+// TestChallengeKeys (05 SV-2a): the first read stores the candidate; later candidates are ignored while a key is
+// younger than a day; after a day a new key comes first and the old one stays for 10 minutes more.
+func TestChallengeKeys(t *testing.T) {
+	w := newWorld(t)
+	first, second, third := rnd(32), rnd(32), rnd(32)
+	keys, err := w.st.ChallengeKeys(w.ctx, first)
+	if err != nil || len(keys) != 1 || !bytes.Equal(keys[0].Key, first) || keys[0].ID <= 0 {
+		t.Fatalf("first read: %+v %v", keys, err)
+	}
+	keys, err = w.st.ChallengeKeys(w.ctx, second)
+	if err != nil || len(keys) != 1 || !bytes.Equal(keys[0].Key, first) {
+		t.Fatalf("second read: %+v %v", keys, err)
+	}
+	age := func(d string) {
+		t.Helper()
+		if _, err := w.db.Admin.Exec(w.ctx, "update app.challenge_keys set created_at = created_at - $1::interval", d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age("1 day")
+	keys, err = w.st.ChallengeKeys(w.ctx, third)
+	if err != nil || len(keys) != 2 || !bytes.Equal(keys[0].Key, third) || !bytes.Equal(keys[1].Key, first) ||
+		keys[0].ID <= keys[1].ID {
+		t.Fatalf("after a day: %+v %v", keys, err)
+	}
+	age("11 minutes") // the first key is now older than a day and 10 minutes
+	keys, err = w.st.ChallengeKeys(w.ctx, rnd(32))
+	if err != nil || len(keys) != 1 || !bytes.Equal(keys[0].Key, third) {
+		t.Fatalf("after the overlap: %+v %v", keys, err)
+	}
+	_, err = w.st.ChallengeKeys(w.ctx, rnd(31))
+	if err != nil {
+		t.Fatalf("a short candidate that is not needed: %v", err)
+	}
+	age("1 day")
+	_, err = w.st.ChallengeKeys(w.ctx, rnd(31))
+	is(t, "short candidate", err, store.ErrInvalid)
+}
+
+// TestUseChallenge (05 SV-2a): a tag is accepted once until it expires.
+func TestUseChallenge(t *testing.T) {
+	w := newWorld(t)
+	tag := rnd(32)
+	until := time.Now().Add(5 * time.Minute)
+	if fresh, err := w.st.UseChallenge(w.ctx, tag, until); err != nil || !fresh {
+		t.Fatalf("first use: %v %v", fresh, err)
+	}
+	if fresh, err := w.st.UseChallenge(w.ctx, tag, until); err != nil || fresh {
+		t.Fatalf("replay: %v %v", fresh, err)
+	}
+	var expires time.Time
+	if err := w.db.Admin.QueryRow(w.ctx, "select expires_at from app.used_challenges where tag = $1", tag).Scan(&expires); err != nil ||
+		expires.Before(until) || expires.After(until.Add(time.Minute+time.Second)) {
+		t.Fatalf("kept until %v (%v)", expires, err)
+	}
+	if fresh, err := w.st.UseChallenge(w.ctx, rnd(32), time.Now().Add(time.Hour)); err != nil || !fresh {
+		t.Fatalf("far expiry: %v %v", fresh, err)
+	}
+	if err := w.db.Admin.QueryRow(w.ctx, "select max(expires_at) from app.used_challenges").Scan(&expires); err != nil ||
+		time.Until(expires) > 10*time.Minute+time.Second {
+		t.Fatalf("kept until %v, capped at 10 minutes (%v)", expires, err)
+	}
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.used_challenges set expires_at = now() - interval '1 second' where tag = $1", tag); err != nil {
+		t.Fatal(err)
+	}
+	if fresh, err := w.st.UseChallenge(w.ctx, rnd(32), until); err != nil || !fresh { // removes the expired tag
+		t.Fatalf("another tag: %v %v", fresh, err)
+	}
+	var n int
+	if err := w.db.Admin.QueryRow(w.ctx, "select count(*) from app.used_challenges where tag = $1", tag).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("expired tag kept: %d %v", n, err)
+	}
+	_, err := w.st.UseChallenge(w.ctx, rnd(31), until)
+	is(t, "short tag", err, store.ErrInvalid)
+}
+
 // TestCredentials: passkey credentials are listed for login (pre-authentication) and for the owner only; a
 // login records the use and creates a session in one step.
 func TestCredentials(t *testing.T) {

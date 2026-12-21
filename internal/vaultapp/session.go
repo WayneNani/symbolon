@@ -73,8 +73,14 @@ type session struct {
 	anchors    map[logs.Hash]logs.Hash
 	deviceOnly map[logs.Hash]bool
 	recent     []key
-	report     *health.Report
-	findings   map[key]*health.Finding
+	// opened holds the entries read during one refresh by blob hash (nil for a tombstone), so that the personal
+	// vault, read for the directory and again for the index, is decrypted and decoded once (OI-85); nil outside a
+	// refresh, so that no old revision outlives it.
+	opened map[items.Hash]*entry
+	// report and findings are the health check of the index without network, computed on first use after a rebuild
+	// (healthReport, OI-85): an unlock that only serves autofill never runs it.
+	report   *health.Report
+	findings map[key]*health.Finding
 	// icons is the opened icon file (spec/19 IC-11), loaded on first use; iconsRefreshed the last refresh (IC-8).
 	icons          *icons.Cache
 	iconsRefreshed time.Time
@@ -135,6 +141,8 @@ func (s *session) personal() logs.ID {
 // (15 TG-6, BG-5, OI-151) and the transparency scan when it is due (20 TL-3b). A local session (07 CS-18) reads the
 // offline copy and writes nothing: no maintenance, no gossip, no device record.
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
+	s.opened = map[items.Hash]*entry{}
+	defer func() { s.opened = nil }()
 	online := s.local == nil
 	if _, err := s.eng.SyncAccount(ctx); err != nil {
 		return nil, err
@@ -330,21 +338,37 @@ func (s *session) writable() error {
 func (s *session) read(v logs.ID) []*entry {
 	var out []*entry
 	for _, t := range s.eng.VaultState(v).Triples() {
-		rev, err := s.eng.Open(v, logs.ID(t.Item))
-		invariant(err)
-		if rev.IsTombstone() {
-			continue
+		e, seen := s.opened[t.Blob]
+		if !seen {
+			e = s.open(v, t)
 		}
-		p, err := rev.Plain()
-		if err != nil {
-			p = &items.Plain{}
+		if e != nil {
+			out = append(out, e)
 		}
-		out = append(out, &entry{key: key{vault: v, item: logs.ID(t.Item)}, rev: rev, plain: p})
 	}
 	return out
 }
 
-// rebuild replaces the index with the items of vaults and recomputes the health findings without network.
+// open opens one accepted item; nil for a tombstone. During a refresh it remembers the result by blob hash: a blob
+// is immutable and its hash names it, so a second read of the same accepted revision gets the same entry.
+func (s *session) open(v logs.ID, t items.Triple) *entry {
+	rev, err := s.eng.Open(v, logs.ID(t.Item))
+	invariant(err)
+	var e *entry
+	if !rev.IsTombstone() {
+		p, err := rev.Plain()
+		if err != nil {
+			p = &items.Plain{}
+		}
+		e = &entry{key: key{vault: v, item: logs.ID(t.Item)}, rev: rev, plain: p}
+	}
+	if s.opened != nil {
+		s.opened[t.Blob] = e
+	}
+	return e
+}
+
+// rebuild replaces the index with the items of vaults and drops the health findings of the old index.
 func (s *session) rebuild(vaults []*vaultInfo) {
 	idx := map[key]*entry{}
 	for _, v := range vaults {
@@ -356,8 +380,8 @@ func (s *session) rebuild(vaults []*vaultInfo) {
 		}
 	}
 	s.vaults, s.entries, s.breach = vaults, idx, nil
+	s.report, s.findings = nil, nil
 	s.gen++
-	s.checkHealth(context.Background())
 }
 
 // isRecord reports whether an item is a directory record of the CLI.
@@ -468,21 +492,25 @@ func (s *session) saveFavorites() error {
 	return s.app.files().Save(fileFavorites, ct)
 }
 
-// checkHealth computes the health findings of the index without network (spec/10) for the badges and the security
-// report; the breach check runs on the security report (settings.go).
-func (s *session) checkHealth(ctx context.Context) {
+// healthReport returns the health findings of the index without network (spec/10) for the badges and the security
+// report, computed on first use after a rebuild (OI-85); the breach check runs on the security report (settings.go).
+func (s *session) healthReport() *health.Report {
+	if s.report != nil {
+		return s.report
+	}
 	in := make([]health.Input, 0, len(s.entries))
 	for _, e := range s.sorted() {
 		in = append(in, health.Input{Vault: items.ID(e.vault), Item: items.ID(e.item), Plain: e.plain})
 	}
 	opt := health.Options{Now: s.app.now()}
 	opt.Sites, _ = health.Embedded() // a list that fails its pin gives no hints (HE-31)
-	s.report = health.Check(ctx, in, opt)
+	s.report = health.Check(context.Background(), in, opt)
 	s.findings = map[key]*health.Finding{}
 	for i := range s.report.Findings {
 		f := &s.report.Findings[i]
 		s.findings[key{vault: logs.ID(f.Vault), item: logs.ID(f.Item)}] = f
 	}
+	return s.report
 }
 
 // sorted returns the index sorted by title (case-insensitive), then vault and item id.

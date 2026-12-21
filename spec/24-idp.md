@@ -57,7 +57,8 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 
 - IP-5 (discovery): the client fetches `<issuer without a trailing "/">/.well-known/openid-configuration` over HTTPS
   (certificate and host verified, no redirects, at most 64 KiB, 10 s). The document is strict JSON (no duplicate
-  member names, also under case folding; depth at most 16); unknown members are ignored. Its `issuer` must equal the
+  member names, also under the case folding of Go's `encoding/json`, where `ſ` equals `s` and `ı` equals `i`; depth
+  at most 16); unknown members are ignored. Its `issuer` must equal the
   pinned issuer byte for byte; `authorization_endpoint`, `token_endpoint` and `jwks_uri` must be `https` URLs without
   user info or fragment; `code_challenge_methods_supported` must contain `S256` (an IdP without PKCE is refused).
 - IP-6 (authorization request): authorization code flow with PKCE (RFC 7636, `S256`) and a loopback redirect
@@ -121,7 +122,8 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
   (signature); the header has only the members `alg`, `kid`, `typ` (and `x5t`, ignored);
   `alg` is `RS256` or `ES256` (no `none`, no HMAC, no RSA-PSS; the key decides the algorithm, so a public key can
   never serve as an HMAC secret); `kid` is a string of 1 to 256 bytes that names a key of the issuer's JWK set (keys
-  as 22 BR-20: RSA 2048–8192 bits with exponent 65537, P-256 on the curve; `core/crypto/jose.go`). The shape, the
+  as 22 BR-20: RSA 2048–8192 bits with exponent 65537, P-256 on the curve, no members of a private key;
+  `core/crypto/jose.go`). The shape, the
   header, the JWK set, the audience and the time rules up to `iat` before `exp` and `nbf` are one parser
   (`oidc.ParseJWS`, `oidc.ParseKeySet`, `oidc.Audience`, `oidc.Times`) that the broker's verifier uses too (22 §4,
   OI-254). The payload is strict JSON with:

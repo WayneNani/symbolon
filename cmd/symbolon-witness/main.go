@@ -24,10 +24,12 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/client"
+	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/witness"
 )
 
 func main() {
+	agentsock.HardenOrWarn(os.Stderr, "symbolon-witness") // 09 SA-21: the witness's signing key
 	os.Exit(withSignals())
 }
 

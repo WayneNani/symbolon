@@ -106,7 +106,11 @@ func TestRules(t *testing.T) {
 		t.Fatal("envelope missing")
 	}
 
-	// Pairing: one request per id, at most 8 open per account, response once, poll token, expiry.
+	// Pairing: only while a device of the account holds the pairing window open (05 PR-11), one request per id, at
+	// most 8 per window, response once, poll token, expiry.
+	_, err = sb.CreatePairing(ctx, logs.ID{0x50, 0}, a, []byte{1})
+	is(t, "pairing without a window", err, sync.ErrForbidden)
+	is(t, "open window", sa.OpenPairingWindow(ctx), nil)
 	for i := range memserver.MaxOpenPairing {
 		_, err := sb.CreatePairing(ctx, logs.ID{0x50, byte(i)}, a, []byte{1})
 		is(t, "pairing", err, nil)
@@ -117,8 +121,14 @@ func TestRules(t *testing.T) {
 	is(t, "pairing id taken", err, sync.ErrConflict)
 	_, err = sb.GetPairingRequest(ctx, logs.ID{0x50, 0})
 	is(t, "other account reads request", err, sync.ErrNotFound)
+	is(t, "window renewed", sa.OpenPairingWindow(ctx), nil) // the 8 of the last window no longer count
+	_, err = sb.CreatePairing(ctx, logs.ID{0x60}, a, []byte{1})
+	is(t, "pairing in a new window", err, nil)
 	pid := logs.ID{0x70}
-	now += memserver.RendezvousTTL // the open pairings expire
+	now += memserver.RendezvousTTL // the open pairings and the window expire
+	_, err = sb.CreatePairing(ctx, pid, a, []byte("U"))
+	is(t, "pairing after the window", err, sync.ErrForbidden)
+	is(t, "open window", sa.OpenPairingWindow(ctx), nil)
 	poll, err := sb.CreatePairing(ctx, pid, a, []byte("U"))
 	is(t, "pairing after expiry", err, nil)
 	if r, err := sa.GetPairingRequest(ctx, pid); err != nil || !bytes.Equal(r, []byte("U")) {
@@ -129,6 +139,8 @@ func TestRules(t *testing.T) {
 	}
 	is(t, "complete", sa.CompletePairing(ctx, pid, []byte("R")), nil)
 	is(t, "complete twice", sa.CompletePairing(ctx, pid, []byte("R")), sync.ErrNotFound)
+	_, err = sb.CreatePairing(ctx, logs.ID{0x71}, a, []byte{1})
+	is(t, "a completed pairing closes the window", err, sync.ErrForbidden)
 	_, _, err = sb.TakePairingResponse(ctx, pid, make([]byte, 32))
 	is(t, "wrong poll token", err, sync.ErrNotFound)
 	if ready, r, err := sb.TakePairingResponse(ctx, pid, poll); !ready || err != nil || !bytes.Equal(r, []byte("R")) {

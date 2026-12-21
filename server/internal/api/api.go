@@ -63,7 +63,8 @@ type Config struct {
 	// IdP are the issuers with their key sets that IdP assertions may come from (spec/24 IP-13,
 	// SYMBOLON_IDP_ISSUERS). Empty: no org can set an IdP mirror.
 	IdP IdPIssuers
-	// Now is the clock of the IdP checks (IP-10); nil means time.Now.
+	// Now is the clock of the IdP checks (IP-10) and of the stateless sign-in challenges (SV-2a); nil means
+	// time.Now.
 	Now func() time.Time
 }
 
@@ -77,6 +78,7 @@ type server struct {
 	mail        bool
 	witnesses   []crypto.Kid
 	tree        *treeCache
+	keys        *challengeKeys // MAC keys of the stateless sign-in challenges (SV-2a)
 	idp         IdPIssuers
 	now         func() time.Time
 	rpID        string // the WebAuthn RP ID (RI-5), reported by GetRelyingParty (RI-8)
@@ -96,6 +98,7 @@ func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
 		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses, idp: cfg.IdP, now: cfg.Now}
 	s.tree = &treeCache{leaves: s.st.TreeLeafHashes}
+	s.keys = &challengeKeys{read: s.st.ChallengeKeys}
 	if cfg.WebAuthn != nil {
 		s.rpID = cfg.WebAuthn.RPID()
 	}

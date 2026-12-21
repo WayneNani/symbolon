@@ -1,0 +1,425 @@
+(* ======================================================================
+   M19  Recovery after both signature schemes broke (W-S)
+        (spec: 28 W-S steps 1-5, CM-10, CM-14, CM-15, CM-18; 02 §3.4 AB-1..AB-3 with `at`, PK-4,
+         ID-1; 03 §4.4 AL-15; open issue OI-283 item 7)
+   ======================================================================
+
+   Worst case W-S: Ed25519 and ML-DSA-65 are both broken, so every signature of generation g can be
+   forged. KEM, AEAD, HKDF and HMAC hold (W-S only), and so does the generation g+1 signature. The
+   attacker is the server, as in every model: it decides what each client sees.
+
+   Break model. The attacker receives every SIGNING key of generation g at once: the device keys,
+   the identity keys and the signing halves derived from the passkey and recovery secrets
+   (skgen(secret, id)). It does not receive the KEM keys (dkgen, dk...), the secrets themselves or
+   K_bind (HMAC holds). Holding the keys is universal forgery, the strongest form of W-S.
+
+   Freeze (CM-14, CM-15). The own devices D1 and D2 installed the advisory release at the HWM h0 of
+   the account log (genesis, then one entry adding D2, passkey P and recovery set R). The break
+   happens after that: the honest devices' validated state is the genuine prefix (as in M4, the
+   state is given directly; entries forged before a client froze are the stated "Remains" of W-S
+   and are not modelled). Every entry beyond h0 that adds or rekeys a key holder is accepted only
+     - after the user confirmed it on both devices, as in pairing (W-S step 2): D1 shows a code cc,
+       the user types it into D2, and D2 checks a MAC under K(cc) over the entry hash; or
+     - for a passkey, after D2 checked the record itself with one assertion (W-S step 3): the
+       g+1 bundle derived from the second PRF salt equals the record (PK-4, GN-7) and the fresh
+       `bind` over the entry's `at` verifies (AB-2).
+   An entry signed by a g+1 authority whose rekey D2 confirmed this way (D1's g+1 `rotate`) is
+   accepted on that signature alone (g+1 is not broken).
+
+   Fresh client with codes only (W-S step 4). After the freeze D1 adds a new recovery set R' of
+   generation g+1 whose record carries a `bind` over its `at` (the entry it extends), and delivers
+   the current AK0 to it. A fresh client that holds only the codes of R' checks PK-4 and AB-2,
+   trusts the history up to `at` (the latest ak_commit in it) and nothing after the record.
+
+   Peers (W-S step 5, CM-10, CM-18). Admin A delivers a vault's g+1 TK to member B's current
+   identity, B accepts a g+1 TK from A's current identity. Each learns the other's current identity
+   from an account log that the server can forge beyond its HWM (a forged `rotate` signed with a
+   broken generation-g device key); this is abstracted to the server choosing the identity bundle.
+   The users compare the identity number (CM-18: H over both CURRENT identity kids) out of band:
+   private channels oobAB, oobBA (an authentic channel between the two humans).
+
+   Modes
+     m_fix       the rules of 28 W-S as above.
+     m_nofreeze  (D2) an entry beyond the HWM is accepted when the old authority's generation-g
+                 signature and the new bundle's signature verify (no CM-15 freeze).
+     m_bindonly  (D2) the passkey rekey is accepted on its `bind` alone, without PK-4 on the g+1
+                 bundle (W-S step 3 read literally: "checks that bind itself").
+     m_noat      (fresh) `bind` without `at` (over account, genesis, id, kind only).
+     m_beyond    (fresh) the client also trusts an entry after the record (the history beyond `at`).
+     m_old       (fresh) only codes of the pre-freeze set R (bind at the genesis): the client follows
+                 the later history. Documented limit (28 W-S step 4, 00 CF-5).
+     m_nocmp     (peers) no comparison: each trusts the other's log.
+     m_genesis   (peers) the regular safety number over the GENESIS kids is compared instead.
+
+   Properties (table in README, section M19)
+     (W1, W2) AK0 and the AK of the g+1 rotation stay secret (past confidentiality holds);
+     (F1, F2) the frozen D2 accepts, and writes envelopes for, only key holders an honest device
+              added or rekeyed;
+     (F3, F4) a rotation signed by a g+1 key whose rekey D2 confirmed, and its AK, are genuine;
+     (B1, B2) a fresh client with the post-freeze set R' trusts only the genuine history up to `at`
+              and the genuine AK;
+     (P1, P2) after comparing identity numbers A's TK reaches only B, B accepts only A's TK;
+     (S1-S6)  sanity: each mode above except m_old finds its attack; (L1) m_old: documented limit.
+     Finding while modelling (S2): `bind` covers account, genesis, id, kind and `at`, not the bundle,
+     so a device that checks a passkey rekey by its `bind` alone accepts the attacker's bundle with
+     the honest record's tag copied; 28 W-S step 3 now names PK-4 on the g+1 bundle as well.
+
+   Abstractions (see README)
+     - Hybrid signature = one ideal signature per generation; kid = H(bundle) as a free constructor;
+       HPKE as in M4; SC sender authentication by a generation-g key proves nothing after the break.
+     - Log entries are tuples (label, account, seq, prev, type, ...) chained by H; bounded shapes:
+       genesis -> g0 (h0 = HWM) -> one entry at seq1 -> (D1's rotate, or the "beyond" entry) at seq2.
+       Each honest post-freeze entry (D1's rekey, P's rekey, R''s addition) extends h0 directly; the
+       order of the steps of CM-6 does not change the properties (each one is checked on its own).
+     - The fresh client checks no signature: every authority in the presented log was introduced by
+       a generation-g signature or by a rekey that a generation-g signature authorises, so the
+       attacker can produce every signature such a client could check (equivalent, shorter).
+     - The identity number and the safety number are H over a label and two kids (01 §11 without
+       the encoding into digits).
+   ====================================================================== *)
+
+free c: channel.
+free oobAB: channel [private].       (* the users compare numbers out of band, A shows *)
+free oobBA: channel [private].       (* B shows *)
+
+type skey.  type pkey.
+type dkey.  type ekey.
+type key.
+
+fun H(bitstring): bitstring.
+fun kid(pkey, ekey): bitstring.
+
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+fun epk(dkey): ekey.
+fun hpke(ekey, bitstring, bitstring, bitstring, bitstring): bitstring.
+reduc forall dk: dkey, info: bitstring, aad: bitstring, pt: bitstring, r: bitstring;
+      hpke_open(dk, info, aad, hpke(epk(dk), info, aad, pt, r)) = pt.
+
+fun mac(key, bitstring): bitstring.
+
+(* A9 with generations (GN-7): one assertion with two PRF salts gives the generation-g bundle
+   (skgen, dkgen) and the g+1 bundle (skgen1, dkgen1); codes likewise *)
+fun skgen(bitstring, bitstring): skey.
+fun dkgen(bitstring, bitstring): dkey.
+fun skgen1(bitstring, bitstring): skey.
+fun dkgen1(bitstring, bitstring): dkey.
+fun kdf_bind(bitstring, bitstring): key.                         (* K_bind, 02 §3.4 *)
+fun kdf_conf(bitstring): key.                                    (* key of the confirmation code *)
+
+(* secrets whose leak the queries look for, one per mode *)
+fun akd2(bitstring): bitstring [private].                        (* AK D2 delivers beyond its HWM *)
+fun tka(bitstring): bitstring [private].                         (* g+1 TK of A's vault *)
+
+const l_sc, l_log, l_akc, l_bind, l_rconf, l_idnum, l_safety, op_ak, op_tk: bitstring.
+const t_genesis, t_adds, t_add, t_rekey, t_rotate, seq0, seqA, seq1, seq2: bitstring.
+const kind_pk, kind_rc, nobind: bitstring.
+const m_fix, m_nofreeze, m_bindonly, m_noat, m_beyond, m_old, m_nocmp, m_genesis: bitstring.
+free acct, vault, idD1, idD2, idP, idR, idRn: bitstring.
+
+(* ---------- the account: generation-g authorities and identity ---------- *)
+free skD1: skey [private].  free dkD1: dkey [private].
+free skD2: skey [private].  free dkD2: dkey [private].
+free sP: bitstring [private].                                    (* PRF output of passkey P *)
+free sR: bitstring [private].                                    (* codes of the pre-freeze set R *)
+free sRn: bitstring [private].                                   (* codes of the post-freeze set R' *)
+free skI0: skey [private].  free dkI0: dkey [private].           (* identity, generation g *)
+free skIn: skey [private].  free dkIn: dkey [private].           (* identity, generation g+1 *)
+free AK0: bitstring [private].                                   (* AK at the freeze *)
+free AK1: bitstring [private].                                   (* AK of D1's g+1 rotation *)
+
+letfun kD1() = kid(spk(skD1), epk(dkD1)).
+letfun kD2() = kid(spk(skD2), epk(dkD2)).
+letfun kP()  = kid(spk(skgen(sP, idP)), epk(dkgen(sP, idP))).
+letfun kPn() = kid(spk(skgen1(sP, idP)), epk(dkgen1(sP, idP))).    (* P's g+1 bundle *)
+letfun kR()  = kid(spk(skgen(sR, idR)), epk(dkgen(sR, idR))).
+letfun kRn() = kid(spk(skgen1(sRn, idRn)), epk(dkgen1(sRn, idRn))). (* R''s g+1 bundle *)
+letfun kI0() = kid(spk(skI0), epk(dkI0)).
+letfun kIn() = kid(spk(skIn), epk(dkIn)).
+
+letfun akc(ak: bitstring) = H((l_akc, acct, ak)).
+
+(* genesis and the additions up to the HWM; bind with at = {seq - 1, prev} (02 §3.4) *)
+letfun gen0() = (l_log, acct, seq0, t_genesis, kI0(), kD1(), akc(AK0)).
+letfun hgen0() = H(gen0()).
+letfun bindP0() = mac(kdf_bind(sP, idP), (l_bind, acct, hgen0(), idP, kind_pk, (seq0, hgen0()))).
+letfun bindR0() = mac(kdf_bind(sR, idR), (l_bind, acct, hgen0(), idR, kind_rc, (seq0, hgen0()))).
+letfun g0() = (l_log, acct, seqA, hgen0(), t_adds, (kD2(), kP(), kR()), (bindP0(), bindR0())).
+letfun h0() = H(g0()).                                           (* the HWM at the advisory *)
+
+(* W-S step 3: P's rekey at seq1 after hprev, with a fresh bind over its at = (seqA, hprev) *)
+letfun bindPn(hprev: bitstring) =
+  mac(kdf_bind(sP, idP), (l_bind, acct, hgen0(), idP, kind_pk, (seqA, hprev))).
+letfun eP() = (l_log, acct, seq1, h0(), t_rekey, idP, (spk(skgen1(sP, idP)), epk(dkgen1(sP, idP))), bindPn(h0())).
+
+(* W-S step 3/4: the new recovery set R' at seq1 after hprev; m_noat is the bind without at *)
+letfun bindRn(mode: bitstring, hgen: bitstring, hprev: bitstring) =
+  if mode = m_noat then mac(kdf_bind(sRn, idRn), (l_bind, acct, hgen, idRn, kind_rc))
+  else mac(kdf_bind(sRn, idRn), (l_bind, acct, hgen, idRn, kind_rc, (seqA, hprev))).
+letfun eRn(mode: bitstring) = (l_log, acct, seq1, h0(), t_add, (idRn, kRn()), bindRn(mode, hgen0(), h0())).
+
+(* the bundle of an authority id at D2's HWM *)
+letfun hwm_spk(sid: bitstring) =
+  if sid = idD1 then spk(skD1) else if sid = idD2 then spk(skD2)
+  else if sid = idP then spk(skgen(sP, idP)) else spk(skgen(sR, idR)).
+
+(* the latest ak_commit in a prefix genesis -> m *)
+letfun pick(typ: bitstring, y: bitstring, d: bitstring) = if typ = t_rotate then y else d.
+
+(* ---------- peers: accounts A (admin) and B (member) ---------- *)
+free skIA0: skey [private].  free dkIA0: dkey [private].         (* genesis identities, generation g *)
+free skIB0: skey [private].  free dkIB0: dkey [private].
+free skIA1: skey [private].  free dkIA1: dkey [private].         (* current identities, generation g+1 *)
+free skIB1: skey [private].  free dkIB1: dkey [private].
+letfun kIA0() = kid(spk(skIA0), epk(dkIA0)).
+letfun kIB0() = kid(spk(skIB0), epk(dkIB0)).
+letfun kIA1() = kid(spk(skIA1), epk(dkIA1)).
+letfun kIB1() = kid(spk(skIB1), epk(dkIB1)).
+
+(* CM-18 identity number over the current identity kids; m_genesis: the safety number (genesis) *)
+letfun num(mode: bitstring, ka: bitstring, kb: bitstring) =
+  if mode = m_genesis then H((l_safety, kIA0(), kIB0())) else H((l_idnum, ka, kb)).
+
+(* ---------- SC (A8) ---------- *)
+letfun sc_seal(skS: skey, kidS: bitstring, ekR: ekey, kidR: bitstring, ctx: bitstring, payload: bitstring) =
+  new r: bitstring;
+  let s = sign(skS, (l_sc, ctx, kidS, kidR, H(payload))) in
+  (kidS, kidR, ctx, hpke(ekR, (l_sc, H((ctx, kidS, kidR))), H(ctx), (payload, s), r)).
+
+letfun sc_open(dkR: dkey, kidR: bitstring, spkS: pkey, ekS: ekey, ctx: bitstring, env: bitstring) =
+  let (kidS: bitstring, =kidR, =ctx, ct: bitstring) = env in
+  if kidS = kid(spkS, ekS) then
+  let (payload: bitstring, s: bitstring) = hpke_open(dkR, (l_sc, H((ctx, kidS, kidR))), H(ctx), ct) in
+  if verify(s, spkS, (l_sc, ctx, kidS, kidR, H(payload))) = true then
+  payload.
+
+(* a plain envelope (HPKE base mode authenticates nobody) *)
+letfun env_seal(ekR: ekey, kidR: bitstring, pt: bitstring) =
+  new r: bitstring; hpke(ekR, (l_sc, acct, kidR), H(acct), pt, r).
+letfun env_open(dkR: dkey, kidR: bitstring, env: bitstring) =
+  hpke_open(dkR, (l_sc, acct, kidR), H(acct), env).
+
+(* ---------- events and queries ---------- *)
+event HonestEntry(bitstring).               (* an honest device wrote this entry *)
+event CurrentAK(bitstring).                 (* an honest device created this AK *)
+event D2Accept(bitstring, bitstring).       (* mode, entry beyond the HWM that adds or rekeys *)
+event D2RekeyP(bitstring).                  (* mode: the passkey path of D2 was taken *)
+event D2AcceptRotate(bitstring).            (* g+1 rotate after a confirmed rekey *)
+event D2AcceptAK(bitstring).                (* the AK of that rotate *)
+event FreshTrust(bitstring, bitstring).     (* mode, the entry before the record (the history up to at) *)
+event FreshAcceptAK(bitstring, bitstring).  (* mode, AK the fresh client accepted *)
+event AGrant(bitstring, bitstring).         (* mode, TK A delivered *)
+event BAccept(bitstring, bitstring).        (* mode, TK B accepted *)
+
+(* EXPECT: (AK0[]) => true *)                (* W1: past confidentiality holds (the KEM holds) *)
+(* EXPECT: (AK1[]) => true *)                (* W2: the AK of the g+1 rotation stays secret *)
+(* EXPECT: attacker(akd2(m_fix)) => true *)  (* F1: D2 writes envelopes only to genuine holders *)
+(* EXPECT: attacker(akd2(m_nofreeze)) => false *)  (* S1 sanity: without the freeze *)
+(* EXPECT: attacker(akd2(m_bindonly)) => false *)  (* S2 sanity: bind without PK-4 *)
+(* EXPECT: attacker(tka(m_fix)) => true *)   (* P1: A delivers the g+1 TK only to B *)
+(* EXPECT: attacker(tka(m_nocmp)) => false *)   (* S5 sanity: no comparison *)
+(* EXPECT: attacker(tka(m_genesis)) => false *) (* S6 sanity: genesis safety number *)
+query attacker(AK0); attacker(AK1); attacker(akd2(m_fix)); attacker(akd2(m_nofreeze));
+      attacker(akd2(m_bindonly)); attacker(tka(m_fix)); attacker(tka(m_nocmp)); attacker(tka(m_genesis)).
+
+(* EXPECT: event(D2Accept(m_fix, => true *)          (* F2 *)
+(* EXPECT: event(D2Accept(m_nofreeze, => false *)    (* S1 sanity *)
+(* EXPECT: event(D2Accept(m_bindonly, => false *)    (* S2 sanity *)
+(* EXPECT: event(D2AcceptRotate( => true *)          (* F3 *)
+(* EXPECT: event(D2AcceptAK( => true *)              (* F4 *)
+(* EXPECT: event(FreshTrust(m_fix, => true *)        (* B1 *)
+(* EXPECT: event(FreshTrust(m_noat, => false *)      (* S3 sanity *)
+(* EXPECT: event(FreshAcceptAK(m_fix, => true *)     (* B2 *)
+(* EXPECT: event(FreshAcceptAK(m_noat, => false *)   (* S3 sanity *)
+(* EXPECT: event(FreshAcceptAK(m_beyond, => false *) (* S4 sanity *)
+(* EXPECT: event(FreshAcceptAK(m_old, => false *)    (* L1 documented limit *)
+(* EXPECT: event(BAccept(m_fix, => true *)           (* P2 *)
+(* EXPECT: event(BAccept(m_nocmp, => false *)        (* S5 sanity *)
+(* EXPECT: event(BAccept(m_genesis, => false *)      (* S6 sanity *)
+query e: bitstring, ak: bitstring, m: bitstring, tk: bitstring;
+  event(D2Accept(m_fix, e)) ==> event(HonestEntry(e));
+  event(D2Accept(m_nofreeze, e)) ==> event(HonestEntry(e));
+  event(D2Accept(m_bindonly, e)) ==> event(HonestEntry(e));
+  event(D2AcceptRotate(e)) ==> event(HonestEntry(e));
+  event(D2AcceptAK(ak)) ==> event(CurrentAK(ak));
+  event(FreshTrust(m_fix, m)) ==> event(HonestEntry(m));
+  event(FreshTrust(m_noat, m)) ==> event(HonestEntry(m));
+  event(FreshAcceptAK(m_fix, ak)) ==> event(CurrentAK(ak));
+  event(FreshAcceptAK(m_noat, ak)) ==> event(CurrentAK(ak));
+  event(FreshAcceptAK(m_beyond, ak)) ==> event(CurrentAK(ak));
+  event(FreshAcceptAK(m_old, ak)) ==> event(CurrentAK(ak));
+  event(BAccept(m_fix, tk)) ==> event(AGrant(m_fix, tk));
+  event(BAccept(m_nocmp, tk)) ==> event(AGrant(m_nocmp, tk));
+  event(BAccept(m_genesis, tk)) ==> event(AGrant(m_genesis, tk)).
+
+(* reachability: the honest recovery completes on every path, so the properties are not vacuous *)
+(* EXPECT: not event(D2AcceptAK( => false *)
+(* EXPECT: not event(D2RekeyP(m_fix)) => false *)
+(* EXPECT: not event(FreshAcceptAK(m_fix, => false *)
+(* EXPECT: not event(BAccept(m_fix, => false *)
+query ak: bitstring, tk: bitstring;
+  event(D2AcceptAK(ak)); event(D2RekeyP(m_fix)); event(FreshAcceptAK(m_fix, ak)); event(BAccept(m_fix, tk)).
+
+(* ---------- owner: history up to the HWM, the break, steps 3 and 4 ---------- *)
+let Owner =
+  event CurrentAK(AK0);
+  event HonestEntry(gen0());
+  event HonestEntry(g0());
+  out(c, (gen0(), sign(skI0, gen0()), sign(skD1, gen0())));
+  out(c, (g0(), sign(skD1, g0())));
+  out(c, env_seal(epk(dkgen(sR, idR)), kR(), AK0));              (* AK0 to R (and to D2, P) at g0 *)
+  (* D1 and D2 installed the advisory at h0; now W-S: every generation-g signing key *)
+  out(c, (skD1, skD2, skI0, skgen(sP, idP), skgen(sR, idR), skIA0, skIB0));
+  (* step 3: P rekeyed with one assertion (two salts), fresh bind over its at *)
+  event HonestEntry(eP());
+  out(c, (eP(), sign(skgen(sP, idP), eP()), sign(skgen1(sP, idP), eP())));
+  (* step 3/4: a new g+1 recovery set R' with a bind written after the freeze; AK0 to it *)
+  event HonestEntry(eRn(m_fix));
+  event HonestEntry(eRn(m_noat));
+  out(c, (eRn(m_fix), eRn(m_noat)));
+  out(c, env_seal(epk(dkgen1(sRn, idRn)), kRn(), AK0)).
+
+(* ---------- D1: rekey (step 1), user confirmation (step 2), g+1 rotation ---------- *)
+let D1Rekey(cc: bitstring) =
+  new skN: skey; new dkN: dkey;
+  let kN = kid(spk(skN), epk(dkN)) in
+  let e1 = (l_log, acct, seq1, h0(), t_rekey, idD1, (spk(skN), epk(dkN)), nobind) in
+  event HonestEntry(e1);
+  out(c, (e1, sign(skD1, e1), sign(skN, e1)));
+  out(c, mac(kdf_conf(cc), (l_rconf, acct, H(e1))));              (* the user types cc into D2 *)
+  event CurrentAK(AK1);
+  let r = (l_log, acct, seq2, H(e1), t_rotate, kIn(), akc(AK1)) in
+  event HonestEntry(r);
+  out(c, (r, sign(skN, r), sign(skIn, r)));
+  out(c, sc_seal(skN, kN, epk(dkD2), kD2(), (op_ak, acct, H(r)), AK1)).
+
+(* ---------- D2: frozen at h0 ---------- *)
+let D2Deliver(mode: bitstring, e: bitstring, ekN: ekey, kN: bitstring) =
+  event D2Accept(mode, e);
+  out(c, env_seal(ekN, kN, akd2(mode))).                          (* e.g. its rotation's AK *)
+
+let D2Rotate(e: bitstring, spkN: pkey, ekN: ekey) =
+  let he = H(e) in
+  in(c, (r: bitstring, sgN: bitstring, sgI: bitstring, spkI: pkey, ekI: ekey));
+  let (=l_log, =acct, =seq2, =he, =t_rotate, kI: bitstring, akr: bitstring) = r in
+  if kI = kid(spkI, ekI) then
+  if verify(sgN, spkN, r) = true then                             (* the confirmed g+1 device *)
+  if verify(sgI, spkI, r) = true then                             (* the new identity *)
+  event D2AcceptRotate(r);
+  in(c, env: bitstring);
+  let ak = sc_open(dkD2, kD2(), spkN, ekN, (op_ak, acct, H(r)), env) in
+  if akc(ak) = akr then
+  event D2AcceptAK(ak).
+
+let D2(mode: bitstring, cc: bitstring) =
+  in(c, (e: bitstring, sid: bitstring, sOld: bitstring, sNew: bitstring, cm: bitstring));
+  let (=l_log, =acct, =seq1, =h0(), typ: bitstring, aid: bitstring, (spkN: pkey, ekN: ekey), b: bitstring) = e in
+  if typ = t_rekey || typ = t_add then
+  if sid = idD1 || sid = idD2 || sid = idP || sid = idR then      (* active at the HWM *)
+  if typ = t_add || sid = aid then                                (* AL-15: the old record signs a rekey *)
+  if verify(sOld, hwm_spk(sid), e) = true then                    (* generation g: forgeable *)
+  if verify(sNew, spkN, e) = true then                            (* the new bundle signs *)
+  let kN = kid(spkN, ekN) in
+  if mode = m_nofreeze then D2Deliver(mode, e, ekN, kN)
+  else if typ = t_rekey && aid = idP then
+    (* step 3: one assertion on D2 *)
+    ( if b = bindPn(h0()) then                                    (* AB-2 over the entry's at *)
+      if mode = m_bindonly || kN = kPn() then                     (* PK-4 on the g+1 bundle *)
+      event D2RekeyP(mode);
+      D2Deliver(mode, e, ekN, kN) )
+  else
+    (* step 2: the user confirmed this entry on both devices *)
+    ( if cm = mac(kdf_conf(cc), (l_rconf, acct, H(e))) then
+      ( D2Deliver(mode, e, ekN, kN)
+      | (if mode = m_fix && typ = t_rekey then D2Rotate(e, spkN, ekN)) ) ).
+
+(* ---------- fresh client with codes only (step 4) ---------- *)
+let Fresh(mode: bitstring) =
+  in(c, (gen: bitstring, m: bitstring, e: bitstring));
+  let (=l_log, =acct, =seq0, =t_genesis, gk: bitstring, a1: bitstring, akc0: bitstring) = gen in
+  let hgen = H(gen) in
+  let (=l_log, =acct, =seqA, =hgen, typ: bitstring, x: bitstring, y: bitstring) = m in
+  let hm = H(m) in
+  if mode = m_old then
+    (* L1: only the pre-freeze set R, whose bind sits at the genesis; the client follows the
+       history after it (a rotate e after m) *)
+    ( let (k2: bitstring, k3: bitstring, k4: bitstring) = x in
+      let (b3: bitstring, b4: bitstring) = y in
+      if k4 = kR() then                                                       (* PK-4 *)
+      if b4 = mac(kdf_bind(sR, idR), (l_bind, acct, hgen, idR, kind_rc, (seq0, hgen))) then   (* AB-2 *)
+      let (=l_log, =acct, =seq1, =hm, =t_rotate, x2: bitstring, akr: bitstring) = e in
+      in(c, env: bitstring);
+      let ak = env_open(dkgen(sR, idR), kR(), env) in
+      if akc(ak) = akr then
+      event FreshAcceptAK(mode, ak) )
+  else
+    ( let (=l_log, =acct, =seq1, =hm, =t_add, (=idRn, kRec: bitstring), bRec: bitstring) = e in
+      if kRec = kRn() then                                                    (* PK-4 *)
+      if bRec = bindRn(mode, hgen, hm) then                                   (* AB-2 *)
+      event FreshTrust(mode, m);
+      if mode = m_beyond then
+        ( (* S4: it also follows an entry after the record *)
+          in(c, (r2: bitstring, env: bitstring));
+          let (=l_log, =acct, =seq2, =H(e), =t_rotate, x2: bitstring, akr: bitstring) = r2 in
+          let ak = env_open(dkgen1(sRn, idRn), kRn(), env) in
+          if akc(ak) = akr then
+          event FreshAcceptAK(mode, ak) )
+      else
+        ( (* the AK of the epoch at the record: the latest ak_commit up to at *)
+          in(c, env: bitstring);
+          let ak = env_open(dkgen1(sRn, idRn), kRn(), env) in
+          if akc(ak) = pick(typ, y, akc0) then
+          event FreshAcceptAK(mode, ak) ) ).
+
+(* ---------- peers (step 5, CM-10, CM-18) ---------- *)
+(* m_fix: the users compare the identity numbers out of band; A and B each show their number and
+   read the other's (outputs in parallel: the comparison is one meeting, neither side waits for the
+   other to finish). m_genesis: they compare the regular safety number instead, which both compute
+   from the genesis kids of their validated state (ID-1: these never change), so the other side
+   always shows the same value. m_nocmp: no comparison. *)
+let AGrantTK(mode: bitstring, ekB: ekey, kB: bitstring) =
+  event AGrant(mode, tka(mode));
+  out(c, sc_seal(skIA1, kIA1(), ekB, kB, (op_tk, vault, mode), tka(mode))).
+
+let Admin(mode: bitstring) =
+  in(c, (spkB: pkey, ekB: ekey));                     (* B's current identity as B's log shows it *)
+  let kB = kid(spkB, ekB) in
+  let nA = num(mode, kIA1(), kB) in
+  if mode = m_fix then
+    ( out(oobAB, nA)
+    | in(oobBA, nB: bitstring); if nA = nB then AGrantTK(mode, ekB, kB) )
+  else if mode = m_genesis then
+    ( if nA = H((l_safety, kIA0(), kIB0())) then AGrantTK(mode, ekB, kB) )
+  else AGrantTK(mode, ekB, kB).
+
+let BAcceptTK(mode: bitstring, spkA: pkey, ekA: ekey, kA: bitstring) =
+  in(c, env: bitstring);
+  let tk = sc_open(dkIB1, kIB1(), spkA, ekA, (op_tk, vault, mode), env) in
+  event BAccept(mode, tk).
+
+let Member(mode: bitstring) =
+  in(c, (spkA: pkey, ekA: ekey));                     (* A's current identity as A's log shows it *)
+  let kA = kid(spkA, ekA) in
+  let nB = num(mode, kA, kIB1()) in
+  if mode = m_fix then
+    ( out(oobBA, nB)
+    | in(oobAB, nA: bitstring); if nA = nB then BAcceptTK(mode, spkA, ekA, kA) )
+  else if mode = m_genesis then
+    ( if nB = H((l_safety, kIA0(), kIB0())) then BAcceptTK(mode, spkA, ekA, kA) )
+  else BAcceptTK(mode, spkA, ekA, kA).
+
+process
+  out(c, ((spk(skD1), epk(dkD1)), (spk(skD2), epk(dkD2)), (spk(skI0), epk(dkI0)), (spk(skIn), epk(dkIn)),
+          (spk(skgen(sP, idP)), epk(dkgen(sP, idP))), (spk(skgen1(sP, idP)), epk(dkgen1(sP, idP))),
+          (spk(skgen(sR, idR)), epk(dkgen(sR, idR))), (spk(skgen1(sRn, idRn)), epk(dkgen1(sRn, idRn)))));
+  out(c, ((spk(skIA0), epk(dkIA0)), (spk(skIB0), epk(dkIB0)), (spk(skIA1), epk(dkIA1)), (spk(skIB1), epk(dkIB1))));
+  ( Owner
+  | (! new cc: bitstring; (D1Rekey(cc) | (! D2(m_fix, cc)) | (! D2(m_bindonly, cc))))
+  | (! new cc: bitstring; D2(m_nofreeze, cc))
+  | (! Fresh(m_fix)) | (! Fresh(m_noat)) | (! Fresh(m_beyond)) | (! Fresh(m_old))
+  | (! Admin(m_fix)) | (! Member(m_fix))
+  | (! Admin(m_nocmp)) | (! Member(m_nocmp))
+  | (! Admin(m_genesis)) | (! Member(m_genesis)) )

@@ -40,7 +40,7 @@ func (c craft) envelope(t *testing.T) []byte {
 		pt = mustCBOR(t, scPlain{Payload: c.payload, Sig: sw})
 	}
 	g, ig := orGeneration(c.gen), orGeneration(c.infoGen)
-	enc, ct := hpkeSeal(c.to.kem, scHPKEInfo(ig, c.ctx, c.sender[:], c.recipient[:]), scHPKEAAD(c.ctx), pt)
+	enc, ct := hpkeSeal(gen1, c.to.kem, scHPKEInfo(otherSuite(ig), c.ctx, c.sender[:], c.recipient[:]), scHPKEAAD(c.ctx), pt)
 	return mustCBOR(t, envelopeWire{G: uint64(g), Sender: c.sender[:], Recipient: c.recipient[:], Ctx: c.ctx,
 		Enc: enc, Ct: ct})
 }
@@ -141,11 +141,11 @@ func TestSCOpenRejects(t *testing.T) {
 	// b with a bundle of another generation (only reachable in tests while one generation exists).
 	b2 := *b
 	bb := *b.bundle
-	bb.g = 2
+	bb.s = otherSuite(2)
 	b2.bundle = &bb
 	b0 := *b
 	bb0 := *b.bundle
-	bb0.g = 0
+	bb0.s = otherSuite(0)
 	b0.bundle = &bb0
 	big := make([]byte, MaxSCPayload+1)
 	bigPH := Hash(big)

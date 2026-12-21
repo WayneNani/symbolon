@@ -116,8 +116,11 @@ type Transport interface {
 	// FetchRecovery returns the recovery material of the account with the given handle (public, rate limited).
 	FetchRecovery(ctx context.Context, handle string) (RecoveryMaterial, error)
 
+	// OpenPairingWindow opens the own account's pairing window for 10 minutes (05 PR-11): an existing device calls it
+	// when the user starts adding a device, before the new device uploads its request.
+	OpenPairingWindow(ctx context.Context) error
 	// CreatePairing stores a pairing request {u, mac} under pid for the account (public; 05 §3 step 2) and returns
-	// the poll token.
+	// the poll token. Without an open pairing window of the account the server refuses it (ErrForbidden, PR-11).
 	CreatePairing(ctx context.Context, pid, account ID, request []byte) ([]byte, error)
 	// GetPairingRequest returns an open pairing request of the own account.
 	GetPairingRequest(ctx context.Context, pid ID) ([]byte, error)

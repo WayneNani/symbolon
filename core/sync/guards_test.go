@@ -787,6 +787,7 @@ func TestGrantAnchoredPins(t *testing.T) {
 	da := acct(d)
 	n, err := account.StartPairing(da, opts("d2"))
 	ok(t, err)
+	ok(t, d.e.OpenPairingWindow(w.ctx))
 	tr := w.srv.Session(da)
 	poll, err := sync.StartPairing(w.ctx, tr, n, da)
 	ok(t, err)
@@ -1001,6 +1002,67 @@ func TestAlternativeAnchorOwnEntry(t *testing.T) {
 	want(t, err, logs.ErrAnchorPending)
 }
 
+// staleAfterSelfDemotion builds the scenario of review finding S2 (2026-12-21): bob, an admin, writes a head, rotates
+// his account and then demotes himself to read (his own entry, which does not anchor). Alice's sync waits for the
+// anchor of bob's superseded head.
+func staleAfterSelfDemotion(t *testing.T) (*world, *dev, *dev, *sharedVault) {
+	w := newWorld(t)
+	a, b := w.create("alice"), w.create("bob")
+	v := share(t, a, b)
+	v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: b.d.Log().Account(), Role: logs.RoleAdmin})
+	w.srv.SetRole(v.id, b.d.Log().Account(), "admin")
+	b.writeIn(v.id, logs.NewID(), login("by bob, epoch 0 identity"))
+	ok(t, b.e.SyncVaultLog(w.ctx, b.vault))
+	out, err := b.d.Rotate(logs.ReasonScheduled, b.e.VaultLog(b.vault))
+	ok(t, err)
+	ok(t, b.e.Publish(w.ctx, out))
+	_, err = b.e.LoadKeyring(w.ctx, b.d)
+	ok(t, err)
+	ok(t, b.e.SyncVaultLog(w.ctx, v.id))
+	v.appendTo(t, b, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: b.d.Log().Account(), Role: logs.RoleRead})
+	_, err = a.e.SyncVault(w.ctx, v.id)
+	want(t, err, logs.ErrAnchorPending)
+	return w, a, b, v
+}
+
+// TestRule_HD3_AlternativeAnchorNeedsRemoval (OI-26, 04 HD-3): after the author gave up write itself, a later entry by
+// another principal anchors the author's superseded head only if it takes write from the author again or releases
+// it (AN-4). An unrelated entry (an empty anchor) and a change that leaves the author without write as before (a
+// revoke of the reader, a grant of write) do not. Regression of review finding S2 (2026-12-21).
+func TestRule_HD3_AlternativeAnchorNeedsRemoval(t *testing.T) {
+	t.Run("removal", func(t *testing.T) {
+		w, a, b, v := staleAfterSelfDemotion(t)
+		bob := b.d.Log().Account()
+		v.appendTo(t, a, logs.TypeAnchor, logs.AnchorBody{})
+		_, err := a.e.SyncVault(w.ctx, v.id)
+		want(t, err, logs.ErrAnchorPending)
+		v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: bob, Role: logs.RoleWrite})
+		_, err = a.e.SyncVault(w.ctx, v.id)
+		want(t, err, logs.ErrAnchorPending)
+		v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: bob, Role: logs.RoleRead})
+		revs, err := a.e.SyncVault(w.ctx, v.id)
+		ok(t, err)
+		if len(revs) != 1 {
+			t.Fatalf("revisions %d", len(revs))
+		}
+	})
+	t.Run("revoke of a reader", func(t *testing.T) {
+		w, a, b, v := staleAfterSelfDemotion(t)
+		v.appendTo(t, a, logs.TypeRevoke, logs.RevokeBody{Principal: b.d.Log().Account()})
+		_, err := a.e.SyncVault(w.ctx, v.id)
+		want(t, err, logs.ErrAnchorPending)
+	})
+	t.Run("release", func(t *testing.T) {
+		w, a, b, v := staleAfterSelfDemotion(t)
+		v.appendTo(t, a, logs.TypeAnchor, logs.AnchorBody{Release: []logs.ID{b.d.Log().Account()}})
+		revs, err := a.e.SyncVault(w.ctx, v.id)
+		ok(t, err)
+		if len(revs) != 1 {
+			t.Fatalf("revisions %d", len(revs))
+		}
+	})
+}
+
 // TestGossipAllHeads: every head of a gossip record is compared, not only the first.
 func TestGossipAllHeads(t *testing.T) {
 	w := newWorld(t)
@@ -1058,4 +1120,82 @@ func TestPinOrgKept(t *testing.T) {
 	if after, _ := b.e.OrgPin(f.org.Org); after != before {
 		t.Fatalf("pin changed: %+v, had %+v", after, before)
 	}
+}
+
+// TestRule_UC2_EngineRefusesWrites (07 UC-2, 03 FR-4; review note H1 of 2026-12-21): the engine itself refuses
+// writes of an unconfirmed device (logs.ErrUnconfirmed) and of a device whose account log forked (logs.ErrFork), not
+// only the frontends: heads, vault-log entries, grants, new orgs. A replica that is not a device writes no head and
+// appends no vault-log entry (ErrInvalid).
+func TestRule_UC2_EngineRefusesWrites(t *testing.T) {
+	w := newWorld(t)
+	a, b := w.create("alice"), w.create("bob")
+	v := share(t, a, b)
+	u := unlock(t, a)
+	ok(t, u.e.LoadIdentity(w.ctx, u.d))
+	_, err := u.e.SyncVault(w.ctx, a.vault)
+	ok(t, err)
+	step, err := u.e.NextHead(a.vault, u.d.Identity(), nil)
+	ok(t, err)
+	_, err = u.e.WriteHead(w.ctx, a.vault, step, nil)
+	want(t, err, logs.ErrUnconfirmed)
+	en := vaultEntry(t, v.id, v.last(), a, logs.TypeAnchor, logs.AnchorBody{})
+	want(t, u.e.AppendVault(w.ctx, v.id, []*logs.Entry{en}), logs.ErrUnconfirmed)
+	want(t, u.e.Grant(w.ctx, u.d, v.id, []sync.Share{{Account: b.d.Log().Account(), Role: logs.RoleRead}}),
+		logs.ErrUnconfirmed)
+	_, err = u.e.CreateOrg(w.ctx, u.d)
+	want(t, err, logs.ErrUnconfirmed)
+
+	// A forked device (FR-4).
+	y := a.pair("phone")
+	offline, err := y.d.AddCredential([]byte("y"), "y") // acknowledged, then withheld
+	ok(t, err)
+	ok(t, y.d.Acknowledge(offline.Account[0].Ref()))
+	out, err := a.d.AddCredential([]byte("x"), "x")
+	ok(t, err)
+	ok(t, a.e.Publish(w.ctx, out))
+	_, err = y.e.SyncAccount(w.ctx)
+	want(t, err, sync.ErrFork, logs.ErrFork)
+	if !y.d.Forked() {
+		t.Fatal("not forked")
+	}
+	_, err = y.e.WriteHead(w.ctx, a.vault, step, nil)
+	want(t, err, logs.ErrFork)
+	_, err = y.e.CreateOrg(w.ctx, y.d)
+	want(t, err, logs.ErrFork)
+
+	// A verifier's replica.
+	acct := a.d.Log().Account()
+	r, err := sync.Open(sync.Config{Transport: w.srv.Session(acct), Store: sync.NewMemStore(), StateKey: kek,
+		Account: sync.NewLogReplica(acct), Holder: logs.NewID(), Server: origin, Now: func() uint64 { return 1 }})
+	ok(t, err)
+	_, err = r.WriteHead(w.ctx, a.vault, &items.Step{}, nil)
+	want(t, err, sync.ErrInvalid)
+	want(t, r.AppendVault(w.ctx, v.id, []*logs.Entry{en}), sync.ErrInvalid)
+}
+
+// A device that has not adopted the current AK (05 §6 step 7) writes nothing: its identity is superseded, and
+// CreateVault and RotateVault refuse before anything is signed (account.ErrAKOutdated, not a log rejection).
+func TestAKOutdatedWritesNoKeyring(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	_, out, err := x.d.AddRecoveryCodes()
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	z := x.pair("phone")
+	var rc logs.ID
+	for _, au := range x.d.Log().Authorities() {
+		if au.Kind == logs.AuthorityRecovery {
+			rc = au.ID
+		}
+	}
+	out, err = x.d.RemoveAndRotate(logs.ReasonRemoval, x.e.VaultLog(x.vault), rc)
+	ok(t, err)
+	ok(t, x.e.Publish(w.ctx, out))
+	z.withFaults(failOn("GetEnvelopes"))
+	_, err = z.e.SyncAccount(w.ctx)
+	want(t, err, errBoom)
+	z.withFaults(func(string, logs.ID) error { return nil })
+	_, err = z.e.CreateVault(w.ctx, z.d, logs.VaultShared, nil)
+	want(t, err, account.ErrAKOutdated)
+	want(t, z.e.RotateVault(w.ctx, z.d, x.vault), account.ErrAKOutdated)
 }

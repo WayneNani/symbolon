@@ -124,7 +124,9 @@ func HKDFExpand(prk Secret, info []byte, length int) (Secret, error) {
 	if length > maxHKDF {
 		return nil, ErrLength
 	}
-	return must(hkdf.Expand(sha256.New, prk, string(info), length)), nil
+	var okm Secret
+	Erase(func() { okm = must(hkdf.Expand(sha256.New, prk, string(info), length)) })
+	return okm, nil
 }
 
 // EncThenMACOpen checks tag = HMAC-SHA-256(macKey, iv ‖ ct) in constant time and then decrypts AES-256-CBC with

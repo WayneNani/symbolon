@@ -336,9 +336,12 @@ func (e *Engine) NextHead(vault ID, identity *crypto.AuthorityKeys, changes []*i
 
 // WriteHead uploads the sealed revisions and the head record of step (SY-3: a lost race for the head position is
 // ErrConflict; sync, rebase and write rev + 1 again) and then syncs the vault, which accepts the own head like any
-// other. The blobs of a lost race stay at the server unreferenced and block nothing (04 SY-6, 05 RB-9).
+// other. An unconfirmed or forked device writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork). The blobs of a lost race stay at the server unreferenced and block nothing (04 SY-6, 05 RB-9).
 func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, sealed []*items.Sealed) ([]*items.Revision,
 	error) {
+	if err := e.mayWrite(); err != nil {
+		return nil, err
+	}
 	sh, err := items.DecodeSignedHead(step.Head)
 	if err != nil {
 		return nil, ErrInvalid
@@ -372,8 +375,12 @@ func (e *Engine) AppendAccount(ctx context.Context, entries []*logs.Entry) ([]No
 // vault log (not its heads). Before anything is uploaded the entries are validated on a scratch copy of the served
 // log (LV, VL-1…VL-7, SR-2…SR-5), which must hold the high-water mark: an entry that the vault-log rules reject is
 // never uploaded, so no caller can make the log unusable for every member (FR-6). A log that waits for an anchor
-// (AN-1) is validated up to it; the entries may be that anchor.
+// (AN-1) is validated up to it; the entries may be that anchor. An unconfirmed or forked device appends nothing
+// (07 UC-2, 03 FR-4).
 func (e *Engine) AppendVault(ctx context.Context, vault ID, entries []*logs.Entry) error {
+	if err := e.mayWrite(); err != nil {
+		return err
+	}
 	for _, en := range entries {
 		if en.Log != vaultLog(vault) {
 			return ErrInvalid

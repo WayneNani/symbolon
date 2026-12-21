@@ -148,6 +148,10 @@ type memNet struct {
 	logTamper func([][]byte) [][]byte
 	onGossip  func() error
 	notReady  bool
+	// noWindow: no device of the account has "add device" open. Otherwise the account's pairing window is opened
+	// right before the new device's request (05 PR-11), as the other device's "add device" does; the window rule
+	// itself is the memserver's and the harness's (TestRule_PR11_PairingWindow).
+	noWindow bool
 	// relayTamper rewrites the proposals the relay lists (a lying server, 13 QR-8).
 	relayTamper func([]sync.RelayedProposal) []sync.RelayedProposal
 	// relayErr and inviteErr fail the relay listing and the invitation listing.
@@ -194,6 +198,11 @@ type memAnon struct {
 func (a *memAnon) CreatePairing(ctx context.Context, pid, acct logs.ID, req []byte) ([]byte, error) {
 	if err := (&memConn{n: a.n}).hit(); err != nil {
 		return nil, err
+	}
+	if !a.n.noWindow {
+		if err := a.n.w.srv.Session(acct).OpenPairingWindow(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return a.Session.CreatePairing(ctx, pid, acct, req)
 }

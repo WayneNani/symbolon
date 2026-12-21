@@ -14,7 +14,7 @@ const t0 = 1700000000
 
 func opts() account.Options {
 	return account.Options{Platform: bytes.Repeat([]byte{7}, 32), Storage: logs.StorageHardware, Name: "x",
-		Now: func() uint64 { return t0 }}
+		Now: func() uint64 { return t0 }, Generation: testGeneration}
 }
 
 // party is an account with one device.

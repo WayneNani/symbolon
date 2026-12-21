@@ -280,6 +280,8 @@ transports are not supported (OI-231).
 
 ```
 New device N                                             Existing device E (unlocked, user present)
+                                                          0  user starts "add device"; E opens the account's
+                                                             pairing window (PR-11)   ──server──►
  1  user enters server and account handle; N resolves the account id via the server
     authority id a = random(16), seed = random(160), bundle B_N
     p   = code (A10, 01 §10)
@@ -349,6 +351,23 @@ New device N                                             Existing device E (unlo
   only if the app names the authority id it showed; nothing is fetched again in between, so the server cannot swap
   in another device. A lock, a decline, a mismatch or a new code discards the request (`sync.Engine.ReceivePairing`,
   `CompletePairing`; `vaultapp.Mobile`).
+- PR-11 (pairing window, OI-39): the server accepts a pairing request (`CreatePairing`, step 2) for an account only
+  while the account's pairing window is open. A device of the account opens it through its session
+  (`OpenPairingWindow`, privilege `account.write`) when the user starts "add device" (step 0): CLI
+  `symbolon pair --accept`, the apps' "Gerät hinzufügen". The window lasts 10 minutes and takes at most 8 requests;
+  opening it again renews it and starts the count from zero (requests of the earlier window no longer count). A
+  completed pairing closes it, as do disabling and deleting the account. Without an open window `CreatePairing`
+  answers `PermissionDenied` and N reports `sync.ErrNoPairingWindow` ("start add device on a device of the account
+  first"). Purpose: anyone who knows an account id could otherwise keep the account's 8 pairing places occupied
+  from many addresses (a botnet beats the per-address limits) and so block every pairing. Access control only: the
+  window grants nothing, PR-1…PR-6 stay the security argument, and a malicious server can ignore it (it can refuse
+  pairings anyway). Flows without an existing device are unaffected: recovery (§4), joining with a passkey or
+  security key (§2.1, 07 KS) and machine requests (§10) never use `CreatePairing`. Residual: during an open
+  window an attacker who probes all the time can still use up its 8 requests; the user then starts "add device"
+  again, which opens a fresh window. Rejected alternatives: proof of work on `CreatePairing` (costs weak phones
+  more than a botnet, needs tuning, and only slows a determined attacker) and opening the window per pid after E
+  typed the code (E would have to type the code before N uploads U, which reverses PR-5 and gives whoever sees the
+  code a race against N). Machine requests (`CreateMachineRequest`, 8 open per account) are a follow-up (OI-301).
 
 ### 3.1 Head confirmation of a device that joined without pairing (formal finding F1)
 
@@ -1126,13 +1145,29 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
 
 - SV-1 (session key): for every session the client generates a fresh session key (01 §6.1). Its private part never
   leaves the device and is discarded with the session.
-- SV-2 (authority sign-in): the server returns a random 32-byte `challenge` for (account, authority), valid for at
-  most 5 minutes and usable once, without revealing whether the authority exists. The authority signs
+- SV-2 (authority sign-in): the server returns a 32-byte `challenge` for (account, authority), valid for at most 5
+  minutes and usable once, without revealing whether the authority exists (stateless, SV-2a). The authority signs
   `Sign(authority, "server-signin", SignIn)`; the server verifies it with the bundle registered for that authority
   (`RegisterAuthority`) and binds the session to `session_key`. A recovery or passkey authority signing in for a new
   device certifies that device's session key (§4 step 7).
-- SV-3 (WebAuthn login): the WebAuthn challenge is `H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` with a random
-  32-byte server nonce, so the assertion (the deployment's RP ID, 02 RI-5; user verification required) certifies the
+- SV-2a (stateless challenges, OI-39): the begin requests of SV-2, SV-3 and SV-9 are public, so the server stores
+  nothing for them. `challenge_id` is a token `v (1) ‖ key id (8) ‖ issued (8, Unix seconds) ‖ nonce (16, random) ‖
+  account (16) ‖ subject (16) [‖ session_key (32)] ‖ tag (32)` with
+  `tag = MAC(K, "server-challenge", kind ‖ 0x00 ‖ everything before the tag)` (01 §2), `kind` one of `authority`,
+  `machine`, `webauthn-login`, `subject` the authority or machine id (zero for WebAuthn), `session_key` only for
+  WebAuthn. The tag is the `challenge` of SV-2 and SV-9 and the `nonce` of SV-3. A finish request is accepted only if
+  the token's tag verifies under a current server key with the expected kind, `issued` lies at most 30 s ahead of
+  the server's clock and less than 5 minutes behind it, and the signature or assertion verifies; only then the server
+  records the tag (`app.used_challenges`, kept until the token expires) and refuses it on every later use. A failed
+  attempt does not use a challenge up. K: 32 random bytes made by the server, in `app.challenge_keys`; the first
+  begin a day after the newest key adds a new one, a key is removed a day and 10 minutes after it was made (so every
+  token lives out its 5 minutes), every instance reads the keys at least once a minute (docs/betrieb.md). Purpose:
+  nobody can occupy an account's sign-in places from many addresses (formerly 32 stored open challenges per
+  account). Access control only (02 §13): whoever has K can mint challenges, but still needs the authority's
+  signature or the passkey's assertion. Challenges of signed-in sessions (WebAuthn registration, account deletion)
+  stay stored, at most 32 per account.
+- SV-3 (WebAuthn login): the WebAuthn challenge is `H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` with the
+  32-byte nonce of SV-2a, so the assertion (the deployment's RP ID, 02 RI-5; user verification required) certifies the
   session key. The server returns the nonce with the options (`BeginWebAuthnLoginResponse.nonce`), so that a client can
   recompute the challenge and refuse one that does not bind its own session key (SK-7). Clients remove PRF results
   from `clientExtensionResults` before sending; the server refuses responses that carry any.

@@ -326,6 +326,9 @@ func TestTransport(t *testing.T) {
 	// Pairing (public creation and pickup) and confirmation.
 	anon := c.Anonymous()
 	pid := logs.NewID()
+	_, err = anon.CreatePairing(ctx, pid, a.id, []byte("U"))
+	is(t, "pairing without a window (05 PR-11)", err, sync.ErrForbidden)
+	ok(t, s.OpenPairingWindow(ctx))
 	poll, err := anon.CreatePairing(ctx, pid, a.id, []byte("U"))
 	ok(t, err)
 	_, err = anon.CreatePairing(ctx, pid, a.id, []byte("U"))
@@ -825,4 +828,45 @@ func TestReadErrors(t *testing.T) {
 	bad.Seq, bad.Prev = 2, &logs.Hash{1}
 	bad = bad.Sign(a.keys)
 	is(t, "add-authority with a foreign body", s.AppendLog(ctx, accountLog(a.id), appendOf(bad)), sync.ErrInvalid)
+}
+
+// sessionKeys returns the public session keys of the fake's sessions.
+func (f *fake) sessionKeys() [][]byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out [][]byte
+	for _, s := range f.sessions {
+		out = append(out, s.key.Bytes())
+	}
+	return out
+}
+
+// TestRule_SV1_FreshSessionKey: every session gets a fresh session key, a renewal included; signing out discards it,
+// so the session signs no further request.
+func TestRule_SV1_FreshSessionKey(t *testing.T) {
+	f := newFake(t)
+	c := f.client()
+	a := create(t, f, c, "alice")
+	first := f.sessionKeys()
+	if len(first) != 1 {
+		t.Fatalf("%d sessions", len(first))
+	}
+	f.expire()
+	_, err := a.s.GetLog(ctx, accountLog(a.id), 0)
+	ok(t, err)
+	second := f.sessionKeys()
+	if len(second) != 1 || bytes.Equal(first[0], second[0]) {
+		t.Fatal("the renewed session reuses the session key")
+	}
+	b := create(t, f, c, "bob")
+	if keys := f.sessionKeys(); len(keys) != 2 || bytes.Equal(keys[0], keys[1]) {
+		t.Fatal("two sessions share a key")
+	}
+	ok(t, b.s.SignOut(ctx))
+	f.expire() // even if the server ended alice's session: bob's session has no key and no signer left
+	_, err = b.s.GetLog(ctx, accountLog(b.id), 0)
+	is(t, "signed out", err, client.ErrUnauthenticated)
+	if len(f.sessionKeys()) != 0 {
+		t.Fatal("a signed-out session signed in again")
+	}
 }

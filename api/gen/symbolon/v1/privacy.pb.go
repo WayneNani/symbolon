@@ -719,7 +719,7 @@ const file_symbolon_v1_privacy_proto_rawDesc = "" +
 	"\x14DeleteAccountRequest\x12*\n" +
 	"\fchallenge_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vchallengeId\x12(\n" +
 	"\tsignature\x18\x02 \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80 R\tsignature\"\x17\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\tsignature\"\x17\n" +
 	"\x15DeleteAccountResponse\"\x1a\n" +
 	"\x18ExportAccountDataRequest\"7\n" +
 	"\x19ExportAccountDataResponse\x12\x1a\n" +

@@ -199,6 +199,43 @@ func TestMobilePairing(t *testing.T) {
 	wantCode(t, m.DeclinePairing(), CodeLocked)
 }
 
+// TestMobilePairingWindow (05 PR-11): while no device of the account has "add device" open the server refuses the new
+// device's request (CodeNoPairingWindow, nothing kept on the new device); ExpectPairing opens the window, a completed
+// pairing closes it; a locked or offline app opens none.
+func TestMobilePairingWindow(t *testing.T) {
+	w, x := paired(t)
+	m := NewMobile(x.app)
+	w.net.noWindow = true
+	req := PairingRequest{Server: origin, Handle: handle, DeviceName: "tablet"}
+	y := w.desk()
+	_, err := y.b.StartPairing(req)
+	wantCode(t, err, CodeNoPairingWindow)
+	if len(y.store.secrets) != 0 {
+		t.Fatal("a refused start left a platform secret")
+	}
+	must(t, m.ExpectPairing())
+	c, err := y.b.StartPairing(req)
+	must(t, err)
+	v, err := m.ReceivePairing(c.Code)
+	must(t, err)
+	must(t, m.ApprovePairing(v.AuthorityID))
+	must(t, y.b.AwaitPairing())
+	z := w.desk()
+	_, err = z.b.StartPairing(req)
+	wantCode(t, err, CodeNoPairingWindow) // the completed pairing closed the window
+	_, _ = with(x.app, func(s *session) (struct{}, error) {
+		s.local = errInjected
+		return struct{}{}, nil
+	})
+	wantCode(t, m.ExpectPairing(), CodeUnavailable)
+	_, _ = with(x.app, func(s *session) (struct{}, error) {
+		s.local = nil
+		return struct{}{}, nil
+	})
+	x.app.Lock()
+	wantCode(t, m.ExpectPairing(), CodeLocked)
+}
+
 // TestMobilePairingRefusals: an unconfirmed or offline device approves nothing, and a failed completion is reported.
 func TestMobilePairingRefusals(t *testing.T) {
 	w, x := paired(t)

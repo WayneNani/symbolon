@@ -21,10 +21,12 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/eso"
 )
 
 func main() {
+	agentsock.HardenOrWarn(os.Stderr, "symbolon-eso") // 09 SA-21: the machine's keys and the served secrets
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := eso.Main(ctx, os.Args[1:], eso.Env{Getenv: os.Getenv, Stdin: os.Stdin, Stdout: os.Stdout,
 		Stderr: os.Stderr, Now: time.Now, Dial: dial})

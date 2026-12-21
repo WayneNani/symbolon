@@ -140,11 +140,11 @@ func TestCAEADCommitsToKey(t *testing.T) {
 	k1 := bytes.Repeat([]byte{1}, KeySize)
 	k2 := bytes.Repeat([]byte{2}, KeySize)
 	nonce := bytes.Repeat([]byte{3}, NonceSize)
-	s1, err := caeadSealNonce(k1, "authority-name", nil, []byte("pt"), nonce)
+	s1, err := caeadSealNonce(gen1, k1, "authority-name", nil, []byte("pt"), nonce)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2, err := caeadSealNonce(k2, "authority-name", nil, []byte("pt"), nonce)
+	s2, err := caeadSealNonce(gen1, k2, "authority-name", nil, []byte("pt"), nonce)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,11 +160,11 @@ func TestCAEADCommitsToKey(t *testing.T) {
 func TestCAEADSealNonceDeterministic(t *testing.T) {
 	key := bytes.Repeat([]byte{1}, KeySize)
 	nonce := bytes.Repeat([]byte{3}, NonceSize)
-	a, err := caeadSealNonce(key, "authority-name", []byte{0xa0}, []byte("pt"), nonce)
+	a, err := caeadSealNonce(gen1, key, "authority-name", []byte{0xa0}, []byte("pt"), nonce)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := caeadSealNonce(key, "authority-name", []byte{0xa0}, []byte("pt"), nonce)
+	b, err := caeadSealNonce(gen1, key, "authority-name", []byte{0xa0}, []byte("pt"), nonce)
 	if err != nil {
 		t.Fatal(err)
 	}

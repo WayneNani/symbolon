@@ -575,7 +575,7 @@ func TestConfirmation(t *testing.T) {
 	_, err = s.Finish(r, w.served())
 	is(t, err, logs.ErrRollback)
 	// Sender is the passkey, not a device authority.
-	pkKeys := must(crypto.DeriveAuthorityKeys(prf(1), pk[:]))
+	pkKeys := deriveKeys(prf(1), pk[:])
 	r = *resp
 	r.Envelope = must(crypto.SCSeal(pkKeys, u.keys.Bundle(), ctx, mustCBOR(confirmPayload{Head: r.Head})))
 	remac(&r, pkKeys.Kid())

@@ -73,6 +73,10 @@ type LogID struct {
 	ID   ID   `cbor:"id"`
 }
 
+// SameCommit compares two key commitments (ak_commit, tk_commit) in constant time (docs/engineering.md: commitments
+// are compared with crypto/subtle).
+func SameCommit(a, b Hash) bool { return crypto.EqualMAC(a[:], b[:]) == nil }
+
 // AKCommit returns ak_commit_e = H(LABEL("ak-commit") ‖ account ‖ u64be(e) ‖ AK_e) (AK-2).
 func AKCommit(account ID, epoch uint64, ak crypto.Secret) Hash {
 	return crypto.Hash(crypto.Label("ak-commit"), account[:], binary.BigEndian.AppendUint64(nil, epoch), ak)

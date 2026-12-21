@@ -26,7 +26,7 @@ func Start(newCmd NewCmd) (*exec.Cmd, bool, error) {
 		GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
 		Pdeathsig:   syscall.SIGKILL,
 	}
-	err := cmd.Start()
+	err := startDumpable(cmd)
 	if err == nil {
 		return cmd, true, nil
 	}
@@ -39,6 +39,32 @@ func Start(newCmd NewCmd) (*exec.Cmd, bool, error) {
 		return nil, false, err
 	}
 	return cmd, false, nil
+}
+
+// startDumpable starts a worker in a new user namespace from a process that may be non-dumpable (spec/09 SA-21:
+// the CLI and the desktop app harden themselves at start). The forked child inherits the flag, which makes its
+// /proc files root's; the parent could then not write the child's uid_map, gid_map and setgroups, and the start
+// would fail with EACCES, silently falling back to a worker without namespaces. So the parent is dumpable for the
+// start only: the child execs at once and gets a flag of its own, core dumps stay off (RLIMIT_CORE 0), and the
+// parent can be traced in that short window only where Yama allows ptrace among processes of the user
+// (ptrace_scope 0).
+func startDumpable(cmd *exec.Cmd) error {
+	defer dumpableFor()()
+	return cmd.Start()
+}
+
+// dumpableFor makes a non-dumpable process dumpable and returns the function that makes it non-dumpable again; for
+// a dumpable process (or when the flag cannot be read) it changes nothing.
+func dumpableFor() (restore func()) {
+	v, err := unix.PrctlRetInt(unix.PR_GET_DUMPABLE, 0, 0, 0, 0)
+	if err != nil {
+		return func() {} // PR_GET_DUMPABLE does not fail; a failure leaves the flag alone
+	}
+	if v != 0 {
+		return func() {}
+	}
+	_ = unix.Prctl(unix.PR_SET_DUMPABLE, 1, 0, 0, 0)
+	return func() { _ = unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0) }
 }
 
 // namespaceRefused reports the errors of a kernel without unprivileged user namespaces (sysctls, seccomp policies

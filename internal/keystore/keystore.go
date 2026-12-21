@@ -29,11 +29,13 @@ const SecretSize = 32
 const (
 	KindSecretService = "secret-service"
 	KindFile          = "file"
+	// KindTPM2 is the TPM2 key store of the CLI (07 KS-17…KS-24), in internal/keystore/tpmstore.
+	KindTPM2 = "tpm2"
 )
 
 // Store keeps one platform secret per store id.
 type Store interface {
-	// Kind names the store (KindSecretService, KindFile).
+	// Kind names the store (KindSecretService, KindFile, KindTPM2).
 	Kind() string
 	// Create generates a new platform secret, stores it under id and returns it. An existing secret of id is
 	// replaced.
@@ -69,8 +71,8 @@ func NewID() string {
 	return hex.EncodeToString(b)
 }
 
-// checkID accepts only ids of the form NewID returns, so that an id never carries a path or attribute syntax.
-func checkID(id string) error {
+// CheckID accepts only ids of the form NewID returns, so that an id never carries a path or attribute syntax.
+func CheckID(id string) error {
 	if len(id) != 32 {
 		return ErrInvalidID
 	}
@@ -84,8 +86,8 @@ func checkID(id string) error {
 
 func isHexDigit(c rune) bool { return strings.ContainsRune("0123456789abcdef", c) }
 
-// newSecret returns SecretSize random bytes.
-func newSecret() crypto.Secret {
+// NewSecret returns SecretSize random bytes.
+func NewSecret() crypto.Secret {
 	s := make([]byte, SecretSize)
 	_, _ = rand.Read(s)
 	return crypto.Secret(s)

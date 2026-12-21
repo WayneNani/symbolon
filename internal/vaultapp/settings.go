@@ -162,10 +162,10 @@ type breachJob struct {
 // finished for the current index, else the report without the network.
 func (s *session) breachReport() *health.Report {
 	if !s.breachWanted() {
-		return s.report
+		return s.healthReport()
 	}
 	if s.breach == nil {
-		return s.report // the check was discarded (the index changed or the app locked meanwhile)
+		return s.healthReport() // the check was discarded (the index changed or the app locked meanwhile)
 	}
 	return s.breach
 }

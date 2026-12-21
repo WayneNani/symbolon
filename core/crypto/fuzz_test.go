@@ -2,6 +2,8 @@ package crypto
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/mldsa"
 	"strings"
 	"testing"
 )
@@ -174,6 +176,37 @@ func FuzzCombineShares(f *testing.F) {
 		got, err := CombineShares(sh)
 		if err != nil || !bytes.Equal(got, data) {
 			t.Fatal("2-of-2 round trip failed")
+		}
+	})
+}
+
+// FuzzVerifyHybrid: no signature container panics ParseSignature and Verify, and the only container that verifies for
+// the fixed bundle, label and message is the one signature the key holder made: a second encoding of it (Ed25519
+// S + L, ML-DSA hints with padding or out of order, CBOR variants) would be a malleability (SG-1 to SG-3).
+func FuzzVerifyHybrid(f *testing.F) {
+	a, b, _, _ := fixtures(f)
+	msg := []byte("fuzz")
+	// Deterministic ML-DSA: the fuzz workers rebuild want in their own processes, and a hedged signature would
+	// differ there.
+	m := signedMessage(gen1, "log/account", msg)
+	sig := &Signature{s: gen1, ed: ed25519.Sign(a.ed, m), ml: must(a.ml.SignDeterministic(m, &mldsa.Options{Context: gen1.mldsaContext()}))}
+	other, err := b.Sign("log/account", msg)
+	if err != nil {
+		f.Fatal(err)
+	}
+	want := sig.Bytes()
+	f.Add(want)
+	f.Add(other.Bytes())
+	f.Fuzz(func(t *testing.T, in []byte) {
+		s, err := ParseSignature(in)
+		if err != nil {
+			return
+		}
+		if Verify(a.Bundle(), "log/account", msg, s) != nil {
+			return
+		}
+		if !bytes.Equal(in, want) {
+			t.Fatalf("a second encoding verifies: %x", in)
 		}
 	})
 }

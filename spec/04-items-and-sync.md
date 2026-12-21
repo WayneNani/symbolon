@@ -204,8 +204,16 @@ revision. An empty vault hashes `CBOR([])`.
 - HD-3: each head's signature verifies under its author's identity at `author.ref` (SR-2, AN-1), and the author holds
   `write` or `admin` in the vault-log state at `head.vault_log`. A head signed by an identity that a later `rotate`
   superseded is anchored by a later head of the same account in the chain with `author.ref.seq` at or after the
-  rotation, or (OI-26) by a later vault-log entry, after `head.vault_log` and signed by another principal, after which
-  the author holds neither `write` nor `admin`; otherwise the chain is not accepted (`logs.ErrAnchorPending`).
+  rotation, or (OI-26) by a later vault-log entry, after `head.vault_log`, signed by another principal and in the
+  usable part of the vault log (AN-1 applies to that entry itself: one signed with a superseded identity counts only
+  once its signer is anchored or its obligations were cleared), that either removes the author's write (the author
+  holds `write` or `admin` before the entry and neither after it: a `revoke` or `set-role` of the author) or releases
+  the author (`anchor {release}` naming it, AN-4); otherwise the chain is not accepted (`logs.ErrAnchorPending`).
+  Entries that leave the author's rights unchanged do not anchor, also when the author had already given up `write`
+  by its own entry (review 2026-12-21: otherwise any unrelated entry of another admin, an empty `anchor` or a grant to a
+  third party, would let a removed authority of a self-demoted writer, with the server, place a head at a position
+  before the demotion). An admin accepts such a head only by a decision about the author: a release, or a removal
+  after granting `write` again.
 - HD-4: `vault_log.seq` never decreases along the chain, and every `vault_log` is in the client's validated vault log.
 - HD-5 (diff): the triples of `h_i` differ from those of `h_{i−1}` only by new items (`rev = 0`) and by revisions
   `rev + 1` of existing items; no triple disappears. Every new or changed triple refers to a blob whose header has the

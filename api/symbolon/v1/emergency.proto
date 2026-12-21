@@ -120,7 +120,7 @@ message CreateEmergencyRequestRequest {
   // RequestWire (spec/12 §4), opaque to the server.
   bytes request = 4 [(buf.validate.field).bytes = {
     min_len: 1
-    max_len: 4096
+    max_len: 8192
   }];
 }
 

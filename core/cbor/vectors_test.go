@@ -57,6 +57,10 @@ func TestVectorsCBOR(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if v.Input["target"] == "any" {
+				checkAnyVector(t, b, v.Valid, v.Error)
+				return
+			}
 			var s vectorSample
 			err = Unmarshal(b, &s)
 			nfc := err == nil && text.CheckNFC(s.T) == nil && (s.M == nil || text.CheckNFC(s.M.Long) == nil)
@@ -85,5 +89,30 @@ func TestVectorsCBOR(t *testing.T) {
 				t.Fatalf("unknown error class %q", v.Error)
 			}
 		})
+	}
+}
+
+// checkAnyVector checks a vector decoded without a schema (target "any").
+func checkAnyVector(t *testing.T, b []byte, valid bool, class string) {
+	t.Helper()
+	var v any
+	err := Unmarshal(b, &v)
+	switch {
+	case valid:
+		if err != nil {
+			t.Fatalf("valid vector rejected: %v", err)
+		}
+		re, err := Marshal(v)
+		if err != nil || !bytes.Equal(re, b) {
+			t.Fatalf("re-encoding %x (%v), want %x", re, err, b)
+		}
+	case class == "not-canonical":
+		if !errors.Is(err, ErrNotCanonical) {
+			t.Fatalf("error = %v, want ErrNotCanonical", err)
+		}
+	default:
+		if err == nil || errors.Is(err, ErrNotCanonical) {
+			t.Fatalf("error = %v, want a decode error", err)
+		}
 	}
 }

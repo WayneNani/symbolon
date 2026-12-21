@@ -88,16 +88,27 @@ Organisation, die dein Konto öffnen kann.
 
 ### 1.3 Weitere Geräte koppeln
 
-Koppeln verbindet ein neues Gerät mit einem, das schon zum Konto gehört. Das neue Gerät zeigt einen Code, das alte
-nimmt ihn entgegen.
+Koppeln verbindet ein neues Gerät mit einem, das schon zum Konto gehört. **Zuerst das vorhandene Gerät:** Es
+meldet dem Server, dass gleich ein neues Gerät kommt, und öffnet dafür ein Fenster von 10 Minuten. Erst dann nimmt
+der Server die Anfrage des neuen Geräts an. Das neue Gerät zeigt einen Code, das vorhandene nimmt ihn entgegen.
 
 ```sh
-symbolon pair --server https://vault.example.org --account alice --name desktop   # neues Gerät, zeigt den Code
-symbolon pair --accept                                                             # vorhandenes Gerät, Code eintippen
+symbolon pair --accept                                                             # 1. vorhandenes Gerät: öffnet das Fenster, wartet auf den Code
+symbolon pair --server https://vault.example.org --account alice --name desktop   # 2. neues Gerät, binnen 10 Minuten: zeigt den Code
 ```
 
-In der **Desktop-App** und der **Android-App** gibst du Server, Konto und Gerätenamen ein und tippst den angezeigten
-Code auf einem vorhandenen Gerät nach `symbolon pair --accept` ein.
+Den Code tippst du dann beim wartenden `symbolon pair --accept` ein. In der **Android-App** öffnet „Gerät
+hinzufügen“ das Fenster; in der **Desktop-App** und der Android-App als neuem Gerät gibst du danach Server, Konto und
+Gerätenamen ein. Meldet das neue Gerät, dass kein Gerät des Kontos gerade eine Kopplung erwartet, ist kein Fenster
+offen (noch nicht gestartet, abgelaufen oder schon von einer Kopplung verbraucht): auf dem vorhandenen Gerät „Gerät
+hinzufügen“ bzw. `symbolon pair --accept` starten und es auf dem neuen Gerät noch einmal versuchen.
+
+- **Warum das Fenster?** Ohne es könnte jeder, der die Konto-ID kennt, mit vielen Adressen die Kopplungsplätze des
+  Kontos dauerhaft belegen und so jede Kopplung blockieren (OI-39). Für die Sicherheit der Kopplung selbst ändert es
+  nichts; die hängt weiter allein am Code. Wiederherstellung mit Recovery-Code und die Anmeldung mit Passkey oder
+  Security-Key brauchen kein Fenster.
+- Sind die Plätze eines Fensters trotzdem einmal belegt („zu viele Anfragen“), einfach „Gerät hinzufügen“ bzw.
+  `symbolon pair --accept` neu starten: Das öffnet ein frisches Fenster.
 
 - **Nur Codes eintippen, die dein eigenes neues Gerät gerade anzeigt.** Wer einen Code kennt und den Server
   kontrolliert, kann damit ein Gerät koppeln. Niemand außer dir braucht je deinen Kopplungscode; wer danach fragt,
@@ -166,8 +177,10 @@ dem Finder: Wichtige Passwörter danach ändern.
 Wer deine Dateien lesen kann (Backup, Dieb eines ungesperrten Laptops ohne Plattenverschlüsselung), kann den Tresor
 öffnen. Festplattenverschlüsselung ist Pflicht. Auf dem Linux-Desktop legst du den Schlüssel besser in den
 Schlüsselbund: `--key-store secret-service` bei `init`, `pair`, `recover` oder `unlock --key`; dann fragt der
-Schlüsselbund bei jedem Befehl nach. Desktop-App und Android schützen den Schlüssel mit Schlüsselbund bzw. Keystore
-und Biometrie.
+Schlüsselbund bei jedem Befehl nach. Hat der Rechner ein TPM 2.0, geht auch `--key-store tpm2`: Das TPM versiegelt
+den Schlüssel unter einer PIN und sperrt nach einigen falschen PINs; dafür muss dein Benutzer in der Gruppe `tss`
+sein ([cli.md „TPM einrichten“](cli.md#tpm-einrichten---key-store-tpm2-07-ks-17ks-24)). Desktop-App und Android
+schützen den Schlüssel mit Schlüsselbund bzw. Keystore und Biometrie.
 
 ---
 
@@ -578,6 +591,39 @@ die CLI mit `SECURITY: …`. Schreiben ist dann gesperrt. Was du tust:
    [cli.md](cli.md#fork-eines-tresor--oder-org-logs-03-fr-6fr-10-05-51). Die Auflösung übernimmt jede dieser
    Einschränkungen. Eine Auflösung ohne sie nimmt dein Gerät nicht an: ein beendetes Break-Glass bleibt beendet.
 
+### Nach einem Backup-Restore des Servers: `symbolon reupload`
+
+Hat der Betreiber den Server aus einem älteren Backup zurückgespielt **und dir das mitgeteilt** (mit dem Zeitpunkt
+des Backups), meldet dein Gerät einen Rollback, weil es neuere Einträge kennt als der Server. Diese Einträge hält dein
+Gerät noch (eine geprüfte Kopie des eigenen Konto-Logs und die letzten Einträge jedes Tresor- und Org-Logs) und kann
+sie wieder hochladen:
+
+```sh
+symbolon reupload
+```
+
+Pro Log steht dann da, was passiert ist: `… entries uploaded again from entry N`, `complete on the server` (nichts
+zu tun) oder `not re-uploaded at entry N: …` mit dem Grund. Danach synchronisiert der Befehl wie jeder andere und
+prüft dabei alles neu; erst wenn das klappt, ist der Rollback erledigt.
+
+- **Ohne Ankündigung des Betreibers nicht ausführen.** Ein Rollback kann auch ein Angriff sein. Der Befehl schadet
+  zwar nicht (er lädt nur hoch, was der Server schon einmal hatte, und dein Gerät prüft danach alles wie sonst), aber
+  die Meldung ist dann ein Fall für den Betreiber.
+- Meldet der Befehl bei einem Log `fork`, hat der Server dort inzwischen etwas anderes: nichts wird hochgeladen, weiter
+  wie bei einem Fork oben. `this device no longer holds the entries …` heißt: dein Gerät hat nicht genug davon; ein
+  anderes Gerät (beim Tresor- oder Org-Log eines mit Admin-Rechten) kann es versuchen.
+- **Was nicht zurückkommt:** Einträge in Tresoren (neue oder geänderte Passwörter), Anhänge und Schlüssel-Umschläge
+  aus der Zeit nach dem Backup hält kein Gerät vollständig. Ein Tresor, in dem dein Gerät nach dem Backup etwas
+  geschrieben hat, bleibt deshalb auf diesem Gerät beim Rollback stehen; dann die betroffenen Einträge aus einem
+  Export oder aus dem Gedächtnis neu anlegen und den Betreiber fragen. Wurde nach dem Backup eine Schlüsselrotation
+  geschrieben (Gerät entfernt, Recovery-Codes erneuert), können andere Geräte sie nicht übernehmen; das betroffene
+  Gerät neu koppeln. Ein nach dem Backup gekoppeltes Gerät meldet sich erst wieder an, wenn ein älteres Gerät
+  `symbolon reupload` ausgeführt hat; ein danach registrierter Passkey muss neu registriert werden.
+- Der Transparenz-Alarm `rollback` (unten) kommt bei einem Restore zusätzlich; ihn bestätigst du nach der Auskunft des
+  Betreibers mit `symbolon transparency accept`.
+- Gerät entfernt nach dem Backup? `symbolon reupload` lädt die Entfernung wieder hoch und meldet das Gerät danach
+  auch beim Server ab.
+
 ### Transparenz-Alarm
 
 Der Server führt ein öffentliches Protokoll (Merkle-Baum) aller Konto-Log-Einträge. Jedes Gerät gleicht es ab. Ein
@@ -662,7 +708,8 @@ aufbewahren (nur verschlüsselt). Details: [cli.md „Datenexport, Konto lösche
   (alte Codes werden ungültig); bis dahin gilt jeder Code darauf.
 - Entziehen schützt nur künftige Daten. Was jemand gelesen hat, behält er.
 - Der Server sieht Metadaten: wer, wann, wie oft, wie groß ([bedrohungsmodell.md](bedrohungsmodell.md#was-der-server-sieht-metadaten)).
-- Nur Linux und Android; die CLI speichert ihren Geräteschlüssel ohne `--key-store secret-service` in einer Datei.
+- Nur Linux und Android; die CLI speichert ihren Geräteschlüssel ohne `--key-store secret-service` oder `tpm2` in
+  einer Datei. Die Desktop-App bietet das TPM noch nicht an (OI-72).
 - Die Uhr des Geräts muss stimmen (Zeitsynchronisation an): Der Server nimmt Anfragen nur an, wenn deine Uhr höchstens
   60 s nach oder 30 s vor seiner geht. Sonst meldet Symbolon „this device's clock and the server's differ …“ mit
   der Abweichung, die der Server angibt. Diese Angabe ist ungeprüft: die Uhr per NTP stellen, nie nach dem Server;

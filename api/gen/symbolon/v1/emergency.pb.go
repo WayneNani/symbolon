@@ -1078,7 +1078,7 @@ const file_symbolon_v1_emergency_proto_rawDesc = "" +
 	"\rowner_account\x18\x02 \x01(\fB\a\xbaH\x04z\x02h\x10R\fownerAccount\x12*\n" +
 	"\fauthority_id\x18\x03 \x01(\fB\a\xbaH\x04z\x02h\x10R\vauthorityId\x12$\n" +
 	"\arequest\x18\x04 \x01(\fB\n" +
-	"\xbaH\az\x05\x10\x01\x18\x80 R\arequest\"[\n" +
+	"\xbaH\az\x05\x10\x01\x18\x80@R\arequest\"[\n" +
 	"\x1eCreateEmergencyRequestResponse\x129\n" +
 	"\n" +
 	"created_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x1e\n" +

@@ -40,7 +40,8 @@ func CAEADGCMSeal(key Secret, label string, ad, pt []byte) ([]byte, error) {
 // CAEADGCMOpen reverses CAEADGCMSeal. It recomputes the commitment C and compares it in constant time before it
 // decrypts. Every failure that depends on the ciphertext, the key value, the label value or ad returns ErrAuth
 // (CA-5); a key of the wrong size is ErrKeySize, an invalid label ErrLabel and a generation byte other than
-// Generation ErrGeneration (CA-2).
+// Generation ErrGeneration (CA-2). CAEAD-GCM exists in generation 1 only: the pages know no other (01 §4), so the
+// test generation of 28 CM-17 has none.
 func CAEADGCMOpen(key Secret, label string, ad, sealed []byte) (Secret, error) {
 	if err := checkPurposeLabel(label); err != nil {
 		return nil, err
@@ -61,7 +62,7 @@ func CAEADGCMOpen(key Secret, label string, ad, sealed []byte) (Secret, error) {
 	nonce := body[:GCMNonceSize]
 	commit := body[GCMNonceSize : GCMNonceSize+CommitmentSize]
 	adHash := Hash(ad)
-	want, ke := caeadDerive(key, nonce, label, adHash[:])
+	want, ke := caeadDerive(gen1, key, nonce, label, adHash[:])
 	if subtle.ConstantTimeCompare(commit, want) != 1 {
 		return nil, ErrAuth
 	}
@@ -81,7 +82,7 @@ func caeadGCMSealNonce(key Secret, label string, ad, pt, nonce []byte) ([]byte, 
 		return nil, ErrTooLarge
 	}
 	adHash := Hash(ad)
-	commit, ke := caeadDerive(key, nonce, label, adHash[:])
+	commit, ke := caeadDerive(gen1, key, nonce, label, adHash[:])
 	out := make([]byte, 0, GCMOverhead+len(pt))
 	out = append(out, Generation)
 	out = append(out, nonce...)

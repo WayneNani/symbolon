@@ -74,7 +74,7 @@ func TestParseSignatureDecodeErrorWins(t *testing.T) {
 // nonCanonicalSigMap returns the two map entries of a signature container in reverse key order.
 func nonCanonicalSigMap(t *testing.T, sig *Signature) []byte {
 	t.Helper()
-	g := mustCBOR(t, map[string]any{"g": sig.g})[1:]
+	g := mustCBOR(t, map[string]any{"g": sig.s.g})[1:]
 	ed := mustCBOR(t, map[string]any{"ed": sig.ed})[1:]
 	ml := mustCBOR(t, map[string]any{"ml": sig.ml})[1:]
 	return append(append(g, ml...), ed...)
@@ -87,7 +87,7 @@ func TestCAEADOpenRejectsAuthenticOversized(t *testing.T) {
 	nonce := bytes.Repeat([]byte{4}, NonceSize)
 	pt := make([]byte, MaxCAEADPlaintext+1)
 	adHash := Hash(nil)
-	commit, ke := caeadDerive(key, nonce, "item", adHash[:])
+	commit, ke := caeadDerive(gen1, key, nonce, "item", adHash[:])
 	out := make([]byte, 0, Overhead+len(pt))
 	out = append(out, Generation)
 	out = append(out, nonce...)
@@ -131,7 +131,7 @@ func TestSCSealNilPayloadIsByteString(t *testing.T) {
 		t.Fatal(err)
 	}
 	sk, rk := s.Kid(), r.Kid()
-	raw, err := hpkeOpen(r.kem, e.Enc, scHPKEInfo(Generation, ctx, sk[:], rk[:]), scHPKEAAD(ctx), e.Ct)
+	raw, err := hpkeOpen(gen1, r.kem, e.Enc, scHPKEInfo(gen1, ctx, sk[:], rk[:]), scHPKEAAD(ctx), e.Ct)
 	if err != nil {
 		t.Fatal(err)
 	}

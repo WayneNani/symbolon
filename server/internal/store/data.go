@@ -268,8 +268,18 @@ const (
 	Confirmation = "confirm"
 )
 
-// CreatePairing stores a pairing request from a device without a session (definer function, at most 8 open per
-// account). pollHash is the hash of the poll token the creator gets.
+// OpenPairingWindow opens or renews the pairing window of the caller's account for 10 minutes (spec/05 PR-11) and
+// returns its expiry.
+func (s *Store) OpenPairingWindow(ctx context.Context, id Identity) (expires time.Time, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.open_pairing_window()").Scan(&expires)
+	})
+	return expires, err
+}
+
+// CreatePairing stores a pairing request from a device without a session (definer function): only while the
+// account's pairing window is open (ErrForbidden otherwise) and at most 8 per window (PR-11). pollHash is the hash
+// of the poll token the creator gets.
 func (s *Store) CreatePairing(ctx context.Context, pairing, account ID, request, pollHash []byte) (expires time.Time, err error) {
 	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select app.create_pairing($1, $2, $3, $4)", uid(pairing), uid(account), request, pollHash).Scan(&expires)

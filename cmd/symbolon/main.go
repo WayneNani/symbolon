@@ -12,9 +12,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/WayneNani/symbolon/internal/agentsock"
 )
 
 func main() {
+	// Not dumpable and no core files from the start (spec/09 SA-21): most commands unlock the device.
+	agentsock.HardenOrWarn(os.Stderr, "symbolon")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], systemEnv())
 	stop()

@@ -66,7 +66,7 @@ func TestRule_FR_PeerResolution(t *testing.T) {
 	// 1. The server forges a resolution with the code A removed: refused before bob is asked (FR-5).
 	secret, err := crypto.ParseCode(codes[1])
 	noErr(t, err)
-	stolen, err := crypto.DeriveAuthorityKeys(secret, removed[:])
+	stolen, err := crypto.DeriveAuthorityKeysOf(testGen(), secret, removed[:])
 	noErr(t, err)
 	forged := next(t, acct, laptop.d.Log().Entries(), logs.TypeResolveFork,
 		logs.ResolveForkBody{Abandoned: abandoned.Ref()}).Sign(stolen)

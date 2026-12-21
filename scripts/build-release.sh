@@ -60,9 +60,31 @@ if [ -n "$commit" ]; then
   ldflags="$ldflags -X github.com/WayneNani/symbolon/internal/version.Commit=$commit"
 fi
 
-# RELEASE_GOFLAGS may add flags that do not change the output (make passes -p=4).
+# RELEASE_GOFLAGS may add flags that do not change the output (make passes -p=4). Build tags are refused: a release
+# is built without any, so that the test generation of spec/28 CM-17 (tag symbolon_testgen) can never be in it.
+case "${RELEASE_GOFLAGS:-}" in
+  *tags*)
+    echo "build-release: RELEASE_GOFLAGS must not set build tags (spec/28 CM-17)" >&2
+    exit 2
+    ;;
+esac
 export GOTOOLCHAIN="$toolchain" CGO_ENABLED=0 GOFLAGS="-mod=readonly${RELEASE_GOFLAGS:+ $RELEASE_GOFLAGS}"
+# Everything else the go command takes from the environment or the user's settings and that changes the binaries
+# is fixed too, so that a rebuilder's shell cannot make a release differ (AP 5.2): GOENV=off ignores the settings
+# of `go env -w`, GOWORK=off a go.work in a parent directory (it would replace module versions), GOAMD64 and
+# GOARM64 are the baselines the releases target, GOFIPS140=off, no GOEXPERIMENT and no GOROOT of another Go.
+unset GOEXPERIMENT GOROOT
+export GOENV=off GOWORK=off GOAMD64=v1 GOARM64=v8.0 GOFIPS140=off
 mkdir -p "$out"
+# The label prefix of the test generation (core/crypto TestGenerationMarker): every binary built with the tag
+# symbolon_testgen contains it, a release binary never (spec/28 CM-17).
+testgen_marker='symbolon/testgen-'
 for pkg in "$@"; do
-  go build -trimpath -buildvcs=false -ldflags="$ldflags" -o "$out/$(basename "$pkg")" "./$pkg"
+  bin="$out/$(basename "$pkg")"
+  go build -trimpath -buildvcs=false -ldflags="$ldflags" -o "$bin" "./$pkg"
+  if grep -q -a -F "$testgen_marker" "$bin"; then
+    rm -f "$bin"
+    echo "build-release: $pkg contains the test generation (spec/28 CM-17); refusing the binary" >&2
+    exit 1
+  fi
 done

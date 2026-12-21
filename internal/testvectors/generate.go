@@ -174,7 +174,8 @@ var rules = map[string]string{
 	"ed25519 identity (small order)": "BV-2", "ed25519 point of order 2": "BV-2",
 	"ed25519 non-canonical encoding": "BV-2", "ed25519 not on curve": "BV-2", "ed25519 key truncated": "BV-1",
 	"ml-dsa key truncated": "BV-1", "ml-kem key not reduced": "BV-4", "x25519 low-order point": "BV-4",
-	"kem key truncated": "BV-1", "unknown field": "BV-1", "non-canonical cbor (map length)": "BV-1",
+	"x25519 non-canonical encoding (bit 255 set)": "BV-4", "kem key truncated": "BV-1", "unknown field": "BV-1",
+	"non-canonical cbor (map length)": "BV-1",
 	"bundle of an unknown generation": "BV-1", "bundle without generation field": "BV-1",
 	// sc.json
 	"wrong expected sender": "SC-2", "opened by another authority": "SC-2", "ctx names another entry": "SC-3",

@@ -17,14 +17,15 @@ import (
 
 // Local storage (docs/cli.md "Lokale Daten"). Everything lives in one directory, mode 0700, files 0600:
 //
-//	platform-secret   32 random bytes: the phase-1 software key store from which KEK_dev / KEK_machine are derived
+//	platform-secret   32 random bytes: the default software key store from which KEK_dev / KEK_machine are derived
+//	tpm-<store id>    with --key-store tpm2: the platform secret sealed by the TPM under a PIN (07 KS-18)
 //	device            the device record (deviceFile): server, account, wrapped state key, account.Saved
 //	sync/state        the client state of core/sync, encrypted under K_state (07 §3)
 //	machine/…         a machine's identity, state and secrets cache (core/machine)
 //
-// Phase-1 limitation (07 §2.2, 02 DV-2, DV-3): the platform secret is a plain 0600 file. Go cannot reach Secure
-// Enclave, TPM or the OS keyrings without cgo or extra dependencies, so KEK_dev needs no user presence and anyone
-// who can read the user's files can unwrap the device keys. The device registers its storage as "software".
+// Default key store (07 §2.2, 02 DV-2, DV-3): the platform secret is a plain 0600 file, so KEK_dev needs no user
+// presence and anyone who can read the user's files can unwrap the device keys; the device registers its storage as
+// "software". --key-store secret-service and tpm2 choose another store (keystore.go).
 const (
 	fileDevice   = "device"
 	filePlatform = "platform-secret"
@@ -214,6 +215,6 @@ func (h *home) saveDevice(f *deviceFile) error {
 }
 
 // options returns the account options of this device; KEK_dev is derived from the platform secret per authority.
-func options(platform crypto.Secret, name string, now func() uint64) account.Options {
-	return account.Options{Platform: platform, Storage: logs.StorageSoftware, Name: name, Now: now}
+func options(platform crypto.Secret, storage, name string, now func() uint64) account.Options {
+	return account.Options{Platform: platform, Storage: storage, Name: name, Now: now}
 }

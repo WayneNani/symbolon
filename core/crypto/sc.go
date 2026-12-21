@@ -68,9 +68,9 @@ func SCSeal(sender *AuthorityKeys, recipient *Bundle, ctx, payload []byte) ([]by
 	signed := must(cbor.Marshal(scSigned{Ctx: ctx, Sender: sk[:], Recipient: rk[:], PayloadHash: ph[:]}))
 	sig := must(sender.Sign(labelSC, signed))
 	pt := must(cbor.Marshal(scPlain{Payload: payload, Sig: sig.wire()}))
-	g := recipient.g
-	enc, ct := hpkeSeal(recipient.kem, scHPKEInfo(g, ctx, sk[:], rk[:]), scHPKEAAD(ctx), pt)
-	return must(cbor.Marshal(envelopeWire{G: uint64(g), Sender: sk[:], Recipient: rk[:], Ctx: ctx, Enc: enc,
+	s := recipient.s
+	enc, ct := hpkeSeal(s, recipient.kem, scHPKEInfo(s, ctx, sk[:], rk[:]), scHPKEAAD(ctx), pt)
+	return must(cbor.Marshal(envelopeWire{G: uint64(s.g), Sender: sk[:], Recipient: rk[:], Ctx: ctx, Enc: enc,
 		Ct: ct})), nil
 }
 
@@ -94,7 +94,8 @@ func SCOpen(recipient *AuthorityKeys, sender *Bundle, expectedCtx, envelope []by
 		return nil, err
 	}
 	rk, sk := recipient.Kid(), sender.Kid()
-	if e.G != uint64(recipient.bundle.g) {
+	rs := recipient.bundle.s
+	if e.G != uint64(rs.g) {
 		return nil, ErrWrongRecipient
 	}
 	if !bytes.Equal(e.Recipient, rk[:]) {
@@ -106,11 +107,11 @@ func SCOpen(recipient *AuthorityKeys, sender *Bundle, expectedCtx, envelope []by
 	if !bytes.Equal(e.Ctx, expectedCtx) {
 		return nil, ErrWrongContext
 	}
-	raw, err := hpkeOpen(recipient.kem, e.Enc, scHPKEInfo(recipient.bundle.g, e.Ctx, sk[:], rk[:]), scHPKEAAD(e.Ctx),
-		e.Ct)
+	raw, err := hpkeOpen(rs, recipient.kem, e.Enc, scHPKEInfo(rs, e.Ctx, sk[:], rk[:]), scHPKEAAD(e.Ctx), e.Ct)
 	if err != nil {
 		return nil, err
 	}
+	defer clear(raw) // the plaintext may carry an AK or TKs; the payload returned is a copy (01 §2)
 	var p scPlain
 	if err := cbor.Unmarshal(raw, &p); err != nil {
 		return nil, ErrMalformed
@@ -130,10 +131,11 @@ func SCOpen(recipient *AuthorityKeys, sender *Bundle, expectedCtx, envelope []by
 	return p.Payload, nil
 }
 
-// scHPKEInfo returns info = LABEL("sc") ‖ g ‖ H(CBOR{ctx, sender, recipient}), g the recipient's generation (GN-2).
-func scHPKEInfo(g byte, ctx, sender, recipient []byte) []byte {
+// scHPKEInfo returns info = LABEL_g("sc") ‖ g ‖ H(CBOR{ctx, sender, recipient}), g the recipient's generation
+// (GN-2).
+func scHPKEInfo(s *suite, ctx, sender, recipient []byte) []byte {
 	h := Hash(must(cbor.Marshal(scInfo{Ctx: ctx, Sender: sender, Recipient: recipient})))
-	return append(append(Label(labelSC), g), h[:]...)
+	return append(append(s.label(labelSC), s.g), h[:]...)
 }
 
 // scHPKEAAD returns aad = H(ctx), where ctx already is the canonical CBOR encoding of the context map.

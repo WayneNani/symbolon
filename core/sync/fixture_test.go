@@ -20,7 +20,7 @@ const origin = "https://vault.example.org"
 var kek = bytes.Repeat([]byte{0x42}, 32)
 
 func opts(name string) account.Options {
-	return account.Options{Platform: kek, Storage: logs.StorageHardware, Name: name}
+	return account.Options{Platform: kek, Storage: logs.StorageHardware, Name: name, Generation: testGeneration}
 }
 
 // world is one honest server and a clock.
@@ -166,6 +166,20 @@ func (f *faulty) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]by
 		return nil, err
 	}
 	return f.Transport.GetLog(ctx, id, from)
+}
+
+func (f *faulty) CreatePairing(ctx context.Context, pid, account logs.ID, request []byte) ([]byte, error) {
+	if err := f.err("CreatePairing", pid); err != nil {
+		return nil, err
+	}
+	return f.Transport.CreatePairing(ctx, pid, account, request)
+}
+
+func (f *faulty) OpenPairingWindow(ctx context.Context) error {
+	if err := f.err("OpenPairingWindow", logs.ID{}); err != nil {
+		return err
+	}
+	return f.Transport.OpenPairingWindow(ctx)
 }
 
 func (f *faulty) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
@@ -382,6 +396,7 @@ func (x *dev) pair(name string) *dev {
 	acct := x.d.Log().Account()
 	n, err := account.StartPairing(acct, opts(name))
 	ok(w.t, err)
+	ok(w.t, x.e.OpenPairingWindow(w.ctx)) // x starts "add device" first (05 PR-11)
 	tr := w.srv.Session(acct)
 	poll, err := sync.StartPairing(w.ctx, tr, n, acct)
 	ok(w.t, err)
@@ -406,9 +421,7 @@ func stealKeys(t testing.TB, d *account.Device) *crypto.AuthorityKeys {
 	ok(t, err)
 	dk, err := account.DeviceKEK(kek, d.Authority())
 	ok(t, err)
-	seed, err := crypto.Unwrap(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
-	ok(t, err)
-	k, err := crypto.AuthorityKeysFromSeed(seed)
+	k, err := crypto.UnwrapAuthority(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
 	ok(t, err)
 	return k
 }
@@ -483,4 +496,12 @@ func (v *sharedVault) appendTo(t testing.TB, signer *dev, typ string, body any) 
 	ok(t, signer.e.AppendVault(signer.w.ctx, v.id, []*logs.Entry{e}))
 	v.entries = append(v.entries, e)
 	return e
+}
+
+// testGen returns the generation of the tests' accounts: testGeneration, or generation 1 for 0.
+func testGen() uint64 {
+	if testGeneration == 0 {
+		return crypto.Generation
+	}
+	return testGeneration
 }

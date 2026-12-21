@@ -53,15 +53,23 @@ func TestEncodeFloatShortestMatchesMarshal(t *testing.T) {
 	}
 }
 
-// Canonically generated items are accepted by core/cbor, except keys Go cannot hash (integers below -2^63).
+// Canonically generated items are accepted by core/cbor, except keys Go cannot hash (integers below -2^63) and the
+// types the encoding rules forbid at every depth (floats, non-text map keys, simple values; 01 EN-1…EN-3).
 func TestCanonicalGeneratorAccepted(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
+	accepted := 0
 	for range 5000 {
 		b := (&gen{rng: rng}).item(0)
 		r := verdict(b)
-		if !r.Accept && r.Reason != "map-key-type" {
+		if r.Accept {
+			accepted++
+		}
+		if !r.Accept && r.Reason != "map-key-type" && r.Reason != "type" {
 			t.Fatalf("canonical item %x rejected: %s (%s)", b, r.Reason, r.Error)
 		}
+	}
+	if accepted < 1000 {
+		t.Fatalf("only %d of 5000 canonical items accepted", accepted)
 	}
 }
 
@@ -70,6 +78,9 @@ func TestClassify(t *testing.T) {
 		t.Fatal(got)
 	}
 	if got := classify(cbor.ErrTooLarge); got != "too-large" {
+		t.Fatal(got)
+	}
+	if got := classify(cbor.ErrType); got != "type" {
 		t.Fatal(got)
 	}
 	if got := classify(errors.New("cbor: invalid additional information 28 for type tag")); got != "malformed" {

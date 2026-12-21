@@ -781,6 +781,11 @@ export type BackendErrorCode =
    * reached it and may be discarded (AccountBackend.cancelSetup).
    */
   | 'setup-refused'
+  /**
+   * The server refused the pairing request: no device of the account opened a pairing window (spec/05 PR-11). Start
+   * "add device" on an existing device first.
+   */
+  | 'no-pairing-window'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

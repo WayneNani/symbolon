@@ -66,8 +66,11 @@ type DeleteGroupBody struct {
 }
 
 // Proposal is the structure quorum signatures cover (03 §8). Time is the entry's time, chosen by the proposer, so
-// that a relayed entry cannot be varied by the server (QU-1, 13 QR-9).
+// that a relayed entry cannot be varied by the server (QU-1, 13 QR-9); V and G are the entry's format version and
+// generation, for the same reason (13 QR-8: a quorum entry has no other signature that covers them).
 type Proposal struct {
+	V        uint64  `cbor:"v"`
+	G        uint64  `cbor:"g"`
 	Log      LogID   `cbor:"log"`
 	Type     string  `cbor:"type"`
 	Body     RawCBOR `cbor:"body"`
@@ -85,10 +88,17 @@ type quorumSigned struct {
 // QuorumLabel is the signature label of quorum signatures.
 const QuorumLabel = "quorum"
 
-// ProposalOf reconstructs the proposal of a quorum entry (QU-1): base = {seq − 1, prev}, the entry's time, and the
-// id and expiry of its proposal field (zero if absent).
+// NewProposal returns the proposal of a quorum change at base (13 QR-3) with the format version a writer gives its
+// entry (EV-1) and the current generation.
+func NewProposal(log LogID, typ string, body []byte, base LogRef, id ID, expiry, time uint64) *Proposal {
+	return &Proposal{V: entryVersion(log.Kind, typ, body), G: crypto.Generation, Log: log, Type: typ, Body: body,
+		Base: base, Proposal: id, Expiry: expiry, Time: time}
+}
+
+// ProposalOf reconstructs the proposal of a quorum entry (QU-1): the entry's v and g, base = {seq − 1, prev}, the
+// entry's time, and the id and expiry of its proposal field (zero if absent).
 func ProposalOf(e *Entry) Proposal {
-	p := Proposal{Log: e.Log, Type: e.Type, Body: e.Body, Base: LogRef{Seq: e.Seq - 1}, Time: e.Time}
+	p := Proposal{V: e.V, G: e.G, Log: e.Log, Type: e.Type, Body: e.Body, Base: LogRef{Seq: e.Seq - 1}, Time: e.Time}
 	if e.Prev != nil {
 		p.Base.Hash = *e.Prev
 	}

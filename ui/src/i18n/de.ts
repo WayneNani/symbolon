@@ -40,7 +40,8 @@ export const de = {
   'shortcut.mod.other': 'Strg+',
 
   'setup.title': 'Dieses Gerät einrichten',
-  'setup.hint': 'Kopple die App mit einem Gerät, das schon zu deinem Konto gehört, zum Beispiel mit der CLI.',
+  'setup.hint':
+    'Kopple die App mit einem Gerät, das schon zu deinem Konto gehört: Starte dort zuerst „Gerät hinzufügen“ (in der CLI: symbolon pair --accept), dann hier die Kopplung.',
   'setup.server': 'Server',
   'setup.handle': 'Konto',
   'setup.device': 'Name dieses Geräts',
@@ -118,6 +119,8 @@ export const de = {
   'error.update':
     'Daten auf dem Server nutzen ein neueres Format, als diese Version von Symbolon kennt. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen.',
   'error.setup-refused': 'Der Server hat die Einrichtung abgelehnt.',
+  'error.no-pairing-window':
+    'Kein Gerät deines Kontos erwartet gerade eine Kopplung. Starte zuerst auf einem Gerät, das schon zu deinem Konto gehört, „Gerät hinzufügen“ (in der CLI: symbolon pair --accept) und dann hier die Kopplung innerhalb von 10 Minuten.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',

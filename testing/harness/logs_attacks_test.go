@@ -20,7 +20,7 @@ import (
 var logsKEK = bytes.Repeat([]byte{0x42}, 32)
 
 func logsOpts(name string) account.Options {
-	return account.Options{Platform: logsKEK, Storage: logs.StorageHardware, Name: name}
+	return account.Options{Platform: logsKEK, Storage: logs.StorageHardware, Name: name, Generation: testGeneration}
 }
 
 // logServer stores what clients upload for one account.
@@ -101,9 +101,7 @@ func stealKeys(t *testing.T, d *account.Device) *crypto.AuthorityKeys {
 	logsOK(t, err)
 	dk, err := account.DeviceKEK(logsKEK, d.Authority())
 	logsOK(t, err)
-	seed, err := crypto.Unwrap(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
-	logsOK(t, err)
-	k, err := crypto.AuthorityKeysFromSeed(seed)
+	k, err := crypto.UnwrapAuthority(dk, "authority", ad, d.LocalKeys().AuthorityWrap)
 	logsOK(t, err)
 	return k
 }
@@ -175,7 +173,7 @@ func TestRule_C1_RemovedAuthority(t *testing.T) {
 	_, _, err = l.OpenAK(xk, rot.Hash(), nil, sealEnv(t, dk, xk.Bundle(), ctx, logs.AKPayload{AK: d.AK()}))
 	want(t, err, logs.ErrEnvelope)
 	// An AK whose commit differs (sealed by the genuine signer to the passkey): ErrEnvelope.
-	pkKeys, err := crypto.DeriveAuthorityKeys(prfOut(1), pk[:])
+	pkKeys, err := crypto.DeriveAuthorityKeysOf(testGen(), prfOut(1), pk[:])
 	logsOK(t, err)
 	_, _, err = l.OpenAK(pkKeys, rot.Hash(), nil, sealEnv(t, dk, pkKeys.Bundle(), ctx, logs.AKPayload{AK: prfOut(7)}))
 	want(t, err, logs.ErrEnvelope)
@@ -282,7 +280,7 @@ func TestRule_F1_UnconfirmedDevice(t *testing.T) {
 		AKCommit: logs.AKCommit(s.account, 1, attackerAK), Identity: logs.KeyOf(attackerID.Bundle()),
 		PersonalEpoch: 1, Reason: logs.ReasonScheduled}).Sign(xk, attackerID)
 	branch := append(fork, rot)
-	pkKeys, err := crypto.DeriveAuthorityKeys(prfOut(1), pk[:])
+	pkKeys, err := crypto.DeriveAuthorityKeysOf(testGen(), prfOut(1), pk[:])
 	logsOK(t, err)
 	envs := account.Envelopes{{Entry: rot.Hash(), Recipient: pkKeys.Kid()}: sealEnv(t, xk, pkKeys.Bundle(),
 		logs.AKContextBytes(s.account, rot.Hash(), nil), logs.AKPayload{AK: attackerAK})}
@@ -401,7 +399,7 @@ func TestRule_FR_ResolveForkRemovedAuthority(t *testing.T) {
 			code, err := crypto.ParseCode(codes[0])
 			logsOK(t, err)
 			for _, a := range d.Log().Authorities() {
-				k, err := crypto.DeriveAuthorityKeys(code, a.ID[:])
+				k, err := crypto.DeriveAuthorityKeysOf(testGen(), code, a.ID[:])
 				logsOK(t, err)
 				if a.Kind == logs.AuthorityRecovery && k.Kid() == a.Kid() {
 					removed, signer = a.ID, k
@@ -483,7 +481,7 @@ func TestAttack_BW02_KeyRotation(t *testing.T) {
 	logsOK(t, err)
 	s.store(out)
 	dk := stealKeys(t, d)
-	pkKeys, err := crypto.DeriveAuthorityKeys(prfOut(1), pk[:])
+	pkKeys, err := crypto.DeriveAuthorityKeysOf(testGen(), prfOut(1), pk[:])
 	logsOK(t, err)
 	l := s.log()
 	// AK for an entry that does not exist.
@@ -874,4 +872,12 @@ func TestRule_FR_ResolutionCarriesRemovals(t *testing.T) {
 	late := next(t, s.account, s.entries, logs.TypeAddCredential, logs.AddCredentialBody{CredentialID: []byte("y"),
 		Name: make([]byte, crypto.Overhead+4)}).Sign(stolenKeys)
 	want(t, laptop.Sync(wire(t, append(append([]*logs.Entry{}, s.entries...), late))), logs.ErrUnauthorised)
+}
+
+// testGen returns the generation of the tests' accounts: testGeneration, or generation 1 for 0.
+func testGen() uint64 {
+	if testGeneration == 0 {
+		return crypto.Generation
+	}
+	return testGeneration
 }

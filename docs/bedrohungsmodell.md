@@ -143,7 +143,11 @@ dein Benutzer auf einem entsperrten Gerät läuft, kann lesen, was dieses Gerät
 Bestätigungsdialoge der CLI (Askpass) und unter X11 auch die der App fernsteuern. Symbolon begrenzt den Schaden:
 
 - kurze Entsperrzeiten, Sperre bei Bildschirmsperre und Ruhezustand,
-- Prozess nicht debugbar (`PR_SET_DUMPABLE` 0), keine Core-Dateien,
+- jedes Client-Programm (CLI, App, Agenten, Broker) ab dem Start nicht debugbar (`PR_SET_DUMPABLE` 0), keine
+  Core-Dateien (spec/09 SA-21),
+- Zwischenwerte der Schlüsseloperationen (abgeleitete Schlüssel, Signier-Nonces, Klartexte entpackter Schlüssel)
+  werden gelöscht, wenn mit `GOEXPERIMENT=runtimesecret` gebaut (`crypto.Erase`, spec/01 §14); Release-Builds setzen
+  das Experiment noch nicht (OI-284),
 - SSH-Schlüssel verlassen den Agenten nie, nur Signaturen; Bestätigung pro Nutzung,
 - Ratenbegrenzung beim Aufdecken und Kopieren in der Desktop-App (60 pro Minute),
 - der Import-Parser läuft isoliert ohne Netz, Dateisystem und Schlüssel ([spec/11](../spec/11-import-export.md),

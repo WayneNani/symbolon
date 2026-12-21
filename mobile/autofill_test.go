@@ -72,13 +72,14 @@ func TestAutofill(t *testing.T) {
 // Memory budget of an autofill lookup (AP 3.1). The vault has autofillItems logins; the app keeps the decrypted
 // index in memory while it is unlocked (07 CS-6), the lookup scans it (one URL parse per item URL). Budgets: the
 // unlocked app retains at most maxRetained bytes of Go heap beyond the locked app, an unlock allocates at most
-// maxUnlock bytes in all (garbage included; about 60 % of it is the health check's strength estimate, OI-85), a
+// maxUnlock bytes in all (garbage included; about 300 MiB before OI-85, about 90 MiB since: the health check runs on
+// first use and allocates per password, not per segment, and a refresh decodes every blob once), a
 // lookup at most maxLookup bytes. HeapSys after the unlock bounds the Go heap's footprint in the process. Measured values are logged
 // (go test -run TestAutofillMemory -v ./mobile) and written down in docs/android.md.
 const (
 	autofillItems = 2000
 	maxRetained   = 32 << 20
-	maxUnlock     = 400 << 20
+	maxUnlock     = 128 << 20
 	maxLookup     = 1 << 20
 )
 
@@ -164,5 +165,17 @@ func BenchmarkAutofillCandidates(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		_, _ = p.app.AutofillCandidates("https://site-0005.example.org", "")
+	}
+}
+
+// BenchmarkUnlock measures a second unlock of a vault with autofillItems logins (OI-85: allocations per unlock).
+func BenchmarkUnlock(b *testing.B) {
+	p := bigVault(b)
+	p.pair()
+	p.app.Lock()
+	b.ReportAllocs()
+	for b.Loop() {
+		must(b, p.app.Unlock())
+		p.app.Lock()
 	}
 }

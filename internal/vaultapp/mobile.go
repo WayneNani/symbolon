@@ -83,6 +83,19 @@ type PairingRequestView struct {
 	Storage     string
 }
 
+// ExpectPairing opens the account's pairing window at the server for 10 minutes (05 PR-11): the app calls it when
+// the user opens "add device", before the new device shows its code; only then does the server accept the new
+// device's request. Opening it again renews it.
+func (m *Mobile) ExpectPairing() error {
+	_, err := on(m.b, func(ctx context.Context, s *session) (struct{}, error) {
+		if err := s.writable(); err != nil {
+			return struct{}{}, err
+		}
+		return struct{}{}, s.eng.OpenPairingWindow(ctx)
+	})
+	return err
+}
+
 // ReceivePairing fetches and verifies the request of a pairing code typed on this device (05 §3 step 3, PR-1) and
 // keeps it in the unlocked session until ApprovePairing or DeclinePairing (PR-10); a lock discards it. A code is used
 // once on this device (PR-5): a code that failed or was declined cannot be received again.

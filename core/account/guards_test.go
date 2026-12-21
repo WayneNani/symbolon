@@ -324,7 +324,7 @@ func TestRotateRecipients(t *testing.T) {
 	w.store(out)
 	e := pairWith(t, w, d, "e")
 	f := pairWith(t, w, d, "f")
-	pkKeys := must(crypto.DeriveAuthorityKeys(prf(1), pk[:]))
+	pkKeys := deriveKeys(prf(1), pk[:])
 	out, err = d.RemoveAndRotate(logs.ReasonRemoval, w.personal(), f.Authority())
 	ok(t, err)
 	var got []crypto.Kid
@@ -404,13 +404,13 @@ func TestRestoreIdentityGuards(t *testing.T) {
 	out, err := d.AddPasskey(prf(1), pk, []byte("cred"), true, "key")
 	ok(t, err)
 	w.store(out)
-	pkKeys := must(crypto.DeriveAuthorityKeys(prf(1), pk[:]))
+	pkKeys := deriveKeys(prf(1), pk[:])
 	l := d.Log()
 	claim := func(id logs.ID, seed crypto.Secret) *Saved {
 		s := *d.Saved()
 		kek := opts("x").kek(id)
 		s.Authority = id
-		s.Local.AuthorityWrap = wrapKey(kek, "authority", authorityAD{id}, seed)
+		s.Local.AuthorityWrap = wrapSeed(kek, "authority", authorityAD{id}, seed)
 		s.Local.AKWrap = wrapKey(kek, "ak", nameAD{l.Account(), id, 0}, d.ak)
 		return &s
 	}
@@ -520,10 +520,10 @@ func TestBindCoversPosition(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w, d := newWorld(t)
 			secret, id := prf(9), logs.NewID()
-			keys := must(crypto.DeriveAuthorityKeys(secret, id[:]))
+			keys := deriveKeys(secret, id[:])
 			l := d.Log()
 			b := newBuilder(l, d.opts.now())
-			bind := BindTag(BindKey(secret, id), l.Account(), l.GenesisHash(), id, logs.AuthorityPasskey, tc.at(b.at()))
+			bind := BindTag(bindKeyOf(opts("").generation(), secret, id), l.Account(), l.GenesisHash(), id, logs.AuthorityPasskey, tc.at(b.at()))
 			synced := true
 			rec := logs.AuthorityRecord{ID: id, Kind: logs.AuthorityPasskey, Bundle: logs.KeyOf(keys.Bundle()),
 				Name: encryptName(d.ak, l.Account(), id, 0, "k"), Bind: &bind, CredentialID: []byte("c"), Synced: &synced}

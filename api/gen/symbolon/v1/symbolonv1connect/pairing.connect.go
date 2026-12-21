@@ -33,6 +33,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// PairingServiceOpenPairingWindowProcedure is the fully-qualified name of the PairingService's
+	// OpenPairingWindow RPC.
+	PairingServiceOpenPairingWindowProcedure = "/symbolon.v1.PairingService/OpenPairingWindow"
 	// PairingServiceCreatePairingProcedure is the fully-qualified name of the PairingService's
 	// CreatePairing RPC.
 	PairingServiceCreatePairingProcedure = "/symbolon.v1.PairingService/CreatePairing"
@@ -61,7 +64,12 @@ const (
 
 // PairingServiceClient is a client for the symbolon.v1.PairingService service.
 type PairingServiceClient interface {
-	// CreatePairing stores U and mac_u (opaque) from a new device that has no session yet.
+	// OpenPairingWindow opens (or renews) the pairing window of the caller's account for 10 minutes (spec/05 PR-11):
+	// only while it is open does CreatePairing accept requests for the account, at most 8 per window. An existing
+	// device opens it when the user starts "add device"; completing a pairing closes it.
+	OpenPairingWindow(context.Context, *connect.Request[v1.OpenPairingWindowRequest]) (*connect.Response[v1.OpenPairingWindowResponse], error)
+	// CreatePairing stores U and mac_u (opaque) from a new device that has no session yet, only while the account's
+	// pairing window is open (PermissionDenied otherwise; NotFound for an unknown account).
 	CreatePairing(context.Context, *connect.Request[v1.CreatePairingRequest]) (*connect.Response[v1.CreatePairingResponse], error)
 	// GetPairingRequest returns U to an existing device of the same account (step 3).
 	GetPairingRequest(context.Context, *connect.Request[v1.GetPairingRequestRequest]) (*connect.Response[v1.GetPairingRequestResponse], error)
@@ -90,6 +98,12 @@ func NewPairingServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 	baseURL = strings.TrimRight(baseURL, "/")
 	pairingServiceMethods := v1.File_symbolon_v1_pairing_proto.Services().ByName("PairingService").Methods()
 	return &pairingServiceClient{
+		openPairingWindow: connect.NewClient[v1.OpenPairingWindowRequest, v1.OpenPairingWindowResponse](
+			httpClient,
+			baseURL+PairingServiceOpenPairingWindowProcedure,
+			connect.WithSchema(pairingServiceMethods.ByName("OpenPairingWindow")),
+			connect.WithClientOptions(opts...),
+		),
 		createPairing: connect.NewClient[v1.CreatePairingRequest, v1.CreatePairingResponse](
 			httpClient,
 			baseURL+PairingServiceCreatePairingProcedure,
@@ -143,6 +157,7 @@ func NewPairingServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // pairingServiceClient implements PairingServiceClient.
 type pairingServiceClient struct {
+	openPairingWindow        *connect.Client[v1.OpenPairingWindowRequest, v1.OpenPairingWindowResponse]
 	createPairing            *connect.Client[v1.CreatePairingRequest, v1.CreatePairingResponse]
 	getPairingRequest        *connect.Client[v1.GetPairingRequestRequest, v1.GetPairingRequestResponse]
 	completePairing          *connect.Client[v1.CompletePairingRequest, v1.CompletePairingResponse]
@@ -151,6 +166,11 @@ type pairingServiceClient struct {
 	getConfirmationRequest   *connect.Client[v1.GetConfirmationRequestRequest, v1.GetConfirmationRequestResponse]
 	completeConfirmation     *connect.Client[v1.CompleteConfirmationRequest, v1.CompleteConfirmationResponse]
 	takeConfirmationResponse *connect.Client[v1.TakeConfirmationResponseRequest, v1.TakeConfirmationResponseResponse]
+}
+
+// OpenPairingWindow calls symbolon.v1.PairingService.OpenPairingWindow.
+func (c *pairingServiceClient) OpenPairingWindow(ctx context.Context, req *connect.Request[v1.OpenPairingWindowRequest]) (*connect.Response[v1.OpenPairingWindowResponse], error) {
+	return c.openPairingWindow.CallUnary(ctx, req)
 }
 
 // CreatePairing calls symbolon.v1.PairingService.CreatePairing.
@@ -195,7 +215,12 @@ func (c *pairingServiceClient) TakeConfirmationResponse(ctx context.Context, req
 
 // PairingServiceHandler is an implementation of the symbolon.v1.PairingService service.
 type PairingServiceHandler interface {
-	// CreatePairing stores U and mac_u (opaque) from a new device that has no session yet.
+	// OpenPairingWindow opens (or renews) the pairing window of the caller's account for 10 minutes (spec/05 PR-11):
+	// only while it is open does CreatePairing accept requests for the account, at most 8 per window. An existing
+	// device opens it when the user starts "add device"; completing a pairing closes it.
+	OpenPairingWindow(context.Context, *connect.Request[v1.OpenPairingWindowRequest]) (*connect.Response[v1.OpenPairingWindowResponse], error)
+	// CreatePairing stores U and mac_u (opaque) from a new device that has no session yet, only while the account's
+	// pairing window is open (PermissionDenied otherwise; NotFound for an unknown account).
 	CreatePairing(context.Context, *connect.Request[v1.CreatePairingRequest]) (*connect.Response[v1.CreatePairingResponse], error)
 	// GetPairingRequest returns U to an existing device of the same account (step 3).
 	GetPairingRequest(context.Context, *connect.Request[v1.GetPairingRequestRequest]) (*connect.Response[v1.GetPairingRequestResponse], error)
@@ -220,6 +245,12 @@ type PairingServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewPairingServiceHandler(svc PairingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	pairingServiceMethods := v1.File_symbolon_v1_pairing_proto.Services().ByName("PairingService").Methods()
+	pairingServiceOpenPairingWindowHandler := connect.NewUnaryHandler(
+		PairingServiceOpenPairingWindowProcedure,
+		svc.OpenPairingWindow,
+		connect.WithSchema(pairingServiceMethods.ByName("OpenPairingWindow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	pairingServiceCreatePairingHandler := connect.NewUnaryHandler(
 		PairingServiceCreatePairingProcedure,
 		svc.CreatePairing,
@@ -270,6 +301,8 @@ func NewPairingServiceHandler(svc PairingServiceHandler, opts ...connect.Handler
 	)
 	return "/symbolon.v1.PairingService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case PairingServiceOpenPairingWindowProcedure:
+			pairingServiceOpenPairingWindowHandler.ServeHTTP(w, r)
 		case PairingServiceCreatePairingProcedure:
 			pairingServiceCreatePairingHandler.ServeHTTP(w, r)
 		case PairingServiceGetPairingRequestProcedure:
@@ -294,6 +327,10 @@ func NewPairingServiceHandler(svc PairingServiceHandler, opts ...connect.Handler
 
 // UnimplementedPairingServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedPairingServiceHandler struct{}
+
+func (UnimplementedPairingServiceHandler) OpenPairingWindow(context.Context, *connect.Request[v1.OpenPairingWindowRequest]) (*connect.Response[v1.OpenPairingWindowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.OpenPairingWindow is not implemented"))
+}
 
 func (UnimplementedPairingServiceHandler) CreatePairing(context.Context, *connect.Request[v1.CreatePairingRequest]) (*connect.Response[v1.CreatePairingResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.CreatePairing is not implemented"))

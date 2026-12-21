@@ -51,7 +51,10 @@ func SplitSecret(secret Secret, k, n int) ([]Share, error) {
 	if err := checkSplit(secret, k, n); err != nil {
 		return nil, err
 	}
-	return split(secret, k, n, randomBytes((k-1)*len(secret))), nil
+	var shares []Share
+	// MH-1: the coefficients are as secret as the secret; they and the shares are allocated inside Erase.
+	Erase(func() { shares = split(secret, k, n, randomBytes((k-1)*len(secret))) })
+	return shares, nil
 }
 
 // checkSplit validates the arguments of SplitSecret.
@@ -102,6 +105,13 @@ func CombineShares(shares []Share) (Secret, error) {
 	if err := checkShares(shares); err != nil {
 		return nil, err
 	}
+	var out Secret
+	Erase(func() { out = combine(shares) }) // MH-1
+	return out, nil
+}
+
+// combine is the interpolation of CombineShares for checked shares.
+func combine(shares []Share) Secret {
 	out := make(Secret, len(shares[0].Y))
 	for i, si := range shares {
 		// basis polynomial at 0: prod_{m≠i} x_m / (x_m − x_i); subtraction is XOR in GF(2^8)
@@ -118,7 +128,7 @@ func CombineShares(shares []Share) (Secret, error) {
 			out[j] ^= gfMul(l, si.Y[j])
 		}
 	}
-	return out, nil
+	return out
 }
 
 // checkShares validates the input of CombineShares.

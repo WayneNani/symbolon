@@ -198,8 +198,9 @@ fun AddDeviceScreen(state: UiState, vm: AppViewModel, platform: PlatformActions)
         }
         return
     }
-    Text("Gib den Code ein, den das neue Gerät zeigt, oder scanne seinen QR-Code. Nur Codes von deinem eigenen " +
-        "Gerät: Wer den Code kennt und den Server kontrolliert, kann ein Gerät hinzufügen.")
+    Text("Starte jetzt die Kopplung auf dem neuen Gerät (innerhalb von 10 Minuten; so lange nimmt der Server sie " +
+        "für dein Konto an). Gib dann den Code ein, den das neue Gerät zeigt, oder scanne seinen QR-Code. Nur Codes " +
+        "von deinem eigenen Gerät: Wer den Code kennt und den Server kontrolliert, kann ein Gerät hinzufügen.")
     var code by remember { mutableStateOf("") }
     OutlinedTextField(code, { code = it }, label = { Text("Kopplungscode") }, singleLine = true,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),

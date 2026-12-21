@@ -8,6 +8,7 @@ package secretbustest
 import (
 	"bufio"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"os"
@@ -40,6 +41,20 @@ const (
 // and lets every connection own and call every name: a filter under test is the only filter.
 func Bus(t testing.TB) string {
 	t.Helper()
+	return startBus(t, "")
+}
+
+// ActivationBus is Bus with one service directory: the daemon starts the services whose D-Bus service files lie
+// there when a name of theirs is called (the smoke test of the Flatpak sandbox points it at the files Flatpak
+// exports, OI-280). It is a session bus, so the daemon hands its own address to what it starts. What the daemon
+// and the services it started wrote to stderr is logged when the test fails.
+func ActivationBus(t testing.TB, serviceDir string) string {
+	t.Helper()
+	return startBus(t, serviceDir)
+}
+
+func startBus(t testing.TB, serviceDir string) string {
+	t.Helper()
 	bin, err := exec.LookPath("dbus-daemon")
 	if err != nil {
 		if os.Getenv("SYMBOLON_REQUIRE_DBUS") != "" {
@@ -53,10 +68,16 @@ func Bus(t testing.TB) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	services := ""
+	if serviceDir != "" {
+		var b strings.Builder
+		_ = xml.EscapeText(&b, []byte(serviceDir)) // a strings.Builder does not fail
+		services = "<servicedir>" + b.String() + "</servicedir>"
+	}
 	conf := filepath.Join(dir, "bus.conf")
 	err = os.WriteFile(conf, []byte(`<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-<busconfig><type>session</type><listen>unix:dir=`+dir+`</listen><auth>EXTERNAL</auth>
+<busconfig><type>session</type><listen>unix:dir=`+dir+`</listen><auth>EXTERNAL</auth>`+services+`
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy>
 </busconfig>`), 0o600)
 	if err != nil {
@@ -66,6 +87,20 @@ func Bus(t testing.TB) string {
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if serviceDir != "" {
+		// A file, not a pipe: a service the daemon started may outlive it and keep a pipe open.
+		logFile, err := os.Create(filepath.Join(dir, "stderr")) //nolint:gosec // G304: in the directory made above
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = logFile.Close() }() // the daemon has its own copy
+		cmd.Stderr = logFile
+		t.Cleanup(func() {
+			if b, err := os.ReadFile(logFile.Name()); t.Failed() && err == nil && len(b) > 0 {
+				t.Logf("stderr of the bus and the services it started:\n%s", b)
+			}
+		})
 	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

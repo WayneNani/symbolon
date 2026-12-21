@@ -2,6 +2,8 @@ package sync
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -58,10 +60,22 @@ func PairingID(code string) (ID, error) { return account.PairingID(code) }
 func ConfirmationID(code string) (ID, error) { return account.ConfirmationID(code) }
 
 // StartPairing uploads the new device's U and mac_u under its pairing id (05 §3 step 2, PR-5: before the code is
-// shown) and returns the poll token.
+// shown) and returns the poll token. A refusal because no existing device opened the account's pairing window
+// (PR-11) is ErrNoPairingWindow (it also matches ErrForbidden).
 func StartPairing(ctx context.Context, t Transport, n *account.NewDevice, acct ID) ([]byte, error) {
 	u, mac := n.Upload()
-	return t.CreatePairing(ctx, n.PairingID(), acct, must(cbor.Marshal(rendezvousRequest{Msg: u, MAC: mac})))
+	poll, err := t.CreatePairing(ctx, n.PairingID(), acct, must(cbor.Marshal(rendezvousRequest{Msg: u, MAC: mac})))
+	if errors.Is(err, ErrForbidden) {
+		return nil, fmt.Errorf("%w: %w", ErrNoPairingWindow, err)
+	}
+	return poll, err
+}
+
+// OpenPairingWindow opens the account's pairing window at the server for 10 minutes (05 PR-11). The existing
+// device calls it when the user starts adding a device, before the new device uploads its request (StartPairing);
+// completing a pairing closes the window.
+func (e *Engine) OpenPairingWindow(ctx context.Context) error {
+	return e.cfg.Transport.OpenPairingWindow(ctx)
 }
 
 // ApprovePairing runs the existing device's side (05 §3 steps 3–4): it fetches U for the typed code, verifies it

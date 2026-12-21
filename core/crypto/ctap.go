@@ -92,13 +92,22 @@ func (k *CTAPKey) Shared(protocol int, x, y []byte) (Secret, error) {
 	if err != nil {
 		return nil, ErrPublicKey
 	}
-	z := must(k.k.ECDH(pub)) // a valid point never yields the point at infinity on a prime-order curve
+	var shared Secret
+	Erase(func() { shared = ctapShared(protocol, must(k.k.ECDH(pub))) }) // MH-1
+	return shared, nil
+}
+
+// ctapShared derives the shared secret of a protocol from Z. A valid point never yields the point at infinity on a
+// prime-order curve, so ECDH cannot fail for the checked point.
+func ctapShared(protocol int, z []byte) Secret {
 	if protocol == CTAPProtocol1 {
 		h := sha256.Sum256(z)
-		return clone(h[:]), nil
+		return clone(h[:])
 	}
 	salt := make([]byte, sha256.Size)
-	return append(hkdfKey(z, salt, []byte(ctapHMACInfo), KeySize), hkdfKey(z, salt, []byte(ctapAESInfo), KeySize)...), nil
+	out := make(Secret, 0, ctapShared2) // final size: no growth inside Erase (MH-3)
+	out = append(out, hkdfKey(z, salt, []byte(ctapHMACInfo), KeySize)...)
+	return append(out, hkdfKey(z, salt, []byte(ctapAESInfo), KeySize)...)
 }
 
 // CTAPEncrypt is encrypt(key, demPlaintext) of a PIN/UV auth protocol: AES-256-CBC without padding under the 32-byte
@@ -144,7 +153,8 @@ func CTAPDecrypt(protocol int, key Secret, ct []byte) (Secret, error) {
 	if len(ct) == 0 {
 		return nil, ErrMalformed
 	}
-	pt, err := AESCBCDecrypt(aesKey, iv, ct, false)
+	var pt []byte
+	Erase(func() { pt, err = AESCBCDecrypt(aesKey, iv, ct, false) }) // MH-1: the hmac-secret output arrives here
 	if err != nil {
 		return nil, err
 	}

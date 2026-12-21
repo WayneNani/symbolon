@@ -289,6 +289,8 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun pairingQr(code: String): String = call { Mobile.pairingQR(code) }
 
+    override fun expectPairing() = call { app.expectPairing() }
+
     override fun receivePairing(code: String): PairingRequestInfo = call { request(app.receivePairing(code)) }
 
     override fun receivePairingQr(payload: String): PairingRequestInfo =

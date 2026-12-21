@@ -16,11 +16,16 @@ import (
 	"strings"
 
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/releaseflow"
 	"github.com/WayneNani/symbolon/internal/update"
 )
 
-func main() { os.Exit(run()) }
+func main() {
+	// 09 SA-21: tokens of the release tools pass through; the keys stay in symbolon-tuf and ssh-keygen.
+	agentsock.HardenOrWarn(os.Stderr, "symbolon-release")
+	os.Exit(run())
+}
 
 func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

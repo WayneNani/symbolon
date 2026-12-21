@@ -23,19 +23,25 @@ requires a new generation (G5); 28 fixes when and how one is introduced and what
 Go implementations use the standard library (`crypto/sha256`, `crypto/hkdf`, `crypto/hmac`, `crypto/ed25519`,
 `crypto/mldsa`, `crypto/mlkem`, `crypto/hpke`, `crypto/ecdh`) plus the modules approved in A15:
 `golang.org/x/crypto` (XChaCha20-Poly1305), `github.com/fxamacker/cbor/v2` (strict mode), `filippo.io/edwards25519`
-(A5 checks), and `golang.org/x/text/unicode/norm` for the NFC check of EN-4 only (OI-22). Any other module in `core/` needs a PR with reasons (depguard allow-list).
+(A5 checks), and `golang.org/x/text/unicode/norm` for the NFC check of EN-4 only (OI-22); since 2026-12-21 also
+`github.com/transparency-dev/merkle` for the Merkle proofs of the transparency log (in `core/tlog` only, spec/20;
+the hashing stays SHA-256 from this table) and `github.com/cloudflare/circl/sign/slhdsa` for the update channel
+(below). Any other module in `core/` needs a PR with reasons (depguard allow-list, docs/engineering.md).
 
 The update channel (16) is not part of a generation and has its own set: SSHSIG with `sk-ssh-ed25519` and Ed25519
 (16 UP-4), and from its switch to hybrid signatures (16 §10, client side implemented, switch pending) additionally
-**SLH-DSA-SHAKE-128s** (FIPS 205, pure, deterministic) from an adapted copy of circl's `sign/slhdsa` in
-`core/crypto` (no new module, like Argon2d), with keys derived from CTAP2 `hmac-secret` through HKDF (16 PQ-1).
+**SLH-DSA-SHAKE-128s** (FIPS 205, pure, deterministic) from `github.com/cloudflare/circl/sign/slhdsa` (pinned,
+imported only by `core/crypto`; until 2026-12-21 an adapted copy), with keys derived from CTAP2 `hmac-secret`
+through HKDF (16 PQ-1).
 SLH-DSA is used for nothing else.
 
 ### 1.1 Generations
 
 A generation is one fixed algorithm set: the table above is generation 1. It is not the entry format version `v`
 (03 §2.1), which versions structures, and not `min_version` (03 AL-7). A client implements a fixed list of
-generations (today only 1); nothing negotiates one (CM-1).
+generations (today only 1); nothing negotiates one (CM-1). A test build (tag `symbolon_testgen`, never a release, 28
+CM-17) adds generation 254 with other algorithms, other lengths and the label prefix `symbolon/testgen-254/` in place
+of `symbolon/v1/`; it exists so that nothing above hard-wires generation 1.
 
 - GN-1 (every stored object names its generation): the outputs of CAEAD (§3), CAEAD-GCM (§4) and therefore Wrap (§5)
   start with the generation byte `g`; `Signature` (§6), `Bundle` (§7), `Envelope` (§9) and log entries (03 §1)
@@ -64,13 +70,19 @@ generations (today only 1); nothing negotiates one (CM-1).
 - GN-7 (no reuse across generations): a secret is never used under two generations with the same derivation. Every
   derivation of generation `g ≥ 2` from a secret (PRF input and `hmac-secret` salt, authority seed, `K_bind`) has
   its own labels, so a PRF output, a code or a key of generation `g` gives nothing in `g+1` and the other way round.
+  Implemented as one label prefix per generation (`crypto.LabelOf`); a derived authority and its `K_bind` are
+  re-derived in the generation of the authority's record bundle, and a wrap of an authority seed carries the seed's
+  generation (28 CM-19).
+- GN-8 (bounds): length bounds applied before decoding (bundles, signatures, emergency requests; 28 CM-20) cover every
+  generation the client implements, and so do the API contract and the schema.
 
 ## 2. Notation and helpers
 
 - `‖` is byte concatenation. `H(x)` = SHA-256(x), 32 bytes.
 - `LABEL(x)` = ASCII `symbolon/v1/` ‖ ASCII `x`. Every `x` used anywhere is listed in the registry (§13).
-- `len16(x)` = length of `x` as 2-byte big-endian unsigned integer; `x` MUST be at most 65 535 bytes. Labels are at
-  most 255 bytes.
+- `len16(x)` = length of `x` as 2-byte big-endian unsigned integer; `x` MUST be at most 65 535 bytes. Purpose labels
+  (the `label` argument of CAEAD, Wrap, Sign and MAC) are 1 to 255 bytes; Wrap prefixes `wrap/` (§5), so the label
+  inside CAEAD is at most 260 bytes. Both fit len16 by far; the limit only keeps registry names short.
 - `u64be(n)` = `n` as 8-byte big-endian unsigned integer (used only inside hash inputs); `u32be(n)` the same with 4
   bytes.
 - `HKDF(ikm, salt, info, L)` = HKDF-Expand(HKDF-Extract(salt, ikm), info, L) with SHA-256. An "empty" salt is the
@@ -79,7 +91,12 @@ generations (today only 1); nothing negotiates one (CM-1).
   as a byte string.
 - `random(n)` = `n` bytes from the CSPRNG.
 - `MAC(K, label, msg)` = HMAC-SHA-256(K, `LABEL("mac") ‖ len16(label) ‖ label ‖ H(CBOR(msg))`), 32 bytes. MACs are
-  compared in constant time.
+  compared in constant time, and so are key commitments (`ak_commit`, `tk_commit`) and binding tags (02 AB-2).
+- Wiping (best effort, review note R1-8 of 2026-12-21): the core clears an unwrapped seed, a KEK and an HPKE
+  plaintext once it no longer needs them (`crypto.Secret.Wipe`), and the keys of an authority it derived but does not
+  keep (`crypto.AuthorityKeys.Wipe`: seed and Ed25519 key cleared, ML-DSA and ML-KEM keys dropped). Go may have made
+  copies (stack growth, the garbage collector), so this narrows a later memory read (core dump, swap) and is no
+  guarantee; keys the unlocked client keeps on purpose (07 KS-5) are not wiped.
 
 ## 3. Context-committing AEAD `CAEAD` (A2)
 
@@ -207,7 +224,11 @@ Bundle validation (on every bundle taken from the server, a log, a pairing messa
   small order (`[8]A ≠ identity`, checked with `filippo.io/edwards25519`) (A5).
 - BV-3: `sig_ml` is a valid ML-DSA-65 public key encoding (FIPS 204 `pkDecode`).
 - BV-4: the first 1184 bytes of `kem` pass the ML-KEM-768 encapsulation-key check (FIPS 203 §7.2); the last 32 bytes
-  are an X25519 point that is not of low order (an exchange with a cofactor-multiple scalar does not yield zero).
+  are the canonical encoding of an X25519 u-coordinate (bit 255 clear and u < 2^255 − 19, i.e. re-encoding equals the
+  input, as for BV-2; X25519 itself ignores bit 255 and reduces u, so every other encoding is a second bundle, with
+  another kid, of the same key) and not of low order (an exchange with a cofactor-multiple scalar does not yield
+  zero). Twist points pass (X25519 is twist-secure). Checked against Wycheproof and NIST ACVP in
+  `spec/test-vectors/external/` (OI-302).
 - BV-5: a failing bundle is rejected with `crypto.ErrPublicKey`; nothing derived from it is used.
 
 **Key seeds (A9).** All private keys of a bundle come from a 160-byte seed:
@@ -301,16 +322,29 @@ Parsing (CD-1…CD-4):
 ## 12. Encoding
 
 - EN-1: deterministic CBOR (RFC 8949 §4.2.1 core deterministic encoding) for everything that is signed, hashed, MACed
-  or used as AD. Decoders reject indefinite lengths, tags, duplicate keys, floats, non-canonical integers and lengths,
-  and any input that is not byte-identical to its own re-encoding (`core/cbor`).
-- EN-2: map keys are text strings. Schemas in this spec use the notation `{ key: type, ?optional: type }`. Optional
+  or used as AD. Decoders reject indefinite lengths, tags, duplicate keys, floats, simple values other than `false`,
+  `true` and `null`, non-canonical integers and lengths, and any input that is not byte-identical to its own
+  re-encoding (`core/cbor`). The rules hold at every depth of a document, also where a value is decoded without a
+  schema (a log body checked for NFC, an unknown policy value) or kept as raw bytes inside a typed structure (an
+  entry body, a relay proposal's body): after decoding, `core/cbor` scans every data item of the document (shortest
+  heads, text keys in strictly increasing bytewise order, valid UTF-8, no floats or other simple values)
+  (review notes R1-3, R1-4 of 2026-12-21; before, such values could carry floats, non-text keys, duplicate keys or a
+  non-canonical encoding that another implementation would reject).
+- EN-2: map keys are text strings, at every depth (EN-1). Schemas in this spec use the notation `{ key: type, ?optional: type }`. Optional
   keys are absent, never `null`, unless `null` is listed. Unknown keys in any structure are rejected (no silent
   extension).
 - EN-3: types: `bytes(n)` exactly `n` bytes; `bytes` any length within the stated limit; `uint` 0…2^64−1; `text`
   UTF-8; `bool`; `[T]` array; `id` = `bytes(16)` random identifier; `kid` and `hash` = `bytes(32)`.
 - EN-4 (A12): every `text` value in a signed, hashed or AD structure MUST already be in Unicode NFC. Verifiers reject
   non-NFC text; they never normalise. Writers normalise user input before encoding. Go: `core/text.CheckNFC` (valid
-  UTF-8 and NFC, else `text.ErrNotNFC`). The item plaintext follows the same rule (04 IT-10).
+  UTF-8 and NFC, else `text.ErrNotNFC`). The item plaintext follows the same rule (04 IT-10). Unicode version
+  (documented 2026-12-21, review note R1-11): the Go core checks NFC with the Unicode 17.0.0 tables of
+  `golang.org/x/text` (pinned in `go.mod`; Go ≥ 1.27 selects them). Normalization stability makes NFC text with only
+  code points assigned in both versions agree across versions; a code point that is unassigned for the writer but a
+  combining mark (non-zero canonical combining class) for a newer verifier can make the verifier reject text the
+  writer took for NFC, never the other way round (a newer writer's output stays NFC for an older verifier). Every
+  client runs the same Go core (01 §8, OI-1), so the versions agree; a second implementation MUST use Unicode 17.0.0
+  NFC data, and a bump of `golang.org/x/text` that changes the Unicode version is a format change (OI-296).
 - EN-5: `time` values are seconds since the Unix epoch, informational only; nothing depends on them for security
   except where stated (share-link expiry is server-enforced).
 - EN-6: size limits are enforced before allocation: CBOR document ≤ 16 MiB, nesting ≤ 16, arrays ≤ 65 536 elements,
@@ -340,6 +374,7 @@ label used by two constructions below is listed with both.
 | `touch` | WebAuthn PRF input prefix | touch-only unlock within a session (07 KS-16) |
 | `security-key-unlock` | HKDF info | key `K_unlock` of the security-key unlock (07 KS-9) |
 | `security-key-touch` | HKDF info | key `K_touch` of the touch-only unlock within a session (07 KS-16) |
+| `tpm-pin` | HKDF info | authValue of the sealed platform secret of the TPM2 key store, from the PIN: 16 bytes, hex-encoded (07 KS-19) |
 | `device-kek` | HKDF info | device and machine KEK (02 §7) |
 | `pairing` | HKDF info | pairing key `K_p` (05 §3) |
 | `pairing-id` | HKDF info | pairing rendezvous id (05 §3) |
@@ -363,7 +398,7 @@ label used by two constructions below is listed with both.
 | `attachment-chunk` | CAEAD | attachment chunks (04 §4) |
 | `wrap/ak` | Wrap | device-local AK cache (02 §11) |
 | `wrap/ak-prev` | Wrap | AK history chain (02 §5) |
-| `wrap/authority` | Wrap | device authority seed (02 §11) |
+| `wrap/authority` | Wrap | device authority seed and machine seed (02 §11, MK-1) |
 | `wrap/identity` | Wrap | identity seed under AK (02 §4) |
 | `wrap/tk` | Wrap | TK in the owner's keyring (02 §9) |
 | `wrap/ik` | Wrap | item key under TK (04 §1) |
@@ -395,6 +430,7 @@ label used by two constructions below is listed with both.
 | `request-body` | hash | request body in a request proof (05 §17) |
 | `webauthn-login` | hash | WebAuthn login challenge binding the session key (05 §17) |
 | `poll-token` | hash | stored form of a pairing or confirmation poll token (05 §17) |
+| `server-challenge` | MAC label | stateless sign-in challenge under a server key (05 §17 SV-2a) |
 | `invite` | hash | account-creation challenge from an invite token (05 §17) |
 | `org-invite` | hash | stored form of an org invitation secret (05 §8 SH-3) |
 | `account-delete` | Sign | account-deletion request (05 §15.1 AD-1) |
@@ -423,7 +459,47 @@ label used by two constructions below is listed with both.
 | `agent-confirm-code` | hash | confirmation code of an AI agent's request, over its `request_hash` (23 AG-27) |
 | `tuf-pq-salt` | hash | `hmac-secret` salt of a hybrid update-channel key (16 PQ-1) |
 | `tuf-pq-key` | HKDF info | SLH-DSA seeds of a hybrid update-channel key (16 PQ-1) |
+| `tuf-pq-password` | hash | check value of the root password of an epoch in the credentials file (16 PQ-1c) |
 
 **Retired labels of draft 0 (never reuse):** `passkey-kek`, `recovery-kek`, `recovery-code-check`, `merkle-leaf`,
 `merkle-node`, `wrap/gk`, `log/group`, `share-email`, `request-sk` (now `wrap/request-sk`), `request-pk` (now
 `request-pin`).
+
+## 14. Memory hygiene of secrets
+
+Go has no reliable way to erase memory: the runtime copies stacks when they grow, spills registers, and the garbage
+collector frees heap memory without clearing it. `runtime/secret` (an experiment of the Go toolchain since 1.26,
+`GOEXPERIMENT=runtimesecret`, linux/amd64 and linux/arm64 only) erases what a function used. `core/crypto` wraps it
+as `crypto.Erase(f)`: with the experiment `secret.Do(f)`, without it `f()`; `crypto.EraseBuilt` says which.
+
+- MH-1 (what runs inside `Erase`): every operation of `core/crypto` that handles a long-lived secret or derives one:
+  HKDF (every KEK, `K_unlock`, `K_state`, authority seed and subkey derived from a PRF output, platform secret,
+  code or seed), CAEAD seal and open and with them `Wrap` and `Unwrap` (the account key, TKs, IKs, seeds), MAC,
+  HPKE seal and open and with them signcryption (`SC`), building authority and session keys from their seeds (and
+  drawing random seeds), signing with authority, session, SSH and SLH-DSA keys, Shamir split and combine (12 §3),
+  and the CTAP shared secret and decryption with it (the `hmac-secret` output of a security key arrives there).
+  Registers and stack the operation used are erased before `Erase` returns, heap memory it allocated when the
+  garbage collector frees it. Not inside `Erase`: verification (public data only), Argon2 and the other primitives
+  of the importers (`Argon2` allocates up to its memory parameter; the import worker is a process of its own that
+  exits after one file, spec/11 IE-1), TOTP, WebPush, PBKDF2 and AES-GCM of the share and request pages.
+- MH-2 (results): a result that outlives the operation and is not secret (a ciphertext, a signature, a MAC tag, an
+  encapsulated key, a public key) is written into memory allocated before `Erase`, at its final size, so that the
+  runtime does not track it until it is freed. A secret result (a key, a plaintext, a seed, a share, the expanded
+  private keys of an authority) is allocated inside, so that the runtime erases it when it is freed.
+- MH-3 (no growth): inside `Erase` nothing grows: no `append` beyond the capacity, no map insertion, no goroutine.
+  The runtime would track and erase every intermediate allocation of a growing value (`runtime/secret` docs).
+- MH-4 (builds): the CI builds everything with the experiment and runs the tests of the packages whose secrets go
+  through `Erase`, among them a test that a stack buffer written inside `Erase` is gone afterwards and that the same
+  buffer written outside is not (`make runtimesecret`, job `runtimesecret`, `internal/erasetest`). Release builds
+  do not set the experiment (2026-12-21): it carries no compatibility promise, it may change or be withdrawn with a
+  Go release, and a defect in its erasure would sit in the garbage collector of every client; what it adds is
+  forward secrecy against a later read of the process memory (a kernel exploit, a memory image of a suspended
+  machine, swap without encryption), which SA-21 (09) already narrows. OI-284 decides when releases set it.
+- MH-5 (limits): `Erase` does not shorten the life of the secrets the unlocked app keeps on purpose (07 KS-5); it
+  removes the copies an operation leaves behind. Copies made outside `Erase` (a caller's own buffers, a key the
+  standard library expands into an object created before) and pointers are not covered. Every client process is
+  also not dumpable and has no core files (09 SA-21). Locking memory (`mlock`, `MADV_DONTDUMP`) is not used for the
+  Go heap: heap objects share pages with others and move between stacks, the limit `RLIMIT_MEMLOCK` (8 MiB by
+  default) is far below the heap of an unlocked app, and a non-dumpable process with `RLIMIT_CORE` 0 writes no core
+  file anyway. Only memory allocated outside the Go heap for a few fixed-size values may be locked (07 KS-16
+  `session_wrap`). Swap is the system's to protect (encrypted swap or zram).

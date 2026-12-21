@@ -17,6 +17,10 @@ The broker serves the desktop Flatpak only. The CLI and a desktop app outside Fl
 (SK-10). A FIDO2 portal of xdg-desktop-portal that passes `hmac-secret` / PRF with user verification and keeps SK-1
 would replace the broker (OI-275).
 
+The broker never passes a TPM descriptor (`/dev/tpmrm0`): it would give the sandboxed app the whole TPM of the user.
+The TPM2 key store reaches the desktop app later through a relay of its own with a command allow-list (07 KS-25,
+OI-72); HB-1 is unchanged.
+
 ## 2. Interface
 
 - HB-1 (name and methods): the broker owns the well-known name `space.symbolon.Desktop.Hid` on the session bus

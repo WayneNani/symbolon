@@ -99,6 +99,12 @@ interface VaultBackend {
     /** The QR payload of this device's pairing code (shown while it waits to be added). */
     fun pairingQr(code: String): String
 
+    /**
+     * Opens the account's pairing window at the server for 10 minutes (spec/05 PR-11): only then does the server accept
+     * the new device's request. Called when "Gerät hinzufügen" opens.
+     */
+    fun expectPairing()
+
     /** Fetches and verifies the request of a typed code; kept in the core until approved or declined. */
     fun receivePairing(code: String): PairingRequestInfo
 
@@ -332,6 +338,9 @@ enum class ErrorCode(val code: String) {
 
     /** The agent request under the id is not the one shown; nothing was decided (spec/23 AG-10). */
     CHANGED("changed"),
+
+    /** No device of the account opened a pairing window; start "Gerät hinzufügen" there first (spec/05 PR-11). */
+    NO_PAIRING_WINDOW("no-pairing-window"),
     UNKNOWN("unknown");
 
     companion object {

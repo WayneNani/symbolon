@@ -258,7 +258,8 @@ Die App wählt beim Einrichten in dieser Reihenfolge und nennt den gewählten We
 Geprüft und **nicht** vorgeschlagen:
 
 - **TPM mit PIN (OI-72):** Auf Fedora und Debian gehört `/dev/tpmrm0` `root:tss` (0660), normale Benutzer kommen
-  nicht heran.
+  nicht heran. Nachtrag 2026-12-21: Die CLI bietet es als `--key-store tpm2` für Benutzer in der Gruppe `tss`
+  (spec/07 §2.4a); in der Desktop-App erst über ein eigenes TPM-Relay (KS-25), nicht über den Geräte-Vermittler.
   - `systemd-creds --user` (auf systemd 262 geprüft) verschlüsselt über einen root-Dienst mit TPM und
     Host-Schlüssel, nimmt aber **keine PIN** an. Jeder Prozess des Benutzers kann wieder entschlüsseln.
   - Das gibt eine Bindung an den Rechner (eine Sicherung allein reicht nicht mehr), aber keine

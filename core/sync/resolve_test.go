@@ -16,7 +16,7 @@ func codeAuthority(t *testing.T, l *logs.AccountLog, code string) logs.ID {
 	secret, err := crypto.ParseCode(code)
 	ok(t, err)
 	for _, a := range l.Authorities() {
-		k, err := crypto.DeriveAuthorityKeys(secret, a.ID[:])
+		k, err := crypto.DeriveAuthorityKeysOf(testGen(), secret, a.ID[:])
 		ok(t, err)
 		if a.Kind == logs.AuthorityRecovery && k.Kid() == a.Kid() {
 			return a.ID

@@ -414,6 +414,12 @@ func (s *Session) FetchRecovery(ctx context.Context, handle string) (sync.Recove
 	}
 }
 
+// OpenPairingWindow implements sync.Transport.
+func (s *Session) OpenPairingWindow(ctx context.Context) error {
+	_, err := unary(ctx, s, s.svc.pairing.OpenPairingWindow, &symbolonv1.OpenPairingWindowRequest{})
+	return err
+}
+
 // CreatePairing implements sync.Transport (public).
 func (s *Session) CreatePairing(ctx context.Context, pid, account sync.ID, request []byte) ([]byte, error) {
 	if err := checkSize(request, maxRdvRequest); err != nil {

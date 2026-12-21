@@ -1,7 +1,7 @@
 {
   "construction": "cbor",
   "spec": "01 §12 (EN-1…EN-4, EN-6); RFC 8949 §4.2.1",
-  "notes": "Every vector is one CBOR document (hex) decoded into the schema { n: uint, ?b: bytes, ?f: bool, ?l: [uint], ?m: { k: uint, ?long: text }, ?t: text } (optional keys absent, never null; unknown keys rejected). diag is the RFC 8949 §8 diagnostic notation, informational. A valid document decodes and re-encodes to the same bytes; encoders produce exactly these bytes for the value. error: not-canonical (decodes, but is not its own canonical encoding), malformed (does not decode into the schema), not-nfc (a text value is not in Unicode NFC, EN-4; checked after decoding).",
+  "notes": "Every vector is one CBOR document (hex) decoded into the schema { n: uint, ?b: bytes, ?f: bool, ?l: [uint], ?m: { k: uint, ?long: text }, ?t: text } (optional keys absent, never null; unknown keys rejected). diag is the RFC 8949 §8 diagnostic notation, informational. A valid document decodes and re-encodes to the same bytes; encoders produce exactly these bytes for the value. error: not-canonical (decodes, but is not its own canonical encoding), malformed (does not decode into the schema), not-nfc (a text value is not in Unicode NFC, EN-4; checked after decoding). Vectors with target \"any\" are decoded without a schema (a log body, an unknown policy value, an embedded raw value): EN-1 and EN-2 hold there too (no floats, text map keys only, no simple values but false, true and null, canonical and without duplicate keys at every depth).",
   "vectors": [
     {
       "name": "minimal map",
@@ -272,6 +272,114 @@
       "valid": false,
       "error": "not-nfc",
       "rule": "EN-4"
+    },
+    {
+      "name": "any: nested values",
+      "input": {
+        "cbor": "a1617885a26161016262622041006174f5f6",
+        "diag": "{\"x\": [{\"a\": 1, \"bb\": -1}, h'00', \"t\", true, null]}",
+        "target": "any"
+      },
+      "valid": true
+    },
+    {
+      "name": "any: float",
+      "input": {
+        "cbor": "f93e00",
+        "diag": "1.5",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "any: float nested in a map",
+      "input": {
+        "cbor": "a16178f93e00",
+        "diag": "{\"x\": 1.5}",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "any: map key not text",
+      "input": {
+        "cbor": "a10102",
+        "diag": "{1: 2}",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-2"
+    },
+    {
+      "name": "any: byte-string map key",
+      "input": {
+        "cbor": "a1410101",
+        "diag": "{h'01': 1}",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-2"
+    },
+    {
+      "name": "any: simple value",
+      "input": {
+        "cbor": "a16178e0",
+        "diag": "{\"x\": simple(0)}",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-3"
+    },
+    {
+      "name": "any: undefined",
+      "input": {
+        "cbor": "a16178f7",
+        "diag": "{\"x\": undefined}",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-3"
+    },
+    {
+      "name": "any: duplicate key nested",
+      "input": {
+        "cbor": "a16178a2616101616102",
+        "diag": "{\"x\": {\"a\": 1, \"a\": 2}}",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "malformed",
+      "rule": "EN-1"
+    },
+    {
+      "name": "any: keys out of order nested",
+      "input": {
+        "cbor": "a16178a2616201616102",
+        "diag": "{\"x\": {\"b\": 1, \"a\": 2}}",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "not-canonical",
+      "rule": "EN-1"
+    },
+    {
+      "name": "any: integer not in shortest form nested",
+      "input": {
+        "cbor": "a16178811805",
+        "diag": "{\"x\": [5_0]}",
+        "target": "any"
+      },
+      "valid": false,
+      "error": "not-canonical",
+      "rule": "EN-1"
     }
   ]
 }

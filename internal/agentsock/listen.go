@@ -3,6 +3,7 @@ package agentsock
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -171,4 +172,21 @@ func peerOf(c *net.UnixConn) (sshagent.Peer, error) {
 }
 
 // Harden hardens the agent process (SA-21): not dumpable and RLIMIT_CORE 0 on Linux, RLIMIT_CORE 0 on macOS.
-func Harden() error { return sysdep.Harden() }
+func Harden() error { return harden() }
+
+// harden is sysdep.Harden; the tests replace it.
+var harden = sysdep.Harden
+
+// HardenOrWarn hardens a client process first thing in main (SA-21: every client program that holds or relays
+// secrets). A failure is written to w as a warning and the program goes on; on a platform without hardening
+// (sysdep.ErrUnsupported) it writes nothing.
+func HardenOrWarn(w io.Writer, program string) {
+	err := harden()
+	if err == nil {
+		return
+	}
+	if errors.Is(err, sysdep.ErrUnsupported) {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "%s: process hardening failed (core dumps or ptrace possible): %v\n", program, err)
+}

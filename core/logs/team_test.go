@@ -307,7 +307,7 @@ func proposalAt(w *world, typ string, body any, pid byte) *Proposal {
 	b, err := cbor.Marshal(body)
 	ok0(w.t, err)
 	last := w.entries[len(w.entries)-1]
-	return &Proposal{Log: w.log, Type: typ, Body: b, Base: last.Ref(), Proposal: ID{pid}, Expiry: 1000, Time: 500}
+	return NewProposal(w.log, typ, b, last.Ref(), ID{pid}, 1000, 500)
 }
 
 func (w *world) approval(p *Proposal, name string) *Approval {
@@ -396,6 +396,16 @@ func TestTeamCheckProposal(t *testing.T) {
 		{"QU-1_plain_type", func(w *world) *Proposal {
 			return proposalAt(w, TypeAnchor, AnchorBody{}, 9)
 		}, ErrMalformed, "QU-1"},
+		{"LV-1_generation", func(w *world) *Proposal {
+			p := proposalAt(w, TypeSetRole, OrgSetRoleBody{Member: dave(w), Role: OrgAdmin}, 9)
+			p.G = 9
+			return p
+		}, ErrUnsupportedVersion, "LV-1"},
+		{"LV-1_version", func(w *world) *Proposal {
+			p := proposalAt(w, TypeSetRole, OrgSetRoleBody{Member: dave(w), Role: OrgAdmin}, 9)
+			p.V = Version + 1
+			return p
+		}, ErrUnsupportedVersion, "LV-1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -475,6 +485,14 @@ func TestTeamRelayDecode(t *testing.T) {
 	wantRule(t, err, ErrMalformed, "QR-4")
 	_, err = DecodeProposal(enc(RelayProposal{V: 2, Proposal: *p}))
 	wantRule(t, err, ErrUnsupportedVersion, "QR-4")
+	// A body with a duplicate key or not in canonical form is refused, although the body is kept as raw bytes
+	// (01 EN-1 at every depth; review note R1-4 of 2026-12-21).
+	for _, body := range []RawCBOR{{0xa2, 0x61, 0x61, 0x01, 0x61, 0x61, 0x02}, {0xa1, 0x61, 0x61, 0x18, 0x01}} {
+		bp := *p
+		bp.Body = body
+		_, err = DecodeProposal(enc(RelayProposal{V: 1, Proposal: bp}))
+		wantRule(t, err, ErrMalformed, "QR-4")
+	}
 	vp := *p
 	vp.Log.Kind = KindVault
 	_, err = DecodeProposal(enc(RelayProposal{V: 1, Proposal: vp}))
@@ -561,4 +579,30 @@ func TestDecodePolicy(t *testing.T) {
 	_, err = DecodePolicy([]byte{0xff})
 	wantRule(t, err, ErrMalformed, "LV-3")
 	hasCause(t, err)
+}
+
+// TestRule_QR8_ProposalCoversVersion (03 §8, QU-1, 13 QR-8): the quorum signatures cover the entry's format version
+// and generation. The server cannot turn one set of approvals into two valid entries that differ only in v (or g),
+// which would show the members a fork with identical content and signers. Regression of review finding S3
+// (2026-12-21).
+func TestRule_QR8_ProposalCoversVersion(t *testing.T) {
+	w := teamOrg(t)
+	e := w.quorum(TypeSetRole, OrgSetRoleBody{Member: w.accts["dave"].id, Role: OrgAdmin}, 9, "alice", "carol")
+	if p := ProposalOf(e); p.V != e.V || p.G != e.G {
+		t.Fatal("proposal of the entry", p.V, p.G)
+	}
+	ok0(t, w.org().Append(e))
+	v2 := *e
+	v2.V = 2
+	wantRule(t, w.org().Append(&v2), ErrSignature, "LV-5")
+	p := ProposalOf(e)
+	q := ProposalOf(&v2)
+	if bytes.Equal(p.Message(e.Signers[0]), q.Message(e.Signers[0])) {
+		t.Fatal("v is not part of the signed message")
+	}
+	g := p
+	g.G = 2
+	if bytes.Equal(p.Message(e.Signers[0]), g.Message(e.Signers[0])) {
+		t.Fatal("g is not part of the signed message")
+	}
 }

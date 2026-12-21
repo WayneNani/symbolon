@@ -241,30 +241,50 @@ func TestCeremonyEdgeCases(t *testing.T) {
 	expect(t, "registration next to a corrupt credential", err, connect.CodeInternal)
 }
 
-// TestChallengeLimit: begin requests are unauthenticated, so an account has at most 32 open sign-in ceremonies of
-// all kinds together; every begin method then refuses.
+// TestChallengeLimit (OI-39, spec/05 SV-2a): the public begin requests store nothing, so nobody can occupy an
+// account's sign-in places from however many addresses; only the challenges of signed-in sessions (passkey
+// registration, account deletion) are stored, at most 32 per account.
 func TestChallengeLimit(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	alice := e.signUp("alice")
-	registerPasskey(t, alice, newAuthenticator(t))
-	machine, _ := alice.registerMachine()
+	key := newAuthenticator(t)
+	registerPasskey(t, alice, key)
+	machine, mkeys := alice.registerMachine()
 	anon := e.anonymous()
-	for i := range 32 {
-		if _, err := anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{AccountId: alice.account[:],
-			AuthorityId: alice.authority[:]})); err != nil {
-			t.Fatalf("challenge %d: %v", i, err)
+	for i := range 40 {
+		_, err := anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{AccountId: alice.account[:],
+			AuthorityId: alice.authority[:]}))
+		expect(t, "authority challenge", err, 0)
+		_, err = anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:],
+			SessionKey: crypto.GenerateSessionKey().Public().Bytes()}))
+		expect(t, "passkey login challenge", err, 0)
+		_, err = anon.machine.BeginMachineSignIn(ctx, req(&symbolonv1.BeginMachineSignInRequest{AccountId: alice.account[:], MachineId: machine[:]}))
+		expect(t, "machine challenge", err, 0)
+		if t.Failed() {
+			t.Fatalf("begin %d", i)
 		}
 	}
-	_, err := anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{AccountId: alice.account[:], AuthorityId: alice.authority[:]}))
-	expect(t, "33rd authority challenge", err, connect.CodeResourceExhausted)
-	_, err = anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:],
-		SessionKey: crypto.GenerateSessionKey().Public().Bytes()}))
-	expect(t, "passkey login challenge", err, connect.CodeResourceExhausted)
-	_, err = alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{}))
-	expect(t, "passkey registration challenge", err, connect.CodeResourceExhausted)
-	_, err = anon.machine.BeginMachineSignIn(ctx, req(&symbolonv1.BeginMachineSignInRequest{AccountId: alice.account[:], MachineId: machine[:]}))
-	expect(t, "machine challenge", err, connect.CodeResourceExhausted)
+	var stored int
+	if err := e.db.Admin.QueryRow(ctx, "select count(*) from app.auth_challenges").Scan(&stored); err != nil || stored != 0 {
+		t.Fatalf("public begins stored %d challenges (%v)", stored, err)
+	}
+	// The flood blocks no sign-in.
+	if _, err := alice.signIn(alice.authority, alice.keys); err != nil {
+		t.Fatalf("authority sign-in after the flood: %v", err)
+	}
+	expect(t, "passkey login after the flood", passkeyLogin(alice, key, nil), 0)
+	if _, err := alice.machineSignIn(machine, mkeys); err != nil {
+		t.Fatalf("machine sign-in after the flood: %v", err)
+	}
+	// Challenges of signed-in sessions are stored: 32 per account.
+	for i := range 32 {
+		if _, err := alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{})); err != nil {
+			t.Fatalf("registration challenge %d: %v", i, err)
+		}
+	}
+	_, err := alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{}))
+	expect(t, "33rd registration challenge", err, connect.CodeResourceExhausted)
 }
 
 // TestMachineGrantBoundaries: a TK envelope needs a grant of the vault to the machine; a machine reads only the

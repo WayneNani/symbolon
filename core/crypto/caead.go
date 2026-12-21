@@ -23,20 +23,28 @@ const (
 	MaxCAEADPlaintext = 16 << 20
 )
 
-// CAEADSeal encrypts pt under the 32-byte key with the context-committing AEAD of A2 and returns
+// CAEADSeal encrypts pt under the 32-byte key with the context-committing AEAD of A2 in generation 1 and returns
 // g(1) ‖ n(24) ‖ C(32) ‖ ct, where g is the generation byte (spec 01 §1.1). label names the purpose (for example "item"); labels starting with "wrap/" are reserved for
 // Wrap. ad is the canonical CBOR encoding of the associated-data map; it is bound through H(ad).
 func CAEADSeal(key Secret, label string, ad, pt []byte) ([]byte, error) {
+	return CAEADSealOf(Generation, key, label, ad, pt)
+}
+
+// CAEADSealOf is CAEADSeal in generation g (GN-1, GN-2): the output starts with g and the derivation uses the
+// generation's labels. The writer chooses g by the account's generation (03 AL-16); a generation this build does not
+// implement is ErrGeneration.
+func CAEADSealOf(g uint64, key Secret, label string, ad, pt []byte) ([]byte, error) {
 	if err := checkPurposeLabel(label); err != nil {
 		return nil, err
 	}
-	return caeadSeal(key, label, ad, pt)
+	return caeadSeal(g, key, label, ad, pt)
 }
 
 // CAEADOpen reverses CAEADSeal. It recomputes the commitment C and compares it in constant time before it
-// decrypts. Every failure that depends on the ciphertext, the key value, the label value or ad returns ErrAuth
-// (CA-5); only a key of the wrong size (ErrKeySize), an invalid label (ErrLabel) or a generation byte other than
-// Generation (ErrGeneration, CA-2) is reported separately.
+// decrypts. It opens every generation this build implements, with that generation's derivation (the leading byte
+// g). Every failure that depends on the ciphertext, the key value, the label value or ad returns ErrAuth (CA-5);
+// only a key of the wrong size (ErrKeySize), an invalid label (ErrLabel) or a generation byte this build does not
+// implement (ErrGeneration, CA-2) is reported separately.
 func CAEADOpen(key Secret, label string, ad, sealed []byte) (Secret, error) {
 	if err := checkPurposeLabel(label); err != nil {
 		return nil, err
@@ -44,13 +52,18 @@ func CAEADOpen(key Secret, label string, ad, sealed []byte) (Secret, error) {
 	return caeadOpen(key, label, ad, sealed)
 }
 
-// Wrap encrypts a key under a key-encryption key: CAEAD.Seal(kek, "wrap/" ‖ label, ad, key) (A3). The ad must name
-// the wrapped key's identifier, purpose, owner and epoch.
+// Wrap encrypts a key under a key-encryption key in generation 1: CAEAD.Seal(kek, "wrap/" ‖ label, ad, key) (A3).
+// The ad must name the wrapped key's identifier, purpose, owner and epoch.
 func Wrap(kek Secret, label string, ad []byte, key Secret) ([]byte, error) {
+	return WrapOf(Generation, kek, label, ad, key)
+}
+
+// WrapOf is Wrap in generation g (GN-1); Unwrap opens every generation this build implements.
+func WrapOf(g uint64, kek Secret, label string, ad []byte, key Secret) ([]byte, error) {
 	if err := checkLabel(label); err != nil {
 		return nil, err
 	}
-	return caeadSeal(kek, wrapPrefix+label, ad, key)
+	return caeadSeal(g, kek, wrapPrefix+label, ad, key)
 }
 
 // Unwrap reverses Wrap.
@@ -73,13 +86,18 @@ func checkPurposeLabel(label string) error {
 	return nil
 }
 
-// caeadSeal implements CAEAD.Seal with a fresh random nonce. label may carry the "wrap/" prefix.
-func caeadSeal(key Secret, label string, ad, pt []byte) ([]byte, error) {
-	return caeadSealNonce(key, label, ad, pt, randomBytes(NonceSize))
+// caeadSeal implements CAEAD.Seal of generation g with a fresh random nonce. label may carry the "wrap/" prefix.
+func caeadSeal(g uint64, key Secret, label string, ad, pt []byte) ([]byte, error) {
+	s, err := suiteOf(g)
+	if err != nil {
+		return nil, err
+	}
+	return caeadSealNonce(s, key, label, ad, pt, randomBytes(NonceSize))
 }
 
-// caeadSealNonce implements CAEAD.Seal with the given 24-byte nonce (deterministic; used by tests and vectors).
-func caeadSealNonce(key Secret, label string, ad, pt, nonce []byte) ([]byte, error) {
+// caeadSealNonce implements CAEAD.Seal of generation s with the given 24-byte nonce (deterministic; used by tests
+// and vectors).
+func caeadSealNonce(s *suite, key Secret, label string, ad, pt, nonce []byte) ([]byte, error) {
 	if len(key) != KeySize {
 		return nil, ErrKeySize
 	}
@@ -87,12 +105,16 @@ func caeadSealNonce(key Secret, label string, ad, pt, nonce []byte) ([]byte, err
 		return nil, ErrTooLarge
 	}
 	adHash := Hash(ad)
-	commit, ke := caeadDerive(key, nonce, label, adHash[:])
+	// The ciphertext is not secret: it is allocated here at its final size and filled inside Erase (MH-2).
 	out := make([]byte, 0, Overhead+len(pt))
-	out = append(out, Generation)
+	out = append(out, s.g)
 	out = append(out, nonce...)
-	out = append(out, commit...)
-	return xSeal(ke, nonce, adHash[:], pt, out), nil
+	Erase(func() {
+		commit, ke := caeadDerive(s, key, nonce, label, adHash[:])
+		out = append(out, commit...)
+		out = xSeal(ke, nonce, adHash[:], pt, out)
+	})
+	return out, nil
 }
 
 // caeadOpen implements CAEAD.Open.
@@ -106,24 +128,35 @@ func caeadOpen(key Secret, label string, ad, sealed []byte) (Secret, error) {
 	if len(sealed) > MaxCAEADPlaintext+Overhead {
 		return nil, ErrAuth
 	}
-	if sealed[0] != Generation {
-		return nil, ErrGeneration
+	s, err := suiteOf(uint64(sealed[0]))
+	if err != nil {
+		return nil, err
 	}
 	body := sealed[GenerationSize:]
 	nonce := body[:NonceSize]
 	commit := body[NonceSize : NonceSize+CommitmentSize]
 	adHash := Hash(ad)
-	want, ke := caeadDerive(key, nonce, label, adHash[:])
+	var pt Secret
+	Erase(func() {
+		pt, err = caeadOpenBody(s, key, label, nonce, commit, adHash[:], body[NonceSize+CommitmentSize:])
+	})
+	return pt, err
+}
+
+// caeadOpenBody checks the commitment and decrypts; caeadOpen runs it inside Erase (MH-1). The plaintext is secret
+// and allocated there, so it is erased when it is freed.
+func caeadOpenBody(s *suite, key Secret, label string, nonce, commit, adHash, ct []byte) (Secret, error) {
+	want, ke := caeadDerive(s, key, nonce, label, adHash)
 	if subtle.ConstantTimeCompare(commit, want) != 1 {
 		return nil, ErrAuth
 	}
-	return xOpen(ke, nonce, adHash[:], body[NonceSize+CommitmentSize:])
+	return xOpen(ke, nonce, adHash, ct)
 }
 
-// caeadDerive computes C ‖ Ke = HKDF(ikm = K, salt = n, info = LABEL("caead") ‖ g ‖ len16(label) ‖ label ‖ H(ad),
-// 64) for g = Generation, the only generation this package seals and opens (GN-2).
-func caeadDerive(key, nonce []byte, label string, adHash []byte) (commit, ke []byte) {
-	info := appendLen16(append(Label(labelCAEAD), Generation), label)
+// caeadDerive computes C ‖ Ke = HKDF(ikm = K, salt = n, info = LABEL_g("caead") ‖ g ‖ len16(label) ‖ label ‖
+// H(ad), 64) for the generation s (GN-2).
+func caeadDerive(s *suite, key, nonce []byte, label string, adHash []byte) (commit, ke []byte) {
+	info := appendLen16(append(s.label(labelCAEAD), s.g), label)
 	info = append(info, adHash...)
 	okm := hkdfKey(key, nonce, info, CommitmentSize+KeySize)
 	return okm[:CommitmentSize], okm[CommitmentSize:]

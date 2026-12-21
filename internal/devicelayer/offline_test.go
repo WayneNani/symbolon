@@ -208,7 +208,7 @@ func TestOfflineCopy(t *testing.T) {
 		r.PutGossip(ctx, nil), r.SetVaultMember(ctx, id, id, ""), r.CreateOrg(ctx, id), r.SetOrgMember(ctx, id, id, ""),
 		r.CreateOrgInvite(ctx, id, id, sync.Hash{}), r.RedeemOrgInvite(ctx, id, nil),
 		r.PutOrgProposal(ctx, id, id, nil, 0), r.PutOrgApproval(ctx, id, id, nil), r.DeleteOrgProposal(ctx, id, id),
-		r.RevokeAuthority(ctx, id),
+		r.RevokeAuthority(ctx, id), r.OpenPairingWindow(ctx),
 	}
 	_, err = r.PutEnvelope(ctx, sync.Envelope{})
 	refused = append(refused, err)

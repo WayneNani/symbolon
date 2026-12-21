@@ -23,6 +23,9 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/idpflow"
+	"github.com/WayneNani/symbolon/internal/keystore/tpmstore"
+	"github.com/WayneNani/symbolon/internal/tpm2"
+	"github.com/WayneNani/symbolon/internal/tpm2/swtpm"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -30,13 +33,16 @@ const origin = "https://vault.example.org"
 
 // world is one in-process memserver, a clock and the hooks the commands call while they wait.
 type world struct {
-	t        *testing.T
-	clock    int64
-	srv      *memserver.Server
-	handles  map[string]logs.ID
-	down     bool  // machine sessions are unreachable
-	dialErr  error // machine sessions fail with this error
-	anonErr  error // anonymous sessions fail with this error
+	t       *testing.T
+	clock   int64
+	srv     *memserver.Server
+	handles map[string]logs.ID
+	down    bool  // machine sessions are unreachable
+	dialErr error // machine sessions fail with this error
+	anonErr error // anonymous sessions fail with this error
+	// noWindow: no device of the account runs 'pair --accept'. Otherwise the account's pairing window is opened right
+	// before the new device's request (05 PR-11), as 'pair --accept' on the other device does.
+	noWindow bool
 	rpErr    error // GetRelyingParty fails with this error (an older server: client.ErrUnimplemented)
 	sleepErr error // waiting fails with this error (an interrupted wait)
 	// recoveryTamper rewrites the recovery material the server hands out (a lying server)
@@ -74,6 +80,7 @@ type world struct {
 	onDelete                       func()          // called when the server deletes an account (account delete)
 	pwned                          *fakePwned      // the range service of the breach check (spec/10 §5)
 	secrets                        *fakeSecrets    // the Secret Service of the session bus (--key-store, OI-38)
+	swtpm                          *swtpm.TPM      // the TPM of --key-store tpm2 (nil: none, tpmstore.ErrNoTPM)
 	clis                           []*cli          // the installations of this world (fork copies them)
 	tlogErr                        error           // tree heads of account sessions fail with this error
 	copies                         map[*cli]*cli   // fork: the copy of each cli of the original world
@@ -373,6 +380,11 @@ func (a memAnon) CreatePairing(ctx context.Context, pid, account logs.ID, req []
 	if err := a.w.hit(); err != nil {
 		return nil, err
 	}
+	if !a.w.noWindow {
+		if err := a.w.srv.Session(account).OpenPairingWindow(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return a.Session.CreatePairing(ctx, pid, account, req)
 }
 
@@ -484,6 +496,16 @@ type cli struct {
 	w    *world
 	home string
 	out  *bytes.Buffer // stdout of the running command (readable from hooks)
+	// initPIN are the lines tryInitNamed types after the invite token (the TPM PIN prompts of --key-store tpm2).
+	initPIN []string
+}
+
+// openTPM is env.tpm: the world's swtpm, or no TPM at all.
+func (w *world) openTPM() (tpm2.Transport, func() error, error) {
+	if w.swtpm == nil {
+		return nil, nil, tpmstore.ErrNoTPM
+	}
+	return w.swtpm, func() error { return nil }, nil
 }
 
 func (w *world) cli() *cli {
@@ -541,9 +563,9 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 		store:   c.w.store,
 		entries: c.w.readHook(),
 		pwned:   c.w.pwned,
-		secrets: c.w.secrets.connect,
-		oidc:    c.w.oidc,
-		scim:    c.w.scim,
+		secrets: c.w.secrets.connect, tpm: c.w.openTPM,
+		oidc: c.w.oidc,
+		scim: c.w.scim,
 	}
 }
 
@@ -859,12 +881,12 @@ func (c *cli) tryInitNamed(handle, name string, extra ...string) result {
 	// through a stdin reader that is filled lazily.
 	out, errb := &bytes.Buffer{}, &bytes.Buffer{}
 	c.out = out
-	in := &lazyStdin{lines: []string{"invite-123", "not-a-code"}, out: out}
+	in := &lazyStdin{lines: append(append([]string{"invite-123"}, c.initPIN...), "not-a-code"), out: out}
 	vars := map[string]string{"SYMBOLON_HOME": c.home}
 	e := &env{stdin: in, stdout: out, stderr: errb, getenv: func(k string) string { return vars[k] },
 		now: func() time.Time { return time.Unix(c.w.clock, 0) }, net: memConnector{c.w},
 		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) }, store: c.w.store,
-		entries: c.w.readHook(), secrets: c.w.secrets.connect}
+		entries: c.w.readHook(), secrets: c.w.secrets.connect, tpm: c.w.openTPM}
 	code := run(context.Background(), append([]string{"init", "--server", origin, "--handle", handle, "--name", name},
 		extra...), e)
 	return result{out: out.String(), err: errb.String(), code: code}

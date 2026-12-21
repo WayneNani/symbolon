@@ -248,8 +248,8 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   can read the item in the short time the collection is open and can read the app's memory while it is unlocked:
   a compromised endpoint stays outside the threat model (00). If the user lets the daemon unlock the collection at
   login or gives it an empty password, the presence check is gone; `docs/desktop.md` says so. Other platforms
-  (macOS Keychain with a Secure Enclave key, Windows with a TPM key and Windows Hello) and a TPM2 store on Linux
-  implement the same interface later (OI-71, OI-72).
+  (macOS Keychain with a Secure Enclave key, Windows with a TPM key and Windows Hello) implement the same interface
+  later (OI-71); the TPM2 store of Linux is §2.4a.
 - KS-8 (local preferences): favourites are a device-local preference, not part of the item (no format change): a
   file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
   counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
@@ -311,14 +311,15 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   nothing of a dedicated credential. Removing a key deletes its entry from the record; the credential stays on the
   key (it takes no slot). The PIN travels from the app's dialog through the bindings to the Go side, which is the
   process that already holds the decrypted vault while it is unlocked; it is not stored (SK-6, KS-14e).
-- KS-12 (CLI, OI-38): `symbolon init`, `pair`, `recover` and `unlock --key` take `--key-store file|secret-service`.
+- KS-12 (CLI, OI-38): `symbolon init`, `pair`, `recover` and `unlock --key` take `--key-store
+  file|secret-service|tpm2` (`tpm2`: §2.4a).
   With `secret-service` the CLI keeps its platform secret as in KS-1…KS-3 (same collection and attributes, its own
   store id) through `internal/keystore` and `internal/keystore/secretbus`; the device record names the store and the
   store id (`key_store`, `store_id`, both absent for the file). Every command that opens the device runs KS-2 (the
   daemon's prompt is the user presence of DV-3 for that command) and keeps the secret only for the process's
   lifetime. The 0600 file of §2.2 stays the default and the explicit choice for servers and scripts (KS-6); both
-  register `storage = "software"` (KS-4) and `symbolon status` names the store. The CLI never falls back from one
-  store to the other: without a Secret Service the command stops (`keystore.ErrUnavailable`); a dismissed prompt is
+  register `storage = "software"` (KS-4; `tpm2`: KS-22) and `symbolon status` names the store. The CLI never falls
+  back from one store to another: without a Secret Service the command stops (`keystore.ErrUnavailable`); a dismissed prompt is
   `keystore.ErrCancelled`. Deleting the account removes the item as well. KS-7 applies unchanged.
 - KS-13 (one credential for authority and lock): a security key that is a passkey authority of the account (02 §3.2)
   also serves as a lock of the device, with no second credential:
@@ -442,6 +443,108 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     presence check, not a verification (02 DV-3 holds through the system's own screen lock, which drops the wrap).
     The settings and the setup say so; users who leave the key connected may turn KS-16 off.
 
+### 2.4a TPM2 key store (Linux, OI-72)
+
+A device can keep its platform secret sealed by the machine's TPM 2.0 under a PIN (`key_store = "tpm2"`). The CLI
+implements it (`--key-store tpm2`, KS-12; the store `internal/keystore/tpmstore`, the TPM client `internal/tpm2`);
+the desktop app does not offer it yet (KS-25) and does not link it. The client is a thin layer over
+`github.com/google/go-tpm` (package `tpm2`, pinned; docs/entscheidungen.md 2026-12-21), which encodes the commands,
+runs the sessions of KS-20 and checks their response HMACs; the client chooses templates, policy and sessions and
+checks what go-tpm leaves to the caller (KS-18, KS-20).
+
+- KS-17 (device): the store opens the kernel's resource manager `/dev/tpmrm0`, never `/dev/tpm0`: the kernel flushes
+  every transient object and session of a descriptor when it is closed. On Fedora and Debian the node is
+  `root:tss 0660`, so the user must be a member of the group `tss` (docs/cli.md). That membership lets every process
+  of the user send commands to the TPM: use up the PIN attempts of other TPM users (for example a LUKS volume with
+  TPM and PIN) and, while the TPM's lockout authorization is empty, clear the TPM; docs/cli.md says so and recommends
+  a lockout authorization. A missing node is "no TPM" (`tpmstore.ErrNoTPM`), a node the user may not open "no access,
+  group `tss`" (`tpmstore.ErrTPMAccess`). The client never falls back to another store (KS-12).
+- KS-18 (sealed object): nothing is stored in the TPM (no NV index, no persistent object).
+  1. **Storage key:** `TPM2_CreatePrimary` in the owner hierarchy, authorized with the empty owner password, with
+     the ECC template of the TCG provisioning guidance: NIST P-256, restricted decryption key, AES-128-CFB, nameAlg
+     SHA-256, `fixedTPM`, `fixedParent`, `sensitiveDataOrigin`, `userWithAuth`, `noDA`, unique x and y 32 zero bytes.
+     The TPM derives the same key from its owner seed every time until it is cleared. The client checks that the
+     returned public area is that template with a P-256 point and that the returned name is nameAlg ‖ H(public
+     area). A persistent key of another program (for example at `0x81000001`) is never used: any member of `tss` can
+     place one there. A TPM whose owner hierarchy has a password (`TPMA_PERMANENT.ownerAuthSet`, read before) is
+     refused (`tpmstore.ErrOwnerPassword`): the client never sends a wrong owner authorization.
+  2. **Object:** `TPM2_Create` under the storage key: a keyed-hash object without a scheme (sealed data), nameAlg
+     SHA-256, `fixedTPM`, `fixedParent`, `adminWithPolicy`; `userWithAuth` clear (only the policy authorizes), `noDA`
+     clear (every failed authorization counts, KS-21); `authPolicy` = `TPM2_PolicyAuthValue`, then
+     `TPM2_PolicyCommandCode(TPM_CC_Unseal)`; data = the 32-byte platform secret drawn by the client; `userAuth` = the
+     authValue of KS-19. The policy allows nothing but `Unseal` with an HMAC that proves the authValue: no password
+     session that would carry it in clear, no `ObjectChangeAuth`, no duplication.
+  3. **Probe:** before anything else is written the store unseals the new object once and compares (KS-23).
+  4. **File:** `tpm-<store id>` (0600) in the data directory, next to the device record, strict canonical CBOR
+     `{v: 1, public, private, srk, manufacturer}` of at most 4 KiB: `public` the object's `TPMT_PUBLIC`, `private` the
+     content of its `TPM2B_PRIVATE` (encrypted and integrity-protected by the TPM under the storage key), `srk` the
+     storage key's name at sealing, `manufacturer` `TPM_PT_MANUFACTURER` at sealing (printable ASCII, padding
+     removed). The device record holds `key_store = "tpm2"` and the store id (16 random bytes in hex, as KS-1).
+- KS-19 (PIN): at least 6 characters (Unicode code points after NFC) and at most 128 bytes of UTF-8, asked twice at
+  setup and once by every command that opens the device. The authValue is the lowercase hex encoding of
+  `HKDF-SHA-256(ikm = PIN, salt = store id, info = LABEL("tpm-pin"), 16)`, 32 ASCII bytes. The encoding keeps zero
+  bytes out of it: go-tpm v0.9.8 cuts an authValue at its first zero byte when it computes a session's HMAC key (fixed
+  upstream after that release), so about one PIN in eight would fail for ever and use up attempts; `internal/tpm2`
+  refuses an authValue with an inner zero byte (`tpm2.ErrAuthValue`). There is no slow KDF: the TPM limits the guesses (KS-21), and whoever can read the
+  TPM's secrets reads the sealed secret itself. There is no PIN change: a copy of the old file would keep opening
+  with the old PIN, so a real change needs a new platform secret (a new device: pair it, then remove the old one).
+- KS-20 (the bus): every session that carries the authValue or the secret is an unbound session **salted** with the
+  storage key (an ephemeral P-256 key, `salt = KDFe(Z, "SECRET", x_e, x_srk)`), with SHA-256 and AES-128-CFB
+  parameter encryption: `Create` runs in an HMAC session with `decrypt` (the sensitive part travels encrypted),
+  `Unseal` in a one-time policy session with `encrypt` (the secret travels encrypted), each session started with a
+  fresh salt for every attempt. go-tpm checks the response HMAC of both; the client additionally refuses a response
+  frame whose size field is not its length, larger than 4096 bytes, or an error code with a body or sessions. It sends
+  again only after `TPM_RC_RETRY`, `TPM_RC_YIELDED` or `TPM_RC_TESTING` (at most 4 times; the TPM did
+  not run the command). Before every unseal the storage key's name must equal `srk`; another key is
+  `tpmstore.ErrTPMChanged` and is never used as the salt key. Protected: a passive listener on the bus between CPU
+  and TPM (an SPI or LPC sniffer) learns neither the PIN's authValue nor the secret. Not protected: an active
+  attacker on the bus or in the transport **at setup**, who can substitute the storage key (trust on first use, as
+  systemd does; certifying the storage key with the endorsement key is open, OI-72), and a process that talks to the
+  TPM directly (KS-17), which learns nothing without the PIN but can use up attempts.
+  - **No PCR binding** (decision 2026-12-21): a policy over PCRs locks the user out after every firmware, boot
+    loader or kernel update unless the object is resealed under a signed policy (`PolicyAuthorize`, systemd-pcrlock),
+    infrastructure the client does not have. Its gain would be that a thief cannot try PINs after booting another
+    system; the dictionary-attack limit bounds those tries already. A user who wants measured boot binds the disk
+    encryption to the PCRs.
+- KS-21 (dictionary attack): `noDA` is clear, so every wrong PIN increments the TPM's failure counter. Before it asks
+  for a new PIN the store reads `TPM_PT_PERMANENT` and the dictionary-attack parameters (`TPM2_GetCapability`, not
+  authenticated: these checks find a misconfigured TPM, not an attacker) and refuses a TPM in lockout
+  (`tpmstore.ErrLockout`) and one whose `TPM_PT_LOCKOUT_INTERVAL` is 0, which has no dictionary-attack protection
+  (`tpmstore.ErrNoDA`). At unlock: a TPM in lockout is `ErrLockout` before the PIN is asked for; a wrong PIN
+  (`TPM_RC_AUTH_FAIL`, `TPM_RC_BAD_AUTH`) is `tpmstore.WrongPINError` with the attempts left (`TPM_PT_MAX_AUTH_FAIL`
+  − `TPM_PT_LOCKOUT_COUNTER`, unknown if the TPM does not say); `TPM_RC_LOCKOUT` is `ErrLockout`. The client never
+  changes the dictionary-attack parameters and never resets a lockout: that needs the lockout authorization, the
+  machine owner's (docs/cli.md).
+- KS-22 (`storage`): the device registers `"hardware"` (02 DV-2) unless `manufacturer` is that of a known software
+  TPM, then `"software"`: `"IBM"`, the reference implementation that swtpm and libtpms run (also behind the vTPM of
+  QEMU and libvirt). This is a heuristic against a misconfiguration, not an attestation: the answer is not
+  authenticated, and a virtual TPM of another hypervisor (Hyper-V answers `"MSFT"`, as Microsoft Pluton does) passes.
+  A check of the endorsement key's certificate against vendor roots, like 05 SK-4a for security keys, is open
+  (OI-72). `systemd-creds` never counts as `"hardware"` (docs/entwurf-security-key-standard.md §5).
+- KS-23 (unlock): every command that opens the device reads the file, opens the TPM, checks for lockout, asks for the
+  PIN, creates the storage key and compares its name (KS-20), loads the object (password session: the private part
+  is encrypted and integrity-protected by the TPM), runs the policy and `Unseal`, and flushes the transient objects.
+  The secret lives only for the process's lifetime (as KS-12). Errors: a missing file is `keystore.ErrNotFound`; a
+  file that does not decode, an object the TPM refuses (`TPM2_Load` answers a parameter error, such as an integrity
+  failure) or an unsealed value that is not 32 bytes is `keystore.ErrCorrupt`; another storage key is
+  `tpmstore.ErrTPMChanged`.
+- KS-24 (life cycle): the TPM keeps nothing, so deleting the account removes the file with the data directory. A
+  cleared TPM (firmware setup, `TPM2_Clear`) or a replaced mainboard loses the platform secret: the device is
+  recovered with the recovery sheet (05 §4) or paired from another device into a new data directory. A backup of the
+  data directory is useless without that TPM and the PIN.
+- KS-25 (desktop Flatpak, planned, OI-72): the sandbox does not grant `/dev/tpmrm0` (only `--device=all`, which 27 §1
+  rejects). The FIDO device broker of 27 does not pass a TPM descriptor either: a descriptor would give the sandboxed
+  process, which runs the network code and the webview (26), the whole TPM of the user (KS-17: other users' PIN
+  attempts, `TPM2_Clear`). The way that keeps the sandbox is a **TPM relay** next to the broker: it opens its own
+  descriptor on `/dev/tpmrm0` and passes, one command at a time, only `TPM2_GetCapability` (properties),
+  `TPM2_CreatePrimary` under `TPM_RH_OWNER` with exactly the template of KS-18, `TPM2_StartAuthSession`,
+  `TPM2_PolicyAuthValue`, `TPM2_PolicyCommandCode`, `TPM2_Create`, `TPM2_Load`, `TPM2_Unseal` and
+  `TPM2_FlushContext` of handles it created for that caller, and refuses every other command (`Clear`,
+  `DictionaryAttack*`, NV, `EvictControl`, `HierarchyChangeAuth`, …). The relay sees commands and responses but no
+  secret: the sensitive parameters are encrypted under a salt it cannot recover (KS-20), and a relay that substitutes
+  the storage key is caught by `srk`, except at setup (as an attacker on the bus). It can use up PIN attempts, as any
+  member of `tss`. Until the relay exists the desktop app offers no TPM store (KS-14g unchanged).
+
 ### 2.5 Platform secret of the Android app (AP 3.4)
 
 The Android app is a device authority of its own like the desktop app (§2.4): its data directory lies in the
@@ -562,6 +665,11 @@ OfflineCopy = { v: 1,
 - UC-2: an unconfirmed device MAY read and decrypt. It MUST NOT create or modify items or heads, grants, keyring or
   other wraps, envelopes, or account-log entries other than its own `add-authority` (AL-12), and MUST NOT register
   passkeys or create share links. Attempts fail with `logs.ErrUnconfirmed`. The UI shows "unconfirmed device".
+  The core enforces it, not only the frontends (review note H1, 2026-12-21): `account.Device` for account-log entries
+  and wraps, and the sync engine for every vault, org and head write (`core/sync` `writerOf`: a device that is
+  unconfirmed, or whose account log forked (03 FR-4, `logs.ErrFork`), gets no signing identity for a write;
+  `WriteHead` and `AppendVault` check the engine's own device, and a replica that is not a device, a machine or a
+  verifier, writes neither). Frontends still check first, so that they do not offer the write.
 - UC-3: the device becomes confirmed through head confirmation by a device the user holds (05 §3.1, CF-1…CF-4) or,
   if no other device of the account is active, through explicit user confirmation of the full authority history
   (CF-5). The way it was confirmed is recorded (`joined` stays; a CF-5 confirmation is shown in the device list).

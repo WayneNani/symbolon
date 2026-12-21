@@ -204,10 +204,10 @@ func Combine(owner *logs.AccountLog, r *Request, shares []Share) (crypto.Secret,
 	}
 	parts := distinct(shares, uint64(len(a.Emergency.Trustees)))
 	k := int(a.Emergency.Threshold) //nolint:gosec // G115: AL-13 bounds it to 2…16
-	kid := a.Kid()
+	kid, g := a.Kid(), a.Bundle.B.Generation()
 	found := subsets(parts, k, make([]crypto.Share, 0, k), func(c []crypto.Share) crypto.Secret {
-		secret := must(crypto.CombineShares(c)) // k ≥ 2 distinct indices in 1…16, 32 bytes each
-		keys := must(crypto.DeriveAuthorityKeys(secret, r.Authority[:]))
+		secret := must(crypto.CombineShares(c))                               // k ≥ 2 distinct indices in 1…16, 32 bytes each
+		keys := must(crypto.DeriveAuthorityKeysOf(g, secret, r.Authority[:])) // the recorded generation (GN-7)
 		if keys.Kid() != kid {
 			secret.Wipe()
 			return nil

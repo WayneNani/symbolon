@@ -2,8 +2,9 @@
 // stores opaque bytes and enforces the same server-side rules as server/ (server/README.md): one write per log
 // position, head position, item revision and id; sequence continuity (seq n needs seq n − 1 with the stated hash,
 // item rev n needs rev n − 1); vault roles for reads and writes; size limits; pairing and confirmation rendezvous
-// with one request and one response per id, a poll token and a 10-minute lifetime; and the rate limits as counters
-// (8 open pairings per account, 10 recovery fetches per account and hour). It never inspects content, so honest
+// with one request and one response per id, a poll token and a 10-minute lifetime; pairing requests only while an
+// existing device of the account holds its pairing window open (05 PR-11); and the rate limits as counters (8
+// pairing requests per window, 10 recovery fetches per account and hour). It never inspects content, so honest
 // flows succeed and every lie is the harness's doing.
 //
 // Emergency access (spec/12 §8) follows server/ except for the sign-in gate (emergency.go). Access requests (spec/15
@@ -133,8 +134,13 @@ type rendezvous struct {
 	poll     [crypto.HashSize]byte
 	response []byte
 	done     bool
+	window   uint64 // the pairing window it was created in (pairings)
 	expires  uint64
 }
+
+// pairingWindow is an account's open pairing window (05 PR-11): the pairing requests created in it count against
+// MaxOpenPairing. Every opening is a new window (server/: opened_at).
+type pairingWindow struct{ id, expires uint64 }
 
 // Server is the honest in-memory server. It is safe for concurrent use.
 type Server struct {
@@ -146,6 +152,8 @@ type Server struct {
 	accts   map[logs.ID]*acct
 	handles map[string]logs.ID
 	rdv     map[logs.ID]*rendezvous
+	windows map[logs.ID]pairingWindow
+	opened  uint64 // pairing windows opened so far
 	orgs    map[logs.ID]*org
 	owners  map[logs.ID]logs.ID // machine id → owner account (RegisterMachine)
 	links   map[logs.ID]*shareLink
@@ -187,7 +195,7 @@ type Server struct {
 // New returns an empty server with the given clock (seconds).
 func New(now func() uint64) *Server {
 	return &Server{now: now, logs: map[logs.LogID][]record{}, vaults: map[logs.ID]*vault{}, accts: map[logs.ID]*acct{},
-		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}, orgs: map[logs.ID]*org{},
+		handles: map[string]logs.ID{}, rdv: map[logs.ID]*rendezvous{}, windows: map[logs.ID]pairingWindow{}, orgs: map[logs.ID]*org{},
 		owners: map[logs.ID]logs.ID{}, links: map[logs.ID]*shareLink{}, deleted: map[logs.ID]bool{},
 		past: map[logs.ID]map[logs.ID]bool{}, former: map[logs.ID]map[logs.ID]uint64{},
 		quota:    Quota{Vault: DefaultVaultQuota, Account: DefaultAccountQuota},
@@ -614,9 +622,13 @@ func (c *Session) create(kind string, id, account logs.ID, request []byte) ([]by
 	}
 	now := c.s.now()
 	if kind == kindPairing {
+		w, ok := c.s.windows[account]
+		if !ok || w.expires <= now {
+			return nil, sync.ErrForbidden // no pairing window (05 PR-11)
+		}
 		open := 0
 		for _, r := range c.s.rdv {
-			if r.kind == kindPairing && r.account == account && r.expires > now {
+			if r.kind == kindPairing && r.account == account && r.expires > now && r.window == w.id {
 				open++
 			}
 		}
@@ -627,7 +639,7 @@ func (c *Session) create(kind string, id, account logs.ID, request []byte) ([]by
 	poll := make([]byte, 32)
 	_, _ = rand.Read(poll)
 	c.s.rdv[id] = &rendezvous{kind: kind, account: account, request: bytes.Clone(request),
-		poll: crypto.Hash(crypto.Label("poll-token"), poll), expires: now + RendezvousTTL}
+		poll: crypto.Hash(crypto.Label("poll-token"), poll), window: c.s.windows[account].id, expires: now + RendezvousTTL}
 	c.s.write()
 	return poll, nil
 }
@@ -650,6 +662,9 @@ func (c *Session) complete(kind string, id logs.ID, response []byte) error {
 		return err
 	}
 	r.response, r.done = bytes.Clone(response), true
+	if kind == kindPairing {
+		delete(c.s.windows, r.account)
+	}
 	c.s.write()
 	return nil
 }
@@ -667,7 +682,17 @@ func (c *Session) take(kind string, id logs.ID, poll []byte) (bool, []byte, erro
 	return true, bytes.Clone(r.response), nil
 }
 
-// CreatePairing implements sync.Transport (public).
+// OpenPairingWindow implements sync.Transport: it opens or renews the own account's pairing window for
+// RendezvousTTL (05 PR-11); a completed pairing closes it.
+func (c *Session) OpenPairingWindow(_ context.Context) error {
+	defer c.lock()()
+	c.s.opened++
+	c.s.windows[c.account] = pairingWindow{id: c.s.opened, expires: c.s.now() + RendezvousTTL}
+	c.s.write()
+	return nil
+}
+
+// CreatePairing implements sync.Transport (public; only while the account's pairing window is open, PR-11).
 func (c *Session) CreatePairing(_ context.Context, pid, account logs.ID, request []byte) ([]byte, error) {
 	defer c.lock()()
 	return c.create(kindPairing, pid, account, request)

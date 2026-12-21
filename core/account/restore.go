@@ -169,11 +169,8 @@ func Restore(l *logs.AccountLog, s *Saved, o Options) (*Device, error) {
 		return nil, ErrSaved
 	}
 	kek := o.kek(s.Authority)
-	seed, err := crypto.Unwrap(kek, "authority", mustCBOR(authorityAD{s.Authority}), s.Local.AuthorityWrap)
-	if err != nil {
-		return nil, wrapErr(ErrSaved, err)
-	}
-	keys, err := crypto.AuthorityKeysFromSeed(seed)
+	defer kek.Wipe()
+	keys, err := crypto.UnwrapAuthority(kek, "authority", mustCBOR(authorityAD{s.Authority}), s.Local.AuthorityWrap)
 	if err != nil {
 		return nil, wrapErr(ErrSaved, err)
 	}

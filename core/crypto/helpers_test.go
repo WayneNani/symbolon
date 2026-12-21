@@ -85,3 +85,14 @@ func catchPanic(f func()) (v any) {
 }
 
 func unmarshalForTest(b []byte, v any) error { return cbor.Unmarshal(b, v) }
+
+// otherSuite returns generation 1 with the generation byte g, or generation 1 itself for g = 1. It is not in suites:
+// objects of it are "another generation" that only tests can build.
+func otherSuite(g byte) *suite {
+	if g == Generation {
+		return gen1
+	}
+	s := *gen1
+	s.g = g
+	return &s
+}

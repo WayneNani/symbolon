@@ -355,7 +355,7 @@ type chainCopy interface {
 func (e *Engine) CreateOrg(ctx context.Context, d *account.Device) (logs.OrgRef, error) {
 	var ref logs.OrgRef
 	err := e.run(ctx, func(w *ClientState) error {
-		identity, err := identityOf(d)
+		identity, err := writerOf(d)
 		if err != nil {
 			return err
 		}
@@ -437,7 +437,7 @@ func adminRole(r logs.OrgRole) bool {
 // synced copy.
 func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.Device,
 	change func(o *logs.OrgLog) orgChange) (QuorumOutcome, error) {
-	identity, err := identityOf(d)
+	identity, err := writerOf(d)
 	if err != nil {
 		return QuorumOutcome{}, err
 	}
@@ -448,10 +448,7 @@ func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.D
 	c := change(o)
 	if c.quorum {
 		if o.Threshold() > 1 {
-			if _, err := quorumIdentity(d); err != nil {
-				return QuorumOutcome{}, err
-			}
-			return e.propose(ctx, o, c, identity)
+			return e.propose(ctx, o, c, identity) // writerOf checked what quorumIdentity checks (13 QR-5)
 		}
 	}
 	en := e.orgEntry(o, c, identity)
@@ -685,7 +682,7 @@ func compareIDs(a, b ID) int { return strings.Compare(string(a[:]), string(b[:])
 // high-water mark): those may be forgeries by the removed authority and are reported (logs.ErrStaleIdentity).
 func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error {
 	return e.run(ctx, func(w *ClientState) error {
-		identity, err := identityOf(d)
+		identity, err := writerOf(d)
 		if err != nil {
 			return err
 		}

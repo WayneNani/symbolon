@@ -253,6 +253,19 @@ func (v vaultServer) GetItemBlobs(ctx context.Context, req *connect.Request[symb
 
 type pairingServer struct{ *server }
 
+// OpenPairingWindow opens the pairing window of the caller's account (PR-11).
+func (p pairingServer) OpenPairingWindow(ctx context.Context, _ *connect.Request[symbolonv1.OpenPairingWindowRequest]) (*connect.Response[symbolonv1.OpenPairingWindowResponse], error) {
+	id, err := identity(ctx)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	expires, err := p.st.OpenPairingWindow(ctx, id)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	return connect.NewResponse(&symbolonv1.OpenPairingWindowResponse{ExpiresAt: ts(expires)}), nil
+}
+
 func (p pairingServer) CreatePairing(ctx context.Context, req *connect.Request[symbolonv1.CreatePairingRequest]) (*connect.Response[symbolonv1.CreatePairingResponse], error) {
 	m := req.Msg
 	poll := random(auth.TokenSize)

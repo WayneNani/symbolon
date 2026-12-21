@@ -51,8 +51,9 @@ const (
 const (
 	// SecretSize is the size of the emergency secret S (EA-3).
 	SecretSize = 32
-	// MaxRequestSize bounds a request wire before it is decoded.
-	MaxRequestSize = 4096
+	// MaxRequestSize bounds a request wire before it is decoded. The wire carries a hybrid signature of the owner's
+	// identity, so the bound leaves room for a later generation (28 CM-20: about 4.9 KiB in the test generation).
+	MaxRequestSize = 8192
 	// ReleaseWindow is how long after the waiting period a trustee may still release for a request, on its own
 	// clock from its first sight (EA-31; the server lets a request expire after created_at + wait + this window).
 	ReleaseWindow = 30 * 24 * 3600

@@ -65,6 +65,10 @@ jobs:
     timeout-minutes: 20
     env:
       SYMBOLON_REQUIRE_DBUS: "1"
+      # The TPM2 key store (internal/tpm2, internal/keystore, cmd/symbolon) is tested against swtpm.
+      SYMBOLON_TEST_SWTPM: "1"
+      # swtpm's state below /tmp: Ubuntu's AppArmor profile of swtpm may refuse /dev/shm (TMPDIR).
+      SYMBOLON_SWTPM_DIR: /tmp
       # Temporary files in RAM: the fault sweeps of cmd/symbolon write and fsync thousands of small files (docs/ci.md).
       TMPDIR: /dev/shm
     steps:
@@ -75,11 +79,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # The Secret Service adapter (internal/keystore/secretbus) is tested against a private dbus-daemon.
-      - name: dbus-daemon
+      # The Secret Service adapter (internal/keystore/secretbus) is tested against a private dbus-daemon, the TPM2
+      # key store against swtpm (a software TPM, libtpms).
+      - name: dbus-daemon and swtpm
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dbus-daemon
+          sudo apt-get install -y --no-install-recommends dbus-daemon swtpm
       - name: Build and vet
         run: |
           go build ./...
@@ -95,6 +100,8 @@ jobs:
     timeout-minutes: 20
     env:
       SYMBOLON_REQUIRE_DBUS: "1"
+      SYMBOLON_TEST_SWTPM: "1"
+      SYMBOLON_SWTPM_DIR: /tmp
       TMPDIR: /dev/shm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,10 +111,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: dbus-daemon
+      - name: dbus-daemon and swtpm
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dbus-daemon
+          sudo apt-get install -y --no-install-recommends dbus-daemon swtpm
       - name: Tests with race detector
         run: make race-rest
 
@@ -177,11 +184,56 @@ jobs:
       - name: Tests with race detector (shard 4 of 4)
         run: make race-cli SHARD=4 SHARDS=4
 
+  # The crypto with runtime/secret (spec/01 §14, MH-4): everything builds with GOEXPERIMENT=runtimesecret, and the
+  # packages whose secrets go through crypto.Erase pass their tests with it, the check that the stack is erased
+  # (internal/erasetest) included. Release builds do not set the experiment yet.
+  runtimesecret:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build and test with GOEXPERIMENT=runtimesecret
+        run: make runtimesecret
+
   # MC/DC and condition coverage (mutonce; strict packages 100 %, the others 90 % per package and every && or ||
   # decision in full) and the statement coverage gate.
   gates:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      SYMBOLON_SWTPM_DIR: /tmp
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # mcdc-rest runs the tests of the TPM2 key store against swtpm (Makefile, SYMBOLON_TEST_SWTPM).
+      - name: swtpm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends swtpm
+      - name: MC/DC gate (strict packages, mutonce, 100 %)
+        run: make mcdc
+      - name: MC/DC gate (other packages, mutonce, 90 % per package)
+        run: make mcdc-rest
+      - name: Statement coverage gate
+        run: make cover
+
+  # Test generation (spec/28 CM-17): the core packages and the harness on accounts of a generation with other labels
+  # and other lengths, and the guards that keep it out of every release (make test-testgen).
+  testgen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       TMPDIR: /dev/shm
     steps:
@@ -192,12 +244,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: MC/DC gate (strict packages, mutonce, 100 %)
-        run: make mcdc
-      - name: MC/DC gate (other packages, mutonce, 90 % per package)
-        run: make mcdc-rest
-      - name: Statement coverage gate
-        run: make cover
+      - name: Tests in the test generation and release guards
+        run: make test-testgen
 
   # Mutation testing of the lines a pull request changes in the strict packages (mutonce -diff, gate 95 %): catches
   # tests that execute code without checking its result, which the coverage gates cannot see. The full run over all
@@ -303,6 +351,8 @@ jobs:
         run: make cover-server
       - name: Server MC/DC gate (mutonce, 90 % per package)
         run: make mcdc-server
+      - name: End-to-end tests in the test generation (spec/28 CM-17)
+        run: make test-testgen-server
 
   # SSH agent against real OpenSSH (>= 8.9; Ubuntu 24.04 ships 9.6) and Git (spec/09 §7): ssh-add, ssh-keygen -Y,
   # logins at unprivileged sshd instances on 127.0.0.1, hostile clients, the peer check with a second user.

@@ -236,7 +236,7 @@ func (e *Engine) Transparency() TransparencyStatus {
 	}
 	for _, w := range t.Witnesses {
 		st.Witnesses = append(st.Witnesses, WitnessStatus{Kid: w.Kid, Size: w.Size, Time: w.Time,
-			Stale: stale(w.Seen, now)})
+			Stale: stale(w.Seen, now) || ahead(w)})
 	}
 	if t.Pending != 0 {
 		st.OwnStale = stale(t.Pending, now)
@@ -246,6 +246,12 @@ func (e *Engine) Transparency() TransparencyStatus {
 
 // stale reports whether a time (0: never) lies StaleAfter or more before now.
 func stale(at, now uint64) bool { return now >= at+StaleAfter }
+
+// ahead reports whether a kept co-signature's time lies more than tlog.MaxAhead after its verification (TL-15). Only
+// a state written before the rule holds one: it counts as stale (TL-9, TL-10) and the witness's next valid
+// co-signature replaces it (newerCosig). Its size still counts for the witnessed size like any older co-signature's:
+// the size the witness signed does not depend on its clock.
+func ahead(w WitnessSeen) bool { return tlog.Ahead(w.Time, w.Seen) }
 
 // SetWitnesses configures the witnesses this holder requires (TL-5): at most tlog.MaxWitnesses distinct kids and a
 // threshold between 1 and their number (none and 0 switch witnesses off). Co-signatures verified before are kept
@@ -605,9 +611,12 @@ func (e *Engine) compareHead(ctx context.Context, w *ClientState, h TreeRef) err
 
 // cosigned checks the co-signatures of the configured witnesses (TL-5): each valid one is compared with the view
 // (an inconsistent one is a split) and kept if it is newer than the witness's last; the witnessed size follows.
-// Co-signatures of other keys, of another origin or that do not verify are ignored.
+// Co-signatures of other keys, of another origin or that do not verify are ignored, and so are those whose time lies
+// more than tlog.MaxAhead after this holder's clock (TL-15): their head is still compared with the view, since a
+// signed head that does not fit the view is a split whatever its time.
 func (e *Engine) cosigned(ctx context.Context, w *ClientState, head tlog.Served) error {
 	t := tlogOf(w)
+	now := e.now()
 	for _, sc := range head.Cosigs {
 		c, err := tlog.DecodeCosig(sc.Cosig)
 		if err != nil {
@@ -624,23 +633,26 @@ func (e *Engine) cosigned(ctx context.Context, w *ClientState, head tlog.Served)
 		if err := e.compareHead(ctx, w, TreeRef{Size: sc.Size, Root: sc.Root}); err != nil {
 			return err
 		}
+		if tlog.Ahead(c.Time, now) {
+			continue
+		}
 		if !newerCosig(sc.Size, c.Time, old) {
 			continue
 		}
 		t.Witnesses = upsert(t.Witnesses, WitnessSeen{Kid: kid, Size: sc.Size, Root: sc.Root, Time: c.Time,
-			Seen: e.now()}, witnessKey)
+			Seen: now}, witnessKey)
 	}
 	t.Witnessed = witnessed(t)
 	return nil
 }
 
 // newerCosig reports whether a co-signature of size and time is newer than a witness's last: a larger size, or the
-// same size and a later time.
+// same size and a later time or a last one whose time lay too far ahead (TL-15, ahead).
 func newerCosig(size, time uint64, old WitnessSeen) bool {
 	if size != old.Size {
 		return size > old.Size
 	}
-	return time > old.Time
+	return time > old.Time || ahead(old)
 }
 
 // reachFloor compares a handed-over head with the view once the view reached it (TL-6a).
@@ -893,9 +905,13 @@ func (e *Engine) CheckOwn() error {
 	return fresh.View.Covers(tagOf(e.ownAccount()), e.ownHashes(), witnessed(fresh), fresh.Threshold)
 }
 
-// recent reports whether a co-signature was made and verified within StaleAfter of now.
+// recent reports whether a co-signature was made and verified within StaleAfter of now, its time not too far ahead
+// of its verification (TL-15).
 func recent(w WitnessSeen, now uint64) bool {
 	if stale(w.Seen, now) {
+		return false
+	}
+	if ahead(w) {
 		return false
 	}
 	return w.Time+StaleAfter > now

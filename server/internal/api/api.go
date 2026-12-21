@@ -63,8 +63,8 @@ type Config struct {
 	// IdP are the issuers with their key sets that IdP assertions may come from (spec/24 IP-13,
 	// SYMBOLON_IDP_ISSUERS). Empty: no org can set an IdP mirror.
 	IdP IdPIssuers
-	// Now is the clock of the IdP checks (IP-10) and of the stateless sign-in challenges (SV-2a); nil means
-	// time.Now.
+	// Now is the clock of the IdP checks (IP-10), of the stateless sign-in challenges (SV-2a) and of the time bound
+	// of witness co-signatures (spec/20 TL-15); nil means time.Now.
 	Now func() time.Time
 }
 

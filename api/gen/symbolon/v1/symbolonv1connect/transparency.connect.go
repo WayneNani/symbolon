@@ -55,8 +55,9 @@ type TransparencyServiceClient interface {
 	// `to`; 0 < from ≤ to ≤ the current size (INVALID_ARGUMENT otherwise).
 	GetConsistencyProof(context.Context, *connect.Request[v1.GetConsistencyProofRequest]) (*connect.Response[v1.GetConsistencyProofResponse], error)
 	// AddCosignature stores a witness co-signature (TL-14). The witness must be allowed by the operator, the
-	// signature must verify over the server's origin, the size and the root, and the root must be the tree's root at
-	// that size: otherwise INVALID_ARGUMENT. A co-signature older than the stored one of the witness is ignored.
+	// signature must verify over the server's origin, the size and the root, the witness's time must be at most 600
+	// seconds after the server's clock (TL-15), and the root must be the tree's root at that size: otherwise
+	// INVALID_ARGUMENT. A co-signature older than the stored one of the witness is ignored.
 	AddCosignature(context.Context, *connect.Request[v1.AddCosignatureRequest]) (*connect.Response[v1.AddCosignatureResponse], error)
 	// GetTreeLeaves returns the encoded leaves with start ≤ index < end, at most 1024 (TL-13).
 	GetTreeLeaves(context.Context, *connect.Request[v1.GetTreeLeavesRequest]) (*connect.Response[v1.GetTreeLeavesResponse], error)
@@ -136,8 +137,9 @@ type TransparencyServiceHandler interface {
 	// `to`; 0 < from ≤ to ≤ the current size (INVALID_ARGUMENT otherwise).
 	GetConsistencyProof(context.Context, *connect.Request[v1.GetConsistencyProofRequest]) (*connect.Response[v1.GetConsistencyProofResponse], error)
 	// AddCosignature stores a witness co-signature (TL-14). The witness must be allowed by the operator, the
-	// signature must verify over the server's origin, the size and the root, and the root must be the tree's root at
-	// that size: otherwise INVALID_ARGUMENT. A co-signature older than the stored one of the witness is ignored.
+	// signature must verify over the server's origin, the size and the root, the witness's time must be at most 600
+	// seconds after the server's clock (TL-15), and the root must be the tree's root at that size: otherwise
+	// INVALID_ARGUMENT. A co-signature older than the stored one of the witness is ignored.
 	AddCosignature(context.Context, *connect.Request[v1.AddCosignatureRequest]) (*connect.Response[v1.AddCosignatureResponse], error)
 	// GetTreeLeaves returns the encoded leaves with start ≤ index < end, at most 1024 (TL-13).
 	GetTreeLeaves(context.Context, *connect.Request[v1.GetTreeLeavesRequest]) (*connect.Response[v1.GetTreeLeavesResponse], error)

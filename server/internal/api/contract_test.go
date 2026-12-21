@@ -50,7 +50,7 @@ var publicAllowlist = map[protoreflect.FullName]string{
 	"symbolon.v1.RequestLinkService.SendRequestLinkCode":  "as SendShareLinkCode for a request with email",
 	"symbolon.v1.TransparencyService.GetTreeHead":         "witnesses have no account (spec/20 TL-12): size, root and co-signatures, no leaf; reveals the number of account-log entries of the instance",
 	"symbolon.v1.TransparencyService.GetConsistencyProof": "as GetTreeHead: inner node hashes only, no leaf (TP4)",
-	"symbolon.v1.TransparencyService.AddCosignature":      "a witness uploads its co-signature (TL-14): only allowed kids, verified signature over this origin and the tree's root at that size, the newest per witness",
+	"symbolon.v1.TransparencyService.AddCosignature":      "a witness uploads its co-signature (TL-14, TL-15): only allowed kids, verified signature over this origin and the tree's root at that size, a time at most 600 s ahead, the newest per witness",
 }
 
 // Responses with a repeated field that is bounded without page_size, with the reason.

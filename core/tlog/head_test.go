@@ -260,3 +260,28 @@ func TestDecoderBoundAllocations(t *testing.T) {
 		}
 	}
 }
+
+// TestRule_TL15_Ahead: a co-signature may lie at most MaxAhead seconds after the verifier's clock; 2^63 and the
+// largest time are refused, a time in the past never.
+func TestRule_TL15_Ahead(t *testing.T) {
+	const now = 1_800_000_000
+	for _, c := range []struct {
+		time uint64
+		want bool
+	}{
+		{0, false},
+		{now - 1, false},
+		{now, false},
+		{now + MaxAhead, false},
+		{now + MaxAhead + 1, true},
+		{1 << 63, true},
+		{^uint64(0), true},
+	} {
+		if got := Ahead(c.time, now); got != c.want {
+			t.Fatalf("Ahead(%d, %d) = %v", c.time, uint64(now), got)
+		}
+	}
+	if MaxAhead != 600 {
+		t.Fatal("TL-15 tolerates 600 seconds")
+	}
+}

@@ -699,6 +699,13 @@ RestrictAddressFamilies=AF_INET AF_INET6
 Restart=always
 ```
 
+Die **Uhr des Zeugen** muss stimmen (NTP, z. B. `systemd-timesyncd`). Server und Clients nehmen keine Gegenzeichnung
+an, deren Zeit nach ihrer eigenen Uhr mehr als 10 Minuten in der Zukunft liegt (spec/20 TL-15): Der Server lehnt den
+Upload mit `invalid_argument` ab, der Zeuge meldet bei jeder Runde `poll failed` im Journal, und die Clients warnen
+nach 24 Stunden, dass der Zeuge veraltet ist (TL-9). Sobald die Uhr wieder stimmt, zählt die nächste Runde.
+Gegenzeichnungen, die ein älterer Server von einem Zeugen mit vorgehender Uhr gespeichert hatte, löscht die Migration
+00031 einmalig.
+
 Meldet der Zeuge `ALARM: the server's tree does not extend the co-signed one`, hat der Server den Baum
 zurückgesetzt oder zwei verschiedene Bäume gezeigt. Der Zeuge zeichnet dann nichts mehr gegen, bis der Server wieder
 eine Erweiterung seines Stands zeigt; den Zustand nicht von Hand zurücksetzen, sondern den Betreiber fragen. Ein

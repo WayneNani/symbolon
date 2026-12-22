@@ -178,6 +178,53 @@ func TestAuthorities(t *testing.T) {
 	}
 }
 
+// TestRevokeCredential (spec/05 RV-6, OI-298): revoking a login-only credential needs account.write, removes the
+// credential from sign-in and ends the sessions it signed in; the credential of a passkey authority, a foreign, an
+// unknown or an already removed credential is not found.
+func TestRevokeCredential(t *testing.T) {
+	w := newWorld(t)
+	alice := w.signUp("alice")
+	bob := w.signUp("bob")
+	passkey := rid()
+	is(t, "register", w.st.RegisterAuthority(w.ctx, alice.full, passkey, "passkey", rnd(32), rnd(64)), nil)
+	loginOnly := store.Credential{CredentialID: rnd(16), JSON: []byte(`{"id":"l"}`)}
+	bound := store.Credential{CredentialID: rnd(16), AuthorityID: passkey, JSON: []byte(`{"id":"p"}`)}
+	is(t, "login-only credential", w.st.AddCredential(w.ctx, alice.full, loginOnly), nil)
+	is(t, "passkey credential", w.st.AddCredential(w.ctx, alice.full, bound), nil)
+	session := rnd(32)
+	if _, err := w.st.LoginSession(w.ctx, alice.id, loginOnly, store.NewSession{TokenHash: session, Method: "webauthn",
+		CredentialID: loginOnly.CredentialID, SessionKey: rnd(32), Privileges: store.AllPrivileges, TTL: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+
+	is(t, "bob revokes alice's credential", w.st.RevokeCredential(w.ctx, bob.full, loginOnly.CredentialID), store.ErrNotFound)
+	is(t, "revoke without account.write",
+		w.st.RevokeCredential(w.ctx, alice.with(store.AccountRead), loginOnly.CredentialID), store.ErrNotFound)
+	is(t, "credential of a passkey authority", w.st.RevokeCredential(w.ctx, alice.full, bound.CredentialID), store.ErrNotFound)
+	is(t, "unknown credential", w.st.RevokeCredential(w.ctx, alice.full, rnd(16)), store.ErrNotFound)
+	if _, err := w.st.SessionByToken(w.ctx, session); err != nil {
+		t.Fatalf("session ended by a refused revocation: %v", err)
+	}
+
+	is(t, "revoke", w.st.RevokeCredential(w.ctx, alice.full, loginOnly.CredentialID), nil)
+	is(t, "revoke again", w.st.RevokeCredential(w.ctx, alice.full, loginOnly.CredentialID), store.ErrNotFound)
+	_, err := w.st.SessionByToken(w.ctx, session)
+	is(t, "session of the removed credential", err, store.ErrNotFound)
+	var revoked bool
+	if err := w.db.Admin.QueryRow(w.ctx, "select revoked_at is not null from app.sessions where token_hash = $1",
+		session).Scan(&revoked); err != nil || !revoked {
+		t.Errorf("session row revoked=%v (%v), want it ended at once", revoked, err)
+	}
+	creds, err := w.st.LoginCredentials(w.ctx, alice.id)
+	if err != nil || len(creds) != 1 || creds[0].AuthorityID != passkey {
+		t.Errorf("credentials after the revocation: %v %v, want only the passkey's", creds, err)
+	}
+	if _, err := w.st.SessionByToken(w.ctx, alice.token); err != nil {
+		t.Errorf("device session ended with the credential: %v", err)
+	}
+	is(t, "register the removed id again", w.st.AddCredential(w.ctx, alice.full, loginOnly), store.ErrConflict)
+}
+
 // TestChallenges: a challenge is single use, bound to its kind, and an account has at most 32 open ones.
 func TestChallenges(t *testing.T) {
 	w := newWorld(t)

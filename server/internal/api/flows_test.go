@@ -660,6 +660,72 @@ func TestWebAuthn(t *testing.T) {
 	})
 }
 
+// TestRevokeCredential (spec/05 §7 "Remove a login-only credential", RV-6, OI-298): a login-only credential
+// registered without an authority signs in until RevokeCredential removes it; then its session ends at once and it no
+// longer signs in. The credential of a passkey authority goes only with its authority.
+func TestRevokeCredential(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice, bob := e.signUp("alice"), e.signUp("bob")
+	register := func(key *authenticator, authority []byte) []byte {
+		b := must(alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{AuthorityId: authority})))
+		return must(alice.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
+			ChallengeId: b.Msg.GetChallengeId(), AttestationJson: key.attest(b.Msg.GetOptionsJson(), nil)}))).Msg.GetCredentialId()
+	}
+	loginOnly, bound := newAuthenticator(t), newAuthenticator(t)
+	loginID := register(loginOnly, nil)
+	passkey := randID()
+	boundID := register(bound, passkey[:])
+
+	anon := e.anonymous()
+	login := func(key *authenticator) (*client, error) {
+		session := crypto.GenerateSessionKey()
+		b, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:],
+			SessionKey: session.Public().Bytes()}))
+		if err != nil {
+			return nil, err
+		}
+		res, err := anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
+			AssertionJson: key.assert(b.Msg.GetOptionsJson(), alice.account[:], nil)}))
+		if err != nil {
+			return nil, err
+		}
+		c := &client{e: e, account: alice.account, session: session, token: res.Msg.GetSessionToken()}
+		c.connect()
+		return c, nil
+	}
+	c, err := login(loginOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alive := func(c *client) error {
+		_, err := c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+		return err
+	}
+	expect(t, "login-only session", alive(c), 0)
+	revoke := func(by *client, id []byte) error {
+		_, err := by.auth.RevokeCredential(ctx, req(&symbolonv1.RevokeCredentialRequest{CredentialId: id}))
+		return err
+	}
+
+	expect(t, "empty credential id", revoke(alice, nil), connect.CodeInvalidArgument)
+	expect(t, "credential id of 1024 bytes", revoke(alice, make([]byte, 1024)), connect.CodeInvalidArgument)
+	expect(t, "another account revokes it", revoke(bob, loginID), connect.CodeNotFound)
+	expect(t, "without account.write", revoke(alice.withPrivileges(store.AccountRead), loginID), connect.CodePermissionDenied)
+	expect(t, "credential of a passkey authority", revoke(alice, boundID), connect.CodeNotFound)
+	expect(t, "session survives the refusals", alive(c), 0)
+
+	expect(t, "revoke", revoke(alice, loginID), 0)
+	expect(t, "session of the removed credential", alive(c), connect.CodeUnauthenticated)
+	_, err = login(loginOnly)
+	expect(t, "login with the removed credential", err, connect.CodeUnauthenticated)
+	expect(t, "revoke again", revoke(alice, loginID), connect.CodeNotFound)
+	if _, err := login(bound); err != nil {
+		t.Errorf("the passkey's credential stopped signing in: %v", err)
+	}
+	expect(t, "the device session", alive(alice), 0)
+}
+
 // Gossip (spec/07 §7): one record per registered authority, replaced on upload, paged by authority id, visible
 // only to the own account.
 func TestGossip(t *testing.T) {

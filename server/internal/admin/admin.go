@@ -1,7 +1,7 @@
-// Package admin implements symbolon-admin: migrate, invite, status, delete-account, audit-retention and idp-clear. It connects
-// as the owner role app_owner, whose credentials the server never holds. Admins can create invites, see counts,
-// delete accounts and set the retention of the access log; there is nothing to read in a vault (konzept §10: admins
-// can lock and delete, not read).
+// Package admin implements symbolon-admin: migrate, invite, status, account, delete-account, audit-retention and
+// idp-clear. It connects as the owner role app_owner, whose credentials the server never holds. Admins can create
+// invites, see counts, disable, enable and delete accounts and set the retention of the access log; there is nothing
+// to read in a vault (konzept §10: admins can lock and delete, not read).
 package admin
 
 import (
@@ -27,6 +27,12 @@ commands:
   migrate                         apply the schema migrations (as app_owner)
   invite                          create a single-use account invite, valid for 24 hours; prints the token once
   status                          print the build of this binary, the schema version and object counts
+  account disable <handle> | --id <account id>
+                                  disable an account: it no longer signs in and every session of it, its machines'
+                                  included, ends at once (spec/05 SV-5); recorded in the audit log
+  account enable <handle> | --id <account id>
+                                  enable a disabled account again; its users sign in anew, a deleted account stays
+                                  deleted
   delete-account <handle> [--yes] show what deleting the account removes; with --yes delete it irreversibly
                                   (spec/05 §15.1 AD-7)
   audit-retention [<days>]        print or set the retention of the access log (1 to 3650 days, AU-3)
@@ -84,6 +90,7 @@ var commands = map[string]command{
 	"migrate":         {args: []int{0}, migrate: migrate},
 	"invite":          {args: []int{0}, run: invite},
 	"status":          {args: []int{0}, run: status},
+	"account":         {args: []int{2, 3}, run: account},
 	"delete-account":  {args: []int{1, 2}, run: deleteAccount},
 	"audit-retention": {args: []int{0, 1}, run: auditRetention},
 	"idp-clear":       {args: []int{1}, run: idpClear},
@@ -122,6 +129,51 @@ func status(ctx context.Context, a *store.Admin, _ []string, url string, require
 	_, err = fmt.Fprintf(out, "build:           %s\nschema version:  %d\naccounts:        %d\nactive sessions: %d\nopen invites:    %d\nvaults:          %d\nlog entries:     %d\nitem blobs:      %d\n",
 		version.Describe(), v, st.Accounts, st.ActiveSessions, st.OpenInvites, st.Vaults, st.LogEntries, st.ItemBlobs)
 	return err
+}
+
+// account disables or enables an account (spec/05 SV-5, OI-299): "disable|enable <handle>" or "disable|enable --id
+// <account id>".
+func account(ctx context.Context, a *store.Admin, args []string, _ string, _ bool, out io.Writer) error {
+	disable, ok := map[string]bool{"disable": true, "enable": false}[args[0]]
+	if !ok {
+		return ErrUsage
+	}
+	id, err := accountArg(ctx, a, args[1:])
+	if err != nil {
+		return err
+	}
+	s, err := a.SetAccountDisabled(ctx, id, disable)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, switchText(id, disable, s))
+	return err
+}
+
+// accountArg resolves "<handle>" or "--id <account id>" to the id of an account that is not deleted (the id form is
+// checked by the database function).
+func accountArg(ctx context.Context, a *store.Admin, args []string) (store.ID, error) {
+	if len(args) == 1 {
+		return a.AccountByHandle(ctx, args[0])
+	}
+	if args[0] != "--id" {
+		return store.ID{}, ErrUsage
+	}
+	return parseUUID(args[1])
+}
+
+// switchText describes the outcome of account disable or enable.
+func switchText(id store.ID, disable bool, s store.AccountSwitch) string {
+	switch {
+	case disable && s.Changed:
+		return fmt.Sprintf("account %s disabled; %d sessions ended", uuidText(id), s.Ended)
+	case disable:
+		return fmt.Sprintf("account %s was disabled already; %d sessions ended", uuidText(id), s.Ended)
+	case s.Changed:
+		return fmt.Sprintf("account %s enabled; its users sign in again", uuidText(id))
+	default:
+		return fmt.Sprintf("account %s was not disabled", uuidText(id))
+	}
 }
 
 // ErrBlocked is an account that is the only admin or owner of a shared vault or org (AD-4).

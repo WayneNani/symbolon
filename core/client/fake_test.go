@@ -49,6 +49,7 @@ type fake struct {
 	invites     map[string]bool
 	handles     map[string]logs.ID
 	authorities map[[2]logs.ID]authority
+	credentials map[string]logs.ID // login-only credentials by id, with their account
 	challenges  map[string]challenge
 	sessions    map[string]fakeSession // by token hash
 	nonces      map[string]bool
@@ -83,7 +84,8 @@ func newFake(t *testing.T) *fake {
 	t.Helper()
 	f := &fake{t: t, mem: memserver.New(func() uint64 { return uint64(time.Now().Unix()) }), page: 2,
 		invites: map[string]bool{}, handles: map[string]logs.ID{}, authorities: map[[2]logs.ID]authority{},
-		challenges: map[string]challenge{}, sessions: map[string]fakeSession{}, nonces: map[string]bool{},
+		credentials: map[string]logs.ID{},
+		challenges:  map[string]challenge{}, sessions: map[string]fakeSession{}, nonces: map[string]bool{},
 		gossip: map[logs.ID]map[logs.ID][]byte{}, hooks: map[string]func(connect.AnyRequest) (connect.AnyResponse, error){},
 		calls: map[string]int{}, machines: newFakeMachines(), agentReqs: map[logs.ID]*fakeAgentReq{}}
 	mux := http.NewServeMux()
@@ -494,6 +496,21 @@ func (f *fake) RevokeAuthority(ctx context.Context, req *connect.Request[symbolo
 	a.removed = true
 	f.authorities[k] = a
 	return connect.NewResponse(&symbolonv1.RevokeAuthorityResponse{}), nil
+}
+
+func (f *fake) RevokeCredential(ctx context.Context, req *connect.Request[symbolonv1.RevokeCredentialRequest]) (*connect.Response[symbolonv1.RevokeCredentialResponse], error) {
+	s, err := session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cid := string(req.Msg.GetCredentialId())
+	if account, found := f.credentials[cid]; !found || account != s.account {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("not found"))
+	}
+	delete(f.credentials, cid)
+	return connect.NewResponse(&symbolonv1.RevokeCredentialResponse{}), nil
 }
 
 func (f *fake) SignOut(ctx context.Context, _ *connect.Request[symbolonv1.SignOutRequest]) (*connect.Response[symbolonv1.SignOutResponse], error) {

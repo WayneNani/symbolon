@@ -607,7 +607,8 @@ held the member's TKs. Grants and rotations always use the member's current iden
   checks first that it could be signed now (`CheckRecoveryCodes`), and signs it with `ReplaceRecoveryCodesWith` only
   after a code was typed back; the codes leave the client's core once, three wrong codes, a cancel or the lock wipe
   the set, and nothing reaches the disk before the signing.
-- **Remove a login-only credential:** `remove-credential`, no rotation (AL-8).
+- **Remove a login-only credential:** `remove-credential`, no rotation (AL-8); after the upload the client removes
+  the credential at the server (`RevokeCredential`, RV-6).
 - **Raise the minimum format version:** `set-min-version` after a forced migration (R6).
 
 ## 8. Sharing
@@ -833,6 +834,20 @@ Phase-2 details:
   know (the removal never landed) is dropped without a request. A server answer "not found" (revoked already, an
   earlier reply was lost) completes the revocation; another refusal keeps it pending and is reported, it does not
   stop other commands.
+- RV-6 (server-side removal of login-only credentials, OI-298): a login-only credential (02 §3.5) carries no key, so
+  clients lose nothing to it once the account log shows it removed (AL-8, 06 C1); its sign-in and its server sessions
+  end only with `RevokeCredential`, which, as in RV-5, only the server enforces and an honest server must not miss.
+  The removing client calls `RevokeCredential` with the `credential_id` of its `remove-credential` entry after that
+  entry is uploaded, never before, and keeps the call pending like an RV-5 revocation (staged before the upload,
+  retried on every later run, "not found" completes it): the validated account log alone decides, so a credential the
+  log no longer lists after a `remove-credential` is revoked, one it still lists or never listed is dropped without a
+  request. The server removes only a login-only credential of the caller's account (`removed_at`): the credential of
+  a passkey authority goes only with its authority (`RevokeAuthority`), and for it, as for an unknown, foreign or
+  removed credential, the answer is "not found". In the same transaction it ends every session the credential signed
+  in (SV-5); the removed id never signs in or registers again (it stays the row's key). Like `RegisterAuthority` and
+  `RevokeAuthority` the call is a claim of an authenticated session with `account.write`: the server does not parse
+  the log (02 LC-1). No client writes `remove-credential` yet (there is no command for login-only credentials);
+  `core/client` offers `Session.RevokeCredential` for the first one.
 
 ## 10. Machines
 
@@ -1193,8 +1208,13 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   `H(LABEL("invite") ‖ token)` (token as printed, UTF-8); the first device authority signs `SignIn` with its own id
   as `authority`.
 - SV-5 (session token): 32 random bytes; the server stores only `H(LABEL("session-token") ‖ token)`. A session lives
-  at most 7 days (default 24 hours) and ends earlier when its authority or credential is revoked, the account is
-  disabled or the client signs out. There is no refresh: clients sign in again.
+  at most 7 days (default 24 hours) and ends earlier when its authority is revoked (`RevokeAuthority`, RV-5), its
+  credential is removed (with its passkey authority by `RevokeAuthority`, a login-only one by `RevokeCredential`,
+  RV-6), the account is disabled or the client signs out. Only the operator disables an account (`symbolon-admin
+  account disable`, owner role; `enable` lifts it, never for a deleted account) and the erasure (AD-3); disabling ends
+  every session of the account at once, its machines' included, and is recorded in the audit log, and the server
+  refuses a disabled account at sign-in, `ResolveAccount`, the recovery fetch and every request. There is no
+  refresh: clients sign in again, also after an `enable`.
 - SV-6 (request proof): the server accepts a proof whose `time` lies between 60 s in the past and 30 s in the future,
   whose signature verifies under the session key (SS-1, SS-2) over the procedure, token hash and body of this
   request, and whose `nonce` it has not seen. Nonces are kept in storage shared by all server instances until the

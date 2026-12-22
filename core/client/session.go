@@ -245,6 +245,15 @@ func (s *Session) RevokeAuthority(ctx context.Context, id sync.ID) error {
 	return err
 }
 
+// RevokeCredential removes a login-only passkey credential of the account at the server and ends every session it
+// signed in (spec/05 §7, RV-6). The server answers sync.ErrNotFound for a credential it does not hold as a login-only
+// credential of this account (removed already, or the credential of a passkey authority, which goes with
+// RevokeAuthority).
+func (s *Session) RevokeCredential(ctx context.Context, credentialID []byte) error {
+	_, err := unary(ctx, s, s.svc.auth.RevokeCredential, &symbolonv1.RevokeCredentialRequest{CredentialId: credentialID})
+	return err
+}
+
 // SignOut ends the session at the server and forgets its credentials; the session no longer renews itself.
 func (s *Session) SignOut(ctx context.Context) error {
 	_, err := unary(ctx, s, s.svc.auth.SignOut, &symbolonv1.SignOutRequest{})

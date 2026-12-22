@@ -164,6 +164,17 @@ func TestAccessMatrix(t *testing.T) {
 			_, err := p.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: id[:]}))
 			return err
 		}},
+		"RevokeCredential of an own login-only credential": {"symbolon.v1.AuthService.RevokeCredential", func(ctx context.Context, p *client) error {
+			id := randBytes(16)
+			if p.account != (store.ID{}) {
+				if _, err := e.db.Admin.Exec(ctx, "insert into app.webauthn_credentials (credential_id, account_id, credential) values ($1, $2, '{}')",
+					id, p.account); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := p.auth.RevokeCredential(ctx, req(&symbolonv1.RevokeCredentialRequest{CredentialId: id}))
+			return err
+		}},
 		"SignOut": {"symbolon.v1.AuthService.SignOut", func(ctx context.Context, p *client) error {
 			if p == personas["machine"] {
 				p = must(owner.machineSignIn(mid, mkeys)) // a fresh machine session

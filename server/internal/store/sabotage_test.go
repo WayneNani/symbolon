@@ -70,6 +70,39 @@ func TestRevokeAuthorityIsAtomic(t *testing.T) {
 	}
 }
 
+// TestRevokeCredentialIsAtomic: when ending the sessions of a removed login-only credential fails, the removal is
+// rolled back as a whole; the credential and its session stay usable until a revocation succeeds (RV-6).
+func TestRevokeCredentialIsAtomic(t *testing.T) {
+	w := newWorld(t)
+	alice := w.signUp("alice")
+	cred := store.Credential{CredentialID: rnd(16), JSON: []byte(`{"id":"l"}`)}
+	is(t, "credential", w.st.AddCredential(w.ctx, alice.full, cred), nil)
+	session := rnd(32)
+	if _, err := w.st.LoginSession(w.ctx, alice.id, cred, store.NewSession{TokenHash: session, Method: "webauthn",
+		CredentialID: cred.CredentialID, SessionKey: rnd(32), Privileges: store.AllPrivileges, TTL: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+
+	restore := w.sabotage("sessions", "update", "app_rw")
+	err := w.st.RevokeCredential(w.ctx, alice.full, cred.CredentialID)
+	restore()
+	fails(t, "revoke with the sessions broken", err)
+	if errorsIsTyped(err) {
+		t.Errorf("an injected failure was reported as %v", err)
+	}
+	if creds, err := w.st.LoginCredentials(w.ctx, alice.id); err != nil || len(creds) != 1 {
+		t.Errorf("credential removed by a failed revocation: %d %v", len(creds), err)
+	}
+	if _, err := w.st.SessionByToken(w.ctx, session); err != nil {
+		t.Errorf("session ended by a failed revocation: %v", err)
+	}
+
+	is(t, "revoke", w.st.RevokeCredential(w.ctx, alice.full, cred.CredentialID), nil)
+	if _, err := w.st.SessionByToken(w.ctx, session); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("session of the removed credential: %v", err)
+	}
+}
+
 // errorsIsTyped reports whether err is one of the store's typed errors; an injected database failure must not be
 // mistaken for a refusal (for example ErrConflict or ErrNotFound).
 func errorsIsTyped(err error) bool {

@@ -1,5 +1,5 @@
 // Command symbolon-admin runs operator tasks against the Symbolon database as the owner role: migrate, invite,
-// status. See internal/admin.
+// status, account disable/enable, delete-account. See internal/admin.
 package main
 
 import (

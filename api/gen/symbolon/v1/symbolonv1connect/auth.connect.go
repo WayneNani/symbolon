@@ -66,6 +66,9 @@ const (
 	// AuthServiceRevokeAuthorityProcedure is the fully-qualified name of the AuthService's
 	// RevokeAuthority RPC.
 	AuthServiceRevokeAuthorityProcedure = "/symbolon.v1.AuthService/RevokeAuthority"
+	// AuthServiceRevokeCredentialProcedure is the fully-qualified name of the AuthService's
+	// RevokeCredential RPC.
+	AuthServiceRevokeCredentialProcedure = "/symbolon.v1.AuthService/RevokeCredential"
 	// AuthServiceSignOutProcedure is the fully-qualified name of the AuthService's SignOut RPC.
 	AuthServiceSignOutProcedure = "/symbolon.v1.AuthService/SignOut"
 )
@@ -102,6 +105,11 @@ type AuthServiceClient interface {
 	RegisterAuthority(context.Context, *connect.Request[v1.RegisterAuthorityRequest]) (*connect.Response[v1.RegisterAuthorityResponse], error)
 	// RevokeAuthority marks an authority removed, removes its passkey credentials and ends every session it created.
 	RevokeAuthority(context.Context, *connect.Request[v1.RevokeAuthorityRequest]) (*connect.Response[v1.RevokeAuthorityResponse], error)
+	// RevokeCredential removes a login-only passkey credential of the account (spec/02 §3.5) and ends every session it
+	// signed in (spec/05 §7 "Remove a login-only credential", RV-6). The credential of a passkey authority is removed
+	// only with its authority (RevokeAuthority); for it, as for an unknown or removed credential, the answer is
+	// NotFound.
+	RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error)
 	// SignOut ends the calling session.
 	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
 }
@@ -183,6 +191,12 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("RevokeAuthority")),
 			connect.WithClientOptions(opts...),
 		),
+		revokeCredential: connect.NewClient[v1.RevokeCredentialRequest, v1.RevokeCredentialResponse](
+			httpClient,
+			baseURL+AuthServiceRevokeCredentialProcedure,
+			connect.WithSchema(authServiceMethods.ByName("RevokeCredential")),
+			connect.WithClientOptions(opts...),
+		),
 		signOut: connect.NewClient[v1.SignOutRequest, v1.SignOutResponse](
 			httpClient,
 			baseURL+AuthServiceSignOutProcedure,
@@ -205,6 +219,7 @@ type authServiceClient struct {
 	finishWebAuthnRegistration *connect.Client[v1.FinishWebAuthnRegistrationRequest, v1.FinishWebAuthnRegistrationResponse]
 	registerAuthority          *connect.Client[v1.RegisterAuthorityRequest, v1.RegisterAuthorityResponse]
 	revokeAuthority            *connect.Client[v1.RevokeAuthorityRequest, v1.RevokeAuthorityResponse]
+	revokeCredential           *connect.Client[v1.RevokeCredentialRequest, v1.RevokeCredentialResponse]
 	signOut                    *connect.Client[v1.SignOutRequest, v1.SignOutResponse]
 }
 
@@ -263,6 +278,11 @@ func (c *authServiceClient) RevokeAuthority(ctx context.Context, req *connect.Re
 	return c.revokeAuthority.CallUnary(ctx, req)
 }
 
+// RevokeCredential calls symbolon.v1.AuthService.RevokeCredential.
+func (c *authServiceClient) RevokeCredential(ctx context.Context, req *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error) {
+	return c.revokeCredential.CallUnary(ctx, req)
+}
+
 // SignOut calls symbolon.v1.AuthService.SignOut.
 func (c *authServiceClient) SignOut(ctx context.Context, req *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error) {
 	return c.signOut.CallUnary(ctx, req)
@@ -300,6 +320,11 @@ type AuthServiceHandler interface {
 	RegisterAuthority(context.Context, *connect.Request[v1.RegisterAuthorityRequest]) (*connect.Response[v1.RegisterAuthorityResponse], error)
 	// RevokeAuthority marks an authority removed, removes its passkey credentials and ends every session it created.
 	RevokeAuthority(context.Context, *connect.Request[v1.RevokeAuthorityRequest]) (*connect.Response[v1.RevokeAuthorityResponse], error)
+	// RevokeCredential removes a login-only passkey credential of the account (spec/02 §3.5) and ends every session it
+	// signed in (spec/05 §7 "Remove a login-only credential", RV-6). The credential of a passkey authority is removed
+	// only with its authority (RevokeAuthority); for it, as for an unknown or removed credential, the answer is
+	// NotFound.
+	RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error)
 	// SignOut ends the calling session.
 	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
 }
@@ -377,6 +402,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("RevokeAuthority")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceRevokeCredentialHandler := connect.NewUnaryHandler(
+		AuthServiceRevokeCredentialProcedure,
+		svc.RevokeCredential,
+		connect.WithSchema(authServiceMethods.ByName("RevokeCredential")),
+		connect.WithHandlerOptions(opts...),
+	)
 	authServiceSignOutHandler := connect.NewUnaryHandler(
 		AuthServiceSignOutProcedure,
 		svc.SignOut,
@@ -407,6 +438,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceRegisterAuthorityHandler.ServeHTTP(w, r)
 		case AuthServiceRevokeAuthorityProcedure:
 			authServiceRevokeAuthorityHandler.ServeHTTP(w, r)
+		case AuthServiceRevokeCredentialProcedure:
+			authServiceRevokeCredentialHandler.ServeHTTP(w, r)
 		case AuthServiceSignOutProcedure:
 			authServiceSignOutHandler.ServeHTTP(w, r)
 		default:
@@ -460,6 +493,10 @@ func (UnimplementedAuthServiceHandler) RegisterAuthority(context.Context, *conne
 
 func (UnimplementedAuthServiceHandler) RevokeAuthority(context.Context, *connect.Request[v1.RevokeAuthorityRequest]) (*connect.Response[v1.RevokeAuthorityResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.RevokeAuthority is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.RevokeCredential is not implemented"))
 }
 
 func (UnimplementedAuthServiceHandler) SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error) {

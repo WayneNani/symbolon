@@ -1307,6 +1307,88 @@ func (*RevokeAuthorityResponse) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{22}
 }
 
+type RevokeCredentialRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the credential as the account log's remove-credential entry names it (spec/03 AL-8); the length rule
+	// is the CHECK constraint on app.webauthn_credentials.credential_id.
+	CredentialId  []byte `protobuf:"bytes,1,opt,name=credential_id,json=credentialId,proto3" json:"credential_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokeCredentialRequest) Reset() {
+	*x = RevokeCredentialRequest{}
+	mi := &file_symbolon_v1_auth_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokeCredentialRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokeCredentialRequest) ProtoMessage() {}
+
+func (x *RevokeCredentialRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_auth_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokeCredentialRequest.ProtoReflect.Descriptor instead.
+func (*RevokeCredentialRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *RevokeCredentialRequest) GetCredentialId() []byte {
+	if x != nil {
+		return x.CredentialId
+	}
+	return nil
+}
+
+type RevokeCredentialResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokeCredentialResponse) Reset() {
+	*x = RevokeCredentialResponse{}
+	mi := &file_symbolon_v1_auth_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokeCredentialResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokeCredentialResponse) ProtoMessage() {}
+
+func (x *RevokeCredentialResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_auth_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokeCredentialResponse.ProtoReflect.Descriptor instead.
+func (*RevokeCredentialResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{24}
+}
+
 type SignOutRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -1315,7 +1397,7 @@ type SignOutRequest struct {
 
 func (x *SignOutRequest) Reset() {
 	*x = SignOutRequest{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[23]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1327,7 +1409,7 @@ func (x *SignOutRequest) String() string {
 func (*SignOutRequest) ProtoMessage() {}
 
 func (x *SignOutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[23]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1340,7 +1422,7 @@ func (x *SignOutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignOutRequest.ProtoReflect.Descriptor instead.
 func (*SignOutRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{23}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{25}
 }
 
 type SignOutResponse struct {
@@ -1351,7 +1433,7 @@ type SignOutResponse struct {
 
 func (x *SignOutResponse) Reset() {
 	*x = SignOutResponse{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[24]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1363,7 +1445,7 @@ func (x *SignOutResponse) String() string {
 func (*SignOutResponse) ProtoMessage() {}
 
 func (x *SignOutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[24]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1376,7 +1458,7 @@ func (x *SignOutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignOutResponse.ProtoReflect.Descriptor instead.
 func (*SignOutResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{24}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{26}
 }
 
 // ProofTimeRejected is the error detail of a request refused with Unauthenticated only because the time of its
@@ -1392,7 +1474,7 @@ type ProofTimeRejected struct {
 
 func (x *ProofTimeRejected) Reset() {
 	*x = ProofTimeRejected{}
-	mi := &file_symbolon_v1_auth_proto_msgTypes[25]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1404,7 +1486,7 @@ func (x *ProofTimeRejected) String() string {
 func (*ProofTimeRejected) ProtoMessage() {}
 
 func (x *ProofTimeRejected) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_auth_proto_msgTypes[25]
+	mi := &file_symbolon_v1_auth_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1417,7 +1499,7 @@ func (x *ProofTimeRejected) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProofTimeRejected.ProtoReflect.Descriptor instead.
 func (*ProofTimeRejected) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{25}
+	return file_symbolon_v1_auth_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ProofTimeRejected) GetServerTime() int64 {
@@ -1521,7 +1603,11 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\x03kid\x18\x01 \x01(\fR\x03kid\"D\n" +
 	"\x16RevokeAuthorityRequest\x12*\n" +
 	"\fauthority_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vauthorityId\"\x19\n" +
-	"\x17RevokeAuthorityResponse\"\x10\n" +
+	"\x17RevokeAuthorityResponse\"J\n" +
+	"\x17RevokeCredentialRequest\x12/\n" +
+	"\rcredential_id\x18\x01 \x01(\fB\n" +
+	"\xbaH\az\x05\x10\x01\x18\xff\aR\fcredentialId\"\x1a\n" +
+	"\x18RevokeCredentialResponse\"\x10\n" +
 	"\x0eSignOutRequest\"\x11\n" +
 	"\x0fSignOutResponse\"4\n" +
 	"\x11ProofTimeRejected\x12\x1f\n" +
@@ -1532,7 +1618,7 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\x15AUTHORITY_KIND_DEVICE\x10\x01\x12\x1a\n" +
 	"\x16AUTHORITY_KIND_PASSKEY\x10\x02\x12\x1b\n" +
 	"\x17AUTHORITY_KIND_RECOVERY\x10\x03\x12\x1c\n" +
-	"\x18AUTHORITY_KIND_EMERGENCY\x10\x042\x84\v\n" +
+	"\x18AUTHORITY_KIND_EMERGENCY\x10\x042\xf8\v\n" +
 	"\vAuthService\x12b\n" +
 	"\rCreateAccount\x12!.symbolon.v1.CreateAccountRequest\x1a\".symbolon.v1.CreateAccountResponse\"\n" +
 	"\x8a\xb5\x18\x06public\x12h\n" +
@@ -1551,7 +1637,8 @@ const file_symbolon_v1_auth_proto_rawDesc = "" +
 	"\x19BeginWebAuthnRegistration\x12-.symbolon.v1.BeginWebAuthnRegistrationRequest\x1a..symbolon.v1.BeginWebAuthnRegistrationResponse\"\x11\x8a\xb5\x18\raccount.write\x12\x90\x01\n" +
 	"\x1aFinishWebAuthnRegistration\x12..symbolon.v1.FinishWebAuthnRegistrationRequest\x1a/.symbolon.v1.FinishWebAuthnRegistrationResponse\"\x11\x8a\xb5\x18\raccount.write\x12u\n" +
 	"\x11RegisterAuthority\x12%.symbolon.v1.RegisterAuthorityRequest\x1a&.symbolon.v1.RegisterAuthorityResponse\"\x11\x8a\xb5\x18\raccount.write\x12o\n" +
-	"\x0fRevokeAuthority\x12#.symbolon.v1.RevokeAuthorityRequest\x1a$.symbolon.v1.RevokeAuthorityResponse\"\x11\x8a\xb5\x18\raccount.write\x12W\n" +
+	"\x0fRevokeAuthority\x12#.symbolon.v1.RevokeAuthorityRequest\x1a$.symbolon.v1.RevokeAuthorityResponse\"\x11\x8a\xb5\x18\raccount.write\x12r\n" +
+	"\x10RevokeCredential\x12$.symbolon.v1.RevokeCredentialRequest\x1a%.symbolon.v1.RevokeCredentialResponse\"\x11\x8a\xb5\x18\raccount.write\x12W\n" +
 	"\aSignOut\x12\x1b.symbolon.v1.SignOutRequest\x1a\x1c.symbolon.v1.SignOutResponse\"\x11\x8a\xb5\x18\rauthenticatedB>Z<github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1b\x06proto3"
 
 var (
@@ -1567,7 +1654,7 @@ func file_symbolon_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_symbolon_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_symbolon_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_symbolon_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_symbolon_v1_auth_proto_goTypes = []any{
 	(AuthorityKind)(0),                         // 0: symbolon.v1.AuthorityKind
 	(*CreateAccountRequest)(nil),               // 1: symbolon.v1.CreateAccountRequest
@@ -1593,19 +1680,21 @@ var file_symbolon_v1_auth_proto_goTypes = []any{
 	(*RegisterAuthorityResponse)(nil),          // 21: symbolon.v1.RegisterAuthorityResponse
 	(*RevokeAuthorityRequest)(nil),             // 22: symbolon.v1.RevokeAuthorityRequest
 	(*RevokeAuthorityResponse)(nil),            // 23: symbolon.v1.RevokeAuthorityResponse
-	(*SignOutRequest)(nil),                     // 24: symbolon.v1.SignOutRequest
-	(*SignOutResponse)(nil),                    // 25: symbolon.v1.SignOutResponse
-	(*ProofTimeRejected)(nil),                  // 26: symbolon.v1.ProofTimeRejected
-	(*LogAppend)(nil),                          // 27: symbolon.v1.LogAppend
-	(*timestamppb.Timestamp)(nil),              // 28: google.protobuf.Timestamp
+	(*RevokeCredentialRequest)(nil),            // 24: symbolon.v1.RevokeCredentialRequest
+	(*RevokeCredentialResponse)(nil),           // 25: symbolon.v1.RevokeCredentialResponse
+	(*SignOutRequest)(nil),                     // 26: symbolon.v1.SignOutRequest
+	(*SignOutResponse)(nil),                    // 27: symbolon.v1.SignOutResponse
+	(*ProofTimeRejected)(nil),                  // 28: symbolon.v1.ProofTimeRejected
+	(*LogAppend)(nil),                          // 29: symbolon.v1.LogAppend
+	(*timestamppb.Timestamp)(nil),              // 30: google.protobuf.Timestamp
 }
 var file_symbolon_v1_auth_proto_depIdxs = []int32{
-	27, // 0: symbolon.v1.CreateAccountRequest.genesis:type_name -> symbolon.v1.LogAppend
-	28, // 1: symbolon.v1.CreateAccountResponse.expires_at:type_name -> google.protobuf.Timestamp
-	28, // 2: symbolon.v1.BeginAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
-	28, // 3: symbolon.v1.FinishAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	29, // 0: symbolon.v1.CreateAccountRequest.genesis:type_name -> symbolon.v1.LogAppend
+	30, // 1: symbolon.v1.CreateAccountResponse.expires_at:type_name -> google.protobuf.Timestamp
+	30, // 2: symbolon.v1.BeginAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	30, // 3: symbolon.v1.FinishAuthoritySignInResponse.expires_at:type_name -> google.protobuf.Timestamp
 	13, // 4: symbolon.v1.BeginWebAuthnLoginResponse.credentials:type_name -> symbolon.v1.WebAuthnCredentialRef
-	28, // 5: symbolon.v1.FinishWebAuthnLoginResponse.expires_at:type_name -> google.protobuf.Timestamp
+	30, // 5: symbolon.v1.FinishWebAuthnLoginResponse.expires_at:type_name -> google.protobuf.Timestamp
 	0,  // 6: symbolon.v1.RegisterAuthorityRequest.kind:type_name -> symbolon.v1.AuthorityKind
 	1,  // 7: symbolon.v1.AuthService.CreateAccount:input_type -> symbolon.v1.CreateAccountRequest
 	3,  // 8: symbolon.v1.AuthService.GetRelyingParty:input_type -> symbolon.v1.GetRelyingPartyRequest
@@ -1618,21 +1707,23 @@ var file_symbolon_v1_auth_proto_depIdxs = []int32{
 	18, // 15: symbolon.v1.AuthService.FinishWebAuthnRegistration:input_type -> symbolon.v1.FinishWebAuthnRegistrationRequest
 	20, // 16: symbolon.v1.AuthService.RegisterAuthority:input_type -> symbolon.v1.RegisterAuthorityRequest
 	22, // 17: symbolon.v1.AuthService.RevokeAuthority:input_type -> symbolon.v1.RevokeAuthorityRequest
-	24, // 18: symbolon.v1.AuthService.SignOut:input_type -> symbolon.v1.SignOutRequest
-	2,  // 19: symbolon.v1.AuthService.CreateAccount:output_type -> symbolon.v1.CreateAccountResponse
-	4,  // 20: symbolon.v1.AuthService.GetRelyingParty:output_type -> symbolon.v1.GetRelyingPartyResponse
-	6,  // 21: symbolon.v1.AuthService.ResolveAccount:output_type -> symbolon.v1.ResolveAccountResponse
-	8,  // 22: symbolon.v1.AuthService.BeginAuthoritySignIn:output_type -> symbolon.v1.BeginAuthoritySignInResponse
-	10, // 23: symbolon.v1.AuthService.FinishAuthoritySignIn:output_type -> symbolon.v1.FinishAuthoritySignInResponse
-	12, // 24: symbolon.v1.AuthService.BeginWebAuthnLogin:output_type -> symbolon.v1.BeginWebAuthnLoginResponse
-	15, // 25: symbolon.v1.AuthService.FinishWebAuthnLogin:output_type -> symbolon.v1.FinishWebAuthnLoginResponse
-	17, // 26: symbolon.v1.AuthService.BeginWebAuthnRegistration:output_type -> symbolon.v1.BeginWebAuthnRegistrationResponse
-	19, // 27: symbolon.v1.AuthService.FinishWebAuthnRegistration:output_type -> symbolon.v1.FinishWebAuthnRegistrationResponse
-	21, // 28: symbolon.v1.AuthService.RegisterAuthority:output_type -> symbolon.v1.RegisterAuthorityResponse
-	23, // 29: symbolon.v1.AuthService.RevokeAuthority:output_type -> symbolon.v1.RevokeAuthorityResponse
-	25, // 30: symbolon.v1.AuthService.SignOut:output_type -> symbolon.v1.SignOutResponse
-	19, // [19:31] is the sub-list for method output_type
-	7,  // [7:19] is the sub-list for method input_type
+	24, // 18: symbolon.v1.AuthService.RevokeCredential:input_type -> symbolon.v1.RevokeCredentialRequest
+	26, // 19: symbolon.v1.AuthService.SignOut:input_type -> symbolon.v1.SignOutRequest
+	2,  // 20: symbolon.v1.AuthService.CreateAccount:output_type -> symbolon.v1.CreateAccountResponse
+	4,  // 21: symbolon.v1.AuthService.GetRelyingParty:output_type -> symbolon.v1.GetRelyingPartyResponse
+	6,  // 22: symbolon.v1.AuthService.ResolveAccount:output_type -> symbolon.v1.ResolveAccountResponse
+	8,  // 23: symbolon.v1.AuthService.BeginAuthoritySignIn:output_type -> symbolon.v1.BeginAuthoritySignInResponse
+	10, // 24: symbolon.v1.AuthService.FinishAuthoritySignIn:output_type -> symbolon.v1.FinishAuthoritySignInResponse
+	12, // 25: symbolon.v1.AuthService.BeginWebAuthnLogin:output_type -> symbolon.v1.BeginWebAuthnLoginResponse
+	15, // 26: symbolon.v1.AuthService.FinishWebAuthnLogin:output_type -> symbolon.v1.FinishWebAuthnLoginResponse
+	17, // 27: symbolon.v1.AuthService.BeginWebAuthnRegistration:output_type -> symbolon.v1.BeginWebAuthnRegistrationResponse
+	19, // 28: symbolon.v1.AuthService.FinishWebAuthnRegistration:output_type -> symbolon.v1.FinishWebAuthnRegistrationResponse
+	21, // 29: symbolon.v1.AuthService.RegisterAuthority:output_type -> symbolon.v1.RegisterAuthorityResponse
+	23, // 30: symbolon.v1.AuthService.RevokeAuthority:output_type -> symbolon.v1.RevokeAuthorityResponse
+	25, // 31: symbolon.v1.AuthService.RevokeCredential:output_type -> symbolon.v1.RevokeCredentialResponse
+	27, // 32: symbolon.v1.AuthService.SignOut:output_type -> symbolon.v1.SignOutResponse
+	20, // [20:33] is the sub-list for method output_type
+	7,  // [7:20] is the sub-list for method input_type
 	7,  // [7:7] is the sub-list for extension type_name
 	7,  // [7:7] is the sub-list for extension extendee
 	0,  // [0:7] is the sub-list for field type_name
@@ -1650,7 +1741,7 @@ func file_symbolon_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_auth_proto_rawDesc), len(file_symbolon_v1_auth_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   26,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

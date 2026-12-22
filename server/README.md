@@ -24,7 +24,7 @@ would tell a scanner which known flaws apply, which nothing else the server answ
 | `cmd/symbolon-server` | the server; routes are mounted only here (`routes`) |
 | `cmd/symbolon-mailer` | the optional mailer of the email confirmation (spec/18 §10): queue as `app_mailer`, SMTP with TLS required |
 | `internal/mailer` | its logic: sealed address, limits per address and hour, the fixed template, the SMTP client |
-| `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (build, schema version and counts), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3) |
+| `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (build, schema version and counts), `account disable`/`enable` (spec/05 SV-5, `operator_set_account_disabled()`), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3) |
 | `internal/api` | Connect handlers; `NewHandler` is the only way to mount them (rate limit → privilege → validation) |
 | `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID from `SYMBOLON_RP_ID`, default `symbolon.space`), privilege interceptor |
 | `internal/store` | the only database access (depguard); RLS identity per transaction; typed errors |
@@ -144,7 +144,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | Table | Content | `app_rw` |
 |---|---|---|
 | `privileges` | catalog: `account.read`, `account.write`, `vault.read`, `vault.write` | select |
-| `accounts` | id, handle (unique, `^[a-z0-9][a-z0-9._-]{2,63}$`), disabled_at, deleted_at (tombstone: handle replaced by `deleted.<random>`) | own row; created only by `create_account()`, erased only by `erase_account()` (`delete_own_account()` after a signed request, `symbolon-admin delete-account`) |
+| `accounts` | id, handle (unique, `^[a-z0-9][a-z0-9._-]{2,63}$`), disabled_at, deleted_at (tombstone: handle replaced by `deleted.<random>`) | own row; created only by `create_account()`, erased only by `erase_account()` (`delete_own_account()` after a signed request, `symbolon-admin delete-account`); disabled and enabled only by `operator_set_account_disabled()` (owner, `symbolon-admin account`), which ends the account's sessions and never enables a deleted account |
 | `invites` | hash of single-use invite tokens | none (definer function, admin) |
 | `authorities` | account, id, kind, kid, bundle, removed_at | own account: select, insert, update |
 | `webauthn_credentials` | credential id, public key JSON, optional authority id | own account; login via definer functions |
@@ -188,7 +188,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | Service | RPC | Privilege |
 |---|---|---|
 | AuthService | CreateAccount, GetRelyingParty, ResolveAccount, BeginAuthoritySignIn, FinishAuthoritySignIn, BeginWebAuthnLogin, FinishWebAuthnLogin | public |
-| | BeginWebAuthnRegistration, FinishWebAuthnRegistration, RegisterAuthority, RevokeAuthority | account.write |
+| | BeginWebAuthnRegistration, FinishWebAuthnRegistration, RegisterAuthority, RevokeAuthority, RevokeCredential | account.write |
 | | SignOut | authenticated |
 | AccountService | AppendAccountLogEntry, PutEnvelope, PutGossip | account.write |
 | | GetAccountLog, GetEnvelopes, GetGossip | account.read |
@@ -258,6 +258,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | FinishWebAuthnRegistration for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | RegisterAuthority for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | RevokeAuthority of an own authority | sign-in | allow | deny | allow | allow | allow | deny |
+| RevokeCredential of an own login-only credential | sign-in | allow | deny | allow | allow | allow | deny |
 | SignOut | sign-in | allow | allow | allow | allow | allow | allow |
 | AppendAccountLogEntry to the own log | sign-in | allow | deny | allow | allow | allow | deny |
 | GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | deny |

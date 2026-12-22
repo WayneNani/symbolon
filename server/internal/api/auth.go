@@ -351,6 +351,20 @@ func (a authServer) RevokeAuthority(ctx context.Context, req *connect.Request[sy
 	return connect.NewResponse(&symbolonv1.RevokeAuthorityResponse{}), nil
 }
 
+// RevokeCredential removes a login-only credential of the caller's account and ends its sessions (spec/05 RV-6). Like
+// RevokeAuthority it is a claim of the account's session: the server cannot read the account log (OI-29), and clients
+// refuse a removed credential by the log alone.
+func (a authServer) RevokeCredential(ctx context.Context, req *connect.Request[symbolonv1.RevokeCredentialRequest]) (*connect.Response[symbolonv1.RevokeCredentialResponse], error) {
+	id, err := identity(ctx)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	if err := a.st.RevokeCredential(ctx, id, req.Msg.GetCredentialId()); err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	return connect.NewResponse(&symbolonv1.RevokeCredentialResponse{}), nil
+}
+
 func (a authServer) SignOut(ctx context.Context, _ *connect.Request[symbolonv1.SignOutRequest]) (*connect.Response[symbolonv1.SignOutResponse], error) {
 	s, _ := auth.SessionFrom(ctx) // the interceptor admits only authenticated callers
 	id := store.Identity{Account: s.Account, Machine: s.Machine, Privileges: s.Privileges}

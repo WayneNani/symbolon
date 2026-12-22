@@ -35,12 +35,12 @@ imported only by `core/crypto`; until 2026-12-21 an adapted copy), with keys der
 through HKDF (16 PQ-1).
 SLH-DSA is used for nothing else.
 
-The transparency log's C2SP formats (20 §9, OI-303; **specified, not implemented**) are not part of a generation
-either. From their switch the log uses **Ed25519** for the log key's checkpoint signatures (signed-note type 0x01,
-20 LK-1) and for co-signatures (type 0x04), and **ML-DSA-44** (FIPS 204, empty context) for co-signatures (type 0x06),
-from `crypto/ed25519` and `crypto/mldsa` of the standard library inside `core/crypto`. ML-DSA-44 is used for nothing
-else. Like the session signatures (SS-4), the classical log signature protects no content and nothing a client
-relies on (20 LK-4): it gives access to C2SP witnesses and evidence for third parties, and the evidence loses its
+The transparency log's C2SP formats (20 §9, OI-303; **only the core is implemented, nothing uses it yet**) are not part
+of a generation either. From their switch the log uses **Ed25519** for the log key's checkpoint signatures (signed-note
+type 0x01, 20 LK-1) and for co-signatures (type 0x04), and **ML-DSA-44** (FIPS 204, empty context) for co-signatures
+(type 0x06), from `crypto/ed25519` and `crypto/mldsa` of the standard library inside `core/crypto`. ML-DSA-44 is used
+for nothing else. Like the session signatures (SS-4), the classical log signature protects no content and nothing a
+client relies on (20 LK-4): it gives access to C2SP witnesses and evidence for third parties, and the evidence loses its
 value at W-Q unless an ML-DSA-44 log line is added (20 LK-5). A co-signer with both keys counts only if both lines
 verify (20 CO-1); one with Ed25519 alone is classical only and is bounded by `pq_min` (20 CO-6).
 

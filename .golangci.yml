@@ -30,9 +30,10 @@ linters:
     depguard:
       rules:
         # testing/conformance recomputes the vectors of spec/test-vectors with the standard library on purpose (review
-        # note R1-9): it must not share code with core/crypto, so it uses the primitives directly.
+        # note R1-9): it must not share code with core/crypto, so it uses the primitives directly. So does the
+        # differential test tools/notediff, which signs what core/crypto refuses to sign.
         crypto-only-in-core:
-          files: ["$all", "!**/core/crypto/**", "!**/testing/conformance/**"]
+          files: ["$all", "!**/core/crypto/**", "!**/testing/conformance/**", "!**/tools/notediff/**"]
           deny:
             - pkg: crypto/cipher
               desc: "symmetric crypto only via core/crypto"
@@ -41,6 +42,8 @@ linters:
             - pkg: crypto/hpke
               desc: "HPKE only via core/crypto"
             - pkg: crypto/ed25519
+              desc: "signatures only via core/crypto"
+            - pkg: crypto/mldsa
               desc: "signatures only via core/crypto"
             - pkg: crypto/hkdf
               desc: "key derivation only via core/crypto"
@@ -136,6 +139,15 @@ linters:
               desc: "go-jose only in the differential test tools/josediff (core/oidc verifies tokens)"
             - pkg: github.com/coreos/go-oidc
               desc: "go-oidc only in the differential test tools/josediff (core/oidc verifies tokens)"
+        # Signed notes and checkpoints are Symbolon's own too (core/tlog, core/crypto note.go; spec/20 CP-3, owner decision
+        # E7): the C2SP libraries are only the reference of the differential test in its own module tools/notediff.
+        note-libraries-only-in-notediff:
+          files: ["$all", "!**/tools/notediff/**"]
+          deny:
+            - pkg: golang.org/x/mod/sumdb/note
+              desc: "x/mod/sumdb/note only in the differential test tools/notediff (core/tlog parses and verifies notes)"
+            - pkg: github.com/transparency-dev/formats
+              desc: "formats only in the differential test tools/notediff (core/tlog parses and verifies checkpoints)"
         tpm2-only-in-cli:
           files: ["$all", "!**/internal/tpm2/**", "!**/internal/keystore/tpmstore/**", "!**/cmd/symbolon/**"]
           deny:

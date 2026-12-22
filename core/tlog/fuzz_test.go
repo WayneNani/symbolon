@@ -1,6 +1,7 @@
 package tlog
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -134,6 +135,73 @@ func FuzzExtend(f *testing.F) {
 		}
 		if err := out.Check(); err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+// FuzzParseNote: a note that parses encodes to the same bytes, has the expected origin and keeps the limits; evaluating
+// it never panics.
+func FuzzParseNote(f *testing.F) {
+	n := testNote(f)
+	f.Add(n.Encode())
+	f.Add(Note{n.Checkpoint, n.Lines[:1]}.Encode())
+	f.Add([]byte(testOrigin + "\n0\n47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\n\n— w AQAAAAA=\n"))
+	log, w := NewVerifierKey(logSigner(f).Key()), witness(f, "witness.example/w1", 2, false)
+	f.Fuzz(func(t *testing.T, b []byte) {
+		p, err := ParseNote(b, testOrigin)
+		if err != nil {
+			return
+		}
+		if string(p.Encode()) != string(b) {
+			t.Fatal("a note that parses encodes differently")
+		}
+		if len(b) > MaxNote || len(p.Lines) == 0 || len(p.Lines) > MaxNoteLines || p.Origin != testOrigin {
+			t.Fatal("limits")
+		}
+		signed, err := p.CheckLog(log)
+		if signed && (err != nil || p.Checkpoint != n.Checkpoint) {
+			t.Fatal("a forged log line verifies")
+		}
+		if _, err := p.Cosigned(w, 1000); err == nil && p.Checkpoint != n.Checkpoint {
+			t.Fatal("a forged co-signature verifies")
+		}
+	})
+}
+
+// FuzzParseVerifierKey: a key that parses has exactly one text form.
+func FuzzParseVerifierKey(f *testing.F) {
+	for _, typ := range []crypto.NoteKeyType{crypto.NoteEd25519, crypto.NoteCosignEd25519, crypto.NoteCosignMLDSA44} {
+		f.Add(vkey(f, "witness.example/w1", typ, 2))
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		k, err := ParseVerifierKey(s)
+		if err != nil {
+			return
+		}
+		if k.String() != s || len(s) > MaxVerifierKey {
+			t.Fatal("a key that parses encodes differently")
+		}
+	})
+}
+
+// FuzzOrigin: an origin is a valid name of its generation, and its host gives the same origin again.
+func FuzzOrigin(f *testing.F) {
+	for _, s := range []string{"https://vault.example.org/", "http://LOCALHOST:8080", "https://[2001:DB8::1]:443", "https://[::ffff:1.2.3.4]"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, server string) {
+		o, err := Origin(server, 7)
+		if err != nil {
+			return
+		}
+		host, ok := strings.CutSuffix(o, "/symbolon-tlog/7")
+		if !ok || !crypto.ValidNoteName(o) {
+			t.Fatalf("%q: %q", server, o)
+		}
+		if strings.HasPrefix(strings.ToLower(server), "https") {
+			if again, err := Origin("https://"+host, 7); err != nil || again != o {
+				t.Fatalf("%q: %q, then %q, %v", server, o, again, err)
+			}
 		}
 	})
 }

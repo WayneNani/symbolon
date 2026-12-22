@@ -5,7 +5,8 @@ OI-302): bundle parsing (01 §7 BV-2…BV-4), the A9 seed slots, the hybrid `Ver
 AES-GCM setting of CAEAD-GCM (01 §4), the Encrypt-then-MAC tag of the Bitwarden import and `HKDFExpand`. The bare
 primitives are checked with the unchanged Wycheproof files in `core/crypto/testdata/wycheproof/`
 (`wycheproof_test.go`); those five files (Ed25519, X25519, XChaCha20-Poly1305, HKDF-SHA256, ML-DSA-65 verify) are
-byte-identical at the commit below. Tests read only these files, never the network.
+byte-identical at the commit below. Tests read only these files, never the network. `c2sp/` holds signed checkpoints for
+`core/tlog`, described in its own section at the end.
 
 The subsets were cut with a small script from the downloaded originals: tests and groups not listed below are
 dropped, fields the tests do not read are removed, everything else (tcId, comment, flags, result, the hex values) is
@@ -105,3 +106,61 @@ Changes: 2026-12-21, test groups of other parameter sets and fields not read by 
 Copyright the Wycheproof authors. Licensed under the Apache License, Version 2.0; a copy is at
 <https://www.apache.org/licenses/LICENSE-2.0> and in the root `LICENSE` of this repository. The subsets are modified
 (test cases and fields removed, 2026-12-21); `hmac_sha256_test.json` is unchanged.
+
+## C2SP checkpoints (`c2sp/`, 20 §9, OI-303)
+
+Signed notes of other implementations and of the specifications, run by `TestExternalNotes` (`core/tlog`). A case has the
+expected `origin`, the verifier key `vkey`, the `note` and a `result`: `valid` (parses, encodes to the same bytes, and the
+line of the key verifies with the time `time`, 0 if absent), `malformed` (`ParseNote` refuses it) or `noKey` (parses; the
+source gives no key).
+
+| File | Source | Licence | Cases |
+|---|---|---|---|
+| `spec_examples.json` | [C2SP/C2SP](https://github.com/C2SP/C2SP) commit `036496465e60816d209d67dbf550e5f3d7c79d81` (2026-12-04), `signed-note.md`, `tlog-checkpoint.md` | CC BY 4.0, the C2SP authors | 2: the example verifier key (its note is no checkpoint) and the example checkpoint |
+| `torchwood_litewitness.json` | [filippo.io/torchwood](https://github.com/FiloSottile/torchwood) v0.11.0, `cmd/litewitness/testdata/` | BSD-3-Clause (below) | 8: Sigsum log notes, ML-DSA-44 notes with time 0, a sum.golang.org note |
+| `reference_signers.json` | signed by `golang.org/x/mod` v0.44.0 and `github.com/transparency-dev/formats` v0.1.1 with test keys: `go test -C tools/notediff -run TestVectors -write` (signs with the current time, so a new run differs) | none needed: output of our own run | 5: every key type each library signs, the empty tree with the largest time |
+
+The notes and keys are copied unchanged; the fields `comment`, `origin`, `result` and `time` are ours. Three torchwood
+cases are refused by design: the size "five" (malformed there too), a note whose signature has non-canonical base64
+(CP-3; litewitness refuses its signature instead) and the note of sum.golang.org, whose origin has spaces and is not its
+key's name (CP-3, LK-1). SHA-256 of the original files:
+
+```
+bd9bf002294385e0cf3c79aac74b193a3831ccc7b32073fb00baa727653816ae  C2SP signed-note.md
+528317ad4dabb0568a1c20728b74fdab6fbad99749cc2fb089e8fe92c8ddf00e  C2SP tlog-checkpoint.md
+200107b7010a9baf34e077036312b660d1a2ff70c401ad8afa7f3deee79e94aa  torchwood litewitness.txt
+b38a7287204f1cb182646e96763ce17337e9b16087e5586d92ae43a184a2f5c7  torchwood mldsawitness.txt
+9fad74b8ff4884a4f367e47d197a05c69d4dc873e9205501892bf1f67ae65b6f  torchwood mldsa.txt
+0523fe2e16c1e2cfc9a27997602c4c1d47159626567dac19c22317f9f7cf04ca  torchwood sumdb.txt
+```
+
+Licence of torchwood:
+
+> Copyright 2009 The Go Authors
+> Copyright 2023 The Torchwood Authors
+>
+> Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are
+> met:
+>
+>    * Redistributions of source code must retain the above copyright
+> notice, this list of conditions and the following disclaimer.
+>    * Redistributions in binary form must reproduce the above
+> copyright notice, this list of conditions and the following disclaimer
+> in the documentation and/or other materials provided with the
+> distribution.
+>    * Neither the name of Google LLC nor the names of its
+> contributors may be used to endorse or promote products derived from
+> this software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+> "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+> LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+> A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+> OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+> SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+> LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+> DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+> THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+> (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+> OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

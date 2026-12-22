@@ -1,0 +1,22 @@
+{
+  "source": "github.com/C2SP/C2SP 036496465e60816d209d67dbf550e5f3d7c79d81, signed-note.md and tlog-checkpoint.md (CC BY 4.0)",
+  "subset": "the example of a verifier key with its note, and the example checkpoint (no verifier key is given for it)",
+  "tests": [
+    {
+      "tcId": 1,
+      "comment": "signed-note: a valid verifier key; the note is no checkpoint",
+      "origin": "This is an example message.",
+      "vkey": "example.com/foo+530d903a+AekyeRrm56hApGFkyQR4ZCbV54Id2LKaANYcrnKv3U2k",
+      "note": "This is an example message.\n\n— example.com/foo Uw2QOkn8srV1yJGh2VYRlL1Tnagv1YEq6TfXppzi2ONncAlTgK7Ztg1ERYNZXsYjOBH3mFXmRKuwHjG1Yu72IneyaQM=\n",
+      "result": "malformed"
+    },
+    {
+      "tcId": 2,
+      "comment": "tlog-checkpoint: parses and encodes again",
+      "origin": "example.com/behind-the-sofa",
+      "vkey": "",
+      "note": "example.com/behind-the-sofa\n20852163\nCsUYapGGPo4dkMgIAUqom/Xajj7h2fB2MPA3j2jxq2I=\n\n— example.com/behind-the-sofa Az3grlgtzPICa5OS8npVmf1Myq/5IZniMp+ZJurmRDeOoRDe4URYN7u5/Zhcyv2q1gGzGku9nTo+zyWE+xeMcTOAYQ8=\n",
+      "result": "noKey"
+    }
+  ]
+}

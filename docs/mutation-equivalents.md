@@ -45,6 +45,7 @@ of their section says.
 | core/account, core/sync (OI-75 desktop, `-diff main`, 2026-12-02) | 89.7 % (7 survivors) | 96.9 % (64 mutants) | 2 |
 | core/tlog, core/sshagent (full run 2026-11-25) | 97.4 % / 99.6 % | 97.4 % (718 mutants) / 99.8 % (542 mutants, 24 timeouts counted as killed, 1 flaky) | 19 / 1 |
 | core/tlog (tree and proofs on transparency-dev/merkle, 2026-12-21) | 97.4 % (15 survivors) | 98.8 % (588 mutants, one timeout and one memory kill counted as killed) | 7 |
+| core/tlog, core/crypto (C2SP checkpoints, spec/20 §9, `-diff c2sp-spec`, 2026-12-22) | 90.7 % / 93.1 % (37 and 12 survivors) | 95.6 % (390 mutants) / 97.7 % (173 mutants) | 17 / 4 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -401,6 +402,24 @@ allocation for an over-long proof) and by a valid proof of exactly 64 hashes in 
 - tlog/view.go:190 #467 ROR `len(Conflicts) < MaxConflicts` → `!=` (`add`): the list never grows beyond the cap.
 - tlog/view.go:193 #470 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
 - tlog/view.go:344 #561 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
+
+### core/tlog, core/crypto, C2SP checkpoints (spec/20 §9; `-diff c2sp-spec`, ids of 2026-12-22)
+
+note.go (core/tlog): most survivors are explicit error checks in front of the comparison that decides anyway: what was
+parsed must encode to the same text. They stay, because code that ignores a decoder's error reads like a mistake.
+
+- `parseCheckpoint` :203 #432, #436, #437 (a size that does not parse is 0 or 2^64 − 1; the first encodes differently,
+  the second is above the limit), :207 #440, #444 (a root with an invalid base64 digit encodes differently).
+- `parseLine` :225 #468, #469, #472, `ParseVerifierKey` :113 #368, #372: the same for the base64 of a line and of a key.
+- `originHost` :81 #349, #352, #353: the zero `netip.Addr` prints as "invalid IP", whose space `ValidNoteName` refuses.
+- `Origin` :61 #332: `||` → `!=`; a port that does not parse is 0 only without digits, which `url.Parse` refuses.
+
+cosigner.go: `NewCosigner` :31 #18 (`||` → `!=`: no co-signer has a log key, so both cannot hold), `Cosigned` :89 #76
+(there are never more times than keys), `Quorum.Check` :127 #117 (K > 0 without co-signers is refused above).
+
+note.go (core/crypto): `ValidNoteName` :72 #1664 (a name is not empty and too long at once), :76 #1682 (no rune is a
+control character and "+"), #1684 (U+0020 is a Unicode space), `NoteKey.Verify` :129 #1722 (a line with a time and no
+signature does not verify either).
 
 ### core/sync, transparency (AP 4.2, `-diff main`; lines and ids of 2026-11-26)
 

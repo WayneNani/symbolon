@@ -12,6 +12,8 @@ import { FakeSecurityKey } from './fake-securitykey';
 import { FakeSettings } from './fake-settings';
 import { FakeTransparency } from './fake-transparency';
 import { FakeImport } from './fake-import';
+import type { WaitingVault } from './consent-types';
+import { FakeConsent, sampleWaiting } from './fake-consent';
 import { FakeContacts, sampleContacts } from './fake-contacts';
 import { FakeIdP } from './fake-idp';
 import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
@@ -100,6 +102,8 @@ export interface FakeOptions {
   importer?: boolean;
   /** Contacts and their safety numbers (ContactsBackend); false leaves them out. Default true with samples. */
   contacts?: boolean;
+  /** Vaults that wait for the acceptance of their owner (ConsentBackend); false leaves them out. Default none; the preview shows one. */
+  consent?: boolean | WaitingVault[];
   /** The IdP login (IdPBackend); false leaves it out. Default true with one org that requires a login. */
   idp?: boolean;
 }
@@ -159,8 +163,13 @@ export class FakeBackend implements VaultBackend {
   readonly importer: FakeImport | undefined;
   /** Contacts with sample safety numbers, unless the options leave them out. */
   readonly contacts: FakeContacts | undefined;
+  /** Vaults that wait for the acceptance of their owner, unless the options leave them out. */
+  readonly consent: FakeConsent | undefined;
   /** The IdP login, unless the options leave it out. */
   readonly idp: FakeIdP | undefined;
+
+  /** Test hook: the client state of the locked device is gone (spec/07 CS-23). */
+  stateMissing = false;
 
   private state: LockState;
   private readonly info: AppInfo;
@@ -258,6 +267,14 @@ export class FakeBackend implements VaultBackend {
               this.sync = { ...this.sync, device: confirmed ? 'confirmed' : 'unconfirmed' };
               this.setState('unlocked');
             },
+            newState: () => {
+              if (!this.stateMissing) {
+                return false;
+              }
+              this.stateMissing = false;
+              this.sync = { ...this.sync, device: 'unconfirmed' };
+              return true;
+            },
             confirmed: () => {
               this.sync = { ...this.sync, device: 'confirmed' };
             },
@@ -270,13 +287,15 @@ export class FakeBackend implements VaultBackend {
     this.transparency = options.transparency === false ? undefined : new FakeTransparency(() => this.state === 'locked', this.now());
     this.contacts =
       options.contacts === false ? undefined : new FakeContacts(sampleContacts(this.now()), () => this.state === 'locked', this.now);
+    const waiting = options.consent === true ? sampleWaiting() : options.consent;
+    this.consent = waiting === false ? undefined : new FakeConsent(waiting ?? [], () => this.state === 'locked');
     this.idp = options.idp === false ? undefined : new FakeIdP(() => this.state === 'locked', this.now);
     this.importer =
       options.importer === false
         ? undefined
         : new FakeImport({
             locked: () => this.state === 'locked',
-            vaults: () => this.data.vaults,
+            vaults: () => this.data.vaults.map((vault) => ({ ownerAccepted: true, ...vault })),
             titles: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map((i) => i.detail.title),
             add: (vaultId, titles) => {
               for (const title of titles) {
@@ -391,6 +410,9 @@ export class FakeBackend implements VaultBackend {
 
   unlock(): Promise<void> {
     return this.call('unlock', false, () => {
+      if (this.stateMissing) {
+        throw new BackendError('state-missing');
+      }
       this.setState('unlocked');
     });
   }
@@ -413,6 +435,7 @@ export class FakeBackend implements VaultBackend {
       const live = this.live();
       return {
         vaults: this.data.vaults.map((vault) => ({
+          ownerAccepted: true,
           ...vault,
           itemCount: live.filter((item) => item.detail.vaultId === vault.id).length,
         })),
@@ -422,6 +445,7 @@ export class FakeBackend implements VaultBackend {
         trashCount: this.data.items.length - live.length,
         alerts: this.data.security.alerts.length,
         alarm: this.data.security.alerts.some((alert) => alert.severity === 'alarm'),
+        ...(this.consent?.counts() ?? { waiting: 0, moreWaiting: false }),
       };
     });
   }

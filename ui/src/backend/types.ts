@@ -36,6 +36,7 @@ import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
+import type { ConsentBackend } from './consent-types';
 import type { IdPBackend } from './idp-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
@@ -143,6 +144,8 @@ export interface VaultSummary {
   itemCount: number;
   /** False for read-only shares; the editor offers only writable vaults. */
   writable: boolean;
+  /** False for a vault in use whose owner the user never accepted (spec/05 SH-11, consent-types.ts). */
+  ownerAccepted: boolean;
 }
 
 export interface Overview {
@@ -155,8 +158,11 @@ export interface Overview {
   trashCount: number;
   /** Entries of the notification area (badge on "Meldungen"). */
   alerts: number;
-  /** A transparency alarm or an open break-glass request stands. */
+  /** A transparency alarm, an open break-glass request or an emergency request stands. */
   alarm: boolean;
+  /** Vaults that wait for the acceptance of their owner (consent-types.ts); moreWaiting: there are more. */
+  waiting: number;
+  moreWaiting: boolean;
 }
 
 export type ItemBadge = 'passkey' | '2fa' | 'shared' | 'exposed' | 'reused' | 'weak' | 'old';
@@ -386,7 +392,9 @@ export interface BreachCheck {
  * stale witnesses and an unwitnessed own entry (TL-9), devices whose gossip is not seen (07 XC-4), open requests
  * (15 BG-6) and failed access follow-ups. Events wait for "acknowledge": changes of the account log by another device
  * (AL-11), a break-glass release (BG-5), an expired grant this device revoked (TG-6) and another key for an account in
- * a handover (07 HO-2). A vault whose key was not changed after a removal (05 RV-7) is a condition.
+ * a handover (07 HO-2). A vault whose key was not changed after a removal (05 RV-7) is a condition, and so are the
+ * sign-ins at the server that the account log does not list (05 RV-8; "end" ends one) and emergency requests against
+ * the own account ("veto" removes the emergency access) or to it as a trustee (12 EA-20, EA-22).
  */
 export type AlertKind =
   | 'transparency-alarm'
@@ -401,7 +409,21 @@ export type AlertKind =
   | 'breakglass-released'
   | 'grant-expired'
   | 'rotation-pending'
-  | 'key-conflict';
+  | 'key-conflict'
+  | 'registration-recent'
+  | 'registration-unknown'
+  | 'registration-removed'
+  | 'registration-changed'
+  | 'registration-truncated'
+  | 'registration-check-failed'
+  | 'emergency-request'
+  | 'emergency-used'
+  | 'emergency-trustee'
+  | 'emergency-more'
+  | 'emergency-unverified'
+  | 'emergency-truncated-own'
+  | 'emergency-truncated'
+  | 'emergency-check-failed';
 
 export type AlertSeverity = 'alarm' | 'warning' | 'info';
 
@@ -426,12 +448,16 @@ export interface SecurityAlert {
   name: string;
   /** The vault of an access alert. */
   vault: string | null;
-  /** The alarm kind, the number of conflicts, a request's reason (made safe to show) or an error code. */
+  /**
+   * The alarm kind, the number of conflicts or of further requests, a request's reason (made safe to show), the kind of
+   * a sign-in ("device", "passkey", "recovery", "emergency", "credential"), "unverified" for an emergency request that
+   * does not verify, the owner's name for a request to a trustee, or an error code.
+   */
   detail: string;
   /** The entries of an account change, in log order. */
   changes: AccountChange[];
   at: string | null;
-  /** The end of a released access or the earliest release of a break-glass request. */
+  /** The end of a released access or the earliest release of a break-glass or emergency request. */
   until: string | null;
   /** The decision that resolves it; null for a condition that ends only with its cause. */
   decision: AlertDecision | null;
@@ -480,7 +506,8 @@ export interface SecurityReport {
   events: SecurityEvent[];
 }
 
-export type AlertDecision = 'accept' | 'acknowledge';
+/** The UI asks before "end" (a sign-in at the server) and "veto" (an emergency request). */
+export type AlertDecision = 'accept' | 'acknowledge' | 'end' | 'veto';
 
 export interface VaultBackend {
   getAppInfo(): Promise<AppInfo>;
@@ -597,6 +624,8 @@ export interface VaultBackend {
   readonly importer?: ImportBackend | undefined;
   /** Contacts and their safety numbers (contacts-types.ts, spec/13 AV-7a). Optional like `ssh`. */
   readonly contacts?: ContactsBackend | undefined;
+  /** Vaults of accounts the user did not accept (consent-types.ts, spec/05 SH-11). Optional like `ssh`. */
+  readonly consent?: ConsentBackend | undefined;
   /** The IdP login for orgs that require one (idp-types.ts, spec/24 IP-8a). Optional like `ssh`. */
   readonly idp?: IdPBackend | undefined;
 }
@@ -789,6 +818,15 @@ export type BackendErrorCode =
    * "add device" on an existing device first.
    */
   | 'no-pairing-window'
+  /**
+   * The client state of this device is gone (spec/07 CS-23): the unlock changed nothing. A restored copy counts as
+   * before; AccountBackend.startNewState gives it up after the user's yes.
+   */
+  | 'state-missing'
+  /** Another process changed the client state (spec/07 CS-4a). Nothing was done; the call works again. */
+  | 'state-changed'
+  /** The storage quota of the vault or the account at the server is used up. */
+  | 'storage-full'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

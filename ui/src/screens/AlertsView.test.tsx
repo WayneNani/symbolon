@@ -82,6 +82,84 @@ describe('AlertsView', () => {
     await expectAccessible();
   });
 
+  it('names sign-ins the account log does not list and ends one after a question', async () => {
+    const data = sampleData(Date.now());
+    data.security.alerts = [
+      alert({ id: 'registration:1', kind: 'registration-unknown', name: 'abcd0102', detail: 'device', at, decision: 'end' }),
+      alert({ id: 'registration:2', kind: 'registration-recent', severity: 'info', name: 'bbbb0102', detail: 'passkey', at, decision: 'end' }),
+      alert({ id: 'registration:3', kind: 'registration-removed', name: 'cccc0102', detail: 'credential', at, decision: 'end' }),
+      alert({ id: 'registration:4', kind: 'registration-changed', name: 'dddd0102', detail: 'later-kind', at }),
+      alert({ id: 'registration-truncated', kind: 'registration-truncated' }),
+      alert({ id: 'registration-check-failed', kind: 'registration-check-failed', detail: 'unavailable' }),
+    ];
+    const { user, backend } = await openAlerts({ data });
+    const list = within(screen.getByRole('list', { name: 'Meldungen' }));
+    expect(list.getByRole('heading', { name: 'Neue Anmeldung beim Server: Passkey bbbb0102…' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Entfernt, aber noch angemeldet: Passkey-Anmeldung cccc0102…' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Anderer Schlüssel beim Server: Schlüssel dddd0102…' })).toBeTruthy();
+    expect(list.getByText(/^Der Server meldet mehr Anmeldungen/)).toBeTruthy();
+    expect(list.getByText(/konnte nicht geprüft werden: Der Dienst ist gerade nicht erreichbar\./)).toBeTruthy();
+    expect(list.getAllByRole('button')).toHaveLength(3); // one the log lists cannot be ended here
+    await expectAccessible();
+    const title = 'Unbekannte Anmeldung beim Server: Gerät abcd0102…';
+    await user.click(list.getByRole('button', { name: `Anmeldung beenden … ${title}` }));
+    let dialog = within(await screen.findByRole('dialog', { name: 'Gerät abcd0102… beim Server abmelden?' }));
+    await expectAccessible();
+    await user.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+    expect(list.getByRole('heading', { name: title })).toBeTruthy();
+    backend.setFailure('resolveAlert', 'unavailable');
+    await user.click(list.getByRole('button', { name: `Anmeldung beenden … ${title}` }));
+    dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Anmeldung beenden' }));
+    await waitFor(() => {
+      expect(screen.getAllByRole('status').at(-1)?.textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
+    });
+    expect(list.getByRole('heading', { name: title })).toBeTruthy();
+    backend.setFailure('resolveAlert', null);
+    await user.click(list.getByRole('button', { name: `Anmeldung beenden … ${title}` }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Anmeldung beenden' }));
+    expect(await screen.findByText('Anmeldung beendet.')).toBeTruthy();
+    await waitFor(() => {
+      expect(list.queryByRole('heading', { name: title })).toBeNull();
+    });
+  });
+
+  it('warns about emergency requests and vetoes them after a question', async () => {
+    const data = sampleData(Date.now());
+    data.security.alerts = [
+      alert({ id: 'emergency:1', kind: 'emergency-request', severity: 'alarm', name: 'Bob', at, decision: 'veto' }),
+      alert({ id: 'emergency:2', kind: 'emergency-request', severity: 'alarm', name: 'eeee0102', detail: 'unverified', at }),
+      alert({ id: 'emergency-used:1', kind: 'emergency-used', severity: 'alarm', name: 'Bobs PC', at }),
+      alert({ id: 'emergency-more:own', kind: 'emergency-more', severity: 'alarm', name: 'own', detail: '3' }),
+      alert({ id: 'emergency-more:trustee', kind: 'emergency-more', severity: 'info', name: 'trustee', detail: '1' }),
+      alert({ id: 'emergency-truncated-own', kind: 'emergency-truncated-own' }),
+      alert({ id: 'emergency-check-failed', kind: 'emergency-check-failed', detail: 'unavailable' }),
+      alert({ id: 'emergency:3', kind: 'emergency-trustee', severity: 'info', name: 'Carol', detail: 'Dave', at, until }),
+      alert({ id: 'emergency-unverified', kind: 'emergency-unverified', severity: 'info', detail: '2' }),
+      alert({ id: 'emergency-truncated', kind: 'emergency-truncated', severity: 'info' }),
+    ];
+    const { user } = await openAlerts({ data });
+    const list = within(screen.getByRole('list', { name: 'Meldungen' }));
+    expect(screen.getByRole('alert').textContent).toBe('Sicherheitsalarm: Bitte prüfe jetzt die Meldungen.');
+    expect(list.getByText(/^Diese Anfrage ließ sich nicht prüfen/)).toBeTruthy();
+    expect(list.getAllByText(/^Dieses Gerät kann nicht widersprechen/)).toHaveLength(1);
+    expect(list.getByRole('heading', { name: 'Notfallzugriff wurde benutzt: „Bobs PC“' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: '3 weitere Notfallanfragen gegen dein Konto' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: '1 weitere Notfallanfrage deiner Kontakte' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Notfallanfrage von Carol für Dave' })).toBeTruthy();
+    expect(list.getByText(/Freigeben kannst du in (29|30) Minuten: symbolon emergency approve\./)).toBeTruthy();
+    expect(list.getByRole('heading', { name: '2 Notfallanfragen für andere Konten nicht prüfbar' })).toBeTruthy();
+    await expectAccessible();
+    const title = 'Notfallzugriff auf dein Konto angefragt: Bob';
+    await user.click(list.getByRole('button', { name: `Widersprechen … ${title}` }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Notfallzugriff ablehnen?' }));
+    await user.click(dialog.getByRole('button', { name: 'Widersprechen' }));
+    expect(await screen.findByText('Widersprochen: Der Notfallzugang ist entfernt.')).toBeTruthy();
+    await waitFor(() => {
+      expect(list.queryByRole('heading', { name: title })).toBeNull();
+    });
+  });
+
   it('acknowledges an account change; the badge and the history follow', async () => {
     const { user } = await openAlerts();
     expect(nav().getByRole('button', { name: 'Meldungen 1 offene Meldung' })).toBeTruthy();

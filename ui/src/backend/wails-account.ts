@@ -75,6 +75,9 @@ export class WailsAccount implements AccountBackend {
   cancelSetup(): Promise<void> {
     return this.call('CancelSetup');
   }
+  startNewState(): Promise<void> {
+    return this.call('StartNewState');
+  }
   startConfirmation(): Promise<{ code: string }> {
     return this.call('StartConfirmation');
   }

@@ -21,6 +21,8 @@ export interface I18n {
   relative: (iso: string, now: number) => string;
   /** Calendar date like "23.11.2026" for an ISO timestamp. */
   date: (iso: string) => string;
+  /** Date and time like "23.11.2026, 14:05" for an ISO timestamp. */
+  dateTime: (iso: string) => string;
   /** File size like "482,1 kB" (decimal units). */
   size: (bytes: number) => string;
 }
@@ -53,6 +55,7 @@ export function createI18n(messages: Messages): I18n {
   const plural = new Intl.PluralRules(locale);
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
+  const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   const t = (key: MessageKey, params?: Params) => format(messages[key], params);
   return {
     locale,
@@ -71,6 +74,7 @@ export function createI18n(messages: Messages): I18n {
       return rtf.format(0, 'second');
     },
     date: (iso) => dates.format(Date.parse(iso)),
+    dateTime: (iso) => times.format(Date.parse(iso)),
     size: (bytes) => {
       for (const [unit, factor] of sizeUnits) {
         if (bytes >= factor) {

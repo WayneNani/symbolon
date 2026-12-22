@@ -7,7 +7,7 @@ export const deAlerts = {
   'alerts.hint':
     'Warnungen bleiben stehen, bis ihre Ursache behoben ist. Änderungen und Ereignisse verschwinden erst, wenn du sie zur Kenntnis nimmst.',
   'alerts.empty': 'Keine Meldungen.',
-  'alerts.banner': 'Sicherheitsalarm: Symbolon hat einen Widerspruch festgestellt. Bitte prüfe die Meldungen.',
+  'alerts.banner': 'Sicherheitsalarm: Bitte prüfe jetzt die Meldungen.',
   'alerts.banner.open': 'Meldungen öffnen',
   'alerts.severity.alarm': 'Alarm',
   'alerts.severity.warning': 'Warnung',
@@ -57,6 +57,75 @@ export const deAlerts = {
   'alerts.key-conflict.title': 'Anderer Schlüssel für {name}',
   'alerts.key-conflict.body':
     'Dein anderes Gerät kennt für dieses Konto, diese Organisation oder diese Maschine einen anderen Schlüssel als dieses Gerät. Es wurde nichts übernommen. Vergleiche die Sicherheitsnummer, bevor du etwas teilst.',
+
+  'alerts.registration-recent.title': 'Neue Anmeldung beim Server: {what} {name}…',
+  'alerts.registration-recent.body':
+    'Dein Konto-Log kennt diese Anmeldung noch nicht. Fügst du gerade ein Gerät oder einen Passkey hinzu, ist das normal. Sonst beende sie.',
+  'alerts.registration-unknown.title': 'Unbekannte Anmeldung beim Server: {what} {name}…',
+  'alerts.registration-unknown.body':
+    'Der Server lässt diese Anmeldung für dein Konto zu, aber dein Konto-Log kennt sie nicht. Deine Daten kann sie nicht lesen, doch jemand hat eine Sitzung von dir benutzt. Beende sie und prüfe deine Geräte.',
+  'alerts.registration-removed.title': 'Entfernt, aber noch angemeldet: {what} {name}…',
+  'alerts.registration-removed.body':
+    'Diese Anmeldung wurde aus deinem Konto entfernt, gilt beim Server aber noch. Inhalte liest sie nicht. Läuft das Entfernen nicht gerade auf einem anderen Gerät, beende sie.',
+  'alerts.registration-changed.title': 'Anderer Schlüssel beim Server: {what} {name}…',
+  'alerts.registration-changed.body':
+    'Der Server führt hier einen anderen Schlüssel als dein Konto-Log. Entferne das Gerät oder den Passkey unter Einstellungen und füge ihn neu hinzu.',
+  'alerts.registration-truncated.title': 'Liste der Anmeldungen ist unvollständig',
+  'alerts.registration-truncated.body':
+    'Der Server meldet mehr Anmeldungen, als Symbolon liest, und weit mehr, als ein Konto hat. Frag den Betreiber des Servers.',
+  'alerts.registration-check-failed.title': 'Anmeldungen beim Server nicht geprüft',
+  'alerts.registration-check-failed.body':
+    'Ob beim Server nur deine Geräte angemeldet sind, konnte nicht geprüft werden: {error} Der nächste Abgleich versucht es erneut.',
+  'alerts.registration.kind.device': 'Gerät',
+  'alerts.registration.kind.passkey': 'Passkey',
+  'alerts.registration.kind.recovery': 'Wiederherstellungscode',
+  'alerts.registration.kind.emergency': 'Notfallzugang',
+  'alerts.registration.kind.credential': 'Passkey-Anmeldung',
+  'alerts.registration.kind.other': 'Schlüssel',
+
+  'alerts.emergency-request.title': 'Notfallzugriff auf dein Konto angefragt: {name}',
+  'alerts.emergency-request.body':
+    'Geben genug Vertrauenspersonen nach der Wartezeit ihren Teil frei, bekommt {name} Zugang zu deinem Konto. Willst du das nicht, widersprich jetzt.',
+  'alerts.emergency-request.unverified':
+    'Diese Anfrage ließ sich nicht prüfen; vielleicht ist sie gefälscht. Sie nennt dein Konto. Im Zweifel widersprich.',
+  'alerts.emergency-request.readonly':
+    'Dieses Gerät kann nicht widersprechen: Es gibt keinen Notfallzugang mehr, oder das Gerät darf gerade nur lesen. Nutze sonst ein anderes Gerät.',
+  'alerts.emergency-used.title': 'Notfallzugriff wurde benutzt: „{name}“',
+  'alerts.emergency-used.body':
+    'Dieses Gerät kam über den Notfallzugang in dein Konto. Entferne es unter Einstellungen, wenn der Notfall vorbei ist oder du nichts davon weißt.',
+  'alerts.emergency-trustee.title': 'Notfallanfrage von {name} für {owner}',
+  'alerts.emergency-trustee.body':
+    'Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du {until}: symbolon emergency approve.',
+  'alerts.emergency-more.title.own.one': '{count} weitere Notfallanfrage gegen dein Konto',
+  'alerts.emergency-more.title.own.other': '{count} weitere Notfallanfragen gegen dein Konto',
+  'alerts.emergency-more.title.trustee.one': '{count} weitere Notfallanfrage deiner Kontakte',
+  'alerts.emergency-more.title.trustee.other': '{count} weitere Notfallanfragen deiner Kontakte',
+  'alerts.emergency-more.body': 'Alle Anfragen zeigt: symbolon emergency status.',
+  'alerts.emergency-unverified.title.one': '{count} Notfallanfrage für ein anderes Konto nicht prüfbar',
+  'alerts.emergency-unverified.title.other': '{count} Notfallanfragen für andere Konten nicht prüfbar',
+  'alerts.emergency-unverified.body':
+    'Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei. Einzelheiten: symbolon emergency status.',
+  'alerts.emergency-truncated-own.title': 'Notfallanfragen gegen dein Konto unvollständig',
+  'alerts.emergency-truncated-own.body':
+    'Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Beende den Notfallzugang im Zweifel (symbolon emergency revoke) und frag den Betreiber des Servers.',
+  'alerts.emergency-truncated.title': 'Notfallanfragen für andere Konten unvollständig',
+  'alerts.emergency-truncated.body': 'Der Server meldet mehr Anfragen, als Symbolon liest.',
+  'alerts.emergency-check-failed.title': 'Notfallanfragen nicht geprüft',
+  'alerts.emergency-check-failed.body':
+    'Ob jemand Notfallzugriff auf dein Konto will, konnte nicht geprüft werden: {error} Der nächste Abgleich versucht es erneut.',
+
+  'alerts.end': 'Anmeldung beenden …',
+  'alerts.end.title': '{what} {name}… beim Server abmelden?',
+  'alerts.end.body':
+    'Der Server beendet diese Anmeldung und ihre Sitzungen. Gehört sie doch zu einem Gerät von dir, musst du es neu hinzufügen.',
+  'alerts.end.confirm': 'Anmeldung beenden',
+  'alerts.end.done': 'Anmeldung beendet.',
+  'alerts.veto': 'Widersprechen …',
+  'alerts.veto.title': 'Notfallzugriff ablehnen?',
+  'alerts.veto.body':
+    'Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden damit. Einen neuen Notfallzugang richtest du danach mit „symbolon emergency setup“ ein.',
+  'alerts.veto.confirm': 'Widersprechen',
+  'alerts.veto.done': 'Widersprochen: Der Notfallzugang ist entfernt.',
 
   'alerts.change.add-authority.device': 'Gerät „{subject}“ hinzugefügt',
   'alerts.change.add-authority.passkey': 'Passkey „{subject}“ hinzugefügt',
@@ -120,6 +189,8 @@ export const deAlerts = {
     'Nichts wurde gelöscht. Das Konto ist einziger Admin oder Owner dieser Tresore und Organisationen. Übergib sie zuerst oder entferne die anderen Mitglieder:',
   'deletion.blocker.vault': 'Tresor „{name}“, {members} weitere Mitglieder',
   'deletion.blocker.org': 'Organisation „{name}“, {members} weitere Mitglieder',
+  'deletion.tooEarly':
+    'Nichts wurde gelöscht. Dieses Gerät ist erst seit weniger als 7 Tagen im Konto; so kann niemand mit einem frisch hinzugefügten Gerät dein Konto löschen. Möglich ist es ab {date} oder sofort von einem älteren Gerät.',
   'deletion.localLeft':
     'Das Konto ist gelöscht. Die lokalen Daten dieses Geräts konnten nicht vollständig entfernt werden; lösche den Datenordner der App und den Eintrag im Schlüsselbund von Hand.',
 } as const;

@@ -3,6 +3,7 @@ import { useBackend } from '../backend/context';
 import type { TransparencyView } from '../backend/transparency-types';
 import { errorCode, type AccountChange, type AlertSeverity, type BackendErrorCode, type SecurityAlert } from '../backend/types';
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
+import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
 import { Icon } from '../components/icons';
 import { useFailure, useToast } from '../components/toast';
 import { Badge, type Tone } from '../components/ui/badge';
@@ -19,7 +20,8 @@ const severityTone: Record<AlertSeverity, Tone> = { alarm: 'bad', warning: 'warn
  * The notification area (OI-75, OI-203, OI-151): what the CLI prints as notices on every run. Conditions (a
  * transparency alarm, stale witnesses, unseen devices, open requests) stay until their cause ends; the only way to
  * resolve the transparency alarm is the acceptance of spec/20 TL-7 after the evidence was shown, and the backend keeps
- * the alarm when its new scan finds one. Account changes and this device's follow-ups are acknowledged one by one.
+ * the alarm when its new scan finds one. A sign-in at the server that the account log does not list (05 RV-8) is ended
+ * and an emergency request (12 EA-21) vetoed after a question. Account changes and this device's follow-ups are acknowledged one by one.
  */
 export function AlertsView({ onChanged }: { onChanged: () => void }) {
   const { t } = useI18n();
@@ -76,6 +78,40 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
         title: t('alerts.breakglass-request.title', params),
         body: [t(alert.until === null ? 'alerts.breakglass-request.vetoed' : 'alerts.breakglass-request.body', params)],
       };
+    case 'registration-recent':
+    case 'registration-unknown':
+    case 'registration-removed':
+    case 'registration-changed':
+      return {
+        title: t(`alerts.${alert.kind}.title`, { ...params, what: signInKind(alert.detail, i18n) }),
+        body: [t(`alerts.${alert.kind}.body`)],
+      };
+    case 'registration-check-failed':
+    case 'emergency-check-failed':
+      return {
+        title: t(`alerts.${alert.kind}.title`),
+        body: [t(`alerts.${alert.kind}.body`, { error: t(`error.${alert.detail as BackendErrorCode}`) })],
+      };
+    case 'emergency-request':
+      return {
+        title: t('alerts.emergency-request.title', params),
+        body: [
+          t(alert.detail === 'unverified' ? 'alerts.emergency-request.unverified' : 'alerts.emergency-request.body', params),
+          ...(alert.decision === null ? [t('alerts.emergency-request.readonly')] : []),
+        ],
+      };
+    case 'emergency-trustee':
+      return {
+        title: t('alerts.emergency-trustee.title', { name: alert.name, owner: alert.detail }),
+        body: [t('alerts.emergency-trustee.body', params)],
+      };
+    case 'emergency-more':
+      return {
+        title: tp(alert.name === 'own' ? 'alerts.emergency-more.title.own' : 'alerts.emergency-more.title.trustee', Number(alert.detail)),
+        body: [t('alerts.emergency-more.body')],
+      };
+    case 'emergency-unverified':
+      return { title: tp('alerts.emergency-unverified.title', Number(alert.detail)), body: [t('alerts.emergency-unverified.body')] };
     case 'access-check-failed':
       return {
         title: t('alerts.access-check-failed.title', params),
@@ -84,6 +120,24 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
     default:
       return { title: t(`alerts.${alert.kind}.title`, params), body: [t(`alerts.${alert.kind}.body`, params)] };
   }
+}
+
+const SIGN_IN_KINDS = ['device', 'passkey', 'recovery', 'emergency', 'credential'] as const;
+
+/** What a sign-in at the server is; a kind this client does not know is "Schlüssel". */
+function signInKind(detail: string, { t }: I18n): string {
+  const kind = SIGN_IN_KINDS.find((k) => k === detail);
+  return t(`alerts.registration.kind.${kind ?? 'other'}`);
+}
+
+/** The question before a decision that changes something at the server ("end", "veto"). */
+function question(alert: SecurityAlert, i18n: I18n): Omit<ConfirmRequest, 'onConfirm'> {
+  const { t } = i18n;
+  if (alert.decision === 'veto') {
+    return { title: t('alerts.veto.title'), body: t('alerts.veto.body'), confirm: t('alerts.veto.confirm') };
+  }
+  const params = { what: signInKind(alert.detail, i18n), name: alert.name };
+  return { title: t('alerts.end.title', params), body: t('alerts.end.body'), confirm: t('alerts.end.confirm') };
 }
 
 /** The entries of an account change, equal neighbours counted ("8× Wiederherstellungscode hinzugefügt"). */
@@ -110,6 +164,8 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
   const fail = useFailure();
   const now = useNow();
   const [reviewing, setReviewing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
   const { title, body } = describe(alert, i18n, now);
   const headingId = `alert-${alert.id}`;
   const acknowledge = () => {
@@ -118,6 +174,20 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
       onResolved();
     }, fail);
   };
+  const resolve = (decision: 'end' | 'veto') => {
+    setAsking(false);
+    setBusy(true);
+    backend
+      .resolveAlert(alert.id, decision)
+      .then(() => {
+        notify(t(`alerts.${decision}.done`));
+      }, fail)
+      .finally(() => {
+        setBusy(false);
+        onResolved(); // also after a failure: a veto that the server refused has removed the emergency access all the same
+      });
+  };
+  const serverDecision = alert.decision === 'end' || alert.decision === 'veto' ? alert.decision : null;
   return (
     <li
       aria-labelledby={headingId}
@@ -153,8 +223,36 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
             {t('alerts.review')}
           </Button>
         )}
+        {serverDecision !== null && (
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={busy}
+            aria-label={`${t(`alerts.${serverDecision}`)} ${title}`}
+            onClick={() => {
+              setAsking(true);
+            }}
+          >
+            {t(`alerts.${serverDecision}`)}
+          </Button>
+        )}
         {alert.decision === null && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}
       </div>
+      <ConfirmDialog
+        request={
+          asking && serverDecision !== null
+            ? {
+                ...question(alert, i18n),
+                onConfirm: () => {
+                  resolve(serverDecision);
+                },
+              }
+            : null
+        }
+        onCancel={() => {
+          setAsking(false);
+        }}
+      />
       <AcceptAlarmDialog
         alertId={reviewing ? alert.id : null}
         onClose={() => {

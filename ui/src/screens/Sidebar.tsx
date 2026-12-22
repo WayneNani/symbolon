@@ -22,6 +22,7 @@ export type View =
   | { kind: 'links' }
   | { kind: 'import' }
   | { kind: 'contacts' }
+  | { kind: 'waiting' }
   | { kind: 'settings' }
   | { kind: 'alerts' };
 
@@ -55,6 +56,11 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
   const hasLinks = useBackend().links !== undefined; // request and share links (OI-170)
   const hasSettings = useBackend().settings !== undefined; // device-local settings (OI-75)
   const hasImport = useBackend().importer !== undefined; // the import dialog (spec/11 IE-24)
+  // Vaults that wait for the acceptance of their owner, or are in use without it (spec/05 SH-11).
+  const waiting = data?.waiting ?? 0;
+  const notAccepted = data?.vaults.some((vault) => !vault.ownerAccepted) ?? false;
+  const hasWaiting = useBackend().consent !== undefined && (waiting > 0 || notAccepted || view.kind === 'waiting');
+  const waitingLabel = data?.moreWaiting === true ? t('nav.waiting.more', { count: waiting }) : tp('nav.waiting.count', waiting);
   const hasContacts = useBackend().contacts !== undefined; // contacts and safety numbers (spec/13 AV-7a)
 
   const nav = (target: View, icon: ReactNode, label: string, extra?: ReactNode) => (
@@ -143,6 +149,24 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
             </div>
           );
         })}
+        {hasWaiting && (
+          <ul className="m-0 mt-3 list-none p-0">
+            {nav(
+              { kind: 'waiting' },
+              icon('users'),
+              t('nav.waiting'),
+              (waiting > 0 || notAccepted) && (
+                <Badge tone={notAccepted ? 'warn' : 'neutral'}>
+                  <span aria-hidden="true">
+                    {waiting > 0 ? waiting : '!'}
+                    {data?.moreWaiting === true && '+'}
+                  </span>
+                  <span className="sr-only">{waiting > 0 ? waitingLabel : t('nav.waiting.inUse')}</span>
+                </Badge>
+              ),
+            )}
+          </ul>
+        )}
         <ul className="m-0 mt-auto list-none border-t border-line p-0 pt-2.5">
           {nav({ kind: 'trash' }, icon('trash'), t('nav.trash'), count(data?.trashCount))}
           {hasLinks && nav({ kind: 'links' }, icon('external'), t('nav.links'))}

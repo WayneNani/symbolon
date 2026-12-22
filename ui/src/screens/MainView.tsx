@@ -28,6 +28,7 @@ import { SshConfirmMount } from './SshConfirmDialog';
 import { AgentApprovalMount } from './AgentApprovalDialog';
 import { Sidebar, type View } from './Sidebar';
 import { SyncStatusLine } from './SyncStatus';
+import { WaitingVaultsSection } from './WaitingVaultsView';
 import { TrashView } from './TrashView';
 import { useItemIcons } from './useItemIcons';
 
@@ -204,6 +205,7 @@ export function MainView() {
         {view.kind === 'links' && <LinksSection vaults={vaults} onChanged={refresh} />}
         {view.kind === 'import' && <ImportSection vaults={vaults} onChanged={refresh} />}
         {view.kind === 'contacts' && <ContactsSection />}
+        {view.kind === 'waiting' && <WaitingVaultsSection onChanged={refresh} />}
         {view.kind === 'settings' && <SettingsSection />}
         {view.kind === 'items' && (
           <>

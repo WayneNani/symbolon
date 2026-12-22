@@ -73,3 +73,42 @@ func TestFlowSmoke(t *testing.T) {
 	ok(t, err)
 	t.Log(len(w.entries))
 }
+
+// TestContinueConfirmation (07 CS-4a): while the user carries the code, another process of the unconfirmed device
+// syncs. The session goes on with the device as it was restored again; another or a confirmed device is refused.
+func TestContinueConfirmation(t *testing.T) {
+	w, d := newWorld(t)
+	pk := logs.NewID()
+	out, err := d.AddPasskey(prf(1), pk, []byte("cred"), true, "key")
+	ok(t, err)
+	w.store(out)
+	u, out, err := UnlockWithPasskey(w.account, PasskeyUnlock{Served: w.served(), Envelopes: w.envs, Authority: pk,
+		PRF: prf(1)}, opts("phone"))
+	ok(t, err)
+	w.store(out)
+	ok(t, d.Sync(w.served()))
+	ok(t, u.Sync(w.served()))
+	s, err := u.StartConfirmation()
+	ok(t, err)
+	q, mac := s.Upload()
+
+	again, err := Restore(u.Log(), u.Saved(), opts("phone"))
+	ok(t, err)
+	is(t, s.Continue(d), ErrState)
+	other := d.Saved()
+	other.Status = StatusUnconfirmed
+	unconfirmed, err := Restore(d.Log(), other, opts("laptop"))
+	ok(t, err)
+	is(t, s.Continue(unconfirmed), ErrState)
+	ok(t, s.Continue(again))
+	req, err := d.ReceiveConfirmation(s.Code(), q, mac)
+	ok(t, err)
+	resp, err := d.ApproveConfirmation(req, nil)
+	ok(t, err)
+	_, err = s.Finish(*resp, w.served())
+	ok(t, err)
+	if again.Status() != StatusConfirmed || u.Status() != StatusUnconfirmed {
+		t.Fatalf("restored device %s, the earlier copy %s", again.Status(), u.Status())
+	}
+	is(t, s.Continue(again), ErrState)
+}

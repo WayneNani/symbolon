@@ -8,6 +8,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -253,13 +254,15 @@ func TestSaveCounter(t *testing.T) {
 	noErr(t, err)
 	st := validState()
 	st.Holder = id.id
-	m := &Machine{store: sync.NewMemStore(), id: id, key: key, st: st}
+	store := sync.NewMemStore()
+	noErr(t, store.Save(fileState, sealState(key, st)))
+	m := &Machine{store: store, file: sync.NewGuarded(store, fileState), id: id, key: key, st: st}
 	noErr(t, m.Accept(&Grant{Name: "prod", Vault: logs.NewID(), Envelope: []byte{1}}))
 	noErr(t, m.SetTTL(60))
 	if m.st.Counter != 2 {
 		t.Fatalf("counter %d after two saves", m.st.Counter)
 	}
-	m.store = failingStore{m.store}
+	m.file = sync.NewGuarded(failingStore{m.store}, fileState)
 	if err := m.Accept(&Grant{Name: "dev", Vault: logs.NewID(), Envelope: []byte{1}}); err != errSave {
 		t.Fatal("Accept with a failing store", err)
 	}
@@ -306,6 +309,7 @@ func TestPinCheckedBeforeVault(t *testing.T) {
 	forged := *m.st.Trust.Account
 	forged.Genesis = crypto.Kid{1}
 	m.st.Trust.Account = &forged
+	noErr(t, m.save(m.st))
 	tr := &vaultLogCounter{Transport: srv.Session(m.id.id)}
 	if _, err := m.Secrets(ctx, tr, "prod"); err != ErrTrust {
 		t.Fatalf("got %v", err)
@@ -360,5 +364,36 @@ func TestFetchRaisesMinVersion(t *testing.T) {
 	noErr(t, err)
 	if m.st.MinVersion == 0 {
 		t.Fatal("minimum version not raised by the fetch")
+	}
+}
+
+// SetLockWait changes the wait for the lock for one test.
+func SetLockWait(t testing.TB, d time.Duration) {
+	old := lockWait
+	lockWait = d
+	t.Cleanup(func() { lockWait = old })
+}
+
+// TestReached: a log is checked against the mark of the last fetch.
+func TestReached(t *testing.T) {
+	d, _, err := account.Create(account.Options{Platform: testPlatform, Storage: logs.StorageSoftware, Name: "a"})
+	noErr(t, err)
+	l := d.Log()
+	id := l.Account()
+	mark := func(seq uint64, h logs.Hash) []sync.LogHWM {
+		return []sync.LogHWM{{ID: id, HWM: logs.LogRef{Seq: seq, Hash: h}}}
+	}
+	for name, c := range map[string]struct {
+		marks []sync.LogHWM
+		want  error
+	}{
+		"none":     {nil, nil},
+		"same":     {mark(l.Head().Seq, l.Head().Hash), nil},
+		"rollback": {mark(l.Head().Seq+1, l.Head().Hash), sync.ErrRollback},
+		"fork":     {mark(l.Head().Seq, logs.Hash{1}), sync.ErrFork},
+	} {
+		if err := reached(c.marks, id, l); err != c.want {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

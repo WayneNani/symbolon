@@ -3,6 +3,7 @@ package machine
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -16,6 +17,7 @@ import (
 // for concurrent use.
 type Machine struct {
 	store sync.Store
+	file  *sync.Guarded // the stored form of st
 	now   func() uint64
 	id    *Identity
 	key   crypto.Secret
@@ -102,7 +104,8 @@ func Init(ctx context.Context, p InitParams) (*Machine, error) {
 	st := &State{V: formatVersion, Holder: id.id, Server: p.Server, Trust: Trust{Account: &ref}, MinVersion: logs.BaseVersion,
 		Logs:  StateLogs{Accounts: []sync.LogHWM{}, Orgs: []sync.LogHWM{}, Vaults: []sync.LogHWM{}},
 		Heads: []sync.HeadRef{}, Cache: []CacheRef{}, Grants: []Grant{}, TTL: ttl}
-	m := &Machine{store: p.Store, now: p.Now, id: id, key: sk, st: st}
+	m := &Machine{store: p.Store, file: sync.NewGuarded(p.Store, fileState), now: p.Now, id: id, key: sk, st: st}
+	_, _ = m.file.Load() // a state left by an Init that did not end is replaced; an error returns with the save
 	if err := p.Store.Save(fileLocal, encodeLocal(loc)); err != nil {
 		return nil, err
 	}
@@ -159,24 +162,60 @@ func Open(store sync.Store, platform crypto.Secret, now func() uint64) (*Machine
 	if err != nil {
 		return nil, err
 	}
-	raw, err := store.Load(fileState)
+	m := &Machine{store: store, file: sync.NewGuarded(store, fileState), now: now, id: id, key: sk}
+	if m.st, err = m.load(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// load reads the stored state.
+func (m *Machine) load() (*State, error) {
+	raw, err := m.file.Load()
 	if err != nil {
 		return nil, err
 	}
-	st, err := openState(sk, id.id, raw)
-	if err != nil {
-		return nil, err
+	return openState(m.key, m.id.id, raw)
+}
+
+// lockState is the name of the lock that one operation on the machine's directory holds, and lockWait how long
+// another one waits for it: the operations of several processes (services of one host that each call
+// 'symbolon read') run one after the other (07 CS-4a).
+const lockState = "session"
+
+// lockWait is a variable for the tests.
+var lockWait = time.Minute
+
+// locked runs fn under the lock of the machine's directory and on the state as it is stored now. A directory that
+// takes no lock file takes no writes either (a read-only mount): fn then runs without the lock, for what the cache
+// answers offline, and every write in it fails. A stored state older than the one this process holds is not used
+// (sync.ErrStateChanged).
+func (m *Machine) locked(ctx context.Context, fn func() error) error {
+	release, err := sync.Lock(ctx, m.store, lockState, lockWait)
+	switch {
+	case err == nil:
+		defer release()
+	case errors.Is(err, sync.ErrLocked), ctx.Err() != nil:
+		return err
 	}
-	return &Machine{store: store, now: now, id: id, key: sk, st: st}, nil
+	st, err := m.load()
+	if err != nil {
+		return err
+	}
+	if st.Counter < m.st.Counter {
+		return sync.ErrStateChanged
+	}
+	m.st = st
+	return fn()
 }
 
 // encodeLocal encodes the identity file.
 func encodeLocal(l *local) []byte { return must(cbor.Marshal(l)) }
 
-// save persists st with the next write counter and makes it current (CS-4).
+// save persists st with the next write counter and makes it current (CS-4, CS-4a). It runs under the lock.
 func (m *Machine) save(st *State) error {
 	st.Counter = m.st.Counter + 1
-	if err := m.store.Save(fileState, sealState(m.key, st)); err != nil {
+	if err := m.file.Save(sealState(m.key, st)); err != nil {
 		return err
 	}
 	m.st = st
@@ -204,14 +243,20 @@ func (m *Machine) SetTTL(ttl uint64) error {
 	if err := CheckTTL(ttl); err != nil {
 		return err
 	}
-	st := m.st.clone()
-	st.TTL = ttl
-	return m.save(st)
+	return m.locked(context.Background(), func() error {
+		st := m.st.clone()
+		st.TTL = ttl
+		return m.save(st)
+	})
 }
 
 // Accept stores a grant handed over by the admin (it replaces an earlier grant for the same vault). The grant is
 // not trusted: every fetch checks the grant entry and the envelope against the vault log.
 func (m *Machine) Accept(g *Grant) error {
+	return m.locked(context.Background(), func() error { return m.accept(g) })
+}
+
+func (m *Machine) accept(g *Grant) error {
 	if err := checkGrant(g); err != nil {
 		return err
 	}
@@ -249,7 +294,18 @@ type Result struct {
 // the cache, and only while the entry has not expired by the machine's clock; otherwise it fails closed
 // (ErrNoCache, ErrExpired). Any other failure (a rollback, fork, forged entry, missing blob) is returned as is and
 // never falls back to the cache.
-func (m *Machine) Secrets(ctx context.Context, t sync.Transport, name string) (*Result, error) {
+func (m *Machine) Secrets(ctx context.Context, t sync.Transport, name string) (r *Result, err error) {
+	err = m.locked(ctx, func() error {
+		r, err = m.secrets(ctx, t, name)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (m *Machine) secrets(ctx context.Context, t sync.Transport, name string) (*Result, error) {
 	g, ok := m.grant(name)
 	if !ok {
 		return nil, ErrUnknownVault
@@ -286,9 +342,15 @@ func (m *Machine) cached(vault logs.ID) (*Entry, error) {
 // Owner syncs the trusted owner's account log over t (pinned genesis kid, MS-1; the persisted high-water marks
 // refuse a rollback) and returns the validated copy. An agent identity (spec/23 AG-7, AG-12) takes the account
 // identity of the current epoch and the device authorities from it.
-func (m *Machine) Owner(ctx context.Context, t sync.Transport) (*logs.AccountLog, error) {
-	_, l, err := m.account(ctx, t)
-	return l, err
+func (m *Machine) Owner(ctx context.Context, t sync.Transport) (l *logs.AccountLog, err error) {
+	err = m.locked(ctx, func() error {
+		_, l, err = m.account(ctx, t)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return l, nil
 }
 
 // account syncs the trusted owner's account log in a sync.Engine over t.
@@ -306,7 +368,33 @@ func (m *Machine) account(ctx context.Context, t sync.Transport) (*sync.Engine, 
 	if err := crypto.CheckPin(trust.Genesis, rep.Log().GenesisKid()); err != nil {
 		return nil, nil, ErrTrust
 	}
+	if err := reached(m.st.Logs.Accounts, trust.Account, rep.Log()); err != nil {
+		return nil, nil, err
+	}
 	return e, rep.Log(), nil
+}
+
+// chain is a validated log.
+type chain interface {
+	Entry(seq uint64) (*logs.Entry, bool)
+}
+
+// reached checks a log against the mark of the last successful fetch: a log that ends before it is a rollback, one
+// with another entry there a fork. The engine's own marks catch both as well; this check also holds when the
+// engine's state was lost (07 CS-23), which a machine cannot tell from a first start.
+func reached(marks []sync.LogHWM, id logs.ID, l chain) error {
+	old, ok := find(marks, id[:], hwmKey)
+	if !ok {
+		return nil
+	}
+	e, ok := l.Entry(old.HWM.Seq)
+	if !ok {
+		return sync.ErrRollback
+	}
+	if e.Hash() != old.HWM.Hash {
+		return sync.ErrFork
+	}
+	return nil
 }
 
 // open syncs the trusted owner's account log (pinned genesis kid, MS-1) and a vault log (owner = trust anchor) in
@@ -321,6 +409,9 @@ func (m *Machine) open(ctx context.Context, t sync.Transport, vault logs.ID) (*s
 		return nil, nil, err
 	}
 	vl := e.VaultLog(vault)
+	if err := reached(m.st.Logs.Vaults, vault, vl); err != nil {
+		return nil, nil, err
+	}
 	if err := checkOwner(vl.Owner(), trust); err != nil {
 		return nil, nil, err
 	}
@@ -334,10 +425,22 @@ func (m *Machine) open(ctx context.Context, t sync.Transport, vault logs.ID) (*s
 // Then it stores the grant (replacing one for the same vault) and fetches the vault once. Without an envelope that
 // opens the result is the last failure (ErrUnknownVault for none).
 func (m *Machine) AcceptFrom(ctx context.Context, t sync.Transport, name string, vault logs.ID,
-	envs []sync.Envelope) (*Result, error) {
+	envs []sync.Envelope) (r *Result, err error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
+	err = m.locked(ctx, func() error {
+		r, err = m.acceptFrom(ctx, t, name, vault, envs)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+func (m *Machine) acceptFrom(ctx context.Context, t sync.Transport, name string, vault logs.ID,
+	envs []sync.Envelope) (*Result, error) {
 	e, vl, err := m.open(ctx, t, vault)
 	if err != nil {
 		return nil, err
@@ -354,10 +457,10 @@ func (m *Machine) AcceptFrom(ctx context.Context, t sync.Transport, name string,
 		if last = e.Keys().AddEnvelope(vl, m.id.keys, m.id.id, en.Hash(), env.Payload); last != nil {
 			continue
 		}
-		if err := m.Accept(&Grant{Name: name, Vault: vault, Entry: en.Hash(), Envelope: env.Payload}); err != nil {
+		if err := m.accept(&Grant{Name: name, Vault: vault, Entry: en.Hash(), Envelope: env.Payload}); err != nil {
 			return nil, err
 		}
-		return m.Secrets(ctx, t, name)
+		return m.secrets(ctx, t, name)
 	}
 	return nil, last
 }

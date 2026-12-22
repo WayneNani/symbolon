@@ -10,8 +10,9 @@ witnesses co-signed. Own devices compare tree heads through their existing gossi
 Rules are numbered TL-1… (server and clients) and WI-1… (witnesses). Model: M14 (`spec/formal/m14-transparency.pv`).
 
 §9 specifies the switch of tree heads, co-signatures and the way to the witnesses to the C2SP formats (checkpoints,
-a log signing key, push to witnesses others run; OI-303, owner decisions of 2026-12-21). It is **specified, not
-implemented**: until the switch, §1–§8 describe the log as it is, and a rule that §9 changes says so.
+a log signing key, push to witnesses others run; OI-303, owner decisions of 2026-12-21). It is **specified, and only
+its core is implemented** (P1 and P6; nothing uses it yet): until the switch, §1–§8 describe the log as it is, and a
+rule that §9 changes says so.
 
 ## 1. Goals, parties and non-goals
 
@@ -345,14 +346,16 @@ of §9). The formats and limits after the switch are in §9.9.
 
 ## 9. C2SP checkpoints, log key and push witnesses (OI-303)
 
-**Specified 2026-12-22, not implemented** (OI-303; work packages P1–P6 of `docs/entwurf-c2sp-checkpoint.md`, owner
-decisions E1–E11 of 2026-12-21 in its §12). Until the switch (§9.10), §1–§8 describe the log as it is: tree heads are
-CBOR `TreeHead`, co-signatures are hybrid `Cosig` under `tlog-cosign` identified by kid, the server signs nothing
-(§2.3) and witnesses only poll. From the switch, a tree head is a C2SP checkpoint (tlog-checkpoint over signed-note),
-the server signs it with a log key, witnesses co-sign it in the C2SP cosignature formats, and the server also pushes
-checkpoints to witnesses that speak tlog-witness, so that witnesses others run (public ones of the witness network
-included) can co-sign. The tree, its leaves, the hashing and the proofs (§2.1: RFC 9162 §2.1 is bit for bit RFC 6962,
-which C2SP requires), the client's view, monitoring, alarms, the key gate and gossip stay as they are.
+**Specified 2026-12-22** (OI-303; work packages P1–P6 of `docs/entwurf-c2sp-checkpoint.md`, owner decisions E1–E11 of
+2026-12-21 in its §12). **P1 and P6 are implemented** (2026-12-22): the formats, signatures and decisions of §9.2 and
+§9.4 in `core/crypto` and `core/tlog`, and the differential test `tools/notediff`. **P2–P4 are open**: server, witness
+and clients do not use them yet. Until the switch (§9.10), §1–§8 describe the log as it is: tree heads are CBOR
+`TreeHead`, co-signatures are hybrid `Cosig` under `tlog-cosign` identified by kid, the server signs nothing (§2.3) and
+witnesses only poll. From the switch, a tree head is a C2SP checkpoint (tlog-checkpoint over signed-note), the server
+signs it with a log key, witnesses co-sign it in the C2SP cosignature formats, and the server also pushes checkpoints to
+witnesses that speak tlog-witness, so that witnesses others run (public ones of the witness network included) can
+co-sign. The tree, its leaves, the hashing and the proofs (§2.1: RFC 9162 §2.1 is bit for bit RFC 6962, which C2SP
+requires), the client's view, monitoring, alarms, the key gate and gossip stay as they are.
 
 The C2SP specifications referred to are signed-note, tlog-checkpoint, tlog-cosignature and tlog-witness, each v1.1.0
 (c2sp.org, read 2026-12-21). Rules are `CP-` (checkpoints), `CO-` (co-signatures), `LK-` (log key), `WP-` (witness
@@ -392,25 +395,31 @@ draft's `CS-` rules are `CO-` here (`CS-` is the client state of 07).
 `keyID = SHA-256(name ‖ 0x0A ‖ type ‖ public key)[:4]` (signed-note); a line starts with U+2014 and a space.
 
 - CP-1 (origin): the origin is `<host>/symbolon-tlog/<n>`. `host` is the host of the server origin the holder is
-  configured with (07 §2 `server`), lowercase, an internationalised name in its ASCII form, an IPv6 literal in
-  brackets, followed by `:<port>` only when the origin names a port other than its scheme's default, so that every
-  client of one server computes the same origin. `n ≥ 1` is the generation of the tree (CL-1; the server's from its
-  configuration, LK-1). A client computes the origin and never takes it from the server; a witness takes it once at
-  its setup (WI-1 from §9). The version of the old `TreeHead` goes away: it is in the format and in `n`. A new tree
-  (28 W-H), a restore from an older backup and the loss of the log key start a new generation (§9.8).
+  configured with (07 §2 `server`), lowercase, an internationalised name in its ASCII form, an IPv6 literal in brackets
+  and in its canonical form (RFC 5952), followed by `:<port>` only when the origin names a port other than its scheme's
+  default, so that every client of one server computes the same origin. The host is a DNS name of letters, digits and
+  inner hyphens or an IP address; a trailing dot, a zone, an empty port and port 0 are refused, and so is an
+  internationalised name that is not yet in its ASCII form (the conversion belongs where the server URL is entered). `n
+  ≥ 1` is the generation of the tree (CL-1; the server's from its configuration, LK-1). A client computes the origin and
+  never takes it from the server; a witness takes it once at its setup (WI-1 from §9). The version of the old `TreeHead`
+  goes away: it is in the format and in `n`. A new tree (28 W-H), a restore from an older backup and the loss of the log
+  key start a new generation (§9.8).
 - CP-2 (no extension lines): a checkpoint with extension lines (lines between the root and the blank line) is
   malformed for Symbolon: ML-DSA-44 co-signatures do not cover them (tlog-checkpoint: NOT RECOMMENDED), and Symbolon
   has nothing to put there.
 - CP-3 (strict, decision E7): a note is at most 64 KiB with at most 24 signature lines, valid UTF-8 without control
-  characters other than `\n`, base64 only in its canonical form (standard alphabet with padding; decoded and encoded
-  again it is the same); the origin line equals the expected origin byte for byte (CP-1); the size is decimal
-  without leading zeros and the root exactly 32 bytes, and both encode again to themselves; two signature lines with
-  the same name **and** the same key ID are malformed (tlog-checkpoint: MUST NOT); a co-signature time is below
-  2^63. Any violation is `ErrMalformed` for the whole note. 24 lines hold one or two log lines and 8 co-signers with
-  two keys each (18); signed-note requires verifiers to accept at least 16. Parser and verifiers are Symbolon's own
-  in `core/tlog` over `core/crypto` (CM-4), compared in an own module `tools/notediff` with
-  `golang.org/x/mod/sumdb/note` and `github.com/transparency-dev/formats`, whose expected differences are the
-  stricter rules of CP-3 (docs/entscheidungen.md 2026-12-22).
+  characters (below U+0020) other than `\n`, base64 only in its canonical form (standard alphabet with padding; decoded
+  and encoded again it is the same); the origin line equals the expected origin byte for byte (CP-1); the size is
+  decimal without leading zeros and below 2^63 and the root exactly 32 bytes, and both encode again to themselves; size
+  0 has the empty root (§2.1); a line's name is a key name of tlog-cosignature (1 to 255 bytes, no Unicode space, no
+  `+`; an origin, as the name of its log key, too), and its key ID is followed by at least one byte; two signature lines
+  with the same name **and** the same key ID are malformed (tlog-checkpoint: MUST NOT). Any violation is `ErrMalformed`
+  for the whole note. A co-signature time of 2^63 or more makes only its line invalid (CO-4): the parser does not know
+  the type of an unknown key's line, and one such line must not void the others. 24 lines hold one or two log lines and
+  8 co-signers with two keys each (18); signed-note requires verifiers to accept at least 16. Parser and verifiers are
+  Symbolon's own in `core/tlog` over `core/crypto` (CM-4), compared in an own module `tools/notediff` with
+  `golang.org/x/mod/sumdb/note` and `github.com/transparency-dev/formats`, whose expected differences are the stricter
+  rules of CP-3 and those named in its tests (docs/entscheidungen.md 2026-12-22).
 
 ### 9.3 Log key (LK)
 
@@ -459,7 +468,8 @@ draft's `CS-` rules are `CO-` here (`CS-` is the client state of 07).
   only if **every** configured key gave a valid line over exactly this checkpoint (AND, as 01 SG-4): with a line
   missing or invalid it does not count, so a server that drops the ML-DSA line gains nothing. Two co-signers of one
   configuration differ in name and in every key (the Ed25519 cosignature does not sign the name). A co-signer with a
-  0x06 key is **post-quantum capable**.
+  0x06 key is **post-quantum capable**. A verifier key is read as strictly as a note (CP-3): lowercase hex, canonical
+  base64, the key ID of this key; type 0x01 is never a co-signer's.
 - CO-2 (time): a line's time is the timestamp of tlog-cosignature. A co-signer's time for a checkpoint is the minimum
   over its lines; lines of one co-signer more than 300 seconds apart make it not count. TL-15 applies to every line:
   a line more than 600 seconds after the verifier's clock makes the co-signer not count (the server does not store
@@ -467,16 +477,18 @@ draft's `CS-` rules are `CO-` here (`CS-` is the client state of 07).
   fresh (TL-10): an ML-DSA-44 subtree co-signature over `[0, size)` has time 0 and is byte for byte one of the
   checkpoint with time 0.
 - CO-3 (verification): Ed25519 as RFC 8032 with the checks of 01 SG-2 (canonical S and R) and the key check of BV-2,
-  over `"cosignature/v1\ntime <t>\n"` followed by the checkpoint body; ML-DSA-44 as FIPS 204 with the **empty
-  context** over tlog-cosignature's `CosignedSubtree` (label `subtree/v1\n\0`, name, time, origin, start 0, end =
-  size, root). tlog-cosignature does not state the empty context in words; its reference (`transparency-dev/formats`)
-  verifies with a nil context, and vectors from it and from torchwood fix it (P6). Both live in `core/crypto` (CM-4)
-  over `crypto/ed25519` and `crypto/mldsa` of the standard library.
+  over `"cosignature/v1\ntime <t>\n"` followed by the checkpoint body; ML-DSA-44 as FIPS 204 with the **empty context**
+  over tlog-cosignature's `CosignedSubtree` (label `subtree/v1\n\0`, name, time, origin, start 0, end = size, root).
+  tlog-cosignature does not state the empty context in words; its reference (`transparency-dev/formats`) and
+  `golang.org/x/mod/sumdb/note` sign and verify with it, and `tools/notediff` and vectors from both and from torchwood
+  fix it (P6). A time is below 2^63. Both live in `core/crypto` (CM-4) over `crypto/ed25519` and `crypto/mldsa` of the
+  standard library.
 - CO-4 (invalid lines): an invalid line of the log key (the origin's name with the key ID of the verifier key
   `GetTreeHead` reports) makes the whole note `ErrMalformed`, as signed-note asks. An invalid line of a co-signer
   makes that co-signer not count and is reported as a warning: deliberately not signed-note's "SHOULD reject" for the
   whole note, because the server relays the lines and could otherwise void every co-signature of a checkpoint with
-  one broken line (it can withhold them anyway, TL-9). Lines of unknown keys are ignored.
+  one broken line (it can withhold them anyway, TL-9). An invalid line is reported as such also when another line of the
+  co-signer is missing. Lines of unknown keys are ignored.
 - CO-5 (meaning): a co-signature states what tlog-cosignature says: the checkpoint is consistent with every
   checkpoint of the origin the co-signer co-signed before, and at its time it was the largest it had seen. That
   covers WI-2 and WI-3; Symbolon's own witness states nothing more.
@@ -633,6 +645,8 @@ draft's `CS-` rules are `CO-` here (`CS-` is the client state of 07).
 |---|---|
 | note (checkpoint with its signature lines) | ≤ 64 KiB, ≤ 24 signature lines, no extension lines |
 | answer of a witness to `add-checkpoint` | ≤ 16 KiB |
+| key name, origin | 1–255 bytes |
+| tree size, co-signature time | < 2^63 |
 | co-signers per client or server | ≤ 8, each with at most one 0x04 and one 0x06 key |
 | lines of one co-signer apart (CO-2) | ≤ 300 s |
 | co-signature time after the verifier's clock (TL-15) | ≤ 600 s |
@@ -662,17 +676,20 @@ retired at the switch and never reused. The C2SP signatures are separated by the
 - Order (decision E8): P1 core, P2 server, P3 witness, P4 clients, P6 differential test; the owner's onboarding at
   the witness network (P7) only after P1–P4 including CP-1, CL-1 and LK-3; client-side monitoring (P8, E9) later.
 
-### 9.11 Tests (planned with the implementation)
+### 9.11 Tests
 
-- `core/tlog` (strict): the note and checkpoint parser with every rule of CP-3 positive and negative, key IDs, the
-  verifiers for 0x01, 0x04 and 0x06 against the vectors of the C2SP specifications, `transparency-dev/formats` and
-  torchwood (the empty ML-DSA context), counting by CO-1, CO-2 and CO-6, the witness's decision on checkpoints; fuzz
-  targets for the parser and the verifiers.
+The first two are implemented (P1, P6), the others planned with P2–P4.
+
+- `core/tlog` and `core/crypto` (strict): the note and checkpoint parser with every rule of CP-3 positive and negative,
+  key IDs, the verifiers for 0x01, 0x04 and 0x06 against the vectors of the C2SP specifications,
+  `transparency-dev/formats` and torchwood (the empty ML-DSA context; `spec/test-vectors/external/c2sp/`), counting by
+  CO-1, CO-2 and CO-6, the witness's decision on checkpoints; fuzz targets for the parser and the verifiers.
 - `tools/notediff` (own module): differential test against `x/mod/sumdb/note` and `transparency-dev/formats` with the
-  expected differences of CP-3 (non-canonical base64, repeated lines).
+  expected differences of CP-3 (among them non-canonical base64 and repeated lines), CO-3 and CO-4, in both directions
+  for every key type.
 - `server/`: one signer, lock and anchor (LK-3…LK-3c) with a refusal after a simulated restore, push answers 200,
   400, 403, 404, 409 and 422 with their alarms (WP-1, WP-2), records stored as a whole (TL-14 from §9), an end-to-end
   run with a pull witness and a push witness.
 - `core/sync` and the clients: the computed origin, confirmation and continuity of a generation (CL-1), handover and
   gossip with the generation (CL-4), `pq_min`, evidence (CL-5).
-- Harness (06): the planned rows of "Planned rows: C2SP checkpoints (OI-303)", written as tests with P1–P4.
+- Harness (06): the planned rows of "Planned rows: C2SP checkpoints (OI-303)", written as tests with P2–P4.

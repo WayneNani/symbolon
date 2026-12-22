@@ -197,8 +197,8 @@ errors are the typed errors of the packages (harness.md).
 
 ## Planned rows: C2SP checkpoints (OI-303)
 
-The switch of the transparency log to C2SP checkpoints (20 §9) is **specified, not implemented**. Its attack rows
-become harness tests with the work packages P1–P4 and then move into the table above with a test name and a phase.
+The switch of the transparency log to C2SP checkpoints (20 §9) is **specified, only its core is implemented** (P1, P6).
+Its attack rows become harness tests with the work packages P2–P4 and then move into the table above with a test name and a phase.
 Until then they are listed here without a test: the meta-test (`TestAttackMatrixCoverage`) reads only rows that name
 a test in code format, so these rows need none and none is faked.
 

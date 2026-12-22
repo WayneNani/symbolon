@@ -295,6 +295,25 @@ jobs:
       - name: Comparison with go-oidc and go-jose
         run: make josediff JOSEDIFF_FUZZTIME=10m JOSEDIFF_PARALLEL=4
 
+  # C2SP checkpoints of the transparency log (spec/20 §9): core/tlog and core/crypto against x/mod/sumdb/note and
+  # transparency-dev/formats (tools/notediff, own module: parser, verifier keys, signatures in both directions, the
+  # expected differences of CP-3, fuzzing). Fails on every difference that no rule names.
+  notediff:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Comparison with x/mod/sumdb/note and transparency-dev/formats
+        run: make notediff NOTEDIFF_FUZZTIME=5m NOTEDIFF_PARALLEL=4
+
   # Reproducible builds (umsetzungsplan AP 5.2, docs/release.md "Selbst nachbauen"): scripts/rebuild.sh builds the
   # release binaries, the link pages and the extension packages of this commit twice in fresh containers that differ
   # in directory, user, umask, file times, time zone, locale and parallelism, and compares them byte for byte. On a

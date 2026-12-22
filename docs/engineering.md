@@ -25,7 +25,7 @@ specification in `spec/`.
 | `core/tuf` | TUF client for updates (spec/16): metadata parsing and canonical JSON, signature thresholds (SSHSIG itself, FIDO2 flags included, is in `core/crypto/sshsig.go`), the refresh workflow with rotation, rollback, freeze and mix-and-match checks over an injected mirror and store, release selection and the release signature on `SHA256SUMS` (strict package, no I/O) |
 | `core/rpid` | WebAuthn RP IDs (spec/02 §13 RI-1): the format check shared by the clients and the server (lowercase host name, at least two labels, no IP literal), the default `symbolon.space` and the origin `https://<RP ID>` (strict package, no I/O) |
 | `core/autotype` | Auto-Type (spec/25): the strict sequence grammar without text (TY-4), the check of typed values and their keysyms (TY-6, TY-7), a run over an injected keyboard and window with the focus check before every key and the abort rules (strict package, no I/O; the RemoteDesktop portal client is `desktop/internal/portal`) |
-| `core/tlog` | Transparency log (spec/20): RFC 9162 tree, frontier, inclusion and consistency proofs, leaves with the account tag, tree heads and witness co-signatures, the witness's append-only decision, the client's view with per-account sequences and conflicts (strict package, no I/O) |
+| `core/tlog` | Transparency log (spec/20): RFC 9162 tree, frontier, inclusion and consistency proofs, leaves with the account tag, tree heads and witness co-signatures, the witness's append-only decision, the client's view with per-account sequences and conflicts; for the switch to C2SP (§9, used by nothing yet) the strict checkpoint parser, verifier keys, the counting of co-signers and the witness's decision on checkpoints, with the signatures in `core/crypto/note.go` (strict package, no I/O) |
 | `internal/witness`, `cmd/symbolon-witness` | The optional witness (spec/20 §4): polls one server's public transparency API, verifies consistency, stores only its key and newest co-signed head, co-signs (gobco ≥ 95 %) |
 | `internal/update` | Updates of the client binaries (spec/16 §6): HTTPS mirrors, trusted state on disk, verified downloads, atomic replacement with self-test and rollback, the desktop app's consent flow; the shipped root in `internal/update/trust/root.json` (gobco ≥ 95 %) |
 | `internal/tufrepo`, `cmd/symbolon-tuf` | Repository tooling of the updates (docs/release.md): roots and targets for offline signing with `ssh-keygen -Y sign`, signatures, publication of snapshot and timestamp, client check of a site (gobco ≥ 95 %); `internal/tuftest` builds repositories for tests |
@@ -86,7 +86,7 @@ client; it links no server code).
   without a reason. A vendored or trimmed copy of a maintained library is not the default: it moves the upstream
   fixes to us. When our own code wins (a smaller attack surface, a strict subset, a library with a poor record),
   we keep it and, where a reference library exists, compare against it in a differential test in its own module
-  under `tools/` (`tools/cbordiff`, `tools/josediff`), so the library never reaches the binary.
+  under `tools/` (`tools/cbordiff`, `tools/josediff`, `tools/notediff`), so the library never reaches the binary.
   Approved list: `spec/review-draft0.md` A15 (`golang.org/x/crypto`, `github.com/fxamacker/cbor/v2`,
   `filippo.io/edwards25519`; test-only `pgregory.net/rapid`). `golang.org/x/sys` (already indirect) is a direct
   dependency of `internal/agentsock/sysdep` (`SO_PEERCRED`/`getpeereid`, `PR_SET_DUMPABLE` and
@@ -228,9 +228,17 @@ client; it links no server code).
      stricter carry their reason in the test tables; the deliberate deviations in the other direction (D1–D5: the
      skew on `exp`, RSA keys above go-jose's default of 4096 bits, claims Symbolon does not read, certificate members
      of a JWK, case-sensitive claim names) are tests of their own.
+   - **Differential checkpoint test** against `golang.org/x/mod/sumdb/note` and `github.com/transparency-dev/formats`
+     (`make notediff`, nightly): `tools/notediff` (own module, not shipped; owner decision E7) compares the parser, the
+     verifier keys and the verifiers of `core/tlog` and `core/crypto` (spec/20 §9) with both libraries, signs in both
+     directions with every key type and pins the empty ML-DSA context. Symbolon must accept **exactly** what the
+     libraries accept, except where a rule of `rules_test.go` (CP-1…CP-3, CO-1, BV-2) is broken; these rules are
+     recognised from the bytes without Symbolon's code. The other expected differences (times of 2^63 and more, a 0x01
+     key read as 0x04, the name of the log key, a note with one invalid co-signer line) are tests of their own.
    - **Model-based tests** with `pgregory.net/rapid` for log replay; **Wycheproof** vectors for the primitives
      (`core/crypto/testdata/wycheproof`), and subsets of Wycheproof and NIST ACVP run through the own layers
-     (bundle parsing, A9 seed slots, hybrid `Verify`, `hpkeOpen`; `spec/test-vectors/external/`, OI-302). A new
+     (bundle parsing, A9 seed slots, hybrid `Verify`, `hpkeOpen`; `spec/test-vectors/external/`, OI-302),
+     and signed C2SP checkpoints of other implementations (20 §9). A new
      external vector file names its source commit and licence in that README and stays small (all of them < 2 MB).
    - **Test generation** (spec/28 CM-17, tag `symbolon_testgen`): `core/crypto` gains generation 254 with other
      algorithms, labels and lengths; the packages of `TESTGEN_PKGS` (Makefile) and `server/internal/e2e` create their

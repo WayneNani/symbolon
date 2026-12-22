@@ -16,7 +16,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 | `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff`, `slhdsa`, `josediff`, `rebuild`, `rebuild-release` | nichts |
+| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff`, `slhdsa`, `josediff`, `notediff`, `rebuild`, `rebuild-release` | nichts |
 | `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**`, von Hand | `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
@@ -117,6 +117,10 @@ alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
   `tools/josediff` (`make josediff`, nachts mit 10 min Fuzzing): gültige Tokens aller Schlüsselgrößen, ein Katalog
   von Angriffen und JWK-Set-Varianten, die bewussten Abweichungen. Er schlägt fehl, wenn Symbolon ein Token annimmt,
   das die Bibliotheken ablehnen, oder beide es verschieden lesen; strenger als die Bibliotheken darf Symbolon sein.
+- **notediff:** der Differenztest der C2SP-Checkpoints des Transparenz-Logs (`core/tlog`, `core/crypto` note.go,
+  spec/20 §9) gegen `golang.org/x/mod/sumdb/note` und `github.com/transparency-dev/formats` im eigenen Modul
+  `tools/notediff` (`make notediff`, nachts mit 5 min Fuzzing je Target): Parser, Prüfschlüssel und Signaturen in beide
+  Richtungen. Er schlägt bei jeder Abweichung fehl, die keine der im Test genannten strengeren Regeln (CP-3) erklärt.
 - **rebuild:** `scripts/rebuild.sh --twice` auf dem Kopf von `main` (nur wenn er sich bewegt hat): Go-Binaries,
   Link-Seiten und Erweiterungs-Pakete zweimal in frischen Containern, die sich in Pfad, Benutzer, umask,
   Dateizeiten, Zeitzone, Locale und Parallelität unterscheiden, byte-genau verglichen; bei einer Abweichung beide

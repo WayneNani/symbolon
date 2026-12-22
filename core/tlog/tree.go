@@ -29,6 +29,9 @@ const (
 	ErrMismatch    Error = "tlog: validated entries differ from the logged ones"
 	ErrConflict    Error = "tlog: conflicting leaves of a monitored account"
 	ErrUnwitnessed Error = "tlog: entries not yet covered by enough witnesses"
+	ErrUncosigned  Error = "tlog: a signature line of the co-signer is missing"
+	ErrAhead       Error = "tlog: co-signature time too far ahead"
+	ErrSpread      Error = "tlog: co-signature times of one co-signer too far apart"
 )
 
 // MaxProof is the most hashes an inclusion or consistency proof of a tree of fewer than 2^64 leaves has (spec 20

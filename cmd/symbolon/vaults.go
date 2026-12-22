@@ -207,6 +207,9 @@ func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build b
 }
 
 func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, build buildFunc) error {
+	if err := x.layer().PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
+		return err
+	}
 	k := x.eng.VaultState(vault).NextRevisionKey(items.ID(item))
 	var cur *items.Revision
 	if k.Rev() > 0 {

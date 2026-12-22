@@ -756,7 +756,7 @@ held the member's TKs. Grants and rotations always use the member's current iden
 ## 9. Removal from a vault and epochs
 
 1. The admin appends `revoke` (VL-4) and, in the same operation, `rotate` (VL-5) with envelopes for all remaining
-   principals.
+   principals, then writes the closing head (04 HD-10). An operation that breaks off in between is completed (RV-7).
 2. New revisions use the new epoch and fresh IKs (IK-1, IT-6). Old revisions stay readable for remaining members
    through their copy of old TKs.
 3. The UI lists items the removed principal could read ("should be changed"). G7 covers only new data. An SSH key
@@ -850,6 +850,23 @@ Phase-2 details:
   `RevokeAuthority` the call is a claim of an authenticated session with `account.write`: the server does not parse
   the log (02 LC-1). No client writes `remove-credential` yet (there is no command for login-only credentials);
   `core/client` offers `Session.RevokeCredential` for the first one.
+- RV-7 (pending vault rotation, OI-309): `revoke` and `rotate` are two entries, so an operation can break off between
+  them; the removed principal then still holds the current TK. The validated log alone shows it (`pending_rotation`,
+  VL-4), and whichever client syncs the vault next acts on it (`devicelayer.Session.SettleVault`):
+  - A client whose account is admin of the vault appends the missing `rotate` on every sync, before anything else is
+    written (`Engine.CompleteVaultRotation`: the checks and the order of RV-1; it also drops the mirror memberships of
+    the accounts removed since the last rotate). Until that succeeded it writes no new revision:
+    `Engine.WriteHead` refuses it (`sync.ErrRotationPending`), and the command fails with the cause. This holds for
+    every way into the state: a removal, an expired grant (15 TG-6), offboarding, the end of break-glass access, and
+    a fork resolution (03 FR-7).
+  - Two admins that complete at the same time: one `rotate` takes the position, the other client gets a conflict,
+    validates the new log and finds nothing left to do. A removal that lost the race runs once more on the new log and
+    appends only what is still missing; a principal that an interrupted run already removed is not revoked again.
+  - A client whose account may write but is no admin cannot append a `rotate` (VL-5). It shows the state on every sync
+    (`devicelayer.ErrRotationOutstanding`, VL-8) and does not refuse to write: IT-6 keeps the current epoch valid, G7
+    is conditional anyway (HD-9), and a refusal would let one admin, or a server that holds back the `rotate`, stop
+    every writer for good.
+  - The personal vault: its rotation is demanded by the account log (RB-6).
 
 ## 10. Machines
 
@@ -1302,7 +1319,11 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
 - RB-6 (personal vault): the personal-vault rotate of a rotation (§6 step 4) is uploaded after the account-log
   entries. If the account-log rotate was acknowledged but the vault rotate was not, the client syncs the personal
   vault log and appends a fresh vault rotate to the account's personal epoch (`CompletePersonalRotation`, new TK
-  and keyring wrap). A rotation refuses to start (`account.ErrPersonalVault`, before anything is signed) unless the
+  and keyring wrap). Any writable device of the account does this when it loads the keyring, also a running one that
+  had validated the personal vault before the rotation, and then re-anchors (RV-2); until it succeeded nothing new is
+  written into the personal vault (RV-7). The device that broke off drops the vault entry of its journal once the
+  log holds another one for the epoch. A rotation refuses to start (`account.ErrPersonalVault`, before anything is
+  signed) unless the
   personal vault log it is given is at the account's personal epoch.
 - RB-8 (fetch position, OI-32): a client fetches the account log from its last **acknowledged** entry, never from
   a pending one: a server that holds only the acknowledged prefix serves nothing after a pending position, which

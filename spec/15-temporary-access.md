@@ -48,7 +48,8 @@ grant body = { principal, bundle, role, epoch, envelope, ?via: [id], ?until: uin
   lists the items the grantee could read (05 §9 step 3). It runs on every CLI run of a vault admin and on every sync
   of the desktop and Android apps of one (`internal/devicelayer`, OI-151); the apps keep what they revoked and
   released (BG-5) in their notification area until the user acknowledges it, and show open requests there (BG-6). It is
-  resumable without any persisted state: the validated vault log alone decides (a principal that is still active
+  resumable without any persisted state: the validated vault log alone decides (a run that broke off between `revoke`
+  and `rotate` is completed as in 05 RV-7; a principal that is still active
   with an expired `until` is revoked by the next run; a lost race against another admin's revoke is ErrConflict and
   the next run finds nothing to do).
 - TG-7 (limits, stated to the user): before the admin's revoke and rotation, an expired grantee still holds the TKs

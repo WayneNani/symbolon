@@ -10,6 +10,17 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Ort der Prüfung | In den beiden gemeinsamen Zugriffsprüfungen der Datenbank (`app.share_access`, `app.request_access`) und in `app.claim_mail` (Migration 00034); das Sperren wartet auf laufende Abrufe | Eine Stelle je Linkart statt fünf Funktionen; ein späterer öffentlicher Aufruf über dieselbe Prüfung ist mit abgedeckt. Ist `account disable` zurück, liefert kein früher begonnener Abruf mehr etwas aus | 7.8 |
 | Restrisiko | **Bleibt:** Wer den Inhalt schon abgerufen hat, behält ihn; eine vom Mailer schon übernommene Code-Mail wird noch verschickt, ihr Code öffnet nichts | Beides liegt außerhalb der Kontrolle des Servers | 7.8 |
 
+## 2026-12-22 (Entzug und lokaler Zustand, OI-308 bis OI-311)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Abgebrochene Rotation | **Jedes Gerät eines Tresor-Admins holt sie beim nächsten Abgleich nach** und schreibt vorher nichts Neues (RV-7) | Sonst behält ein entferntes Mitglied den aktuellen Schlüssel, bis jemand zufällig rotiert | 05 RV-7 |
+| Mitglieder ohne Admin-Recht | **Hinweis bei jedem Abgleich, kein Schreibverbot**, solange die Rotation fehlt | Sie können nicht rotieren (VL-5); ein Verbot gäbe einem einzelnen Admin oder dem Server eine dauerhafte Blockade in die Hand | 05 RV-7, 04 HD-9 |
+| Abschließender Kopf | Nach Entzug, Rotation, Herabstufung, Fork-Auflösung und Freigabe folgt ein **leerer Kopf**; ob einer fehlt, ergibt sich aus Log und Kopf, ohne neues Feld im Zustand | Köpfe für die Zeit davor finden danach keinen Platz mehr in der Kette; jedes schreibende Gerät kann ihn nachholen | 04 HD-10 |
+| Strengere Prüfung nur im einzelnen Client | **Verworfen** | Ehrliche Schreiber, die den Entzug noch nicht kannten, würden von einem Teil der Mitglieder verworfen, die Kette liefe auseinander. Ganz schließt die Lücke erst ein neues Format der Log-Einträge | OI-308 |
+| Größe des lokalen Zustands | Geschrieben wird nur, was derselbe Client wieder lesen kann; Log-Kopien weichen zuerst, geteilte Tresore und Transparenz-Baum lassen 2 MiB frei. Format unverändert | Ein zu großer Baum oder Tresor darf nur sich selbst betreffen, nicht das Gerät | 07 CS-22, OI-310 |
+| Zeitpunkte in der Zukunft | Zählen als abgelaufen (ab 600 s Vorlauf), **außer** bei den Wartefristen für Notfall- und Break-Glass-Zugriff | Dort darf eine falsche Uhr eine Freigabe verzögern, aber nie vorziehen | 07 XC-1 |
+
 ## 2026-12-22 (Maschinenfenster, OI-301)
 
 | Thema | Entscheidung | Begründung | Konzept |

@@ -735,7 +735,8 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
 - HO-2: pins are merged by account id: `verified` wins over `tofu`, `tofu` over `seen` (PN-1); the earlier `since` (and the earlier `verified`)
   is kept; `seen` is the higher position (the same seq with different hashes is a fork alarm). Two different genesis
   kids for the same account id are not resolved automatically: the own pin stays and the account is reported as key
-  change (PN-3).
+  change (PN-3): the CLI names it when the pairing or confirmation ends, the apps keep an alert until the user
+  acknowledges it (CS-21).
 - HO-3: `min_version` = max of both. Machine fingerprints are merged by machine id; a conflicting kid is shown. Org
   pins are merged **before** the handed-over logs are reached (HO-1): the log of an org-owned vault validates only
   against the pin of its org (PN-4, VL-7), so a device paired into an account that owns an org vault would otherwise
@@ -883,9 +884,10 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 - CS-21: the desktop and Android apps keep, in the file `alerts` beside the device record, sealed as in CS-2 with
   `file` = `"alerts"` and counter 0 like the settings file, which changes of the account log (AL-11) the user
   acknowledged (a mark below which everything is acknowledged and the acknowledged positions above it, at most
-  4096) and the access follow-ups the app performed (15 TG-6, BG-5; at most 64, the oldest goes first) until the user
-  acknowledges them. Everything else the notification area shows is derived on every call from the validated state
-  (a transparency alarm, conflicts, stale witnesses, unseen devices, open requests) and cannot be acknowledged away.
+  4096) and the access follow-ups the app performed (15 TG-6, BG-5) and the key conflicts of a handover (HO-2; both
+  together at most 64, the oldest goes first) until the user acknowledges them. Everything else the notification area
+  shows is derived from the validated state and the last sync (a transparency alarm, conflicts, stale witnesses,
+  unseen devices, open requests, a pending vault rotation of 05 RV-7) and cannot be acknowledged away.
   A missing file starts at the entry after the one that added this device; a file that does not open, decode or
   validate is treated as missing, so it fails towards more alerts. Changes signed by this device alone are not
   shown. It is never uploaded and not part of a handover. A same-user attacker who restores an older copy only brings

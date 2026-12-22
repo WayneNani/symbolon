@@ -385,7 +385,8 @@ export interface BreachCheck {
  * (spec/20 TL-7) and unacknowledged conflicts (resolved only by the user's "accept" after the evidence was shown),
  * stale witnesses and an unwitnessed own entry (TL-9), devices whose gossip is not seen (07 XC-4), open requests
  * (15 BG-6) and failed access follow-ups. Events wait for "acknowledge": changes of the account log by another device
- * (AL-11), a break-glass release (BG-5) and an expired grant this device revoked (TG-6).
+ * (AL-11), a break-glass release (BG-5), an expired grant this device revoked (TG-6) and another key for an account in
+ * a handover (07 HO-2). A vault whose key was not changed after a removal (05 RV-7) is a condition.
  */
 export type AlertKind =
   | 'transparency-alarm'
@@ -398,7 +399,9 @@ export type AlertKind =
   | 'access-request'
   | 'access-check-failed'
   | 'breakglass-released'
-  | 'grant-expired';
+  | 'grant-expired'
+  | 'rotation-pending'
+  | 'key-conflict';
 
 export type AlertSeverity = 'alarm' | 'warning' | 'info';
 

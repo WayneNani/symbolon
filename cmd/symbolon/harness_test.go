@@ -70,6 +70,7 @@ type world struct {
 	blobTamper   func(out []sync.BlobData) []sync.BlobData           // rewrites item revisions account sessions read (a lying server)
 	envFail      bool                                                // TK envelope uploads to member accounts fail
 	appendFail   logs.Kind                                           // appends to logs of this kind fail ("" none)
+	appendPass   int                                                 // so many appends of that kind still succeed
 	listExtra    []sync.Membership                                   // vaults the server lists in addition (a lying server)
 	accessTamper func([]sync.AccessRecord) []sync.AccessRecord       // rewrites the own requests the server lists
 	// rewrites the requests of a vault the server lists to its admins
@@ -993,7 +994,10 @@ func (c memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) er
 		return err
 	}
 	if id.Kind == c.w.appendFail {
-		return errInjected
+		if c.w.appendPass == 0 {
+			return errInjected
+		}
+		c.w.appendPass--
 	}
 	return c.Session.AppendLog(ctx, id, e)
 }

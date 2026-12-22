@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -115,3 +116,12 @@ func (x *device) resumeRevocations(ctx context.Context) { x.layer().ResumeRevoca
 
 // orgRefused reports whether the server refused an org log to the account: it is no longer a member (RV-3).
 func orgRefused(err error) bool { return devicelayer.OrgRefused(err) }
+
+// reportConflicts names the accounts, orgs and machines for which the other device's handover holds another key than
+// this device (07 HO-2, HO-3): this device keeps its own.
+func reportConflicts(e *env, ids []logs.ID) {
+	for _, id := range ids {
+		fmtNotice(e, fmt.Sprintf("SECURITY: your other device knows another key for the account, org or machine %s than "+
+			"this device; nothing was changed here. Compare the safety number before you share with it", shortID(id)))
+	}
+}

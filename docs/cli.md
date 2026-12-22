@@ -717,7 +717,10 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **Gruppen** werden beim Teilen in einzelne Freigaben aufgelöst (`via` im Tresor-Log). Dafür müssen die Eigentümerin
   der Organisation und alle, die die Gruppe gesetzt oder die Mitglieder aufgenommen haben, als Kontakt angenommen
   sein (OL-4); nur „gesehene“ Konten genügen nicht.
-- **`unshare`** hängt `revoke` und `rotate` an: Neue Einträge sind für die Entfernten unlesbar (G7). Alles, was sie
+- **`unshare`** hängt `revoke` und `rotate` an und schreibt danach einen leeren Kopf, damit keine älteren Änderungen der
+  Entfernten mehr dazukommen: Neue Einträge sind für sie unlesbar (G7). Bricht der Befehl dazwischen ab, holt der
+  nächste Befehl eines Tresor-Admins den Rest nach; vorher schreibt sein Gerät nichts Neues in den Tresor. Mitglieder
+  ohne Admin-Recht sehen bis dahin bei jedem Befehl einen Hinweis und können weiter schreiben. Alles, was die Entfernten
   vorher lesen konnten, listet der Befehl zum Ändern auf. SSH-Schlüssel stehen dort mit Typ, Fingerabdruck und der
   `authorized_keys`-Zeile, die auf jedem Host zu entfernen ist (ein Entzug macht eine Kopie des Schlüssels nicht
   ungültig, nur ein neuer Schlüssel hilft). Ist die Passphrase nicht im Eintrag gespeichert, kommt die Zeile aus dem
@@ -725,6 +728,11 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **`org remove`** entfernt ein Mitglied aus der Organisation, aber nicht aus Tresoren (OL-5): dafür `unshare`.
 - **Geteilte Tresore** erscheinen bei `vault list` mit „(shared with me)“ und werden bei jedem Befehl synchronisiert.
   Ein geteilter Tresor, der die Prüfung nicht besteht, wird mit Meldung übersprungen.
+- **Kein Platz im lokalen Zustand** (07 CS-22): Der Zustand eines Geräts fasst höchstens 16 MiB, das reicht für rund
+  100 000 Einträge mit je einigen Änderungen über alle Tresore. Passt ein weiterer großer Tresor nicht hinein, meldet
+  das jeder Befehl; der Tresor ist auf diesem Gerät nicht nutzbar, alles andere läuft weiter. Endgültig
+  gelöschte Einträge zählen weiter mit. Abhilfe: Ein Admin beendet den Zugriff auf einen großen Tresor (`unshare`),
+  danach das Gerät neu koppeln.
 - **Nach einer Rotation des eigenen Kontos** (z. B. `devices rm`) rotiert das Gerät jeden Tresor, den das Konto
   verwaltet (neuer Schlüssel für alle Mitglieder), schreibt einen leeren Kopf und verankert jede Organisation, deren
   Eigentümer oder Admin es ist (03 AN-2).
@@ -739,7 +747,10 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   wartet das Tresor-Log auf seine Verankerung; ebenso warten Köpfe, die ein Konto mit seiner alten Identität
   geschrieben hat, wenn es im Tresor weder schreiben noch verwalten darf (es kann keinen verankernden Kopf mehr
   schreiben). Ein Admin des Tresors zeigt mit `vault release` die wartenden Einträge (Position, Typ, Konto) und Köpfe
-  (Nummer, Konto), fragt nach und gibt die Konten frei; die Freigabe gilt nur für den gezeigten Stand. Ein geteilter
+  (Nummer, Konto), fragt nach und gibt die Konten frei; die Freigabe wird nur auf dem gezeigten Stand angehängt.
+  Sie erklärt aber alle älteren Änderungen dieser Konten für gültig, die der Server bis dahin hat, auch solche, die er
+  nicht gezeigt hat; der Befehl sagt das vor der Frage. Direkt danach schreibt er einen leeren Kopf, ab dem
+  nichts Älteres mehr dazukommt, und meldet, wenn inzwischen weitere Änderungen eingetroffen sind. Ein geteilter
   Tresor, der deshalb nicht synchronisiert werden kann, steht nicht in `vault list`: Er wird dann mit den ersten
   mindestens 8 Stellen seiner ID angegeben (die Meldung beim Start nennt sie). Ein eigener Tresor, der auf eine
   Freigabe wartet, wird beim Start nur gemeldet; Befehle auf ihm melden `anchor pending`, bis er freigegeben ist.

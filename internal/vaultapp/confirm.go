@@ -108,12 +108,15 @@ func (a *App) pollConfirmation(ctx context.Context, s *session, w *confirmWait) 
 	if s.confirm != w {
 		return true, CodeCancelled
 	}
-	_, err := s.eng.FinishConfirmation(ctx, w.cs, w.poll)
+	conflicts, err := s.eng.FinishConfirmation(ctx, w.cs, w.poll)
 	if errors.Is(err, sync.ErrNotReady) {
 		return false, nil
 	}
 	s.stopConfirmation()
 	if err != nil {
+		return true, err
+	}
+	if err := s.keyConflicts(conflicts); err != nil {
 		return true, err
 	}
 	if err := s.save(); err != nil {

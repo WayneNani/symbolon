@@ -115,13 +115,24 @@ durch. Gegen ein bösartiges Mitglied schützen sie nicht: Es hat den Tresorschl
 ### 5. Entferntes Mitglied, entferntes Gerät, benutzter oder gestohlener Recovery-Code
 
 Nach einem Entzug rotiert der Client des Admins den Tresorschlüssel; nach dem Entfernen eines Geräts rotiert das Konto
-seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar, und seine Signaturen gelten nicht mehr (G7).
+seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). Was er danach signiert, gilt nicht mehr,
+sobald der Client nach dem Entzug einen neuen Kopf des Tresors geschrieben hat (HD-10); das geschieht im selben
+Befehl. Bricht der Befehl vorher ab, holt der nächste Lauf eines Admins die Rotation nach und schreibt bis dahin
+nichts Neues (RV-7).
 
 - **Grenze:** Was der Entfernte vorher entschlüsselt hat, behält er. Passwörter, die er kannte, ändern; SSH-Schlüssel
   rotieren (`unshare` und `org offboard` listen die betroffenen Einträge auf).
 - **Grenze:** G7 gilt für Geräte, die die Rotation gesehen haben. Hält der Server sie einem Schreiber vor, schreibt
   dieser weiter mit dem alten Schlüssel (HD-9, M5).
-- Belege: M4 R1–R3, M5; `TestRule_C1_RemovedAuthority`, `TestRule_G7_RemovedMember`.
+- **Grenze:** Ein Kopf nennt die Log-Position, zu der er geschrieben wurde. Bis der neue Kopf steht, kann der Entfernte
+  zusammen mit einem bösartigen Server noch Änderungen für die Zeit vor dem Entzug einschieben. Hält der Server den
+  neuen Kopf einem Mitglied vor, gilt das für dieses Mitglied weiter; der Vergleich zwischen den eigenen Geräten deckt
+  die Abweichung auf. Dasselbe gilt für Konten, die ein Admin mit `vault release` freigibt. Ganz schließt das erst ein
+  neues Format der Log-Einträge (OI-308).
+- **Grenze:** Solange kein Admin eines Tresors online war, um eine abgebrochene Rotation nachzuholen, schreiben
+  Mitglieder ohne Admin-Recht mit dem alten Schlüssel weiter. Ihr Client zeigt das bei jedem Lauf.
+- Belege: M4 R1–R3, M5; `TestRule_C1_RemovedAuthority`, `TestRule_G7_RemovedMember`, `TestRemovalSweep`,
+  `TestRevokeCloses`.
 
 ### 6. Verlorenes oder gestohlenes Gerät (gesperrt)
 

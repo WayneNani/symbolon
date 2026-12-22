@@ -56,6 +56,9 @@ func (s *session) write(ctx context.Context, vault logs.ID, next func() logs.ID,
 func same(item logs.ID) func() logs.ID { return func() logs.ID { return item } }
 
 func (s *session) tryWrite(ctx context.Context, vault, item logs.ID, build buildFunc) error {
+	if err := s.layer().PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
+		return err
+	}
 	k := s.eng.VaultState(vault).NextRevisionKey(items.ID(item))
 	var cur *items.Revision
 	if k.Rev() > 0 {

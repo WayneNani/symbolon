@@ -384,11 +384,19 @@ func (e *Engine) NextHead(vault ID, identity *crypto.AuthorityKeys, changes []*i
 
 // WriteHead uploads the sealed revisions and the head record of step (SY-3: a lost race for the head position is
 // ErrConflict; sync, rebase and write rev + 1 again) and then syncs the vault, which accepts the own head like any
-// other. An unconfirmed or forked device writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork). The blobs of a lost race stay at the server unreferenced and block nothing (04 SY-6, 05 RB-9).
+// other. An unconfirmed or forked device writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork). An
+// admin's device writes no new revisions while a rotation of the vault is pending (ErrRotationPending, 05 RV-7): it
+// completes the rotation first; an empty head (HD-8) is written. The blobs of a lost race stay at the server
+// unreferenced and block nothing (04 SY-6, 05 RB-9).
 func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, sealed []*items.Sealed) ([]*items.Revision,
 	error) {
 	if err := e.mayWrite(); err != nil {
 		return nil, err
+	}
+	if len(sealed) > 0 {
+		if _, own := e.OwesRotation(vault); own {
+			return nil, ErrRotationPending
+		}
 	}
 	sh, err := items.DecodeSignedHead(step.Head)
 	if err != nil {

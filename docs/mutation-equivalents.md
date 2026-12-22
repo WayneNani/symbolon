@@ -257,6 +257,22 @@ Restrictions that are not roles and the binding of a break-glass request to its 
   weakened): only a set-group may be signed by an account that is no owner or admin (SR-4 with a manager, QU-2);
   every other entry fails the `isAdmin` check below for each signer.
 
+Pending rotation and closing head (OI-309, 2026-12-22, `scripts/mutonce.sh 95` with `MUTONCE_FLAGS="-diff main"`):
+core/cbor, core/tlog and core/logs 98.1 % (314 mutants):
+
+- logs/vault.go:285 #3382 ROR `i > 0` → `i != 0` (`RevokedSinceRotate`): the loop counts down by one from the
+  length, never below zero.
+- logs/vault.go:293 #3394 AOR `v.Len()-1` → `v.Len() + 1`: no role changes after the last entry, so a later
+  position gives the same role.
+
+core/sync 99.2 % (380 mutants, `-diff` against the state before):
+
+- sync/store.go:184 #4634 ROR `>` → `>=` (`room`): one byte at a bound that only decides when a vault or tree stops;
+  not equivalent, not tested.
+- sync/transparency.go:553 #5304 ROR `v.Size == t.View.Size` → `<=` (`scan`): a smaller tree is refused before.
+- sync/gossip.go:306 #1577 ERR (`reachOrgLog`): `floor` cannot fail there, since the copy holds both the mark and
+  the reported position.
+
 ### Other survivors (equivalent)
 
 - sync/emergencyops.go:46 #575 SBR (`SetupEmergency`) `defer secret.Wipe()` (AP 3.6): wiping the local copy of the

@@ -472,7 +472,7 @@ func breakGlassVeto(ctx context.Context, e *env, args []string) error {
 	if until, _ := x.principalUntil(v, id); until == 0 {
 		return x.save()
 	}
-	if _, err := x.eng.Revoke(ctx, x.d, v, []logs.ID{id}); err != nil {
+	if _, err := x.layer().RevokeFrom(ctx, v, []logs.ID{id}); err != nil {
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Revoked the temporary access of %s to %s and rotated the vault key.\n", args[1], args[0])

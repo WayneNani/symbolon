@@ -58,6 +58,8 @@ object Texts {
         "access-check-failed" -> "Zugriffe in „${a.vault}“ nicht geprüft"
         "breakglass-released" -> "Notfallzugriff freigegeben: ${a.name} in „${a.vault}“"
         "grant-expired" -> "Befristeter Zugriff von ${a.name} auf „${a.vault}“ beendet"
+        "rotation-pending" -> "Schlüssel von „${a.vault}“ noch nicht erneuert"
+        "key-conflict" -> "Anderer Schlüssel für ${a.name}"
         else -> "Meldung „${a.kind}“"
     }
 
@@ -109,6 +111,15 @@ object Texts {
                 "Tresors sehen sie.",
         )
         "grant-expired" -> listOf("Dieses Gerät hat den Zugriff widerrufen und den Tresorschlüssel erneuert.")
+        "rotation-pending" -> listOf(
+            "Jemand wurde aus dem Tresor entfernt, aber der Schlüssel ist noch der alte: Neue Einträge könnten für " +
+                "ihn lesbar sein. Das Gerät eines Tresor-Admins erneuert ihn beim nächsten Abgleich.",
+        )
+        "key-conflict" -> listOf(
+            "Dein anderes Gerät kennt für dieses Konto, diese Organisation oder diese Maschine einen anderen " +
+                "Schlüssel als dieses Gerät. Es wurde nichts übernommen. Vergleiche die Sicherheitsnummer, bevor du " +
+                "etwas teilst.",
+        )
         else -> emptyList()
     }
 

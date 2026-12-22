@@ -240,6 +240,21 @@ revision. An empty vault hashes `CBOR([])`.
   IT-6 make readers reject such revisions once the head references the new state, but a writer that never sees the
   rotation (server withholds it) keeps writing under the old epoch. G7 is therefore conditional on writers having seen
   the rotation; own devices cross-check heads from phase 1 (07 §7).
+- HD-10 (closing head, OI-309): a head is judged at the log position it names (IT-3, HD-3), so an account that lost the
+  right to write can still sign a valid head for a position before the loss, as long as the chain has not passed that
+  position (HD-4). A client that writes the vault therefore moves the chain on: after an entry that takes rights away,
+  starts an epoch or releases waiting objects (`revoke`, `rotate`, `set-role` to read, `resolve-fork`, `anchor` with a
+  `release`) it writes an empty head (HD-8) at the new position, also as the first head of a vault that has none. The
+  client that appended the entry does it in the same operation. Whether one is owed follows from the validated log and
+  the accepted head alone (`logs.VaultLog.ClosingPosition` lies after the head's `vault_log`), so nothing is recorded:
+  if it fails, or if the acting account holds no right to write, the next sync of any writer's client writes it. The
+  personal vault has a single author and is excepted (AN-2 covers its rotation). Limits: until the closing head is
+  accepted, the removed account together with the server can still insert heads for the old position, and a server that
+  withholds the closing head from a reader can show that reader such a chain; the reader then holds a fork, which the
+  cross-check finds between devices of one account (07 §7), not between accounts. A reader does not refuse a head only
+  because it names an older position than a removal the reader knows: a writer that has not seen the removal yet writes
+  exactly such heads (HD-9), other readers accept them, and the chain would split between honest clients. Closing the
+  rest needs entries that name the last valid head (OI-308).
 
 ## 3. Sync
 

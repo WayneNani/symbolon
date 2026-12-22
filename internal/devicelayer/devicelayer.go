@@ -178,6 +178,19 @@ func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
 	if !s.writes(vault) {
 		return nil // a reader writes no head (HD-3); its earlier heads wait for a release (03 AN-4, OI-297)
 	}
+	return s.appendEmptyHead(ctx, vault)
+}
+
+// writeEmptyHead writes a head without item changes, also as the first head of a vault (HD-1), after the AN-2 check of
+// the head chain (as emptyHead).
+func (s *Session) writeEmptyHead(ctx context.Context, vault logs.ID) error {
+	if err := s.Eng.StaleHeads(ctx, vault); err != nil {
+		return staleErr(vault, err)
+	}
+	return s.appendEmptyHead(ctx, vault)
+}
+
+func (s *Session) appendEmptyHead(ctx context.Context, vault logs.ID) error {
 	step, err := s.Eng.NextHead(vault, s.D.Identity(), nil)
 	if err != nil {
 		return err
@@ -196,19 +209,20 @@ func (s *Session) writes(vault logs.ID) bool {
 // MergeHandover merges the handover a new device received in its pairing envelope (05 §3 step 7, 07 §5) before any
 // vault is synced: the account log, the identity and the keyring first (merging validates heads and opens their
 // blobs, HO-1), then the handover, which merges the org pins before it reaches the handed-over logs (HO-3). A vault
-// sync before the merge would validate org-owned vaults without their org pins and fail (PN-4, VL-7).
-func (s *Session) MergeHandover(ctx context.Context, handover []byte) error {
+// sync before the merge would validate org-owned vaults without their org pins and fail (PN-4, VL-7). It returns the
+// accounts, orgs and machines for which the handover holds another key than this device (HO-2, HO-3): the caller shows
+// them.
+func (s *Session) MergeHandover(ctx context.Context, handover []byte) ([]logs.ID, error) {
 	if _, err := s.Eng.SyncAccount(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.Eng.LoadIdentity(ctx, s.D); err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := s.Eng.LoadKeyring(ctx, s.D); err != nil {
-		return err
+		return nil, err
 	}
-	_, err := s.Eng.MergeHandover(ctx, handover)
-	return err
+	return s.Eng.MergeHandover(ctx, handover)
 }
 
 // SyncVault loads the keys of a vault from the keyring (TK-2) and syncs it (SY-4).

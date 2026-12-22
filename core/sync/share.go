@@ -14,8 +14,8 @@ import (
 )
 
 // Sharing vaults between accounts (05 §8, §9, 03 §5): vault creation, grants with signcrypted TK envelopes (also to
-// the members of a group, expanded here, OL-3), revocation with rotation, re-anchoring rotations (AN-2) and the keys
-// of shared vaults (TK-2, VL-6). Every new entry is validated on a scratch copy of the log before it is uploaded.
+// the members of a group, expanded here, OL-3) and the keys of shared vaults (TK-2, VL-6); revocation and vault
+// rotations are in rotation.go. Every new entry is validated on a scratch copy of the log before it is uploaded.
 
 // newTK returns a fresh vault key.
 func newTK() crypto.Secret {
@@ -332,87 +332,6 @@ func (e *Engine) allTKs(vault ID, epoch uint64) ([][]byte, error) {
 		out = append(out, tk)
 	}
 	return out, nil
-}
-
-// Revoke removes principals (accounts or machines) from a vault (05 §9): one revoke per principal and, in the same
-// operation, a rotate to a fresh TK (VL-4, VL-5, VL-8) whose envelopes go to every remaining principal except the
-// own account, sealed to its current identity (machines: the bundle of their grant). The new TK goes into the own
-// keyring (TK-2); the server-side membership of removed accounts is dropped last. It returns the items the removed
-// principals could read: the accepted items of the vault, which should be changed (05 §9 step 3, G7 covers only new
-// data). Before rotating, the vault log is checked as for RotateVault (AN-2).
-func (e *Engine) Revoke(ctx context.Context, d *account.Device, vault ID, principals []ID) ([]items.ID, error) {
-	var out []items.ID
-	err := e.run(ctx, func(w *ClientState) error {
-		if len(principals) == 0 {
-			return ErrInvalid
-		}
-		if err := e.rotate(ctx, w, d, vault, principals); err != nil {
-			return err
-		}
-		for _, t := range e.vault(vault).state.Triples() {
-			out = append(out, t.Item)
-		}
-		return nil
-	})
-	return out, err
-}
-
-// RotateVault rotates a vault the own account administers without removing anyone: the re-anchoring of 05 §6 step 5
-// (AN-2) after the own account rotated, a scheduled rotation, or the completion of an interrupted revoke. The served
-// vault log is checked against the high-water mark validated before (rollback, fork) and must not contain entries
-// signed with a superseded identity of the own account after it (logs.ErrStaleIdentity: possible forgeries by a
-// removed authority are shown, not anchored).
-func (e *Engine) RotateVault(ctx context.Context, d *account.Device, vault ID) error {
-	return e.run(ctx, func(w *ClientState) error { return e.rotate(ctx, w, d, vault, nil) })
-}
-
-// rotate appends revoke entries for principals and a rotate (see Revoke and RotateVault).
-func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, vault ID, principals []ID) error {
-	identity, err := writerOf(d)
-	if err != nil {
-		return err
-	}
-	scratch, err := e.servedVault(ctx, w, vault)
-	if err != nil {
-		return err
-	}
-	orgRef := e.replayedOrgRef(scratch)
-	var entries []*logs.Entry
-	var removed []Followup
-	for _, p := range principals {
-		en := e.nextEntry(scratch, logs.TypeRevoke, logs.RevokeBody{Principal: p}, orgRef, identity)
-		if err := scratch.Append(en); err != nil {
-			return err
-		}
-		entries = append(entries, en)
-		if pr, _ := scratch.Principal(p); pr.Principal.Account != nil {
-			removed = append(removed, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowVaultMember, Target: p})
-		}
-	}
-	tk, epoch := newTK(), scratch.LastEpoch()+1
-	refs, fs, err := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
-	if err != nil {
-		return err
-	}
-	rot := e.nextEntry(scratch, logs.TypeRotate, logs.VaultRotateBody{Epoch: epoch, TKCommit: logs.TKCommit(vault, epoch, tk),
-		Envelopes: refs}, orgRef, identity)
-	if err := scratch.Append(rot); err != nil {
-		return err
-	}
-	for i := range fs {
-		fs[i].Entry = rot.Ref()
-	}
-	wrap := must(d.KeyringWrap(scratch, epoch, tk)) // writerOf checked the device; the TK matches the rotate
-	// The keyring wrap first (see CreateVault), then the entries, then the envelopes, then the mirror memberships of
-	// removed accounts are dropped (RV-1).
-	if err := e.putKeyring(ctx, wrap); err != nil {
-		return err
-	}
-	if err := e.upload(ctx, w, vault, append(entries, rot), append(fs, removed...)); err != nil {
-		return err
-	}
-	e.keys.put(vault, epoch, tk)
-	return nil
 }
 
 // servedVault fetches a vault log from its genesis and replays it for an entry that may follow objects waiting for an

@@ -174,6 +174,9 @@ func (s *Session) resume(ctx context.Context, j *Journal) error {
 			vault = append(vault, e)
 		}
 	}
+	if !logs.PersonalRotationPending(s.D.Log(), s.Eng.VaultLog(pv)) {
+		vault = nil // another device completed the personal vault's rotate in the meantime (05 RB-6, LoadKeyring)
+	}
 	out.Vault = vault
 	if err := s.Eng.Publish(ctx, out); err != nil {
 		return err

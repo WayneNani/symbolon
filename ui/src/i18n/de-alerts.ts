@@ -51,6 +51,12 @@ export const deAlerts = {
     'Dieses Gerät hat die vorab erlaubte Freigabe erteilt, gültig bis {until}. Alle Admins des Tresors sehen sie.',
   'alerts.grant-expired.title': 'Befristeter Zugriff von {name} auf „{vault}“ beendet',
   'alerts.grant-expired.body': 'Dieses Gerät hat den Zugriff widerrufen und den Tresorschlüssel erneuert.',
+  'alerts.rotation-pending.title': 'Schlüssel von „{vault}“ noch nicht erneuert',
+  'alerts.rotation-pending.body':
+    'Jemand wurde aus dem Tresor entfernt, aber der Schlüssel ist noch der alte: Neue Einträge könnten für ihn lesbar sein. Das Gerät eines Tresor-Admins erneuert ihn beim nächsten Abgleich.',
+  'alerts.key-conflict.title': 'Anderer Schlüssel für {name}',
+  'alerts.key-conflict.body':
+    'Dein anderes Gerät kennt für dieses Konto, diese Organisation oder diese Maschine einen anderen Schlüssel als dieses Gerät. Es wurde nichts übernommen. Vergleiche die Sicherheitsnummer, bevor du etwas teilst.',
 
   'alerts.change.add-authority.device': 'Gerät „{subject}“ hinzugefügt',
   'alerts.change.add-authority.passkey': 'Passkey „{subject}“ hinzugefügt',

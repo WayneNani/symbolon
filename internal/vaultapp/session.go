@@ -154,7 +154,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	if err := s.eng.LoadIdentity(ctx, s.d); err != nil {
 		return nil, err
 	}
-	if _, err := s.eng.LoadKeyring(ctx, s.d); err != nil {
+	if err := l.LoadKeyring(ctx); err != nil { // 05 RB-6; only a writable device writes
 		return nil, err
 	}
 	if err := l.CompleteRotation(ctx); err != nil { // AL-5; only a writable device
@@ -179,6 +179,10 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	if anchor {
 		l.ResumeOrgAnchors(ctx)
 	}
+	s.alerts.settle = nil
+	if pending, _ := s.eng.OwesRotation(s.personal()); pending { // LoadKeyring could not complete it
+		s.alerts.settle = append(s.alerts.settle, settleFailure{vault: s.personal(), err: sync.ErrRotationPending})
+	}
 	vaults := []*vaultInfo{s.info(s.personal(), "Persönlich", "personal")}
 	dir := directory(personal)
 	for _, v := range dir {
@@ -189,6 +193,9 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if err != nil {
 			failed = append(failed, v.id)
 			continue
+		}
+		if anchor {
+			s.settle(ctx, l, v.id) // 05 RV-7, 04 HD-10; only a writable device
 		}
 		vaults = append(vaults, s.info(v.id, v.name, "secrets"))
 	}
@@ -209,6 +216,9 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 			continue
 		}
 		if ok {
+			if anchor {
+				s.settle(ctx, l, m.ID)
+			}
 			vaults = append(vaults, s.sharedInfo(m.ID))
 		}
 	}

@@ -436,11 +436,14 @@ func (x *device) vaultRelease(ctx context.Context, name string) error {
 	for _, id := range ids {
 		names = append(names, x.accountName(id))
 	}
+	fmt.Fprintf(x.e.stdout, "The release does not only cover this list: every older change signed for these accounts "+
+		"that the server holds by then counts as valid, also one it did not show here. Right after the release this "+
+		"device fixes the vault's position; older changes that turn up later are refused.\n")
 	if !yes(x.e, fmt.Sprintf("Accept them and release %s (ask them whether they made these changes)? [y/N] ",
 		strings.Join(names, ", "))) {
 		return sync.ErrDeclined
 	}
-	_, err = x.eng.ReleaseVault(ctx, x.d, v, r.Mark)
+	err = x.layer().ReleaseVault(ctx, v, r.Mark)
 	if err != nil && !errors.Is(err, logs.ErrAnchorPending) {
 		return err
 	}
@@ -914,7 +917,7 @@ func cmdUnshare(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	changed, err := x.eng.Revoke(ctx, x.d, v, principals)
+	changed, err := x.layer().RevokeFrom(ctx, v, principals)
 	if err != nil {
 		return err
 	}

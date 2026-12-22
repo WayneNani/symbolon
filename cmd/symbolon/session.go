@@ -208,7 +208,7 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.eng.LoadIdentity(ctx, x.d); err != nil {
 		return err
 	}
-	if _, err := x.eng.LoadKeyring(ctx, x.d); err != nil {
+	if err := x.layer().LoadKeyring(ctx); err != nil {
 		return err
 	}
 	if err := x.completeRotation(ctx); err != nil {
@@ -243,10 +243,15 @@ func (x *device) refresh(ctx context.Context) error {
 			x.waiting[v.id] = err
 			continue
 		}
+		if errors.Is(err, sync.ErrStateTooLarge) {
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 07 CS-22: this vault alone, not fatal
+			x.waiting[v.id] = err
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("vault %s: %w", v.name, err)
 		}
-		x.anchorOwed(ctx, v.name, v.id)
+		x.settleVault(ctx, "vault "+v.name, v.id)
 	}
 	if err := x.refreshShared(ctx); err != nil {
 		return err
@@ -322,7 +327,7 @@ func (x *device) refreshShared(ctx context.Context) error {
 			continue
 		}
 		if granted {
-			x.anchorOwed(ctx, "shared vault "+shortID(v), v)
+			x.settleVault(ctx, "shared vault "+shortID(v), v)
 			x.shared = append(x.shared, v)
 		}
 	}
@@ -400,10 +405,15 @@ func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
 	return x.layer().AnchorVault(ctx, vault)
 }
 
-// anchorOwed writes the empty head that a rotation left out while the vault waited for a release (03 AN-2, AN-4,
-// OI-297; devicelayer). A failure is reported, not fatal: the vault syncs, and the next run tries again.
-func (x *device) anchorOwed(ctx context.Context, name string, vault logs.ID) {
-	if err := x.layer().AnchorOwed(ctx, vault); err != nil {
-		fmtNotice(x.e, fmt.Sprintf("%s: %s", name, describe(err)))
+// settleVault completes what earlier operations left open in a synced vault (devicelayer): the empty head that a
+// rotation of the account left out while the vault waited for a release (AnchorOwed, 03 AN-2, AN-4), the vault rotation
+// a removal left out and the closing head after it (SettleVault, 05 RV-7, 04 HD-10). A failure, and a rotation that
+// only another account can append, is reported on every run, not fatal.
+func (x *device) settleVault(ctx context.Context, name string, vault logs.ID) {
+	l := x.layer()
+	for _, err := range []error{l.AnchorOwed(ctx, vault), l.SettleVault(ctx, vault)} {
+		if err != nil {
+			fmtNotice(x.e, fmt.Sprintf("%s: %s", name, describe(err)))
+		}
 	}
 }

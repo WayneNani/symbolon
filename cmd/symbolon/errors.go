@@ -25,6 +25,8 @@ var hints = []struct {
 		"its operator announced a restore from a backup, 'symbolon reupload' uploads this device's newer entries again"},
 	{sync.ErrFork, "SECURITY: the server presented a state that diverges from what this device saw (fork)"},
 	{sync.ErrMissing, "the server withholds data that the accepted state requires"},
+	{sync.ErrStateTooLarge, "there is no room for this in the local state of this device (docs/cli.md); nothing was " +
+		"recorded, and everything else stays usable"},
 	{sync.ErrGap, "this device no longer holds the entries between the server's state and its own; a device with a " +
 		"longer copy (or an admin of the org or vault) can re-upload them"},
 	{sync.ErrPeerLog, "the server does not deliver the account log of another account (deleted, or withheld); " +

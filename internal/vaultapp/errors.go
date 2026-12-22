@@ -125,6 +125,8 @@ var codeMap = []struct {
 	{account.ErrAKOutdated, CodeInvalid},
 	{account.ErrPersonalVault, CodeInvalid},
 	{logs.ErrPendingRotation, CodeInvalid},
+	{sync.ErrStateTooLarge, CodeUnavailable},
+	{sync.ErrRotationPending, CodeUnavailable}, // the cause in the chain comes first where it has a code
 	{devicelayer.ErrProposalChanged, CodeIntegrity},
 	{devicelayer.ErrOffline, CodeUnavailable},
 	{devicelayer.ErrOfflineCopy, CodeIntegrity},

@@ -23,7 +23,7 @@ class TextsAndEditorTest {
     fun alertTexts() {
         val kinds = listOf("transparency-alarm", "transparency-conflicts", "witness-stale", "own-unwitnessed",
             "account-change", "device-unseen", "breakglass-request", "access-request", "access-check-failed",
-            "breakglass-released", "grant-expired")
+            "breakglass-released", "grant-expired", "rotation-pending", "key-conflict")
         for (k in kinds) {
             assertFalse(k, Texts.alertTitle(alert(k)).startsWith("Meldung"))
             assertTrue(k, Texts.alertBody(alert(k)) { "E" }.isNotEmpty())

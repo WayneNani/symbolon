@@ -301,9 +301,11 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	// The handover is a lower bound for every log and head (HO-1): positions the server does not serve are a
 	// rollback. It is merged after the keys are loaded (merging validates heads) and before any vault is synced: it
 	// brings the org pins that org-owned vaults validate against (HO-3, PN-4).
-	if err := x.layer().MergeHandover(ctx, handover); err != nil {
+	conflicts, err := x.layer().MergeHandover(ctx, handover)
+	if err != nil {
 		return err
 	}
+	reportConflicts(e, conflicts)
 	if err := x.refresh(ctx); err != nil {
 		return err
 	}
@@ -392,16 +394,19 @@ func cmdConfirm(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Confirmation code: %s\n", s.Code())
 	fmt.Fprintln(e.stdout, "On another device of the account run 'symbolon confirm --accept' and type this code.")
+	var conflicts []logs.ID
 	err = waitFor(ctx, e, func() (bool, error) {
-		_, err := x.eng.FinishConfirmation(ctx, s, poll)
+		c, err := x.eng.FinishConfirmation(ctx, s, poll)
 		if errors.Is(err, sync.ErrNotReady) {
 			return false, nil
 		}
+		conflicts = c
 		return err == nil, err
 	})
 	if err != nil {
 		return err
 	}
+	reportConflicts(e, conflicts)
 	if err := x.save(); err != nil {
 		return err
 	}

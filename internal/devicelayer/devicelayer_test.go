@@ -27,10 +27,25 @@ func must(t testing.TB, err error) {
 type faulty struct {
 	sync.Transport
 	fail    map[string]error
+	hook    func(m string) error // consulted before fail, if set
 	revoked []logs.ID
 }
 
-func (f *faulty) err(m string) error { return f.fail[m] }
+func (f *faulty) err(m string) error {
+	if f.hook != nil {
+		if err := f.hook(m); err != nil {
+			return err
+		}
+	}
+	return f.fail[m]
+}
+
+func (f *faulty) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+	if err := f.err("GetHeads"); err != nil {
+		return nil, err
+	}
+	return f.Transport.GetHeads(ctx, v, from)
+}
 
 func (f *faulty) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
 	if err := f.err("AppendLog"); err != nil {
@@ -827,15 +842,16 @@ func TestMergeHandover(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()
 	h := w.eng.Handover()
-	must(t, s.MergeHandover(w.ctx, h))
+	_, err := s.MergeHandover(w.ctx, h)
+	must(t, err)
 	for _, m := range []string{"GetLog:account", "GetEnvelopes", "GetLog:vault"} {
 		w.tr.fail[m] = errInjected
-		if err := s.MergeHandover(w.ctx, h); !errors.Is(err, errInjected) {
+		if _, err := s.MergeHandover(w.ctx, h); !errors.Is(err, errInjected) {
 			t.Fatalf("%s: %v", m, err)
 		}
 		delete(w.tr.fail, m)
 	}
-	if err := s.MergeHandover(w.ctx, []byte{0xff}); err == nil {
+	if _, err := s.MergeHandover(w.ctx, []byte{0xff}); err == nil {
 		t.Fatal("a handover that does not decode is merged")
 	}
 }

@@ -10,6 +10,15 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Fehler des Verteilers | **NT-22:** `REGISTRATION_FAILED` nach einem Endpunkt ignorieren; sonst neues Token, `NETWORK`/`INTERNAL_ERROR` mit Backoff (30 s bis 1 h, acht automatische Versuche, danach beim Entsperren) wiederholen, `ACTION_REQUIRED` und `VAPID_REQUIRED` anzeigen. `UNREGISTERED`: eigener Status mit „neu wählen“, kein automatischer Wechsel, auch nicht bei `useDistributor` | Vorher löschte ein `REGISTRATION_FAILED` (etwa `NETWORK`) ein funktionierendes Abo still, und nach einer Abmeldung blieb die App dauerhaft auf „warte“. Die Wahl des Verteilers bleibt beim Nutzer (NT-6a) | 11 |
 | Abweichungen von AND_3.1 | **NT-23:** kein Dienst für `RAISE_TO_FOREGROUND`, keine Link-Activity, keine AND_2-Extras | Ein Ping plant nur einen JobScheduler-Job und braucht keinen Vordergrund; der Dienst wäre eine weitere exportierte Komponente. Die Liste mit Name und Paket ist strenger als der Standard des Systems. AND_2-Verteiler sind veraltet, und AND_3.1 kennt die Extras nicht. Test mit echten Verteilern: OI-305 | 11 |
 
+## 2026-12-21 (Transparenz-Log im C2SP-Format, OI-303)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Zeitpunkt (E1) | **Vor 1.0:** Checkpoint, signed-note, Gegenzeichnung und eigener Zeuge nach C2SP; öffentliche Zeugen später als Opt-in | Vor 1.0 ist es ein Formatwechsel ohne Generation | docs/entwurf-c2sp-checkpoint.md §12, spec/20 |
+| Origin (E3) | **Hostbasiert** `<host>/symbolon-tlog/<n>`, vom Client aus der Server-URL berechnet, ohne TOFU | Prüfbar und schützt gegen Squatting; der Datenschutzgewinn eines abgeleiteten Origins ist klein (TL-12) | §3, §5, §12 |
+| Push-Takt (E11) | **Höchstens alle 15 Minuten** je fremdem Zeugen, einstellbar; der eigene Pull-Zeuge bleibt bei 5 Minuten | Leichter in öffentliche Zeugen aufzunehmen, weniger Zeitkorrelation | §3, §12 |
+| Übrige (E2, E4–E9) | Wie empfohlen: Log-Signaturschlüssel; hybride Gegenzeichnung Ed25519 + ML-DSA-44; `pq_min = 1` automatisch; `symbolon-witness` bleibt; eigener strikter Parser; Witness-Netz erst nach P1–P4; Monitor-Abruf beim Zeugen später | Siehe Entwurf §12 | §12 |
+
 ## 2026-12-21 (Unicode-Version der NFC-Prüfung, spec/01 EN-4a, OI-296)
 
 | Thema | Entscheidung | Begründung | Konzept |

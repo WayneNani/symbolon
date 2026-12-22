@@ -27,6 +27,9 @@ type Env struct {
 	Secret func(prompt string) ([]byte, error)
 	// Keys opens the connected security keys (default: hidraw).
 	Keys ctap.Opener
+	// Trusted is the root built into the program (internal/update/trust.Root): the committed files must verify
+	// from it before a command builds on them (UP-17).
+	Trusted []byte
 }
 
 const usage = `usage: symbolon-tuf <command> [flags]
@@ -216,7 +219,7 @@ func cmdRoot(_ context.Context, args []string, e Env) error {
 		}
 		spec.Release = AllowedSigners(b)
 	}
-	p, err := Repo{Dir: *dir}.WriteRoot(spec)
+	p, err := Repo{Dir: *dir, Trusted: e.Trusted}.WriteRoot(spec)
 	if err != nil {
 		return err
 	}
@@ -238,7 +241,7 @@ func cmdRelease(_ context.Context, args []string, e Env) error {
 	if err := parse(fs, args, 0, "dir", "tag", "assets"); err != nil {
 		return err
 	}
-	r := Repo{Dir: *dir}
+	r := Repo{Dir: *dir, Trusted: e.Trusted}
 	root, err := r.LatestRoot()
 	if err != nil {
 		return err
@@ -263,7 +266,7 @@ func cmdRenew(_ context.Context, args []string, e Env) error {
 	if err := parse(fs, args, 0, "dir"); err != nil {
 		return err
 	}
-	p, err := Repo{Dir: *dir}.WriteTargets(e.Now().Add(exp.d), nil)
+	p, err := Repo{Dir: *dir, Trusted: e.Trusted}.WriteTargets(e.Now().Add(exp.d), nil)
 	if err != nil {
 		return err
 	}
@@ -279,7 +282,7 @@ func cmdSign(ctx context.Context, args []string, e Env) error {
 	if err := parse(fs, args, 1, "dir", "key"); err != nil {
 		return err
 	}
-	return signWith(ctx, Repo{Dir: *dir}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
+	return signWith(ctx, Repo{Dir: *dir, Trusted: e.Trusted}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
 		signer, err := pq.signer(e, *dir, role, e.Signer(*key))
 		if err != nil {
 			return nil, err
@@ -309,7 +312,7 @@ func cmdAddSignature(ctx context.Context, args []string, e Env) error {
 			return fmt.Errorf("%w: %s is not hex", ErrSLHKey, *slhFile)
 		}
 	}
-	return signWith(ctx, Repo{Dir: *dir}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
+	return signWith(ctx, Repo{Dir: *dir, Trusted: e.Trusted}, fs.Arg(0), e, func(file []byte, role string, allowed []tuf.Key) ([]byte, error) {
 		return AddHybridSignature(file, role, sig, slh, allowed)
 	})
 }
@@ -326,6 +329,9 @@ func signWith(_ context.Context, r Repo, path string, e Env,
 	}
 	allowed, err := r.AllowedKeys(path, role, file)
 	if err != nil {
+		return err
+	}
+	if err := r.showChanges(e.Stdout, path, role, file); err != nil {
 		return err
 	}
 	out, err := add(file, role, allowed)
@@ -379,7 +385,7 @@ func cmdPublish(ctx context.Context, args []string, e Env) error {
 	if *slhKey != "" {
 		online = Hybrid{SSH: online, SLH: SLHKeyFile(*slhKey)}
 	}
-	if err := Publish(ctx, Repo{Dir: *dir, SHA3: *sha3}, *out, online, e.Now(), snap.d, ts.d); err != nil {
+	if err := Publish(ctx, Repo{Dir: *dir, SHA3: *sha3, Trusted: e.Trusted}, *out, online, e.Now(), snap.d, ts.d); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Stdout, "%s published and verified\n", *out)

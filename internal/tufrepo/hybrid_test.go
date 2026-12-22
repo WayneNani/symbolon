@@ -82,7 +82,7 @@ func (w *pqWorld) env() tufrepo.Env {
 			}
 			return []byte(m[1]), nil
 		},
-		Keys: func() ([]ctap.Conn, error) { return w.cur.Opener()() }}
+		Keys: func() ([]ctap.Conn, error) { return w.cur.Opener()() }, Trusted: root1(w.r.Dir)}
 }
 
 func (w *pqWorld) run(args ...string) (int, string) {

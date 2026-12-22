@@ -286,3 +286,21 @@ func matchRef(b []byte, ref MetaFile) error {
 
 // expired reports whether m has expired at now (expiry is inclusive, as in TUF).
 func expired(m *metadata, now time.Time) bool { return !now.Before(m.expires) }
+
+// VerifyMetadata parses file as metadata of role and checks that it meets the threshold of that role in root, a root
+// file the caller trusts (its own signatures are not checked): the check of the repository tools before they build on
+// a committed file (UP-17). Expiry, versions and references are the caller's; a client uses Client.Refresh.
+func VerifyMetadata(root, file []byte, role string) (*Signed, error) {
+	r, err := parse(root, RoleRoot)
+	if err != nil {
+		return nil, err
+	}
+	m, err := parse(file, role)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyRole(m.msg, m.sigs, r.Roles[role], r.keys, NamespaceMetadata); err != nil {
+		return nil, err
+	}
+	return &m.Signed, nil
+}

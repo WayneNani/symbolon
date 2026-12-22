@@ -263,7 +263,7 @@ func TestHybridSigningRules(t *testing.T) {
 	w := hybridWorld(t)
 	root2 := filepath.Join(w.r.Dir, "2.root.json")
 	file, _ := os.ReadFile(root2)
-	allowed, err := tufrepo.Repo{Dir: w.r.Dir}.AllowedKeys(root2, tuf.RoleRoot, file)
+	allowed, err := tufrepo.Repo{Dir: w.r.Dir, Trusted: root1(w.r.Dir)}.AllowedKeys(root2, tuf.RoleRoot, file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,6 +339,7 @@ func TestHybridSigningRules(t *testing.T) {
 	if err := os.Rename(creds+".x", creds); err != nil {
 		t.Fatal(err)
 	}
+	password := w.password
 	w.password = "1"
 	if code, out := w.run("sign", "-dir", w.r.Dir, "-key", "A-root", "-pq", root2); code != 1 || !strings.Contains(out, "password") {
 		t.Fatal(code, out)
@@ -349,7 +350,14 @@ func TestHybridSigningRules(t *testing.T) {
 	if _, err := tufrepo.SignRelease(bg, mustRoot(t, c.Dir), []byte("sums"), nil, c.Release); !errors.Is(err, tufrepo.ErrRelease) {
 		t.Fatal(err)
 	}
-	root, err := tufrepo.Repo{Dir: w.r.Dir}.LatestRoot()
+	// An unsigned newest root is nothing to build on (UP-17).
+	repo := tufrepo.Repo{Dir: w.r.Dir, Trusted: root1(w.r.Dir)}
+	if _, err := repo.LatestRoot(); !errors.Is(err, tufrepo.ErrUntrusted) {
+		t.Fatal(err)
+	}
+	w.password = password
+	w.switchRootSigned()
+	root, err := repo.LatestRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +405,7 @@ func (f fixedSLH) SignSLH(context.Context, string, []byte, tuf.Key) ([]byte, err
 
 func mustRoot(t *testing.T, dir string) *tuf.Signed {
 	t.Helper()
-	root, err := tufrepo.Repo{Dir: dir}.LatestRoot()
+	root, err := tufrepo.Repo{Dir: dir, Trusted: root1(dir)}.LatestRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,6 +417,7 @@ func mustRoot(t *testing.T, dir string) *tuf.Signed {
 func TestHybridTargetsAndRelease(t *testing.T) {
 	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
+	w.switchRootSigned()
 	// Targets 1 and 2 of the classical repository list no sha3-256.
 	code, out := w.run("renew", "-dir", w.r.Dir, "-expires", "90d")
 	if code != 1 || !strings.Contains(out, "sha3-256") || !strings.Contains(out, "v1.0.0/symbolon_linux_amd64") {
@@ -448,7 +457,7 @@ func TestHybridTargetsAndRelease(t *testing.T) {
 	if out := w.must("sign-release", "-dir", w.r.Dir, "-assets", assets, "-key", "A-release", "-pq"); !strings.Contains(out, "1 signature(s)") {
 		t.Fatal(out)
 	}
-	root, err := tufrepo.Repo{Dir: w.r.Dir}.LatestRoot()
+	root, err := tufrepo.Repo{Dir: w.r.Dir, Trusted: root1(w.r.Dir)}.LatestRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,6 +638,7 @@ func TestPQEnrollCommand(t *testing.T) {
 func TestRootCommandRelease(t *testing.T) {
 	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
+	w.switchRootSigned()
 	base := []string{"root", "-dir", w.r.Dir, "-expires", "365d", "-root", w.key("A-root"), "-root", w.key("B-root"),
 		"-root", w.key("C-root"), "-targets", w.key("A-targets"), "-online", w.key("online")}
 	if code, _ := w.run(base...); code != 2 {
@@ -653,6 +663,7 @@ func TestRootCommandRelease(t *testing.T) {
 	if !strings.Contains(out, "3.root.json") {
 		t.Fatal(out)
 	}
+	w.signRoot(filepath.Join(w.r.Dir, "3.root.json"))
 	// One signature does not meet the release threshold 2 of root 3, two do.
 	assets := t.TempDir()
 	write(t, filepath.Join(assets, tuf.SumsName), []byte("sums"))
@@ -841,10 +852,14 @@ func TestVerifyRelease(t *testing.T) {
 // switchRootSigned signs root 2 of hybridWorld with A and B (both halves).
 func (w *pqWorld) switchRootSigned() {
 	w.t.Helper()
-	root2 := filepath.Join(w.r.Dir, "2.root.json")
+	w.signRoot(filepath.Join(w.r.Dir, "2.root.json"))
+}
+
+func (w *pqWorld) signRoot(p string) {
+	w.t.Helper()
 	for _, n := range []string{"A", "B"} {
 		w.cur = w.fido[n]
-		w.must("sign", "-dir", w.r.Dir, "-key", n+"-root", "-pq", root2)
+		w.must("sign", "-dir", w.r.Dir, "-key", n+"-root", "-pq", p)
 	}
 }
 
@@ -853,6 +868,7 @@ func (w *pqWorld) switchRootSigned() {
 func TestSignReleaseWithSig(t *testing.T) {
 	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
+	w.switchRootSigned()
 	assets := w.assets("1.0.0")
 	w.cur = w.fido["A"]
 	sig := filepath.Join(assets, tuf.SigName)

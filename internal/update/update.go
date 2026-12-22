@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/sha3"
-	_ "embed" // the shipped root
 	"errors"
 	"fmt"
 	"io"
@@ -21,13 +20,8 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/update/trust"
 )
-
-// shippedRoot is the trusted root built into the program (spec/16 UP-5): release/tuf/1.root.json of the root
-// ceremony (docs/release.md). Later roots reach a client through the chain of signed roots.
-//
-//go:embed trust/root.json
-var shippedRoot []byte
 
 // Defaults: the metadata on GitHub Pages (custom domain), the release files as GitHub release assets. Both are
 // mirrors: nothing they serve is trusted without the checks of spec/16.
@@ -95,7 +89,7 @@ func New(cfg Config) (*Updater, error) {
 		}
 	}
 	if cfg.Root == nil {
-		cfg.Root = shippedRoot
+		cfg.Root = trust.Root
 	}
 	if len(bytes.TrimSpace(cfg.Root)) == 0 {
 		return nil, ErrNotConfigured

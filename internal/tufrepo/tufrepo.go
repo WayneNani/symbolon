@@ -145,6 +145,7 @@ var (
 	ErrLayout     = errors.New("tufrepo: unexpected repository layout")
 	ErrSLHKey     = errors.New("tufrepo: no SLH-DSA key for the hybrid key")
 	ErrSHA3       = errors.New("tufrepo: targets under a hybrid root need sha3-256 for every target")
+	ErrUntrusted  = errors.New("tufrepo: the repository does not verify from the built-in root")
 )
 
 // RootSpec describes a root version. Keys are SSH public keys in authorized_keys form or hybrid keys as JSON
@@ -446,6 +447,9 @@ func RoleKeys(root *tuf.Signed, role string) []tuf.Key {
 // Repo is a repository directory (release/tuf/).
 type Repo struct {
 	Dir string
+	// Trusted is the root file built into the program (internal/update/trust): the anchor of LatestRoot and of
+	// everything written on top of a committed file (UP-17).
+	Trusted []byte
 	// SHA3: Publish also writes SHA3-256 into snapshot and timestamp (see FileInfo).
 	SHA3 bool
 }
@@ -496,24 +500,22 @@ func (r Repo) Latest(role string) (int64, []byte, error) {
 	return v, b, err
 }
 
-// LatestRoot returns the signed part of the newest root.
-func (r Repo) LatestRoot() (*tuf.Signed, error) {
-	v, b, err := r.Latest(tuf.RoleRoot)
-	if err != nil {
-		return nil, err
-	}
-	if v == 0 {
-		return nil, fmt.Errorf("%w: no root yet", ErrLayout)
-	}
-	s, _, err := tuf.ParseUnverified(b, tuf.RoleRoot)
-	return s, err
+// newest returns the newest version of a role's file, 0 if there is none.
+func (r Repo) newest(role string) (int64, error) {
+	vs, err := r.Versions(role + ".json")
+	return int64(len(vs)), err // the versions are 1 to n
 }
 
-// WriteRoot writes the next root version (unsigned) and returns its path.
+// WriteRoot writes the next root version (unsigned) and returns its path. Existing roots must verify (UP-17).
 func (r Repo) WriteRoot(spec RootSpec) (string, error) {
 	v, _, err := r.Latest(tuf.RoleRoot)
 	if err != nil {
 		return "", err
+	}
+	if v > 0 {
+		if _, err := r.roots(v); err != nil {
+			return "", err
+		}
 	}
 	spec.Version = v + 1
 	s, err := Root(spec)
@@ -532,16 +534,17 @@ func HybridRoot(root *tuf.Signed) bool {
 }
 
 // WriteTargets writes the next targets version (unsigned) with the targets of the newest version plus add (a
-// path that exists must have the same length and hash, except SHA256SUMS.sigs) and returns its path. Under a hybrid root every target must
-// list sha3-256 (spec/16 PQ-7); add the release files again with their sha3-256 (release) for old releases.
+// path that exists must have the same length and hash, except SHA256SUMS.sigs) and returns its path. The newest version
+// must be signed (UP-17). Under a hybrid root every target must list sha3-256 (spec/16 PQ-7); add the release files
+// again with their sha3-256 (release) for old releases.
 func (r Repo) WriteTargets(expires time.Time, add map[string]tuf.TargetFile) (string, error) {
-	v, b, err := r.Latest(tuf.RoleTargets)
+	v, err := r.newest(tuf.RoleTargets)
 	if err != nil {
 		return "", err
 	}
 	targets := map[string]tuf.TargetFile{}
 	if v > 0 {
-		s, _, err := tuf.ParseUnverified(b, tuf.RoleTargets)
+		s, _, err := r.SignedTargets(v)
 		if err != nil {
 			return "", err
 		}
@@ -733,7 +736,7 @@ func writeAtomic(path string, data []byte) error {
 }
 
 // AllowedKeys returns the keys that may sign the file at path: for root n the root keys of roots n-1 and n, for
-// a targets version the targets keys of the newest root.
+// a targets version the targets keys of the newest root. The roots it relies on must verify (UP-17).
 func (r Repo) AllowedKeys(path string, role string, file []byte) ([]tuf.Key, error) {
 	if role == tuf.RoleTargets {
 		root, err := r.LatestRoot()
@@ -750,15 +753,11 @@ func (r Repo) AllowedKeys(path string, role string, file []byte) ([]tuf.Key, err
 	if s.Version == 1 {
 		return keys, nil
 	}
-	prev, err := os.ReadFile(r.Path(s.Version-1, tuf.RoleRoot))
+	roots, err := r.roots(s.Version - 1)
 	if err != nil {
 		return nil, err
 	}
-	p, _, err := tuf.ParseUnverified(prev, tuf.RoleRoot)
-	if err != nil {
-		return nil, err
-	}
-	return append(keys, RoleKeys(p, tuf.RoleRoot)...), nil
+	return append(keys, RoleKeys(roots[len(roots)-1].signed, tuf.RoleRoot)...), nil
 }
 
 // RoleOf returns the role of a file name <n>.root.json or <n>.targets.json.
@@ -803,7 +802,7 @@ func Publish(ctx context.Context, r Repo, out string, online Signer, now time.Ti
 		}
 		files[filepath.Base(r.Path(v, tuf.RoleRoot))] = b
 	}
-	root, _, err := tuf.ParseUnverified(files[filepath.Base(r.Path(roots[len(roots)-1], tuf.RoleRoot))], tuf.RoleRoot)
+	root, err := r.LatestRoot() // verified from the built-in root (UP-17), like a client will
 	if err != nil {
 		return err
 	}

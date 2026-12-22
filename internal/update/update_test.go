@@ -16,6 +16,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/tuf"
 	"github.com/WayneNani/symbolon/internal/tuftest"
+	"github.com/WayneNani/symbolon/internal/update/trust"
 )
 
 var t0 = time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
@@ -98,7 +99,7 @@ func TestNew(t *testing.T) {
 	// The shipped root is version 1 of the repository (release/tuf, docs/release.md); without a root there is no
 	// updater.
 	first, err := os.ReadFile("../../release/tuf/1.root.json")
-	if err != nil || !bytes.Equal(shippedRoot, first) {
+	if err != nil || !bytes.Equal(trust.Root, first) {
 		t.Fatal("the shipped root is not release/tuf/1.root.json", err)
 	}
 	if _, err := New(Config{}); err != nil {

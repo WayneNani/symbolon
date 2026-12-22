@@ -382,7 +382,7 @@ func cmdSignRelease(ctx context.Context, args []string, e Env) error {
 	if *key != "" {
 		ssh = e.Signer(*key)
 	}
-	root, err := Repo{Dir: *dir}.LatestRoot()
+	root, err := Repo{Dir: *dir, Trusted: e.Trusted}.LatestRoot()
 	if err != nil {
 		return err
 	}

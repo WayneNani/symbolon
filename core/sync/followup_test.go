@@ -250,3 +250,74 @@ func (s *onceStore) Save(name string, b []byte) error {
 	}
 	return s.Store.Save(name, b)
 }
+
+// TestResumeSuperseded (05 SH-9): a mirror change that an interrupted operation left out is dropped, not performed, when
+// a later entry changed the role of its target: it would undo the mirror change that came with that entry.
+func TestResumeSuperseded(t *testing.T) {
+	t.Run("vault", func(t *testing.T) {
+		f, bob, carol, v := shareSetup(t)
+		w, a := f.w, f.a
+		a.grant(t, v, logs.RoleRead, bob, carol)
+		a.withFaults(failOn("SetVaultMember"))
+		_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(bob)})
+		want(t, err, errBoom)
+		a.withFaults(nil)
+		a.mustRead(t, v, 1)
+		a.grant(t, v, logs.RoleRead, bob)   // granted again before the removal's follow-up was made up for
+		if n := len(a.e.Outbox()); n != 2 { // carol's envelope and bob's removal
+			t.Fatalf("%d follow-ups", n)
+		}
+		n, err := a.e.Resume(w.ctx)
+		ok(t, err)
+		if n != 1 || len(a.e.Outbox()) != 0 {
+			t.Fatalf("resumed %d, left %+v", n, a.e.Outbox())
+		}
+		bob.mustRead(t, v, 1)
+	})
+	t.Run("org", func(t *testing.T) {
+		f := newFam(t)
+		w, a := f.w, f.a
+		b := f.join(t, "bob")
+		a.withFaults(failOn("SetOrgMember"))
+		want(t, qerr(a.e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(b), logs.OrgAdmin)), errBoom)
+		a.withFaults(nil)
+		_, err := a.e.SyncOrg(w.ctx, f.org.Org)
+		ok(t, err)
+		ok(t, qerr(a.e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(b), logs.OrgMember)))
+		n, err := a.e.Resume(w.ctx)
+		ok(t, err)
+		if n != 0 || len(a.e.Outbox()) != 0 {
+			t.Fatalf("resumed %d, left %+v", n, a.e.Outbox())
+		}
+		if r := f.mirrorRole(t, b); r != string(logs.OrgMember) {
+			t.Fatalf("mirror role %q", r)
+		}
+		// The other direction.
+		ok(t, qerr(a.e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(b), logs.OrgAdmin)))
+		admin := f.mirrorRole(t, b)
+		a.withFaults(failOn("SetOrgMember"))
+		want(t, qerr(a.e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(b), logs.OrgMember)), errBoom)
+		a.withFaults(nil)
+		_, err = a.e.SyncOrg(w.ctx, f.org.Org)
+		ok(t, err)
+		ok(t, qerr(a.e.SetOrgRole(w.ctx, a.d, f.org.Org, acct(b), logs.OrgAdmin)))
+		_, err = a.e.Resume(w.ctx)
+		ok(t, err)
+		if r := f.mirrorRole(t, b); r != admin || len(a.e.Outbox()) != 0 {
+			t.Fatalf("mirror role %q, want %q; left %+v", r, admin, a.e.Outbox())
+		}
+	})
+	t.Run("carried role", func(t *testing.T) { // a fork resolution carries a role over (FR-5), then the account is removed
+		f, bob, _, v := shareSetup(t)
+		f.a.grant(t, v, logs.RoleRead, bob)
+		carried := sync.Followup{Kind: sync.FollowVaultMember, Target: acct(bob), Role: string(logs.RoleRead)}
+		if sync.Superseded(f.a.e.VaultLog(v), carried) {
+			t.Fatal("the role is still the one in the log")
+		}
+		_, err := f.a.e.Revoke(f.w.ctx, f.a.d, v, []logs.ID{acct(bob)})
+		ok(t, err)
+		if !sync.Superseded(f.a.e.VaultLog(v), carried) {
+			t.Fatal("the removed account would be a member again")
+		}
+	})
+}

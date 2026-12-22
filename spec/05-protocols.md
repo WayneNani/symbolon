@@ -737,7 +737,9 @@ held the member's TKs. Grants and rotations always use the member's current iden
   entry references its hash, and HPKE is randomised, so a re-sealed envelope would not match. `Resume` completes
   the follow-ups an interrupted operation left: for each, the log it follows is synced and validated, and the
   validated copy alone decides: the entry is in the copy → perform it; another entry holds its position → the entry
-  never landed (a lost race or a failed upload), drop it; the copy ends before the position → keep it. A log that
+  never landed (a lost race or a failed upload), drop it; the copy ends before the position → keep it. A mirror change
+  whose role is not the one its account holds at the end of the copy is dropped as well: a later entry changed the
+  role and brought its own mirror change, which the old one would undo. A log that
   fails to sync or a follow-up the server refuses keeps its follow-ups (in order) while the others complete.
   Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
   idempotent). A grant whose envelope upload failed therefore no longer needs a revoke and a new grant, and a

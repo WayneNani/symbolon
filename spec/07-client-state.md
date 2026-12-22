@@ -728,7 +728,10 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   (24 IP-17: a paired device has none yet) is not compared either: the receiver loads none of its keys and accepts
   none of its heads (fail closed), its vault log is still validated up to the handed-over position (the log needs no
   login, IP-18), and the heads follow at the first sync after its own login. Pairing does not fail on it; the same
-  holds for the gossip comparison (XC-2).
+  holds for the gossip comparison (XC-2). Org logs are compared in the same way, after the org pins are merged
+  (HO-3): a handed-over position is fetched and validated; for an org without a pin, a log the server refuses to serve
+  and a log that waits for an anchor (03 AN-1) it becomes the high-water mark. The position of an org whose pin
+  conflicts (HO-3) names another log and is ignored.
 - HO-2: pins are merged by account id: `verified` wins over `tofu`, `tofu` over `seen` (PN-1); the earlier `since` (and the earlier `verified`)
   is kept; `seen` is the higher position (the same seq with different hashes is a fork alarm). Two different genesis
   kids for the same account id are not resolved automatically: the own pin stays and the account is reported as key
@@ -778,13 +781,18 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 
 - XC-1: on every sync, at most once per hour, each confirmed device stores
   `CAEAD(AK_e, "state-gossip", {account, authority, epoch: e, counter}, CBOR{logs, heads, time})` with the server.
-  `counter` increases per upload. The stored record is `{authority: id, epoch: uint, counter: uint, sealed: bytes}`
+  `counter` increases per upload. A time the device recorded more than 600 s after its present clock (the clock ran
+  ahead) counts as passed, here, in XC-4 and in 20 TL-3b, TL-9 and TL-10: one wrong clock reading must not suspend
+  a check until the clock reaches it. The first sights of 15 BG-4 and 12 EA-14 are excepted: there a wrong clock may
+  delay a release but never bring one forward. The stored record is `{authority: id, epoch: uint, counter: uint,
+  sealed: bytes}`
   (the associated data travels in clear); `heads` are 07 head references `{vault, seq, hash}`. The server keeps
   the newest record per (account, registered authority) and replaces it on every upload (`PutGossip`; `GetGossip`
   lists them by authority id); it cannot read the records.
 - XC-2: devices fetch the gossip of all active device authorities of the account, ignore counters they have already
   seen (§2 `gossip`) and compare: a higher HWM elsewhere means "fetch and validate up to it" (a log the server serves
-  shorter is a rollback); the same position with a different hash is a fork alarm. Keys and vaults the server
+  shorter is a rollback); the same position with a different hash is a fork alarm. This holds for the account log, org
+  logs, vault logs and heads alike. Keys, orgs and vaults the server
   refuses to serve to the account are handled as in HO-1.
 - XC-3: gossip is a hint. It never makes a client accept state; it only triggers fetching and alarms. A removed
   authority cannot produce gossip under `AK_{e+1}`. Records that do not decode, that name an authority which is not

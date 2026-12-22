@@ -229,7 +229,8 @@ func TestFollowupSame(t *testing.T) {
 
 // TestRefusal: a refusal reads like the transport error it wraps; only refusals of the log fetch itself count.
 func TestRefusal(t *testing.T) {
-	r := refusal{ErrForbidden}
+	id, org := vaultLog(ID{1}), orgLog(ID{1})
+	r := refusal{ErrForbidden, id}
 	if r.Error() != ErrForbidden.Error() || !errors.Is(r, ErrForbidden) {
 		t.Fatal("refusal")
 	}
@@ -237,13 +238,14 @@ func TestRefusal(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{refusal{ErrForbidden}, true},
-		{refusal{ErrNotFound}, true},
-		{refusal{ErrRateLimited}, false},
+		{refusal{ErrForbidden, id}, true},
+		{refusal{ErrNotFound, id}, true},
+		{refusal{ErrRateLimited, id}, false},
+		{refusal{ErrForbidden, org}, false},
 		{ErrForbidden, false},
 		{nil, false},
 	} {
-		if refused(c.err) != c.want {
+		if refused(c.err, id) != c.want {
 			t.Errorf("refused(%v) = %v", c.err, !c.want)
 		}
 	}

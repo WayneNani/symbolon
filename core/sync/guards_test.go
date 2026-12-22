@@ -716,8 +716,8 @@ func TestOrgFetchedOnce(t *testing.T) {
 	}
 }
 
-// TestOrgCopyNotPoisoned: an org copy that does not hold the mark (the mark came with a handover) is not changed by
-// a response that is refused (rollback below the mark).
+// TestOrgCopyNotPoisoned: an org copy that does not hold the mark (a handover brought the mark while the server
+// refused the log) is not changed by a response that is refused (rollback below the mark).
 func TestOrgCopyNotPoisoned(t *testing.T) {
 	f := newFam(t)
 	w, a := f.w, f.a
@@ -733,8 +733,10 @@ func TestOrgCopyNotPoisoned(t *testing.T) {
 	_ = f.join(t, "dave")
 	h := sync.Handover{Logs: sync.Logs{Orgs: a.e.State().Logs.Orgs, Vaults: []sync.LogHWM{}}, Heads: []sync.HeadRef{},
 		Peers: []sync.Pin{}, Orgs: []sync.OrgPin{}, Machines: []sync.MachinePin{}, MinVersion: logs.Version}
+	s.getLog = func(logs.LogID, uint64) error { return sync.ErrForbidden }
 	_, err = b.e.MergeHandover(w.ctx, h.Encode())
 	ok(t, err)
+	s.getLog = nil
 	s.Transport = w.srv.Session(acct(b)).AsOf(mark)
 	_, err = b.e.SyncOrg(w.ctx, org)
 	want(t, err, sync.ErrRollback)

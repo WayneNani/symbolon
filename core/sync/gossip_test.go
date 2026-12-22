@@ -2,12 +2,14 @@ package sync_test
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 )
 
 type gossipAD struct {
@@ -251,5 +253,190 @@ func TestDecodeGossipRecord(t *testing.T) {
 	}
 	if _, err := sync.DecodeGossipRecord([]byte{0xff}); err == nil {
 		t.Fatal("garbage accepted")
+	}
+}
+
+// TestClockAhead (07 XC-1, XC-4, 20 TL-3b): what a device recorded while its clock ran ahead counts as due once the
+// clock is right again, instead of suspending the cross-check until the clock reaches it. A lead of at most
+// tlog.MaxAhead is an ordinary correction.
+func TestClockAhead(t *testing.T) {
+	w := newWorld(t)
+	x := w.create("laptop")
+	y := x.pair("phone")
+	y.transparent()
+	ak, ep := x.d.AK(), x.d.Log().Epoch().Epoch
+	right := w.clock
+	at := func(lead uint64) {
+		t.Helper()
+		w.clock = right + lead
+		for _, d := range []*dev{x, y} {
+			_, err := d.e.PublishGossip(w.ctx, ak, ep)
+			ok(t, err)
+		}
+		ok(t, y.e.CheckGossip(w.ctx, ak, ep))
+		y.mustSync()
+		w.clock = right
+	}
+	for _, lead := range []uint64{tlog.MaxAhead, 30 * 24 * 3600} {
+		far := lead > tlog.MaxAhead
+		at(lead)
+		if y.e.TransparencyDue() != far {
+			t.Fatalf("lead %d: tree scan due: %v", lead, !far)
+		}
+		if got := len(y.e.Unseen()) == 1; got != far {
+			t.Fatalf("lead %d: unseen: %v", lead, got)
+		}
+		sent, err := y.e.PublishGossip(w.ctx, ak, ep)
+		ok(t, err)
+		if sent != far {
+			t.Fatalf("lead %d: published: %v", lead, sent)
+		}
+	}
+}
+
+// TestGossipOrgLogs (07 XC-2, HO-1): a position of an org log that another own device reports is compared like one of a
+// vault log. A higher one is fetched; one the server does not serve is a rollback, another hash a fork. Without a pin,
+// with a log the server refuses or one that waits for an anchor, it becomes the mark that the next sync must reach.
+func TestGossipOrgLogs(t *testing.T) {
+	type env struct {
+		f    *fam
+		b, c *dev        // bob's two devices; the second one has no pin for the org
+		head logs.LogRef // the org log's end, one entry beyond b's copy
+	}
+	setup := func(t *testing.T) *env {
+		f := newFam(t)
+		b := f.join(t, "bob")
+		_, err := b.e.SyncOrg(f.w.ctx, f.org.Org)
+		ok(t, err)
+		e := &env{f: f, b: b, c: b.pair("phone")}
+		_ = f.join(t, "carol")
+		o, _ := f.a.e.Org(f.org.Org)
+		e.head = o.Head()
+		return e
+	}
+	report := func(t *testing.T, e *env, x *dev, ref logs.LogRef) error {
+		t.Helper()
+		from := e.b.holder
+		if x == e.b {
+			from = e.c.holder
+		}
+		l := x.e.State().Logs
+		l.Orgs = []sync.LogHWM{{ID: e.f.org.Org, HWM: ref}}
+		counter := uint64(1)
+		for _, g := range x.e.State().Gossip {
+			if g.Authority == from {
+				counter = g.Counter + 1
+			}
+		}
+		craft(t, x, from, x.d.AKEpoch(), counter, x.d.AK(), gossipPayload{Logs: l, Heads: []sync.HeadRef{}})
+		return x.e.CheckGossip(e.f.w.ctx, x.d.AK(), x.d.AKEpoch())
+	}
+	marked := func(t *testing.T, e *env, x *dev, ref logs.LogRef) {
+		t.Helper()
+		for _, h := range x.e.State().Logs.Orgs {
+			if h.ID == e.f.org.Org && h.HWM == ref {
+				return
+			}
+		}
+		t.Fatalf("marks %+v, want %+v", x.e.State().Logs.Orgs, ref)
+	}
+	beyond := func(e *env) logs.LogRef { return logs.LogRef{Seq: e.head.Seq + 1, Hash: logs.Hash{1}} }
+
+	t.Run("higher", func(t *testing.T) {
+		e := setup(t)
+		s := e.b.withSpy()
+		_, err := e.b.e.SyncOrg(e.f.w.ctx, e.f.org.Org)
+		ok(t, err)
+		_ = e.f.join(t, "dave")
+		o, _ := e.f.a.e.Org(e.f.org.Org)
+		e.head = o.Head()
+		old, _ := e.b.e.Org(e.f.org.Org)
+		first := old.Head()
+		ok(t, report(t, e, e.b, e.head))
+		marked(t, e, e.b, e.head)
+		s.getLog = func(id logs.LogID, _ uint64) error { // a position in the copy needs no fetch
+			if id.ID == e.f.org.Org {
+				return errBoom
+			}
+			return nil
+		}
+		ok(t, report(t, e, e.b, first))
+		marked(t, e, e.b, e.head)
+	})
+	t.Run("fork", func(t *testing.T) {
+		e := setup(t)
+		o, _ := e.b.e.Org(e.f.org.Org)
+		want(t, report(t, e, e.b, logs.LogRef{Seq: o.Head().Seq, Hash: logs.Hash{1}}), sync.ErrFork)
+	})
+	t.Run("rollback", func(t *testing.T) {
+		e := setup(t)
+		want(t, report(t, e, e.b, beyond(e)), sync.ErrRollback)
+	})
+	t.Run("fetch fails", func(t *testing.T) {
+		e := setup(t)
+		e.b.withFaults(failOn("GetLog", e.f.org.Org))
+		want(t, report(t, e, e.b, beyond(e)), errBoom)
+	})
+	t.Run("refused", func(t *testing.T) {
+		e := setup(t)
+		s := e.b.withSpy()
+		s.getLog = func(id logs.LogID, _ uint64) error {
+			if id.ID == e.f.org.Org {
+				return sync.ErrForbidden
+			}
+			return nil
+		}
+		ok(t, report(t, e, e.b, beyond(e)))
+		marked(t, e, e.b, beyond(e))
+		s.getLog = nil
+		_, err := e.b.e.SyncOrg(e.f.w.ctx, e.f.org.Org)
+		want(t, err, sync.ErrRollback)
+	})
+	t.Run("not pinned", func(t *testing.T) {
+		e := setup(t)
+		e.f.org.Org = logs.NewID() // an org only the other device knows
+		ref := logs.LogRef{Seq: 3, Hash: logs.Hash{7}}
+		ok(t, report(t, e, e.b, ref))
+		marked(t, e, e.b, ref)
+		want(t, report(t, e, e.b, logs.LogRef{Seq: 3, Hash: logs.Hash{1}}), sync.ErrFork)
+	})
+	t.Run("waits for an anchor", func(t *testing.T) {
+		e := setup(t)
+		w, a := e.f.w, e.f.a
+		ok(t, a.e.SyncVaultLog(w.ctx, a.vault))
+		out, err := a.d.Rotate(logs.ReasonScheduled, a.e.VaultLog(a.vault))
+		ok(t, err)
+		ok(t, a.e.Publish(w.ctx, out)) // alice's entries in the org log wait for her anchor
+		_, err = e.b.e.SyncOrg(w.ctx, e.f.org.Org)
+		want(t, err, logs.ErrAnchorPending)
+		ok(t, report(t, e, e.b, e.head)) // the copy that was read holds the position
+		marked(t, e, e.b, e.head)
+		e.c.reopen() // no copy at all: the served log waits
+		ok(t, report(t, e, e.c, e.head))
+		marked(t, e, e.c, e.head)
+		ok(t, report(t, e, e.c, beyond(e))) // the sync that ends the wait must hold it
+		marked(t, e, e.c, beyond(e))
+		e.b.reopen() // the same with a pin
+		want(t, report(t, e, e.b, logs.LogRef{Seq: e.head.Seq, Hash: logs.Hash{1}}), sync.ErrFork)
+	})
+}
+
+// TestHandoverOrgConflict (07 HO-1, HO-3): the position of an org that the other device pinned under another genesis
+// names another log. The org is reported, and its position is neither compared nor kept.
+func TestHandoverOrgConflict(t *testing.T) {
+	f := newFam(t)
+	b := f.join(t, "bob")
+	h, err := sync.DecodeHandover(b.e.Handover())
+	ok(t, err)
+	before := b.e.State().Logs.Orgs
+	h.Orgs[0].Org.Genesis = logs.Hash{1}
+	h.Logs.Orgs = []sync.LogHWM{{ID: f.org.Org, HWM: logs.LogRef{Seq: 99, Hash: logs.Hash{2}}}}
+	ids, err := b.e.MergeHandover(f.w.ctx, h.Encode())
+	ok(t, err)
+	if !slices.Equal(ids, []logs.ID{f.org.Org}) {
+		t.Fatalf("conflicts %v", ids)
+	}
+	if got := b.e.State().Logs.Orgs; !slices.Equal(got, before) {
+		t.Fatalf("marks %+v, had %+v", got, before)
 	}
 }

@@ -99,7 +99,7 @@ func (e *Engine) advanceVaultLog(ctx context.Context, w *ClientState, id ID, v *
 	hwm, _ := lookup(w.Logs.Vaults, id[:], hwmKey)
 	served, err := e.fetchLog(ctx, vaultLog(id), from(v.log.Len()))
 	if err != nil {
-		return refusal{err}
+		return refusal{err: err, log: vaultLog(id)}
 	}
 	cand := v.log
 	if short(v.log.Len(), hwm.HWM) {
@@ -122,20 +122,26 @@ func (e *Engine) advanceVaultLog(ctx context.Context, w *ClientState, id ID, v *
 	return nil
 }
 
-// refusal marks an error of fetching a vault log itself (not of the logs its replay resolves), so that a handover or
-// gossip comparison can tell a vault the server no longer serves to the account from a failed validation.
-type refusal struct{ err error }
+// refusal marks an error of fetching an org or vault log itself (not of the logs its replay resolves), so that a
+// handover or gossip comparison can tell a log the server no longer serves to the account from a failed validation.
+type refusal struct {
+	err error
+	log logs.LogID
+}
 
 func (r refusal) Error() string { return r.err.Error() }
 
 func (r refusal) Unwrap() error { return r.err }
 
-// refused reports whether err is the server's refusal to serve a vault log to the account (ErrForbidden or
+// refused reports whether err is the server's refusal to serve the org or vault log id to the account (ErrForbidden or
 // ErrNotFound when fetching the log itself): the account is no longer a member (05 §9) or never was.
-func refused(err error) bool {
+func refused(err error, id logs.LogID) bool {
 	var r refusal
 	if !errors.As(err, &r) {
 		return false
+	}
+	if r.log != id {
+		return false // a log that id's replay resolved
 	}
 	if errors.Is(r.err, ErrForbidden) {
 		return true

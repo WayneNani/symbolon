@@ -69,7 +69,7 @@ func TestForeignVaultWaits(t *testing.T) {
 	}
 	hasAll(t, "status", a.must("", "status"), "Vaults waiting:      1 ")
 	a.fail("not accepted on this device", "", "item", "list", "--vault", id[:8])
-	a.fail("1 vault(s) wait for your acceptance", "", "item", "list", "--vault", "home")
+	a.fail("vaults that wait for your acceptance", "", "item", "list", "--vault", "home")
 	a.fail("not accepted on this device", "", "vault", "release", id)
 	a.must("plaintext\n", "account", "export", "--plaintext", "--out", a.home+"/export.json")
 	raw, err := os.ReadFile(a.home + "/export.json")
@@ -178,10 +178,49 @@ func TestWaitingVaultsListed(t *testing.T) {
 	w.logTamper = nil
 	b := w.cli()
 	b.initAccount("bob")
-	for range maxOffers + 2 { // none of them grants bob anything
+	share := func(real bool) string {
 		v, err := x.eng.CreateVault(context.Background(), x.d, logs.VaultShared, nil)
 		noErr(t, err)
 		w.srv.SetRole(v, w.handles["bob"], "read")
+		if real {
+			noErr(t, x.eng.Grant(context.Background(), x.d, v, []sync.Share{{Account: w.handles["bob"], Role: logs.RoleRead}}))
+		}
+		return v.String()
 	}
-	hasAll(t, "many", b.must("", "vault", "list"), "Waiting for your acceptance", "  and 2 more")
+	// Vaults that grant bob nothing are neither listed nor counted, however many the server names.
+	for range maxOffers + 2 {
+		share(false)
+	}
+	if out := b.must("", "vault", "list") + b.must("", "status"); strings.Contains(out, "wait") {
+		t.Fatalf("empty vaults: %s", out)
+	}
+	want := map[string]bool{share(true): true}
+	out := b.must("", "vault", "list")
+	for v := range want {
+		hasAll(t, "one real vault", out, "Waiting for your acceptance", v)
+	}
+	hasAll(t, "status", b.must("", "status"), "Vaults waiting:      1 not used")
+	// More real ones than one list shows: the next list goes on.
+	for range maxOffers {
+		want[share(true)] = true
+	}
+	hasAll(t, "status", b.must("", "status"), "Vaults waiting:      at least 20 not used")
+	args := []string{"vault", "list"}
+	for lists := 1; ; lists++ {
+		out := b.must("", args...)
+		for v := range want {
+			if strings.Contains(out, "  "+v+"  you: read") {
+				delete(want, v)
+			}
+		}
+		_, rest, more := strings.Cut(out, "symbolon vault list --after ")
+		if !more {
+			if lists != 2 || len(want) != 0 {
+				t.Fatalf("%d lists, not shown: %v", lists, want)
+			}
+			break
+		}
+		args = []string{"vault", "list", "--after", strings.TrimSpace(rest)}
+	}
+	b.fail("full vault id", "", "vault", "list", "--after", "12")
 }

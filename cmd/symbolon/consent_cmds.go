@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/WayneNani/symbolon/core/logs"
@@ -11,7 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// maxOffers bounds the waiting vaults that one command describes: the server decides how many it lists.
+// maxOffers is how many waiting vaults one command describes; 'vault list --after' goes on from there.
 const maxOffers = 20
 
 const (
@@ -156,20 +157,43 @@ func (x *device) vaultDecline(ctx context.Context, arg string) error {
 	return nil
 }
 
-// listWaiting prints the vaults that wait for the acceptance of their owner. Their names and contents stay unread.
-func (x *device) listWaiting(ctx context.Context) {
-	offers := x.layer().Offers(ctx, x.pending[:min(len(x.pending), maxOffers)])
-	more := len(x.pending) - maxOffers
-	if len(offers) == 0 && more <= 0 {
-		return
+// waitingSince returns the vault that 'vault list --after' names; the empty name starts at the first.
+func waitingSince(arg string) (logs.ID, error) {
+	if arg == "" {
+		return logs.ID{}, nil
 	}
-	fmt.Fprintln(x.e.stdout, "Waiting for your acceptance, not used on this device (symbolon vault accept <vault id>):")
-	for _, o := range offers {
+	v, err := parseID(arg)
+	if err != nil {
+		return logs.ID{}, usageErr("--after needs the full vault id that the last list named")
+	}
+	return v, nil
+}
+
+// listWaiting prints the vaults after the vault after that wait for the acceptance of their owner. Their names and
+// contents stay unread.
+func (x *device) listWaiting(ctx context.Context, after logs.ID) {
+	page := x.layer().Offers(ctx, x.pending, after, maxOffers)
+	if len(page.Offers) > 0 {
+		fmt.Fprintln(x.e.stdout, "Waiting for your acceptance, not used on this device (symbolon vault accept <vault id>):")
+	}
+	for _, o := range page.Offers {
 		fmt.Fprintf(x.e.stdout, "  %s  %s\n", o.Vault, x.offerLine(o))
 	}
-	if more > 0 {
-		fmt.Fprintf(x.e.stdout, "  and %d more\n", more)
+	if page.Next != nil {
+		fmt.Fprintf(x.e.stdout, "More vaults may wait: symbolon vault list --after %s\n", page.Next)
 	}
+}
+
+// waitingLine says in 'status' how many vaults wait, "" for none.
+func (x *device) waitingLine(ctx context.Context) string {
+	page := x.layer().Offers(ctx, x.pending, logs.ID{}, maxOffers)
+	n := strconv.Itoa(len(page.Offers))
+	if page.Next != nil {
+		n = "at least " + n
+	} else if len(page.Offers) == 0 {
+		return ""
+	}
+	return "Vaults waiting:      " + n + " not used until you accept their owner (symbolon vault list)"
 }
 
 func (x *device) offerLine(o devicelayer.Offer) string {
@@ -191,8 +215,8 @@ func (x *device) notAccepted(name string) error {
 		return sync.ErrNotAccepted
 	}
 	if len(x.pending) > 0 {
-		return fmt.Errorf("%w: no vault named %q; %d vault(s) wait for your acceptance (symbolon vault list)",
-			sync.ErrNotFound, name, len(x.pending))
+		return fmt.Errorf("%w: no vault named %q; vaults that wait for your acceptance have no name yet (symbolon vault "+
+			"list)", sync.ErrNotFound, name)
 	}
 	return fmt.Errorf("%w: no vault named %q (symbolon vault list)", sync.ErrNotFound, name)
 }

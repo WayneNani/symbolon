@@ -253,11 +253,13 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 			return err
 		}
 	}
-	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list | audit <vault> [--limit N] | "+
+	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list [--after <vault id>] | "+
+		"audit <vault> [--limit N] | "+
 		"accept <vault id> [--name <contact>] | decline <vault id> | release <vault> | "+
 		"fork <vault> [show | accept | resolve]")
 	shared := fs.Bool("shared", false, "a vault for sharing with other accounts (kind shared) instead of a secrets vault")
 	org := fs.String("org", "", "owned by this org (implies --shared)")
+	afterArg := fs.String("after", "", "list: show the waiting vaults after this one (a full vault id)")
 	limit := fs.Int("limit", 50, "audit: the number of newest access records to show")
 	pos, err := parse(fs, args)
 	if err != nil {
@@ -267,12 +269,20 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 		return usageErr("vault create [--shared] [--org <org>] <name> | list | accept <vault id> | decline <vault id> | " +
 			"audit <vault> | release <vault>")
 	}
+	after, err := waitingSince(*afterArg)
+	if err != nil {
+		return err
+	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
 		return err
 	}
 	switch {
 	case pos[0] == "list" && len(pos) == 1:
+		if *afterArg != "" {
+			x.listWaiting(ctx, after)
+			return nil
+		}
 		return x.listVaults(ctx)
 	case pos[0] == "create" && len(pos) == 2:
 		return x.createVault(ctx, pos[1], *shared, *org)
@@ -298,7 +308,7 @@ func (x *device) listVaults(ctx context.Context) error {
 		until, _ := x.eng.OwnGrant(v)
 		fmt.Fprintln(x.e.stdout, x.vaultLine(x.vaultName(v), v)+"  (shared with me"+untilNote(until)+x.ownerNote(v)+")")
 	}
-	x.listWaiting(ctx)
+	x.listWaiting(ctx, logs.ID{})
 	return nil
 }
 

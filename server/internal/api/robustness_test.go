@@ -347,6 +347,7 @@ func TestStorageFailures(t *testing.T) {
 	must(alice.acct.PutEnvelope(ctx, req(&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")})))
 	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 0, HeadHash: randBytes(32), Head: []byte("h0")})))
 	must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item, Rev: 0, Blob: []byte("b")})))
+	must(alice.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{})))
 	must(e.anonymous().machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: randBytes(16),
 		AccountId: alice.account[:], Request: []byte("r")})))
 	must(alice.machine.PutMachineEnvelope(ctx, req(&symbolonv1.PutMachineEnvelopeRequest{VaultId: vault[:], MachineId: machine[:],
@@ -403,6 +404,9 @@ func TestStorageFailures(t *testing.T) {
 		// Machines.
 		{"machine requests", "pairing_sessions", "app_rw", rpc(func() (any, error) {
 			return alice.machine.ListMachineRequests(ctx, req(&symbolonv1.ListMachineRequestsRequest{}))
+		})},
+		{"machine window", "machine_windows", "app_owner", rpc(func() (any, error) {
+			return alice.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{}))
 		})},
 		{"machines", "machines", "app_rw", rpc(func() (any, error) {
 			return alice.machine.ListMachines(ctx, req(&symbolonv1.ListMachinesRequest{}))

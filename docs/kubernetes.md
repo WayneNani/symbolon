@@ -63,13 +63,14 @@ Der Maschinenschlüssel entsteht auf der Workstation und wandert danach ins Clus
 OI-212). Deshalb das Datenverzeichnis auf ein tmpfs legen:
 
 ```sh
+# zuerst auf einem Gerät des Eigentümers: öffnet das Maschinenfenster (spec/05 MA-7) und wartet auf die Maschine
+symbolon machine approve --vault k8s-prod k8s-prod
+
+# währenddessen auf der Workstation:
 export SYMBOLON_HOME="$(mktemp -d /dev/shm/symbolon-eso.XXXXXX)"
 symbolon machine init --server https://vault.example.org --account alice \
   --trust <fingerabdruck des Eigentümers> --name k8s-prod --ttl 72h
-# gibt den Fingerabdruck der Maschine aus und wartet
-
-# auf einem Gerät des Eigentümers, Fingerabdruck vergleichen und eintippen:
-symbolon machine approve --vault k8s-prod k8s-prod
+# gibt den Fingerabdruck der Maschine aus; am Gerät des Eigentümers vergleichen und eintippen
 
 # zurück auf der Workstation, mit dem Präfix, das approve ausgegeben hat:
 symbolon machine accept --name prod --vault 1a2b3c4d

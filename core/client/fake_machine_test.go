@@ -22,6 +22,7 @@ type fakeMachines struct {
 	grants    map[[2]logs.ID]bool // vault, machine
 	envelopes map[[2]logs.ID][]*symbolonv1.MachineEnvelope
 	sessions  map[logs.ID]bool // machine ids that signed in
+	windows   map[logs.ID]bool // accounts whose machine window is open (MA-7)
 	cursor    uint64
 }
 
@@ -39,7 +40,7 @@ type fakeMachine struct {
 }
 
 func newFakeMachines() fakeMachines {
-	return fakeMachines{requests: map[logs.ID]fakeRequest{}, machines: map[logs.ID]fakeMachine{},
+	return fakeMachines{requests: map[logs.ID]fakeRequest{}, machines: map[logs.ID]fakeMachine{}, windows: map[logs.ID]bool{},
 		grants: map[[2]logs.ID]bool{}, envelopes: map[[2]logs.ID][]*symbolonv1.MachineEnvelope{},
 		sessions: map[logs.ID]bool{}}
 }
@@ -88,10 +89,24 @@ func (f *fake) granted(ctx context.Context, vault []byte) (fakeSession, error) {
 	return s, nil
 }
 
+func (f *fake) OpenMachineWindow(ctx context.Context, _ *connect.Request[symbolonv1.OpenMachineWindowRequest]) (*connect.Response[symbolonv1.OpenMachineWindowResponse], error) {
+	s, err := f.deviceSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.machines.windows[s.account] = true
+	return connect.NewResponse(&symbolonv1.OpenMachineWindowResponse{}), nil
+}
+
 func (f *fake) CreateMachineRequest(_ context.Context, req *connect.Request[symbolonv1.CreateMachineRequestRequest]) (*connect.Response[symbolonv1.CreateMachineRequestResponse], error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	m := req.Msg
+	if !f.machines.windows[id(m.GetAccountId())] {
+		return nil, errDenied
+	}
 	poll := random(32)
 	f.machines.requests[id(m.GetMachineId())] = fakeRequest{account: id(m.GetAccountId()), request: m.GetRequest(), poll: poll}
 	return connect.NewResponse(&symbolonv1.CreateMachineRequestResponse{PollToken: poll}), nil

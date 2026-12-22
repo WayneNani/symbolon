@@ -29,6 +29,9 @@ type Conn interface {
 	sync.IdPTransport
 	// RevokeAuthority revokes an authority at the server and ends its sessions (05 §4 step 9, §6).
 	RevokeAuthority(ctx context.Context, authority logs.ID) error
+	// OpenMachineWindow opens the account's machine window for 10 minutes (05 MA-7): only while it is open does the
+	// server take machine requests for the account.
+	OpenMachineWindow(ctx context.Context) error
 	// ListMachineRequests returns the open machine requests of the account (05 §10 step 2).
 	ListMachineRequests(ctx context.Context) ([]client.MachineRequest, error)
 	// CompleteMachineRequest answers a machine request (a hint for the machine, MA-2).

@@ -396,6 +396,8 @@ func TestRule_SV7_PollTokens(t *testing.T) {
 				}}
 		},
 		"machine": func() rendezvous {
+			// A machine request needs an open machine window (05 MA-7); answering it closes the window.
+			must(alice.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{})))
 			id := randBytes(16)
 			res := must(anon.machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: id,
 				AccountId: alice.account[:], Request: []byte("M")})))
@@ -455,6 +457,82 @@ func TestRule_SV7_PollTokens(t *testing.T) {
 				t.Fatalf("take with the poll token: ready %v, %q, %v", ready, resp, err)
 			}
 		})
+	}
+}
+
+// TestRule_MA7_MachineWindow (OI-301, 05 MA-7): anyone who knows an account id may send machine requests for it
+// (the machine has no session), from as many addresses as a botnet has. The server takes them only while a device
+// of the account holds the machine window open, so bots occupy nothing outside it; a window that bots filled is
+// replaced when the user starts the approval again; an answered request closes the window. The pairing window
+// (PR-11) and the machine window admit only their own kind.
+func TestRule_MA7_MachineWindow(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	alice := e.signUp("alice")
+	bob := e.signUp("bob")
+	request := func(id []byte) (*connect.Response[symbolonv1.CreateMachineRequestResponse], error) {
+		return e.anonymous().machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: id,
+			AccountId: alice.account[:], Request: []byte("M")}))
+	}
+	bots := func(what string, n int, want connect.Code) {
+		t.Helper()
+		for range n {
+			_, err := request(randBytes(16))
+			expect(t, what, err, want)
+		}
+	}
+	open := func(c *client) time.Time {
+		t.Helper()
+		return must(c.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{}))).Msg.GetExpiresAt().AsTime()
+	}
+	listed := func() [][]byte {
+		t.Helper()
+		var ids [][]byte
+		for _, r := range must(alice.machine.ListMachineRequests(ctx, req(&symbolonv1.ListMachineRequestsRequest{}))).Msg.GetRequests() {
+			ids = append(ids, r.GetMachineId())
+		}
+		return ids
+	}
+
+	// Without a window no request is stored, however many clients send.
+	bots("request without a window", 24, connect.CodePermissionDenied)
+	if ids := listed(); len(ids) != 0 {
+		t.Fatalf("%d requests stored without a window", len(ids))
+	}
+	// Only a session of the account opens the window; another account's window or the pairing window admit nothing.
+	_, err := e.anonymous().machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{}))
+	expect(t, "window without a session", err, connect.CodeUnauthenticated)
+	open(bob)
+	must(alice.pairing.OpenPairingWindow(ctx, req(&symbolonv1.OpenPairingWindowRequest{})))
+	bots("request with bob's window or alice's pairing window", 1, connect.CodePermissionDenied)
+	_, err = e.anonymous().pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16),
+		AccountId: bob.account[:], Request: []byte("U")}))
+	expect(t, "pairing with bob's machine window", err, connect.CodePermissionDenied)
+
+	// The user starts the approval: the window opens for 10 minutes and the machine's request is stored.
+	if left := time.Until(open(alice)); left > 10*time.Minute+5*time.Second || left < 9*time.Minute {
+		t.Fatalf("window open for %v", left)
+	}
+	machine := randBytes(16)
+	created := must(request(machine))
+	// Bots that hit the open window fill at most its 8 places ...
+	bots("bots in the window", 7, 0)
+	bots("request beyond the window's places", 3, connect.CodeResourceExhausted)
+	// ... and starting the approval again opens a new window whose places they do not hold.
+	open(alice)
+	late := randBytes(16)
+	must(request(late))
+	// The device lists the newest 8 open requests: the machine that asked in the new window is among them.
+	if ids := listed(); len(ids) != 8 || !bytes.Equal(ids[0], late) {
+		t.Errorf("listed %d requests, the newest first: %x (want %x)", len(ids), ids, late)
+	}
+	// Answering a request closes the window; the machine takes its answer with the poll token.
+	must(alice.machine.CompleteMachineRequest(ctx, req(&symbolonv1.CompleteMachineRequestRequest{MachineId: machine, Response: []byte("R")})))
+	bots("request after the answer", 1, connect.CodePermissionDenied)
+	took := must(e.anonymous().machine.TakeMachineResponse(ctx, req(&symbolonv1.TakeMachineResponseRequest{MachineId: machine,
+		PollToken: created.Msg.GetPollToken()})))
+	if !took.Msg.GetReady() || string(took.Msg.GetResponse()) != "R" {
+		t.Fatalf("take: %v %q", took.Msg.GetReady(), took.Msg.GetResponse())
 	}
 }
 

@@ -40,11 +40,13 @@ type world struct {
 	down    bool  // machine sessions are unreachable
 	dialErr error // machine sessions fail with this error
 	anonErr error // anonymous sessions fail with this error
-	// noWindow: no device of the account runs 'pair --accept'. Otherwise the account's pairing window is opened right
-	// before the new device's request (05 PR-11), as 'pair --accept' on the other device does.
+	// noWindow: no device of the account runs 'pair --accept' or 'machine approve'. Otherwise the account's pairing
+	// or machine window is opened right before the new device's or the machine's request (05 PR-11, MA-7), as
+	// 'pair --accept' or 'machine approve' on the other device does.
 	noWindow bool
-	rpErr    error // GetRelyingParty fails with this error (an older server: client.ErrUnimplemented)
-	sleepErr error // waiting fails with this error (an interrupted wait)
+	mwindows map[logs.ID]bool // accounts whose machine window is open (MA-7)
+	rpErr    error            // GetRelyingParty fails with this error (an older server: client.ErrUnimplemented)
+	sleepErr error            // waiting fails with this error (an interrupted wait)
 	// recoveryTamper rewrites the recovery material the server hands out (a lying server)
 	recoveryTamper func(*sync.RecoveryMaterial)
 	asOf           int         // > 0: account sessions read the store as it was after this write (rollback)
@@ -113,7 +115,7 @@ type execCall struct {
 
 func newWorld(t *testing.T) *world {
 	w := &world{t: t, clock: 1_800_000_000, handles: map[string]logs.ID{}, mreqs: map[logs.ID]*memRequest{},
-		mbundles: map[logs.ID]*crypto.Bundle{}, menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{},
+		mwindows: map[logs.ID]bool{}, mbundles: map[logs.ID]*crypto.Bundle{}, menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{},
 		pwned: newFakePwned(), secrets: newFakeSecrets()}
 	w.srv = memserver.New(func() uint64 { return uint64(w.clock) })
 	return w
@@ -157,6 +159,15 @@ func (c memConn) GrantMachine(_ context.Context, vault, m logs.ID) error {
 	return nil
 }
 
+// OpenMachineWindow opens the account's machine window (05 MA-7) until a request of the account is answered.
+func (c memConn) OpenMachineWindow(context.Context) error {
+	if err := c.w.hit(); err != nil {
+		return err
+	}
+	c.w.mwindows[c.Account()] = true
+	return nil
+}
+
 func (c memConn) ListMachineRequests(context.Context) ([]client.MachineRequest, error) {
 	if err := c.w.hit(); err != nil {
 		return nil, err
@@ -184,6 +195,7 @@ func (c memConn) CompleteMachineRequest(_ context.Context, m logs.ID, response [
 		return sync.ErrNotFound
 	}
 	r.answer = response
+	delete(c.w.mwindows, r.account) // an answered request closes the window
 	return nil
 }
 
@@ -345,6 +357,12 @@ func (a memAnon) RelyingParty(context.Context) (string, error) {
 func (a memAnon) CreateMachineRequest(_ context.Context, account, m logs.ID, request []byte) ([]byte, error) {
 	if err := a.w.hit(); err != nil {
 		return nil, err
+	}
+	if !a.w.noWindow {
+		a.w.mwindows[account] = true
+	}
+	if !a.w.mwindows[account] {
+		return nil, sync.ErrForbidden
 	}
 	poll := []byte(m.String())
 	a.w.mreqs[m] = &memRequest{account: account, request: request, poll: poll}
@@ -541,8 +559,13 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 				return c.w.sleepErr // the wait was interrupted (Ctrl-C)
 			}
 			c.w.clock += 2
-			if c.w.onSleep != nil && !c.w.onSleep() {
+			// The hook is not reentrant: a command it runs that waits itself (machine approve waiting for a
+			// request, 05 MA-7) sleeps without calling it again, else the nested waits would recurse without end.
+			if f := c.w.onSleep; f != nil {
 				c.w.onSleep = nil
+				if f() && c.w.onSleep == nil {
+					c.w.onSleep = f
+				}
 			}
 			return nil
 		},
@@ -741,8 +764,8 @@ func openCost(t *testing.T, f fault, base *world, c *cli) int {
 func (w *world) fork(t *testing.T) *world {
 	t.Helper()
 	c := &world{t: t, clock: w.clock, handles: maps.Clone(w.handles), mreqs: map[logs.ID]*memRequest{},
-		mbundles: maps.Clone(w.mbundles), menvs: map[[2]logs.ID][]sync.Envelope{}, mgrants: map[logs.ID][]logs.ID{},
-		down: w.down, dialErr: w.dialErr, anonErr: w.anonErr, sleepErr: w.sleepErr, recoveryTamper: w.recoveryTamper,
+		mwindows: maps.Clone(w.mwindows), mbundles: maps.Clone(w.mbundles), menvs: map[[2]logs.ID][]sync.Envelope{},
+		mgrants: map[logs.ID][]logs.ID{}, down: w.down, dialErr: w.dialErr, anonErr: w.anonErr, sleepErr: w.sleepErr, recoveryTamper: w.recoveryTamper,
 		asOf: w.asOf, revoked: slices.Clone(w.revoked), mreqTamper: w.mreqTamper, logTamper: w.logTamper, headTamper: w.headTamper, blobTamper: w.blobTamper,
 		envFail: w.envFail, appendFail: w.appendFail, listExtra: slices.Clone(w.listExtra), mrevoked: slices.Clone(w.mrevoked), hidden: slices.Clone(w.hidden),
 		copies: map[*cli]*cli{}, pwned: w.pwned.clone()}

@@ -9,7 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Machines (spec/05 §10, MA-1…MA-6): the machine's rendezvous calls, the admin device's machine calls on a
+// Machines (spec/05 §10, MA-1…MA-7): the machine's rendezvous calls, the admin device's machine calls on a
 // Session, and MachineSession, the read-only transport of a machine.
 
 const (
@@ -18,8 +18,15 @@ const (
 	machinePage        = 64
 )
 
+// OpenMachineWindow opens (or renews) the machine window of the own account for 10 minutes (spec/05 MA-7): only
+// while it is open does the server take machine requests for the account.
+func (s *Session) OpenMachineWindow(ctx context.Context) error {
+	_, err := unary(ctx, s, s.svc.machine.OpenMachineWindow, &symbolonv1.OpenMachineWindowRequest{})
+	return err
+}
+
 // CreateMachineRequest stores a machine's request for the owner account (public, spec/05 §10 step 1) and returns
-// the poll token.
+// the poll token. Without an open machine window of the account (MA-7) it fails with sync.ErrForbidden.
 func (s *Session) CreateMachineRequest(ctx context.Context, account, machine sync.ID, request []byte) ([]byte, error) {
 	if err := checkSize(request, maxMachineRequest); err != nil {
 		return nil, err

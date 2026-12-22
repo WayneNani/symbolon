@@ -16,12 +16,30 @@ func TestMachines(t *testing.T) {
 	alice := w.signUp("alice")
 	bob := w.signUp("bob")
 
-	// Requests.
+	// Requests, only while the account's machine window is open (MA-7).
 	req := rid()
+	_, err := w.st.CreateMachineRequest(w.ctx, req, alice.id, []byte("hello"), rnd(32))
+	is(t, "request without a window", err, store.ErrForbidden)
+	_, err = w.st.OpenMachineWindow(w.ctx, alice.with(store.AccountRead))
+	is(t, "window without account.write", err, store.ErrForbidden)
+	_, err = w.st.OpenMachineWindow(w.ctx, store.Identity{})
+	is(t, "window without a session", err, store.ErrForbidden)
+	if _, err := w.st.OpenMachineWindow(w.ctx, bob.full); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.st.OpenPairingWindow(w.ctx, alice.full); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.st.CreateMachineRequest(w.ctx, req, alice.id, []byte("hello"), rnd(32))
+	is(t, "request with bob's window or alice's pairing window", err, store.ErrForbidden)
+	if until, err := w.st.OpenMachineWindow(w.ctx, alice.full); err != nil || time.Until(until) > 10*time.Minute+time.Second ||
+		time.Until(until) < 9*time.Minute {
+		t.Fatalf("OpenMachineWindow: %v %v", until, err)
+	}
 	if _, err := w.st.CreateMachineRequest(w.ctx, req, alice.id, []byte("hello"), rnd(32)); err != nil {
 		t.Fatal(err)
 	}
-	_, err := w.st.CreateMachineRequest(w.ctx, rid(), rid(), []byte("hello"), rnd(32))
+	_, err = w.st.CreateMachineRequest(w.ctx, rid(), rid(), []byte("hello"), rnd(32))
 	is(t, "request for an unknown account", err, store.ErrNotFound)
 	if open, err := w.st.ListMachineRequests(w.ctx, alice.full); err != nil || len(open) != 1 || open[0].ID != req || string(open[0].Request) != "hello" {
 		t.Errorf("ListMachineRequests: %+v %v", open, err)
@@ -35,7 +53,55 @@ func TestMachines(t *testing.T) {
 		}
 	}
 	_, err = w.st.CreateMachineRequest(w.ctx, rid(), alice.id, []byte("r"), rnd(32))
-	is(t, "9th open machine request", err, store.ErrRateLimited)
+	is(t, "9th machine request of the window", err, store.ErrRateLimited)
+	// A new window: the 8 requests of the last one (still open) no longer count, and the listing shows the newest.
+	if _, err := w.st.OpenMachineWindow(w.ctx, alice.full); err != nil {
+		t.Fatal(err)
+	}
+	late := rid()
+	if _, err := w.st.CreateMachineRequest(w.ctx, late, alice.id, []byte("late"), rnd(32)); err != nil {
+		t.Fatalf("request in the renewed window: %v", err)
+	}
+	if open, err := w.st.ListMachineRequests(w.ctx, alice.full); err != nil || len(open) != 8 || open[0].ID != late {
+		t.Errorf("ListMachineRequests after the renewal: %d %v", len(open), err)
+	}
+	// An expired request is no longer listed.
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.pairing_sessions set expires_at = now() - interval '1 second' where id = $1",
+		late); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := w.st.ListMachineRequests(w.ctx, alice.full); err != nil || len(open) != 8 || open[0].ID == late {
+		t.Errorf("ListMachineRequests lists an expired request: %d %v", len(open), err)
+	}
+	// Answering a request closes the window.
+	is(t, "answer", w.st.CompleteRendezvous(w.ctx, alice.full, store.MachineRequestKind, req, []byte("A")), nil)
+	_, err = w.st.CreateMachineRequest(w.ctx, rid(), alice.id, []byte("r"), rnd(32))
+	is(t, "an answered request closes the window", err, store.ErrForbidden)
+	// The window ends with its time, and with the account (disabled or deleted).
+	if _, err := w.st.OpenMachineWindow(w.ctx, bob.full); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.machine_windows set expires_at = now() - interval '1 second' where account_id = $1",
+		bob.id); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.st.CreateMachineRequest(w.ctx, rid(), bob.id, []byte("r"), rnd(32))
+	is(t, "request after the window expired", err, store.ErrForbidden)
+	if _, err := w.st.OpenMachineWindow(w.ctx, bob.full); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.accounts set disabled_at = now() where id = $1", bob.id); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := w.db.Admin.QueryRow(w.ctx, "select count(*) from app.machine_windows where account_id = $1", bob.id).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("machine window of a disabled account: %d %v", left, err)
+	}
+	_, err = w.st.OpenMachineWindow(w.ctx, bob.full)
+	fails(t, "window of a disabled account", err)
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.accounts set disabled_at = null where id = $1", bob.id); err != nil {
+		t.Fatal(err)
+	}
 
 	// Registration: idempotent for the same kid, a conflict for anything else.
 	m1, m2, kid := rid(), rid(), rnd(32)

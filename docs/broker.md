@@ -47,20 +47,22 @@ Policy kommt dann verspätet an) und den Dienst verweigern. Der Server ist nie a
 
 ### 1. Host und Maschine
 
-Auf der Broker-VM (Nutzer `symbolon-broker`, Verzeichnis `/var/lib/symbolon-broker`, Modus 0700):
+Auf einem Gerät des Eigentümers einen **eigenen Secrets-Tresor** anlegen (nur der Eigentümer, MA-6) und die
+Freigabe starten; sie öffnet das Maschinenfenster (spec/05 MA-7) und wartet bis zu 10 Minuten auf die Maschine:
+
+```
+symbolon vault create broker
+symbolon machine approve --vault broker broker-01      # wartet; Fingerabdruck der Maschine dann eintippen
+```
+
+Währenddessen auf der Broker-VM (Nutzer `symbolon-broker`, Verzeichnis `/var/lib/symbolon-broker`, Modus 0700):
 
 ```
 sudo -u symbolon-broker env SYMBOLON_HOME=/var/lib/symbolon-broker \
   symbolon machine init --server https://vault.example.org --account alice --trust <Fingerabdruck> --name broker-01
 ```
 
-Der Schlüssel der Maschine entsteht auf der VM selbst. Auf einem Gerät des Eigentümers einen **eigenen
-Secrets-Tresor** anlegen (nur der Eigentümer, MA-6) und die Maschine freigeben:
-
-```
-symbolon vault create broker
-symbolon machine approve --vault broker broker-01      # Fingerabdruck vergleichen und eintippen
-```
+Der Schlüssel der Maschine entsteht auf der VM selbst.
 
 Zurück auf der VM: `symbolon machine accept --name broker`. Der lokale Name `broker` ist der `<vault>` in allen
 Referenzen (`symbolon://broker/...`).

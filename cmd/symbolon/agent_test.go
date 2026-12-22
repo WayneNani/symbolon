@@ -191,7 +191,7 @@ func TestAgentUsage(t *testing.T) {
 		{"has no value", []string{"agent", "register", "--secret", "a=empty@a.org"}},
 		{"shorter than 16 bytes", []string{"agent", "register", "--secret", "a=pin@a.org"}},
 		{"given twice", []string{"agent", "register", "--secret", "a=tok@a.org", "--secret", "a=tok@b.org"}},
-		{"no machine waits", []string{"agent", "register", "--secret", "a=tok@a.org"}},
+		{"timed out", []string{"agent", "register", "--secret", "a=tok@a.org"}}, // waits for a machine (05 MA-7)
 		{"agent approve", []string{"agent", "approve"}},
 		{"0 open requests", []string{"agent", "deny", "abcd"}},
 		{"agent revoke", []string{"agent", "revoke"}},
@@ -220,11 +220,11 @@ func TestAgentUsage(t *testing.T) {
 		a.fail(tc.want, "", tc.args...)
 	}
 	// A short value with +plain is accepted with a note (PX-12); here the registration stops later.
-	if r := a.fail("no machine waits", "", "agent", "register", "--secret", "a=pin@a.org+plain"); !strings.Contains(r.err,
+	if r := a.fail("timed out", "", "agent", "register", "--secret", "a=pin@a.org+plain"); !strings.Contains(r.err,
 		"requests through symbolon-proxy will be refused") {
 		t.Fatalf("no note: %q", r.err)
 	}
-	if r := a.fail("no machine waits", "", "agent", "register", "--secret", "a=tok@a.org"); strings.Contains(r.err,
+	if r := a.fail("timed out", "", "agent", "register", "--secret", "a=tok@a.org"); strings.Contains(r.err,
 		"Note:") {
 		t.Fatalf("note for a long value: %q", r.err)
 	}

@@ -87,7 +87,9 @@ sudo -u symbolon-proxy env SYMBOLON_HOME=/var/lib/symbolon-proxy \
   symbolon machine init --server https://vault.example.org --account alice --trust <Konto-Fingerabdruck> --name ci-runner
 ```
 
-Das gibt den Fingerabdruck der Maschine aus und wartet.
+Das gibt den Fingerabdruck der Maschine aus und wartet. Der Server nimmt die Anfrage nur an, solange ein Gerät des
+Kontos sein Maschinenfenster offen hält (spec/05 MA-7): Starte zuerst Schritt 3, `agent register` öffnet das Fenster
+und wartet bis zu 10 Minuten auf die Maschine; ohne Fenster bricht `machine init` mit einem Hinweis ab.
 
 ### 3. Registrieren (auf deinem Gerät)
 

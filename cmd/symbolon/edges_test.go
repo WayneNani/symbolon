@@ -487,9 +487,9 @@ func TestMachineEdges(t *testing.T) {
 
 	w.onSleep = func() bool {
 		w.mreqTamper = func([]byte) []byte { return []byte("garbage") }
-		a.fail("no machine waits", "", "machine", "approve", "--vault", "prod")
+		a.fail("timed out", "", "machine", "approve", "--vault", "prod")
 		w.mreqTamper = nil
-		a.fail("no machine zzzz waits", "", "machine", "approve", "--vault", "prod", "zzzz")
+		a.fail("timed out", "", "machine", "approve", "--vault", "prod", "zzzz")
 		a.must(strings.ToLower(lastCode(m.out.String(), "Machine fingerprint"))+"\n", "machine", "approve", "--vault", "prod")
 		return false
 	}
@@ -504,10 +504,10 @@ func TestMachineEdges(t *testing.T) {
 			return w.of(a).run("", "machine", "approve", "--vault", "staging", mid[:8])
 		})
 	})
-	a2.fail("no machine "+mid[:8]+" waits for approval or was approved on this device", "", "machine", "approve", "--vault",
+	a2.fail("timed out", "", "machine", "approve", "--vault",
 		"staging", mid[:8])
 	w.mrevoked = []logs.ID{id}
-	a.fail("no machine "+mid[:8]+" waits", "", "machine", "approve", "--vault", "staging", mid[:8])
+	a.fail("timed out", "", "machine", "approve", "--vault", "staging", mid[:8])
 	w.mrevoked = nil
 	a.must("", "machine", "approve", "--vault", "staging", mid[:8])
 	if out := m.must("", "machine", "accept", "--name", "staging"); !strings.Contains(out, "0 secrets") {

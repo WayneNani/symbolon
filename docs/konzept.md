@@ -661,7 +661,9 @@ Code, der an eine vom Anfragenden genannte Adresse geht (spec/18 §10, wie bei F
   Datei mit Rechten 0600.
 - **Ein Mensch nimmt sie auf:** `symbolon machine approve web-01` zeigt den Fingerabdruck (28 Zeichen, 140 Bit), den
   die Maschine bei `machine init` ausgegeben hat. Der Admin vergleicht, signiert die Freigabe im Tresor-Log und schickt
-  TK per Signcryption an das Bündel der Maschine, nur für die Tresore, die sie braucht (Rolle `read`).
+  TK per Signcryption an das Bündel der Maschine, nur für die Tresore, die sie braucht (Rolle `read`). `approve`
+  öffnet dafür zuerst das Maschinenfenster des Kontos; nur solange es offen ist, nimmt der Server Anfragen neuer
+  Maschinen an (OI-301, spec/05 MA-7).
 - **Vertrauensanker der Maschine:** Bei `machine init` bekommt sie den Fingerabdruck des Tresor-Eigentümers. Damit
   prüft sie das Tresor-Log selbst.
 - **Anmeldung beim Server:** signierte Challenge mit kurzlebigem Token. Den Klartext entschlüsselt die Maschine selbst;

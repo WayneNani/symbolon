@@ -171,6 +171,10 @@ func TestHandlersWithoutSession(t *testing.T) {
 			_, err := pair.TakeConfirmationResponse(ctx, rq(&v1.TakeConfirmationResponseRequest{}))
 			return err
 		},
+		"OpenMachineWindow": func() error {
+			_, err := mach.OpenMachineWindow(ctx, rq(&v1.OpenMachineWindowRequest{}))
+			return err
+		},
 		"ListMachineRequests": func() error {
 			_, err := mach.ListMachineRequests(ctx, rq(&v1.ListMachineRequestsRequest{}))
 			return err

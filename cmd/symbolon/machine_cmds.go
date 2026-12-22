@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -62,8 +63,9 @@ type approval struct {
 }
 
 // machineInit creates a machine identity (MK-1) with the vault owner's fingerprint as trust anchor (MS-1): it
-// sends its request to the owner account, prints the machine fingerprint for the admin's comparison (MK-2), waits
-// for the approval and then signs in, pins the owner's account log and stores the machine (05 §10 steps 1, 3).
+// sends its request to the owner account (taken only while 'machine approve' holds the machine window open, MA-7),
+// prints the machine fingerprint for the admin's comparison (MK-2), waits for the approval and then signs in, pins
+// the owner's account log and stores the machine (05 §10 steps 1, 3).
 func machineInit(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "machine init", "--server URL --account HANDLE|ID --trust FINGERPRINT [--name NAME] [--ttl 72h]")
 	server := fs.String("server", "", "server origin")
@@ -111,14 +113,17 @@ func machineInit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	poll, err := anon.CreateMachineRequest(ctx, id, req.Machine, []byte(req.Encode()))
+	if errors.Is(err, sync.ErrForbidden) { // no machine window (05 MA-7)
+		return fmt.Errorf("%w: first run 'symbolon machine approve --vault <vault> %s' on a device of the owner (it "+
+			"waits for the machine), then run this command again within 10 minutes", err, *name)
+	}
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Machine fingerprint: %s\n", prep.Identity().Fingerprint())
-	fmt.Fprintf(e.stdout, "On a device of the owner run 'symbolon machine approve --vault <vault> %s' and compare the\n", *name)
-	fmt.Fprintln(e.stdout, "fingerprint above. Waiting for the approval...")
+	fmt.Fprintln(e.stdout, "Type it on the owner's device where 'symbolon machine approve' waits. Waiting for the approval...")
 	var answer []byte
-	err = waitFor(ctx, e, rendezvousTimeout, func() (bool, error) {
+	err = waitFor(ctx, e, func() (bool, error) {
 		ready, b, err := anon.TakeMachineResponse(ctx, req.Machine, poll)
 		answer = b
 		return ready, err
@@ -180,8 +185,9 @@ func unhex(c byte) (byte, bool) {
 	return 0, false
 }
 
-// machineApprove grants a machine read access to a secrets vault (05 §10 step 2, MA-1): a machine that waits in
-// 'machine init' is found among the account's machine requests by name or id prefix, the user types the
+// machineApprove grants a machine read access to a secrets vault (05 §10 steps 0 and 2, MA-1, MA-7): a machine that
+// waits in 'machine init' is found among the account's machine requests by name or id prefix (when none waits yet,
+// the machine window is opened and the command waits for its request, findMachine), the user types the
 // fingerprint the machine printed (MK-2), the device registers and pins the machine; a machine approved before is
 // found by its pin and the bundle the server lists for it (no typing; a different kid is refused). Then the
 // device appends the grant (role read, full machine bundle, VL-3), grants server-side access, stores the TK
@@ -274,12 +280,60 @@ func machineApprove(ctx context.Context, e *env, args []string) error {
 }
 
 // findMachine returns the machine to approve: an open request whose name or id prefix matches (pending), else a
-// machine registered for the account that this user compared before (a pin) whose id prefix matches. A request
-// that names another machine id than the one it is stored under is skipped.
+// machine registered for the account that this user compared before (a pin) whose id prefix matches. When neither
+// exists it opens the account's machine window (05 MA-7: the server takes machine requests only while it is open),
+// tells the user what to run on the machine and waits for its request. A request that names another machine id than
+// the one it is stored under is skipped.
 func (x *device) findMachine(ctx context.Context, which string) (*machine.Request, bool, error) {
+	req, err := x.waitingMachine(ctx, which)
+	if req != nil || err != nil {
+		return req, req != nil, err
+	}
+	if which != "" {
+		registered, err := x.conn.ListMachines(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, m := range registered {
+			if m.Revoked { // never approved again (05 §10)
+				continue
+			}
+			if !prefixOf(m.Machine, which) {
+				continue
+			}
+			if _, pinned := x.eng.MachinePin(m.Machine); pinned {
+				return &machine.Request{Machine: m.Machine, Name: which, Bundle: m.Bundle}, false, nil
+			}
+		}
+	}
+	if err := x.conn.OpenMachineWindow(ctx); err != nil {
+		return nil, false, err
+	}
+	name := which
+	if name == "" {
+		name = "<name>"
+	}
+	acct := x.f.Handle
+	if acct == "" {
+		acct = x.d.Log().Account().String()
+	}
+	fmt.Fprintln(x.e.stdout, "Machine window open for 10 minutes. On the machine run:")
+	fmt.Fprintf(x.e.stdout, "  symbolon machine init --server %s --account %s --trust %s --name %s\n", x.f.Server, acct,
+		crypto.Fingerprint(x.d.Log().GenesisKid()), name)
+	fmt.Fprintln(x.e.stdout, "Waiting for the machine's request...")
+	err = waitFor(ctx, x.e, func() (bool, error) {
+		req, err = x.waitingMachine(ctx, which)
+		return req != nil, err
+	})
+	return req, req != nil, err
+}
+
+// waitingMachine returns the open request whose name or id prefix matches (any one if which is empty), nil if there
+// is none, and a usage error if several match.
+func (x *device) waitingMachine(ctx context.Context, which string) (*machine.Request, error) {
 	reqs, err := x.conn.ListMachineRequests(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	var found []*machine.Request
 	for _, r := range reqs {
@@ -295,29 +349,12 @@ func (x *device) findMachine(ctx context.Context, which string) (*machine.Reques
 		}
 	}
 	switch {
-	case len(found) == 1:
-		return found[0], true, nil
 	case len(found) > 1:
-		return nil, false, usageErr("%d machines wait for approval; name one (machine name or id prefix)", len(found))
-	case which == "":
-		return nil, false, cliError("no machine waits for approval; run 'symbolon machine init' on the machine")
+		return nil, usageErr("%d machines wait for approval; name one (machine name or id prefix)", len(found))
+	case len(found) == 1:
+		return found[0], nil
 	}
-	registered, err := x.conn.ListMachines(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	for _, m := range registered {
-		if m.Revoked { // never approved again (05 §10)
-			continue
-		}
-		if !prefixOf(m.Machine, which) {
-			continue
-		}
-		if _, pinned := x.eng.MachinePin(m.Machine); pinned {
-			return &machine.Request{Machine: m.Machine, Name: which, Bundle: m.Bundle}, false, nil
-		}
-	}
-	return nil, false, cliError("no machine " + which + " waits for approval or was approved on this device")
+	return nil, nil
 }
 
 // prefixOf reports whether s is a prefix (at least 4 hex digits) of the id.

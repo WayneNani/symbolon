@@ -14,8 +14,18 @@ import (
 // MachineRequestKind is the rendezvous kind of machine requests.
 const MachineRequestKind = "machine"
 
-// CreateMachineRequest stores the request of a machine without a session (definer function, at most 8 open per
-// account). pollHash is the hash of the poll token the machine gets.
+// OpenMachineWindow opens or renews the machine window of the caller's account for 10 minutes (spec/05 MA-7) and
+// returns its expiry.
+func (s *Store) OpenMachineWindow(ctx context.Context, id Identity) (expires time.Time, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select app.open_machine_window()").Scan(&expires)
+	})
+	return expires, err
+}
+
+// CreateMachineRequest stores the request of a machine without a session (definer function): only while the
+// account's machine window is open (ErrForbidden otherwise) and at most 8 per window (MA-7). pollHash is the hash of
+// the poll token the machine gets.
 func (s *Store) CreateMachineRequest(ctx context.Context, machine, account ID, request, pollHash []byte) (expires time.Time, err error) {
 	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "select app.create_machine_request($1, $2, $3, $4)", uid(machine), uid(account), request,
@@ -30,13 +40,16 @@ type Rendezvous struct {
 	Request []byte
 }
 
-// ListMachineRequests returns the open machine requests of the caller's account, oldest first.
+// ListMachineRequests returns the newest 8 open machine requests of the caller's account, newest first: a window
+// takes at most 8 (MA-7), so the requests of the current window are always among them, even when bots filled an
+// earlier one.
 func (s *Store) ListMachineRequests(ctx context.Context, id Identity) ([]Rendezvous, error) {
 	var out []Rendezvous
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
 		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
 		rows, _ := tx.Query(ctx, `select id, request from app.pairing_sessions
-		                             where kind = 'machine' and completed_at is null order by created_at, id limit 8`)
+		                             where kind = 'machine' and completed_at is null and expires_at > now()
+		                             order by created_at desc, id limit 8`)
 		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Rendezvous, error) {
 			var v Rendezvous

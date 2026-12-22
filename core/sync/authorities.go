@@ -10,7 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
-// What the server lets sign in, compared with the validated account log (02 LC-2, 05 RV-7). Registering an authority
+// What the server lets sign in, compared with the validated account log (02 LC-2, 05 RV-8). Registering an authority
 // or a passkey at the server is a claim of a signed-in session, which the server cannot check (02 LC-1); clients never
 // accept anything from an authority the log does not list, but the server gives it sessions. This comparison shows
 // such a registration to the owner. It is a report: it changes no state and nothing else depends on it. A malicious

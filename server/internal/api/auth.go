@@ -360,7 +360,7 @@ var authorityKindOf = map[string]symbolonv1.AuthorityKind{
 }
 
 // ListAuthorities lists what can sign in to the caller's account, for the comparison with the account log on the
-// clients (spec/02 LC-2, spec/05 RV-7).
+// clients (spec/02 LC-2, spec/05 RV-8).
 func (a authServer) ListAuthorities(ctx context.Context, req *connect.Request[symbolonv1.ListAuthoritiesRequest]) (*connect.Response[symbolonv1.ListAuthoritiesResponse], error) {
 	id, err := identity(ctx)
 	if err != nil {

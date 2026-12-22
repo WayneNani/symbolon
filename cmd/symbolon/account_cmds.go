@@ -660,7 +660,7 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 const devicesUsage = "[list | rm <id> | revoke <id>]"
 
 // cmdDevices lists the account's authorities, removes one (05 §6: removal always rotates) or ends a sign-in at the
-// server that the account log does not list (RV-7).
+// server that the account log does not list (RV-8).
 func cmdDevices(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "devices", devicesUsage)
 	pos, err := parse(fs, args)

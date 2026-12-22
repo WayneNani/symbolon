@@ -10,7 +10,7 @@ import (
 )
 
 // TestRule_C1_ForeignRegistration: an authority registered at the server by a stolen session is not in the validated
-// account log: the client reports it (LC-2, 05 RV-7), and it signs nothing the log accepts. The account's own device
+// account log: the client reports it (LC-2, 05 RV-8), and it signs nothing the log accepts. The account's own device
 // is not reported; what the server hides, the client cannot know.
 func TestRule_C1_ForeignRegistration(t *testing.T) {
 	n := newNet(t)

@@ -88,7 +88,7 @@ service AuthService {
 
   // ListAuthorities returns the authorities and the WebAuthn credentials registered for the caller's account that are
   // not revoked, with the time of their registration. Clients compare them with the validated account log and warn
-  // about every one it does not list (spec/02 LC-2, spec/05 RV-7).
+  // about every one it does not list (spec/02 LC-2, spec/05 RV-8).
   rpc ListAuthorities(ListAuthoritiesRequest) returns (ListAuthoritiesResponse) {
     option (symbolon.authz.v1.privilege) = "account.read";
   }

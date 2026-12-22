@@ -232,7 +232,7 @@ im Client-Zustand vorgemerkt, und jeder weitere Befehl versucht sie erneut (Hinw
 pending`), bis der Server sie bestätigt. `status` warnt vor unbestätigten Geräten, einer offenen Rotation, einem Fork und Geräten, die
 seit 7 Tagen nicht gesehen wurden (der Server könnte sie zurückhalten, 07 XC-4).
 
-**Fremde Anmeldungen (02 LC-2, 05 RV-7):** Bei jeder Synchronisation vergleicht die CLI die beim Server registrierten
+**Fremde Anmeldungen (02 LC-2, 05 RV-8):** Bei jeder Synchronisation vergleicht die CLI die beim Server registrierten
 Geräte, Codes und Passkeys mit dem geprüften Konto-Log. Was das Log nicht kennt, meldet sie als `WARNING` mit der ID:
 Jemand hat mit einer Sitzung des Kontos eine eigene Anmeldung registriert. Sie liest keine Inhalte, kann sich aber
 anmelden. `devices revoke <id>` beendet sie nach Rückfrage. In den ersten 10 Minuten nach der Registrierung ist die

@@ -12,7 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Registrations at the server that the account log does not list (02 LC-2, 05 RV-7): a warning on every sync and
+// Registrations at the server that the account log does not list (02 LC-2, 05 RV-8): a warning on every sync and
 // 'devices revoke', which ends one.
 
 // registrationNotice compares what the server lets sign in with the account log and warns about every difference. It
@@ -75,7 +75,7 @@ func describeRegistration(f sync.RegistrationFinding) string {
 		"revoke %s' and check your devices.", what, id, at, id)
 }
 
-// revokeRegistration ends a registration the last comparison reported, after a confirmation (RV-7). Only an unknown or
+// revokeRegistration ends a registration the last comparison reported, after a confirmation (RV-8). Only an unknown or
 // removed one: a registration the log lists goes with the log entry ('devices rm').
 func (x *device) revokeRegistration(ctx context.Context, prefix string) error {
 	var found []sync.RegistrationFinding

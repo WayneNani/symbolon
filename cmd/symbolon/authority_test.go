@@ -11,7 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// TestForeignRegistration (02 LC-2, 05 RV-7): every command that syncs warns about a sign-in the account log does not
+// TestForeignRegistration (02 LC-2, 05 RV-8): every command that syncs warns about a sign-in the account log does not
 // list, and 'devices revoke' ends exactly that one; the account's own devices give no warning.
 func TestForeignRegistration(t *testing.T) {
 	t.Parallel()

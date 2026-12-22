@@ -115,7 +115,7 @@ type AuthServiceClient interface {
 	RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error)
 	// ListAuthorities returns the authorities and the WebAuthn credentials registered for the caller's account that are
 	// not revoked, with the time of their registration. Clients compare them with the validated account log and warn
-	// about every one it does not list (spec/02 LC-2, spec/05 RV-7).
+	// about every one it does not list (spec/02 LC-2, spec/05 RV-8).
 	ListAuthorities(context.Context, *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error)
 	// SignOut ends the calling session.
 	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
@@ -346,7 +346,7 @@ type AuthServiceHandler interface {
 	RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error)
 	// ListAuthorities returns the authorities and the WebAuthn credentials registered for the caller's account that are
 	// not revoked, with the time of their registration. Clients compare them with the validated account log and warn
-	// about every one it does not list (spec/02 LC-2, spec/05 RV-7).
+	// about every one it does not list (spec/02 LC-2, spec/05 RV-8).
 	ListAuthorities(context.Context, *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error)
 	// SignOut ends the calling session.
 	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)

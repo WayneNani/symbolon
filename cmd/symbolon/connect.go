@@ -27,7 +27,7 @@ type Conn interface {
 	sync.TransparencyTransport
 	// IdPService (spec/24): the server's mirror of the IdP policy, vault links and logins.
 	sync.IdPTransport
-	// ListAuthorities lists what can sign in to the account (02 LC-2, 05 RV-7).
+	// ListAuthorities lists what can sign in to the account (02 LC-2, 05 RV-8).
 	sync.RegistrationTransport
 	// RevokeAuthority revokes an authority at the server and ends its sessions (05 §4 step 9, §6).
 	RevokeAuthority(ctx context.Context, authority logs.ID) error

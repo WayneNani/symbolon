@@ -1074,7 +1074,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   server's runtime role cannot write (migration 00037); `BeginAccountDeletion` tells a younger authority beforehand,
   with `PERMISSION_DENIED` and the detail `DeletionNotYet { allowed_from }`. A stolen session (token and session key)
   thus cannot delete the account at once: for 7 days every client of the account warns about the foreign authority
-  and can revoke it (RV-7). An honest device added within the last 7 days gets a message of its own with the time; the
+  and can revoke it (RV-8). An honest device added within the last 7 days gets a message of its own with the time; the
   owner uses an older device or passkey, waits, or asks the operator (AD-7). **Recovery and emergency authorities** are
   refused whatever their age: a code holder or the trustees can already take the account over (00, 12), and someone
   who lost every device recovers first and deletes from the new device 7 days later.

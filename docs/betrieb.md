@@ -1173,8 +1173,10 @@ Migration lief; sonst Backup zurückspielen.
    die erwarteten Assets nennt (kein unbekanntes, keins fehlt), und prüft den Inhalt des Server-Images
    (`scripts/image-verify.sh`, braucht podman, jq und GNU tar): per Digest geholt, genau linux/amd64 und
    linux/arm64, die Schichten des festgenagelten distroless-Images plus zwei, dessen Dateisystem unverändert plus
-   nur die beiden Binaries (byte-gleich mit dem lokalen Build) und die Link-Seiten (`share/SHA256SUMS`), Benutzer,
-   Entrypoint und Umgebung wie im Containerfile. Erst dann signieren:
+   nur die beiden Binaries (byte-gleich mit dem lokalen Build) und die Link-Seiten (`share/SHA256SUMS`). Die ganze
+   Konfiguration muss die des Basis-Images plus genau die Änderungen aus Containerfile und `release.yml` sein
+   (Benutzer, Entrypoint, Umgebung, Port, vier Labels mit Repository, Commit, Version und Lizenz); alles Unbekannte ist
+   eine Abweichung. Erst dann signieren:
 
    ```
    SSH_AUTH_SOCK= ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release_yubikey-a -n symbolon-release out/release-verify/vX.Y.Z/assets/SHA256SUMS
@@ -1196,7 +1198,7 @@ Owners: `symbolon-release` zeigt vor der ersten Signatur alle Commits seit dem l
 verlangt eine Bestätigung am Terminal (`release.md` „Einen Release schneiden“). Sie ist so gut, wie der Owner hinsieht.
 Was die Prüfung sonst nicht abdeckt:
 
-- Die SBOMs (`*.spdx.json`) entstehen nur in der CI und werden nicht nachgebaut. SHA256SUMS deckt sie ab, ihr
+- Die SBOMs (`*.spdx.json`) entstehen nur in der CI und werden nicht nachgebaut (OI-320). SHA256SUMS deckt sie ab, ihr
   Inhalt ist aber nur so gut wie der Workflow.
 - Der Versions-Tag am Image (`:X.Y.Z`) ist veränderlich; ein kompromittiertes Konto kann ihn später umhängen. Darum
   immer per Digest aus `symbolon-server-image.txt` pinnen, nie per Tag.

@@ -7,7 +7,10 @@
 /release/                       @WayneNani
 /internal/update/               @WayneNani
 /internal/tufrepo/              @WayneNani
+/internal/releaseflow/          @WayneNani
+/internal/version/              @WayneNani
 /cmd/symbolon-tuf/              @WayneNani
+/cmd/symbolon-release/          @WayneNani
 /core/tuf/                      @WayneNani
 
 # CI, workflows, this file and the build, packaging and release scripts.
@@ -28,5 +31,6 @@
 /spec/                          @WayneNani
 /api/                           @WayneNani
 /core/                          @WayneNani
+/internal/ctap/                 @WayneNani
 /server/                        @WayneNani
 /SECURITY.md                    @WayneNani

@@ -294,9 +294,8 @@ jobs:
   # nfpm (pinned; go install checks the module checksum database), built twice and compared. Native OpenPGP
   # signatures need the secret PACKAGE_SIGNING_KEY (armored private key without passphrase) of environment
   # release-packages and its public key in release/packages.asc; without the secret the step says so and the
-  # packages stay unsigned. A signed package must be the unsigned one plus its signature (scripts/packages.sh
-  # compare), so the owner's rebuild still checks it, and every deb signature must verify against
-  # release/packages.asc (the rpm signature is made by the same key in the same nfpm run).
+  # packages stay unsigned. A signed package must be the unsigned one plus a signature that verifies against
+  # release/packages.asc (scripts/packages.sh verify), as the owner's rebuild checks it again.
   packages:
     name: Distribution packages (deb, rpm)
     needs: [binaries, desktop]
@@ -356,23 +355,16 @@ jobs:
           fi
           umask 077
           key="$RUNNER_TEMP/package-key.asc"
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"
-          trap 'rm -rf "$key" "$GNUPGHOME"' EXIT
+          trap 'rm -f "$key"' EXIT
           printf '%s\n' "$PACKAGE_SIGNING_KEY" > "$key"
           SYMBOLON_VERSION="${TAG#v}" SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" NFPM="$RUNNER_TEMP/bin/nfpm" \
             SYMBOLON_PACKAGE_KEY="$key" scripts/packages.sh build "$RUNNER_TEMP/signed"
-          mkdir -m 700 "$GNUPGHOME"
-          gpg --batch --quiet --import release/packages.asc
           for f in out/packages/*; do
             signed="$RUNNER_TEMP/signed/${f##*/}"
-            if cmp -s "$signed" "$f" || ! scripts/packages.sh compare "$signed" "$f"; then
-              echo "::error::${f##*/}: the signed package is not the unsigned one plus a signature"
+            if cmp -s "$signed" "$f" || ! scripts/packages.sh verify "$signed" "$f" release/packages.asc; then
+              echo "::error::${f##*/}: the signed package is not the unsigned one plus a valid signature"
               exit 1
             fi
-            case "$f" in *.deb)
-              ar p "$signed" _gpgorigin > "$RUNNER_TEMP/sig.asc"
-              ar p "$signed" debian-binary control.tar.gz data.tar.gz | gpg --batch --verify "$RUNNER_TEMP/sig.asc" - ;;
-            esac
           done
           cp "$RUNNER_TEMP"/signed/* out/packages/
       - name: Checksum for the jobs that use the files

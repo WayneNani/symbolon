@@ -8,13 +8,17 @@
 #   - each platform's file system is the base's, unchanged (mode, owner, size, link target, content), plus only
 #     /usr/local/bin/symbolon-server and symbolon-admin byte-identical to out/release/linux_<arch>/, the link pages
 #     of share/SHA256SUMS in /usr/share/symbolon/share and their directories (owned by root, no special bits);
-#   - the configuration is the base's with User 65532:65532, Entrypoint /usr/local/bin/symbolon-server, no Cmd, no
-#     volumes, the base's working directory and the base's environment plus SYMBOLON_LISTEN_ADDR=0.0.0.0:8080.
+#   - the whole configuration is the base's with exactly the changes of the Containerfile and of release.yml: User
+#     65532:65532, Entrypoint /usr/local/bin/symbolon-server, no Cmd, SYMBOLON_LISTEN_ADDR=0.0.0.0:8080 added to the
+#     environment, port 8080 exposed, and the four labels with the source repository, the commit of HEAD, a version
+#     whose tag is on HEAD, and the license. Any other field or value is a mismatch (a health check, ONBUILD, a stop
+#     signal, volumes, a field this script does not know). Only the creation time and the build history, which a
+#     container runtime does not use, are not compared.
 # No container is started: the file systems come from `podman create` and `podman export`.
 #
 # Usage: scripts/image-verify.sh <image@sha256:digest> <work dir>
-#   run from the repository root at the release tag after `make release-binaries` with the tag's version and commit;
-#   needs podman (PODMAN overrides the command, e.g. PODMAN="distrobox-host-exec podman"), jq, GNU tar, sha256sum.
+#   run from the repository root of a git checkout at the release tag after `make release-binaries` with the tag's version and commit;
+#   needs podman (PODMAN overrides the command, e.g. PODMAN="distrobox-host-exec podman"), jq, GNU tar, git, sha256sum.
 set -euo pipefail
 
 image="${1:?usage: scripts/image-verify.sh <image@sha256:digest> <work dir>}"
@@ -61,6 +65,19 @@ image_export() {
   "${pm[@]}" export -o "$2" "$ctr"
   "${pm[@]}" rm "$ctr" >/dev/null
 }
+# image_config ID FILE: the configuration of an image as the registry has it, not what podman shows of it. An image ID
+# is the SHA-256 of these bytes.
+image_config() {
+  local id="${1#sha256:}"
+  rm -rf "$img/oci"
+  "${pm[@]}" save -q --format oci-dir -o "$img/oci" "$id" >/dev/null
+  if [ "$(sha256sum < "$img/oci/blobs/sha256/$id" | cut -c1-64)" != "$id" ]; then
+    echo "image-verify: podman save gave no configuration for the image $id" >&2
+    exit 1
+  fi
+  cp "$img/oci/blobs/sha256/$id" "$2"
+  rm -rf "$img/oci"
+}
 # in_names NAMES FILE: the lines of FILE whose first field is a line of NAMES (-v: is not).
 in_names() {
   local neg=0
@@ -80,6 +97,10 @@ if [ "$platforms" != "linux/amd64 linux/arm64" ]; then
   fail=1
 fi
 
+# The labels release.yml sets. GHCR names are lower case, the label has the repository's own spelling.
+source="$(sed -n 's|^ghcr\.io/\(.*\)/symbolon-server@.*$|https://github.com/\1|p' <<< "$image")"
+commit="$(git rev-parse HEAD)"
+
 {
   printf '%s\n' usr usr/local usr/local/bin usr/local/bin/symbolon-server usr/local/bin/symbolon-admin \
     usr/share usr/share/symbolon usr/share/symbolon/share
@@ -90,27 +111,44 @@ for arch in amd64 arm64; do
   echo "== linux/$arch: layers, configuration, file system, binaries, link pages"
   id="$("${pm[@]}" pull -q --platform "linux/$arch" "$image")"
   bid="$("${pm[@]}" pull -q --platform "linux/$arch" "$base")"
-  "${pm[@]}" image inspect "$id" | jq '.[0]' > "$img/$arch.json"
-  "${pm[@]}" image inspect "$bid" | jq '.[0]' > "$img/base-$arch.json"
-  got="$(jq -r '.Os + "/" + .Architecture' "$img/$arch.json")"
+  image_config "$id" "$img/$arch.json"
+  image_config "$bid" "$img/base-$arch.json"
+  got="$(jq -r '.os + "/" + .architecture' "$img/$arch.json")"
   if [ "$got" != "linux/$arch" ]; then
     echo "MISMATCH: the image for linux/$arch is $got" >&2
     fail=1
   fi
   # The base's layers unchanged, then exactly the two COPY layers of the final stage.
-  if ! jq -e --slurpfile b "$img/base-$arch.json" '.RootFS.Layers as $l | $b[0].RootFS.Layers as $bl |
+  if ! jq -e --slurpfile b "$img/base-$arch.json" '.rootfs.diff_ids as $l | $b[0].rootfs.diff_ids as $bl |
     ($l | length) == ($bl | length) + 2 and $l[:($bl | length)] == $bl' "$img/$arch.json" >/dev/null; then
     echo "MISMATCH: linux/$arch: the layers are not those of $base plus two" >&2
     fail=1
   fi
-  # The configuration of server/deploy/Containerfile on top of the base's.
-  if ! jq -e --slurpfile b "$img/base-$arch.json" '.Config as $c | $b[0].Config as $bc |
-    $c.User == "65532:65532" and $c.Entrypoint == ["/usr/local/bin/symbolon-server"] and
-    ($c.Cmd // []) == [] and ($c.Volumes // {}) == {} and ($c.WorkingDir // "") == ($bc.WorkingDir // "") and
-    (($c.Env // []) | sort) == (($bc.Env // []) + ["SYMBOLON_LISTEN_ADDR=0.0.0.0:8080"] | sort)' \
-    "$img/$arch.json" >/dev/null; then
-    echo "MISMATCH: linux/$arch: the configuration differs from server/deploy/Containerfile:" >&2
-    jq '.Config | {User, Entrypoint, Cmd, Env, WorkingDir, Volumes}' "$img/$arch.json" >&2
+  # The version label names a tag of this commit; the source label is the repository of the image name.
+  version="$(jq -r '.config.Labels["org.opencontainers.image.version"] // "" | tostring' "$img/$arch.json")"
+  if ! [[ "$version" =~ ^[0-9A-Za-z.-]+$ ]] ||
+    [ "$(git rev-parse -q --verify "refs/tags/v$version^{commit}" || true)" != "$commit" ]; then
+    version="(a version whose tag is on $commit)"
+  fi
+  label="$(jq -r '.config.Labels["org.opencontainers.image.source"] // "" | tostring' "$img/$arch.json")"
+  if [ "${label,,}" != "${source,,}" ]; then label="$source"; fi
+  # The whole configuration: the base's plus the changes of server/deploy/Containerfile. "null" counts as absent. The
+  # build leaves out the CPU variant that the base names; another one is a mismatch.
+  jq -S -a --arg source "$label" --arg commit "$commit" --arg version "$version" --slurpfile i "$img/$arch.json" '
+    def clean: with_entries(select(.value != null));
+    ($i[0].rootfs.diff_ids // [])[-2:] as $added | clean | del(.created, .history) |
+    if $i[0].variant == null then del(.variant) else . end |
+    .config = ((.config | clean | del(.Cmd)) + {
+      User: "65532:65532", Entrypoint: ["/usr/local/bin/symbolon-server"], ExposedPorts: {"8080/tcp": {}},
+      Env: ((.config.Env // []) + ["SYMBOLON_LISTEN_ADDR=0.0.0.0:8080"]),
+      Labels: ((.config.Labels // {}) + {"org.opencontainers.image.licenses": "Apache-2.0",
+        "org.opencontainers.image.revision": $commit, "org.opencontainers.image.source": $source,
+        "org.opencontainers.image.version": $version})}) |
+    .rootfs.diff_ids += $added' "$img/base-$arch.json" > "$img/want-$arch.json"
+  jq -S -a 'def clean: with_entries(select(.value != null));
+    clean | del(.created, .history) | .config |= clean' "$img/$arch.json" > "$img/have-$arch.json"
+  if ! diff -u "$img/want-$arch.json" "$img/have-$arch.json" >&2; then
+    echo "MISMATCH: linux/$arch: the configuration is not the base's plus server/deploy/Containerfile (- expected, + image)" >&2
     fail=1
   fi
   image_export "$id" "$img/$arch.tar"

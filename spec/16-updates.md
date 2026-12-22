@@ -125,7 +125,8 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
 
 - Offline files (`N.root.json`, `N.targets.json`) live in the repository under `release/tuf/`, added by pull requests
   that need a code owner's approval (`.github/CODEOWNERS` lists `release/`, `internal/update/`, `internal/tufrepo/`,
-  `cmd/symbolon-tuf/`, `core/tuf/`, `.github/` and the scripts; enforced by the rulesets of
+  `internal/releaseflow/`, `internal/version/`, `cmd/symbolon-tuf/`, `cmd/symbolon-release/`, `core/`, `.github/` and
+  the scripts; enforced by the rulesets of
   `scripts/github-ruleset.sh`; while the owner is the only maintainer, `--solo` lets the owner merge without a second
   review, `docs/ci.md`; the offline signatures, not the review, are what protects these files). The workflow `tuf`
   (environment `tuf-online`) builds the site from them: every root, the newest targets, a new snapshot and timestamp
@@ -310,7 +311,10 @@ signature (`TestRootChain`, `TestPreviousTargets`, `TestSignShowsChanges`, UP-17
 `tuf.yml` (`TestTimestampOutlivesCron`). `internal/releaseflow` (UP-18; GitHub and git as fakes, the metadata real):
 the review (`TestReview`, `TestReviewAgain`, `TestReviewBase`), pull requests of forks, of other accounts and changed
 between check and merge (`TestForeignPullRequest`, `TestOtherPullRequests`, `TestPullRequestChanged`), runs and checks
-of others (`TestForeignChecks`, `TestForeignRuns`), a stop at every step (`TestResume*`, `TestCommandErrors`).
+of others (`TestForeignChecks`, `TestForeignRuns`), a stop at every step (`TestResume*`, `TestCommandErrors`); the scripts of the
+release with real files and stand-ins for podman and GitHub: artifacts between the jobs (`TestArtifactScript`,
+`TestReleaseWorkflowArtifacts`), the configuration of the server image (`TestImageVerify`), package signatures
+(`TestPackageSignature`), the owner's rebuild (`TestReleaseVerify`, `TestRebuildParts`).
 
 ## 10. Hybrid signatures (post-quantum, OI-283 item 1)
 

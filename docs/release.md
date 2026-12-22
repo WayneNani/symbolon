@@ -151,8 +151,8 @@ fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
   Freigabe gilt für genau diesen Stand; nach einem Abbruch fragt der Befehl dafür nicht noch einmal.
 - **Voraussetzungen:** `gh` angemeldet (der Befehl pusht über HTTPS mit diesem Login, nie über SSH, damit der
   YubiKey nicht ein drittes Mal gefragt wird), `cosign`, podman (`-podman "distrobox-host-exec podman"` oder
-  `PODMAN`), Node in der Version von `extension/.nvmrc` (`nvm use`), dazu die Werkzeuge von
-  `scripts/release-verify.sh`. Die Schlüssel sind die Handles von YubiKey A
+  `PODMAN`), dazu die Werkzeuge von `scripts/release-verify.sh`. Node und nfpm braucht der Rechner nicht: Sie laufen nur
+  in frischen Containern ohne eingehängte Verzeichnisse, weil hier auch signiert wird. Die Schlüssel sind die Handles von YubiKey A
   (`~/.ssh/id_ed25519_sk_symbolon_{release,tuf_targets}_yubikey-a`), andere mit `-release-key` und `-targets-key`.
 - **Was er mit dem Login des Owners auf GitHub tut:** einen vollen `ci`-Lauf starten, falls keiner da ist, den Tag
   pushen, die signierte `SHA256SUMS.sig` hochladen, den Job `publish` freigeben (erst nach der Offline-Signatur, die
@@ -181,6 +181,8 @@ Einzelnen, so wie er sie ausführt:
 2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version und
    demselben Commit nach und vergleicht byte-genau; Desktop-App und Flatpak mit podman, bei einer distrobox
    `PODMAN="distrobox-host-exec podman"`; etwa 30 Minuten und einige GB für die Images; außerdem jq und GNU tar).
+   Erweiterung und deb-/rpm-Pakete baut es mit `scripts/rebuild.sh --parts` in frischen Containern, die nur Kopien
+   bekommen: kein Zugriff auf Home, `~/.ssh`, Arbeitsbaum oder das GitHub-Token.
    Das Skript prüft auch, dass `SHA256SUMS` genau die erwarteten Assets nennt, und den Inhalt des Server-Images
    (`scripts/image-verify.sh`, `betrieb.md` „Release“). Dann `SHA256SUMS` mit dem Release-Schlüssel signieren und
    hochladen (die Befehle gibt das Skript aus).
@@ -298,7 +300,7 @@ das Flatpak):
 | Link-Seiten (`share/`, sechs Dateien) | im Image, Hashes in den Notizen | ja, gegen `share/SHA256SUMS` | byte-gleich in beiden Umgebungen |
 | Browser-Erweiterung `symbolon-{chromium,firefox}.zip` | ja | ja | v0.1.1: byte-gleich in der Umgebung des Runners (umask 022, UTC). v0.1.1 hängt aber von Zeitzone und Dateirechten ab, Build b weicht ab; seit 2026-12-21 behoben (unten) |
 | Desktop-App `symbolon-desktop_linux_amd64` | ja | mit `--desktop` | v0.1.1: byte-gleich; `release.yml` baut sie zusätzlich auf zwei Runnern und vergleicht |
-| deb- und rpm-Pakete (10) | ja | mit `--desktop` (sie enthalten die App) | v0.1.1: alle 10 byte-gleich (ohne native Signatur; mit ihr hilft `scripts/packages.sh compare`) |
+| deb- und rpm-Pakete (10) | ja | mit `--desktop` (sie enthalten die App) | v0.1.1: alle 10 byte-gleich (ohne native Signatur; mit ihr hilft `scripts/packages.sh verify`) |
 | Flatpak-Bundles | ja | nein: `make flatpak` (privilegierter Container) | `release.yml` baut zweimal, `release-verify.sh` baut nach |
 | Server-Image | Digest in `symbolon-server-image.txt` | nein | der Digest hängt am Builder (BuildKit); den Inhalt prüft `scripts/image-verify.sh` nach `make release-binaries` (`betrieb.md` „Release prüfen“) |
 | SBOMs `*.spdx.json` | ja | nein | syft schreibt Erstellungszeit und einen zufälligen Namensraum hinein; sie beschreiben, sie werden nicht ausgeführt |
@@ -360,8 +362,8 @@ Desktop-App, Flatpak, Pakete und Image).
   Pfad. Scheitert nur der Host, bleibt er auf seiner Version und die Meldung sagt es.
 - **Browser-Erweiterung:** Updates kommen aus den Stores (OI-131, OI-168). Jeder Release enthält
   `symbolon-chromium.zip` und `symbolon-firefox.zip` (feste Dateizeiten in UTC, also in jeder Zeitzone dieselben
-  Bytes); `scripts/release-verify.sh` baut sie mit
-  der Node-Version aus `extension/.nvmrc` nach und vergleicht sie, und `SHA256SUMS` mit der Offline-Signatur deckt
+  Bytes); `scripts/release-verify.sh` baut sie im
+  Node-Image aus `server/deploy/Containerfile` nach und vergleicht sie, und `SHA256SUMS` mit der Offline-Signatur deckt
   sie ab. Hochgeladen wird genau dieses Paket.
 - **Entwicklungs-Builds** (Version `dev`) werden nie aktualisiert; `update check` zeigt trotzdem die neueste Version.
 - Bis zur Root-Zeremonie ist `internal/update/trust/root.json` leer; dann meldet `update` „no trusted update
@@ -519,10 +521,11 @@ dem Paketmanager.
 
 Reproduzierbar: gleiche Binaries, gleiche Version und `SOURCE_DATE_EPOCH` = Zeit des getaggten Commits ergeben
 byte-gleiche Pakete; `release.yml` packt zweimal und vergleicht, `scripts/release-verify.sh` packt nach
-(`make packages`). Mit dem Secret `PACKAGE_SIGNING_KEY` bekommen die Pakete zusätzlich ihre native Signatur (rpm:
+(im Container, `scripts/rebuild.sh --parts`). Mit dem Secret `PACKAGE_SIGNING_KEY` bekommen die Pakete zusätzlich ihre native Signatur (rpm:
 Header-Signatur, deb: debsign-Signatur `_gpgorigin` über `debian-binary`, `control.tar.gz` und `data.tar.gz`);
-`scripts/packages.sh compare` prüft, dass ein signiertes Paket genau das unsignierte plus Signatur ist, so dass der
-Nachbau des Owners auch signierte Pakete vergleicht.
+`scripts/packages.sh verify` prüft beim Nachbau des Owners und in `release.yml`: Solange `release/packages.asc` fehlt,
+müssen die Pakete byte-gleich mit dem Nachbau sein. Liegt der Schlüssel im Repository, darf ein Paket zusätzlich eine
+Signatur tragen, die mit ihm verifiziert (deb: `gpg`, rpm: `rpmkeys`, also das Paket `rpm` auf dem Signier-Rechner).
 
 Installieren und prüfen:
 

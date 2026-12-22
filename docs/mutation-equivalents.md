@@ -109,6 +109,10 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   commit.
 - sync/authority.go:44 #483 SBR (`if !info.Superseded`): for an identity that is not superseded both paths return
   the bundle without superseded flag and rotate position.
+- sync/engine.go:191 and 192 SBR (`CheckStored`: the `if !errors.Is(changed, ErrStateChanged)` and its `return changed`,
+  OI-324): without them an error still ends at `raw == nil`, which returns the same `changed`, and an unchanged file is
+  decoded and compared before the same nil is returned. The branch only saves decoding a state of up to 16 MiB on every
+  check.
 - sync/gossip.go:233 #1423 SBR (`reachAccount`, zero target): `contains` ignores the zero position, and the own
   account copy of an engine is never empty, so nothing is fetched either.
 - sync/gossip.go:293 #1485 ROR `cur.Seq > target.Seq` → `!=`: `cur.Seq < target.Seq` returned before.

@@ -80,6 +80,9 @@ func TestForeignVault(t *testing.T) {
 	if !reflect.DeepEqual(x.e.State(), before) || holds(x.e.State(), v, acct(m)) || x.e.OwnerAccepted(v) {
 		t.Fatal("the vault left a trace")
 	}
+	if !x.e.Idle() {
+		t.Fatal("the offer left its operation open")
+	}
 	_, err = x.e.Sync(w.ctx)
 	ok(t, err)
 	x.mustRead(t, own, 1)

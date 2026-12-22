@@ -206,3 +206,26 @@ func TestLock(t *testing.T) {
 	ok(t, err)
 	release()
 }
+
+// busyStore is a store whose lock another process holds; it counts the attempts to take it.
+type busyStore struct {
+	sync.Store
+	tries int
+}
+
+func (b *busyStore) TryLock(string) (func(), error) {
+	b.tries++
+	return nil, sync.ErrLocked
+}
+
+// TestLockWait (07 CS-4a): without a wait the lock is tried once, with a wait of one pause twice.
+func TestLockWait(t *testing.T) {
+	for wait, tries := range map[time.Duration]int{0: 1, 25 * time.Millisecond: 2} {
+		b := &busyStore{Store: sync.NewMemStore()}
+		_, err := sync.Lock(context.Background(), b, "x", wait)
+		want(t, err, sync.ErrLocked)
+		if b.tries != tries {
+			t.Errorf("wait %v: %d attempts, want %d", wait, b.tries, tries)
+		}
+	}
+}

@@ -522,6 +522,8 @@ func (h *browserHost) limitsOf(pid string) *pairLimits {
 func (a *App) browserRequest(ctx context.Context, self net.Conn, pid string, r browserext.Request) ([]byte, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	ctx, stop := a.interruptible(ctx)
+	defer stop()
 	s := a.s
 	if s == nil {
 		return browserext.ErrorAnswer(browserext.AnswerLocked), true

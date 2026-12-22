@@ -121,7 +121,7 @@ func (a *App) startIdP(ctx context.Context, s *session, orgID string) (*idpRun, 
 func (a *App) idpLogin(ctx context.Context, orgID string) (IdPLoginResult, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	run, err := with(a, func(s *session) (*idpRun, error) {
+	run, err := online(a, ctx, func(ctx context.Context, s *session) (*idpRun, error) {
 		r, err := a.startIdP(ctx, s, orgID)
 		if err == nil {
 			a.idpCancel = cancel
@@ -146,7 +146,7 @@ func (a *App) idpLogin(ctx context.Context, orgID string) (IdPLoginResult, error
 	cfg.Show = func(string) {} // the URL is opened in the system browser, never shown in the web view (RFC 8252)
 	res, lerr := cfg.Login(ctx, idpflow.Request{Issuer: run.policy.Issuer, ClientID: run.policy.ClientID,
 		Group: run.policy.Group, SessionKey: run.key})
-	return with(a, func(s *session) (IdPLoginResult, error) {
+	return online(a, ctx, func(ctx context.Context, s *session) (IdPLoginResult, error) {
 		a.idpCancel = nil
 		if s != run.s {
 			return IdPLoginResult{}, CodeLocked
@@ -265,9 +265,7 @@ func (b *Bindings) ListIdPOrgs() ([]IdPOrgView, error) {
 // was not reachable, "integrity" for a token that fails the client's check, "invalid" without an IdP policy or while
 // another login runs.
 func (b *Bindings) IdPLogin(orgID string) (IdPLoginResult, error) {
-	res, err := run(b, func(ctx context.Context) (IdPLoginResult, error) { return b.app.idpLogin(ctx, orgID) })
-	b.notifyLock() // the sync after the login may have locked
-	return res, err
+	return run(b, func(ctx context.Context) (IdPLoginResult, error) { return b.app.idpLogin(ctx, orgID) })
 }
 
 // CancelIdPLogin ends a login that waits for the browser.

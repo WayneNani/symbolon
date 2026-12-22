@@ -59,29 +59,42 @@ func (s *session) orgName(id logs.ID) string {
 
 // DeleteAccount deletes the account after the user typed its handle; on success the app is locked and its device
 // is gone.
+//
+// The request runs without the app's mutex and a lock does not cancel it: a deletion that the server carried out while
+// its answer was dropped would leave the local data of an account that is gone. When the app was locked meanwhile, the
+// local data is removed all the same.
 func (a *App) DeleteAccount(ctx context.Context, handle string) (DeletionResult, error) {
-	a.mu.Lock()
-	res, err := a.deleteAccountLocked(ctx, handle)
-	a.mu.Unlock()
-	if res.Deleted {
-		a.cfg.OnLock(Locked)
-	}
-	return res, err
-}
-
-func (a *App) deleteAccountLocked(ctx context.Context, handle string) (DeletionResult, error) {
-	s, err := a.session()
+	var conn Conn
+	rec, err := with(a, func(s *session) (*record, error) {
+		if err := s.writable(); err != nil {
+			return nil, err
+		}
+		if handle != s.rec.Handle {
+			return nil, CodeInvalid // the handle does not match; nothing was deleted
+		}
+		conn = s.conn
+		return s.rec, nil
+	})
 	if err != nil {
 		return DeletionResult{}, err
 	}
-	if err := s.writable(); err != nil {
-		return DeletionResult{}, err
+	blockers, err := conn.DeleteAccount(ctx, handle)
+	if err != nil {
+		return with(a, func(s *session) (DeletionResult, error) { return s.notDeleted(blockers, err) })
 	}
-	if handle != s.rec.Handle {
-		return DeletionResult{}, CodeInvalid // the handle does not match; nothing was deleted
-	}
+	a.mu.Lock()
+	a.lockLocked()
+	err = a.removeData()
+	a.mu.Unlock()
+	a.tellLock()
+	return DeletionResult{Blockers: []DeletionBlocker{}, Deleted: true,
+		LocalRemoved: errors.Join(err, a.deleteSecret(ctx, rec)) == nil}, nil
+}
+
+// notDeleted is the result of a deletion that the server refused: the vaults and orgs to hand over first (AD-4), or
+// the error.
+func (s *session) notDeleted(blockers []client.DeletionBlocker, err error) (DeletionResult, error) {
 	res := DeletionResult{Blockers: []DeletionBlocker{}}
-	blockers, err := s.conn.DeleteAccount(ctx, handle)
 	if errors.Is(err, client.ErrBlocked) {
 		for _, b := range blockers {
 			v := DeletionBlocker{Kind: "vault", Members: int(b.Members)}
@@ -94,14 +107,7 @@ func (a *App) deleteAccountLocked(ctx context.Context, handle string) (DeletionR
 		}
 		return res, nil
 	}
-	if err != nil {
-		return DeletionResult{}, err
-	}
-	rec := s.rec
-	a.lockLocked()
-	res.Deleted = true
-	res.LocalRemoved = errors.Join(a.removeData(), a.deleteSecret(ctx, rec)) == nil
-	return res, nil
+	return DeletionResult{}, err
 }
 
 // deleteSecret removes the platform secret of rec from the key store.

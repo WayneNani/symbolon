@@ -159,11 +159,9 @@ func (b *Bindings) NewRecoveryCodes() (RecoverySheet, error) {
 // ConfirmRecoveryCodes takes one code of the sheet typed back and stores the set (CD-3); a wrong code is counted,
 // the third drops the set. An upload that broke off locks the app (the next unlock completes the rotation).
 func (b *Bindings) ConfirmRecoveryCodes(code string) (RecoveryCodesResult, error) {
-	r, err := on(b, func(ctx context.Context, s *session) (RecoveryCodesResult, error) {
+	return on(b, func(ctx context.Context, s *session) (RecoveryCodesResult, error) {
 		return s.confirmRecoveryCodes(ctx, code)
 	})
-	b.notifyLock()
-	return r, err
 }
 
 // DiscardRecoveryCodes drops the unsigned set (the user cancelled).
@@ -176,12 +174,4 @@ func (b *Bindings) DiscardRecoveryCodes() error {
 		return nil // the lock dropped the set already
 	}
 	return err
-}
-
-// notifyLock reports a lock that an operation may have caused itself (an upload that broke off, rotatePublish) to
-// the UI.
-func (b *Bindings) notifyLock() {
-	if b.app.LockState() == Locked {
-		b.app.cfg.OnLock(Locked)
-	}
 }

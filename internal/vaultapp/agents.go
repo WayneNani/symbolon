@@ -73,12 +73,10 @@ func (s *session) agentVaults() []logs.ID {
 // server's order (oldest first); none is an empty list. The desktop dialog shows the first one the user did not
 // close (GetAgentRequests), the mobile app lists them (Mobile.AgentRequests).
 func (a *App) agentRequests(ctx context.Context) ([]AgentApproval, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	s, err := a.session()
-	if err != nil {
-		return nil, err
-	}
+	return online(a, ctx, a.agentRequestsLocked)
+}
+
+func (a *App) agentRequestsLocked(ctx context.Context, s *session) ([]AgentApproval, error) {
 	listed, err := s.conn.ListAgentRequests(ctx)
 	if err != nil {
 		return nil, err
@@ -89,6 +87,9 @@ func (a *App) agentRequests(ctx context.Context) ([]AgentApproval, error) {
 	}
 	if a.cfg.Clock.Now().Sub(a.status.last) >= agentSyncEvery {
 		a.syncLocked(ctx) // at most every agentSyncEvery, so an agent's requests cannot make the app sync on every poll
+		if a.s == nil {
+			return nil, CodeLocked // completing a recovery broke off and locked (RB-4)
+		}
 	}
 	vs, err := s.eng.AgentRequests(ctx, s.conn, s.d, s.agentVaults())
 	if err != nil {
@@ -161,17 +162,14 @@ func (a *App) decideAgent(ctx context.Context, id, hash string, approve bool) er
 		return err
 	}
 	rid := logs.ID(b)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	s, err := a.session()
-	if err != nil {
-		return err
-	}
-	if _, err := s.eng.DecideAgent(ctx, s.conn, s.d, s.agentVaults(), rid, logs.Hash(h), approve); err != nil {
-		return err
-	}
-	a.decidedAgents[rid] = true
-	return nil
+	_, err = online(a, ctx, func(ctx context.Context, s *session) (struct{}, error) {
+		if _, err := s.eng.DecideAgent(ctx, s.conn, s.d, s.agentVaults(), rid, logs.Hash(h), approve); err != nil {
+			return struct{}{}, err
+		}
+		a.decidedAgents[rid] = true
+		return struct{}{}, nil
+	})
+	return err
 }
 
 // hexOfLen decodes hex of exactly n bytes; anything else is CodeInvalid.

@@ -243,6 +243,34 @@ describe('AgentApprovalHost', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it('starts the next poll only after the answer to the previous one, also after an error', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const settle: { resolve: (v: AgentApproval[]) => void; reject: (e: unknown) => void }[] = [];
+    const getRequests = vi.fn(
+      () =>
+        new Promise<AgentApproval[]>((resolve, reject) => {
+          settle.push({ resolve, reject });
+        }),
+    );
+    render(
+      <AgentApprovalHost agents={{ getRequests, answer: vi.fn() }} />,
+    );
+    const wait = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await wait(10 * AGENT_POLL_MS);
+    expect(getRequests).toHaveBeenCalledTimes(1);
+    settle[0]?.resolve([]);
+    await wait(AGENT_POLL_MS);
+    expect(getRequests).toHaveBeenCalledTimes(2);
+    await wait(10 * AGENT_POLL_MS);
+    expect(getRequests).toHaveBeenCalledTimes(2);
+    settle[1]?.reject(new Error('unavailable'));
+    await wait(AGENT_POLL_MS);
+    expect(getRequests).toHaveBeenCalledTimes(3);
+  });
+
   it('drops a late answer of the backend after unmounting', async () => {
     let resolve: (v: AgentApproval[]) => void = () => undefined;
     let reject: (e: unknown) => void = () => undefined;

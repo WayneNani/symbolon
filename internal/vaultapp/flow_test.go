@@ -276,11 +276,9 @@ func TestLockClearsClipboardAndIdle(t *testing.T) {
 	}
 	// A stale idle timer does not lock a session that was used after it was started.
 	must(t, x.b.Unlock())
-	x.app.mu.Lock()
-	gen := x.app.idleGen
-	x.app.mu.Unlock()
+	gen := x.app.idle.gen
 	x.app.touch()
-	x.app.idleLock(gen)
+	x.app.idle.fire(gen)
 	if x.app.LockState() != Unlocked {
 		t.Fatal("a stale idle timer locked")
 	}

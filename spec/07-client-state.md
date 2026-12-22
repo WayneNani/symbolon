@@ -250,6 +250,23 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   the value `secret`, honoured by Klipper, CopyQ, GPaste, cliphist and others), goes to CLIPBOARD only (never to the
   PRIMARY selection, which a middle click pastes) and is never handed to a clipboard manager for storing. A manager
   that ignores the hint can still record it; the 30 s clearing does not reach such a copy.
+- KS-5a (a lock does not wait, desktop and Android app): a lock MUST NOT wait for the user, a server, the key store or
+  another program. It first cancels the context of every running operation and then drops the session.
+  - File dialogs, prompts and requests whose answer nobody needs under the lock run without the app's mutex. What such
+    a call returns after a lock is discarded, also when the app was unlocked again in between: an operation belongs to
+    the session it started in. It writes no plaintext after the lock, removes its temporary file and reports `locked`.
+  - A cancelled server call may have been carried out: the server's answer is lost, not the change. This is the same
+    case as a lost connection, and the next unlock or sync continues from the journal and the server's state (CS-10,
+    05 §18 RB-4). A cancelled unlock is `cancelled`, opens no session and does not fall back to the offline copy.
+  - Not cancelled, because breaking off would lose something: the steps that create or pair a device (the app is
+    locked while they run; a lock during such a step takes effect as soon as the step ends), the
+    deletion of the account (its local data is removed when the server confirms it) and the settling of a passkey
+    registration that failed half-way.
+  - Limit: a read or write on a file system that does not answer (a network mount) cannot be cancelled.
+- KS-5b (sleep, Linux desktop): the app holds a `delay` inhibitor for `sleep` at logind (`Manager.Inhibit`), so that the
+  system sleeps only after the lock and no key is written to the disk by a hibernation. It releases the inhibitor as
+  soon as the lock is done and takes a new one after waking up (`PrepareForSleep(false)`). Best effort: logind waits at
+  most `InhibitDelayMaxSec` (default 5 s), and without logind, or when it refuses, the app works without the inhibitor.
 - KS-6 (fallback): a 0600 file next to the device record, as in the CLI, only if the user explicitly selects it
   (`SYMBOLON_KEY_STORE=file`). The app never falls back on its own: without a Secret Service and without that
   setting it refuses setup. Such a device registers `"software"` as well, and the app shows that the key is in a

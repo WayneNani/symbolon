@@ -116,16 +116,24 @@ func (c *Client) Open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if !c.adopt(session, owner, gen) {
+		c.closeSession(session) // closed (locked) while the dialog was open
+		return autotype.ErrClosed
+	}
+	return nil
+}
+
+// adopt makes the session the open one unless Close was called since gen.
+func (c *Client) adopt(session dbus.ObjectPath, owner string, gen uint64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.gen != gen {
-		c.closeSession(session) // closed (locked) while the dialog was open
-		return autotype.ErrClosed
+		return false
 	}
 	watch, stop := context.WithCancel(context.Background())
 	c.session, c.owner, c.stop = session, owner, stop
 	go c.watch(watch, session, owner)
-	return nil
+	return true
 }
 
 // start runs the three requests; on any failure after CreateSession the session is closed again.
@@ -343,7 +351,8 @@ func (c *Client) Key(ctx context.Context, keysym uint32, pressed bool) error {
 	return nil
 }
 
-// Close ends the open session, if any, and makes a pending Open close the session it gets (TY-11).
+// Close ends the open session, if any, and makes a pending Open close the session it gets (TY-11). It does not wait
+// for the portal: the lock calls it (07 KS-5a).
 func (c *Client) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -351,7 +360,7 @@ func (c *Client) Close() {
 	if c.session == "" {
 		return
 	}
-	c.closeSession(c.session)
+	c.conn.Object(busName, c.session).Go(ifSession+".Close", dbus.FlagNoReplyExpected, nil)
 	c.session = ""
 	c.stop()
 }

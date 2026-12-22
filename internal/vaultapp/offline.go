@@ -127,7 +127,7 @@ func (a *App) reconnectLocked(ctx context.Context) {
 	}
 	s.ps, old.ps = old.ps, nil
 	old.wipe()
-	a.s = s
+	a.setSession(s)
 	a.status.failed, a.status.problem, a.status.last = failed, nil, a.cfg.Clock.Now()
 	a.agentSyncedLocked(nil)
 }

@@ -147,8 +147,10 @@ func (a *App) joinTarget(ctx context.Context, server, handle, name, rp string) (
 // StartAccount prepares a new account (05 §1 steps 1–4): the platform secret in the key store (KS-1), the device
 // authority, the genesis and an unsigned recovery-code set, whose sheet it returns once.
 func (a *App) StartAccount(ctx context.Context, req AccountRequest) (RecoverySheet, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	return setUp(a, ctx, func(ctx context.Context) (RecoverySheet, error) { return a.startAccountLocked(ctx, req) })
+}
+
+func (a *App) startAccountLocked(ctx context.Context, req AccountRequest) (RecoverySheet, error) {
 	if a.cfg.Store == nil {
 		return RecoverySheet{}, keystore.ErrUnavailable
 	}
@@ -181,14 +183,9 @@ func (a *App) StartAccount(ctx context.Context, req AccountRequest) (RecoveryShe
 // uploaded, and the app is unlocked. A wrong code is counted; the third drops the account. A failure after the
 // check drops it too (the user starts again).
 func (a *App) ConfirmAccount(ctx context.Context, code string) (RecoveryCodesResult, error) {
-	a.mu.Lock()
-	r, err := a.confirmAccountLocked(ctx, code)
-	unlocked := a.s != nil
-	a.mu.Unlock()
-	if unlocked {
-		a.cfg.OnLock(Unlocked)
-	}
-	return r, err
+	return setUp(a, ctx, func(ctx context.Context) (RecoveryCodesResult, error) {
+		return a.confirmAccountLocked(ctx, code)
+	})
 }
 
 func (a *App) confirmAccountLocked(ctx context.Context, code string) (RecoveryCodesResult, error) {
@@ -294,16 +291,20 @@ func (a *App) newDevice(o *onboarding, d *account.Device, conn Conn) (*session, 
 func (a *App) adopt(ctx context.Context, o *onboarding, s *session) {
 	s.ps, o.ps = o.ps, nil
 	a.dropOnboarding(ctx)
-	a.s = s
+	a.setSession(s)
 	a.startIdle()
+	ctx, end := a.gate.opened(ctx)
+	defer end()
 	a.syncLocked(ctx)
 }
 
 // StartRecovery fetches the recovery material of the account (05 §4 steps 1–2) and returns the account fingerprint,
 // which the user compares with the recovery sheet before typing a code.
 func (a *App) StartRecovery(ctx context.Context, req RecoveryRequest) (RecoveryCheck, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	return setUp(a, ctx, func(ctx context.Context) (RecoveryCheck, error) { return a.startRecoveryLocked(ctx, req) })
+}
+
+func (a *App) startRecoveryLocked(ctx context.Context, req RecoveryRequest) (RecoveryCheck, error) {
 	if a.cfg.Store == nil && a.cfg.SecurityKeys == nil {
 		return RecoveryCheck{}, keystore.ErrUnavailable
 	}
@@ -337,13 +338,9 @@ func (a *App) StartRecovery(ctx context.Context, req RecoveryRequest) (RecoveryC
 // new device, signs a session in for it and certifies it; the device is stored unconfirmed and opened like an unlock
 // (signed in by its own authority). A code that does not fit (account.ErrCode) keeps the recovery for another code.
 func (a *App) FinishRecovery(ctx context.Context, code string) error {
-	a.mu.Lock()
-	err := a.finishRecoveryLocked(ctx, code)
-	unlocked := a.s != nil
-	a.mu.Unlock()
-	if unlocked {
-		a.cfg.OnLock(Unlocked)
-	}
+	_, err := setUp(a, ctx, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, a.finishRecoveryLocked(ctx, code)
+	})
 	return err
 }
 
@@ -415,13 +412,14 @@ func (a *App) joinWith(ctx context.Context, o *onboarding, d *account.Device, ou
 // CancelSetup drops an account creation or a recovery that waits for the user, and a stored setup with keys whose
 // invite and sign-in the server refused (05 §1.1 step 6).
 func (a *App) CancelSetup(ctx context.Context) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.s == nil && a.keyCancel != nil {
-		a.keyCancel() // a key ceremony of the setup (EnrollSetupKey then finds no setup)
-	}
-	a.dropOnboarding(ctx)
-	return a.discardSetup()
+	_, err := setUp(a, ctx, func(ctx context.Context) (struct{}, error) {
+		if a.s == nil && a.keyCancel != nil {
+			a.keyCancel() // a key ceremony of the setup (EnrollSetupKey then finds no setup)
+		}
+		a.dropOnboarding(ctx)
+		return struct{}{}, a.discardSetup()
+	})
+	return err
 }
 
 // recoveryEnvelopes keys the served AK envelopes by the entry they name and their recipient (AK-3), as the CLI;

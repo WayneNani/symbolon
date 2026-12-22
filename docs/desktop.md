@@ -16,7 +16,7 @@ CLI) verbunden.
 | `internal/sshlocal`, `internal/agentsock`, `core/sshagent` | Mit der CLI geteilt: Einstellungen und Protokoll des Agenten (verschlüsselt unter K_state), Socket, Peer-Prüfung, Annahme-Schleife, Protokoll und Regeln (spec/09) |
 | `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch; der TPM2-Speicher (KS-17…KS-24, `internal/keystore/tpmstore` über `internal/tpm2` und go-tpm) ist nur in der CLI und wird in die App nicht gelinkt |
 | `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
-| `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
+| `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand mit kurzem Aufschub bis zur Sperre); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
 | `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
 | `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels, Regel des IPC-Filters (`AllowMessage`) |
 | `ui/desktop.html`, `ui/src/entries/desktop.tsx`, `ui/src/backend/wails.ts` | Einstieg der App und `WailsBackend` (ruft `window.go.vaultapp.Bindings.<Methode>`) |
@@ -149,7 +149,13 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   Einträge, deren Geheimnisse man ändern sollte).
 - **Sperren**: nach 5 Minuten ohne Bedienung, bei Bildschirmsperre und vor dem Ruhezustand (logind über den
   System-Bus), mit Strg+L oder beim Beenden. Die App verwirft dann Schlüssel und alle entschlüsselten Einträge und leert
-  die Zwischenablage, falls sie noch einen kopierten Wert enthält.
+  die Zwischenablage, falls sie noch einen kopierten Wert enthält. Die Sperre wartet nicht (spec/07 KS-5a): Ein offener
+  Dateidialog, ein langsamer Server oder ein laufender Up- oder Download hält sie nicht auf. Solche Vorgänge bricht sie
+  ab; eine danach gewählte Datei wird verworfen, und was der Server schon ausgeführt hat, übernimmt das nächste
+  Entsperren. Das gilt auch für die Sperre nach Leerlauf: Ein großer Import, der länger als die eingestellte Zeit läuft,
+  ohne dass jemand die App bedient, endet mit ihr (schon geschriebene Einträge bleiben). Nur Einrichtung und Kopplung
+  laufen zu Ende, danach ist die App gesperrt. Vor dem Ruhezustand bittet die App logind um einen kurzen Aufschub, bis
+  sie gesperrt ist (KS-5b, höchstens 5 Sekunden); ohne logind schläft der Rechner wie bisher sofort ein.
 - **Zwischenablage**: Kopierte Werte tragen den Hinweis für Passwortmanager (`x-kde-passwordManagerHint`), damit
   Zwischenablage-Verläufe wie Klipper, CopyQ, GPaste oder cliphist sie nicht aufzeichnen. Sie landen nur in der
   normalen Zwischenablage, nicht in der Auswahl für die mittlere Maustaste. Ein Verlauf, der den Hinweis nicht kennt,
@@ -530,7 +536,8 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 3. Passwort kopieren, nach 30 s ist die Zwischenablage leer; zwischendurch etwas anderes kopieren: bleibt erhalten.
    Ein Zwischenablage-Verlauf (Klipper, CopyQ) zeigt das kopierte Passwort nicht; mittlere Maustaste fügt es nicht ein.
 4. Bildschirm sperren (`loginctl lock-session`): App ist gesperrt. Entsperren fragt den Schlüsselbund; Abbrechen
-   lässt die App gesperrt.
+   lässt die App gesperrt. `systemd-inhibit --list` zeigt „Symbolon“ mit `sleep` und `delay` (auch im Flatpak); nach
+   einem Ruhezustand ist die App gesperrt und der Eintrag wieder da.
 5. `seahorse`: Sammlung „Symbolon“ ist nach dem Entsperren der App wieder gesperrt.
 6. Ein Eintrag mit einem Link: „Öffnen“ startet den System-Browser; ein Link im Inhalt (Notiz) navigiert die Webview
    nicht.

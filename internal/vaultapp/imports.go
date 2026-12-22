@@ -164,7 +164,8 @@ func (a *App) dropImportLocked() {
 // chooseImportFile asks for the file in the system dialog (outside the lock), opens it (a regular file of at most
 // 128 MiB, IE-1) and detects its format; nil when the user cancelled. A file chosen before is closed.
 func (a *App) chooseImportFile() (*ImportFile, error) {
-	if _, err := with(a, func(*session) (struct{}, error) { return struct{}{}, a.importIdle() }); err != nil {
+	seq, err := with(a, func(*session) (uint64, error) { return a.lockSeq, a.importIdle() })
+	if err != nil {
 		return nil, err
 	}
 	path, err := a.cfg.Dialogs.OpenFile("Datei importieren")
@@ -180,15 +181,21 @@ func (a *App) chooseImportFile() (*ImportFile, error) {
 	}
 	format := importworker.Detect(f)
 	name := norm.NFC.String(filepath.Base(path))
-	return with(a, func(*session) (*ImportFile, error) {
+	chosen, err := with(a, func(*session) (*ImportFile, error) {
+		if a.lockSeq != seq {
+			return nil, CodeLocked // chosen before a lock: not for the session opened since
+		}
 		if err := a.importIdle(); err != nil {
-			_ = f.Close()
 			return nil, err
 		}
 		a.dropImportLocked()
 		a.imp = &importState{file: f, name: name, format: format}
 		return &ImportFile{Name: name, Format: format}, nil
 	})
+	if err != nil {
+		_ = f.Close()
+	}
+	return chosen, err
 }
 
 // importIdle refuses while a worker runs and when the app has no worker binary. a.mu is held.

@@ -12,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 )
 
@@ -124,47 +125,95 @@ func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string) error 
 	r, err := a.registerConnected(cctx, pc, rp, acct, device, ps, anchors, known, pin)
 	clear(ps)
 	end()
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if r != nil {
-		defer r.prf.Wipe()
-		defer r.unlock.Wipe()
+	if r == nil {
+		return a.unlessLocked(s, err)
 	}
-	if r != nil && r.taken {
-		return a.takeAuthority(s, r, err)
-	}
-	if a.s != s {
-		// The lock cancelled the ceremony, or came after it: nothing is appended, a stored credential is revoked.
-		if r != nil {
-			return errors.Join(CodeLocked, s.conn.RevokeAuthority(ctx, r.authority))
-		}
-		return CodeLocked
-	}
-	if err != nil {
-		if r != nil { // the server stored a credential that is no authority
-			return errors.Join(err, s.conn.RevokeAuthority(ctx, r.authority))
-		}
+	defer r.prf.Wipe()
+	defer r.unlock.Wipe()
+	conn := s.conn
+	out, err := a.finishRegistration(ctx, s, r, name, err)
+	if err == nil || r.taken || errors.Is(err, errKeyRecord) {
 		return err
 	}
-	// A key removed while it waited for the touch stays removed (07 KS-11): nothing is appended, the credential is
-	// revoked.
+	return errors.Join(err, settlePasskey(ctx, conn, r.authority, out))
+}
+
+// unlessLocked is err, or CodeLocked when s is no longer the open session (the lock cancelled what failed).
+func (a *App) unlessLocked(s *session, err error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.s != s {
+		return CodeLocked
+	}
+	return err
+}
+
+// errKeyRecord: the passkey is in the account, but its entry could not be stored on this device.
+var errKeyRecord = errors.New("the security key's entry was not stored")
+
+// settlePasskey ends a registration that failed after the server stored the credential (SK-4 step 5). out is the
+// output whose upload broke off, nil if there was none. A server that holds its log entry after all (the answer was
+// lost, or a lock cancelled the request) has the passkey in the account: it keeps the credential and gets the
+// envelopes. Otherwise the credential is removed again. It asks the server without the app's mutex and also after a
+// lock: everything it sends is public or sealed already.
+func settlePasskey(ctx context.Context, conn Conn, authority logs.ID, out *account.Output) error {
+	if out == nil {
+		return conn.RevokeAuthority(ctx, authority)
+	}
+	e := out.Account[0] // an added passkey is one entry with its envelopes
+	served, err := conn.GetLog(ctx, e.Log, e.Seq)
+	if err != nil {
+		return err
+	}
+	if len(served) == 0 || !bytes.Equal(served[0], e.Encode()) {
+		return conn.RevokeAuthority(ctx, authority)
+	}
+	for _, env := range out.Envelopes {
+		if _, err := conn.PutEnvelope(ctx, sync.Envelope{ID: logs.NewID(), Recipient: env.Recipient[:], LogSeq: &e.Seq,
+			Payload: env.Bytes}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// finishRegistration appends the registered passkey r to the account and stores the key's authority entry, if s is
+// still the open session; err is the ceremony's. When the upload fails it returns the output for settlePasskey.
+func (a *App) finishRegistration(ctx context.Context, s *session, r *registered, name string, err error) (
+	*account.Output, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	ctx, end := a.interruptible(ctx)
+	defer end()
+	if r.taken {
+		return nil, a.takeAuthority(s, r, err)
+	}
+	if a.s != s {
+		return nil, CodeLocked // the lock cancelled the ceremony, or came after it: nothing is appended
+	}
+	if err != nil {
+		return nil, err // the server stored a credential that is no authority
+	}
+	// A key removed while it waited for the touch stays removed (07 KS-11): nothing is appended.
 	if !slices.ContainsFunc(s.rec.keys(), func(e securityKeyRecord) bool {
 		return logs.HashOf(e.Credential) == r.anchor
 	}) {
-		return errors.Join(CodeChanged, s.conn.RevokeAuthority(ctx, r.authority))
+		return nil, CodeChanged
 	}
 	out, err := s.d.AddPasskey(r.prf, r.authority, r.entry.Credential, r.synced, name)
 	if err != nil {
-		// Nothing was appended: remove the credential at the server again (SK-4 step 5).
-		return errors.Join(err, s.conn.RevokeAuthority(ctx, r.authority))
+		return nil, err // nothing was appended
 	}
 	if err := s.eng.Publish(ctx, out); err != nil {
 		invariant(s.d.Discard()) // the account's genesis is acknowledged (the device signed in)
-		return errors.Join(err, s.conn.RevokeAuthority(ctx, r.authority))
+		return out, err
 	}
 	// The passkey is in the account from here on and keeps its credential: a failure below leaves the key an anchor
 	// of this device, and the next RegisterKeyAuthority takes the authority the key holds (KS-13b).
-	return s.addAuthorityEntry(r.entry, r.anchor)
+	if err := s.addAuthorityEntry(r.entry, r.anchor); err != nil {
+		return nil, errors.Join(errKeyRecord, err)
+	}
+	return nil, nil
 }
 
 // addAuthorityEntry stores the authority entry of a key with the check of its anchor: the sealed copy first (a

@@ -196,15 +196,16 @@ func (s *session) saveAutoType(st autoTypeState) error {
 }
 
 // autoTypeStatus is GetAutoType.
-func (s *session) autoTypeStatus() AutoTypeStatus {
+func (s *session) autoTypeStatus(reason string) AutoTypeStatus {
 	st := AutoTypeStatus{Enabled: s.autoType.enabled, DefaultSequence: autotype.Default,
 		CountdownSeconds: int(autoTypeCountdown / time.Second)}
-	st.Reason = s.app.autoTypeUnavailable()
+	st.Reason = reason
 	st.Available = st.Reason == ""
 	return st
 }
 
-// autoTypeUnavailable is "" when the platform offers typing, else the reason.
+// autoTypeUnavailable is "" when the platform offers typing, else the reason. The first call may ask the desktop over
+// D-Bus: it runs without a.mu.
 func (a *App) autoTypeUnavailable() string {
 	if a.cfg.AutoType == nil {
 		return "unsupported"
@@ -291,11 +292,11 @@ func (s *session) autoTypeSteps(itemID string) ([]autotype.Step, error) {
 }
 
 // beginAutoType checks the preconditions of a run (TY-9, TY-12) and marks it running; a.mu is held.
-func (a *App) beginAutoType(s *session, itemID string) (context.Context, error) {
+func (a *App) beginAutoType(s *session, itemID, unavailable string) (context.Context, error) {
 	if !s.autoType.enabled {
 		return nil, CodeUnavailable
 	}
-	if a.autoTypeUnavailable() != "" {
+	if unavailable != "" {
 		return nil, CodeUnavailable
 	}
 	if a.typing.running {
@@ -319,7 +320,8 @@ func (a *App) beginAutoType(s *session, itemID string) (context.Context, error) 
 // the values again (a fresh TOTP code), hiding the window, the countdown and the run. A refusal is an error and
 // types nothing; a run that started returns its outcome.
 func (a *App) AutoType(itemID string) (AutoTypeResult, error) {
-	ctx, err := with(a, func(s *session) (context.Context, error) { return a.beginAutoType(s, itemID) })
+	reason := a.autoTypeUnavailable()
+	ctx, err := with(a, func(s *session) (context.Context, error) { return a.beginAutoType(s, itemID, reason) })
 	if err != nil {
 		return AutoTypeResult{}, err
 	}
@@ -416,7 +418,10 @@ func (a *App) CancelAutoType() {
 
 // GetAutoType returns the device's Auto-Type state.
 func (b *Bindings) GetAutoType() (AutoTypeStatus, error) {
-	return on(b, func(_ context.Context, s *session) (AutoTypeStatus, error) { return s.autoTypeStatus(), nil })
+	return run(b, func(context.Context) (AutoTypeStatus, error) {
+		reason := b.app.autoTypeUnavailable()
+		return with(b.app, func(s *session) (AutoTypeStatus, error) { return s.autoTypeStatus(reason), nil })
+	})
 }
 
 // SetAutoTypeEnabled switches Auto-Type on or off on this device (TY-1).

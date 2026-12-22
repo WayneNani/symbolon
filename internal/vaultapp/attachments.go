@@ -31,13 +31,17 @@ const maxAttachment = 256 << 20
 func attachable(p *items.Plain) bool { return p.Type != items.TypeTOTP }
 
 // addAttachment asks for a file, encrypts and uploads it in chunks under the next revision's key and writes that
-// revision (AT-1, AT-6). Returns nil when the user cancelled.
-func (s *session) addAttachment(ctx context.Context, id string, dialogs Dialogs) (*AttachmentView, error) {
-	e, err := s.attachable(id)
+// revision (AT-1, AT-6). Returns nil when the user cancelled. The dialog runs without the app's mutex; after a lock
+// meanwhile its answer is discarded.
+func (a *App) addAttachment(ctx context.Context, id string) (*AttachmentView, error) {
+	seq, err := with(a, func(s *session) (uint64, error) {
+		_, err := s.attachable(id)
+		return a.lockSeq, err
+	})
 	if err != nil {
 		return nil, err
 	}
-	path, err := dialogs.OpenFile("Anhang hinzufügen")
+	path, err := a.cfg.Dialogs.OpenFile("Anhang hinzufügen")
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +53,16 @@ func (s *session) addAttachment(ctx context.Context, id string, dialogs Dialogs)
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	return s.attach(ctx, e, f, filepath.Base(path))
+	return online(a, ctx, func(ctx context.Context, s *session) (*AttachmentView, error) {
+		if a.lockSeq != seq {
+			return nil, CodeLocked
+		}
+		e, err := s.attachable(id) // again: the item may have changed while the dialog was open
+		if err != nil {
+			return nil, err
+		}
+		return s.attach(ctx, e, f, filepath.Base(path))
+	})
 }
 
 // attachable returns a live item that may take one more attachment.
@@ -125,37 +138,62 @@ func (s *session) attachment(id, attID string) (*entry, items.AttachmentRef, err
 	return nil, items.AttachmentRef{}, CodeNotFound
 }
 
-// saveAttachment asks where to save, downloads and verifies every chunk into a temporary file next to the target
-// and renames it only when all chunks verified (AT-10). Returns false when the user cancelled.
-func (s *session) saveAttachment(ctx context.Context, id, attID string, dialogs Dialogs) (bool, error) {
-	e, ref, err := s.attachment(id, attID)
+// savedRef is an attachment of a verified revision (the accepted one or an older one, HI-9).
+type savedRef struct {
+	vault logs.ID
+	rev   *items.Revision
+	ref   items.AttachmentRef
+}
+
+// saveAttachment asks where to save the attachment that find names, downloads and verifies every chunk into a
+// temporary file next to the target and renames it only when all chunks verified (AT-10). Returns false when the user
+// cancelled. The dialog runs without the app's mutex, and nothing but the file name waits with it: the keys stay with
+// the session, find looks the attachment up again afterwards. After a lock meanwhile nothing is written.
+func (a *App) saveAttachment(ctx context.Context, find func(ctx context.Context, s *session) (savedRef, error)) (bool,
+	error) {
+	type asked struct {
+		name string
+		seq  uint64
+	}
+	q, err := online(a, ctx, func(ctx context.Context, s *session) (asked, error) {
+		r, err := find(ctx, s)
+		return asked{name: filepath.Base(r.ref.Name), seq: a.lockSeq}, err
+	})
 	if err != nil {
 		return false, err
 	}
-	return s.saveRef(ctx, e.vault, e.rev, ref, dialogs)
-}
-
-// saveRef saves an attachment of a verified revision (the accepted one or an older one, HI-9).
-func (s *session) saveRef(ctx context.Context, vault logs.ID, rev *items.Revision, ref items.AttachmentRef,
-	dialogs Dialogs) (bool, error) {
-	path, err := dialogs.SaveFile("Anhang speichern", filepath.Base(ref.Name))
+	path, err := a.cfg.Dialogs.SaveFile("Anhang speichern", q.name)
 	if err != nil {
 		return false, err
 	}
 	if path == "" {
 		return false, nil
 	}
+	return online(a, ctx, func(ctx context.Context, s *session) (bool, error) {
+		if a.lockSeq != q.seq {
+			return false, CodeLocked
+		}
+		r, err := find(ctx, s)
+		if err != nil {
+			return false, err
+		}
+		return true, s.saveRef(ctx, r, path)
+	})
+}
+
+// saveRef downloads an attachment to path. A lock ends the download and removes the temporary file.
+func (s *session) saveRef(ctx context.Context, r savedRef, path string) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".symbolon-download-*")
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	derr := s.download(ctx, vault, rev, ref, tmp)
+	derr := s.download(ctx, r.vault, r.rev, r.ref, tmp)
 	cerr := tmp.Close()
-	if err := errors.Join(derr, cerr); err != nil {
-		return false, err
+	if err := errors.Join(derr, cerr, ctx.Err()); err != nil {
+		return err
 	}
-	return true, os.Rename(tmp.Name(), path)
+	return os.Rename(tmp.Name(), path)
 }
 
 // download writes an attachment of a verified revision into w, verifying every chunk (AT-10).

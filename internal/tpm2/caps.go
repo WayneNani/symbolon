@@ -17,8 +17,9 @@ const (
 	ptLockoutIntv    = 0x210
 	ptLockoutRecov   = 0x211
 
-	permOwnerAuthSet = 1 << 0
-	permInLockout    = 1 << 9
+	permOwnerAuthSet   = 1 << 0
+	permLockoutAuthSet = 1 << 2
+	permInLockout      = 1 << 9
 
 	// maxProperties bounds the list of one GetCapability response.
 	maxProperties = 64
@@ -31,8 +32,9 @@ type Properties struct {
 	// Manufacturer is TPM_PT_MANUFACTURER as printable ASCII without padding, such as "IFX", "STM", "NTC", "INTC",
 	// "AMD", "MSFT", or "IBM" for the reference implementation that swtpm runs.
 	Manufacturer string
-	// OwnerAuthSet and InLockout are flags of TPM_PT_PERMANENT.
-	OwnerAuthSet, InLockout bool
+	// OwnerAuthSet, LockoutAuthSet and InLockout are flags of TPM_PT_PERMANENT. Without LockoutAuthSet everyone who
+	// can send commands to the TPM may reset the count of authorization failures.
+	OwnerAuthSet, LockoutAuthSet, InLockout bool
 	// LockoutCounter is the number of authorization failures the TPM currently counts, MaxAuthFail the number at
 	// which it locks out, LockoutInterval the seconds after which one failure is forgotten (0: the TPM has no
 	// dictionary-attack protection), LockoutRecovery the seconds of a lockout of the lockout hierarchy.
@@ -58,6 +60,7 @@ func ReadProperties(t Transport) (*Properties, error) {
 	return &Properties{
 		Manufacturer:    vendor(m),
 		OwnerAuthSet:    perm&permOwnerAuthSet != 0,
+		LockoutAuthSet:  perm&permLockoutAuthSet != 0,
 		InLockout:       perm&permInLockout != 0,
 		LockoutCounter:  vars[ptLockoutCounter],
 		MaxAuthFail:     vars[ptMaxAuthFail],

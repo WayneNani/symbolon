@@ -143,7 +143,9 @@ nichts Neues (RV-7).
 - **CLI:** Mit `--key-store secret-service` wie die Desktop-App (Schlüsselbund, Nachfrage bei jedem Befehl). Ohne diese
   Angabe **schwächer**: Der Schlüssel hängt an einer Datei mit Rechten 0600, ohne Nutzerbestätigung. Wer die Dateien
   des Nutzers lesen kann, kann den Tresor öffnen. Beide melden sich als `storage: software`, und Organisationen können
-  mit `device_storage=hardware` solche Geräte ausschließen.
+  mit `device_storage=hardware` solche Geräte ausschließen. Mit `--key-store tpm2` versiegelt das TPM den Schlüssel
+  unter einer PIN; wie gut das gegen einen Dieb hilft, hängt von der Lockout-Autorisierung und der Länge der PIN ab
+  ([cli.md](cli.md)).
 - **Was du tust:** Das Gerät von einem anderen entfernen (`symbolon devices rm`, in der App unter „Geräte“). Das rotiert
   die Schlüssel und sperrt das Gerät beim Server.
 
@@ -272,7 +274,10 @@ Code gelöst:
 - **Angriffsmatrix unvollständig:** Die sechs 1Password-Angriffe aus der Langfassung des ETH-Papers fehlen noch (OI-6).
 - **Plattformen:** Umgesetzt sind Linux (CLI, Desktop-App, Browser-Erweiterung) und Android. macOS, Windows und iOS
   fehlen; die PRF-Verfügbarkeit ist nicht auf allen Plattformen bestätigt (OI-7).
-- **CLI ohne Hardware-Schlüsselspeicher:** Datei oder Schlüsselbund (07 KS-12), kein TPM (OI-72), siehe Abschnitt 6.
+- **TPM nur in der CLI:** Mit `--key-store tpm2` versiegelt das TPM den Geräteschlüssel unter einer PIN; Vorgabe ist
+  weiter die Datei, und die Desktop-App hat den Speicher noch nicht (OI-72). Unter Linux ist die Lockout-Autorisierung
+  des TPM meist leer: Wer den Rechner stiehlt, kann dann unbegrenzt PINs probieren, und nur eine lange PIN schützt
+  (OI-321, [docs/cli.md](cli.md)).
 - **Offene Punkte mit Sicherheitsbezug** (Auswahl aus [spec/open-issues.md](../spec/open-issues.md)): OI-39
   (Dienstverweigerung über Kopplungs-Slots), OI-186 (Verknüpfbarkeit über den Icon-Dienst), OI-210 (Plattformgeheimnis
   von `symbolon-eso` liegt neben dem Maschinenschlüssel), OI-222 (SSH-Zertifikate des Brokers nicht widerrufbar),

@@ -22,7 +22,7 @@ func TestSwtpmRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Manufacturer != "IBM" || p.OwnerAuthSet || p.InLockout || p.LockoutInterval == 0 || p.MaxAuthFail == 0 {
+	if p.Manufacturer != "IBM" || p.OwnerAuthSet || p.LockoutAuthSet || p.InLockout || p.LockoutInterval == 0 || p.MaxAuthFail == 0 {
 		t.Fatalf("properties %+v", p)
 	}
 	data := bytes.Repeat([]byte{7}, 32)

@@ -43,11 +43,12 @@ weitermachen, sondern nachsehen.
 
 - `tpm2` (Linux mit TPM 2.0): Das TPM versiegelt das Geheimnis unter einer **PIN** (mindestens 6 Zeichen, beim
   Einrichten zweimal). Jeder Befehl, der das Gerät öffnet, fragt nach der PIN. Das TPM zählt falsche PINs und sperrt
-  nach einigen Fehlversuchen (Wörterbuchangriff-Schutz); die Meldung nennt die verbleibenden Versuche. Die Datei
+  nach einigen Fehlversuchen (Wörterbuchangriff-Schutz); die Meldung nennt die verbleibenden Versuche. Gegen einen Dieb
+  des Rechners hilft das nur mit gesetzter Lockout-Autorisierung, sonst schützt allein eine lange PIN. Die Datei
   `tpm-<id>` im Datenverzeichnis öffnet sich nur mit diesem TPM; ein Backup allein reicht nicht mehr. Details unten.
 
-`file` und `secret-service` melden sich als `storage: software` an, `tpm2` als `storage: hardware` (außer auf einem
-Software-TPM wie swtpm, 07 KS-22); `symbolon status` zeigt den Speicher. Ein bestehendes Gerät wechselt den Speicher
+`file` und `secret-service` melden sich als `storage: software` an, `tpm2` als `storage: hardware`, wenn das TPM
+PIN-Raten wirklich begrenzt (Lockout-Autorisierung gesetzt, kein Software-TPM wie swtpm, 07 KS-22); `symbolon status` zeigt den Speicher. Ein bestehendes Gerät wechselt den Speicher
 nicht: dafür neu koppeln. Für wertvolle Secrets gilt das Gate G1
 (`docs/umsetzungsplan.md`). Der KEK wird wie in 02 §7 mit der Autoritäts-ID als Salz abgeleitet; der gesicherte
 Gerätezustand (Status, Beitrittsweg, Recovery-Markierung, misstraute Autoritäten) liegt im Geräte-Datensatz nur
@@ -69,9 +70,42 @@ einen anderen Speicher aus.
 
 **Was die Gruppe `tss` erlaubt.** Jedes Programm des Benutzers darf dann Befehle an das TPM schicken. Die PIN und das
 Geheimnis bekommt es dadurch nicht, aber es kann Fehlversuche verbrauchen (auch die anderer TPM-Nutzer, etwa einer
-LUKS-Platte mit TPM und PIN) und, solange die Lockout-Autorisierung des TPM leer ist, das TPM löschen. Wer das nicht
+LUKS-Platte mit TPM und PIN) und, solange die Lockout-Autorisierung des TPM leer ist, den Zähler der Fehlversuche
+zurücksetzen und das TPM löschen. Wer das nicht
 will, setzt eine Lockout-Autorisierung (z. B. `tpm2_changeauth -c lockout`, Passwort sicher aufbewahren) oder
 nimmt `secret-service` bzw. einen Security-Key in der Desktop-App.
+
+**Wie lang muss die PIN sein?** Unter Linux ist die Lockout-Autorisierung des TPM normalerweise **leer**. Dann kann
+jeder, der den Rechner in der Hand hat, ein anderes System starten, den Zähler der Fehlversuche immer wieder
+zurücksetzen und weiterraten. Die CLI warnt davor beim Einrichten, erinnert bei jedem Entsperren in einer Zeile daran
+und meldet das Gerät als `software` an. Dasselbe gilt, wenn das TPM mehr als 100 000 Versuche im Jahr zulässt. Was
+hilft, am besten beides:
+
+- **Lange PIN:** mindestens 12 zufällige Buchstaben und Ziffern oder 5 zufällige Wörter. Buchstaben sind erlaubt.
+- **Lockout-Autorisierung setzen, bevor das Gerät eingerichtet wird:** `tpm2_changeauth -c lockout`, das Passwort
+  sicher aufbewahren. Für ein bestehendes Gerät wirkt das auch, seine Anmeldung als `software` bleibt aber (02 DV-4).
+
+Wird der Rechner gestohlen, das Gerät sofort von einem anderen aus entfernen (`symbolon devices rm`).
+
+Zur Größenordnung, gerechnet, nicht an einem echten TPM gemessen. Annahmen: Ein TPM prüft etwa 5 PINs pro Sekunde
+(je nach Modell mehr oder weniger); ein Argon2id-Lauf dauert 0,3 s auf 4 Kernen eines Desktop-Prozessors (gemessen).
+Die Zeiten gelten für alle Möglichkeiten, im Mittel reicht die Hälfte.
+
+| PIN | Möglichkeiten | Raten am TPM, Zähler rücksetzbar | Raten ohne TPM (Geheimnisse des TPM ausgelesen), ein Rechner |
+|---|---|---|---|
+| 6 Ziffern | 10^6 | etwa 2,3 Tage | etwa 3,5 Tage, mit gemieteter Rechenleistung Stunden oder weniger |
+| 8 Ziffern | 10^8 | etwa 8 Monate | etwa 1 Jahr, mit gemieteter Rechenleistung Tage |
+| 12 zufällige Kleinbuchstaben und Ziffern | 5 · 10^18 | aussichtslos | aussichtslos |
+
+Eine selbst ausgedachte PIN (Datum, Muster) fällt viel schneller. Mit gesetzter Lockout-Autorisierung und einem
+üblichen Intervall von 10 Minuten bleiben dem Dieb am TPM rund 50 000 Versuche im Jahr.
+
+**Argon2id.** Die CLI rechnet die PIN vor dem TPM durch Argon2id (256 MiB, etwa 0,3 s je Befehl) und verdeckt das
+Geheimnis zusätzlich mit einem Wert daraus. Das ist eine zweite Schicht für den Fall, dass jemand die Geheimnisse des
+TPM selbst ausliest: Er muss dann trotzdem die PIN raten. Das Raten **am** TPM bremst es nicht, weil sich die Werte
+vorab berechnen lassen; eine 6-stellige PIN bleibt schwach. Dateien älterer Versionen (`v: 1`) stellt die CLI beim
+nächsten erfolgreichen Entsperren um, mit derselben PIN. Alte Kopien in Backups oder Snapshots bleiben auf dem alten
+Stand; wer sie nicht löschen kann, koppelt ein neues Gerät und entfernt das alte.
 
 **Voraussetzungen.** Die CLI legt den Speicherschlüssel jedes Mal neu im Owner-Bereich an (nichts bleibt im TPM) und
 braucht dafür ein **leeres Owner-Passwort** (der Normalfall unter Linux); mit Owner-Passwort bricht sie ab. Ein TPM
@@ -85,7 +119,8 @@ nicht abgedeckt. Es gibt **keine PCR-Bindung**: Firmware- und Kernel-Updates spe
 **Falsche PIN, Sperre.** Jede falsche PIN zählt im TPM. Ist die Grenze erreicht, verweigert das TPM jeden Versuch,
 bis es einen Fehlversuch pro Lockout-Intervall vergessen hat (oft Minuten bis Stunden; `tpm2_getcap properties-variable`
 zeigt `TPM2_PT_LOCKOUT_COUNTER`, `TPM2_PT_MAX_AUTH_FAIL` und `TPM2_PT_LOCKOUT_INTERVAL`). Sofort zurücksetzen kann nur,
-wer die Lockout-Autorisierung hat: `tpm2_dictionarylockout --clear-lockout` (mit `-p`, falls gesetzt).
+wer die Lockout-Autorisierung hat: `tpm2_dictionarylockout --clear-lockout` (mit `-p`, falls gesetzt). Ist sie leer,
+kann das jeder, der das TPM ansprechen darf.
 
 **TPM gelöscht oder Rechner getauscht.** Nach „TPM löschen“ im Firmware-Setup, `tpm2_clear` oder einem neuen
 Mainboard ist das Geheimnis verloren („the TPM was cleared“). Dann das Gerät mit dem Wiederherstellungsblatt in ein

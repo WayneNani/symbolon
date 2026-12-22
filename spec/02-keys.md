@@ -206,11 +206,11 @@ no key material.
 - DV-1: the device generates `seed = random(160)`, builds its bundle and stores
   `Wrap(KEK_dev, "authority", {authority}, seed)` locally (review LOW "device key": the signing and KEM private keys
   are random; "hardware-bound" applies to `KEK_dev`).
-- DV-2: `storage = "hardware"` when `KEK_dev` comes from Secure Enclave, StrongBox/Keystore with user authentication,
-  a TPM (07 KS-22), or FIDO2 security keys that hold the platform secret alone (07 KS-14) and each passed the checks of 07
-  KS-14c (user verification enforced for `hmac-secret`, attestation checked locally); `"software"` when it comes
-  from an OS keyring protected only by the login session, a file, or a security key that did not pass those checks.
-  The UI shows software devices as weaker; an org policy MAY forbid them (phase 3).
+- DV-2: `storage = "hardware"` when `KEK_dev` comes from Secure Enclave, StrongBox/Keystore with user authentication, a
+  TPM that limits PIN guesses (07 KS-21, KS-22), or FIDO2 security keys that hold the platform secret alone (07 KS-14)
+  and each passed the checks of 07 KS-14c (user verification enforced for `hmac-secret`, attestation checked locally);
+  `"software"` when it comes from an OS keyring protected only by the login session, a file, or a security key that did
+  not pass those checks. The UI shows software devices as weaker; an org policy MAY forbid them (phase 3).
 - DV-3: unlocking requires user presence (biometrics, device PIN or OS login) at the key store. On the desktop
   app with security keys, an unlock after an idle lock within a login session may take a touch of the key alone
   (07 KS-16): a presence check that holds until the system's own screen lock, which ends it.

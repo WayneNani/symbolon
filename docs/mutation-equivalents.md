@@ -575,14 +575,15 @@ key, which would otherwise panic on the slice.
 | ctap.go:148 `CTAPDecrypt` (formerly :139) | #943 ROR `len(ct) < aesBlock` → `<=` | with exactly 16 bytes (only the IV) the next check rejects the empty ciphertext with the same `ErrMalformed` |
 | ctap.go:174 `ctapAESKey` (formerly :164) | #971 ERR `return nil, ErrKeySize` → `return nil, nil` | the nil key then fails AES-256-CBC's size check with the same `ErrKeySize`; removing the guard is killed (slice panic) |
 
-### core/crypto, authValue of the TPM2 key store (07 KS-19, OI-72; `-diff main`, ids of 2026-12-21)
+### core/crypto, PIN of the TPM2 key store (07 KS-19, OI-72; ids of 2026-12-22)
 
-8 of 9 mutants of the changed lines killed (88.9 %). The session cryptography of TPM 2.0 is go-tpm's since
-2026-12-21 (docs/entscheidungen.md); core/crypto keeps only `TPMAuthValue`.
+The two survivors of `tpm.go`. The session cryptography of TPM 2.0 is go-tpm's since 2026-12-21
+(docs/entscheidungen.md); core/crypto keeps the derivations from the PIN.
 
 | Location | Id / operator | Why equivalent |
 |---|---|---|
-| tpm.go:16 `TPMAuthValue` | #3167 SBR `defer k.Wipe()` | wiping the HKDF output after its hex encoding has no observable effect |
+| tpm.go:36 `tpmAuth` | #3342 SBR `defer k.Wipe()` | wiping the HKDF output after its hex encoding has no observable effect |
+| tpm.go:59 `DeriveTPMPIN` | #3347 SBR `defer k.Wipe()` | wiping the Argon2id output after the two derivations has no observable effect |
 
 ### core/tuf (AP 2.10; lines and ids of 2026-11-26)
 

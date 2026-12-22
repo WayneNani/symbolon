@@ -26,7 +26,14 @@ const (
 	// CodeNoPairingWindow: no device of the account opened "add device", so the server refused this device's pairing
 	// request (05 PR-11; StartPairing).
 	CodeNoPairingWindow = "no-pairing-window"
-	CodeUnknown         = "unknown"
+	// CodeStateMissing: the client state of this device is gone (07 CS-23): Unlock changes nothing until a copy is
+	// restored or the user chose StartNewState.
+	CodeStateMissing = "state-missing"
+	// CodeStateChanged: another process changed the client state (07 CS-4a); nothing was done, and the call works again.
+	CodeStateChanged = "state-changed"
+	// CodeStorageFull: the storage quota of the vault or the account at the server is used up.
+	CodeStorageFull = "storage-full"
+	CodeUnknown     = "unknown"
 )
 
 // Lock states.

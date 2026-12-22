@@ -2,8 +2,11 @@ package vaultapp
 
 import (
 	"context"
+	"errors"
 	stdsync "sync"
 	"time"
+
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // Locking without waiting (07 KS-5a). App.mu serialises the operations, and many of them ask the server while they
@@ -120,7 +123,8 @@ func (g *lockGate) waitServed() {
 func (a *App) interruptible(ctx context.Context) (context.Context, func()) { return a.gate.join(ctx) }
 
 // online runs fn on the unlocked session under the mutex with a context that a lock cancels. When a lock came
-// meanwhile the result is dropped, also a complete one: nothing leaves the app after the lock was asked for.
+// meanwhile the result is dropped, also a complete one: nothing leaves the app after the lock was asked for. When
+// another process changed the client state, the app opens it again, for the next call.
 func online[T any](a *App, ctx context.Context, fn func(ctx context.Context, s *session) (T, error)) (T, error) {
 	defer a.tellLock() // fn may have locked the app itself (rotatePublish)
 	a.mu.Lock()
@@ -133,6 +137,10 @@ func online[T any](a *App, ctx context.Context, fn func(ctx context.Context, s *
 		return zero, err
 	}
 	v, err := fn(c, s)
+	if errors.Is(err, sync.ErrStateChanged) && a.s == s {
+		a.status.problem = a.reopenLocked(c) // the operation failed all the same; the user repeats it on the new state
+		a.agentSyncedLocked(a.status.problem)
+	}
 	if c.Err() != nil && ctx.Err() == nil {
 		return zero, CodeLocked
 	}

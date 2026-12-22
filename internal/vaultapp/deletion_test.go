@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -54,6 +56,20 @@ func TestDeleteAccount(t *testing.T) {
 	wantCode(t, err, CodeLocked)
 	_, err = x.b.DeleteAccount(handle)
 	wantCode(t, err, CodeLocked)
+}
+
+// TestDeleteAccountTooEarly (AD-1): a device added less than 7 days ago gets the time from which it may delete the
+// account; nothing is deleted.
+func TestDeleteAccountTooEarly(t *testing.T) {
+	w, x := paired(t)
+	from := w.clock.Now().Add(5 * 24 * time.Hour)
+	w.net.deletionErr = &client.DeletionWaitError{From: from}
+	res, err := x.b.DeleteAccount(handle)
+	must(t, err)
+	if res.Deleted || res.Blockers == nil || res.AllowedFrom == nil || *res.AllowedFrom != iso(from) ||
+		w.srv.Deleted(w.phone.acct()) || x.app.LockState() != Unlocked {
+		t.Fatalf("result %+v", res)
+	}
 }
 
 // TestDeleteAccountBlocked (AD-4): while the account is the only admin of a vault with other members, the server

@@ -2,6 +2,7 @@
 AcceptContactResolution(string, string) (error)
 AcceptKeyChange(string, string) (error)
 AcceptSubmission(string, int, *string) (string, error)
+AcceptVaultOwner(string, string) (error)
 AddAttachment(string) (*AttachmentView, error)
 AnswerAgentRequest(string, string, string) (error)
 AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
@@ -31,6 +32,7 @@ CreateItem(string, ItemDraft) (string, error)
 CreateRequestLink(RequestLinkDraft) (CreatedLink, error)
 CreateShareLink(string, ShareLinkDraft) (CreatedLink, error)
 DeclineKeyAuthority(string) (error)
+DeclineVault(string) (error)
 DeleteAccount(string) (DeletionResult, error)
 DenyBrowserPairing(string) (error)
 DiscardRecoveryCodes() (error)
@@ -71,6 +73,7 @@ GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
 GetTransparency() (TransparencyView, error)
 GetVersionAttachments(string, uint64) ([]AttachmentView, error)
+GetWaitingVaults(string) (WaitingVaults, error)
 IdPLogin(string) (IdPLoginResult, error)
 ImportCommit() (ImportResult, error)
 ImportPreview(ImportRequest) (ImportPreview, error)
@@ -119,6 +122,7 @@ SetWitnesses([]string, int) (error)
 StartAccount(AccountRequest) (RecoverySheet, error)
 StartConfirmation() (PairingCode, error)
 StartKeyPairing() (PairingCode, error)
+StartNewState() (error)
 StartPairing(PairingRequest) (PairingCode, error)
 StartRecovery(RecoveryRequest) (RecoveryCheck, error)
 SyncNow() (SyncStatus, error)
@@ -154,7 +158,7 @@ ContactView {accountId: string, name: string, pin: string, verified: *string, sa
 CopyResult {clearsAfterSeconds: number}
 CreatedLink {id: string, expiresAt: string, clearsAfterSeconds: number}
 DeletionBlocker {kind: string, name: string, members: number}
-DeletionResult {deleted: bool, blockers: []DeletionBlocker, localRemoved: bool}
+DeletionResult {deleted: bool, blockers: []DeletionBlocker, allowedFrom: *string, localRemoved: bool}
 DeviceView {id: string, name: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
 DiffEntry {id: string, path: string, fieldKind: *string, label: *string, kind: string, secret: bool, old: *string, new: *string}
 DiffValues {old: *string, new: *string}
@@ -185,7 +189,7 @@ OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, 
 OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number}
 OrgPolicyView {threshold: number, admins: number, settings: PolicySettings, supported: bool, unknownKeys: []string}
 OrgSummary {id: string, name: string, myRole: string}
-Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool}
+Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool}
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
@@ -230,7 +234,9 @@ TransparencyAlarm {kind: string, at: *string, size: number, other: number, accou
 TransparencyView {on: bool, size: number, witnessed: number, threshold: number, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
 VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
-VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
+VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool, ownerAccepted: bool}
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}
 WaitingEntryView {seq: number, type: string, account: string}
+WaitingVault {id: string, kind: string, ownerId: string, ownerName: string, safetyNumber: string, role: string, inUse: bool, name: string, problem: *string}
+WaitingVaults {vaults: []WaitingVault, next: *string}
 WitnessView {kid: string, size: number, at: *string, stale: bool}

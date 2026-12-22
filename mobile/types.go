@@ -47,6 +47,8 @@ type Vault struct {
 	Section   string // "personal", "secrets", "family" or "team"
 	ItemCount int
 	Writable  bool
+	// OwnerAccepted is false for a vault in use whose owner the user never accepted (05 SH-11, WaitingVaults).
+	OwnerAccepted bool
 }
 
 // VaultList is a list of vaults.
@@ -69,16 +71,21 @@ type Overview struct {
 	// open break-glass request stands.
 	Alerts int
 	Alarm  bool
+	// Waiting counts the vaults that wait for the acceptance of their owner (App.WaitingVaults); MoreWaiting: there
+	// are more.
+	Waiting     int
+	MoreWaiting bool
 }
 
 func overview(o vaultapp.Overview) *Overview {
 	vs := make([]Vault, 0, len(o.Vaults))
 	for _, v := range o.Vaults {
 		vs = append(vs, Vault{ID: v.ID, Name: v.Name, Section: v.Section, ItemCount: v.ItemCount,
-			Writable: v.Writable})
+			Writable: v.Writable, OwnerAccepted: v.OwnerAccepted})
 	}
 	return &Overview{AllCount: o.AllCount, FavoriteCount: o.FavoriteCount, TrashCount: o.TrashCount,
-		SecurityAttention: o.SecurityAttention, Vaults: &VaultList{v: vs}, Alerts: o.Alerts, Alarm: o.Alarm}
+		SecurityAttention: o.SecurityAttention, Vaults: &VaultList{v: vs}, Alerts: o.Alerts, Alarm: o.Alarm,
+		Waiting: o.Waiting, MoreWaiting: o.MoreWaiting}
 }
 
 // StringList is a list of strings.

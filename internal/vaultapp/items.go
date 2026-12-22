@@ -116,7 +116,7 @@ func (s *session) touchRecent(k key) {
 
 // overview counts vaults, favourites, live items, trash and problems.
 func (s *session) overview() Overview {
-	o := Overview{Vaults: []VaultSummary{}}
+	o := Overview{Vaults: []VaultSummary{}, Waiting: s.waiting, MoreWaiting: s.moreWaiting}
 	counts := map[logs.ID]int{}
 	for _, e := range s.entries {
 		if inTrash(e) {
@@ -131,7 +131,8 @@ func (s *session) overview() Overview {
 	}
 	for i, v := range s.vaults {
 		o.Vaults = append(o.Vaults, VaultSummary{ID: v.id.String(), Name: v.name, Section: v.section,
-			Color: accentColors[i%len(accentColors)], ItemCount: counts[v.id], Writable: v.writable})
+			Color: accentColors[i%len(accentColors)], ItemCount: counts[v.id], Writable: v.writable,
+			OwnerAccepted: !s.foreign(v)})
 	}
 	o.SecurityAttention = s.healthReport().Count(func(f *health.Finding) bool { return f.Problem() })
 	alerts := s.alertList()

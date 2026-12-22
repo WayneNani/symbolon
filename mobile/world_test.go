@@ -191,7 +191,11 @@ func (linkless) RequestInbox(context.Context, logs.ID) ([]byte, []client.Request
 	return nil, nil, errDown
 }
 func (linkless) DeleteRequestSubmission(context.Context, logs.ID, uint32) error { return errDown }
-func (linkless) RevokeAuthority(context.Context, logs.ID) error                 { return errDown }
+func (linkless) RevokeCredential(context.Context, []byte) error                 { return errDown }
+func (linkless) ListAuthorities(context.Context) (sync.Registrations, error) {
+	return sync.Registrations{}, client.ErrUnimplemented
+}
+func (linkless) RevokeAuthority(context.Context, logs.ID) error { return errDown }
 func (linkless) DeleteAccount(context.Context, string) ([]client.DeletionBlocker, error) {
 	return nil, errDown
 }

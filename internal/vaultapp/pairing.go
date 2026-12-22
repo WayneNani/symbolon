@@ -235,7 +235,7 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 			return err
 		}
 	}
-	s, err := a.newSession(rec, k, sk, d, conn, "")
+	s, err := a.newSession(rec, k, sk, d, conn, "", sync.StoredNew)
 	if err != nil {
 		return err
 	}

@@ -133,7 +133,9 @@ type App struct {
 	// setupRefused: the last resume of a stored setup with keys was refused by the server (keysetup.go); only then
 	// may CancelSetup delete it.
 	setupRefused bool
-	idpPending   *idpPending // the IdP login of a mobile app that waits for its redirect (mobile.go)
+	// newState: the user chose to replace the missing client state at the next unlock (stored.go).
+	newState   bool
+	idpPending *idpPending // the IdP login of a mobile app that waits for its redirect (mobile.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.
 	breachMu stdsync.Mutex
@@ -354,6 +356,11 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 		return nil, err
 	}
 	sk, st, err := a.state(k, rec)
+	stored := sync.StoredRequired
+	if a.newState && errors.Is(err, sync.ErrStateMissing) { // the user's choice (stored.go)
+		st, stored, err = &sync.ClientState{}, sync.StoredNew, nil
+		saved.Status = account.StatusUnconfirmed
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -373,9 +380,15 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	if err != nil {
 		return nil, err
 	}
-	s, err := a.newSession(rec, k, sk, d, conn, "")
+	s, err := a.newSession(rec, k, sk, d, conn, "", stored)
 	if err != nil {
 		return nil, err
+	}
+	if stored == sync.StoredNew { // the record before the state: an unlock that ends in between finds it still missing
+		if err := errors.Join(s.save(), s.eng.Persist()); err != nil {
+			return nil, err
+		}
+		a.newState = false
 	}
 	s.reanchor = applied
 	return s, s.layer().SettleJournal(ctx, j, applied)
@@ -400,10 +413,11 @@ func (a *App) options(ps crypto.Secret, name string) account.Options {
 // newSession opens the engine of a restored, paired, created or recovered device online: the engine records the
 // server's answers and keeps the offline copy beside the client state (devicelayer.OfflineCopy, 07 CS-18), flushed
 // after every sync and at the lock. rp is the RP ID a new client state pins ("" when the state exists or a pairing
-// handover brings it, 07 RI-7).
-func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, rp string) (*session, error) {
+// handover brings it, 07 RI-7); stored says what the engine expects of the stored state (07 CS-23).
+func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, rp string,
+	stored sync.StoredState) (*session, error) {
 	c := devicelayer.NewOfflineCopy(a.syncStore(), sk, d.Authority())
-	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()), conn, rp)
+	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()), conn, rp, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -414,17 +428,19 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 // sessionOver opens the engine of a device over a transport and store; tt reaches the transparency log (spec/20), nil
 // in a local session (the engine then reports the persisted view and scans nothing).
 func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, t sync.Transport,
-	store sync.Store, tt sync.TransparencyTransport, rp string) (*session, error) {
+	store sync.Store, tt sync.TransparencyTransport, rp string, stored sync.StoredState) (*session, error) {
 	saved := d.Saved()
 	g := &devicelayer.RelayGuard{Transport: t}
 	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/")})
+		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/"), Stored: stored,
+		AskOwners: true})
 	if err != nil {
 		return nil, err
 	}
 	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
-		shown: map[logs.ID]map[logs.ID][]byte{}, released: map[logs.ID]logs.LogRef{}}
+		shown: map[logs.ID]map[logs.ID][]byte{}, released: map[logs.ID]logs.LogRef{},
+		offered: map[logs.ID]logs.AccountRef{}}
 	if err := s.loadFavorites(); err != nil {
 		return nil, err
 	}
@@ -456,8 +472,13 @@ func (a *App) syncLocked(ctx context.Context) {
 	if err == nil {
 		err = s.reanchorPending(ctx)
 	}
+	if errors.Is(err, sync.ErrStateChanged) { // 07 CS-4a: the new session has synced
+		if err = a.reopenLocked(ctx); err == nil {
+			failed = a.status.failed
+		}
+	}
 	if err == nil {
-		err = s.completeRecovery(ctx)
+		err = a.s.completeRecovery(ctx)
 	}
 	if a.s != nil {
 		a.s.flush() // the lock after a broken-off recovery flushed already

@@ -7,6 +7,9 @@ const CodeLocked = "locked"
 const CodeNoPairingWindow = "no-pairing-window"
 const CodeNotFound = "not-found"
 const CodeQuota = "quota"
+const CodeStateChanged = "state-changed"
+const CodeStateMissing = "state-missing"
+const CodeStorageFull = "storage-full"
 const CodeUnavailable = "unavailable"
 const CodeUnknown = "unknown"
 const CodeUnlockFailed = "unlock-failed"
@@ -23,6 +26,7 @@ func (*AgentRuleList).Get(int) (*AgentRule)
 func (*AgentRuleList).Len() (int)
 func (*AlertList).Get(int) (*Alert)
 func (*AlertList).Len() (int)
+func (*App).AcceptVaultOwner(string, string) (error)
 func (*App).AddAttachment(string, int, string) (*Attachment, error)
 func (*App).AgentRequests() (*AgentRequestList, error)
 func (*App).Alerts() (*AlertList, error)
@@ -31,7 +35,9 @@ func (*App).AutofillCandidates(string, string) (*CandidateList, error)
 func (*App).AutofillLogin(string, string, string) (*Login, error)
 func (*App).AutofillSave(string, string, string, string, string, string) (string, error)
 func (*App).AutofillUpdate(string, string, string, string) (error)
+func (*App).AwaitConfirmation() (error)
 func (*App).AwaitPairing() (error)
+func (*App).CancelConfirmation() (error)
 func (*App).CancelIdPLogin() (error)
 func (*App).CancelPairing() (error)
 func (*App).CopyField(string, string) (int, error)
@@ -40,6 +46,7 @@ func (*App).CreateItem(string, *ItemDraft) (string, error)
 func (*App).CreateShareLink(string, *ShareLinkDraft) (*CreatedLink, error)
 func (*App).DecideAgent(string, string, bool) (error)
 func (*App).DeclinePairing() (error)
+func (*App).DeclineVault(string) (error)
 func (*App).Diff(string, int64, int64) (*DiffList, error)
 func (*App).ExpectPairing() (error)
 func (*App).FinishIdPLogin(string) (*IdPLoginResult, error)
@@ -75,7 +82,9 @@ func (*App).SetWitnesses(string, int) (error)
 func (*App).Settings() (*Settings, error)
 func (*App).Setup() (*Setup, error)
 func (*App).ShareLinks() (*ShareLinkList, error)
+func (*App).StartConfirmation() (string, error)
 func (*App).StartIdPLogin(string, string) (string, error)
+func (*App).StartNewState() (error)
 func (*App).StartPairing(string, string, string) (string, error)
 func (*App).SyncNow() (*SyncStatus, error)
 func (*App).SyncStatus() (*SyncStatus, error)
@@ -84,6 +93,7 @@ func (*App).Transparency() (*Transparency, error)
 func (*App).Unlock() (error)
 func (*App).UnregisterPush() (error)
 func (*App).UpdateItem(string, *ItemDraft) (error)
+func (*App).WaitingVaults(string) (*WaitingVaultList, error)
 func (*AttachmentList).Get(int) (*Attachment)
 func (*AttachmentList).Len() (int)
 func (*CandidateList).Get(int) (*Candidate)
@@ -121,6 +131,8 @@ func (*VaultList).Get(int) (*Vault)
 func (*VaultList).Len() (int)
 func (*VersionList).Get(int) (*Version)
 func (*VersionList).Len() (int)
+func (*WaitingVaultList).Get(int) (*WaitingVault)
+func (*WaitingVaultList).Len() (int)
 func (*WitnessList).Get(int) (*Witness)
 func (*WitnessList).Len() (int)
 func NewItemDraft(string, string, string) (*ItemDraft)
@@ -167,7 +179,7 @@ type ItemDraft struct {}
 type ItemList struct {}
 type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
 type Login struct {Username string; Password string}
-type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool}
+type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool; Waiting int; MoreWaiting bool}
 type PairingRequest struct {AuthorityID string; Name string; Storage string}
 type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
 type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
@@ -182,9 +194,11 @@ type TotpCode struct {Code string; Period int64; ValidUntil int64}
 type Transparency struct {On bool; Size int64; Witnessed int64; Threshold int; Witnesses *WitnessList; Stale int; Alarm string; AlarmAccount string; AlarmSize int64; AlarmOther int64; Conflicts int; AllConflicts int; OwnStale bool; Own string; Problem string}
 type TrashList struct {}
 type TrashedItem struct {ID string; VaultID string; Type string; Title string; TrashedAt string; PurgeAt string; Writable bool}
-type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
+type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool; OwnerAccepted bool}
 type VaultList struct {}
 type Version struct {Rev int64; By string; Change string; ChangedPaths *StringList; Current bool}
 type VersionList struct {}
+type WaitingVault struct {ID string; Kind string; OwnerID string; OwnerName string; SafetyNumber string; Role string; InUse bool; Name string; Problem string}
+type WaitingVaultList struct {Next string}
 type Witness struct {Kid string; Size int64; At string; Stale bool}
 type WitnessList struct {}

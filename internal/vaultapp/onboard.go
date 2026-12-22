@@ -284,7 +284,11 @@ func (a *App) newDevice(o *onboarding, d *account.Device, conn Conn) (*session, 
 			return nil, err
 		}
 	}
-	return a.newSession(rec, k, sk, d, conn, o.rp)
+	s, err := a.newSession(rec, k, sk, d, conn, o.rp, sync.StoredNew)
+	if err != nil {
+		return nil, err
+	}
+	return s, s.eng.Persist() // before the device record (07 CS-23)
 }
 
 // adopt makes s the unlocked session of the app after an onboarding: the platform secret moves to the session.

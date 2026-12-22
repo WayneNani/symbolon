@@ -23,8 +23,10 @@ import (
 //
 //   - Conditions are derived from the validated state on every call and end only with their cause: a transparency
 //     alarm (20 TL-7), unacknowledged conflicts, stale witnesses and an unwitnessed own leaf (TL-9), devices whose
-//     gossip is not seen (07 XC-4), open access and break-glass requests (15 BG-6) and failed access follow-ups. No
-//     call hides them. The transparency alarm and the conflicts are resolved only by the user's acknowledgement of
+//     gossip is not seen (07 XC-4), open access and break-glass requests (15 BG-6), failed access follow-ups, sign-ins
+//     at the server that the account log does not list (05 RV-8, registrations.go) and emergency requests (12 EA-22,
+//     emergency.go). No call hides them; the user may end such a sign-in (decision "end") and veto an emergency request
+//     (decision "veto"), which ends the cause. The transparency alarm and the conflicts are resolved only by the user's acknowledgement of
 //     TL-7 (decision "accept"), which drops the view and scans again: an alarm the new scan finds stays.
 //   - Events are resolved by the user's explicit acknowledgement (decision "acknowledge"): changes of the account log
 //     signed by another authority (AL-11: authorities added or removed, rotations, credentials, the minimum version,
@@ -85,16 +87,19 @@ type SecurityAlert struct {
 	Name string `json:"name"`
 	// Vault is the vault of an access alert, null otherwise.
 	Vault *string `json:"vault"`
-	// Detail is the alarm kind, the number of conflicts, the reason of a request or the error code; "" otherwise.
+	// Detail is the alarm kind, the number of conflicts or of further requests, the reason of a request, the kind of a
+	// sign-in ("device", "passkey", "recovery", "emergency", "credential"), "unverified" for an emergency request that
+	// does not verify, the owner's name for a request to a trustee, or the error code; "" otherwise.
 	Detail string `json:"detail"`
 	// Changes are the account-log entries of an account change, in log order; empty otherwise.
 	Changes []AccountChange `json:"changes"`
 	// At is when it happened or was first seen, null when unknown.
 	At *string `json:"at"`
-	// Until is the end of a released access or the earliest release of a break-glass request, null otherwise.
+	// Until is the end of a released access or the earliest release of a break-glass or emergency request, null
+	// otherwise.
 	Until *string `json:"until"`
-	// Decision is the decision that resolves the alert ("accept" or "acknowledge"); null for a condition that ends
-	// only with its cause.
+	// Decision is the decision that resolves the alert ("accept", "acknowledge", "end" or "veto"); null for a condition
+	// that ends only with its cause.
 	Decision *string `json:"decision"`
 }
 
@@ -140,6 +145,9 @@ type alertState struct {
 	tlogErr error
 	// settle holds, per vault of the last sync, why a removal is not complete (devicelayer.SettleVault).
 	settle []settleFailure
+	// registrations and emergency are the outcomes of the last comparisons (registrations.go, emergency.go).
+	registrations registrationState
+	emergency     emergencyState
 	// scanned: the tree was scanned in this session (the own verdict of the transparency view needs a scan).
 	scanned bool
 }
@@ -352,6 +360,8 @@ func (s *session) alertList() []SecurityAlert {
 		out = append(out, SecurityAlert{ID: e.id(), Kind: e.Kind, Severity: severity, Name: s.accountName(e.Account),
 			Vault: s.vaultName(e.Vault), At: unixISO(e.At), Until: unixISO(e.Until), Decision: ptr(decisionAcknowledge)})
 	}
+	out = append(out, s.emergencyAlerts()...)
+	out = append(out, s.registrationAlerts()...)
 	out = append(out, s.accessAlerts()...)
 	out = append(out, s.settleAlerts()...)
 	for _, id := range s.eng.Unseen() {
@@ -550,8 +560,13 @@ func (s *session) resolveAlert(ctx context.Context, id, decision string) error {
 		if *a.Decision != decision {
 			return CodeInvalid
 		}
-		if decision == decisionAccept {
+		switch decision {
+		case decisionAccept:
 			return s.acceptTransparency(ctx)
+		case decisionEnd:
+			return s.endRegistration(ctx, id)
+		case decisionVeto:
+			return s.veto(ctx)
 		}
 		return s.acknowledge(id)
 	}

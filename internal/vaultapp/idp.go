@@ -188,7 +188,9 @@ func (a *App) finishIdP(ctx context.Context, run *idpRun, res *idpflow.Result) (
 	}
 	// The org's vaults, refused before the login, and their links at the server (IP-15).
 	a.syncLocked(ctx)
-	s.linkIdPVaults(ctx, run)
+	if a.s == s { // else the sync locked the app or opened the state again; the next login links them
+		s.linkIdPVaults(ctx, run)
+	}
 	until := iso(time.Unix(int64(a.now()+run.policy.MaxAge), 0)) //nolint:gosec // G115: clock seconds
 	return IdPLoginResult{ValidUntil: until, Enforced: enforced, SubjectChanged: changed}, nil
 }

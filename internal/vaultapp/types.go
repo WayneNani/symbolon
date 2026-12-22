@@ -66,6 +66,8 @@ type VaultSummary struct {
 	Color     string `json:"color"`
 	ItemCount int    `json:"itemCount"`
 	Writable  bool   `json:"writable"`
+	// OwnerAccepted is false for a shared vault that is in use although the user did not accept its owner (05 SH-11).
+	OwnerAccepted bool `json:"ownerAccepted"`
 }
 
 // Overview is getOverview.
@@ -75,10 +77,14 @@ type Overview struct {
 	FavoriteCount     int            `json:"favoriteCount"`
 	SecurityAttention int            `json:"securityAttention"`
 	TrashCount        int            `json:"trashCount"`
-	// Alerts counts the entries of the notification area; Alarm is true while a transparency alarm or an open
-	// break-glass request stands.
+	// Alerts counts the entries of the notification area; Alarm is true while one of them is an alarm (a transparency
+	// alarm, an open break-glass or emergency request).
 	Alerts int  `json:"alerts"`
 	Alarm  bool `json:"alarm"`
+	// Waiting counts the vaults that wait for the acceptance of their owner and are not used (05 SH-11), as the last
+	// sync found them; MoreWaiting is true when there may be more than counted.
+	Waiting     int  `json:"waiting"`
+	MoreWaiting bool `json:"moreWaiting"`
 }
 
 // ItemSummary is one row of listItems.

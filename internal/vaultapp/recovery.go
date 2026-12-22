@@ -130,6 +130,13 @@ func (s *session) publish(ctx context.Context, out *account.Output) error {
 // and re-anchors (05 §6, RB-4, RV-5, AN-2). An upload that broke off locks the app: the device state here is ahead
 // of the server, and the next unlock restores from the server and the journal (RB-4).
 func (s *session) rotatePublish(ctx context.Context, out *account.Output, removed ...logs.ID) error {
+	return s.rotatePublishThen(ctx, out, func() error { return nil }, removed...)
+}
+
+// rotatePublishThen is rotatePublish with further server calls after the revocation and before the re-anchoring (12
+// EA-23); their error is returned after the re-anchoring, which does not depend on them.
+func (s *session) rotatePublishThen(ctx context.Context, out *account.Output, then func() error,
+	removed ...logs.ID) error {
 	if err := s.layer().RotateUpload(ctx, out, removed...); err != nil {
 		if j, _ := devicelayer.LoadJournal(s.app.files()); j != nil {
 			s.app.lockLocked()
@@ -139,10 +146,11 @@ func (s *session) rotatePublish(ctx context.Context, out *account.Output, remove
 		return err
 	}
 	s.reanchor = true // until it succeeds, every sync tries again
+	after := then()
 	if _, err := s.refresh(ctx); err != nil {
 		return err
 	}
-	return s.reanchorPending(ctx)
+	return errors.Join(s.reanchorPending(ctx), after)
 }
 
 // NewRecoveryCodes creates an unsigned recovery-code set and returns its sheet; the codes leave Go only here, once

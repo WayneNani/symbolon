@@ -90,6 +90,7 @@ func (a *App) agentRequestsLocked(ctx context.Context, s *session) ([]AgentAppro
 		if a.s == nil {
 			return nil, CodeLocked // completing a recovery broke off and locked (RB-4)
 		}
+		s = a.s // the sync may have opened the state again (stored.go)
 	}
 	vs, err := s.eng.AgentRequests(ctx, s.conn, s.d, s.agentVaults())
 	if err != nil {

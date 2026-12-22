@@ -325,7 +325,7 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 	if err := a.files().Save(fileKeyChecks, sealKeyChecks(sk, rec.Authority, checks, marks)); err != nil {
 		return nil, err
 	}
-	s, err := a.newSession(rec, k, sk, d, conn, j.RPID)
+	s, err := a.newSession(rec, k, sk, d, conn, j.RPID, sync.StoredNew)
 	if err != nil {
 		return nil, err
 	}

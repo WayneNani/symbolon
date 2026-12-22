@@ -109,6 +109,13 @@ type session struct {
 	pairRequest *account.PairingRequest
 	// released holds, per org, the position of the waiting entries the last admin view showed (release.go).
 	released map[logs.ID]logs.LogRef
+	// pending are the shared vaults that wait for the acceptance of their owner, as the last sync found them; waiting
+	// counts those with a real offer, up to a page (moreWaiting: there may be more). offered are the owners that
+	// getWaitingVaults showed: only those are accepted (consent.go, 05 SH-11).
+	pending     []logs.ID
+	waiting     int
+	moreWaiting bool
+	offered     map[logs.ID]logs.AccountRef
 	// alerts is the notification area's state (alerts.go).
 	alerts alertState
 }
@@ -138,7 +145,9 @@ func (s *session) personal() logs.ID {
 // Online it also runs the account maintenance shared with the CLI (internal/devicelayer, OI-73): pending
 // revocations (RV-5), a pending rotation (AL-5), sharing follow-ups (SH-9), org pins from the records (PN-4), org
 // anchors and vault anchors an interrupted re-anchoring left (AN-2, RV-2a), the access follow-ups of a vault admin
-// (15 TG-6, BG-5, OI-151) and the transparency scan when it is due (20 TL-3b). A local session (07 CS-18) reads the
+// (15 TG-6, BG-5, OI-151) and the transparency scan when it is due (20 TL-3b), and it looks for sign-ins the account log
+// does not list (05 RV-8) and for emergency requests (12 EA-22). A vault whose owner the user did not accept is left out
+// and counted (05 SH-11). A local session (07 CS-18) reads the
 // offline copy and writes nothing: no maintenance, no gossip, no device record.
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	s.opened = map[items.Hash]*entry{}
@@ -199,6 +208,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		}
 		vaults = append(vaults, s.info(v.id, v.name, "secrets"))
 	}
+	var pending []logs.ID
 	shared, err := s.guard.ListVaults(ctx)
 	if err != nil {
 		return nil, err
@@ -210,7 +220,11 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if slices.Contains(failed, m.ID) {
 			continue // a secrets vault of the directory that failed above
 		}
-		ok, err := s.syncShared(ctx, m.ID)
+		ok, err := l.SyncShared(ctx, m.ID)
+		if waits(err) { // 05 SH-11: not used and not a failure; the app lists it apart (consent.go)
+			pending = append(pending, m.ID)
+			continue
+		}
 		if err != nil {
 			failed = append(failed, m.ID)
 			continue
@@ -226,6 +240,9 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		s.rebuild(vaults)
 		return failed, nil
 	}
+	s.countWaiting(ctx, l, pending)
+	s.checkRegistrations(ctx) // 05 RV-8
+	s.checkEmergency(ctx)     // 12 EA-20, EA-22
 	ids := make([]logs.ID, 0, len(vaults))
 	for _, v := range vaults[1:] { // the vaults the account may administer: not the personal vault
 		ids = append(ids, v.id)
@@ -254,24 +271,6 @@ func (s *session) syncVault(ctx context.Context, v logs.ID) error {
 	}
 	_, err := s.eng.SyncVault(ctx, v)
 	return err
-}
-
-// syncShared syncs a vault the server lists for the account; a vault whose log does not grant the account is
-// skipped (the server's list is a hint only).
-func (s *session) syncShared(ctx context.Context, v logs.ID) (bool, error) {
-	if _, err := s.eng.LoadVaultKeys(ctx, s.d, v); err != nil {
-		return false, err
-	}
-	vl := s.eng.VaultLog(v)
-	r, err := vl.RoleAt(s.d.Log().Account(), vl.Head())
-	if err != nil {
-		return false, nil
-	}
-	if r == logs.RoleNone {
-		return false, nil
-	}
-	_, err = s.eng.SyncVault(ctx, v)
-	return err == nil, err
 }
 
 // gossip runs the head cross-check between own devices (07 §7); only confirmed devices take part.

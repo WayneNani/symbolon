@@ -30,6 +30,9 @@ type DeletionResult struct {
 	Deleted bool `json:"deleted"`
 	// Blockers are the vaults and orgs the account must hand over first (AD-4); nothing was deleted.
 	Blockers []DeletionBlocker `json:"blockers"`
+	// AllowedFrom is the time from which this device may delete the account when it was added less than 7 days ago
+	// (AD-1), as the server names it; null otherwise. Nothing was deleted.
+	AllowedFrom *string `json:"allowedFrom"`
 	// LocalRemoved is false when the account is deleted but the local data could not be removed completely.
 	LocalRemoved bool `json:"localRemoved"`
 }
@@ -91,8 +94,8 @@ func (a *App) DeleteAccount(ctx context.Context, handle string) (DeletionResult,
 		LocalRemoved: errors.Join(err, a.deleteSecret(ctx, rec)) == nil}, nil
 }
 
-// notDeleted is the result of a deletion that the server refused: the vaults and orgs to hand over first (AD-4), or
-// the error.
+// notDeleted is the result of a deletion that the server refused: the vaults and orgs to hand over first (AD-4), the
+// time from which this device may delete the account (AD-1), or the error.
 func (s *session) notDeleted(blockers []client.DeletionBlocker, err error) (DeletionResult, error) {
 	res := DeletionResult{Blockers: []DeletionBlocker{}}
 	if errors.Is(err, client.ErrBlocked) {
@@ -105,6 +108,11 @@ func (s *session) notDeleted(blockers []client.DeletionBlocker, err error) (Dele
 			}
 			res.Blockers = append(res.Blockers, v)
 		}
+		return res, nil
+	}
+	var wait *client.DeletionWaitError
+	if errors.As(err, &wait) {
+		res.AllowedFrom = ptr(iso(wait.From))
 		return res, nil
 	}
 	return DeletionResult{}, err

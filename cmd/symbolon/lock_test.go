@@ -327,6 +327,43 @@ func TestNewState(t *testing.T) {
 	b.fail("", "y\n", "status", "--new-state")
 }
 
+// TestNewStateWithJournal (07 CS-23, UC-2): the journal of an interrupted rotation does not confirm a device that lost
+// its state. The device hands out the new account key, another confirmed device completes the personal vault and
+// confirms it.
+func TestNewStateWithJournal(t *testing.T) {
+	t.Parallel()
+	base := newWorld(t)
+	a := base.cli()
+	a.initAccount("alice")
+	b, c := pairWith(base, a, "alice"), pairWith(base, a, "alice")
+	a.must("pw\n", "item", "add", "--title", "x", "--password")
+	b.must("", "item", "list") // only heads seen before the rotation can be anchored after it (05 §6 step 5)
+	id := thisDevice(c)
+	w := stateAfter(t, base, openCost(t, faultCall, base, a),
+		func(w *world) result { return w.of(a).run("y\n", "devices", "rm", id) },
+		func(w *world) bool {
+			return strings.Contains(w.of(a).run("", "status").err, "an interrupted rotation is completed")
+		})
+	a, b = w.of(a), w.of(b)
+	noErr(t, os.Remove(filepath.Join(a.home, dirSync, sync.StateFile)))
+	first := a.run("y\n", "status", "--new-state")
+	if !strings.Contains(first.err, "waits for a confirmed device") {
+		t.Fatalf("%+v", first)
+	}
+	if out := b.must("", "item", "list"); !strings.Contains(out, "x") {
+		t.Fatal(out)
+	}
+	if out := a.must("", "status"); !strings.Contains(out, "unconfirmed") {
+		t.Fatal(out)
+	}
+	w.onSleep = func() bool {
+		b.must(lastCode(a.out.String(), "Confirmation code")+"\ny\n", "confirm", "--accept")
+		return false
+	}
+	a.must("", "confirm")
+	a.must("pw\n", "item", "add", "--title", "y", "--password")
+}
+
 // TestPlatformSecretMissing: a lost platform-secret is not replaced by a new one.
 func TestPlatformSecretMissing(t *testing.T) {
 	t.Parallel()

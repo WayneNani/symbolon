@@ -477,6 +477,69 @@ func TestJournal(t *testing.T) {
 	must(t, s.SettleJournal(w.ctx, nil, false))
 }
 
+// TestJournalUnconfirmed (07 CS-23, UC-2): a device that lost its client state after the journal was written stays
+// unconfirmed with the journal's state. It hands out the new AK, which no other device holds, and leaves the personal
+// vault's rotate to a confirmed device; once it is confirmed itself, its next sync completes it.
+func TestJournalUnconfirmed(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	saved := w.d.Saved()
+	saved.Status = account.StatusUnconfirmed
+	out, _ := w.removal()
+	must(t, s.WriteJournal(out))
+	must(t, w.eng.Publish(w.ctx, &account.Output{Account: out.Account}))
+	j, err := LoadJournal(w.files)
+	must(t, err)
+	l, err := FetchAccountLog(w.ctx, w.tr, w.d.Log().Account())
+	must(t, err)
+	open := func(sealed []byte) (*account.Saved, error) {
+		return account.DecodeSaved(bytes.TrimPrefix(sealed, []byte("sealed:")))
+	}
+	d, applied, err := RestoreWithJournal(l, saved, j, w.opts(), open)
+	must(t, err)
+	if !applied || d.AKEpoch() != 1 || d.Status() != account.StatusUnconfirmed {
+		t.Fatalf("applied %v, epoch %d, %s", applied, d.AKEpoch(), d.Status())
+	}
+	w.d, w.eng = d, w.open(d)
+	s = w.session()
+	must(t, s.SettleJournal(w.ctx, j, true))
+	if w.notices[1] != "the personal vault's part of the rotation waits for a confirmed device" {
+		t.Fatalf("notices %v", w.notices)
+	}
+	if j, _ := LoadJournal(w.files); j != nil {
+		t.Fatal("journal left")
+	}
+	envs, err := w.tr.GetEnvelopes(w.ctx, sync.WrapRecipient(account.BlobKeyring), 0)
+	must(t, err)
+	if len(envs) < 2 {
+		t.Fatalf("%d keyring wraps", len(envs))
+	}
+	_, err = w.eng.SyncAccount(w.ctx)
+	must(t, err)
+	s.Writable = func() error { return logs.ErrUnconfirmed }
+	if err := s.LoadKeyring(w.ctx); !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("personal vault: %v", err)
+	}
+	s.Writable = func() error { return nil }
+	s.Vaults = func() ([]Vault, error) { return nil, nil }
+	s.Orgs = func() ([]Org, error) { return nil, nil }
+	must(t, w.eng.LoadIdentity(w.ctx, d))
+	must(t, d.ConfirmByHistory(d.Log().Head()))
+	must(t, s.LoadKeyring(w.ctx))
+	if s.personalOwed(nil) {
+		t.Fatal("the rotate is still owed")
+	}
+
+	// Once the rotate is there, an unconfirmed device has nothing left that waits.
+	w.d, _, err = RestoreWithJournal(l, saved, j, w.opts(), open)
+	must(t, err)
+	w.eng, w.notices = w.open(w.d), nil
+	must(t, w.session().SettleJournal(w.ctx, j, true))
+	if len(w.notices) != 1 {
+		t.Fatalf("notices %v", w.notices)
+	}
+}
+
 // TestJournalKept (RB-4): a journal whose rotation the served account log does not show (a rollback, a lagging
 // replica) is kept for a later run, which would otherwise lose the new AK when the rotation reappears; only a served
 // log that holds another entry at a journalled position drops it.

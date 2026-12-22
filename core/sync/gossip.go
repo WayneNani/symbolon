@@ -263,13 +263,17 @@ func (e *Engine) reachAccount(ctx context.Context, w *ClientState, target LogRef
 // reachVaultLog brings a vault log up to a reported position. A vault log the server refuses to serve to the account
 // (refused: it is no longer a member, 05 §9) is not compared: the account cannot read the vault, so there is no
 // state to roll back; the reported position becomes the high-water mark if it is higher (a floor for a later sync,
-// FR-1; equal seqs with other hashes are ErrFork).
+// FR-1; equal seqs with other hashes are ErrFork). A vault that another device uses but whose owner is not accepted
+// here (05 SH-11) is not compared either; once it is accepted, the next gossip compares it.
 func (e *Engine) reachVaultLog(ctx context.Context, w *ClientState, target LogHWM) error {
 	v := e.vault(target.ID)
 	if target.HWM.Seq >= v.log.Len() {
 		err := e.syncVaultLog(ctx, w, target.ID, v)
 		if refused(err, vaultLog(target.ID)) {
 			return floor(&w.Logs.Vaults, target)
+		}
+		if errors.Is(err, ErrNotAccepted) {
+			return nil // not used here: it takes no room in the state (05 SH-11)
 		}
 		if err != nil {
 			return err
@@ -325,6 +329,9 @@ func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) 
 		err := e.keysFor(ctx, w, target.Vault)
 		if refused(err, vaultLog(target.Vault)) {
 			return nil // the vault cannot be read: no head to compare (see reachVaultLog)
+		}
+		if errors.Is(err, ErrNotAccepted) {
+			return nil // as in reachVaultLog
 		}
 		if errors.Is(err, ErrIdPLogin) {
 			return nil // no login yet (24 IP-17): no keys were loaded; the heads follow after the login (HO-1)

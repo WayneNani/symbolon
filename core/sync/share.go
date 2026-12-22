@@ -344,6 +344,9 @@ func (e *Engine) servedVault(ctx context.Context, w *ClientState, vault ID) (*lo
 	if err != nil {
 		return nil, err
 	}
+	if err := e.consent(w, vault, logs.NewVaultLog(vault, nil), served); err != nil {
+		return nil, err
+	}
 	if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
 		return nil, err
 	}

@@ -44,6 +44,7 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		if w.MinVersion > logs.Version {
 			return logs.ErrUnsupportedVersion
 		}
+		e.call.handed = true // the giver is the user's own confirmed device: the vaults it uses are known (05 SH-11)
 		// Org pins first: the vault logs of org-owned vaults validate only against them (PN-4, VL-7).
 		conflicts = mergeOrgs(w, h.Orgs)
 		marks := h.Logs

@@ -801,7 +801,8 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   and the vault's head is not compared. The head of an org vault whose org policy requires an IdP login that the receiver does not hold
   (24 IP-17: a paired device has none yet) is not compared either: the receiver loads none of its keys and accepts
   none of its heads (fail closed), its vault log is still validated up to the handed-over position (the log needs no
-  login, IP-18), and the heads follow at the first sync after its own login. Pairing does not fail on it; the same
+  login, IP-18), and the heads follow at the first sync after its own login. A handed-over vault is used whoever owns
+  it (05 SH-11): the giver is a confirmed device of the user that uses it. Pairing does not fail on it; the same
   holds for the gossip comparison (XC-2). Org logs are compared in the same way, after the org pins are merged
   (HO-3): a handed-over position is fetched and validated; for an org without a pin, a log the server refuses to serve
   and a log that waits for an anchor (03 AN-1) it becomes the high-water mark. The position of an org whose pin
@@ -872,7 +873,8 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   seen (§2 `gossip`) and compare: a higher HWM elsewhere means "fetch and validate up to it" (a log the server serves
   shorter is a rollback); the same position with a different hash is a fork alarm. This holds for the account log, org
   logs, vault logs and heads alike. Keys, orgs and vaults the server
-  refuses to serve to the account are handled as in HO-1.
+  refuses to serve to the account are handled as in HO-1. A vault whose owner is not accepted on this device (05 SH-11)
+  is not compared and leaves no mark; once its owner is accepted, the next gossip record compares it.
 - XC-3: gossip is a hint. It never makes a client accept state; it only triggers fetching and alarms. A removed
   authority cannot produce gossip under `AK_{e+1}`. Records that do not decode, that name an authority which is not
   an active device of the account (or the holder itself), that use another AK epoch than the reader's, whose counter

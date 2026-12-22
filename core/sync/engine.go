@@ -56,6 +56,9 @@ type Config struct {
 	RPID string
 	// Stored says what Open expects in Store.
 	Stored StoredState
+	// AskOwners keeps vaults of owners whom the user did not accept out of the engine (05 SH-11): their syncs are
+	// ErrNotAccepted until AcceptOwner. Without it the holder uses every vault that grants it a role.
+	AskOwners bool
 }
 
 // StoredState says what Open expects in the holder's store (07 CS-23).
@@ -109,6 +112,11 @@ type call struct {
 	adopted bool        // the account replica adopted a rotation (adopt)
 	drops   []LogDrop   // own abandoned entries dropped in this operation (FR-9)
 	scanned bool        // the transparency view was brought up to date (key gate, TL-8)
+	handed  bool        // merges a handover, which carries the giver's acceptances (SH-11)
+}
+
+func newCall(ctx context.Context, w *ClientState) *call {
+	return &call{ctx: ctx, w: w, fetched: map[ID]bool{}, orgs: map[ID]bool{}}
 }
 
 // Notice is an account-log change that clients show on every device (AL-11, G9): the entry's seq and type and the
@@ -297,7 +305,7 @@ func (e *Engine) SetStatus(status string) error {
 // the write counter increases by one per write).
 func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
 	w := e.st.clone()
-	e.call = &call{ctx: ctx, w: w, fetched: map[ID]bool{}, orgs: map[ID]bool{}}
+	e.call = newCall(ctx, w)
 	defer func() { e.call = nil }()
 	if err := fn(w); err != nil {
 		e.persistAlarm(err)
@@ -336,7 +344,8 @@ func (s *ClientState) clone() *ClientState {
 }
 
 // Sync syncs the account log, then every known vault: the personal vault and every vault with a high-water mark
-// (SY-4 order within each vault). It returns the account-log notices.
+// (SY-4 order within each vault), except those of an owner the user did not accept (05 SH-11). It returns the
+// account-log notices.
 func (e *Engine) Sync(ctx context.Context) ([]Notice, error) {
 	var notices []Notice
 	err := e.run(ctx, func(w *ClientState) error {
@@ -354,7 +363,9 @@ func (e *Engine) Sync(ctx context.Context) ([]Notice, error) {
 			ids = append(ids, h.ID)
 		}
 		for _, id := range ids {
-			if _, err := e.syncVault(ctx, w, id); err != nil {
+			if _, err := e.syncVault(ctx, w, id); errors.Is(err, ErrNotAccepted) {
+				continue // a mark of a vault the user gave up, or that only another device uses (SH-11)
+			} else if err != nil {
 				return err
 			}
 		}

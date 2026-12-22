@@ -754,6 +754,33 @@ held the member's TKs. Grants and rotations always use the member's current iden
   with managers unchanged (`Engine.SetGroup`, OL-3). CLI: `org role <org> <member> owner|admin|member`,
   `group set <org> <group> <member>… [--managers <member>,…]` (without `--managers` an existing group keeps its
   managers).
+- SH-11 (consent to a vault, OI-325): being granted a vault does not make a client use it. A device uses a vault only
+  if its owner is accepted: the own account, an account pinned `tofu` or `verified` (PN-1; `seen` does not count), or
+  a pinned org (PN-4). There is no second list: the acceptance is the pin of the owner and covers all of that owner's
+  vaults, now and later. The owner of a vault never changes (it is named in the genesis, VL-1).
+  - **Before the acceptance** the client reads only the served vault log, to learn the owner. It loads no key, accepts
+    no head and keeps nothing (`sync.ErrNotAccepted`; the state stays as it was, 07 CS-22). The vault is in no list,
+    search, autofill, export, health check, SSH agent, agent secret or notification of items, and other vaults
+    sync as always. The gossip of another own device about it is skipped (07 XC-2).
+  - **The question.** The client lists such vaults separately and says so where the user looks for vaults, not on
+    every run (any server could cause that). It shows the owner's account id and safety number and the own role, from
+    the validated log (`Engine.VaultOffer`), and no name from inside the vault. For the vault of an org that is not
+    pinned nothing can be validated: it is shown as a claim of the server, and the way in is an invitation (SH-3).
+    `Engine.AcceptOwner` pins the account only with the genesis that was shown (else `crypto.ErrKeyChanged`).
+  - **Declining** needs no record: the vault keeps waiting. The owner or the server can list any number of vaults, so
+    a client bounds how many it describes.
+  - **Vaults already in use.** A vault whose accepted head is in the client state (07 §2 `heads`) stays in use when a
+    client with this rule meets it for the first time, so that no family vault vanishes with an update. The client
+    marks it as owned by an account that was not accepted and offers both ways: accept the owner, or give the vault up
+    (`Engine.DeclineVault`: items, keys and log copy leave the state, the high-water mark stays). The pin is not
+    raised silently, because OL-4 counts it.
+  - **Other devices.** A pairing or confirmation handover carries the pins and the heads of the giver, so the new
+    device uses what the giver uses. An acceptance on one device does not reach a device that is already paired. After
+    a recovery without a handover the owners have to be accepted again.
+  - Only actions of the user raise a pin to `tofu`. The automatic release of a break-glass request (15 BG-5) does not
+    make the responder a contact.
+  - The rule changes no format. A client from before it uses every vault that grants the account a role; the rule
+    protects only the devices that apply it. Machines read only the vaults of their owner (§10) and are not affected.
 
 ## 9. Removal from a vault and epochs
 

@@ -101,6 +101,9 @@ func (e *Engine) advanceVaultLog(ctx context.Context, w *ClientState, id ID, v *
 	if err != nil {
 		return refusal{err: err, log: vaultLog(id)}
 	}
+	if err := e.consent(w, id, v.log, served); err != nil {
+		return err
+	}
 	cand := v.log
 	if short(v.log.Len(), hwm.HWM) {
 		cand, _ = logs.ReplayVault(id, resolver{e}, v.log.Entries()) // entries were validated before

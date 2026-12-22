@@ -788,6 +788,16 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **`org remove`** entfernt ein Mitglied aus der Organisation, aber nicht aus Tresoren (OL-5): dafür `unshare`.
 - **Geteilte Tresore** erscheinen bei `vault list` mit „(shared with me)“ und werden bei jedem Befehl synchronisiert.
   Ein geteilter Tresor, der die Prüfung nicht besteht, wird mit Meldung übersprungen.
+- **Tresore, die auf Zustimmung warten** (05 SH-11): Teilt ein Konto, das auf diesem Gerät kein Kontakt ist, einen
+  Tresor mit dir, benutzt die CLI ihn nicht: Er fehlt in Listen, Suche, Export, Gesundheitsprüfung und SSH-Agent.
+  `vault list` zeigt ihn getrennt mit Konto und Sicherheitsnummer, `status` nennt die Anzahl; den Namen, den der
+  Tresor sich selbst gibt, zeigt die CLI nicht. Frag die Person, ob der Tresor von ihr ist, und vergleiche die
+  Sicherheitsnummer. **`vault accept <tresor-id> --name <kontakt>`** fragt nach und nimmt das Konto als Kontakt an;
+  danach erscheinen alle Tresore, die es mit dir teilt. `contact add <handle>` bewirkt dasselbe. Wer nicht zustimmt,
+  muss nichts tun. Für den Tresor einer Organisation braucht es eine Einladung (`org join`).
+  Tresore, die schon vor dieser Regel benutzt wurden, bleiben und tragen den Hinweis `owner not accepted`:
+  annehmen mit `vault accept`, nicht mehr benutzen mit **`vault decline <tresor>`**. Die Zustimmung gilt für dieses
+  Gerät; ein neu gekoppeltes übernimmt sie. Nach einer Wiederherstellung ohne anderes Gerät ist sie neu zu geben.
 - **Kein Platz im lokalen Zustand** (07 CS-22): Der Zustand eines Geräts fasst höchstens 16 MiB, das reicht für rund
   100 000 Einträge mit je einigen Änderungen über alle Tresore. Passt ein weiterer großer Tresor nicht hinein, meldet
   das jeder Befehl; der Tresor ist auf diesem Gerät nicht nutzbar, alles andere läuft weiter. Endgültig

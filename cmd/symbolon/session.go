@@ -33,6 +33,7 @@ type device struct {
 	registrations []sync.RegistrationFinding
 	shared        []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
 	waiting       map[logs.ID]error       // own-directory vaults that wait for a release (03 AN-4), not synced by refresh
+	pending       []logs.ID               // vaults left out because their owner is not accepted (05 SH-11)
 	held          []logs.ID               // shared vaults that wait for a release, not synced by refresh (reanchorVaults)
 	guard         *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
 	scanned       bool                    // the transparency log was synced by this command (spec/20 TL-3b)
@@ -260,7 +261,8 @@ func (x *device) openEngine(stored sync.StoredState) error {
 	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
 	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid, Stored: stored})
+		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid, Stored: stored,
+		AskOwners: true})
 	if err != nil {
 		return err
 	}
@@ -377,20 +379,25 @@ func (x *device) resumeSharing(ctx context.Context) { x.layer().ResumeSharing(ct
 func (x *device) resumeOrgAnchors(ctx context.Context) { x.layer().ResumeOrgAnchors(ctx) }
 
 // refreshShared syncs the vaults shared with the account (05 §8). A vault that fails validation is reported and
-// skipped, so that one shared vault cannot stop the use of the others; its error is shown on every run.
+// skipped, so that one shared vault cannot stop the use of the others; its error is shown on every run. A vault whose
+// owner is not accepted (05 SH-11) is left out without a notice, which any server could cause: 'vault list' shows it.
 func (x *device) refreshShared(ctx context.Context) error {
 	ids, err := x.sharedVaults(ctx)
 	if err != nil {
 		return err
 	}
-	x.shared, x.held = nil, nil
+	x.shared, x.held, x.pending = nil, nil, nil
 	for _, v := range ids {
-		granted, err := x.syncShared(ctx, v)
+		granted, err := x.layer().SyncShared(ctx, v)
+		if waits(err) {
+			x.pending = append(x.pending, v)
+			continue
+		}
 		if errors.Is(err, logs.ErrAnchorPending) {
 			// As in the directory's vaults: the own anchor after a rotation (AN-2, also one that an interrupted run
 			// left out), or a vault that only waits for a release (03 AN-4).
 			if err = x.anchorVault(ctx, v); err == nil {
-				granted, err = x.syncShared(ctx, v)
+				granted, err = x.layer().SyncShared(ctx, v)
 			}
 		}
 		if errors.Is(err, devicelayer.ErrWaitsForRelease) {

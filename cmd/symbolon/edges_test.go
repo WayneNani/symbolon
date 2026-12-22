@@ -339,6 +339,7 @@ func TestVaultLookupEdges(t *testing.T) {
 	b.fail("no vault named", "", "item", "list", "--vault", "x")
 	c.must("", "vault", "create", "--shared", "home")
 	c.must("", "share", "home", "--with", "bob")
+	b.must("", "contact", "add", "carol") // so far bob only met her in the org (05 SH-11)
 	b.fail("names several vaults", "", "item", "list", "--vault", "home")
 
 	home := ""

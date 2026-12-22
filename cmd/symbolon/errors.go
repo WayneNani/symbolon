@@ -40,6 +40,8 @@ var hints = []struct {
 	{sync.ErrPeerLog, "the server does not deliver the account log of another account (deleted, or withheld); " +
 		"nothing it signed was accepted"},
 	{crypto.ErrKeyChanged, "SECURITY: a pinned account presents a different key"},
+	{sync.ErrNotAccepted, "the owner of this vault is not accepted on this device: 'symbolon vault list' shows the " +
+		"owner and the safety number, 'symbolon vault accept <vault id>' asks"},
 	{logs.ErrUnconfirmed, "this device is unconfirmed"},
 	{logs.ErrUnsupportedVersion, "update needed: the account's data uses a format version this client does not " +
 		"implement; nothing after it was used ('symbolon update check'). If this client is the newest release, the " +

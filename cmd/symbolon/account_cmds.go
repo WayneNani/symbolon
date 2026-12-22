@@ -844,6 +844,9 @@ func cmdStatus(ctx context.Context, e *env, args []string) error {
 	for _, hs := range st.Heads {
 		fmt.Fprintf(e.stdout, "Vault %s: head %d\n", x.vaultName(hs.Vault), hs.Seq)
 	}
+	if n := len(x.pending); n > 0 {
+		fmt.Fprintf(e.stdout, "Vaults waiting:      %d not used until you accept their owner (symbolon vault list)\n", n)
+	}
 	for _, n := range x.notices {
 		fmt.Fprintf(e.stdout, "Notice: account-log entry %d: %s by %s\n", n.Seq, n.Type, joinIDs(n.Signers))
 	}

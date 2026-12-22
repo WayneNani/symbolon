@@ -1038,24 +1038,6 @@ func (x *device) sharedVaults(ctx context.Context) ([]logs.ID, error) {
 	return out, nil
 }
 
-// syncShared loads the keys of a vault shared with the account and syncs it (SY-4). A vault whose log does not
-// grant the account is skipped (server hint only).
-func (x *device) syncShared(ctx context.Context, v logs.ID) (bool, error) {
-	if _, err := x.eng.LoadVaultKeys(ctx, x.d, v); err != nil {
-		return false, err
-	}
-	vl := x.eng.VaultLog(v)
-	r, err := vl.RoleAt(x.d.Log().Account(), vl.Head())
-	if err != nil {
-		return false, nil
-	}
-	if r == logs.RoleNone {
-		return false, nil
-	}
-	_, err = x.eng.SyncVault(ctx, v)
-	return err == nil, err
-}
-
 // vaultTitle returns the name a shared vault carries in its name record, if any.
 func (x *device) vaultTitle(v logs.ID) (string, bool) {
 	es, err := x.entries(v)

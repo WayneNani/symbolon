@@ -42,6 +42,16 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Prüfung vor dem Schreiben | **Hash des ganzen Inhalts** statt nur des Zählers | Zwei Prozesse vergeben vom selben Stand aus denselben nächsten Zählerwert | 07 CS-4a |
 | Fehlender Zustand | **Melden, nicht ersetzen**; neuer Zustand nur auf Wunsch und dann als unbestätigtes Gerät | Ein leerer Zustand nähme jeden älteren Stand des Servers an. Die Bestätigung holt die Marken zurück wie nach einer Wiederherstellung | 07 CS-23 |
 
+## 2026-12-22 (Zustimmung zu geteilten Tresoren, OI-325)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Tresor eines fremden Kontos | Wird erst benutzt, wenn der Nutzer **den Besitzer als Kontakt angenommen** hat oder der Organisation beigetreten ist; vorher steht er getrennt als „wartet“, mit Konto und Sicherheitsnummer | Der Server kann Konten anlegen und von ihnen aus teilen. Ohne Frage stünden fremde Zugangsdaten unter einem frei gewählten Namen zwischen den eigenen | 05 SH-11 |
+| Woran die Annahme hängt | Am **vorhandenen Pin** des Besitzers, keine zweite Liste; sie gilt für alle seine Tresore | Eine Entscheidung je Person ist verständlich und passt zu TOFU und Sicherheitsnummer; keine Änderung am Zustandsformat | 02 PN-1 |
+| Tresore, die schon benutzt werden | **Bleiben** und werden als „Besitzer nicht angenommen“ markiert; abwählen geht mit `vault decline` | Ein Familientresor darf nicht durch ein Update verschwinden. Still zu Kontakten macht das Update niemanden, weil Kontakte auch beim Teilen zählen (OL-4) | 05 SH-11 |
+| Hinweis bei jedem Befehl | **Nein**, nur in `vault list` und `status` | Jeder Server könnte ihn sonst nach Belieben auslösen | 05 SH-11 |
+| Break-Glass-Freigabe | Macht den Empfänger **nicht mehr zum Kontakt** | Sie läuft ohne Zutun des Nutzers; den Empfänger hat ein anderer Admin benannt | 15 BG-5 |
+
 ## 2026-12-22 (Maschinenfenster, OI-301)
 
 | Thema | Entscheidung | Begründung | Konzept |

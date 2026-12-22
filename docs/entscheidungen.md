@@ -2,6 +2,16 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-22 (Maschinenfenster, OI-301)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Maschinenfenster | **Wie das Kopplungsfenster** (spec/05 MA-7): `OpenMachineWindow` über die Sitzung (`account.write`, dasselbe Recht, mit dem das Gerät die Anfrage beantwortet und die Maschine registriert), 10 Minuten, höchstens 8 Anfragen, erneutes Öffnen setzt den Zähler zurück, eine beantwortete Anfrage schließt es. Eigene Tabelle `app.machine_windows`, getrennt vom Kopplungsfenster. `symbolon machine approve` und `agent register` öffnen es, wenn noch keine passende Anfrage wartet, geben den `machine init`-Befehl aus und warten bis zu 10 Minuten; die Reihenfolge dreht sich also um (erst approve, dann init) | Bisher konnte jeder mit der Konto-ID die 8 offenen Maschinenanfragen belegen und so jede neue Maschine blockieren; Grenzen je Adresse halten ein Botnetz nicht auf. Kein neues Kryptoverfahren, nur Zugriffsschutz am Server; Fingerabdruckvergleich (MA-1) bleibt das Sicherheitsargument | 8.2 |
+| Liste der Anfragen | `ListMachineRequests` liefert die **neuesten** 8 offenen, nicht abgelaufenen Anfragen (vorher die ältesten 8) | Sonst blieben nach einem neu geöffneten Fenster die 8 Anfragen der Bots aus dem alten Fenster sichtbar und die der eigenen Maschine verborgen | 8.2 |
+| Apps | Kein Maschinenablauf in Desktop- und Android-App, daher dort nichts zu ändern | Maschinen werden nur über die CLI angelegt | 8.2 |
+| Kompatibilität | Alte Admin-Clients öffnen kein Fenster und können gegen einen neuen Server keine neue Maschine mehr freigeben; neue Admin-Clients scheitern gegen einen alten Server (`OpenMachineWindow` fehlt), wenn noch keine Anfrage wartet. Vor 1.0 ohne Übergang, wie bei Migration 00030 | Nur der Eigentümer nutzt den Dienst; ein Übergang wäre neuer Code für kurze Zeit | 8.2 |
+| Restrisiko | **Akzeptiert:** Wer während eines offenen Fensters dauernd anfragt, kann dessen 8 Plätze verbrauchen; der Nutzer startet `machine approve` neu und nennt die eigene Maschine beim Namen | Nur Verfügbarkeit, kein Zugriff | 8.2 |
+
 ## 2026-12-21 (Android-Push: UnifiedPush-Connector, spec/17)
 
 | Thema | Entscheidung | Begründung | Konzept |

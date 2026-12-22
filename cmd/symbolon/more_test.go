@@ -96,7 +96,11 @@ func TestMachineFailures(t *testing.T) {
 	}
 	typed := func() string { return strings.ToLower(lastCode(m.out.String(), "Machine fingerprint")) + "\n" }
 
-	a.fail("no machine waits", "", "machine", "approve", "--vault", "prod")
+	// No machine waits: approve opens the machine window (05 MA-7), says what to run on the machine and waits.
+	if r := a.fail("timed out", "", "machine", "approve", "--vault", "prod"); !strings.Contains(r.out, "Machine window open") ||
+		!strings.Contains(r.out, "symbolon machine init --server "+origin+" --account alice --trust "+fp+" --name <name>") {
+		t.Fatalf("approve without a request: %q", r.out)
+	}
 	// Approved, but the machine cannot sign in: nothing is stored.
 	approveWith(typed)
 	w.dialErr = errInjected
@@ -111,7 +115,7 @@ func TestMachineFailures(t *testing.T) {
 	oreq, err := other.Request("web-01")
 	noErr(t, err)
 	w.mreqTamper = func([]byte) []byte { return []byte(oreq.Encode()) }
-	a.fail("no machine lonely waits", "", "machine", "approve", "--vault", "prod", "lonely")
+	a.fail("timed out", "", "machine", "approve", "--vault", "prod", "lonely")
 	w.mreqTamper = nil
 	// Two machines wait: the admin must name one.
 	owner, err := parseID(acct)
@@ -141,7 +145,7 @@ func TestMachineFailures(t *testing.T) {
 	if out := m.must("", "machine", "accept", "--name", "staging"); !strings.Contains(out, "0 secrets") {
 		t.Fatalf("accept staging: %s", out)
 	}
-	a.fail("no machine ffff0000", "", "machine", "approve", "--vault", "staging", "ffff0000")
+	a.fail("timed out", "", "machine", "approve", "--vault", "staging", "ffff0000")
 	// The server lists another bundle for the pinned machine: a key change, refused.
 	id, err := parseID(mid)
 	noErr(t, err)

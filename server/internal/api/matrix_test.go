@@ -308,6 +308,7 @@ func TestAccessMatrix(t *testing.T) {
 			t.Fatal(err)
 		}
 		machine = randBytes(16)
+		must(owner.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{})))
 		res := must(anon.machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{
 			AccountId: owner.account[:], MachineId: machine, Request: []byte("R")})))
 		return machine, res.Msg.GetPollToken()
@@ -317,8 +318,13 @@ func TestAccessMatrix(t *testing.T) {
 			if _, err := e.db.Admin.Exec(ctx, "delete from app.pairing_sessions where kind = 'machine'"); err != nil {
 				t.Fatal(err)
 			}
+			must(owner.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{})))
 			_, err := p.machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{AccountId: owner.account[:],
 				MachineId: randBytes(16), Request: []byte("R")}))
+			return err
+		}},
+		"OpenMachineWindow of the own account": {"symbolon.v1.MachineService.OpenMachineWindow", func(ctx context.Context, p *client) error {
+			_, err := p.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{}))
 			return err
 		}},
 		"ListMachineRequests of the own account": {"symbolon.v1.MachineService.ListMachineRequests", func(ctx context.Context, p *client) error {

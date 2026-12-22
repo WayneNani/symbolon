@@ -618,12 +618,13 @@ Eine Maschine hat ein eigenes Verzeichnis und eine eigene Identität. Sie liest 
 sich mit ihrem eigenen Schlüssel beim Server an (Maschinen-Sitzung, nur Lesen der freigegebenen Tresore).
 
 ```sh
-# 1. auf der Maschine: Fingerabdruck des Eigentümers steht in `symbolon status` auf dessen Gerät
-symbolon machine init --server https://vault.example.org --account alice --trust <fingerabdruck> --name web-01 --ttl 72h
-#    zeigt den Maschinen-Fingerabdruck und wartet bis zu 10 Minuten auf die Freigabe
-# 2. währenddessen auf einem Gerät des Eigentümers: Fingerabdruck der Maschine abtippen
+# 1. auf einem Gerät des Eigentümers: öffnet das Maschinenfenster (10 Minuten), gibt den init-Befehl mit Server,
+#    Konto und Konto-Fingerabdruck aus und wartet auf die Anfrage der Maschine
 symbolon machine approve --vault api-gateway-prod web-01
-#    gibt die Zeile für die Maschine aus, z. B. "symbolon machine accept --name api-gateway-prod --vault 1a2b3c4d"
+# 2. währenddessen auf der Maschine
+symbolon machine init --server https://vault.example.org --account alice --trust <fingerabdruck> --name web-01 --ttl 72h
+#    zeigt den Maschinen-Fingerabdruck; diesen am Gerät des Eigentümers abtippen. approve gibt danach die Zeile für
+#    die Maschine aus, z. B. "symbolon machine accept --name api-gateway-prod --vault 1a2b3c4d"
 # 3. wieder auf der Maschine
 symbolon machine accept --name api-gateway-prod --vault 1a2b3c4d
 symbolon run --env api-gateway-prod -- ./server
@@ -636,6 +637,12 @@ symbolon machine status
 - **Fingerabdruck:** Beim ersten `approve` tippt der Admin den Fingerabdruck ab (MK-2); das Gerät merkt ihn sich
   (Maschinen-Pin, wird beim Koppeln weitergegeben). Weitere Tresore für dieselbe Maschine: `machine approve --vault
   <tresor> <id-präfix>` ohne erneutes Abtippen; meldet der Server einen anderen Schlüssel, bricht das Gerät ab.
+- **Maschinenfenster (05 MA-7):** Der Server nimmt die Anfrage einer Maschine nur an, solange ein Gerät des Kontos
+  sein Maschinenfenster offen hält: `machine approve` (und `agent register`) öffnet es, wenn noch keine passende
+  Anfrage wartet, für 10 Minuten und höchstens 8 Anfragen; die beantwortete Anfrage schließt es. Ohne Fenster
+  bricht `machine init` mit dem Hinweis ab, zuerst `machine approve` zu starten. So kann niemand mit der Konto-ID die
+  Anfrageplätze belegen. Warten mehrere Maschinen (auch fremde Anfragen im offenen Fenster), nennt man die eigene
+  beim Namen oder ID-Präfix.
 - **Der Server ist nur Bote:** Anfrage und Antwort laufen über den Server, sind aber nicht vertrauenswürdig. Die
   Maschine prüft die Freigabe gegen das Tresor-Log, der Admin die Maschine über den Fingerabdruck. Den lokalen Namen
   des Tresors wählt die Maschine (`accept --name`); `--vault` ist der ID-Präfix, den `approve` ausgibt (ohne

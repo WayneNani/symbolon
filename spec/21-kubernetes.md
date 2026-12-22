@@ -70,7 +70,7 @@ the `symbolon-eso` namespace to the cluster administrators.
 
 ## 2. The machine in the cluster
 
-- KE-1 (identity): `symbolon-eso` is a machine of 05 §10 with every rule of MK-1…MK-4, MA-1…MA-6 and MS-1…MS-5. It is
+- KE-1 (identity): `symbolon-eso` is a machine of 05 §10 with every rule of MK-1…MK-4, MA-1…MA-7 and MS-1…MS-5. It is
   created with the CLI on an administrator's workstation (`symbolon machine init` with the owner's trust anchor and the
   cache TTL), approved by a human on a device of the owner with the fingerprint comparison (`symbolon machine
   approve`, MK-2, MA-1) and accepted under local vault names (`symbolon machine accept --name`). The CLI's data

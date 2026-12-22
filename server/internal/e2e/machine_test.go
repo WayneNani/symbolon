@@ -70,6 +70,11 @@ func TestMachineOverNetwork(t *testing.T) {
 	req, err := prep.Request("web-01")
 	ok(t, err)
 	anon := w.cl.Anonymous()
+	// The server takes it only while a device of the owner holds the machine window open (MA-7).
+	if _, err := anon.CreateMachineRequest(ctx, l.Account(), req.Machine, []byte(req.Encode())); !errors.Is(err, sync.ErrForbidden) {
+		t.Fatalf("machine request without a window: %v", err)
+	}
+	ok(t, sA.OpenMachineWindow(ctx))
 	poll, err := anon.CreateMachineRequest(ctx, l.Account(), req.Machine, []byte(req.Encode()))
 	ok(t, err)
 	if _, err := w.cl.SignInMachine(ctx, l.Account(), req.Machine, prep.Identity().Keys()); !errors.Is(err, client.ErrUnauthenticated) {

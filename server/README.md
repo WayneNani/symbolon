@@ -153,6 +153,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `challenge_keys` | MAC keys of the stateless sign-in challenges (spec/05 SV-2a): made by the server, a new one a day after the newest, removed after a day and 10 min | none (`challenge_keys()`) |
 | `used_challenges` | tags of accepted stateless challenges until they expire (≤ 10 min) | none (`use_challenge()`) |
 | `pairing_windows` | per account: the open pairing window (spec/05 PR-11), 10 min, closed by a completed pairing | none (`open_pairing_window()` for the own account with `account.write`; read by `create_pairing()`) |
+| `machine_windows` | per account: the open machine window (spec/05 MA-7), 10 min, closed by an answered machine request | none (`open_machine_window()` for the own account with `account.write`; read by `create_machine_request()`) |
 | `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; continuity trigger | own account log; other accounts' logs for co-members of a vault or org and for authors in the caller's vaults and orgs (`may_read_account()`), for former co-members and for the members of a vault the account has left only the prefix up to the end of the sharing or of that membership, the larger of the two (`former_peer_upto()`, spec/05 SH-2a, SH-2b); vault logs: read members, append admins; org logs: read members, append owners and admins |
 | `vaults`, `vault_members` | vault owner; server-side role (read/write/admin), a mirror the clients set from their grants and revokes | members read; creator becomes admin; changes only through `set_vault_member()` (vault admins; a new member must share an org with the admin; an admin remains) |
 | `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head record ≤ 64 KiB (spec/04 SY-5: signed head and changed triples); continuity trigger | read members, append write/admin |
@@ -228,8 +229,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | GetPushConfig | account.read |
 | TransparencyService (spec/20) | GetTreeHead, GetConsistencyProof, AddCosignature (witnesses of `SYMBOLON_WITNESSES` only) | public (no leaf, no tag, no entry hash) |
 | | GetTreeLeaves | account.read |
-| MachineService | CreateMachineRequest, TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
-| | ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
+| MachineService | CreateMachineRequest (only while the account's machine window is open, spec/05 MA-7), TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
+| | OpenMachineWindow, ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |
 | | ListMachines | account.read |
 | | GrantMachine, PutMachineEnvelope | vault.write |
 | | ListMachineGrants, GetMachineEnvelopes, GetOwnerLog, GetGrantedVaultLog, GetGrantedHeads, GetGrantedItemBlobs | machine.read (machine sessions only) |
@@ -287,6 +288,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | GetConfirmationRequest of the owner's confirmation | sign-in | allow | deny | absent | absent | absent | deny |
 | CompleteConfirmation of the owner's confirmation | sign-in | allow | deny | absent | absent | absent | deny |
 | TakeConfirmationResponse of the owner's confirmation | sign-in | allow | deny | absent | absent | absent | deny |
+| OpenMachineWindow of the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | CreateMachineRequest for the owner's account | allow | allow | allow | allow | allow | allow | allow |
 | ListMachineRequests of the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | CompleteMachineRequest of the owner's request | sign-in | allow | deny | absent | absent | absent | deny |
@@ -381,9 +383,9 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
   comparison (MA-1); machines check their grants against the vault log.
 - **Denial of service by design limits (OI-39, decided 2026-12-21):** sign-in begins store nothing (stateless MAC
   challenges, spec/05 SV-2a), and pairing requests are taken only while a device of the account holds the pairing
-  window open (PR-11, 8 per window, reopening starts afresh). Still exhaustible by anyone who knows the account id:
-  the 8 open machine requests (OI-301) and the 10 recovery fetches per hour; per-address limits mitigate (an IPv6
-  address counts with its whole /64).
+  window open (PR-11, 8 per window, reopening starts afresh), machine requests only while a device holds the
+  account's machine window open (MA-7, OI-301, the same limits). Still exhaustible by anyone who knows the account
+  id: the 10 recovery fetches per hour; per-address limits mitigate (an IPv6 address counts with its whole /64).
 - **Not yet built:** OpenTelemetry, server-sent events for new heads (SY-2), step-up for authority changes
   (account deletion and the retention of the access log exist since AP 2.9, spec/05 §15). Container image, Quadlet and systemd sandbox, squawk and the release
   pipeline: `docs/betrieb.md`.

@@ -274,7 +274,7 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintln(e.stdout, "Type this code on the device where 'symbolon pair --accept' is waiting.")
 	fmt.Fprintln(e.stdout, "Only type codes that your own device shows: whoever has the code can pair a device (PR-6).")
 	var resp account.PairingResponse
-	err = waitFor(ctx, e, rendezvousTimeout, func() (bool, error) {
+	err = waitFor(ctx, e, func() (bool, error) {
 		var err error
 		resp, err = sync.TakePairing(ctx, anon, n, poll)
 		if errors.Is(err, sync.ErrNotReady) {
@@ -392,7 +392,7 @@ func cmdConfirm(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Confirmation code: %s\n", s.Code())
 	fmt.Fprintln(e.stdout, "On another device of the account run 'symbolon confirm --accept' and type this code.")
-	err = waitFor(ctx, e, rendezvousTimeout, func() (bool, error) {
+	err = waitFor(ctx, e, func() (bool, error) {
 		_, err := x.eng.FinishConfirmation(ctx, s, poll)
 		if errors.Is(err, sync.ErrNotReady) {
 			return false, nil

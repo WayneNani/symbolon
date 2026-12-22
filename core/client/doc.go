@@ -20,8 +20,9 @@
 // Machines (spec/05 §10): a machine sends its request and takes the answer over the anonymous transport
 // (CreateMachineRequest, TakeMachineResponse), signs in with its own bundle (SignInMachine, SV-9) and reads through a
 // MachineSession only the owner's account log and the logs, heads, blobs and TK envelopes of its granted vaults;
-// every write fails locally with sync.ErrForbidden. The admin device registers, lists, grants and answers through
-// its Session (RegisterMachine, ListMachineRequests, GrantMachine, PutMachineEnvelope, CompleteMachineRequest,
+// every write fails locally with sync.ErrForbidden. The admin device opens the machine window (OpenMachineWindow,
+// MA-7: the server takes machine requests only while it is open), registers, lists, grants and answers through its
+// Session (RegisterMachine, ListMachineRequests, GrantMachine, PutMachineEnvelope, CompleteMachineRequest,
 // ListMachines, RevokeMachine).
 //
 // Uploading an add-authority entry to the account log also registers the authority with the server

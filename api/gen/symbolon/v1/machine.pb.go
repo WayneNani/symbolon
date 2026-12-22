@@ -24,6 +24,86 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type OpenMachineWindowRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenMachineWindowRequest) Reset() {
+	*x = OpenMachineWindowRequest{}
+	mi := &file_symbolon_v1_machine_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenMachineWindowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenMachineWindowRequest) ProtoMessage() {}
+
+func (x *OpenMachineWindowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_machine_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenMachineWindowRequest.ProtoReflect.Descriptor instead.
+func (*OpenMachineWindowRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{0}
+}
+
+type OpenMachineWindowResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenMachineWindowResponse) Reset() {
+	*x = OpenMachineWindowResponse{}
+	mi := &file_symbolon_v1_machine_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenMachineWindowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenMachineWindowResponse) ProtoMessage() {}
+
+func (x *OpenMachineWindowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_machine_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenMachineWindowResponse.ProtoReflect.Descriptor instead.
+func (*OpenMachineWindowResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *OpenMachineWindowResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
 type CreateMachineRequestRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	AccountId []byte                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
@@ -36,7 +116,7 @@ type CreateMachineRequestRequest struct {
 
 func (x *CreateMachineRequestRequest) Reset() {
 	*x = CreateMachineRequestRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[0]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -48,7 +128,7 @@ func (x *CreateMachineRequestRequest) String() string {
 func (*CreateMachineRequestRequest) ProtoMessage() {}
 
 func (x *CreateMachineRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[0]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61,7 +141,7 @@ func (x *CreateMachineRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMachineRequestRequest.ProtoReflect.Descriptor instead.
 func (*CreateMachineRequestRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{0}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *CreateMachineRequestRequest) GetAccountId() []byte {
@@ -95,7 +175,7 @@ type CreateMachineRequestResponse struct {
 
 func (x *CreateMachineRequestResponse) Reset() {
 	*x = CreateMachineRequestResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[1]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -107,7 +187,7 @@ func (x *CreateMachineRequestResponse) String() string {
 func (*CreateMachineRequestResponse) ProtoMessage() {}
 
 func (x *CreateMachineRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[1]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -120,7 +200,7 @@ func (x *CreateMachineRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMachineRequestResponse.ProtoReflect.Descriptor instead.
 func (*CreateMachineRequestResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{1}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CreateMachineRequestResponse) GetPollToken() []byte {
@@ -145,7 +225,7 @@ type ListMachineRequestsRequest struct {
 
 func (x *ListMachineRequestsRequest) Reset() {
 	*x = ListMachineRequestsRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[2]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -157,7 +237,7 @@ func (x *ListMachineRequestsRequest) String() string {
 func (*ListMachineRequestsRequest) ProtoMessage() {}
 
 func (x *ListMachineRequestsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[2]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -170,7 +250,7 @@ func (x *ListMachineRequestsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachineRequestsRequest.ProtoReflect.Descriptor instead.
 func (*ListMachineRequestsRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{2}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{4}
 }
 
 type MachineRequest struct {
@@ -183,7 +263,7 @@ type MachineRequest struct {
 
 func (x *MachineRequest) Reset() {
 	*x = MachineRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[3]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -195,7 +275,7 @@ func (x *MachineRequest) String() string {
 func (*MachineRequest) ProtoMessage() {}
 
 func (x *MachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[3]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -208,7 +288,7 @@ func (x *MachineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineRequest.ProtoReflect.Descriptor instead.
 func (*MachineRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{3}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *MachineRequest) GetMachineId() []byte {
@@ -227,7 +307,7 @@ func (x *MachineRequest) GetRequest() []byte {
 
 type ListMachineRequestsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// At most 8 (the limit of open requests per account).
+	// At most 8, newest first (a machine window takes at most 8, spec/05 MA-7).
 	Requests      []*MachineRequest `protobuf:"bytes,1,rep,name=requests,proto3" json:"requests,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -235,7 +315,7 @@ type ListMachineRequestsResponse struct {
 
 func (x *ListMachineRequestsResponse) Reset() {
 	*x = ListMachineRequestsResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[4]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -247,7 +327,7 @@ func (x *ListMachineRequestsResponse) String() string {
 func (*ListMachineRequestsResponse) ProtoMessage() {}
 
 func (x *ListMachineRequestsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[4]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -260,7 +340,7 @@ func (x *ListMachineRequestsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachineRequestsResponse.ProtoReflect.Descriptor instead.
 func (*ListMachineRequestsResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{4}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListMachineRequestsResponse) GetRequests() []*MachineRequest {
@@ -280,7 +360,7 @@ type CompleteMachineRequestRequest struct {
 
 func (x *CompleteMachineRequestRequest) Reset() {
 	*x = CompleteMachineRequestRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[5]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -292,7 +372,7 @@ func (x *CompleteMachineRequestRequest) String() string {
 func (*CompleteMachineRequestRequest) ProtoMessage() {}
 
 func (x *CompleteMachineRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[5]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -305,7 +385,7 @@ func (x *CompleteMachineRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteMachineRequestRequest.ProtoReflect.Descriptor instead.
 func (*CompleteMachineRequestRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{5}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CompleteMachineRequestRequest) GetMachineId() []byte {
@@ -330,7 +410,7 @@ type CompleteMachineRequestResponse struct {
 
 func (x *CompleteMachineRequestResponse) Reset() {
 	*x = CompleteMachineRequestResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[6]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -342,7 +422,7 @@ func (x *CompleteMachineRequestResponse) String() string {
 func (*CompleteMachineRequestResponse) ProtoMessage() {}
 
 func (x *CompleteMachineRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[6]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -355,7 +435,7 @@ func (x *CompleteMachineRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteMachineRequestResponse.ProtoReflect.Descriptor instead.
 func (*CompleteMachineRequestResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{6}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{8}
 }
 
 type TakeMachineResponseRequest struct {
@@ -368,7 +448,7 @@ type TakeMachineResponseRequest struct {
 
 func (x *TakeMachineResponseRequest) Reset() {
 	*x = TakeMachineResponseRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[7]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -380,7 +460,7 @@ func (x *TakeMachineResponseRequest) String() string {
 func (*TakeMachineResponseRequest) ProtoMessage() {}
 
 func (x *TakeMachineResponseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[7]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -393,7 +473,7 @@ func (x *TakeMachineResponseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeMachineResponseRequest.ProtoReflect.Descriptor instead.
 func (*TakeMachineResponseRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{7}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *TakeMachineResponseRequest) GetMachineId() []byte {
@@ -420,7 +500,7 @@ type TakeMachineResponseResponse struct {
 
 func (x *TakeMachineResponseResponse) Reset() {
 	*x = TakeMachineResponseResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[8]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -432,7 +512,7 @@ func (x *TakeMachineResponseResponse) String() string {
 func (*TakeMachineResponseResponse) ProtoMessage() {}
 
 func (x *TakeMachineResponseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[8]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -445,7 +525,7 @@ func (x *TakeMachineResponseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TakeMachineResponseResponse.ProtoReflect.Descriptor instead.
 func (*TakeMachineResponseResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{8}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TakeMachineResponseResponse) GetReady() bool {
@@ -472,7 +552,7 @@ type RegisterMachineRequest struct {
 
 func (x *RegisterMachineRequest) Reset() {
 	*x = RegisterMachineRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[9]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -484,7 +564,7 @@ func (x *RegisterMachineRequest) String() string {
 func (*RegisterMachineRequest) ProtoMessage() {}
 
 func (x *RegisterMachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[9]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -497,7 +577,7 @@ func (x *RegisterMachineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterMachineRequest.ProtoReflect.Descriptor instead.
 func (*RegisterMachineRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{9}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *RegisterMachineRequest) GetMachineId() []byte {
@@ -523,7 +603,7 @@ type RegisterMachineResponse struct {
 
 func (x *RegisterMachineResponse) Reset() {
 	*x = RegisterMachineResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[10]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -535,7 +615,7 @@ func (x *RegisterMachineResponse) String() string {
 func (*RegisterMachineResponse) ProtoMessage() {}
 
 func (x *RegisterMachineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[10]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -548,7 +628,7 @@ func (x *RegisterMachineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterMachineResponse.ProtoReflect.Descriptor instead.
 func (*RegisterMachineResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{10}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RegisterMachineResponse) GetKid() []byte {
@@ -570,7 +650,7 @@ type ListMachinesRequest struct {
 
 func (x *ListMachinesRequest) Reset() {
 	*x = ListMachinesRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[11]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -582,7 +662,7 @@ func (x *ListMachinesRequest) String() string {
 func (*ListMachinesRequest) ProtoMessage() {}
 
 func (x *ListMachinesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[11]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -595,7 +675,7 @@ func (x *ListMachinesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachinesRequest.ProtoReflect.Descriptor instead.
 func (*ListMachinesRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{11}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListMachinesRequest) GetAfterMachineId() []byte {
@@ -623,7 +703,7 @@ type Machine struct {
 
 func (x *Machine) Reset() {
 	*x = Machine{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[12]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -635,7 +715,7 @@ func (x *Machine) String() string {
 func (*Machine) ProtoMessage() {}
 
 func (x *Machine) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[12]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -648,7 +728,7 @@ func (x *Machine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Machine.ProtoReflect.Descriptor instead.
 func (*Machine) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{12}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Machine) GetMachineId() []byte {
@@ -682,7 +762,7 @@ type ListMachinesResponse struct {
 
 func (x *ListMachinesResponse) Reset() {
 	*x = ListMachinesResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[13]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -694,7 +774,7 @@ func (x *ListMachinesResponse) String() string {
 func (*ListMachinesResponse) ProtoMessage() {}
 
 func (x *ListMachinesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[13]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -707,7 +787,7 @@ func (x *ListMachinesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachinesResponse.ProtoReflect.Descriptor instead.
 func (*ListMachinesResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{13}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListMachinesResponse) GetMachines() []*Machine {
@@ -733,7 +813,7 @@ type RevokeMachineRequest struct {
 
 func (x *RevokeMachineRequest) Reset() {
 	*x = RevokeMachineRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[14]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -745,7 +825,7 @@ func (x *RevokeMachineRequest) String() string {
 func (*RevokeMachineRequest) ProtoMessage() {}
 
 func (x *RevokeMachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[14]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -758,7 +838,7 @@ func (x *RevokeMachineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeMachineRequest.ProtoReflect.Descriptor instead.
 func (*RevokeMachineRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{14}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RevokeMachineRequest) GetMachineId() []byte {
@@ -776,7 +856,7 @@ type RevokeMachineResponse struct {
 
 func (x *RevokeMachineResponse) Reset() {
 	*x = RevokeMachineResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[15]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -788,7 +868,7 @@ func (x *RevokeMachineResponse) String() string {
 func (*RevokeMachineResponse) ProtoMessage() {}
 
 func (x *RevokeMachineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[15]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -801,7 +881,7 @@ func (x *RevokeMachineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeMachineResponse.ProtoReflect.Descriptor instead.
 func (*RevokeMachineResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{15}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{17}
 }
 
 type GrantMachineRequest struct {
@@ -814,7 +894,7 @@ type GrantMachineRequest struct {
 
 func (x *GrantMachineRequest) Reset() {
 	*x = GrantMachineRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[16]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -826,7 +906,7 @@ func (x *GrantMachineRequest) String() string {
 func (*GrantMachineRequest) ProtoMessage() {}
 
 func (x *GrantMachineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[16]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -839,7 +919,7 @@ func (x *GrantMachineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantMachineRequest.ProtoReflect.Descriptor instead.
 func (*GrantMachineRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{16}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GrantMachineRequest) GetVaultId() []byte {
@@ -864,7 +944,7 @@ type GrantMachineResponse struct {
 
 func (x *GrantMachineResponse) Reset() {
 	*x = GrantMachineResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[17]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -876,7 +956,7 @@ func (x *GrantMachineResponse) String() string {
 func (*GrantMachineResponse) ProtoMessage() {}
 
 func (x *GrantMachineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[17]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -889,7 +969,7 @@ func (x *GrantMachineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantMachineResponse.ProtoReflect.Descriptor instead.
 func (*GrantMachineResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{17}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{19}
 }
 
 type PutMachineEnvelopeRequest struct {
@@ -906,7 +986,7 @@ type PutMachineEnvelopeRequest struct {
 
 func (x *PutMachineEnvelopeRequest) Reset() {
 	*x = PutMachineEnvelopeRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[18]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -918,7 +998,7 @@ func (x *PutMachineEnvelopeRequest) String() string {
 func (*PutMachineEnvelopeRequest) ProtoMessage() {}
 
 func (x *PutMachineEnvelopeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[18]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -931,7 +1011,7 @@ func (x *PutMachineEnvelopeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutMachineEnvelopeRequest.ProtoReflect.Descriptor instead.
 func (*PutMachineEnvelopeRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{18}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PutMachineEnvelopeRequest) GetVaultId() []byte {
@@ -978,7 +1058,7 @@ type PutMachineEnvelopeResponse struct {
 
 func (x *PutMachineEnvelopeResponse) Reset() {
 	*x = PutMachineEnvelopeResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[19]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -990,7 +1070,7 @@ func (x *PutMachineEnvelopeResponse) String() string {
 func (*PutMachineEnvelopeResponse) ProtoMessage() {}
 
 func (x *PutMachineEnvelopeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[19]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1003,7 +1083,7 @@ func (x *PutMachineEnvelopeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutMachineEnvelopeResponse.ProtoReflect.Descriptor instead.
 func (*PutMachineEnvelopeResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{19}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PutMachineEnvelopeResponse) GetCursor() uint64 {
@@ -1023,7 +1103,7 @@ type BeginMachineSignInRequest struct {
 
 func (x *BeginMachineSignInRequest) Reset() {
 	*x = BeginMachineSignInRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[20]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1035,7 +1115,7 @@ func (x *BeginMachineSignInRequest) String() string {
 func (*BeginMachineSignInRequest) ProtoMessage() {}
 
 func (x *BeginMachineSignInRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[20]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1128,7 @@ func (x *BeginMachineSignInRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginMachineSignInRequest.ProtoReflect.Descriptor instead.
 func (*BeginMachineSignInRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{20}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BeginMachineSignInRequest) GetAccountId() []byte {
@@ -1076,7 +1156,7 @@ type BeginMachineSignInResponse struct {
 
 func (x *BeginMachineSignInResponse) Reset() {
 	*x = BeginMachineSignInResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[21]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1088,7 +1168,7 @@ func (x *BeginMachineSignInResponse) String() string {
 func (*BeginMachineSignInResponse) ProtoMessage() {}
 
 func (x *BeginMachineSignInResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[21]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1101,7 +1181,7 @@ func (x *BeginMachineSignInResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginMachineSignInResponse.ProtoReflect.Descriptor instead.
 func (*BeginMachineSignInResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{21}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BeginMachineSignInResponse) GetChallengeId() []byte {
@@ -1138,7 +1218,7 @@ type FinishMachineSignInRequest struct {
 
 func (x *FinishMachineSignInRequest) Reset() {
 	*x = FinishMachineSignInRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[22]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1150,7 +1230,7 @@ func (x *FinishMachineSignInRequest) String() string {
 func (*FinishMachineSignInRequest) ProtoMessage() {}
 
 func (x *FinishMachineSignInRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[22]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1163,7 +1243,7 @@ func (x *FinishMachineSignInRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishMachineSignInRequest.ProtoReflect.Descriptor instead.
 func (*FinishMachineSignInRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{22}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *FinishMachineSignInRequest) GetChallengeId() []byte {
@@ -1197,7 +1277,7 @@ type FinishMachineSignInResponse struct {
 
 func (x *FinishMachineSignInResponse) Reset() {
 	*x = FinishMachineSignInResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[23]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1209,7 +1289,7 @@ func (x *FinishMachineSignInResponse) String() string {
 func (*FinishMachineSignInResponse) ProtoMessage() {}
 
 func (x *FinishMachineSignInResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[23]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1222,7 +1302,7 @@ func (x *FinishMachineSignInResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishMachineSignInResponse.ProtoReflect.Descriptor instead.
 func (*FinishMachineSignInResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{23}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *FinishMachineSignInResponse) GetSessionToken() string {
@@ -1247,7 +1327,7 @@ type ListMachineGrantsRequest struct {
 
 func (x *ListMachineGrantsRequest) Reset() {
 	*x = ListMachineGrantsRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[24]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1259,7 +1339,7 @@ func (x *ListMachineGrantsRequest) String() string {
 func (*ListMachineGrantsRequest) ProtoMessage() {}
 
 func (x *ListMachineGrantsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[24]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1272,7 +1352,7 @@ func (x *ListMachineGrantsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachineGrantsRequest.ProtoReflect.Descriptor instead.
 func (*ListMachineGrantsRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{24}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{26}
 }
 
 type ListMachineGrantsResponse struct {
@@ -1285,7 +1365,7 @@ type ListMachineGrantsResponse struct {
 
 func (x *ListMachineGrantsResponse) Reset() {
 	*x = ListMachineGrantsResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[25]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1297,7 +1377,7 @@ func (x *ListMachineGrantsResponse) String() string {
 func (*ListMachineGrantsResponse) ProtoMessage() {}
 
 func (x *ListMachineGrantsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[25]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1310,7 +1390,7 @@ func (x *ListMachineGrantsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMachineGrantsResponse.ProtoReflect.Descriptor instead.
 func (*ListMachineGrantsResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{25}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListMachineGrantsResponse) GetVaultIds() [][]byte {
@@ -1332,7 +1412,7 @@ type GetMachineEnvelopesRequest struct {
 
 func (x *GetMachineEnvelopesRequest) Reset() {
 	*x = GetMachineEnvelopesRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[26]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1344,7 +1424,7 @@ func (x *GetMachineEnvelopesRequest) String() string {
 func (*GetMachineEnvelopesRequest) ProtoMessage() {}
 
 func (x *GetMachineEnvelopesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[26]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1357,7 +1437,7 @@ func (x *GetMachineEnvelopesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMachineEnvelopesRequest.ProtoReflect.Descriptor instead.
 func (*GetMachineEnvelopesRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{26}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetMachineEnvelopesRequest) GetVaultId() []byte {
@@ -1393,7 +1473,7 @@ type MachineEnvelope struct {
 
 func (x *MachineEnvelope) Reset() {
 	*x = MachineEnvelope{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[27]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1405,7 +1485,7 @@ func (x *MachineEnvelope) String() string {
 func (*MachineEnvelope) ProtoMessage() {}
 
 func (x *MachineEnvelope) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[27]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1418,7 +1498,7 @@ func (x *MachineEnvelope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MachineEnvelope.ProtoReflect.Descriptor instead.
 func (*MachineEnvelope) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{27}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *MachineEnvelope) GetEnvelopeId() []byte {
@@ -1459,7 +1539,7 @@ type GetMachineEnvelopesResponse struct {
 
 func (x *GetMachineEnvelopesResponse) Reset() {
 	*x = GetMachineEnvelopesResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[28]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1471,7 +1551,7 @@ func (x *GetMachineEnvelopesResponse) String() string {
 func (*GetMachineEnvelopesResponse) ProtoMessage() {}
 
 func (x *GetMachineEnvelopesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[28]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1484,7 +1564,7 @@ func (x *GetMachineEnvelopesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMachineEnvelopesResponse.ProtoReflect.Descriptor instead.
 func (*GetMachineEnvelopesResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{28}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *GetMachineEnvelopesResponse) GetEnvelopes() []*MachineEnvelope {
@@ -1512,7 +1592,7 @@ type GetOwnerLogRequest struct {
 
 func (x *GetOwnerLogRequest) Reset() {
 	*x = GetOwnerLogRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[29]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1524,7 +1604,7 @@ func (x *GetOwnerLogRequest) String() string {
 func (*GetOwnerLogRequest) ProtoMessage() {}
 
 func (x *GetOwnerLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[29]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1537,7 +1617,7 @@ func (x *GetOwnerLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOwnerLogRequest.ProtoReflect.Descriptor instead.
 func (*GetOwnerLogRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{29}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetOwnerLogRequest) GetFromSeq() uint64 {
@@ -1564,7 +1644,7 @@ type GetOwnerLogResponse struct {
 
 func (x *GetOwnerLogResponse) Reset() {
 	*x = GetOwnerLogResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[30]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1576,7 +1656,7 @@ func (x *GetOwnerLogResponse) String() string {
 func (*GetOwnerLogResponse) ProtoMessage() {}
 
 func (x *GetOwnerLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[30]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1589,7 +1669,7 @@ func (x *GetOwnerLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOwnerLogResponse.ProtoReflect.Descriptor instead.
 func (*GetOwnerLogResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{30}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GetOwnerLogResponse) GetEntries() []*LogEntry {
@@ -1617,7 +1697,7 @@ type GetGrantedVaultLogRequest struct {
 
 func (x *GetGrantedVaultLogRequest) Reset() {
 	*x = GetGrantedVaultLogRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[31]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1629,7 +1709,7 @@ func (x *GetGrantedVaultLogRequest) String() string {
 func (*GetGrantedVaultLogRequest) ProtoMessage() {}
 
 func (x *GetGrantedVaultLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[31]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1642,7 +1722,7 @@ func (x *GetGrantedVaultLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGrantedVaultLogRequest.ProtoReflect.Descriptor instead.
 func (*GetGrantedVaultLogRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{31}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *GetGrantedVaultLogRequest) GetVaultId() []byte {
@@ -1676,7 +1756,7 @@ type GetGrantedVaultLogResponse struct {
 
 func (x *GetGrantedVaultLogResponse) Reset() {
 	*x = GetGrantedVaultLogResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[32]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1688,7 +1768,7 @@ func (x *GetGrantedVaultLogResponse) String() string {
 func (*GetGrantedVaultLogResponse) ProtoMessage() {}
 
 func (x *GetGrantedVaultLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[32]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1701,7 +1781,7 @@ func (x *GetGrantedVaultLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGrantedVaultLogResponse.ProtoReflect.Descriptor instead.
 func (*GetGrantedVaultLogResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{32}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *GetGrantedVaultLogResponse) GetEntries() []*LogEntry {
@@ -1729,7 +1809,7 @@ type GetGrantedHeadsRequest struct {
 
 func (x *GetGrantedHeadsRequest) Reset() {
 	*x = GetGrantedHeadsRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[33]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1741,7 +1821,7 @@ func (x *GetGrantedHeadsRequest) String() string {
 func (*GetGrantedHeadsRequest) ProtoMessage() {}
 
 func (x *GetGrantedHeadsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[33]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1754,7 +1834,7 @@ func (x *GetGrantedHeadsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGrantedHeadsRequest.ProtoReflect.Descriptor instead.
 func (*GetGrantedHeadsRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{33}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *GetGrantedHeadsRequest) GetVaultId() []byte {
@@ -1788,7 +1868,7 @@ type GetGrantedHeadsResponse struct {
 
 func (x *GetGrantedHeadsResponse) Reset() {
 	*x = GetGrantedHeadsResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[34]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1800,7 +1880,7 @@ func (x *GetGrantedHeadsResponse) String() string {
 func (*GetGrantedHeadsResponse) ProtoMessage() {}
 
 func (x *GetGrantedHeadsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[34]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1813,7 +1893,7 @@ func (x *GetGrantedHeadsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGrantedHeadsResponse.ProtoReflect.Descriptor instead.
 func (*GetGrantedHeadsResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{34}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetGrantedHeadsResponse) GetHeads() []*Head {
@@ -1840,7 +1920,7 @@ type GetGrantedItemBlobsRequest struct {
 
 func (x *GetGrantedItemBlobsRequest) Reset() {
 	*x = GetGrantedItemBlobsRequest{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[35]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1852,7 +1932,7 @@ func (x *GetGrantedItemBlobsRequest) String() string {
 func (*GetGrantedItemBlobsRequest) ProtoMessage() {}
 
 func (x *GetGrantedItemBlobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[35]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1865,7 +1945,7 @@ func (x *GetGrantedItemBlobsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGrantedItemBlobsRequest.ProtoReflect.Descriptor instead.
 func (*GetGrantedItemBlobsRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{35}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GetGrantedItemBlobsRequest) GetVaultId() []byte {
@@ -1891,7 +1971,7 @@ type GetGrantedItemBlobsResponse struct {
 
 func (x *GetGrantedItemBlobsResponse) Reset() {
 	*x = GetGrantedItemBlobsResponse{}
-	mi := &file_symbolon_v1_machine_proto_msgTypes[36]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1903,7 +1983,7 @@ func (x *GetGrantedItemBlobsResponse) String() string {
 func (*GetGrantedItemBlobsResponse) ProtoMessage() {}
 
 func (x *GetGrantedItemBlobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_machine_proto_msgTypes[36]
+	mi := &file_symbolon_v1_machine_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1916,7 +1996,7 @@ func (x *GetGrantedItemBlobsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGrantedItemBlobsResponse.ProtoReflect.Descriptor instead.
 func (*GetGrantedItemBlobsResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{36}
+	return file_symbolon_v1_machine_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetGrantedItemBlobsResponse) GetBlobs() []*ItemBlob {
@@ -1930,7 +2010,11 @@ var File_symbolon_v1_machine_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_machine_proto_rawDesc = "" +
 	"\n" +
-	"\x19symbolon/v1/machine.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\x1a\x18symbolon/v1/common.proto\x1a\x17symbolon/v1/vault.proto\"\x93\x01\n" +
+	"\x19symbolon/v1/machine.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\x1a\x18symbolon/v1/common.proto\x1a\x17symbolon/v1/vault.proto\"\x1a\n" +
+	"\x18OpenMachineWindowRequest\"V\n" +
+	"\x19OpenMachineWindowResponse\x129\n" +
+	"\n" +
+	"expires_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x93\x01\n" +
 	"\x1bCreateMachineRequestRequest\x12&\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\taccountId\x12&\n" +
@@ -2072,8 +2156,9 @@ const file_symbolon_v1_machine_proto_rawDesc = "" +
 	"\x04refs\x18\x02 \x03(\v2\x14.symbolon.v1.ItemRefB\n" +
 	"\xbaH\a\x92\x01\x04\b\x01\x10\bR\x04refs\"J\n" +
 	"\x1bGetGrantedItemBlobsResponse\x12+\n" +
-	"\x05blobs\x18\x01 \x03(\v2\x15.symbolon.v1.ItemBlobR\x05blobs2\xc8\x0f\n" +
-	"\x0eMachineService\x12w\n" +
+	"\x05blobs\x18\x01 \x03(\v2\x15.symbolon.v1.ItemBlobR\x05blobs2\xbf\x10\n" +
+	"\x0eMachineService\x12u\n" +
+	"\x11OpenMachineWindow\x12%.symbolon.v1.OpenMachineWindowRequest\x1a&.symbolon.v1.OpenMachineWindowResponse\"\x11\x8a\xb5\x18\raccount.write\x12w\n" +
 	"\x14CreateMachineRequest\x12(.symbolon.v1.CreateMachineRequestRequest\x1a).symbolon.v1.CreateMachineRequestResponse\"\n" +
 	"\x8a\xb5\x18\x06public\x12{\n" +
 	"\x13ListMachineRequests\x12'.symbolon.v1.ListMachineRequestsRequest\x1a(.symbolon.v1.ListMachineRequestsResponse\"\x11\x8a\xb5\x18\raccount.write\x12\x84\x01\n" +
@@ -2108,102 +2193,107 @@ func file_symbolon_v1_machine_proto_rawDescGZIP() []byte {
 	return file_symbolon_v1_machine_proto_rawDescData
 }
 
-var file_symbolon_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_symbolon_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_symbolon_v1_machine_proto_goTypes = []any{
-	(*CreateMachineRequestRequest)(nil),    // 0: symbolon.v1.CreateMachineRequestRequest
-	(*CreateMachineRequestResponse)(nil),   // 1: symbolon.v1.CreateMachineRequestResponse
-	(*ListMachineRequestsRequest)(nil),     // 2: symbolon.v1.ListMachineRequestsRequest
-	(*MachineRequest)(nil),                 // 3: symbolon.v1.MachineRequest
-	(*ListMachineRequestsResponse)(nil),    // 4: symbolon.v1.ListMachineRequestsResponse
-	(*CompleteMachineRequestRequest)(nil),  // 5: symbolon.v1.CompleteMachineRequestRequest
-	(*CompleteMachineRequestResponse)(nil), // 6: symbolon.v1.CompleteMachineRequestResponse
-	(*TakeMachineResponseRequest)(nil),     // 7: symbolon.v1.TakeMachineResponseRequest
-	(*TakeMachineResponseResponse)(nil),    // 8: symbolon.v1.TakeMachineResponseResponse
-	(*RegisterMachineRequest)(nil),         // 9: symbolon.v1.RegisterMachineRequest
-	(*RegisterMachineResponse)(nil),        // 10: symbolon.v1.RegisterMachineResponse
-	(*ListMachinesRequest)(nil),            // 11: symbolon.v1.ListMachinesRequest
-	(*Machine)(nil),                        // 12: symbolon.v1.Machine
-	(*ListMachinesResponse)(nil),           // 13: symbolon.v1.ListMachinesResponse
-	(*RevokeMachineRequest)(nil),           // 14: symbolon.v1.RevokeMachineRequest
-	(*RevokeMachineResponse)(nil),          // 15: symbolon.v1.RevokeMachineResponse
-	(*GrantMachineRequest)(nil),            // 16: symbolon.v1.GrantMachineRequest
-	(*GrantMachineResponse)(nil),           // 17: symbolon.v1.GrantMachineResponse
-	(*PutMachineEnvelopeRequest)(nil),      // 18: symbolon.v1.PutMachineEnvelopeRequest
-	(*PutMachineEnvelopeResponse)(nil),     // 19: symbolon.v1.PutMachineEnvelopeResponse
-	(*BeginMachineSignInRequest)(nil),      // 20: symbolon.v1.BeginMachineSignInRequest
-	(*BeginMachineSignInResponse)(nil),     // 21: symbolon.v1.BeginMachineSignInResponse
-	(*FinishMachineSignInRequest)(nil),     // 22: symbolon.v1.FinishMachineSignInRequest
-	(*FinishMachineSignInResponse)(nil),    // 23: symbolon.v1.FinishMachineSignInResponse
-	(*ListMachineGrantsRequest)(nil),       // 24: symbolon.v1.ListMachineGrantsRequest
-	(*ListMachineGrantsResponse)(nil),      // 25: symbolon.v1.ListMachineGrantsResponse
-	(*GetMachineEnvelopesRequest)(nil),     // 26: symbolon.v1.GetMachineEnvelopesRequest
-	(*MachineEnvelope)(nil),                // 27: symbolon.v1.MachineEnvelope
-	(*GetMachineEnvelopesResponse)(nil),    // 28: symbolon.v1.GetMachineEnvelopesResponse
-	(*GetOwnerLogRequest)(nil),             // 29: symbolon.v1.GetOwnerLogRequest
-	(*GetOwnerLogResponse)(nil),            // 30: symbolon.v1.GetOwnerLogResponse
-	(*GetGrantedVaultLogRequest)(nil),      // 31: symbolon.v1.GetGrantedVaultLogRequest
-	(*GetGrantedVaultLogResponse)(nil),     // 32: symbolon.v1.GetGrantedVaultLogResponse
-	(*GetGrantedHeadsRequest)(nil),         // 33: symbolon.v1.GetGrantedHeadsRequest
-	(*GetGrantedHeadsResponse)(nil),        // 34: symbolon.v1.GetGrantedHeadsResponse
-	(*GetGrantedItemBlobsRequest)(nil),     // 35: symbolon.v1.GetGrantedItemBlobsRequest
-	(*GetGrantedItemBlobsResponse)(nil),    // 36: symbolon.v1.GetGrantedItemBlobsResponse
-	(*timestamppb.Timestamp)(nil),          // 37: google.protobuf.Timestamp
-	(*LogEntry)(nil),                       // 38: symbolon.v1.LogEntry
-	(*Head)(nil),                           // 39: symbolon.v1.Head
-	(*ItemRef)(nil),                        // 40: symbolon.v1.ItemRef
-	(*ItemBlob)(nil),                       // 41: symbolon.v1.ItemBlob
+	(*OpenMachineWindowRequest)(nil),       // 0: symbolon.v1.OpenMachineWindowRequest
+	(*OpenMachineWindowResponse)(nil),      // 1: symbolon.v1.OpenMachineWindowResponse
+	(*CreateMachineRequestRequest)(nil),    // 2: symbolon.v1.CreateMachineRequestRequest
+	(*CreateMachineRequestResponse)(nil),   // 3: symbolon.v1.CreateMachineRequestResponse
+	(*ListMachineRequestsRequest)(nil),     // 4: symbolon.v1.ListMachineRequestsRequest
+	(*MachineRequest)(nil),                 // 5: symbolon.v1.MachineRequest
+	(*ListMachineRequestsResponse)(nil),    // 6: symbolon.v1.ListMachineRequestsResponse
+	(*CompleteMachineRequestRequest)(nil),  // 7: symbolon.v1.CompleteMachineRequestRequest
+	(*CompleteMachineRequestResponse)(nil), // 8: symbolon.v1.CompleteMachineRequestResponse
+	(*TakeMachineResponseRequest)(nil),     // 9: symbolon.v1.TakeMachineResponseRequest
+	(*TakeMachineResponseResponse)(nil),    // 10: symbolon.v1.TakeMachineResponseResponse
+	(*RegisterMachineRequest)(nil),         // 11: symbolon.v1.RegisterMachineRequest
+	(*RegisterMachineResponse)(nil),        // 12: symbolon.v1.RegisterMachineResponse
+	(*ListMachinesRequest)(nil),            // 13: symbolon.v1.ListMachinesRequest
+	(*Machine)(nil),                        // 14: symbolon.v1.Machine
+	(*ListMachinesResponse)(nil),           // 15: symbolon.v1.ListMachinesResponse
+	(*RevokeMachineRequest)(nil),           // 16: symbolon.v1.RevokeMachineRequest
+	(*RevokeMachineResponse)(nil),          // 17: symbolon.v1.RevokeMachineResponse
+	(*GrantMachineRequest)(nil),            // 18: symbolon.v1.GrantMachineRequest
+	(*GrantMachineResponse)(nil),           // 19: symbolon.v1.GrantMachineResponse
+	(*PutMachineEnvelopeRequest)(nil),      // 20: symbolon.v1.PutMachineEnvelopeRequest
+	(*PutMachineEnvelopeResponse)(nil),     // 21: symbolon.v1.PutMachineEnvelopeResponse
+	(*BeginMachineSignInRequest)(nil),      // 22: symbolon.v1.BeginMachineSignInRequest
+	(*BeginMachineSignInResponse)(nil),     // 23: symbolon.v1.BeginMachineSignInResponse
+	(*FinishMachineSignInRequest)(nil),     // 24: symbolon.v1.FinishMachineSignInRequest
+	(*FinishMachineSignInResponse)(nil),    // 25: symbolon.v1.FinishMachineSignInResponse
+	(*ListMachineGrantsRequest)(nil),       // 26: symbolon.v1.ListMachineGrantsRequest
+	(*ListMachineGrantsResponse)(nil),      // 27: symbolon.v1.ListMachineGrantsResponse
+	(*GetMachineEnvelopesRequest)(nil),     // 28: symbolon.v1.GetMachineEnvelopesRequest
+	(*MachineEnvelope)(nil),                // 29: symbolon.v1.MachineEnvelope
+	(*GetMachineEnvelopesResponse)(nil),    // 30: symbolon.v1.GetMachineEnvelopesResponse
+	(*GetOwnerLogRequest)(nil),             // 31: symbolon.v1.GetOwnerLogRequest
+	(*GetOwnerLogResponse)(nil),            // 32: symbolon.v1.GetOwnerLogResponse
+	(*GetGrantedVaultLogRequest)(nil),      // 33: symbolon.v1.GetGrantedVaultLogRequest
+	(*GetGrantedVaultLogResponse)(nil),     // 34: symbolon.v1.GetGrantedVaultLogResponse
+	(*GetGrantedHeadsRequest)(nil),         // 35: symbolon.v1.GetGrantedHeadsRequest
+	(*GetGrantedHeadsResponse)(nil),        // 36: symbolon.v1.GetGrantedHeadsResponse
+	(*GetGrantedItemBlobsRequest)(nil),     // 37: symbolon.v1.GetGrantedItemBlobsRequest
+	(*GetGrantedItemBlobsResponse)(nil),    // 38: symbolon.v1.GetGrantedItemBlobsResponse
+	(*timestamppb.Timestamp)(nil),          // 39: google.protobuf.Timestamp
+	(*LogEntry)(nil),                       // 40: symbolon.v1.LogEntry
+	(*Head)(nil),                           // 41: symbolon.v1.Head
+	(*ItemRef)(nil),                        // 42: symbolon.v1.ItemRef
+	(*ItemBlob)(nil),                       // 43: symbolon.v1.ItemBlob
 }
 var file_symbolon_v1_machine_proto_depIdxs = []int32{
-	37, // 0: symbolon.v1.CreateMachineRequestResponse.expires_at:type_name -> google.protobuf.Timestamp
-	3,  // 1: symbolon.v1.ListMachineRequestsResponse.requests:type_name -> symbolon.v1.MachineRequest
-	12, // 2: symbolon.v1.ListMachinesResponse.machines:type_name -> symbolon.v1.Machine
-	37, // 3: symbolon.v1.BeginMachineSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
-	37, // 4: symbolon.v1.FinishMachineSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
-	27, // 5: symbolon.v1.GetMachineEnvelopesResponse.envelopes:type_name -> symbolon.v1.MachineEnvelope
-	38, // 6: symbolon.v1.GetOwnerLogResponse.entries:type_name -> symbolon.v1.LogEntry
-	38, // 7: symbolon.v1.GetGrantedVaultLogResponse.entries:type_name -> symbolon.v1.LogEntry
-	39, // 8: symbolon.v1.GetGrantedHeadsResponse.heads:type_name -> symbolon.v1.Head
-	40, // 9: symbolon.v1.GetGrantedItemBlobsRequest.refs:type_name -> symbolon.v1.ItemRef
-	41, // 10: symbolon.v1.GetGrantedItemBlobsResponse.blobs:type_name -> symbolon.v1.ItemBlob
-	0,  // 11: symbolon.v1.MachineService.CreateMachineRequest:input_type -> symbolon.v1.CreateMachineRequestRequest
-	2,  // 12: symbolon.v1.MachineService.ListMachineRequests:input_type -> symbolon.v1.ListMachineRequestsRequest
-	5,  // 13: symbolon.v1.MachineService.CompleteMachineRequest:input_type -> symbolon.v1.CompleteMachineRequestRequest
-	7,  // 14: symbolon.v1.MachineService.TakeMachineResponse:input_type -> symbolon.v1.TakeMachineResponseRequest
-	9,  // 15: symbolon.v1.MachineService.RegisterMachine:input_type -> symbolon.v1.RegisterMachineRequest
-	11, // 16: symbolon.v1.MachineService.ListMachines:input_type -> symbolon.v1.ListMachinesRequest
-	14, // 17: symbolon.v1.MachineService.RevokeMachine:input_type -> symbolon.v1.RevokeMachineRequest
-	16, // 18: symbolon.v1.MachineService.GrantMachine:input_type -> symbolon.v1.GrantMachineRequest
-	18, // 19: symbolon.v1.MachineService.PutMachineEnvelope:input_type -> symbolon.v1.PutMachineEnvelopeRequest
-	20, // 20: symbolon.v1.MachineService.BeginMachineSignIn:input_type -> symbolon.v1.BeginMachineSignInRequest
-	22, // 21: symbolon.v1.MachineService.FinishMachineSignIn:input_type -> symbolon.v1.FinishMachineSignInRequest
-	24, // 22: symbolon.v1.MachineService.ListMachineGrants:input_type -> symbolon.v1.ListMachineGrantsRequest
-	26, // 23: symbolon.v1.MachineService.GetMachineEnvelopes:input_type -> symbolon.v1.GetMachineEnvelopesRequest
-	29, // 24: symbolon.v1.MachineService.GetOwnerLog:input_type -> symbolon.v1.GetOwnerLogRequest
-	31, // 25: symbolon.v1.MachineService.GetGrantedVaultLog:input_type -> symbolon.v1.GetGrantedVaultLogRequest
-	33, // 26: symbolon.v1.MachineService.GetGrantedHeads:input_type -> symbolon.v1.GetGrantedHeadsRequest
-	35, // 27: symbolon.v1.MachineService.GetGrantedItemBlobs:input_type -> symbolon.v1.GetGrantedItemBlobsRequest
-	1,  // 28: symbolon.v1.MachineService.CreateMachineRequest:output_type -> symbolon.v1.CreateMachineRequestResponse
-	4,  // 29: symbolon.v1.MachineService.ListMachineRequests:output_type -> symbolon.v1.ListMachineRequestsResponse
-	6,  // 30: symbolon.v1.MachineService.CompleteMachineRequest:output_type -> symbolon.v1.CompleteMachineRequestResponse
-	8,  // 31: symbolon.v1.MachineService.TakeMachineResponse:output_type -> symbolon.v1.TakeMachineResponseResponse
-	10, // 32: symbolon.v1.MachineService.RegisterMachine:output_type -> symbolon.v1.RegisterMachineResponse
-	13, // 33: symbolon.v1.MachineService.ListMachines:output_type -> symbolon.v1.ListMachinesResponse
-	15, // 34: symbolon.v1.MachineService.RevokeMachine:output_type -> symbolon.v1.RevokeMachineResponse
-	17, // 35: symbolon.v1.MachineService.GrantMachine:output_type -> symbolon.v1.GrantMachineResponse
-	19, // 36: symbolon.v1.MachineService.PutMachineEnvelope:output_type -> symbolon.v1.PutMachineEnvelopeResponse
-	21, // 37: symbolon.v1.MachineService.BeginMachineSignIn:output_type -> symbolon.v1.BeginMachineSignInResponse
-	23, // 38: symbolon.v1.MachineService.FinishMachineSignIn:output_type -> symbolon.v1.FinishMachineSignInResponse
-	25, // 39: symbolon.v1.MachineService.ListMachineGrants:output_type -> symbolon.v1.ListMachineGrantsResponse
-	28, // 40: symbolon.v1.MachineService.GetMachineEnvelopes:output_type -> symbolon.v1.GetMachineEnvelopesResponse
-	30, // 41: symbolon.v1.MachineService.GetOwnerLog:output_type -> symbolon.v1.GetOwnerLogResponse
-	32, // 42: symbolon.v1.MachineService.GetGrantedVaultLog:output_type -> symbolon.v1.GetGrantedVaultLogResponse
-	34, // 43: symbolon.v1.MachineService.GetGrantedHeads:output_type -> symbolon.v1.GetGrantedHeadsResponse
-	36, // 44: symbolon.v1.MachineService.GetGrantedItemBlobs:output_type -> symbolon.v1.GetGrantedItemBlobsResponse
-	28, // [28:45] is the sub-list for method output_type
-	11, // [11:28] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	39, // 0: symbolon.v1.OpenMachineWindowResponse.expires_at:type_name -> google.protobuf.Timestamp
+	39, // 1: symbolon.v1.CreateMachineRequestResponse.expires_at:type_name -> google.protobuf.Timestamp
+	5,  // 2: symbolon.v1.ListMachineRequestsResponse.requests:type_name -> symbolon.v1.MachineRequest
+	14, // 3: symbolon.v1.ListMachinesResponse.machines:type_name -> symbolon.v1.Machine
+	39, // 4: symbolon.v1.BeginMachineSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	39, // 5: symbolon.v1.FinishMachineSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	29, // 6: symbolon.v1.GetMachineEnvelopesResponse.envelopes:type_name -> symbolon.v1.MachineEnvelope
+	40, // 7: symbolon.v1.GetOwnerLogResponse.entries:type_name -> symbolon.v1.LogEntry
+	40, // 8: symbolon.v1.GetGrantedVaultLogResponse.entries:type_name -> symbolon.v1.LogEntry
+	41, // 9: symbolon.v1.GetGrantedHeadsResponse.heads:type_name -> symbolon.v1.Head
+	42, // 10: symbolon.v1.GetGrantedItemBlobsRequest.refs:type_name -> symbolon.v1.ItemRef
+	43, // 11: symbolon.v1.GetGrantedItemBlobsResponse.blobs:type_name -> symbolon.v1.ItemBlob
+	0,  // 12: symbolon.v1.MachineService.OpenMachineWindow:input_type -> symbolon.v1.OpenMachineWindowRequest
+	2,  // 13: symbolon.v1.MachineService.CreateMachineRequest:input_type -> symbolon.v1.CreateMachineRequestRequest
+	4,  // 14: symbolon.v1.MachineService.ListMachineRequests:input_type -> symbolon.v1.ListMachineRequestsRequest
+	7,  // 15: symbolon.v1.MachineService.CompleteMachineRequest:input_type -> symbolon.v1.CompleteMachineRequestRequest
+	9,  // 16: symbolon.v1.MachineService.TakeMachineResponse:input_type -> symbolon.v1.TakeMachineResponseRequest
+	11, // 17: symbolon.v1.MachineService.RegisterMachine:input_type -> symbolon.v1.RegisterMachineRequest
+	13, // 18: symbolon.v1.MachineService.ListMachines:input_type -> symbolon.v1.ListMachinesRequest
+	16, // 19: symbolon.v1.MachineService.RevokeMachine:input_type -> symbolon.v1.RevokeMachineRequest
+	18, // 20: symbolon.v1.MachineService.GrantMachine:input_type -> symbolon.v1.GrantMachineRequest
+	20, // 21: symbolon.v1.MachineService.PutMachineEnvelope:input_type -> symbolon.v1.PutMachineEnvelopeRequest
+	22, // 22: symbolon.v1.MachineService.BeginMachineSignIn:input_type -> symbolon.v1.BeginMachineSignInRequest
+	24, // 23: symbolon.v1.MachineService.FinishMachineSignIn:input_type -> symbolon.v1.FinishMachineSignInRequest
+	26, // 24: symbolon.v1.MachineService.ListMachineGrants:input_type -> symbolon.v1.ListMachineGrantsRequest
+	28, // 25: symbolon.v1.MachineService.GetMachineEnvelopes:input_type -> symbolon.v1.GetMachineEnvelopesRequest
+	31, // 26: symbolon.v1.MachineService.GetOwnerLog:input_type -> symbolon.v1.GetOwnerLogRequest
+	33, // 27: symbolon.v1.MachineService.GetGrantedVaultLog:input_type -> symbolon.v1.GetGrantedVaultLogRequest
+	35, // 28: symbolon.v1.MachineService.GetGrantedHeads:input_type -> symbolon.v1.GetGrantedHeadsRequest
+	37, // 29: symbolon.v1.MachineService.GetGrantedItemBlobs:input_type -> symbolon.v1.GetGrantedItemBlobsRequest
+	1,  // 30: symbolon.v1.MachineService.OpenMachineWindow:output_type -> symbolon.v1.OpenMachineWindowResponse
+	3,  // 31: symbolon.v1.MachineService.CreateMachineRequest:output_type -> symbolon.v1.CreateMachineRequestResponse
+	6,  // 32: symbolon.v1.MachineService.ListMachineRequests:output_type -> symbolon.v1.ListMachineRequestsResponse
+	8,  // 33: symbolon.v1.MachineService.CompleteMachineRequest:output_type -> symbolon.v1.CompleteMachineRequestResponse
+	10, // 34: symbolon.v1.MachineService.TakeMachineResponse:output_type -> symbolon.v1.TakeMachineResponseResponse
+	12, // 35: symbolon.v1.MachineService.RegisterMachine:output_type -> symbolon.v1.RegisterMachineResponse
+	15, // 36: symbolon.v1.MachineService.ListMachines:output_type -> symbolon.v1.ListMachinesResponse
+	17, // 37: symbolon.v1.MachineService.RevokeMachine:output_type -> symbolon.v1.RevokeMachineResponse
+	19, // 38: symbolon.v1.MachineService.GrantMachine:output_type -> symbolon.v1.GrantMachineResponse
+	21, // 39: symbolon.v1.MachineService.PutMachineEnvelope:output_type -> symbolon.v1.PutMachineEnvelopeResponse
+	23, // 40: symbolon.v1.MachineService.BeginMachineSignIn:output_type -> symbolon.v1.BeginMachineSignInResponse
+	25, // 41: symbolon.v1.MachineService.FinishMachineSignIn:output_type -> symbolon.v1.FinishMachineSignInResponse
+	27, // 42: symbolon.v1.MachineService.ListMachineGrants:output_type -> symbolon.v1.ListMachineGrantsResponse
+	30, // 43: symbolon.v1.MachineService.GetMachineEnvelopes:output_type -> symbolon.v1.GetMachineEnvelopesResponse
+	32, // 44: symbolon.v1.MachineService.GetOwnerLog:output_type -> symbolon.v1.GetOwnerLogResponse
+	34, // 45: symbolon.v1.MachineService.GetGrantedVaultLog:output_type -> symbolon.v1.GetGrantedVaultLogResponse
+	36, // 46: symbolon.v1.MachineService.GetGrantedHeads:output_type -> symbolon.v1.GetGrantedHeadsResponse
+	38, // 47: symbolon.v1.MachineService.GetGrantedItemBlobs:output_type -> symbolon.v1.GetGrantedItemBlobsResponse
+	30, // [30:48] is the sub-list for method output_type
+	12, // [12:30] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_symbolon_v1_machine_proto_init() }
@@ -2219,7 +2309,7 @@ func file_symbolon_v1_machine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_machine_proto_rawDesc), len(file_symbolon_v1_machine_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   37,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

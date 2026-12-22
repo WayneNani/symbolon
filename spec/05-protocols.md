@@ -367,7 +367,7 @@ New device N                                             Existing device E (unlo
   again, which opens a fresh window. Rejected alternatives: proof of work on `CreatePairing` (costs weak phones
   more than a botnet, needs tuning, and only slows a determined attacker) and opening the window per pid after E
   typed the code (E would have to type the code before N uploads U, which reverses PR-5 and gives whoever sees the
-  code a race against N). Machine requests (`CreateMachineRequest`, 8 open per account) are a follow-up (OI-301).
+  code a race against N). Machine requests (`CreateMachineRequest`) have a window of their own (§10 MA-7, OI-301).
 
 ### 3.1 Head confirmation of a device that joined without pairing (formal finding F1)
 
@@ -857,12 +857,15 @@ pinned trust anchor, the vault log, the head chain and its TK envelope itself.
 
 ```
 Machine M                                     Server                          Admin device A (owner account)
+                                                                   0  symbolon machine approve --vault <v> web-01
+                                                                      no request of web-01 yet: OpenMachineWindow
+                                                                      (MA-7), prints the init command and waits
  1  symbolon machine init --server --account <handle|id> --trust <fp> --name web-01
     seed, bundle B_M, machine id m (MK-1); R = CBOR{v: 1, machine: m, name, bundle: B_M}
     CreateMachineRequest(account, m, R)  ──►  stores R for 10 min (public,
-    prints fingerprint(B_M) and waits        ≤ 8 open per account, poll token)
-                                                                   2  symbolon machine approve --vault <v> web-01
-                                                                      ListMachineRequests → R; the user types the
+    prints fingerprint(B_M) and waits        only in the open window, ≤ 8
+                                             per window, poll token)
+                                                                   2  ListMachineRequests → R; the user types the
                                                                       fingerprint M printed (MK-2) → match
                                                                       RegisterMachine(m, B_M); pin {m, kid(B_M)}
                                                                       append grant(machine m, role read, B_M, epoch,
@@ -913,8 +916,26 @@ Machine M                                     Server                          Ad
   rejected: a machine credential is a long-lived secret on a server, more exposed than a device, and would reveal
   the account logs of other people; a machine that needs a shared secret gets a secrets vault of its own owner.
 
+- MA-7 (machine window, OI-301): the server accepts a machine request (`CreateMachineRequest`, step 1) for an
+  account only while the account's machine window is open. A device of the account opens it through its session
+  (`OpenMachineWindow`, privilege `account.write`, as for the pairing window, PR-11: the same privilege answers the
+  request and registers the machine) when the user starts the approval (step 0): `symbolon machine approve` and
+  `symbolon agent register` open it when no matching request is open and no pinned machine is named, print the
+  `machine init` command (server, account, the account fingerprint as trust anchor) and wait up to 10 minutes for
+  the request. The window lasts 10 minutes and takes at most 8 requests; opening it again renews it and starts the
+  count from zero. An answered request (`CompleteMachineRequest`) closes it, as do disabling and deleting the
+  account. The machine window and the pairing window are separate: neither admits the other kind. Without an open
+  window `CreateMachineRequest` answers `PermissionDenied` and `machine init` says to start the approval first.
+  `ListMachineRequests` returns the newest 8 open requests, newest first, so the requests of the current window are
+  always listed even when bots filled an earlier one. Purpose, limits and residual as in PR-11: anyone who knows an
+  account id could otherwise keep the account's 8 machine-request places occupied from many addresses and block
+  every new machine; the window is access control only (MA-1, MA-2 stay the security argument, a malicious server
+  can ignore it); bots probing during an open window can use up its 8 places, and the user starts the approval
+  again. A machine approved before and named by its id prefix (a pin, MA-1) needs no request and opens no window.
+
 Implemented in `core/machine` (`Prepare`, `Init`, `AcceptFrom`, `Secrets`), `core/client` (`MachineSession`,
-machine RPCs), the server (`MachineService`, migration 00004) and `cmd/symbolon` (`machine init|approve|accept`).
+machine RPCs), the server (`MachineService`, migrations 00004 and 00033) and `cmd/symbolon`
+(`machine init|approve|accept`).
 A machine inside a Kubernetes cluster that serves the External Secrets Operator is specified in 21.
 The broker, a machine that exchanges OIDC ID tokens of CI jobs for short-lived credentials, is specified in 22.
 

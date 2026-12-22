@@ -334,7 +334,7 @@ func TestMoreDetails(t *testing.T) {
 		t.Errorf("hint from a garbled answer: %q", out)
 	}
 	mid := strings.Fields(statusField(m.must("", "machine", "status"), "Machine"))[0]
-	a.fail("no machine zzzz", "", "machine", "approve", "--vault", "staging", "zzzz")
+	a.fail("timed out", "", "machine", "approve", "--vault", "staging", "zzzz")
 	a.must("", "machine", "approve", "--vault", "staging", mid[:8])
 	m.must("", "machine", "accept", "--name", "prod", "--vault", strings.Fields(lineWith(a.must("", "vault", "list"), "prod"))[1][:8])
 	m.must("", "machine", "accept", "--name", "staging")

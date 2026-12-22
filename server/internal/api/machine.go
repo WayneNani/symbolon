@@ -15,6 +15,19 @@ import (
 // machineServer implements MachineService (spec/05 §10 MA-1…MA-6).
 type machineServer struct{ *server }
 
+// OpenMachineWindow opens the machine window of the caller's account (MA-7).
+func (m machineServer) OpenMachineWindow(ctx context.Context, _ *connect.Request[symbolonv1.OpenMachineWindowRequest]) (*connect.Response[symbolonv1.OpenMachineWindowResponse], error) {
+	id, err := identity(ctx)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	expires, err := m.st.OpenMachineWindow(ctx, id)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	return connect.NewResponse(&symbolonv1.OpenMachineWindowResponse{ExpiresAt: ts(expires)}), nil
+}
+
 func (m machineServer) CreateMachineRequest(ctx context.Context, req *connect.Request[symbolonv1.CreateMachineRequestRequest]) (*connect.Response[symbolonv1.CreateMachineRequestResponse], error) {
 	r := req.Msg
 	poll := random(auth.TokenSize)

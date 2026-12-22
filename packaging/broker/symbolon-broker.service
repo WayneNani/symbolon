@@ -1,6 +1,6 @@
 # symbolon-broker on a VM of its own (spec/22-broker.md §1.1, docs/broker.md). The machine directory
 # /var/lib/symbolon-broker was created on this host with
-#   SYMBOLON_HOME=/var/lib/symbolon-broker symbolon machine init ...   (then approve on an owner device, accept)
+#   SYMBOLON_HOME=/var/lib/symbolon-broker symbolon machine init ...   (approve waits first on an owner device; accept)
 # and belongs to the user symbolon-broker (mode 0700). The service reads it and writes the machine state; it appends
 # to the audit log and listens on 8443 (TLS) and on 127.0.0.1:8081 (health).
 

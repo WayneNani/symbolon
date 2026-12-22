@@ -374,9 +374,9 @@ func (x *device) publish(ctx context.Context, out *account.Output) error {
 	return x.save()
 }
 
-// waitFor polls fn every interval until it reports done, the timeout passes or ctx ends.
-func waitFor(ctx context.Context, e *env, timeout time.Duration, fn func() (bool, error)) error {
-	deadline := e.now().Add(timeout)
+// waitFor polls fn every 2 seconds until it reports done, rendezvousTimeout passes or ctx ends.
+func waitFor(ctx context.Context, e *env, fn func() (bool, error)) error {
+	deadline := e.now().Add(rendezvousTimeout)
 	for {
 		done, err := fn()
 		if err != nil {

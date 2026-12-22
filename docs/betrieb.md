@@ -950,7 +950,7 @@ symbolon-admin account enable alice                                     # wieder
 ```
 
 - **Sperren** beendet sofort jede Sitzung des Kontos, auch die seiner Maschinen, und schließt ein offenes
-  Kopplungsfenster. Danach meldet sich keine Autorität, kein Passkey und keine Maschine des Kontos mehr an,
+  Kopplungs- oder Maschinenfenster. Danach meldet sich keine Autorität, kein Passkey und keine Maschine des Kontos mehr an,
   `ResolveAccount` kennt das Handle nicht mehr, und der Abruf des Wiederherstellungsmaterials ist gesperrt. Der Befehl
   nennt die Zahl der beendeten Sitzungen; ein zweites `disable` beendet Sitzungen, die noch offen sind, und ändert
   sonst nichts.
@@ -1039,6 +1039,11 @@ belegen (OI-39).
    Variante B), `systemctl daemon-reload`.
 4. `systemctl stop symbolon-server && systemctl start symbolon-migrate && systemctl start symbolon-server`.
 5. Prüfen: `podman ps`, `/healthz`, Journal (Zeile `starting symbolon-server` mit der neuen Version und dem Commit).
+
+Nach dem Upgrade auf Migration 00033 (Maschinenfenster, spec/05 MA-7) gibt eine neue Maschine ihre Anfrage erst ab,
+wenn auf einem Gerät des Eigentümers `symbolon machine approve` läuft (es öffnet das Fenster und wartet). Admin-Geräte
+mit einer älteren CLI öffnen das Fenster nicht und können keine neue Maschine mehr freigeben: zuerst die CLI
+aktualisieren. Schon freigegebene Maschinen sind nicht betroffen.
 
 Kein `AutoUpdate=registry`: Ein Upgrade ist eine geprüfte Änderung. Zurück auf die alte Version geht nur, wenn keine
 Migration lief; sonst Backup zurückspielen.
@@ -1264,9 +1269,11 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
   pro Tag; bis dahin wird vor jedem Upgrade manuell geprüft und per Digest gepinnt.
 - Release-Tags pro Komponente (`server/v…`, konzept §12.5) gibt es noch nicht; ein Tag `vX.Y.Z` gilt für alle Assets
   des Releases.
-- Dienstverweigerung über feste Grenzen (OI-39): Wer eine Konto-ID kennt, kann deren offene Anmelde-Challenges,
-  Kopplungen und Maschinen-Anfragen belegen. Die Rate Limits je Client-Adresse (darum `SYMBOLON_TRUSTED_PROXIES`)
-  dämpfen das; bei einer öffentlich erreichbaren Instanz zusätzlich CrowdSec.
+- Dienstverweigerung über feste Grenzen (OI-39, OI-301): Anmelde-Challenges speichert der Server nicht mehr,
+  Kopplungen und Maschinen-Anfragen nimmt er nur an, solange ein Gerät des Kontos das jeweilige Fenster offen hält
+  (spec/05 PR-11, MA-7). Wer die Konto-ID kennt, kann nur noch die 8 Plätze eines gerade offenen Fensters und die 10
+  Abrufe des Wiederherstellungsmaterials je Stunde verbrauchen. Die Rate Limits je Client-Adresse (darum
+  `SYMBOLON_TRUSTED_PROXIES`) dämpfen das; bei einer öffentlich erreichbaren Instanz zusätzlich CrowdSec.
 - Updates der Clients mit TUF (AP 2.10) bauen auf der Offline-Signatur auf: Ablauf, Schlüssel und Zeremonie in
   [release.md](release.md); nach dem Veröffentlichen kommt jeder Release in die Update-Metadaten
   (`scripts/tuf/add-release.sh`). Server werden nie automatisch aktualisiert.

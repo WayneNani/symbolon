@@ -33,6 +33,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// MachineServiceOpenMachineWindowProcedure is the fully-qualified name of the MachineService's
+	// OpenMachineWindow RPC.
+	MachineServiceOpenMachineWindowProcedure = "/symbolon.v1.MachineService/OpenMachineWindow"
 	// MachineServiceCreateMachineRequestProcedure is the fully-qualified name of the MachineService's
 	// CreateMachineRequest RPC.
 	MachineServiceCreateMachineRequestProcedure = "/symbolon.v1.MachineService/CreateMachineRequest"
@@ -88,10 +91,15 @@ const (
 
 // MachineServiceClient is a client for the symbolon.v1.MachineService service.
 type MachineServiceClient interface {
-	// CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session
-	// (at most 8 open per account) and returns a poll token.
+	// OpenMachineWindow opens (or renews) the machine window of the caller's account for 10 minutes (spec/05 MA-7):
+	// only while it is open does CreateMachineRequest accept requests for the account, at most 8 per window. A device
+	// of the account opens it when the user starts approving a machine; completing a machine request closes it.
+	OpenMachineWindow(context.Context, *connect.Request[v1.OpenMachineWindowRequest]) (*connect.Response[v1.OpenMachineWindowResponse], error)
+	// CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session,
+	// only while the account's machine window is open (PermissionDenied otherwise; NotFound for an unknown account),
+	// at most 8 per window, and returns a poll token.
 	CreateMachineRequest(context.Context, *connect.Request[v1.CreateMachineRequestRequest]) (*connect.Response[v1.CreateMachineRequestResponse], error)
-	// ListMachineRequests returns the open machine requests of the caller's account.
+	// ListMachineRequests returns the newest open machine requests of the caller's account, newest first.
 	ListMachineRequests(context.Context, *connect.Request[v1.ListMachineRequestsRequest]) (*connect.Response[v1.ListMachineRequestsResponse], error)
 	// CompleteMachineRequest stores the response to a machine request of the caller's account, once.
 	CompleteMachineRequest(context.Context, *connect.Request[v1.CompleteMachineRequestRequest]) (*connect.Response[v1.CompleteMachineRequestResponse], error)
@@ -139,6 +147,12 @@ func NewMachineServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 	baseURL = strings.TrimRight(baseURL, "/")
 	machineServiceMethods := v1.File_symbolon_v1_machine_proto.Services().ByName("MachineService").Methods()
 	return &machineServiceClient{
+		openMachineWindow: connect.NewClient[v1.OpenMachineWindowRequest, v1.OpenMachineWindowResponse](
+			httpClient,
+			baseURL+MachineServiceOpenMachineWindowProcedure,
+			connect.WithSchema(machineServiceMethods.ByName("OpenMachineWindow")),
+			connect.WithClientOptions(opts...),
+		),
 		createMachineRequest: connect.NewClient[v1.CreateMachineRequestRequest, v1.CreateMachineRequestResponse](
 			httpClient,
 			baseURL+MachineServiceCreateMachineRequestProcedure,
@@ -246,6 +260,7 @@ func NewMachineServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // machineServiceClient implements MachineServiceClient.
 type machineServiceClient struct {
+	openMachineWindow      *connect.Client[v1.OpenMachineWindowRequest, v1.OpenMachineWindowResponse]
 	createMachineRequest   *connect.Client[v1.CreateMachineRequestRequest, v1.CreateMachineRequestResponse]
 	listMachineRequests    *connect.Client[v1.ListMachineRequestsRequest, v1.ListMachineRequestsResponse]
 	completeMachineRequest *connect.Client[v1.CompleteMachineRequestRequest, v1.CompleteMachineRequestResponse]
@@ -263,6 +278,11 @@ type machineServiceClient struct {
 	getGrantedVaultLog     *connect.Client[v1.GetGrantedVaultLogRequest, v1.GetGrantedVaultLogResponse]
 	getGrantedHeads        *connect.Client[v1.GetGrantedHeadsRequest, v1.GetGrantedHeadsResponse]
 	getGrantedItemBlobs    *connect.Client[v1.GetGrantedItemBlobsRequest, v1.GetGrantedItemBlobsResponse]
+}
+
+// OpenMachineWindow calls symbolon.v1.MachineService.OpenMachineWindow.
+func (c *machineServiceClient) OpenMachineWindow(ctx context.Context, req *connect.Request[v1.OpenMachineWindowRequest]) (*connect.Response[v1.OpenMachineWindowResponse], error) {
+	return c.openMachineWindow.CallUnary(ctx, req)
 }
 
 // CreateMachineRequest calls symbolon.v1.MachineService.CreateMachineRequest.
@@ -352,10 +372,15 @@ func (c *machineServiceClient) GetGrantedItemBlobs(ctx context.Context, req *con
 
 // MachineServiceHandler is an implementation of the symbolon.v1.MachineService service.
 type MachineServiceHandler interface {
-	// CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session
-	// (at most 8 open per account) and returns a poll token.
+	// OpenMachineWindow opens (or renews) the machine window of the caller's account for 10 minutes (spec/05 MA-7):
+	// only while it is open does CreateMachineRequest accept requests for the account, at most 8 per window. A device
+	// of the account opens it when the user starts approving a machine; completing a machine request closes it.
+	OpenMachineWindow(context.Context, *connect.Request[v1.OpenMachineWindowRequest]) (*connect.Response[v1.OpenMachineWindowResponse], error)
+	// CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session,
+	// only while the account's machine window is open (PermissionDenied otherwise; NotFound for an unknown account),
+	// at most 8 per window, and returns a poll token.
 	CreateMachineRequest(context.Context, *connect.Request[v1.CreateMachineRequestRequest]) (*connect.Response[v1.CreateMachineRequestResponse], error)
-	// ListMachineRequests returns the open machine requests of the caller's account.
+	// ListMachineRequests returns the newest open machine requests of the caller's account, newest first.
 	ListMachineRequests(context.Context, *connect.Request[v1.ListMachineRequestsRequest]) (*connect.Response[v1.ListMachineRequestsResponse], error)
 	// CompleteMachineRequest stores the response to a machine request of the caller's account, once.
 	CompleteMachineRequest(context.Context, *connect.Request[v1.CompleteMachineRequestRequest]) (*connect.Response[v1.CompleteMachineRequestResponse], error)
@@ -399,6 +424,12 @@ type MachineServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	machineServiceMethods := v1.File_symbolon_v1_machine_proto.Services().ByName("MachineService").Methods()
+	machineServiceOpenMachineWindowHandler := connect.NewUnaryHandler(
+		MachineServiceOpenMachineWindowProcedure,
+		svc.OpenMachineWindow,
+		connect.WithSchema(machineServiceMethods.ByName("OpenMachineWindow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	machineServiceCreateMachineRequestHandler := connect.NewUnaryHandler(
 		MachineServiceCreateMachineRequestProcedure,
 		svc.CreateMachineRequest,
@@ -503,6 +534,8 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 	)
 	return "/symbolon.v1.MachineService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case MachineServiceOpenMachineWindowProcedure:
+			machineServiceOpenMachineWindowHandler.ServeHTTP(w, r)
 		case MachineServiceCreateMachineRequestProcedure:
 			machineServiceCreateMachineRequestHandler.ServeHTTP(w, r)
 		case MachineServiceListMachineRequestsProcedure:
@@ -545,6 +578,10 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 
 // UnimplementedMachineServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedMachineServiceHandler struct{}
+
+func (UnimplementedMachineServiceHandler) OpenMachineWindow(context.Context, *connect.Request[v1.OpenMachineWindowRequest]) (*connect.Response[v1.OpenMachineWindowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.OpenMachineWindow is not implemented"))
+}
 
 func (UnimplementedMachineServiceHandler) CreateMachineRequest(context.Context, *connect.Request[v1.CreateMachineRequestRequest]) (*connect.Response[v1.CreateMachineRequestResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.CreateMachineRequest is not implemented"))

@@ -44,6 +44,10 @@ func TestMachine(t *testing.T) {
 	// 1: the machine's request (anonymous), 2: the admin lists, registers, grants, answers.
 	machine, keys := logs.NewID(), crypto.GenerateAuthorityKeys()
 	anon := c.Anonymous()
+	_, err := anon.CreateMachineRequest(ctx, a.id, machine, []byte("request"))
+	is(t, "request without a machine window (MA-7)", err, sync.ErrForbidden)
+	is(t, "window without a session", anon.OpenMachineWindow(ctx), client.ErrUnauthenticated)
+	ok(t, a.s.OpenMachineWindow(ctx))
 	poll, err := anon.CreateMachineRequest(ctx, a.id, machine, []byte("request"))
 	ok(t, err)
 	ready, _, err := anon.TakeMachineResponse(ctx, machine, poll)

@@ -11,19 +11,27 @@ import "symbolon/v1/vault.proto";
 option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
 
 // MachineService registers machines, grants them read access to vaults and serves machine sessions (spec/05 §10,
-// MA-1…MA-6). A machine is a read-only principal of vault logs (spec/02 MK-3). Its request and the response are
+// MA-1…MA-7). A machine is a read-only principal of vault logs (spec/02 MK-3). Its request and the response are
 // opaque hints relayed for 10 minutes (like pairing); the admin authenticates the machine by comparing its
 // fingerprint, the machine authenticates the grant against the vault log. A machine session (privilege
 // machine.read) reads only the owner's account log and the logs, heads, blobs and own TK envelopes of the vaults
 // granted to it.
 service MachineService {
-  // CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session
-  // (at most 8 open per account) and returns a poll token.
+  // OpenMachineWindow opens (or renews) the machine window of the caller's account for 10 minutes (spec/05 MA-7):
+  // only while it is open does CreateMachineRequest accept requests for the account, at most 8 per window. A device
+  // of the account opens it when the user starts approving a machine; completing a machine request closes it.
+  rpc OpenMachineWindow(OpenMachineWindowRequest) returns (OpenMachineWindowResponse) {
+    option (symbolon.authz.v1.privilege) = "account.write";
+  }
+
+  // CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session,
+  // only while the account's machine window is open (PermissionDenied otherwise; NotFound for an unknown account),
+  // at most 8 per window, and returns a poll token.
   rpc CreateMachineRequest(CreateMachineRequestRequest) returns (CreateMachineRequestResponse) {
     option (symbolon.authz.v1.privilege) = "public";
   }
 
-  // ListMachineRequests returns the open machine requests of the caller's account.
+  // ListMachineRequests returns the newest open machine requests of the caller's account, newest first.
   rpc ListMachineRequests(ListMachineRequestsRequest) returns (ListMachineRequestsResponse) {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
@@ -107,6 +115,12 @@ service MachineService {
   }
 }
 
+message OpenMachineWindowRequest {}
+
+message OpenMachineWindowResponse {
+  google.protobuf.Timestamp expires_at = 1;
+}
+
 message CreateMachineRequestRequest {
   bytes account_id = 1 [(buf.validate.field).bytes.len = 16];
   bytes machine_id = 2 [(buf.validate.field).bytes.len = 16];
@@ -130,7 +144,7 @@ message MachineRequest {
 }
 
 message ListMachineRequestsResponse {
-  // At most 8 (the limit of open requests per account).
+  // At most 8, newest first (a machine window takes at most 8, spec/05 MA-7).
   repeated MachineRequest requests = 1;
 }
 

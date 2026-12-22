@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,6 +167,16 @@ func TestBrokerClient(t *testing.T) { // BR-39
 		status, body = sb.status, sb.body
 		if _, err := c.Redeem(t.Context(), red); !errors.Is(err, agentclient.ErrRedeem) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A broker that restarted around the approval says so; any other refusal is named by its status only.
+	for text, restarted := range map[string]bool{`{"error":"restarted"}`: true, `{"error":"unauthorized"}`: false,
+		"restarted": false, "": false} {
+		status, body = http.StatusUnauthorized, []byte(text)
+		_, err := c.Redeem(t.Context(), red)
+		if !errors.Is(err, agentclient.ErrRedeem) || errors.Is(err, agentclient.ErrBrokerRestarted) != restarted ||
+			strings.Contains(err.Error(), "status 401") == restarted {
+			t.Errorf("%q: %v", text, err)
 		}
 	}
 	// Unreachable, and a context that is over before the request is built.

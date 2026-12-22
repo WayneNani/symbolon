@@ -66,7 +66,8 @@ type minter interface {
 }
 
 // Agent redeems a grant (BR-39…BR-42): the owner's account log is synced (BR-40; unreachable is ErrUnavailable),
-// the grant opened and checked (ErrGrant), its role looked up in the fresh policy (ErrForbidden), the role's rate
+// the grant opened and checked (ErrGrant; ErrRestarted before the restart fence: this process cannot know whether an
+// earlier one redeemed it, and a device's clock may run up to agent.MaxAhead ahead), its role looked up in the fresh policy (ErrForbidden), the role's rate
 // limit applied (ErrRateLimited) and the grant's replay key inserted (ErrToken on a replay) before the adapter mints
 // the token (ErrUpstream). rec receives what the audit log needs (BR-44), also on failure.
 func (b *Broker) Agent(ctx context.Context, red *agent.Redemption, rec *Record) (*agent.Redeemed, error) {
@@ -85,6 +86,9 @@ func (b *Broker) Agent(ctx context.Context, red *agent.Redemption, rec *Record) 
 		return nil, fmt.Errorf("%w: %w", ErrGrant, err)
 	}
 	rec.setGrant(g)
+	if g.At <= unix(b.Start)+agent.MaxAhead {
+		return nil, ErrRestarted
+	}
 	p, err := b.Policy()
 	if err != nil {
 		return nil, err

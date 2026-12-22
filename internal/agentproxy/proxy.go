@@ -357,7 +357,7 @@ func (p *Proxy) approvalFailed(w http.ResponseWriter, err error, handles []strin
 }
 
 // failure classifies a failed approval: 403 denied or a TOTP code (released in plain mode only, AG-25), 504 no
-// decision, 502 anything else. decided reports whether the human could have answered the request (the first
+// decision, 502 anything else (a broker restarted around the approval is named: asking again helps). decided reports whether the human could have answered the request (the first
 // three: the code identifies it, PX-19).
 func failure(err error) (status int, result, text string, decided bool) {
 	switch {
@@ -368,6 +368,8 @@ func failure(err error) (status int, result, text string, decided bool) {
 			"the secret is a TOTP code, released only in plain mode (symbolon agent request)", true
 	case errors.Is(err, agentclient.ErrTimeout):
 		return http.StatusGatewayTimeout, "timeout", "no decision in time", true
+	case errors.Is(err, agentclient.ErrBrokerRestarted):
+		return http.StatusBadGateway, "refused", agentclient.ErrBrokerRestarted.Error(), false
 	}
 	return http.StatusBadGateway, "refused", "approval failed", false
 }

@@ -290,6 +290,9 @@ const (
 	RedeemPath = "/v1/agent"
 	// RedeemType is the media type of both bodies.
 	RedeemType = "application/cbor"
+	// RedeemRestarted is the error code of a 401 for a grant from before the broker's restart fence (22 BR-41): the
+	// approval is lost, a new one works.
+	RedeemRestarted = "restarted"
 	// MaxRedeem bounds both bodies before they are decoded.
 	MaxRedeem = 64 << 10
 )

@@ -341,6 +341,11 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
   that does not fit the role, not an authorisation question), and for `ssh` the grant's host must be one of the
   role's `hosts` (otherwise 403). Then the role's `max_per_hour` applies (429). The replay key `SHA-256("agent-grant" ‖ request id)` is inserted into
   the replay cache (BR-22) until `until + L` before anything is minted: one token per grant (401 when present). The
+  Because that cache lives in memory, a grant from before the broker's restart fence is refused with 401 `restarted`
+  before its role is looked up: `at ≤ start + 120 s`, where `start` is the process start and 120 s is how far the
+  approving device's clock may run ahead (BR-40), so no grant that an earlier process could have redeemed passes (the
+  rule of BR-19 for ID tokens). The agent side reports it in plain words (23 AG-19); the human has to approve again,
+  at the earliest two minutes after the restart (a persistent cache would lift this, OI-223). The
   order is deliberate: a request refused by the limit does not use up its grant (the agent can retry within the
   window), at the price that a replayed grant counts against the limit; agent roles have their own counters.
 - BR-42 (minting): the adapter mints a token with ttl = min(the role's `ttl`, `until − now`). Forgejo: `POST
@@ -391,7 +396,8 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
   other method 405; there is no listing of roles, issuers or claims. Health endpoints are on a second, plain-HTTP
   listener that accepts only a loopback address (`/healthz`, `/readyz`; ready while a valid, fresh policy is
   loaded).
-- BR-31 (responses): status codes 200, 400 `bad_request`, 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 405
+- BR-31 (responses): status codes 200, 400 `bad_request`, 401 `unauthorized` (a grant from
+  before the restart fence: `restarted`, BR-41), 403 `forbidden`, 404 `not_found`, 405
   `method_not_allowed`, 429 `rate_limited`, 502 `bad_gateway` (vault validation failed, Postgres or template
   failure), 503 `unavailable` (no fresh policy, no key set, replay cache full, target full, server unreachable
   without cache). Error bodies are `{"error": code}`. The success body is
@@ -471,7 +477,7 @@ bound to an issuer) are found.
 | B18 | TLS interception of the JWKS fetch (mis-issued certificate) | inherent for `jwks_url`; `ca` or pinned keys (BR-21) | – |
 | B19 | A CI job with `CREATE` on a schema plants a function or operator overload that the broker's admin would call | BR-24 (`search_path`, qualified statements) | `TestSearchPathHijack`, `TestQueriesQualified` (pgroles) |
 | B20 | A CI job plants a `SECURITY DEFINER` function or a view that a later owner would lend its rights to | BR-25 (dropped with the user, never reassigned) | `TestNoReassign`, `TestLifecycle` (pgroles), `TestPolicyErrors` (`owner`) |
-| B22 | A forged, replayed or redirected agent grant (another broker, another agent, after its window) | BR-40, BR-41; 23 AG-18, AG-19; M18 | `TestOpenGrantRejects` (core/agent), `TestAgentExchange`, `TestAgentHandler`, `TestGrantReplayKey` |
+| B22 | A forged, replayed or redirected agent grant (another broker, another agent, after its window) | BR-40, BR-41; 23 AG-18, AG-19; M18 | `TestOpenGrantRejects` (core/agent), `TestAgentExchange`, `TestAgentHandler`, `TestGrantReplayKey`, `TestAgentRestart` (a grant redeemed before a restart) |
 | B23 | A long-lived adapter credential (bot password, app key, client secret, refresh token, Proxmox password, Cloudflare parent token) issued or logged | BR-38 (own keys), BR-44 | `TestPolicyOwnKeys`, `TestAgentPolicyErrors`, `TestAgentAudit`, `TestAgentCredentials` |
 | B24 | A Forgejo token outlives its window (crash of the broker) | BR-43 | `TestForgejoReap` (internal/broker/tokens), `TestReapTokens`, `TestAgentExchange` |
 | B21 | A role whose `ref` or `environment` constraint is the bare `*` | BR-14 | `TestPolicyErrors` (`ref *`, `environment *`) |

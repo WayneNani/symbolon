@@ -147,7 +147,9 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
   GitHub- und OAuth-Tokens laufen erst beim Dienst ab (höchstens eine Stunde bei GitHub, 30 Minuten bei Home
   Assistant, spec/23 L7). Wo der Platzhalter steht, bestimmt der Agent: bei Proxmox VE ist das Token der ganze
   Header-Wert (`Authorization: symbolon://agent/pve`), bei Cloudflare und Home Assistant ein Bearer-Token
-  (`Authorization: Bearer symbolon://agent/cf`).
+  (`Authorization: Bearer symbolon://agent/cf`). Jede Freigabe wird genau einmal eingelöst. Startet der Broker neu,
+  nimmt er Freigaben von davor und aus den ersten 2 Minuten danach nicht mehr an; der Agent erfährt den Grund und
+  fragt neu.
 
 - `--broker-ssh 'HANDLE=MASCHINE:ROLLE'` macht aus dem Secret ein **SSH-Zertifikat** einer Broker-Rolle der Art
   `ssh` (docs/broker.md, „SSH-Zertifikate für KI-Agenten“). Den Schlüssel erzeugt die Agentenseite pro Anfrage; der

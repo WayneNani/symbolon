@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -28,6 +29,11 @@ var ErrNoBroker = errors.New("agentclient: the approval is for a broker token, b
 
 // ErrRedeem reports a failed redemption at the broker (unreachable, a status other than 200, a malformed answer).
 var ErrRedeem = errors.New("agentclient: the broker did not issue the token")
+
+// ErrBrokerRestarted reports a grant that the broker refuses because it started after, or less than two minutes before,
+// the approval (22 BR-41). It comes with ErrRedeem.
+var ErrBrokerRestarted = errors.New("the broker was restarted around the time of the approval and no longer accepts " +
+	"it; ask again, at the earliest two minutes after the restart")
 
 // Redeemer posts a redemption to a broker and returns its answer (*BrokerClient).
 type Redeemer interface {
@@ -100,6 +106,9 @@ func (c *BrokerClient) Redeem(ctx context.Context, r *agent.Redemption) (*agent.
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
+		if refusal(res) == agent.RedeemRestarted {
+			return nil, fmt.Errorf("%w: %w", ErrRedeem, ErrBrokerRestarted)
+		}
 		return nil, fmt.Errorf("%w: status %d", ErrRedeem, res.StatusCode)
 	}
 	b, _ := io.ReadAll(io.LimitReader(res.Body, agent.MaxRedeem+1)) // a read error leaves a body that does not decode
@@ -108,6 +117,15 @@ func (c *BrokerClient) Redeem(ctx context.Context, r *agent.Redemption) (*agent.
 		return nil, fmt.Errorf("%w: %w", ErrRedeem, err)
 	}
 	return a, nil
+}
+
+// refusal returns the error code of an answer other than 200 (22 BR-31), "" if it has none.
+func refusal(res *http.Response) string {
+	var e struct {
+		Error string `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(res.Body, 1024)).Decode(&e) // anything else leaves it empty
+	return e.Error
 }
 
 // redeem exchanges the grant of an approval, checked against the owner log that opened it, for the token (AG-19) and returns a copy of the decision with the token

@@ -283,7 +283,9 @@ envelope_grant = SC(identity of the current epoch → the broker bundle with the
   `ctx_token = { op: "agent-token", account, agent, request, broker }`, padded to 9216 bytes, decode strictly and
   carry `{v: 1, value: bytes (1…8192; in mode proxy at least 16, PX-12), expires: uint}` with `expires` after the
   decision's `at`. The value replaces the grant; the window becomes min(window, expires − the agent's clock), and a
-  token that has ended is refused. Without a configured broker the approval is refused (`ErrNoBroker`).
+  token that has ended is refused. Without a configured broker the approval is refused (`ErrNoBroker`). When the broker
+  refuses the grant as `restarted` (22 BR-41), the CLI and the proxy (502) say that it restarted around the approval
+  and that asking again helps; they do not ask again on their own (`ErrBrokerRestarted`).
 - AG-20 (SSH certificates): a secret whose `broker` has `ssh` names an agent role of kind `ssh` (22 BR-38): the
   broker certifies an SSH key instead of minting an API token. The agent side generates a fresh Ed25519 key for
   every request (symbolon-proxy keeps the private key in memory only, PX-16; plain mode writes it, AG-22) and puts
@@ -550,7 +552,7 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 | Agent process uses an approved credential for other operations at the allowed host (delete instead of read) | allow rules in the record (AG-16), carried in the signed decision and enforced by the proxy on method and path (PX-13); M16 Q6; L6 |
 | A long-lived API credential is copied out of the agent's reach anyway (logs, a compromised agent host within a window) | a secret with a broker (AG-17): the agent side only ever holds a token the broker minted for the window, at most the role's `ttl`; the credential that mints it stays on the broker host (22 BR-38) |
 | Server or a relay redirects a grant to another broker, or a token to another agent | the grant is sealed to the pinned broker kid and names the agent bundle; the token is sealed to that bundle and bound to the request by `ctx_token` (AG-18, AG-19; M18) |
-| A leaked grant is redeemed twice, or after its window | the broker keeps a replay entry per request until `until` and refuses a grant outside its window (22 BR-40, BR-41) |
+| A leaked grant is redeemed twice, or after its window | the broker keeps a replay entry per request until `until`, refuses a grant outside its window and, because the entries live in memory, every grant approved before or less than two minutes after its own start (22 BR-40, BR-41) |
 | Agent process hides a path from the rules (`..`, encoded `/`, `//`, `;`, double encoding, a method-override header) | AG-16 refuses such paths outright, PX-13 refuses override headers |
 | Agent process exfiltrates through a non-allow-listed host | PX-3 (deny by default); the value never enters the agent process (AGG4) |
 | Server lists a decided request again within its window (approval fatigue) | the device keeps the decided ids in its client state (AG-11, 07 CS-20) and refuses the request without asking (`sync.ErrAgentDecided`) |

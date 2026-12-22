@@ -111,7 +111,7 @@ func TestSSHEndToEnd(t *testing.T) {
 	ref, _ := broker.ParseRef("symbolon://broker/policy")
 	self := broker.NewMachineSource(br.Machine, func(context.Context) (sync.Transport, error) { return br.Session(), nil },
 		0, bnow)
-	b := &broker.Broker{Source: vault, Self: self, PolicyRef: ref, Now: bnow, Start: bnow(),
+	b := &broker.Broker{Source: vault, Self: self, PolicyRef: ref, Now: bnow, Start: bnow().Add(-time.Hour),
 		Replay: &broker.ReplayCache{}, Rates: &broker.RoleRates{}}
 	if err := b.RefreshPolicy(w.Ctx); err != nil {
 		t.Fatal(err)

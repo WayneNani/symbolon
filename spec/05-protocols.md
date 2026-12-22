@@ -914,7 +914,7 @@ Machine M                                     Server                          Ad
 - MA-3 (machine sign-in, SV-9): `BeginMachineSignIn(account, machine)` returns a challenge without revealing whether
   the machine exists; the machine signs `Sign(B_M, "server-signin", SignIn{v: 1, server, account, authority:
   machine id, challenge, session_key})`; the server verifies it with the bundle registered for (account, machine)
-  and creates a session bound to the session key (SV-1, SV-5, SV-6) with the single privilege `machine.read`. A
+  and creates a session bound to the session key (SV-1, SV-5, SV-6) with the privileges of SV-9. A
   revoked machine (`RevokeMachine`) cannot sign in and its sessions end.
 - MA-4 (machine sessions): a machine session reads the owner's account log, and the log, heads, blobs and its own
   TK envelopes of the vaults granted to it (`MachineService`: `GetAccountLog`, `GetVaultLog`, `GetHeads`,
@@ -923,7 +923,9 @@ Machine M                                     Server                          Ad
   and envelopes are audited with the machine id.
 - MA-5 (grants): `GrantMachine` and `PutMachineEnvelope` need vault admin rights for the vault and a machine
   registered for the caller's account. The vault-log grant is what the machine checks; the server-side grant is
-  access control only. Removal is `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
+  access control only, and it counts only while the machine's account is itself a member of the vault (server-side
+  mirror, any role): an account that another admin removes from a vault it had created loses its machines' access at
+  the same moment, in sessions that exist too (`app.machine_vault`, migration 00036). Removal is `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
 - MA-6 (decided, OI-42): a machine reads only its owner's account log, never other accounts' or org logs, so it uses
   only vaults owned by its trust anchor in which no other account is or ever was a principal: a verifier of a vault
   log needs the account log of every principal (VL-3 checks each grantee's genesis kid) and of every signer and
@@ -1266,7 +1268,8 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
 - SV-7 (poll tokens): pairing and confirmation rendezvous (§3, §3.1) hand the creator a random 32-byte poll token;
   the server stores `H(LABEL("poll-token") ‖ token)` and releases the response only against the token.
 - SV-9 (machine sign-in, 05 §10 MA-3): as SV-2 with `authority` = the machine id and the bundle registered with
-  `RegisterMachine`; the session's only privilege is `machine.read`.
+  `RegisterMachine`; the session's only privileges are `machine.read` and `agent.request`
+  (23 AG-2).
 - SV-10 (IdP assertion, phase 4, 24 IP-9…IP-14): for an org whose policy requires an IdP login, a device-authority
   session presents an ID token whose `nonce` is `base64url(H(LABEL("idp-nonce") ‖ session_key))`; the server keeps
   only the expiry of the login per (account, authority, org) and treats sessions of that authority without an

@@ -7,6 +7,7 @@
 package agentproxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -104,7 +105,8 @@ type grantKey struct{ handle, host string }
 
 // grant is an accepted approval: the value, the allow rules of the decision (AG-16) and the end of the window; for
 // an SSH secret the key and the certificate instead of a value (PX-16). confirm is the confirmation code of the
-// request that asked (AG-27); a failed approval returns a grant with the code only.
+// request that asked (AG-27); a failed approval returns a grant with the code only. The value of a held grant is wiped
+// when the window ends, so whoever leaves Proxy.mu takes a clone.
 type grant struct {
 	value   []byte
 	allow   []items.AgentRule
@@ -113,11 +115,19 @@ type grant struct {
 	confirm string
 }
 
-// call is one approval in flight; concurrent requests for the same (handle, host) wait for it (PX-5).
+// clone returns the grant with a value of its own, which the caller wipes.
+func (g grant) clone() grant {
+	g.value = bytes.Clone(g.value)
+	return g
+}
+
+// call is one approval in flight; concurrent requests for the same (handle, host) wait for it (PX-5). Its grant has a
+// value of its own, wiped when the last waiter took a clone.
 type call struct {
-	done chan struct{}
-	g    grant
-	err  error
+	done    chan struct{}
+	waiters int // under Proxy.mu, as g and err
+	g       grant
+	err     error
 }
 
 // ErrConfig reports an invalid proxy configuration.
@@ -279,16 +289,21 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) outcome {
 	}
 	handles := slices.Sorted(maps.Keys(uses))
 	values := map[string][]byte{}
+	defer func() {
+		for _, v := range values {
+			wipe(v)
+		}
+	}()
 	for _, h := range handles {
 		g, err := p.value(r.Context(), h, host, purposeOf(r, p.cfg.Purpose), false)
 		if err != nil {
 			return p.approvalFailed(w, err, handles, h, g.confirm)
 		}
+		values[h] = g.value
 		addConfirm(w, h, g.confirm) // on every answer from here on, the 403 of a request outside the rules too
 		if err := permitted(r, g.allow); err != nil {
 			return refuse(w, http.StatusForbidden, "denied", err.Error(), handles)
 		}
-		values[h] = g.value
 	}
 	return p.forward(w, r, host, uses, values, handles)
 }
@@ -303,7 +318,13 @@ func addConfirm(w http.ResponseWriter, handle, code string) {
 
 // overrideHeaders let some frameworks treat a request as another method; a request using a secret with allow rules
 // must not carry them (PX-13).
-var overrideHeaders = []string{"X-Http-Method-Override", "X-Http-Method", "X-Method-Override"}
+var overrideHeaders = []string{"x-http-method-override", "x-http-method", "x-method-override"}
+
+// overrides reports whether a header name is one of overrideHeaders. Servers that pass headers on as CGI variables
+// (CGI, WSGI, PHP) do not tell "_" from "-", so neither does this.
+func overrides(name string) bool {
+	return slices.Contains(overrideHeaders, strings.ReplaceAll(strings.ToLower(name), "_", "-"))
+}
 
 // errRules is the answer to a request outside the allow rules of a decision (PX-13).
 var errRules = errors.New("request not allowed by the agent record's rules")
@@ -314,8 +335,8 @@ func permitted(r *http.Request, allow []items.AgentRule) error {
 	if len(allow) == 0 {
 		return nil
 	}
-	for _, h := range overrideHeaders {
-		if _, ok := r.Header[h]; ok {
+	for name := range r.Header {
+		if overrides(name) {
 			return errRules
 		}
 	}
@@ -470,12 +491,13 @@ func (p *Proxy) allowed(handle, header, host string) error {
 
 // value returns the grant of a handle for a host: a held grant whose window is open, else a new approval (PX-5,
 // PX-7); for an SSH secret (ssh) the approval asks for a certificate of a new key (PX-15). Concurrent callers for the
-// same (handle, host) share one approval.
+// same (handle, host) share one approval. The value belongs to the caller, who wipes it.
 func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh bool) (grant, error) {
 	k := grantKey{handle, host}
 	p.mu.Lock()
 	if g, ok := p.grants[k]; ok {
 		if p.cfg.Now().Before(g.until) {
+			g = g.clone()
 			p.mu.Unlock()
 			return g, nil
 		}
@@ -483,8 +505,9 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh boo
 		delete(p.grants, k)
 	}
 	if c, ok := p.pending[k]; ok {
+		c.waiters++
 		p.mu.Unlock()
-		return c.wait(ctx)
+		return p.wait(ctx, c)
 	}
 	c := &call{done: make(chan struct{})}
 	p.pending[k] = c
@@ -513,14 +536,20 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh boo
 	if err == nil {
 		p.grants[k] = g
 	}
-	c.g, c.err = g, err
+	c.g, c.err = g.clone(), err
+	if c.waiters == 0 {
+		wipe(c.g.value)
+	}
+	g = g.clone()
 	p.mu.Unlock()
 	if g.ssh != nil {
 		p.reload() // before anyone learns of the grant: the certificate is in the agent when the answer arrives
+	}
+	if err == nil {
 		time.AfterFunc(g.until.Sub(p.cfg.Now()), p.expire)
 	}
 	close(c.done)
-	return c.g, c.err
+	return g, err
 }
 
 // accepted turns an approval into a grant: the value, or for a request with a key the key, the certificate and the
@@ -541,14 +570,26 @@ func (p *Proxy) accepted(handle, host string, key *crypto.SSHKey, r *agent.Reque
 		comment: "symbolon-proxy " + handle + "@" + host}}, nil
 }
 
-// wait waits for an approval in flight.
-func (c *call) wait(ctx context.Context) (grant, error) {
+// wait waits for an approval in flight, of which the caller is counted as a waiter.
+func (p *Proxy) wait(ctx context.Context, c *call) (grant, error) {
+	var ended error
 	select {
 	case <-c.done:
-		return c.g, c.err
 	case <-ctx.Done():
-		return grant{}, ctx.Err()
+		ended = ctx.Err()
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	g, err := c.g.clone(), c.err
+	c.waiters--
+	if c.waiters == 0 {
+		wipe(c.g.value)
+	}
+	if ended != nil {
+		wipe(g.value)
+		return grant{}, ended
+	}
+	return g, err
 }
 
 // wipe overwrites a value that is no longer used.
@@ -589,15 +630,9 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, host string, use
 			}
 		}
 	}
-	res, err := p.cfg.Upstream.RoundTrip(out)
-	if err != nil {
-		return refuse(w, http.StatusBadGateway, "refused", "upstream unreachable", handles)
-	}
-	defer func() { _ = res.Body.Close() }()
-	if encoded(res.Header.Get("Content-Encoding")) {
-		return refuse(w, http.StatusBadGateway, "refused", "encoded response refused", handles)
-	}
+	// Before the request leaves: what is redacted must not depend on anything that changes while it is under way.
 	var set redactions
+	defer set.wipe()
 	for _, h := range handles {
 		set.add(string(values[h]), Placeholder(h))
 	}
@@ -608,6 +643,14 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, host string, use
 		}
 	}
 	vals, repl := set.sorted()
+	res, err := p.cfg.Upstream.RoundTrip(out)
+	if err != nil {
+		return refuse(w, http.StatusBadGateway, "refused", "upstream unreachable", handles)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if encoded(res.Header.Get("Content-Encoding")) {
+		return refuse(w, http.StatusBadGateway, "refused", "encoded response refused", handles)
+	}
 	for name, vs := range res.Header {
 		if slices.Contains(hopHeaders, name) {
 			continue

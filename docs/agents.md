@@ -40,7 +40,7 @@ Agent (Sandbox) ──http://api.example.org + Platzhalter──► symbolon-pro
   Pfade, etwa nur `GET` auf `/api/v1/repos/*/issues/**`; ohne Regeln ist jede Anfrage an den Host erlaubt. APIs, die das Token zurückspiegeln, entschärft der Proxy nur für
   die Formen, die er kennt: den Wert, den ganzen eingesetzten Header, die Base64-Zugangsdaten von
   `Authorization: Basic` und deren JSON-Escapes (spec/23 PX-8). Anders kodierte Echos (Base64 des Werts allein,
-  Prozent-Kodierung, Kompression, Hashes) erkennt er nicht. Gib Tokens mit dem **kleinsten Scope**, den die API
+  Prozent-Kodierung, Kompression, Hashes) und Bruchstücke des Werts erkennt er nicht. Gib Tokens mit dem **kleinsten Scope**, den die API
   anbietet, und kurze Zeitfenster.
 - **Über den Proxy nur Werte, die man nicht raten kann.** Das Schwärzen ist selbst ein Orakel: Der Agent lässt die
   API einen Text seiner Wahl zurückspiegeln (eine Suche, eine Fehlerseite) und sieht, ob der Proxy ihn ersetzt hat.
@@ -123,8 +123,8 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
 
   Der Freigabedialog zeigt die Regeln, die Entscheidung trägt sie signiert mit, und der Proxy lehnt alles andere
   mit 403 ab, ohne dich erneut zu fragen (spec/23 AG-16, PX-13). Pfade, die eine API anders lesen könnte als die
-  Regel (`..`, kodiertes `/`, `//`, `;`, doppelt kodiert), und Header wie `X-HTTP-Method-Override` lehnt er immer
-  ab. Grenzen: Query und Body prüft er nicht; eine API, die die Methode aus dem Body nimmt oder alles über einen
+  Regel (`..`, kodiertes `/`, `//`, `;`, doppelt kodiert), und Header wie `X-HTTP-Method-Override` (auch mit Unterstrichen
+  geschrieben) lehnt er immer ab. Grenzen: Query und Body prüft er nicht; eine API, die die Methode aus dem Body nimmt oder alles über einen
   Pfad abwickelt (GraphQL), kann mehr, als die Regel sagt (spec/23 L6). Im Klartext-Modus sind Regeln nur ein
   Hinweis.
 

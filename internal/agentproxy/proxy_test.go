@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"runtime"
 	"strings"
 	stdsync "sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -445,13 +447,15 @@ func TestAllowRules(t *testing.T) { // AG-16, PX-13
 		method, target string
 		hdr            map[string]string
 	}{
-		"method":         {"DELETE", "http://api.example.org/api/v1/repos/me/issues/3", nil},
-		"path":           {"GET", "http://api.example.org/api/v1/admin/users", nil},
-		"dot segments":   {"GET", "http://api.example.org/api/v1/repos/me/issues/%2e%2e/%2e%2e/%2e%2e/admin", nil},
-		"encoded slash":  {"GET", "http://api.example.org/api/v1/repos/me%2Fx/issues", nil},
-		"empty segment":  {"GET", "http://api.example.org/api/v1/repos//issues", nil},
-		"override":       {"GET", "http://api.example.org/api/v1/repos/me/issues/3", map[string]string{"X-HTTP-Method-Override": "DELETE"}},
-		"override other": {"POST", "http://api.example.org/api/v1/repos/me/x/issues/3/comments", map[string]string{"X-Method-Override": "PUT"}},
+		"method":                     {"DELETE", "http://api.example.org/api/v1/repos/me/issues/3", nil},
+		"path":                       {"GET", "http://api.example.org/api/v1/admin/users", nil},
+		"dot segments":               {"GET", "http://api.example.org/api/v1/repos/me/issues/%2e%2e/%2e%2e/%2e%2e/admin", nil},
+		"encoded slash":              {"GET", "http://api.example.org/api/v1/repos/me%2Fx/issues", nil},
+		"empty segment":              {"GET", "http://api.example.org/api/v1/repos//issues", nil},
+		"override":                   {"GET", "http://api.example.org/api/v1/repos/me/issues/3", map[string]string{"X-HTTP-Method-Override": "DELETE"}},
+		"override other":             {"POST", "http://api.example.org/api/v1/repos/me/x/issues/3/comments", map[string]string{"X-Method-Override": "PUT"}},
+		"override as a CGI variable": {"GET", "http://api.example.org/api/v1/repos/me/issues/3", map[string]string{"x_http_method_override": "DELETE"}},
+		"override mixed":             {"GET", "http://api.example.org/api/v1/repos/me/issues/3", map[string]string{"X-HTTP_Method": "DELETE"}},
 	} {
 		hdr := map[string]string{"Authorization": "token " + Placeholder("forgejo")}
 		for k, v := range tc.hdr {
@@ -512,5 +516,152 @@ func TestSharedDenial(t *testing.T) {
 	}
 	if len(f.up.got) != 0 {
 		t.Fatal("forwarded after a denial")
+	}
+}
+
+// roundTrip is an upstream made of a function.
+type roundTrip func(*http.Request) *http.Response
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+func answer(header http.Header, body string) *http.Response {
+	return &http.Response{StatusCode: 200, Header: header, Body: io.NopCloser(strings.NewReader(body))}
+}
+
+// TestRedactAfterWindow (PX-7, PX-8): the window ends while a request is under way, and another request drops the
+// held value: the answer to the first one is redacted all the same.
+func TestRedactAfterWindow(t *testing.T) {
+	f := newFixture(t)
+	ph := Placeholder("forgejo")
+	auth := map[string]string{"Authorization": "Bearer " + ph}
+	nested := false
+	f.p.cfg.Upstream = roundTrip(func(r *http.Request) *http.Response {
+		sent := r.Header.Get("Authorization")
+		if !nested {
+			nested = true
+			f.now = f.now.Add(61 * time.Second)
+			f.do("GET", "http://api.example.org/second", auth)
+		}
+		tok := strings.TrimPrefix(sent, "Bearer ")
+		if tok != "tok-123" {
+			t.Errorf("sent %q", tok)
+		}
+		return answer(http.Header{"X-Echo": {tok}}, `{"token":"`+tok+`"}`)
+	})
+	w := f.do("GET", "http://api.example.org/first", auth)
+	if got := w.Body.String(); got != `{"token":"`+ph+`"}` || w.Header().Get("X-Echo") != ph {
+		t.Fatalf("body %q, header %q", got, w.Header().Get("X-Echo"))
+	}
+	if f.ask.count() != 2 {
+		t.Fatalf("%d approvals", f.ask.count())
+	}
+}
+
+// TestRedactTruncatedHeader (PX-8): an answer that ends inside the longer form of an echo still loses the value.
+func TestRedactTruncatedHeader(t *testing.T) {
+	f := newFixture(t)
+	f.p.cfg.Upstream = roundTrip(func(r *http.Request) *http.Response {
+		v, _, _ := strings.Cut(r.Header.Get("Authorization"), ",")
+		return answer(http.Header{"X-Echo": {v}}, "you sent "+v)
+	})
+	ph := Placeholder("forgejo")
+	w := f.do("GET", "http://api.example.org/", map[string]string{"Authorization": "Bearer " + ph + ", x"})
+	if got := w.Body.String(); got != "you sent Bearer "+ph || w.Header().Get("X-Echo") != "Bearer "+ph {
+		t.Fatalf("body %q, header %q", got, w.Header().Get("X-Echo"))
+	}
+}
+
+// TestNoTrailers (PX-8): trailers of the answer are not passed on (they are not redacted).
+func TestNoTrailers(t *testing.T) {
+	f := newFixture(t)
+	f.p.cfg.Upstream = roundTrip(func(r *http.Request) *http.Response {
+		res := answer(http.Header{"Trailer": {"X-Echo"}}, "ok")
+		res.Trailer = http.Header{"X-Echo": {r.Header.Get("Private-Token")}}
+		return res
+	})
+	w := f.do("GET", "http://api.example.org/", map[string]string{"Private-Token": Placeholder("forgejo")})
+	if res := w.Result(); len(res.Trailer) != 0 || res.Header.Get("Trailer") != "" || res.Header.Get("X-Echo") != "" {
+		t.Fatalf("trailers %v, headers %v", res.Trailer, res.Header)
+	}
+}
+
+// TestValuesPerRequest (PX-7): every request has a value of its own while others drop the held one; run with -race.
+// Each waiter of a shared approval gets the value, and nothing of it stays with the approval.
+func TestValuesPerRequest(t *testing.T) {
+	f := newFixture(t)
+	var now atomic.Int64
+	now.Store(1000)
+	f.p.cfg.Now = func() time.Time { return time.Unix(now.Load(), 0) }
+	f.p.cfg.Upstream = roundTrip(func(r *http.Request) *http.Response {
+		tok := r.Header.Get("Private-Token")
+		if tok != "tok-123" {
+			t.Errorf("sent %q", tok)
+		}
+		return answer(http.Header{}, tok)
+	})
+	var wg stdsync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 50 {
+				w := f.do("GET", "http://api.example.org/", map[string]string{"Private-Token": Placeholder("forgejo")})
+				if w.Body.String() != Placeholder("forgejo") {
+					t.Errorf("body %q", w.Body)
+				}
+				now.Add(20)
+			}
+		})
+	}
+	wg.Wait()
+
+	f = newFixture(t)
+	f.ask.block = make(chan struct{})
+	k := grantKey{"forgejo", "api.example.org"}
+	got := make([]grant, 3)
+	for i := range got {
+		wg.Go(func() { got[i], _ = f.p.value(context.Background(), k.handle, k.host, "", false) })
+	}
+	var c *call
+	for waiting := 0; waiting < len(got)-1; runtime.Gosched() {
+		f.p.mu.Lock()
+		if c = f.p.pending[k]; c != nil {
+			waiting = c.waiters
+		}
+		f.p.mu.Unlock()
+	}
+	close(f.ask.block)
+	wg.Wait()
+	f.now = f.now.Add(61 * time.Second)
+	f.p.expire()
+	for _, g := range got {
+		if string(g.value) != "tok-123" {
+			t.Fatalf("a caller's value: %q", g.value)
+		}
+	}
+	if bytes.Count(c.g.value, []byte{0}) != len("tok-123") {
+		t.Fatalf("the approval keeps %q", c.g.value)
+	}
+}
+
+// TestValueWipedAtWindowEnd (PX-7): the held value is wiped by a timer, without a further request.
+func TestValueWipedAtWindowEnd(t *testing.T) {
+	f := newFixture(t)
+	f.p.cfg.Now = time.Now
+	f.ask.window = 1
+	if w := f.do("GET", "http://api.example.org/", map[string]string{"Private-Token": Placeholder("forgejo")}); w.Code != 201 {
+		t.Fatal(w.Code)
+	}
+	f.p.mu.Lock()
+	value := f.p.grants[grantKey{"forgejo", "api.example.org"}].value
+	f.p.mu.Unlock()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		f.p.mu.Lock()
+		held, wiped := len(f.p.grants), bytes.Count(value, []byte{0}) == len(value)
+		f.p.mu.Unlock()
+		if held == 0 && wiped {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d grants held, wiped %v", held, wiped)
+		}
 	}
 }

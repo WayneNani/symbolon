@@ -446,14 +446,19 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
   system roots, no proxy from the environment, no redirects followed (3xx answers are passed back), no cookies, a
   30-second response-header timeout.
 - PX-7 (window): an accepted value is kept in memory for (handle, host) only, until the window ends on the proxy's
-  monotonic clock; then it is wiped. A value is never written to disk.
+  monotonic clock; then a timer wipes it. Every request works on a copy of its own, taken before anything can wipe the
+  held value and wiped when the request ends, so a request under way when the window ends is still answered with the
+  replacement of PX-8. The header text handed to the HTTP stack is left to the garbage collector. A value is never
+  written to disk.
 - PX-8 (responses): exact occurrences of an injected value in response header values and in the body are replaced
   by the placeholder before they reach the agent (a streaming replacement). So are the forms an API echoes when it
   reflects the request: every header value the proxy changed, as a whole, by the value the agent sent; the base64
   credentials of an injected `Authorization: Basic` value (`base64("user:value")`, which contains the value only
   encoded) by those the agent sent; and each of these forms and the value also JSON-escaped (minimal escaping, with
-  HTML escaping as `\u003c`, with `/` as `\/`) by the same escape of the replacement. Longer forms are replaced
-  first. A response with a `Content-Encoding` other than `identity` is answered 502, since it could hide the value
+  HTML escaping as `\u003c`, with `/` as `\/`) by the same escape of the replacement. The forms are collected before
+  the request leaves. The longest form at a position is replaced; where occurrences overlap, every byte of each of them
+  is replaced; the end of the body is searched for the shorter forms when no longer one can complete any more. Trailers
+  of the response are dropped. A response with a `Content-Encoding` other than `identity` is answered 502, since it could hide the value
   from the replacement. What is not recognised is limit L2.
   The replacement is also an oracle: the agent process can make the API reflect a text of its choice (a search, an
   error page) and see whether the proxy replaced it, that is whether the text equals the value. PX-12 keeps that
@@ -470,7 +475,8 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 - PX-13 (allow rules): a decision's allow rules (AG-11, AG-16) stay with its value for (handle, host) until the
   window ends. Before forwarding, every handle of a request must permit it: its rules (if any) must name the
   method and match the escaped path exactly as it is forwarded, and the request must carry none of the headers
-  `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` (which some frameworks take as the method).
+  `X-HTTP-Method-Override`, `X-HTTP-Method` and `X-Method-Override` (which some frameworks take as the method), in any
+  case and with `_` in place of any `-` (servers that pass headers on as CGI variables do not tell the two apart).
   Otherwise it is answered 403 without forwarding; within the window this asks no one again. A request outside the
   rules without a held grant asks first (the proxy learns the rules from the decision) and is then refused.
 - PX-14 (SSH secrets): `--ssh HANDLE@HOST[,HOST…]` (repeatable) names a secret of an SSH broker role (AG-20) and the
@@ -569,7 +575,8 @@ Limits:
   credential (that is the grant), including requests that store data under that credential or make the API echo it.
   PX-8 removes the echoes it knows (the value, the injected header value, the Basic credentials, their JSON escapes)
   and nothing else: the value base64-encoded on its own or at another offset, percent-, HTML- or `\u`-escaped
-  beyond the JSON forms of PX-8, split across a chunked or otherwise transformed body, hashed, reversed, or in a
+  beyond the JSON forms of PX-8, only a part of the value (an answer cut off or a byte range within an echo), split
+  across a chunked or otherwise transformed body, hashed, reversed, or in a
   compressed body the API sends although `Accept-Encoding: identity` asked for none (refused only when it declares
   `Content-Encoding`). An allow-listed host that wants to leak the credential to the agent can always do so.
   The replacement itself tells the agent whether a reflected text equals the value (PX-8); PX-12 makes that useless

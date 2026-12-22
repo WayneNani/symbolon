@@ -10,17 +10,18 @@ import (
 )
 
 // redactor writes to w with every occurrence of a value replaced by its placeholder (spec/23 PX-8). It keeps at
-// most the longest value minus one byte back, so a value split across two writes is still found. Close writes the
-// rest.
+// most the longest value minus one byte back, so a value split across two writes is still found. Close decides and
+// writes the rest.
 type redactor struct {
-	w      io.Writer
-	values [][]byte
-	repl   [][]byte
-	max    int
-	tail   []byte
+	w       io.Writer
+	values  [][]byte // longest first
+	repl    [][]byte
+	max     int
+	tail    []byte // the bytes kept back: they could start a value
+	covered int    // the first bytes of tail that belong to a value already replaced
 }
 
-// newRedactor returns a redactor of values (non-empty) to their replacements.
+// newRedactor returns a redactor of values (non-empty, longest first) to their replacements.
 func newRedactor(w io.Writer, values, repl [][]byte) *redactor {
 	m := 0
 	for _, v := range values {
@@ -31,42 +32,41 @@ func newRedactor(w io.Writer, values, repl [][]byte) *redactor {
 
 // Write implements io.Writer; it reports len(p) once the redacted bytes that can be decided are written.
 func (r *redactor) Write(p []byte) (int, error) {
-	buf := append(r.tail, p...)
-	out, rest := r.scan(buf)
-	r.tail = append([]byte(nil), rest...)
-	if _, err := r.w.Write(out); err != nil {
+	if _, err := r.w.Write(r.scan(append(r.tail, p...), false)); err != nil {
 		return 0, err
 	}
 	return len(p), nil
 }
 
-// Close writes the bytes kept back (they cannot start a full value any more).
+// Close writes the bytes kept back. No longer value can complete any more, but a shorter one may be among them.
 func (r *redactor) Close() error {
-	_, err := r.w.Write(r.tail)
-	r.tail = nil
+	_, err := r.w.Write(r.scan(r.tail, true))
 	return err
 }
 
-// scan returns the redacted output of buf and the suffix that could still be the start of a value.
-func (r *redactor) scan(buf []byte) ([]byte, []byte) {
+// scan returns the redacted output of buf and keeps the suffix that could still be the start of a value, none if buf
+// is the end of the text (final). Every byte of every occurrence is replaced, also where occurrences overlap: each
+// one that reaches beyond the bytes already replaced adds its placeholder.
+func (r *redactor) scan(buf []byte, final bool) []byte {
 	var out []byte
-	i := 0
-	for i < len(buf) {
-		if n, ok := r.match(buf[i:]); ok {
-			out = append(out, r.repl[n]...)
-			i += len(r.values[n])
-			continue
+	end := r.covered // buf[:end] is replaced
+	for i := range buf {
+		if !final && r.partial(buf[i:]) {
+			r.tail, r.covered = bytes.Clone(buf[i:]), max(end-i, 0)
+			return out
 		}
-		if r.partial(buf[i:]) {
-			return out, buf[i:]
+		if n, ok := r.match(buf[i:]); ok && i+len(r.values[n]) > end {
+			out, end = append(out, r.repl[n]...), i+len(r.values[n])
 		}
-		out = append(out, buf[i])
-		i++
+		if i >= end {
+			out = append(out, buf[i])
+		}
 	}
-	return out, nil
+	r.tail, r.covered = nil, 0
+	return out
 }
 
-// match returns the index of a value that b starts with.
+// match returns the index of the longest value that b starts with.
 func (r *redactor) match(b []byte) (int, bool) {
 	for n, v := range r.values {
 		if bytes.HasPrefix(b, v) {
@@ -82,20 +82,16 @@ func (r *redactor) partial(b []byte) bool {
 		return false
 	}
 	for _, v := range r.values {
-		if bytes.HasPrefix(v, b) {
+		if len(v) > len(b) && bytes.HasPrefix(v, b) {
 			return true
 		}
 	}
 	return false
 }
 
-// redactString replaces every value in s by its placeholder.
+// redactString replaces every value (longest first) in s by its placeholder.
 func redactString(s string, values, repl [][]byte) string {
-	b := []byte(s)
-	for n, v := range values {
-		b = bytes.ReplaceAll(b, v, repl[n])
-	}
-	return string(b)
+	return string(newRedactor(nil, values, repl).scan([]byte(s), true))
 }
 
 // redactions collects what PX-8 replaces in a response: each injected value, each injected header value as a whole
@@ -145,6 +141,13 @@ func (r *redactions) sorted() ([][]byte, [][]byte) {
 		values[n], repl[n] = r.values[i], r.repl[i]
 	}
 	return values, repl
+}
+
+// wipe overwrites the collected forms, which contain values.
+func (r *redactions) wipe() {
+	for _, v := range r.values {
+		wipe(v)
+	}
 }
 
 // jsonForms returns s, its JSON string escape without and with HTML escaping (encoding/json's default) and the

@@ -993,6 +993,9 @@ symbolon-admin account enable alice                                     # wieder
   `ResolveAccount` kennt das Handle nicht mehr, und der Abruf des Wiederherstellungsmaterials ist gesperrt. Der Befehl
   nennt die Zahl der beendeten Sitzungen; ein zweites `disable` beendet Sitzungen, die noch offen sind, und ändert
   sonst nichts.
+  Das gilt auch für eine Anmeldung, die beim Sperren gerade läuft (Migration 00035): Sie scheitert und lebt nach dem
+  Entsperren nicht auf. Antworten auf Kopplungs- und Maschinenanfragen gibt der Server so lange nicht heraus, und
+  Push-Hinweise gehen erst nach dem Entsperren hinaus.
 - **Entsperren** hebt nur die Sperre auf. Beendete Sitzungen bleiben beendet; die Geräte melden sich neu an.
 - **Was bleibt:** Daten, Logs, Tresore und Mitgliedschaften bleiben unverändert; geteilte Tresore sehen das Konto
   weiter als Mitglied. Die Sperre ist reine Zugangskontrolle des Servers, kein Schutz der Daten gegenüber dem

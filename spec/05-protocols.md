@@ -1255,7 +1255,10 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   every session of the account at once, its machines' included, and is recorded in the audit log, and the server
   refuses a disabled account at sign-in, `ResolveAccount`, the recovery fetch and every request. Its share and request
   links, which need no session, answer like unknown links while it is disabled and work again after an `enable` for
-  the rest of their lifetime (08 SL-20, 18 RL-21). There is no refresh: clients sign in again, also after an `enable`.
+  the rest of their lifetime (08 SL-20, 18 RL-21). The creation of a session checks the account itself, on its locked
+  row, so a sign-in that was in progress during the disable leaves no session that an `enable` would bring to life; a
+  waiting response to a pairing or machine request is not handed out (PR-5, MA-3) and no push ping is sent (17 NT-15)
+  while the account is disabled. There is no refresh: clients sign in again, also after an `enable`.
 - SV-6 (request proof): the server accepts a proof whose `time` lies between 60 s in the past and 30 s in the future,
   whose signature verifies under the session key (SS-1, SS-2) over the procedure, token hash and body of this
   request, and whose `nonce` it has not seen. Nonces are kept in storage shared by all server instances until the

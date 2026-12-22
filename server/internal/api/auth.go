@@ -124,8 +124,8 @@ func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Requ
 	token, hash := auth.NewToken()
 	expires, err := a.st.CreateSession(ctx, account, store.NewSession{TokenHash: hash, Method: "authority",
 		AuthorityID: authorityID, SessionKey: m.GetSessionKey(), Privileges: store.AllPrivileges, TTL: a.ttl})
-	if err != nil {
-		return nil, toConnect(ctx, err)
+	if err != nil { // the account may have been disabled since the challenge
+		return nil, toConnect(ctx, signInErr(err))
 	}
 	return connect.NewResponse(&symbolonv1.FinishAuthoritySignInResponse{SessionToken: token, ExpiresAt: ts(expires)}), nil
 }
@@ -246,8 +246,8 @@ func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Reques
 	expires, err := a.st.LoginSession(ctx, account, store.Credential{CredentialID: stored.CredentialID, JSON: updated},
 		store.NewSession{TokenHash: hash, Method: "webauthn", CredentialID: stored.CredentialID,
 			SessionKey: c.SessionKey, Privileges: store.AllPrivileges, TTL: a.ttl})
-	if err != nil {
-		return nil, toConnect(ctx, err)
+	if err != nil { // the account may have been disabled since the challenge
+		return nil, toConnect(ctx, signInErr(err))
 	}
 	return connect.NewResponse(&symbolonv1.FinishWebAuthnLoginResponse{
 		SessionToken: token, ExpiresAt: ts(expires), CredentialId: stored.CredentialID}), nil

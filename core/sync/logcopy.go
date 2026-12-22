@@ -76,7 +76,7 @@ func copySizeOf(c LogCopy) int {
 	return size
 }
 
-// copyOf returns// copyOf returns the decoded copy of a log, or nil (checked when the state was decoded: checkCopies).
+// copyOf returns the decoded copy of a log, or nil (checked when the state was decoded: checkCopies).
 func copyOf(w *ClientState, id logs.LogID) []*logs.Entry {
 	c, ok := lookup(w.Copies, copyKey(LogCopy{Log: id}), copyKey)
 	if !ok {

@@ -17,6 +17,11 @@ weitermachen, sondern nachsehen.
   Eine Zwischenablage gibt es in Phase 1 nicht.
 - **Lokale Daten** liegen in `$SYMBOLON_HOME`, sonst `$XDG_DATA_HOME/symbolon`, sonst `~/.local/share/symbolon`
   (Verzeichnis 0700, Dateien 0600). Ein Verzeichnis gehört genau einem Gerät oder einer Maschine.
+- **Mehrere Befehle gleichzeitig** (zwei Terminals, ein laufender `ssh-agent`) sind erlaubt (07 CS-4a): Sie arbeiten
+  nacheinander, jeder auf dem gespeicherten Stand. Ein Befehl wartet bis zu 30 Sekunden auf einen anderen und bricht
+  dann mit einer Meldung ab. Während ein Befehl auf eine Eingabe oder ein anderes Gerät wartet, hält er niemanden auf.
+  Hat ein anderer Befehl in dieser Zeit etwas geändert, übernehmen Kopplung, Bestätigung, neue Recovery-Codes und die
+  Freigabe von Maschinen den neuen Stand; alle anderen Befehle enden mit der Bitte, sie noch einmal zu starten.
 
 | Datei | Inhalt |
 |---|---|
@@ -25,8 +30,16 @@ weitermachen, sondern nachsehen.
 | `device` | Geräte-Datensatz: Server, Konto, Autoritäts-ID, gewrappter Zustandsschlüssel, verschlüsselter Gerätezustand (07 CS-11, CS-12) |
 | `journal` | nur während einer Rotation: neuer Gerätezustand und noch nicht hochgeladene Teile (05 §18) |
 | `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins, Kopie des eigenen Konto-Logs), verschlüsselt (07 §3, CS-13) |
+| `.lock-session`, `sync/.lock-…` | leere Sperrdateien (07 CS-4a); bleiben liegen, das Betriebssystem gibt die Sperre am Ende des Prozesses frei |
 | `sync/health` | Cache der Leak-Prüfung (nur MAC-Schlüssel, Treffer-Zahl, Zeit) und der Schalter `hibp off`, verschlüsselt unter dem Zustandsschlüssel (spec/10 HE-22) |
 | `machine/…` | Identität, Zustand und Secrets-Cache einer Maschine (07 §6) |
+
+**Fehlt `sync/state`**, weiß das Gerät nicht mehr, was es schon gesehen und geprüft hat, und könnte einen älteren Stand
+des Servers nicht erkennen. Die CLI macht dann nicht mit einem leeren Zustand weiter, sondern meldet es und schreibt
+nichts (07 CS-23). Der beste Weg ist, die Datei aus einer Sicherung zurückzuspielen. Gibt es keine, beginnt
+`symbolon status --new-state` nach einer Rückfrage einen neuen Zustand; das Gerät ist danach unbestätigt (nur lesend),
+bis `symbolon confirm` mit einem anderen Gerät dessen Marken und verglichene Kontakte zurückholt. Fehlt
+`platform-secret`, lässt sich in dem Verzeichnis nichts mehr öffnen: zurückspielen oder das Gerät neu einrichten.
 
 ### Schlüsselspeicher: Datei, Secret Service oder TPM (07 KS-6, KS-12, §2.4a)
 
@@ -1096,7 +1109,9 @@ symbolon ssh-key log                                 # lokales Signatur-Protokol
 - Der Agent synchronisiert alle 5 Minuten (`--sync`) und vor einer Signatur, wenn das Intervall abgelaufen ist.
   Verliert das Gerät den Zugriff auf einen Tresor, sind dessen Schlüssel danach weg; bei Rollback oder Fork sperrt
   der Agent. `--timeout` sperrt und beendet ihn. Ein Schlüssel, den jemand im Eintrag austauscht, wird erst nach
-  erneutem `ssh-key load` geladen.
+  erneutem `ssh-key load` geladen. Andere Befehle laufen neben dem Agenten; jeder Abgleich des Agenten beginnt mit dem
+  Stand, den sie gespeichert haben. Arbeitet gerade ein Befehl, behält der Agent seine Schlüssel und versucht es bei
+  der nächsten Anfrage wieder. Wird das Gerät aus dem Konto entfernt, sperrt er sich.
 
 ### SSH-Agent einbinden
 

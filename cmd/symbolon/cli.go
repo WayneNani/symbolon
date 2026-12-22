@@ -68,6 +68,9 @@ type env struct {
 	secrets func() (keystore.SecretAPI, error)
 	// tpm opens the TPM of --key-store tpm2 (07 KS-17; nil: /dev/tpmrm0); tests use swtpm.
 	tpm func() (tpm2.Transport, func() error, error)
+	// holds are the locks on data directories that the command holds, lost the error that made it lose one (lock.go).
+	holds []*hold
+	lost  error
 }
 
 func systemEnv() *env {
@@ -107,12 +110,24 @@ func (e *env) reader() *bufio.Reader {
 
 // line prints a prompt to stderr and reads one line from stdin (echoed).
 func (e *env) line(prompt string) (string, error) {
-	fmt.Fprint(e.stderr, prompt)
-	return readLine(e.reader())
+	var s string
+	err := e.unlocked(func() (err error) {
+		fmt.Fprint(e.stderr, prompt)
+		s, err = readLine(e.reader())
+		return err
+	})
+	return s, err
 }
 
 // secret prints a prompt to stderr and reads one line without echo when stdin is a terminal.
-func (e *env) secret(prompt string) (string, error) { return e.hidden(e, prompt) }
+func (e *env) secret(prompt string) (string, error) {
+	var s string
+	err := e.unlocked(func() (err error) {
+		s, err = e.hidden(e, prompt)
+		return err
+	})
+	return s, err
+}
 
 func readLine(r *bufio.Reader) (string, error) {
 	s, err := r.ReadString('\n')
@@ -232,6 +247,10 @@ func run(ctx context.Context, args []string, e *env) int {
 		return 2
 	}
 	err := c.run(ctx, e, args[1:])
+	e.unlock()
+	if e.lost != nil { // a question whose answer no longer counts reads as "no"; this is the reason
+		err = e.lost
+	}
 	if err == nil {
 		return 0
 	}
@@ -275,6 +294,9 @@ const (
 	errUsage  cliError = "invalid usage"
 	errInput  cliError = "no input"
 	errExists cliError = "this directory already holds a Symbolon device or machine"
+	// errNoPlatform: a device or machine whose platform-secret file is gone.
+	errNoPlatform cliError = "the file platform-secret is missing: without it nothing in this directory opens. " +
+		"Restore it from a backup; if there is none, remove the directory and set up this device or machine again"
 	errNoHome cliError = "no Symbolon device or machine here; run 'symbolon init', 'pair', 'recover' or 'machine init'"
 )
 

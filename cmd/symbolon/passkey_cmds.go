@@ -437,17 +437,16 @@ func joinWithKey(ctx context.Context, e *env, h *home, t joinTarget, conn Conn,
 	if err != nil {
 		return err
 	}
+	if err := e.setUp(ctx, h); err != nil {
+		return err
+	}
 	k := kek(ps, d.Authority())
 	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: t.server, Handle: t.handle, Account: t.account,
 		Name: norm.NFC.String(t.name), Authority: d.Authority(), KeyStore: ref.store, StoreID: ref.id}, kek: k, d: d,
 		conn: conn, rpid: t.rpid}
-	sk, wrap, err := sync.NewStateKey(k, d.Authority())
+	x.sk, x.f.StateKey, err = sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
-	x.f.StateKey = wrap
-	if err := h.create(); err != nil {
-		return err
-	}
-	if err := x.openEngine(sk); err != nil {
+	if err := x.openEngine(sync.StoredNew); err != nil {
 		return err
 	}
 	if err := x.eng.Publish(ctx, out); err != nil {

@@ -92,10 +92,16 @@ func (x *device) idpLogin(ctx context.Context, name string, scopes []string, noB
 	if noBrowser {
 		cfg.Open = nil
 	}
-	res, err := cfg.Login(ctx, idpflow.Request{Issuer: v.Issuer, ClientID: v.ClientID, Group: v.Group, Extra: scopes,
-		SessionKey: x.conn.SessionPublicKey()})
-	if err != nil {
-		return fmt.Errorf("IdP login: %w", err)
+	var res *idpflow.Result
+	if err := x.e.unlocked(func() (err error) {
+		res, err = cfg.Login(ctx, idpflow.Request{Issuer: v.Issuer, ClientID: v.ClientID, Group: v.Group, Extra: scopes,
+			SessionKey: x.conn.SessionPublicKey()})
+		if err != nil {
+			return fmt.Errorf("IdP login: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	admin := adminOrOwner(roleOf(o, x.d.Log().Account()))
 	if admin {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 // Local storage (docs/cli.md "Lokale Daten"). Everything lives in one directory, mode 0700, files 0600:
 //
+//	.lock-session     the lock one command holds while it works on this directory (07 CS-4a); empty, never deleted
 //	platform-secret   32 random bytes: the default software key store from which KEK_dev / KEK_machine are derived
 //	tpm-<store id>    with --key-store tpm2: the platform secret sealed by the TPM under a PIN (07 KS-18)
 //	device            the device record (deviceFile): server, account, wrapped state key, account.Saved
@@ -107,23 +109,39 @@ func (h *home) requireEmpty() error {
 	return nil
 }
 
-// platformSecret returns the platform secret, creating it on first use.
+// platformSecret returns the platform secret of the device or machine in this directory. A missing one is an error and
+// is not replaced: nothing that the lost one protected would open with a new one, and a restored file still does.
 func (h *home) platformSecret() (crypto.Secret, error) {
 	b, err := h.files().Load(filePlatform)
-	if err == nil {
-		if len(b) != crypto.KeySize {
-			return nil, cliError("platform-secret has the wrong size")
-		}
-		return crypto.Secret(b), nil
+	if errors.Is(err, sync.ErrNotFound) {
+		return nil, errNoPlatform
 	}
-	if !errors.Is(err, sync.ErrNotFound) {
+	if err != nil {
 		return nil, err
 	}
-	s := make([]byte, crypto.KeySize)
-	_, _ = rand.Read(s)
+	if len(b) != crypto.KeySize {
+		return nil, cliError("platform-secret has the wrong size")
+	}
+	return crypto.Secret(b), nil
+}
+
+// createPlatformSecret returns the platform secret for a device or machine that is being set up: one that an earlier
+// setup left behind, else a new one. Two setups at the same time get the same one (the lock).
+func (h *home) createPlatformSecret(ctx context.Context, e *env) (crypto.Secret, error) {
 	if err := h.create(); err != nil {
 		return nil, err
 	}
+	release, err := h.lock(ctx, e)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	ps, err := h.platformSecret()
+	if !errors.Is(err, errNoPlatform) {
+		return ps, err
+	}
+	s := make([]byte, crypto.KeySize)
+	_, _ = rand.Read(s)
 	if err := h.files().Save(filePlatform, s); err != nil {
 		return nil, err
 	}

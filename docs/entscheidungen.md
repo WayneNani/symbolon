@@ -33,6 +33,15 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Alte Dateien | Version 1 bleibt lesbar und wird beim nächsten erfolgreichen Entsperren ersetzt (neu versiegeln, probeweise entsiegeln, dann in einem Schritt umbenennen); ein Fehler dabei lässt die alte Datei stehen und das Entsperren gelingt | Niemand wird durch einen Abbruch ausgesperrt | 12.4 |
 | Mindestlänge | Bleibt bei 6 Zeichen, Empfehlung 12 zufällige Zeichen oder 5 Wörter (OI-321) | Eine höhere Grenze träfe auch Rechner mit gesetzter Lockout-Autorisierung | 12.4 |
 
+## 2026-12-22 (Mehrere Prozesse und fehlender Zustand, OI-324)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Gleichzeitige Prozesse | **Sperre je Datenverzeichnis** (`flock`, Windows `LockFileEx`) um jeden Abschnitt aus Lesen, Ändern und Schreiben, dazu eine Prüfung vor jedem Schreiben | Die Sperre verhindert den Konflikt, die Prüfung schützt auch vor Programmen ohne Sperre. Das Betriebssystem gibt eine Sperre beim Absturz selbst frei; keine neue Abhängigkeit | 07 CS-4a |
+| Warten auf den Nutzer | Die Sperre wird **während jeder Eingabe freigegeben**; danach wird geprüft, ob sich der Zustand geändert hat | Eine offene Frage darf weder den SSH-Agenten noch andere Befehle minutenlang aufhalten | 07 CS-4a |
+| Prüfung vor dem Schreiben | **Hash des ganzen Inhalts** statt nur des Zählers | Zwei Prozesse vergeben vom selben Stand aus denselben nächsten Zählerwert | 07 CS-4a |
+| Fehlender Zustand | **Melden, nicht ersetzen**; neuer Zustand nur auf Wunsch und dann als unbestätigtes Gerät | Ein leerer Zustand nähme jeden älteren Stand des Servers an. Die Bestätigung holt die Marken zurück wie nach einer Wiederherstellung | 07 CS-23 |
+
 ## 2026-12-22 (Maschinenfenster, OI-301)
 
 | Thema | Entscheidung | Begründung | Konzept |

@@ -24,6 +24,14 @@ var hints = []struct {
 	{sync.ErrRollback, "SECURITY: the server presented an older state than this device already saw (rollback); if " +
 		"its operator announced a restore from a backup, 'symbolon reupload' uploads this device's newer entries again"},
 	{sync.ErrFork, "SECURITY: the server presented a state that diverges from what this device saw (fork)"},
+	{sync.ErrLocked, "another symbolon command works on this data directory and does not finish; nothing was changed, " +
+		"run the command again later"},
+	{sync.ErrStateChanged, "another symbolon command changed the data of this device while this one waited; run the " +
+		"command again"},
+	{sync.ErrStateMissing, "the file sync/state of this device is missing: it holds what this device has seen and " +
+		"verified, so that no server can show it an older or another state. Nothing was changed. Restore the file from " +
+		"a backup of the data directory; without one, 'symbolon status --new-state' starts over with what the server " +
+		"serves, as an unconfirmed device"},
 	{sync.ErrMissing, "the server withholds data that the accepted state requires"},
 	{sync.ErrStateTooLarge, "there is no room for this in the local state of this device (docs/cli.md); nothing was " +
 		"recorded, and everything else stays usable"},

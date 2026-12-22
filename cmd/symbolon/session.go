@@ -25,6 +25,8 @@ type device struct {
 	d       *account.Device
 	eng     *sync.Engine
 	conn    Conn
+	hold    *hold         // the lock on the data directory (lock.go)
+	ps      crypto.Secret // the platform secret
 	sk      crypto.Secret // K_state (07 §2.2), for local files beside the client state (health check, 10 HE-22)
 	notices []sync.Notice
 	// registrations: sign-ins at the server that the account log does not list (02 LC-2), from the last refresh
@@ -40,12 +42,12 @@ type device struct {
 // clock returns the env clock in seconds.
 func (e *env) clock() uint64 { return uint64(e.now().Unix()) } //nolint:gosec // G115: the clock is after 1970
 
-// openDevice opens the device of this directory: it signs in, fetches and validates the account log, checks it
-// against the persisted high-water mark (FR-2, CS-10: a log that does not contain it is a rollback or fork, before
-// anything is restored), restores the device (account.Restore), opens the engine and refreshes every vault. A fork
-// stops the command (FR-4); 'symbolon fork' compares the branches (openOwn).
+// openDevice opens the device of this directory: it signs in, takes the lock of the directory (lock.go), fetches and
+// validates the account log, checks it against the persisted high-water mark (FR-2, CS-10: a log that does not contain
+// it is a rollback or fork, before anything is restored), restores the device (account.Restore), opens the engine and
+// refreshes every vault. A fork stops the command (FR-4); 'symbolon fork' compares the branches (openOwn).
 func openDevice(ctx context.Context, e *env) (*device, error) {
-	return openSession(ctx, e, false)
+	return openSession(ctx, e, onServed)
 }
 
 // openOwn opens the device for 'symbolon fork' (03 FR-5, OI-40): on the copy of its own branch that the client
@@ -53,11 +55,21 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 // refreshes; the caller syncs the account log. A state without a copy (written by an older version) falls back to
 // the served log, on which a fork stops as in openDevice.
 func openOwn(ctx context.Context, e *env) (*device, error) {
-	return openSession(ctx, e, true)
+	return openSession(ctx, e, onOwn)
 }
 
-// openSession opens the device on the served log, or with own on the copy of its branch (openOwn).
-func openSession(ctx context.Context, e *env, own bool) (*device, error) {
+// opening says how a device is opened.
+type opening int
+
+const (
+	onServed opening = iota // on the served account log
+	onOwn                   // on the copy of the device's own branch (openOwn)
+	anew                    // without the lost state, as an unconfirmed device (07 CS-23, 'status --new-state')
+)
+
+// openSession opens the device. What may ask the user or wait for the network before the state is read happens
+// before the lock is taken: the key store's prompt and the sign-in.
+func openSession(ctx context.Context, e *env, how opening) (*device, error) {
 	h, err := homeDir(e)
 	if err != nil {
 		return nil, err
@@ -87,25 +99,61 @@ func openSession(ctx context.Context, e *env, own bool) (*device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: state key", account.ErrSaved)
 	}
-	st, err := loadState(h, sk, saved.Authority)
+	hold, err := e.hold(ctx, h)
 	if err != nil {
 		return nil, err
 	}
-	j, err := loadJournal(h)
+	s := &device{e: e, h: h, kek: k, conn: conn, sk: sk, ps: ps, hold: hold}
+	x, err := s.load(ctx, how)
 	if err != nil {
 		return nil, err
 	}
-	l, onCopy, err := accountLogOf(ctx, conn, f.Account, st, own, j)
+	hold.check = func() error { return x.recheck(ctx) }
+	return x, nil
+}
+
+// load reads the device record, the client state and the journal as they are stored now and opens the device with
+// them, in the session (key, connection) of s; the caller holds the lock. s stays as it is.
+func (s *device) load(ctx context.Context, how opening) (*device, error) {
+	f, err := s.h.loadDevice()
 	if err != nil {
 		return nil, err
 	}
-	d, applied, err := restoreWithJournal(l, saved, j, options(ps, registeredStorage(l, saved.Authority), f.Name, e.clock), k)
+	saved, err := openSaved(s.kek, f.Authority, f.Saved)
+	if err != nil {
+		return nil, err
+	}
+	stored := sync.StoredRequired
+	st := &sync.ClientState{}
+	if how == anew {
+		stored, saved.Status = sync.StoredNew, account.StatusUnconfirmed
+	} else if st, err = loadState(s.h, s.sk, saved.Authority); err != nil {
+		return nil, err
+	}
+	if s.eng != nil && st.Counter < s.eng.State().Counter {
+		return nil, fmt.Errorf("%w: it is older than the one this process holds", sync.ErrStateChanged)
+	}
+	j, err := loadJournal(s.h)
+	if err != nil {
+		return nil, err
+	}
+	l, onCopy, err := accountLogOf(ctx, s.conn, f.Account, st, how == onOwn, j)
+	if err != nil {
+		return nil, err
+	}
+	d, applied, err := restoreWithJournal(l, saved, j,
+		options(s.ps, registeredStorage(l, saved.Authority), f.Name, s.e.clock), s.kek)
 	if err != nil {
 		return nil, explainRestore(err, l, saved)
 	}
-	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, sk: sk}
-	if err := x.openEngine(sk); err != nil {
+	x := &device{e: s.e, h: s.h, f: f, kek: s.kek, d: d, conn: s.conn, sk: s.sk, ps: s.ps, hold: s.hold}
+	if err := x.openEngine(stored); err != nil {
 		return nil, err
+	}
+	if how == anew { // before the state: a run that ends in between finds the state still missing
+		if err := x.save(); err != nil {
+			return nil, err
+		}
 	}
 	if onCopy { // a journal stays until the device runs on the served log again
 		return x, x.eng.LoadAKChain(ctx, d) // names of authorities added under older epochs (printFork)
@@ -120,6 +168,26 @@ func openSession(ctx context.Context, e *env, own bool) (*device, error) {
 		return x, x.reanchor(ctx)
 	}
 	return x, nil
+}
+
+// recheck looks, after the lock was given up for a while and taken again, whether another process changed the state.
+// If so the device is opened again for a command that allows it (hold.reopen), else that is the error.
+func (x *device) recheck(ctx context.Context) error {
+	err := x.eng.CheckStored()
+	if !errors.Is(err, sync.ErrStateChanged) || !x.hold.reopen {
+		return err
+	}
+	return x.reload(ctx)
+}
+
+// reload opens the device again from what is stored now, in place.
+func (x *device) reload(ctx context.Context) error {
+	fresh, err := x.load(ctx, onServed)
+	if err != nil {
+		return err
+	}
+	*x = *fresh
+	return nil
 }
 
 // accountLogOf returns the account log to restore the device from: the served log if the journal holds this
@@ -158,11 +226,12 @@ func authorityKeys(k crypto.Secret, s *account.Saved) (*crypto.AuthorityKeys, er
 
 func decodeEntries(raw [][]byte) ([]*logs.Entry, error) { return devicelayer.DecodeEntries(raw) }
 
-// loadState returns the persisted client state, or an empty one for a device that has not stored a state yet.
+// loadState returns the persisted client state. A device stores its first state before its record, so a missing one
+// is lost (07 CS-23): sync.ErrStateMissing.
 func loadState(h *home, sk crypto.Secret, holder logs.ID) (*sync.ClientState, error) {
 	raw, err := h.syncStore().Load(sync.StateFile)
 	if errors.Is(err, sync.ErrNotFound) {
-		return &sync.ClientState{}, nil
+		return nil, sync.ErrStateMissing
 	}
 	if err != nil {
 		return nil, err
@@ -173,23 +242,25 @@ func loadState(h *home, sk crypto.Secret, holder logs.ID) (*sync.ClientState, er
 // classify maps the freshness errors of core/logs to those of core/sync (both stay in the chain).
 func classify(err error) error { return devicelayer.Classify(err) }
 
+// errRemoved: the account log lists this device as removed.
+const errRemoved cliError = "this device was removed from the account"
+
 // explainRestore turns "this device is not an active authority" into a readable error.
 func explainRestore(err error, l *logs.AccountLog, s *account.Saved) error {
 	a, ok := l.Authority(s.Authority)
 	if ok && a.Removed {
-		return cliError("this device was removed from the account (entry " + fmt.Sprint(a.RemovedAt) +
-			"); delete the local directory and pair it again")
+		return fmt.Errorf("%w (entry %d); delete the local directory and pair it again", errRemoved, a.RemovedAt)
 	}
 	return err
 }
 
-// openEngine opens the sync engine over the restored device.
-func (x *device) openEngine(sk crypto.Secret) error {
+// openEngine opens the sync engine over the restored device; stored says what it expects of the stored state.
+func (x *device) openEngine(stored sync.StoredState) error {
 	saved := x.d.Saved()
 	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
-	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: sk, Account: x.d,
+	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid})
+		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid, Stored: stored})
 	if err != nil {
 		return err
 	}
@@ -357,8 +428,12 @@ func (x *device) personal() logs.ID {
 }
 
 // save writes the device record with the current saved device state. It always writes: Saved carries fresh wraps
-// of the device keys (random nonces), so two encodings never compare equal.
+// of the device keys (random nonces), so two encodings never compare equal. The record belongs to the client state: if
+// another process changed that one, neither is overwritten (07 CS-4a).
 func (x *device) save() error {
+	if err := x.eng.CheckStored(); err != nil {
+		return err
+	}
 	x.f.Saved = sealSaved(x.kek, x.f.Authority, x.d.Saved().Encode())
 	return x.h.saveDevice(x.f)
 }
@@ -382,7 +457,8 @@ func (x *device) publish(ctx context.Context, out *account.Output) error {
 	return x.save()
 }
 
-// waitFor polls fn every 2 seconds until it reports done, rendezvousTimeout passes or ctx ends.
+// waitFor polls fn every 2 seconds until it reports done, rendezvousTimeout passes or ctx ends. Between the polls the
+// command does not hold the lock of the data directory.
 func waitFor(ctx context.Context, e *env, fn func() (bool, error)) error {
 	deadline := e.now().Add(rendezvousTimeout)
 	for {
@@ -396,7 +472,7 @@ func waitFor(ctx context.Context, e *env, fn func() (bool, error)) error {
 		if !e.now().Before(deadline) {
 			return cliError("timed out waiting for the other device")
 		}
-		if err := e.sleep(ctx, 2*time.Second); err != nil {
+		if err := e.unlocked(func() error { return e.sleep(ctx, 2*time.Second) }); err != nil {
 			return err
 		}
 	}

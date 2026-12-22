@@ -126,7 +126,7 @@ func (e *env) secretService() (keystore.Store, error) {
 // newPlatformSecret creates the platform secret of a new device in the chosen store (checkKeyStore before).
 func newPlatformSecret(ctx context.Context, e *env, h *home, kind string) (crypto.Secret, keyRef, error) {
 	if kind == keystore.KindFile {
-		ps, err := h.platformSecret()
+		ps, err := h.createPlatformSecret(ctx, e)
 		return ps, keyRef{}, err
 	}
 	if kind == keystore.KindTPM2 {

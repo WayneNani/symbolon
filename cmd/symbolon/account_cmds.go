@@ -81,6 +81,9 @@ func cmdInit(ctx context.Context, e *env, args []string) error {
 	if err := confirmCodes(e, codes); err != nil {
 		return err
 	}
+	if err := e.setUp(ctx, h); err != nil {
+		return err
+	}
 	conn, err := e.net.CreateAccount(ctx, *server, invite, *handle, out.Account[0], d.Keys())
 	if err != nil {
 		return err
@@ -145,13 +148,19 @@ func cmdRecoveryCodes(ctx context.Context, e *env, args []string) error {
 	if !yes(e, q) {
 		return sync.ErrDeclined
 	}
-	codes, out, removed, err := x.d.ReplaceRecoveryCodes(x.eng.VaultLog(x.personal()))
-	if err != nil {
+	if err := x.d.CheckRecoveryCodes(x.eng.VaultLog(x.personal())); err != nil {
 		return err
 	}
-	printSheet(e, codes, x.f.Server, x.f.Handle, x.d.Log(), x.eng.RPID())
-	if err := confirmCodes(e, codes); err != nil {
-		return err // the device record is not written: the new set exists nowhere
+	set := account.NewRecoverySet()
+	defer set.Wipe()
+	printSheet(e, set.Codes(), x.f.Server, x.f.Handle, x.d.Log(), x.eng.RPID())
+	x.hold.reopen = true // the codes are signed below, whatever happened to the account while the user wrote them down
+	if err := confirmCodes(e, set.Codes()); err != nil {
+		return err // the new set exists nowhere
+	}
+	out, removed, err := x.d.ReplaceRecoveryCodesWith(set, x.eng.VaultLog(x.personal()))
+	if err != nil {
+		return err
 	}
 	if removed == nil {
 		if err := x.publish(ctx, out); err != nil {
@@ -195,25 +204,22 @@ func confirmCodes(e *env, codes []string) error {
 	return cliError("recovery codes not confirmed; nothing was stored")
 }
 
-// newDevice stores the device record for a device that was just created or joined and opens its engine; rp is the
-// RP ID its new client state pins ("" for the default, or when a pairing handover brings it, HO-5).
+// newDevice stores the client state and then the record of a device that was just created or joined (a record without
+// a state is a lost state, 07 CS-23); rp is the RP ID its new client state pins ("" for the default, or when a pairing
+// handover brings it, HO-5). The caller holds the lock (env.setUp).
 func newDevice(e *env, h *home, conn Conn, d *account.Device, f *deviceFile, k crypto.Secret, rp string) (*device,
 	error) {
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
 	f.V, f.Authority, f.StateKey = deviceVersion, d.Authority(), wrap
-	f.Saved = sealSaved(k, d.Authority(), d.Saved().Encode())
-	if err := h.create(); err != nil {
+	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, sk: sk, rpid: rp}
+	if err := x.openEngine(sync.StoredNew); err != nil {
 		return nil, err
 	}
-	if err := h.saveDevice(f); err != nil {
+	if err := x.eng.Persist(); err != nil {
 		return nil, err
 	}
-	x := &device{e: e, h: h, f: f, kek: k, d: d, conn: conn, rpid: rp}
-	if err := x.openEngine(sk); err != nil {
-		return nil, err
-	}
-	return x, nil
+	return x, x.save()
 }
 
 // cmdPair pairs a new device (05 §3): without --accept on the new device (shows the code and waits), with
@@ -289,6 +295,9 @@ func cmdPair(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := e.setUp(ctx, h); err != nil {
+		return err
+	}
 	d, handover, err := sync.FinishPairingAs(ctx, conn, n, acct, resp)
 	if err != nil {
 		return err
@@ -335,7 +344,9 @@ func pairAccept(ctx context.Context, e *env) error {
 	}
 	fmt.Fprintln(e.stdout, "Pairing window open for 10 minutes. On the new device run:")
 	fmt.Fprintln(e.stdout, "  symbolon pair --server <url> --account <handle>")
+	x.hold.reopen = true
 	code, err := e.secret("Pairing code shown on the new device: ")
+	x.hold.reopen = false // the question below comes in the middle of the engine's work
 	if err != nil {
 		return err
 	}
@@ -395,7 +406,12 @@ func cmdConfirm(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintf(e.stdout, "Confirmation code: %s\n", s.Code())
 	fmt.Fprintln(e.stdout, "On another device of the account run 'symbolon confirm --accept' and type this code.")
 	var conflicts []logs.ID
+	x.hold.reopen = true
 	err = waitFor(ctx, e, func() (bool, error) {
+		if x.d.Status() == account.StatusConfirmed { // by another command, 'symbolon confirm --history'
+			return true, nil
+		}
+		invariant(s.Continue(x.d)) // the same device, unconfirmed
 		c, err := x.eng.FinishConfirmation(ctx, s, poll)
 		if errors.Is(err, sync.ErrNotReady) {
 			return false, nil
@@ -420,7 +436,9 @@ func confirmAccept(ctx context.Context, x *device) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
+	x.hold.reopen = true
 	code, err := x.e.secret("Confirmation code shown on the other device: ")
+	x.hold.reopen = false // the question below comes in the middle of the engine's work
 	if err != nil {
 		return err
 	}
@@ -625,6 +643,9 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 	if err != nil {
 		return err
 	}
+	if err := e.setUp(ctx, h); err != nil {
+		return err
+	}
 	k := kek(ps, d.Authority())
 	rid, _ := d.RecoveryAuthority()
 	conn, err := e.net.SignIn(ctx, t.server, t.account, rid, d.RecoverySigner())
@@ -634,13 +655,9 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 	x := &device{e: e, h: h, f: &deviceFile{V: deviceVersion, Server: t.server, Handle: t.handle, Account: t.account,
 		Name: norm.NFC.String(t.name), Authority: d.Authority(), KeyStore: ref.store, StoreID: ref.id}, kek: k, d: d,
 		conn: conn, rpid: t.rpid}
-	sk, wrap, err := sync.NewStateKey(k, d.Authority())
+	x.sk, x.f.StateKey, err = sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes (kek)
-	x.f.StateKey = wrap
-	if err := h.create(); err != nil {
-		return err
-	}
-	if err := x.openEngine(sk); err != nil {
+	if err := x.openEngine(sync.StoredNew); err != nil {
 		return err
 	}
 	if err := x.eng.Publish(ctx, out); err != nil {
@@ -777,7 +794,8 @@ func (x *device) printAuthorities(history bool) {
 
 // cmdStatus syncs and shows the state of this device: sync positions, confirmation status and notices.
 func cmdStatus(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "status", "")
+	fs := flags(e, "status", "[--new-state]")
+	fresh := fs.Bool("new-state", false, "start over after the file sync/state of this device was lost (07 CS-23)")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
@@ -791,6 +809,11 @@ func cmdStatus(ctx context.Context, e *env, args []string) error {
 	}
 	if kind == "machine" {
 		return machineStatus(ctx, e, h)
+	}
+	if *fresh {
+		if err := newState(ctx, e, h); err != nil {
+			return err
+		}
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -827,6 +850,34 @@ func cmdStatus(ctx context.Context, e *env, args []string) error {
 	for _, id := range x.eng.Unseen() {
 		fmt.Fprintf(e.stdout, "Notice: device %s not seen for 7 days or never (XC-4)\n", shortID(id))
 	}
+	return nil
+}
+
+// newState starts a new client state for a device whose state file is gone (07 CS-23). What the lost state held is
+// what protects a device from a server that shows it older data, so the user decides, and the device is unconfirmed
+// afterwards: another device's confirmation brings the marks and pins back (07 §5), as after a recovery.
+func newState(ctx context.Context, e *env, h *home) error {
+	_, err := h.syncStore().Load(sync.StateFile)
+	if err == nil {
+		return usageErr("--new-state is for a device whose file sync/state is missing; this one has it")
+	}
+	if !errors.Is(err, sync.ErrNotFound) {
+		return err
+	}
+	if !yes(e, "The local state of this device is missing. A restored copy of the file sync/state keeps everything "+
+		"this device has verified; a new state takes over what the server serves now, without the contacts, orgs and "+
+		"machines this device compared. Start a new state? [y/N] ") {
+		return sync.ErrDeclined
+	}
+	x, err := openSession(ctx, e, anew)
+	if err != nil {
+		return err
+	}
+	e.unlock()
+	fmt.Fprintf(e.stdout, "New state stored. Account fingerprint: %s\n", crypto.Fingerprint(x.d.Log().GenesisKid()))
+	fmt.Fprintln(e.stdout, "Confirm this device again: run 'symbolon confirm' here and 'symbolon confirm --accept' on "+
+		"another device,")
+	fmt.Fprintln(e.stdout, "or 'symbolon confirm --history' if you have no other device.")
 	return nil
 }
 

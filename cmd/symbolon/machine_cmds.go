@@ -100,7 +100,7 @@ func machineInit(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	ps, err := h.platformSecret()
+	ps, err := h.createPlatformSecret(ctx, e)
 	if err != nil {
 		return err
 	}
@@ -129,6 +129,9 @@ func machineInit(ctx context.Context, e *env, args []string) error {
 		return ready, err
 	})
 	if err != nil {
+		return err
+	}
+	if err := e.setUp(ctx, h); err != nil {
 		return err
 	}
 	m, err := machine.Init(ctx, machine.InitParams{Store: h.machineStore(), Prepared: prep, Server: *server, Account: id,
@@ -217,6 +220,7 @@ func machineApprove(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	x.hold.reopen = true // while it waits for the machine and for the fingerprint
 	req, pending, err := x.findMachine(ctx, which)
 	if err != nil {
 		return err

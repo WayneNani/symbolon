@@ -274,6 +274,7 @@ func TestReanchorStaleIdentity(t *testing.T) {
 	ctx := context.Background()
 	x, err := openDevice(ctx, a.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
+	x.e.unlock() // other commands run beside this one
 	vault, err := x.resolveVault("prod")
 	noErr(t, err)
 	// Identity 0, as the removed authority holds it (opened here from its wrap under AK_0).
@@ -369,8 +370,9 @@ func TestMachineApproveTwice(t *testing.T) {
 	m.must("", "machine", "accept", "--name", "prod")
 	mid, err := parseID(strings.Fields(statusField(m.must("", "machine", "status"), "Machine"))[0])
 	noErr(t, err)
+	vault := a.vaultID("prod")
 	x := openDeviceForTest(t, a)
-	_, err = x.eng.Revoke(t.Context(), x.d, a.vaultID("prod"), []logs.ID{mid})
+	_, err = x.eng.Revoke(t.Context(), x.d, vault, []logs.ID{mid})
 	noErr(t, err)
 	noErr(t, x.save())
 	if out := a.must("", "machine", "approve", "--vault", "prod", id[1]); !strings.Contains(out, "to machine "+id[1]) {

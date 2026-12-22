@@ -98,7 +98,7 @@ func accountDelete(ctx context.Context, e *env, args []string) error {
 
 // remove deletes the files of the data directory and the directory itself if nothing else is left in it.
 func (h *home) remove() error {
-	for _, name := range []string{fileDevice, filePlatform, fileJournal, dirSync, dirMachine} {
+	for _, name := range []string{fileDevice, filePlatform, fileJournal, dirSync, dirMachine, ".lock-" + lockSession} {
 		if err := os.RemoveAll(filepath.Join(h.dir, name)); err != nil {
 			return err
 		}

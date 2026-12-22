@@ -445,6 +445,7 @@ func openTestDevice(t *testing.T, c *cli) *device {
 	t.Helper()
 	x, err := openDevice(context.Background(), c.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
+	x.e.unlock() // other commands run beside this one
 	return x
 }
 

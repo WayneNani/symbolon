@@ -717,6 +717,32 @@ OfflineCopy = { v: 1,
   A stored file is `{v: 1, counter: uint, sealed: bytes}` with `sealed` the CAEAD of CS-2: the counter travels in
   clear because it is part of the associated data; the decrypted state must carry the same `counter` and `holder`
   (`sync.SealState`, `sync.OpenState`).
+- CS-4a (several processes, OI-324): processes that share a data directory (commands of the CLI, a running
+  `symbolon ssh-agent`, services that each read a machine's secrets) must not take back each other's marks, pins and
+  follow-ups. Two lines:
+  1. **Lock.** A process holds an exclusive lock on the directory (an empty file `.lock-session` that is never
+     deleted; the operating system drops the lock when the process ends, so none is left over after a crash) around
+     every section that reads the state, changes it and writes it. It reads the state **after** it took the lock. The
+     wait is bounded and ends with an error that names the reason. It does not hold the lock while it waits for the
+     user or for another device; after such a wait it checks whether the stored state is still the one it holds, and
+     otherwise opens the device again or ends before it writes. A process that runs for long takes the lock for each
+     sync and goes on from the stored state.
+  2. **Check before every write** (`sync.Guarded`). The client state and a machine's state are replaced only if the
+     file still holds exactly what this holder read or wrote last (by hash, under a second short lock `.lock-write`);
+     otherwise nothing is written and the operation fails (`sync.ErrStateChanged`). The content of an own write that
+     reported an error counts as own: it may have replaced the file before the directory was synced. This line also
+     holds for an app or library that takes no lock.
+  The device record is written only while the client state is unchanged in this sense. The files of CS-11 are read,
+  changed and written under a lock of their own; settings with another counter than the one read are not replaced.
+- CS-23 (missing files, OI-324): a device stores its first client state before its device record, so a record without
+  a state means that the state was lost. The CLI does not go on with an empty state, which would accept any older
+  state of the server; it reports the missing file and writes nothing, so that a restored file counts as before. Only
+  on the user's explicit request does it start a new state from what the server serves; the device is unconfirmed
+  then (UC-2), and a head confirmation brings the marks and pins of another device (§5). A missing platform secret of
+  a device or machine is reported as well and never replaced; one is created only during setup. A setup does not take
+  over a state that an abandoned one left. A machine cannot tell a lost engine state from a first start, since its
+  seed (21 KE-2) carries none; it checks every fetched log and head against the marks of its own state
+  (MachineState `logs`, `heads`) instead. Limit: the apps still treat a missing state as an empty one (OI-326).
 - CS-10: a client advances its persisted state only by complete operations: a sync that fails at any point (a
   rejected entry, head, blob, gossip or handover position) leaves the persisted high-water marks, heads and pins as
   they were. In-memory copies may hold validated entries beyond them; those are lower bounds as well. A fresh
@@ -824,7 +850,11 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 - MS-3: the machine always tries the server first. It uses the cache only if the server is unreachable **and**
   `now < fetched + ttl` by its own clock; `ttl` is configured locally (default 72 h, maximum 30 days). After expiry it
   fails closed (non-zero exit, no output).
-- MS-4: the cache never moves a HWM backwards; a server response older than the cached state is a rollback.
+- MS-4: the cache never moves a HWM backwards; a server response older than the cached state is a rollback. This holds
+  for the owner's account log, the vault logs and the heads, also when the engine state is gone (CS-23).
+- MS-6 (OI-324): the operations of several processes on one machine directory run one after the other (CS-4a), each on
+  the state as it is stored. The sign-in happens before the lock, so an unreachable server does not queue them. In a
+  directory that takes no lock file (a read-only mount) reads from the cache still work; nothing is written there.
 
 ## 7. Head cross-check between own devices (phase 1)
 

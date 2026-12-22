@@ -12,6 +12,8 @@
 #       private key file without passphrase) the packages get their native signature: rpm a header signature, deb
 #       a debsign signature (ar member _gpgorigin, a detached signature over debian-binary, control.tar.gz and
 #       data.tar.gz).
+#   scripts/packages.sh names
+#       Prints the file names that build makes for SYMBOLON_VERSION.
 #   scripts/packages.sh compare <package> <unsigned package>
 #       Succeeds if <package> is <unsigned package> or that package with its native signature: a deb is the
 #       unsigned one plus a trailing ar member _gpgorigin, an rpm has the same lead, header and payload (only the
@@ -22,7 +24,7 @@
 set -eu
 
 usage() {
-  echo "usage: scripts/packages.sh build <outdir> | compare <package> <unsigned package>" >&2
+  echo "usage: scripts/packages.sh build <outdir> | names | compare <package> <unsigned package>" >&2
   exit 2
 }
 
@@ -69,15 +71,18 @@ compare() {
   esac
 }
 
-build() {
-  out="$1"
-  version="${SYMBOLON_VERSION:-}"
-  case "$version" in
+need_version() {
+  case "${SYMBOLON_VERSION:-}" in
     "" | *[!0-9A-Za-z.-]*)
       echo "packages: SYMBOLON_VERSION must be set (0-9, A-Z, a-z, '.', '-')" >&2
       exit 2
       ;;
   esac
+}
+
+build() {
+  out="$1"
+  need_version
   case "${SOURCE_DATE_EPOCH:-}" in
     "" | *[!0-9]*)
       echo "packages: SOURCE_DATE_EPOCH must be set (seconds; the commit time of the tag)" >&2
@@ -94,32 +99,54 @@ build() {
   fi
   export SYMBOLON_VERSION SOURCE_DATE_EPOCH SYMBOLON_PACKAGE_KEY="${SYMBOLON_PACKAGE_KEY:-}" GLIBC_MIN="$glibc"
   mkdir -p "$out"
-  for a in amd64 arm64; do
-    pack symbolon "$a" "out/release/linux_$a"
-    pack symbolon-server "$a" "out/release/linux_$a"
-  done
-  pack symbolon-desktop amd64 out/desktop
+  packages | while read -r name arch bindir; do pack "$name" "$arch" "$bindir"; done
   (cd "$out" && sha256sum -- *)
 }
 
-# pack NAME ARCH BINDIR: NAME_<version>_<arch>.deb and NAME-<version>.<rpm arch>.rpm (fixed names: nfpm's own
+# packages: one line "NAME ARCH BINDIR" per pair of a deb and an rpm.
+packages() {
+  for a in amd64 arm64; do
+    echo "symbolon $a out/release/linux_$a"
+    echo "symbolon-server $a out/release/linux_$a"
+  done
+  echo "symbolon-desktop amd64 out/desktop"
+}
+
+# deb_name, rpm_name NAME ARCH: NAME_<version>_<arch>.deb and NAME-<version>.<rpm arch>.rpm (fixed names: nfpm's own
 # would carry "~" for a pre-release, which is no TUF target path character and which GitHub renames).
-pack() {
+deb_name() { echo "$1_${SYMBOLON_VERSION}_$2.deb"; }
+rpm_name() {
   case "$2" in
-    amd64) rpmarch=x86_64 ;;
-    arm64) rpmarch=aarch64 ;;
+    amd64) echo "$1-$SYMBOLON_VERSION.x86_64.rpm" ;;
+    arm64) echo "$1-$SYMBOLON_VERSION.aarch64.rpm" ;;
     *) return 1 ;;
   esac
+}
+
+names() {
+  need_version
+  packages | while read -r name arch _; do
+    deb_name "$name" "$arch"
+    rpm_name "$name" "$arch"
+  done
+}
+
+# pack NAME ARCH BINDIR
+pack() {
   PKG_ARCH="$2" BIN_DIR="$3" "$nfpm" package --config "packaging/nfpm/$1.yaml" --packager deb \
-    --target "$out/$1_${SYMBOLON_VERSION}_$2.deb" >/dev/null
+    --target "$out/$(deb_name "$1" "$2")" >/dev/null
   PKG_ARCH="$2" BIN_DIR="$3" "$nfpm" package --config "packaging/nfpm/$1.yaml" --packager rpm \
-    --target "$out/$1-${SYMBOLON_VERSION}.$rpmarch.rpm" >/dev/null
+    --target "$out/$(rpm_name "$1" "$2")" >/dev/null
 }
 
 case "${1:-}" in
   build)
     [ "$#" -eq 2 ] || usage
     build "$2"
+    ;;
+  names)
+    [ "$#" -eq 1 ] || usage
+    names
     ;;
   compare)
     [ "$#" -eq 3 ] || usage

@@ -100,6 +100,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read # checkout
+    outputs:
+      sum: ${{ steps.sum.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,6 +114,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: SYMBOLON_VERSION="${TAG#v}" SYMBOLON_COMMIT="$GITHUB_SHA" make release-binaries
+      - name: Checksum for the jobs that use the files
+        id: sum
+        run: |
+          sum="$(scripts/artifact.sh sum out/release)"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries
@@ -126,6 +133,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read # checkout
+    outputs:
+      sum: ${{ steps.sum.outputs.sum }}
     defaults:
       run:
         working-directory: extension
@@ -141,10 +150,18 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Build and package for Chromium and Firefox
         run: npm run zip
+      - name: Checksum for the jobs that use the files
+        id: sum
+        working-directory: .
+        run: |
+          sum="$(scripts/artifact.sh sum extension/dist symbolon-chromium.zip symbolon-firefox.zip)"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extension
-          path: extension/dist/symbolon-*.zip
+          path: |
+            extension/dist/symbolon-chromium.zip
+            extension/dist/symbolon-firefox.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -158,6 +175,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read # checkout
+    outputs:
+      a: ${{ steps.sum.outputs.a }}
+      b: ${{ steps.sum.outputs.b }}
     strategy:
       matrix:
         build: [a, b]
@@ -173,6 +193,13 @@ jobs:
             --build-arg "SYMBOLON_VERSION=${TAG#v}" --build-arg "SYMBOLON_COMMIT=$GITHUB_SHA" \
             --output type=local,dest=out/desktop .
           sha256sum out/desktop/symbolon-desktop
+      - name: Checksum for the jobs that use the files (one output per build)
+        id: sum
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          sum="$(scripts/artifact.sh sum out/desktop symbolon-desktop)"
+          echo "$BUILD=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.build }}
@@ -190,6 +217,9 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read # checkout
+    outputs:
+      a: ${{ steps.sum.outputs.a }}
+      b: ${{ steps.sum.outputs.b }}
     strategy:
       matrix:
         build: [a, b]
@@ -203,6 +233,14 @@ jobs:
         run: |
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" SYMBOLON_VERSION="${TAG#v}" SYMBOLON_COMMIT="$GITHUB_SHA" \
             make flatpak PODMAN=docker
+      - name: Checksum for the jobs that use the files (one output per build)
+        id: sum
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          sum="$(scripts/artifact.sh sum out/flatpak symbolon-desktop.flatpak symbolon-desktop.flatpak.files \
+            symbolon-hid.flatpak symbolon-hid.flatpak.files)"
+          echo "$BUILD=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak-${{ matrix.build }}
@@ -237,6 +275,11 @@ jobs:
         with:
           name: flatpak-a
           path: out/flatpak
+      - name: The files are the ones their jobs built
+        env:
+          FLATPAK_A: ${{ needs.flatpak.outputs.a }}
+        run: |
+          scripts/artifact.sh check out/flatpak "$FLATPAK_A"
       - name: Allow unprivileged user namespaces (bubblewrap)
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -262,6 +305,8 @@ jobs:
     environment: release-packages
     permissions:
       contents: read # checkout
+    outputs:
+      sum: ${{ steps.sum.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -278,6 +323,13 @@ jobs:
         with:
           name: desktop-a
           path: out/desktop
+      - name: The files are the ones their jobs built
+        env:
+          BINARIES: ${{ needs.binaries.outputs.sum }}
+          DESKTOP_A: ${{ needs.desktop.outputs.a }}
+        run: |
+          scripts/artifact.sh check out/release "$BINARIES"
+          scripts/artifact.sh check out/desktop "$DESKTOP_A"
       - name: nfpm (pinned version)
         run: GOBIN="$RUNNER_TEMP/bin" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
       - name: Build twice and compare (scripts/packages.sh)
@@ -323,6 +375,11 @@ jobs:
             esac
           done
           cp "$RUNNER_TEMP"/signed/* out/packages/
+      - name: Checksum for the jobs that use the files
+        id: sum
+        run: |
+          sum="$(scripts/artifact.sh sum out/packages)"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages
@@ -340,6 +397,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read # checkout
+    outputs:
+      sum: ${{ steps.sum.outputs.sum }}
     defaults:
       run:
         working-directory: share
@@ -355,6 +414,12 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Build and compare with the published hashes
         run: ./build.sh --check
+      - name: Checksum for the jobs that use the files
+        id: sum
+        working-directory: .
+        run: |
+          sum="$(scripts/artifact.sh sum share/dist SHA256SUMS)"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: share
@@ -373,6 +438,7 @@ jobs:
     outputs:
       name: ${{ steps.push.outputs.name }}
       digest: ${{ steps.push.outputs.digest }}
+      sum: ${{ steps.sum.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -429,6 +495,11 @@ jobs:
             --target share-page --output type=local,dest="$RUNNER_TEMP/share" .
           (cd "$RUNNER_TEMP/share" && sha256sum index.html share.js share.css request.html request.js request.css) |
             diff -u share/SHA256SUMS -
+      - name: Checksum for the jobs that use the files
+        id: sum
+        run: |
+          sum="$(scripts/artifact.sh sum out/image)"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image
@@ -447,6 +518,8 @@ jobs:
     permissions:
       contents: read # checkout (go.mod for the Go version)
       packages: read # read the untagged image from GHCR
+    outputs:
+      sum: ${{ steps.sum.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -463,6 +536,13 @@ jobs:
         with:
           name: desktop-a
           path: out/desktop
+      - name: The files are the ones their jobs built
+        env:
+          BINARIES: ${{ needs.binaries.outputs.sum }}
+          DESKTOP_A: ${{ needs.desktop.outputs.a }}
+        run: |
+          scripts/artifact.sh check out/release "$BINARIES"
+          scripts/artifact.sh check out/desktop "$DESKTOP_A"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -487,6 +567,11 @@ jobs:
             "$syft" scan --platform "linux/$arch" "registry:$IMAGE" \
               -o "spdx-json=sbom/symbolon-server-image_linux_$arch.spdx.json"
           done
+      - name: Checksum for the jobs that use the files
+        id: sum
+        run: |
+          sum="$(scripts/artifact.sh sum sbom)"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom
@@ -504,6 +589,8 @@ jobs:
       packages: write # cosign signature and SBOM attestations, provenance in GHCR
       id-token: write # Sigstore keyless signing and provenance
       attestations: write # build provenance
+    outputs:
+      sum: ${{ steps.sum.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -522,16 +609,51 @@ jobs:
           path: out/extension
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: desktop-*
-          path: out
+          name: desktop-a
+          path: out/desktop-a
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: flatpak-*
-          path: out
+          name: desktop-b
+          path: out/desktop-b
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flatpak-a
+          path: out/flatpak-a
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flatpak-b
+          path: out/flatpak-b
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: packages
           path: out/packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: out/sbom
+      # Every job of this run could have replaced the artifacts of another one (a build dependency or syft, for
+      # example), but not its outputs.
+      - name: The files are the ones their jobs built
+        env:
+          BINARIES: ${{ needs.binaries.outputs.sum }}
+          IMAGE_FILES: ${{ needs.image.outputs.sum }}
+          EXTENSION: ${{ needs.extension.outputs.sum }}
+          DESKTOP_A: ${{ needs.desktop.outputs.a }}
+          DESKTOP_B: ${{ needs.desktop.outputs.b }}
+          FLATPAK_A: ${{ needs.flatpak.outputs.a }}
+          FLATPAK_B: ${{ needs.flatpak.outputs.b }}
+          PACKAGES: ${{ needs.packages.outputs.sum }}
+          SBOM: ${{ needs.sbom.outputs.sum }}
+        run: |
+          scripts/artifact.sh check out/release "$BINARIES"
+          scripts/artifact.sh check out/image "$IMAGE_FILES"
+          scripts/artifact.sh check out/extension "$EXTENSION"
+          scripts/artifact.sh check out/desktop-a "$DESKTOP_A"
+          scripts/artifact.sh check out/desktop-b "$DESKTOP_B"
+          scripts/artifact.sh check out/flatpak-a "$FLATPAK_A"
+          scripts/artifact.sh check out/flatpak-b "$FLATPAK_B"
+          scripts/artifact.sh check out/packages "$PACKAGES"
+          scripts/artifact.sh check out/sbom "$SBOM"
       - name: Desktop app and Flatpak bundle are byte-identical across their two builds
         run: |
           sha256sum out/desktop-*/symbolon-desktop out/flatpak-*/*.flatpak
@@ -549,22 +671,26 @@ jobs:
             done
           done
           sha256sum out/release/linux_*/* out/image/bin/linux_*/*
+      # The SBOMs come from a job that runs third-party code: exactly one for each binary and image platform, by name,
+      # and none of them can take the place of another asset.
       - name: Release assets
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
           mkdir assets
           for d in out/release/linux_*; do
             plat="${d##*/}"
             for f in "$d"/*; do cp "$f" "assets/${f##*/}_$plat"; done
           done
-          cp out/image/symbolon-server-image.txt assets/
-          cp out/extension/symbolon-chromium.zip out/extension/symbolon-firefox.zip assets/
           cp out/desktop-a/symbolon-desktop assets/symbolon-desktop_linux_amd64
+          sboms=(symbolon-server-image_linux_amd64.spdx.json symbolon-server-image_linux_arm64.spdx.json)
+          for f in assets/*; do sboms+=("${f##*/}.spdx.json"); done
+          scripts/artifact.sh take out/sbom assets "${sboms[@]}"
+          mapfile -t packages < <(SYMBOLON_VERSION="${TAG#v}" scripts/packages.sh names)
+          scripts/artifact.sh take out/packages assets "${packages[@]}"
+          scripts/artifact.sh take out/extension assets symbolon-chromium.zip symbolon-firefox.zip
+          cp out/image/symbolon-server-image.txt assets/
           cp out/flatpak-a/symbolon-desktop.flatpak out/flatpak-a/symbolon-hid.flatpak assets/
-          cp out/packages/*.deb out/packages/*.rpm assets/
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: sbom
-          path: assets
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -598,6 +724,11 @@ jobs:
           subject-name: ${{ needs.image.outputs.name }}
           subject-digest: ${{ needs.image.outputs.digest }}
           push-to-registry: true
+      - name: Checksum for the jobs that use the files
+        id: sum
+        run: |
+          sum="$(scripts/artifact.sh sum assets)"
+          echo "sum=$sum" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
@@ -613,6 +744,9 @@ jobs:
     permissions:
       contents: write # create the draft release
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
@@ -621,6 +755,13 @@ jobs:
         with:
           name: share
           path: ${{ runner.temp }}/share
+      - name: The files are the ones their jobs built
+        env:
+          ASSETS: ${{ needs.sign.outputs.sum }}
+          SHARE: ${{ needs.share.outputs.sum }}
+        run: |
+          scripts/artifact.sh check assets "$ASSETS"
+          scripts/artifact.sh check "$RUNNER_TEMP/share" "$SHARE"
       # The hashes of the link pages head the notes (generated notes follow): operators who build the pages
       # themselves (make share-verify) or serve them from the image compare with these.
       - name: Create the draft (fails if a release for the tag exists)

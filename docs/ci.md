@@ -99,6 +99,21 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
 Baut das ProVerif-Image (`tools/proverif/Containerfile`, Basis per Digest gepinnt) und lässt `spec/formal/run.sh`
 alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
 
+### release.yml
+
+Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Für die Übergabe zwischen den Jobs gilt:
+
+- **Artefakte sind nicht vertrauenswürdig.** Jeder Job eines Laufs kann die Artefakte der anderen ersetzen, auch einer
+  mit reinen Leserechten, der fremde Werkzeuge ausführt (syft, npm). Job-Outputs kann er nicht ändern. Darum gibt
+  jeder Job, der etwas baut, die Prüfsumme seiner Dateien als Output weiter (`scripts/artifact.sh sum`), und jeder Job,
+  der sie lädt, vergleicht direkt nach dem Laden (`scripts/artifact.sh check`). Neue Downloads immer mit Namen und
+  eigenem Verzeichnis, nie mit `pattern` oder direkt nach `assets/`; `TestReleaseWorkflowArtifacts` prüft das.
+- **Der Job `sign`** übernimmt aus SBOMs, Paketen und Erweiterung genau die erwarteten Dateinamen
+  (`scripts/artifact.sh take`); eine fehlende oder zusätzliche Datei bricht ab, keine kann ein anderes Asset ersetzen.
+- **Grenze:** Der Inhalt der SBOMs ist nur so gut wie der Job, der sie erzeugt (OI-320).
+- Die übrigen Workflows geben nur Test-Artefakte weiter (`android-test-apks`, der Fuzz-Korpus für `cbordiff`); sie
+  erreichen weder ein Secret noch einen Release.
+
 ### nightly.yml
 
 - **advisories** (jede Nacht): `make vuln` und `npm audit --audit-level=moderate` aller Lockfiles (`ui`, `share`,

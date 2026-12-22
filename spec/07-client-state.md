@@ -735,14 +735,15 @@ OfflineCopy = { v: 1,
   The device record is written only while the client state is unchanged in this sense. The files of CS-11 are read,
   changed and written under a lock of their own; settings with another counter than the one read are not replaced.
 - CS-23 (missing files, OI-324): a device stores its first client state before its device record, so a record without
-  a state means that the state was lost. The CLI does not go on with an empty state, which would accept any older
+  a state means that the state was lost. A client does not go on with an empty state, which would accept any older
   state of the server; it reports the missing file and writes nothing, so that a restored file counts as before. Only
   on the user's explicit request does it start a new state from what the server serves; the device is unconfirmed
   then (UC-2), and a head confirmation brings the marks and pins of another device (§5). A missing platform secret of
   a device or machine is reported as well and never replaced; one is created only during setup. A setup does not take
   over a state that an abandoned one left. A machine cannot tell a lost engine state from a first start, since its
   seed (21 KE-2) carries none; it checks every fetched log and head against the marks of its own state
-  (MachineState `logs`, `heads`) instead. Limit: the apps still treat a missing state as an empty one (OI-326).
+  (MachineState `logs`, `heads`) instead. A rotation journal that is still there does not make the device confirmed
+  again: it completes the uploads, but no write into a vault.
 - CS-10: a client advances its persisted state only by complete operations: a sync that fails at any point (a
   rejected entry, head, blob, gossip or handover position) leaves the persisted high-water marks, heads and pins as
   they were. In-memory copies may hold validated entries beyond them; those are lower bounds as well. A fresh

@@ -768,7 +768,8 @@ held the member's TKs. Grants and rotations always use the member's current iden
     pinned nothing can be validated: it is shown as a claim of the server, and the way in is an invitation (SH-3).
     `Engine.AcceptOwner` pins the account only with the genesis that was shown (else `crypto.ErrKeyChanged`).
   - **Declining** needs no record: the vault keeps waiting. The owner or the server can list any number of vaults, so
-    a client bounds how many it describes.
+    a client describes them in pages and offers the next one; a vault whose log does not grant the account a role is
+    not counted, so that empty ones cannot push a real one out of sight.
   - **Vaults already in use.** A vault whose accepted head is in the client state (07 §2 `heads`) stays in use when a
     client with this rule meets it for the first time, so that no family vault vanishes with an update. The client
     marks it as owned by an account that was not accepted and offers both ways: accept the owner, or give the vault up
@@ -908,7 +909,8 @@ Phase-2 details:
   3. an id the log lists with another key, or a passkey authority with another credential, is **changed**.
   The comparison changes nothing by itself. The user ends an unknown or removed registration after a confirmation
   (`RevokeAuthority`, `RevokeCredential`; CLI `devices revoke <id>`); one the log lists goes with its log entry
-  (`devices rm`). A server from before the call answers `Unimplemented`; the client then stays silent. An orphan of
+  (`devices rm`). The apps compare on every sync and show the findings in their notification area, with the same
+  way to end one. A server from before the call answers `Unimplemented`; the client then stays silent. An orphan of
   an older client (an addition whose entry never landed) is reported and may be revoked like any other.
 
 ## 10. Machines
@@ -1379,7 +1381,8 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
   and keyring wrap). Any writable device of the account does this when it loads the keyring, also a running one that
   had validated the personal vault before the rotation, and then re-anchors (RV-2); until it succeeded nothing new is
   written into the personal vault (RV-7). The device that broke off drops the vault entry of its journal once the
-  log holds another one for the epoch. A rotation refuses to start (`account.ErrPersonalVault`, before anything is
+  log holds another one for the epoch. A device that is unconfirmed because it lost its client state (07 CS-23)
+  writes nothing into the vault and leaves this step to a confirmed device. A rotation refuses to start (`account.ErrPersonalVault`, before anything is
   signed) unless the
   personal vault log it is given is at the account's personal epoch.
 - RB-8 (fetch position, OI-32): a client fetches the account log from its last **acknowledged** entry, never from

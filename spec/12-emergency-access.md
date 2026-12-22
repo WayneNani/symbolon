@@ -147,7 +147,9 @@ server's `created_at` and the request's `time` never shorten it.
   request (labelled as a server claim) and how to veto, verified by EA-12. A request against the own account that does
   not verify is shown as well, marked invalid, never skipped (except one that names an authority the log shows
   removed: nobody can use it any more), and so is an incomplete listing (EA-32). A client with no such view must not
-  claim to notify: at present only the CLI shows emergency requests (OI-316). The owner's clients also notify `add-authority` entries signed by the emergency authority
+  claim to notify. The CLI shows the requests on every run that syncs, the desktop and Android apps on every sync as
+  an alarm with the veto. A client sees them only while it is unlocked and syncs; notifications without content
+  (17) do not name them. The owner's clients also notify `add-authority` entries signed by the emergency authority
   (AL-11: "emergency access was used").
 - EA-23 (revocation, change): revoking emergency access is the same removal plus rotation and `DeleteEmergencySetup`.
   After the rotation is uploaded the client revokes the emergency authority at the server (05 RV-5, resumed by later

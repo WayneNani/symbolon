@@ -29,6 +29,8 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 |---|---|
 | Einrichten | `setup()`, `startPairing(server, handle, deviceName)` → Code (130 Bit), `awaitPairing()`, `cancelPairing()` |
 | Sperre | `lockState()`, `unlock()`, `lock()` |
+| Fehlender Zustand, Bestätigung (spec/07 CS-23) | `startNewState()` nach dem Code `state-missing` und der Zustimmung des Nutzers; `startConfirmation()` → Code, `awaitConfirmation()`, `cancelConfirmation()` |
+| Wartende Tresore (spec/05 SH-11) | `waitingVaults(after)` seitenweise mit Besitzer, Sicherheitsnummer und Rolle, `acceptVaultOwner(vaultId, name)`, `declineVault(vaultId)`; `overview().waiting`/`moreWaiting`, `ownerAccepted` je Tresor |
 | Sync | `syncStatus()`, `syncNow()` |
 | Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorite(…)` |
 | Schreiben | `generatePassword()`, `ItemDraft` (`addURL`, `addTag`, `addField` mit Wert, `keepField(id, …)` für einen unveränderten verdeckten Wert, `setTotpSecret`), `createItem(vaultId, draft)`, `updateItem(itemId, draft)` |
@@ -263,7 +265,7 @@ der Anbieter nicht an: Der Kern kann noch keine WebAuthn-Assertions signieren (O
 ## Bildschirme
 
 Die Tresorliste hat oben „Menü“ (Neuer Eintrag, Anfragen von Agenten, Meldungen, Sicherheit, Transparenzprotokoll,
-Papierkorb, Einstellungen, mit den Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die
+Papierkorb, Wartende Tresore, Einstellungen, mit den Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die
 Zurück-Geste geht eine Ebene hoch. Der Eintrag hat „Bearbeiten“ (nur in schreibbaren Tresoren und für die Typen der
 Desktop-App außer Dateien), „Verlauf“ und „In den Papierkorb“. Alles ist Text (keine Symbole); Knöpfe, die sich auf
 einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„Mail“ endgültig löschen“).
@@ -285,7 +287,14 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   unbezeugter eigener Eintrag, nicht gesehene Geräte, offene Anfragen, fehlgeschlagene Nacharbeiten) haben keinen
   Knopf und verschwinden erst mit ihrer Ursache; Ereignisse (Änderungen am Konto, Freigaben und abgelaufene Zugriffe
   dieses Geräts) haben „Zur Kenntnis genommen“. Das ViewModel schickt `acknowledge` nur für Meldungen mit dieser
-  Entscheidung.
+  Entscheidung. Unbekannte Anmeldungen beim Server (05 RV-8) haben „Anmeldung beenden …“, Notfallanfragen gegen das
+  eigene Konto (12 EA-22, ein Alarm) „Widersprechen …“, beide mit Rückfrage ([desktop.md](desktop.md) „Meldungen“).
+- **Wartende Tresore** (spec/05 SH-11): Tresore von Konten, die kein Kontakt sind, fehlen überall, auch im Autofill, und
+  stehen nur hier, mit Konto und Sicherheitsnummer. „Annehmen …“ zeigt die Nummer groß und fragt nach einem Namen.
+  Ein Tresor in Benutzung, dessen Besitzer nie angenommen wurde, steht als Zeile über der Tresorliste („Besitzer
+  prüfen“) und lässt sich abgeben.
+- **Fehlender Zustand** (spec/07 CS-23): Der Sperrbildschirm bietet „Neu beginnen …“ mit Rückfrage an. Danach ist das
+  Gerät unbestätigt; „Gerät bestätigen“ zeigt den Code, den man auf einem bestätigten Gerät eintippt.
 - **Alarm-Band**: Solange `overview().alarm` gilt, steht über jeder entsperrten Ansicht „Sicherheitsalarm …“ mit
   „Meldungen öffnen“ (Live-Region, TalkBack liest es sofort). Die Übersicht wird beim Entsperren, bei jedem Sync und
   nach jeder Änderung neu geladen.
@@ -417,6 +426,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
 | Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst und `minSdk` 30) | `make android-app` |
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
+| Kotlin: wartende Tresore, fehlender Zustand, Beenden und Widerspruch | `ConsentViewModelTest` (Annahme nur nach der Sicherheitsnummer und mit Name, geänderter Schlüssel wird neu gezeigt, Seiten, Abgeben und Neubeginn erst nach Rückfrage, Bestätigung des Geräts, Texte aller neuen Meldungsarten) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
 | Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Text der Meldung ohne Inhalt), `PushSyncTest` (gesperrt nur die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), `PushFailureTest` (Fehler des Verteilers nach NT-22: Fehlschlag nach Endpunkt behält ihn, neues Token, Backoff, Gründe, Abmeldung ohne Wechsel, fremde Tokens), Schalter, Auswahl und Neuwahl im ViewModel | `make android-app` |

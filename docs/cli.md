@@ -38,7 +38,9 @@ weitermachen, sondern nachsehen.
 des Servers nicht erkennen. Die CLI macht dann nicht mit einem leeren Zustand weiter, sondern meldet es und schreibt
 nichts (07 CS-23). Der beste Weg ist, die Datei aus einer Sicherung zurückzuspielen. Gibt es keine, beginnt
 `symbolon status --new-state` nach einer Rückfrage einen neuen Zustand; das Gerät ist danach unbestätigt (nur lesend),
-bis `symbolon confirm` mit einem anderen Gerät dessen Marken und verglichene Kontakte zurückholt. Fehlt
+bis `symbolon confirm` mit einem anderen Gerät dessen Marken und verglichene Kontakte zurückholt. Das gilt auch, wenn
+noch das Journal einer abgebrochenen Rotation da ist: Deren Rest im persönlichen Tresor erledigt ein bestätigtes
+Gerät. Fehlt
 `platform-secret`, lässt sich in dem Verzeichnis nichts mehr öffnen: zurückspielen oder das Gerät neu einrichten.
 
 ### Schlüsselspeicher: Datei, Secret Service oder TPM (07 KS-6, KS-12, §2.4a)
@@ -791,7 +793,8 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **Tresore, die auf Zustimmung warten** (05 SH-11): Teilt ein Konto, das auf diesem Gerät kein Kontakt ist, einen
   Tresor mit dir, benutzt die CLI ihn nicht: Er fehlt in Listen, Suche, Export, Gesundheitsprüfung und SSH-Agent.
   `vault list` zeigt ihn getrennt mit Konto und Sicherheitsnummer, `status` nennt die Anzahl; den Namen, den der
-  Tresor sich selbst gibt, zeigt die CLI nicht. Frag die Person, ob der Tresor von ihr ist, und vergleiche die
+  Tresor sich selbst gibt, zeigt die CLI nicht. Warten sehr viele, nennt `vault list` den Aufruf für die nächste
+  Seite (`vault list --after <tresor-id>`). Frag die Person, ob der Tresor von ihr ist, und vergleiche die
   Sicherheitsnummer. **`vault accept <tresor-id> --name <kontakt>`** fragt nach und nimmt das Konto als Kontakt an;
   danach erscheinen alle Tresore, die es mit dir teilt. `contact add <handle>` bewirkt dasselbe. Wer nicht zustimmt,
   muss nichts tun. Für den Tresor einer Organisation braucht es eine Einladung (`org join`).

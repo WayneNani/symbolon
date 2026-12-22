@@ -24,7 +24,7 @@ race:
 # cards back and forth (1 2 3 4 4 3 2 1 …), so that the slow ones do not meet in one shard.
 SHARDS ?= 4
 SHARD  ?= 1
-RACE_CLI_HEAVY := TestAnhaengeFaults TestImportExportFaults TestRecoveryReadFaults TestVaultForkFaults \
+RACE_CLI_HEAVY := TestRemovalSweep TestAnhaengeFaults TestImportExportFaults TestRecoveryReadFaults TestVaultForkFaults \
   TestForkFaults TestAccessCLISweeps TestAnhaengeReadFaults TestRotationReadFaults TestConfirmFaults TestSharingFaults \
   TestRecoveryRevokeFaults TestAccountExportFaults TestDeviceRemovalFaults TestLostRace TestAgentFaults
 RACE_CLI_LIST = sed -nE 's/^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\).*/\1/p' cmd/symbolon/*_test.go | LC_ALL=C sort | \

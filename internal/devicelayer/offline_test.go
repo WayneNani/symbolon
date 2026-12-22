@@ -654,3 +654,32 @@ func TestPrune(t *testing.T) {
 		t.Fatalf("vault list %+v", rec.vaults)
 	}
 }
+
+// TestStoreWrappers (07 CS-4a): the copy's store passes the locks of the store below on; the store of a local session
+// keeps what is saved in memory only.
+func TestStoreWrappers(t *testing.T) {
+	mem := sync.NewMemStore()
+	must(t, mem.Save("x", []byte("1")))
+	var c OfflineCopy
+	below, copied := sync.Locker(mem), c.Store(mem).(sync.Locker)
+	release, err := below.TryLock("session")
+	must(t, err)
+	if _, err := copied.TryLock("session"); !errors.Is(err, sync.ErrLocked) {
+		t.Errorf("the lock of the store below: %v", err)
+	}
+	release()
+	type plain struct{ sync.Store }
+	if _, err := c.Store(plain{mem}).(sync.Locker).TryLock("session"); err != nil {
+		t.Errorf("a store without locks: %v", err)
+	}
+
+	ro := ReadOnly(mem)
+	must(t, ro.Save("x", []byte("2")))
+	mine, err := ro.Load("x")
+	must(t, err)
+	stored, err := mem.Load("x")
+	must(t, err)
+	if string(mine) != "2" || string(stored) != "1" {
+		t.Errorf("read back %q, stored %q", mine, stored)
+	}
+}

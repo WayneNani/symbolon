@@ -44,10 +44,11 @@ type Store interface {
 type MemStore struct {
 	mu    stdsync.Mutex
 	files map[string][]byte
+	locks map[string]bool
 }
 
 // NewMemStore returns an empty MemStore.
-func NewMemStore() *MemStore { return &MemStore{files: map[string][]byte{}} }
+func NewMemStore() *MemStore { return &MemStore{files: map[string][]byte{}, locks: map[string]bool{}} }
 
 // Load implements Store.
 func (m *MemStore) Load(name string) ([]byte, error) {

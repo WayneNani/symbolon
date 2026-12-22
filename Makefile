@@ -130,7 +130,7 @@ mutonce:
 # database tests would skip). In every package each decision with && or || is covered in full, whatever the gate.
 # A decision mutonce cannot instrument counts as not covered. MCDC_MIN 90 % of the conditions is the former 95 % of
 # gobco, which counted both outcomes of a condition: a condition seen only one way was half a gap there.
-MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/keystore/tpmstore internal/tpm2 internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/filelock internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/keystore/tpmstore internal/tpm2 internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
 MCDC_MIN  ?= 90
 # Hardening that runs in a child process or only when a system call fails (seccomp, Landlock, namespaces, prctl):
 # no floor for the conditions, but every decision with && or || in full.

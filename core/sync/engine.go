@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -53,7 +54,23 @@ type Config struct {
 	// security-key unlock; "" is rpid.Default. A stored state keeps its own; a pairing or confirmation handover sets
 	// it (HO-5). It is never taken from the server.
 	RPID string
+	// Stored says what Open expects in Store.
+	Stored StoredState
 }
+
+// StoredState says what Open expects in the holder's store (07 CS-23).
+type StoredState int
+
+// Values of Config.Stored.
+const (
+	// StoredAny loads the stored state or starts a new one: for holders that cannot tell a first start from a loss.
+	StoredAny StoredState = iota
+	// StoredRequired is for a holder that has stored a state before: a missing one is ErrStateMissing.
+	StoredRequired
+	// StoredNew is for a holder that is being set up, or whose user gave up a lost state: it starts a new state and
+	// replaces whatever an earlier, abandoned setup left in the store.
+	StoredNew
+)
 
 // Engine is the client-side sync engine of one account and holder (spec 04 §3, 07): it fetches and validates the
 // account log, vault logs, vault heads and blobs, the account logs of other signers and authors, keeps the
@@ -65,6 +82,7 @@ type Config struct {
 type Engine struct {
 	cfg     Config
 	st      *ClientState
+	file    *Guarded // the stored form of st
 	peers   map[ID]*LogReplica
 	orgs    map[ID]*logs.OrgLog
 	vaults  map[ID]*vaultReplica
@@ -110,7 +128,7 @@ var notifyTypes = map[string]bool{
 // Open loads the holder's state from cfg.Store, or starts a new state if none is stored. A stored state must open
 // under cfg.StateKey, belong to cfg.Holder, cfg.Server and the replica's account (ErrState) and must not demand a
 // newer format version than this client supports (logs.ErrUnsupportedVersion, CS-1). An invalid cfg.RPID is
-// ErrInvalid. Open does not contact the server.
+// ErrInvalid. cfg.Stored decides about a missing state (CS-23). Open does not contact the server.
 func Open(cfg Config) (*Engine, error) {
 	if cfg.RPID != "" {
 		if err := rpid.Check(cfg.RPID); err != nil {
@@ -118,15 +136,22 @@ func Open(cfg Config) (*Engine, error) {
 		}
 	}
 	e := &Engine{cfg: cfg, peers: map[ID]*LogReplica{}, orgs: map[ID]*logs.OrgLog{}, vaults: map[ID]*vaultReplica{},
-		keys: NewKeyring()}
+		keys: NewKeyring(), file: NewGuarded(cfg.Store, StateFile)}
 	e.auth = NewAuthority(resolver{e})
-	raw, err := cfg.Store.Load(StateFile)
+	raw, err := e.file.Load()
 	if errors.Is(err, ErrNotFound) {
+		if cfg.Stored == StoredRequired {
+			return nil, ErrStateMissing
+		}
 		e.st = e.newState()
 		return e, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Stored == StoredNew {
+		e.st = e.newState()
+		return e, nil
 	}
 	st, err := OpenState(cfg.StateKey, cfg.Holder, raw)
 	if err != nil {
@@ -147,6 +172,38 @@ func Open(cfg Config) (*Engine, error) {
 	}
 	e.st = st
 	return e, nil
+}
+
+// CheckStored reports whether the stored state is still the one this engine holds (07 CS-4a): ErrStateChanged if
+// another process changed it since; the caller then opens the state again. A caller that gave up the lock of the data
+// directory for a while asks after it took the lock again. A stored state that differs in nothing but its write
+// counter (a sync of another process that found nothing new) is no change: the engine goes on from it.
+func (e *Engine) CheckStored() error {
+	raw, changed := e.file.compare()
+	if !errors.Is(changed, ErrStateChanged) {
+		return changed
+	}
+	if raw == nil { // it vanished
+		return changed
+	}
+	st, err := OpenState(e.cfg.StateKey, e.cfg.Holder, raw)
+	if err != nil {
+		return err
+	}
+	same := *e.st
+	same.Counter = st.Counter
+	if !bytes.Equal(must(cbor.Marshal(&same)), must(cbor.Marshal(st))) {
+		return changed
+	}
+	e.st = st
+	e.file.adopt(raw)
+	return nil
+}
+
+// Persist writes the state as it is: the first state of a new holder, before anything records that the holder exists
+// (07 CS-23).
+func (e *Engine) Persist() error {
+	return e.run(context.Background(), func(*ClientState) error { return nil })
 }
 
 // newState returns the state of a holder that has not stored one yet.

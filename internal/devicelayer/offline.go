@@ -555,13 +555,40 @@ func (s *copyStore) Save(name string, data []byte) error {
 	return nil
 }
 
-// ReadOnly returns s without writes: saves are dropped. An engine over the offline copy re-validates what the state
-// already holds; nothing of it is written back.
-func ReadOnly(s sync.Store) sync.Store { return readOnly{s} }
+// TryLock implements sync.Locker with the locks of the store below: other processes may use its directory (CS-4a).
+func (s *copyStore) TryLock(name string) (func(), error) {
+	l, shared := s.Store.(sync.Locker)
+	if !shared {
+		return func() {}, nil
+	}
+	return l.TryLock(name)
+}
 
-type readOnly struct{ sync.Store }
+// ReadOnly returns s without writes: what is saved stays in memory, where a later Load finds it. An engine over the
+// offline copy re-validates what the state already holds; nothing of it is written back.
+func ReadOnly(s sync.Store) sync.Store { return &readOnly{Store: s, saved: map[string][]byte{}} }
 
-func (readOnly) Save(string, []byte) error { return nil }
+type readOnly struct {
+	sync.Store
+	mu    stdsync.Mutex
+	saved map[string][]byte
+}
+
+func (r *readOnly) Load(name string) ([]byte, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b, ok := r.saved[name]; ok {
+		return bytes.Clone(b), nil
+	}
+	return r.Store.Load(name)
+}
+
+func (r *readOnly) Save(name string, data []byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.saved[name] = bytes.Clone(data)
+	return nil
+}
 
 // recorder is a transport that records its answers and the device's own writes into an OfflineCopy.
 type recorder struct {

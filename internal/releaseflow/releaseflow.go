@@ -5,12 +5,14 @@
 //
 // The checks are the existing ones: the release workflow's gate and build, scripts/release-verify.sh on a clean
 // worktree of the tag (rebuilds and compares byte for byte), the publish job, symbolon-tuf release (assets against
-// the signed SHA256SUMS) and the workflow tuf. This package adds no check of its own that could replace one of them;
-// it only chains them and waits.
+// the signed SHA256SUMS) and the workflow tuf. This package chains them and waits. What GitHub says decides only when to
+// go on, never what is signed or merged (spec/16 UP-18): the owner approves the changes since the last release that was
+// signed offline, the tools run from the approved commit, and the pull request must be the commit pushed here.
 package releaseflow
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -27,6 +29,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/tufrepo"
 )
 
 // Cmd is one external command.
@@ -65,8 +68,12 @@ type Config struct {
 
 	Runner Runner
 	Out    io.Writer
+	// Trusted is the root built into the program (internal/update/trust.Root), the anchor of release/tuf on main.
+	Trusted []byte
 	// Confirm asks the owner a yes/no question (rerunning failed jobs).
 	Confirm func(question string) bool
+	// Ask shows a question and returns the line the owner types; an error without a terminal.
+	Ask func(question string) (string, error)
 	// Sleep waits (default: a timer that ends with ctx).
 	Sleep func(ctx context.Context, d time.Duration) error
 	// LookPath finds a program (exec.LookPath).
@@ -91,9 +98,12 @@ type flow struct {
 	sha       string // commit of the tag
 	tagged    bool   // the tag exists on GitHub
 	version   tuf.Version
-	published bool // the release is published (no draft)
-	tufDone   bool // the targets on main name the release
+	me        account // the owner's gh login
+	baseTag   string  // the last release in the signed targets on main ("" none)
+	published bool    // the release is published (no draft)
+	tufDone   bool    // the targets on main name the release
 	worktree  string
+	toolDir   string // a clean checkout of the release commit for symbolon-tuf ("" until it is needed)
 	assets    string // verified assets in the worktree
 	last      string // last status line (printed once)
 }
@@ -113,6 +123,7 @@ func Run(ctx context.Context, cfg Config) error {
 		fn   func(context.Context) error
 	}{
 		{"preflight", f.preflight},
+		{"changes since the last signed release", f.review},
 		{"ci of the commit", f.ci},
 		{"tag", f.tag},
 		{"draft release", f.draft},
@@ -154,7 +165,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 // status prints a line once (a wait repeats it every poll).
 func (f *flow) status(format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
+	msg := line(fmt.Sprintf(format, args...))
 	if msg != f.last {
 		_, _ = fmt.Fprintln(f.Out, "   "+msg)
 		f.last = msg
@@ -207,6 +218,13 @@ func (f *flow) https() []string {
 
 func (f *flow) remote() string { return "https://github.com/" + f.repo + ".git" }
 
+// fetchMain updates origin/main. --no-tags: tags are fetched one by one, where the flow checks them.
+func (f *flow) fetchMain(ctx context.Context) error {
+	_, err := f.git(ctx, f.Root, append(f.https(), "fetch", "--quiet", "--no-tags", f.remote(),
+		"+refs/heads/main:"+mainRef)...)
+	return err
+}
+
 func (f *flow) preflight(ctx context.Context) error {
 	if !tagRE.MatchString(f.Tag) {
 		return fmt.Errorf("%w: tag %q is not vMAJOR.MINOR.PATCH", ErrUsage, f.Tag)
@@ -216,7 +234,7 @@ func (f *flow) preflight(ctx context.Context) error {
 	if len(podman) == 0 {
 		return fmt.Errorf("%w: empty podman command", ErrUsage)
 	}
-	for _, p := range append([]string{"git", "gh", "ssh-keygen", "cosign", "go", "node", "npm", "zip", "jq", "tar",
+	for _, p := range append([]string{"git", "gh", "ssh-keygen", "cosign", "go", "jq", "tar",
 		"ar", "sha256sum"}, podman[0]) {
 		if _, err := f.LookPath(p); err != nil {
 			return fmt.Errorf("%w: %s is not installed (scripts/release-verify.sh needs it)", ErrUsage, p)
@@ -232,23 +250,28 @@ func (f *flow) preflight(ctx context.Context) error {
 		return err
 	}
 	f.repo = strings.TrimSpace(string(repo))
-	if _, err := f.git(ctx, f.Root, append(f.https(), "fetch", "--quiet", f.remote(),
-		"+refs/heads/main:refs/remotes/origin/main")...); err != nil {
+	if err := f.api(ctx, &f.me, "user"); err != nil {
+		return err
+	}
+	if f.me.Login == "" {
+		return fmt.Errorf("%w: gh knows no login", ErrState)
+	}
+	if err := f.fetchMain(ctx); err != nil {
 		return err
 	}
 	refs, err := f.refs(ctx, f.Tag)
 	if err != nil {
 		return err
 	}
-	f.tagged = slices.Contains(refs, "refs/tags/"+f.Tag)
+	_, f.tagged = refs["refs/tags/"+f.Tag]
 	if f.tagged {
-		if _, err := f.git(ctx, f.Root, append(f.https(), "fetch", "--quiet", f.remote(),
+		if _, err := f.git(ctx, f.Root, append(f.https(), "fetch", "--quiet", "--no-tags", f.remote(),
 			"+refs/tags/"+f.Tag+":refs/tags/"+f.Tag)...); err != nil {
 			return err
 		}
 		f.sha, err = f.git(ctx, f.Root, "rev-parse", "refs/tags/"+f.Tag+"^{commit}")
 	} else {
-		f.sha, err = f.git(ctx, f.Root, "rev-parse", "refs/remotes/origin/main")
+		f.sha, err = f.git(ctx, f.Root, "rev-parse", mainRef)
 	}
 	if err != nil {
 		return err
@@ -256,18 +279,16 @@ func (f *flow) preflight(ctx context.Context) error {
 	if err := f.newer(ctx); err != nil {
 		return err
 	}
-	if err := f.nodeVersion(ctx); err != nil {
-		return err
-	}
 	rel, err := f.release(ctx)
 	if err != nil {
 		return err
 	}
 	f.published = rel != nil && !rel.Draft
-	f.tufDone, err = f.onMain(ctx)
+	signed, err := f.onMain(ctx)
 	if err != nil {
 		return err
 	}
+	f.baseTag = signedBefore(signed, f.version)
 	f.status("%s at %s (tag %s, release %s, update metadata %s)", f.Tag, f.sha[:min(12, len(f.sha))],
 		yes(f.tagged, "exists", "new"), yes(f.published, "published", "not published"),
 		yes(f.tufDone, "done", "missing"))
@@ -281,15 +302,20 @@ func yes(b bool, t, e string) string {
 	return e
 }
 
-// refs returns the tags on GitHub that start with prefix.
-func (f *flow) refs(ctx context.Context, prefix string) ([]string, error) {
-	var refs []struct{ Ref string }
-	err := f.api(ctx, &refs, "repos/"+f.repo+"/git/matching-refs/tags/"+prefix)
-	var names []string
-	for _, r := range refs {
-		names = append(names, r.Ref)
+// refs returns the tags on GitHub that start with prefix and the objects they name.
+func (f *flow) refs(ctx context.Context, prefix string) (map[string]string, error) {
+	var refs []struct {
+		Ref    string `json:"ref"`
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
 	}
-	return names, err
+	err := f.api(ctx, &refs, "repos/"+f.repo+"/git/matching-refs/tags/"+prefix)
+	out := map[string]string{}
+	for _, r := range refs {
+		out[r.Ref] = r.Object.SHA
+	}
+	return out, err
 }
 
 // newer refuses a new tag that is not above every release tag.
@@ -301,7 +327,7 @@ func (f *flow) newer(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, r := range refs {
+	for r := range refs {
 		t := strings.TrimPrefix(r, "refs/tags/")
 		if !tagRE.MatchString(t) {
 			continue
@@ -313,42 +339,38 @@ func (f *flow) newer(ctx context.Context) error {
 	return nil
 }
 
-// nodeVersion: the extension packages are compared byte for byte, so node must be the one of the release.
-func (f *flow) nodeVersion(ctx context.Context) error {
-	want, err := f.git(ctx, f.Root, "show", f.sha+":extension/.nvmrc")
-	if err != nil {
-		return err
-	}
-	have, err := f.out(ctx, f.Root, "node", "--version")
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(string(have)) != "v"+want {
-		return fmt.Errorf("%w: node %s, the release uses v%s (nvm install %s && nvm use %s)", ErrUsage,
-			strings.TrimSpace(string(have)), want, want, want)
-	}
-	return nil
-}
-
 type run struct {
-	ID         int64  `json:"id"`
-	Event      string `json:"event"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	URL        string `json:"html_url"`
+	ID         int64     `json:"id"`
+	Workflow   int64     `json:"workflow_id"`
+	Suite      int64     `json:"check_suite_id"`
+	Repo       *repoName `json:"head_repository"` // null if the fork was deleted
+	Branch     string    `json:"head_branch"`
+	SHA        string    `json:"head_sha"`
+	Event      string    `json:"event"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`
+	URL        string    `json:"html_url"`
 }
 
 func (r *run) failed() bool { return r.Status == "completed" && r.Conclusion != "success" }
 func (r *run) ok() bool     { return r.Conclusion == "success" } // GitHub sets a conclusion once a run completed
 
-// runs returns the runs of a workflow, newest first.
-func (f *flow) runs(ctx context.Context, workflow, query string) ([]run, error) {
+// listRuns returns the workflow runs of path that belong to this repository, newest first. Runs of pull requests from
+// forks are in the same lists and can carry the same commit and branch name.
+func (f *flow) listRuns(ctx context.Context, path string) ([]run, error) {
 	var r struct {
 		Runs []run `json:"workflow_runs"`
 	}
-	err := f.api(ctx, &r, "repos/"+f.repo+"/actions/workflows/"+workflow+"/runs?per_page=100&"+query)
-	slices.SortFunc(r.Runs, func(a, b run) int { return int(b.ID - a.ID) })
-	return r.Runs, err
+	err := f.api(ctx, &r, path)
+	rs := slices.DeleteFunc(r.Runs, func(r run) bool { return !r.Repo.is(f.repo) })
+	slices.SortFunc(rs, func(a, b run) int { return cmp.Compare(b.ID, a.ID) })
+	return rs, err
+}
+
+// runs returns the runs of a workflow for a branch or tag of this repository, newest first.
+func (f *flow) runs(ctx context.Context, workflow, ref, query string) ([]run, error) {
+	rs, err := f.listRuns(ctx, "repos/"+f.repo+"/actions/workflows/"+workflow+"/runs?per_page=100&branch="+ref+"&"+query)
+	return slices.DeleteFunc(rs, func(r run) bool { return r.Branch != ref }), err
 }
 
 func newest(rs []run, event string) *run {
@@ -362,8 +384,8 @@ func newest(rs []run, event string) *run {
 
 // rerun asks whether to rerun the failed jobs of r and does it; false if the owner declines.
 func (f *flow) rerun(ctx context.Context, r *run, what string) error {
-	if !f.Confirm(fmt.Sprintf("%s failed (%s). Rerun the failed jobs?", what, r.URL)) {
-		return fmt.Errorf("%w: %s: %s", ErrFailed, what, r.URL)
+	if !f.Confirm(line(fmt.Sprintf("%s failed (%s). Rerun the failed jobs?", what, r.URL))) {
+		return fmt.Errorf("%w: %s: %s", ErrFailed, what, line(r.URL))
 	}
 	_, err := f.out(ctx, f.Root, "gh", "run", "rerun", strconv.FormatInt(r.ID, 10), "--failed", "--repo", f.repo)
 	f.status("rerunning the failed jobs of %s", what)
@@ -379,11 +401,11 @@ func (f *flow) ci(ctx context.Context) error {
 	}
 	started := false
 	return f.until(ctx, "ci of "+f.sha, func() (bool, error) {
-		rs, err := f.runs(ctx, "ci.yml", "head_sha="+f.sha)
+		rs, err := f.runs(ctx, "ci.yml", "main", "head_sha="+f.sha)
 		if err != nil {
 			return false, err
 		}
-		nightly, err := f.runs(ctx, "nightly.yml", "head_sha="+f.sha)
+		nightly, err := f.runs(ctx, "nightly.yml", "main", "head_sha="+f.sha)
 		if err != nil {
 			return false, err
 		}
@@ -424,7 +446,21 @@ func (f *flow) tag(ctx context.Context) error {
 	if f.tagged {
 		return nil
 	}
-	if _, err := f.git(ctx, f.Root, "-c", "tag.gpgSign=false", "tag", "-a", f.Tag, "-m",
+	// A run that stopped between tag and push left the tag here.
+	old, err := f.tagObject(ctx, f.Tag)
+	if err != nil {
+		return err
+	}
+	if old != "" {
+		commit, err := f.git(ctx, f.Root, "rev-parse", "refs/tags/"+f.Tag+"^{commit}")
+		if err != nil {
+			return err
+		}
+		if commit != f.sha {
+			return fmt.Errorf("%w: the tag %s exists here, not on GitHub, and names %s instead of %s; delete it (git tag -d %s)",
+				ErrState, f.Tag, commit, f.sha, f.Tag)
+		}
+	} else if _, err := f.git(ctx, f.Root, "-c", "tag.gpgSign=false", "tag", "-a", f.Tag, "-m",
 		"Symbolon "+f.version.String(), f.sha); err != nil {
 		return err
 	}
@@ -458,17 +494,20 @@ func (f *flow) release(ctx context.Context) (*release, error) {
 	if err := f.api(ctx, &rs, "repos/"+f.repo+"/releases?per_page=100"); err != nil {
 		return nil, err
 	}
-	for i := range rs {
-		if rs[i].Tag == f.Tag {
-			return &rs[i], nil
-		}
+	rs = slices.DeleteFunc(rs, func(r release) bool { return r.Tag != f.Tag })
+	if len(rs) > 1 { // gh would pick one of them, the workflow perhaps another
+		return nil, fmt.Errorf("%w: %d releases (drafts included) have the tag %s; look at them and delete the wrong one",
+			ErrState, len(rs), f.Tag)
 	}
-	return nil, nil
+	if len(rs) == 0 {
+		return nil, nil
+	}
+	return &rs[0], nil
 }
 
 // releaseRun returns the newest run of the release workflow for the tag (nil if there is none yet).
 func (f *flow) releaseRun(ctx context.Context) (*run, error) {
-	rs, err := f.runs(ctx, "release.yml", "event=push&branch="+f.Tag)
+	rs, err := f.runs(ctx, "release.yml", f.Tag, "event=push&head_sha="+f.sha)
 	return newest(rs, "push"), err
 }
 
@@ -505,6 +544,13 @@ func sum(b []byte) string {
 func (f *flow) remoteSums(ctx context.Context) ([]byte, error) {
 	return f.out(ctx, f.Root, "gh", "release", "download", f.Tag, "--repo", f.repo, "--pattern", "SHA256SUMS",
 		"--output", "-")
+}
+
+// download writes the file name of the release to path.
+func (f *flow) download(ctx context.Context, name, path string) error {
+	_, err := f.out(ctx, f.Root, "gh", "release", "download", f.Tag, "--repo", f.repo, "--pattern", name, "--output",
+		path, "--clobber")
+	return err
 }
 
 // verify runs scripts/release-verify.sh in a clean worktree of the tag, once per SHA256SUMS of the draft.
@@ -558,8 +604,10 @@ func (f *flow) verify(ctx context.Context) error {
 // checkout makes the worktree of the tag (or checks the one there: the tag's commit, no changes).
 func (f *flow) checkout(ctx context.Context) error {
 	if _, err := os.Stat(f.worktree); errors.Is(err, os.ErrNotExist) {
-		_, err := f.git(ctx, f.Root, "worktree", "add", "--quiet", "--detach", f.worktree, "refs/tags/"+f.Tag)
-		return err
+		// --force: git may still know a worktree whose directory was removed.
+		if _, err := f.git(ctx, f.Root, "worktree", "add", "--force", "--quiet", "--detach", f.worktree, f.sha); err != nil {
+			return err
+		}
 	}
 	// --show-toplevel: a stray directory below Root would otherwise answer for Root.
 	head, err := f.git(ctx, f.worktree, "rev-parse", "--show-toplevel", "HEAD")
@@ -605,8 +653,7 @@ func (f *flow) sign(ctx context.Context) error {
 	sig := sumsFile + ".sig"
 	if rel.has("SHA256SUMS.sig") {
 		up := filepath.Join(filepath.Dir(f.assets), "uploaded.sig")
-		if _, err := f.out(ctx, f.Root, "gh", "release", "download", f.Tag, "--repo", f.repo, "--pattern",
-			"SHA256SUMS.sig", "--output", up, "--clobber"); err != nil {
+		if err := f.download(ctx, tuf.SigName, up); err != nil {
 			return err
 		}
 		if err := f.verifySig(ctx, sums, up); err != nil {
@@ -647,14 +694,17 @@ func (f *flow) sign(ctx context.Context) error {
 // with the SLH-DSA half of the release key from the YubiKey (one more touch and PIN), checked against the newest
 // root of the tag before it is uploaded. Under a classical root it does nothing.
 func (f *flow) signPQ(ctx context.Context, rel *release, sums []byte, sig string) error {
-	root := hybridRoot(filepath.Join(f.worktree, "release", "tuf"))
-	if root == nil {
+	repo := tufrepo.Repo{Dir: filepath.Join(f.worktree, "release", "tuf"), Trusted: f.Trusted}
+	root, hybrid, err := newestRoot(repo)
+	if err != nil {
+		return err
+	}
+	if !hybrid {
 		return nil
 	}
 	if rel.has(tuf.SigsName) {
 		up := filepath.Join(filepath.Dir(f.assets), "uploaded.sigs")
-		if _, err := f.out(ctx, f.Root, "gh", "release", "download", f.Tag, "--repo", f.repo, "--pattern",
-			tuf.SigsName, "--output", up, "--clobber"); err != nil {
+		if err := f.download(ctx, tuf.SigsName, up); err != nil {
 			return err
 		}
 		b, err := os.ReadFile(up) //nolint:gosec // G304: below Root
@@ -674,9 +724,8 @@ func (f *flow) signPQ(ctx context.Context, rel *release, sums []byte, sig string
 	if b, err := os.ReadFile(sigs); err != nil || tuf.VerifyReleaseSignatures(root, sums, b) != nil { //nolint:gosec // G304: below Root
 		_, _ = fmt.Fprintf(f.Out, "   touch YubiKey and enter the PIN (SLH-DSA half of release key %s)\n",
 			filepath.Base(f.ReleaseKey))
-		if _, err := f.Runner.Run(ctx, Cmd{Dir: f.worktree, Name: "go", Args: []string{"run", "./cmd/symbolon-tuf",
-			"sign-release", "-dir", "release/tuf", "-assets", f.assets, "-sig", sig, "-pq"},
-			Env: []string{"SSH_AUTH_SOCK="}, Terminal: true}); err != nil {
+		if err := f.tufTool(ctx, true, "sign-release", "-dir", repo.Dir, "-assets", f.assets, "-sig", sig,
+			"-pq"); err != nil {
 			return err
 		}
 		b, err := os.ReadFile(sigs) //nolint:gosec // G304: below Root
@@ -693,35 +742,6 @@ func (f *flow) signPQ(ctx context.Context, rel *release, sums []byte, sig string
 	}
 	f.status("uploaded %s", tuf.SigsName)
 	return nil
-}
-
-// hybridRoot returns the newest root file of dir (N.root.json) if its keys are hybrid (spec/16 §10), else nil.
-func hybridRoot(dir string) []byte {
-	entries, _ := os.ReadDir(dir) // none: no root
-	var newest int64
-	for _, e := range entries {
-		v, ok := strings.CutSuffix(e.Name(), ".root.json")
-		if n, err := strconv.ParseInt(v, 10, 64); ok && err == nil && n > newest {
-			newest = n
-		}
-	}
-	b, _ := os.ReadFile(filepath.Join(dir, strconv.FormatInt(newest, 10)+".root.json")) //nolint:gosec // G304: below Root
-	s, _, err := tuf.ParseUnverified(b, tuf.RoleRoot)
-	if err != nil {
-		return nil
-	}
-	for _, k := range s.Keys {
-		if k.IsHybrid() {
-			return b
-		}
-	}
-	return nil
-}
-
-type job struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
 }
 
 // publish approves the job publish (environment release) and waits for the release.
@@ -779,271 +799,6 @@ func (f *flow) publish(ctx context.Context) error {
 	return nil
 }
 
-// newestTargets returns the newest <n>.targets.json among names and n ("" and 0 if there is none).
-func newestTargets(names []string) (string, int) {
-	best, n := "", 0
-	for _, name := range names {
-		v, ok := strings.CutSuffix(filepath.Base(name), ".targets.json")
-		i, _ := strconv.Atoi(v) // 0 if v is no number: never newest
-		if ok && i > n {
-			best, n = name, i
-		}
-	}
-	return best, n
-}
-
-// inspect reports whether targets metadata is signed and names a target of the tag.
-func inspect(b []byte, tag string) (signed bool, has bool, err error) {
-	var m struct {
-		Signed struct {
-			Targets map[string]json.RawMessage `json:"targets"`
-		} `json:"signed"`
-		Signatures []json.RawMessage `json:"signatures"`
-	}
-	if err := json.Unmarshal(b, &m); err != nil {
-		return false, false, fmt.Errorf("%w: targets metadata: %w", ErrState, err)
-	}
-	for k := range m.Signed.Targets {
-		if strings.HasPrefix(k, tag+"/") {
-			has = true
-		}
-	}
-	return len(m.Signatures) > 0, has, nil
-}
-
-// onMain reports whether the newest targets on main name the release.
-func (f *flow) onMain(ctx context.Context) (bool, error) {
-	ls, err := f.git(ctx, f.Root, "ls-tree", "--name-only", "refs/remotes/origin/main", "release/tuf/")
-	if err != nil {
-		return false, err
-	}
-	file, _ := newestTargets(strings.Fields(ls))
-	if file == "" {
-		return false, nil
-	}
-	b, err := f.out(ctx, f.Root, "git", "show", "refs/remotes/origin/main:"+file)
-	if err != nil {
-		return false, err
-	}
-	_, has, err := inspect(b, f.Tag)
-	return has, err
-}
-
-func (f *flow) targets(ctx context.Context) error {
-	if f.tufDone {
-		return nil
-	}
-	branch := "tuf-" + f.Tag
-	var prs []struct {
-		Number int `json:"number"`
-	}
-	b, err := f.out(ctx, f.Root, "gh", "pr", "list", "--repo", f.repo, "--head", branch, "--state", "open", "--json",
-		"number")
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(b, &prs); err != nil {
-		return fmt.Errorf("gh pr list: %w", err)
-	}
-	pr := 0
-	if len(prs) > 0 {
-		pr = prs[0].Number
-	} else if pr, err = f.newTargets(ctx, branch); err != nil {
-		return err
-	}
-	merge, err := f.merge(ctx, pr)
-	if err != nil {
-		return err
-	}
-	if _, err := f.out(ctx, f.Root, "gh", "api", "--method", "DELETE", "repos/"+f.repo+"/git/refs/heads/"+
-		branch); err != nil {
-		f.status("could not delete the branch %s: %v", branch, err)
-	}
-	return f.until(ctx, "the workflow tuf", func() (bool, error) {
-		rs, err := f.runs(ctx, "tuf.yml", "head_sha="+merge)
-		if err != nil {
-			return false, err
-		}
-		r := newest(rs, "push")
-		if r != nil && r.failed() {
-			return false, fmt.Errorf("%w: the workflow tuf: %s", ErrFailed, r.URL)
-		}
-		done := r != nil && r.ok()
-		if !done {
-			f.status("waiting for the workflow tuf (%s)", state(r))
-		}
-		return done, nil
-	})
-}
-
-// newTargets writes and signs the next targets with the release in a worktree of main, commits, pushes and opens
-// the pull request.
-func (f *flow) newTargets(ctx context.Context, branch string) (int, error) {
-	wt := filepath.Join(f.Root, "out", "release", f.Tag, "tuf")
-	if _, err := os.Stat(wt); errors.Is(err, os.ErrNotExist) {
-		if _, err := f.git(ctx, f.Root, "worktree", "add", "--quiet", "-B", branch, wt,
-			"refs/remotes/origin/main"); err != nil {
-			return 0, err
-		}
-	}
-	dir := filepath.Join(wt, "release", "tuf")
-	entries, _ := os.ReadDir(dir) // none: reading "" below fails
-	var list []string
-	for _, e := range entries {
-		list = append(list, e.Name())
-	}
-	file, _ := newestTargets(list)
-	b, err := os.ReadFile(filepath.Join(dir, file)) //nolint:gosec // G304: below Root
-	if err != nil {
-		return 0, err
-	}
-	signed, has, err := inspect(b, f.Tag)
-	if err != nil {
-		return 0, err
-	}
-	env := []string{"SSH_AUTH_SOCK="}
-	// Under a hybrid root (spec/16 §10) the targets carry SHA3-256 (PQ-7) and both halves are signed.
-	hybrid := hybridRoot(dir) != nil
-	if !has {
-		args := []string{"run", "./cmd/symbolon-tuf", "release", "-dir", "release/tuf", "-tag", f.Tag, "-assets",
-			f.assets, "-expires", "90d"}
-		if hybrid {
-			args = append(args, "-sha3")
-		}
-		out, err := f.Runner.Run(ctx, Cmd{Dir: wt, Name: "go", Args: args})
-		if err != nil {
-			return 0, err
-		}
-		file, _, _ = strings.Cut(strings.TrimSpace(string(out)), " written")
-		file, signed = filepath.Base(file), false
-	}
-	if !signed {
-		_, _ = fmt.Fprintf(f.Out, "   touch YubiKey and enter the PIN (targets key %s)\n", filepath.Base(f.TargetsKey))
-		args := []string{"run", "./cmd/symbolon-tuf", "sign", "-dir", "release/tuf", "-key", f.TargetsKey}
-		if hybrid {
-			args = append(args, "-pq") // and the SLH-DSA half from the same YubiKey (one more touch)
-		}
-		if _, err := f.Runner.Run(ctx, Cmd{Dir: wt, Name: "go", Args: append(args, filepath.Join("release", "tuf",
-			file)), Env: env, Terminal: true}); err != nil {
-			return 0, err
-		}
-	}
-	changes, err := f.git(ctx, wt, "status", "--porcelain")
-	if err != nil {
-		return 0, err
-	}
-	if changes != "" {
-		if _, err := f.git(ctx, wt, "add", filepath.Join("release", "tuf", file)); err != nil {
-			return 0, err
-		}
-		if _, err := f.git(ctx, wt, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "TUF: "+f.Tag); err != nil {
-			return 0, err
-		}
-	}
-	if _, err := f.git(ctx, wt, append(f.https(), "push", "--quiet", "--force", f.remote(),
-		"HEAD:refs/heads/"+branch)...); err != nil {
-		return 0, err
-	}
-	body := "Adds the release " + f.Tag + " to the update metadata (" + file + ", signed with the targets key " +
-		filepath.Base(f.TargetsKey) + "). The assets were checked against SHA256SUMS and its offline signature; " +
-		"scripts/release-verify.sh rebuilt them before.\n\nOpened by symbolon-release."
-	out, err := f.out(ctx, f.Root, "gh", "pr", "create", "--repo", f.repo, "--base", "main", "--head", branch,
-		"--title", "TUF: "+f.Tag, "--body", body)
-	if err != nil {
-		return 0, err
-	}
-	url := strings.TrimSpace(string(out))
-	n, err := strconv.Atoi(url[strings.LastIndex(url, "/")+1:])
-	if err != nil {
-		return 0, fmt.Errorf("%w: gh pr create: %q", ErrState, url)
-	}
-	f.status("opened %s", url)
-	return n, nil
-}
-
-// merge waits until every required check of main passed on the pull request, merges it (squash; the owner's
-// bypass of the review, like every merge of the owner) and returns the merge commit.
-func (f *flow) merge(ctx context.Context, pr int) (string, error) {
-	var rules []struct {
-		Type       string `json:"type"`
-		Parameters struct {
-			Checks []struct {
-				Context string `json:"context"`
-			} `json:"required_status_checks"`
-		} `json:"parameters"`
-	}
-	if err := f.api(ctx, &rules, "repos/"+f.repo+"/rules/branches/main"); err != nil {
-		return "", err
-	}
-	var required []string
-	for _, r := range rules {
-		for _, c := range r.Parameters.Checks {
-			required = append(required, c.Context)
-		}
-	}
-	n := strconv.Itoa(pr)
-	err := f.until(ctx, "the checks of pull request #"+n, func() (bool, error) {
-		var view struct {
-			Head string `json:"headRefOid"`
-		}
-		b, err := f.out(ctx, f.Root, "gh", "pr", "view", n, "--repo", f.repo, "--json", "headRefOid")
-		if err != nil {
-			return false, err
-		}
-		if err := json.Unmarshal(b, &view); err != nil {
-			return false, fmt.Errorf("gh pr view: %w", err)
-		}
-		var checks struct {
-			Runs []job `json:"check_runs"`
-		}
-		if err := f.api(ctx, &checks, "repos/"+f.repo+"/commits/"+view.Head+"/check-runs?per_page=100"); err != nil {
-			return false, err
-		}
-		pending := 0
-		for _, c := range checks.Runs {
-			switch {
-			case c.Status != "completed":
-				pending++
-			case !slices.Contains([]string{"success", "skipped", "neutral"}, c.Conclusion):
-				return false, fmt.Errorf("%w: check %s of pull request #%s: %s", ErrFailed, c.Name, n, c.Conclusion)
-			}
-		}
-		for _, want := range required {
-			if !slices.ContainsFunc(checks.Runs, func(c job) bool { return c.Name == want }) {
-				pending++
-			}
-		}
-		done := pending == 0 && len(checks.Runs) > 0
-		if !done {
-			f.status("waiting for the checks of pull request #%s (%d pending)", n, pending)
-		}
-		return done, nil
-	})
-	if err != nil {
-		return "", err
-	}
-	if _, err := f.out(ctx, f.Root, "gh", "pr", "merge", n, "--repo", f.repo, "--squash", "--admin"); err != nil {
-		return "", err
-	}
-	var view struct {
-		Merge struct {
-			OID string `json:"oid"`
-		} `json:"mergeCommit"`
-	}
-	f.status("merged pull request #%s", n)
-	b, err := f.out(ctx, f.Root, "gh", "pr", "view", n, "--repo", f.repo, "--json", "mergeCommit")
-	if err != nil {
-		return "", err
-	}
-	if err := json.Unmarshal(b, &view); err != nil {
-		return "", fmt.Errorf("gh pr view: %w", err)
-	}
-	if view.Merge.OID == "" {
-		return "", fmt.Errorf("%w: pull request #%s has no merge commit", ErrState, n)
-	}
-	return view.Merge.OID, nil
-}
-
 // client checks the published metadata like a client until it names the release (the site may lag a few minutes).
 func (f *flow) client(ctx context.Context) error {
 	return f.until(ctx, "the published update metadata", func() (bool, error) {
@@ -1057,23 +812,14 @@ func (f *flow) client(ctx context.Context) error {
 	})
 }
 
-// cleanup removes the worktrees, the local branch and the verified assets.
+// cleanup removes the worktrees, the verified assets and the record of the review.
 func (f *flow) cleanup(ctx context.Context) error {
 	base := filepath.Join(f.Root, "out", "release", f.Tag)
-	for _, wt := range []string{filepath.Join(base, "src"), filepath.Join(base, "tuf")} {
+	for _, wt := range []string{filepath.Join(base, "src"), filepath.Join(base, "tuf"), filepath.Join(base, "tool")} {
 		if _, err := os.Stat(wt); err == nil {
 			if _, err := f.git(ctx, f.Root, "worktree", "remove", "--force", wt); err != nil {
 				return err
 			}
-		}
-	}
-	branch, err := f.git(ctx, f.Root, "branch", "--list", "tuf-"+f.Tag)
-	if err != nil {
-		return err
-	}
-	if branch != "" {
-		if _, err := f.git(ctx, f.Root, "branch", "--quiet", "-D", "tuf-"+f.Tag); err != nil {
-			return err
 		}
 	}
 	return os.RemoveAll(base)

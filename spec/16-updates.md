@@ -220,6 +220,33 @@ refresh and nothing derived from it is used.
   a program not started, for weeks from warning because of its first failed checks. An installation without any success
   counts from its first check; a recorded time in the future counts as the time of the next failed check.
 
+- UP-17 (offline tool): `symbolon-tuf` builds new metadata only on verified metadata. It verifies every root in
+  `release/tuf/` from the root built into the program on (UP-6) and the newest targets under the root that was current
+  for them, before it derives a new version, signs or publishes; an unsigned or foreign version in between is an
+  error, not a base. Before a signature it prints what the new version changes against the one before: keys,
+  thresholds, releases and files added, changed or removed, and the expiry. Without a built-in root (before the first
+  ceremony) it can only make and sign the first root.
+- UP-18 (release tool): `symbolon-release` runs on the owner's machine with the owner's GitHub login and next to the
+  signing keys. GitHub, including the content of `main`, is not trusted for what gets signed:
+  - *Review.* Before it makes the tag, and for a tag that exists before the first signature, it shows every commit and
+    the diffstat since the newest release in the signed targets (UP-17), marks commits by others and files that decide
+    what is built, checked, signed or run on the owner's machine, and goes on only after the owner has typed the tag at a
+    terminal. Without a terminal it stops. The approval holds for exactly these two commits. The tag of the last
+    release must be the same here and on GitHub, and the release commit must descend from it and be on `main`. Text
+    from commits and from GitHub is printed without control and format characters.
+  - *Code.* The code that runs with the targets key comes from the approved release commit, never from a later `main`.
+  - *Pull request.* The tool signs, commits and pushes the targets itself and never takes over content from a pull
+    request. It merges only a pull request of this repository, by the owner's account, to `main`, whose head is the
+    pushed commit and whose only change is the new `release/tuf/<n>.targets.json` as signed; it checks this again
+    right before the merge, the merge names the commit, so that GitHub refuses any other head, and afterwards `main`
+    must hold the signed bytes. Pull requests of forks with the same branch name are reported and ignored.
+  - *Checks.* A required check counts only if the ruleset binds it to GitHub Actions and it comes from a run of this
+    repository for the pushed commit; runs of forks and checks of other apps neither pass nor fail a release. The same
+    holds for the runs of `ci`, `nightly`, `release` and `tuf` that the tool waits for. Two releases with the tag stop
+    the tool.
+  - *Interruption.* After a stop at any point the same command goes on. Signed targets of an interrupted run are used
+    again only if they verify and say exactly what would be signed now; otherwise they are made and signed anew.
+
 ## 7. Update channels per platform
 
 | Platform | Channel | Who verifies | Status |
@@ -278,8 +305,12 @@ metadata (`TestUnreadableMetadata`, UP-14). Harness (06, row "Update
 mirrors"): `TestRule_UP_UpdateMirror` runs the mirror attacks (tampered metadata, swapped binary, rollback, freeze,
 freeze with the online key, a mirror that serves nothing, mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:
 the whole ceremony with the real `ssh-keygen` (root 2 of 3, release, air-gapped signature, publication, client
-check, root rotation, renewal), and that the timestamp lifetime covers three intervals of the schedule in
-`tuf.yml` (`TestTimestampOutlivesCron`).
+check, root rotation, renewal), the root chain, an unsigned or foreign previous version and the changes shown before a
+signature (`TestRootChain`, `TestPreviousTargets`, `TestSignShowsChanges`, UP-17), and that the timestamp lifetime covers three intervals of the schedule in
+`tuf.yml` (`TestTimestampOutlivesCron`). `internal/releaseflow` (UP-18; GitHub and git as fakes, the metadata real):
+the review (`TestReview`, `TestReviewAgain`, `TestReviewBase`), pull requests of forks, of other accounts and changed
+between check and merge (`TestForeignPullRequest`, `TestOtherPullRequests`, `TestPullRequestChanged`), runs and checks
+of others (`TestForeignChecks`, `TestForeignRuns`), a stop at every step (`TestResume*`, `TestCommandErrors`).
 
 ## 10. Hybrid signatures (post-quantum, OI-283 item 1)
 

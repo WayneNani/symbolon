@@ -1189,9 +1189,12 @@ Migration lief; sonst Backup zurückspielen.
 
 Die Offline-Signatur deckt über SHA256SUMS auch den Image-Digest ab, und der Owner signiert erst, nachdem
 `scripts/image-verify.sh` den Inhalt genau dieses Images gegen den eigenen Build geprüft hat. cosign bleibt die
-zweite, unabhängige Signatur (GitHub-OIDC). Ein kompromittiertes GitHub-Konto allein kann keine Binaries, Pakete,
-Desktop-App, Erweiterung oder kein Image veröffentlichen, die die Offline-Prüfung bestehen. Was die Prüfung nicht
-abdeckt:
+zweite, unabhängige Signatur (GitHub-OIDC). Ein kompromittiertes GitHub-Konto allein kann keine Dateien und kein
+Image veröffentlichen, die von dem Quelltext am Tag abweichen und trotzdem die Offline-Signatur tragen. Es kann aber
+Quelltext auf `main` bringen, und der Nachbau bestätigt auch bösartigen Quelltext. Dagegen steht nur die Freigabe des
+Owners: `symbolon-release` zeigt vor der ersten Signatur alle Commits seit dem letzten offline signierten Release und
+verlangt eine Bestätigung am Terminal (`release.md` „Einen Release schneiden“). Sie ist so gut, wie der Owner hinsieht.
+Was die Prüfung sonst nicht abdeckt:
 
 - Die SBOMs (`*.spdx.json`) entstehen nur in der CI und werden nicht nachgebaut. SHA256SUMS deckt sie ab, ihr
   Inhalt ist aber nur so gut wie der Workflow.

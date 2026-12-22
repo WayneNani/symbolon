@@ -1,6 +1,7 @@
 package tuftest
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -58,21 +59,32 @@ func (k *HybridKey) Signer(t testing.TB) tufrepo.Signer {
 	return tufrepo.Hybrid{SSH: k.SSH, SLH: tufrepo.SLHKeyFile(k.WriteSLH(t, t.TempDir(), "slh"))}
 }
 
-// HybridRoot returns version 1 of a root whose keys are all hybrid, with release as the release key. Its signatures
-// are left out: the release tools trust the root file they are given.
-func HybridRoot(t testing.TB, now time.Time, release *HybridKey) []byte {
+// HybridRepo writes a repository with a hybrid root (one root key) and empty targets, both signed, to dir and returns
+// its targets key; release is its release key.
+func HybridRepo(t testing.TB, now time.Time, dir string, release *HybridKey) (targets *HybridKey) {
 	t.Helper()
-	keys := func(n int) []string {
-		var out []string
-		for range n {
-			out = append(out, NewHybridKey().JSON())
-		}
-		return out
-	}
-	root, err := tufrepo.Root(tufrepo.RootSpec{Version: 1, Expires: now.Add(365 * 24 * time.Hour), Root: keys(3),
-		RootThreshold: 2, Targets: keys(1), TargetsThreshold: 1, Online: keys(1), Release: []string{release.JSON()}})
+	root, targets := NewHybridKey(), NewHybridKey()
+	r, err := tufrepo.Root(tufrepo.RootSpec{Version: 1, Expires: now.Add(365 * 24 * time.Hour), Root: []string{root.JSON()},
+		RootThreshold: 1, Targets: []string{targets.JSON()}, TargetsThreshold: 1, Online: []string{NewHybridKey().JSON()},
+		Release: []string{release.JSON()}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tufrepo.Unsigned(root)
+	for name, f := range map[string]struct {
+		s    *tuf.Signed
+		role string
+		key  *HybridKey
+	}{
+		"1.root.json":    {r, tuf.RoleRoot, root},
+		"1.targets.json": {tufrepo.Targets(1, now.Add(90*24*time.Hour), nil), tuf.RoleTargets, targets},
+	} {
+		b, err := tufrepo.Sign(context.Background(), tufrepo.Unsigned(f.s), f.role, f.key.Signer(t), []tuf.Key{f.key.Key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return targets
 }

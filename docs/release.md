@@ -1,6 +1,6 @@
 # Releases und Updates
 
-Stand: AP 2.10. Normativ ist [spec/16-updates.md](../spec/16-updates.md) (Regeln UP-0…UP-14); dieses Dokument
+Stand: AP 2.10. Normativ ist [spec/16-updates.md](../spec/16-updates.md) (Regeln UP-0…UP-18); dieses Dokument
 beschreibt die Abläufe für den Owner. Der Server-Teil des Releases (Image, Betreiber-Prüfung) steht in
 [betrieb.md](betrieb.md) „Release“; Entscheidungen in [entscheidungen.md](entscheidungen.md) (2026-11-24, AP 2.10).
 
@@ -65,8 +65,18 @@ go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbol
 go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbolon_tuf_root_yubikey-b release/tuf/1.root.json
 go run ./cmd/symbolon-tuf renew -dir release/tuf -expires 90d       # 1.targets.json, noch leer
 go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbolon_tuf_targets_yubikey-a release/tuf/1.targets.json
+```
+
+Direkt nach der zweiten Root-Signatur, also vor `renew`, den Root als eingebauten Root übernehmen; `symbolon-tuf`
+baut nur auf Metadaten auf, die vom eingebauten Root aus gültig signiert sind (UP-17):
+
+```sh
 cp release/tuf/1.root.json internal/update/trust/root.json           # der Root, den jedes Binary mitbringt
 ```
+
+Vor jeder Signatur zeigt `symbolon-tuf sign`, was sich gegenüber der Vorversion ändert (Schlüssel, Schwellwerte,
+Releases, Dateien, Ablauf). Lesen, bevor der YubiKey berührt wird. Eine unsignierte Version, die von einem
+abgebrochenen Versuch liegen geblieben ist, erst signieren oder löschen; darauf baut das Werkzeug nicht auf.
 
 `symbolon-tuf` liest nur öffentliche Schlüssel; signiert wird mit `ssh-keygen -Y sign` (Namensraum
 `symbolon-tuf`), der im Terminal nach PIN und Berührung fragt. Bietet ein Agent die Schlüssel aus `~/.ssh` an
@@ -123,12 +133,22 @@ Von Hand in den Einstellungen des Repos:
 go run ./cmd/symbolon-release vX.Y.Z
 ```
 
-Er führt die Schritte 1 bis 5 unten nacheinander aus und wartet dazwischen auf GitHub. Der Owner berührt den
+Er führt die Schritte 1 bis 5 unten nacheinander aus und wartet dazwischen auf GitHub. Zuerst zeigt er, was
+veröffentlicht werden soll (nächster Punkt), und wartet auf die Freigabe. Der Owner berührt den
 YubiKey zweimal (PIN und Berührung): für die Offline-Signatur von `SHA256SUMS` und für die TUF-Targets. Jeder Schritt
 sieht zuerst nach, was auf GitHub schon erledigt ist, und tut nur das Fehlende. Nach einem Abbruch (Fehler, Ctrl-C,
 abgelehnte Rückfrage) setzt derselbe Befehl an der richtigen Stelle fort. Scheitert ein Lauf von `ci` oder `release`,
 fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
 
+- **Freigabe des Inhalts (UP-18):** Vor dem Tag, bei einem schon vorhandenen Tag vor der ersten Signatur, zeigt der
+  Befehl alle Commits und den Diffstat seit dem letzten offline signierten Release. Mit `!` markiert sind Commits, die
+  nicht vom Owner stammen, und geänderte Dateien, die bestimmen, was gebaut, geprüft, signiert oder auf diesem Rechner
+  ausgeführt wird (Workflows, Skripte, Release-Werkzeug, Abhängigkeiten, Containerfiles). Weiter geht es erst, wenn der
+  Owner den Tag im Terminal eintippt; ohne Terminal bricht der Befehl ab. **Das ist die einzige Stelle, an der ein
+  untergeschobener Commit auffällt:** Der Nachbau belegt nur, dass das Binary zum Quelltext passt, nicht, dass der
+  Quelltext gut ist. Der Autor eines Commits ist nur eine Angabe, die jeder frei setzen kann. Darum auf Commits
+  achten, die man nicht kennt, auch unter dem eigenen Namen, und im Zweifel den angezeigten `git diff` lesen. Die
+  Freigabe gilt für genau diesen Stand; nach einem Abbruch fragt der Befehl dafür nicht noch einmal.
 - **Voraussetzungen:** `gh` angemeldet (der Befehl pusht über HTTPS mit diesem Login, nie über SSH, damit der
   YubiKey nicht ein drittes Mal gefragt wird), `cosign`, podman (`-podman "distrobox-host-exec podman"` oder
   `PODMAN`), Node in der Version von `extension/.nvmrc` (`nvm use`), dazu die Werkzeuge von
@@ -137,7 +157,11 @@ fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
 - **Was er mit dem Login des Owners auf GitHub tut:** einen vollen `ci`-Lauf starten, falls keiner da ist, den Tag
   pushen, die signierte `SHA256SUMS.sig` hochladen, den Job `publish` freigeben (erst nach der Offline-Signatur, die
   der Job selbst noch einmal prüft), den Branch `tuf-vX.Y.Z` pushen, den Pull Request öffnen und nach grünen
-  Pflicht-Checks mergen (Squash, mit der Review-Umgehung des Owners) und den Branch löschen.
+  Pflicht-Checks mergen (Squash, mit der Review-Umgehung des Owners) und den Branch löschen. Er merged nur den
+  selbst gepushten Commit, der genau die signierte Datei hinzufügt. Pull Requests aus Forks mit demselben Branch-Namen
+  meldet und ignoriert er; einen aus dem eigenen Repository von einem anderen Konto lässt er stehen und bricht ab.
+  Ist `main` inzwischen weiter, lehnt GitHub den Merge ab: den Befehl noch einmal starten, die signierten Targets
+  gelten weiter, solange sie noch passen.
 - **Zum Schluss** prüft er die veröffentlichten Metadaten wie ein Client (mit der eingebauten Root) und räumt
   `out/release/vX.Y.Z` (Worktrees, nachgebaute Assets, Log) auf.
 

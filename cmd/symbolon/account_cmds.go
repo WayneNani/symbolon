@@ -657,16 +657,19 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 	return nil
 }
 
-// cmdDevices lists the account's authorities or removes one (05 §6: removal always rotates).
+const devicesUsage = "[list | rm <id> | revoke <id>]"
+
+// cmdDevices lists the account's authorities, removes one (05 §6: removal always rotates) or ends a sign-in at the
+// server that the account log does not list (RV-7).
 func cmdDevices(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "devices", "[list | rm <id>]")
+	fs := flags(e, "devices", devicesUsage)
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	list := len(pos) == 0 || (len(pos) == 1 && pos[0] == "list")
-	if !list && (len(pos) != 2 || pos[0] != "rm") {
-		return usageErr("devices [list | rm <id>]")
+	if !list && (len(pos) != 2 || (pos[0] != "rm" && pos[0] != "revoke")) {
+		return usageErr("devices %s", devicesUsage)
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
@@ -678,6 +681,9 @@ func cmdDevices(ctx context.Context, e *env, args []string) error {
 	}
 	if err := x.writable(); err != nil {
 		return err
+	}
+	if pos[0] == "revoke" {
+		return x.revokeRegistration(ctx, pos[1])
 	}
 	a, err := x.findAuthority(pos[1])
 	if err != nil {

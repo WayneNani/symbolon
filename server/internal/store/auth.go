@@ -276,20 +276,79 @@ func insertAuthority(ctx context.Context, tx pgx.Tx, account, authority ID, kind
 }
 
 // RevokeAuthority marks an authority of the caller's account removed, removes the passkey credentials linked to
-// it and ends the sessions it created.
+// it and ends the sessions it created. A credential whose authority was never registered (an enrolment that stopped
+// halfway, spec/05 SK-4 step 5) goes the same way; ErrNotFound when there is neither.
 func (s *Store) RevokeAuthority(ctx context.Context, id Identity, authority ID) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		if err := affected(tx.Exec(ctx, "update app.authorities set removed_at = now() where id = $1 and removed_at is null",
-			uid(authority))); err != nil {
+		a, err := tx.Exec(ctx, "update app.authorities set removed_at = now() where id = $1 and removed_at is null", uid(authority))
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "update app.webauthn_credentials set removed_at = now() where authority_id = $1 and removed_at is null",
-			uid(authority)); err != nil {
+		c, err := tx.Exec(ctx, "update app.webauthn_credentials set removed_at = now() where authority_id = $1 and removed_at is null",
+			uid(authority))
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "update app.sessions set revoked_at = now() where authority_id = $1 and revoked_at is null", uid(authority))
+		if a.RowsAffected()+c.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		_, err = tx.Exec(ctx, "update app.sessions set revoked_at = now() where authority_id = $1 and revoked_at is null", uid(authority))
 		return err
 	})
+}
+
+// RegisteredAuthority is an authority registered for an account.
+type RegisteredAuthority struct {
+	ID         ID
+	Kind       string
+	Kid        []byte
+	Registered time.Time
+}
+
+// RegisteredCredential is a WebAuthn credential registered for an account.
+type RegisteredCredential struct {
+	ID         []byte
+	Authority  ID // zero: login-only
+	Registered time.Time
+}
+
+// ListAuthorities returns at most limit authorities and at most limit WebAuthn credentials of the caller's account
+// that are not revoked, each list ordered by id and after the given id (the zero ID, nil: from the start), and whether
+// either list goes on.
+func (s *Store) ListAuthorities(ctx context.Context, id Identity, afterAuthority ID, afterCredential []byte,
+	limit int) (as []RegisteredAuthority, cs []RegisteredCredential, more bool, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
+		rows, _ := tx.Query(ctx, `select id, kind, kid, created_at from app.authorities
+		                           where removed_at is null and ($1::uuid is null or id > $1) order by id limit $2`,
+			optUID(afterAuthority), limit+1)
+		as, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (RegisteredAuthority, error) {
+			var a RegisteredAuthority
+			var aid pgtype.UUID
+			err := r.Scan(&aid, &a.Kind, &a.Kid, &a.Registered)
+			a.ID = aid.Bytes
+			return a, err
+		})
+		if err != nil {
+			return err
+		}
+		rows, _ = tx.Query(ctx, `select credential_id, authority_id, created_at from app.webauthn_credentials
+		                          where removed_at is null and ($1::bytea is null or credential_id > $1)
+		                          order by credential_id limit $2`, afterCredential, limit+1)
+		cs, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (RegisteredCredential, error) {
+			var c RegisteredCredential
+			var aid pgtype.UUID
+			err := r.Scan(&c.ID, &aid, &c.Registered)
+			c.Authority = aid.Bytes
+			return c, err
+		})
+		return err
+	})
+	if err != nil {
+		return nil, nil, false, err
+	}
+	more = max(len(as), len(cs)) > limit
+	return as[:min(len(as), limit)], cs[:min(len(cs), limit)], more, nil
 }
 
 // RevokeCredential marks a login-only credential of the caller's account removed and ends the sessions it signed in

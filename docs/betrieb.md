@@ -1015,8 +1015,11 @@ symbolon-admin account enable alice                                     # wieder
 
 ## Konten löschen und Aufbewahrung des Audits (spec 05 §15)
 
-- **Löschung durch das Konto selbst:** `symbolon account delete` (signierte Anfrage eines Geräts, AD-1). Der
-  Betreiber muss nichts tun.
+- **Löschung durch das Konto selbst:** `symbolon account delete` (signierte Anfrage eines Geräts, AD-1). Das Gerät muss
+  seit mindestens 7 Tagen registriert oder das erste des Kontos sein; die Datenbank prüft es. Der Betreiber muss
+  sonst nichts tun. Bittet jemand um Löschung, weil nur ein jüngeres Gerät da ist (zum Beispiel nach einer
+  Wiederherstellung), die Person auf einem anderen Weg als über das Konto prüfen: Mit einer gestohlenen Sitzung käme
+  dieselbe Bitte. Im Zweifel die 7 Tage abwarten.
 - **Löschung durch den Betreiber** (schriftliche Anfrage nach DSGVO Art. 17, Missbrauch): erst ansehen, dann löschen.
 
   ```

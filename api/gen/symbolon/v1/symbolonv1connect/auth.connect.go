@@ -69,6 +69,9 @@ const (
 	// AuthServiceRevokeCredentialProcedure is the fully-qualified name of the AuthService's
 	// RevokeCredential RPC.
 	AuthServiceRevokeCredentialProcedure = "/symbolon.v1.AuthService/RevokeCredential"
+	// AuthServiceListAuthoritiesProcedure is the fully-qualified name of the AuthService's
+	// ListAuthorities RPC.
+	AuthServiceListAuthoritiesProcedure = "/symbolon.v1.AuthService/ListAuthorities"
 	// AuthServiceSignOutProcedure is the fully-qualified name of the AuthService's SignOut RPC.
 	AuthServiceSignOutProcedure = "/symbolon.v1.AuthService/SignOut"
 )
@@ -110,6 +113,10 @@ type AuthServiceClient interface {
 	// only with its authority (RevokeAuthority); for it, as for an unknown or removed credential, the answer is
 	// NotFound.
 	RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error)
+	// ListAuthorities returns the authorities and the WebAuthn credentials registered for the caller's account that are
+	// not revoked, with the time of their registration. Clients compare them with the validated account log and warn
+	// about every one it does not list (spec/02 LC-2, spec/05 RV-7).
+	ListAuthorities(context.Context, *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error)
 	// SignOut ends the calling session.
 	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
 }
@@ -197,6 +204,12 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("RevokeCredential")),
 			connect.WithClientOptions(opts...),
 		),
+		listAuthorities: connect.NewClient[v1.ListAuthoritiesRequest, v1.ListAuthoritiesResponse](
+			httpClient,
+			baseURL+AuthServiceListAuthoritiesProcedure,
+			connect.WithSchema(authServiceMethods.ByName("ListAuthorities")),
+			connect.WithClientOptions(opts...),
+		),
 		signOut: connect.NewClient[v1.SignOutRequest, v1.SignOutResponse](
 			httpClient,
 			baseURL+AuthServiceSignOutProcedure,
@@ -220,6 +233,7 @@ type authServiceClient struct {
 	registerAuthority          *connect.Client[v1.RegisterAuthorityRequest, v1.RegisterAuthorityResponse]
 	revokeAuthority            *connect.Client[v1.RevokeAuthorityRequest, v1.RevokeAuthorityResponse]
 	revokeCredential           *connect.Client[v1.RevokeCredentialRequest, v1.RevokeCredentialResponse]
+	listAuthorities            *connect.Client[v1.ListAuthoritiesRequest, v1.ListAuthoritiesResponse]
 	signOut                    *connect.Client[v1.SignOutRequest, v1.SignOutResponse]
 }
 
@@ -283,6 +297,11 @@ func (c *authServiceClient) RevokeCredential(ctx context.Context, req *connect.R
 	return c.revokeCredential.CallUnary(ctx, req)
 }
 
+// ListAuthorities calls symbolon.v1.AuthService.ListAuthorities.
+func (c *authServiceClient) ListAuthorities(ctx context.Context, req *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error) {
+	return c.listAuthorities.CallUnary(ctx, req)
+}
+
 // SignOut calls symbolon.v1.AuthService.SignOut.
 func (c *authServiceClient) SignOut(ctx context.Context, req *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error) {
 	return c.signOut.CallUnary(ctx, req)
@@ -325,6 +344,10 @@ type AuthServiceHandler interface {
 	// only with its authority (RevokeAuthority); for it, as for an unknown or removed credential, the answer is
 	// NotFound.
 	RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error)
+	// ListAuthorities returns the authorities and the WebAuthn credentials registered for the caller's account that are
+	// not revoked, with the time of their registration. Clients compare them with the validated account log and warn
+	// about every one it does not list (spec/02 LC-2, spec/05 RV-7).
+	ListAuthorities(context.Context, *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error)
 	// SignOut ends the calling session.
 	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
 }
@@ -408,6 +431,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("RevokeCredential")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceListAuthoritiesHandler := connect.NewUnaryHandler(
+		AuthServiceListAuthoritiesProcedure,
+		svc.ListAuthorities,
+		connect.WithSchema(authServiceMethods.ByName("ListAuthorities")),
+		connect.WithHandlerOptions(opts...),
+	)
 	authServiceSignOutHandler := connect.NewUnaryHandler(
 		AuthServiceSignOutProcedure,
 		svc.SignOut,
@@ -440,6 +469,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceRevokeAuthorityHandler.ServeHTTP(w, r)
 		case AuthServiceRevokeCredentialProcedure:
 			authServiceRevokeCredentialHandler.ServeHTTP(w, r)
+		case AuthServiceListAuthoritiesProcedure:
+			authServiceListAuthoritiesHandler.ServeHTTP(w, r)
 		case AuthServiceSignOutProcedure:
 			authServiceSignOutHandler.ServeHTTP(w, r)
 		default:
@@ -497,6 +528,10 @@ func (UnimplementedAuthServiceHandler) RevokeAuthority(context.Context, *connect
 
 func (UnimplementedAuthServiceHandler) RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.RevokeCredential is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) ListAuthorities(context.Context, *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.ListAuthorities is not implemented"))
 }
 
 func (UnimplementedAuthServiceHandler) SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error) {

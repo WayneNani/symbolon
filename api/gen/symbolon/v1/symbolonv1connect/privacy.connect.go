@@ -51,11 +51,12 @@ const (
 type PrivacyServiceClient interface {
 	// BeginAccountDeletion lists what blocks the deletion of the caller's account (AD-4) and, if nothing does,
 	// returns a single-use challenge for a deletion request signed by one of the account's active device or passkey
-	// authorities (AD-1).
+	// authorities (AD-1). The authority must have been registered at least 7 days ago or with the account; a younger
+	// one is refused with PERMISSION_DENIED and the detail DeletionNotYet.
 	BeginAccountDeletion(context.Context, *connect.Request[v1.BeginAccountDeletionRequest]) (*connect.Response[v1.BeginAccountDeletionResponse], error)
 	// DeleteAccount checks the authority's signature over the deletion request (label "account-delete") and deletes
 	// the caller's account irreversibly (AD-2, AD-3, AD-5). Blockers that appeared since the challenge answer
-	// FAILED_PRECONDITION.
+	// FAILED_PRECONDITION. The age of the authority is checked again, in the transaction that deletes.
 	DeleteAccount(context.Context, *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error)
 	// ExportAccountData returns the caller's server-side metadata as one JSON document (EX-1, GDPR Art. 15 and 20).
 	ExportAccountData(context.Context, *connect.Request[v1.ExportAccountDataRequest]) (*connect.Response[v1.ExportAccountDataResponse], error)
@@ -133,11 +134,12 @@ func (c *privacyServiceClient) GetVaultAudit(ctx context.Context, req *connect.R
 type PrivacyServiceHandler interface {
 	// BeginAccountDeletion lists what blocks the deletion of the caller's account (AD-4) and, if nothing does,
 	// returns a single-use challenge for a deletion request signed by one of the account's active device or passkey
-	// authorities (AD-1).
+	// authorities (AD-1). The authority must have been registered at least 7 days ago or with the account; a younger
+	// one is refused with PERMISSION_DENIED and the detail DeletionNotYet.
 	BeginAccountDeletion(context.Context, *connect.Request[v1.BeginAccountDeletionRequest]) (*connect.Response[v1.BeginAccountDeletionResponse], error)
 	// DeleteAccount checks the authority's signature over the deletion request (label "account-delete") and deletes
 	// the caller's account irreversibly (AD-2, AD-3, AD-5). Blockers that appeared since the challenge answer
-	// FAILED_PRECONDITION.
+	// FAILED_PRECONDITION. The age of the authority is checked again, in the transaction that deletes.
 	DeleteAccount(context.Context, *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error)
 	// ExportAccountData returns the caller's server-side metadata as one JSON document (EX-1, GDPR Art. 15 and 20).
 	ExportAccountData(context.Context, *connect.Request[v1.ExportAccountDataRequest]) (*connect.Response[v1.ExportAccountDataResponse], error)

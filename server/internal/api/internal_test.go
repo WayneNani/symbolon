@@ -223,6 +223,7 @@ func TestHandlersWithoutSession(t *testing.T) {
 		},
 		"RegisterAuthority": func() error { _, err := au.RegisterAuthority(ctx, rq(&v1.RegisterAuthorityRequest{})); return err },
 		"RevokeAuthority":   func() error { _, err := au.RevokeAuthority(ctx, rq(&v1.RevokeAuthorityRequest{})); return err },
+		"ListAuthorities":   func() error { _, err := au.ListAuthorities(ctx, rq(&v1.ListAuthoritiesRequest{})); return err },
 		"RevokeCredential":  func() error { _, err := au.RevokeCredential(ctx, rq(&v1.RevokeCredentialRequest{})); return err },
 		"CreateShareLink":   func() error { _, err := links.CreateShareLink(ctx, rq(&v1.CreateShareLinkRequest{})); return err },
 		"ListShareLinks":    func() error { _, err := links.ListShareLinks(ctx, rq(&v1.ListShareLinksRequest{})); return err },

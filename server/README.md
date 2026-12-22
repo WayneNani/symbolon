@@ -189,6 +189,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | Service | RPC | Privilege |
 |---|---|---|
 | AuthService | CreateAccount, GetRelyingParty, ResolveAccount, BeginAuthoritySignIn, FinishAuthoritySignIn, BeginWebAuthnLogin, FinishWebAuthnLogin | public |
+| | ListAuthorities | account.read |
 | | BeginWebAuthnRegistration, FinishWebAuthnRegistration, RegisterAuthority, RevokeAuthority, RevokeCredential | account.write |
 | | SignOut | authenticated |
 | AccountService | AppendAccountLogEntry, PutEnvelope, PutGossip | account.write |
@@ -260,6 +261,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | RegisterAuthority for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | RevokeAuthority of an own authority | sign-in | allow | deny | allow | allow | allow | deny |
 | RevokeCredential of an own login-only credential | sign-in | allow | deny | allow | allow | allow | deny |
+| ListAuthorities of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | SignOut | sign-in | allow | allow | allow | allow | allow | allow |
 | AppendAccountLogEntry to the own log | sign-in | allow | deny | allow | allow | allow | deny |
 | GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | deny |

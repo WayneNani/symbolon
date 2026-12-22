@@ -304,7 +304,8 @@ wie beim Entfernen eines Geräts.
 
 „Konto löschen“ löscht das Konto wie `symbolon account delete` (spec/05 §15.1): Der Dialog sagt, was verloren geht,
 und der Knopf wird erst aktiv, wenn der Kontoname eingetippt ist. Das Gerät signiert die Anfrage mit seiner eigenen
-Autorität (AD-1). Ist das Konto einziger Admin eines geteilten Tresors oder einziger Owner einer Organisation mit
+Autorität (AD-1); der Server verlangt, dass sie seit mindestens 7 Tagen registriert ist oder die erste des Kontos
+war. Ist das Konto einziger Admin eines geteilten Tresors oder einziger Owner einer Organisation mit
 weiteren Mitgliedern, lehnt der Server ab und die App nennt sie (AD-4); gelöscht wird dann nichts. Nach der Löschung
 sperrt sich die App, entfernt ihre Dateien und das Geheimnis im Schlüsselbund (AD-8) und zeigt die Einrichtung. Klappt
 das Aufräumen nicht ganz, sagt sie es dort. Ein unbestätigtes Gerät kann nicht löschen; vorher exportieren geht nur

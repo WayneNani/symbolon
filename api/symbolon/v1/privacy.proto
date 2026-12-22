@@ -14,14 +14,15 @@ option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv
 service PrivacyService {
   // BeginAccountDeletion lists what blocks the deletion of the caller's account (AD-4) and, if nothing does,
   // returns a single-use challenge for a deletion request signed by one of the account's active device or passkey
-  // authorities (AD-1).
+  // authorities (AD-1). The authority must have been registered at least 7 days ago or with the account; a younger
+  // one is refused with PERMISSION_DENIED and the detail DeletionNotYet.
   rpc BeginAccountDeletion(BeginAccountDeletionRequest) returns (BeginAccountDeletionResponse) {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
 
   // DeleteAccount checks the authority's signature over the deletion request (label "account-delete") and deletes
   // the caller's account irreversibly (AD-2, AD-3, AD-5). Blockers that appeared since the challenge answer
-  // FAILED_PRECONDITION.
+  // FAILED_PRECONDITION. The age of the authority is checked again, in the transaction that deletes.
   rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse) {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
@@ -64,6 +65,13 @@ message BeginAccountDeletionResponse {
   bytes challenge_id = 2;
   bytes challenge = 3;
   google.protobuf.Timestamp expires_at = 4;
+}
+
+// DeletionNotYet is the error detail of a deletion refused only because the signing authority was registered less
+// than 7 days ago (AD-1).
+message DeletionNotYet {
+  // From this time on the authority may delete the account.
+  google.protobuf.Timestamp allowed_from = 1;
 }
 
 message DeleteAccountRequest {

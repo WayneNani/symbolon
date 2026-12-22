@@ -171,7 +171,7 @@ func commands() map[string]command {
 		"recover":        {cmdRecover, "join this device with a recovery code"},
 		"unlock":         {cmdUnlock, "unlock --key: join this device with a FIDO2 security key (passkey with PRF)"},
 		"passkey":        {cmdPasskey, passkeyUsage + ": passkeys on FIDO2 security keys (spec/05 §2.1)"},
-		"devices":        {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates"},
+		"devices":        {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates; devices revoke <id> ends an unknown sign-in at the server"},
 		"recovery-codes": {cmdRecoveryCodes, "recovery-codes new: a new set of recovery codes replaces the active one"},
 		"status":         {cmdStatus, "sync and show the state of this device"},
 		"fork":           {cmdFork, "fork [show | accept | resolve | export]: compare, accept or resolve a forked account log"},

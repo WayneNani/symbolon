@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -19,20 +20,50 @@ type privacyServer struct{ *server }
 
 var (
 	errDeletion = connect.NewError(connect.CodePermissionDenied, errors.New("deletion request invalid"))
-	errBlocked  = connect.NewError(connect.CodeFailedPrecondition,
+	// errDeletionKind tells the honest user of a recovery or emergency authority what to do instead (AD-1).
+	errDeletionKind = connect.NewError(connect.CodePermissionDenied,
+		errors.New("only an active device or passkey of the account can delete it"))
+	errBlocked = connect.NewError(connect.CodeFailedPrecondition,
 		errors.New("the account is the only admin or owner of a shared vault or org; hand it over first"))
 )
 
-// deletionErr maps the refusals of a deletion: blockers, and challenges, authorities or accounts that do not exist
-// (without saying which).
+// deletionErr maps the refusals of a deletion: blockers, and challenges, authorities or accounts that do not exist or
+// may not delete (without saying which).
 func deletionErr(err error) error {
 	switch {
 	case errors.Is(err, store.ErrBlocked):
 		return errBlocked
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrForbidden), errors.Is(err, store.ErrTooYoung):
 		return errDeletion
 	}
 	return err
+}
+
+// mayDelete refuses an authority that may not delete the account, or not yet (AD-1), with a reason of its own: the
+// caller is signed in to the account and sees its authorities anyway (ListAuthorities).
+func (p privacyServer) mayDelete(ctx context.Context, id store.Identity, authority store.ID) error {
+	from, err := p.st.DeletionAllowedFrom(ctx, id, authority)
+	if errors.Is(err, store.ErrNotFound) {
+		return errDeletionKind
+	}
+	if err != nil {
+		return err
+	}
+	if !from.After(time.Now()) {
+		return nil
+	}
+	return notYet(from)
+}
+
+// notYet is the refusal of an authority registered less than 7 days ago, with the time from which it may delete.
+func notYet(from time.Time) error {
+	ce := connect.NewError(connect.CodePermissionDenied, errors.New("this device or passkey was added less than 7 days "+
+		"ago and cannot delete the account before "+from.UTC().Format("2006-01-02 15:04 MST")+
+		"; use one that was added earlier"))
+	if d, err := connect.NewErrorDetail(&symbolonv1.DeletionNotYet{AllowedFrom: ts(from)}); err == nil {
+		ce.AddDetail(d)
+	}
+	return ce
 }
 
 var blockerKinds = map[string]symbolonv1.DeletionBlockerKind{
@@ -57,8 +88,12 @@ func (p privacyServer) BeginAccountDeletion(ctx context.Context, req *connect.Re
 	if len(blockers) > 0 {
 		return connect.NewResponse(res), nil
 	}
-	c := store.Challenge{ID: newID(), Kind: "account-delete", Account: id.Account,
-		AuthorityID: id16(req.Msg.GetAuthorityId()), Challenge: random(32)}
+	authority := id16(req.Msg.GetAuthorityId())
+	if err := p.mayDelete(ctx, id, authority); err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	c := store.Challenge{ID: newID(), Kind: "account-delete", Account: id.Account, AuthorityID: authority,
+		Challenge: random(32)}
 	expires, err := p.st.CreateChallenge(ctx, c, challengeTTL)
 	if err != nil {
 		return nil, toConnect(ctx, err)
@@ -79,13 +114,9 @@ func (p privacyServer) DeleteAccount(ctx context.Context, req *connect.Request[s
 	if c.Account != id.Account {
 		return nil, errDeletion
 	}
-	// Device and passkey authorities only: a recovery code can take the account over already (AD-1).
-	kind, stored, err := p.st.SigninAuthority(ctx, c.Account, c.AuthorityID)
+	_, stored, err := p.st.SigninAuthority(ctx, c.Account, c.AuthorityID)
 	if err != nil {
 		return nil, toConnect(ctx, deletionErr(err))
-	}
-	if kind == "recovery" {
-		return nil, errDeletion
 	}
 	bundle, err := crypto.ParseBundle(stored)
 	if err != nil {
@@ -99,7 +130,8 @@ func (p privacyServer) DeleteAccount(ctx context.Context, req *connect.Request[s
 	if err := auth.VerifyDeletion(bundle, msg, req.Msg.GetSignature()); err != nil {
 		return nil, errDeletion
 	}
-	if err := p.st.DeleteAccount(ctx, id); err != nil {
+	// The database decides whether this authority may delete (AD-1); BeginAccountDeletion told the user the reason.
+	if err := p.st.DeleteAccount(ctx, id, c.AuthorityID); err != nil {
 		return nil, toConnect(ctx, deletionErr(err))
 	}
 	return connect.NewResponse(&symbolonv1.DeleteAccountResponse{}), nil

@@ -143,6 +143,8 @@ func TestAuthorities(t *testing.T) {
 	passkey := rid()
 	is(t, "register without account.write",
 		w.st.RegisterAuthority(w.ctx, alice.with(store.AccountRead), passkey, "passkey", rnd(32), rnd(64)), store.ErrForbidden)
+	cred := store.Credential{CredentialID: rnd(16), AuthorityID: passkey, JSON: []byte(`{"id":"x"}`)}
+	is(t, "add credential", w.st.AddCredential(w.ctx, alice.full, cred), nil)
 	is(t, "register", w.st.RegisterAuthority(w.ctx, alice.full, passkey, "passkey", rnd(32), rnd(64)), nil)
 	is(t, "register again", w.st.RegisterAuthority(w.ctx, alice.full, passkey, "passkey", rnd(32), rnd(64)), store.ErrConflict)
 	is(t, "unknown kind", w.st.RegisterAuthority(w.ctx, alice.full, rid(), "root", rnd(32), rnd(64)), store.ErrInvalid)
@@ -154,8 +156,6 @@ func TestAuthorities(t *testing.T) {
 	_, _, err = w.st.SigninAuthority(w.ctx, bob.id, passkey)
 	is(t, "authority of another account", err, store.ErrNotFound)
 
-	cred := store.Credential{CredentialID: rnd(16), AuthorityID: passkey, JSON: []byte(`{"id":"x"}`)}
-	is(t, "add credential", w.st.AddCredential(w.ctx, alice.full, cred), nil)
 	session := rnd(32)
 	if _, err := w.st.CreateSession(w.ctx, alice.id, store.NewSession{TokenHash: session, Method: "authority",
 		AuthorityID: passkey, SessionKey: rnd(32), Privileges: store.AllPrivileges, TTL: time.Hour}); err != nil {
@@ -186,11 +186,11 @@ func TestRevokeCredential(t *testing.T) {
 	alice := w.signUp("alice")
 	bob := w.signUp("bob")
 	passkey := rid()
-	is(t, "register", w.st.RegisterAuthority(w.ctx, alice.full, passkey, "passkey", rnd(32), rnd(64)), nil)
 	loginOnly := store.Credential{CredentialID: rnd(16), JSON: []byte(`{"id":"l"}`)}
 	bound := store.Credential{CredentialID: rnd(16), AuthorityID: passkey, JSON: []byte(`{"id":"p"}`)}
 	is(t, "login-only credential", w.st.AddCredential(w.ctx, alice.full, loginOnly), nil)
 	is(t, "passkey credential", w.st.AddCredential(w.ctx, alice.full, bound), nil)
+	is(t, "register", w.st.RegisterAuthority(w.ctx, alice.full, passkey, "passkey", rnd(32), rnd(64)), nil)
 	session := rnd(32)
 	if _, err := w.st.LoginSession(w.ctx, alice.id, loginOnly, store.NewSession{TokenHash: session, Method: "webauthn",
 		CredentialID: loginOnly.CredentialID, SessionKey: rnd(32), Privileges: store.AllPrivileges, TTL: time.Hour}); err != nil {

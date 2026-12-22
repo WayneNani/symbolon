@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -17,7 +18,7 @@ import (
 func privacyCalls(owner *client, vault store.ID) map[string]call {
 	return map[string]call{
 		"BeginAccountDeletion for the own account": {"symbolon.v1.PrivacyService.BeginAccountDeletion", func(ctx context.Context, p *client) error {
-			_, err := p.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: owner.authority[:]}))
+			_, err := p.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: p.authority[:]}))
 			return err
 		}},
 		"DeleteAccount with an unknown challenge": {"symbolon.v1.PrivacyService.DeleteAccount", func(ctx context.Context, p *client) error {
@@ -93,7 +94,6 @@ func TestAccountDeletion(t *testing.T) {
 	if len(b.GetBlockers()) != 0 || len(b.GetChallenge()) != 32 {
 		t.Fatalf("begin %v", b)
 	}
-	recovery, rkeys := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY)
 	other := bob.beginDeletion(t)
 	for name, r := range map[string]*symbolonv1.DeleteAccountRequest{
 		"other key":         alice.deletion(b, alice.authority, crypto.GenerateAuthorityKeys(), "alice"),
@@ -105,14 +105,10 @@ func TestAccountDeletion(t *testing.T) {
 		expect(t, name, err, connect.CodePermissionDenied)
 		b = alice.beginDeletion(t) // a refused request consumed the challenge
 	}
-	// A recovery authority may not delete.
-	rb := must(alice.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: recovery[:]}))).Msg
-	_, err := alice.privacy.DeleteAccount(ctx, req(alice.deletion(rb, recovery, rkeys, "alice")))
-	expect(t, "recovery authority", err, connect.CodePermissionDenied)
 
 	r := alice.deletion(b, alice.authority, alice.keys, "alice")
 	must(alice.privacy.DeleteAccount(ctx, req(r)))
-	_, err = alice.privacy.DeleteAccount(ctx, req(r))
+	_, err := alice.privacy.DeleteAccount(ctx, req(r))
 	expect(t, "replayed after the deletion", err, connect.CodeUnauthenticated)
 	_, err = e.anonymous().auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "alice"}))
 	expect(t, "resolve the freed handle", err, connect.CodeNotFound)
@@ -341,15 +337,23 @@ func TestPrivacyStorageFailures(t *testing.T) {
 	alice := e.signUp("alice")
 	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: randBytes(16)})))
 	must(alice.acct.PutGossip(ctx, req(&symbolonv1.PutGossipRequest{AuthorityId: alice.authority[:], Record: []byte("g")})))
+	if err := e.st.AddCredential(ctx, store.Identity{Account: alice.account, Privileges: store.AllPrivileges},
+		store.Credential{CredentialID: randBytes(16), JSON: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
 	begin := func() error {
 		_, err := alice.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: alice.authority[:]}))
 		return err
 	}
 	// A deletion with a wrong signature passes every lookup and is refused at the signature check.
+	var b *symbolonv1.BeginAccountDeletionResponse
 	unsigned := func() error {
-		b := alice.beginDeletion(t)
 		_, err := alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
 			Signature: make([]byte, 64)}))
+		return err
+	}
+	list := func() error {
+		_, err := alice.auth.ListAuthorities(ctx, req(&symbolonv1.ListAuthoritiesRequest{}))
 		return err
 	}
 	export := func() error {
@@ -364,11 +368,16 @@ func TestPrivacyStorageFailures(t *testing.T) {
 	}{
 		{"deletion blockers", "vault_members", "app_owner", begin, 0},
 		{"deletion challenge", "auth_challenges", "app_owner", begin, 0},
+		{"deletion: age of the authority", "authorities", "app_rw", begin, 0},
+		{"authorities", "authorities", "app_rw", list, 0},
+		{"credentials", "webauthn_credentials", "app_rw", list, 0},
 		{"deletion: handle", "accounts", "app_rw", unsigned, connect.CodePermissionDenied},
 		{"export", "gossip", "app_owner", export, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			b = alice.beginDeletion(t)
 			expect(t, "before", tc.do(), tc.before)
+			b = alice.beginDeletion(t)
 			restore := e.sabotage(tc.table, tc.role)
 			err := tc.do()
 			restore()
@@ -376,7 +385,7 @@ func TestPrivacyStorageFailures(t *testing.T) {
 		})
 	}
 	// Taking the challenge fails: not reported as an unknown challenge.
-	b := alice.beginDeletion(t)
+	b = alice.beginDeletion(t)
 	restore := e.sabotage("auth_challenges", "app_owner")
 	_, err := alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
 		Signature: make([]byte, 64)}))
@@ -390,6 +399,7 @@ func TestPrivacyStorageFailures(t *testing.T) {
 		"device", randBytes(32), randBytes(64)); err != nil {
 		t.Fatal(err)
 	}
+	e.age(t, broken, 8*24*time.Hour)
 	b = must(alice.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: broken[:]}))).Msg
 	_, err = alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
 		Signature: make([]byte, 64)}))

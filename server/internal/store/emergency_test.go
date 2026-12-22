@@ -191,7 +191,7 @@ func TestEmergency(t *testing.T) {
 	is(t, "request after one of two expired", err, nil)
 
 	// a deleted trustee leaves no share; deleting the setup removes the rest
-	is(t, "delete trustee c", w.st.DeleteAccount(w.ctx, c.full), nil)
+	is(t, "delete trustee c", w.st.DeleteAccount(w.ctx, c.full, c.authority), nil)
 	if n := w.count("select count(*) from app.emergency_shares where trustee_id = $1", c.id); n != 0 {
 		t.Fatalf("%d shares of a deleted trustee", n)
 	}
@@ -206,7 +206,7 @@ func TestEmergency(t *testing.T) {
 	auth2, _ := w.emergencyAuthority(owner)
 	is(t, "second setup", w.st.CreateEmergencySetup(w.ctx, owner.full, setup(auth2, a, b)), nil)
 	is(t, "setup with a deleted trustee", w.st.CreateEmergencySetup(w.ctx, a.full, setup(rid(), b, c)), store.ErrInvalid)
-	is(t, "delete owner", w.st.DeleteAccount(w.ctx, owner.full), nil)
+	is(t, "delete owner", w.st.DeleteAccount(w.ctx, owner.full, owner.authority), nil)
 	if n := w.count("select count(*) from app.emergency_setups"); n != 0 {
 		t.Fatalf("%d setups after the owner's deletion", n)
 	}

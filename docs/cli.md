@@ -218,6 +218,7 @@ symbolon unlock --key --server https://vault.example.org --account alice --rp-id
 ```sh
 symbolon devices            # alle Autoritäten: Geräte, Recovery-Codes, entfernte
 symbolon devices rm 1a2b3c4d
+symbolon devices revoke 1a2b3c4d  # eine fremde Anmeldung beim Server beenden (siehe unten)
 symbolon status             # Synchronisation, Bestätigungsstatus, Hinweise
 ```
 
@@ -230,6 +231,14 @@ Recovery-Code nach `confirm` und die Notfall-Autorität nach `emergency veto`/`r
 im Client-Zustand vorgemerkt, und jeder weitere Befehl versucht sie erneut (Hinweis `server-side revocation
 pending`), bis der Server sie bestätigt. `status` warnt vor unbestätigten Geräten, einer offenen Rotation, einem Fork und Geräten, die
 seit 7 Tagen nicht gesehen wurden (der Server könnte sie zurückhalten, 07 XC-4).
+
+**Fremde Anmeldungen (02 LC-2, 05 RV-7):** Bei jeder Synchronisation vergleicht die CLI die beim Server registrierten
+Geräte, Codes und Passkeys mit dem geprüften Konto-Log. Was das Log nicht kennt, meldet sie als `WARNING` mit der ID:
+Jemand hat mit einer Sitzung des Kontos eine eigene Anmeldung registriert. Sie liest keine Inhalte, kann sich aber
+anmelden. `devices revoke <id>` beendet sie nach Rückfrage. In den ersten 10 Minuten nach der Registrierung ist die
+Meldung milder, weil gerade ein Gerät hinzukommen kann. Ebenso gemeldet: ein entferntes Gerät, das beim Server noch
+registriert ist, und ein anderer Schlüssel als im Log. Ein Server vor dieser Version liefert die Liste nicht; dann
+entfällt der Vergleich.
 
 ### Fork des Konto-Logs (03 FR-4, FR-5)
 
@@ -405,8 +414,11 @@ symbolon vault release home                                # wartende Einträge 
   eigenen Verzeichniseinträge der CLI (Tags `symbolon:…`: Tresore, Organisationen, Gruppen, Kontakte). Grenze: Ein
   Export über 128 MiB passt nicht in einen Import (OI-273); er bleibt mit `--open` lesbar.
 - **Löschen (AD-1…AD-8):** nur auf einem bestätigten Gerät. Die CLI zeigt, was passiert, und verlangt den Handle.
-  Das Gerät signiert die Löschanfrage mit seiner Autorität über eine frische Server-Challenge; eine gestohlene
-  Sitzung allein reicht nicht. Die Löschung ist sofort und endgültig, ohne Wartefrist. Solange das Konto einziger
+  Das Gerät signiert die Löschanfrage mit seiner Autorität über eine frische Server-Challenge. Löschen darf nur ein
+  Gerät oder Passkey, das seit mindestens 7 Tagen beim Server registriert ist, oder das Gerät, mit dem das Konto
+  angelegt wurde: Mit einer gestohlenen Sitzung ließe sich sonst ein Gerät anmelden und das Konto sofort löschen. Ein
+  jüngeres Gerät nennt den Zeitpunkt, ab dem es löschen darf; Recovery-Codes und die Notfall-Autorität löschen nie.
+  Die Löschung selbst ist sofort und endgültig. Solange das Konto einziger
   Admin eines Tresors mit weiteren Mitgliedern oder einziger Owner einer Organisation mit weiteren Mitgliedern ist,
   lehnt der Server ab und die CLI nennt die Tresore und Organisationen: vorher übergeben (`share … --role admin`,
   `org role … owner`) oder die anderen entfernen. Geteilte Tresore behalten, was das Konto geschrieben hat, und sein

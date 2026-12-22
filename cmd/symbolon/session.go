@@ -27,12 +27,14 @@ type device struct {
 	conn    Conn
 	sk      crypto.Secret // K_state (07 §2.2), for local files beside the client state (health check, 10 HE-22)
 	notices []sync.Notice
-	shared  []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
-	waiting map[logs.ID]error       // own-directory vaults that wait for a release (03 AN-4), not synced by refresh
-	held    []logs.ID               // shared vaults that wait for a release, not synced by refresh (reanchorVaults)
-	guard   *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
-	scanned bool                    // the transparency log was synced by this command (spec/20 TL-3b)
-	rpid    string                  // the RP ID a new client state pins (07 RI-2); "" for the default or a stored state
+	// registrations: sign-ins at the server that the account log does not list (02 LC-2), from the last refresh
+	registrations []sync.RegistrationFinding
+	shared        []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
+	waiting       map[logs.ID]error       // own-directory vaults that wait for a release (03 AN-4), not synced by refresh
+	held          []logs.ID               // shared vaults that wait for a release, not synced by refresh (reanchorVaults)
+	guard         *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
+	scanned       bool                    // the transparency log was synced by this command (spec/20 TL-3b)
+	rpid          string                  // the RP ID a new client state pins (07 RI-2); "" for the default or a stored state
 }
 
 // clock returns the env clock in seconds.
@@ -263,6 +265,7 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.gossip(ctx); err != nil {
 		return err
 	}
+	x.registrationNotice(ctx)
 	x.emergencyNotice(ctx)
 	return x.save()
 }

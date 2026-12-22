@@ -203,10 +203,13 @@ func TestRule_SV5_SessionToken(t *testing.T) {
 	t.Run("ends when its credential is revoked", func(t *testing.T) {
 		e := newEnv(t)
 		alice := e.signUp("alice")
-		passkey, _ := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_PASSKEY)
+		passkey := randID()
 		full := store.Identity{Account: alice.account, Authority: alice.authority, Privileges: store.AllPrivileges}
 		cred := store.Credential{CredentialID: randBytes(16), AuthorityID: passkey, JSON: []byte(`{}`)}
 		if err := e.st.AddCredential(ctx, full, cred); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.st.RegisterAuthority(ctx, full, passkey, "passkey", randBytes(32), randBytes(64)); err != nil {
 			t.Fatal(err)
 		}
 		// A passkey login session (as FinishWebAuthnLogin stores it): it names the credential, not the authority.

@@ -92,13 +92,13 @@ func TestVaultHistory(t *testing.T) {
 	if c := w.vaultCut(gone, gina); c != 1 {
 		t.Fatalf("gina's cut-off in hank's vault: %d", c)
 	}
-	is(t, "delete hank", w.st.DeleteAccount(w.ctx, hank.full), nil)
+	is(t, "delete hank", w.st.DeleteAccount(w.ctx, hank.full, hank.authority), nil)
 	if n := w.count("select count(*) from app.former_vault_members where vault_id = $1", gone); n != 0 {
 		t.Fatalf("cut-offs of a deleted vault: %d", n)
 	}
 
 	// Bob deletes his account: his rows go and AD-5 alone decides (carol is a member of a vault bob was in).
-	is(t, "delete bob", w.st.DeleteAccount(w.ctx, bob.full), nil)
+	is(t, "delete bob", w.st.DeleteAccount(w.ctx, bob.full, bob.authority), nil)
 	if n := w.count("select count(*) from app.former_vault_members where account_id = $1", bob.id); n != 0 {
 		t.Fatalf("vault cut-offs of the deleted bob: %d", n)
 	}

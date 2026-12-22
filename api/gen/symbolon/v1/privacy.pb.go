@@ -310,6 +310,53 @@ func (x *BeginAccountDeletionResponse) GetExpiresAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// DeletionNotYet is the error detail of a deletion refused only because the signing authority was registered less
+// than 7 days ago (AD-1).
+type DeletionNotYet struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// From this time on the authority may delete the account.
+	AllowedFrom   *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=allowed_from,json=allowedFrom,proto3" json:"allowed_from,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeletionNotYet) Reset() {
+	*x = DeletionNotYet{}
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeletionNotYet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeletionNotYet) ProtoMessage() {}
+
+func (x *DeletionNotYet) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeletionNotYet.ProtoReflect.Descriptor instead.
+func (*DeletionNotYet) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DeletionNotYet) GetAllowedFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AllowedFrom
+	}
+	return nil
+}
+
 type DeleteAccountRequest struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	ChallengeId []byte                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
@@ -321,7 +368,7 @@ type DeleteAccountRequest struct {
 
 func (x *DeleteAccountRequest) Reset() {
 	*x = DeleteAccountRequest{}
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[3]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -333,7 +380,7 @@ func (x *DeleteAccountRequest) String() string {
 func (*DeleteAccountRequest) ProtoMessage() {}
 
 func (x *DeleteAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[3]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -346,7 +393,7 @@ func (x *DeleteAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAccountRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAccountRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{3}
+	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *DeleteAccountRequest) GetChallengeId() []byte {
@@ -371,7 +418,7 @@ type DeleteAccountResponse struct {
 
 func (x *DeleteAccountResponse) Reset() {
 	*x = DeleteAccountResponse{}
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[4]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -383,7 +430,7 @@ func (x *DeleteAccountResponse) String() string {
 func (*DeleteAccountResponse) ProtoMessage() {}
 
 func (x *DeleteAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[4]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -396,7 +443,7 @@ func (x *DeleteAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAccountResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAccountResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{4}
+	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{5}
 }
 
 type ExportAccountDataRequest struct {
@@ -407,7 +454,7 @@ type ExportAccountDataRequest struct {
 
 func (x *ExportAccountDataRequest) Reset() {
 	*x = ExportAccountDataRequest{}
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[5]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -419,7 +466,7 @@ func (x *ExportAccountDataRequest) String() string {
 func (*ExportAccountDataRequest) ProtoMessage() {}
 
 func (x *ExportAccountDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[5]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -432,7 +479,7 @@ func (x *ExportAccountDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportAccountDataRequest.ProtoReflect.Descriptor instead.
 func (*ExportAccountDataRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{5}
+	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{6}
 }
 
 type ExportAccountDataResponse struct {
@@ -445,7 +492,7 @@ type ExportAccountDataResponse struct {
 
 func (x *ExportAccountDataResponse) Reset() {
 	*x = ExportAccountDataResponse{}
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[6]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -457,7 +504,7 @@ func (x *ExportAccountDataResponse) String() string {
 func (*ExportAccountDataResponse) ProtoMessage() {}
 
 func (x *ExportAccountDataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[6]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -470,7 +517,7 @@ func (x *ExportAccountDataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportAccountDataResponse.ProtoReflect.Descriptor instead.
 func (*ExportAccountDataResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{6}
+	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ExportAccountDataResponse) GetDocument() []byte {
@@ -493,7 +540,7 @@ type GetVaultAuditRequest struct {
 
 func (x *GetVaultAuditRequest) Reset() {
 	*x = GetVaultAuditRequest{}
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[7]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -505,7 +552,7 @@ func (x *GetVaultAuditRequest) String() string {
 func (*GetVaultAuditRequest) ProtoMessage() {}
 
 func (x *GetVaultAuditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[7]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -518,7 +565,7 @@ func (x *GetVaultAuditRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultAuditRequest.ProtoReflect.Descriptor instead.
 func (*GetVaultAuditRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{7}
+	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetVaultAuditRequest) GetVaultId() []byte {
@@ -562,7 +609,7 @@ type AuditRecord struct {
 
 func (x *AuditRecord) Reset() {
 	*x = AuditRecord{}
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[8]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -574,7 +621,7 @@ func (x *AuditRecord) String() string {
 func (*AuditRecord) ProtoMessage() {}
 
 func (x *AuditRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[8]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -587,7 +634,7 @@ func (x *AuditRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditRecord.ProtoReflect.Descriptor instead.
 func (*AuditRecord) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{8}
+	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *AuditRecord) GetCursor() uint64 {
@@ -657,7 +704,7 @@ type GetVaultAuditResponse struct {
 
 func (x *GetVaultAuditResponse) Reset() {
 	*x = GetVaultAuditResponse{}
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[9]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -669,7 +716,7 @@ func (x *GetVaultAuditResponse) String() string {
 func (*GetVaultAuditResponse) ProtoMessage() {}
 
 func (x *GetVaultAuditResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_privacy_proto_msgTypes[9]
+	mi := &file_symbolon_v1_privacy_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -682,7 +729,7 @@ func (x *GetVaultAuditResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultAuditResponse.ProtoReflect.Descriptor instead.
 func (*GetVaultAuditResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{9}
+	return file_symbolon_v1_privacy_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetVaultAuditResponse) GetRecords() []*AuditRecord {
@@ -715,7 +762,9 @@ const file_symbolon_v1_privacy_proto_rawDesc = "" +
 	"\fchallenge_id\x18\x02 \x01(\fR\vchallengeId\x12\x1c\n" +
 	"\tchallenge\x18\x03 \x01(\fR\tchallenge\x129\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"l\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"O\n" +
+	"\x0eDeletionNotYet\x12=\n" +
+	"\fallowed_from\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\vallowedFrom\"l\n" +
 	"\x14DeleteAccountRequest\x12*\n" +
 	"\fchallenge_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vchallengeId\x12(\n" +
 	"\tsignature\x18\x02 \x01(\fB\n" +
@@ -775,42 +824,44 @@ func file_symbolon_v1_privacy_proto_rawDescGZIP() []byte {
 }
 
 var file_symbolon_v1_privacy_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_symbolon_v1_privacy_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_symbolon_v1_privacy_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_symbolon_v1_privacy_proto_goTypes = []any{
 	(DeletionBlockerKind)(0),             // 0: symbolon.v1.DeletionBlockerKind
 	(AuditObjectKind)(0),                 // 1: symbolon.v1.AuditObjectKind
 	(*BeginAccountDeletionRequest)(nil),  // 2: symbolon.v1.BeginAccountDeletionRequest
 	(*DeletionBlocker)(nil),              // 3: symbolon.v1.DeletionBlocker
 	(*BeginAccountDeletionResponse)(nil), // 4: symbolon.v1.BeginAccountDeletionResponse
-	(*DeleteAccountRequest)(nil),         // 5: symbolon.v1.DeleteAccountRequest
-	(*DeleteAccountResponse)(nil),        // 6: symbolon.v1.DeleteAccountResponse
-	(*ExportAccountDataRequest)(nil),     // 7: symbolon.v1.ExportAccountDataRequest
-	(*ExportAccountDataResponse)(nil),    // 8: symbolon.v1.ExportAccountDataResponse
-	(*GetVaultAuditRequest)(nil),         // 9: symbolon.v1.GetVaultAuditRequest
-	(*AuditRecord)(nil),                  // 10: symbolon.v1.AuditRecord
-	(*GetVaultAuditResponse)(nil),        // 11: symbolon.v1.GetVaultAuditResponse
-	(*timestamppb.Timestamp)(nil),        // 12: google.protobuf.Timestamp
+	(*DeletionNotYet)(nil),               // 5: symbolon.v1.DeletionNotYet
+	(*DeleteAccountRequest)(nil),         // 6: symbolon.v1.DeleteAccountRequest
+	(*DeleteAccountResponse)(nil),        // 7: symbolon.v1.DeleteAccountResponse
+	(*ExportAccountDataRequest)(nil),     // 8: symbolon.v1.ExportAccountDataRequest
+	(*ExportAccountDataResponse)(nil),    // 9: symbolon.v1.ExportAccountDataResponse
+	(*GetVaultAuditRequest)(nil),         // 10: symbolon.v1.GetVaultAuditRequest
+	(*AuditRecord)(nil),                  // 11: symbolon.v1.AuditRecord
+	(*GetVaultAuditResponse)(nil),        // 12: symbolon.v1.GetVaultAuditResponse
+	(*timestamppb.Timestamp)(nil),        // 13: google.protobuf.Timestamp
 }
 var file_symbolon_v1_privacy_proto_depIdxs = []int32{
 	0,  // 0: symbolon.v1.DeletionBlocker.kind:type_name -> symbolon.v1.DeletionBlockerKind
 	3,  // 1: symbolon.v1.BeginAccountDeletionResponse.blockers:type_name -> symbolon.v1.DeletionBlocker
-	12, // 2: symbolon.v1.BeginAccountDeletionResponse.expires_at:type_name -> google.protobuf.Timestamp
-	12, // 3: symbolon.v1.AuditRecord.at:type_name -> google.protobuf.Timestamp
-	1,  // 4: symbolon.v1.AuditRecord.kind:type_name -> symbolon.v1.AuditObjectKind
-	10, // 5: symbolon.v1.GetVaultAuditResponse.records:type_name -> symbolon.v1.AuditRecord
-	2,  // 6: symbolon.v1.PrivacyService.BeginAccountDeletion:input_type -> symbolon.v1.BeginAccountDeletionRequest
-	5,  // 7: symbolon.v1.PrivacyService.DeleteAccount:input_type -> symbolon.v1.DeleteAccountRequest
-	7,  // 8: symbolon.v1.PrivacyService.ExportAccountData:input_type -> symbolon.v1.ExportAccountDataRequest
-	9,  // 9: symbolon.v1.PrivacyService.GetVaultAudit:input_type -> symbolon.v1.GetVaultAuditRequest
-	4,  // 10: symbolon.v1.PrivacyService.BeginAccountDeletion:output_type -> symbolon.v1.BeginAccountDeletionResponse
-	6,  // 11: symbolon.v1.PrivacyService.DeleteAccount:output_type -> symbolon.v1.DeleteAccountResponse
-	8,  // 12: symbolon.v1.PrivacyService.ExportAccountData:output_type -> symbolon.v1.ExportAccountDataResponse
-	11, // 13: symbolon.v1.PrivacyService.GetVaultAudit:output_type -> symbolon.v1.GetVaultAuditResponse
-	10, // [10:14] is the sub-list for method output_type
-	6,  // [6:10] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	13, // 2: symbolon.v1.BeginAccountDeletionResponse.expires_at:type_name -> google.protobuf.Timestamp
+	13, // 3: symbolon.v1.DeletionNotYet.allowed_from:type_name -> google.protobuf.Timestamp
+	13, // 4: symbolon.v1.AuditRecord.at:type_name -> google.protobuf.Timestamp
+	1,  // 5: symbolon.v1.AuditRecord.kind:type_name -> symbolon.v1.AuditObjectKind
+	11, // 6: symbolon.v1.GetVaultAuditResponse.records:type_name -> symbolon.v1.AuditRecord
+	2,  // 7: symbolon.v1.PrivacyService.BeginAccountDeletion:input_type -> symbolon.v1.BeginAccountDeletionRequest
+	6,  // 8: symbolon.v1.PrivacyService.DeleteAccount:input_type -> symbolon.v1.DeleteAccountRequest
+	8,  // 9: symbolon.v1.PrivacyService.ExportAccountData:input_type -> symbolon.v1.ExportAccountDataRequest
+	10, // 10: symbolon.v1.PrivacyService.GetVaultAudit:input_type -> symbolon.v1.GetVaultAuditRequest
+	4,  // 11: symbolon.v1.PrivacyService.BeginAccountDeletion:output_type -> symbolon.v1.BeginAccountDeletionResponse
+	7,  // 12: symbolon.v1.PrivacyService.DeleteAccount:output_type -> symbolon.v1.DeleteAccountResponse
+	9,  // 13: symbolon.v1.PrivacyService.ExportAccountData:output_type -> symbolon.v1.ExportAccountDataResponse
+	12, // 14: symbolon.v1.PrivacyService.GetVaultAudit:output_type -> symbolon.v1.GetVaultAuditResponse
+	11, // [11:15] is the sub-list for method output_type
+	7,  // [7:11] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_symbolon_v1_privacy_proto_init() }
@@ -818,14 +869,14 @@ func file_symbolon_v1_privacy_proto_init() {
 	if File_symbolon_v1_privacy_proto != nil {
 		return
 	}
-	file_symbolon_v1_privacy_proto_msgTypes[8].OneofWrappers = []any{}
+	file_symbolon_v1_privacy_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_privacy_proto_rawDesc), len(file_symbolon_v1_privacy_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

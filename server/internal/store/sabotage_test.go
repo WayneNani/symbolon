@@ -38,9 +38,9 @@ func TestRevokeAuthorityIsAtomic(t *testing.T) {
 	w := newWorld(t)
 	alice := w.signUp("alice")
 	passkey := rid()
-	is(t, "register", w.st.RegisterAuthority(w.ctx, alice.full, passkey, "passkey", rnd(32), rnd(64)), nil)
 	is(t, "credential", w.st.AddCredential(w.ctx, alice.full,
 		store.Credential{CredentialID: rnd(16), AuthorityID: passkey, JSON: []byte(`{"id":"x"}`)}), nil)
+	is(t, "register", w.st.RegisterAuthority(w.ctx, alice.full, passkey, "passkey", rnd(32), rnd(64)), nil)
 	session := rnd(32)
 	if _, err := w.st.CreateSession(w.ctx, alice.id, store.NewSession{TokenHash: session, Method: "authority",
 		AuthorityID: passkey, SessionKey: rnd(32), Privileges: store.AllPrivileges, TTL: time.Hour}); err != nil {

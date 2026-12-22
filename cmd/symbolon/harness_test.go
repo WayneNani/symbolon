@@ -52,7 +52,10 @@ type world struct {
 	asOf           int         // > 0: account sessions read the store as it was after this write (rollback)
 	onSleep        func() bool // called by sleep; returns false to stop calling it
 	revoked        []logs.ID
-	revokeErr      error // RevokeAuthority fails with this error (after counting the call)
+	revokedCreds   [][]byte
+	deleteErr      error                                                // DeleteAccount fails with this error
+	registrations  func(sync.Registrations) (sync.Registrations, error) // rewrites what the server lists as registered
+	revokeErr      error                                                // RevokeAuthority fails with this error (after counting the call)
 	execs          []execCall
 	calls          int // transport calls of account sessions so far
 	failAt         int // > 0: the failAt-th call fails with errInjected

@@ -35,6 +35,9 @@ var (
 	// ErrBlocked: the account is the only admin of a shared vault or the only owner of an org with other members
 	// (spec/05 §15.1 AD-4).
 	ErrBlocked = errors.New("store: the account is the only admin or owner of a shared vault or org")
+	// ErrTooYoung: the authority was registered less than 7 days ago and may not delete the account yet (spec/05
+	// §15.1 AD-1).
+	ErrTooYoung = errors.New("store: the authority was registered too recently")
 	// ErrCode: a link with email confirmation was opened without the current code or with a wrong one (spec/18
 	// MC-6; a wrong one is counted).
 	ErrCode = errors.New("store: email code missing, expired or wrong")
@@ -213,6 +216,8 @@ func mapErr(err error) error {
 			return ErrRateLimited
 		case "SY011":
 			return ErrIdPRefused
+		case "SY012":
+			return ErrTooYoung
 		}
 	}
 	return err

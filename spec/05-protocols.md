@@ -166,7 +166,9 @@ transports are not supported (OI-231).
      `add-authority` of kind passkey with `bind` (AB-1), `credential_id` and `synced` = the BE flag of the
      authenticator data. If the server reports another credential id than the key created, or the device cannot
      build the entry, the client calls `RevokeAuthority` for the chosen id, which removes the credential at the server
-     again; an upload that fails later is retried like every pending entry (§18).
+     again (also while no authority with that id is registered); an upload that fails later is retried like every
+     pending entry (§18). The server takes one credential per authority id and only before that authority is
+     registered (migration 00037), so that no session can add a sign-in to an existing passkey.
 - SK-4a (local attestation check, native clients): before step 3 of SK-4 and for every dedicated credential of 07
   KS-9, the client checks the attestation the key returned, for itself only:
   1. accepted is format `packed` with `x5c` (full attestation); every other format (`packed` without `x5c`, i.e.
@@ -849,7 +851,7 @@ Phase-2 details:
   in (SV-5); the removed id never signs in or registers again (it stays the row's key). Like `RegisterAuthority` and
   `RevokeAuthority` the call is a claim of an authenticated session with `account.write`: the server does not parse
   the log (02 LC-1). No client writes `remove-credential` yet (there is no command for login-only credentials);
-  `core/client` offers `Session.RevokeCredential` for the first one.
+  `core/client` offers `Session.RevokeCredential` for the first one, and RV-8 uses it.
 - RV-7 (pending vault rotation, OI-309): `revoke` and `rotate` are two entries, so an operation can break off between
   them; the removed principal then still holds the current TK. The validated log alone shows it (`pending_rotation`,
   VL-4), and whichever client syncs the vault next acts on it (`devicelayer.Session.SettleVault`):
@@ -867,6 +869,20 @@ Phase-2 details:
     is conditional anyway (HD-9), and a refusal would let one admin, or a server that holds back the `rotate`, stop
     every writer for good.
   - The personal vault: its rotation is demanded by the account log (RB-6).
+- RV-8 (registrations the log does not list, 02 LC-2): after the sync of the account log a client fetches
+  `ListAuthorities` (own account, `account.read`, pages of at most 256, `has_more`; the client reads at most 16 pages
+  and reports a longer list as incomplete) and compares it with the validated log (`sync.Engine.CheckRegistrations`):
+  1. an authority the log does not list, or a credential that is neither login-only in the log nor bound to an
+     authority of the log or of the findings, is **unknown**: a warning. Within 10 minutes of its registration (the
+     lifetime of a pairing) it is shown as an addition that may be in progress; clients append the entry before they
+     register the authority, so an honest addition never stays unknown;
+  2. an authority the log shows removed is **removed but still registered**: its removal at the server (RV-5) has
+     not finished or was lost; not reported while this device still has it pending itself;
+  3. an id the log lists with another key, or a passkey authority with another credential, is **changed**.
+  The comparison changes nothing by itself. The user ends an unknown or removed registration after a confirmation
+  (`RevokeAuthority`, `RevokeCredential`; CLI `devices revoke <id>`); one the log lists goes with its log entry
+  (`devices rm`). A server from before the call answers `Unimplemented`; the client then stays silent. An orphan of
+  an older client (an addition whose entry never landed) is reported and may be revoked like any other.
 
 ## 10. Machines
 
@@ -1051,9 +1067,17 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   usable once within 5 minutes. The user types the account handle; the client compares it with its own record and
   signs `DeleteAccount` with that authority. `DeleteAccount` (same session) verifies the signature with the bundle
   registered for the authority (`RegisterAuthority`, SV-2) over the stored handle and the server's own origin, and
-  deletes in one transaction. A stolen session (token and session key) therefore cannot delete the account; the
-  authority's key must sign this request. Recovery authorities are refused: a code holder can already take the
-  account over (00), and someone who lost every device recovers first and then deletes.
+  deletes in one transaction. The signature alone does not prove a device of the owner, because a session can register
+  an authority of its own (02 LC-1). The authority must therefore have been registered **at least 7 days ago, or with
+  the account** (its founding device). `app.delete_own_account(authority)` decides this in the transaction that
+  deletes, under a lock on the account and the authority, by the database's own time of the registration, which the
+  server's runtime role cannot write (migration 00037); `BeginAccountDeletion` tells a younger authority beforehand,
+  with `PERMISSION_DENIED` and the detail `DeletionNotYet { allowed_from }`. A stolen session (token and session key)
+  thus cannot delete the account at once: for 7 days every client of the account warns about the foreign authority
+  and can revoke it (RV-7). An honest device added within the last 7 days gets a message of its own with the time; the
+  owner uses an older device or passkey, waits, or asks the operator (AD-7). **Recovery and emergency authorities** are
+  refused whatever their age: a code holder or the trustees can already take the account over (00, 12), and someone
+  who lost every device recovers first and deletes from the new device 7 days later.
 - AD-2 (irreversible, no grace period): deletion is immediate and final. A grace period would add a pending state
   that the server keeps or drops at will, a cancel path and a scheduler, and would protect only against a mistake
   that AD-1 already guards against (typed handle, fresh signature of a device the user holds). Backups of the server

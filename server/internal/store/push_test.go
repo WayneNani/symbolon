@@ -238,7 +238,7 @@ func TestPushTriggers(t *testing.T) {
 	if w.count("select count(*) from app.push_subscriptions where id = $1", aLaptop) != 0 {
 		t.Error("subscription of a removed device kept")
 	}
-	is(t, "erase", w.st.DeleteAccount(w.ctx, carol.full), nil)
+	is(t, "erase", w.st.DeleteAccount(w.ctx, carol.full, carol.authority), nil)
 	if w.count("select count(*) from app.push_subscriptions where account_id = $1", carol.id) != 0 {
 		t.Error("subscription of an erased account kept")
 	}

@@ -35,10 +35,10 @@ func TestDeleteAccount(t *testing.T) {
 	if err != nil || len(blockers) != 1 || blockers[0].Kind != "vault" || blockers[0].ID != shared || blockers[0].Members != 1 {
 		t.Fatalf("blockers %+v %v", blockers, err)
 	}
-	is(t, "blocked", w.st.DeleteAccount(w.ctx, alice.full), store.ErrBlocked)
+	is(t, "blocked", w.st.DeleteAccount(w.ctx, alice.full, alice.authority), store.ErrBlocked)
 	_, err = w.st.DeletionBlockers(w.ctx, alice.with(store.AccountRead))
 	is(t, "blockers without account.write", err, store.ErrForbidden)
-	is(t, "delete without account.write", w.st.DeleteAccount(w.ctx, alice.with(store.AccountRead)), store.ErrForbidden)
+	is(t, "delete without account.write", w.st.DeleteAccount(w.ctx, alice.with(store.AccountRead), alice.authority), store.ErrForbidden)
 
 	a, err := store.OpenAdmin(w.ctx, w.db.OwnerURL, false)
 	if err != nil {
@@ -56,8 +56,8 @@ func TestDeleteAccount(t *testing.T) {
 	is(t, "admin: unknown handle", a.DeleteAccount(w.ctx, "nobody"), store.ErrNotFound)
 
 	// The runtime role erases carol (nothing shared); the owner role erases alice after the handover.
-	is(t, "carol", w.st.DeleteAccount(w.ctx, carol.full), nil)
-	is(t, "carol again", w.st.DeleteAccount(w.ctx, carol.full), store.ErrForbidden) // no identity any more
+	is(t, "carol", w.st.DeleteAccount(w.ctx, carol.full, carol.authority), nil)
+	is(t, "carol again", w.st.DeleteAccount(w.ctx, carol.full, carol.authority), store.ErrForbidden) // no identity any more
 	if n := w.count("select count(*) from app.log_entries where log_kind = 'account' and log_id = $1", carol.id); n != 0 {
 		t.Errorf("carol's account log: %d entries", n)
 	}

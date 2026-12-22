@@ -61,6 +61,8 @@ var invariants = []struct{ name, sql string }{
 		          -- blockers and the erasure (the runtime role reaches it only for its own account)
 		          'divert_fetch', 'purge_access_log', 'vault_audit', 'export_account', 'my_deletion_blockers',
 		          'erase_account', 'delete_own_account',
+		          -- passkey credentials (spec/05 SK-4): the trigger that refuses a second one for an authority
+		          'check_credential_authority',
 		          -- triggers: the history of memberships (whose account logs a vault or org log can name)
 		          'remember_vault_member', 'remember_org_member',
 		          -- former co-members and vault history (spec/05 SH-2a, SH-2b): the log policy's view of the cut-offs

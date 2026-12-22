@@ -173,6 +173,11 @@ dem Finder: Wichtige Passwörter danach ändern.
 
 `status` warnt vor Geräten, die seit 7 Tagen nicht gesehen wurden: Der Server könnte ihnen Änderungen vorenthalten.
 
+**Warnung „your account log does not list it“:** Beim Server ist eine Anmeldung registriert, die keines deiner Geräte
+hinzugefügt hat. Fügst du gerade selbst ein Gerät hinzu, warte ab. Sonst beende sie mit
+`symbolon devices revoke <id>`, prüfe `symbolon devices` und entferne das Gerät, dessen Sitzung in fremde Hände geraten
+sein kann. Deine Daten konnte die fremde Anmeldung nicht entschlüsseln.
+
 **Achtung bei der CLI:** Ohne weitere Angabe hängt ihr Geräteschlüssel an einer Datei ohne zusätzliche Bestätigung.
 Wer deine Dateien lesen kann (Backup, Dieb eines ungesperrten Laptops ohne Plattenverschlüsselung), kann den Tresor
 öffnen. Festplattenverschlüsselung ist Pflicht. Auf dem Linux-Desktop legst du den Schlüssel besser in den
@@ -694,6 +699,10 @@ symbolon account delete                   # fragt nach dem Handle
 
 In der Desktop-App: Einstellungen → „Konto löschen …“; der Knopf wird erst aktiv, wenn du den Kontonamen eintippst.
 Exportieren geht vorher nur mit der CLI.
+
+Löschen kann nur ein Gerät, das seit mindestens 7 Tagen zum Konto gehört, oder das erste Gerät des Kontos. So kann
+niemand mit einer gestohlenen Sitzung schnell ein eigenes Gerät anmelden und alles löschen. Ein jüngeres Gerät nennt
+dir den Zeitpunkt, ab dem es geht.
 
 Die Löschung ist sofort und endgültig. Solange du einziger Admin eines geteilten Tresors oder einziger Owner einer
 Organisation mit weiteren Mitgliedern bist, lehnt der Server ab: erst übergeben. In geteilten Tresoren bleibt, was du

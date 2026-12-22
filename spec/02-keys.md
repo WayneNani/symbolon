@@ -161,7 +161,10 @@ no key material.
 - LC-2: clients compare the credentials and authorities the server lists (the credential list of a WebAuthn login,
   PK-1; the sign-in options) with their validated account log, flag every one the log does not list as an
   authority of kind passkey or as a login-only credential (G9), and never use keys or credentials the log does not
-  list (PK-4, AB-2).
+  list (PK-4, AB-2). Signed-in devices ask for the whole list on every sync (`AuthService.ListAuthorities`:
+  authorities with kind, kid and time of registration, WebAuthn credentials with the authority they were registered
+  for) and compare it by 05 RV-7: this shows the owner what a stolen session registered (LC-1). The list is a server
+  claim: a server that hides an entry gains nothing by it, since a client accepts nothing on the word of the server.
 
 ## 4. Identity
 

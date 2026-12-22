@@ -571,6 +571,15 @@ Not modelled: the key gate's use of the witnessed size (TL-8c, a client in the m
 handover floor (TL-6a, the same comparison as T5), alarms and their persistence, conflicts after a fork resolution
 (TL-7 baseline, the own tag's baseline and waiver of TL-7a), the server's own checks of co-signatures (TL-14: they protect its storage only).
 
+C2SP checkpoints (20 §9, OI-303; specified, not implemented, so the model is unchanged): the core of M14 stays
+valid, since witness co-signatures remain unforgeable signatures over (origin, size, root) and the log key belongs
+to the attacker (the server), so a witness that also checks the log signature (WI-2 from §9) changes nothing for the
+clients. To be added with the implementation: the origin as part of the co-signed term and of the witness's state,
+clients that accept only the origin they compute (CP-1, CL-1), and a sanity scenario in which a client takes the
+origin from the server, where a second witnessed tree under another origin must give the split view again. The
+generation change with its continuity check (CL-1) and the confirmed forged generation (20 §9.8, a stated limit)
+are not planned for the model.
+
 
 ## M15 — broker: OIDC token exchange (`m15-broker.pv`)
 

@@ -36,7 +36,7 @@ can repair. Rules are `CM-`, worst cases `W-`.
 | SHA-256 in the transparency tree (RFC 9162, 20) | tree heads, inclusion and consistency proofs | none | the tree's origin; a new hash needs a new tree |
 | HKDF-SHA-256, HMAC-SHA-256 | every key derivation, CAEAD commitment, `MAC` (`bind`, pairing, gossip) | none | the object that uses the key (GN-6) |
 | XChaCha20-Poly1305 in CAEAD | items, wraps (identity seeds, `ak-prev`), client state, attachments, export | none | CAEAD byte `g` |
-| Ed25519 + ML-DSA-65 | every signature: log entries, items, heads, SC, witness co-signatures | each other | `Signature.g`, `Bundle.g` |
+| Ed25519 + ML-DSA-65 | every signature: log entries, items, heads, SC, witness co-signatures (until the switch of 20 §9) | each other | `Signature.g`, `Bundle.g` |
 | X-Wing (ML-KEM-768 + X25519) as HPKE KEM | every envelope (AK, TK, pairing, shamir shares) | each other | `Envelope.g`, `Bundle.g` |
 | HKDF-SHA-256 and ChaCha20-Poly1305 inside HPKE | the same envelopes | **none** | `Envelope.g` |
 | Shamir over GF(2^8) (12) | emergency shares | information-theoretic | inside envelopes |
@@ -44,6 +44,7 @@ can repair. Rules are `CM-`, worst cases `W-`.
 | DHKEM(X25519) + AES-256-GCM (request suite 1) | request-link submissions (18 RL-20) | **none (classical only)** | the link's suite |
 | X25519 (extension pairing, 14 BX-10) | local pairing of browser extension and app | none | protocol version |
 | Ed25519 session signatures (01 §6.1) | server request proofs only | none | not stored |
+| C2SP signatures of the transparency log (20 §9, specified, not implemented): Ed25519 log key (signed-note 0x01), Ed25519 co-signature (0x04), ML-DSA-44 co-signature (0x06) | checkpoints and witness co-signatures | per co-signer: AND of 0x04 and 0x06 when both are configured, else none; the log key: none (LK-5 optional) | the key type of the configured verifier keys; the tree by its origin (20 CP-1); a witness's algorithms change by configuring it anew (SG-5) |
 | WebPush (P-256, AES-128-GCM, 17 NT-4) | wake-up pings with a constant plaintext | none | – (no content) |
 | CTAP2 `hmac-secret` (HMAC-SHA-256 in the authenticator), PIN protocol (P-256, AES) | PRF passkeys, security keys; from 16 §10 the SLH-DSA keys of the update channel | fixed by FIDO | – |
 | WebAuthn assertions (ES256, EdDSA) and the RP ID | server sign-in (02 §3.5); the RP ID also scopes every PRF output | none | – |
@@ -99,6 +100,12 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
     before W-Q yields those SLH-DSA keys of that epoch (16 §10.6: sign only with the key attached directly);
   - TLS: metadata and server-side access tokens on the wire; no content (00);
   - the broker's SSH CA and JWS verification (22): access to target systems, replaced by the broker's operator;
+  - from the switch of 20 §9 (specified, not implemented) the transparency log's C2SP signatures: co-signatures of
+    classical-only witnesses (0x04) can be forged at the time of an attack and hide a split when `pq_min` (20 CO-6)
+    lets them count; the attack also needs validly signed fork entries, which stay hybrid (F1). From W-Q only
+    co-signers with an ML-DSA-44 key (0x06) count (`pq_min = k`). The log key's Ed25519 signatures become forgeable,
+    so the evidence of 20 CL-5 loses its value unless an ML-DSA-44 log line was added (20 LK-5); the clients' checks
+    never relied on it (20 LK-4);
   - **the update channel (W-U):** release and TUF signatures are Ed25519 only. Forged releases and forged advisories
     compromise every client that installs them. This is the only W-Q effect on vault content, and it is total.
     After the switch of 16 §10 the channel holds (U7) as long as no `prf_out` of the current epoch leaked (16 §10.7;
@@ -128,6 +135,9 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   client that validated them keeps its result (head confirmation, HWM); fresh clients after W-Q rely on `bind` and
   pairing as in W-S.
 - **Remains:** nothing, if the switch completes before W-Q.
+- **Transparency log (from the switch of 20 §9, specified, not implemented):** whether ML-DSA-44 falls with
+  ML-DSA-65 or alone, a co-signer with Ed25519 and ML-DSA-44 (Symbolon's own witness) holds through Ed25519 (AND,
+  20 CO-1); a co-signer with an ML-DSA-44 key alone can be forged and is configured anew with another key.
 
 ### W-K Both KEM components broken
 
@@ -376,7 +386,10 @@ fully validated sync afterwards.
   journal of its own writes since the last backup the operator confirmed.
 - RU-7 (transparency): the restored tree is a rollback for clients and witnesses (20 TL-3, TL-7); re-uploaded
   account-log entries become new leaves. The user acknowledges the alarm (`symbolon transparency accept`) only after
-  the operator's announcement; witnesses start a new state (docs/betrieb.md).
+  the operator's announcement; witnesses start a new state (docs/betrieb.md). From the switch of 20 §9 (C2SP
+  checkpoints; specified, not implemented) witnesses never set an origin back: the server's signer stops at its lock
+  (20 LK-3a, LK-3b), the operator starts a new tree generation (a new origin and log key), and users confirm it with
+  the continuity check of 20 CL-1 instead of `accept`. Point-in-time recovery of the database avoids this (OI-300).
 
 ### W-X The project ends
 

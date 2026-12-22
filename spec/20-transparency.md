@@ -9,6 +9,10 @@ witnesses co-signed. Own devices compare tree heads through their existing gossi
 
 Rules are numbered TL-1… (server and clients) and WI-1… (witnesses). Model: M14 (`spec/formal/m14-transparency.pv`).
 
+§9 specifies the switch of tree heads, co-signatures and the way to the witnesses to the C2SP formats (checkpoints,
+a log signing key, push to witnesses others run; OI-303, owner decisions of 2026-12-21). It is **specified, not
+implemented**: until the switch, §1–§8 describe the log as it is, and a rule that §9 changes says so.
+
 ## 1. Goals, parties and non-goals
 
 The adversary is the server of 00 (it controls the tree, every response and the relay of co-signatures and gossip),
@@ -36,7 +40,8 @@ Goals:
 Non-goals: the binding of handles to accounts (a handle lookup stays trust on first use with safety numbers, PN-1);
 org and vault logs (they reference account logs; their forks are OI-16); availability (a server that withholds the
 tree, co-signatures or gossip is detected only as staleness, TL-9); cross-user gossip of tree heads between contacts
-(OI-201); proofs of misbehaviour for third parties (the server signs nothing, §2.3).
+(OI-201); proofs of misbehaviour for third parties (the server signs nothing, §2.3; from the switch of §9 the log key
+makes them possible, CL-5).
 
 ## 2. The tree
 
@@ -70,6 +75,8 @@ Cosig    = { v: 1, witness: bytes, time: uint, sig: bytes }      # witness = the
 sig      = Sign(witness, "tlog-cosign", CBOR({ head: TreeHead, time: uint }))
 ```
 
+From the switch of §9 these formats are replaced by C2SP checkpoints and co-signatures (CP-1…CP-3, CO-1…CO-6).
+
 - TL-2: a co-signature states that the witness verified, at `time` by its own clock, that `head` extends every head it
   co-signed before (WI-2). It is identified by `kid(witness)`. Clients configure witnesses by kid (out of band: from
   the operator, `docs/betrieb.md`); a co-signature by any other key is ignored.
@@ -87,7 +94,11 @@ sig      = Sign(witness, "tlog-cosign", CBOR({ head: TreeHead, time: uint }))
   co-signature: the size the witness signed does not depend on its clock. The server deletes such rows once
   (migration 00031: witness time more than 600 seconds after the row was stored).
 
-### 2.3 No server signature (decision)
+### 2.3 No server signature (decision of draft 1, reversed by §9.3)
+
+The owner's decision E2 of 2026-12-21 reverses this section: from the switch of §9 the server signs checkpoints with
+a log key (LK-1…LK-5), which C2SP witnesses require. The key serves access to those witnesses and evidence for third
+parties, not the clients' trust (LK-4). Until the switch the server does not sign, as follows.
 
 The server does not sign tree heads. A server signature would make a split view provable to third parties, but it
 would not detect anything the co-signatures and the clients' own checks do not detect, and it would give the server a
@@ -108,6 +119,7 @@ long-lived signing key to manage, store and rotate. Detection rests on witnesses
   64 bytes per leaf), extends it from the database only by the leaves appended since its last call, checks it
   against the head's root (and rebuilds it once if a restored database does not match), and computes a proof or a
   root at an older size from O(log² n) of those nodes.
+  §9.5 restates TL-12 for the switch.
 - TL-13 (leaves, session): `GetTreeLeaves(start, end)` returns the encoded `Leaf` values with `start ≤ index < end`, at
   most 1024 per call, to a signed-in session of an account's own authority with the `account.read` privilege (row
   level security: `app.current_account_id()` set and `app.may('account.read')`). A machine session has no account in
@@ -121,11 +133,13 @@ long-lived signing key to manage, store and rotate. Detection rests on witnesses
   signature that does not verify), `1 ≤ head.size ≤ size`, `head.root` is its tree's root at `head.size`, and it is
   newer than the stored one (a larger size, or the same size and a later time). The checks protect the server's storage, not the clients: a
   client re-verifies everything (TL-5).
+  §9.5 restates TL-14 for the switch (one record per co-signer).
 
 ## 4. Witnesses (WI-1…WI-6)
 
 `symbolon-witness` is a separate binary (`cmd/symbolon-witness`, Apache-2.0) without database, accounts or listening
-socket. It polls one Symbolon server.
+socket. It polls one Symbolon server. §9.6 changes WI-1, WI-2 and WI-6 at the switch (C2SP output, a second key);
+WI-3…WI-5 stay.
 
 - WI-1 (state): its key is an authority key bundle (01 §7) built from a random 160-byte seed (02 §3, A9) kept in a
   0600 file; its state
@@ -203,6 +217,7 @@ After the scan the client compares the view with the account logs it validated:
   `head.origin`, and compares the co-signed head with its view (TL-5a); one more than 600 seconds ahead of the
   client's clock is not kept (TL-15). The **witnessed size** is the `k`-th largest
   co-signed size among valid co-signatures, after each witness's newest valid one (0 with fewer than `k`).
+  From the switch of §9 a co-signer counts by CO-1 and `pq_min` (CO-6, CL-2).
 - TL-5a (comparing a head with the view): a head larger than the view is a rollback towards this client (the server
   showed a larger tree to someone else); the same size must have the same root; a smaller head must be proved a
   prefix of the view by a consistency proof the client fetches (`GetConsistencyProof`). A failure is a **split**
@@ -218,6 +233,7 @@ After the scan the client compares the view with the account logs it validated:
 - TL-6a (handover): the handover of 07 §5 carries `tlog: {head: {size, root}, witnesses: [kid], threshold}` (optional
   key). The receiver takes the witness kids and the threshold if it has none configured, and keeps the head as a
   **floor**: its next scan must reach at least that size and the floor must be a prefix of its view (TL-5a).
+  From the switch of §9 the handover also carries the generation and the co-signers (CL-4).
 
 ### 5.5 Alarms and the key gate
 
@@ -307,7 +323,8 @@ After the scan the client compares the view with the account logs it validated:
 | conflicts kept as evidence | 64 |
 | leaves in a client view | 131 072 |
 
-Labels (01 §13): `tlog-leaf` (prefix of `leaf_input`), `tlog-account` (tag), `tlog-cosign` (Sign).
+Labels (01 §13): `tlog-leaf` (prefix of `leaf_input`), `tlog-account` (tag), `tlog-cosign` (Sign; retired at the switch
+of §9). The formats and limits after the switch are in §9.9.
 
 ## 8. Tests
 
@@ -324,3 +341,338 @@ Labels (01 §13): `tlog-leaf` (prefix of `leaf_input`), `tlog-account` (tag), `t
   `TestRule_TL_WitnessCollusion`, `TestRule_TL_UnloggedEntry`, `TestRule_TL_RecoveryFork`.
 - `server/`: the leaf of the database trigger equals `core/tlog`'s, proofs against `core/tlog`, co-signature
   acceptance, the public API serves no leaves; an end-to-end run with a witness (`server/internal/e2e`).
+- The tests of the switch (§9) are planned with its implementation (§9.11).
+
+## 9. C2SP checkpoints, log key and push witnesses (OI-303)
+
+**Specified 2026-12-22, not implemented** (OI-303; work packages P1–P6 of `docs/entwurf-c2sp-checkpoint.md`, owner
+decisions E1–E11 of 2026-12-21 in its §12). Until the switch (§9.10), §1–§8 describe the log as it is: tree heads are
+CBOR `TreeHead`, co-signatures are hybrid `Cosig` under `tlog-cosign` identified by kid, the server signs nothing
+(§2.3) and witnesses only poll. From the switch, a tree head is a C2SP checkpoint (tlog-checkpoint over signed-note),
+the server signs it with a log key, witnesses co-sign it in the C2SP cosignature formats, and the server also pushes
+checkpoints to witnesses that speak tlog-witness, so that witnesses others run (public ones of the witness network
+included) can co-sign. The tree, its leaves, the hashing and the proofs (§2.1: RFC 9162 §2.1 is bit for bit RFC 6962,
+which C2SP requires), the client's view, monitoring, alarms, the key gate and gossip stay as they are.
+
+The C2SP specifications referred to are signed-note, tlog-checkpoint, tlog-cosignature and tlog-witness, each v1.1.0
+(c2sp.org, read 2026-12-21). Rules are `CP-` (checkpoints), `CO-` (co-signatures), `LK-` (log key), `WP-` (witness
+protocol) and `CL-` (clients). A TL- or WI- rule that changes is either restated with "(from §9)" (TL-12, TL-14,
+WI-1, WI-2, WI-6) or changed by a rule here that names it (TL-5, TL-6, TL-6a by CL-2 and CL-4); the others stay. The
+draft's `CS-` rules are `CO-` here (`CS-` is the client state of 07).
+
+### 9.1 What changes and why
+
+- C2SP witnesses co-sign only checkpoints signed by the log's key (tlog-witness answers 403 without a valid one), so
+  the server needs a key (§9.3). It gives the clients no security, since the server is the adversary of 00 and
+  clients keep checking everything themselves; it gives access to such witnesses and makes a split view provable to
+  third parties (CL-5).
+- **Witnesses secure consistency only within one origin** (tlog-cosignature: per co-signer and log). A server that
+  chose the origin per client could show each client a tree of its own, each witnessed under its own origin (M14 S1
+  again). The client therefore computes the origin from its own server URL (CP-1) and never takes it from the server,
+  and a new tree generation needs the user's confirmation and a continuity check (CL-1).
+- Gain, stated honestly: with no more witnesses than today, split-view detection does not change. The gain is
+  interoperability (foreign witness software such as litewitness or transparency-dev/witness), access to public
+  witnesses (`k ≥ 1` without a friend who runs `symbolon-witness`), smaller `GetTreeHead` answers and provable
+  misbehaviour. The costs: a long-lived server key with its lock (LK-3), outbound HTTP from the server, a
+  post-quantum step back for witnesses with Ed25519 only (CO-6, §9.8), the tree size recorded by third parties, and a
+  restore from an older backup costs the origin (§9.8).
+
+### 9.2 Checkpoints (CP)
+
+```
+<origin>                                                   # CP-1: <host>/symbolon-tlog/<n>
+<size>                                                     # ASCII decimal, no leading zeros
+<root>                                                     # base64 of the 32-byte RFC 9162 root
+
+— <origin> base64(keyID ‖ signature)                       # log key, signed-note type 0x01 (LK-1)
+— <name> base64(keyID ‖ u64be(time) ‖ signature)           # co-signer, Ed25519 cosignature, type 0x04
+— <name> base64(keyID ‖ u64be(time) ‖ signature)           # the same co-signer, ML-DSA-44 cosignature, type 0x06
+```
+
+`keyID = SHA-256(name ‖ 0x0A ‖ type ‖ public key)[:4]` (signed-note); a line starts with U+2014 and a space.
+
+- CP-1 (origin): the origin is `<host>/symbolon-tlog/<n>`. `host` is the host of the server origin the holder is
+  configured with (07 §2 `server`), lowercase, an internationalised name in its ASCII form, an IPv6 literal in
+  brackets, followed by `:<port>` only when the origin names a port other than its scheme's default, so that every
+  client of one server computes the same origin. `n ≥ 1` is the generation of the tree (CL-1; the server's from its
+  configuration, LK-1). A client computes the origin and never takes it from the server; a witness takes it once at
+  its setup (WI-1 from §9). The version of the old `TreeHead` goes away: it is in the format and in `n`. A new tree
+  (28 W-H), a restore from an older backup and the loss of the log key start a new generation (§9.8).
+- CP-2 (no extension lines): a checkpoint with extension lines (lines between the root and the blank line) is
+  malformed for Symbolon: ML-DSA-44 co-signatures do not cover them (tlog-checkpoint: NOT RECOMMENDED), and Symbolon
+  has nothing to put there.
+- CP-3 (strict, decision E7): a note is at most 64 KiB with at most 24 signature lines, valid UTF-8 without control
+  characters other than `\n`, base64 only in its canonical form (standard alphabet with padding; decoded and encoded
+  again it is the same); the origin line equals the expected origin byte for byte (CP-1); the size is decimal
+  without leading zeros and the root exactly 32 bytes, and both encode again to themselves; two signature lines with
+  the same name **and** the same key ID are malformed (tlog-checkpoint: MUST NOT); a co-signature time is below
+  2^63. Any violation is `ErrMalformed` for the whole note. 24 lines hold one or two log lines and 8 co-signers with
+  two keys each (18); signed-note requires verifiers to accept at least 16. Parser and verifiers are Symbolon's own
+  in `core/tlog` over `core/crypto` (CM-4), compared in an own module `tools/notediff` with
+  `golang.org/x/mod/sumdb/note` and `github.com/transparency-dev/formats`, whose expected differences are the
+  stricter rules of CP-3 (docs/entscheidungen.md 2026-12-22).
+
+### 9.3 Log key (LK)
+
+- LK-1 (key): the server holds one Ed25519 log key (signed-note type 0x01) per generation. Its name is the origin
+  (CP-1), its key ID as in signed-note. The secret is a 32-byte seed from the CSPRNG, a Podman secret or a file of
+  mode 0600; it is backed up, but never restored together with the lock of LK-3a. A new generation gets a new seed,
+  and a lost seed needs a new generation (§9.8). The generation `n` is operator configuration, not database content,
+  so that a restored database cannot set it back.
+- LK-2 (use): the log key signs checkpoint texts only (CP-1…CP-3), without a prefix of its own (C2SP defines none),
+  and nothing else. A collision with Symbolon's other signatures is excluded: `Sign` messages begin with
+  `LABEL("sig")` (01 §6), session signatures with `LABEL("session-sig")` (01 §6.1), and the keys are separate.
+- LK-3 (one signer): only the push worker (WP-1) signs, and an instance runs exactly one (an advisory lock in the
+  database), also when no push witness is configured. It signs a checkpoint of the current tree when the tree grew
+  since its last signature, at most once per signing interval (5 minutes, the poll interval of WI-2; an operator
+  setting), and only behind the lock of LK-3a. `GetTreeHead` signs nothing (TL-12 from §9). A checkpoint thus becomes
+  public only after it passed the lock; a server that signed on every public request would sign inconsistently after a
+  restore and incriminate itself before the witnesses.
+- LK-3a (consistency lock): per origin one file `{origin, size, root}` of the newest checkpoint signed, on a volume
+  of its own that holds neither a backup of the database nor one of the seed, used under a file lock and written with
+  fsync before the first signature of a new size. The signer signs a checkpoint of size `s` only if `lock.size ≤ s`
+  and the database tree's root at `lock.size` equals `lock.root`; otherwise it refuses and raises an alarm in the
+  server log. A new generation starts without a lock (LK-3b).
+- LK-3b (external anchor): while the lock of the current origin is missing (first start, new generation, lost
+  volume), the signer first fetches the newest co-signed checkpoint of the origin from every configured witness that
+  offers the monitoring endpoint of tlog-witness (`GET <prefix>/<hex(SHA-256(origin))>/checkpoint`). If one is
+  larger than the database tree or not a prefix of it (consistency proof from the database), it does not sign. It
+  never sends a signed checkpoint to try. When no witness offers the endpoint, it signs without a lock only after the
+  operator confirmed (`symbolon-admin tlog resume`, after comparing the tree with a device's `symbolon transparency
+  status`): trust on first use, as WI-5.
+- LK-3c (limit): a restore at host, VM or volume level that also sets the lock back is detected only through the
+  anchor of LK-3b, and without a witness that offers the monitoring endpoint by nobody. After every such restore the
+  operator starts a new generation (`docs/betrieb.md`).
+- LK-4 (what the key gives): nothing for the clients' security: clients keep checking everything themselves
+  (TL-3…TL-10) and do **not** pin the log key (it is tied to origin and generation, which they pin, CL-1). It gives
+  access to C2SP witnesses and evidence for third parties (CL-5). `GetTreeHead` reports the log's verifier key for
+  information; a client checks the log line of a note against it (CO-4) and keeps notes with a valid log line as
+  evidence.
+- LK-5 (post-quantum): an ML-DSA-44 log line (type 0x06, name = origin) is allowed and may be added later as a second
+  log line; the witness network expects 0x01 today. Without it the evidence of CL-5 loses its value at W-Q (28).
+
+### 9.4 Co-signatures (CO)
+
+- CO-1 (co-signer): clients and the server know a witness as a **co-signer** `{name, keys}`: a name and a set of
+  verifier keys in signed-note's form (`name+hex(keyID)+base64(type ‖ public key)`) of type 0x04 (Ed25519, 32 bytes)
+  or 0x06 (ML-DSA-44, 1312 bytes), at most one of each type. It replaces the kid. A co-signer counts for a checkpoint
+  only if **every** configured key gave a valid line over exactly this checkpoint (AND, as 01 SG-4): with a line
+  missing or invalid it does not count, so a server that drops the ML-DSA line gains nothing. Two co-signers of one
+  configuration differ in name and in every key (the Ed25519 cosignature does not sign the name). A co-signer with a
+  0x06 key is **post-quantum capable**.
+- CO-2 (time): a line's time is the timestamp of tlog-cosignature. A co-signer's time for a checkpoint is the minimum
+  over its lines; lines of one co-signer more than 300 seconds apart make it not count. TL-15 applies to every line:
+  a line more than 600 seconds after the verifier's clock makes the co-signer not count (the server does not store
+  the record, a client does not keep it), and the checkpoint is still compared with the view (TL-5a). Time 0 is never
+  fresh (TL-10): an ML-DSA-44 subtree co-signature over `[0, size)` has time 0 and is byte for byte one of the
+  checkpoint with time 0.
+- CO-3 (verification): Ed25519 as RFC 8032 with the checks of 01 SG-2 (canonical S and R) and the key check of BV-2,
+  over `"cosignature/v1\ntime <t>\n"` followed by the checkpoint body; ML-DSA-44 as FIPS 204 with the **empty
+  context** over tlog-cosignature's `CosignedSubtree` (label `subtree/v1\n\0`, name, time, origin, start 0, end =
+  size, root). tlog-cosignature does not state the empty context in words; its reference (`transparency-dev/formats`)
+  verifies with a nil context, and vectors from it and from torchwood fix it (P6). Both live in `core/crypto` (CM-4)
+  over `crypto/ed25519` and `crypto/mldsa` of the standard library.
+- CO-4 (invalid lines): an invalid line of the log key (the origin's name with the key ID of the verifier key
+  `GetTreeHead` reports) makes the whole note `ErrMalformed`, as signed-note asks. An invalid line of a co-signer
+  makes that co-signer not count and is reported as a warning: deliberately not signed-note's "SHOULD reject" for the
+  whole note, because the server relays the lines and could otherwise void every co-signature of a checkpoint with
+  one broken line (it can withhold them anyway, TL-9). Lines of unknown keys are ignored.
+- CO-5 (meaning): a co-signature states what tlog-cosignature says: the checkpoint is consistent with every
+  checkpoint of the origin the co-signer co-signed before, and at its time it was the largest it had seen. That
+  covers WI-2 and WI-3; Symbolon's own witness states nothing more.
+- CO-6 (post-quantum minimum, decision E5): a holder keeps `pq_min`, the number of post-quantum capable co-signers
+  among the `k` it requires (CL-2). Default: 1 once at least one post-quantum capable co-signer is configured
+  (Symbolon's own witness is one), else 0. The user may set another value in `0…min(k, number of post-quantum capable
+  co-signers)`; a value below the default is shown with a warning. The status names each co-signer "post-quantum" or
+  "classical only". From W-Q (28) only post-quantum capable co-signers count (`pq_min = k`).
+
+### 9.5 Server (TL-12, TL-14 from §9; WP)
+
+- TL-12 (from §9): `GetTreeHead` (the caller names the origin it computed, another one is refused) returns the
+  current size and root **unsigned** as today (clients need no log signature, LK-4, and learn their own new leaf at
+  once, TL-4a); per co-signer its newest stored record (TL-14); the newest log-signed checkpoint (for pull witnesses,
+  WI-2 from §9); and the log's verifier key for information. `GetConsistencyProof` is unchanged. `AddCosignature`
+  takes one co-signer's `{size, root, lines}`. TL-5a stays: co-signed checkpoints may be smaller than the current
+  size and are joined to the view by a consistency proof.
+- TL-14 (from §9): the server keeps, per co-signer the operator allows (at most 8), one **record** `(name, size,
+  root, time, log-signed checkpoint, every line of the co-signer)`, replaced only as a whole: lines kept per key could
+  leave an Ed25519 line of one size next to an ML-DSA line of another, which never satisfies CO-1. It stores a record
+  only if the checkpoint of that size was signed by its log key (LK-3), every configured key of the co-signer gave a
+  valid line over it (CO-1, CO-3), CO-2 and TL-15 hold, `1 ≤ size ≤` its tree size, the root is its tree's root at
+  that size, and the record is newer than the stored one (a larger size, or the same size and a later time). As
+  today, these checks protect the server's storage; a client verifies everything again.
+- WP-1 (push): the single push worker (LK-3) sends the newest signed checkpoint with `add-checkpoint` (tlog-witness)
+  to every co-signer for which the operator configured a URL: at most once per 15 minutes per witness plus a random
+  delay of up to 2 minutes, and without growth every 4 hours (`old` = the witness's size, the same checkpoint) to
+  refresh the co-signature, so at most 96 calls per witness and day (the `qpd` of the witness network). The interval
+  is an operator setting (decision E11). Consequence for the key gate: a client that requires push witnesses only
+  waits up to about 17 minutes instead of about 5 (TL-8c); the own pull witness keeps its 5 minutes (WI-2). The
+  worker never sends in a request path, uses timeouts, a neutral User-Agent and no header that identifies the
+  instance, reads answers strictly (at most 16 KiB) and stores co-signatures only through the checks of TL-14.
+- WP-2 (`old`): the server keeps per witness the size it last co-signed. On 409 it takes the witness's size from the
+  answer (a size, no root) if it is at most its own tree size and sends the proof from there; a witness that has
+  another root at that size answers 422. A 409 with the server's current size is no alarm (anyone may submit a public
+  checkpoint). A witness size larger than the tree, or a 422, means the witness saw another tree: an **alarm** in the
+  server log (a restore or a stolen log key, §9.8).
+- WP-4 (proofs): the consistency proofs of `add-checkpoint` are those of §2.1; tlog-witness allows 63 lines, far
+  above the about log2(size) needed.
+
+### 9.6 Symbolon's own witness (WI-1, WI-2, WI-6 from §9; WP-3)
+
+- WI-1 (from §9): the witness's secret is a 32-byte seed from the CSPRNG in a 0600 file;
+  `HKDF(seed, "", LABEL("tlog-witness-ed25519"), 32)` is its Ed25519 seed and
+  `HKDF(seed, "", LABEL("tlog-witness-ml-dsa-44"), 32)` its ML-DSA-44 key-generation seed ξ (FIPS 204). Its name is
+  chosen at `init` (a signed-note key name: not empty, no space, no `+`). `init` also takes the origin (CP-1) and the
+  log's verifier key (`--log-vkey`). Its state is one file `{v, origin, size, root, keys: [key ID], counter}`, written
+  atomically; the key IDs bind the state to the seed, and the counter grows with every write. A state that is missing
+  while the seed exists, or whose key IDs do not match the seed, makes the witness refuse; it continues only after
+  `init` with a **new** seed. A witness whose state came back from a backup would otherwise co-sign continuations of
+  an old state.
+- WI-2 (from §9): every interval (default 5 minutes) the witness fetches the newest log-signed checkpoint
+  (`GetTreeHead`), checks it by CP-3 against its origin and the log line against the log's verifier key, then decides
+  as in §4 (rollback, equivocation, consistency proof, the new state written first) and uploads one line per key
+  (types 0x04 and 0x06, CO-3) with `AddCosignature`.
+- WI-6 (from §9): `init` prints the witness's verifier keys (with its name); the operator and the users get them out
+  of band. Losing the seed means a new co-signer; clients that require the old one keep its last co-signature until
+  the user replaces it (TL-9 warns).
+- WP-3 (pull, decision E6): `symbolon-witness` keeps polling, without a listening socket (it runs behind NAT at a
+  friend's). Foreign witness software is reached by push (WP-1). WI-3, WI-4 and WI-5 stay.
+
+### 9.7 Clients (CL)
+
+- CL-1 (origin and generation): the client computes the origin from its server URL and the generation `n` in its
+  state (07 §2 `tlog`); a checkpoint of another origin counts for nothing (CP-3). There is no trust on first use of an
+  origin.
+  - `n` never decreases. A client takes a higher `n` only on the user's confirmation, which does not come from the
+    server (`symbolon transparency generation <n>`, after the operator's announcement on a second channel), or from
+    the handover of an own device that has it (CL-4). A server that refuses the client's origin is reported as
+    running another generation; the scan fails until the user confirms or the server serves the origin again.
+  - A holder without a view and without a handover (a new device, TL-10) starts with the generation the user enters
+    together with the witnesses (default 1).
+  - Continuity: at a change of generation the client keeps per tag the logged entry hashes of its old view. Every
+    position the new tree holds for a monitored tag must carry the same entry hash as in the old view; otherwise it
+    is a **split** alarm (TL-7). Positions the new tree does not hold yet are compared once it reaches them. After an
+    honest restore that lost entries, a difference is a genuine fork, resolved as in 03 FR-5 and TL-7a. Everything
+    else of the view (size, frontier, conflicts, baselines) starts anew with the first scan of the new tree.
+  - A server thus cannot give some users a new generation and leave the others on the old one without the
+    differing positions or the missing confirmation showing; what remains is a stated limit (§9.8).
+- CL-2 (witnesses): the configured witnesses are co-signers `[{name, keys: [vkey]}]` (CO-1) instead of kids, at most
+  8; per co-signer the client keeps its newest valid co-signature's size, root, time (CO-2) and when it saw it. The
+  threshold `k`, TL-5a, TL-8c, TL-9 and TL-10 stay, except that a co-signer counts by CO-1 and `pq_min` (CO-6) is
+  also required: the witnessed size is the smaller of the `k`-th largest co-signed size over all configured
+  co-signers and the `pq_min`-th largest over the post-quantum capable ones; TL-10 needs `k` fresh co-signers of
+  which at least `pq_min` are post-quantum capable.
+- CL-3 (suggestions): the server may **suggest** co-signers (from the operator's configuration); a client takes one
+  only on the user's confirmation. The server never lowers `k` or `pq_min`; a handover sets them only as TL-6a does,
+  from the sending device.
+- CL-4 (gossip and handover): the gossip head of TL-6 (07 XC-5) carries the generation (`{n, size, root}`); a head of
+  another generation is not compared with the view. The handover of TL-6a carries the generation, the head, the
+  co-signers, `k` and `pq_min`; the receiver takes a higher generation (the sender's user confirmed it), the rest as
+  TL-6a.
+- CL-5 (evidence): `symbolon transparency evidence` exports two log-signed checkpoints of the origin **and** the
+  consistency proof from the client's view that shows they do not fit together (two checkpoints of different sizes
+  are not inconsistent by themselves). The export reveals no leaf.
+
+### 9.8 Limits and worst cases
+
+- **Confirmed forged generation** (stated limit, 00): a user who confirms a forged announcement of a new generation
+  can be kept on a tree of their own under the new origin, witnessed there, while the other users stay on the old
+  one; positions the user monitored before are checked (CL-1), entries logged afterwards are not compared across the
+  origins, because witnesses never compare origins. The defence is that the confirmation comes from the operator on
+  a second channel and that a new generation is rare.
+- **Classical-only co-signers at W-Q:** a quantum attacker who works with the server can forge `k` Ed25519
+  co-signatures at the time of an attack and so hide a split; it also needs validly signed fork entries, which are
+  hybrid, so a removed authority (F1, 06 `TestRule_TL_SplitView`). It is not "harvest now, forge later":
+  co-signatures count only when they are checked (TL-8c, TL-10). `pq_min ≥ 1` (CO-6) closes it whenever a post-quantum
+  capable co-signer is configured; after W-Q only those count.
+- **Log key stolen:** the thief can push an invented continuation of the tree with valid proofs to C2SP witnesses
+  (frontier and proofs follow from `GetConsistencyProof`); they move their state to it, and the real server gets 409
+  or 422 (WP-2, an alarm) and no co-signatures any more. Clients see staleness (TL-9) and "waiting for witnesses"
+  (TL-8c), a split alarm only once they are shown the forged co-signatures. No undetected split arises, since clients
+  check the leaves themselves; the damage is availability and the loss of the witnesses. Recovery: a new key and a
+  new generation (witnesses never change a configured log), a new onboarding at public witnesses, the users confirm
+  `n + 1` (CL-1); the two checkpoints with the consistency proof are the evidence (CL-5).
+- **Log key lost:** a new generation as well; the seed is therefore backed up (LK-1).
+- **A witness lies, colludes or was reset:** up to `k − 1` colluding witnesses do no harm, `k` are the stated limit
+  (M14 L1). A witness that co-signs two inconsistent checkpoints is provable with both notes. A witness whose state
+  came back from a backup acts like a colluding one until it reaches its old size again; `symbolon-witness` prevents
+  this by binding state and seed (WI-1 from §9), for foreign witnesses `k ≥ 2` covers it. Public witnesses run on few
+  implementations; for `k ≥ 2` operators choose different operators **and** different implementations
+  (`docs/betrieb.md`).
+- **A witness or the witness network is gone:** TL-9 warns, TL-8c blocks and TL-10 refuses (fail closed).
+  Configure more witnesses than required (for example 2 of 3, the own witness among them); the user may lower `k`
+  (a decision with a warning, kept in the client state), the server cannot (CL-3). Public lists are staging only, with
+  no promise of availability, so the own witness stays among the configured ones.
+- **Restore from an older backup (28 W-B):** public witnesses never set an origin back; the lock and the anchor
+  (LK-3a, LK-3b) stop the signer, and a new generation follows, with a new onboarding at public witnesses and the
+  users' confirmation of `n + 1` with the continuity check (CL-1). With public witnesses, point-in-time recovery of
+  the database is the recommended remedy (OI-300). A restore of host, VM or volume: LK-3c.
+- **Squatting:** someone registers the origin with a key of their own at the witness network first; witnesses never
+  change an entry, so the instance would be locked out there. Defence: the host-based origin (decision E3), which the
+  maintainers can check by domain control (a file under `/.well-known/` with the verifier key), applied for before
+  the origin is used with public witnesses; on a collision `n + 1`.
+- **Others use up the instance's `qpd`:** signed checkpoints are public, and anyone may submit them with proofs from
+  `GetConsistencyProof`. Witnesses may throttle or block a log on abuse; a block shows in the server log (WP-2).
+- **Withheld co-signatures:** staleness only (TL-9). Fetching the witnesses' monitoring endpoint from the clients
+  would detect it apart from the server (with up to one hour of delay) and covers part of OI-201; it is a later
+  option, off by default, since the witness would see the client's address (decision E9).
+- **4-byte key IDs:** clients know the full keys; a collision makes a line not count at most (CO-4).
+- **Privacy with public witnesses:** the origin (the host name, saying that a password manager runs there), the log's
+  verifier key and the contact are in a public list, the onboarding mail in a public archive; third parties record
+  the tree size over time (it is public today to anyone who knows the host, TL-12); witness operators see the time of
+  the pushes (coarsened by WP-1), the server's address and its resolver's queries. Witnesses see no account id, tag
+  or entry (TP4, WI-4). Deployments choose: no witnesses (the default; the log key exists anyway), private witnesses
+  (pull or push, nothing more becomes public), public witnesses (opt-in, decision E8), or a mix; the threshold counts
+  over all.
+- **tlog-tiles:** not served. Data tiles would publish the leaves, which only accounts of the instance see (TL-13,
+  TP4), and witnesses and clients get their proofs from `GetConsistencyProof`.
+
+### 9.9 Formats, limits and labels
+
+| Object | Limit |
+|---|---|
+| note (checkpoint with its signature lines) | ≤ 64 KiB, ≤ 24 signature lines, no extension lines |
+| answer of a witness to `add-checkpoint` | ≤ 16 KiB |
+| co-signers per client or server | ≤ 8, each with at most one 0x04 and one 0x06 key |
+| lines of one co-signer apart (CO-2) | ≤ 300 s |
+| co-signature time after the verifier's clock (TL-15) | ≤ 600 s |
+| signing interval of the log key (LK-3) | ≥ 5 min |
+| push to one witness (WP-1) | ≥ 15 min apart plus up to 2 min, a refresh every 4 h, ≤ 96 per day |
+| proof lines of `add-checkpoint` | ≤ 63 (tlog-witness) |
+
+Labels (01 §13): `tlog-witness-ed25519` and `tlog-witness-ml-dsa-44` (HKDF info, WI-1 from §9); `tlog-cosign` is
+retired at the switch and never reused. The C2SP signatures are separated by their own prefixes (`cosignature/v1`,
+`subtree/v1\n\0`) and by separate keys.
+
+### 9.10 Switch (before 1.0, decision E1)
+
+- Before 1.0 formats change in place (28 CM-5). There is no transition: server, witness and clients move together,
+  and nothing of the old head, co-signature, witness-state or handover format is read.
+- Server: tree and leaves stay (migration 00022); new are the log seed, the lock (LK-3a), the generation (1) and the
+  origin. The co-signature table is created anew, so the old co-signatures are dropped. `SYMBOLON_WITNESSES` names
+  co-signers with their verifier keys and an optional push URL instead of kids.
+- Witness: a new seed and state (WI-1 from §9), `init` with origin and log verifier key; the old kid lapses.
+- Clients: the origin changes (from the server origin with its scheme, `https://vault.example.org`, to
+  `vault.example.org/symbolon-tlog/1`). A client therefore drops its old `tlog` value the first time it reads it after
+  the update and scans from the first leaf; an alarm in the old value is carried over and stays until the user
+  acknowledges it (TL-7). The witnesses are configured anew (CL-2). CLI, desktop app and Android app move together
+  (OI-203).
+- After 1.0 such a switch would need a transition with both head formats for older clients and witnesses, but no
+  account generation, since no account data contains the head format.
+- Order (decision E8): P1 core, P2 server, P3 witness, P4 clients, P6 differential test; the owner's onboarding at
+  the witness network (P7) only after P1–P4 including CP-1, CL-1 and LK-3; client-side monitoring (P8, E9) later.
+
+### 9.11 Tests (planned with the implementation)
+
+- `core/tlog` (strict): the note and checkpoint parser with every rule of CP-3 positive and negative, key IDs, the
+  verifiers for 0x01, 0x04 and 0x06 against the vectors of the C2SP specifications, `transparency-dev/formats` and
+  torchwood (the empty ML-DSA context), counting by CO-1, CO-2 and CO-6, the witness's decision on checkpoints; fuzz
+  targets for the parser and the verifiers.
+- `tools/notediff` (own module): differential test against `x/mod/sumdb/note` and `transparency-dev/formats` with the
+  expected differences of CP-3 (non-canonical base64, repeated lines).
+- `server/`: one signer, lock and anchor (LK-3…LK-3c) with a refusal after a simulated restore, push answers 200,
+  400, 403, 404, 409 and 422 with their alarms (WP-1, WP-2), records stored as a whole (TL-14 from §9), an end-to-end
+  run with a pull witness and a push witness.
+- `core/sync` and the clients: the computed origin, confirmation and continuity of a generation (CL-1), handover and
+  gossip with the generation (CL-4), `pq_min`, evidence (CL-5).
+- Harness (06): the planned rows of "Planned rows: C2SP checkpoints (OI-303)", written as tests with P1–P4.

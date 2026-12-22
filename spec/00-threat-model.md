@@ -94,6 +94,10 @@ all of these.
   split view when a client requires witnesses (TL-8c) or when the owner sees the other branch in the tree (TL-4);
   without witnesses a server that keeps a separate tree per client and never shows it to the owner is not detected
   (20 TL-8, model M14 S1), and `k` colluding witnesses defeat it (M14 L1). Org and vault logs are not logged (OI-16).
+  With the C2SP checkpoints of 20 §9 (specified, not implemented; OI-303) witnesses secure consistency only within
+  one origin, which the client computes from its server URL and a tree generation. A user who confirms a forged
+  announcement of a new generation can be kept on a tree of their own under the new origin; entries logged after the
+  change are not compared with the other users' tree (20 §9.8, CL-1).
 - **Stale peer views (AN-3, HD-9):** a client that has not seen a peer's identity rotation, or a writer that has not
   seen a vault rotation, can be kept in that state by the server; G7 is conditional on having seen the rotation.
 - **Stolen recovery code:** a recovery code is a full authority. Its thief can add a device and remove all others;

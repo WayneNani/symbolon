@@ -1,5 +1,12 @@
 # Entwurf: C2SP-Checkpoints und -Gegenzeichnungen für das Transparenz-Log
 
+> **Maßgeblich ist jetzt die Spezifikation.** Seit dem 2026-12-22 steht die Umstellung in spec/20 §9 (spezifiziert,
+> noch nicht umgesetzt, OI-303). Dieser Entwurf bleibt zur Nachvollziehbarkeit stehen und wird nicht mehr
+> nachgeführt. Die Regeln `CS-1…CS-5` heißen in der Spec `CO-1…CO-5` (`CS-` gehört dem Client-Zustand in spec/07),
+> `pq_min` ist `CO-6`. Wo die Spec vom Entwurf abweicht (Zukunftszeiten nach TL-15, Signaturtakt des Log-Schlüssels,
+> Sperre je Origin, Generation in der Konfiguration u. a.), gilt die Spec; die Liste steht in spec/open-issues.md
+> unter „Decided on 2026-12-22“.
+
 Stand: Entwurf 2 vom 2026-12-21, Entscheidungen des Eigentümers vom selben Tag (Abschnitt 12), **nicht normativ**. Es gilt `spec/`. Betrifft spec/20 (Transparenz-Log) und
 berührt 01 §1, §6 und §13, 07 §2, §5 und §7, 28 §2 und §3 sowie OI-200, OI-201, OI-203 und OI-300. Der offene
 Punkt dazu ist OI-303. Entwurf 1 wurde unabhängig geprüft (21 Befunde). Abschnitt 11 nennt alle mit ihrer

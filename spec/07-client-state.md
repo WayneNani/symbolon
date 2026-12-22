@@ -80,6 +80,15 @@ Tlog = { view: View,                                   # 20 §5.1: size, root, f
          ?scanned: uint }                              # the time of the last due scan (TL-3b)
 ```
 
+At the switch of 20 §9 (C2SP checkpoints, OI-303; **specified, not implemented**) `Tlog` changes in place (CM-5):
+it gains `generation: uint` (≥ 1, never decreasing, 20 CL-1) and `pq_min: uint` (20 CO-6, with a mark whether the
+user set it or it follows the default), and `witnesses` becomes
+`[ { name: text, keys: [ vkey ], size: uint, root: hash, time: uint, seen: uint } ]`, sorted by name, `time` being
+the co-signer's time of 20 CO-2 (20 CL-2). At a change of generation the per-tag entry hashes of the old view are
+kept for the continuity check of CL-1 until the new tree reached them. A `Tlog` of the format above is dropped when
+the updated client first reads it, except its alarm, which is carried over (20 §9.10). Until the switch the format
+above applies.
+
 Org pins (PN-4) are `verified` for orgs the holder created and `tofu` for orgs joined with an invitation (the
 `OrgRef` came out of band, 05 §8 SH-3). For durability the account records every org it creates or joins with its
 `OrgRef` in the personal vault (CLI: a directory record with the org id and the genesis hash); a holder without a
@@ -684,6 +693,10 @@ Handover = { logs: { account: LogRef, orgs: [ { id, hwm } ], vaults: [ { id, hwm
              ?rp_id: text }                                    # HO-5, stored form as in §2
 ```
 
+From the switch of 20 §9 (specified, not implemented) `tlog` is
+`{ generation: uint, head: { size: uint, root: hash }, witnesses: [ { name: text, keys: [ vkey ] } ], threshold: uint,
+pq_min: uint }`; the receiver takes a higher generation and the rest as 20 TL-6a (20 CL-4).
+
 Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and of the confirmation envelope (op
 `confirm`); authenticated by the sender's signature and by `mac_c` / `mac_r`.
 
@@ -767,7 +780,8 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   been seen for 7 days (the server may be withholding it).
 - XC-5 (phase 4, 20 TL-6): the payload carries the device's transparency view as `?tlog: {size, root}`; a reader
   compares it with its own view (20 TL-5a). Witnesses (20 §4) extend the check beyond the own devices; head gossip
-  with contacts is OI-201.
+  with contacts is OI-201. From the switch of 20 §9 (specified, not implemented) the head is `{n, size, root}` with the
+  tree generation, and a head of another generation is not compared (20 CL-4).
 
 ## 8. Loss of state
 

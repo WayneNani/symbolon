@@ -715,6 +715,45 @@ Alarm (wie bei Konto- und Tresor-Logs, spec/03 FR-2). Nach einem Restore deshalb
 den Alarm nach Prüfung mit `symbolon transparency accept`, der Zeuge braucht dann einen neuen Zustand (`init` in
 einem neuen Verzeichnis, neue Kennung an alle verteilen).
 
+#### Künftig: C2SP-Checkpoints und fremde Zeugen (spec/20 §9, noch nicht umgesetzt)
+
+**Spezifiziert am 2026-12-22, noch nicht umgesetzt (OI-303).** Bis zur Umstellung gilt alles oben; die hier
+genannten Befehle und Einstellungen gibt es noch nicht, ihre Namen können sich bei der Umsetzung noch ändern. Mit der
+Umstellung werden Baumköpfe zu C2SP-Checkpoints, die der Server mit einem eigenen **Log-Schlüssel** signiert, und der
+Server schickt sie zusätzlich an Zeugen, die das C2SP-Protokoll tlog-witness sprechen (etwa litewitness oder die
+Zeugen des Witness-Netzes). Für den Betrieb heißt das:
+
+- **Log-Seed sichern.** Der Log-Schlüssel ist ein 32-Byte-Seed (Podman-Secret oder Datei mit 0600) und gehört ins
+  Backup. Geht er verloren, braucht die Instanz eine neue Generation (unten). Er wird nie zusammen mit der Sperre
+  zurückgespielt.
+- **Konsistenzsperre auf eigenem Volume.** Der Server merkt sich den zuletzt signierten Checkpoint in einer
+  Sperrdatei je Origin, auf einem Volume ohne Datenbank- und ohne Seed-Backup. Passt die Datenbank nicht mehr dazu
+  (etwa nach einem Restore), signiert er nicht und meldet einen Alarm im Log. Fehlt die Sperre, fragt er zuerst die
+  Zeugen nach ihrem letzten gegengezeichneten Stand; bietet keiner das an, signiert er erst nach
+  `symbolon-admin tlog resume`. Vorher den Baum mit `symbolon transparency status` auf einem Gerät vergleichen.
+- **Origin und Generation.** Der Origin ist `<host>/symbolon-tlog/<n>`, also der Hostname aus der Server-URL und die
+  Generation `n` (anfangs 1). Die Generation steht in der Konfiguration, nicht in der Datenbank. Die Clients
+  berechnen den Origin selbst; eine neue Generation übernehmen sie nur, wenn der Nutzer sie bestätigt
+  (`symbolon transparency generation <n>`). Deshalb eine neue Generation immer über einen zweiten Kanal ankündigen.
+- **Restore = neue Generation.** Nach jedem Restore aus einem älteren Backup und nach jedem Snapshot-Restore von Host,
+  VM oder Volume beginnt eine neue Generation mit neuem Log-Seed: Zeugen setzen einen Origin nie zurück, und einen
+  Snapshot-Restore, der auch die Sperre zurücksetzt, erkennt sonst niemand. Mit öffentlichen Zeugen deshalb
+  Point-in-Time-Recovery der Datenbank einrichten.
+- **Zeugen konfigurieren.** `SYMBOLON_WITNESSES` nennt je Zeuge seine Prüfschlüssel (C2SP-vkeys, Ed25519 und
+  optional ML-DSA-44) und, für Push, die `add-checkpoint`-URL; höchstens 8. Der Server schickt jedem Push-Zeugen
+  höchstens alle 15 Minuten (einstellbar) und ohne Wachstum alle 4 Stunden einen Checkpoint. `symbolon-witness`
+  pollt weiter alle 5 Minuten und bekommt bei `init` zusätzlich Origin und Log-vkey.
+- **Verschiedene Betreiber und Implementierungen.** Wer zwei oder mehr Zeugen verlangt, wählt Zeugen verschiedener
+  Betreiber **und** verschiedener Software; viele öffentliche Zeugen laufen auf wenigen Implementierungen, und ein
+  Fehler darin träfe alle zugleich. Der eigene Zeuge bleibt dabei (zum Beispiel 2 von 3).
+- **Öffentliche Zeugen (Witness-Netz) nur auf Wunsch.** Die Aufnahme ist öffentlich und dauerhaft: Origin (also der
+  Hostname), Log-vkey und Kontakt stehen in einer öffentlichen Liste, die Aufnahme-Mail im öffentlichen Archiv, und
+  Dritte zeichnen die Baumgröße über die Zeit auf. Vorher die Domainkontrolle nachweisen (eine Datei unter
+  `/.well-known/` mit dem Log-vkey) und die Aufnahme beantragen, bevor der Origin mit öffentlichen Zeugen beworben
+  wird, sonst kann jemand anderes ihn zuerst eintragen. Neutrale Absenderadresse und neutralen Kontakt verwenden.
+  Für die Instanz des Eigentümers erst nach der Umsetzung von Origin-Regeln, Kontinuitätsprüfung und Sperre
+  (spec/20 §9.10).
+
 ### 6c. IdP für die Richtlinie „IdP erforderlich“ (optional, spec/24)
 
 Eine Organisation kann per signierter Richtlinie verlangen, dass ihre Mitglieder sich zusätzlich bei ihrem

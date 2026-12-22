@@ -193,3 +193,22 @@ errors are the typed errors of the packages (harness.md).
 | The compromised app resets the key or burns the PIN retries (a known limit; 27 HB-8) | 27 HB-7, HB-8 | Go test in package `ctap`: every command outside the allow-list is refused before framing (`ctap.ErrCommand`), one case per command | An honest app never sends them. Not prevented (00): an app that is compromised has the descriptor and can ask the user for the touch | 5 |
 | Setup is interrupted, or `CreateAccount` fails without a clear answer (05 §1.1) | 05 §1.1, 07 KS-14f, 05 SV-2, RB-2 | Go test in package `vaultapp` (faults after each of steps 3 to 7 and a lost `CreateAccount` response, as in `faults_test.go`) | From step 5 on the device record and the pending entries exist and the device opens with the key; a lost response is resolved by signing in (SV-2) and RB-2; a refused invite leaves a setup the user can discard (`CancelSetup`); no account is left without a device | 5 |
 | Touch-only unlock within a session (07 KS-16; a local attacker with the key) | 07 KS-16 | Go tests in package `vaultapp`: the session wrap is never written to disk, is dropped on a lock by the user, `Lock`, `LockedHint`, `Active = false`, `PrepareForSleep`, `PrepareForShutdown`, exit, after 12 h, after a failed unwrap and when the logind watch fails or drops; a fresh `s` per session | After any of these events the next unlock needs the PIN again; a copy of the data directory with the key opens nothing without the PIN; an output taken from the key in another session does not open the wrap. Not prevented (accepted): a person at the unlocked desktop with the key connected opens an idle-locked app with a touch | 5 |
+
+## Planned rows: C2SP checkpoints (OI-303)
+
+The switch of the transparency log to C2SP checkpoints (20 §9) is **specified, not implemented**. Its attack rows
+become harness tests with the work packages P1–P4 and then move into the table above with a test name and a phase.
+Until then they are listed here without a test: the meta-test (`TestAttackMatrixCoverage`) reads only rows that name
+a test in code format, so these rows need none and none is faked.
+
+| Attack | Prevented here by | Planned test (not written yet) | Harness behaviour → expected client reaction |
+|---|---|---|---|
+| The server drops the ML-DSA-44 line of a hybrid co-signer | 20 CO-1 | TestRule_TL_TruncatedCosigner | The co-signer does not count; with `k = 1` the key gate waits (`sync.ErrUnwitnessed`) |
+| A co-signer line with a time far in the future | 20 CO-2, TL-15 | TestRule_TL_CheckpointCosigAhead | Not stored by the server, not counted by the client; the checkpoint is still compared with the view |
+| A second origin for one client, witnessed there | 20 CP-1, CP-3, CL-1 | TestRule_TL_SecondOrigin | The client computes its origin from its server URL; a checkpoint of another origin counts for nothing, also with valid co-signatures; the key gate waits |
+| A new generation without the user's confirmation | 20 CL-1 | TestRule_TL_UnconfirmedGeneration | The client keeps its generation and reports that the server runs another; the scan fails, nothing is accepted |
+| A new generation whose tree differs at a monitored position | 20 CL-1 | TestRule_TL_GenerationContinuity | After the user's confirmation the continuity check finds the other entry hash → split alarm (`sync.ErrTransparency`), persisted |
+| A stolen log key pushes an invented continuation to the witnesses | 20 LK-4, WP-2, §9.8 | TestRule_TL_StolenLogKey | The real server gets 409/422 (alarm in the server log); clients see staleness and "waiting for witnesses", a split alarm once shown the forged co-signatures; no entry of the invented tree is accepted |
+| A reset witness co-signs a continuation of an old state | 20 WI-1 (from §9), §9.8 | TestRule_TL_ResetWitness | `symbolon-witness` refuses a state that does not match its seed; a foreign reset witness counts only as one of `k` |
+| Repeated signature lines (same name and key ID) | 20 CP-3 | TestRule_TL_DuplicateLines | `ErrMalformed` for the whole note |
+| A checkpoint with an extension line | 20 CP-2 | TestRule_TL_ExtensionLine | `ErrMalformed` for the whole note |

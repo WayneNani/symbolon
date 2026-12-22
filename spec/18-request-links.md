@@ -170,7 +170,7 @@ enc, ct  = HPKE.SealBase(pk, info = LABEL("request") ‖ id, aad = pin, pt = CBO
   server that replays a submission the requester already imported and deleted is not detected (server-enforced
   limit, M7 L2).
 
-## 7. Server (RL-10 … RL-16)
+## 7. Server (RL-10 … RL-16, RL-21)
 
 Connect service `symbolon.v1.RequestLinkService` (api/symbolon/v1/requestlink.proto), tables `app.request_links` and
 `app.request_submissions` with RLS and FORCE (migration 00017; renumber at merge). Mounted only when
@@ -193,19 +193,24 @@ Connect service `symbolon.v1.RequestLinkService` (api/symbolon/v1/requestlink.pr
   8192, `|mail|` 0 or 317. `mail` requires `SYMBOLON_MAIL_CONFIRM=on` (MC-16). An existing id is a conflict. At most
   32 open requests and 128 request rows (any state) per account.
 - RL-12 (open and submit, atomic): in one transaction the row is locked; a request that does not exist, is revoked,
-  used up, locked or expired is "not found" (one error for all); otherwise the hash of `access` is compared with the
-  stored verifier (SHA-256 of both sides, as SL-11). A wrong value increments the failed-attempt counter and returns
-  "permission denied"; at 10 the request locks (blob and verifier deleted). For a request with email the code is
-  checked next (MC-6, MC-7: a wrong code counts towards the lock after 5, the open extends the code, the submission
-  uses it). Open counts nothing else. Submit with
-  the right value appends the submission with the next `seq` and the server's time; if it was the last allowed one,
-  blob and verifier are deleted **in the same transaction**, so two concurrent submissions to a one-shot link store
-  one. `|enc|` = 32, `|ct|` 272…16 400 (a padded payload of 256…16 384 bytes plus the tag).
+  used up, locked or expired, or whose owner is disabled (RL-21), is "not found" (one error for all); otherwise the
+  hash of `access` is compared with the stored verifier (SHA-256 of both sides, as SL-11). A wrong value increments
+  the failed-attempt counter and returns "permission denied"; at 10 the request locks (blob and verifier deleted). For
+  a request with email the code is checked next (MC-6, MC-7: a wrong code counts towards the lock after 5, the open
+  extends the code, the submission uses it). Open counts nothing else. Submit with the right value appends the
+  submission with the next `seq` and the server's time; if it was the last allowed one, blob and verifier are deleted
+  **in the same transaction**, so two concurrent submissions to a one-shot link store one. `|enc|` = 32,
+  `|ct|` 272…16 400 (a padded payload of 256…16 384 bytes plus the tag).
 - RL-13 (expiry and retention): a request is never served or submitted to at or after `expires`; every create, list
   and public call runs a bounded purge (at most 100 rows) and the server purges every 5 minutes: expired requests
   lose blob and verifier; rows (with their state and every pending submission) whose end lies more than 30 days in
   the past are deleted.
 - RL-14 (revocation): as SL-14; pending submissions remain readable by the requester until deleted or purged.
+- RL-21 (disabled account): as SL-20 for `OpenRequestLink`, `SubmitRequestLink` and `SendRequestLinkCode`: while the
+  requester's account is disabled by the operator (05 SV-5) the answer is "not found" as for an unknown request,
+  nothing is released, stored or counted, and after the enable the request works again until its original `expires`.
+  Submissions stored before stay and are readable again after the enable, within the retention of RL-13. Residual:
+  whoever opened the request before keeps its terms and form.
 - RL-15 (rate limits): `OpenRequestLink` and `SubmitRequestLink` share the per-address limit of `OpenShareLink`
   (10 at once, then one per 6 s) on top of the general public limit.
 - The inbox is read only through an audited database function (`app.request_inbox`); the wrapped state and the
@@ -329,14 +334,15 @@ over another channel than the confirmed mailbox, MC-15, M12 S3); a malicious pag
 | `OpenShareLink(id, access, code)` | public | SL-11 with the code check of MC-6 |
 | `OpenRequestLink(id, access, code)`, `SubmitRequestLink(id, access, code, enc, ct)` | public | RL-12 with the code check of MC-6 |
 
-- MC-5 (code request): in one transaction the link's row is locked; a link that is gone (SL-11, RL-12) is "not
-  found"; the access secret is checked as for an open (a wrong value is a failed attempt of SL-12/RL-12, "permission
-  denied"); a link without email is "failed precondition"; the limits of MC-8 and MC-12 give "resource exhausted".
-  Otherwise the server draws a code `c` of 6 decimal digits, uniform, from its CSPRNG (rejection sampling), stores
-  `H(LABEL("mail-code") ‖ id ‖ c)` and the issue time with the link (any earlier code of the link becomes invalid),
-  and inserts a queue row `(owner, kind, id, E, K_mail, c, expires = issue + 10 min)` (MC-10). The server does not
-  check `K_mail` (it cannot without opening `E`); a wrong one only makes the mailer drop the job. The answer is empty:
-  the page learns nothing about delivery.
+- MC-5 (code request): in one transaction the link's row is locked; a link that is gone (SL-11, RL-12) is "not found",
+  also while the owner's account is disabled (SL-20, RL-21); the access secret is checked as for an open (a wrong
+  value is a failed attempt of SL-12/RL-12, "permission denied"); a link without email is "failed precondition"; the
+  limits of MC-8 and MC-12 give "resource exhausted". Otherwise the server draws a code `c` of 6 decimal digits,
+  uniform, from its CSPRNG (rejection sampling), stores `H(LABEL("mail-code") ‖ id ‖ c)` and the issue time with the
+  link (any earlier code of the link becomes invalid), and inserts a queue row
+  `(owner, kind, id, E, K_mail, c, expires = issue + 10 min)` (MC-10). The server does not check `K_mail` (it cannot
+  without opening `E`); a wrong one only makes the mailer drop the job. The answer is empty: the page learns nothing
+  about delivery.
 - MC-6 (code check): after the access check, for a link with email: no current code (none, expired, used) →
   "unauthenticated", not counted; a code whose `H(LABEL("mail-code") ‖ id ‖ c)` differs from the stored value
   (compared as SHA-256 of both sides, as the verifier) → the link's wrong-code counter increases, "unauthenticated";
@@ -360,11 +366,12 @@ over another channel than the confirmed mailbox, MC-15, M12 S3); a malicious pag
 
 - MC-10 (queue and role): `symbolon-mailer` connects to Postgres as its own role `app_mailer` (login, no other
   privilege) that may execute exactly two security-definer functions: `app.claim_mail(limit)` returns at most 32
-  unclaimed, unexpired jobs (`for update skip locked`) and marks them claimed; `app.mail_result(job, outcome)` records
-  `sent`, `failed`, `limited` or `invalid` and wipes `E`, `K_mail` and the code. A claimed job is never handed out
-  again: a mailer that crashes loses those codes (the recipient asks again after 60 s) and never sends one twice.
-  For each job the mailer opens `E` (MC-4), checks the address (MC-3) and its limits (MC-13), sends (MC-14) and
-  reports. It does not retry: a code expires after 10 minutes anyway.
+  unclaimed, unexpired jobs (`for update skip locked`) and marks them claimed, leaving out jobs whose owner's account
+  is disabled (SL-20, RL-21: they wait and go out after an enable within their 10 minutes, else they expire unsent);
+  `app.mail_result(job, outcome)` records `sent`, `failed`, `limited` or `invalid` and wipes `E`, `K_mail` and the
+  code. A claimed job is never handed out again: a mailer that crashes loses those codes (the recipient asks again
+  after 60 s) and never sends one twice. For each job the mailer opens `E` (MC-4), checks the address (MC-3) and its
+  limits (MC-13), sends (MC-14) and reports. It does not retry: a code expires after 10 minutes anyway.
 - **Why the database and not an RPC (decision):** the alternatives were (a) the mailer pulls jobs from the API
   server over an authenticated RPC, or (b) the API server pushes jobs to the mailer. (a) adds a new credential type,
   a new authenticated endpoint on the internet-facing server that hands out `K_mail` and `E`, and egress from the
@@ -486,7 +493,8 @@ RL-1 pin (§3) · RL-2 target vault only in the wrap (§5) · RL-3 submissions u
 (§5) · RL-5 link format (§3) · RL-6 password normalisation · RL-7 key schedule · RL-8 terms · RL-9 form (§4) ·
 RL-10 create · RL-11 requester checks (§6) · RL-12 atomic open and submit · RL-13 expiry and retention · RL-14
 revocation · RL-15 rate limits · RL-16 logging (§7) · RL-17 click to open · RL-18 headers · RL-19 rendering (§8) ·
-RL-20 suite and post-quantum gap (§2). Email confirmation (§10): MC-1 modes · MC-2 key schedule · MC-3 address ·
+RL-20 suite and post-quantum gap (§2) · RL-21 disabled account (§7). Email confirmation (§10): MC-1 modes · MC-2 key
+schedule · MC-3 address ·
 MC-4 sealed address · MC-5 code request · MC-6 code check · MC-7 use of a code · MC-8 limits per link · MC-9
 storage · MC-10 queue and mailer role · MC-11 template · MC-12 server limits · MC-13 mailer limits · MC-14 SMTP
 transport · MC-15 creator and operator duties · MC-16 off by default.

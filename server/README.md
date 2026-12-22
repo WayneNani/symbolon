@@ -144,7 +144,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | Table | Content | `app_rw` |
 |---|---|---|
 | `privileges` | catalog: `account.read`, `account.write`, `vault.read`, `vault.write` | select |
-| `accounts` | id, handle (unique, `^[a-z0-9][a-z0-9._-]{2,63}$`), disabled_at, deleted_at (tombstone: handle replaced by `deleted.<random>`) | own row; created only by `create_account()`, erased only by `erase_account()` (`delete_own_account()` after a signed request, `symbolon-admin delete-account`); disabled and enabled only by `operator_set_account_disabled()` (owner, `symbolon-admin account`), which ends the account's sessions and never enables a deleted account |
+| `accounts` | id, handle (unique, `^[a-z0-9][a-z0-9._-]{2,63}$`), disabled_at, deleted_at (tombstone: handle replaced by `deleted.<random>`) | own row; created only by `create_account()`, erased only by `erase_account()` (`delete_own_account()` after a signed request, `symbolon-admin delete-account`); disabled and enabled only by `operator_set_account_disabled()` (owner, `symbolon-admin account`), which ends the account's sessions and never enables a deleted account; while disabled, the account's share and request links answer as unknown links (`share_access()`, `request_access()`, spec/08 SL-20, spec/18 RL-21) and its waiting code mails are not claimed |
 | `invites` | hash of single-use invite tokens | none (definer function, admin) |
 | `authorities` | account, id, kind, kid, bundle, removed_at | own account: select, insert, update |
 | `webauthn_credentials` | credential id, public key JSON, optional authority id | own account; login via definer functions |

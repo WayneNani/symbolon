@@ -29,7 +29,8 @@ commands:
   status                          print the build of this binary, the schema version and object counts
   account disable <handle> | --id <account id>
                                   disable an account: it no longer signs in and every session of it, its machines'
-                                  included, ends at once (spec/05 SV-5); recorded in the audit log
+                                  included, ends at once (spec/05 SV-5); its share and request links stop until it
+                                  is enabled again; recorded in the audit log
   account enable <handle> | --id <account id>
                                   enable a disabled account again; its users sign in anew, a deleted account stays
                                   deleted

@@ -949,7 +949,7 @@ relay (QR-1…QR-9), org policies (PO-1…PO-9), admin views (AV-1…AV-7) and o
 
 ## 12. External share links (phase 2, review A13)
 
-Specified in full in [08-share-links.md](08-share-links.md) (rules SL-1…SL-19, formal model M6). Summary:
+Specified in full in [08-share-links.md](08-share-links.md) (rules SL-1…SL-20, formal model M6). Summary:
 
 ```
 id = random(16), K_link = random(32), mode = 0x01 | 0x02 (password)
@@ -972,7 +972,7 @@ recipient: OpenShareLink(id, A) → (meta, blob); checks meta against the link, 
 
 ## 13. Request links (phase 3, review M3, AP 3.9)
 
-Specified in full in [18-request-links.md](18-request-links.md) (rules RL-1…RL-20, formal model M7). Summary:
+Specified in full in [18-request-links.md](18-request-links.md) (rules RL-1…RL-21, formal model M7). Summary:
 
 ```
 id = random(16), K_link = random(32), mode = 0x01 | 0x02 (password), (sk, pk) = X25519 (suite 1, RL-20)
@@ -1234,8 +1234,9 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   RV-6), the account is disabled or the client signs out. Only the operator disables an account (`symbolon-admin
   account disable`, owner role; `enable` lifts it, never for a deleted account) and the erasure (AD-3); disabling ends
   every session of the account at once, its machines' included, and is recorded in the audit log, and the server
-  refuses a disabled account at sign-in, `ResolveAccount`, the recovery fetch and every request. There is no
-  refresh: clients sign in again, also after an `enable`.
+  refuses a disabled account at sign-in, `ResolveAccount`, the recovery fetch and every request. Its share and request
+  links, which need no session, answer like unknown links while it is disabled and work again after an `enable` for
+  the rest of their lifetime (08 SL-20, 18 RL-21). There is no refresh: clients sign in again, also after an `enable`.
 - SV-6 (request proof): the server accepts a proof whose `time` lies between 60 s in the past and 30 s in the future,
   whose signature verifies under the session key (SS-1, SS-2) over the procedure, token hash and body of this
   request, and whose `nonce` it has not seen. Nonces are kept in storage shared by all server instances until the

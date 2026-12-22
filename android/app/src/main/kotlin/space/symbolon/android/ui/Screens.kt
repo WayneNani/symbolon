@@ -70,7 +70,7 @@ fun SymbolonScreens(
                     Screen.Loading -> Text("Symbolon wird geladen …")
                     Screen.Setup -> SetupScreen(state.busy, deviceName, vm::startPairing)
                     is Screen.Pairing -> PairingScreen(screen.code, screen.qr, vm::cancelPairing)
-                    Screen.Locked -> LockedScreen(state.busy, vm::unlock)
+                    Screen.Locked -> LockedScreen(state, vm)
                     Screen.Vault -> VaultScreen(state, vm, enablePush)
                     is Screen.Item -> state.item?.let { ItemScreen(it, state, vm, platform) }
                     is Screen.Edit -> state.editor?.let { EditorScreen(it, state, vm) }
@@ -87,6 +87,9 @@ fun SymbolonScreens(
                     Screen.Scan -> ScanScreen(vm, platform)
                     Screen.IdP -> IdpScreen(state, vm, platform)
                     Screen.Agents -> AgentsScreen(state, vm)
+                    Screen.Waiting -> WaitingScreen(state, vm)
+                    is Screen.AcceptOwner -> AcceptOwnerScreen(screen.vaultId, state, vm)
+                    Screen.ConfirmDevice -> ConfirmDeviceScreen(state, vm)
                 }
             }
             state.confirm?.let { ConfirmDialog(it, vm::confirm, vm::dismissConfirm) }
@@ -113,7 +116,7 @@ private fun AlarmBanner(screen: Screen, open: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Text(
-                "Sicherheitsalarm: Symbolon hat einen Widerspruch festgestellt. Bitte prüfe die Meldungen.",
+                "Sicherheitsalarm: Bitte prüfe jetzt die Meldungen.",
                 color = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
             )
@@ -149,6 +152,19 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
             "Der Server löscht die geteilte Kopie; der Link öffnet danach nichts mehr. Was schon angesehen wurde, " +
                 "bleibt beim Empfänger.",
             "Widerrufen",
+        )
+        is Confirm.Decide -> Texts.decideQuestion(c.alert)
+        is Confirm.DeclineVault -> Triple(
+            "„${c.name}“ abgeben?",
+            "Die Einträge dieses Tresors verschwinden von diesem Gerät. Beim Besitzer bleiben sie. Der Tresor wartet " +
+                "danach wieder, und du kannst ihn später annehmen.",
+            "Abgeben",
+        )
+        Confirm.NewState -> Triple(
+            "Mit dem Stand des Servers neu beginnen?",
+            "Dieses Gerät übernimmt, was der Server jetzt zeigt; was es bisher selbst geprüft hat, ist verloren. Es kann " +
+                "danach nur lesen, bis du es mit einem anderen Gerät bestätigst.",
+            "Neu beginnen",
         )
     }
     AlertDialog(
@@ -196,9 +212,16 @@ private fun PairingScreen(code: String, qr: String, cancel: () -> Unit) {
 }
 
 @Composable
-private fun LockedScreen(busy: Boolean, unlock: () -> Unit) {
+private fun LockedScreen(state: UiState, vm: AppViewModel) {
     Heading("Symbolon ist gesperrt")
-    Button(onClick = unlock, enabled = !busy) { Text("Entsperren") }
+    if (state.newState) {
+        Text("Entsperre jetzt. Danach bestätigst du dieses Gerät mit einem anderen Gerät deines Kontos.",
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
+    Button(onClick = vm::unlock, enabled = !state.busy) { Text("Entsperren") }
+    if (state.stateMissing) {
+        OutlinedButton(onClick = vm::askNewState, enabled = !state.busy) { Text("Neu beginnen …") }
+    }
 }
 
 @Composable
@@ -220,6 +243,19 @@ private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(onClick = vm::syncNow, enabled = !state.busy) { Text("Synchronisieren") }
+        }
+        if (s.device == "unconfirmed" && !s.localCopy) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Dieses Gerät kann nur lesen, bis du es bestätigst.", Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = vm::confirmDevice, enabled = !state.busy) { Text("Gerät bestätigen") }
+            }
+        }
+    }
+    Texts.notAccepted(state.overview)?.let {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = vm::openWaiting, enabled = !state.busy) { Text("Besitzer prüfen") }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -279,6 +315,7 @@ private fun VaultMenu(state: UiState, vm: AppViewModel) {
             text = { Text(if (o == null || o.trashCount == 0) "Papierkorb" else "Papierkorb (${o.trashCount})") },
             onClick = { open = false; vm.openTrash() },
         )
+        DropdownMenuItem(text = { Text(Texts.waitingMenu(o)) }, onClick = { open = false; vm.openWaiting() })
         DropdownMenuItem(text = { Text("Geteilte Links") }, onClick = { open = false; vm.openLinks() })
         DropdownMenuItem(text = { Text("Gerät hinzufügen") }, onClick = { open = false; vm.openAddDevice() })
         DropdownMenuItem(text = { Text("Anmeldung bei Organisationen") }, onClick = { open = false; vm.openIdp() })

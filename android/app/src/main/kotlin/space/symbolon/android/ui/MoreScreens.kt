@@ -350,6 +350,9 @@ private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
                 "accept" -> Button(onClick = { vm.review(a.id) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "„$title“ prüfen und bestätigen" },
                 ) { Text("Prüfen und bestätigen …") }
+                "end", "veto" -> Button(onClick = { vm.askDecide(a.id) }, enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = "$title: ${Texts.decide(a)}" },
+                ) { Text(Texts.decide(a)) }
                 else -> Small("Verschwindet, sobald die Ursache behoben ist.")
             }
         }

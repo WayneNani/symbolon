@@ -115,9 +115,9 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             securityAttention = o.securityAttention.toInt(),
             vaults = (0 until vs.len().toInt()).map { i ->
                 val v = vs.get(i.toLong())
-                Vault(v.id, v.name, v.section, v.writable)
+                Vault(v.id, v.name, v.section, v.writable, v.ownerAccepted)
             },
-            alerts = o.alerts.toInt(), alarm = o.alarm,
+            alerts = o.alerts.toInt(), alarm = o.alarm, waiting = o.waiting.toInt(), moreWaiting = o.moreWaiting,
         )
     }
 
@@ -155,6 +155,32 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     }
 
     override fun setWitnesses(kids: String, threshold: Int) = call { app.setWitnesses(kids, threshold.toLong()) }
+
+    override fun waitingVaults(after: String): WaitingPage = call {
+        val l = app.waitingVaults(after)
+        WaitingPage(
+            vaults = (0 until l.len().toInt()).map { i ->
+                val v = l.get(i.toLong())
+                WaitingVault(
+                    id = v.id, kind = v.kind, ownerId = v.ownerID, ownerName = v.ownerName,
+                    safetyNumber = v.safetyNumber, role = v.role, inUse = v.inUse, name = v.name, problem = v.problem,
+                )
+            },
+            next = l.next,
+        )
+    }
+
+    override fun acceptVaultOwner(vaultId: String, name: String) = call { app.acceptVaultOwner(vaultId, name) }
+
+    override fun declineVault(vaultId: String) = call { app.declineVault(vaultId) }
+
+    override fun startNewState() = call { app.startNewState() }
+
+    override fun startConfirmation(): String = call { app.startConfirmation() }
+
+    override fun awaitConfirmation() = call { app.awaitConfirmation() }
+
+    override fun cancelConfirmation() = call { app.cancelConfirmation() }
 
     override fun generatePassword(): String = call { app.generatePassword() }
 

@@ -32,6 +32,7 @@ import space.symbolon.android.core.TotpCode
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.TrashedItem
 import space.symbolon.android.core.VaultBackend
+import space.symbolon.android.core.WaitingVault
 import space.symbolon.android.push.DistributorApp
 import space.symbolon.android.push.PushController
 import space.symbolon.android.push.PushStatus
@@ -75,6 +76,13 @@ sealed interface Screen {
     /** The approval of the open agent requests, one at a time (spec/23 AG-10). */
     data object Agents : Screen
 
+    /** Vaults whose owner the user did not accept (spec/05 SH-11), and the acceptance of the owner of one. */
+    data object Waiting : Screen
+    data class AcceptOwner(val vaultId: String) : Screen
+
+    /** This unconfirmed device shows the code to type on another device (spec/05 §3.1). */
+    data object ConfirmDevice : Screen
+
     /** Screens that show vault data: only while the core is unlocked. */
     val unlocked: Boolean
         get() = this !is Loading && this !is Setup && this !is Pairing && this !is Locked
@@ -86,6 +94,13 @@ sealed interface Confirm {
     data class RestoreVersion(val itemId: String, val rev: Long) : Confirm
     data class RemoveAttachment(val itemId: String, val attachmentId: String, val name: String) : Confirm
     data class RevokeLink(val id: String) : Confirm
+
+    /** A decision of the notification area that changes something at the server: "end" or "veto". */
+    data class Decide(val alert: Alert) : Confirm
+    data class DeclineVault(val vaultId: String, val name: String) : Confirm
+
+    /** Giving up the missing client state of the locked device (spec/07 CS-23). */
+    data object NewState : Confirm
 }
 
 /** The choices of the share-link dialog (as the desktop dialog: every field, the URLs, a week, one view). */
@@ -147,6 +162,17 @@ data class UiState(
     val agentShown: AgentRequest? = null,
     /** "Freigeben" works only a moment after the request shown appeared, so a tap meant elsewhere never approves. */
     val agentArmed: Boolean = false,
+    /** The vaults that wait as far as they are loaded, and where the next page starts ("" at the end). */
+    val waiting: List<WaitingVault> = emptyList(),
+    val waitingNext: String = "",
+    /** Why the acceptance was refused, on its screen. */
+    val acceptProblem: String? = null,
+    /** The unlock found no client state: the lock screen offers to start anew (spec/07 CS-23). */
+    val stateMissing: Boolean = false,
+    /** The user gave the missing state up; the next unlock starts anew. */
+    val newState: Boolean = false,
+    /** The confirmation code of this device while it waits for the other one. */
+    val confirmCode: String? = null,
 ) {
     override fun toString(): String = "UiState($screen, busy=$busy)"
 }
@@ -270,8 +296,15 @@ class AppViewModel(
     }
 
     fun unlock() = launch {
-        call { backend.unlock() } ?: return@launch
-        _state.update { it.copy(screen = Screen.Vault, message = null) }
+        try {
+            withContext(io) { backend.unlock() }
+        } catch (e: BackendException) {
+            _state.update {
+                it.copy(message = messageOf(e.code), stateMissing = e.code == ErrorCode.STATE_MISSING)
+            }
+            return@launch
+        }
+        _state.update { it.copy(screen = Screen.Vault, message = null, stateMissing = false, newState = false) }
         refreshList()
         unlocked()
     }
@@ -346,6 +379,12 @@ class AppViewModel(
                 toVault()
             }
             Screen.Scan -> _state.update { it.copy(screen = Screen.AddDevice) }
+            Screen.Waiting -> toVault()
+            is Screen.AcceptOwner -> _state.update { it.copy(screen = Screen.Waiting, acceptProblem = null) }
+            Screen.ConfirmDevice -> {
+                cancelConfirmation()
+                toVault()
+            }
             else -> Unit
         }
     }
@@ -356,7 +395,7 @@ class AppViewModel(
                 history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), trash = emptyList(),
                 report = null, settings = null, alerts = emptyList(), transparency = null, confirm = null,
                 share = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
-                agentArmed = false)
+                agentArmed = false, waiting = emptyList(), waitingNext = "", acceptProblem = null)
         }
         launch {
             refreshList()
@@ -505,7 +544,119 @@ class AppViewModel(
                 _state.update { it.copy(message = "Link widerrufen.") }
                 reloadLinks()
             }
+            is Confirm.Decide -> {
+                val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
+                if (done) _state.update { it.copy(message = Texts.decided(c.alert)) }
+                // Also after a failure: a veto the server refused has removed the emergency access all the same.
+                reloadAlerts()
+            }
+            is Confirm.DeclineVault -> {
+                call { backend.declineVault(c.vaultId) } ?: return@launch
+                _state.update { it.copy(message = "Der Tresor wird nicht mehr benutzt.") }
+                reloadWaiting()
+            }
+            Confirm.NewState -> {
+                call { backend.startNewState() } ?: return@launch
+                _state.update { it.copy(stateMissing = false, newState = true, message = null) }
+            }
         }
+    }
+
+    // A missing client state and the confirmation of this device (spec/07 CS-23, spec/05 §3.1; OI-326).
+
+    /** Asks before the missing client state is given up; only after an unlock found none. */
+    fun askNewState() {
+        if (_state.value.stateMissing) _state.update { it.copy(confirm = Confirm.NewState) }
+    }
+
+    /** Shows this device's confirmation code and waits for the other device. */
+    fun confirmDevice() = launch {
+        val code = call { backend.startConfirmation() } ?: return@launch
+        totpJob?.cancel()
+        _state.update {
+            it.copy(screen = Screen.ConfirmDevice, confirmCode = code, item = null, revealed = emptyMap(), totp = null)
+        }
+        val done = try {
+            withContext(io) { backend.awaitConfirmation() }
+            true
+        } catch (e: BackendException) {
+            // Leaving the screen cancels; only an end without the user's doing needs a message.
+            if (_state.value.screen == Screen.ConfirmDevice) _state.update { it.copy(message = messageOf(e.code)) }
+            false
+        }
+        val here = _state.value.screen == Screen.ConfirmDevice
+        _state.update {
+            it.copy(confirmCode = null, message = if (done) "Dieses Gerät ist bestätigt." else it.message)
+        }
+        if (here) toVault()
+    }
+
+    private fun cancelConfirmation() {
+        if (_state.value.confirmCode == null) return
+        _state.update { it.copy(confirmCode = null) }
+        launch { call { backend.cancelConfirmation() } }
+    }
+
+    // Vaults whose owner the user did not accept (spec/05 SH-11, OI-327).
+
+    fun openWaiting() = launch {
+        val p = call { backend.waitingVaults("") } ?: return@launch
+        totpJob?.cancel()
+        _state.update {
+            it.copy(screen = Screen.Waiting, waiting = p.vaults, waitingNext = p.next, item = null,
+                revealed = emptyMap(), totp = null)
+        }
+    }
+
+    private suspend fun reloadWaiting() {
+        val p = call { backend.waitingVaults("") } ?: return
+        _state.update { it.copy(waiting = p.vaults, waitingNext = p.next) }
+        refreshOverview()
+    }
+
+    fun moreWaiting() = launch {
+        val next = _state.value.waitingNext
+        if (next.isEmpty()) return@launch
+        val p = call { backend.waitingVaults(next) } ?: return@launch
+        _state.update { s ->
+            val known = s.waiting.map { it.id }.toSet()
+            s.copy(waiting = s.waiting + p.vaults.filter { it.id !in known }, waitingNext = p.next)
+        }
+    }
+
+    /** Opens the acceptance of the owner of a listed vault: safety number and name. */
+    fun askAcceptOwner(vaultId: String) {
+        if (_state.value.waiting.none { it.id == vaultId && it.kind == "account" }) return
+        _state.update { it.copy(screen = Screen.AcceptOwner(vaultId), acceptProblem = null) }
+    }
+
+    /** Accepts the owner on screen under [name]; another key than the one shown is refused by the core. */
+    fun acceptOwner(name: String) = launch {
+        val s = _state.value.screen as? Screen.AcceptOwner ?: return@launch
+        _state.update { it.copy(acceptProblem = null) }
+        try {
+            withContext(io) { backend.acceptVaultOwner(s.vaultId, name.trim()) }
+        } catch (e: BackendException) {
+            _state.update {
+                it.copy(acceptProblem = when (e.code) {
+                    ErrorCode.INVALID -> Texts.OWNER_NAME_INVALID
+                    ErrorCode.INTEGRITY -> Texts.OWNER_CHANGED
+                    else -> messageOf(e.code)
+                })
+            }
+            if (e.code != ErrorCode.INVALID) reloadWaiting() // the screen then shows the number of the key served now
+            return@launch
+        }
+        _state.update {
+            it.copy(screen = Screen.Waiting, message = "Angenommen: Die Tresore dieses Kontos sind jetzt da.")
+        }
+        reloadWaiting()
+    }
+
+    /** Asks before a vault in use is given up; one that only waits needs no decision. */
+    fun askDeclineVault(vaultId: String) {
+        val v = _state.value.waiting.firstOrNull { it.id == vaultId && it.inUse } ?: return
+        _state.update { it.copy(confirm = Confirm.DeclineVault(v.id, v.name)) }
     }
 
     // History.
@@ -574,6 +725,13 @@ class AppViewModel(
         call { backend.resolveAlert(id, "acknowledge") } ?: return@launch
         _state.update { it.copy(message = "Zur Kenntnis genommen.") }
         reloadAlerts()
+    }
+
+    /** Asks before a sign-in is ended or an emergency request vetoed. */
+    fun askDecide(id: String) {
+        val a = _state.value.alerts.firstOrNull { it.id == id } ?: return
+        if (a.decision != "end" && a.decision != "veto") return
+        _state.update { it.copy(confirm = Confirm.Decide(a)) }
     }
 
     /** Opens the acceptance of an alarm: the evidence is loaded (a scan) before anything can be confirmed. */
@@ -1066,6 +1224,15 @@ class AppViewModel(
             ErrorCode.NO_PAIRING_WINDOW ->
                 "Kein Gerät deines Kontos erwartet gerade eine Kopplung. Öffne zuerst auf einem Gerät, das schon zu " +
                     "deinem Konto gehört, „Gerät hinzufügen“ und starte die Kopplung hier danach innerhalb von 10 Minuten."
+            ErrorCode.STATE_MISSING ->
+                "Der lokale Zustand dieses Geräts fehlt. Es wurde nichts geändert. In der App Symbolon kannst du neu " +
+                    "beginnen."
+            ErrorCode.STATE_CHANGED ->
+                "Die Daten dieses Geräts wurden inzwischen geändert. Es wurde nichts gespeichert; bitte noch einmal " +
+                    "versuchen."
+            ErrorCode.STORAGE_FULL ->
+                "Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber " +
+                    "des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb."
             ErrorCode.UNKNOWN -> "Unbekannter Fehler."
         }
     }

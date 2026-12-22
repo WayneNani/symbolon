@@ -995,9 +995,15 @@ symbolon-admin account enable alice                                     # wieder
   sonst nichts.
 - **Entsperren** hebt nur die Sperre auf. Beendete Sitzungen bleiben beendet; die Geräte melden sich neu an.
 - **Was bleibt:** Daten, Logs, Tresore und Mitgliedschaften bleiben unverändert; geteilte Tresore sehen das Konto
-  weiter als Mitglied. Freigabe- und Anfrage-Links des Kontos bleiben bis zu ihrem Ablauf abrufbar (sie brauchen
-  keine Sitzung); wer das nicht will, löscht das Konto. Die Sperre ist reine Zugangskontrolle des Servers, kein Schutz der Daten
-  gegenüber dem Betreiber (die Clients prüfen alles selbst, spec 02 §13).
+  weiter als Mitglied. Die Sperre ist reine Zugangskontrolle des Servers, kein Schutz der Daten gegenüber dem
+  Betreiber (die Clients prüfen alles selbst, spec 02 §13).
+- **Freigabe- und Anfrage-Links** des Kontos ruhen, solange es gesperrt ist (Migration 00034, spec 08 SL-20,
+  18 RL-21): Öffnen, Einreichen und Code-Anforderung antworten wie bei einem unbekannten Link („abgelaufen,
+  verbraucht oder widerrufen“) und zählen nichts; wartende Code-Mails gehen nicht hinaus. Gelöscht wird nichts: Nach
+  dem Entsperren funktionieren die Links wieder, aber nur bis zu ihrem ursprünglichen Ablauf, denn die Laufzeit läuft
+  während der Sperre weiter. **Restrisiko:** Wer einen Link schon vor der Sperre geöffnet hat, behält den Inhalt;
+  betroffene Zugangsdaten also trotzdem ändern. Eine Code-Mail, die der Mailer schon übernommen hat, kommt noch an,
+  ihr Code öffnet aber nichts. Sollen die Links endgültig weg, das Konto löschen.
 - **Gelöschte Konten** kommen nie zurück: Ihr Handle ist ersetzt, und auch per `--id` antwortet der Befehl „nicht
   gefunden“.
 - **Protokoll:** Jede Sperre und Entsperrung steht im `audit_log` (Tabelle `accounts`, Operation `DISABLE` bzw.

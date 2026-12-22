@@ -174,7 +174,10 @@ frontier of that tree, and per tag the logged entry hashes in order and the inde
   head's size. Each leaf decodes strictly (≤ 128 bytes, `v = 1`) and extends the frontier; the root over the extended
   frontier must equal the head's root. A head smaller than the view is a **rollback**, the same size with another root
   or leaves that do not produce the root are a **split**: both are alarms (TL-7). A view is bounded to 131 072 leaves
-  (`ErrTooLarge` beyond: an instance of that size needs an index, OI-202).
+  and 65 536 accounts (`ErrTooLarge` beyond: an instance of that size needs an index, OI-202), and to the room the
+  client state has (07 CS-22). A tree beyond a bound stops only the scan: the view stays as it was, the client reports
+  it, and vaults, gossip and everything else go on; the key gate (TL-8) stays closed for logs it cannot check. Leaves
+  that do not produce the root are a split also then.
 - TL-3a (sequence per account): a leaf whose `seq` is the next position of its tag extends the tag's entries. Any
   other `seq` (a position the tag holds already, or a gap) is a **conflict**: the leaf index, tag and seq are kept as
   evidence (at most 64). A conflict at a position the tag holds replaces the hash of that position and keeps the
@@ -323,6 +326,7 @@ After the scan the client compares the view with the account logs it validated:
 | co-signature time after the verifier's clock (TL-15) | ≤ 600 s |
 | conflicts kept as evidence | 64 |
 | leaves in a client view | 131 072 |
+| account tags in a client view | 65 536 |
 
 Labels (01 §13): `tlog-leaf` (prefix of `leaf_input`), `tlog-account` (tag), `tlog-cosign` (Sign; retired at the switch
 of §9). The formats and limits after the switch are in §9.9.

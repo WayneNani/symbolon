@@ -30,6 +30,10 @@ const (
 const (
 	// ErrState: a persisted client state does not open, decode or match this client (holder, account, server).
 	ErrState Error = "sync: invalid client state"
+	// ErrStateTooLarge: the change would make the client state larger than this client can read again (07 CS-22).
+	// Nothing was written; the state stays as it was and usable. For a vault: its accepted items do not fit beside
+	// those of the other vaults of this device.
+	ErrStateTooLarge Error = "sync: this device's local state would become too large"
 	// ErrMalformed: a record received from the server (head record, gossip record, rendezvous message, handover)
 	// does not decode strictly or exceeds its size limit.
 	ErrMalformed Error = "sync: malformed record"

@@ -1,0 +1,8 @@
+package sync
+
+// LimitState lowers the size bounds of the client state (CS-22) for a test and returns a function that restores them.
+func LimitState(limit, reserve int) (restore func()) {
+	l, r := stateLimit, stateReserve
+	stateLimit, stateReserve = limit, reserve
+	return func() { stateLimit, stateReserve = l, r }
+}

@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -167,13 +168,43 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 	if err != nil {
 		return nil, classify(err)
 	}
+	if err := e.keepHead(w, id, &st); err != nil {
+		return nil, err
+	}
 	*v.state = st
 	revs = append(revs, r...)
 	v.blobs = acceptedBlobs(v.state.Triples(), blobs)
-	if snap, ok := v.state.Snapshot(); ok {
-		w.Heads = upsert(w.Heads, headState(snap), headKey)
-	}
 	return revs, nil
+}
+
+// personalVault returns the id of the own personal vault.
+func (e *Engine) personalVault() ID {
+	pv, _ := e.cfg.Account.Log().PersonalVault()
+	return pv
+}
+
+// keepHead records the accepted state of a vault with a head that the state does not hold yet; also one accepted by an
+// earlier operation that failed later on and so did not persist it (CS-10). A vault other than the personal one whose
+// items leave no room in the client state is ErrStateTooLarge and keeps its former record, so that it fails alone
+// (CS-22).
+func (e *Engine) keepHead(w *ClientState, id ID, st *items.VaultState) error {
+	snap, ok := st.Snapshot()
+	if !ok {
+		return nil
+	}
+	if cur, _ := lookup(w.Heads, id[:], headKey); cur.Hash == Hash(snap.Head.Hash()) {
+		return nil
+	}
+	before := w.Heads
+	w.Heads = upsert(slices.Clone(before), headState(snap), headKey)
+	if id == e.personalVault() {
+		return nil // save decides
+	}
+	if err := room(w); err != nil {
+		w.Heads = before
+		return err
+	}
+	return nil
 }
 
 // servedChain fetches the head records after the last accepted head of a vault, as steps, with the blobs of the

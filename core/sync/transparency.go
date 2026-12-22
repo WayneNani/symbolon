@@ -549,7 +549,15 @@ func (e *Engine) scan(ctx context.Context, w *ClientState) (tlog.Served, error) 
 	if err != nil {
 		return tlog.Served{}, err
 	}
+	if v.Size == t.View.Size {
+		return head, nil // nothing new
+	}
+	before := t.View
 	t.View = v
+	if room(w) != nil { // CS-22: the scan stops, everything else goes on with the view as it was
+		t.View = before
+		return tlog.Served{}, tlog.ErrTooLarge
+	}
 	return head, nil
 }
 
@@ -939,7 +947,11 @@ func (e *Engine) compareGossipTree(ctx context.Context, w *ClientState, h *TreeR
 		return nil
 	}
 	if h.Size > w.Tlog.View.Size {
-		if err := e.syncTree(ctx, w); err != nil {
+		err := e.syncTree(ctx, w)
+		if errors.Is(err, tlog.ErrTooLarge) {
+			return nil // this device cannot follow the tree so far; its own scan reports it (TL-3)
+		}
+		if err != nil {
 			return err
 		}
 	}

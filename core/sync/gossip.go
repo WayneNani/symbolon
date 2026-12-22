@@ -286,7 +286,11 @@ func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) 
 		if err != nil {
 			return err
 		}
-		if _, err := e.syncVault(ctx, w, target.Vault); err != nil {
+		_, err = e.syncVault(ctx, w, target.Vault)
+		if errors.Is(err, ErrStateTooLarge) {
+			return nil // no room for the vault on this device (CS-22); its own sync reports it
+		}
+		if err != nil {
 			return err
 		}
 	}

@@ -113,9 +113,19 @@ func (e *Engine) stage(fs []Followup) error {
 	return nil
 }
 
-// save seals and stores a state.
+// save seals and stores a state. If it does not fit (CS-22), the copies of the org, vault and pinned account logs are
+// left out of st, then the copy of the own account log: they are evidence for a fork (CS-13, CS-16), not needed to
+// detect one. A state that is still too large is ErrStateTooLarge, and the stored one stays.
 func (e *Engine) save(st *ClientState) error {
 	b, err := SealState(e.cfg.StateKey, st)
+	if errors.Is(err, ErrStateTooLarge) {
+		st.Copies = nil
+		b, err = SealState(e.cfg.StateKey, st)
+	}
+	if errors.Is(err, ErrStateTooLarge) {
+		st.AccountLog = nil
+		b, err = SealState(e.cfg.StateKey, st)
+	}
 	if err != nil {
 		return err
 	}

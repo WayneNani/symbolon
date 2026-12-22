@@ -178,8 +178,9 @@ Stored by the platform module beside the state file, never in it:
 - CS-16 (copies of org, vault and pinned account logs, OI-16, OI-189): the state carries, per org and vault log with
   a mark and per pinned account (02 PN-1; its mark is the pin's `seen`), the last validated entries up to the mark
   (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of
-  encoded entries together (when the total would exceed it, every copy keeps the same, largest number of last
-  entries that fits). A copy is written in the same state write as its mark, wherever a sync sets the mark (for a
+  encoded entries together (when the total would exceed it, the largest copy loses its oldest entry until the rest
+  fits, so that a log with large entries shortens its own copy and not those of the other logs). A copy is written in
+  the same state write as its mark, wherever a sync sets the mark (for a
   pinned account: wherever its log is validated and `seen` moves, `fetchPeer`, AcceptKeyChange, a moved pin); a mark
   raised without entries (handover HO-1 and HO-2, gossip XC-2) removes the copy of that log until the next sync. On
   load every copy decodes, belongs to a log with a mark (an account's: a pin), has consecutive seqs whose entries chain (`prev` = hash of the
@@ -638,6 +639,21 @@ OfflineCopy = { v: 1,
     A thief who can satisfy the key store's user presence (KS-2, KA-5) reads the offline copy without the server,
     so the server-side revocation of a removed device (05 RV-5) no longer protects what that device had synced;
     the removal plan's advice to change the secrets a lost device could read covers this (05 §6).
+
+- CS-22 (size, OI-310): a state is only written if this client can read it again: its content decodes within the limits
+  of 01 EN (16 MiB, lists of at most 65 536 elements) and the stored file is at most `MaxStateFile` = 16 MiB
+  (`SealState`, checked on the encoding before the file is replaced). A state that does not fit loses the copies of
+  CS-16, then the copy of CS-13; they are evidence for the resolution of a fork, not needed to detect one, and the next
+  syncs write them again when there is room. If it still does not fit, the operation fails (`sync.ErrStateTooLarge`)
+  and the stored state stays as it was.
+  - So that one large object does not stop the rest, the transparency view (20 TL-3) and the accepted items of every
+    vault other than the personal one must leave `StateReserve` = 2 MiB free, not counting the copies. A tree that does
+    not fit stops only the scan (`tlog.ErrTooLarge`), a vault that does not fit only its own sync: its log and mark
+    advance, its head is not accepted, the clients report it and go on. The gossip comparison and the handover skip
+    the head of such a vault and a tree head beyond such a view (§5, §7).
+  - Which vaults fit depends on the order in which they were first synced. An item takes about 55 bytes and 16 more per
+    revision ever seen, so a state holds about 100 000 items with five revisions each; a client that needs more needs
+    another storage of the head states (OI-310).
 
 ## 3. Protection
 

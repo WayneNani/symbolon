@@ -19,8 +19,18 @@ const (
 	labelStateKey = "state-key"
 	// StateFile is the file name of the client state (07 §3 CS-2).
 	StateFile = "state"
-	// MaxStateFile bounds a stored state file before it is decoded.
+	// MaxStateFile bounds a stored state file before it is decoded, and before it is written (CS-22).
 	MaxStateFile = cbor.MaxInput
+	// StateReserve is the part of MaxStateFile that the transparency view and the accepted items of vaults other than
+	// the personal one leave free (CS-22), so that a large tree or a large shared vault cannot keep this device from
+	// recording marks, pins and the personal vault.
+	StateReserve = 2 << 20
+)
+
+// stateLimit is MaxStateFile and stateReserve StateReserve; tests lower them to reach the bounds without megabytes.
+var (
+	stateLimit   = MaxStateFile
+	stateReserve = StateReserve
 )
 
 // Store persists the encrypted files of one holder (07 §3). Save replaces a file atomically (CS-4). Load of a
@@ -147,14 +157,34 @@ type stateAD struct {
 	Counter uint64 `cbor:"counter"`
 }
 
-// SealState encrypts a client state under the state key (CS-2) for StateFile, bound to holder and counter.
+// SealState encrypts a client state under the state key (CS-2) for StateFile, bound to holder and counter. A state
+// that OpenState would refuse for its size or the length of a list is ErrStateTooLarge (CS-22).
 func SealState(key crypto.Secret, s *ClientState) ([]byte, error) {
+	pt := s.Encode()
+	if cbor.Fits(pt) != nil {
+		return nil, ErrStateTooLarge
+	}
 	ad := must(cbor.Marshal(stateAD{Holder: s.Holder, File: StateFile, Counter: s.Counter}))
-	ct, err := crypto.CAEADSeal(key, labelState, ad, s.Encode())
+	ct, err := crypto.CAEADSeal(key, labelState, ad, pt)
 	if err != nil {
 		return nil, errors.Join(ErrInvalid, err)
 	}
-	return must(cbor.Marshal(sealedFile{V: stateVersion, Counter: s.Counter, Sealed: ct})), nil
+	b := must(cbor.Marshal(sealedFile{V: stateVersion, Counter: s.Counter, Sealed: ct}))
+	if len(b) > stateLimit {
+		return nil, ErrStateTooLarge
+	}
+	return b, nil
+}
+
+// room reports whether a state has room for what it holds now and stateReserve more (CS-22): ErrStateTooLarge
+// otherwise. The copies of logs do not count, since save drops them when they do not fit.
+func room(w *ClientState) error {
+	c := *w
+	c.Copies, c.AccountLog = nil, nil
+	if len(c.Encode()) > stateLimit-stateReserve {
+		return ErrStateTooLarge
+	}
+	return nil
 }
 
 // OpenState decrypts and decodes a stored state file of holder: the file decodes strictly, the CAEAD opens with

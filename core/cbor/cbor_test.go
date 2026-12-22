@@ -272,3 +272,28 @@ func TestStrictAtEveryDepth(t *testing.T) {
 		t.Fatal("any round trip")
 	}
 }
+
+// TestFits: what Unmarshal refuses for its size or the length of a list is refused before it is written.
+func TestFits(t *testing.T) {
+	enc := func(v any) []byte {
+		b, err := Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	for name, c := range map[string]struct {
+		b  []byte
+		ok bool
+	}{
+		"longest list":    {enc(make([]uint64, 65536)), true},
+		"list too long":   {enc(make([]uint64, 65537)), false},
+		"largest input":   {enc(make([]byte, MaxInput-5)), true},
+		"input too large": {enc(make([]byte, MaxInput-4)), false},
+	} {
+		err := Fits(c.b)
+		if c.ok && err != nil || !c.ok && !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

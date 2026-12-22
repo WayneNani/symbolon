@@ -71,6 +71,19 @@ func Marshal(v any) ([]byte, error) {
 	return b, nil
 }
 
+// Fits reports whether Unmarshal can decode b, an encoding written by Marshal, as far as its size and the length of its
+// lists go: ErrTooLarge otherwise. It allocates nothing, so that a writer can check a large document before it replaces
+// a stored one.
+func Fits(b []byte) error {
+	if len(b) > MaxInput {
+		return ErrTooLarge
+	}
+	if decMode.Wellformed(b) != nil { // Marshal writes well-formed items: only a limit of init can refuse them
+		return ErrTooLarge
+	}
+	return nil
+}
+
 // Unmarshal strictly decodes data into v and verifies that data is the canonical encoding of the decoded value.
 // v must be a non-nil pointer. On error, v may be partially written and must not be used.
 //

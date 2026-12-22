@@ -2,6 +2,14 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-22 (Links gesperrter Konten, OI-307)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Links eines gesperrten Kontos | **Ruhen während der Sperre** (spec/08 SL-20, spec/18 RL-21): Öffnen, Einreichen und Code-Anforderung antworten wie bei einem unbekannten Link und zählen nichts, wartende Code-Mails bleiben liegen. Nicht gelöscht: Nach `account enable` gelten sie bis zu ihrem ursprünglichen Ablauf weiter | Eine Sperre bei Missbrauch oder Diebstahl soll auch die Wege ohne Sitzung schließen; bisher half nur das Löschen des Kontos. Eine Sperre ist umkehrbar, Löschen der Links wäre es nicht. Die gleiche Antwort verrät die Sperre nicht | 7.8, 7.9 |
+| Ort der Prüfung | In den beiden gemeinsamen Zugriffsprüfungen der Datenbank (`app.share_access`, `app.request_access`) und in `app.claim_mail` (Migration 00034); das Sperren wartet auf laufende Abrufe | Eine Stelle je Linkart statt fünf Funktionen; ein späterer öffentlicher Aufruf über dieselbe Prüfung ist mit abgedeckt. Ist `account disable` zurück, liefert kein früher begonnener Abruf mehr etwas aus | 7.8 |
+| Restrisiko | **Bleibt:** Wer den Inhalt schon abgerufen hat, behält ihn; eine vom Mailer schon übernommene Code-Mail wird noch verschickt, ihr Code öffnet nichts | Beides liegt außerhalb der Kontrolle des Servers | 7.8 |
+
 ## 2026-12-22 (Maschinenfenster, OI-301)
 
 | Thema | Entscheidung | Begründung | Konzept |

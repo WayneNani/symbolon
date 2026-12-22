@@ -124,7 +124,7 @@ blob    = CAEAD-GCM.Seal(K, "share", meta, CBOR(content))           # 01 §4: g(
 - SL-9: content decoding is strict (canonical CBOR, exactly the keys above, `v = 1`, limits above, NFC, `pad` all
   zeros); unknown keys are rejected (no silent extension).
 
-## 5. Server (SL-10 … SL-16)
+## 5. Server (SL-10 … SL-16, SL-20)
 
 Connect service `symbolon.v1.ShareLinkService` (api/symbolon/v1/sharelink.proto), table `app.share_links` with RLS
 and FORCE (migration 00007).
@@ -145,14 +145,15 @@ and FORCE (migration 00007).
   At most 256 active shares per account. The server stores id, owner, meta, blob, verifier, `expires`, `max_views`;
   it never receives `K_link`, `K`, `A` or the password.
 - SL-11 (open, atomic view counting): in one transaction the row is locked (`select … for update`); a share that does
-  not exist, is revoked, used up, locked or expired is "not found" (one error for all, the page says "expired, used
-  up or revoked"); otherwise `H(LABEL("share-access") ‖ access)` is compared with the stored verifier; the
-  database compares SHA-256 of both values, so the timing of the comparison reveals nothing usable about the
-  verifier (a prefix match of the outer hashes says nothing about `V`). For a share with email the code is checked
-  next (18 MC-6: no current code or a wrong one is "unauthenticated", a wrong one counts towards the lock after 5
-  wrong codes, MC-8; the right one is used, MC-7). On success the view is counted (time appended, no IP address)
-  and, **in the same transaction**, if it was the last view, blob, verifier and `E` are deleted (set to null) before the response leaves the database. Two concurrent
-  opens of a one-view link therefore return the ciphertext once.
+  not exist, is revoked, used up, locked or expired, or whose owner is disabled (SL-20), is "not found" (one error for
+  all, the page says "expired, used up or revoked"); otherwise `H(LABEL("share-access") ‖ access)` is compared with
+  the stored verifier; the database compares SHA-256 of both values, so the timing of the comparison reveals nothing
+  usable about the verifier (a prefix match of the outer hashes says nothing about `V`). For a share with email the
+  code is checked next (18 MC-6: no current code or a wrong one is "unauthenticated", a wrong one counts towards the
+  lock after 5 wrong codes, MC-8; the right one is used, MC-7). On success the view is counted (time appended, no IP
+  address) and, **in the same transaction**, if it was the last view, blob, verifier and `E` are deleted (set to null)
+  before the response leaves the database. Two concurrent opens of a one-view link therefore return the ciphertext
+  once.
 - SL-12 (failed attempts): a wrong `access` increments the share's failed-attempt counter and returns "permission
   denied" ("wrong password"). At 10 failures the share is **locked**: blob and verifier are deleted. With a password,
   someone holding only the link therefore gets at most 10 online guesses; without a password a wrong `access` means a
@@ -163,6 +164,14 @@ and FORCE (migration 00007).
   owner's list shows recent history only.
 - SL-14 (revocation): the owner's `RevokeShareLink` deletes blob and verifier at once and marks the share revoked.
   An honest server never serves it again; a malicious server could keep a copy (§1).
+- SL-20 (disabled account): while the owner's account is disabled by the operator (05 SV-5), every public call on its
+  shares (`OpenShareLink`, `SendShareLinkCode`) answers "not found", exactly as for an unknown share and before the
+  access secret is compared: nothing is released, and no view, failed attempt, wrong code or code request is counted.
+  Code mails that already wait are not handed to the mailer (18 MC-10). Nothing is deleted: when the account is
+  enabled, its shares work again with their counters unchanged, until their original `expires`, which keeps running.
+  Once the disable has returned, no open that began before it is still in progress (the disable waits for the locked
+  rows). Residual: whoever opened the share before keeps the content, and a code mail the mailer had already claimed
+  is still sent (its code opens nothing while the account is disabled). Server-enforced only, as SL-3.
 - SL-15 (rate limits): `OpenShareLink` (and `SendShareLinkCode`) is limited per client address (an IPv6 address counts with its /64; 10 at once, then one per 6 s) in addition to
   the general public limit; the per-share counter of SL-12 is the bound that matters for password guessing.
 - SL-16 (logging and audit): the server never logs share ids, access values, verifiers, meta or blobs; application
@@ -246,7 +255,8 @@ SL-1 page without third-party code, reproducible, published hash (§7) · SL-2 p
 from the server (§3) · SL-3 properties and limits (§1) · SL-4 email confirmation (18 §10, MC-1…MC-16) · SL-5 link format
 (§2) · SL-6 password normalisation · SL-7 key schedule (§3) · SL-8 recipient checks · SL-9 strict content (§4) ·
 SL-10 create · SL-11 atomic open · SL-12 failed attempts · SL-13 expiry · SL-14 revocation · SL-15 rate limits ·
-SL-16 logging (§5) · SL-17 click to open · SL-18 headers · SL-19 rendering (§6).
+SL-16 logging (§5) · SL-17 click to open · SL-18 headers · SL-19 rendering (§6) ·
+SL-20 disabled account (§5).
 
 ## 10. Formal model M6
 

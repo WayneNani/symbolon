@@ -221,12 +221,22 @@ func (v vaultServer) PutItemBlob(ctx context.Context, req *connect.Request[symbo
 	vault := id16(m.GetVaultId())
 	id, err := v.vaultAccess(ctx, vault)
 	if err == nil {
-		err = v.st.PutItemBlob(ctx, id, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: id16(m.GetItemId()), Rev: int64Of(m.GetRev())}, Blob: m.GetBlob()})
+		err = v.st.PutItemBlob(ctx, id, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: id16(m.GetItemId()), Rev: int64Of(m.GetRev())}, Blob: m.GetBlob()}, v.items)
 	}
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
 	return connect.NewResponse(&symbolonv1.PutItemBlobResponse{}), nil
+}
+
+// quotaFull is ResourceExhausted with the detail StorageQuotaExceeded (spec/04 IQ-1), which tells a full quota from a
+// rate limit.
+func quotaFull(text string, account bool) error {
+	ce := connect.NewError(connect.CodeResourceExhausted, errors.New(text))
+	if d, err := connect.NewErrorDetail(&symbolonv1.StorageQuotaExceeded{Account: account}); err == nil {
+		ce.AddDetail(d)
+	}
+	return ce
 }
 
 func (v vaultServer) GetItemBlobs(ctx context.Context, req *connect.Request[symbolonv1.GetItemBlobsRequest]) (*connect.Response[symbolonv1.GetItemBlobsResponse], error) {

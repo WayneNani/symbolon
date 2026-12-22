@@ -182,7 +182,7 @@ func TestPushTriggers(t *testing.T) {
 	w.exec(`insert into app.access_requests (vault_id, id, requester_id, payload, expires_at)
 	        values ($1, gen_random_uuid(), $2, 'r', now() + interval '1 day')`, v, carol.id)
 	w.wantPending("access request: the vault's admins", aPhone, aLaptop)
-	is(t, "blob", w.st.PutItemBlob(w.ctx, phone, v, store.ItemBlob{ItemRef: store.ItemRef{Item: rid()}, Blob: []byte("b")}), nil)
+	is(t, "blob", w.st.PutItemBlob(w.ctx, phone, v, store.ItemBlob{ItemRef: store.ItemRef{Item: rid()}, Blob: []byte("b")}, itemQuota), nil)
 	w.wantPending("item blob (NT-2)")
 
 	// Envelopes: the recipient account.

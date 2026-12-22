@@ -210,7 +210,7 @@ func TestHealthzWithoutDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Close()
-	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h := routes(st, nil, "https://vault.example.org", nil, nil, store.Quota{}, store.Quota{}, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if w.Code != http.StatusServiceUnavailable {
@@ -331,12 +331,24 @@ func TestHealthcheck(t *testing.T) {
 	}
 }
 
-// TestAttachmentQuotaConfig: unset quotas are the defaults; anything but a non-negative byte count is refused (AT-8).
-func TestAttachmentQuotaConfig(t *testing.T) {
+// TestQuotaConfig: unset quotas are the defaults; anything but a non-negative byte count is refused (AT-8, IQ-1).
+func TestQuotaConfig(t *testing.T) {
+	t.Run("attachments", func(t *testing.T) {
+		quotaConfig(t, "SYMBOLON_ATTACHMENT", store.Quota{Vault: store.DefaultVaultQuota, Account: store.DefaultAccountQuota},
+			func(c config) store.Quota { return c.quota })
+	})
+	t.Run("items", func(t *testing.T) {
+		quotaConfig(t, "SYMBOLON_ITEM", store.Quota{Vault: store.DefaultItemVaultQuota, Account: store.DefaultItemAccountQuota},
+			func(c config) store.Quota { return c.items })
+	})
+}
+
+func quotaConfig(t *testing.T, prefix string, def store.Quota, of func(config) store.Quota) {
+	t.Helper()
 	base := map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org"}
 	c, err := loadConfig(env(base))
-	if err != nil || c.quota != (store.Quota{Vault: store.DefaultVaultQuota, Account: store.DefaultAccountQuota}) {
-		t.Fatalf("defaults: %+v %v", c.quota, err)
+	if err != nil || of(c) != def {
+		t.Fatalf("defaults: %+v %v", of(c), err)
 	}
 	for _, tc := range []struct {
 		vault, account string
@@ -344,13 +356,13 @@ func TestAttachmentQuotaConfig(t *testing.T) {
 		want           store.Quota
 	}{
 		{"1000", "2000", true, store.Quota{Vault: 1000, Account: 2000}},
-		{"0", "", true, store.Quota{Vault: 0, Account: store.DefaultAccountQuota}},
+		{"0", "", true, store.Quota{Vault: 0, Account: def.Account}},
 		{"x", "", false, store.Quota{}},
 		{"-1", "", false, store.Quota{}},
 		{"", "nope", false, store.Quota{}},
 		{"", "-5", false, store.Quota{}},
 	} {
-		m := map[string]string{"SYMBOLON_ATTACHMENT_VAULT_QUOTA": tc.vault, "SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA": tc.account}
+		m := map[string]string{prefix + "_VAULT_QUOTA": tc.vault, prefix + "_ACCOUNT_QUOTA": tc.account}
 		for k, v := range base {
 			m[k] = v
 		}
@@ -359,8 +371,8 @@ func TestAttachmentQuotaConfig(t *testing.T) {
 			t.Errorf("%q/%q: %v", tc.vault, tc.account, err)
 			continue
 		}
-		if tc.ok && c.quota != tc.want {
-			t.Errorf("%q/%q: %+v", tc.vault, tc.account, c.quota)
+		if tc.ok && of(c) != tc.want {
+			t.Errorf("%q/%q: %+v", tc.vault, tc.account, of(c))
 		}
 	}
 }

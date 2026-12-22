@@ -42,6 +42,8 @@ var hints = []struct {
 	{account.ErrPairing, "pairing failed: wrong code, or the server tampered with the messages"},
 	{account.ErrConfirm, "confirmation failed: wrong code, or the server tampered with the messages"},
 	{account.ErrCode, "the recovery code is not valid for this account"},
+	{client.ErrStorageFull, "the server's storage quota is reached and nothing was stored: purge items you no longer " +
+		"need ('symbolon trash purge'), or ask the operator to raise the limit"},
 	{keystore.ErrCancelled, "the keyring's prompt was dismissed; nothing was changed"},
 	{keystore.ErrUnavailable, "no Secret Service on the session bus (a device created with --key-store file keeps " +
 		"its key in a file instead)"},

@@ -71,6 +71,9 @@ var invariants = []struct{ name, sql string }{
 		          -- checks, the audited chunk read, the bounded cleanup of open uploads, the item purge
 		          'put_attachment_chunk', 'commit_attachment', 'fetch_attachment_chunk', 'purge_attachments',
 		          'purge_item',
+		          -- item revisions (spec/04 IQ-1): the only way to store one, with the access check and the quota, and
+		          -- the trigger that keeps the counters
+		          'put_item_blob', 'count_item_blobs',
 		          -- emergency access (spec/12 §8): setups, requests, vetoes and releases with their own checks, the
 		          -- gate and link helpers the sign-in, recovery and log policies call, the deletion trigger
 		          'emergency_open', 'emergency_linked', 'account_log_readable', 'create_emergency_setup', 'delete_emergency_setup',
@@ -135,10 +138,11 @@ var invariants = []struct{ name, sql string }{
 		   -- bookkeeping of a push subscription: no content, changes on every write and ping; the subscription
 		   -- itself is audited); tlog_leaves and tlog_tree (spec/20: append-only derivations of the audited
 		   -- account-log entries, written only by their trigger); used_challenges (spec/05 SV-2a: one tag per
-		   -- accepted sign-in for minutes, no state: the resulting session is audited)
+		   -- accepted sign-in for minutes, no state: the resulting session is audited); item_usage_vaults and
+		   -- item_usage_accounts (sums of the audited item_blobs, kept by their trigger)
 		   and c.relname <> all (array['privileges', 'auth_challenges', 'recovery_fetches', 'proof_nonces', 'audit_log',
 		                               'access_log', 'attachment_chunks', 'push_delivery', 'tlog_leaves', 'tlog_tree',
-		                               'used_challenges'])
+		                               'used_challenges', 'item_usage_vaults', 'item_usage_accounts'])
 		   -- enabled row triggers calling app.audit() that together cover insert (4), delete (8), update (16)
 		   and coalesce((select bit_or(t.tgtype & 28) from pg_trigger t
 		                  where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled in ('O', 'A')

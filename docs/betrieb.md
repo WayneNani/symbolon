@@ -384,6 +384,23 @@ in Bytes; `0` oder leer bedeutet Standard. Nicht abgeschlossene Uploads löscht 
 Stücke einer entfernten Datei bleiben bis zum endgültigen Löschen des Eintrags (OI-60). Die Datenbank wächst also
 mit den Quoten; die Plattengröße der Datenbank-VM danach bemessen.
 
+**Einträge (spec/04 §3.1).** Auch die Revisionen der Einträge haben eine Quote je Tresor und je schreibendem Konto:
+`SYMBOLON_ITEM_VAULT_QUOTA` (Standard 1 GiB) und `SYMBOLON_ITEM_ACCOUNT_QUOTA` (Standard 4 GiB), in Bytes; `0` oder
+leer bedeutet Standard. Jede Revision zählt mit ihrer Größe plus 1 KiB, der Bestand zählt seit Migration 00039 mit.
+Üblich sind wenige KiB je Revision; der Standard reicht für Hunderttausende. Ist eine Quote voll, lehnt der Server
+neue Revisionen mit einer eigenen Meldung ab; Lesen und endgültiges Löschen gehen weiter (eine kleine Reserve ist dafür
+frei), und das Löschen gibt den Platz in der Quote zurück. Den Stand zeigt als Eigentümer der Datenbank:
+
+```sql
+select vault_id, pg_size_pretty(bytes) from app.item_usage_vaults order by bytes desc limit 10;
+select account_id, pg_size_pretty(bytes) from app.item_usage_accounts order by bytes desc limit 10;
+```
+
+**Plattenalarm.** Die Quoten begrenzen einzelne Tresore und Konten, nicht die Instanz: im ungünstigsten Fall belegt
+jedes Konto beide Kontoquoten, dazu kommen Logs und Audit. Läuft die Platte voll, hält Postgres an und niemand kann mehr
+schreiben. Deshalb den freien Platz des Dateisystems mit den Postgres-Daten überwachen und bei 80 % Belegung warnen,
+bei 90 % dringend alarmieren; ebenso das Ziel der Backups. Bei unbekannten Nutzern die Quoten senken.
+
 **Freigabe-Links (optional, spec/08 §7).** Standardmäßig aus. Das Server-Image enthält die Empfängerseite und die
 Einreichungsseite unter `/usr/share/symbolon/share` (OI-52): der Release baut sie reproduzierbar, auf dem Runner und im
 Image-Build, und vergleicht beide Male mit `share/SHA256SUMS`; die Hashes stehen in den Release-Notes. Zum Einschalten
@@ -1114,7 +1131,7 @@ Migration lief; sonst Backup zurückspielen.
   `Unauthenticated`/`PermissionDenied`, `5xx`; viele Zeilen `request proof outside the time window` von
   verschiedenen Konten heißen, dass die Uhr des Servers falsch geht ([Uhrzeit](#uhrzeit-ntp)). Clients bekommen generische Fehler, Details stehen mit derselben
   Request-ID im Log.
-- **Datenbank:** Belegung des Volumes `symbolon-db`, Zählerstände aus `symbolon-admin status` als Trend.
+- **Datenbank:** Belegung des Volumes `symbolon-db` (Plattenalarm bei 80 % und 90 %, Abschnitt 6), Zählerstände aus `symbolon-admin status` als Trend.
 - **Host:** CrowdSec auf den Caddy-Logs, Falco für Container-Laufzeit (Shell in einem Image ohne Shell ist ein
   sicheres Alarmzeichen).
 - **Optionale Dienste:** `symbolon-icons` und `symbolon-mailer` schreiben stündlich Summenzähler ins Journal; ob der
@@ -1283,6 +1300,8 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
 - [ ] Images und Binaries nur aus einem geprüften Release (oder selbst gebaut), per Digest gepinnt, kein
   `AutoUpdate`.
 - [ ] Caddy protokolliert keine Request-Bodys; für `icons.example.org` gar keine Zugriffe.
+- [ ] Plattenalarm für die Postgres-Daten und das Backup-Ziel (80 % Warnung, 90 % dringend); Quoten für Einträge und
+  Anhänge zur Plattengröße passend gesetzt.
 - [ ] Uhr des Hosts per NTP synchronisiert (`timedatectl`); sonst werden Anfragen der Clients abgewiesen.
 - [ ] Host: Plattenverschlüsselung, SSH nur mit Schlüssel, Updates des Systems; öffentlich erreichbar nur mit Rate
   Limits und CrowdSec davor.

@@ -193,7 +193,7 @@ Jedes Token wird einmal getauscht (Replay-Schlüssel = SHA-256 der signierten By
 Neustart lehnt der Broker 60 s lang ältere Tokens ab (der Replay-Cache liegt im Speicher); der Job holt einfach ein
 neues Token. Für Freigaben an KI-Agenten gilt dasselbe mit 2 Minuten: Eine Freigabe von vor dem Neustart (oder aus den
 ersten 2 Minuten danach) löst der Broker nicht ein; der Agent bekommt eine klare Meldung und muss neu fragen, du gibst
-also noch einmal frei.
+also noch einmal frei. Antwortet der Schlüssel-Endpunkt eines Ausstellers nicht, warten nur dessen Tokens.
 
 ## Tokens für KI-Agenten
 

@@ -195,7 +195,9 @@ are in `core/crypto`.
   because the replay cache (BR-22) lives in memory; a job retries with a fresh token (M15 S3).
 - BR-20 (fetched key sets): `jwks_url` is fetched over HTTPS (TLS 1.2 or later; system roots or the issuer's `ca`),
   without proxies, redirects or cookies, within 10 s, with a body of at most 64 KiB, on first use and every hour,
-  and on an unknown kid at most once per 60 s per issuer. A set is a JSON object (strict) with `keys`, at most 32 keys;
+  and on an unknown kid at most once per 60 s per issuer. Fetches are serialised per issuer: a host that does not
+  answer delays neither tokens of other issuers nor tokens of its own issuer whose `kid` a set younger than an hour
+  holds, and a fetch does not end with the request that started it. A set is a JSON object (strict) with `keys`, at most 32 keys;
   a key with `use` other than `sig`, another `kty`, another curve or an `alg` other than RS256/ES256 is skipped; a
   key without `kid` is skipped; an RSA key needs `e` = 65537 and a modulus of 2048…8192 bits, an EC key P-256 and a
   point on the curve; a malformed key of a supported type, a key of a supported type with a member of a private key

@@ -53,12 +53,15 @@ type world struct {
 	onSleep        func() bool // called by sleep; returns false to stop calling it
 	revoked        []logs.ID
 	revokedCreds   [][]byte
-	deleteErr      error                                                // DeleteAccount fails with this error
-	registrations  func(sync.Registrations) (sync.Registrations, error) // rewrites what the server lists as registered
-	revokeErr      error                                                // RevokeAuthority fails with this error (after counting the call)
-	execs          []execCall
-	calls          int // transport calls of account sessions so far
-	failAt         int // > 0: the failAt-th call fails with errInjected
+	// emergencyTamper rewrites the emergency requests the server lists; emergencyCut marks the list of shares incomplete
+	emergencyTamper func(sync.EmergencyRequestList) sync.EmergencyRequestList
+	emergencyCut    bool
+	deleteErr       error                                                // DeleteAccount fails with this error
+	registrations   func(sync.Registrations) (sync.Registrations, error) // rewrites what the server lists as registered
+	revokeErr       error                                                // RevokeAuthority fails with this error (after counting the call)
+	execs           []execCall
+	calls           int // transport calls of account sessions so far
+	failAt          int // > 0: the failAt-th call fails with errInjected
 	// storage operations of the data directories so far, and the one to fail (> 0); see storeSweep
 	saves, saveFailAt, loads, loadFailAt int
 	// machines: requests, registered bundles and TK envelopes (05 §10), as the server keeps them

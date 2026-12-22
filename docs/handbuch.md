@@ -425,14 +425,17 @@ symbolon emergency request alice               # Vertrauensperson
 symbolon emergency approve 3fa2c1d4            # Vertrauensperson, erst nach der Wartezeit
 ```
 
-- Jede offene Anfrage erscheint auf deinen Geräten bei jedem Lauf als Warnung. **Wer seine Geräte lange nicht benutzt,
-  sieht sie nicht.** Wähle die Wartezeit danach (3 bis 90 Tage).
+- **Anfragen erscheinen derzeit nur in der CLI**, dort bei jedem Lauf mit Sync als Warnung. Die Desktop-App und die
+  Android-App zeigen sie nicht an, auch nicht als Benachrichtigung. Wer Notfallzugriff eingerichtet hat, muss also
+  regelmäßig die CLI benutzen (zum Beispiel `symbolon status`), sonst läuft die Wartezeit unbemerkt ab. Wähle die Wartezeit danach (3 bis 90 Tage).
 - Die Wartezeit zählt jedes Gerät einer Vertrauensperson selbst; der Server kann sie nicht abkürzen.
 - **Grenze:** Ein bösartiger Server kann deinen Widerspruch vor Vertrauenspersonen verstecken. Deshalb fragt die CLI
   vor jeder Freigabe, ob die Vertrauensperson dich persönlich oder telefonisch erreicht hat. Als Vertrauensperson:
   ehrlich beantworten. `k` Vertrauenspersonen, die zusammenarbeiten, können immer übernehmen; wähle sie entsprechend.
+- Meldet die CLI eine Anfrage gegen dein Konto als `INVALID` oder eine unvollständige Liste, widersprich im Zweifel.
+- Als Vertrauensperson geht nur ein Konto, mit dem du verbunden bist (gemeinsamer Tresor oder gemeinsame Organisation).
 - Das übernommene Gerät ist unbestätigt; deine Geräte melden es.
-- Nur in der CLI. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).
+- Einrichten, anfragen, freigeben und widersprechen gehen nur in der CLI. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).
 
 ## 12. SSH-Schlüssel und SSH-Agent
 

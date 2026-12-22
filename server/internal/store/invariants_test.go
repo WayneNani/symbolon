@@ -73,7 +73,7 @@ var invariants = []struct{ name, sql string }{
 		          'purge_item',
 		          -- emergency access (spec/12 §8): setups, requests, vetoes and releases with their own checks, the
 		          -- gate and link helpers the sign-in, recovery and log policies call, the deletion trigger
-		          'emergency_open', 'emergency_linked', 'create_emergency_setup', 'delete_emergency_setup',
+		          'emergency_open', 'emergency_linked', 'account_log_readable', 'create_emergency_setup', 'delete_emergency_setup',
 		          'list_emergency_shares', 'create_emergency_request', 'list_emergency_requests',
 		          'veto_emergency_request', 'put_emergency_release', 'list_emergency_releases', 'emergency_forget',
 		          -- org proposal relay (spec/13 §2): writes with their own admin checks and limits, the bounded purge,

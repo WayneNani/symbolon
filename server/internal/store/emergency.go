@@ -57,7 +57,7 @@ type EmergencyRelease struct {
 
 // CreateEmergencySetup stores a setup of the caller (EA-7). An authority that is not a registered, active emergency
 // authority of the caller, or trustees that include the caller or a deleted account, are ErrInvalid; an existing
-// setup ErrConflict.
+// setup ErrConflict, also one for another active authority of the caller (EA-33).
 func (s *Store) CreateEmergencySetup(ctx context.Context, id Identity, n NewEmergencySetup) error {
 	trustees := make([]pgtype.UUID, len(n.Shares))
 	idx := make([]int32, len(n.Shares))
@@ -80,13 +80,21 @@ func (s *Store) DeleteEmergencySetup(ctx context.Context, id Identity, authority
 	})
 }
 
-// ListEmergencyShares returns the share envelopes addressed to the caller.
-func (s *Store) ListEmergencyShares(ctx context.Context, id Identity) ([]EmergencyShare, error) {
-	var out []EmergencyShare
-	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
+// EmergencySharesPage selects share envelopes: of one owner (the zero ID: of all), after a pair of owner and authority
+// (zero: from the start), at most Limit.
+type EmergencySharesPage struct {
+	Owner, AfterOwner, AfterAuthority ID
+	Limit                             int
+}
+
+// ListEmergencyShares returns the share envelopes addressed to the caller, ordered by owner and authority, and
+// whether more follow (EA-32).
+func (s *Store) ListEmergencyShares(ctx context.Context, id Identity, p EmergencySharesPage) (out []EmergencyShare,
+	more bool, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
 		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
-		rows, _ := tx.Query(ctx, "select * from app.list_emergency_shares()")
-		var err error
+		rows, _ := tx.Query(ctx, "select * from app.list_emergency_shares($1, $2, $3, $4)", optUID(p.Owner),
+			optUID(p.AfterOwner), uid(p.AfterAuthority), p.Limit+1)
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (EmergencyShare, error) {
 			var e EmergencyShare
 			var owner, auth pgtype.UUID
@@ -96,7 +104,7 @@ func (s *Store) ListEmergencyShares(ctx context.Context, id Identity) ([]Emergen
 		})
 		return err
 	})
-	return out, err
+	return out[:min(len(out), p.Limit)], len(out) > p.Limit, err
 }
 
 // CreateEmergencyRequest stores a request of the caller, a trustee of the setup, and returns the server time. A
@@ -112,13 +120,24 @@ func (s *Store) CreateEmergencyRequest(ctx context.Context, id Identity, req, ow
 	return at, err
 }
 
-// ListEmergencyRequests returns the requests against the caller's setups and against setups it holds a share of
-// that have not expired (created_at + wait + 30 days, EA-31).
-func (s *Store) ListEmergencyRequests(ctx context.Context, id Identity) ([]EmergencyRequest, error) {
-	var out []EmergencyRequest
-	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
-		rows, _ := tx.Query(ctx, "select * from app.list_emergency_requests()")
-		var err error
+// EmergencyScope selects the requests of ListEmergencyRequests.
+type EmergencyScope string
+
+// The scopes: against the caller's setups, against setups it holds a share of, or both with the own ones first
+// (without pages, for older clients).
+const (
+	EmergencyOwn     EmergencyScope = "own"
+	EmergencyTrustee EmergencyScope = "trustee"
+	EmergencyAll     EmergencyScope = "all"
+)
+
+// ListEmergencyRequests returns at most limit requests of the scope that have not expired (created_at + wait + 30
+// days, EA-31), with one of the two scopes ordered by id and after the given id (the zero ID: from the start), and
+// whether more follow (EA-32).
+func (s *Store) ListEmergencyRequests(ctx context.Context, id Identity, scope EmergencyScope, after ID, limit int) (
+	out []EmergencyRequest, more bool, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		rows, _ := tx.Query(ctx, "select * from app.list_emergency_requests($1, $2, $3)", string(scope), optUID(after), limit+1)
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (EmergencyRequest, error) {
 			var e EmergencyRequest
 			var rid, owner, auth, requester pgtype.UUID
@@ -128,11 +147,11 @@ func (s *Store) ListEmergencyRequests(ctx context.Context, id Identity) ([]Emerg
 		})
 		return err
 	})
-	return out, err
+	return out[:min(len(out), limit)], len(out) > limit, err
 }
 
-// VetoEmergencyRequest marks a request against the caller's setup as vetoed and deletes its releases; another
-// account's or an unknown request is ErrNotFound.
+// VetoEmergencyRequest marks a request against the caller's setup as vetoed and deletes its releases; without
+// another open request the emergency authority's sessions end. Another account's or an unknown request is ErrNotFound.
 func (s *Store) VetoEmergencyRequest(ctx context.Context, id Identity, req ID) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "select app.veto_emergency_request($1)", uid(req))

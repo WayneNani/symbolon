@@ -82,12 +82,12 @@ func TestEmergencyAccess(t *testing.T) {
 	ok(t, err)
 	views, err := a.e.EmergencyRequests(ctx, a.s) // the owner's warning (EA-22)
 	ok(t, err)
-	if len(views) != 1 || !views[0].Own || views[0].Err != nil {
+	if len(views.Requests) != 1 || !views.Requests[0].Own || views.Requests[0].Err != nil {
 		t.Fatalf("owner's view %+v", views)
 	}
 	views, err = c.e.EmergencyRequests(ctx, c.s) // carol's first sight
 	ok(t, err)
-	if len(views) != 1 || views[0].Seen != now {
+	if len(views.Requests) != 1 || views.Requests[0].Seen != now {
 		t.Fatalf("carol's view %+v", views)
 	}
 	if err := c.e.ApproveEmergency(ctx, c.d, c.s, rid); !errors.Is(err, emergency.ErrWaiting) {

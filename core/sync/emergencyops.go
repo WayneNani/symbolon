@@ -120,20 +120,28 @@ type EmergencyRequestView struct {
 	Released  bool               // trustee only: the holder released its share
 }
 
+// EmergencyRequestViews are the requests the server listed, as the holder validated them, with the marks of an
+// incomplete listing (EmergencyRequestList).
+type EmergencyRequestViews struct {
+	Requests                []EmergencyRequestView
+	OwnTruncated, Truncated bool
+}
+
 // EmergencyRequests lists the requests against the holder's setups and against setups it holds a share of, each
-// verified (EA-12). For valid requests of other trustees it records the holder's first sight (EA-14, EA-20).
-func (e *Engine) EmergencyRequests(ctx context.Context, et EmergencyTransport) ([]EmergencyRequestView, error) {
+// verified (EA-12). For valid requests of other trustees it records the holder's first sight (EA-14, EA-20). A
+// request that does not verify and an incomplete listing are part of the result: the caller shows both (EA-22).
+func (e *Engine) EmergencyRequests(ctx context.Context, et EmergencyTransport) (EmergencyRequestViews, error) {
 	list, err := et.ListEmergencyRequests(ctx)
 	if err != nil {
-		return nil, err
+		return EmergencyRequestViews{}, err
 	}
-	out := make([]EmergencyRequestView, 0, len(list))
-	for _, r := range list {
+	out := EmergencyRequestViews{OwnTruncated: list.OwnTruncated, Truncated: list.Truncated}
+	for _, r := range list.Requests {
 		v, err := e.viewRequest(ctx, r)
 		if err != nil {
-			return nil, err
+			return EmergencyRequestViews{}, err
 		}
-		out = append(out, v)
+		out.Requests = append(out.Requests, v)
 	}
 	return out, nil
 }
@@ -201,7 +209,7 @@ func (e *Engine) findRequest(ctx context.Context, et EmergencyTransport, id ID, 
 	if err != nil {
 		return EmergencyRequest{}, err
 	}
-	for _, r := range list {
+	for _, r := range list.Requests {
 		if r.ID != id {
 			continue
 		}
@@ -265,12 +273,12 @@ func (e *Engine) ApproveEmergency(ctx context.Context, d *account.Device, et Eme
 // ownShare opens the holder's share of an owner's emergency authority (EA-8) with one of its identities ids.
 func (e *Engine) ownShare(ctx context.Context, ids []*crypto.AuthorityKeys, et EmergencyTransport, ol *logs.AccountLog,
 	authority ID) (emergency.Share, error) {
-	shares, err := et.ListEmergencyShares(ctx)
+	list, err := et.ListEmergencyShares(ctx, ol.Account())
 	if err != nil {
 		return emergency.Share{}, err
 	}
 	me := e.cfg.Account.Log().Ref()
-	for _, s := range shares {
+	for _, s := range list.Shares {
 		if s.Owner != ol.Account() {
 			continue
 		}
@@ -284,26 +292,27 @@ func (e *Engine) ownShare(ctx context.Context, ids []*crypto.AuthorityKeys, et E
 
 // EmergencyShares returns the owners whose emergency authority the holder holds a valid share of (EA-8), checked
 // against the owners' logs; invalid or revoked shares are left out.
-func (e *Engine) EmergencyShares(ctx context.Context, d *account.Device, et EmergencyTransport) ([]EmergencyShare,
+func (e *Engine) EmergencyShares(ctx context.Context, d *account.Device, et EmergencyTransport) (EmergencyShareList,
 	error) {
-	shares, err := et.ListEmergencyShares(ctx)
+	list, err := et.ListEmergencyShares(ctx, ID{})
 	if err != nil {
-		return nil, err
+		return EmergencyShareList{}, err
 	}
 	ids, err := e.Identities(ctx, d)
 	if err != nil {
-		return nil, err
+		return EmergencyShareList{}, err
 	}
-	var out []EmergencyShare
-	for _, s := range shares {
+	me := e.cfg.Account.Log().Ref()
+	out := EmergencyShareList{Truncated: list.Truncated}
+	for _, s := range list.Shares {
 		ol, err := e.ownerLog(ctx, s.Owner)
 		if err != nil {
 			continue
 		}
-		if _, err := e.ownShare(ctx, ids, et, ol, s.Authority); err != nil {
+		if _, err := emergency.OpenShare(ids, ol, s.Authority, me, s.Envelope); err != nil {
 			continue
 		}
-		out = append(out, s)
+		out.Shares = append(out.Shares, s)
 	}
 	return out, nil
 }

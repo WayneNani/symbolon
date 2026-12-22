@@ -643,7 +643,7 @@ held the member's TKs. Grants and rotations always use the member's current iden
   caller's vaults and orgs (a removed member's objects stay verifiable). Org membership in the mirror starts only
   with a redeemed invitation; a vault admin may add an account to the mirror only if both are admitted members of a
   common org whose IdP gate admits the admin's session (24 IP-14; or the account is a member of that vault already). An account therefore cannot be linked to a
-  stranger without the stranger's consent. An invited account reads only the org log's genesis and the owner's
+  stranger without the stranger's consent; an emergency setup links only accounts that are connected already (12 EA-33). An invited account reads only the org log's genesis and the owner's
   account log (the genesis author); it is not linked to the admitted members and cannot be added to a vault, so a
   leaked or redeemed-but-refused invitation reveals neither the member list nor the members' account logs (OI-44).
   Between admitted members the reads stay: any admitted member may share a vault with any other, and sharing needs

@@ -220,6 +220,7 @@ func TestPushTriggers(t *testing.T) {
 	// requester.
 	ea, _ := w.emergencyAuthority(alice)
 	w.wantPending("emergency authority")
+	w.knows(alice, bob, carol)
 	is(t, "setup", w.st.CreateEmergencySetup(w.ctx, phone, setup(ea, bob, carol)), nil)
 	w.wantPending("shares", bPhone, cPhone)
 	req := rid()

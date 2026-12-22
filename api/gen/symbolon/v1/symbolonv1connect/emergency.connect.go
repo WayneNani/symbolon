@@ -61,16 +61,17 @@ const (
 
 // EmergencyServiceClient is a client for the symbolon.v1.EmergencyService service.
 type EmergencyServiceClient interface {
-	// CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7).
+	// CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7). An account has one
+	// setup, and its trustees are accounts whose log the caller can read already (EA-33).
 	CreateEmergencySetup(context.Context, *connect.Request[v1.CreateEmergencySetupRequest]) (*connect.Response[v1.CreateEmergencySetupResponse], error)
 	// DeleteEmergencySetup deletes a setup of the caller with its shares, requests and releases (EA-23).
 	DeleteEmergencySetup(context.Context, *connect.Request[v1.DeleteEmergencySetupRequest]) (*connect.Response[v1.DeleteEmergencySetupResponse], error)
-	// ListEmergencyShares returns the share envelopes addressed to the caller as a trustee.
+	// ListEmergencyShares returns the share envelopes addressed to the caller as a trustee, in pages (EA-32).
 	ListEmergencyShares(context.Context, *connect.Request[v1.ListEmergencySharesRequest]) (*connect.Response[v1.ListEmergencySharesResponse], error)
 	// CreateEmergencyRequest stores an activation request of the caller, a trustee of the setup (EA-11).
 	CreateEmergencyRequest(context.Context, *connect.Request[v1.CreateEmergencyRequestRequest]) (*connect.Response[v1.CreateEmergencyRequestResponse], error)
-	// ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) and against setups the
-	// caller holds a share of (as trustee, EA-20).
+	// ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) or against setups the
+	// caller holds a share of (as trustee, EA-20), in pages (EA-32).
 	ListEmergencyRequests(context.Context, *connect.Request[v1.ListEmergencyRequestsRequest]) (*connect.Response[v1.ListEmergencyRequestsResponse], error)
 	// VetoEmergencyRequest marks a request against one of the caller's setups as vetoed and deletes its releases
 	// (EA-21; the veto that counts is the removal of the emergency authority in the account log).
@@ -197,16 +198,17 @@ func (c *emergencyServiceClient) ListEmergencyReleases(ctx context.Context, req 
 
 // EmergencyServiceHandler is an implementation of the symbolon.v1.EmergencyService service.
 type EmergencyServiceHandler interface {
-	// CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7).
+	// CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7). An account has one
+	// setup, and its trustees are accounts whose log the caller can read already (EA-33).
 	CreateEmergencySetup(context.Context, *connect.Request[v1.CreateEmergencySetupRequest]) (*connect.Response[v1.CreateEmergencySetupResponse], error)
 	// DeleteEmergencySetup deletes a setup of the caller with its shares, requests and releases (EA-23).
 	DeleteEmergencySetup(context.Context, *connect.Request[v1.DeleteEmergencySetupRequest]) (*connect.Response[v1.DeleteEmergencySetupResponse], error)
-	// ListEmergencyShares returns the share envelopes addressed to the caller as a trustee.
+	// ListEmergencyShares returns the share envelopes addressed to the caller as a trustee, in pages (EA-32).
 	ListEmergencyShares(context.Context, *connect.Request[v1.ListEmergencySharesRequest]) (*connect.Response[v1.ListEmergencySharesResponse], error)
 	// CreateEmergencyRequest stores an activation request of the caller, a trustee of the setup (EA-11).
 	CreateEmergencyRequest(context.Context, *connect.Request[v1.CreateEmergencyRequestRequest]) (*connect.Response[v1.CreateEmergencyRequestResponse], error)
-	// ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) and against setups the
-	// caller holds a share of (as trustee, EA-20).
+	// ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) or against setups the
+	// caller holds a share of (as trustee, EA-20), in pages (EA-32).
 	ListEmergencyRequests(context.Context, *connect.Request[v1.ListEmergencyRequestsRequest]) (*connect.Response[v1.ListEmergencyRequestsResponse], error)
 	// VetoEmergencyRequest marks a request against one of the caller's setups as vetoed and deletes its releases
 	// (EA-21; the veto that counts is the removal of the emergency authority in the account log).

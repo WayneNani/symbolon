@@ -989,9 +989,14 @@ symbolon emergency approve 3fa2c1d4       # erst nach der Wartezeit auf diesem G
 - Die Wartezeit (3 bis 90 Tage, Standard 14) zählt **jedes Gerät einer Vertrauensperson selbst** ab dem Moment, in
   dem es die Anfrage zum ersten Mal gesehen hat (jeder Lauf mit Sync zeigt offene Anfragen). Zeitangaben des
   Servers zählen nicht.
+- Vertrauenspersonen müssen mit Alice verbunden sein (gemeinsamer Tresor oder gemeinsame Organisation), und ein Konto
+  hat eine Einrichtung zur Zeit; vor einer neuen die alte mit `emergency revoke` beenden (EA-33).
+- Nicht prüfbare Anfragen gegen andere Konten zählt die CLI nur; `emergency status` listet sie einzeln.
 - Vor dem Freigeben fragt die CLI, ob du die Inhaberin persönlich oder telefonisch erreicht hast. Ist sie wohlauf,
   gib nicht frei und sag ihr Bescheid.
-- Alice sieht jede offene Anfrage bei jedem Lauf als Warnung. Ihr Widerspruch entfernt die Notfall-Autorität und
+- Alice sieht jede offene Anfrage bei jedem Lauf der CLI als Warnung, auch eine, die sich nicht prüfen lässt
+  (`INVALID`), und einen Hinweis, wenn der Server mehr Anfragen hat, als die CLI liest (EA-22, EA-32). Die Desktop- und
+  die Android-App zeigen Notfallanfragen noch nicht. Ihr Widerspruch entfernt die Notfall-Autorität und
   rotiert die Kontoschlüssel: Anteile, die die Vertrauenspersonen halten, sind danach wertlos.
 - `combine` setzt die Anteile nur auf Bobs Gerät zusammen und legt in einem leeren Verzeichnis ein **unbestätigtes**
   Gerät für Alices Konto an (wie `recover`). Alices Geräte melden das bei jedem Lauf.

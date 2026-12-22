@@ -2,7 +2,7 @@ package harness_test
 
 // Updates (spec/16, AP 2.10): the update mirrors (metadata on GitHub Pages, binaries as release assets) are
 // untrusted like the Symbolon server. A malicious mirror tampers with metadata or a binary, rolls the metadata back
-// to an older validly signed state, freezes it (keeps serving a state past its expiry), mixes files of different
+// to an older validly signed state, freezes it (keeps serving a state past its expiry), serves nothing, mixes files of different
 // publications, or serves old metadata to a fresh installation. The client (internal/update over core/tuf, the
 // same code the CLI and the desktop app run) refuses all of it and installs nothing; the scenarios are those of the
 // core/tuf and internal/update tests, run here end to end over HTTPS against the repository of internal/tuftest.
@@ -269,6 +269,28 @@ func TestRule_UP_UpdateMirror(t *testing.T) {
 		if _, st, err := w.check("1.0.0"); err != nil || st.Stale != c.stale {
 			t.Fatalf("online-key freeze after %v: %v %+v", c.after, err, st)
 		}
+	}
+
+	// The mirror serves nothing: each check fails like on a device that is offline; after a week without a success the
+	// client says so (UP-16), and a success ends it.
+	w = newUpdateWorld(t)
+	if _, _, err := w.check("1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	w.mirror.set(nil, nil)
+	start = w.now
+	for d := 1; d <= 7; d++ {
+		w.now = start.Add(time.Duration(d) * 24 * time.Hour)
+		u, _, err := w.check("1.0.0")
+		if !errors.Is(err, tuf.ErrNotFound) || (u.Overdue() != "") != (d == 7) {
+			t.Fatalf("silent mirror, day %d: %v %q", d, err, u.Overdue())
+		}
+	}
+	w.repo.Now = w.now
+	w.repo.Publish()
+	w.mirror.set(siteState(t, w.repo), w.repo.Files)
+	if u, _, err := w.check("1.0.0"); err != nil || u.Overdue() != "" {
+		t.Fatalf("mirror back: %v %q", err, u.Overdue())
 	}
 
 	// Mix and match: the current timestamp with the snapshot of the older publication under its name.

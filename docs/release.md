@@ -319,12 +319,16 @@ Desktop-App, Flatpak, Pakete und Image).
   Das neue Binary landet neben dem alten, muss `symbolon --version` korrekt beantworten, ersetzt das alte atomar
   und wird noch einmal geprüft; sonst wird das alte zurückgeholt. Das alte bleibt als `symbolon.previous`
   (`mv symbolon.previous symbolon` führt zurück). Ein Binary aus einem Paketmanager oder in `/usr/bin` wird nicht
-  angefasst, auch nicht mit `sudo`. Sind die targets älter als 45 Tage, warnt `check` auf stderr (UP-15). Mirrors: `SYMBOLON_UPDATE_URL`, `SYMBOLON_UPDATE_TARGETS_URL` (beide nicht vertrauenswürdig, nur
-  `https`); Zustand in `$XDG_STATE_HOME/symbolon/update`.
-- **Desktop-App:** prüft höchstens einmal am Tag, 30 s nach dem Start, und fragt in einem Dialog; nach „Ja“ wird
+  angefasst, auch nicht mit `sudo`. Sind die targets älter als 45 Tage, warnt `check` auf stderr (UP-15). Ist
+  seit mindestens 7 Tagen keine Prüfung gelungen und an mindestens 3 verschiedenen Tagen eine gescheitert, warnen
+  `check` und `apply` ebenfalls (UP-16). Mirrors: `SYMBOLON_UPDATE_URL`, `SYMBOLON_UPDATE_TARGETS_URL` (beide nicht
+  vertrauenswürdig, nur `https`); Zustand in `$XDG_STATE_HOME/symbolon/update`.
+- **Desktop-App:** prüft einmal je Start, 30 s danach, und höchstens einmal am Tag, und fragt in einem Dialog; nach „Ja“ wird
   installiert, die neue Version läuft nach einem Neustart. Kein Check in Flatpak, in einem Entwicklungs-Build oder
-  mit `SYMBOLON_UPDATE_CHECK=off`. Fehlschläge, die auf einen Angriff oder einen eingefrorenen Mirror deuten, und
-  veraltete targets zeigt sie an. Das Binary des Releases ist `symbolon-desktop_linux_amd64` (glibc ab 2.34, GTK 3, WebKitGTK 4.1); aus
+  mit `SYMBOLON_UPDATE_CHECK=off`. Fehlschläge, die auf einen Angriff oder einen defekten oder eingefrorenen
+  Mirror deuten (auch unlesbare oder zu große Metadaten), und veraltete targets zeigt sie an. Alle anderen Fehlschläge
+  stehen nur im Log; gelingt eine Woche lang keine Prüfung, warnt die App höchstens einmal am Tag und nennt fehlendes
+  Netz als harmlose Ursache (UP-16). Das Binary des Releases ist `symbolon-desktop_linux_amd64` (glibc ab 2.34, GTK 3, WebKitGTK 4.1); aus
   dem deb- oder rpm-Paket (`/usr/bin`) oder als Flatpak aktualisiert es sich nicht selbst.
 - **Native-Messaging-Host `symbolon-nm`** (Browser-Erweiterung, spec/14): liegt er neben `symbolon` bzw. der
   Desktop-App oder (für die App) in `~/.local/bin`, wird er gleich danach mit denselben Prüfungen ersetzt (eigener

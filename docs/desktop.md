@@ -480,11 +480,12 @@ Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freig
 
 ## Updates und Flatpak (AP 2.10)
 
-- **Updates:** Die App prüft höchstens einmal am Tag, 30 s nach dem Start, ob es eine neuere, verifizierte Version
+- **Updates:** Die App prüft einmal je Start, 30 s danach, und höchstens einmal am Tag, ob es eine neuere, verifizierte Version
   gibt (TUF, spec/16), und fragt in einem Dialog; nur nach „Ja“ wird das Binary geprüft, ausgetauscht (Selbsttest
   mit `symbolon-desktop --version`, Rückfall auf das alte) und nach einem Neustart benutzt. Kein Check in Flatpak,
   bei einem Entwicklungs-Build (Version `dev`: `make desktop` ohne `SYMBOLON_VERSION`) oder mit
-  `SYMBOLON_UPDATE_CHECK=off`. Zustand unter `<Datenverzeichnis>/update`. Ablauf und Schlüssel: `docs/release.md`.
+  `SYMBOLON_UPDATE_CHECK=off`. Gelingt eine Woche lang keine Prüfung, warnt die App (höchstens einmal am Tag; ohne
+  Netz ist das harmlos). Zustand unter `<Datenverzeichnis>/update`. Ablauf und Schlüssel: `docs/release.md`.
 - **Release und Pakete:** Jeder Release enthält das Binary `symbolon-desktop_linux_amd64` (mit Version und Commit,
   zweimal gebaut und verglichen), das Flatpak-Bundle und die Pakete `symbolon-desktop_<version>_amd64.deb` und
   `symbolon-desktop-<version>.x86_64.rpm` (`docs/release.md` „Pakete“). `SYMBOLON_VERSION=… make desktop` baut lokal

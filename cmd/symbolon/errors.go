@@ -77,6 +77,8 @@ var hints = []struct {
 	{tuf.ErrExpired, "the update metadata has expired: the mirror is stale or withholds updates (freeze), or the clock is wrong"},
 	{tuf.ErrSignature, "SECURITY: update metadata without the required signatures"},
 	{tuf.ErrMismatch, "SECURITY: the update mirror serves files that do not match the signed metadata"},
+	{tuf.ErrFormat, "SECURITY: the update mirror serves something else than update metadata (or the network answers in its place)"},
+	{update.ErrTooLarge, "SECURITY: the update mirror serves more data than update metadata can have"},
 	{tuf.ErrTarget, "SECURITY: a downloaded release file does not match the signed metadata"},
 	{tuf.ErrRelease, "SECURITY: the release signature (SHA256SUMS.sig) does not verify"},
 	{client.ErrClock, "this device's clock and the server's differ by more than the server accepts (requests are " +

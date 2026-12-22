@@ -24,8 +24,10 @@ Goals:
   version** (decision of 2026-11-22, `docs/entscheidungen.md` "Release-Vertrauen").
 - **U2 (no rollback):** a client never installs a version older than or equal to the running one, and never accepts
   metadata older than metadata it has seen (also against a mirror that replays old, validly signed metadata).
-- **U3 (no indefinite freeze):** a mirror that withholds new metadata is detected within the lifetime of the
-  timestamp (1 day): the client reports expired metadata instead of "up to date". An attacker who also holds the
+- **U3 (no indefinite freeze):** a mirror that keeps serving old metadata is detected within the lifetime of the
+  timestamp (1 day): the client reports expired metadata instead of "up to date". A mirror or network that serves
+  nothing at all cannot be told from being offline: the client warns once no check has succeeded for 7 days (UP-16).
+  Both need checks to run: a client that never checks learns nothing. An attacker who also holds the
   online key (CI compromise) keeps re-signing snapshot and timestamp over the targets a client has: that freeze
   lasts until those targets expire (at most 90 days); the client warns once they are older than the owner's
   renewal interval allows (UP-15), at the latest after 45 days.
@@ -196,16 +198,27 @@ refresh and nothing derived from it is used.
   (`sudo symbolon update apply` over the deb's `/usr/bin/symbolon`): apply fails before it downloads anything and
   tells the user to update through the package manager.
 - UP-14 (consent): `symbolon update check` only reports. `symbolon update apply` asks `[y/N]` (anything but `y` is
-  no; `--yes` for scripts). The desktop app checks at most once a day, 30 s after the start (`SYMBOLON_UPDATE_CHECK=off`
-  disables it), asks in a dialog and installs only after "Yes"; the new version runs after a restart. Failures that
-  mean an attack or a stale mirror (rollback, signature, mismatch, expired) are shown, network failures only logged.
-  The core is never replaced silently.
+  no; `--yes` for scripts). The desktop app checks once per start, 30 s after it, and at most once a day
+  (`SYMBOLON_UPDATE_CHECK=off` disables it; a last check recorded in the future, from a wrong clock, counts as none),
+  asks in a dialog and installs only after "Yes"; the new version runs after a restart. Failures that mean an attack
+  or a broken or stale mirror (rollback, signature, mismatch, expired, metadata that does not parse or is larger than
+  allowed) are shown at once; every other failure (network, HTTP status, file not found) is only logged until UP-16
+  applies. An app that cannot record its checks says so. The core is never replaced silently.
 - UP-15 (stale targets): a check reports the targets in use as stale when they expire in less than 45 days, i.e.
   (with the lifetime of 90 days and the monthly renewal of §4) when they are older than 45 days. The check still
   succeeds and selects from them; `symbolon update check` prints a warning on stderr and the desktop app shows one
   (at most once per check interval), naming a mirror that may be withholding newer releases. It is the only signal
   of a freeze by an attacker who holds the online key and the mirror (UP-0); without the online key the timestamp
   expires after 1 day (UP-8).
+- UP-16 (checks that keep failing): every check, of the CLI and of the desktop app, records its outcome in the state
+  directory: the time of the last success and, since then, the number of different days (UTC) with a failed check. A
+  check counts as failed from its start until it succeeds, so one that a mirror keeps open until the program ends
+  counts too. If a check fails, the last success is at least 7 days ago and checks have failed on at least 3 different
+  days since, `symbolon update check` and `apply` print a warning on stderr and the desktop app shows one (at most once
+  per check interval, and not in addition to a failure shown under UP-14). The warning names the date of the last
+  success and that being offline or a blocking network is a harmless cause. The 3 days keep a device that was off, or
+  a program not started, for weeks from warning because of its first failed checks. An installation without any success
+  counts from its first check; a recorded time in the future counts as the time of the next failed check.
 
 ## 7. Update channels per platform
 
@@ -259,9 +272,11 @@ types and ids. `internal/update`: check and apply
 against a local TLS mirror built by `internal/tufrepo` (`internal/tuftest`), tampered and truncated downloads,
 release signature, self-test and rollback, Flatpak, development build, consent flow of the desktop, companions
 behind symlinks, of a package manager, not writable or newer (`TestCompanionTargets`), a program of a package
-manager (`TestApplyRefuses`), stale targets under a freeze with the online key (`TestStaleTargets`, UP-15). Harness (06, row "Update
+manager (`TestApplyRefuses`), stale targets under a freeze with the online key (`TestStaleTargets`, UP-15), checks that keep failing, seldom
+starts and long times offline (`TestOverdue`, `TestHealth`, `TestCheckCutOff`, UP-16), unreadable and oversized
+metadata (`TestUnreadableMetadata`, UP-14). Harness (06, row "Update
 mirrors"): `TestRule_UP_UpdateMirror` runs the mirror attacks (tampered metadata, swapped binary, rollback, freeze,
-freeze with the online key, mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:
+freeze with the online key, a mirror that serves nothing, mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:
 the whole ceremony with the real `ssh-keygen` (root 2 of 3, release, air-gapped signature, publication, client
 check, root rotation, renewal), and that the timestamp lifetime covers three intervals of the schedule in
 `tuf.yml` (`TestTimestampOutlivesCron`).

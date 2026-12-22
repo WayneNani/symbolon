@@ -490,6 +490,9 @@ func TestStoreAndDue(t *testing.T) {
 	if !Due(state, t0.Add(time.Hour), time.Hour) {
 		t.Fatal("not due after the interval")
 	}
+	if Due(state, t0, time.Hour) || !Due(state, t0.Add(-time.Second), time.Hour) {
+		t.Fatal("a check recorded in the future must be due (UP-14), one recorded now not")
+	}
 	if err := os.WriteFile(filepath.Join(state, "last-check"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}

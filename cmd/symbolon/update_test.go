@@ -107,6 +107,24 @@ func TestUpdateCheck(t *testing.T) {
 	}
 }
 
+// TestUpdateCheckOverdue (spec/16 UP-16): update check and update apply name a week without a successful check.
+func TestUpdateCheckOverdue(t *testing.T) {
+	w := newUpdateWorld(t)
+	if r := w.run("", "update", "check"); r.code != 0 {
+		t.Fatalf("%+v", r)
+	}
+	since := w.repo.Now.UTC().Format(time.DateOnly)
+	w.cfg.MetadataURL += "missing/"
+	for d := range 8 {
+		w.repo.Now = w.repo.Now.Add(24 * time.Hour)
+		cmd := []string{"check", "apply"}[d%2]
+		r := w.run("", "update", cmd)
+		if warned := strings.Contains(r.err, "warning: No update check has succeeded since "+since); r.code != 1 || warned != (d >= 6) {
+			t.Fatalf("day %d: %+v", d+1, r)
+		}
+	}
+}
+
 func TestUpdateApply(t *testing.T) {
 	w := newUpdateWorld(t)
 	// Declined, no answer (EOF), then accepted.

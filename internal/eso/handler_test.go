@@ -172,6 +172,8 @@ func TestSourceErrors(t *testing.T) {
 		status int
 	}{
 		{machine.ErrUnknownVault, 403},
+		{machine.ErrRevoked, 403},
+		{machine.ErrNoEnvelope, 502},
 		{machine.ErrNoCache, 503},
 		{machine.ErrExpired, 503},
 		{fmt.Errorf("wrapped: %w", machine.ErrUnreachable), 503},

@@ -5,6 +5,7 @@
 # database host name. Install as root:
 #   install -m 0755 server/deploy/symbolon-admin-podman.sh /usr/local/sbin/symbolon-admin
 # Then: symbolon-admin status | invite | delete-account <handle> [--yes] | audit-retention [<days>] | idp-clear <org>
+# migrate normally runs as symbolon-migrate; its switch for a database of version 0.1 goes through this script.
 #
 # The owner credentials come from the Podman secret symbolon-pgpass-owner and never appear on the command line, in
 # the environment of this script or in the journal. invite prints its token only to this terminal. Same hardening

@@ -1,6 +1,7 @@
 package devicelayer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -95,6 +96,47 @@ func TestPinOrgs(t *testing.T) {
 	w.estore.failSave = errInjected // pinned now: not pinned again
 	must(t, s.PinOrgs(w.ctx))
 	w.estore.failSave = nil
+}
+
+// TestResumePersonalAnchor (05 RV-2a, 03 AN-2): a rotation that broke off before the personal vault's empty head writes
+// it on a later sync, so that a device that has not seen the last heads can sync the vault again.
+func TestResumePersonalAnchor(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	heads := func() int { return len(w.srv.Heads(w.personal())) }
+	other := func() error { // another device of the account that has not seen the heads yet
+		e, err := sync.Open(sync.Config{Transport: w.srv.Session(w.d.Log().Account()), Store: sync.NewMemStore(),
+			StateKey: bytes.Repeat([]byte{0x19}, 32), Account: w.d, Holder: logs.NewID(), Server: "https://vault.example.org",
+			Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.clock})
+		must(t, err)
+		_, err = e.LoadKeyring(w.ctx, w.d)
+		must(t, err)
+		_, err = e.SyncVault(w.ctx, w.personal())
+		return err
+	}
+	n := heads()
+	s.ResumePersonalAnchor(w.ctx) // nothing owed
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id)) // the process ends before the re-anchoring
+	if err := other(); !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("another device before the anchor: %v", err)
+	}
+	s = w.session()
+	s.Writable = func() error { return logs.ErrUnconfirmed }
+	s.ResumePersonalAnchor(w.ctx)
+	s = w.session()
+	w.tr.fail["PutHead"] = errInjected
+	s.ResumePersonalAnchor(w.ctx)
+	if !w.noted("personal vault: re-anchoring failed: described") || heads() != n {
+		t.Fatalf("notices %v, %d heads", w.notices, heads())
+	}
+	delete(w.tr.fail, "PutHead")
+	s.ResumePersonalAnchor(w.ctx)
+	s.ResumePersonalAnchor(w.ctx) // only once
+	if heads() != n+1 {
+		t.Fatalf("%d heads, want %d", heads(), n+1)
+	}
+	must(t, other())
 }
 
 // TestResumeOrgAnchors (03 AN-2, RV-2a): after a rotation whose re-anchoring broke off, the org log that waits for
@@ -196,6 +238,37 @@ func TestAnchorVault(t *testing.T) {
 	if _, err := w.eng.SyncVault(w.ctx, w.personal()); err != nil {
 		t.Fatalf("after the anchor: %v", err)
 	}
+}
+
+// TestAnchorOwedEntry (03 AN-2, RV-2a): an account that signed only a log entry in a vault rotated without re-anchoring
+// it, because the last sync of the vault had failed. Its own copy syncs, the owner waits; the next sync of the account
+// repairs that, once. An account that signed nothing in the vault, or is no admin of it, writes nothing.
+func TestAnchorOwedEntry(t *testing.T) {
+	w := newWorld(t)
+	v := w.ownVault(logs.RoleAdmin, 1)
+	carol := w.memberID()
+	bob := w.session()
+	bob.D, bob.Eng = w.bobD, w.bobEng
+	entries := func() uint64 { return w.eng.VaultLog(v).Len() }
+	must(t, bob.AnchorOwed(w.ctx, v)) // no entry by bob
+	must(t, w.bobEng.Grant(w.ctx, w.bobD, v, []sync.Share{{Account: carol, Role: logs.RoleRead}}))
+	must(t, bob.AnchorOwed(w.ctx, v)) // an entry by his current identity
+	w.bobRotates()
+	if _, err := w.eng.SyncVault(w.ctx, v); !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("the owner before the anchor: %v", err)
+	}
+	must(t, bob.SyncVault(w.ctx, v))
+	must(t, bob.AnchorOwed(w.ctx, v))
+	must(t, w.session().SyncVault(w.ctx, v))
+	n := entries()
+	must(t, bob.SyncVault(w.ctx, v))
+	must(t, bob.AnchorOwed(w.ctx, v)) // only once
+	must(t, w.session().SyncVault(w.ctx, v))
+	if entries() != n {
+		t.Fatalf("%d entries, want %d", entries(), n)
+	}
+	r := w.ownVault(logs.RoleRead, 1)
+	must(t, bob.AnchorOwed(w.ctx, r)) // a reader owes nothing
 }
 
 // TestAccountLog (FR-2, 07 CS-13): the served account log must hold the persisted mark (rollback, fork); with own,
@@ -524,4 +597,93 @@ func TestRotateOnceEnvelopes(t *testing.T) {
 	if got := len(w.srv.Log(vlog)); got != n+1 {
 		t.Fatalf("%d entries, want %d", got, n+1)
 	}
+}
+
+// TestRefreshShared (03 AN-2, 05 RV-2a): a shared vault whose log waits for the own anchor is re-anchored and synced;
+// without anchor, or when the anchor fails, the error stays and nothing is claimed as synced.
+func TestRefreshShared(t *testing.T) {
+	w := newWorld(t)
+	v, err := w.bobEng.CreateVault(w.ctx, w.bobD, logs.VaultShared, &w.bobOrg)
+	must(t, err)
+	must(t, w.bobEng.Grant(w.ctx, w.bobD, v, []sync.Share{{Account: w.d.Log().Account(), Role: logs.RoleAdmin}}))
+	s := w.session()
+	if ok, err := s.RefreshShared(w.ctx, v, true); !ok || err != nil {
+		t.Fatalf("nothing waits: %v, %v", ok, err)
+	}
+	must(t, w.eng.RotateVault(w.ctx, w.d, v)) // an entry by the identity that the account replaces now
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	w.reopen()
+	s = w.session()
+	must(t, s.LoadKeyring(w.ctx))
+	if ok, err := s.RefreshShared(w.ctx, v, false); ok || !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("without the anchor: %v, %v", ok, err)
+	}
+	s.Writable = func() error { return errInjected }
+	if ok, err := s.RefreshShared(w.ctx, v, true); ok || !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("on a device that may not write: %v, %v", ok, err)
+	}
+	s.Writable = func() error { return nil }
+	for range 2 { // the second run finds nothing to do
+		if ok, err := s.RefreshShared(w.ctx, v, true); !ok || err != nil {
+			t.Fatalf("with the anchor: %v, %v", ok, err)
+		}
+	}
+	if _, err := w.bobEng.SyncVault(w.ctx, v); err != nil {
+		t.Fatalf("the owner still waits: %v", err)
+	}
+	if ok, err := s.RefreshShared(w.ctx, logs.NewID(), true); ok || err == nil {
+		t.Fatalf("another failure: %v, %v", ok, err)
+	}
+}
+
+// TestReanchorUnsynced: a vault whose last sync failed is tried with the others. Its failure is reported and does not
+// keep them from their anchors; the same failure of a synced vault ends the re-anchoring, which is then repeated.
+func TestReanchorUnsynced(t *testing.T) {
+	for _, unsynced := range []bool{true, false} {
+		w := newWorld(t)
+		s := w.session()
+		out, id := w.removal()
+		must(t, s.RotateUpload(w.ctx, out, id))
+		gone := logs.NewID()
+		s.Vaults = func() ([]Vault, error) {
+			return []Vault{{ID: gone, Name: "gone", Unsynced: unsynced}, {ID: w.secrets, Name: "secrets"}}, nil
+		}
+		w.notices = nil
+		err := s.Reanchor(w.ctx)
+		owed, key := s.OwesAnchor(w.secrets)
+		if (err == nil) != unsynced || owed == unsynced || key == unsynced {
+			t.Fatalf("unsynced %v: %v, the next vault owes %v %v", unsynced, err, owed, key)
+		}
+		if told := strings.Contains(strings.Join(w.notices, "\n"), "vault gone: not re-anchored yet"); told != unsynced {
+			t.Fatalf("notices %q", w.notices)
+		}
+	}
+}
+
+// TestOwesAnchor: what a rotation of the account still owes a vault: an admin the new vault key, also one that only its
+// grant names; a writer the head; a reader and a vault never synced nothing.
+func TestOwesAnchor(t *testing.T) {
+	w := newWorld(t)
+	admin, write, read := w.ownVault(logs.RoleAdmin, 1), w.ownVault(logs.RoleWrite, 1), w.ownVault(logs.RoleRead, 1)
+	w.putWith(w.bobEng, w.bobD, write, "von bob")
+	bob := w.session()
+	bob.D, bob.Eng = w.bobD, w.bobEng
+	check := func(when string, v logs.ID, owed, key bool) {
+		t.Helper()
+		if o, k := bob.OwesAnchor(v); o != owed || k != key {
+			t.Errorf("%s: owes %v, key %v", when, o, k)
+		}
+	}
+	check("admin before", admin, false, false)
+	check("writer before", write, false, false)
+	w.bobRotates()
+	check("admin", admin, true, true)
+	check("writer", write, true, false)
+	check("reader", read, false, false)
+	check("never synced", logs.NewID(), false, false)
+	must(t, bob.AnchorOwed(w.ctx, admin))
+	must(t, bob.AnchorOwed(w.ctx, write))
+	check("admin after", admin, false, false)
+	check("writer after", write, false, false)
 }

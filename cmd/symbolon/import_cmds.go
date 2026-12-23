@@ -175,11 +175,17 @@ func passwordPrompt(format string) string {
 	return "Password of the file: "
 }
 
+// errExportCode: an encrypted export does not open with its code. Version 0.1 wrote exports that later versions do not
+// read (spec/28 CM-5); from outside they look like a wrong code.
+const errExportCode = cliError("the export code does not open this export: another code, a damaged file, or version " +
+	"0.1 wrote it, whose format later versions do not read (then open it with 0.1: symbolon account export --open FILE " +
+	"--out FILE.json, and import the JSON file)")
+
 // importError names the export code where the file's password is the code of an encrypted Symbolon export.
 func importError(format string, err error) error {
 	if format == importer.FormatSymbolon {
 		if errors.Is(err, importer.ErrPassword) {
-			return cliError("the export code does not open this export (or its first chunk is damaged)")
+			return errExportCode
 		}
 	}
 	return err
@@ -405,15 +411,15 @@ func (x *device) writeWithAttachments(ctx context.Context, vault logs.ID, it imp
 	})
 }
 
-// writeBatch writes new items through one head; after a lost race (SY-3) the vault is synced and the batch
-// sealed again under fresh keys.
+// writeBatch writes new items through one head; after a lost race (SY-3) the vault is synced, with
+// its keys, since the winner may have rotated it, and the batch sealed again under fresh keys.
 func (x *device) writeBatch(ctx context.Context, vault logs.ID, batch []*items.Plain) error {
 	var err error
 	for range 2 {
 		if err = x.tryBatch(ctx, vault, batch); !errors.Is(err, sync.ErrConflict) {
 			return err
 		}
-		if _, err := x.eng.SyncVault(ctx, vault); err != nil {
+		if err := x.layer().SyncVault(ctx, vault); err != nil {
 			return err
 		}
 	}

@@ -113,6 +113,8 @@ describe('ContactsView', () => {
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
     expect((await dialog.findByText(/einen anderen Schlüssel/)).textContent).toMatch(/Jonas/);
+    expect(dialog.queryByText(/so, wie dieses Gerät es kennt/)).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Beim Server prüfen' })).toBeNull();
     expect(dialog.getByLabelText('Sicherheitsnummer des Servers').textContent).toBe(served.replace(/ /g, ''));
     await expectAccessible();
     const input = dialog.getAllByLabelText('Nummer, die Jonas dir vorliest').at(-1)!;
@@ -134,6 +136,10 @@ describe('ContactsView', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    // What was typed for one contact is not there for the next one.
+    const lea = view().getByText('Lea').closest('li')!;
+    await user.click(within(lea).getByRole('button', { name: 'Prüfen' }));
+    expect(within(await screen.findByRole('dialog')).getByRole<HTMLInputElement>('textbox').value).toBe('');
   });
 
   it('offers the re-pin for a fork the device cannot compare', async () => {
@@ -157,6 +163,7 @@ describe('ContactsView', () => {
     let dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
     expect((await dialog.findByText(/ab Eintrag 7 gegabelt/)).textContent).toMatch(/Mara/);
+    expect(dialog.queryByText(/so, wie dieses Gerät es kennt/)).toBeNull();
     expect(dialog.getByText(/keine gültige Auflösung/)).toBeTruthy();
     expect(dialog.queryByRole('button', { name: 'Pin umsetzen' })).toBeNull();
     await user.keyboard('{Escape}');
@@ -174,6 +181,7 @@ describe('ContactsView', () => {
     contacts.fail = 'integrity';
     await user.click(dialog.getByRole('button', { name: 'Pin umsetzen' }));
     expect(await dialog.findByRole('button', { name: 'Beim Server prüfen' })).toBeTruthy(); // the check starts over
+    expect(screen.getAllByRole('status').at(-1)?.textContent).not.toBe('');
     await user.click(dialog.getByRole('button', { name: 'Beim Server prüfen' }));
     await user.click(await dialog.findByRole('button', { name: 'Pin umsetzen' }));
     expect(await screen.findByText('Der Pin von Mara steht auf der Auflösung.')).toBeTruthy();

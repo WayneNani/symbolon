@@ -149,9 +149,11 @@ WI-3…WI-5 stay.
   rollback and a head with `size = state.size` and another root an equivocation (also for the empty state: a head
   of size 0 must carry the empty root, else the state written would not load again): it refuses, logs the conflicting
   head and keeps its state. For `size > state.size` it fetches the consistency proof from `state.size` (none for an
-  empty state) and verifies it (RFC 9162 §2.1.4.2). It then **writes the new state first** and only then signs `{head,
-  time: now}` and uploads the co-signature (`AddCosignature`). A head equal to the state is co-signed again with the
-  new time, so that a recent co-signature exists while the tree does not change (TL-10).
+  empty state) and verifies it (RFC 9162 §2.1.4.2). It then **writes the new state first**, so that it survives a
+  power failure (the file synced, renamed over the old one, the directory synced; an error of any step ends the
+  round), and only then signs `{head, time: now}` and uploads the co-signature (`AddCosignature`). A head equal to the
+  state is co-signed again with the new time, so that a recent co-signature exists while the tree does not change
+  (TL-10).
 - WI-3 (append-only): a witness never co-signs a head that its state does not extend and never lowers its state; a
   crash between the state write and the upload loses one co-signature, never consistency.
 - WI-4 (privacy): the witness reads only `GetTreeHead` and `GetConsistencyProof`. It learns the size of the tree over

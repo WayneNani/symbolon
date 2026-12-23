@@ -259,6 +259,32 @@ func TestItemDetailsAndURLs(t *testing.T) {
 	}
 }
 
+// TestAgentRightsInHistory (04 HI-6, HI-7): more rights for an agent show in the history, without values.
+func TestAgentRightsInHistory(t *testing.T) {
+	w, x := paired(t)
+	record := func(hosts ...string) *items.Plain {
+		return &items.Plain{Type: items.TypeAgent, Title: "bot", Agent: &items.AgentRecord{ID: items.ID{9},
+			Kid: make([]byte, 32), Secrets: []items.AgentSecret{{Handle: "h", Item: items.ID{1}, Hosts: hosts}}}}
+	}
+	k := key{vault: w.phone.personal(), item: logs.NewID()}
+	w.phone.put(k.vault, k.item, record("a.example.org"))
+	w.phone.put(k.vault, k.item, record("a.example.org", "b.example.org"))
+	_, err := x.b.SyncNow()
+	must(t, err)
+	h, err := x.b.GetHistory(itemID(k))
+	must(t, err)
+	if len(h.Versions) != 2 || !slices.Equal(h.Versions[0].ChangedPaths, []string{"agent"}) {
+		t.Fatalf("history %+v", h)
+	}
+	diff, err := x.b.GetDiff(itemID(k), 0, 1)
+	must(t, err)
+	if len(diff) != 1 || diff[0] != (DiffEntry{ID: "0", Path: "agent", Kind: "changed", Secret: true}) {
+		t.Fatalf("diff %+v", diff)
+	}
+	_, err = x.b.RevealDiffValue(itemID(k), 0, 1, diff[0].ID)
+	wantCode(t, err, CodeInvalid)
+}
+
 func TestWithheldHistoryAndAttachmentLimits(t *testing.T) {
 	w, x := paired(t)
 	d, err := firstItem(x)

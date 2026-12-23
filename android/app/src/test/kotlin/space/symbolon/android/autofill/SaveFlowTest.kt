@@ -135,6 +135,53 @@ class SaveFlowTest {
         assertEquals(1, b.calls.count { it.startsWith("save ") })
     }
 
+    /** A lock takes away what came from the vault and offers the unlock again; the typed login can still be saved. */
+    @Test
+    fun aLockOffersTheUnlockAgain() = test {
+        val b = FakeBackend().apply { unlock() }
+        val vm = model(b, PendingSave(web, "alice", "new"))
+        assertEquals(SaveState.Phase.READY, vm.state.value.phase)
+        vm.setTitle("Post")
+        b.lock()
+        advanceUntilIdle()
+        assertEquals(SaveState(SaveState.Phase.LOCKED, title = "Post"), vm.state.value)
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(SaveState.Phase.READY, vm.state.value.phase)
+        vm.saveNew()
+        advanceUntilIdle()
+        assertEquals("Post", b.saved?.third)
+        assertEquals(SaveState.Phase.DONE, vm.state.value.phase)
+    }
+
+    /** Locked or cancelled while the choices load: they do not show up afterwards. */
+    @Test
+    fun aLockOrCancelWhileLoadingShowsNothing() = test {
+        val b = FakeBackend()
+        var end: () -> Unit = {}
+        b.duringCall = { end() }
+        val io = StandardTestDispatcher(testScheduler)
+        for (relock in listOf(false, true)) {
+            val vm = SaveViewModel(b, io, PendingSave(web, "alice", "new")).also { models += it }
+            end = {
+                end = {}
+                b.lock()
+                if (relock) b.unlock()
+            }
+            vm.unlock()
+            advanceUntilIdle()
+            assertEquals(SaveState.Phase.LOCKED, vm.state.value.phase)
+            assertTrue(vm.state.value.vaults.isEmpty() && vm.state.value.matches.isEmpty())
+            assertFalse(vm.state.value.busy)
+            b.lock()
+        }
+        val vm = SaveViewModel(b, io, PendingSave(web, "alice", "new")).also { models += it }
+        end = { vm.cancel() }
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(SaveState.Phase.GONE, vm.state.value.phase)
+    }
+
     @Test
     fun cancelDropsTheValues() = test {
         val b = FakeBackend().apply { unlock() }

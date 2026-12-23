@@ -191,8 +191,36 @@ Einzelnen, so wie er sie ausführt:
    schreibt `release/tuf/<n>.targets.json` mit allen Assets (gegen `SHA256SUMS` und dessen Signatur geprüft) und
    signiert sie. Als Pull Request einreichen; nach dem Merge veröffentlicht `tuf` die Metadaten.
 5. Prüfen: `symbolon update check` auf einem Rechner mit der Vorversion zeigt die neue Version.
+6. **Den Stand einfrieren** für die Versionstests (nächster Abschnitt): `scripts/versions.sh freeze vX.Y.Z`, als Pull
+   Request einreichen. Vor dem Tag muss der Job `versions` des letzten `nightly`-Laufs grün sein (oder lokal
+   `make test-matrix`): Danach läuft der neue Server eine Weile mit alten Clients.
 
 Vorabversionen (`vX.Y.Z-rc1`) kommen nicht in die TUF-Metadaten (UP-10 kennt nur `MAJOR.MINOR.PATCH`).
+
+## Versionstests
+
+`server/internal/e2e/versions` prüft Symbolon über seine eigenen Versionen hinweg, mit den Programmen als eigenen
+Prozessen: CLI, Kern der App, Server und `symbolon-admin`.
+
+- **Eingefrorene Stände** (`make test-versions`, in jedem Pull Request): Für jeden Stand liegen Datenverzeichnisse und
+  Datenbank im Repository, geschrieben von den Programmen dieses Standes. Alle Migrationen laufen durch, die heutigen
+  Clients öffnen die Verzeichnisse, lesen alles, schreiben und öffnen sie wieder. Bricht das erste Öffnen ab oder ist
+  die Platte voll, öffnet das Verzeichnis danach trotzdem. Dateien des TPM-Speichers liegen mit dem Zustand ihres
+  Software-TPMs in `internal/keystore/tpmstore/testdata`.
+- **Alt gegen neu** (`make test-matrix`, jede Nacht): baut die alten Programme aus ihrem Tag und lässt sie in beiden
+  Richtungen gegen die heutigen laufen: Server zuerst aktualisiert, Clients zuerst aktualisiert, gemischte Geräte an
+  einem Konto, zurück zur alten Version. Dazu das Abbrechen des ersten Öffnens an jeder Stelle.
+  Eine Ausnahme für den Rückweg: Wird ein Client abgebrochen, während er einen eigenen Vault-Kopf hochlädt, lehnt ein
+  Programm von vor dem 23. Dezember 2026 den Zustand ab (`invalid client state`) und ändert nichts. Das heutige öffnet ihn; nach dem
+  nächsten Schreiben in den Vault liest ihn auch das alte wieder (spec/07 CS-13b).
+
+Ein Stand, dessen Format nicht mehr gelesen wird (0.1.x, spec/28 CM-5), steht in `states_test.go` mit `refused`: Dann
+prüfen die Tests, dass jedes Programm das sagt und nichts verändert; auch `symbolon-admin migrate` bricht vor jeder
+Änderung ab und läuft nur mit `--abandon-0.1` weiter ([betrieb.md](betrieb.md), „Upgrade“). Ändert sich das Format vor 1.0
+noch einmal, braucht `migrate` dieselbe Prüfung für den dann alten Stand. In die Release-Notizen der ersten Version nach
+0.1.x gehört, dass Konten vorher mit 0.1.x exportiert werden müssen. Einen Stand hinzufügen oder ersetzen:
+`server/internal/e2e/versions/testdata/README.md`. Beide Aufrufe brauchen `SYMBOLON_TEST_DATABASE_URL` (Superuser-URL
+eines Wegwerf-Clusters).
 
 ## Regelmäßig
 

@@ -49,8 +49,10 @@ Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Sig
 - QR-3 (proposing): the proposer's client syncs the org log and builds the proposal at its usable head
   (`base` = that head), with a fresh random id, `time` = its clock, `expiry` = `time` + 7 days, the type and body of
   the change; it checks the change against its validated state as if it were appended (every rule of 03 §2 and §6
-  except the number of signatures: `OrgLog.CheckProposal`), shows it decoded (QU-4), then stores the relay proposal
-  and its own approval. At threshold 1 it appends the entry instead (no relay).
+  except the number of signatures: `OrgLog.CheckProposal`), shows it decoded (QU-4, QU-4a), then stores the relay
+  proposal and its own approval. At threshold 1 it appends the entry instead (no relay). A policy replaces the whole
+  policy: it is signed only on the head it was compared with (`sync.Engine.SetPolicyAt`); if the log moved on while the
+  user decided, nothing is signed (`sync.ErrStale`), so that another admin's change is not undone unseen.
 - QR-4 (reading the relay): a client treats everything the server lists as untrusted. A relay proposal is decoded
   strictly; its `log` must be the org, its type a quorum type, and the proposal id unused in the validated log
   (QU-3). Its status against the validated copy is **open** (base is the usable head, expiry after the own clock and
@@ -60,8 +62,8 @@ Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Sig
   resolves in the signer's validated account log to an identity with `kid` (SR-2, SR-5) and `sig` verifies over the
   reconstructed proposal and the signer element. An approval that fails is ignored and reported as **forged**; two
   approvals of one account count once. The number of valid approvers is shown against the threshold at `base`.
-- QR-5 (approving): only an open proposal is approved, after the client showed it decoded with the proposer, the
-  valid approvers so far and the threshold (QU-4). The approval is signed with the own identity at the own
+- QR-5 (approving): only an open proposal is approved, after the client showed it decoded with every value it changes,
+  before and after (03 QU-4a), the valid approvers so far (the proposer among them) and the threshold (QU-4). The approval is signed with the own identity at the own
   account-log head. A client never signs a proposal whose base is not its usable head: an approval is a statement
   about the state its signer reviewed (M3a: honest admins approve only against their own validated state).
 - QR-5a (confirmed devices only): only a confirmed device (03 AL-12, 07 UC-2) proposes or approves; an unconfirmed
@@ -178,11 +180,13 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
 Everything an admin view shows comes from validated logs, except where marked as a server hint or assertion.
 
 - AV-1 (members): every member with role, group memberships and managed groups, its pin state (PN-1) and, from its
-  validated account log, the number of active device authorities by storage class, passkeys and recovery codes.
+  validated account log, the number of active device authorities by storage class, passkeys and recovery codes, and
+  whether an emergency access (12) is set up; it is not a recovery code. Removed authorities do not count.
 - AV-2 (invitations): open and recently redeemed invitations (server hint, 05 SH-3) and the accounts waiting for
   admission.
-- AV-3 (proposals): the relay proposals with status, change, approvers and threshold (QR-4).
-- AV-4 (policy): the current policy with defaults, the position of the last `set-policy`, `threshold` and whether
+- AV-3 (proposals): the relay proposals with status, change (values before and after, 03 QU-4a), approvers and
+  threshold (QR-4). A change the client cannot show offers no approval.
+- AV-4 (policy): the current policy with defaults and every key (also unknown ones), the position of the last `set-policy`, `threshold` and whether
   the policy is supported (PO-4, PO-5).
 - AV-5 (access matrix): for every org vault whose log the viewer can validate (the server lets only vault members
   read a vault log), the principals with their role, whether they are current org members (OL-5 "former member still

@@ -39,8 +39,8 @@ describe('SecurityCenter', () => {
     expect(hints.getByText('Die Seite bietet TOTP, der Eintrag hat keins.')).toBeTruthy();
     expect(hints.getByText('Die Seite bietet Passkeys, der Eintrag hat keinen.')).toBeTruthy();
     expect(hints.getByRole('heading', { name: 'Passkey möglich · 1' })).toBeTruthy();
-    expect(card('Geräte und Passkeys').getByText('Geräteschlüssel im TPM · dieses Gerät')).toBeTruthy();
-    expect(card('Geräte und Passkeys').getByText('Secure Enclave · vor 1 Stunde')).toBeTruthy();
+    expect(card('Geräte und Passkeys').getByText('Schlüssel in Hardware · dieses Gerät')).toBeTruthy();
+    expect(card('Geräte und Passkeys').getByText('Schlüssel in Hardware · vor 1 Stunde')).toBeTruthy();
     expect(card('Geräte und Passkeys').getByText('prüfen')).toBeTruthy();
     expect(card('Ereignisse').getByText('Passkey hinzugefügt: iCloud-Schlüsselbund')).toBeTruthy();
     expect(card('Ereignisse').getByText('Kontoschlüssel erneuert durch Laptop')).toBeTruthy();

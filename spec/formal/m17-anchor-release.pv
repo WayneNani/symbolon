@@ -3,7 +3,11 @@
         (spec: 03 AN-1, AN-2, AN-4, SR-4; 05 RV-2b; open issue OI-272)
    ======================================================================
 
-   Setting. An org log. The verifier V has seen every rotation below in the signers' account logs
+   Setting. An org log and a vault log, alike except that the release of a vault log also names a
+   head of the vault (04 HD-11, specified, not implemented, OI-308). Which heads that release makes
+   usable is M20's subject; here the head is whatever the server gave the signer, and the model shows
+   that the field changes nothing for the entries of the log.
+   The verifier V has seen every rotation below in the signers' account logs
    (a verifier with a stale copy is the residual AN-3, not modelled). Principals:
      O   owner, honest, current identity skO (never rotated)
      A   member: it signed objects with identity A0 while it was owner, then set its own role to
@@ -56,7 +60,7 @@ reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
 const l_log, t_obj, t_release, t_anchor, nil: bitstring.
 const seq1, seq2, seq3: bitstring.
 const m_fix, m_admin, m_nosr4, m_nopass, m_anyname: bitstring.
-free org, h0, idA, idC: bitstring.
+free org, vault, h0, idA, idC: bitstring.
 
 free skA0: skey [private].  free skA1: skey [private].
 free skC0: skey [private].  free skC1: skey [private].
@@ -92,45 +96,48 @@ query x: bitstring;
   event(VUseVia(m_fix, x));
   event(VUse2(m_fix, x)).
 
-letfun entry(sq: bitstring, prev: bitstring, t: bitstring, b: bitstring, k: pkey) = (l_log, org, sq, prev, t, b, k).
+(* lg: the log, org or vault *)
+letfun entry(lg: bitstring, sq: bitstring, prev: bitstring, t: bitstring, b: bitstring, k: pkey) = (l_log, lg, sq, prev, t, b, k).
+(* the body of a release: the account and, in a vault log only, a head (nil in an org log) *)
+letfun relbody(lg: bitstring, id: bitstring, hd: bitstring) = if lg = vault then (id, hd) else (id, nil).
 
 (* ---------- honest A, before its rotation: objects signed with A0 ---------- *)
-let A =
+let A(lg: bitstring) =
   new x: bitstring;
   event ASigned(x);
-  out(c, sign(skA0, entry(seq1, h0, t_obj, x, spk(skA0)))).
+  out(c, sign(skA0, entry(lg, seq1, h0, t_obj, x, spk(skA0)))).
 
 (* ---------- honest C, before its rotation: objects and a release signed with C0 ---------- *)
-let CObj =
+let CObj(lg: bitstring) =
   new y: bitstring;
-  let m = entry(seq1, h0, t_obj, y, spk(skC0)) in
+  let m = entry(lg, seq1, h0, t_obj, y, spk(skC0)) in
   insert cGenuine(m);
   event CSigned(y);
   out(c, sign(skC0, m)).
 
-let CRelease =
-  in(c, m1: bitstring);
-  let (=l_log, =org, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
+let CRelease(lg: bitstring) =
+  in(c, (m1: bitstring, hd: bitstring));
+  let (=l_log, =lg, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
   if k1 = spk(skA0) then
-  let m2 = entry(seq2, H(m1), t_release, idA, spk(skC0)) in
+  let m2 = entry(lg, seq2, H(m1), t_release, relbody(lg, idA, hd), spk(skC0)) in
   event CDecide(x);
   insert cGenuine(m2);
   out(c, sign(skC0, m2)).
 
 (* ---------- honest C after its rotation: anchors with C1 (AN-2) ---------- *)
-let CAnchor =
+let CAnchor(lg: bitstring) =
   in(c, (m: bitstring, sq: bitstring));
-  let (=l_log, =org, s: bitstring, p: bitstring, t: bitstring, b: bitstring, k: pkey) = m in
-  let a = sign(skC1, entry(sq, H(m), t_anchor, nil, spk(skC1))) in
+  let (=l_log, =lg, s: bitstring, p: bitstring, t: bitstring, b: bitstring, k: pkey) = m in
+  let a = sign(skC1, entry(lg, sq, H(m), t_anchor, nil, spk(skC1))) in
   if k = spk(skC0) then (get cGenuine(=m) in out(c, a)) else out(c, a).
 
 (* ---------- honest O: releases A after being shown A's object ---------- *)
-let O =
-  in(c, m1: bitstring);
-  let (=l_log, =org, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
+let O(lg: bitstring) =
+  in(c, (m1: bitstring, hd: bitstring));
+  let (=l_log, =lg, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
   if k1 = spk(skA0) then
   event ODecide(x);
-  out(c, sign(skO, entry(seq2, H(m1), t_release, idA, spk(skO)))).
+  out(c, sign(skO, entry(lg, seq2, H(m1), t_release, relbody(lg, idA, hd), spk(skO)))).
 
 (* ---------- verifier, shape V1: A's object, then a release of A ---------- *)
 (* identities with the right to anchor after seq 1 that are current in V's view *)
@@ -141,14 +148,15 @@ letfun current(md: bitstring, k: pkey) =
   else if md = m_nosr4 && k = spk(skA1) then true
   else false.
 
-let V1(md: bitstring) =
+let V1(md: bitstring, lg: bitstring) =
   in(c, (s1: bitstring, s2: bitstring, s3: bitstring));
   let m1 = getmsg(s1) in
-  let (=l_log, =org, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
+  let (=l_log, =lg, =seq1, =h0, =t_obj, x: bitstring, k1: pkey) = m1 in
   if k1 = spk(skA0) then
   if verify(s1, k1, m1) = true then
   let m2 = getmsg(s2) in
-  let (=l_log, =org, =seq2, h1: bitstring, =t_release, =idA, k2: pkey) = m2 in
+  let (=l_log, =lg, =seq2, h1: bitstring, =t_release, (=idA, hd: bitstring), k2: pkey) = m2 in
+  if lg = vault || hd = nil then
   if h1 = H(m1) then
   if verify(s2, k2, m2) = true then
   if current(md, k2) then event VUse(md, x)
@@ -156,30 +164,33 @@ let V1(md: bitstring) =
     if md = m_nopass then event VUse(md, x)
     else
       let m3 = getmsg(s3) in
-      let (=l_log, =org, =seq3, h2: bitstring, =t_anchor, =nil, k3: pkey) = m3 in
+      let (=l_log, =lg, =seq3, h2: bitstring, =t_anchor, =nil, k3: pkey) = m3 in
       if k3 = spk(skC1) then
       if h2 = H(m2) then
       if verify(s3, k3, m3) = true then
       event VUse(md, x); event VUseVia(md, x)).
 
 (* ---------- verifier, shape V2: an object of the admin C, then C's anchor or a release of C ---------- *)
-let V2(md: bitstring) =
+let V2(md: bitstring, lg: bitstring) =
   in(c, (s1: bitstring, s2: bitstring));
   let m1 = getmsg(s1) in
-  let (=l_log, =org, =seq1, =h0, =t_obj, y: bitstring, k1: pkey) = m1 in
+  let (=l_log, =lg, =seq1, =h0, =t_obj, y: bitstring, k1: pkey) = m1 in
   if k1 = spk(skC0) then
   if verify(s1, k1, m1) = true then
   let m2 = getmsg(s2) in
-  let (=l_log, =org, =seq2, h1: bitstring, t2: bitstring, b2: bitstring, k2: pkey) = m2 in
+  let (=l_log, =lg, =seq2, h1: bitstring, t2: bitstring, b2: bitstring, k2: pkey) = m2 in
   if h1 = H(m1) then
   if verify(s2, k2, m2) = true then
   if t2 = t_anchor && k2 = spk(skC1) then event VUse2(md, y)
-  else if md = m_anyname && t2 = t_release && b2 = idC then (
+  else if md = m_anyname && t2 = t_release then (
+    let (=idC, hd: bitstring) = b2 in
     (* any admin, the malicious M included, may sign it *)
     if k2 = spk(skO) || k2 = spk(skM) then event VUse2(md, y)).
 
+let All(lg: bitstring) =
+  (!A(lg)) | (!CObj(lg)) | (!CRelease(lg)) | (!CAnchor(lg)) | (!O(lg)) |
+  (!V1(m_fix, lg)) | (!V1(m_admin, lg)) | (!V1(m_nosr4, lg)) | (!V1(m_nopass, lg)) |
+  (!V2(m_fix, lg)) | (!V2(m_anyname, lg)).
+
 process
-  out(c, (skA0, skA1, skC0, skM)) |
-  (!A) | (!CObj) | (!CRelease) | (!CAnchor) | (!O) |
-  (!V1(m_fix)) | (!V1(m_admin)) | (!V1(m_nosr4)) | (!V1(m_nopass)) |
-  (!V2(m_fix)) | (!V2(m_anyname))
+  out(c, (skA0, skA1, skC0, skM)) | All(org) | All(vault)

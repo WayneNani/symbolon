@@ -625,16 +625,16 @@ func (r *recorder) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) 
 }
 
 // GetHeads implements sync.Transport.
-func (r *recorder) GetHeads(ctx context.Context, vault logs.ID, from uint64) ([][]byte, error) {
-	raw, err := r.Transport.GetHeads(ctx, vault, from)
+func (r *recorder) GetHeads(ctx context.Context, vault logs.ID, from uint64) (sync.HeadPage, error) {
+	page, err := r.Transport.GetHeads(ctx, vault, from)
 	if err != nil {
-		return nil, err
+		return sync.HeadPage{}, err
 	}
 	defer r.lock()()
-	for _, b := range raw {
+	for _, b := range page.Records {
 		r.c.rec.addHead(vault, b)
 	}
-	return raw, nil
+	return page, nil
 }
 
 // PutHead implements sync.Transport.

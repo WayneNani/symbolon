@@ -45,7 +45,12 @@ func (f *itemFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.privateKey, "private-key", "", "file with the SSH private key (ssh-key)")
 	fs.StringVar(&f.publicKey, "public-key", "", "file with the SSH public key (ssh-key)")
 	fs.Var(&f.urls, "url", "URL (repeatable; edit replaces all)")
-	fs.Var(&f.tags, "tag", "tag (repeatable; edit replaces all)")
+	fs.Func("tag", "tag (repeatable; edit replaces all)", func(s string) error {
+		if strings.HasPrefix(strings.TrimSpace(s), recordTag) {
+			return errRecordTag
+		}
+		return f.tags.Set(s)
+	})
 	fs.BoolVar(&f.password, "password", false, "ask for a password at a hidden prompt")
 	fs.BoolVar(&f.key, "key", false, "ask for the API key at a hidden prompt (api-key)")
 	fs.BoolVar(&f.secret, "secret", false, "ask for the API secret at a hidden prompt (api-key)")
@@ -54,6 +59,10 @@ func (f *itemFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.notes, "notes", false, "read the notes from stdin until end of input")
 	fs.IntVar(&f.generate, "generate", 0, "generate a random password of this length instead of asking")
 }
+
+// errRecordTag refuses a tag that would turn an item into a directory record: lists and the export would hide it, and
+// this CLI could take it for a vault, org, group or contact (04 IT-15).
+const errRecordTag cliError = "tags that begin with " + recordTag + " are reserved for Symbolon's own records"
 
 // itemUsage lists the item subcommands.
 const itemUsage = "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff|restore"
@@ -477,15 +486,30 @@ func itemEdit(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	old := passwords(p)
-	if err := f.apply(e, p); err != nil {
+	mine := *p
+	mine.Fields = slices.Clone(p.Fields) // apply sets values in place
+	if err := f.apply(e, &mine); err != nil {
 		return err
 	}
-	stampPassword(old, p, e.clock())
-	if err := x.writeItem(ctx, vault, id, p); err != nil {
+	now := e.clock()
+	var title string
+	err = x.writeItemWith(ctx, vault, id, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		cp, err := currentPlain(cur)
+		if err != nil {
+			return nil, err
+		}
+		q, err := mergeEdit(p, &mine, cp, f.parts())
+		if err != nil {
+			return nil, err
+		}
+		stampPassword(passwords(cp), q, now)
+		title = q.Title
+		return carryAttachments(k, cur, q)
+	})
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stdout, "Updated %q (%s).\n", p.Title, shortID(id))
+	fmt.Fprintf(e.stdout, "Updated %q (%s).\n", title, shortID(id))
 	return nil
 }
 

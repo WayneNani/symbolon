@@ -432,6 +432,33 @@ func TestCheckBlobs(t *testing.T) { // HD-7
 	}
 }
 
+// TestVerifyOwnHead (HD-3): the check before an upload refuses what a reader refuses: a signature by another identity than
+// the author's, and an author without the right to write at the head's position.
+func TestVerifyOwnHead(t *testing.T) {
+	c := newChain(t)
+	good := c.successor()
+	stranger := good
+	stranger.Author.Account = ID{0xee}
+	otherKey := good
+	otherKey.Author = c.authorB // signed by A
+	verify := func(h Head) error {
+		sh, err := DecodeSignedHead(c.rawHead(t, h).Head)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sh.Verify(c.reader.Authority)
+	}
+	if err := verify(good); err != nil {
+		t.Fatalf("own head: %v", err)
+	}
+	if err := verify(otherKey); !errors.Is(err, ErrIntegrity) {
+		t.Fatalf("other identity: %v", err)
+	}
+	if err := verify(stranger); !errors.Is(err, errFakeNoWrite) {
+		t.Fatalf("no writer: %v", err)
+	}
+}
+
 func TestNextHeadErrors(t *testing.T) {
 	c := newChain(t)
 	c.accept(t, c.next(t, c.idA, c.log2, c.authorA))

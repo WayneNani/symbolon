@@ -9,15 +9,41 @@ describe('content handler', () => {
   it('detects without values, fills, reads only on its own origin', () => {
     load(page);
     const layout = fakeLayout();
-    expect(answer(document, layout, ORIGIN, { kind: 'detect' })).toEqual({ password: true, username: true, otp: false, target: null, blocked: false });
+    expect(answer(document, layout, ORIGIN, { kind: 'detect' })).toEqual({ password: true, username: true, otp: false, target: null, blocked: false, code: { target: null, blocked: false } });
     expect(answer(document, layout, ORIGIN, { kind: 'read', origin: ORIGIN })).toBeNull();
     expect(answer(document, layout, ORIGIN, { kind: 'fill', origin: ORIGIN, username: 'a', password: 'b', allowTarget: null })).toBe('filled');
     expect(answer(document, layout, ORIGIN, { kind: 'read', origin: ORIGIN })).toEqual({ username: 'a', password: 'b' });
     expect(answer(document, layout, ORIGIN, { kind: 'read', origin: 'https://other.example' })).toBeNull();
-    expect(answer(document, layout, ORIGIN, { kind: 'fill-code', origin: ORIGIN, code: '1' })).toBe('no-field');
+    expect(answer(document, layout, ORIGIN, { kind: 'fill-code', origin: ORIGIN, code: '1', allowTarget: null })).toBe('no-field');
     load('<input id="p" type="password" data-rect="0 0 100 20">');
     (document.querySelector('#p') as HTMLInputElement).value = 'x';
     expect(answer(document, fakeLayout(), ORIGIN, { kind: 'read', origin: ORIGIN })).toEqual({ username: '', password: 'x' });
+  });
+
+  it('says which fields a page has', () => {
+    load('<input id="otp" autocomplete="one-time-code" data-rect="0 0 100 20">');
+    expect(answer(document, fakeLayout(), ORIGIN, { kind: 'detect' })).toEqual({ password: false, username: false, otp: true, target: null, blocked: false, code: { target: null, blocked: false } });
+    expect(answer(document, fakeLayout(), ORIGIN, { kind: 'read', origin: ORIGIN })).toBeNull();
+  });
+
+  it('passes the confirmed target of a code on', () => {
+    load('<form action="https://verify.example.net/"><input id="otp" autocomplete="one-time-code" data-rect="0 0 100 20"></form>');
+    expect(answer(document, fakeLayout(), ORIGIN, { kind: 'detect' })).toMatchObject({ target: null, blocked: false, code: { target: 'https://verify.example.net', blocked: false } });
+    const send = (allowTarget: string | null) => answer(document, fakeLayout(), ORIGIN, { kind: 'fill-code', origin: ORIGIN, code: '1', allowTarget });
+    expect([send(null), send('https://verify.example.net')]).toEqual(['target', 'filled']);
+  });
+
+  it('sees a submit whose event the page stops', () => {
+    load(page);
+    const report = vi.fn();
+    watchSubmits(document, fakeLayout(), () => ORIGIN, report);
+    const form = document.querySelector('form')!;
+    (document.querySelector('#p') as HTMLInputElement).value = 'secret';
+    form.addEventListener('submit', (e) => {
+      e.stopPropagation();
+    });
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    expect(report).toHaveBeenCalledWith({ username: '', password: 'secret' });
   });
 
   it('reports submits with a password and nothing else', () => {
@@ -54,9 +80,9 @@ describe('content handler', () => {
     load(page);
     const layout = fakeLayout();
     const opaque = windowOrigin(window);
-    expect(answer(document, layout, opaque, { kind: 'detect' })).toEqual({ password: false, username: false, otp: false, target: null, blocked: true });
+    expect(answer(document, layout, opaque, { kind: 'detect' })).toEqual({ password: false, username: false, otp: false, target: null, blocked: true, code: { target: null, blocked: true } });
     expect(answer(document, layout, opaque, { kind: 'fill', origin: ORIGIN, username: 'a', password: 'b', allowTarget: null })).toBe('origin');
-    expect(answer(document, layout, opaque, { kind: 'fill-code', origin: ORIGIN, code: '1' })).toBe('origin');
+    expect(answer(document, layout, opaque, { kind: 'fill-code', origin: ORIGIN, code: '1', allowTarget: null })).toBe('origin');
     (document.querySelector('#p') as HTMLInputElement).value = 'x';
     expect(answer(document, layout, opaque, { kind: 'read', origin: ORIGIN })).toBeNull();
     expect((document.querySelector('#u') as HTMLInputElement).value).toBe('');

@@ -99,18 +99,11 @@ func without(list []Followup, f Followup) []Followup {
 }
 
 // stage persists follow-ups before the entries they follow are uploaded (SH-9): they are added to the persisted state
-// at once (one state write, CS-4), so that they survive a failure of the rest of the operation. The working copy of
-// the operation does not get them: it replaces the persisted state only when the operation succeeded, that is when
-// every follow-up was performed.
+// at once (persist), so that they survive a failure of the rest of the operation. The working copy of the operation does
+// not get them: it replaces the persisted state only when the operation succeeded, that is when every follow-up was
+// performed.
 func (e *Engine) stage(fs []Followup) error {
-	st := e.st.clone()
-	st.Outbox = append(st.Outbox, fs...)
-	st.Counter++
-	if err := e.save(st); err != nil {
-		return err
-	}
-	e.st = st
-	return nil
+	return e.persist(func(st *ClientState) { st.Outbox = append(st.Outbox, fs...) })
 }
 
 // save seals and stores a state. If it does not fit (CS-22), the copies of the org, vault and pinned account logs are
@@ -166,17 +159,19 @@ func (e *Engine) Outbox() []Followup { return e.State().Outbox }
 
 // Resume completes the follow-ups that interrupted operations left pending (SH-9, OI-45), in order. For each it syncs
 // the log it follows (once per log) and decides by the validated copy: an entry in the copy has landed, so the
-// follow-up is performed and removed; another entry at its position means the entry never landed (a lost race or a
-// failed upload), so the follow-up is dropped; a copy that ends before the position keeps it. Nothing the server says
-// about envelopes or memberships is trusted: only the validated log decides. A log that fails to sync, or a
-// follow-up the server refuses, keeps its follow-ups; the other ones still complete, and the progress is persisted.
-// It returns the number of follow-ups performed and the errors met.
+// follow-up is performed and removed, unless a later entry made it void (superseded); another entry at its position
+// means the entry never landed (a lost race or a failed upload), so the follow-up is dropped; a copy that ends before
+// the position keeps it. Nothing the server says about envelopes or memberships is trusted: only the validated log
+// decides. A log that fails to sync, or a follow-up the server refuses, keeps its follow-ups; the other ones still
+// complete, and the progress is persisted. A vault log that waits for the anchor of another account (AN-1) still gives
+// away the envelopes of members it lists for certain (deliverable): the anchor may wait for exactly that envelope. It
+// returns the number of follow-ups performed and the errors met.
 func (e *Engine) Resume(ctx context.Context) (int, error) {
 	n := 0
 	var errs []error
 	err := e.run(ctx, func(w *ClientState) error {
 		copies := map[logs.LogID]container{}
-		failed := map[logs.LogID]bool{}
+		failed, waits := map[logs.LogID]bool{}, map[logs.LogID]error{}
 		for _, f := range append([]Followup(nil), w.Outbox...) {
 			if failed[f.Log] {
 				continue
@@ -188,6 +183,10 @@ func (e *Engine) Resume(ctx context.Context) (int, error) {
 				continue
 			}
 			done, err := e.resumeOne(ctx, w, c, f)
+			if errors.Is(err, logs.ErrAnchorPending) {
+				waits[f.Log] = err // the envelopes after it may be deliverable
+				continue
+			}
 			if err != nil {
 				failed[f.Log] = true
 				errs = append(errs, err)
@@ -197,12 +196,18 @@ func (e *Engine) Resume(ctx context.Context) (int, error) {
 				n++
 			}
 		}
+		for _, err := range waits {
+			errs = append(errs, err)
+		}
 		return nil
 	})
 	return n, errors.Join(append(errs, err)...)
 }
 
-// followCopy returns the validated copy of the log a follow-up follows, synced once per Resume.
+// followCopy returns the validated copy of the log a follow-up follows, synced once per Resume. The copy of a vault log
+// that waits for an anchor itself (not for its org log, VL-7) is replayed with every served entry; one that holds
+// entries of a superseded identity of the own account which this device did not validate before is refused as at a
+// re-anchoring (servedVault, AN-2).
 func (e *Engine) followCopy(ctx context.Context, w *ClientState, copies map[logs.LogID]container,
 	id logs.LogID) (container, error) {
 	if c, ok := copies[id]; ok {
@@ -217,20 +222,25 @@ func (e *Engine) followCopy(ctx context.Context, w *ClientState, copies map[logs
 		c = o
 	} else {
 		v := e.vault(id.ID)
-		if err := e.syncVaultLog(ctx, w, id.ID, v); err != nil {
+		err := e.syncVaultLog(ctx, w, id.ID, v)
+		c = v.log
+		if errors.Is(err, logs.ErrAnchorPending) {
+			c, err = e.servedVault(ctx, w, id.ID)
+		}
+		if err != nil {
 			return nil, err
 		}
-		c = v.log
 	}
 	copies[id] = c
 	return c, nil
 }
 
-// superseded reports whether a mirror change (membership kinds) no longer matches the role its target holds at the end
-// of the validated copy c. Envelopes belong to their entry and stay.
+// superseded reports whether a later entry of the validated copy c made a follow-up void: a mirror change (membership
+// kinds) that no longer matches the role its target holds, or an envelope for a principal that was removed since. The
+// server refuses such an envelope for good, and it would hold back the envelopes of the others.
 func superseded(c container, f Followup) bool {
 	if followKinds[f.Kind].envelope {
-		return false
+		return !active(c.(*logs.VaultLog), f.Target) // envelopes follow vault logs only (checkOutbox)
 	}
 	if o, ok := c.(*logs.OrgLog); ok {
 		return mirrorRole(o, f.Target) != f.Role
@@ -240,9 +250,22 @@ func superseded(c container, f Followup) bool {
 	return string(r) != f.Role
 }
 
+// deliverable reports whether an envelope may be sent although the vault log waits for an anchor (AN-1): the log lists
+// its recipient in the state before the waiting entries, which may be used, and no later entry removed it.
+func deliverable(v *logs.VaultLog, f Followup) bool {
+	if !followKinds[f.Kind].envelope {
+		return false
+	}
+	if r, _ := v.RoleAt(f.Target, v.Head()); r == logs.RoleNone {
+		return false
+	}
+	return active(v, f.Target)
+}
+
 // resumeOne decides one follow-up by the validated copy c (see Resume) and reports whether it was performed. A
 // membership follow-up that no longer matches the role in the copy is dropped: a later entry changed the role, and
-// performing the old one would undo the mirror change that came with it.
+// performing the old one would undo the mirror change that came with it. While the log waits for an anchor, only a
+// deliverable envelope is decided (logs.ErrAnchorPending otherwise).
 func (e *Engine) resumeOne(ctx context.Context, w *ClientState, c container, f Followup) (bool, error) {
 	err := c.Contains(f.Entry)
 	if errors.Is(err, logs.ErrFork) {
@@ -250,6 +273,9 @@ func (e *Engine) resumeOne(ctx context.Context, w *ClientState, c container, f F
 	}
 	if err != nil {
 		return false, nil
+	}
+	if v, ok := c.(*logs.VaultLog); ok && v.Pending() != nil && !deliverable(v, f) {
+		return false, v.Pending() // decided once the log may be used again
 	}
 	if superseded(c, f) {
 		w.Outbox = without(w.Outbox, f)

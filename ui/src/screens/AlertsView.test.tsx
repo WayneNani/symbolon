@@ -124,6 +124,18 @@ describe('AlertsView', () => {
     });
   });
 
+  it('claims nothing an alert does not say', async () => {
+    const data = sampleData(Date.now());
+    data.security.alerts = [
+      alert({ id: 'transparency-alarm', kind: 'transparency-alarm', severity: 'alarm', detail: 'conflict', decision: 'accept' }),
+      alert({ id: 'emergency:1', kind: 'emergency-request', severity: 'alarm', name: 'Bob', at, until, decision: 'veto' }),
+    ];
+    await openAlerts({ data });
+    const [alarm, request] = within(screen.getByRole('list', { name: 'Meldungen' })).getAllByRole('listitem');
+    expect(alarm!.textContent).not.toMatch(/Betrifft das Konto/);
+    expect(request!.textContent).not.toMatch(/ließ sich nicht prüfen|kann nicht widersprechen/);
+  });
+
   it('warns about emergency requests and vetoes them after a question', async () => {
     const data = sampleData(Date.now());
     data.security.alerts = [

@@ -7,6 +7,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/client"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
@@ -100,6 +101,27 @@ func TestEmergencyVeto(t *testing.T) {
 	}
 	x.app.Lock()
 	must(t, x.b.Unlock())
+}
+
+// TestEmergencyVetoSyncsFirst (05 §6 step 1, 03 AN-2): what another device wrote since the last sync of the app is taken
+// in before the rotation of the veto, so that it does not stop the re-anchoring of its vault.
+func TestEmergencyVetoSyncsFirst(t *testing.T) {
+	w, x, v := secretsWorld(t)
+	bob := w.account("bob", "bob-laptop")
+	trustees(t, w.phone, bob, w.account("carol", "carol-laptop"))
+	id := bob.requestEmergency(t, w.phone.acct())
+	_, err := x.b.SyncNow()
+	must(t, err)
+	w.phone.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "written meanwhile"})
+	must(t, x.b.ResolveAlert("emergency:"+id.String(), decisionVeto))
+	st, err := x.b.SyncNow()
+	must(t, err)
+	if st.Problem != nil || len(st.FailedVaults) != 0 {
+		t.Fatalf("sync after the veto %+v", st)
+	}
+	if err := x.app.s.eng.VaultLog(v).Pending(); err != nil {
+		t.Fatalf("vault not re-anchored: %v", err)
+	}
 }
 
 // TestEmergencyVetoFailures (12 EA-23): the removal of the emergency authority counts, also when the server refuses the

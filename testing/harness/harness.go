@@ -263,10 +263,11 @@ func (c *client) CreateVault(ctx context.Context, v logs.ID) error {
 	return t.CreateVault(ctx, v)
 }
 
-func (c *client) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+func (c *client) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	call, t := c.begin(OpGetHeads, logs.KindVault, v)
-	out, err := t.GetHeads(ctx, v, from)
-	return c.bytesOut(call, out, err)
+	page, err := t.GetHeads(ctx, v, from)
+	page.Records, err = c.bytesOut(call, page.Records, err)
+	return page, err
 }
 
 func (c *client) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {

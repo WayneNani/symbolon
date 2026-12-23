@@ -3,6 +3,7 @@ package vaultapp
 import (
 	"context"
 	"encoding/hex"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
@@ -47,16 +48,23 @@ func (s *session) layer() *devicelayer.Session {
 	}
 }
 
-// anchorVaults are the secrets vaults of the directory and the shared vaults this session synced.
+// anchorVaults are the secrets vaults of the directory, the shared vaults this session synced and those whose last sync
+// failed: a removal concerns them as well, so the plan lists them and the re-anchoring tries them.
 func (s *session) anchorVaults() []devicelayer.Vault {
 	var out []devicelayer.Vault
+	unsynced := slices.Clone(s.unsynced)
 	for _, v := range directory(s.read(s.personal())) {
-		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name})
+		failed := slices.Contains(unsynced, v.id)
+		unsynced = slices.DeleteFunc(unsynced, func(id logs.ID) bool { return id == v.id })
+		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name, Unsynced: failed})
 	}
 	for _, v := range s.vaults {
 		if v.shared {
 			out = append(out, devicelayer.Vault{ID: v.id, Name: v.name})
 		}
+	}
+	for _, id := range unsynced {
+		out = append(out, devicelayer.Vault{ID: id, Name: id.String()[:8], Unsynced: true}) // its name is in the vault
 	}
 	return out
 }
@@ -158,6 +166,7 @@ func (s *session) removeDevice(ctx context.Context, deviceID string) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
+	s.syncBeforeRotation(ctx)
 	a, err := s.removable(deviceID)
 	if err != nil {
 		return err
@@ -168,6 +177,12 @@ func (s *session) removeDevice(ctx context.Context, deviceID string) error {
 	}
 	return s.rotatePublish(ctx, out, a.ID)
 }
+
+// syncBeforeRotation is the pre-rotation sync (05 §6 step 1): the re-anchoring compares every log and head chain with
+// the position validated before the rotation (03 AN-2), so what another own device wrote since the last sync must be
+// taken in first; the vault would otherwise wait for a decision of its admins. What cannot be synced keeps its older
+// position and does not stop the removal of a device.
+func (s *session) syncBeforeRotation(ctx context.Context) { _, _ = s.refresh(ctx) }
 
 // GetRemovalPlan describes what removing a device (or passkey, or recovery code) does.
 func (b *Bindings) GetRemovalPlan(deviceID string) (RemovalPlan, error) {

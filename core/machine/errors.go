@@ -20,6 +20,10 @@ const (
 	ErrTTL Error = "machine: invalid cache TTL"
 	// ErrUnknownVault: the machine holds no grant for the vault.
 	ErrUnknownVault Error = "machine: no grant for this vault"
+	// ErrRevoked: the vault log says that the machine's access to the vault was revoked.
+	ErrRevoked Error = "machine: access to this vault was revoked"
+	// ErrNoEnvelope: the vault was rotated, and the server does not deliver the machine's envelope with the new key.
+	ErrNoEnvelope Error = "machine: the vault has a new key, and the server did not deliver it to this machine"
 	// ErrNoCache: the server is unreachable and no cache entry exists for the vault (MS-3, fail closed).
 	ErrNoCache Error = "machine: server unreachable and no cached secrets"
 	// ErrExpired: the server is unreachable and the cache entry has expired (MS-3, fail closed).

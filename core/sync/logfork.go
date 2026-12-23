@@ -170,6 +170,7 @@ func (e *Engine) switchLog(w *ClientState, id logs.LogID, b branchLog, res logs.
 func (e *Engine) resetVault(w *ClientState, vault ID) {
 	*e.vault(vault) = *e.newVault(vault, items.NewVaultState(items.ID(vault)))
 	w.Heads = slices.DeleteFunc(w.Heads, func(h HeadState) bool { return h.Vault == vault })
+	w.Written = unwritten(w.Written, vault)
 	delete(e.keys.keys, vault)
 }
 
@@ -232,44 +233,30 @@ func (s *staged) add(en *logs.Entry) *logs.Entry {
 func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.Device, v *logs.VaultLog,
 	fk *logs.LogFork, identity *crypto.AuthorityKeys) error {
 	vault := v.Vault()
-	scratch, _ := logs.ReplayVault(vault, resolver{e}, v.Entries()) // validated before
-	orgRef := e.replayedOrgRef(scratch)
-	s := &staged{scratch: scratch}
-	s.add(e.nextEntry(scratch, logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: fk.Own[0].Ref()}, orgRef, identity))
-	var fs []Followup
+	scratch := v.Clone() // replayed in this operation (branch)
+	c := e.change(scratch, e.replayedOrgRef(scratch), identity)
+	c.switches = true
+	c.add(logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: fk.Own[0].Ref()})
+	var roles []Followup
 	carry := v.Carry(fk)
-	for _, c := range carry.Roles {
-		typ, body := carryVault(c)
-		en := s.add(e.nextEntry(scratch, typ, body, orgRef, identity))
-		fs = append(fs, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowVaultMember, Target: c.Account,
-			Role: c.Role})
+	for _, r := range carry.Roles {
+		en := c.add(carryVault(r))
+		roles = append(roles, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowVaultMember, Target: r.Account,
+			Role: r.Role})
 	}
 	for _, r := range carry.Ended {
-		s.add(e.nextEntry(scratch, logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: r}, orgRef, identity))
+		c.add(logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: r})
 	}
-	tk, epoch := newTK(), scratch.LastEpoch()+1
-	refs, envs, err := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
+	epoch, tk, err := c.addRotate(d) // quorumIdentity checked the device
 	if err != nil {
 		return err
 	}
-	rot := s.add(e.nextEntry(scratch, logs.TypeRotate, logs.VaultRotateBody{Epoch: epoch,
-		TKCommit: logs.TKCommit(vault, epoch, tk), Envelopes: refs}, orgRef, identity))
-	if s.err != nil {
-		return s.err
-	}
-	for i := range envs {
-		envs[i].Entry = rot.Ref()
-	}
+	c.follow = append(c.follow, roles...)
 	res, err := scratch.Resolve(fk)
 	if err != nil {
 		return classify(err)
 	}
-	// quorumIdentity checked the device (writerOf); the TK matches the rotate just appended.
-	wrap := must(d.KeyringWrap(scratch, epoch, tk))
-	if err := e.putKeyring(ctx, wrap); err != nil {
-		return err
-	}
-	if err := e.publish(ctx, s.entries, append(envs, fs...)); err != nil {
+	if err := e.upload(ctx, w, c); err != nil {
 		return err
 	}
 	e.switchLog(w, vaultLog(vault), scratch, res)
@@ -296,7 +283,7 @@ func (e *Engine) resolveOrg(ctx context.Context, w *ClientState, o *logs.OrgLog,
 		return out, err
 	}
 	org := o.ID().ID
-	scratch, _ := logs.ReplayOrg(org, resolver{e}, o.Entries()) // validated before
+	scratch := o.Clone() // replayed in this operation (branch)
 	changes := []orgChange{{typ: logs.TypeResolveFork, body: body, quorum: true}}
 	changes = append(changes, carryOrg(o, o.Carry(fk))...)
 	s := &staged{scratch: scratch}
@@ -315,7 +302,8 @@ func (e *Engine) resolveOrg(ctx context.Context, w *ClientState, o *logs.OrgLog,
 	if err != nil {
 		return QuorumOutcome{}, classify(err)
 	}
-	if err := e.publish(ctx, s.entries, fs); err != nil {
+	// The mark moves to the entries without a sync, as in resolveVault.
+	if err := e.send(ctx, s.entries, fs, true, func() error { return e.served(ctx, s.entries) }); err != nil {
 		return QuorumOutcome{}, err
 	}
 	e.switchLog(w, orgLog(org), scratch, res)
@@ -349,17 +337,6 @@ func carryRole(o *logs.OrgLog, c logs.Carried) orgChange {
 	}
 	return orgChange{typ: logs.TypeSetRole, body: logs.OrgSetRoleBody{Member: c.Account, Role: logs.OrgRole(c.Role)},
 		quorum: true, accounts: []ID{c.Account}}
-}
-
-// publish stages the follow-ups of new entries (SH-9), appends the entries and performs the follow-ups.
-func (e *Engine) publish(ctx context.Context, entries []*logs.Entry, fs []Followup) error {
-	if err := e.stage(fs); err != nil {
-		return err
-	}
-	if err := e.appendAll(ctx, entries); err != nil {
-		return err
-	}
-	return e.complete(ctx, fs)
 }
 
 // ---- FR-9: entries of an abandoned account branch ----

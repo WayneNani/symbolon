@@ -1,0 +1,429 @@
+package space.symbolon.android.ui
+
+import androidx.lifecycle.viewModelScope
+import java.lang.reflect.Modifier
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import space.symbolon.android.core.Alert
+import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.LockState
+import space.symbolon.android.push.FakeDistributor
+import space.symbolon.android.push.MemoryPushStore
+import space.symbolon.android.push.PushController
+
+/**
+ * The core locks while an action runs (idle, screen off, "Sperren"): whatever the action does afterwards, the lock
+ * screen with its button stands, nothing of the vault shows, and the next unlock starts clean (spec/07 KS-5). Every
+ * action of the view model runs once for each of its calls and each [Moment] of the lock.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class LockDuringActionTest {
+    private val main = StandardTestDispatcher()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(main)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private enum class Moment {
+        /** While the call runs, which still succeeds: the lock is known before its result. */
+        IN_CALL,
+
+        /** Right after the call: the result arrives first. */
+        AFTER_CALL,
+
+        /** While the call runs, and something else (autofill) unlocks the core again at once. */
+        RELOCKED,
+    }
+
+    /** [base] with a step before and after everything it runs. */
+    private class Stepping(private val base: CoroutineDispatcher) : CoroutineDispatcher() {
+        var before: () -> Unit = {}
+        var after: () -> Unit = {}
+        override fun dispatch(context: CoroutineContext, block: Runnable) = base.dispatch(context) {
+            before()
+            block.run()
+            after()
+        }
+    }
+
+    /** Runs nothing until [run]. */
+    private class Held : CoroutineDispatcher() {
+        private val queue = ArrayDeque<Runnable>()
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            queue += block
+        }
+
+        fun run() {
+            while (queue.isNotEmpty()) queue.removeFirst().run()
+        }
+    }
+
+    /** One action, named like its function: what comes before it, and the call. */
+    private class Case(
+        val name: String,
+        val before: World.() -> Unit = {},
+        val backend: FakeBackend.() -> Unit = {},
+        val act: World.() -> Unit,
+    )
+
+    private inner class World(val scope: TestScope, configure: FakeBackend.() -> Unit, kind: String = "ready") {
+        val b = FakeBackend(kind).apply(configure)
+        val io = Stepping(StandardTestDispatcher(scope.testScheduler))
+        val vm = AppViewModel(b, io, now = { scope.testScheduler.currentTime },
+            push = PushController(MemoryPushStore(), b, FakeDistributor()))
+        private var left = -1
+        var calls = 0
+
+        /** Lets everything run that needs no time (the TOTP code and the agent requests are asked again for ever). */
+        fun settle() = scope.advanceTimeBy(10)
+
+        /** Locks at the [n]th call from now. */
+        fun lockAt(n: Int, moment: Moment) {
+            left = n
+            calls = 0
+            val step = {
+                calls++
+                if (left-- == 0) {
+                    b.lock()
+                    if (moment == Moment.RELOCKED) b.unlock()
+                }
+            }
+            if (moment == Moment.AFTER_CALL) io.after = step else b.duringCall = step
+        }
+
+        fun unlocked() {
+            settle()
+            vm.unlock()
+            settle()
+            assertEquals(Screen.Vault, vm.state.value.screen)
+        }
+
+        fun item() = go { open("v:1") }
+        fun alerts() = go { openAlerts() }
+        fun waiting() = go { openWaiting() }
+        fun go(f: AppViewModel.() -> Unit) {
+            vm.f()
+            settle()
+        }
+    }
+
+    private fun world(configure: FakeBackend.() -> Unit = {}, kind: String = "ready", f: World.() -> Unit) =
+        runTest(main, timeout = 60.seconds) {
+            val w = World(this, configure, kind)
+            try {
+                w.f()
+            } finally {
+                w.vm.viewModelScope.cancel()
+            }
+        }
+
+    private val trashed: FakeBackend.() -> Unit = {
+        unlock()
+        moveToTrash("v:1")
+        lock()
+    }
+    private val strangers = listOf(FakeBackend.strangersVault, FakeBackend.strangersVault.copy(id = "b", ownerId = "b"),
+        FakeBackend.strangersVault.copy(id = "used", ownerId = "c", inUse = true, name = "Haushalt"))
+    private val end = Alert("x", "registration-unknown", "warning", "abcd", "", "device", emptyList(), "", "", "end")
+
+    private val cases = listOf(
+        Case("open") { vm.open("v:1") },
+        Case("back", { item() }) { vm.back() },
+        Case("search") { vm.search("mai") },
+        Case("syncNow", backend = { agents = listOf(FakeBackend.proxyRequest) }) { vm.syncNow() },
+        Case("toggleReveal", { item() }) { vm.toggleReveal("0.1") },
+        Case("copy") { vm.copy("v:1", "0.1") },
+        Case("copyTotp") { vm.copyTotp("v:1") },
+        Case("openUrl") { vm.openUrl("v:1", 0) },
+        Case("newItem") { vm.newItem() },
+        Case("generate", { go { newItem() } }) { vm.generate(vm.state.value.editor!!.fields[1].key) },
+        Case("saveEditor", { item(); vm.editItem() }) { vm.saveEditor() },
+        Case("saveEditor", { go { newItem() }; vm.edit { it.copy(title = "Bank") } }) { vm.saveEditor() },
+        Case("trashItem", { item() }) { vm.trashItem() },
+        Case("openTrash", backend = trashed) { vm.openTrash() },
+        Case("restoreItem", { go { openTrash() } }, trashed) { vm.restoreItem("v:1") },
+        Case("confirm", { go { openTrash() }; vm.askPurge("v:1") }, trashed) { vm.confirm() },
+        Case("confirm", { item(); go { openHistory() }; vm.askRestoreVersion(0) }) { vm.confirm() },
+        Case("confirm", { item(); go { addAttachment { 7 to "Rechnung.pdf" } }; vm.askRemoveAttachment("a1") }) {
+            vm.confirm()
+        },
+        Case("confirm", { go { openLinks() }; vm.askRevokeLink("l1") }) { vm.confirm() },
+        Case("confirm", { alerts(); vm.askDecide("x") }, { extraAlerts = listOf(end) }) { vm.confirm() },
+        Case("confirm", { waiting(); go { moreWaiting() }; vm.askDeclineVault("used") }, { waiting = strangers }) {
+            vm.confirm()
+        },
+        Case("confirmDevice", backend = { confirmed = false }) { vm.confirmDevice() },
+        Case("openWaiting", backend = { waiting = strangers }) { vm.openWaiting() },
+        Case("moreWaiting", { waiting() }, { waiting = strangers }) { vm.moreWaiting() },
+        Case("acceptOwner", { waiting(); vm.askAcceptOwner("aaaaaaaa01") }, { waiting = strangers }) {
+            vm.acceptOwner("mara")
+        },
+        Case("acceptOwner", { waiting(); vm.askAcceptOwner("aaaaaaaa01") }, {
+            waiting = strangers
+            ownerError = ErrorCode.INTEGRITY
+        }) { vm.acceptOwner("mara") },
+        Case("openHistory", { item() }) { vm.openHistory() },
+        Case("compare", { item(); go { openHistory() } }) { vm.compare(0) },
+        Case("toggleDiffValue", { item(); go { openHistory() }; go { compare(0) } }) { vm.toggleDiffValue("0") },
+        Case("openAlerts") { vm.openAlerts() },
+        Case("acknowledge", { alerts() }) { vm.acknowledge("chg") },
+        Case("review", { alerts() }, { alarm = true }) { vm.review("tl") },
+        Case("accept", { alerts(); go { review("tl") }; vm.setAcceptChecked(true) }, { alarm = true }) { vm.accept() },
+        Case("accept", { alerts(); go { review("tl") }; vm.setAcceptChecked(true) }, {
+            alarm = true
+            acceptError = ErrorCode.INTEGRITY
+        }) { vm.accept() },
+        Case("openTransparency") { vm.openTransparency() },
+        Case("saveWitnesses", { go { openTransparency() } }) { vm.saveWitnesses("ab".repeat(32), "1") },
+        Case("openReport") { vm.openReport() },
+        Case("openSettings") { vm.openSettings() },
+        Case("saveSettings", { go { openSettings() } }) { vm.saveSettings(15, 60) },
+        Case("addAttachment", { item() }) { vm.addAttachment { 7 to "Rechnung.pdf" } },
+        Case("saveAttachment", { item(); go { addAttachment { 7 to "Rechnung.pdf" } } }) {
+            vm.saveAttachment("a1", { 9 }, {})
+        },
+        Case("createShareLink", { item(); vm.openShare() }) { vm.createShareLink("") },
+        Case("openLinks") { vm.openLinks() },
+        Case("openAddDevice") { vm.openAddDevice() },
+        Case("receivePairing", { go { openAddDevice() } }) { vm.receivePairing("GOOD-CODE") },
+        Case("scanned", { go { openAddDevice() }; vm.openScan(true) }) { vm.scanned("SYMBOLON:PAIR:GOOD-CODE") },
+        Case("approvePairing", { go { openAddDevice() }; go { receivePairing("GOOD-CODE") } }) { vm.approvePairing() },
+        Case("openIdp") { vm.openIdp() },
+        Case("startIdp", { go { openIdp() } }) {
+            vm.startIdp("o1") {
+                assertTrue("no browser over the lock screen", b.lockState.value == LockState.UNLOCKED)
+                false
+            }
+        },
+        Case("idpRedirect", { go { openIdp() } }) { vm.idpRedirect("${IdpRedirect.URI}?state=ok&code=c") },
+        Case("cancelIdp", { go { openIdp() } }) { vm.cancelIdp() },
+        Case("openAgents", backend = { agents = listOf(FakeBackend.proxyRequest) }) { vm.openAgents() },
+        Case("resumed", { b.agents = listOf(FakeBackend.proxyRequest) }) { vm.resumed() },
+        Case("decideAgent", { scope.advanceTimeBy(AppViewModel.AGENT_ARM_MS + 10) }, {
+            agents = listOf(FakeBackend.proxyRequest, FakeBackend.totpRequest)
+        }) { vm.decideAgent(true) },
+        Case("setPush") { vm.setPush(true) },
+        Case("reselectPush") { vm.reselectPush() },
+    )
+
+    private fun World.prepare(c: Case) {
+        settle()
+        vm.unlock()
+        settle()
+        c.before(this)
+    }
+
+    @Test
+    fun everyActionLeavesTheLockScreenAndNothingElse() {
+        val withoutCall = mutableSetOf<String>()
+        for (c in cases) {
+            for (moment in Moment.entries) {
+                var n = 0
+                do {
+                    var calls = 0
+                    world(c.backend) {
+                        prepare(c)
+                        lockAt(n, moment)
+                        c.act(this)
+                        settle()
+                        calls = this.calls
+                        val what = "${c.name}, $moment $n"
+                        if (calls <= n) { // the action has no such call
+                            b.lock()
+                            settle()
+                        }
+                        check(what)
+                    }
+                    n++
+                } while (calls >= n)
+                if (moment == Moment.AFTER_CALL && n == 1) withoutCall += c.name
+            }
+        }
+        // A new item asks for the vaults only before the overview is there; every other action was locked in a call.
+        assertEquals(setOf("newItem"), withoutCall)
+    }
+
+    /** The lock screen with a working button and nothing of the vault; the next unlock shows the list alone. */
+    private fun World.check(what: String) {
+        val s = vm.state.value
+        assertEquals(what, Screen.Locked, s.screen)
+        assertEquals(what, s.locked(), s)
+        assertFalse(what, s.busy)
+        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "Zwischenablage")) {
+            assertFalse("$what: ${s.message}", s.message.orEmpty().contains(name))
+        }
+        assertFalse(what, s.toString().contains("Mail"))
+        b.duringCall = {}
+        io.after = {}
+        b.agents = emptyList()
+        vm.unlock()
+        settle()
+        val open = vm.state.value
+        assertEquals(what, Screen.Vault, open.screen)
+        assertEquals(what, UiState(screen = Screen.Vault, items = open.items, sync = open.sync, overview = open.overview,
+            push = open.push, pushApp = open.pushApp), open)
+        assertTrue(what, open.overview != null && open.sync != null)
+    }
+
+    /** The table above has every action of the view model that waits for the core. */
+    @Test
+    fun everyActionIsInTheTable() {
+        val own = setOf("unlock", "lock", "startPairing", "cancelPairing") // tested below
+        val actions = AppViewModel::class.java.declaredMethods
+            .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.returnType == Job::class.java }
+            .map { it.name }.toSet()
+        assertTrue(actions.size > 30)
+        assertEquals(emptySet<String>(), actions - own - cases.map { it.name }.toSet())
+    }
+
+    /** Locked again before the list came up (the screen went off during the prompt): the button is still there. */
+    @Test
+    fun aLockDuringUnlockAndPairing() {
+        for (moment in listOf(Moment.IN_CALL, Moment.AFTER_CALL)) for (n in 0..12) {
+            world {
+                settle()
+                lockAt(n, moment)
+                vm.unlock()
+                settle()
+                b.lock()
+                settle()
+                check("unlock, $moment $n")
+            }
+            world(kind = "new") {
+                settle()
+                lockAt(n, moment)
+                vm.startPairing("https://vault.example.org", "alice", "Pixel")
+                settle()
+                assertEquals(if (b.lockState.value == LockState.LOCKED) Screen.Locked else Screen.Vault,
+                    vm.state.value.screen)
+                b.lock()
+                settle()
+                check("startPairing, $moment $n")
+            }
+        }
+    }
+
+    /** What came before the lock and only then reaches the app (a tap, the answer to the camera question). */
+    @Test
+    fun lateEventsDoNotLeaveTheLockScreen() = world {
+        unlocked()
+        item()
+        vm.copy("v:1", "0.1")
+        settle()
+        assertTrue(vm.state.value.message!!.startsWith("Kopiert."))
+        b.lock()
+        settle()
+        assertEquals(null, vm.state.value.message) // the lock emptied the clipboard, and the name of an item is gone
+        val events = listOf<AppViewModel.() -> Unit>({ openScan(true) }, { scanFailed() }, { openAddDevice() },
+            { scanned("SYMBOLON:PAIR:GOOD-CODE") }, { back() }, { editItem() }, { openShare() }, { newItem() },
+            { search("m") }, { open("v:1") }, { openAlerts() }, { openAgents() }, { agentsRequested() }, { resumed() },
+            { askPurge("v:1") }, { askRevokeLink("l1") }, { setAcceptChecked(true) }, { edit { it.addField("text") } })
+        events.forEachIndexed { i, event ->
+            go(event)
+            val s = vm.state.value
+            assertEquals("event $i", Screen.Locked, s.screen)
+            assertEquals("event $i", s.locked(), s)
+        }
+    }
+
+    /** An action that hangs does not hold up the unlock, and its end does not touch what began since. */
+    @Test
+    fun aHangingCallDoesNotDisableTheUnlock() = runTest(main, timeout = 60.seconds) {
+        val b = FakeBackend().apply { unlock() }
+        val io = Held()
+        val vm = AppViewModel(b, io, now = { testScheduler.currentTime })
+        try {
+            repeat(5) {
+                advanceTimeBy(10)
+                io.run()
+            }
+            advanceTimeBy(10)
+            assertEquals(Screen.Vault, vm.state.value.screen)
+            vm.open("v:1")
+            advanceTimeBy(10)
+            assertTrue(vm.state.value.busy)
+            b.lock()
+            advanceTimeBy(10)
+            assertEquals(Screen.Locked, vm.state.value.screen)
+            assertFalse(vm.state.value.busy)
+            vm.unlock()
+            advanceTimeBy(10)
+            assertTrue(vm.state.value.busy)
+            io.run() // both calls end: the item of before the lock is not shown
+            advanceTimeBy(10)
+            assertEquals(Screen.Vault, vm.state.value.screen)
+            assertEquals(null, vm.state.value.item)
+            assertTrue(vm.state.value.busy) // the unlock still loads the list
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    /** The typed values go with the lock; that they may not be stored is said, not left for the user to find out. */
+    @Test
+    fun aSaveCutOffByTheLockSaysSo() {
+        for (edit in listOf(true, false)) world {
+            unlocked()
+            if (edit) {
+                item()
+                vm.editItem()
+            } else {
+                go { newItem() }
+                vm.edit { it.copy(title = "Bank") }
+            }
+            io.before = { b.lock() } // the save began, its call has not reached the core
+            vm.saveEditor()
+            settle()
+            assertEquals(Screen.Locked, vm.state.value.screen)
+            assertEquals(0, b.drafts.size)
+            assertEquals("Symbolon wurde beim Speichern gesperrt. Prüfe nach dem Entsperren, ob die Änderung da ist.",
+                vm.state.value.message)
+        }
+    }
+
+    /** How a write ended is known on the lock screen too, in words that name nothing. */
+    @Test
+    fun theOutcomeOfAWriteOutlivesTheLock() {
+        for (after in listOf(Moment.IN_CALL, Moment.AFTER_CALL)) world {
+            unlocked()
+            item()
+            vm.editItem()
+            lockAt(0, after)
+            vm.saveEditor()
+            settle()
+            assertEquals(1, b.drafts.size)
+            assertEquals(Screen.Locked, vm.state.value.screen)
+            assertEquals("Gespeichert.", vm.state.value.message)
+        }
+        world({ decisionError = ErrorCode.NOT_STORED; extraAlerts = listOf(end) }) {
+            unlocked()
+            alerts()
+            vm.askDecide("x")
+            lockAt(0, Moment.IN_CALL)
+            vm.confirm()
+            settle()
+            assertEquals(Screen.Locked, vm.state.value.screen)
+            assertEquals(AppViewModel.messageOf(ErrorCode.NOT_STORED), vm.state.value.message)
+        }
+    }
+}

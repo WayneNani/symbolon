@@ -225,14 +225,18 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
   Without a password field only an explicit user-name field (`autocomplete=username` or `email`) is filled (the first
   step of a two-step sign-in). A one-time code goes into the fillable `autocomplete=one-time-code` field, else a
   fillable text field named like a code, else the focused text field.
-- BX-22 (form target): the content script resolves the `action` of the password field's form and the `formaction`
+- BX-22 (form target): the rule covers the forms of all fields that a fill would write to: the user-name and the
+  password field of a login, and the field a one-time code goes into, whether it was found or is the focused one
+  (BX-21). The content script resolves the `action` of each of these forms and the `formaction`
   of every button and input whose form owner is that form, wherever it is in the tree: this includes submitters
   associated through the `form` attribute from outside the form and image buttons (which `form.elements` omits),
   and excludes elements inside the form that name another one. A
   `javascript:` target is never filled. A target of another origin than the page is shown in the popup ("sendet an
   …") and filled only after the user confirms exactly that origin; when the targets name more than one other origin
-  the form is never filled (the popup shows one origin, and a confirmed one must not cover another); an http target
-  of an https page is never filled.
+  nothing is filled (the popup shows one origin, and a confirmed one must not cover another); an http target
+  of an https page is never filled. The targets of a login and of a one-time code are determined, shown and confirmed
+  separately; the content script determines them once more immediately before it writes. A one-time code that is not
+  filled is shown in the popup with the reason, for typing.
 - BX-25 (messages inside the extension): the background accepts messages only from its own extension id: from its
   popup page (no tab) and from its content script in frame 0 of a tab, whose origin it takes from the browser
   (`sender.url`), never from the message. It registers no external message listener and has no

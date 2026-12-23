@@ -465,9 +465,9 @@ func (d *Device) rotate(b *builder, reason string, personal *logs.VaultLog) (*Ou
 func personalRotate(personal *logs.VaultLog, account logs.ID, ref logs.LogRef, akEpoch uint64, ak, tk crypto.Secret,
 	id *crypto.AuthorityKeys, now uint64) (*logs.Entry, Blob) {
 	pv := personal.Vault()
-	vEpoch := personal.Epoch() + 1
-	// The rotate follows the last validated entry, not Head: after an account rotation every earlier entry waits
-	// for exactly this rotate as its anchor (AN-1), so Head (the last usable position) lies before them.
+	// The rotate follows the last validated entry and its epoch, not Head: after an account rotation every earlier entry
+	// waits for exactly this rotate as its anchor (AN-1), so Head (the last usable position) lies before them.
+	vEpoch := personal.LastEpoch() + 1
 	last, _ := personal.Entry(personal.Len() - 1) // checkPersonal: the log is not empty
 	prev := last.Hash()
 	ve := must(logs.NewEntry(logs.Draft{
@@ -480,7 +480,8 @@ func personalRotate(personal *logs.VaultLog, account logs.ID, ref logs.LogRef, a
 }
 
 // checkPersonal checks the personal vault log before a rotation: present, the account's personal vault, non-empty
-// and lag epochs behind the account's personal epoch (0 before a rotation, 1 to complete a lost personal rotate).
+// and, after its last entry, lag epochs behind the account's personal epoch (0 before a rotation, 1 to complete a lost
+// personal rotate).
 func checkPersonal(l *logs.AccountLog, personal *logs.VaultLog, lag uint64) error {
 	if personal == nil {
 		return ErrPersonalVault
@@ -492,7 +493,7 @@ func checkPersonal(l *logs.AccountLog, personal *logs.VaultLog, lag uint64) erro
 	if personal.Len() == 0 {
 		return ErrPersonalVault
 	}
-	if personal.Epoch()+lag != pe {
+	if personal.LastEpoch()+lag != pe {
 		return ErrPersonalVault
 	}
 	return nil

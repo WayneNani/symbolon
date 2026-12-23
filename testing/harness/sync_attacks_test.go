@@ -151,7 +151,13 @@ func kdfScenario(t *testing.T) {
 		"[][]uint8": true, "string": true, "bool": true, "error": true, "sync.Append": true, "sync.HeadAppend": true,
 		"[]sync.BlobRef": true, "[]sync.BlobData": true, "sync.BlobData": true, "sync.Envelope": true,
 		"[]sync.Envelope": true, "sync.RecoveryMaterial": true, "logs.Hash": true, "[]sync.Membership": true,
-		"[]sync.OrgInvite": true, "[]sync.RelayedProposal": true}
+		"[]sync.OrgInvite": true, "[]sync.RelayedProposal": true, "sync.HeadPage": true}
+	page := reflect.TypeFor[sync.HeadPage]() // its fields are held to the same list
+	for i := range page.NumField() {
+		if f := page.Field(i); !allowed[f.Type.String()] {
+			t.Errorf("HeadPage.%s is %s", f.Name, f.Type)
+		}
+	}
 	tr := reflect.TypeFor[sync.Transport]()
 	for i := range tr.NumMethod() {
 		m := tr.Method(i).Type
@@ -382,6 +388,7 @@ func TestRule_R11_Signcryption(t *testing.T) {
 	if _, err := y.e.OpenAK(n.ctx, yk); err != nil {
 		t.Fatalf("genuine envelope: %v", err)
 	}
+	n.srv.Reset()
 	// A TK envelope of a shared vault signcrypted by a member without admin rights (grant envelopes travel through
 	// a phase-2 RPC; the client check is the same).
 	a, b := n.create("alice"), n.create("bob")

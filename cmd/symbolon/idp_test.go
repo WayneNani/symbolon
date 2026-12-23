@@ -66,14 +66,15 @@ func TestIdPCommands(t *testing.T) {
 
 	// The owner sets the policy; its client links the org vault and sets the server's mirror (IP-15).
 	out := a.must("y\n", "org", "propose", "team", "policy", "idp="+p.Issuer()+",symbolon,12h,team")
-	hasAll(t, "policy", out, "idp = issuer "+p.Issuer(), "max_age 43200s", `group "team"`, "mirror of the IdP policy is set")
+	hasAll(t, "policy", out, "idp.issuer = "+p.Issuer()+"  (was none)",
+		"idp.client_id = symbolon", "idp.max_age = 43200", "idp.group = team", "mirror of the IdP policy is set")
 	if v, ok := w.srv.IdPMirror(a.orgID("team")); !ok || v.MaxAge != 43200 {
 		t.Fatalf("mirror %+v %v", v, ok)
 	}
 	if org, ok := w.srv.IdPVaultOrg(ops); !ok || org != a.orgID("team") {
 		t.Fatalf("org vault not linked after the policy: %x %v", org, ok)
 	}
-	hasAll(t, "policy view", a.must("", "org", "policy", "team"), "idp = issuer")
+	hasAll(t, "policy view", a.must("", "org", "policy", "team"), "idp.issuer = "+p.Issuer())
 
 	// Without a login the org vault is refused (client and server); the personal vault is not affected.
 	r := a.run("", "item", "list", "--vault", "ops")
@@ -134,7 +135,7 @@ func TestIdPCommands(t *testing.T) {
 	p.Subject = "mallory"
 	a.must("", "org", "idp", "login", "team")
 	out = a.must("y\n", "org", "propose", "team", "policy", "idp=none")
-	hasAll(t, "policy without idp", out, "idp = none")
+	hasAll(t, "policy without idp", out, "idp.issuer = none  (was "+p.Issuer()+")", "idp.group = none  (was team)")
 	if _, ok := w.srv.IdPMirror(a.orgID("team")); ok {
 		t.Fatal("mirror kept after the policy dropped idp")
 	}

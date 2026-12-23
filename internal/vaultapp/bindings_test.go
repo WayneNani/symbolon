@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/WayneNani/symbolon/core/logs"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files of the binding surface")
@@ -23,6 +25,8 @@ var update = flag.Bool("update", false, "rewrite the golden files of the binding
 const (
 	goldenFile  = "testdata/bindings.golden"
 	methodsFile = "../../ui/src/backend/desktop-methods.json"
+	// policyKeysFile lists the policy settings (logs.PolicyKeys); a UI test requires a label for each.
+	policyKeysFile = "../../ui/src/backend/policy-keys.json"
 )
 
 // surface renders the method list with signatures and the JSON shapes of the types they use.
@@ -137,6 +141,21 @@ func TestBindingSurfaceGolden(t *testing.T) {
 		if strings.Contains(strings.ToLower(n), "export") || strings.Contains(strings.ToLower(n), "all") {
 			t.Fatalf("method %s looks like a bulk export", n)
 		}
+	}
+}
+
+// TestPolicyKeysFile keeps the list of policy settings that the UI labels in step with the table in core/logs (13 QR-5).
+func TestPolicyKeysFile(t *testing.T) {
+	want, err := json.MarshalIndent(logs.PolicyKeys(), "", "  ")
+	must(t, err)
+	want = append(want, '\n')
+	if *update {
+		must(t, os.WriteFile(policyKeysFile, want, 0o644))
+	}
+	got, err := os.ReadFile(policyKeysFile)
+	must(t, err)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s is out of date; run go test -update", policyKeysFile)
 	}
 }
 

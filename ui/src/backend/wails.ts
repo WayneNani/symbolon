@@ -80,6 +80,7 @@ const CODES: readonly BackendErrorCode[] = [
   'state-missing',
   'state-changed',
   'storage-full',
+  'not-stored',
   'unknown',
 ];
 

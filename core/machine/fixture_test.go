@@ -32,6 +32,21 @@ type world struct {
 	e     *sync.Engine
 	vault logs.ID
 	tk    crypto.Secret
+	// undelivered, if set, is the error of every PutMachineEnvelope of an account's device.
+	undelivered error
+}
+
+// deviceTransport is the transport of the accounts' devices.
+type deviceTransport struct {
+	sync.Transport
+	w *world
+}
+
+func (d deviceTransport) PutMachineEnvelope(ctx context.Context, v, m logs.ID, seq uint64, env []byte) (uint64, error) {
+	if d.w.undelivered != nil {
+		return 0, d.w.undelivered
+	}
+	return d.Transport.PutMachineEnvelope(ctx, v, m, seq, env)
 }
 
 func newWorld(t testing.TB) *world {
@@ -50,7 +65,7 @@ func (w *world) account(name string) (*account.Device, *sync.Engine) {
 	w.t.Helper()
 	d, out, err := account.Create(account.Options{Platform: devKEK, Storage: logs.StorageSoftware, Name: name})
 	ok(w.t, err)
-	e, err := sync.Open(sync.Config{Transport: w.srv.Session(d.Log().Account()), Store: sync.NewMemStore(),
+	e, err := sync.Open(sync.Config{Transport: deviceTransport{w.srv.Session(d.Log().Account()), w}, Store: sync.NewMemStore(),
 		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: d, Holder: d.Authority(), Server: origin,
 		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.now})
 	ok(w.t, err)
@@ -178,6 +193,14 @@ type hook struct {
 	sync.Transport
 	getLog   func(logs.LogID, uint64) ([][]byte, error)
 	getBlobs func() ([]sync.BlobData, error)
+	getEnvs  func() ([]sync.Envelope, error)
+}
+
+func (h hook) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
+	if h.getEnvs != nil {
+		return h.getEnvs()
+	}
+	return h.Transport.GetVaultEnvelopes(ctx, v, after)
 }
 
 func (h hook) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {

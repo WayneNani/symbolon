@@ -405,7 +405,13 @@ func (m *Machine) open(ctx context.Context, t sync.Transport, vault logs.ID) (*s
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := e.SyncVaultLog(ctx, vault); err != nil {
+	// The engine asks nobody here: its account is the trusted owner, so the owner's vaults count as own ones and every
+	// other vault is refused (05 SH-11).
+	err = e.SyncVaultLog(ctx, vault)
+	if errors.Is(err, sync.ErrNotAccepted) {
+		return nil, nil, ErrTrust
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 	vl := e.VaultLog(vault)
@@ -420,10 +426,9 @@ func (m *Machine) open(ctx context.Context, t sync.Transport, vault logs.ID) (*s
 
 // AcceptFrom accepts a vault granted to the machine under a local name (05 §10 step 4, MS-5): it syncs the owner's
 // account log and the vault log, and takes the first of the envelopes the server delivered for the machine
-// (GetMachineEnvelopes) that opens against the vault-log entry it names (VL-6: a grant or rotate for this machine
-// with the envelope's hash, signed by an admin, tk_commit). The entry position an envelope carries is not trusted.
-// Then it stores the grant (replacing one for the same vault) and fetches the vault once. Without an envelope that
-// opens the result is the last failure (ErrUnknownVault for none).
+// (GetMachineEnvelopes) that opens against the vault-log entry it names (take). Then it stores the grant (replacing
+// one for the same vault) and fetches the vault once, with the keys of the other epochs (content). Without an envelope
+// that opens the result is the last failure (ErrUnknownVault for none).
 func (m *Machine) AcceptFrom(ctx context.Context, t sync.Transport, name string, vault logs.ID,
 	envs []sync.Envelope) (r *Result, err error) {
 	if err := checkName(name); err != nil {
@@ -447,17 +452,12 @@ func (m *Machine) acceptFrom(ctx context.Context, t sync.Transport, name string,
 	}
 	var last error = ErrUnknownVault
 	for _, env := range envs {
-		if env.LogSeq == nil {
+		r, err := m.take(e, vl, env)
+		if err != nil {
+			last = err
 			continue
 		}
-		en, ok := vl.Entry(*env.LogSeq)
-		if !ok {
-			continue
-		}
-		if last = e.Keys().AddEnvelope(vl, m.id.keys, m.id.id, en.Hash(), env.Payload); last != nil {
-			continue
-		}
-		if err := m.accept(&Grant{Name: name, Vault: vault, Entry: en.Hash(), Envelope: env.Payload}); err != nil {
+		if err := m.accept(&Grant{Name: name, Vault: vault, Entry: r.Entry, Envelope: r.Envelope}); err != nil {
 			return nil, err
 		}
 		return m.secrets(ctx, t, name)
@@ -466,8 +466,9 @@ func (m *Machine) acceptFrom(ctx context.Context, t sync.Transport, name string,
 }
 
 // fetch performs a live fetch of one vault (05 §10 step 3) through a sync.Engine over the trusted owner's account
-// log: account log (pinned genesis kid), vault log (owner = trust anchor), the grant envelope (VL-6), the head chain
-// and blobs. It checks MS-4 against the cached head, writes the cache entry and the state.
+// log: account log (pinned genesis kid), vault log (owner = trust anchor, the machine still a principal), the
+// envelopes of the grant and of later rotations (VL-6, MS-7), the head chain and blobs. It checks MS-4 against the
+// cached head, writes the cache entry and the state.
 func (m *Machine) fetch(ctx context.Context, t sync.Transport, g Grant) (*Entry, error) {
 	trust := *m.st.Trust.Account
 	e, vl, err := m.open(ctx, t, g.Vault)
@@ -477,10 +478,14 @@ func (m *Machine) fetch(ctx context.Context, t sync.Transport, g Grant) (*Entry,
 	if err := e.Keys().AddEnvelope(vl, m.id.keys, m.id.id, g.Entry, g.Envelope); err != nil {
 		return nil, err
 	}
-	if _, err := e.SyncVault(ctx, g.Vault); err != nil {
-		return nil, err
+	if role, _ := vl.RoleAt(m.id.id, vl.Head()); role == logs.RoleNone { // the head of a log is always usable
+		return nil, ErrRevoked
 	}
-	head, secrets, err := m.collect(e, g.Vault)
+	list := m.stored(g.Vault)
+	for _, r := range list { // one that does not open any more gives no key
+		_ = e.Keys().AddEnvelope(vl, m.id.keys, m.id.id, r.Entry, r.Envelope)
+	}
+	head, secrets, err := m.content(ctx, t, e, vl, list)
 	if err != nil {
 		return nil, err
 	}

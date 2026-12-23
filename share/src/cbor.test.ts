@@ -15,6 +15,7 @@ describe('decode', () => {
     expect(decode(fromHex('f5'))).toBe(true);
     expect(decode(fromHex('4201ff'))).toEqual(new Uint8Array([1, 255]));
     expect(decode(fromHex('63c3bc61'))).toBe('üa');
+    expect(decode(fromHex('64efbbbf61'))).toBe('\uFEFFa');
     expect(decode(fromHex('820102'))).toEqual([1, 2]);
     const m = decode(encode({ v: 1, id: new Uint8Array([7]), created: 2 }));
     expect(m).toBeInstanceOf(Map);
@@ -44,6 +45,7 @@ describe('decode', () => {
     ['unsorted keys', 'a2616201616101'],
     ['duplicate keys', 'a2616101616101'],
     ['too deep', '8181818181818181818100'],
+    ['too deep, in maps', `${'a16161'.repeat(9)}00`],
   ])('rejects %s', (_, hex) => {
     expect(() => decode(fromHex(hex))).toThrow(CborError);
   });

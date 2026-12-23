@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -35,26 +34,24 @@ type OrgSummary struct {
 	MyRole string `json:"myRole"`
 }
 
-// PolicySettings are the keys of an org policy (13 PO-2).
-type PolicySettings struct {
-	ShareLinks        string `json:"shareLinks"`
-	ShareLinkMaxDays  uint64 `json:"shareLinkMaxDays"`
-	ShareLinkMaxViews uint64 `json:"shareLinkMaxViews"`
-	MinClient         uint64 `json:"minClient"`
-	DeviceStorage     string `json:"deviceStorage"`
-	SSHConfirm        bool   `json:"sshConfirm"`
-	BreachCheck       bool   `json:"breachCheck"`
-	Export            bool   `json:"export"`
-	AdminAccess       bool   `json:"adminAccess"`
+// PolicySettingView is one setting of an org policy with its value before and after a change (13 PO-2, QR-5; equal in
+// the policy itself). The settings come from the table in core/logs, so none is left out; known is false for a key
+// this client does not know, null is "not set". Values are text without control characters.
+type PolicySettingView struct {
+	Key     string  `json:"key"`
+	Known   bool    `json:"known"`
+	Old     *string `json:"old"`
+	New     *string `json:"new"`
+	Changed bool    `json:"changed"`
 }
 
 // OrgPolicyView is the validated quorum and policy of an org (AV-4).
 type OrgPolicyView struct {
-	Threshold   uint64         `json:"threshold"`
-	Admins      int            `json:"admins"`
-	Settings    PolicySettings `json:"settings"`
-	Supported   bool           `json:"supported"`
-	UnknownKeys []string       `json:"unknownKeys"`
+	Threshold   uint64              `json:"threshold"`
+	Admins      int                 `json:"admins"`
+	Settings    []PolicySettingView `json:"settings"`
+	Supported   bool                `json:"supported"`
+	UnknownKeys []string            `json:"unknownKeys"`
 }
 
 // OrgMemberView is a member with its authorities from its validated account log (AV-1).
@@ -67,6 +64,8 @@ type OrgMemberView struct {
 	SoftwareDevices int    `json:"softwareDevices"`
 	Passkeys        int    `json:"passkeys"`
 	RecoveryCodes   int    `json:"recoveryCodes"`
+	// EmergencyAccess counts authorities of an emergency access (spec 12): trusted people can open the account.
+	EmergencyAccess int `json:"emergencyAccess"`
 }
 
 // InvitationView is an invitation as the server lists it (a hint, AV-2).
@@ -76,14 +75,32 @@ type InvitationView struct {
 	Account *string `json:"account"`
 }
 
-// ProposalChange is the decoded change of a proposal (QU-4); the fields of other kinds are left out.
+// kindOther is a change this client cannot show in full; it is never approved (QU-4).
+const kindOther = "other"
+
+// How the key an add-member binds an account to compares with the pin of this device (PN-1).
+const (
+	keyPinned   = "pinned"
+	keyDiffers  = "differs"
+	keyUnpinned = "unpinned"
+)
+
+// ProposalChange is the decoded change of a proposal with the values before it (QU-4, logs.Review); the fields of
+// other kinds are left out.
 type ProposalChange struct {
-	Kind      string          `json:"kind"`
-	Member    *string         `json:"member,omitempty"`
-	Role      *string         `json:"role,omitempty"`
-	Threshold *uint64         `json:"threshold,omitempty"`
-	Settings  *PolicySettings `json:"settings,omitempty"`
-	Type      *string         `json:"type,omitempty"`
+	Kind         string              `json:"kind"`
+	Member       *string             `json:"member,omitempty"`
+	AccountID    *string             `json:"accountId,omitempty"`
+	Key          *string             `json:"key,omitempty"`
+	KeyState     *string             `json:"keyState,omitempty"`
+	OldRole      *string             `json:"oldRole,omitempty"`
+	Role         *string             `json:"role,omitempty"`
+	OldThreshold *uint64             `json:"oldThreshold,omitempty"`
+	Threshold    *uint64             `json:"threshold,omitempty"`
+	Settings     []PolicySettingView `json:"settings,omitempty"`
+	Seq          *uint64             `json:"seq,omitempty"`
+	Hash         *string             `json:"hash,omitempty"`
+	Type         *string             `json:"type,omitempty"`
 }
 
 // ProposalView is a relayed proposal as this client checked it (QR-4, AV-3).
@@ -279,10 +296,18 @@ func (s *session) orgAdmin(ctx context.Context, orgID string) (OrgAdminView, err
 	if err != nil {
 		return OrgAdminView{}, err
 	}
+	log, err := s.eng.SyncOrg(ctx, o.id) // at least as far as the log the proposals were checked against
+	if err != nil {
+		return OrgAdminView{}, err
+	}
 	s.shown[o.id] = shown
 	v.Proposals = []ProposalView{}
 	for _, p := range vs {
-		v.Proposals = append(v.Proposals, s.proposalView(p))
+		pv := s.proposalView(log, p)
+		if !pv.shown() {
+			delete(shown, p.ID) // approve signs only what the view showed (QU-4)
+		}
+		v.Proposals = append(v.Proposals, pv)
 	}
 	return v, nil
 }
@@ -296,14 +321,23 @@ func policyView(o *logs.OrgLog) OrgPolicyView {
 		}
 	}
 	p := o.Policy()
-	return OrgPolicyView{Threshold: o.Threshold(), Admins: admins, Settings: settingsOf(p),
+	return OrgPolicyView{Threshold: o.Threshold(), Admins: admins, Settings: settingViews(o.PolicySettings()),
 		Supported: p.Supported() == nil, UnknownKeys: append([]string{}, p.Unknown...)}
 }
 
-func settingsOf(p *logs.Policy) PolicySettings {
-	return PolicySettings{ShareLinks: p.ShareLinks, ShareLinkMaxDays: p.ShareLinkMaxDays,
-		ShareLinkMaxViews: p.ShareLinkMaxViews, MinClient: p.MinClient, DeviceStorage: p.DeviceStorage,
-		SSHConfirm: p.SSHConfirm, BreachCheck: p.BreachCheck, Export: p.Export, AdminAccess: p.AdminAccess}
+func settingViews(settings []logs.PolicySetting) []PolicySettingView {
+	value := func(v logs.PolicyValue) *string {
+		if !v.Set {
+			return nil
+		}
+		return ptr(v.String())
+	}
+	out := make([]PolicySettingView, 0, len(settings))
+	for _, s := range settings {
+		out = append(out, PolicySettingView{Key: s.Key, Known: s.Known, Old: value(s.Old), New: value(s.New),
+			Changed: s.Changed()})
+	}
+	return out
 }
 
 // members lists the members at the head with their pin and, from their validated account logs, the active
@@ -353,8 +387,10 @@ func countAuthorities(as []*logs.Authority, v *OrgMemberView) {
 			}
 		case logs.AuthorityPasskey:
 			v.Passkeys++
-		default:
+		case logs.AuthorityRecovery:
 			v.RecoveryCodes++
+		case logs.AuthorityEmergency:
+			v.EmergencyAccess++
 		}
 	}
 }
@@ -380,8 +416,16 @@ func (s *session) invitations(ctx context.Context, o adminOrg) ([]InvitationView
 	return out, nil
 }
 
+// shown reports whether the view says what the proposal changes.
+func (v ProposalView) shown() bool {
+	if v.Change == nil {
+		return false
+	}
+	return v.Change.Kind != kindOther
+}
+
 // proposalView describes a checked proposal; names are local names (contacts), never from the relay.
-func (s *session) proposalView(p sync.ProposalView) ProposalView {
+func (s *session) proposalView(o *logs.OrgLog, p sync.ProposalView) ProposalView {
 	v := ProposalView{ID: p.ID.String(), Status: p.Status, Approvers: []string{}, Threshold: p.Threshold,
 		Forged: p.Forged}
 	own := s.d.Log().Account()
@@ -392,43 +436,47 @@ func (s *session) proposalView(p sync.ProposalView) ProposalView {
 		}
 	}
 	if p.Proposal != nil {
-		v.Change = s.change(p.Proposal)
+		v.Change = s.change(o, p.Proposal)
 		v.ExpiresAt = ptr(iso(time.Unix(int64(min(p.Proposal.Expiry, maxExpiry)), 0)))
 	}
 	return v
 }
 
-// change decodes the change of a proposal (QU-4). A body that does not decode is shown as its type (the proposal is
-// invalid then).
-func (s *session) change(p *logs.Proposal) *ProposalChange {
-	c := &ProposalChange{Kind: "other", Type: ptr(p.Type)}
-	switch p.Type {
-	case logs.TypeSetRole:
-		var b logs.OrgSetRoleBody
-		if cbor.Unmarshal(p.Body, &b) == nil {
-			c = &ProposalChange{Kind: "set-role", Member: ptr(s.accountName(b.Member)), Role: ptr(string(b.Role))}
-		}
-	case logs.TypeRemoveMember:
-		var b logs.RemoveMemberBody
-		if cbor.Unmarshal(p.Body, &b) == nil {
-			c = &ProposalChange{Kind: "remove-member", Member: ptr(s.accountName(b.Member))}
-		}
-	case logs.TypeAddMember:
-		var b logs.AddMemberBody
-		if cbor.Unmarshal(p.Body, &b) == nil {
-			c = &ProposalChange{Kind: "add-member", Member: ptr(s.accountName(b.Member.Account)), Role: ptr(string(b.Role))}
-		}
+// change decodes the change of a proposal against the state at its base (QU-4). A change this client cannot show in
+// full is kindOther with its type.
+func (s *session) change(o *logs.OrgLog, p *logs.Proposal) *ProposalChange {
+	r, err := o.Review(p)
+	if err != nil {
+		return &ProposalChange{Kind: kindOther, Type: ptr(logs.Printable(p.Type))}
+	}
+	c := &ProposalChange{Kind: r.Type}
+	switch r.Type {
 	case logs.TypeSetThreshold:
-		var b logs.SetThresholdBody
-		if cbor.Unmarshal(p.Body, &b) == nil {
-			c = &ProposalChange{Kind: "set-threshold", Threshold: ptr(b.Threshold)}
-		}
+		c.OldThreshold, c.Threshold = ptr(r.OldThreshold), ptr(r.NewThreshold)
 	case logs.TypeSetPolicy:
-		if pol, err := logs.DecodePolicy(p.Body); err == nil {
-			c = &ProposalChange{Kind: "set-policy", Settings: ptr(settingsOf(pol))}
-		}
+		c.Settings = settingViews(r.Settings)
+	case logs.TypeResolveFork:
+		c.Seq, c.Hash = ptr(r.Abandoned.Seq), ptr(r.Abandoned.Hash.String())
+	default: // add-member, remove-member and set-role
+		c.Member, c.AccountID = ptr(s.accountName(r.Member)), ptr(r.Member.String())
+		c.OldRole, c.Role = ptr(logs.Printable(string(r.OldRole))), ptr(logs.Printable(string(r.NewRole)))
+	}
+	if r.Type == logs.TypeAddMember {
+		c.Key, c.KeyState = ptr(r.Genesis.String()), ptr(s.keyState(r))
 	}
 	return c
+}
+
+// keyState compares the key of an add-member with the pin of the account.
+func (s *session) keyState(r logs.Review) string {
+	pin, ok := s.eng.Pin(r.Member)
+	if !ok {
+		return keyUnpinned
+	}
+	if pin.Account.Genesis != r.Genesis {
+		return keyDiffers
+	}
+	return keyPinned
 }
 
 // access lists the principals of the org vaults this device validated (AV-5).

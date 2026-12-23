@@ -234,14 +234,8 @@ private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit
         }
     }
     state.sync?.let { s ->
-        val text = when (s.state) {
-            "ok" -> "Synchronisiert" + if (s.lastSync.isNotEmpty()) " (${s.lastSync})" else ""
-            "offline" -> "Server nicht erreichbar"
-            else -> "Sync-Problem: ${s.problem}"
-        } + (if (s.localCopy) " · lokale Kopie, nur Lesen" else "") +
-            if (s.device == "unconfirmed") " · unbestätigtes Gerät" else ""
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) { Texts.syncLines(s).forEach { Small(it) } }
             TextButton(onClick = vm::syncNow, enabled = !state.busy) { Text("Synchronisieren") }
         }
         if (s.device == "unconfirmed" && !s.localCopy) {

@@ -33,7 +33,7 @@ export interface PopupState {
 export type PopupRequest =
   | { kind: 'state' }
   | { kind: 'fill'; id: string; allowTarget: string | null }
-  | { kind: 'totp'; id: string }
+  | { kind: 'totp'; id: string; allowTarget: string | null }
   | { kind: 'capture' }
   | { kind: 'save'; title: string }
   | { kind: 'update'; id: string }
@@ -93,7 +93,7 @@ export class Background {
       case 'fill':
         return { ok: true, result: await this.fill(r.id, r.allowTarget) };
       case 'totp':
-        return this.fillTotp(r.id);
+        return this.fillTotp(r.id, r.allowTarget);
       case 'capture':
         await this.capture();
         return { ok: true };
@@ -149,14 +149,42 @@ export class Background {
       return state;
     }
     state.paired = true;
-    if (tab === null || site === null) {
-      state.status = 'ok';
+    const form = tab === null || site === null ? null : await this.detect(tab.id);
+    if (tab === null || site === null || form === null) {
+      // Nothing to fill here, but the popup still says how the app is and offers to unpair.
+      state.site = null;
+      await this.ask(state, async () => {
+        await this.call({ op: 'status' }, empty);
+      });
       return state;
     }
-    await this.d.api.inject(tab.id);
-    state.form = (await this.d.api.toTab(tab.id, { kind: 'detect' })) as FormInfo;
-    try {
+    state.form = form;
+    await this.ask(state, async () => {
       state.candidates = await this.call({ op: 'candidates', origin: site.origin }, candidates);
+    });
+    const p = (state.pending = await this.pendingOf(tab.id));
+    if (p !== null && state.status === 'ok') {
+      await this.ask(state, async () => {
+        p.existing = (await this.call({ op: 'candidates', origin: p.origin }, candidates)).find((c) => c.username === p.username)?.id ?? null;
+      });
+    }
+    return state;
+  }
+
+  /** The form of the page; null when the browser lets no script into it (its own pages, its store, error pages). */
+  private async detect(tabId: number): Promise<FormInfo | null> {
+    try {
+      await this.d.api.inject(tabId);
+      return ((await this.d.api.toTab(tabId, { kind: 'detect' })) as FormInfo | undefined) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Runs a request for the popup's state and notes in it how the app answered; a pairing the app dropped goes. */
+  private async ask(state: PopupState, request: () => Promise<void>): Promise<void> {
+    try {
+      await request();
       state.status = 'ok';
     } catch (error) {
       state.status = statusOf(error);
@@ -165,12 +193,6 @@ export class Background {
         state.paired = false;
       }
     }
-    state.pending = await this.pendingOf(tab.id);
-    if (state.pending !== null && state.status === 'ok') {
-      const p = state.pending;
-      p.existing = (await this.call({ op: 'candidates', origin: p.origin }, candidates)).find((c) => c.username === p.username)?.id ?? null;
-    }
-    return state;
   }
 
   private async pendingOf(tabId: number): Promise<PendingSave | null> {
@@ -210,14 +232,14 @@ export class Background {
     return result;
   }
 
-  private async fillTotp(id: string): Promise<PopupAnswer> {
+  private async fillTotp(id: string, allowTarget: string | null): Promise<PopupAnswer> {
     const { id: tabId, site } = await this.tab();
     if (site === null) {
       throw new Error('no-site');
     }
     const t = await this.call({ op: 'totp', origin: site.origin, id }, totp);
     await this.d.api.inject(tabId);
-    const result = (await this.d.api.toTab(tabId, { kind: 'fill-code', origin: site.origin, code: t.code })) as string;
+    const result = (await this.d.api.toTab(tabId, { kind: 'fill-code', origin: site.origin, code: t.code, allowTarget })) as string;
     return { ok: true, result, code: t.code };
   }
 

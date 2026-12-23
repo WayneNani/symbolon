@@ -466,12 +466,12 @@ export function sampleData(now: number): FakeData {
         },
       ],
       devices: [
-        { id: 'laptop', name: 'Laptop', kind: 'desktop', keyStorage: 'tpm', current: true, lastSeen: null, status: 'active' },
+        { id: 'laptop', name: 'Laptop', kind: 'device', keyStorage: 'hardware', current: true, lastSeen: null, status: 'active' },
         {
           id: 'phone',
           name: 'iPhone',
-          kind: 'phone',
-          keyStorage: 'secure-enclave',
+          kind: 'device',
+          keyStorage: 'hardware',
           current: false,
           lastSeen: new Date(now - 3_600_000).toISOString(),
           status: 'active',

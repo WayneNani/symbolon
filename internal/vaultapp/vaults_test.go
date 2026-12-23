@@ -162,6 +162,38 @@ func TestFailingVaultsAreSkipped(t *testing.T) {
 	}
 }
 
+// TestWaitingVaultIsNamed (07 XC-2): bob wrote into the shared vault and rotated his account without anchoring it (03
+// AN-1). The app names that vault once, compares everything else with the account's other devices and syncs.
+func TestWaitingVaultIsNamed(t *testing.T) {
+	for _, during := range []bool{false, true} { // before the sync, or between its vaults and the comparison
+		f := newFamily(t)
+		x := f.desk()
+		x.pair()
+		waits := func() {
+			f.bob.put(f.shared, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "neu"})
+			_, err := f.phone.eng.LoadVaultKeys(f.ctx, f.phone.d, f.shared)
+			must(t, err)
+			_, err = f.phone.eng.SyncVault(f.ctx, f.shared)
+			must(t, err)
+			out, err := f.bob.d.Rotate(logs.ReasonScheduled, f.bob.eng.VaultLog(f.bob.personal()))
+			must(t, err)
+			must(t, f.bob.eng.Publish(f.ctx, out))
+			_, err = f.phone.eng.PublishGossip(f.ctx, f.phone.d.AK(), f.phone.d.AKEpoch())
+			must(t, err)
+		}
+		if during {
+			f.net.onGossip = func() error { f.net.onGossip = nil; waits(); return nil }
+		} else {
+			waits()
+		}
+		st, err := x.b.SyncNow()
+		must(t, err)
+		if st.State != "ok" || !slices.Equal(st.FailedVaults, []string{f.shared.String()}) {
+			t.Fatalf("during the sync %v: status %+v", during, st)
+		}
+	}
+}
+
 func TestAttachments(t *testing.T) {
 	_, x := paired(t)
 	list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}})
@@ -288,7 +320,7 @@ func TestSecurityReport(t *testing.T) {
 	names := []string{}
 	for _, d := range r.Devices {
 		names = append(names, d.Name)
-		if d.Kind != "desktop" || d.KeyStorage != "software" {
+		if d.Kind != "device" || d.KeyStorage != "software" {
 			t.Fatalf("device %+v", d)
 		}
 	}

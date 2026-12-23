@@ -341,10 +341,24 @@ func useWithoutAsking(t *testing.T, x *desk, v logs.ID) {
 	must(t, e.LoadIdentity(x.w.ctx, d))
 	_, err = e.LoadKeyring(x.w.ctx, d)
 	must(t, err)
+	offer, err := e.VaultOffer(x.w.ctx, v)
+	must(t, err)
+	_, err = e.AcceptOwner(x.w.ctx, *offer.Owner.Account)
+	must(t, err)
 	_, err = e.LoadVaultKeys(x.w.ctx, d, v)
 	must(t, err)
 	_, err = e.SyncVault(x.w.ctx, v)
 	must(t, err)
+	// Such an app never asked: it only met the owner.
+	used := e.State()
+	for i := range used.Peers {
+		if used.Peers[i].Account == *offer.Owner.Account {
+			used.Peers[i].State = sync.PinSeen
+		}
+	}
+	sealed, err := sync.SealState(sk, used)
+	must(t, err)
+	must(t, x.app.syncStore().Save(sync.StateFile, sealed))
 }
 
 // TestWaitingVaultKinds (05 SH-11): the vault of an org that this device did not join is a claim of the server, a vault

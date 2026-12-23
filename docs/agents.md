@@ -172,7 +172,12 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
     --secret 'pypi-otp=PyPI#totp@pypi.org+plain/1m' ci-runner
   ```
 
-Erneutes `agent register` für dieselbe Maschine ersetzt den Eintrag. `symbolon agent revoke claude-ci` legt ihn in
+`--vault` darf auch ein Tresor sein, den ein anderes Konto mit dir teilt, wenn du dort schreiben darfst. Die genannten
+Einträge musst du selbst zuletzt gespeichert haben (spec/23 AG-9): Hat ein anderes Mitglied einen Eintrag geändert, prüfe
+ihn und speichere ihn mit `item edit` noch einmal; vorher lehnt `agent register` ihn ab.
+
+Erneutes `agent register` für dieselbe Maschine und denselben Tresor ersetzt den Eintrag; ein zweiter Eintrag in einem
+anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a). `symbolon agent revoke claude-ci` legt ihn in
 den Papierkorb und sperrt die Maschine am Server.
 
 ### 4. Den Proxy starten

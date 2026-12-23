@@ -74,7 +74,7 @@ func categories(f *health.Finding) []category {
 
 // deviceView describes an active device or passkey authority.
 func (s *session) deviceView(a *logs.Authority) DeviceView {
-	v := DeviceView{ID: a.ID.String(), Name: s.authorityName(a), Kind: "desktop", KeyStorage: "software",
+	v := DeviceView{ID: a.ID.String(), Name: s.authorityName(a), Kind: "device", KeyStorage: "software",
 		Current: a.ID == s.d.Authority(), Status: "active"}
 	if a.Kind == logs.AuthorityPasskey {
 		v.Kind, v.KeyStorage = "security-key", "prf-device-bound"
@@ -86,7 +86,7 @@ func (s *session) deviceView(a *logs.Authority) DeviceView {
 		return v
 	}
 	if a.Storage == logs.StorageHardware {
-		v.KeyStorage = "tpm"
+		v.KeyStorage = "hardware"
 	}
 	return v
 }

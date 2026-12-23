@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -41,5 +42,54 @@ func TestEditAfterLostRace(t *testing.T) {
 	}
 	if out := a.must("", "item", "get", "mail3"); strings.Contains(out, "lost") {
 		t.Fatalf("the loser was accepted: %s", out)
+	}
+}
+
+// TestWriteAfterRotationRace (04 SY-3): while a member writes, an admin removes another member, which rotates the
+// vault, and writes an item. The member's lost race is repeated under the new vault key: for one item and for the
+// batch of an import.
+func TestWriteAfterRotationRace(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a, b, c := w.cli(), w.cli(), w.cli()
+	a.initAccount("alice")
+	b.initAccount("bob")
+	c.initAccount("carol")
+	a.must("", "org", "create", "fam")
+	joinOrg(a, b, "fam")
+	joinOrg(a, c, "fam")
+	a.must("", "vault", "create", "--shared", "home")
+	a.must("", "share", "home", "--with", "bob", "--role", "write")
+	csv := tempFile(t, "logins.csv", []byte("name,url,username,password\none,https://one.example,u,p\ntwo,https://two.example,u,p\n"))
+	epoch := uint64(0)
+	for _, tc := range []struct {
+		name string
+		run  func()
+		want []string
+	}{
+		{"one item", func() {
+			b.must("pw\n", "item", "add", "--vault", "home", "--type", "login", "--title", "wifi", "--password")
+		},
+			[]string{"wifi"}},
+		{"import", func() { b.must("", "import", csv, "--vault", "home") }, []string{"one", "two"}},
+	} {
+		a.must("", "share", "home", "--with", "carol")
+		x := openDeviceForTest(t, a)
+		v, err := x.resolveVault("home")
+		noErr(t, err)
+		raced := false
+		w.onPutHead = func() {
+			raced = true
+			ctx := context.Background()
+			_, err := x.eng.Revoke(ctx, x.d, v, []logs.ID{w.handles["carol"]})
+			noErr(t, err)
+			noErr(t, x.writeItem(ctx, v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "after " + tc.name}))
+		}
+		tc.run()
+		epoch++
+		if _, got := x.eng.Position(v); !raced || got != epoch {
+			t.Fatalf("%s: raced %v, epoch %d, want %d", tc.name, raced, got, epoch)
+		}
+		hasAll(t, tc.name, a.must("", "item", "list", "--vault", "home"), append(tc.want, "after "+tc.name)...)
 	}
 }

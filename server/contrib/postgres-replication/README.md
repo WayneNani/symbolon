@@ -176,7 +176,9 @@ pg_reload_conf()'`. The guard sees the state and switches back once the standby 
 2. **Fence the old primary:** power it off, or stop `symbolon-server` and `symbolon-db` there. Two primaries at the
    same time are a fork.
 3. On the standby: `symbolon-replica promote --old-primary-is-down`, then
-   `systemctl start symbolon-server symbolon-replguard`, and point the reverse proxy or DNS at this host.
+   `systemctl start symbolon-server symbolon-replguard`, and point the reverse proxy or DNS at this host. The schema
+   came with the replication, and `symbolon-server` starts only on exactly its own schema version (docs/betrieb.md,
+   "Upgrade"): change the image digest on both hosts at every upgrade, and run `symbolon-migrate` on the primary only.
 4. Later, rebuild the old host as a standby (`init-standby` there, with the name and address of the new primary);
    drop the old slot on the new primary first if there is one (`select pg_drop_replication_slot('symbolon_standby')`).
 

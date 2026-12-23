@@ -39,10 +39,10 @@ func (s *spy) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte,
 	return s.Transport.GetLog(ctx, id, from)
 }
 
-func (s *spy) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+func (s *spy) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	if s.getHeads != nil {
 		if err := s.getHeads(v, from); err != nil {
-			return nil, err
+			return sync.HeadPage{}, err
 		}
 	}
 	return s.Transport.GetHeads(ctx, v, from)
@@ -1200,4 +1200,14 @@ func TestAKOutdatedWritesNoKeyring(t *testing.T) {
 	_, err = z.e.CreateVault(w.ctx, z.d, logs.VaultShared, nil)
 	want(t, err, account.ErrAKOutdated)
 	want(t, z.e.RotateVault(w.ctx, z.d, x.vault), account.ErrAKOutdated)
+	// Nor does it upload what it signed with the superseded identity: no reader accepts such a head or entry.
+	heads := len(w.srv.Heads(x.vault))
+	st, err := z.e.NextHead(x.vault, z.d.Identity(), nil)
+	ok(t, err)
+	_, err = z.e.WriteHead(w.ctx, x.vault, st, nil)
+	want(t, err, account.ErrAKOutdated)
+	want(t, z.e.AppendVault(w.ctx, x.vault, nil), account.ErrAKOutdated)
+	if n := len(w.srv.Heads(x.vault)); n != heads {
+		t.Fatal("a head with the superseded identity was uploaded")
+	}
 }

@@ -461,7 +461,7 @@ func TestStoreAndDue(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := dirStore(file).Save("x", nil); err == nil {
+	if err := openTrusted(file).Save(tuf.RootFile, nil); err == nil {
 		t.Fatal("saved below a file")
 	}
 	if err := writeFile(filepath.Join(file, "x"), nil); err == nil {

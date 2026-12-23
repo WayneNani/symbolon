@@ -264,6 +264,12 @@ der Anbieter nicht an: Der Kern kann noch keine WebAuthn-Assertions signieren (O
 
 ## Bildschirme
 
+Über der Tresorliste steht der Stand des Abgleichs wie in der Desktop-App: Zeitpunkt oder Fehler als Text, lokale
+Kopie, unbestätigtes Gerät, wie viele Tresore sich nicht synchronisieren ließen (`failedVaults`) und ob eine offene
+Rotation ein Gerät braucht, das schreiben darf (`maintenancePending`). Zeiten zeigt die App überall in der Zeitzone des
+Geräts („23.11.2026 10:00“). Fehlercodes des Kerns haben einen Text; einen Code, den die App nicht kennt, nennt sie in
+einer allgemeinen Meldung.
+
 Die Tresorliste hat oben „Menü“ (Neuer Eintrag, Anfragen von Agenten, Meldungen, Sicherheit, Transparenzprotokoll,
 Papierkorb, Wartende Tresore, Einstellungen, mit den Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die
 Zurück-Geste geht eine Ebene hoch. Der Eintrag hat „Bearbeiten“ (nur in schreibbaren Tresoren und für die Typen der
@@ -274,7 +280,9 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   `ui/src/backend/schema.ts`), Feld hinzufügen und entfernen, „Generieren“ für Passwörter (20 Zeichen aus dem Kern),
   TOTP-Schlüssel, Notizen, Tags. Verdeckte Werte lädt der Editor nie: ein leeres Feld eines vorhandenen Eintrags
   geht als `keepField` an den Kern, der den gespeicherten Wert behält. Hat ein anderes Gerät den Eintrag inzwischen
-  geändert, lehnt der Kern ab („inzwischen geändert“).
+  geändert, lehnt der Kern ab („inzwischen geändert“). Was der Nutzer nicht geändert hat (Titel, Webseiten, Tags),
+  geht genau so zurück, wie es gespeichert ist. Tags trennt ein Komma; ein gespeicherter Tag, der selbst eines enthält,
+  bleibt ein Tag, solange sein Text im Feld noch als Ganzes steht.
 - **Verlauf**: Versionen mit Art der Änderung und Autor; „Vergleichen“ zeigt die Änderungen zur aktuellen Version,
   geheime nur als „geändert (geheim)“ mit „Anzeigen“ (zwei Aufrufe, je ein Wert; TOTP und Passkey nie);
   „Wiederherstellen“ nach Rückfrage.
@@ -355,6 +363,15 @@ Verlaufswerte, Bericht, Meldungen, Teilen-Auswahl, angezeigte Kopplungsanfrage, 
 Push-Status; der Kern
 verwirft dabei die gezeigte Kopplungsanfrage und eine wartende IdP-Anmeldung.
 
+Die Sperre kann auch kommen, während ein Vorgang läuft. Deshalb ändert nur `UiStore` den Zustand, auf zwei Wegen:
+`show` für Tresordaten und die Ansichten der entsperrten App verlangt die Sitzung, in der der Vorgang begann, und tut
+nach deren Sperre nichts mehr, auch wenn inzwischen wieder entsperrt ist; `update` für alles, was auch gesperrt stehen
+darf (Einrichtung, Sperrbildschirm, Benachrichtigungen, neutrale Meldungen). Eine Sitzung benennt die Zahl der Sperren
+davor (`VaultBackend.locks`; `lockState` allein kann eine kurze Sperre überspringen). Meldungen mit Namen aus dem Tresor
+verschwinden mit der Sperre, das Ergebnis eines Schreibvorgangs bleibt als neutraler Text stehen; schneidet die Sperre
+ein Speichern im Editor ab, sagt der Sperrbildschirm das. „In Symbolon speichern“ bietet nach einer Sperre wieder das
+Entsperren an; das übergebene Login bleibt.
+
 ## Benachrichtigungen ohne Inhalt (AP 3.8, spec/17)
 
 Wer will, schaltet im Tresor „Benachrichtigungen“ ein. Das Handy bekommt dann einen Ping, wenn auf dem Server etwas
@@ -424,8 +441,9 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Go: `internal/vaultapp` (Autofill, Speicherart) | Memserver-Welten, Bedingungen ≥ 90 % (mutonce) | `make mcdc-rest` |
 | Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; Bedingungen ≥ 90 % (mutonce) | `make test`, `make mcdc-rest` |
 | Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
+| Kotlin: Sperre während eines Vorgangs | `LockDuringActionTest` (jeder Vorgang des ViewModels, Sperre in und nach jedem seiner Aufrufe, auch mit sofortigem Entsperren: Sperrbildschirm mit Knopf, nichts aus dem Tresor; ein neuer Vorgang ohne Zeile in der Tabelle lässt den Test scheitern), `SaveFlowTest` | `make android-app` |
 | Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst und `minSdk` 30) | `make android-app` |
-| Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Entwurf mit `keepField`), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
+| Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Stand des Abgleichs, Zeiten, unbekannte Codes, Entwurf mit `keepField`, Unverändertes bleibt wie gespeichert), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: wartende Tresore, fehlender Zustand, Beenden und Widerspruch | `ConsentViewModelTest` (Annahme nur nach der Sicherheitsnummer und mit Name, geänderter Schlüssel wird neu gezeigt, Seiten, Abgeben und Neubeginn erst nach Rückfrage, Bestätigung des Geräts, Texte aller neuen Meldungsarten) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
 | Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Text der Meldung ohne Inhalt), `PushSyncTest` (gesperrt nur die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
@@ -467,7 +485,7 @@ Was läuft:
 
 | Test | Prüft |
 |---|---|
-| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen (diese drei Tests sind geschrieben, aber noch nicht auf dem Emulator gelaufen). Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
+| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen; unvollständiger Abgleich über der Liste (diese vier Tests sind geschrieben, aber noch nicht auf dem Emulator gelaufen). Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
 | `SecureWindowTest` (echter Kern) | `MainActivity` mit dem Go-Kern (gomobile, x86_64): der Kern öffnet seinen Speicher, der erste Bildschirm erscheint und besteht die Barrierefreiheitsprüfung; `FLAG_SECURE` auf dem Hauptfenster, auf `AutofillAuthActivity` und auf `CredentialActivity` (direkt nach `onCreate` gelesen); die erste Überschrift liegt unter der Statusleiste (Edge-to-Edge) |
 | `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau drei Berechtigungen |
 | Smoke-Test (adb) | App über die Start-Aktivität starten, Bildschirmfoto (`screencap`) muss ohne Status- und Navigationsleiste (die gehören dem System) vollständig schwarz sein (`FLAG_SECURE`), der Startbildschirm muss trotzdem im Barrierefreiheitsbaum stehen (`uiautomator dump`), ein Bildschirmfoto des Startbildschirms des Launchers als Gegenprobe darf nicht schwarz sein; Logcat beider Läufe ohne `FATAL EXCEPTION`, ANR, `Fatal signal` und ohne StrictMode-Verstoß (Debug-Builds protokollieren alle StrictMode-Verstöße, `SymbolonApp`) |

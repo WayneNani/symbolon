@@ -1,6 +1,7 @@
 package tuf
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -29,8 +30,8 @@ type rawJSON []byte
 
 func (r rawJSON) MarshalJSON() ([]byte, error) { return r, nil }
 
-// FuzzSums: SHA256SUMS never panics the parser, and every accepted name is a valid path segment (the armored
-// signature is fuzzed in core/crypto, FuzzSSHSIG).
+// FuzzSums: SHA256SUMS never panics the parser, and every accepted name is a valid target path of one segment (the
+// armored signature is fuzzed in core/crypto, FuzzSSHSIG).
 func FuzzSums(f *testing.F) {
 	w := newWorld(f)
 	f.Add(w.files["v1.0.0/SHA256SUMS"])
@@ -40,7 +41,7 @@ func FuzzSums(f *testing.F) {
 			return
 		}
 		for name := range list {
-			if !TargetPathOK(name) {
+			if !TargetPathOK(name) || strings.Contains(name, "/") {
 				t.Fatalf("accepted name %q", name)
 			}
 		}

@@ -3,7 +3,7 @@
 Mutants that survive mutation testing in the strict packages, with a one-line justification each
 (docs/engineering.md, testing standard 9). Code is not contorted to kill an equivalent mutant. Line numbers and
 mutant ids refer to the state of the tree when a list was last updated; re-run the tool and update the list when a
-package changes. The section "mutonce" is maintained; the gremlins sections at the end are the state of
+package changes. The sections "mutonce" and "TypeScript" are maintained; the gremlins sections at the end are the state of
 2026-11-22, kept for reference (gremlins is no longer used).
 
 ## mutonce
@@ -95,7 +95,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   `h.Seq < s.head.Seq` returned before, and after the equality check `h.Seq >= s.head.Seq+1`.
 - items/trash.go:18 #1692 ROR `p.Trashed > now` → `>=` (`TrashExpired`): for `p.Trashed == now` both versions go on to
   `now - p.Trashed = 0 >= TrashRetention`, which is false.
-- machine/machine.go:447 #707 ROR `head.Seq > old.Seq` → `!=` (`fresh`): `head.Seq < old.Seq` returned before.
+- machine/machine.go:555 #707 ROR `head.Seq > old.Seq` → `!=` (`fresh`): `head.Seq < old.Seq` returned before.
 - account/confirm.go:120 #59 ROR `u.Added != seq` → `<`: `ActiveAt(kid, device, seq)` returns an authority added
   at or before seq.
 - account/device.go:404 #262 ROR `match == d.log.Len()` → `>=` and 408 #267 ROR `match < acked.Len()` → `!=`
@@ -222,9 +222,6 @@ core/sync 99.7 % (1 survivor).
   exceeds the limit, because the check refuses at the limit; both forms refuse exactly the 17th setup (tested).
 - logs/breakglass.go:128 #1068 AOR `e.Seq-1` → `e.Seq + 1` (`breakGlass`, the role of the responder): a "state after
   seq − 1" lookup like the others of this section; at append time the state after the last entry is the same.
-- sync/engine.go:272 #986 SBR (`c.BreakGlass = slices.Clone(s.BreakGlass)` in `clone`): every operation that changes
-  the first sights replaces the list with a fresh slice first (`accessViews` prunes before `seeBreakGlass` inserts),
-  so the working copy never shares a backing array with the persisted state.
 
 ### Emergency access review (AP 3.6 review, ids of 2026-11-24)
 
@@ -279,8 +276,11 @@ core/sync 99.2 % (380 mutants, `-diff` against the state before):
 
 ### Other survivors (equivalent)
 
-- sync/emergencyops.go:46 #575 SBR (`SetupEmergency`) `defer secret.Wipe()` (AP 3.6): wiping the local copy of the
-  emergency secret has no observable effect in a test; it is kept as hygiene (12 EA-7).
+- sync/emergencyops.go:53 #814 SBR (`SetupEmergency`; formerly :46 #575) `defer secret.Wipe()` (AP 3.6): wiping
+  the local copy of the emergency secret has no observable effect in a test; it is kept as hygiene (12 EA-7).
+- sync/emergencyops.go:120 #851 SBR, #866 ROR and :121 #867 SBR (`pendingEmergency`): without the check after
+  `CAEADOpen` the empty plaintext fails to decode, so the file is `ErrState` all the same and nothing of it is used; only
+  the reason in the error differs (12 EA-7).
 - crypto/shamir.go:56 `SplitSecret` (inside `Erase` since 2026-12-21: #2222, formerly :54 #2045) AOR `k-1` → `k + 1` (AP 3.6): `split` reads only `k − 1` coefficient bytes
   per secret byte, so extra random bytes are never used.
 - logs/account.go:912 `validEmergency` #644 ROR `i < len(p.Trustees)` → `i != len(p.Trustees)` (AP 3.6): the loop
@@ -288,9 +288,6 @@ core/sync 99.2 % (380 mutants, `-diff` against the state before):
 - health/report.go:258 #434 SBR (`rand.Read` of the per-run reuse key) and 259 #435 SBR (`defer key.Wipe()`): the
   grouping depends only on equality of the tags, not on the key; wiping is hygiene without an observable effect.
 
-- sync/engine.go:270 #984 SBR (`c.Outbox = slices.Clone(s.Outbox)` in `clone`, AP 2.5): no code changes an outbox
-  element in place: `stage` appends to the clone of the persisted state, which then replaces it, and `without`
-  builds a new slice (`append(list[:i:i], …)`), so a shared backing array is never observed.
 - sync/vault.go:137 #4750 SBR (`return false` after `errors.As` in `refused`): without it the zero `refusal` has a
   nil error, which matches neither `ErrForbidden` nor `ErrNotFound`; the result is the same `false`.
 
@@ -849,6 +846,80 @@ with new ids, and):
 
 - sshagent/agent.go:705 #351 LCR `!fwd && (…)` → `!fwd == (…)` (`(*Agent).confirmed`): a forwarded request always
   has a session binding, so with `fwd` true the bracket is true and both forms are false.
+
+### core/logs, core/sync: one way for own vault-log entries (OI-308 W0; `-diff sammel`, ids of 2026-12-23)
+
+`make mutonce MUTONCE_DIRS="core/logs core/sync" MUTONCE_FLAGS="-diff sammel"`: 99.0 % (311 mutants, 3 survivors; one of
+them, the read-back in `resolveOrg`, is killed since by `TestOrgLogFork`). Remaining:
+
+- sync/resolve.go:298 #7771 ROR `n == 0` → `n <= 0` (`lastHead`): a length is never negative.
+- sync/vaultwrite.go:110 #10762 LCR `waits != nil && !errors.Is(…)` → `waits != nil == !errors.Is(…)` (`send`): they differ
+  only for an error that is nil and an `ErrAnchorPending`, which does not exist.
+
+## TypeScript
+
+Stryker, `scripts/stryker.sh extension|share|ui` (docs/engineering.md, "TypeScript"). State: 2026-12-23. "Before" is
+the test suite before the property tests; class names are not mutated (they were in the first runs of `extension` and
+`share`). The gate of each package is `break` in `tools/stryker/stryker.config.mjs`.
+
+| Package | Before | After | Gate |
+|---|---|---|---|
+| extension (without the texts of the popup) | 83.5 % (2010 mutants) | 95.8 % (1989 mutants, 8 timeouts counted as killed; 82 survived) | 95 % |
+| share | 85.5 % (1535 mutants) | 94.7 % (1510 mutants, 4 timeouts counted as killed; 80 survived) | 94 % |
+| ui (logic, bridge, screens that show secrets or take an approval) | about 89 % | 91.6 % (2839 mutants, 238 survived) | 91 % |
+
+Lists name the place, not a line: ids and lines of Stryker change with every edit. The HTML report shows each mutant.
+
+### All three packages (no effect a caller can see)
+
+- **Text and name of error classes** (`CryptoError`, `CborError`, `ShareError`, `RequestError`, `AppError`,
+  `PairingError`, …) and the reason inside a `CborError`: the callers decide by class and by the typed reason, both
+  tested; the text only helps while debugging.
+- **Look and hints of the pages and the popup**: icon paths, `inputmode`, `rows`, `size`, `role="status"` next to a
+  live region, `type="submit"` of the only button of a form (the default), the value of a boolean attribute
+  (`required`, `novalidate`), clearing a line that is empty at that moment.
+
+### extension/
+
+- forms.ts, `visible`: `top === el || el.contains(top)`: an element contains itself, so the first half is implied;
+  `top !== null` before it: `contains(null)` is false. The optional chain of `setValue`: every input prototype has the
+  setter.
+- crypto.ts, length checks before an operation (`peer.length !== 32`, `sealed.length < gcmOverhead`): the import of
+  the key and the comparison of the commitment refuse the same inputs with the same `CryptoError`; the checks save
+  the work. `extractable` of an imported public key: it is public.
+- wire.ts, inner.ts: a type check followed by a stricter one on the same value (`typeof c !== 'number'` before
+  `Number.isInteger`, `typeof code !== 'string'` before the list of codes, `every` before each field is read by name);
+  the `catch` of `JSON.parse`: `undefined` is no object and is refused in the next line.
+- origin.ts, `url === undefined`: `new URL(undefined)` throws, which is handled. bytes.ts: one more turn of a loop
+  adds nothing for `undefined`.
+- service.ts: optional chains and branches for states in which the next call does the same.
+
+### share/
+
+- cbor.ts, `take` beyond the end: the position is then behind the end, and either the next read or the check for
+  trailing bytes refuses the input. `undefined` as a map key start and the first key (`prev !== null`): the major type
+  check and the comparison with `null` give the same result. Mapping an exception of the UTF-8 decoder to `CborError`:
+  every caller treats all exceptions of `decode` alike.
+- link.ts, request/link.ts: `typeof password !== 'boolean'` before the comparison with the boolean of the link; `>` or
+  `>=` at the size of meta and terms, which never reach the limit; a copy (`slice`) of a key that nobody changes.
+- api.ts: an answer that is no object has none of the expected members and is refused by the reader of the members.
+- page.ts, request/page.ts: `/^#/` or `/#/` for a fragment, which starts with `#`; optional chains on elements that
+  exist at that moment. hpke.ts: `extractable` of a public key.
+
+### ui/
+
+Not equivalent in the strict sense, but without a consequence for a secret or a decision, so no test was written:
+
+- **Cleanup of effects** (`active = false`, `clearTimeout`, `clearInterval`, `off()`) and dependency lists of hooks:
+  after unmounting, React ignores the late state change; the backend objects do not change while a screen is open.
+- **Loading and empty states** (`<LoadingState />` for a moment, an empty list beside the empty text), tones and icons
+  of badges, the ring of the TOTP countdown, clearing an error text at the start of the next attempt.
+- `event.preventDefault()` of a form: the webview's CSP has `form-action 'none'`, and jsdom does not navigate.
+- `disabled` of a button whose action the backend refuses with the same message (empty number, empty name).
+
+Not mutated in `ui/`: everything outside the `mutate` list of the configuration (the test double, lists, settings) and
+values computed once on import (`tools/stryker/ignorers.mjs`). A full run with them on 2026-12-23 had 183 such mutants;
+46 survived: codes and event names of the bridge (now tested against the texts), the defaults of new items, tones.
 
 ## gremlins
 

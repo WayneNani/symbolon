@@ -438,8 +438,10 @@ symbolon emergency approve 3fa2c1d4            # Vertrauensperson, erst nach der
 - **Grenze:** Ein bösartiger Server kann deinen Widerspruch vor Vertrauenspersonen verstecken. Deshalb fragt die CLI
   vor jeder Freigabe, ob die Vertrauensperson dich persönlich oder telefonisch erreicht hat. Als Vertrauensperson:
   ehrlich beantworten. `k` Vertrauenspersonen, die zusammenarbeiten, können immer übernehmen; wähle sie entsprechend.
-- Lässt sich eine Anfrage gegen dein Konto nicht prüfen (CLI: `INVALID`) oder ist die Liste unvollständig, widersprich im
-  Zweifel.
+- Lässt sich eine Anfrage gegen dein Konto nicht prüfen (CLI: `INVALID` oder `NOT CHECKED`) oder ist die Liste
+  unvollständig, widersprich im Zweifel.
+- Zeigt `emergency status` „NOT ready“, ist die Einrichtung abgebrochen: `emergency setup` auf demselben Gerät noch
+  einmal ausführen.
 - Als Vertrauensperson geht nur ein Konto, mit dem du verbunden bist (gemeinsamer Tresor oder gemeinsame Organisation).
 - Das übernommene Gerät ist unbestätigt; deine Geräte melden es.
 - Einrichten, anfragen und freigeben gehen nur in der CLI. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).

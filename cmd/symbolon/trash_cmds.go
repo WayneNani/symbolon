@@ -105,13 +105,21 @@ func (x *device) trashItem(ctx context.Context, vault, item logs.ID, p *items.Pl
 
 // purgeItem deletes an item for good (TR-4): a tombstone through a head, then the server drops the older
 // revisions and the attachments (TR-5).
+// Another device's change since the item was shown (it may have been restored) keeps it: a purge cannot be undone.
 func (x *device) purgeItem(ctx context.Context, vault, item logs.ID, title string, ok bool) error {
+	seen, _ := x.eng.VaultState(vault).Lookup(items.ID(item)) // the caller read the item
 	if !ok {
 		if !yes(x.e, fmt.Sprintf("Delete %q for good? This cannot be undone. [y/N] ", title)) {
 			return cliError("not deleted")
 		}
 	}
-	if err := x.writeItem(ctx, vault, item, &items.Plain{Type: items.TypeTombstone}); err != nil {
+	err := x.writeItemWith(ctx, vault, item, func(_ *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		if _, err := seenOnly(cur, seen); err != nil {
+			return nil, err
+		}
+		return &items.Plain{Type: items.TypeTombstone}, nil
+	})
+	if err != nil {
 		return err
 	}
 	t, _ := x.eng.VaultState(vault).Lookup(items.ID(item)) // just written

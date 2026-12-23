@@ -5,7 +5,6 @@ import type {
   OrgAdminView,
   OrgMemberView,
   OrgSummary,
-  PolicySettings,
   ProposalChange,
   ProposalView,
   VaultAccessView,
@@ -13,6 +12,7 @@ import type {
 import { BackendError } from '../backend/types';
 import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
 import { ErrorState, LoadingState } from '../components/common';
+import { ChangeDetails, SettingRows } from '../components/orgchange';
 import { useFailure, useToast } from '../components/toast';
 import { Badge, type Tone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -203,22 +203,11 @@ function Waiting({ admin, view, onChanged }: { admin: AdminBackend; view: OrgAdm
 function PolicyCard({ view }: { view: OrgAdminView }) {
   const { t } = useI18n();
   const { policy } = view;
-  const s = policy.settings;
-  const yn = (b: boolean) => (b ? t('admin.yes') : t('admin.no'));
-  const rows: [string, string][] = [
-    [t('admin.setting.shareLinks'), t(`admin.setting.shareLinks.${s.shareLinks}`)],
-    [t('admin.setting.shareLinkLimits'), t('admin.setting.shareLinkLimits.value', { days: s.shareLinkMaxDays, views: s.shareLinkMaxViews })],
-    [t('admin.setting.minClient'), String(s.minClient)],
-    [t('admin.setting.deviceStorage'), t(`admin.setting.deviceStorage.${s.deviceStorage}`)],
-    [t('admin.setting.sshConfirm'), yn(s.sshConfirm)],
-    [t('admin.setting.breachCheck'), yn(s.breachCheck)],
-    [t('admin.setting.export'), yn(s.export)],
-    [t('admin.setting.adminAccess'), yn(s.adminAccess)],
-  ];
+  const adminAccess = policy.settings.some((s) => s.key === 'admin_access' && s.new === 'true');
   return (
     <Card title={t('admin.policy')}>
       <p className="m-0 mb-2 text-sm">{t('admin.quorum', { threshold: policy.threshold, admins: policy.admins })}</p>
-      {s.adminAccess && (
+      {adminAccess && (
         <p className="m-0 mb-2 rounded-md bg-warn-soft px-2 py-1 text-sm text-warn">{t('admin.adminAccess')}</p>
       )}
       {!policy.supported && (
@@ -226,43 +215,32 @@ function PolicyCard({ view }: { view: OrgAdminView }) {
           {t('admin.unsupported', { keys: policy.unknownKeys.join(', ') })}
         </p>
       )}
-      <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-        {rows.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-muted">{k}</dt>
-            <dd className="m-0">{v}</dd>
-          </div>
-        ))}
-      </dl>
+      <SettingRows settings={policy.settings} />
     </Card>
   );
 }
 
-/** The decoded change of a proposal as text (QU-4). */
+/** The decoded change of a proposal in one line (QU-4); ChangeDetails shows the rest. */
 function useChangeText(): (change: ProposalChange | null) => string {
-  const { t } = useI18n();
-  const yn = (b: boolean) => (b ? t('admin.yes') : t('admin.no'));
-  const policyText = (s: PolicySettings) =>
-    t('admin.change.set-policy', {
-      shareLinks: t(`admin.setting.shareLinks.${s.shareLinks}`),
-      export: yn(s.export),
-      adminAccess: yn(s.adminAccess),
-    });
+  const { t, tp } = useI18n();
+  const role = (r: string) => (r === 'owner' || r === 'admin' || r === 'member' ? t(`admin.role.${r}`) : r);
   return (change) => {
     if (change === null) {
       return t('admin.change.unreadable');
     }
     switch (change.kind) {
       case 'set-role':
-        return t('admin.change.set-role', { member: change.member, role: t(`admin.role.${change.role}`) });
+        return t('admin.change.set-role', { member: change.member, role: role(change.role), oldRole: role(change.oldRole) });
       case 'remove-member':
-        return t('admin.change.remove-member', { member: change.member });
+        return t('admin.change.remove-member', { member: change.member, oldRole: role(change.oldRole) });
       case 'add-member':
-        return t('admin.change.add-member', { member: change.member, role: t(`admin.role.${change.role}`) });
+        return t('admin.change.add-member', { member: change.member, role: role(change.role) });
       case 'set-threshold':
-        return t('admin.change.set-threshold', { threshold: change.threshold });
+        return t('admin.change.set-threshold', { threshold: change.threshold, oldThreshold: change.oldThreshold });
       case 'set-policy':
-        return policyText(change.settings);
+        return tp('admin.change.set-policy', change.settings.filter((s) => s.changed).length);
+      case 'resolve-fork':
+        return t('admin.change.resolve-fork', { seq: change.seq });
       case 'other':
         return t('admin.change.other', { type: change.type });
     }
@@ -293,6 +271,7 @@ function Proposals({
     setConfirm({
       title: t('admin.approve.title'),
       body: t('admin.approve.body', { change: text(p.change) }),
+      details: <ChangeDetails change={p.change} />,
       confirm: t('admin.approve'),
       onConfirm: () => {
         setConfirm(null);
@@ -327,6 +306,7 @@ function Proposals({
               <Badge tone={statusTone[p.status]}>{t(`admin.proposal.status.${p.status}`)}</Badge>
               <b className="min-w-0 flex-1 text-sm">{text(p.change)}</b>
             </div>
+            <ChangeDetails change={p.change} />
             <span className="text-[12.5px] text-muted">
               {[
                 t('admin.proposal.approvals', { count: p.approvers.length, threshold: p.threshold }),
@@ -339,7 +319,7 @@ function Proposals({
             {p.forged > 0 && <span className="text-[12.5px] text-bad">{tp('admin.proposal.forged', p.forged)}</span>}
             {p.approvedByMe && <span className="text-[12.5px] text-muted">{t('admin.proposal.mine')}</span>}
             <div className="flex gap-2">
-              {p.status === 'open' && !p.approvedByMe && (
+              {p.status === 'open' && !p.approvedByMe && p.change !== null && p.change.kind !== 'other' && (
                 <Button
                   onClick={() => {
                     approve(p);
@@ -392,6 +372,7 @@ function Member({ member, onCheck }: { member: OrgMemberView; onCheck: ((account
           passkeys: member.passkeys,
           codes: member.recoveryCodes,
         })}
+        {member.emergencyAccess > 0 && t('admin.member.emergency')}
       </span>
       {onCheck !== undefined && (member.pin === 'tofu' || member.pin === 'seen') && (
         <Button

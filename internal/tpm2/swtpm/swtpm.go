@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"testing"
 )
@@ -68,9 +69,24 @@ func stateDir(t testing.TB) string {
 // not set and fails it when swtpm does not start.
 func Start(t testing.TB) *TPM {
 	t.Helper()
+	return StartFrom(t, nil)
+}
+
+// StateFile is the file in the state directory that holds the permanent state of a TPM.
+const StateFile = "tpm2-00.permall"
+
+// StartFrom is Start with the permanent state of an earlier TPM (the content of its StateFile); nil: a new TPM.
+func StartFrom(t testing.TB, state []byte) *TPM {
+	t.Helper()
 	bin := Binary()
 	if bin == "" {
 		t.Skipf("set %s=1 to run the tests against swtpm", Env)
+	}
+	dir := stateDir(t)
+	if state != nil {
+		if err := os.WriteFile(filepath.Join(dir, StateFile), state, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
@@ -78,7 +94,7 @@ func Start(t testing.TB) *TPM {
 	}
 	ours := os.NewFile(uintptr(fds[0]), "swtpm-client")
 	theirs := os.NewFile(uintptr(fds[1]), "swtpm-server")
-	args := []string{"chardev", "--tpm2", "--fd", "3", "--tpmstate", "dir=" + stateDir(t),
+	args := []string{"chardev", "--tpm2", "--fd", "3", "--tpmstate", "dir=" + dir,
 		"--flags", "not-need-init,startup-clear", "--log", "file=/dev/null"}
 	cmd := exec.Command(bin, args...) //nolint:gosec // G204: the swtpm binary the test environment names
 	cmd.ExtraFiles = []*os.File{theirs}

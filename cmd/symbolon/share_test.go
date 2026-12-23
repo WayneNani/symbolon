@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
@@ -573,7 +574,7 @@ func TestRecoverOrgEdges(t *testing.T) {
 	d.must("", "org", "create", "club")
 	a.must("", "org", "join", "--name", "club", invitationRE.FindString(d.must("", "org", "invite", "club")))
 	d.must("y\n", "org", "admit", "club")
-	a.must("", "item", "add", "--type", "note", "--title", "no-id", "--tag", orgTag)
+	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "no-id", Tags: []string{orgTag}})
 	ctx := context.Background()
 	x, err := openDevice(ctx, a.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)

@@ -155,6 +155,30 @@ describe('SshConfirmHost', () => {
     expect(await answer).toBe('deny');
   });
 
+  it('shows a request that was there before the app was unlocked', async () => {
+    const { backend } = await renderApp({ now: () => Date.now() }, (b) => {
+      void (b.ssh as FakeSsh).request();
+    });
+    expect(await screen.findByRole('dialog', { name: 'SSH-Schlüssel verwenden?' })).toBeTruthy();
+    (backend.ssh as FakeSsh).expire();
+  });
+
+  it('closes an open dialog when the backend no longer reports it', async () => {
+    const { backend } = await renderApp({ now: () => Date.now() });
+    const ssh = backend.ssh as FakeSsh;
+    act(() => {
+      void ssh.request();
+    });
+    await screen.findByRole('dialog');
+    ssh.setFailure('getConfirmation', 'locked');
+    act(() => {
+      ssh.expire();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
   it('is absent without an SSH agent and stops listening when unmounted', async () => {
     const { backend, unmount } = await renderApp({ ssh: false });
     expect(backend.ssh).toBeUndefined();

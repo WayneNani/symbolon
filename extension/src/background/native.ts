@@ -12,6 +12,9 @@ export class PortChannel implements Channel {
   constructor(private readonly port: Port) {
     port.onMessage.addListener((message) => {
       this.heard = true;
+      if (this.failure !== null) {
+        return; // nothing counts after a message outside the schema
+      }
       let m: FromApp;
       try {
         m = decodeFromApp(message);

@@ -116,7 +116,7 @@ def main():
     sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
     counts = collections.Counter()
     stricter = collections.Counter()
-    unexplained = collections.Counter()
+    unexplained = []
     accept_reject = []  # core/cbor accepts, cbor2 rejects (failure)
     mismatch = []  # both accept, values differ (failure)
 
@@ -144,7 +144,7 @@ def main():
             reason = case.get("reason", "other")
             stricter[reason] += 1
             if reason not in EXPLAINED:
-                unexplained[reason] += 1
+                unexplained.append(case)
         else:
             counts["both reject"] += 1
 
@@ -157,10 +157,9 @@ def main():
         for reason, n in stricter.most_common():
             print(f"  {reason:20} {n:8}  {EXPLAINED.get(reason, 'UNEXPLAINED: add an explanation or investigate')}")
     if unexplained:
-        print("note: unexplained stricter reasons (not a failure):", dict(unexplained))
-        for case in report["cases"]:
-            if not case["accept"] and case.get("reason") in unexplained:
-                print(f"    {case['origin']:14} {case['hex'][:64]}  {case.get('error', '')}")
+        print(f"note: {len(unexplained)} cases with an unexplained stricter reason (not a failure):")
+        for case in unexplained[: args.max_list]:
+            print(f"    {case['origin']:14} {case['hex'][:64]}  {case.get('reason', 'other')}: {case.get('error', '')}")
 
     failed = False
     if accept_reject:

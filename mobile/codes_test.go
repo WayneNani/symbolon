@@ -17,7 +17,7 @@ func TestCodes(t *testing.T) {
 		{CodeChanged, string(vaultapp.CodeChanged)}, {CodeUnknown, string(vaultapp.CodeUnknown)},
 		{CodeNoPairingWindow, string(vaultapp.CodeNoPairingWindow)},
 		{CodeStateMissing, string(vaultapp.CodeStateMissing)}, {CodeStateChanged, string(vaultapp.CodeStateChanged)},
-		{CodeStorageFull, string(vaultapp.CodeStorageFull)},
+		{CodeStorageFull, string(vaultapp.CodeStorageFull)}, {CodeNotStored, string(vaultapp.CodeNotStored)},
 		{StateLocked, vaultapp.Locked}, {StateUnlocked, vaultapp.Unlocked},
 	}
 	for _, p := range pairs {

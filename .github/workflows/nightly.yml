@@ -49,7 +49,7 @@ jobs:
       - name: npm audit of every lockfile
         run: |
           fail=0
-          for d in ui share extension extension/e2e; do
+          for d in ui share extension extension/e2e tools/stryker; do
             echo "::group::$d"
             (cd "$d" && npm audit --audit-level=moderate) || { echo "::error::npm audit failed in $d"; fail=1; }
             echo "::endgroup::"
@@ -94,11 +94,21 @@ jobs:
     # The self-repository form ($/...) is not yet known to actionlint 1.7.12; switch when it is.
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
 
+  # Mutation testing of every strict package in parallel shards (scripts/mutonce-shard.sh): package by package, each
+  # with the minimum score of its own. Together the shards hold every package once (TestMutonceShards, in every pull
+  # request, reads the list below).
   mutation:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      SHARD: ${{ matrix.shard }}
+      SHARDS: ${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,28 +117,69 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Mutation testing (mutonce, score >= 90 %)
-        run: |
-          mkdir -p out/mutation
-          make mutonce MUTONCE_JOBS=4 MUTONCE_JSON=out/mutation/mutonce.json
+      - name: Mutation testing (mutonce, score >= 90 % per package)
+        run: make mutonce-shard SHARD="$SHARD" SHARDS="$SHARDS"
       - name: Upload mutation reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-reports
+          name: mutation-reports-${{ matrix.shard }}
           path: out/mutation/
           if-no-files-found: warn
           retention-days: 14
 
-  # Every package of the root module that has a Fuzz target, as a JSON list for the fuzz matrix. New packages with
-  # Fuzz targets are picked up without editing this file.
-  fuzz-packages:
+  # TypeScript packages (docs/engineering.md, "TypeScript"): the property tests with many runs and a new seed every
+  # night (a failure prints seed, path and the shrunk counterexample), then mutation testing with Stryker against the
+  # package's threshold (tools/stryker/stryker.config.mjs). Pull requests run the property tests with a fixed seed.
+  typescript:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [extension, share, ui]
+    env:
+      PKG: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: tools/stryker/.nvmrc
+          package-manager-cache: false
+      - name: Install (lockfiles, no scripts)
+        run: |
+          (cd "$PKG" && npm ci --ignore-scripts)
+          (cd tools/stryker && npm ci --ignore-scripts && npm audit signatures)
+      - name: Property tests, 5000 runs with a random seed
+        env:
+          PROPERTY_RUNS: "5000"
+          PROPERTY_SEED: random
+        run: cd "$PKG" && npx vitest run property --testTimeout=1200000
+      - name: Mutation testing (Stryker, threshold of the package)
+        if: ${{ !cancelled() }}
+        run: scripts/stryker.sh "$PKG"
+      - name: Upload mutation reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stryker-${{ matrix.package }}
+          path: out/stryker/*-mutation.*
+          if-no-files-found: warn
+          retention-days: 14
+
+  # The Fuzz targets of the root module dealt out over jobs of at most 50 minutes of fuzzing (scripts/fuzz.sh jobs), as
+  # a JSON list for the matrix. New packages and targets are picked up without editing this file.
+  fuzz-jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
-      packages: ${{ steps.list.outputs.packages }}
+      jobs: ${{ steps.list.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,25 +188,28 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: List packages with Fuzz targets
+      - name: List the jobs
         id: list
+        env:
+          FUZZTIME: ${{ inputs.fuzztime || '10m' }}
         run: |
-          pkgs=$(for d in $(go list -f '{{.Dir}}' ./...); do
-                   if grep -qs '^func Fuzz' "$d"/*_test.go; then echo "./${d#"$PWD"/}"; fi
-                 done | jq -R . | jq -sc .)
-          echo "packages=$pkgs" >> "$GITHUB_OUTPUT"
-          echo "$pkgs"
+          jobs="$(scripts/fuzz.sh jobs "$FUZZTIME")"
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          jq . <<< "$jobs"
 
   fuzz:
-    needs: fuzz-packages
+    name: fuzz (${{ matrix.job.name }})
+    needs: fuzz-jobs
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: ${{ matrix.job.timeout }}
     strategy:
       fail-fast: false
       matrix:
-        package: ${{ fromJSON(needs.fuzz-packages.outputs.packages) }}
+        job: ${{ fromJSON(needs.fuzz-jobs.outputs.jobs) }}
     env:
-      PKG: ${{ matrix.package }}
+      NAME: ${{ matrix.job.name }}
+      PKG: ${{ matrix.job.package }}
+      TARGETS: ${{ matrix.job.targets }}
       FUZZTIME: ${{ inputs.fuzztime || '10m' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,54 +219,79 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Artifact name
-        id: slug
-        run: |
-          case "$PKG" in ./*) ;; *) echo "unexpected package $PKG"; exit 1 ;; esac
-          echo "slug=$(echo "${PKG#./}" | tr '/' '-')" >> "$GITHUB_OUTPUT"
-      # The generated corpus of the previous run (Go keeps it in $GOCACHE/fuzz), so that each night continues the
-      # search instead of starting again from testdata/fuzz. Saved again when the job succeeds. Only nightly runs
-      # write it; a manipulated corpus could only make the fuzzing worse, it reaches no build or release.
-      - name: Corpus of the previous run
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The corpus of the previous nights (Go keeps it in $GOCACHE/fuzz), so that each night continues the search instead
+      # of starting again from testdata/fuzz. One cache for all packages, written by the job fuzz-corpus: a target finds
+      # its inputs whichever job it lands in. A manipulated corpus could only make the fuzzing worse, it reaches no
+      # build or release.
+      - name: Corpus of the previous nights
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build/fuzz
-          key: fuzz-corpus-${{ steps.slug.outputs.slug }}-${{ github.run_id }}
-          restore-keys: fuzz-corpus-${{ steps.slug.outputs.slug }}-
-      - name: Fuzz every target for ${{ env.FUZZTIME }}
+          key: fuzz-corpus-all-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-all-
+      - name: Fuzz every target of the job for ${{ env.FUZZTIME }}
         run: |
-          if ! [[ "$FUZZTIME" =~ ^[0-9]+(s|m|h)$ ]]; then echo "invalid fuzztime $FUZZTIME"; exit 1; fi
-          fail=0
-          for f in $(go test -list '^Fuzz' "$PKG" | grep '^Fuzz'); do
-            echo "::group::$PKG $f"
-            go test -run='^$' -fuzz="^$f\$" -fuzztime="$FUZZTIME" -fuzzminimizetime=10s "$PKG" || { echo "::error::$PKG $f failed"; fail=1; }
-            echo "::endgroup::"
-          done
-          exit "$fail"
+          read -ra targets <<< "$TARGETS"
+          scripts/fuzz.sh run "$PKG" "$FUZZTIME" "${targets[@]}"
       # Failing inputs are written to <package>/testdata/fuzz/<Target>/; add them to the corpus as regression tests.
       - name: Upload crashers
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-crashers-${{ steps.slug.outputs.slug }}
+          name: fuzz-crashers-${{ env.NAME }}
           path: ${{ env.PKG }}/testdata/fuzz/
           if-no-files-found: warn
           retention-days: 30
-      # The generated corpus (Go build cache) feeds the differential CBOR test.
+      # The generated corpus of the job's own targets, for fuzz-corpus and cbordiff; also after a crash.
       - name: Collect generated corpus
         if: ${{ !cancelled() }}
         run: |
-          mkdir -p "$RUNNER_TEMP/corpus"
-          src="$(go env GOCACHE)/fuzz"
-          if [ -d "$src" ]; then cp -r "$src/." "$RUNNER_TEMP/corpus/"; fi
+          pkg="$(go list "$PKG")"
+          src="$(go env GOCACHE)/fuzz/$pkg"
+          mkdir -p "$RUNNER_TEMP/corpus/$pkg"
+          for t in $TARGETS; do
+            if [ -d "$src/$t" ]; then cp -r "$src/$t" "$RUNNER_TEMP/corpus/$pkg/"; fi
+          done
       - name: Upload generated corpus
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-corpus-${{ steps.slug.outputs.slug }}
+          name: fuzz-corpus-${{ env.NAME }}
           path: ${{ runner.temp }}/corpus/
           if-no-files-found: ignore
           retention-days: 7
+
+  # Puts what every fuzz job found into the corpus of the previous nights and saves it for the next one, also when a
+  # target crashed or a job is missing.
+  fuzz-corpus:
+    needs: [changed, fuzz]
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Corpus of the previous nights
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-corpus-all-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-all-
+      - name: Download the corpora of this night
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: fuzz-corpus-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/corpus
+      - name: Merge
+        run: |
+          mkdir -p ~/.cache/go-build/fuzz
+          if [ -d "$RUNNER_TEMP/corpus" ]; then cp -r "$RUNNER_TEMP/corpus/." ~/.cache/go-build/fuzz/; fi
+          du -sh ~/.cache/go-build/fuzz
+          find ~/.cache/go-build/fuzz -type f | wc -l
+      - name: Save for the next night
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build/fuzz
+          key: fuzz-corpus-all-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Differential CBOR test (spec/review-draft0.md C6): core/cbor against Python cbor2 on the committed and the freshly
   # generated FuzzUnmarshal corpus plus generated canonical, deviant and mutated cases.
@@ -234,9 +313,9 @@ jobs:
           python-version: "3.13"
       - name: Download core/cbor fuzz corpus
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
         with:
-          name: fuzz-corpus-core-cbor
+          pattern: fuzz-corpus-core-cbor-*
+          merge-multiple: true
           path: ${{ runner.temp }}/corpus
       - name: Install cbor2 (hash-pinned)
         run: |
@@ -250,6 +329,13 @@ jobs:
             -corpus "$GITHUB_WORKSPACE/core/cbor/testdata/fuzz/FuzzUnmarshal" \
             -corpus "$RUNNER_TEMP/corpus/github.com/WayneNani/symbolon/core/cbor/FuzzUnmarshal"
           "$RUNNER_TEMP/venv/bin/python" -I tools/cbordiff/check.py "$RUNNER_TEMP/cbordiff-report.json"
+      # Without it the comparison above still ran, but on the committed inputs only.
+      - name: The corpus of FuzzUnmarshal was there
+        if: ${{ !cancelled() }}
+        run: |
+          n="$(find "$RUNNER_TEMP/corpus/github.com/WayneNani/symbolon/core/cbor/FuzzUnmarshal" -type f | wc -l)"
+          echo "$n inputs"
+          test "$n" -gt 0
       - name: Upload report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -313,6 +399,88 @@ jobs:
           cache: false
       - name: Comparison with x/mod/sumdb/note and transparency-dev/formats
         run: make notediff NOTEDIFF_FUZZTIME=5m NOTEDIFF_PARALLEL=4
+
+  # Every combination of role, vault, device, connection, owner, open rotation and operation against the answer of the
+  # spec (testing/harness/combinations_test.go); pull requests run a selection that covers every pair.
+  combinations:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Every combination
+        run: go test -count=1 -timeout 10m -run '^TestCombinations' ./testing/harness
+        env:
+          SYMBOLON_COMBINATIONS: all
+
+  # Simulation of several accounts and devices (spec/harness.md, scripts/simulation.sh): random operations with lost
+  # connections, races, broken-off processes and a lying server, about 20 minutes with a random seed. The log names the
+  # seed; the fail file of a counterexample is uploaded and repeats it (-rapid.failfile).
+  simulation:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Simulation with a random seed
+        run: scripts/simulation.sh 18m
+      - name: Upload counterexample
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulation-counterexample
+          path: testing/harness/testdata/rapid/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Versions (docs/release.md "Versionstests"): the programs of older states, built here from their tags, against those
+  # of this commit in both directions, and the first opening of older data killed at every point.
+  versions:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        # postgres:18-alpine (18.7), pinned to the multi-arch index digest (as in ci.yml)
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SYMBOLON_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the older states: tags and commits
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Older programs against current ones
+        run: make test-matrix
 
   # Reproducible builds (umsetzungsplan AP 5.2, docs/release.md "Selbst nachbauen"): scripts/rebuild.sh builds the
   # release binaries, the link pages and the extension packages of this commit twice in fresh containers that differ

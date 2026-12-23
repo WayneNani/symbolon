@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -600,6 +601,22 @@ func TestVaultTail(t *testing.T) {
 	}
 	if h, ok := v.EnvelopeFor(1, bob.id); !ok || h != (Hash{1}) {
 		t.Fatalf("grant envelope %v %v", h, ok)
+	}
+}
+
+// TestGrantIdentityBeyond (VL-3, 04 SY-8): a granted identity that the copy of the account's log does not hold names that
+// log as possibly too short.
+func TestGrantIdentityBeyond(t *testing.T) {
+	w := sharedVault(t)
+	dave := w.accts["dave"]
+	b := w.grantBody("dave", RoleRead, 0)
+	b.Bundle = KeyOf(dave.keys["d0"].Bundle())
+	err := w.vault().Append(w.draft(TypeGrant, b, "alice"))
+	wantRule(t, err, ErrMalformed, "VL-3")
+	l := dave.replay()
+	var beyond *BeyondError
+	if !errors.As(err, &beyond) || beyond.Log != l.ID() || beyond.Ref != (LogRef{Seq: l.Len()}) {
+		t.Fatalf("cause %+v of %v", beyond, err)
 	}
 }
 

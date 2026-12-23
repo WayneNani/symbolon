@@ -21,6 +21,9 @@ var hints = []struct {
 	err  error
 	hint string
 }{
+	{sync.ErrNotStored, "NOT SAVED: the server confirmed the change, but does not show it, so it is not in effect. If you " +
+		"removed someone or a device, they may still have access. Check the current state and run the command again; if " +
+		"this happens again, do not trust this server"},
 	{sync.ErrRollback, "SECURITY: the server presented an older state than this device already saw (rollback); if " +
 		"its operator announced a restore from a backup, 'symbolon reupload' uploads this device's newer entries again"},
 	{sync.ErrFork, "SECURITY: the server presented a state that diverges from what this device saw (fork)"},
@@ -48,6 +51,17 @@ var hints = []struct {
 		"server or a member serves data no client knows: treat it as an integrity failure (03 EV-2)"},
 	{machine.ErrExpired, "the server is unreachable and the cached secrets have expired (fail closed)"},
 	{machine.ErrNoCache, "the server is unreachable and there are no cached secrets (fail closed)"},
+	{machine.ErrRevoked, "no access: this machine's access to the vault was revoked; the owner can approve it again " +
+		"('symbolon machine approve')"},
+	{machine.ErrNoEnvelope, "the vault got a new key, and the server did not deliver it to this machine: run any " +
+		"command that syncs ('symbolon status') on the owner's device that changed the vault last, which sends what is " +
+		"missing, then try again; if it stays, the server withholds the key"},
+	{machine.ErrState, "the data of this machine does not open, and nothing was changed: platform-secret does not " +
+		"belong to it, a file is damaged, or version 0.1 wrote it, whose format later versions do not read (then set " +
+		"up the machine again in a new directory)"},
+	{account.ErrSaved, "the data of this device does not open, and nothing was changed: platform-secret does not " +
+		"belong to it, a file is damaged, or version 0.1 wrote it, whose format later versions do not read (then " +
+		"create the account again, in a new directory)"},
 	{machine.ErrTrust, "SECURITY: the data does not belong to the trusted owner"},
 	{account.ErrPairing, "pairing failed: wrong code, or the server tampered with the messages"},
 	{account.ErrConfirm, "confirmation failed: wrong code, or the server tampered with the messages"},

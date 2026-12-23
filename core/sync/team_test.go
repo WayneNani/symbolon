@@ -170,6 +170,15 @@ func TestTeamQuorum(t *testing.T) {
 	if o.Policy().Export {
 		t.Fatal("policy not applied")
 	}
+	// A policy compared with an older position is not proposed (QR-3); at the head it is.
+	old, _ := o.Entry(o.Len() - 2)
+	want(t, qerr(a.e.SetPolicyAt(w.ctx, a.d, org, old.Ref(), logs.DefaultPolicy())), sync.ErrStale)
+	if vs := tm.proposals(t, a); len(vs) != 0 {
+		t.Fatalf("relayed a policy for another state: %+v", vs)
+	}
+	q, err = a.e.SetPolicyAt(w.ctx, a.d, org, o.Head(), logs.DefaultPolicy())
+	ok(t, err)
+	ok(t, a.e.Withdraw(w.ctx, a.d, org, q.Proposal, false))
 	// A change the state rejects is refused before anything reaches the relay (QR-3).
 	want(t, qerr(a.e.SetThreshold(w.ctx, a.d, org, 9)), logs.ErrMalformed)
 	if vs := tm.proposals(t, a); len(vs) != 0 {

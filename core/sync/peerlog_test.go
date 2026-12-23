@@ -198,6 +198,7 @@ func TestVaultHistoryLaterJoiner(t *testing.T) {
 	}
 
 	withheld := freshDevice(t, c, goneLog{Transport: c.tr, gone: acct(b)})
+	withheld.accepts(a)
 	_, err = withheld.read(v)
 	want(t, err, sync.ErrPeerLog, logs.ErrUnauthorised, sync.ErrNotFound)
 
@@ -208,6 +209,7 @@ func TestVaultHistoryLaterJoiner(t *testing.T) {
 		return out
 	}
 	z := freshDevice(t, c, c.tr)
+	z.accepts(a)
 	z.withRewriter(&rewriter{log: short})
 	_, err = z.read(v)
 	want(t, err, logs.ErrMalformed)
@@ -224,6 +226,7 @@ func TestVaultHistoryLaterJoiner(t *testing.T) {
 		return all
 	}
 	l := freshDevice(t, c, c.tr)
+	l.accepts(a)
 	l.withRewriter(&rewriter{log: long})
 	l.mustRead(t, v, 1)
 	if pin, _ := l.e.Pin(acct(b)); pin.Seen.Seq != b.d.Log().Len()-1 {

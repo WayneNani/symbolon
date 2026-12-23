@@ -52,6 +52,16 @@ describe('PortChannel', () => {
     await expect(ch.receive()).rejects.toBeInstanceOf(ProtocolError);
   });
 
+  it('accepts nothing more after a message outside the schema', async () => {
+    const f = fakePort();
+    const ch = new PortChannel(f.port);
+    f.message(ok);
+    f.message({ t: 'nope' });
+    f.message(ok);
+    expect((await ch.receive()).t).toBe('hello-ok');
+    await expect(ch.receive()).rejects.toBeInstanceOf(ProtocolError);
+  });
+
   it('tells a host that never answered (no-app) from one that closed', async () => {
     const f = fakePort();
     const ch = new PortChannel(f.port);

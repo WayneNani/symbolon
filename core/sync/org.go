@@ -224,10 +224,14 @@ func (e *Engine) advanceOrg(ctx context.Context, w *ClientState, org ID, pin Org
 	}
 	cand := cur
 	if short(cur.Len(), hwm.HWM) {
-		cand, _ = logs.ReplayOrg(org, resolver{e}, cur.Entries()) // entries were validated before
+		have := cur.Entries()
+		cand, err = logs.ReplayOrg(org, resolver{e}, have) // a replay, not a Clone, and its error (see advanceVaultLog)
+		if err := anchorPendingOnly(cand, have, err); err != nil {
+			return nil, err
+		}
 	}
-	if err := cand.Sync(served); err != nil {
-		return nil, classify(err)
+	if err := e.recheck(ctx, w, func() error { return cand.Sync(served) }); err != nil {
+		return nil, err
 	}
 	if err := contains(cand, hwm.HWM); err != nil {
 		return nil, err
@@ -371,18 +375,15 @@ func (e *Engine) CreateOrg(ctx context.Context, d *account.Device) (logs.OrgRef,
 		}
 		ref = scratch.Ref()
 		w.Orgs = upsert(w.Orgs, OrgPin{Org: ref, State: PinVerified, Since: e.now()}, orgKey)
-		return e.uploadOrg(ctx, w, org, g)
+		return e.uploadOrg(ctx, w, g)
 	})
 	return ref, err
 }
 
-// uploadOrg appends validated entries to an org log and syncs it.
-func (e *Engine) uploadOrg(ctx context.Context, w *ClientState, org ID, entries ...*logs.Entry) error {
-	if err := e.appendAll(ctx, entries); err != nil {
-		return err
-	}
-	_, err := e.syncOrg(ctx, w, org)
-	return err
+// uploadOrg appends a validated entry without follow-ups to an org log and syncs it: it must hold the entry then (SY-9).
+func (e *Engine) uploadOrg(ctx context.Context, w *ClientState, en *logs.Entry) error {
+	entries := []*logs.Entry{en}
+	return e.send(ctx, entries, nil, false, func() error { return e.syncedOrg(ctx, w, entries) })
 }
 
 // MirrorManager is the server-side org role of a member that manages a group (OL-3, SH-1): it may append to the
@@ -411,6 +412,7 @@ type orgChange struct {
 	body     any
 	quorum   bool
 	accounts []ID
+	base     *logs.LogRef // the head the change was made for; another head is ErrStale (nil: any)
 }
 
 // orgEntry builds the next entry of an org-log copy for a change, in the quorum format if it needs one.
@@ -446,6 +448,9 @@ func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.D
 		return QuorumOutcome{}, err
 	}
 	c := change(o)
+	if c.base != nil && *c.base != o.Head() {
+		return QuorumOutcome{}, ErrStale
+	}
 	if c.quorum {
 		if o.Threshold() > 1 {
 			return e.propose(ctx, o, c, identity) // writerOf checked what quorumIdentity checks (13 QR-5)
@@ -457,10 +462,14 @@ func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.D
 
 // appendOrg appends a new entry of an org log after validating it on a scratch copy, and syncs the log. The mirror
 // roles of accounts that differ after the entry are follow-ups (SH-1, SH-9): staged before the upload, performed
-// after it.
+// after it, also when the log then waits for the anchor of another account (send): the entry is stored, and a removed
+// member would otherwise keep its server-side role until that anchor.
 func (e *Engine) appendOrg(ctx context.Context, w *ClientState, o *logs.OrgLog, en *logs.Entry, accounts []ID) error {
 	org := o.ID().ID
-	scratch, _ := logs.ReplayOrg(org, resolver{e}, o.Entries()) // entries were validated before
+	scratch, err := logs.ReplayOrg(org, resolver{e}, o.Entries())
+	if err := anchorPendingOnly(scratch, o.Entries(), err); err != nil {
+		return err // the entries were validated before, but a log they name could not be fetched
+	}
 	if err := scratch.Append(en); err != nil {
 		return err
 	}
@@ -470,17 +479,8 @@ func (e *Engine) appendOrg(ctx context.Context, w *ClientState, o *logs.OrgLog, 
 			fs = append(fs, Followup{Log: orgLog(org), Entry: en.Ref(), Kind: FollowOrgMember, Target: a, Role: r})
 		}
 	}
-	if err := e.stage(fs); err != nil {
-		return err
-	}
-	if err := e.appendAll(ctx, []*logs.Entry{en}); err != nil {
-		return err
-	}
-	if err := e.complete(ctx, fs); err != nil {
-		return err
-	}
-	_, err := e.syncOrg(ctx, w, org)
-	return err
+	entries := []*logs.Entry{en}
+	return e.send(ctx, entries, fs, true, func() error { return e.syncedOrg(ctx, w, entries) })
 }
 
 // Invitation is what an org admin hands to an invitee out of band (05 §8): the OrgRef, which the invitee pins
@@ -682,11 +682,8 @@ func compareIDs(a, b ID) int { return strings.Compare(string(a[:]), string(b[:])
 // high-water mark): those may be forgeries by the removed authority and are reported (logs.ErrStaleIdentity).
 func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error {
 	return e.run(ctx, func(w *ClientState) error {
-		identity, err := writerOf(d)
-		if err != nil {
-			return err
-		}
-		scratch, err := e.servedOrg(ctx, w, org)
+		var scratch *logs.OrgLog
+		identity, err := signer(d, func() (err error) { scratch, err = e.servedOrg(ctx, w, org); return err })
 		if err != nil {
 			return err
 		}
@@ -694,7 +691,7 @@ func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error
 		if err := scratch.Append(en); err != nil {
 			return err
 		}
-		return e.uploadOrg(ctx, w, org, en)
+		return e.uploadOrg(ctx, w, en)
 	})
 }
 
@@ -715,11 +712,14 @@ func (e *Engine) servedOrg(ctx context.Context, w *ClientState, org ID) (*logs.O
 	if err := orgGenesis(served, pin.Org.Genesis); err != nil {
 		return nil, err
 	}
-	if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
-		return nil, err
-	}
-	scratch, err := logs.ReplayOrg(org, resolver{e}, served)
-	if err := anchorPendingOnly(scratch, served, err); err != nil {
+	var scratch *logs.OrgLog
+	if err := e.recheck(ctx, w, func() (err error) { // as in servedVault
+		if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
+			return err
+		}
+		scratch, err = logs.ReplayOrg(org, resolver{e}, served)
+		return anchorPendingOnly(scratch, served, err)
+	}); err != nil {
 		return nil, err
 	}
 	if err := contains(scratch, hwm.HWM); err != nil {

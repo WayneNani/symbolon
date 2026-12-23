@@ -9,13 +9,31 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// asking reopens the device with a client that asks before it uses a foreign vault (05 SH-11).
-func (x *dev) asking() *dev {
-	x.ask = true
+// restarted reopens the device and loads its keys.
+func (x *dev) restarted() *dev {
 	x.reopen()
 	_, err := x.e.LoadKeyring(x.w.ctx, x.d)
 	ok(x.w.t, err)
 	return x
+}
+
+// usedBefore brings x into the state of a client from before SH-11 that uses the vault v of owner: the state holds
+// the vault's head and log, and the owner's pin is only "seen".
+func (x *dev) usedBefore(owner *dev, v logs.ID) {
+	x.w.t.Helper()
+	x.accepts(owner)
+	x.mustRead(x.w.t, v, 1)
+	x.resealState(func(st *sync.ClientState) {
+		for i := range st.Peers {
+			if st.Peers[i].Account.Account == acct(owner) {
+				st.Peers[i].State = sync.PinSeen
+			}
+		}
+	})
+	x.restarted()
+	if x.e.OwnerAccepted(v) {
+		x.w.t.Fatal("the owner is still accepted")
+	}
 }
 
 // foreign lets an account that x never accepted share a vault with one item with x, as a server that works with this
@@ -58,7 +76,7 @@ func holds(st *sync.ClientState, vault, owner logs.ID) bool {
 // state and does not disturb the others; after the acceptance of the owner it is a vault like any other.
 func TestForeignVault(t *testing.T) {
 	w := newWorld(t)
-	x := w.create("x").asking()
+	x := w.create("x")
 	own := x.sharedVault(t)
 	m, v := x.foreign("mallory")
 	before := x.e.State()
@@ -106,7 +124,7 @@ func TestForeignVault(t *testing.T) {
 	if !x.e.OwnerAccepted(v) || !x.e.OwnerAccepted(own) {
 		t.Fatal("not accepted")
 	}
-	x.asking().mustRead(t, v, 1) // after a restart
+	x.restarted().mustRead(t, v, 1)
 	want(t, x.e.DeclineVault(w.ctx, v), sync.ErrInvalid)
 	o, err = x.e.VaultOffer(w.ctx, v)
 	ok(t, err)
@@ -123,7 +141,6 @@ func TestSeenOwner(t *testing.T) {
 	bob, carol := f.join(t, "bob"), f.join(t, "carol")
 	v := a.sharedVault(t)
 	a.grant(t, v, logs.RoleRead, bob, carol)
-	bob.asking()
 	bob.mustRead(t, v, 1) // the org's owner was accepted with the invitation (05 §8)
 	if p, _ := bob.e.Pin(acct(carol)); p.State != sync.PinSeen {
 		t.Fatalf("pin %+v", p)
@@ -150,14 +167,14 @@ func TestSeenOwner(t *testing.T) {
 func TestForeignOrgVault(t *testing.T) {
 	f := newFam(t)
 	w := f.w
-	bob := f.join(t, "bob").asking()
+	bob := f.join(t, "bob")
 	org := f.org.Org
 	v, err := f.a.e.CreateVault(w.ctx, f.a.d, logs.VaultShared, &org)
 	ok(t, err)
 	f.a.grant(t, v, logs.RoleRead, bob)
 	bob.mustRead(t, v, 0)
 
-	x := w.create("x").asking()
+	x := w.create("x")
 	w.srv.SetRole(v, acct(x), "read")
 	_, err = x.read(v)
 	want(t, err, sync.ErrNotAccepted)
@@ -169,15 +186,15 @@ func TestForeignOrgVault(t *testing.T) {
 	}
 }
 
-// TestKnownVault: a vault that was in use before the client asked stays in use (05 SH-11, migration) until the user
+// TestKnownVault: a vault that was in use from before the rule stays in use (05 SH-11, migration) until the user
 // gives it up; then it waits like a new one, and no older log of it is taken later (FR-1).
 func TestKnownVault(t *testing.T) {
 	w := newWorld(t)
 	x := w.create("x")
 	own := x.sharedVault(t)
 	m, v := x.foreign("mallory")
+	x.usedBefore(m, v)
 	x.mustRead(t, v, 1)
-	x.asking().mustRead(t, v, 1)
 	if x.e.OwnerAccepted(v) {
 		t.Fatal("the owner was accepted silently")
 	}
@@ -204,7 +221,7 @@ func TestKnownVault(t *testing.T) {
 		want(t, err, sync.ErrNotAccepted)
 		_, err = x.e.Sync(w.ctx) // the mark stays, the vault does not come back
 		ok(t, err)
-		x.asking()
+		x.restarted()
 	}
 	_, err := x.e.AcceptOwner(w.ctx, m.d.Log().Ref())
 	ok(t, err)
@@ -216,7 +233,7 @@ func TestKnownVault(t *testing.T) {
 	}})
 	_, err = x.read(v)
 	want(t, err, sync.ErrRollback)
-	x.asking().mustRead(t, v, 1)
+	x.restarted().mustRead(t, v, 1)
 }
 
 // TestForeignVaultOtherDevice: gossip of an own device that uses such a vault does not bring it here, a handover of
@@ -225,9 +242,9 @@ func TestForeignVaultOtherDevice(t *testing.T) {
 	w := newWorld(t)
 	x := w.create("x")
 	x.write(logs.NewID(), login("a"))
-	y := x.pair("y").asking()
+	y := x.pair("y")
 	m, v := x.foreign("mallory")
-	x.mustRead(t, v, 1)
+	x.usedBefore(m, v)
 	ak, ep := x.d.AK(), x.d.AKEpoch()
 	_, err := x.e.PublishGossip(w.ctx, ak, ep)
 	ok(t, err)
@@ -245,7 +262,7 @@ func TestForeignVaultOtherDevice(t *testing.T) {
 		t.Fatal("the accepted vault is not compared")
 	}
 
-	e, err := x.open(func(c *sync.Config) { c.Store, c.AskOwners = sync.NewMemStore(), true })
+	e, err := x.open(func(c *sync.Config) { c.Store = sync.NewMemStore() })
 	ok(t, err)
 	_, err = e.LoadKeyring(w.ctx, x.d)
 	ok(t, err)
@@ -261,7 +278,7 @@ func TestForeignVaultOtherDevice(t *testing.T) {
 // TestVaultOfferFailures: what the server serves for a vault that waits is only a claim until it validates.
 func TestVaultOfferFailures(t *testing.T) {
 	w := newWorld(t)
-	x := w.create("x").asking()
+	x := w.create("x")
 	m, v := x.foreign("mallory")
 	var serve func(out [][]byte) [][]byte
 	r := &rewriter{log: func(id logs.LogID, out [][]byte) [][]byte {
@@ -294,11 +311,11 @@ func TestVaultOfferFailures(t *testing.T) {
 	want(t, x.e.SyncVaultLog(w.ctx, v), sync.ErrNotAccepted)
 	serve = nil
 	x.tr = &faulty{Transport: w.srv.Session(acct(x)), hook: failOn("GetLog", acct(m))}
-	x.asking()
+	x.restarted()
 	want(t, offer(), errBoom)
 	_, err = x.e.AcceptOwner(w.ctx, m.d.Log().Ref())
 	want(t, err, errBoom)
 	x.tr = &faulty{Transport: w.srv.Session(acct(x)), hook: failOn("GetLog", v)}
-	x.asking()
+	x.restarted()
 	want(t, offer(), errBoom)
 }

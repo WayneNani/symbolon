@@ -1,0 +1,21 @@
+{
+  "name": "@symbolon/stryker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mutationstests der TypeScript-Pakete (scripts/stryker.sh, nur nachts und lokal): eigenes Lockfile, damit extension/, share/ und ui/ klein bleiben",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "devDependencies": {
+    "@stryker-mutator/api": "10.1.1",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
+    "vitest": "5.1.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.12",
+    "qs": "6.16.1"
+  }
+}

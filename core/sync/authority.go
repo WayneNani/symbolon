@@ -3,7 +3,6 @@ package sync
 import (
 	"slices"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -90,8 +89,7 @@ func releases(e *logs.Entry, account ID) bool {
 	if e.Type != logs.TypeAnchor {
 		return false
 	}
-	var b logs.AnchorBody
-	_ = cbor.Unmarshal(e.Body, &b) // the vault log validated the body (LV-3)
+	b := logs.CheckedBody[logs.AnchorBody](e.Body)
 	return slices.Contains(b.Release, account)
 }
 

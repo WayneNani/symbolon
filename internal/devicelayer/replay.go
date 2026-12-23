@@ -60,15 +60,15 @@ func (r *Replay) GetLog(_ context.Context, id logs.LogID, from uint64) ([][]byte
 }
 
 // GetHeads implements sync.Transport: the accepted head record, if it is at or after from.
-func (r *Replay) GetHeads(_ context.Context, vault logs.ID, from uint64) ([][]byte, error) {
+func (r *Replay) GetHeads(_ context.Context, vault logs.ID, from uint64) (sync.HeadPage, error) {
 	h, ok := r.head(vault)
 	if !ok {
-		return nil, ErrOffline
+		return sync.HeadPage{}, ErrOffline
 	}
 	if h.Seq < from {
-		return [][]byte{}, nil
+		return sync.HeadPage{}, nil
 	}
-	return [][]byte{slices.Clone(h.Record)}, nil
+	return sync.HeadPage{Records: [][]byte{slices.Clone(h.Record)}}, nil
 }
 
 // GetBlobs implements sync.Transport: the copied blobs among refs, by content hash (a blob the copy lacks is

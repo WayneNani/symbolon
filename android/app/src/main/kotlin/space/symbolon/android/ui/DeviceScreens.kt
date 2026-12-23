@@ -160,16 +160,16 @@ fun LinksScreen(state: UiState, vm: AppViewModel) {
     if (state.links.isEmpty()) Text("Keine Links.")
     LazyColumn(Modifier.fillMaxSize()) {
         items(state.links, key = { it.id }) { l ->
+            val created = Texts.time(l.createdAt)
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Erstellt ${l.createdAt}")
-                    Small("${Texts.linkState(l.state)} · ${l.views} von ${l.maxViews} Aufrufen · gültig bis ${l.expiresAt}" +
-                        if (l.lastViewAt.isNotEmpty()) " · zuletzt ${l.lastViewAt}" else "")
+                    Text("Erstellt $created")
+                    Small(Texts.link(l))
                 }
                 if (l.state == "active") {
                     TextButton(
                         onClick = { vm.askRevokeLink(l.id) }, enabled = !state.busy,
-                        modifier = Modifier.semantics { contentDescription = "Link vom ${l.createdAt} widerrufen" },
+                        modifier = Modifier.semantics { contentDescription = "Link vom $created widerrufen" },
                     ) { Text("Widerrufen") }
                 }
             }
@@ -232,11 +232,7 @@ fun IdpScreen(state: UiState, vm: AppViewModel, platform: PlatformActions) {
                 Column(Modifier.weight(1f)) {
                     Text(o.name)
                     Small(o.issuer)
-                    Small(when {
-                        o.valid -> "Angemeldet bis ${o.validUntil}"
-                        o.validUntil.isNotEmpty() -> "Anmeldung abgelaufen (${o.validUntil})"
-                        else -> "Nicht angemeldet"
-                    })
+                    Small(Texts.idpLogin(o))
                 }
                 TextButton(
                     onClick = { vm.startIdp(o.orgId, platform.browse) }, enabled = !state.busy,

@@ -3,10 +3,13 @@ package sync_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/emergency"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -20,6 +23,8 @@ const emWait = logs.MinEmergencyWait
 type emFail struct {
 	sync.EmergencyTransport
 	fail     map[string]bool
+	setupErr func() error // returned by CreateEmergencySetup after the call, if not nil (a lost answer)
+	deletes  int          // calls of DeleteEmergencySetup
 	requests func([]sync.EmergencyRequest) []sync.EmergencyRequest
 	shares   func([]sync.EmergencyShare) []sync.EmergencyShare
 	releases func([]sync.EmergencyRelease) []sync.EmergencyRelease
@@ -30,7 +35,19 @@ func (f *emFail) CreateEmergencySetup(ctx context.Context, s sync.EmergencySetup
 	if f.fail["setup"] {
 		return errBoom
 	}
-	return f.EmergencyTransport.CreateEmergencySetup(ctx, s)
+	err := f.EmergencyTransport.CreateEmergencySetup(ctx, s)
+	if f.setupErr != nil {
+		return f.setupErr()
+	}
+	return err
+}
+
+func (f *emFail) DeleteEmergencySetup(ctx context.Context, auth logs.ID) error {
+	f.deletes++
+	if f.fail["delete"] {
+		return errBoom
+	}
+	return f.EmergencyTransport.DeleteEmergencySetup(ctx, auth)
 }
 
 func (f *emFail) CreateEmergencyRequest(ctx context.Context, id, owner, auth logs.ID, r []byte) (uint64, error) {
@@ -250,10 +267,268 @@ func TestSetupEmergency(t *testing.T) {
 	o.reopen()
 	ok(t, o.d.Discard())
 	_, err = o.e.SetupEmergency(w.ctx, o.d, &emFail{EmergencyTransport: o.em(), fail: map[string]bool{"setup": true}}, p)
-	want(t, err, errBoom) // the authority exists without shares now; the owner revokes it
+	want(t, err, errBoom) // the authority exists without shares now: TestFinishEmergency
 	if _, active := o.d.Log().ActiveEmergency(); !active {
 		t.Fatal("no emergency authority after the failed upload")
 	}
+}
+
+// pending checks whether the owner's device reports an unfinished setup, and how many trustees hold a valid share.
+func (s *emWorld) pending(t *testing.T, unfinished bool, shares int) {
+	t.Helper()
+	a, err := s.owner.e.PendingEmergency()
+	ok(t, err)
+	if (a != nil) != unfinished {
+		t.Fatalf("pending %+v, want %v", a, unfinished)
+	}
+	n := 0
+	for _, tr := range s.trustees {
+		l, err := tr.e.EmergencyShares(s.w.ctx, tr.d, tr.em())
+		ok(t, err)
+		n += len(l.Shares)
+	}
+	if n != shares {
+		t.Fatalf("%d valid shares, want %d", n, shares)
+	}
+}
+
+// restart is the owner's device after its process ended: what only that process knew is gone.
+func (s *emWorld) restart(t *testing.T) {
+	t.Helper()
+	s.owner.reopen()
+	ok(t, s.owner.d.Discard())
+	_, err := s.owner.e.SyncAccount(s.w.ctx)
+	ok(t, err)
+}
+
+// TestFinishEmergency (12 EA-7): wherever the setup breaks off once the authority is in the log, the device reports it
+// as unfinished, also after a restart and another failure, and completes it; then the trustees hold valid shares and
+// the emergency authority its AK envelope.
+func TestFinishEmergency(t *testing.T) {
+	for name, cut := range map[string]struct {
+		hook  func(sync.Transport) func(string, logs.ID) error
+		fail  string
+		after error
+	}{
+		"shares":             {fail: "setup"},
+		"the answer to them": {after: errBoom},
+		"AK envelope":        {hook: func(sync.Transport) func(string, logs.ID) error { return failOn("PutEnvelope") }},
+		"the answer to the entry": {hook: func(sync.Transport) func(string, logs.ID) error {
+			appended := false
+			return func(op string, _ logs.ID) error { // the entry arrives, the sync after it fails
+				if op == "AppendLog" {
+					appended = true
+				}
+				if appended && op == "GetLog" {
+					return errBoom
+				}
+				return nil
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newEmWorld(t, "t1", "t2", "t3")
+			w, o := s.w, s.owner
+			s.pending(t, false, 0)
+			if _, err := o.e.FinishEmergency(w.ctx, o.em()); !errors.Is(err, sync.ErrNotFound) {
+				t.Fatalf("nothing to finish: %v", err)
+			}
+			if cut.hook != nil {
+				o.withFaults(cut.hook(o.tr))
+			}
+			et := &emFail{EmergencyTransport: o.em(), fail: map[string]bool{cut.fail: true}}
+			if cut.after != nil {
+				et.setupErr = func() error { return cut.after }
+			}
+			_, err := o.e.SetupEmergency(w.ctx, o.d, et, sync.EmergencyParams{Threshold: 2, Wait: emWait, Trustees: s.ids()})
+			want(t, err, errBoom)
+			s.restart(t)
+			held := 0
+			if cut.after != nil {
+				held = 3
+			}
+			s.pending(t, true, held)
+			o.withFaults(failOn("PutEnvelope"))
+			_, err = o.e.FinishEmergency(w.ctx, o.em())
+			want(t, err, errBoom)
+			o.reopen()
+			_, err = o.e.FinishEmergency(w.ctx, &emFail{EmergencyTransport: o.em(), fail: map[string]bool{"setup": true}})
+			want(t, err, errBoom)
+			s.pending(t, true, held)
+			id, err := o.e.FinishEmergency(w.ctx, o.em())
+			ok(t, err)
+			s.pending(t, false, 3)
+			o.reopen()
+			s.pending(t, false, 3)
+			a, _ := o.d.Log().ActiveEmergency()
+			if a.ID != id || a.Emergency.Threshold != 2 || a.Emergency.Wait != emWait {
+				t.Fatalf("authority %+v", a)
+			}
+			kid := a.Bundle.B.Kid()
+			envs, err := o.tr.GetEnvelopes(w.ctx, kid[:], 0)
+			ok(t, err)
+			if len(envs) == 0 {
+				t.Fatal("the emergency authority has no AK envelope")
+			}
+			s.request(t, 0) // a trustee can use it
+		})
+	}
+}
+
+// TestFinishEmergencyConflict (12 EA-33): the server holds a setup of the account already. Its own one is replaced, but
+// left alone when a request names it; another one stays a conflict, and the setup stays unfinished.
+func TestFinishEmergencyConflict(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2")
+	w, o := s.w, s.owner
+	et := &emFail{EmergencyTransport: o.em(), fail: map[string]bool{}, setupErr: func() error { return errBoom }}
+	_, err := o.e.SetupEmergency(w.ctx, o.d, et, sync.EmergencyParams{Threshold: 2, Wait: emWait, Trustees: s.ids()})
+	want(t, err, errBoom)
+	et.setupErr = nil
+	for _, op := range []string{"requests", "delete"} {
+		et.fail = map[string]bool{op: true}
+		_, err = o.e.FinishEmergency(w.ctx, et)
+		want(t, err, errBoom)
+		s.pending(t, true, 2)
+	}
+	et.fail = nil
+	a, err := o.e.PendingEmergency()
+	ok(t, err)
+	et.requests = func([]sync.EmergencyRequest) []sync.EmergencyRequest { // a request against another setup says nothing
+		return []sync.EmergencyRequest{{ID: logs.NewID(), Authority: logs.NewID()}}
+	}
+	et.deletes = 0
+	et.setupErr = func() error { return sync.ErrConflict } // the server keeps refusing
+	_, err = o.e.FinishEmergency(w.ctx, et)
+	want(t, err, sync.ErrConflict)
+	s.pending(t, true, 2)
+	if et.deletes != 1 {
+		t.Fatalf("%d deletions", et.deletes)
+	}
+	ok(t, o.em().DeleteEmergencySetup(w.ctx, a.ID))
+	et.setupErr = func() error { _ = o.em().DeleteEmergencySetup(w.ctx, a.ID); return sync.ErrConflict } // another setup
+	_, err = o.e.FinishEmergency(w.ctx, et)
+	want(t, err, sync.ErrConflict)
+	s.pending(t, true, 0)
+	et.setupErr, et.requests = nil, nil
+	e, err := o.open(func(c *sync.Config) { c.Store = failingIn{Store: o.store, fn: ".(*Engine).uploadEmergency"} })
+	ok(t, err)
+	_, err = e.FinishEmergency(w.ctx, et) // stored at the server, but not noted here: finished once more
+	want(t, err, errBoom)
+	o.reopen()
+	s.pending(t, true, 2)
+	_, err = o.e.FinishEmergency(w.ctx, et)
+	ok(t, err)
+	s.pending(t, false, 2)
+}
+
+// TestFinishEmergencyRequested: the answer to the upload was lost and a trustee has requested access since. The setup is
+// at the server, so finishing it keeps the request.
+func TestFinishEmergencyRequested(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2")
+	w, o := s.w, s.owner
+	et := &emFail{EmergencyTransport: o.em(), setupErr: func() error { return errBoom }}
+	_, err := o.e.SetupEmergency(w.ctx, o.d, et, sync.EmergencyParams{Threshold: 2, Wait: emWait, Trustees: s.ids()})
+	want(t, err, errBoom)
+	id := s.request(t, 0)
+	et.setupErr = nil
+	_, err = o.e.FinishEmergency(w.ctx, et)
+	ok(t, err)
+	s.pending(t, false, 2)
+	l, err := o.em().ListEmergencyRequests(w.ctx)
+	ok(t, err)
+	if len(l.Requests) != 1 || l.Requests[0].ID != id || et.deletes != 0 {
+		t.Fatalf("requests %+v, %d deletions", l.Requests, et.deletes)
+	}
+}
+
+// TestPendingEmergencyFile: a setup that never reached the log, or was revoked, is not pending; a setup that cannot be
+// kept is not begun; a file that does not open is an error, not a finished setup.
+func TestPendingEmergencyFile(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2")
+	w, o := s.w, s.owner
+	p := sync.EmergencyParams{Threshold: 2, Wait: emWait, Trustees: s.ids()}
+	e, err := o.open(func(c *sync.Config) { c.Store = failingIn{Store: o.store, fn: ".(*Engine).saveEmergency"} })
+	ok(t, err)
+	_, err = e.SetupEmergency(w.ctx, o.d, o.em(), p)
+	want(t, err, errBoom)
+	s.restart(t)
+	if _, active := o.d.Log().ActiveEmergency(); active {
+		t.Fatal("an authority whose shares are kept nowhere")
+	}
+	o.withFaults(failOn("AppendLog"))
+	_, err = o.e.SetupEmergency(w.ctx, o.d, o.em(), p)
+	want(t, err, errBoom)
+	s.restart(t)
+	s.pending(t, false, 0) // not in the log
+
+	_, err = o.e.SetupEmergency(w.ctx, o.d, &emFail{EmergencyTransport: o.em(), fail: map[string]bool{"setup": true}}, p)
+	want(t, err, errBoom)
+	s.pending(t, true, 0)
+	const file = "emergency-setup"
+	kept, err := o.store.Load(file)
+	ok(t, err)
+	ad, err := cbor.Marshal(struct {
+		Holder  logs.ID `cbor:"holder"`
+		File    string  `cbor:"file"`
+		Counter uint64  `cbor:"counter"`
+	}{o.holder, file, 0})
+	ok(t, err)
+	pt, err := crypto.CAEADOpen(o.key, "client-state", ad, kept)
+	ok(t, err)
+	var fields map[string]any
+	ok(t, cbor.Unmarshal(pt, &fields))
+	fields["v"] = uint64(2)
+	v2, err := cbor.Marshal(fields)
+	ok(t, err)
+	for name, content := range map[string][]byte{"no CBOR": {0xff}, "another version": v2} {
+		ct, err := crypto.CAEADSeal(o.key, "client-state", ad, content)
+		ok(t, err)
+		ok(t, o.store.Save(file, ct))
+		_, err = o.e.PendingEmergency()
+		want(t, err, sync.ErrState)
+		if caused := err.Error() != sync.ErrState.Error(); caused != (name == "no CBOR") { // the reason is kept
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	ok(t, o.store.Save(file, append(slices.Clone(kept), 0)))
+	_, err = o.e.PendingEmergency()
+	want(t, err, sync.ErrState)
+	if err.Error() == sync.ErrState.Error() {
+		t.Fatal("the reason is missing")
+	}
+	_, err = o.e.FinishEmergency(w.ctx, o.em())
+	want(t, err, sync.ErrState)
+	ok(t, o.store.Save(file, kept))
+
+	first, _ := o.d.Log().ActiveEmergency()
+	ok(t, o.e.SyncVaultLog(w.ctx, o.vault))
+	out, err := o.d.RemoveAndRotate(logs.ReasonRemoval, o.e.VaultLog(o.vault), first.ID)
+	ok(t, err)
+	ok(t, o.e.Publish(w.ctx, out))
+	s.pending(t, false, 0) // revoked
+	s.setup(t, 2)
+	s.pending(t, false, 2)
+	ok(t, o.store.Save(file, kept)) // left over from the first one
+	s.pending(t, false, 2)
+	bad := failingStore{Store: o.store, load: errBoom}
+	e, err = o.open(func(c *sync.Config) { c.Store = &loadSwitch{Store: o.store, bad: bad, name: file} })
+	ok(t, err)
+	_, err = e.PendingEmergency()
+	want(t, err, errBoom)
+}
+
+// loadSwitch loads the file name from bad.
+type loadSwitch struct {
+	sync.Store
+	bad  sync.Store
+	name string
+}
+
+func (l *loadSwitch) Load(name string) ([]byte, error) {
+	if name == l.name {
+		return l.bad.Load(name)
+	}
+	return l.Store.Load(name)
 }
 
 func TestEmergencyFlowEngine(t *testing.T) {
@@ -319,6 +594,9 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	if len(v.Requests) != 3 || v.Requests[0].Err == nil || v.Requests[1].Err == nil || v.Requests[2].Err != nil {
 		t.Fatalf("garbled views %+v", v)
 	}
+	if v.Requests[0].Unchecked() || v.Requests[2].Unchecked() {
+		t.Fatal("a verdict passes for a failed fetch")
+	}
 	sp2 := t2.withSpy()
 	sp2.getLog = func(id logs.LogID, _ uint64) error {
 		if id.ID == acct(t1) {
@@ -329,6 +607,9 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	v, err = t2.e.EmergencyRequests(w.ctx, t2.em())
 	ok(t, err)
 	want(t, v.Requests[0].Err, errBoom)
+	if !v.Requests[0].Unchecked() {
+		t.Fatal("a log that cannot be fetched passes for a verdict on the request")
+	}
 	t2.reopen()
 
 	// approve: errors, then the release
@@ -388,9 +669,22 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	}}
 	sh, err = t2.e.EmergencyShares(w.ctx, t2.d, odd)
 	ok(t, err)
-	if len(sh.Shares) != 0 {
-		t.Fatal("invalid shares listed")
+	if len(sh.Shares) != 0 || len(sh.Unchecked) != 0 {
+		t.Fatalf("invalid shares listed: %+v", sh)
 	}
+	sp2 = t2.withSpy() // the owner's log cannot be fetched: the share is neither valid nor gone
+	sp2.getLog = func(id logs.LogID, _ uint64) error {
+		if id.ID == acct(s.owner) {
+			return errBoom
+		}
+		return nil
+	}
+	sh, err = t2.e.EmergencyShares(w.ctx, t2.d, t2.em())
+	ok(t, err)
+	if len(sh.Shares) != 0 || !slices.Equal(sh.Unchecked, []logs.ID{acct(s.owner)}) {
+		t.Fatalf("shares %+v", sh)
+	}
+	t2.reopen()
 
 	// combine: errors, then the secret
 	_, err = t1.e.CombineEmergency(w.ctx, t1.d, t1.em(), logs.NewID())
@@ -437,6 +731,9 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	verifyContact(t, fresh, s.owner)
 	_, err = fresh.e.CombineEmergency(w.ctx, t1.d, only, id)
 	want(t, err, emergency.ErrShares)
+	if errors.Is(err, sync.ErrPeerLog) {
+		t.Fatalf("a forged log passes for a failed fetch: %v", err)
+	}
 	sp1 := t1.withSpy()
 	sp1.getLog = func(l logs.LogID, _ uint64) error {
 		if l.ID == acct(trustee) {
@@ -446,6 +743,8 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	}
 	_, err = t1.e.CombineEmergency(w.ctx, t1.d, only, id)
 	want(t, err, emergency.ErrShares)
+	want(t, err, sync.ErrPeerLog) // and says that a release was not tried
+	want(t, err, errBoom)
 }
 
 // TestEmergencyMutationGuards: inputs that only the targeted checks catch (docs/engineering.md 9). The requester is

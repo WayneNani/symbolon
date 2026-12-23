@@ -67,7 +67,7 @@ func (r reachable) GetLog(ctx context.Context, log logs.LogID, from uint64) ([][
 	return b, unreachable(err)
 }
 
-func (r reachable) GetHeads(ctx context.Context, vault logs.ID, from uint64) ([][]byte, error) {
+func (r reachable) GetHeads(ctx context.Context, vault logs.ID, from uint64) (sync.HeadPage, error) {
 	b, err := r.MachineSession.GetHeads(ctx, vault, from)
 	return b, unreachable(err)
 }
@@ -75,4 +75,9 @@ func (r reachable) GetHeads(ctx context.Context, vault logs.ID, from uint64) ([]
 func (r reachable) GetBlobs(ctx context.Context, vault logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
 	b, err := r.MachineSession.GetBlobs(ctx, vault, refs)
 	return b, unreachable(err)
+}
+
+func (r reachable) GetVaultEnvelopes(ctx context.Context, vault logs.ID, after uint64) ([]sync.Envelope, error) {
+	es, err := r.MachineSession.GetVaultEnvelopes(ctx, vault, after)
+	return es, unreachable(err)
 }

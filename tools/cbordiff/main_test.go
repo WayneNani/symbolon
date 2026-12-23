@@ -73,6 +73,47 @@ func TestCanonicalGeneratorAccepted(t *testing.T) {
 	}
 }
 
+// The whole Go half of the nightly comparison without cbor2, with its seed and number of cases: a rule that core/cbor
+// adds and the generator does not know fails in the pull request (CI job go), not in the next night.
+func TestMarshalRoundTrip(t *testing.T) {
+	m := newCorpus().addGenerated(1, 20000)
+	if err := m.err(); err != nil {
+		t.Fatal(err)
+	}
+	if m.Allowed < 10000 || m.Forbidden < 5000 {
+		t.Fatalf("the generator no longer covers both kinds: %+v", m)
+	}
+}
+
+// roundTrip notices a disagreement in both directions.
+func TestRoundTripDisagreement(t *testing.T) {
+	var m Marshal
+	m.roundTrip(uint64(1), []byte{0xf9, 0x3e, 0x00}) // allowed value, refused encoding
+	if m != (Marshal{Allowed: 1, Rejected: 1}) || m.err() == nil {
+		t.Fatalf("%+v", m)
+	}
+	m = Marshal{}
+	m.roundTrip(1.5, []byte{0x01}) // forbidden value, accepted encoding
+	if m != (Marshal{Forbidden: 1, Accepted: 1}) || m.err() == nil {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestAllowed(t *testing.T) {
+	for _, v := range []any{uint64(1), int64(-1), "a", []byte{1}, true, []any{}, []any{"a", []any{uint64(1)}},
+		map[string]any{"a": uint64(1)}, map[uint64]any{}} {
+		if !allowed(v) {
+			t.Errorf("%v: not allowed", v)
+		}
+	}
+	for _, v := range []any{1.5, []any{"a", 1.5}, map[string]any{"a": []any{1.5}}, map[uint64]any{1: "a"},
+		map[string]any{"a": map[uint64]any{1: "a"}}} {
+		if allowed(v) {
+			t.Errorf("%v: allowed", v)
+		}
+	}
+}
+
 func TestClassify(t *testing.T) {
 	if got := classify(cbor.ErrNotCanonical); got != "non-canonical" {
 		t.Fatal(got)

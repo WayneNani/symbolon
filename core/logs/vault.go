@@ -266,12 +266,10 @@ func closes(e *Entry) bool {
 	case TypeRevoke, TypeRotate, TypeResolveFork:
 		return true
 	case TypeSetRole:
-		var b VaultSetRoleBody
-		_ = decodeBody(e, &b) // validated by the replay
+		b := CheckedBody[VaultSetRoleBody](e.Body)
 		return b.Role == RoleRead
 	case TypeAnchor:
-		var b AnchorBody
-		_ = decodeBody(e, &b) // validated by the replay
+		b := CheckedBody[AnchorBody](e.Body)
 		return len(b.Release) > 0
 	default:
 		return false
@@ -300,8 +298,7 @@ func (v *VaultLog) RevokedSinceRotate() []*Entry {
 
 // RevokedPrincipal returns the principal of a validated revoke entry.
 func RevokedPrincipal(e *Entry) ID {
-	var b RevokeBody
-	_ = decodeBody(e, &b) // validated by the replay
+	b := CheckedBody[RevokeBody](e.Body)
 	return b.Principal
 }
 
@@ -705,7 +702,9 @@ func (v *VaultLog) checkGrantee(e *Entry, b *GrantBody, o *OrgLog) error {
 		return err
 	}
 	if !acct.HasIdentity(b.Bundle.B.Kid()) {
-		return fail("VL-3", e.Seq, ErrMalformed)
+		// A later entry of the account's log may still bring this identity: the next position is named as missing.
+		next := LogRef{Seq: acct.Len()}
+		return &RuleError{Rule: "VL-3", Seq: e.Seq, Err: ErrMalformed, Cause: &BeyondError{Log: acct.id, Ref: next}}
 	}
 	if o == nil {
 		return nil
@@ -931,16 +930,14 @@ func (v *VaultLog) envelopeRef(seq uint64, principal ID) (Hash, uint64, bool, bo
 	e := v.entries[seq]
 	switch e.Type {
 	case TypeGrant:
-		var b GrantBody
-		_ = cbor.Unmarshal(e.Body, &b) // validated on append
+		b := CheckedBody[GrantBody](e.Body)
 		id, _ := b.Principal.ID()
 		if id != principal {
 			return Hash{}, 0, false, false
 		}
 		return b.Envelope, b.Epoch, false, true
 	case TypeRotate:
-		var b VaultRotateBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[VaultRotateBody](e.Body)
 		i := slices.IndexFunc(b.Envelopes, func(r EnvelopeRef) bool { return r.Principal == principal })
 		if i < 0 {
 			return Hash{}, 0, false, false

@@ -213,7 +213,7 @@ func (s *Session) CreateVault(ctx context.Context, vault sync.ID) error {
 }
 
 // GetHeads implements sync.Transport: the head records (spec/04 SY-5) from seq from on, page by page.
-func (s *Session) GetHeads(ctx context.Context, vault sync.ID, from uint64) ([][]byte, error) {
+func (s *Session) GetHeads(ctx context.Context, vault sync.ID, from uint64) (sync.HeadPage, error) {
 	return s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
 		r, err := unary(ctx, s, s.svc.vault.GetHeads, &symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: seq,
 			PageSize: logPage})
@@ -222,25 +222,25 @@ func (s *Session) GetHeads(ctx context.Context, vault sync.ID, from uint64) ([][
 }
 
 // collectHeads follows the pages of a head chain from seq from on.
-func (s *Session) collectHeads(from uint64, page func(uint64) ([]*symbolonv1.Head, bool, error)) ([][]byte, error) {
+func (s *Session) collectHeads(from uint64, page func(uint64) ([]*symbolonv1.Head, bool, error)) (sync.HeadPage, error) {
 	p := s.pager()
-	var out [][]byte
+	var out sync.HeadPage
 	for {
 		heads, hasMore, err := page(from)
 		if err != nil {
-			return nil, err
+			return sync.HeadPage{}, err
 		}
 		next := from
 		for _, h := range heads {
 			if err := p.add(len(h.GetHead())); err != nil {
-				return nil, err
+				return sync.HeadPage{}, err
 			}
-			out = append(out, h.GetHead())
+			out.Records = append(out.Records, h.GetHead())
 			next = h.GetSeq() + 1
 		}
 		again, err := more(hasMore, len(heads), next > from)
 		if err != nil {
-			return nil, err
+			return sync.HeadPage{}, err
 		}
 		if !again {
 			return out, nil

@@ -42,7 +42,7 @@ export interface PairingStore {
 export type ContentRequest =
   | { kind: 'detect' }
   | { kind: 'fill'; origin: string; username: string; password: string; allowTarget: string | null }
-  | { kind: 'fill-code'; origin: string; code: string }
+  | { kind: 'fill-code'; origin: string; code: string; allowTarget: string | null }
   | { kind: 'read'; origin: string };
 
 /** What the content script reports about the page (no values). */
@@ -50,6 +50,9 @@ export interface FormInfo {
   password: boolean;
   username: boolean;
   otp: boolean;
+  /** Where the login form sends to (BX-22). */
   target: string | null;
   blocked: boolean;
+  /** Where the form of the field for a one-time code sends to. */
+  code: { target: string | null; blocked: boolean };
 }

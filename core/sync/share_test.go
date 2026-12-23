@@ -112,12 +112,12 @@ func (r *rewriter) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]
 	return r.log(id, out), nil
 }
 
-func (r *rewriter) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+func (r *rewriter) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	out, err := r.Transport.GetHeads(ctx, v, from)
 	if err != nil || r.heads == nil {
 		return out, err
 	}
-	return r.heads(out), nil
+	return sync.HeadPage{Records: r.heads(out.Records)}, nil
 }
 
 func (r *rewriter) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {

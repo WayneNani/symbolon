@@ -54,7 +54,10 @@ const (
 	CodeStateChanged Code = "state-changed"
 	// CodeStorageFull: the server stores nothing more for this account (05 QR-2, client.ErrStorageFull).
 	CodeStorageFull Code = "storage-full"
-	CodeUnknown     Code = "unknown"
+	// CodeNotStored: the server acknowledged a change and then did not serve it (04 SY-9, sync.ErrNotStored). The change
+	// is not in effect: whoever was to lose access may still have it.
+	CodeNotStored Code = "not-stored"
+	CodeUnknown   Code = "unknown"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -83,6 +86,7 @@ var codeMap = []struct {
 	code Code
 }{
 	{errNoDevice, CodeNotFound},
+	{sync.ErrNotStored, CodeNotStored},
 	{logs.ErrUnsupportedVersion, CodeUpdate},
 	{autotype.ErrSyntax, CodeInvalid},
 	{autotype.ErrMissing, CodeNotFound},

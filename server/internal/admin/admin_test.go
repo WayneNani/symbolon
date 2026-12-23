@@ -3,6 +3,7 @@ package admin_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/admin"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
@@ -84,6 +87,76 @@ func TestRun(t *testing.T) {
 	_, _ = db.Admin.Exec(ctx, "set role app_owner; delete from app.audit_log; reset role")
 	if err := db.Admin.QueryRow(ctx, "select count(*) from app.audit_log").Scan(&after); err != nil || after != before {
 		t.Errorf("owner changed the audit log: %d -> %d (%v)", before, after, err)
+	}
+}
+
+// TestMigrateOldAccounts (spec/28 CM-5): migrate stops at a database with accounts or machines of version 0.1 and names
+// their number; the switch makes it go on. An empty database and one of today need no switch.
+func TestMigrateOldAccounts(t *testing.T) {
+	ctx := context.Background()
+	migrate := func(url string, args ...string) (string, error) {
+		var out bytes.Buffer
+		err := admin.Run(ctx, append([]string{"migrate"}, args...),
+			env(map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": url, "SYMBOLON_INSECURE_DB": "true"}), &out)
+		return out.String(), err
+	}
+	done := fmt.Sprintf("schema at version %d\n", latestMigration(t))
+	if out, err := migrate(testdb.Empty(t, true)); err != nil || out != done {
+		t.Fatalf("empty database: %v %q", err, out)
+	}
+	db := testdb.New(t)
+	if _, err := migrate(db.OwnerURL, "--other"); !errors.Is(err, admin.ErrUsage) {
+		t.Errorf("unknown switch: %v", err)
+	}
+	today := crypto.GenerateAuthorityKeys().Bundle().Bytes()
+	old, err := cbor.Marshal(map[string][]byte{"sig_ed": {1}, "sig_ml": {2}, "kem": {3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := func(handle string) (id string) {
+		if err := db.Admin.QueryRow(ctx, "insert into app.accounts (id, handle) values (gen_random_uuid(), $1) returning id::text",
+			handle).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	add := func(table, account string, bundle []byte) {
+		sql := "insert into app.authorities (id, account_id, kind, kid, bundle) values (gen_random_uuid(), $1, 'device', $2, $3)"
+		if table == "machines" {
+			sql = "insert into app.machines (id, account_id, kid, bundle) values (gen_random_uuid(), $1, $2, $3)"
+		}
+		kid := crypto.Hash([]byte(rand.Text()))
+		if _, err := db.Admin.Exec(ctx, sql, account, kid[:], bundle); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(accounts, machines int) {
+		t.Helper()
+		out, err := migrate(db.OwnerURL)
+		if err == nil || out != "" || !strings.Contains(err.Error(), fmt.Sprintf("(accounts: %d, machines: %d)", accounts, machines)) {
+			t.Fatalf("%v %q", err, out)
+		}
+		if out, err := migrate(db.OwnerURL, "--abandon-0.1"); err != nil || out != done {
+			t.Fatalf("with the switch: %v %q", err, out)
+		}
+	}
+	alice, bob := account("alice"), account("bob")
+	add("authorities", alice, today)
+	add("machines", alice, today)
+	if out, err := migrate(db.OwnerURL); err != nil || out != done {
+		t.Fatalf("database of today: %v %q", err, out)
+	}
+	add("machines", alice, old)
+	refused(0, 1)
+	add("authorities", bob, old)
+	add("authorities", bob, old)
+	refused(1, 1)
+	add("authorities", account("carol"), old)
+	refused(2, 1)
+	// Bundles it cannot read are no reason to go on.
+	testdb.Exec(t, db.OwnerURL, "revoke select on app.authorities from app_owner")
+	if out, err := migrate(db.OwnerURL); err == nil || out != "" {
+		t.Fatalf("unreadable bundles: %v %q", err, out)
 	}
 }
 

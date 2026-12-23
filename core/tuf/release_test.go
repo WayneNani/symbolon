@@ -191,11 +191,17 @@ func TestParseSums(t *testing.T) {
 		h + "  a/b\n",
 		h + "  ..\n",
 		h[:62] + "  a\n",
+		h + "  " + strings.Repeat("0", MaxTargetPath+1) + "\n",
 	}
 	for _, in := range bad {
 		if _, err := ParseSums([]byte(in)); err != ErrFormat {
 			t.Errorf("%q: %v", in, err)
 		}
+	}
+	// The longest name is the longest target path of one segment (TargetPathOK).
+	longest := strings.Repeat("0", MaxTargetPath)
+	if got, err := ParseSums([]byte(h + "  " + longest + "\n")); err != nil || len(got) != 1 {
+		t.Fatal(len(got), err)
 	}
 	// Size limit: exactly MaxSumsSize bytes of distinct lines are accepted, one more byte is not.
 	build := func(n int) []byte {

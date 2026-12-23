@@ -84,6 +84,11 @@ type OrgInvite struct {
 	RedeemedBy ID
 }
 
+// HeadPage is the answer to GetHeads: the encoded head records in order.
+type HeadPage struct {
+	Records [][]byte
+}
+
 // Transport is the only way a client reaches a server (spec/harness.md). Every payload is opaque bytes; nothing a
 // Transport returns is trusted. The Connect client (core/client, contract in api/) and the harness (testing/harness) implement it.
 // A Transport is bound to one authenticated session of one account; operations marked public work without one.
@@ -98,8 +103,8 @@ type Transport interface {
 
 	// CreateVault registers a vault id with the caller as owner.
 	CreateVault(ctx context.Context, vault ID) error
-	// GetHeads returns the encoded head records of a vault from seq from on.
-	GetHeads(ctx context.Context, vault ID, from uint64) ([][]byte, error)
+	// GetHeads returns the head records of a vault from seq from on.
+	GetHeads(ctx context.Context, vault ID, from uint64) (HeadPage, error)
 	// PutHead appends the next head record of a vault (writers).
 	PutHead(ctx context.Context, vault ID, h HeadAppend) error
 	// GetBlobs returns the requested item revisions that exist, matched by item, revision and blob hash; a missing
@@ -154,7 +159,8 @@ type Transport interface {
 	// PutVaultEnvelope stores a TK envelope for a member account of a vault (vault admins); logSeq is the seq of the
 	// grant or rotate it belongs to (a hint).
 	PutVaultEnvelope(ctx context.Context, vault, account ID, logSeq uint64, payload []byte) (uint64, error)
-	// GetVaultEnvelopes returns the TK envelopes addressed to the own account in a vault after a cursor.
+	// GetVaultEnvelopes returns the TK envelopes addressed to the own account, in a machine session to the machine, in
+	// a vault after a cursor.
 	GetVaultEnvelopes(ctx context.Context, vault ID, after uint64) ([]Envelope, error)
 	// PutMachineEnvelope stores a TK envelope for a machine granted the vault (vault admins).
 	PutMachineEnvelope(ctx context.Context, vault, machine ID, logSeq uint64, payload []byte) (uint64, error)

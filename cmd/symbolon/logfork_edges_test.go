@@ -120,7 +120,7 @@ func TestOrgForkResolveQuorum(t *testing.T) {
 	b.must("y\n", "org", "admit", fam)
 	out := a.must("y\n", "org", "fork", "family", "resolve")
 	hasAll(t, "resolve", out, "carol gets no role", "Proposed the resolution (", "1 of 2 approvals")
-	hasAll(t, "relay", b.must("", "org", "proposals", fam), "resolve-fork", "1/2", "approved by alice")
+	hasAll(t, "relay", b.must("", "org", "proposals", fam), "resolve a fork of the org log", "abandon entry", "1/2", "approved by alice")
 	a.fail("does not resolve this fork", "y\n", "org", "fork", "family", "accept")
 }
 

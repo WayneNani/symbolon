@@ -5,8 +5,10 @@
 // in a typed JSON form to a report. check.py decodes the same inputs with Python cbor2 and compares.
 //
 // core/cbor is intentionally stricter than cbor2 (canonical form only, no tags, no indefinite lengths, no duplicate
-// keys, no NaN/Inf, no trailing data, nesting limit). Only two outcomes are failures: core/cbor accepts an input that
-// cbor2 rejects, or both accept and the decoded values differ.
+// keys, no NaN/Inf, no trailing data, nesting limit, no floats, text map keys only). Two outcomes of the comparison are
+// failures: core/cbor accepts an input that cbor2 rejects, or both accept and the decoded values differ. A third is
+// found here without cbor2: cbor.Unmarshal has to read back every encoding of cbor.Marshal of a value that the
+// encoding rules allow, and to refuse, with cbor.ErrType, every other one (roundTrip).
 //
 // The program is a development tool in its own module and is not shipped.
 package main
@@ -52,8 +54,24 @@ type Stats struct {
 	Accepted int            `json:"accepted"`
 	Rejected map[string]int `json:"rejected"`
 	ByOrigin map[string]int `json:"by_origin"`
-	// MarshalRejected counts values encoded by cbor.Marshal that cbor.Unmarshal rejects (must be 0).
-	MarshalRejected int `json:"marshal_rejected"`
+	Marshal  Marshal        `json:"marshal"`
+}
+
+// Marshal counts what cbor.Unmarshal makes of random Go values encoded by cbor.Marshal.
+type Marshal struct {
+	Allowed   int `json:"allowed"`   // values the encoding rules allow (01 EN-1…EN-3)
+	Forbidden int `json:"forbidden"` // values with a float or a map key that is not text
+	Rejected  int `json:"rejected"`  // allowed values that cbor.Unmarshal rejects (must be 0)
+	Accepted  int `json:"accepted"`  // forbidden values not rejected with cbor.ErrType (must be 0)
+}
+
+// err names the direction in which cbor.Marshal and cbor.Unmarshal disagree, if they do.
+func (m Marshal) err() error {
+	if m.Rejected > 0 || m.Accepted > 0 {
+		return fmt.Errorf("of the values encoded by cbor.Marshal, cbor.Unmarshal rejects %d of %d allowed ones and does "+
+			"not reject %d of %d with floats or non-text keys", m.Rejected, m.Allowed, m.Accepted, m.Forbidden)
+	}
+	return nil
 }
 
 // CaseResult is core/cbor's verdict on one input.
@@ -79,17 +97,19 @@ func main() {
 	}
 	c := newCorpus()
 	for _, dir := range corpora {
+		before := len(c.order)
 		if err := c.addFuzzDir(dir); err != nil {
 			fmt.Fprintln(os.Stderr, "cbordiff:", err)
 			os.Exit(1)
 		}
+		fmt.Printf("cbordiff: %d new inputs from %s\n", len(c.order)-before, dir)
 	}
 	c.addSeeds()
 	c.addExhaustive()
-	marshalRejected := c.addGenerated(*seed, *n)
+	marshal := c.addGenerated(*seed, *n)
 
 	rep := Report{Tool: "cbordiff", Seed: *seed, Stats: Stats{Rejected: map[string]int{}, ByOrigin: map[string]int{}}}
-	rep.Stats.MarshalRejected = marshalRejected
+	rep.Stats.Marshal = marshal
 	for _, k := range c.order {
 		r := verdict(k.data)
 		r.Origin = k.origin
@@ -107,8 +127,8 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("cbordiff: %d cases (%d accepted by core/cbor), report %s\n", rep.Count, rep.Stats.Accepted, *out)
-	if marshalRejected > 0 {
-		fmt.Fprintf(os.Stderr, "cbordiff: %d values encoded by cbor.Marshal were rejected by cbor.Unmarshal\n", marshalRejected)
+	if err := marshal.err(); err != nil {
+		fmt.Fprintln(os.Stderr, "cbordiff:", err)
 		os.Exit(1)
 	}
 }
@@ -386,10 +406,10 @@ func (c *corpus) addExhaustive() {
 }
 
 // addGenerated adds n seeded random data items, each in canonical form, in a deviant form and mutated, plus encodings
-// of random Go values by cbor.Marshal. It returns how many Marshal outputs cbor.Unmarshal rejected.
-func (c *corpus) addGenerated(seed uint64, n int) int {
+// of random Go values by cbor.Marshal, which it also checks against cbor.Unmarshal.
+func (c *corpus) addGenerated(seed uint64, n int) Marshal {
 	rng := rand.New(rand.NewPCG(seed, 0x5eed_cb02))
-	rejected := 0
+	var m Marshal
 	for range n {
 		canon := (&gen{rng: rng}).item(0)
 		c.add("gen-canonical", canon)
@@ -404,12 +424,51 @@ func (c *corpus) addGenerated(seed uint64, n int) int {
 			continue
 		}
 		c.add("marshal", b)
-		var back any
-		if cbor.Unmarshal(b, &back) != nil {
-			rejected++
-		}
+		m.roundTrip(v, b)
 	}
-	return rejected
+	return m
+}
+
+// roundTrip checks cbor.Unmarshal on b, the encoding of v.
+func (m *Marshal) roundTrip(v any, b []byte) {
+	var back any
+	err := cbor.Unmarshal(b, &back)
+	if allowed(v) {
+		m.Allowed++
+		if err != nil {
+			m.Rejected++
+		}
+		return
+	}
+	m.Forbidden++
+	if !errors.Is(err, cbor.ErrType) {
+		m.Accepted++
+	}
+}
+
+// allowed reports whether the encoding rules (01 EN-1…EN-3) allow a value of randomGoValue: no float and no map key
+// that is not text, at any depth. cbor.Marshal encodes both, since the types of core/ hold neither and the tests of
+// the decoders need them; cbor.Unmarshal rejects both.
+func allowed(v any) bool {
+	switch x := v.(type) {
+	case float64:
+		return false
+	case []any:
+		for _, e := range x {
+			if !allowed(e) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, e := range x {
+			if !allowed(e) {
+				return false
+			}
+		}
+	case map[uint64]any:
+		return len(x) == 0 // an empty map has no key to object to
+	}
+	return true
 }
 
 func mutate(rng *rand.Rand, b []byte) []byte {

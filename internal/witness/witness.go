@@ -15,6 +15,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/internal/atomicfile"
 )
 
 // File names in the witness directory.
@@ -49,10 +50,10 @@ func Init(dir, origin string) (crypto.Kid, error) {
 	k := crypto.GenerateAuthorityKeys()
 	seed := k.Seed()
 	defer seed.Wipe()
-	if err := writeAtomic(keyPath, seed); err != nil {
+	if err := writeFile(keyPath, seed); err != nil {
 		return crypto.Kid{}, err
 	}
-	if err := writeAtomic(filepath.Join(dir, StateFile), tlog.NewWitnessState(origin).Encode()); err != nil {
+	if err := writeFile(filepath.Join(dir, StateFile), tlog.NewWitnessState(origin).Encode()); err != nil {
 		return crypto.Kid{}, err
 	}
 	return k.Kid(), nil
@@ -80,21 +81,8 @@ func Load(dir string) (*crypto.AuthorityKeys, tlog.WitnessState, error) {
 	return k, st, nil
 }
 
-// writeAtomic writes a file with mode 0600 through a temporary file, sync and rename.
-func writeAtomic(path string, b []byte) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // G304: the witness directory
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(b)
-	serr := f.Sync()
-	cerr := f.Close()
-	if err := errors.Join(werr, serr, cerr); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
+// writeFile replaces a file (0600) and returns once it survives a power failure (WI-2). Tests replace it.
+var writeFile = func(path string, b []byte) error { return atomicfile.Write(path, b, 0o600) }
 
 // Witness polls one server.
 type Witness struct {
@@ -107,9 +95,10 @@ type Witness struct {
 }
 
 // Poll is one round (WI-2, WI-3): fetch the head, verify that it extends the state (a consistency proof for a
-// larger head), store the new state, then co-sign the head with the current time and upload the co-signature. A
-// head that does not extend the state is refused (tlog.ErrRollback, tlog.ErrSplit, tlog.ErrOrigin) and the state is
-// kept. It reports whether the server stored the co-signature.
+// larger head), store the new state so that it survives a power failure (with an older state the witness could co-sign
+// a tree that contradicts its last co-signature), then co-sign the head with the current time and upload the
+// co-signature. A head that does not extend the state is refused (tlog.ErrRollback, tlog.ErrSplit, tlog.ErrOrigin) and
+// the state is kept. It reports whether the server stored the co-signature.
 func (w *Witness) Poll(ctx context.Context) (bool, error) {
 	served, err := w.Server.GetTreeHead(ctx)
 	if err != nil {
@@ -126,7 +115,7 @@ func (w *Witness) Poll(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := writeAtomic(filepath.Join(w.Dir, StateFile), next.Encode()); err != nil {
+	if err := writeFile(filepath.Join(w.Dir, StateFile), next.Encode()); err != nil {
 		return false, err
 	}
 	w.State = next

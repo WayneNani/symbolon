@@ -205,11 +205,17 @@ func TestRotationSweep(t *testing.T) {
 				want(t, err, errBoom)
 				fl.hook = nil
 			}
-			_, err := f.a.tryWrite(v, logs.NewID(), login("too early"))
-			want(t, err, sync.ErrRotationPending)
+			items := 1
+			_, err := f.a.tryWrite(v, logs.NewID(), login("early"))
+			if op == "PutVaultEnvelope" || op == "SetVaultMember" { // the rotate landed, only what follows it is left
+				ok(t, err)
+				items++
+			} else {
+				want(t, err, sync.ErrRotationPending)
+			}
 
 			f.a.reopen()
-			f.a.mustRead(t, v, 1)
+			f.a.mustRead(t, v, items)
 			_, err = f.a.e.CompleteVaultRotation(f.w.ctx, f.a.d, v)
 			ok(t, err)
 			_, err = f.a.e.Resume(f.w.ctx)
@@ -217,9 +223,9 @@ func TestRotationSweep(t *testing.T) {
 			if n := f.rotates(t, v); n != 1 || f.member(b, v) || len(f.a.e.Outbox()) != 0 {
 				t.Fatalf("%d rotates, bob a member %v, %d follow-ups", n, f.member(b, v), len(f.a.e.Outbox()))
 			}
-			f.a.mustRead(t, v, 1)
+			f.a.mustRead(t, v, items)
 			f.a.writeIn(v, logs.NewID(), login("after"))
-			c.mustRead(t, v, 2)
+			c.mustRead(t, v, items+1)
 		})
 	}
 }

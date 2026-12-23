@@ -1,9 +1,44 @@
 package main
 
 import (
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// TestHelpListsCommands: the help names every command of the table once, in its order, except the hidden ones, and
+// the guide mentions each. Hidden is only the parser that 'import' starts.
+func TestHelpListsCommands(t *testing.T) {
+	t.Parallel()
+	guide, err := os.ReadFile("../../docs/cli.md")
+	noErr(t, err)
+	var want, hidden []string
+	for _, c := range commands() {
+		if c.hidden {
+			hidden = append(hidden, c.name)
+			continue
+		}
+		want = append(want, c.name)
+		if c.brief == "" || c.run == nil {
+			t.Errorf("%s: incomplete", c.name)
+		}
+		if !strings.Contains(string(guide), "symbolon "+c.name) {
+			t.Errorf("docs/cli.md lacks 'symbolon %s'", c.name)
+		}
+	}
+	if !slices.Equal(hidden, []string{"import-worker"}) {
+		t.Errorf("hidden commands %v", hidden)
+	}
+	var got []string
+	for _, m := range regexp.MustCompile(`(?m)^  ([a-z-]+) +\S`).FindAllStringSubmatch(newWorld(t).cli().must("", "help"), -1) {
+		got = append(got, m[1])
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("help lists %v, commands are %v", got, want)
+	}
+}
 
 // TestUsageTable: every malformed command line is refused with exit code 2 and a usage message, before anything
 // is read or written. The rows without an account fail at flag parsing or at the required arguments; the rows
@@ -75,4 +110,30 @@ func TestUsageTable(t *testing.T) {
 		t.Error("item rm without an answer removed the item")
 	}
 	a.must("YES\n", "item", "rm", "gone", "--purge")
+}
+
+// TestReservedTags (04 IT-15): a tag of the client's own records is refused wherever a tag is given, before a secret
+// is asked for or anything is written.
+func TestReservedTags(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	a.must("", "item", "add", "--type", "note", "--title", "n", "--tag", "symbolon")
+	for _, tag := range []string{"symbolon:vault", "symbolon:anything", " symbolon:org", "symbolon:"} {
+		for _, args := range [][]string{
+			{"item", "add", "--title", "x", "--password", "--tag", "ok", "--tag", tag},
+			{"item", "edit", "n", "--password", "--tag=" + tag},
+		} {
+			r := a.run("pw\n", args...)
+			if r.code != 2 || !strings.Contains(r.err, "are reserved for Symbolon's own records") ||
+				strings.Contains(r.err, "Password") {
+				t.Errorf("%q: %+v", args, r)
+			}
+		}
+	}
+	if out := a.must("", "item", "list"); strings.Count(out, "\n") != 1 || !strings.Contains(out, "n") {
+		t.Fatalf("items: %s", out)
+	}
+	hasAll(t, "item", a.must("", "item", "get", "n"), "Tags:     symbolon\n")
 }

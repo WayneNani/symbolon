@@ -133,7 +133,8 @@ class DeviceFeaturesTest {
         assertFalse(d.toString().contains("pw"))
         assertEquals(Screen.Item("v:1"), vm.state.value.screen)
         assertNull(vm.state.value.share)
-        assertTrue(vm.state.value.message!!.startsWith("Link kopiert."))
+        assertEquals("Link kopiert. Die Zwischenablage wird nach 30 s geleert. Gültig bis ${Texts.time("2026-11-30T10:00:00Z")}.",
+            vm.state.value.message)
         // The list and revoking after a confirmation.
         vm.openLinks()
         advanceUntilIdle()
@@ -242,7 +243,7 @@ class DeviceFeaturesTest {
         assertTrue(vm.state.value.message!!.startsWith("Die Antwort gehört nicht zu dieser Anmeldung"))
         vm.idpRedirect("${IdpRedirect.URI}?state=ok&code=c")
         advanceUntilIdle()
-        assertTrue(vm.state.value.message!!.startsWith("Angemeldet bis 2026-11-23T22:00:00Z."))
+        assertEquals("Angemeldet bis ${Texts.time("2026-11-23T22:00:00Z")}.", vm.state.value.message)
         assertTrue(vm.state.value.idpOrgs.single().valid)
         // No browser: the waiting login is cancelled.
         vm.startIdp("o1") { false }

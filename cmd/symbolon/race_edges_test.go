@@ -131,6 +131,94 @@ func TestRaceWithPurge(t *testing.T) {
 	}
 }
 
+// TestEditMeetsOtherDevice (04 SY-3a): the phone changes an item while the laptop asks for a new password. A change of
+// other parts stays and the edit is applied to it; a change of the same part, a removal and a purge end the edit with a
+// message, and what the phone wrote stays.
+func TestEditMeetsOtherDevice(t *testing.T) {
+	t.Parallel()
+	base, laptop, phone := raceBase(t)
+	laptop.must("old-pw\n", "item", "add", "--title", "mail", "--username", "alice", "--password")
+	phone.must("", "item", "list")
+	edit := []string{"item", "edit", "mail", "--password", "--title", "post"}
+	for _, tc := range []struct {
+		name  string
+		other func(p *cli)
+		want  string // the message; "" if the edit succeeds
+		title string // the item afterwards ("" if it is gone)
+		pw    string
+	}{
+		{"other parts", func(p *cli) {
+			p.must("a note\n", "item", "edit", "mail", "--url", "https://mail.example", "--username", "bob", "--notes")
+		}, "", "post", "new-pw"},
+		{"same value", func(p *cli) { p.must("", "item", "edit", "mail", "--title", "post") }, "", "post", "new-pw"},
+		{"same part", func(p *cli) { p.must("their-pw\n", "item", "edit", "mail", "--password") },
+			"changed this item meanwhile (password); nothing was written", "mail", "their-pw"},
+		{"trash", func(p *cli) { p.must("", "item", "rm", "mail") }, "to the trash meanwhile", "", ""},
+		{"purge", func(p *cli) { p.must("", "item", "rm", "mail", "--purge", "--yes") }, "lost a race", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			w := base.fork(t)
+			r := w.of(laptop).runAsked(func() { w.quiet(func() { tc.other(w.of(phone)) }) }, "new-pw\n", edit...)
+			if (r.code == 0) != (tc.want == "") || !strings.Contains(r.err, tc.want) {
+				t.Fatalf("edit: %+v, want %q", r, tc.want)
+			}
+			for _, secret := range []string{"new-pw", "their-pw", "old-pw"} {
+				if strings.Contains(r.out+r.err, secret) {
+					t.Fatalf("a value is printed: %+v", r)
+				}
+			}
+			if tc.title == "" {
+				if out := w.of(laptop).must("", "item", "list"); out != "" {
+					t.Fatalf("a removed item is back: %s", out)
+				}
+				return
+			}
+			out := w.of(phone).must("", "item", "get", tc.title, "--reveal")
+			hasAll(t, "item", out, "password: "+tc.pw)
+			if tc.name == "other parts" {
+				hasAll(t, "both edits", out, "https://mail.example", "bob", "a note")
+			}
+		})
+	}
+}
+
+// TestReplaceMeetsOtherDevice (04 SY-3a): a purge and the restore of an earlier revision replace the whole content, so
+// they are written only on the revision the user saw.
+func TestReplaceMeetsOtherDevice(t *testing.T) {
+	t.Parallel()
+	base, laptop, phone := raceBase(t)
+	laptop.must("one\n", "item", "add", "--title", "mail", "--password")
+	laptop.must("two\n", "item", "edit", "mail", "--password")
+	laptop.must("", "item", "add", "--type", "note", "--title", "binned")
+	laptop.must("", "item", "rm", "binned")
+	phone.must("", "item", "list")
+	t.Run("purge", func(t *testing.T) {
+		t.Parallel()
+		w := base.fork(t)
+		r := w.of(laptop).runAsked(func() {
+			w.quiet(func() { w.of(phone).must("", "trash", "restore", "binned") })
+		}, "y\n", "trash", "purge", "binned")
+		if r.code == 0 || !strings.Contains(r.err, "changed this item meanwhile") {
+			t.Fatalf("purge of a restored item: %+v", r)
+		}
+		hasAll(t, "restored item", w.of(laptop).must("", "item", "list"), "binned")
+	})
+	t.Run("restore", func(t *testing.T) {
+		t.Parallel()
+		probe := base.fork(t)
+		_, reads := probe.of(laptop).runRacing(0, nil, "", "item", "restore", "mail", "--rev", "0")
+		w := base.fork(t)
+		r, _ := w.of(laptop).runRacing(reads, func() {
+			w.of(phone).must("three\n", "item", "edit", "mail", "--password")
+		}, "", "item", "restore", "mail", "--rev", "0")
+		if r.code == 0 || !strings.Contains(r.err, "changed this item meanwhile") {
+			t.Fatalf("restore over a change: %+v", r)
+		}
+		hasAll(t, "changed item", w.of(laptop).must("", "item", "get", "mail", "--reveal"), "three")
+	})
+}
+
 // TestTrashPurgeExpiredFaults (TR-4): every transport failure while purging the expired items of the trash ends with a
 // message; a second run purges what is left.
 func TestTrashPurgeExpiredFaults(t *testing.T) {

@@ -56,9 +56,6 @@ type Config struct {
 	RPID string
 	// Stored says what Open expects in Store.
 	Stored StoredState
-	// AskOwners keeps vaults of owners whom the user did not accept out of the engine (05 SH-11): their syncs are
-	// ErrNotAccepted until AcceptOwner. Without it the holder uses every vault that grants it a role.
-	AskOwners bool
 }
 
 // StoredState says what Open expects in the holder's store (07 CS-23).
@@ -83,24 +80,27 @@ const (
 // rejected server response leaves the persisted high-water marks unchanged. In-memory log copies may hold validated
 // entries beyond the persisted marks; they are lower bounds as well. An Engine is not safe for concurrent use.
 type Engine struct {
-	cfg     Config
-	st      *ClientState
-	file    *Guarded // the stored form of st
-	peers   map[ID]*LogReplica
-	orgs    map[ID]*logs.OrgLog
-	vaults  map[ID]*vaultReplica
-	auth    *Authority
-	keys    *Keyring
-	call    *call
-	dropped []LogDrop // own entries of abandoned account branches dropped by syncs (FR-9)
+	cfg        Config
+	st         *ClientState
+	file       *Guarded // the stored form of st
+	peers      map[ID]*LogReplica
+	orgs       map[ID]*logs.OrgLog
+	vaults     map[ID]*vaultReplica
+	auth       *Authority
+	keys       *Keyring
+	call       *call
+	dropped    []LogDrop // own entries of abandoned account branches dropped by syncs (FR-9)
+	noticed    []Notice  // of entries taken in by operations that return no notices (Notices)
+	uncompared []ID      // see Uncompared
 }
 
 // vaultReplica is the in-memory view of one vault: its validated log, the accepted head state and the blobs of the
 // accepted triples.
 type vaultReplica struct {
-	log   *logs.VaultLog
-	state *items.VaultState
-	blobs items.BlobMap
+	log      *logs.VaultLog
+	state    *items.VaultState
+	blobs    items.BlobMap
+	accepted []*HeadRecord // the head records that the last sync accepted (headStored)
 }
 
 // call is the context of one public operation: the working copy of the state and the peers fetched so far.
@@ -301,8 +301,8 @@ func (e *Engine) SetStatus(status string) error {
 	})
 }
 
-// run executes one public operation on a working copy of the state and persists the copy if fn succeeds (CS-4:
-// the write counter increases by one per write).
+// run executes one public operation on a working copy of the state and persists the copy if fn succeeds. What an
+// operation must keep although it fails goes through persist.
 func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
 	w := e.st.clone()
 	e.call = newCall(ctx, w)
@@ -312,16 +312,35 @@ func (e *Engine) run(ctx context.Context, fn func(w *ClientState) error) error {
 		return surface(err)
 	}
 	keepCopies(w)
-	w.Counter = e.st.Counter + 1
-	if err := e.save(w); err != nil {
+	if err := e.replace(w); err != nil {
 		return err
 	}
-	e.st = w
 	e.dropped = append(e.dropped, e.call.drops...)
 	return nil
 }
 
-// clone returns a copy of the state whose lists can be modified independently.
+// persist changes the persisted state at once, in one state write (CS-4), whatever becomes of the operation in progress:
+// run drops everything else of an operation that fails. On an error the state stays as it was, also in memory. The
+// working copy of the operation does not get the change, and it replaces the persisted state when the operation succeeds:
+// what must outlast that as well, the operation changes in its working copy too.
+func (e *Engine) persist(change func(st *ClientState)) error {
+	st := e.st.clone()
+	change(st)
+	return e.replace(st)
+}
+
+// replace stores st as the next state (CS-4: the write counter increases by one per write).
+func (e *Engine) replace(st *ClientState) error {
+	st.Counter = e.st.Counter + 1
+	if err := e.save(st); err != nil {
+		return err
+	}
+	e.st = st
+	return nil
+}
+
+// clone returns a copy of the state whose lists can be modified independently; TestCloneIndependent names what is
+// shared and why.
 func (s *ClientState) clone() *ClientState {
 	c := *s
 	c.Logs.Orgs = slices.Clone(s.Logs.Orgs)
@@ -333,9 +352,11 @@ func (s *ClientState) clone() *ClientState {
 	c.Gossip = slices.Clone(s.Gossip)
 	c.Switches = slices.Clone(s.Switches)
 	c.Outbox = slices.Clone(s.Outbox)
+	c.Written = slices.Clone(s.Written)
 	c.Emergency = slices.Clone(s.Emergency)
 	c.BreakGlass = slices.Clone(s.BreakGlass)
 	c.Revocations = slices.Clone(s.Revocations)
+	c.AccountLog = slices.Clone(s.AccountLog)
 	c.Copies = slices.Clone(s.Copies)
 	c.Tlog = s.Tlog.clone()
 	c.IdP = slices.Clone(s.IdP)
@@ -432,6 +453,7 @@ func (e *Engine) AcceptResolution(ctx context.Context, d *account.Device, confir
 			return classify(err)
 		}
 		e.dropAbandonedHeads(w, e.ownAccount(), res.Abandoned.Seq) // FR-10; vault and org logs follow at their next sync (FR-9)
+		w.Written = nil                                            // signed on the abandoned branch (07 CS-13b)
 		w.Switches = append(w.Switches, Switch{Abandoned: res.Abandoned, Resolve: res.Resolve, At: e.now()})
 		w.Logs.Account = LogRef{}
 		_, err = e.syncAccount(ctx, w)
@@ -542,8 +564,7 @@ func ackHead(r AccountReplica) LogRef {
 // poison the replica.
 func advance(r AccountReplica, served []*logs.Entry, hwm LogRef) error {
 	if short(r.Log().Len(), hwm) {
-		scratch, _ := logs.ReplayAccount(r.Log().Account(), r.Log().Entries()) // entries were validated before
-		if err := checkAccount(scratch, served, hwm); err != nil {
+		if err := checkAccount(r.Log().Clone(), served, hwm); err != nil {
 			return err
 		}
 	}

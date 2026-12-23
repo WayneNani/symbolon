@@ -1,6 +1,7 @@
 package harness_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/items"
@@ -116,4 +117,116 @@ func TestRule_SY6_RaceLosers(t *testing.T) {
 	unchanged(t, "loser served", before, other.e.State())
 	n.srv.Reset()
 	mustRead(t, other, vault, 3)
+}
+
+// TestRule_SY8_WithheldLogEnd (04 SY-8): the server serves a new head of a shared vault but withholds the end of a log
+// that the head names: the vault log or its author's account log. The client fetches that log once more, as it does for
+// an honest race, and then stops with the rollback alarm; it accepts nothing and does not loop.
+func TestRule_SY8_WithheldLogEnd(t *testing.T) {
+	f := newFamily(t)
+	n, alice, bob := f.n, f.alice, f.join(t, "bob", f.alice, f.alice)
+	vault := shareWith(t, alice, logs.RoleRead, bob)
+	mustRead(t, bob, vault, 1)
+	vaultEnd, accountEnd := alice.e.VaultLog(vault).Len(), alice.d.Log().Len()
+	alice.pair("phone")
+	_, err := alice.e.SyncAccount(n.ctx)
+	noErr(t, err)
+	noErr(t, alice.e.Grant(n.ctx, alice.d, vault, []sync.Share{{Account: acctOf(f.join(t, "carol", alice, alice)), Role: logs.RoleRead}}))
+	writeSecret(t, alice, vault, logs.NewID(), "new", "s")
+	for _, tc := range []struct {
+		log logs.LogID
+		end uint64
+	}{
+		{logs.LogID{Kind: logs.KindVault, ID: vault}, vaultEnd},
+		{logs.LogID{Kind: logs.KindAccount, ID: acctOf(alice)}, accountEnd},
+	} {
+		fetches := 0
+		n.srv.Add(harness.Mutation{Name: "withhold the end", Sel: harness.Sel{Clients: []string{"bob"}, Op: harness.OpGetLog,
+			Kind: tc.log.Kind, ID: tc.log.ID}, Edit: func(_ harness.Call, p *harness.Payload) {
+			fetches++
+			p.Bytes = slices.DeleteFunc(p.Bytes, func(b []byte) bool {
+				e, err := logs.Decode(b)
+				return err == nil && e.Seq >= tc.end
+			})
+		}})
+		before := bob.e.State().Counter
+		_, err := bob.e.SyncVault(n.ctx, vault)
+		wantAny(t, string(tc.log.Kind), err, sync.ErrRollback)
+		if fetches != 2 || bob.e.State().Counter != before || len(bob.e.VaultState(vault).Triples()) != 1 {
+			t.Fatalf("%s log: %d fetches, %d items", tc.log.Kind, fetches, len(bob.e.VaultState(vault).Triples()))
+		}
+		n.srv.Reset()
+	}
+	mustRead(t, bob, vault, 2)
+}
+
+// TestRule_SY9_AcknowledgedWrites: a server that acknowledges writes and does not keep them. No operation is reported as
+// done, no member loses access on paper only, and the same operation works on the honest server.
+func TestRule_SY9_AcknowledgedWrites(t *testing.T) {
+	f := newFamily(t)
+	n, alice := f.n, f.alice
+	bob, carol := f.join(t, "bob", alice, alice), f.join(t, "carol", alice, alice)
+	vault := shareWith(t, alice, logs.RoleWrite, bob)
+	mustRead(t, bob, vault, 1)
+	mustRead(t, alice, vault, 1)
+	phone := alice.pair("phone")
+	_, err := alice.e.SyncAccount(n.ctx)
+	noErr(t, err)
+	drop := func(op harness.Op) {
+		n.srv.Reset()
+		n.srv.Add(harness.DropAll(harness.Sel{Clients: []string{"alice"}, Op: op}))
+	}
+	revoke := func() error { _, err := alice.e.Revoke(n.ctx, alice.d, vault, []logs.ID{acctOf(bob)}); return err }
+	head := func() error {
+		st, err := alice.e.NextHead(vault, alice.d.Identity(), nil)
+		noErr(t, err)
+		_, err = alice.e.WriteHead(n.ctx, vault, st, nil)
+		return err
+	}
+	remove := func() error {
+		out, err := alice.d.RemoveAndRotate(logs.ReasonRemoval, alice.e.VaultLog(alice.vault), phone.d.Authority())
+		noErr(t, err)
+		if err := alice.e.Publish(n.ctx, out); err != nil {
+			noErr(t, alice.d.Discard())
+			return err
+		}
+		return nil
+	}
+	grant := func() error {
+		return alice.e.Grant(n.ctx, alice.d, vault, []sync.Share{{Account: acctOf(carol), Role: logs.RoleRead}})
+	}
+	for _, tc := range []struct {
+		name string
+		drop harness.Op
+		op   func() error
+	}{
+		{"head", harness.OpPutHead, head},
+		{"grant", harness.OpAppendLog, grant},
+		{"device", harness.OpAppendLog, remove},
+		{"revoke", harness.OpAppendLog, revoke},
+		{"wrap", harness.OpPutEnvelope, revoke},
+	} {
+		drop(tc.drop)
+		wantAny(t, tc.name, tc.op(), sync.ErrNotStored)
+		mustRead(t, bob, vault, 1) // the server's mirror and the log still agree
+	}
+	// Another writer's head stands at the position, and the chain goes on after it.
+	n.srv.Reset()
+	replaced := false
+	n.srv.Add(harness.Mutation{Name: "replace the head", Sel: harness.Sel{Clients: []string{"alice"}, Op: harness.OpPutHead},
+		Edit: func(_ harness.Call, p *harness.Payload) {
+			if !replaced {
+				replaced, p.Bytes = true, nil
+				writeSecret(t, bob, vault, logs.NewID(), "one", "s")
+				writeSecret(t, bob, vault, logs.NewID(), "two", "s")
+			}
+		}})
+	wantAny(t, "replaced head", head(), sync.ErrNotStored)
+	n.srv.Reset()
+	for _, op := range []func() error{head, grant, remove, revoke} {
+		noErr(t, op())
+	}
+	if _, err := readVault(bob, vault); err == nil {
+		t.Fatal("bob still reads the vault")
+	}
 }

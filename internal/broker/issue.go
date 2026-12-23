@@ -15,6 +15,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 )
 
@@ -257,8 +258,15 @@ func newID() string {
 func (b *Broker) issue(ctx context.Context, p *Policy, role *Role, pub []byte, rec *Record,
 	now time.Time) (*Response, error) {
 	resp := &Response{V: 1, ID: rec.ID, Role: role.Name}
+	var own map[logs.ID]bool
+	if len(role.Secrets) > 0 {
+		var err error
+		if own, err = b.ownItems(ctx, p); err != nil {
+			return nil, err
+		}
+	}
 	for _, s := range role.Secrets {
-		r, err := b.secret(ctx, p, s.Ref)
+		r, err := b.secret(ctx, own, s.Ref)
 		if err != nil {
 			return nil, err
 		}
@@ -301,8 +309,8 @@ func sourceError(err error) error {
 	return fmt.Errorf("%w: %w", ErrUpstream, err)
 }
 
-// secret resolves a static secret and refuses the broker's own keys (BR-13).
-func (b *Broker) secret(ctx context.Context, p *Policy, ref Ref) (Resolved, error) {
+// secret resolves a static secret and refuses the broker's own keys (BR-13), whose items are own (ownItems).
+func (b *Broker) secret(ctx context.Context, own map[logs.ID]bool, ref Ref) (Resolved, error) {
 	r, err := b.value(ctx, ref)
 	if err != nil {
 		return Resolved{}, err
@@ -310,13 +318,26 @@ func (b *Broker) secret(ctx context.Context, p *Policy, ref Ref) (Resolved, erro
 	if r.Kind == items.KindSSHPrivateKey {
 		return Resolved{}, errUpstream("secret %s is a private key", ref)
 	}
-	for _, own := range p.ownRefs() {
-		o, _ := b.value(ctx, own) // a key that does not resolve has the zero item id, which no item has
-		if o.Item.Item == r.Item.Item {
-			return Resolved{}, errUpstream("secret %s is a key of the broker", ref)
-		}
+	if own[r.Item.Item] {
+		return Resolved{}, errUpstream("secret %s is a key of the broker", ref)
 	}
 	return r, nil
+}
+
+// ownItems resolves the broker's own keys to their items. A key that does not resolve is an error, and no static secret
+// is issued: the broker could not tell whether one of them is that key (BR-13), for example when the key's item was
+// renamed and the role names it by its id.
+func (b *Broker) ownItems(ctx context.Context, p *Policy) (map[logs.ID]bool, error) {
+	own := map[logs.ID]bool{}
+	for _, ref := range p.ownRefs() {
+		r, err := b.value(ctx, ref)
+		if err != nil {
+			return nil, fmt.Errorf("no static secret is issued while the broker's own key %s of the policy does not "+
+				"resolve (BR-13): %w", ref, err)
+		}
+		own[r.Item.Item] = true
+	}
+	return own, nil
 }
 
 // ownRefs returns the references of the broker's own keys: SSH CA keys, Postgres admin credentials and the adapter

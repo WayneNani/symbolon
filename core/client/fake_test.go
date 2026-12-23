@@ -737,7 +737,7 @@ func (f *fake) GetHeads(ctx context.Context, req *connect.Request[symbolonv1.Get
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw, req.Msg.GetFromSeq(), f.pageSize())
+	entries, more := logEntries(raw.Records, req.Msg.GetFromSeq(), f.pageSize())
 	res := &symbolonv1.GetHeadsResponse{HasMore: more}
 	for _, e := range entries {
 		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: e.GetSeq(), Head: e.GetEntry()})

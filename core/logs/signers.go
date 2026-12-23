@@ -231,7 +231,7 @@ func (a *anchors) limit(n uint64) uint64 {
 
 // usable checks that ref is a validated position whose state may be used (FR-2, AN-1).
 func usable(c *chain, a *anchors, ref LogRef) error {
-	if err := c.Contains(ref); err != nil {
+	if err := c.holds(ref); err != nil {
 		return err
 	}
 	if ref.Seq >= a.limit(c.Len()) {

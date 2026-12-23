@@ -11,6 +11,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -306,6 +307,9 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if x.eng.VaultLog(v).CanWrite(x.d.Log().Account(), x.eng.VaultLog(v).Head()) != nil {
+		return cliError("this account may only read " + *vaultName + ": the agent record cannot be written there")
+	}
 	secrets, err := x.agentSecrets(ctx, v, parsed)
 	if err != nil {
 		return err
@@ -313,6 +317,9 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	x.hold.reopen = true // while it waits for the machine and for the fingerprint
 	req, pending, err := x.findMachine(ctx, which)
 	if err != nil {
+		return err
+	}
+	if _, err := x.agentRecordItem(v, req.Machine); err != nil { // before the machine is registered
 		return err
 	}
 	if err := x.compareMachine(req); err != nil {
@@ -337,7 +344,7 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := x.writeItem(ctx, v, item, &items.Plain{Type: items.TypeAgent, Title: title, Agent: rec}); err != nil {
+	if err := x.writeAgentRecord(ctx, v, item, title, rec); err != nil {
 		return err
 	}
 	if pending {
@@ -349,6 +356,24 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintf(e.stdout, "Registered agent %q (%s) with %d secrets in %s.\n", title, shortID(req.Machine),
 		len(secrets), *vaultName)
 	return nil
+}
+
+// writeAgentRecord writes the record of an agent as a new item or into the item of its live record, which keeps its
+// other content (notes, tags). A record that another device changed since it was read is not replaced.
+func (x *device) writeAgentRecord(ctx context.Context, v, item logs.ID, title string, rec *items.AgentRecord) error {
+	seen, _ := x.eng.VaultState(v).Lookup(items.ID(item)) // zero for a new item
+	return x.writeItemWith(ctx, v, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		if cur == nil {
+			return &items.Plain{Type: items.TypeAgent, Title: title, Agent: rec}, nil
+		}
+		cp, err := seenOnly(cur, seen)
+		if err != nil {
+			return nil, err
+		}
+		q := *cp
+		q.Title, q.Agent = title, rec
+		return carryAttachments(k, cur, &q)
+	})
 }
 
 // compareMachine makes the user type the fingerprint of a machine compared for the first time (MK-2, AG-1); a
@@ -389,6 +414,9 @@ func (x *device) agentSecrets(ctx context.Context, v logs.ID, specs []secretSpec
 		if err != nil {
 			return nil, err
 		}
+		if err := x.ownSecret(v, id, p); err != nil {
+			return nil, err
+		}
 		if sp.totp {
 			if _, err := agent.TOTPOf(p); err != nil {
 				return nil, cliError(fmt.Sprintf("item %q has no TOTP configuration for --secret %s", p.Title, sp.handle))
@@ -414,6 +442,20 @@ func (x *device) agentSecrets(ctx context.Context, v logs.ID, specs []secretSpec
 		}
 	}
 	return out, nil
+}
+
+// ownSecret refuses an item of a shared vault whose current revision another account wrote: every request for it would
+// be refused (AG-9).
+func (x *device) ownSecret(v, item logs.ID, p *items.Plain) error {
+	rev, err := x.eng.Open(v, item)
+	if err != nil {
+		return err
+	}
+	if logs.ID(rev.Header.Author.Account) != x.d.Log().Account() {
+		return cliError(fmt.Sprintf("item %q was last written by another account; check it and save it again with "+
+			"'symbolon item edit' before an agent can use it (23 AG-9)", p.Title))
+	}
+	return nil
 }
 
 // brokerOf resolves the broker of a secret (AG-17): a machine of the account that is not revoked, whose id starts
@@ -466,9 +508,14 @@ func (x *device) shortValue(sp secretSpec, n int) error {
 	return nil
 }
 
-// agentRecordItem returns the item of the live record of a machine in the vault, or a new id.
+// agentRecordItem returns the item of the live record of a machine in the vault, or a new id. A record in another vault
+// is an error: with two records every request of the machine would be refused as ambiguous (AG-6 d).
 func (x *device) agentRecordItem(v, m logs.ID) (logs.ID, error) {
-	cands, err := x.agentCandidates([]logs.ID{v})
+	vaults, err := x.readVaults()
+	if err != nil {
+		return logs.ID{}, err
+	}
+	cands, err := x.agentCandidates(vaults)
 	if err != nil {
 		return logs.ID{}, err
 	}
@@ -479,43 +526,52 @@ func (x *device) agentRecordItem(v, m logs.ID) (logs.ID, error) {
 	if err != nil {
 		return logs.ID{}, err
 	}
+	if f.Vault != v {
+		return logs.ID{}, cliError(fmt.Sprintf("this machine is already the agent %q in vault %s; name that vault with "+
+			"--vault, or run 'symbolon agent revoke' first", f.Name, x.vaultName(f.Vault)))
+	}
 	return f.Item, nil
 }
 
-// agentCandidates returns the items of vaults as candidates of a record lookup; the CLI writes only own items, so
-// the author is the own account for every item it reads in its own vaults (the engine checks the real author when
-// it lists requests).
+// agentCandidates returns the items of vaults with their authors as candidates of a record lookup.
 func (x *device) agentCandidates(vaults []logs.ID) ([]agent.Candidate, error) {
 	var out []agent.Candidate
-	own := x.d.Log().Account()
 	for _, v := range vaults {
 		es, err := x.entries(v)
 		if err != nil {
 			return nil, err
 		}
 		for _, en := range es {
-			out = append(out, agent.Candidate{Vault: v, Item: en.id, Author: own, Plain: en.plain})
+			out = append(out, agent.Candidate{Vault: v, Item: en.id, Author: en.author, Plain: en.plain})
 		}
 	}
 	return out, nil
 }
 
-// ownVaults returns the personal vault and the secrets vaults of the directory: the vaults the device synced.
-func (x *device) ownVaults() ([]logs.ID, error) {
-	dir, err := x.directory()
+// readVaults returns the vaults this device reads, in which it looks for agent records (AG-6 a): the personal vault,
+// the secrets vaults and the vaults shared with the account. A vault that an org's policy refuses or that waits for a
+// release is not read; the opening of the device reported it.
+func (x *device) readVaults() ([]logs.ID, error) {
+	all, err := x.agentVaults()
 	if err != nil {
 		return nil, err
 	}
-	out := []logs.ID{x.personal()}
-	for _, v := range dir {
-		out = append(out, v.id)
+	var out []logs.ID
+	for _, v := range all {
+		if _, err := x.eng.HeldPolicy(v); policyRefused(err) {
+			continue
+		}
+		if _, waits := x.waiting[v]; waits {
+			continue
+		}
+		out = append(out, v)
 	}
 	return out, nil
 }
 
 // agentViews lists and checks the open agent requests (AG-9).
 func (x *device) agentViews(ctx context.Context) ([]logs.ID, []sync.AgentRequestView, error) {
-	vaults, err := x.ownVaults()
+	vaults, err := x.readVaults()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -694,7 +750,7 @@ func agentRevoke(ctx context.Context, e *env, args []string) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
-	vaults, err := x.ownVaults()
+	vaults, err := x.readVaults()
 	if err != nil {
 		return err
 	}
@@ -702,9 +758,20 @@ func agentRevoke(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	machines, err := x.conn.ListMachines(ctx)
+	if err != nil {
+		return err
+	}
 	var hits []agent.Candidate
 	for _, c := range cands {
-		if agentNamed(c.Plain, pos[0]) {
+		if !agentNamed(c.Plain, pos[0]) {
+			continue
+		}
+		// In a shared vault others have agents, too: an own one was written by this account or runs on its machine.
+		own := slices.ContainsFunc(machines, func(m client.RegisteredMachine) bool {
+			return m.Machine == logs.ID(c.Plain.Agent.ID)
+		})
+		if own || c.Author == x.d.Log().Account() {
 			hits = append(hits, c)
 		}
 	}

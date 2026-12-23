@@ -89,9 +89,6 @@ func emergencySetup(ctx context.Context, e *env, args []string) error {
 	if *threshold < logs.MinEmergencyThreshold {
 		return usageErr("--threshold must be at least 2: a single trustee would be key escrow")
 	}
-	if uint64(len(trustees)) < *threshold {
-		return usageErr("emergency setup needs at least --threshold trustees")
-	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
 		return err
@@ -100,7 +97,10 @@ func emergencySetup(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	if _, active := x.d.Log().ActiveEmergency(); active {
-		return cliError("emergency access is already set up; run 'symbolon emergency revoke' first")
+		return x.emergencyFinish(ctx) // needs no trustees: they are in the log
+	}
+	if uint64(len(trustees)) < *threshold {
+		return usageErr("emergency setup needs at least --threshold trustees")
 	}
 	ids := make([]logs.ID, 0, len(trustees))
 	for _, name := range trustees {
@@ -121,13 +121,50 @@ func emergencySetup(ctx context.Context, e *env, args []string) error {
 		return fmt.Errorf("%w: verify every trustee's safety number first ('symbolon contact verify')", err)
 	}
 	if err != nil {
-		return err
+		return x.emergencyUnfinished(err)
 	}
 	if err := x.save(); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Emergency access set up (authority %s).\n", shortID(auth))
 	return nil
+}
+
+// emergencyFinish completes a setup that broke off before the server stored the shares (12 EA-7), with the trustees,
+// threshold and waiting period chosen then. A finished one is not set up again.
+func (x *device) emergencyFinish(ctx context.Context) error {
+	a, err := x.eng.PendingEmergency()
+	if err != nil {
+		return fmt.Errorf("%w; run 'symbolon emergency revoke' and set emergency access up again", err)
+	}
+	if a == nil {
+		return cliError("emergency access is already set up; run 'symbolon emergency revoke' first")
+	}
+	if _, err := x.eng.FinishEmergency(ctx, x.conn); err != nil {
+		return x.emergencyUnfinished(err)
+	}
+	fmt.Fprintf(x.e.stdout, "Finished the emergency access that an earlier run began, as chosen then: %s.\n",
+		x.emergencyTerms(a))
+	return x.save()
+}
+
+// emergencyUnfinished explains a failure that left a setup without its shares; any other passes unchanged.
+func (x *device) emergencyUnfinished(err error) error {
+	if a, _ := x.eng.PendingEmergency(); a == nil {
+		return err
+	}
+	return fmt.Errorf("emergency access is not ready yet, your trustees do not hold their shares: %w; run the "+
+		"same command again to finish it, or 'symbolon emergency revoke' to remove it", err)
+}
+
+// emergencyTerms describes the parameters of an emergency authority.
+func (x *device) emergencyTerms(a *logs.Authority) string {
+	var names []string
+	for _, t := range a.Emergency.Trustees {
+		names = append(names, x.accountName(t.Account))
+	}
+	return fmt.Sprintf("%d of %s, waiting period %d days (authority %s)", a.Emergency.Threshold,
+		strings.Join(names, ", "), a.Emergency.Wait/day, shortID(a.ID))
 }
 
 // emergencySimple runs the subcommands that take at most one positional argument on the own device.
@@ -168,15 +205,20 @@ func emergencyTime(t uint64) string {
 // other trustees with the own waiting period (12 EA-20, EA-22).
 func (x *device) emergencyStatus(ctx context.Context) error {
 	out := x.e.stdout
-	if a, active := x.d.Log().ActiveEmergency(); active {
-		var names []string
-		for _, t := range a.Emergency.Trustees {
-			names = append(names, x.accountName(t.Account))
-		}
-		fmt.Fprintf(out, "Your emergency access: %d of %s, waiting period %d days (authority %s).\n",
-			a.Emergency.Threshold, strings.Join(names, ", "), a.Emergency.Wait/day, shortID(a.ID))
-	} else {
+	pending, err := x.eng.PendingEmergency()
+	if err != nil { // the rest of the status is still worth showing
+		fmt.Fprintf(out, "Whether this device finished setting up your emergency access cannot be told: %v.\n", err)
+	}
+	a, active := x.d.Log().ActiveEmergency()
+	switch {
+	case !active:
 		fmt.Fprintln(out, "You have not set up emergency access.")
+	case pending != nil:
+		fmt.Fprintf(out, "Your emergency access is NOT ready: %s. The setup broke off, your trustees do not hold their "+
+			"shares. Run 'symbolon emergency setup' again to finish it, or 'symbolon emergency revoke' to remove it.\n",
+			x.emergencyTerms(a))
+	default:
+		fmt.Fprintf(out, "Your emergency access: %s.\n", x.emergencyTerms(a))
 	}
 	shares, err := x.eng.EmergencyShares(ctx, x.d, x.conn)
 	if err != nil {
@@ -185,6 +227,10 @@ func (x *device) emergencyStatus(ctx context.Context) error {
 	for _, s := range shares.Shares {
 		fmt.Fprintf(out, "You are a trustee of %s (%d needed, waiting period %d days).\n", x.accountName(s.Owner),
 			s.Threshold, s.Wait/day)
+	}
+	for _, owner := range shares.Unchecked {
+		fmt.Fprintf(out, "The server lists you as a trustee of %s; that could not be checked, because the account log "+
+			"could not be fetched.\n", x.accountName(owner))
 	}
 	if shares.Truncated {
 		fmt.Fprintln(out, "The server lists more accounts you are a trustee of than this version reads.")
@@ -207,6 +253,11 @@ func (x *device) describeRequest(v sync.EmergencyRequestView) string {
 	r := v.Server
 	head := fmt.Sprintf("request %s by %s for %s", shortID(r.ID), x.accountName(r.Requester), x.accountName(r.Owner))
 	switch {
+	case v.Unchecked() && v.Own:
+		return head + ": NOT CHECKED (" + v.Err.Error() + "); it names YOUR account, run the command again or veto it " +
+			"with 'symbolon emergency veto " + shortID(r.ID) + "' if you are in doubt"
+	case v.Unchecked():
+		return head + ": NOT CHECKED, run the command again (" + v.Err.Error() + ")"
 	case v.Err != nil && v.Own:
 		return head + ": INVALID, could not be verified (" + v.Err.Error() + "); it names YOUR account, veto it with " +
 			"'symbolon emergency veto " + shortID(r.ID) + "' if you are in doubt"
@@ -459,7 +510,8 @@ func (x *device) emergencyNotice(ctx context.Context) {
 	x.requestNotices(others, "%d more emergency requests of your contacts")
 	if unverified > 0 {
 		fmtNotice(x.e, fmt.Sprintf("%d emergency requests for other accounts could not be verified (the owner is no "+
-			"contact of yours, or the request is not genuine); 'symbolon emergency status' lists them", unverified))
+			"contact of yours, a log could not be fetched, or the request is not genuine); 'symbolon emergency status' "+
+			"lists them", unverified))
 	}
 	for _, line := range describeCut(views) {
 		fmtNotice(x.e, line)

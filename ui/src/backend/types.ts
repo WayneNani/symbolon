@@ -281,7 +281,25 @@ export interface TrashedItem {
 export type VersionChange = 'created' | 'changed' | 'trashed' | 'restored';
 
 /** Paths of an item that a diff names (spec 04 HI-6). */
-export type DiffPath = 'type' | 'title' | 'url' | 'field' | 'notes' | 'totp' | 'passkey' | 'tag' | 'attachment' | 'trashed';
+export type DiffPath =
+  | 'type'
+  | 'title'
+  | 'url'
+  | 'field'
+  | 'notes'
+  | 'totp'
+  | 'passkey'
+  | 'ssh'
+  | 'agent'
+  | 'tag'
+  | 'attachment'
+  | 'trashed';
+
+/**
+ * Paths that are compared as a whole: the diff names the change, `revealDiffValue` rejects them (HI-7). "ssh" are the
+ * agent rules of an SSH key, "agent" the record of an agent with its rights.
+ */
+export const OPAQUE_PATHS: ReadonlySet<DiffPath> = new Set<DiffPath>(['totp', 'passkey', 'ssh', 'agent']);
 
 export type DiffKind = 'added' | 'removed' | 'changed';
 
@@ -314,11 +332,11 @@ export interface DiffEntry {
   /** User-defined field label; null means the default label of the kind (or no label for other paths). */
   label: string | null;
   kind: DiffKind;
-  /** Concealed field kinds, notes, TOTP and passkey are secret (HI-6). */
+  /** Concealed field kinds, notes and OPAQUE_PATHS are secret (HI-6). */
   secret: boolean;
   /**
-   * Value before (null for "added"). Always null for secret entries (like concealed fields), for TOTP and passkey
-   * entries and for "trashed" (added: moved to the trash, removed: restored).
+   * Value before (null for "added"). Always null for secret entries (like concealed fields, OPAQUE_PATHS)
+   * and for "trashed" (added: moved to the trash, removed: restored).
    */
   old: string | null;
   /** Value after (null for "removed"); null in the same cases as `old`. */
@@ -463,8 +481,9 @@ export interface SecurityAlert {
   decision: AlertDecision | null;
 }
 
-export type DeviceKind = 'desktop' | 'phone' | 'security-key' | 'synced-passkey';
-export type KeyStorage = 'tpm' | 'secure-enclave' | 'strongbox' | 'prf-device-bound' | 'prf-synced' | 'software';
+// The account log says whether a device keeps its key in hardware, not what kind of device or hardware it is.
+export type DeviceKind = 'device' | 'security-key' | 'synced-passkey';
+export type KeyStorage = 'hardware' | 'prf-device-bound' | 'prf-synced' | 'software';
 
 export interface DeviceView {
   id: string;
@@ -570,8 +589,8 @@ export interface VaultBackend {
   /** Changes from version `fromRev` to version `toRev`, without secret values. Rejects "withheld" for withheld versions. */
   getDiff(itemId: string, fromRev: number, toRev: number): Promise<DiffEntry[]>;
   /**
-   * The values of one secret diff entry, on an explicit user action only (HI-7). Rejects with "invalid" for TOTP and
-   * passkey entries, whose values are never shown.
+   * The values of one secret diff entry, on an explicit user action only (HI-7). Rejects with "invalid" for
+   * OPAQUE_PATHS, whose values are never shown.
    */
   revealDiffValue(itemId: string, fromRev: number, toRev: number, entryId: string): Promise<{ old: string | null; new: string | null }>;
   /**
@@ -640,18 +659,16 @@ export interface OrgSummary {
   myRole: OrgRole;
 }
 
-/** The keys of an org policy (spec 13 PO-2). */
-export interface PolicySettings {
-  shareLinks: 'allow' | 'password' | 'forbid';
-  shareLinkMaxDays: number;
-  shareLinkMaxViews: number;
-  minClient: number;
-  deviceStorage: 'any' | 'hardware';
-  sshConfirm: boolean;
-  breachCheck: boolean;
-  export: boolean;
-  /** The "visible setting" of konzept 7.6: the org's owners and admins hold every org vault (PO-7). */
-  adminAccess: boolean;
+/**
+ * One setting of an org policy with its value before and after a change (spec 13 PO-2, QR-5; equal in the policy
+ * itself). The backend lists every setting; null is "not set", known is false for a key this version does not know.
+ */
+export interface PolicySetting {
+  key: string;
+  known: boolean;
+  old: string | null;
+  new: string | null;
+  changed: boolean;
 }
 
 /** The policy and quorum of an org as the client validated them (AV-4). */
@@ -659,7 +676,7 @@ export interface OrgPolicyView {
   threshold: number;
   /** Number of owners and admins. */
   admins: number;
-  settings: PolicySettings;
+  settings: PolicySetting[];
   /** False when the policy has keys this client does not know or needs a newer client (PO-4, PO-5). */
   supported: boolean;
   unknownKeys: string[];
@@ -676,6 +693,8 @@ export interface OrgMemberView {
   softwareDevices: number;
   passkeys: number;
   recoveryCodes: number;
+  /** Emergency access (spec 12): trusted people can open the account together. Not a recovery code. */
+  emergencyAccess: number;
 }
 
 /** An invitation as the server lists it (a hint, AV-2). */
@@ -686,13 +705,18 @@ export interface InvitationView {
   account: string | null;
 }
 
-/** The change a quorum proposal makes, decoded by the backend (QU-4). Names are display data. */
+/**
+ * The change a quorum proposal makes with the values before it, decoded by the backend (QU-4). Names are display data;
+ * keyState compares the key an account is added with to the one this device has pinned. "other" is a change this
+ * version cannot show: it cannot be approved.
+ */
 export type ProposalChange =
-  | { kind: 'set-role'; member: string; role: OrgRole }
-  | { kind: 'remove-member'; member: string }
-  | { kind: 'add-member'; member: string; role: OrgRole }
-  | { kind: 'set-threshold'; threshold: number }
-  | { kind: 'set-policy'; settings: PolicySettings }
+  | { kind: 'set-role'; member: string; accountId: string; oldRole: string; role: string }
+  | { kind: 'remove-member'; member: string; accountId: string; oldRole: string }
+  | { kind: 'add-member'; member: string; accountId: string; role: string; key: string; keyState: 'pinned' | 'differs' | 'unpinned' }
+  | { kind: 'set-threshold'; oldThreshold: number; threshold: number }
+  | { kind: 'set-policy'; settings: PolicySetting[] }
+  | { kind: 'resolve-fork'; seq: number; hash: string }
   | { kind: 'other'; type: string };
 
 /** A relayed proposal as the client checked it against its validated org log (QR-4, AV-3). */
@@ -827,6 +851,11 @@ export type BackendErrorCode =
   | 'state-changed'
   /** The storage quota of the vault or the account at the server is used up. */
   | 'storage-full'
+  /**
+   * The server acknowledged a change and then did not serve it (spec/04 SY-9). The change is not in effect: whoever was
+   * to lose access may still have it.
+   */
+  | 'not-stored'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

@@ -258,7 +258,11 @@ func machineApprove(ctx context.Context, e *env, args []string) error {
 		}
 		tks = append(tks, tk)
 	}
-	entry, g, err := machine.Approve(machine.ApproveParams{Vault: vl, Name: *vault, Identity: x.d.Identity(),
+	identity, err := x.eng.CurrentIdentity(ctx, x.d)
+	if err != nil {
+		return err
+	}
+	entry, g, err := machine.Approve(machine.ApproveParams{Vault: vl, Name: *vault, Identity: identity,
 		Signer: x.signer(), Request: req, Typed: typed, TKs: tks, Now: x.e.clock()})
 	if err != nil {
 		return err

@@ -81,7 +81,8 @@ func TestDeviceViews(t *testing.T) {
 		{logs.Authority{AuthorityRecord: logs.AuthorityRecord{Kind: logs.AuthorityPasskey}}, "security-key", "prf-device-bound"},
 		{logs.Authority{AuthorityRecord: logs.AuthorityRecord{Kind: logs.AuthorityPasskey, Synced: &no}}, "security-key", "prf-device-bound"},
 		{logs.Authority{AuthorityRecord: logs.AuthorityRecord{Kind: logs.AuthorityPasskey, Synced: &yes}}, "synced-passkey", "prf-synced"},
-		{logs.Authority{AuthorityRecord: logs.AuthorityRecord{Kind: logs.AuthorityDevice, Storage: logs.StorageHardware}}, "desktop", "tpm"},
+		{logs.Authority{AuthorityRecord: logs.AuthorityRecord{Kind: logs.AuthorityDevice, Storage: logs.StorageHardware}}, "device", "hardware"},
+		{logs.Authority{AuthorityRecord: logs.AuthorityRecord{Kind: logs.AuthorityDevice, Storage: logs.StorageSoftware}}, "device", "software"},
 	} {
 		c.a.ID = logs.NewID()
 		c.a.Name = []byte("not a name ciphertext")

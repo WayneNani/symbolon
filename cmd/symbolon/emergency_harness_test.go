@@ -13,6 +13,9 @@ func (c memConn) CreateEmergencySetup(ctx context.Context, s sync.EmergencySetup
 	if err := c.w.hit(); err != nil {
 		return err
 	}
+	if c.w.setupErr != nil {
+		return c.w.setupErr
+	}
 	return c.Session.CreateEmergencySetup(ctx, s)
 }
 

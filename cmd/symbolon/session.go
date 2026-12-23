@@ -34,7 +34,7 @@ type device struct {
 	shared        []logs.ID               // vaults shared with the account whose logs grant it (synced by refresh)
 	waiting       map[logs.ID]error       // own-directory vaults that wait for a release (03 AN-4), not synced by refresh
 	pending       []logs.ID               // vaults left out because their owner is not accepted (05 SH-11)
-	held          []logs.ID               // shared vaults that wait for a release, not synced by refresh (reanchorVaults)
+	held          []logs.ID               // shared vaults that refresh could not sync (reanchorVaults)
 	guard         *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
 	scanned       bool                    // the transparency log was synced by this command (spec/20 TL-3b)
 	rpid          string                  // the RP ID a new client state pins (07 RI-2); "" for the default or a stored state
@@ -261,8 +261,7 @@ func (x *device) openEngine(stored sync.StoredState) error {
 	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
 	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid, Stored: stored,
-		AskOwners: true})
+		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid, Stored: stored})
 	if err != nil {
 		return err
 	}
@@ -293,6 +292,7 @@ func (x *device) refresh(ctx context.Context) error {
 	if _, err := x.eng.SyncVault(ctx, x.personal()); err != nil {
 		return err
 	}
+	x.layer().ResumePersonalAnchor(ctx) // 05 RV-2a
 	if err := x.pinOrgs(ctx); err != nil {
 		return err
 	}
@@ -388,22 +388,15 @@ func (x *device) refreshShared(ctx context.Context) error {
 	}
 	x.shared, x.held, x.pending = nil, nil, nil
 	for _, v := range ids {
-		granted, err := x.layer().SyncShared(ctx, v)
+		// As the directory's vaults it gets the own anchor after a rotation first (AN-2, also one that an interrupted run
+		// left out); one that only waits for a release (03 AN-4) is ErrWaitsForRelease.
+		granted, err := x.layer().RefreshShared(ctx, v, true)
 		if waits(err) {
 			x.pending = append(x.pending, v)
 			continue
 		}
-		if errors.Is(err, logs.ErrAnchorPending) {
-			// As in the directory's vaults: the own anchor after a rotation (AN-2, also one that an interrupted run
-			// left out), or a vault that only waits for a release (03 AN-4).
-			if err = x.anchorVault(ctx, v); err == nil {
-				granted, err = x.layer().SyncShared(ctx, v)
-			}
-		}
-		if errors.Is(err, devicelayer.ErrWaitsForRelease) {
-			x.held = append(x.held, v) // the re-anchoring after a rotation still visits it (reanchorVaults)
-		}
 		if err != nil {
+			x.held = append(x.held, v) // the re-anchoring after a rotation still visits it (reanchorVaults)
 			fmtNotice(x.e, fmt.Sprintf("shared vault %s: %s", shortID(v), describe(err)))
 			continue
 		}
@@ -416,13 +409,17 @@ func (x *device) refreshShared(ctx context.Context) error {
 }
 
 // gossip runs the head cross-check between own devices (07 §7): fetch and compare, then upload at most hourly.
-// Only confirmed devices take part.
+// Only confirmed devices take part. A vault that waits is left out and named; the next run compares it.
 func (x *device) gossip(ctx context.Context) error {
 	if x.d.Status() != account.StatusConfirmed {
 		return nil
 	}
 	if err := x.eng.CheckGossip(ctx, x.d.AK(), x.d.AKEpoch()); err != nil {
 		return err
+	}
+	for _, v := range x.eng.Uncompared() {
+		fmtNotice(x.e, fmt.Sprintf("vault %s: not compared with your other devices yet: it waits for the next sync of "+
+			"another member or device", shortID(v)))
 	}
 	_, err := x.eng.PublishGossip(ctx, x.d.AK(), x.d.AKEpoch())
 	return err

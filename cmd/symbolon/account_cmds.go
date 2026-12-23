@@ -847,7 +847,7 @@ func cmdStatus(ctx context.Context, e *env, args []string) error {
 	if line := x.waitingLine(ctx); line != "" {
 		fmt.Fprintln(e.stdout, line)
 	}
-	for _, n := range x.notices {
+	for _, n := range append(x.notices, x.eng.Notices()...) {
 		fmt.Fprintf(e.stdout, "Notice: account-log entry %d: %s by %s\n", n.Seq, n.Type, joinIDs(n.Signers))
 	}
 	for _, id := range x.eng.Unseen() {

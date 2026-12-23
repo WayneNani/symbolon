@@ -365,6 +365,9 @@ func TestOrgForkPolicy(t *testing.T) {
 	if c.Policy == nil || !slices.Equal(c.Policy.Optional, want.Optional) || len(c.Policy.Policy) != 3 {
 		t.Fatalf("carry %+v", c.Policy)
 	}
+	if got := changedKeys(c.Settings); !slices.Equal(got, []string{PolicyShareLinks, PolicyAdminAccess, "a_future"}) {
+		t.Fatalf("settings to show %v", got)
+	}
 	for k, v := range want.Policy {
 		if string(c.Policy.Policy[k]) != string(v) {
 			t.Fatalf("carry %s", k)

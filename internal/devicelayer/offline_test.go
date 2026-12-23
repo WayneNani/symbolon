@@ -33,10 +33,10 @@ func (l *lying) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byt
 	return raw, err
 }
 
-func (l *lying) GetHeads(ctx context.Context, vault logs.ID, from uint64) ([][]byte, error) {
+func (l *lying) GetHeads(ctx context.Context, vault logs.ID, from uint64) (sync.HeadPage, error) {
 	raw, err := l.Transport.GetHeads(ctx, vault, from)
 	if err == nil && l.heads != nil {
-		raw = l.heads(vault, raw)
+		raw.Records = l.heads(vault, raw.Records)
 	}
 	return raw, err
 }
@@ -46,11 +46,13 @@ type broken struct{ sync.Transport }
 
 func (broken) GetLog(context.Context, logs.LogID, uint64) ([][]byte, error) { return nil, errInjected }
 func (broken) AppendLog(context.Context, logs.LogID, sync.Append) error     { return errInjected }
-func (broken) GetHeads(context.Context, logs.ID, uint64) ([][]byte, error)  { return nil, errInjected }
-func (broken) PutHead(context.Context, logs.ID, sync.HeadAppend) error      { return errInjected }
-func (broken) PutBlob(context.Context, logs.ID, sync.BlobData) error        { return errInjected }
-func (broken) PutEnvelope(context.Context, sync.Envelope) (uint64, error)   { return 0, errInjected }
-func (broken) ListVaults(context.Context) ([]sync.Membership, error)        { return nil, errInjected }
+func (broken) GetHeads(context.Context, logs.ID, uint64) (sync.HeadPage, error) {
+	return sync.HeadPage{}, errInjected
+}
+func (broken) PutHead(context.Context, logs.ID, sync.HeadAppend) error    { return errInjected }
+func (broken) PutBlob(context.Context, logs.ID, sync.BlobData) error      { return errInjected }
+func (broken) PutEnvelope(context.Context, sync.Envelope) (uint64, error) { return 0, errInjected }
+func (broken) ListVaults(context.Context) ([]sync.Membership, error)      { return nil, errInjected }
 func (broken) GetBlobs(context.Context, logs.ID, []sync.BlobRef) ([]sync.BlobData, error) {
 	return nil, errInjected
 }
@@ -189,7 +191,7 @@ func TestOfflineCopy(t *testing.T) {
 	if es, err := r.GetVaultEnvelopes(w.ctx, unknown, 0); err != nil || len(es) != 0 {
 		t.Fatalf("unknown vault envelopes: %v %v", es, err)
 	}
-	if hs, err := r.GetHeads(w.ctx, w.personal(), 1<<40); err != nil || len(hs) != 0 {
+	if hs, err := r.GetHeads(w.ctx, w.personal(), 1<<40); err != nil || len(hs.Records) != 0 {
 		t.Fatalf("heads after the accepted one: %v %v", hs, err)
 	}
 	if es, err := r.GetLog(w.ctx, logs.LogID{Kind: logs.KindVault, ID: w.personal()}, 1<<40); err != nil || len(es) != 0 {
@@ -299,7 +301,7 @@ func TestOfflineCopyValidatedOnly(t *testing.T) {
 			return raw
 		}
 		bad := sync.HeadRecord{Head: []byte{1}}
-		return append(append(slices.Clone(otherHeads), bad.Encode(), []byte{0xff}), raw...)
+		return append(append(slices.Clone(otherHeads.Records), bad.Encode(), []byte{0xff}), raw...)
 	}
 	w.reopenOver(c, lie)
 	if err := syncAll(t, w, w.eng, rt); err == nil {
@@ -626,7 +628,7 @@ func TestPrune(t *testing.T) {
 	heads, err := w.tr.GetHeads(w.ctx, w.secrets, 0)
 	must(t, err)
 	rec = newRecording()
-	for _, h := range heads {
+	for _, h := range heads.Records {
 		rec.addHead(w.secrets, h)
 	}
 	for _, hs := range st.Heads {

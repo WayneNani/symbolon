@@ -1,6 +1,7 @@
 package sync_test
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -639,6 +640,36 @@ func TestTransparencyAfterSwitch(t *testing.T) {
 	// Without a transport it does nothing.
 	y.reopen()
 	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrInvalid)
+}
+
+// TestTreeSyncNotSaved (07 CS-10): a transparency sync whose state write fails leaves the state in memory as it was,
+// also when the tree has no new leaves and the sync therefore works on the stored view: the positions it compared do not
+// count as compared.
+func TestTreeSyncNotSaved(t *testing.T) {
+	w, x, y, offline, codes := forkedPair(t)
+	acct := x.d.Log().Account()
+	w.srv.LogLeaf(acct, offline.Account[0].Seq, offline.Account[0].Hash())
+	resolve(t, w, x, offline.Account[0].Ref(), codes[0])
+	ok(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }))
+	// The acknowledgement stores the whole view (first write), then a sync without new leaves compares it (second).
+	store := &onceStore{Store: y.store, failed: true}
+	var stored []byte
+	heads := 0
+	tt := &tl{s: w.srv.Session(acct)}
+	tt.head = func(h tlog.Served) tlog.Served {
+		if heads++; heads == 2 {
+			stored, store.failed = y.e.State().Encode(), false
+		}
+		return h
+	}
+	var err error
+	y.e, err = y.open(func(c *sync.Config) { c.Transparency, c.Store = tt, store })
+	ok(t, err)
+	want(t, y.e.AcknowledgeSwitch(w.ctx), errBoom)
+	if !bytes.Equal(y.e.State().Encode(), stored) {
+		t.Fatal("a failed state write changed the state in memory")
+	}
+	y.mustSync()
 }
 
 // failFirst fails the first head request of a transparency transport.

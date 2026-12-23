@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserPairingRequest } from '../backend/browser-types';
@@ -60,6 +60,32 @@ describe('BrowserPairDialog', () => {
     });
   });
 
+  it('pairs neither in the first second nor twice at a time', async () => {
+    let settle: (a: { paired: boolean; code: string; triesLeft: number }) => void = () => undefined;
+    const answer = vi.fn().mockImplementation(() => new Promise((resolve) => {
+      settle = resolve;
+    }));
+    const { user } = renderDialog({}, answer);
+    fireEvent.change(codeInput(), { target: { value: '48213907' } });
+    expect(button('Koppeln').disabled).toBe(true);
+    await user.type(codeInput(), '{Enter}');
+    expect(answer).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(ARM_MS);
+    });
+    await user.type(codeInput(), '{Enter}');
+    expect(answer).toHaveBeenCalledTimes(1);
+    expect(button('Koppeln').disabled).toBe(true);
+    await user.type(codeInput(), '{Enter}');
+    expect(answer).toHaveBeenCalledTimes(1);
+    act(() => {
+      settle({ paired: false, code: '', triesLeft: 2 });
+    });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.change(codeInput(), { target: { value: '48213908' } });
+    expect(button('Koppeln').disabled).toBe(false);
+  });
+
   it('reports a wrong code with the tries left and denies on Escape', async () => {
     const answer = vi.fn().mockResolvedValueOnce({ paired: false, code: '', triesLeft: 1 });
     const { user, onDeny } = renderDialog({ browser: 'firefox', program: '' }, answer);
@@ -111,8 +137,9 @@ describe('BrowserPairHost', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Koppeln' }));
     const done = await screen.findByRole('dialog', { name: 'Fast fertig' });
     // The backend's dialog is over; another event keeps the code on screen.
-    act(() => {
+    await act(async () => {
       browser.expire();
+      await Promise.resolve();
     });
     expect(screen.getByRole('dialog', { name: 'Fast fertig' })).toBeTruthy();
     expect(within(done).getByTestId('app-code').textContent).toBe(`${FAKE_APP_CODE.slice(0, 3)} ${FAKE_APP_CODE.slice(3)}`);
@@ -122,6 +149,13 @@ describe('BrowserPairHost', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     expect(await browser.listExtensions()).toHaveLength(1);
+  });
+
+  it('shows a request that was there before the app was unlocked', async () => {
+    await renderApp({ now: () => Date.now() }, (backend) => {
+      (backend.browser as FakeBrowser).request();
+    });
+    expect(await screen.findByRole('dialog', { name: 'Browser-Erweiterung koppeln?' })).toBeTruthy();
   });
 
   it('closes when the backend ends the dialog and ignores a denial it no longer takes', async () => {

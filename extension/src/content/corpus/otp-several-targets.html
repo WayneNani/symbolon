@@ -1,0 +1,9 @@
+<meta name="expect" content='{"password":"#p","username":"#u","target":null,"blocked":false,"otp":"#otp","code":{"target":null,"blocked":true}}'>
+<form action="/login">
+  <input id="u" autocomplete="username" data-rect="10 10 200 30">
+  <input id="p" type="password" autocomplete="current-password" data-rect="10 50 200 30">
+</form>
+<form action="https://verify.example.net/code">
+  <input id="otp" type="text" name="otp" data-rect="10 90 200 30">
+  <button formaction="https://other.example/code" data-rect="10 130 80 30">Weiter</button>
+</form>

@@ -180,7 +180,8 @@ func (t *TlogState) clone() *TlogState {
 	if t == nil {
 		return nil
 	}
-	c := *t // the view is only ever replaced as a whole (View.Extend copies), the witnesses also changed in place
+	c := *t // View.Extend copies what it appends to; the tags' marks and the witnesses are also changed in place
+	c.View.Tags = slices.Clone(t.View.Tags)
 	c.Witnesses = slices.Clone(t.Witnesses)
 	return &c
 }
@@ -874,19 +875,14 @@ func (e *Engine) persistAlarm(err error) {
 	if !errors.As(err, &a) {
 		return
 	}
-	s := e.st.clone()
-	t := tlogOf(s)
-	if t.Alarm != nil {
-		if t.Alarm.key() == a.alarm.key() {
-			return
+	if t := e.st.Tlog; t != nil {
+		if t.Alarm != nil {
+			if t.Alarm.key() == a.alarm.key() {
+				return
+			}
 		}
 	}
-	t.Alarm = &a.alarm
-	s.Counter = e.st.Counter + 1
-	if e.save(s) != nil {
-		return
-	}
-	e.st = s
+	_ = e.persist(func(st *ClientState) { tlogOf(st).Alarm = &a.alarm }) // the caller reports the alarm itself
 }
 
 // CheckOwn is the transparency verdict for a device that confirms itself by history (TL-10, 05 CF-7): no alarm, the

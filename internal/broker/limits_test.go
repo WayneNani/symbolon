@@ -438,9 +438,10 @@ func TestBrokerDetails(t *testing.T) {
 	// A missing CA item, a missing admin item: the reasons name them.
 	w.del("ssh-ca")
 	_, err = b.Exchange(ctx, token(func(_, c map[string]any) { c["jti"] = 9 }), req, &Record{})
-	if err == nil || !strings.Contains(err.Error(), "ssh-ca/ssh-private-key matches 0 items") {
+	if err == nil || !strings.Contains(err.Error(), "ssh-ca matches 0 items") {
 		t.Fatal(err)
 	}
+	w.put(sshKeyItem("ssh-ca", testCA(), ""))
 	w.del("pg-admin")
 	_, err = b.Exchange(ctx, token(func(_, c map[string]any) { c["jti"] = 10 }), req, &Record{})
 	if err == nil || !strings.Contains(err.Error(), "pg-admin matches 0 items") {

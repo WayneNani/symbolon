@@ -7,6 +7,7 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
@@ -128,7 +129,9 @@ func (s *session) publish(ctx context.Context, out *account.Output) error {
 
 // rotatePublish uploads a rotation of this device with the journal, revokes the removed authorities at the server
 // and re-anchors (05 §6, RB-4, RV-5, AN-2). An upload that broke off locks the app: the device state here is ahead
-// of the server, and the next unlock restores from the server and the journal (RB-4).
+// of the server, and the next unlock restores from the server and the journal (RB-4). An upload that the server
+// acknowledged and did not keep (04 SY-9) does not lock, so that the user reads that nothing was stored: the device goes
+// back to the acknowledged state (RB-3); the journal stays for a server that serves the rotation later after all.
 func (s *session) rotatePublish(ctx context.Context, out *account.Output, removed ...logs.ID) error {
 	return s.rotatePublishThen(ctx, out, func() error { return nil }, removed...)
 }
@@ -138,6 +141,10 @@ func (s *session) rotatePublish(ctx context.Context, out *account.Output, remove
 func (s *session) rotatePublishThen(ctx context.Context, out *account.Output, then func() error,
 	removed ...logs.ID) error {
 	if err := s.layer().RotateUpload(ctx, out, removed...); err != nil {
+		if errors.Is(err, sync.ErrNotStored) {
+			invariant(s.d.Discard()) // the account's genesis is acknowledged (the device signed in)
+			return err
+		}
 		if j, _ := devicelayer.LoadJournal(s.app.files()); j != nil {
 			s.app.lockLocked()
 			return CodeUnavailable

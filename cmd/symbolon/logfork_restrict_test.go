@@ -48,6 +48,6 @@ func TestOrgForkRestrictionCarry(t *testing.T) {
 		"fewer owners or admins than 2", "this device's branch tightened the org policy: export",
 		"carol (member)")
 	hasAll(t, "resolve", a.must("y\n", "org", "fork", "team", "resolve"),
-		"carried over to the server's branch: group", "carried over to the server's branch: quorum threshold 2",
-		"carried over to the server's branch: the tightened org policy", "Proposed the resolution (", "1 of 2 approvals")
+		"carried over to the server's branch: group", "keeps the members (none) and the managers (none)", "carried over to the server's branch: quorum threshold 2",
+		"carried over to the server's branch: the tightened org policy:", "export = false  (was true)", "Proposed the resolution (", "1 of 2 approvals")
 }

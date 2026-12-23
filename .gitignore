@@ -15,5 +15,8 @@ __pycache__/
 /desktop/frontend/dist/*
 !/desktop/frontend/dist/.gitkeep
 /desktop/symbolon-desktop
+# fail files of rapid (counterexamples of a local run)
+**/testdata/rapid/
+
 # Go test binaries (go test -c, mutonce)
 *.test

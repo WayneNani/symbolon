@@ -252,8 +252,10 @@ func TestErrorText(t *testing.T) {
 }
 
 func TestTargetPath(t *testing.T) {
-	good := []string{"x", "v1.0.0/symbolon_linux_amd64", "a/b/c", ".x", "a-b_c", strings.Repeat("a", MaxTargetPath)}
-	bad := []string{"", "/x", "x/", "a//b", ".", "..", "a/../b", "a/./b", "a b", "ä", strings.Repeat("a", MaxTargetPath+1)}
+	good := []string{"x", "v1.0.0/symbolon_linux_amd64", "a/b/c", ".x", "a-b_c", strings.Repeat("a", MaxTargetPath),
+		"a/" + strings.Repeat("a", MaxTargetPath-2)}
+	bad := []string{"", "/x", "x/", "a//b", ".", "..", "a/../b", "a/./b", "a b", "ä", strings.Repeat("a", MaxTargetPath+1),
+		"a/" + strings.Repeat("a", MaxTargetPath-1)} // the whole path counts, not only each segment
 	for _, p := range good {
 		if !TargetPathOK(p) {
 			t.Errorf("%q refused", p)

@@ -250,3 +250,22 @@ func TestDecodeKeepsCause(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestCheckedBody: a validated body decodes as it is; one that does not decode stops the process instead of giving an
+// empty body, also when it is a valid body of another type.
+func TestCheckedBody(t *testing.T) {
+	want := RevokeBody{Principal: ID{7}}
+	if got := CheckedBody[RevokeBody](mustMarshal(want)); got != want {
+		t.Fatalf("got %+v", got)
+	}
+	for name, body := range map[string]RawCBOR{"nothing": nil, "no CBOR": {0xff}, "another type": mustMarshal(AnchorBody{})} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: no panic", name)
+				}
+			}()
+			CheckedBody[RevokeBody](body)
+		}()
+	}
+}

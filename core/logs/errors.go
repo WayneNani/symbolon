@@ -73,6 +73,21 @@ func (e *RuleError) Unwrap() []error {
 	return []error{e.Err, e.Cause}
 }
 
+// BeyondError is the cause of an ErrRollback for a reference: a signed object names a position of Log beyond the
+// client's validated copy. Either the copy is older than the object (the log grew after it was fetched) or the server
+// withholds the end of the log; fetching the log once more tells them apart (04 SY-8). A served log that ends below a
+// copy or a high-water mark (FR-2) has no such cause. A grant with an identity that the copy of the account's log does
+// not hold (ErrMalformed, VL-3) has it too: Ref is then the next position, without a hash.
+type BeyondError struct {
+	Log LogID
+	Ref LogRef
+}
+
+// Error implements the error interface.
+func (e *BeyondError) Error() string {
+	return fmt.Sprintf("logs: position %d is beyond the copy of %s log %s", e.Ref.Seq, e.Log.Kind, e.Log.ID)
+}
+
 // fail builds a RuleError.
 func fail(rule string, seq uint64, err Error) error {
 	return &RuleError{Rule: rule, Seq: seq, Err: err}

@@ -106,6 +106,27 @@ func create(t testing.TB, owner string) (adminURL, name string) {
 	return adminURL, name
 }
 
+// Exec runs SQL statements, separated by semicolons, on the database of a URL and returns the first column of every
+// row of the last one as text.
+func Exec(t testing.TB, url, sql string) []string {
+	t.Helper()
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatalf("test database unreachable: %v", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	results, err := conn.PgConn().Exec(ctx, sql).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, row := range results[len(results)-1].Rows {
+		out = append(out, string(row[0]))
+	}
+	return out
+}
+
 func mustExec(t testing.TB, conn *pgx.Conn, sql string) {
 	t.Helper()
 	if _, err := conn.Exec(context.Background(), sql); err != nil {

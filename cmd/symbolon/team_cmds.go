@@ -79,20 +79,20 @@ func (x *device) orgPropose(ctx context.Context, name, what string, args []strin
 	if err := x.writable(); err != nil {
 		return err
 	}
-	org, o, err := x.syncedOrg(ctx, name)
+	_, o, err := x.syncedOrg(ctx, name)
 	if err != nil {
 		return err
 	}
 	switch what {
 	case "threshold":
-		return x.proposeThreshold(ctx, name, org, args)
+		return x.proposeThreshold(ctx, name, o, args)
 	case "policy":
-		return x.proposePolicy(ctx, name, org, o.Policy(), args)
+		return x.proposePolicy(ctx, name, o, args)
 	}
 	return usageErr("org propose <org> threshold <n> | policy <key>=<value>...")
 }
 
-func (x *device) proposeThreshold(ctx context.Context, name string, org logs.ID, args []string) error {
+func (x *device) proposeThreshold(ctx context.Context, name string, o *logs.OrgLog, args []string) error {
 	if len(args) != 1 {
 		return usageErr("org propose <org> threshold <n>")
 	}
@@ -100,10 +100,11 @@ func (x *device) proposeThreshold(ctx context.Context, name string, org logs.ID,
 	if err != nil {
 		return usageErr("the threshold is a number")
 	}
-	if !yes(x.e, fmt.Sprintf("Propose threshold %d for %s (quorum change)? [y/N] ", n, name)) {
+	if !yes(x.e, fmt.Sprintf("Propose threshold %d for %s, now %d (quorum change)? [y/N] ", n, name,
+		o.Threshold())) {
 		return sync.ErrDeclined
 	}
-	q, err := x.eng.SetThreshold(ctx, x.d, org, n)
+	q, err := x.eng.SetThreshold(ctx, x.d, o.ID().ID, n)
 	if err != nil {
 		return err
 	}
@@ -116,6 +117,7 @@ var policyKinds = map[string]string{
 	logs.PolicyShareLinks: "text", logs.PolicyShareLinkMaxDays: "uint", logs.PolicyShareLinkMaxViews: "uint",
 	logs.PolicyMinClient: "uint", logs.PolicyDeviceStorage: "text", logs.PolicySSHConfirm: "bool",
 	logs.PolicyBreachCheck: "bool", logs.PolicyExport: "bool", logs.PolicyAdminAccess: "bool",
+	logs.PolicyIcons: "text",
 }
 
 // policyValue encodes the value of a policy key given on the command line.
@@ -142,8 +144,11 @@ func policyValue(key, value string) ([]byte, error) {
 	return cbor.Marshal(v)
 }
 
-// proposePolicy builds the new policy from the current one and the changes, shows it and proposes it.
-func (x *device) proposePolicy(ctx context.Context, name string, org logs.ID, cur *logs.Policy, args []string) error {
+// proposePolicy builds the new policy from the current one and the changes, shows every setting that changes with its
+// value before and after, and proposes it on the position it was compared with: a policy that another admin changed
+// meanwhile is not replaced unseen (13 QR-3).
+func (x *device) proposePolicy(ctx context.Context, name string, o *logs.OrgLog, args []string) error {
+	org, base, cur := o.ID().ID, o.Head(), o.Policy()
 	if err := cur.Supported(); err != nil {
 		return err // a policy this client does not fully know is not rewritten by it (PO-4)
 	}
@@ -170,12 +175,20 @@ func (x *device) proposePolicy(ctx context.Context, name string, org logs.ID, cu
 	if err != nil {
 		return usageErr("invalid policy value (13 PO-2): %s", describe(err))
 	}
+	settings, err := o.PolicyChange(p)
+	if err != nil {
+		return err
+	}
 	fmt.Fprintf(x.e.stdout, "New policy of %s:\n", name)
-	x.printPolicy(p)
+	x.printLines("  ", changeLines(settings))
 	if !yes(x.e, "Propose this policy (quorum change)? [y/N] ") {
 		return sync.ErrDeclined
 	}
-	q, err := x.eng.SetPolicy(ctx, x.d, org, p)
+	q, err := x.eng.SetPolicyAt(ctx, x.d, org, base, p)
+	if errors.Is(err, sync.ErrStale) {
+		return fmt.Errorf("%w while you were deciding, nothing was signed; run the command again and compare the "+
+			"settings", err)
+	}
 	if err != nil {
 		return err
 	}
@@ -184,19 +197,6 @@ func (x *device) proposePolicy(ctx context.Context, name string, org logs.ID, cu
 		x.idpFollowup(ctx, org) // spec/24 IP-15
 	}
 	return nil
-}
-
-// printPolicy prints every key of a policy and the unknown ones.
-func (x *device) printPolicy(p *logs.Policy) {
-	fmt.Fprintf(x.e.stdout, "  %s = %s\n  %s = %d\n  %s = %d\n  %s = %d\n  %s = %s\n  %s = %t\n  %s = %t\n  %s = %t\n  %s = %t\n",
-		logs.PolicyShareLinks, p.ShareLinks, logs.PolicyShareLinkMaxDays, p.ShareLinkMaxDays,
-		logs.PolicyShareLinkMaxViews, p.ShareLinkMaxViews, logs.PolicyMinClient, p.MinClient,
-		logs.PolicyDeviceStorage, p.DeviceStorage, logs.PolicySSHConfirm, p.SSHConfirm,
-		logs.PolicyBreachCheck, p.BreachCheck, logs.PolicyExport, p.Export, logs.PolicyAdminAccess, p.AdminAccess)
-	x.printIdP(p)
-	for _, k := range p.Unknown {
-		fmt.Fprintf(x.e.stdout, "  %s = (not known to this version)\n", k)
-	}
 }
 
 // orgPolicy shows the threshold and the policy of an org (13 AV-4, PO-9).
@@ -213,7 +213,9 @@ func (x *device) orgPolicy(ctx context.Context, name string) error {
 	}
 	fmt.Fprintf(x.e.stdout, "Quorum of %s: %d of %d owners and admins.\nPolicy:\n", name, o.Threshold(), admins)
 	p := o.Policy()
-	x.printPolicy(p)
+	for _, st := range o.PolicySettings() {
+		fmt.Fprintf(x.e.stdout, "  %s\n", settingLine(st))
+	}
 	if p.AdminAccess {
 		fmt.Fprintln(x.e.stdout, "The org's owners and admins can read every vault of the org (admin_access).")
 	}
@@ -233,47 +235,6 @@ func adminOrOwner(r logs.OrgRole) bool {
 	}
 }
 
-// describeProposal describes the change of a proposal (QU-4: the decoded change is shown before signing). A body
-// that does not decode shows as its type (the proposal is then invalid anyway).
-func (x *device) describeProposal(p *logs.Proposal) string {
-	switch p.Type {
-	case logs.TypeSetRole:
-		var b logs.OrgSetRoleBody
-		_ = cbor.Unmarshal(p.Body, &b)
-		return fmt.Sprintf("set the role of %s to %s", x.accountName(b.Member), b.Role)
-	case logs.TypeRemoveMember:
-		var b logs.RemoveMemberBody
-		_ = cbor.Unmarshal(p.Body, &b)
-		return "remove the owner or admin " + x.accountName(b.Member)
-	case logs.TypeAddMember:
-		var b logs.AddMemberBody
-		_ = cbor.Unmarshal(p.Body, &b)
-		return fmt.Sprintf("add %s as %s", x.accountName(b.Member.Account), b.Role)
-	case logs.TypeSetThreshold:
-		var b logs.SetThresholdBody
-		_ = cbor.Unmarshal(p.Body, &b)
-		return fmt.Sprintf("set the threshold to %d", b.Threshold)
-	case logs.TypeSetPolicy:
-		pol, err := logs.DecodePolicy(p.Body)
-		if err != nil {
-			return "set an invalid policy"
-		}
-		return "set the policy: " + policyLine(pol)
-	}
-	return p.Type
-}
-
-// policyLine is the policy on one line.
-func policyLine(p *logs.Policy) string {
-	s := fmt.Sprintf("share_links=%s share_link_max_days=%d share_link_max_views=%d min_client=%d device_storage=%s "+
-		"ssh_confirm=%t breach_check=%t export=%t admin_access=%t", p.ShareLinks, p.ShareLinkMaxDays,
-		p.ShareLinkMaxViews, p.MinClient, p.DeviceStorage, p.SSHConfirm, p.BreachCheck, p.Export, p.AdminAccess)
-	for _, k := range p.Unknown {
-		s += " " + k + "=?"
-	}
-	return s
-}
-
 // orgProposals lists the relayed proposals of an org as this client checked them (13 QR-4, AV-3).
 func (x *device) orgProposals(ctx context.Context, name string) error {
 	org, err := x.resolveOrg(name)
@@ -288,17 +249,40 @@ func (x *device) orgProposals(ctx context.Context, name string) error {
 		fmt.Fprintln(x.e.stdout, "No proposals.")
 		return nil
 	}
+	o, err := x.eng.SyncOrg(ctx, org) // the values before a change come from the validated log
+	if err != nil {
+		return err
+	}
 	for _, v := range vs {
-		fmt.Fprintln(x.e.stdout, x.proposalLine(v))
+		_ = x.printProposal(o, v) // a change that cannot be shown is listed as such
 	}
 	return nil
 }
 
-// proposalLine describes one relayed proposal.
-func (x *device) proposalLine(v sync.ProposalView) string {
+// printProposal shows one relayed proposal with its decoded change (QU-4). An error means that this client cannot show
+// what the proposal does: it must not be approved then.
+func (x *device) printProposal(o *logs.OrgLog, v sync.ProposalView) error {
+	if v.Proposal == nil {
+		fmt.Fprintln(x.e.stdout, x.proposalLine(v, ""))
+		return v.Err
+	}
+	r, err := o.Review(v.Proposal)
+	if err != nil {
+		fmt.Fprintln(x.e.stdout, x.proposalLine(v, fmt.Sprintf("a change this version cannot show: %s (%s)",
+			strconv.Quote(v.Proposal.Type), describe(err))))
+		return err
+	}
+	lines := x.reviewLines(r)
+	fmt.Fprintln(x.e.stdout, x.proposalLine(v, lines[0]))
+	x.printLines("    ", lines[1:])
+	return nil
+}
+
+// proposalLine is the first line of a relayed proposal with its change ("" if the proposal does not decode).
+func (x *device) proposalLine(v sync.ProposalView, change string) string {
 	line := fmt.Sprintf("%s  %-8s %d/%d", shortID(v.ID), v.Status, len(v.Approvers), v.Threshold)
 	if v.Proposal != nil {
-		line += "  " + x.describeProposal(v.Proposal)
+		line += "  " + change
 		line += "  expires " + time.Unix(int64(min(v.Proposal.Expiry, maxUnixSeconds)), 0).UTC().Format(time.RFC3339)
 	}
 	if len(v.Approvers) > 0 {
@@ -354,9 +338,17 @@ func (x *device) orgApprove(ctx context.Context, name, prefix string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(x.e.stdout, x.proposalLine(v))
+	o, err := x.eng.SyncOrg(ctx, org) // the values before the change come from the validated log
+	if err != nil {
+		return err
+	}
+	unshown := x.printProposal(o, v)
 	if v.Status != sync.ProposalOpen {
 		return fmt.Errorf("the proposal is %s: %w", v.Status, v.Err)
+	}
+	if unshown != nil {
+		return fmt.Errorf("this version cannot show what the proposal changes, so it does not approve it (03 QU-4): %w",
+			unshown)
 	}
 	if !yes(x.e, "Approve this change (compare it with what the proposer told you)? [y/N] ") {
 		return sync.ErrDeclined
@@ -447,21 +439,28 @@ func (x *device) deviceSummary(ctx context.Context, account logs.ID) string {
 	if err != nil {
 		return "devices unknown (" + describe(err) + ")"
 	}
-	storage := map[string]int{}
-	devices, passkeys, codes := 0, 0, 0
-	for _, a := range l.Authorities() {
-		switch a.Kind {
-		case logs.AuthorityDevice:
-			devices++
-			storage[a.Storage]++
-		case logs.AuthorityPasskey:
-			passkeys++
-		default:
-			codes++
+	return authoritySummary(l.Authorities())
+}
+
+// authoritySummary counts the active authorities by kind and names an emergency access (spec 12).
+func authoritySummary(as []*logs.Authority) string {
+	n, hardware := map[logs.AuthorityKind]int{}, 0
+	for _, a := range as {
+		if a.Removed {
+			continue
+		}
+		n[a.Kind]++
+		if a.Kind == logs.AuthorityDevice && a.Storage == logs.StorageHardware {
+			hardware++
 		}
 	}
-	return fmt.Sprintf("%d device(s) (hardware %d, software %d), %d passkey(s), %d recovery code(s)", devices,
-		storage[logs.StorageHardware], storage[logs.StorageSoftware], passkeys, codes)
+	out := fmt.Sprintf("%d device(s) (hardware %d, software %d), %d passkey(s), %d recovery code(s)",
+		n[logs.AuthorityDevice], hardware, n[logs.AuthorityDevice]-hardware, n[logs.AuthorityPasskey],
+		n[logs.AuthorityRecovery])
+	if n[logs.AuthorityEmergency] > 0 {
+		out += ", emergency access"
+	}
+	return out
 }
 
 // orgVaults returns the org-owned vaults of an org this device has validated: its own and those shared with it.

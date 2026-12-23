@@ -164,26 +164,32 @@ func (e *Engine) recoveryEnvelopes(ctx context.Context, keep *logs.AccountLog) (
 }
 
 // PublishResolution publishes a fork resolution this device wrote with account.Device.ResolveFork from r (05 §5 step
-// 4): the account-log entries first; when the device left its own branch (r.Switch) the switch is recorded in the
-// same state write that moves the mark to the new branch (switchOwn). Then the envelopes, wraps and the
-// personal-vault rotate are stored (Publish). An upload of the account entries that fails leaves the state as it
+// 4): the wraps, then the account-log entries; when the device left its own branch (r.Switch) the switch is recorded in the
+// same state write that moves the mark to the new branch (switchOwn). Then the envelopes and the personal-vault rotate
+// are stored (Publish). An upload of the account entries that fails leaves the state as it
 // was; a process that stops after it and before the state write is recovered by RecoverResolution.
 func (e *Engine) PublishResolution(ctx context.Context, r Resolution, out *account.Output) error {
+	if err := e.putWraps(ctx, out.Blobs); err != nil {
+		return err
+	}
 	err := e.run(ctx, func(w *ClientState) error {
 		if err := e.appendAll(ctx, out.Account); err != nil {
 			return err
 		}
-		if !r.Switch {
-			_, err := e.syncAccount(ctx, w)
+		settle := func() error { _, err := e.syncAccount(ctx, w); return err }
+		if r.Switch {
+			i := slices.IndexFunc(out.Account, isResolveFork)
+			settle = func() error { return e.switchOwn(ctx, w, r.Own.Ref(), out.Account[i].Ref()) }
+		}
+		if err := settle(); err != nil {
 			return err
 		}
-		i := slices.IndexFunc(out.Account, isResolveFork)
-		return e.switchOwn(ctx, w, r.Own.Ref(), out.Account[i].Ref())
+		return e.accountStored(out.Account)
 	})
 	if err != nil {
 		return err
 	}
-	return e.Publish(ctx, &account.Output{Envelopes: out.Envelopes, Blobs: out.Blobs, Vault: out.Vault})
+	return e.Publish(ctx, &account.Output{Envelopes: out.Envelopes, Vault: out.Vault})
 }
 
 func isResolveFork(en *logs.Entry) bool { return en.Type == logs.TypeResolveFork }
@@ -232,6 +238,7 @@ func Recovers(st *ClientState, rf *logs.Entry) bool {
 // personal vault log are dropped (FR-9). Other logs follow at their next sync.
 func (e *Engine) switchOwn(ctx context.Context, w *ClientState, abandoned, resolve LogRef) error {
 	e.dropAbandonedHeads(w, e.ownAccount(), abandoned.Seq)
+	w.Written = nil // signed on the abandoned branch
 	sw := Switch{Abandoned: abandoned, Resolve: resolve, At: e.now()}
 	if k := w.Kept; k != nil && k.Abandoned == abandoned {
 		sw.Heads = k.Heads
@@ -283,14 +290,15 @@ func (e *Engine) keptPositions(ctx context.Context, w *ClientState, keep *logs.A
 // head: the device's accepted head may be one of the abandoned branch (FR-10). A head record that does not decode
 // gives no mark (its chain is judged when it is synced).
 func (e *Engine) lastHead(ctx context.Context, vault ID) (HeadRef, bool, error) {
-	raw, err := e.cfg.Transport.GetHeads(ctx, vault, 0)
+	page, err := e.cfg.Transport.GetHeads(ctx, vault, 0)
 	if err != nil {
 		return HeadRef{}, false, err
 	}
-	if len(raw) == 0 {
+	n := len(page.Records)
+	if n == 0 {
 		return HeadRef{}, false, nil
 	}
-	r, err := DecodeHeadRecord(raw[len(raw)-1])
+	r, err := DecodeHeadRecord(page.Records[n-1])
 	if err != nil {
 		return HeadRef{}, false, nil
 	}

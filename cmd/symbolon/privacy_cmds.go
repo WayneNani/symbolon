@@ -200,7 +200,7 @@ func openExport(e *env, in, out string) error {
 	var ie importer.Error
 	switch {
 	case errors.Is(err, importer.ErrPassword):
-		return cliError("the code does not open this export")
+		return errExportCode
 	case errors.As(err, &ie):
 		return cliError("the export is damaged or truncated; nothing was written")
 	case err != nil:

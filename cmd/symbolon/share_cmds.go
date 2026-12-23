@@ -343,8 +343,13 @@ func (x *device) orgRole(ctx context.Context, name, who, role string) error {
 	if err != nil {
 		return err
 	}
-	if !yes(x.e, fmt.Sprintf("Set the role of %s in %s to %s (org quorum change)? [y/N] ", x.accountName(id), name,
-		role)) {
+	o, err := x.eng.SyncOrg(ctx, org)
+	if err != nil {
+		return err
+	}
+	cur, _ := o.RoleAt(id, o.Head()) // the head is usable
+	if !yes(x.e, fmt.Sprintf("Set the role of %s in %s from %s to %s (org quorum change)? [y/N] ", x.accountName(id),
+		name, orgRoleName(cur), role)) {
 		return sync.ErrDeclined
 	}
 	q, err := x.eng.SetOrgRole(ctx, x.d, org, id, r)

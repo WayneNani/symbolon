@@ -49,7 +49,6 @@ type dev struct {
 	vault  logs.ID // personal vault
 	holder logs.ID
 	rpid   string // sync.Config.RPID for a new state
-	ask    bool   // sync.Config.AskOwners
 }
 
 // create creates an account on its first device and publishes it.
@@ -81,7 +80,7 @@ func (w *world) device(d *account.Device, tr sync.Transport, joined string) *dev
 func (x *dev) config() sync.Config {
 	return sync.Config{Transport: x.tr, Store: x.store, StateKey: x.key, Account: x.d, Holder: x.holder,
 		Server: origin, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: func() uint64 { return x.w.clock },
-		RPID: x.rpid, AskOwners: x.ask}
+		RPID: x.rpid}
 }
 
 // reopen opens the engine again from the store (a restart).
@@ -90,6 +89,13 @@ func (x *dev) reopen() {
 	e, err := sync.Open(x.config())
 	ok(x.w.t, err)
 	x.e = e
+}
+
+// accepts makes the owner of a vault a contact of x, as the user does before the first use of the vault (05 SH-11).
+func (x *dev) accepts(owner *dev) {
+	x.w.t.Helper()
+	_, err := x.e.AcceptOwner(x.w.ctx, owner.d.Log().Ref())
+	ok(x.w.t, err)
 }
 
 // write seals a revision of item in the personal vault and writes a head.
@@ -197,9 +203,9 @@ func (f *faulty) CreateVault(ctx context.Context, v logs.ID) error {
 	return f.Transport.CreateVault(ctx, v)
 }
 
-func (f *faulty) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+func (f *faulty) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	if err := f.err("GetHeads", v); err != nil {
-		return nil, err
+		return sync.HeadPage{}, err
 	}
 	return f.Transport.GetHeads(ctx, v, from)
 }
@@ -462,7 +468,7 @@ type sharedVault struct {
 
 func (v *sharedVault) last() *logs.Entry { return v.entries[len(v.entries)-1] }
 
-// share creates a shared vault of a with a grant to b (write) and gives both the TK.
+// share creates a shared vault of a with a grant to b (write), who accepts a as its owner, and gives both the TK.
 func share(t testing.TB, a, b *dev) *sharedVault {
 	t.Helper()
 	w := a.w
@@ -484,6 +490,7 @@ func share(t testing.TB, a, b *dev) *sharedVault {
 	w.srv.SetRole(v.id, bl.Account(), "write") // the server's access mirror lets a read b's account log (05 §8)
 	ok(t, a.e.AppendVault(w.ctx, v.id, v.entries[1:]))
 	ok(t, a.e.AddTK(v.id, 0, v.tk))
+	b.accepts(a)
 	_, err = b.e.SyncVault(w.ctx, v.id)
 	ok(t, err)
 	ok(t, b.e.Keys().AddEnvelope(b.e.VaultLog(v.id), b.d.Identity(), bl.Account(), gr.Hash(), env))

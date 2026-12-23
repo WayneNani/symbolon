@@ -208,3 +208,24 @@ func TestSerialised(t *testing.T) {
 	want(t, err, context.Canceled)
 	<-s.lock
 }
+
+// TestRotatedVault (07 MS-7): the provider reads on after the vault got a new key, and refuses once its machine is
+// revoked.
+func TestRotatedVault(t *testing.T) {
+	w := newWorld(t, "")
+	w.write(logs.NewID(), apiKey("API", "v1"))
+	s := NewMachineSource(w.m, w.dialer(nil), 0, w.time)
+	_, err := s.Vault(w.ctx, "prod")
+	ok(t, err)
+	ok(t, w.e.RotateVault(w.ctx, w.admin, w.vault))
+	w.write(logs.NewID(), apiKey("SECOND", "v2"))
+	v, err := s.Vault(w.ctx, "prod")
+	ok(t, err)
+	if len(v.Secrets) != 2 || v.Offline {
+		t.Fatalf("%d secrets, offline %v", len(v.Secrets), v.Offline)
+	}
+	_, err = w.e.Revoke(w.ctx, w.admin, w.vault, []logs.ID{w.m.Identity().ID()})
+	ok(t, err)
+	_, err = s.Vault(w.ctx, "prod")
+	want(t, err, machine.ErrRevoked)
+}

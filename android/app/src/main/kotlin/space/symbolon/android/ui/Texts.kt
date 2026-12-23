@@ -1,6 +1,6 @@
 package space.symbolon.android.ui
 
-import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -9,7 +9,10 @@ import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.Finding
+import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.Overview
+import space.symbolon.android.core.ShareLinkInfo
+import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.WaitingVault
 
@@ -25,11 +28,43 @@ object Texts {
     fun time(iso: String, zone: ZoneId = ZoneId.systemDefault()): String {
         if (iso.isEmpty()) return ""
         return try {
-            dateFormat.format(Instant.parse(iso).atZone(zone))
+            dateFormat.format(OffsetDateTime.parse(iso).atZoneSameInstant(zone))
         } catch (e: DateTimeParseException) {
             iso
         }
     }
+
+    /**
+     * The state of the last sync, one line per entry (SyncStatus of the desktop app): what the user sees may be old or
+     * incomplete, and why.
+     */
+    fun syncLines(s: SyncStatus, zone: ZoneId = ZoneId.systemDefault()): List<String> = listOfNotNull(
+        when (s.state) {
+            "ok" -> if (s.lastSync.isEmpty()) "Noch nicht synchronisiert" else "Synchronisiert: ${time(s.lastSync, zone)}"
+            "offline" -> "Server nicht erreichbar"
+            else -> "Synchronisieren fehlgeschlagen: ${AppViewModel.messageOf(s.problem)}"
+        },
+        "Lokale Kopie: nur Lesen, bis der Server wieder erreichbar ist".takeIf { s.localCopy },
+        "Unbestätigtes Gerät: nur Lesen".takeIf { s.device == "unconfirmed" },
+        when (s.failedVaults) {
+            0 -> null
+            1 -> "1 Tresor konnte nicht synchronisiert werden"
+            else -> "${s.failedVaults} Tresore konnten nicht synchronisiert werden"
+        },
+        "Eine offene Rotation braucht ein Gerät, das schreiben darf (symbolon status).".takeIf { s.maintenancePending },
+    )
+
+    /** The login of an org at its IdP. */
+    fun idpLogin(o: IdpOrg, zone: ZoneId = ZoneId.systemDefault()): String = when {
+        o.valid -> "Angemeldet bis ${time(o.validUntil, zone)}"
+        o.validUntil.isNotEmpty() -> "Anmeldung abgelaufen (${time(o.validUntil, zone)})"
+        else -> "Nicht angemeldet"
+    }
+
+    /** A share link: its state, views and times. */
+    fun link(l: ShareLinkInfo, zone: ZoneId = ZoneId.systemDefault()): String =
+        "${linkState(l.state)} · ${l.views} von ${l.maxViews} Aufrufen · gültig bis ${time(l.expiresAt, zone)}" +
+            if (l.lastViewAt.isEmpty()) "" else " · zuletzt ${time(l.lastViewAt, zone)}"
 
     fun severity(s: String): String = when (s) {
         "alarm" -> "Alarm"
@@ -404,6 +439,9 @@ object Texts {
         else -> "geändert"
     }
 
+    /** Paths that are compared as a whole: the diff names the change, the core never gives values (spec/04 HI-6). */
+    val OPAQUE_PATHS = setOf("totp", "passkey", "ssh", "agent")
+
     /** The part of an item a change concerns. */
     fun diffPath(p: String): String = when (p) {
         "type" -> "Typ"
@@ -413,6 +451,8 @@ object Texts {
         "notes" -> "Notizen"
         "totp" -> "Einmalcode"
         "passkey" -> "Passkey"
+        "ssh" -> "Regeln für den SSH-Agenten"
+        "agent" -> "Rechte des Agenten"
         "tag" -> "Tag"
         "attachment" -> "Anhang"
         "trashed" -> "Papierkorb"

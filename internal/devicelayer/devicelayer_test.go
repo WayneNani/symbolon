@@ -28,6 +28,7 @@ type faulty struct {
 	sync.Transport
 	fail    map[string]error
 	hook    func(m string) error // consulted before fail, if set
+	drops   bool                 // heads are acknowledged and not kept (04 SY-9)
 	revoked []logs.ID
 }
 
@@ -40,9 +41,9 @@ func (f *faulty) err(m string) error {
 	return f.fail[m]
 }
 
-func (f *faulty) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+func (f *faulty) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	if err := f.err("GetHeads"); err != nil {
-		return nil, err
+		return sync.HeadPage{}, err
 	}
 	return f.Transport.GetHeads(ctx, v, from)
 }
@@ -57,6 +58,9 @@ func (f *faulty) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) er
 func (f *faulty) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {
 	if err := f.err("PutHead"); err != nil {
 		return err
+	}
+	if f.drops {
+		return nil
 	}
 	return f.Transport.PutHead(ctx, v, h)
 }
@@ -709,6 +713,12 @@ func TestCompleteRotationRotates(t *testing.T) {
 	if w.d.Log().PendingRotation() || w.notices[0] != "a pending rotation is completed" {
 		t.Fatalf("pending %v, notices %v", w.d.Log().PendingRotation(), w.notices)
 	}
+	// The same run can write into the personal vault, which now has a new epoch.
+	if _, epoch := w.eng.Position(pv); epoch == 0 {
+		t.Fatal("the personal vault was not rotated")
+	} else if _, err := w.eng.Keys().TK(items.ID(pv), epoch); err != nil {
+		t.Fatalf("no key of the new epoch: %v", err)
+	}
 }
 
 // TestResumeRevocations (RV-5): a revocation that failed after the upload is retried by a later run.
@@ -872,8 +882,8 @@ func TestReanchorPersonalStale(t *testing.T) {
 		!strings.Contains(w.notices[0], "not re-anchored") {
 		t.Fatalf("notices %v", w.notices)
 	}
-	if raw, err := w.tr.GetHeads(w.ctx, w.personal(), 0); err != nil || len(raw) != 2 {
-		t.Fatalf("%d heads in the personal vault (%v)", len(raw), err)
+	if raw, err := w.tr.GetHeads(w.ctx, w.personal(), 0); err != nil || len(raw.Records) != 2 {
+		t.Fatalf("%d heads in the personal vault (%v)", len(raw.Records), err)
 	}
 	if err := w.eng.VaultLog(w.secrets).Pending(); err != nil {
 		t.Fatalf("secrets vault not re-anchored: %v", err)

@@ -363,7 +363,7 @@ func (f *fake) GetGrantedHeads(ctx context.Context, req *connect.Request[symbolo
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw, req.Msg.GetFromSeq(), f.pageSize())
+	entries, more := logEntries(raw.Records, req.Msg.GetFromSeq(), f.pageSize())
 	res := &symbolonv1.GetGrantedHeadsResponse{HasMore: more}
 	for _, e := range entries {
 		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: e.GetSeq(), Head: e.GetEntry()})

@@ -71,6 +71,8 @@ describe('parseMeta', () => {
     ['missing key', meta({}, 'created')],
     ['extra key (KDF parameter)', meta({ iterations: 1 })],
     ['version 2', meta({ v: 2 })],
+    ['beginning of the id', meta({ id: link.id.slice(0, 15) })],
+    ['empty id', meta({ id: new Uint8Array(0) })],
     ['id of another link', meta({ id: new Uint8Array(16).fill(6) })],
     ['id as text', meta({ id: 'x' })],
     ['password flag differs', meta({ password: true })],

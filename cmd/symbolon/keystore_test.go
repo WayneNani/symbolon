@@ -257,22 +257,22 @@ func TestKeyStoreTPM(t *testing.T) {
 		pins []string
 		want string
 	}{
-		{[]string{"123456", "654321"}, "the two PINs differ"},
-		{[]string{"12345"}, "at least 6 characters"},
+		{[]string{"1234567890", "0987654321"}, "the two PINs differ"},
+		{[]string{"123456789"}, "at least 10 characters on a TPM that does not limit guesses"},
 	} {
 		a.initPIN = c.pins
 		if r := a.tryInitNamed("alice", "laptop", "--key-store", "tpm2"); r.code == 0 || !strings.Contains(r.err, c.want) {
 			t.Fatalf("%v: %+v", c.pins, r)
 		}
 	}
-	a.initPIN = []string{"123456", "123456"}
+	a.initPIN = []string{"1234567890", "1234567890"}
 	r := a.tryInitNamed("alice", "laptop", "--key-store", "tpm2")
 	if r.code != 0 || !strings.Contains(r.out, "Key storage: software (sealed by the TPM under a PIN") {
 		t.Fatalf("init: %+v", r)
 	}
-	if !strings.Contains(r.err, "no lockout password") || !strings.Contains(r.err, "Choose a long PIN") ||
+	if !strings.Contains(r.err, "no lockout password") || !strings.Contains(r.err, "at least 10 characters here") ||
 		strings.Contains(r.err, "reminder:") {
-		t.Fatalf("init does not warn of the empty lockout authorization: %s", r.err)
+		t.Fatalf("init does not name the reason and the minimum length: %s", r.err)
 	}
 	h := &home{dir: a.home}
 	f, err := h.loadDevice()
@@ -286,35 +286,41 @@ func TestKeyStoreTPM(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(a.home, filePlatform)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a platform-secret file was written: %v", err)
 	}
-	if !strings.Contains(statusField(a.must("123456\n", "status"), "Key storage"), "TPM") {
+	if !strings.Contains(statusField(a.must("1234567890\n", "status"), "Key storage"), "TPM") {
 		t.Fatal("status does not name the TPM")
 	}
 	if r := a.fail("wrong TPM PIN", "000000\n", "status"); !strings.Contains(r.err, "attempts left") {
 		t.Fatalf("%+v", r)
 	}
-	if r := a.run("123456\n", "status"); r.code != 0 || strings.Count(r.err, "reminder: this TPM") != 1 ||
+	if r := a.run("1234567890\n", "status"); r.code != 0 || strings.Count(r.err, "reminder: this TPM") != 1 ||
 		strings.Contains(r.err, "WARNING") {
 		t.Fatalf("status: %+v", r)
 	}
-	a.must("123456\n", "health", "hibp", "status")
+	a.must("1234567890\n", "health", "hibp", "status")
 
 	// Pairing and recovery with the TPM store.
 	b := w.cli()
 	w.onSleep = func() bool {
-		a.must("123456\n"+lastCode(b.out.String(), "Pairing code")+"\ny\n", "pair", "--accept")
+		a.must("1234567890\n"+lastCode(b.out.String(), "Pairing code")+"\ny\n", "pair", "--accept")
 		return false
 	}
-	b.must("234567\n234567\n", "pair", "--server", origin, "--account", "alice", "--key-store", "tpm2")
-	b.must("234567\n", "status")
+	b.must("2345670000\n2345670000\n", "pair", "--server", origin, "--account", "alice", "--key-store", "tpm2")
+	b.must("2345670000\n", "status")
 	codes := w.cli().initAccount("carol")
 	c := w.cli()
-	c.must("y\n"+codes[0]+"\n345678\n345678\n", "recover", "--server", origin, "--account", "carol",
+	c.must("y\n"+codes[0]+"\n3456780000\n3456780000\n", "recover", "--server", origin, "--account", "carol",
 		"--key-store", "tpm2")
-	c.must("345678\n", "status")
+	c.must("3456780000\n", "status")
+
+	// Every way to a new PIN has the same minimum (KS-19).
+	x := w.cli()
+	const short = "123456789\n123456789\n"
+	x.fail("at least 10 characters", short, "pair", "--server", origin, "--account", "alice", "--key-store", "tpm2")
+	x.fail("at least 10 characters", "y\n"+codes[1]+"\n"+short, "recover", "--server", origin, "--account", "carol",
+		"--key-store", "tpm2")
 
 	// The input ends at the first or at the repeated PIN prompt: nothing is created.
-	x := w.cli()
-	for _, in := range []string{"", "456789\n"} {
+	for _, in := range []string{"", "4567890000\n"} {
 		if r := x.run(in, "pair", "--server", origin, "--account", "alice", "--key-store", "tpm2"); r.code == 0 {
 			t.Fatalf("pair without a PIN: %+v", r)
 		}
@@ -325,7 +331,7 @@ func TestKeyStoreTPM(t *testing.T) {
 
 	// A cleared TPM: the device key is lost.
 	w.swtpm.Clear(t)
-	a.fail("the TPM was cleared", "123456\n", "status")
+	a.fail("the TPM was cleared", "1234567890\n", "status")
 }
 
 // TestWarnTPM (07 KS-21): the setup warning names the reason, the reminder at unlock is one line.
@@ -336,8 +342,8 @@ func TestWarnTPM(t *testing.T) {
 		want   string
 		lines  int
 	}{
-		{tpmstore.LimitResettable, true, "tpm2_changeauth -c lockout", 10},
-		{tpmstore.LimitLoose, true, "--setup-parameters", 10},
+		{tpmstore.LimitResettable, true, "tpm2_changeauth -c lockout", 11},
+		{tpmstore.LimitLoose, true, "--setup-parameters", 11},
 		{tpmstore.LimitResettable, false, "reminder", 1},
 		{tpmstore.LimitLoose, false, "reminder", 1},
 	} {

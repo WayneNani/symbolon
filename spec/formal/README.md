@@ -21,7 +21,7 @@ comment above each query. It fails on any "cannot be proved", on any expected re
 marked as expected. Queries marked `=> false` are **sanity checks** (the attack must be found once the mitigation is
 removed), **reachability checks** (`not event(...) is false`: the honest run completes, so the properties are not
 vacuous), **documented limits** or **findings on the current spec text** (F3, with the proposed fix proved next to
-it). ProVerif 2.05; the suite runs in about 13 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 < 1 s, M18 ≈ 3 s, M18b ≈ 1 s, M19 ≈ 2 min, the others about 1 s each). One
+it). ProVerif 2.05; the suite runs in about 13 min (M6, M7 and M8 a few seconds each, M10 under 10 s, M12 under 1 s, M13 ≈ 1 s, M16 < 1 s) (M3b ≈ 6 min, M4 ≈ 2 min, M9 ≈ 2.5 min, M11 ≈ 1 s, M14 ≈ 5 s, M15 ≈ 1 s, M17 ≈ 1 s, M18 ≈ 3 s, M18b ≈ 1 s, M19 ≈ 2 min, M20 ≈ 18 s, the others about 1 s each). One
 ProVerif process at a time. The models follow spec draft 1.
 
 ## Status
@@ -46,10 +46,11 @@ ProVerif process at a time. The models follow spec draft 1.
 | M14 | Transparency log of account logs: witnesses, per-account sequences, owner monitoring, recovery after total loss, own-device gossip (20, AP 4.2) | `m14-transparency.pv` | done, all properties proved (split view detected with one honest witness, also with k = 2 and one colluding witness; the owner detects any entry another client accepted for one of its positions; a recovering device with a fresh co-signature sees the newest own entry; own devices detect a split through gossip; witnesses learn no account id or tag); one colluding witness with k = 1 kept as the stated limit (L1); sanity attacks S1–S5 found as expected |
 | M15 | Broker: OIDC ID token of a CI job for a short-lived credential (22 BR-14…BR-23, AP 4.1) | `m15-broker.pv` | done, all properties proved (only the honest job's valid token for the broker's audience yields a credential, one token one issuance, the credential stays secret); while modelling, the TLS abstraction without record directions let the job's own request come back as its "credential" (a reflection that TLS rules out; the model carries the directions); sanity attacks S1–S7 found as expected |
 | M16 | AI agents: approval per use, release to the agent identity, binding to request, destination and window (23 AG-7…AG-12, AG-16, PX-13, AP 4.6) | `m16-agent-approval.pv` | done, all properties proved (injective approval for exactly agent, handle, host, window and request; only allow-listed destinations; a value reaches the attacker only through an approval to a compromised agent; the human approves only what the agent asked; in a dialog the device releases exactly what the human approved there, also when the server swaps envelopes under one request id; the proxy enforces exactly the allow rules the human wrote, AG-16); sanity attacks S1–S6 found as expected; under 1 s |
-| M17 | Anchoring after a rotation and the release of an account that cannot anchor (03 AN-1, AN-2, AN-4, SR-4; 05 RV-2b; OI-272) | `m17-anchor-release.pv` | done, all properties proved (an object signed with a superseded identity of an account without the right to anchor is used only if that account signed it or an honest owner or admin released it, although the server holds the account's old and new keys and a removed authority of an admin; an admin's object waits for its own anchor, a malicious admin cannot release it); a malicious admin releasing a member's forged objects kept as the stated limit (L1, the same power as removing the member); sanity attacks S1–S3 found as expected; under 1 s |
+| M17 | Anchoring after a rotation and the release of an account that cannot anchor (03 AN-1, AN-2, AN-4, SR-4; 05 RV-2b; OI-272) | `m17-anchor-release.pv` | done, all properties proved (an object signed with a superseded identity of an account without the right to anchor is used only if that account signed it or an honest owner or admin released it, although the server holds the account's old and new keys and a removed authority of an admin; an admin's object waits for its own anchor, a malicious admin cannot release it); a malicious admin releasing a member's forged objects kept as the stated limit (L1, the same power as removing the member); sanity attacks S1–S3 found as expected; computed for an org log and for a vault log whose release names a head (03 §5.1, specified, not implemented); ≈ 1 s |
 | M18 | AI agents: grant to a broker, short-lived token sealed to the agent (23 AG-17…AG-19; 22 BR-39…BR-42) | `m18-agent-broker.pv` | done, all properties proved (the honest broker mints only for a grant a human approved for exactly that agent, request, role and broker, one token per grant; the agent uses only a token the broker the human approved minted for its own request; a token for an honest agent stays secret, although the attacker is the network between agent and broker and registers machines with any bundle); sanity attacks S1–S5 found as expected; ≈ 3 s |
 | M18b | AI agents: SSH certificates of a broker for a key the agent side generated (23 AG-20…AG-22, PX-15…PX-17; 22 BR-42) | `m18b-agent-ssh.pv` | done, all properties proved (the honest broker certifies only the key of a request a human approved, for that agent, request, broker and role, once; a login with a certificate of the honest CA uses a key a human approved for that role; the SSH key of an honest agent stays secret); sanity attack S6 (key from the posted body) found as expected; ≈ 1 s |
 | M19 | Recovery after both signature schemes broke: freeze at the HWM, rekey confirmed by the user or by `bind` and PK-4, `bind` with `at` for a fresh client with codes only, identity number between peers (28 W-S, CM-10, CM-14, CM-15, CM-18; 02 §3.4, PK-4, ID-1; 03 AL-15; OI-283 (7)) | `m19-crypto-recovery.pv` | done, all properties proved (past confidentiality holds; a frozen device accepts and delivers envelopes only for key holders the user confirmed or it checked itself, and trusts a g+1 rotation signed by a confirmed g+1 device; a fresh client with a post-freeze code set trusts exactly the genuine history up to `at` and the genuine AK; peers exchange a g+1 TK only with the genuine current identities); while modelling, `bind` alone was found insufficient for a passkey rekey (it does not cover the bundle; PK-4 on the g+1 bundle is needed, S2; 28 W-S step 3 now says so); codes from before the freeze kept as the stated limit (L1); sanity attacks S1–S6 found as expected; ≈ 2 min |
+| M20 | Vault-log entries that name the last valid head (03 VL-11, AN-1, AN-4; 04 HD-3, HD-4, HD-11, HD-12; OI-308; **the rules are specified, not implemented**) | `m20-head-binding.pv` | done, all properties proved (a verifier that holds a removal or release accepts for earlier log positions only heads its signer had seen, the same as every other verifier, and never a chain without the named head; a barrier of a superseded identity counts only with its signer's anchor); a verifier without the entry (L1) and a malicious admin (L2) kept as the stated limits; sanity attacks S1–S6 found as expected; ≈ 18 s |
 
 ## Common abstractions and why they are adequate
 
@@ -821,6 +822,9 @@ branch in which the removal did not happen — a choice the server can provoke b
   harness. Fork resolution for org and vault logs is M13 within its bounded shape (one fork, one resolution, one
   admin per decision); quorums, several resolutions in a row and the head chains are tested in `core/logs`,
   `core/sync` and the harness.
+- **Races between honest clients** (04 SY-10, 05 RV-9): a statement about interleavings and liveness, not about an
+  attacker. A throw-away model outside the repository computed it (docs/entwurf-kopfbindung.md 9.1); a property test
+  against the real engine and database comes with the implementation (OI-308).
 - **CBOR parsing** and canonicality (A12, strict decoding): assumed injective; tested by fuzzing and the differential
   CBOR test.
 - **Strict Ed25519 verification**, small-order keys (A5), ML-DSA details: implementation tests (Wycheproof).
@@ -906,7 +910,10 @@ being shown `x` (events `ODecide`, `CDecide`).
 Model-specific choices: the roles are fixed by the shapes (A rightless after its object, C and O anchoring); the
 account logs are abstracted to V's knowledge which identity is current and which superseded; the release changes no
 role, so its only effect is that the waiting object becomes usable. The quorum of a release is not modelled: it is
-not a quorum type (AN-4 (iii)), and every released object passed QU-2 when it was appended (M3a).
+not a quorum type (AN-4 (iii)), and every released object passed QU-2 when it was appended (M3a). The model runs the same
+roles on two logs, an org log and a vault log; in the vault log the release carries a head the server chose (03 §5.1,
+specified, not implemented). The results are the same for both: the field changes nothing for the entries of the log.
+Which heads such a release makes usable is M20.
 
 ## M19 — recovery after both signature schemes broke (`m19-crypto-recovery.pv`)
 
@@ -953,3 +960,42 @@ every such signature. The identity and safety numbers are `H` over a label and t
 encoding); the human comparison is a pair of private channels. Not modelled: `resolve-fork` only by a g+1 recovery
 authority (CM-15; fork resolution is M3b/M13), the advisory's own authenticity (16 §10) and vault-log entries other
 than the TK delivery (a forged `grant` or `rotate` there is the peers' case).
+
+## M20 — vault-log entries that name the last valid head (`m20-head-binding.pv`)
+
+OI-308. The rules are **specified, not implemented**; the model was written before the code. Until now no model covered
+the link between the vault log and the head chain: M5 folds write rights into "signed by W", M13 and M17 have no heads.
+Setting: one shared vault with a validated prefix that ends at position 0, then one entry `E` at position 1 that names the
+end `(s, K)` of the head chain (a barrier): a `revoke` of the writer R, or a release (`anchor {release}`) of the former
+writer C. The attacker is the server and holds R's key, the superseded identities C0 and A0 (A0 of the honest admin A),
+and in mode `m_admin` the key of an admin M. The honest writer W signs a head wherever the server says the chain ends,
+also for position 0 after `E` exists (HD-9). A verifies the chain it is served (HD-12) and signs barriers with A0 before
+its rotation and with A1 after it; its client anchors a barrier of A0 only if it made it (AN-2). Shapes: A is shown zero to
+two heads, a verifier zero to three, for position 0 or 1.
+
+| ID | Query | Result |
+|---|---|---|
+| Z1, Z4 | `VTake(m_fix, E, h) ==> ASaw(E, h)`: a verifier that holds `E` accepts a head `h` for a position before `E` only if A had verified `h` before it signed `E`, for a removal and for a release | true |
+| Z2 | `VAt(m_fix, E, n, h) ∧ VAt(m_fix, E, n, h') ==> h = h'`: all verifiers with `E` hold the same heads for position 0 up to `s` | true |
+| Z3 | `VShort(m_fix, E)`: no verifier with `E` accepts a chain that does not contain `K` | true (never) |
+| S1 | sanity (`m_noa`): without rule a, R appends a head for position 0 after `K` | false (attack) |
+| S2 | sanity (`m_nob`): without rule b, another head stands at `s`; breaks Z1, Z2 and Z3 | false (attack) |
+| S3 | sanity (`m_noc`): without rule c, a verifier accepts a chain that ends before `s` | false (attack) |
+| S4 | sanity (`m_null`): `null` also means "the signer knows no heads" and binds nothing | false (attack) |
+| S5 | sanity (`m_nohead`): `E` without `head`, the state of today without a closing head | false (attack) |
+| S6 | sanity (`m_super`): a barrier signed with a superseded identity counts at once, without its signer's anchor | false (attack) |
+| L1 | documented limit: a verifier that is not shown `E` accepts R's heads (G7, HD-9) | false (as expected) |
+| L2 | documented limit (`m_admin`): a malicious admin names a head of its choice | false (as expected) |
+| — | reachability: a head for position 1 after a barrier with `s = 1`; a waiting head of C0 made usable by a release; a barrier of A0 through A1's anchor | `not event(...)` false, as expected |
+
+Not covered, and where it is argued or tested instead:
+
+- **One barrier.** Several barriers, VL-11 (`head.seq` never decreases), VL-12 (entries without `head`), a second admin and
+  forks of the log with `resolve-fork` are outside the model. The throw-away model computed them exhaustively within small
+  bounds (docs/entwurf-kopfbindung.md 9.1); that is a search, not a proof.
+- **Fresh verifiers.** Each verifier judges a whole chain once. The check of a new barrier against an accepted head and
+  keeping the log's mark after a contradiction (HD-11, 07 CS-10) are state across runs and not modelled.
+- **SY-10 and all liveness**: an honest server does not occur; the model says nothing about whether honest clients stop.
+- **Heads are abstract**: item triples, blobs, keys and epochs are left out (M5, M8). The order of AN-1 is reduced to "A1 has
+  anchored" and a release to one named account; that a released head counts only when it is at most `K` is part of Z1.
+- Positions and numbers are constants (0 and 1; 0 to 2), so longer chains rest on the per-head form of the rules.

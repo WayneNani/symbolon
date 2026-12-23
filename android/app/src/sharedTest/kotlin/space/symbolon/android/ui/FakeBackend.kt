@@ -50,6 +50,7 @@ import space.symbolon.android.core.Witness
  */
 class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : VaultBackend {
     override val lockState = MutableStateFlow(LockState.LOCKED)
+    override val locks = MutableStateFlow(0L)
     var unlockError: ErrorCode? = null
     var awaitError: ErrorCode? = null
     val calls = mutableListOf<String>()
@@ -78,7 +79,9 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun lock() {
         calls += "lock"
+        if (lockState.value == LockState.LOCKED) return // the core tells only changes
         lockState.value = LockState.LOCKED
+        locks.value++
     }
 
     override fun startPairing(server: String, handle: String, deviceName: String): String {
@@ -98,7 +101,12 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     private var lastSync = "2026-11-23T10:00:00Z"
 
-    override fun syncStatus() = SyncStatus("ok", lastSync, "", if (confirmed) "confirmed" else "unconfirmed", 0, false)
+    /** What the last sync left open: vaults that failed, and a rotation this device cannot do. */
+    var failedVaults = 0
+    var maintenancePending = false
+
+    override fun syncStatus() = SyncStatus("ok", lastSync, "", if (confirmed) "confirmed" else "unconfirmed",
+        failedVaults, maintenancePending)
     override fun syncNow(): SyncStatus {
         lastSync = "2026-11-23T11:00:00Z"
         return syncStatus()
@@ -547,7 +555,11 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     private fun locked() {
         if (lockState.value == LockState.LOCKED) throw BackendException(ErrorCode.LOCKED)
+        duringCall()
     }
+
+    /** Runs inside every call that needs the unlocked core, after the check: what happens while the call runs. */
+    var duringCall: () -> Unit = {}
 
     companion object {
         /** A vault of an account the user does not know. */

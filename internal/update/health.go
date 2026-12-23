@@ -40,6 +40,20 @@ func loadHealth(stateDir string) health {
 	return h
 }
 
+// record changes the record of the state directory. It reads and writes it under the lock of the directory (UP-19), so
+// that a check does not take back the success another one has just recorded. Without the lock it still writes: a day
+// counted wrongly is better than failures that are never counted.
+func (u *Updater) record(change func(health, time.Time) health) {
+	dir := u.cfg.StateDir
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return // fails the check itself, see save
+	}
+	if release, err := lockDir(dir); err == nil {
+		defer release()
+	}
+	change(loadHealth(dir), u.cfg.Now()).save(dir)
+}
+
 func (h health) save(stateDir string) {
 	b, err := json.Marshal(h)
 	if err == nil {
@@ -50,6 +64,9 @@ func (h health) save(stateDir string) {
 		_ = writeFile(filepath.Join(stateDir, healthFile), append(b, '\n'))
 	}
 }
+
+// succeeded returns the record after a successful check at now, whatever failed before.
+func (health) succeeded(now time.Time) health { return health{Since: now.UTC()} }
 
 // failed returns the record after a failed check at now. Times in the future (the clock was wrong) count as now.
 func (h health) failed(now time.Time) health {

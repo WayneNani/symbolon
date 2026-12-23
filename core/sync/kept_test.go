@@ -210,12 +210,12 @@ func (t *tampered) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]
 	return t.log(id, raw), nil
 }
 
-func (t *tampered) GetHeads(ctx context.Context, vault logs.ID, from uint64) ([][]byte, error) {
+func (t *tampered) GetHeads(ctx context.Context, vault logs.ID, from uint64) (sync.HeadPage, error) {
 	raw, err := t.Transport.GetHeads(ctx, vault, from)
 	if err != nil || t.heads == nil {
 		return raw, err
 	}
-	return t.heads(vault, raw), nil
+	return sync.HeadPage{Records: t.heads(vault, raw.Records)}, nil
 }
 
 // withTamper reopens the device's engine over a tampering transport.

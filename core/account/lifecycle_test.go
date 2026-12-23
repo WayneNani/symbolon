@@ -551,7 +551,19 @@ func TestCompletePersonalRotation(t *testing.T) {
 	ok(t, err)
 	_, err = d.CompletePersonalRotation(v)
 	is(t, err, ErrPersonalVault) // nothing missing any more
-	_, err = d.Rotate(logs.ReasonScheduled, v)
+	// Once more, for a personal vault that was rotated before: its last rotate, by the replaced identity, waits too.
+	out, err = d.Rotate(logs.ReasonScheduled, v)
+	ok(t, err)
+	out.Vault = nil
+	w.store(out)
+	ok(t, d.Sync(w.served()))
+	out, err = d.CompletePersonalRotation(w.personalPending())
+	ok(t, err)
+	w.store(out)
+	if v = w.personal(); v.Epoch() != 2 {
+		t.Fatalf("personal epoch %d", v.Epoch())
+	}
+	_, err = d.OpenKeyring(v, 2, out.Blobs[0].Bytes)
 	ok(t, err)
 }
 

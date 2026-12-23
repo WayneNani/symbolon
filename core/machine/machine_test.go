@@ -417,9 +417,7 @@ func TestPrepareAndAcceptFrom(t *testing.T) {
 	_, err = m.AcceptFrom(w.ctx, tr, "prod", w.vault, nil)
 	want(t, err, machine.ErrUnknownVault)
 	_, err = m.AcceptFrom(w.ctx, tr, "prod", w.vault, envs[:4])
-	if err == nil {
-		t.Fatal("accepted without a valid envelope")
-	}
+	want(t, err, logs.ErrEnvelope)
 	_, err = m.AcceptFrom(w.ctx, hook{Transport: tr, getLog: func(logs.LogID, uint64) ([][]byte, error) {
 		return nil, errDisk
 	}}, "prod", w.vault, envs)

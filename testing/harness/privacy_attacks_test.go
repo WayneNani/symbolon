@@ -170,6 +170,7 @@ func TestRule_SH2b_VaultHistoryPrefix(t *testing.T) {
 		x := n.attach(name, carol.d)
 		_, err := x.e.LoadKeyring(n.ctx, carol.d)
 		noErr(t, err)
+		x.accepts(alice)
 		return x
 	}
 	long := harness.Sel{Clients: []string{"carol-long"}, Op: harness.OpGetLog, Kind: logs.KindAccount, ID: acctOf(bob)}

@@ -21,7 +21,8 @@ func (e *Engine) Handover() []byte {
 // MergeHandover merges a handover received in a pairing or confirmation envelope (07 §5):
 //
 //   - HO-1: per log and head the higher position is fetched and validated; a position the server does not serve is
-//     ErrRollback, the same position with another hash ErrFork. Org-log marks are taken over (org logs are synced
+//     ErrRollback, the same position with another hash ErrFork. A vault that waits is left out (Uncompared), and its
+//     log position becomes the mark. Org-log marks are taken over (org logs are synced
 //     from phase 2 on).
 //   - HO-2: pins are merged by account: verified wins over tofu and tofu over seen, the earlier since is kept, the higher seen position
 //     is kept (equal seq with another hash is ErrFork). Two genesis kids for one account are not resolved: the own pin
@@ -51,8 +52,19 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		marks.Orgs = slices.DeleteFunc(slices.Clone(marks.Orgs), func(o LogHWM) bool {
 			return slices.Contains(conflicts, o.ID) // positions of another org log than the pinned one
 		})
-		if err := e.compare(ctx, w, marks, h.Heads); err != nil {
+		e.uncompared = nil
+		waits, err := e.compare(ctx, w, marks, h.Heads)
+		if err != nil {
 			return err
+		}
+		// The handover comes once: the position of a vault that waits is a floor for its next sync (FR-1); its head
+		// comes again with the other device's gossip (XC-2).
+		for _, m := range marks.Vaults {
+			if slices.Contains(waits, m.ID) {
+				if err := floor(&w.Logs.Vaults, m); err != nil {
+					return err
+				}
+			}
 		}
 		c, err := mergePins(w, h.Peers)
 		if err != nil {

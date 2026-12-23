@@ -25,7 +25,9 @@ can repair. Rules are `CM-`, worst cases `W-`.
 - CM-4 (one place): every primitive is called from `core/crypto` only (depguard, 01 §1). The inventory of §2 is
   kept current with 01 §1; a primitive used anywhere else is a review finding.
 - CM-5 (before 1.0): until 1.0, format v1 is changed in place. Data written before such a change is not read and not
-  migrated; accounts of pre-release builds are created anew. From 1.0 on, every change of algorithm goes through a
+  migrated; accounts of pre-release builds are created anew. `symbolon-admin migrate` stops before any change if the database
+  holds accounts or machines of version 0.1 (bundles without a generation, 01 GN-1), so that they can still be exported
+  with the old programs, and goes on only with an explicit switch. From 1.0 on, every change of algorithm goes through a
   new generation and this document.
 
 ## 2. Inventory
@@ -365,7 +367,9 @@ fully validated sync afterwards.
   transport registers the authorities of re-uploaded `add-authority` entries (05 PR-5); the authorities that a
   re-uploaded entry removes are staged for the server-side revocation before the upload (05 RV-5), because the
   restored server still lets them sign in. Org and vault logs need the append right the restored server grants
-  (admin, its access mirror of that time).
+  (admin, its access mirror of that time). With 04 SY-10 (specified, not implemented, OI-308) the server refuses a
+  vault-log entry that names a head it lost: the re-upload of that log then stops before the first such entry and says
+  so. There is no operator switch to relax this (OI-336); an admin goes on with `resolve-fork` (03 VL-10).
 - RU-4 (the client decides): the re-upload moves no high-water mark, copy or pin. Afterwards the client syncs as
   always (LV, AL, VL, OL, FR-2): a server that took the upload but keeps serving the old state is still a rollback,
   one that serves something else is a fork, and a mark never moves backwards. A malicious server gains nothing from
@@ -382,8 +386,11 @@ fully validated sync afterwards.
   (`sync.ErrRollback`) for that client; a rotation after the backup is re-uploaded but its envelopes are missing
   (other devices cannot adopt it, `logs.ErrEnvelope`); a device paired after the backup can sign in again only once
   a device the backup knew has re-uploaded its `add-authority`; a passkey registered after the backup signs in again
-  only after it is registered anew. Open (OI-283): a re-upload of heads, blobs and envelopes needs a client-side
-  journal of its own writes since the last backup the operator confirmed.
+  only after it is registered anew. A vault whose log ends below the clients' marks can be used again after a
+  `resolve-fork` of an admin that follows the rollback directly (03 VL-10, `abandoned.seq = seq`); only a client that
+  accepted a lost head but no lost log entry stays stopped, because head chains have no resolution (03 FR-10). With
+  barriers (04 HD-11) this is also the way on when the head that an entry names is lost. Open (OI-283): a re-upload of
+  heads, blobs and envelopes needs a client-side journal of its own writes since the last backup the operator confirmed.
 - RU-7 (transparency): the restored tree is a rollback for clients and witnesses (20 TL-3, TL-7); re-uploaded
   account-log entries become new leaves. The user acknowledges the alarm (`symbolon transparency accept`) only after
   the operator's announcement; witnesses start a new state (docs/betrieb.md). From the switch of 20 §9 (C2SP

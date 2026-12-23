@@ -45,6 +45,15 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSnapshotAuthorAtGenesis: an author whose account log ends at its genesis (seq 0) is recorded like any other.
+func TestSnapshotAuthorAtGenesis(t *testing.T) {
+	s, a := NewVaultState(ID{1}), Author{Account: ID{2}, Ref: ref(0, 0xa0)}
+	s.noteAuthor(a)
+	if seq, ok := s.authorSeq[a.Account]; !ok || seq != 0 {
+		t.Fatalf("author at seq 0: %d, recorded %v", seq, ok)
+	}
+}
+
 func TestRestoreVaultStateRejects(t *testing.T) {
 	c := newChain(t)
 	good, _ := c.state.Snapshot()

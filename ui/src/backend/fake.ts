@@ -16,12 +16,13 @@ import type { WaitingVault } from './consent-types';
 import { FakeConsent, sampleWaiting } from './fake-consent';
 import { FakeContacts, sampleContacts } from './fake-contacts';
 import { FakeIdP } from './fake-idp';
-import { HIDDEN_PATHS, changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
+import { changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
 import type { IconSettings } from './icon-types';
 import { sampleData, type FakeData, type FakeItem } from './sample';
 import {
   BackendError,
+  OPAQUE_PATHS,
   type AlertDecision,
   type AppInfo,
   type AttachmentView,
@@ -693,7 +694,7 @@ export class FakeBackend implements VaultBackend {
       if (entry === undefined) {
         throw new BackendError('not-found');
       }
-      if (HIDDEN_PATHS.has(entry.path)) {
+      if (OPAQUE_PATHS.has(entry.path)) {
         throw new BackendError('invalid', 'never revealed');
       }
       return { old: entry.old, new: entry.new };

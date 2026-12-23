@@ -169,6 +169,24 @@ func TestClosingHeadOwed(t *testing.T) {
 	}
 }
 
+// TestClosingHeadNotStored (04 SY-9): the server drops the closing head. The report does not use the user's description
+// of the error, which says that the change is not in effect: the removal is.
+func TestClosingHeadNotStored(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	v := w.ownVault(logs.RoleWrite, 1)
+	w.tr.drops = true
+	_, err := s.RevokeFrom(w.ctx, v, []logs.ID{w.bob})
+	must(t, err)
+	if len(w.notices) != 1 || strings.Contains(w.notices[0], "described") ||
+		!strings.Contains(w.notices[0], sync.ErrNotStored.Error()) {
+		t.Fatalf("notices %v", w.notices)
+	}
+	w.tr.drops = false
+	must(t, s.SettleVault(w.ctx, v))
+	w.closed(w.eng, v)
+}
+
 // TestClosingByAnotherWriter: an account that gave up its own right to write, or never had it, writes no closing head;
 // the next writer's sync does. An entry that takes no right to write away owes none.
 func TestClosingByAnotherWriter(t *testing.T) {
@@ -587,5 +605,31 @@ func TestMergeHandoverConflicts(t *testing.T) {
 	must(t, err)
 	if len(ids) != 1 || ids[0] != other.Account.Account {
 		t.Fatalf("conflicts %v", ids)
+	}
+}
+
+// TestPrepareWriteIdentity: a device without the account's current identity loads it before it writes (05 RV-7), and
+// writes nothing while it holds only the one that another device's rotation replaced.
+func TestPrepareWriteIdentity(t *testing.T) {
+	w := newWorld(t)
+	v := w.ownVault(logs.RoleRead, 1)
+	d, _ := w.restored(w.d.Saved(), nil)
+	s := w.session()
+	s.D, s.Eng = d, w.open(d)
+	if d.Identity() != nil {
+		t.Fatal("setup: the identity is loaded")
+	}
+	must(t, s.PrepareWrite(w.ctx, v))
+	if d.Identity() == nil {
+		t.Fatal("the identity is not loaded")
+	}
+	w.rotates(w.d, w.eng)
+	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: d.Log().Account()}, 0)
+	must(t, err)
+	entries, err := DecodeEntries(raw)
+	must(t, err)
+	must(t, d.Sync(entries)) // the log of the rotation, but not its account key
+	if err := s.PrepareWrite(w.ctx, v); !errors.Is(err, account.ErrAKOutdated) {
+		t.Fatalf("with the replaced identity: %v", err)
 	}
 }

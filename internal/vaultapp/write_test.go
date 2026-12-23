@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/account"
+
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 )
@@ -293,4 +295,57 @@ func TestHistoryAndDiff(t *testing.T) {
 	}
 	_, err = x.b.GetHistory("bad")
 	wantCode(t, err, CodeNotFound)
+}
+
+// TestWriteWithoutIdentity: the app syncs while another device uploads a rotation: it takes the new account key, but the
+// wrap of the new identity is not there yet. It cannot sign then: a write reports it, and the first
+// write after the wrap arrived loads it.
+func TestWriteWithoutIdentity(t *testing.T) {
+	w, x, _ := secretsWorld(t)
+	ph := w.phone
+	pv := ph.personal().String()
+	_, err := ph.eng.SyncVault(w.ctx, ph.personal())
+	must(t, err)
+	out, err := ph.d.Rotate(logs.ReasonScheduled, ph.eng.VaultLog(ph.personal()))
+	must(t, err)
+	must(t, ph.eng.Publish(w.ctx, &account.Output{Account: out.Account, Envelopes: out.Envelopes}))
+	if st, err := x.b.SyncNow(); err == nil && st.Problem == nil {
+		t.Fatalf("the sync does not report the missing identity: %+v", st)
+	}
+	if _, err := x.b.CreateItem(pv, login("Bank", "alice", "s3cret-Passw0rd-long-enough")); err == nil {
+		t.Fatal("written without an identity")
+	}
+	must(t, ph.eng.Publish(w.ctx, &account.Output{Blobs: out.Blobs, Vault: out.Vault}))
+	_, err = ph.eng.LoadKeyring(w.ctx, ph.d)
+	must(t, err)
+	ph.put(ph.personal(), logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "anchor"}) // by the new identity
+	_, err = x.b.CreateItem(pv, login("Bank", "alice", "s3cret-Passw0rd-long-enough"))
+	must(t, err)
+	st, err := x.b.SyncNow()
+	must(t, err)
+	if st.Problem != nil {
+		t.Fatalf("sync after the wraps arrived: %+v", st)
+	}
+}
+
+// TestWriteWithReplacedIdentity: the app knows of another device's rotation, but its sync found no new account key yet.
+// It writes nothing into a shared or secrets vault then, and writes again after the rest of the rotation arrived.
+func TestWriteWithReplacedIdentity(t *testing.T) {
+	w, x, v := secretsWorld(t)
+	ph := w.phone
+	_, err := ph.eng.SyncVault(w.ctx, ph.personal())
+	must(t, err)
+	out, err := ph.d.Rotate(logs.ReasonScheduled, ph.eng.VaultLog(ph.personal()))
+	must(t, err)
+	must(t, ph.eng.Publish(w.ctx, &account.Output{Account: out.Account}))
+	if st, err := x.b.SyncNow(); err == nil && st.Problem == nil {
+		t.Fatalf("the sync does not report the missing key: %+v", st)
+	}
+	n := len(w.srv.Heads(v))
+	if _, err := x.b.CreateItem(v.String(), login("Bank", "alice", "s3cret-Passw0rd-long-enough")); err == nil {
+		t.Fatal("written with the replaced identity")
+	}
+	if len(w.srv.Heads(v)) != n {
+		t.Fatal("a head that no device accepts was uploaded")
+	}
 }

@@ -151,6 +151,12 @@ func TestAgentRegisterAgain(t *testing.T) {
 	if n := strings.Count(a.must("", "item", "list"), "claude-ci"); n != 1 {
 		t.Fatalf("%d agent records", n)
 	}
+	// The history shows that the rights changed, without values (04 HI-6).
+	hasAll(t, "history", a.must("", "item", "history", "claude-ci"), "agent")
+	if out := a.must("", "item", "diff", "claude-ci", "--reveal"); !strings.Contains(out, "agent") ||
+		!strings.Contains(out, "(secret)") || strings.Contains(out, "api.example.org") {
+		t.Fatalf("diff: %s", out)
+	}
 }
 
 func TestAgentUsage(t *testing.T) {

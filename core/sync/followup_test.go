@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -320,4 +321,39 @@ func TestResumeSuperseded(t *testing.T) {
 			t.Fatal("the removed account would be a member again")
 		}
 	})
+}
+
+// TestResumeRemovedRecipient (SH-9): the envelopes of a rotation were not sent, and one of its recipients was removed
+// since. The server refuses that envelope for good; it is dropped, and the others arrive.
+func TestResumeRemovedRecipient(t *testing.T) {
+	f := newFam(t)
+	w, a := f.w, f.a
+	b, c := f.join(t, "bob"), f.join(t, "carol")
+	v := a.sharedVault(t)
+	a.grant(t, v, logs.RoleRead, b, c)
+	b.mustRead(t, v, 1)
+	c.mustRead(t, v, 1)
+	fl := a.withFaults(nil)
+	_, err := a.e.LoadVaultKeys(w.ctx, a.d, v)
+	ok(t, err)
+	_, err = a.e.SyncVault(w.ctx, v)
+	ok(t, err)
+	for _, x := range []struct{ gone, stays *dev }{{b, c}, {c, b}} { // whatever the order of the envelopes is
+		fl.hook = failOn("PutVaultEnvelope")
+		want(t, a.e.RotateVault(w.ctx, a.d, v), errBoom)
+		fl.hook = nil
+		_, err = a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(x.gone)})
+		ok(t, err)
+		_, err = a.e.Resume(w.ctx)
+		ok(t, err)
+		if n := len(a.e.Outbox()); n != 0 {
+			t.Fatalf("%d follow-ups left", n)
+		}
+		_, err = x.stays.e.LoadVaultKeys(w.ctx, x.stays.d, v)
+		ok(t, err)
+		_, epoch := x.stays.e.Position(v)
+		_, err = x.stays.e.Keys().TK(items.ID(v), epoch-1) // the epoch whose envelopes were late
+		ok(t, err)
+		a.grant(t, v, logs.RoleRead, x.gone)
+	}
 }

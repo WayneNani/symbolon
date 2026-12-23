@@ -116,3 +116,36 @@ func TestRotationResumesSharedVault(t *testing.T) {
 		hasAll(t, "usable", x.must("", "item", "get", "--reveal", "--vault", "team", "Router"), "pw-router")
 	}
 }
+
+// TestPairWhileVaultWaits (07 HO-1, XC-2): a device can be added while a shared vault waits for another member's anchor.
+// The comparison with the account's other devices names that vault and leaves it out, on every device, and everything
+// else works. Once carol anchored the vault, it is compared.
+func TestPairWhileVaultWaits(t *testing.T) {
+	t.Parallel()
+	const left = "not compared with your other devices yet"
+	w := newWorld(t)
+	cs := family(t, w, "alice", "carol", "dave")
+	a, c := cs[0], cs[1]
+	a.must("", "vault", "create", "--shared", "team")
+	a.must("pw-router\n", "item", "add", "--vault", "team", "--title", "Router", "--password")
+	a.must("pw-mail\n", "item", "add", "--title", "mail", "--password")
+	a.must("", "share", "team", "--with", "carol", "--role", "admin")
+	c.must("", "status")
+	c.must("", "share", "team", "--with", "dave")
+	w.clock += 2 * 3600
+	a.must("", "status") // its gossip names the vault
+	w.appendFail = logs.KindVault
+	c.fail("injected", "y\n", "devices", "rm", recoveryID(c))
+	w.appendFail = ""
+
+	p := pairWith(w, a, "alice")
+	r := p.run("", "item", "get", "--reveal", "mail")
+	hasAll(t, "the new device", r.out, "pw-mail")
+	hasAll(t, "notice", r.err, left)
+	c.must("", "status")
+	r = p.run("", "item", "get", "--reveal", "--vault", "team", "Router")
+	hasAll(t, "after the anchor", r.out, "pw-router")
+	if strings.Contains(r.err, left) {
+		t.Fatalf("still left out: %s", r.err)
+	}
+}

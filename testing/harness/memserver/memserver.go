@@ -434,19 +434,19 @@ func (c *Session) CreateVault(_ context.Context, v logs.ID) error {
 }
 
 // GetHeads implements sync.Transport.
-func (c *Session) GetHeads(_ context.Context, v logs.ID, from uint64) ([][]byte, error) {
+func (c *Session) GetHeads(_ context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	defer c.lock()()
 	if err := c.member(v, false); err != nil {
-		return nil, err
+		return sync.HeadPage{}, err
 	}
 	vd, ok := c.s.vaults[v]
 	if !ok {
-		return nil, nil
+		return sync.HeadPage{}, nil
 	}
-	var out [][]byte
+	var out sync.HeadPage
 	for _, r := range vd.heads {
 		if r.seq >= from && c.visible(r.w) {
-			out = append(out, bytes.Clone(r.bytes))
+			out.Records = append(out.Records, bytes.Clone(r.bytes))
 		}
 	}
 	return out, nil

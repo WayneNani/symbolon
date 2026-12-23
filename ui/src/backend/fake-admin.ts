@@ -5,24 +5,47 @@ import {
   type BackendErrorCode,
   type OrgAdminView,
   type OrgSummary,
-  type PolicySettings,
+  type PolicySetting,
   type ReleaseResult,
   type WaitingEntryView,
 } from './types';
 
 type AdminMethod = keyof AdminBackend;
 
-const DEFAULT_POLICY: PolicySettings = {
-  shareLinks: 'allow',
-  shareLinkMaxDays: 30,
-  shareLinkMaxViews: 100,
-  minClient: 1,
-  deviceStorage: 'any',
-  sshConfirm: false,
-  breachCheck: true,
-  export: true,
-  adminAccess: false,
+const DEFAULT_POLICY: Readonly<Record<string, string | null>> = {
+  share_links: 'allow',
+  share_link_max_days: '30',
+  share_link_max_views: '100',
+  min_client: '1',
+  device_storage: 'any',
+  ssh_confirm: 'false',
+  breach_check: 'true',
+  export: 'true',
+  admin_access: 'false',
+  icons: 'allow',
+  'idp.issuer': null,
+  'idp.client_id': null,
+  'idp.max_age': null,
+  'idp.group': null,
+  optional: 'icons',
 };
+
+type PolicyValues = Readonly<Record<string, string | null>>;
+
+/** The settings of a policy change from one policy to another, given as differences to the default policy. */
+export function policyChange(from: PolicyValues, to: PolicyValues): PolicySetting[] {
+  const before = { ...DEFAULT_POLICY, ...from };
+  const after = { ...DEFAULT_POLICY, ...to };
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].map((key) => {
+    const old = before[key] ?? null;
+    const now = after[key] ?? null;
+    return { key, known: key in DEFAULT_POLICY, old, new: now, changed: old !== now };
+  });
+}
+
+const policy = (values: PolicyValues): PolicySetting[] => policyChange(values, values);
+
+const TEAM_POLICY: PolicyValues = { share_links: 'password', share_link_max_days: '7', export: 'false', admin_access: 'true' };
 
 /** Sample orgs of the preview: a team at threshold 2 with open proposals, and the family. */
 export function sampleOrgs(now: number): OrgAdminView[] {
@@ -33,15 +56,15 @@ export function sampleOrgs(now: number): OrgAdminView[] {
       policy: {
         threshold: 2,
         admins: 3,
-        settings: { ...DEFAULT_POLICY, shareLinks: 'password', shareLinkMaxDays: 7, export: false, adminAccess: true },
+        settings: policy(TEAM_POLICY),
         supported: true,
         unknownKeys: [],
       },
       members: [
-        { accountId: 'a1', name: 'Ich', role: 'owner', pin: 'me', hardwareDevices: 2, softwareDevices: 1, passkeys: 1, recoveryCodes: 8 },
-        { accountId: 'a2', name: 'Mara', role: 'admin', pin: 'verified', hardwareDevices: 1, softwareDevices: 0, passkeys: 2, recoveryCodes: 8 },
-        { accountId: 'a3', name: 'Jonas', role: 'admin', pin: 'tofu', hardwareDevices: 0, softwareDevices: 1, passkeys: 0, recoveryCodes: 6 },
-        { accountId: 'a4', name: 'Lea', role: 'member', pin: 'seen', hardwareDevices: 1, softwareDevices: 1, passkeys: 0, recoveryCodes: 8 },
+        { accountId: 'a1', name: 'Ich', role: 'owner', pin: 'me', hardwareDevices: 2, softwareDevices: 1, passkeys: 1, recoveryCodes: 8, emergencyAccess: 0 },
+        { accountId: 'a2', name: 'Mara', role: 'admin', pin: 'verified', hardwareDevices: 1, softwareDevices: 0, passkeys: 2, recoveryCodes: 8, emergencyAccess: 1 },
+        { accountId: 'a3', name: 'Jonas', role: 'admin', pin: 'tofu', hardwareDevices: 0, softwareDevices: 1, passkeys: 0, recoveryCodes: 6, emergencyAccess: 0 },
+        { accountId: 'a4', name: 'Lea', role: 'member', pin: 'seen', hardwareDevices: 1, softwareDevices: 1, passkeys: 0, recoveryCodes: 8, emergencyAccess: 0 },
       ],
       invitations: [
         { id: 'i1', state: 'waiting', account: 'Tom' },
@@ -52,7 +75,7 @@ export function sampleOrgs(now: number): OrgAdminView[] {
         {
           id: 'p1',
           status: 'open',
-          change: { kind: 'set-role', member: 'Lea', role: 'admin' },
+          change: { kind: 'set-role', member: 'Lea', accountId: 'a4', oldRole: 'member', role: 'admin' },
           approvers: ['Mara'],
           threshold: 2,
           forged: 0,
@@ -62,7 +85,20 @@ export function sampleOrgs(now: number): OrgAdminView[] {
         {
           id: 'p2',
           status: 'open',
-          change: { kind: 'set-policy', settings: { ...DEFAULT_POLICY, shareLinks: 'forbid' } },
+          change: {
+            kind: 'set-policy',
+            settings: policyChange(TEAM_POLICY, {
+              ...TEAM_POLICY,
+              share_links: 'forbid',
+              admin_access: 'false',
+              icons: 'forbid',
+              'idp.issuer': 'https://idp.example.org/',
+              'idp.client_id': 'symbolon',
+              'idp.max_age': '43200',
+              'idp.group': '""',
+              require_backup: '{"days":7}',
+            }),
+          },
           approvers: ['Ich'],
           threshold: 2,
           forged: 1,
@@ -72,7 +108,7 @@ export function sampleOrgs(now: number): OrgAdminView[] {
         {
           id: 'p3',
           status: 'stale',
-          change: { kind: 'set-threshold', threshold: 3 },
+          change: { kind: 'set-threshold', oldThreshold: 2, threshold: 3 },
           approvers: [],
           threshold: 2,
           forged: 0,
@@ -92,7 +128,7 @@ export function sampleOrgs(now: number): OrgAdminView[] {
         {
           id: 'p5',
           status: 'expired',
-          change: { kind: 'remove-member', member: 'Jonas' },
+          change: { kind: 'remove-member', member: 'Jonas', accountId: 'a3', oldRole: 'admin' },
           approvers: ['Mara'],
           threshold: 2,
           forged: 0,
@@ -102,7 +138,7 @@ export function sampleOrgs(now: number): OrgAdminView[] {
         {
           id: 'p6',
           status: 'open',
-          change: { kind: 'add-member', member: 'Tom', role: 'admin' },
+          change: { kind: 'add-member', member: 'Tom', accountId: 'a5', role: 'admin', key: '5f1c', keyState: 'differs' },
           approvers: [],
           threshold: 2,
           forged: 0,
@@ -114,6 +150,16 @@ export function sampleOrgs(now: number): OrgAdminView[] {
           status: 'open',
           change: { kind: 'other', type: 'set-ca' },
           approvers: [],
+          threshold: 2,
+          forged: 0,
+          expiresAt: inDays(5),
+          approvedByMe: false,
+        },
+        {
+          id: 'p8',
+          status: 'open',
+          change: { kind: 'resolve-fork', seq: 12, hash: 'c0ffee' },
+          approvers: ['Mara'],
           threshold: 2,
           forged: 0,
           expiresAt: inDays(5),
@@ -136,9 +182,9 @@ export function sampleOrgs(now: number): OrgAdminView[] {
     },
     {
       org: { id: 'family', name: 'Familie', myRole: 'owner' },
-      policy: { threshold: 1, admins: 1, settings: DEFAULT_POLICY, supported: false, unknownKeys: ['require_idp'] },
+      policy: { threshold: 1, admins: 1, settings: policy({ require_idp: 'true' }), supported: false, unknownKeys: ['require_idp'] },
       members: [
-        { accountId: 'a1', name: 'Ich', role: 'owner', pin: 'me', hardwareDevices: 1, softwareDevices: 0, passkeys: 1, recoveryCodes: 8 },
+        { accountId: 'a1', name: 'Ich', role: 'owner', pin: 'me', hardwareDevices: 1, softwareDevices: 0, passkeys: 1, recoveryCodes: 8, emergencyAccess: 0 },
       ],
       invitations: [],
       proposals: [],
@@ -185,6 +231,9 @@ export class FakeAdmin implements AdminBackend {
       const p = org.proposals.find((x) => x.id === proposalId);
       if (p?.status !== 'open') {
         throw new BackendError(p === undefined ? 'not-found' : 'invalid');
+      }
+      if (p.change === null || p.change.kind === 'other') {
+        throw new BackendError('not-found'); // not shown in full (QU-4)
       }
       if (!p.approvedByMe) {
         p.approvedByMe = true;

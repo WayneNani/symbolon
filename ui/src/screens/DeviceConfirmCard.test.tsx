@@ -37,6 +37,7 @@ describe('DeviceConfirmCard', () => {
     await user.click(await card().findByRole('button', { name: 'Bestätigung starten' }));
     await user.click(await card().findByRole('button', { name: 'Abbrechen' }));
     expect(await card().findByRole('button', { name: 'Bestätigung starten' })).toBeTruthy();
+    expect(screen.queryByText('Abgebrochen.')).toBeNull(); // the user knows
     account.fail = 'unavailable';
     await user.click(card().getByRole('button', { name: 'Bestätigung starten' }));
     expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
@@ -76,6 +77,15 @@ describe('DeviceConfirmCard', () => {
       }),
     );
     expect(await screen.findByText('„Tablet“ ist bestätigt.')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    // The used code is gone, and there is nothing to check.
+    expect((field as HTMLInputElement).value).toBe('');
+    const check = card().getByRole<HTMLButtonElement>('button', { name: 'Prüfen' });
+    expect(check.disabled).toBe(true);
+    await user.type(field, '  ');
+    expect(check.disabled).toBe(true);
     expect(account.approved).toEqual([FAKE_CONFIRM_REQUEST.deviceId]);
     await expect(account.approveConfirmation(FAKE_CONFIRM_CODE, 'other')).rejects.toThrow();
     await expect(account.approveConfirmation('x', FAKE_CONFIRM_REQUEST.deviceId)).rejects.toThrow();

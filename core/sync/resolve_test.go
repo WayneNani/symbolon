@@ -216,7 +216,18 @@ func TestResolveForkFailures(t *testing.T) {
 	if st := y.e.State(); len(st.Switches) != 0 || st.Logs.Account != before.Logs.Account {
 		t.Fatal("a failed upload changed the state")
 	}
-	y.withFaults(failOn("PutEnvelope"))
+	y.withFaults(failOn("PutEnvelope")) // a wrap: before the entries (05 §6 step 3)
+	want(t, y.e.PublishResolution(w.ctx, r, out), errBoom)
+	if st := y.e.State(); len(st.Switches) != 0 || len(w.srv.Log(out.Account[0].Log)) != int(out.Account[0].Seq) {
+		t.Fatal("the entries were uploaded without the wraps")
+	}
+	fl := y.withFaults(nil)
+	fl.hook = func(op string, _ logs.ID) error {
+		if op == "AppendLog" {
+			fl.hook = failOn("PutEnvelope")
+		}
+		return nil
+	}
 	want(t, y.e.PublishResolution(w.ctx, r, out), errBoom)
 	if st := y.e.State(); len(st.Switches) != 1 {
 		t.Fatal("the switch was not recorded with the entries")

@@ -349,11 +349,10 @@ func (s *VaultState) record(rev *Revision) error {
 	return nil
 }
 
-// noteAuthor raises the recorded account-log position of an author.
+// noteAuthor raises the recorded account-log position of an author. An author at its genesis (seq 0) is recorded too:
+// a snapshot names every author.
 func (s *VaultState) noteAuthor(a Author) {
-	if a.Ref.Seq > s.authorSeq[a.Account] {
-		s.authorSeq[a.Account] = a.Ref.Seq
-	}
+	s.authorSeq[a.Account] = max(s.authorSeq[a.Account], a.Ref.Seq)
 }
 
 // applyChanges enforces HD-5 for the changes of head h: each blob opens (IT-1…IT-6), carries its triple's item and

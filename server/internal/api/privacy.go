@@ -8,7 +8,6 @@ import (
 	"connectrpc.com/connect"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
@@ -118,9 +117,9 @@ func (p privacyServer) DeleteAccount(ctx context.Context, req *connect.Request[s
 	if err != nil {
 		return nil, toConnect(ctx, deletionErr(err))
 	}
-	bundle, err := crypto.ParseBundle(stored)
+	bundle, err := storedBundle(ctx, stored)
 	if err != nil {
-		return nil, toConnect(ctx, err) // stored bundles were validated at registration
+		return nil, err
 	}
 	handle, err := p.st.AccountHandle(ctx, id)
 	if err != nil {

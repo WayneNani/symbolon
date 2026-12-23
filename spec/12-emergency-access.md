@@ -52,6 +52,14 @@ AuthorityRecord (kind "emergency") = { id, kind: "emergency", bundle, name, bind
   `emergency`) and uploads the setup (`CreateEmergencySetup`: authority id, threshold, wait, one share envelope per
   trustee account with its index), then wipes `S` and the shares. `S` is never stored, displayed or sent anywhere
   else.
+  The setup has two steps, the log entry and the upload, and `S` is gone after the first. Before it appends the entry
+  the client therefore keeps the sealed shares and the authority's AK envelopes in its own store (07 CS-2,
+  "emergency-setup"; only what the server receives anyway) and empties that file once the server has stored the setup.
+  While the file names the active authority, the client reports the emergency access as **not ready**, never as set up,
+  and a repeated setup uploads the kept shares with the parameters of the entry. If the server answers that a setup is
+  in force (EA-33), a request that names this authority shows that the upload had arrived; otherwise the client deletes
+  the setup of this authority id and stores it again, and any other setup stays a conflict. Only the device that began
+  the setup knows that it is unfinished.
 - EA-8 (trustee side): a trustee's client accepts a share only from an owner it has pinned (`tofu` or `verified`;
   the UI recommends verifying). It validates the owner's account log from the pinned genesis and requires an
   **active** emergency authority with this id whose record lists the trustee's own `AccountRef` at the position
@@ -201,6 +209,8 @@ server's `created_at` and the request's `time` never shorten it.
   sight. A client reads both kinds, at most 16 pages each, and says when a listing goes on; the share it needs for a
   release or a combination is asked for by its owner. A request without a scope (older clients) gets one list with the
   own ones first. An older server ignores the scope; its one list counts as incomplete when it has 256 entries.
+  A request or share whose check needs an account log that could not be fetched is shown as not checked, neither as
+  invalid nor left out; a combination that fails names the releases it could not check for that reason.
 - EA-33 (one setup, connected trustees): the server keeps one setup per account, like the log (03 AL-13). A new setup
   removes setups whose emergency authority was revoked and is refused (`Aborted`) while another one is in force;
   accounts that had more than one before migration 00038 keep them until they are revoked. A trustee must be an

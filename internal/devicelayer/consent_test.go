@@ -52,7 +52,7 @@ func (o *owner) vault(grant bool) logs.ID {
 func TestConsent(t *testing.T) {
 	w := newWorld(t)
 	e, err := sync.Open(sync.Config{Transport: w.tr, Store: w.estore, StateKey: bytes.Repeat([]byte{0x17}, 32),
-		Account: w.d, Holder: w.d.Authority(), Server: "https://vault.example.org", Now: w.clock, AskOwners: true})
+		Account: w.d, Holder: w.d.Authority(), Server: "https://vault.example.org", Now: w.clock})
 	must(t, err)
 	w.eng = e
 	_, err = e.LoadKeyring(w.ctx, w.d)

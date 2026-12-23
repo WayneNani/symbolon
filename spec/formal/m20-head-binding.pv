@@ -1,0 +1,264 @@
+(* ======================================================================
+   M20  Vault-log entries that name the last valid head
+        (spec: 03 VL-11, AN-1, AN-4; 04 HD-3, HD-4, HD-11, HD-12; open issue OI-308)
+   ======================================================================
+
+   Setting. One shared vault. Its log starts with a validated prefix ending at position 0, then
+   comes one entry E at position 1 that names the end (s, K) of the head chain (a "barrier").
+     A   admin, honest. Its identity A0 is superseded by A1; A0 leaked (a removed authority of A).
+         Before its rotation A signed barriers with A0, afterwards with A1. Its client anchors a
+         barrier of A0 with A1 only if it is one it made itself (AN-2, its high-water mark).
+     R   writer, removed by E = revoke(R); its key is the attacker's from the start.
+     C   former writer; its superseded identity C0 leaked. Its heads wait (HD-3) until
+         E = anchor {release: [C]}.
+     W   writer, honest; signs a head wherever the server tells it the chain ends, also for
+         position 0 after E exists (a writer that has not seen E, HD-9).
+     M   an admin whose key the attacker holds; only in mode m_admin.
+   The server is the network: it orders, withholds and shows different chains to everybody.
+
+   Bounded shapes. The chain A is shown before it signs E has zero, one or two heads, all for
+   position 0. The chain a verifier V is shown has zero to three heads for position 0 or 1. Heads
+   are numbered n0, n1, n2; s = nul (with K = nul) is the empty chain.
+
+   V accepts a chain that chains, is signed by accounts with the right to write at the named
+   position, never goes back in the log (HD-4), and satisfies for (s, K)
+     a  a head for position 0 has a number of at most s,
+     b  the head with number s is K,
+     c  the chain reaches s.
+
+   ASaw(E, h): A verified a chain with the head h and then signed E naming the end of that chain
+   (the event stands before the signature: h existed before E).
+   VTake(md, E, h): V, whose log holds the usable E, accepted a chain with h for position 0.
+   VAt(md, E, n, h): the same, with the number of h, only for numbers up to s.
+   VShort(md, E): V accepted a chain that does not contain K (it ends before s, or another head
+   has the number s).
+   VOld(h): a verifier that was not shown E accepted h (withheld entry, G7).
+
+   Modes: m_fix the rules; m_admin with the malicious admin M; one mode per rule left out:
+   m_noa, m_nob, m_noc; m_null (null also means "the signer knows no heads" and binds nothing);
+   m_nohead (E carries no head, as before entry format version 3); m_super (a barrier of a
+   superseded identity counts at once, without its signer's anchor, AN-1).
+   ====================================================================== *)
+
+free c: channel.
+
+type skey.  type pkey.
+
+fun H(bitstring): bitstring.
+fun spk(skey): pkey.
+fun sign(skey, bitstring): bitstring.
+reduc forall sk: skey, m: bitstring; verify(sign(sk, m), spk(sk), m) = true.
+reduc forall sk: skey, m: bitstring; getmsg(sign(sk, m)) = m.
+
+const l_log, l_head, t_revoke, t_release, t_anchor, nul, absent: bitstring.
+const seq1, seq2: bitstring.
+const n0, n1, n2: bitstring.
+const pos0: bitstring.                       (* position 0: the last entry of the validated prefix *)
+const m_fix, m_admin, m_noa, m_nob, m_noc, m_null, m_nohead, m_super: bitstring.
+free vault, h0log, idR, idC: bitstring.
+
+free skA0: skey [private].  free skA1: skey [private].
+free skW: skey [private].
+free skR: skey.  free skC0: skey.  free skM: skey.     (* the attacker's *)
+
+table genuine(bitstring).                    (* barriers A signed with A0 (below its high-water mark) *)
+
+event ASaw(bitstring, bitstring).
+event VTake(bitstring, bitstring, bitstring).
+event VAt(bitstring, bitstring, bitstring, bitstring).
+event VShort(bitstring, bitstring).
+event VOld(bitstring).
+event VFull(bitstring, bitstring).           (* reachability: s = n1, then a head for position 1 *)
+event VReleased(bitstring, bitstring).       (* reachability: a waiting head of C0, released *)
+event VAnchored(bitstring, bitstring).       (* reachability: through a barrier of A0 and A1's anchor *)
+
+(* Z1, Z4: only heads the admin had seen, for a removal and for a release *)
+(* EXPECT: RESULT event(VTake(m_fix, => true *)
+(* Z2: the same heads up to s for every verifier *)
+(* EXPECT: RESULT event(VAt(m_fix, => true *)
+(* Z3: never a chain without K *)
+(* EXPECT: not event(VShort(m_fix, => true *)
+(* EXPECT: RESULT event(VTake(m_noa, => false *)           (* S1: without a *)
+(* EXPECT: RESULT event(VAt(m_nob, => false *)             (* S2: without b *)
+(* EXPECT: RESULT event(VTake(m_nob, => false *)           (* S2 *)
+(* EXPECT: not event(VShort(m_nob, => false *)             (* S2 *)
+(* EXPECT: not event(VShort(m_noc, => false *)             (* S3: without c *)
+(* EXPECT: RESULT event(VTake(m_null, => false *)          (* S4: null as "unknown" *)
+(* EXPECT: RESULT event(VTake(m_nohead, => false *)        (* S5: a revoke or release without head *)
+(* EXPECT: RESULT event(VTake(m_super, => false *)         (* S6: a superseded identity's barrier counts at once *)
+(* EXPECT: RESULT event(VTake(m_admin, => false *)         (* L2: a malicious admin *)
+(* EXPECT: RESULT event(VOld( => false *)                  (* L1: a verifier without E (G7, HD-9) *)
+(* EXPECT: not event(VFull(m_fix, => false *)              (* reachability *)
+(* EXPECT: not event(VReleased(m_fix, => false *)          (* reachability *)
+(* EXPECT: not event(VAnchored(m_fix, => false *)          (* reachability *)
+query e: bitstring, h: bitstring, h': bitstring, n: bitstring;
+  event(VTake(m_fix, e, h)) ==> event(ASaw(e, h));
+  event(VAt(m_fix, e, n, h)) && event(VAt(m_fix, e, n, h')) ==> h = h';
+  event(VShort(m_fix, e));
+  event(VTake(m_noa, e, h)) ==> event(ASaw(e, h));
+  event(VTake(m_nob, e, h)) ==> event(ASaw(e, h));
+  event(VAt(m_nob, e, n, h)) && event(VAt(m_nob, e, n, h')) ==> h = h';
+  event(VShort(m_nob, e));
+  event(VShort(m_noc, e));
+  event(VTake(m_null, e, h)) ==> event(ASaw(e, h));
+  event(VTake(m_nohead, e, h)) ==> event(ASaw(e, h));
+  event(VTake(m_super, e, h)) ==> event(ASaw(e, h));
+  event(VTake(m_admin, e, h)) ==> event(ASaw(e, h));
+  event(VOld(h)) ==> event(ASaw(e, h));
+  event(VFull(m_fix, e));
+  event(VReleased(m_fix, e));
+  event(VAnchored(m_fix, e)).
+
+(* a head: number, hash of the predecessor (nul for the first), log position, content, author *)
+letfun hd(n: bitstring, p: bitstring, q: bitstring, x: bitstring, k: pkey) = (l_head, vault, n, p, q, x, k).
+letfun entry(sq: bitstring, prev: bitstring, t: bitstring, b: bitstring, k: pkey) = (l_log, vault, sq, prev, t, b, k).
+
+(* who may write at position 0; heads of C0 are listed apart, since they wait for a release *)
+letfun writer0(k: pkey) = k = spk(skW) || k = spk(skR).
+
+(* ---------- honest writer: a head wherever the server says the chain ends ---------- *)
+let W =
+  in(c, (n: bitstring, p: bitstring, q: bitstring));
+  new x: bitstring;
+  let m = hd(n, p, q, x, spk(skW)) in
+  out(c, sign(skW, m)).
+
+(* ---------- honest admin: verifies the served chain (HD-12), then signs a barrier ---------- *)
+let AOut(k: skey, m: bitstring, m': bitstring) =
+  if k = skA0 then insert genuine(m); out(c, (sign(k, m), sign(k, m')))
+  else out(c, (sign(k, m), sign(k, m'))).
+
+let ASign(k: skey, t: bitstring, who: bitstring, s: bitstring, hk: bitstring, a: bitstring, b: bitstring) =
+  let m = entry(seq1, h0log, t, (who, s, hk), spk(k)) in
+  let m' = entry(seq1, h0log, t, (who, absent, absent), spk(k)) in   (* only m_nohead reads it *)
+  if a <> nul then event ASaw(m, a); event ASaw(m', a);
+    if b <> nul then event ASaw(m, b); event ASaw(m', b); AOut(k, m, m')
+    else AOut(k, m, m')
+  else AOut(k, m, m').
+
+let A(k: skey, t: bitstring, who: bitstring) =
+  in(c, (s0: bitstring, s1: bitstring));
+  if s0 = nul then ASign(k, t, who, nul, nul, nul, nul)
+  else
+    let a = getmsg(s0) in
+    let (=l_head, =vault, =n0, =nul, =pos0, xa: bitstring, ka: pkey) = a in
+    if writer0(ka) || ka = spk(skC0) then
+    if verify(s0, ka, a) = true then
+    if s1 = nul then ASign(k, t, who, n0, H(a), a, nul)
+    else
+      let b = getmsg(s1) in
+      let (=l_head, =vault, =n1, pb: bitstring, =pos0, xb: bitstring, kb: pkey) = b in
+      if pb = H(a) then
+      if writer0(kb) || kb = spk(skC0) then
+      if verify(s1, kb, b) = true then
+      ASign(k, t, who, n1, H(b), a, b).
+
+(* after its rotation A anchors a barrier of A0 only if it made it (AN-2) *)
+let AAnchor =
+  in(c, m: bitstring);
+  get genuine(=m) in
+  out(c, sign(skA1, entry(seq2, H(m), t_anchor, nul, spk(skA1)))).
+
+(* ---------- verifier ---------- *)
+letfun leq(a: bitstring, b: bitstring) =
+  if a = n0 then b <> nul
+  else if a = n1 then (b = n1 || b = n2)
+  else b = n2.
+
+(* binds: whether the barrier binds at all in this mode *)
+letfun binds(md: bitstring, s: bitstring) =
+  if md = m_nohead then false
+  else if md = m_null then s <> nul
+  else true.
+
+(* HD-3 at position 0 and 1, and rules a and b, for one head *)
+letfun good(md: bitstring, t: bitstring, s: bitstring, hk: bitstring, q1: bitstring,
+            n: bitstring, q: bitstring, h: bitstring, k: pkey) =
+  if q = pos0 then (
+    if writer0(k) || (t = t_release && k = spk(skC0)) then (
+      if binds(md, s) then (
+        if md <> m_noa && leq(n, s) = false then false
+        else if md <> m_nob && n = s && H(h) <> hk then false
+        else true)
+      else true)
+    else false)
+  else if q = q1 then (
+    if k = spk(skW) then (
+      if binds(md, s) && md <> m_nob && n = s && H(h) <> hk then false else true)
+    else false)
+  else false.
+
+let Take(md: bitstring, e: bitstring, s: bitstring, n: bitstring, q: bitstring, h: bitstring) =
+  if q = pos0 then event VTake(md, e, h); (if leq(n, s) then event VAt(md, e, n, h)) .
+
+let Heads(md: bitstring, e: bitstring, t: bitstring, s: bitstring, hk: bitstring, via: bitstring) =
+  in(c, (s0: bitstring, s1: bitstring, s2: bitstring));
+  let q1 = (seq1, H(e)) in
+  if s0 = nul then (
+    if md = m_noc && s <> nul then event VShort(md, e))   (* every other mode refuses it (c) or takes nothing *)
+  else
+    let a = getmsg(s0) in
+    let (=l_head, =vault, =n0, =nul, qa: bitstring, xa: bitstring, ka: pkey) = a in
+    if verify(s0, ka, a) = true then
+    if good(md, t, s, hk, q1, n0, qa, a, ka) then
+    if s1 = nul then (
+      if leq(s, n0) || s = nul || md = m_noc || binds(md, s) = false then
+      (Take(md, e, s, n0, qa, a) |
+       (if s <> nul && H(a) <> hk then event VShort(md, e))))
+    else
+      let b = getmsg(s1) in
+      let (=l_head, =vault, =n1, pb: bitstring, qb: bitstring, xb: bitstring, kb: pkey) = b in
+      if pb = H(a) then
+      if qa = pos0 || qb = q1 then
+      if verify(s1, kb, b) = true then
+      if good(md, t, s, hk, q1, n1, qb, b, kb) then
+      if s2 = nul then (
+        Take(md, e, s, n0, qa, a) | Take(md, e, s, n1, qb, b) |
+        (if s <> nul && H(a) <> hk && H(b) <> hk then event VShort(md, e)) |
+        (if t = t_release && qb = pos0 && kb = spk(skC0) then event VReleased(md, e)) |
+        (if via = seq2 then event VAnchored(md, e)))
+      else
+        let d = getmsg(s2) in
+        let (=l_head, =vault, =n2, pd: bitstring, qd: bitstring, xd: bitstring, kd: pkey) = d in
+        if pd = H(b) then
+        if qb = pos0 || qd = q1 then
+        if verify(s2, kd, d) = true then
+        if good(md, t, s, hk, q1, n2, qd, d, kd) then
+        (Take(md, e, s, n0, qa, a) | Take(md, e, s, n1, qb, b) | Take(md, e, s, n2, qd, d) |
+         (if s <> nul && H(a) <> hk && H(b) <> hk && H(d) <> hk then event VShort(md, e)) |
+         (if s = n1 && qd = q1 then event VFull(md, e))).
+
+(* the log: E, usable at once when a current identity of an admin signed it, else with A1's anchor (AN-1) *)
+let V(md: bitstring) =
+  in(c, (se: bitstring, sx: bitstring));
+  let e = getmsg(se) in
+  let (=l_log, =vault, =seq1, =h0log, t: bitstring, (who: bitstring, s: bitstring, hk: bitstring), k: pkey) = e in
+  if (t = t_revoke && who = idR) || (t = t_release && who = idC) then
+  if verify(se, k, e) = true then
+  if (md = m_nohead && s = absent) || (md <> m_nohead && (s = n0 || s = n1 || (s = nul && hk = nul))) then
+  if k = spk(skA1) || (md = m_admin && k = spk(skM)) || (md = m_super && k = spk(skA0)) then
+    Heads(md, e, t, s, hk, seq1)
+  else if k = spk(skA0) then
+    let x = getmsg(sx) in
+    let (=l_log, =vault, =seq2, pe: bitstring, =t_anchor, =nul, kx: pkey) = x in
+    if pe = H(e) then
+    if kx = spk(skA1) then
+    if verify(sx, kx, x) = true then
+    Heads(md, e, t, s, hk, seq2).
+
+(* a verifier that was not shown E *)
+let VWithout =
+  in(c, s0: bitstring);
+  let a = getmsg(s0) in
+  let (=l_head, =vault, =n0, =nul, =pos0, xa: bitstring, ka: pkey) = a in
+  if writer0(ka) then
+  if verify(s0, ka, a) = true then
+  event VOld(a).
+
+process
+  out(c, (skA0, spk(skA1), spk(skW))) |
+  (!W) | (!AAnchor) |
+  (!A(skA0, t_revoke, idR)) | (!A(skA0, t_release, idC)) |
+  (!A(skA1, t_revoke, idR)) | (!A(skA1, t_release, idC)) |
+  (!V(m_fix)) | (!V(m_admin)) | (!V(m_noa)) | (!V(m_nob)) | (!V(m_noc)) |
+  (!V(m_null)) | (!V(m_nohead)) | (!V(m_super)) | (!VWithout)

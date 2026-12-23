@@ -314,6 +314,15 @@ func TestReleaseTargets(t *testing.T) {
 	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root, false); !errors.Is(err, tufrepo.ErrRelease) {
 		t.Fatal(err)
 	}
+	// A name that SHA256SUMS may list, but whose target path v1.0.0/<name> no client accepts.
+	fits := strings.Repeat("a", tuf.MaxTargetPath-len("v1.0.0/"))
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits: "1"}, good), root, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits + "a": "1"}, good), root,
+		false); !errors.Is(err, tufrepo.ErrRelease) {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(d, "a")); err != nil {
 		t.Fatal(err)
 	}

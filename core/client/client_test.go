@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/client"
@@ -486,6 +487,47 @@ func TestServerRefusals(t *testing.T) {
 		is(t, tc.code.String(), err, tc.want)
 		if connect.CodeOf(err) != tc.code {
 			t.Fatalf("%v: the Connect error is not kept", tc.code)
+		}
+	}
+}
+
+// TestStorageFull: only the detail StorageQuotaExceeded under ResourceExhausted reads as a full quota (spec/04 IQ-1);
+// it names the vault or the account and stays a refusal older callers know.
+func TestStorageFull(t *testing.T) {
+	f := newFake(t)
+	a := create(t, f, f.client(), "alice")
+	detail := func(m proto.Message) *connect.ErrorDetail {
+		d, err := connect.NewErrorDetail(m)
+		ok(t, err)
+		return d
+	}
+	other := detail(&symbolonv1.ProofTimeRejected{})
+	for _, tc := range []struct {
+		name    string
+		code    connect.Code
+		details []*connect.ErrorDetail
+		want    error
+		text    string // "" when it is no full quota
+	}{
+		{"vault", connect.CodeResourceExhausted, []*connect.ErrorDetail{other, detail(&symbolonv1.StorageQuotaExceeded{})},
+			sync.ErrRateLimited, "this vault"},
+		{"account", connect.CodeResourceExhausted, []*connect.ErrorDetail{detail(&symbolonv1.StorageQuotaExceeded{Account: true})},
+			sync.ErrRateLimited, "this account"},
+		{"rate limit", connect.CodeResourceExhausted, []*connect.ErrorDetail{other}, sync.ErrRateLimited, ""},
+		{"other code", connect.CodePermissionDenied, []*connect.ErrorDetail{detail(&symbolonv1.StorageQuotaExceeded{})},
+			sync.ErrForbidden, ""},
+	} {
+		f.hook("/symbolon.v1.VaultService/CreateVault", func(connect.AnyRequest) (connect.AnyResponse, error) {
+			ce := connect.NewError(tc.code, errors.New("refused"))
+			for _, d := range tc.details {
+				ce.AddDetail(d)
+			}
+			return nil, ce
+		})
+		err := a.s.CreateVault(ctx, logs.NewID())
+		is(t, tc.name, err, tc.want)
+		if errors.Is(err, client.ErrStorageFull) != (tc.text != "") || !strings.Contains(err.Error(), tc.text) {
+			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
 }

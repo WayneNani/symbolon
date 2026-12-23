@@ -98,8 +98,10 @@ func (a *App) keySetup(o *onboarding) KeySetup {
 // platform secret and the authority id, both in memory. deviceOnly is the choice "protect only this device": the keys
 // stay dedicated locks and step 7 is not offered for them. Nothing is written and no key is touched yet.
 func (a *App) BeginKeySetup(ctx context.Context, req AccountRequest, deviceOnly bool) (KeySetup, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	return setUp(a, ctx, func(ctx context.Context) (KeySetup, error) { return a.beginKeySetupLocked(ctx, req, deviceOnly) })
+}
+
+func (a *App) beginKeySetupLocked(ctx context.Context, req AccountRequest, deviceOnly bool) (KeySetup, error) {
 	if a.cfg.SecurityKeys == nil {
 		return KeySetup{}, CodeUnavailable
 	}
@@ -291,8 +293,8 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 		conn, err = a.cfg.Net.SignIn(ctx, rec.Server, rec.Account, rec.Authority, keys)
 		switch {
 		case err == nil:
-		case unreachable(err) || unreachable(cerr):
-			return nil, CodeUnavailable
+		case unreachable(err) || unreachable(cerr) || ctx.Err() != nil:
+			return nil, CodeUnavailable // not reached, or a lock ended the attempt: neither is a refusal
 		default:
 			return nil, errors.Join(CodeSetupRefused, a.markRefused(true))
 		}
@@ -323,7 +325,7 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 	if err := a.files().Save(fileKeyChecks, sealKeyChecks(sk, rec.Authority, checks, marks)); err != nil {
 		return nil, err
 	}
-	s, err := a.newSession(rec, k, sk, d, conn, j.RPID)
+	s, err := a.newSession(rec, k, sk, d, conn, j.RPID, sync.StoredNew)
 	if err != nil {
 		return nil, err
 	}

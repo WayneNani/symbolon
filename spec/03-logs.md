@@ -443,7 +443,8 @@ Role      = "read" | "write" | "admin"
 - VL-7 (`org_ref`): present exactly for org-owned vaults; non-decreasing along the log; equal to a position in the
   client's validated copy of the org log.
 - VL-8 (epochs, G7): new item revisions MUST use the newest epoch (04 IT-6). After `revoke` the admin's client appends
-  `rotate` in the same operation; while a rotation is pending, clients show it.
+  `rotate` in the same operation; while a rotation is pending, clients show it, and an admin's client completes it
+  before it writes anything else (05 RV-7).
 - VL-9 (phase 3, spec/15): `until` and `request` of a grant follow 15 TG-1, TG-2 and AR-7 (an account principal with
   role `read` or `write`, `time < until ≤ time + 365 days`, no `set-role` to `admin` while `until` is set, `request`
   unique in the log). `breakglass` and `end-breakglass` follow 15 BG-1 and BG-2 (org-owned vaults only; the state
@@ -579,7 +580,11 @@ account-log position, so that every verifier evaluates the same identity.
   HD-3, OI-297). Residual: as with a removal, a release accepts objects that a removed authority of the released account forged
   after that account's rotation started; only that account's client holds the position validated before the
   rotation (AN-2) and can tell. The admin decides on what it is shown; until it releases, the log stays stopped
-  (fail closed). Formal model M17 (spec/formal). Rejected alternatives: letting the account append its own anchor without a role (the server mirror
+  (fail closed). A release is not bound to the list: it clears whatever the log and the head chain hold for the named
+  accounts, and a head that arrives after it for an older position is accepted until a closing head stands (04 HD-10),
+  which the releasing client writes right after the release; before it asks, it says that every older change the server
+  holds by then counts as valid (OI-308). Formal model M17 (spec/formal). Rejected alternatives: letting the account
+  append its own anchor without a role (the server mirror
   lets only owners, admins and managers append, SH-1; opening it to every member would let any member stop the log
   with bytes the server cannot check, and a member that removed itself is not served the log at all), and dropping
   the obligation once the signer holds no role (a removed authority of an admin, with the server, could forge entries

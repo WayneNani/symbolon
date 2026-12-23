@@ -172,12 +172,12 @@ func TestEmergencyVeto(t *testing.T) {
 		t.Fatalf("trustee status after veto: %s", out)
 	}
 	a.must("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "90d")
-	sh, err := w.srv.Session(w.handles["bob"]).ListEmergencyShares(context.Background())
-	if err != nil || len(sh) != 1 {
+	sh, err := w.srv.Session(w.handles["bob"]).ListEmergencyShares(context.Background(), logs.ID{})
+	if err != nil || len(sh.Shares) != 1 {
 		t.Fatalf("shares %v %v", sh, err)
 	}
 	// the server lost the setup: revoking still removes the authority
-	if err := w.srv.Session(w.handles["alice"]).DeleteEmergencySetup(context.Background(), sh[0].Authority); err != nil {
+	if err := w.srv.Session(w.handles["alice"]).DeleteEmergencySetup(context.Background(), sh.Shares[0].Authority); err != nil {
 		t.Fatal(err)
 	}
 	a.must("y\n", "emergency", "revoke")
@@ -263,14 +263,67 @@ func TestEmergencyEdges(t *testing.T) {
 	// a veto the server records without the owner's removal (shown, and not warned about)
 	alice := w.handles["alice"]
 	rs, err := w.srv.Session(alice).ListEmergencyRequests(context.Background())
-	if err != nil || len(rs) != 1 {
+	if err != nil || len(rs.Requests) != 1 {
 		t.Fatalf("requests: %v %v", rs, err)
 	}
-	if err := w.srv.Session(alice).VetoEmergencyRequest(context.Background(), rs[0].ID); err != nil {
+	if err := w.srv.Session(alice).VetoEmergencyRequest(context.Background(), rs.Requests[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	r := c.run("", "emergency", "status")
 	if !strings.Contains(r.out, ": vetoed") || strings.Contains(r.err, "approve") {
 		t.Fatalf("vetoed status: %+v", r)
+	}
+}
+
+// TestEmergencyNoticeInvalid (12 EA-22, EA-32): a sync reports requests against the own account that do not verify and
+// an incomplete list instead of skipping them; unverifiable requests for other accounts are only counted, so that
+// they cannot bury the rest; a request for a revoked authority is no news.
+func TestEmergencyNoticeInvalid(t *testing.T) {
+	t.Parallel()
+	w, a, _, c, id := emergencyBase(t)
+	garble := func(l sync.EmergencyRequestList) sync.EmergencyRequestList {
+		for i := range l.Requests {
+			l.Requests[i].Request = []byte{0xff}
+		}
+		return l
+	}
+	w.emergencyTamper = garble
+	hasAll(t, "owner", a.run("", "item", "list").err, "WARNING: request "+id, "INVALID", "YOUR account", "symbolon emergency veto "+id)
+	r := c.run("", "item", "list")
+	hasAll(t, "trustee", r.err, "1 emergency requests for other accounts could not be verified")
+	if strings.Contains(r.err, id) {
+		t.Fatalf("the unverified request is shown in full: %s", r.err)
+	}
+	hasAll(t, "owner's status", a.must("", "emergency", "status"), "INVALID", "it names YOUR account")
+	hasAll(t, "trustee's status", c.must("", "emergency", "status"), "INVALID, not shown as genuine")
+
+	many := func(l sync.EmergencyRequestList) sync.EmergencyRequestList {
+		for range 9 {
+			l.Requests = append(l.Requests, l.Requests[0])
+		}
+		l.OwnTruncated, l.Truncated = true, true
+		return l
+	}
+	w.emergencyTamper = many
+	r = a.run("", "item", "list")
+	hasAll(t, "many", r.err, "2 more emergency requests against YOUR account", "requests against YOUR account may be missing",
+		"for other accounts is incomplete")
+	if n := strings.Count(r.err, "OPEN against YOUR account"); n != 8 {
+		t.Fatalf("%d requests shown", n)
+	}
+	hasAll(t, "many as a trustee", c.run("", "item", "list").err, "2 more emergency requests of your contacts")
+	w.emergencyCut = true
+	hasAll(t, "status", a.must("", "emergency", "status"), "may be missing", "for other accounts is incomplete", "than this version reads")
+	w.emergencyCut, w.emergencyTamper = false, nil
+
+	// The setup stays at the server although the log shows the authority removed (a lost deletion).
+	keep, err := w.srv.Session(w.handles["alice"]).ListEmergencyRequests(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.must("y\n", "emergency", "revoke")
+	w.emergencyTamper = func(sync.EmergencyRequestList) sync.EmergencyRequestList { return keep }
+	if r := a.run("", "item", "list"); r.code != 0 || strings.Contains(r.err, "request "+id) {
+		t.Fatalf("after the revocation: %d %s", r.code, r.err)
 	}
 }

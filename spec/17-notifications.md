@@ -146,6 +146,7 @@ therefore never cause another ping by itself (`TestRule_NT_PingOnlySyncs`).
   resets the failure count; 404 or 410 deletes the subscription; 429 defers the next ping by `Retry-After` (at most
   one hour, default `I`); any other answer, a timeout or a network error counts a failure, and 16 consecutive
   failures delete the subscription. A failed ping is not repeated: the next write queues a new one.
+  The marks of an account the operator disabled (05 SV-5) stay and are not claimed until it is enabled again.
 - NT-16 (bounds): the notifier claims at most as many pending pings as its bounded queue has room for (64), sends
   with a small number of workers (4), each request with a 10 s timeout and a response body read of at most 4 KiB.
   Several server instances may run notifiers: a claim takes rows that no other claim holds (`skip locked`).

@@ -40,6 +40,9 @@ const (
 	// ErrUnavailable: the server could not be reached or answered Unavailable (connection refused, DNS, TLS
 	// handshake timeout, a proxy without upstream). Machines may then use their cache (spec/07 MS-3).
 	ErrUnavailable Error = "client: server unavailable"
+	// ErrStorageFull: the item revisions of the vault, or of this account in all vaults, reached the server's quota
+	// (spec/04 IQ-1). It also matches sync.ErrRateLimited, but waiting does not help.
+	ErrStorageFull Error = "client: storage quota reached"
 	// ErrClock: the server refused a request only because the time of its proof lies outside its window (spec/05
 	// SV-11): this device's clock or the server's is off. Signing in again would not help, so the client does not.
 	// The error is a *ClockError with the difference the server claims.
@@ -126,6 +129,13 @@ func mapErr(err error) error {
 	if idpRefusal(ce) {
 		return fmt.Errorf("%w: %w", sync.ErrIdPLogin, err) // the server's IdP gate (spec/24 IP-14)
 	}
+	if account, full := quotaRefusal(ce); full {
+		scope := "this vault"
+		if account {
+			scope = "this account"
+		}
+		return fmt.Errorf("%w for %s: %w: %w", ErrStorageFull, scope, sync.ErrRateLimited, err)
+	}
 	target, ok := codes[ce.Code()]
 	if !ok {
 		target = ErrServer
@@ -135,6 +145,24 @@ func mapErr(err error) error {
 
 // unauthenticated reports whether a Connect call failed because the session is missing or no longer valid.
 func unauthenticated(err error) bool { return connect.CodeOf(err) == connect.CodeUnauthenticated }
+
+// quotaRefusal reports whether a Connect error carries the detail StorageQuotaExceeded (spec/04 IQ-1), and whether the
+// quota is the account's.
+func quotaRefusal(ce *connect.Error) (account, full bool) {
+	if ce.Code() != connect.CodeResourceExhausted {
+		return false, false
+	}
+	for _, d := range ce.Details() {
+		v, err := d.Value()
+		if err != nil {
+			continue
+		}
+		if q, ok := v.(*symbolonv1.StorageQuotaExceeded); ok {
+			return q.GetAccount(), true
+		}
+	}
+	return false, false
+}
 
 // idpRefusal reports whether a Connect error carries the detail IdPLoginRequired of the server's IdP gate.
 func idpRefusal(ce *connect.Error) bool {

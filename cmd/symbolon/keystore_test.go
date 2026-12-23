@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/internal/keystore/tpmstore"
 	"github.com/WayneNani/symbolon/internal/tpm2/swtpm"
 )
 
@@ -268,6 +270,10 @@ func TestKeyStoreTPM(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.out, "Key storage: software (sealed by the TPM under a PIN") {
 		t.Fatalf("init: %+v", r)
 	}
+	if !strings.Contains(r.err, "no lockout password") || !strings.Contains(r.err, "Choose a long PIN") ||
+		strings.Contains(r.err, "reminder:") {
+		t.Fatalf("init does not warn of the empty lockout authorization: %s", r.err)
+	}
 	h := &home{dir: a.home}
 	f, err := h.loadDevice()
 	noErr(t, err)
@@ -285,6 +291,10 @@ func TestKeyStoreTPM(t *testing.T) {
 	}
 	if r := a.fail("wrong TPM PIN", "000000\n", "status"); !strings.Contains(r.err, "attempts left") {
 		t.Fatalf("%+v", r)
+	}
+	if r := a.run("123456\n", "status"); r.code != 0 || strings.Count(r.err, "reminder: this TPM") != 1 ||
+		strings.Contains(r.err, "WARNING") {
+		t.Fatalf("status: %+v", r)
 	}
 	a.must("123456\n", "health", "hibp", "status")
 
@@ -316,6 +326,27 @@ func TestKeyStoreTPM(t *testing.T) {
 	// A cleared TPM: the device key is lost.
 	w.swtpm.Clear(t)
 	a.fail("the TPM was cleared", "123456\n", "status")
+}
+
+// TestWarnTPM (07 KS-21): the setup warning names the reason, the reminder at unlock is one line.
+func TestWarnTPM(t *testing.T) {
+	for _, c := range []struct {
+		l      tpmstore.Limit
+		create bool
+		want   string
+		lines  int
+	}{
+		{tpmstore.LimitResettable, true, "tpm2_changeauth -c lockout", 10},
+		{tpmstore.LimitLoose, true, "--setup-parameters", 10},
+		{tpmstore.LimitResettable, false, "reminder", 1},
+		{tpmstore.LimitLoose, false, "reminder", 1},
+	} {
+		var b bytes.Buffer
+		warnTPM(&env{stderr: &b}, c.l, c.create)
+		if !strings.Contains(b.String(), c.want) || strings.Count(b.String(), "\n") != c.lines {
+			t.Fatalf("%+v:\n%s", c, b.String())
+		}
+	}
 }
 
 // TestRegisteredStorage: the storage a device restores with is the one its log registered (02 DV-4).

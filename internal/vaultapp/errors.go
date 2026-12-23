@@ -46,7 +46,15 @@ const (
 	// CodeNoPairingWindow: the server refused the new device's pairing request because no device of the account
 	// opened a pairing window (05 PR-11): start "add device" on an existing device first.
 	CodeNoPairingWindow Code = "no-pairing-window"
-	CodeUnknown         Code = "unknown"
+	// CodeStateMissing: the client state of this device is gone (07 CS-23, sync.ErrStateMissing). Nothing was opened or
+	// written; the user restores the file or starts a new state (App.StartNewState).
+	CodeStateMissing Code = "state-missing"
+	// CodeStateChanged: another process changed the client state (07 CS-4a, sync.ErrStateChanged). The app opened it
+	// again; the user repeats what they did.
+	CodeStateChanged Code = "state-changed"
+	// CodeStorageFull: the server stores nothing more for this account (05 QR-2, client.ErrStorageFull).
+	CodeStorageFull Code = "storage-full"
+	CodeUnknown     Code = "unknown"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -89,6 +97,7 @@ var codeMap = []struct {
 	{account.ErrSaved, CodeUnlockFailed},
 	{client.ErrUnavailable, CodeUnavailable},
 	{client.ErrUnauthenticated, CodeUnlockFailed},
+	{client.ErrStorageFull, CodeStorageFull}, // before ErrRateLimited, which it matches
 	{sync.ErrRateLimited, CodeQuota},
 	{sync.ErrNoPairingWindow, CodeNoPairingWindow}, // before ErrForbidden, which it matches
 	{sync.ErrStale, CodeInvalid},
@@ -100,6 +109,8 @@ var codeMap = []struct {
 	{sync.ErrNotFound, CodeNotFound},
 	{sync.ErrRollback, CodeIntegrity},
 	{sync.ErrFork, CodeIntegrity},
+	{crypto.ErrKeyChanged, CodeIntegrity},
+	{sync.ErrNotAccepted, CodeNotFound}, // 05 SH-11: the app lists the vault apart
 	{logs.ErrFork, CodeIntegrity},
 	{logs.ErrRollback, CodeIntegrity},
 	{logs.ErrMalformed, CodeIntegrity},
@@ -125,6 +136,11 @@ var codeMap = []struct {
 	{account.ErrAKOutdated, CodeInvalid},
 	{account.ErrPersonalVault, CodeInvalid},
 	{logs.ErrPendingRotation, CodeInvalid},
+	{sync.ErrStateTooLarge, CodeUnavailable},
+	{sync.ErrStateMissing, CodeStateMissing},
+	{sync.ErrStateChanged, CodeStateChanged},
+	{sync.ErrLocked, CodeUnavailable},          // another process keeps writing the state
+	{sync.ErrRotationPending, CodeUnavailable}, // the cause in the chain comes first where it has a code
 	{devicelayer.ErrProposalChanged, CodeIntegrity},
 	{devicelayer.ErrOffline, CodeUnavailable},
 	{devicelayer.ErrOfflineCopy, CodeIntegrity},

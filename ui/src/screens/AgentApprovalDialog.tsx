@@ -30,25 +30,24 @@ export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
 
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The next poll starts only after the answer to this one: polls must not pile up in the backend, which carries
+    // them out one after the other.
+    const show = (next: AgentApproval[]) => {
+      if (active) {
+        setRequests(next);
+        timer = setTimeout(refresh, AGENT_POLL_MS);
+      }
+    };
     const refresh = () => {
-      agents.getRequests().then(
-        (next) => {
-          if (active) {
-            setRequests(next);
-          }
-        },
-        () => {
-          if (active) {
-            setRequests([]);
-          }
-        },
-      );
+      agents.getRequests().then(show, () => {
+        show([]);
+      });
     };
     refresh();
-    const timer = setInterval(refresh, AGENT_POLL_MS);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [agents]);
 

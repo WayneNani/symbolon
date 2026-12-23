@@ -95,6 +95,8 @@ type fakePortal struct {
 	options   map[string]map[string]dbus.Variant
 	sessions  map[dbus.ObjectPath]bool // open sessions
 	closes    int
+	closed    *stdsync.Cond // closes changed
+	stalled   chan struct{} // Session.Close is answered (and stalled reset) when it is closed
 	keys      []string
 	notifyErr bool
 	badHandle string // "wrong", "path" (as an object path), "none"
@@ -111,6 +113,7 @@ func newFakePortal(t *testing.T, addr string) *fakePortal {
 	f := &fakePortal{t: t, conn: connect(t, addr), code: map[string]uint32{}, devices: 1, available: uint32(7),
 		version: uint32(2), options: map[string]map[string]dbus.Variant{}, sessions: map[dbus.ObjectPath]bool{},
 		silent: map[string]bool{}, fail: map[string]bool{}, events: make(chan string, 64)}
+	f.closed = stdsync.NewCond(&f.mu)
 	reply, err := f.conn.RequestName(busName, dbus.NameFlagDoNotQueue)
 	must(t, err)
 	if reply != dbus.RequestNameReplyPrimaryOwner {
@@ -159,7 +162,14 @@ type session struct {
 func (s session) Close() *dbus.Error {
 	s.f.mu.Lock()
 	defer s.f.mu.Unlock()
+	for s.f.stalled != nil {
+		stalled := s.f.stalled
+		s.f.mu.Unlock()
+		<-stalled
+		s.f.mu.Lock()
+	}
 	s.f.closes++
+	s.f.closed.Broadcast()
 	delete(s.f.sessions, s.path)
 	return nil
 }
@@ -277,6 +287,27 @@ func (f *fakePortal) closeCount() int {
 	return f.closes
 }
 
+// waitCloses waits until the portal has got n calls of Session.Close: Client.Close does not wait for them.
+func (f *fakePortal) waitCloses(t *testing.T, n int) {
+	t.Helper()
+	late := false
+	timer := time.AfterFunc(10*time.Second, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		late = true
+		f.closed.Broadcast()
+	})
+	defer timer.Stop()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for f.closes < n && !late {
+		f.closed.Wait()
+	}
+	if f.closes != n {
+		t.Fatalf("closes %d, want %d", f.closes, n)
+	}
+}
+
 func (f *fakePortal) openSessions() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -342,8 +373,9 @@ func TestOpenAndType(t *testing.T) {
 	}
 	c.Close()
 	c.Close()
-	if f.closeCount() != 1 || f.openSessions() != 0 {
-		t.Fatalf("closes %d", f.closeCount())
+	f.waitCloses(t, 1)
+	if f.openSessions() != 0 {
+		t.Fatal("session left open")
 	}
 	if err := c.Key(ctx(t), 'a', true); !errors.Is(err, autotype.ErrClosed) {
 		t.Fatalf("Key after Close: %v", err)
@@ -522,6 +554,25 @@ func TestCloseDuringOpen(t *testing.T) {
 	}
 }
 
+// TestCloseDoesNotWait (07 KS-5a): Close, which the lock calls, returns while the portal does not answer, both for an
+// open session and while Open closes one that came too late.
+func TestCloseDoesNotWait(t *testing.T) {
+	f, c, _ := setup(t)
+	must(t, c.Open(ctx(t)))
+	stalled := make(chan struct{})
+	f.set(func() { f.stalled = stalled })
+	c.Close()
+	if n := f.closeCount(); n != 0 {
+		t.Fatalf("Close waited for the portal (%d)", n)
+	}
+	if err := c.Key(ctx(t), 'a', true); !errors.Is(err, autotype.ErrClosed) {
+		t.Fatal(err)
+	}
+	f.set(func() { f.stalled = nil })
+	close(stalled)
+	f.waitCloses(t, 1)
+}
+
 func TestClosedByPortal(t *testing.T) {
 	f, c, addr := setup(t)
 	dropped := make(chan struct{}, 1)
@@ -559,10 +610,7 @@ func TestNotifyError(t *testing.T) {
 	if err := c.Key(ctx(t), 'a', true); err == nil {
 		t.Fatal("no error")
 	}
-	// The session is ended after an error of the portal.
-	if f.closeCount() != 1 {
-		t.Fatalf("closes %d", f.closeCount())
-	}
+	f.waitCloses(t, 1) // the session is ended after an error of the portal
 	if err := c.Key(ctx(t), 'a', true); !errors.Is(err, autotype.ErrClosed) {
 		t.Fatal(err)
 	}

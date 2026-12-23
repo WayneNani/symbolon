@@ -13,8 +13,8 @@ import (
 const (
 	// CopyTail is the number of last entries kept per log.
 	CopyTail = 64
-	// MaxLogCopies bounds the encoded entries of all copies together; beyond it every copy keeps the same, largest
-	// number of last entries that fits.
+	// MaxLogCopies bounds the encoded entries of all copies together; beyond it the largest copies lose their oldest
+	// entries first (fitCopies).
 	MaxLogCopies = 4 << 20
 )
 
@@ -42,30 +42,36 @@ func setCopy(w *ClientState, id logs.LogID, entries []*logs.Entry) {
 	w.Copies = fitCopies(w.Copies)
 }
 
-// fitCopies shortens every copy to the same, largest number of last entries whose total stays within logCopyLimit;
-// copies that end up empty are removed.
+// fitCopies removes the oldest entry of the largest copy until all copies together stay within logCopyLimit; copies that
+// end up empty are removed. A log with large entries thus shortens its own copy, not those of the other logs.
 func fitCopies(cs []LogCopy) []LogCopy {
-	n := CopyTail
-	for copiesSize(cs, n) > logCopyLimit {
-		n--
+	sizes := make([]int, len(cs))
+	for i, c := range cs {
+		sizes[i] = copySizeOf(c)
 	}
-	out := cs[:0]
-	for _, c := range cs {
-		c.Entries = c.Entries[max(len(c.Entries), n)-n:]
-		if len(c.Entries) > 0 {
-			out = append(out, c)
-		}
+	for total := copiesSize(cs); total > logCopyLimit; {
+		i := slices.Index(sizes, slices.Max(sizes))
+		n := len(cs[i].Entries[0])
+		cs[i].Entries = cs[i].Entries[1:]
+		sizes[i] -= n
+		total -= n
 	}
-	return out
+	return slices.DeleteFunc(cs, func(c LogCopy) bool { return len(c.Entries) == 0 })
 }
 
-// copiesSize returns the size of the last n entries of every copy together.
-func copiesSize(cs []LogCopy, n int) int {
+// copiesSize returns the size of the entries of all copies together.
+func copiesSize(cs []LogCopy) int {
 	size := 0
 	for _, c := range cs {
-		for _, b := range c.Entries[max(len(c.Entries), n)-n:] {
-			size += len(b)
-		}
+		size += copySizeOf(c)
+	}
+	return size
+}
+
+func copySizeOf(c LogCopy) int {
+	size := 0
+	for _, b := range c.Entries {
+		size += len(b)
 	}
 	return size
 }
@@ -120,7 +126,7 @@ func checkCopies(s *ClientState) error {
 	if !ascending(s.Copies, copyKey) {
 		return ErrState
 	}
-	if copiesSize(s.Copies, CopyTail) > logCopyLimit {
+	if copiesSize(s.Copies) > logCopyLimit {
 		return ErrState
 	}
 	for _, c := range s.Copies {

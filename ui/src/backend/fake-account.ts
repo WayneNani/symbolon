@@ -95,6 +95,8 @@ export interface FakeAccountHost {
   joined(confirmed: boolean): void;
   /** This device was confirmed. */
   confirmed(): void;
+  /** Gives up the missing client state; false when it is there. */
+  newState(): boolean;
   /** The account was deleted: the installation holds no device any more and is locked. */
   deleted(): void;
   recovery: { remaining: number; total: number };
@@ -131,6 +133,8 @@ export class FakeAccount implements AccountBackend {
   private confirming = false;
   /** Test hook: what keeps the account from being deleted (AD-4). */
   blockers: DeletionBlocker[] = [];
+  /** Test hook: the device is too new to delete the account before this time (AD-1). */
+  allowedFrom: string | null = null;
   /** Test hook: the local data cannot be removed after the deletion. */
   localLeft = false;
 
@@ -178,11 +182,15 @@ export class FakeAccount implements AccountBackend {
         throw new BackendError('invalid');
       }
       if (this.blockers.length > 0) {
-        resolve({ deleted: false, blockers: [...this.blockers], localRemoved: false });
+        resolve({ deleted: false, blockers: [...this.blockers], allowedFrom: null, localRemoved: false });
+        return;
+      }
+      if (this.allowedFrom !== null) {
+        resolve({ deleted: false, blockers: [], allowedFrom: this.allowedFrom, localRemoved: false });
         return;
       }
       this.host.deleted();
-      resolve({ deleted: true, blockers: [], localRemoved: !this.localLeft });
+      resolve({ deleted: true, blockers: [], allowedFrom: null, localRemoved: !this.localLeft });
     });
   }
 
@@ -576,6 +584,16 @@ export class FakeAccount implements AccountBackend {
     this.recovery.remaining = Math.max(this.recovery.remaining - 1, 0);
     this.host.confirmed();
     w.resolve();
+  }
+
+  startNewState(): Promise<void> {
+    return new Promise((resolve) => {
+      this.failed();
+      if (!this.locked() || !this.host.newState()) {
+        throw new BackendError('invalid');
+      }
+      resolve();
+    });
   }
 
   startConfirmation(): Promise<{ code: string }> {

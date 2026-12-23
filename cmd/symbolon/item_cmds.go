@@ -152,7 +152,11 @@ func (f *itemFlags) apply(e *env, p *items.Plain) error {
 		return err
 	}
 	if f.notes {
-		b, err := io.ReadAll(io.LimitReader(e.reader(), items.MaxPadded))
+		var b []byte
+		err := e.unlocked(func() (err error) {
+			b, err = io.ReadAll(io.LimitReader(e.reader(), items.MaxPadded))
+			return err
+		})
 		if err != nil {
 			return err
 		}

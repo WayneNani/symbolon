@@ -182,7 +182,7 @@ func TestPushTriggers(t *testing.T) {
 	w.exec(`insert into app.access_requests (vault_id, id, requester_id, payload, expires_at)
 	        values ($1, gen_random_uuid(), $2, 'r', now() + interval '1 day')`, v, carol.id)
 	w.wantPending("access request: the vault's admins", aPhone, aLaptop)
-	is(t, "blob", w.st.PutItemBlob(w.ctx, phone, v, store.ItemBlob{ItemRef: store.ItemRef{Item: rid()}, Blob: []byte("b")}), nil)
+	is(t, "blob", w.st.PutItemBlob(w.ctx, phone, v, store.ItemBlob{ItemRef: store.ItemRef{Item: rid()}, Blob: []byte("b")}, itemQuota), nil)
 	w.wantPending("item blob (NT-2)")
 
 	// Envelopes: the recipient account.
@@ -220,6 +220,7 @@ func TestPushTriggers(t *testing.T) {
 	// requester.
 	ea, _ := w.emergencyAuthority(alice)
 	w.wantPending("emergency authority")
+	w.knows(alice, bob, carol)
 	is(t, "setup", w.st.CreateEmergencySetup(w.ctx, phone, setup(ea, bob, carol)), nil)
 	w.wantPending("shares", bPhone, cPhone)
 	req := rid()
@@ -238,7 +239,7 @@ func TestPushTriggers(t *testing.T) {
 	if w.count("select count(*) from app.push_subscriptions where id = $1", aLaptop) != 0 {
 		t.Error("subscription of a removed device kept")
 	}
-	is(t, "erase", w.st.DeleteAccount(w.ctx, carol.full), nil)
+	is(t, "erase", w.st.DeleteAccount(w.ctx, carol.full, carol.authority), nil)
 	if w.count("select count(*) from app.push_subscriptions where account_id = $1", carol.id) != 0 {
 		t.Error("subscription of an erased account kept")
 	}

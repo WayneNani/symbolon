@@ -14,7 +14,8 @@ import { KeyCeremony } from "./KeyCeremony";
  * Shown while locked. Unlocking happens in the backend with the platform method or an enrolled security key; the UI
  * never sees a key. A device whose key store copy is gone (spec/07 KS-11, KS-14) offers only its security keys. A
  * device set up with keys whose account is not at the server yet says so (spec/05 §1.1 step 6): the key unlock
- * completes it; after a refusal the setup can be discarded (CancelSetup), and the setup shows again.
+ * completes it; after a refusal the setup can be discarded (CancelSetup), and the setup shows again. A device whose
+ * client state is gone (07 CS-23) says so and starts a new one only after a question.
  */
 export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const { t } = useI18n();
@@ -24,6 +25,8 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
   const [refusedNow, setRefusedNow] = useState(false);
+  const [stateMissing, setStateMissing] = useState(false);
+  const [newState, setNewState] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const restart = useRestart();
   const load = useCallback(
@@ -52,8 +55,32 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           if (errorCode(error) === "setup-refused") {
             setRefusedNow(true);
           }
+          if (errorCode(error) === "state-missing") {
+            setStateMissing(true);
+          }
           throw error;
         });
+  /** The user gives up the missing client state (07 CS-23); the unlock then takes over what the server serves. */
+  const startAnew = (setup: NonNullable<typeof account>) => {
+    setConfirm({
+      title: t("lock.newState.title"),
+      body: t("lock.newState.body"),
+      confirm: t("lock.newState.confirm"),
+      onConfirm: () => {
+        setConfirm(null);
+        setup.startNewState().then(
+          () => {
+            setStateMissing(false);
+            setFailure(null);
+            setNewState(true);
+          },
+          (error: unknown) => {
+            setFailure(errorCode(error));
+          },
+        );
+      },
+    });
+  };
   const discard = (setup: NonNullable<typeof account>) => {
     setConfirm({
       title: t("lock.setup.discard.title"),
@@ -74,6 +101,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
     backend.unlock().then(onUnlocked, (error: unknown) => {
       setBusy(false);
       setFailure(errorCode(error));
+      setStateMissing(errorCode(error) === "state-missing");
     });
   };
 
@@ -126,6 +154,22 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
             autoFocus={keysOnly}
             primary={keysOnly}
           />
+        )}
+        {newState && (
+          <p role="status" className="m-0 text-sm text-warn">
+            {t("lock.newState.ready")}
+          </p>
+        )}
+        {stateMissing && account !== undefined && (
+          <Button
+            variant="danger"
+            className="w-full"
+            onClick={() => {
+              startAnew(account);
+            }}
+          >
+            {t("lock.newState")}
+          </Button>
         )}
         {refused && account !== undefined && (
           <Button

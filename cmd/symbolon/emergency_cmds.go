@@ -182,16 +182,22 @@ func (x *device) emergencyStatus(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, s := range shares {
+	for _, s := range shares.Shares {
 		fmt.Fprintf(out, "You are a trustee of %s (%d needed, waiting period %d days).\n", x.accountName(s.Owner),
 			s.Threshold, s.Wait/day)
+	}
+	if shares.Truncated {
+		fmt.Fprintln(out, "The server lists more accounts you are a trustee of than this version reads.")
 	}
 	views, err := x.eng.EmergencyRequests(ctx, x.conn)
 	if err != nil {
 		return err
 	}
-	for _, v := range views {
+	for _, v := range views.Requests {
 		fmt.Fprintln(out, x.describeRequest(v))
+	}
+	for _, line := range describeCut(views) {
+		fmt.Fprintln(out, line)
 	}
 	return x.save()
 }
@@ -201,6 +207,9 @@ func (x *device) describeRequest(v sync.EmergencyRequestView) string {
 	r := v.Server
 	head := fmt.Sprintf("request %s by %s for %s", shortID(r.ID), x.accountName(r.Requester), x.accountName(r.Owner))
 	switch {
+	case v.Err != nil && v.Own:
+		return head + ": INVALID, could not be verified (" + v.Err.Error() + "); it names YOUR account, veto it with " +
+			"'symbolon emergency veto " + shortID(r.ID) + "' if you are in doubt"
 	case v.Err != nil:
 		return head + ": INVALID, not shown as genuine (" + v.Err.Error() + ")"
 	case r.Vetoed:
@@ -225,7 +234,7 @@ func (x *device) findView(ctx context.Context, prefix string) (sync.EmergencyReq
 		return sync.EmergencyRequestView{}, err
 	}
 	var found []sync.EmergencyRequestView
-	for _, v := range views {
+	for _, v := range views.Requests {
 		if strings.HasPrefix(v.Server.ID.String(), strings.ToLower(prefix)) {
 			found = append(found, v)
 		}
@@ -414,8 +423,9 @@ func emergencyCombine(ctx context.Context, e *env, args []string) error {
 	return nil
 }
 
-// emergencyNotice warns on every sync about requests against the own account and shows requests other trustees
-// made (12 EA-20, EA-22). It never fails the command: the server may also suppress the list.
+// emergencyNotice warns on every sync about requests against the own account, also those that do not verify, shows
+// requests other trustees made and says when the list is incomplete (12 EA-20, EA-22, EA-32). It never fails the
+// command: the server may also suppress the list.
 func (x *device) emergencyNotice(ctx context.Context) {
 	x.activationNotice()
 	views, err := x.eng.EmergencyRequests(ctx, x.conn)
@@ -423,22 +433,64 @@ func (x *device) emergencyNotice(ctx context.Context) {
 		fmtNotice(x.e, "emergency requests could not be checked: "+err.Error())
 		return
 	}
-	for _, v := range views {
+	var own, others []string
+	unverified := 0
+	for _, v := range views.Requests {
 		if v.Server.Vetoed {
 			continue
 		}
-		if v.Err != nil {
+		if errors.Is(v.Err, emergency.ErrVetoed) {
+			continue // the log shows the authority removed: nobody can use the request any more
+		}
+		if v.Own {
+			own = append(own, "WARNING: "+x.describeRequest(v))
 			continue
 		}
 		if v.Mine {
 			continue
 		}
-		if v.Own {
-			fmtNotice(x.e, "WARNING: "+x.describeRequest(v))
+		if v.Err != nil {
+			unverified++ // counted only: anyone connected can name this account as a trustee and file requests
 			continue
 		}
-		fmtNotice(x.e, x.describeRequest(v))
+		others = append(others, x.describeRequest(v))
 	}
+	x.requestNotices(own, "WARNING: %d more emergency requests against YOUR account")
+	x.requestNotices(others, "%d more emergency requests of your contacts")
+	if unverified > 0 {
+		fmtNotice(x.e, fmt.Sprintf("%d emergency requests for other accounts could not be verified (the owner is no "+
+			"contact of yours, or the request is not genuine); 'symbolon emergency status' lists them", unverified))
+	}
+	for _, line := range describeCut(views) {
+		fmtNotice(x.e, line)
+	}
+}
+
+// maxRequestNotices is how many requests of one kind a sync shows in full.
+const maxRequestNotices = 8
+
+// requestNotices shows the first lines and the number of the rest.
+func (x *device) requestNotices(lines []string, rest string) {
+	for _, l := range lines[:min(len(lines), maxRequestNotices)] {
+		fmtNotice(x.e, l)
+	}
+	if n := len(lines) - maxRequestNotices; n > 0 {
+		fmtNotice(x.e, fmt.Sprintf(rest+"; 'symbolon emergency status' lists them", n))
+	}
+}
+
+// describeCut says which part of the listing is incomplete (12 EA-32).
+func describeCut(v sync.EmergencyRequestViews) []string {
+	var out []string
+	if v.OwnTruncated {
+		out = append(out, "WARNING: the server lists more emergency requests than this version reads; requests against "+
+			"YOUR account may be missing here. If in doubt, run 'symbolon emergency revoke' and ask the operator of the server.")
+	}
+	if v.Truncated {
+		out = append(out, "The list of emergency requests for other accounts is incomplete: the server has more than this "+
+			"version reads.")
+	}
+	return out
 }
 
 // ignoreNotFound drops sync.ErrNotFound (a setup the server no longer has).

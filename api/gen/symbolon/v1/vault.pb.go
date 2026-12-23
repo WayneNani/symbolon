@@ -708,6 +708,53 @@ func (*PutItemBlobResponse) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{12}
 }
 
+// StorageQuotaExceeded is the error detail of an item revision refused with ResourceExhausted because the quota of the
+// vault, or (account) of the writing account over all vaults, is full (spec/04 IQ-1). Without it the code means a rate
+// limit.
+type StorageQuotaExceeded struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Account       bool                   `protobuf:"varint,1,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StorageQuotaExceeded) Reset() {
+	*x = StorageQuotaExceeded{}
+	mi := &file_symbolon_v1_vault_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StorageQuotaExceeded) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StorageQuotaExceeded) ProtoMessage() {}
+
+func (x *StorageQuotaExceeded) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_vault_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StorageQuotaExceeded.ProtoReflect.Descriptor instead.
+func (*StorageQuotaExceeded) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *StorageQuotaExceeded) GetAccount() bool {
+	if x != nil {
+		return x.Account
+	}
+	return false
+}
+
 type ItemRef struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	ItemId []byte                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
@@ -720,7 +767,7 @@ type ItemRef struct {
 
 func (x *ItemRef) Reset() {
 	*x = ItemRef{}
-	mi := &file_symbolon_v1_vault_proto_msgTypes[13]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -732,7 +779,7 @@ func (x *ItemRef) String() string {
 func (*ItemRef) ProtoMessage() {}
 
 func (x *ItemRef) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_vault_proto_msgTypes[13]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -745,7 +792,7 @@ func (x *ItemRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ItemRef.ProtoReflect.Descriptor instead.
 func (*ItemRef) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{13}
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ItemRef) GetItemId() []byte {
@@ -780,7 +827,7 @@ type GetItemBlobsRequest struct {
 
 func (x *GetItemBlobsRequest) Reset() {
 	*x = GetItemBlobsRequest{}
-	mi := &file_symbolon_v1_vault_proto_msgTypes[14]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -792,7 +839,7 @@ func (x *GetItemBlobsRequest) String() string {
 func (*GetItemBlobsRequest) ProtoMessage() {}
 
 func (x *GetItemBlobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_vault_proto_msgTypes[14]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -805,7 +852,7 @@ func (x *GetItemBlobsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetItemBlobsRequest.ProtoReflect.Descriptor instead.
 func (*GetItemBlobsRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{14}
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetItemBlobsRequest) GetVaultId() []byte {
@@ -833,7 +880,7 @@ type ItemBlob struct {
 
 func (x *ItemBlob) Reset() {
 	*x = ItemBlob{}
-	mi := &file_symbolon_v1_vault_proto_msgTypes[15]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -845,7 +892,7 @@ func (x *ItemBlob) String() string {
 func (*ItemBlob) ProtoMessage() {}
 
 func (x *ItemBlob) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_vault_proto_msgTypes[15]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -858,7 +905,7 @@ func (x *ItemBlob) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ItemBlob.ProtoReflect.Descriptor instead.
 func (*ItemBlob) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{15}
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ItemBlob) GetItemId() []byte {
@@ -891,7 +938,7 @@ type GetItemBlobsResponse struct {
 
 func (x *GetItemBlobsResponse) Reset() {
 	*x = GetItemBlobsResponse{}
-	mi := &file_symbolon_v1_vault_proto_msgTypes[16]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -903,7 +950,7 @@ func (x *GetItemBlobsResponse) String() string {
 func (*GetItemBlobsResponse) ProtoMessage() {}
 
 func (x *GetItemBlobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_vault_proto_msgTypes[16]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -916,7 +963,7 @@ func (x *GetItemBlobsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetItemBlobsResponse.ProtoReflect.Descriptor instead.
 func (*GetItemBlobsResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{16}
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetItemBlobsResponse) GetBlobs() []*ItemBlob {
@@ -937,7 +984,7 @@ type PurgeItemRequest struct {
 
 func (x *PurgeItemRequest) Reset() {
 	*x = PurgeItemRequest{}
-	mi := &file_symbolon_v1_vault_proto_msgTypes[17]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -949,7 +996,7 @@ func (x *PurgeItemRequest) String() string {
 func (*PurgeItemRequest) ProtoMessage() {}
 
 func (x *PurgeItemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_vault_proto_msgTypes[17]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -962,7 +1009,7 @@ func (x *PurgeItemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeItemRequest.ProtoReflect.Descriptor instead.
 func (*PurgeItemRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{17}
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *PurgeItemRequest) GetVaultId() []byte {
@@ -994,7 +1041,7 @@ type PurgeItemResponse struct {
 
 func (x *PurgeItemResponse) Reset() {
 	*x = PurgeItemResponse{}
-	mi := &file_symbolon_v1_vault_proto_msgTypes[18]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1006,7 +1053,7 @@ func (x *PurgeItemResponse) String() string {
 func (*PurgeItemResponse) ProtoMessage() {}
 
 func (x *PurgeItemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_vault_proto_msgTypes[18]
+	mi := &file_symbolon_v1_vault_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1019,7 +1066,7 @@ func (x *PurgeItemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PurgeItemResponse.ProtoReflect.Descriptor instead.
 func (*PurgeItemResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{18}
+	return file_symbolon_v1_vault_proto_rawDescGZIP(), []int{19}
 }
 
 var File_symbolon_v1_vault_proto protoreflect.FileDescriptor
@@ -1073,7 +1120,9 @@ const file_symbolon_v1_vault_proto_rawDesc = "" +
 	"\x03rev\x18\x03 \x01(\x04B\x0f\xbaH\f2\n" +
 	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fR\x03rev\x12\x1f\n" +
 	"\x04blob\x18\x04 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80DR\x04blob\"\x15\n" +
-	"\x13PutItemBlobResponse\"t\n" +
+	"\x13PutItemBlobResponse\"0\n" +
+	"\x14StorageQuotaExceeded\x12\x18\n" +
+	"\aaccount\x18\x01 \x01(\bR\aaccount\"t\n" +
 	"\aItemRef\x12 \n" +
 	"\aitem_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\x06itemId\x12!\n" +
 	"\x03rev\x18\x02 \x01(\x04B\x0f\xbaH\f2\n" +
@@ -1119,7 +1168,7 @@ func file_symbolon_v1_vault_proto_rawDescGZIP() []byte {
 	return file_symbolon_v1_vault_proto_rawDescData
 }
 
-var file_symbolon_v1_vault_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_symbolon_v1_vault_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_symbolon_v1_vault_proto_goTypes = []any{
 	(*CreateVaultRequest)(nil),          // 0: symbolon.v1.CreateVaultRequest
 	(*CreateVaultResponse)(nil),         // 1: symbolon.v1.CreateVaultResponse
@@ -1134,37 +1183,38 @@ var file_symbolon_v1_vault_proto_goTypes = []any{
 	(*GetHeadsResponse)(nil),            // 10: symbolon.v1.GetHeadsResponse
 	(*PutItemBlobRequest)(nil),          // 11: symbolon.v1.PutItemBlobRequest
 	(*PutItemBlobResponse)(nil),         // 12: symbolon.v1.PutItemBlobResponse
-	(*ItemRef)(nil),                     // 13: symbolon.v1.ItemRef
-	(*GetItemBlobsRequest)(nil),         // 14: symbolon.v1.GetItemBlobsRequest
-	(*ItemBlob)(nil),                    // 15: symbolon.v1.ItemBlob
-	(*GetItemBlobsResponse)(nil),        // 16: symbolon.v1.GetItemBlobsResponse
-	(*PurgeItemRequest)(nil),            // 17: symbolon.v1.PurgeItemRequest
-	(*PurgeItemResponse)(nil),           // 18: symbolon.v1.PurgeItemResponse
-	(*LogAppend)(nil),                   // 19: symbolon.v1.LogAppend
-	(*LogEntry)(nil),                    // 20: symbolon.v1.LogEntry
+	(*StorageQuotaExceeded)(nil),        // 13: symbolon.v1.StorageQuotaExceeded
+	(*ItemRef)(nil),                     // 14: symbolon.v1.ItemRef
+	(*GetItemBlobsRequest)(nil),         // 15: symbolon.v1.GetItemBlobsRequest
+	(*ItemBlob)(nil),                    // 16: symbolon.v1.ItemBlob
+	(*GetItemBlobsResponse)(nil),        // 17: symbolon.v1.GetItemBlobsResponse
+	(*PurgeItemRequest)(nil),            // 18: symbolon.v1.PurgeItemRequest
+	(*PurgeItemResponse)(nil),           // 19: symbolon.v1.PurgeItemResponse
+	(*LogAppend)(nil),                   // 20: symbolon.v1.LogAppend
+	(*LogEntry)(nil),                    // 21: symbolon.v1.LogEntry
 }
 var file_symbolon_v1_vault_proto_depIdxs = []int32{
-	19, // 0: symbolon.v1.AppendVaultLogEntryRequest.entry:type_name -> symbolon.v1.LogAppend
-	20, // 1: symbolon.v1.GetVaultLogResponse.entries:type_name -> symbolon.v1.LogEntry
+	20, // 0: symbolon.v1.AppendVaultLogEntryRequest.entry:type_name -> symbolon.v1.LogAppend
+	21, // 1: symbolon.v1.GetVaultLogResponse.entries:type_name -> symbolon.v1.LogEntry
 	9,  // 2: symbolon.v1.GetHeadsResponse.heads:type_name -> symbolon.v1.Head
-	13, // 3: symbolon.v1.GetItemBlobsRequest.refs:type_name -> symbolon.v1.ItemRef
-	15, // 4: symbolon.v1.GetItemBlobsResponse.blobs:type_name -> symbolon.v1.ItemBlob
+	14, // 3: symbolon.v1.GetItemBlobsRequest.refs:type_name -> symbolon.v1.ItemRef
+	16, // 4: symbolon.v1.GetItemBlobsResponse.blobs:type_name -> symbolon.v1.ItemBlob
 	0,  // 5: symbolon.v1.VaultService.CreateVault:input_type -> symbolon.v1.CreateVaultRequest
 	2,  // 6: symbolon.v1.VaultService.AppendVaultLogEntry:input_type -> symbolon.v1.AppendVaultLogEntryRequest
 	4,  // 7: symbolon.v1.VaultService.GetVaultLog:input_type -> symbolon.v1.GetVaultLogRequest
 	6,  // 8: symbolon.v1.VaultService.PutHead:input_type -> symbolon.v1.PutHeadRequest
 	8,  // 9: symbolon.v1.VaultService.GetHeads:input_type -> symbolon.v1.GetHeadsRequest
 	11, // 10: symbolon.v1.VaultService.PutItemBlob:input_type -> symbolon.v1.PutItemBlobRequest
-	14, // 11: symbolon.v1.VaultService.GetItemBlobs:input_type -> symbolon.v1.GetItemBlobsRequest
-	17, // 12: symbolon.v1.VaultService.PurgeItem:input_type -> symbolon.v1.PurgeItemRequest
+	15, // 11: symbolon.v1.VaultService.GetItemBlobs:input_type -> symbolon.v1.GetItemBlobsRequest
+	18, // 12: symbolon.v1.VaultService.PurgeItem:input_type -> symbolon.v1.PurgeItemRequest
 	1,  // 13: symbolon.v1.VaultService.CreateVault:output_type -> symbolon.v1.CreateVaultResponse
 	3,  // 14: symbolon.v1.VaultService.AppendVaultLogEntry:output_type -> symbolon.v1.AppendVaultLogEntryResponse
 	5,  // 15: symbolon.v1.VaultService.GetVaultLog:output_type -> symbolon.v1.GetVaultLogResponse
 	7,  // 16: symbolon.v1.VaultService.PutHead:output_type -> symbolon.v1.PutHeadResponse
 	10, // 17: symbolon.v1.VaultService.GetHeads:output_type -> symbolon.v1.GetHeadsResponse
 	12, // 18: symbolon.v1.VaultService.PutItemBlob:output_type -> symbolon.v1.PutItemBlobResponse
-	16, // 19: symbolon.v1.VaultService.GetItemBlobs:output_type -> symbolon.v1.GetItemBlobsResponse
-	18, // 20: symbolon.v1.VaultService.PurgeItem:output_type -> symbolon.v1.PurgeItemResponse
+	17, // 19: symbolon.v1.VaultService.GetItemBlobs:output_type -> symbolon.v1.GetItemBlobsResponse
+	19, // 20: symbolon.v1.VaultService.PurgeItem:output_type -> symbolon.v1.PurgeItemResponse
 	13, // [13:21] is the sub-list for method output_type
 	5,  // [5:13] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
@@ -1184,7 +1234,7 @@ func file_symbolon_v1_vault_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_vault_proto_rawDesc), len(file_symbolon_v1_vault_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   19,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

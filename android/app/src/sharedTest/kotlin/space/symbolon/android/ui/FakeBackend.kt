@@ -37,6 +37,8 @@ import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.TrashedItem
 import space.symbolon.android.core.Vault
 import space.symbolon.android.core.VaultBackend
+import space.symbolon.android.core.WaitingPage
+import space.symbolon.android.core.WaitingVault
 import space.symbolon.android.core.Version
 import space.symbolon.android.core.Witness
 
@@ -96,7 +98,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     private var lastSync = "2026-11-23T10:00:00Z"
 
-    override fun syncStatus() = SyncStatus("ok", lastSync, "", "confirmed", 0, false)
+    override fun syncStatus() = SyncStatus("ok", lastSync, "", if (confirmed) "confirmed" else "unconfirmed", 0, false)
     override fun syncNow(): SyncStatus {
         lastSync = "2026-11-23T11:00:00Z"
         return syncStatus()
@@ -179,12 +181,19 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     override fun overview(): Overview {
         locked()
         return Overview(if (mailTrashed) 0 else 1, if (mailTrashed) 1 else 0, 0,
-            listOf(Vault("v", "Persönlich", "personal", true)), alerts().size, alarm)
+            listOf(Vault("v", "Persönlich", "personal", true)) +
+                waiting.filter { it.inUse }.map { Vault(it.id, it.name, "family", true, ownerAccepted = false) },
+            alerts().size, alarm, waiting.count { !it.inUse }, false)
     }
+
+    /** Further entries of the notification area (sign-ins, emergency requests); "end" and "veto" remove one. */
+    var extraAlerts: List<Alert> = emptyList()
+    var decisionError: ErrorCode? = null
 
     override fun alerts(): List<Alert> {
         locked()
         val out = mutableListOf<Alert>()
+        out += extraAlerts
         if (alarm) {
             out += Alert("tl", "transparency-alarm", "alarm", "", "", "rollback", emptyList(), "", "", "accept")
         }
@@ -205,8 +214,72 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
                 acceptError?.let { throw BackendException(it) }
                 alarm = false
             }
+            extraAlerts.any { it.id == id && it.decision == decision } -> {
+                decisionError?.let { throw BackendException(it) }
+                extraAlerts = extraAlerts.filter { it.id != id }
+            }
             else -> throw BackendException(ErrorCode.INVALID)
         }
+    }
+
+    // Vaults that wait for the acceptance of their owner (spec/05 SH-11), two a page.
+
+    var waiting: List<WaitingVault> = emptyList()
+
+    /** What an acceptance fails with; [servedKey] is the safety number the server's key gives from then on. */
+    var ownerError: ErrorCode? = null
+    var servedKey: String? = null
+
+    override fun waitingVaults(after: String): WaitingPage {
+        locked()
+        val rest = waiting.drop(waiting.indexOfFirst { it.id == after } + 1)
+        val page = rest.take(2)
+        return WaitingPage(page, if (rest.size > page.size) page.last().id else "")
+    }
+
+    override fun acceptVaultOwner(vaultId: String, name: String) {
+        locked()
+        calls += "accept $vaultId $name"
+        val v = waiting.firstOrNull { it.id == vaultId } ?: throw BackendException(ErrorCode.NOT_FOUND)
+        ownerError?.let { e ->
+            servedKey?.let { n -> waiting = waiting.map { if (it.id == vaultId) it.copy(safetyNumber = n) else it } }
+            throw BackendException(e)
+        }
+        if (v.ownerName.isEmpty() && (name.isEmpty() || ' ' in name)) throw BackendException(ErrorCode.INVALID)
+        waiting = waiting.filter { it.ownerId != v.ownerId }
+    }
+
+    override fun declineVault(vaultId: String) {
+        locked()
+        calls += "decline-vault $vaultId"
+        waiting = waiting.map { if (it.id == vaultId) it.copy(inUse = false, name = "") else it }
+    }
+
+    // A missing client state and the confirmation (spec/07 CS-23).
+
+    var confirmed = true
+    var confirmError: ErrorCode? = null
+
+    override fun startNewState() {
+        calls += "new-state"
+        if (unlockError != ErrorCode.STATE_MISSING) throw BackendException(ErrorCode.INVALID)
+        unlockError = null
+        confirmed = false
+    }
+
+    override fun startConfirmation(): String {
+        locked()
+        calls += "confirm"
+        return "WXYZ-1234"
+    }
+
+    override fun awaitConfirmation() {
+        confirmError?.let { throw BackendException(it) }
+        confirmed = true
+    }
+
+    override fun cancelConfirmation() {
+        calls += "cancel-confirm"
     }
 
     override fun transparency(): Transparency {
@@ -477,6 +550,9 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     }
 
     companion object {
+        /** A vault of an account the user does not know. */
+        val strangersVault = WaitingVault("aaaaaaaa01", "account", "b81e6f0201", "", "12345 67890", "read", false, "", "")
+
         /** A token for symbolon-proxy with two allow rules (the desktop's sample request). */
         val proxyRequest = AgentRequest(
             id = "a1", hash = "h1", confirm = "K7F3-QX9M", agent = "claude-ci",

@@ -54,6 +54,8 @@ type Config struct {
 	ShareOpen *ratelimit.Limiter
 	// Attachments is the attachment quota per vault and per account (spec/04 AT-8). Zero values mean the defaults.
 	Attachments store.Quota
+	// Items is the quota of item revisions per vault and per account (spec/04 IQ-1). Zero values mean the defaults.
+	Items store.Quota
 	// PushOrigins are the push origins subscription endpoints may belong to (spec/17 NT-8, NT-19, normalised by
 	// push.ParseOrigins). Empty: the server accepts no subscriptions.
 	PushOrigins []string
@@ -74,6 +76,7 @@ type server struct {
 	origin      string
 	ttl         time.Duration
 	quota       store.Quota
+	items       store.Quota
 	pushOrigins []string
 	mail        bool
 	witnesses   []crypto.Kid
@@ -96,7 +99,8 @@ const (
 // rules. Paths of no service answer 404.
 func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
-		pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses, idp: cfg.IdP, now: cfg.Now}
+		items: cfg.Items, pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses, idp: cfg.IdP,
+		now: cfg.Now}
 	s.tree = &treeCache{leaves: s.st.TreeLeafHashes}
 	s.keys = &challengeKeys{read: s.st.ChallengeKeys}
 	if cfg.WebAuthn != nil {
@@ -113,6 +117,12 @@ func NewHandler(cfg Config) http.Handler {
 	}
 	if s.quota.Account == 0 {
 		s.quota.Account = store.DefaultAccountQuota
+	}
+	if s.items.Vault == 0 {
+		s.items.Vault = store.DefaultItemVaultQuota
+	}
+	if s.items.Account == 0 {
+		s.items.Account = store.DefaultItemAccountQuota
 	}
 	interceptors := []connect.Interceptor{}
 	if cfg.Public != nil {
@@ -244,6 +254,10 @@ func toConnect(ctx context.Context, err error) error {
 		return connect.NewError(connect.CodePermissionDenied, errors.New("invalid invite"))
 	case errors.Is(err, store.ErrRateLimited):
 		return connect.NewError(connect.CodeResourceExhausted, errors.New("too many requests"))
+	case errors.Is(err, store.ErrVaultFull):
+		return quotaFull("the storage quota of the vault is full", false)
+	case errors.Is(err, store.ErrAccountFull):
+		return quotaFull("the storage quota of the account is full", true)
 	case errors.Is(err, store.ErrIdPRefused):
 		return connect.NewError(connect.CodePermissionDenied, errors.New("IdP login refused"))
 	case errors.Is(err, auth.ErrPRFOutput):

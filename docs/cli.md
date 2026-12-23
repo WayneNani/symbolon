@@ -17,6 +17,11 @@ weitermachen, sondern nachsehen.
   Eine Zwischenablage gibt es in Phase 1 nicht.
 - **Lokale Daten** liegen in `$SYMBOLON_HOME`, sonst `$XDG_DATA_HOME/symbolon`, sonst `~/.local/share/symbolon`
   (Verzeichnis 0700, Dateien 0600). Ein Verzeichnis gehört genau einem Gerät oder einer Maschine.
+- **Mehrere Befehle gleichzeitig** (zwei Terminals, ein laufender `ssh-agent`) sind erlaubt (07 CS-4a): Sie arbeiten
+  nacheinander, jeder auf dem gespeicherten Stand. Ein Befehl wartet bis zu 30 Sekunden auf einen anderen und bricht
+  dann mit einer Meldung ab. Während ein Befehl auf eine Eingabe oder ein anderes Gerät wartet, hält er niemanden auf.
+  Hat ein anderer Befehl in dieser Zeit etwas geändert, übernehmen Kopplung, Bestätigung, neue Recovery-Codes und die
+  Freigabe von Maschinen den neuen Stand; alle anderen Befehle enden mit der Bitte, sie noch einmal zu starten.
 
 | Datei | Inhalt |
 |---|---|
@@ -25,8 +30,18 @@ weitermachen, sondern nachsehen.
 | `device` | Geräte-Datensatz: Server, Konto, Autoritäts-ID, gewrappter Zustandsschlüssel, verschlüsselter Gerätezustand (07 CS-11, CS-12) |
 | `journal` | nur während einer Rotation: neuer Gerätezustand und noch nicht hochgeladene Teile (05 §18) |
 | `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins, Kopie des eigenen Konto-Logs), verschlüsselt (07 §3, CS-13) |
+| `.lock-session`, `sync/.lock-…` | leere Sperrdateien (07 CS-4a); bleiben liegen, das Betriebssystem gibt die Sperre am Ende des Prozesses frei |
 | `sync/health` | Cache der Leak-Prüfung (nur MAC-Schlüssel, Treffer-Zahl, Zeit) und der Schalter `hibp off`, verschlüsselt unter dem Zustandsschlüssel (spec/10 HE-22) |
 | `machine/…` | Identität, Zustand und Secrets-Cache einer Maschine (07 §6) |
+
+**Fehlt `sync/state`**, weiß das Gerät nicht mehr, was es schon gesehen und geprüft hat, und könnte einen älteren Stand
+des Servers nicht erkennen. Die CLI macht dann nicht mit einem leeren Zustand weiter, sondern meldet es und schreibt
+nichts (07 CS-23). Der beste Weg ist, die Datei aus einer Sicherung zurückzuspielen. Gibt es keine, beginnt
+`symbolon status --new-state` nach einer Rückfrage einen neuen Zustand; das Gerät ist danach unbestätigt (nur lesend),
+bis `symbolon confirm` mit einem anderen Gerät dessen Marken und verglichene Kontakte zurückholt. Das gilt auch, wenn
+noch das Journal einer abgebrochenen Rotation da ist: Deren Rest im persönlichen Tresor erledigt ein bestätigtes
+Gerät. Fehlt
+`platform-secret`, lässt sich in dem Verzeichnis nichts mehr öffnen: zurückspielen oder das Gerät neu einrichten.
 
 ### Schlüsselspeicher: Datei, Secret Service oder TPM (07 KS-6, KS-12, §2.4a)
 
@@ -43,11 +58,12 @@ weitermachen, sondern nachsehen.
 
 - `tpm2` (Linux mit TPM 2.0): Das TPM versiegelt das Geheimnis unter einer **PIN** (mindestens 6 Zeichen, beim
   Einrichten zweimal). Jeder Befehl, der das Gerät öffnet, fragt nach der PIN. Das TPM zählt falsche PINs und sperrt
-  nach einigen Fehlversuchen (Wörterbuchangriff-Schutz); die Meldung nennt die verbleibenden Versuche. Die Datei
+  nach einigen Fehlversuchen (Wörterbuchangriff-Schutz); die Meldung nennt die verbleibenden Versuche. Gegen einen Dieb
+  des Rechners hilft das nur mit gesetzter Lockout-Autorisierung, sonst schützt allein eine lange PIN. Die Datei
   `tpm-<id>` im Datenverzeichnis öffnet sich nur mit diesem TPM; ein Backup allein reicht nicht mehr. Details unten.
 
-`file` und `secret-service` melden sich als `storage: software` an, `tpm2` als `storage: hardware` (außer auf einem
-Software-TPM wie swtpm, 07 KS-22); `symbolon status` zeigt den Speicher. Ein bestehendes Gerät wechselt den Speicher
+`file` und `secret-service` melden sich als `storage: software` an, `tpm2` als `storage: hardware`, wenn das TPM
+PIN-Raten wirklich begrenzt (Lockout-Autorisierung gesetzt, kein Software-TPM wie swtpm, 07 KS-22); `symbolon status` zeigt den Speicher. Ein bestehendes Gerät wechselt den Speicher
 nicht: dafür neu koppeln. Für wertvolle Secrets gilt das Gate G1
 (`docs/umsetzungsplan.md`). Der KEK wird wie in 02 §7 mit der Autoritäts-ID als Salz abgeleitet; der gesicherte
 Gerätezustand (Status, Beitrittsweg, Recovery-Markierung, misstraute Autoritäten) liegt im Geräte-Datensatz nur
@@ -69,9 +85,42 @@ einen anderen Speicher aus.
 
 **Was die Gruppe `tss` erlaubt.** Jedes Programm des Benutzers darf dann Befehle an das TPM schicken. Die PIN und das
 Geheimnis bekommt es dadurch nicht, aber es kann Fehlversuche verbrauchen (auch die anderer TPM-Nutzer, etwa einer
-LUKS-Platte mit TPM und PIN) und, solange die Lockout-Autorisierung des TPM leer ist, das TPM löschen. Wer das nicht
+LUKS-Platte mit TPM und PIN) und, solange die Lockout-Autorisierung des TPM leer ist, den Zähler der Fehlversuche
+zurücksetzen und das TPM löschen. Wer das nicht
 will, setzt eine Lockout-Autorisierung (z. B. `tpm2_changeauth -c lockout`, Passwort sicher aufbewahren) oder
 nimmt `secret-service` bzw. einen Security-Key in der Desktop-App.
+
+**Wie lang muss die PIN sein?** Unter Linux ist die Lockout-Autorisierung des TPM normalerweise **leer**. Dann kann
+jeder, der den Rechner in der Hand hat, ein anderes System starten, den Zähler der Fehlversuche immer wieder
+zurücksetzen und weiterraten. Die CLI warnt davor beim Einrichten, erinnert bei jedem Entsperren in einer Zeile daran
+und meldet das Gerät als `software` an. Dasselbe gilt, wenn das TPM mehr als 100 000 Versuche im Jahr zulässt. Was
+hilft, am besten beides:
+
+- **Lange PIN:** mindestens 12 zufällige Buchstaben und Ziffern oder 5 zufällige Wörter. Buchstaben sind erlaubt.
+- **Lockout-Autorisierung setzen, bevor das Gerät eingerichtet wird:** `tpm2_changeauth -c lockout`, das Passwort
+  sicher aufbewahren. Für ein bestehendes Gerät wirkt das auch, seine Anmeldung als `software` bleibt aber (02 DV-4).
+
+Wird der Rechner gestohlen, das Gerät sofort von einem anderen aus entfernen (`symbolon devices rm`).
+
+Zur Größenordnung, gerechnet, nicht an einem echten TPM gemessen. Annahmen: Ein TPM prüft etwa 5 PINs pro Sekunde
+(je nach Modell mehr oder weniger); ein Argon2id-Lauf dauert 0,3 s auf 4 Kernen eines Desktop-Prozessors (gemessen).
+Die Zeiten gelten für alle Möglichkeiten, im Mittel reicht die Hälfte.
+
+| PIN | Möglichkeiten | Raten am TPM, Zähler rücksetzbar | Raten ohne TPM (Geheimnisse des TPM ausgelesen), ein Rechner |
+|---|---|---|---|
+| 6 Ziffern | 10^6 | etwa 2,3 Tage | etwa 3,5 Tage, mit gemieteter Rechenleistung Stunden oder weniger |
+| 8 Ziffern | 10^8 | etwa 8 Monate | etwa 1 Jahr, mit gemieteter Rechenleistung Tage |
+| 12 zufällige Kleinbuchstaben und Ziffern | 5 · 10^18 | aussichtslos | aussichtslos |
+
+Eine selbst ausgedachte PIN (Datum, Muster) fällt viel schneller. Mit gesetzter Lockout-Autorisierung und einem
+üblichen Intervall von 10 Minuten bleiben dem Dieb am TPM rund 50 000 Versuche im Jahr.
+
+**Argon2id.** Die CLI rechnet die PIN vor dem TPM durch Argon2id (256 MiB, etwa 0,3 s je Befehl) und verdeckt das
+Geheimnis zusätzlich mit einem Wert daraus. Das ist eine zweite Schicht für den Fall, dass jemand die Geheimnisse des
+TPM selbst ausliest: Er muss dann trotzdem die PIN raten. Das Raten **am** TPM bremst es nicht, weil sich die Werte
+vorab berechnen lassen; eine 6-stellige PIN bleibt schwach. Dateien älterer Versionen (`v: 1`) stellt die CLI beim
+nächsten erfolgreichen Entsperren um, mit derselben PIN. Alte Kopien in Backups oder Snapshots bleiben auf dem alten
+Stand; wer sie nicht löschen kann, koppelt ein neues Gerät und entfernt das alte.
 
 **Voraussetzungen.** Die CLI legt den Speicherschlüssel jedes Mal neu im Owner-Bereich an (nichts bleibt im TPM) und
 braucht dafür ein **leeres Owner-Passwort** (der Normalfall unter Linux); mit Owner-Passwort bricht sie ab. Ein TPM
@@ -85,7 +134,8 @@ nicht abgedeckt. Es gibt **keine PCR-Bindung**: Firmware- und Kernel-Updates spe
 **Falsche PIN, Sperre.** Jede falsche PIN zählt im TPM. Ist die Grenze erreicht, verweigert das TPM jeden Versuch,
 bis es einen Fehlversuch pro Lockout-Intervall vergessen hat (oft Minuten bis Stunden; `tpm2_getcap properties-variable`
 zeigt `TPM2_PT_LOCKOUT_COUNTER`, `TPM2_PT_MAX_AUTH_FAIL` und `TPM2_PT_LOCKOUT_INTERVAL`). Sofort zurücksetzen kann nur,
-wer die Lockout-Autorisierung hat: `tpm2_dictionarylockout --clear-lockout` (mit `-p`, falls gesetzt).
+wer die Lockout-Autorisierung hat: `tpm2_dictionarylockout --clear-lockout` (mit `-p`, falls gesetzt). Ist sie leer,
+kann das jeder, der das TPM ansprechen darf.
 
 **TPM gelöscht oder Rechner getauscht.** Nach „TPM löschen“ im Firmware-Setup, `tpm2_clear` oder einem neuen
 Mainboard ist das Geheimnis verloren („the TPM was cleared“). Dann das Gerät mit dem Wiederherstellungsblatt in ein
@@ -218,6 +268,7 @@ symbolon unlock --key --server https://vault.example.org --account alice --rp-id
 ```sh
 symbolon devices            # alle Autoritäten: Geräte, Recovery-Codes, entfernte
 symbolon devices rm 1a2b3c4d
+symbolon devices revoke 1a2b3c4d  # eine fremde Anmeldung beim Server beenden (siehe unten)
 symbolon status             # Synchronisation, Bestätigungsstatus, Hinweise
 ```
 
@@ -230,6 +281,14 @@ Recovery-Code nach `confirm` und die Notfall-Autorität nach `emergency veto`/`r
 im Client-Zustand vorgemerkt, und jeder weitere Befehl versucht sie erneut (Hinweis `server-side revocation
 pending`), bis der Server sie bestätigt. `status` warnt vor unbestätigten Geräten, einer offenen Rotation, einem Fork und Geräten, die
 seit 7 Tagen nicht gesehen wurden (der Server könnte sie zurückhalten, 07 XC-4).
+
+**Fremde Anmeldungen (02 LC-2, 05 RV-8):** Bei jeder Synchronisation vergleicht die CLI die beim Server registrierten
+Geräte, Codes und Passkeys mit dem geprüften Konto-Log. Was das Log nicht kennt, meldet sie als `WARNING` mit der ID:
+Jemand hat mit einer Sitzung des Kontos eine eigene Anmeldung registriert. Sie liest keine Inhalte, kann sich aber
+anmelden. `devices revoke <id>` beendet sie nach Rückfrage. In den ersten 10 Minuten nach der Registrierung ist die
+Meldung milder, weil gerade ein Gerät hinzukommen kann. Ebenso gemeldet: ein entferntes Gerät, das beim Server noch
+registriert ist, und ein anderer Schlüssel als im Log. Ein Server vor dieser Version liefert die Liste nicht; dann
+entfällt der Vergleich.
 
 ### Fork des Konto-Logs (03 FR-4, FR-5)
 
@@ -405,8 +464,11 @@ symbolon vault release home                                # wartende Einträge 
   eigenen Verzeichniseinträge der CLI (Tags `symbolon:…`: Tresore, Organisationen, Gruppen, Kontakte). Grenze: Ein
   Export über 128 MiB passt nicht in einen Import (OI-273); er bleibt mit `--open` lesbar.
 - **Löschen (AD-1…AD-8):** nur auf einem bestätigten Gerät. Die CLI zeigt, was passiert, und verlangt den Handle.
-  Das Gerät signiert die Löschanfrage mit seiner Autorität über eine frische Server-Challenge; eine gestohlene
-  Sitzung allein reicht nicht. Die Löschung ist sofort und endgültig, ohne Wartefrist. Solange das Konto einziger
+  Das Gerät signiert die Löschanfrage mit seiner Autorität über eine frische Server-Challenge. Löschen darf nur ein
+  Gerät oder Passkey, das seit mindestens 7 Tagen beim Server registriert ist, oder das Gerät, mit dem das Konto
+  angelegt wurde: Mit einer gestohlenen Sitzung ließe sich sonst ein Gerät anmelden und das Konto sofort löschen. Ein
+  jüngeres Gerät nennt den Zeitpunkt, ab dem es löschen darf; Recovery-Codes und die Notfall-Autorität löschen nie.
+  Die Löschung selbst ist sofort und endgültig. Solange das Konto einziger
   Admin eines Tresors mit weiteren Mitgliedern oder einziger Owner einer Organisation mit weiteren Mitgliedern ist,
   lehnt der Server ab und die CLI nennt die Tresore und Organisationen: vorher übergeben (`share … --role admin`,
   `org role … owner`) oder die anderen entfernen. Geteilte Tresore behalten, was das Konto geschrieben hat, und sein
@@ -717,7 +779,10 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **Gruppen** werden beim Teilen in einzelne Freigaben aufgelöst (`via` im Tresor-Log). Dafür müssen die Eigentümerin
   der Organisation und alle, die die Gruppe gesetzt oder die Mitglieder aufgenommen haben, als Kontakt angenommen
   sein (OL-4); nur „gesehene“ Konten genügen nicht.
-- **`unshare`** hängt `revoke` und `rotate` an: Neue Einträge sind für die Entfernten unlesbar (G7). Alles, was sie
+- **`unshare`** hängt `revoke` und `rotate` an und schreibt danach einen leeren Kopf, damit keine älteren Änderungen der
+  Entfernten mehr dazukommen: Neue Einträge sind für sie unlesbar (G7). Bricht der Befehl dazwischen ab, holt der
+  nächste Befehl eines Tresor-Admins den Rest nach; vorher schreibt sein Gerät nichts Neues in den Tresor. Mitglieder
+  ohne Admin-Recht sehen bis dahin bei jedem Befehl einen Hinweis und können weiter schreiben. Alles, was die Entfernten
   vorher lesen konnten, listet der Befehl zum Ändern auf. SSH-Schlüssel stehen dort mit Typ, Fingerabdruck und der
   `authorized_keys`-Zeile, die auf jedem Host zu entfernen ist (ein Entzug macht eine Kopie des Schlüssels nicht
   ungültig, nur ein neuer Schlüssel hilft). Ist die Passphrase nicht im Eintrag gespeichert, kommt die Zeile aus dem
@@ -725,6 +790,22 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **`org remove`** entfernt ein Mitglied aus der Organisation, aber nicht aus Tresoren (OL-5): dafür `unshare`.
 - **Geteilte Tresore** erscheinen bei `vault list` mit „(shared with me)“ und werden bei jedem Befehl synchronisiert.
   Ein geteilter Tresor, der die Prüfung nicht besteht, wird mit Meldung übersprungen.
+- **Tresore, die auf Zustimmung warten** (05 SH-11): Teilt ein Konto, das auf diesem Gerät kein Kontakt ist, einen
+  Tresor mit dir, benutzt die CLI ihn nicht: Er fehlt in Listen, Suche, Export, Gesundheitsprüfung und SSH-Agent.
+  `vault list` zeigt ihn getrennt mit Konto und Sicherheitsnummer, `status` nennt die Anzahl; den Namen, den der
+  Tresor sich selbst gibt, zeigt die CLI nicht. Warten sehr viele, nennt `vault list` den Aufruf für die nächste
+  Seite (`vault list --after <tresor-id>`). Frag die Person, ob der Tresor von ihr ist, und vergleiche die
+  Sicherheitsnummer. **`vault accept <tresor-id> --name <kontakt>`** fragt nach und nimmt das Konto als Kontakt an;
+  danach erscheinen alle Tresore, die es mit dir teilt. `contact add <handle>` bewirkt dasselbe. Wer nicht zustimmt,
+  muss nichts tun. Für den Tresor einer Organisation braucht es eine Einladung (`org join`).
+  Tresore, die schon vor dieser Regel benutzt wurden, bleiben und tragen den Hinweis `owner not accepted`:
+  annehmen mit `vault accept`, nicht mehr benutzen mit **`vault decline <tresor>`**. Die Zustimmung gilt für dieses
+  Gerät; ein neu gekoppeltes übernimmt sie. Nach einer Wiederherstellung ohne anderes Gerät ist sie neu zu geben.
+- **Kein Platz im lokalen Zustand** (07 CS-22): Der Zustand eines Geräts fasst höchstens 16 MiB, das reicht für rund
+  100 000 Einträge mit je einigen Änderungen über alle Tresore. Passt ein weiterer großer Tresor nicht hinein, meldet
+  das jeder Befehl; der Tresor ist auf diesem Gerät nicht nutzbar, alles andere läuft weiter. Endgültig
+  gelöschte Einträge zählen weiter mit. Abhilfe: Ein Admin beendet den Zugriff auf einen großen Tresor (`unshare`),
+  danach das Gerät neu koppeln.
 - **Nach einer Rotation des eigenen Kontos** (z. B. `devices rm`) rotiert das Gerät jeden Tresor, den das Konto
   verwaltet (neuer Schlüssel für alle Mitglieder), schreibt einen leeren Kopf und verankert jede Organisation, deren
   Eigentümer oder Admin es ist (03 AN-2).
@@ -739,7 +820,10 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   wartet das Tresor-Log auf seine Verankerung; ebenso warten Köpfe, die ein Konto mit seiner alten Identität
   geschrieben hat, wenn es im Tresor weder schreiben noch verwalten darf (es kann keinen verankernden Kopf mehr
   schreiben). Ein Admin des Tresors zeigt mit `vault release` die wartenden Einträge (Position, Typ, Konto) und Köpfe
-  (Nummer, Konto), fragt nach und gibt die Konten frei; die Freigabe gilt nur für den gezeigten Stand. Ein geteilter
+  (Nummer, Konto), fragt nach und gibt die Konten frei; die Freigabe wird nur auf dem gezeigten Stand angehängt.
+  Sie erklärt aber alle älteren Änderungen dieser Konten für gültig, die der Server bis dahin hat, auch solche, die er
+  nicht gezeigt hat; der Befehl sagt das vor der Frage. Direkt danach schreibt er einen leeren Kopf, ab dem
+  nichts Älteres mehr dazukommt, und meldet, wenn inzwischen weitere Änderungen eingetroffen sind. Ein geteilter
   Tresor, der deshalb nicht synchronisiert werden kann, steht nicht in `vault list`: Er wird dann mit den ersten
   mindestens 8 Stellen seiner ID angegeben (die Meldung beim Start nennt sie). Ein eigener Tresor, der auf eine
   Freigabe wartet, wird beim Start nur gemeldet; Befehle auf ihm melden `anchor pending`, bis er freigegeben ist.
@@ -966,9 +1050,14 @@ symbolon emergency approve 3fa2c1d4       # erst nach der Wartezeit auf diesem G
 - Die Wartezeit (3 bis 90 Tage, Standard 14) zählt **jedes Gerät einer Vertrauensperson selbst** ab dem Moment, in
   dem es die Anfrage zum ersten Mal gesehen hat (jeder Lauf mit Sync zeigt offene Anfragen). Zeitangaben des
   Servers zählen nicht.
+- Vertrauenspersonen müssen mit Alice verbunden sein (gemeinsamer Tresor oder gemeinsame Organisation), und ein Konto
+  hat eine Einrichtung zur Zeit; vor einer neuen die alte mit `emergency revoke` beenden (EA-33).
+- Nicht prüfbare Anfragen gegen andere Konten zählt die CLI nur; `emergency status` listet sie einzeln.
 - Vor dem Freigeben fragt die CLI, ob du die Inhaberin persönlich oder telefonisch erreicht hast. Ist sie wohlauf,
   gib nicht frei und sag ihr Bescheid.
-- Alice sieht jede offene Anfrage bei jedem Lauf als Warnung. Ihr Widerspruch entfernt die Notfall-Autorität und
+- Alice sieht jede offene Anfrage bei jedem Lauf der CLI als Warnung, auch eine, die sich nicht prüfen lässt
+  (`INVALID`), und einen Hinweis, wenn der Server mehr Anfragen hat, als die CLI liest (EA-22, EA-32). Die Desktop- und
+  die Android-App zeigen Notfallanfragen noch nicht. Ihr Widerspruch entfernt die Notfall-Autorität und
   rotiert die Kontoschlüssel: Anteile, die die Vertrauenspersonen halten, sind danach wertlos.
 - `combine` setzt die Anteile nur auf Bobs Gerät zusammen und legt in einem leeren Verzeichnis ein **unbestätigtes**
   Gerät für Alices Konto an (wie `recover`). Alices Geräte melden das bei jedem Lauf.
@@ -1033,7 +1122,9 @@ symbolon ssh-key log                                 # lokales Signatur-Protokol
 - Der Agent synchronisiert alle 5 Minuten (`--sync`) und vor einer Signatur, wenn das Intervall abgelaufen ist.
   Verliert das Gerät den Zugriff auf einen Tresor, sind dessen Schlüssel danach weg; bei Rollback oder Fork sperrt
   der Agent. `--timeout` sperrt und beendet ihn. Ein Schlüssel, den jemand im Eintrag austauscht, wird erst nach
-  erneutem `ssh-key load` geladen.
+  erneutem `ssh-key load` geladen. Andere Befehle laufen neben dem Agenten; jeder Abgleich des Agenten beginnt mit dem
+  Stand, den sie gespeichert haben. Arbeitet gerade ein Befehl, behält der Agent seine Schlüssel und versucht es bei
+  der nächsten Anfrage wieder. Wird das Gerät aus dem Konto entfernt, sperrt er sich.
 
 ### SSH-Agent einbinden
 

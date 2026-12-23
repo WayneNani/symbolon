@@ -27,7 +27,7 @@ func TestNewDefaults(t *testing.T) {
 		t.Fatalf("explicit %+v", b.cfg)
 	}
 	// An idle timer that fires while the app is locked changes nothing.
-	b.idleLock(b.idleGen)
+	b.idle.fire(b.idle.gen)
 }
 
 func TestRecordAndStateDamage(t *testing.T) {

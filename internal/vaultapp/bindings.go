@@ -62,7 +62,7 @@ func do(b *Bindings, fn func(ctx context.Context) error) error {
 // on runs fn on the unlocked session.
 func on[T any](b *Bindings, fn func(ctx context.Context, s *session) (T, error)) (T, error) {
 	return run(b, func(ctx context.Context) (T, error) {
-		return with(b.app, func(s *session) (T, error) { return fn(ctx, s) })
+		return online(b.app, ctx, fn)
 	})
 }
 
@@ -137,11 +137,7 @@ func (b *Bindings) GetSyncStatus() (SyncStatus, error) {
 }
 
 // SyncNow syncs now.
-func (b *Bindings) SyncNow() (SyncStatus, error) {
-	st, err := run(b, b.app.Sync)
-	b.notifyLock()
-	return st, err
-}
+func (b *Bindings) SyncNow() (SyncStatus, error) { return run(b, b.app.Sync) }
 
 // GetOverview counts vaults, favourites, trash and problems.
 func (b *Bindings) GetOverview() (Overview, error) {
@@ -265,15 +261,19 @@ func (b *Bindings) write(fn func(ctx context.Context, s *session) error) error {
 
 // AddAttachment asks for a file and attaches it; null when the user cancelled.
 func (b *Bindings) AddAttachment(itemID string) (*AttachmentView, error) {
-	return on(b, func(ctx context.Context, s *session) (*AttachmentView, error) {
-		return s.addAttachment(ctx, itemID, b.app.cfg.Dialogs)
-	})
+	return run(b, func(ctx context.Context) (*AttachmentView, error) { return b.app.addAttachment(ctx, itemID) })
 }
 
 // SaveAttachment asks where to save an attachment and writes it after every chunk verified; false when cancelled.
 func (b *Bindings) SaveAttachment(itemID, attachmentID string) (bool, error) {
-	return on(b, func(ctx context.Context, s *session) (bool, error) {
-		return s.saveAttachment(ctx, itemID, attachmentID, b.app.cfg.Dialogs)
+	return run(b, func(ctx context.Context) (bool, error) {
+		return b.app.saveAttachment(ctx, func(_ context.Context, s *session) (savedRef, error) {
+			e, ref, err := s.attachment(itemID, attachmentID)
+			if err != nil {
+				return savedRef{}, err
+			}
+			return savedRef{vault: e.vault, rev: e.rev, ref: ref}, nil
+		})
 	})
 }
 

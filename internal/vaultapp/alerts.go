@@ -23,8 +23,10 @@ import (
 //
 //   - Conditions are derived from the validated state on every call and end only with their cause: a transparency
 //     alarm (20 TL-7), unacknowledged conflicts, stale witnesses and an unwitnessed own leaf (TL-9), devices whose
-//     gossip is not seen (07 XC-4), open access and break-glass requests (15 BG-6) and failed access follow-ups. No
-//     call hides them. The transparency alarm and the conflicts are resolved only by the user's acknowledgement of
+//     gossip is not seen (07 XC-4), open access and break-glass requests (15 BG-6), failed access follow-ups, sign-ins
+//     at the server that the account log does not list (05 RV-8, registrations.go) and emergency requests (12 EA-22,
+//     emergency.go). No call hides them; the user may end such a sign-in (decision "end") and veto an emergency request
+//     (decision "veto"), which ends the cause. The transparency alarm and the conflicts are resolved only by the user's acknowledgement of
 //     TL-7 (decision "accept"), which drops the view and scans again: an alarm the new scan finds stays.
 //   - Events are resolved by the user's explicit acknowledgement (decision "acknowledge"): changes of the account log
 //     signed by another authority (AL-11: authorities added or removed, rotations, credentials, the minimum version,
@@ -58,6 +60,8 @@ const (
 	alertFollowupError = "access-check-failed"
 	alertReleased      = "breakglass-released"
 	alertGrantExpired  = "grant-expired"
+	alertRotationOpen  = "rotation-pending"
+	alertKeyConflict   = "key-conflict"
 
 	severityAlarm   = "alarm"
 	severityWarning = "warning"
@@ -83,16 +87,19 @@ type SecurityAlert struct {
 	Name string `json:"name"`
 	// Vault is the vault of an access alert, null otherwise.
 	Vault *string `json:"vault"`
-	// Detail is the alarm kind, the number of conflicts, the reason of a request or the error code; "" otherwise.
+	// Detail is the alarm kind, the number of conflicts or of further requests, the reason of a request, the kind of a
+	// sign-in ("device", "passkey", "recovery", "emergency", "credential"), "unverified" for an emergency request that
+	// does not verify, the owner's name for a request to a trustee, or the error code; "" otherwise.
 	Detail string `json:"detail"`
 	// Changes are the account-log entries of an account change, in log order; empty otherwise.
 	Changes []AccountChange `json:"changes"`
 	// At is when it happened or was first seen, null when unknown.
 	At *string `json:"at"`
-	// Until is the end of a released access or the earliest release of a break-glass request, null otherwise.
+	// Until is the end of a released access or the earliest release of a break-glass or emergency request, null
+	// otherwise.
 	Until *string `json:"until"`
-	// Decision is the decision that resolves the alert ("accept" or "acknowledge"); null for a condition that ends
-	// only with its cause.
+	// Decision is the decision that resolves the alert ("accept", "acknowledge", "end" or "veto"); null for a condition
+	// that ends only with its cause.
 	Decision *string `json:"decision"`
 }
 
@@ -136,8 +143,19 @@ type alertState struct {
 	// access is the outcome of the last access follow-ups; tlogErr the failure of the last transparency scan.
 	access  []devicelayer.AccessResult
 	tlogErr error
+	// settle holds, per vault of the last sync, why a removal is not complete (devicelayer.SettleVault).
+	settle []settleFailure
+	// registrations and emergency are the outcomes of the last comparisons (registrations.go, emergency.go).
+	registrations registrationState
+	emergency     emergencyState
 	// scanned: the tree was scanned in this session (the own verdict of the transparency view needs a scan).
 	scanned bool
+}
+
+// settleFailure is what a sync could not complete in a vault (05 RV-7, 04 HD-10, 03 AN-2).
+type settleFailure struct {
+	vault logs.ID
+	err   error
 }
 
 // alertsAD is the associated data of the alerts file.
@@ -336,10 +354,16 @@ func (s *session) alertList() []SecurityAlert {
 		if e.Kind == alertGrantExpired {
 			severity = severityInfo
 		}
+		if e.Kind == alertKeyConflict {
+			severity = severityAlarm
+		}
 		out = append(out, SecurityAlert{ID: e.id(), Kind: e.Kind, Severity: severity, Name: s.accountName(e.Account),
 			Vault: s.vaultName(e.Vault), At: unixISO(e.At), Until: unixISO(e.Until), Decision: ptr(decisionAcknowledge)})
 	}
+	out = append(out, s.emergencyAlerts()...)
+	out = append(out, s.registrationAlerts()...)
 	out = append(out, s.accessAlerts()...)
+	out = append(out, s.settleAlerts()...)
 	for _, id := range s.eng.Unseen() {
 		a, _ := s.d.Log().Authority(id) // Unseen lists active authorities of the log
 		out = append(out, SecurityAlert{ID: "unseen:" + id.String(), Kind: alertDeviceUnseen, Severity: severityWarning,
@@ -445,6 +469,45 @@ func (s *session) accessAlerts() []SecurityAlert {
 	return out
 }
 
+// settleAlerts are the vaults whose last removal is not complete: the key was not changed yet (05 RV-7), by this device
+// or by the admin who has to, or another step failed, which the next sync tries again.
+func (s *session) settleAlerts() []SecurityAlert {
+	var out []SecurityAlert
+	for _, f := range s.alerts.settle {
+		a := SecurityAlert{ID: "settle:" + f.vault.String(), Kind: alertRotationOpen, Severity: severityWarning,
+			Vault: s.vaultName(f.vault)}
+		if pending, _ := s.eng.OwesRotation(f.vault); !pending {
+			a.Kind, a.Detail = alertFollowupError, string(codeOf(f.err))
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// settle completes what earlier operations left open in a synced vault (devicelayer AnchorOwed, SettleVault) and keeps
+// a failure for the notification area.
+func (s *session) settle(ctx context.Context, l *devicelayer.Session, vault logs.ID) {
+	err := l.AnchorOwed(ctx, vault)
+	if err == nil {
+		err = l.SettleVault(ctx, vault)
+	}
+	if err != nil {
+		s.alerts.settle = append(s.alerts.settle, settleFailure{vault: vault, err: err})
+	}
+}
+
+// keyConflicts keeps an alert for every account, org or machine for which another device's handover holds another key
+// than this device (07 HO-2, HO-3), until the user acknowledges it.
+func (s *session) keyConflicts(ids []logs.ID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	for _, id := range ids {
+		s.addEvent(alertEvent{Kind: alertKeyConflict, Account: id, At: s.app.now()})
+	}
+	return s.saveAlerts()
+}
+
 // unixISO renders a Unix time; 0 is unknown (null).
 func unixISO(t uint64) *string {
 	if t == 0 {
@@ -497,8 +560,13 @@ func (s *session) resolveAlert(ctx context.Context, id, decision string) error {
 		if *a.Decision != decision {
 			return CodeInvalid
 		}
-		if decision == decisionAccept {
+		switch decision {
+		case decisionAccept:
 			return s.acceptTransparency(ctx)
+		case decisionEnd:
+			return s.endRegistration(ctx, id)
+		case decisionVeto:
+			return s.veto(ctx)
 		}
 		return s.acknowledge(id)
 	}

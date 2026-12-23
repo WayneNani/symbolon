@@ -191,8 +191,8 @@ func (m machineServer) FinishMachineSignIn(ctx context.Context, req *connect.Req
 	}
 	token, hash := auth.NewToken()
 	expires, err := m.st.CreateMachineSession(ctx, account, machine, hash, r.GetSessionKey(), m.ttl)
-	if err != nil {
-		return nil, toConnect(ctx, err)
+	if err != nil { // the account may have been disabled since the challenge
+		return nil, toConnect(ctx, signInErr(err))
 	}
 	return connect.NewResponse(&symbolonv1.FinishMachineSignInResponse{SessionToken: token, ExpiresAt: ts(expires)}), nil
 }

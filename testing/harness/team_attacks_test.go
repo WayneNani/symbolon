@@ -273,14 +273,15 @@ func TestRule_QU_SingleAdmin(t *testing.T) {
 	if got := syncedOrg(t, tm.carol, org); got.Threshold() != 2 || got.Len() != o.Len() {
 		t.Fatal("state changed")
 	}
-	// The server varies the time of a genuine relayed entry before a new device of dave validates it.
+	// The server varies the time of a genuine relayed entry before a new device of dave validates it. The device is
+	// paired before the entry lands: the handover compares the org log (07 HO-1), so it would hold the genuine one.
+	fresh := tm.dave.pair("dave-2")
 	q, err := tm.alice.e.SetThreshold(n.ctx, tm.alice.d, org, 3)
 	noErr(t, err)
 	noErr(t, qerr(tm.bob.e.Approve(n.ctx, tm.bob.d, org, q.Proposal)))
 	landed, _ := syncedOrg(t, tm.bob, org).Entry(o.Len())
 	varied := landed.WithSigs(landed.Sigs)
 	varied.Time++
-	fresh := tm.dave.pair("dave-2")
 	n.srv.Add(harness.Serve(harness.Sel{Clients: []string{"dave-2"}, Op: harness.OpGetLog, Kind: logs.KindOrg, ID: org},
 		append(encodeAll(o.Entries()), varied.Encode())))
 	_, err = fresh.e.SyncOrg(n.ctx, org)

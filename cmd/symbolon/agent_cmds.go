@@ -310,6 +310,7 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	x.hold.reopen = true // while it waits for the machine and for the fingerprint
 	req, pending, err := x.findMachine(ctx, which)
 	if err != nil {
 		return err

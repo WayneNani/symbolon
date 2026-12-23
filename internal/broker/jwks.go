@@ -39,21 +39,23 @@ type FetchFunc func(ctx context.Context, iss *Issuer) ([]byte, error)
 
 // KeySets is the KeyLookup of the broker: pinned sets as they are, fetched sets cached per issuer, refreshed every
 // KeySetRefresh and on an unknown kid at most once per KeySetMinRetry, usable for KeySetMaxAge after the last
-// successful fetch. It is safe for concurrent use.
+// successful fetch. Issuers do not wait for each other, and a key of a fresh set does not wait for a fetch. It is safe
+// for concurrent use.
 type KeySets struct {
 	Fetch FetchFunc
 	Now   func() time.Time
 	// OnError receives fetch failures (issuer name and error) for the log; nil means none.
 	OnError func(issuer string, err error)
 
-	mu   gosync.Mutex
+	mu   gosync.Mutex // guards sets and the set and at of every entry; never held during a fetch
 	sets map[string]*fetched
 }
 
 type fetched struct {
-	set   *KeySet
-	at    time.Time // last successful fetch
-	tried time.Time // last attempt
+	set      *KeySet
+	at       time.Time     // last successful fetch
+	fetching chan struct{} // held during a fetch and while deciding on one; guards tried
+	tried    time.Time     // last attempt
 }
 
 // Key implements KeyLookup.
@@ -61,6 +63,41 @@ func (k *KeySets) Key(ctx context.Context, iss *Issuer, kid string) (*crypto.JWK
 	if iss.Pinned != nil {
 		return lookup(iss.Pinned, kid)
 	}
+	f := k.entry(iss)
+	if set, at := k.current(f); set != nil && k.Now().Sub(at) < KeySetRefresh {
+		if key, ok := set.Key(kid); ok {
+			return key, nil
+		}
+	}
+	select {
+	case f.fetching <- struct{}{}:
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%w: key set of issuer %s: %w", ErrUnavailable, iss.Name, ctx.Err())
+	}
+	defer func() { <-f.fetching }()
+	now := k.Now()
+	set, at := k.current(f)
+	if now.Sub(at) >= KeySetRefresh {
+		k.refresh(ctx, iss, f, now)
+		set, at = k.current(f)
+	}
+	if set != nil {
+		if _, ok := set.Key(kid); !ok {
+			k.refresh(ctx, iss, f, now)
+			set, at = k.current(f)
+		}
+	}
+	if set == nil {
+		return nil, fmt.Errorf("%w: no key set for issuer %s", ErrUnavailable, iss.Name)
+	}
+	if now.Sub(at) >= KeySetMaxAge {
+		return nil, fmt.Errorf("%w: key set of issuer %s is stale", ErrUnavailable, iss.Name)
+	}
+	return lookup(set, kid)
+}
+
+// entry returns the cache entry of an issuer.
+func (k *KeySets) entry(iss *Issuer) *fetched {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.sets == nil {
@@ -68,40 +105,35 @@ func (k *KeySets) Key(ctx context.Context, iss *Issuer, kid string) (*crypto.JWK
 	}
 	f := k.sets[iss.cacheKey()]
 	if f == nil {
-		f = &fetched{}
+		f = &fetched{fetching: make(chan struct{}, 1)}
 		k.sets[iss.cacheKey()] = f
 	}
-	now := k.Now()
-	if now.Sub(f.at) >= KeySetRefresh {
-		k.refresh(ctx, iss, f, now)
-	}
-	if f.set != nil {
-		if _, ok := f.set.Key(kid); !ok {
-			k.refresh(ctx, iss, f, now)
-		}
-	}
-	if f.set == nil {
-		return nil, fmt.Errorf("%w: no key set for issuer %s", ErrUnavailable, iss.Name)
-	}
-	if now.Sub(f.at) >= KeySetMaxAge {
-		return nil, fmt.Errorf("%w: key set of issuer %s is stale", ErrUnavailable, iss.Name)
-	}
-	return lookup(f.set, kid)
+	return f
 }
 
-// refresh fetches the set unless the last attempt is younger than KeySetMinRetry; a failure keeps the old set.
+// current returns the set of an entry (nil before the first successful fetch) and when it was fetched.
+func (k *KeySets) current(f *fetched) (*KeySet, time.Time) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return f.set, f.at
+}
+
+// refresh fetches the set unless the last attempt is younger than KeySetMinRetry; a failure keeps the old set. The
+// fetch serves every request of the issuer, so it does not end with the one that started it.
 func (k *KeySets) refresh(ctx context.Context, iss *Issuer, f *fetched, now time.Time) {
 	if now.Sub(f.tried) < KeySetMinRetry {
 		return
 	}
 	f.tried = now
-	ctx, cancel := context.WithTimeout(ctx, KeySetFetchTime)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), KeySetFetchTime)
 	defer cancel()
 	b, err := k.Fetch(ctx, iss)
 	if err == nil {
 		var s *KeySet
 		s, err = ParseKeySet(b)
 		if err == nil {
+			k.mu.Lock()
+			defer k.mu.Unlock()
 			f.set, f.at = s, now
 			return
 		}

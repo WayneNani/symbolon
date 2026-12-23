@@ -182,6 +182,12 @@ type Conn interface {
 	RevokeRequestLink(ctx context.Context, id logs.ID) error
 	// RevokeAuthority revokes a removed authority at the server and ends its sessions (05 §6, RV-5).
 	RevokeAuthority(ctx context.Context, authority logs.ID) error
+	// RevokeCredential ends a login-only passkey at the server (05 RV-8).
+	RevokeCredential(ctx context.Context, credentialID []byte) error
+	// ListAuthorities lists what may sign in to the account according to the server (05 RV-8).
+	sync.RegistrationTransport
+	// EmergencyService (spec/12): the requests against the account, and their veto (EA-21, EA-22).
+	sync.EmergencyTransport
 	// AgentService (spec/23 §3.1): the account side of agent requests.
 	sync.AgentTransport
 	// AccessService (spec/15 §4): the access follow-ups of a vault admin (TG-6, BG-5, OI-151).

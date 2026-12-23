@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/sha3"
-	_ "embed" // the shipped root
 	"errors"
 	"fmt"
 	"io"
@@ -21,13 +20,8 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/update/trust"
 )
-
-// shippedRoot is the trusted root built into the program (spec/16 UP-5): release/tuf/1.root.json of the root
-// ceremony (docs/release.md). Later roots reach a client through the chain of signed roots.
-//
-//go:embed trust/root.json
-var shippedRoot []byte
 
 // Defaults: the metadata on GitHub Pages (custom domain), the release files as GitHub release assets. Both are
 // mirrors: nothing they serve is trusted without the checks of spec/16.
@@ -95,7 +89,7 @@ func New(cfg Config) (*Updater, error) {
 		}
 	}
 	if cfg.Root == nil {
-		cfg.Root = shippedRoot
+		cfg.Root = trust.Root
 	}
 	if len(bytes.TrimSpace(cfg.Root)) == 0 {
 		return nil, ErrNotConfigured
@@ -161,14 +155,18 @@ type Status struct {
 	repo    *tuf.Repo
 }
 
-// Check refreshes the metadata and reports whether a newer release exists. It never installs anything.
+// Check refreshes the metadata and reports whether a newer release exists. It never installs anything. The outcome is
+// recorded for Overdue: as failed from the start, so that a check that is cut off (the program ends while a mirror
+// keeps the connection open) counts too.
 func (u *Updater) Check(ctx context.Context) (*Status, error) {
+	loadHealth(u.cfg.StateDir).failed(u.cfg.Now()).save(u.cfg.StateDir)
 	c := &tuf.Client{Remote: httpRemote{u.cfg.MetadataURL, u.cfg.HTTP}, Store: dirStore(u.cfg.StateDir),
 		Root: u.cfg.Root, Now: u.cfg.Now}
 	repo, err := c.Refresh(ctx)
 	if err != nil {
 		return nil, err
 	}
+	health{Since: u.cfg.Now().UTC()}.save(u.cfg.StateDir)
 	st := &Status{Current: u.cfg.Current, Metadata: repo.Versions(), Expires: repo.Expires(),
 		TargetsExpires: repo.TargetsExpires(), repo: repo}
 	st.Stale = st.TargetsExpires.Before(u.cfg.Now().Add(StaleTargets))
@@ -324,6 +322,9 @@ func (u *Updater) replace(ctx context.Context, t tuf.Target, path, program, vers
 	}
 	defer os.Remove(tmp.Name()) //nolint:errcheck // gone after a successful rename
 	err = u.download(ctx, t, tmp)
+	if err == nil {
+		err = tmp.Sync() // before the rename: a crash must not leave an empty program (UP-13)
+	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
@@ -382,6 +383,7 @@ func (u *Updater) install(ctx context.Context, exe, tmp, program, version string
 	if err := os.Rename(tmp, exe); err != nil {
 		return err
 	}
+	syncDir(filepath.Dir(exe))
 	if err := u.selfTest(ctx, exe, program, version); err != nil {
 		if rerr := os.Rename(prev, exe); rerr != nil {
 			return fmt.Errorf("%w; restoring %s from %s failed: %w", err, exe, prev, rerr)
@@ -478,7 +480,8 @@ func (d dirStore) Save(name string, data []byte) error {
 	return writeFile(filepath.Join(string(d), name), data)
 }
 
-// writeFile writes data to path through a temporary file and a rename.
+// writeFile writes data to path through a temporary file and a rename, both synced: a crash leaves the old or the new
+// content, never an empty file (the state is the rollback protection, UP-7).
 func writeFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
@@ -486,16 +489,33 @@ func writeFile(path string, data []byte) error {
 	}
 	defer os.Remove(f.Name()) //nolint:errcheck // gone after the rename
 	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(path))
+	return nil
 }
 
-// Due reports whether an automatic check is due: none recorded in stateDir, or the last one at least every ago.
+// syncDir makes a rename in dir durable, as far as the system supports it (Windows does not): without it a crash
+// may bring the old file back, which is intact.
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil { //nolint:gosec // G304: the directory of a file this package just wrote
+		_ = d.Sync()
+		_ = d.Close()
+	}
+}
+
+// Due reports whether an automatic check is due: none recorded in stateDir, the last one at least every ago, or one
+// recorded in the future (the clock was wrong then): it would otherwise stop the checks until that time.
 func Due(stateDir string, now time.Time, every time.Duration) bool {
 	b, err := os.ReadFile(filepath.Join(stateDir, "last-check")) //nolint:gosec // G304: the state directory of the installation
 	if err != nil {
@@ -505,7 +525,7 @@ func Due(stateDir string, now time.Time, every time.Duration) bool {
 	if err != nil {
 		return true
 	}
-	return now.Sub(t) >= every
+	return t.After(now) || now.Sub(t) >= every
 }
 
 // MarkChecked records an automatic check at now.

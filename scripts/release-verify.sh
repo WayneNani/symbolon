@@ -3,16 +3,18 @@
 # downloads the draft release <tag>, checks SHA256SUMS against the assets and the cosign signature against the
 # release workflow's identity, rebuilds locally from the tagged commit and compares byte for byte: the binaries, the
 # desktop app (podman, tools/desktop/Containerfile; its embedded UI bundle is part of the binary, OI-76), the
-# Flatpak bundle (podman, privileged), the deb and rpm packages (a native signature on the asset is allowed, the
-# rest must match: scripts/packages.sh compare) and the browser extension packages (needs node of
-# extension/.nvmrc). It pulls the server image by the digest that SHA256SUMS covers and checks its content against
-# the local build (scripts/image-verify.sh: platforms, base layers, file system, binaries, link pages,
-# configuration). SHA256SUMS must list exactly the expected assets. Only if everything matches it prints the
-# command for the offline signature with the hardware key.
+# Flatpak bundle (podman, privileged), the deb and rpm packages (byte-identical, or with a native signature that
+# verifies against release/packages.asc: scripts/packages.sh verify) and the browser extension packages. This machine
+# is the one that signs: npm and nfpm run only in fresh containers without mounts (scripts/rebuild.sh --parts), and
+# the GitHub token is dropped from the environment after the download. It pulls the server image by the digest that
+# SHA256SUMS covers and checks its content against the local build (scripts/image-verify.sh: platforms, base layers,
+# file system, binaries, link pages, configuration). SHA256SUMS must list exactly the expected assets. Only if
+# everything matches it prints the command for the offline signature with the hardware key.
 #
 # Usage: scripts/release-verify.sh <tag>      (clean checkout of exactly that tag; needs gh, cosign, sha256sum,
-#                                              podman, jq, GNU tar, ar, go; PODMAN overrides the podman command,
-#                                              e.g. PODMAN="distrobox-host-exec podman")
+#                                              podman, jq, GNU tar, go; for signed packages ar, gpg and rpmkeys;
+#                                              PODMAN overrides the podman command, e.g.
+#                                              PODMAN="distrobox-host-exec podman")
 # Output and the downloaded assets: out/release-verify/<tag>/
 set -euo pipefail
 
@@ -32,11 +34,14 @@ dir="out/release-verify/$tag"
 mkdir -p "$dir/assets"
 echo "== downloading the draft release $tag"
 gh release download "$tag" --repo "$repo" --dir "$dir/assets" --clobber
+# Nothing below needs GitHub.
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 cd "$dir/assets"
 echo "== SHA256SUMS covers every asset and matches"
 sha256sum --strict -c SHA256SUMS
-ls -1 | grep -v -x -e SHA256SUMS -e SHA256SUMS.sig -e SHA256SUMS.sigstore.json | sort > ../have
+# The signature files are not listed; a second signer finds those of the first in the draft (spec/16 PQ-4).
+ls -1 | grep -v -x -F -e SHA256SUMS -e SHA256SUMS.sig -e SHA256SUMS.sigs -e SHA256SUMS.sigstore.json | sort > ../have
 awk '{sub(/^\*/, "", $2); print $2}' SHA256SUMS | sort > ../listed
 diff -u ../listed ../have
 
@@ -82,31 +87,19 @@ for b in symbolon-desktop.flatpak symbolon-hid.flatpak; do
     fail=1
   fi
 done
-echo "== rebuilding the deb and rpm packages (make packages) and comparing"
-rm -rf out/packages
-SYMBOLON_VERSION="${tag#v}" make packages >/dev/null
-for pkg in out/packages/*; do
-  asset="$dir/assets/$(basename "$pkg")"
-  if [ ! -f "$asset" ] || ! scripts/packages.sh compare "$asset" "$pkg"; then
-    echo "MISMATCH: $pkg differs from the release asset (apart from a native signature)" >&2
+echo "== rebuilding the extension, deb and rpm packages in fresh containers (scripts/rebuild.sh --parts) and comparing"
+rm -rf "$dir/parts"
+PODMAN="$podman" scripts/rebuild.sh --parts "$dir/parts" "$tag"
+mapfile -t packages < <(SYMBOLON_VERSION="${tag#v}" scripts/packages.sh names)
+for pkg in "${packages[@]}"; do
+  if ! scripts/packages.sh verify "$dir/assets/$pkg" "$dir/parts/$pkg" release/packages.asc; then
+    echo "MISMATCH: $pkg differs from the release asset" >&2
     fail=1
   fi
 done
-for asset in "$dir"/assets/*.deb "$dir"/assets/*.rpm; do
-  if [ -e "$asset" ] && [ ! -f "out/packages/$(basename "$asset")" ]; then
-    echo "MISSING: no local build for $(basename "$asset")" >&2
-    fail=1
-  fi
-done
-echo "== rebuilding the browser extension packages (npm ci --ignore-scripts, npm run zip) and comparing"
-want_node="v$(cat extension/.nvmrc)"
-if [ "$(node --version)" != "$want_node" ]; then
-  echo "warning: node $(node --version), the release uses $want_node (extension/.nvmrc)" >&2
-fi
-(cd extension && npm ci --ignore-scripts >/dev/null && npm run zip >/dev/null)
 for z in symbolon-chromium.zip symbolon-firefox.zip; do
-  if ! cmp -s "extension/dist/$z" "$dir/assets/$z"; then
-    echo "MISMATCH: extension/dist/$z differs from the release asset" >&2
+  if ! cmp -s "$dir/parts/$z" "$dir/assets/$z"; then
+    echo "MISMATCH: the local build of $z differs from the release asset" >&2
     fail=1
   fi
 done
@@ -121,7 +114,7 @@ echo "== SHA256SUMS lists exactly the expected assets"
     symbolon-hid.flatpak \
     symbolon-chromium.zip symbolon-firefox.zip symbolon-server-image.txt \
     symbolon-server-image_linux_amd64.spdx.json symbolon-server-image_linux_arm64.spdx.json
-  for pkg in out/packages/*; do basename "$pkg"; done
+  printf '%s\n' "${packages[@]}"
 } | LC_ALL=C sort > "$dir/expected"
 LC_ALL=C sort "$dir/listed" > "$dir/listed.sorted"
 if ! diff -u "$dir/expected" "$dir/listed.sorted"; then

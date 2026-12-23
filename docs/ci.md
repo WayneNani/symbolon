@@ -13,7 +13,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff`, `slhdsa`, `josediff`, `notediff`, `rebuild`, `rebuild-release` | nichts |
@@ -37,7 +37,9 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   `make unicode-version` (`TestUnicodeVersion` von `core/text` im Wurzel-, Desktop- und gobind-Modul: die NFC-Tabellen
   jedes ausgelieferten Binarys haben die Unicode-Version des Formats, spec/01 EN-4a; ein Update von
   `golang.org/x/text` oder von Go, das sie ändert, scheitert hier). Fuzzing läuft nur nachts.
-- **race:** `make race-rest`, alle Pakete unter `-race` außer `cmd/symbolon` und `server/` (mit swtpm).
+- **race:** `make race-rest`, alle Pakete unter `-race` außer `cmd/symbolon`, `internal/vaultapp` und `server/` (mit swtpm).
+- **race-vaultapp:** `make race-vaultapp`: die Tests von `internal/vaultapp` in vier Teilen gleichzeitig in einem Job,
+  denn nacheinander nutzen sie nur einen Kern. Verteilt wie bei `race-cli`, die langsamen aus `RACE_APP_HEAVY`.
 - **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Top-Level-Tests von `cmd/symbolon` auf vier Jobs
   verteilt, zusammen jeder Test genau einmal. Erst die langsamen aus `RACE_CLI_HEAVY` (Makefile), dann die übrigen
   sortiert, hin und her ausgeteilt (1 2 3 4 4 3 2 1 …), damit sich die langsamen nicht in einem Shard sammeln.
@@ -98,6 +100,21 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
 
 Baut das ProVerif-Image (`tools/proverif/Containerfile`, Basis per Digest gepinnt) und lässt `spec/formal/run.sh`
 alle Modelle prüfen; jedes Modell hat 15 Minuten, der Job 60.
+
+### release.yml
+
+Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Für die Übergabe zwischen den Jobs gilt:
+
+- **Artefakte sind nicht vertrauenswürdig.** Jeder Job eines Laufs kann die Artefakte der anderen ersetzen, auch einer
+  mit reinen Leserechten, der fremde Werkzeuge ausführt (syft, npm). Job-Outputs kann er nicht ändern. Darum gibt
+  jeder Job, der etwas baut, die Prüfsumme seiner Dateien als Output weiter (`scripts/artifact.sh sum`), und jeder Job,
+  der sie lädt, vergleicht direkt nach dem Laden (`scripts/artifact.sh check`). Neue Downloads immer mit Namen und
+  eigenem Verzeichnis, nie mit `pattern` oder direkt nach `assets/`; `TestReleaseWorkflowArtifacts` prüft das.
+- **Der Job `sign`** übernimmt aus SBOMs, Paketen und Erweiterung genau die erwarteten Dateinamen
+  (`scripts/artifact.sh take`); eine fehlende oder zusätzliche Datei bricht ab, keine kann ein anderes Asset ersetzen.
+- **Grenze:** Der Inhalt der SBOMs ist nur so gut wie der Job, der sie erzeugt (OI-320).
+- Die übrigen Workflows geben nur Test-Artefakte weiter (`android-test-apks`, der Fuzz-Korpus für `cbordiff`); sie
+  erreichen weder ein Secret noch einen Release.
 
 ### nightly.yml
 
@@ -193,7 +210,10 @@ Shards von `race-cli` je 1,5–3,6 min einschließlich Kompilieren, `make mcdc-r
 1,9 min (auf 8 Kernen), `make condcov-light` 6,2 min. Seit mutonce v0.3.0 auch die einzelnen Bedingungen misst
 (20. Dezember 2026, ohne gobco, lokal ohne `taskset`): `make mcdc` 26 s, `make mcdc-rest` 1,5 min, `make mcdc-server`
 25 s, `make desktop-mcdc` 2 s; die Jobs `condcov` und `condcov-heavy` entfallen. Die Jobs von `ci.yml` sollten damit je unter 10 Minuten
-bleiben; jeder hat ein Limit von 20 Minuten.
+bleiben; jeder hat ein Limit von 20 Minuten. In dieses Limit lief `race` am 22. Dezember 2026: Argon2id mit 256 MiB für
+die TPM-PIN machte `internal/keystore/tpmstore` unter `-race` 8 min lang, `internal/vaultapp` 6 min. Seitdem leiten die
+Tests von `tpmstore` jede PIN nur einmal ab (30 s), und `vaultapp` hat einen eigenen Job: lokal auf je 4 Kernen
+`make race-rest` 5,7 min und `make race-vaultapp` 2 min.
 
 ## Der erste Lauf
 

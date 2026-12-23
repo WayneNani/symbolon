@@ -4,6 +4,7 @@
 # artifact, whether the result is byte-identical.
 #
 #   scripts/rebuild.sh [--release] [--twice] [--desktop] [--keep] <tag|commit>
+#   scripts/rebuild.sh --parts <dir> <tag|commit>
 #   make rebuild REF=<tag|commit> [REBUILD_FLAGS="--twice --desktop"]
 #
 #   --release   compare with the published release: download SHA256SUMS and SHA256SUMS.sig of <tag>, check the
@@ -13,6 +14,11 @@
 #               anything that is not a release tag. With --release, both comparisons run.
 #   --desktop   also the desktop app (tools/desktop/Containerfile, about 3 GB of images and 20 minutes per build)
 #               and the deb and rpm packages, which contain it. Without it both are listed as not rebuilt.
+#   --parts     for scripts/release-verify.sh: only the two stages that run third-party build tools (npm; nfpm, built
+#               from its module), each in a fresh container that gets copies and mounts nothing, so they see neither
+#               the user's home nor any credential. Writes the browser extension packages and the deb and rpm
+#               packages to <dir>. The programs in the packages are those of out/release/ and
+#               out/desktop/symbolon-desktop in the working tree (make release-binaries, make desktop). No comparison.
 #   --keep      keep the work directory (out/rebuild.XXXXXX) also when everything matches. After a mismatch it is
 #               always kept, so the artifacts can be compared with diffoscope.
 #
@@ -39,17 +45,23 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/rebuild.sh [--release] [--twice] [--desktop] [--keep] <tag|commit>" >&2
+  echo "usage: scripts/rebuild.sh [--release] [--twice] [--desktop] [--keep] <tag|commit> |" \
+    "--parts <dir> <tag|commit>" >&2
   exit 2
 }
 
-want_release=0 want_twice=0 want_desktop=0 keep=0 ref=""
+want_release=0 want_twice=0 want_desktop=0 keep=0 ref="" parts=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --release) want_release=1 ;;
     --twice) want_twice=1 ;;
     --desktop) want_desktop=1 ;;
     --keep) keep=1 ;;
+    --parts)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || usage
+      parts="$2"
+      shift
+      ;;
     -h | --help) usage ;;
     -*) usage ;;
     *)
@@ -60,6 +72,11 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 [ -n "$ref" ] || usage
+if [ -n "$parts" ]; then
+  [ "$((want_release + want_twice + want_desktop))" -eq 0 ] || usage
+  mkdir -p "$parts"
+  parts="$(cd "$parts" && pwd)"
+fi
 
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
@@ -71,7 +88,7 @@ version=""
 if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   version="${ref#v}"
 fi
-if [ "$want_release" -eq 0 ] && [ "$want_twice" -eq 0 ]; then
+if [ -z "$parts" ] && [ "$want_release" -eq 0 ] && [ "$want_twice" -eq 0 ]; then
   if [ -n "$version" ]; then want_release=1; else want_twice=1; fi
 fi
 if [ "$want_release" -eq 1 ] && [ -z "$version" ]; then
@@ -306,6 +323,17 @@ build_desktop() {
   chmod -R a+rX "$work/in"
   run_stage packages "$go_image" "$env" pkg.sh "$(user_of "$env")"
 }
+
+if [ -n "$parts" ]; then
+  mkdir -p "$work/in/pkg/bin"
+  cp -r out/release/linux_* "$work/in/pkg/bin/"
+  cp out/desktop/symbolon-desktop "$work/in/pkg/"
+  chmod -R a+rX "$work/in"
+  run_stage node "$node_image" a node.sh 0:0
+  run_stage packages "$go_image" a pkg.sh 0:0
+  cp "$work"/a/out/extension/*.zip "$work"/a/out/packages/*.deb "$work"/a/out/packages/*.rpm "$parts/"
+  exit 0
+fi
 
 user_of() { if [ "$1" = a ]; then echo 0:0; else echo 4711:4711; fi; }
 

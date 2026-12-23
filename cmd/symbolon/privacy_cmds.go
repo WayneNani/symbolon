@@ -77,6 +77,12 @@ func accountDelete(ctx context.Context, e *env, args []string) error {
 		return cliError("the account is the only admin or owner of a shared vault or org; hand it over " +
 			"(share --role admin, org role … owner) or remove the other members first; nothing was deleted")
 	}
+	var wait *client.DeletionWaitError
+	if errors.As(err, &wait) {
+		return cliError("this device was added less than 7 days ago and cannot delete the account before " +
+			wait.From.UTC().Format("2006-01-02 15:04 UTC") + ": a stolen session could add a device too. Delete it from a " +
+			"device that was added earlier, or ask the operator of the server; nothing was deleted")
+	}
 	if err != nil {
 		return err
 	}
@@ -92,7 +98,7 @@ func accountDelete(ctx context.Context, e *env, args []string) error {
 
 // remove deletes the files of the data directory and the directory itself if nothing else is left in it.
 func (h *home) remove() error {
-	for _, name := range []string{fileDevice, filePlatform, fileJournal, dirSync, dirMachine} {
+	for _, name := range []string{fileDevice, filePlatform, fileJournal, dirSync, dirMachine, ".lock-" + lockSession} {
 		if err := os.RemoveAll(filepath.Join(h.dir, name)); err != nil {
 			return err
 		}

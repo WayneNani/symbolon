@@ -236,6 +236,45 @@ class ScreensTest {
         screen("12-settings")
     }
 
+    /** A waiting vault: who shares it, the safety number, a name, then the acceptance (spec/05 SH-11). */
+    @Test
+    fun waitingVaultAndAcceptance() {
+        val b = FakeBackend().apply { waiting = listOf(FakeBackend.strangersVault); unlock() }
+        show(b)
+        waitFor("Tresor")
+        compose.onNodeWithText("Menü").performClick()
+        compose.onNodeWithText("Wartende Tresore (1)").performClick()
+        waitFor(Texts.WAITING_HINT)
+        screen("14-waiting")
+        compose.onNodeWithText("Annehmen …").performClick()
+        waitFor("Eure Sicherheitsnummer")
+        compose.onNodeWithText("12345 67890").assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("Name für diesen Kontakt")).performTextReplacement("mara")
+        screen("15-accept-owner")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Annehmen"))
+        compose.onNodeWithText("Annehmen").performClick()
+        waitFor("Kein Tresor wartet.")
+        assertTrue(b.calls.toString(), "accept aaaaaaaa01 mara" in b.calls)
+    }
+
+    /** Without its client state the locked device offers to start anew, after a question (spec/07 CS-23). */
+    @Test
+    fun missingStateStartsAnewAfterAQuestion() {
+        val b = FakeBackend().apply { unlockError = ErrorCode.STATE_MISSING }
+        show(b)
+        waitFor("Symbolon ist gesperrt")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor("Neu beginnen …")
+        screen("16-state-missing")
+        compose.onNodeWithText("Neu beginnen …").performClick()
+        waitFor("Neu beginnen")
+        compose.onNodeWithText("Neu beginnen").performClick()
+        compose.waitUntil(TIMEOUT) { "new-state" in b.calls }
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor("Gerät bestätigen")
+        screen("17-unconfirmed")
+    }
+
     /**
      * The approval of an agent's request after unlock (spec/23 AG-10): agent with fingerprint, the confirmation code
      * with the note to compare it, the purpose marked as unverified; "Freigeben" only after the arming, then exactly

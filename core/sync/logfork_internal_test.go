@@ -210,18 +210,24 @@ func TestLogCopies(t *testing.T) {
 	if err := checkCopies(w); err != nil {
 		t.Fatal(err)
 	}
-	// The shared bound: every copy keeps the same number of last entries.
-	size := 0
-	for _, b := range append(w.Copies[0].Entries[1:], w.Copies[1].Entries[CopyTail-2:]...) {
+	// The shared bound: the larger copy loses its oldest entries, the other one stays whole.
+	small := copySizeOf(w.Copies[0])
+	size := small
+	for _, b := range w.Copies[1].Entries[CopyTail-4:] {
 		size += len(b)
 	}
 	logCopyLimit = size
 	w.Copies = fitCopies(w.Copies)
-	if len(w.Copies) != 2 || len(w.Copies[0].Entries) != 2 || len(w.Copies[1].Entries) != 2 {
+	if len(w.Copies) != 2 || copySizeOf(w.Copies[0]) != small || len(w.Copies[1].Entries) != 4 {
 		t.Fatalf("fit: %d copies", len(w.Copies))
 	}
 	if err := checkCopies(w); err != nil {
 		t.Fatal(err)
+	}
+	// One entry too large for the bound costs only its own log the copy.
+	big := append([]LogCopy{{Log: vid, Entries: [][]byte{make([]byte, size+1)}}}, w.Copies[0])
+	if got := fitCopies(big); len(got) != 1 || got[0].Log != oid || len(got[0].Entries) != 3 {
+		t.Fatalf("large entry: %d copies", len(got))
 	}
 	logCopyLimit = size - 1
 	if checkCopies(w) == nil {
@@ -250,7 +256,7 @@ func TestLogCopies(t *testing.T) {
 	setCopy(f, oid, short)
 	setMark(f, vid, long[len(long)-1].Ref())
 	setCopy(f, vid, long)
-	if copiesSize(f.Copies, CopyTail) > logCopyLimit {
+	if copiesSize(f.Copies) > logCopyLimit {
 		t.Fatal("setCopy beyond the bound")
 	}
 	logCopyLimit = MaxLogCopies

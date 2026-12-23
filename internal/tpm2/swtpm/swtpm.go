@@ -183,3 +183,10 @@ func (s *TPM) SetOwnerAuth(t testing.TB, auth []byte) {
 	p := binary.BigEndian.AppendUint16(nil, uint16(len(auth))) //nolint:gosec // G115: test values
 	s.admin(t, ccHierarchyChangeAuth, rhOwner, append(p, auth...))
 }
+
+// SetLockoutAuth gives the lockout hierarchy a password; the other administrative commands of the tests, which send the
+// empty one, fail afterwards.
+func (s *TPM) SetLockoutAuth(t testing.TB, auth []byte) {
+	p := binary.BigEndian.AppendUint16(nil, uint16(len(auth))) //nolint:gosec // G115: test values
+	s.admin(t, ccHierarchyChangeAuth, rhLockout, append(p, auth...))
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -216,6 +217,74 @@ func TestKeySetRefreshLimit(t *testing.T) {
 	}
 	if f.n != n {
 		t.Fatal("pinned set fetched")
+	}
+}
+
+// gate is a fetcher whose fetches for the issuer slow wait until open is closed.
+type gate struct {
+	slow    string
+	reached chan context.Context
+	open    chan struct{}
+	n       atomic.Int32
+}
+
+func (g *gate) fetch(ctx context.Context, iss *Issuer) ([]byte, error) {
+	if iss.Name == g.slow {
+		g.n.Add(1)
+		g.reached <- ctx
+		<-g.open
+	}
+	return jwks2(), nil
+}
+
+// TestKeySetPerIssuer (BR-20): an issuer whose host does not answer holds up neither the tokens of other issuers nor
+// those of its own whose key is known; its waiters share one fetch, which survives the request that started it.
+func TestKeySetPerIssuer(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(t0)
+	p, err := ParsePolicy([]byte(policyJSON(nil)))
+	ok(t, err)
+	slow := p.Issuers[1]
+	fast := *slow
+	fast.Name, fast.URL, fast.JWKSURL = "other", "https://other.example.org", "https://other.example.org/keys"
+	g := &gate{slow: slow.Name, reached: make(chan context.Context, 4), open: make(chan struct{})}
+	k := &KeySets{Fetch: g.fetch, Now: func() time.Time { return time.Unix(clock.Load(), 0) }}
+	ctx := context.Background()
+
+	first, cancel := context.WithCancel(ctx)
+	errs := make(chan error, 2)
+	go func() { _, err := k.Key(first, slow, "f1"); errs <- err }()
+	fetching := <-g.reached
+	cancel() // the first client hangs up: the fetch goes on for the others
+	if fetching.Err() != nil {
+		t.Fatal("the fetch ends with its first request")
+	}
+	if _, err := k.Key(ctx, &fast, "f1"); err != nil {
+		t.Fatalf("another issuer: %v", err)
+	}
+	if _, err := k.Key(first, slow, "f1"); !errors.Is(err, ErrUnavailable) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("a waiter that gave up: %v", err)
+	}
+	go func() { _, err := k.Key(ctx, slow, "f1"); errs <- err }()
+	close(g.open)
+	for range 2 {
+		ok(t, <-errs)
+	}
+	if n := g.n.Load(); n != 1 {
+		t.Fatalf("%d fetches", n)
+	}
+
+	// An unknown kid makes the broker fetch again; meanwhile the known key of the same issuer is served.
+	g.open = make(chan struct{})
+	clock.Add(int64(KeySetMinRetry / time.Second))
+	go func() { _, err := k.Key(ctx, slow, "nope"); errs <- err }()
+	<-g.reached
+	if _, err := k.Key(ctx, slow, "f1"); err != nil {
+		t.Fatalf("known key during a fetch: %v", err)
+	}
+	close(g.open)
+	if err := <-errs; !IsTokenError(err) {
+		t.Fatal(err)
 	}
 }
 

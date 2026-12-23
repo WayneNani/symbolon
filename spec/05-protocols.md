@@ -166,7 +166,9 @@ transports are not supported (OI-231).
      `add-authority` of kind passkey with `bind` (AB-1), `credential_id` and `synced` = the BE flag of the
      authenticator data. If the server reports another credential id than the key created, or the device cannot
      build the entry, the client calls `RevokeAuthority` for the chosen id, which removes the credential at the server
-     again; an upload that fails later is retried like every pending entry (§18).
+     again (also while no authority with that id is registered); an upload that fails later is retried like every
+     pending entry (§18). The server takes one credential per authority id and only before that authority is
+     registered (migration 00037), so that no session can add a sign-in to an existing passkey.
 - SK-4a (local attestation check, native clients): before step 3 of SK-4 and for every dedicated credential of 07
   KS-9, the client checks the attestation the key returned, for itself only:
   1. accepted is format `packed` with `x5c` (full attestation); every other format (`packed` without `x5c`, i.e.
@@ -641,7 +643,7 @@ held the member's TKs. Grants and rotations always use the member's current iden
   caller's vaults and orgs (a removed member's objects stay verifiable). Org membership in the mirror starts only
   with a redeemed invitation; a vault admin may add an account to the mirror only if both are admitted members of a
   common org whose IdP gate admits the admin's session (24 IP-14; or the account is a member of that vault already). An account therefore cannot be linked to a
-  stranger without the stranger's consent. An invited account reads only the org log's genesis and the owner's
+  stranger without the stranger's consent; an emergency setup links only accounts that are connected already (12 EA-33). An invited account reads only the org log's genesis and the owner's
   account log (the genesis author); it is not linked to the admitted members and cannot be added to a vault, so a
   leaked or redeemed-but-refused invitation reveals neither the member list nor the members' account logs (OI-44).
   Between admitted members the reads stay: any admitted member may share a vault with any other, and sharing needs
@@ -737,7 +739,9 @@ held the member's TKs. Grants and rotations always use the member's current iden
   entry references its hash, and HPKE is randomised, so a re-sealed envelope would not match. `Resume` completes
   the follow-ups an interrupted operation left: for each, the log it follows is synced and validated, and the
   validated copy alone decides: the entry is in the copy → perform it; another entry holds its position → the entry
-  never landed (a lost race or a failed upload), drop it; the copy ends before the position → keep it. A log that
+  never landed (a lost race or a failed upload), drop it; the copy ends before the position → keep it. A mirror change
+  whose role is not the one its account holds at the end of the copy is dropped as well: a later entry changed the
+  role and brought its own mirror change, which the old one would undo. A log that
   fails to sync or a follow-up the server refuses keeps its follow-ups (in order) while the others complete.
   Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
   idempotent). A grant whose envelope upload failed therefore no longer needs a revoke and a new grant, and a
@@ -750,11 +754,39 @@ held the member's TKs. Grants and rotations always use the member's current iden
   with managers unchanged (`Engine.SetGroup`, OL-3). CLI: `org role <org> <member> owner|admin|member`,
   `group set <org> <group> <member>… [--managers <member>,…]` (without `--managers` an existing group keeps its
   managers).
+- SH-11 (consent to a vault, OI-325): being granted a vault does not make a client use it. A device uses a vault only
+  if its owner is accepted: the own account, an account pinned `tofu` or `verified` (PN-1; `seen` does not count), or
+  a pinned org (PN-4). There is no second list: the acceptance is the pin of the owner and covers all of that owner's
+  vaults, now and later. The owner of a vault never changes (it is named in the genesis, VL-1).
+  - **Before the acceptance** the client reads only the served vault log, to learn the owner. It loads no key, accepts
+    no head and keeps nothing (`sync.ErrNotAccepted`; the state stays as it was, 07 CS-22). The vault is in no list,
+    search, autofill, export, health check, SSH agent, agent secret or notification of items, and other vaults
+    sync as always. The gossip of another own device about it is skipped (07 XC-2).
+  - **The question.** The client lists such vaults separately and says so where the user looks for vaults, not on
+    every run (any server could cause that). It shows the owner's account id and safety number and the own role, from
+    the validated log (`Engine.VaultOffer`), and no name from inside the vault. For the vault of an org that is not
+    pinned nothing can be validated: it is shown as a claim of the server, and the way in is an invitation (SH-3).
+    `Engine.AcceptOwner` pins the account only with the genesis that was shown (else `crypto.ErrKeyChanged`).
+  - **Declining** needs no record: the vault keeps waiting. The owner or the server can list any number of vaults, so
+    a client describes them in pages and offers the next one; a vault whose log does not grant the account a role is
+    not counted, so that empty ones cannot push a real one out of sight.
+  - **Vaults already in use.** A vault whose accepted head is in the client state (07 §2 `heads`) stays in use when a
+    client with this rule meets it for the first time, so that no family vault vanishes with an update. The client
+    marks it as owned by an account that was not accepted and offers both ways: accept the owner, or give the vault up
+    (`Engine.DeclineVault`: items, keys and log copy leave the state, the high-water mark stays). The pin is not
+    raised silently, because OL-4 counts it.
+  - **Other devices.** A pairing or confirmation handover carries the pins and the heads of the giver, so the new
+    device uses what the giver uses. An acceptance on one device does not reach a device that is already paired. After
+    a recovery without a handover the owners have to be accepted again.
+  - Only actions of the user raise a pin to `tofu`. The automatic release of a break-glass request (15 BG-5) does not
+    make the responder a contact.
+  - The rule changes no format. A client from before it uses every vault that grants the account a role; the rule
+    protects only the devices that apply it. Machines read only the vaults of their owner (§10) and are not affected.
 
 ## 9. Removal from a vault and epochs
 
 1. The admin appends `revoke` (VL-4) and, in the same operation, `rotate` (VL-5) with envelopes for all remaining
-   principals.
+   principals, then writes the closing head (04 HD-10). An operation that breaks off in between is completed (RV-7).
 2. New revisions use the new epoch and fresh IKs (IK-1, IT-6). Old revisions stay readable for remaining members
    through their copy of old TKs.
 3. The UI lists items the removed principal could read ("should be changed"). G7 covers only new data. An SSH key
@@ -847,7 +879,39 @@ Phase-2 details:
   in (SV-5); the removed id never signs in or registers again (it stays the row's key). Like `RegisterAuthority` and
   `RevokeAuthority` the call is a claim of an authenticated session with `account.write`: the server does not parse
   the log (02 LC-1). No client writes `remove-credential` yet (there is no command for login-only credentials);
-  `core/client` offers `Session.RevokeCredential` for the first one.
+  `core/client` offers `Session.RevokeCredential` for the first one, and RV-8 uses it.
+- RV-7 (pending vault rotation, OI-309): `revoke` and `rotate` are two entries, so an operation can break off between
+  them; the removed principal then still holds the current TK. The validated log alone shows it (`pending_rotation`,
+  VL-4), and whichever client syncs the vault next acts on it (`devicelayer.Session.SettleVault`):
+  - A client whose account is admin of the vault appends the missing `rotate` on every sync, before anything else is
+    written (`Engine.CompleteVaultRotation`: the checks and the order of RV-1; it also drops the mirror memberships of
+    the accounts removed since the last rotate). Until that succeeded it writes no new revision:
+    `Engine.WriteHead` refuses it (`sync.ErrRotationPending`), and the command fails with the cause. This holds for
+    every way into the state: a removal, an expired grant (15 TG-6), offboarding, the end of break-glass access, and
+    a fork resolution (03 FR-7).
+  - Two admins that complete at the same time: one `rotate` takes the position, the other client gets a conflict,
+    validates the new log and finds nothing left to do. A removal that lost the race runs once more on the new log and
+    appends only what is still missing; a principal that an interrupted run already removed is not revoked again.
+  - A client whose account may write but is no admin cannot append a `rotate` (VL-5). It shows the state on every sync
+    (`devicelayer.ErrRotationOutstanding`, VL-8) and does not refuse to write: IT-6 keeps the current epoch valid, G7
+    is conditional anyway (HD-9), and a refusal would let one admin, or a server that holds back the `rotate`, stop
+    every writer for good.
+  - The personal vault: its rotation is demanded by the account log (RB-6).
+- RV-8 (registrations the log does not list, 02 LC-2): after the sync of the account log a client fetches
+  `ListAuthorities` (own account, `account.read`, pages of at most 256, `has_more`; the client reads at most 16 pages
+  and reports a longer list as incomplete) and compares it with the validated log (`sync.Engine.CheckRegistrations`):
+  1. an authority the log does not list, or a credential that is neither login-only in the log nor bound to an
+     authority of the log or of the findings, is **unknown**: a warning. Within 10 minutes of its registration (the
+     lifetime of a pairing) it is shown as an addition that may be in progress; clients append the entry before they
+     register the authority, so an honest addition never stays unknown;
+  2. an authority the log shows removed is **removed but still registered**: its removal at the server (RV-5) has
+     not finished or was lost; not reported while this device still has it pending itself;
+  3. an id the log lists with another key, or a passkey authority with another credential, is **changed**.
+  The comparison changes nothing by itself. The user ends an unknown or removed registration after a confirmation
+  (`RevokeAuthority`, `RevokeCredential`; CLI `devices revoke <id>`); one the log lists goes with its log entry
+  (`devices rm`). The apps compare on every sync and show the findings in their notification area, with the same
+  way to end one. A server from before the call answers `Unimplemented`; the client then stays silent. An orphan of
+  an older client (an addition whose entry never landed) is reported and may be revoked like any other.
 
 ## 10. Machines
 
@@ -895,7 +959,7 @@ Machine M                                     Server                          Ad
 - MA-3 (machine sign-in, SV-9): `BeginMachineSignIn(account, machine)` returns a challenge without revealing whether
   the machine exists; the machine signs `Sign(B_M, "server-signin", SignIn{v: 1, server, account, authority:
   machine id, challenge, session_key})`; the server verifies it with the bundle registered for (account, machine)
-  and creates a session bound to the session key (SV-1, SV-5, SV-6) with the single privilege `machine.read`. A
+  and creates a session bound to the session key (SV-1, SV-5, SV-6) with the privileges of SV-9. A
   revoked machine (`RevokeMachine`) cannot sign in and its sessions end.
 - MA-4 (machine sessions): a machine session reads the owner's account log, and the log, heads, blobs and its own
   TK envelopes of the vaults granted to it (`MachineService`: `GetAccountLog`, `GetVaultLog`, `GetHeads`,
@@ -904,7 +968,9 @@ Machine M                                     Server                          Ad
   and envelopes are audited with the machine id.
 - MA-5 (grants): `GrantMachine` and `PutMachineEnvelope` need vault admin rights for the vault and a machine
   registered for the caller's account. The vault-log grant is what the machine checks; the server-side grant is
-  access control only. Removal is `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
+  access control only, and it counts only while the machine's account is itself a member of the vault (server-side
+  mirror, any role): an account that another admin removes from a vault it had created loses its machines' access at
+  the same moment, in sessions that exist too (`app.machine_vault`, migration 00036). Removal is `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
 - MA-6 (decided, OI-42): a machine reads only its owner's account log, never other accounts' or org logs, so it uses
   only vaults owned by its trust anchor in which no other account is or ever was a principal: a verifier of a vault
   log needs the account log of every principal (VL-3 checks each grantee's genesis kid) and of every signer and
@@ -1030,9 +1096,17 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   usable once within 5 minutes. The user types the account handle; the client compares it with its own record and
   signs `DeleteAccount` with that authority. `DeleteAccount` (same session) verifies the signature with the bundle
   registered for the authority (`RegisterAuthority`, SV-2) over the stored handle and the server's own origin, and
-  deletes in one transaction. A stolen session (token and session key) therefore cannot delete the account; the
-  authority's key must sign this request. Recovery authorities are refused: a code holder can already take the
-  account over (00), and someone who lost every device recovers first and then deletes.
+  deletes in one transaction. The signature alone does not prove a device of the owner, because a session can register
+  an authority of its own (02 LC-1). The authority must therefore have been registered **at least 7 days ago, or with
+  the account** (its founding device). `app.delete_own_account(authority)` decides this in the transaction that
+  deletes, under a lock on the account and the authority, by the database's own time of the registration, which the
+  server's runtime role cannot write (migration 00037); `BeginAccountDeletion` tells a younger authority beforehand,
+  with `PERMISSION_DENIED` and the detail `DeletionNotYet { allowed_from }`. A stolen session (token and session key)
+  thus cannot delete the account at once: for 7 days every client of the account warns about the foreign authority
+  and can revoke it (RV-8). An honest device added within the last 7 days gets a message of its own with the time; the
+  owner uses an older device or passkey, waits, or asks the operator (AD-7). **Recovery and emergency authorities** are
+  refused whatever their age: a code holder or the trustees can already take the account over (00, 12), and someone
+  who lost every device recovers first and deletes from the new device 7 days later.
 - AD-2 (irreversible, no grace period): deletion is immediate and final. A grace period would add a pending state
   that the server keeps or drops at will, a cancel path and a scheduler, and would protect only against a mistake
   that AD-1 already guards against (typed handle, fresh signature of a device the user holds). Backups of the server
@@ -1236,7 +1310,10 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
   every session of the account at once, its machines' included, and is recorded in the audit log, and the server
   refuses a disabled account at sign-in, `ResolveAccount`, the recovery fetch and every request. Its share and request
   links, which need no session, answer like unknown links while it is disabled and work again after an `enable` for
-  the rest of their lifetime (08 SL-20, 18 RL-21). There is no refresh: clients sign in again, also after an `enable`.
+  the rest of their lifetime (08 SL-20, 18 RL-21). The creation of a session checks the account itself, on its locked
+  row, so a sign-in that was in progress during the disable leaves no session that an `enable` would bring to life; a
+  waiting response to a pairing or machine request is not handed out (PR-5, MA-3) and no push ping is sent (17 NT-15)
+  while the account is disabled. There is no refresh: clients sign in again, also after an `enable`.
 - SV-6 (request proof): the server accepts a proof whose `time` lies between 60 s in the past and 30 s in the future,
   whose signature verifies under the session key (SS-1, SS-2) over the procedure, token hash and body of this
   request, and whose `nonce` it has not seen. Nonces are kept in storage shared by all server instances until the
@@ -1244,7 +1321,8 @@ header Symbolon-Proof: base64url(CBOR({ time, nonce, sig: SessionSign(sk, "serve
 - SV-7 (poll tokens): pairing and confirmation rendezvous (§3, §3.1) hand the creator a random 32-byte poll token;
   the server stores `H(LABEL("poll-token") ‖ token)` and releases the response only against the token.
 - SV-9 (machine sign-in, 05 §10 MA-3): as SV-2 with `authority` = the machine id and the bundle registered with
-  `RegisterMachine`; the session's only privilege is `machine.read`.
+  `RegisterMachine`; the session's only privileges are `machine.read` and `agent.request`
+  (23 AG-2).
 - SV-10 (IdP assertion, phase 4, 24 IP-9…IP-14): for an org whose policy requires an IdP login, a device-authority
   session presents an ID token whose `nonce` is `base64url(H(LABEL("idp-nonce") ‖ session_key))`; the server keeps
   only the expiry of the login per (account, authority, org) and treats sessions of that authority without an
@@ -1300,7 +1378,12 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
 - RB-6 (personal vault): the personal-vault rotate of a rotation (§6 step 4) is uploaded after the account-log
   entries. If the account-log rotate was acknowledged but the vault rotate was not, the client syncs the personal
   vault log and appends a fresh vault rotate to the account's personal epoch (`CompletePersonalRotation`, new TK
-  and keyring wrap). A rotation refuses to start (`account.ErrPersonalVault`, before anything is signed) unless the
+  and keyring wrap). Any writable device of the account does this when it loads the keyring, also a running one that
+  had validated the personal vault before the rotation, and then re-anchors (RV-2); until it succeeded nothing new is
+  written into the personal vault (RV-7). The device that broke off drops the vault entry of its journal once the
+  log holds another one for the epoch. A device that is unconfirmed because it lost its client state (07 CS-23)
+  writes nothing into the vault and leaves this step to a confirmed device. A rotation refuses to start (`account.ErrPersonalVault`, before anything is
+  signed) unless the
   personal vault log it is given is at the account's personal epoch.
 - RB-8 (fetch position, OI-32): a client fetches the account log from its last **acknowledged** entry, never from
   a pending one: a server that holds only the acknowledged prefix serves nothing after a pending position, which

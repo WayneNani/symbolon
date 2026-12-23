@@ -42,16 +42,19 @@ func (s emergencyServer) DeleteEmergencySetup(ctx context.Context, req *connect.
 	return connect.NewResponse(&symbolonv1.DeleteEmergencySetupResponse{}), nil
 }
 
-func (s emergencyServer) ListEmergencyShares(ctx context.Context, _ *connect.Request[symbolonv1.ListEmergencySharesRequest]) (*connect.Response[symbolonv1.ListEmergencySharesResponse], error) {
+func (s emergencyServer) ListEmergencyShares(ctx context.Context, req *connect.Request[symbolonv1.ListEmergencySharesRequest]) (*connect.Response[symbolonv1.ListEmergencySharesResponse], error) {
 	id, err := identity(ctx)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	shares, err := s.st.ListEmergencyShares(ctx, id)
+	m := req.Msg
+	shares, more, err := s.st.ListEmergencyShares(ctx, id, store.EmergencySharesPage{Owner: id16(m.GetOwnerAccount()),
+		AfterOwner: id16(m.GetAfterOwnerAccount()), AfterAuthority: id16(m.GetAfterAuthorityId()),
+		Limit: pageSize(m.GetPageSize(), 256)})
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	res := &symbolonv1.ListEmergencySharesResponse{}
+	res := &symbolonv1.ListEmergencySharesResponse{HasMore: more}
 	for _, sh := range shares {
 		res.Shares = append(res.Shares, &symbolonv1.EmergencyShare{OwnerAccount: sh.Owner[:], AuthorityId: sh.Authority[:],
 			Index: uint32(sh.Index), Envelope: sh.Envelope, Threshold: uint32(sh.Threshold), //nolint:gosec // G115: 1…16
@@ -74,16 +77,25 @@ func (s emergencyServer) CreateEmergencyRequest(ctx context.Context, req *connec
 	return connect.NewResponse(&symbolonv1.CreateEmergencyRequestResponse{CreatedAt: ts(at)}), nil
 }
 
-func (s emergencyServer) ListEmergencyRequests(ctx context.Context, _ *connect.Request[symbolonv1.ListEmergencyRequestsRequest]) (*connect.Response[symbolonv1.ListEmergencyRequestsResponse], error) {
+// emergencyScopes maps the scopes of the API (validated: every value is known).
+var emergencyScopes = map[symbolonv1.EmergencyScope]store.EmergencyScope{
+	symbolonv1.EmergencyScope_EMERGENCY_SCOPE_UNSPECIFIED: store.EmergencyAll,
+	symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN:         store.EmergencyOwn,
+	symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE:     store.EmergencyTrustee,
+}
+
+func (s emergencyServer) ListEmergencyRequests(ctx context.Context, req *connect.Request[symbolonv1.ListEmergencyRequestsRequest]) (*connect.Response[symbolonv1.ListEmergencyRequestsResponse], error) {
 	id, err := identity(ctx)
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	reqs, err := s.st.ListEmergencyRequests(ctx, id)
+	m := req.Msg
+	reqs, more, err := s.st.ListEmergencyRequests(ctx, id, emergencyScopes[m.GetScope()], id16(m.GetAfterRequestId()),
+		pageSize(m.GetPageSize(), 256))
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	res := &symbolonv1.ListEmergencyRequestsResponse{}
+	res := &symbolonv1.ListEmergencyRequestsResponse{HasMore: more}
 	for _, r := range reqs {
 		res.Requests = append(res.Requests, &symbolonv1.EmergencyRequest{RequestId: r.ID[:], OwnerAccount: r.Owner[:],
 			AuthorityId: r.Authority[:], RequesterAccount: r.Requester[:], Request: r.Request, CreatedAt: ts(r.Created),

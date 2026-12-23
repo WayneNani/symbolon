@@ -173,6 +173,11 @@ dem Finder: Wichtige Passwörter danach ändern.
 
 `status` warnt vor Geräten, die seit 7 Tagen nicht gesehen wurden: Der Server könnte ihnen Änderungen vorenthalten.
 
+**Warnung „your account log does not list it“:** Beim Server ist eine Anmeldung registriert, die keines deiner Geräte
+hinzugefügt hat. Fügst du gerade selbst ein Gerät hinzu, warte ab. Sonst beende sie mit
+`symbolon devices revoke <id>`, prüfe `symbolon devices` und entferne das Gerät, dessen Sitzung in fremde Hände geraten
+sein kann. Deine Daten konnte die fremde Anmeldung nicht entschlüsseln.
+
 **Achtung bei der CLI:** Ohne weitere Angabe hängt ihr Geräteschlüssel an einer Datei ohne zusätzliche Bestätigung.
 Wer deine Dateien lesen kann (Backup, Dieb eines ungesperrten Laptops ohne Plattenverschlüsselung), kann den Tresor
 öffnen. Festplattenverschlüsselung ist Pflicht. Auf dem Linux-Desktop legst du den Schlüssel besser in den
@@ -248,6 +253,11 @@ symbolon vault create --shared zuhause
 symbolon share zuhause --with bob --role write   # read, write, admin
 symbolon unshare zuhause --with bob              # entziehen, Schlüssel erneuern
 ```
+
+Teilt jemand einen Tresor mit dir, der noch kein Kontakt ist, wartet der Tresor auf deine Zustimmung: in der Desktop-
+und der Android-App unter „Wartende Tresore“, in der CLI in `symbolon vault list` (annehmen mit `symbolon vault accept`).
+Vergleiche vorher die Sicherheitsnummer mit der Person. Erwartest du keinen Tresor, musst du nichts tun; Symbolon
+benutzt ihn nicht.
 
 Teilen, Aufnehmen und Entziehen gehen bisher nur in der CLI; die Desktop-App zeigt geteilte Tresore und hat eine
 Verwaltungsansicht für Owner und Admins ([desktop.md](desktop.md) „Organisation verwalten“).
@@ -420,14 +430,19 @@ symbolon emergency request alice               # Vertrauensperson
 symbolon emergency approve 3fa2c1d4            # Vertrauensperson, erst nach der Wartezeit
 ```
 
-- Jede offene Anfrage erscheint auf deinen Geräten bei jedem Lauf als Warnung. **Wer seine Geräte lange nicht benutzt,
-  sieht sie nicht.** Wähle die Wartezeit danach (3 bis 90 Tage).
+- **Anfragen gegen dein Konto** zeigt die CLI bei jedem Lauf mit Sync, die Desktop- und die Android-App bei jedem
+  Abgleich als Alarm unter „Meldungen“; „Widersprechen …“ geht dort direkt. Das sieht nur, wer eines davon benutzt: Eine
+  gesperrte App prüft nichts, und eine Benachrichtigung aufs Handy gibt es dafür nicht. Öffne Symbolon also öfter, als
+  die Wartezeit lang ist, und wähle sie danach (3 bis 90 Tage).
 - Die Wartezeit zählt jedes Gerät einer Vertrauensperson selbst; der Server kann sie nicht abkürzen.
 - **Grenze:** Ein bösartiger Server kann deinen Widerspruch vor Vertrauenspersonen verstecken. Deshalb fragt die CLI
   vor jeder Freigabe, ob die Vertrauensperson dich persönlich oder telefonisch erreicht hat. Als Vertrauensperson:
   ehrlich beantworten. `k` Vertrauenspersonen, die zusammenarbeiten, können immer übernehmen; wähle sie entsprechend.
+- Lässt sich eine Anfrage gegen dein Konto nicht prüfen (CLI: `INVALID`) oder ist die Liste unvollständig, widersprich im
+  Zweifel.
+- Als Vertrauensperson geht nur ein Konto, mit dem du verbunden bist (gemeinsamer Tresor oder gemeinsame Organisation).
 - Das übernommene Gerät ist unbestätigt; deine Geräte melden es.
-- Nur in der CLI. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).
+- Einrichten, anfragen und freigeben gehen nur in der CLI. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).
 
 ## 12. SSH-Schlüssel und SSH-Agent
 
@@ -467,10 +482,10 @@ Schlüsselbund (Secret Service, eigene Sammlung „Symbolon“) oder einen Secur
   geprüfte. Das gilt auch für die Android-App. Wer ein verlorenes Gerät entfernt, sollte die Geheimnisse ändern, die es
   kannte: Die Kopie auf dem Gerät lässt sich mit der Anwesenheitsprüfung des Geräts weiter lesen.
 - Konto anlegen, wiederherstellen, ein Gerät bestätigen und das Konto löschen gehen auch in der App (Einrichtung,
-  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Teilen und Notfallzugriff gehen nur in der CLI,
-  ebenso die Bestätigung eines Geräts über die Historie (CF-5).
+  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Teilen und das Einrichten des Notfallzugriffs gehen
+  nur in der CLI, ebenso die Bestätigung eines Geräts über die Historie (CF-5).
 - „Meldungen“ zeigt Transparenz-Alarme, Änderungen am Konto durch andere Geräte, Geräte, die sich seit 7 Tagen nicht
-  gemeldet haben, und Zugriffsanfragen. Änderungen nimmst du einzeln zur Kenntnis; Warnungen verschwinden erst mit
+  gemeldet haben, unbekannte Anmeldungen beim Server, Notfallanfragen und Zugriffsanfragen. Änderungen nimmst du einzeln zur Kenntnis; Warnungen verschwinden erst mit
   ihrer Ursache. Das Transparenzprotokoll mit den Zeugen steht im Sicherheitscenter.
 - Website-Icons: aus, bis du sie unter „Website-Icons“ einschaltest und die Adresse des Icon-Diensts deines Betreibers
   einträgst. Dann erfährt dieser Dienst die Hostnamen aus deinen URL-Feldern und deine IP-Adresse.
@@ -694,6 +709,10 @@ symbolon account delete                   # fragt nach dem Handle
 
 In der Desktop-App: Einstellungen → „Konto löschen …“; der Knopf wird erst aktiv, wenn du den Kontonamen eintippst.
 Exportieren geht vorher nur mit der CLI.
+
+Löschen kann nur ein Gerät, das seit mindestens 7 Tagen zum Konto gehört, oder das erste Gerät des Kontos. So kann
+niemand mit einer gestohlenen Sitzung schnell ein eigenes Gerät anmelden und alles löschen. Ein jüngeres Gerät nennt
+dir den Zeitpunkt, ab dem es geht.
 
 Die Löschung ist sofort und endgültig. Solange du einziger Admin eines geteilten Tresors oder einziger Owner einer
 Organisation mit weiteren Mitgliedern bist, lehnt der Server ab: erst übergeben. In geteilten Tresoren bleibt, was du

@@ -19,15 +19,15 @@ import (
 // the device unlocks the collection through the keyring daemon's own prompt (DV-3) and locks it again right after.
 // Both register storage "software" (KS-4). With --key-store tpm2 the secret is sealed by the TPM under a PIN
 // (KS-17…KS-24): the file tpm-<store id> in the data directory holds the sealed object, every command that opens the
-// device asks for the PIN, and the device registers "hardware" unless the TPM is a known software TPM (KS-22). The
-// device record names the store and its store id; a record without them is a file device. The CLI never falls back
+// device asks for the PIN, and the device registers "hardware" unless the TPM is a known software TPM or does not limit
+// the PIN guesses of a thief (KS-22). The device record names the store and its store id; a record without them is a file device. The CLI never falls back
 // from one store to another on its own.
 
 // keyStoreFlag adds --key-store to a command that creates a device.
 func keyStoreFlag(fs *flag.FlagSet) *string {
 	return fs.String("key-store", keystore.KindFile, "where the device key is kept: file (a 0600 file, no user "+
 		"presence), secret-service (the keyring's locked collection, unlocked by its prompt for every command) or "+
-		"tpm2 (sealed by the TPM under a PIN that the TPM's dictionary-attack protection guards)")
+		"tpm2 (sealed by the TPM under a PIN; choose a long one, docs/cli.md)")
 }
 
 // keyRef names the key store of a device in its record (empty for the file) and the storage the device registers
@@ -59,7 +59,35 @@ func checkKeyStore(kind string) error {
 func (e *env) tpmStore(h *home) tpmstore.Store {
 	return tpmstore.Store{Dir: h.dir, Open: e.tpm, PIN: func(_ context.Context, create bool) ([]byte, error) {
 		return tpmPIN(e, create)
-	}}
+	}, Weak: func(l tpmstore.Limit, create bool) { warnTPM(e, l, create) }}
+}
+
+// warnTPM tells the user that the TPM does not limit the PIN guesses of a thief (KS-21): in full before a new PIN is
+// chosen, in one line at every unlock.
+func warnTPM(e *env, l tpmstore.Limit, create bool) {
+	if !create {
+		fmtNotice(e, "reminder: this TPM does not stop a thief from guessing the PIN; only a long PIN protects "+
+			"(docs/cli.md)")
+		return
+	}
+	why, fix := "This computer's TPM has no lockout password. Whoever has the computer can reset the TPM's count of "+
+		"wrong PINs and go on guessing.", "Set a lockout password for the TPM first ('tpm2_changeauth -c lockout') "+
+		"and keep it in a safe place."
+	if l == tpmstore.LimitLoose {
+		why = "This computer's TPM is set to allow a very large number of wrong PINs."
+		fix = "Lower the TPM's limit for wrong PINs first ('tpm2_dictionarylockout --setup-parameters')."
+	}
+	fmt.Fprintf(e.stderr, `
+WARNING: the TPM does not protect a short PIN if this computer is stolen.
+  %s
+  A 6-digit PIN can then be found within days, and with it the thief opens this device's vaults.
+What helps:
+  - Choose a long PIN: at least 12 random letters and digits, or 5 random words.
+  - %s
+  - If the computer is ever stolen, remove this device from another one at once ('symbolon devices rm').
+The device is registered as "software", not as "hardware". Details: docs/cli.md.
+
+`, why, fix)
 }
 
 // tpmPIN asks for the TPM PIN (KS-19): a new one twice, NFC-normalised.
@@ -68,7 +96,7 @@ func tpmPIN(e *env, create bool) ([]byte, error) {
 		p, err := e.secret("TPM PIN: ")
 		return []byte(norm.NFC.String(p)), err
 	}
-	p, err := e.secret("New TPM PIN (at least 6 characters; the TPM locks out after a few wrong PINs): ")
+	p, err := e.secret("New TPM PIN (at least 6 characters, longer is better; letters are allowed): ")
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +126,7 @@ func (e *env) secretService() (keystore.Store, error) {
 // newPlatformSecret creates the platform secret of a new device in the chosen store (checkKeyStore before).
 func newPlatformSecret(ctx context.Context, e *env, h *home, kind string) (crypto.Secret, keyRef, error) {
 	if kind == keystore.KindFile {
-		ps, err := h.platformSecret()
+		ps, err := h.createPlatformSecret(ctx, e)
 		return ps, keyRef{}, err
 	}
 	if kind == keystore.KindTPM2 {
@@ -161,7 +189,7 @@ func storageLine(storage string, f *deviceFile) string {
 	case keystore.KindSecretService:
 		return "software (Secret Service, collection " + keystore.CollectionLabel + ", unlocked by its prompt)"
 	case keystore.KindTPM2:
-		return storage + " (sealed by the TPM under a PIN that its dictionary-attack protection guards)"
+		return storage + " (sealed by the TPM under a PIN)"
 	}
 	return "software (platform secret in a 0600 file, no user presence)"
 }

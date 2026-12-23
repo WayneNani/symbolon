@@ -40,24 +40,24 @@ func (f *emFail) CreateEmergencyRequest(ctx context.Context, id, owner, auth log
 	return f.EmergencyTransport.CreateEmergencyRequest(ctx, id, owner, auth, r)
 }
 
-func (f *emFail) ListEmergencyRequests(ctx context.Context) ([]sync.EmergencyRequest, error) {
+func (f *emFail) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequestList, error) {
 	if f.fail["requests"] {
-		return nil, errBoom
+		return sync.EmergencyRequestList{}, errBoom
 	}
 	l, err := f.EmergencyTransport.ListEmergencyRequests(ctx)
 	if f.requests != nil {
-		l = f.requests(l)
+		l.Requests = f.requests(l.Requests)
 	}
 	return l, err
 }
 
-func (f *emFail) ListEmergencyShares(ctx context.Context) ([]sync.EmergencyShare, error) {
+func (f *emFail) ListEmergencyShares(ctx context.Context, owner logs.ID) (sync.EmergencyShareList, error) {
 	if f.fail["shares"] {
-		return nil, errBoom
+		return sync.EmergencyShareList{}, errBoom
 	}
-	l, err := f.EmergencyTransport.ListEmergencyShares(ctx)
+	l, err := f.EmergencyTransport.ListEmergencyShares(ctx, owner)
 	if f.shares != nil {
-		l = f.shares(l)
+		l.Shares = f.shares(l.Shares)
 	}
 	return l, err
 }
@@ -293,7 +293,7 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	}{{s.owner, true, false, false}, {t1, false, true, false}, {t2, false, false, true}} {
 		v, err := c.x.e.EmergencyRequests(w.ctx, c.x.em())
 		ok(t, err)
-		if len(v) != 1 || v[0].Err != nil || v[0].Own != c.own || v[0].Mine != c.mine || (v[0].Seen != 0) != c.trusteeRec {
+		if len(v.Requests) != 1 || v.Requests[0].Err != nil || v.Requests[0].Own != c.own || v.Requests[0].Mine != c.mine || (v.Requests[0].Seen != 0) != c.trusteeRec {
 			t.Fatalf("view %+v", v)
 		}
 	}
@@ -316,7 +316,7 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	}}
 	v, err := t2.e.EmergencyRequests(w.ctx, garbled)
 	ok(t, err)
-	if len(v) != 3 || v[0].Err == nil || v[1].Err == nil || v[2].Err != nil {
+	if len(v.Requests) != 3 || v.Requests[0].Err == nil || v.Requests[1].Err == nil || v.Requests[2].Err != nil {
 		t.Fatalf("garbled views %+v", v)
 	}
 	sp2 := t2.withSpy()
@@ -328,7 +328,7 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	}
 	v, err = t2.e.EmergencyRequests(w.ctx, t2.em())
 	ok(t, err)
-	want(t, v[0].Err, errBoom)
+	want(t, v.Requests[0].Err, errBoom)
 	t2.reopen()
 
 	// approve: errors, then the release
@@ -375,8 +375,8 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	// shares listing
 	sh, err := t2.e.EmergencyShares(w.ctx, t2.d, t2.em())
 	ok(t, err)
-	if len(sh) != 1 {
-		t.Fatalf("%d shares", len(sh))
+	if len(sh.Shares) != 1 {
+		t.Fatalf("%d shares", len(sh.Shares))
 	}
 	_, err = t2.e.EmergencyShares(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"shares": true}})
 	want(t, err, errBoom)
@@ -388,7 +388,7 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	}}
 	sh, err = t2.e.EmergencyShares(w.ctx, t2.d, odd)
 	ok(t, err)
-	if len(sh) != 0 {
+	if len(sh.Shares) != 0 {
 		t.Fatal("invalid shares listed")
 	}
 
@@ -469,8 +469,8 @@ func TestEmergencyMutationGuards(t *testing.T) {
 	for _, x := range []*dev{r2, r3} {
 		v, err := x.e.EmergencyRequests(w.ctx, x.em())
 		ok(t, err)
-		if v[0].Request == nil || v[0].ReleaseAt != v[0].Seen+emWait {
-			t.Fatalf("view %+v", v[0])
+		if v.Requests[0].Request == nil || v.Requests[0].ReleaseAt != v.Requests[0].Seen+emWait {
+			t.Fatalf("view %+v", v.Requests[0])
 		}
 	}
 	w.clock += emWait
@@ -528,14 +528,14 @@ func TestEmergencyMutationGuards(t *testing.T) {
 	flog, fkeys := forgedLogWith(t, acct(other))
 	ol, err := req.e.PeerLog(w.ctx, acct(s.owner))
 	ok(t, err)
-	oshares, err := other.em().ListEmergencyShares(w.ctx)
+	oshares, err := other.em().ListEmergencyShares(w.ctx, logs.ID{})
 	ok(t, err)
 	share, err := emergency.OpenShare([]*crypto.AuthorityKeys{other.d.Identity()}, ol, s.auth, other.d.Log().Ref(),
-		oshares[0].Envelope)
+		oshares.Shares[0].Envelope)
 	ok(t, err)
 	wire, err := req.em().ListEmergencyRequests(w.ctx)
 	ok(t, err)
-	parsed, err := emergency.ParseRequest(wire[0].Request)
+	parsed, err := emergency.ParseRequest(wire.Requests[0].Request)
 	ok(t, err)
 	forgedRel := emergency.SealRelease(fkeys, parsed, share, req.d.Identity().Bundle())
 	fresh2 := w.device(req.d, &forging{Transport: req.tr, account: acct(other), log: flog}, sync.JoinedGenesis)
@@ -552,7 +552,7 @@ func TestEmergencyMutationGuards(t *testing.T) {
 	}}
 	v, err := r2.e.EmergencyRequests(w.ctx, unknown)
 	ok(t, err)
-	want(t, v[0].Err, sync.ErrTrustee)
+	want(t, v.Requests[0].Err, sync.ErrTrustee)
 	// the requester's own request is not found among the others' and vice versa
 	want(t, req.e.ApproveEmergency(w.ctx, req.d, req.em(), id), sync.ErrNotFound)
 	_, err = r2.e.CombineEmergency(w.ctx, r2.d, r2.em(), id)
@@ -572,12 +572,12 @@ func TestEmergencyRotation(t *testing.T) {
 	for _, x := range []*dev{s.owner, t2} {
 		v, err := x.e.EmergencyRequests(w.ctx, x.em())
 		ok(t, err)
-		want(t, v[0].Err, emergency.ErrSuperseded)
+		want(t, v.Requests[0].Err, emergency.ErrSuperseded)
 	}
 	v, err := t1.e.EmergencyRequests(w.ctx, t1.em())
 	ok(t, err)
-	if v[0].Err != nil || !v[0].Mine {
-		t.Fatalf("own view %+v", v[0])
+	if v.Requests[0].Err != nil || !v.Requests[0].Mine {
+		t.Fatalf("own view %+v", v.Requests[0])
 	}
 	id := s.request(t, 0)
 	for _, x := range []*dev{t2, t3} {
@@ -623,4 +623,52 @@ func TestSeeEmergencyNoAliasing(t *testing.T) {
 	if _, found := e.Emergency(logs.Hash{0x10}); found {
 		t.Fatal("unsaved record visible")
 	}
+}
+
+// cutEmergency marks every listing incomplete.
+type cutEmergency struct{ sync.EmergencyTransport }
+
+func (c cutEmergency) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequestList, error) {
+	l, err := c.EmergencyTransport.ListEmergencyRequests(ctx)
+	l.OwnTruncated = true
+	return l, err
+}
+
+func (c cutEmergency) ListEmergencyShares(ctx context.Context, owner logs.ID) (sync.EmergencyShareList, error) {
+	l, err := c.EmergencyTransport.ListEmergencyShares(ctx, owner)
+	l.Truncated = owner == (logs.ID{})
+	return l, err
+}
+
+// TestRule_EA32_IncompleteListing: the marks of an incomplete listing reach the caller with what was listed; the
+// holder's share is asked for by its owner, so that a long list of others does not hide it.
+func TestRule_EA32_IncompleteListing(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2", "t3")
+	w := s.w
+	s.setup(t, 2)
+	id := s.request(t, 0)
+	t2 := s.trustees[1]
+	v, err := t2.e.EmergencyRequests(w.ctx, cutEmergency{t2.em()})
+	ok(t, err)
+	if len(v.Requests) != 1 || !v.OwnTruncated || v.Truncated {
+		t.Fatalf("views %+v", v)
+	}
+	sh, err := t2.e.EmergencyShares(w.ctx, t2.d, cutEmergency{t2.em()})
+	ok(t, err)
+	if len(sh.Shares) != 1 || !sh.Truncated {
+		t.Fatalf("shares %+v", sh)
+	}
+	w.clock += emWait
+	crowded := &emFail{EmergencyTransport: byOwner{t2.em()}}
+	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, crowded, id))
+}
+
+// byOwner lists no share unless one owner's is asked for (the holder's own ones are beyond the pages it reads).
+type byOwner struct{ sync.EmergencyTransport }
+
+func (b byOwner) ListEmergencyShares(ctx context.Context, owner logs.ID) (sync.EmergencyShareList, error) {
+	if owner == (logs.ID{}) {
+		return sync.EmergencyShareList{Truncated: true}, nil
+	}
+	return b.EmergencyTransport.ListEmergencyShares(ctx, owner)
 }

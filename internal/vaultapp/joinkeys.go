@@ -79,8 +79,10 @@ func (a *App) joinOptions(o *onboarding) account.Options {
 // the server's RP ID as for a recovery (RI-8), the account of the handle, then the platform secret and the authority
 // id in memory. deviceOnly keeps the keys locks of this device only.
 func (a *App) BeginKeyPairing(ctx context.Context, req PairingRequest, deviceOnly bool) (KeySetup, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	return setUp(a, ctx, func(ctx context.Context) (KeySetup, error) { return a.beginKeyPairingLocked(ctx, req, deviceOnly) })
+}
+
+func (a *App) beginKeyPairingLocked(ctx context.Context, req PairingRequest, deviceOnly bool) (KeySetup, error) {
 	if a.cfg.SecurityKeys == nil {
 		return KeySetup{}, CodeUnavailable
 	}
@@ -101,8 +103,10 @@ func (a *App) BeginKeyPairing(ctx context.Context, req PairingRequest, deviceOnl
 // StartKeyPairing starts the rendezvous of a pairing with keys once at least one key is anchored (05 §3 steps 1–2,
 // with the chosen authority id and the keys' storage in U) and returns the code; AwaitPairing finishes it.
 func (a *App) StartKeyPairing(ctx context.Context) (PairingCode, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	return setUp(a, ctx, func(ctx context.Context) (PairingCode, error) { return a.startKeyPairingLocked(ctx) })
+}
+
+func (a *App) startKeyPairingLocked(ctx context.Context) (PairingCode, error) {
 	o, err := a.keyOnboarding()
 	if err != nil {
 		return PairingCode{}, err

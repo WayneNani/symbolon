@@ -68,6 +68,9 @@ type env struct {
 	secrets func() (keystore.SecretAPI, error)
 	// tpm opens the TPM of --key-store tpm2 (07 KS-17; nil: /dev/tpmrm0); tests use swtpm.
 	tpm func() (tpm2.Transport, func() error, error)
+	// holds are the locks on data directories that the command holds, lost the error that made it lose one (lock.go).
+	holds []*hold
+	lost  error
 }
 
 func systemEnv() *env {
@@ -107,12 +110,24 @@ func (e *env) reader() *bufio.Reader {
 
 // line prints a prompt to stderr and reads one line from stdin (echoed).
 func (e *env) line(prompt string) (string, error) {
-	fmt.Fprint(e.stderr, prompt)
-	return readLine(e.reader())
+	var s string
+	err := e.unlocked(func() (err error) {
+		fmt.Fprint(e.stderr, prompt)
+		s, err = readLine(e.reader())
+		return err
+	})
+	return s, err
 }
 
 // secret prints a prompt to stderr and reads one line without echo when stdin is a terminal.
-func (e *env) secret(prompt string) (string, error) { return e.hidden(e, prompt) }
+func (e *env) secret(prompt string) (string, error) {
+	var s string
+	err := e.unlocked(func() (err error) {
+		s, err = e.hidden(e, prompt)
+		return err
+	})
+	return s, err
+}
 
 func readLine(r *bufio.Reader) (string, error) {
 	s, err := r.ReadString('\n')
@@ -171,7 +186,7 @@ func commands() map[string]command {
 		"recover":        {cmdRecover, "join this device with a recovery code"},
 		"unlock":         {cmdUnlock, "unlock --key: join this device with a FIDO2 security key (passkey with PRF)"},
 		"passkey":        {cmdPasskey, passkeyUsage + ": passkeys on FIDO2 security keys (spec/05 §2.1)"},
-		"devices":        {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates"},
+		"devices":        {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates; devices revoke <id> ends an unknown sign-in at the server"},
 		"recovery-codes": {cmdRecoveryCodes, "recovery-codes new: a new set of recovery codes replaces the active one"},
 		"status":         {cmdStatus, "sync and show the state of this device"},
 		"fork":           {cmdFork, "fork [show | accept | resolve | export]: compare, accept or resolve a forked account log"},
@@ -179,7 +194,7 @@ func commands() map[string]command {
 		"item":           {cmdItem, "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff"},
 		"trash":          {cmdTrash, "trash list|restore|purge: items moved to the trash (kept 30 days)"},
 		"totp":           {cmdTOTP, "print the current TOTP code of an item"},
-		"vault":          {cmdVault, "vault create [--shared] [--org O] <name> | list | grant | request | requests | approve | deny | release | fork"},
+		"vault":          {cmdVault, "vault create [--shared] [--org O] <name> | list | accept | decline | grant | request | requests | approve | deny | release | fork"},
 		"contact":        {cmdContact, contactUsage},
 		"org":            {cmdOrg, "org create|invite|join|admit|members|remove|release|fork (families and teams)"},
 		"group":          {cmdGroup, "group set <org> <group> <member>...: the members of a group of an org"},
@@ -232,6 +247,10 @@ func run(ctx context.Context, args []string, e *env) int {
 		return 2
 	}
 	err := c.run(ctx, e, args[1:])
+	e.unlock()
+	if e.lost != nil { // a question whose answer no longer counts reads as "no"; this is the reason
+		err = e.lost
+	}
 	if err == nil {
 		return 0
 	}
@@ -275,6 +294,9 @@ const (
 	errUsage  cliError = "invalid usage"
 	errInput  cliError = "no input"
 	errExists cliError = "this directory already holds a Symbolon device or machine"
+	// errNoPlatform: a device or machine whose platform-secret file is gone.
+	errNoPlatform cliError = "the file platform-secret is missing: without it nothing in this directory opens. " +
+		"Restore it from a backup; if there is none, remove the directory and set up this device or machine again"
 	errNoHome cliError = "no Symbolon device or machine here; run 'symbolon init', 'pair', 'recover' or 'machine init'"
 )
 

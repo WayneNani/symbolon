@@ -103,7 +103,10 @@ func New(t testing.TB, now time.Time) *Repo {
 	return r
 }
 
-func (r *Repo) repo() tufrepo.Repo { return tufrepo.Repo{Dir: r.Dir, SHA3: r.SHA3} }
+func (r *Repo) repo() tufrepo.Repo {
+	root, _ := os.ReadFile(filepath.Join(r.Dir, "1.root.json")) // none before the first root is written
+	return tufrepo.Repo{Dir: r.Dir, SHA3: r.SHA3, Trusted: root}
+}
 
 func (r *Repo) check(err error) {
 	r.T.Helper()

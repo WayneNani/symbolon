@@ -67,6 +67,8 @@ replaces the system roots for the push client only, a push server behind an inte
 needs `SYMBOLON_SHARE_DIR`; default off), `SYMBOLON_MAIL_CONFIRM=on` (links with email confirmation and the code
 requests, spec/18 §10; needs `SYMBOLON_SHARE_DIR` and the separate `symbolon-mailer`; default off),
 `SYMBOLON_ATTACHMENT_VAULT_QUOTA` and `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA` (bytes; defaults 2 GiB and 8 GiB),
+`SYMBOLON_ITEM_VAULT_QUOTA` and `SYMBOLON_ITEM_ACCOUNT_QUOTA` (bytes of item revisions, spec/04 IQ-1; defaults 1 GiB
+and 4 GiB),
 `SYMBOLON_WITNESSES` (comma-separated kids of the transparency witnesses whose co-signatures are accepted, at most 8;
 spec/20) and `SYMBOLON_IDP_ISSUERS` (file with the OIDC issuers and their JWK sets for the IdP policy, read at start;
 spec/24). Explanations for operators: docs/betrieb.md.
@@ -157,7 +159,8 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; continuity trigger | own account log; other accounts' logs for co-members of a vault or org and for authors in the caller's vaults and orgs (`may_read_account()`), for former co-members and for the members of a vault the account has left only the prefix up to the end of the sharing or of that membership, the larger of the two (`former_peer_upto()`, spec/05 SH-2a, SH-2b); vault logs: read members, append admins; org logs: read members, append owners and admins |
 | `vaults`, `vault_members` | vault owner; server-side role (read/write/admin), a mirror the clients set from their grants and revokes | members read; creator becomes admin; changes only through `set_vault_member()` (vault admins; a new member must share an org with the admin; an admin remains) |
 | `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head record ≤ 64 KiB (spec/04 SY-5: signed head and changed triples); continuity trigger | read members, append write/admin |
-| `item_blobs` | (vault, item, rev, blob_hash) PK with blob_hash = SHA-256(blob) generated (spec/04 SY-6: a race loser sits next to the referenced blob, nothing is replaced), blob ≤ 1 MiB + 64 KiB; rev trigger | metadata for members; blob only via `fetch_item_blobs()`, by (item, rev, blob_hash) |
+| `item_blobs` | (vault, item, rev, blob_hash) PK with blob_hash = SHA-256(blob) generated (spec/04 SY-6: a race loser sits next to the referenced blob, nothing is replaced), blob ≤ 1 MiB + 64 KiB; rev trigger | metadata for members; blob only via `fetch_item_blobs()`, by (item, rev, blob_hash); stored only via `put_item_blob()` |
+| `item_usage_vaults`, `item_usage_accounts` | bytes of the item revisions per vault and per author (spec/04 IQ-1), kept by a trigger on `item_blobs` | none (only the quota check) |
 | `envelopes` | account, id, recipient tag, log_seq, payload ≤ 320 KiB, cursor | own account metadata; payload only via fetch functions |
 | `pairing_sessions` | pairing, confirmation and machine-request rendezvous, 10 min, one request, one response, poll-token hash | own account; pairing and machine-request creation and response pickup via definer functions |
 | `machines` | machine id, owner account, kid, bundle, revoked_at (spec/05 §10) | own account: select, insert, revoke |
@@ -189,6 +192,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | Service | RPC | Privilege |
 |---|---|---|
 | AuthService | CreateAccount, GetRelyingParty, ResolveAccount, BeginAuthoritySignIn, FinishAuthoritySignIn, BeginWebAuthnLogin, FinishWebAuthnLogin | public |
+| | ListAuthorities | account.read |
 | | BeginWebAuthnRegistration, FinishWebAuthnRegistration, RegisterAuthority, RevokeAuthority, RevokeCredential | account.write |
 | | SignOut | authenticated |
 | AccountService | AppendAccountLogEntry, PutEnvelope, PutGossip | account.write |
@@ -260,6 +264,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | RegisterAuthority for the own account | sign-in | allow | deny | allow | allow | allow | deny |
 | RevokeAuthority of an own authority | sign-in | allow | deny | allow | allow | allow | deny |
 | RevokeCredential of an own login-only credential | sign-in | allow | deny | allow | allow | allow | deny |
+| ListAuthorities of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | SignOut | sign-in | allow | allow | allow | allow | allow | allow |
 | AppendAccountLogEntry to the own log | sign-in | allow | deny | allow | allow | allow | deny |
 | GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | deny |

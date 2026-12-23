@@ -12,17 +12,24 @@
 #       private key file without passphrase) the packages get their native signature: rpm a header signature, deb
 #       a debsign signature (ar member _gpgorigin, a detached signature over debian-binary, control.tar.gz and
 #       data.tar.gz).
+#   scripts/packages.sh names
+#       Prints the file names that build makes for SYMBOLON_VERSION.
+#   scripts/packages.sh verify <package> <unsigned package> <public key file>
+#       The check of a package from elsewhere. Without the key file (release/packages.asc, checked in once packages are
+#       signed) <package> must be <unsigned package> byte for byte. With it, <package> may also carry a native
+#       signature: `compare` must succeed and the signature must verify with a key of the file (deb: gpg; rpm:
+#       rpmkeys with a key database of its own). release.yml checks the signed packages, release-verify.sh the assets.
 #   scripts/packages.sh compare <package> <unsigned package>
 #       Succeeds if <package> is <unsigned package> or that package with its native signature: a deb is the
 #       unsigned one plus a trailing ar member _gpgorigin, an rpm has the same lead, header and payload (only the
-#       signature header differs). release.yml compares the signed with the unsigned build, release-verify.sh the
-#       release asset with its local rebuild.
+#       signature header differs). It says nothing about who signed: that is `verify`.
 #
 # Reproducible: the same binaries, version and SOURCE_DATE_EPOCH give the same unsigned packages byte for byte.
 set -eu
 
 usage() {
-  echo "usage: scripts/packages.sh build <outdir> | compare <package> <unsigned package>" >&2
+  echo "usage: scripts/packages.sh build <outdir> | names | verify <package> <unsigned package> <key file> |" \
+    "compare <package> <unsigned package>" >&2
   exit 2
 }
 
@@ -57,6 +64,9 @@ compare() {
       # Same leading bytes, then exactly one more member, the debsign signature.
       cmp -s -n "$n" "$pkg" "$ref" || return 1
       [ "$(ar t "$pkg" | tr '\n' ' ')" = "$(ar t "$ref" | tr '\n' ' ')_gpgorigin " ] || return 1
+      # Nothing after it: a member is a 60-byte header and the content, padded to an even length.
+      s="$(ar p "$pkg" _gpgorigin | wc -c)"
+      [ "$(wc -c < "$pkg")" -eq $((n + 60 + s + s % 2)) ] || return 1
       ;;
     *.rpm)
       tmp="$(mktemp -d)"
@@ -69,15 +79,60 @@ compare() {
   esac
 }
 
-build() {
-  out="$1"
-  version="${SYMBOLON_VERSION:-}"
-  case "$version" in
+verify() {
+  pkg="$1"
+  ref="$2"
+  key="$3"
+  if cmp -s "$pkg" "$ref"; then
+    return 0
+  fi
+  if [ ! -f "$key" ]; then
+    echo "packages: $pkg differs from the local build, and there is no key for package signatures ($key)" >&2
+    return 1
+  fi
+  if ! compare "$pkg" "$ref"; then
+    echo "packages: $pkg is not the local build plus a signature" >&2
+    return 1
+  fi
+  tmp="$(mktemp -d)"
+  ok=0
+  case "$ref" in
+    *.deb)
+      ar p "$pkg" _gpgorigin > "$tmp/sig"
+      if gpg --batch --quiet --homedir "$tmp" --import "$key" 2>/dev/null &&
+        ar p "$pkg" debian-binary control.tar.gz data.tar.gz |
+        gpg --batch --homedir "$tmp" --verify "$tmp/sig" - 2>"$tmp/log"; then ok=1; fi
+      ;;
+    *.rpm)
+      # Without a signature rpmkeys succeeds too ("digests OK"), so the word is required (LC_ALL=C: its text
+      # is translated).
+      if ! command -v rpmkeys >/dev/null; then
+        echo "packages: rpmkeys (package rpm) is needed for the signature of $pkg" >"$tmp/log"
+      elif rpmkeys --dbpath "$tmp/db" --import "$key" 2>"$tmp/log" &&
+        LC_ALL=C rpmkeys --dbpath "$tmp/db" --checksig "$pkg" >"$tmp/log" 2>&1 &&
+        grep -q ': digests signatures OK$' "$tmp/log"; then ok=1; fi
+      ;;
+  esac
+  [ "$ok" -eq 1 ] || cat "$tmp/log" >&2 || true
+  rm -rf -- "$tmp"
+  if [ "$ok" -ne 1 ]; then
+    echo "packages: the signature of $pkg does not verify with $key" >&2
+    return 1
+  fi
+}
+
+need_version() {
+  case "${SYMBOLON_VERSION:-}" in
     "" | *[!0-9A-Za-z.-]*)
       echo "packages: SYMBOLON_VERSION must be set (0-9, A-Z, a-z, '.', '-')" >&2
       exit 2
       ;;
   esac
+}
+
+build() {
+  out="$1"
+  need_version
   case "${SOURCE_DATE_EPOCH:-}" in
     "" | *[!0-9]*)
       echo "packages: SOURCE_DATE_EPOCH must be set (seconds; the commit time of the tag)" >&2
@@ -94,32 +149,58 @@ build() {
   fi
   export SYMBOLON_VERSION SOURCE_DATE_EPOCH SYMBOLON_PACKAGE_KEY="${SYMBOLON_PACKAGE_KEY:-}" GLIBC_MIN="$glibc"
   mkdir -p "$out"
-  for a in amd64 arm64; do
-    pack symbolon "$a" "out/release/linux_$a"
-    pack symbolon-server "$a" "out/release/linux_$a"
-  done
-  pack symbolon-desktop amd64 out/desktop
+  packages | while read -r name arch bindir; do pack "$name" "$arch" "$bindir"; done
   (cd "$out" && sha256sum -- *)
 }
 
-# pack NAME ARCH BINDIR: NAME_<version>_<arch>.deb and NAME-<version>.<rpm arch>.rpm (fixed names: nfpm's own
+# packages: one line "NAME ARCH BINDIR" per pair of a deb and an rpm.
+packages() {
+  for a in amd64 arm64; do
+    echo "symbolon $a out/release/linux_$a"
+    echo "symbolon-server $a out/release/linux_$a"
+  done
+  echo "symbolon-desktop amd64 out/desktop"
+}
+
+# deb_name, rpm_name NAME ARCH: NAME_<version>_<arch>.deb and NAME-<version>.<rpm arch>.rpm (fixed names: nfpm's own
 # would carry "~" for a pre-release, which is no TUF target path character and which GitHub renames).
-pack() {
+deb_name() { echo "$1_${SYMBOLON_VERSION}_$2.deb"; }
+rpm_name() {
   case "$2" in
-    amd64) rpmarch=x86_64 ;;
-    arm64) rpmarch=aarch64 ;;
+    amd64) echo "$1-$SYMBOLON_VERSION.x86_64.rpm" ;;
+    arm64) echo "$1-$SYMBOLON_VERSION.aarch64.rpm" ;;
     *) return 1 ;;
   esac
+}
+
+names() {
+  need_version
+  packages | while read -r name arch _; do
+    deb_name "$name" "$arch"
+    rpm_name "$name" "$arch"
+  done
+}
+
+# pack NAME ARCH BINDIR
+pack() {
   PKG_ARCH="$2" BIN_DIR="$3" "$nfpm" package --config "packaging/nfpm/$1.yaml" --packager deb \
-    --target "$out/$1_${SYMBOLON_VERSION}_$2.deb" >/dev/null
+    --target "$out/$(deb_name "$1" "$2")" >/dev/null
   PKG_ARCH="$2" BIN_DIR="$3" "$nfpm" package --config "packaging/nfpm/$1.yaml" --packager rpm \
-    --target "$out/$1-${SYMBOLON_VERSION}.$rpmarch.rpm" >/dev/null
+    --target "$out/$(rpm_name "$1" "$2")" >/dev/null
 }
 
 case "${1:-}" in
   build)
     [ "$#" -eq 2 ] || usage
     build "$2"
+    ;;
+  names)
+    [ "$#" -eq 1 ] || usage
+    names
+    ;;
+  verify)
+    [ "$#" -eq 4 ] || usage
+    verify "$2" "$3" "$4"
     ;;
   compare)
     [ "$#" -eq 3 ] || usage

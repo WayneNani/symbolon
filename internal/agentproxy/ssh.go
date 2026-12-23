@@ -102,7 +102,7 @@ func (p *Proxy) newAgent() *sshagent.Agent {
 // SSHAgent returns the SSH agent of the certificates; nil without SSH secrets.
 func (p *Proxy) SSHAgent() *sshagent.Agent { return p.agent }
 
-// expire drops the grants whose window is over (PX-17) and reloads the agent with the rest.
+// expire drops and wipes the grants whose window is over (PX-7, PX-17) and reloads the agent with the rest.
 func (p *Proxy) expire() {
 	p.mu.Lock()
 	now := p.cfg.Now()
@@ -113,7 +113,9 @@ func (p *Proxy) expire() {
 		}
 	}
 	p.mu.Unlock()
-	p.reload()
+	if p.agent != nil {
+		p.reload()
+	}
 }
 
 // reload loads the keys of the open SSH grants into the agent (PX-16).

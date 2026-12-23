@@ -66,7 +66,7 @@ func TestAgentExchange(t *testing.T) {
 	ref, _ := ParseRef("symbolon://broker/policy")
 	self := NewMachineSource(br.Machine, func(context.Context) (sync.Transport, error) { return br.Session(), nil },
 		0, now)
-	b := &Broker{Source: src, Self: self, PolicyRef: ref, Now: now, Start: now(), Replay: &ReplayCache{},
+	b := &Broker{Source: src, Self: self, PolicyRef: ref, Now: now, Start: now().Add(-time.Hour), Replay: &ReplayCache{},
 		Rates: &RoleRates{}}
 	ok(t, b.RefreshPolicy(w.Ctx))
 	var audit, logBuf bytes.Buffer

@@ -94,26 +94,26 @@ func (s *session) versionAttachments(ctx context.Context, id string, rev uint64)
 	return out, nil
 }
 
-// saveVersionAttachment saves an attachment of a verified revision like saveAttachment (AT-10).
-func (s *session) saveVersionAttachment(ctx context.Context, id string, rev uint64, attID string, dialogs Dialogs) (bool, error) {
+// versionAttachment finds an attachment of a verified revision (HI-9).
+func (s *session) versionAttachment(ctx context.Context, id string, rev uint64, attID string) (savedRef, error) {
 	e, r, err := s.version(ctx, id, rev)
 	if err != nil {
-		return false, err
+		return savedRef{}, err
 	}
 	p, err := versionPlain(r)
 	if err != nil {
-		return false, err
+		return savedRef{}, err
 	}
 	aid, ok := parseID(attID)
 	if !ok {
-		return false, CodeNotFound
+		return savedRef{}, CodeNotFound
 	}
 	for _, a := range p.Attachments {
 		if logs.ID(a.ID) == aid {
-			return s.saveRef(ctx, e.vault, r, a, dialogs)
+			return savedRef{vault: e.vault, rev: r, ref: a}, nil
 		}
 	}
-	return false, CodeNotFound
+	return savedRef{}, CodeNotFound
 }
 
 // RestoreVersion writes an earlier verified version as a new version of a live item.
@@ -130,7 +130,9 @@ func (b *Bindings) GetVersionAttachments(itemID string, rev uint64) ([]Attachmen
 
 // SaveVersionAttachment asks where to save an attachment of a verified version; false when cancelled.
 func (b *Bindings) SaveVersionAttachment(itemID string, rev uint64, attachmentID string) (bool, error) {
-	return on(b, func(ctx context.Context, s *session) (bool, error) {
-		return s.saveVersionAttachment(ctx, itemID, rev, attachmentID, b.app.cfg.Dialogs)
+	return run(b, func(ctx context.Context) (bool, error) {
+		return b.app.saveAttachment(ctx, func(ctx context.Context, s *session) (savedRef, error) {
+			return s.versionAttachment(ctx, itemID, rev, attachmentID)
+		})
 	})
 }

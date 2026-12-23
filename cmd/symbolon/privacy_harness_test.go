@@ -16,6 +16,9 @@ func (c memConn) DeleteAccount(ctx context.Context, handle string) ([]client.Del
 	if err := c.w.hit(); err != nil {
 		return nil, err
 	}
+	if c.w.deleteErr != nil {
+		return nil, c.w.deleteErr
+	}
 	bs, err := c.Session.DeleteAccount(ctx, handle)
 	var out []client.DeletionBlocker
 	for _, b := range bs {

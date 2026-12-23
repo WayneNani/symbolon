@@ -109,6 +109,10 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   commit.
 - sync/authority.go:44 #483 SBR (`if !info.Superseded`): for an identity that is not superseded both paths return
   the bundle without superseded flag and rotate position.
+- sync/engine.go:191 and 192 SBR (`CheckStored`: the `if !errors.Is(changed, ErrStateChanged)` and its `return changed`,
+  OI-324): without them an error still ends at `raw == nil`, which returns the same `changed`, and an unchanged file is
+  decoded and compared before the same nil is returned. The branch only saves decoding a state of up to 16 MiB on every
+  check.
 - sync/gossip.go:233 #1423 SBR (`reachAccount`, zero target): `contains` ignores the zero position, and the own
   account copy of an engine is never empty, so nothing is fetched either.
 - sync/gossip.go:293 #1485 ROR `cur.Seq > target.Seq` → `!=`: `cur.Seq < target.Seq` returned before.
@@ -256,6 +260,22 @@ Restrictions that are not roles and the binding of a break-glass request to its 
 - logs/forkteam.go:133 #2212 SBR, #2216 ROR and :134 #2217 SBR (`signedAsRemoved`, type check removed or
   weakened): only a set-group may be signed by an account that is no owner or admin (SR-4 with a manager, QU-2);
   every other entry fails the `isAdmin` check below for each signer.
+
+Pending rotation and closing head (OI-309, 2026-12-22, `scripts/mutonce.sh 95` with `MUTONCE_FLAGS="-diff main"`):
+core/cbor, core/tlog and core/logs 98.1 % (314 mutants):
+
+- logs/vault.go:285 #3382 ROR `i > 0` → `i != 0` (`RevokedSinceRotate`): the loop counts down by one from the
+  length, never below zero.
+- logs/vault.go:293 #3394 AOR `v.Len()-1` → `v.Len() + 1`: no role changes after the last entry, so a later
+  position gives the same role.
+
+core/sync 99.2 % (380 mutants, `-diff` against the state before):
+
+- sync/store.go:184 #4634 ROR `>` → `>=` (`room`): one byte at a bound that only decides when a vault or tree stops;
+  not equivalent, not tested.
+- sync/transparency.go:553 #5304 ROR `v.Size == t.View.Size` → `<=` (`scan`): a smaller tree is refused before.
+- sync/gossip.go:306 #1577 ERR (`reachOrgLog`): `floor` cannot fail there, since the copy holds both the mark and
+  the reported position.
 
 ### Other survivors (equivalent)
 
@@ -559,14 +579,15 @@ key, which would otherwise panic on the slice.
 | ctap.go:148 `CTAPDecrypt` (formerly :139) | #943 ROR `len(ct) < aesBlock` → `<=` | with exactly 16 bytes (only the IV) the next check rejects the empty ciphertext with the same `ErrMalformed` |
 | ctap.go:174 `ctapAESKey` (formerly :164) | #971 ERR `return nil, ErrKeySize` → `return nil, nil` | the nil key then fails AES-256-CBC's size check with the same `ErrKeySize`; removing the guard is killed (slice panic) |
 
-### core/crypto, authValue of the TPM2 key store (07 KS-19, OI-72; `-diff main`, ids of 2026-12-21)
+### core/crypto, PIN of the TPM2 key store (07 KS-19, OI-72; ids of 2026-12-22)
 
-8 of 9 mutants of the changed lines killed (88.9 %). The session cryptography of TPM 2.0 is go-tpm's since
-2026-12-21 (docs/entscheidungen.md); core/crypto keeps only `TPMAuthValue`.
+The two survivors of `tpm.go`. The session cryptography of TPM 2.0 is go-tpm's since 2026-12-21
+(docs/entscheidungen.md); core/crypto keeps the derivations from the PIN.
 
 | Location | Id / operator | Why equivalent |
 |---|---|---|
-| tpm.go:16 `TPMAuthValue` | #3167 SBR `defer k.Wipe()` | wiping the HKDF output after its hex encoding has no observable effect |
+| tpm.go:36 `tpmAuth` | #3342 SBR `defer k.Wipe()` | wiping the HKDF output after its hex encoding has no observable effect |
+| tpm.go:59 `DeriveTPMPIN` | #3347 SBR `defer k.Wipe()` | wiping the Argon2id output after the two derivations has no observable effect |
 
 ### core/tuf (AP 2.10; lines and ids of 2026-11-26)
 

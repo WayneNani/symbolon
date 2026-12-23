@@ -86,6 +86,13 @@ service AuthService {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
 
+  // ListAuthorities returns the authorities and the WebAuthn credentials registered for the caller's account that are
+  // not revoked, with the time of their registration. Clients compare them with the validated account log and warn
+  // about every one it does not list (spec/02 LC-2, spec/05 RV-8).
+  rpc ListAuthorities(ListAuthoritiesRequest) returns (ListAuthoritiesResponse) {
+    option (symbolon.authz.v1.privilege) = "account.read";
+  }
+
   // SignOut ends the calling session.
   rpc SignOut(SignOutRequest) returns (SignOutResponse) {
     option (symbolon.authz.v1.privilege) = "authenticated";
@@ -286,6 +293,45 @@ message RevokeCredentialRequest {
 }
 
 message RevokeCredentialResponse {}
+
+message ListAuthoritiesRequest {
+  // The last id of the previous page; empty for the first page. Authorities are ordered by id.
+  bytes after_authority_id = 1 [(buf.validate.field) = {
+    ignore: IGNORE_IF_ZERO_VALUE
+    bytes: {len: 16}
+  }];
+  // The last credential id of the previous page; empty for the first page. Credentials are ordered by id.
+  bytes after_credential_id = 2 [(buf.validate.field).bytes.max_len = 1023];
+  // At most this many of each kind; default 64.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+// RegisteredAuthority is an authority as RegisterAuthority or CreateAccount recorded it.
+message RegisteredAuthority {
+  bytes authority_id = 1;
+  AuthorityKind kind = 2;
+  bytes kid = 3;
+  google.protobuf.Timestamp registered_at = 4;
+}
+
+// RegisteredCredential is a WebAuthn credential that can sign in to the account.
+message RegisteredCredential {
+  bytes credential_id = 1;
+  // The passkey authority it was registered for; empty for a login-only credential (spec/02 §3.5).
+  bytes authority_id = 2;
+  google.protobuf.Timestamp registered_at = 3;
+}
+
+message ListAuthoritiesResponse {
+  repeated RegisteredAuthority authorities = 1;
+  repeated RegisteredCredential credentials = 2;
+  // More authorities or credentials follow: ask again after the last id of each list (after the previous one for an
+  // empty list).
+  bool has_more = 3;
+}
 
 message SignOutRequest {}
 

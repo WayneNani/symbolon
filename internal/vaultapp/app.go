@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	stdsync "sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -100,20 +101,25 @@ type Config struct {
 }
 
 // App is the desktop app's backend: one device, its lock state and the narrow operations of the bindings. All
-// operations are serialised by one mutex; the pairing wait runs outside it.
+// operations are serialised by one mutex; dialogs and the waits for another device or a security key run outside it,
+// and the server calls inside it end when the app locks (lockGate).
 type App struct {
 	cfg  Config
 	clip *clipper
 
 	mu      stdsync.Mutex
-	s       *session // nil while locked
+	s       *session // nil while locked; set by setSession
 	pairing *pairing
 	onboard *onboarding // an account creation or a recovery that waits for the user (onboard.go)
-	idle    Timer
-	idleGen uint64
-	status  syncState
-	agent   *agentHost   // nil without AgentSocket
-	browser *browserHost // nil until ServeBrowser
+	// lockSeq counts the locks of an open session: a dialog that ran without mu belongs to the current session only
+	// if it did not change meanwhile.
+	lockSeq  uint64
+	gate     *lockGate   // lets Lock through (interrupt.go)
+	unlocked atomic.Bool // s != nil, readable without mu
+	idle     *idleTimer
+	status   syncState
+	agent    *agentHost   // nil without AgentSocket
+	browser  *browserHost // nil until ServeBrowser
 	// iconClient reaches the icon service (spec/19 IC-6); built on the first refresh.
 	iconClient *http.Client
 	secrets    *browserext.Limiter
@@ -127,10 +133,15 @@ type App struct {
 	// setupRefused: the last resume of a stored setup with keys was refused by the server (keysetup.go); only then
 	// may CancelSetup delete it.
 	setupRefused bool
-	idpPending   *idpPending // the IdP login of a mobile app that waits for its redirect (mobile.go)
+	// newState: the user chose to replace the missing client state at the next unlock (stored.go).
+	newState   bool
+	idpPending *idpPending // the IdP login of a mobile app that waits for its redirect (mobile.go)
 	// breachMu serialises the breach checks, which run without mu (settings.go); it is taken before mu, never while
 	// mu is held.
 	breachMu stdsync.Mutex
+	// told is the lock state the host was told last (tellLock); tellMu guards it and is never taken before mu.
+	tellMu stdsync.Mutex
+	told   bool
 }
 
 // secretWindows bound the secrets that leave Go on a call of the UI: revealed and copied values, revealed diff and
@@ -177,38 +188,39 @@ func New(cfg Config) *App {
 		cfg.Storage = logs.StorageSoftware
 	}
 	a := &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout},
-		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}}
+		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}, gate: newLockGate()}
+	a.idle = &idleTimer{clock: cfg.Clock, lock: a.Lock}
 	a.agent = newAgentHost(a)
 	return a
 }
 
 func (a *App) now() uint64 { return uint64(a.cfg.Clock.Now().Unix()) } //nolint:gosec // G115: the clock is after 1970
 
-// LockState reports the lock state.
+// LockState reports the lock state; it never waits for a running operation.
 func (a *App) LockState() string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.s == nil {
-		return Locked
+	if a.unlocked.Load() {
+		return Unlocked
 	}
-	return Unlocked
+	return Locked
 }
 
 // Lock drops every key and decrypted value and clears a copied value (07 KS-5). It is what the idle timer, the
-// screen lock and suspend (desktop/, logind) and the user's "lock" call.
+// screen lock and suspend (desktop/, logind) and the user's "lock" call. It waits for no dialog, server or key store
+// (KS-5a): it cancels the running operation first.
 func (a *App) Lock() {
-	a.mu.Lock()
-	changed := a.lockLocked()
-	a.mu.Unlock()
-	if changed {
-		a.cfg.OnLock(Locked)
+	defer a.tellLock()
+	if !a.gate.request() {
+		return // a device is being set up: no session is open, and the setup locks when it is done (setUp)
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	defer a.gate.done()
+	a.lockLocked()
 }
 
-// lockLocked locks with a.mu held and reports whether the state changed.
-func (a *App) lockLocked() bool {
-	a.stopIdle()
-	a.clip.clear()
+// lockLocked locks with a.mu held. The caller calls tellLock once it released a.mu.
+func (a *App) lockLocked() {
+	a.idle.stop()
 	a.dropImportLocked()
 	if a.idpCancel != nil {
 		a.idpCancel() // the login's token would be presented in a session that is gone
@@ -218,71 +230,47 @@ func (a *App) lockLocked() bool {
 	}
 	a.idpPending = nil
 	if a.s == nil {
-		return false
+		return
 	}
+	a.lockSeq++
 	a.agentLockLocked()
 	a.browserLockLocked()
 	a.stopAutoTypeLocked(autotype.ReasonLocked)
 	a.s.flush()
 	a.s.wipe()
-	a.s = nil
-	return true
+	a.setSession(nil)
 }
 
 // touch records a call from the UI: it restarts the idle timer while unlocked.
-func (a *App) touch() {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.s == nil {
-		return
-	}
-	a.startIdle()
-}
+func (a *App) touch() { a.idle.touch() }
 
-func (a *App) startIdle() {
-	a.stopIdle()
-	a.idleGen++
-	gen := a.idleGen
-	a.idle = a.cfg.Clock.AfterFunc(a.cfg.IdleTimeout, func() { a.idleLock(gen) })
-}
-
-func (a *App) stopIdle() {
-	if a.idle != nil {
-		a.idle.Stop()
-		a.idle = nil
-	}
-}
-
-// idleLock locks unless the UI was used after the timer of gen was started.
-func (a *App) idleLock(gen uint64) {
-	a.mu.Lock()
-	if gen != a.idleGen {
-		a.mu.Unlock()
-		return
-	}
-	changed := a.lockLocked()
-	a.mu.Unlock()
-	if changed {
-		a.cfg.OnLock(Locked)
-	}
-}
+// startIdle starts the idle timer of the open session; a.mu is held.
+func (a *App) startIdle() { a.idle.start(a.cfg.IdleTimeout) }
 
 // Unlock reads the platform secret from the key store (the store's own prompt is the user presence, KS-2), signs
 // in, checks the account log against the persisted high-water mark, restores the device and syncs. When the server
 // is unreachable or forks, it opens read-only on the device's own validated copies (07 CS-18).
 func (a *App) Unlock(ctx context.Context) error {
+	defer a.tellLock()
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.s != nil {
-		a.mu.Unlock()
 		return nil
 	}
-	err := a.unlockLocked(ctx)
-	a.mu.Unlock()
-	if err != nil {
-		return err
+	return a.unlocking(ctx, a.unlockLocked)
+}
+
+// unlocking runs fn, which opens a session; a.mu is held. A lock meanwhile ends it: the key store's prompt and the
+// server calls stop, no session stays open and the unlock is CodeCancelled.
+func (a *App) unlocking(ctx context.Context, fn func(ctx context.Context) error) error {
+	c, end := a.interruptible(ctx)
+	defer end()
+	err := fn(c)
+	if c.Err() != nil && ctx.Err() == nil {
+		a.lockLocked()
+		return CodeCancelled
 	}
-	a.cfg.OnLock(Unlocked)
-	return nil
+	return err
 }
 
 func (a *App) unlockLocked(ctx context.Context) error {
@@ -319,8 +307,10 @@ func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) e
 		return err
 	}
 	s.ps = ps
-	a.s = s
+	a.setSession(s)
 	a.startIdle()
+	ctx, end := a.gate.opened(ctx)
+	defer end()
 	if s.local == nil {
 		a.syncLocked(ctx)
 		if a.s == nil {
@@ -366,6 +356,11 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 		return nil, err
 	}
 	sk, st, err := a.state(k, rec)
+	stored := sync.StoredRequired
+	if a.newState && errors.Is(err, sync.ErrStateMissing) { // the user's choice (stored.go)
+		st, stored, err = &sync.ClientState{}, sync.StoredNew, nil
+		saved.Status = account.StatusUnconfirmed
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -385,9 +380,15 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	if err != nil {
 		return nil, err
 	}
-	s, err := a.newSession(rec, k, sk, d, conn, "")
+	s, err := a.newSession(rec, k, sk, d, conn, "", stored)
 	if err != nil {
 		return nil, err
+	}
+	if stored == sync.StoredNew { // the record before the state: an unlock that ends in between finds it still missing
+		if err := errors.Join(s.save(), s.eng.Persist()); err != nil {
+			return nil, err
+		}
+		a.newState = false
 	}
 	s.reanchor = applied
 	return s, s.layer().SettleJournal(ctx, j, applied)
@@ -412,10 +413,11 @@ func (a *App) options(ps crypto.Secret, name string) account.Options {
 // newSession opens the engine of a restored, paired, created or recovered device online: the engine records the
 // server's answers and keeps the offline copy beside the client state (devicelayer.OfflineCopy, 07 CS-18), flushed
 // after every sync and at the lock. rp is the RP ID a new client state pins ("" when the state exists or a pairing
-// handover brings it, 07 RI-7).
-func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, rp string) (*session, error) {
+// handover brings it, 07 RI-7); stored says what the engine expects of the stored state (07 CS-23).
+func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, rp string,
+	stored sync.StoredState) (*session, error) {
 	c := devicelayer.NewOfflineCopy(a.syncStore(), sk, d.Authority())
-	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()), conn, rp)
+	s, err := a.sessionOver(rec, k, sk, d, conn, c.Transport(conn), c.Store(a.syncStore()), conn, rp, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -426,17 +428,19 @@ func (a *App) newSession(rec *record, k, sk crypto.Secret, d *account.Device, co
 // sessionOver opens the engine of a device over a transport and store; tt reaches the transparency log (spec/20), nil
 // in a local session (the engine then reports the persisted view and scans nothing).
 func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, conn Conn, t sync.Transport,
-	store sync.Store, tt sync.TransparencyTransport, rp string) (*session, error) {
+	store sync.Store, tt sync.TransparencyTransport, rp string, stored sync.StoredState) (*session, error) {
 	saved := d.Saved()
 	g := &devicelayer.RelayGuard{Transport: t}
 	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/")})
+		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/"), Stored: stored,
+		AskOwners: true})
 	if err != nil {
 		return nil, err
 	}
 	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
-		shown: map[logs.ID]map[logs.ID][]byte{}, released: map[logs.ID]logs.LogRef{}}
+		shown: map[logs.ID]map[logs.ID][]byte{}, released: map[logs.ID]logs.LogRef{},
+		offered: map[logs.ID]logs.AccountRef{}}
 	if err := s.loadFavorites(); err != nil {
 		return nil, err
 	}
@@ -468,8 +472,13 @@ func (a *App) syncLocked(ctx context.Context) {
 	if err == nil {
 		err = s.reanchorPending(ctx)
 	}
+	if errors.Is(err, sync.ErrStateChanged) { // 07 CS-4a: the new session has synced
+		if err = a.reopenLocked(ctx); err == nil {
+			failed = a.status.failed
+		}
+	}
 	if err == nil {
-		err = s.completeRecovery(ctx)
+		err = a.s.completeRecovery(ctx)
 	}
 	if a.s != nil {
 		a.s.flush() // the lock after a broken-off recovery flushed already
@@ -487,16 +496,13 @@ func (a *App) syncLocked(ctx context.Context) {
 
 // Sync syncs now.
 func (a *App) Sync(ctx context.Context) (SyncStatus, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.s == nil {
-		return SyncStatus{}, CodeLocked
-	}
-	a.syncLocked(ctx)
-	if a.s == nil {
-		return SyncStatus{}, CodeUnavailable
-	}
-	return a.syncStatusLocked(), nil
+	return online(a, ctx, func(ctx context.Context, _ *session) (SyncStatus, error) {
+		a.syncLocked(ctx)
+		if a.s == nil {
+			return SyncStatus{}, CodeUnavailable
+		}
+		return a.syncStatusLocked(), nil
+	})
 }
 
 // SyncStatus reports the last sync.
@@ -558,7 +564,7 @@ func (a *App) session() (*session, error) {
 	return a.s, nil
 }
 
-// with runs fn on the unlocked session under the mutex.
+// with runs fn on the unlocked session under the mutex; fn asks no server, key store or user (see online).
 func with[T any](a *App, fn func(s *session) (T, error)) (T, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

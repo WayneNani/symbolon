@@ -244,8 +244,9 @@ func (e *Engine) Transparency() TransparencyStatus {
 	return st
 }
 
-// stale reports whether a time (0: never) lies StaleAfter or more before now.
-func stale(at, now uint64) bool { return now >= at+StaleAfter }
+// stale reports whether a time (0: never) lies StaleAfter or more before now, or was recorded while the clock ran
+// ahead (elapsed).
+func stale(at, now uint64) bool { return elapsed(at, StaleAfter, now) }
 
 // ahead reports whether a kept co-signature's time lies more than tlog.MaxAhead after its verification (TL-15). Only
 // a state written before the rule holds one: it counts as stale (TL-9, TL-10) and the witness's next valid
@@ -485,7 +486,7 @@ func (e *Engine) TransparencyDue() bool {
 	return due(t, e.now())
 }
 
-func due(t *TlogState, now uint64) bool { return now >= t.Scanned+ScanInterval }
+func due(t *TlogState, now uint64) bool { return elapsed(t.Scanned, ScanInterval, now) }
 
 // checkTree runs the checks of a transparency sync after the scan (TL-4…TL-6a, TL-9).
 func (e *Engine) checkTree(ctx context.Context, w *ClientState, head tlog.Served, before map[ID]uint64) error {
@@ -549,7 +550,15 @@ func (e *Engine) scan(ctx context.Context, w *ClientState) (tlog.Served, error) 
 	if err != nil {
 		return tlog.Served{}, err
 	}
+	if v.Size == t.View.Size {
+		return head, nil // nothing new
+	}
+	before := t.View
 	t.View = v
+	if room(w) != nil { // CS-22: the scan stops, everything else goes on with the view as it was
+		t.View = before
+		return tlog.Served{}, tlog.ErrTooLarge
+	}
 	return head, nil
 }
 
@@ -939,7 +948,11 @@ func (e *Engine) compareGossipTree(ctx context.Context, w *ClientState, h *TreeR
 		return nil
 	}
 	if h.Size > w.Tlog.View.Size {
-		if err := e.syncTree(ctx, w); err != nil {
+		err := e.syncTree(ctx, w)
+		if errors.Is(err, tlog.ErrTooLarge) {
+			return nil // this device cannot follow the tree so far; its own scan reports it (TL-3)
+		}
+		if err != nil {
 			return err
 		}
 	}

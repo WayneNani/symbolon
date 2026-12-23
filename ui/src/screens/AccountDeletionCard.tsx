@@ -67,7 +67,7 @@ export function AccountDeletionCard({ account }: { account: AccountBackend }) {
 }
 
 function DeletionForm({ account, handle }: { account: AccountBackend; handle: string }) {
-  const { t } = useI18n();
+  const { t, dateTime } = useI18n();
   const fail = useFailure();
   const restart = useRestart();
   const [typed, setTyped] = useState('');
@@ -84,7 +84,12 @@ function DeletionForm({ account, handle }: { account: AccountBackend; handle: st
   };
   return (
     <div className="flex flex-col gap-3 px-[18px] py-3">
-      {result !== null && (
+      {result?.allowedFrom != null && (
+        <p role="alert" className="m-0 text-[13px] text-bad">
+          {t('deletion.tooEarly', { date: dateTime(result.allowedFrom) })}
+        </p>
+      )}
+      {result !== null && result.allowedFrom === null && (
         <div role="alert" className="flex flex-col gap-1 text-[13px] text-bad">
           <p className="m-0">{t('deletion.blocked')}</p>
           <ul className="m-0 pl-5">

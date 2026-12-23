@@ -132,7 +132,7 @@ func TestFormerPeers(t *testing.T) {
 	}
 
 	// Deletion: bob's rows go and AD-5 alone decides (alice is a member of an org bob was in: all of his log).
-	is(t, "delete bob", w.st.DeleteAccount(w.ctx, bob.full), nil)
+	is(t, "delete bob", w.st.DeleteAccount(w.ctx, bob.full, bob.authority), nil)
 	if n := w.count("select count(*) from app.former_peers where reader_account = $1 or account_id = $1", bob.id); n != 0 {
 		t.Fatalf("cut-offs of the deleted bob: %d", n)
 	}

@@ -59,7 +59,7 @@ func (m *Mobile) SaveAttachmentFile(itemID, attachmentID string, f *os.File) err
 			_ = tmp.Close()
 			_ = os.Remove(tmp.Name())
 		}()
-		if err := s.download(ctx, e.vault, e.rev, ref, tmp); err != nil {
+		if err := errors.Join(s.download(ctx, e.vault, e.rev, ref, tmp), ctx.Err()); err != nil {
 			return struct{}{}, err
 		}
 		_, err = io.Copy(f, io.NewSectionReader(tmp, 0, int64(ref.Length))) //nolint:gosec // G115: at most MaxChunks MiB
@@ -185,11 +185,7 @@ func (m *Mobile) StartIdPLogin(orgID, redirect string) (string, error) {
 // (another target, another or no state) is "integrity" and leaves the login waiting; the IdP's error is "cancelled";
 // otherwise the code is exchanged and the token checked, presented and recorded as in IdPLogin.
 func (m *Mobile) FinishIdPLogin(callback string) (IdPLoginResult, error) {
-	res, err := run(m.b, func(ctx context.Context) (IdPLoginResult, error) {
-		return m.b.app.idpRedirected(ctx, callback)
-	})
-	m.b.notifyLock()
-	return res, err
+	return run(m.b, func(ctx context.Context) (IdPLoginResult, error) { return m.b.app.idpRedirected(ctx, callback) })
 }
 
 // CancelIdPLogin forgets a login that waits for its redirect.
@@ -204,7 +200,7 @@ func (m *Mobile) CancelIdPLogin() error {
 
 // idpBegin syncs the org, fetches the IdP's documents outside the lock and keeps the login.
 func (a *App) idpBegin(ctx context.Context, orgID, redirect string) (string, error) {
-	r, err := with(a, func(s *session) (*idpRun, error) {
+	r, err := online(a, ctx, func(ctx context.Context, s *session) (*idpRun, error) {
 		a.idpPending = nil
 		return a.startIdP(ctx, s, orgID)
 	})
@@ -262,7 +258,7 @@ func (a *App) idpRedirected(ctx context.Context, callback string) (IdPLoginResul
 		return IdPLoginResult{}, err
 	}
 	res, ferr := t.p.flow.Finish(ctx, t.code)
-	return with(a, func(s *session) (IdPLoginResult, error) {
+	return online(a, ctx, func(ctx context.Context, s *session) (IdPLoginResult, error) {
 		if s != t.p.run.s {
 			return IdPLoginResult{}, CodeLocked // locked and unlocked during the exchange
 		}

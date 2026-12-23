@@ -1,6 +1,6 @@
 # Releases und Updates
 
-Stand: AP 2.10. Normativ ist [spec/16-updates.md](../spec/16-updates.md) (Regeln UP-0…UP-14); dieses Dokument
+Stand: AP 2.10. Normativ ist [spec/16-updates.md](../spec/16-updates.md) (Regeln UP-0…UP-18); dieses Dokument
 beschreibt die Abläufe für den Owner. Der Server-Teil des Releases (Image, Betreiber-Prüfung) steht in
 [betrieb.md](betrieb.md) „Release“; Entscheidungen in [entscheidungen.md](entscheidungen.md) (2026-11-24, AP 2.10).
 
@@ -65,8 +65,18 @@ go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbol
 go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbolon_tuf_root_yubikey-b release/tuf/1.root.json
 go run ./cmd/symbolon-tuf renew -dir release/tuf -expires 90d       # 1.targets.json, noch leer
 go run ./cmd/symbolon-tuf sign -dir release/tuf -key ~/.ssh/id_ed25519_sk_symbolon_tuf_targets_yubikey-a release/tuf/1.targets.json
+```
+
+Direkt nach der zweiten Root-Signatur, also vor `renew`, den Root als eingebauten Root übernehmen; `symbolon-tuf`
+baut nur auf Metadaten auf, die vom eingebauten Root aus gültig signiert sind (UP-17):
+
+```sh
 cp release/tuf/1.root.json internal/update/trust/root.json           # der Root, den jedes Binary mitbringt
 ```
+
+Vor jeder Signatur zeigt `symbolon-tuf sign`, was sich gegenüber der Vorversion ändert (Schlüssel, Schwellwerte,
+Releases, Dateien, Ablauf). Lesen, bevor der YubiKey berührt wird. Eine unsignierte Version, die von einem
+abgebrochenen Versuch liegen geblieben ist, erst signieren oder löschen; darauf baut das Werkzeug nicht auf.
 
 `symbolon-tuf` liest nur öffentliche Schlüssel; signiert wird mit `ssh-keygen -Y sign` (Namensraum
 `symbolon-tuf`), der im Terminal nach PIN und Berührung fragt. Bietet ein Agent die Schlüssel aus `~/.ssh` an
@@ -123,21 +133,35 @@ Von Hand in den Einstellungen des Repos:
 go run ./cmd/symbolon-release vX.Y.Z
 ```
 
-Er führt die Schritte 1 bis 5 unten nacheinander aus und wartet dazwischen auf GitHub. Der Owner berührt den
+Er führt die Schritte 1 bis 5 unten nacheinander aus und wartet dazwischen auf GitHub. Zuerst zeigt er, was
+veröffentlicht werden soll (nächster Punkt), und wartet auf die Freigabe. Der Owner berührt den
 YubiKey zweimal (PIN und Berührung): für die Offline-Signatur von `SHA256SUMS` und für die TUF-Targets. Jeder Schritt
 sieht zuerst nach, was auf GitHub schon erledigt ist, und tut nur das Fehlende. Nach einem Abbruch (Fehler, Ctrl-C,
 abgelehnte Rückfrage) setzt derselbe Befehl an der richtigen Stelle fort. Scheitert ein Lauf von `ci` oder `release`,
 fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
 
+- **Freigabe des Inhalts (UP-18):** Vor dem Tag, bei einem schon vorhandenen Tag vor der ersten Signatur, zeigt der
+  Befehl alle Commits und den Diffstat seit dem letzten offline signierten Release. Mit `!` markiert sind Commits, die
+  nicht vom Owner stammen, und geänderte Dateien, die bestimmen, was gebaut, geprüft, signiert oder auf diesem Rechner
+  ausgeführt wird (Workflows, Skripte, Release-Werkzeug, Abhängigkeiten, Containerfiles). Weiter geht es erst, wenn der
+  Owner den Tag im Terminal eintippt; ohne Terminal bricht der Befehl ab. **Das ist die einzige Stelle, an der ein
+  untergeschobener Commit auffällt:** Der Nachbau belegt nur, dass das Binary zum Quelltext passt, nicht, dass der
+  Quelltext gut ist. Der Autor eines Commits ist nur eine Angabe, die jeder frei setzen kann. Darum auf Commits
+  achten, die man nicht kennt, auch unter dem eigenen Namen, und im Zweifel den angezeigten `git diff` lesen. Die
+  Freigabe gilt für genau diesen Stand; nach einem Abbruch fragt der Befehl dafür nicht noch einmal.
 - **Voraussetzungen:** `gh` angemeldet (der Befehl pusht über HTTPS mit diesem Login, nie über SSH, damit der
   YubiKey nicht ein drittes Mal gefragt wird), `cosign`, podman (`-podman "distrobox-host-exec podman"` oder
-  `PODMAN`), Node in der Version von `extension/.nvmrc` (`nvm use`), dazu die Werkzeuge von
-  `scripts/release-verify.sh`. Die Schlüssel sind die Handles von YubiKey A
+  `PODMAN`), dazu die Werkzeuge von `scripts/release-verify.sh`. Node und nfpm braucht der Rechner nicht: Sie laufen nur
+  in frischen Containern ohne eingehängte Verzeichnisse, weil hier auch signiert wird. Die Schlüssel sind die Handles von YubiKey A
   (`~/.ssh/id_ed25519_sk_symbolon_{release,tuf_targets}_yubikey-a`), andere mit `-release-key` und `-targets-key`.
 - **Was er mit dem Login des Owners auf GitHub tut:** einen vollen `ci`-Lauf starten, falls keiner da ist, den Tag
   pushen, die signierte `SHA256SUMS.sig` hochladen, den Job `publish` freigeben (erst nach der Offline-Signatur, die
   der Job selbst noch einmal prüft), den Branch `tuf-vX.Y.Z` pushen, den Pull Request öffnen und nach grünen
-  Pflicht-Checks mergen (Squash, mit der Review-Umgehung des Owners) und den Branch löschen.
+  Pflicht-Checks mergen (Squash, mit der Review-Umgehung des Owners) und den Branch löschen. Er merged nur den
+  selbst gepushten Commit, der genau die signierte Datei hinzufügt. Pull Requests aus Forks mit demselben Branch-Namen
+  meldet und ignoriert er; einen aus dem eigenen Repository von einem anderen Konto lässt er stehen und bricht ab.
+  Ist `main` inzwischen weiter, lehnt GitHub den Merge ab: den Befehl noch einmal starten, die signierten Targets
+  gelten weiter, solange sie noch passen.
 - **Zum Schluss** prüft er die veröffentlichten Metadaten wie ein Client (mit der eingebauten Root) und räumt
   `out/release/vX.Y.Z` (Worktrees, nachgebaute Assets, Log) auf.
 
@@ -157,6 +181,8 @@ Einzelnen, so wie er sie ausführt:
 2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version und
    demselben Commit nach und vergleicht byte-genau; Desktop-App und Flatpak mit podman, bei einer distrobox
    `PODMAN="distrobox-host-exec podman"`; etwa 30 Minuten und einige GB für die Images; außerdem jq und GNU tar).
+   Erweiterung und deb-/rpm-Pakete baut es mit `scripts/rebuild.sh --parts` in frischen Containern, die nur Kopien
+   bekommen: kein Zugriff auf Home, `~/.ssh`, Arbeitsbaum oder das GitHub-Token.
    Das Skript prüft auch, dass `SHA256SUMS` genau die erwarteten Assets nennt, und den Inhalt des Server-Images
    (`scripts/image-verify.sh`, `betrieb.md` „Release“). Dann `SHA256SUMS` mit dem Release-Schlüssel signieren und
    hochladen (die Befehle gibt das Skript aus).
@@ -274,7 +300,7 @@ das Flatpak):
 | Link-Seiten (`share/`, sechs Dateien) | im Image, Hashes in den Notizen | ja, gegen `share/SHA256SUMS` | byte-gleich in beiden Umgebungen |
 | Browser-Erweiterung `symbolon-{chromium,firefox}.zip` | ja | ja | v0.1.1: byte-gleich in der Umgebung des Runners (umask 022, UTC). v0.1.1 hängt aber von Zeitzone und Dateirechten ab, Build b weicht ab; seit 2026-12-21 behoben (unten) |
 | Desktop-App `symbolon-desktop_linux_amd64` | ja | mit `--desktop` | v0.1.1: byte-gleich; `release.yml` baut sie zusätzlich auf zwei Runnern und vergleicht |
-| deb- und rpm-Pakete (10) | ja | mit `--desktop` (sie enthalten die App) | v0.1.1: alle 10 byte-gleich (ohne native Signatur; mit ihr hilft `scripts/packages.sh compare`) |
+| deb- und rpm-Pakete (10) | ja | mit `--desktop` (sie enthalten die App) | v0.1.1: alle 10 byte-gleich (ohne native Signatur; mit ihr hilft `scripts/packages.sh verify`) |
 | Flatpak-Bundles | ja | nein: `make flatpak` (privilegierter Container) | `release.yml` baut zweimal, `release-verify.sh` baut nach |
 | Server-Image | Digest in `symbolon-server-image.txt` | nein | der Digest hängt am Builder (BuildKit); den Inhalt prüft `scripts/image-verify.sh` nach `make release-binaries` (`betrieb.md` „Release prüfen“) |
 | SBOMs `*.spdx.json` | ja | nein | syft schreibt Erstellungszeit und einen zufälligen Namensraum hinein; sie beschreiben, sie werden nicht ausgeführt |
@@ -319,12 +345,16 @@ Desktop-App, Flatpak, Pakete und Image).
   Das neue Binary landet neben dem alten, muss `symbolon --version` korrekt beantworten, ersetzt das alte atomar
   und wird noch einmal geprüft; sonst wird das alte zurückgeholt. Das alte bleibt als `symbolon.previous`
   (`mv symbolon.previous symbolon` führt zurück). Ein Binary aus einem Paketmanager oder in `/usr/bin` wird nicht
-  angefasst, auch nicht mit `sudo`. Sind die targets älter als 45 Tage, warnt `check` auf stderr (UP-15). Mirrors: `SYMBOLON_UPDATE_URL`, `SYMBOLON_UPDATE_TARGETS_URL` (beide nicht vertrauenswürdig, nur
-  `https`); Zustand in `$XDG_STATE_HOME/symbolon/update`.
-- **Desktop-App:** prüft höchstens einmal am Tag, 30 s nach dem Start, und fragt in einem Dialog; nach „Ja“ wird
+  angefasst, auch nicht mit `sudo`. Sind die targets älter als 45 Tage, warnt `check` auf stderr (UP-15). Ist
+  seit mindestens 7 Tagen keine Prüfung gelungen und an mindestens 3 verschiedenen Tagen eine gescheitert, warnen
+  `check` und `apply` ebenfalls (UP-16). Mirrors: `SYMBOLON_UPDATE_URL`, `SYMBOLON_UPDATE_TARGETS_URL` (beide nicht
+  vertrauenswürdig, nur `https`); Zustand in `$XDG_STATE_HOME/symbolon/update`.
+- **Desktop-App:** prüft einmal je Start, 30 s danach, und höchstens einmal am Tag, und fragt in einem Dialog; nach „Ja“ wird
   installiert, die neue Version läuft nach einem Neustart. Kein Check in Flatpak, in einem Entwicklungs-Build oder
-  mit `SYMBOLON_UPDATE_CHECK=off`. Fehlschläge, die auf einen Angriff oder einen eingefrorenen Mirror deuten, und
-  veraltete targets zeigt sie an. Das Binary des Releases ist `symbolon-desktop_linux_amd64` (glibc ab 2.34, GTK 3, WebKitGTK 4.1); aus
+  mit `SYMBOLON_UPDATE_CHECK=off`. Fehlschläge, die auf einen Angriff oder einen defekten oder eingefrorenen
+  Mirror deuten (auch unlesbare oder zu große Metadaten), und veraltete targets zeigt sie an. Alle anderen Fehlschläge
+  stehen nur im Log; gelingt eine Woche lang keine Prüfung, warnt die App höchstens einmal am Tag und nennt fehlendes
+  Netz als harmlose Ursache (UP-16). Das Binary des Releases ist `symbolon-desktop_linux_amd64` (glibc ab 2.34, GTK 3, WebKitGTK 4.1); aus
   dem deb- oder rpm-Paket (`/usr/bin`) oder als Flatpak aktualisiert es sich nicht selbst.
 - **Native-Messaging-Host `symbolon-nm`** (Browser-Erweiterung, spec/14): liegt er neben `symbolon` bzw. der
   Desktop-App oder (für die App) in `~/.local/bin`, wird er gleich danach mit denselben Prüfungen ersetzt (eigener
@@ -332,8 +362,8 @@ Desktop-App, Flatpak, Pakete und Image).
   Pfad. Scheitert nur der Host, bleibt er auf seiner Version und die Meldung sagt es.
 - **Browser-Erweiterung:** Updates kommen aus den Stores (OI-131, OI-168). Jeder Release enthält
   `symbolon-chromium.zip` und `symbolon-firefox.zip` (feste Dateizeiten in UTC, also in jeder Zeitzone dieselben
-  Bytes); `scripts/release-verify.sh` baut sie mit
-  der Node-Version aus `extension/.nvmrc` nach und vergleicht sie, und `SHA256SUMS` mit der Offline-Signatur deckt
+  Bytes); `scripts/release-verify.sh` baut sie im
+  Node-Image aus `server/deploy/Containerfile` nach und vergleicht sie, und `SHA256SUMS` mit der Offline-Signatur deckt
   sie ab. Hochgeladen wird genau dieses Paket.
 - **Entwicklungs-Builds** (Version `dev`) werden nie aktualisiert; `update check` zeigt trotzdem die neueste Version.
 - Bis zur Root-Zeremonie ist `internal/update/trust/root.json` leer; dann meldet `update` „no trusted update
@@ -491,10 +521,11 @@ dem Paketmanager.
 
 Reproduzierbar: gleiche Binaries, gleiche Version und `SOURCE_DATE_EPOCH` = Zeit des getaggten Commits ergeben
 byte-gleiche Pakete; `release.yml` packt zweimal und vergleicht, `scripts/release-verify.sh` packt nach
-(`make packages`). Mit dem Secret `PACKAGE_SIGNING_KEY` bekommen die Pakete zusätzlich ihre native Signatur (rpm:
+(im Container, `scripts/rebuild.sh --parts`). Mit dem Secret `PACKAGE_SIGNING_KEY` bekommen die Pakete zusätzlich ihre native Signatur (rpm:
 Header-Signatur, deb: debsign-Signatur `_gpgorigin` über `debian-binary`, `control.tar.gz` und `data.tar.gz`);
-`scripts/packages.sh compare` prüft, dass ein signiertes Paket genau das unsignierte plus Signatur ist, so dass der
-Nachbau des Owners auch signierte Pakete vergleicht.
+`scripts/packages.sh verify` prüft beim Nachbau des Owners und in `release.yml`: Solange `release/packages.asc` fehlt,
+müssen die Pakete byte-gleich mit dem Nachbau sein. Liegt der Schlüssel im Repository, darf ein Paket zusätzlich eine
+Signatur tragen, die mit ihm verifiziert (deb: `gpg`, rpm: `rpmkeys`, also das Paket `rpm` auf dem Signier-Rechner).
 
 Installieren und prüfen:
 

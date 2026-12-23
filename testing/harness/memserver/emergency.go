@@ -11,13 +11,14 @@ import (
 )
 
 // Emergency access (spec/12 §8) as server/ enforces it (migrations 00013, 00018): a setup needs at least threshold
-// trustees, never the owner; trustees list their shares and create requests (at most 2 open, not vetoed ones per
+// trustees, never the owner, whose account logs the owner can read already (EA-33); trustees list their shares and create requests (at most 2 open, not vetoed ones per
 // requester and setup, EA-31); a request expires after created_at + wait + the release window; the owner and the
 // trustees list the requests that have not expired; only the owner vetoes (releases are deleted); a release comes
 // from another trustee of the setup after created_at + wait, before the expiry and without veto, once per trustee;
 // only the requester lists the releases. Owner, trustees and co-trustees read each other's account logs (EA-28). Deviation, documented: the
 // gate of the emergency authority's sign-in and recovery envelope (EA-27) is not modelled (the harness signs in
-// directly).
+// directly), nor is the limit of one setup per account (EA-33: memserver does not know which authorities were revoked);
+// listings are complete (no pages).
 
 // Emergency limits of server/.
 const (
@@ -73,6 +74,9 @@ func (c *Session) CreateEmergencySetup(_ context.Context, setup sync.EmergencySe
 		if len(sh.Envelope) > MaxEmergencyEnvelope {
 			return sync.ErrTooLarge
 		}
+		if n, err := c.mayRead(logs.LogID{Kind: logs.KindAccount, ID: sh.Trustee}); err != nil || n != noLimit {
+			return sync.ErrInvalid // EA-33
+		}
 	}
 	k := emKey(c.account, setup.Authority)
 	if _, ok := c.s.emSetups[k]; ok {
@@ -102,17 +106,20 @@ func (c *Session) DeleteEmergencySetup(_ context.Context, authority logs.ID) err
 }
 
 // ListEmergencyShares implements sync.EmergencyTransport.
-func (c *Session) ListEmergencyShares(_ context.Context) ([]sync.EmergencyShare, error) {
+func (c *Session) ListEmergencyShares(_ context.Context, owner logs.ID) (sync.EmergencyShareList, error) {
 	defer c.lock()()
 	var out []sync.EmergencyShare
 	for _, s := range c.s.emSetups {
+		if owner != (logs.ID{}) && s.owner != owner {
+			continue
+		}
 		if sh, ok := s.share(c.account); ok {
 			out = append(out, sync.EmergencyShare{Owner: s.owner, Authority: s.authority, Index: sh.Index,
 				Envelope: bytes.Clone(sh.Envelope), Threshold: s.threshold, Wait: s.wait})
 		}
 	}
 	slices.SortFunc(out, func(a, b sync.EmergencyShare) int { return bytes.Compare(a.Authority[:], b.Authority[:]) })
-	return out, nil
+	return sync.EmergencyShareList{Shares: out}, nil
 }
 
 // CreateEmergencyRequest implements sync.EmergencyTransport.
@@ -149,7 +156,7 @@ func (c *Session) CreateEmergencyRequest(_ context.Context, id, owner, authority
 }
 
 // ListEmergencyRequests implements sync.EmergencyTransport.
-func (c *Session) ListEmergencyRequests(_ context.Context) ([]sync.EmergencyRequest, error) {
+func (c *Session) ListEmergencyRequests(_ context.Context) (sync.EmergencyRequestList, error) {
 	defer c.lock()()
 	var out []sync.EmergencyRequest
 	now := c.s.now()
@@ -166,7 +173,7 @@ func (c *Session) ListEmergencyRequests(_ context.Context) ([]sync.EmergencyRequ
 		}
 	}
 	slices.SortFunc(out, func(a, b sync.EmergencyRequest) int { return bytes.Compare(a.ID[:], b.ID[:]) })
-	return out, nil
+	return sync.EmergencyRequestList{Requests: out}, nil
 }
 
 // VetoEmergencyRequest implements sync.EmergencyTransport.

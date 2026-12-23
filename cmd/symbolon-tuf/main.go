@@ -12,6 +12,7 @@ import (
 
 	"github.com/WayneNani/symbolon/internal/agentsock/sysdep"
 	"github.com/WayneNani/symbolon/internal/tufrepo"
+	"github.com/WayneNani/symbolon/internal/update/trust"
 )
 
 func main() {
@@ -21,7 +22,8 @@ func main() {
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	code := tufrepo.Run(ctx, os.Args[1:], tufrepo.Env{Stdout: os.Stdout, Stderr: os.Stderr, Now: time.Now})
+	code := tufrepo.Run(ctx, os.Args[1:], tufrepo.Env{Stdout: os.Stdout, Stderr: os.Stderr, Now: time.Now,
+		Trusted: trust.Root})
 	stop()
 	os.Exit(code)
 }

@@ -124,8 +124,8 @@ func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Requ
 	token, hash := auth.NewToken()
 	expires, err := a.st.CreateSession(ctx, account, store.NewSession{TokenHash: hash, Method: "authority",
 		AuthorityID: authorityID, SessionKey: m.GetSessionKey(), Privileges: store.AllPrivileges, TTL: a.ttl})
-	if err != nil {
-		return nil, toConnect(ctx, err)
+	if err != nil { // the account may have been disabled since the challenge
+		return nil, toConnect(ctx, signInErr(err))
 	}
 	return connect.NewResponse(&symbolonv1.FinishAuthoritySignInResponse{SessionToken: token, ExpiresAt: ts(expires)}), nil
 }
@@ -246,8 +246,8 @@ func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Reques
 	expires, err := a.st.LoginSession(ctx, account, store.Credential{CredentialID: stored.CredentialID, JSON: updated},
 		store.NewSession{TokenHash: hash, Method: "webauthn", CredentialID: stored.CredentialID,
 			SessionKey: c.SessionKey, Privileges: store.AllPrivileges, TTL: a.ttl})
-	if err != nil {
-		return nil, toConnect(ctx, err)
+	if err != nil { // the account may have been disabled since the challenge
+		return nil, toConnect(ctx, signInErr(err))
 	}
 	return connect.NewResponse(&symbolonv1.FinishWebAuthnLoginResponse{
 		SessionToken: token, ExpiresAt: ts(expires), CredentialId: stored.CredentialID}), nil
@@ -349,6 +349,39 @@ func (a authServer) RevokeAuthority(ctx context.Context, req *connect.Request[sy
 		return nil, toConnect(ctx, err)
 	}
 	return connect.NewResponse(&symbolonv1.RevokeAuthorityResponse{}), nil
+}
+
+// authorityKindOf maps the stored kinds back (the database CHECK admits no others).
+var authorityKindOf = map[string]symbolonv1.AuthorityKind{
+	"device":    symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE,
+	"passkey":   symbolonv1.AuthorityKind_AUTHORITY_KIND_PASSKEY,
+	"recovery":  symbolonv1.AuthorityKind_AUTHORITY_KIND_RECOVERY,
+	"emergency": symbolonv1.AuthorityKind_AUTHORITY_KIND_EMERGENCY,
+}
+
+// ListAuthorities lists what can sign in to the caller's account, for the comparison with the account log on the
+// clients (spec/02 LC-2, spec/05 RV-8).
+func (a authServer) ListAuthorities(ctx context.Context, req *connect.Request[symbolonv1.ListAuthoritiesRequest]) (*connect.Response[symbolonv1.ListAuthoritiesResponse], error) {
+	id, err := identity(ctx)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	m := req.Msg
+	as, cs, more, err := a.st.ListAuthorities(ctx, id, id16(m.GetAfterAuthorityId()), optHash(m.GetAfterCredentialId()),
+		pageSize(m.GetPageSize(), 64))
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	res := &symbolonv1.ListAuthoritiesResponse{HasMore: more}
+	for _, x := range as {
+		res.Authorities = append(res.Authorities, &symbolonv1.RegisteredAuthority{AuthorityId: optID(x.ID),
+			Kind: authorityKindOf[x.Kind], Kid: x.Kid, RegisteredAt: ts(x.Registered)})
+	}
+	for _, c := range cs {
+		res.Credentials = append(res.Credentials, &symbolonv1.RegisteredCredential{CredentialId: c.ID,
+			AuthorityId: optID(c.Authority), RegisteredAt: ts(c.Registered)})
+	}
+	return connect.NewResponse(res), nil
 }
 
 // RevokeCredential removes a login-only credential of the caller's account and ends its sessions (spec/05 RV-6). Like

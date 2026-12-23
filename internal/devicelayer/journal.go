@@ -136,12 +136,16 @@ func (j *Journal) Output() (*account.Output, error) {
 
 // RestoreWithJournal restores the device with the journal's saved state if the server holds the journalled
 // rotation, else with the regular saved state. It reports whether the journal applies. open opens a sealed saved
-// state (the journal's is sealed like the device record's, 07 CS-12).
+// state (the journal's is sealed like the device record's, 07 CS-12). A device that its record names unconfirmed stays
+// so: the journal is from before the client state was lost (07 CS-23) and does not bring the confirmation back.
 func RestoreWithJournal(l *logs.AccountLog, saved *account.Saved, j *Journal, o account.Options,
 	open func(sealed []byte) (*account.Saved, error)) (*account.Device, bool, error) {
 	if j != nil {
 		js, err := open(j.Saved)
 		if err == nil {
+			if saved.Status == account.StatusUnconfirmed {
+				js.Status = account.StatusUnconfirmed
+			}
 			if d, err := account.Restore(l, js, o); err == nil {
 				return d, true, nil
 			}
@@ -173,6 +177,15 @@ func (s *Session) resume(ctx context.Context, j *Journal) error {
 		if _, ok := s.Eng.VaultLog(pv).Find(e.Hash()); !ok {
 			vault = append(vault, e)
 		}
+	}
+	if !logs.PersonalRotationPending(s.D.Log(), s.Eng.VaultLog(pv)) {
+		vault = nil // another device completed the personal vault's rotate in the meantime (05 RB-6, LoadKeyring)
+	}
+	if s.D.Status() != account.StatusConfirmed && vault != nil {
+		// 07 UC-2, CS-23: this device lost its state since. It hands out the new AK, which it alone holds; the personal
+		// vault's rotate is up to the first confirmed device, this one included (05 RB-6, LoadKeyring).
+		s.Notice("the personal vault's part of the rotation waits for a confirmed device")
+		vault = nil
 	}
 	out.Vault = vault
 	if err := s.Eng.Publish(ctx, out); err != nil {

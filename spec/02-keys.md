@@ -161,7 +161,10 @@ no key material.
 - LC-2: clients compare the credentials and authorities the server lists (the credential list of a WebAuthn login,
   PK-1; the sign-in options) with their validated account log, flag every one the log does not list as an
   authority of kind passkey or as a login-only credential (G9), and never use keys or credentials the log does not
-  list (PK-4, AB-2).
+  list (PK-4, AB-2). Signed-in devices ask for the whole list on every sync (`AuthService.ListAuthorities`:
+  authorities with kind, kid and time of registration, WebAuthn credentials with the authority they were registered
+  for) and compare it by 05 RV-8: this shows the owner what a stolen session registered (LC-1). The list is a server
+  claim: a server that hides an entry gains nothing by it, since a client accepts nothing on the word of the server.
 
 ## 4. Identity
 
@@ -203,11 +206,11 @@ no key material.
 - DV-1: the device generates `seed = random(160)`, builds its bundle and stores
   `Wrap(KEK_dev, "authority", {authority}, seed)` locally (review LOW "device key": the signing and KEM private keys
   are random; "hardware-bound" applies to `KEK_dev`).
-- DV-2: `storage = "hardware"` when `KEK_dev` comes from Secure Enclave, StrongBox/Keystore with user authentication,
-  a TPM (07 KS-22), or FIDO2 security keys that hold the platform secret alone (07 KS-14) and each passed the checks of 07
-  KS-14c (user verification enforced for `hmac-secret`, attestation checked locally); `"software"` when it comes
-  from an OS keyring protected only by the login session, a file, or a security key that did not pass those checks.
-  The UI shows software devices as weaker; an org policy MAY forbid them (phase 3).
+- DV-2: `storage = "hardware"` when `KEK_dev` comes from Secure Enclave, StrongBox/Keystore with user authentication, a
+  TPM that limits PIN guesses (07 KS-21, KS-22), or FIDO2 security keys that hold the platform secret alone (07 KS-14)
+  and each passed the checks of 07 KS-14c (user verification enforced for `hmac-secret`, attestation checked locally);
+  `"software"` when it comes from an OS keyring protected only by the login session, a file, or a security key that did
+  not pass those checks. The UI shows software devices as weaker; an org policy MAY forbid them (phase 3).
 - DV-3: unlocking requires user presence (biometrics, device PIN or OS login) at the key store. On the desktop
   app with security keys, an unlock after an idle lock within a login session may take a touch of the key alone
   (07 KS-16): a presence check that holds until the system's own screen lock, which ends it.
@@ -303,7 +306,8 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 
 - PN-1: a client **pins** another account by its `AccountRef` (genesis kid). Pin state is `seen` (learned only while
   validating signatures or authors; kept for key-change detection, never counts for OL-4), `tofu` (accepted by the
-  user as first seen through the server: an explicit contact, a grant, the owner of a joined org) or `verified`
+  user as first seen through the server: an explicit contact, a grant, the owner of a joined org or of a vault the
+  user accepted, 05 SH-11) or `verified`
   (safety number or QR compared, 01 §11). Pins live in client state (07) and, for durability,
   as items in the personal vault.
 - PN-2: identity rotations of a pinned account are authenticated by its account log from the pinned genesis; they do

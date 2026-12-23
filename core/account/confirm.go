@@ -72,6 +72,16 @@ func (s *ConfirmSession) ID() logs.ID { return s.cid }
 // Code returns the confirmation code to show on the unconfirmed device.
 func (s *ConfirmSession) Code() string { return must(crypto.FormatCode(s.code)) }
 
+// Continue moves the session to d, the same unconfirmed device restored again: while the user carries the code to the
+// other device, another process of this device may have changed its state (07 CS-4a). Another device is ErrState.
+func (s *ConfirmSession) Continue(d *Device) error {
+	if d.authority != s.d.authority || d.status != StatusUnconfirmed {
+		return ErrState
+	}
+	s.d = d
+	return nil
+}
+
 // ConfirmRequest is a verified Q on the confirming device, waiting for the user.
 type ConfirmRequest struct {
 	Device  *logs.Authority // the unconfirmed device authority

@@ -20,6 +20,7 @@ func TestGenerationLimits(t *testing.T) {
 	is(t, "machine bundle of 8193 bytes", w.st.RegisterMachine(w.ctx, owner.full, rid(), rnd(32), rnd(8193)),
 		store.ErrInvalid)
 	auth, _ := w.emergencyAuthority(owner)
+	w.knows(owner, a, b)
 	is(t, "setup", w.st.CreateEmergencySetup(w.ctx, owner.full, setup(auth, a, b)), nil)
 	_, err := w.st.CreateEmergencyRequest(w.ctx, a.full, rid(), owner.id, auth, rnd(8192))
 	is(t, "emergency request of 8192 bytes", err, nil)

@@ -361,6 +361,7 @@ func cmdRun(ctx context.Context, e *env, args []string) error {
 	for k, v := range set {
 		environ = append(environ, k+"="+v)
 	}
+	e.unlock() // the child may run for as long as it wants, and call symbolon itself
 	code, err := e.exec(ctx, e, tail[0], tail[1:], environ)
 	if err != nil {
 		return err

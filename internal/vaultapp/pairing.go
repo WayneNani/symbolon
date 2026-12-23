@@ -88,8 +88,10 @@ func checkName(name string) error {
 // StartPairing creates the platform secret in the key store (KS-1), starts the pairing rendezvous for the account
 // of handle and returns the pairing code that the user types on a device of the account.
 func (a *App) StartPairing(ctx context.Context, req PairingRequest) (PairingCode, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	return setUp(a, ctx, func(ctx context.Context) (PairingCode, error) { return a.startPairingLocked(ctx, req) })
+}
+
+func (a *App) startPairingLocked(ctx context.Context, req PairingRequest) (PairingCode, error) {
 	if a.pairing != nil {
 		return PairingCode{}, CodeInvalid
 	}
@@ -169,19 +171,18 @@ func (a *App) AwaitPairing(ctx context.Context) error {
 	a.mu.Unlock()
 
 	resp, err := a.waitResponse(ctx, p)
-	a.mu.Lock()
-	if err == nil {
-		err = a.finishPairing(ctx, p, resp)
-	}
-	if err != nil {
-		a.dropPairing(ctx, p)
-		a.mu.Unlock()
-		return err
-	}
-	a.pairing = nil
-	a.mu.Unlock()
-	a.cfg.OnLock(Unlocked)
-	return nil
+	_, err = setUp(a, ctx, func(ctx context.Context) (struct{}, error) {
+		if err == nil {
+			err = a.finishPairing(ctx, p, resp)
+		}
+		if err != nil {
+			a.dropPairing(ctx, p)
+			return struct{}{}, err
+		}
+		a.pairing = nil
+		return struct{}{}, nil
+	})
+	return err
 }
 
 // waitResponse polls the rendezvous until the response arrives, the timeout passes or the pairing is cancelled.
@@ -234,14 +235,18 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 			return err
 		}
 	}
-	s, err := a.newSession(rec, k, sk, d, conn, "")
+	s, err := a.newSession(rec, k, sk, d, conn, "", sync.StoredNew)
 	if err != nil {
 		return err
 	}
 	s.ps = p.ps
 	// The handover before any vault is synced: vaults of orgs only validate against the org pins it brings (HO-3,
 	// PN-4).
-	if err := s.layer().MergeHandover(ctx, handover); err != nil {
+	conflicts, err := s.layer().MergeHandover(ctx, handover)
+	if err != nil {
+		return err
+	}
+	if err := s.keyConflicts(conflicts); err != nil {
 		return err
 	}
 	failed, err := s.refresh(ctx)
@@ -253,7 +258,7 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 	if err := a.saveRecord(rec); err != nil {
 		return err
 	}
-	a.s = s
+	a.setSession(s)
 	a.status.last, a.status.problem = a.cfg.Clock.Now(), nil
 	a.startIdle()
 	return nil
@@ -272,18 +277,19 @@ func (a *App) dropPairing(ctx context.Context, p *pairing) {
 // CancelPairing stops a pairing: a running AwaitPairing returns CodeCancelled; a pairing that nobody waits for is
 // dropped at once.
 func (a *App) CancelPairing(ctx context.Context) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	p := a.pairing
-	if p == nil {
-		return nil
-	}
-	if p.waiting {
-		p.cancel()
-		return nil
-	}
-	a.dropPairing(ctx, p)
-	return nil
+	_, err := setUp(a, ctx, func(ctx context.Context) (struct{}, error) {
+		p := a.pairing
+		if p == nil {
+			return struct{}{}, nil
+		}
+		if p.waiting {
+			p.cancel()
+			return struct{}{}, nil
+		}
+		a.dropPairing(ctx, p)
+		return struct{}{}, nil
+	})
+	return err
 }
 
 // errNotWritable explains why a vault cannot be written.

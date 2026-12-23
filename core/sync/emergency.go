@@ -119,6 +119,20 @@ type EmergencyRequest struct {
 	Wait      uint64
 }
 
+// EmergencyShareList is a listing of share envelopes. Truncated: the server announced more than the transport reads.
+type EmergencyShareList struct {
+	Shares    []EmergencyShare
+	Truncated bool
+}
+
+// EmergencyRequestList is a listing of requests, those against the caller's own setups first. OwnTruncated and
+// Truncated: the server announced more requests against the caller's setups, or against setups the caller holds a
+// share of, than the transport reads (12 EA-32).
+type EmergencyRequestList struct {
+	Requests                []EmergencyRequest
+	OwnTruncated, Truncated bool
+}
+
 // EmergencyRelease is a release envelope of one of the caller's requests.
 type EmergencyRelease struct {
 	Trustee  ID
@@ -131,9 +145,10 @@ type EmergencyRelease struct {
 type EmergencyTransport interface {
 	CreateEmergencySetup(ctx context.Context, s EmergencySetup) error
 	DeleteEmergencySetup(ctx context.Context, authority ID) error
-	ListEmergencyShares(ctx context.Context) ([]EmergencyShare, error)
+	// ListEmergencyShares lists the shares of one owner's setups, or of every owner's (the zero ID).
+	ListEmergencyShares(ctx context.Context, owner ID) (EmergencyShareList, error)
 	CreateEmergencyRequest(ctx context.Context, id, owner, authority ID, request []byte) (uint64, error)
-	ListEmergencyRequests(ctx context.Context) ([]EmergencyRequest, error)
+	ListEmergencyRequests(ctx context.Context) (EmergencyRequestList, error)
 	VetoEmergencyRequest(ctx context.Context, id ID) error
 	PutEmergencyRelease(ctx context.Context, id ID, envelope []byte) error
 	ListEmergencyReleases(ctx context.Context, id ID) ([]EmergencyRelease, error)

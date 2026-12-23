@@ -18,7 +18,8 @@ option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv
 // recovery envelope only while one of its requests passed the waiting period without veto. Clients enforce the
 // waiting period on their own clocks (EA-14, EA-15) and trust none of this.
 service EmergencyService {
-  // CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7).
+  // CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7). An account has one
+  // setup, and its trustees are accounts whose log the caller can read already (EA-33).
   rpc CreateEmergencySetup(CreateEmergencySetupRequest) returns (CreateEmergencySetupResponse) {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
@@ -28,7 +29,7 @@ service EmergencyService {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
 
-  // ListEmergencyShares returns the share envelopes addressed to the caller as a trustee.
+  // ListEmergencyShares returns the share envelopes addressed to the caller as a trustee, in pages (EA-32).
   rpc ListEmergencyShares(ListEmergencySharesRequest) returns (ListEmergencySharesResponse) {
     option (symbolon.authz.v1.privilege) = "account.read";
   }
@@ -38,8 +39,8 @@ service EmergencyService {
     option (symbolon.authz.v1.privilege) = "account.write";
   }
 
-  // ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) and against setups the
-  // caller holds a share of (as trustee, EA-20).
+  // ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) or against setups the
+  // caller holds a share of (as trustee, EA-20), in pages (EA-32).
   rpc ListEmergencyRequests(ListEmergencyRequestsRequest) returns (ListEmergencyRequestsResponse) {
     option (symbolon.authz.v1.privilege) = "account.read";
   }
@@ -98,7 +99,33 @@ message DeleteEmergencySetupRequest {
 
 message DeleteEmergencySetupResponse {}
 
-message ListEmergencySharesRequest {}
+message ListEmergencySharesRequest {
+  // Only the share of this owner; empty: of every owner.
+  bytes owner_account = 1 [(buf.validate.field) = {
+    ignore: IGNORE_IF_ZERO_VALUE
+    bytes: {len: 16}
+  }];
+  // Cursor: owner and authority of the last share of the previous page, both or neither.
+  bytes after_owner_account = 2 [(buf.validate.field) = {
+    ignore: IGNORE_IF_ZERO_VALUE
+    bytes: {len: 16}
+  }];
+  bytes after_authority_id = 3 [(buf.validate.field) = {
+    ignore: IGNORE_IF_ZERO_VALUE
+    bytes: {len: 16}
+  }];
+  // Default (0) and maximum 256.
+  int32 page_size = 4 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+
+  option (buf.validate.message).cel = {
+    id: "shares_cursor"
+    message: "after_owner_account and after_authority_id go together"
+    expression: "size(this.after_owner_account) == size(this.after_authority_id)"
+  };
+}
 
 message EmergencyShare {
   bytes owner_account = 1;
@@ -110,7 +137,9 @@ message EmergencyShare {
 }
 
 message ListEmergencySharesResponse {
+  // Ordered by owner and authority.
   repeated EmergencyShare shares = 1;
+  bool has_more = 2;
 }
 
 message CreateEmergencyRequestRequest {
@@ -128,7 +157,34 @@ message CreateEmergencyRequestResponse {
   google.protobuf.Timestamp created_at = 1;
 }
 
-message ListEmergencyRequestsRequest {}
+enum EmergencyScope {
+  // Both kinds in one list without pages: the own ones first, then the newest (clients from before the scopes).
+  EMERGENCY_SCOPE_UNSPECIFIED = 0;
+  // Requests against the caller's setups.
+  EMERGENCY_SCOPE_OWN = 1;
+  // Requests against setups of others that the caller holds a share of.
+  EMERGENCY_SCOPE_TRUSTEE = 2;
+}
+
+message ListEmergencyRequestsRequest {
+  EmergencyScope scope = 1 [(buf.validate.field).enum.defined_only = true];
+  // Cursor: id of the last request of the previous page; only with a scope.
+  bytes after_request_id = 2 [(buf.validate.field) = {
+    ignore: IGNORE_IF_ZERO_VALUE
+    bytes: {len: 16}
+  }];
+  // Default (0) and maximum 256.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+
+  option (buf.validate.message).cel = {
+    id: "requests_cursor"
+    message: "after_request_id needs a scope"
+    expression: "this.scope != 0 || size(this.after_request_id) == 0"
+  };
+}
 
 message EmergencyRequest {
   bytes request_id = 1;
@@ -143,7 +199,10 @@ message EmergencyRequest {
 }
 
 message ListEmergencyRequestsResponse {
+  // Ordered by id with a scope.
   repeated EmergencyRequest requests = 1;
+  // More requests follow; without a scope they can only be read with one.
+  bool has_more = 2;
 }
 
 message VetoEmergencyRequestRequest {

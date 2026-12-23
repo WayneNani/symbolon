@@ -24,6 +24,58 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type EmergencyScope int32
+
+const (
+	// Both kinds in one list without pages: the own ones first, then the newest (clients from before the scopes).
+	EmergencyScope_EMERGENCY_SCOPE_UNSPECIFIED EmergencyScope = 0
+	// Requests against the caller's setups.
+	EmergencyScope_EMERGENCY_SCOPE_OWN EmergencyScope = 1
+	// Requests against setups of others that the caller holds a share of.
+	EmergencyScope_EMERGENCY_SCOPE_TRUSTEE EmergencyScope = 2
+)
+
+// Enum value maps for EmergencyScope.
+var (
+	EmergencyScope_name = map[int32]string{
+		0: "EMERGENCY_SCOPE_UNSPECIFIED",
+		1: "EMERGENCY_SCOPE_OWN",
+		2: "EMERGENCY_SCOPE_TRUSTEE",
+	}
+	EmergencyScope_value = map[string]int32{
+		"EMERGENCY_SCOPE_UNSPECIFIED": 0,
+		"EMERGENCY_SCOPE_OWN":         1,
+		"EMERGENCY_SCOPE_TRUSTEE":     2,
+	}
+)
+
+func (x EmergencyScope) Enum() *EmergencyScope {
+	p := new(EmergencyScope)
+	*p = x
+	return p
+}
+
+func (x EmergencyScope) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EmergencyScope) Descriptor() protoreflect.EnumDescriptor {
+	return file_symbolon_v1_emergency_proto_enumTypes[0].Descriptor()
+}
+
+func (EmergencyScope) Type() protoreflect.EnumType {
+	return &file_symbolon_v1_emergency_proto_enumTypes[0]
+}
+
+func (x EmergencyScope) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EmergencyScope.Descriptor instead.
+func (EmergencyScope) EnumDescriptor() ([]byte, []int) {
+	return file_symbolon_v1_emergency_proto_rawDescGZIP(), []int{0}
+}
+
 type EmergencyShareUpload struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	TrusteeAccount []byte                 `protobuf:"bytes,1,opt,name=trustee_account,json=trusteeAccount,proto3" json:"trustee_account,omitempty"`
@@ -270,7 +322,14 @@ func (*DeleteEmergencySetupResponse) Descriptor() ([]byte, []int) {
 }
 
 type ListEmergencySharesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only the share of this owner; empty: of every owner.
+	OwnerAccount []byte `protobuf:"bytes,1,opt,name=owner_account,json=ownerAccount,proto3" json:"owner_account,omitempty"`
+	// Cursor: owner and authority of the last share of the previous page, both or neither.
+	AfterOwnerAccount []byte `protobuf:"bytes,2,opt,name=after_owner_account,json=afterOwnerAccount,proto3" json:"after_owner_account,omitempty"`
+	AfterAuthorityId  []byte `protobuf:"bytes,3,opt,name=after_authority_id,json=afterAuthorityId,proto3" json:"after_authority_id,omitempty"`
+	// Default (0) and maximum 256.
+	PageSize      int32 `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -303,6 +362,34 @@ func (x *ListEmergencySharesRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListEmergencySharesRequest.ProtoReflect.Descriptor instead.
 func (*ListEmergencySharesRequest) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_emergency_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ListEmergencySharesRequest) GetOwnerAccount() []byte {
+	if x != nil {
+		return x.OwnerAccount
+	}
+	return nil
+}
+
+func (x *ListEmergencySharesRequest) GetAfterOwnerAccount() []byte {
+	if x != nil {
+		return x.AfterOwnerAccount
+	}
+	return nil
+}
+
+func (x *ListEmergencySharesRequest) GetAfterAuthorityId() []byte {
+	if x != nil {
+		return x.AfterAuthorityId
+	}
+	return nil
+}
+
+func (x *ListEmergencySharesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
 }
 
 type EmergencyShare struct {
@@ -390,8 +477,10 @@ func (x *EmergencyShare) GetWaitSeconds() uint64 {
 }
 
 type ListEmergencySharesResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Shares        []*EmergencyShare      `protobuf:"bytes,1,rep,name=shares,proto3" json:"shares,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ordered by owner and authority.
+	Shares        []*EmergencyShare `protobuf:"bytes,1,rep,name=shares,proto3" json:"shares,omitempty"`
+	HasMore       bool              `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -431,6 +520,13 @@ func (x *ListEmergencySharesResponse) GetShares() []*EmergencyShare {
 		return x.Shares
 	}
 	return nil
+}
+
+func (x *ListEmergencySharesResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
 }
 
 type CreateEmergencyRequestRequest struct {
@@ -547,7 +643,12 @@ func (x *CreateEmergencyRequestResponse) GetCreatedAt() *timestamppb.Timestamp {
 }
 
 type ListEmergencyRequestsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Scope EmergencyScope         `protobuf:"varint,1,opt,name=scope,proto3,enum=symbolon.v1.EmergencyScope" json:"scope,omitempty"`
+	// Cursor: id of the last request of the previous page; only with a scope.
+	AfterRequestId []byte `protobuf:"bytes,2,opt,name=after_request_id,json=afterRequestId,proto3" json:"after_request_id,omitempty"`
+	// Default (0) and maximum 256.
+	PageSize      int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -580,6 +681,27 @@ func (x *ListEmergencyRequestsRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListEmergencyRequestsRequest.ProtoReflect.Descriptor instead.
 func (*ListEmergencyRequestsRequest) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_emergency_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListEmergencyRequestsRequest) GetScope() EmergencyScope {
+	if x != nil {
+		return x.Scope
+	}
+	return EmergencyScope_EMERGENCY_SCOPE_UNSPECIFIED
+}
+
+func (x *ListEmergencyRequestsRequest) GetAfterRequestId() []byte {
+	if x != nil {
+		return x.AfterRequestId
+	}
+	return nil
+}
+
+func (x *ListEmergencyRequestsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
 }
 
 type EmergencyRequest struct {
@@ -684,8 +806,11 @@ func (x *EmergencyRequest) GetWaitSeconds() uint64 {
 }
 
 type ListEmergencyRequestsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Requests      []*EmergencyRequest    `protobuf:"bytes,1,rep,name=requests,proto3" json:"requests,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ordered by id with a scope.
+	Requests []*EmergencyRequest `protobuf:"bytes,1,rep,name=requests,proto3" json:"requests,omitempty"`
+	// More requests follow; without a scope they can only be read with one.
+	HasMore       bool `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -725,6 +850,13 @@ func (x *ListEmergencyRequestsResponse) GetRequests() []*EmergencyRequest {
 		return x.Requests
 	}
 	return nil
+}
+
+func (x *ListEmergencyRequestsResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
 }
 
 type VetoEmergencyRequestRequest struct {
@@ -1061,17 +1193,27 @@ const file_symbolon_v1_emergency_proto_rawDesc = "" +
 	"\x1cCreateEmergencySetupResponse\"I\n" +
 	"\x1bDeleteEmergencySetupRequest\x12*\n" +
 	"\fauthority_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\vauthorityId\"\x1e\n" +
-	"\x1cDeleteEmergencySetupResponse\"\x1c\n" +
-	"\x1aListEmergencySharesRequest\"\xcb\x01\n" +
+	"\x1cDeleteEmergencySetupResponse\"\xfe\x02\n" +
+	"\x1aListEmergencySharesRequest\x12/\n" +
+	"\rowner_account\x18\x01 \x01(\fB\n" +
+	"\xbaH\a\xd8\x01\x01z\x02h\x10R\fownerAccount\x12:\n" +
+	"\x13after_owner_account\x18\x02 \x01(\fB\n" +
+	"\xbaH\a\xd8\x01\x01z\x02h\x10R\x11afterOwnerAccount\x128\n" +
+	"\x12after_authority_id\x18\x03 \x01(\fB\n" +
+	"\xbaH\a\xd8\x01\x01z\x02h\x10R\x10afterAuthorityId\x12'\n" +
+	"\tpage_size\x18\x04 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize:\x8f\x01\xbaH\x8b\x01\x1a\x88\x01\n" +
+	"\rshares_cursor\x126after_owner_account and after_authority_id go together\x1a?size(this.after_owner_account) == size(this.after_authority_id)\"\xcb\x01\n" +
 	"\x0eEmergencyShare\x12#\n" +
 	"\rowner_account\x18\x01 \x01(\fR\fownerAccount\x12!\n" +
 	"\fauthority_id\x18\x02 \x01(\fR\vauthorityId\x12\x14\n" +
 	"\x05index\x18\x03 \x01(\rR\x05index\x12\x1a\n" +
 	"\benvelope\x18\x04 \x01(\fR\benvelope\x12\x1c\n" +
 	"\tthreshold\x18\x05 \x01(\rR\tthreshold\x12!\n" +
-	"\fwait_seconds\x18\x06 \x01(\x04R\vwaitSeconds\"R\n" +
+	"\fwait_seconds\x18\x06 \x01(\x04R\vwaitSeconds\"m\n" +
 	"\x1bListEmergencySharesResponse\x123\n" +
-	"\x06shares\x18\x01 \x03(\v2\x1b.symbolon.v1.EmergencyShareR\x06shares\"\xc7\x01\n" +
+	"\x06shares\x18\x01 \x03(\v2\x1b.symbolon.v1.EmergencyShareR\x06shares\x12\x19\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xc7\x01\n" +
 	"\x1dCreateEmergencyRequestRequest\x12&\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\trequestId\x12,\n" +
@@ -1081,8 +1223,14 @@ const file_symbolon_v1_emergency_proto_rawDesc = "" +
 	"\xbaH\az\x05\x10\x01\x18\x80@R\arequest\"[\n" +
 	"\x1eCreateEmergencyRequestResponse\x129\n" +
 	"\n" +
-	"created_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x1e\n" +
-	"\x1cListEmergencyRequestsRequest\"\xb6\x02\n" +
+	"created_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xa7\x02\n" +
+	"\x1cListEmergencyRequestsRequest\x12;\n" +
+	"\x05scope\x18\x01 \x01(\x0e2\x1b.symbolon.v1.EmergencyScopeB\b\xbaH\x05\x82\x01\x02\x10\x01R\x05scope\x124\n" +
+	"\x10after_request_id\x18\x02 \x01(\fB\n" +
+	"\xbaH\a\xd8\x01\x01z\x02h\x10R\x0eafterRequestId\x12'\n" +
+	"\tpage_size\x18\x03 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize:k\xbaHh\x1af\n" +
+	"\x0frequests_cursor\x12\x1eafter_request_id needs a scope\x1a3this.scope != 0 || size(this.after_request_id) == 0\"\xb6\x02\n" +
 	"\x10EmergencyRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\fR\trequestId\x12#\n" +
@@ -1093,9 +1241,10 @@ const file_symbolon_v1_emergency_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x16\n" +
 	"\x06vetoed\x18\a \x01(\bR\x06vetoed\x12!\n" +
-	"\fwait_seconds\x18\b \x01(\x04R\vwaitSeconds\"Z\n" +
+	"\fwait_seconds\x18\b \x01(\x04R\vwaitSeconds\"u\n" +
 	"\x1dListEmergencyRequestsResponse\x129\n" +
-	"\brequests\x18\x01 \x03(\v2\x1d.symbolon.v1.EmergencyRequestR\brequests\"E\n" +
+	"\brequests\x18\x01 \x03(\v2\x1d.symbolon.v1.EmergencyRequestR\brequests\x12\x19\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"E\n" +
 	"\x1bVetoEmergencyRequestRequest\x12&\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\trequestId\"\x1e\n" +
@@ -1113,7 +1262,11 @@ const file_symbolon_v1_emergency_proto_rawDesc = "" +
 	"\x05index\x18\x02 \x01(\rR\x05index\x12\x1a\n" +
 	"\benvelope\x18\x03 \x01(\fR\benvelope\"Z\n" +
 	"\x1dListEmergencyReleasesResponse\x129\n" +
-	"\breleases\x18\x01 \x03(\v2\x1d.symbolon.v1.EmergencyReleaseR\breleases2\x98\b\n" +
+	"\breleases\x18\x01 \x03(\v2\x1d.symbolon.v1.EmergencyReleaseR\breleases*g\n" +
+	"\x0eEmergencyScope\x12\x1f\n" +
+	"\x1bEMERGENCY_SCOPE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13EMERGENCY_SCOPE_OWN\x10\x01\x12\x1b\n" +
+	"\x17EMERGENCY_SCOPE_TRUSTEE\x10\x022\x98\b\n" +
 	"\x10EmergencyService\x12~\n" +
 	"\x14CreateEmergencySetup\x12(.symbolon.v1.CreateEmergencySetupRequest\x1a).symbolon.v1.CreateEmergencySetupResponse\"\x11\x8a\xb5\x18\raccount.write\x12~\n" +
 	"\x14DeleteEmergencySetup\x12(.symbolon.v1.DeleteEmergencySetupRequest\x1a).symbolon.v1.DeleteEmergencySetupResponse\"\x11\x8a\xb5\x18\raccount.write\x12z\n" +
@@ -1136,58 +1289,61 @@ func file_symbolon_v1_emergency_proto_rawDescGZIP() []byte {
 	return file_symbolon_v1_emergency_proto_rawDescData
 }
 
+var file_symbolon_v1_emergency_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_symbolon_v1_emergency_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_symbolon_v1_emergency_proto_goTypes = []any{
-	(*EmergencyShareUpload)(nil),           // 0: symbolon.v1.EmergencyShareUpload
-	(*CreateEmergencySetupRequest)(nil),    // 1: symbolon.v1.CreateEmergencySetupRequest
-	(*CreateEmergencySetupResponse)(nil),   // 2: symbolon.v1.CreateEmergencySetupResponse
-	(*DeleteEmergencySetupRequest)(nil),    // 3: symbolon.v1.DeleteEmergencySetupRequest
-	(*DeleteEmergencySetupResponse)(nil),   // 4: symbolon.v1.DeleteEmergencySetupResponse
-	(*ListEmergencySharesRequest)(nil),     // 5: symbolon.v1.ListEmergencySharesRequest
-	(*EmergencyShare)(nil),                 // 6: symbolon.v1.EmergencyShare
-	(*ListEmergencySharesResponse)(nil),    // 7: symbolon.v1.ListEmergencySharesResponse
-	(*CreateEmergencyRequestRequest)(nil),  // 8: symbolon.v1.CreateEmergencyRequestRequest
-	(*CreateEmergencyRequestResponse)(nil), // 9: symbolon.v1.CreateEmergencyRequestResponse
-	(*ListEmergencyRequestsRequest)(nil),   // 10: symbolon.v1.ListEmergencyRequestsRequest
-	(*EmergencyRequest)(nil),               // 11: symbolon.v1.EmergencyRequest
-	(*ListEmergencyRequestsResponse)(nil),  // 12: symbolon.v1.ListEmergencyRequestsResponse
-	(*VetoEmergencyRequestRequest)(nil),    // 13: symbolon.v1.VetoEmergencyRequestRequest
-	(*VetoEmergencyRequestResponse)(nil),   // 14: symbolon.v1.VetoEmergencyRequestResponse
-	(*PutEmergencyReleaseRequest)(nil),     // 15: symbolon.v1.PutEmergencyReleaseRequest
-	(*PutEmergencyReleaseResponse)(nil),    // 16: symbolon.v1.PutEmergencyReleaseResponse
-	(*ListEmergencyReleasesRequest)(nil),   // 17: symbolon.v1.ListEmergencyReleasesRequest
-	(*EmergencyRelease)(nil),               // 18: symbolon.v1.EmergencyRelease
-	(*ListEmergencyReleasesResponse)(nil),  // 19: symbolon.v1.ListEmergencyReleasesResponse
-	(*timestamppb.Timestamp)(nil),          // 20: google.protobuf.Timestamp
+	(EmergencyScope)(0),                    // 0: symbolon.v1.EmergencyScope
+	(*EmergencyShareUpload)(nil),           // 1: symbolon.v1.EmergencyShareUpload
+	(*CreateEmergencySetupRequest)(nil),    // 2: symbolon.v1.CreateEmergencySetupRequest
+	(*CreateEmergencySetupResponse)(nil),   // 3: symbolon.v1.CreateEmergencySetupResponse
+	(*DeleteEmergencySetupRequest)(nil),    // 4: symbolon.v1.DeleteEmergencySetupRequest
+	(*DeleteEmergencySetupResponse)(nil),   // 5: symbolon.v1.DeleteEmergencySetupResponse
+	(*ListEmergencySharesRequest)(nil),     // 6: symbolon.v1.ListEmergencySharesRequest
+	(*EmergencyShare)(nil),                 // 7: symbolon.v1.EmergencyShare
+	(*ListEmergencySharesResponse)(nil),    // 8: symbolon.v1.ListEmergencySharesResponse
+	(*CreateEmergencyRequestRequest)(nil),  // 9: symbolon.v1.CreateEmergencyRequestRequest
+	(*CreateEmergencyRequestResponse)(nil), // 10: symbolon.v1.CreateEmergencyRequestResponse
+	(*ListEmergencyRequestsRequest)(nil),   // 11: symbolon.v1.ListEmergencyRequestsRequest
+	(*EmergencyRequest)(nil),               // 12: symbolon.v1.EmergencyRequest
+	(*ListEmergencyRequestsResponse)(nil),  // 13: symbolon.v1.ListEmergencyRequestsResponse
+	(*VetoEmergencyRequestRequest)(nil),    // 14: symbolon.v1.VetoEmergencyRequestRequest
+	(*VetoEmergencyRequestResponse)(nil),   // 15: symbolon.v1.VetoEmergencyRequestResponse
+	(*PutEmergencyReleaseRequest)(nil),     // 16: symbolon.v1.PutEmergencyReleaseRequest
+	(*PutEmergencyReleaseResponse)(nil),    // 17: symbolon.v1.PutEmergencyReleaseResponse
+	(*ListEmergencyReleasesRequest)(nil),   // 18: symbolon.v1.ListEmergencyReleasesRequest
+	(*EmergencyRelease)(nil),               // 19: symbolon.v1.EmergencyRelease
+	(*ListEmergencyReleasesResponse)(nil),  // 20: symbolon.v1.ListEmergencyReleasesResponse
+	(*timestamppb.Timestamp)(nil),          // 21: google.protobuf.Timestamp
 }
 var file_symbolon_v1_emergency_proto_depIdxs = []int32{
-	0,  // 0: symbolon.v1.CreateEmergencySetupRequest.shares:type_name -> symbolon.v1.EmergencyShareUpload
-	6,  // 1: symbolon.v1.ListEmergencySharesResponse.shares:type_name -> symbolon.v1.EmergencyShare
-	20, // 2: symbolon.v1.CreateEmergencyRequestResponse.created_at:type_name -> google.protobuf.Timestamp
-	20, // 3: symbolon.v1.EmergencyRequest.created_at:type_name -> google.protobuf.Timestamp
-	11, // 4: symbolon.v1.ListEmergencyRequestsResponse.requests:type_name -> symbolon.v1.EmergencyRequest
-	18, // 5: symbolon.v1.ListEmergencyReleasesResponse.releases:type_name -> symbolon.v1.EmergencyRelease
-	1,  // 6: symbolon.v1.EmergencyService.CreateEmergencySetup:input_type -> symbolon.v1.CreateEmergencySetupRequest
-	3,  // 7: symbolon.v1.EmergencyService.DeleteEmergencySetup:input_type -> symbolon.v1.DeleteEmergencySetupRequest
-	5,  // 8: symbolon.v1.EmergencyService.ListEmergencyShares:input_type -> symbolon.v1.ListEmergencySharesRequest
-	8,  // 9: symbolon.v1.EmergencyService.CreateEmergencyRequest:input_type -> symbolon.v1.CreateEmergencyRequestRequest
-	10, // 10: symbolon.v1.EmergencyService.ListEmergencyRequests:input_type -> symbolon.v1.ListEmergencyRequestsRequest
-	13, // 11: symbolon.v1.EmergencyService.VetoEmergencyRequest:input_type -> symbolon.v1.VetoEmergencyRequestRequest
-	15, // 12: symbolon.v1.EmergencyService.PutEmergencyRelease:input_type -> symbolon.v1.PutEmergencyReleaseRequest
-	17, // 13: symbolon.v1.EmergencyService.ListEmergencyReleases:input_type -> symbolon.v1.ListEmergencyReleasesRequest
-	2,  // 14: symbolon.v1.EmergencyService.CreateEmergencySetup:output_type -> symbolon.v1.CreateEmergencySetupResponse
-	4,  // 15: symbolon.v1.EmergencyService.DeleteEmergencySetup:output_type -> symbolon.v1.DeleteEmergencySetupResponse
-	7,  // 16: symbolon.v1.EmergencyService.ListEmergencyShares:output_type -> symbolon.v1.ListEmergencySharesResponse
-	9,  // 17: symbolon.v1.EmergencyService.CreateEmergencyRequest:output_type -> symbolon.v1.CreateEmergencyRequestResponse
-	12, // 18: symbolon.v1.EmergencyService.ListEmergencyRequests:output_type -> symbolon.v1.ListEmergencyRequestsResponse
-	14, // 19: symbolon.v1.EmergencyService.VetoEmergencyRequest:output_type -> symbolon.v1.VetoEmergencyRequestResponse
-	16, // 20: symbolon.v1.EmergencyService.PutEmergencyRelease:output_type -> symbolon.v1.PutEmergencyReleaseResponse
-	19, // 21: symbolon.v1.EmergencyService.ListEmergencyReleases:output_type -> symbolon.v1.ListEmergencyReleasesResponse
-	14, // [14:22] is the sub-list for method output_type
-	6,  // [6:14] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	1,  // 0: symbolon.v1.CreateEmergencySetupRequest.shares:type_name -> symbolon.v1.EmergencyShareUpload
+	7,  // 1: symbolon.v1.ListEmergencySharesResponse.shares:type_name -> symbolon.v1.EmergencyShare
+	21, // 2: symbolon.v1.CreateEmergencyRequestResponse.created_at:type_name -> google.protobuf.Timestamp
+	0,  // 3: symbolon.v1.ListEmergencyRequestsRequest.scope:type_name -> symbolon.v1.EmergencyScope
+	21, // 4: symbolon.v1.EmergencyRequest.created_at:type_name -> google.protobuf.Timestamp
+	12, // 5: symbolon.v1.ListEmergencyRequestsResponse.requests:type_name -> symbolon.v1.EmergencyRequest
+	19, // 6: symbolon.v1.ListEmergencyReleasesResponse.releases:type_name -> symbolon.v1.EmergencyRelease
+	2,  // 7: symbolon.v1.EmergencyService.CreateEmergencySetup:input_type -> symbolon.v1.CreateEmergencySetupRequest
+	4,  // 8: symbolon.v1.EmergencyService.DeleteEmergencySetup:input_type -> symbolon.v1.DeleteEmergencySetupRequest
+	6,  // 9: symbolon.v1.EmergencyService.ListEmergencyShares:input_type -> symbolon.v1.ListEmergencySharesRequest
+	9,  // 10: symbolon.v1.EmergencyService.CreateEmergencyRequest:input_type -> symbolon.v1.CreateEmergencyRequestRequest
+	11, // 11: symbolon.v1.EmergencyService.ListEmergencyRequests:input_type -> symbolon.v1.ListEmergencyRequestsRequest
+	14, // 12: symbolon.v1.EmergencyService.VetoEmergencyRequest:input_type -> symbolon.v1.VetoEmergencyRequestRequest
+	16, // 13: symbolon.v1.EmergencyService.PutEmergencyRelease:input_type -> symbolon.v1.PutEmergencyReleaseRequest
+	18, // 14: symbolon.v1.EmergencyService.ListEmergencyReleases:input_type -> symbolon.v1.ListEmergencyReleasesRequest
+	3,  // 15: symbolon.v1.EmergencyService.CreateEmergencySetup:output_type -> symbolon.v1.CreateEmergencySetupResponse
+	5,  // 16: symbolon.v1.EmergencyService.DeleteEmergencySetup:output_type -> symbolon.v1.DeleteEmergencySetupResponse
+	8,  // 17: symbolon.v1.EmergencyService.ListEmergencyShares:output_type -> symbolon.v1.ListEmergencySharesResponse
+	10, // 18: symbolon.v1.EmergencyService.CreateEmergencyRequest:output_type -> symbolon.v1.CreateEmergencyRequestResponse
+	13, // 19: symbolon.v1.EmergencyService.ListEmergencyRequests:output_type -> symbolon.v1.ListEmergencyRequestsResponse
+	15, // 20: symbolon.v1.EmergencyService.VetoEmergencyRequest:output_type -> symbolon.v1.VetoEmergencyRequestResponse
+	17, // 21: symbolon.v1.EmergencyService.PutEmergencyRelease:output_type -> symbolon.v1.PutEmergencyReleaseResponse
+	20, // 22: symbolon.v1.EmergencyService.ListEmergencyReleases:output_type -> symbolon.v1.ListEmergencyReleasesResponse
+	15, // [15:23] is the sub-list for method output_type
+	7,  // [7:15] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_symbolon_v1_emergency_proto_init() }
@@ -1200,13 +1356,14 @@ func file_symbolon_v1_emergency_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_emergency_proto_rawDesc), len(file_symbolon_v1_emergency_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_symbolon_v1_emergency_proto_goTypes,
 		DependencyIndexes: file_symbolon_v1_emergency_proto_depIdxs,
+		EnumInfos:         file_symbolon_v1_emergency_proto_enumTypes,
 		MessageInfos:      file_symbolon_v1_emergency_proto_msgTypes,
 	}.Build()
 	File_symbolon_v1_emergency_proto = out.File

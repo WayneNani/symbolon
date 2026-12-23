@@ -1,9 +1,9 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App, ErrorBoundary } from './App';
 import { FakeBackend } from './backend/fake';
-import type { UnlockMethod } from './backend/types';
+import { BackendError, type UnlockMethod } from './backend/types';
 import { de, type Messages } from './i18n';
 import { expectAccessible, pending, renderApp } from './test/helpers';
 
@@ -81,6 +81,44 @@ describe('LockScreen', () => {
     backend.setFailure('unlock', 'unlock-failed');
     await user.click(button);
     expect((await screen.findByRole('alert')).textContent).toBe('Entsperren fehlgeschlagen. Bitte erneut versuchen.');
+  });
+
+  it('starts a new state only after a question when the state of the device is gone', async () => {
+    const backend = new FakeBackend({ info: { preview: false } });
+    backend.stateMissing = true;
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    const unlock = await screen.findByRole('button', { name: 'Mit Systemanmeldung entsperren' });
+    expect(screen.queryByRole('button', { name: 'Neu beginnen …' })).toBeNull();
+    await user.click(unlock);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^Der lokale Zustand dieses Geräts fehlt\./);
+    await user.click(screen.getByRole('button', { name: 'Neu beginnen …' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Mit dem Stand des Servers neu beginnen?' });
+    await expectAccessible();
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    expect(backend.stateMissing).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Neu beginnen …' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Neu beginnen' }));
+    expect(await screen.findByText(/^Entsperre jetzt\./)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(unlock);
+    expect(await screen.findByText('Unbestätigtes Gerät: nur Lesen')).toBeTruthy();
+  });
+
+  it('does not offer a new state once the file is back', async () => {
+    const backend = new FakeBackend({ securityKey: { keys: 1, keyStoreCopy: false } });
+    vi.spyOn(backend.securityKey as NonNullable<typeof backend.securityKey>, 'unlockWithSecurityKey').mockRejectedValue(
+      new BackendError('state-missing'),
+    );
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    await user.click(await screen.findByRole('button', { name: 'Mit Sicherheitsschlüssel entsperren' }));
+    await user.click(await screen.findByRole('button', { name: 'Neu beginnen …' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Neu beginnen' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.queryByText(/^Entsperre jetzt\./)).toBeNull(); // the backend refused: the state is there
   });
 
   it('disables the button while unlocking', async () => {

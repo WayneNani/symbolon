@@ -217,7 +217,7 @@ func (e *Engine) advanceOrg(ctx context.Context, w *ClientState, org ID, pin Org
 	hwm, _ := lookup(w.Logs.Orgs, org[:], hwmKey)
 	served, err := e.fetchLog(ctx, orgLog(org), from(cur.Len()))
 	if err != nil {
-		return nil, err
+		return nil, refusal{err: err, log: orgLog(org)}
 	}
 	if err := orgGenesis(served, pin.Org.Genesis); err != nil {
 		return nil, err

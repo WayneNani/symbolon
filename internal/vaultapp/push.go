@@ -14,7 +14,9 @@ import (
 
 // PushConfig reports whether the server sends pings, its push origins and whether this device is subscribed.
 func (a *App) PushConfig(ctx context.Context) (sync.PushConfig, error) {
-	c, err := with(a, func(s *session) (sync.PushConfig, error) { return s.conn.PushConfig(ctx) })
+	c, err := online(a, ctx, func(ctx context.Context, s *session) (sync.PushConfig, error) {
+		return s.conn.PushConfig(ctx)
+	})
 	if err != nil {
 		return sync.PushConfig{}, pushCode(err)
 	}
@@ -24,7 +26,7 @@ func (a *App) PushConfig(ctx context.Context) (sync.PushConfig, error) {
 // RegisterPush stores this device's subscription at the server (NT-7, NT-10): CodeUnavailable when the server sends
 // no pings, CodeInvalid when it refuses the endpoint (outside its push origins) or the keys.
 func (a *App) RegisterPush(ctx context.Context, sub sync.PushSubscription) error {
-	_, err := with(a, func(s *session) (struct{}, error) {
+	_, err := online(a, ctx, func(ctx context.Context, s *session) (struct{}, error) {
 		c, err := s.conn.PushConfig(ctx)
 		if err != nil {
 			return struct{}{}, err
@@ -39,7 +41,9 @@ func (a *App) RegisterPush(ctx context.Context, sub sync.PushSubscription) error
 
 // UnregisterPush deletes this device's subscription at the server (NT-6).
 func (a *App) UnregisterPush(ctx context.Context) error {
-	_, err := with(a, func(s *session) (struct{}, error) { return struct{}{}, s.conn.UnregisterPush(ctx) })
+	_, err := online(a, ctx, func(ctx context.Context, s *session) (struct{}, error) {
+		return struct{}{}, s.conn.UnregisterPush(ctx)
+	})
 	return pushCode(err)
 }
 

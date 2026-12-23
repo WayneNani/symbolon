@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -43,17 +44,15 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		if w.MinVersion > logs.Version {
 			return logs.ErrUnsupportedVersion
 		}
+		e.call.handed = true // the giver is the user's own confirmed device: the vaults it uses are known (05 SH-11)
 		// Org pins first: the vault logs of org-owned vaults validate only against them (PN-4, VL-7).
 		conflicts = mergeOrgs(w, h.Orgs)
-		if err := e.compare(ctx, w, h.Logs, h.Heads); err != nil {
+		marks := h.Logs
+		marks.Orgs = slices.DeleteFunc(slices.Clone(marks.Orgs), func(o LogHWM) bool {
+			return slices.Contains(conflicts, o.ID) // positions of another org log than the pinned one
+		})
+		if err := e.compare(ctx, w, marks, h.Heads); err != nil {
 			return err
-		}
-		for _, o := range h.Logs.Orgs {
-			merged, err := mergeHWM(w.Logs.Orgs, o)
-			if err != nil {
-				return err
-			}
-			w.Logs.Orgs = merged
 		}
 		c, err := mergePins(w, h.Peers)
 		if err != nil {

@@ -427,7 +427,8 @@ func (e *Engine) release(ctx context.Context, w *ClientState, d *account.Device,
 	}
 	bg, _ := v.BreakGlass(r.Requester.Account) // in force: MayRelease checked it
 	rel := BreakGlassRelease{Responder: r.Requester.Account, Request: h, Until: now + bg.Duration}
-	_, _ = e.contact(w, rel.Responder) // its log was validated by verifyAccess in this operation; never the own account
+	// The responder's log was validated by verifyAccess in this operation. No user acts here, so it becomes no contact
+	// (02 PN-1): another admin named it, and an accepted owner's vaults are used without a question (05 SH-11).
 	share := Share{Account: rel.Responder, Role: bg.Role, Until: rel.Until, Request: &h}
 	if err := e.grantLoaded(ctx, w, d, vault, []Share{share}); err != nil {
 		return BreakGlassRelease{}, false, err

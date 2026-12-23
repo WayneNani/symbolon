@@ -247,6 +247,64 @@ func (v *VaultLog) RotationPending() bool {
 	return p
 }
 
+// ClosingPosition returns the seq of the last usable entry after which a head of the vault should follow (04 HD-10): an
+// entry that ends an account's right to write (revoke, set-role to read, resolve-fork), starts a new epoch (rotate) or
+// makes waiting heads of an account usable (an anchor with a release). Once the head chain holds a head at this
+// position or later, HD-4 keeps out every head that references an earlier one. 0: no such entry.
+func (v *VaultLog) ClosingPosition() uint64 {
+	for seq := v.Head().Seq; seq > 0; seq-- {
+		if closes(v.entries[seq]) {
+			return seq
+		}
+	}
+	return 0
+}
+
+// closes reports whether a validated entry asks for a head after it (ClosingPosition).
+func closes(e *Entry) bool {
+	switch e.Type {
+	case TypeRevoke, TypeRotate, TypeResolveFork:
+		return true
+	case TypeSetRole:
+		var b VaultSetRoleBody
+		_ = decodeBody(e, &b) // validated by the replay
+		return b.Role == RoleRead
+	case TypeAnchor:
+		var b AnchorBody
+		_ = decodeBody(e, &b) // validated by the replay
+		return len(b.Release) > 0
+	default:
+		return false
+	}
+}
+
+// RevokedSinceRotate returns the revoke entries after the last rotate whose principal is not active after the last
+// entry of the copy, by position: the removals that a pending rotation completes (VL-4, 05 RV-7).
+func (v *VaultLog) RevokedSinceRotate() []*Entry {
+	var out []*Entry
+	for i := len(v.entries); i > 0; i-- {
+		e := v.entries[i-1]
+		if e.Type == TypeRotate {
+			break
+		}
+		if e.Type != TypeRevoke {
+			continue
+		}
+		if v.principals[RevokedPrincipal(e)].RoleAt(v.Len()-1) == RoleNone {
+			out = append(out, e)
+		}
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// RevokedPrincipal returns the principal of a validated revoke entry.
+func RevokedPrincipal(e *Entry) ID {
+	var b RevokeBody
+	_ = decodeBody(e, &b) // validated by the replay
+	return b.Principal
+}
+
 // TKCommit returns tk_commit of an epoch.
 func (v *VaultLog) TKCommit(epoch uint64) (Hash, bool) {
 	if epoch >= uint64(len(v.tkCommits)) {

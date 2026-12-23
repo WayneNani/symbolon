@@ -178,6 +178,12 @@ export interface AccountBackend {
    * reports setupRefused).
    */
   cancelSetup(): Promise<void>;
+  /**
+   * Gives up the missing client state of this device after "state-missing" and the user's yes: the next unlock takes
+   * over what the server serves now, and the device has to be confirmed again. Rejects "invalid" while unlocked or when
+   * the state is there.
+   */
+  startNewState(): Promise<void>;
   /** Starts the head confirmation of this unconfirmed device and returns the code for a confirmed device. */
   startConfirmation(): Promise<{ code: string }>;
   /**
@@ -232,6 +238,11 @@ export interface DeletionBlocker {
 export interface DeletionResult {
   deleted: boolean;
   blockers: DeletionBlocker[];
+  /**
+   * The time from which this device may delete the account when it was added less than 7 days ago (spec/05 AD-1);
+   * nothing was deleted. Else null.
+   */
+  allowedFrom: string | null;
   /** False when the account is deleted but the local data could not be removed completely. */
   localRemoved: boolean;
 }

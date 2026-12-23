@@ -19,6 +19,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // TestInvariant: a broken invariant panics with an internal error instead of being reported as a user error.
@@ -176,15 +177,20 @@ func TestRollbackWithoutLocalState(t *testing.T) {
 	a.must("pw\n", "item", "add", "--title", "mail", "--password")
 	before := w.srv.Writes()
 	b := pairWith(w, a, "alice")
-	dropState := func() { noErr(t, os.RemoveAll(filepath.Join(b.home, dirSync, "state"))) }
+	state := filepath.Join(b.home, dirSync, sync.StateFile)
+	kept, err := os.ReadFile(state)
+	noErr(t, err)
+	dropState := func() { noErr(t, os.Remove(state)) }
+	newState := []string{"status", "--new-state"}
 
 	w.asOf = before
 	dropState()
-	r := b.fail("", "", "item", "list")
+	r := b.fail("", "y\n", newState...)
 	if r.out != "" || strings.Contains(r.err, "removed from the account") {
 		t.Fatalf("rolled back to before the pairing: %+v", r)
 	}
 	w.asOf = 0
+	noErr(t, os.WriteFile(state, kept, 0o600)) // restored from a backup
 	b.must("", "item", "list")
 
 	// A rotation (alice removes a recovery code); b adopts it. Then a rollback to before the rotation.
@@ -193,7 +199,7 @@ func TestRollbackWithoutLocalState(t *testing.T) {
 	b.must("", "status")
 	w.asOf = rot
 	dropState()
-	r = b.fail("", "", "item", "list")
+	r = b.fail("", "y\n", newState...)
 	if r.out != "" || strings.Contains(r.err, "removed from the account") {
 		t.Fatalf("rolled back to before the rotation: %+v", r)
 	}
@@ -308,6 +314,7 @@ func openDeviceForTest(t *testing.T, c *cli) *device {
 	t.Helper()
 	x, err := openDevice(context.Background(), c.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
+	x.e.unlock() // other commands run beside this one
 	return x
 }
 
@@ -332,6 +339,7 @@ func TestVaultLookupEdges(t *testing.T) {
 	b.fail("no vault named", "", "item", "list", "--vault", "x")
 	c.must("", "vault", "create", "--shared", "home")
 	c.must("", "share", "home", "--with", "bob")
+	b.must("", "contact", "add", "carol") // so far bob only met her in the org (05 SH-11)
 	b.fail("names several vaults", "", "item", "list", "--vault", "home")
 
 	home := ""

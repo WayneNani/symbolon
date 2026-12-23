@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/tuf"
@@ -17,12 +18,14 @@ type Prompter interface {
 	Warn(title, message string)
 }
 
-// alarming are the check failures the user must see: they mean an attack or a stale (frozen) mirror, not a
-// network problem.
-var alarming = []error{tuf.ErrRollback, tuf.ErrSignature, tuf.ErrMismatch, tuf.ErrExpired, tuf.ErrNoRoot}
+// alarming are the check failures the user must see at once: they mean an attack or a broken or stale (frozen)
+// mirror, not a network problem. Every other failure is reported when it lasts (Overdue).
+var alarming = []error{tuf.ErrRollback, tuf.ErrSignature, tuf.ErrMismatch, tuf.ErrExpired, tuf.ErrNoRoot,
+	tuf.ErrFormat, ErrTooLarge}
 
 // Offer is the update flow of the desktop app (spec/16 UP-14): at most one automatic check per interval, none in a
-// Flatpak (flatpak updates it), none for a development build and none with SYMBOLON_UPDATE_CHECK=off. A newer
+// Flatpak (flatpak updates it), none for a development build and none with SYMBOLON_UPDATE_CHECK=off. A failed check
+// warns if it is alarming or if none has succeeded for a while (UP-16), so at most once per interval. A newer
 // release is installed only after the user said yes, and only after the checks of Apply. exe returns the
 // resolved path of the running binary.
 func Offer(ctx context.Context, cfg Config, every time.Duration, exe func() (string, error), p Prompter) error {
@@ -44,15 +47,17 @@ func Offer(ctx context.Context, cfg Config, every time.Duration, exe func() (str
 		return nil
 	}
 	if err := MarkChecked(c.StateDir, c.Now()); err != nil {
+		p.Warn("Update check failed", "The app cannot record its update checks, so none was made: "+err.Error())
 		return err
 	}
 	st, err := u.Check(ctx)
 	if err != nil {
-		for _, a := range alarming {
-			if errors.Is(err, a) {
-				p.Warn("Update check failed", "The update metadata did not verify: "+err.Error()+
-					". Nothing was installed. If this persists, report it (SECURITY.md).")
-			}
+		if slices.ContainsFunc(alarming, func(a error) bool { return errors.Is(err, a) }) {
+			p.Warn("Update check failed", "The update metadata did not verify: "+err.Error()+
+				". Nothing was installed. If this persists, report it (SECURITY.md).")
+		} else if msg := u.Overdue(); msg != "" {
+			p.Warn("No update check for a while", msg+" Last error: "+err.Error()+
+				". SYMBOLON_UPDATE_CHECK=off turns the automatic check off.")
 		}
 		return err
 	}

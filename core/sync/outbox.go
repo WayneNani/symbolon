@@ -113,13 +113,24 @@ func (e *Engine) stage(fs []Followup) error {
 	return nil
 }
 
-// save seals and stores a state.
+// save seals and stores a state. If it does not fit (CS-22), the copies of the org, vault and pinned account logs are
+// left out of st, then the copy of the own account log: they are evidence for a fork (CS-13, CS-16), not needed to
+// detect one. A state that is still too large is ErrStateTooLarge, and the stored one stays. A stored state that is
+// not the one this engine read or wrote last is not replaced (CS-4a): ErrStateChanged.
 func (e *Engine) save(st *ClientState) error {
 	b, err := SealState(e.cfg.StateKey, st)
+	if errors.Is(err, ErrStateTooLarge) {
+		st.Copies = nil
+		b, err = SealState(e.cfg.StateKey, st)
+	}
+	if errors.Is(err, ErrStateTooLarge) {
+		st.AccountLog = nil
+		b, err = SealState(e.cfg.StateKey, st)
+	}
 	if err != nil {
 		return err
 	}
-	return e.cfg.Store.Save(StateFile, b)
+	return e.file.Save(b)
 }
 
 // complete performs staged follow-ups in order.
@@ -215,13 +226,33 @@ func (e *Engine) followCopy(ctx context.Context, w *ClientState, copies map[logs
 	return c, nil
 }
 
-// resumeOne decides one follow-up by the validated copy c (see Resume) and reports whether it was performed.
+// superseded reports whether a mirror change (membership kinds) no longer matches the role its target holds at the end
+// of the validated copy c. Envelopes belong to their entry and stay.
+func superseded(c container, f Followup) bool {
+	if followKinds[f.Kind].envelope {
+		return false
+	}
+	if o, ok := c.(*logs.OrgLog); ok {
+		return mirrorRole(o, f.Target) != f.Role
+	}
+	v := c.(*logs.VaultLog) // followCopy returns no other log
+	r, _ := v.RoleAt(f.Target, v.Head())
+	return string(r) != f.Role
+}
+
+// resumeOne decides one follow-up by the validated copy c (see Resume) and reports whether it was performed. A
+// membership follow-up that no longer matches the role in the copy is dropped: a later entry changed the role, and
+// performing the old one would undo the mirror change that came with it.
 func (e *Engine) resumeOne(ctx context.Context, w *ClientState, c container, f Followup) (bool, error) {
 	err := c.Contains(f.Entry)
 	if errors.Is(err, logs.ErrFork) {
 		w.Outbox = without(w.Outbox, f) // another entry holds the position: it never landed
 	}
 	if err != nil {
+		return false, nil
+	}
+	if superseded(c, f) {
+		w.Outbox = without(w.Outbox, f)
 		return false, nil
 	}
 	if err := e.perform(ctx, f); err != nil {

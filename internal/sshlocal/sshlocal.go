@@ -5,6 +5,7 @@
 package sshlocal
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"time"
@@ -185,8 +186,24 @@ func (f Files) Settings() (*Settings, error) {
 	return s, nil
 }
 
-// SaveSettings stores the settings with the next counter.
+// lockWait bounds the wait for another process that changes one of the files, which takes one read and one write.
+const lockWait = 10 * time.Second
+
+// SaveSettings stores the settings with the next counter. Settings that another process has replaced since they were
+// loaded are not overwritten (07 CS-4a): sync.ErrStateChanged.
 func (f Files) SaveSettings(s *Settings) error {
+	release, err := sync.Lock(context.Background(), f.Store, FileSettings, lockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
+	cur, err := f.Settings()
+	if err != nil {
+		return err
+	}
+	if cur.Counter != s.Counter {
+		return sync.ErrStateChanged
+	}
 	s.Counter++
 	return f.save(FileSettings, s.Counter, s)
 }
@@ -200,8 +217,14 @@ func (f Files) Log() (*Log, error) {
 	return l, nil
 }
 
-// Record appends signature events to the log and drops entries older than LogRetention (SA-20).
+// Record appends signature events to the log and drops entries older than LogRetention (SA-20). Two agents of one
+// device (on two sockets) append one after the other (07 CS-4a).
 func (f Files) Record(events []sshagent.Event) error {
+	release, err := sync.Lock(context.Background(), f.Store, FileLog, lockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
 	l, err := f.Log()
 	if err != nil {
 		return err

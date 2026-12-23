@@ -457,3 +457,34 @@ func TestKeyAliasThreshold(t *testing.T) {
 		}
 	}
 }
+
+// TestVerifyMetadata: the tools' check of a committed file (UP-17) accepts what the role's threshold signed and
+// nothing else; it does not look at the root's own signatures or at the expiry.
+func TestVerifyMetadata(t *testing.T) {
+	w := newWorld(t)
+	unsignedRoot := w.rootFile(1)
+	s, err := VerifyMetadata(unsignedRoot, w.targets, RoleTargets)
+	if err != nil || s.Version != 1 || len(s.Targets) != 4 {
+		t.Fatal(s, err)
+	}
+	next := w.rootFile(2, w.rootKeys[1], w.rootKeys[2])
+	if s, err := VerifyMetadata(w.shipped, next, RoleRoot); err != nil || s.Version != 2 {
+		t.Fatal(s, err)
+	}
+	for name, tc := range map[string]struct {
+		root, file []byte
+		role       string
+		want       error
+	}{
+		"root malformed":      {[]byte("{}"), w.targets, RoleTargets, ErrFormat},
+		"file malformed":      {w.shipped, []byte("{}"), RoleTargets, ErrFormat},
+		"file of other role":  {w.shipped, w.snapshot, RoleTargets, ErrFormat},
+		"below the threshold": {w.shipped, w.rootFile(2, w.rootKeys[0]), RoleRoot, ErrSignature},
+		"same key twice":      {w.shipped, w.rootFile(2, w.rootKeys[0], w.rootKeys[0]), RoleRoot, ErrSignature},
+		"key of another role": {w.shipped, w.rootFile(2, w.targetKeys...), RoleRoot, ErrSignature},
+	} {
+		if s, err := VerifyMetadata(tc.root, tc.file, tc.role); err != tc.want || s != nil {
+			t.Errorf("%s: %v %v, want %v", name, s, err, tc.want)
+		}
+	}
+}

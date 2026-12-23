@@ -24,8 +24,10 @@ Goals:
   version** (decision of 2026-11-22, `docs/entscheidungen.md` "Release-Vertrauen").
 - **U2 (no rollback):** a client never installs a version older than or equal to the running one, and never accepts
   metadata older than metadata it has seen (also against a mirror that replays old, validly signed metadata).
-- **U3 (no indefinite freeze):** a mirror that withholds new metadata is detected within the lifetime of the
-  timestamp (1 day): the client reports expired metadata instead of "up to date". An attacker who also holds the
+- **U3 (no indefinite freeze):** a mirror that keeps serving old metadata is detected within the lifetime of the
+  timestamp (1 day): the client reports expired metadata instead of "up to date". A mirror or network that serves
+  nothing at all cannot be told from being offline: the client warns once no check has succeeded for 7 days (UP-16).
+  Both need checks to run: a client that never checks learns nothing. An attacker who also holds the
   online key (CI compromise) keeps re-signing snapshot and timestamp over the targets a client has: that freeze
   lasts until those targets expire (at most 90 days); the client warns once they are older than the owner's
   renewal interval allows (UP-15), at the latest after 45 days.
@@ -123,7 +125,8 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
 
 - Offline files (`N.root.json`, `N.targets.json`) live in the repository under `release/tuf/`, added by pull requests
   that need a code owner's approval (`.github/CODEOWNERS` lists `release/`, `internal/update/`, `internal/tufrepo/`,
-  `cmd/symbolon-tuf/`, `core/tuf/`, `.github/` and the scripts; enforced by the rulesets of
+  `internal/releaseflow/`, `internal/version/`, `cmd/symbolon-tuf/`, `cmd/symbolon-release/`, `core/`, `.github/` and
+  the scripts; enforced by the rulesets of
   `scripts/github-ruleset.sh`; while the owner is the only maintainer, `--solo` lets the owner merge without a second
   review, `docs/ci.md`; the offline signatures, not the review, are what protects these files). The workflow `tuf`
   (environment `tuf-online`) builds the site from them: every root, the newest targets, a new snapshot and timestamp
@@ -196,16 +199,54 @@ refresh and nothing derived from it is used.
   (`sudo symbolon update apply` over the deb's `/usr/bin/symbolon`): apply fails before it downloads anything and
   tells the user to update through the package manager.
 - UP-14 (consent): `symbolon update check` only reports. `symbolon update apply` asks `[y/N]` (anything but `y` is
-  no; `--yes` for scripts). The desktop app checks at most once a day, 30 s after the start (`SYMBOLON_UPDATE_CHECK=off`
-  disables it), asks in a dialog and installs only after "Yes"; the new version runs after a restart. Failures that
-  mean an attack or a stale mirror (rollback, signature, mismatch, expired) are shown, network failures only logged.
-  The core is never replaced silently.
+  no; `--yes` for scripts). The desktop app checks once per start, 30 s after it, and at most once a day
+  (`SYMBOLON_UPDATE_CHECK=off` disables it; a last check recorded in the future, from a wrong clock, counts as none),
+  asks in a dialog and installs only after "Yes"; the new version runs after a restart. Failures that mean an attack
+  or a broken or stale mirror (rollback, signature, mismatch, expired, metadata that does not parse or is larger than
+  allowed) are shown at once; every other failure (network, HTTP status, file not found) is only logged until UP-16
+  applies. An app that cannot record its checks says so. The core is never replaced silently.
 - UP-15 (stale targets): a check reports the targets in use as stale when they expire in less than 45 days, i.e.
   (with the lifetime of 90 days and the monthly renewal of §4) when they are older than 45 days. The check still
   succeeds and selects from them; `symbolon update check` prints a warning on stderr and the desktop app shows one
   (at most once per check interval), naming a mirror that may be withholding newer releases. It is the only signal
   of a freeze by an attacker who holds the online key and the mirror (UP-0); without the online key the timestamp
   expires after 1 day (UP-8).
+- UP-16 (checks that keep failing): every check, of the CLI and of the desktop app, records its outcome in the state
+  directory: the time of the last success and, since then, the number of different days (UTC) with a failed check. A
+  check counts as failed from its start until it succeeds, so one that a mirror keeps open until the program ends
+  counts too. If a check fails, the last success is at least 7 days ago and checks have failed on at least 3 different
+  days since, `symbolon update check` and `apply` print a warning on stderr and the desktop app shows one (at most once
+  per check interval, and not in addition to a failure shown under UP-14). The warning names the date of the last
+  success and that being offline or a blocking network is a harmless cause. The 3 days keep a device that was off, or
+  a program not started, for weeks from warning because of its first failed checks. An installation without any success
+  counts from its first check; a recorded time in the future counts as the time of the next failed check.
+
+- UP-17 (offline tool): `symbolon-tuf` builds new metadata only on verified metadata. It verifies every root in
+  `release/tuf/` from the root built into the program on (UP-6) and the newest targets under the root that was current
+  for them, before it derives a new version, signs or publishes; an unsigned or foreign version in between is an
+  error, not a base. Before a signature it prints what the new version changes against the one before: keys,
+  thresholds, releases and files added, changed or removed, and the expiry. Without a built-in root (before the first
+  ceremony) it can only make and sign the first root.
+- UP-18 (release tool): `symbolon-release` runs on the owner's machine with the owner's GitHub login and next to the
+  signing keys. GitHub, including the content of `main`, is not trusted for what gets signed:
+  - *Review.* Before it makes the tag, and for a tag that exists before the first signature, it shows every commit and
+    the diffstat since the newest release in the signed targets (UP-17), marks commits by others and files that decide
+    what is built, checked, signed or run on the owner's machine, and goes on only after the owner has typed the tag at a
+    terminal. Without a terminal it stops. The approval holds for exactly these two commits. The tag of the last
+    release must be the same here and on GitHub, and the release commit must descend from it and be on `main`. Text
+    from commits and from GitHub is printed without control and format characters.
+  - *Code.* The code that runs with the targets key comes from the approved release commit, never from a later `main`.
+  - *Pull request.* The tool signs, commits and pushes the targets itself and never takes over content from a pull
+    request. It merges only a pull request of this repository, by the owner's account, to `main`, whose head is the
+    pushed commit and whose only change is the new `release/tuf/<n>.targets.json` as signed; it checks this again
+    right before the merge, the merge names the commit, so that GitHub refuses any other head, and afterwards `main`
+    must hold the signed bytes. Pull requests of forks with the same branch name are reported and ignored.
+  - *Checks.* A required check counts only if the ruleset binds it to GitHub Actions and it comes from a run of this
+    repository for the pushed commit; runs of forks and checks of other apps neither pass nor fail a release. The same
+    holds for the runs of `ci`, `nightly`, `release` and `tuf` that the tool waits for. Two releases with the tag stop
+    the tool.
+  - *Interruption.* After a stop at any point the same command goes on. Signed targets of an interrupted run are used
+    again only if they verify and say exactly what would be signed now; otherwise they are made and signed anew.
 
 ## 7. Update channels per platform
 
@@ -259,12 +300,21 @@ types and ids. `internal/update`: check and apply
 against a local TLS mirror built by `internal/tufrepo` (`internal/tuftest`), tampered and truncated downloads,
 release signature, self-test and rollback, Flatpak, development build, consent flow of the desktop, companions
 behind symlinks, of a package manager, not writable or newer (`TestCompanionTargets`), a program of a package
-manager (`TestApplyRefuses`), stale targets under a freeze with the online key (`TestStaleTargets`, UP-15). Harness (06, row "Update
+manager (`TestApplyRefuses`), stale targets under a freeze with the online key (`TestStaleTargets`, UP-15), checks that keep failing, seldom
+starts and long times offline (`TestOverdue`, `TestHealth`, `TestCheckCutOff`, UP-16), unreadable and oversized
+metadata (`TestUnreadableMetadata`, UP-14). Harness (06, row "Update
 mirrors"): `TestRule_UP_UpdateMirror` runs the mirror attacks (tampered metadata, swapped binary, rollback, freeze,
-freeze with the online key, mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:
+freeze with the online key, a mirror that serves nothing, mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:
 the whole ceremony with the real `ssh-keygen` (root 2 of 3, release, air-gapped signature, publication, client
-check, root rotation, renewal), and that the timestamp lifetime covers three intervals of the schedule in
-`tuf.yml` (`TestTimestampOutlivesCron`).
+check, root rotation, renewal), the root chain, an unsigned or foreign previous version and the changes shown before a
+signature (`TestRootChain`, `TestPreviousTargets`, `TestSignShowsChanges`, UP-17), and that the timestamp lifetime covers three intervals of the schedule in
+`tuf.yml` (`TestTimestampOutlivesCron`). `internal/releaseflow` (UP-18; GitHub and git as fakes, the metadata real):
+the review (`TestReview`, `TestReviewAgain`, `TestReviewBase`), pull requests of forks, of other accounts and changed
+between check and merge (`TestForeignPullRequest`, `TestOtherPullRequests`, `TestPullRequestChanged`), runs and checks
+of others (`TestForeignChecks`, `TestForeignRuns`), a stop at every step (`TestResume*`, `TestCommandErrors`); the scripts of the
+release with real files and stand-ins for podman and GitHub: artifacts between the jobs (`TestArtifactScript`,
+`TestReleaseWorkflowArtifacts`), the configuration of the server image (`TestImageVerify`), package signatures
+(`TestPackageSignature`), the owner's rebuild (`TestReleaseVerify`, `TestRebuildParts`).
 
 ## 10. Hybrid signatures (post-quantum, OI-283 item 1)
 

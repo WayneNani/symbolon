@@ -277,7 +277,8 @@ func (x *device) logForkAccept(ctx context.Context, id logs.LogID, name string) 
 	return x.syncSwitched(ctx, id)
 }
 
-// syncSwitched loads the keys of a switched vault and syncs it, or syncs a switched org log.
+// syncSwitched loads the keys of a switched vault, syncs it and completes what the switch left open (settleVault: the
+// closing head after the resolution, 04 HD-10), or syncs a switched org log.
 func (x *device) syncSwitched(ctx context.Context, id logs.LogID) error {
 	if id.Kind == logs.KindOrg {
 		_, err := x.eng.SyncOrg(ctx, id.ID)
@@ -286,8 +287,11 @@ func (x *device) syncSwitched(ctx context.Context, id logs.LogID) error {
 	if _, err := x.eng.LoadVaultKeys(ctx, x.d, id.ID); err != nil {
 		return err
 	}
-	_, err := x.eng.SyncVault(ctx, id.ID)
-	return err
+	if _, err := x.eng.SyncVault(ctx, id.ID); err != nil {
+		return err
+	}
+	x.settleVault(ctx, "vault "+shortID(id.ID), id.ID)
+	return nil
 }
 
 // logForkResolve appends a resolution of the fork to the server's branch on the device of an admin that stopped on

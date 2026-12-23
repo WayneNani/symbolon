@@ -47,6 +47,9 @@ func (s *Session) AccessFollowups(ctx context.Context, at sync.AccessTransport, 
 		}
 		res := AccessResult{Vault: v}
 		res.Expired, res.ExpireErr = s.Eng.ExpireGrants(ctx, s.D, v)
+		if len(res.Expired) > 0 {
+			s.closeNow(ctx, v)
+		}
 		if vl.Owner().Org != nil {
 			s.breakGlass(ctx, at, &res)
 		}

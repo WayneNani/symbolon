@@ -23,11 +23,13 @@ func (c memConn) DeleteEmergencySetup(ctx context.Context, authority logs.ID) er
 	return c.Session.DeleteEmergencySetup(ctx, authority)
 }
 
-func (c memConn) ListEmergencyShares(ctx context.Context) ([]sync.EmergencyShare, error) {
+func (c memConn) ListEmergencyShares(ctx context.Context, owner logs.ID) (sync.EmergencyShareList, error) {
 	if err := c.w.hit(); err != nil {
-		return nil, err
+		return sync.EmergencyShareList{}, err
 	}
-	return c.Session.ListEmergencyShares(ctx)
+	l, err := c.Session.ListEmergencyShares(ctx, owner)
+	l.Truncated = c.w.emergencyCut
+	return l, err
 }
 
 func (c memConn) CreateEmergencyRequest(ctx context.Context, id, owner, authority logs.ID, request []byte) (uint64, error) {
@@ -37,11 +39,15 @@ func (c memConn) CreateEmergencyRequest(ctx context.Context, id, owner, authorit
 	return c.Session.CreateEmergencyRequest(ctx, id, owner, authority, request)
 }
 
-func (c memConn) ListEmergencyRequests(ctx context.Context) ([]sync.EmergencyRequest, error) {
+func (c memConn) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequestList, error) {
 	if err := c.w.hit(); err != nil {
-		return nil, err
+		return sync.EmergencyRequestList{}, err
 	}
-	return c.Session.ListEmergencyRequests(ctx)
+	l, err := c.Session.ListEmergencyRequests(ctx)
+	if c.w.emergencyTamper != nil {
+		l = c.w.emergencyTamper(l)
+	}
+	return l, err
 }
 
 func (c memConn) VetoEmergencyRequest(ctx context.Context, id logs.ID) error {

@@ -820,6 +820,44 @@ func TestMachineSourceOwner(t *testing.T) {
 	<-s.lock
 }
 
+// TestAgentRestart (BR-41): a grant redeemed before a restart is not redeemed again after it, also when the approving
+// device's clock ran ahead; the answer names the restart, and an approval after the fence works.
+func TestAgentRestart(t *testing.T) {
+	s := newAgentScene(t)
+	ahead := func() *agent.Redemption { // approved by a device whose clock is agent.MaxAhead ahead
+		s.w.clock.Add(agent.MaxAhead)
+		defer s.w.clock.Add(-agent.MaxAhead)
+		return s.redemption("forgejo-ci", 300)
+	}
+	reds := []*agent.Redemption{s.redemption("forgejo-ci", 300), ahead()}
+	for _, red := range reds {
+		if rec := s.redeem(red); rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	}
+	s.b.Start, s.b.Replay, s.b.Rates = s.w.now(), &ReplayCache{}, &RoleRates{} // a new process
+	for i, red := range reds {
+		rec := s.redeem(red)
+		if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"`+agent.RedeemRestarted+`"`) {
+			t.Fatalf("grant %d after the restart: %d %s", i, rec.Code, rec.Body)
+		}
+	}
+	if len(s.svc.created) != 2 {
+		t.Fatalf("minted %q", s.svc.created)
+	}
+	if !strings.Contains(s.audit.String(), "restart fence") {
+		t.Fatalf("audit %s", s.audit)
+	}
+	s.w.clock.Add(agent.MaxAhead)
+	if rec := s.redeem(s.redemption("forgejo-ci", 300)); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("the last second of the fence: %d", rec.Code)
+	}
+	s.w.clock.Add(1)
+	if rec := s.redeem(s.redemption("forgejo-ci", 300)); rec.Code != http.StatusOK {
+		t.Fatalf("after the fence: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // TestGrantReplayKey: the replay key of BR-41 is SHA-256("agent-grant" ‖ request id).
 func TestGrantReplayKey(t *testing.T) {
 	id := logs.ID{1, 2, 3}

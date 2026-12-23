@@ -33,6 +33,8 @@
 //	                            symbolon-mailer reads the queue. Default off
 //	SYMBOLON_ATTACHMENT_VAULT_QUOTA    attachment bytes per vault (spec/04 AT-8), default 2 GiB
 //	SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA  attachment bytes per uploading account, default 8 GiB
+//	SYMBOLON_ITEM_VAULT_QUOTA          bytes of item revisions per vault (spec/04 IQ-1), default 1 GiB
+//	SYMBOLON_ITEM_ACCOUNT_QUOTA        bytes of item revisions per writing account, default 4 GiB
 //	SYMBOLON_PUSH_ORIGINS       push origins (https://host[:port], comma separated) that device subscriptions may use
 //	                            (spec/17 NT-19); enables the notifier and the only outbound traffic of the server.
 //	                            Unset: no notifications
@@ -161,7 +163,8 @@ type config struct {
 	shareDir   string
 	requests   bool
 	mail       bool
-	quota      store.Quota
+	quota      store.Quota // attachments
+	items      store.Quota // item revisions
 	push       []string
 	pushLAN    bool
 	pushRoots  *x509.CertPool
@@ -212,6 +215,12 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return c, err
 	}
 	if c.quota.Account, err = quota(getenv, "SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA", store.DefaultAccountQuota); err != nil {
+		return c, err
+	}
+	if c.items.Vault, err = quota(getenv, "SYMBOLON_ITEM_VAULT_QUOTA", store.DefaultItemVaultQuota); err != nil {
+		return c, err
+	}
+	if c.items.Account, err = quota(getenv, "SYMBOLON_ITEM_ACCOUNT_QUOTA", store.DefaultItemAccountQuota); err != nil {
 		return c, err
 	}
 	if c.push, err = push.ParseOrigins(getenv("SYMBOLON_PUSH_ORIGINS")); err != nil {
@@ -393,7 +402,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	if len(cfg.idp) > 0 {
 		log.InfoContext(ctx, "IdP issuers", "count", len(cfg.idp))
 	}
-	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.push, cfg.witnesses, cfg.idp, log)
+	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.items, cfg.push, cfg.witnesses, cfg.idp, log)
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -423,9 +432,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 // routes is the only place that mounts handlers: the Connect API, the health check and, with a page, the share-link
 // recipient page; nothing else.
 func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage,
-	quota store.Quota, pushOrigins []string, witnesses []crypto.Kid, idp api.IdPIssuers, log *slog.Logger) http.Handler {
+	quota, items store.Quota, pushOrigins []string, witnesses []crypto.Kid, idp api.IdPIssuers, log *slog.Logger) http.Handler {
 	apiHandler := api.NewHandler(api.Config{
-		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, PushOrigins: pushOrigins, Witnesses: witnesses,
+		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, Items: items, PushOrigins: pushOrigins, Witnesses: witnesses,
 		IdP:          idp,
 		Public:       ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 		ShareLinks:   page != nil,

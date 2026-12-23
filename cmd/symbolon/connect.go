@@ -27,8 +27,12 @@ type Conn interface {
 	sync.TransparencyTransport
 	// IdPService (spec/24): the server's mirror of the IdP policy, vault links and logins.
 	sync.IdPTransport
+	// ListAuthorities lists what can sign in to the account (02 LC-2, 05 RV-8).
+	sync.RegistrationTransport
 	// RevokeAuthority revokes an authority at the server and ends its sessions (05 §4 step 9, §6).
 	RevokeAuthority(ctx context.Context, authority logs.ID) error
+	// RevokeCredential removes a login-only passkey credential at the server and ends its sessions (05 RV-6).
+	RevokeCredential(ctx context.Context, credential []byte) error
 	// OpenMachineWindow opens the account's machine window for 10 minutes (05 MA-7): only while it is open does the
 	// server take machine requests for the account.
 	OpenMachineWindow(ctx context.Context) error

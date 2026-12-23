@@ -9,6 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/tlog"
 )
 
 // Gossip parameters (07 §7).
@@ -94,7 +95,7 @@ func (e *Engine) PublishGossip(ctx context.Context, ak crypto.Secret, epoch uint
 	own, ok := lookup(e.st.Gossip, e.cfg.Holder[:], gossipKey)
 	now := e.now()
 	if ok {
-		if now < own.Seen+GossipInterval {
+		if !elapsed(own.Seen, GossipInterval, now) {
 			return false, nil
 		}
 	}
@@ -203,11 +204,23 @@ func (e *Engine) Unseen() []ID {
 			out = append(out, a.ID)
 			continue
 		}
-		if now >= g.Seen+UnseenAfter {
+		if elapsed(g.Seen, UnseenAfter, now) {
 			out = append(out, a.ID)
 		}
 	}
 	return out
+}
+
+// elapsed reports whether interval seconds passed since a time this holder recorded on its own clock. A recorded time
+// more than tlog.MaxAhead after now was written while the clock ran ahead: it counts as passed, so that one wrong
+// clock reading does not suspend a check until the clock reaches it (07 XC-1). A smaller lead is an ordinary clock
+// correction and only delays by that much. The waiting periods of first sights (15 BG-4, 12 EA-14) do not use it:
+// there a wrong clock may delay a release but must never bring one forward.
+func elapsed(at, interval, now uint64) bool {
+	if tlog.Ahead(at, now) {
+		return true
+	}
+	return now >= at+interval
 }
 
 // compare brings this holder up to the positions another device reported (gossip, XC-2) or handed over (HO-1):
@@ -216,6 +229,11 @@ func (e *Engine) Unseen() []ID {
 func (e *Engine) compare(ctx context.Context, w *ClientState, l Logs, heads []HeadRef) error {
 	if err := e.reachAccount(ctx, w, l.Account); err != nil {
 		return err
+	}
+	for _, h := range l.Orgs { // before the vaults: the log of an org-owned vault references its org log (VL-7)
+		if err := e.reachOrgLog(ctx, w, h); err != nil {
+			return err
+		}
 	}
 	for _, h := range l.Vaults {
 		if err := e.reachVaultLog(ctx, w, h); err != nil {
@@ -245,13 +263,17 @@ func (e *Engine) reachAccount(ctx context.Context, w *ClientState, target LogRef
 // reachVaultLog brings a vault log up to a reported position. A vault log the server refuses to serve to the account
 // (refused: it is no longer a member, 05 §9) is not compared: the account cannot read the vault, so there is no
 // state to roll back; the reported position becomes the high-water mark if it is higher (a floor for a later sync,
-// FR-1; equal seqs with other hashes are ErrFork).
+// FR-1; equal seqs with other hashes are ErrFork). A vault that another device uses but whose owner is not accepted
+// here (05 SH-11) is not compared either; once it is accepted, the next gossip compares it.
 func (e *Engine) reachVaultLog(ctx context.Context, w *ClientState, target LogHWM) error {
 	v := e.vault(target.ID)
 	if target.HWM.Seq >= v.log.Len() {
 		err := e.syncVaultLog(ctx, w, target.ID, v)
-		if refused(err) {
-			return floor(w, target)
+		if refused(err, vaultLog(target.ID)) {
+			return floor(&w.Logs.Vaults, target)
+		}
+		if errors.Is(err, ErrNotAccepted) {
+			return nil // not used here: it takes no room in the state (05 SH-11)
 		}
 		if err != nil {
 			return err
@@ -260,13 +282,41 @@ func (e *Engine) reachVaultLog(ctx context.Context, w *ClientState, target LogHW
 	return contains(v.log, target.HWM)
 }
 
-// floor keeps the higher of the own and a reported vault-log position as the high-water mark (FR-1).
-func floor(w *ClientState, target LogHWM) error {
-	merged, err := mergeHWM(w.Logs.Vaults, target)
+// reachOrgLog brings an org log up to a reported position, as reachVaultLog. The position also becomes a floor when
+// this holder has no pin for the org (PN-4: it does not validate the log yet) and while the served log waits for an
+// anchor (AN-1: it is used only up to it; the sync that ends the wait must hold the position).
+func (e *Engine) reachOrgLog(ctx context.Context, w *ClientState, target LogHWM) error {
+	id := orgLog(target.ID)
+	if _, pinned := lookup(w.Orgs, target.ID[:], orgKey); !pinned {
+		return floor(&w.Logs.Orgs, target)
+	}
+	o, ok := e.orgs[target.ID]
+	if !ok || target.HWM.Seq >= o.Len() {
+		var err error
+		o, err = e.syncOrg(ctx, w, target.ID)
+		if refused(err, id) {
+			return floor(&w.Logs.Orgs, target)
+		}
+		if errors.Is(err, logs.ErrAnchorPending) {
+			return floor(&w.Logs.Orgs, target)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if err := contains(o, target.HWM); err != nil {
+		return err
+	}
+	return floor(&w.Logs.Orgs, target) // a copy that was read before may wait for an anchor beyond the mark
+}
+
+// floor keeps the higher of the own and a reported position of an org or vault log as the high-water mark (FR-1).
+func floor(marks *[]LogHWM, target LogHWM) error {
+	merged, err := mergeHWM(*marks, target)
 	if err != nil {
 		return err
 	}
-	w.Logs.Vaults = merged
+	*marks = merged
 	return nil
 }
 
@@ -277,8 +327,11 @@ func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) 
 	v := e.vault(target.Vault)
 	if behind(v.state, target.Seq) {
 		err := e.keysFor(ctx, w, target.Vault)
-		if refused(err) {
+		if refused(err, vaultLog(target.Vault)) {
 			return nil // the vault cannot be read: no head to compare (see reachVaultLog)
+		}
+		if errors.Is(err, ErrNotAccepted) {
+			return nil // as in reachVaultLog
 		}
 		if errors.Is(err, ErrIdPLogin) {
 			return nil // no login yet (24 IP-17): no keys were loaded; the heads follow after the login (HO-1)
@@ -286,7 +339,11 @@ func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) 
 		if err != nil {
 			return err
 		}
-		if _, err := e.syncVault(ctx, w, target.Vault); err != nil {
+		_, err = e.syncVault(ctx, w, target.Vault)
+		if errors.Is(err, ErrStateTooLarge) {
+			return nil // no room for the vault on this device (CS-22); its own sync reports it
+		}
+		if err != nil {
 			return err
 		}
 	}

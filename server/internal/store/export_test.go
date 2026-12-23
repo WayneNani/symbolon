@@ -80,6 +80,7 @@ func TestExportPhase3(t *testing.T) {
 
 	// Emergency access: owner's setup with three trustees, a's request, b's release.
 	auth, _ := w.emergencyAuthority(owner)
+	w.knows(owner, a, b, c)
 	is(t, "setup", w.st.CreateEmergencySetup(w.ctx, owner.full, setup(auth, a, b, c)), nil)
 	q := rid()
 	_, err = w.st.CreateEmergencyRequest(w.ctx, a.full, q, owner.id, auth, []byte("signed request"))

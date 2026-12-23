@@ -9,6 +9,7 @@ import (
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
+	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -45,14 +46,16 @@ func (s fakeEmergency) DeleteEmergencySetup(ctx context.Context, req *connect.Re
 	return connect.NewResponse(&symbolonv1.DeleteEmergencySetupResponse{}), nil
 }
 
-func (s fakeEmergency) ListEmergencyShares(ctx context.Context, _ *connect.Request[symbolonv1.ListEmergencySharesRequest]) (*connect.Response[symbolonv1.ListEmergencySharesResponse], error) {
+func (s fakeEmergency) ListEmergencyShares(ctx context.Context, req *connect.Request[symbolonv1.ListEmergencySharesRequest]) (*connect.Response[symbolonv1.ListEmergencySharesResponse], error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	list, _ := m.ListEmergencyShares(ctx)
+	var owner logs.ID
+	copy(owner[:], req.Msg.GetOwnerAccount())
+	list, _ := m.ListEmergencyShares(ctx, owner)
 	res := &symbolonv1.ListEmergencySharesResponse{}
-	for _, sh := range list {
+	for _, sh := range list.Shares {
 		res.Shares = append(res.Shares, &symbolonv1.EmergencyShare{OwnerAccount: sh.Owner[:], AuthorityId: sh.Authority[:],
 			Index: uint32(sh.Index), Envelope: sh.Envelope, Threshold: uint32(sh.Threshold), WaitSeconds: sh.Wait})
 	}
@@ -73,14 +76,21 @@ func (s fakeEmergency) CreateEmergencyRequest(ctx context.Context, req *connect.
 		CreatedAt: timestamppb.New(time.Unix(int64(at), 0))}), nil
 }
 
-func (s fakeEmergency) ListEmergencyRequests(ctx context.Context, _ *connect.Request[symbolonv1.ListEmergencyRequestsRequest]) (*connect.Response[symbolonv1.ListEmergencyRequestsResponse], error) {
+func (s fakeEmergency) ListEmergencyRequests(ctx context.Context, req *connect.Request[symbolonv1.ListEmergencyRequestsRequest]) (*connect.Response[symbolonv1.ListEmergencyRequestsResponse], error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
 	list, _ := m.ListEmergencyRequests(ctx)
 	res := &symbolonv1.ListEmergencyRequestsResponse{}
-	for _, r := range list {
+	for _, r := range list.Requests {
+		own := r.Owner == m.Account()
+		if req.Msg.GetScope() == symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN && !own {
+			continue
+		}
+		if req.Msg.GetScope() == symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE && own {
+			continue
+		}
 		res.Requests = append(res.Requests, &symbolonv1.EmergencyRequest{RequestId: r.ID[:], OwnerAccount: r.Owner[:],
 			AuthorityId: r.Authority[:], RequesterAccount: r.Requester[:], Request: r.Request,
 			CreatedAt: timestamppb.New(time.Unix(int64(r.Created), 0)), Vetoed: r.Vetoed, WaitSeconds: r.Wait})

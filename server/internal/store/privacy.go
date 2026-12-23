@@ -39,11 +39,21 @@ func (s *Store) DeletionBlockers(ctx context.Context, id Identity) ([]Blocker, e
 	return out, err
 }
 
+// DeletionAllowedFrom returns when an authority of the caller's account may delete the account (AD-1): a time in the
+// past if it may now. ErrNotFound for an authority that never may (unknown, removed, or neither device nor passkey).
+func (s *Store) DeletionAllowedFrom(ctx context.Context, id Identity, authority ID) (from time.Time, err error) {
+	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select f from app.deletion_allowed_from($1) f where f is not null", uid(authority)).Scan(&from)
+	})
+	return from, err
+}
+
 // DeleteAccount erases the caller's account (AD-3, AD-5). The caller has verified the authority's signature over
-// the deletion request (AD-1). ErrBlocked while blockers exist.
-func (s *Store) DeleteAccount(ctx context.Context, id Identity) error {
+// the deletion request; the database decides whether that authority may delete (AD-1): ErrTooYoung, ErrForbidden.
+// ErrBlocked while blockers exist.
+func (s *Store) DeleteAccount(ctx context.Context, id Identity, authority ID) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "select app.delete_own_account()")
+		_, err := tx.Exec(ctx, "select app.delete_own_account($1)", uid(authority))
 		return err
 	})
 }

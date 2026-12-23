@@ -27,6 +27,17 @@ func (e *env) registerEmergency(account store.ID) store.ID {
 	return id
 }
 
+// connect shares a vault of its own between account and each of the others, so that each pair (and no other) reads each
+// other's account log (EA-33).
+func (e *env) connect(account store.ID, others ...*client) {
+	e.t.Helper()
+	for _, o := range others {
+		v := randID()
+		e.exec("insert into app.vaults (id, owner_account) values ($1, $2)", v, account) // the owner becomes its admin
+		e.exec("insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')", v, o.account)
+	}
+}
+
 // setupReq is a setup with the given trustees (indices 1…n).
 func setupReq(authority store.ID, trustees ...*client) *symbolonv1.CreateEmergencySetupRequest {
 	r := &symbolonv1.CreateEmergencySetupRequest{AuthorityId: authority[:], Threshold: 2, WaitSeconds: week}
@@ -85,8 +96,12 @@ func emergencyCalls(t *testing.T, e *env, owner, reader, writer, stranger *clien
 			auth := randID()
 			if p.account != (store.ID{}) {
 				auth = e.registerEmergency(p.account)
+				e.connect(p.account, others(p)...)
 			}
 			_, err := p.emerg.CreateEmergencySetup(ctx, req(setupReq(auth, others(p)...)))
+			if p == owner && code(err) == connect.CodeAborted {
+				return nil // allowed, but the owner has the setups of the rows below already (EA-33)
+			}
 			return err
 		}},
 		"DeleteEmergencySetup of an own setup": {"symbolon.v1.EmergencyService.DeleteEmergencySetup", func(ctx context.Context, p *client) error {
@@ -137,6 +152,10 @@ func TestEmergencyFlow(t *testing.T) {
 	owner := e.signUp("owner")
 	a, b, c := e.signUp("trustee-a"), e.signUp("trustee-b"), e.signUp("trustee-c")
 	auth := e.registerEmergency(owner.account)
+	if _, err := owner.emerg.CreateEmergencySetup(ctx, req(setupReq(auth, a, b))); code(err) != connect.CodeInvalidArgument {
+		t.Fatalf("setup with strangers as trustees (EA-33): %v", err)
+	}
+	e.connect(owner.account, a, b, c)
 
 	// invalid setups
 	bad := []*symbolonv1.CreateEmergencySetupRequest{
@@ -180,6 +199,38 @@ func TestEmergencyFlow(t *testing.T) {
 			t.Fatalf("linked log: %v", err)
 		}
 	}
+	listed := func(x *client, m *symbolonv1.ListEmergencyRequestsRequest) (int, bool) {
+		t.Helper()
+		r := must(x.emerg.ListEmergencyRequests(ctx, req(m))).Msg
+		return len(r.GetRequests()), r.GetHasMore()
+	}
+	own, trustee := symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN, symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE
+	for _, x := range []struct {
+		who  *client
+		req  *symbolonv1.ListEmergencyRequestsRequest
+		want int
+	}{
+		{owner, &symbolonv1.ListEmergencyRequestsRequest{Scope: own, PageSize: 1}, 1},
+		{owner, &symbolonv1.ListEmergencyRequestsRequest{Scope: trustee}, 0},
+		{b, &symbolonv1.ListEmergencyRequestsRequest{Scope: own}, 0},
+		{b, &symbolonv1.ListEmergencyRequestsRequest{Scope: trustee}, 1},
+		{owner, &symbolonv1.ListEmergencyRequestsRequest{Scope: own, AfterRequestId: rid[:]}, 0},
+	} {
+		if n, more := listed(x.who, x.req); n != x.want || more {
+			t.Fatalf("%v: %d requests, more %v; want %d", x.req, n, more, x.want)
+		}
+	}
+	for _, m := range []*symbolonv1.ListEmergencyRequestsRequest{{AfterRequestId: rid[:]}, {Scope: 3}, {PageSize: 257}, {Scope: own, AfterRequestId: []byte{1}}} {
+		_, err := owner.emerg.ListEmergencyRequests(ctx, req(m))
+		expect(t, "invalid listing", err, connect.CodeInvalidArgument)
+	}
+	_, err := b.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{AfterOwnerAccount: owner.account[:]}))
+	expect(t, "half a cursor", err, connect.CodeInvalidArgument)
+	if r := must(b.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{OwnerAccount: owner.account[:],
+		AfterOwnerAccount: owner.account[:], AfterAuthorityId: auth[:]}))).Msg; len(r.GetShares()) != 0 || r.GetHasMore() {
+		t.Fatalf("shares after the last one: %v", r)
+	}
+
 	stranger := e.signUp("stranger")
 	if _, err := stranger.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: owner.account[:]})); code(err) != connect.CodeNotFound {
 		t.Fatalf("stranger reads the owner's log: %v", err)

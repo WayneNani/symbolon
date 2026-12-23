@@ -140,16 +140,16 @@ func TestVaultData(t *testing.T) {
 
 	// Item blobs.
 	item := rid()
-	is(t, "put blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 0}, Blob: []byte("b0")}), nil)
-	is(t, "put blob rev 1", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("b1")}), nil)
+	is(t, "put blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 0}, Blob: []byte("b0")}, itemQuota), nil)
+	is(t, "put blob rev 1", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("b1")}, itemQuota), nil)
 	// Blobs are stored by content (spec/04 SY-6, OI-77): the same bytes again are a conflict, other bytes at the
 	// same revision (a race loser) are stored next to them, a revision needs any blob of its predecessor.
-	is(t, "same bytes again", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("b1")}), store.ErrConflict)
-	is(t, "race loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("x")}), nil)
-	is(t, "rev 2 after the loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 2}, Blob: []byte("b2")}), nil)
-	is(t, "rev without predecessor", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 4}, Blob: []byte("b4")}), store.ErrSequence)
-	is(t, "bob puts a blob", w.st.PutItemBlob(w.ctx, bob.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: rid(), Rev: 0}, Blob: []byte("x")}), store.ErrForbidden)
-	is(t, "empty blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: rid(), Rev: 0}}), store.ErrInvalid)
+	is(t, "same bytes again", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("b1")}, itemQuota), store.ErrConflict)
+	is(t, "race loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 1}, Blob: []byte("x")}, itemQuota), nil)
+	is(t, "rev 2 after the loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 2}, Blob: []byte("b2")}, itemQuota), nil)
+	is(t, "rev without predecessor", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: 4}, Blob: []byte("b4")}, itemQuota), store.ErrSequence)
+	is(t, "bob puts a blob", w.st.PutItemBlob(w.ctx, bob.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: rid(), Rev: 0}, Blob: []byte("x")}, itemQuota), store.ErrForbidden)
+	is(t, "empty blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: rid(), Rev: 0}}, itemQuota), store.ErrInvalid)
 	h := sha256Of
 	refs := []store.ItemRef{{Item: item, Rev: 1, Hash: h("b1")}, {Item: item, Rev: 7, Hash: h("b1")},
 		{Item: rid(), Rev: 0, Hash: h("b0")}, {Item: item, Rev: 2, Hash: h("b1")}, {Item: item, Rev: 1, Hash: nil}}

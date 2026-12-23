@@ -154,6 +154,13 @@ message PutItemBlobRequest {
 
 message PutItemBlobResponse {}
 
+// StorageQuotaExceeded is the error detail of an item revision refused with ResourceExhausted because the quota of the
+// vault, or (account) of the writing account over all vaults, is full (spec/04 IQ-1). Without it the code means a rate
+// limit.
+message StorageQuotaExceeded {
+  bool account = 1;
+}
+
 message ItemRef {
   bytes item_id = 1 [(buf.validate.field).bytes.len = 16];
   uint64 rev = 2 [(buf.validate.field).uint64.lte = 9223372036854775807];

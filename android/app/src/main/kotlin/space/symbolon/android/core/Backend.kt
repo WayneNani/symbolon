@@ -46,7 +46,10 @@ interface VaultBackend {
     /** The notification area (OI-203), alarms first. */
     fun alerts(): List<Alert>
 
-    /** "acknowledge" an event or "accept" a transparency alarm after its evidence was shown (spec/20 TL-7). */
+    /**
+     * "acknowledge" an event, "accept" a transparency alarm after its evidence was shown (spec/20 TL-7), "end" a
+     * sign-in at the server (spec/05 RV-8) or "veto" an emergency request (spec/12 EA-21), both after a question.
+     */
     fun resolveAlert(id: String, decision: String)
 
     /** Scans the transparency log and returns its status (spec/20 §5). */
@@ -54,6 +57,32 @@ interface VaultBackend {
 
     /** Witness kids (64 hex digits, white space between) and how many must co-sign; "" and 0 switch them off. */
     fun setWitnesses(kids: String, threshold: Int)
+
+    // Vaults of accounts the user did not accept (spec/05 SH-11): in no list, no search and no autofill.
+
+    /** One page of the vaults that wait; [after] "" starts, then [WaitingPage.next]. */
+    fun waitingVaults(after: String): WaitingPage
+
+    /**
+     * Accepts the owner of a listed vault as a contact under [name] (unused for a contact); all its vaults are used from
+     * then on. [ErrorCode.INVALID]: the name; [ErrorCode.INTEGRITY]: the server shows another key now.
+     */
+    fun acceptVaultOwner(vaultId: String, name: String)
+
+    /** Gives up a vault in use whose owner was never accepted. */
+    fun declineVault(vaultId: String)
+
+    // A device whose client state is gone (spec/07 CS-23) and the confirmation it needs then (spec/05 §3.1).
+
+    /** Gives up the missing state after [ErrorCode.STATE_MISSING] and the user's yes; the next [unlock] starts anew. */
+    fun startNewState()
+
+    /** The code to type on a confirmed device of the account. */
+    fun startConfirmation(): String
+
+    /** Waits for the other device (ten minutes at most), then syncs. */
+    fun awaitConfirmation()
+    fun cancelConfirmation()
 
     fun generatePassword(): String
     fun createItem(vaultId: String, draft: ItemDraft): String
@@ -204,7 +233,36 @@ data class IdpOrg(val orgId: String, val name: String, val issuer: String, val v
 
 data class IdpLoginResult(val validUntil: String, val enforced: Boolean, val subjectChanged: Boolean)
 
-data class Vault(val id: String, val name: String, val section: String, val writable: Boolean)
+data class Vault(
+    val id: String,
+    val name: String,
+    val section: String,
+    val writable: Boolean,
+    /** False for a vault in use whose owner the user never accepted (spec/05 SH-11). */
+    val ownerAccepted: Boolean = true,
+)
+
+/**
+ * A vault whose owner the user did not accept (spec/05 SH-11). [kind]: "account" (shared by an account), "org" (of an
+ * org this device did not join, a claim of the server) or "problem" (not checked, see [problem]).
+ */
+data class WaitingVault(
+    val id: String,
+    val kind: String,
+    val ownerId: String,
+    /** The contact's name, "" for an account that is no contact. */
+    val ownerName: String,
+    val safetyNumber: String,
+    val role: String,
+    /** In use since before the app asked for acceptance; [name] is its name then. */
+    val inUse: Boolean,
+    val name: String,
+    /** An error code, "" without one. */
+    val problem: String,
+)
+
+/** A page of waiting vaults; [next] "" at the end. */
+data class WaitingPage(val vaults: List<WaitingVault>, val next: String)
 
 data class Overview(
     val allCount: Int,
@@ -214,12 +272,15 @@ data class Overview(
     /** Entries of the notification area; [alarm] while a transparency alarm or a break-glass request stands. */
     val alerts: Int,
     val alarm: Boolean,
+    /** Vaults that wait for the acceptance of their owner; [moreWaiting]: there are more. */
+    val waiting: Int = 0,
+    val moreWaiting: Boolean = false,
 )
 
 /** An entry of an account change: type, the kind of authority it adds or removes, and its name. */
 data class AccountChange(val type: String, val kind: String, val subject: String)
 
-/** An entry of the notification area; [decision] is "accept", "acknowledge" or "" for a condition. */
+/** An entry of the notification area; [decision] is "accept", "acknowledge", "end", "veto" or "" for a condition. */
 data class Alert(
     val id: String,
     val kind: String,
@@ -341,6 +402,15 @@ enum class ErrorCode(val code: String) {
 
     /** No device of the account opened a pairing window; start "Gerät hinzufügen" there first (spec/05 PR-11). */
     NO_PAIRING_WINDOW("no-pairing-window"),
+
+    /** The client state of this device is gone; nothing was changed (spec/07 CS-23). */
+    STATE_MISSING("state-missing"),
+
+    /** Another process changed the client state; nothing was done and the call works again (spec/07 CS-4a). */
+    STATE_CHANGED("state-changed"),
+
+    /** The storage quota at the server is used up. */
+    STORAGE_FULL("storage-full"),
     UNKNOWN("unknown");
 
     companion object {

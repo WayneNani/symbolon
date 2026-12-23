@@ -384,6 +384,23 @@ in Bytes; `0` oder leer bedeutet Standard. Nicht abgeschlossene Uploads löscht 
 Stücke einer entfernten Datei bleiben bis zum endgültigen Löschen des Eintrags (OI-60). Die Datenbank wächst also
 mit den Quoten; die Plattengröße der Datenbank-VM danach bemessen.
 
+**Einträge (spec/04 §3.1).** Auch die Revisionen der Einträge haben eine Quote je Tresor und je schreibendem Konto:
+`SYMBOLON_ITEM_VAULT_QUOTA` (Standard 1 GiB) und `SYMBOLON_ITEM_ACCOUNT_QUOTA` (Standard 4 GiB), in Bytes; `0` oder
+leer bedeutet Standard. Jede Revision zählt mit ihrer Größe plus 1 KiB, der Bestand zählt seit Migration 00039 mit.
+Üblich sind wenige KiB je Revision; der Standard reicht für Hunderttausende. Ist eine Quote voll, lehnt der Server
+neue Revisionen mit einer eigenen Meldung ab; Lesen und endgültiges Löschen gehen weiter (eine kleine Reserve ist dafür
+frei), und das Löschen gibt den Platz in der Quote zurück. Den Stand zeigt als Eigentümer der Datenbank:
+
+```sql
+select vault_id, pg_size_pretty(bytes) from app.item_usage_vaults order by bytes desc limit 10;
+select account_id, pg_size_pretty(bytes) from app.item_usage_accounts order by bytes desc limit 10;
+```
+
+**Plattenalarm.** Die Quoten begrenzen einzelne Tresore und Konten, nicht die Instanz: im ungünstigsten Fall belegt
+jedes Konto beide Kontoquoten, dazu kommen Logs und Audit. Läuft die Platte voll, hält Postgres an und niemand kann mehr
+schreiben. Deshalb den freien Platz des Dateisystems mit den Postgres-Daten überwachen und bei 80 % Belegung warnen,
+bei 90 % dringend alarmieren; ebenso das Ziel der Backups. Bei unbekannten Nutzern die Quoten senken.
+
 **Freigabe-Links (optional, spec/08 §7).** Standardmäßig aus. Das Server-Image enthält die Empfängerseite und die
 Einreichungsseite unter `/usr/share/symbolon/share` (OI-52): der Release baut sie reproduzierbar, auf dem Runner und im
 Image-Build, und vergleicht beide Male mit `share/SHA256SUMS`; die Hashes stehen in den Release-Notes. Zum Einschalten
@@ -993,6 +1010,9 @@ symbolon-admin account enable alice                                     # wieder
   `ResolveAccount` kennt das Handle nicht mehr, und der Abruf des Wiederherstellungsmaterials ist gesperrt. Der Befehl
   nennt die Zahl der beendeten Sitzungen; ein zweites `disable` beendet Sitzungen, die noch offen sind, und ändert
   sonst nichts.
+  Das gilt auch für eine Anmeldung, die beim Sperren gerade läuft (Migration 00035): Sie scheitert und lebt nach dem
+  Entsperren nicht auf. Antworten auf Kopplungs- und Maschinenanfragen gibt der Server so lange nicht heraus, und
+  Push-Hinweise gehen erst nach dem Entsperren hinaus.
 - **Entsperren** hebt nur die Sperre auf. Beendete Sitzungen bleiben beendet; die Geräte melden sich neu an.
 - **Was bleibt:** Daten, Logs, Tresore und Mitgliedschaften bleiben unverändert; geteilte Tresore sehen das Konto
   weiter als Mitglied. Die Sperre ist reine Zugangskontrolle des Servers, kein Schutz der Daten gegenüber dem
@@ -1012,8 +1032,11 @@ symbolon-admin account enable alice                                     # wieder
 
 ## Konten löschen und Aufbewahrung des Audits (spec 05 §15)
 
-- **Löschung durch das Konto selbst:** `symbolon account delete` (signierte Anfrage eines Geräts, AD-1). Der
-  Betreiber muss nichts tun.
+- **Löschung durch das Konto selbst:** `symbolon account delete` (signierte Anfrage eines Geräts, AD-1). Das Gerät muss
+  seit mindestens 7 Tagen registriert oder das erste des Kontos sein; die Datenbank prüft es. Der Betreiber muss
+  sonst nichts tun. Bittet jemand um Löschung, weil nur ein jüngeres Gerät da ist (zum Beispiel nach einer
+  Wiederherstellung), die Person auf einem anderen Weg als über das Konto prüfen: Mit einer gestohlenen Sitzung käme
+  dieselbe Bitte. Im Zweifel die 7 Tage abwarten.
 - **Löschung durch den Betreiber** (schriftliche Anfrage nach DSGVO Art. 17, Missbrauch): erst ansehen, dann löschen.
 
   ```
@@ -1108,7 +1131,7 @@ Migration lief; sonst Backup zurückspielen.
   `Unauthenticated`/`PermissionDenied`, `5xx`; viele Zeilen `request proof outside the time window` von
   verschiedenen Konten heißen, dass die Uhr des Servers falsch geht ([Uhrzeit](#uhrzeit-ntp)). Clients bekommen generische Fehler, Details stehen mit derselben
   Request-ID im Log.
-- **Datenbank:** Belegung des Volumes `symbolon-db`, Zählerstände aus `symbolon-admin status` als Trend.
+- **Datenbank:** Belegung des Volumes `symbolon-db` (Plattenalarm bei 80 % und 90 %, Abschnitt 6), Zählerstände aus `symbolon-admin status` als Trend.
 - **Host:** CrowdSec auf den Caddy-Logs, Falco für Container-Laufzeit (Shell in einem Image ohne Shell ist ein
   sicheres Alarmzeichen).
 - **Optionale Dienste:** `symbolon-icons` und `symbolon-mailer` schreiben stündlich Summenzähler ins Journal; ob der
@@ -1150,8 +1173,10 @@ Migration lief; sonst Backup zurückspielen.
    die erwarteten Assets nennt (kein unbekanntes, keins fehlt), und prüft den Inhalt des Server-Images
    (`scripts/image-verify.sh`, braucht podman, jq und GNU tar): per Digest geholt, genau linux/amd64 und
    linux/arm64, die Schichten des festgenagelten distroless-Images plus zwei, dessen Dateisystem unverändert plus
-   nur die beiden Binaries (byte-gleich mit dem lokalen Build) und die Link-Seiten (`share/SHA256SUMS`), Benutzer,
-   Entrypoint und Umgebung wie im Containerfile. Erst dann signieren:
+   nur die beiden Binaries (byte-gleich mit dem lokalen Build) und die Link-Seiten (`share/SHA256SUMS`). Die ganze
+   Konfiguration muss die des Basis-Images plus genau die Änderungen aus Containerfile und `release.yml` sein
+   (Benutzer, Entrypoint, Umgebung, Port, vier Labels mit Repository, Commit, Version und Lizenz); alles Unbekannte ist
+   eine Abweichung. Erst dann signieren:
 
    ```
    SSH_AUTH_SOCK= ssh-keygen -Y sign -f ~/.ssh/id_ed25519_sk_symbolon_release_yubikey-a -n symbolon-release out/release-verify/vX.Y.Z/assets/SHA256SUMS
@@ -1166,11 +1191,14 @@ Migration lief; sonst Backup zurückspielen.
 
 Die Offline-Signatur deckt über SHA256SUMS auch den Image-Digest ab, und der Owner signiert erst, nachdem
 `scripts/image-verify.sh` den Inhalt genau dieses Images gegen den eigenen Build geprüft hat. cosign bleibt die
-zweite, unabhängige Signatur (GitHub-OIDC). Ein kompromittiertes GitHub-Konto allein kann keine Binaries, Pakete,
-Desktop-App, Erweiterung oder kein Image veröffentlichen, die die Offline-Prüfung bestehen. Was die Prüfung nicht
-abdeckt:
+zweite, unabhängige Signatur (GitHub-OIDC). Ein kompromittiertes GitHub-Konto allein kann keine Dateien und kein
+Image veröffentlichen, die von dem Quelltext am Tag abweichen und trotzdem die Offline-Signatur tragen. Es kann aber
+Quelltext auf `main` bringen, und der Nachbau bestätigt auch bösartigen Quelltext. Dagegen steht nur die Freigabe des
+Owners: `symbolon-release` zeigt vor der ersten Signatur alle Commits seit dem letzten offline signierten Release und
+verlangt eine Bestätigung am Terminal (`release.md` „Einen Release schneiden“). Sie ist so gut, wie der Owner hinsieht.
+Was die Prüfung sonst nicht abdeckt:
 
-- Die SBOMs (`*.spdx.json`) entstehen nur in der CI und werden nicht nachgebaut. SHA256SUMS deckt sie ab, ihr
+- Die SBOMs (`*.spdx.json`) entstehen nur in der CI und werden nicht nachgebaut (OI-320). SHA256SUMS deckt sie ab, ihr
   Inhalt ist aber nur so gut wie der Workflow.
 - Der Versions-Tag am Image (`:X.Y.Z`) ist veränderlich; ein kompromittiertes Konto kann ihn später umhängen. Darum
   immer per Digest aus `symbolon-server-image.txt` pinnen, nie per Tag.
@@ -1277,6 +1305,8 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
 - [ ] Images und Binaries nur aus einem geprüften Release (oder selbst gebaut), per Digest gepinnt, kein
   `AutoUpdate`.
 - [ ] Caddy protokolliert keine Request-Bodys; für `icons.example.org` gar keine Zugriffe.
+- [ ] Plattenalarm für die Postgres-Daten und das Backup-Ziel (80 % Warnung, 90 % dringend); Quoten für Einträge und
+  Anhänge zur Plattengröße passend gesetzt.
 - [ ] Uhr des Hosts per NTP synchronisiert (`timedatectl`); sonst werden Anfragen der Clients abgewiesen.
 - [ ] Host: Plattenverschlüsselung, SSH nur mit Schlüssel, Updates des Systems; öffentlich erreichbar nur mit Rate
   Limits und CrowdSec davor.

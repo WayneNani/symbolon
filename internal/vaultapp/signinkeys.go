@@ -66,8 +66,10 @@ func (c clientLogin) Finish(ctx context.Context, assertion []byte) (Conn, []byte
 // as for a recovery (RI-8), the account of the handle, then the platform secret and the authority id in memory for the
 // anchors. deviceOnly keeps the anchors locks of this device only.
 func (a *App) BeginKeySignIn(ctx context.Context, req RecoveryRequest, deviceOnly bool) (KeySetup, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	return setUp(a, ctx, func(ctx context.Context) (KeySetup, error) { return a.beginKeySignInLocked(ctx, req, deviceOnly) })
+}
+
+func (a *App) beginKeySignInLocked(ctx context.Context, req RecoveryRequest, deviceOnly bool) (KeySetup, error) {
 	if a.cfg.SecurityKeys == nil {
 		return KeySetup{}, CodeUnavailable
 	}
@@ -127,13 +129,9 @@ func (a *App) FinishKeySignIn(ctx context.Context, pin string) error {
 	if in != nil {
 		defer in.prf.Wipe()
 	}
-	a.mu.Lock()
-	err = a.finishKeySignInLocked(ctx, o, in, err)
-	unlocked := a.s != nil
-	a.mu.Unlock()
-	if unlocked {
-		a.cfg.OnLock(Unlocked)
-	}
+	_, err = setUp(a, ctx, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, a.finishKeySignInLocked(ctx, o, in, err)
+	})
 	return err
 }
 

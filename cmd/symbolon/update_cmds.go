@@ -93,6 +93,9 @@ func updateCheck(ctx context.Context, e *env) (*update.Updater, *update.Status, 
 	}
 	st, err := u.Check(ctx)
 	if err != nil {
+		if msg := u.Overdue(); msg != "" {
+			fmt.Fprintln(e.stderr, "warning:", msg)
+		}
 		return nil, nil, err
 	}
 	m := st.Metadata

@@ -15,8 +15,11 @@ import (
 type Alert struct {
 	ID string
 	// Kind is "transparency-alarm", "transparency-conflicts", "witness-stale", "own-unwitnessed", "account-change",
-	// "device-unseen", "breakglass-request", "access-request", "access-check-failed", "breakglass-released" or
-	// "grant-expired".
+	// "device-unseen", "breakglass-request", "access-request", "access-check-failed", "breakglass-released",
+	// "grant-expired", "rotation-pending", "key-conflict", a sign-in at the server that the account log does not list
+	// ("registration-recent", "-unknown", "-removed", "-changed", "-truncated", "-check-failed") or an emergency request
+	// ("emergency-request", "-used", "-trustee", "-more", "-unverified", "-truncated-own", "-truncated",
+	// "-check-failed").
 	Kind string
 	// Severity is "alarm", "warning" or "info".
 	Severity string
@@ -24,14 +27,16 @@ type Alert struct {
 	Name string
 	// Vault names the vault of an access alert, "" otherwise.
 	Vault string
-	// Detail is the alarm kind, the number of conflicts, a request's reason or an error code.
+	// Detail is the alarm kind, the number of conflicts or of further requests, a request's reason, the kind of a sign-in,
+	// "unverified" for an emergency request that does not verify, the owner of a request to a trustee, or an error code.
 	Detail string
 	// Changes are the entries of an account change, in log order.
 	Changes *ChangeList
 	// At and Until are RFC 3339 times, "" when unknown.
 	At    string
 	Until string
-	// Decision resolves the alert ("accept" or "acknowledge"); "" for a condition that ends with its cause.
+	// Decision resolves the alert ("accept", "acknowledge", "end" for a sign-in at the server, "veto" for an emergency
+	// request); "" for a condition that ends with its cause. The app asks before "end" and "veto".
 	Decision string
 }
 

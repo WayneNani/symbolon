@@ -254,6 +254,89 @@ func (s *Session) RevokeCredential(ctx context.Context, credentialID []byte) err
 	return err
 }
 
+// Bounds of ListAuthorities: an account has a few authorities; a server that lists more than this many pages is not
+// read to the end (sync.Registrations.Truncated).
+const (
+	authorityPage  = 256
+	authorityPages = 16
+)
+
+// ListAuthorities returns the authorities and WebAuthn credentials that can sign in to the account, as the server
+// reports them (spec/02 LC-2). A server from before this call answers ErrUnimplemented.
+func (s *Session) ListAuthorities(ctx context.Context) (sync.Registrations, error) {
+	var out sync.Registrations
+	req := &symbolonv1.ListAuthoritiesRequest{PageSize: authorityPage}
+	for range authorityPages {
+		res, err := unary(ctx, s, s.svc.auth.ListAuthorities, req)
+		if err != nil {
+			return sync.Registrations{}, err
+		}
+		next := &symbolonv1.ListAuthoritiesRequest{PageSize: authorityPage, AfterAuthorityId: req.GetAfterAuthorityId(),
+			AfterCredentialId: req.GetAfterCredentialId()}
+		for _, a := range res.GetAuthorities() {
+			r, err := registeredAuthority(a, next.GetAfterAuthorityId())
+			if err != nil {
+				return sync.Registrations{}, err
+			}
+			out.Authorities = append(out.Authorities, r)
+			next.AfterAuthorityId = a.GetAuthorityId()
+		}
+		for _, c := range res.GetCredentials() {
+			r, err := registeredCredential(c, next.GetAfterCredentialId())
+			if err != nil {
+				return sync.Registrations{}, err
+			}
+			out.Credentials = append(out.Credentials, r)
+			next.AfterCredentialId = c.GetCredentialId()
+		}
+		again, err := more(res.GetHasMore(), len(res.GetAuthorities())+len(res.GetCredentials()), true)
+		if err != nil {
+			return sync.Registrations{}, err
+		}
+		if !again {
+			return out, nil
+		}
+		req = next
+	}
+	out.Truncated = true
+	return out, nil
+}
+
+// registeredAuthority converts a listed authority; its id must follow the previous one (after), so that pages
+// advance.
+func registeredAuthority(a *symbolonv1.RegisteredAuthority, after []byte) (sync.RegisteredAuthority, error) {
+	id, err := toID(a.GetAuthorityId())
+	if err != nil {
+		return sync.RegisteredAuthority{}, err
+	}
+	if bytes.Compare(id[:], after) <= 0 {
+		return sync.RegisteredAuthority{}, ErrProtocol
+	}
+	out := sync.RegisteredAuthority{ID: id, Registered: a.GetRegisteredAt().AsTime()}
+	if len(a.GetKid()) != len(out.Kid) {
+		return sync.RegisteredAuthority{}, ErrProtocol
+	}
+	copy(out.Kid[:], a.GetKid())
+	for k, v := range kinds {
+		if v == a.GetKind() {
+			out.Kind = k
+		}
+	}
+	return out, nil
+}
+
+// registeredCredential converts a listed credential, as registeredAuthority.
+func registeredCredential(c *symbolonv1.RegisteredCredential, after []byte) (sync.RegisteredCredential, error) {
+	if bytes.Compare(c.GetCredentialId(), after) <= 0 {
+		return sync.RegisteredCredential{}, ErrProtocol
+	}
+	if len(c.GetCredentialId()) > 1023 {
+		return sync.RegisteredCredential{}, ErrProtocol
+	}
+	out := sync.RegisteredCredential{ID: c.GetCredentialId(), Registered: c.GetRegisteredAt().AsTime()}
+	return out, optionalID(&out.Authority, c.GetAuthorityId())
+}
+
 // SignOut ends the session at the server and forgets its credentials; the session no longer renews itself.
 func (s *Session) SignOut(ctx context.Context) error {
 	_, err := unary(ctx, s, s.svc.auth.SignOut, &symbolonv1.SignOutRequest{})

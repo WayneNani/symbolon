@@ -340,12 +340,45 @@ describe('FakeBackend', () => {
     expect(await account.getAccount()).toEqual({ handle: 'alice', server: 'https://vault.example.org', device: 'Laptop' });
     await expect(account.deleteAccount('bob')).rejects.toMatchObject({ code: 'invalid' });
     account.blockers = [{ kind: 'vault', name: 'Familie', members: 2 }];
-    expect(await account.deleteAccount('alice')).toEqual({ deleted: false, blockers: account.blockers, localRemoved: false });
+    expect(await account.deleteAccount('alice')).toEqual({ deleted: false, blockers: account.blockers, allowedFrom: null, localRemoved: false });
     account.blockers = [];
     account.localLeft = true;
-    expect(await account.deleteAccount('alice')).toEqual({ deleted: true, blockers: [], localRemoved: false });
+    expect(await account.deleteAccount('alice')).toEqual({ deleted: true, blockers: [], allowedFrom: null, localRemoved: false });
     expect(await fake.getLockState()).toBe('locked');
     expect((await fake.getSetup()).kind).toBe('new');
+  });
+});
+
+describe('FakeConsent', () => {
+  it('pages, accepts every vault of an owner and gives one up', async () => {
+    const consent = new FakeBackend({ locked: false, consent: true }).consent as NonNullable<FakeBackend['consent']>;
+    const [first] = consent.vaults as [(typeof consent.vaults)[number]];
+    consent.vaults = [first, { ...first, id: 'b' }, { ...first, id: 'c', ownerId: 'other' }];
+    consent.pageSize = 2;
+    expect(consent.counts()).toEqual({ waiting: 2, moreWaiting: true });
+    const page = await consent.getWaitingVaults('');
+    expect([page.vaults.length, page.next]).toEqual([2, 'b']);
+    expect((await consent.getWaitingVaults('b')).next).toBeNull();
+    await expect(consent.acceptVaultOwner('zz', 'mara')).rejects.toMatchObject({ code: 'not-found' });
+    await expect(consent.acceptVaultOwner('b', '')).rejects.toMatchObject({ code: 'invalid' });
+    await consent.acceptVaultOwner('b', 'mara');
+    expect(consent.vaults.map((v) => v.id)).toEqual(['c']);
+    await consent.declineVault('c');
+    expect(consent.vaults).toEqual([]);
+    const locked = new FakeBackend({ locked: true }).consent as NonNullable<FakeBackend['consent']>;
+    await expect(locked.getWaitingVaults('')).rejects.toMatchObject({ code: 'locked' });
+  });
+
+  it('starts a new state only for a locked device without one', async () => {
+    const fake = new FakeBackend();
+    const account = fake.account as NonNullable<typeof fake.account>;
+    await expect(account.startNewState()).rejects.toMatchObject({ code: 'invalid' });
+    fake.stateMissing = true;
+    await expect(fake.unlock()).rejects.toMatchObject({ code: 'state-missing' });
+    await account.startNewState();
+    await fake.unlock();
+    expect((await fake.getSyncStatus()).device).toBe('unconfirmed');
+    await expect(account.startNewState()).rejects.toMatchObject({ code: 'invalid' });
   });
 });
 

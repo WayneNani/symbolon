@@ -45,6 +45,7 @@ var statuses = []struct {
 	{ErrRequest, http.StatusBadRequest, "bad_request"},
 	{ErrToken, http.StatusUnauthorized, "unauthorized"},
 	{ErrGrant, http.StatusUnauthorized, "unauthorized"},
+	{ErrRestarted, http.StatusUnauthorized, agent.RedeemRestarted},
 	{ErrForbidden, http.StatusForbidden, "forbidden"},
 	{ErrRateLimited, http.StatusTooManyRequests, "rate_limited"},
 	{ErrUpstream, http.StatusBadGateway, "bad_gateway"},

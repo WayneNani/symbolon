@@ -9,7 +9,9 @@ import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.Finding
+import space.symbolon.android.core.Overview
 import space.symbolon.android.core.Transparency
+import space.symbolon.android.core.WaitingVault
 
 /**
  * The German texts of the screens that carry logic (the same wording as the desktop app, ui/src/i18n): the
@@ -58,6 +60,29 @@ object Texts {
         "access-check-failed" -> "Zugriffe in „${a.vault}“ nicht geprüft"
         "breakglass-released" -> "Notfallzugriff freigegeben: ${a.name} in „${a.vault}“"
         "grant-expired" -> "Befristeter Zugriff von ${a.name} auf „${a.vault}“ beendet"
+        "rotation-pending" -> "Schlüssel von „${a.vault}“ noch nicht erneuert"
+        "key-conflict" -> "Anderer Schlüssel für ${a.name}"
+        "registration-recent" -> "Neue Anmeldung beim Server: ${signIn(a)}"
+        "registration-unknown" -> "Unbekannte Anmeldung beim Server: ${signIn(a)}"
+        "registration-removed" -> "Entfernt, aber noch angemeldet: ${signIn(a)}"
+        "registration-changed" -> "Anderer Schlüssel beim Server: ${signIn(a)}"
+        "registration-truncated" -> "Liste der Anmeldungen ist unvollständig"
+        "registration-check-failed" -> "Anmeldungen beim Server nicht geprüft"
+        "emergency-request" -> "Notfallzugriff auf dein Konto angefragt: ${a.name}"
+        "emergency-used" -> "Notfallzugriff wurde benutzt: „${a.name}“"
+        "emergency-trustee" -> "Notfallanfrage von ${a.name} für ${a.detail}"
+        "emergency-more" -> {
+            val what = if (a.detail == "1") "1 weitere Notfallanfrage" else "${a.detail} weitere Notfallanfragen"
+            if (a.name == "own") "$what gegen dein Konto" else "$what deiner Kontakte"
+        }
+        "emergency-unverified" -> if (a.detail == "1") {
+            "1 Notfallanfrage für ein anderes Konto nicht prüfbar"
+        } else {
+            "${a.detail} Notfallanfragen für andere Konten nicht prüfbar"
+        }
+        "emergency-truncated-own" -> "Notfallanfragen gegen dein Konto unvollständig"
+        "emergency-truncated" -> "Notfallanfragen für andere Konten unvollständig"
+        "emergency-check-failed" -> "Notfallanfragen nicht geprüft"
         else -> "Meldung „${a.kind}“"
     }
 
@@ -109,7 +134,163 @@ object Texts {
                 "Tresors sehen sie.",
         )
         "grant-expired" -> listOf("Dieses Gerät hat den Zugriff widerrufen und den Tresorschlüssel erneuert.")
+        "rotation-pending" -> listOf(
+            "Jemand wurde aus dem Tresor entfernt, aber der Schlüssel ist noch der alte: Neue Einträge könnten für " +
+                "ihn lesbar sein. Das Gerät eines Tresor-Admins erneuert ihn beim nächsten Abgleich.",
+        )
+        "key-conflict" -> listOf(
+            "Dein anderes Gerät kennt für dieses Konto, diese Organisation oder diese Maschine einen anderen " +
+                "Schlüssel als dieses Gerät. Es wurde nichts übernommen. Vergleiche die Sicherheitsnummer, bevor du " +
+                "etwas teilst.",
+        )
+        "registration-recent" -> listOf(
+            "Dein Konto-Log kennt diese Anmeldung noch nicht. Fügst du gerade ein Gerät oder einen Passkey hinzu, ist " +
+                "das normal. Sonst beende sie.",
+        )
+        "registration-unknown" -> listOf(
+            "Der Server lässt diese Anmeldung für dein Konto zu, aber dein Konto-Log kennt sie nicht. Deine Daten kann " +
+                "sie nicht lesen, doch jemand hat eine Sitzung von dir benutzt. Beende sie und prüfe deine Geräte.",
+        )
+        "registration-removed" -> listOf(
+            "Diese Anmeldung wurde aus deinem Konto entfernt, gilt beim Server aber noch. Inhalte liest sie nicht. " +
+                "Läuft das Entfernen nicht gerade auf einem anderen Gerät, beende sie.",
+        )
+        "registration-changed" -> listOf(
+            "Der Server führt hier einen anderen Schlüssel als dein Konto-Log. Entferne das Gerät oder den Passkey in " +
+                "der Desktop-App oder der CLI und füge ihn neu hinzu.",
+        )
+        "registration-truncated" -> listOf(
+            "Der Server meldet mehr Anmeldungen, als Symbolon liest, und weit mehr, als ein Konto hat. Frag den " +
+                "Betreiber des Servers.",
+        )
+        "registration-check-failed" -> listOf(
+            "Ob beim Server nur deine Geräte angemeldet sind, konnte nicht geprüft werden: ${errorText(a.detail)} " +
+                "Der nächste Abgleich versucht es erneut.",
+        )
+        "emergency-request" -> listOfNotNull(
+            if (a.detail == "unverified") {
+                "Diese Anfrage ließ sich nicht prüfen; vielleicht ist sie gefälscht. Sie nennt dein Konto. Im Zweifel " +
+                    "widersprich."
+            } else {
+                "Geben genug Vertrauenspersonen nach der Wartezeit ihren Teil frei, bekommt ${a.name} Zugang zu deinem " +
+                    "Konto. Willst du das nicht, widersprich jetzt."
+            },
+            if (a.decision.isEmpty()) {
+                "Dieses Gerät kann nicht widersprechen: Es gibt keinen Notfallzugang mehr, oder das Gerät darf gerade " +
+                    "nur lesen. Nutze sonst ein anderes Gerät."
+            } else {
+                null
+            },
+        )
+        "emergency-used" -> listOf(
+            "Dieses Gerät kam über den Notfallzugang in dein Konto. Entferne es in der Desktop-App oder der CLI, wenn " +
+                "der Notfall vorbei ist oder du nichts davon weißt.",
+        )
+        "emergency-trustee" -> listOf(
+            "Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du ab " +
+                "${time(a.until)}: symbolon emergency approve.",
+        )
+        "emergency-more" -> listOf("Alle Anfragen zeigt: symbolon emergency status.")
+        "emergency-unverified" -> listOf(
+            "Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei. Einzelheiten: " +
+                "symbolon emergency status.",
+        )
+        "emergency-truncated-own" -> listOf(
+            "Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Beende den Notfallzugang " +
+                "im Zweifel (symbolon emergency revoke) und frag den Betreiber des Servers.",
+        )
+        "emergency-truncated" -> listOf("Der Server meldet mehr Anfragen, als Symbolon liest.")
+        "emergency-check-failed" -> listOf(
+            "Ob jemand Notfallzugriff auf dein Konto will, konnte nicht geprüft werden: ${errorText(a.detail)} Der " +
+                "nächste Abgleich versucht es erneut.",
+        )
         else -> emptyList()
+    }
+
+    /** A sign-in at the server (spec/05 RV-8): what it is and the start of its id. */
+    private fun signIn(a: Alert): String = when (a.detail) {
+        "device" -> "Gerät"
+        "passkey" -> "Passkey"
+        "recovery" -> "Wiederherstellungscode"
+        "emergency" -> "Notfallzugang"
+        "credential" -> "Passkey-Anmeldung"
+        else -> "Schlüssel"
+    } + " ${a.name}…"
+
+    /** The button of a decision that asks first. */
+    fun decide(a: Alert): String = if (a.decision == "veto") "Widersprechen …" else "Anmeldung beenden …"
+
+    /** The question before it: title, text and the button that does it. */
+    fun decideQuestion(a: Alert): Triple<String, String, String> = if (a.decision == "veto") {
+        Triple(
+            "Notfallzugriff ablehnen?",
+            "Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden " +
+                "damit. Einen neuen Notfallzugang richtest du danach mit „symbolon emergency setup“ ein.",
+            "Widersprechen",
+        )
+    } else {
+        Triple(
+            "${signIn(a)} beim Server abmelden?",
+            "Der Server beendet diese Anmeldung und ihre Sitzungen. Gehört sie doch zu einem Gerät von dir, musst du es " +
+                "neu hinzufügen.",
+            "Anmeldung beenden",
+        )
+    }
+
+    fun decided(a: Alert): String =
+        if (a.decision == "veto") "Widersprochen: Der Notfallzugang ist entfernt." else "Anmeldung beendet."
+
+    // Vaults whose owner the user did not accept (spec/05 SH-11; ui/src/i18n/de-consent.ts).
+
+    const val WAITING_HINT = "Diese Tresore teilt jemand mit dir, den du noch nicht angenommen hast. Symbolon benutzt " +
+        "nichts daraus: Sie fehlen in Listen, Suche, Ausfüllen und Prüfungen. Erwartest du einen Tresor nicht, musst du " +
+        "nichts tun."
+    const val OWNER_NAME_INVALID = "Dieser Name geht nicht: Er ist leer, enthält ein Leerzeichen, „/“ oder „@“ oder " +
+        "gehört schon einem Kontakt."
+    const val OWNER_CHANGED = "Der Server zeigt für dieses Konto jetzt einen anderen Schlüssel. Es wurde nichts " +
+        "angenommen. Vergleiche die Nummer neu, bevor du es noch einmal versuchst."
+
+    /** The menu entry with the number of vaults that wait. */
+    fun waitingMenu(o: Overview?): String = when {
+        o == null || o.waiting == 0 -> "Wartende Tresore"
+        o.moreWaiting -> "Wartende Tresore (mindestens ${o.waiting})"
+        else -> "Wartende Tresore (${o.waiting})"
+    }
+
+    /** The vaults in use whose owner the user never accepted; null without one. */
+    fun notAccepted(o: Overview?): String? {
+        val names = o?.vaults.orEmpty().filter { !it.ownerAccepted }.joinToString(", ") { "„${it.name}“" }
+        return if (names.isEmpty()) null else "Besitzer nie angenommen: $names"
+    }
+
+    fun waitingTitle(v: WaitingVault): String {
+        val owner = "(${v.ownerId.take(8)}…)"
+        return when {
+            v.kind == "org" -> "Von einer Organisation $owner, der dieses Gerät nicht beigetreten ist"
+            v.kind != "account" -> "Tresor ${v.id.take(8)}… lässt sich nicht prüfen"
+            v.inUse -> "„${v.name}“ von " + v.ownerName.ifEmpty { "einem unbekannten Konto $owner" }
+            v.ownerName.isNotEmpty() -> "Von ${v.ownerName}"
+            else -> "Von einem unbekannten Konto $owner"
+        }
+    }
+
+    fun waitingBody(v: WaitingVault, errorText: (String) -> String): List<String> = when {
+        v.kind == "org" -> listOf(
+            "Das behauptet nur der Server. Lass dir von einem Admin der Organisation eine Einladung geben und tritt ihr " +
+                "bei (symbolon org join); danach ist der Tresor da.",
+        )
+        v.kind != "account" -> listOf(errorText(v.problem))
+        v.inUse -> listOf(
+            "Diesen Tresor benutzt Symbolon schon, aber du hast seinen Besitzer nie angenommen. Nimm ihn an, wenn du " +
+                "weißt, wem er gehört. Sonst gib den Tresor ab.",
+        )
+        else -> listOf(
+            "Tresor ${v.id.take(8)}… · " + when (v.role) {
+                "admin" -> "verwalten"
+                "write" -> "lesen und schreiben"
+                else -> "nur lesen"
+            },
+        )
     }
 
     /** The entries of an account change, equal neighbours counted ("8× Wiederherstellungscode hinzugefügt"). */

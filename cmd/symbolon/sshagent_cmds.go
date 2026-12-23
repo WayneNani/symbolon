@@ -16,6 +16,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sshagent"
+	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/sshlocal"
 )
@@ -237,6 +238,7 @@ func cmdSSHAgent(ctx context.Context, e *env, args []string) error {
 	if err := r.reload(); err != nil {
 		return err
 	}
+	e.unlock() // the agent runs for hours; every sync takes the lock for itself (sync)
 	l, err := agentsock.Listen(path)
 	if err != nil {
 		return err
@@ -297,22 +299,47 @@ func (r *agentRun) refresh(ctx context.Context) {
 	r.sync(ctx)
 }
 
-// sync refreshes the device and reloads the keys; callers hold mu.
+// sync refreshes the device and reloads the keys; callers hold mu. While another command works on the data directory
+// the keys stay as they are, and the next request tries again.
 func (r *agentRun) sync(ctx context.Context) {
+	last := r.last
 	r.last = r.e.now()
-	err := r.x.refresh(ctx)
-	if err == nil {
-		err = r.reload()
-	}
+	err := r.update(ctx)
 	if err == nil {
 		return
 	}
-	if sshlocal.LocksAgent(err) {
+	if errors.Is(err, sync.ErrLocked) {
+		r.last = last
+	}
+	if errors.Is(err, errRemoved) || sshlocal.LocksAgent(err) {
 		r.ag.Lock()
 		fmtNotice(r.e, "ssh-agent: locked: "+describe(err))
 		return
 	}
 	fmtNotice(r.e, "ssh-agent: sync failed, keys kept: "+describe(err))
+}
+
+// update syncs the device under the lock of the data directory, on the state as it is stored now (07 CS-4a): what other
+// commands wrote since the last sync is taken over, not overwritten.
+func (r *agentRun) update(ctx context.Context) error {
+	release, err := sync.Lock(ctx, r.x.h.files(), lockSession, agentWait)
+	if err != nil {
+		return err
+	}
+	defer release()
+	err = r.x.eng.CheckStored()
+	if errors.Is(err, sync.ErrStateChanged) {
+		err = r.x.reload(ctx)
+	} else if err == nil {
+		err = r.x.refresh(ctx)
+	}
+	if self, _ := r.x.d.Log().Authority(r.x.d.Authority()); self.Removed {
+		return errRemoved // whatever the sync failed with after it learned this
+	}
+	if err != nil {
+		return err
+	}
+	return r.reload()
 }
 
 // reload builds the key set from the vaults and the device settings and loads it (callers hold mu or run before

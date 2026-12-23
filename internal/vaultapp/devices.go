@@ -177,7 +177,5 @@ func (b *Bindings) GetRemovalPlan(deviceID string) (RemovalPlan, error) {
 // RemoveDevice removes a device after the UI's confirmation and rotates the account. An upload that broke off locks
 // the app (the next unlock resumes the rotation).
 func (b *Bindings) RemoveDevice(deviceID string) error {
-	err := b.write(func(ctx context.Context, s *session) error { return s.removeDevice(ctx, deviceID) })
-	b.notifyLock()
-	return err
+	return b.write(func(ctx context.Context, s *session) error { return s.removeDevice(ctx, deviceID) })
 }

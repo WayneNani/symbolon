@@ -191,6 +191,7 @@ func (tm *teamCLI) teamDevice(t *testing.T, c *cli) *device {
 	if err != nil {
 		t.Fatal(err)
 	}
+	x.e.unlock() // the commands of the test run beside this open device
 	return x
 }
 

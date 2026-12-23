@@ -12,6 +12,7 @@ import { WailsAgents } from './wails-agents';
 import { WailsTransparency } from './wails-transparency';
 import { WailsImport } from './wails-import';
 import { WailsContacts } from './wails-contacts';
+import { WailsConsent } from './wails-consent';
 import { WailsIdP } from './wails-idp';
 import {
   BackendError,
@@ -76,6 +77,9 @@ const CODES: readonly BackendErrorCode[] = [
   'update',
   'setup-refused',
   'no-pairing-window',
+  'state-missing',
+  'state-changed',
+  'storage-full',
   'unknown',
 ];
 
@@ -120,6 +124,8 @@ export class WailsBackend implements VaultBackend {
   readonly importer: WailsImport;
   /** Contacts and their safety numbers (spec/13 AV-7a, OI-8). */
   readonly contacts: WailsContacts;
+  /** Vaults of accounts the user did not accept (spec/05 SH-11, OI-327). */
+  readonly consent: WailsConsent;
   /** The IdP login (spec/24 IP-8a, OI-250). */
   readonly idp: WailsIdP;
 
@@ -144,6 +150,7 @@ export class WailsBackend implements VaultBackend {
     this.transparency = new WailsTransparency((method, ...args) => this.call(method, ...args));
     this.importer = new WailsImport((method, ...args) => this.call(method, ...args));
     this.contacts = new WailsContacts((method, ...args) => this.call(method, ...args));
+    this.consent = new WailsConsent((method, ...args) => this.call(method, ...args));
     this.idp = new WailsIdP((method, ...args) => this.call(method, ...args));
   }
 

@@ -5,6 +5,7 @@ package dbusapi
 import (
 	"context"
 	"fmt"
+	"syscall"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -31,7 +32,8 @@ const (
 )
 
 // WatchLock subscribes on the system bus to the signals after which the app locks (07 KS-5) and calls onLock for
-// each until ctx ends. It resolves the caller's own session; signals of other sessions are ignored.
+// each until ctx ends. It resolves the caller's own session; signals of other sessions are ignored. While it runs it
+// holds a delay inhibitor for sleep (07 KS-5b), so that the system sleeps only after onLock returned.
 func WatchLock(ctx context.Context, conn *dbus.Conn, onLock func(Reason)) error {
 	session, err := ownSession(ctx, conn)
 	if err != nil {
@@ -51,18 +53,91 @@ func WatchLock(ctx context.Context, conn *dbus.Conn, onLock func(Reason)) error 
 	conn.Signal(ch)
 	go func() {
 		defer conn.RemoveSignal(ch)
+		in := inhibitor{manager: conn.Object(logindName, logindPath), fd: noFD}
+		in.take()
+		defer in.end()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case sig := <-ch:
+			case call := <-in.asked:
+				in.answered(call)
+			case sig, ok := <-ch:
+				if !ok {
+					return // the connection closed (godbus closes the channels it delivers to)
+				}
 				if r, lock := classifySignal(sig, session); lock {
 					onLock(r)
+				}
+				if on, ok := sleepSignal(sig); ok {
+					in.sleep(on)
 				}
 			}
 		}
 	}()
 	return nil
+}
+
+// noFD is the descriptor of an inhibitor that is not held.
+const noFD = dbus.UnixFD(-1)
+
+// inhibitor is the app's delay inhibitor for sleep at logind (07 KS-5b): logind waits with the sleep until the
+// descriptor is closed, at most InhibitDelayMaxSec (5 s). It is best effort: a refusal leaves the app without one.
+// Asking never waits, so that no lock signal waits for logind.
+type inhibitor struct {
+	manager dbus.BusObject
+	fd      dbus.UnixFD
+	asked   chan *dbus.Call // the answer of a pending Inhibit; nil without one
+	asleep  bool            // between PrepareForSleep(true) and (false)
+}
+
+// take asks for the inhibitor unless it is held or asked for.
+func (in *inhibitor) take() {
+	if in.fd != noFD || in.asked != nil {
+		return
+	}
+	in.asked = make(chan *dbus.Call, 1)
+	in.manager.Go(ifManager+".Inhibit", 0, in.asked, "sleep", "Symbolon", "Lock the vault before sleep", "delay")
+}
+
+// answered keeps the descriptor of a granted request, unless the system prepares to sleep: the app is locked then.
+func (in *inhibitor) answered(call *dbus.Call) {
+	in.asked = nil
+	var fd dbus.UnixFD
+	if err := call.Store(&fd); err != nil {
+		return
+	}
+	in.fd = fd
+	if in.asleep {
+		in.release()
+	}
+}
+
+// sleep follows PrepareForSleep: released once the app is locked, taken again after the system woke up.
+func (in *inhibitor) sleep(on bool) {
+	in.asleep = on
+	if on {
+		in.release()
+		return
+	}
+	in.take()
+}
+
+// end gives the inhibitor up, also one that logind grants later (a connection that closes answers the pending call).
+func (in *inhibitor) end() {
+	in.asleep = true
+	in.release()
+	if in.asked != nil {
+		in.answered(<-in.asked)
+	}
+}
+
+// release closes the descriptor, which ends the inhibitor.
+func (in *inhibitor) release() {
+	if in.fd != noFD {
+		_ = syscall.Close(int(in.fd))
+		in.fd = noFD
+	}
 }
 
 // ownSession returns the object path of the caller's logind session (session "auto" names it only in calls, the
@@ -98,14 +173,18 @@ func classifySignal(sig *dbus.Signal, session dbus.ObjectPath) (Reason, bool) {
 
 // sleeping reports PrepareForSleep(true) from logind's manager object.
 func sleeping(sig *dbus.Signal) bool {
-	if sig.Path != logindPath {
-		return false
+	on, ok := sleepSignal(sig)
+	return ok && on
+}
+
+// sleepSignal returns the argument of a PrepareForSleep of logind's manager object: true before the system sleeps,
+// false after it woke up.
+func sleepSignal(sig *dbus.Signal) (on, ok bool) {
+	if sig.Name != ifManager+".PrepareForSleep" || sig.Path != logindPath || len(sig.Body) != 1 {
+		return false, false
 	}
-	if len(sig.Body) != 1 {
-		return false
-	}
-	b, _ := sig.Body[0].(bool)
-	return b
+	on, ok = sig.Body[0].(bool)
+	return on, ok
 }
 
 // lockedHint reports a PropertiesChanged of the own session that sets LockedHint to true.

@@ -130,7 +130,8 @@ server's `created_at` and the request's `time` never shorten it.
   identity of the freshly synced copy, which is the identity at `ref` by EA-30) with
   `ctx = {op: "shamir-release", account, authority, request: request_hash, index: x}` (`PutEmergencyRelease`).
 - EA-20 (status on every sync): trustees' clients list open requests of setups they hold shares of, with the time of
-  first sight and the remaining waiting period.
+  first sight and the remaining waiting period. Requests that do not verify are counted in one line, not shown one by
+  one: anyone connected to the account can name it as a trustee and file requests.
 
 ## 6. Veto, notification, revocation (owner)
 
@@ -143,13 +144,18 @@ server's `created_at` and the request's `time` never shorten it.
   It does **not** protect what the emergency authority could read before the veto (AK of the old epochs).
 - EA-22 (notification): the server lists open requests against the owner's setups (`ListEmergencyRequests`); every
   client run of the owner that syncs shows each one prominently with the requester, the server's time of the
-  request (labelled as a server claim) and how to veto, verified by EA-12 (unverifiable requests are shown as
-  forged by the server). The owner's clients also notify `add-authority` entries signed by the emergency authority
+  request (labelled as a server claim) and how to veto, verified by EA-12. A request against the own account that does
+  not verify is shown as well, marked invalid, never skipped (except one that names an authority the log shows
+  removed: nobody can use it any more), and so is an incomplete listing (EA-32). A client with no such view must not
+  claim to notify. The CLI shows the requests on every run that syncs, the desktop and Android apps on every sync as
+  an alarm with the veto. A client sees them only while it is unlocked and syncs; notifications without content
+  (17) do not name them. The owner's clients also notify `add-authority` entries signed by the emergency authority
   (AL-11: "emergency access was used").
 - EA-23 (revocation, change): revoking emergency access is the same removal plus rotation and `DeleteEmergencySetup`.
   After the rotation is uploaded the client revokes the emergency authority at the server (05 RV-5, resumed by later
   runs), then vetoes and deletes the setup, and only then re-anchors (05 §6 step 5), so that a failing
   re-anchoring skips none of these server-side steps.
+  If the deletion never arrives, the server clears the setup when it stores the next one (EA-33).
   Changing trustees, threshold or waiting period is a revocation followed by a new setup (new `S`, new id). A trustee
   whose safety number changed (PN-3) or whose account was deleted keeps an unusable or orphaned share; the owner's
   client shows the setup as degraded when fewer than `k` trustees are pinned and live.
@@ -174,7 +180,7 @@ server's `created_at` and the request's `time` never shorten it.
   rotates (05 §4 step 9), like a used recovery code (RC-K4).
 - EA-26: `S`, shares and opened releases are wiped after the combination and never stored.
 
-## 8. Server (05, migrations 00013, 00018)
+## 8. Server (05, migrations 00013, 00018, 00038)
 
 - EA-27: the server stores setups (authority, threshold, wait), share envelopes per trustee, requests with the
   server's time, vetoes and release envelopes, under row-level security with `FORCE`. It never sees `S`, a share or a
@@ -182,11 +188,26 @@ server's `created_at` and the request's `time` never shorten it.
   listed trustee other than the requester, only when `created_at + wait ≤ now < created_at + wait + 30 days` and the
   request is not vetoed, and it allows an emergency authority to sign in or fetch its recovery envelope only while
   one of its requests has passed the waiting period without veto and has not expired (EA-31). It keeps at most 2
-  open requests per requester and setup (EA-31). A malicious server ignores all of this; EA-14…EA-16 do not depend on it.
+  open requests per requester and setup (EA-31). A veto also ends the sessions the emergency authority opened, unless
+  another request still lets it sign in. A malicious server ignores all of this; EA-14…EA-16 do not depend on it.
 - EA-28 (visibility): the owner, the trustees of a live setup and co-trustees may read each other's account logs
   (to validate the record, requests and releases; an extension of the linking rule of 05 SH-2: the owner's log
   names every trustee to every trustee anyway). Trustees see the setups they hold shares of and the requests against
   them; the owner sees requests against its setups; a requester sees the releases of its own requests.
+- EA-32 (listings): `ListEmergencyRequests` returns the requests against the caller's own setups and those against
+  setups of others in separate, paged listings (`scope`, cursor, at most 256 per page, `has_more`), and
+  `ListEmergencyShares` pages through the caller's shares or returns those of one owner. The number of setups that name
+  an account as a trustee is not limited, so one common list could push a request against the own account out of
+  sight. A client reads both kinds, at most 16 pages each, and says when a listing goes on; the share it needs for a
+  release or a combination is asked for by its owner. A request without a scope (older clients) gets one list with the
+  own ones first. An older server ignores the scope; its one list counts as incomplete when it has 256 entries.
+- EA-33 (one setup, connected trustees): the server keeps one setup per account, like the log (03 AL-13). A new setup
+  removes setups whose emergency authority was revoked and is refused (`Aborted`) while another one is in force;
+  accounts that had more than one before migration 00038 keep them until they are revoked. A trustee must be an
+  account whose whole current account log the owner can already read (05 SH-2, a live setup, or a former co-member whose
+  log has not grown since); every other account, also an unknown one, gets the same `InvalidArgument`. Without this,
+  EA-28 would open the log of any account to whoever names it as a trustee. Honest clients need that log before the
+  setup anyway (EA-5).
 - EA-29 (metadata): the server learns who is whose trustee, `k`, the waiting period, who requested when, who released
   and when the emergency authority was used. This is accepted metadata (00 "Metadata").
 

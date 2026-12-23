@@ -100,20 +100,26 @@ func (a *App) AwaitConfirmation(ctx context.Context) error {
 
 // pollConfirmation asks once whether the confirmation arrived; done reports the end of the wait.
 func (a *App) pollConfirmation(ctx context.Context, s *session, w *confirmWait) (bool, error) {
+	defer a.tellLock() // the completed recovery may have locked (RB-4)
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	ctx, end := a.interruptible(ctx)
+	defer end()
 	if a.s != s {
 		return true, CodeLocked
 	}
 	if s.confirm != w {
 		return true, CodeCancelled
 	}
-	_, err := s.eng.FinishConfirmation(ctx, w.cs, w.poll)
+	conflicts, err := s.eng.FinishConfirmation(ctx, w.cs, w.poll)
 	if errors.Is(err, sync.ErrNotReady) {
 		return false, nil
 	}
 	s.stopConfirmation()
 	if err != nil {
+		return true, err
+	}
+	if err := s.keyConflicts(conflicts); err != nil {
 		return true, err
 	}
 	if err := s.save(); err != nil {
@@ -219,11 +225,7 @@ func (b *Bindings) StartConfirmation() (PairingCode, error) {
 }
 
 // AwaitConfirmation waits for the confirmed device; then this device is confirmed and its recovery completed.
-func (b *Bindings) AwaitConfirmation() error {
-	err := do(b, b.app.AwaitConfirmation)
-	b.notifyLock()
-	return err
-}
+func (b *Bindings) AwaitConfirmation() error { return do(b, b.app.AwaitConfirmation) }
 
 // CancelConfirmation stops a waiting confirmation.
 func (b *Bindings) CancelConfirmation() error {

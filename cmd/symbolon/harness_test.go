@@ -52,10 +52,16 @@ type world struct {
 	asOf           int         // > 0: account sessions read the store as it was after this write (rollback)
 	onSleep        func() bool // called by sleep; returns false to stop calling it
 	revoked        []logs.ID
-	revokeErr      error // RevokeAuthority fails with this error (after counting the call)
-	execs          []execCall
-	calls          int // transport calls of account sessions so far
-	failAt         int // > 0: the failAt-th call fails with errInjected
+	revokedCreds   [][]byte
+	// emergencyTamper rewrites the emergency requests the server lists; emergencyCut marks the list of shares incomplete
+	emergencyTamper func(sync.EmergencyRequestList) sync.EmergencyRequestList
+	emergencyCut    bool
+	deleteErr       error                                                // DeleteAccount fails with this error
+	registrations   func(sync.Registrations) (sync.Registrations, error) // rewrites what the server lists as registered
+	revokeErr       error                                                // RevokeAuthority fails with this error (after counting the call)
+	execs           []execCall
+	calls           int // transport calls of account sessions so far
+	failAt          int // > 0: the failAt-th call fails with errInjected
 	// storage operations of the data directories so far, and the one to fail (> 0); see storeSweep
 	saves, saveFailAt, loads, loadFailAt int
 	// machines: requests, registered bundles and TK envelopes (05 §10), as the server keeps them
@@ -70,6 +76,7 @@ type world struct {
 	blobTamper   func(out []sync.BlobData) []sync.BlobData           // rewrites item revisions account sessions read (a lying server)
 	envFail      bool                                                // TK envelope uploads to member accounts fail
 	appendFail   logs.Kind                                           // appends to logs of this kind fail ("" none)
+	appendPass   int                                                 // so many appends of that kind still succeed
 	listExtra    []sync.Membership                                   // vaults the server lists in addition (a lying server)
 	accessTamper func([]sync.AccessRecord) []sync.AccessRecord       // rewrites the own requests the server lists
 	// rewrites the requests of a vault the server lists to its admins
@@ -993,7 +1000,10 @@ func (c memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) er
 		return err
 	}
 	if id.Kind == c.w.appendFail {
-		return errInjected
+		if c.w.appendPass == 0 {
+			return errInjected
+		}
+		c.w.appendPass--
 	}
 	return c.Session.AppendLog(ctx, id, e)
 }

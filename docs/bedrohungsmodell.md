@@ -69,6 +69,7 @@ eigene Konten anlegen und mit bösartigen oder entfernten Mitgliedern zusammenar
 | Den Schlüssel eines Empfängers beim Teilen austauschen | Teilen bricht ab, die Sicherheitsnummer ändert sich sichtbar (G4) | `TestAttack_LP07_SharingKey`, `TestAttack_BW09_OrgOverwrite` |
 | Ein Gerät oder einen Passkey zum Konto hinzufügen | Ohne signierten Log-Eintrag unbrauchbar; mit Eintrag sehen alle Geräte die Meldung (G9) | `TestRule_G9_NewAuthority` |
 | Ein Konto in eine eigene Organisation holen, „Admin-Reset“, Schlüssel-Server, Org-Recovery | Gibt es nicht; kein Code-Pfad sendet Schlüssel (G8) | `TestAttack_BW01_AutoEnrolment`, `TestAttack_LP01_AdminReset`, `TestAttack_BW03_KeyConnector`, `TestAttack_BW08_OrgInjection` |
+| Von einem selbst angelegten Konto aus einen Tresor mit untergeschobenen Zugangsdaten teilen | Unbenutzt, bis der Nutzer den Besitzer annimmt (CLI, Desktop, Android) | `TestRule_SH11_ForeignVault`, `TestForeignVaultNowhere` |
 | Ein altes Format, schwächere Parameter, CBC | Abgelehnt, Mindestversion je Konto (G5) | `TestAttack_BW11_CBCKey`, `TestAttack_BW12_Downgrade`, `TestRule_G5_MinVersion` |
 | Einen älteren Stand zeigen, einen Eintrag weglassen, eine alte Revision als neu verkaufen | Erkannt (`sync.ErrRollback`, `sync.ErrMissing`), sobald das Gerät den neueren Stand kannte (G6) | `TestRule_R14_RollbackAndDeletion`, `TestAttack_DL01_Replay`, M8 |
 | Zwei Geräten verschiedene Konto-Logs zeigen (Fork) | Beide stoppen; ein Wechsel nur nach Prüfung einer gültigen Auflösung | M3b, M13; `TestRule_FR_AccountFork`, `TestRule_FR_LogFork` |
@@ -115,13 +116,24 @@ durch. Gegen ein bösartiges Mitglied schützen sie nicht: Es hat den Tresorschl
 ### 5. Entferntes Mitglied, entferntes Gerät, benutzter oder gestohlener Recovery-Code
 
 Nach einem Entzug rotiert der Client des Admins den Tresorschlüssel; nach dem Entfernen eines Geräts rotiert das Konto
-seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar, und seine Signaturen gelten nicht mehr (G7).
+seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). Was er danach signiert, gilt nicht mehr,
+sobald der Client nach dem Entzug einen neuen Kopf des Tresors geschrieben hat (HD-10); das geschieht im selben
+Befehl. Bricht der Befehl vorher ab, holt der nächste Lauf eines Admins die Rotation nach und schreibt bis dahin
+nichts Neues (RV-7).
 
 - **Grenze:** Was der Entfernte vorher entschlüsselt hat, behält er. Passwörter, die er kannte, ändern; SSH-Schlüssel
   rotieren (`unshare` und `org offboard` listen die betroffenen Einträge auf).
 - **Grenze:** G7 gilt für Geräte, die die Rotation gesehen haben. Hält der Server sie einem Schreiber vor, schreibt
   dieser weiter mit dem alten Schlüssel (HD-9, M5).
-- Belege: M4 R1–R3, M5; `TestRule_C1_RemovedAuthority`, `TestRule_G7_RemovedMember`.
+- **Grenze:** Ein Kopf nennt die Log-Position, zu der er geschrieben wurde. Bis der neue Kopf steht, kann der Entfernte
+  zusammen mit einem bösartigen Server noch Änderungen für die Zeit vor dem Entzug einschieben. Hält der Server den
+  neuen Kopf einem Mitglied vor, gilt das für dieses Mitglied weiter; der Vergleich zwischen den eigenen Geräten deckt
+  die Abweichung auf. Dasselbe gilt für Konten, die ein Admin mit `vault release` freigibt. Ganz schließt das erst ein
+  neues Format der Log-Einträge (OI-308).
+- **Grenze:** Solange kein Admin eines Tresors online war, um eine abgebrochene Rotation nachzuholen, schreiben
+  Mitglieder ohne Admin-Recht mit dem alten Schlüssel weiter. Ihr Client zeigt das bei jedem Lauf.
+- Belege: M4 R1–R3, M5; `TestRule_C1_RemovedAuthority`, `TestRule_G7_RemovedMember`, `TestRemovalSweep`,
+  `TestRevokeCloses`.
 
 ### 6. Verlorenes oder gestohlenes Gerät (gesperrt)
 
@@ -132,7 +144,9 @@ seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar, und sei
 - **CLI:** Mit `--key-store secret-service` wie die Desktop-App (Schlüsselbund, Nachfrage bei jedem Befehl). Ohne diese
   Angabe **schwächer**: Der Schlüssel hängt an einer Datei mit Rechten 0600, ohne Nutzerbestätigung. Wer die Dateien
   des Nutzers lesen kann, kann den Tresor öffnen. Beide melden sich als `storage: software`, und Organisationen können
-  mit `device_storage=hardware` solche Geräte ausschließen.
+  mit `device_storage=hardware` solche Geräte ausschließen. Mit `--key-store tpm2` versiegelt das TPM den Schlüssel
+  unter einer PIN; wie gut das gegen einen Dieb hilft, hängt von der Lockout-Autorisierung und der Länge der PIN ab
+  ([cli.md](cli.md)).
 - **Was du tust:** Das Gerät von einem anderen entfernen (`symbolon devices rm`, in der App unter „Geräte“). Das rotiert
   die Schlüssel und sperrt das Gerät beim Server.
 
@@ -159,7 +173,7 @@ Ein lokaler Angreifer kann außerdem lokale Zustandsdateien zurückdrehen (CS-5)
 
 | Gefahr | Gegenmaßnahme | Beleg |
 |---|---|---|
-| Ein kompromittiertes CI oder GitHub-Konto liefert eine Version aus | Clients installieren nur, was die **Offline-Schlüssel** des Owners freigegeben haben (TUF, Root 2 von 3, Release-Signatur auf FIDO2-Keys); die CI hält nur den Online-Schlüssel | [spec/16](../spec/16-updates.md) U1; `TestRule_UP_UpdateMirror` |
+| Ein kompromittiertes CI oder GitHub-Konto liefert eine Version aus | Clients installieren nur, was die **Offline-Schlüssel** des Owners freigegeben haben (TUF, Root 2 von 3, Release-Signatur auf FIDO2-Keys); die CI hält nur den Online-Schlüssel. Quelltext, den ein übernommenes Konto auf `main` bringt, fällt nur bei der Durchsicht des Owners vor der Signatur auf (`symbolon-release` verlangt sie) | [spec/16](../spec/16-updates.md) U1, UP-18; `TestRule_UP_UpdateMirror` |
 | Ein Angreifer hat **einen YubiKey des Owners und die CI** | **Nicht abgedeckt** (bewusst akzeptiert): Liegen targets- und Release-Schlüssel auf demselben Key, reicht das für ein Client-Update; PIN und Berührung bremsen nur. Abhilfe später: getrennte YubiKeys oder Release-Schwelle 2 | [spec/16](../spec/16-updates.md) §1, OI-274, OI-163 |
 | Ein Mirror zeigt alte Metadaten oder eine alte Version | Abgelehnt (Rollback, eingefrorene Metadaten nach 1 Tag erkannt) | spec/16 U2, U3 |
 | Ein Binary entspricht nicht dem Quellcode | Reproduzierbare Builds; der Owner baut vor der Signatur nach und vergleicht byte-genau | [release.md](release.md), `scripts/release-verify.sh` |
@@ -261,7 +275,10 @@ Code gelöst:
 - **Angriffsmatrix unvollständig:** Die sechs 1Password-Angriffe aus der Langfassung des ETH-Papers fehlen noch (OI-6).
 - **Plattformen:** Umgesetzt sind Linux (CLI, Desktop-App, Browser-Erweiterung) und Android. macOS, Windows und iOS
   fehlen; die PRF-Verfügbarkeit ist nicht auf allen Plattformen bestätigt (OI-7).
-- **CLI ohne Hardware-Schlüsselspeicher:** Datei oder Schlüsselbund (07 KS-12), kein TPM (OI-72), siehe Abschnitt 6.
+- **TPM nur in der CLI:** Mit `--key-store tpm2` versiegelt das TPM den Geräteschlüssel unter einer PIN; Vorgabe ist
+  weiter die Datei, und die Desktop-App hat den Speicher noch nicht (OI-72). Unter Linux ist die Lockout-Autorisierung
+  des TPM meist leer: Wer den Rechner stiehlt, kann dann unbegrenzt PINs probieren, und nur eine lange PIN schützt
+  (OI-321, [docs/cli.md](cli.md)).
 - **Offene Punkte mit Sicherheitsbezug** (Auswahl aus [spec/open-issues.md](../spec/open-issues.md)): OI-39
   (Dienstverweigerung über Kopplungs-Slots), OI-186 (Verknüpfbarkeit über den Icon-Dienst), OI-210 (Plattformgeheimnis
   von `symbolon-eso` liegt neben dem Maschinenschlüssel), OI-222 (SSH-Zertifikate des Brokers nicht widerrufbar),

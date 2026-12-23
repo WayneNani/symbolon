@@ -116,8 +116,10 @@ func TestOfferFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.cfg.StateDir = file
-	if err := Offer(ctx, f.cfg, time.Hour, func() (string, error) { return f.exe, nil }, &prompter{}); err == nil {
-		t.Fatal("state below a file")
+	p = &prompter{}
+	if err := Offer(ctx, f.cfg, time.Hour, func() (string, error) { return f.exe, nil }, p); err == nil ||
+		len(p.log) != 1 || !strings.Contains(p.log[0], "cannot record its update checks") {
+		t.Fatal("state below a file", err, p.log)
 	}
 	// The executable's path is unknown, or the installation fails: a warning, the old version stays.
 	for _, exe := range []func() (string, error){

@@ -597,7 +597,7 @@ func (x *device) offboardVaults(ctx context.Context, org, id logs.ID) error {
 				x.accountName(id), x.vaultName(v), strings.Join(x.vaultAdmins(vl), ", "))
 			continue
 		}
-		changed, err := x.eng.Revoke(ctx, x.d, v, []logs.ID{id})
+		changed, err := x.layer().RevokeFrom(ctx, v, []logs.ID{id})
 		if err != nil {
 			return fmt.Errorf("vault %s: %w", x.vaultName(v), err)
 		}

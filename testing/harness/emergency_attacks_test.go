@@ -29,18 +29,18 @@ type evilEmergency struct {
 	releases func([]sync.EmergencyRelease) []sync.EmergencyRelease
 }
 
-func (e *evilEmergency) ListEmergencyRequests(ctx context.Context) ([]sync.EmergencyRequest, error) {
+func (e *evilEmergency) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequestList, error) {
 	l, err := e.EmergencyTransport.ListEmergencyRequests(ctx)
 	if e.requests != nil {
-		l = e.requests(l)
+		l.Requests = e.requests(l.Requests)
 	}
 	return l, err
 }
 
-func (e *evilEmergency) ListEmergencyShares(ctx context.Context) ([]sync.EmergencyShare, error) {
-	l, err := e.EmergencyTransport.ListEmergencyShares(ctx)
+func (e *evilEmergency) ListEmergencyShares(ctx context.Context, owner logs.ID) (sync.EmergencyShareList, error) {
+	l, err := e.EmergencyTransport.ListEmergencyShares(ctx, owner)
 	if e.shares != nil {
-		l = e.shares(l)
+		l.Shares = e.shares(l.Shares)
 	}
 	return l, err
 }
@@ -143,7 +143,7 @@ func (s *emScene) see(t *testing.T, i int) []sync.EmergencyRequestView {
 	tr := s.trustees[i]
 	v, err := tr.e.EmergencyRequests(s.n.ctx, tr.em())
 	noErr(t, err)
-	return v
+	return v.Requests
 }
 
 // veto removes the emergency authority on the owner's device and rotates (EA-21).
@@ -202,7 +202,7 @@ func TestAttack_EA_EarlyActivation(t *testing.T) {
 	n.back.SetEmergencyCreated(id, 1) // the honest backend would accept the release now
 	v, err := t2.e.EmergencyRequests(n.ctx, old)
 	noErr(t, err)
-	if len(v) != 1 || v[0].Err != nil || v[0].Seen != n.clock || v[0].ReleaseAt != n.clock+emWait {
+	if len(v.Requests) != 1 || v.Requests[0].Err != nil || v.Requests[0].Seen != n.clock || v.Requests[0].ReleaseAt != n.clock+emWait {
 		t.Fatalf("view %+v", v)
 	}
 	first := n.clock
@@ -317,7 +317,7 @@ func TestAttack_EA_ForgedTrustee(t *testing.T) {
 	}}
 	v, err := t2.e.EmergencyRequests(n.ctx, evil)
 	noErr(t, err)
-	if len(v) != 1 || !errors.Is(v[0].Err, emergency.ErrNotTrustee) {
+	if len(v.Requests) != 1 || !errors.Is(v.Requests[0].Err, emergency.ErrNotTrustee) {
 		t.Fatalf("forged request shown as %+v", v)
 	}
 	n.clock += emWait
@@ -343,10 +343,10 @@ func TestAttack_EA_ForgedTrustee(t *testing.T) {
 	s.see(t, 1)
 	n.clock += emWait
 	wantAny(t, "forged share", t2.e.ApproveEmergency(n.ctx, t2.d, forgedShare, id), emergency.ErrEnvelope)
-	if sh, err := t2.e.EmergencyShares(n.ctx, t2.d, forgedShare); err != nil || len(sh) != 0 {
+	if sh, err := t2.e.EmergencyShares(n.ctx, t2.d, forgedShare); err != nil || len(sh.Shares) != 0 {
 		t.Fatalf("forged share listed: %v %v", sh, err)
 	}
-	if sh, err := t2.e.EmergencyShares(n.ctx, t2.d, t2.em()); err != nil || len(sh) != 1 {
+	if sh, err := t2.e.EmergencyShares(n.ctx, t2.d, t2.em()); err != nil || len(sh.Shares) != 1 {
 		t.Fatalf("genuine share not listed: %v %v", sh, err)
 	}
 
@@ -406,11 +406,11 @@ func TestAttack_EA_WrongRelease(t *testing.T) {
 	id := s.request(t, 0)
 	s.see(t, 2)
 	n.clock += emWait
-	sh, err := t2.em().ListEmergencyShares(n.ctx)
+	sh, err := t2.em().ListEmergencyShares(n.ctx, logs.ID{})
 	noErr(t, err)
 	req, err := emergency.ParseRequest(requestBytes(t, t1, id))
 	noErr(t, err)
-	bad := emergency.SealRelease(t2.d.Identity(), req, emergency.Share{Index: sh[0].Index,
+	bad := emergency.SealRelease(t2.d.Identity(), req, emergency.Share{Index: sh.Shares[0].Index,
 		Y: bytes.Repeat([]byte{0x5a}, emergency.SecretSize)}, t1.d.Identity().Bundle())
 	noErr(t, t2.em().PutEmergencyRelease(n.ctx, id, bad))
 	_, err = t1.e.CombineEmergency(n.ctx, t1.d, t1.em(), id)
@@ -419,7 +419,7 @@ func TestAttack_EA_WrongRelease(t *testing.T) {
 	wrongFirst := &evilEmergency{EmergencyTransport: t1.em(), releases: func(l []sync.EmergencyRelease) []sync.EmergencyRelease {
 		var out, good []sync.EmergencyRelease
 		for _, r := range l {
-			if r.Index == sh[0].Index {
+			if r.Index == sh.Shares[0].Index {
 				out = append(out, r)
 			} else {
 				good = append(good, r, r)
@@ -488,6 +488,50 @@ func TestAttack_EA_RequestFlood(t *testing.T) {
 	}
 }
 
+// TestAttack_EA_BuriedRequest: the server lists a request against the owner in an unreadable form and does not list the
+// rest. The owner's client gets both as a finding to show (EA-22, EA-32), never as an empty list.
+func TestAttack_EA_BuriedRequest(t *testing.T) {
+	s := newEmScene(t, 2, "t1", "t2")
+	s.request(t, 0)
+	v, err := s.owner.e.EmergencyRequests(s.n.ctx, buried{s.owner.em()})
+	noErr(t, err)
+	if len(v.Requests) != 1 || !v.Requests[0].Own || v.Requests[0].Err == nil || !v.OwnTruncated {
+		t.Fatalf("views %+v", v)
+	}
+}
+
+// buried garbles the listed requests and announces more than it lists.
+type buried struct{ sync.EmergencyTransport }
+
+func (b buried) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequestList, error) {
+	l, err := b.EmergencyTransport.ListEmergencyRequests(ctx)
+	for i := range l.Requests {
+		l.Requests[i].Request = []byte{0xff}
+	}
+	l.OwnTruncated = true
+	return l, err
+}
+
+// TestAttack_EA_UnconnectedTrustee: an account names strangers as trustees to read their logs (EA-28). The honest
+// server refuses the setup (EA-33) and their logs stay closed.
+func TestAttack_EA_UnconnectedTrustee(t *testing.T) {
+	n := newNet(t)
+	x, a, b := n.create("mallory"), n.create("a"), n.create("b")
+	setup := sync.EmergencySetup{Authority: logs.NewID(), Threshold: 2, Wait: emWait, Shares: []sync.EmergencyShareUpload{
+		{Trustee: n.acct(a.d), Index: 1, Envelope: []byte("s")}, {Trustee: n.acct(b.d), Index: 2, Envelope: []byte("s")}}}
+	closed := func(what string, y *device) {
+		t.Helper()
+		_, err := x.em().GetLog(n.ctx, logs.LogID{Kind: logs.KindAccount, ID: n.acct(y.d)}, 0)
+		wantAny(t, what, err, sync.ErrNotFound)
+	}
+	wantAny(t, "two strangers", x.em().CreateEmergencySetup(n.ctx, setup), sync.ErrInvalid)
+	link(t, n, x, a)
+	wantAny(t, "one stranger", x.em().CreateEmergencySetup(n.ctx, setup), sync.ErrInvalid)
+	closed("log of the stranger", b)
+	link(t, n, x, b)
+	noErr(t, x.em().CreateEmergencySetup(n.ctx, setup))
+}
+
 // forgeRequest signs a request for the owner's authority with x's identity in x's own name (x is not listed).
 func forgeRequest(t *testing.T, x *device, ol *logs.AccountLog, auth logs.ID) []byte {
 	t.Helper()
@@ -507,7 +551,7 @@ func requestBytes(t *testing.T, x *device, id logs.ID) []byte {
 	t.Helper()
 	l, err := x.em().ListEmergencyRequests(x.n.ctx)
 	noErr(t, err)
-	for _, r := range l {
+	for _, r := range l.Requests {
 		if r.ID == id {
 			return r.Request
 		}

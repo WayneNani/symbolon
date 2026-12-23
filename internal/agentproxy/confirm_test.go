@@ -82,11 +82,15 @@ func TestConfirmFailures(t *testing.T) { // PX-19: denial, TOTP and timeout name
 		"totp":     {agent.ErrTOTPMode, false, 403, true},
 		"timeout":  {agentclient.ErrTimeout, false, 504, true},
 		"forged":   {agent.ErrMalformed, false, 502, false},
+		"restart":  {agentclient.ErrBrokerRestarted, false, 502, false},
 		"unstored": {agentclient.ErrTimeout, true, 504, false},
 	} {
 		f := newFixture(t)
 		f.ask.err, f.ask.unstored = tc.err, tc.unstored
 		w := f.do("GET", "http://api.example.org/", map[string]string{"Authorization": Placeholder("forgejo")})
+		if got := strings.Contains(w.Body.String(), "ask again"); got != (name == "restart") {
+			t.Errorf("%s: %s", name, w.Body)
+		}
 		var want []string
 		if tc.named {
 			want = []string{"forgejo=" + f.ask.codes[0]}

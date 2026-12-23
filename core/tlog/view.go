@@ -11,6 +11,8 @@ import (
 const (
 	// MaxViewLeaves bounds the leaves of a view (TL-3); an instance beyond it needs an index (OI-202).
 	MaxViewLeaves = 1 << 17
+	// MaxViewTags bounds the account tags of a view (TL-3): the longest list a client state can hold and read again.
+	MaxViewTags = 1 << 16
 	// MaxConflicts bounds the conflicts a view keeps as evidence (TL-3a).
 	MaxConflicts = 64
 )
@@ -58,6 +60,9 @@ func NewView() View {
 // Any failure is ErrMalformed.
 func (v *View) Check() error {
 	if v.Size > MaxViewLeaves {
+		return ErrMalformed
+	}
+	if len(v.Tags) > MaxViewTags {
 		return ErrMalformed
 	}
 	f, err := NewFrontier(v.Size, v.Frontier)
@@ -134,8 +139,8 @@ func (v *View) checkConflicts() error {
 
 // Extend returns the view after the leaves from v.Size to head.Size (TL-3, TL-3a). A smaller head is ErrRollback;
 // the same size with another root, or leaves that do not produce the head's root, ErrSplit; a number of leaves that
-// does not fill the gap or a leaf that does not decode ErrMalformed; a head beyond MaxViewLeaves ErrTooLarge. v is
-// not changed.
+// does not fill the gap or a leaf that does not decode ErrMalformed; a head beyond MaxViewLeaves or more than
+// MaxViewTags account tags ErrTooLarge. v is not changed.
 func (v *View) Extend(head Head, leaves [][]byte) (View, error) {
 	if head.Size < v.Size {
 		return View{}, ErrRollback
@@ -158,6 +163,9 @@ func (v *View) Extend(head Head, leaves [][]byte) (View, error) {
 	}
 	if f.Root() != head.Root {
 		return View{}, ErrSplit
+	}
+	if len(out.Tags) > MaxViewTags { // after the comparison with the head: a split is reported as one
+		return View{}, ErrTooLarge
 	}
 	out.Size, out.Root, out.Frontier = f.Size(), head.Root, f.Nodes()
 	return out, nil

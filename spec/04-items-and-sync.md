@@ -240,6 +240,21 @@ revision. An empty vault hashes `CBOR([])`.
   IT-6 make readers reject such revisions once the head references the new state, but a writer that never sees the
   rotation (server withholds it) keeps writing under the old epoch. G7 is therefore conditional on writers having seen
   the rotation; own devices cross-check heads from phase 1 (07 §7).
+- HD-10 (closing head, OI-309): a head is judged at the log position it names (IT-3, HD-3), so an account that lost the
+  right to write can still sign a valid head for a position before the loss, as long as the chain has not passed that
+  position (HD-4). A client that writes the vault therefore moves the chain on: after an entry that takes rights away,
+  starts an epoch or releases waiting objects (`revoke`, `rotate`, `set-role` to read, `resolve-fork`, `anchor` with a
+  `release`) it writes an empty head (HD-8) at the new position, also as the first head of a vault that has none. The
+  client that appended the entry does it in the same operation. Whether one is owed follows from the validated log and
+  the accepted head alone (`logs.VaultLog.ClosingPosition` lies after the head's `vault_log`), so nothing is recorded:
+  if it fails, or if the acting account holds no right to write, the next sync of any writer's client writes it. The
+  personal vault has a single author and is excepted (AN-2 covers its rotation). Limits: until the closing head is
+  accepted, the removed account together with the server can still insert heads for the old position, and a server that
+  withholds the closing head from a reader can show that reader such a chain; the reader then holds a fork, which the
+  cross-check finds between devices of one account (07 §7), not between accounts. A reader does not refuse a head only
+  because it names an older position than a removal the reader knows: a writer that has not seen the removal yet writes
+  exactly such heads (HD-9), other readers accept them, and the chain would split between honest clients. Closing the
+  rest needs entries that name the last valid head (OI-308).
 
 ## 3. Sync
 
@@ -284,6 +299,25 @@ revision. An empty vault hashes `CBOR([])`.
   bytes. HI-1 is unchanged: the loser is a validly signed revision with the same `rev` and `prev` that no accepted
   revision names as `prev` (§7 T6). The client protocol (headers, heads, signatures, HD-*, HI-*) is unchanged; only
   the server's storage key and the fetch request (which now names the hash) changed.
+
+### 3.1 Storage quota of item revisions (OI-315)
+
+- IQ-1 (quota): every stored item revision counts against a **vault quota** (all revisions of the vault, referenced or
+  not) and an **account quota** (all revisions the account wrote, in every vault), with the length of its blob plus
+  1 KiB for the rows around it. A revision that would exceed either is refused: `ResourceExhausted` with the detail
+  `StorageQuotaExceeded`, which names the vault's or the account's quota and tells both from a rate limit
+  (`client.ErrStorageFull`); nothing is stored and nothing is deleted to make room. A repeated upload of stored bytes
+  stays `ErrConflict` (SY-6) and is not counted. The database keeps the sums and checks them in the transaction that
+  stores the revision, so concurrent writers cannot exceed a limit together. The defaults are 1 GiB per vault and 4 GiB
+  per account (server configuration `SYMBOLON_ITEM_VAULT_QUOTA`, `SYMBOLON_ITEM_ACCOUNT_QUOTA`, in bytes), separate from
+  the attachment quotas (AT-8).
+- IQ-2 (a full vault stays cleanable): blobs of at most 1 KiB may use a reserve of 1/16 above each limit, so that the
+  tombstone a purge needs (TR-4) still fits. `PurgeItem` (TR-5) and the erasure of an account give the bytes of the
+  deleted revisions back to the vault and to their authors. Data stored before the quota existed counts, and stays
+  readable above a limit.
+- IQ-3 (limits of the rule): the quota bounds what one vault and one account store, not the instance: the operator
+  bounds the number of accounts (invites) and watches the disk. The quota of a shared vault is shared, so a member
+  with `write` can use it up; an admin removes the member and purges the items. These are honest-server properties.
 
 ## 4. Attachments
 
@@ -443,7 +477,7 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 | T11 | Learns names, types or exact sizes of files | names and lengths only in the ciphertext; padded chunk sizes (AT-2, AT-7) | — (learns padded totals and timing, G10) |
 | T12 | Serves a forged diff | diffs are computed client-side from verified revisions (HI-6) | — |
 | T13 | Serves another blob than the one requested by `(item, rev, blob_hash)`: a race loser, an older revision, a blob of another item | hash of the triple or of `prev` (HD-5, HD-7, HI-2) | `items.ErrIntegrity` / `sync.ErrMissing` |
-| T14 | A malicious co-writer stores extra blobs under an item's revision numbers (garbage, or validly signed revisions that no head references) to freeze the item, to make readers take them or to rewrite its history | SY-6 (content addressing: a stored blob is never replaced, honest readers fetch by hash), HD-5, HI-1 | — (nothing is accepted; extra storage only, OI-79) |
+| T14 | A malicious co-writer stores extra blobs under an item's revision numbers (garbage, or validly signed revisions that no head references) to freeze the item, to make readers take them or to rewrite its history | SY-6 (content addressing: a stored blob is never replaced, honest readers fetch by hash), HD-5, HI-1 | — (nothing is accepted; extra storage only, within the quota IQ-1; OI-79) |
 
 ## 8. Open points
 
@@ -453,4 +487,4 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   bindings and the UI (the CLI has `item restore --rev`, `item download --rev`).
 - OI-62: `PurgeItem` is unchecked by the server (T8); no automatic retry after a failed purge.
 - OI-79: unreferenced item blobs (SY-6) and committed attachments that no revision references (a lost race after
-  the upload, AT-6) stay until the item is purged.
+  the upload, AT-6) stay until the item is purged; both count against a quota (IQ-1, AT-8).

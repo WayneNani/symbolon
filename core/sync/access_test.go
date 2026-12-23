@@ -353,8 +353,8 @@ func TestBreakGlass(t *testing.T) {
 	}
 }
 
-// TestBreakGlassOtherAdmin: an admin who never designated the responder releases; the responder becomes its
-// contact.
+// TestBreakGlassOtherAdmin: an admin who never designated the responder releases. No user acts, so the
+// responder does not become a contact of that admin (02 PN-1), whose vaults would then be used (05 SH-11).
 func TestBreakGlassOtherAdmin(t *testing.T) {
 	o := newOffice(t)
 	w, a, b, c := o.w, o.a, o.bob, o.carol
@@ -369,8 +369,8 @@ func TestBreakGlassOtherAdmin(t *testing.T) {
 	if len(rel) != 1 {
 		t.Fatal("no release", rel)
 	}
-	if p, _ := b.e.Pin(acct(c)); p.State != sync.PinTOFU {
-		t.Fatal("responder not a contact", p)
+	if p, _ := b.e.Pin(acct(c)); p.State != sync.PinSeen {
+		t.Fatal("the release made the responder a contact", p)
 	}
 }
 

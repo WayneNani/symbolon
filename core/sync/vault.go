@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -98,7 +99,10 @@ func (e *Engine) advanceVaultLog(ctx context.Context, w *ClientState, id ID, v *
 	hwm, _ := lookup(w.Logs.Vaults, id[:], hwmKey)
 	served, err := e.fetchLog(ctx, vaultLog(id), from(v.log.Len()))
 	if err != nil {
-		return refusal{err}
+		return refusal{err: err, log: vaultLog(id)}
+	}
+	if err := e.consent(w, id, v.log, served); err != nil {
+		return err
 	}
 	cand := v.log
 	if short(v.log.Len(), hwm.HWM) {
@@ -121,20 +125,26 @@ func (e *Engine) advanceVaultLog(ctx context.Context, w *ClientState, id ID, v *
 	return nil
 }
 
-// refusal marks an error of fetching a vault log itself (not of the logs its replay resolves), so that a handover or
-// gossip comparison can tell a vault the server no longer serves to the account from a failed validation.
-type refusal struct{ err error }
+// refusal marks an error of fetching an org or vault log itself (not of the logs its replay resolves), so that a
+// handover or gossip comparison can tell a log the server no longer serves to the account from a failed validation.
+type refusal struct {
+	err error
+	log logs.LogID
+}
 
 func (r refusal) Error() string { return r.err.Error() }
 
 func (r refusal) Unwrap() error { return r.err }
 
-// refused reports whether err is the server's refusal to serve a vault log to the account (ErrForbidden or
+// refused reports whether err is the server's refusal to serve the org or vault log id to the account (ErrForbidden or
 // ErrNotFound when fetching the log itself): the account is no longer a member (05 §9) or never was.
-func refused(err error) bool {
+func refused(err error, id logs.LogID) bool {
 	var r refusal
 	if !errors.As(err, &r) {
 		return false
+	}
+	if r.log != id {
+		return false // a log that id's replay resolved
 	}
 	if errors.Is(r.err, ErrForbidden) {
 		return true
@@ -167,13 +177,43 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 	if err != nil {
 		return nil, classify(err)
 	}
+	if err := e.keepHead(w, id, &st); err != nil {
+		return nil, err
+	}
 	*v.state = st
 	revs = append(revs, r...)
 	v.blobs = acceptedBlobs(v.state.Triples(), blobs)
-	if snap, ok := v.state.Snapshot(); ok {
-		w.Heads = upsert(w.Heads, headState(snap), headKey)
-	}
 	return revs, nil
+}
+
+// personalVault returns the id of the own personal vault.
+func (e *Engine) personalVault() ID {
+	pv, _ := e.cfg.Account.Log().PersonalVault()
+	return pv
+}
+
+// keepHead records the accepted state of a vault with a head that the state does not hold yet; also one accepted by an
+// earlier operation that failed later on and so did not persist it (CS-10). A vault other than the personal one whose
+// items leave no room in the client state is ErrStateTooLarge and keeps its former record, so that it fails alone
+// (CS-22).
+func (e *Engine) keepHead(w *ClientState, id ID, st *items.VaultState) error {
+	snap, ok := st.Snapshot()
+	if !ok {
+		return nil
+	}
+	if cur, _ := lookup(w.Heads, id[:], headKey); cur.Hash == Hash(snap.Head.Hash()) {
+		return nil
+	}
+	before := w.Heads
+	w.Heads = upsert(slices.Clone(before), headState(snap), headKey)
+	if id == e.personalVault() {
+		return nil // save decides
+	}
+	if err := room(w); err != nil {
+		w.Heads = before
+		return err
+	}
+	return nil
 }
 
 // servedChain fetches the head records after the last accepted head of a vault, as steps, with the blobs of the
@@ -347,11 +387,19 @@ func (e *Engine) NextHead(vault ID, identity *crypto.AuthorityKeys, changes []*i
 
 // WriteHead uploads the sealed revisions and the head record of step (SY-3: a lost race for the head position is
 // ErrConflict; sync, rebase and write rev + 1 again) and then syncs the vault, which accepts the own head like any
-// other. An unconfirmed or forked device writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork). The blobs of a lost race stay at the server unreferenced and block nothing (04 SY-6, 05 RB-9).
+// other. An unconfirmed or forked device writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork). An
+// admin's device writes no new revisions while a rotation of the vault is pending (ErrRotationPending, 05 RV-7): it
+// completes the rotation first; an empty head (HD-8) is written. The blobs of a lost race stay at the server
+// unreferenced and block nothing (04 SY-6, 05 RB-9).
 func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, sealed []*items.Sealed) ([]*items.Revision,
 	error) {
 	if err := e.mayWrite(); err != nil {
 		return nil, err
+	}
+	if len(sealed) > 0 {
+		if _, own := e.OwesRotation(vault); own {
+			return nil, ErrRotationPending
+		}
 	}
 	sh, err := items.DecodeSignedHead(step.Head)
 	if err != nil {

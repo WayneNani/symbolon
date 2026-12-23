@@ -210,9 +210,4 @@ func TestPairingSignInFails(t *testing.T) {
 	if len(x.store.secrets) != 0 {
 		t.Fatal("the failed pairing kept its platform secret")
 	}
-	// The state file is missing at unlock: nothing to compare against yet.
-	_, y := paired(t)
-	y.app.Lock()
-	must(t, os.Remove(filepath.Join(y.dir, "sync", "state")))
-	must(t, y.b.Unlock())
 }

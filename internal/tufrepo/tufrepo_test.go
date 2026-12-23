@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,8 +29,21 @@ func run(t *testing.T, now time.Time, signer func(string) tufrepo.Signer, args .
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code := tufrepo.Run(context.Background(), args, tufrepo.Env{Stdout: &out, Stderr: &errOut,
-		Now: func() time.Time { return now }, Signer: signer})
+		Now: func() time.Time { return now }, Signer: signer, Trusted: trustedOf(args)})
 	return code, out.String(), errOut.String()
+}
+
+// trustedOf returns root 1 of the directory after -dir as the built-in root (nil before the first ceremony).
+func trustedOf(args []string) []byte {
+	if i := slices.Index(args, "-dir"); i >= 0 && i+1 < len(args) {
+		return root1(args[i+1])
+	}
+	return nil
+}
+
+func root1(dir string) []byte {
+	b, _ := os.ReadFile(filepath.Join(dir, "1.root.json"))
+	return b
 }
 
 func mustRun(t *testing.T, now time.Time, signer func(string) tufrepo.Signer, args ...string) string {
@@ -261,7 +275,7 @@ func TestCommandErrors(t *testing.T) {
 
 func TestReleaseTargets(t *testing.T) {
 	r := tuftest.New(t, t0)
-	root, err := tufrepo.Repo{Dir: r.Dir}.LatestRoot()
+	root, err := tufrepo.Repo{Dir: r.Dir, Trusted: root1(r.Dir)}.LatestRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +331,14 @@ func TestReleaseTargets(t *testing.T) {
 	// a conflict.
 	sig := func(string) tufrepo.Signer { return r.Targets[0] }
 	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d")
+	// Nothing is built on an unsigned version (UP-17).
+	if code, _, errOut := run(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d"); code != 1 ||
+		!strings.Contains(errOut, "targets 2") {
+		t.Fatal(code, errOut)
+	}
+	signNewest(t, r)
 	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d")
+	signNewest(t, r)
 	for _, changed := range []string{"x", "changed"} { // same length, other length
 		dir2 := writeRelease(t, map[string]string{"a": changed}, good)
 		code, _, errOut := run(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir2, "-expires", "90d")
@@ -330,6 +351,18 @@ func TestReleaseTargets(t *testing.T) {
 	if code != 1 {
 		t.Fatal(code)
 	}
+}
+
+// signNewest signs the newest targets with the first targets key.
+func signNewest(t *testing.T, r *tuftest.Repo) {
+	t.Helper()
+	repo := tufrepo.Repo{Dir: r.Dir}
+	v, _, err := repo.Latest(tuf.RoleTargets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, t0, func(string) tufrepo.Signer { return r.Targets[0] }, "sign", "-dir", r.Dir, "-key", "k",
+		repo.Path(v, tuf.RoleTargets))
 }
 
 func TestRootSpec(t *testing.T) {
@@ -356,7 +389,7 @@ func TestRootSpec(t *testing.T) {
 
 func TestRepoLayout(t *testing.T) {
 	dir := t.TempDir()
-	r := tufrepo.Repo{Dir: dir}
+	r := tufrepo.Repo{Dir: dir, Trusted: root1(dir)}
 	if _, err := r.LatestRoot(); !errors.Is(err, tufrepo.ErrLayout) {
 		t.Fatal(err)
 	}
@@ -400,12 +433,12 @@ func TestRepoLayout(t *testing.T) {
 	// WriteTargets on a broken newest targets file.
 	d2 := t.TempDir()
 	write(t, filepath.Join(d2, "1.targets.json"), []byte("{}"))
-	if _, err := (tufrepo.Repo{Dir: d2}).WriteTargets(t0, nil); err == nil {
+	if _, err := (tufrepo.Repo{Dir: d2, Trusted: root1(d2)}).WriteTargets(t0, nil); err == nil {
 		t.Fatal("broken targets accepted")
 	}
 	// AllowedKeys of a root whose previous version is missing or broken.
 	tr := tuftest.New(t, t0)
-	rr := tufrepo.Repo{Dir: tr.Dir}
+	rr := tufrepo.Repo{Dir: tr.Dir, Trusted: root1(tr.Dir)}
 	tr.WriteRoot(tr.Root[0], tr.Root[1])
 	file2, _ := os.ReadFile(rr.Path(2, tuf.RoleRoot))
 	write(t, rr.Path(1, tuf.RoleRoot), []byte("{}"))
@@ -437,7 +470,7 @@ func (f failSigner) Sign(context.Context, string, []byte) ([]byte, error) {
 
 func TestPublishErrors(t *testing.T) {
 	r := tuftest.New(t, t0)
-	repo := tufrepo.Repo{Dir: r.Dir}
+	repo := tufrepo.Repo{Dir: r.Dir, Trusted: root1(r.Dir)}
 	ctx := context.Background()
 	publish := func(out string, s tufrepo.Signer) error {
 		return tufrepo.Publish(ctx, repo, out, s, t0.Add(time.Hour), time.Hour, time.Hour)
@@ -476,21 +509,21 @@ func TestPublishErrors(t *testing.T) {
 	if err := copyDir(r.Dir, d, ".root.json"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tufrepo.Publish(ctx, tufrepo.Repo{Dir: d}, t.TempDir(), r.Online, t0, time.Hour, time.Hour); !errors.Is(err, tufrepo.ErrLayout) {
+	if err := tufrepo.Publish(ctx, tufrepo.Repo{Dir: d, Trusted: root1(d)}, t.TempDir(), r.Online, t0, time.Hour, time.Hour); !errors.Is(err, tufrepo.ErrLayout) {
 		t.Fatal(err)
 	}
 	// Targets with a gap.
 	write(t, filepath.Join(d, "2.targets.json"), nil)
-	if err := tufrepo.Publish(ctx, tufrepo.Repo{Dir: d}, t.TempDir(), r.Online, t0, time.Hour, time.Hour); !errors.Is(err, tufrepo.ErrLayout) {
+	if err := tufrepo.Publish(ctx, tufrepo.Repo{Dir: d, Trusted: root1(d)}, t.TempDir(), r.Online, t0, time.Hour, time.Hour); !errors.Is(err, tufrepo.ErrLayout) {
 		t.Fatal(err)
 	}
 	// The newest root does not parse; a root version with a gap.
 	write(t, filepath.Join(d, "1.root.json"), []byte("{}"))
-	if err := tufrepo.Publish(ctx, tufrepo.Repo{Dir: d}, t.TempDir(), r.Online, t0, time.Hour, time.Hour); !errors.Is(err, tuf.ErrFormat) {
+	if err := tufrepo.Publish(ctx, tufrepo.Repo{Dir: d, Trusted: root1(d)}, t.TempDir(), r.Online, t0, time.Hour, time.Hour); !errors.Is(err, tuf.ErrFormat) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(d, "3.root.json"), nil)
-	if err := tufrepo.Publish(ctx, tufrepo.Repo{Dir: d}, t.TempDir(), r.Online, t0, time.Hour, time.Hour); !errors.Is(err, tufrepo.ErrLayout) {
+	if err := tufrepo.Publish(ctx, tufrepo.Repo{Dir: d, Trusted: root1(d)}, t.TempDir(), r.Online, t0, time.Hour, time.Hour); !errors.Is(err, tufrepo.ErrLayout) {
 		t.Fatal(err)
 	}
 	// The site directory exists as a read-only directory.
@@ -534,7 +567,7 @@ func copyDir(from, to, suffix string) error {
 
 func TestAddSignature(t *testing.T) {
 	r := tuftest.New(t, t0)
-	repo := tufrepo.Repo{Dir: r.Dir}
+	repo := tufrepo.Repo{Dir: r.Dir, Trusted: root1(r.Dir)}
 	file, _ := os.ReadFile(repo.Path(1, tuf.RoleTargets))
 	allowed := []tuf.Key{r.Targets[0].TUFKey(), r.Targets[1].TUFKey()}
 	s, _, _ := tuf.ParseUnverified(file, tuf.RoleTargets)
@@ -674,7 +707,7 @@ func TestSHA3(t *testing.T) {
 	}
 
 	r := tuftest.New(t, t0)
-	repo := tufrepo.Repo{Dir: r.Dir}
+	repo := tufrepo.Repo{Dir: r.Dir, Trusted: root1(r.Dir)}
 	targets := func() map[string]tuf.TargetFile {
 		t.Helper()
 		_, b, err := repo.Latest(tuf.RoleTargets)
@@ -700,11 +733,14 @@ func TestSHA3(t *testing.T) {
 	sig := func(string) tufrepo.Signer { return r.Targets[0] }
 	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d")
 	hashes(1)
+	signNewest(t, r)
 	// The same release with -sha3 adds SHA3-256; without it again, nothing is lost.
 	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d", "-sha3")
 	hashes(2)
+	signNewest(t, r)
 	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d")
 	hashes(2)
+	signNewest(t, r)
 	// Same length and SHA-256, other SHA3-256 (below and above the right one): other content.
 	p := "v1.0.0/a"
 	for _, c := range []string{"0", "f"} {
@@ -722,6 +758,7 @@ func TestSHA3(t *testing.T) {
 	if _, err := repo.WriteTargets(later, map[string]tuf.TargetFile{q: first}); err != nil {
 		t.Fatal(err)
 	}
+	signNewest(t, r)
 	if _, err := repo.WriteTargets(later, map[string]tuf.TargetFile{q: tufrepo.FileInfo([]byte("q"), true)}); err != nil {
 		t.Fatal(err)
 	}

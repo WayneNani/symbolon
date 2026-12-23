@@ -26,7 +26,8 @@ import (
 // does the app open locally. A refused sign-in (a removed device, client.ErrUnauthenticated) or a rollback is not.
 func unreachable(err error) bool { return errors.Is(err, client.ErrUnavailable) }
 
-// state opens the state key and the persisted client state (an empty state for a device that stored none).
+// state opens the state key and the persisted client state; a missing one is lost (07 CS-23, sync.ErrStateMissing), and
+// the key is returned with it.
 func (a *App) state(k crypto.Secret, rec *record) (crypto.Secret, *sync.ClientState, error) {
 	sk, err := sync.OpenStateKey(k, rec.Authority, rec.StateKey)
 	if err != nil {
@@ -34,7 +35,7 @@ func (a *App) state(k crypto.Secret, rec *record) (crypto.Secret, *sync.ClientSt
 	}
 	raw, err := a.syncStore().Load(sync.StateFile)
 	if errors.Is(err, sync.ErrNotFound) {
-		return sk, &sync.ClientState{}, nil
+		return sk, nil, sync.ErrStateMissing
 	}
 	if err != nil {
 		return nil, nil, err
@@ -43,6 +44,7 @@ func (a *App) state(k crypto.Secret, rec *record) (crypto.Secret, *sync.ClientSt
 	if err != nil {
 		return nil, nil, err
 	}
+	a.newState = false // it is there: nothing to replace (stored.go)
 	return sk, st, nil
 }
 
@@ -51,6 +53,9 @@ func (a *App) state(k crypto.Secret, rec *record) (crypto.Secret, *sync.ClientSt
 // before.
 func (a *App) openLocal(rec *record, ps, k crypto.Secret, saved *account.Saved, cause error) (*session, error) {
 	sk, st, err := a.state(k, rec)
+	if a.newState && errors.Is(err, sync.ErrStateMissing) {
+		return nil, cause // the new state comes from the server: the choice stands until it answers
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +83,8 @@ func (a *App) openLocal(rec *record, ps, k crypto.Secret, saved *account.Saved, 
 	if err != nil {
 		return nil, err
 	}
-	s, err := a.sessionOver(rec, k, sk, d, offlineConn{r}, r, devicelayer.ReadOnly(a.syncStore()), nil, "")
+	s, err := a.sessionOver(rec, k, sk, d, offlineConn{r}, r, devicelayer.ReadOnly(a.syncStore()), nil, "",
+		sync.StoredRequired)
 	if err != nil {
 		return nil, err
 	}
@@ -109,27 +115,13 @@ func (a *App) reconnectLocked(ctx context.Context) {
 		err = s.local
 		s.wipe()
 	}
-	var failed []logs.ID
 	if err == nil {
-		failed, err = s.refresh(ctx)
-		if err == nil {
-			err = s.reanchorPending(ctx)
-		}
-		s.flush()
-		if err != nil {
-			s.wipe()
-		}
+		err = a.replaceLocked(ctx, s)
 	}
 	if err != nil {
 		a.status.problem = err
-		a.agentSyncedLocked(err)
-		return
 	}
-	s.ps, old.ps = old.ps, nil
-	old.wipe()
-	a.s = s
-	a.status.failed, a.status.problem, a.status.last = failed, nil, a.cfg.Clock.Now()
-	a.agentSyncedLocked(nil)
+	a.agentSyncedLocked(err)
 }
 
 // flush writes the offline copy of an online session (devicelayer.OfflineCopy.Flush); a local session has none.
@@ -238,5 +230,43 @@ func (offlineConn) GetConsistencyProof(context.Context, uint64, uint64) ([]tlog.
 }
 
 func (offlineConn) DeleteAccount(context.Context, string) ([]client.DeletionBlocker, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) RevokeCredential(context.Context, []byte) error { return devicelayer.ErrOffline }
+
+func (offlineConn) ListAuthorities(context.Context) (sync.Registrations, error) {
+	return sync.Registrations{}, devicelayer.ErrOffline
+}
+
+func (offlineConn) CreateEmergencySetup(context.Context, sync.EmergencySetup) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) DeleteEmergencySetup(context.Context, logs.ID) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) ListEmergencyShares(context.Context, logs.ID) (sync.EmergencyShareList, error) {
+	return sync.EmergencyShareList{}, devicelayer.ErrOffline
+}
+
+func (offlineConn) CreateEmergencyRequest(context.Context, logs.ID, logs.ID, logs.ID, []byte) (uint64, error) {
+	return 0, devicelayer.ErrOffline
+}
+
+func (offlineConn) ListEmergencyRequests(context.Context) (sync.EmergencyRequestList, error) {
+	return sync.EmergencyRequestList{}, devicelayer.ErrOffline
+}
+
+func (offlineConn) VetoEmergencyRequest(context.Context, logs.ID) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) PutEmergencyRelease(context.Context, logs.ID, []byte) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) ListEmergencyReleases(context.Context, logs.ID) ([]sync.EmergencyRelease, error) {
 	return nil, devicelayer.ErrOffline
 }

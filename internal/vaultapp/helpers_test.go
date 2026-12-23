@@ -161,6 +161,14 @@ type memNet struct {
 	// deleteErr fails the deletion of request submissions; revokeErr the revocation of authorities.
 	deleteErr, revokeErr error
 	revoked              []logs.ID
+	revokedCreds         [][]byte
+	// registrations rewrites what the server lists as registered (05 RV-8); vetoErr fails the veto of an emergency
+	// request and emergencyErr the listing.
+	registrations         func(sync.Registrations) (sync.Registrations, error)
+	vetoErr, emergencyErr error
+	emergencies           func(sync.EmergencyRequestList) sync.EmergencyRequestList
+	// deletionErr refuses the deletion of the account.
+	deletionErr error
 	// onRevoke runs after an authority was revoked (the server goes down right after, say).
 	onRevoke func()
 	// createErr fails CreateAccount; rpID is the RP ID the server reports ("" the default), rpErr fails asking for it.
@@ -819,10 +827,82 @@ func (c *memConn) RevokeAuthority(_ context.Context, id logs.ID) error {
 	return nil
 }
 
+// ListAuthorities lists every authority the account log ever added and nobody revoked at the server, registered a day
+// ago, as server/ would; n.registrations rewrites the list.
+func (c *memConn) ListAuthorities(ctx context.Context) (sync.Registrations, error) {
+	if err := c.hit(); err != nil {
+		return sync.Registrations{}, err
+	}
+	raw, err := c.Session.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: c.Account()}, 0)
+	if err != nil {
+		return sync.Registrations{}, err
+	}
+	entries, err := decodeEntries(raw)
+	if err != nil {
+		return sync.Registrations{}, client.ErrUnimplemented
+	}
+	l, _ := logs.ReplayAccount(c.Account(), entries) // the valid prefix
+	var r sync.Registrations
+	at := c.n.w.clock.Now().Add(-24 * time.Hour)
+	for _, a := range l.Authorities() {
+		if slices.Contains(c.n.revoked, a.ID) {
+			continue
+		}
+		r.Authorities = append(r.Authorities, sync.RegisteredAuthority{ID: a.ID, Kind: a.Kind, Kid: a.Bundle.B.Kid(),
+			Registered: at})
+		if len(a.CredentialID) > 0 {
+			r.Credentials = append(r.Credentials, sync.RegisteredCredential{ID: a.CredentialID, Authority: a.ID,
+				Registered: at})
+		}
+	}
+	if c.n.registrations != nil {
+		return c.n.registrations(r)
+	}
+	return r, nil
+}
+
+func (c *memConn) RevokeCredential(_ context.Context, id []byte) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	if c.n.revokeErr != nil {
+		return c.n.revokeErr
+	}
+	c.n.revokedCreds = append(c.n.revokedCreds, id)
+	return nil
+}
+
+func (c *memConn) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequestList, error) {
+	if err := c.hit(); err != nil {
+		return sync.EmergencyRequestList{}, err
+	}
+	if c.n.emergencyErr != nil {
+		return sync.EmergencyRequestList{}, c.n.emergencyErr
+	}
+	l, err := c.Session.ListEmergencyRequests(ctx)
+	if c.n.emergencies != nil {
+		l = c.n.emergencies(l)
+	}
+	return l, err
+}
+
+func (c *memConn) VetoEmergencyRequest(ctx context.Context, id logs.ID) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	if c.n.vetoErr != nil {
+		return c.n.vetoErr
+	}
+	return c.Session.VetoEmergencyRequest(ctx, id)
+}
+
 // DeleteAccount adapts the memserver's account deletion to the client's types (05 §15.1).
 func (c *memConn) DeleteAccount(ctx context.Context, handle string) ([]client.DeletionBlocker, error) {
 	if err := c.hit(); err != nil {
 		return nil, err
+	}
+	if c.n.deletionErr != nil {
+		return nil, c.n.deletionErr
 	}
 	bs, err := c.Session.DeleteAccount(ctx, handle)
 	var out []client.DeletionBlocker

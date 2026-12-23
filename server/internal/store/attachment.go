@@ -9,8 +9,8 @@ import (
 // Attachments and purge (spec/04 §4.1, §5 TR-5; migration 00008). The store never sees plaintext: it keeps chunk
 // ciphertexts, enforces order, ownership, sizes and quota, and the definer functions are the only way to the rows.
 
-// Quota bounds the attachment bytes (chunk ciphertexts, uncommitted included) of one vault and of one uploading
-// account (AT-8).
+// Quota bounds the bytes stored in one vault and by one account, separately for attachments (chunk ciphertexts,
+// uncommitted included, AT-8) and for item revisions (IQ-1).
 type Quota struct {
 	Vault   int64
 	Account int64
@@ -20,6 +20,12 @@ type Quota struct {
 const (
 	DefaultVaultQuota   = 2 << 30
 	DefaultAccountQuota = 8 << 30
+)
+
+// Default quotas of item revisions (IQ-1): 1 GiB per vault, 4 GiB per account.
+const (
+	DefaultItemVaultQuota   = 1 << 30
+	DefaultItemAccountQuota = 4 << 30
 )
 
 // PutAttachmentChunk stores chunk index of attachment att of vault for item (AT-7). No write access or another

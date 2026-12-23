@@ -4,6 +4,7 @@ import { deAgents } from './de-agents';
 import { deAutoType } from './de-autotype';
 import { deBrowser } from './de-browser';
 import { deImport } from './de-import';
+import { deConsent } from './de-consent';
 import { deContacts } from './de-contacts';
 import { deIdP } from './de-idp';
 import { deIcons } from './de-icons';
@@ -20,6 +21,7 @@ export const de = {
   ...deSsh,
   ...deBrowser,
   ...deImport,
+  ...deConsent,
   ...deContacts,
   ...deIdP,
   ...deIcons,
@@ -78,6 +80,13 @@ export const de = {
   'lock.unlock.polkit': 'Mit Systemanmeldung entsperren',
   'lock.unlock.security-key': 'Mit Sicherheitsschlüssel entsperren',
   'lock.unlocking': 'Entsperren …',
+  'lock.newState': 'Neu beginnen …',
+  'lock.newState.title': 'Mit dem Stand des Servers neu beginnen?',
+  'lock.newState.body':
+    'Hast du eine Sicherung des Datenordners, brich ab und spiele die Datei „sync/state“ zurück. Sonst übernimmt dieses Gerät, was der Server jetzt zeigt; was es bisher selbst geprüft hat, ist verloren. Es kann danach nur lesen, bis du es mit einem anderen Gerät bestätigst.',
+  'lock.newState.confirm': 'Neu beginnen',
+  'lock.newState.ready':
+    'Entsperre jetzt. Danach bestätigst du dieses Gerät unter Einstellungen → Gerätebestätigung mit einem anderen Gerät deines Kontos.',
   'lock.setup.pending':
     'Die Einrichtung ist noch nicht abgeschlossen. Entsperre mit deinem Schlüssel, um das Konto beim Server anzulegen.',
   'lock.setup.refused': 'Der Server hat die Einrichtung abgelehnt (z. B. ein ungültiger Einladungscode).',
@@ -121,6 +130,11 @@ export const de = {
   'error.setup-refused': 'Der Server hat die Einrichtung abgelehnt.',
   'error.no-pairing-window':
     'Kein Gerät deines Kontos erwartet gerade eine Kopplung. Starte zuerst auf einem Gerät, das schon zu deinem Konto gehört, „Gerät hinzufügen“ (in der CLI: symbolon pair --accept) und dann hier die Kopplung innerhalb von 10 Minuten.',
+  'error.state-missing':
+    'Der lokale Zustand dieses Geräts fehlt. Eine wiederhergestellte Kopie der Datei „sync/state“ zählt wie bisher; sonst kannst du neu beginnen.',
+  'error.state-changed': 'Ein anderes Programm hat die Daten dieses Geräts geändert. Es wurde nichts gespeichert; bitte noch einmal versuchen.',
+  'error.storage-full':
+    'Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',

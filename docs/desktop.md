@@ -16,7 +16,7 @@ CLI) verbunden.
 | `internal/sshlocal`, `internal/agentsock`, `core/sshagent` | Mit der CLI geteilt: Einstellungen und Protokoll des Agenten (verschlüsselt unter K_state), Socket, Peer-Prüfung, Annahme-Schleife, Protokoll und Regeln (spec/09) |
 | `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch; der TPM2-Speicher (KS-17…KS-24, `internal/keystore/tpmstore` über `internal/tpm2` und go-tpm) ist nur in der CLI und wird in die App nicht gelinkt |
 | `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
-| `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
+| `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand mit kurzem Aufschub bis zur Sperre); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
 | `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
 | `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels, Regel des IPC-Filters (`AllowMessage`) |
 | `ui/desktop.html`, `ui/src/entries/desktop.tsx`, `ui/src/backend/wails.ts` | Einstieg der App und `WailsBackend` (ruft `window.go.vaultapp.Bindings.<Methode>`) |
@@ -131,6 +131,11 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
 
 ### Entsperren und Sperren
 
+- **Fehlt der lokale Zustand** (`sync/state`, spec/07 CS-23), entsperrt die App nicht mit einem leeren, sondern sagt es
+  und ändert nichts: Eine zurückgespielte Kopie der Datei zählt wie bisher. „Neu beginnen …“ übernimmt nach einer
+  Rückfrage, was der Server jetzt zeigt (wie `symbolon status --new-state`); das Gerät liest danach nur, bis du es mit
+  einem anderen Gerät bestätigst. Hat ein anderes Programm den Zustand geändert (CS-4a), schreibt die App nichts und
+  öffnet ihn neu; der Vorgang gelingt beim nächsten Versuch.
 - **Entsperren**: Die App bittet den Secret Service, die Sammlung zu entsperren; der Schlüsselbund-Dienst zeigt dazu
   seinen **eigenen** Dialog (nicht die App). Danach liest die App das Plattform-Secret und sperrt die Sammlung sofort
   wieder.
@@ -149,7 +154,13 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   Einträge, deren Geheimnisse man ändern sollte).
 - **Sperren**: nach 5 Minuten ohne Bedienung, bei Bildschirmsperre und vor dem Ruhezustand (logind über den
   System-Bus), mit Strg+L oder beim Beenden. Die App verwirft dann Schlüssel und alle entschlüsselten Einträge und leert
-  die Zwischenablage, falls sie noch einen kopierten Wert enthält.
+  die Zwischenablage, falls sie noch einen kopierten Wert enthält. Die Sperre wartet nicht (spec/07 KS-5a): Ein offener
+  Dateidialog, ein langsamer Server oder ein laufender Up- oder Download hält sie nicht auf. Solche Vorgänge bricht sie
+  ab; eine danach gewählte Datei wird verworfen, und was der Server schon ausgeführt hat, übernimmt das nächste
+  Entsperren. Das gilt auch für die Sperre nach Leerlauf: Ein großer Import, der länger als die eingestellte Zeit läuft,
+  ohne dass jemand die App bedient, endet mit ihr (schon geschriebene Einträge bleiben). Nur Einrichtung und Kopplung
+  laufen zu Ende, danach ist die App gesperrt. Vor dem Ruhezustand bittet die App logind um einen kurzen Aufschub, bis
+  sie gesperrt ist (KS-5b, höchstens 5 Sekunden); ohne logind schläft der Rechner wie bisher sofort ein.
 - **Zwischenablage**: Kopierte Werte tragen den Hinweis für Passwortmanager (`x-kde-passwordManagerHint`), damit
   Zwischenablage-Verläufe wie Klipper, CopyQ, GPaste oder cliphist sie nicht aufzeichnen. Sie landen nur in der
   normalen Zwischenablage, nicht in der Auswahl für die mittlere Maustaste. Ein Verlauf, der den Hinweis nicht kennt,
@@ -304,7 +315,8 @@ wie beim Entfernen eines Geräts.
 
 „Konto löschen“ löscht das Konto wie `symbolon account delete` (spec/05 §15.1): Der Dialog sagt, was verloren geht,
 und der Knopf wird erst aktiv, wenn der Kontoname eingetippt ist. Das Gerät signiert die Anfrage mit seiner eigenen
-Autorität (AD-1). Ist das Konto einziger Admin eines geteilten Tresors oder einziger Owner einer Organisation mit
+Autorität (AD-1); der Server verlangt, dass sie seit mindestens 7 Tagen registriert ist oder die erste des Kontos
+war; sonst nennt die App den Zeitpunkt, ab dem es geht. Ist das Konto einziger Admin eines geteilten Tresors oder einziger Owner einer Organisation mit
 weiteren Mitgliedern, lehnt der Server ab und die App nennt sie (AD-4); gelöscht wird dann nichts. Nach der Löschung
 sperrt sich die App, entfernt ihre Dateien und das Geheimnis im Schlüsselbund (AD-8) und zeigt die Einrichtung. Klappt
 das Aufräumen nicht ganz, sagt sie es dort. Ein unbestätigtes Gerät kann nicht löschen; vorher exportieren geht nur
@@ -320,6 +332,14 @@ Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zu
   Eintrag (TL-9), ein Gerät des Kontos, dessen Meldungen seit 7 Tagen fehlen (07 XC-4), offene Zugriffs- und
   Break-Glass-Anfragen in Tresoren, die das Konto verwaltet (15 BG-6; Break-Glass als Alarm), und
   Zugriffs-Nacharbeiten, die nicht klappten.
+- **Unbekannte Anmeldungen** (05 RV-8): Bei jedem Abgleich vergleicht die App, was beim Server für dein Konto
+  angemeldet ist, mit dem Konto-Log. Eine Anmeldung, die das Log nicht kennt oder schon entfernt hat, beendet
+  „Anmeldung beenden …“ nach einer Rückfrage (wie `symbolon devices revoke`). In den ersten 10 Minuten steht sie nur
+  als Hinweis da, weil gerade ein Gerät dazukommen kann.
+- **Notfallanfragen** (12 EA-22): Eine Anfrage gegen das eigene Konto ist ein Alarm, auch wenn sie sich nicht prüfen
+  lässt; „Widersprechen …“ entfernt nach einer Rückfrage den Notfallzugang und erneuert die Schlüssel (wie `symbolon
+  emergency veto`). Eine unvollständige Liste und eine fehlgeschlagene Prüfung stehen als Warnung da. Anfragen, bei
+  denen du Vertrauensperson bist, sind ein Hinweis; freigeben geht nur in der CLI. Die App prüft nur entsperrt.
 - **Ereignisse** verschwinden erst nach „Zur Kenntnis genommen“: Änderungen am Konto-Log durch ein anderes Gerät
   (AL-11: Gerät, Passkey oder Wiederherstellungscode hinzugefügt oder entfernt, Kontoschlüssel erneuert, Abspaltung
   aufgelöst; aufeinanderfolgende Änderungen desselben Geräts als eine Meldung), eine Break-Glass-Freigabe und ein
@@ -402,6 +422,15 @@ noch nicht geprüft sind.
 
 Kontakte per Handle hinzufügen geht nur in der CLI.
 
+### Wartende Tresore (spec/05 SH-11)
+
+Teilt ein Konto, das kein Kontakt ist, einen Tresor mit dir, benutzt die App ihn nicht: Er fehlt in Listen, Suche,
+Browser-Erweiterung, Auto-Type, SSH-Agent, Agenten-Freigaben, Sicherheitscenter und lokaler Kopie. Die Seitenleiste
+zeigt dann „Wartende Tresore“ mit Konto, Sicherheitsnummer und deiner Rolle. „Annehmen …“ fragt nach einem Namen und
+nimmt das Konto als Kontakt an; zeigt der Server inzwischen einen anderen Schlüssel, wird nichts angenommen. Wer nicht
+zustimmt, muss nichts tun. Ein Tresor, den die App schon vor dieser Regel benutzt hat, bleibt und steht dort als „in
+Benutzung“; „Abgeben …“ entfernt ihn von diesem Gerät. Die Zustimmung gilt nur für dieses Gerät (OI-327).
+
 ## Anmeldung bei Organisationen (OI-250, spec/24 IP-8a)
 
 Verlangt die Richtlinie einer Organisation eine Anmeldung bei ihrem OpenID-Connect-IdP, bleiben ihre Tresore ohne
@@ -479,11 +508,12 @@ Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freig
 
 ## Updates und Flatpak (AP 2.10)
 
-- **Updates:** Die App prüft höchstens einmal am Tag, 30 s nach dem Start, ob es eine neuere, verifizierte Version
+- **Updates:** Die App prüft einmal je Start, 30 s danach, und höchstens einmal am Tag, ob es eine neuere, verifizierte Version
   gibt (TUF, spec/16), und fragt in einem Dialog; nur nach „Ja“ wird das Binary geprüft, ausgetauscht (Selbsttest
   mit `symbolon-desktop --version`, Rückfall auf das alte) und nach einem Neustart benutzt. Kein Check in Flatpak,
   bei einem Entwicklungs-Build (Version `dev`: `make desktop` ohne `SYMBOLON_VERSION`) oder mit
-  `SYMBOLON_UPDATE_CHECK=off`. Zustand unter `<Datenverzeichnis>/update`. Ablauf und Schlüssel: `docs/release.md`.
+  `SYMBOLON_UPDATE_CHECK=off`. Gelingt eine Woche lang keine Prüfung, warnt die App (höchstens einmal am Tag; ohne
+  Netz ist das harmlos). Zustand unter `<Datenverzeichnis>/update`. Ablauf und Schlüssel: `docs/release.md`.
 - **Release und Pakete:** Jeder Release enthält das Binary `symbolon-desktop_linux_amd64` (mit Version und Commit,
   zweimal gebaut und verglichen), das Flatpak-Bundle und die Pakete `symbolon-desktop_<version>_amd64.deb` und
   `symbolon-desktop-<version>.x86_64.rpm` (`docs/release.md` „Pakete“). `SYMBOLON_VERSION=… make desktop` baut lokal
@@ -528,7 +558,8 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 3. Passwort kopieren, nach 30 s ist die Zwischenablage leer; zwischendurch etwas anderes kopieren: bleibt erhalten.
    Ein Zwischenablage-Verlauf (Klipper, CopyQ) zeigt das kopierte Passwort nicht; mittlere Maustaste fügt es nicht ein.
 4. Bildschirm sperren (`loginctl lock-session`): App ist gesperrt. Entsperren fragt den Schlüsselbund; Abbrechen
-   lässt die App gesperrt.
+   lässt die App gesperrt. `systemd-inhibit --list` zeigt „Symbolon“ mit `sleep` und `delay` (auch im Flatpak); nach
+   einem Ruhezustand ist die App gesperrt und der Eintrag wieder da.
 5. `seahorse`: Sammlung „Symbolon“ ist nach dem Entsperren der App wieder gesperrt.
 6. Ein Eintrag mit einem Link: „Öffnen“ startet den System-Browser; ein Link im Inhalt (Notiz) navigiert die Webview
    nicht.

@@ -48,7 +48,8 @@ grant body = { principal, bundle, role, epoch, envelope, ?via: [id], ?until: uin
   lists the items the grantee could read (05 §9 step 3). It runs on every CLI run of a vault admin and on every sync
   of the desktop and Android apps of one (`internal/devicelayer`, OI-151); the apps keep what they revoked and
   released (BG-5) in their notification area until the user acknowledges it, and show open requests there (BG-6). It is
-  resumable without any persisted state: the validated vault log alone decides (a principal that is still active
+  resumable without any persisted state: the validated vault log alone decides (a run that broke off between `revoke`
+  and `rotate` is completed as in 05 RV-7; a principal that is still active
   with an expired `until` is revoked by the next run; a lost race against another admin's revoke is ErrConflict and
   the next run finds nothing to do).
 - TG-7 (limits, stated to the user): before the admin's revoke and rotation, an expired grantee still holds the TKs
@@ -153,7 +154,8 @@ vault-log types (03 §5):
   checks against the high-water mark, FR-2) and the setup recorded at first sight is still the active setup of the
   responder at the head (BG-2: no veto); the responder is not a principal and no grant names the request (AR-7). The
   release is a grant with the setup's role, `until = own clock + duration` and `request = request_hash`, appended
-  by the client's own identity (it is a vault admin); OL-4 applies as for every grant. The client then deletes the
+  by the client's own identity (it is a vault admin); OL-4 applies as for every grant. No user acts here, so the
+  responder's pin stays as it is (05 SH-11). The client then deletes the
   request at the server and tells its user that it released break-glass access, to whom and until when.
 - BG-6 (notification): every run of a vault admin's client that sees an open break-glass request shows it
   prominently: the responder, the reason, the time of first sight, the earliest release and how to veto (`symbolon

@@ -20,11 +20,25 @@ import (
 
 const (
 	cred = "git -c credential.helper= -c credential.helper=!gh auth git-credential "
+	view = "git --no-replace-objects -c log.showSignature=false -c core.quotePath=true "
 	repo = "o/r"
 	tag  = "v0.2.0"
 	sha  = "1111111111111111111111111111111111111111"
-	sums = "abc  symbolon_linux_amd64\n"
+	// The commit of v0.1.1, its tag object, and the owner's login.
+	baseSHA = "0000000000000000000000000000000000000a11"
+	baseTag = "00000000000000000000000000000000000007a9"
+	me      = "me"
+
+	binary = "binary of the release"
 )
+
+var sums = sum([]byte(binary)) + "  symbolon_linux_amd64\n"
+
+func chk(name, status, conclusion string) job {
+	j := job{Name: name, Status: status, Conclusion: conclusion}
+	j.App.ID = actionsApp
+	return j
+}
 
 // world is GitHub, git and the owner's machine as the flow sees them. Sleep advances it (tick).
 type world struct {
@@ -36,7 +50,6 @@ type world struct {
 
 	tagged      bool
 	otherTags   []string
-	node        string
 	ci, nightly []run
 	dispatchOK  bool // a started full run succeeds
 	rel         *release
@@ -45,18 +58,16 @@ type world struct {
 	pending     bool
 	publishFail bool // the job publish fails once
 	uploadedSig string
-	mainTargets string // newest targets on main ("" none)
+	tuf         *tuftest.Repo // the repository in release/tuf on main (Dir)
 	verifyOK    bool
 	signOK      bool
 	sigValid    func(path string) bool
-	prs         []int
 	checks      []job
 	required    []string
 	tufRun      *run
 	published   tuf.Version
 	pubErr      error
 	confirm     bool
-	prURL       string
 	mergeOID    string
 	ticks       int
 	// failAfter makes the first command containing the key fail once a command containing the value ran.
@@ -71,26 +82,115 @@ type world struct {
 	noSums        bool  // release-verify.sh leaves no SHA256SUMS
 	dirtyWorktree bool
 
-	// A hybrid root (spec/16 §10): the root files of the tag and of main, its release key and SHA256SUMS.sigs.
+	// GitHub's pull requests: ours is the one with the pushed commit.
+	pulls    []*fakePull
+	foreign  string // what gh pr list says about pull requests of others (JSON objects)
+	headLag  int    // looks until GitHub shows a pushed commit
+	mergeLag int    // looks until a merge shows
+	prRuns   []run  // workflow runs for the commit of the pull request (nil: one of this repository)
+	onMerge  func() // before GitHub merges
+	appID    int64  // the app a required check is bound to
+	// The commit in the TUF worktree, and what git says about it instead of the truth.
+	commit   string
+	pushed   string
+	diff     string
+	parent   string
+	blob     string
+	signTool func(args []string) // runs after symbolon-tuf sign
+
+	// The review: tags here and on GitHub, commits (hash, author, address, subject) and changed files.
+	localTags  map[string]string
+	remoteBase string
+	log        []string
+	names      []string
+	stat       string
+	notOnMain  bool
+	notSince   bool
+	answer     string
+	askErr     error
+	asked      []string
+
+	// A hybrid root (spec/16 §10) on main and in the tag, its release and targets keys and SHA256SUMS.sigs.
 	hybrid       *tuftest.HybridKey
-	hybridRoot   []byte
+	hybridTarget *tuftest.HybridKey
 	pqSignOK     bool   // sign-release -pq writes a SHA256SUMS.sigs that meets the release role
 	uploadedSigs string // SHA256SUMS.sigs of the draft
 }
 
-// setHybrid makes the root of the tag and of main hybrid; signatures of SHA256SUMS are real.
+type fakePull struct {
+	pull
+	files []map[string]string
+}
+
+// setHybrid makes the root of the tag and of main hybrid.
 func (w *world) setHybrid() {
 	w.hybrid, w.pqSignOK = tuftest.NewHybridKey(), true
-	w.hybridRoot = tuftest.HybridRoot(w.t, time.Now(), w.hybrid)
-	w.sigValid = func(p string) bool {
-		b, err := os.ReadFile(p)
-		return err == nil && bytes.Equal(b, w.hybrid.SSH.Armored(tuf.NamespaceRelease, []byte(sums)))
+	w.tuf.Dir = w.t.TempDir()
+	w.hybridTarget = tuftest.HybridRepo(w.t, time.Now(), w.tuf.Dir, w.hybrid)
+}
+
+// good is the valid SHA256SUMS.sig.
+func (w *world) good() string {
+	k := w.tuf.Release
+	if w.hybrid != nil {
+		k = w.hybrid.SSH
+	}
+	return string(k.Armored(tuf.NamespaceRelease, []byte(sums)))
+}
+
+// sig writes "good" for the valid signature in the tables.
+func (w *world) sig(s string) string { return yes(s == "good", w.good(), s) }
+
+// onMain puts the release into the targets on main.
+func (w *world) onMain() {
+	if w.hybrid == nil {
+		w.tuf.AddRelease("0.2.0", map[string][]byte{"symbolon_linux_amd64": []byte(binary)})
+		return
+	}
+	s := tufrepo.Targets(2, time.Now().Add(time.Hour), map[string]tuf.TargetFile{tag + "/a": tufrepo.FileInfo([]byte("a"), true)})
+	b, err := tufrepo.Sign(context.Background(), tufrepo.Unsigned(s), tuf.RoleTargets, w.hybridTarget.Signer(w.t),
+		[]tuf.Key{w.hybridTarget.Key})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.write(filepath.Join(w.tuf.Dir, "2.targets.json"), string(b))
+}
+
+// noTargets removes the targets from main.
+func (w *world) noTargets() {
+	files, _ := filepath.Glob(filepath.Join(w.tuf.Dir, "*.targets.json"))
+	for _, f := range files {
+		_ = os.Remove(f)
+	}
+}
+
+// writeSrc writes the worktree of the tag.
+func (w *world) writeSrc() {
+	src := filepath.Join(w.root, "out", "release", tag, "src")
+	w.write(filepath.Join(src, "go.mod"), "module x\n\ngo 1.27.5\n")
+	w.write(filepath.Join(src, "release", "allowed_signers"), "x")
+	w.copyTUF(src)
+}
+
+// copyTUF copies release/tuf of main to a worktree.
+func (w *world) copyTUF(wt string) {
+	files, _ := os.ReadDir(w.tuf.Dir)
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(w.tuf.Dir, f.Name()))
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		w.write(filepath.Join(wt, "release", "tuf", f.Name()), string(b))
 	}
 }
 
 // signSigs is SHA256SUMS.sigs over sums: valid, or with the SLH half broken.
 func (w *world) signSigs(sig []byte, ok bool) []byte {
-	root, _, err := tuf.ParseUnverified(w.hybridRoot, tuf.RoleRoot)
+	file, err := os.ReadFile(filepath.Join(w.tuf.Dir, "1.root.json"))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	root, _, err := tuf.ParseUnverified(file, tuf.RoleRoot)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -109,35 +209,26 @@ func (w *world) signSigs(sig []byte, ok bool) []byte {
 }
 
 func newWorld(t *testing.T) *world {
-	w := &world{t: t, root: t.TempDir(), fail: map[string]bool{}, node: "v24.22.2", dispatchOK: true,
-		draftAfter: 1, pending: true, verifyOK: true, signOK: true, confirm: true, prURL: "https://x/pull/12",
-		mergeOID: "2222", published: tuf.Version{Minor: 2},
+	w := &world{t: t, root: t.TempDir(), fail: map[string]bool{}, dispatchOK: true, tuf: tuftest.New(t, time.Now()),
+		draftAfter: 1, pending: true, verifyOK: true, signOK: true, confirm: true, answer: tag, appID: actionsApp,
+		mergeOID: "2222", published: tuf.Version{Minor: 2}, uploadedSig: "good",
 		otherTags: []string{"refs/tags/v0.1.1", "refs/tags/x", "refs/tags/x9.0.0", "refs/tags/v0.1.9"},
-		required:  []string{"go", "lint"}, checks: []job{{"go", "completed", "success"},
-			{"lint", "completed", "skipped"}},
+		required:  []string{"go", "lint"}, checks: []job{chk("go", "completed", "success"),
+			chk("lint", "completed", "skipped")},
 		// Oldest first, unlike GitHub: the flow sorts.
 		ci: []run{{ID: 1, Event: "push", Status: "completed", Conclusion: "failure"},
 			{ID: 5, Event: "push", Status: "completed", Conclusion: "success"}},
-		mainTargets: targetsJSON(false, "v0.1.1/a"),
+		localTags: map[string]string{"v0.1.1": baseTag}, remoteBase: baseTag,
+		log:   []string{sha, "Me", "Owner@example.org", "a feature"},
+		names: []string{"docs/a.md"}, stat: " docs/a.md | 2 +-\n 1 file changed\n",
 	}
+	w.tuf.AddRelease("0.1.0", map[string][]byte{"a": []byte("0")})
+	w.tuf.AddRelease("0.1.1", map[string][]byte{"a": []byte("1")})
 	w.sigValid = func(p string) bool {
 		b, err := os.ReadFile(p)
-		return err == nil && string(b) == "good"
+		return err == nil && string(b) == w.good()
 	}
 	return w
-}
-
-func targetsJSON(signed bool, names ...string) string {
-	m := map[string]any{}
-	for _, n := range names {
-		m[n] = map[string]any{"length": 1}
-	}
-	sigs := []any{}
-	if signed {
-		sigs = append(sigs, map[string]string{"keyid": "k"})
-	}
-	b, _ := json.Marshal(map[string]any{"signed": map[string]any{"targets": m}, "signatures": sigs})
-	return string(b)
 }
 
 func (w *world) tick() {
@@ -155,7 +246,7 @@ func (w *world) tick() {
 			w.rel.Draft, w.pending = false, false
 		}
 	}
-	if w.tufLag && w.tufRun == nil && w.called("--json mergeCommit") {
+	if w.tufLag && w.tufRun == nil && w.called("gh pr merge") {
 		w.tufRun = &run{ID: 80, Event: "push", Status: "queued"}
 		return
 	}
@@ -198,19 +289,215 @@ func js(v any) []byte {
 	return b
 }
 
-func runsJSON(rs []run) []byte { return js(map[string]any{"workflow_runs": rs}) }
+// runsJSON is GitHub's list of runs; what a run leaves empty is filled with an honest one's repository, ref and commit.
+func runsJSON(rs []run, ref, commit string) []byte {
+	out := []run{}
+	for _, r := range rs {
+		if r.Repo == nil {
+			r.Repo = &repoName{repo}
+		}
+		r.Branch, r.SHA = cmpOr(r.Branch, ref), cmpOr(r.SHA, commit)
+		out = append(out, r)
+	}
+	return js(map[string]any{"workflow_runs": out})
+}
+
+func (w *world) tufWT() string { return filepath.Join(w.root, "out", "release", tag, "tuf") }
+
+// newTargets returns the name of the file the TUF worktree adds to main and its content ("" if none).
+func (w *world) newTargets() (string, string) {
+	files, _ := filepath.Glob(filepath.Join(w.tufWT(), "release", "tuf", "*.targets.json"))
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(w.tuf.Dir, filepath.Base(f))); err != nil {
+			b, _ := os.ReadFile(f)
+			return "release/tuf/" + filepath.Base(f), string(b)
+		}
+	}
+	return "", ""
+}
+
+// tool runs symbolon-tuf in this process.
+func (w *world) tool(c Cmd) ([]byte, error) {
+	args := c.Args[2:]
+	if c.Dir != filepath.Join(w.root, "out", "release", tag, "tool") {
+		w.t.Errorf("symbolon-tuf %s outside the checkout of the release commit: %s", args[0], c.Dir)
+	}
+	if !slices.Contains(c.Env, "SSH_AUTH_SOCK=") || c.Terminal != (args[0] != "release") {
+		w.t.Error("symbolon-tuf with the agent or with the wrong terminal", args)
+	}
+	i := slices.Index(args, "-pq")
+	if args[0] != "release" && (i >= 0) != (w.hybrid != nil) || slices.Contains(args, "-sha3") != (w.hybrid != nil && args[0] == "release") {
+		w.t.Error("symbolon-tuf: -pq and -sha3 only under a hybrid root", args)
+	}
+	var out, errb bytes.Buffer
+	env := tufrepo.Env{Stdout: &out, Stderr: &errb, Now: time.Now, Trusted: w.tuf.RootFile(1),
+		Signer: func(string) tufrepo.Signer { return w.tuf.Targets[0] }}
+	switch {
+	case args[0] == "sign-release":
+		assets := args[slices.Index(args, "-assets")+1]
+		sig, err := os.ReadFile(args[slices.Index(args, "-sig")+1])
+		if err != nil {
+			return nil, err
+		}
+		w.write(filepath.Join(assets, tuf.SigsName), string(w.signSigs(sig, w.pqSignOK)))
+		return nil, nil
+	case args[0] == "sign" && w.hybrid != nil:
+		p := args[len(args)-1]
+		b, err := os.ReadFile(p)
+		if err == nil {
+			b, err = tufrepo.Sign(context.Background(), b, tuf.RoleTargets, w.hybridTarget.Signer(w.t), []tuf.Key{w.hybridTarget.Key})
+		}
+		if err != nil {
+			return nil, err
+		}
+		w.write(p, string(b))
+		return nil, nil
+	}
+	if code := tufrepo.Run(context.Background(), args, env); code != 0 {
+		return nil, errors.New(errb.String())
+	}
+	if args[0] == "sign" && w.signTool != nil {
+		w.signTool(args)
+	}
+	return out.Bytes(), nil
+}
+
+// tufCommands are the git and GitHub commands of the pull request with the targets.
+func (w *world) tufCommands(line string, c Cmd) ([]byte, error, bool) { //nolint:revive // the error is an answer
+	file, content := w.newTargets()
+	api := strings.TrimPrefix(line, "gh api ")
+	const push = cred + "push --quiet --force https://github.com/o/r.git "
+	switch {
+	case line == "git worktree add --force --quiet --detach "+w.tufWT()+" refs/remotes/origin/main":
+		w.copyTUF(w.tufWT())
+	case line == "git worktree add --force --quiet --detach "+filepath.Join(w.root, "out", "release", tag, "tool")+" "+sha:
+		w.write(filepath.Join(c.Args[len(c.Args)-2], "go.mod"), "module x\n")
+	case line == "git add -- "+file:
+	case line == "git -c commit.gpgsign=false commit --quiet -m TUF: "+tag:
+		w.commit = "c" + sum([]byte(content))[:39]
+	case line == "git rev-parse HEAD HEAD:"+file+" HEAD^":
+		return []byte(w.commit + "\n" + "b10b\n" + cmpOr(w.parent, sha) + "\n"), nil, true
+	case line == "git diff --no-ext-diff --no-renames --name-status refs/remotes/origin/main "+w.commit:
+		return []byte(cmpOr(w.diff, "A\t"+file) + "\n"), nil, true
+	case line == "git cat-file blob b10b":
+		return []byte(cmpOr(w.blob, content)), nil, true
+	case strings.HasPrefix(line, push) && line == push+w.commit+":refs/heads/tuf-"+tag:
+		w.pushed = w.commit
+		for _, p := range w.pulls {
+			if p.Head.Repo.is(repo) {
+				p.Head.SHA = w.pushed
+				p.files = []map[string]string{{"filename": file, "status": "added", "sha": "b10b"}}
+			}
+		}
+	case line == "gh pr list --repo o/r --head tuf-"+tag+" --state open --json number,author,isCrossRepository":
+		return []byte("[" + w.foreign + "]"), nil, true
+	case api == "repos/o/r/pulls?state=open&per_page=100&head=o:tuf-"+tag:
+		return js(w.pulls), nil, true
+	case line == "gh api --method POST repos/o/r/pulls --input -":
+		var body struct{ Title, Head, Base, Body string }
+		if err := json.Unmarshal(c.Stdin, &body); err != nil || body.Title != "TUF: "+tag || body.Head != "tuf-"+tag ||
+			body.Base != "main" || !strings.Contains(body.Body, "Opened by symbolon-release.") {
+			w.t.Errorf("pull request %s", c.Stdin)
+		}
+		p := w.addPull(12)
+		if w.prChecks != nil {
+			w.checks = w.prChecks
+		}
+		return js(p), nil, true
+	case api == "repos/o/r/rules/branches/main":
+		var checks []map[string]any
+		for _, r := range w.required {
+			checks = append(checks, map[string]any{"context": r, "integration_id": w.appID})
+		}
+		return js([]map[string]any{{"type": "deletion"},
+			{"type": "required_status_checks", "parameters": map[string]any{"required_status_checks": checks}}}), nil, true
+	case api == "repos/o/r/actions/runs?per_page=100&event=pull_request&head_sha="+w.commit+"&actor="+me:
+		rs := w.prRuns
+		if rs == nil {
+			rs = []run{{ID: 90, Workflow: 1, Suite: 500}}
+		}
+		return runsJSON(rs, "tuf-"+tag, w.commit), nil, true
+	case api == "repos/o/r/check-suites/500/check-runs?per_page=100":
+		return js(map[string]any{"check_runs": w.checks}), nil, true
+	case strings.HasPrefix(line, "gh pr merge "):
+		for _, c := range w.checks {
+			if c.Status != "completed" {
+				w.t.Errorf("merged with the check %s %s", c.Name, c.Status)
+			}
+		}
+		for _, r := range w.required {
+			if !slices.ContainsFunc(w.checks, func(c job) bool { return c.Name == r }) {
+				w.t.Errorf("merged without the required check %s", r)
+			}
+		}
+		if w.onMerge != nil {
+			w.onMerge()
+		}
+		for _, p := range w.pulls {
+			if line != fmt.Sprintf("gh pr merge %d --repo o/r --squash --admin --match-head-commit %s", p.Number, w.commit) {
+				continue
+			}
+			if p.Head.SHA != w.commit {
+				return nil, errors.New("head branch was modified"), true
+			}
+			w.mergePull(p)
+			return nil, nil, true
+		}
+		w.t.Errorf("merged %s", line)
+	default:
+		for _, p := range w.pulls {
+			switch api {
+			case fmt.Sprintf("repos/o/r/pulls/%d", p.Number):
+				q := p.pull
+				if w.headLag > 0 {
+					w.headLag--
+					q.Head.SHA = "01d"
+				}
+				if q.Merged && w.mergeLag > 0 {
+					w.mergeLag--
+					q.Merged, q.State, q.Merge = false, "open", ""
+				}
+				return js(q), nil, true
+			case fmt.Sprintf("repos/o/r/pulls/%d/files?per_page=100", p.Number):
+				return js(p.files), nil, true
+			}
+		}
+		return nil, nil, false
+	}
+	return nil, nil, true
+}
+
+// addPull opens our pull request for the pushed commit.
+func (w *world) addPull(n int) *fakePull {
+	file, _ := w.newTargets()
+	p := &fakePull{files: []map[string]string{{"filename": file, "status": "added", "sha": "b10b"}}}
+	p.Number, p.State, p.URL, p.Changed, p.Base.Ref, p.User.Login = n, "open", fmt.Sprintf("https://x/pull/%d", n), 1, "main", me
+	p.Head.SHA, p.Head.Repo = w.pushed, &repoName{repo}
+	w.pulls = append(w.pulls, p)
+	return p
+}
+
+func (w *world) mergePull(p *fakePull) {
+	file, content := w.newTargets()
+	w.write(filepath.Join(w.tuf.Dir, filepath.Base(file)), content)
+	p.Merged, p.State, p.Merge = true, "closed", w.mergeOID
+	if !w.tufLag {
+		w.tufRun = &run{ID: 80, Event: "push", Status: "queued"}
+	}
+}
 
 func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 	line := c.Name + " " + strings.Join(c.Args, " ")
 	w.calls = append(w.calls, line)
+	where := strings.ReplaceAll(line, w.root, "ROOT") + " " // the path of the test has its name in it
 	for k := range w.fail {
-		if strings.Contains(line+" ", k) {
+		if strings.Contains(where, k) {
 			delete(w.fail, k)
 			return nil, errors.New("boom: " + k)
 		}
 	}
 	for k, after := range w.failAfter {
-		if strings.Contains(line, k) && w.called(after) {
+		if strings.Contains(where, k) && w.called(after) {
 			delete(w.failAfter, k)
 			return nil, errors.New("boom: " + k)
 		}
@@ -218,20 +505,50 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 	for k, after := range w.hideAfter {
 		if strings.Contains(line, k) && w.called(after) {
 			if strings.Contains(line, "/runs?") {
-				return runsJSON(nil), nil
+				return runsJSON(nil, "", ""), nil
 			}
 			return []byte("[]"), nil
 		}
 	}
 	src := filepath.Join(w.root, "out", "release", tag, "src")
 	assets := filepath.Join(src, "out", "release-verify", tag, "assets")
-	tufWT := filepath.Join(w.root, "out", "release", tag, "tuf")
 	api := strings.TrimPrefix(line, "gh api ")
+	if b, err, ok := w.tufCommands(line, c); ok {
+		return b, err
+	}
 	switch {
+	case line == "gh api user":
+		return js(account{me, 7}), nil
 	case line == "gh repo view --json nameWithOwner --jq .nameWithOwner":
 		return []byte(repo + "\n"), nil
-	case strings.HasPrefix(line, cred+"fetch --quiet https://github.com/o/r.git +refs/"):
+	case strings.HasPrefix(line, cred+"fetch --quiet --no-tags https://github.com/o/r.git +refs/"):
 		return nil, nil
+	case line == cred+"fetch --quiet --no-tags https://github.com/o/r.git refs/tags/v0.1.1:refs/tags/v0.1.1":
+		w.localTags["v0.1.1"] = w.remoteBase
+		return nil, nil
+	case strings.HasPrefix(line, "git for-each-ref --format=%(objectname) refs/tags/"):
+		return []byte(w.localTags[strings.TrimPrefix(c.Args[2], "refs/tags/")] + "\n"), nil
+	case api == "repos/o/r/git/matching-refs/tags/v0.1.1":
+		refs := []map[string]any{{"ref": "refs/tags/v0.1.10", "object": map[string]string{"sha": "f"}}}
+		if w.remoteBase != "" {
+			refs = append(refs, map[string]any{"ref": "refs/tags/v0.1.1", "object": map[string]string{"sha": w.remoteBase}})
+		}
+		return js(refs), nil
+	case line == "git rev-parse refs/tags/v0.1.1^{commit}":
+		return []byte(baseSHA + "\n"), nil
+	case line == "git merge-base --is-ancestor "+sha+" refs/remotes/origin/main" && !w.notOnMain,
+		line == "git merge-base --is-ancestor "+baseSHA+" "+sha && !w.notSince:
+		return nil, nil
+	case strings.HasPrefix(line, "git merge-base --is-ancestor "):
+		return nil, errors.New("exit status 1")
+	case line == "git config user.email":
+		return []byte("owner@example.org\n"), nil
+	case strings.HasPrefix(line, view+"log "):
+		return []byte(yes(len(w.log) > 0, strings.Join(w.log, "\x00")+"\x00", "")), nil
+	case strings.HasPrefix(line, view+"diff ") && strings.Contains(line, " --name-only -z "):
+		return []byte(strings.Join(w.names, "\x00") + "\x00"), nil
+	case strings.HasPrefix(line, view+"diff ") && strings.Contains(line, " --stat=120 "):
+		return []byte(w.stat), nil
 	case api == "repos/o/r/git/matching-refs/tags/"+tag:
 		if w.tagged {
 			return js([]map[string]string{{"ref": "refs/tags/" + tag}}), nil
@@ -243,27 +560,27 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 			refs = append(refs, map[string]string{"ref": r})
 		}
 		return js(refs), nil
-	case line == "git rev-parse refs/tags/"+tag+"^{commit}", line == "git rev-parse refs/remotes/origin/main":
+	case line == "git rev-parse refs/tags/"+tag+"^{commit}":
+		return []byte(yes(w.tagged || w.localTags[tag] == "", sha, w.localTags[tag]) + "\n"), nil
+	case line == "git rev-parse refs/remotes/origin/main":
 		return []byte(sha + "\n"), nil
-	case line == "git show "+sha+":extension/.nvmrc":
-		return []byte("24.22.2\n"), nil
-	case line == "node --version":
-		return []byte(w.node + "\n"), nil
 	case api == "repos/o/r/releases?per_page=100":
 		rs := []release{{Tag: "v1.0.0"}, {Tag: "v0.1.1"}}
 		if w.rel != nil {
 			rs = append(rs, *w.rel)
 		}
 		return js(rs), nil
-	case line == "git ls-tree --name-only refs/remotes/origin/main release/tuf/":
-		if w.mainTargets == "" {
-			return []byte("release/tuf/1.root.json\n"), nil
+	case line == "git ls-tree -z --name-only refs/remotes/origin/main release/tuf/":
+		files, _ := os.ReadDir(w.tuf.Dir)
+		names := []string{"release/tuf/pq-credentials.json", "release/tuf/x.targets.json"}
+		for _, f := range files {
+			names = append(names, "release/tuf/"+f.Name())
 		}
-		return []byte("release/tuf/1.root.json\nrelease/tuf/1.targets.json\nrelease/tuf/x.targets.json\n"), nil
-	case line == "git show refs/remotes/origin/main:release/tuf/1.targets.json":
-		return []byte(w.mainTargets), nil
-	case api == "repos/o/r/actions/workflows/nightly.yml/runs?per_page=100&head_sha="+sha:
-		return runsJSON(w.nightly), nil
+		return []byte(strings.Join(names, "\x00") + "\x00"), nil
+	case strings.HasPrefix(line, "git show refs/remotes/origin/main:release/tuf/"):
+		return os.ReadFile(filepath.Join(w.tuf.Dir, filepath.Base(line)))
+	case api == "repos/o/r/actions/workflows/nightly.yml/runs?per_page=100&branch=main&head_sha="+sha:
+		return runsJSON(w.nightly, "main", sha), nil
 	case strings.HasPrefix(line, "gh run rerun "):
 		for _, rs := range [][]run{w.ci, w.relRuns} {
 			for i := range rs {
@@ -279,10 +596,10 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 	case line == "gh workflow run ci.yml --ref main --repo o/r":
 		w.ci = append(w.ci, run{ID: 9, Event: "workflow_dispatch", Status: "queued"})
 		return nil, nil
-	case api == "repos/o/r/actions/workflows/ci.yml/runs?per_page=100&head_sha="+sha && w.dispatchLag > 0:
-		return runsJSON(slices.DeleteFunc(slices.Clone(w.ci), func(r run) bool { return r.ID == 9 })), nil
-	case api == "repos/o/r/actions/workflows/ci.yml/runs?per_page=100&head_sha="+sha:
-		return runsJSON(w.ci), nil
+	case api == "repos/o/r/actions/workflows/ci.yml/runs?per_page=100&branch=main&head_sha="+sha && w.dispatchLag > 0:
+		return runsJSON(slices.DeleteFunc(slices.Clone(w.ci), func(r run) bool { return r.ID == 9 }), "main", sha), nil
+	case api == "repos/o/r/actions/workflows/ci.yml/runs?per_page=100&branch=main&head_sha="+sha:
+		return runsJSON(w.ci, "main", sha), nil
 	case strings.HasPrefix(line, "git -c tag.gpgSign=false tag -a "+tag+" -m Symbolon 0.2.0 "+sha):
 		return nil, nil
 	case line == cred+"push --quiet https://github.com/o/r.git refs/tags/"+tag:
@@ -291,14 +608,10 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 			w.relRuns = []run{{ID: 70, Event: "push", Status: "in_progress"}}
 		}
 		return nil, nil
-	case api == "repos/o/r/actions/workflows/release.yml/runs?per_page=100&event=push&branch="+tag:
-		return runsJSON(w.relRuns), nil
-	case line == "git worktree add --quiet --detach "+src+" refs/tags/"+tag:
-		w.write(filepath.Join(src, "go.mod"), "module x\n\ngo 1.27.5\n")
-		w.write(filepath.Join(src, "release", "allowed_signers"), "x")
-		if w.hybrid != nil {
-			w.write(filepath.Join(src, "release", "tuf", "1.root.json"), string(w.hybridRoot))
-		}
+	case api == "repos/o/r/actions/workflows/release.yml/runs?per_page=100&branch="+tag+"&event=push&head_sha="+sha:
+		return runsJSON(w.relRuns, tag, sha), nil
+	case line == "git worktree add --force --quiet --detach "+src+" "+sha:
+		w.writeSrc()
 		return nil, nil
 	case line == "git rev-parse --show-toplevel HEAD":
 		top, _ := filepath.EvalSymlinks(c.Dir)
@@ -316,13 +629,14 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 		}
 		if !w.noSums {
 			w.write(filepath.Join(assets, "SHA256SUMS"), sums)
+			w.write(filepath.Join(assets, "symbolon_linux_amd64"), binary)
 		}
 		if !w.verifyOK {
 			return nil, errors.New("mismatch")
 		}
 		return nil, nil
 	case strings.HasPrefix(line, "gh release download "+tag+" --repo o/r --pattern SHA256SUMS.sig --output "):
-		w.write(c.Args[len(c.Args)-2], w.uploadedSig)
+		w.write(c.Args[len(c.Args)-2], w.sig(w.uploadedSig))
 		return nil, nil
 	case strings.HasPrefix(line, "ssh-keygen -Y verify -f "+filepath.Join(src, "release", "allowed_signers")+
 		" -I release@symbolon.space -n symbolon-release -s "):
@@ -337,32 +651,18 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 		if _, err := os.Stat(c.Args[len(c.Args)-1] + ".sig"); err == nil {
 			return nil, errors.New("the signature exists")
 		}
-		good := "good"
-		if w.hybrid != nil {
-			good = string(w.hybrid.SSH.Armored(tuf.NamespaceRelease, []byte(sums)))
-		}
-		w.write(c.Args[len(c.Args)-1]+".sig", yes(w.signOK, good, "bad"))
+		w.write(c.Args[len(c.Args)-1]+".sig", yes(w.signOK, w.good(), "bad"))
 		return nil, nil
-	case line == "go run ./cmd/symbolon-tuf sign-release -dir release/tuf -assets "+assets+" -sig "+
-		filepath.Join(assets, "SHA256SUMS.sig")+" -pq",
-		line == "go run ./cmd/symbolon-tuf sign-release -dir release/tuf -assets "+assets+" -sig "+
-			filepath.Join(filepath.Dir(assets), "uploaded.sig")+" -pq":
-		if !c.Terminal || !slices.Contains(c.Env, "SSH_AUTH_SOCK=") || c.Dir != src {
-			w.t.Error("sign-release without the terminal, with the agent or outside the tag")
-		}
-		sig, err := os.ReadFile(c.Args[len(c.Args)-2])
-		if err != nil {
-			return nil, err
-		}
-		w.write(filepath.Join(assets, tuf.SigsName), string(w.signSigs(sig, w.pqSignOK)))
-		return nil, nil
+	case strings.HasPrefix(line, "go run ./cmd/symbolon-tuf "):
+		return w.tool(c)
 	case line == "gh release upload "+tag+" "+filepath.Join(assets, tuf.SigsName)+" --repo o/r":
 		w.rel.Assets = append(w.rel.Assets, struct {
 			Name string `json:"name"`
 		}{tuf.SigsName})
-		return nil, nil
-	case line == "gh release download "+tag+" --repo o/r --pattern "+tuf.SigsName+" --output "+
-		filepath.Join(filepath.Dir(assets), "uploaded.sigs")+" --clobber":
+		b, err := os.ReadFile(filepath.Join(assets, tuf.SigsName))
+		w.uploadedSigs = string(b)
+		return nil, err
+	case strings.HasPrefix(line, "gh release download "+tag+" --repo o/r --pattern "+tuf.SigsName+" --output "):
 		w.write(c.Args[len(c.Args)-2], w.uploadedSigs)
 		return nil, nil
 	case line == "gh release upload "+tag+" "+filepath.Join(assets, "SHA256SUMS.sig")+" --repo o/r":
@@ -402,88 +702,18 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 		}
 		w.rel.Draft = false
 		return nil, nil
-	case line == "gh pr list --repo o/r --head tuf-"+tag+" --state open --json number":
-		var prs []map[string]int
-		for _, n := range w.prs {
-			prs = append(prs, map[string]int{"number": n})
-		}
-		return js(prs), nil
-	case line == "git worktree add --quiet -B tuf-"+tag+" "+tufWT+" refs/remotes/origin/main":
-		w.write(filepath.Join(tufWT, "release", "tuf", "1.targets.json"), targetsJSON(true, "v0.1.1/a"))
-		if w.hybrid != nil {
-			w.write(filepath.Join(tufWT, "release", "tuf", "1.root.json"), string(w.hybridRoot))
-		}
-		return nil, nil
-	case strings.HasPrefix(line, "go run ./cmd/symbolon-tuf release -dir release/tuf -tag "+tag+" -assets "+assets):
-		if slices.Contains(c.Args, "-sha3") != (w.hybrid != nil) {
-			w.t.Error("symbolon-tuf release: -sha3 only under a hybrid root", c.Args)
-		}
-		w.write(filepath.Join(tufWT, "release", "tuf", "2.targets.json"), targetsJSON(false, tag+"/a"))
-		return []byte("release/tuf/2.targets.json written with 1 targets of " + tag + "; sign it\n"), nil
-	case strings.HasPrefix(line, "go run ./cmd/symbolon-tuf sign -dir release/tuf -key "):
-		if !c.Terminal || !slices.Contains(c.Env, "SSH_AUTH_SOCK=") {
-			w.t.Error("symbolon-tuf sign without the terminal or with the agent")
-		}
-		if slices.Contains(c.Args, "-pq") != (w.hybrid != nil) {
-			w.t.Error("symbolon-tuf sign: -pq only under a hybrid root", c.Args)
-		}
-		w.write(filepath.Join(c.Dir, c.Args[len(c.Args)-1]), targetsJSON(true, tag+"/a"))
-		return nil, nil
-	case line == "git status --porcelain":
-		return []byte("?? release/tuf/2.targets.json\n"), nil
-	case line == "git add release/tuf/2.targets.json",
-		line == "git -c commit.gpgsign=false commit --quiet -m TUF: "+tag,
-		line == cred+"push --quiet --force https://github.com/o/r.git HEAD:refs/heads/tuf-"+tag:
-		return nil, nil
-	case strings.HasPrefix(line, "gh pr create --repo o/r --base main --head tuf-"+tag+" --title TUF: "+tag):
-		if w.prChecks != nil {
-			w.checks = w.prChecks
-		}
-		return []byte(w.prURL + "\n"), nil
-	case api == "repos/o/r/rules/branches/main":
-		var checks []map[string]string
-		for _, r := range w.required {
-			checks = append(checks, map[string]string{"context": r})
-		}
-		return js([]map[string]any{{"type": "deletion"},
-			{"type": "required_status_checks", "parameters": map[string]any{"required_status_checks": checks}}}), nil
-	case line == "gh pr view 12 --repo o/r --json headRefOid":
-		return []byte(`{"headRefOid":"3333"}`), nil
-	case api == "repos/o/r/commits/3333/check-runs?per_page=100":
-		return js(map[string]any{"check_runs": w.checks}), nil
-	case line == "gh pr merge 12 --repo o/r --squash --admin":
-		for _, c := range w.checks {
-			if c.Status != "completed" {
-				w.t.Errorf("merged with the check %s %s", c.Name, c.Status)
-			}
-		}
-		for _, r := range w.required {
-			if !slices.ContainsFunc(w.checks, func(c job) bool { return c.Name == r }) {
-				w.t.Errorf("merged without the required check %s", r)
-			}
-		}
-		return nil, nil
-	case line == "gh pr view 12 --repo o/r --json mergeCommit":
-		if !w.tufLag {
-			w.tufRun = &run{ID: 80, Event: "push", Status: "queued"}
-		}
-		return js(map[string]any{"mergeCommit": map[string]string{"oid": w.mergeOID}}), nil
 	case line == "gh api --method DELETE repos/o/r/git/refs/heads/tuf-"+tag:
 		return nil, nil
-	case api == "repos/o/r/actions/workflows/tuf.yml/runs?per_page=100&head_sha="+w.mergeOID:
+	case api == "repos/o/r/actions/workflows/tuf.yml/runs?per_page=100&branch=main&head_sha="+w.mergeOID:
 		if w.tufRun == nil {
-			return runsJSON(nil), nil
+			return runsJSON(nil, "", ""), nil
 		}
-		return runsJSON([]run{*w.tufRun}), nil
+		return runsJSON([]run{*w.tufRun}, "main", w.mergeOID), nil
 	case strings.HasPrefix(line, "git worktree remove --force "):
 		if _, err := os.Stat(c.Args[len(c.Args)-1]); err != nil {
 			return nil, err
 		}
 		return nil, os.RemoveAll(c.Args[len(c.Args)-1])
-	case line == "git branch --list tuf-"+tag:
-		return []byte("  tuf-" + tag + "\n"), nil
-	case line == "git branch --quiet -D tuf-"+tag:
-		return nil, nil
 	}
 	w.t.Fatalf("unexpected command: %s", line)
 	return nil, nil
@@ -495,7 +725,9 @@ func (w *world) config() (Config, *bytes.Buffer) {
 	w.write(key, "handle")
 	return Config{Tag: tag, Root: w.root, ReleaseKey: key, TargetsKey: key, Runner: w, Out: &out,
 		Poll: time.Second, Wait: 20 * time.Second,
+		Trusted:  w.tuf.RootFile(1),
 		Confirm:  func(string) bool { return w.confirm },
+		Ask:      func(q string) (string, error) { w.asked = append(w.asked, q); return w.answer + "\n", w.askErr },
 		Sleep:    func(context.Context, time.Duration) error { w.tick(); return nil },
 		LookPath: func(p string) (string, error) { return "/usr/bin/" + p, nil },
 		Published: func(context.Context) (tuf.Version, error) {
@@ -521,7 +753,7 @@ func TestFullRelease(t *testing.T) {
 	}
 	for _, want := range []string{"gh workflow run ci.yml", "tag -a " + tag, "scripts/release-verify.sh",
 		"ssh-keygen -Y sign", "gh release upload", "--method POST", "symbolon-tuf release", "symbolon-tuf sign",
-		"gh pr merge 12", "--method DELETE", "git branch --quiet -D"} {
+		"gh pr merge 12", "--method DELETE"} {
 		if !w.called(want) {
 			t.Errorf("not called: %s", want)
 		}
@@ -531,6 +763,16 @@ func TestFullRelease(t *testing.T) {
 	}
 	want := strings.ReplaceAll(`== preflight
    v0.2.0 at 111111111111 (tag new, release not published, update metadata missing)
+== changes since the last signed release
+   changes since v0.1.1 (0000000000000000000000000000000000000a11), the last release signed offline:
+
+     111111111111 Me <Owner@example.org>: a feature
+
+    docs/a.md | 2 +-
+    1 file changed
+
+   1 commits, 0 of them not by you (marked !; the author of a commit is only a claim)
+   read the changes: git diff 0000000000000000000000000000000000000a11 1111111111111111111111111111111111111111
 == ci of the commit
    started a full ci run
    waiting for ci (push success, full run missing)
@@ -566,7 +808,8 @@ release v0.2.0 is published and in the update metadata
 // TestResume: everything done before, a second run changes nothing and checks the client.
 func TestResume(t *testing.T) {
 	w := newWorld(t)
-	w.tagged, w.rel, w.mainTargets = true, &release{Tag: tag}, targetsJSON(true, tag+"/a")
+	w.tagged, w.rel = true, &release{Tag: tag}
+	w.onMain()
 	cfg, out := w.config()
 	cfg.Sleep, cfg.Podman, cfg.Poll, cfg.Wait = nil, "", 0, 0 // the defaults; nothing waits
 	if err := Run(context.Background(), cfg); err != nil {
@@ -598,18 +841,19 @@ func TestResumeDraft(t *testing.T) {
 	}{"SHA256SUMS.sig"})
 	w.uploadedSig = "good"
 	w.relRuns = []run{{ID: 70, Event: "push", Status: "waiting"}}
-	w.prs = []int{12}
+	w.addPull(12) // of the earlier run, with another commit
 	src := filepath.Join(w.root, "out", "release", tag, "src")
-	w.write(filepath.Join(src, "go.mod"), "go 1.27.5\n")
+	w.writeSrc()
 	dir := filepath.Join(src, "out", "release-verify", tag)
 	w.write(filepath.Join(dir, "assets", "SHA256SUMS"), sums)
+	w.write(filepath.Join(dir, "assets", "symbolon_linux_amd64"), binary)
 	w.write(filepath.Join(dir, "verified"), sum([]byte(sums)))
 	cfg, out := w.config()
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	for _, not := range []string{"scripts/release-verify.sh " + tag, "ssh-keygen -Y sign", "gh release upload",
-		"gh pr create"} {
+		"POST repos/o/r/pulls"} {
 		if w.called(not) {
 			t.Errorf("called: %s", not)
 		}
@@ -637,15 +881,13 @@ func testResumeLocalSig(t *testing.T, marker, sig string) {
 	w.tagged, w.draftAfter, w.relRuns = true, 0, []run{{ID: 70, Event: "push", Status: "waiting"}}
 	w.rel = &release{Tag: tag, Draft: true}
 	assets := filepath.Join(w.root, "out", "release", tag, "src", "out", "release-verify", tag, "assets")
-	w.write(filepath.Join(assets, "SHA256SUMS.sig"), sig)
-	w.mainTargets = targetsJSON(true, tag+"/a")
+	w.write(filepath.Join(assets, "SHA256SUMS.sig"), w.sig(sig))
+	w.onMain()
 	w.write(filepath.Join(filepath.Dir(assets), "verified"), marker) // "0" sorts before every sum, "z" after
 	cfg, out := w.config()
 	cfg.Out = out
 	// The worktree exists from the earlier run.
-	src := filepath.Join(w.root, "out", "release", tag, "src")
-	w.write(filepath.Join(src, "go.mod"), "go 1.27.5\n")
-	w.write(filepath.Join(src, "release", "allowed_signers"), "x")
+	w.writeSrc()
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -682,7 +924,7 @@ func TestRerun(t *testing.T) {
 	if n := strings.Count(strings.Join(w.calls, "\n"), "gh run rerun"); n != 2 {
 		t.Errorf("%d reruns", n)
 	}
-	if n := strings.Count(strings.Join(w.calls, "\n"), "--method POST"); n != 2 {
+	if n := strings.Count(strings.Join(w.calls, "\n"), "pending_deployments --input"); n != 2 {
 		t.Errorf("%d approvals", n)
 	}
 	if !strings.Contains(out.String(), "rerunning the failed jobs of ci (push)") {
@@ -695,7 +937,7 @@ func TestReleaseRunRerun(t *testing.T) {
 	w := newWorld(t)
 	w.tagged, w.draftAfter = true, 0
 	w.relRuns = []run{{ID: 70, Event: "push", Status: "completed", Conclusion: "failure"}}
-	w.mainTargets = targetsJSON(true, tag+"/a")
+	w.onMain()
 	cfg, out := w.config()
 	cfg.Sleep = func(context.Context, time.Duration) error {
 		if w.rel == nil && w.relRuns[0].Status == "in_progress" {
@@ -724,7 +966,6 @@ func TestErrors(t *testing.T) {
 		"tool":            {func(_ *world, c *Config) { c.LookPath = func(string) (string, error) { return "", os.ErrNotExist } }, ErrUsage, "git is not installed"},
 		"key":             {func(_ *world, c *Config) { c.TargetsKey = "/nonexistent" }, ErrUsage, "key handle"},
 		"old tag":         {func(w *world, _ *Config) { w.otherTags = append(w.otherTags, "refs/tags/v0.2.0") }, ErrUsage, "not newer"},
-		"node":            {func(w *world, _ *Config) { w.node = "v26.0.0" }, ErrUsage, "nvm install 24.22.2"},
 		"ci declined":     {func(w *world, _ *Config) { w.ci[1].Conclusion = "failure"; w.confirm = false }, ErrFailed, "ci (push)"},
 		"full run failed": {func(w *world, _ *Config) { w.dispatchOK = false; w.confirm = false }, ErrFailed, "ci (full run)"},
 		"ci timeout":      {func(w *world, _ *Config) { w.ci = nil }, ErrTimeout, "ci of"},
@@ -735,13 +976,12 @@ func TestErrors(t *testing.T) {
 		}, ErrState, "without a release"},
 		"not reproducible": {func(w *world, _ *Config) { w.verifyOK = false }, ErrFailed, "do not sign"},
 		"bad new sig":      {func(w *world, _ *Config) { w.signOK = false }, ErrFailed, "does not verify"},
-		"node older":       {func(w *world, _ *Config) { w.node = "v10.0.0" }, ErrUsage, "node v10.0.0"},
 		"push timed out": {func(w *world, _ *Config) {
 			w.ci[1].Conclusion, w.confirm = "timed_out", false
 		}, ErrFailed, "ci (push)"},
 		"required check missing": {func(w *world, _ *Config) {
 			w.required = []string{"m"}
-			w.checks = []job{{"go", "completed", "success"}, {"z", "completed", "success"}}
+			w.checks = []job{chk("go", "completed", "success"), chk("z", "completed", "success")}
 		}, ErrTimeout, "checks of pull request"},
 		"no checks": {func(w *world, _ *Config) { w.required, w.checks = nil, nil }, ErrTimeout,
 			"checks of pull request"},
@@ -753,10 +993,9 @@ func TestErrors(t *testing.T) {
 			}{{"SHA256SUMS.sig"}}}
 		}, ErrState, "delete-asset"},
 		"check failed": {func(w *world, _ *Config) {
-			w.checks = append(w.checks, job{"lint2", "completed", "failure"})
+			w.checks = append(w.checks, chk("lint2", "completed", "failure"))
 		}, ErrFailed, "check lint2"},
-		"no merge commit": {func(w *world, _ *Config) { w.mergeOID = "" }, ErrState, "no merge commit"},
-		"bad pr url":      {func(w *world, _ *Config) { w.prURL = "https://x/pull/abc" }, ErrState, "gh pr create"},
+		"no merge commit": {func(w *world, _ *Config) { w.mergeOID = "" }, ErrState, "after the merge"},
 		"tuf failed": {func(w *world, c *Config) {
 			c.Sleep = func(context.Context, time.Duration) error {
 				w.tick()
@@ -770,7 +1009,8 @@ func TestErrors(t *testing.T) {
 		"sleep": {func(_ *world, c *Config) {
 			c.Sleep = func(context.Context, time.Duration) error { return context.Canceled }
 		}, context.Canceled, "ci of"},
-		"bad targets": {func(w *world, _ *Config) { w.mainTargets = "{" }, ErrState, "targets metadata"},
+		"bad targets": {func(w *world, _ *Config) { w.write(filepath.Join(w.tuf.Dir, "4.targets.json"), "{") }, ErrState,
+			"release/tuf on main"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -791,14 +1031,18 @@ func TestErrors(t *testing.T) {
 
 // TestCommandErrors: every external command's failure ends the run with that failure.
 func TestCommandErrors(t *testing.T) {
-	for _, k := range []string{"gh repo view", "fetch --quiet https://github.com/o/r.git +refs/heads",
-		"matching-refs/tags/" + tag, "matching-refs/tags/v ", "rev-parse refs/remotes", ".nvmrc", "node --version",
-		"releases?per_page", "ls-tree", "git show refs/remotes", "ci.yml/runs", "nightly.yml/runs", "gh workflow run",
-		"tag -a", "o/r.git refs/tags/" + tag + " ", "release.yml/runs", "worktree add --quiet --detach",
-		"--pattern SHA256SUMS --output -", "gh release upload", "pending_deployments", "--method POST",
-		"gh pr list", "worktree add --quiet -B", "symbolon-tuf release", "symbolon-tuf sign", "git status --porcelain",
-		"git add", "commit --quiet", "HEAD:refs/heads", "gh pr create", "rules/branches", "--json headRefOid",
-		"check-runs", "gh pr merge", "--json mergeCommit", "tuf.yml/runs", "worktree remove", "branch --list", "branch --quiet -D",
+	for _, k := range []string{"gh repo view", "gh api user", "+refs/heads", "matching-refs/tags/" + tag,
+		"matching-refs/tags/v ", "rev-parse refs/remotes", "releases?per_page", "ls-tree", "git show refs/remotes",
+		"matching-refs/tags/v0.1.1", "for-each-ref --format=%(objectname) refs/tags/v0.1.1",
+		"rev-parse refs/tags/v0.1.1", "config user.email", view + "log", " --name-only -z " + baseSHA, "--stat",
+		"for-each-ref --format=%(objectname) refs/tags/" + tag,
+		"ci.yml/runs", "nightly.yml/runs", "gh workflow run", "tag -a", "o/r.git refs/tags/" + tag + " ",
+		"release.yml/runs", "/src " + sha, "--pattern SHA256SUMS --output -", "gh release upload",
+		"pending_deployments", "actions/runs/70/pending_deployments --input", "/tuf refs/remotes", "/tool " + sha,
+		"--pattern SHA256SUMS.sig --output", "symbolon-tuf release", "symbolon-tuf sign", "git add", "commit --quiet",
+		"rev-parse HEAD", "--name-status", "cat-file", ":refs/heads/tuf", "state=open&per_page", "POST repos/o/r/pulls",
+		"rules/branches", "repos/o/r/pulls/12 ", "pulls/12/files", "actions/runs?", "check-suites/500", "gh pr merge",
+		"tuf.yml/runs", "worktree remove",
 		"ssh-keygen -Y sign"} {
 		t.Run(k, func(t *testing.T) {
 			w := newWorld(t)
@@ -814,14 +1058,13 @@ func TestCommandErrors(t *testing.T) {
 // TestTaggedCommandErrors covers the commands of an existing tag and of a rerun.
 func TestTaggedCommandErrors(t *testing.T) {
 	for _, k := range []string{"+refs/tags/" + tag, "rev-parse refs/tags", "gh run rerun",
-		"--pattern SHA256SUMS.sig", "rev-parse --show-toplevel", "status --porcelain --untracked-files=no"} {
+		"--pattern SHA256SUMS.sig", "rev-parse --show-toplevel", "status --porcelain --untracked-files=no",
+		"rev-parse --show-toplevel HEAD"} {
 		t.Run(k, func(t *testing.T) {
 			w := newWorld(t)
 			w.tagged, w.draftAfter = true, 0
 			w.relRuns = []run{{ID: 70, Event: "push", Status: "completed", Conclusion: "failure"}}
-			w.uploadedSig = "good"
-			src := filepath.Join(w.root, "out", "release", tag, "src")
-			w.write(filepath.Join(src, "go.mod"), "go 1.27.5\n")
+			w.writeSrc()
 			cfg, _ := w.config()
 			cfg.Sleep = func(context.Context, time.Duration) error {
 				if w.rel == nil {
@@ -916,12 +1159,12 @@ func TestDraftChanged(t *testing.T) {
 // TestCheckWait: pending checks and a missing required check are waited for; a lagging site too.
 func TestCheckWait(t *testing.T) {
 	w := newWorld(t)
-	w.prChecks = []job{{"go", "in_progress", ""}}
+	w.prChecks = []job{chk("go", "in_progress", "")}
 	w.pubErr = errors.New("site lags")
 	cfg, out := w.config()
 	cfg.Sleep = func(context.Context, time.Duration) error {
-		if w.called("gh pr create") && len(w.checks) == 1 && w.checks[0].Status == "completed" {
-			w.checks = append(w.checks, job{"lint", "completed", "neutral"})
+		if w.called("POST repos/o/r/pulls") && len(w.checks) == 1 && w.checks[0].Status == "completed" {
+			w.checks = append(w.checks, chk("lint", "completed", "neutral"))
 		}
 		w.tick()
 		return nil
@@ -934,50 +1177,40 @@ func TestCheckWait(t *testing.T) {
 	}
 }
 
-// TestDeleteBranchFails: a branch that cannot be deleted is reported, not fatal; no branch to delete locally.
+// TestDeleteBranchFails: a branch that cannot be deleted is reported, not fatal.
 func TestDeleteBranchFails(t *testing.T) {
 	w := newWorld(t)
 	w.fail["--method DELETE"] = true
 	cfg, out := w.config()
-	cfg.Runner = runnerFunc(func(ctx context.Context, c Cmd) ([]byte, error) {
-		if strings.Join(c.Args, " ") == "branch --list tuf-"+tag {
-			return nil, nil
-		}
-		return w.Run(ctx, c)
-	})
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out.String(), "could not delete the branch") || w.called("branch --quiet -D") {
+	if !strings.Contains(out.String(), "could not delete the branch") {
 		t.Error(out)
 	}
 }
 
-// TestNoTargetsYet: main has no targets metadata, the TUF worktree exists from an earlier run with a signed file.
+// TestNoTargetsYet: main has no targets metadata: the review covers the whole history, the release makes version 1.
 func TestNoTargetsYet(t *testing.T) {
 	w := newWorld(t)
-	w.mainTargets = ""
-	tufWT := filepath.Join(w.root, "out", "release", tag, "tuf")
-	w.write(filepath.Join(tufWT, "release", "tuf", "2.targets.json"), targetsJSON(true, tag+"/a"))
+	w.noTargets()
 	cfg, out := w.config()
-	cfg.Runner = runnerFunc(func(ctx context.Context, c Cmd) ([]byte, error) {
-		if strings.Join(c.Args, " ") == "status --porcelain" {
-			return nil, nil
-		}
-		return w.Run(ctx, c)
-	})
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if w.called("symbolon-tuf") || w.called("commit --quiet") {
-		t.Error(w.calls)
+	if !strings.Contains(out.String(), "changes since the beginning (no release in the signed update metadata):") ||
+		!w.called("log -z --no-color --no-mailmap --no-notes --format=%H%x00%an%x00%ae%x00%s "+sha+" --") {
+		t.Error(out)
+	}
+	if _, err := os.Stat(filepath.Join(w.tuf.Dir, "1.targets.json")); err != nil {
+		t.Error(err)
 	}
 }
 
 // TestBadJSON: an answer that is not JSON is an error.
 func TestBadJSON(t *testing.T) {
-	for k, msg := range map[string]string{"matching-refs/tags/" + tag: "gh api repos/", "gh pr list": "gh pr list:",
-		"--json headRefOid": "gh pr view:", "--json mergeCommit": "gh pr view:"} {
+	for k, msg := range map[string]string{"matching-refs/tags/" + tag: "gh api repos/", "gh api user": "gh api user:",
+		"POST repos/o/r/pulls": "gh api repos/o/r/pulls:", "pulls/12/files": "gh api repos/"} {
 		t.Run(k, func(t *testing.T) {
 			w := newWorld(t)
 			cfg, _ := w.config()
@@ -995,26 +1228,6 @@ func TestBadJSON(t *testing.T) {
 	}
 }
 
-func TestBadTUFTargets(t *testing.T) {
-	w := newWorld(t)
-	w.mainTargets = ""
-	tufWT := filepath.Join(w.root, "out", "release", tag, "tuf")
-	w.write(filepath.Join(tufWT, "release", "tuf", "1.targets.json"), "{")
-	cfg, _ := w.config()
-	if err := Run(context.Background(), cfg); !errors.Is(err, ErrState) {
-		t.Fatal(err)
-	}
-	w = newWorld(t)
-	w.mainTargets = ""
-	if err := os.MkdirAll(filepath.Join(w.root, "out", "release", tag, "tuf"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	cfg, _ = w.config()
-	if err := Run(context.Background(), cfg); err == nil {
-		t.Fatal("no error without release/tuf")
-	}
-}
-
 func TestSleep(t *testing.T) {
 	if err := sleep(context.Background(), time.Millisecond); err != nil {
 		t.Fatal(err)
@@ -1023,21 +1236,6 @@ func TestSleep(t *testing.T) {
 	cancel()
 	if err := sleep(ctx, time.Hour); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
-	}
-}
-
-func TestNewestTargets(t *testing.T) {
-	file, n := newestTargets([]string{"a/1.targets.json", "a/10.targets.json", "a/9.targets.json", "a/2.root.json",
-		"a/x.targets.json"})
-	if file != "a/10.targets.json" || n != 10 {
-		t.Fatal(file, n)
-	}
-	if file, n := newestTargets(nil); file != "" || n != 0 {
-		t.Fatal(file, n)
-	}
-	if file, n := newestTargets([]string{"7", "0.targets.json", "a/3.targets.json", "b/3.targets.json"}); file !=
-		"a/3.targets.json" || n != 3 {
-		t.Fatal(file, n)
 	}
 }
 
@@ -1050,8 +1248,8 @@ func TestLags(t *testing.T) {
 	w.required = nil
 	cfg, out := w.config()
 	cfg.Sleep = func(context.Context, time.Duration) error {
-		if w.called("gh pr create") && len(w.checks) == 0 {
-			w.checks = []job{{"go", "completed", "success"}}
+		if w.called("POST repos/o/r/pulls") && len(w.checks) == 0 {
+			w.checks = []job{chk("go", "completed", "success")}
 		}
 		w.tick()
 		return nil
@@ -1062,7 +1260,7 @@ func TestLags(t *testing.T) {
 	if n := strings.Count(strings.Join(w.calls, "\n"), "gh workflow run"); n != 1 {
 		t.Errorf("%d full runs started", n)
 	}
-	if n := strings.Count(strings.Join(w.calls, "\n"), "--method POST"); n != 1 {
+	if n := strings.Count(strings.Join(w.calls, "\n"), "pending_deployments --input"); n != 1 {
 		t.Errorf("%d approvals", n)
 	}
 }
@@ -1094,7 +1292,7 @@ func TestMidRunFailures(t *testing.T) {
 		"sums in sign":            {fail: map[string]string{"--pattern SHA256SUMS --output -": "ssh-keygen -Y sign"}},
 		"runs in publish":         {fail: map[string]string{"release.yml/runs": "gh release upload"}},
 		"pending in publish":      {fail: map[string]string{"pending_deployments": "gh release upload"}},
-		"check runs":              {fail: map[string]string{"check-runs": "gh pr create"}},
+		"check runs":              {fail: map[string]string{"check-suites": "POST repos/o/r/pulls"}},
 		"release gone in sign": {hide: map[string]string{"releases?per_page": "scripts/release-verify.sh " + tag},
 			want: ErrState},
 		"release gone in publish": {hide: map[string]string{"releases?per_page": "gh release upload"},
@@ -1115,10 +1313,6 @@ func TestMidRunFailures(t *testing.T) {
 			dir := filepath.Join(w.root, "out", "release", tag, "src", "out", "release-verify", tag)
 			w.write(filepath.Join(dir, "verified"), sum([]byte(sums)))
 		}, want: os.ErrNotExist},
-		"no targets in the worktree": {set: func(w *world) {
-			w.mainTargets = ""
-			w.write(filepath.Join(w.root, "out", "release", tag, "tuf", "release", "tuf", "1.root.json"), "{}")
-		}, prefix: "update metadata (TUF targets): read "},
 		"publish declined": {set: func(w *world) { w.publishFail, w.confirm = true, false }, want: ErrFailed,
 			prefix: "publish: "},
 	}
@@ -1238,24 +1432,10 @@ func TestPushRunning(t *testing.T) {
 	}
 }
 
-// TestUnsignedTargets: the targets with the release exist unsigned in the TUF worktree (the touch was missed).
-func TestUnsignedTargets(t *testing.T) {
-	w := newWorld(t)
-	w.write(filepath.Join(w.root, "out", "release", tag, "tuf", "release", "tuf", "2.targets.json"),
-		targetsJSON(false, tag+"/a"))
-	cfg, out := w.config()
-	if err := Run(context.Background(), cfg); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	if w.called("symbolon-tuf release") || !w.called("symbolon-tuf sign") {
-		t.Error(w.calls)
-	}
-}
-
 // TestExtraCheck: a check that is not required is waited for too.
 func TestExtraCheck(t *testing.T) {
 	w := newWorld(t)
-	w.prChecks = []job{{"go", "completed", "success"}, {"lint", "completed", "success"}, {"extra", "queued", ""}}
+	w.prChecks = []job{chk("go", "completed", "success"), chk("lint", "completed", "success"), chk("extra", "queued", "")}
 	cfg, out := w.config()
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -1271,8 +1451,8 @@ func TestChecksLater(t *testing.T) {
 	w.prChecks = []job{}
 	cfg, out := w.config()
 	cfg.Sleep = func(context.Context, time.Duration) error {
-		if w.called("gh pr create") && len(w.checks) == 0 {
-			w.checks = []job{{"go", "completed", "success"}, {"lint", "completed", "success"}}
+		if w.called("POST repos/o/r/pulls") && len(w.checks) == 0 {
+			w.checks = []job{chk("go", "completed", "success"), chk("lint", "completed", "success")}
 		}
 		w.tick()
 		return nil
@@ -1326,8 +1506,8 @@ func TestHybridDraft(t *testing.T) {
 			w.pqSignOK = tc.pqSignOK
 			w.tagged, w.draftAfter, w.relRuns = true, 0, []run{{ID: 70, Event: "push", Status: "waiting"}}
 			w.rel = &release{Tag: tag, Draft: true}
-			w.mainTargets = targetsJSON(true, tag+"/a")
-			good := w.hybrid.SSH.Armored(tuf.NamespaceRelease, []byte(sums))
+			w.onMain()
+			good := []byte(w.good())
 			if tc.draftSig {
 				w.rel.Assets = append(w.rel.Assets, struct {
 					Name string `json:"name"`
@@ -1342,10 +1522,7 @@ func TestHybridDraft(t *testing.T) {
 			}
 			assets := filepath.Join(w.root, "out", "release", tag, "src", "out", "release-verify", tag, "assets")
 			if tc.localSigs { // the worktree of the tag from an earlier run
-				src := filepath.Join(w.root, "out", "release", tag, "src")
-				w.write(filepath.Join(src, "go.mod"), "go 1.27.5\n")
-				w.write(filepath.Join(src, "release", "allowed_signers"), "x")
-				w.write(filepath.Join(src, "release", "tuf", "1.root.json"), string(w.hybridRoot))
+				w.writeSrc()
 				w.write(filepath.Join(assets, tuf.SigsName), string(w.signSigs(good, tc.sigsOK)))
 			}
 			if tc.fail {
@@ -1364,36 +1541,5 @@ func TestHybridDraft(t *testing.T) {
 				t.Error(w.calls)
 			}
 		})
-	}
-}
-
-func TestHybridRootFile(t *testing.T) {
-	tuftest.SkipRealSLHUnderRace(t)
-	dir := t.TempDir()
-	if hybridRoot(dir) != nil || hybridRoot(filepath.Join(dir, "none")) != nil {
-		t.Fatal("no root")
-	}
-	hybrid := tuftest.HybridRoot(t, time.Now(), tuftest.NewHybridKey())
-	classical := tuftest.New(t, time.Now()).RootFile(1)
-	for name, b := range map[string][]byte{"1.root.json": classical, "x.root.json": hybrid, "2.root.jsonx": hybrid,
-		"-3.root.json": hybrid} {
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if hybridRoot(dir) != nil {
-		t.Fatal("the newest root is classical")
-	}
-	if err := os.WriteFile(filepath.Join(dir, "2.root.json"), hybrid, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(hybridRoot(dir), hybrid) {
-		t.Fatal("the newest root is hybrid")
-	}
-	if err := os.WriteFile(filepath.Join(dir, "3.root.json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if hybridRoot(dir) != nil {
-		t.Fatal("a malformed root")
 	}
 }

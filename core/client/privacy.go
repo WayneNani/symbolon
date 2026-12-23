@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"connectrpc.com/connect"
+
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -22,6 +24,45 @@ const labelDeletion = "account-delete"
 // ErrBlocked: the account cannot be deleted now: it is the only admin of a vault with other members or the only
 // owner of an org with other admitted members (AD-4). Hand them over first.
 const ErrBlocked Error = "client: the account is the only admin or owner of a shared vault or org"
+
+// ErrDeletionWait: this device or passkey was registered less than 7 days ago and may not delete the account yet
+// (AD-1). The error is a *DeletionWaitError with the time the server names.
+const ErrDeletionWait Error = "client: this device was added less than 7 days ago and cannot delete the account yet"
+
+// DeletionWaitError is ErrDeletionWait with the time from which the server accepts the deletion, for display only.
+type DeletionWaitError struct {
+	From time.Time
+	err  error
+}
+
+// Error implements the error interface.
+func (e *DeletionWaitError) Error() string {
+	return fmt.Sprintf("%s: possible from %s", ErrDeletionWait, e.From.Format(time.RFC3339))
+}
+
+// Is makes a DeletionWaitError match ErrDeletionWait.
+func (e *DeletionWaitError) Is(target error) bool { return target == ErrDeletionWait }
+
+// Unwrap returns the refusal (sync.ErrForbidden and the Connect error).
+func (e *DeletionWaitError) Unwrap() error { return e.err }
+
+// deletionRefusal names the refusal of an authority that is too young; every other error is returned unchanged.
+func deletionRefusal(err error) error {
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		return err
+	}
+	for _, d := range ce.Details() {
+		v, derr := d.Value()
+		if derr != nil {
+			continue
+		}
+		if w, ok := v.(*symbolonv1.DeletionNotYet); ok {
+			return &DeletionWaitError{From: w.GetAllowedFrom().AsTime(), err: err}
+		}
+	}
+	return err
+}
 
 // DeletionBlocker is a vault or org that keeps the account from being deleted.
 type DeletionBlocker struct {
@@ -43,7 +84,8 @@ type deletionMsg struct {
 // DeleteAccount deletes the session's account irreversibly (AD-1…AD-3): it asks for a challenge for the session's
 // authority, signs the deletion request over handle with the session's signer and sends it. handle must be the
 // account's handle as the user typed it. While blockers exist it returns them with ErrBlocked and deletes nothing;
-// blockers that appear after the challenge are ErrBlocked without a list.
+// blockers that appear after the challenge are ErrBlocked without a list. A session of an authority registered less
+// than 7 days ago gets ErrDeletionWait.
 func (s *Session) DeleteAccount(ctx context.Context, handle string) ([]DeletionBlocker, error) {
 	s.mu.Lock()
 	account, authority, signer := s.account, s.authority, s.signer
@@ -54,7 +96,7 @@ func (s *Session) DeleteAccount(ctx context.Context, handle string) ([]DeletionB
 	begin, err := unary(ctx, s, s.svc.privacy.BeginAccountDeletion,
 		&symbolonv1.BeginAccountDeletionRequest{AuthorityId: authority[:]})
 	if err != nil {
-		return nil, err
+		return nil, deletionRefusal(err)
 	}
 	blockers, err := deletionBlockers(begin.GetBlockers())
 	if err != nil {

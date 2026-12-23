@@ -421,6 +421,9 @@ func (x *device) writeBatch(ctx context.Context, vault logs.ID, batch []*items.P
 }
 
 func (x *device) tryBatch(ctx context.Context, vault logs.ID, batch []*items.Plain) error {
+	if err := x.layer().PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
+		return err
+	}
 	pos, epoch := x.eng.Position(vault)
 	tk, err := x.eng.Keys().TK(items.ID(vault), epoch)
 	if err != nil {

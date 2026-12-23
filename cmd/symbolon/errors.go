@@ -24,12 +24,24 @@ var hints = []struct {
 	{sync.ErrRollback, "SECURITY: the server presented an older state than this device already saw (rollback); if " +
 		"its operator announced a restore from a backup, 'symbolon reupload' uploads this device's newer entries again"},
 	{sync.ErrFork, "SECURITY: the server presented a state that diverges from what this device saw (fork)"},
+	{sync.ErrLocked, "another symbolon command works on this data directory and does not finish; nothing was changed, " +
+		"run the command again later"},
+	{sync.ErrStateChanged, "another symbolon command changed the data of this device while this one waited; run the " +
+		"command again"},
+	{sync.ErrStateMissing, "the file sync/state of this device is missing: it holds what this device has seen and " +
+		"verified, so that no server can show it an older or another state. Nothing was changed. Restore the file from " +
+		"a backup of the data directory; without one, 'symbolon status --new-state' starts over with what the server " +
+		"serves, as an unconfirmed device"},
 	{sync.ErrMissing, "the server withholds data that the accepted state requires"},
+	{sync.ErrStateTooLarge, "there is no room for this in the local state of this device (docs/cli.md); nothing was " +
+		"recorded, and everything else stays usable"},
 	{sync.ErrGap, "this device no longer holds the entries between the server's state and its own; a device with a " +
 		"longer copy (or an admin of the org or vault) can re-upload them"},
 	{sync.ErrPeerLog, "the server does not deliver the account log of another account (deleted, or withheld); " +
 		"nothing it signed was accepted"},
 	{crypto.ErrKeyChanged, "SECURITY: a pinned account presents a different key"},
+	{sync.ErrNotAccepted, "the owner of this vault is not accepted on this device: 'symbolon vault list' shows the " +
+		"owner and the safety number, 'symbolon vault accept <vault id>' asks"},
 	{logs.ErrUnconfirmed, "this device is unconfirmed"},
 	{logs.ErrUnsupportedVersion, "update needed: the account's data uses a format version this client does not " +
 		"implement; nothing after it was used ('symbolon update check'). If this client is the newest release, the " +
@@ -40,6 +52,8 @@ var hints = []struct {
 	{account.ErrPairing, "pairing failed: wrong code, or the server tampered with the messages"},
 	{account.ErrConfirm, "confirmation failed: wrong code, or the server tampered with the messages"},
 	{account.ErrCode, "the recovery code is not valid for this account"},
+	{client.ErrStorageFull, "the server's storage quota is reached and nothing was stored: purge items you no longer " +
+		"need ('symbolon trash purge'), or ask the operator to raise the limit"},
 	{keystore.ErrCancelled, "the keyring's prompt was dismissed; nothing was changed"},
 	{keystore.ErrUnavailable, "no Secret Service on the session bus (a device created with --key-store file keeps " +
 		"its key in a file instead)"},
@@ -73,6 +87,8 @@ var hints = []struct {
 	{tuf.ErrExpired, "the update metadata has expired: the mirror is stale or withholds updates (freeze), or the clock is wrong"},
 	{tuf.ErrSignature, "SECURITY: update metadata without the required signatures"},
 	{tuf.ErrMismatch, "SECURITY: the update mirror serves files that do not match the signed metadata"},
+	{tuf.ErrFormat, "SECURITY: the update mirror serves something else than update metadata (or the network answers in its place)"},
+	{update.ErrTooLarge, "SECURITY: the update mirror serves more data than update metadata can have"},
 	{tuf.ErrTarget, "SECURITY: a downloaded release file does not match the signed metadata"},
 	{tuf.ErrRelease, "SECURITY: the release signature (SHA256SUMS.sig) does not verify"},
 	{client.ErrClock, "this device's clock and the server's differ by more than the server accepts (requests are " +

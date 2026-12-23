@@ -681,3 +681,63 @@ func TestBoundWithoutAccount(t *testing.T) {
 	_, err = a.Writer(w.log.ID, v.Head(), Signer{Account: carol.id, Ref: carol.head()})
 	wantRule(t, err, ErrUnauthorised, "SR-5")
 }
+
+// TestClosingPosition (04 HD-10, 05 RV-7): the last entry that asks for a head after it, and the removals that wait for
+// a rotate, after each entry of a log.
+func TestClosingPosition(t *testing.T) {
+	w := newWorld(t, KindVault, "alice", "bob", "carol", "dave")
+	revoked := func(names ...string) []ID {
+		var out []ID
+		for _, n := range names {
+			out = append(out, w.accts[n].id)
+		}
+		return out
+	}
+	step := func(what string, e *Entry, closing uint64, waiting ...string) {
+		t.Helper()
+		v := w.vault()
+		if got := v.ClosingPosition(); got != closing {
+			t.Fatalf("%s (seq %d): closing position %d, want %d", what, e.Seq, got, closing)
+		}
+		var got []ID
+		for _, r := range v.RevokedSinceRotate() {
+			got = append(got, RevokedPrincipal(r))
+		}
+		if !slices.Equal(got, revoked(waiting...)) {
+			t.Fatalf("%s (seq %d): waiting %v, want %v", what, e.Seq, got, waiting)
+		}
+	}
+	empty := NewVaultLog(w.log.ID, w.dir)
+	if empty.ClosingPosition() != 0 || empty.RevokedSinceRotate() != nil {
+		t.Fatal("empty log")
+	}
+	rotate := func(epoch uint64, names ...string) *Entry {
+		var refs []EnvelopeRef
+		for _, id := range revoked(names...) {
+			refs = append(refs, EnvelopeRef{Principal: id})
+		}
+		return w.add(TypeRotate, VaultRotateBody{Epoch: epoch, TKCommit: TKCommit(w.log.ID, epoch, ak(byte(epoch))),
+			Envelopes: refs}, "alice")
+	}
+	role := func(name string, r Role) *Entry {
+		return w.add(TypeSetRole, VaultSetRoleBody{Principal: w.accts[name].id, Role: r}, "alice")
+	}
+	step("genesis", w.vaultGenesis("alice", VaultShared), 0)
+	step("grant", w.add(TypeGrant, w.grantBody("bob", RoleWrite, 0), "alice"), 0)
+	step("grant", w.add(TypeGrant, w.grantBody("carol", RoleRead, 0), "alice"), 0)
+	step("promotion", role("carol", RoleWrite), 0)
+	step("demotion", role("carol", RoleRead), 4)
+	step("promotion again", role("carol", RoleAdmin), 4)
+	step("revoke", w.add(TypeRevoke, RevokeBody{Principal: w.accts["carol"].id}, "alice"), 6, "carol")
+	step("second revoke", w.add(TypeRevoke, RevokeBody{Principal: w.accts["bob"].id}, "alice"), 7, "carol", "bob")
+	step("granted again", w.add(TypeGrant, w.grantBody("carol", RoleWrite, 0), "alice"), 7, "bob")
+	step("rotate", rotate(1, "carol"), 9)
+	step("anchor", w.add(TypeAnchor, AnchorBody{}, "alice"), 9)
+	step("fork resolution", w.add(TypeResolveFork, ResolveForkBody{Abandoned: LogRef{Seq: 10, Hash: Hash{3}}}, "alice"), 11)
+	if !w.vault().RotationPending() {
+		t.Fatal("a fork resolution waits for a rotate as well")
+	}
+	if !closes(w.add(TypeAnchor, AnchorBody{Release: revoked("bob")}, "alice")) {
+		t.Fatal("a release asks for a closing head")
+	}
+}

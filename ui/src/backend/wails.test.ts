@@ -13,6 +13,7 @@ import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
+import type { ConsentBackend } from './consent-types';
 import type { IdPBackend } from './idp-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
@@ -169,6 +170,7 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['newRecoveryCodes', 'NewRecoveryCodes', []],
   ['confirmRecoveryCodes', 'ConfirmRecoveryCodes', ['c']],
   ['discardRecoveryCodes', 'DiscardRecoveryCodes', []],
+  ['startNewState', 'StartNewState', []],
   ['startAccount', 'StartAccount', [{ server: 's' }]],
   ['confirmAccount', 'ConfirmAccount', ['c']],
   ['beginKeySetup', 'BeginKeySetup', [{ server: 's' }, true]],
@@ -207,6 +209,12 @@ const importCases: [keyof ImportBackend, string, unknown[]][] = [
 ];
 
 /** The ContactsBackend methods (spec/13 AV-7a, OI-8). */
+const consentCases: [keyof ConsentBackend, string, unknown[]][] = [
+  ['getWaitingVaults', 'GetWaitingVaults', ['v']],
+  ['acceptVaultOwner', 'AcceptVaultOwner', ['v', 'bob']],
+  ['declineVault', 'DeclineVault', ['v']],
+];
+
 const contactCases: [keyof ContactsBackend, string, unknown[]][] = [
   ['listContacts', 'ListContacts', []],
   ['verifyContact', 'VerifyContact', ['a', '1 2']],
@@ -223,7 +231,7 @@ const idpCases: [keyof IdPBackend, string, unknown[]][] = [
 ];
 
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, idpCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, consentCases, idpCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -250,6 +258,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const idp = new WailsBackend(bound, noEvents).idp as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(idp[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(consentCases)('consent.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const consent = new WailsBackend(bound, noEvents).consent as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(consent[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

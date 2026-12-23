@@ -13,6 +13,8 @@ const (
 
 var bigQuota = store.Quota{Vault: 1 << 40, Account: 1 << 40}
 
+var itemQuota = store.Quota{Vault: store.DefaultItemVaultQuota, Account: store.DefaultItemAccountQuota}
+
 // TestAttachments covers spec/04 AT-7, AT-8 and TR-5 at the store: order, ownership, commit, audited reads, quota,
 // cleanup of open uploads and the purge.
 func TestAttachments(t *testing.T) {
@@ -71,12 +73,12 @@ func TestAttachments(t *testing.T) {
 	// Purge of an item (TR-5).
 	for rev := range int64(2) {
 		is(t, "blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev},
-			Blob: []byte{byte(rev)}}), nil)
+			Blob: []byte{byte(rev)}}, itemQuota), nil)
 	}
 	// Race losers (spec/04 SY-6) below the tombstone's revision go with the purge, those at its revision stay.
 	for rev := range int64(2) {
 		is(t, "loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev},
-			Blob: []byte{byte(rev + 10)}}), nil)
+			Blob: []byte{byte(rev + 10)}}, itemQuota), nil)
 	}
 	is(t, "purge without write", w.st.PurgeItem(w.ctx, bob.full, vault, item, 1), store.ErrForbidden)
 	is(t, "purge unknown item", w.st.PurgeItem(w.ctx, alice.full, vault, rid(), 1), store.ErrNotFound)
@@ -103,7 +105,7 @@ func TestDeleteAccountAttachments(t *testing.T) {
 	is(t, "vault", w.st.CreateVault(w.ctx, alice.full, vault), nil)
 	is(t, "chunk", w.st.PutAttachmentChunk(w.ctx, alice.full, vault, item, att, 0, rnd(smallChunk), bigQuota), nil)
 	is(t, "commit", w.st.CommitAttachment(w.ctx, alice.full, vault, att, 1), nil)
-	is(t, "delete", w.st.DeleteAccount(w.ctx, alice.full), nil)
+	is(t, "delete", w.st.DeleteAccount(w.ctx, alice.full, alice.authority), nil)
 	if n := w.count("select count(*) from app.attachments where vault_id = $1", vault); n != 0 {
 		t.Fatalf("attachments left: %d", n)
 	}

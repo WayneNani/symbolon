@@ -178,8 +178,9 @@ Stored by the platform module beside the state file, never in it:
 - CS-16 (copies of org, vault and pinned account logs, OI-16, OI-189): the state carries, per org and vault log with
   a mark and per pinned account (02 PN-1; its mark is the pin's `seen`), the last validated entries up to the mark
   (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of
-  encoded entries together (when the total would exceed it, every copy keeps the same, largest number of last
-  entries that fits). A copy is written in the same state write as its mark, wherever a sync sets the mark (for a
+  encoded entries together (when the total would exceed it, the largest copy loses its oldest entry until the rest
+  fits, so that a log with large entries shortens its own copy and not those of the other logs). A copy is written in
+  the same state write as its mark, wherever a sync sets the mark (for a
   pinned account: wherever its log is validated and `seen` moves, `fetchPeer`, AcceptKeyChange, a moved pin); a mark
   raised without entries (handover HO-1 and HO-2, gossip XC-2) removes the copy of that log until the next sync. On
   load every copy decodes, belongs to a log with a mark (an account's: a pin), has consecutive seqs whose entries chain (`prev` = hash of the
@@ -249,6 +250,23 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   the value `secret`, honoured by Klipper, CopyQ, GPaste, cliphist and others), goes to CLIPBOARD only (never to the
   PRIMARY selection, which a middle click pastes) and is never handed to a clipboard manager for storing. A manager
   that ignores the hint can still record it; the 30 s clearing does not reach such a copy.
+- KS-5a (a lock does not wait, desktop and Android app): a lock MUST NOT wait for the user, a server, the key store or
+  another program. It first cancels the context of every running operation and then drops the session.
+  - File dialogs, prompts and requests whose answer nobody needs under the lock run without the app's mutex. What such
+    a call returns after a lock is discarded, also when the app was unlocked again in between: an operation belongs to
+    the session it started in. It writes no plaintext after the lock, removes its temporary file and reports `locked`.
+  - A cancelled server call may have been carried out: the server's answer is lost, not the change. This is the same
+    case as a lost connection, and the next unlock or sync continues from the journal and the server's state (CS-10,
+    05 §18 RB-4). A cancelled unlock is `cancelled`, opens no session and does not fall back to the offline copy.
+  - Not cancelled, because breaking off would lose something: the steps that create or pair a device (the app is
+    locked while they run; a lock during such a step takes effect as soon as the step ends), the
+    deletion of the account (its local data is removed when the server confirms it) and the settling of a passkey
+    registration that failed half-way.
+  - Limit: a read or write on a file system that does not answer (a network mount) cannot be cancelled.
+- KS-5b (sleep, Linux desktop): the app holds a `delay` inhibitor for `sleep` at logind (`Manager.Inhibit`), so that the
+  system sleeps only after the lock and no key is written to the disk by a hibernation. It releases the inhibitor as
+  soon as the lock is done and takes a new one after waking up (`PrepareForSleep(false)`). Best effort: logind waits at
+  most `InhibitDelayMaxSec` (default 5 s), and without logind, or when it refuses, the app works without the inhibitor.
 - KS-6 (fallback): a 0600 file next to the device record, as in the CLI, only if the user explicitly selects it
   (`SYMBOLON_KEY_STORE=file`). The app never falls back on its own: without a Secret Service and without that
   setting it refuses setup. Such a device registers `"software"` as well, and the app shows that the key is in a
@@ -463,11 +481,11 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
 
 - KS-17 (device): the store opens the kernel's resource manager `/dev/tpmrm0`, never `/dev/tpm0`: the kernel flushes
   every transient object and session of a descriptor when it is closed. On Fedora and Debian the node is
-  `root:tss 0660`, so the user must be a member of the group `tss` (docs/cli.md). That membership lets every process
-  of the user send commands to the TPM: use up the PIN attempts of other TPM users (for example a LUKS volume with
-  TPM and PIN) and, while the TPM's lockout authorization is empty, clear the TPM; docs/cli.md says so and recommends
-  a lockout authorization. A missing node is "no TPM" (`tpmstore.ErrNoTPM`), a node the user may not open "no access,
-  group `tss`" (`tpmstore.ErrTPMAccess`). The client never falls back to another store (KS-12).
+  `root:tss 0660`, so the user must be a member of the group `tss` (docs/cli.md). That membership lets every process of the user
+  send commands to the TPM: use up the PIN attempts of other TPM users (for example a LUKS volume with TPM and PIN) and,
+  while the TPM's lockout authorization is empty, reset the count of wrong PINs (KS-21) and clear the TPM; docs/cli.md
+  says so and recommends a lockout authorization. A missing node is "no TPM" (`tpmstore.ErrNoTPM`), a node the user may
+  not open "no access, group `tss`" (`tpmstore.ErrTPMAccess`). The client never falls back to another store (KS-12).
 - KS-18 (sealed object): nothing is stored in the TPM (no NV index, no persistent object).
   1. **Storage key:** `TPM2_CreatePrimary` in the owner hierarchy, authorized with the empty owner password, with
      the ECC template of the TCG provisioning guidance: NIST P-256, restricted decryption key, AES-128-CFB, nameAlg
@@ -480,23 +498,43 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   2. **Object:** `TPM2_Create` under the storage key: a keyed-hash object without a scheme (sealed data), nameAlg
      SHA-256, `fixedTPM`, `fixedParent`, `adminWithPolicy`; `userWithAuth` clear (only the policy authorizes), `noDA`
      clear (every failed authorization counts, KS-21); `authPolicy` = `TPM2_PolicyAuthValue`, then
-     `TPM2_PolicyCommandCode(TPM_CC_Unseal)`; data = the 32-byte platform secret drawn by the client; `userAuth` = the
-     authValue of KS-19. The policy allows nothing but `Unseal` with an HMAC that proves the authValue: no password
-     session that would carry it in clear, no `ObjectChangeAuth`, no duplication.
+     `TPM2_PolicyCommandCode(TPM_CC_Unseal)`; data = the 32-byte platform secret drawn by the client, XORed with the
+     mask of KS-19; `userAuth` = the authValue of KS-19. The policy allows nothing but `Unseal` with an HMAC that proves
+     the authValue: no password session that would carry it in clear, no `ObjectChangeAuth`, no duplication.
   3. **Probe:** before anything else is written the store unseals the new object once and compares (KS-23).
   4. **File:** `tpm-<store id>` (0600) in the data directory, next to the device record, strict canonical CBOR
-     `{v: 1, public, private, srk, manufacturer}` of at most 4 KiB: `public` the object's `TPMT_PUBLIC`, `private` the
+     `{v: 2, public, private, srk, manufacturer, limited}` of at most 4 KiB: `public` the object's `TPMT_PUBLIC`, `private` the
      content of its `TPM2B_PRIVATE` (encrypted and integrity-protected by the TPM under the storage key), `srk` the
-     storage key's name at sealing, `manufacturer` `TPM_PT_MANUFACTURER` at sealing (printable ASCII, padding
-     removed). The device record holds `key_store = "tpm2"` and the store id (16 random bytes in hex, as KS-1).
+     storage key's name at sealing, `manufacturer` `TPM_PT_MANUFACTURER` at sealing (printable ASCII, padding removed),
+     `limited` whether the TPM limited PIN guesses at sealing (KS-21; absent if not). The device record holds
+     `key_store = "tpm2"` and the store id (16 random bytes in hex, as KS-1).
+  5. **Version 1** (clients before 2026-12-22): no `limited`, `data` = the platform secret itself, authValue of KS-19
+     for version 1. A client reads it and never writes it. After the first unlock that succeeds it seals the same
+     secret anew as version 2 under the same PIN, probes the new object (point 3) and replaces the file in one step
+     (write aside, sync, rename, sync the directory). Until the rename the old file is in place, afterwards the new
+     one, and both open with the same PIN, so an abort at any point locks nobody out. A failed replacement does not
+     fail the unlock; the next one tries again. Two commands at the same time each write a valid file.
 - KS-19 (PIN): at least 6 characters (Unicode code points after NFC) and at most 128 bytes of UTF-8, asked twice at
-  setup and once by every command that opens the device. The authValue is the lowercase hex encoding of
-  `HKDF-SHA-256(ikm = PIN, salt = store id, info = LABEL("tpm-pin"), 16)`, 32 ASCII bytes. The encoding keeps zero
-  bytes out of it: go-tpm v0.9.8 cuts an authValue at its first zero byte when it computes a session's HMAC key (fixed
-  upstream after that release), so about one PIN in eight would fail for ever and use up attempts; `internal/tpm2`
-  refuses an authValue with an inner zero byte (`tpm2.ErrAuthValue`). There is no slow KDF: the TPM limits the guesses (KS-21), and whoever can read the
-  TPM's secrets reads the sealed secret itself. There is no PIN change: a copy of the old file would keep opening
-  with the old PIN, so a real change needs a new platform secret (a new device: pair it, then remove the old one).
+  setup and once by every command that opens the device; an input that breaks these rules is refused without an
+  attempt at the TPM. Version 2 stretches the PIN first:
+  `K = Argon2id(PIN, salt = LABEL("tpm-pin-stretch") ‖ store id, m = 256 MiB, t = 3, p = 4, 32 bytes)`,
+  authValue = lowercase hex of `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-auth"), 16)` (32 ASCII
+  bytes), mask = `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-mask"), 32)`. Version 1 has the
+  authValue lowercase hex of `HKDF-SHA-256(ikm = PIN, salt = store id, info = LABEL("tpm-pin"), 16)` and no mask.
+  - **Parameters:** they belong to the file version and are not in the file, so whoever can write the file can
+    neither weaken them nor make the client allocate more memory. A changed version makes the unlock fail (and costs
+    an attempt); a version 1 file put back opens only if it was sealed under this PIN before.
+  - **What the stretching is for:** the mask never reaches the TPM. Whoever reads the TPM's secrets (a broken
+    firmware TPM, a decapped chip) no longer gets the platform secret, but has to guess the PIN with one Argon2id
+    run per guess. It does **not** slow down guessing at the TPM itself: the store id is in the file, so the guesses
+    can be computed ahead and in parallel. The limit there is KS-21, or the PIN's length. A copy of a version 1
+    file (backup, snapshot) keeps the properties of version 1.
+  - **Hex:** the encoding keeps zero bytes out of the authValue: go-tpm v0.9.8 cuts an authValue at its first zero
+    byte when it computes a session's HMAC key (fixed upstream after that release), so about one PIN in eight would
+    fail for ever and use up attempts; `internal/tpm2` refuses an authValue with an inner zero byte
+    (`tpm2.ErrAuthValue`).
+  - **No PIN change:** a copy of the old file would keep opening with the old PIN, so a real change needs a new
+    platform secret (a new device: pair it, then remove the old one).
 - KS-20 (the bus): every session that carries the authValue or the secret is an unbound session **salted** with the
   storage key (an ephemeral P-256 key, `salt = KDFe(Z, "SECRET", x_e, x_srk)`), with SHA-256 and AES-128-CFB
   parameter encryption: `Create` runs in an HMAC session with `decrypt` (the sensitive part travels encrypted),
@@ -513,7 +551,8 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   - **No PCR binding** (decision 2026-12-21): a policy over PCRs locks the user out after every firmware, boot
     loader or kernel update unless the object is resealed under a signed policy (`PolicyAuthorize`, systemd-pcrlock),
     infrastructure the client does not have. Its gain would be that a thief cannot try PINs after booting another
-    system; the dictionary-attack limit bounds those tries already. A user who wants measured boot binds the disk
+    system. The dictionary-attack limit bounds those tries only if the lockout authorization is set (KS-21);
+    otherwise only the PIN's length does. A user who wants measured boot binds the disk
     encryption to the PCRs.
 - KS-21 (dictionary attack): `noDA` is clear, so every wrong PIN increments the TPM's failure counter. Before it asks
   for a new PIN the store reads `TPM_PT_PERMANENT` and the dictionary-attack parameters (`TPM2_GetCapability`, not
@@ -524,18 +563,28 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   − `TPM_PT_LOCKOUT_COUNTER`, unknown if the TPM does not say); `TPM_RC_LOCKOUT` is `ErrLockout`. The client never
   changes the dictionary-attack parameters and never resets a lockout: that needs the lockout authorization, the
   machine owner's (docs/cli.md).
-- KS-22 (`storage`): the device registers `"hardware"` (02 DV-2) unless `manufacturer` is that of a known software
-  TPM, then `"software"`: `"IBM"`, the reference implementation that swtpm and libtpms run (also behind the vTPM of
-  QEMU and libvirt). This is a heuristic against a misconfiguration, not an attestation: the answer is not
-  authenticated, and a virtual TPM of another hypervisor (Hyper-V answers `"MSFT"`, as Microsoft Pluton does) passes.
-  A check of the endorsement key's certificate against vendor roots, like 05 SK-4a for security keys, is open
-  (OI-72). `systemd-creds` never counts as `"hardware"` (docs/entwurf-security-key-standard.md §5).
+  - **When this is a limit:** `TPM2_DictionaryAttackLockReset` needs the lockout authorization. While that is empty
+    (`TPMA_PERMANENT.lockoutAuthSet` clear, the normal state under Linux), everyone who can send commands to the TPM,
+    such as a thief who boots another system, resets the counter as often as they like. The TPM limits PIN guesses
+    only if `lockoutAuthSet` is set **and** the parameters allow at most 100,000 guesses in a year
+    (`TPM_PT_MAX_AUTH_FAIL` + one year / `TPM_PT_LOCKOUT_INTERVAL`).
+  - **Otherwise** the store still works (no refusal: it would exclude most machines), but the client says so before
+    each PIN prompt: at setup in full (what a thief could do, a long PIN, a lockout authorization, removing a stolen
+    device), at every unlock in one line; and the device does not register `"hardware"` (KS-22).
+- KS-22 (`storage`): the device registers `"hardware"` (02 DV-2) only if the TPM limits PIN guesses at setup (KS-21):
+  otherwise the PIN is not enforced by the hardware, as with a security key that does not enforce user verification
+  (KS-14c). It also registers `"software"` if `manufacturer` is that of a known software TPM: `"IBM"`, the reference
+  implementation that swtpm and libtpms run (also behind the vTPM of QEMU and libvirt). This is a heuristic against a
+  misconfiguration, not an attestation: the answer is not authenticated, and a virtual TPM of another hypervisor
+  (Hyper-V answers `"MSFT"`, as Microsoft Pluton does) passes. A check of the endorsement key's certificate against
+  vendor roots, like 05 SK-4a for security keys, is open (OI-72). `systemd-creds` never counts as `"hardware"`
+  (docs/entwurf-security-key-standard.md §5).
 - KS-23 (unlock): every command that opens the device reads the file, opens the TPM, checks for lockout, asks for the
-  PIN, creates the storage key and compares its name (KS-20), loads the object (password session: the private part
-  is encrypted and integrity-protected by the TPM), runs the policy and `Unseal`, and flushes the transient objects.
-  The secret lives only for the process's lifetime (as KS-12). Errors: a missing file is `keystore.ErrNotFound`; a
-  file that does not decode, an object the TPM refuses (`TPM2_Load` answers a parameter error, such as an integrity
-  failure) or an unsealed value that is not 32 bytes is `keystore.ErrCorrupt`; another storage key is
+  PIN, creates the storage key and compares its name (KS-20), loads the object (password session: the private part is
+  encrypted and integrity-protected by the TPM), runs the policy and `Unseal`, and flushes the transient objects. The
+  secret lives only for the process's lifetime (as KS-12). Errors: a missing file is `keystore.ErrNotFound`; a file that
+  does not decode or has an unknown version, an object the TPM refuses (`TPM2_Load` answers a parameter error, such as
+  an integrity failure) or an unsealed value that is not 32 bytes is `keystore.ErrCorrupt`; another storage key is
   `tpmstore.ErrTPMChanged`.
 - KS-24 (life cycle): the TPM keeps nothing, so deleting the account removes the file with the data directory. A
   cleared TPM (firmware setup, `TPM2_Clear`) or a replaced mainboard loses the platform secret: the device is
@@ -639,6 +688,21 @@ OfflineCopy = { v: 1,
     so the server-side revocation of a removed device (05 RV-5) no longer protects what that device had synced;
     the removal plan's advice to change the secrets a lost device could read covers this (05 §6).
 
+- CS-22 (size, OI-310): a state is only written if this client can read it again: its content decodes within the limits
+  of 01 EN (16 MiB, lists of at most 65 536 elements) and the stored file is at most `MaxStateFile` = 16 MiB
+  (`SealState`, checked on the encoding before the file is replaced). A state that does not fit loses the copies of
+  CS-16, then the copy of CS-13; they are evidence for the resolution of a fork, not needed to detect one, and the next
+  syncs write them again when there is room. If it still does not fit, the operation fails (`sync.ErrStateTooLarge`)
+  and the stored state stays as it was.
+  - So that one large object does not stop the rest, the transparency view (20 TL-3) and the accepted items of every
+    vault other than the personal one must leave `StateReserve` = 2 MiB free, not counting the copies. A tree that does
+    not fit stops only the scan (`tlog.ErrTooLarge`), a vault that does not fit only its own sync: its log and mark
+    advance, its head is not accepted, the clients report it and go on. The gossip comparison and the handover skip
+    the head of such a vault and a tree head beyond such a view (§5, §7).
+  - Which vaults fit depends on the order in which they were first synced. An item takes about 55 bytes and 16 more per
+    revision ever seen, so a state holds about 100 000 items with five revisions each; a client that needs more needs
+    another storage of the head states (OI-310).
+
 ## 3. Protection
 
 - CS-2: the state file and every local cache file (log entries, signed heads, item blobs, envelopes, the decrypted
@@ -653,6 +717,33 @@ OfflineCopy = { v: 1,
   A stored file is `{v: 1, counter: uint, sealed: bytes}` with `sealed` the CAEAD of CS-2: the counter travels in
   clear because it is part of the associated data; the decrypted state must carry the same `counter` and `holder`
   (`sync.SealState`, `sync.OpenState`).
+- CS-4a (several processes, OI-324): processes that share a data directory (commands of the CLI, a running
+  `symbolon ssh-agent`, services that each read a machine's secrets) must not take back each other's marks, pins and
+  follow-ups. Two lines:
+  1. **Lock.** A process holds an exclusive lock on the directory (an empty file `.lock-session` that is never
+     deleted; the operating system drops the lock when the process ends, so none is left over after a crash) around
+     every section that reads the state, changes it and writes it. It reads the state **after** it took the lock. The
+     wait is bounded and ends with an error that names the reason. It does not hold the lock while it waits for the
+     user or for another device; after such a wait it checks whether the stored state is still the one it holds, and
+     otherwise opens the device again or ends before it writes. A process that runs for long takes the lock for each
+     sync and goes on from the stored state.
+  2. **Check before every write** (`sync.Guarded`). The client state and a machine's state are replaced only if the
+     file still holds exactly what this holder read or wrote last (by hash, under a second short lock `.lock-write`);
+     otherwise nothing is written and the operation fails (`sync.ErrStateChanged`). The content of an own write that
+     reported an error counts as own: it may have replaced the file before the directory was synced. This line also
+     holds for an app or library that takes no lock.
+  The device record is written only while the client state is unchanged in this sense. The files of CS-11 are read,
+  changed and written under a lock of their own; settings with another counter than the one read are not replaced.
+- CS-23 (missing files, OI-324): a device stores its first client state before its device record, so a record without
+  a state means that the state was lost. A client does not go on with an empty state, which would accept any older
+  state of the server; it reports the missing file and writes nothing, so that a restored file counts as before. Only
+  on the user's explicit request does it start a new state from what the server serves; the device is unconfirmed
+  then (UC-2), and a head confirmation brings the marks and pins of another device (§5). A missing platform secret of
+  a device or machine is reported as well and never replaced; one is created only during setup. A setup does not take
+  over a state that an abandoned one left. A machine cannot tell a lost engine state from a first start, since its
+  seed (21 KE-2) carries none; it checks every fetched log and head against the marks of its own state
+  (MachineState `logs`, `heads`) instead. A rotation journal that is still there does not make the device confirmed
+  again: it completes the uploads, but no write into a vault.
 - CS-10: a client advances its persisted state only by complete operations: a sync that fails at any point (a
   rejected entry, head, blob, gossip or handover position) leaves the persisted high-water marks, heads and pins as
   they were. In-memory copies may hold validated entries beyond them; those are lower bounds as well. A fresh
@@ -711,12 +802,17 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   and the vault's head is not compared. The head of an org vault whose org policy requires an IdP login that the receiver does not hold
   (24 IP-17: a paired device has none yet) is not compared either: the receiver loads none of its keys and accepts
   none of its heads (fail closed), its vault log is still validated up to the handed-over position (the log needs no
-  login, IP-18), and the heads follow at the first sync after its own login. Pairing does not fail on it; the same
-  holds for the gossip comparison (XC-2).
+  login, IP-18), and the heads follow at the first sync after its own login. A handed-over vault is used whoever owns
+  it (05 SH-11): the giver is a confirmed device of the user that uses it. Pairing does not fail on it; the same
+  holds for the gossip comparison (XC-2). Org logs are compared in the same way, after the org pins are merged
+  (HO-3): a handed-over position is fetched and validated; for an org without a pin, a log the server refuses to serve
+  and a log that waits for an anchor (03 AN-1) it becomes the high-water mark. The position of an org whose pin
+  conflicts (HO-3) names another log and is ignored.
 - HO-2: pins are merged by account id: `verified` wins over `tofu`, `tofu` over `seen` (PN-1); the earlier `since` (and the earlier `verified`)
   is kept; `seen` is the higher position (the same seq with different hashes is a fork alarm). Two different genesis
   kids for the same account id are not resolved automatically: the own pin stays and the account is reported as key
-  change (PN-3).
+  change (PN-3): the CLI names it when the pairing or confirmation ends, the apps keep an alert until the user
+  acknowledges it (CS-21).
 - HO-3: `min_version` = max of both. Machine fingerprints are merged by machine id; a conflicting kid is shown. Org
   pins are merged **before** the handed-over logs are reached (HO-1): the log of an org-owned vault validates only
   against the pin of its org (PN-4, VL-7), so a device paired into an account that owns an org vault would otherwise
@@ -756,20 +852,30 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 - MS-3: the machine always tries the server first. It uses the cache only if the server is unreachable **and**
   `now < fetched + ttl` by its own clock; `ttl` is configured locally (default 72 h, maximum 30 days). After expiry it
   fails closed (non-zero exit, no output).
-- MS-4: the cache never moves a HWM backwards; a server response older than the cached state is a rollback.
+- MS-4: the cache never moves a HWM backwards; a server response older than the cached state is a rollback. This holds
+  for the owner's account log, the vault logs and the heads, also when the engine state is gone (CS-23).
+- MS-6 (OI-324): the operations of several processes on one machine directory run one after the other (CS-4a), each on
+  the state as it is stored. The sign-in happens before the lock, so an unreachable server does not queue them. In a
+  directory that takes no lock file (a read-only mount) reads from the cache still work; nothing is written there.
 
 ## 7. Head cross-check between own devices (phase 1)
 
 - XC-1: on every sync, at most once per hour, each confirmed device stores
   `CAEAD(AK_e, "state-gossip", {account, authority, epoch: e, counter}, CBOR{logs, heads, time})` with the server.
-  `counter` increases per upload. The stored record is `{authority: id, epoch: uint, counter: uint, sealed: bytes}`
+  `counter` increases per upload. A time the device recorded more than 600 s after its present clock (the clock ran
+  ahead) counts as passed, here, in XC-4 and in 20 TL-3b, TL-9 and TL-10: one wrong clock reading must not suspend
+  a check until the clock reaches it. The first sights of 15 BG-4 and 12 EA-14 are excepted: there a wrong clock may
+  delay a release but never bring one forward. The stored record is `{authority: id, epoch: uint, counter: uint,
+  sealed: bytes}`
   (the associated data travels in clear); `heads` are 07 head references `{vault, seq, hash}`. The server keeps
   the newest record per (account, registered authority) and replaces it on every upload (`PutGossip`; `GetGossip`
   lists them by authority id); it cannot read the records.
 - XC-2: devices fetch the gossip of all active device authorities of the account, ignore counters they have already
   seen (§2 `gossip`) and compare: a higher HWM elsewhere means "fetch and validate up to it" (a log the server serves
-  shorter is a rollback); the same position with a different hash is a fork alarm. Keys and vaults the server
-  refuses to serve to the account are handled as in HO-1.
+  shorter is a rollback); the same position with a different hash is a fork alarm. This holds for the account log, org
+  logs, vault logs and heads alike. Keys, orgs and vaults the server
+  refuses to serve to the account are handled as in HO-1. A vault whose owner is not accepted on this device (05 SH-11)
+  is not compared and leaves no mark; once its owner is accepted, the next gossip record compares it.
 - XC-3: gossip is a hint. It never makes a client accept state; it only triggers fetching and alarms. A removed
   authority cannot produce gossip under `AK_{e+1}`. Records that do not decode, that name an authority which is not
   an active device of the account (or the holder itself), that use another AK epoch than the reader's, whose counter
@@ -859,9 +965,10 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 - CS-21: the desktop and Android apps keep, in the file `alerts` beside the device record, sealed as in CS-2 with
   `file` = `"alerts"` and counter 0 like the settings file, which changes of the account log (AL-11) the user
   acknowledged (a mark below which everything is acknowledged and the acknowledged positions above it, at most
-  4096) and the access follow-ups the app performed (15 TG-6, BG-5; at most 64, the oldest goes first) until the user
-  acknowledges them. Everything else the notification area shows is derived on every call from the validated state
-  (a transparency alarm, conflicts, stale witnesses, unseen devices, open requests) and cannot be acknowledged away.
+  4096) and the access follow-ups the app performed (15 TG-6, BG-5) and the key conflicts of a handover (HO-2; both
+  together at most 64, the oldest goes first) until the user acknowledges them. Everything else the notification area
+  shows is derived from the validated state and the last sync (a transparency alarm, conflicts, stale witnesses,
+  unseen devices, open requests, a pending vault rotation of 05 RV-7) and cannot be acknowledged away.
   A missing file starts at the entry after the one that added this device; a file that does not open, decode or
   validate is treated as missing, so it fails towards more alerts. Changes signed by this device alone are not
   shown. It is never uploaded and not part of a handover. A same-user attacker who restores an older copy only brings

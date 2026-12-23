@@ -577,6 +577,7 @@ func TestRecoverOrgEdges(t *testing.T) {
 	ctx := context.Background()
 	x, err := openDevice(ctx, a.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
+	x.e.unlock() // other commands run beside this one
 	legacy, err := x.eng.CreateOrg(ctx, x.d)
 	noErr(t, err)
 	for name, genesis := range map[string]string{"legacy": "", "garbled": "zz", "short": "abcd"} {
@@ -608,6 +609,7 @@ func TestRecoverOrgEdges(t *testing.T) {
 	}
 	y, err := openDevice(ctx, r.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
+	y.e.unlock() // other commands run beside this one
 	if _, pinned := y.eng.OrgPin(legacy.Org); pinned {
 		t.Fatal("an org pinned from a record without its genesis")
 	}

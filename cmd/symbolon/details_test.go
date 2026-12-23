@@ -80,6 +80,7 @@ func writeRawAt(t *testing.T, c *cli, vault string, id logs.ID, p *items.Plain) 
 	ctx := context.Background()
 	x, err := openDevice(ctx, c.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
+	x.e.unlock() // other commands run beside this one
 	v, err := x.resolveVault(vault)
 	noErr(t, err)
 	noErr(t, x.writeItem(ctx, v, id, p))

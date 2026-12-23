@@ -3,6 +3,7 @@ package sshlocal
 import (
 	"bytes"
 	"errors"
+	stdsync "sync"
 	"testing"
 	"time"
 
@@ -97,10 +98,67 @@ func TestSettings(t *testing.T) {
 	if err := short.SaveSettings(got); err == nil {
 		t.Fatal("saved with a short key")
 	}
+	if err := short.save(FileSettings, 1, "x"); err == nil {
+		t.Fatal("sealed with a short key")
+	}
 	if err := f.save(FileSettings, 1, make(chan int)); err == nil {
 		t.Fatal("saved content that does not encode")
 	}
 }
+
+// TestSharedFiles (07 CS-4a): two processes of one device change the files. Neither takes back what the other wrote.
+func TestSharedFiles(t *testing.T) {
+	f, st := files()
+	a, err := f.Settings()
+	noErr(t, err)
+	b, err := f.Settings()
+	noErr(t, err)
+	a.Put(KeySetting{Vault: logs.ID{1}, Item: logs.ID{2}})
+	noErr(t, f.SaveSettings(a))
+	b.Put(KeySetting{Vault: logs.ID{1}, Item: logs.ID{3}})
+	if err := f.SaveSettings(b); !errors.Is(err, sync.ErrStateChanged) {
+		t.Fatalf("settings of another process replaced: %v", err)
+	}
+	got, err := f.Settings()
+	noErr(t, err)
+	if len(got.Keys) != 1 || got.Keys[0].Item != (logs.ID{2}) {
+		t.Fatalf("stored %+v", got.Keys)
+	}
+
+	var wg stdsync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			if err := f.Record([]sshagent.Event{{Time: now, Fingerprint: string(rune('a' + i))}}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	l, err := f.Log()
+	noErr(t, err)
+	if len(l.Entries) != 8 {
+		t.Fatalf("%d of 8 signatures recorded", len(l.Entries))
+	}
+
+	st.loadErr = errStore
+	if err := f.SaveSettings(got); !errors.Is(err, errStore) {
+		t.Fatal(err)
+	}
+	f.Store = unlockable{st}
+	if err := f.SaveSettings(got); !errors.Is(err, errLock) {
+		t.Fatal(err)
+	}
+	if err := f.Record(nil); !errors.Is(err, errLock) {
+		t.Fatal(err)
+	}
+}
+
+var errLock = errors.New("no lock")
+
+// unlockable is a store whose locks fail.
+type unlockable struct{ *store }
+
+func (unlockable) TryLock(string) (func(), error) { return nil, errLock }
 
 func TestFileTampering(t *testing.T) {
 	f, st := files()

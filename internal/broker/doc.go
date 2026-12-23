@@ -37,6 +37,8 @@ const (
 	ErrToken Error = "broker: token rejected" //nolint:gosec // G101: an error message, not a credential
 	// ErrGrant reports an agent grant that fails a check of BR-40 (401).
 	ErrGrant Error = "broker: agent grant rejected"
+	// ErrRestarted reports an agent grant from before the restart fence (BR-41, 401).
+	ErrRestarted Error = "broker: agent grant from before the restart fence"
 	// ErrForbidden reports a role that does not exist or does not match the token (403).
 	ErrForbidden Error = "broker: role not allowed"
 	// ErrRequest reports a malformed request body (400).

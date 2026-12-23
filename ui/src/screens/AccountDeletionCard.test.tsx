@@ -45,6 +45,17 @@ describe('AccountDeletionCard', () => {
     });
   });
 
+  it('says from when a new device may delete the account', async () => {
+    const { user, dialog, backend } = await openDeletion();
+    (backend.account as NonNullable<typeof backend.account>).allowedFrom = new Date(2026, 11, 24, 9, 30).toISOString();
+    await user.type(dialog.getByRole('textbox'), 'alice');
+    await user.click(dialog.getByRole('button', { name: 'Endgültig löschen' }));
+    const text = (await dialog.findByRole('alert')).textContent;
+    expect(text).toContain('Nichts wurde gelöscht.');
+    expect(text).toContain('ab 24.12.2026, 09:30');
+    await expectAccessible();
+  });
+
   it('says when the local data stays and reports a failure', async () => {
     const { user, dialog, backend } = await openDeletion();
     const account = backend.account as NonNullable<typeof backend.account>;

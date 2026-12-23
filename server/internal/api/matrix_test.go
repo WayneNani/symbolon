@@ -175,6 +175,10 @@ func TestAccessMatrix(t *testing.T) {
 			_, err := p.auth.RevokeCredential(ctx, req(&symbolonv1.RevokeCredentialRequest{CredentialId: id}))
 			return err
 		}},
+		"ListAuthorities of the own account": {"symbolon.v1.AuthService.ListAuthorities", func(ctx context.Context, p *client) error {
+			_, err := p.auth.ListAuthorities(ctx, req(&symbolonv1.ListAuthoritiesRequest{}))
+			return err
+		}},
 		"SignOut": {"symbolon.v1.AuthService.SignOut", func(ctx context.Context, p *client) error {
 			if p == personas["machine"] {
 				p = must(owner.machineSignIn(mid, mkeys)) // a fresh machine session

@@ -416,7 +416,10 @@ label used by two constructions below is listed with both.
 | `touch` | WebAuthn PRF input prefix | touch-only unlock within a session (07 KS-16) |
 | `security-key-unlock` | HKDF info | key `K_unlock` of the security-key unlock (07 KS-9) |
 | `security-key-touch` | HKDF info | key `K_touch` of the touch-only unlock within a session (07 KS-16) |
-| `tpm-pin` | HKDF info | authValue of the sealed platform secret of the TPM2 key store, from the PIN: 16 bytes, hex-encoded (07 KS-19) |
+| `tpm-pin` | HKDF info | authValue of the sealed platform secret of the TPM2 key store in files of version 1, from the PIN: 16 bytes, hex-encoded (07 KS-19) |
+| `tpm-pin-stretch` | Argon2id salt prefix | stretching of the TPM PIN, files of version 2 (07 KS-19) |
+| `tpm-pin-auth` | HKDF info | authValue from the stretched PIN: 16 bytes, hex-encoded (07 KS-19) |
+| `tpm-pin-mask` | HKDF info | mask of the sealed platform secret from the stretched PIN (07 KS-19) |
 | `device-kek` | HKDF info | device and machine KEK (02 §7) |
 | `pairing` | HKDF info | pairing key `K_p` (05 §3) |
 | `pairing-id` | HKDF info | pairing rendezvous id (05 §3) |
@@ -517,15 +520,16 @@ collector frees heap memory without clearing it. `runtime/secret` (an experiment
 as `crypto.Erase(f)`: with the experiment `secret.Do(f)`, without it `f()`; `crypto.EraseBuilt` says which.
 
 - MH-1 (what runs inside `Erase`): every operation of `core/crypto` that handles a long-lived secret or derives one:
-  HKDF (every KEK, `K_unlock`, `K_state`, authority seed and subkey derived from a PRF output, platform secret,
-  code or seed), CAEAD seal and open and with them `Wrap` and `Unwrap` (the account key, TKs, IKs, seeds), MAC,
-  HPKE seal and open and with them signcryption (`SC`), building authority and session keys from their seeds (and
-  drawing random seeds), signing with authority, session, SSH and SLH-DSA keys, Shamir split and combine (12 §3),
-  and the CTAP shared secret and decryption with it (the `hmac-secret` output of a security key arrives there).
-  Registers and stack the operation used are erased before `Erase` returns, heap memory it allocated when the
-  garbage collector frees it. Not inside `Erase`: verification (public data only), Argon2 and the other primitives
-  of the importers (`Argon2` allocates up to its memory parameter; the import worker is a process of its own that
-  exits after one file, spec/11 IE-1), TOTP, WebPush, PBKDF2 and AES-GCM of the share and request pages.
+  HKDF (every KEK, `K_unlock`, `K_state`, authority seed and subkey derived from a PRF output, platform secret, code or
+  seed), CAEAD seal and open and with them `Wrap` and `Unwrap` (the account key, TKs, IKs, seeds), MAC, HPKE seal and
+  open and with them signcryption (`SC`), building authority and session keys from their seeds (and drawing random
+  seeds), signing with authority, session, SSH and SLH-DSA keys, Shamir split and combine (12 §3), and the CTAP shared
+  secret and decryption with it (the `hmac-secret` output of a security key arrives there). Registers and stack the
+  operation used are erased before `Erase` returns, heap memory it allocated when the garbage collector frees it. Not
+  inside `Erase`: verification (public data only), Argon2 and the other primitives of the importers (`Argon2` allocates
+  up to its memory parameter; the import worker is a process of its own that exits after one file, spec/11 IE-1, and the
+  CLI, which stretches the TPM PIN with it, 07 KS-19, after one command), TOTP, WebPush, PBKDF2 and AES-GCM of the share
+  and request pages.
 - MH-2 (results): a result that outlives the operation and is not secret (a ciphertext, a signature, a MAC tag, an
   encapsulated key, a public key) is written into memory allocated before `Erase`, at its final size, so that the
   runtime does not track it until it is freed. A secret result (a key, a plaintext, a seed, a share, the expanded

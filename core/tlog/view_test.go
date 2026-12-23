@@ -440,3 +440,33 @@ func TestViewAcknowledge(t *testing.T) {
 		t.Fatal("a baseline at the view's size is valid")
 	}
 }
+
+// TestViewTags (TL-3): a tree with more than MaxViewTags accounts does not extend a view, unless its leaves do not even
+// produce the head (a split stays a split); a stored view beyond the bound is refused.
+func TestViewTags(t *testing.T) {
+	leaves := make([][]byte, MaxViewTags+1)
+	hashes := make([]Hash, len(leaves))
+	for i := range leaves {
+		tag := Hash{byte(i >> 16), byte(i >> 8), byte(i)}
+		l := Leaf{V: Version, Account: tag, Seq: 0, Entry: tag}
+		leaves[i], hashes[i] = l.Encode(), l.Hash()
+	}
+	v := NewView()
+	full, err := v.Extend(NewHead("o", MaxViewTags, Root(hashes[:MaxViewTags])), leaves[:MaxViewTags])
+	if err != nil || len(full.Tags) != MaxViewTags || full.Check() != nil {
+		t.Fatalf("%d tags: %v", len(full.Tags), err)
+	}
+	if _, err := full.Extend(NewHead("o", MaxViewTags+1, Root(hashes)), leaves[MaxViewTags:]); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("one more: %v", err)
+	}
+	if _, err := full.Extend(NewHead("o", MaxViewTags+1, Hash{1}), leaves[MaxViewTags:]); !errors.Is(err, ErrSplit) {
+		t.Fatalf("split: %v", err)
+	}
+	last := full.Tags[MaxViewTags-1]
+	last.Tag[31]++
+	last.Entries = nil // more entries than leaves would be refused on their own
+	full.Tags = append(full.Tags, last)
+	if !errors.Is(full.Check(), ErrMalformed) {
+		t.Fatal("stored view beyond the bound accepted")
+	}
+}

@@ -96,7 +96,8 @@ jobs:
       - name: Unicode version of the NFC tables in every shipped module (spec/01 EN-4a)
         run: make unicode-version
 
-  # Race detector over every package except cmd/symbolon (race-cli-*) and server/ (server-db).
+  # Race detector over every package except cmd/symbolon (race-cli-*), internal/vaultapp (race-vaultapp) and server/
+  # (server-db).
   race:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -119,6 +120,23 @@ jobs:
           sudo apt-get install -y --no-install-recommends dbus-daemon swtpm
       - name: Tests with race detector
         run: make race-rest
+
+  # internal/vaultapp under the race detector: its tests use one core, so four shards run at the same time.
+  race-vaultapp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Tests with race detector (vaultapp)
+        run: make race-vaultapp
 
   # cmd/symbolon under the race detector in four shards (make race-cli: the slow tests spread first, then the rest;
   # about 10 minutes in one job on four cores, 1.5-3.6 minutes per shard).

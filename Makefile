@@ -17,25 +17,37 @@ test:
 race:
 	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 ./...
 
-# The CI splits the race run (docs/ci.md): race-rest is every package except cmd/symbolon and server/ (the server
-# runs under -race in the server-db job, against Postgres); race-cli runs shard SHARD of SHARDS of cmd/symbolon's
-# top-level tests, so SHARD=1..SHARDS together run every test once. Order: the slow tests of RACE_CLI_HEAVY (slowest
-# first, measured under -race; a name that no longer exists is skipped), then the others sorted; dealt out like
-# cards back and forth (1 2 3 4 4 3 2 1 …), so that the slow ones do not meet in one shard.
+# The CI splits the race run (docs/ci.md): race-rest is every package except cmd/symbolon, internal/vaultapp and
+# server/ (the server runs under -race in the server-db job, against Postgres); race-cli runs shard SHARD of SHARDS of
+# cmd/symbolon's top-level tests, so SHARD=1..SHARDS together run every test once; race-vaultapp runs the four shards
+# of internal/vaultapp at the same time, since its tests use one core. Order: the slow tests of RACE_CLI_HEAVY and
+# RACE_APP_HEAVY (slowest first, measured under -race; a name that no longer exists is skipped), then the others
+# sorted; dealt out like cards back and forth (1 2 3 4 4 3 2 1 …), so that the slow ones do not meet in one shard.
 SHARDS ?= 4
 SHARD  ?= 1
 RACE_CLI_HEAVY := TestRemovalSweep TestAnhaengeFaults TestImportExportFaults TestRecoveryReadFaults TestVaultForkFaults \
   TestForkFaults TestAccessCLISweeps TestAnhaengeReadFaults TestRotationReadFaults TestConfirmFaults TestSharingFaults \
   TestRecoveryRevokeFaults TestAccountExportFaults TestDeviceRemovalFaults TestLostRace TestAgentFaults
-RACE_CLI_LIST = sed -nE 's/^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\).*/\1/p' cmd/symbolon/*_test.go | LC_ALL=C sort | \
-  awk -v heavy="$(RACE_CLI_HEAVY)" -v n=$(SHARDS) -v i=$(SHARD) ' \
+RACE_APP_HEAVY := TestFaultSweeps TestLockSweepRotation TestImportPasswordAndKDF TestWaitingVaultKinds TestCheckContactKey
+# race_list: $(1) package directory, $(2) its slow tests, $(3) shard, $(4) number of shards.
+race_list = sed -nE 's/^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\).*/\1/p' $(1)/*_test.go | LC_ALL=C sort | \
+  awk -v heavy="$(2)" -v n=$(4) -v i=$(3) ' \
     BEGIN { k = split(heavy, h, " "); for (j = 1; j <= k; j++) rank[h[j]] = j } \
     { if ($$0 in rank) H[rank[$$0]] = $$0; else R[++r] = $$0 } \
     END { for (j = 1; j <= k; j++) if (j in H) S[++m] = H[j]; for (j = 1; j <= r; j++) S[++m] = R[j]; \
           for (j = 1; j <= m; j++) { p = (j - 1) % (2 * n); if ((p < n ? p + 1 : 2 * n - p) == i) print S[j] } }'
-.PHONY: race-rest race-cli race-cli-list
+RACE_CLI_LIST = $(call race_list,cmd/symbolon,$(RACE_CLI_HEAVY),$(SHARD),$(SHARDS))
+RACE_APP_SHARDS := race-vaultapp-1 race-vaultapp-2 race-vaultapp-3 race-vaultapp-4
+.PHONY: race-rest race-cli race-cli-list race-vaultapp $(RACE_APP_SHARDS)
+race-vaultapp:
+	@go build -race ./internal/vaultapp
+	@$(MAKE) --no-print-directory -j 4 -O $(RACE_APP_SHARDS)
+$(RACE_APP_SHARDS): race-vaultapp-%:
+	@names="$$($(call race_list,internal/vaultapp,$(RACE_APP_HEAVY),$*,4) | paste -sd'|')" && test -n "$$names" && \
+	  nice -n 10 go test -timeout $(TEST_TIMEOUT) -race -count=1 -run "^($$names)$$" ./internal/vaultapp
 race-rest:
-	@pkgs="$$(go list ./... | grep -v -e '/cmd/symbolon$$' -e '/server/')" && test -n "$$pkgs" && \
+	@pkgs="$$(go list ./... | grep -v -e '/cmd/symbolon$$' -e '/internal/vaultapp$$' -e '/server/')" && \
+	  test -n "$$pkgs" && \
 	  nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 $$pkgs
 race-cli-list:
 	@$(RACE_CLI_LIST)

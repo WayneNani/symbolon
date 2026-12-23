@@ -204,14 +204,24 @@ func (t Store) Create(ctx context.Context, id string) (crypto.Secret, error) {
 	return sec, nil
 }
 
+// stretch derives the authValue and the mask from a PIN (KS-19) and returns what wipes them. A seam: the tests keep the
+// result per PIN, since one derivation takes seconds under the race detector.
+var stretch = func(id string, pin []byte) (*crypto.TPMPIN, func(), error) {
+	k, err := crypto.DeriveTPMPIN(id, pin)
+	if err != nil {
+		return nil, nil, err
+	}
+	return k, k.Wipe, nil
+}
+
 // seal seals the platform secret sec under the PIN, checks that it unseals and only then replaces the file of id in
 // one step (KS-18, KS-19): whatever happens before leaves the old file, and both open with the same PIN.
 func (t Store) seal(tr tpm2.Transport, p *tpm2.Properties, id string, pin, sec []byte) error {
-	k, err := crypto.DeriveTPMPIN(id, pin)
+	k, wipe, err := stretch(id, pin)
 	if err != nil {
 		return err
 	}
-	defer k.Wipe()
+	defer wipe()
 	masked, err := k.Mask(sec)
 	if err != nil {
 		return err
@@ -359,11 +369,11 @@ func unseal(tr tpm2.Transport, f *tpmFile, id string, pin []byte) (crypto.Secret
 		}
 		return sec, nil
 	}
-	k, err := crypto.DeriveTPMPIN(id, pin)
+	k, wipe, err := stretch(id, pin)
 	if err != nil {
 		return nil, err
 	}
-	defer k.Wipe()
+	defer wipe()
 	masked, err := tpm2.Unseal(tr, o, k.Auth)
 	if err != nil {
 		return nil, err

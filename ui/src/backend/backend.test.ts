@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeBackend } from './fake';
+import { fakeKey } from './fake-transparency';
 import { diffSnapshots, type Snapshot } from './fake-history';
 import { fakeItem, sampleData } from './sample';
 import { ITEM_SCHEMAS, isConcealedKind, isMultilineKind } from './schema';
@@ -331,24 +332,25 @@ describe('FakeBackend', () => {
 
   it('sets witnesses within their bounds', async () => {
     const transparency = backend().transparency as NonNullable<FakeBackend['transparency']>;
-    const kid = 'ab'.repeat(32);
-    for (const [kids, k] of [
+    const key = fakeKey('w2');
+    for (const [keys, k] of [
       [['zz'], 1],
-      [[kid], 2],
-      [[kid], 0],
-      [[kid, kid], 1],
+      [[key], 2],
+      [[key], 0],
+      [[key, key], 1],
       [[], 1],
-      [Array.from({ length: 9 }, (_, i) => String(i).repeat(64)), 1],
+      [Array.from({ length: 9 }, (_, i) => fakeKey(`w${String(i)}`)), 1],
     ] as const) {
-      await expect(transparency.setWitnesses([...kids], k)).rejects.toMatchObject({ code: 'invalid' });
+      await expect(transparency.setWitnesses([...keys], k)).rejects.toMatchObject({ code: 'invalid' });
     }
-    await transparency.setWitnesses(['a1'.repeat(32), kid], 2);
+    await transparency.setWitnesses([fakeKey('w1.example'), key, fakeKey('w2', false)], 2);
     const view = await transparency.getTransparency();
     expect(view.witnesses.map((w) => [w.stale, w.at === null])).toEqual([
       [false, false],
       [true, true],
     ]);
     await transparency.setWitnesses([], 0);
+    await expect(transparency.confirmGeneration(1)).rejects.toMatchObject({ code: 'invalid' });
     transparency.fail = 'unavailable';
     await expect(transparency.getTransparency()).rejects.toMatchObject({ code: 'unavailable' });
     const locked = new FakeBackend({ locked: true }).transparency as NonNullable<FakeBackend['transparency']>;

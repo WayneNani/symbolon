@@ -39,6 +39,15 @@ func NewCosigner(name string, vkeys []string) (Cosigner, error) {
 // Name returns the co-signer's name.
 func (c Cosigner) Name() string { return c.name }
 
+// Keys returns the text forms of the verifier keys, as NewCosigner takes them.
+func (c Cosigner) Keys() []string {
+	out := make([]string, len(c.keys))
+	for i, k := range c.keys {
+		out[i] = k.String()
+	}
+	return out
+}
+
 // PostQuantum reports whether the co-signer has an ML-DSA-44 key (CO-1, CO-6).
 func (c Cosigner) PostQuantum() bool { return c.has(crypto.NoteCosignMLDSA44) }
 
@@ -53,7 +62,7 @@ func (c Cosigner) overlaps(d Cosigner) bool {
 	})
 }
 
-// CheckCosigners checks the co-signers of one configuration (CO-1, §9.9): at most MaxWitnesses, which differ in name and
+// CheckCosigners checks the co-signers of one configuration (CO-1, CL-2): at most MaxWitnesses, which differ in name and
 // in every key (the Ed25519 co-signature does not sign the name). ErrMalformed otherwise.
 func CheckCosigners(cs []Cosigner) error {
 	if len(cs) > MaxWitnesses {
@@ -97,6 +106,23 @@ func (n Note) Cosigned(c Cosigner, now uint64) (uint64, error) {
 		return 0, ErrSpread
 	}
 	return first, nil
+}
+
+// Ahead reports whether a co-signature's time lies more than MaxAhead after now, the verifier's clock in seconds
+// since 1970 (TL-15): such a co-signature is refused. now is a clock reading, so now+MaxAhead does not overflow.
+func Ahead(time, now uint64) bool { return time > now+MaxAhead }
+
+// Record returns the note as a server stores it for a co-signer (TL-14): the checkpoint with only the lines of
+// the log key and of the co-signer's keys, in the order of n.
+func (n Note) Record(log VerifierKey, c Cosigner) Note {
+	keys := append([]VerifierKey{log}, c.keys...)
+	out := Note{Checkpoint: n.Checkpoint}
+	for _, l := range n.Lines {
+		if slices.ContainsFunc(keys, func(k VerifierKey) bool { return k.key.Name() == l.Name && k.id == l.KeyID }) {
+			out.Lines = append(out.Lines, l)
+		}
+	}
+	return out
 }
 
 // Quorum is what a holder requires of its co-signers: K of them (TL-5), PQ of these post-quantum capable (pq_min, CO-6).
@@ -153,7 +179,7 @@ func (q Quorum) Witnessed(sizes []CosignedSize) uint64 {
 	return min(w, Witnessed(pq, q.PQ))
 }
 
-// Advance is the witness's decision on a checkpoint (WI-2 from §9): it returns the checkpoint to store and then co-sign,
+// Advance is the witness's decision on a checkpoint (WI-2): it returns the checkpoint to store and then co-sign,
 // given the newest one it co-signed (origin, size 0 and EmptyRoot for none) and the consistency proof between them. The
 // note must carry a valid line of the log key (CheckLog; ErrSignature without one). Another origin is ErrOrigin, a
 // smaller size ErrRollback, the same size with another root or a proof that does not verify ErrSplit. The same

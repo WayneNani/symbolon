@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 )
 
-// NoteKeyType is a signature type of C2SP signed-note (spec/20 §9.2): the byte that enters the key ID and stands in
+// NoteKeyType is a signature type of C2SP signed-note (spec/20 §2.2): the byte that enters the key ID and stands in
 // front of the public key in a verifier key.
 type NoteKeyType byte
 
@@ -26,7 +26,7 @@ const (
 	NoteCosignMLDSA44 NoteKeyType = 0x06
 )
 
-// Sizes and limits of the checkpoint signatures (spec/20 §9.2, §9.4).
+// Sizes and limits of the checkpoint signatures (spec/20 §7).
 const (
 	// NoteSeedSize is the size of the seed of a NoteSigner of every type (Ed25519 seed or ML-DSA ξ).
 	NoteSeedSize = 32
@@ -40,7 +40,7 @@ const (
 	noteTimeSize = 8
 )
 
-// Checkpoint is a tree head of the transparency log (spec/20 §9.2): the origin of the log, its size and its root. It
+// Checkpoint is a tree head of the transparency log (spec/20 §2.2): the origin of the log, its size and its root. It
 // is the only thing a NoteSigner signs and a NoteKey verifies.
 type Checkpoint struct {
 	Origin string

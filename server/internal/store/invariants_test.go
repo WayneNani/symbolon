@@ -98,8 +98,10 @@ var invariants = []struct{ name, sql string }{
 		          'share_access', 'send_share_link_code', 'send_request_link_code', 'request_code', 'queue_mail',
 		          'purge_mail_jobs', 'claim_mail', 'mail_result', 'mail_jobs_forget',
 		          -- transparency log (spec/20): the trigger that logs account-log entries, the public reads of the
-		          -- head, the leaf hashes and the co-signatures (no leaf), the store of a checked co-signature
-		          'tlog_append', 'tlog_head', 'tlog_leaf_hashes', 'tlog_cosignatures', 'tlog_put_cosignature',
+		          -- head, the leaf hashes and the records (no leaf), the store of a checked record, the signer's take of
+		          -- the operator's confirmation (LK-3b)
+		          'tlog_append', 'tlog_head', 'tlog_leaf_hashes', 'tlog_records_of', 'tlog_put_record',
+		          'tlog_take_resume',
 		          -- agent requests (spec/23 §3.1): the machine's store and decision fetch, the account's list and
 		          -- decision with their own checks and limits, the bounded purge, the ping and the revocation trigger
 		          'create_agent_request', 'get_agent_decision', 'list_agent_requests', 'put_agent_decision',

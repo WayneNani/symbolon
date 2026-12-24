@@ -201,6 +201,7 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
 const transparencyCases: [keyof TransparencyBackend, string, unknown[]][] = [
   ['getTransparency', 'GetTransparency', []],
   ['setWitnesses', 'SetWitnesses', [['ab'], 1]],
+  ['confirmGeneration', 'ConfirmGeneration', [2]],
 ];
 
 /** The ImportBackend methods (spec/11 IE-24, OI-103). */

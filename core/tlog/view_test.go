@@ -16,7 +16,7 @@ func (tr *tree) add(l Leaf) {
 	tr.hashes = append(tr.hashes, l.Hash())
 }
 
-func (tr *tree) head(n int) Head { return NewHead("o", uint64(n), Root(tr.hashes[:n])) }
+func (tr *tree) head(n int) Checkpoint { return Checkpoint{Size: uint64(n), Root: Root(tr.hashes[:n])} }
 
 func entry(b byte) Hash { return Hash{b, 0xab} }
 
@@ -65,7 +65,7 @@ func TestViewExtend(t *testing.T) {
 	if err != nil || same.Root != step.Root {
 		t.Fatalf("same head: %v", err)
 	}
-	if _, err := v.Extend(NewHead("o", 0, EmptyRoot()), nil); err != nil {
+	if _, err := v.Extend(Checkpoint{Size: 0, Root: EmptyRoot()}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -80,24 +80,24 @@ func TestViewExtendRejects(t *testing.T) {
 	bad := Leaf{V: 2, Account: a, Seq: 2, Entry: entry(2)}
 	for _, tc := range []struct {
 		name   string
-		h      Head
+		h      Checkpoint
 		leaves [][]byte
 		want   error
 	}{
 		{"rollback", tr.head(1), nil, ErrRollback},
-		{"same size, other root", NewHead("o", 2, Hash{1}), nil, ErrSplit},
-		{"wrong root", NewHead("o", 4, tr.head(3).Root), tr.enc[2:4], ErrSplit},
+		{"same size, other root", Checkpoint{Size: 2, Root: Hash{1}}, nil, ErrSplit},
+		{"wrong root", Checkpoint{Size: 4, Root: tr.head(3).Root}, tr.enc[2:4], ErrSplit},
 		{"too few leaves", tr.head(4), tr.enc[2:3], ErrMalformed},
 		{"too many leaves", tr.head(3), tr.enc[2:4], ErrMalformed},
 		{"bad leaf", tr.head(3), [][]byte{bad.Encode()}, ErrMalformed},
-		{"too large", NewHead("o", MaxViewLeaves+1, Hash{}), nil, ErrTooLarge},
+		{"too large", Checkpoint{Size: MaxViewLeaves + 1}, nil, ErrTooLarge},
 	} {
 		if _, err := v.Extend(tc.h, tc.leaves); !errors.Is(err, tc.want) {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 	}
 	// A view of exactly MaxViewLeaves is allowed (the limit is not off by one): it fails on the leaf count.
-	if _, err := v.Extend(NewHead("o", MaxViewLeaves, Hash{}), nil); !errors.Is(err, ErrMalformed) {
+	if _, err := v.Extend(Checkpoint{Size: MaxViewLeaves}, nil); !errors.Is(err, ErrMalformed) {
 		t.Fatal("MaxViewLeaves")
 	}
 }
@@ -452,14 +452,14 @@ func TestViewTags(t *testing.T) {
 		leaves[i], hashes[i] = l.Encode(), l.Hash()
 	}
 	v := NewView()
-	full, err := v.Extend(NewHead("o", MaxViewTags, Root(hashes[:MaxViewTags])), leaves[:MaxViewTags])
+	full, err := v.Extend(Checkpoint{Size: MaxViewTags, Root: Root(hashes[:MaxViewTags])}, leaves[:MaxViewTags])
 	if err != nil || len(full.Tags) != MaxViewTags || full.Check() != nil {
 		t.Fatalf("%d tags: %v", len(full.Tags), err)
 	}
-	if _, err := full.Extend(NewHead("o", MaxViewTags+1, Root(hashes)), leaves[MaxViewTags:]); !errors.Is(err, ErrTooLarge) {
+	if _, err := full.Extend(Checkpoint{Size: MaxViewTags + 1, Root: Root(hashes)}, leaves[MaxViewTags:]); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("one more: %v", err)
 	}
-	if _, err := full.Extend(NewHead("o", MaxViewTags+1, Hash{1}), leaves[MaxViewTags:]); !errors.Is(err, ErrSplit) {
+	if _, err := full.Extend(Checkpoint{Size: MaxViewTags + 1, Root: Hash{1}}, leaves[MaxViewTags:]); !errors.Is(err, ErrSplit) {
 		t.Fatalf("split: %v", err)
 	}
 	last := full.Tags[MaxViewTags-1]

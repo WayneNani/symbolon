@@ -56,7 +56,7 @@ func (w *world) withTransparency(tt sync.TransparencyTransport) {
 // failingTree is a transparency transport whose tree head cannot be fetched.
 type failingTree struct{ sync.TransparencyTransport }
 
-func (failingTree) GetTreeHead(context.Context) (tlog.Served, error) {
+func (failingTree) GetTreeHead(context.Context, string) (tlog.Served, error) {
 	return tlog.Served{}, errInjected
 }
 

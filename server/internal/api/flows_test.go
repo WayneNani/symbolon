@@ -284,7 +284,7 @@ func TestRequestProof(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		srv2 := httptest.NewServer(auth.Middleware(st2, time.Now, api.NewHandler(api.Config{Store: st2, WebAuthn: wa, Origin: origin})))
+		srv2 := httptest.NewServer(auth.Middleware(st2, time.Now, api.NewHandler(api.Config{Store: st2, WebAuthn: wa, Origin: origin, Log: testLog(st2, nil)})))
 		t.Cleanup(srv2.Close)
 		proof := auth.SignRequest(alice.session, path, token, body, time.Now())
 		if s := post("Symbolon "+alice.token, proof, body); s != http.StatusOK {

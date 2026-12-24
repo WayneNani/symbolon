@@ -106,7 +106,11 @@ func (x *App) ResolveAlert(id, decision string) error { return x.b.ResolveAlert(
 // Transparency is the status of the transparency log (spec 20 §5).
 type Transparency struct {
 	// On is false while the app reads its own copy (nothing is scanned).
-	On        bool
+	On bool
+	// Generation is the tree's (20 CL-1). PQLow: fewer witnesses must be post-quantum capable than by default (CO-6).
+	Generation int64
+	PQLow      bool
+
 	Size      int64
 	Witnessed int64
 	Threshold int
@@ -131,8 +135,12 @@ type Transparency struct {
 
 // Witness is a configured witness and its newest verified co-signature.
 type Witness struct {
-	// Kid is the witness's key id, 64 hex digits.
-	Kid string
+	Name string
+	// Keys are its verifier keys, one per line. PostQuantum: one of them is an ML-DSA-44 key.
+	Keys        string
+	PostQuantum bool
+	// Invalid: the co-signature the server relays does not count (20 CO-4).
+	Invalid bool
 	// Size is the tree size of the newest co-signature, At its RFC 3339 time ("" without one).
 	Size int64
 	At   string
@@ -159,11 +167,12 @@ func (x *App) Transparency() (*Transparency, error) {
 }
 
 func transparency(v vaultapp.TransparencyView) *Transparency {
-	t := &Transparency{On: v.On, Size: int64(v.Size), Witnessed: int64(v.Witnessed), Threshold: v.Threshold, //nolint:gosec // G115: tree sizes are bounded (tlog)
+	t := &Transparency{On: v.On, Generation: int64(v.Generation), PQLow: v.PQLow, Size: int64(v.Size), Witnessed: int64(v.Witnessed), Threshold: v.Threshold, //nolint:gosec // G115: tree sizes are bounded (tlog)
 		OwnStale: v.OwnStale, Own: v.Own, Problem: deref(v.Problem)}
 	ws := make([]Witness, 0, len(v.Witnesses))
 	for _, w := range v.Witnesses {
-		ws = append(ws, Witness{Kid: w.Kid, Size: int64(w.Size), At: deref(w.At), Stale: w.Stale}) //nolint:gosec // G115: tree sizes are bounded (tlog)
+		ws = append(ws, Witness{Name: w.Name, Keys: strings.Join(w.Keys, "\n"), PostQuantum: w.PostQuantum,
+			Invalid: w.Invalid, Size: int64(w.Size), At: deref(w.At), Stale: w.Stale}) //nolint:gosec // G115: tree sizes are bounded (tlog)
 		if w.Stale {
 			t.Stale++
 		}
@@ -182,8 +191,11 @@ func transparency(v vaultapp.TransparencyView) *Transparency {
 	return t
 }
 
-// SetWitnesses sets the witnesses this device requires (20 TL-5): kids of 64 hex digits separated by white space, and
-// the number of them required (0 with no kid switches witnesses off).
-func (x *App) SetWitnesses(kids string, threshold int) error {
-	return x.b.SetWitnesses(strings.Fields(kids), threshold)
+// SetWitnesses sets the witnesses this device requires (20 TL-5): their verifier keys separated by white space, and the
+// number of witnesses required (0 with no key switches witnesses off).
+func (x *App) SetWitnesses(keys string, threshold int) error {
+	return x.b.SetWitnesses(strings.Fields(keys), threshold)
 }
+
+// ConfirmGeneration takes a new generation of the tree that the operator announced on another channel (20 CL-1).
+func (x *App) ConfirmGeneration(n int) error { return x.b.ConfirmGeneration(n) }

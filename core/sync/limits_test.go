@@ -12,7 +12,7 @@ import (
 // plant adds leaves of n other accounts to the tree the device sees, on top of the server's.
 func (x *dev) plant(tt *tl, n int) {
 	x.w.t.Helper()
-	h, err := tt.s.GetTreeHead(x.w.ctx)
+	h, err := tt.s.GetTreeHead(x.w.ctx, treeOrigin)
 	ok(x.w.t, err)
 	tree, err := tt.s.GetTreeLeaves(x.w.ctx, 0, h.Size)
 	ok(x.w.t, err)
@@ -111,13 +111,8 @@ func TestStateReserve(t *testing.T) {
 		t.Fatalf("view of %d leaves, had %d", got, size)
 	}
 	// A gossiped tree head beyond the view is not taken for a rollback.
-	p := struct {
-		Logs  sync.Logs      `cbor:"logs"`
-		Heads []sync.HeadRef `cbor:"heads"`
-		Time  uint64         `cbor:"time"`
-		Tlog  *sync.TreeRef  `cbor:"tlog"`
-	}{Logs: b.e.State().Logs, Heads: []sync.HeadRef{},
-		Tlog: &sync.TreeRef{Size: uint64(len(tt.tree)), Root: tlog.Root(treeHashes(tt.tree))}}
+	p := gossip{Logs: b.e.State().Logs, Heads: []sync.HeadRef{},
+		Tlog: &sync.GossipTree{N: 1, TreeRef: sync.TreeRef{Size: uint64(len(tt.tree)), Root: tlog.Root(treeHashes(tt.tree))}}}
 	craft(t, b, c.holder, b.d.AKEpoch(), 2, b.d.AK(), p)
 	ok(t, b.e.CheckGossip(w.ctx, b.d.AK(), b.d.AKEpoch()))
 	if got := b.e.Transparency().Size; got != size {
@@ -250,4 +245,12 @@ func TestHeadAfterFailedOperation(t *testing.T) {
 	if y.headOf(x.vault) != x.headOf(x.vault) {
 		t.Fatalf("head %+v, want %+v", y.headOf(x.vault), x.headOf(x.vault))
 	}
+}
+
+// gossip is the plaintext of a gossip record (07 XC-5).
+type gossip struct {
+	Logs  sync.Logs        `cbor:"logs"`
+	Heads []sync.HeadRef   `cbor:"heads"`
+	Time  uint64           `cbor:"time"`
+	Tlog  *sync.GossipTree `cbor:"tlog"`
 }

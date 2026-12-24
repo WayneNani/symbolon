@@ -941,11 +941,11 @@ func (c *memConn) ListAccessRequests(ctx context.Context, v logs.ID) ([]sync.Acc
 	return c.Session.ListAccessRequests(ctx, v)
 }
 
-func (c *memConn) GetTreeHead(ctx context.Context) (tlog.Served, error) {
+func (c *memConn) GetTreeHead(ctx context.Context, origin string) (tlog.Served, error) {
 	if err := c.hit(); err != nil {
 		return tlog.Served{}, err
 	}
-	h, err := c.Session.GetTreeHead(ctx)
+	h, err := c.Session.GetTreeHead(ctx, origin)
 	if c.n.treeTamper != nil {
 		h = c.n.treeTamper(h)
 	}

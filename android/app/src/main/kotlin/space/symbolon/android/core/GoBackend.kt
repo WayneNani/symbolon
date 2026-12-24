@@ -157,15 +157,18 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             on = t.on, size = t.size, witnessed = t.witnessed, threshold = t.threshold.toInt(),
             witnesses = (0 until ws.len().toInt()).map { i ->
                 val w = ws.get(i.toLong())
-                Witness(w.kid, w.size, w.at, w.stale)
+                Witness(w.name, w.keys, w.postQuantum, w.invalid, w.size, w.at, w.stale)
             },
             stale = t.stale.toInt(), alarm = t.alarm, alarmAccount = t.alarmAccount, alarmSize = t.alarmSize,
             alarmOther = t.alarmOther, conflicts = t.conflicts.toInt(), allConflicts = t.allConflicts.toInt(),
-            ownStale = t.ownStale, own = t.own, problem = t.problem,
+            ownStale = t.ownStale, own = t.own, problem = t.problem, generation = t.generation,
+            pqLow = t.pqLow,
         )
     }
 
-    override fun setWitnesses(kids: String, threshold: Int) = call { app.setWitnesses(kids, threshold.toLong()) }
+    override fun setWitnesses(keys: String, threshold: Int) = call { app.setWitnesses(keys, threshold.toLong()) }
+
+    override fun confirmGeneration(generation: Int) = call { app.confirmGeneration(generation.toLong()) }
 
     override fun waitingVaults(after: String): WaitingPage = call {
         val l = app.waitingVaults(after)

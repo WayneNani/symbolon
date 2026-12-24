@@ -55,6 +55,7 @@ import (
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/hidbroker"
 	"github.com/WayneNani/symbolon/internal/keystore"
@@ -65,6 +66,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
+	"github.com/WayneNani/symbolon/server/internal/translog"
 )
 
 const (
@@ -408,8 +410,10 @@ func server(t *testing.T) (*httptest.Server, string) {
 	srv := httptest.NewUnstartedServer(nil)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
+	tlogOrigin, err := tlog.Origin(srv.URL, 1)
+	must(t, err)
 	srv.Config.Handler = auth.Middleware(st, time.Now, api.NewHandler(api.Config{Store: st, WebAuthn: wa,
-		Origin: srv.URL}))
+		Origin: srv.URL, Log: translog.New(translog.Config{Store: st, Origin: tlogOrigin})}))
 	token, _ := auth.NewToken()
 	_, err = db.Admin.Exec(ctx, "insert into app.invites (token_hash, expires_at) values ($1, now() + interval '1 hour')",
 		auth.InviteHash(token))

@@ -34,8 +34,13 @@ func TestMatrix(t *testing.T) {
 				run("export and import", exportImport)
 				return
 			}
-			run("old devices, new server", oldDevices)
 			run("new devices, old server", newDevices)
+			if s.apart {
+				run("old devices, new server", staleDevices)
+				run("export and import", exportImport)
+				return
+			}
+			run("old devices, new server", oldDevices)
 			run("devices of both", mixedDevices)
 			run("written by old clients on the new server", func(t *testing.T, _ state, old, cur programs) { crossWritten(t, cur, old, cur) })
 			run("written by new clients on the old server", func(t *testing.T, _ state, old, cur programs) { crossWritten(t, old, cur, old) })
@@ -53,6 +58,25 @@ func oldDevices(t *testing.T, s state, old, cur programs) {
 	write(w, old, dir, "old")
 	write(w, cur, dir, "updated")
 	write(w, old, dir, "downgraded")
+}
+
+// staleDevices: a device of a state apart meets the updated server. It still reads and writes; once it is updated, it holds
+// what it wrote, and the old programs refuse its directory and leave it alone.
+func staleDevices(t *testing.T, s state, old, cur programs) {
+	w, dir := s.load(t)
+	w.serve(cur)
+	alice := func(p programs) *client { return w.client(p, filepath.Join(dir, homeAlice)) }
+	alice(old).must("written by the old one\n", "item", "edit", "mail", "--password")
+	equal(t, alice(cur).secret("mail"), "written by the old one")
+	alice(cur).must("", "status")
+	before := digest(t, alice(old).dir)
+	if r := alice(old).run("", "status"); r.code != 1 || r.out != "" || r.err != "symbolon: sync: invalid client state\n" {
+		t.Fatalf("not refused: %v", r)
+	}
+	if digest(t, alice(old).dir) != before {
+		t.Fatal("the refused directory changed")
+	}
+	write(w, cur, dir, "updated")
 }
 
 // newDevices: the devices are updated before the server.

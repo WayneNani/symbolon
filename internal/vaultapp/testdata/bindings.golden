@@ -25,6 +25,7 @@ CancelSetup() (error)
 CheckContact(string) (ContactCheck, error)
 ChooseImportFile() (*ImportFile, error)
 ConfirmAccount(string) (RecoveryCodesResult, error)
+ConfirmGeneration(int) (error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
 CopyField(string, string) (CopyResult, error)
 CopySshPublicKey(string) (CopyResult, error)
@@ -235,7 +236,7 @@ SyncStatus {state: string, lastSync: *string, problem: *string, device: string, 
 TotpCode {code: string, period: number, validUntil: number}
 TotpView {issuer: *string, account: *string}
 TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string}
-TransparencyView {on: bool, size: number, witnessed: number, threshold: number, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
+TransparencyView {on: bool, generation: number, size: number, witnessed: number, threshold: number, pqLow: bool, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
 VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
 VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool, ownerAccepted: bool}
@@ -243,4 +244,4 @@ VersionSummary {rev: number, by: string, change: string, changedPaths: []string,
 WaitingEntryView {seq: number, type: string, account: string}
 WaitingVault {id: string, kind: string, ownerId: string, ownerName: string, safetyNumber: string, role: string, inUse: bool, name: string, problem: *string}
 WaitingVaults {vaults: []WaitingVault, next: *string}
-WitnessView {kid: string, size: number, at: *string, stale: bool}
+WitnessView {name: string, keys: []string, postQuantum: bool, invalid: bool, size: number, at: *string, stale: bool}

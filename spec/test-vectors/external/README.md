@@ -107,7 +107,7 @@ Copyright the Wycheproof authors. Licensed under the Apache License, Version 2.0
 <https://www.apache.org/licenses/LICENSE-2.0> and in the root `LICENSE` of this repository. The subsets are modified
 (test cases and fields removed, 2026-12-21); `hmac_sha256_test.json` is unchanged.
 
-## C2SP checkpoints (`c2sp/`, 20 §9, OI-303)
+## C2SP checkpoints (`c2sp/`, 20 §2)
 
 Signed notes of other implementations and of the specifications, run by `TestExternalNotes` (`core/tlog`). A case has the
 expected `origin`, the verifier key `vkey`, the `note` and a `result`: `valid` (parses, encodes to the same bytes, and the

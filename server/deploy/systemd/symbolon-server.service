@@ -40,6 +40,13 @@ Environment=SYMBOLON_TRUSTED_PROXIES=127.0.0.1/32
 # Push server behind an internal CA (NT-21): its CA bundle, for the push client only.
 #LoadCredential=push-ca.crt:/etc/symbolon/push-ca.crt
 #Environment=SYMBOLON_PUSH_CA=%d/push-ca.crt
+# Optional signed checkpoints for transparency witnesses (spec/20 §3, docs/betrieb.md 6b). Exclude the state directory from
+# every backup. A witness with a push URL also needs an IPAddressAllow= line.
+#LoadCredentialEncrypted=symbolon-tlog-seed
+#StateDirectory=symbolon-tlog
+#Environment=SYMBOLON_TLOG_SEED_FILE=%d/symbolon-tlog-seed
+#Environment=SYMBOLON_TLOG_LOCK_DIR=%S/symbolon-tlog
+#Environment="SYMBOLON_WITNESSES=<verifier key> <verifier key> https://witness.example.net/prefix"
 
 # Identity: transient unprivileged user, own user namespace, no capabilities, no privilege gain
 DynamicUser=yes

@@ -83,7 +83,7 @@ installiert und läuft getrennt vom Server (konzept §1.1):
 | `symbolon-mailer` (E-Mail-Bestätigung der Links) | eigener Container, einziger Weg zum SMTP-Server | aus | Abschnitt 6 |
 | Push-Dienst (z. B. ntfy) für die Android-App | eigener Dienst | aus | Abschnitt 6 |
 | `symbolon-icons` (Website-Icons) | eigener Container, eigene Herkunft, Ausgang nur HTTPS | nicht installiert | Abschnitt 6a |
-| `symbolon-witness` (Transparenz-Zeuge) | bei Dritten, nicht beim Betreiber | nicht installiert | Abschnitt 6b |
+| `symbolon-witness` (Transparenz-Zeuge) oder ein fremder C2SP-Zeuge | bei Dritten, nicht beim Betreiber | nicht installiert | Abschnitt 6b |
 | IdP einer Organisation | extern; der Server liest nur eine Datei mit Schlüsseln | aus | Abschnitt 6c |
 | `symbolon-broker` (CI-Jobs) | eigener Host | nicht installiert | [broker.md](broker.md) |
 | `symbolon-eso` (External Secrets Operator) | im Kubernetes-Cluster | nicht installiert | [kubernetes.md](kubernetes.md) |
@@ -677,30 +677,64 @@ ohne offenen Port, die den Baum regelmäßig abholen, jede Erweiterung mit einem
 gegenzeichnen. Ein Zeuge sollte **nicht** vom Betreiber des Servers betrieben werden: am besten von einem Freund, einem
 Familienmitglied mit eigenem Rechner oder auf einer anderen Symbolon-Instanz.
 
-Der Zeuge braucht nur ausgehendes HTTPS zum Server und speichert genau zwei Dateien: den Schlüssel (`witness.key`,
-0600) und seinen letzten gegengezeichneten Baumkopf (`witness.state`). Er sieht nur Größe und Wurzel des Baums und die
-inneren Hashes der Konsistenzbeweise, keine Konto-IDs, keine Blätter (WI-4).
+**Checkpoints einschalten.** Zeugen zeichnen nur Checkpoints gegen, die der Server mit seinem **Log-Schlüssel**
+signiert hat (C2SP, spec/20 §2.3). Ohne Log-Seed läuft der Server normal, signiert nichts und schreibt das beim Start ins
+Journal.
+
+1. Seed erzeugen, ins Secret legen und getrennt sichern (geht er verloren, braucht die Instanz eine neue Generation):
+   ```sh
+   umask 077; head -c 32 /dev/urandom > tlog-seed
+   podman secret create symbolon-tlog-seed tlog-seed   # danach die Datei verschlüsselt sichern und hier löschen
+   ```
+   Variante B: `systemd-creds encrypt --name=symbolon-tlog-seed tlog-seed /etc/credstore.encrypted/symbolon-tlog-seed`.
+2. In `symbolon-server.container` (bzw. `.service`) die Zeilen mit `tlog` einkommentieren, `symbolon-tlog.volume`
+   nach `/etc/containers/systemd/` kopieren. Auf dem Volume liegt nur die **Konsistenzsperre**: der zuletzt signierte
+   Checkpoint. Es gehört **in kein Backup**. Passt die Datenbank nicht mehr zur Sperre, signiert der Server nicht und
+   meldet einen Alarm.
+3. Server neu starten. Das Journal nennt den Prüfschlüssel des Logs (`log_key`, für die Zeugen). Er warnt außerdem, dass
+   die Sperre fehlt; das ist beim ersten Start richtig. Zeigt `symbolon transparency status` auf einem Gerät, das den
+   Baum schon kannte, keinen Alarm und dieselbe Größe und Wurzel wie `symbolon-admin tlog`, den Baum bestätigen:
+   `symbolon-admin tlog resume` (gilt eine Stunde lang und einmal).
+
+**Eigener Zeuge (`symbolon-witness`).** Er braucht nur ausgehendes HTTPS zum Server und speichert genau zwei Dateien:
+den Seed seiner Schlüssel (`witness.key`, 0600) und seinen letzten gegengezeichneten Checkpoint (`witness.state`). Er
+sieht nur Größe und Wurzel des Baums und die inneren Hashes der Konsistenzbeweise, keine Konto-IDs, keine Blätter (WI-4).
 
 ```sh
-# auf dem Rechner des Zeugen
-symbolon-witness init --dir /var/lib/symbolon-witness --server https://vault.example.org
-# gibt die Kennung (kid, 64 Hex-Ziffern) aus; dem Betreiber und den Nutzern über einen zweiten Kanal mitteilen
+# auf dem Rechner des Zeugen; log_key aus dem Journal des Servers
+symbolon-witness init --dir /var/lib/symbolon-witness --server https://vault.example.org \
+  --name witness.example.net/alice --log-vkey '<log_key>'
+# gibt zwei Prüfschlüssel in einer Zeile aus; dem Betreiber und den Nutzern über einen zweiten Kanal mitteilen
 symbolon-witness run --dir /var/lib/symbolon-witness --interval 5m
 ```
 
-Der Betreiber erlaubt den Zeugen in der Server-Konfiguration (höchstens 8, kommagetrennt):
+**Zeugen eintragen.** Der Betreiber nennt höchstens 8 Zeugen, durch Kommas getrennt, jeden mit seinen Prüfschlüsseln
+(Ed25519 und möglichst ML-DSA-44) und einer Push-URL, falls der Zeuge nicht selbst pollt:
 
 ```
-SYMBOLON_WITNESSES=<kid des Zeugen>[,<kid eines zweiten Zeugen>]
+SYMBOLON_WITNESSES=<Schlüssel 1> <Schlüssel 2>, <Schlüssel eines fremden Zeugen> https://witness.example.net/prefix
 ```
 
-Der Server nimmt Gegenzeichnungen nur von diesen Kennungen an, prüft Signatur, Origin und Wurzel und gibt die neueste
-je Zeuge an die Clients weiter. Die Nutzer tragen die Kennungen auf ihren Geräten ein (`symbolon transparency
-witnesses <kid>…`, Schwelle mit `--threshold`; ein gekoppeltes Gerät übernimmt die Einstellung). Danach geben die
-Geräte Schlüsselmaterial an andere Konten erst weiter, wenn deren neuester Eintrag von genug Zeugen gegengezeichnet
-ist (`waiting for witnesses`: ein späterer Lauf nach der nächsten Runde des Zeugen klappt). Nach einem **Totalverlust**
-aller Geräte gibt man die Kennungen auf dem neuen Gerät vor `symbolon confirm --history` ein; die Bestätigung zeigt
-dann, ob das vorgelegte Konto-Log von frischen Gegenzeichnungen gedeckt ist (spec/20 TL-10).
+Zeugen mit URL sprechen das C2SP-Protokoll tlog-witness (etwa litewitness). Der Server schickt jedem höchstens alle 15
+Minuten (`SYMBOLON_TLOG_PUSH_INTERVAL`, nicht kürzer) und ohne Wachstum alle 4 Stunden einen Checkpoint. Dafür
+braucht er einen Weg nach außen: `symbolon-witness.network` kopieren, die Zeile `Network=` einkommentieren und den Ausgang
+von `10.89.253.0/29` am Host auf DNS und die Adressen der Zeugen (TCP 443) beschränken wie beim Mailer (Abschnitt 6).
+Der Betreiber des fremden Zeugen trägt vorher den `log_key` ein; sonst steht `status 404` oder `status 403` im Journal.
+
+Die Nutzer tragen die Zeugen auf ihren Geräten ein (`symbolon transparency witness add` und `witness require`, [cli.md](cli.md)). Danach geben
+die Geräte Schlüsselmaterial an andere Konten erst weiter, wenn deren neuester Eintrag von genug Zeugen gegengezeichnet
+ist (`waiting for witnesses`: ein späterer Lauf klappt, mit Push-Zeugen nach bis zu etwa 17 Minuten). Nach einem
+**Totalverlust** aller Geräte gibt man die Zeugen auf dem neuen Gerät vor `symbolon confirm --history` ein; die Bestätigung
+zeigt dann, ob das vorgelegte Konto-Log von frischen Gegenzeichnungen gedeckt ist (spec/20 TL-10).
+
+- **Verschiedene Betreiber und Implementierungen:** Wer zwei oder mehr Zeugen verlangt, wählt Zeugen verschiedener
+  Betreiber **und** verschiedener Software; ein Fehler darin träfe sonst alle zugleich. Der eigene Zeuge bleibt dabei (zum
+  Beispiel 2 von 3).
+- **Öffentliche Zeugen (Witness-Netz) nur auf Wunsch.** Die Aufnahme ist öffentlich und dauerhaft: Origin (also der
+  Hostname), Log-Schlüssel und Kontakt stehen in einer öffentlichen Liste, die Aufnahme-Mail im öffentlichen Archiv, und
+  Dritte zeichnen die Baumgröße über die Zeit auf. Die Domainkontrolle nachweisen (eine Datei unter `/.well-known/` mit
+  dem Log-Schlüssel) und die Aufnahme beantragen, bevor der Origin mit öffentlichen Zeugen beworben wird, sonst kann
+  jemand anderes ihn zuerst eintragen. Neutrale Absenderadresse und neutralen Kontakt verwenden.
 
 Systemd-Unit für den Zeugen (Beispiel):
 
@@ -721,55 +755,25 @@ Die **Uhr des Zeugen** muss stimmen (NTP, z. B. `systemd-timesyncd`). Server und
 an, deren Zeit nach ihrer eigenen Uhr mehr als 10 Minuten in der Zukunft liegt (spec/20 TL-15): Der Server lehnt den
 Upload mit `invalid_argument` ab, der Zeuge meldet bei jeder Runde `poll failed` im Journal, und die Clients warnen
 nach 24 Stunden, dass der Zeuge veraltet ist (TL-9). Sobald die Uhr wieder stimmt, zählt die nächste Runde.
-Gegenzeichnungen, die ein älterer Server von einem Zeugen mit vorgehender Uhr gespeichert hatte, löscht die Migration
-00031 einmalig.
 
-Meldet der Zeuge `ALARM: the server's tree does not extend the co-signed one`, hat der Server den Baum
-zurückgesetzt oder zwei verschiedene Bäume gezeigt. Der Zeuge zeichnet dann nichts mehr gegen, bis der Server wieder
-eine Erweiterung seines Stands zeigt; den Zustand nicht von Hand zurücksetzen, sondern den Betreiber fragen. Ein
-**Restore des Servers aus einem älteren Backup** setzt den Baum ebenfalls zurück: Zeugen und Clients melden dann einen
-Alarm (wie bei Konto- und Tresor-Logs, spec/03 FR-2). Nach einem Restore deshalb die Nutzer informieren; sie bestätigen
-den Alarm nach Prüfung mit `symbolon transparency accept`, der Zeuge braucht dann einen neuen Zustand (`init` in
-einem neuen Verzeichnis, neue Kennung an alle verteilen).
+**Alarme.** Der Zeuge meldet `ALARM: the server's tree does not extend the co-signed one`, der Server `ALARM:
+transparency log not signed` oder `ALARM: the witness co-signed another tree`. Dann passt die Datenbank nicht zu dem, was
+der Log-Schlüssel signiert hat: nach einem Restore oder weil jemand den Schlüssel gestohlen hat. Weder die Sperre noch den
+Zustand des Zeugen von Hand löschen oder zurücksetzen, sondern die Ursache klären.
 
-#### Künftig: C2SP-Checkpoints und fremde Zeugen (spec/20 §9, noch nicht umgesetzt)
+**Neue Generation.** Nach jedem Restore aus einem älteren Backup, nach jedem Snapshot-Restore von Host, VM oder Volume (er
+setzt auch die Sperre zurück, was der Server nur über einen fremden Zeugen mit Abruf-Adresse bemerkt) und nach Verlust oder Diebstahl des Log-Seeds beginnt der Baum
+unter einem neuen Origin `<host>/symbolon-tlog/<n>`; Zeugen setzen einen Origin nie zurück:
 
-**Spezifiziert am 2026-12-22, noch nicht umgesetzt (OI-303).** Bis zur Umstellung gilt alles oben; die hier
-genannten Befehle und Einstellungen gibt es noch nicht, ihre Namen können sich bei der Umsetzung noch ändern. Mit der
-Umstellung werden Baumköpfe zu C2SP-Checkpoints, die der Server mit einem eigenen **Log-Schlüssel** signiert, und der
-Server schickt sie zusätzlich an Zeugen, die das C2SP-Protokoll tlog-witness sprechen (etwa litewitness oder die
-Zeugen des Witness-Netzes). Für den Betrieb heißt das:
+1. Neuer Seed (Schritt 1 oben) und `SYMBOLON_TLOG_GENERATION=<n+1>` (anfangs 1); Server starten, den Baum vergleichen,
+   `symbolon-admin tlog resume`.
+2. Alle Zeugen neu einrichten: `init` in einem neuen Verzeichnis mit dem neuen `log_key`, neue Prüfschlüssel eintragen und
+   verteilen; fremde Zeugen brauchen den neuen Log-Schlüssel.
+3. Die Nutzer über einen zweiten Kanal informieren: Ihre Geräte melden die andere Generation (und einen
+   Alarm, wenn sie den zurückgesetzten Baum schon gesehen haben) und übernehmen sie erst nach ihrer Bestätigung
+   (`symbolon transparency generation <n+1>`).
 
-- **Log-Seed sichern.** Der Log-Schlüssel ist ein 32-Byte-Seed (Podman-Secret oder Datei mit 0600) und gehört ins
-  Backup. Geht er verloren, braucht die Instanz eine neue Generation (unten). Er wird nie zusammen mit der Sperre
-  zurückgespielt.
-- **Konsistenzsperre auf eigenem Volume.** Der Server merkt sich den zuletzt signierten Checkpoint in einer
-  Sperrdatei je Origin, auf einem Volume ohne Datenbank- und ohne Seed-Backup. Passt die Datenbank nicht mehr dazu
-  (etwa nach einem Restore), signiert er nicht und meldet einen Alarm im Log. Fehlt die Sperre, fragt er zuerst die
-  Zeugen nach ihrem letzten gegengezeichneten Stand; bietet keiner das an, signiert er erst nach
-  `symbolon-admin tlog resume`. Vorher den Baum mit `symbolon transparency status` auf einem Gerät vergleichen.
-- **Origin und Generation.** Der Origin ist `<host>/symbolon-tlog/<n>`, also der Hostname aus der Server-URL und die
-  Generation `n` (anfangs 1). Die Generation steht in der Konfiguration, nicht in der Datenbank. Die Clients
-  berechnen den Origin selbst; eine neue Generation übernehmen sie nur, wenn der Nutzer sie bestätigt
-  (`symbolon transparency generation <n>`). Deshalb eine neue Generation immer über einen zweiten Kanal ankündigen.
-- **Restore = neue Generation.** Nach jedem Restore aus einem älteren Backup und nach jedem Snapshot-Restore von Host,
-  VM oder Volume beginnt eine neue Generation mit neuem Log-Seed: Zeugen setzen einen Origin nie zurück, und einen
-  Snapshot-Restore, der auch die Sperre zurücksetzt, erkennt sonst niemand. Mit öffentlichen Zeugen deshalb
-  Point-in-Time-Recovery der Datenbank einrichten.
-- **Zeugen konfigurieren.** `SYMBOLON_WITNESSES` nennt je Zeuge seine Prüfschlüssel (C2SP-vkeys, Ed25519 und
-  optional ML-DSA-44) und, für Push, die `add-checkpoint`-URL; höchstens 8. Der Server schickt jedem Push-Zeugen
-  höchstens alle 15 Minuten (einstellbar) und ohne Wachstum alle 4 Stunden einen Checkpoint. `symbolon-witness`
-  pollt weiter alle 5 Minuten und bekommt bei `init` zusätzlich Origin und Log-vkey.
-- **Verschiedene Betreiber und Implementierungen.** Wer zwei oder mehr Zeugen verlangt, wählt Zeugen verschiedener
-  Betreiber **und** verschiedener Software; viele öffentliche Zeugen laufen auf wenigen Implementierungen, und ein
-  Fehler darin träfe alle zugleich. Der eigene Zeuge bleibt dabei (zum Beispiel 2 von 3).
-- **Öffentliche Zeugen (Witness-Netz) nur auf Wunsch.** Die Aufnahme ist öffentlich und dauerhaft: Origin (also der
-  Hostname), Log-vkey und Kontakt stehen in einer öffentlichen Liste, die Aufnahme-Mail im öffentlichen Archiv, und
-  Dritte zeichnen die Baumgröße über die Zeit auf. Vorher die Domainkontrolle nachweisen (eine Datei unter
-  `/.well-known/` mit dem Log-vkey) und die Aufnahme beantragen, bevor der Origin mit öffentlichen Zeugen beworben
-  wird, sonst kann jemand anderes ihn zuerst eintragen. Neutrale Absenderadresse und neutralen Kontakt verwenden.
-  Für die Instanz des Eigentümers erst nach der Umsetzung von Origin-Regeln, Kontinuitätsprüfung und Sperre
-  (spec/20 §9.10).
+Mit öffentlichen Zeugen deshalb Point-in-Time-Recovery der Datenbank einrichten.
 
 ### 6c. IdP für die Richtlinie „IdP erforderlich“ (optional, spec/24)
 
@@ -970,8 +974,8 @@ monatlich.
   Das ist gewollt; deshalb häufig sichern und nur nach Verlust zurückspielen. Nach einer echten Wiederherstellung:
   die Nutzer **vorher oder sofort** informieren (Zeitpunkt des Backups), denn ihre Geräte melden `SECURITY: …`
   (Rollback) und einen Transparenz-Alarm, den sie erst nach dieser Auskunft bestätigen sollten
-  ([handbuch.md](handbuch.md#sicherheitsmeldungen-forks-und-transparenz-alarme)); Zeugen brauchen einen neuen
-  Zustand (Abschnitt 6b); nach dem Backup gelöschte Konten erneut löschen (unten).
+  ([handbuch.md](handbuch.md#sicherheitsmeldungen-forks-und-transparenz-alarme)); das
+  Transparenz-Log beginnt eine neue Generation (Abschnitt 6b); nach dem Backup gelöschte Konten erneut löschen (unten).
 - **Nachladen durch die Clients** (spec/28 W-B, RU-1…RU-7): Nach der Ankündigung führen die Nutzer auf ihren Geräten
   `symbolon reupload` aus ([handbuch.md](handbuch.md#nach-einem-backup-restore-des-servers-symbolon-reupload)). Jedes
   Gerät lädt die Log-Einträge, die es neuer kennt als der Server, über den normalen Append-Pfad wieder hoch: Konto-Logs
@@ -1124,6 +1128,19 @@ nächsten Neustart auf dem neuen Schema. `app_rw` darf dafür genau die Spalte `
 lesen (Migration 00040). Wer ein Backup ohne Rechte zurückspielt (`pg_restore --no-privileges`), sieht ebenfalls „older“;
 dann fehlen `app_rw` alle Rechte, nicht nur dieses.
 
+**Migration 00042 (C2SP-Checkpoints, spec/20):** Sie löscht die gespeicherten Gegenzeichnungen. `SYMBOLON_WITNESSES`
+mit den alten Kennungen (64 Hex-Ziffern) lässt den neuen Server nicht starten: die Zeile vor dem Upgrade entfernen, danach
+wie in Abschnitt 6b Checkpoints einschalten und jeden Zeugen mit der neuen Version in einem neuen Verzeichnis einrichten.
+
+- **Server und alle Geräte zusammen aktualisieren, auch ohne Zeugen.** Trifft ein alter Client auf den neuen Server oder ein
+  neuer auf den alten, prüft er den Baum nicht und gibt keine Schlüssel an andere Konten weiter (Teilen, Entzug, Rotation
+  geteilter Tresore). Lesen und Schreiben gehen weiter.
+- **Nicht zurück:** Ein älterer Client öffnet ein Datenverzeichnis nicht mehr, das der neue benutzt hat („invalid client
+  state“). Er ändert es nicht.
+- **Clients verlangen nach dem Update keine Zeugen mehr**, bis die Nutzer die neuen Prüfschlüssel eintragen
+  (`symbolon transparency witness add`, `witness require`). Bis dahin vergleichen sie nur mit dem Baum des Servers.
+- **Zeugen mit Push-URL:** Der Server spricht sie über HTTPS nach außen an. Den Ausgang auf sie begrenzen (Abschnitt 6b).
+
 **Migration 00041 (Entzug nennt den letzten Kopf, spec/04 SY-10, HD-12, spec/05 RV-9):** Die Reihenfolge ist wichtig:
 
 1. **Zuerst den Server.** Mit einem älteren Server verweigern die neuen Clients jeden Entzug, die Herabstufung auf Lesen,
@@ -1195,8 +1212,9 @@ Migration lief (sonst startet sie nicht, siehe „Schema-Version“); dann das B
 - **Host:** CrowdSec auf den Caddy-Logs, Falco für Container-Laufzeit (Shell in einem Image ohne Shell ist ein
   sicheres Alarmzeichen).
 - **Optionale Dienste:** `symbolon-icons` und `symbolon-mailer` schreiben stündlich Summenzähler ins Journal; ob der
-  Mailer läuft, sieht der Server nicht (OI-177), also dessen Container selbst überwachen. Ein Zeuge meldet
-  `ALARM: …` in seinem Journal (Abschnitt 6b); der Zeuge läuft bei Dritten, die dir das melden sollten.
+  Mailer läuft, sieht der Server nicht (OI-177), also dessen Container selbst überwachen.
+- **Transparenz-Log:** Zeilen mit `ALARM: ` im Journal des Servers und des Zeugen (Abschnitt 6b); der Zeuge läuft bei
+  Dritten, die dir das melden sollten.
 - Noch nicht gebaut: OpenTelemetry und ein Metrik-Endpunkt (server/README.md, offene Punkte).
 
 ## Release
@@ -1371,7 +1389,8 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
 - [ ] Host: Plattenverschlüsselung, SSH nur mit Schlüssel, Updates des Systems; öffentlich erreichbar nur mit Rate
   Limits und CrowdSec davor.
 - [ ] Optionale Dienste nur, wenn gebraucht; jeder in eigenem Container und Netz.
-- [ ] Zeugen bei Dritten, nicht beim Betreiber; ihre Kennungen über einen zweiten Weg an die Nutzer.
+- [ ] Zeugen bei Dritten, nicht beim Betreiber; ihre Prüfschlüssel über einen zweiten Weg an die Nutzer.
+- [ ] Mit Zeugen: Log-Seed gesichert, Volume `symbolon-tlog` in keinem Backup, Ausgang nur zu den Zeugen.
 
 **Backups**
 
@@ -1379,7 +1398,7 @@ Konten löschen, Quoten, Aufbewahrung des Audits, welche optionalen Dienste lauf
   PBS-Snapshots der VM mit Qemu-Agent und Verschlüsselung beim Client.
 - [ ] Monatlich zurückspielen und vergleichen.
 - [ ] Fristen der Backups in der Datenschutzinformation der Instanz.
-- [ ] Nach einer echten Wiederherstellung: Sitzungen beenden, Nutzer informieren, Zeugen neu einrichten, gelöschte
+- [ ] Nach einer echten Wiederherstellung: Sitzungen beenden, Nutzer informieren, neue Generation des Transparenz-Logs (6b), gelöschte
   Konten erneut löschen.
 
 **Updates**

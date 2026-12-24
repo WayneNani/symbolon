@@ -9,7 +9,10 @@ export class WailsTransparency implements TransparencyBackend {
   getTransparency(): Promise<TransparencyView> {
     return this.call('GetTransparency');
   }
-  setWitnesses(kids: string[], threshold: number): Promise<void> {
-    return this.call('SetWitnesses', kids, threshold);
+  setWitnesses(keys: string[], threshold: number): Promise<void> {
+    return this.call('SetWitnesses', keys, threshold);
+  }
+  confirmGeneration(generation: number): Promise<void> {
+    return this.call('ConfirmGeneration', generation);
   }
 }

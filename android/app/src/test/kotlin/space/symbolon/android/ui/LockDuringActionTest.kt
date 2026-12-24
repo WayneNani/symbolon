@@ -204,7 +204,8 @@ class LockDuringActionTest {
             acceptError = ErrorCode.INTEGRITY
         }) { vm.accept() },
         Case("openTransparency") { vm.openTransparency() },
-        Case("saveWitnesses", { go { openTransparency() } }) { vm.saveWitnesses("ab".repeat(32), "1") },
+        Case("saveWitnesses", { go { openTransparency() } }) { vm.saveWitnesses("w1+0a1b2c3d+AQ==", "1") },
+        Case("confirmGeneration", { go { openTransparency() } }) { vm.confirmGeneration("2") },
         Case("openReport") { vm.openReport() },
         Case("openSettings") { vm.openSettings() },
         Case("saveSettings", { go { openSettings() } }) { vm.saveSettings(15, 60) },

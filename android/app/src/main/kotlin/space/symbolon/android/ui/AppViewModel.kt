@@ -886,15 +886,22 @@ class AppViewModel(
         goTo(Screen.Transparency) { it.copy(transparency = t) }
     }
 
-    /** Sets the witnesses (TL-5): kids separated by white space and the number that must co-sign. */
-    fun saveWitnesses(kids: String, threshold: String) = launch {
-        val n = threshold.trim().toIntOrNull()
+    /** Sets the witnesses (TL-5): verifier keys separated by white space and the number that must co-sign. */
+    fun saveWitnesses(keys: String, threshold: String) =
+        changeTransparency(threshold, "Zeugen gespeichert.") { backend.setWitnesses(keys, it) }
+
+    /** Takes a new generation of the tree, which the user knows from the operator (CL-1). */
+    fun confirmGeneration(generation: String) =
+        changeTransparency(generation, "Generation bestätigt.") { backend.confirmGeneration(it) }
+
+    private fun changeTransparency(number: String, done: String, change: (Int) -> Unit) = launch {
+        val n = number.trim().toIntOrNull()
         if (n == null) {
             say(messageOf(ErrorCode.INVALID))
             return@launch
         }
-        call { backend.setWitnesses(kids, n) } ?: return@launch
-        say("Zeugen gespeichert.")
+        call { change(n) } ?: return@launch
+        say(done)
         val t = call { backend.transparency() } ?: return@launch
         show { it.copy(transparency = t) }
         refreshOverview()
@@ -1344,6 +1351,9 @@ class AppViewModel(
             ErrorCode.SERVER_UPDATE ->
                 "Der Server ist zu alt: Er kann Entzug, neue Schlüssel und Freigaben nicht sicher speichern. Der " +
                     "Vorgang wurde nicht ausgeführt. Bitte den Betreiber, den Server zu aktualisieren, und versuche es danach erneut."
+            ErrorCode.TREE_GENERATION ->
+                "Der Server führt das Transparenzprotokoll in einer anderen Generation oder ist älter als diese App. " +
+                    "Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat."
             ErrorCode.CONTESTED ->
                 "Ein anderes Gerät ändert gerade ständig etwas, deshalb wurde der Vorgang nicht fertig. Wolltest du " +
                     "jemandem den Zugriff entziehen: Schreiben kann die Person am Server nicht mehr, lesen aber noch. " +

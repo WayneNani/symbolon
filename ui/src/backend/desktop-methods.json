@@ -25,6 +25,7 @@
   "CheckContact",
   "ChooseImportFile",
   "ConfirmAccount",
+  "ConfirmGeneration",
   "ConfirmRecoveryCodes",
   "CopyField",
   "CopySshPublicKey",

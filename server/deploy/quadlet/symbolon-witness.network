@@ -1,0 +1,11 @@
+# Network with a route out for checkpoints to witnesses that others run (docs/betrieb.md 6b, SYMBOLON_WITNESSES with an
+# https URL). Not needed for symbolon-witness, which polls. Restrict it on the host to DNS and TCP 443 of the witnesses.
+
+[Unit]
+Description=Symbolon witness egress (HTTPS only)
+
+[Network]
+NetworkName=symbolon-witness
+Subnet=10.89.253.0/29
+Gateway=10.89.253.1
+IPv6=false

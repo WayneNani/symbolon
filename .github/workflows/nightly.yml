@@ -381,7 +381,7 @@ jobs:
       - name: Comparison with go-oidc and go-jose
         run: make josediff JOSEDIFF_FUZZTIME=10m JOSEDIFF_PARALLEL=4
 
-  # C2SP checkpoints of the transparency log (spec/20 §9): core/tlog and core/crypto against x/mod/sumdb/note and
+  # C2SP checkpoints of the transparency log (spec/20 §2): core/tlog and core/crypto against x/mod/sumdb/note and
   # transparency-dev/formats (tools/notediff, own module: parser, verifier keys, signatures in both directions, the
   # expected differences of CP-3, fuzzing). Fails on every difference that no rule names.
   notediff:

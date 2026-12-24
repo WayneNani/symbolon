@@ -36,14 +36,24 @@
 //	SYMBOLON_ITEM_VAULT_QUOTA          bytes of item revisions per vault (spec/04 IQ-1), default 1 GiB
 //	SYMBOLON_ITEM_ACCOUNT_QUOTA        bytes of item revisions per writing account, default 4 GiB
 //	SYMBOLON_PUSH_ORIGINS       push origins (https://host[:port], comma separated) that device subscriptions may use
-//	                            (spec/17 NT-19); enables the notifier and the only outbound traffic of the server.
-//	                            Unset: no notifications
+//	                            (spec/17 NT-19); enables the notifier. It and the pushes to witnesses (below) are the
+//	                            only outbound traffic of the server. Unset: no notifications
 //	SYMBOLON_PUSH_ALLOW_PRIVATE "true" lets the notifier reach private addresses (a push server in the LAN, NT-17)
 //	SYMBOLON_PUSH_CA            PEM file with the CA certificates the notifier trusts instead of the system roots (a
 //	                            push server behind an internal CA, NT-21); only for the push client; needs
 //	                            SYMBOLON_PUSH_ORIGINS. Unset: the system roots of the image
-//	SYMBOLON_WITNESSES          kids (64 hex digits each, comma separated, at most 8) of the transparency witnesses
-//	                            whose co-signatures the server keeps and relays (spec/20 TL-14). Unset: none
+//	SYMBOLON_TLOG_SEED_FILE     file with the 32-byte seed of the transparency log's key (spec/20 LK-1). With it the
+//	                            server signs checkpoints for witnesses; its log shows the verifier key at start. Unset:
+//	                            it signs nothing, and clients compare the unsigned tree as before
+//	SYMBOLON_TLOG_LOCK_DIR      writable directory of the consistency lock (LK-3a), on a volume that no backup sets
+//	                            back; required with SYMBOLON_TLOG_SEED_FILE
+//	SYMBOLON_TLOG_GENERATION    generation of the tree (CP-1), default 1. A higher one, with a new seed, after a restore
+//	                            from an older backup (docs/betrieb.md)
+//	SYMBOLON_TLOG_PUSH_INTERVAL least time between two checkpoints sent to one witness (WP-1), default and least 15m
+//	SYMBOLON_WITNESSES          co-signers whose co-signatures the server keeps and relays (TL-14), comma separated, at
+//	                            most 8: "<verifier key> [<verifier key>] [https://<push URL>]". The server sends its
+//	                            checkpoints to those with a URL (tlog-witness); the others poll it (symbolon-witness).
+//	                            Needs SYMBOLON_TLOG_SEED_FILE. Unset: none
 //	SYMBOLON_IDP_ISSUERS        path of the IdP issuer file (spec/24 IP-13): the OpenID Connect issuers whose ID
 //	                            tokens back sessions of orgs with the policy "IdP required", each with its JWK set
 //	                            (inline or as a file), read at start. The server fetches nothing. Unset: none
@@ -53,7 +63,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -81,6 +90,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/ratelimit"
 	"github.com/WayneNani/symbolon/server/internal/store"
 	"github.com/WayneNani/symbolon/server/internal/telemetry"
+	"github.com/WayneNani/symbolon/server/internal/translog"
 )
 
 func main() {
@@ -170,7 +180,7 @@ type config struct {
 	push       []string
 	pushLAN    bool
 	pushRoots  *x509.CertPool
-	witnesses  []crypto.Kid
+	tlog       tlogConfig
 	idp        api.IdPIssuers
 }
 
@@ -231,7 +241,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.pushRoots, err = pushRoots(getenv("SYMBOLON_PUSH_CA"), c.push, readFile); err != nil {
 		return c, err
 	}
-	if c.witnesses, err = witnesses(getenv("SYMBOLON_WITNESSES")); err != nil {
+	if c.tlog, err = transparency(getenv, c.origin, readFile); err != nil {
 		return c, err
 	}
 	if c.idp, err = idpIssuers(getenv("SYMBOLON_IDP_ISSUERS"), readFile); err != nil {
@@ -275,29 +285,55 @@ func idpIssuers(path string, read func(string) ([]byte, error)) (api.IdPIssuers,
 	return api.ParseIdPIssuers(b, read)
 }
 
-var errWitnessKid = errors.New("SYMBOLON_WITNESSES: each witness is a kid of 64 hex digits")
+// tlogConfig is the transparency log's part of the configuration (spec/20 §3).
+type tlogConfig struct {
+	origin    string
+	key       *crypto.NoteSigner // nil: no seed
+	lockDir   string
+	interval  time.Duration
+	witnesses []translog.Witness
+}
 
-// witnesses parses SYMBOLON_WITNESSES: kids as 64 hex digits, comma separated, distinct, at most 8 (spec/20 TL-14).
-func witnesses(v string) ([]crypto.Kid, error) {
-	var out []crypto.Kid
-	for _, f := range list(v) {
-		b, err := hex.DecodeString(f)
-		if err != nil {
-			return nil, errWitnessKid
+// transparency reads the SYMBOLON_TLOG_ variables and SYMBOLON_WITNESSES.
+func transparency(getenv func(string) string, server string, read func(string) ([]byte, error)) (tlogConfig, error) {
+	c := tlogConfig{lockDir: getenv("SYMBOLON_TLOG_LOCK_DIR"), interval: translog.MinPushInterval}
+	generation := uint64(1)
+	var err error
+	if v := getenv("SYMBOLON_TLOG_GENERATION"); v != "" {
+		if generation, err = strconv.ParseUint(v, 10, 32); err != nil || generation == 0 {
+			return c, errors.New("SYMBOLON_TLOG_GENERATION must be a number from 1")
 		}
-		if len(b) != crypto.KidSize {
-			return nil, errWitnessKid
-		}
-		k := crypto.Kid(b)
-		if slices.Contains(out, k) {
-			return nil, errors.New("SYMBOLON_WITNESSES: a witness is listed twice")
-		}
-		out = append(out, k)
 	}
-	if len(out) > tlog.MaxWitnesses {
-		return nil, fmt.Errorf("SYMBOLON_WITNESSES: at most %d witnesses", tlog.MaxWitnesses)
+	if c.origin, err = tlog.Origin(server, generation); err != nil {
+		return c, errors.New("SYMBOLON_ORIGIN must name a DNS host in its ASCII form or an IP address (spec/20 CP-1)")
 	}
-	return out, nil
+	if v := getenv("SYMBOLON_TLOG_PUSH_INTERVAL"); v != "" {
+		if c.interval, err = time.ParseDuration(v); err != nil || c.interval < translog.MinPushInterval {
+			return c, errors.New("SYMBOLON_TLOG_PUSH_INTERVAL must be a duration of at least 15m")
+		}
+	}
+	if c.witnesses, err = translog.ParseWitnesses(getenv("SYMBOLON_WITNESSES")); err != nil {
+		return c, fmt.Errorf("SYMBOLON_WITNESSES: %w", err)
+	}
+	path := getenv("SYMBOLON_TLOG_SEED_FILE")
+	if path == "" {
+		if len(c.witnesses) > 0 {
+			return c, errors.New("SYMBOLON_WITNESSES needs SYMBOLON_TLOG_SEED_FILE: witnesses co-sign only signed checkpoints")
+		}
+		return c, nil
+	}
+	if c.lockDir == "" {
+		return c, errors.New("SYMBOLON_TLOG_SEED_FILE needs SYMBOLON_TLOG_LOCK_DIR")
+	}
+	seed, err := read(path)
+	if err != nil {
+		return c, fmt.Errorf("SYMBOLON_TLOG_SEED_FILE: %w", err)
+	}
+	defer crypto.Secret(seed).Wipe()
+	if c.key, err = crypto.NewNoteSigner(c.origin, crypto.NoteEd25519, seed); err != nil {
+		return c, errors.New("SYMBOLON_TLOG_SEED_FILE must hold exactly 32 random bytes")
+	}
+	return c, nil
 }
 
 // requestLinks reads SYMBOLON_REQUEST_LINKS: "on" needs the page directory, "" and "off" are off, anything else is an
@@ -401,13 +437,20 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 			"own_ca", cfg.pushRoots != nil)
 	}
 
-	if len(cfg.witnesses) > 0 {
-		log.InfoContext(ctx, "transparency witnesses", "count", len(cfg.witnesses))
+	tl := translog.New(translog.Config{Store: st, Origin: cfg.tlog.origin, Key: cfg.tlog.key, Witnesses: cfg.tlog.witnesses})
+	if cfg.tlog.key == nil {
+		log.InfoContext(ctx, "transparency log: no log key (SYMBOLON_TLOG_SEED_FILE), checkpoints are not signed and "+
+			"witnesses cannot co-sign", "origin", cfg.tlog.origin)
+	} else {
+		tick := time.NewTicker(translog.Tick)
+		defer tick.Stop()
+		go translog.NewSigner(tl, cfg.tlog.lockDir, cfg.tlog.interval, nil, log).Run(ctx, tick.C)
+		log.InfoContext(ctx, "transparency log: signing checkpoints", "log_key", tl.LogKey(), "witnesses", len(cfg.tlog.witnesses))
 	}
 	if len(cfg.idp) > 0 {
 		log.InfoContext(ctx, "IdP issuers", "count", len(cfg.idp))
 	}
-	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.items, cfg.push, cfg.witnesses, cfg.idp, log)
+	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.items, cfg.push, tl, cfg.idp, log)
 	srv := newServer(handler, log)
 	ln, err := net.Listen("tcp", cfg.listen)
 	if err != nil {
@@ -462,9 +505,9 @@ func (q quietWriter) Write(p []byte) (int, error) {
 // routes is the only place that mounts handlers: the Connect API, the health check and, with a page, the share-link
 // recipient page; nothing else.
 func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage,
-	quota, items store.Quota, pushOrigins []string, witnesses []crypto.Kid, idp api.IdPIssuers, log *slog.Logger) http.Handler {
+	quota, items store.Quota, pushOrigins []string, tl *translog.Log, idp api.IdPIssuers, log *slog.Logger) http.Handler {
 	apiHandler := api.NewHandler(api.Config{
-		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, Items: items, PushOrigins: pushOrigins, Witnesses: witnesses,
+		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, Items: items, PushOrigins: pushOrigins, Log: tl,
 		IdP:          idp,
 		Public:       ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 		ShareLinks:   page != nil,

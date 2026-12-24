@@ -141,7 +141,7 @@ func (v *View) checkConflicts() error {
 // the same size with another root, or leaves that do not produce the head's root, ErrSplit; a number of leaves that
 // does not fill the gap or a leaf that does not decode ErrMalformed; a head beyond MaxViewLeaves or more than
 // MaxViewTags account tags ErrTooLarge. v is not changed.
-func (v *View) Extend(head Head, leaves [][]byte) (View, error) {
+func (v *View) Extend(head Checkpoint, leaves [][]byte) (View, error) {
 	if head.Size < v.Size {
 		return View{}, ErrRollback
 	}

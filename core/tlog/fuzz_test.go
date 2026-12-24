@@ -21,33 +21,6 @@ func FuzzDecodeLeaf(f *testing.F) {
 	})
 }
 
-func FuzzDecodeCosig(f *testing.F) {
-	k := crypto.GenerateAuthorityKeys()
-	hd := NewHead("o", 1, Hash{})
-	f.Add(Cosign(k, hd, 1).Encode())
-	f.Fuzz(func(t *testing.T, b []byte) {
-		c, err := DecodeCosig(b)
-		if err != nil {
-			return
-		}
-		_, _ = c.Kid()
-		_, _ = c.Verify(hd)
-	})
-}
-
-func FuzzDecodeWitnessState(f *testing.F) {
-	f.Add(NewWitnessState("https://vault.example.org").Encode())
-	f.Fuzz(func(t *testing.T, b []byte) {
-		s, err := DecodeWitnessState(b)
-		if err != nil {
-			return
-		}
-		if string(s.Encode()) != string(b) {
-			t.Fatal("accepted a non-canonical state")
-		}
-	})
-}
-
 // proofFrom cuts fuzz bytes into hashes (at most MaxProof + 1, so that the bound is reached).
 func proofFrom(b []byte) []Hash {
 	var out []Hash
@@ -129,7 +102,7 @@ func FuzzExtend(f *testing.F) {
 			return
 		}
 		v := NewView()
-		out, err := v.Extend(NewHead("o", 2, Root([]Hash{la.Hash(), lb.Hash()})), [][]byte{a, b})
+		out, err := v.Extend(Checkpoint{Size: 2, Root: Root([]Hash{la.Hash(), lb.Hash()})}, [][]byte{a, b})
 		if err != nil {
 			t.Fatal(err)
 		}

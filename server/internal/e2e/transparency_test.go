@@ -1,10 +1,12 @@
 package e2e_test
 
 import (
+	"bytes"
+	"context"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,70 +15,99 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/witness"
+	"github.com/WayneNani/symbolon/server/internal/admin"
+	"github.com/WayneNani/symbolon/server/internal/store"
+	"github.com/WayneNani/symbolon/server/internal/translog"
 )
 
-// e2eWitness is the witness every end-to-end server allows (SYMBOLON_WITNESSES).
-var e2eWitness = crypto.GenerateAuthorityKeys()
+// treeOrigin is the origin of a test server's checkpoints (CP-1).
+func treeOrigin(t *testing.T, url string) string {
+	t.Helper()
+	o, err := tlog.Origin(url, 1)
+	ok(t, err)
+	return o
+}
 
-// TestTransparencyEndToEnd (spec/20): a witness polls the real server over TLS and co-signs, a device scans the
-// tree, requires the witness and verifies its own log; after more account-log entries the witness verifies the
-// consistency proof and the device's own entries become witnessed again.
+// TestTransparencyEndToEnd (spec/20 §3, §4): the operator confirms the first tree with symbolon-admin, the server signs it,
+// symbolon-witness polls the real server over TLS and co-signs; a client gets the record with valid lines of the log key
+// and of both keys of the witness, and again for a grown tree. Pushes: server/internal/translog.
 func TestTransparencyEndToEnd(t *testing.T) {
-	w := newWorld(t)
-	ctx := w.ctx
+	start := time.Now()
+	var passed atomic.Int64
+	clock := func() time.Time { return start.Add(time.Duration(passed.Load())) }
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var tl *translog.Log
+	var wi *witness.Witness
+	w := newWorldWith(t, func(st *store.Store, url string) *translog.Log {
+		key, err := crypto.NewNoteSigner(treeOrigin(t, url), crypto.NoteEd25519, bytes.Repeat([]byte{7}, crypto.NoteSeedSize))
+		ok(t, err)
+		wi, err = witness.Init(t.TempDir(), url, "w.example/a", tlog.NewVerifierKey(key.Key()).String())
+		ok(t, err)
+		ws, err := translog.ParseWitnesses(strings.Join(wi.VerifierKeys(), " "))
+		ok(t, err)
+		tl = translog.New(translog.Config{Store: st, Origin: treeOrigin(t, url), Key: key, Witnesses: ws, Now: clock})
+		return tl
+	})
+	wi.Server, wi.Now, wi.Log = w.cl.Anonymous(), clock, log
 	dA, out, err := account.Create(opts("laptop"))
 	ok(t, err)
-	sA, err := w.cl.CreateAccount(ctx, w.invite(), "alice", out.Account[0], keys(t, dA))
+	sA, err := w.cl.CreateAccount(w.ctx, w.invite(), "alice", out.Account[0], keys(t, dA))
 	ok(t, err)
 	a := w.device(dA, sA, sync.JoinedGenesis, sync.StatusConfirmed)
-	ok(t, a.e.Publish(ctx, out))
-	e, err := sync.Open(sync.Config{Transport: sA, Store: sync.NewMemStore(), StateKey: make([]byte, 32), Account: dA,
-		Holder: dA.Authority(), Server: w.url, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed,
-		Now: func() uint64 { return uint64(time.Now().Unix()) }, Transparency: sA})
-	ok(t, err)
-	ok(t, e.SetWitnesses([]crypto.Kid{e2eWitness.Kid()}, 1))
+	ok(t, a.e.Publish(w.ctx, out))
 
-	dir := t.TempDir()
-	ok(t, os.WriteFile(filepath.Join(dir, witness.KeyFile), e2eWitness.Seed(), 0o600))
-	wi := &witness.Witness{Dir: dir, Keys: e2eWitness, State: tlog.NewWitnessState(w.url), Server: w.cl.Anonymous(),
-		Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	poll := func() {
+	var printed bytes.Buffer
+	ok(t, admin.Run(w.ctx, []string{"tlog", "resume"}, func(k string) string {
+		return map[string]string{"SYMBOLON_MIGRATE_DATABASE_URL": w.db.OwnerURL, "SYMBOLON_INSECURE_DB": "true"}[k]
+	}, &printed))
+	if !strings.Contains(printed.String(), "tree size: 1\n") {
+		t.Fatalf("admin: %s", printed.String())
+	}
+	ctx, cancel := context.WithCancel(w.ctx)
+	tick, done := make(chan time.Time), make(chan struct{})
+	go func() {
+		translog.NewSigner(tl, t.TempDir(), translog.MinPushInterval, nil, log).Run(ctx, tick)
+		close(done)
+	}()
+	defer func() { cancel(); <-done }()
+	round := func() { tick <- start; tick <- start } // the second is taken once the round of the first is over
+
+	cosigner, err := tlog.NewCosigner("w.example/a", wi.VerifierKeys())
+	ok(t, err)
+	witnessed := func(size uint64) {
 		t.Helper()
-		stored, err := wi.Poll(ctx)
+		if stored, err := wi.Poll(w.ctx); err != nil || !stored {
+			t.Fatalf("poll: %v %v", stored, err)
+		}
+		h, err := w.cl.Anonymous().GetTreeHead(w.ctx, treeOrigin(t, w.url))
 		ok(t, err)
-		if !stored {
-			t.Fatal("co-signature not stored")
+		if h.Size != size || len(h.Records) != 1 || h.Records[0].Name != "w.example/a" {
+			t.Fatalf("head %+v", h)
+		}
+		n, err := tlog.ParseNote(h.Records[0].Note, treeOrigin(t, w.url))
+		ok(t, err)
+		key, err := tlog.ParseVerifierKey(h.LogKey)
+		ok(t, err)
+		signed, err := n.CheckLog(key)
+		ok(t, err)
+		at, err := n.Cosigned(cosigner, uint64(clock().Unix()))
+		ok(t, err)
+		if !signed || n.Size != size || n.Root != h.Root || at != uint64(clock().Unix()) {
+			t.Fatalf("record %s", h.Records[0].Note)
 		}
 	}
-	poll()
-	st, err := e.SyncTransparency(ctx)
-	ok(t, err)
-	if st.Size != 1 || st.Witnessed != 1 {
-		t.Fatalf("status %+v", st)
-	}
-	ok(t, e.CheckOwn())
-
+	round()
+	witnessed(1)
 	_, rc, err := dA.AddRecoveryCodes()
 	ok(t, err)
-	ok(t, a.e.Publish(ctx, rc))
-	st, err = e.SyncTransparency(ctx)
+	ok(t, a.e.Publish(w.ctx, rc))
+	round()
+	h, err := w.cl.Anonymous().GetTreeHead(w.ctx, treeOrigin(t, w.url))
 	ok(t, err)
-	if st.Size != dA.Log().Len() || st.Witnessed != 1 {
-		t.Fatalf("status after new entries %+v", st)
-	}
-	if e.CheckOwn() == nil {
-		t.Fatal("unwitnessed entries passed the recovery check")
-	}
-	poll()
-	st, err = e.SyncTransparency(ctx)
-	ok(t, err)
-	if st.Witnessed != st.Size {
-		t.Fatalf("witnessed %d of %d", st.Witnessed, st.Size)
-	}
-	ok(t, e.CheckOwn())
-	_, saved, err := witness.Load(dir)
-	ok(t, err)
-	if saved.Size != st.Size {
-		t.Fatalf("witness state %d", saved.Size)
+	passed.Store(int64(translog.SignInterval))
+	round()
+	witnessed(h.Size)
+	if h.Size < 2 {
+		t.Fatalf("size %d", h.Size)
 	}
 }

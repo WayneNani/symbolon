@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	stdsync "sync"
 	"sync/atomic"
 	"time"
@@ -445,7 +444,7 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	var s *session // the engine asks it only in operations of the session
 	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/"), Stored: stored,
+		Now: a.now, RPID: rp, Transparency: tt, Stored: stored,
 		ConfirmBroken: func(b *sync.BrokenHeadsError) bool { return s.confirmBroken(b) }})
 	if err != nil {
 		return nil, err

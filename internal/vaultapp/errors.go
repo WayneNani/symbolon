@@ -85,6 +85,9 @@ const (
 	// nothing else (session.releasable).
 	CodeVaultStopped Code = "vault-stopped"
 	CodeUnknown      Code = "unknown"
+	// CodeGeneration: the server runs another generation of the transparency log, which the user confirms after the
+	// operator announced it (20 CL-1, ConfirmGeneration).
+	CodeGeneration Code = "tree-generation"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -119,6 +122,7 @@ var codeMap = []struct {
 	{devicelayer.ErrNotSaved, CodeVaultBusy},
 	{sync.ErrNotStored, CodeNotStored},
 	{sync.ErrOldServer, CodeServerUpdate},
+	{sync.ErrGeneration, CodeGeneration},
 	{sync.ErrBrokenHeads, CodeBrokenHeads}, // before what is wrong with the chain, which it matches
 	{logs.ErrUnsupportedVersion, CodeUpdate},
 	{autotype.ErrSyntax, CodeInvalid},

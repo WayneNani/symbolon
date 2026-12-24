@@ -35,12 +35,11 @@ imported only by `core/crypto`; until 2026-12-21 an adapted copy), with keys der
 through HKDF (16 PQ-1).
 SLH-DSA is used for nothing else.
 
-The transparency log's C2SP formats (20 §9, OI-303; **only the core is implemented, nothing uses it yet**) are not part
-of a generation either. From their switch the log uses **Ed25519** for the log key's checkpoint signatures (signed-note
-type 0x01, 20 LK-1) and for co-signatures (type 0x04), and **ML-DSA-44** (FIPS 204, empty context) for co-signatures
-(type 0x06), from `crypto/ed25519` and `crypto/mldsa` of the standard library inside `core/crypto`. ML-DSA-44 is used
-for nothing else. Like the session signatures (SS-4), the classical log signature protects no content and nothing a
-client relies on (20 LK-4): it gives access to C2SP witnesses and evidence for third parties, and the evidence loses its
+The transparency log's C2SP formats (20 §2) are not part of a generation either. The log uses **Ed25519** for the log
+key's checkpoint signatures (signed-note type 0x01, 20 LK-1) and for co-signatures (type 0x04), and **ML-DSA-44** (FIPS
+204, empty context) for co-signatures (type 0x06), from `crypto/ed25519` and `crypto/mldsa` of the standard library
+inside `core/crypto`. ML-DSA-44 is used for nothing else. Like the session signatures (SS-4), the classical log
+signature protects no content and nothing a client relies on (20 LK-4): it gives access to C2SP witnesses and evidence for third parties, and the evidence loses its
 value at W-Q unless an ML-DSA-44 log line is added (20 LK-5). A co-signer with both keys counts only if both lines
 verify (20 CO-1); one with Ed25519 alone is classical only and is bounded by `pq_min` (20 CO-6).
 
@@ -188,8 +187,8 @@ Verify(bundle, label, msg, sig):
   or ML-DSA-only mode. Signature algorithms change only with a generation, and a key holder then gets a bundle of the
   new generation: authorities by `rekey-authority` (03 §4.4), identities by `rotate`, machines and witnesses by being
   granted or configured anew (28 §4). One signature never mixes generations. The only Ed25519-only signatures are the session
-  signatures of §6.1, which authenticate requests to the server and are never verified by clients, and, from the
-  switch of 20 §9, the C2SP signatures of the transparency log (§1), which are not `Sign` and cover no account data.
+  signatures of §6.1, which authenticate requests to the server and are never verified by clients, and the C2SP
+  signatures of the transparency log (§1), which are not `Sign` and cover no account data.
 - Where a list of signatures needs signer identification (log entries), the container is
   `SignerSig = { kid: bytes(32), sig: Signature }`. Elsewhere the signer follows from the context (item and head
   authors, SC sender).
@@ -498,9 +497,9 @@ label used by two constructions below is listed with both.
 | `push-sync` | constant plaintext | the only plaintext of a push ping, WebPush-encrypted per subscription (17 NT-4) |
 | `tlog-leaf` | prefix | `leaf_input` of a transparency-log leaf (20 §2.1) |
 | `tlog-account` | hash | account tag of a transparency-log leaf (20 TL-1a) |
-| `tlog-cosign` | Sign | witness co-signature of a tree head (20 §2.2); retired at the switch of 20 §9, never reused |
-| `tlog-witness-ed25519` | HKDF info | Ed25519 seed of the witness from its seed (20 §9.6 WI-1; specified, not implemented) |
-| `tlog-witness-ml-dsa-44` | HKDF info | ML-DSA-44 key-generation seed of the witness (20 §9.6 WI-1; specified, not implemented) |
+| `tlog-cosign` | Sign | witness co-signature of a tree head before the C2SP checkpoints; retired, never reused |
+| `tlog-witness-ed25519` | HKDF info | Ed25519 seed of the witness from its seed (20 WI-1) |
+| `tlog-witness-ml-dsa-44` | HKDF info | ML-DSA-44 key-generation seed of the witness (20 WI-1) |
 | `idp-nonce` | hash | OIDC `nonce` binding an ID token to a server session key (24 IP-6) |
 | `idp-subject` | hash | the IdP subject binding stored by the server (24 IP-12) |
 | `agent-confirm-code` | hash | confirmation code of an AI agent's request, over its `request_hash` (23 AG-27) |

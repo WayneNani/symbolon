@@ -124,7 +124,7 @@ object Texts {
     fun alertTitle(a: Alert): String = when (a.kind) {
         "transparency-alarm" -> "Transparenz-Alarm"
         "transparency-conflicts" -> "Konflikte im Transparenzprotokoll"
-        "witness-stale" -> "Zeuge ${a.name}… ohne aktuelle Gegenzeichnung"
+        "witness-stale" -> "Zeuge ${a.name} ohne aktuelle Gegenzeichnung"
         "own-unwitnessed" -> "Neuester Konto-Eintrag nicht bezeugt"
         "account-change" -> "Änderung am Konto durch „${a.name}“"
         "device-unseen" -> "„${a.name}“ seit 7 Tagen nicht gesehen"

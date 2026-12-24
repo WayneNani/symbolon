@@ -21,9 +21,9 @@ func (c *client) tree(op Op) (Call, sync.TransparencyTransport) {
 }
 
 // GetTreeHead implements sync.TransparencyTransport.
-func (c *client) GetTreeHead(ctx context.Context) (tlog.Served, error) {
+func (c *client) GetTreeHead(ctx context.Context, origin string) (tlog.Served, error) {
 	call, t := c.tree(OpGetTreeHead)
-	h, err := t.GetTreeHead(ctx)
+	h, err := t.GetTreeHead(ctx, origin)
 	if err != nil {
 		return h, err
 	}

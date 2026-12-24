@@ -209,7 +209,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         if (alarm) {
             out += Alert("tl", "transparency-alarm", "alarm", "", "", "rollback", emptyList(), "", "", "accept")
         }
-        out += Alert("stale", "witness-stale", "warning", "abcdef01", "", "", emptyList(), "", "", "")
+        out += Alert("stale", "witness-stale", "warning", "w1.example", "", "", emptyList(), "", "", "")
         if (!changeAcked) {
             out += Alert("chg", "account-change", "info", "Laptop", "", "",
                 List(8) { AccountChange("add-authority", "recovery", "") }, "2026-11-23T10:00:00Z", "", "acknowledge")
@@ -314,15 +314,24 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         transparencyScans++
         val ws = witnesses?.first?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }.orEmpty()
         return Transparency(true, 42, 40, witnesses?.second ?: 0,
-            ws.map { Witness(it, 40, "2026-11-23T10:00:00Z", false) }, 0,
+            ws.map { Witness(it.substringBefore('+'), it, true, false, 40, "2026-11-23T10:00:00Z", false) }, 0,
             if (alarm) "rollback" else "", "", if (alarm) 42 else 0, if (alarm) 50 else 0, 0, 0, false,
-            if (alarm) "contradicted" else "exact", "")
+            if (alarm) "contradicted" else "exact", "", generation)
     }
 
-    override fun setWitnesses(kids: String, threshold: Int) {
+    /** The confirmed generation; the server of the fake runs 2. */
+    var generation = 1L
+
+    override fun confirmGeneration(generation: Int) {
+        locked()
+        if (generation != 2) throw BackendException(ErrorCode.TREE_GENERATION)
+        this.generation = 2
+    }
+
+    override fun setWitnesses(keys: String, threshold: Int) {
         locked()
         if (threshold < 0) throw BackendException(ErrorCode.INVALID)
-        witnesses = kids to threshold
+        witnesses = keys to threshold
     }
 
     // Editor, trash and history (OI-89).

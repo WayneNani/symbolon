@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -47,39 +48,88 @@ func (s *Store) TreeLeaves(ctx context.Context, id Identity, start, end int64) (
 	return out, err
 }
 
-// Cosignature is a stored witness co-signature with the size and root it signs (TL-14).
-type Cosignature struct {
-	Kid   []byte
-	Size  int64
-	Root  []byte
-	Cosig []byte
+// TreeRecord is the newest record of a co-signer (spec/20 TL-14): a signed note with its size and time.
+type TreeRecord struct {
+	Name string
+	Size int64
+	Time int64 // the co-signer's time (CO-2), in seconds since 1970
+	Note []byte
 }
 
-// TreeCosignatures returns the stored co-signatures, the largest size first (public).
-func (s *Store) TreeCosignatures(ctx context.Context) ([]Cosignature, error) {
-	var out []Cosignature
+// TreeRecords returns the stored records of an origin, ordered by co-signer (public).
+func (s *Store) TreeRecords(ctx context.Context, origin string) ([]TreeRecord, error) {
+	var out []TreeRecord
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
 		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
-		rows, _ := tx.Query(ctx, "select p_kid, p_size, p_root, p_cosig from app.tlog_cosignatures()")
+		rows, _ := tx.Query(ctx, "select p_cosigner, p_size, p_time, p_note from app.tlog_records_of($1)", origin)
 		var err error
-		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Cosignature, error) {
-			var c Cosignature
-			err := r.Scan(&c.Kid, &c.Size, &c.Root, &c.Cosig)
-			return c, err
-		})
+		out, err = pgx.CollectRows(rows, pgx.RowToStructByPos[TreeRecord])
 		return err
 	})
 	return out, err
 }
 
-// PutTreeCosignature stores a co-signature the API server checked if it is newer than the stored one of the
-// witness (a larger size, or the same size and a later witness time) and the size does not exceed the tree. It
-// reports whether it was stored (public).
-func (s *Store) PutTreeCosignature(ctx context.Context, c Cosignature, witnessTime int64) (bool, error) {
+// PutTreeRecord stores a record the API server checked if it is newer than the stored one of the co-signer (a larger
+// size, the same size and a later time, or another origin) and the size does not exceed the tree. It reports whether it
+// was stored (public).
+func (s *Store) PutTreeRecord(ctx context.Context, origin string, r TreeRecord) (bool, error) {
 	var stored bool
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.tlog_put_cosignature($1, $2, $3, $4, $5)", c.Kid, c.Size, c.Root,
-			witnessTime, c.Cosig).Scan(&stored)
+		return tx.QueryRow(ctx, "select app.tlog_put_record($1, $2, $3, $4, $5)", origin, r.Name, r.Size, r.Time,
+			r.Note).Scan(&stored)
 	})
 	return stored, err
+}
+
+// TakeTreeResume takes the operator's confirmation for a missing consistency lock (LK-3b): the size and root of the tree
+// the operator confirmed. ErrNotFound without one from the last hour.
+func (s *Store) TakeTreeResume(ctx context.Context) (size int64, root []byte, err error) {
+	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "select p_size, p_root from app.tlog_take_resume()").Scan(&size, &root)
+	})
+	return size, root, err
+}
+
+// SignerLock is the advisory lock of the one process that signs checkpoints (LK-3), held by a connection of its own:
+// the database drops it when the process or the connection ends.
+type SignerLock struct{ conn *pgx.Conn }
+
+// LockTreeSigner takes the lock, or returns nil without an error if another process holds it.
+func (s *Store) LockTreeSigner(ctx context.Context) (*SignerLock, error) {
+	c, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ok bool
+	err = c.QueryRow(ctx, "select pg_try_advisory_lock(hashtextextended('tlog-signer', 0))").Scan(&ok)
+	if ok {
+		return &SignerLock{c.Hijack()}, nil
+	}
+	c.Release()
+	return nil, err
+}
+
+// Held returns an error once the connection, and with it the lock, is gone.
+func (l *SignerLock) Held(ctx context.Context) error { return l.conn.Ping(ctx) }
+
+// Close releases the lock at once: the database notices the end of a connection only a little later.
+func (l *SignerLock) Close(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _ = l.conn.Exec(ctx, "select pg_advisory_unlock_all()")
+	_ = l.conn.Close(ctx)
+}
+
+// TreeHead is Store.TreeHead for the owner role.
+func (a *Admin) TreeHead(ctx context.Context) (size int64, frontier [][]byte, err error) {
+	err = a.conn.QueryRow(ctx, "select size, frontier from app.tlog_tree").Scan(&size, &frontier)
+	return size, frontier, err
+}
+
+// ConfirmTree stores the operator's confirmation of a tree for TakeTreeResume (LK-3b); a new one replaces the last.
+func (a *Admin) ConfirmTree(ctx context.Context, size int64, root []byte) error {
+	_, err := a.conn.Exec(ctx, `insert into app.tlog_resume (size, root) values ($1, $2)
+	                            on conflict (id) do update set size = excluded.size, root = excluded.root, created_at = now()`,
+		size, root)
+	return err
 }

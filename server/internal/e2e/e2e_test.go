@@ -20,6 +20,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
+	"github.com/WayneNani/symbolon/server/internal/translog"
 )
 
 // world is the real stack: a TLS server with the production handler chain (request proofs, privileges,
@@ -35,6 +36,14 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldWith(t, func(st *store.Store, url string) *translog.Log {
+		return translog.New(translog.Config{Store: st, Origin: treeOrigin(t, url)})
+	})
+}
+
+// newWorldWith is newWorld with a transparency log of its own.
+func newWorldWith(t *testing.T, tl func(st *store.Store, url string) *translog.Log) *world {
+	t.Helper()
 	db := testdb.New(t)
 	ctx := context.Background()
 	st, err := store.Open(ctx, db.AppURL, false)
@@ -47,7 +56,7 @@ func newWorld(t *testing.T) *world {
 	t.Cleanup(srv.Close)
 	// The origin signed into every sign-in is the server's own URL, as SYMBOLON_ORIGIN is in production.
 	srv.Config.Handler = auth.Middleware(st, time.Now, api.NewHandler(api.Config{Store: st, WebAuthn: wa, Origin: srv.URL, ShareLinks: true, RequestLinks: true,
-		MailConfirm: true, Witnesses: []crypto.Kid{e2eWitness.Kid()}, IdP: e2eIssuers()}))
+		MailConfirm: true, Log: tl(st, srv.URL), IdP: e2eIssuers()}))
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
 	cl, err := client.New(client.Config{Server: srv.URL, RootCAs: pool})

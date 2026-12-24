@@ -49,15 +49,15 @@ const (
 
 // TransparencyServiceClient is a client for the symbolon.v1.TransparencyService service.
 type TransparencyServiceClient interface {
-	// GetTreeHead returns the current size and root and the stored co-signatures (TL-12, TL-14).
+	// GetTreeHead returns the current size and root and the stored records of the co-signers (TL-12, TL-14).
 	GetTreeHead(context.Context, *connect.Request[v1.GetTreeHeadRequest]) (*connect.Response[v1.GetTreeHeadResponse], error)
 	// GetConsistencyProof returns the RFC 9162 consistency proof from the tree of size `from` to the tree of size
 	// `to`; 0 < from ≤ to ≤ the current size (INVALID_ARGUMENT otherwise).
 	GetConsistencyProof(context.Context, *connect.Request[v1.GetConsistencyProofRequest]) (*connect.Response[v1.GetConsistencyProofResponse], error)
-	// AddCosignature stores a witness co-signature (TL-14). The witness must be allowed by the operator, the
-	// signature must verify over the server's origin, the size and the root, the witness's time must be at most 600
-	// seconds after the server's clock (TL-15), and the root must be the tree's root at that size: otherwise
-	// INVALID_ARGUMENT. A co-signature older than the stored one of the witness is ignored.
+	// AddCosignature stores a co-signer's record (TL-14). The operator must list the co-signer, the note must carry a
+	// valid line of the log key and one of every key of the co-signer, its times must be at most 600 seconds after the
+	// server's clock (TL-15), and its checkpoint must be a prefix of the tree: otherwise INVALID_ARGUMENT. A record older
+	// than the stored one of the co-signer is ignored.
 	AddCosignature(context.Context, *connect.Request[v1.AddCosignatureRequest]) (*connect.Response[v1.AddCosignatureResponse], error)
 	// GetTreeLeaves returns the encoded leaves with start ≤ index < end, at most 1024 (TL-13).
 	GetTreeLeaves(context.Context, *connect.Request[v1.GetTreeLeavesRequest]) (*connect.Response[v1.GetTreeLeavesResponse], error)
@@ -131,15 +131,15 @@ func (c *transparencyServiceClient) GetTreeLeaves(ctx context.Context, req *conn
 
 // TransparencyServiceHandler is an implementation of the symbolon.v1.TransparencyService service.
 type TransparencyServiceHandler interface {
-	// GetTreeHead returns the current size and root and the stored co-signatures (TL-12, TL-14).
+	// GetTreeHead returns the current size and root and the stored records of the co-signers (TL-12, TL-14).
 	GetTreeHead(context.Context, *connect.Request[v1.GetTreeHeadRequest]) (*connect.Response[v1.GetTreeHeadResponse], error)
 	// GetConsistencyProof returns the RFC 9162 consistency proof from the tree of size `from` to the tree of size
 	// `to`; 0 < from ≤ to ≤ the current size (INVALID_ARGUMENT otherwise).
 	GetConsistencyProof(context.Context, *connect.Request[v1.GetConsistencyProofRequest]) (*connect.Response[v1.GetConsistencyProofResponse], error)
-	// AddCosignature stores a witness co-signature (TL-14). The witness must be allowed by the operator, the
-	// signature must verify over the server's origin, the size and the root, the witness's time must be at most 600
-	// seconds after the server's clock (TL-15), and the root must be the tree's root at that size: otherwise
-	// INVALID_ARGUMENT. A co-signature older than the stored one of the witness is ignored.
+	// AddCosignature stores a co-signer's record (TL-14). The operator must list the co-signer, the note must carry a
+	// valid line of the log key and one of every key of the co-signer, its times must be at most 600 seconds after the
+	// server's clock (TL-15), and its checkpoint must be a prefix of the tree: otherwise INVALID_ARGUMENT. A record older
+	// than the stored one of the co-signer is ignored.
 	AddCosignature(context.Context, *connect.Request[v1.AddCosignatureRequest]) (*connect.Response[v1.AddCosignatureResponse], error)
 	// GetTreeLeaves returns the encoded leaves with start ≤ index < end, at most 1024 (TL-13).
 	GetTreeLeaves(context.Context, *connect.Request[v1.GetTreeLeavesRequest]) (*connect.Response[v1.GetTreeLeavesResponse], error)

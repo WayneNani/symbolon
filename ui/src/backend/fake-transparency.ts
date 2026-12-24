@@ -1,8 +1,21 @@
-import type { TransparencyBackend, TransparencyView } from './transparency-types';
+import type { TransparencyBackend, TransparencyView, WitnessView } from './transparency-types';
 import { MAX_WITNESSES } from './transparency-types';
 import { BackendError } from './types';
 
-const KID = /^[0-9a-f]{64}$/;
+const KEY = /^[^+\s]+\+[0-9a-f]{8}\+[A-Za-z0-9+/]+=*$/;
+
+/** A verifier key for the tests and the preview; the fake reads "PQ" at its start as an ML-DSA-44 key. */
+export const fakeKey = (name: string, postQuantum = true): string => `${name}+0a1b2c3d+${postQuantum ? 'PQ' : 'ED'}${'x'.repeat(42)}`;
+
+const witness = (name: string, keys: string[]): WitnessView => ({
+  name,
+  keys,
+  postQuantum: keys.some((k) => k.includes('+PQ')),
+  invalid: false,
+  size: 0,
+  at: null,
+  stale: true,
+});
 
 /** In-memory TransparencyBackend for tests and the preview (spec/20 §5). */
 export class FakeTransparency implements TransparencyBackend {
@@ -10,6 +23,8 @@ export class FakeTransparency implements TransparencyBackend {
   fail: 'unavailable' | null = null;
   /** Test hook: an accepted alarm is found again by the new scan (the server still lies). */
   lying = false;
+  /** Test hook: the generation that the server runs. */
+  serverGeneration = 1;
   private view: TransparencyView;
 
   constructor(
@@ -18,10 +33,14 @@ export class FakeTransparency implements TransparencyBackend {
   ) {
     this.view = {
       on: true,
+      generation: 1,
       size: 1042,
       witnessed: 1040,
       threshold: 1,
-      witnesses: [{ kid: 'a1'.repeat(32), size: 1040, at: new Date(now - 600_000).toISOString(), stale: false }],
+      pqLow: false,
+      witnesses: [
+        { ...witness('w1.example', [fakeKey('w1.example')]), size: 1040, at: new Date(now - 600_000).toISOString(), stale: false },
+      ],
       alarm: null,
       conflicts: [],
       ownStale: false,
@@ -66,23 +85,41 @@ export class FakeTransparency implements TransparencyBackend {
     });
   }
 
-  setWitnesses(kids: string[], threshold: number): Promise<void> {
+  confirmGeneration(generation: number): Promise<void> {
     return new Promise((resolve) => {
       this.guard();
+      if (!(generation > this.view.generation)) {
+        throw new BackendError('invalid');
+      }
+      if (generation !== this.serverGeneration) {
+        throw new BackendError('tree-generation');
+      }
+      this.view = { ...this.view, generation, problem: null };
+      resolve();
+    });
+  }
+
+  setWitnesses(keys: string[], threshold: number): Promise<void> {
+    return new Promise((resolve) => {
+      this.guard();
+      const names = [...new Set(keys.map((k) => k.replace(/\+.*/, '')))];
       const valid =
-        kids.every((k) => KID.test(k)) &&
-        new Set(kids).size === kids.length &&
-        kids.length <= MAX_WITNESSES &&
-        threshold <= kids.length &&
-        (kids.length === 0 ? threshold === 0 : threshold >= 1);
+        keys.every((k) => KEY.test(k)) &&
+        new Set(keys).size === keys.length &&
+        names.length <= MAX_WITNESSES &&
+        threshold <= names.length &&
+        (names.length === 0 ? threshold === 0 : threshold >= 1);
       if (!valid) {
         throw new BackendError('invalid');
       }
-      const old = new Map(this.view.witnesses.map((w) => [w.kid, w]));
+      const old = new Map(this.view.witnesses.map((w) => [w.name, w]));
       this.view = {
         ...this.view,
         threshold,
-        witnesses: kids.map((kid) => old.get(kid) ?? { kid, size: 0, at: null, stale: true }),
+        witnesses: names.map((name) => {
+          const own = keys.filter((k) => k.startsWith(`${name}+`));
+          return { ...(old.get(name) ?? witness(name, own)), keys: own };
+        }),
       };
       resolve();
     });

@@ -45,7 +45,7 @@ of their section says.
 | core/account, core/sync (OI-75 desktop, `-diff main`, 2026-12-02) | 89.7 % (7 survivors) | 96.9 % (64 mutants) | 2 |
 | core/tlog, core/sshagent (full run 2026-11-25) | 97.4 % / 99.6 % | 97.4 % (718 mutants) / 99.8 % (542 mutants, 24 timeouts counted as killed, 1 flaky) | 19 / 1 |
 | core/tlog (tree and proofs on transparency-dev/merkle, 2026-12-21) | 97.4 % (15 survivors) | 98.8 % (588 mutants, one timeout and one memory kill counted as killed) | 7 |
-| core/tlog, core/crypto (C2SP checkpoints, spec/20 §9, `-diff c2sp-spec`, 2026-12-22) | 90.7 % / 93.1 % (37 and 12 survivors) | 95.6 % (390 mutants) / 97.7 % (173 mutants) | 17 / 4 |
+| core/tlog, core/crypto (C2SP checkpoints, spec/20 §2, `-diff c2sp-spec`, 2026-12-22) | 90.7 % / 93.1 % (37 and 12 survivors) | 95.6 % (390 mutants) / 97.7 % (173 mutants) | 17 / 4 |
 
 Size limits are tested by allocation where the decoder behind a limit rejects the input with the same error: an
 oversized input must be rejected without a single allocation, an input of exactly the limit must reach the decoder
@@ -420,7 +420,7 @@ allocation for an over-long proof) and by a valid proof of exactly 64 hashes in 
 - tlog/view.go:193 #470 ROR `l.Seq > n` → `l.Seq >= n` (`add`): `l.Seq == n` returned before.
 - tlog/view.go:344 #561 ROR `len(validated) < len(logged)` → `!=` (`Covers`): the longer case returned before.
 
-### core/tlog, core/crypto, C2SP checkpoints (spec/20 §9; `-diff c2sp-spec`, ids of 2026-12-22)
+### core/tlog, core/crypto, C2SP checkpoints (spec/20 §2; `-diff c2sp-spec`, ids of 2026-12-22)
 
 note.go (core/tlog): most survivors are explicit error checks in front of the comparison that decides anyway: what was
 parsed must encode to the same text. They stay, because code that ignores a decoder's error reads like a mistake.
@@ -450,13 +450,21 @@ not happen.
 - sync/transparency.go:522 #4305 ROR `i < end` → `i != end` (`leaves`): pages never exceed what was asked for
   (checked), so `i` never passes `end`.
 - sync/transparency.go:561 #4348 ROR `h.Size < v.Size` → `!=` (`compareHead`): a larger head returned before.
-- sync/transparency.go:581 #4364 SBR, #4371 ROR (`cosigned`, the `DecodeCosig` error check): `DecodeCosig` returns
-  the zero `Cosig` on every error, whose verification fails as well.
 - sync/transparency.go:609 #4384 ROR `size > old.Size` → `>=` (`newerCosig`): reached only with `size != old.Size`.
 - sync/transparency.go:677 #4435 ROR `n <= acknowledged` → `==` (`reachOwn`): `n < acknowledged` cannot happen after
   TL-4a (the acknowledged entries at the start are logged) and the own log only grows within an operation.
 - sync/transparency.go:717 #4475 ROR `checked == logged` → `>=` (`monitorPeers`): `SetChecked` bounds the counter by
   the logged entries, and a cut lowers it.
+
+### core/sync, C2SP checkpoints (spec/20 §5; `-diff 78c3603`, lines of 2026-12-24)
+
+98.7 % (318 mutants, 4 survivors):
+
+- sync/transparency.go:805 LCR `||` → `!=` (`cosigned`): one error is not both.
+- sync/transparency.go:856 ROR `>` → `>=` (`keepSigned`): a checkpoint of the same size that fits the view is the same.
+- sync/transparency.go:1253 ROR `>` → `!=` (`mergeTlog`): a lower generation returned before.
+- sync/transparency.go:867 SBR (`prove`, an error that is no alarm): not equivalent, not tested; it differs only when
+  the server first refuses the proof and then serves one that contradicts it.
 
 ### core/sync (full run, ids of 2026-11-26)
 

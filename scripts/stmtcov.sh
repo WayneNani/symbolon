@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
-# Statement coverage gate per package. Usage: scripts/stmtcov.sh <min-percent> <package>...
+# Statement coverage gate per package: 100 % for the strict packages, <min-percent> for the others. Every package is
+# tested once, all in one go test run. Usage: scripts/stmtcov.sh <min-percent> "<strict package>..." <package>...
 set -euo pipefail
-min="$1"; shift
-fail=0
-for p in "$@"; do
-  line="$(go test -count=1 -cover "$p" 2>&1 | tail -1)"
-  echo "$line"
-  pct="$(echo "$line" | grep -oE 'coverage: [0-9.]+%' | grep -oE '[0-9.]+' || echo 0)"
-  if ! awk -v p="$pct" -v m="$min" 'BEGIN{exit !(p+0 >= m+0)}'; then
-    echo "stmtcov: $p at ${pct}% < ${min}%"
-    fail=1
-  fi
-done
-exit "$fail"
+min="$1"; strict="$2"; shift 2
+# A package without a passed test run or without a percentage counts as 0 %.
+go test -count=1 -cover "$@" 2>&1 | LC_ALL=C awk -v min="$min" -v strict="${strict//$'\n'/ }" -v pkgs="$*" '
+  { print }
+  $1 == "ok" && match($0, /coverage: [0-9.]+%/) { pct[$2] = substr($0, RSTART + 10, RLENGTH - 11) }
+  END {
+    n = split(pkgs, p, " ")
+    for (i = 1; i <= n; i++) want[p[i]] = min
+    m = split(strict, s, " ")
+    for (i = 1; i <= m; i++) {
+      if (!(s[i] in want)) { print "stmtcov: strict package " s[i] " was not tested"; bad = 1 }
+      want[s[i]] = 100
+    }
+    for (i = 1; i <= n; i++)
+      if (pct[p[i]] + 0 < want[p[i]] + 0) {
+        print "stmtcov: " p[i] " at " pct[p[i]] + 0 "% < " want[p[i]] "%"
+        bad = 1
+      }
+    exit bad
+  }'

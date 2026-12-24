@@ -163,7 +163,7 @@ client; it links no server code).
    Gates (`scripts/mcdc.sh`, per package; a decision with `&&` or `||` is covered in full in every package):
    `make mcdc` (strict packages, **100 %** of the conditions, CI job `gates`), `make mcdc-rest` (the packages of
    `MCDC_DIRS` in the Makefile, e.g. `core/client`, `cmd/symbolon`, `internal/ctap`, `internal/vaultapp`, `mobile`,
-   **≥ 90 %**, CI job `gates`; the hardening in `internal/sandbox` and `internal/agentsock/sysdep`, which runs in a
+   **≥ 90 %**, CI job `gates-rest`; the hardening in `internal/sandbox` and `internal/agentsock/sysdep`, which runs in a
    child process or only when a system call fails, has no floor, only the `&&`/`||` gate), `make mcdc-server` (every `server/` package except `internal/e2e` and
    `internal/testdb`, and `internal/broker/pgroles`, ≥ 90 %, against a real Postgres: it refuses to run without
    `SYMBOLON_TEST_DATABASE_URL`; CI job `server-gates`) and `make desktop-mcdc` (the desktop module without GTK,

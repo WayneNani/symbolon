@@ -2,7 +2,7 @@
 # Instrumentation tests and a smoke test of the debug APK on a headless Android emulator (docs/android.md
 # "Emulator-Tests", OI-87). Runs inside the image of tools/android/Containerfile.emulator with /dev/kvm, the sources
 # at /src and the named volume symbolon-android-emu at /emu:
-#   make android-emulator-test   (after make android-app, which builds both APKs)
+#   make android-emulator-test   (after make android-apk)
 #
 #   setup  download emulator, platform-tools and the system image into /emu/sdk (pinned, SHA-256), once
 #   test   setup, create the AVD, boot it, install the APKs, run the instrumentation tests and the smoke test;
@@ -211,7 +211,7 @@ run_test() {
   mkdir -p "$OUT"
   setup
   test -f "$APK_DIR/debug/app-debug.apk" && test -f "$APK_DIR/androidTest/debug/app-debug-androidTest.apk" \
-    || { echo "APKs missing: make android-app first"; exit 1; }
+    || { echo "APKs missing: make android-apk first"; exit 1; }
   create_avd
   boot
   local rc=0

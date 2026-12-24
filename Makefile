@@ -74,8 +74,8 @@ test-testgen-server:
 
 # Statement coverage gate: 100 % for strict packages, 95 % for the rest of core (spec/review-draft0.md C1).
 cover:
-	@pkgs="$$(go list $(STRICT_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 100 $$pkgs
-	@pkgs="$$(go list $(CORE_PKGS))" && test -n "$$pkgs" && nice -n 10 scripts/stmtcov.sh 95 $$pkgs
+	@strict="$$(go list $(STRICT_PKGS))" && pkgs="$$(go list $(CORE_PKGS))" && test -n "$$strict" && test -n "$$pkgs" && \
+	  nice -n 10 scripts/stmtcov.sh 95 "$$strict" $$pkgs
 
 # runtime/secret (spec/01 §14, MH-4): build everything and test the packages whose secrets go through crypto.Erase
 # with GOEXPERIMENT=runtimesecret, among them internal/erasetest (the stack is erased) and core/crypto's check of
@@ -169,7 +169,7 @@ mutonce-units:
 # decision, also one with a single condition (an if, for or switch condition, a comparison: seen true and false),
 # and in every decision with && or || each condition shown to change the outcome on its own. Gates per package:
 # make mcdc: strict packages 100 % (CI job gates). make mcdc-rest: the other packages of the root module (MCDC_DIRS),
-# MCDC_MIN per package (CI job gates). make mcdc-server: every package of server/ except the end-to-end test and the
+# MCDC_MIN per package (CI job gates-rest). make mcdc-server: every package of server/ except the end-to-end test and the
 # test-database helper, and the broker's Postgres driver (internal/broker/pgroles, spec/22 BR-24), MCDC_MIN per
 # package, against a real Postgres (CI job server-gates; refuses to run without SYMBOLON_TEST_DATABASE_URL, as the
 # database tests would skip). In every package each decision with && or || is covered in full, whatever the gate.
@@ -419,15 +419,15 @@ ANDROID_RUN_WITH = nice -n 10 $(PODMAN) run --rm --security-opt label=disable -v
                  -v $(1):/cache/gradle -v symbolon-android-go:/cache/go $(ANDROID_IMAGE)
 ANDROID_RUN    = $(call ANDROID_RUN_WITH,symbolon-android-gradle)
 
-.PHONY: android-image android-aar android-app android-verify
+.PHONY: android-image android-aar android-app android-check android-apk android-verify
 android-image:
 	nice -n 10 $(PODMAN) build --jobs 1 -f tools/android/Containerfile -t $(ANDROID_IMAGE) tools/android
 
 android-aar:
 	$(ANDROID_RUN) tools/android/build.sh aar
 
-android-app:
-	$(ANDROID_RUN) tools/android/build.sh app
+android-app android-check android-apk:
+	$(ANDROID_RUN) tools/android/build.sh $(@:android-%=%)
 
 android-verify:
 	-$(PODMAN) volume rm symbolon-android-gradle-verify >/dev/null 2>&1
@@ -436,7 +436,7 @@ android-verify:
 
 # Emulator tests (docs/android.md "Emulator-Tests", OI-87): the instrumentation tests (Compose UI with the
 # accessibility checks, FLAG_SECURE, manifest) and a smoke test of the debug APK on a headless emulator with KVM.
-# Run make android-app first (it builds both APKs). The image is debian with the emulator's shared libraries;
+# Run make android-apk (or android-app) first. The image is debian with the emulator's shared libraries;
 # emulator, platform-tools and system image (pinned) live in the volume symbolon-android-emu (about 3.5 GB, remove
 # with: podman volume rm symbolon-android-emu). Throttled: two emulator cores, 4 GiB guest RAM (the minimum the
 # android-37 image accepts), the container limited to 6 GiB and 4096 processes, nice 10.

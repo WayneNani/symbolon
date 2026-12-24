@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -247,7 +246,7 @@ func (x *device) openEngine(stored sync.StoredState) error {
 	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
 	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid, Stored: stored,
+		Now: x.e.clock, Transparency: x.conn, RPID: x.rpid, Stored: stored,
 		ConfirmBroken: x.confirmBroken})
 	if err != nil {
 		return err

@@ -71,8 +71,11 @@ interface VaultBackend {
     /** Scans the transparency log and returns its status (spec/20 §5). */
     fun transparency(): Transparency
 
-    /** Witness kids (64 hex digits, white space between) and how many must co-sign; "" and 0 switch them off. */
-    fun setWitnesses(kids: String, threshold: Int)
+    /** The witnesses' verifier keys (white space between) and how many must co-sign; "" and 0 switch them off. */
+    fun setWitnesses(keys: String, threshold: Int)
+
+    /** Takes a new generation of the tree that the operator announced on another channel (spec/20 CL-1). */
+    fun confirmGeneration(generation: Int)
 
     // Vaults of accounts the user did not accept (spec/05 SH-11): in no list, no search and no autofill.
 
@@ -330,7 +333,16 @@ data class Alert(
     val entries: List<String> = emptyList(),
 )
 
-data class Witness(val kid: String, val size: Long, val at: String, val stale: Boolean)
+/** A co-signer (spec/20 CO-1): [keys] one per line; [invalid]: its relayed co-signature does not count (CO-4). */
+data class Witness(
+    val name: String,
+    val keys: String,
+    val postQuantum: Boolean,
+    val invalid: Boolean,
+    val size: Long,
+    val at: String,
+    val stale: Boolean,
+)
 
 data class Transparency(
     val on: Boolean,
@@ -351,6 +363,9 @@ data class Transparency(
     /** The verdict on the own account log: "exact", "unwitnessed", "contradicted" or "unknown". */
     val own: String,
     val problem: String,
+    val generation: Long = 1,
+    /** Fewer witnesses must be post-quantum capable than by default (spec/20 CO-6). */
+    val pqLow: Boolean = false,
 )
 
 /** A field of a draft: [value] null keeps the stored value of the existing field [id] (it never reaches the app). */
@@ -453,6 +468,9 @@ enum class ErrorCode(val code: String) {
 
     /** The server is too old for a removal, a new vault key or a release; it was not done (spec/04 HD-12). */
     SERVER_UPDATE("server-update"),
+
+    /** The server runs a generation of the transparency log that the user has not confirmed (spec/20 CL-1). */
+    TREE_GENERATION("tree-generation"),
 
     /** Another member's device kept changing the vault meanwhile; the call may be repeated (spec/05 RV-9). */
     CONTESTED("contested"),

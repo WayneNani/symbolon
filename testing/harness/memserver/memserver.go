@@ -47,6 +47,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 )
 
 // Server limits (api/symbolon/v1).
@@ -186,9 +187,9 @@ type Server struct {
 	mailJobs []mailJob
 	// transparency log (tlog.go)
 	tree       []tleaf
-	cosigs     map[crypto.Kid]cosig
+	records    []treeRecord
 	tlogOrigin string
-	witnesses  []crypto.Kid
+	cosigners  []tlog.Cosigner
 	// IdP policy (idp.go)
 	idp *idpState
 	// rpID is the configured RP ID that GetRelyingParty reports (02 RI-8); empty is rpid.Default.
@@ -959,8 +960,7 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 		c.former[id] = maps.Clone(f)
 	}
 	c.quota = s.quota
-	c.tree, c.cosigs, c.tlogOrigin = slices.Clone(s.tree), maps.Clone(s.cosigs), s.tlogOrigin
-	c.witnesses = slices.Clone(s.witnesses)
+	c.tree, c.records, c.tlogOrigin, c.cosigners = slices.Clone(s.tree), slices.Clone(s.records), s.tlogOrigin, slices.Clone(s.cosigners)
 	c.idp = s.idp.clone()
 	for k, st := range s.emSetups {
 		cp := *st

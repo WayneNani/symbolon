@@ -210,6 +210,8 @@ Release den Abschnitt leeren. Ausführlich: [betrieb.md](betrieb.md), „Upgrade
 3. **Kein Zurück:** Ältere Clients lesen einen Tresor mit einem solchen Eintrag nicht mehr. Ein Backup des Servers von vor dem
    Update hilft nur, solange es noch keinen gibt: Geräte, die ihn kennen, halten sonst an.
 4. Nach einem **Restore** nichts bestätigen, bevor klar ist, ob ein besseres Backup da ist.
+5. **Transparenz-Log (Migration 00042):** Server und alle Geräte zusammen aktualisieren. Zeugen neu einrichten; die Geräte
+   verlangen erst wieder Zeugen, wenn die Nutzer sie neu eintragen. Eine Server-Adresse mit Umlauten als `xn--…` eingeben.
 
 Die Clients werden über TUF unabhängig vom Server angeboten: Die Betreiber brauchen den Hinweis, **bevor** die Clients die neue Version
 sehen. Außerdem gehört hinein, was unten zu 0.1.x steht (vorher exportieren), und OI-322 (TPM-Geräte neu koppeln).
@@ -229,9 +231,9 @@ Prozessen: CLI, Kern der App, Server und `symbolon-admin`.
   einem Konto, zurück zur alten Version. Dazu das Abbrechen des ersten Öffnens an jeder Stelle. Wo ein neuer Client ein Format
   geschrieben hat, das der alte nicht liest (Entzug mit Kopf, spec/03 §5.1), muss der alte „update needed“ sagen, nichts
   ändern und nach dem Update weiterlaufen.
-  Eine Ausnahme für den Rückweg: Wird ein Client abgebrochen, während er einen eigenen Vault-Kopf hochlädt, lehnt ein
-  Programm von vor dem 23. Dezember 2026 den Zustand ab (`invalid client state`) und ändert nichts. Das heutige öffnet ihn; nach dem
-  nächsten Schreiben in den Vault liest ihn auch das alte wieder (spec/07 CS-13b).
+  Ein Stand mit `apart` in `states_test.go` (vor den C2SP-Checkpoints, spec/20) teilt das Transparenz-Log nicht mit dem heutigen:
+  Geprüft wird dann der gemeinsame Umstieg, dass alte Geräte bis dahin weiter lesen und schreiben, und dass sie ein
+  Verzeichnis ablehnen und nicht ändern, das ein neuer Client benutzt hat.
 
 Ein Stand, dessen Format nicht mehr gelesen wird (0.1.x, spec/28 CM-5), steht in `states_test.go` mit `refused`: Dann
 prüfen die Tests, dass jedes Programm das sagt und nichts verändert; auch `symbolon-admin migrate` bricht vor jeder

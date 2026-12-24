@@ -72,7 +72,7 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		}
 		conflicts = append(conflicts, c...)
 		conflicts = append(conflicts, mergeMachines(w, h.Machines)...)
-		mergeTlog(w, h.Tlog)
+		e.mergeTlog(w, h.Tlog)
 		w.RPID = h.RPID
 		return nil
 	})

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/server/internal/admin"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
@@ -38,6 +40,10 @@ func latestMigration(t *testing.T) int {
 }
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestRun(t *testing.T) {
 	ctx := context.Background()
@@ -75,6 +81,32 @@ func TestRun(t *testing.T) {
 	if err := admin.Run(ctx, []string{"status"}, e, &out); err != nil || !strings.Contains(out.String(), "open invites:    1") ||
 		!strings.HasPrefix(out.String(), "build:           dev (commit unknown)\n") {
 		t.Fatalf("status: %v %q", err, out.String())
+	}
+	const empty = "tree size: 0\nroot:      e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n"
+	for _, tc := range []struct {
+		args []string
+		out  string
+		rows int
+	}{{[]string{"tlog"}, empty, 0}, {[]string{"tlog", "resume"}, empty + "confirmed", 1}} {
+		out.Reset()
+		if err := admin.Run(ctx, tc.args, e, &out); err != nil || !strings.HasPrefix(out.String(), tc.out) {
+			t.Fatalf("%v: %v %q", tc.args, err, out.String())
+		}
+		if err := db.Admin.QueryRow(ctx, "select count(*) from app.tlog_resume").Scan(&n); err != nil || n != tc.rows {
+			t.Fatalf("%v: %d confirmations, %v", tc.args, n, err)
+		}
+	}
+	if err := admin.Run(ctx, []string{"tlog", "resume"}, e, brokenWriter{}); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("tlog resume without its output: %v", err)
+	}
+	if _, err := db.Admin.Exec(ctx, "update app.tlog_tree set size = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.Run(ctx, []string{"tlog", "resume"}, e, &out); !errors.Is(err, tlog.ErrMalformed) {
+		t.Errorf("tlog resume of a corrupt tree: %v", err)
+	}
+	if err := admin.Run(ctx, []string{"tlog", "nope"}, e, &out); !errors.Is(err, admin.ErrUsage) {
+		t.Errorf("tlog nope: %v", err)
 	}
 	if err := admin.Run(ctx, []string{"nope"}, e, &out); !errors.Is(err, admin.ErrUsage) {
 		t.Errorf("unknown command: %v", err)

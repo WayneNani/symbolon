@@ -12,10 +12,14 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
-const origin = "https://vault.example.org"
+const (
+	origin     = "https://vault.example.org"
+	treeOrigin = "vault.example.org/symbolon-tlog/1"
+)
 
 var kek = bytes.Repeat([]byte{0x42}, 32)
 
@@ -29,12 +33,13 @@ type world struct {
 	ctx       context.Context
 	clock     uint64
 	srv       *memserver.Server
-	witnesses []crypto.Kid // allowed by the server (transparency_test.go)
+	witnesses []tlog.Cosigner // allowed by the server (transparency_test.go)
 }
 
 func newWorld(t testing.TB) *world {
 	w := &world{t: t, ctx: context.Background(), clock: 1_000_000}
 	w.srv = memserver.New(func() uint64 { return w.clock })
+	w.srv.SetTransparency(treeOrigin)
 	return w
 }
 

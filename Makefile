@@ -231,7 +231,7 @@ josediff:
 	nice -n 10 go test -C tools/josediff -run '^$$' -fuzz FuzzVerify -fuzztime $(JOSEDIFF_FUZZTIME) \
 	  -parallel $(JOSEDIFF_PARALLEL) .
 
-# C2SP checkpoints of the transparency log (core/tlog note.go and cosigner.go, core/crypto note.go; spec/20 §9) against
+# C2SP checkpoints of the transparency log (core/tlog note.go and cosigner.go, core/crypto note.go; spec/20 §2) against
 # golang.org/x/mod/sumdb/note and github.com/transparency-dev/formats in their own module tools/notediff: parser,
 # verifier keys and signatures in both directions, and NOTEDIFF_FUZZTIME of fuzzing per target. Symbolon refuses more
 # only by the rules the tests name (CP-3), and accepts nothing the libraries refuse.

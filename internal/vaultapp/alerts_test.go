@@ -1,19 +1,21 @@
 package vaultapp
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/access"
 	"github.com/WayneNani/symbolon/core/client"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
 // alertsOf returns the alerts of a kind.
@@ -195,35 +197,78 @@ func TestAlertsUnseen(t *testing.T) {
 // TestTransparency (20 §5, OI-203): the status scans the tree, the own log is logged exactly; witnesses are
 // configured with bounds; a configured witness that never co-signed is stale and leaves the own log unwitnessed.
 func TestTransparency(t *testing.T) {
-	_, x := paired(t)
+	w, x := paired(t)
 	v, err := x.b.GetTransparency()
 	must(t, err)
 	if !v.On || v.Size == 0 || v.Own != "exact" || v.Alarm != nil || v.Problem != nil || v.Threshold != 0 ||
 		len(v.Witnesses) != 0 || len(v.Conflicts) != 0 {
 		t.Fatalf("view %+v", v)
 	}
-	kid := strings.Repeat("ab", crypto.KidSize)
+	wit, classical := memserver.NewCosigner("w1", false), memserver.NewCosigner("w2", true)
+	keys := wit.Keys()
 	for _, bad := range []struct {
-		kids []string
+		keys []string
 		k    int
-	}{{[]string{"zz"}, 1}, {[]string{"abcd"}, 1}, {[]string{kid}, 2}, {[]string{kid}, -1}, {[]string{kid}, 0},
-		{[]string{kid, kid}, 1}} {
-		wantCode(t, x.b.SetWitnesses(bad.kids, bad.k), CodeInvalid)
+	}{{[]string{"zz"}, 1}, {[]string{"w1+00000000+AA=="}, 1}, {keys, 2}, {keys, -1}, {keys, 0},
+		{append(keys, keys[0]), 1}} {
+		wantCode(t, x.b.SetWitnesses(bad.keys, bad.k), CodeInvalid)
 	}
-	must(t, x.b.SetWitnesses([]string{kid}, 1))
+	must(t, x.b.SetWitnesses([]string{keys[0], classical.Keys()[0], keys[1]}, 1))
 	v, err = x.b.GetTransparency()
 	must(t, err)
-	if v.Threshold != 1 || len(v.Witnesses) != 1 || v.Witnesses[0].Kid != kid || !v.Witnesses[0].Stale ||
+	if len(v.Witnesses) != 2 || !slices.Equal(v.Witnesses[0].Keys, keys) || !v.Witnesses[0].PostQuantum || v.Witnesses[1].PostQuantum || v.PQLow {
+		t.Fatalf("view %+v", v)
+	}
+	must(t, x.b.SetWitnesses(keys, 1))
+	v, err = x.b.GetTransparency()
+	must(t, err)
+	if v.Threshold != 1 || len(v.Witnesses) != 1 || v.Witnesses[0].Name != "w1" || v.Witnesses[0].Invalid || !v.Witnesses[0].Stale ||
 		v.Own != "unwitnessed" {
 		t.Fatalf("view %+v", v)
 	}
 	a := alertsOf(t, x, alertWitnessStale)
-	if len(a) != 1 || a[0].Decision != nil || a[0].Name != kid[:16] {
+	if len(a) != 1 || a[0].Decision != nil || a[0].Name != "w1" {
 		t.Fatalf("alerts %+v", a)
 	}
+	// The server relays a record without the ML-DSA-44 line that this device requires.
+	rec := memserver.NewCosigner("w1", true).Record(w.srv.LogNote(v.Size, tlog.Hash{}), 1)
+	w.net.treeTamper = func(h tlog.Served) tlog.Served { h.Records = []tlog.Record{rec}; return h }
+	v, err = x.b.GetTransparency()
+	must(t, err)
+	if !v.Witnesses[0].Invalid || v.Alarm != nil {
+		t.Fatalf("view %+v", v)
+	}
+	w.net.treeTamper = nil
 	must(t, x.b.SetWitnesses(nil, 0))
 	if a := alertsOf(t, x, alertWitnessStale); len(a) != 0 {
 		t.Fatalf("alerts %+v", a)
+	}
+	// A post-quantum minimum below the default, set elsewhere, stays and is shown.
+	_, err = on(x.b, func(_ context.Context, s *session) (struct{}, error) {
+		return struct{}{}, s.eng.SetWitnesses([]tlog.Cosigner{wit.Cosigner}, 1, new(uint64(0)))
+	})
+	must(t, err)
+	must(t, x.b.SetWitnesses(keys, 1))
+	v, err = x.b.GetTransparency()
+	must(t, err)
+	if !v.PQLow {
+		t.Fatalf("view %+v", v)
+	}
+	must(t, x.b.SetWitnesses(nil, 0))
+	// The server moves to another generation: a problem of the scan until the user confirms the announced one (20 CL-1).
+	wantCode(t, x.b.ConfirmGeneration(-1), CodeInvalid)
+	wantCode(t, x.b.ConfirmGeneration(2), CodeGeneration)
+	w.srv.SetTransparency("vault.example.org/symbolon-tlog/2")
+	v, err = x.b.GetTransparency()
+	must(t, err)
+	if v.Problem == nil || *v.Problem != string(CodeGeneration) || v.Generation != 1 {
+		t.Fatalf("view %+v", v)
+	}
+	must(t, x.b.ConfirmGeneration(2))
+	v, err = x.b.GetTransparency()
+	must(t, err)
+	if v.Problem != nil || v.Generation != 2 || v.Own != "exact" {
+		t.Fatalf("view %+v", v)
 	}
 	must(t, x.b.Lock())
 	_, err = x.b.GetTransparency()
@@ -278,6 +323,7 @@ func TestTransparencyAlarm(t *testing.T) {
 	}
 	wantCode(t, x.b.ResolveAlert(alertTlogAlarm, decisionAccept), CodeUnavailable)
 	wantCode(t, x.b.SetWitnesses(nil, 0), CodeUnavailable)
+	wantCode(t, x.b.ConfirmGeneration(2), CodeUnavailable)
 
 	// Online again: the acceptance scans the tree from the first leaf and the alarm is gone.
 	w.net.down = nil

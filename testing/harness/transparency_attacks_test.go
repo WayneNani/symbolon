@@ -1,23 +1,19 @@
 package harness_test
 
 // Transparency log (spec/20, AP 4.2): a server that shows different account logs to different clients, rolls the
-// tree back, forges heads, collude with witnesses, serves unlogged entries or forks a recovering device.
+// tree back, forges heads, colludes with witnesses, serves unlogged entries or forks a recovering device.
 
 import (
 	"bytes"
-	"context"
+	"encoding/base64"
 	"errors"
-	"io"
-	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
-	"github.com/WayneNani/symbolon/internal/witness"
 	"github.com/WayneNani/symbolon/testing/harness"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
@@ -47,12 +43,81 @@ func (x *device) alarm(err error, kind string) {
 	}
 }
 
-// newWitness is an honest witness polling the honest backend.
-func (n *net) newWitness(t *testing.T) *witness.Witness {
-	t.Helper()
-	return &witness.Witness{Dir: t.TempDir(), Keys: crypto.GenerateAuthorityKeys(),
-		State: tlog.NewWitnessState(origin), Server: n.back.Session(logs.ID{}), Now: func() time.Time { return time.Unix(int64(n.clock), 0) },
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+// treeOrigin is the origin of generation n of the tree that a client computes for the harness server (20 CP-1).
+func treeOrigin(n uint64) string {
+	o, err := tlog.Origin(origin, n)
+	if err != nil {
+		panic(err)
+	}
+	return o
+}
+
+// newWitness is a witness that the honest backend allows; Cosign lets it co-sign the backend's tree.
+func (n *net) newWitness(name string) *memserver.Cosigner {
+	w := memserver.NewCosigner(name, false)
+	n.allowed = append(n.allowed, w.Cosigner)
+	n.back.SetTransparency(treeOrigin(1), n.allowed...)
+	return w
+}
+
+func (n *net) cosign(w *memserver.Cosigner) {
+	n.t.Helper()
+	noErr(n.t, w.Cosign(n.back, n.clock))
+}
+
+// requires makes the device require k of the witnesses.
+func (x *device) requires(k uint64, ws ...*memserver.Cosigner) {
+	x.n.t.Helper()
+	var cs []tlog.Cosigner
+	for _, w := range ws {
+		cs = append(cs, w.Cosigner)
+	}
+	noErr(x.n.t, x.e.SetWitnesses(cs, k, nil))
+}
+
+// serveRecords shows a client these records instead of the stored ones.
+func (n *net) serveRecords(client string, rs ...tlog.Record) {
+	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{client}}, func(h *tlog.Served) { h.Records = rs }))
+}
+
+// head returns the size and root of a server's tree.
+func (n *net) head(s *memserver.Server) (uint64, tlog.Hash) {
+	n.t.Helper()
+	h, err := s.Session(logs.ID{}).GetTreeHead(n.ctx, treeOrigin(1))
+	noErr(n.t, err)
+	return h.Size, h.Root
+}
+
+// follower is a witness that keeps the newest checkpoint it co-signed (20 WI-2: tlog.Advance).
+type follower struct {
+	*memserver.Cosigner
+	last tlog.Checkpoint
+}
+
+func (n *net) newFollower(name string) *follower {
+	w := &follower{Cosigner: n.newWitness(name)}
+	w.reset()
+	return w
+}
+
+func (w *follower) reset() { w.last = tlog.Checkpoint{Origin: treeOrigin(1), Root: tlog.EmptyRoot()} }
+
+// sign returns the co-signed newest checkpoint that tr serves, or why the witness refuses it.
+func (w *follower) sign(n *net, tr sync.TransparencyTransport) (tlog.Record, error) {
+	n.t.Helper()
+	h, err := tr.GetTreeHead(n.ctx, treeOrigin(1))
+	noErr(n.t, err)
+	c, err := tlog.ParseNote(h.Checkpoint, treeOrigin(1))
+	if err != nil {
+		return tlog.Record{}, err
+	}
+	key, err := tlog.ParseVerifierKey(h.LogKey)
+	noErr(n.t, err)
+	proof, _ := tr.GetConsistencyProof(n.ctx, w.last.Size, c.Size)
+	if w.last, err = tlog.Advance(w.last, c, key, proof); err != nil {
+		return tlog.Record{}, err
+	}
+	return w.Record(c, n.clock), nil
 }
 
 // split is alice (with a stolen, then removed second device), bob who can read alice's log and pins it, and a
@@ -103,7 +168,7 @@ func (s *split) serveFork(clients ...string) {
 func (s *split) branch(t *testing.T) *memserver.Server {
 	t.Helper()
 	b := memserver.New(func() uint64 { return s.n.clock })
-	b.SetTransparency(origin)
+	b.SetTransparency(treeOrigin(1))
 	for _, l := range []struct {
 		acct logs.ID
 		enc  [][]byte
@@ -117,6 +182,14 @@ func (s *split) branch(t *testing.T) *memserver.Server {
 		}
 	}
 	return b
+}
+
+// grant shares a new vault of bob with alice: the key gate (TL-8).
+func (s *split) grant() error {
+	s.n.t.Helper()
+	v, err := s.bob.e.CreateVault(s.n.ctx, s.bob.d, logs.VaultShared, nil)
+	noErr(s.n.t, err)
+	return s.bob.e.Grant(s.n.ctx, s.bob.d, v, []sync.Share{{Account: s.n.acct(s.alice.d), Role: logs.RoleRead}})
 }
 
 // TestRule_TL_SplitView: the server shows bob a fork of alice's log (signed by alice's stolen and removed device).
@@ -133,27 +206,22 @@ func TestRule_TL_SplitView(t *testing.T) {
 
 	s = newSplit(t)
 	n, bob := s.n, s.bob
-	w := n.newWitness(t)
-	n.back.SetTransparency(origin, w.Keys.Kid())
-	_, err := w.Poll(n.ctx)
-	noErr(t, err)
-	noErr(t, bob.e.SetWitnesses([]crypto.Kid{w.Keys.Kid()}, 1))
+	w := n.newWitness("w")
+	n.cosign(w)
+	bob.requires(1, w)
 	bob.transparent()
 	s.serveFork("bob")
 	n.srv.Add(harness.RouteTree([]string{"bob"}, s.branch(t))...)
 	bob.transparent()
 	noErr(t, bob.tsync()) // a consistent separate tree: monitoring alone cannot tell (M14 S1)
-	v, err := bob.e.CreateVault(n.ctx, bob.d, logs.VaultShared, nil)
-	noErr(t, err)
-	err = bob.e.Grant(n.ctx, bob.d, v, []sync.Share{{Account: n.acct(s.alice.d), Role: logs.RoleRead}})
-	if !errors.Is(err, sync.ErrUnwitnessed) {
+	if err := s.grant(); !errors.Is(err, sync.ErrUnwitnessed) {
 		t.Fatalf("grant to the forked identity: %v", err)
 	}
 	// The server relays the witness's co-signature of the real tree: a larger tree than bob's view, which the
 	// server must then have rolled back for bob.
-	real, err := n.back.Session(logs.ID{}).GetTreeHead(n.ctx)
+	real, err := n.back.Session(logs.ID{}).GetTreeHead(n.ctx, treeOrigin(1))
 	noErr(t, err)
-	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"bob"}}, func(h *tlog.Served) { h.Cosigs = real.Cosigs }))
+	n.serveRecords("bob", real.Records...)
 	bob.alarm(bob.tsync(), sync.AlarmRollback)
 }
 
@@ -196,16 +264,10 @@ func TestRule_TL_ForgedHead(t *testing.T) {
 	// A co-signature of a key nobody configured counts for nothing.
 	n = newNet(t)
 	alice = n.create("alice")
-	w := n.newWitness(t)
-	noErr(t, alice.e.SetWitnesses([]crypto.Kid{w.Keys.Kid()}, 1))
+	alice.requires(1, n.newWitness("w"))
 	alice.transparent()
-	rogue := crypto.GenerateAuthorityKeys()
-	h, err := n.back.Session(logs.ID{}).GetTreeHead(n.ctx)
-	noErr(t, err)
-	c := tlog.Cosign(rogue, tlog.NewHead(origin, h.Size, h.Root), n.clock)
-	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"alice"}}, func(x *tlog.Served) {
-		x.Cosigs = []tlog.ServedCosig{{Size: h.Size, Root: h.Root, Cosig: c.Encode()}}
-	}))
+	size, root := n.head(n.back)
+	n.serveRecords("alice", memserver.NewCosigner("rogue", false).Record(n.back.LogNote(size, root), n.clock))
 	noErr(t, alice.tsync())
 	if alice.e.Transparency().Witnessed != 0 {
 		t.Fatal("a rogue co-signature counted")
@@ -217,38 +279,184 @@ func TestRule_TL_ForgedHead(t *testing.T) {
 func TestRule_TL_WitnessCollusion(t *testing.T) {
 	for _, k := range []uint64{1, 2} {
 		s := newSplit(t)
-		n, bob := s.n, s.bob
-		honest := n.newWitness(t)
-		colluding := crypto.GenerateAuthorityKeys()
-		n.back.SetTransparency(origin, honest.Keys.Kid(), colluding.Kid())
-		_, err := honest.Poll(n.ctx)
-		noErr(t, err)
-		kids := []crypto.Kid{colluding.Kid()}
-		if k == 2 {
-			kids = append(kids, honest.Keys.Kid())
-			if bytes.Compare(kids[0][:], kids[1][:]) > 0 {
-				kids[0], kids[1] = kids[1], kids[0]
-			}
-		}
-		noErr(t, bob.e.SetWitnesses(kids, k))
+		n := s.n
+		honest, colluding := n.newWitness("honest"), n.newWitness("colluding")
+		n.cosign(honest)
+		s.bob.requires(k, []*memserver.Cosigner{colluding, honest}[:k]...)
 		s.serveFork("bob")
 		branch := s.branch(t)
 		n.srv.Add(harness.RouteTree([]string{"bob"}, branch)...)
-		bh, err := branch.Session(logs.ID{}).GetTreeHead(n.ctx)
-		noErr(t, err)
-		c := tlog.Cosign(colluding, tlog.NewHead(origin, bh.Size, bh.Root), n.clock)
-		n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"bob"}}, func(h *tlog.Served) {
-			h.Cosigs = []tlog.ServedCosig{{Size: bh.Size, Root: bh.Root, Cosig: c.Encode()}}
-		}))
-		bob.transparent()
-		v, err := bob.e.CreateVault(n.ctx, bob.d, logs.VaultShared, nil)
-		noErr(t, err)
-		err = bob.e.Grant(n.ctx, bob.d, v, []sync.Share{{Account: n.acct(s.alice.d), Role: logs.RoleRead}})
-		gated := errors.Is(err, sync.ErrUnwitnessed)
-		if gated != (k == 2) {
+		size, root := n.head(branch)
+		n.serveRecords("bob", colluding.Record(branch.LogNote(size, root), n.clock))
+		s.bob.transparent()
+		if err := s.grant(); errors.Is(err, sync.ErrUnwitnessed) != (k == 2) {
 			t.Fatalf("k = %d: %v", k, err)
 		}
 	}
+}
+
+// TestRule_TL_ResetWitness: a witness that lost its state (a restore, a reset) co-signs a separate tree that it refused
+// before. It counts as one of k only: with k = 2 bob's key gate waits for the honest one.
+func TestRule_TL_ResetWitness(t *testing.T) {
+	s := newSplit(t)
+	n := s.n
+	honest, w := n.newWitness("honest"), n.newFollower("reset")
+	n.cosign(honest)
+	_, err := w.sign(n, n.back.Session(logs.ID{}))
+	noErr(t, err)
+	branch := s.branch(t)
+	if _, err := w.sign(n, branch.Session(logs.ID{})); !errors.Is(err, tlog.ErrRollback) {
+		t.Fatalf("the witness with its state: %v", err)
+	}
+	w.reset()
+	rec, err := w.sign(n, branch.Session(logs.ID{}))
+	noErr(t, err)
+	s.bob.requires(2, honest, w.Cosigner)
+	s.serveFork("bob")
+	n.srv.Add(harness.RouteTree([]string{"bob"}, branch)...)
+	n.serveRecords("bob", rec)
+	s.bob.transparent()
+	if err := s.grant(); !errors.Is(err, sync.ErrUnwitnessed) {
+		t.Fatalf("a reset witness alone: %v", err)
+	}
+}
+
+// TestRule_TL_SecondOrigin: the server keeps a separate tree for bob under another origin, and the witness, which never
+// compares origins, co-signs it. Bob computes the origin from the server URL: the records count for nothing.
+func TestRule_TL_SecondOrigin(t *testing.T) {
+	s := newSplit(t)
+	n := s.n
+	w := n.newWitness("w")
+	s.bob.requires(1, w)
+	s.serveFork("bob")
+	branch := s.branch(t)
+	n.srv.Add(harness.RouteTree([]string{"bob"}, branch)...)
+	size, root := n.head(branch)
+	other := memserver.New(func() uint64 { return n.clock })
+	other.SetTransparency("other.example.org/symbolon-tlog/1")
+	n.serveRecords("bob", w.Record(other.LogNote(size, root), n.clock))
+	s.bob.transparent()
+	if err := s.grant(); !errors.Is(err, sync.ErrUnwitnessed) {
+		t.Fatalf("a checkpoint of another origin: %v", err)
+	}
+	if st := s.bob.e.Transparency(); st.Witnessed != 0 || st.Witnesses[0].Problem == nil {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+// TestRule_TL_UnconfirmedGeneration: the server moves to a new generation that nobody announced. Alice's device reports
+// it and accepts nothing of the new tree, however often the server is asked.
+func TestRule_TL_UnconfirmedGeneration(t *testing.T) {
+	n := newNet(t)
+	alice := n.create("alice")
+	alice.transparent()
+	noErr(t, alice.tsync())
+	before := alice.e.State().Encode()
+	n.create("bob")
+	n.back.SetTransparency(treeOrigin(2))
+	for range 2 {
+		if err := alice.tsync(); !errors.Is(err, sync.ErrGeneration) {
+			t.Fatalf("an unconfirmed generation: %v", err)
+		}
+	}
+	if !bytes.Equal(alice.e.State().Encode(), before) {
+		t.Fatal("the state changed")
+	}
+}
+
+// TestRule_TL_GenerationContinuity: the tree of the new generation holds a fork of alice's log. After bob's user confirmed
+// the generation, the device finds the other entry where the old tree had alice's: a split alarm that names alice, also
+// after a restart.
+func TestRule_TL_GenerationContinuity(t *testing.T) {
+	s := newSplit(t)
+	n, bob := s.n, s.bob
+	bob.transparent()
+	noErr(t, bob.tsync())
+	s.serveFork("bob")
+	branch := s.branch(t)
+	branch.SetTransparency(treeOrigin(2))
+	n.srv.Add(harness.RouteTree([]string{"bob"}, branch)...)
+	bob.transparent()
+	bob.alarm(bob.e.ConfirmGeneration(n.ctx, 2), sync.AlarmSplit)
+	bob.transparent()
+	bob.alarm(bob.tsync(), sync.AlarmSplit)
+	if a := bob.e.Transparency().Alarm; a.Tag == nil || *a.Tag != tlog.Tag(n.acct(s.alice.d)) {
+		t.Fatalf("the alarm does not name alice: %+v", a)
+	}
+}
+
+// TestRule_TL_StolenLogKey: a thief of the log key has the witness co-sign an invented continuation of the tree. The
+// witness then refuses the real tree, so alice's device waits for witnesses (TL-8c) and reports staleness (TL-9). Shown
+// the forged co-signature it raises a split alarm with evidence for third parties (CL-5); no invented leaf is accepted.
+func TestRule_TL_StolenLogKey(t *testing.T) {
+	n := newNet(t)
+	alice := n.create("alice")
+	w := n.newFollower("w")
+	alice.requires(1, w.Cosigner)
+	alice.transparent()
+	noErr(t, alice.tsync())
+	invented := n.back.Clone()
+	invented.LogLeaf(logs.ID{9}, 0, logs.Hash{9})
+	forged, err := w.sign(n, invented.Session(logs.ID{}))
+	noErr(t, err)
+	n.create("bob")
+	if _, err := w.sign(n, n.back.Session(logs.ID{})); !errors.Is(err, tlog.ErrSplit) {
+		t.Fatalf("the witness on the real tree: %v", err)
+	}
+	noErr(t, alice.tsync())
+	n.clock += sync.StaleAfter
+	noErr(t, alice.tsync())
+	if st := alice.e.Transparency(); !st.OwnStale || !st.Witnesses[0].Stale || !errors.Is(alice.e.CheckOwn(), sync.ErrUnwitnessed) {
+		t.Fatalf("without co-signatures %+v", st)
+	}
+	n.serveRecords("alice", forged)
+	alice.alarm(alice.tsync(), sync.AlarmSplit)
+	if size, _ := n.head(n.back); alice.e.Transparency().Size != size || alice.e.Transparency().Alarm.Evidence == nil {
+		t.Fatalf("status %+v", alice.e.Transparency())
+	}
+}
+
+// refusesRecord checks that a co-signer whose record the server changed does not count at a device that requires it: the
+// status names the reason and the device's own log stays unwitnessed (TL-10).
+func refusesRecord(t *testing.T, change func(note []byte) []byte, reason error) {
+	t.Helper()
+	n := newNet(t)
+	alice := n.create("alice")
+	w := n.newWitness("w")
+	alice.requires(1, w)
+	alice.transparent()
+	n.cosign(w)
+	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"alice"}}, func(h *tlog.Served) {
+		h.Records[0].Note = change(h.Records[0].Note)
+	}))
+	noErr(t, alice.tsync())
+	if st := alice.e.Transparency(); st.Witnessed != 0 || !errors.Is(st.Witnesses[0].Problem, reason) {
+		t.Fatalf("status %+v", st)
+	}
+	if err := alice.e.CheckOwn(); !errors.Is(err, sync.ErrUnwitnessed) {
+		t.Fatalf("verdict %v", err)
+	}
+	n.srv.Reset()
+	noErr(t, alice.tsync())
+	noErr(t, alice.e.CheckOwn())
+}
+
+// lastLine returns the offset of the last line of a note, the co-signer's ML-DSA-44 line.
+func lastLine(note []byte) int { return bytes.LastIndexByte(note[:len(note)-1], '\n') + 1 }
+
+// TestRule_TL_TruncatedCosigner: the server drops the ML-DSA-44 line of a hybrid co-signer (CO-1).
+func TestRule_TL_TruncatedCosigner(t *testing.T) {
+	refusesRecord(t, func(b []byte) []byte { return b[:lastLine(b)] }, tlog.ErrUncosigned)
+}
+
+// TestRule_TL_DuplicateLines: a repeated signature line makes the whole note malformed (CP-3).
+func TestRule_TL_DuplicateLines(t *testing.T) {
+	refusesRecord(t, func(b []byte) []byte { return append(bytes.Clone(b), b[lastLine(b):]...) }, tlog.ErrMalformed)
+}
+
+// TestRule_TL_ExtensionLine: a checkpoint with an extension line is malformed (CP-2).
+func TestRule_TL_ExtensionLine(t *testing.T) {
+	refusesRecord(t, func(b []byte) []byte { return bytes.Replace(b, []byte("\n\n"), []byte("\nextension\n\n"), 1) }, tlog.ErrMalformed)
 }
 
 // TestRule_TL_UnloggedEntry: the server serves alice's own newest entry but its tree does not hold it: alarm.
@@ -279,10 +487,8 @@ func TestRule_TL_RecoveryFork(t *testing.T) {
 	for _, separate := range []bool{false, true} {
 		s := newSplit(t)
 		n := s.n
-		w := n.newWitness(t)
-		n.back.SetTransparency(origin, w.Keys.Kid())
-		_, err := w.Poll(n.ctx)
-		noErr(t, err)
+		w := n.newWitness("w")
+		n.cosign(w)
 		acct := n.acct(s.alice.d)
 		s.serveFork("fresh")
 		if separate {
@@ -294,7 +500,7 @@ func TestRule_TL_RecoveryFork(t *testing.T) {
 			Status: sync.StatusUnconfirmed, Now: func() uint64 { return n.clock },
 			Transparency: tr.(sync.TransparencyTransport)})
 		noErr(t, err)
-		noErr(t, e.SetWitnesses([]crypto.Kid{w.Keys.Kid()}, 1))
+		noErr(t, e.SetWitnesses([]tlog.Cosigner{w.Cosigner}, 1, nil))
 		_, err = e.SyncAccount(n.ctx)
 		noErr(t, err)
 		_, err = e.SyncTransparency(n.ctx)
@@ -376,72 +582,41 @@ func TestRule_TL_SwitchKeepsPeerEvidence(t *testing.T) {
 	phone.alarm(phone.tsync(), sync.AlarmConflict)
 }
 
-// witnessView serves a witness the tree calls through the harness (mutations apply) and stores its co-signatures on
-// the honest backend.
-type witnessView struct {
-	sync.TransparencyTransport
-	back *memserver.Session
-}
-
-func (v witnessView) AddCosignature(ctx context.Context, c tlog.ServedCosig) (bool, error) {
-	return v.back.AddCosignature(ctx, c)
-}
-
 // TestRule_TL_EmptyHeadWitness: the server shows a fresh witness the empty tree with another root than the empty one.
-// The witness refuses it as a split and keeps its state, which still loads; it co-signs the honest tree afterwards.
+// The witness refuses the checkpoint and keeps its state; it co-signs the honest tree afterwards.
 func TestRule_TL_EmptyHeadWitness(t *testing.T) {
 	n := newNet(t)
-	dir := t.TempDir()
-	_, err := witness.Init(dir, origin)
-	noErr(t, err)
-	keys, st, err := witness.Load(dir)
-	noErr(t, err)
-	n.back.SetTransparency(origin, keys.Kid())
-	w := &witness.Witness{Dir: dir, Keys: keys, State: st, Now: func() time.Time { return time.Unix(int64(n.clock), 0) },
-		Server: witnessView{TransparencyTransport: n.srv.Client("witness", logs.ID{}).(sync.TransparencyTransport),
-			back: n.back.Session(logs.ID{})},
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"witness"}}, func(h *tlog.Served) { h.Root = tlog.Hash{1} }))
-	if _, err := w.Poll(n.ctx); !errors.Is(err, tlog.ErrSplit) {
-		t.Fatalf("empty tree with another root: %v", err)
-	}
-	if _, st, err := witness.Load(dir); err != nil || st.Size != 0 || st.Root != tlog.EmptyRoot() {
-		t.Fatalf("the witness's state after the refused head: %+v %v", st, err)
+	w := n.newFollower("w")
+	view := n.srv.Client("witness", logs.ID{}).(sync.TransparencyTransport)
+	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"witness"}}, func(h *tlog.Served) {
+		empty, other := tlog.EmptyRoot(), tlog.Hash{1}
+		h.Checkpoint = bytes.Replace(n.back.LogNote(0, empty).Encode(), []byte(base64.StdEncoding.EncodeToString(empty[:])),
+			[]byte(base64.StdEncoding.EncodeToString(other[:])), 1)
+	}))
+	if _, err := w.sign(n, view); !errors.Is(err, tlog.ErrMalformed) || w.last.Root != tlog.EmptyRoot() {
+		t.Fatalf("empty tree with another root: %v, state %+v", err, w.last)
 	}
 	n.srv.Reset()
 	n.create("alice")
-	stored, err := w.Poll(n.ctx)
+	_, err := w.sign(n, view)
 	noErr(t, err)
-	if !stored {
-		t.Fatal("the honest tree was not co-signed")
-	}
 }
 
-// TestRule_TL_CosigAhead: an honest witness whose clock runs a day ahead. The server refuses its co-signature
-// (TL-15); a server that kept one (stored before the rule, or served on purpose) gets nothing from it at a device that
-// recovers: the co-signature is not counted, so it cannot pass as fresh for a day (TL-10). Once the witness's clock is
-// right again, its next co-signature counts.
+// TestRule_TL_CosigAhead: an honest witness whose clock runs a day ahead. The server refuses its record (TL-15); served on
+// purpose, it gives the server nothing at a device that recovers: it is not counted, so it cannot pass as fresh for a day
+// (TL-10). Its checkpoint is still compared with the view. Once the witness's clock is right again, its next record counts.
 func TestRule_TL_CosigAhead(t *testing.T) {
 	n := newNet(t)
 	alice := n.create("alice")
-	w := n.newWitness(t)
-	n.back.SetTransparency(origin, w.Keys.Kid())
-	w.Now = func() time.Time { return time.Unix(int64(n.clock+86400), 0) }
-	if _, err := w.Poll(n.ctx); err == nil {
-		t.Fatal("a co-signature a day ahead was stored")
-	}
-	h, err := n.back.Session(logs.ID{}).GetTreeHead(n.ctx)
-	noErr(t, err)
-	if len(h.Cosigs) != 0 {
-		t.Fatal("the server kept the co-signature")
+	w := n.newWitness("w")
+	if err := w.Cosign(n.back, n.clock+86400); !errors.Is(err, sync.ErrInvalid) {
+		t.Fatalf("a co-signature a day ahead: %v", err)
 	}
 	alice.store = sync.NewMemStore() // a device that recovers: no view yet
 	alice.transparent()
-	noErr(t, alice.e.SetWitnesses([]crypto.Kid{w.Keys.Kid()}, 1))
-	c := tlog.Cosign(w.Keys, tlog.NewHead(origin, h.Size, h.Root), n.clock+86400)
-	n.srv.Add(harness.EditHead(harness.Sel{Clients: []string{"alice"}}, func(x *tlog.Served) {
-		x.Cosigs = []tlog.ServedCosig{{Size: h.Size, Root: h.Root, Cosig: c.Encode()}}
-	}))
+	alice.requires(1, w)
+	size, root := n.head(n.back)
+	n.serveRecords("alice", w.Record(n.back.LogNote(size, root), n.clock+86400))
 	noErr(t, alice.tsync())
 	if alice.e.Transparency().Witnessed != 0 {
 		t.Fatal("the co-signature from the future counted")
@@ -450,12 +625,9 @@ func TestRule_TL_CosigAhead(t *testing.T) {
 		t.Fatal("the co-signature from the future passed as fresh")
 	}
 	n.srv.Reset()
-	w.Now = func() time.Time { return time.Unix(int64(n.clock), 0) }
-	stored, err := w.Poll(n.ctx)
-	noErr(t, err)
-	if !stored {
-		t.Fatal("the honest co-signature was not stored")
-	}
+	n.cosign(w)
 	noErr(t, alice.tsync())
 	noErr(t, alice.e.CheckOwn())
+	n.serveRecords("alice", w.Record(n.back.LogNote(size, tlog.Hash{1}), n.clock+86400))
+	alice.alarm(alice.tsync(), sync.AlarmSplit)
 }

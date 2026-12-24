@@ -8,185 +8,235 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/tlog"
-	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
-const origin = "https://vault.example.org"
+const (
+	origin = "vault.example.org/symbolon-tlog/1"
+	server = "https://vault.example.org"
+	name   = "witness.example.net/alice"
+)
 
-var ctx = context.Background()
+var (
+	ctx     = context.Background()
+	errBoom = errors.New("boom")
+)
 
-// grow appends n account-log entries of a fresh account to the server (memserver logs them).
-func grow(t *testing.T, srv *memserver.Server, n int) {
-	t.Helper()
-	acct := logs.NewID()
-	s := srv.Session(acct)
-	var prev *logs.Hash
-	for i := range n {
-		h := logs.Hash{byte(i + 1), acct[0]}
-		if err := s.AppendLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, sync.Append{Seq: uint64(i), Prev: prev,
-			Hash: h, Bytes: []byte{1}}); err != nil {
-			t.Fatal(err)
+// fake is a server with a tree of its own whose answers a test can change.
+type fake struct {
+	t       *testing.T
+	key     *crypto.NoteSigner
+	tree    tlog.Tree
+	edit    func(*tlog.Checkpoint) // before the signature
+	served  func(*tlog.Served)     // after it
+	proof   error
+	add     error
+	adding  func()
+	proofs  int
+	records []tlog.Record
+}
+
+func (f *fake) grow(n int) {
+	f.t.Helper()
+	for range n {
+		size := f.tree.Size()
+		f.tree.Append(tlog.LeafHash([]byte{byte(size), byte(size >> 8)}))
+	}
+}
+
+func (f *fake) GetTreeHead(_ context.Context, o string) (tlog.Served, error) {
+	if o != origin {
+		f.t.Errorf("origin %q", o)
+	}
+	root, err := f.tree.Root(f.tree.Size())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	c := tlog.Checkpoint{Origin: origin, Size: f.tree.Size(), Root: root}
+	if f.edit != nil {
+		f.edit(&c)
+	}
+	l, err := tlog.Sign(f.key, c, 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	foreign := tlog.Line{Name: "other", KeyID: l.KeyID, Sig: []byte{1}} // not co-signed or passed on
+	s := tlog.Served{Checkpoint: tlog.Note{Checkpoint: c, Lines: []tlog.Line{l, foreign}}.Encode()}
+	if f.served != nil {
+		f.served(&s)
+		if s.Checkpoint == nil && s.Size > 0 {
+			return s, errBoom
 		}
-		prev = &h
 	}
+	return s, nil
 }
 
-// lying wraps the server's session with replaceable answers.
-type lying struct {
-	Server
-	head  func(tlog.Served) tlog.Served
-	proof error
-	add   error
-}
-
-func (l *lying) GetTreeHead(ctx context.Context) (tlog.Served, error) {
-	h, err := l.Server.GetTreeHead(ctx)
-	if l.head != nil {
-		h = l.head(h)
+func (f *fake) GetConsistencyProof(_ context.Context, from, to uint64) ([]tlog.Hash, error) {
+	f.proofs++
+	if f.proof != nil {
+		return nil, f.proof
 	}
-	return h, err
+	return f.tree.ConsistencyProof(from, to)
 }
 
-func (l *lying) GetConsistencyProof(ctx context.Context, from, to uint64) ([]tlog.Hash, error) {
-	if l.proof != nil {
-		return nil, l.proof
+func (f *fake) AddRecord(_ context.Context, r tlog.Record) (bool, error) {
+	if f.adding != nil {
+		f.adding()
 	}
-	return l.Server.GetConsistencyProof(ctx, from, to)
-}
-
-func (l *lying) AddCosignature(ctx context.Context, c tlog.ServedCosig) (bool, error) {
-	if l.add != nil {
-		return false, l.add
+	if f.add != nil {
+		return false, f.add
 	}
-	return l.Server.AddCosignature(ctx, c)
+	f.records = append(f.records, r)
+	return true, nil
 }
 
-func setup(t *testing.T) (*memserver.Server, *Witness, *lying) {
+func logKey(t *testing.T, typ crypto.NoteKeyType) (*crypto.NoteSigner, string) {
 	t.Helper()
-	dir := t.TempDir()
-	kid, err := Init(dir, origin)
+	k, err := crypto.NewNoteSigner(origin, typ, bytes.Repeat([]byte{1}, crypto.NoteSeedSize))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Init(dir, origin); !errors.Is(err, ErrExists) {
+	return k, tlog.NewVerifierKey(k.Key()).String()
+}
+
+func setup(t *testing.T) (*fake, *Witness) {
+	t.Helper()
+	dir := t.TempDir()
+	key, vkey := logKey(t, crypto.NoteEd25519)
+	created, err := Init(dir, server, name, vkey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(dir, server, name, vkey); !errors.Is(err, ErrExists) {
 		t.Fatal("second init")
 	}
-	srv := memserver.New(func() uint64 { return 1 })
-	srv.SetTransparency(origin, kid)
-	k, st, err := Load(dir)
-	if err != nil || k.Kid() != kid || st.Origin != origin || st.Size != 0 {
-		t.Fatalf("load: %v", err)
+	w := load(t, dir)
+	if w.ServerURL() != server || w.Checkpoint() != (tlog.Checkpoint{Origin: origin, Root: tlog.EmptyRoot()}) ||
+		!slices.Equal(w.VerifierKeys(), created.VerifierKeys()) {
+		t.Fatalf("loaded %s %+v %v", w.ServerURL(), w.Checkpoint(), w.VerifierKeys())
 	}
-	l := &lying{Server: srv.Session(logs.ID{})}
-	return srv, &Witness{Dir: dir, Keys: k, State: st, Server: l, Now: func() time.Time { return time.Unix(100, 0) },
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}, l
+	f := &fake{t: t, key: key}
+	w.Server, w.Now, w.Log = f, func() time.Time { return time.Unix(100, 0) }, slog.New(slog.NewTextHandler(io.Discard, nil))
+	return f, w
+}
+
+func load(t *testing.T, dir string) *Witness {
+	t.Helper()
+	w, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// expect polls once and checks that the uploaded record counts under both keys at time at (CO-1, CO-2) and holds nothing
+// but the line of the log key and theirs.
+func expect(t *testing.T, f *fake, w *Witness, size uint64, at int64) {
+	t.Helper()
+	w.Now = func() time.Time { return time.Unix(at, 0) }
+	if stored, err := w.Poll(ctx); err != nil || !stored {
+		t.Fatalf("poll: %v %v", stored, err)
+	}
+	r := f.records[len(f.records)-1]
+	n, err := tlog.ParseNote(r.Note, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := tlog.NewCosigner(name, w.VerifierKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := n.CheckLog(tlog.NewVerifierKey(f.key.Key()))
+	got, cerr := n.Cosigned(c, uint64(at))
+	if err != nil || !signed || cerr != nil || got != uint64(at) || len(n.Lines) != 3 || r.Name != name || n.Size != size ||
+		w.Checkpoint() != n.Checkpoint || load(t, w.dir).Checkpoint() != n.Checkpoint {
+		t.Fatalf("record of %q: %s (%v, %v at %d)", r.Name, r.Note, err, cerr, got)
+	}
 }
 
 func TestPoll(t *testing.T) {
-	srv, w, l := setup(t)
-	grow(t, srv, 2)
-	if stored, err := w.Poll(ctx); err != nil || !stored {
-		t.Fatalf("first head: %v %v", stored, err)
+	f, w := setup(t)
+	f.grow(2)
+	expect(t, f, w, 2, 100)
+	f.grow(3)
+	expect(t, f, w, 5, 100)
+	expect(t, f, w, 5, 200) // the same again: a refresh with a later time
+	if f.proofs != 1 {
+		t.Fatalf("%d proofs: only a tree larger than a non-empty one needs one", f.proofs)
 	}
-	grow(t, srv, 3)
-	if stored, err := w.Poll(ctx); err != nil || !stored {
-		t.Fatalf("extension: %v", err)
+
+	// Checkpoints that are not co-signed; the state stays. Only a signed tree that does not extend it is an alarm.
+	before, count := w.Checkpoint(), len(f.records)
+	smaller, err := f.tree.Root(4)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if w.State.Size != 5 {
-		t.Fatalf("state %d", w.State.Size)
-	}
-	_, st, err := Load(w.Dir)
-	if err != nil || st != w.State {
-		t.Fatal("state not stored")
-	}
-	// The same head again is co-signed again (a refresh with a later time).
-	w.Now = func() time.Time { return time.Unix(200, 0) }
-	if stored, err := w.Poll(ctx); err != nil || !stored {
-		t.Fatalf("refresh: %v %v", stored, err)
-	}
-	h, _ := srv.Session(logs.ID{}).GetTreeHead(ctx)
-	c, _ := tlog.DecodeCosig(h.Cosigs[0].Cosig)
-	if c.Time != 200 {
-		t.Fatal("refresh not uploaded")
-	}
-	// Lies: a smaller head, another root at the same size, a larger head whose proof fails. None is co-signed and
-	// the state stays.
-	before := w.State
-	for name, edit := range map[string]func(tlog.Served) tlog.Served{
-		"rollback": func(h tlog.Served) tlog.Served { h.Size--; return h },
-		"split":    func(h tlog.Served) tlog.Served { h.Root[0] ^= 1; return h },
-	} {
-		l.head = edit
-		if _, err := w.Poll(ctx); err == nil {
-			t.Fatalf("%s accepted", name)
-		}
-		if w.State != before {
-			t.Fatalf("%s changed the state", name)
+	f.grow(1)
+	refuse := func(label string, want error, text string) {
+		t.Helper()
+		if _, err := w.Poll(ctx); !errors.Is(err, want) {
+			t.Fatalf("%s: %v", label, err)
 		}
 		var buf bytes.Buffer
 		w.Log = slog.New(slog.NewTextHandler(&buf, nil))
 		w.round(ctx)
-		if !bytes.Contains(buf.Bytes(), []byte("ALARM")) {
-			t.Fatalf("%s: no alarm logged: %s", name, buf.String())
+		if w.Checkpoint() != before || len(f.records) != count || !strings.Contains(buf.String(), text) {
+			t.Fatalf("%s: checkpoint %+v, log %s", label, w.Checkpoint(), buf.String())
 		}
 	}
-	l.head = nil
-	// A larger head with another root: the proof into it fails, nothing is co-signed.
-	grow(t, srv, 1)
-	l.head = func(h tlog.Served) tlog.Served { h.Root[0] ^= 1; return h }
-	if _, err := w.Poll(ctx); !errors.Is(err, tlog.ErrSplit) || w.State != before {
-		t.Fatalf("larger split head: %v", err)
+	for label, tc := range map[string]struct {
+		edit func(*tlog.Checkpoint)
+		want error
+	}{
+		"rollback":               {func(c *tlog.Checkpoint) { c.Size, c.Root = 4, smaller }, tlog.ErrRollback},
+		"split at the same size": {func(c *tlog.Checkpoint) { c.Size = 5 }, tlog.ErrSplit},
+		"split at a larger size": {func(c *tlog.Checkpoint) { c.Root[0] ^= 1 }, tlog.ErrSplit},
+	} {
+		f.edit = tc.edit
+		refuse(label, tc.want, "ALARM")
 	}
-	l.head = nil
-	// Transport failures.
-	l.proof = errBoom
-	if _, err := w.Poll(ctx); !errors.Is(err, errBoom) {
-		t.Fatal("proof failure")
+	f.edit = nil
+	const warn = "level=WARN msg=\"poll failed\""
+	f.served = func(s *tlog.Served) { s.Checkpoint = nil }
+	refuse("no checkpoint", ErrUnsigned, warn)
+	f.served = func(s *tlog.Served) { s.Checkpoint, s.Size = nil, 1 }
+	refuse("no answer", errBoom, warn)
+	f.served = func(s *tlog.Served) { s.Checkpoint = s.Checkpoint[1:] }
+	refuse("another origin", tlog.ErrMalformed, warn)
+	f.served = nil
+	f.key, err = crypto.NewNoteSigner(origin, crypto.NoteEd25519, bytes.Repeat([]byte{2}, crypto.NoteSeedSize))
+	if err != nil {
+		t.Fatal(err)
 	}
-	l.proof = nil
-	l.add = errBoom
-	if _, err := w.Poll(ctx); !errors.Is(err, errBoom) {
-		t.Fatal("upload failure")
+	refuse("another log key", tlog.ErrSignature, warn)
+	f.key, _ = logKey(t, crypto.NoteEd25519)
+	f.proof = errBoom
+	refuse("no proof", errBoom, warn)
+	f.proof = nil
+	now := w.Now
+	w.Now = func() time.Time { return time.Unix(-1, 0) }
+	if _, err := w.Poll(ctx); err == nil {
+		t.Fatal("co-signed at a time that does not exist")
 	}
-	if w.State.Size != 6 {
-		t.Fatal("the state is written before the upload")
+	w.Now = now
+
+	f.add = errBoom
+	if _, err := w.Poll(ctx); !errors.Is(err, errBoom) || w.Checkpoint().Size != 6 {
+		t.Fatalf("failed upload: %v, size %d", err, w.Checkpoint().Size)
 	}
+	f.add = nil
 	var buf bytes.Buffer
 	w.Log = slog.New(slog.NewTextHandler(&buf, nil))
 	w.round(ctx)
-	if !bytes.Contains(buf.Bytes(), []byte("poll failed")) {
-		t.Fatalf("no warning: %s", buf.String())
-	}
-	l.add = nil
-	buf.Reset()
-	w.round(ctx)
-	if !bytes.Contains(buf.Bytes(), []byte("co-signed")) {
+	if !strings.Contains(buf.String(), "co-signed") {
 		t.Fatalf("no info: %s", buf.String())
-	}
-}
-
-// TestWriteFailures: a state that cannot be written fails the init and the poll before anything is co-signed.
-func TestWriteFailures(t *testing.T) {
-	d := t.TempDir()
-	if err := os.Mkdir(filepath.Join(d, StateFile), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Init(d, origin); err == nil {
-		t.Fatal("init over a directory named like the state")
-	}
-	failWrites(t, KeyFile)
-	f := t.TempDir()
-	if _, err := Init(f, origin); !errors.Is(err, errBoom) {
-		t.Fatalf("init without a stored key: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(f, StateFile)); err == nil {
-		t.Fatal("a state without a key")
 	}
 }
 
@@ -206,133 +256,143 @@ func failWrites(t *testing.T, name string) {
 	}
 }
 
-// signing records what the witness has on the disk when it co-signs.
-type signing struct {
-	Server
-	dir    string
-	states []tlog.WitnessState
-}
-
-func (s *signing) AddCosignature(ctx context.Context, c tlog.ServedCosig) (bool, error) {
-	_, st, err := Load(s.dir)
-	if err != nil {
-		return false, err
-	}
-	s.states = append(s.states, st)
-	return s.Server.AddCosignature(ctx, c)
-}
-
 // TestStateBeforeCosignature (WI-2): the new state is stored before the co-signature leaves; when it may not survive a
 // power failure, nothing is co-signed, and the next round stores it again and goes on.
 func TestStateBeforeCosignature(t *testing.T) {
-	srv, w, _ := setup(t)
-	rec := &signing{Server: w.Server, dir: w.Dir}
-	w.Server = rec
-	grow(t, srv, 1)
+	f, w := setup(t)
+	f.grow(1)
 	t.Run("not durable", func(t *testing.T) {
 		failWrites(t, StateFile)
 		if _, err := w.Poll(ctx); !errors.Is(err, errBoom) {
 			t.Fatal(err)
 		}
-		if len(rec.states) != 0 || w.State.Size != 0 {
-			t.Fatalf("co-signed %d heads, state %d", len(rec.states), w.State.Size)
+		if len(f.records) != 0 || w.Checkpoint().Size != 0 {
+			t.Fatalf("co-signed %d checkpoints, state %d", len(f.records), w.Checkpoint().Size)
 		}
 	})
-	if _, err := w.Poll(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(rec.states) != 1 || rec.states[0].Size != 1 || rec.states[0] != w.State {
-		t.Fatalf("states at the co-signature: %+v", rec.states)
-	}
-}
-
-var errBoom = errors.New("boom")
-
-type failing struct{ Server }
-
-func (failing) GetTreeHead(context.Context) (tlog.Served, error) { return tlog.Served{}, errBoom }
-
-func TestPollHeadFailure(t *testing.T) {
-	_, w, _ := setup(t)
-	w.Server = failing{}
-	if _, err := w.Poll(ctx); !errors.Is(err, errBoom) {
-		t.Fatal(err)
-	}
-}
-
-func TestStateWriteFailure(t *testing.T) {
-	srv, w, _ := setup(t)
-	grow(t, srv, 1)
-	w.Dir = filepath.Join(w.Dir, "missing")
-	if _, err := w.Poll(ctx); err == nil {
-		t.Fatal("state written into a missing directory")
-	}
-	if w.State.Size != 0 {
-		t.Fatal("state advanced without being written")
+	var stored uint64
+	f.adding = func() { stored = load(t, w.dir).Checkpoint().Size }
+	if _, err := w.Poll(ctx); err != nil || stored != 1 {
+		t.Fatalf("state at the co-signature: size %d, %v", stored, err)
 	}
 }
 
 func TestRun(t *testing.T) {
-	srv, w, _ := setup(t)
-	grow(t, srv, 1)
+	f, w := setup(t)
+	f.grow(1)
 	c, cancel := context.WithCancel(ctx)
-	tick := make(chan time.Time, 1)
-	tick <- time.Now()
-	done := make(chan struct{})
+	tick, done := make(chan time.Time), make(chan struct{})
 	go func() {
 		w.Run(c, tick)
 		close(done)
 	}()
-	for {
-		h, _ := srv.Session(logs.ID{}).GetTreeHead(ctx)
-		if len(h.Cosigs) == 1 {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
+	tick <- time.Time{} // the first round is over
+	tick <- time.Time{}
 	cancel()
 	<-done
+	if len(f.records) < 2 {
+		t.Fatalf("%d records", len(f.records))
+	}
 }
 
-func TestFiles(t *testing.T) {
-	dir := t.TempDir()
-	if _, _, err := Load(dir); !errors.Is(err, ErrFiles) {
-		t.Fatal("empty directory")
-	}
-	if _, err := Init(dir, origin); err != nil {
+// TestInit: what Init refuses, before it writes a file.
+func TestInit(t *testing.T) {
+	_, good := logKey(t, crypto.NoteEd25519)
+	_, cosigner := logKey(t, crypto.NoteCosignEd25519)
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(filepath.Join(dir, KeyFile))
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("key file mode %v", info.Mode())
-	}
-	for name, mod := range map[string]func(){
-		"short key":     func() { _ = os.WriteFile(filepath.Join(dir, KeyFile), []byte{1}, 0o600) },
-		"missing state": func() { _ = os.Remove(filepath.Join(dir, StateFile)) },
-		"bad state":     func() { _ = os.WriteFile(filepath.Join(dir, StateFile), []byte{1}, 0o600) },
+	for label, tc := range map[string]struct {
+		dir, name, key string
+		want           error
+	}{
+		"no log key":            {t.TempDir(), name, "", ErrLogKey},
+		"a co-signer's key":     {t.TempDir(), name, cosigner, ErrLogKey},
+		"a name with a plus":    {t.TempDir(), "a+b", good, nil},
+		"no name":               {t.TempDir(), "", good, nil},
+		"a path below a file":   {filepath.Join(file, "x"), name, good, nil},
+		"not a directory entry": {file, name, good, nil},
 	} {
-		d := t.TempDir()
-		if _, err := Init(d, origin); err != nil {
+		if _, err := Init(tc.dir, server, tc.name, tc.key); err == nil || tc.want != nil && !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v", label, err)
+		}
+		if _, err := os.Stat(filepath.Join(tc.dir, KeyFile)); err == nil {
+			t.Errorf("%s: a seed was written", label)
+		}
+	}
+	failWrites(t, KeyFile)
+	dir := t.TempDir()
+	if _, err := Init(dir, server, name, good); !errors.Is(err, errBoom) {
+		t.Fatalf("init without a stored seed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, StateFile)); err == nil {
+		t.Fatal("a state without a seed")
+	}
+	failWrites(t, StateFile)
+	if _, err := Init(t.TempDir(), server, name, good); !errors.Is(err, errBoom) {
+		t.Fatalf("init without a stored state: %v", err)
+	}
+}
+
+// TestLoadRefuses (WI-1): the seed and the state must both be there, be valid and belong together: a witness with
+// another state would co-sign continuations of an old tree.
+func TestLoadRefuses(t *testing.T) {
+	_, w := setup(t)
+	_, other := setup(t)
+	info, err := os.Stat(filepath.Join(w.dir, KeyFile))
+	if err != nil || info.Mode().Perm() != 0o600 || info.Size() != crypto.NoteSeedSize {
+		t.Fatalf("seed file: %v", err)
+	}
+	files := map[string][]byte{}
+	for _, n := range []string{KeyFile, StateFile} {
+		if files[n], err = os.ReadFile(filepath.Join(w.dir, n)); err != nil {
 			t.Fatal(err)
 		}
-		dir = d
-		mod()
-		if _, _, err := Load(d); !errors.Is(err, ErrFiles) {
-			t.Fatalf("%s: %v", name, err)
-		}
 	}
-	// Init into a path that cannot be a directory, and into a read-only directory.
-	f := filepath.Join(t.TempDir(), "file")
-	_ = os.WriteFile(f, nil, 0o600)
-	if _, err := Init(filepath.Join(f, "x"), origin); err == nil {
-		t.Fatal("init below a file")
-	}
-	ro := t.TempDir()
-	if err := os.Chmod(ro, 0o500); err != nil {
+	foreign, err := os.ReadFile(filepath.Join(other.dir, StateFile))
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = os.Chmod(ro, 0o700) }()
-	if _, err := Init(ro, origin); err == nil {
-		t.Fatal("init into a read-only directory")
+	changed := func(edit func(*state)) []byte {
+		s := w.state
+		edit(&s)
+		b, err := cbor.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
 	}
+	for label, tc := range map[string]struct {
+		file    string
+		content []byte // nil: removed
+	}{
+		"no seed":             {KeyFile, nil},
+		"a short seed":        {KeyFile, []byte{1}},
+		"no state":            {StateFile, nil},
+		"a damaged state":     {StateFile, []byte{1}},
+		"state of another":    {StateFile, foreign},
+		"another version":     {StateFile, changed(func(s *state) { s.V = 2 })},
+		"no keys":             {StateFile, changed(func(s *state) { s.Keys = nil })},
+		"one key":             {StateFile, changed(func(s *state) { s.Keys = s.Keys[:1] })},
+		"a broken log key":    {StateFile, changed(func(s *state) { s.Log = "x" })},
+		"a name that is none": {StateFile, changed(func(s *state) { s.Keys = []string{"", ""} })},
+	} {
+		path := filepath.Join(w.dir, tc.file)
+		if tc.content == nil {
+			err = os.Remove(path)
+		} else {
+			err = os.WriteFile(path, tc.content, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(w.dir); !errors.Is(err, ErrFiles) {
+			t.Errorf("%s: %v", label, err)
+		}
+		if err := os.WriteFile(path, files[tc.file], 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load(t, w.dir)
 }

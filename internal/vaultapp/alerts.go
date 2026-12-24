@@ -405,8 +405,8 @@ func (s *session) transparencyAlerts() []SecurityAlert {
 		if !w.Stale {
 			continue
 		}
-		out = append(out, SecurityAlert{ID: "witness:" + w.Kid.String(), Kind: alertWitnessStale,
-			Severity: severityWarning, Name: w.Kid.String()[:16], At: unixISO(w.Time)})
+		out = append(out, SecurityAlert{ID: "witness:" + w.Name(), Kind: alertWitnessStale,
+			Severity: severityWarning, Name: w.Name(), At: unixISO(w.Time)})
 	}
 	if st.OwnStale {
 		out = append(out, SecurityAlert{ID: alertOwnUnwitness, Kind: alertOwnUnwitness, Severity: severityWarning})

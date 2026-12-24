@@ -43,10 +43,10 @@ type gossipAD struct {
 
 // gossipPayload is the plaintext of a gossip record.
 type gossipPayload struct {
-	Logs  Logs      `cbor:"logs"`
-	Heads []HeadRef `cbor:"heads"`
-	Time  uint64    `cbor:"time"`
-	Tlog  *TreeRef  `cbor:"tlog,omitempty"` // the device's transparency view (XC-5, 20 TL-6)
+	Logs  Logs        `cbor:"logs"`
+	Heads []HeadRef   `cbor:"heads"`
+	Time  uint64      `cbor:"time"`
+	Tlog  *GossipTree `cbor:"tlog,omitempty"` // the device's transparency view (XC-5, 20 TL-6)
 }
 
 // Encode returns the canonical encoding of the record.

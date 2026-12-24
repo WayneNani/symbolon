@@ -6,28 +6,43 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/server/internal/store"
+	"github.com/WayneNani/symbolon/server/internal/translog"
 )
 
-// testWitness is the witness every test server allows (SYMBOLON_WITNESSES).
-var testWitness = crypto.GenerateAuthorityKeys()
+// tlogOrigin is the origin of the test server's checkpoints (CP-1).
+const tlogOrigin = "vault.example.org/symbolon-tlog/1"
 
-// cosign returns a co-signature by k of the tree head of size and root at the test origin.
-func cosign(k *crypto.AuthorityKeys, size uint64, root []byte, time uint64) *symbolonv1.Cosignature {
-	var r tlog.Hash
-	copy(r[:], root)
-	c := tlog.Cosign(k, tlog.NewHead(origin, size, r), time)
-	return &symbolonv1.Cosignature{Size: size, Root: root, Cosig: c.Encode()}
+// The log key of every test server and the co-signer it lists (SYMBOLON_WITNESSES).
+var (
+	testLogKey  = must(crypto.NewNoteSigner(tlogOrigin, crypto.NoteEd25519, randBytes(crypto.NoteSeedSize)))
+	testWitness = must(crypto.NewNoteSigner("w.example/a", crypto.NoteCosignEd25519, randBytes(crypto.NoteSeedSize)))
+)
+
+// testLog returns a log over the store as the server configures it.
+func testLog(st *store.Store, now func() time.Time) *translog.Log {
+	return translog.New(translog.Config{Store: st, Origin: tlogOrigin, Key: testLogKey, Now: now,
+		Witnesses: must(translog.ParseWitnesses(tlog.NewVerifierKey(testWitness.Key()).String()))})
+}
+
+// record returns testWitness's record of the current tree.
+func (e *env) record(at uint64) *symbolonv1.AddCosignatureRequest {
+	e.t.Helper()
+	h := must(e.anonymous().tlog.GetTreeHead(context.Background(), req(&symbolonv1.GetTreeHeadRequest{Origin: tlogOrigin}))).Msg
+	c := tlog.Checkpoint{Origin: tlogOrigin, Size: h.GetSize(), Root: tlog.Hash(h.GetRoot())}
+	n := tlog.Note{Checkpoint: c, Lines: []tlog.Line{must(tlog.Sign(testLogKey, c, 0)), must(tlog.Sign(testWitness, c, at))}}
+	return &symbolonv1.AddCosignatureRequest{Record: &symbolonv1.CosignerRecord{Name: "w.example/a", Note: n.Encode()}}
 }
 
 func transparencyCalls(e *env) map[string]call {
 	return map[string]call{
 		"GetTreeHead": {"symbolon.v1.TransparencyService.GetTreeHead", func(ctx context.Context, p *client) error {
-			_, err := p.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))
+			_, err := p.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: tlogOrigin}))
 			return err
 		}},
 		"GetConsistencyProof from 1 to 1": {"symbolon.v1.TransparencyService.GetConsistencyProof", func(ctx context.Context, p *client) error {
@@ -35,9 +50,7 @@ func transparencyCalls(e *env) map[string]call {
 			return err
 		}},
 		"AddCosignature of an allowed witness": {"symbolon.v1.TransparencyService.AddCosignature", func(ctx context.Context, p *client) error {
-			h := must(e.anonymous().tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
-			_, err := p.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
-				Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), 1)}))
+			_, err := p.tlog.AddCosignature(ctx, req(e.record(1)))
 			return err
 		}},
 		"GetTreeLeaves 0 to 1": {"symbolon.v1.TransparencyService.GetTreeLeaves", func(ctx context.Context, p *client) error {
@@ -48,7 +61,7 @@ func transparencyCalls(e *env) map[string]call {
 }
 
 // TestTransparency: the tree grows with account-log entries and its root and proofs verify with core/tlog
-// (TL-11, TL-12); co-signatures are kept only when TL-14 holds; leaves need a session and stay within the tree
+// (TL-11, TL-12); a record goes through translog.Log (TL-14) and comes back; leaves need a session and stay within the tree
 // (TL-13).
 func TestTransparency(t *testing.T) {
 	e := newEnv(t)
@@ -56,8 +69,8 @@ func TestTransparency(t *testing.T) {
 	anon := e.anonymous()
 	alice := e.signUp("alice")
 	e.signUp("bob")
-	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
-	if h.GetSize() != 2 || len(h.GetCosignatures()) != 0 {
+	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: tlogOrigin}))).Msg
+	if h.GetSize() != 2 || len(h.GetRecords()) != 0 || h.GetLogKey() != tlog.NewVerifierKey(testLogKey.Key()).String() {
 		t.Fatalf("head %+v", h)
 	}
 	leaves := must(alice.tlog.GetTreeLeaves(ctx, req(&symbolonv1.GetTreeLeavesRequest{Start: 0, End: 2}))).Msg.GetLeaves()
@@ -75,7 +88,7 @@ func TestTransparency(t *testing.T) {
 	}
 	// Proofs into a larger tree verify.
 	e.signUp("carol")
-	h3 := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
+	h3 := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: tlogOrigin}))).Msg
 	p := must(anon.tlog.GetConsistencyProof(ctx, req(&symbolonv1.GetConsistencyProofRequest{From: 2, To: 3}))).Msg
 	var proof []tlog.Hash
 	for _, b := range p.GetProof() {
@@ -106,41 +119,25 @@ func TestTransparency(t *testing.T) {
 	}
 	_, err := anon.tlog.GetTreeLeaves(ctx, req(&symbolonv1.GetTreeLeavesRequest{Start: 0, End: 1}))
 	expect(t, "leaves without a session", err, connect.CodeUnauthenticated)
-	_, err = anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: "https://other.example.org"}))
+	_, err = anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: "vault.example.org/symbolon-tlog/2"}))
 	expect(t, "another origin", err, connect.CodeInvalidArgument)
 
-	// Co-signatures (TL-14).
-	other := crypto.GenerateAuthorityKeys()
-	good := cosign(testWitness, 3, h3.GetRoot(), 10)
-	bad := map[string]*symbolonv1.Cosignature{
-		"another witness": cosign(other, 3, h3.GetRoot(), 10),
-		"another root":    cosign(testWitness, 3, h.GetRoot(), 10),
-		"beyond the tree": cosign(testWitness, 4, h3.GetRoot(), 10),
-		"not a cosig":     {Size: 3, Root: h3.GetRoot(), Cosig: []byte{1}},
-		"other signature": {Size: 3, Root: h3.GetRoot(), Cosig: cosign(testWitness, 2, h.GetRoot(), 10).GetCosig()},
+	// Records (TL-14).
+	good := e.record(10)
+	for _, want := range []bool{true, false} {
+		if stored := must(anon.tlog.AddCosignature(ctx, req(good))).Msg.GetStored(); stored != want {
+			t.Fatalf("stored %v, want %v", stored, want)
+		}
 	}
-	for name, c := range bad {
-		_, err := anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{Cosignature: c}))
-		expect(t, name, err, connect.CodeInvalidArgument)
+	rs := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: tlogOrigin}))).Msg.GetRecords()
+	if len(rs) != 1 || !proto.Equal(rs[0], good.GetRecord()) {
+		t.Fatalf("records %+v", rs)
 	}
-	if !must(anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{Cosignature: good}))).Msg.GetStored() {
-		t.Fatal("not stored")
-	}
-	if must(anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{Cosignature: good}))).Msg.GetStored() {
-		t.Fatal("stored twice")
-	}
-	cs := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg.GetCosignatures()
-	if len(cs) != 1 || cs[0].GetSize() != 3 {
-		t.Fatalf("co-signatures %+v", cs)
-	}
-	// A stored co-signature of a witness the operator no longer lists is not relayed.
-	if _, err := e.st.PutTreeCosignature(ctx, store.Cosignature{Kid: randBytes(32), Size: 3, Root: h3.GetRoot(),
-		Cosig: []byte{1}}, 1); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg.GetCosignatures()); n != 1 {
-		t.Fatalf("%d co-signatures relayed", n)
-	}
+	good.Record.Name = "w.example/b"
+	_, err = anon.tlog.AddCosignature(ctx, req(good))
+	expect(t, "another co-signer", err, connect.CodeInvalidArgument)
+	_, err = anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{}))
+	expect(t, "no record", err, connect.CodeInvalidArgument)
 }
 
 // TestTransparencyStorageFailures: every database step of the transparency calls that fails ends the request with
@@ -150,11 +147,10 @@ func TestTransparencyStorageFailures(t *testing.T) {
 	ctx := context.Background()
 	alice := e.signUp("alice")
 	anon := e.anonymous()
-	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
-	var tick uint64
+	add := e.record(1)
 	calls := map[string]func() error{
 		"head": func() error {
-			_, err := anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))
+			_, err := anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: tlogOrigin}))
 			return err
 		},
 		"proof": func() error {
@@ -162,9 +158,7 @@ func TestTransparencyStorageFailures(t *testing.T) {
 			return err
 		},
 		"cosign": func() error {
-			tick++ // every co-signature is newer than the last
-			_, err := anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
-				Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), tick)}))
+			_, err := anon.tlog.AddCosignature(ctx, req(add))
 			return err
 		},
 		"leaves": func() error {
@@ -172,7 +166,7 @@ func TestTransparencyStorageFailures(t *testing.T) {
 			return err
 		},
 	}
-	// The leaf hashes of proofs and co-signature checks are read only for leaves the server's tree cache lacks: the
+	// The leaf hashes of proofs and record checks are read only for leaves the server's tree cache lacks: the
 	// tree grows before their failure.
 	for _, tc := range []struct {
 		table, role string
@@ -180,7 +174,7 @@ func TestTransparencyStorageFailures(t *testing.T) {
 		grow        bool
 	}{
 		{"tlog_tree", "app_owner", []string{"head", "proof", "cosign", "leaves"}, false},
-		{"tlog_cosignatures", "app_owner", []string{"head", "cosign"}, false},
+		{"tlog_records", "app_owner", []string{"head", "cosign"}, false},
 		{"tlog_leaves", "app_owner", []string{"proof", "cosign"}, true},
 		{"tlog_leaves", "app_rw", []string{"leaves"}, false},
 	} {
@@ -199,41 +193,4 @@ func TestTransparencyStorageFailures(t *testing.T) {
 	// A frontier that does not match the size (a corrupt tree).
 	e.exec("update app.tlog_tree set frontier = '{}'")
 	expect(t, "corrupt frontier", calls["head"](), connect.CodeInternal)
-}
-
-// TestRule_TL15_CosigAhead: the server refuses a co-signature whose time lies more than 600 seconds after its clock
-// as invalid input, also at 2^63 and above (no overflow into a negative time and no internal error), and keeps one
-// exactly 600 seconds ahead; an earlier one of the same size does not replace it.
-func TestRule_TL15_CosigAhead(t *testing.T) {
-	e := newEnv(t)
-	ctx := context.Background()
-	anon := e.anonymous()
-	e.signUp("alice")
-	now := time.Now()
-	e.now = func() time.Time { return now }
-	clock := uint64(now.Unix())
-	h := must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg
-	for name, at := range map[string]uint64{
-		"601 seconds ahead": clock + tlog.MaxAhead + 1,
-		"a year ahead":      clock + 365*86400,
-		"2^63":              1 << 63,
-		"the largest time":  ^uint64(0),
-	} {
-		_, err := anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
-			Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), at)}))
-		expect(t, name, err, connect.CodeInvalidArgument)
-	}
-	if n := len(must(anon.tlog.GetTreeHead(ctx, req(&symbolonv1.GetTreeHeadRequest{Origin: origin}))).Msg.GetCosignatures()); n != 0 {
-		t.Fatalf("%d co-signatures kept", n)
-	}
-	for _, tc := range []struct {
-		at     uint64
-		stored bool
-	}{{clock + tlog.MaxAhead, true}, {clock, false}} {
-		res := must(anon.tlog.AddCosignature(ctx, req(&symbolonv1.AddCosignatureRequest{
-			Cosignature: cosign(testWitness, h.GetSize(), h.GetRoot(), tc.at)})))
-		if res.Msg.GetStored() != tc.stored {
-			t.Fatalf("time %d: stored %v", tc.at, res.Msg.GetStored())
-		}
-	}
 }

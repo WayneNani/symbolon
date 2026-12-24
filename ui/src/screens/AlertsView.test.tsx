@@ -27,7 +27,7 @@ function everyKind(): SecurityAlert[] {
     alert({ id: 'request:1', kind: 'breakglass-request', severity: 'alarm', name: 'Bob', vault: 'Ops', detail: 'pager', at, until }),
     alert({ id: 'request:2', kind: 'breakglass-request', severity: 'alarm', name: 'Carol', vault: 'Ops', detail: 'wiki', at }),
     alert({ id: 'transparency-conflicts', kind: 'transparency-conflicts', detail: '2', decision: 'accept' }),
-    alert({ id: 'witness:ab', kind: 'witness-stale', name: 'abababababababab', at }),
+    alert({ id: 'witness:w1.example', kind: 'witness-stale', name: 'w1.example', at }),
     alert({ id: 'own-unwitnessed', kind: 'own-unwitnessed' }),
     alert({
       id: 'account:3:13',
@@ -67,7 +67,7 @@ describe('AlertsView', () => {
         "AlarmNotfallzugriff angefragt: Bob für „Ops“vor 1 Stunde",
         "AlarmNotfallzugriff angefragt: Carol für „Ops“vor 1 Stunde",
         "WarnungKonflikte im Transparenzprotokoll",
-        "WarnungZeuge abababababababab… ohne aktuelle Gegenzeichnungvor 1 Stunde",
+        "WarnungZeuge w1.example ohne aktuelle Gegenzeichnungvor 1 Stunde",
       ]
     `);
     expect(heads.map((head) => head.querySelectorAll('svg').length)).toEqual([1, 1, 1, ...Array<number>(10).fill(0)]);
@@ -77,7 +77,7 @@ describe('AlertsView', () => {
     expect(list.getByText(/^Grund: pager\. Die Freigabe erfolgt automatisch nach der Wartezeit, frühestens in 30 Minuten\./)).toBeTruthy();
     expect(list.getByText(/^Grund: wiki\. Die Einrichtung wurde inzwischen beendet/)).toBeTruthy();
     expect(list.getByText('Der Server hat für Konten 2 Mal zwei verschiedene Einträge an derselben Stelle protokolliert.')).toBeTruthy();
-    expect(list.getByRole('heading', { name: 'Zeuge abababababababab… ohne aktuelle Gegenzeichnung' })).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Zeuge w1.example ohne aktuelle Gegenzeichnung' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Neuester Konto-Eintrag nicht bezeugt' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Änderung am Konto durch „phone“' })).toBeTruthy();
     expect(list.getByText('8× Wiederherstellungscode hinzugefügt')).toBeTruthy();

@@ -7,6 +7,8 @@
 !core/
 !api/
 !server/
+!internal/atomicfile/
+!internal/filelock/
 !internal/version/
 !scripts/build-release.sh
 !share/

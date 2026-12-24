@@ -52,12 +52,14 @@ func TestNewCosigner(t *testing.T) {
 		c, err := NewCosigner(w, tc.keys)
 		if (err == nil) != tc.ok || (!tc.ok && !errors.Is(err, ErrMalformed)) {
 			t.Errorf("%s: %v", name, err)
+		}
+		if err != nil {
 			continue
 		}
 		if c.PostQuantum() != tc.pq {
 			t.Errorf("%s: PostQuantum %v", name, c.PostQuantum())
 		}
-		if tc.ok != (c.Name() == w) || len(c.keys) != len(tc.keys)*map[bool]int{true: 1}[tc.ok] {
+		if c.Name() != w || !slices.Equal(c.Keys(), tc.keys) {
 			t.Errorf("%s: %+v", name, c)
 		}
 	}
@@ -182,6 +184,31 @@ func TestCosignedInvalidLine(t *testing.T) {
 	}
 }
 
+// TestRecord (TL-14): only the lines of the log key and of the co-signer's own keys stay.
+func TestRecord(t *testing.T) {
+	n := cosignedNote(t, 1, 2)
+	log := signerOf(t, n.Origin, crypto.NoteEd25519, 1)
+	logLine := signLine(t, log, n.Checkpoint, 0)
+	own := n.Lines
+	n.Lines = append(n.Lines, logLine,
+		signLine(t, signerOf(t, "w2", crypto.NoteCosignEd25519, 7), n.Checkpoint, 1),
+		Line{Name: "w1", KeyID: KeyID{1}, Sig: []byte{1}}, Line{Name: "w0", KeyID: own[0].KeyID, Sig: []byte{1}}, Line{Name: "w3", KeyID: own[0].KeyID, Sig: []byte{1}})
+	key := NewVerifierKey(log.Key())
+	for name, tc := range map[string]struct {
+		c    Cosigner
+		want []Line
+	}{
+		"both keys":  {witness(t, "w1", 2, true), []Line{own[0], own[1], logLine}},
+		"one key":    {witness(t, "w1", 2, false), []Line{own[0], logLine}},
+		"not a line": {witness(t, "w4", 9, false), []Line{logLine}},
+	} {
+		want := Note{Checkpoint: n.Checkpoint, Lines: tc.want}
+		if got := n.Record(key, tc.c); string(got.Encode()) != string(want.Encode()) {
+			t.Errorf("%s: %s", name, got.Encode())
+		}
+	}
+}
+
 func TestQuorumCheck(t *testing.T) {
 	a, b, c := witness(t, "a", 1, false), witness(t, "b", 2, true), witness(t, "c", 3, true)
 	for _, tc := range []struct {
@@ -242,7 +269,7 @@ func TestQuorumWitnessed(t *testing.T) {
 	}
 }
 
-// TestAdvance is the witness's decision on checkpoints (WI-2 from §9, WI-3).
+// TestAdvance is the witness's decision on checkpoints (WI-2, WI-3).
 func TestAdvance(t *testing.T) {
 	lh := leafHashes(inputs(13))
 	at := func(size uint64) Checkpoint { return Checkpoint{Origin: testOrigin, Size: size, Root: Root(lh[:size])} }

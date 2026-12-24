@@ -2,11 +2,11 @@ package vaultapp
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
+	"strings"
 
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
@@ -21,11 +21,14 @@ import (
 type TransparencyView struct {
 	// On is false in a local session: the view is the persisted one and is not scanned.
 	On bool `json:"on"`
-	// Size is the view's tree size; Witnessed the size covered by Threshold co-signatures (TL-5).
-	Size      uint64        `json:"size"`
-	Witnessed uint64        `json:"witnessed"`
-	Threshold int           `json:"threshold"`
-	Witnesses []WitnessView `json:"witnesses"`
+	// Generation is the tree's (20 CL-1), Size the view's tree size; Witnessed the size covered by Threshold witnesses
+	// (TL-5). PQLow: fewer of them must be post-quantum capable than by default (CO-6).
+	Generation uint64        `json:"generation"`
+	Size       uint64        `json:"size"`
+	Witnessed  uint64        `json:"witnessed"`
+	Threshold  int           `json:"threshold"`
+	PQLow      bool          `json:"pqLow"`
+	Witnesses  []WitnessView `json:"witnesses"`
 	// Alarm is the alarm that stands (TL-7), null without one.
 	Alarm     *TransparencyAlarm `json:"alarm"`
 	Conflicts []ConflictView     `json:"conflicts"`
@@ -39,11 +42,16 @@ type TransparencyView struct {
 	Problem *string `json:"problem"`
 }
 
-// WitnessView is a configured witness and its newest verified co-signature.
+// WitnessView is a configured witness (20 CO-1) and its newest verified co-signature.
 type WitnessView struct {
-	Kid  string  `json:"kid"`
-	Size uint64  `json:"size"`
-	At   *string `json:"at"`
+	Name string   `json:"name"`
+	Keys []string `json:"keys"`
+	// PostQuantum: one of its keys is an ML-DSA-44 key; otherwise it is classical only.
+	PostQuantum bool `json:"postQuantum"`
+	// Invalid: the co-signature the server relays does not count (CO-1, CO-2, CO-4).
+	Invalid bool    `json:"invalid"`
+	Size    uint64  `json:"size"`
+	At      *string `json:"at"`
 	// Stale: no co-signature for 24 hours (TL-9).
 	Stale bool `json:"stale"`
 }
@@ -81,11 +89,11 @@ func (s *session) transparency(ctx context.Context) TransparencyView {
 		s.scanTransparency(ctx)
 	}
 	st := s.eng.Transparency()
-	v := TransparencyView{On: st.On, Size: st.Size, Witnessed: st.Witnessed, Threshold: st.Threshold,
+	v := TransparencyView{On: st.On, Generation: st.Generation, PQLow: st.PQMin < st.PQDefault, Size: st.Size, Witnessed: st.Witnessed, Threshold: st.Threshold,
 		Witnesses: []WitnessView{}, Conflicts: []ConflictView{}, OwnStale: st.OwnStale, Own: s.ownVerdict()}
 	for _, w := range st.Witnesses {
-		v.Witnesses = append(v.Witnesses, WitnessView{Kid: w.Kid.String(), Size: w.Size, At: unixISO(w.Time),
-			Stale: w.Stale})
+		v.Witnesses = append(v.Witnesses, WitnessView{Name: w.Name(), Keys: w.Keys(), PostQuantum: w.PostQuantum(),
+			Invalid: w.Problem != nil, Size: w.Size, At: unixISO(w.Time), Stale: w.Stale})
 	}
 	if a := st.Alarm; a != nil {
 		v.Alarm = &TransparencyAlarm{Kind: a.Kind, At: unixISO(a.At), Size: a.Size, Other: a.Other,
@@ -129,30 +137,58 @@ func (s *session) acceptTransparency(ctx context.Context) error {
 	return err
 }
 
-// setWitnesses configures the witnesses this device requires (TL-5): kids of 64 hex digits, a threshold between 1
-// and their number (none and 0 switch witnesses off).
-func (s *session) setWitnesses(kids []string, threshold int) error {
+// setWitnesses configures the witnesses this device requires (TL-5, 20 CL-2) from their verifier keys: the part of a key
+// before "+" is the witness's name, and the keys of one name belong together. The threshold lies between 1 and the
+// number of witnesses (none and 0 switch witnesses off). A post-quantum minimum that the user set elsewhere (symbolon,
+// a handover) stays as far as it can be reached (CO-6).
+func (s *session) setWitnesses(keys []string, threshold int) error {
 	if s.local != nil {
 		return devicelayer.ErrOffline
 	}
 	if threshold < 0 {
 		return CodeInvalid
 	}
-	list := make([]crypto.Kid, 0, len(kids))
-	for _, k := range kids {
-		b, err := hex.DecodeString(k)
+	byName := map[string][]string{}
+	for _, k := range keys {
+		name, _, _ := strings.Cut(k, "+")
+		byName[name] = append(byName[name], k)
+	}
+	var list []tlog.Cosigner
+	pq := 0
+	for name, ks := range byName {
+		c, err := tlog.NewCosigner(name, ks)
 		if err != nil {
 			return CodeInvalid
 		}
-		if len(b) != crypto.KidSize {
-			return CodeInvalid
+		if c.PostQuantum() {
+			pq++
 		}
-		list = append(list, crypto.Kid(b))
+		list = append(list, c)
 	}
-	if s.eng.SetWitnesses(list, uint64(threshold)) != nil {
-		return CodeInvalid // more than 8, a kid twice or a threshold out of range (sync.ErrInvalid)
+	var pqMin *uint64
+	if st := s.eng.Transparency(); st.PQSet {
+		pqMin = new(uint64(min(st.PQMin, threshold, pq))) //nolint:gosec // G115: none is negative
+	}
+	if s.eng.SetWitnesses(list, uint64(threshold), pqMin) != nil {
+		return CodeInvalid // more than 8, a key twice or a threshold out of range (sync.ErrInvalid)
 	}
 	return nil
+}
+
+// ConfirmGeneration takes a new generation of the tree, which the operator announced to the user on another channel
+// (20 CL-1); CodeGeneration if the server does not run it, "invalid" unless it is higher than the current one.
+func (b *Bindings) ConfirmGeneration(n int) error {
+	_, err := on(b, func(ctx context.Context, s *session) (struct{}, error) {
+		if s.local != nil {
+			return struct{}{}, devicelayer.ErrOffline
+		}
+		next := uint64(max(n, 0))
+		if next <= s.eng.Transparency().Generation {
+			return struct{}{}, CodeInvalid
+		}
+		return struct{}{}, s.eng.ConfirmGeneration(ctx, next)
+	})
+	return err
 }
 
 // GetTransparency scans the transparency log and returns its status (spec/20 §5, TL-3b: the status always scans).
@@ -160,11 +196,11 @@ func (b *Bindings) GetTransparency() (TransparencyView, error) {
 	return on(b, func(ctx context.Context, s *session) (TransparencyView, error) { return s.transparency(ctx), nil })
 }
 
-// SetWitnesses sets the witnesses this device requires (TL-5); "invalid" for a kid that is not 64 hex digits, more
-// than 8, a kid twice or a threshold out of range.
-func (b *Bindings) SetWitnesses(kids []string, threshold int) error {
+// SetWitnesses sets the witnesses this device requires (TL-5); "invalid" for a text that is no verifier key,
+// more than 8 witnesses, a key twice or a threshold out of range.
+func (b *Bindings) SetWitnesses(keys []string, threshold int) error {
 	_, err := on(b, func(_ context.Context, s *session) (struct{}, error) {
-		return struct{}{}, s.setWitnesses(kids, threshold)
+		return struct{}{}, s.setWitnesses(keys, threshold)
 	})
 	return err
 }

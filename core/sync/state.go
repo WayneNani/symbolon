@@ -242,6 +242,7 @@ func DecodeState(b []byte) (*ClientState, error) {
 		return nil, err
 	}
 	if s.Tlog != nil {
+		s.Tlog = s.Tlog.upgrade()
 		if err := s.Tlog.check(); err != nil {
 			return nil, err
 		}

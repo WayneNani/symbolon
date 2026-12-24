@@ -7,11 +7,10 @@ import (
 
 // Format constants (spec 20 §2, §7).
 const (
-	// Version is the only version of leaves, tree heads and co-signatures.
+	// Version is the only version of leaves.
 	Version = 1
-	// MaxLeaf bounds an encoded leaf; MaxCosig an encoded co-signature.
-	MaxLeaf  = 128
-	MaxCosig = 16 << 10
+	// MaxLeaf bounds an encoded leaf.
+	MaxLeaf = 128
 	// LeavesPage is the most leaves one request returns (TL-13).
 	LeavesPage = 1024
 	// MaxWitnesses bounds the witnesses of a client or a server (TL-5, TL-14).
@@ -27,7 +26,6 @@ const (
 const (
 	labelLeaf    = "tlog-leaf"
 	labelAccount = "tlog-account"
-	labelCosign  = "tlog-cosign"
 )
 
 // Leaf is one logged account-log entry (TL-1): the account's tag, the entry's position and its entry hash.

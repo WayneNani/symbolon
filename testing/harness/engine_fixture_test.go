@@ -16,6 +16,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/testing/harness"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
@@ -29,6 +30,8 @@ type net struct {
 	clock uint64
 	back  *memserver.Server
 	srv   *harness.Server
+
+	allowed []tlog.Cosigner // by the server (transparency_attacks_test.go)
 }
 
 func newNet(t testing.TB) *net {

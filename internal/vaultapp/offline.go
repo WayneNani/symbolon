@@ -217,7 +217,7 @@ func (offlineConn) DeleteAccessRequest(context.Context, logs.ID, logs.ID) error 
 	return devicelayer.ErrOffline
 }
 
-func (offlineConn) GetTreeHead(context.Context) (tlog.Served, error) {
+func (offlineConn) GetTreeHead(context.Context, string) (tlog.Served, error) {
 	return tlog.Served{}, devicelayer.ErrOffline
 }
 

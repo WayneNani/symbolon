@@ -12,7 +12,7 @@ option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv
 // for witnesses (symbolon-witness) that have no account; they never contain leaves (TL-12). Leaves need an account
 // session (TL-13). Nothing the server returns is trusted: clients and witnesses verify every root and proof.
 service TransparencyService {
-  // GetTreeHead returns the current size and root and the stored co-signatures (TL-12, TL-14).
+  // GetTreeHead returns the current size and root and the stored records of the co-signers (TL-12, TL-14).
   rpc GetTreeHead(GetTreeHeadRequest) returns (GetTreeHeadResponse) {
     option (symbolon.authz.v1.privilege) = "public";
   }
@@ -23,10 +23,10 @@ service TransparencyService {
     option (symbolon.authz.v1.privilege) = "public";
   }
 
-  // AddCosignature stores a witness co-signature (TL-14). The witness must be allowed by the operator, the
-  // signature must verify over the server's origin, the size and the root, the witness's time must be at most 600
-  // seconds after the server's clock (TL-15), and the root must be the tree's root at that size: otherwise
-  // INVALID_ARGUMENT. A co-signature older than the stored one of the witness is ignored.
+  // AddCosignature stores a co-signer's record (TL-14). The operator must list the co-signer, the note must carry a
+  // valid line of the log key and one of every key of the co-signer, its times must be at most 600 seconds after the
+  // server's clock (TL-15), and its checkpoint must be a prefix of the tree: otherwise INVALID_ARGUMENT. A record older
+  // than the stored one of the co-signer is ignored.
   rpc AddCosignature(AddCosignatureRequest) returns (AddCosignatureResponse) {
     option (symbolon.authz.v1.privilege) = "public";
   }
@@ -37,14 +37,16 @@ service TransparencyService {
   }
 }
 
-// Cosignature is a witness co-signature (spec/20 §2.2) with the size and root it signs.
-message Cosignature {
-  uint64 size = 1 [(buf.validate.field).uint64.gte = 1];
-  bytes root = 2 [(buf.validate.field).bytes.len = 32];
-  // CBOR Cosig {v, witness, time, sig}.
-  bytes cosig = 3 [(buf.validate.field).bytes = {
+// CosignerRecord is the newest checkpoint a co-signer signed (spec/20 TL-14): one signed note with the line of the
+// log key and every line of the co-signer. Size, root and time are in the note.
+message CosignerRecord {
+  string name = 1 [(buf.validate.field).string = {
     min_len: 1
-    max_len: 16384
+    max_len: 255
+  }];
+  bytes note = 2 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 65536
   }];
 }
 
@@ -60,8 +62,15 @@ message GetTreeHeadRequest {
 message GetTreeHeadResponse {
   uint64 size = 1;
   bytes root = 2 [(buf.validate.field).bytes.len = 32];
-  // The newest co-signature of each allowed witness.
-  repeated Cosignature cosignatures = 3 [(buf.validate.field).repeated.max_items = 8];
+  reserved 3;
+  reserved "cosignatures";
+  // The newest record of each co-signer of the operator.
+  repeated CosignerRecord records = 4 [(buf.validate.field).repeated.max_items = 8];
+  // The newest checkpoint the log key signed, as a note with only that line; empty before the first one. For witnesses
+  // that poll (WI-2). It can be behind size and root.
+  bytes checkpoint = 5 [(buf.validate.field).bytes.max_len = 65536];
+  // The verifier key of the log key (signed-note form), for information (LK-4).
+  string log_key = 6 [(buf.validate.field).string.max_len = 512];
 }
 
 message GetConsistencyProofRequest {
@@ -79,11 +88,14 @@ message GetConsistencyProofResponse {
 }
 
 message AddCosignatureRequest {
-  Cosignature cosignature = 1 [(buf.validate.field).required = true];
+  reserved 1;
+  reserved "cosignature";
+  // The note must carry the line of the server's log key over a checkpoint of its tree.
+  CosignerRecord record = 2 [(buf.validate.field).required = true];
 }
 
 message AddCosignatureResponse {
-  // Whether the co-signature was stored (false: an older or equal one of the same witness).
+  // Whether the record was stored (false: an older or equal one of the same co-signer).
   bool stored = 1;
 }
 

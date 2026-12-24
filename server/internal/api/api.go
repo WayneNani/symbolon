@@ -24,10 +24,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/ratelimit"
 	"github.com/WayneNani/symbolon/server/internal/store"
+	"github.com/WayneNani/symbolon/server/internal/translog"
 )
 
 // Config holds the dependencies of the handlers.
@@ -59,14 +59,12 @@ type Config struct {
 	// PushOrigins are the push origins subscription endpoints may belong to (spec/17 NT-8, NT-19, normalised by
 	// push.ParseOrigins). Empty: the server accepts no subscriptions.
 	PushOrigins []string
-	// Witnesses are the kids of the witnesses whose co-signatures the server keeps and relays (spec/20 TL-14,
-	// SYMBOLON_WITNESSES, at most 8). Empty: co-signatures are refused.
-	Witnesses []crypto.Kid
+	// Log is the transparency log behind TransparencyService (spec/20, required).
+	Log *translog.Log
 	// IdP are the issuers with their key sets that IdP assertions may come from (spec/24 IP-13,
 	// SYMBOLON_IDP_ISSUERS). Empty: no org can set an IdP mirror.
 	IdP IdPIssuers
-	// Now is the clock of the IdP checks (IP-10), of the stateless sign-in challenges (SV-2a) and of the time bound
-	// of witness co-signatures (spec/20 TL-15); nil means time.Now.
+	// Now is the clock of the IdP checks (IP-10) and of the stateless sign-in challenges (SV-2a); nil means time.Now.
 	Now func() time.Time
 }
 
@@ -79,8 +77,7 @@ type server struct {
 	items       store.Quota
 	pushOrigins []string
 	mail        bool
-	witnesses   []crypto.Kid
-	tree        *treeCache
+	log         *translog.Log
 	keys        *challengeKeys // MAC keys of the stateless sign-in challenges (SV-2a)
 	idp         IdPIssuers
 	now         func() time.Time
@@ -99,9 +96,8 @@ const (
 // rules. Paths of no service answer 404.
 func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
-		items: cfg.Items, pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, witnesses: cfg.Witnesses, idp: cfg.IdP,
+		items: cfg.Items, pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, log: cfg.Log, idp: cfg.IdP,
 		now: cfg.Now}
-	s.tree = &treeCache{leaves: s.st.TreeLeafHashes}
 	s.keys = &challengeKeys{read: s.st.ChallengeKeys}
 	if cfg.WebAuthn != nil {
 		s.rpID = cfg.WebAuthn.RPID()

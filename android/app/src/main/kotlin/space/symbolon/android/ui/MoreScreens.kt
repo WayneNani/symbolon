@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.DiffEntry
+import space.symbolon.android.core.ErrorCode
 
 /*
  * The screens of OI-89 and OI-203 (German like the desktop UI). Every button that repeats on a screen says what it
@@ -422,7 +423,7 @@ fun TransparencyScreen(state: UiState, vm: AppViewModel) {
     TopBar(vm)
     Heading("Transparenzprotokoll")
     val t = state.transparency ?: return
-    var kids by remember(t) { mutableStateOf(t.witnesses.joinToString("\n") { it.kid }) }
+    var keys by remember(t) { mutableStateOf(t.witnesses.joinToString("\n") { it.keys }) }
     var threshold by remember(t) { mutableStateOf(t.threshold.toString()) }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
@@ -447,19 +448,23 @@ fun TransparencyScreen(state: UiState, vm: AppViewModel) {
         if (t.problem.isNotEmpty()) {
             item { Text("Letzte Prüfung fehlgeschlagen: " + AppViewModel.messageOf(t.problem)) }
         }
+        if (t.on && t.problem == ErrorCode.TREE_GENERATION.code) item { GenerationForm(t.generation, state.busy, vm) }
+        if (t.pqLow) item { Text("Es werden weniger Post-Quanten-Zeugen verlangt als empfohlen.") }
         if (t.witnesses.isNotEmpty()) item { SubHeading("Zeugen") }
-        items(t.witnesses, key = { it.kid }) { w ->
+        items(t.witnesses, key = { it.name }) { w ->
             val status = when {
                 w.at.isEmpty() -> "noch keine Gegenzeichnung"
                 w.stale -> "veraltet, zuletzt ${Texts.time(w.at)}"
                 else -> Texts.time(w.at)
             }
-            Small("${w.kid.take(16)}… bezeugt bis ${w.size} · $status")
+            val kind = if (w.postQuantum) "post-quantum" else "nur klassisch"
+            val bad = if (w.invalid) " · Gegenzeichnung ungültig" else ""
+            Small("${w.name} ($kind) bezeugt bis ${w.size} · $status$bad")
         }
         item { SubHeading("Zeugen festlegen") }
         item {
-            OutlinedTextField(kids, { kids = it },
-                label = { Text("Schlüssel-IDs der Zeugen (64 Hex-Zeichen, eine pro Zeile, höchstens 8)") },
+            OutlinedTextField(keys, { keys = it },
+                label = { Text("Prüfschlüssel der Zeugen (einer pro Zeile, höchstens 8 Zeugen)") },
                 minLines = 2, modifier = Modifier.fillMaxWidth(), enabled = t.on)
         }
         item {
@@ -468,10 +473,22 @@ fun TransparencyScreen(state: UiState, vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth(), enabled = t.on)
         }
         item {
-            Button(onClick = { vm.saveWitnesses(kids, threshold) }, enabled = t.on && !state.busy) {
+            Button(onClick = { vm.saveWitnesses(keys, threshold) }, enabled = t.on && !state.busy) {
                 Text("Zeugen speichern")
             }
         }
+    }
+}
+
+/** The new generation of the tree, which the user knows from the operator on another channel (spec/20 CL-1). */
+@Composable
+private fun GenerationForm(current: Long, busy: Boolean, vm: AppViewModel) {
+    var generation by remember { mutableStateOf("") }
+    Column {
+        OutlinedTextField(generation, { generation = it },
+            label = { Text("Angekündigte Generation (jetzt $current)") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        Button(onClick = { vm.confirmGeneration(generation) }, enabled = !busy) { Text("Generation bestätigen") }
     }
 }
 

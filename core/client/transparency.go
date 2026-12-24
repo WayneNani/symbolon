@@ -14,9 +14,9 @@ import (
 
 var _ sync.TransparencyTransport = (*Session)(nil)
 
-// GetTreeHead implements sync.TransparencyTransport (public).
-func (s *Session) GetTreeHead(ctx context.Context) (tlog.Served, error) {
-	r, err := unary(ctx, s, s.svc.tlog.GetTreeHead, &symbolonv1.GetTreeHeadRequest{Origin: s.c.origin})
+// GetTreeHead implements sync.TransparencyTransport (public). The caller computes the origin (20 CP-1).
+func (s *Session) GetTreeHead(ctx context.Context, origin string) (tlog.Served, error) {
+	r, err := unary(ctx, s, s.svc.tlog.GetTreeHead, &symbolonv1.GetTreeHeadRequest{Origin: origin})
 	if err != nil {
 		return tlog.Served{}, err
 	}
@@ -24,29 +24,14 @@ func (s *Session) GetTreeHead(ctx context.Context) (tlog.Served, error) {
 	if err != nil {
 		return tlog.Served{}, err
 	}
-	if len(r.GetCosignatures()) > tlog.MaxWitnesses {
+	if len(r.GetRecords()) > tlog.MaxWitnesses {
 		return tlog.Served{}, ErrProtocol
 	}
-	out := tlog.Served{Size: r.GetSize(), Root: root}
-	for _, c := range r.GetCosignatures() {
-		sc, err := servedCosig(c)
-		if err != nil {
-			return tlog.Served{}, err
-		}
-		out.Cosigs = append(out.Cosigs, sc)
+	out := tlog.Served{Size: r.GetSize(), Root: root, Checkpoint: r.GetCheckpoint(), LogKey: r.GetLogKey()}
+	for _, x := range r.GetRecords() {
+		out.Records = append(out.Records, tlog.Record{Name: x.GetName(), Note: x.GetNote()})
 	}
 	return out, nil
-}
-
-func servedCosig(c *symbolonv1.Cosignature) (tlog.ServedCosig, error) {
-	root, err := hash32(c.GetRoot())
-	if err != nil {
-		return tlog.ServedCosig{}, err
-	}
-	if len(c.GetCosig()) > tlog.MaxCosig {
-		return tlog.ServedCosig{}, ErrProtocol
-	}
-	return tlog.ServedCosig{Size: c.GetSize(), Root: root, Cosig: c.GetCosig()}, nil
 }
 
 // hash32 converts a 32-byte field (ErrProtocol for any other length).
@@ -98,11 +83,11 @@ func (s *Session) GetConsistencyProof(ctx context.Context, from, to uint64) ([]t
 	return out, nil
 }
 
-// AddCosignature stores a witness co-signature (public, used by symbolon-witness) and reports whether the server
-// kept it (false: not newer than the stored one of that witness).
-func (s *Session) AddCosignature(ctx context.Context, c tlog.ServedCosig) (bool, error) {
+// AddRecord uploads a co-signer's record with AddCosignature (public, used by symbolon-witness; 20 TL-14) and
+// reports whether the server kept it (false: not newer than the stored one).
+func (s *Session) AddRecord(ctx context.Context, rec tlog.Record) (bool, error) {
 	r, err := unary(ctx, s, s.svc.tlog.AddCosignature, &symbolonv1.AddCosignatureRequest{
-		Cosignature: &symbolonv1.Cosignature{Size: c.Size, Root: c.Root[:], Cosig: c.Cosig}})
+		Record: &symbolonv1.CosignerRecord{Name: rec.Name, Note: rec.Note}})
 	if err != nil {
 		return false, err
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/internal/sandbox"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
@@ -76,7 +77,8 @@ func TestAutofill(t *testing.T) {
 // maxUnlock bytes in all (garbage included; about 300 MiB before OI-85, about 90 MiB since: the health check runs on
 // first use and allocates per password, not per segment, and a refresh decodes every blob once), a
 // lookup at most maxLookup bytes. HeapSys after the unlock bounds the Go heap's footprint in the process. Measured values are logged
-// (go test -run TestAutofillMemory -v ./mobile) and written down in docs/android.md.
+// (go test -run TestAutofillMemory -v ./mobile) and written down in docs/android.md. Under the race detector an unlock
+// allocates half as much again, and not always the same: maxUnlock holds only without it.
 const (
 	autofillItems = 2000
 	maxRetained   = 32 << 20
@@ -149,7 +151,7 @@ func TestAutofillMemory(t *testing.T) {
 		autofillItems,
 		retained>>10, (int64(again)-int64(locked))>>10, (int64(locked)-int64(before))>>10,
 		unlockAlloc>>10, sys>>10, perLookup, allocs)
-	if unlockAlloc > maxUnlock {
+	if unlockAlloc > maxUnlock && !sandbox.RaceEnabled {
 		t.Fatalf("an unlock allocates %d bytes (budget %d)", unlockAlloc, maxUnlock)
 	}
 	if retained > maxRetained {

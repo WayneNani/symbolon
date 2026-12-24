@@ -13,7 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 )
 
-// Limits of checkpoints and verifier keys (spec 20 §9.2, §9.9).
+// Limits of checkpoints and verifier keys (spec 20 §2.2, §7).
 const (
 	// MaxNote bounds a checkpoint with its signature lines (CP-3).
 	MaxNote = 64 << 10

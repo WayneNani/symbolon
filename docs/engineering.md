@@ -25,16 +25,16 @@ specification in `spec/`.
 | `core/tuf` | TUF client for updates (spec/16): metadata parsing and canonical JSON, signature thresholds (SSHSIG itself, FIDO2 flags included, is in `core/crypto/sshsig.go`), the refresh workflow with rotation, rollback, freeze and mix-and-match checks over an injected mirror and store, release selection and the release signature on `SHA256SUMS` (strict package, no I/O) |
 | `core/rpid` | WebAuthn RP IDs (spec/02 §13 RI-1): the format check shared by the clients and the server (lowercase host name, at least two labels, no IP literal), the default `symbolon.space` and the origin `https://<RP ID>` (strict package, no I/O) |
 | `core/autotype` | Auto-Type (spec/25): the strict sequence grammar without text (TY-4), the check of typed values and their keysyms (TY-6, TY-7), a run over an injected keyboard and window with the focus check before every key and the abort rules (strict package, no I/O; the RemoteDesktop portal client is `desktop/internal/portal`) |
-| `core/tlog` | Transparency log (spec/20): RFC 9162 tree, frontier, inclusion and consistency proofs, leaves with the account tag, tree heads and witness co-signatures, the witness's append-only decision, the client's view with per-account sequences and conflicts; for the switch to C2SP (§9, used by nothing yet) the strict checkpoint parser, verifier keys, the counting of co-signers and the witness's decision on checkpoints, with the signatures in `core/crypto/note.go` (strict package, no I/O) |
-| `internal/witness`, `cmd/symbolon-witness` | The optional witness (spec/20 §4): polls one server's public transparency API, verifies consistency, stores only its key and newest co-signed head, co-signs |
+| `core/tlog` | Transparency log (spec/20): RFC 9162 tree, frontier, inclusion and consistency proofs, leaves with the account tag, the strict parser of C2SP checkpoints, verifier keys, the counting of co-signers (the signatures are in `core/crypto/note.go`), the witness's append-only decision, the client's view with per-account sequences and conflicts (strict package, no I/O) |
+| `internal/witness`, `cmd/symbolon-witness` | The optional witness (spec/20 §4): polls one server's public transparency API, verifies the log key and consistency, stores only its seed and newest co-signed checkpoint, co-signs with Ed25519 and ML-DSA-44 |
 | `internal/update` | Updates of the client binaries (spec/16 §6): HTTPS mirrors, trusted state on disk, verified downloads, atomic replacement with self-test and rollback, the desktop app's consent flow; the shipped root in `internal/update/trust/root.json` |
 | `internal/tufrepo`, `cmd/symbolon-tuf` | Repository tooling of the updates (docs/release.md): roots and targets for offline signing with `ssh-keygen -Y sign`, signatures, publication of snapshot and timestamp, client check of a site; builds only on roots and targets that verify from the shipped root and shows the changes before a signature (spec/16 UP-17); `internal/tuftest` builds repositories for tests |
 | `internal/erasetest` | Test only: with `GOEXPERIMENT=runtimesecret`, `crypto.Erase` erases the stack it used (spec/01 §14 MH-4); outside `core/` because it reads stack memory through `unsafe` |
 | `internal/version` | Version and commit of a release build (set by `scripts/build-release.sh` for every binary that links it: CLI, `symbolon-nm`, server, admin) |
 | `internal/sandbox` | Confinement of the import worker (spec/11 IE-2, IE-3): namespaces, empty root, capabilities, no-new-privs, Landlock, rlimits; system calls per platform file |
 | `internal/agentsock` | Agent transport (spec/09 SA-10, SA-21): socket path and permissions, stale sockets, peer UID check, process hardening, accept loop, probe for a running Symbolon agent; system calls in `internal/agentsock/sysdep`, one file per platform |
-| `internal/atomicfile` | Replaces a file so that the change survives a power failure (file synced, renamed, directory synced); used by the witness before it co-signs (spec/20 WI-2) and by the repository tooling of the updates (MC/DC ≥ 90 %) |
-| `internal/filelock` | Advisory lock on a file between processes (spec/07 CS-4a): `flock`, on Windows `LockFileEx`; used by `sync.FileStore` (MC/DC ≥ 90 %) |
+| `internal/atomicfile` | Replaces a file so that the change survives a power failure (file synced, renamed, directory synced); used by the witness before it co-signs (spec/20 WI-2), by the server before it signs a checkpoint (LK-3a) and by the repository tooling of the updates (MC/DC ≥ 90 %) |
+| `internal/filelock` | Advisory lock on a file between processes (spec/07 CS-4a): `flock`, on Windows `LockFileEx`; used by `sync.FileStore` and the signer of the transparency log (spec/20 LK-3) (MC/DC ≥ 90 %) |
 | `internal/sshlocal` | Device-local files of the SSH agent (spec/09 SA-7, SA-20, spec/07 CS-11) and the key of a setting, shared by the CLI and the desktop app |
 | `internal/devicelayer` | Account maintenance shared by the CLI and the desktop and Android apps (OI-73): writing items and imports, the clients' records (04 IT-15), sealing local files, IdP logins, rotation journal, upload with server-side revocation, pending rotation, re-anchoring and resumed anchors, sharing follow-ups, org pins, the choice of the account log, the relay guard of approvals, and the apps' offline copy with its replay (OI-74) |
 | `internal/pwned` | Client of the Pwned Passwords range API (spec/10 §5.1, HE-16, HE-17), shared by the CLI and the desktop app: one host over HTTPS, no proxy, no redirects, only the prefix |
@@ -238,7 +238,7 @@ client; it links no server code).
      of a JWK, case-sensitive claim names) are tests of their own.
    - **Differential checkpoint test** against `golang.org/x/mod/sumdb/note` and `github.com/transparency-dev/formats`
      (`make notediff`, nightly): `tools/notediff` (own module, not shipped; owner decision E7) compares the parser, the
-     verifier keys and the verifiers of `core/tlog` and `core/crypto` (spec/20 §9) with both libraries, signs in both
+     verifier keys and the verifiers of `core/tlog` and `core/crypto` (spec/20 §2) with both libraries, signs in both
      directions with every key type and pins the empty ML-DSA context. Symbolon must accept **exactly** what the
      libraries accept, except where a rule of `rules_test.go` (CP-1…CP-3, CO-1, BV-2) is broken; these rules are
      recognised from the bytes without Symbolon's code. The other expected differences (times of 2^63 and more, a 0x01
@@ -246,7 +246,7 @@ client; it links no server code).
    - **Model-based tests** with `pgregory.net/rapid` for log replay; **Wycheproof** vectors for the primitives
      (`core/crypto/testdata/wycheproof`), and subsets of Wycheproof and NIST ACVP run through the own layers
      (bundle parsing, A9 seed slots, hybrid `Verify`, `hpkeOpen`; `spec/test-vectors/external/`, OI-302),
-     and signed C2SP checkpoints of other implementations (20 §9). A new
+     and signed C2SP checkpoints of other implementations (20 §2). A new
      external vector file names its source commit and licence in that README and stays small (all of them < 2 MB).
    - **Test generation** (spec/28 CM-17, tag `symbolon_testgen`): `core/crypto` gains generation 254 with other
      algorithms, labels and lengths; the packages of `TESTGEN_PKGS` (Makefile) and `server/internal/e2e` create their

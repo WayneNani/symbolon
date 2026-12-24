@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/internal/vaultapp"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
 // TestAlertsAndTransparency: the notification area and the transparency status cross the bridge as gobind types; an
@@ -39,16 +40,18 @@ func TestAlertsAndTransparency(t *testing.T) {
 	must(t, p.app.ResolveAlert(change.ID, "acknowledge"))
 	wantCode(t, p.app.ResolveAlert(change.ID, "acknowledge"), vaultapp.CodeNotFound)
 
-	kid := strings.Repeat("cd", 32)
-	must(t, p.app.SetWitnesses(" "+kid+"\n", 1))
+	keys := strings.Join(memserver.NewCosigner("w1", false).Keys(), "\n")
+	must(t, p.app.SetWitnesses(" "+keys+"\n", 1))
 	tr, err := p.app.Transparency()
 	must(t, err)
-	if !tr.On || tr.Size == 0 || tr.Threshold != 1 || tr.Witnesses.Len() != 1 || tr.Witnesses.Get(0).Kid != kid ||
+	if !tr.On || tr.Size == 0 || tr.Threshold != 1 || tr.Witnesses.Len() != 1 || tr.Witnesses.Get(0).Name != "w1" || tr.Witnesses.Get(0).Keys != keys ||
+		!tr.Witnesses.Get(0).PostQuantum || tr.Generation != 1 ||
 		tr.Stale != 1 || tr.Own != "unwitnessed" || tr.Alarm != "" || tr.Conflicts != 0 || tr.Problem != "" {
 		t.Fatalf("transparency %+v", tr)
 	}
 	wantCode(t, p.app.SetWitnesses("zz", 1), vaultapp.CodeInvalid)
 	must(t, p.app.SetWitnesses("", 0))
+	wantCode(t, p.app.ConfirmGeneration(1), vaultapp.CodeInvalid)
 
 	p.app.Lock()
 	_, err = p.app.Alerts()
@@ -61,11 +64,11 @@ func TestAlertsAndTransparency(t *testing.T) {
 func TestTransparencyAlarm(t *testing.T) {
 	at := "2026-01-01T00:00:00Z"
 	tr := transparency(vaultapp.TransparencyView{On: true, Size: 9, Threshold: 1,
-		Witnesses: []vaultapp.WitnessView{{Kid: "ab", Size: 7, At: &at}, {Kid: "cd", Stale: true}},
+		Witnesses: []vaultapp.WitnessView{{Name: "ab", Size: 7, At: &at}, {Name: "cd", Stale: true, Invalid: true}},
 		Alarm:     &vaultapp.TransparencyAlarm{Kind: "conflict", Account: "bob", Size: 9, Other: 4},
 		Conflicts: []vaultapp.ConflictView{{Acknowledged: true}, {}}, Own: "contradicted"})
 	if tr.Alarm != "conflict" || tr.AlarmAccount != "bob" || tr.AlarmSize != 9 || tr.AlarmOther != 4 || tr.Conflicts != 1 ||
-		tr.AllConflicts != 2 || tr.Stale != 1 || tr.Witnesses.Len() != 2 || !tr.Witnesses.Get(1).Stale ||
+		tr.AllConflicts != 2 || tr.Stale != 1 || tr.Witnesses.Len() != 2 || !tr.Witnesses.Get(1).Stale || !tr.Witnesses.Get(1).Invalid ||
 		tr.Witnesses.Get(0).At != "2026-01-01T00:00:00Z" || tr.Witnesses.Get(0).Size != 7 {
 		t.Fatalf("transparency %+v", tr)
 	}

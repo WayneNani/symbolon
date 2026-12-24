@@ -1,12 +1,10 @@
 // Package tlog implements the transparency log of account logs (spec/20-transparency.md): the Merkle tree of RFC
 // 9162 §2.1 over SHA-256 (leaf and node hashing, the root of a list of leaves, the compact range of a growing tree),
-// the generation and verification of inclusion and consistency proofs, the leaf format with the account tag, tree
-// heads and witness co-signatures, the witness's append-only decision (WI-2, WI-3) and the client's view of the tree
-// with its per-account sequences, conflicts and monitoring checks (TL-3…TL-8). It does no I/O.
-//
-// The C2SP formats of spec 20 §9 live next to today's heads and co-signatures and are not used yet (OI-303, P2 to P4):
-// checkpoints as signed notes (note.go: strict parser and encoder, the computed origin, verifier keys), and co-signers
-// with their quorum and the witness's decision on checkpoints (cosigner.go). The signatures are core/crypto's.
+// the generation and verification of inclusion and consistency proofs, the leaf format with the account tag,
+// checkpoints as C2SP signed notes (note.go: strict parser and encoder, the computed origin, verifier keys), co-signers
+// with their quorum and the witness's append-only decision (cosigner.go; WI-2, WI-3), and the client's view of the tree
+// with its per-account sequences, conflicts and monitoring checks (TL-3…TL-8). The signatures are core/crypto's. It does
+// no I/O.
 //
 // The tree and proof arithmetic (compact ranges, which nodes a proof holds, the verification of inclusion and
 // consistency proofs) is github.com/transparency-dev/merkle's, with this package's hashing (docs/entscheidungen.md

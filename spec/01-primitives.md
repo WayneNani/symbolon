@@ -415,8 +415,7 @@ label used by two constructions below is listed with both.
 | `touch` | WebAuthn PRF input prefix | touch-only unlock within a session (07 KS-16) |
 | `security-key-unlock` | HKDF info | key `K_unlock` of the security-key unlock (07 KS-9) |
 | `security-key-touch` | HKDF info | key `K_touch` of the touch-only unlock within a session (07 KS-16) |
-| `tpm-pin` | HKDF info | authValue of the sealed platform secret of the TPM2 key store in files of version 1, from the PIN: 16 bytes, hex-encoded (07 KS-19) |
-| `tpm-pin-stretch` | Argon2id salt prefix | stretching of the TPM PIN, files of version 2 (07 KS-19) |
+| `tpm-pin-stretch` | Argon2id salt prefix | stretching of the TPM PIN (07 KS-19) |
 | `tpm-pin-auth` | HKDF info | authValue from the stretched PIN: 16 bytes, hex-encoded (07 KS-19) |
 | `tpm-pin-mask` | HKDF info | mask of the sealed platform secret from the stretched PIN (07 KS-19) |
 | `device-kek` | HKDF info | device and machine KEK (02 §7) |

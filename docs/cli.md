@@ -104,8 +104,8 @@ und meldet das Gerät als `software` an. Dasselbe gilt, wenn das TPM mehr als 10
 
 **Mindestlänge.** Auf einem solchen TPM verlangt die CLI für eine **neue** PIN mindestens **10 Zeichen**, sonst 6. Das
 gilt für `init`, `pair`, `recover` und `unlock --key`; Grund und Länge stehen in der Warnung vor der Eingabe. Eine
-kürzere PIN eines bestehenden Geräts öffnet weiter, auch bei der Umstellung einer älteren Datei. Sicherer wird sie
-dadurch nicht: Wer eine kurze PIN auf einem solchen TPM hat, koppelt ein neues Gerät und entfernt das alte. 10 Zeichen
+kürzere PIN eines bestehenden Geräts öffnet weiter. Sicherer wird sie dadurch nicht: Wer eine kurze PIN auf einem
+solchen TPM hat, koppelt ein neues Gerät und entfernt das alte. 10 Zeichen
 sind die Untergrenze, keine Empfehlung. Was hilft, am besten beides:
 
 - **Lange PIN:** mindestens 12 zufällige Buchstaben und Ziffern oder 5 zufällige Wörter. Buchstaben sind erlaubt.
@@ -131,9 +131,7 @@ Eine selbst ausgedachte PIN (Datum, Muster) fällt viel schneller. Mit gesetzter
 **Argon2id.** Die CLI rechnet die PIN vor dem TPM durch Argon2id (256 MiB, etwa 0,3 s je Befehl) und verdeckt das
 Geheimnis zusätzlich mit einem Wert daraus. Das ist eine zweite Schicht für den Fall, dass jemand die Geheimnisse des
 TPM selbst ausliest: Er muss dann trotzdem die PIN raten. Das Raten **am** TPM bremst es nicht, weil sich die Werte
-vorab berechnen lassen; eine 6-stellige PIN bleibt schwach. Dateien älterer Versionen (`v: 1`) stellt die CLI beim
-nächsten erfolgreichen Entsperren um, mit derselben PIN. Alte Kopien in Backups oder Snapshots bleiben auf dem alten
-Stand; wer sie nicht löschen kann, koppelt ein neues Gerät und entfernt das alte.
+vorab berechnen lassen; eine 6-stellige PIN bleibt schwach.
 
 **Voraussetzungen.** Die CLI legt den Speicherschlüssel jedes Mal neu im Owner-Bereich an (nichts bleibt im TPM) und
 braucht dafür ein **leeres Owner-Passwort** (der Normalfall unter Linux); mit Owner-Passwort bricht sie ab. Ein TPM

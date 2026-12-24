@@ -509,33 +509,23 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
      `{v: 2, public, private, srk, manufacturer, limited}` of at most 4 KiB: `public` the object's `TPMT_PUBLIC`, `private` the
      content of its `TPM2B_PRIVATE` (encrypted and integrity-protected by the TPM under the storage key), `srk` the
      storage key's name at sealing, `manufacturer` `TPM_PT_MANUFACTURER` at sealing (printable ASCII, padding removed),
-     `limited` whether the TPM limited PIN guesses at sealing (KS-21; absent if not). The device record holds
+     `limited` whether the TPM limited PIN guesses at sealing (KS-21). The device record holds
      `key_store = "tpm2"` and the store id (16 random bytes in hex, as KS-1).
-  5. **Version 1** (clients before 2026-12-22): no `limited`, `data` = the platform secret itself, authValue of KS-19
-     for version 1. A client reads it and never writes it. After the first unlock that succeeds it seals the same
-     secret anew as version 2 under the same PIN, probes the new object (point 3) and replaces the file in one step
-     (write aside, sync, rename, sync the directory). Until the rename the old file is in place, afterwards the new
-     one, and both open with the same PIN, so an abort at any point locks nobody out. A failed replacement does not
-     fail the unlock; the next one tries again. Two commands at the same time each write a valid file.
 - KS-19 (PIN): at least 6 characters (Unicode code points after NFC) and at most 128 bytes of UTF-8, asked twice at
   setup and once by every command that opens the device; an input that breaks these rules is refused without an
   attempt at the TPM. A **new** PIN needs at least **10** characters if the TPM does not limit PIN guesses at that moment
   (KS-21), on every way to a new device (`init`, `pair`, `recover`, `unlock --key`); the store checks it itself
   (`tpmstore.ErrPIN`), and the client names the reason and the minimum before the user types. The longer minimum never
-  applies to an unlock: a PIN from before the rule (2026-12-22), or one chosen while the TPM limited the guesses, keeps
-  opening, and a version 1 file is replaced under its old PIN (KS-18). Version 2 stretches the PIN first:
+  applies to an unlock: a PIN chosen while the TPM limited the guesses keeps opening. The PIN is stretched first:
   `K = Argon2id(PIN, salt = LABEL("tpm-pin-stretch") ‖ store id, m = 256 MiB, t = 3, p = 4, 32 bytes)`,
   authValue = lowercase hex of `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-auth"), 16)` (32 ASCII
-  bytes), mask = `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-mask"), 32)`. Version 1 has the
-  authValue lowercase hex of `HKDF-SHA-256(ikm = PIN, salt = store id, info = LABEL("tpm-pin"), 16)` and no mask.
+  bytes), mask = `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-mask"), 32)`.
   - **Parameters:** they belong to the file version and are not in the file, so whoever can write the file can
-    neither weaken them nor make the client allocate more memory. A changed version makes the unlock fail (and costs
-    an attempt); a version 1 file put back opens only if it was sealed under this PIN before.
+    neither weaken them nor make the client allocate more memory. A file of another version is refused.
   - **What the stretching is for:** the mask never reaches the TPM. Whoever reads the TPM's secrets (a broken
     firmware TPM, a decapped chip) no longer gets the platform secret, but has to guess the PIN with one Argon2id
     run per guess. It does **not** slow down guessing at the TPM itself: the store id is in the file, so the guesses
-    can be computed ahead and in parallel. The limit there is KS-21, or the PIN's length. A copy of a version 1
-    file (backup, snapshot) keeps the properties of version 1.
+    can be computed ahead and in parallel. The limit there is KS-21, or the PIN's length.
   - **Hex:** the encoding keeps zero bytes out of the authValue: go-tpm v0.9.8 cuts an authValue at its first zero
     byte when it computes a session's HMAC key (fixed upstream after that release), so about one PIN in eight would
     fail for ever and use up attempts; `internal/tpm2` refuses an authValue with an inner zero byte

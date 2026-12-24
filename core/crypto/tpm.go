@@ -5,32 +5,22 @@ import (
 	"encoding/hex"
 )
 
-// Labels of the TPM2 key store (07 KS-19): the authValue of version 1 files from the PIN, and of version 2 files the
-// Argon2id salt, the authValue and the mask from the stretched PIN.
+// Labels of the TPM2 key store (07 KS-19): the Argon2id salt, and the authValue and the mask from the stretched PIN.
 const (
-	labelTPMPIN        = "tpm-pin"
 	labelTPMPINStretch = "tpm-pin-stretch"
 	labelTPMPINAuth    = "tpm-pin-auth"
 	labelTPMPINMask    = "tpm-pin-mask"
 )
 
-// Argon2id cost of a TPM PIN (07 KS-19). Fixed by the file version, never read from the file.
+// Argon2id cost of a TPM PIN (07 KS-19). Fixed, never read from the file.
 const (
 	tpmPINMemory      = 256 << 10 // KiB
 	tpmPINIterations  = 3
 	tpmPINParallelism = 4
 )
 
-// TPMAuthValue returns the authValue of a sealed object of a version 1 file of the TPM2 key store (07 KS-19): the
-// lowercase hex encoding of HKDF-SHA-256(ikm = PIN, salt = store id, info = LABEL("tpm-pin"), 16), 32 ASCII bytes. The
-// encoding keeps zero bytes out of the value: go-tpm v0.9.8 cuts an authValue at its first zero byte when it computes a
-// session's HMAC key (internal/tpm2, ErrAuthValue). New files use DeriveTPMPIN. The session cryptography of TPM 2.0
-// (KDFa, the salt, HMAC, parameter encryption) is go-tpm's, in internal/tpm2.
-func TPMAuthValue(storeID string, pin []byte) Secret {
-	return tpmAuth(pin, storeID, labelTPMPIN)
-}
-
-// tpmAuth returns 128 bits derived from ikm as 32 hex digits.
+// tpmAuth returns 128 bits derived from ikm as 32 hex digits. The encoding keeps zero bytes out of the value: go-tpm
+// v0.9.8 cuts an authValue at its first zero byte when it computes a session's HMAC key (internal/tpm2, ErrAuthValue).
 func tpmAuth(ikm []byte, storeID, label string) Secret {
 	k := hkdfKey(ikm, []byte(storeID), Label(label), 16)
 	defer k.Wipe()
@@ -39,7 +29,7 @@ func tpmAuth(ikm []byte, storeID, label string) Secret {
 	return out
 }
 
-// TPMPIN is what a version 2 file of the TPM2 key store derives from the PIN (07 KS-19).
+// TPMPIN is what the TPM2 key store derives from the PIN (07 KS-19).
 type TPMPIN struct {
 	// Auth is the authValue of the sealed object, 32 ASCII bytes without a zero byte.
 	Auth Secret

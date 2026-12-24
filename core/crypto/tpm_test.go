@@ -8,21 +8,6 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-func TestTPMAuthValue(t *testing.T) {
-	a := TPMAuthValue("0123456789abcdef0123456789abcdef", []byte("123456"))
-	k, err := HKDF([]byte("123456"), []byte("0123456789abcdef0123456789abcdef"), Label("tpm-pin"), 16)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(a) != hex.EncodeToString(k) || string(a) != "2ace1dcbad80fdb23ba47d77fa726ed0" ||
-		bytes.IndexByte(a, 0) >= 0 {
-		t.Fatalf("authValue %s", a)
-	}
-	if bytes.Equal(a, TPMAuthValue("0123456789abcdef0123456789abcdee", []byte("123456"))) {
-		t.Fatal("store id ignored")
-	}
-}
-
 // TestDeriveTPMPIN (07 KS-19): the derivation is Argon2id with fixed parameters and HKDF of its output.
 func TestDeriveTPMPIN(t *testing.T) {
 	const id = "0123456789abcdef0123456789abcdef"
@@ -40,7 +25,7 @@ func TestDeriveTPMPIN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(p.Auth) != hex.EncodeToString(auth) || !bytes.Equal(p.mask, mask) || bytes.Equal(p.Auth, TPMAuthValue(id, pin)) {
+	if string(p.Auth) != hex.EncodeToString(auth) || !bytes.Equal(p.mask, mask) {
 		t.Fatalf("auth %s", p.Auth)
 	}
 	secret := bytes.Repeat([]byte{0x5a}, 32)

@@ -209,7 +209,7 @@ func TestRule_IP_PolicyDowngrade(t *testing.T) {
 	n.back.SetIdPIssuers(map[string]*oidc.KeySet{idpIssuer: keys})
 	noErr(t, w.session(alice).SetOrgIdP(n.ctx, org, idpPolicy, 9))
 	w.login(t, alice, "alice")
-	// The honest server never takes the mirror back to an older policy position (IP-15, migration 00026).
+	// The honest server never takes the mirror back to an older policy position (IP-15).
 	older := idpPolicy
 	older.Group = ""
 	if err := w.session(alice).SetOrgIdP(n.ctx, org, older, 8); !errors.Is(err, sync.ErrSequence) {
@@ -257,7 +257,7 @@ func TestRule_IP_PolicyDowngrade(t *testing.T) {
 	}
 }
 
-// TestRule_IP_GatedOrgRole (24 IP-14, 15 AR-8; migration 00027): a member whose login ran out has no role in the org
+// TestRule_IP_GatedOrgRole (24 IP-14, 15 AR-8): a member whose login ran out has no role in the org
 // also where the server asks whether two accounts share it: it files no access request for the org's linked vault,
 // neither lists nor withdraws the one it filed while logged in, and adds no co-member of the org to a vault of its
 // own; after a login all of it works again.

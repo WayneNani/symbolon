@@ -16,7 +16,8 @@ func TestRule_SY10_API(t *testing.T) {
 	ctx := context.Background()
 	alice, bob := e.signUp("alice"), e.signUp("bob")
 	vault := vaultOf(alice)
-	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], HeadHash: make([]byte, 32), Head: []byte("h")})))
+	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], HeadHash: make([]byte, 32), Head: []byte("h"),
+		LogSeq: new(uint64(0))})))
 	log := must(alice.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))).Msg.GetEntries()
 	prev := log[0].GetEntryHash()
 	appendNaming := func(h *symbolonv1.HeadBinding) error {
@@ -43,7 +44,7 @@ func TestRule_SY10_API(t *testing.T) {
 		expect(t, tc.name, appendNaming(tc.head), tc.want)
 	}
 
-	// A client of before: heads and roles without a position while no entry names a head.
+	// Every head and every role states a position.
 	org := randID()
 	must(alice.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
 	must(e.db.Admin.Exec(ctx, "insert into app.org_members (org_id, account_id, role) values ($1, $2, 'member')", org, bob.account))
@@ -61,8 +62,10 @@ func TestRule_SY10_API(t *testing.T) {
 			Role: role, LogSeq: logSeq}))
 		return err
 	}
-	expect(t, "head without a position", put(1, nil), 0)
-	expect(t, "role without a position", role("read", nil), 0)
+	expect(t, "head without a position", put(1, nil), connect.CodeInvalidArgument)
+	expect(t, "head", put(1, zero), 0)
+	expect(t, "role without a position", role("read", nil), connect.CodeInvalidArgument)
+	expect(t, "role", role("read", zero), 0)
 	expect(t, "position beyond the log", role("write", new(uint64(1))), connect.CodeAborted)
 	expect(t, "position beyond the range", role("write", big), connect.CodeInvalidArgument)
 	expect(t, "head position beyond the range", put(2, big), connect.CodeInvalidArgument)
@@ -70,12 +73,10 @@ func TestRule_SY10_API(t *testing.T) {
 	end := make([]byte, 32)
 	end[0] = 1
 	expect(t, "an entry names the end", appendNaming(&symbolonv1.HeadBinding{Seq: new(uint64(1)), Hash: end}), 0)
-	expect(t, "head without a position after it", put(2, nil), connect.CodeAborted)
 	expect(t, "head for a position before it", put(2, zero), connect.CodeAborted)
 	expect(t, "head for its position", put(2, new(uint64(1))), 0)
-	expect(t, "role without a position after it", role("", nil), connect.CodeAborted)
 	expect(t, "role from its position", role("", new(uint64(1))), 0)
-	expect(t, "role from before", role("read", zero), connect.CodeAborted)
+	expect(t, "role from an earlier position", role("read", zero), connect.CodeAborted)
 
 	if res := must(alice.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:]}))); !res.Msg.GetBindsHeads() {
 		t.Error("the server does not state that it checks both chains")

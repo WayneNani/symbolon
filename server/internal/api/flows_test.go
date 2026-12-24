@@ -328,12 +328,12 @@ func TestVault(t *testing.T) {
 
 	t.Run("heads chain", func(t *testing.T) {
 		h0 := randBytes(32)
-		must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 0, HeadHash: h0, Head: []byte("h0")})))
-		_, err := alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 0, HeadHash: randBytes(32), Head: []byte("h0'")}))
+		must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 0, HeadHash: h0, Head: []byte("h0")})))
+		_, err := alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 0, HeadHash: randBytes(32), Head: []byte("h0'")}))
 		expect(t, "second head at seq 0", err, connect.CodeAborted)
-		_, err = alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 1, PrevHash: randBytes(32), HeadHash: randBytes(32), Head: []byte("h1")}))
+		_, err = alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 1, PrevHash: randBytes(32), HeadHash: randBytes(32), Head: []byte("h1")}))
 		expect(t, "head with a wrong prev", err, connect.CodeFailedPrecondition)
-		must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 1, PrevHash: h0, HeadHash: randBytes(32), Head: []byte("h1")})))
+		must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 1, PrevHash: h0, HeadHash: randBytes(32), Head: []byte("h1")})))
 		res := must(alice.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: 1})))
 		if len(res.Msg.GetHeads()) != 1 || string(res.Msg.GetHeads()[0].GetHead()) != "h1" {
 			t.Fatalf("heads: %v", res.Msg)

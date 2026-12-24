@@ -79,15 +79,18 @@ func TestEmergency(t *testing.T) {
 	if at.IsZero() {
 		t.Fatal("no server time")
 	}
-	for _, m := range []*member{owner, a, b, c} {
-		rs, _, err := w.st.ListEmergencyRequests(w.ctx, m.full, store.EmergencyAll, store.ID{}, 256)
+	for m, scope := range map[*member]store.EmergencyScope{owner: store.EmergencyOwn, a: store.EmergencyTrustee,
+		b: store.EmergencyTrustee, c: store.EmergencyTrustee} {
+		rs, _, err := w.st.ListEmergencyRequests(w.ctx, m.full, scope, store.ID{}, 256)
 		is(t, "requests", err, nil)
 		if len(rs) != 1 || rs[0].ID != q || rs[0].Requester != a.id || rs[0].Owner != owner.id || rs[0].Vetoed || rs[0].Wait != week {
 			t.Fatalf("requests of %s: %+v", m.handle, rs)
 		}
 	}
-	if rs, _, _ := w.st.ListEmergencyRequests(w.ctx, stranger.full, store.EmergencyAll, store.ID{}, 256); len(rs) != 0 {
-		t.Fatal("a stranger sees requests")
+	for _, scope := range []store.EmergencyScope{store.EmergencyOwn, store.EmergencyTrustee} {
+		if rs, _, _ := w.st.ListEmergencyRequests(w.ctx, stranger.full, scope, store.ID{}, 256); len(rs) != 0 {
+			t.Fatal("a stranger sees requests")
+		}
 	}
 
 	// waiting period (server clock), requester, second release
@@ -187,7 +190,7 @@ func TestEmergency(t *testing.T) {
 	if len(m.Envelopes) != 0 {
 		t.Fatal("recovery envelope after the expiry")
 	}
-	rs, _, err := w.st.ListEmergencyRequests(w.ctx, owner.full, store.EmergencyAll, store.ID{}, 256)
+	rs, _, err := w.st.ListEmergencyRequests(w.ctx, owner.full, store.EmergencyOwn, store.ID{}, 256)
 	is(t, "requests", err, nil)
 	for _, r := range rs {
 		if r.ID == cq {
@@ -251,7 +254,7 @@ func (w *world) requests(owner, requester *member, auth store.ID, n int) []store
 }
 
 // TestRule_EA32_ListingNotCrowdedOut: however many setups and requests of others name an account as a trustee, it sees
-// the request against its own account and, page by page, everything else; a client from before gets the own one first.
+// the request against its own account and, page by page, everything else.
 func TestRule_EA32_ListingNotCrowdedOut(t *testing.T) {
 	w := newWorld(t)
 	owner, a, noisy := w.signUp("owner"), w.signUp("trustee-a"), w.signUp("noisy")
@@ -264,12 +267,7 @@ func TestRule_EA32_ListingNotCrowdedOut(t *testing.T) {
 		}
 	}
 
-	rs, more, err := w.st.ListEmergencyRequests(w.ctx, owner.full, store.EmergencyAll, store.ID{}, 256)
-	is(t, "one list", err, nil)
-	if len(rs) != 256 || !more || rs[0].ID != own {
-		t.Fatalf("one list: %d, more %v, first is the own one: %v", len(rs), more, len(rs) > 0 && rs[0].ID == own)
-	}
-	rs, more, err = w.st.ListEmergencyRequests(w.ctx, owner.full, store.EmergencyOwn, store.ID{}, 1)
+	rs, more, err := w.st.ListEmergencyRequests(w.ctx, owner.full, store.EmergencyOwn, store.ID{}, 1)
 	is(t, "own requests", err, nil)
 	if len(rs) != 1 || more || rs[0].ID != own {
 		t.Fatalf("own requests: %d, more %v", len(rs), more)

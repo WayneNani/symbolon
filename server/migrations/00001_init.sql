@@ -516,7 +516,7 @@ create table app.auth_challenges (
                                               'account-delete')),
   account_id   uuid  not null, -- no foreign key: begin must not reveal whether the account exists
   authority_id uuid,
-  session_key  bytea constraint auth_challenges_session_kid_check check (octet_length(session_key) = 32),
+  session_key  bytea constraint auth_challenges_session_key_check check (octet_length(session_key) = 32),
   challenge    bytea not null check (octet_length(challenge) = 32),
   data         bytea check (octet_length(data) <= 65536), -- go-webauthn SessionData (JSON)
   created_at   timestamptz not null default now(),
@@ -1351,11 +1351,7 @@ begin
     raise exception using errcode = '42501', message = 'not a vault admin';
   end if;
   select max(e.seq) into v_last from app.log_entries e where e.log_kind = 'vault' and e.log_id = p_vault;
-  if p_log_seq is null then
-    if app.vault_has_bound_entry(p_vault) then
-      raise exception using errcode = '23505', message = 'the change states no log position';
-    end if;
-  elsif p_log_seq > coalesce(v_last, -1) then
+  if p_log_seq > coalesce(v_last, -1) then
     raise exception using errcode = '23505', message = 'the log does not reach the stated position';
   elsif exists (select 1 from app.vault_role_positions r
                  where r.vault_id = p_vault and r.account_id = p_account and r.log_seq > p_log_seq) then
@@ -1375,7 +1371,7 @@ begin
   end if;
   -- An account that does not exist or was deleted is passed over silently: the caller learns nothing about it.
   insert into app.vault_role_positions as r (vault_id, account_id, log_seq)
-  select p_vault, a.id, coalesce(p_log_seq, v_last, 0) from app.accounts a
+  select p_vault, a.id, p_log_seq from app.accounts a
    where a.id = p_account and a.deleted_at is null
   on conflict (vault_id, account_id) do update set log_seq = excluded.log_seq where r.log_seq <> excluded.log_seq;
 end
@@ -1884,12 +1880,12 @@ create table app.vault_heads (
   head           bytea  not null check (octet_length(head) between 1 and 65536),
   author_account uuid   not null references app.accounts,
   created_at     timestamptz not null default now(),
-  log_seq        bigint constraint vault_heads_log_seq check (log_seq >= 0),
+  log_seq        bigint not null constraint vault_heads_log_seq check (log_seq >= 0),
   primary key (vault_id, seq),
   constraint vault_heads_first check ((seq = 0) = (prev_hash is null))
 );
 comment on column app.vault_heads.log_seq
-  is 'position in the vault log that the head names, as stated by the client; null: not stated';
+  is 'position in the vault log that the head names, as stated by the client';
 create trigger vault_heads_audit after insert or update or delete on app.vault_heads
   for each row execute function app.audit('vault_id', 'seq');
 alter table app.vault_heads enable row level security, force row level security;
@@ -1916,14 +1912,6 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended('vault-chain:' || p_vault::text, 0));
 end
-$$;
-
--- Whether a vault log holds an entry that names a head. Called only from definer functions.
-create function app.vault_has_bound_entry(p_vault uuid) returns boolean
-language sql stable set search_path = app, pg_temp
-as $$
-  select exists (select 1 from app.log_entries e
-                  where e.log_kind = 'vault' and e.log_id = p_vault and e.bound_seq is not null)
 $$;
 
 -- Continuity: seq n > 0 needs seq n - 1 with entry_hash = prev_hash; a vault-log entry that names a head: the chain
@@ -1975,12 +1963,6 @@ begin
        select 1 from app.vault_heads p
         where p.vault_id = new.vault_id and p.seq = new.seq - 1 and p.head_hash = new.prev_hash) then
     raise exception using errcode = 'SY001', message = 'head does not continue the chain';
-  end if;
-  if new.log_seq is null then
-    if app.vault_has_bound_entry(new.vault_id) then
-      raise exception using errcode = '23505', message = 'the head states no log position';
-    end if;
-    return new;
   end if;
   if exists (select 1 from app.log_entries e
               where e.log_kind = 'vault' and e.log_id = new.vault_id and e.bound_seq is not null
@@ -3037,14 +3019,13 @@ as $$
     join app.emergency_setups u on u.account_id = r.account_id and u.authority_id = r.authority_id
    where app.may('account.read')
      and app.emergency_live(r.created_at, u.wait_seconds)
-     and ((p_scope in ('own', 'all') and r.account_id = app.current_account_id())
-          or (p_scope in ('trustee', 'all') and exists (
+     and ((p_scope = 'own' and r.account_id = app.current_account_id())
+          or (p_scope = 'trustee' and exists (
                 select 1 from app.emergency_shares s
                  where s.account_id = r.account_id and s.authority_id = r.authority_id
                    and s.trustee_id = app.current_account_id())))
      and (p_after is null or r.id > p_after)
-   order by case when p_scope = 'all' then r.account_id <> app.current_account_id() end,
-            case when p_scope = 'all' then r.created_at end desc, r.id
+   order by r.id
    limit p_limit
 $$;
 
@@ -5067,9 +5048,7 @@ begin
   delete from app.item_blobs where vault_id = any (v_vaults);
   delete from app.vault_heads where vault_id = any (v_vaults);
   delete from app.log_entries where log_kind = 'vault' and log_id = any (v_vaults);
-  if to_regclass('app.attachments') is not null then
-    execute 'delete from app.attachments where vault_id = any ($1)' using v_vaults;
-  end if;
+  delete from app.attachments where vault_id = any (v_vaults);
   delete from app.vault_members where vault_id = any (v_vaults);
   delete from app.vaults where id = any (v_vaults);
 

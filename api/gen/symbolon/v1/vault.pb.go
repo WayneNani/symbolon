@@ -381,8 +381,8 @@ type PutHeadRequest struct {
 	// signed; a wrong one fails the client's checks (HD-5, HD-7). A writer with more changes than fit splits them over
 	// several heads.
 	Head []byte `protobuf:"bytes,5,opt,name=head,proto3" json:"head,omitempty"`
-	// The position in the vault log that the head names (vault_log.seq). Clients of before do not send it; the server then
-	// refuses the head once the vault log holds an entry that names a head (spec/04 SY-10).
+	// The position in the vault log that the head names (vault_log.seq, spec/04 SY-10). Optional only for the check that it
+	// is stated.
 	LogSeq        *uint64 `protobuf:"varint,6,opt,name=log_seq,json=logSeq,proto3,oneof" json:"log_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1182,7 +1182,7 @@ const file_symbolon_v1_vault_proto_rawDesc = "" +
 	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"a\n" +
 	"\x13GetVaultLogResponse\x12/\n" +
 	"\aentries\x18\x01 \x03(\v2\x15.symbolon.v1.LogEntryR\aentries\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xc5\x03\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xc8\x03\n" +
 	"\x0ePutHeadRequest\x12\"\n" +
 	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12!\n" +
 	"\x03seq\x18\x02 \x01(\x04B\x0f\xbaH\f2\n" +
@@ -1190,8 +1190,8 @@ const file_symbolon_v1_vault_proto_rawDesc = "" +
 	"\tprev_hash\x18\x03 \x01(\fBZ\xbaHW\xba\x01T\n" +
 	"\x12put_head.prev_hash\x12\x19must be empty or 32 bytes\x1a#size(this) == 0 || size(this) == 32R\bprevHash\x12$\n" +
 	"\thead_hash\x18\x04 \x01(\fB\a\xbaH\x04z\x02h R\bheadHash\x12\x1f\n" +
-	"\x04head\x18\x05 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x04R\x04head\x12-\n" +
-	"\alog_seq\x18\x06 \x01(\x04B\x0f\xbaH\f2\n" +
+	"\x04head\x18\x05 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x04R\x04head\x120\n" +
+	"\alog_seq\x18\x06 \x01(\x04B\x12\xbaH\x0f\xc8\x01\x012\n" +
 	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fH\x00R\x06logSeq\x88\x01\x01:q\xbaHn\x1al\n" +
 	"\x0eput_head.first\x12)prev_hash must be empty exactly for seq 0\x1a/(this.seq == 0u) == (size(this.prev_hash) == 0)B\n" +
 	"\n" +

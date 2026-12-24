@@ -31,7 +31,7 @@ func TestRule_MA4_MachineOfRemovedMember(t *testing.T) {
 		if by == owner {
 			who = admin
 		}
-		must(by.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: who.account[:], Role: role})))
+		must(by.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: who.account[:], Role: role})))
 	}
 	old := must(owner.machineSignIn(machine, keys))
 

@@ -163,9 +163,11 @@ message SetVaultMemberRequest {
       "admin"
     ]
   }];
-  // The position in the vault log that the role comes from. Clients of before do not send it; the server then takes the
-  // last stored position, and refuses the change once the vault log holds an entry that names a head.
-  optional uint64 log_seq = 4 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // The position in the vault log that the role comes from (spec/05 RV-9). Optional only for the check that it is stated.
+  optional uint64 log_seq = 4 [(buf.validate.field) = {
+    required: true
+    uint64: {lte: 9223372036854775807}
+  }];
 }
 
 message SetVaultMemberResponse {}

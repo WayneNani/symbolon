@@ -136,9 +136,12 @@ message PutHeadRequest {
     min_len: 1
     max_len: 65536
   }];
-  // The position in the vault log that the head names (vault_log.seq). Clients of before do not send it; the server then
-  // refuses the head once the vault log holds an entry that names a head (spec/04 SY-10).
-  optional uint64 log_seq = 6 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // The position in the vault log that the head names (vault_log.seq, spec/04 SY-10). Optional only for the check that it
+  // is stated.
+  optional uint64 log_seq = 6 [(buf.validate.field) = {
+    required: true
+    uint64: {lte: 9223372036854775807}
+  }];
 }
 
 message PutHeadResponse {}

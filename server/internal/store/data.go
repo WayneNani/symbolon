@@ -110,17 +110,17 @@ func (s *Store) VaultRole(ctx context.Context, id Identity, vault ID) (role stri
 }
 
 // Head is a stored vault head. PrevHash is nil for seq 0. LogSeq is the position in the vault log that the head names, as
-// the client states it (nil: not stated; never set on reads).
+// the client states it (not set on reads).
 type Head struct {
 	Seq      int64
 	PrevHash []byte
 	HeadHash []byte
 	Head     []byte
-	LogSeq   *int64
+	LogSeq   int64
 }
 
-// PutHead appends the next head of a vault. A head that contradicts a stored log entry that names a head, or that states
-// no position although there is one, is ErrConflict (spec/04 SY-10).
+// PutHead appends the next head of a vault. A head that contradicts a stored log entry that names a head is
+// ErrConflict (spec/04 SY-10).
 func (s *Store) PutHead(ctx context.Context, id Identity, vault ID, h Head) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `insert into app.vault_heads (vault_id, seq, prev_hash, head_hash, head, author_account, log_seq)

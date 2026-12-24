@@ -119,7 +119,7 @@ func TestIdPService(t *testing.T) {
 	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
 	vg, _ := appendEntry(0, nil)
 	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg})))
-	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: reader.account[:], Role: "read"})))
+	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: reader.account[:], Role: "read"})))
 	must(owner.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]})))
 	_, err := reader.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]}))
 	expect(t, "reader links", err, connect.CodePermissionDenied)
@@ -268,7 +268,7 @@ func TestIdPGroupRace(t *testing.T) {
 	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
 	vg, _ := appendEntry(0, nil)
 	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg})))
-	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:],
+	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)),
 		AccountId: reader.account[:], Role: "read"})))
 	must(owner.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]})))
 	noGroup := &symbolonv1.OrgIdP{Issuer: testIssuer, ClientId: testClient, MaxAge: 3600}

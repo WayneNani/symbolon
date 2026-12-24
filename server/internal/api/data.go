@@ -200,7 +200,7 @@ func (v vaultServer) PutHead(ctx context.Context, req *connect.Request[symbolonv
 	id, err := v.vaultAccess(ctx, vault)
 	if err == nil {
 		err = v.st.PutHead(ctx, id, vault, store.Head{Seq: int64Of(m.GetSeq()), PrevHash: optHash(m.GetPrevHash()),
-			HeadHash: m.GetHeadHash(), Head: m.GetHead(), LogSeq: optInt64(m.LogSeq)})
+			HeadHash: m.GetHeadHash(), Head: m.GetHead(), LogSeq: int64Of(m.GetLogSeq())})
 	}
 	if err != nil {
 		return nil, toConnect(ctx, err)

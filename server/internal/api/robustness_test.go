@@ -338,14 +338,14 @@ func TestStorageFailures(t *testing.T) {
 	// Shared org and vault with bob, a machine with a grant.
 	org, vault := orgOf(alice), vaultOf(alice)
 	join(alice, bob, org)
-	must(alice.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: bob.account[:], Role: "read"})))
+	must(alice.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: bob.account[:], Role: "read"})))
 	machine, mkeys := alice.registerMachine()
 	must(alice.machine.GrantMachine(ctx, req(&symbolonv1.GrantMachineRequest{VaultId: vault[:], MachineId: machine[:]})))
 	m := must(alice.machineSignIn(machine, mkeys))
 	// One row in every table read below: the injected failure is evaluated per row.
 	item := randBytes(16)
 	must(alice.acct.PutEnvelope(ctx, req(&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")})))
-	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 0, HeadHash: randBytes(32), Head: []byte("h0")})))
+	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 0, HeadHash: randBytes(32), Head: []byte("h0")})))
 	must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item, Rev: 0, Blob: []byte("b")})))
 	must(alice.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{})))
 	must(e.anonymous().machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: randBytes(16),

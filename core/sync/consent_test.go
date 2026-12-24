@@ -2,6 +2,7 @@ package sync_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -200,6 +201,21 @@ func TestAcceptRecorded(t *testing.T) {
 	if p, _ := y.e.Pin(acct(m)); p != seen {
 		t.Fatalf("pin %+v, want %+v", p, seen)
 	}
+
+	// A verified contact stays verified, whatever the record names.
+	sn, err := y.e.SafetyNumber(acct(m))
+	ok(t, err)
+	ok(t, y.e.VerifyContact(w.ctx, acct(m), sn))
+	verified, _ := y.e.Pin(acct(m))
+	ok(t, y.e.AcceptRecorded(w.ctx, []logs.AccountRef{ref, other}))
+	if p, _ := y.e.Pin(acct(m)); p.State != sync.PinVerified || !reflect.DeepEqual(p, verified) {
+		t.Fatalf("pin %+v, want %+v", p, verified)
+	}
+
+	z := w.create("z")
+	e, err := z.open(func(c *sync.Config) { c.Store = failingStore{Store: c.Store, save: errBoom} })
+	ok(t, err)
+	want(t, e.AcceptRecorded(w.ctx, []logs.AccountRef{ref}), errBoom)
 }
 
 // TestAcceptRecordedSeen: an account merely met while validating signatures becomes a contact with its record, unless
@@ -261,6 +277,29 @@ func TestForeignVaultOtherDevice(t *testing.T) {
 	ok(t, err)
 	if len(e.VaultState(v).Triples()) != 1 {
 		t.Fatal("the handed over vault is not used")
+	}
+
+	// Without the giver's pins the vault is left out. If the server refuses its log at first, its position stays as a mark:
+	// the sync skips it once the log is served, and goes on with the others.
+	h, err := sync.DecodeHandover(x.e.Handover())
+	ok(t, err)
+	h.Peers = []sync.Pin{}
+	for _, role := range []string{"read", ""} {
+		e, err = x.open(func(c *sync.Config) { c.Store = sync.NewMemStore() })
+		ok(t, err)
+		_, err = e.LoadKeyring(w.ctx, x.d)
+		ok(t, err)
+		w.srv.SetRole(v, acct(x), role)
+		_, err = e.MergeHandover(w.ctx, h.Encode())
+		ok(t, err)
+		w.srv.SetRole(v, acct(x), "read")
+		_, err = e.Sync(w.ctx)
+		ok(t, err)
+		st := e.State()
+		used := slices.ContainsFunc(st.Heads, func(h sync.HeadState) bool { return h.Vault == v })
+		if _, marked := lookupHWM(st.Logs.Vaults, v); used || marked != (role == "") {
+			t.Fatalf("role %q: used %v, marked %v", role, used, marked)
+		}
 	}
 }
 

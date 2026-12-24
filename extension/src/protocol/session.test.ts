@@ -225,6 +225,7 @@ describe('session', () => {
       send: () => undefined,
       receive: () => (n++ === 0 ? Promise.resolve({ t: 'hello-ok', nonce: random(32) }) : Promise.reject(new AppError('closed'))),
       close: () => undefined,
+      closed: false,
     };
     const s = await Session.open(subtle, random, ch, pairing, caller);
     const a = s.call({ op: 'status' });

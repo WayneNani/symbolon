@@ -19,12 +19,12 @@ func PeerCred(fd int) (uid, pid int, program string, err error) {
 		return 0, 0, "", err
 	}
 	pid, _ = unix.GetsockoptInt(fd, unix.SOL_LOCAL, unix.LOCAL_PEERPID)
-	return int(x.Uid), pid, executable(pid), nil
+	return int(x.Uid), pid, Executable(pid), nil
 }
 
-// executable returns the path with which pid was started, "" if unknown. kern.procargs2 starts with the number of
+// Executable returns the path with which pid was started, "" if unknown (display only). kern.procargs2 starts with the number of
 // arguments (4 bytes) and this path.
-func executable(pid int) string {
+func Executable(pid int) string {
 	b, err := unix.SysctlRaw("kern.procargs2", pid)
 	if err != nil || len(b) < 4 {
 		return ""

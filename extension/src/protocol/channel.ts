@@ -6,6 +6,8 @@ export interface Channel {
   /** The next message of the app; rejects when the port closed or the message is outside the schema. */
   receive(): Promise<FromApp>;
   close(): void;
+  /** The port closed, or a message was outside the schema. */
+  readonly closed: boolean;
 }
 
 /** The app answered with an outer error (locked, unpaired, busy, rate, denied, invalid, no-app). */

@@ -11,6 +11,9 @@ import (
 // PeerCred is not available.
 func PeerCred(int) (uid, pid int, program string, err error) { return 0, 0, "", ErrUnsupported }
 
+// Executable is unknown.
+func Executable(int) string { return "" }
+
 // Harden is not available.
 func Harden() error { return ErrUnsupported }
 

@@ -1,7 +1,7 @@
 // Command symbolon-nm is the native-messaging host of the Symbolon browser extension (spec/14 §2): the browser
 // starts it for the extension and it relays between the extension (stdin, stdout) and the running desktop app
-// (its socket in $XDG_RUNTIME_DIR/symbolon/browser.sock). It holds no key; the messages are encrypted end to end
-// between extension and app. Installed by scripts/install-native-host.sh (docs/extension.md).
+// (its socket, agentsock.BrowserPath). It holds no key; the messages are encrypted end to end between extension and
+// app. Installed by scripts/install-native-host.sh (docs/extension.md).
 package main
 
 import (
@@ -9,9 +9,9 @@ import (
 	"io"
 	"os"
 	"runtime"
-	"strconv"
 
 	"github.com/WayneNani/symbolon/internal/agentsock"
+	"github.com/WayneNani/symbolon/internal/agentsock/sysdep"
 	"github.com/WayneNani/symbolon/internal/nmhost"
 	"github.com/WayneNani/symbolon/internal/version"
 )
@@ -24,7 +24,8 @@ func main() {
 	}
 	_ = agentsock.Harden() // not dumpable (09 SA-21): the host relays ciphertext only, but costs nothing
 	path, err := agentsock.BrowserPath(os.Getenv, runtime.GOOS)
-	h := nmhost.Host{Args: os.Args[1:], Browser: browserProgram(), In: os.Stdin, Out: os.Stdout,
+	// The parent process is the browser; the app's pairing dialog shows its program.
+	h := nmhost.Host{Args: os.Args[1:], Browser: sysdep.Executable(os.Getppid()), In: os.Stdin, Out: os.Stdout,
 		Order: binary.NativeEndian,
 		Dial: func() (io.ReadWriteCloser, error) {
 			if err != nil {
@@ -33,11 +34,4 @@ func main() {
 			return agentsock.Dial(path)
 		}}
 	os.Exit(h.Run())
-}
-
-// browserProgram is the executable of the parent process (the browser), for display in the app's pairing dialog
-// only; "" where it cannot be read.
-func browserProgram() string {
-	exe, _ := os.Readlink("/proc/" + strconv.Itoa(os.Getppid()) + "/exe")
-	return exe
 }

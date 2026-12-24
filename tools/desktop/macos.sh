@@ -13,6 +13,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$work/i.iconset"
 export CGO_ENABLED=1 CGO_CFLAGS="-O2 -mmacosx-version-min=13.0" CGO_LDFLAGS="-mmacosx-version-min=13.0"
 (cd desktop && go generate ./internal/enclave && go build -trimpath -buildvcs=false -ldflags "-s -w" \
   -tags desktop,production -o "$app/Contents/MacOS/symbolon-desktop" .)
+# The native-messaging host of the browser extension (docs/extension.md).
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags "-s -w" -o "$app/Contents/MacOS/symbolon-nm" ./cmd/symbolon-nm
 
 for s in 16 32 128 256 512; do
   for x in 1 2; do
@@ -40,5 +42,6 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 # The hardened runtime keeps debuggers of the same user out of the app's memory (spec/09 SA-21).
+codesign --force --options runtime --sign - "$app/Contents/MacOS/symbolon-nm"
 codesign --force --options runtime --sign - "$app"
 echo "built $app"

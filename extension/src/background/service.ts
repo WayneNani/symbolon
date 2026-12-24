@@ -27,6 +27,8 @@ export interface PopupState {
   form: FormInfo | null;
   candidates: Candidate[];
   pending: PendingSave | null;
+  /** code_e of the running pairing: Firefox closes the popup when the user changes to the app; the next one goes on. */
+  pairCode: string | null;
 }
 
 /** Messages of the popup to the background. */
@@ -144,8 +146,9 @@ export class Background {
   private async state(): Promise<PopupState> {
     const tab = await this.d.api.activeTab();
     const site = tab === null ? null : siteOf(tab.url);
-    const state: PopupState = { paired: false, status: 'unpaired', site, form: null, candidates: [], pending: null };
+    const state: PopupState = { paired: false, status: 'unpaired', site, form: null, candidates: [], pending: null, pairCode: null };
     if ((await this.d.store.load()) === null) {
+      state.pairCode = this.pairing === null || this.pairing.channel.closed ? null : this.pairing.pending.codeE;
       return state;
     }
     state.paired = true;

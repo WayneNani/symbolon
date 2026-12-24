@@ -220,7 +220,8 @@ Was anders ist als unter Linux:
 - **Sperren** auch beim Wechsel zu einem anderen Benutzer.
 - **Zwischenablage:** Der Hinweis heißt `org.nspasteboard.ConcealedType`; kopierte Werte gehen nicht über die
   allgemeine Zwischenablage an andere Geräte. Fremde Inhalte liest die App nie.
-- **Noch nicht dabei:** Browser-Erweiterung, Auto-Type (OI-262) und Updates (brauchen signierte Releases).
+- **Browser-Erweiterung:** Der Host `symbolon-nm` liegt in der App (`docs/extension.md`, Installation). Safari: OI-130.
+- **Noch nicht dabei:** Auto-Type (OI-262) und Updates (brauchen signierte Releases).
 
 ## SSH-Agent (AP 2.12)
 
@@ -261,14 +262,14 @@ nie, nur Signaturen.
 
 ## Browser-Erweiterung (AP 2.4)
 
-Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` für die Browser-Erweiterung (spec/14,
-`docs/extension.md`). Kopplungen bestätigst du im Dialog der App mit dem Code aus der Erweiterung; die Seitenleiste
-„Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie. „Freigaben“ zeigt je Kopplung, welche
-Passwörter und Einmalcodes sie bekommen hat (Zeit, Seite, Eintrag, Art; die neuesten 100, spec/14 BX-42): Steht dort
-etwas, das du nicht ausgewählt hast, entferne die Kopplung. Die App schreibt den Eintrag vor der Herausgabe, mit
-`K_state` verschlüsselt in `browser-releases`; lässt er sich nicht schreiben, gibt sie nichts heraus. War die Datei
-beschädigt, beginnt das Protokoll neu und sagt seit wann. Jede Sperre der App beendet alle Verbindungen der
-Erweiterungen.
+Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` (macOS: `~/.symbolon/s/browser.sock`)
+für die Browser-Erweiterung (spec/14, `docs/extension.md`). Kopplungen bestätigst du im Dialog der App mit dem Code
+aus der Erweiterung; die Seitenleiste „Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie.
+„Freigaben“ zeigt je Kopplung, welche Passwörter und Einmalcodes sie bekommen hat (Zeit, Seite, Eintrag, Art; die
+neuesten 100, spec/14 BX-42): Steht dort etwas, das du nicht ausgewählt hast, entferne die Kopplung. Die App schreibt
+den Eintrag vor der Herausgabe, mit `K_state` verschlüsselt in `browser-releases`; lässt er sich nicht schreiben, gibt
+sie nichts heraus. War die Datei beschädigt, beginnt das Protokoll neu und sagt seit wann. Jede Sperre der App beendet
+alle Verbindungen der Erweiterungen.
 
 ## Auto-Type (AP 4.3, spec/25)
 

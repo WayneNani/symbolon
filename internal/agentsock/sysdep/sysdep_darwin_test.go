@@ -42,7 +42,7 @@ func TestPeerCred(t *testing.T) {
 			t.Errorf("uid %d, pid %d, program %q, %v", uid, pid, program, err)
 		}
 	})
-	if p := executable(1 << 30); p != "" {
+	if p := Executable(1 << 30); p != "" {
 		t.Errorf("unknown process: %q", p)
 	}
 }

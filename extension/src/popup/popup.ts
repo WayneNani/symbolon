@@ -69,6 +69,7 @@ export class Popup {
   async load(): Promise<void> {
     const a = await this.send({ kind: 'state' });
     this.state = a.ok ? (a.state ?? null) : null;
+    this.pairCode = this.state?.pairCode ?? null;
     if (!a.ok) {
       this.message = { key: errorKey(a.error), tone: 'bad' };
     }

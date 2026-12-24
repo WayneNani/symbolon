@@ -73,11 +73,7 @@ func run() int {
 		AutoType: newAutoTyper(rt), AgentSocket: agentSocket(), ImportWorker: importWorker(),
 		Ready: guardReady}
 	app := vaultapp.New(cfg)
-	// Not on macOS yet: the browser extension and the updates, which need signed releases (docs/desktop.md).
-	onLinux := platform == "linux"
-	if onLinux {
-		serveBrowser(app, rt)
-	}
+	serveBrowser(app, rt)
 	err = wails.Run(&options.App{
 		Title:     "Symbolon",
 		Width:     1100,
@@ -100,7 +96,7 @@ func run() int {
 			rt.start(ctx)
 			installGuard()
 			watchLock(ctx, app)
-			if onLinux {
+			if platform == "linux" { // the updates on macOS need signed releases (docs/desktop.md)
 				go checkUpdates(ctx, dir)
 			}
 		},
@@ -145,8 +141,8 @@ func agentSocket() string {
 	return p
 }
 
-// serveBrowser opens the socket of the browser extension (spec/14 BX-4): $XDG_RUNTIME_DIR/symbolon/browser.sock.
-// Without XDG_RUNTIME_DIR, or with the socket held by another app, the extension cannot reach this app.
+// serveBrowser opens the socket of the browser extension (spec/14 BX-4, agentsock.BrowserPath). Without
+// XDG_RUNTIME_DIR on Linux, or with the socket held by another app, the extension cannot reach this app.
 func serveBrowser(app *vaultapp.App, rt *runtimeShell) {
 	p, err := agentsock.BrowserPath(os.Getenv, goruntime.GOOS)
 	if err == nil {

@@ -186,7 +186,7 @@ describe('Background', () => {
     const api = { ...w.api };
     for (const page of [{ inject: refuse }, { toTab: refuse }, { toTab: () => Promise.resolve(undefined) }]) {
       Object.assign(w.api, api, page);
-      expect(await w.state()).toEqual({ paired: true, status: 'ok', site: null, form: null, candidates: [], pending: null });
+      expect(await w.state()).toEqual({ paired: true, status: 'ok', site: null, form: null, candidates: [], pending: null, pairCode: null });
       expect(w.app.requests.at(-1)).toEqual({ op: 'status' });
     }
     expect(w.app.requests.some((r) => r['op'] === 'candidates')).toBe(false);
@@ -258,11 +258,12 @@ describe('Background', () => {
 
   it('keeps a pairing open after a wrong code and ends it with its channel otherwise', async () => {
     w.mode = 'pair';
-    await w.bg.popup({ kind: 'pair-start' });
+    const start = await w.bg.popup({ kind: 'pair-start' });
     await w.appPairing;
     const first = w.pipes.at(-1)!;
     expect(err(await w.bg.popup({ kind: 'pair-finish', code: 'x' }))).toBe('pairing-code');
     expect(first.closed).toBe(false);
+    expect(start).toEqual({ ok: true, code: (await w.state()).pairCode }); // for a popup opened again
     expect(await w.bg.popup({ kind: 'pair-finish', code: w.app.codeA })).toEqual({ ok: true });
     expect(first.closed).toBe(true);
     // A pairing whose result cannot be stored is over: a second try finds none.
@@ -273,6 +274,11 @@ describe('Background', () => {
     expect(err(await w.bg.popup({ kind: 'pair-finish', code: w.app.codeA }))).toBe('full');
     expect(w.pipes.at(-1)!.closed).toBe(true);
     expect(err(await w.bg.popup({ kind: 'pair-finish', code: w.app.codeA }))).toBe('no-pairing');
+    expect((await w.state()).pairCode).toBeNull();
+    // The app denied it or went away: the popup offers a new start.
+    await w.bg.popup({ kind: 'pair-start' });
+    w.pipes.at(-1)!.ext.close();
+    expect((await w.state()).pairCode).toBeNull();
   });
 
   it('ends a pairing whose confirmation does not verify, at once', async () => {

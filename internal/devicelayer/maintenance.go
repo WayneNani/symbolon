@@ -277,7 +277,7 @@ func Classify(err error) error {
 // AccountLog returns the account log to restore a device from: with own and a copy in the state, the copy of the
 // device's own branch (07 CS-13, validated by ClientState.AccountCopy), reported by onCopy; otherwise the served log,
 // which must hold the persisted high-water mark (CheckMark: sync.ErrRollback or sync.ErrFork otherwise). A state
-// without a copy (written by an older version, or a log beyond sync.MaxAccountCopy) falls back to the served log.
+// without a copy (sync.MaxAccountCopy) falls back to the served log.
 func AccountLog(ctx context.Context, t sync.Transport, acct logs.ID, st *sync.ClientState, own bool) (
 	l *logs.AccountLog, onCopy bool, err error) {
 	if own {

@@ -52,7 +52,7 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 
 // openOwn opens the device for 'symbolon fork' (03 FR-5, OI-40): on the copy of its own branch that the client
 // state keeps (07 CS-13), so that a served branch can be compared with it after a restart. It neither uploads nor
-// refreshes; the caller syncs the account log. A state without a copy (written by an older version) falls back to
+// refreshes; the caller syncs the account log. A state without a copy (sync.MaxAccountCopy) falls back to
 // the served log, on which a fork stops as in openDevice.
 func openOwn(ctx context.Context, e *env) (*device, error) {
 	return openSession(ctx, e, onOwn)
@@ -205,8 +205,8 @@ func accountLogOf(ctx context.Context, conn Conn, acct logs.ID, st *sync.ClientS
 		return l, onCopy, err
 	}
 	if own {
-		return nil, false, fmt.Errorf("%w; this device keeps no copy of its own branch yet (its state was written by "+
-			"an older version), so it cannot compare the branches: resolve the fork with a recovery code on a device "+
+		return nil, false, fmt.Errorf("%w; this device keeps no copy of its own branch (the account log or the "+
+			"client state is too large for it), so it cannot compare the branches: resolve the fork with a recovery code on a device "+
 			"whose branch the server serves", err)
 	}
 	return nil, false, fmt.Errorf("%w; writes are stopped (FR-4): 'symbolon fork' compares both branches", err)

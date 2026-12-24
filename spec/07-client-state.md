@@ -65,12 +65,10 @@ ClientState = {
   counter:     uint                                                 # write counter of this state file
 }
 Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
-             "vault-mirror" | "vault-member" | "org-member", target: id, role: text, ?payload: bytes }
+             "vault-mirror" | "org-member", target: id, role: text, ?payload: bytes }
       # envelope kinds: payload = the SC envelope the entry references by hash, role = ""; mirror kinds: no payload,
       # role = the server-side role ("" removes). "vault-mirror" (05 RV-9): entry = the log's last position when
-      # it was added, role = "", target = 0 for the whole mirror; the role comes from the log. "vault-member" is what
-      # older clients wrote; it is read and treated the same. A client from before "vault-mirror" refuses the state while
-      # one is pending (ErrState)
+      # it was added, role = "", target = 0 for the whole mirror; the role comes from the log
 Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
 Tlog = { generation: uint,                              # of the tree, >= 1, never decreasing (20 CL-1)
@@ -90,8 +88,6 @@ Tlog = { generation: uint,                              # of the tree, >= 1, nev
                                                        #   the new tree reached them (20 CL-1)
          ?signed: note }                               # newest log-signed checkpoint that fits the view (20 CL-5)
 ```
-
-A `tlog` without `generation` is from before the C2SP checkpoints (20 §5.1).
 
 Org pins (PN-4) are `verified` for orgs the holder created and `tofu` for orgs joined with an invitation (the
 `OrgRef` came out of band, 05 §8 SH-3). For durability the account records every org it creates or joins with its

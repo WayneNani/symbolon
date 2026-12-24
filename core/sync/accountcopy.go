@@ -8,7 +8,7 @@ import (
 
 // MaxAccountCopy bounds the copy of the own account log in the client state (07 CS-13): the encoded entries
 // together. An acknowledged log beyond it is not copied, so that the state stays below MaxStateFile; a fork is then
-// a hard stop without the local comparison (FR-4), as for a state written before the copy existed.
+// a hard stop without the local comparison (FR-4).
 const MaxAccountCopy = 8 << 20
 
 // copyLimit is MaxAccountCopy; tests lower it to reach the bound without megabytes of entries.
@@ -42,7 +42,7 @@ func copySize(entries [][]byte) bool {
 
 // AccountCopy returns the own account log as this holder acknowledged it (07 CS-13), replayed from genesis (LV,
 // AL): this is the holder's own branch, against which a served branch is compared after a restart (03 FR-5). It is
-// nil for a state without a copy (written before the copy existed, or a log beyond MaxAccountCopy). The copy must
+// nil for a state without a copy (a log beyond MaxAccountCopy, or a state that was too large with it, CS-22). The copy must
 // replay for the state's account and end exactly at the high-water mark; anything else is ErrState.
 func (s *ClientState) AccountCopy() (*logs.AccountLog, error) {
 	if len(s.AccountLog) == 0 {

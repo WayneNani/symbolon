@@ -319,8 +319,8 @@ mit den Geräten oder Recovery-Codes, die sie signiert haben. Die CLI wechselt n
 nach (ohne Terminal: kein Wechsel) und wechselt nur, wenn der Zweig des Servers den Fork nach FR-5 auflöst: ein
 `resolve-fork`, der genau den eigenen Eintrag aufgibt, signiert von einem Recovery-Code, der auf dem eigenen Zweig
 aktiv ist, und der jede Entfernung des eigenen Zweigs übernimmt. Autoritäten, die der verlassene Zweig entfernt hat,
-bleiben auf diesem Gerät gesperrt (vor dem Wechsel gespeichert). Ohne Kopie (Zustand einer älteren Version, bis zum
-ersten Lauf dieser Version) lässt sich ein Fork auf diesem Gerät nicht vergleichen. Hat der verlassene Zweig rotiert,
+bleiben auf diesem Gerät gesperrt (vor dem Wechsel gespeichert). Ohne Kopie (sie passte nicht
+in den Zustand) lässt sich ein Fork auf diesem Gerät nicht vergleichen. Hat der verlassene Zweig rotiert,
 hatte dieses Gerät dabei Tresor- und Org-Logs neu verankert; diese eigenen Einträge des verlassenen Zweigs verwirft
 der erste Abgleich nach dem Wechsel und meldet sie (`Dropped 1 entry of an abandoned account branch …`, 03 FR-9,
 OI-65). Steht auf dem verlassenen Zweig darüber ein Eintrag eines anderen Kontos oder ein eigener Entzug, bleibt der

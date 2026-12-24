@@ -105,8 +105,7 @@ func (a *App) dropOnboarding(ctx context.Context) {
 }
 
 // joinTarget checks the server, handle, device name and RP ID of a new account or a recovery: this installation
-// holds no device, no pairing runs, and the server reports the same RP ID (RI-8; not compared with a server too old
-// to report it). An earlier onboarding is dropped.
+// holds no device, no pairing runs, and the server reports the same RP ID (RI-8). An earlier onboarding is dropped.
 func (a *App) joinTarget(ctx context.Context, server, handle, name, rp string) (*onboarding, error) {
 	a.dropOnboarding(ctx)
 	if a.pairing != nil {

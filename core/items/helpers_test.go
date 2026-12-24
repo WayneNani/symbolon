@@ -27,6 +27,15 @@ type fakeAuth struct {
 	positions map[LogRef]uint64
 	grants    map[ID]grant
 	failEpoch bool // VaultEpoch fails although Writer succeeds (inconsistent authority)
+	barriers  []Barrier
+	noLog     bool // Barriers fails: no validated log
+}
+
+func (a *fakeAuth) Barriers(ID) ([]Barrier, error) {
+	if a.noLog {
+		return nil, errFakeLog
+	}
+	return a.barriers, nil
 }
 
 func (a *fakeAuth) VaultEpoch(_ ID, p LogRef) (uint64, error) {

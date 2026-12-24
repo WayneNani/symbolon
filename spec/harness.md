@@ -103,9 +103,14 @@ package documentation.
   vault or an account, create a vault, accept an owner, add and remove a device) run with and without a sync before
   them. At any call of an operation the connection can fail before or after the server acted, the device can go
   offline, the process can end (the next start works from the files), or another device can run a whole operation in
-  between (a lost race). Three groups: `vaults` and `devices` with an honest server, `lies` with a server that shows
+  between (a lost race). Four groups: `vaults` and `devices` with an honest server, `lies` with a server that shows
   single devices old states, old logs or heads, another branch or edited answers, or acknowledges their writes and drops
   them, also several of these at once, and is honest again at the end; a device on another branch sees only that branch.
+  The fourth group, `barriers`, is about entries that name a head (03 §5.1): the server of the world is honest, admins also
+  give up their own rights and release what waits (03 AN-4), and copies of single devices are shown made-up chains: a prefix
+  of the honest one and then heads that a current or replaced identity of another account signed for positions at which that
+  account could write, first with a prefix of the vault log, then with all of it, then after a restart, also to a device
+  without a history of the vault.
   The reference is the honest server's content, decoded without `core/sync`. Properties:
   - P1 (no silent loss): a write reported as done is named by a head of the server that has its content, and a removal
     reported as done stands in the vault log with its rotation, also while the server lies (SY-9); at the end every item
@@ -114,17 +119,26 @@ package documentation.
     access holds the server's logs, heads and items.
   - P3 (removal): no head by an account without `write` at its position, no revision under another epoch than its
     position's; a removed account holds no key of a later epoch and gets no envelope; a head that it signs afterwards,
-    served by a colluding server, is refused by a device that knows of the removal. Exempt, by the constant
-    `simOI308`: heads for older positions while no closing head stands or the server withholds it (OI-308).
+    served by a colluding server, is refused by a device that knows of the removal, also for an older position and with
+    later heads withheld (HD-11); every entry of 03 VL-11 names the head that was the last one when it was stored.
   - P4 (never back): stored marks do not decrease, a rejected sync leaves the stored state as it was, a successful one
     stores what the server held.
   - P5 (no false alarm): with an honest server no operation reports a rollback, a fork, a missing or a malformed
     object, and every other error is one that the state of the server explains.
   - P6 (genuine): every accepted position belongs to a history that honest clients wrote, also while the server lies.
+  - Z1 to Z4 (04 HD-11; `barriers`): a made-up chain is accepted only if it is lawful in the wording of HD-3, HD-4 and HD-11
+    a, b and c for the entries the device knows, checked without `core/items`; a refused one leaves the head as it was; a
+    device that stopped at an entry keeps the log's mark up to there and never goes on with that chain; a release is
+    refused if a head was added after the admin's look. That honest devices never split (Z5) is P2 and P5 in every
+    group with an honest server.
 
   Exempt with a reason in the test: a shared vault in which a write crossed a rotation of the same account waits for a
   decision, and so does a personal vault if the device that signed the crossing head was removed (03 AN-2); a member
   whose envelope was still to be sent by a device that was removed or whose account is no admin any more needs a new
-  grant (05 SH-9). The run in `go test` has a fixed seed and is short, with `-race` one run per group;
+  grant (05 SH-9), and until then the devices that wait for an anchor of that member wait too. So is the server role of
+  an account that no entry names, after a grant that broke off (OI-342), and one that a device set by an older log which
+  the server showed it (05 RV-9); an account that has no role at the server for that reason does not get the vault. At
+  the end of a run an admin releases what waits, or, where it has nothing to release (OI-340), admits the author again
+  and removes it. The run in `go test` has a fixed seed and is short, with `-race` one run per group;
   `scripts/simulation.sh` and the nightly job run it long with a random seed (docs/ci.md).
 - The harness runs in `go test -race` with no network and no sleeps; time is injected.

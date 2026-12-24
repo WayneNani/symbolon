@@ -54,13 +54,17 @@ func TestReleaseSelfDemoted(t *testing.T) {
 	// bob, a member, cannot release himself: refused before anything is sent.
 	rb, err := bob.e.Releasable(w.ctx, org)
 	ok(t, err)
-	_, err = bob.e.ReleaseOrg(w.ctx, bob.d, org, rb.Head)
+	_, err = bob.e.ReleaseOrg(w.ctx, bob.d, org, rb)
 	want(t, err, logs.ErrUnauthorised)
 
 	// Only on the position shown.
-	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, logs.LogRef{Seq: r.Head.Seq})
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, sync.Release{Head: logs.LogRef{Seq: r.Head.Seq}, Objects: r.Objects})
 	want(t, err, sync.ErrConflict)
-	ids, err := a.e.ReleaseOrg(w.ctx, a.d, org, r.Head)
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, sync.Release{Head: r.Head}) // the server withheld bob's rotation then
+	want(t, err, sync.ErrConflict)
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, sync.Release{})
+	want(t, err, sync.ErrConflict)
+	ids, err := a.e.ReleaseOrg(w.ctx, a.d, org, r)
 	ok(t, err)
 	if !slices.Equal(ids, []logs.ID{acct(bob)}) {
 		t.Fatalf("released %v", ids)
@@ -78,7 +82,7 @@ func TestReleaseSelfDemoted(t *testing.T) {
 	if len(r.Objects) != 0 {
 		t.Fatalf("releasable %+v", r.Objects)
 	}
-	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r.Head)
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r)
 	want(t, err, sync.ErrInvalid)
 }
 
@@ -91,7 +95,7 @@ func TestReleaseFailures(t *testing.T) {
 	ok(t, err)
 	noID, err := account.Restore(a.d.Log(), a.d.Saved(), opts("alice"))
 	ok(t, err)
-	_, err = a.e.ReleaseOrg(w.ctx, noID, org, r.Head)
+	_, err = a.e.ReleaseOrg(w.ctx, noID, org, r)
 	want(t, err, sync.ErrNoKey)
 	stranger := w.create("carol")
 	_, err = stranger.e.Releasable(w.ctx, org)
@@ -100,7 +104,7 @@ func TestReleaseFailures(t *testing.T) {
 	a.withFaults(failOn("GetLog", org))
 	_, err = a.e.Releasable(w.ctx, org)
 	want(t, err, errBoom)
-	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r.Head)
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r)
 	want(t, err, errBoom)
 	a.reopen()
 	// Another genesis than the pin.
@@ -119,10 +123,10 @@ func TestReleaseFailures(t *testing.T) {
 	a.reopen()
 	// The upload fails: nothing is released, a later run releases.
 	a.withFaults(failOn("AppendLog", org))
-	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r.Head)
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r)
 	want(t, err, errBoom)
 	a.reopen()
-	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r.Head)
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r)
 	ok(t, err)
 }
 

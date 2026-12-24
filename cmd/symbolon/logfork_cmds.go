@@ -182,10 +182,10 @@ func (x *device) printLogFork(f sync.LogFork, name string) {
 		fmt.Fprintf(out, "    %d %-14s signed by %s\n", en.Seq, en.Type, x.entrySigners(en))
 	}
 	for _, id := range f.Reduced {
-		fmt.Fprintf(out, "  this device's branch reduced the rights of %s\n", x.accountName(id))
+		fmt.Fprintf(out, "  this device's branch reduced the rights of %s\n", x.personName(id))
 	}
 	for _, id := range f.Ended {
-		fmt.Fprintf(out, "  this device's branch ended the break-glass setup of %s\n", x.accountName(id))
+		fmt.Fprintf(out, "  this device's branch ended the break-glass setup of %s\n", x.personName(id))
 	}
 	if f.Threshold > 0 {
 		fmt.Fprintf(out, "  this device's branch raised the quorum threshold to %d\n", f.Threshold)
@@ -201,7 +201,54 @@ func (x *device) printLogFork(f sync.LogFork, name string) {
 		fmt.Fprintf(out, "  this device's branch removed from group %s: %s\n", shortID(g.Group), x.groupLoss(g))
 	}
 	for _, id := range f.OnlyOwn {
-		fmt.Fprintf(out, "  only this device's branch gave rights to %s\n", x.accountName(id))
+		fmt.Fprintf(out, "  only this device's branch gave rights to %s\n", x.personName(id))
+	}
+	x.printForkHeads(f)
+}
+
+// printForkHeads shows what the choice of the server's branch makes valid although this device's branch, or a rotation of
+// the own account, had ruled it out (04 HD-11, 03 AN-2).
+func (x *device) printForkHeads(f sync.LogFork) {
+	out := x.e.stdout
+	heads := func(hs []sync.ForkHead) {
+		for _, h := range hs {
+			fmt.Fprintf(out, "    change %d (%s) by %s\n", h.Seq, h.Hash.String()[:8], x.personName(h.Account))
+		}
+	}
+	if len(f.Readmitted) > 0 {
+		fmt.Fprintln(out, "  item changes that a removal on this device's branch ruled out and that become valid again:")
+		heads(f.Readmitted)
+	}
+	if len(f.Stale) > 0 {
+		fmt.Fprintln(out, "  SECURITY: entries of the server's branch signed with a replaced identity of your own account. A "+
+			"device that you removed may have forged them; choosing the server's branch makes them valid:")
+		for _, r := range f.Stale {
+			fmt.Fprintf(out, "    entry %d (%s)\n", r.Seq, r.Hash.String()[:8])
+		}
+	}
+	if len(f.StaleHeads) > 0 {
+		fmt.Fprintln(out, "  SECURITY: item changes signed with a replaced identity of your own account. A device that you "+
+			"removed may have forged them. They are not used, and the vault waits until another admin removes your account:")
+		heads(f.StaleHeads)
+	}
+	if f.HeadsErr != nil {
+		fmt.Fprintf(out, "  SECURITY: the item changes that the server serves do not pass the check (%v). Changes may be "+
+			"missing from the lists above.\n", f.HeadsErr)
+	}
+}
+
+// forkAsked returns the question of a fork command: it shows the whole fork and asks. The core asks again when the
+// server's branch or its item changes grew since; the user is told so.
+func (x *device) forkAsked(name, question string, more func(f sync.LogFork)) func(sync.LogFork) bool {
+	again := false
+	return func(f sync.LogFork) bool {
+		if again {
+			fmt.Fprintln(x.e.stdout, "\nSomething was added while you decided, so your answer does not count. Look at it again:")
+		}
+		again = true
+		x.printLogFork(f, name)
+		more(f)
+		return yes(x.e, question)
 	}
 }
 
@@ -209,10 +256,10 @@ func (x *device) printLogFork(f sync.LogFork, name string) {
 func (x *device) groupLoss(g logs.GroupReduction) string {
 	var parts []string
 	for _, id := range g.Members {
-		parts = append(parts, x.accountName(id)+" (member)")
+		parts = append(parts, x.personName(id)+" (member)")
 	}
 	for _, id := range g.Managers {
-		parts = append(parts, x.accountName(id)+" (manager)")
+		parts = append(parts, x.personName(id)+" (manager)")
 	}
 	return strings.Join(parts, ", ")
 }
@@ -225,15 +272,15 @@ func (x *device) printCarry(c logs.CarryOver) {
 		if role == "" {
 			role = "no role"
 		}
-		fmt.Fprintf(out, "  carried over to the server's branch: %s gets %s\n", x.accountName(r.Account), role)
+		fmt.Fprintf(out, "  carried over to the server's branch: %s gets %s\n", x.personName(r.Account), role)
 	}
 	for _, id := range c.Ended {
 		fmt.Fprintf(out, "  carried over to the server's branch: the break-glass setup of %s ends\n",
-			x.accountName(id))
+			x.personName(id))
 	}
 	for _, g := range c.Groups {
 		fmt.Fprintf(out, "  carried over to the server's branch: group %s keeps the members %s and the managers %s\n",
-			shortID(g.Group), x.accountNames(g.Members), x.accountNames(g.Managers))
+			shortID(g.Group), x.personNames(g.Members), x.personNames(g.Managers))
 	}
 	if c.Threshold > 0 {
 		fmt.Fprintf(out, "  carried over to the server's branch: quorum threshold %d\n", c.Threshold)
@@ -244,23 +291,11 @@ func (x *device) printCarry(c logs.CarryOver) {
 	}
 }
 
-// accountNames names accounts, or says that there are none.
-func (x *device) accountNames(ids []logs.ID) string {
-	if len(ids) == 0 {
-		return "(none)"
-	}
-	names := make([]string, 0, len(ids))
-	for _, id := range ids {
-		names = append(names, x.accountName(id))
-	}
-	return strings.Join(names, ", ")
-}
-
 // entrySigners names the accounts that signed a log entry.
 func (x *device) entrySigners(en *logs.Entry) string {
 	names := make([]string, 0, len(en.Signers))
 	for _, s := range en.Signers {
-		names = append(names, x.accountName(s.Account))
+		names = append(names, x.personName(s.Account))
 	}
 	return strings.Join(names, ", ")
 }
@@ -268,11 +303,13 @@ func (x *device) entrySigners(en *logs.Entry) string {
 // logForkAccept moves the log to the server's branch after the user compared both entries (FR-8), then loads the
 // keys and syncs it again.
 func (x *device) logForkAccept(ctx context.Context, id logs.LogID, name string) error {
-	err := x.eng.AcceptLogResolution(ctx, id, func(f sync.LogFork) bool {
-		x.printLogFork(f, name)
-		return yes(x.e, "Switch this log to the server's branch? Entries of this device's branch after the fork are "+
-			"dropped; the switch is checked against this device's branch (03 FR-8). [y/N] ")
-	})
+	err := x.eng.AcceptLogResolution(ctx, id, x.forkAsked(name, "Switch this log to the server's branch? Entries of "+
+		"this device's branch after the fork are dropped; the switch is checked against this device's branch (03 FR-8). "+
+		"[y/N] ", func(sync.LogFork) {}))
+	if errors.Is(err, sync.ErrConflict) {
+		return fmt.Errorf("%w; the server's log went on while you decided. Nothing was changed: run the command again and "+
+			"look at the fork once more", err)
+	}
 	if errors.Is(err, sync.ErrInvalid) {
 		return cliError("no fork: the server's log does not diverge from this device's copy")
 	}
@@ -314,13 +351,16 @@ func (x *device) logForkResolve(ctx context.Context, id logs.LogID, name string)
 		return err
 	}
 	var policy bool
-	q, err := x.eng.ResolveLogFork(ctx, x.d, id, func(f sync.LogFork) bool {
-		x.printLogFork(f, name)
+	x.ask()
+	q, err := x.eng.ResolveLogFork(ctx, x.d, id, x.forkAsked(name, "Keep the server's branch and abandon this device's "+
+		"branch from the fork on? The resolution is signed by this account and checked against this device's branch (03 "+
+		"FR-7, FR-8). [y/N] ", func(f sync.LogFork) {
 		x.printCarry(f.Carry)
 		policy = f.Carry.Policy != nil
-		return yes(x.e, "Keep the server's branch and abandon this device's branch from the fork on? The "+
-			"resolution is signed by this account and checked against this device's branch (03 FR-7, FR-8). [y/N] ")
-	})
+	}))
+	if errors.Is(err, sync.ErrBrokenHeads) { // it may match the errors below as well
+		return err
+	}
 	if errors.Is(err, sync.ErrInvalid) {
 		return cliError("no fork: the server's log does not diverge from this device's copy")
 	}

@@ -262,7 +262,7 @@ func (s *session) setItemAutoType(itemID, seq string) error {
 
 // autoTypeSteps resolves an item's sequence with its values into the steps of a run (TY-5…TY-7, TY-12).
 func (s *session) autoTypeSteps(itemID string) ([]autotype.Step, error) {
-	e, err := s.item(itemID)
+	e, err := s.releasableItem(itemID)
 	if err != nil {
 		return nil, err
 	}

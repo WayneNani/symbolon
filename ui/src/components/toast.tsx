@@ -3,6 +3,8 @@ import { errorCode } from '../backend/types';
 import { useI18n } from '../i18n';
 
 const TOAST_MS = 4000;
+/** A longer message stays as long as it takes to read it. */
+const READ_MS_PER_CHAR = 70;
 
 const ToastContext = createContext<(message: string) => void>(() => undefined);
 
@@ -20,7 +22,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
     const timer = setTimeout(() => {
       setToast(null);
-    }, TOAST_MS);
+    }, Math.max(TOAST_MS, toast.message.length * READ_MS_PER_CHAR));
     return () => {
       clearTimeout(timer);
     };

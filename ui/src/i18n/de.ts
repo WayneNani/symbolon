@@ -137,6 +137,22 @@ export const de = {
     'Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb.',
   'error.not-stored':
     'NICHT gespeichert: Der Server hat die Änderung bestätigt, liefert sie aber nicht aus. Sie gilt nicht; wem du gerade den Zugriff entziehen wolltest, der hat ihn noch. Prüfe den Stand und versuche es noch einmal. Passiert es wieder, vertraue diesem Server nicht.',
+  'error.server-update':
+    'Der Server ist zu alt: Er kann Entzug, neue Schlüssel und Freigaben nicht sicher speichern. Der Vorgang wurde nicht ausgeführt. Bitte den Betreiber, den Server zu aktualisieren, und versuche es danach erneut.',
+  'error.contested':
+    'Ein anderes Gerät ändert gerade ständig etwas, deshalb wurde der Vorgang nicht fertig. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am Server nicht mehr, lesen aber noch. Bitte erneut versuchen.',
+  'error.broken-heads':
+    'Der Server liefert für diesen Tresor Änderungen, die der Prüfung nicht standhalten. Der Vorgang wurde nicht abgeschlossen. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am Server nicht mehr, lesen aber noch. Was offen ist, steht bei den Meldungen.',
+  'error.write-lost': 'Dieser Tresor nimmt keine Änderungen von dir mehr an. Es wurde nichts gespeichert.',
+  'error.key-pending':
+    'Der Tresor bekommt gerade einen neuen Schlüssel, und dieses Gerät hat ihn noch nicht. Es wurde nichts gespeichert. Bitte versuche es gleich noch einmal.',
+  'error.vault-busy':
+    'Andere Geräte ändern diesen Tresor gerade ständig. Es wurde nichts gespeichert. Bitte versuche es noch einmal.',
+  'error.no-copies': 'Die Organisation erlaubt keine Kopien aus diesem Tresor. Es wurde nichts gespeichert.',
+  'error.saved-unread':
+    'Die Änderung ist gespeichert, aber noch nicht zurückgelesen. Gib sie nicht noch einmal ein: Nach dem nächsten Abgleich ist sie zu sehen.',
+  'error.vault-stopped':
+    'Dieser Tresor ist angehalten. Du kannst seine Einträge hier lesen und kopieren; Auto-Type, SSH-Agent und Freigabelinks bekommen nichts daraus. Mehr dazu steht bei den Meldungen.',
   'error.unknown': 'Etwas ist schiefgegangen.',
 
   'nav.label': 'Tresore und Bereiche',
@@ -380,6 +396,10 @@ export const de = {
   'editor.cancel': 'Abbrechen',
   'editor.titleRequired': 'Bitte einen Titel eingeben.',
   'editor.totpRequired': 'Bitte den Einmalcode-Schlüssel eingeben.',
+  'editor.lost':
+    'Deine Eingaben stehen noch hier. Du kannst sie als neuen Eintrag in deinem persönlichen Tresor speichern; dort siehst nur du sie.',
+  'editor.lost.attachments': 'Anhänge des Eintrags werden dabei nicht kopiert.',
+  'editor.lost.save': 'Als neuen Eintrag im persönlichen Tresor speichern',
   'editor.noVault': 'Es gibt keinen Tresor, in den du schreiben darfst.',
 
   'security.title': 'Sicherheitscenter',

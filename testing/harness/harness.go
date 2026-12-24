@@ -11,6 +11,7 @@ import (
 	stdsync "sync"
 
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
@@ -86,10 +87,13 @@ type Call struct {
 // Bytes holds log entries, head records, gossip records and rendezvous messages; Blobs and Envelopes hold item
 // revisions and envelopes with their metadata. A write whose payload a mutation empties is dropped (the client sees
 // success).
+// End is the end of the head chain that a GetHeads answer states. If the records are edited and End is not, the last
+// record that is served is stated: a server that lies does so consistently.
 type Payload struct {
 	Bytes     [][]byte
 	Blobs     []sync.BlobData
 	Envelopes []sync.Envelope
+	End       logs.HeadBinding
 }
 
 // objects returns pointers to every byte string of the payload, in order.
@@ -266,8 +270,32 @@ func (c *client) CreateVault(ctx context.Context, v logs.ID) error {
 func (c *client) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	call, t := c.begin(OpGetHeads, logs.KindVault, v)
 	page, err := t.GetHeads(ctx, v, from)
-	page.Records, err = c.bytesOut(call, page.Records, err)
-	return page, err
+	if err != nil {
+		return sync.HeadPage{}, err
+	}
+	p := &Payload{Bytes: page.Records, End: page.End}
+	c.edit(call, p)
+	if p.End == page.End {
+		p.End = EndOf(p.Bytes, page.End)
+	}
+	page.Records, page.End = p.Bytes, p.End
+	return page, nil
+}
+
+// EndOf returns the head that the last of the head records holds, or other if it does not decode.
+func EndOf(records [][]byte, other logs.HeadBinding) logs.HeadBinding {
+	if len(records) == 0 {
+		return other
+	}
+	rec, err := sync.DecodeHeadRecord(records[len(records)-1])
+	if err != nil {
+		return other
+	}
+	h, err := items.DecodeSignedHead(rec.Head)
+	if err != nil {
+		return other
+	}
+	return logs.BindHead(logs.HeadRef{Seq: h.Head.Seq, Hash: logs.Hash(h.HeadHash)})
 }
 
 func (c *client) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {
@@ -441,9 +469,9 @@ func (c *client) ListVaults(ctx context.Context) ([]sync.Membership, error) {
 	return t.ListVaults(ctx)
 }
 
-func (c *client) SetVaultMember(ctx context.Context, v, account logs.ID, role string) error {
+func (c *client) SetVaultMember(ctx context.Context, v, account logs.ID, role string, logSeq uint64) error {
 	_, t := c.begin(OpSetVaultMember, logs.KindVault, v)
-	return t.SetVaultMember(ctx, v, account, role)
+	return t.SetVaultMember(ctx, v, account, role, logSeq)
 }
 
 // putEnvelope edits a TK envelope before it is forwarded; an emptied payload drops the write.

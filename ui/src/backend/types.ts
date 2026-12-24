@@ -412,7 +412,11 @@ export interface BreachCheck {
  * (AL-11), a break-glass release (BG-5), an expired grant this device revoked (TG-6) and another key for an account in
  * a handover (07 HO-2). A vault whose key was not changed after a removal (05 RV-7) is a condition, and so are the
  * sign-ins at the server that the account log does not list (05 RV-8; "end" ends one) and emergency requests against
- * the own account ("veto" removes the emergency access) or to it as a trustee (12 EA-20, EA-22).
+ * the own account ("veto" removes the emergency access) or to it as a trustee (12 EA-20, EA-22). "contested": the
+ * devices of the accounts in `name` kept changing the vault, so that a step of this device did not finish (05 RV-9).
+ * "vault-contradiction": the changes of the vault contradict its log (04 HD-11); it is read-only on this device.
+ * "broken-chain": the changes that the server serves for the vault do not validate (04 HD-12); this device does not use
+ * it. "complete" changes the key that it still owes.
  */
 export type AlertKind =
   | 'transparency-alarm'
@@ -441,7 +445,10 @@ export type AlertKind =
   | 'emergency-unverified'
   | 'emergency-truncated-own'
   | 'emergency-truncated'
-  | 'emergency-check-failed';
+  | 'emergency-check-failed'
+  | 'contested'
+  | 'vault-contradiction'
+  | 'broken-chain';
 
 export type AlertSeverity = 'alarm' | 'warning' | 'info';
 
@@ -469,7 +476,9 @@ export interface SecurityAlert {
   /**
    * The alarm kind, the number of conflicts or of further requests, a request's reason (made safe to show), the kind of
    * a sign-in ("device", "passkey", "recovery", "emergency", "credential"), "unverified" for an emergency request that
-   * does not verify, the owner's name for a request to a trustee, or an error code.
+   * does not verify, the owner's name for a request to a trustee, or an error code. For a contradicting vault: "some"
+   * (`entries` names the items in doubt), "none", "unknown" (the server does not prove what the log names) or "short"
+   * (the server withholds newer changes). For a damaged vault: a BrokenReason.
    */
   detail: string;
   /** The entries of an account change, in log order. */
@@ -477,6 +486,14 @@ export interface SecurityAlert {
   at: string | null;
   /** The end of a released access or the earliest release of a break-glass or emergency request. */
   until: string | null;
+  /**
+   * For a contradicting vault: the last change this device accepted and the one its log names, as number and short hash,
+   * "" for none; null for other alerts.
+   */
+  own: string | null;
+  named: string | null;
+  /** The titles of the items in doubt. */
+  entries: string[];
   /** The decision that resolves it; null for a condition that ends only with its cause. */
   decision: AlertDecision | null;
 }
@@ -525,8 +542,26 @@ export interface SecurityReport {
   events: SecurityEvent[];
 }
 
-/** The UI asks before "end" (a sign-in at the server) and "veto" (an emergency request). */
-export type AlertDecision = 'accept' | 'acknowledge' | 'end' | 'veto';
+/**
+ * The UI asks before "end" (a sign-in at the server) and "veto" (an emergency request). "complete" changes the key that a
+ * damaged vault still owes; the running operation asks itself (BrokenChain).
+ */
+export type AlertDecision = 'accept' | 'acknowledge' | 'end' | 'veto' | 'complete';
+
+/** Why the changes of a vault do not validate: something that is no change, or a change that does not fit. */
+export type BrokenReason = 'malformed' | 'invalid';
+
+/**
+ * The question of a running operation (spec/04 HD-12): may the new key of a vault name the end of changes that do not
+ * validate? `change` and `hash` are that end as the server states it.
+ */
+export interface BrokenChain {
+  id: string;
+  vault: string;
+  change: number;
+  hash: string;
+  reason: BrokenReason;
+}
 
 export interface VaultBackend {
   getAppInfo(): Promise<AppInfo>;
@@ -572,6 +607,12 @@ export interface VaultBackend {
    * serve a chunk and with "integrity" when a chunk fails verification; no partial file is left behind.
    */
   saveAttachment(itemId: string, attachmentId: string): Promise<boolean>;
+  /**
+   * Saves a draft that a vault no longer takes ("write-lost") as a new item of the personal vault, only on the user's
+   * explicit choice, and returns its id. `itemId` is the item the draft changes (null for a new one): fields without a
+   * value are copied from it, attachments are not. Rejects "no-copies" when the policy of the vault's org forbids it.
+   */
+  saveToPersonal(itemId: string | null, draft: ItemDraft): Promise<string>;
   /** Writes a new revision without the attachment; earlier versions keep it until the item is purged (AT-11). */
   removeAttachment(itemId: string, attachmentId: string): Promise<void>;
 
@@ -613,6 +654,12 @@ export interface VaultBackend {
    * when the new scan finds one again.
    */
   resolveAlert(alertId: string, decision: AlertDecision): Promise<void>;
+  /** The open question about damaged changes, null without one. The operation that asks goes on when it is answered. */
+  getBrokenChain(): Promise<BrokenChain | null>;
+  /** Answers it. Rejects "not-found" when it is closed already, for example by a lock. */
+  answerBrokenChain(id: string, confirmed: boolean): Promise<void>;
+  /** Called whenever such a question opens or closes. Returns an unsubscribe function. */
+  onBrokenChain(listener: () => void): () => void;
 
   /** The SSH agent of the desktop app (ssh-types.ts). Optional: hosts without it show no SSH screens. */
   readonly ssh?: SshAgentBackend | undefined;
@@ -856,6 +903,30 @@ export type BackendErrorCode =
    * to lose access may still have it.
    */
   | 'not-stored'
+  /** The server is too old for a removal, a new vault key or a release (spec/04 HD-12). It was not done. */
+  | 'server-update'
+  /**
+   * Another member's device kept changing the vault (spec/05 RV-9). Whoever was to be removed can no longer write at the
+   * server, but is still a member.
+   */
+  | 'contested'
+  /** The item changes that the server serves for the vault do not validate (spec/04 HD-12); otherwise as contested. */
+  | 'broken-heads'
+  /** The account may not write in the vault any more. Nothing was saved; the editor offers `saveToPersonal`. */
+  | 'write-lost'
+  /** The new vault key after a removal has not arrived yet. Nothing was saved; try again. */
+  | 'key-pending'
+  /** Other devices changed the vault during every attempt. Nothing was saved; try again. */
+  | 'vault-busy'
+  /** The policy of the vault's org allows no copies into another vault (`saveToPersonal`). */
+  | 'no-copies'
+  /**
+   * The server took the change, but this device has not read it back yet: it is saved. The editor closes and nothing
+   * offers to save it again.
+   */
+  | 'saved-unread'
+  /** The changes of the vault contradict its log (spec/04 HD-11): the app shows its items, but gives them to nothing else. */
+  | 'vault-stopped'
   | 'unknown';
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */

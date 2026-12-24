@@ -171,7 +171,8 @@ func sshKeyLog(ctx context.Context, e *env, args []string) error {
 		if !en.Allowed {
 			result = "refused (" + en.Reason + ")"
 		}
-		fmt.Fprintf(e.stdout, "%s  %s  %s  %s  %s\n", unix(en.Time), en.Fingerprint, what, orNone(en.Program), result)
+		fmt.Fprintf(e.stdout, "%s  %s  %s  %s  %s\n", unix(en.Time), en.Fingerprint, oneLine(what),
+			oneLine(orNone(en.Program)), oneLine(result))
 	}
 	return nil
 }
@@ -440,6 +441,9 @@ func (x *device) settingKey(vaults []logs.ID, ks keySetting, askpass bool) (ssha
 	org, err := x.eng.HeldPolicy(ks.Vault)
 	if err != nil {
 		return sshagent.Key{}, "not loaded: " + describe(err), nil // 13 PO-4…PO-6
+	}
+	if err, waits := x.waiting[ks.Vault]; waits {
+		return sshagent.Key{}, "not loaded: " + describe(err), nil // 04 HD-11: the other keys stay available
 	}
 	es, err := x.entries(ks.Vault)
 	if err != nil {

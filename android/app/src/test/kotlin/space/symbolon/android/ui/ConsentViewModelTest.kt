@@ -6,8 +6,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -19,6 +21,7 @@ import org.junit.Before
 import org.junit.Test
 import kotlin.time.Duration.Companion.seconds
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.WaitingVault
 
@@ -228,6 +231,62 @@ class ConsentViewModelTest {
         advanceUntilIdle()
         assertTrue("resolve y veto" in b.calls)
         assertFalse(vm.state.value.alerts.any { it.id == "y" })
+    }
+
+    /** The question of a running operation: over any screen, the yes only after a moment, gone with a lock (HD-12). */
+    @Test
+    fun brokenChainIsAskedInTheRunningOperation() = test {
+        val q = BrokenChain("3", "Ops", 12, "bb0c", "malformed")
+        val b = FakeBackend(withTotp = false)
+        val vm = unlocked(b)
+        b.ask(q)
+        runCurrent()
+        assertEquals(q, vm.state.value.broken)
+        vm.answerBroken(true)
+        runCurrent()
+        assertEquals(q, vm.state.value.broken) // not armed yet
+        advanceTimeBy(AppViewModel.BROKEN_ARM_MS + 1)
+        vm.answerBroken(true)
+        advanceUntilIdle()
+        assertNull(vm.state.value.broken)
+        assertTrue("answer 3 true" in b.calls)
+
+        b.ask(q.copy(id = "4"))
+        runCurrent()
+        assertFalse(vm.state.value.brokenArmed)
+        vm.answerBroken(false)
+        advanceUntilIdle()
+        assertTrue("answer 4 false" in b.calls)
+
+        b.ask(q.copy(id = "5"))
+        runCurrent()
+        vm.lock()
+        advanceUntilIdle()
+        assertNull(vm.state.value.broken)
+        vm.answerBroken(true)
+        advanceUntilIdle()
+        assertTrue(b.calls.none { it.startsWith("answer 5") })
+    }
+
+    /** The key that a damaged vault still owes: no question of the app's own, the core asks. */
+    @Test
+    fun owedKeyIsChanged() = test {
+        val owed = alert("broken-chain", "complete", detail = "invalid")
+        val b = FakeBackend(withTotp = false).apply { extraAlerts = listOf(owed) }
+        val vm = unlocked(b)
+        vm.openAlerts()
+        advanceUntilIdle()
+        vm.complete("stale")
+        b.decisionError = ErrorCode.BROKEN_HEADS
+        vm.complete("x")
+        advanceUntilIdle()
+        assertEquals(AppViewModel.messageOf(ErrorCode.BROKEN_HEADS), vm.state.value.message)
+        assertTrue(vm.state.value.alerts.any { it.id == "x" })
+        b.decisionError = null
+        vm.complete("x")
+        advanceUntilIdle()
+        assertEquals("Der Schlüssel ist erneuert.", vm.state.value.message)
+        assertFalse(vm.state.value.alerts.any { it.id == "x" })
     }
 
     @Test

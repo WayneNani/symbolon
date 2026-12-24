@@ -21,9 +21,9 @@ func TestVaultForkBreakGlassCarry(t *testing.T) {
 	tm.w.srv = snap
 	b.must("", "share", "ops", "--with", "carol", "--role", "read")
 	hasAll(t, "fork view", a.must("", "vault", "fork", "ops"), "entries only on this device's branch (1):",
-		"end-breakglass", "this device's branch ended the break-glass setup of dave")
+		"end-breakglass", "this device's branch ended the break-glass setup of dave (not compared, ")
 	hasAll(t, "resolve", a.must("y\n", "vault", "fork", "ops", "resolve"),
-		"carried over to the server's branch: the break-glass setup of dave ends", "Resolved the fork of vault ops")
+		"carried over to the server's branch: the break-glass setup of dave (not compared, ", "Resolved the fork of vault ops")
 	hasAll(t, "status", a.must("", "breakglass", "status", "ops"), "no break-glass setup in force")
 }
 
@@ -46,7 +46,7 @@ func TestOrgForkRestrictionCarry(t *testing.T) {
 	hasAll(t, "fork view", a.must("", "org", "fork", "team"), "entries only on this device's branch (3):",
 		"set-group", "set-policy", "set-threshold", "this device's branch raised the quorum threshold to 2",
 		"fewer owners or admins than 2", "this device's branch tightened the org policy: export",
-		"carol (member)")
+		"(member)")
 	hasAll(t, "resolve", a.must("y\n", "org", "fork", "team", "resolve"),
 		"carried over to the server's branch: group", "keeps the members (none) and the managers (none)", "carried over to the server's branch: quorum threshold 2",
 		"carried over to the server's branch: the tightened org policy:", "export = false  (was true)", "Proposed the resolution (", "1 of 2 approvals")

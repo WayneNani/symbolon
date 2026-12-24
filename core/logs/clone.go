@@ -36,6 +36,7 @@ func (v *VaultLog) Clone() *VaultLog {
 	}
 	c.senders = slices.Clone(v.senders)
 	c.requests = maps.Clone(v.requests)
+	c.barriers = slices.Clone(v.barriers)
 	c.setups = slices.Clone(v.setups)
 	for i, s := range c.setups {
 		b := *s

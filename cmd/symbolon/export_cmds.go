@@ -70,7 +70,7 @@ func cmdExport(ctx context.Context, e *env, args []string) error {
 	for _, note := range notes {
 		fmt.Fprintf(e.stdout, "  %q: %s\n", note.Title, note.Code)
 	}
-	return nil
+	return x.complete()
 }
 
 // exportVaults collects the live, supported items of every vault the device can open (or of one vault).
@@ -83,15 +83,9 @@ func (x *device) exportVaults(name string) ([]importer.ExportVault, error) {
 		}
 		ids = []logs.ID{v}
 	} else {
-		dir, err := x.directory()
-		if err != nil {
+		var err error
+		if ids, err = x.everyVault("export"); err != nil {
 			return nil, err
-		}
-		ids = append([]logs.ID{x.personal()}, dirIDs(dir)...)
-		for _, v := range x.shared {
-			if !containsID(ids, v) {
-				ids = append(ids, v)
-			}
 		}
 	}
 	var out []importer.ExportVault
@@ -104,7 +98,7 @@ func (x *device) exportVaults(name string) ([]importer.ExportVault, error) {
 		if err != nil {
 			return nil, err
 		}
-		ev := importer.ExportVault{ID: v[:], Name: x.vaultName(v)}
+		ev := importer.ExportVault{ID: v[:], Name: x.storedVaultName(v)}
 		for _, en := range es {
 			if !listed(en.plain) {
 				continue

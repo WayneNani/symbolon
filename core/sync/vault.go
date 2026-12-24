@@ -167,8 +167,8 @@ func refused(err error, id logs.LogID) bool {
 
 func headKey(h HeadState) []byte { return h.Vault[:] }
 
-// syncHeads fetches the head records from the last accepted head on and accepts the chain after it.
-func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultReplica) ([]*items.Revision, error) {
+// acceptHeads fetches the head records from the last accepted head on and accepts the chain after it.
+func (e *Engine) acceptHeads(ctx context.Context, w *ClientState, id ID, v *vaultReplica) ([]*items.Revision, error) {
 	recs, steps, blobs, err := e.servedChain(ctx, id, v)
 	if err != nil {
 		return nil, err
@@ -399,10 +399,10 @@ func (e *Engine) NextHead(vault ID, identity *crypto.AuthorityKeys, changes []*i
 // WriteHead uploads the sealed revisions and the head record of step (SY-3: a lost race for the head position is
 // ErrConflict; sync, rebase and write rev + 1 again) and then syncs the vault, which accepts the own head like any
 // other, also when a rotation by another own device crossed it (written.go); a chain that does not hold the own head
-// then is ErrNotStored (SY-9). A head that its readers would reject is not uploaded, as an entry the log rules reject
-// (AppendVault): one at a position where the own account holds no write (HD-3: logs.ErrUnauthorised), or one signed with
-// an identity that a rotation by another own device replaced (items.ErrIntegrity). An unconfirmed or forked device
-// writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork), nor does one without the account key of the
+// then is ErrNotStored (SY-9), and a sync that fails is a SentError. A head that its readers would reject is not
+// uploaded, as an entry the log rules reject (AppendVault): one at a position where the own account holds no write (HD-3:
+// logs.ErrUnauthorised), or one signed with an identity that a rotation by another own device replaced
+// (items.ErrIntegrity). An unconfirmed or forked device writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork), nor does one without the account key of the
 // current epoch (05 §6 step 7: account.ErrAKOutdated). An admin's device writes no new revisions while a rotation of the
 // vault is pending (ErrRotationPending, 05 RV-7): it completes the rotation first; an empty head (HD-8) is written. The
 // blobs of a lost race stay at the server unreferenced and block nothing (04 SY-6, 05 RB-9).
@@ -423,6 +423,9 @@ func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, seal
 	if err := sh.Verify(e.auth); err != nil {
 		return nil, err
 	}
+	if err := e.buildable(vault); err != nil {
+		return nil, err
+	}
 	t := e.cfg.Transport
 	changes := make([]items.Triple, 0, len(sealed))
 	for _, s := range sealed {
@@ -432,7 +435,8 @@ func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, seal
 		changes = append(changes, s.Triple())
 	}
 	rec := HeadRecord{Head: step.Head, Changes: changes}
-	h := HeadAppend{Seq: sh.Head.Seq, Prev: (*Hash)(sh.Head.Prev), Hash: Hash(sh.HeadHash), Record: rec.Encode()}
+	h := HeadAppend{Seq: sh.Head.Seq, LogSeq: sh.Head.VaultLog.Seq, Prev: (*Hash)(sh.Head.Prev), Hash: Hash(sh.HeadHash),
+		Record: rec.Encode()}
 	if err := e.noteWritten(HeadRef{Vault: vault, Seq: h.Seq, Hash: h.Hash}); err != nil {
 		return nil, err
 	}
@@ -440,8 +444,11 @@ func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, seal
 		return nil, err
 	}
 	revs, err := e.SyncVault(ctx, vault)
+	if errors.Is(err, ErrConflict) {
+		return nil, &SentError{Err: errUnread}
+	}
 	if err != nil {
-		return nil, err
+		return nil, &SentError{Err: err}
 	}
 	if err := e.vault(vault).headStored(step.Head); err != nil {
 		return nil, err
@@ -467,7 +474,7 @@ func (e *Engine) AppendAccount(ctx context.Context, entries []*logs.Entry) ([]No
 // log (LV, VL-1…VL-7, SR-2…SR-5), which must hold the high-water mark: an entry that the vault-log rules reject is
 // never uploaded, so no caller can make the log unusable for every member (FR-6). A log that waits for an anchor
 // (AN-1) is validated up to it; the entries may be that anchor. An unconfirmed or forked device appends nothing
-// (07 UC-2, 03 FR-4).
+// (07 UC-2, 03 FR-4). An entry that names a head must name the end of the chain that the server serves (HD-12).
 func (e *Engine) AppendVault(ctx context.Context, vault ID, entries []*logs.Entry) error {
 	if err := e.mayWrite(); err != nil {
 		return err
@@ -487,7 +494,7 @@ func (e *Engine) AppendVault(ctx context.Context, vault ID, entries []*logs.Entr
 			}
 		}
 	}
-	return e.send(ctx, entries, nil, false, func() error {
+	return e.send(ctx, nil, entries, nil, func() error {
 		return e.synced(ctx, vault, entries, e.SyncVaultLog(ctx, vault))
 	})
 }
@@ -525,18 +532,37 @@ func (e *Engine) checkVault(ctx context.Context, w *ClientState, vault ID, entri
 	if entries[0].Seq < scratch.Len() {
 		return fmt.Errorf("%w: another entry holds position %d of the vault log", ErrConflict, entries[0].Seq)
 	}
+	end, err := e.endFor(ctx, w, scratch, entries)
+	if err != nil {
+		return err
+	}
 	for _, en := range entries {
 		if err := scratch.Append(en); err != nil {
 			return err
+		}
+		if h := logs.BoundHead(en); !h.IsZero() && h != end.bound {
+			return fmt.Errorf("%w: the entry does not name the end of the head chain (HD-12)", ErrConflict)
 		}
 	}
 	return nil
 }
 
+// endFor returns the end of the head chain if one of the signed entries that follow l may name a head (HD-12).
+func (e *Engine) endFor(ctx context.Context, w *ClientState, l *logs.VaultLog, entries []*logs.Entry) (chainEnd, error) {
+	if !slices.ContainsFunc(entries, func(en *logs.Entry) bool { return en.V >= logs.HeadVersion }) {
+		return chainEnd{}, nil
+	}
+	return e.vaultEnd(ctx, w, l)
+}
+
+// appendOf returns what the server gets for a validated entry.
+func appendOf(en *logs.Entry) Append {
+	return Append{Seq: en.Seq, Prev: en.Prev, Hash: en.Hash(), Bytes: en.Encode(), Head: logs.BoundHead(en)}
+}
+
 func (e *Engine) appendAll(ctx context.Context, entries []*logs.Entry) error {
 	for _, en := range entries {
-		a := Append{Seq: en.Seq, Prev: en.Prev, Hash: en.Hash(), Bytes: en.Encode()}
-		if err := e.cfg.Transport.AppendLog(ctx, en.Log, a); err != nil {
+		if err := e.cfg.Transport.AppendLog(ctx, en.Log, appendOf(en)); err != nil {
 			return err
 		}
 	}

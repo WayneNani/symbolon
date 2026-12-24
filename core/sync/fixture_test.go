@@ -49,6 +49,8 @@ type dev struct {
 	vault  logs.ID // personal vault
 	holder logs.ID
 	rpid   string // sync.Config.RPID for a new state
+
+	confirm func(*sync.BrokenHeadsError) bool // sync.Config.ConfirmBroken, from the next start on
 }
 
 // create creates an account on its first device and publishes it.
@@ -80,7 +82,7 @@ func (w *world) device(d *account.Device, tr sync.Transport, joined string) *dev
 func (x *dev) config() sync.Config {
 	return sync.Config{Transport: x.tr, Store: x.store, StateKey: x.key, Account: x.d, Holder: x.holder,
 		Server: origin, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: func() uint64 { return x.w.clock },
-		RPID: x.rpid}
+		RPID: x.rpid, ConfirmBroken: x.confirm}
 }
 
 // reopen opens the engine again from the store (a restart).
@@ -280,11 +282,11 @@ func (f *faulty) ListVaults(ctx context.Context) ([]sync.Membership, error) {
 	return f.Transport.ListVaults(ctx)
 }
 
-func (f *faulty) SetVaultMember(ctx context.Context, v, account logs.ID, role string) error {
+func (f *faulty) SetVaultMember(ctx context.Context, v, account logs.ID, role string, logSeq uint64) error {
 	if err := f.err("SetVaultMember", v); err != nil {
 		return err
 	}
-	return f.Transport.SetVaultMember(ctx, v, account, role)
+	return f.Transport.SetVaultMember(ctx, v, account, role, logSeq)
 }
 
 func (f *faulty) PutVaultEnvelope(ctx context.Context, v, account logs.ID, seq uint64, payload []byte) (uint64, error) {
@@ -452,7 +454,7 @@ func vaultEntry(t testing.TB, vault logs.ID, prev *logs.Entry, signer *dev, typ 
 		Signers: []logs.Signer{{Account: l.Account(), Ref: l.Head()}}}
 	if prev != nil {
 		h := prev.Hash()
-		d.Seq, d.Prev = prev.Seq+1, &h
+		d.Seq, d.Prev, d.OrgRef = prev.Seq+1, &h, prev.OrgRef
 	}
 	e, err := logs.NewEntry(d)
 	ok(t, err)

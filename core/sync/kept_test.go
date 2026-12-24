@@ -176,6 +176,11 @@ func TestResolveForkLateHead(t *testing.T) {
 		ok(t, err)
 	}
 	want(t, y.e.StaleHeads(w.ctx, y.vault), logs.ErrStaleIdentity)
+	y.withRewriter(&rewriter{heads: func(out [][]byte) [][]byte { return append(out, []byte{1}) }})
+	want(t, y.e.StaleHeads(w.ctx, y.vault), logs.ErrStaleIdentity) // also before a record that does not decode
+	y.reopen()
+	_, err = y.e.LoadKeyring(w.ctx, y.d)
+	ok(t, err)
 	_, err = x.e.SyncAccount(w.ctx)
 	ok(t, err)
 	_, err = x.e.LoadKeyring(w.ctx, x.d)
@@ -215,7 +220,8 @@ func (t *tampered) GetHeads(ctx context.Context, vault logs.ID, from uint64) (sy
 	if err != nil || t.heads == nil {
 		return raw, err
 	}
-	return sync.HeadPage{Records: t.heads(vault, raw.Records)}, nil
+	raw.Records = t.heads(vault, raw.Records)
+	return raw, nil
 }
 
 // withTamper reopens the device's engine over a tampering transport.

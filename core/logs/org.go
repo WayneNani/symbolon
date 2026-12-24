@@ -426,8 +426,7 @@ func (o *OrgLog) decodeOp(e *Entry) (orgOp, error) {
 	case TypeSetPolicy:
 		return o.setPolicy(e)
 	case TypeResolveFork:
-		err := o.checkAbandoned(e, "OL-8")
-		return orgOp{quorum: true, apply: func([]resolved) {}}, err
+		return o.resolveFork(e)
 	case TypeSetCA:
 		return orgOp{}, fail("OC-2", e.Seq, ErrNotSupported)
 	default:
@@ -745,4 +744,14 @@ func (o *OrgLog) deleteGroup(e *Entry) (orgOp, error) {
 		return orgOp{}, fail("OL-3", e.Seq, ErrMalformed)
 	}
 	return orgOp{apply: func([]resolved) { o.groups[b.Group].set(e.Seq, nil) }}, nil
+}
+
+// resolveFork validates an org-log resolve-fork (OL-8).
+func (o *OrgLog) resolveFork(e *Entry) (orgOp, error) {
+	var b ResolveForkBody
+	if err := decodeBody(e, &b); err != nil {
+		return orgOp{}, err
+	}
+	err := o.checkAbandoned(e, b.Abandoned, "OL-8")
+	return orgOp{quorum: true, apply: func([]resolved) {}}, err
 }

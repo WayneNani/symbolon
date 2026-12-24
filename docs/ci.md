@@ -166,7 +166,7 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
   gebaut, gegen die heutigen in beiden Richtungen, und das erste Öffnen alter Daten an jeder Stelle abgebrochen
   (`release.md` „Versionstests“). Den kurzen Teil davon prüft `server-db` in jedem Pull Request.
 - **simulation:** die Simulation mehrerer Konten und Geräte (`testing/harness/simulation_test.go`,
-  `scripts/simulation.sh`) mit zufälligem Seed, drei Gruppen nebeneinander, zusammen etwa 20 min. Im Pull Request läuft
+  `scripts/simulation.sh`) mit zufälligem Seed, vier Gruppen nebeneinander, zusammen etwa 20 min. Im Pull Request läuft
   dieselbe Simulation kurz und mit festem Seed als Teil von `go` und `race`. Bei einem Fehler steht der Seed im Log, und
   das Gegenbeispiel liegt als Artefakt `simulation-counterexample` bei: nach `testing/harness/testdata/rapid/` legen
   und mit `go test ./testing/harness -v -run 'TestSimulation$/<Gruppe>' -rapid.steps=60 -rapid.failfile=…` wiederholen

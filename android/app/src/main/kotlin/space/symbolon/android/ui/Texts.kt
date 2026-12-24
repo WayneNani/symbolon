@@ -7,6 +7,7 @@ import java.time.format.DateTimeParseException
 import space.symbolon.android.core.AccountChange
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
@@ -82,6 +83,43 @@ object Texts {
         else -> "Unbekannte Art „$kind“."
     }
 
+    /** What contradicts what in a stopped vault, which items are in doubt and the way out (spec/04 HD-11). */
+    private fun contradiction(a: Alert): List<String> {
+        fun head(label: String) = label.ifEmpty { "keine" }
+        val release = "Das Ausfüllen in anderen Apps, Agenten-Anfragen und Teilen-Links geben nichts aus diesem Tresor heraus."
+        val heads = "Ein Protokolleintrag von ${a.name} nennt als letzte Änderung: ${head(a.named)}. Dieses Gerät hat " +
+            "bisher angenommen: ${head(a.own)}."
+        if (a.detail == "short") {
+            return listOf(
+                "Der Server hält neuere Änderungen dieses Tresors zurück. Was dieses Gerät schon angenommen hat, ist nicht " +
+                    "in Zweifel. Bleibt die Meldung stehen, vertraue diesem Server nicht.",
+                heads,
+                release,
+            )
+        }
+        return listOf(
+            "Der Server oder ein früheres Mitglied mit seiner Hilfe hat Änderungen eingeschoben, ersetzt oder zurückgehalten.",
+            when (a.detail) {
+                "some" -> "In Zweifel, weil das Protokoll sie so nicht kennt: " +
+                    a.entries.joinToString(", ") { "„$it“" } + "."
+                "none" -> "Kein Eintrag, den dieses Gerät angenommen hat, ist in Zweifel."
+                else -> "Welche Einträge betroffen sind, ist nicht bekannt: Der Server belegt nicht, was das Protokoll " +
+                    "nennt. Prüfe alle, die sich zuletzt geändert haben."
+            },
+            heads,
+            "Die Einträge bleiben hier lesbar, ändern kannst du sie nicht. Symbolon verwirft nichts von selbst. Der Ausweg " +
+                "ist ein neuer Tresor, in den du übernimmst, was du geprüft hast.",
+            release,
+        )
+    }
+
+    /** The offer after a vault took no changes from this account any more. */
+    fun editorLost(e: EditorState): String {
+        val offer = "Deine Eingaben stehen noch hier. Du kannst sie als neuen Eintrag in deinem persönlichen Tresor " +
+            "speichern; dort siehst nur du sie."
+        return if (e.stored?.attachments.isNullOrEmpty()) offer else "$offer Anhänge des Eintrags werden dabei nicht kopiert."
+    }
+
     /** The title of an alert. */
     fun alertTitle(a: Alert): String = when (a.kind) {
         "transparency-alarm" -> "Transparenz-Alarm"
@@ -97,6 +135,9 @@ object Texts {
         "grant-expired" -> "Befristeter Zugriff von ${a.name} auf „${a.vault}“ beendet"
         "rotation-pending" -> "Schlüssel von „${a.vault}“ noch nicht erneuert"
         "key-conflict" -> "Anderer Schlüssel für ${a.name}"
+        "contested" -> "Vorgang in „${a.vault}“ nicht fertig geworden"
+        "vault-contradiction" -> "Tresor „${a.vault}“ angehalten: Seine Änderungen widersprechen seinem Protokoll"
+        "broken-chain" -> "Tresor „${a.vault}“ nicht benutzbar: Seine Änderungen sind beschädigt"
         "registration-recent" -> "Neue Anmeldung beim Server: ${signIn(a)}"
         "registration-unknown" -> "Unbekannte Anmeldung beim Server: ${signIn(a)}"
         "registration-removed" -> "Entfernt, aber noch angemeldet: ${signIn(a)}"
@@ -178,6 +219,20 @@ object Texts {
                 "Schlüssel als dieses Gerät. Es wurde nichts übernommen. Vergleiche die Sicherheitsnummer, bevor du " +
                 "etwas teilst.",
         )
+        "contested" -> listOf(
+            "Diese Konten ändern den Tresor gerade ständig: ${a.name}. Deshalb wurde der Tresorschlüssel nicht erneuert " +
+                "oder ein Zugriff nicht beendet. Der nächste Abgleich versucht es erneut. Bleibt es dabei, sprich mit " +
+                "ihnen oder entziehe ihnen den Schreibzugriff.",
+        )
+        "vault-contradiction" -> contradiction(a)
+        "broken-chain" -> listOf(
+            brokenReason(a.detail),
+            "Dieses Gerät benutzt den Tresor deshalb nicht. Frag ein anderes Mitglied, ob er dort noch geht: Dann zeigt " +
+                "der Server den Schaden nur dir, und du solltest ihm nicht vertrauen. Sonst ist der Ausweg ein neuer Tresor.",
+        ) + if (a.decision.isEmpty()) emptyList() else listOf(
+            "Der Tresor hat noch seinen alten Schlüssel. Ein Gerät oder Mitglied, das du entfernt hast, kennt ihn. Du " +
+                "kannst ihn erneuern; vorher wirst du gefragt.",
+        )
         "registration-recent" -> listOf(
             "Dein Konto-Log kennt diese Anmeldung noch nicht. Fügst du gerade ein Gerät oder einen Passkey hinzu, ist " +
                 "das normal. Sonst beende sie.",
@@ -251,6 +306,27 @@ object Texts {
         "credential" -> "Passkey-Anmeldung"
         else -> "Schlüssel"
     } + " ${a.name}…"
+
+    private fun brokenReason(reason: String): String = if (reason == "malformed") {
+        "Der Server liefert für diesen Tresor etwas, das keine gültige Änderung ist."
+    } else {
+        "Der Server liefert für diesen Tresor eine Änderung, bei der Unterschrift, Berechtigung oder Reihenfolge nicht " +
+            "stimmt."
+    }
+
+    fun brokenTitle(q: BrokenChain): String = "Beschädigte Änderungen in „${q.vault}“ bestätigen?"
+
+    /** What a yes means (spec/04 HD-12; ui/src/i18n/de-alerts.ts "broken."). */
+    fun brokenBody(q: BrokenChain): List<String> = listOf(
+        brokenReason(q.reason),
+        "Der neue Schlüssel muss die letzte Änderung des Tresors nennen. Laut Server ist das Nummer ${q.change}: ${q.hash}",
+        "Wenn du bestätigst, ist das endgültig: Wer diese beschädigten Änderungen bekommt, kann den Tresor nie wieder " +
+            "benutzen. Der Ausweg ist dann ein neuer Tresor.",
+        "Vielleicht zeigt der Server den Schaden nur dir, und bei anderen Mitgliedern ist alles heil. Dann können ab jetzt " +
+            "sie den Tresor nicht mehr benutzen. Frag vorher nach, ob er bei ihnen noch geht.",
+        "Wenn du nicht bestätigst, behält der Tresor seinen alten Schlüssel. Was du gerade entfernst, kennt ihn noch. Du " +
+            "kannst das später bei den Meldungen nachholen.",
+    )
 
     /** The button of a decision that asks first. */
     fun decide(a: Alert): String = if (a.decision == "veto") "Widersprechen …" else "Anmeldung beenden …"

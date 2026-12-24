@@ -141,10 +141,14 @@ func (s *Session) collectLog(from uint64, page func(uint64) ([]*symbolonv1.LogEn
 // AppendLog implements sync.Transport: the own account log, an org log or a vault log. An append that loses the race to an
 // identical entry (a repeated request, or the genesis that CreateAccount stored) succeeds. Every add-authority
 // entry appended to the account log is registered with the server, so that the new authority can sign in (spec/05
-// §1 step 6; PR-5 before the pairing response; §4 step 7).
+// §1 step 6; PR-5 before the pairing response; §4 step 7). Only a vault-log entry names a head (spec/03 §5.1); it goes
+// to the server next to the entry (spec/04 SY-10).
 func (s *Session) AppendLog(ctx context.Context, log logs.LogID, e sync.Append) error {
 	if err := checkSize(e.Bytes, maxEntry); err != nil {
 		return err
+	}
+	if !e.Head.IsZero() && log.Kind != logs.KindVault {
+		return sync.ErrInvalid
 	}
 	entry := &symbolonv1.LogAppend{Seq: e.Seq, PrevHash: hashBytes(e.Prev), EntryHash: e.Hash[:], Entry: e.Bytes}
 	var err error
@@ -156,7 +160,7 @@ func (s *Session) AppendLog(ctx context.Context, log logs.LogID, e sync.Append) 
 		_, err = unary(ctx, s, s.svc.account.AppendAccountLogEntry, &symbolonv1.AppendAccountLogEntryRequest{Entry: entry})
 	case logs.KindVault:
 		_, err = unary(ctx, s, s.svc.vault.AppendVaultLogEntry, &symbolonv1.AppendVaultLogEntryRequest{
-			VaultId: log.ID[:], Entry: entry})
+			VaultId: log.ID[:], Entry: entry, Head: headBinding(e.Head)})
 	case logs.KindOrg:
 		_, err = unary(ctx, s, s.svc.share.AppendOrgLogEntry, &symbolonv1.AppendOrgLogEntryRequest{
 			OrgId: log.ID[:], Entry: entry})
@@ -173,6 +177,18 @@ func (s *Session) AppendLog(ctx context.Context, log logs.LogID, e sync.Append) 
 		return nil
 	}
 	return s.register(ctx, e.Bytes)
+}
+
+// headBinding is the head that a vault-log entry names for the server (nil: the entry has no field head).
+func headBinding(h logs.HeadBinding) *symbolonv1.HeadBinding {
+	if h.IsZero() {
+		return nil
+	}
+	ref, named := h.Head()
+	if !named {
+		return &symbolonv1.HeadBinding{}
+	}
+	return &symbolonv1.HeadBinding{Seq: &ref.Seq, Hash: ref.Hash[:]}
 }
 
 // sameEntry returns nil if the stored entry at e.Seq is e itself, and conflict otherwise.
@@ -212,16 +228,23 @@ func (s *Session) CreateVault(ctx context.Context, vault sync.ID) error {
 	return err
 }
 
-// GetHeads implements sync.Transport: the head records (spec/04 SY-5) from seq from on, page by page.
+// GetHeads implements sync.Transport: the head records (spec/04 SY-5) from seq from on, page by page. Binds is set only
+// if the server states SY-10 on every page.
 func (s *Session) GetHeads(ctx context.Context, vault sync.ID, from uint64) (sync.HeadPage, error) {
-	return s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
+	binds := true
+	out, err := s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
 		r, err := unary(ctx, s, s.svc.vault.GetHeads, &symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: seq,
 			PageSize: logPage})
+		if !r.GetBindsHeads() {
+			binds = false
+		}
 		return r.GetHeads(), r.GetHasMore(), err
 	})
+	out.Binds = binds
+	return out, err
 }
 
-// collectHeads follows the pages of a head chain from seq from on.
+// collectHeads follows the pages of a head chain from seq from on. The numbers that the server states must have no gap.
 func (s *Session) collectHeads(from uint64, page func(uint64) ([]*symbolonv1.Head, bool, error)) (sync.HeadPage, error) {
 	p := s.pager()
 	var out sync.HeadPage
@@ -232,11 +255,17 @@ func (s *Session) collectHeads(from uint64, page func(uint64) ([]*symbolonv1.Hea
 		}
 		next := from
 		for _, h := range heads {
+			if h.GetSeq() != next {
+				return sync.HeadPage{}, ErrProtocol
+			}
 			if err := p.add(len(h.GetHead())); err != nil {
 				return sync.HeadPage{}, err
 			}
 			out.Records = append(out.Records, h.GetHead())
-			next = h.GetSeq() + 1
+			stated := logs.HeadRef{Seq: h.GetSeq()}
+			copy(stated.Hash[:], h.GetHeadHash()) // one of another length is not the hash of the record either
+			out.End = logs.BindHead(stated)
+			next++
 		}
 		again, err := more(hasMore, len(heads), next > from)
 		if err != nil {
@@ -255,7 +284,7 @@ func (s *Session) PutHead(ctx context.Context, vault sync.ID, h sync.HeadAppend)
 		return err
 	}
 	_, err := unary(ctx, s, s.svc.vault.PutHead, &symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: h.Seq,
-		PrevHash: hashBytes(h.Prev), HeadHash: h.Hash[:], Head: h.Record})
+		PrevHash: hashBytes(h.Prev), HeadHash: h.Hash[:], Head: h.Record, LogSeq: &h.LogSeq})
 	return err
 }
 

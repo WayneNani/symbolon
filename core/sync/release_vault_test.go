@@ -29,16 +29,16 @@ func demotedThenRotated(t *testing.T) (*world, *dev, *dev, *sharedVault) {
 }
 
 // TestReleaseVaultLog (OI-297, 03 AN-4, 05 RV-2b): the stuck vault log, what each side is shown, and the release by
-// the remaining admin on the position shown; bob's earlier head is anchored by the same release (04 HD-3).
+// the remaining admin on the position shown; bob's earlier head is shown and anchored by the same release (04 HD-3).
 func TestReleaseVaultLog(t *testing.T) {
 	w, a, b, v := demotedThenRotated(t)
 	r, err := a.e.ReleasableVault(w.ctx, v.id)
 	ok(t, err)
 	if len(r.Objects) != 1 || r.Objects[0].Type != logs.TypeSetRole || r.Objects[0].Account != acct(b) ||
-		r.Objects[0].Seq != v.last().Seq || len(r.Heads) != 0 {
+		r.Objects[0].Seq != v.last().Seq || !slices.Equal(r.Heads, []sync.WaitingHead{{Account: acct(b), Seq: 0}}) {
 		t.Fatalf("releasable %+v %+v", r.Objects, r.Heads)
 	}
-	if !slices.Equal(r.Accounts(), []logs.ID{acct(b)}) || r.Mark.Log != v.last().Ref() || r.Mark.Head != (sync.Hash{}) {
+	if !slices.Equal(r.Accounts(), []logs.ID{acct(b)}) || r.Mark.Log != v.last().Ref() || r.Mark.Head != b.lastHead(v.id) {
 		t.Fatalf("accounts %v, mark %+v", r.Accounts(), r.Mark)
 	}
 	// The replayed log is usable up to the waiting set-role: bob is still an admin there.
@@ -49,15 +49,22 @@ func TestReleaseVaultLog(t *testing.T) {
 	rb, err := b.e.ReleasableVault(w.ctx, v.id)
 	ok(t, err)
 	before := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v.id}))
-	_, err = b.e.ReleaseVault(w.ctx, b.d, v.id, rb.Mark)
+	_, err = b.e.ReleaseVault(w.ctx, b.d, v.id, rb)
 	want(t, err, logs.ErrUnauthorised)
 	if got := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v.id})); got != before {
 		t.Fatal("bob's client uploaded a release")
 	}
 	// Only on the position shown.
-	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, sync.VaultMark{Log: logs.LogRef{Seq: r.Mark.Log.Seq}})
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, sync.VaultRelease{Objects: r.Objects, Heads: r.Heads,
+		Mark: sync.VaultMark{Log: logs.LogRef{Seq: r.Mark.Log.Seq}, Head: r.Mark.Head}})
 	want(t, err, sync.ErrConflict)
-	ids, err := a.e.ReleaseVault(w.ctx, a.d, v.id, r.Mark)
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, sync.VaultRelease{Mark: r.Mark, Heads: r.Heads})
+	want(t, err, sync.ErrConflict)
+	for _, shown := range []sync.VaultRelease{{Mark: r.Mark}, {Heads: r.Heads}} {
+		_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, shown)
+		want(t, err, sync.ErrConflict)
+	}
+	ids, err := a.e.ReleaseVault(w.ctx, a.d, v.id, r)
 	ok(t, err)
 	if !slices.Equal(ids, []logs.ID{acct(b)}) {
 		t.Fatalf("released %v", ids)
@@ -78,11 +85,10 @@ func TestReleaseVaultLog(t *testing.T) {
 	// Nothing left to release; the mark names the accepted head.
 	r, err = a.e.ReleasableVault(w.ctx, v.id)
 	ok(t, err)
-	cur, _ := a.e.VaultState(v.id).Head()
-	if len(r.Objects) != 0 || len(r.Heads) != 0 || r.Mark.Head != sync.Hash(cur.Hash) {
+	if len(r.Objects) != 0 || len(r.Heads) != 0 || r.Mark.Head != a.lastHead(v.id) {
 		t.Fatalf("releasable %+v %+v %+v", r.Objects, r.Heads, r.Mark)
 	}
-	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r.Mark)
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r)
 	want(t, err, sync.ErrInvalid)
 }
 
@@ -98,17 +104,21 @@ func TestReleaseVaultHeads(t *testing.T) {
 	}
 	// bob's head is the vault's first (seq 0); the mark names it.
 	if len(r.Objects) != 0 || len(r.Heads) != 1 || r.Heads[0].Account != acct(b) || r.Heads[0].Seq != 0 ||
-		r.Mark.Head == (sync.Hash{}) || r.Mark.Log != v.last().Ref() {
+		r.Mark.Head != b.lastHead(v.id) || r.Mark.Log != v.last().Ref() {
 		t.Fatalf("releasable %+v %+v %+v", r.Objects, r.Heads, r.Mark)
 	}
 	if !slices.Equal(r.Accounts(), []logs.ID{acct(b)}) {
 		t.Fatalf("accounts %v", r.Accounts())
 	}
-	other := r.Mark
-	other.Head = sync.Hash{}
+	other := r
+	other.Mark.Head = logs.NoHead()
 	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, other)
 	want(t, err, sync.ErrConflict)
-	ids, err := a.e.ReleaseVault(w.ctx, a.d, v.id, r.Mark)
+	other = r
+	other.Heads = nil // the server withheld bob's rotation when the list was made
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, other)
+	want(t, err, sync.ErrConflict)
+	ids, err := a.e.ReleaseVault(w.ctx, a.d, v.id, r)
 	ok(t, err)
 	if !slices.Equal(ids, []logs.ID{acct(b)}) {
 		t.Fatalf("released %v", ids)
@@ -132,10 +142,10 @@ func TestReleaseVaultWriter(t *testing.T) {
 	want(t, err, logs.ErrAnchorPending)
 	r, err := a.e.ReleasableVault(w.ctx, v.id)
 	ok(t, err)
-	if len(r.Objects) != 0 || len(r.Heads) != 0 || r.Mark.Head == (sync.Hash{}) {
+	if len(r.Objects) != 0 || len(r.Heads) != 0 || r.Mark.Head != b.lastHead(v.id) {
 		t.Fatalf("releasable %+v %+v %+v", r.Objects, r.Heads, r.Mark)
 	}
-	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r.Mark)
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r)
 	want(t, err, sync.ErrInvalid)
 }
 
@@ -147,17 +157,21 @@ func TestReleaseVaultFailures(t *testing.T) {
 	ok(t, err)
 	noID, err := account.Restore(a.d.Log(), a.d.Saved(), opts("alice"))
 	ok(t, err)
-	_, err = a.e.ReleaseVault(w.ctx, noID, v.id, r.Mark)
+	_, err = a.e.ReleaseVault(w.ctx, noID, v.id, r)
 	want(t, err, sync.ErrNoKey)
 	a.withFaults(failOn("GetLog", v.id))
 	_, err = a.e.ReleasableVault(w.ctx, v.id)
 	want(t, err, errBoom)
-	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r.Mark)
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r)
 	want(t, err, errBoom)
 	a.reopen()
-	a.withFaults(failOn("GetHeads", v.id))
-	_, err = a.e.ReleasableVault(w.ctx, v.id)
-	want(t, err, errBoom)
+	for n := 1; n <= 2; n++ { // for the end, and with the content
+		a.withFaults(failNth("GetHeads", n))
+		ok(t, a.e.SyncVaultLog(w.ctx, v.id))
+		ok(t, a.e.AddTK(v.id, 0, v.tk)) // share gave alice the TK directly, a reopened engine has none
+		_, err = a.e.ReleasableVault(w.ctx, v.id)
+		want(t, err, errBoom)
+	}
 	// A chain whose last head is served twice does not link: nothing is shown.
 	a.withRewriter(&rewriter{heads: func(out [][]byte) [][]byte { return append(out, out[len(out)-1]) }})
 	ok(t, a.e.SyncVaultLog(w.ctx, v.id))
@@ -168,12 +182,12 @@ func TestReleaseVaultFailures(t *testing.T) {
 	a.withFaults(failOn("AppendLog", v.id))
 	ok(t, a.e.SyncVaultLog(w.ctx, v.id))
 	ok(t, a.e.AddTK(v.id, 0, v.tk)) // share gave alice the TK directly, a reopened engine has none
-	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r.Mark)
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r)
 	want(t, err, errBoom)
 	a.reopen()
 	ok(t, a.e.SyncVaultLog(w.ctx, v.id))
 	ok(t, a.e.AddTK(v.id, 0, v.tk)) // share gave alice the TK directly, a reopened engine has none
-	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r.Mark)
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r)
 	ok(t, err)
 }
 

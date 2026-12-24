@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -59,6 +60,7 @@ type session struct {
 	sk        crypto.Secret
 	d         *account.Device
 	eng       *sync.Engine
+	ask       func(*sync.BrokenHeadsError) bool // asks about a damaged chain (asking); nil: the user started nothing
 	conn      Conn
 	guard     *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (admin.go)
 	vaults    []*vaultInfo
@@ -74,6 +76,10 @@ type session struct {
 	anchors    map[logs.Hash]logs.Hash
 	deviceOnly map[logs.Hash]bool
 	recent     []key
+	// former holds opened entries of vaults that this session does not read any more (keepLost, 05 RV-9).
+	former map[key]*entry
+	// stopped are the vaults that contradict their log; they are read-only (stopped.go, 04 HD-11).
+	stopped map[logs.ID]sync.Contradiction
 	// opened holds the entries read during one refresh by blob hash (nil for a tombstone), so that the personal
 	// vault, read for the directory and again for the index, is decrypted and decoded once (OI-85); nil outside a
 	// refresh, so that no old revision outlives it.
@@ -108,8 +114,8 @@ type session struct {
 	// pairRequest is a pairing request this device verified and shows until the user approves or declines it
 	// (mobile.go, 05 PR-10); nil without one.
 	pairRequest *account.PairingRequest
-	// released holds, per org, the position of the waiting entries the last admin view showed (release.go).
-	released map[logs.ID]logs.LogRef
+	// released holds, per org, the waiting entries that the last admin view showed (release.go).
+	released map[logs.ID]sync.Release
 	// pending are the shared vaults that wait for the acceptance of their owner, as the last sync found them; waiting
 	// counts those with a real offer, up to a page (moreWaiting: there may be more). offered are the owners that
 	// getWaitingVaults showed: only those are accepted (consent.go, 05 SH-11).
@@ -132,7 +138,7 @@ func (s *session) wipe() {
 	s.ps.Wipe()
 	s.kek.Wipe()
 	s.sk.Wipe()
-	s.entries, s.report, s.findings = nil, nil, nil
+	s.entries, s.former, s.report, s.findings = nil, nil, nil, nil
 }
 
 func (s *session) personal() logs.ID {
@@ -203,9 +209,14 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		}
 		if err != nil {
 			failed = append(failed, v.id)
+			if s.stops(ctx, v.id, err) {
+				vaults = append(vaults, s.info(v.id, v.name, "secrets"))
+				continue
+			}
 			s.owes(v.id, err)
 			continue
 		}
+		delete(s.stopped, v.id)
 		if anchor {
 			s.settle(ctx, l, v.id) // 05 RV-7, 04 HD-10; only a writable device
 		}
@@ -230,9 +241,14 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		}
 		if err != nil {
 			failed = append(failed, m.ID)
+			if s.stops(ctx, m.ID, err) {
+				vaults = append(vaults, s.sharedInfo(m.ID))
+				continue
+			}
 			s.owes(m.ID, err)
 			continue
 		}
+		delete(s.stopped, m.ID)
 		if ok {
 			if anchor {
 				s.settle(ctx, l, m.ID)
@@ -251,7 +267,9 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	s.checkEmergency(ctx)     // 12 EA-20, EA-22
 	ids := make([]logs.ID, 0, len(vaults))
 	for _, v := range vaults[1:] { // the vaults the account may administer: not the personal vault
-		ids = append(ids, v.id)
+		if !s.halted(v.id) {
+			ids = append(ids, v.id)
+		}
 	}
 	if err := s.recordFollowups(l.AccessFollowups(ctx, s.conn, ids)); err != nil { // 15 TG-6, BG-5, BG-6, OI-151
 		return failed, err
@@ -331,9 +349,12 @@ func (s *session) sharedInfo(v logs.ID) *vaultInfo {
 }
 
 // canWrite reports whether this device may write items of a vault: confirmed (UC-2), not forked (FR-4) and a
-// writer of the vault log.
+// writer of the vault log, which does not contradict the items (HD-11).
 func (s *session) canWrite(v logs.ID) bool {
 	if s.writable() != nil {
+		return false
+	}
+	if s.halted(v) {
 		return false
 	}
 	return s.eng.VaultLog(v).CanWrite(s.d.Log().Account(), s.eng.VaultLog(v).Head()) == nil
@@ -354,8 +375,9 @@ func (s *session) writable() error {
 }
 
 // read opens every accepted item of a vault (tombstones left out). It is called only for vaults synced in this
-// session, whose accepted blobs the engine holds and verified (HD-7), so opening them cannot fail. A plaintext
-// outside the schema is kept as an unsupported item.
+// session, whose accepted blobs the engine holds and verified (HD-7), so opening them cannot fail; of a stopped vault
+// (stopped.go) the items are left out whose content this device does not hold. A plaintext outside the schema is kept as
+// an unsupported item.
 func (s *session) read(v logs.ID) []*entry {
 	var out []*entry
 	for _, t := range s.eng.VaultState(v).Triples() {
@@ -370,10 +392,16 @@ func (s *session) read(v logs.ID) []*entry {
 	return out
 }
 
-// open opens one accepted item; nil for a tombstone. During a refresh it remembers the result by blob hash: a blob
-// is immutable and its hash names it, so a second read of the same accepted revision gets the same entry.
+// open opens one accepted item; nil for a tombstone (and for what read leaves out). During a refresh it remembers the
+// result by blob hash: a blob is immutable and its hash names it, so a second read of the same accepted revision gets
+// the same entry.
 func (s *session) open(v logs.ID, t items.Triple) *entry {
 	rev, err := s.eng.Open(v, logs.ID(t.Item))
+	if s.halted(v) {
+		if err != nil {
+			return nil
+		}
+	}
 	invariant(err)
 	var e *entry
 	if !rev.IsTombstone() {
@@ -391,6 +419,7 @@ func (s *session) open(v logs.ID, t items.Triple) *entry {
 
 // rebuild replaces the index with the items of vaults and drops the health findings of the old index.
 func (s *session) rebuild(vaults []*vaultInfo) {
+	s.keepLost(vaults)
 	idx := map[key]*entry{}
 	for _, v := range vaults {
 		for _, e := range s.read(v.id) {
@@ -401,6 +430,8 @@ func (s *session) rebuild(vaults []*vaultInfo) {
 		}
 	}
 	s.vaults, s.entries, s.breach = vaults, idx, nil
+	// Only now: a refresh that breaks off keeps the old index, in which a stopped vault must stay one (04 HD-11).
+	maps.DeleteFunc(s.stopped, func(v logs.ID, _ sync.Contradiction) bool { return !known(vaults, v) })
 	s.report, s.findings = nil, nil
 	s.gen++
 }

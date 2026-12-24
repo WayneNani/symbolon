@@ -80,8 +80,9 @@ func (x *device) suggestMembers(ctx context.Context, name string, names []string
 	}
 	seen := map[logs.ID]bool{}
 	w := x.e.stdout
-	for _, n := range names {
-		id, err := x.e.net.Resolve(ctx, x.f.Server, n)
+	for _, handle := range names {
+		id, err := x.e.net.Resolve(ctx, x.f.Server, handle)
+		n := oneLine(handle)
 		if errors.Is(err, sync.ErrNotFound) {
 			fmt.Fprintf(w, "%s: no Symbolon account with this handle (an operator invite creates one)\n", n)
 			continue

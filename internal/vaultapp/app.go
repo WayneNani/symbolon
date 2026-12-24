@@ -71,6 +71,9 @@ type Config struct {
 	// user (a confirmation dialog opened, a sign request waits for the unlock) and false when that dialog closed or
 	// the unlock ended (every true is followed by one false). It must not call back into the App synchronously.
 	OnSSH func(attention bool)
+	// OnBrokenChain is called when a question about a damaged chain of item changes opens (attention true) or closes
+	// (Bindings.GetBrokenChain). It must not call back into the App synchronously.
+	OnBrokenChain func(attention bool)
 	// IconRoots are the trusted CAs of the icon service (spec/19 IC-6); nil means the system roots.
 	IconRoots *x509.CertPool
 	// Breach is the client of the breach check (spec/10 §5, internal/pwned); nil means the app offers none.
@@ -118,6 +121,7 @@ type App struct {
 	unlocked atomic.Bool // s != nil, readable without mu
 	idle     *idleTimer
 	status   syncState
+	broken   brokenGate   // the question about a damaged chain (broken.go), with a mutex of its own
 	agent    *agentHost   // nil without AgentSocket
 	browser  *browserHost // nil until ServeBrowser
 	// iconClient reaches the icon service (spec/19 IC-6); built on the first refresh.
@@ -180,6 +184,9 @@ func New(cfg Config) *App {
 	}
 	if cfg.OnLock == nil {
 		cfg.OnLock = func(string) {}
+	}
+	if cfg.OnBrokenChain == nil {
+		cfg.OnBrokenChain = func(bool) {}
 	}
 	if cfg.OnSSH == nil {
 		cfg.OnSSH = func(bool) {}
@@ -431,15 +438,18 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	store sync.Store, tt sync.TransparencyTransport, rp string, stored sync.StoredState) (*session, error) {
 	saved := d.Saved()
 	g := &devicelayer.RelayGuard{Transport: t}
+	var s *session // the engine asks it only in operations of the session
 	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/"), Stored: stored})
+		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/"), Stored: stored,
+		ConfirmBroken: func(b *sync.BrokenHeadsError) bool { return s.confirmBroken(b) }})
 	if err != nil {
 		return nil, err
 	}
-	s := &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
-		shown: map[logs.ID]map[logs.ID][]byte{}, released: map[logs.ID]logs.LogRef{},
-		offered: map[logs.ID]logs.AccountRef{}}
+	s = &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
+		former: map[key]*entry{}, stopped: map[logs.ID]sync.Contradiction{}, shown: map[logs.ID]map[logs.ID][]byte{},
+		released: map[logs.ID]sync.Release{},
+		offered:  map[logs.ID]logs.AccountRef{}}
 	if err := s.loadFavorites(); err != nil {
 		return nil, err
 	}

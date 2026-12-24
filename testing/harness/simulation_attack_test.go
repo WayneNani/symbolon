@@ -10,16 +10,12 @@ import (
 	"pgregory.net/rapid"
 
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/testing/harness"
 )
-
-// simOI308 exempts one case from P3, and only it: until a head stands at or after the entry that ended an account's
-// right to write (04 HD-10), or while the server withholds that head from a reader that has not seen it, heads of that
-// account for older positions still count (spec/open-issues.md, OI-308). Remove the constant when OI-308 is done.
-const simOI308 = true
 
 // ghostAction lets an account that lost the right to write in a vault write on, with the help of the server, and
 // checks that x, which knows of the loss or reads of it in the same sync, does not accept it (P3). It runs on copies.
@@ -53,25 +49,21 @@ func (w *sim) ghostAction(rt *rapid.T, x *simDevice) *simOp {
 	}
 	p := picks[rapid.IntRange(0, len(picks)-1).Draw(rt, "ghost")]
 	kind := rapid.SampledFrom([]string{"new position", "old position",
-		"old position, closing head withheld"}).Draw(rt, "kind")
+		"old position, later heads withheld"}).Draw(rt, "kind")
 	return &simOp{what: fmt.Sprintf("does not accept a head of %s in %s (%s)", p.by.name, w.vaultName(p.vault), kind),
 		vault: p.vault, fn: func() error { w.ghost(x, p.by, p.vault, p.last, kind); return nil }}
 }
 
 func (w *sim) ghost(x, by *simDevice, v logs.ID, last uint64, kind string) {
 	log, chain := w.past[0].log(logs.KindVault, v), w.past[0].chain(v)
-	closing := slices.IndexFunc(chain, func(h simHead) bool { return h.head.VaultLog.Seq > last })
 	at, pos := len(chain), log[last].Ref()
-	exempt := closing < 0
 	switch kind {
 	case "new position":
-		pos, exempt = log[len(log)-1].Ref(), false
-	case "old position, closing head withheld":
-		if closing >= 0 {
-			at = closing
+		pos = log[len(log)-1].Ref()
+	case "old position, later heads withheld": // the chain ends at the head that the entry names (04 HD-11 a)
+		if later := slices.IndexFunc(chain, func(h simHead) bool { return h.head.VaultLog.Seq > last }); later >= 0 {
+			at = later
 		}
-		hs, ok := simHeadOf(x.mark, v)
-		exempt = !ok || closing < 0 || hs.Seq < uint64(closing)
 	}
 	if at == 0 {
 		return // nothing to continue
@@ -80,7 +72,7 @@ func (w *sim) ghost(x, by *simDevice, v logs.ID, last uint64, kind string) {
 	head := items.Head{V: 1, Vault: items.ID(v), Seq: uint64(at), Prev: &prev.hash,
 		VaultLog: items.LogRef{Seq: pos.Seq, Hash: items.Hash(pos.Hash)}, Author: by.e.Author(),
 		Items: items.ItemsHash(prev.triples)}
-	signed := w.signHead(by, head)
+	signed := w.signHead(by.d.Identity(), head)
 	rec := sync.HeadRecord{Head: signed, Changes: []items.Triple{}}
 	served := append(slices.Clone(w.back.Heads(v)[:at]), rec.Encode())
 
@@ -91,9 +83,7 @@ func (w *sim) ghost(x, by *simDevice, v logs.ID, last uint64, kind string) {
 			skip := len(w.back.Heads(v)) - len(p.Bytes)
 			p.Bytes = served[min(skip, len(served)):]
 		}})
-	if _, _, err := y.load(); err != nil {
-		w.t.Fatalf("a copy of %s does not start: %v", x.name, err)
-	}
+	y.restart()
 	err := y.syncVault(v)
 	hs, _ := simHeadOf(y.stored(), v)
 	forged, derr := items.DecodeSignedHead(signed)
@@ -101,18 +91,18 @@ func (w *sim) ghost(x, by *simDevice, v logs.ID, last uint64, kind string) {
 		w.t.Fatalf("the forged head: %v", derr)
 	}
 	accepted := items.Hash(hs.Hash) == forged.HeadHash
-	w.stats[fmt.Sprintf("ghost accepted=%v exempt=%v", accepted, exempt)]++
+	w.stats[fmt.Sprintf("ghost accepted=%v", accepted)]++
 	if !accepted && err == nil {
 		w.t.Fatalf("P3: %s reports no problem with a head of %s (%s)", x.name, by.name, kind)
 	}
-	if accepted && (!simOI308 || !exempt) {
+	if accepted {
 		w.t.Fatalf("P3: %s accepts a head of %s in %s, who lost the right to write after entry %d (%s)", x.name, by.name,
 			w.vaultName(v), last, kind)
 	}
 }
 
-func (w *sim) signHead(by *simDevice, h items.Head) []byte {
-	sig, err := by.d.Identity().Sign("vault-head", simMust(cbor.Marshal(h)))
+func (w *sim) signHead(id *crypto.AuthorityKeys, h items.Head) []byte {
+	sig, err := id.Sign("vault-head", simMust(cbor.Marshal(h)))
 	if err != nil {
 		w.t.Fatalf("signing a forged head: %v", err)
 	}

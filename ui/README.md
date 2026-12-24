@@ -90,6 +90,9 @@ keep (also in the file header):
 - Rejections are `BackendError`s with a code. The UI shows a catalogue text per code, never `error.message`.
 - `onLockChange` reports every lock change, including auto-lock; the UI then unmounts everything that held values.
 - Item types the client does not know arrive as `type: null` (IT-9) and are shown as "nicht unterstützt".
+- A running operation may ask about the damaged changes of a vault (spec/04 HD-12): `onBrokenChain` says that a question
+  opened or closed, `getBrokenChain` returns it, `answerBrokenChain` answers. The core checks the end that was confirmed;
+  the UI only passes the answer on. The dialog (`src/screens/BrokenChainDialog.tsx`) lies over every screen.
 - The security report is computed by the backend on the client (spec/10); it names items and numbers, never a
   password, a hash or a hash prefix, and the breach check is the backend's only network contact for it.
 

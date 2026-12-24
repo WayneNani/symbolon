@@ -117,26 +117,47 @@ durch. Gegen ein bösartiges Mitglied schützen sie nicht: Es hat den Tresorschl
 ### 5. Entferntes Mitglied, entferntes Gerät, benutzter oder gestohlener Recovery-Code
 
 Nach einem Entzug rotiert der Client des Admins den Tresorschlüssel; nach dem Entfernen eines Geräts rotiert das Konto
-seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). Was er danach signiert, gilt nicht mehr,
-sobald der Client nach dem Entzug einen neuen Kopf des Tresors geschrieben hat (HD-10); das geschieht im selben
-Befehl. Bricht der Befehl vorher ab, holt der nächste Lauf eines Admins die Rotation nach und schreibt bis dahin
-nichts Neues (RV-7).
+seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). Der Entzug nennt den letzten Stand der
+Änderungen. Was der Entfernte danach signiert, nimmt kein Gerät mehr an, das den Entzug kennt, auch nicht für die Zeit davor
+(HD-11). Bricht der Befehl vor der Rotation ab, holt der nächste Lauf eines Admins sie nach und schreibt bis dahin nichts Neues
+(RV-7).
 
 - **Grenze:** Was der Entfernte vorher entschlüsselt hat, behält er. Passwörter, die er kannte, ändern; SSH-Schlüssel
   rotieren (`unshare` und `org offboard` listen die betroffenen Einträge auf).
 - **Grenze:** G7 gilt für Geräte, die die Rotation gesehen haben. Hält der Server sie einem Schreiber vor, schreibt
   dieser weiter mit dem alten Schlüssel (HD-9, M5).
-- **Grenze:** Ein Kopf nennt die Log-Position, zu der er geschrieben wurde. Bis der neue Kopf steht, kann der Entfernte
-  zusammen mit einem bösartigen Server noch Änderungen für die Zeit vor dem Entzug einschieben. Hält der Server den
-  neuen Kopf einem Mitglied vor, gilt das für dieses Mitglied weiter; der Vergleich zwischen den eigenen Geräten deckt
-  die Abweichung auf. Dasselbe gilt für Konten, die ein Admin mit `vault release` freigibt.
-  **Geplant, noch nicht umgesetzt** (OI-308, HD-11): Entzug, Rotation und Freigabe nennen den letzten Kopf. Wer den Entzug
-  kennt, nimmt dann keinen später eingeschobenen Kopf mehr an. Wem der Server den Entzug vorenthält, der bleibt auch
-  danach ungeschützt.
+- Entzug, Herabstufung auf Lesen, Rotation, Freigabe und Fork-Auflösung nennen den letzten Kopf des Tresors (03 §5.1,
+  HD-11, HD-12). Wer einen solchen Eintrag kennt, nimmt keine Änderung mehr an, die der Entfernte zusammen mit einem
+  bösartigen Server nachträglich für die Zeit davor einschiebt, und merkt, wenn bis zu diesem Kopf Änderungen fehlen.
+- **Grenze:** Was der Entfernte signiert hat, bevor der Admin den Entzug unterschrieb, bleibt gültig.
+- **Grenze:** Wem der Server den Entzug selbst vorenthält, der merkt davon nichts (HD-9). Der Vergleich zwischen den
+  eigenen Geräten deckt die Abweichung auf, zwischen verschiedenen Konten gibt es ihn nicht. Sieht das Gerät den Entzug später,
+  hält es den Tresor an.
+- **Grenze:** Ein neues Gerät oder Mitglied hat keinen eigenen Stand zum Vergleichen. Zeigt ihm der Server ein Tresor-Log, das vor
+  dem Entzug endet, fällt das erst auf, wenn es den Entzug oder den Stand eines eigenen Geräts sieht.
+- **Grenze:** Ein bösartiger Admin kann zusammen mit dem Server einen Stand nennen, den andere nicht haben. Ihre Geräte halten
+  den Tresor dann an und zeigen, wer unterschrieben hat. Verhindert wird das nicht; er könnte die Mitglieder auch entfernen.
+- **Grenze:** Der Server allein kann einem ehrlichen Admin eine zu kurze (aber nicht vor dem Stand, den dessen Gerät schon kennt)
+  oder, nur ihm, eine beschädigte Kette zeigen. Den
+  Stand einer beschädigten Kette nennt der Entzug erst nach einer Rückfrage; wer sie bestätigt, hält den Tresor womöglich für alle
+  anderen an (HD-12).
+- **Grenze:** Für einen angehaltenen Tresor gibt es keine Reparatur, nur einen neuen Tresor (OI-335).
+- **Grenze:** Ein Admin kann am Server ein Konto berechtigen, das im Tresor-Log nie stand, mit Absicht oder durch eine abgebrochene
+  Freigabe. Wird er danach entzogen, bleibt diese Serverrolle, und niemand sieht sie (OI-342). Entschlüsseln kann das Konto nichts,
+  aber den Tresor beim Server lesen und mit ungültigen Einträgen stören.
+- **Grenze:** Entzüge aus älteren Versionen nennen keinen Kopf. Für sie gilt weiter der abschließende Kopf (HD-10), bis der
+  nächste Entzug oder die nächste Rotation die ganze Kette davor festlegt.
+- **Grenze:** Mit einem Server, der die Regel nicht kennt, geht kein Entzug (04 HD-12). Ein bösartiger Server kann das
+  vortäuschen; er könnte den Entzug aber ohnehin ablehnen.
 - **Grenze:** Solange kein Admin eines Tresors online war, um eine abgebrochene Rotation nachzuholen, schreiben
   Mitglieder ohne Admin-Recht mit dem alten Schlüssel weiter. Ihr Client zeigt das bei jedem Lauf.
-- Belege: M4 R1–R3, M5; `TestRule_C1_RemovedAuthority`, `TestRule_G7_RemovedMember`, `TestRemovalSweep`,
-  `TestRevokeCloses`.
+- **Was belegt ist:** M20 beweist für Logs und Ketten begrenzter Form, dass alle, die den Eintrag kennen, bis zum genannten Kopf
+  dieselbe Kette haben, keinen anderen für die Zeit davor annehmen und keine kürzere. Dass ehrliche Geräte mit einem ehrlichen
+  Server nie auseinanderlaufen, ist getestet (Simulation, Wettläufe gegen PostgreSQL), nicht bewiesen.
+- Belege: M4 R1–R3, M5, M20; `TestRule_C1_RemovedAuthority`, `TestRule_G7_RemovedMember`, `TestRemovalSweep`,
+  `TestRule_HD11_InsertAfterRemoval`, `TestRule_HD11_ShortChain`, `TestRule_HD11_WithheldRemoval`, `TestRule_HD11_CutHeads`,
+  `TestRule_HD12_ForgedEnd`, `TestRule_HD12_Downgrade`, `TestRule_RV9_WriterCannotStay`, `TestSimulation` (Gruppe `barriers`),
+  `TestRule_SY10_Race`.
 
 ### 6. Verlorenes oder gestohlenes Gerät (gesperrt)
 
@@ -232,7 +253,8 @@ Das ist kein Fehler, sondern das bewusste Budget von G10. Wer den Server betreib
 
 - Konto-IDs und **Handles** (Anmeldenamen), Autoritäten und Passkey-IDs (Namen der Geräte verschlüsselt),
   Speicherart der Geräte (`software`/`hardware`),
-- Tresor- und Organisations-IDs, Mitgliedschaften und Rollen (als Spiegel; Namen verschlüsselt oder nur lokal),
+- Tresor- und Organisations-IDs, Mitgliedschaften und Rollen (als Spiegel; Namen verschlüsselt oder nur lokal), dazu
+  die Log-Position der letzten Rollenänderung, auch von entfernten Mitgliedern (bis Tresor oder Konto gelöscht ist),
 - Eintrags-IDs, Revisionen, Zeitstempel, aufgefüllte Größen, Anzahl und Größe von Anhängen in Stückklassen,
 - wer wann welchen Eintrag, Anhang oder Umschlag abgerufen hat (Abruf-Audit, 90 Tage Standard),
 - Sitzungen und Zeitpunkte der Anmeldung; IP-Adressen sieht der Reverse Proxy davor,
@@ -253,6 +275,7 @@ Code gelöst:
 | **Gestohlener Recovery-Code** | Ein Code ist eine volle Autorität. Der Dieb kann ein Gerät hinzufügen und alle anderen entfernen. Deine Geräte sehen es, können es aber nicht rückgängig machen | Codes wie einen Haustürschlüssel aufbewahren |
 | **Synchronisierte Passkeys** | Wer das Plattformkonto (iCloud, Google) kontrolliert, das einen PRF-Passkey synchronisiert, kann den Tresor öffnen | Neue Geräte aus Passkeys sind unbestätigt und werden gemeldet; lieber gerätegebundene Security-Keys |
 | **Verschiedene Sichten für verschiedene Nutzer** | Der Server kann zwei Nutzern verschiedene, je für sich stimmige Historien eines geteilten Tresors zeigen. Für Konto-Logs erkennt das Transparenz-Log mit Zeugen; Tresor- und Org-Logs stehen nicht darin. Mit den C2SP-Checkpoints (spec/20 §9, spezifiziert, noch nicht umgesetzt) sichern Zeugen nur je Origin: Wer eine gefälschte Ankündigung einer neuen Generation bestätigt, kann auf einem eigenen Baum gehalten werden | Eigene Geräte gleichen sich ab; Zeugen; Köpfe bei Verdacht mit den anderen vergleichen (`vault fork`) |
+| **Angehaltener Tresor** (HD-11, OI-335) | Widersprechen die Änderungen eines Tresors einem Entzug oder einer Rotation, benutzt ihn das Gerät nicht mehr weiter. Auslösen können das der Server zusammen mit einem Mitglied, ein bösartiger Admin oder ein Restore, bei dem Änderungen verloren gingen. Eine Reparatur gibt es nicht | Meldung ernst nehmen, mit den anderen Mitgliedern vergleichen; die Apps lesen ihre Kopie weiter; neuer Tresor |
 | **Veraltete Sicht** | Ein Gerät, dem der Server eine Rotation oder einen Entzug nie zeigt, bleibt im alten Zustand (AN-3, HD-9) | Transparenz-Log (fehlende Einträge eines Konto-Logs sind ein Rollback), regelmäßige Nutzung aller Geräte (`status` warnt nach 7 Tagen) |
 | **Unterdrückter Widerspruch** (Notfallzugriff, Break-Glass; M9 L1, M11 L1) | Jede Nachricht läuft über den Server. Er kann einen Widerspruch vor Vertrauenspersonen oder vor dem freigebenden Admin verstecken | Vertrauenspersonen prüfen vor der Freigabe auf einem anderen Weg, ob du wohlauf bist; die Schwelle `k` |
 | **Befristete Freigaben** | Nach Ablauf hält ein bösartiger Empfänger die bisherigen Schlüssel, bis ein Admin-Client rotiert, und behält, was er gelesen hat | Einträge ändern; kurze Fristen |

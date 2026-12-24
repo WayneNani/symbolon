@@ -19,7 +19,10 @@ type Alert struct {
 	// "grant-expired", "rotation-pending", "key-conflict", a sign-in at the server that the account log does not list
 	// ("registration-recent", "-unknown", "-removed", "-changed", "-truncated", "-check-failed") or an emergency request
 	// ("emergency-request", "-used", "-trustee", "-more", "-unverified", "-truncated-own", "-truncated",
-	// "-check-failed").
+	// "-check-failed"). "contested" means that the devices of the accounts in Name kept changing the vault, so that a step
+	// of this device did not finish (05 RV-9). "vault-contradiction" means that the vault's changes contradict its log (04
+	// HD-11): it is read-only here; Name is who signed the log entry. "broken-chain" means that the vault's changes do not
+	// validate (04 HD-12): this device does not use it.
 	Kind string
 	// Severity is "alarm", "warning" or "info".
 	Severity string
@@ -29,14 +32,22 @@ type Alert struct {
 	Vault string
 	// Detail is the alarm kind, the number of conflicts or of further requests, a request's reason, the kind of a sign-in,
 	// "unverified" for an emergency request that does not verify, the owner of a request to a trustee, or an error code.
+	// For a contradicting vault: "some" (Entries names the items in doubt), "none", "unknown" (the server does not prove
+	// what the log names) or "short" (the server withholds newer changes). For a damaged vault: BrokenChain.Reason.
 	Detail string
 	// Changes are the entries of an account change, in log order.
 	Changes *ChangeList
+	// Own and Named are, for a contradicting vault, the last change this device accepted and the one the log names, as
+	// number and short hash; "" for none. Entries are the titles of the items in doubt.
+	Own     string
+	Named   string
+	Entries *StringList
 	// At and Until are RFC 3339 times, "" when unknown.
 	At    string
 	Until string
 	// Decision resolves the alert ("accept", "acknowledge", "end" for a sign-in at the server, "veto" for an emergency
-	// request); "" for a condition that ends with its cause. The app asks before "end" and "veto".
+	// request, "complete" to change the key that a damaged vault still owes); "" for a condition that ends with its cause.
+	// The app asks before "end" and "veto"; "complete" asks itself (BrokenChain).
 	Decision string
 }
 
@@ -83,7 +94,7 @@ func (x *App) Alerts() (*AlertList, error) {
 		}
 		out = append(out, Alert{ID: a.ID, Kind: a.Kind, Severity: a.Severity, Name: a.Name, Vault: deref(a.Vault),
 			Detail: a.Detail, Changes: &ChangeList{v: changes}, At: deref(a.At), Until: deref(a.Until),
-			Decision: deref(a.Decision)})
+			Own: deref(a.Own), Named: deref(a.Named), Entries: &StringList{v: a.Entries}, Decision: deref(a.Decision)})
 	}
 	return &AlertList{v: out}, nil
 }

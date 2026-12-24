@@ -5,6 +5,7 @@ import space.symbolon.android.core.AccountChange
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.AgentRule
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.core.AutofillTarget
 import space.symbolon.android.core.BackendException
@@ -51,6 +52,8 @@ import space.symbolon.android.core.Witness
 class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : VaultBackend {
     override val lockState = MutableStateFlow(LockState.LOCKED)
     override val locks = MutableStateFlow(0L)
+    override val questions = MutableStateFlow(0L)
+    private var broken: BrokenChain? = null
     var unlockError: ErrorCode? = null
     var awaitError: ErrorCode? = null
     val calls = mutableListOf<String>()
@@ -82,6 +85,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         if (lockState.value == LockState.LOCKED) return // the core tells only changes
         lockState.value = LockState.LOCKED
         locks.value++
+        if (broken != null) ask(null) // the core takes a lock as a no
     }
 
     override fun startPairing(server: String, handle: String, deviceName: String): String {
@@ -213,6 +217,21 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         return out
     }
 
+    /** Opens a question as a running operation does; null closes it. */
+    fun ask(q: BrokenChain?) {
+        broken = q
+        questions.value++
+    }
+
+    override fun brokenChain(): BrokenChain? = broken
+
+    override fun answerBrokenChain(id: String, confirmed: Boolean) {
+        duringCall()
+        if (broken?.id != id) throw BackendException(ErrorCode.NOT_FOUND)
+        calls += "answer $id $confirmed"
+        ask(null)
+    }
+
     override fun resolveAlert(id: String, decision: String) {
         locked()
         calls += "resolve $id $decision"
@@ -318,8 +337,21 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         return "v:2"
     }
 
+    /** The error of the next writes of items, and of the copy into the personal vault. */
+    var writeError: ErrorCode? = null
+    var copyError: ErrorCode? = null
+
+    override fun saveToPersonal(itemId: String, draft: ItemDraft): String {
+        locked()
+        copyError?.let { throw BackendException(it) }
+        drafts += draft
+        calls += "personal $itemId ${draft.title}"
+        return mail.id
+    }
+
     override fun updateItem(itemId: String, draft: ItemDraft) {
         locked()
+        writeError?.let { throw BackendException(it) }
         if (itemId != mail.id) throw BackendException(ErrorCode.NOT_FOUND)
         drafts += draft
         calls += "update ${draft.title}"

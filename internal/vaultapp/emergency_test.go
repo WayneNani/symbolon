@@ -69,7 +69,7 @@ func TestEmergencyVeto(t *testing.T) {
 		must(t, err)
 		got := alertsOf(t, x, alertEmergencyRequest)
 		if len(got) != 1 || got[0].Severity != severityAlarm || got[0].Detail != "" || got[0].At == nil ||
-			got[0].Name != bob.acct().String()[:8] || *got[0].Decision != decisionVeto {
+			got[0].Name != uncompared("", bob.acct()) || *got[0].Decision != decisionVeto {
 			t.Fatalf("%+v", got)
 		}
 	}
@@ -121,6 +121,27 @@ func TestEmergencyVetoSyncsFirst(t *testing.T) {
 	}
 	if err := x.app.s.eng.VaultLog(v).Pending(); err != nil {
 		t.Fatalf("vault not re-anchored: %v", err)
+	}
+}
+
+// TestEmergencyVetoOldServer (12 EA-23, 04 HD-12): a server that cannot store the vault rotations keeps the emergency
+// authority from being removed, but it is told of the veto all the same: the waiting period would go on.
+func TestEmergencyVetoOldServer(t *testing.T) {
+	w, x, _ := secretsWorld(t)
+	bob := w.account("bob", "bob-laptop")
+	trustees(t, w.phone, bob, w.account("carol", "carol-laptop"))
+	alert := "emergency:" + bob.requestEmergency(t, w.phone.acct()).String()
+	_, err := x.b.SyncNow()
+	must(t, err)
+	w.net.oldServer = true
+	wantCode(t, x.b.ResolveAlert(alert, decisionVeto), CodeServerUpdate)
+	if _, active := x.app.s.d.Log().ActiveEmergency(); !active || x.app.s.d.AKEpoch() != 0 {
+		t.Fatal("the rotation was begun")
+	}
+	_, err = x.b.SyncNow()
+	must(t, err)
+	if got := alertsOf(t, x, alertEmergencyRequest); len(got) != 0 {
+		t.Fatalf("the server still holds the request: %+v", got)
 	}
 }
 
@@ -212,8 +233,8 @@ func TestEmergencyTrustee(t *testing.T) {
 	_, err = x.b.SyncNow()
 	must(t, err)
 	got := alertsOf(t, x, alertEmergencyTrustee)
-	if len(got) != 1 || got[0].Severity != severityInfo || got[0].Name != carol.acct().String()[:8] ||
-		got[0].Detail != bob.acct().String()[:8] || got[0].Decision != nil ||
+	if len(got) != 1 || got[0].Severity != severityInfo || got[0].Name != uncompared("", carol.acct()) ||
+		got[0].Detail != uncompared("", bob.acct()) || got[0].Decision != nil ||
 		*got[0].Until != iso(w.clock.Now().Add(emergencyWait*time.Second)) {
 		t.Fatalf("%+v", got)
 	}

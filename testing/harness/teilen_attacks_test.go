@@ -125,9 +125,11 @@ func TestRule_SH9_ResumeByValidatedLog(t *testing.T) {
 	}
 	n.srv.Reset()
 	n.srv.Add(harness.Drop(sel, func(i int, _ []byte) bool { return i == grantSeq }))
-	if done, err := e.Resume(n.ctx); err != nil || done != 0 || len(e.Outbox()) != 1 {
+	// The envelope waits for its entry. The mirror follows the log that is shown (RV-9): bob has no role in it.
+	if done, err := e.Resume(n.ctx); err != nil || done != 1 || len(e.Outbox()) != 1 || n.back.Role(vault, acctOf(bob)) != "" {
 		t.Fatalf("withheld grant: %d %v %d", done, err, len(e.Outbox()))
 	}
+	n.back.SetRole(vault, acctOf(bob), "read") // a server that shows two logs keeps its own mirror
 	if _, err := readVault(bob, vault); !errors.Is(err, sync.ErrNoKey) {
 		t.Fatalf("bob reads before the envelope: %v", err)
 	}

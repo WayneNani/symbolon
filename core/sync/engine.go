@@ -56,6 +56,13 @@ type Config struct {
 	RPID string
 	// Stored says what Open expects in Store.
 	Stored StoredState
+	// ConfirmBroken asks the user whether own entries may name the end of a head chain that does not validate (04
+	// HD-12): b names the vault, the end and what is wrong. Every operation that names an end asks (Revoke, RotateVault,
+	// CompleteVaultRotation, ExpireGrants, ResolveLogFork), once for each end it meets; a release and AppendVault, whose
+	// entries are signed already, never do. The operation waits for the answer, so the function must not use the engine;
+	// for an operation that the user did not start it returns false. On false the operation fails with ErrDeclined and
+	// ErrBrokenHeads; nil never asks, and it fails with ErrBrokenHeads.
+	ConfirmBroken func(b *BrokenHeadsError) bool
 }
 
 // StoredState says what Open expects in the holder's store (07 CS-23).
@@ -593,7 +600,10 @@ func short(n uint64, hwm LogRef) bool {
 func isZero(r LogRef) bool { return r.Hash == Hash{} }
 
 // container is a validated log copy that can check positions.
-type container interface{ Contains(LogRef) error }
+type container interface {
+	Contains(LogRef) error
+	Head() LogRef
+}
 
 // contains checks that a set position is in the copy (ErrRollback beyond it, ErrFork on another hash).
 func contains(c container, ref LogRef) error {

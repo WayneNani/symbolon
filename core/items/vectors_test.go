@@ -85,6 +85,8 @@ func (a vecReaderAuthority) Writer(ID, LogRef, Author) (Identity, error) {
 	return Identity{Bundle: a.bundle}, nil
 }
 
+func (a vecReaderAuthority) Barriers(ID) ([]Barrier, error) { return nil, nil }
+
 type vecReaderKeys struct{ tk crypto.Secret }
 
 func (k vecReaderKeys) TK(ID, uint64) (crypto.Secret, error) { return k.tk, nil }

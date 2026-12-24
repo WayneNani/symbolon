@@ -291,10 +291,10 @@ func TestRule_IP_GatedOrgRole(t *testing.T) {
 	// alice's own vault outside the org: she adds no account she shares only the gated org with.
 	u, err := alice.e.CreateVault(n.ctx, alice.d, logs.VaultShared, nil)
 	noErr(t, err)
-	err = w.session(alice).SetVaultMember(n.ctx, u, acctOf(carol), memserver.RoleRead)
+	err = w.session(alice).SetVaultMember(n.ctx, u, acctOf(carol), memserver.RoleRead, 0)
 	wantAny(t, "gated admin adds a co-member of the org", err, sync.ErrForbidden)
 	w.login(t, alice, "alice")
-	noErr(t, w.session(alice).SetVaultMember(n.ctx, u, acctOf(carol), memserver.RoleRead))
+	noErr(t, w.session(alice).SetVaultMember(n.ctx, u, acctOf(carol), memserver.RoleRead, 0))
 }
 
 // TestRule_IP_ForgedRedirect (24 IP-8b; a local app and the redirect host, not the Symbolon server): another app sends

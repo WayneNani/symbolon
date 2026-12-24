@@ -60,11 +60,12 @@ func (e *Engine) Releasable(ctx context.Context, org ID) (Release, error) {
 }
 
 // ReleaseOrg appends `anchor {release}` to an org log for every account whose objects Releasable showed (03 AN-4):
-// only on the position shown (another one is ErrConflict: show the log again), signed by the device's identity,
+// only on the position shown and for nothing that was not shown (else ErrConflict: show the log again; the server may
+// have withheld the rotation of an account until then), signed by the device's identity,
 // which must be an owner or admin (SR-4, else logs.ErrUnauthorised), validated on a scratch copy before the upload
 // (RV-4). The anchor also anchors the own account's objects. It returns the released accounts; the log may still
 // wait for the anchor of an account that can anchor (logs.ErrAnchorPending from the sync after the upload).
-func (e *Engine) ReleaseOrg(ctx context.Context, d *account.Device, org ID, shown logs.LogRef) ([]ID, error) {
+func (e *Engine) ReleaseOrg(ctx context.Context, d *account.Device, org ID, shown Release) ([]ID, error) {
 	var out []ID
 	err := e.run(ctx, func(w *ClientState) error {
 		var o *logs.OrgLog
@@ -73,7 +74,7 @@ func (e *Engine) ReleaseOrg(ctx context.Context, d *account.Device, org ID, show
 			return err
 		}
 		r := releaseOf(o)
-		if r.Head != shown {
+		if r.Head != shown.Head || !within(r.Objects, shown.Objects) {
 			return fmt.Errorf("%w: the org log changed since it was shown (seq %d)", ErrConflict, r.Head.Seq)
 		}
 		ids := r.Accounts()
@@ -122,21 +123,22 @@ func waitingObjects(l replayed) []WaitingObject {
 // VaultRelease is what a vault admin is shown before it releases accounts of a vault log (03 AN-4, 04 HD-3, 05
 // RV-2b): the positions the release is built on, the vault-log entries that wait for the anchor of an account that
 // is not admin, and the heads that wait for the anchor of an author that holds neither write nor admin (it can
-// write no anchoring head, AN-2). The release accepts both.
+// write no anchoring head, AN-2). The release accepts both, and no head after the last one shown.
 type VaultRelease struct {
 	Mark    VaultMark
 	Objects []WaitingObject
 	Heads   []WaitingHead
+	// New is the number of heads after the last one this device accepted, up to the one in Mark.
+	New int
 	// Log is the served vault log as replayed for the release, with the waiting entries.
 	Log *logs.VaultLog
 }
 
-// VaultMark is the position a vault release is shown and built on: the served vault log's last entry and the last
-// head of the served chain (zero while the log itself waits for an anchor: its heads are judged once the log is
-// usable, after the release of the log's accounts).
+// VaultMark is the position a vault release is shown and built on: the served vault log's last entry and the end of the
+// served head chain, which the release names (HD-12).
 type VaultMark struct {
 	Log  logs.LogRef
-	Head Hash
+	Head logs.HeadBinding
 }
 
 // WaitingHead is a head of a vault that waits for the anchor of its author (AN-1, HD-3): the author's account and
@@ -154,8 +156,9 @@ var errNoVaultLog = fmt.Errorf("%w: the server serves no log for the vault", Err
 
 // ReleasableVault replays the served vault log as ReleaseVault does (AN-2 check of the own superseded identities in
 // the log and the heads, high-water mark) and returns what a release would accept: the vault-log entries that wait
-// for an account that is not admin and, when the log itself is usable, the heads after the accepted head that wait
-// for an author that can write no anchoring head (03 AN-4, 04 HD-3).
+// for an account that is not admin and the heads after the accepted head that wait for an author that can write no
+// anchoring head (03 AN-4, 04 HD-3), also while the log itself waits. The heads must validate with their content: a
+// release says that the admin saw them (HD-12). The entries are returned with that error.
 func (e *Engine) ReleasableVault(ctx context.Context, vault ID) (VaultRelease, error) {
 	var out VaultRelease
 	err := e.run(ctx, func(w *ClientState) error {
@@ -167,11 +170,11 @@ func (e *Engine) ReleasableVault(ctx context.Context, vault ID) (VaultRelease, e
 }
 
 // ReleaseVault appends `anchor {release}` to a vault log for every account whose entries or heads ReleasableVault
-// showed (03 AN-4, 04 HD-3): only on the position shown (another one is ErrConflict: show it again), signed by the
-// device's identity, which must be a vault admin (SR-4, else logs.ErrUnauthorised), validated on a scratch copy before
+// showed (03 AN-4, 04 HD-3): only on the position shown and for nothing that was not shown (else ErrConflict: show it
+// again; it never starts over by itself), signed by the device's identity, which must be a vault admin (SR-4, else logs.ErrUnauthorised), validated on a scratch copy before
 // the upload (RV-4). The anchor also anchors the own account's objects. It returns the released accounts; the log may
 // still wait for the anchor of an admin (logs.ErrAnchorPending from the sync after the upload).
-func (e *Engine) ReleaseVault(ctx context.Context, d *account.Device, vault ID, shown VaultMark) ([]ID, error) {
+func (e *Engine) ReleaseVault(ctx context.Context, d *account.Device, vault ID, shown VaultRelease) ([]ID, error) {
 	var out []ID
 	err := e.run(ctx, func(w *ClientState) error {
 		var r VaultRelease
@@ -179,7 +182,7 @@ func (e *Engine) ReleaseVault(ctx context.Context, d *account.Device, vault ID, 
 		if err != nil {
 			return err
 		}
-		if r.Mark != shown {
+		if r.Mark != shown.Mark || !within(r.Objects, shown.Objects) || !within(r.Heads, shown.Heads) {
 			return fmt.Errorf("%w: the vault changed since it was shown (log seq %d)", ErrConflict, r.Mark.Log.Seq)
 		}
 		ids := r.Accounts()
@@ -187,7 +190,7 @@ func (e *Engine) ReleaseVault(ctx context.Context, d *account.Device, vault ID, 
 			return fmt.Errorf("%w: nothing waits for a release (AN-4)", ErrInvalid)
 		}
 		c := e.change(r.Log, e.replayedOrgRef(r.Log), identity)
-		c.add(logs.TypeAnchor, logs.AnchorBody{Release: ids})
+		c.add(logs.TypeAnchor, logs.VaultAnchorBody{Release: ids, Head: r.Mark.Head})
 		if c.err != nil {
 			return c.err
 		}
@@ -207,50 +210,63 @@ func (e *Engine) vaultRelease(ctx context.Context, w *ClientState, vault ID) (Va
 		return VaultRelease{}, errNoVaultLog
 	}
 	out := VaultRelease{Mark: VaultMark{Log: lastRef(l)}, Objects: waitingObjects(l), Log: l}
-	if l.Head() != out.Mark.Log {
-		return out, nil
+	if l.Kind() == logs.VaultPersonal {
+		return out, nil // one author, which anchors itself
 	}
-	out.Heads, out.Mark.Head, err = e.waitingHeads(ctx, w, vault, l)
-	return out, err
+	end, err := e.vaultEnd(ctx, w, l)
+	if err != nil {
+		return out, err
+	}
+	out.Heads, out.New, out.Mark.Head, err = e.waitingHeads(ctx, w, vault, l.Whole())
+	if err != nil {
+		return out, err
+	}
+	if out.Mark.Head != end.bound {
+		return out, fmt.Errorf("%w: the item changes moved on", ErrConflict)
+	}
+	return out, nil
 }
 
-// waitingHeads checks the served head chain after the accepted head against the replayed, usable vault log l as a
-// sync would and returns the heads that wait for an author holding neither write nor admin at l's head, with the
-// hash of the chain's last head (the accepted head when nothing follows it).
+// waitingHeads checks the served head chain after the accepted head with its content, as a sync would, against the
+// vault log l, whose waiting entries count as usable (Whole). It returns the heads that wait for an author holding
+// neither write nor admin after l's last entry, the number of heads after the accepted one, and the end of the chain (the
+// accepted head when nothing follows it).
 func (e *Engine) waitingHeads(ctx context.Context, w *ClientState, vault ID, l *logs.VaultLog) (
-	[]WaitingHead, Hash, error) {
+	[]WaitingHead, int, logs.HeadBinding, error) {
 	v := e.vault(vault)
 	recs, steps, blobs, err := e.servedChain(ctx, vault, v)
 	if err != nil {
-		return nil, Hash{}, err
+		return nil, 0, logs.HeadBinding{}, err
+	}
+	if d, isDevice := e.cfg.Account.(*account.Device); isDevice {
+		_ = e.openKeys(ctx, d, l) // the sync did not reach epochs that wait; a missing key is reported with its head
 	}
 	// Up to a head mark of the device's own fork resolution the chain is accepted as syncHeads does; a rejected part
 	// leaves the copy unchanged, so the rest fails to link and the first error is reported.
 	n, pre := e.preRotationHeads(w, vault, recs, l)
 	st := *v.state
-	_, perr := st.AcceptChain(pre, steps[:n], blobs)
+	_, perr := st.AcceptPart(pre, steps[:n], blobs)
 	a := NewAuthority(resolver{e})
 	a.AddVault(l)
 	ws, err := st.Waiting(&items.Reader{Authority: a, Keys: e.keys}, steps[n:], blobs)
 	if err := cmp.Or(perr, err); err != nil {
-		return nil, Hash{}, classify(err)
+		return nil, 0, logs.HeadBinding{}, classify(err)
 	}
 	var out []WaitingHead
 	for _, h := range ws {
-		if role, _ := l.RoleAt(ID(h.Account), l.Head()); !canWrite(role) {
+		if !canWrite(lastRole(l, ID(h.Account))) {
 			out = append(out, WaitingHead{Account: ID(h.Account), Seq: h.Seq})
 		}
 	}
-	return out, chainEnd(v.state, recs), nil
+	return out, len(recs), chainEndOf(v.state, recs), nil
 }
 
-// chainEnd returns the hash of the last served head record, or of the accepted head when none follows it. The
-// records were decoded by the chain check.
-func chainEnd(st *items.VaultState, recs []*HeadRecord) Hash {
+// chainEndOf returns the last served head record, or the accepted head when none follows it. The records were decoded
+// by the chain check.
+func chainEndOf(st *items.VaultState, recs []*HeadRecord) logs.HeadBinding {
 	if len(recs) == 0 {
-		cur, _ := st.Head()
-		return Hash(cur.Hash)
+		return ownEnd(st)
 	}
 	sh, _ := items.DecodeSignedHead(recs[len(recs)-1].Head)
-	return Hash(sh.HeadHash)
+	return logs.BindHead(logs.HeadRef{Seq: sh.Head.Seq, Hash: Hash(sh.HeadHash)})
 }

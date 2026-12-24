@@ -1,14 +1,14 @@
 # Entwurf: Entzug und Freigabe binden den letzten gültigen Kopf
 
-Stand: Entwurf 3 vom 2026-12-23, **nicht umgesetzt** (nur die Vorarbeiten W0, 9.4). Der Owner hat am 2026-12-23 die Empfehlungen aus
-Abschnitt 11 angenommen und die zwei Fragen aus W1 entschieden (11.1). Welle W1 ist fertig: Die offenen Fälle sind nachgerechnet (9.1), die Regeln stehen als
-„specified, not implemented (OI-308)“ in `spec/`, und das formale Modell M20 liegt in `spec/formal`. Normativ ist die
-Spec, dieses Dokument begründet sie und beschreibt die Umsetzung (9.4). Was die Nachrechnung am Entwurf 2 geändert hat,
-steht in Abschnitt 10 ab P12.
+Stand: Entwurf 3 vom 2026-12-23, **umgesetzt** (W0 bis W6, 9.4, fertig am 2026-12-24). Der Owner hat
+am 2026-12-23 die Empfehlungen aus Abschnitt 11 angenommen und die zwei Fragen aus W1 entschieden (11.1). Welle W1 ist
+fertig: Die offenen Fälle sind nachgerechnet (9.1), die Regeln stehen in `spec/`, und das formale Modell M20 liegt in
+`spec/formal`. Normativ ist die Spec, dieses Dokument begründet sie und beschreibt die Umsetzung (9.4). Was die
+Nachrechnung am Entwurf 2 geändert hat, steht in Abschnitt 10 ab P12.
 
 Betrifft 03 §2.1 und §5 (Tresor-Log), 04 §2 und §3 (Köpfe, Abgleich) und 05 §8, §9 (Teilen, Entzug); berührt 06, 07 §3
-und 28 §3 (Restore). Offene Punkte: OI-308, dazu OI-300, OI-335 bis OI-337. Die neuen Regeln heißen `VL-11`, `VL-12`,
-`HD-11`, `HD-12` und `SY-10`.
+und 28 §3 (Restore). OI-308 ist damit erledigt; offen bleiben OI-300, OI-335 und OI-340 bis OI-342. Die neuen
+Regeln heißen `VL-11`, `VL-12`, `HD-11`, `HD-12` und `SY-10`.
 
 Begriffe: Ein **Kopf** ist der signierte Stand aller Einträge eines Tresors (04 §2). Das **Log** ist das Tresor-Log
 (03 §5) mit Rechten und Schlüsselepochen. Eine **Schranke** ist ein Log-Eintrag, der einen Kopf nennt (neu).
@@ -211,7 +211,11 @@ eigene Client-Regel ist dafür nicht nötig. Der Server prüft es trotzdem (4.4)
 nachrechnet.
 
 Bei mehreren Schranken gelten alle. Weil `s` und `q` gemeinsam steigen, genügt für a je Kopf die erste Schranke nach
-seiner Position und für c die letzte Schranke.
+seiner Position und für c die letzte Schranke. Das gilt nur, weil VL-11 das Fallen im Log verbietet. Der Client nutzt die
+Kurzform nicht: `core/items` prüft jeden Kopf gegen alle Schranken, wie der Server (SY-10), bei dem `s` nach verlorenen
+Köpfen fallen kann. `TestModel_Barriers` vergleicht beide Regeln, auch mit fallenden Nummern. Einziger Unterschied: Der
+Server lehnt zusätzlich einen Kopf ab, der `K` oder ein Vorgänger ist und trotzdem eine Position ab `q` nennt. Den kann
+niemand herstellen (siehe oben).
 
 **Neue Schranke bei schon angenommenen Köpfen.** Der Client kennt nur seinen letzten angenommenen Kopf mit Nummer `n0`,
 Hash und Position `p0` (07 §2 `heads`). Das genügt:
@@ -244,8 +248,9 @@ Hash und Position `p0` (07 §2 `heads`). Das genügt:
   entziehen, solange ein Dritter seine Köpfe noch nicht verankert hat.
 - **Nennen heißt nicht freigeben.** Wartende Köpfe Dritter warten weiter (AN-1). Anders bei dem, den der Eintrag selbst
   betrifft: Entzug, Herabstufung und Freigabe machen dessen wartende Köpfe schon heute benutzbar (HD-3, `removes` in
-  core/sync/authority.go). Neu ist, dass es höchstens die bis `K` sind. Der Client zeigt sie deshalb auch vor einem
-  Entzug, nicht nur vor einer Freigabe.
+  core/sync/authority.go), der Entzug aber nur, wenn er ein Schreibrecht nimmt: Wer es vorher selbst abgegeben hat, dessen
+  Köpfe warten auch nach dem Entzug (OI-340). Neu ist, dass es höchstens die bis `K` sind. Der Client zeigt sie deshalb
+  auch vor einem Entzug, nicht nur vor einer Freigabe.
 - **Was er vorher prüft:** Verkettung ab dem eigenen Kopf, Signatur, Autor, Schreibrecht und Position jedes Kopfs (HD-2,
   HD-3 ohne Anker, HD-4, HD-6), dazu wie heute AN-2 für die eigene abgelöste Identität, und HD-11 gegen **alle**
   Schranken des gültigen Logs, auch die im wartenden Teil. Ein Server ohne Schlüssel eines Schreibers kann ihm so kein
@@ -253,17 +258,27 @@ Hash und Position `p0` (07 §2 `heads`). Das genügt:
   das kein Client annehmen darf (Gegenprobe in 9.1, P17).
 - **Nach einem Fork:** Wer mit `resolve-fork` auflöst, prüft die Kette von B ab dem ersten Kopf. Sein eigener Kopf gehört
   zu A und wird mit dem Wechsel verworfen (FR-10). Köpfe, die A schon ausgeschlossen hatte, zeigt der Client vorher
-  (P16).
+  (P16), berechnet aus denselben Köpfen wie das genannte Ende; kommt danach etwas hinzu, fragt er neu. Ebenso zeigt er, was
+  auf B mit einer abgelösten Identität des eigenen Kontos signiert ist (AN-2). Er verweigert deshalb nicht, sonst käme das
+  Gerät nie vom verworfenen Zweig weg.
 - **Blobs und Schlüssel** braucht diese Prüfung nicht. Scheitert die inhaltliche Prüfung (HD-5, HD-7, fehlender
   Schlüssel, `items.ErrIntegrity`), sind `revoke`, `rotate`, `set-role` und `resolve-fork` trotzdem möglich, mit einem
   Hinweis. Eine **Freigabe** nicht: Sie sagt, dass der Admin die Köpfe gesehen hat.
-- **Scheitert schon die Signaturprüfung**, liegt Unlesbares in der Kette, und der Tresor ist bereits heute für alle
-  gestoppt. Ein Entzug bindet dann nach ausdrücklicher Bestätigung das gelieferte Ende, nie von selbst (E9).
+- **Scheitert schon die Signaturprüfung**, liegt Unlesbares in der Kette, und wer sie geliefert bekommt, hält an. Ob das
+  alle sind, sieht der Admin nicht: Der Server kann sie ihm allein zeigen. Dann hält sein Eintrag die übrigen an. Ein
+  Entzug bindet deshalb nur nach ausdrücklicher Bestätigung das gelieferte Ende, nie von selbst (E9). Gefragt
+  wird innerhalb des Vorgangs, nachdem der Betroffene sein Schreibrecht am Server verloren hat (4.5). Die Antwort gilt für
+  genau dieses Ende und diesen Vorgang. Angeboten wird nur ein Ende, dessen Nummer zu den gelieferten
+  Köpfen passt, das hinter dem eigenen akzeptierten Kopf auf derselben Kette liegt und das VL-11 zulässt. Sonst meldet der
+  Client, was der Kette fehlt.
 - **Leere Kette:** `null`. Danach zählt kein erster Kopf mehr für eine Position vor der Schranke.
 - **Mehrere Einträge in einem Vorgang** (Entzug mit Rotation, Übernahme nach einem Fork) nennen denselben Kopf.
-- **Freigabe:** Der Eintrag nennt den Kopf aus `VaultMark` (core/sync/release.go), also das letzte Gezeigte. Hat sich
+- **Freigabe:** Der Eintrag nennt den Kopf aus `VaultMark` (core/sync/release.go), also das letzte Gezeigte. Der
+  Client vergleicht auch die gezeigten Einträge und Köpfe: Hält der Server die Rotation eines Kontos bis nach der Anzeige
+  zurück, gälte die Freigabe sonst auch für dieses Konto. Hat sich
   die Kette bewegt, lehnt der Server ab, und der Client zeigt die Liste neu.
-- **Reihenfolge der Freigabe:** Wartet das Log, geht nur die Freigabe. Andere Einträge folgen danach.
+- **Reihenfolge der Freigabe:** Wartet das Log auf ein Konto, das nicht verankern darf, hilft die Freigabe. Andere
+  Einträge gehen trotzdem, auch das eigene `rotate`, das verankert: Die Köpfe sind gegen das ganze gültige Log geprüft.
 - **Wartet das Log selbst auf einen Anker**, lässt `vaultRelease` den Kopf heute leer und listet nur Log-Einträge, weil
   Köpfe erst am benutzbaren Log beurteilt werden. Das reicht nicht mehr: `head` muss trotzdem das Kettenende nennen. Der
   Unterzeichner prüft die Köpfe dafür gegen das ganze gültige Log einschließlich des wartenden Teils und zeigt Einträge
@@ -301,19 +316,27 @@ anhalten, so wie er es heute mit unlesbaren Bytes kann.
 Heute kann kein Schreiber einen Entzug aufhalten, denn das Log hängt nicht von den Köpfen ab. Mit SY-10 schon: Wer
 dauernd Köpfe schreibt, lässt den Eintrag des Admins immer wieder den Wettlauf verlieren. Deshalb:
 
+0. Der Client holt und prüft das Kettenende. Kann der Server die Einträge gar nicht speichern, darf er auch niemanden
+   herabstufen lassen.
 1. Der Client legt eine Nacharbeit an (05 SH-9), die die Rolle des Betroffenen am Server **dem validierten Log
    angleicht**, gleich wie der Vorgang endet.
 2. Er senkt das Schreibrecht des Betroffenen im Server-Spiegel auf `read` (`SetVaultMember`, vorhandener Aufruf), außer
    beim **eigenen** Konto: Wer sich selbst herabstuft oder austritt, könnte sonst den Eintrag nicht mehr anhängen (P14).
-3. Er holt das Kettenende, signiert und hängt an. Bei `ErrConflict` wiederholt er 3, höchstens fünfmal.
+3. Er holt das Kettenende noch einmal, signiert und hängt an. Eine beschädigte Kette meldet er erst hier: Nach 2 kann ihr
+   Schreiber das Ende nicht mehr verschieben, das der Nutzer bestätigt. Lehnt der Nutzer ab oder endet das Programm
+   während der Frage, ist kein Eintrag geschrieben, und die Nacharbeit aus 1 setzt die Rolle aus dem Log. Bei `ErrConflict` beginnt der Vorgang neu,
+   höchstens fünfmal, mit neuem Schlüssel und neuen Umschlägen, denn inzwischen können andere Mitglieder dabei sein.
 4. Danach wie heute: Umschläge, dann die Nacharbeit aus 1.
 
 Die Nacharbeit aus 1 ist neu. Die heutige (`FollowVaultMember`) wird verworfen, wenn ihr Eintrag nie ankam (`resumeOne`
 in core/sync/outbox.go); der Betroffene bliebe dann am Server herabgestuft, obwohl er laut Log schreiben darf. Die neue
 gilt so:
 
-- **Nach dem Setzen noch einmal ins Log sehen** und wiederholen, bis die gesetzte Rolle die des Logs ist. Sonst
-  überschreibt eine Nacharbeit, die ihr Log früher gelesen hat, die Rolle aus einem neueren Eintrag (P13).
+- **Kein zweiter Blick ins Log:** Der Server lehnt eine Rolle aus einem älteren Log ab (F2, letzter Punkt). Dafür legt auch
+  eine Freigabe an ein Konto diese Nacharbeit an, denn sie hebt die Rolle vor ihrem Eintrag.
+- **Sie wartet auf keinen Anker** und zählt wartende Einträge mit. Sonst sperrt sie sich selbst aus: Ein abgebrochener Entzug
+  hat einen Admin auf `read` gesenkt, dieser hat inzwischen die Identität gewechselt, das Log wartet auf seinen Anker, und
+  den nimmt der Server von ihm nicht mehr an. Gefunden hat das die Simulation in W4.
 - **Verliert ein Admin die Admin-Rolle**, gleicht die Nacharbeit den Spiegel **aller** Konten des Tresors an. Seine
   eigenen offenen Nacharbeiten darf er nicht mehr ausführen; niemand sonst weiß von ihnen (P13).
 - Lehnt der Server eine Nacharbeit ab, obwohl das eigene Konto laut Log Admin ist, bleibt sie liegen. Ist es laut Log
@@ -340,7 +363,7 @@ herabstufen. Das hilft bei einem ehrlichen Server. Ein bösartiger kann jeden Ei
 | 8 | Köpfe eines Dritten warten auf dessen Anker | Der Entzug nennt das Ende samt wartender Köpfe. Sie warten weiter, bis der Dritte verankert, entfernt oder freigegeben wird. Köpfe des Entfernten selbst werden bis zum genannten Kopf gültig, wie heute, aber nicht darüber hinaus |
 | 9 | Tresor ohne Köpfe | `null`; der erste Kopf muss an der neuen Position stehen |
 | 10 | Rotation bricht nach dem `revoke` ab (RV-7) | Der `revoke` ist schon Schranke. Mitglieder ohne Admin-Recht schreiben danach an seiner Position weiter, das `rotate` des nächsten Admins nennt deren letzten Kopf |
-| 11 | Kopf eines Dritten zwischen `revoke` und `rotate` desselben Vorgangs | Konflikt beim `rotate`; es wird mit dem neuen Ende neu signiert. Schlüssel, `tk_commit` und Umschläge bleiben, denn deren Kontext nennt Tresor, Epoche und Empfänger, nicht den Eintrag (`TKContext`) |
+| 11 | Kopf eines Dritten zwischen `revoke` und `rotate` desselben Vorgangs | Konflikt beim `rotate`; der Vorgang beginnt neu, mit neuem Schlüssel. Der `revoke` steht schon und wird nicht wiederholt |
 | 12 | Fork des Logs und `resolve-fork` | Der Auflösende nennt das Kettenende auf dem behaltenen Zweig B. Wer von A kommt, verwirft seinen Kopfstand (FR-10) und prüft die Köpfe gegen alle Schranken von B. Schranken von A zählen nicht mehr: Ein Kopf, den nur A ausgeschlossen hatte, kann auf B gültig werden. Der Auflösende sieht ihn vorher (P16) |
 | 13 | Freigabe nach einem Fork | wie jede Freigabe auf B; `head.seq` ist nicht kleiner als im `resolve-fork` |
 | 14 | Entzogen, wieder aufgenommen | Die alte Schranke gilt weiter: Köpfe aus der ersten Zeit nur bis zu ihr. Ab der neuen Aufnahme schreibt er normal |
@@ -440,7 +463,11 @@ Wer es sofort will, rotiert den Tresor einmal.
   ignorieren unbekannte Felder still, darum braucht es dieses Zeichen.
 - Fehlt es, hängt der Client **keinen** Eintrag nach 3.1 an und meldet, dass der Server ein Update braucht. Ein Rückfall
   auf das alte Format wäre ein Downgrade, das ein bösartiger Server nach Belieben auslösen könnte. Ein Eintrag mit
-  `head` ohne Serverregel würde Clients spalten.
+  `head` ohne Serverregel würde Clients spalten. Verhindert sind damit bei altem Server Entzug, Herabstufung auf `read`,
+  Rotation, Freigabe und Fork-Auflösung, vollständig und vor jeder Änderung (E6).
+- **Ein Gerät entfernen** rotiert zuerst das Konto, dann die Tresore. Am alten Server bliebe es dazwischen stehen, und jeder
+  verwaltete Tresor wartete für alle Mitglieder auf seinen Anker. Der Client fragt deshalb vorher und lässt es ganz (05 §6).
+  Ein Veto gegen einen Notzugriff schickt er trotzdem.
 - Migration: `vault_heads` bekommt die Log-Position, `log_entries` Nummer und Hash des genannten Kopfs, alle leer
   erlaubt für Altbestand. Die Trigger der beiden Ketten prüfen SY-10 unter einer Sperre je Tresor. Die Prüfung muss die
   Tabellen **nach** dem Erhalt der Sperre lesen.
@@ -606,7 +633,8 @@ und eine abgelöste Identität des Admins sind bekannt. Einzelheiten in spec/for
 ### 9.3 Tests
 
 - **Nebenläufigkeit:** Das Wegwerf-Modell als Eigenschaftstest gegen die echte `Engine` und `testing/harness/memserver`
-  (wie `testing/harness/model_test.go`), ehrlich und bösartig; dazu derselbe Wettlauf gegen echtes Postgres.
+  (umgesetzt als Simulation, `testing/harness/simulation_test.go`), ehrlich und bösartig; dazu derselbe Wettlauf gegen echtes
+  Postgres.
 - **core/logs:** `head` fehlt, ist zu viel, ist `null` nach einem Kopf, fällt, gleiche Nummer mit anderem Hash; alte
   Einträge vor und nach dem ersten neuen; persönlicher Tresor; `set-role` auf jede Rolle; Version zu niedrig.
 - **core/items:** jede Zeile der Tabelle in 4.2; mehrere Schranken; Kette endet genau an `s`; Kette zu kurz; Schranke
@@ -627,14 +655,15 @@ und eine abgelöste Identität des Admins sind bekannt. Einzelheiten in spec/for
 |---|---|---|
 | W0 Vorarbeiten | erledigt, siehe unten | `core/logs`, `core/sync` |
 | W1 Spec und Modell | erledigt | `spec/`, `spec/formal` |
-| W2 Prüfen | Version 3, VL-11, VL-12, HD-11, Testvektoren; noch schreibt niemand das Feld | `core/logs`, `core/items`, `core/sync` (Adapter, Marke, Nachladen) |
-| W3 Server | Migration, SY-10, API-Felder | `api`, `server`, `core/client`, `testing/harness/memserver` |
-| W4 Schreiben | Kettenende, Wiederholung, Reihenfolge 4.5, Freigabe, Fork, HD-10 nur für Altbestand | `core/sync`, `internal/devicelayer`, `core/machine` (nur Tests) |
-| W5 Oberfläche | Wiederholung beim Schreiben, Meldungen, behaltene Eingaben, Widerspruch anzeigen | `cmd/symbolon`, `internal/vaultapp`, `mobile`, `ui`, `android` |
-| W6 Abschluss | Angriffsmatrix, Eigenschaftstest, Bedrohungsmodell, Betriebs- und Nutzerdoku | `testing/harness`, `docs/` |
+| W2 Prüfen | erledigt, siehe unten: Version 3, VL-11, VL-12, HD-11, Testvektoren; noch schreibt niemand das Feld | `core/logs`, `core/items`, `core/sync` (Adapter, Marke, Nachladen) |
+| W3 Server | erledigt: Migration, SY-10, API-Felder, Rolle mit Log-Position | `api`, `server`, `core/client`, `testing/harness/memserver` |
+| W4 Schreiben | erledigt, siehe unten: Kettenende, Wiederholung, Reihenfolge 4.5, Freigabe, Fork, HD-10 nur für Altbestand | `core/sync`, `internal/devicelayer`, `core/machine` (nur Tests) |
+| W5 Oberfläche | erledigt, siehe unten: Wiederholung beim Schreiben, Meldungen, behaltene Eingaben, Widerspruch anzeigen | `cmd/symbolon`, `internal/vaultapp`, `mobile`, `ui`, `android` |
+| W6 Abschluss | erledigt, siehe unten: Abgleich mit 9.3, Eigenschaftstest gegen Z1 bis Z5, Bedrohungsmodell, Betriebs- und Nutzerdoku | `testing/harness`, `core/sync` (nur Tests), `spec/`, `docs/` |
 
 W2 und W3 sind unabhängig voneinander. W4 braucht W0, W2 und W3 und geht erst mit W5 in ein Release. W4 ist der größte
-Teil, W2 der heikelste.
+Teil, W2 der heikelste. **W2 geht nicht ohne W4 in ein Release:** Sobald ein anderer Client `head` schreibt, lehnt VL-12
+jeden Eintrag nach 3.1 ohne `head` ab, und ein W2-Client könnte in diesem Tresor nicht mehr entziehen oder rotieren.
 
 #### W0: Vorarbeiten ohne Verhaltensänderung (erledigt)
 
@@ -677,7 +706,32 @@ Dabei gefunden, nach W0 in eigenen Commits behoben:
 - Lag die Marke über der Kopie und scheiterte das Holen eines Unterzeichner-Logs, meldete der Abgleich `logs.ErrChain`
   statt des Netzfehlers. Angenommen wurde auch damals nichts (04 SY-8, `TestReplayBelowMark`).
 
-#### W2: Prüfen
+#### W2: Prüfen (erledigt)
+
+Umgesetzt am 2026-12-23. Abweichungen vom Entwurf, jeweils mit Grund; der Text darunter ist angepasst:
+
+- **`logs.Barrier` trägt ein `HeadBinding`** statt `*HeadRef`: ein Wert, den `Clone` nicht teilen kann. `HeadBinding`
+  selbst ist aus demselben Grund ein Wert mit Zustand statt eines Zeigers.
+- **`WriteAuthority.Barriers` gibt einen Fehler zurück.** Ohne validiertes Log ist „keine Schranke“ die falsche Antwort.
+- **Regel a und b laufen vor den Blobs, nicht in `checkOrder`:** gleich nach Signatur und Position des Kopfes. Sonst könnte der
+  Server einen Widerspruch hinter einem fehlenden Blob verstecken (`ErrMissing` statt `ErrFork`).
+- **`AcceptPart`:** Der Abgleich nimmt eine Kette manchmal in zwei Teilen an (eigene Köpfe von vor einer Rotation, AN-2). Der
+  erste Teil darf vor dem genannten Kopf enden, die ganze Kette nicht.
+- **Schreiber prüfen selbst:** `WriteHead` vergleicht den akzeptierten Kopf vor dem ersten Hochladen mit den Schranken.
+  Widerspruch ist `ErrFork`, eine weitergelaufene Kette `ErrConflict`.
+- **Nach dem Hochladen kein `ErrConflict`:** Kommt der Abgleich nach einem eigenen Kopf nach fünf Runden nicht zu Ende, ist
+  das ein eigener Fehler. Die Aufrufer schreiben bei `ErrConflict` neu, die Änderung stünde sonst doppelt im Tresor.
+- **VL-12 beim eigenen Schreiben** ist bis W4 `logs.ErrUnsupportedVersion` („Update nötig“), nicht `ErrMalformed`. Vor dem
+  Hochladen, der Tresor bleibt heil.
+- **FR-9 im selben Vorgang:** Hat der Abgleich vorher eigene Einträge eines verworfenen Kontozweigs fallen gelassen, bleibt
+  auch das gespeichert. Die Marke läge sonst auf dem neuen Zweig, und das Verwerfen würde nie gemeldet.
+- **`head` in `grant` und anderen Arten, die den Schlüssel nicht kennen,** ist LV-3, nicht VL-11. Der Fehler ist derselbe.
+
+Grenzen, die W4 und W5 kennen müssen:
+
+- `Engine.Sync` bricht wie bisher beim ersten Tresor mit einem Fehler ab. Die Clients gleichen je Tresor ab.
+- `AcceptSnapshot` sieht nur einen Kopf. Ob ein späterer Kopf über `K` führt, kann es nicht prüfen; der Produktcode benutzt
+  es nicht.
 
 **Typen (core/logs).** Der Schlüssel heißt überall `head`, Kodierung in kanonischer Reihenfolge `seq`, `hash`.
 
@@ -687,13 +741,13 @@ type HeadRef struct {
     Hash Hash   `cbor:"hash"`
 }
 // HeadBinding ist das Feld head: fehlt (Nullwert), null (leere Kette) oder ein Kopf.
-type HeadBinding struct { present bool; ref *HeadRef }
+type HeadBinding struct { … } // Wert mit Zustand, ohne Zeiger; NoHead() und BindHead(HeadRef) bauen ihn
 func (h HeadBinding) IsZero() bool                  // !present; für omitzero
 func (h HeadBinding) MarshalCBOR() ([]byte, error)  // f6 oder die Kodierung von HeadRef
 func (h *HeadBinding) UnmarshalCBOR(b []byte) error // f6 → null, sonst cbor.Unmarshal in HeadRef (streng)
 ```
 
-- `RevokeBody`, `RotateBody` und `SetRoleBody` bekommen `Head HeadBinding` mit dem Tag `cbor:"head,omitzero"`. Dazu neu
+- `RevokeBody`, `VaultRotateBody` und `VaultSetRoleBody` bekommen `Head HeadBinding` mit dem Tag `cbor:"head,omitzero"`. Dazu neu
   `VaultResolveForkBody{Abandoned, Head}` und `VaultAnchorBody{Release, Head}`. `ResolveForkBody` und `AnchorBody` bleiben
   für Konto und Org ohne Feld. Alle Stellen, die Tresor-Einträge dieser zwei Arten lesen, stellen um, darunter
   `chain.resolutionOf` (core/logs/fork.go), das Logs beider Sorten bedient, sowie resolve.go, logfork.go, release.go und
@@ -701,7 +755,7 @@ func (h *HeadBinding) UnmarshalCBOR(b []byte) error // f6 → null, sonst cbor.U
 - `Version = 3`; fünf Zeilen in `additions`: `{KindVault, T, "head", 3}` für `revoke`, `rotate`, `set-role`,
   `resolve-fork`, `anchor`. Damit ist `head` in Version 1 oder 2 `logs.ErrMalformed` (EV-2) und in Org- und Konto-Logs ein
   unbekannter Schlüssel, ebenfalls `logs.ErrMalformed`.
-- Bis W4 schreibt niemand das Feld; Einträge ohne `head` behalten ihre Bytes, bestehende Testvektoren ändern sich nicht.
+- Einträge ohne `head` behalten ihre Bytes, bestehende Testvektoren ändern sich nicht.
 
 **Regeln im Log.** In dieser Reihenfolge, Fehler je `logs.ErrMalformed`:
 
@@ -713,11 +767,11 @@ func (h *HeadBinding) UnmarshalCBOR(b []byte) error // f6 → null, sonst cbor.U
 | `head = null` nach einem Eintrag, der einen Kopf nennt | VL-11 |
 | `head.seq` kleiner als im letzten Eintrag mit `head`, oder gleich mit anderem Hash | VL-11 |
 
-`VaultLog` gibt die Schranken des benutzbaren Teils heraus: `Barriers() []Barrier` mit `Barrier{Seq uint64; Head *HeadRef}`
-(`nil` = leere Kette), sortiert. `ClosingPosition` überspringt Einträge mit `head` und alles davor.
+`VaultLog` gibt die Schranken des benutzbaren Teils heraus: `Barriers() []Barrier` mit `Barrier{Seq uint64; Head HeadBinding}`
+(`NoHead()` = leere Kette), sortiert. `ClosingPosition` überspringt Einträge mit `head` und alles davor.
 
-**Regeln an der Kette (core/items).** `WriteAuthority` bekommt `Barriers(vault ID) []Barrier`. `VaultState` prüft jeden
-neuen Kopf in `checkOrder` (a, b) und nach dem letzten c; dazu die Tabelle aus 4.2 für den schon akzeptierten Kopf, auch
+**Regeln an der Kette (core/items).** `WriteAuthority` bekommt `Barriers(vault ID) ([]Barrier, error)`. `VaultState` prüft
+jeden neuen Kopf vor seinen Blobs (a, b) und nach dem letzten c; dazu die Tabelle aus 4.2 für den schon akzeptierten Kopf, auch
 ohne neue Köpfe und bei `AcceptSnapshot`.
 
 | Verstoß | core/items | core/sync | Folge |
@@ -725,7 +779,8 @@ ohne neue Köpfe und bei `AcceptSnapshot`.
 | a, b, Tabelle in 4.2 | `items.ErrFork` | `sync.ErrFork` | Köpfe des Tresors stehen, Log läuft weiter |
 | c | `items.ErrMissing` | `sync.ErrMissing` | wie oben, der alte Stand bleibt lesbar |
 
-Der Fehler trägt als Ursache `items.BarrierError{Barrier, Own, Got}` für die Anzeige.
+Der Fehler trägt als Ursache `items.BarrierError{Barrier, Head, Empty, Own}` für die Anzeige: `Head` ist der Kopf, der
+widerspricht, oder das Ende der zu kurzen Kette, `Own` sagt, ob er schon akzeptiert war.
 
 **core/sync.** Log-Marke und Log-Kopie werden gespeichert, auch wenn danach HD-11 verletzt ist (07 CS-10, W0 Punkt 2). Bei c
 und einem Log, das nach den Köpfen geladen wurde: Köpfe ab dem eigenen Kopf noch einmal holen, höchstens fünfmal im selben
@@ -733,16 +788,29 @@ Vorgang. Danach, wenn sich das Log jedes Mal weiter bewegt hat, `ErrConflict` (�
 
 **Testvektoren** `spec/test-vectors/vault-log.json` nach 9.3.
 
-#### W3: Server
+#### W3: Server (erledigt)
+
+Umgesetzt am 2026-12-23. Abweichungen vom Entwurf, unten schon eingearbeitet:
+
+- **Fehlercode `23505` statt `SY001`.** `SY001` kommt beim Client als `ErrSequence` an, nicht als `ErrConflict` (4.4).
+- **Alle Schranken zählen**, nicht nur die beiden um `p`. Hat ein Server Köpfe verloren, kann `s` entlang des Logs fallen;
+  der Zufallslauf der gemeinsamen Fälle fand genau das. Auch mit 5 000 Schranken kostet es unter 1 ms je Kopf.
+- **`HeadBinding` ohne `empty`:** Eine fehlende `seq` heißt „leere Kette“. So lässt sich keine widersprüchliche Angabe bilden.
+- **Zuerst die Kontozeile, dann die Sperre** der Ketten, wie beim Löschen eines Kontos. Sonst verklemmen sich beide.
+- **Rolle ohne Position** (alter Client): angenommen, solange kein Eintrag des Tresors einen Kopf nennt; sie zählt als letzte
+  gespeicherte Position. Danach abgelehnt.
+- **`sync.ErrMirror`:** Hat ein anderer Admin die Rolle inzwischen von einer späteren Position gesetzt, läuft der Vorgang nicht
+  noch einmal. Sonst widerriefe ein Entzug eine neue Freigabe. W4 baut darauf auf.
+
+memserver und echter Server entscheiden dieselben Fälle: `testing/harness/headcases`.
 
 **API** (nur neue Felder):
 
 ```proto
 // Der Kopf, den ein schließender Eintrag nennt (04 SY-10). Der Client übernimmt ihn aus dem signierten Eintrag.
 message HeadBinding {
-  bool empty = 1;    // null: Die Kette ist leer; dann seq = 0 und hash leer
-  uint64 seq = 2;
-  bytes hash = 3;    // sonst 32 Byte
+  optional uint64 seq = 1;    // fehlt: null, die Kette ist leer; dann ist auch hash leer
+  bytes hash = 2;             // sonst 32 Byte
 }
 message AppendVaultLogEntryRequest { …; HeadBinding head = 3; }       // fehlt: Eintrag ohne head
 message PutHeadRequest             { …; optional uint64 log_seq = 6; } // head.vault_log.seq
@@ -752,7 +820,7 @@ message GetHeadsResponse           { …; bool binds_heads = 3; }        // der 
 `log_seq` schickt der Client ab W3 bei **jedem** Kopf. `Append` (core/sync/transport.go) bekommt `Head logs.HeadBinding`,
 `HeadAppend` bekommt `LogSeq uint64`, `HeadPage` bekommt `Binds bool`.
 
-**Migration** (nächste freie Nummer; 00040 ist auf einem anderen Branch vergeben):
+**Migration** 00041:
 
 ```sql
 alter table app.vault_heads add column log_seq bigint check (log_seq >= 0);  -- null: Altbestand
@@ -774,8 +842,8 @@ Sperre).
   `head_hash = bound_hash`; bei `-1` gibt es keinen.
 - `check_head_chain`, wenn der Tresor einen Eintrag mit `bound_seq` hat: `log_seq` ist gesetzt; für jeden solchen Eintrag
   an Position `q` gilt `q > log_seq ⇒ seq ≤ bound_seq`, `seq = bound_seq ⇒ head_hash = bound_hash` und
-  `q ≤ log_seq ⇒ seq > bound_seq`. Es genügen der erste Eintrag mit `q > log_seq` und der letzte mit `q ≤ log_seq`.
-- Verstoß: `SY001` wie heute, also `store.ErrSequence` und beim Client `ErrConflict`. Kein eigener Fehler: Er verriete nichts
+  `q ≤ log_seq ⇒ seq > bound_seq`.
+- Verstoß: `23505` wie bei einer belegten Position, also `ErrConflict` am Server und beim Client. Kein eigener Fehler: Er verriete nichts
   Nützliches, denn der Client gleicht in jedem Fall ab.
 
 Der Server liest die signierten Objekte nicht. Falsche Angaben schaden nur dem Tresor des Mitglieds, das sie macht (4.4).
@@ -783,15 +851,113 @@ Der memserver bildet dieselben Prüfungen nach. **Nicht in W3:** der Schalter au
 
 **Rolle mit Log-Position (F2):** `SetVaultMemberRequest` bekommt `log_seq`. Der Server merkt sich je Tresor und Konto die
 Position der letzten angenommenen Änderung, auch für entfernte Konten, und lehnt eine ältere sowie eine hinter dem letzten
-gespeicherten Eintrag mit `SY001` ab; eine gleiche nimmt er an. Der memserver bildet das nach.
+gespeicherten Eintrag mit `23505` ab; eine gleiche nimmt er an. Der memserver bildet das nach.
 
-#### W4: Nacharbeit
+#### W4: Schreiben (erledigt)
+
+Umgesetzt am 2026-12-23: `core/sync/bind.go` (Kettenende, Wiederholung), `core/sync/mirror.go` (Rolle am Server), dazu
+rotation.go, access.go, share.go, release.go, logfork.go und reupload.go. Abweichungen, oben eingearbeitet: 4.3 (wartendes Log,
+beschädigte Kette), 4.5 (Reihenfolge, neuer Schlüssel je Versuch, kein zweiter Blick, kein Warten auf Anker), 7.4 (Gerät
+entfernen). Außerdem:
+
+- **Ein Kopf, dessen Schreiber dem Server einen falschen Hash genannt hat:** Bestätigt ein Admin dieses Ende, steht der Tresor
+  danach an der Schranke statt an der Kette. Schlechter wird es dadurch nicht, der Weg heraus ist OI-335.
+- **Zeigt der Server ein verkürztes Log,** folgt die Nacharbeit dem gezeigten Log. Er könnte die Rolle auch ohne sie setzen.
+- **Keine Pause zwischen den Versuchen.** Der Betroffene schreibt nach Schritt 2 nicht mehr; gegen andere hilft Warten nicht.
+- **Alte Clients** (`make test-matrix`): Sie melden „update needed“, schreiben nichts und laufen sonst weiter.
+
+**Nach dem Sicherheitsreview** (2026-12-24, oben und in 4.3, 4.5 eingearbeitet):
+
+- **Die Zustimmung gehört zu genau dem, was unterschrieben wird.** Die Frage zu einer beschädigten Kette ist Teil des Vorgangs
+  (`Config.ConfirmBroken`). Beim Auflösen eines Forks werden die wieder gültigen Köpfe aus derselben Antwort berechnet wie
+  das genannte Ende. Eine Freigabe, auch die einer Organisation, umfasst kein Konto, dessen Einträge oder Köpfe nicht
+  gezeigt wurden.
+- **Ein Ende vor dem eigenen Kopf** oder auf einer anderen Kette wird nicht angeboten. Der Preis: Hat der Server nach einem
+  Restore Köpfe verloren, die dieses Gerät kennt, kann es keinen entziehen, bis sie wieder da sind. Ein Admin-Gerät, das
+  sie nie angenommen hat, kann es.
+- **AN-2 beim Auflösen und Annehmen:** anzeigen statt verweigern (`LogFork.Stale`, `StaleHeads`), weil der Weg vom verworfenen
+  Zweig sonst versperrt wäre.
+
+Die Anzeigen dazu kamen mit W5.
+
+**Nacharbeit.**
 
 Neue Art `vault-mirror` in der Outbox (07 §2 `Followup`): `entry` = letzte Position des validierten Logs beim Anlegen,
 `target` = Konto, `role` und `payload` leer. Sie wird vor Schritt 2 aus 4.5 gespeichert, setzt die Rolle aus dem Log und
 fällt anders als die heutigen Arten nicht weg, wenn ihr Eintrag nie ankam. Verliert ein Admin seine Rolle, entsteht eine je
-Konto, das eigene zuletzt. Vor dem Wiederhochladen eines Eintrags mit `head` prüft `Reupload`, ob der Server diesen Kopf am
+Konto, das eigene zuletzt. Ein abgelehnter Umschlag hält sie nicht auf. Lehnt der Server einen
+Umschlag ab, weil das Konto dort keine Rolle (mehr) hat, setzt der Client die Rolle aus dem Log und schickt ihn noch einmal.
+Vor dem Wiederhochladen eines Eintrags mit `head` prüft `Reupload`, ob der Server diesen Kopf am
 Ende hat, und hört sonst dort auf, mit dem Hinweis auf `symbolon vault fork resolve`.
+
+### W5: Oberflächen (erledigt)
+
+**Schreiben nach einem verlorenen Wettlauf** (6): fünf Versuche mit Pausen von 0,1, 0,4, 1 und 2 Sekunden, abbrechbar
+(`internal/devicelayer/write.go`, für CLI, Import und Apps dieselbe Schleife). Hat das Log das Schreibrecht entzogen, schreibt
+niemand. Die Apps lassen die Eingabe stehen und bieten an, sie als neuen Eintrag im persönlichen Tresor zu speichern
+(`SaveToPersonal`, nur auf Knopfdruck, ohne Anhänge); die CLI sagt, dass nichts gespeichert wurde.
+
+**Beschädigte Kette** (`Config.ConfirmBroken`): Die Frage kommt nur in einem Vorgang, den der Nutzer gestartet hat, und
+nennt den Grund, das Ende laut Server mit vollem Hash und die Folgen. Abgleich und Nacharbeit antworten mit Nein.
+In der CLI bleibt das Datenverzeichnis während der Frage gesperrt. In den Apps wartet der Vorgang auf den Dialog; Sperren
+beantwortet ihn mit Nein. Ein Nein lässt einen Tresor mit altem Schlüssel zurück. Der steht danach bei den Meldungen
+(`broken-chain`) und lässt sich dort oder mit `symbolon vault rekey` nachholen.
+
+**Widerspruch** (`BarrierError`): Meldung mit Unterzeichner, beiden Köpfen und den betroffenen Einträgen, soweit bekannt. Die
+Apps lesen den Tresor aus ihrer Kopie weiter.
+
+**Nach dem zweiten Sicherheitsreview** (2026-12-24):
+
+- Aus einem angehaltenen Tresor gibt kein Weg mehr etwas heraus (HD-11). Alle Wege der Apps gehen durch `releasable` in
+  `internal/vaultapp/stopped.go`; `TestReleasePaths` schlägt an, wenn eine neue Datei Einträge daran vorbei liest.
+- Richtlinie, IdP und abgelaufener Zugriff gehen vor dem Widerspruch (`Engine.Contradicted`).
+- „Gespeichert, aber nicht zurückgelesen“ ist ein eigener Fall (`devicelayer.ErrSavedUnread`, Code `saved-unread`) und kein
+  Anlass, noch einmal zu speichern.
+- Ein Nein zu einem beschädigten Tresor hält die Verankerung der übrigen nicht auf (`Reanchor`).
+- Die CLI fragt bei einer Freigabe nur so lange neu, wie sie wirklich gefragt hat; sonst endet sie nach fünf Versuchen.
+- Die Fork-Frage gibt die Sperre des Datenverzeichnisses wie bisher ab (07 CS-4a): Man soll erst jemanden anrufen, und so
+  lange liefe kein anderer Befehl. Hat inzwischen ein anderer Befehl etwas geändert, zählt das Ja nicht.
+- Namen nicht verglichener Kontakte tragen überall denselben Hinweis, und fremde Texte erreichen das Terminal nur bereinigt.
+
+**Vor dem Entzug, beim Fork, bei der Freigabe** (nur CLI): wartende Köpfe des Betroffenen; `Readmitted`, `Stale`, `StaleHeads`
+und `HeadsErr`; Zahl der Köpfe und die letzte gezeigte Änderung. Kommt während der Frage etwas dazu, sagt die CLI das und fragt
+noch einmal.
+
+**Abweichungen vom Auftrag und Grenzen:**
+
+- Mitglieder entziehen, einen Tresor freigeben und einen Tresor- oder Org-Fork auflösen können die Apps nicht. Diese Anzeigen
+  gibt es deshalb nur in der CLI. In den Apps fragt das Entfernen eines Geräts, das Erneuern der Wiederherstellungscodes, das
+  Ablehnen eines Notfallzugriffs und „Schlüssel erneuern“.
+- Die CLI hält nur Verweise. Einen angehaltenen Tresor kann sie nicht lesen, die Apps können es.
+- Ein Tresor mit beschädigter Kette ist nach einem Neustart auch in den Apps nicht lesbar, anders als bei einem Widerspruch.
+  Reparieren lässt er sich nicht (OI-335).
+- Ein eigener Tresor, dessen Kette beschädigt ist oder der auf eine Verankerung wartet, beendet nicht mehr jeden Befehl der
+  CLI: Er fehlt mit einem Hinweis, alles andere läuft weiter. Bei Rollback, Fork oder fehlenden Köpfen bleibt es beim Abbruch.
+- Ebenso endete vorher jeder Befehl des Tresor-Besitzers, wenn die Verankerung eines anderen Admins fehlte: `ReanchorVault`
+  meldete sie als Konflikt. Jetzt meldet es das Warten.
+
+### W6: Abschluss (erledigt)
+
+Umgesetzt am 2026-12-24, ohne Änderung am Produktcode.
+
+- **Eigenschaftstest:** Die Simulation prüfte Z1, den Entzug und Z5 schon, aber nicht Z2, Z3, `null`, die Log-Marke nach einem
+  Widerspruch und Z4. Neu ist die Gruppe `barriers` (`testing/harness/simulation_barrier_test.go`): Einzelne Geräte bekommen auf
+  Kopien erfundene Ketten eines anderen Kontos gezeigt, auch mit dessen abgelöster Identität; was sie annehmen, wird mit dem
+  Wortlaut der Regeln verglichen. Geprüft mit sieben eingebauten Fehlern (ohne a, ohne b, ohne c, `null` als „unbekannt“,
+  ohne Prüfung des schon angenommenen Kopfs, ohne gespeicherte Log-Marke, Freigabe vergleicht nur das Log): Die neue Gruppe
+  findet alle, die Gruppen `vaults` und `lies` davor fanden in je 40 Läufen nur den ersten. Ein
+  Server ohne SY-10 (Z5) fällt in `vaults` und `barriers` auf.
+- **Tests in core/sync ergänzt:** Wettlauf vor jedem einzelnen Aufruf von Entzug, Rotation, Freigabe und Fork-Auflösung
+  (`TestRule_RV9_RaceAnywhere`), wartende Köpfe eines Dritten beim Entzug (`TestRule_HD12_WaitingHeads`). Alles andere aus 9.3 gab es.
+- **Dabei gefunden (OI-340):** Gibt ein Konto sein Schreibrecht selbst ab, rotiert und wird dann entzogen, warten seine Köpfe weiter.
+  Admins, deren Geräte sie schon vor der Rotation angenommen haben, sehen nichts freizugeben, und neue Geräte und Mitglieder
+  kommen nicht in den Tresor. Angenommen wird dadurch nichts Falsches. Das folgt aus HD-3, nicht aus der Kopfbindung.
+- **Ebenfalls gefunden (OI-342):** Bricht eine Freigabe vor ihrem Eintrag ab und verliert der Freigebende danach die Adminrolle, behält
+  der Empfänger seine Rolle am Server, ohne im Log zu stehen. Keine Folge der Kopfbindung.
+- **Drei Fehlalarme der Simulation behoben**, die nur lange Läufe zeigten und nichts mit der Gruppe `barriers` zu tun haben: ein
+  Schreiber, der wegen eines verlorenen Umschlags nicht verankern kann (05 SH-9), Köpfe eines Geräts, dem der Server vorher eine
+  Abzweigung gezeigt hat, und eine Serverrolle nach einem älteren Log, das der lügende Server zeigte (05 RV-9).
+- **Nicht gemessen:** siehe Abschnitt 12.
 
 ## 10. Was an der ursprünglichen Idee nicht stimmte
 
@@ -828,7 +994,7 @@ Ende hat, und hört sonst dort auf, mit dem Hinweis auf `symbolon vault fork res
   `resolve-fork` einem Rollback direkt folgen darf, fehlte unter den Abhilfen.
 - **P16, Schranken des verworfenen Zweigs.** Sie gelten auf B nicht. Der Server kann einen Kopf, den nur A ausschloss, in die
   Kette von B bringen; der Auflösende bestätigt ihn dann. Sie weiter gelten zu lassen, hielte nach einem Restore ehrliche
-  Tresore an. Der Client zeigt solche Köpfe deshalb vor dem Auflösen.
+  Tresore an. Der Client zeigt solche Köpfe deshalb vor dem Auflösen und vor dem Annehmen einer Auflösung.
 - **P17, Prüfung vor dem Signieren.** Sie muss alle Schranken des gültigen Logs umfassen, auch wartende. Sonst signiert ein
   ehrlicher Admin eine Schranke, die keine Kette erfüllt.
 - **P18, wozu VL-11 und VL-12 dienen.** VL-11 schützt gegen einen fehlerhaften oder bösartigen Admin, VL-12 gegen einen
@@ -896,15 +1062,16 @@ indem er die Rolle neu setzt. Aufgetreten nur in zufälligen Läufen mit Selbsta
   zurückliegt als beim Log. Der Client holt die Köpfe vor der Meldung noch einmal (P12); ob das hinter einem Replikat genügt, ist nicht untersucht.
 - Ein Kopf kann eine Position nennen, die nach einem Fork nur auf dem verworfenen Zweig A existiert. Eine solche Kette
   ist auf B schon heute ungültig. Der Entwurf ändert daran nichts.
-- Die Prüfung der Köpfe gegen ein noch wartendes Log (4.3) gibt es im Code nicht. Im Modell ist sie gerechnet, aber nicht
-  zusammen mit einem Fork.
-- Fünf Versuche und die Pausen in 4.5 und 6 sind geschätzt.
-- Die Aussagen über den Code beruhen auf Lesen der genannten Stellen. Ausgeführt wurde davon nichts.
+- Die Prüfung der Köpfe gegen ein noch wartendes Log (4.3) ist im Modell nicht zusammen mit einem Fork gerechnet, und auch die
+  Simulation löst keine Forks auf.
+- Fünf Versuche in 4.5 und die Pausen in 6 sind geschätzt.
+
+Die Punkte sind als OI-341 festgehalten. Aussagen über den Code in den Abschnitten 1 bis 7 beschreiben den Stand vor der
+Umsetzung („heute“); was daraus geworden ist, steht in 9.4.
 
 ## 13. Änderungen der Spezifikation
 
-Mit W1 eingetragen, überall als „specified, not implemented (OI-308)“. Die geltenden Regeln, auch HD-10, beschreiben bis zur
-Umsetzung weiter den Ist-Stand.
+Mit W1 eingetragen, seit W5 umgesetzt.
 
 | Stelle | Änderung |
 |---|---|
@@ -914,8 +1081,9 @@ Umsetzung weiter den Ist-Stand.
 | 03 FR-7, FR-10 | `resolve-fork` nennt das Kettenende von B; Untergrenze nach dem Wechsel; Schranken von A |
 | 04 §2, §3 | HD-3, HD-9, HD-10 (Verweise), neu HD-11, HD-12, SY-10; SY-8 (Köpfe noch einmal holen) |
 | 05 §5.1, §9 | RV-9 (Reihenfolge, Nacharbeit, Freigabe, Rotation), Verweise in SH-9, RV-2b, RV-7 |
-| 06 | geplante Zeilen nach 9.3 |
+| 06 | Zeilen nach 9.3, alle mit Test |
 | 07 CS-10 | Ausnahme: Log-Marke bleibt bei einem Verstoß gegen HD-11 |
 | 28 RU-3, RU-6 | Wiederhochladen mit `head`, ohne Schalter (OI-336) |
 | docs/bedrohungsmodell.md | Grenze zu OI-308 neu gefasst |
-| spec/open-issues.md | OI-308 bleibt offen (Wellen); neu OI-335 (E10), OI-336 (F1), OI-337 (F2) |
+| spec/00 | Grenzen am Ende eines Schreibrechts (W6) |
+| spec/open-issues.md | OI-308 erledigt (W6); neu OI-335 (E10), OI-336 (F1), OI-337 (F2), OI-340 bis OI-342 |

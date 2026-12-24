@@ -17,7 +17,7 @@ const at = new Date(Date.now() - 3_600_000).toISOString();
 const until = new Date(Date.now() + 1_800_000).toISOString();
 
 function alert(partial: Partial<SecurityAlert> & Pick<SecurityAlert, 'id' | 'kind'>): SecurityAlert {
-  return { severity: 'warning', name: '', vault: null, detail: '', changes: [], at: null, until: null, decision: null, ...partial };
+  return { severity: 'warning', name: '', vault: null, detail: '', changes: [], at: null, until: null, own: null, named: null, entries: [], decision: null, ...partial };
 }
 
 /** One alert of every kind, as the Go side produces them. */
@@ -122,6 +122,54 @@ describe('AlertsView', () => {
     await waitFor(() => {
       expect(list.queryByRole('heading', { name: title })).toBeNull();
     });
+  });
+
+  it('explains a vault that contradicts its log and names who keeps changing one', async () => {
+    const data = sampleData(Date.now());
+    const stopped = (id: string, detail: string, partial: Partial<SecurityAlert> = {}) =>
+      alert({ id, kind: 'vault-contradiction', severity: 'alarm', name: 'Bob', vault: id, detail, own: '7 (0a1b2c3d)', named: '5 (99887766)', ...partial });
+    data.security.alerts = [
+      stopped('Ops', 'some', { entries: ['Router', 'VPN'] }),
+      stopped('Lab', 'none', { own: '', named: '' }),
+      stopped('Web', 'unknown'),
+      stopped('Alt', 'short', { own: null }),
+      alert({ id: 'settle:1', kind: 'contested', vault: 'Ops', name: 'Bob, 1a2b3c4d' }),
+    ];
+    await openAlerts({ data });
+    const cards = within(screen.getByRole('list', { name: 'Meldungen' })).getAllByRole('listitem');
+    const text = cards.map((c) => c.textContent);
+    expect(text[0]).toContain('Tresor „Ops“ angehalten');
+    expect(text[0]).toContain('„Router“, „VPN“');
+    expect(text[0]).toContain('Ein Protokolleintrag von Bob nennt als letzte Änderung: 5 (99887766). Dieses Gerät hat bisher angenommen: 7 (0a1b2c3d).');
+    expect(text[0]).toContain('Symbolon verwirft nichts von selbst. Der Ausweg ist ein neuer Tresor');
+    expect(text[1]).toContain('Kein Eintrag, den dieses Gerät angenommen hat, ist in Zweifel.');
+    expect(text[1]).toContain('nennt als letzte Änderung: keine. Dieses Gerät hat bisher angenommen: keine.');
+    expect(text[2]).toContain('Welche Einträge betroffen sind, ist nicht bekannt');
+    expect(text[3]).toContain('Der Server hält neuere Änderungen dieses Tresors zurück.');
+    expect(text[3]).not.toContain('neuer Tresor');
+    for (const card of text.slice(0, 4)) {
+      expect(card).toContain('geben nichts aus diesem Tresor heraus');
+    }
+    expect(text[4]).toContain('Diese Konten ändern den Tresor gerade ständig: Bob, 1a2b3c4d.');
+    expect(cards.flatMap((c) => within(c).queryAllByRole('button'))).toHaveLength(0); // nothing here to discard
+    await expectAccessible();
+  });
+
+  it('explains a damaged vault and renews the key it owes', async () => {
+    const data = sampleData(Date.now());
+    data.security.alerts = [
+      alert({ id: 'broken:1', kind: 'broken-chain', severity: 'alarm', vault: 'Ops', detail: 'malformed', decision: 'complete' }),
+      alert({ id: 'broken:2', kind: 'broken-chain', severity: 'alarm', vault: 'Lab', detail: 'invalid' }),
+    ];
+    const { user } = await openAlerts({ data });
+    const cards = within(screen.getByRole('list', { name: 'Meldungen' })).getAllByRole('listitem');
+    expect(cards[0]?.textContent).toContain('keine gültige Änderung');
+    expect(cards[0]?.textContent).toContain('noch seinen alten Schlüssel');
+    expect(cards[1]?.textContent).toContain('Unterschrift, Berechtigung oder Reihenfolge');
+    expect(cards[1]?.textContent).not.toContain('alten Schlüssel');
+    expect(within(cards[1] as HTMLElement).queryAllByRole('button')).toHaveLength(0);
+    await user.click(within(cards[0] as HTMLElement).getByRole('button', { name: /^Schlüssel erneuern/ }));
+    expect(await screen.findByText('Der Schlüssel ist erneuert.')).toBeTruthy();
   });
 
   it('claims nothing an alert does not say', async () => {

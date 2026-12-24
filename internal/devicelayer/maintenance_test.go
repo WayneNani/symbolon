@@ -55,6 +55,7 @@ func TestResumeSharing(t *testing.T) {
 		t.Fatalf("a failed follow-up: %v", w.notices)
 	}
 	delete(w.tr.fail, "PutVaultEnvelope")
+	w.notices = nil
 	s.ResumeSharing(w.ctx)
 	if !w.noted("completed 1 pending sharing step(s)") || len(w.eng.Outbox()) != 0 {
 		t.Fatalf("resume: %v %+v", w.notices, w.eng.Outbox())
@@ -408,7 +409,7 @@ func TestReanchorWaitingForRelease(t *testing.T) {
 
 	r, err := w.eng.ReleasableVault(w.ctx, v)
 	must(t, err)
-	_, err = w.eng.ReleaseVault(w.ctx, w.d, v, r.Mark)
+	_, err = w.eng.ReleaseVault(w.ctx, w.d, v, r)
 	must(t, err)
 	_, err = w.eng.SyncVault(w.ctx, v)
 	must(t, err) // the own heads were accepted before the rotation
@@ -513,7 +514,7 @@ func TestRotateOnce(t *testing.T) {
 	released := w.waitingVault()
 	r, err := w.eng.ReleasableVault(w.ctx, released)
 	must(t, err)
-	_, err = w.eng.ReleaseVault(w.ctx, w.d, released, r.Mark)
+	_, err = w.eng.ReleaseVault(w.ctx, w.d, released, r)
 	must(t, err)
 	if s.rotatedByIdentity(w.ctx, released) {
 		t.Fatal("a release counts as the vault rotation")
@@ -524,7 +525,7 @@ func TestRotateOnce(t *testing.T) {
 	}
 }
 
-// bobSetsRole appends bob's set-role entry for principal to vault v.
+// bobSetsRole appends bob's set-role entry for principal to vault v, without a head as a client from before 04 HD-12 does.
 func (w *world) bobSetsRole(v, principal logs.ID, r logs.Role) {
 	w.t.Helper()
 	_, err := w.bobEng.SyncVault(w.ctx, v)
@@ -637,8 +638,8 @@ func TestRefreshShared(t *testing.T) {
 	}
 }
 
-// TestReanchorUnsynced: a vault whose last sync failed is tried with the others. Its failure is reported and does not
-// keep them from their anchors; the same failure of a synced vault ends the re-anchoring, which is then repeated.
+// TestReanchorUnsynced: a vault whose last sync failed is tried with the others, and its failure is only reported; the same
+// failure of a synced vault is an error, so that the re-anchoring is repeated. Neither keeps the others from their anchors.
 func TestReanchorUnsynced(t *testing.T) {
 	for _, unsynced := range []bool{true, false} {
 		w := newWorld(t)
@@ -652,7 +653,7 @@ func TestReanchorUnsynced(t *testing.T) {
 		w.notices = nil
 		err := s.Reanchor(w.ctx)
 		owed, key := s.OwesAnchor(w.secrets)
-		if (err == nil) != unsynced || owed == unsynced || key == unsynced {
+		if (err == nil) != unsynced || owed || key {
 			t.Fatalf("unsynced %v: %v, the next vault owes %v %v", unsynced, err, owed, key)
 		}
 		if told := strings.Contains(strings.Join(w.notices, "\n"), "vault gone: not re-anchored yet"); told != unsynced {

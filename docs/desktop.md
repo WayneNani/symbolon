@@ -470,6 +470,31 @@ der auf ein solches Konto wartet (OI-297), gibt die App nicht frei, weil sie kei
 Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freigabe macht ein Admin mit
 `symbolon vault release`.
 
+## Beschädigte und angehaltene Tresore (spec/04 HD-11, HD-12)
+
+- **Beschädigte Änderungen:** Bestehen die Änderungen eines Tresors die Prüfung nicht, benutzt die App ihn nicht, und unter
+  „Meldungen“ steht ein Alarm. Entfernst du ein Gerät, erneuerst die Wiederherstellungscodes oder lehnst einen Notfallzugriff
+  ab, braucht auch dieser Tresor einen neuen Schlüssel. Dafür fragt die App mitten im Vorgang, ob sie genau das Ende nennen
+  darf, das der Server zeigt. Der Dialog sagt, dass das endgültig ist und dass der Schaden vielleicht nur dir gezeigt wird;
+  „Endgültig bestätigen“ ist erst nach einem Moment aktiv. Der Vorgang wartet so lange, Sperren zählt als Nein. Nach einem Nein
+  behält der Tresor seinen alten Schlüssel, und die Meldung bietet „Schlüssel erneuern …“ an; die anderen Tresore bekommen
+  ihren neuen Schlüssel trotzdem. Schließt das Entsperren eine Wiederherstellung ab, kommt die Frage schon neben dem
+  Sperrbildschirm.
+- **Widerspruch:** Widersprechen die Änderungen eines Tresors seinem Protokoll, hält die App ihn an: Er bleibt lesbar, Schreiben
+  geht nicht. Die Meldung nennt, wer das Protokoll unterschrieben hat, beide Stände und die betroffenen Einträge, soweit
+  bekannt. Verworfen wird nichts; der Ausweg ist ein neuer Tresor. Heraus gibt die App aus dem ganzen Tresor nichts mehr:
+  Ausfüllen im Browser, Passkeys, Auto-Type, SSH-Agent, Agenten-Anfragen und Freigabelinks lassen ihn aus, ebenso Leak-Prüfung
+  und Icons. Ansehen und bewusstes Kopieren gehen weiter. Verbietet die Richtlinie der Organisation den Tresor auf diesem Gerät oder ist
+  dein Zugriff abgelaufen, ist er wie jeder andere weg.
+- **Gespeichert, aber nicht zurückgelesen:** Nimmt der Server eine Änderung an und liefert sie dann nicht aus, schließt der
+  Editor und die App sagt das. Die Änderung nicht noch einmal eingeben, der nächste Abgleich zeigt sie.
+- **Namen in Sicherheitsfragen und Meldungen:** Hast du die Sicherheitsnummer eines Kontakts nicht verglichen, steht dort
+  „(nicht verglichen, 1a2b3c4d)“ hinter dem Namen.
+- **Schreibrecht verloren, während du bearbeitest:** Nichts wird gespeichert, die Eingabe bleibt stehen. Du kannst sie als neuen
+  Eintrag im persönlichen Tresor speichern (Anhänge werden nicht kopiert).
+- Vor `vault release`, dem Auflösen eines Tresor-Forks und dem Entzug eines Mitglieds zeigt nur die CLI wartende Änderungen,
+  weil die App diese Vorgänge nicht hat.
+
 ## Sicherheitsmodell
 
 - **Ein gebundenes Objekt**, `vaultapp.Bindings`, mit genau den Methoden des UI-Vertrags (Golden-Test). Keine Methode

@@ -37,7 +37,7 @@ async function save(detail: ItemDetail, change: (form: HTMLFormElement) => void)
   const saved = vi.fn();
   render(
     <BackendProvider backend={backend} info={unlockedInfo}>
-      <ItemEditor mode={{ kind: 'edit', item: detail }} vaults={[]} onClose={() => undefined} onSaved={saved} />
+      <ItemEditor mode={{ kind: 'edit', item: detail }} vaults={[]} onClose={() => undefined} onSaved={saved} onUnread={() => undefined} />
     </BackendProvider>,
   );
   try {

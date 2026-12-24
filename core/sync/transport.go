@@ -19,18 +19,22 @@ type (
 
 // Append is one log entry to append (03 §1): seq, the entry hash of seq − 1 (nil for the genesis), the entry hash
 // and the canonical encoding. The server stores the hashes as given and enforces only continuity and one entry per
-// position.
+// position. Head is the field head of a vault-log entry (03 §5.1; zero: the entry has none): the server stores the entry
+// only while the head chain ends exactly there (SY-10, ErrConflict).
 type Append struct {
 	Seq   uint64
 	Prev  *Hash
 	Hash  Hash
 	Bytes []byte
+	Head  logs.HeadBinding
 }
 
 // HeadAppend is the next head record of a vault (04 §2, SY-5): seq, the head hash of seq − 1 (nil for the first
-// head), the head hash and the encoded HeadRecord.
+// head), the head hash, the encoded HeadRecord and the vault-log position that the head names (vault_log.seq), which the
+// server compares with the stored entries that name a head (SY-10, ErrConflict).
 type HeadAppend struct {
 	Seq    uint64
+	LogSeq uint64
 	Prev   *Hash
 	Hash   Hash
 	Record []byte
@@ -84,9 +88,35 @@ type OrgInvite struct {
 	RedeemedBy ID
 }
 
-// HeadPage is the answer to GetHeads: the encoded head records in order.
+// HeadPage is the answer to GetHeads: the encoded head records in order, number and hash of the last one as the server
+// states them (End, zero without a record), and whether the server states that it checks log and head chain in one step
+// (Binds, SY-10). An older server does not. The server compares entries with the values it states: they were given by the
+// writer of the head and need not be those of the record. A transport that reads a copy instead of a server cannot know
+// the end of the chain: it leaves Binds unset and says why in Copy.
 type HeadPage struct {
 	Records [][]byte
+	End     logs.HeadBinding
+	Binds   bool
+	Copy    error
+}
+
+// binds returns nil if an entry may name the end of the chain, else why not.
+func (p HeadPage) binds() error {
+	if p.Binds {
+		return nil
+	}
+	if p.Copy != nil {
+		return p.Copy
+	}
+	return ErrOldServer
+}
+
+// end returns the stated end of the chain of a page that reaches it: the empty chain without a record.
+func (p HeadPage) end() logs.HeadBinding {
+	if len(p.Records) == 0 {
+		return logs.NoHead()
+	}
+	return p.End
 }
 
 // Transport is the only way a client reaches a server (spec/harness.md). Every payload is opaque bytes; nothing a
@@ -154,8 +184,10 @@ type Transport interface {
 	// ListVaults returns the vaults in which the server lists the own account.
 	ListVaults(ctx context.Context) ([]Membership, error)
 	// SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). A new
-	// member must share an org with the caller.
-	SetVaultMember(ctx context.Context, vault, account ID, role string) error
+	// member must share an org with the caller. logSeq is the position in the vault log that the role comes from: the
+	// server refuses one beyond the last stored entry and one before the account's last accepted change (RV-9,
+	// ErrConflict).
+	SetVaultMember(ctx context.Context, vault, account ID, role string, logSeq uint64) error
 	// PutVaultEnvelope stores a TK envelope for a member account of a vault (vault admins); logSeq is the seq of the
 	// grant or rotate it belongs to (a hint).
 	PutVaultEnvelope(ctx context.Context, vault, account ID, logSeq uint64, payload []byte) (uint64, error)

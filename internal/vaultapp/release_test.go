@@ -1,9 +1,11 @@
 package vaultapp
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // stuckOrg builds OI-272 for the app's account: it owns an org in which bob became owner, set his own role to member
@@ -52,13 +54,13 @@ func TestReleaseOrg(t *testing.T) {
 	wantCode(t, err, CodeNotFound) // nothing shown yet
 	v, err := x.b.GetOrgAdmin(org.String())
 	must(t, err)
-	if len(v.Waiting) != 1 || v.Waiting[0].Type != logs.TypeSetRole || v.Waiting[0].Account != "Bob" ||
+	if len(v.Waiting) != 1 || v.Waiting[0].Type != logs.TypeSetRole || !strings.HasPrefix(v.Waiting[0].Account, "Bob (nicht verglichen, ") ||
 		len(v.Proposals) != 0 || len(v.Invitations) != 0 {
 		t.Fatalf("view %+v", v)
 	}
 	r, err := x.b.ReleaseOrg(org.String())
 	must(t, err)
-	if len(r.Released) != 1 || r.Released[0] != "Bob" || r.StillWaiting {
+	if len(r.Released) != 1 || r.Released[0] != v.Waiting[0].Account || r.StillWaiting {
 		t.Fatalf("release %+v", r)
 	}
 	v, err = x.b.GetOrgAdmin(org.String())
@@ -79,7 +81,7 @@ func TestReleaseOrgRefused(t *testing.T) {
 	_, err := x.b.GetOrgAdmin(org.String())
 	must(t, err)
 	x.app.mu.Lock()
-	x.app.s.released[org] = logs.LogRef{Seq: 1}
+	x.app.s.released[org] = sync.Release{Head: logs.LogRef{Seq: 1}}
 	x.app.mu.Unlock()
 	_, err = x.b.ReleaseOrg(org.String())
 	wantCode(t, err, CodeInvalid)

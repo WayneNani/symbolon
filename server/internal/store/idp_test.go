@@ -398,12 +398,12 @@ func TestIdPOrgRoleGate(t *testing.T) {
 
 	// Vault membership: alice, gated in org, adds only accounts she shares an open org with.
 	expire(alice)
-	is(t, "gated admin adds a co-member of the gated org", w.st.SetVaultMember(w.ctx, alice.dev(), u, carol.id, "read"),
+	is(t, "gated admin adds a co-member of the gated org", w.st.SetVaultMember(w.ctx, alice.dev(), u, carol.id, "read", nil),
 		store.ErrForbidden)
-	is(t, "gated admin adds a co-member of the open org", w.st.SetVaultMember(w.ctx, alice.dev(), u, dave.id, "read"), nil)
+	is(t, "gated admin adds a co-member of the open org", w.st.SetVaultMember(w.ctx, alice.dev(), u, dave.id, "read", nil), nil)
 	_, err = w.login(alice, org, 1)
 	is(t, "alice logs in again", err, nil)
-	is(t, "logged-in admin adds", w.st.SetVaultMember(w.ctx, alice.dev(), u, carol.id, "read"), nil)
+	is(t, "logged-in admin adds", w.st.SetVaultMember(w.ctx, alice.dev(), u, carol.id, "read", nil), nil)
 }
 
 // TestIdPLoginLocksMirror (spec/24 IP-10, IP-14, migration 00027): a login is recorded only under the mirror the

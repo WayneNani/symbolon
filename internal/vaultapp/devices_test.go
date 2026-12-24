@@ -162,6 +162,25 @@ func TestRemoveDeviceNotStored(t *testing.T) {
 	}
 }
 
+// TestRemoveDeviceOldServer (04 HD-12): at a server that cannot store the vault rotations that follow, the app says so,
+// stays open and changes nothing; after the update of the server the removal works.
+func TestRemoveDeviceOldServer(t *testing.T) {
+	w, x, v := secretsWorld(t)
+	phone := w.phone.d.Authority().String()
+	w.net.oldServer = true
+	wantCode(t, x.b.RemoveDevice(phone), CodeServerUpdate)
+	if x.app.LockState() != Unlocked || x.app.s.d.AKEpoch() != 0 || x.app.s.reanchor || len(w.net.revoked) != 0 {
+		t.Fatalf("state %v, epoch %d, revoked %v", x.app.LockState(), x.app.s.d.AKEpoch(), w.net.revoked)
+	}
+	_, err := x.b.CreateItem(v.String(), ItemDraft{Type: "note", Title: "weiter"})
+	must(t, err)
+	w.net.oldServer = false
+	must(t, x.b.RemoveDevice(phone))
+	if x.app.s.d.AKEpoch() != 1 || len(w.net.revoked) != 1 {
+		t.Fatalf("epoch %d, revoked %v", x.app.s.d.AKEpoch(), w.net.revoked)
+	}
+}
+
 // TestRemoveDeviceFailures: an unconfirmed device removes nothing; a journal that does not decode stops the unlock;
 // a re-anchoring that fails is retried by the next sync.
 func TestRemoveDeviceFailures(t *testing.T) {

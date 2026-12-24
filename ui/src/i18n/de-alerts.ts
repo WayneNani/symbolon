@@ -54,6 +54,25 @@ export const deAlerts = {
   'alerts.rotation-pending.title': 'Schlüssel von „{vault}“ noch nicht erneuert',
   'alerts.rotation-pending.body':
     'Jemand wurde aus dem Tresor entfernt, aber der Schlüssel ist noch der alte: Neue Einträge könnten für ihn lesbar sein. Das Gerät eines Tresor-Admins erneuert ihn beim nächsten Abgleich.',
+  'alerts.contested.title': 'Vorgang in „{vault}“ nicht fertig geworden',
+  'alerts.contested.body':
+    'Diese Konten ändern den Tresor gerade ständig: {name}. Deshalb wurde der Tresorschlüssel nicht erneuert oder ein Zugriff nicht beendet. Der nächste Abgleich versucht es erneut. Bleibt es dabei, sprich mit ihnen oder entziehe ihnen den Schreibzugriff.',
+  'alerts.vault-contradiction.title': 'Tresor „{vault}“ angehalten: Seine Änderungen widersprechen seinem Protokoll',
+  'alerts.vault-contradiction.heads':
+    'Ein Protokolleintrag von {name} nennt als letzte Änderung: {named}. Dieses Gerät hat bisher angenommen: {own}.',
+  'alerts.vault-contradiction.none': 'keine',
+  'alerts.vault-contradiction.cause':
+    'Der Server oder ein früheres Mitglied mit seiner Hilfe hat Änderungen eingeschoben, ersetzt oder zurückgehalten.',
+  'alerts.vault-contradiction.short':
+    'Der Server hält neuere Änderungen dieses Tresors zurück. Was dieses Gerät schon angenommen hat, ist nicht in Zweifel. Bleibt die Meldung stehen, vertraue diesem Server nicht.',
+  'alerts.vault-contradiction.some': 'In Zweifel, weil das Protokoll sie so nicht kennt: {entries}.',
+  'alerts.vault-contradiction.nothing': 'Kein Eintrag, den dieses Gerät angenommen hat, ist in Zweifel.',
+  'alerts.vault-contradiction.unknown':
+    'Welche Einträge betroffen sind, ist nicht bekannt: Der Server belegt nicht, was das Protokoll nennt. Prüfe alle, die sich zuletzt geändert haben.',
+  'alerts.vault-contradiction.release':
+    'Ausfüllen im Browser und in anderen Apps, Auto-Type, SSH-Agent, Agenten-Anfragen und Freigabelinks geben nichts aus diesem Tresor heraus.',
+  'alerts.vault-contradiction.way':
+    'Die Einträge bleiben hier lesbar, ändern kannst du sie nicht. Symbolon verwirft nichts von selbst. Der Ausweg ist ein neuer Tresor, in den du übernimmst, was du geprüft hast.',
   'alerts.key-conflict.title': 'Anderer Schlüssel für {name}',
   'alerts.key-conflict.body':
     'Dein anderes Gerät kennt für dieses Konto, diese Organisation oder diese Maschine einen anderen Schlüssel als dieses Gerät. Es wurde nichts übernommen. Vergleiche die Sicherheitsnummer, bevor du etwas teilst.',
@@ -114,6 +133,27 @@ export const deAlerts = {
   'alerts.emergency-check-failed.body':
     'Ob jemand Notfallzugriff auf dein Konto will, konnte nicht geprüft werden: {error} Der nächste Abgleich versucht es erneut.',
 
+  'alerts.broken-chain.title': 'Tresor „{vault}“ nicht benutzbar: Seine Änderungen sind beschädigt',
+  'alerts.broken-chain.body':
+    'Dieses Gerät benutzt den Tresor deshalb nicht. Frag ein anderes Mitglied, ob er dort noch geht: Dann zeigt der Server den Schaden nur dir, und du solltest ihm nicht vertrauen. Sonst ist der Ausweg ein neuer Tresor.',
+  'alerts.broken-chain.owed':
+    'Der Tresor hat noch seinen alten Schlüssel. Ein Gerät oder Mitglied, das du entfernt hast, kennt ihn. Du kannst ihn erneuern; vorher wirst du gefragt.',
+  'alerts.complete': 'Schlüssel erneuern …',
+  'alerts.complete.done': 'Der Schlüssel ist erneuert.',
+  'broken.title': 'Beschädigte Änderungen in „{vault}“ bestätigen?',
+  'broken.reason.malformed': 'Der Server liefert für diesen Tresor etwas, das keine gültige Änderung ist.',
+  'broken.reason.invalid':
+    'Der Server liefert für diesen Tresor eine Änderung, bei der Unterschrift, Berechtigung oder Reihenfolge nicht stimmt.',
+  'broken.end': 'Der neue Schlüssel muss die letzte Änderung des Tresors nennen. Laut Server ist das Nummer {change}:',
+  'broken.final': 'Wenn du bestätigst, ist das endgültig:',
+  'broken.stops':
+    'Wer diese beschädigten Änderungen bekommt, kann den Tresor nie wieder benutzen. Der Ausweg ist dann ein neuer Tresor.',
+  'broken.others':
+    'Vielleicht zeigt der Server den Schaden nur dir, und bei anderen Mitgliedern ist alles heil. Dann können ab jetzt sie den Tresor nicht mehr benutzen. Frag vorher nach, ob er bei ihnen noch geht.',
+  'broken.otherwise':
+    'Wenn du nicht bestätigst, behält der Tresor seinen alten Schlüssel. Was du gerade entfernst, kennt ihn noch. Du kannst das später bei den Meldungen nachholen.',
+  'broken.no': 'Nicht bestätigen',
+  'broken.yes': 'Endgültig bestätigen',
   'alerts.end': 'Anmeldung beenden …',
   'alerts.end.title': '{what} {name}… beim Server abmelden?',
   'alerts.end.body':

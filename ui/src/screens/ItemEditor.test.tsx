@@ -317,6 +317,87 @@ describe('ItemEditor', () => {
     expect(draft?.fields.map((f) => f.value)).toEqual(['a', 'bc']);
   });
 
+  it('offers the personal vault, only on request, when the vault takes no changes any more', async () => {
+    const { user, form, backend } = await openEdit(/^Forgejo Favorit/);
+    const copy = vi.spyOn(backend, 'saveToPersonal');
+    backend.setFailure('updateItem', 'unavailable');
+    await user.type(input(form, 'Titel'), ' neu');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    expect((await form.findByRole('alert')).textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
+    const name = 'Als neuen Eintrag im persönlichen Tresor speichern';
+    expect(form.queryByRole('button', { name })).toBeNull();
+    backend.setFailure('updateItem', 'write-lost');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    await user.type(input(form, 'Passwort'), 'Nach-dem-Fehler-3'); // the input after the failure counts
+    await user.click(await form.findByRole('button', { name: 'Speichern' }));
+    expect((await form.findByRole('alert')).textContent).toContain('Es wurde nichts gespeichert.');
+    expect(input(form, 'Titel').value).toBe('Forgejo neu');
+    expect(input(form, 'Passwort').value).toBe('Nach-dem-Fehler-3');
+    expect(copy).not.toHaveBeenCalled();
+    await expectAccessible();
+    await user.click(form.getByRole('button', { name }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('heading', { name: 'Forgejo neu' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Passwort zeigen' }));
+    expect(await screen.findByText('Nach-dem-Fehler-3')).toBeTruthy();
+    const found = await backend.listItems({ scope: { kind: 'all' }, text: 'forgejo', filter: 'all' });
+    expect(found.map((i) => i.title).sort()).toEqual(['Forgejo', 'Forgejo Runner Token', 'Forgejo neu']);
+  });
+
+  it('closes and says so when a change is saved but not read back yet', async () => {
+    const { user, form, backend } = await openEdit(/^Forgejo Favorit/);
+    const copy = vi.spyOn(backend, 'saveToPersonal');
+    const list = vi.spyOn(backend, 'listItems');
+    backend.setFailure('updateItem', 'write-lost');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    await form.findByRole('button', { name: /im persönlichen Tresor/ });
+    list.mockClear();
+    backend.setFailure('updateItem', 'saved-unread');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull(); // no input to save again, no offer of another vault
+    });
+    expect(await screen.findByText(/Die Änderung ist gespeichert, aber noch nicht zurückgelesen\./)).toBeTruthy();
+    expect(copy).not.toHaveBeenCalled();
+    expect(list).toHaveBeenCalled();
+  });
+
+  it('says that attachments stay behind and that an org may forbid copies', async () => {
+    const { user, form, backend } = await openEdit(/^Backup-Schlüssel/);
+    backend.setFailure('updateItem', 'write-lost');
+    backend.setFailure('saveToPersonal', 'unavailable');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    expect(await form.findByText(/Anhänge des Eintrags werden dabei nicht kopiert\./)).toBeTruthy();
+    await user.click(form.getByRole('button', { name: 'Als neuen Eintrag im persönlichen Tresor speichern' }));
+    await waitFor(() => {
+      expect(form.getByRole('alert').textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
+    });
+    backend.setFailure('saveToPersonal', 'no-copies'); // the offer stood after the first failure
+    await user.click(form.getByRole('button', { name: 'Als neuen Eintrag im persönlichen Tresor speichern' }));
+    await waitFor(() => {
+      expect(form.getByRole('alert').textContent).toContain('Die Organisation erlaubt keine Kopien');
+    });
+    expect(form.queryByRole('button', { name: /im persönlichen Tresor/ })).toBeNull();
+  });
+
+  it('keeps the chosen vault when a new item no longer goes there', async () => {
+    const { user, form, backend } = await openCreate();
+    const copy = vi.spyOn(backend, 'saveToPersonal');
+    backend.setFailure('createItem', 'write-lost');
+    const vault = form.getByRole<HTMLSelectElement>('combobox', { name: 'Tresor' });
+    const other = [...vault.options].map((o) => o.value).find((v) => v !== vault.value) ?? '';
+    await user.selectOptions(vault, other);
+    await user.type(input(form, 'Titel'), 'Router');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    await user.click(await form.findByRole('button', { name: 'Als neuen Eintrag im persönlichen Tresor speichern' }));
+    expect(vault.value).toBe(other);
+    expect(copy.mock.calls[0]?.[0]).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'Router' })).toBeTruthy();
+  });
+
   it('edits file items without fields or URLs', async () => {
     const { form } = await openEdit(/^Backup-Schlüssel/);
     expect(form.queryByRole('button', { name: 'Feld hinzufügen' })).toBeNull();

@@ -3,6 +3,7 @@ package vaultapp
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -62,6 +63,9 @@ const (
 	alertGrantExpired  = "grant-expired"
 	alertRotationOpen  = "rotation-pending"
 	alertKeyConflict   = "key-conflict"
+	// alertContested: other members' devices keep changing a vault, so that a step of this device there never came to its
+	// end (05 RV-9, sync.RaceError); Name lists the accounts.
+	alertContested = "contested"
 
 	severityAlarm   = "alarm"
 	severityWarning = "warning"
@@ -89,7 +93,8 @@ type SecurityAlert struct {
 	Vault *string `json:"vault"`
 	// Detail is the alarm kind, the number of conflicts or of further requests, the reason of a request, the kind of a
 	// sign-in ("device", "passkey", "recovery", "emergency", "credential"), "unverified" for an emergency request that
-	// does not verify, the owner's name for a request to a trustee, or the error code; "" otherwise.
+	// does not verify, the owner's name for a request to a trustee, which items of a contradicting vault are in doubt
+	// (stopped.go), why the changes of a vault do not validate (broken.go), or the error code; "" otherwise.
 	Detail string `json:"detail"`
 	// Changes are the account-log entries of an account change, in log order; empty otherwise.
 	Changes []AccountChange `json:"changes"`
@@ -98,8 +103,14 @@ type SecurityAlert struct {
 	// Until is the end of a released access or the earliest release of a break-glass or emergency request, null
 	// otherwise.
 	Until *string `json:"until"`
-	// Decision is the decision that resolves the alert ("accept", "acknowledge", "end" or "veto"); null for a condition
-	// that ends only with its cause.
+	// Own and Named are, for a vault that contradicts its log, the last change of the vault that this device accepted and
+	// the one that the log names, as number and short hash ("" for none); null otherwise. Entries are the titles of the
+	// items in doubt.
+	Own     *string  `json:"own"`
+	Named   *string  `json:"named"`
+	Entries []string `json:"entries"`
+	// Decision is the decision that resolves the alert ("accept", "acknowledge", "end", "veto" or "complete"); null for a
+	// condition that ends only with its cause.
 	Decision *string `json:"decision"`
 }
 
@@ -366,6 +377,7 @@ func (s *session) alertList() []SecurityAlert {
 	out = append(out, s.emergencyAlerts()...)
 	out = append(out, s.registrationAlerts()...)
 	out = append(out, s.accessAlerts()...)
+	out = append(out, s.contradictionAlerts()...)
 	out = append(out, s.settleAlerts()...)
 	for _, id := range s.eng.Unseen() {
 		a, _ := s.d.Log().Authority(id) // Unseen lists active authorities of the log
@@ -375,6 +387,9 @@ func (s *session) alertList() []SecurityAlert {
 	for i := range out {
 		if out[i].Changes == nil {
 			out[i].Changes = []AccountChange{}
+		}
+		if out[i].Entries == nil {
+			out[i].Entries = []string{}
 		}
 	}
 	slices.SortStableFunc(out, func(a, b SecurityAlert) int { return cmp.Compare(rank(a.Severity), rank(b.Severity)) })
@@ -461,7 +476,7 @@ func (s *session) accessAlerts() []SecurityAlert {
 		}
 		for _, v := range r.Open {
 			a := SecurityAlert{ID: fmt.Sprintf("request:%s:%s", r.Vault, v.Server.ID), Kind: alertAccessRequest,
-				Severity: severityInfo, Name: s.accountName(v.Request.Requester.Account), Vault: vault,
+				Severity: severityInfo, Name: s.personName(v.Request.Requester.Account), Vault: vault,
 				Detail: displaySafe(v.Request.Reason), At: unixISO(v.Server.Created)}
 			if v.Request.Mode == access.ModeBreakGlass {
 				a.Kind, a.Severity, a.At, a.Until = alertBreakGlass, severityAlarm, unixISO(v.Seen), unixISO(v.ReleaseAt)
@@ -479,12 +494,21 @@ func (s *session) settleAlerts() []SecurityAlert {
 	var out []SecurityAlert
 	for _, f := range s.alerts.settle {
 		owed, key := s.layer().OwesAnchor(f.vault)
+		pending, own := s.eng.OwesRotation(f.vault)
+		if devicelayer.Damaged(f.err) {
+			// After a restart the log cannot be read before the own anchor: only the error tells that a step is owed.
+			failed := errors.Is(f.err, sync.ErrBrokenHeads)
+			out = append(out, s.brokenAlert(f, slices.Contains([]bool{key, own, failed}, true)))
+			continue
+		}
 		if f.unsynced && !owed {
 			continue
 		}
 		a := SecurityAlert{ID: "settle:" + f.vault.String(), Kind: alertRotationOpen, Severity: severityWarning,
 			Vault: s.anchorName(f.vault)}
-		if pending, _ := s.eng.OwesRotation(f.vault); !pending && !key {
+		if who := racers(f.err); who != nil {
+			a.Kind, a.Name = alertContested, s.personNames(who)
+		} else if !pending && !key {
 			a.Kind, a.Detail = alertFollowupError, string(codeOf(f.err))
 		}
 		out = append(out, a)
@@ -590,6 +614,8 @@ func (s *session) resolveAlert(ctx context.Context, id, decision string) error {
 			return s.endRegistration(ctx, id)
 		case decisionVeto:
 			return s.veto(ctx)
+		case decisionComplete:
+			return s.completeKeyChange(ctx, id)
 		}
 		return s.acknowledge(id)
 	}

@@ -78,8 +78,9 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   `until` and `request` of `grant` and the types `breakglass` and `end-breakglass` in vault logs (spec/15). From
   1.0 on, every type or body key added to a known log kind comes with a new version (the entry formats are frozen
   otherwise); a new log kind or a changed meaning of an existing key is a new version as well. Version 3
-  (**specified, not implemented**, OI-308) adds the key `head` to `revoke`, `rotate`, `set-role`, `resolve-fork` and
-  `anchor` in vault logs (§5.1); a client of today stops at such an entry with `logs.ErrUnsupportedVersion`.
+  (OI-308) adds the key `head` to `revoke`, `rotate`, `set-role`, `resolve-fork` and `anchor` in vault logs (§5.1); an
+  older client stops at such an entry with `logs.ErrUnsupportedVersion`. All devices and machines of a vault must
+  therefore be updated before one of them writes such an entry (docs/betrieb.md).
 - EV-4 (minimum): the lower bound of the allow-list is the client's built-in minimum (07 CS-1). A forced migration
   (R6) that retires a format raises it in a release; writers then write at least it. `min_version` of the account
   log (AL-7) makes a client that does not implement it stop and ask for an update; it does not reject entries with a
@@ -155,7 +156,7 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   principle is that of FR-5 (v), (vi): a resolution never widens rights or relaxes a restriction without the user
   seeing it; the carry-over re-appends what A restricted. Only the branch the server serves can
   be kept, since the server appends to one log; keeping the other branch requires the operator to restore it on the
-  server, after which the roles of A and B swap. With §5.1 (specified, not implemented) the `resolve-fork`, the
+  server, after which the roles of A and B swap. By §5.1 the `resolve-fork`, the
   `revoke` and `set-role` to read of the carry-over and the `rotate` name the end of B's head chain (04 HD-12).
   Personal vaults have no `resolve-fork` (VL-2): their only signer
   is the owner's identity, so a fork of a personal vault comes from an account-log fork and is handled by FR-9.
@@ -221,16 +222,21 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   accepted. Such a suffix stays stopped (FR-6); the user then resolves the log under FR-7 from this device, which
   holds A, and carries the reduction over. The drops are reported (`sync.Engine.Dropped`; the CLI prints them after
   `symbolon fork accept` and `symbolon contact fork accept`).
-- FR-10 (heads after a switch): head chains have no resolution entry. When a vault log switches (FR-8, FR-9), and
-  at an account switch whose abandoned entry is at seq `g` for every vault whose head state records an author
-  position of that account (07 CS-9 `authors`) with seq `≥ g` (heads written on the abandoned branch: by the device
-  itself, which was on it until then, or, at a pin move of FR-12, by the other account), the client drops the vault's head state, its in-memory copy and its keys and accepts the served head chain like a client that never saw
-  the vault (07 §8): until the gossip of its own devices (07 XC-2) shows a higher head, the server can serve an older
-  head chain of that vault (the freshness limit G7). A head-chain fork without a log switch stays a hard stop
-  (HD-2). With §5.1 (specified, not implemented) the served chain must satisfy every barrier of B, so it reaches at
-  least the head that the resolution names. Barriers that only A holds do not count on B: a head they excluded can
-  become valid there. Keeping them would stop honest vaults after a server restore (28 W-B), so the resolver's client
-  shows such heads before the resolution instead.
+- FR-10 (heads after a switch): head chains have no resolution entry. When a vault log switches (FR-8, FR-9), and at an
+  account switch whose abandoned entry is at seq `g` for every vault whose head state records an author position of that
+  account (07 CS-9 `authors`) with seq `≥ g` (heads written on the abandoned branch: by the device itself, which was on
+  it until then, or, at a pin move of FR-12, by the other account), the client drops the vault's head state, its
+  in-memory copy and its keys and accepts the served head chain like a client that never saw the vault (07 §8): until
+  the gossip of its own devices (07 XC-2) shows a higher head, the server can serve an older head chain of that vault
+  (the freshness limit G7). A head-chain fork without a log switch stays a hard stop (HD-2). By 04 HD-11 the served
+  chain must satisfy every barrier of B, so it reaches at least the head that the resolution names. Barriers that only A
+  holds do not count on B: a head they excluded can become valid there. Keeping them would stop honest vaults after a
+  server restore (28 W-B), so the client lists such heads before its user resolves the fork or accepts a resolution
+  (`LogFork.Readmitted`). The list of a resolver belongs to exactly the end that its entries name (04 HD-12). If the
+  served chain does not validate, the list ends at the first head that cannot be read, and the client says so
+  (`LogFork.HeadsErr`): a resolution that names such an end after the confirmation of 04 HD-12 may make heads valid that
+  nobody was shown. A member may accept a resolution in that state, or it could never follow one whose resolver
+  confirmed such an end.
 - FR-11 (limits): a malicious server can still withhold a resolution or the log (denial of service); roll a client
   that has not seen a resolution back to before it (G7); and show different branches to different members for as
   long as their objects never meet (a partition). A member detects a partition through any object of the other
@@ -464,10 +470,10 @@ Role      = "read" | "write" | "admin"
   `pending_rotation`. VL-10 is checked on the branch that carries the entry; whether a client on the abandoned branch
   accepts that branch is decided by FR-8 against its copy.
 
-### 5.1 Entries that name a head (OI-308; specified, not implemented)
+### 5.1 Entries that name a head (OI-308)
 
-Until this section is implemented, VL-4, VL-5, VL-10 and AN-4 hold without `head`, and the closing head (04 HD-10) is the
-only protection. Reasons, alternatives and the order of the work are in docs/entwurf-kopfbindung.md (German).
+Clients check VL-11, VL-12 and 04 HD-11 and write every entry of VL-11 with `head` (04 HD-12; `core/logs`, `core/items`,
+`core/sync`). Reasons and alternatives are in docs/entwurf-kopfbindung.md (German).
 
 An entry that ends a right or an epoch, or releases waiting objects, names the end of the head chain (04 §2) at the
 moment it was signed. Such an entry is a **barrier**: 04 HD-11 says which heads it admits, HD-12 what its signer checks,
@@ -489,11 +495,15 @@ anchor        body = { release: [id], head: HeadRef | null }
   other entry carries it, and none of a personal vault does (04 HD-10: a single author; its `rotate` waits in the journal
   of an account rotation, 05 RB-6, and must not race with a write). `null` means that the chain has no head, never that
   the signer knows none. Along the log `head.seq` never decreases, an equal `seq` has the equal `hash`, and `null` stands
-  only while no earlier entry named a head. Otherwise `logs.ErrMalformed`. `hash` is the hash of the named head in that
+  only while no earlier entry named a head. Otherwise `logs.ErrMalformed`; in the types that do not define the key at all
+  (`grant` and the others) and in org and account logs it is an unknown key (LV-3), in version 1 and 2 it is EV-2, all
+  `logs.ErrMalformed` too. `hash` is the hash of the named head in that
   head's own generation (01 GN-4).
 - VL-12 (transition): an entry of the kinds of VL-11 without `head` (version 1 or 2) is valid only while no earlier entry
   of the log carries `head`; afterwards it is `logs.ErrMalformed`. A client that omits `head` therefore cannot undo the
-  protection of a log that has it.
+  protection of a log that has it. A client that cannot write `head` refuses its own such entry before the upload with
+  `logs.ErrUnsupportedVersion` ("update needed"): nothing is damaged. For that reason no release may read version 3
+  without writing it once another client writes it (waves W2 and W4 ship together).
 - VL-11 and VL-12 depend on the log alone. Whether the named head exists is not a question of the log's validity: a
   dispute about heads must not make a removal invalid, and every verifier of the log reaches the same result, also one
   without heads.
@@ -593,6 +603,12 @@ account-log position, so that every verifier evaluates the same identity.
   position: its position is the one its pre-rotation sync validated after the confirmation (05 §4 step 9, OI-83);
   objects the removed authority signed before that sync are the residual of AN-3. A log for which the client holds
   no position at all is not anchored: every object of the superseded identity after the genesis counts as stale.
+  A device that leaves the abandoned branch of an org- or vault-log fork (FR-7, FR-8) shows such objects of the kept
+  branch before its user decides, and does not refuse: a refusal would keep the device on the abandoned branch for good,
+  since nobody can take the objects away. Entries count from the fork point on, heads after the accepted head, or all of
+  them if the served chain does not hold that head (`LogFork.Stale`, `LogFork.StaleHeads`). The entries of the resolution
+  anchor the resolver's stale entries; stale heads keep waiting for an anchor (04 HD-3) until another admin removes the
+  account.
   A device that leaves the abandoned branch of an account-log fork with its own resolution takes its positions from
   the kept branch, validated before it writes the resolution (05 §5, OI-271); a head chain up to such a position is
   accepted against the account log before the resolution. A head that a device signed itself before it learned of a
@@ -624,11 +640,9 @@ account-log position, so that every verifier evaluates the same identity.
   HD-3, OI-297). Residual: as with a removal, a release accepts objects that a removed authority of the released account forged
   after that account's rotation started; only that account's client holds the position validated before the
   rotation (AN-2) and can tell. The admin decides on what it is shown; until it releases, the log stays stopped
-  (fail closed). A release is not bound to the list: it clears whatever the log and the head chain hold for the named
-  accounts, and a head that arrives after it for an older position is accepted until a closing head stands (04 HD-10),
-  which the releasing client writes right after the release; before it asks, it says that every older change the server
-  holds by then counts as valid. With §5.1 (specified, not implemented, OI-308) a release names the last head shown
-  and makes no head after it usable (04 HD-11). Formal models M17 and M20 (spec/formal). Rejected alternatives:
+  (fail closed). In a vault log a release names the last head shown (§5.1) and makes no head after it usable (04 HD-11), so
+  it covers the list and nothing else. A release without `head` by an older client clears whatever the head chain holds for
+  the named accounts until a closing head stands (04 HD-10). Formal models M17 and M20 (spec/formal). Rejected alternatives:
   letting the account append its own anchor without a role (the server mirror
   lets only owners, admins and managers append, SH-1; opening it to every member would let any member stop the log
   with bytes the server cannot check, and a member that removed itself is not served the log at all), and dropping

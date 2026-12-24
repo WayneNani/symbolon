@@ -94,7 +94,7 @@ func (x *device) vaultAccept(ctx context.Context, arg, name string) error {
 		"the safety number in person or by a call.\nWith your acceptance the account becomes a contact: this device then "+
 		"uses every vault it shares with you.\n", shortID(v), o.Role, name, owner.Account, o.SafetyNumber, name)
 	x.hold.reopen = true
-	if !yes(x.e, fmt.Sprintf("Accept %s? [y/N] ", name)) {
+	if !yes(x.e, fmt.Sprintf("Accept %s? [y/N] ", oneLine(name))) {
 		return sync.ErrDeclined
 	}
 	if _, err := x.eng.AcceptOwner(ctx, owner); err != nil {
@@ -114,8 +114,8 @@ func (x *device) vaultAccept(ctx context.Context, arg, name string) error {
 // ownerName returns the contact name of an account, which the user must give for a new contact. The name of another
 // contact is refused: it would make one account pass for the other.
 func (x *device) ownerName(id logs.ID, name string) (string, error) {
-	if known := x.accountName(id); known != shortID(id) {
-		return known, nil
+	if stored, known := x.contactOf(id); known {
+		return stored, nil
 	}
 	if name == "" {
 		return "", usageErr("say who owns the vault: %s", vaultAcceptUsage)

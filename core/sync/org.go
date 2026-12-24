@@ -383,7 +383,7 @@ func (e *Engine) CreateOrg(ctx context.Context, d *account.Device) (logs.OrgRef,
 // uploadOrg appends a validated entry without follow-ups to an org log and syncs it: it must hold the entry then (SY-9).
 func (e *Engine) uploadOrg(ctx context.Context, w *ClientState, en *logs.Entry) error {
 	entries := []*logs.Entry{en}
-	return e.send(ctx, entries, nil, false, func() error { return e.syncedOrg(ctx, w, entries) })
+	return e.send(ctx, nil, entries, nil, func() error { return e.syncedOrg(ctx, w, entries) })
 }
 
 // MirrorManager is the server-side org role of a member that manages a group (OL-3, SH-1): it may append to the
@@ -480,7 +480,7 @@ func (e *Engine) appendOrg(ctx context.Context, w *ClientState, o *logs.OrgLog, 
 		}
 	}
 	entries := []*logs.Entry{en}
-	return e.send(ctx, entries, fs, true, func() error { return e.syncedOrg(ctx, w, entries) })
+	return e.send(ctx, nil, entries, fs, func() error { return e.syncedOrg(ctx, w, entries) })
 }
 
 // Invitation is what an org admin hands to an invitee out of band (05 §8): the OrgRef, which the invitee pins

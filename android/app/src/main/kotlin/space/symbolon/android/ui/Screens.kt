@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +40,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemSummary
@@ -93,6 +97,7 @@ fun SymbolonScreens(
                 }
             }
             state.confirm?.let { ConfirmDialog(it, vm::confirm, vm::dismissConfirm) }
+            state.broken?.let { BrokenChainDialog(it, state.brokenArmed, vm::answerBroken) }
         }
     }
 }
@@ -173,6 +178,25 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
         text = { Text(body) },
         confirmButton = { TextButton(onClick = confirm) { Text(action) } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Abbrechen") } },
+    )
+}
+
+/** The question of a running operation (spec/04 HD-12): a touch beside it answers nothing, back is a no. */
+@Composable
+private fun BrokenChainDialog(q: BrokenChain, armed: Boolean, answer: (Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { answer(false) },
+        properties = DialogProperties(dismissOnClickOutside = false),
+        title = { Text(Texts.brokenTitle(q)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (line in Texts.brokenBody(q)) Text(line)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { answer(true) }, enabled = armed) { Text("Endgültig bestätigen") }
+        },
+        dismissButton = { TextButton(onClick = { answer(false) }) { Text("Nicht bestätigen") } },
     )
 }
 

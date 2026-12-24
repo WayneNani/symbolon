@@ -59,16 +59,17 @@ func (r *Replay) GetLog(_ context.Context, id logs.LogID, from uint64) ([][]byte
 	return out, nil
 }
 
-// GetHeads implements sync.Transport: the accepted head record, if it is at or after from.
+// GetHeads implements sync.Transport: the accepted head record, if it is at or after from. No entry names the end of a copy
+// (04 HD-12).
 func (r *Replay) GetHeads(_ context.Context, vault logs.ID, from uint64) (sync.HeadPage, error) {
 	h, ok := r.head(vault)
 	if !ok {
 		return sync.HeadPage{}, ErrOffline
 	}
 	if h.Seq < from {
-		return sync.HeadPage{}, nil
+		return sync.HeadPage{Copy: ErrOffline}, nil
 	}
-	return sync.HeadPage{Records: [][]byte{slices.Clone(h.Record)}}, nil
+	return sync.HeadPage{Records: [][]byte{slices.Clone(h.Record)}, Copy: ErrOffline}, nil
 }
 
 // GetBlobs implements sync.Transport: the copied blobs among refs, by content hash (a blob the copy lacks is
@@ -179,7 +180,9 @@ func (*Replay) PutGossip(context.Context, []byte) error { return ErrOffline }
 func (*Replay) GetGossip(context.Context) ([][]byte, error) { return nil, ErrOffline }
 
 // SetVaultMember implements sync.Transport.
-func (*Replay) SetVaultMember(context.Context, logs.ID, logs.ID, string) error { return ErrOffline }
+func (*Replay) SetVaultMember(context.Context, logs.ID, logs.ID, string, uint64) error {
+	return ErrOffline
+}
 
 // PutVaultEnvelope implements sync.Transport.
 func (*Replay) PutVaultEnvelope(context.Context, logs.ID, logs.ID, uint64, []byte) (uint64, error) {

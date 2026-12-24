@@ -74,7 +74,9 @@ func TestSharing(t *testing.T) {
 	// Vaults, membership and envelopes.
 	vault := logs.NewID()
 	ok(t, a.s.CreateVault(ctx, vault))
-	ok(t, a.s.SetVaultMember(ctx, vault, b.id, "read"))
+	is(t, "role from no entry", a.s.SetVaultMember(ctx, vault, b.id, "read", 0), sync.ErrConflict)
+	ok(t, a.s.AppendLog(ctx, logs.LogID{Kind: logs.KindVault, ID: vault}, sync.Append{Hash: logs.Hash{1}, Bytes: []byte{1}}))
+	ok(t, a.s.SetVaultMember(ctx, vault, b.id, "read", 0))
 	for i := range 5 {
 		_, err := a.s.PutVaultEnvelope(ctx, vault, b.id, uint64(i), []byte{byte(i)})
 		ok(t, err)
@@ -101,7 +103,7 @@ func TestSharing(t *testing.T) {
 	}
 	ok(t, a.s.SetOrgMember(ctx, org, b.id, ""))
 	is(t, "not a member", a.s.SetOrgMember(ctx, org, b.id, ""), sync.ErrNotFound)
-	is(t, "set member refused", b.s.SetVaultMember(ctx, vault, b.id, "admin"), sync.ErrForbidden)
+	is(t, "set member refused", b.s.SetVaultMember(ctx, vault, b.id, "admin", 0), sync.ErrForbidden)
 }
 
 // TestSharingMaliciousResponses: pages that do not advance, ids of the wrong size and lists over the limits.

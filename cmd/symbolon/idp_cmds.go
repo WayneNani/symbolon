@@ -123,7 +123,7 @@ func (x *device) idpLogin(ctx context.Context, name string, scopes []string, noB
 	// that is no owner or admin of the org (IP-15).
 	x.linkIdPVaults(ctx, org)
 	at := time.Unix(int64(x.e.clock()+v.MaxAge), 0).UTC().Format(time.RFC3339) //nolint:gosec // G115: Unix seconds
-	fmt.Fprintf(x.e.stdout, "IdP login for %s as %s, valid on this device until %s.\n", name, res.Claims.Subject, at)
+	fmt.Fprintf(x.e.stdout, "IdP login for %s as %s, valid on this device until %s.\n", name, oneLine(res.Claims.Subject), at)
 	if !enforced {
 		fmt.Fprintln(x.e.stdout, "The server does not enforce the org's IdP policy yet: an owner or admin of the org "+
 			"runs 'symbolon org idp login' to set it up there.")
@@ -243,7 +243,7 @@ func (x *device) idpStatus(ctx context.Context, name string) error {
 		return err
 	}
 	w := x.e.stdout
-	fmt.Fprintf(w, "IdP policy of %s: issuer %s, client %s, login valid for %s", name, v.Issuer, v.ClientID,
+	fmt.Fprintf(w, "IdP policy of %s: issuer %s, client %s, login valid for %s", name, oneLine(v.Issuer), oneLine(v.ClientID),
 		time.Duration(v.MaxAge)*time.Second) //nolint:gosec // G115: at most 7 days
 	if v.Group != "" {
 		fmt.Fprintf(w, ", group %q", v.Group)

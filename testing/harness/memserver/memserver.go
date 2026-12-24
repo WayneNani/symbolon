@@ -1,7 +1,8 @@
 // Package memserver is an honest in-memory Symbolon server for the malicious-server harness (spec/harness.md). It
 // stores opaque bytes and enforces the same server-side rules as server/ (server/README.md): one write per log
 // position, head position, item revision and id; sequence continuity (seq n needs seq n − 1 with the stated hash,
-// item rev n needs rev n − 1); vault roles for reads and writes; size limits; pairing and confirmation rendezvous
+// item rev n needs rev n − 1); vault log and head chain checked in one step (04 SY-10); roles set only from the newest
+// log position (05 RV-9); vault roles for reads and writes; size limits; pairing and confirmation rendezvous
 // with one request and one response per id, a poll token and a 10-minute lifetime; pairing requests only while an
 // existing device of the account holds its pairing window open (05 PR-11); and the rate limits as counters (8
 // pairing requests per window, 10 recovery fetches per account and hour). It never inspects content, so honest
@@ -78,6 +79,7 @@ type record struct {
 	prev   *logs.Hash
 	hash   logs.Hash
 	bytes  []byte
+	bound  logs.HeadBinding // vault-log entries: the head the entry names (SY-10)
 }
 
 type blob struct {
@@ -97,6 +99,7 @@ type vault struct {
 	envelopes   []shareEnvelope
 	attachments map[logs.ID]*attachment
 	former      map[logs.ID]uint64 // former member → readable prefix of its account log for the members (former.go)
+	positions   map[logs.ID]uint64 // account → log position of its last accepted role, also of removed ones (05 RV-9)
 }
 
 // shareEnvelope is a TK envelope of a vault addressed to an account or a machine.
@@ -234,6 +237,15 @@ func (s *Server) SetRole(v, account logs.ID, role string) {
 	}
 	vd.roles[account] = role
 	s.remember(account, v)
+}
+
+// LoseHeads drops the heads of a vault from number keep on, as a server restored from a backup does.
+func (s *Server) LoseHeads(v logs.ID, keep uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if vd, ok := s.vaults[v]; ok && keep < uint64(len(vd.heads)) {
+		vd.heads = vd.heads[:keep:keep]
+	}
 }
 
 // Envelopes returns every envelope and wrap stored for an account (for assertions).
@@ -394,13 +406,54 @@ func (c *Session) AppendLog(_ context.Context, id logs.LogID, e sync.Append) err
 	if err := next(list, e.Seq, e.Prev); err != nil {
 		return err
 	}
+	if !e.Head.IsZero() {
+		if id.Kind != logs.KindVault {
+			return sync.ErrInvalid
+		}
+		if !endsAt(c.s.vaults[id.ID].heads, e.Head) {
+			return sync.ErrConflict
+		}
+	}
 	w := c.s.write()
 	c.s.logs[id] = append(list, record{w: w, author: c.account, seq: e.Seq, prev: e.Prev, hash: e.Hash,
-		bytes: bytes.Clone(e.Bytes)})
+		bytes: bytes.Clone(e.Bytes), bound: e.Head})
 	if id.Kind == logs.KindAccount {
 		c.s.appendLeaf(w, id.ID, e.Seq, e.Hash)
 	}
 	return nil
+}
+
+// endsAt reports whether a head chain ends exactly at the head that an entry names (SY-10).
+func endsAt(heads []record, b logs.HeadBinding) bool {
+	ref, named := b.Head()
+	if !named {
+		return len(heads) == 0
+	}
+	n := len(heads)
+	return n > 0 && heads[n-1].seq == ref.Seq && heads[n-1].hash == ref.Hash
+}
+
+// fits reports whether a head agrees with every stored entry of the vault log that names a head s (SY-10): at a position
+// after the head's own, the head is numbered s at most and is that head if it has its number; at one before or equal, it
+// is numbered above s.
+func fits(entries []record, h sync.HeadAppend) bool {
+	for _, en := range entries {
+		if en.bound.IsZero() {
+			continue
+		}
+		ref, named := en.bound.Head()
+		after := !named || h.Seq > ref.Seq
+		if en.seq <= h.LogSeq {
+			if !after {
+				return false
+			}
+			continue
+		}
+		if after || (h.Seq == ref.Seq && h.Hash != ref.Hash) {
+			return false
+		}
+	}
+	return true
 }
 
 // next checks one write per position and continuity for the next record of a chain.
@@ -439,14 +492,15 @@ func (c *Session) GetHeads(_ context.Context, v logs.ID, from uint64) (sync.Head
 	if err := c.member(v, false); err != nil {
 		return sync.HeadPage{}, err
 	}
+	out := sync.HeadPage{Binds: true}
 	vd, ok := c.s.vaults[v]
 	if !ok {
-		return sync.HeadPage{}, nil
+		return out, nil
 	}
-	var out sync.HeadPage
 	for _, r := range vd.heads {
 		if r.seq >= from && c.visible(r.w) {
 			out.Records = append(out.Records, bytes.Clone(r.bytes))
+			out.End = logs.BindHead(logs.HeadRef{Seq: r.seq, Hash: r.hash})
 		}
 	}
 	return out, nil
@@ -464,6 +518,9 @@ func (c *Session) PutHead(_ context.Context, v logs.ID, h sync.HeadAppend) error
 	vd := c.s.vaults[v]
 	if err := next(vd.heads, h.Seq, h.Prev); err != nil {
 		return err
+	}
+	if !fits(c.s.logs[logs.LogID{Kind: logs.KindVault, ID: v}], h) {
+		return sync.ErrConflict
 	}
 	vd.heads = append(vd.heads, record{w: c.s.write(), author: c.account, seq: h.Seq, prev: h.Prev, hash: h.Hash, bytes: bytes.Clone(h.Record)})
 	return nil
@@ -798,6 +855,16 @@ func (s *Server) Log(id logs.LogID) [][]byte {
 	return out
 }
 
+// Role returns an account's role in the access mirror of a vault ("" without one), without a permission check.
+func (s *Server) Role(v, account logs.ID) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if vd, ok := s.vaults[v]; ok {
+		return vd.roles[account]
+	}
+	return ""
+}
+
 // Heads returns the stored head records of a vault.
 func (s *Server) Heads(v logs.ID) [][]byte {
 	s.mu.Lock()
@@ -826,7 +893,8 @@ func (s *Server) CloneWithClock(now func() uint64) *Server {
 	}
 	for id, v := range s.vaults {
 		nv := &vault{roles: map[logs.ID]string{}, heads: append([]record(nil), v.heads...), blobs: map[sync.BlobRef]blob{},
-			envelopes: append([]shareEnvelope(nil), v.envelopes...), former: maps.Clone(v.former)}
+			envelopes: append([]shareEnvelope(nil), v.envelopes...), former: maps.Clone(v.former),
+			positions: maps.Clone(v.positions)}
 		for k, r := range v.roles {
 			nv.roles[k] = r
 		}

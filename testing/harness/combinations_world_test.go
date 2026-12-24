@@ -184,7 +184,8 @@ func (b *combBase) world(t *testing.T, c combination) *combWorld {
 	case c.vault == vaultPersonal:
 	case c.rotation == rotationPending:
 		noErr(t, combSync(admin, w.vault))
-		en, err := combEntry(admin, w.vault, logs.TypeRevoke, logs.RevokeBody{Principal: removed})
+		en, err := combEntry(admin, w.vault, logs.TypeRevoke, logs.RevokeBody{Principal: removed,
+			Head: servedEnd(t, admin.transport(), w.vault)})
 		noErr(t, err)
 		noErr(t, admin.e.AppendVault(n.ctx, w.vault, []*logs.Entry{en}))
 	case c.role == roleRevoked:
@@ -787,10 +788,10 @@ func (cutOff) AppendLog(context.Context, logs.LogID, sync.Append) error     { re
 func (cutOff) GetHeads(context.Context, logs.ID, uint64) (sync.HeadPage, error) {
 	return sync.HeadPage{}, errCut
 }
-func (cutOff) PutHead(context.Context, logs.ID, sync.HeadAppend) error        { return errCut }
-func (cutOff) PutBlob(context.Context, logs.ID, sync.BlobData) error          { return errCut }
-func (cutOff) PutEnvelope(context.Context, sync.Envelope) (uint64, error)     { return 0, errCut }
-func (cutOff) SetVaultMember(context.Context, logs.ID, logs.ID, string) error { return errCut }
+func (cutOff) PutHead(context.Context, logs.ID, sync.HeadAppend) error                { return errCut }
+func (cutOff) PutBlob(context.Context, logs.ID, sync.BlobData) error                  { return errCut }
+func (cutOff) PutEnvelope(context.Context, sync.Envelope) (uint64, error)             { return 0, errCut }
+func (cutOff) SetVaultMember(context.Context, logs.ID, logs.ID, string, uint64) error { return errCut }
 func (cutOff) GetBlobs(context.Context, logs.ID, []sync.BlobRef) ([]sync.BlobData, error) {
 	return nil, errCut
 }

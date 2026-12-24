@@ -70,9 +70,9 @@ func (s *Session) ListOrgs(ctx context.Context) ([]sync.Membership, error) {
 }
 
 // SetVaultMember implements sync.Transport.
-func (s *Session) SetVaultMember(ctx context.Context, vault, account sync.ID, role string) error {
+func (s *Session) SetVaultMember(ctx context.Context, vault, account sync.ID, role string, logSeq uint64) error {
 	_, err := unary(ctx, s, s.svc.share.SetVaultMember, &symbolonv1.SetVaultMemberRequest{VaultId: vault[:],
-		AccountId: account[:], Role: role})
+		AccountId: account[:], Role: role, LogSeq: &logSeq})
 	return err
 }
 
@@ -194,7 +194,7 @@ func (*MachineSession) ListVaults(context.Context) ([]sync.Membership, error) {
 }
 
 // SetVaultMember implements sync.Transport: forbidden.
-func (*MachineSession) SetVaultMember(context.Context, sync.ID, sync.ID, string) error {
+func (*MachineSession) SetVaultMember(context.Context, sync.ID, sync.ID, string, uint64) error {
 	return sync.ErrForbidden
 }
 

@@ -1,9 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,7 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
-	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Vault directory (phase 1): vault logs carry no names, so the names of the account's secrets vaults are kept as
@@ -104,6 +104,42 @@ func (x *device) directory() ([]vaultRef, error) {
 	return out, nil
 }
 
+// everyVault returns the vaults that a command over all vaults reads: the personal vault, the own directory and the vaults
+// shared with the account. A vault that this device cannot use now (it stops, 04 HD-11, is damaged, HD-12, or waits, 03
+// AN-4) does not keep the others from the command: it is left out and named, and the command ends with complete. Why is in the
+// notice of the refresh.
+func (x *device) everyVault(from string) ([]logs.ID, error) {
+	dir, err := x.directory()
+	if err != nil {
+		return nil, err
+	}
+	ids, out := []logs.ID{x.personal()}, []logs.ID{}
+	for _, v := range dirIDs(dir) {
+		if _, waits := x.waiting[v]; waits {
+			out = append(out, v)
+			continue
+		}
+		ids = append(ids, v)
+	}
+	ids = append(ids, x.shared...) // none of the directory (sharedVaults)
+	out = append(out, x.held...)
+	x.partial = len(out) > 0
+	for _, v := range out {
+		fmtNotice(x.e, fmt.Sprintf("vault %s is left out of the %s: this device cannot use it now, see the notice above",
+			x.vaultName(v), from))
+	}
+	return ids, nil
+}
+
+// complete returns the exit code of a command that did its work but left a vault out (everyVault), so that a script does
+// not take a partial export for a whole one; nil if none was left out.
+func (x *device) complete() error {
+	if x.partial {
+		return exitIncomplete
+	}
+	return nil
+}
+
 // resolveVault returns the id of a vault by name: "" or "personal" is the personal vault, then the own directory,
 // then the vaults shared with the account by the name they carry, then a hex id prefix of at least 8 digits.
 func (x *device) resolveVault(name string) (logs.ID, error) {
@@ -147,8 +183,11 @@ func dirIDs(dir []vaultRef) []logs.ID {
 	return out
 }
 
-// vaultName returns the name of a vault id for display.
-func (x *device) vaultName(id logs.ID) string {
+// vaultName returns the name of a vault id for display. Whoever administers a shared vault chose its name.
+func (x *device) vaultName(id logs.ID) string { return oneLine(x.storedVaultName(id)) }
+
+// storedVaultName returns the name of a vault id as it is stored, for records and exports.
+func (x *device) storedVaultName(id logs.ID) string {
 	if id == x.personal() {
 		return personalArg
 	}
@@ -195,22 +234,14 @@ func (x *device) writeItem(ctx context.Context, vault, item logs.ID, p *items.Pl
 // a new item). It is called again after a lost race.
 type buildFunc func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error)
 
-// writeItemWith seals a new revision of item in vault and writes a head (SY-3: after a lost race the vault is synced,
-// with its keys, since the winner may have rotated it, and the revision is built and written once more).
+// writeItemWith seals a new revision of item in vault and writes a head. After a lost race (SY-3), and while the server or
+// the new key of a rotation lags behind the log (05 RV-9), the vault is synced and the revision built and written again
+// (devicelayer.Session.Write).
 func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build buildFunc) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
-	var err error
-	for range 2 {
-		if err = x.tryWrite(ctx, vault, item, build); !errors.Is(err, sync.ErrConflict) {
-			return err
-		}
-		if err := x.layer().SyncVault(ctx, vault); err != nil {
-			return err
-		}
-	}
-	return err
+	return x.layer().Write(ctx, vault, false, func() error { return x.tryWrite(ctx, vault, item, build) })
 }
 
 func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, build buildFunc) error {
@@ -262,7 +293,7 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 	}
 	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list [--after <vault id>] | "+
 		"audit <vault> [--limit N] | "+
-		"accept <vault id> [--name <contact>] | decline <vault id> | release <vault> | "+
+		"accept <vault id> [--name <contact>] | decline <vault id> | release <vault> | rekey <vault> | "+
 		"fork <vault> [show | accept | resolve]")
 	shared := fs.Bool("shared", false, "a vault for sharing with other accounts (kind shared) instead of a secrets vault")
 	org := fs.String("org", "", "owned by this org (implies --shared)")
@@ -274,7 +305,7 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 	}
 	if len(pos) == 0 {
 		return usageErr("vault create [--shared] [--org <org>] <name> | list | accept <vault id> | decline <vault id> | " +
-			"audit <vault> | release <vault>")
+			"audit <vault> | release <vault> | rekey <vault>")
 	}
 	after, err := waitingSince(*afterArg)
 	if err != nil {
@@ -297,9 +328,11 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 		return x.vaultAudit(ctx, pos[1], *limit)
 	case pos[0] == "release" && len(pos) == 2:
 		return x.vaultRelease(ctx, pos[1])
+	case pos[0] == "rekey" && len(pos) == 2:
+		return x.vaultRekey(ctx, pos[1])
 	}
 	return usageErr("vault create [--shared] [--org <org>] <name> | list | accept <vault id> | decline <vault id> | " +
-		"audit <vault> | release <vault>")
+		"audit <vault> | release <vault> | rekey <vault>")
 }
 
 func (x *device) listVaults(ctx context.Context) error {
@@ -322,7 +355,7 @@ func (x *device) listVaults(ctx context.Context) error {
 // vaultLine describes a vault: name, id, kind, owner and the other principals with their roles.
 func (x *device) vaultLine(name string, id logs.ID) string {
 	vl := x.eng.VaultLog(id)
-	line := fmt.Sprintf("%-24s %s", name, id)
+	line := fmt.Sprintf("%-24s %s", oneLine(name), id)
 	if vl.Len() == 0 {
 		return line
 	}
@@ -388,20 +421,22 @@ func (x *device) createVault(ctx context.Context, name string, shared bool, orgN
 	if _, err := x.eng.SyncVault(ctx, v); err != nil {
 		return err
 	}
+	// A record that is saved but not read back must not leave a vault without the others. Each vault has a chain of its own.
+	var named, listed devicelayer.Unread
 	if kind == logs.VaultShared {
-		if err := x.writeItem(ctx, v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: name,
-			Tags: []string{vaultNameTag}}); err != nil {
+		if err := named.Next(x.writeItem(ctx, v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: name,
+			Tags: []string{vaultNameTag}})); err != nil {
 			return err
 		}
 	}
 	rec := &items.Plain{Type: items.TypeNote, Title: name, Tags: []string{dirTag},
 		Fields: []items.Field{{Kind: items.KindText, Label: dirLabel, Value: v.String()}}}
-	if err := x.writeItem(ctx, x.personal(), logs.NewID(), rec); err != nil {
+	if err := listed.Next(x.writeItem(ctx, x.personal(), logs.NewID(), rec)); err != nil {
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Created %s vault %s (%s).\n", kind, name, v)
 	if org == nil {
-		return nil
+		return cmp.Or(named.Err, listed.Err)
 	}
 	// The policy check passed for CreateVault and the writes above moments ago; it fails here only if the IdP login
 	// ran out in between, and GrantAdmins would then fail with the same refusal.
@@ -419,5 +454,5 @@ func (x *device) createVault(ctx context.Context, name string, shared bool, orgN
 	for _, a := range granted {
 		fmt.Fprintf(x.e.stdout, "Granted %s admin (the org's policy sets admin_access).\n", x.accountName(a))
 	}
-	return nil
+	return cmp.Or(named.Err, listed.Err)
 }

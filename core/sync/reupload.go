@@ -16,7 +16,7 @@ import (
 // Reuploaded is the outcome of Reupload for one log. Without an error, From is the length of the served log (the
 // first seq uploaded) and Uploaded the number of entries appended; a served log that already reaches the copy's end
 // gives Uploaded 0. Err stops the log: ErrFork when the served log is not a prefix of the copy (From is then the
-// first seq that differs), ErrGap when the copy does not reach back to the served log's end (From is the seq of the
+// first seq that differs), ErrHeadsLost when the next entry names a head that is not the last one at the server, ErrGap when the copy does not reach back to the served log's end (From is the seq of the
 // entry the copy starts after), a decoding error for a malformed served log, or the transport's error of the fetch or of the append of
 // entry From + Uploaded.
 type Reuploaded struct {
@@ -98,14 +98,38 @@ func (e *Engine) plan(ctx context.Context, id logs.LogID, entries []*logs.Entry)
 // reupload appends the planned entries in order through the normal append (RU-3) and stops at the first refusal.
 func (e *Engine) reupload(ctx context.Context, r Reuploaded, todo []*logs.Entry) Reuploaded {
 	for _, en := range todo {
-		err := e.cfg.Transport.AppendLog(ctx, r.Log, Append{Seq: en.Seq, Prev: en.Prev, Hash: en.Hash(), Bytes: en.Encode()})
-		if err != nil {
+		a := appendOf(en)
+		if err := e.holdsEnd(ctx, r.Log.ID, a.Head); err != nil {
+			r.Err = err
+			return r
+		}
+		if err := e.cfg.Transport.AppendLog(ctx, r.Log, a); err != nil {
 			r.Err = err
 			return r
 		}
 		r.Uploaded++
 	}
 	return r
+}
+
+// holdsEnd checks that the head chain of a vault ends at the server where an entry says (SY-10, 28 RU-3): an entry
+// without head needs nothing. A server that does not compare them would store an entry that no chain can satisfy.
+func (e *Engine) holdsEnd(ctx context.Context, vault ID, head logs.HeadBinding) error {
+	if head.IsZero() {
+		return nil
+	}
+	ref, _ := head.Head() // from the first head for the empty chain
+	page, err := e.cfg.Transport.GetHeads(ctx, vault, ref.Seq)
+	if err != nil {
+		return err
+	}
+	if err := page.binds(); err != nil {
+		return err
+	}
+	if page.end() != head {
+		return ErrHeadsLost
+	}
+	return nil
 }
 
 // removedFrom returns the authorities that an entry of todo removes in the validated copy l (RU-3): the restored

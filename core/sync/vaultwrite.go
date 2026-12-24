@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -11,7 +12,8 @@ import (
 
 // The one way in which an operation adds its own entries to a vault log: it builds them on a scratch copy of the log,
 // where they are validated before anything is uploaded (vaultChange), and uploads them (upload). Every step an entry of
-// the own account needs before or after its upload belongs here; againOnConflict repeats an operation that lost a race.
+// the own account needs before or after its upload belongs here; repeat starts an operation over that lost a race, and
+// disarm takes the right to write from the accounts it is about to remove (bind.go, mirror.go).
 // AppendVault is the other way, for entries that were signed before: they cannot be built again.
 
 // vaultChange is what one operation adds to one vault log.
@@ -21,12 +23,12 @@ type vaultChange struct {
 	log      *logs.VaultLog // the scratch copy: what the log is with the entries
 	orgRef   *LogRef        // for the entries of an org-owned vault (VL-7)
 	identity *crypto.AuthorityKeys
-	wrap     *account.Blob // the keyring wrap of the TK that the entries introduce, or nil
-	follow   []Followup    // performed in order once the server serves the entries (SH-9)
+	wrap     *account.Blob    // the keyring wrap of the TK that the entries introduce, or nil
+	follow   []Followup       // performed in order once the server serves the entries (SH-9)
+	bound    logs.HeadBinding // the end of the head chain that every entry of the change names (HD-12)
 
 	// How the uploads differ:
-	unrecorded bool // the change has no follow-ups by design: no state write before the upload
-	switches   bool // the operation moves the mark to the entries itself (FR-8): they are read back without a sync
+	switches bool // the operation moves the mark to the entries itself (FR-8): they are read back without a sync
 }
 
 // change starts a change on a scratch copy that the operation may append to.
@@ -60,7 +62,7 @@ func (c *vaultChange) addRotate(d *account.Device) (uint64, crypto.Secret, error
 		return 0, nil, err
 	}
 	rot := c.add(logs.TypeRotate, logs.VaultRotateBody{Epoch: epoch, TKCommit: logs.TKCommit(vault, epoch, tk),
-		Envelopes: refs})
+		Envelopes: refs, Head: c.bound})
 	if c.err != nil {
 		return 0, nil, c.err
 	}
@@ -84,24 +86,36 @@ func (e *Engine) upload(ctx context.Context, w *ClientState, c *vaultChange) err
 		}
 	}
 	vault := c.log.Vault()
-	return e.send(ctx, c.entries, c.follow, !c.unrecorded, func() error {
+	if err := e.send(ctx, c.log, c.entries, c.follow, func() error {
 		if c.switches {
 			return e.served(ctx, c.entries)
 		}
 		return e.synced(ctx, vault, c.entries, e.syncVaultLog(ctx, w, vault, e.vault(vault)))
-	})
+	}); err != nil {
+		return err
+	}
+	// Attempts that lost their race left follow-ups: this one performed those for the mirror, and the entries of the others
+	// never landed.
+	w.Outbox = slices.DeleteFunc(w.Outbox, func(f Followup) bool { return isStaged(c.follow, f) || neverLanded(c.log, f) })
+	return nil
 }
 
-// send keeps the order of every upload of log entries with follow-ups: with record, the follow-ups are saved first, in a
-// state write of their own (SH-9), so that an interruption anywhere leaves them for Resume; then the entries are
+// neverLanded reports whether another entry holds the position of the entry in l that f follows.
+func neverLanded(l *logs.VaultLog, f Followup) bool {
+	if f.Log != l.ID() || ofMirror(f) {
+		return false
+	}
+	return errors.Is(l.Contains(f.Entry), logs.ErrFork)
+}
+
+// send keeps the order of every upload of log entries with follow-ups: the follow-ups are saved first, in a state
+// write of their own (SH-9), so that an interruption anywhere leaves them for Resume; then the entries are
 // uploaded, then read back (SY-9), and only then the follow-ups are performed. A step that fails ends it, except a
-// read-back that found the entries in a log that waits for an anchor (AN-1).
-func (e *Engine) send(ctx context.Context, entries []*logs.Entry, follow []Followup, record bool,
+// read-back that found the entries in a log that waits for an anchor (AN-1). l is the log with the entries.
+func (e *Engine) send(ctx context.Context, l container, entries []*logs.Entry, follow []Followup,
 	readBack func() error) error {
-	if record {
-		if err := e.stage(follow); err != nil {
-			return err
-		}
+	if err := e.stage(follow); err != nil {
+		return err
 	}
 	if err := e.appendAll(ctx, entries); err != nil {
 		return err
@@ -110,19 +124,8 @@ func (e *Engine) send(ctx context.Context, entries []*logs.Entry, follow []Follo
 	if waits != nil && !errors.Is(waits, logs.ErrAnchorPending) {
 		return waits
 	}
-	if err := e.complete(ctx, follow); err != nil {
+	if err := e.complete(ctx, l, follow); err != nil {
 		return err
 	}
 	return waits
-}
-
-// againOnConflict runs attempt and, if it lost the race for a log position (ErrConflict), once more with again set.
-// Each attempt is an operation of its own (run): the second one starts from the state that the first one left and
-// prepares its entries anew.
-func againOnConflict(attempt func(again bool) error) error {
-	err := attempt(false)
-	if errors.Is(err, ErrConflict) {
-		return attempt(true)
-	}
-	return err
 }

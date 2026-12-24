@@ -12,7 +12,9 @@ const (
 	// BaseVersion is the lowest entry format version this client accepts and writes (its built-in minimum, 07 CS-1).
 	BaseVersion = 1
 	// Version is the highest entry format version this client implements: the allow-list is BaseVersion…Version.
-	Version = 2
+	Version = 3
+	// HeadVersion is the version that added the key head (VL-11): no entry of an older one names a head.
+	HeadVersion = 3
 )
 
 // addition is a type, or a key of a type's body, that a format version after BaseVersion added to a log kind (EV-3).
@@ -25,13 +27,19 @@ type addition struct {
 }
 
 // additions lists every type and body key added after BaseVersion (EV-3). Version 2 is the temporary access of
-// spec/15: the keys until and request of grant and the types breakglass and end-breakglass. Every later addition to
-// a known log adds a row with a new version and raises Version.
+// spec/15: the keys until and request of grant and the types breakglass and end-breakglass. Version 3 is the key head
+// of the entries that end a right to write, start an epoch or release waiting heads (VL-11). Every later addition to a
+// known log adds a row with a new version and raises Version.
 var additions = []addition{
 	{KindVault, TypeGrant, "until", 2},
 	{KindVault, TypeGrant, "request", 2},
 	{KindVault, TypeBreakGlass, "", 2},
 	{KindVault, TypeEndBreakGlass, "", 2},
+	{KindVault, TypeRevoke, "head", HeadVersion},
+	{KindVault, TypeRotate, "head", HeadVersion},
+	{KindVault, TypeSetRole, "head", HeadVersion},
+	{KindVault, TypeResolveFork, "head", HeadVersion},
+	{KindVault, TypeAnchor, "head", HeadVersion},
 }
 
 // requiredVersion returns the lowest format version that defines an entry of type typ in a log of kind k with a

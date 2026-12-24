@@ -458,7 +458,7 @@ func machineStatus(_ context.Context, e *env, h *home) error {
 		cache[c.Vault] = c
 	}
 	for _, g := range st.Grants {
-		line := fmt.Sprintf("Vault %s (%s)", g.Name, g.Vault)
+		line := fmt.Sprintf("Vault %s (%s)", oneLine(g.Name), g.Vault)
 		if c, ok := cache[g.Vault]; ok {
 			line += fmt.Sprintf(": cached %s, usable offline until %s", unix(c.Fetched), unix(c.Fetched+c.TTL))
 		}

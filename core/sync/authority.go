@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -52,6 +53,30 @@ func (a *Authority) Writer(vault items.ID, p items.LogRef, author items.Author) 
 	return id, nil
 }
 
+// errNoLog reports a vault without a validated log.
+var errNoLog = fmt.Errorf("%w: no validated log of the vault", ErrInvalid)
+
+// Barriers implements items.WriteAuthority (HD-11).
+func (a *Authority) Barriers(vault items.ID) ([]items.Barrier, error) {
+	v, ok := a.vaults[ID(vault)]
+	if !ok {
+		return nil, errNoLog
+	}
+	var out []items.Barrier
+	for _, b := range v.Barriers() {
+		out = append(out, toBarrier(b))
+	}
+	return out, nil
+}
+
+func toBarrier(b logs.Barrier) items.Barrier {
+	out := items.Barrier{Seq: b.Seq}
+	if h, named := b.Head.Head(); named {
+		out.Head = &items.HeadRef{Seq: h.Seq, Hash: items.Hash(h.Hash)}
+	}
+	return out
+}
+
 // removedLater reports whether an entry after seq from in the usable part of the vault log, signed by another
 // principal, removes account's write or releases account (AN-1, AN-4; 04 HD-3): the account holds write or admin
 // before the entry and neither after it (a revoke or set-role of the account), or the entry is an anchor whose
@@ -89,7 +114,7 @@ func releases(e *logs.Entry, account ID) bool {
 	if e.Type != logs.TypeAnchor {
 		return false
 	}
-	b := logs.CheckedBody[logs.AnchorBody](e.Body)
+	b := logs.CheckedBody[logs.VaultAnchorBody](e.Body)
 	return slices.Contains(b.Release, account)
 }
 

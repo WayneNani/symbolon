@@ -18,7 +18,9 @@ import (
 // but breaking off would throw away a device the server may already know. Lock does not wait for it either: it leaves
 // a note, and the setup locks the app itself as soon as it is done.
 //
-// Dialogs never run under App.mu.
+// Dialogs never run under App.mu, with one exception: the question about a damaged chain of item changes (broken.go) is
+// part of the operation that asks, because whoever is being removed could change the chain between two operations. A lock
+// ends it like a server call.
 type lockGate struct {
 	mu     stdsync.Mutex
 	ctx    context.Context // the operations' context until the next lock

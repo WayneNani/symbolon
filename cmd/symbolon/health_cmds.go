@@ -19,7 +19,7 @@ import (
 
 const healthUsage = "health [--no-network] [--json] | health hibp on|off|status"
 
-// Exit codes of `symbolon health` (HE-34).
+// Exit codes of `symbolon health` (HE-34); the exports end with exitIncomplete as well if they left a vault out (complete).
 const (
 	exitProblems   exitCode = 3
 	exitIncomplete exitCode = 4
@@ -109,15 +109,9 @@ func healthSetting(ctx context.Context, e *env, arg string) error {
 // healthInputs collects the items of every vault the device reads (HE-4): the personal vault, the secrets vaults of
 // the directory and the shared vaults; the CLI's own directory records are left out.
 func (x *device) healthInputs() ([]health.Input, error) {
-	dir, err := x.directory()
+	ids, err := x.everyVault("report")
 	if err != nil {
 		return nil, err
-	}
-	ids := append([]logs.ID{x.personal()}, dirIDs(dir)...)
-	for _, v := range x.shared {
-		if !containsID(ids, v) {
-			ids = append(ids, v)
-		}
 	}
 	var in []health.Input
 	for _, v := range ids {
@@ -177,12 +171,12 @@ func healthReport(ctx context.Context, e *env, noNet, asJSON bool) error {
 	if r.Leak == health.LeakIncomplete {
 		return exitIncomplete
 	}
-	return nil
+	return x.complete()
 }
 
 // itemName names an item of a report: vault, title and short id (the id tells untitled items apart).
 func (x *device) itemName(ref health.Ref) string {
-	return fmt.Sprintf("%s/%s (%s)", x.vaultName(logs.ID(ref.Vault)), ref.Title, shortID(logs.ID(ref.Item)))
+	return fmt.Sprintf("%s/%s (%s)", x.vaultName(logs.ID(ref.Vault)), oneLine(ref.Title), shortID(logs.ID(ref.Item)))
 }
 
 // leakLine describes the state of the breach check.
@@ -271,7 +265,7 @@ type healthItem struct {
 
 func (x *device) refJSON(ref health.Ref) healthRefJS {
 	v := logs.ID(ref.Vault)
-	return healthRefJS{Vault: x.vaultName(v), VaultID: v.String(), Item: logs.ID(ref.Item).String(), Title: ref.Title}
+	return healthRefJS{Vault: x.storedVaultName(v), VaultID: v.String(), Item: logs.ID(ref.Item).String(), Title: ref.Title}
 }
 
 func (x *device) printHealthJSON(r *health.Report) {

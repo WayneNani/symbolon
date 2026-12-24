@@ -93,15 +93,17 @@ type GrantBody struct {
 	Request *Hash `cbor:"request,omitempty"`
 }
 
-// VaultSetRoleBody is the body of a vault-log set-role.
+// VaultSetRoleBody is the body of a vault-log set-role. Head is present only with role read (VL-11).
 type VaultSetRoleBody struct {
-	Principal ID   `cbor:"principal"`
-	Role      Role `cbor:"role"`
+	Principal ID          `cbor:"principal"`
+	Role      Role        `cbor:"role"`
+	Head      HeadBinding `cbor:"head,omitzero"`
 }
 
 // RevokeBody is the body of revoke.
 type RevokeBody struct {
-	Principal ID `cbor:"principal"`
+	Principal ID          `cbor:"principal"`
+	Head      HeadBinding `cbor:"head,omitzero"`
 }
 
 // EnvelopeRef references the TK envelope of a principal in a vault rotate.
@@ -115,12 +117,25 @@ type VaultRotateBody struct {
 	Epoch     uint64        `cbor:"epoch"`
 	TKCommit  Hash          `cbor:"tk_commit"`
 	Envelopes []EnvelopeRef `cbor:"envelopes"`
+	Head      HeadBinding   `cbor:"head,omitzero"`
 }
 
-// AnchorBody is the body of anchor (03 §7): empty, or the accounts whose AN-1 obligations the anchor releases
-// (AN-4).
+// AnchorBody is the body of an org-log anchor (03 §7): empty, or the accounts whose AN-1 obligations the anchor
+// releases (AN-4).
 type AnchorBody struct {
 	Release []ID `cbor:"release,omitempty"`
+}
+
+// VaultAnchorBody is the body of a vault-log anchor (AnchorBody). Head is present only with a release (VL-11).
+type VaultAnchorBody struct {
+	Release []ID        `cbor:"release,omitempty"`
+	Head    HeadBinding `cbor:"head,omitzero"`
+}
+
+// VaultResolveForkBody is the body of a vault-log resolve-fork (VL-10); account and org logs have ResolveForkBody.
+type VaultResolveForkBody struct {
+	Abandoned LogRef      `cbor:"abandoned"`
+	Head      HeadBinding `cbor:"head,omitzero"`
 }
 
 // TKContext is the ctx of a TK envelope (02 §10, op "tk").
@@ -172,6 +187,7 @@ type VaultLog struct {
 	orgRef     LogRef
 	requests   map[Hash]uint64 // request_hash → seq of the grant that names it (15 AR-7)
 	setups     []*BreakGlass   // every break-glass setup of the log, in log order (15 §3)
+	barriers   []Barrier       // every entry with head, in log order (VL-11)
 }
 
 // NewVaultLog returns an empty copy of the vault log of vault, resolving signers and owners through res.
@@ -250,8 +266,12 @@ func (v *VaultLog) RotationPending() bool {
 // ClosingPosition returns the seq of the last usable entry after which a head of the vault should follow (04 HD-10): an
 // entry that ends an account's right to write (revoke, set-role to read, resolve-fork), starts a new epoch (rotate) or
 // makes waiting heads of an account usable (an anchor with a release). Once the head chain holds a head at this
-// position or later, HD-4 keeps out every head that references an earlier one. 0: no such entry.
+// position or later, HD-4 keeps out every head that references an earlier one. 0: no such entry, or a barrier follows
+// the last one: it fixes the whole chain before it (HD-11), and every such entry after it is a barrier too (VL-12).
 func (v *VaultLog) ClosingPosition() uint64 {
+	if len(v.Barriers()) > 0 {
+		return 0
+	}
 	for seq := v.Head().Seq; seq > 0; seq-- {
 		if closes(v.entries[seq]) {
 			return seq
@@ -260,7 +280,8 @@ func (v *VaultLog) ClosingPosition() uint64 {
 	return 0
 }
 
-// closes reports whether a validated entry asks for a head after it (ClosingPosition).
+// closes reports whether an entry with a checked body ends a right to write, starts an epoch or releases waiting heads:
+// in version 3 it carries head (VL-11), before it asks for a head after it (ClosingPosition).
 func closes(e *Entry) bool {
 	switch e.Type {
 	case TypeRevoke, TypeRotate, TypeResolveFork:
@@ -269,7 +290,7 @@ func closes(e *Entry) bool {
 		b := CheckedBody[VaultSetRoleBody](e.Body)
 		return b.Role == RoleRead
 	case TypeAnchor:
-		b := CheckedBody[AnchorBody](e.Body)
+		b := CheckedBody[VaultAnchorBody](e.Body)
 		return len(b.Release) > 0
 	default:
 		return false
@@ -765,6 +786,9 @@ func (v *VaultLog) setRole(e *Entry, s resolved) error {
 	if err := v.adminRemains(e, b.Principal, b.Role); err != nil {
 		return err
 	}
+	if err := v.bind(e, b.Head); err != nil {
+		return err
+	}
 	p.roles.set(e.Seq, b.Role)
 	v.dropRights(s, b.Principal, b.Role)
 	return nil
@@ -784,13 +808,16 @@ func (v *VaultLog) dropRights(s resolved, target ID, r Role) {
 // anchor validates an anchor (§7) with its release list (AN-4): principals admitted to the vault that are not admin
 // after seq − 1. The anchor clears their AN-1 obligations; SR-4 makes the signer an admin.
 func (v *VaultLog) anchor(e *Entry, s resolved) error {
-	var b AnchorBody
+	var b VaultAnchorBody
 	if err := decodeBody(e, &b); err != nil {
 		return err
 	}
 	admitted := func(id ID) bool { _, ok := v.principals[id]; return ok }
 	anchors := func(id ID) bool { return v.roleAt(id, e.Seq-1) == RoleAdmin }
 	if err := checkRelease(e, b.Release, admitted, anchors); err != nil {
+		return err
+	}
+	if err := v.bind(e, b.Head); err != nil {
 		return err
 	}
 	for _, id := range b.Release {
@@ -843,6 +870,9 @@ func (v *VaultLog) revoke(e *Entry, s resolved) error {
 	if err := v.adminRemains(e, b.Principal, RoleNone); err != nil {
 		return err
 	}
+	if err := v.bind(e, b.Head); err != nil {
+		return err
+	}
 	p.roles.set(e.Seq, RoleNone)
 	v.pendingRot.set(e.Seq, true)
 	v.dropRights(s, b.Principal, RoleNone)
@@ -851,7 +881,14 @@ func (v *VaultLog) revoke(e *Entry, s resolved) error {
 
 // resolveFork validates and applies a vault-log resolve-fork (VL-10, FR-7): it sets a pending rotation.
 func (v *VaultLog) resolveFork(e *Entry) error {
-	if err := v.checkAbandoned(e, "VL-10"); err != nil {
+	var b VaultResolveForkBody
+	if err := decodeBody(e, &b); err != nil {
+		return err
+	}
+	if err := v.checkAbandoned(e, b.Abandoned, "VL-10"); err != nil {
+		return err
+	}
+	if err := v.bind(e, b.Head); err != nil {
 		return err
 	}
 	v.pendingRot.set(e.Seq, true)
@@ -885,6 +922,9 @@ func (v *VaultLog) rotate(e *Entry, s resolved) error {
 		if env.Principal != want[i] {
 			return fail("VL-5", e.Seq, ErrMalformed)
 		}
+	}
+	if err := v.bind(e, b.Head); err != nil {
+		return err
 	}
 	v.tkCommits = append(v.tkCommits, b.TKCommit)
 	v.epochs.set(e.Seq, b.Epoch)

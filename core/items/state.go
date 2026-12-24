@@ -122,14 +122,30 @@ func (s *VaultState) prevOK(hd *Header) bool {
 	return *hd.Prev == t.Blob
 }
 
-// AcceptChain accepts a chain of heads that extends the last accepted head (HD-2…HD-7). Without an accepted head
+// AcceptChain accepts a chain of heads that extends the last accepted head (HD-2…HD-7, HD-11). Without an accepted head
 // the chain must start at the vault's first head (seq 0). A head signed by a superseded identity must be anchored by
 // a later head of the same account in the same chain whose account-log position is at or after the rotation (AN-1),
 // else ErrAnchorPending. The blob of a change may be missing only for an item that the chain changes again later and
 // whose last revision in the chain is a tombstone (HD-5a, a purged item). It returns every revision of the chain's
-// changes that was opened and verified. On error the state is unchanged.
+// changes that was opened and verified. The barriers of the vault log are checked also without new heads; a chain that
+// contradicts one is ErrFork, one that ends before a named head ErrMissing, both as a BarrierError. On error the state
+// is unchanged.
 func (s *VaultState) AcceptChain(r *Reader, steps []Step, blobs BlobSource) ([]*Revision, error) {
-	w, out, pending, err := s.walk(r, steps, blobs)
+	return s.accept(r, steps, blobs, true)
+}
+
+// AcceptPart is AcceptChain for the first part of a chain whose rest follows in another call, with another reader: the
+// chain may still end before a head that a barrier names. The caller must call AcceptChain for the rest, also when it is
+// empty, before it uses the state. A part without steps does nothing, whatever the reader.
+func (s *VaultState) AcceptPart(r *Reader, steps []Step, blobs BlobSource) ([]*Revision, error) {
+	if len(steps) == 0 {
+		return nil, nil
+	}
+	return s.accept(r, steps, blobs, false)
+}
+
+func (s *VaultState) accept(r *Reader, steps []Step, blobs BlobSource, complete bool) ([]*Revision, error) {
+	w, out, pending, err := s.walk(r, steps, blobs, complete)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +168,7 @@ type Waiting struct {
 // it, sorted by seq. A chain that AcceptChain accepts has none; any other error is AcceptChain's. The state is never
 // changed (a release of the authors, 03 AN-4, is decided on this list).
 func (s *VaultState) Waiting(r *Reader, steps []Step, blobs BlobSource) ([]Waiting, error) {
-	_, _, pending, err := s.walk(r, steps, blobs)
+	_, _, pending, err := s.walk(r, steps, blobs, true)
 	if err != nil {
 		return nil, err
 	}
@@ -170,21 +186,45 @@ type obligation struct {
 	need, seq uint64
 }
 
-// walk verifies a chain on a copy of the state and returns the copy, the revisions and the obligations still open.
-func (s *VaultState) walk(r *Reader, steps []Step, blobs BlobSource) (
+// chainWalk is what the steps of one walk share.
+type chainWalk struct {
+	r        *Reader
+	blobs    BlobSource
+	barriers []Barrier
+	pending  map[ID]obligation
+	purged   map[ID]Triple
+}
+
+// walk verifies a chain on a copy of the state and returns the copy, the revisions and the obligations still open. With
+// complete the chain must reach every head that a barrier names (HD-11 c). That comes before the open obligations: the
+// heads that are missing may hold the anchors.
+func (s *VaultState) walk(r *Reader, steps []Step, blobs BlobSource, complete bool) (
 	*VaultState, []*Revision, map[ID]obligation, error) {
 	w := s.clone()
+	barriers, err := r.Authority.Barriers(s.vault)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := s.checkAccepted(barriers); err != nil {
+		return nil, nil, nil, err
+	}
 	var out []*Revision
-	pending := map[ID]obligation{}
-	purged := s.purgedItems(r, steps, blobs)
+	c := &chainWalk{r: r, blobs: blobs, barriers: barriers, pending: map[ID]obligation{},
+		purged: s.purgedItems(r, steps, blobs)}
 	for i := range steps {
-		revs, err := w.step(r, &steps[i], blobs, pending, purged)
+		revs, err := w.step(c, &steps[i])
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		out = append(out, revs...)
 	}
-	return w, out, pending, nil
+	if complete {
+		end, ok := w.Head()
+		if err := checkComplete(barriers, end, ok, len(steps) == 0); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	return w, out, c.pending, nil
 }
 
 // purgedItems returns, for every item that has a change without a blob in the chain, its last triple in the chain
@@ -220,25 +260,14 @@ func (s *VaultState) isTombstone(r *Reader, t Triple, blobs BlobSource) bool {
 }
 
 // step verifies one head against the working state and applies it.
-func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]obligation,
-	purged map[ID]Triple) ([]*Revision, error) {
-	sh, err := s.decodeHead(st.Head)
+func (s *VaultState) step(c *chainWalk, st *Step) ([]*Revision, error) {
+	sh, identity, err := s.link(c.r.Authority, c.barriers, st.Head)
 	if err != nil {
 		return nil, err
 	}
 	h := &sh.Head
-	if err := s.checkLink(sh); err != nil {
-		return nil, err
-	}
-	if err := s.checkOrder(h); err != nil {
-		return nil, err
-	}
-	identity, err := sh.verify(r.Authority)
-	if err != nil {
-		return nil, err
-	}
-	anchor(pending, h.Seq, h.Author, identity)
-	revs, err := s.applyChanges(r, h, st.Changes, blobs, purged)
+	anchor(c.pending, h.Seq, h.Author, identity)
+	revs, err := s.applyChanges(c.r, h, st.Changes, c.blobs, c.purged)
 	if err != nil {
 		return nil, err
 	}
@@ -246,6 +275,26 @@ func (s *VaultState) step(r *Reader, st *Step, blobs BlobSource, pending map[ID]
 		return nil, err
 	}
 	return revs, nil
+}
+
+// link verifies an encoded head as the successor of the working state, without its content: HD-2, HD-3 (the anchor is
+// judged along the chain), HD-4, HD-6 and HD-11 a and b.
+func (s *VaultState) link(a WriteAuthority, barriers []Barrier, b []byte) (*SignedHead, Identity, error) {
+	sh, err := s.decodeHead(b)
+	if err != nil {
+		return nil, Identity{}, err
+	}
+	if err := s.checkLink(sh); err != nil {
+		return nil, Identity{}, err
+	}
+	if err := s.checkOrder(&sh.Head); err != nil {
+		return nil, Identity{}, err
+	}
+	identity, err := sh.verify(a)
+	if err != nil {
+		return nil, Identity{}, err
+	}
+	return sh, identity, checkBarriers(barriers, sh.ref(), sh.Head.VaultLog.Seq, false)
 }
 
 // anchor applies AN-1 along a chain: a head by an account clears that account's obligation if its account-log
@@ -438,10 +487,15 @@ func (s *VaultState) finish(sh *SignedHead) error {
 	if ItemsHash(s.Triples()) != sh.Head.Items {
 		return ErrIntegrity
 	}
+	s.advance(sh)
+	return nil
+}
+
+// advance makes sh the last head.
+func (s *VaultState) advance(sh *SignedHead) {
 	s.head = &sh.Head
 	s.headHash = sh.HeadHash
 	s.noteAuthor(sh.Head.Author)
-	return nil
 }
 
 // AcceptSnapshot accepts a head without a predecessor, for a client that has no accepted head of this vault yet
@@ -449,7 +503,8 @@ func (s *VaultState) finish(sh *SignedHead) error {
 // signed by a superseded identity cannot be anchored without the chain and is ErrAnchorPending (AN-1); blobs of
 // earlier heads are not checked for staleness (their heads are not visible). It checks HD-1, HD-3, IT-1…IT-6 for every blob, that no blob was written against a later vault-log position than
 // the head, that items and ik_kids are unique, and the flat hash (HD-7). A state that already holds a head is
-// ErrInvalid. On error the state is unchanged.
+// ErrInvalid. The barriers count for the head itself (HD-11); whether a head after a named one follows it cannot be
+// seen without the chain. On error the state is unchanged.
 func (s *VaultState) AcceptSnapshot(r *Reader, st Step, blobs BlobSource) ([]*Revision, error) {
 	if s.head != nil {
 		return nil, ErrInvalid
@@ -461,6 +516,9 @@ func (s *VaultState) AcceptSnapshot(r *Reader, st Step, blobs BlobSource) ([]*Re
 	}
 	identity, err := sh.verify(r.Authority)
 	if err != nil {
+		return nil, err
+	}
+	if err := w.checkSnapshot(r.Authority, sh); err != nil {
 		return nil, err
 	}
 	if identity.Superseded {
@@ -491,6 +549,18 @@ func (s *VaultState) AcceptSnapshot(r *Reader, st Step, blobs BlobSource) ([]*Re
 	}
 	*s = *w
 	return revs, nil
+}
+
+// checkSnapshot checks the barriers (HD-11) for the head of a snapshot, which is the end of the chain.
+func (s *VaultState) checkSnapshot(a WriteAuthority, sh *SignedHead) error {
+	barriers, err := a.Barriers(s.vault)
+	if err != nil {
+		return err
+	}
+	if err := checkBarriers(barriers, sh.ref(), sh.Head.VaultLog.Seq, false); err != nil {
+		return err
+	}
+	return checkComplete(barriers, sh.ref(), true, false)
 }
 
 // checkSnapshotBlob checks that a snapshot blob is not newer than its head and names a new item.

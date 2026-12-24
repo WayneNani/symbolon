@@ -79,6 +79,9 @@ func DecodeSignedHead(b []byte) (*SignedHead, error) {
 	return &SignedHead{Head: w.Head, HeadHash: w.Head.Hash(), sig: sig}, nil
 }
 
+// ref returns the number and the hash of the head.
+func (h *SignedHead) ref() HeadRef { return HeadRef{Seq: h.Head.Seq, Hash: h.HeadHash} }
+
 // verify checks the author's write right and identity (HD-3) and the head signature. It returns the identity.
 func (h *SignedHead) verify(auth WriteAuthority) (Identity, error) {
 	identity, err := auth.Writer(h.Head.Vault, h.Head.VaultLog, h.Head.Author)

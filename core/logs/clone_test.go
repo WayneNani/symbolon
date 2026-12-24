@@ -146,6 +146,7 @@ func TestCloneVault(t *testing.T) {
 	w.add(TypeGrant, GrantBody{Principal: Principal{Machine: &m}, Bundle: KeyOf(key(77).Bundle()), Role: RoleRead,
 		Envelope: Hash{1}, Via: []ID{{1}}}, "bob")
 	w.add(TypeBreakGlass, w.setup("dave", RoleRead, 3600, 3600), "bob")
+	w.add(TypeAnchor, VaultAnchorBody{Release: []ID{w.accts["carol"].id}, Head: named(1, 1)}, "bob")
 	w.rotateAccount("bob") // his entries wait for his anchor (AN-1)
 	n := len(w.entries)
 	replay := func() *VaultLog {
@@ -164,11 +165,12 @@ func TestCloneVault(t *testing.T) {
 	w.add(TypeAnchor, AnchorBody{}, "bob")
 	w.add(TypeEndBreakGlass, EndBreakGlassBody{Responder: w.accts["dave"].id}, "bob")
 	w.add(TypeSetRole, VaultSetRoleBody{Principal: w.accts["carol"].id, Role: RoleWrite}, "bob")
-	w.add(TypeRevoke, RevokeBody{Principal: m}, "bob")
+	w.add(TypeRevoke, RevokeBody{Principal: m, Head: named(1, 1)}, "bob")
 	w.add(TypeRotate, VaultRotateBody{Epoch: 1, TKCommit: TKCommit(w.log.ID, 1, ak(1)),
-		Envelopes: []EnvelopeRef{{Principal: w.accts["carol"].id}}}, "bob")
-	w.add(TypeRevoke, RevokeBody{Principal: w.accts["carol"].id}, "bob")
-	w.add(TypeRotate, VaultRotateBody{Epoch: 2, TKCommit: TKCommit(w.log.ID, 2, ak(2)), Envelopes: []EnvelopeRef{}}, "bob")
+		Envelopes: []EnvelopeRef{{Principal: w.accts["carol"].id}}, Head: named(2, 1)}, "bob")
+	w.add(TypeRevoke, RevokeBody{Principal: w.accts["carol"].id, Head: named(2, 1)}, "bob")
+	w.add(TypeRotate, VaultRotateBody{Epoch: 2, TKCommit: TKCommit(w.log.ID, 2, ak(2)), Envelopes: []EnvelopeRef{},
+		Head: named(2, 1)}, "bob")
 	temp = w.grantBody("carol", RoleRead, 2)
 	temp.Until, temp.Request = 3600, &Hash{0x52}
 	w.entries = append(w.entries, w.timed(TypeGrant, temp, "bob", 10))

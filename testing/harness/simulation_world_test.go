@@ -96,8 +96,13 @@ type sim struct {
 	order   map[items.ID]int          // items in the order of their first write
 	waits   map[logs.ID]bool          // vaults that wait for a decision of their admins (crossed)
 	checked map[logs.ID]int           // heads of the honest chain that chains has checked
+	former  map[logs.ID][]simSigner   // the identities that an account replaced
 	n       int
 	stats   map[string]int
+
+	unsettled map[[2]logs.ID]bool      // a role change of an account in a vault that broke off (setRole leaves no follow-up)
+	oldRole   map[[2]logs.ID]bool      // the last role of an account in a vault was set after an older log that the server showed
+	raised    map[[2]logs.ID][]logs.ID // accounts whose grant to an account in a vault failed, perhaps after it raised the role
 }
 
 // simT is what the simulation needs of a test (rapid.T is no testing.TB).
@@ -120,7 +125,8 @@ type simWrite struct {
 func (s *simStart) run(t *simT) *sim {
 	w := &sim{t: t, ctx: context.Background(), clock: s.clock, org: s.org, vaults: slices.Clone(s.vaults),
 		ended: map[logs.ID]bool{}, wrote: map[items.Hash]*simWrite{}, signed: map[items.Hash]*simDevice{}, order: map[items.ID]int{},
-		checked: map[logs.ID]int{}, waits: map[logs.ID]bool{}, told: map[*simDevice]string{}, stats: map[string]int{}}
+		checked: map[logs.ID]int{}, waits: map[logs.ID]bool{}, former: map[logs.ID][]simSigner{}, told: map[*simDevice]string{}, stats: map[string]int{}, unsettled: map[[2]logs.ID]bool{},
+		oldRole: map[[2]logs.ID]bool{}, raised: map[[2]logs.ID][]logs.ID{}}
 	w.back = s.back.CloneWithClock(func() uint64 { return w.clock })
 	w.srv = harness.New(w.back)
 	w.past = []*simHistory{newSimHistory(w.back, s.org.Org)}
@@ -158,6 +164,7 @@ type simDevice struct {
 	e       *sync.Engine
 	vaults  []logs.ID // the shared vaults of the last refresh
 	waiting []logs.ID // those whose owner is not accepted
+	stuck   []logs.ID // of vaults, those that wait for a release (03 AN-4)
 }
 
 func (x *simDevice) options() account.Options { return logsOpts(x.name) }
@@ -190,7 +197,7 @@ type simDecoded struct {
 }
 
 // stop ends the process; only the files stay.
-func (x *simDevice) stop() { x.d, x.e, x.vaults, x.waiting = nil, nil, nil, nil }
+func (x *simDevice) stop() { x.d, x.e, x.vaults, x.waiting, x.stuck = nil, nil, nil, nil, nil }
 
 // start opens the device from its files as a new process does (cmd/symbolon load), and syncs it.
 func (x *simDevice) start() error {
@@ -385,7 +392,7 @@ func (x *simDevice) refresh() (map[logs.ID]error, error) {
 		return nil, err
 	}
 	failed := map[logs.ID]error{}
-	x.vaults, x.waiting = nil, nil
+	x.vaults, x.waiting, x.stuck = nil, nil, nil
 	for _, m := range list {
 		if m.ID == l.Personal() {
 			continue
@@ -401,7 +408,7 @@ func (x *simDevice) refresh() (map[logs.ID]error, error) {
 			}
 		}
 		if errors.Is(err, devicelayer.ErrWaitsForRelease) {
-			x.vaults = append(x.vaults, m.ID)
+			x.vaults, x.stuck = append(x.vaults, m.ID), append(x.stuck, m.ID)
 		}
 		if err != nil {
 			failed[m.ID] = err
@@ -500,8 +507,8 @@ func (x *simDevice) tryWrite(v logs.ID, item items.ID, title string, try int) er
 var errSimGone = errors.New("simulation: the item was deleted")
 
 // setRole changes the role of a principal: set-role and the server-side membership. A higher role is set at the
-// server before the entry, a lower one after it, then the closing head (04 HD-10). The clients write set-role only in
-// fork resolutions; the entry is what those write.
+// server before the entry, a lower one after it; an entry that takes the right to write names the last head (04 HD-12).
+// The clients write set-role only in fork resolutions; the entry is what those write.
 func (x *simDevice) setRole(v, target logs.ID, role logs.Role) error {
 	if err := x.e.SyncVaultLog(x.w.ctx, v); err != nil {
 		return err
@@ -518,18 +525,27 @@ func (x *simDevice) setRole(v, target logs.ID, role logs.Role) error {
 	if id == nil {
 		return sync.ErrNoKey
 	}
+	body := logs.VaultSetRoleBody{Principal: target, Role: role}
+	if role == logs.RoleRead {
+		page, err := x.link.GetHeads(x.w.ctx, v, 0)
+		if err != nil {
+			return err
+		}
+		body.Head = harness.EndOf(page.Records, logs.NoHead())
+	}
 	h, own := last.Hash(), x.d.Log()
 	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: last.Seq + 1, Prev: &h, Type: logs.TypeSetRole,
-		Body:    logs.VaultSetRoleBody{Principal: target, Role: role},
+		Body:    body,
 		Signers: []logs.Signer{{Account: own.Account(), Ref: own.Head()}}})
 	if err != nil {
 		return err
 	}
 	old, _ := l.RoleAt(target, l.Head())
-	mirror := func() error { return x.link.SetVaultMember(x.w.ctx, v, target, string(role)) }
+	mirror := func(at uint64) error { return x.link.SetVaultMember(x.w.ctx, v, target, string(role), at) }
 	up := simRank(role) > simRank(old)
+	x.w.unsettled[[2]logs.ID{v, target}] = true
 	if up {
-		if err := mirror(); err != nil {
+		if err := mirror(last.Seq); err != nil {
 			return err
 		}
 	}
@@ -537,11 +553,12 @@ func (x *simDevice) setRole(v, target logs.ID, role logs.Role) error {
 		return err
 	}
 	if !up {
-		if err := mirror(); err != nil {
+		if err := mirror(last.Seq + 1); err != nil {
 			return err
 		}
 	}
-	return x.layer().CloseVault(x.w.ctx, v)
+	delete(x.w.unsettled, [2]logs.ID{v, target})
+	return nil
 }
 
 func simRank(r logs.Role) int {

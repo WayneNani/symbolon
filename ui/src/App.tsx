@@ -7,6 +7,7 @@ import { Button } from './components/ui/button';
 import { de, I18nProvider, useI18n, type Messages } from './i18n';
 import { RestartContext } from './lib/restart';
 import { useAsync } from './lib/useAsync';
+import { BrokenChainMount } from './screens/BrokenChainDialog';
 import { LockScreen } from './screens/LockScreen';
 import { MainView } from './screens/MainView';
 import { SetupScreen } from './screens/SetupScreen';
@@ -94,6 +95,8 @@ function Root({ backend }: { backend: VaultBackend }) {
             ) : (
               <MainView />
             )}
+            {/* Also while locked: an unlock completes a recovery and may have to ask before it is done. */}
+            <BrokenChainMount />
           </div>
         </ToastProvider>
       </RestartContext>

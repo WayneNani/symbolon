@@ -17,6 +17,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/importworker"
 )
 
@@ -372,26 +373,27 @@ func quoteArg(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`)
 func (x *device) writeImport(ctx context.Context, vault logs.ID, list []importer.Item) error {
 	now := x.e.clock()
 	var batch []*items.Plain
+	var unread devicelayer.Unread
 	for _, it := range list {
 		stampPassword(nil, it.Plain, now)
 		if len(it.Attachments) > 0 {
-			if err := x.writeWithAttachments(ctx, vault, it); err != nil {
+			if err := unread.Next(x.writeWithAttachments(ctx, vault, it)); err != nil {
 				return err
 			}
 			continue
 		}
 		batch = append(batch, it.Plain)
 		if len(batch) == importBatch {
-			if err := x.writeBatch(ctx, vault, batch); err != nil {
+			if err := unread.Next(x.writeBatch(ctx, vault, batch)); err != nil {
 				return err
 			}
 			batch = nil
 		}
 	}
 	if len(batch) > 0 {
-		return x.writeBatch(ctx, vault, batch)
+		return x.writeBatch(ctx, vault, batch) // it settles or repeats what was not read back
 	}
-	return nil
+	return unread.Err
 }
 
 // writeWithAttachments uploads the attachments of one new item and writes it.
@@ -411,19 +413,10 @@ func (x *device) writeWithAttachments(ctx context.Context, vault logs.ID, it imp
 	})
 }
 
-// writeBatch writes new items through one head; after a lost race (SY-3) the vault is synced, with
-// its keys, since the winner may have rotated it, and the batch sealed again under fresh keys.
+// writeBatch writes new items through one head. After a lost race (SY-3), and while the server or the new key of a
+// rotation lags behind the log (05 RV-9), the vault is synced and the batch sealed again under fresh keys.
 func (x *device) writeBatch(ctx context.Context, vault logs.ID, batch []*items.Plain) error {
-	var err error
-	for range 2 {
-		if err = x.tryBatch(ctx, vault, batch); !errors.Is(err, sync.ErrConflict) {
-			return err
-		}
-		if err := x.layer().SyncVault(ctx, vault); err != nil {
-			return err
-		}
-	}
-	return err
+	return x.layer().Write(ctx, vault, false, func() error { return x.tryBatch(ctx, vault, batch) })
 }
 
 func (x *device) tryBatch(ctx context.Context, vault logs.ID, batch []*items.Plain) error {

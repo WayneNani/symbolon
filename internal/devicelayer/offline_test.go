@@ -207,7 +207,7 @@ func TestOfflineCopy(t *testing.T) {
 	refused := []error{
 		r.AppendLog(ctx, logs.LogID{}, sync.Append{}), r.CreateVault(ctx, id), r.PutHead(ctx, id, sync.HeadAppend{}),
 		r.PutBlob(ctx, id, sync.BlobData{}), r.CompletePairing(ctx, id, nil), r.CompleteConfirmation(ctx, id, nil),
-		r.PutGossip(ctx, nil), r.SetVaultMember(ctx, id, id, ""), r.CreateOrg(ctx, id), r.SetOrgMember(ctx, id, id, ""),
+		r.PutGossip(ctx, nil), r.SetVaultMember(ctx, id, id, "", 0), r.CreateOrg(ctx, id), r.SetOrgMember(ctx, id, id, ""),
 		r.CreateOrgInvite(ctx, id, id, sync.Hash{}), r.RedeemOrgInvite(ctx, id, nil),
 		r.PutOrgProposal(ctx, id, id, nil, 0), r.PutOrgApproval(ctx, id, id, nil), r.DeleteOrgProposal(ctx, id, id),
 		r.RevokeAuthority(ctx, id), r.OpenPairingWindow(ctx),

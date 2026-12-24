@@ -2,6 +2,7 @@ package vaultapp
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strings"
 
@@ -47,7 +48,7 @@ func (f *Autofill) run(fn func(s *session) error) error {
 func (f *Autofill) Candidates(t autofill.Target) ([]AutofillCandidate, error) {
 	out := []AutofillCandidate{}
 	err := f.run(func(s *session) error {
-		for _, e := range s.entries {
+		for _, e := range s.releasable() {
 			if !fillable(e, t) {
 				continue
 			}
@@ -73,12 +74,9 @@ func (f *Autofill) Candidates(t autofill.Target) ([]AutofillCandidate, error) {
 func (f *Autofill) Login(id string, t autofill.Target) (AutofillLogin, error) {
 	var l AutofillLogin
 	err := f.run(func(s *session) error {
-		e, err := s.item(id)
+		e, err := s.fillableItem(id, t)
 		if err != nil {
 			return err
-		}
-		if !fillable(e, t) {
-			return CodeNotFound
 		}
 		s.touchRecent(e.key)
 		l = AutofillLogin{Username: firstField(e.plain, items.KindUsername),
@@ -97,6 +95,22 @@ func fillable(e *entry, t autofill.Target) bool {
 		return false
 	}
 	return t.MatchesAny(e.plain.NetworkURLs())
+}
+
+// fillableItem returns a live login matching the target again (AF-6); anything else, also a login of a stopped vault, is
+// not found.
+func (s *session) fillableItem(id string, t autofill.Target) (*entry, error) {
+	e, err := s.releasableItem(id)
+	if errors.Is(err, CodeVaultStopped) {
+		return nil, CodeNotFound // it was not offered
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !fillable(e, t) {
+		return nil, CodeNotFound
+	}
+	return e, nil
 }
 
 // firstField returns the value of the first field of a kind, or "".

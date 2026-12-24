@@ -115,12 +115,12 @@ func (x *device) resolveOrg(name string) (logs.ID, error) {
 	return logs.ID{}, fmt.Errorf("%w: no org named %q (symbolon org create / join)", sync.ErrNotFound, name)
 }
 
-// orgName returns the local name of an org id.
+// orgName returns the local name of an org id for display.
 func (x *device) orgName(id logs.ID) string {
 	rs, _ := x.records(orgTag)
 	for _, r := range rs {
 		if oid, ok := idField(r, orgLabel); ok && oid == id {
-			return r.name
+			return oneLine(r.name)
 		}
 	}
 	return shortID(id)
@@ -140,23 +140,32 @@ func (x *device) resolveAccount(ctx context.Context, who string) (logs.ID, error
 	return x.e.net.Resolve(ctx, x.f.Server, who)
 }
 
-// accountName returns the contact name of an account id, or its short id.
+// accountName returns the contact name of an account id, or its short id, for display.
 func (x *device) accountName(id logs.ID) string {
+	name, known := x.contactOf(id)
+	if !known {
+		return shortID(id)
+	}
+	return oneLine(name)
+}
+
+// contactOf returns the contact name of an account id as it is stored; known is false without one.
+func (x *device) contactOf(id logs.ID) (name string, known bool) {
 	if id == x.d.Log().Account() {
-		return "me"
+		return "me", true
 	}
 	rs, _ := x.records(contactTag)
 	for _, r := range rs {
 		if aid, ok := idField(r, accountLabel); ok && aid == id {
-			return r.name
+			return r.name, true
 		}
 	}
-	return shortID(id)
+	return "", false
 }
 
 // rememberContact records the name of an account once.
 func (x *device) rememberContact(ctx context.Context, name string, id logs.ID) error {
-	if x.accountName(id) != shortID(id) {
+	if _, known := x.contactOf(id); known {
 		return nil
 	}
 	return x.addRecord(ctx, contactTag, name, map[string]string{accountLabel: id.String()})
@@ -348,7 +357,7 @@ func (x *device) orgRole(ctx context.Context, name, who, role string) error {
 		return err
 	}
 	cur, _ := o.RoleAt(id, o.Head()) // the head is usable
-	if !yes(x.e, fmt.Sprintf("Set the role of %s in %s from %s to %s (org quorum change)? [y/N] ", x.accountName(id),
+	if !yes(x.e, fmt.Sprintf("Set the role of %s in %s from %s to %s (org quorum change)? [y/N] ", x.personName(id),
 		name, orgRoleName(cur), role)) {
 		return sync.ErrDeclined
 	}
@@ -362,7 +371,7 @@ func (x *device) orgRole(ctx context.Context, name, who, role string) error {
 
 // orgRelease releases the accounts whose entries in an org log wait for an anchor they may not append, because they
 // are neither owner nor admin any more (03 AN-4, 05 RV-2b, OI-272): it lists the entries the release accepts, asks,
-// and signs the release only on the position it showed.
+// and signs the release only on what it showed. If more waits by then, it shows the new list and asks again.
 func (x *device) orgRelease(ctx context.Context, name string) error {
 	if err := x.writable(); err != nil {
 		return err
@@ -371,6 +380,38 @@ func (x *device) orgRelease(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	return x.untilShown(name, func(ask func(string) bool) error { return x.orgReleaseShown(ctx, org, name, ask) })
+}
+
+// maxUnasked bounds the attempts of a release that conflicts before it could ask.
+const maxUnasked = 5
+
+// untilShown runs a release, which shows what it accepts and asks, again as long as something was added while the user
+// decided (sync.ErrConflict): every round needs a new answer. A conflict before the question (the server never serves the
+// same state twice) has nobody who ends the loop, so it is repeated only a few times.
+func (x *device) untilShown(name string, release func(ask func(question string) bool) error) error {
+	for unasked := 0; ; {
+		asked := false
+		err := release(func(question string) bool {
+			asked = true
+			return yes(x.e, question)
+		})
+		if !errors.Is(err, sync.ErrConflict) {
+			return err
+		}
+		if asked {
+			unasked = 0
+			fmtNotice(x.e, fmt.Sprintf("%s changed while you decided. Nothing was released: look at the new list", name))
+			continue
+		}
+		if unasked++; unasked == maxUnasked {
+			return cliError(name + " changes all the time, so what the release accepts cannot be shown. Nothing was " +
+				"released: run the command again later")
+		}
+	}
+}
+
+func (x *device) orgReleaseShown(ctx context.Context, org logs.ID, name string, ask func(string) bool) error {
 	r, err := x.eng.Releasable(ctx, org)
 	if err != nil {
 		return err
@@ -382,17 +423,17 @@ func (x *device) orgRelease(ctx context.Context, name string) error {
 	fmt.Fprintf(x.e.stdout, "These entries of %s were signed with an identity their account has replaced since, and "+
 		"that account is no longer owner or admin:\n", name)
 	for _, o := range r.Objects {
-		fmt.Fprintf(x.e.stdout, "  seq %-4d %-14s by %s\n", o.Seq, o.Type, x.accountName(o.Account))
+		fmt.Fprintf(x.e.stdout, "  seq %-4d %-14s by %s\n", o.Seq, o.Type, x.personName(o.Account))
 	}
 	var names []string
 	for _, id := range r.Accounts() {
-		names = append(names, x.accountName(id))
+		names = append(names, x.personName(id))
 	}
-	if !yes(x.e, fmt.Sprintf("Accept them and release %s (ask them whether they made these changes)? [y/N] ",
+	if !ask(fmt.Sprintf("Accept them and release %s (ask them whether they made these changes)? [y/N] ",
 		strings.Join(names, ", "))) {
 		return sync.ErrDeclined
 	}
-	_, err = x.eng.ReleaseOrg(ctx, x.d, org, r.Head)
+	_, err = x.eng.ReleaseOrg(ctx, x.d, org, r)
 	if err != nil && !errors.Is(err, logs.ErrAnchorPending) {
 		return err
 	}
@@ -414,6 +455,10 @@ func (x *device) vaultRelease(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	return x.untilShown(name, func(ask func(string) bool) error { return x.vaultReleaseShown(ctx, v, name, ask) })
+}
+
+func (x *device) vaultReleaseShown(ctx context.Context, v logs.ID, name string, ask func(string) bool) error {
 	r, err := x.eng.ReleasableVault(ctx, v)
 	if err != nil {
 		return err
@@ -427,28 +472,28 @@ func (x *device) vaultRelease(ctx context.Context, name string) error {
 		fmt.Fprintf(x.e.stdout, "These entries of %s were signed with an identity their account has replaced since, "+
 			"and that account is no longer admin of the vault:\n", name)
 		for _, o := range r.Objects {
-			fmt.Fprintf(x.e.stdout, "  seq %-4d %-14s by %s\n", o.Seq, o.Type, x.accountName(o.Account))
+			fmt.Fprintf(x.e.stdout, "  seq %-4d %-14s by %s\n", o.Seq, o.Type, x.personName(o.Account))
 		}
 	}
 	if len(r.Heads) > 0 {
 		fmt.Fprintf(x.e.stdout, "These changes to %s were written with an identity their author has replaced since, "+
 			"and the author can no longer write in the vault:\n", name)
 		for _, h := range r.Heads {
-			fmt.Fprintf(x.e.stdout, "  head %-4d by %s\n", h.Seq, x.accountName(h.Account))
+			fmt.Fprintf(x.e.stdout, "  change %-4d by %s\n", h.Seq, x.personName(h.Account))
 		}
 	}
 	var names []string
 	for _, id := range ids {
-		names = append(names, x.accountName(id))
+		names = append(names, x.personName(id))
 	}
-	fmt.Fprintf(x.e.stdout, "The release does not only cover this list: every older change signed for these accounts "+
-		"that the server holds by then counts as valid, also one it did not show here. Right after the release this "+
-		"device fixes the vault's position; older changes that turn up later are refused.\n")
-	if !yes(x.e, fmt.Sprintf("Accept them and release %s (ask them whether they made these changes)? [y/N] ",
+	fmt.Fprintf(x.e.stdout, "Last change to the vault: %s. New to this device: %d.\n", headLabel(r.Mark.Head), r.New)
+	fmt.Fprintf(x.e.stdout, "The release covers this list and nothing else: it names this last change. Older "+
+		"changes signed for these accounts that turn up later are refused.\n")
+	if !ask(fmt.Sprintf("Accept them and release %s (ask them whether they made these changes)? [y/N] ",
 		strings.Join(names, ", "))) {
 		return sync.ErrDeclined
 	}
-	err = x.layer().ReleaseVault(ctx, v, r.Mark)
+	err = x.layer().ReleaseVault(ctx, v, r)
 	if err != nil && !errors.Is(err, logs.ErrAnchorPending) {
 		return err
 	}
@@ -612,7 +657,7 @@ func (x *device) orgMembers(ctx context.Context, name string) error {
 		gname := shortID(g.ID)
 		for _, r := range gs {
 			if id, ok := idField(r, groupLabel); ok && id == g.ID {
-				gname = r.name
+				gname = oneLine(r.name)
 			}
 		}
 		var ms []string
@@ -910,7 +955,7 @@ func cmdUnshare(ctx context.Context, e *env, args []string) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
-	v, err := x.shareableVault(pos[0])
+	v, err := x.removalTarget(ctx, pos[0])
 	if err != nil {
 		return err
 	}
@@ -922,7 +967,7 @@ func cmdUnshare(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	changed, err := x.layer().RevokeFrom(ctx, v, principals)
+	changed, err := x.revoke(ctx, v, principals)
 	if err != nil {
 		return err
 	}

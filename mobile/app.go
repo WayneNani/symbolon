@@ -35,7 +35,27 @@ const (
 	CodeStorageFull = "storage-full"
 	// CodeNotStored: the server acknowledged a change and then did not serve it (04 SY-9): it is not in effect.
 	CodeNotStored = "not-stored"
-	CodeUnknown   = "unknown"
+	// CodeServerUpdate: the server is too old for a removal, a new vault key or a release (04 HD-12); it was not done.
+	CodeServerUpdate = "server-update"
+	// CodeContested: another member's device kept changing the vault meanwhile (05 RV-9): run it again.
+	CodeContested = "contested"
+	// CodeBrokenHeads: the item changes that the server serves for the vault do not validate (04 HD-12).
+	CodeBrokenHeads = "broken-heads"
+	// CodeWriteLost: the account may not write in the vault any more; nothing was saved. The app keeps the input and
+	// offers SaveToPersonal.
+	CodeWriteLost = "write-lost"
+	// CodeSavedUnread: the change is saved, but the server did not serve it back yet. The app closes the editor and must not
+	// offer to save it again.
+	CodeSavedUnread = "saved-unread"
+	// CodeVaultStopped: the vault contradicts its log (04 HD-11), so nothing is released from it.
+	CodeVaultStopped = "vault-stopped"
+	// CodeKeyPending: the new vault key after a removal has not arrived yet; nothing was saved, try again.
+	CodeKeyPending = "key-pending"
+	// CodeVaultBusy: other devices changed the vault during every attempt; nothing was saved, try again.
+	CodeVaultBusy = "vault-busy"
+	// CodeNoCopies: the policy of the vault's org allows no copies into another vault (SaveToPersonal).
+	CodeNoCopies = "no-copies"
+	CodeUnknown  = "unknown"
 )
 
 // Lock states.
@@ -51,6 +71,7 @@ type App struct {
 	af *vaultapp.Autofill
 	m  *vaultapp.Mobile
 	a  *vaultapp.App
+	q  *questions
 }
 
 // Open returns the App of the data directory dir (an absolute path in the app's private storage, excluded from
@@ -79,8 +100,10 @@ func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener Lo
 	if listener != nil {
 		cfg.OnLock = listener.LockChanged
 	}
+	q := &questions{}
+	cfg.OnBrokenChain = q.changed
 	a := vaultapp.New(cfg)
-	return &App{b: vaultapp.NewBindings(a), af: vaultapp.NewAutofill(a), m: vaultapp.NewMobile(a), a: a}, nil
+	return &App{b: vaultapp.NewBindings(a), af: vaultapp.NewAutofill(a), m: vaultapp.NewMobile(a), a: a, q: q}, nil
 }
 
 // idpConfig reaches the IdPs of the login (idp.go): the zero value (the system roots, no redirects, 10 s per

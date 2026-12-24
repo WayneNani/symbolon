@@ -1,13 +1,19 @@
 # gomobile surface of package mobile (go test -run API -update ./mobile)
+const CodeBrokenHeads = "broken-heads"
 const CodeCancelled = "cancelled"
 const CodeChanged = "changed"
+const CodeContested = "contested"
 const CodeIntegrity = "integrity"
 const CodeInvalid = "invalid"
+const CodeKeyPending = "key-pending"
 const CodeLocked = "locked"
+const CodeNoCopies = "no-copies"
 const CodeNoPairingWindow = "no-pairing-window"
 const CodeNotFound = "not-found"
 const CodeNotStored = "not-stored"
 const CodeQuota = "quota"
+const CodeSavedUnread = "saved-unread"
+const CodeServerUpdate = "server-update"
 const CodeStateChanged = "state-changed"
 const CodeStateMissing = "state-missing"
 const CodeStorageFull = "storage-full"
@@ -15,7 +21,10 @@ const CodeUnavailable = "unavailable"
 const CodeUnknown = "unknown"
 const CodeUnlockFailed = "unlock-failed"
 const CodeUpdate = "update"
+const CodeVaultBusy = "vault-busy"
+const CodeVaultStopped = "vault-stopped"
 const CodeWithheld = "withheld"
+const CodeWriteLost = "write-lost"
 const KeyStoreCancelled = "keystore-cancelled"
 const KeyStoreNotFound = "keystore-not-found"
 const KeyStoreUnavailable = "keystore-unavailable"
@@ -31,6 +40,7 @@ func (*App).AcceptVaultOwner(string, string) (error)
 func (*App).AddAttachment(string, int, string) (*Attachment, error)
 func (*App).AgentRequests() (*AgentRequestList, error)
 func (*App).Alerts() (*AlertList, error)
+func (*App).AnswerBrokenChain(string, bool) (error)
 func (*App).ApprovePairing(string) (error)
 func (*App).AutofillCandidates(string, string) (*CandidateList, error)
 func (*App).AutofillLogin(string, string, string) (*Login, error)
@@ -38,6 +48,7 @@ func (*App).AutofillSave(string, string, string, string, string, string) (string
 func (*App).AutofillUpdate(string, string, string, string) (error)
 func (*App).AwaitConfirmation() (error)
 func (*App).AwaitPairing() (error)
+func (*App).BrokenChain() (*BrokenChain, error)
 func (*App).CancelConfirmation() (error)
 func (*App).CancelIdPLogin() (error)
 func (*App).CancelPairing() (error)
@@ -76,8 +87,10 @@ func (*App).RevealDiffValue(string, int64, int64, string, bool) (string, error)
 func (*App).RevealField(string, string) (string, error)
 func (*App).RevokeShareLink(string) (error)
 func (*App).SaveAttachment(string, string, int) (error)
+func (*App).SaveToPersonal(string, *ItemDraft) (string, error)
 func (*App).SecurityReport() (*SecurityReport, error)
 func (*App).SetFavorite(string, bool) (error)
+func (*App).SetQuestionListener(QuestionListener) ()
 func (*App).SetSettings(int, int) (error)
 func (*App).SetWitnesses(string, int) (error)
 func (*App).Settings() (*Settings, error)
@@ -148,16 +161,18 @@ interface KeyStore.Hardware() (bool)
 interface KeyStore.Kind() (string)
 interface KeyStore.Load(string) ([]byte, error)
 interface LockListener.LockChanged(string) ()
+interface QuestionListener.QuestionChanged(bool) ()
 interface URLOpener.OpenURL(string) (error)
 type AgentRequest struct {ID string; Hash string; Confirm string; Agent string; AgentFingerprint string; Secret string; Field string; Handle string; Destination string; Mode string; WindowSeconds int; Allow *AgentRuleList; Broker string; SSHKey string; TOTP bool; Purpose string; RequestedAt string}
 type AgentRequestList struct {}
 type AgentRule struct {Methods *StringList; Path string}
 type AgentRuleList struct {}
-type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; At string; Until string; Decision string}
+type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; Own string; Named string; Entries *StringList; At string; Until string; Decision string}
 type AlertList struct {}
 type App struct {}
 type Attachment struct {ID string; Name string; MediaType string; Size int64}
 type AttachmentList struct {}
+type BrokenChain struct {ID string; Vault string; Change int64; Hash string; Reason string}
 type Candidate struct {ItemID string; Title string; Username string}
 type CandidateList struct {}
 type Change struct {Type string; Kind string; Subject string}

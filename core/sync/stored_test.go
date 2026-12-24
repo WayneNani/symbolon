@@ -442,13 +442,13 @@ func TestDroppedWhileOrgWaits(t *testing.T) {
 	ok(t, err)
 	dr := a.withDrops()
 	dr.drop = dropsOp("AppendLog")
-	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r.Head)
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r)
 	notStored(t, "release", err)
 	if errors.Is(err, logs.ErrAnchorPending) {
 		t.Fatal(err)
 	}
 	dr.drop = nil
-	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r.Head)
+	_, err = a.e.ReleaseOrg(w.ctx, a.d, org, r)
 	ok(t, err)
 }
 

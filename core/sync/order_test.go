@@ -77,14 +77,18 @@ func (x *dev) steps(s *steps, log logs.ID, fail int, op func() error) (got []str
 // acknowledges the entries and drops them (04 SY-9). setup prepares a new log for each run. The order is the one of 05
 // SH-9: the follow-ups are saved before the first entry is uploaded, performed only after the log was read back, and the
 // state is written last. A step that fails ends the operation there: with its error, and with the follow-ups saved
-// exactly when their save came before it. follow is their number.
-func checkSteps(t *testing.T, x *dev, s *steps, dr *dropping, want []string, follow int, setup func() (logs.ID, func() error)) {
+// exactly when their save came before it. follow is their number after each save before the upload.
+func checkSteps(t *testing.T, x *dev, s *steps, dr *dropping, want []string, follow []int, setup func() (logs.ID, func() error)) {
 	t.Helper()
 	pending := func(done int) int { // the follow-ups that a run leaves which got through the first done steps
-		if upload := slices.Index(want, "AppendLog"); follow == 0 || !slices.Contains(want[:min(done, upload)], "save") {
-			return 0
+		upload, left := slices.Index(want, "AppendLog"), 0
+		saves := follow
+		for _, step := range want[:min(done, upload)] {
+			if step == "save" && len(saves) > 0 {
+				left, saves = saves[0], saves[1:]
+			}
 		}
-		return follow
+		return left
 	}
 	log, op := setup()
 	got, left, err := x.steps(s, log, 0, op)
@@ -105,7 +109,7 @@ func checkSteps(t *testing.T, x *dev, s *steps, dr *dropping, want []string, fol
 	dr.drop = nil
 	back := slices.Index(want, "GetLog")
 	end := back + 1
-	if want[0] == "save" && follow == 0 { // a prepared entry: the sync that reads it back is an operation of its own
+	if want[0] == "save" && follow == nil { // a prepared entry: the sync that reads it back is an operation of its own
 		end = len(want)
 	}
 	if !errors.Is(err, sync.ErrNotStored) || !slices.Equal(got, want[:end]) || left != pending(back) {
@@ -129,6 +133,13 @@ func TestUploadOrder(t *testing.T) {
 			return v, func() error { return op(v) }
 		}
 	}
+	writers := func(op func(v logs.ID) error) func() (logs.ID, func() error) {
+		return func() (logs.ID, func() error) {
+			v, run := shared(op, o.carol)()
+			a.grant(t, v, logs.RoleWrite, o.bob)
+			return v, run
+		}
+	}
 	owned := func(op func(v logs.ID) error, before ...func(v logs.ID) error) func() (logs.ID, func() error) {
 		return func() (logs.ID, func() error) {
 			v, err := a.e.CreateVault(w.ctx, a.d, logs.VaultShared, &org)
@@ -146,30 +157,36 @@ func TestUploadOrder(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		want   []string
-		follow int
+		follow []int
 		setup  func() (logs.ID, func() error)
 	}{
-		{"grant", []string{"SetVaultMember", "SetVaultMember", "save", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope",
-			"PutVaultEnvelope", "save"}, 2, shared(func(v logs.ID) error {
+		{"grant", []string{"save", "SetVaultMember", "SetVaultMember", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope",
+			"PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "save"}, []int{4}, shared(func(v logs.ID) error {
 			return a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: bob, Role: logs.RoleRead}, {Account: carol, Role: logs.RoleRead}})
 		})},
-		{"rotate", []string{"PutEnvelope", "save", "AppendLog", "GetLog", "PutVaultEnvelope", "save"}, 1,
+		{"rotate", []string{"PutEnvelope", "save", "AppendLog", "GetLog", "PutVaultEnvelope", "save"}, []int{1},
 			shared(func(v logs.ID) error { return a.e.RotateVault(w.ctx, a.d, v) }, o.bob)},
 		{"revoke", []string{"PutEnvelope", "save", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope", "SetVaultMember", "save"},
-			2, shared(func(v logs.ID) error {
+			[]int{2}, shared(func(v logs.ID) error {
 				_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{bob})
 				return err
 			}, o.bob, o.carol)},
+		// Somebody who may write loses that right at the server first (RV-9).
+		{"revoke a writer", []string{"save", "SetVaultMember", "PutEnvelope", "save", "AppendLog", "AppendLog", "GetLog",
+			"PutVaultEnvelope", "SetVaultMember", "save"}, []int{1, 2}, writers(func(v logs.ID) error {
+			_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{bob})
+			return err
+		})},
 		// No follow-ups: the entry is uploaded without a state write before it.
-		{"break-glass", []string{"AppendLog", "GetLog", "save"}, 0, owned(setupBreakGlass)},
-		{"end of break-glass", []string{"AppendLog", "GetLog", "save"}, 0,
+		{"break-glass", []string{"AppendLog", "GetLog", "save"}, nil, owned(setupBreakGlass)},
+		{"end of break-glass", []string{"AppendLog", "GetLog", "save"}, nil,
 			owned(func(v logs.ID) error { return a.e.EndBreakGlass(w.ctx, a.d, v, carol) }, setupBreakGlass)},
 		// Entries that were signed before: the check of the served log is an operation of its own.
-		{"prepared entry", []string{"save", "AppendLog", "GetLog", "save"}, 0, shared(func(v logs.ID) error {
+		{"prepared entry", []string{"save", "AppendLog", "GetLog", "save"}, nil, shared(func(v logs.ID) error {
 			l := a.e.VaultLog(v).Entries()
 			return a.e.AppendVault(w.ctx, v, []*logs.Entry{vaultEntry(t, v, l[len(l)-1], a, logs.TypeAnchor, logs.AnchorBody{})})
 		})},
-		{"org role", []string{"save", "AppendLog", "GetLog", "SetOrgMember", "save"}, 1, func() (logs.ID, func() error) {
+		{"org role", []string{"save", "AppendLog", "GetLog", "SetOrgMember", "save"}, []int{1}, func() (logs.ID, func() error) {
 			_, err := a.e.Resume(w.ctx) // what the run before left
 			ok(t, err)
 			l, _ := a.e.Org(org)
@@ -214,10 +231,11 @@ func TestUploadOrderRepairs(t *testing.T) {
 	r, err := a.e.ReleasableVault(w.ctx, sv.id)
 	ok(t, err)
 	s, _ := a.withSteps()
+	ok(t, a.e.Keys().Add(r.Log, 0, sv.tk))
 	check("release", a, s, sv.id, nil, func() error {
-		_, err := a.e.ReleaseVault(w.ctx, a.d, sv.id, r.Mark)
+		_, err := a.e.ReleaseVault(w.ctx, a.d, sv.id, r)
 		return err
-	}, "save", "AppendLog", "GetLog", "save")
+	}, "AppendLog", "GetLog", "save")
 
 	b := a.pair("phone")
 	ok(t, a.e.SyncVaultLog(w.ctx, a.vault))
@@ -232,15 +250,15 @@ func TestUploadOrderRepairs(t *testing.T) {
 	check("personal vault", b, s, b.vault, nil, func() error {
 		_, err := b.e.CompleteVaultRotation(w.ctx, b.d, b.vault)
 		return err
-	}, "PutEnvelope", "save", "AppendLog", "GetLog", "save")
+	}, "PutEnvelope", "AppendLog", "GetLog", "save")
 
 	f, _, _, _, v := vaultForkFam(t)
 	s, _ = f.a.withSteps()
 	check("fork", f.a, s, v, nil, func() error {
 		_, err := f.a.e.ResolveLogFork(f.w.ctx, f.a.d, vaultID(v), yesFork)
 		return err
-	}, "PutEnvelope", "save", "AppendLog", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope", "PutVaultEnvelope",
-		"SetVaultMember", "save")
+	}, "save", "SetVaultMember", "PutEnvelope", "save", "AppendLog", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope",
+		"PutVaultEnvelope", "SetVaultMember", "save")
 
 	f = newFam(t)
 	bob := f.join(t, "bob")
@@ -254,8 +272,8 @@ func TestUploadOrderRepairs(t *testing.T) {
 		"PutEnvelope", "save", "AppendLog", "GetLog", "GetLog", "PutVaultEnvelope")
 }
 
-// TestLostRaceAttempts: a removal and the completion of a rotation start once more after a lost race, every other
-// operation returns ErrConflict to its caller at once.
+// TestLostRaceAttempts (05 RV-9): the operations whose entries name the end of the head chain start over at most five
+// times after a lost race, every other operation returns ErrConflict to its caller at once.
 func TestLostRaceAttempts(t *testing.T) {
 	f := newFam(t)
 	w, a, b, c := f.w, f.a, f.join(t, "bob"), f.join(t, "carol")
@@ -277,18 +295,18 @@ func TestLostRaceAttempts(t *testing.T) {
 		}
 	}
 	a.withFaults(conflict)
-	check("revoke", 2, func() error {
+	check("revoke", 6, func() error {
 		_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(b)})
 		return err
 	})
-	check("rotate", 1, func() error { return a.e.RotateVault(w.ctx, a.d, v) })
+	check("rotate", 6, func() error { return a.e.RotateVault(w.ctx, a.d, v) })
 	check("grant", 1, func() error {
 		return a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(c), Role: logs.RoleRead}})
 	})
 	a.withFaults(nil)
 	appendVault(t, a, v, logs.TypeRevoke, logs.RevokeBody{Principal: acct(b)}) // a removal without its rotate
 	a.withFaults(conflict)
-	check("complete", 2, func() error {
+	check("complete", 6, func() error {
 		_, err := a.e.CompleteVaultRotation(w.ctx, a.d, v)
 		return err
 	})

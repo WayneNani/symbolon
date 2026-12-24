@@ -23,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.LockState
 import space.symbolon.android.push.FakeDistributor
@@ -145,6 +146,7 @@ class LockDuringActionTest {
     private val strangers = listOf(FakeBackend.strangersVault, FakeBackend.strangersVault.copy(id = "b", ownerId = "b"),
         FakeBackend.strangersVault.copy(id = "used", ownerId = "c", inUse = true, name = "Haushalt"))
     private val end = Alert("x", "registration-unknown", "warning", "abcd", "", "device", emptyList(), "", "", "end")
+    private val owed = Alert("x", "broken-chain", "alarm", "", "Haushalt", "invalid", emptyList(), "", "", "complete")
 
     private val cases = listOf(
         Case("open") { vm.open("v:1") },
@@ -159,6 +161,9 @@ class LockDuringActionTest {
         Case("generate", { go { newItem() } }) { vm.generate(vm.state.value.editor!!.fields[1].key) },
         Case("saveEditor", { item(); vm.editItem() }) { vm.saveEditor() },
         Case("saveEditor", { go { newItem() }; vm.edit { it.copy(title = "Bank") } }) { vm.saveEditor() },
+        Case("saveToPersonal", { item(); vm.editItem(); go { saveEditor() } }, { writeError = ErrorCode.WRITE_LOST }) {
+            vm.saveToPersonal()
+        },
         Case("trashItem", { item() }) { vm.trashItem() },
         Case("openTrash", backend = trashed) { vm.openTrash() },
         Case("restoreItem", { go { openTrash() } }, trashed) { vm.restoreItem("v:1") },
@@ -187,6 +192,11 @@ class LockDuringActionTest {
         Case("toggleDiffValue", { item(); go { openHistory() }; go { compare(0) } }) { vm.toggleDiffValue("0") },
         Case("openAlerts") { vm.openAlerts() },
         Case("acknowledge", { alerts() }) { vm.acknowledge("chg") },
+        Case("complete", { alerts() }, { extraAlerts = listOf(owed) }) { vm.complete("x") },
+        Case("answerBroken", {
+            b.ask(BrokenChain("1", "Haushalt", 3, "ab", "invalid"))
+            scope.advanceTimeBy(AppViewModel.BROKEN_ARM_MS + 10)
+        }) { vm.answerBroken(true) },
         Case("review", { alerts() }, { alarm = true }) { vm.review("tl") },
         Case("accept", { alerts(); go { review("tl") }; vm.setAcceptChecked(true) }, { alarm = true }) { vm.accept() },
         Case("accept", { alerts(); go { review("tl") }; vm.setAcceptChecked(true) }, {

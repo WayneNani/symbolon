@@ -236,7 +236,7 @@ func itemDetach(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stdout, "Detached %s from %q (earlier revisions keep it until the item is purged).\n", ref.Name, p.Title)
+	fmt.Fprintf(e.stdout, "Detached %s from %q (earlier revisions keep it until the item is purged).\n", oneLine(ref.Name), p.Title)
 	return nil
 }
 
@@ -256,7 +256,7 @@ func itemAttachments(ctx context.Context, e *env, args []string) error {
 		return nil
 	}
 	for _, a := range p.Attachments {
-		fmt.Fprintf(e.stdout, "%s  %-32s  %-24s  %d bytes\n", shortID(logs.ID(a.ID)), a.Name, a.MediaType, a.Length)
+		fmt.Fprintf(e.stdout, "%s  %-32s  %-24s  %d bytes\n", shortID(logs.ID(a.ID)), oneLine(a.Name), oneLine(a.MediaType), a.Length)
 	}
 	return nil
 }
@@ -339,7 +339,7 @@ func itemDownload(ctx context.Context, e *env, args []string) error {
 	if err := x.download(ctx, logs.ID(r.Header.Vault), r, &ref, path); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.stdout, "Saved %s (%d bytes, every chunk verified).\n", path, ref.Length)
+	fmt.Fprintf(e.stdout, "Saved %s (%d bytes, every chunk verified).\n", oneLine(path), ref.Length)
 	return nil
 }
 

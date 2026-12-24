@@ -71,7 +71,7 @@ func (s *session) emergencyAlerts() []SecurityAlert {
 	own := s.ownRequests()
 	for _, v := range own[:min(len(own), maxRequestAlerts)] {
 		a := SecurityAlert{ID: "emergency:" + v.Server.ID.String(), Kind: alertEmergencyRequest, Severity: severityAlarm,
-			Name: s.accountName(v.Server.Requester), At: unixISO(v.Server.Created), Decision: veto}
+			Name: s.personName(v.Server.Requester), At: unixISO(v.Server.Created), Decision: veto}
 		if v.Err != nil {
 			a.Detail = detailUnverified
 		}
@@ -91,7 +91,7 @@ func (s *session) emergencyAlerts() []SecurityAlert {
 	}
 	for _, v := range others[:min(len(others), maxRequestAlerts)] {
 		out = append(out, SecurityAlert{ID: "emergency:" + v.Server.ID.String(), Kind: alertEmergencyTrustee,
-			Severity: severityInfo, Name: s.accountName(v.Server.Requester), Detail: s.accountName(v.Server.Owner),
+			Severity: severityInfo, Name: s.personName(v.Server.Requester), Detail: s.personName(v.Server.Owner),
 			At: unixISO(v.Seen), Until: unixISO(v.ReleaseAt)})
 	}
 	out = append(out, moreRequests("trustee", severityInfo, len(others))...)

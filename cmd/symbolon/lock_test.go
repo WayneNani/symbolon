@@ -195,6 +195,24 @@ func TestQuestionDoesNotBlock(t *testing.T) {
 	}
 }
 
+// TestForkQuestionOpen (07 CS-4a): the user reaches somebody before answering the question about a fork, so it does not
+// hold the directory either. If another command changed the state meanwhile, the yes counts for nothing.
+func TestForkQuestionOpen(t *testing.T) {
+	t.Parallel()
+	w, a, _, b, _, _ := vaultForkWorld(t)
+	log := logs.LogID{Kind: logs.KindVault, ID: b.vaultID("home")}
+	resolve := []string{"vault", "fork", "home", "resolve"}
+	n := 0
+	r := a.runAsked(func() {
+		a.must("n\n", "vault", "fork", "home")
+		a.must("y\n", resolve...)
+		n = len(w.srv.Log(log))
+	}, "y\n", resolve...)
+	if r.code == 0 || n == 0 || !strings.Contains(r.err, "run the command again") || len(w.srv.Log(log)) != n {
+		t.Fatalf("beside another command: %+v", r)
+	}
+}
+
 // TestLongWaitsReopen: commands that wait long for the user or another device go on with what others changed.
 func TestLongWaitsReopen(t *testing.T) {
 	t.Parallel()

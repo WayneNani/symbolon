@@ -193,6 +193,7 @@ func TestFormerCoMembers(t *testing.T) {
 	grow(sb, b, 2)
 	v, org := logs.ID{8}, logs.ID{7}
 	is(t, "vault", sa.CreateVault(ctx, v), nil)
+	is(t, "vault genesis", sa.AppendLog(ctx, logs.LogID{Kind: logs.KindVault, ID: v}, sync.Append{Hash: logs.Hash{1}, Bytes: []byte{1}}), nil)
 	is(t, "org", sa.CreateOrg(ctx, org), nil)
 	s.SetRole(v, b, memserver.RoleRead)
 	reads("co-member", sa, b, 2)
@@ -205,7 +206,7 @@ func TestFormerCoMembers(t *testing.T) {
 	reads("carol never shared", sc, b, -1)
 
 	// Sharing again through the org, then the admitted membership ends by becoming an invitation: the cut-off grows.
-	is(t, "bob in the vault again", sa.SetVaultMember(ctx, v, b, memserver.RoleRead), sync.ErrForbidden) // no org
+	is(t, "bob in the vault again", sa.SetVaultMember(ctx, v, b, memserver.RoleRead, 0), sync.ErrForbidden) // no org
 	inviteAndRedeem(t, sa, sb, org)
 	is(t, "admit bob", sa.SetOrgMember(ctx, org, b, memserver.OrgMember), nil)
 	reads("shares again", sa, b, 3)
@@ -219,11 +220,11 @@ func TestFormerCoMembers(t *testing.T) {
 	// A vault membership through SetVaultMember: carol joins the org, the vault, and leaves both.
 	inviteAndRedeem(t, sa, sc, org)
 	is(t, "admit carol", sa.SetOrgMember(ctx, org, c, memserver.OrgMember), nil)
-	is(t, "carol in the vault", sa.SetVaultMember(ctx, v, c, memserver.RoleRead), nil)
+	is(t, "carol in the vault", sa.SetVaultMember(ctx, v, c, memserver.RoleRead, 0), nil)
 	is(t, "carol leaves the org", sa.SetOrgMember(ctx, org, c, ""), nil)
 	reads("carol still shares the vault", sa, c, 0)
-	is(t, "the last admin cannot leave", sa.SetVaultMember(ctx, v, a, ""), sync.ErrInvalid)
-	is(t, "carol leaves the vault", sa.SetVaultMember(ctx, v, c, ""), nil)
+	is(t, "the last admin cannot leave", sa.SetVaultMember(ctx, v, a, "", 0), sync.ErrInvalid)
+	is(t, "carol leaves the vault", sa.SetVaultMember(ctx, v, c, "", 0), nil)
 	reads("carol, a former co-member", sa, c, 0)
 
 	// Bob deletes his account: AD-5 alone (alice is in the org and the vault bob was in: all of his log).
@@ -282,6 +283,7 @@ func TestVaultHistory(t *testing.T) {
 	}
 	v, w, org := logs.ID{8}, logs.ID{9}, logs.ID{7}
 	is(t, "vault", sa.CreateVault(ctx, v), nil)
+	is(t, "vault genesis", sa.AppendLog(ctx, logs.LogID{Kind: logs.KindVault, ID: v}, sync.Append{Hash: logs.Hash{1}, Bytes: []byte{1}}), nil)
 	is(t, "other vault", sa.CreateVault(ctx, w), nil)
 	is(t, "org", sa.CreateOrg(ctx, org), nil)
 	s.SetRole(w, e, memserver.RoleRead)
@@ -302,7 +304,7 @@ func TestVaultHistory(t *testing.T) {
 	s.SetRole(v, b, memserver.RoleWrite)
 	reads("bob a member again", sc, 3)
 	grow(b, 1)
-	is(t, "bob leaves through the mirror", sa.SetVaultMember(ctx, v, b, ""), nil)
+	is(t, "bob leaves through the mirror", sa.SetVaultMember(ctx, v, b, "", 0), nil)
 	grow(b, 1)
 	reads("cut-off moved", sc, 4)
 	clone := s.CloneWithClock(func() uint64 { return 1000 })

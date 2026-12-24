@@ -17,6 +17,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/WayneNani/symbolon/core/health"
+	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
@@ -37,6 +38,11 @@ type env struct {
 	now    func() time.Time
 	sleep  func(ctx context.Context, d time.Duration) error
 	net    Connector
+	// names names accounts in an error message (device.personNames); nil before a device is open.
+	names func([]logs.ID) string
+	// asks: the command runs a removal or key change that the user started, which may ask about a damaged chain of item
+	// changes (device.confirmBroken); it holds the names of the vaults. nil: nothing is asked.
+	asks map[logs.ID]string
 	// hidden reads one line without echo when stdin is a terminal (codes, passwords); otherwise it reads a line.
 	hidden func(e *env, prompt string) (string, error)
 	// exec runs a child process with the given environment and the CLI's stdio and returns its exit code.
@@ -113,7 +119,7 @@ func (e *env) reader() *bufio.Reader {
 func (e *env) line(prompt string) (string, error) {
 	var s string
 	err := e.unlocked(func() (err error) {
-		fmt.Fprint(e.stderr, prompt)
+		fmt.Fprint(e.stderr, displaySafe(prompt))
 		s, err = readLine(e.reader())
 		return err
 	})
@@ -147,7 +153,7 @@ func readLine(r *bufio.Reader) (string, error) {
 // hiddenTerminal reads without echo from a terminal (golang.org/x/term) and falls back to a plain line read for
 // pipes and files (scripts, tests).
 func hiddenTerminal(e *env, prompt string) (string, error) {
-	fmt.Fprint(e.stderr, prompt)
+	fmt.Fprint(e.stderr, displaySafe(prompt))
 	f, ok := e.stdin.(*os.File)
 	if !ok || !term.IsTerminal(int(f.Fd())) {
 		return readLine(e.reader())
@@ -204,7 +210,7 @@ func commands() []command {
 		{name: "health", run: cmdHealth, brief: "health [--no-network] [--json]: weak, reused, exposed and old passwords; hibp on|off"},
 		{name: "import", run: cmdImport, brief: "import <file>: KeePass, 1Password, Bitwarden, CSV, CXF, PuTTY (sandboxed parser)"},
 		{name: "export", run: cmdExport, brief: "export --format cxf|csv --out FILE: plaintext export for other managers"},
-		{name: "vault", run: cmdVault, brief: "vault create [--shared] [--org O] <name> | list | audit | accept | decline | grant | request | requests | approve | deny | release | fork"},
+		{name: "vault", run: cmdVault, brief: "vault create [--shared] [--org O] <name> | list | audit | accept | decline | grant | request | requests | approve | deny | release | rekey | fork"},
 		{name: "contact", run: cmdContact, brief: contactUsage},
 		{name: "share", run: cmdShare, brief: "share <vault> --with <contact | org/group> [--role read|write|admin]"},
 		{name: "unshare", run: cmdUnshare, brief: "unshare <vault> --with <contact | org/group>: remove and rotate the vault key"},
@@ -265,7 +271,11 @@ func run(ctx context.Context, args []string, e *env) int {
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
-	fmt.Fprintf(e.stderr, "symbolon: %s\n", describe(err))
+	msg := describe(err)
+	if e.names != nil {
+		msg = explainWith(err, e.names)
+	}
+	fmt.Fprintf(e.stderr, "symbolon: %s\n", displaySafe(msg))
 	if errors.Is(err, errUsage) {
 		return 2
 	}

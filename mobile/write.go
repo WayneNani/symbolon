@@ -67,6 +67,18 @@ func (x *App) UpdateItem(itemID string, draft *ItemDraft) error {
 	return x.b.UpdateItem(itemID, d)
 }
 
+// SaveToPersonal saves a draft that a vault no longer takes (CodeWriteLost) as a new item of the personal vault and
+// returns its id. The app calls it only when the user chose that. itemID is the item that the draft changes ("" for a
+// new one): its kept fields are copied, its attachments are not. CodeNoCopies when the policy of the vault's org forbids
+// copies.
+func (x *App) SaveToPersonal(itemID string, draft *ItemDraft) (string, error) {
+	d, err := draftOf(draft)
+	if err != nil {
+		return "", err
+	}
+	return x.b.SaveToPersonal(itemID, d)
+}
+
 // MoveToTrash moves a live item to the trash.
 func (x *App) MoveToTrash(itemID string) error { return x.b.MoveToTrash(itemID) }
 

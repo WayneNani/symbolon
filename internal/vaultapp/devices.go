@@ -43,6 +43,7 @@ func (s *session) layer() *devicelayer.Session {
 		Writable: s.writable,
 		Notice:   func(string) {}, // the outcome shows in the sync status
 		Describe: func(err error) string { return string(codeOf(err)) },
+		Sleep:    s.app.cfg.Clock.Sleep,
 		Vaults:   func() ([]devicelayer.Vault, error) { return s.anchorVaults(), nil },
 		Orgs:     func() ([]devicelayer.Org, error) { return s.anchorOrgs(), nil },
 	}
@@ -58,7 +59,7 @@ func (s *session) anchorVaults() []devicelayer.Vault {
 		unsynced = slices.DeleteFunc(unsynced, func(id logs.ID) bool { return id == v.id })
 		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name, Unsynced: failed})
 	}
-	for _, v := range s.vaults {
+	for _, v := range s.usable() { // a stopped one is in unsynced
 		if v.shared {
 			out = append(out, devicelayer.Vault{ID: v.id, Name: v.name})
 		}

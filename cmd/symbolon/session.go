@@ -35,6 +35,7 @@ type device struct {
 	waiting       map[logs.ID]error       // own-directory vaults that wait for a release (03 AN-4), not synced by refresh
 	pending       []logs.ID               // vaults left out because their owner is not accepted (05 SH-11)
 	held          []logs.ID               // shared vaults that refresh could not sync (reanchorVaults)
+	partial       bool                    // a command over all vaults left one out (everyVault)
 	guard         *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (13 QU-4)
 	scanned       bool                    // the transparency log was synced by this command (spec/20 TL-3b)
 	rpid          string                  // the RP ID a new client state pins (07 RI-2); "" for the default or a stored state
@@ -261,11 +262,12 @@ func (x *device) openEngine(stored sync.StoredState) error {
 	x.guard = &devicelayer.RelayGuard{Transport: x.conn}
 	eng, err := sync.Open(sync.Config{Transport: x.guard, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
 		Holder: x.d.Authority(), Server: x.f.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid, Stored: stored})
+		Now: x.e.clock, Transparency: x.conn, Origin: strings.TrimSuffix(x.f.Server, "/"), RPID: x.rpid, Stored: stored,
+		ConfirmBroken: x.confirmBroken})
 	if err != nil {
 		return err
 	}
-	x.eng = eng
+	x.eng, x.e.names = eng, x.personNames
 	return nil
 }
 
@@ -313,13 +315,22 @@ func (x *device) refresh(ctx context.Context) error {
 			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 13 PO-4…PO-6: not used, not fatal
 			continue
 		}
-		if errors.Is(err, devicelayer.ErrWaitsForRelease) {
-			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 03 AN-4: 'vault release', not fatal
+		if errors.Is(err, logs.ErrAnchorPending) { // also devicelayer.ErrWaitsForRelease (03 AN-4: 'vault release')
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // this vault alone, not fatal
 			x.waiting[v.id] = err
 			continue
 		}
 		if errors.Is(err, sync.ErrStateTooLarge) {
 			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 07 CS-22: this vault alone, not fatal
+			x.waiting[v.id] = err
+			continue
+		}
+		if err != nil && x.stops(ctx, "vault "+v.name, v.id, err) { // 04 HD-11: this vault alone, not fatal
+			x.waiting[v.id] = err
+			continue
+		}
+		if devicelayer.Damaged(err) { // this vault alone: a removal from it must stay possible (HD-12)
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err)))
 			x.waiting[v.id] = err
 			continue
 		}
@@ -397,7 +408,9 @@ func (x *device) refreshShared(ctx context.Context) error {
 		}
 		if err != nil {
 			x.held = append(x.held, v) // the re-anchoring after a rotation still visits it (reanchorVaults)
-			fmtNotice(x.e, fmt.Sprintf("shared vault %s: %s", shortID(v), describe(err)))
+			if !x.stops(ctx, "shared vault "+shortID(v), v, err) {
+				fmtNotice(x.e, fmt.Sprintf("shared vault %s: %s", shortID(v), x.explain(err)))
+			}
 			continue
 		}
 		if granted {
@@ -496,7 +509,7 @@ func (x *device) settleVault(ctx context.Context, name string, vault logs.ID) {
 	l := x.layer()
 	for _, err := range []error{l.AnchorOwed(ctx, vault), l.SettleVault(ctx, vault)} {
 		if err != nil {
-			fmtNotice(x.e, fmt.Sprintf("%s: %s", name, describe(err)))
+			fmtNotice(x.e, fmt.Sprintf("%s: %s", name, x.explain(err)))
 		}
 	}
 }

@@ -218,7 +218,7 @@ revision. An empty vault hashes `CBOR([])`.
   before the demotion). An admin accepts such a head only by a decision about the author: a release, or a removal
   after granting `write` again. The admin's client lists such heads (seq, author) for a release only when the author
   holds neither `write` nor `admin` at the vault log's head (a writer anchors its heads itself, AN-2) and builds the
-  release on the last head it showed (05 RV-2b, OI-297). With HD-11 (specified, not implemented) an entry that carries
+  release on the last head it showed (05 RV-2b, OI-297). With HD-11 an entry that carries
   `head` anchors only heads up to the one it names.
 - HD-4: `vault_log.seq` never decreases along the chain, and every `vault_log` is in the client's validated vault log.
 - HD-5 (diff): the triples of `h_i` differ from those of `h_{i−1}` only by new items (`rev = 0`) and by revisions
@@ -246,22 +246,19 @@ revision. An empty vault hashes `CBOR([])`.
   the rotation; own devices cross-check heads from phase 1 (07 §7).
 - HD-10 (closing head, OI-309): a head is judged at the log position it names (IT-3, HD-3), so an account that lost the
   right to write can still sign a valid head for a position before the loss, as long as the chain has not passed that
-  position (HD-4). A client that writes the vault therefore moves the chain on: after an entry that takes rights away,
-  starts an epoch or releases waiting objects (`revoke`, `rotate`, `set-role` to read, `resolve-fork`, `anchor` with a
-  `release`) it writes an empty head (HD-8) at the new position, also as the first head of a vault that has none. The
-  client that appended the entry does it in the same operation. Whether one is owed follows from the validated log and
+  position (HD-4). Entries that name the end of the chain (03 VL-11) settle that (HD-11), and no closing head follows
+  them. After such an entry **without** `head`, which only a client from before entry version 3 wrote, a client that
+  writes the vault moves the chain on: it writes an empty head (HD-8) at the new position, also as the first head of a vault that has none. Whether one is owed follows from the validated log and
   the accepted head alone (`logs.VaultLog.ClosingPosition` lies after the head's `vault_log`), so nothing is recorded:
-  if it fails, or if the acting account holds no right to write, the next sync of any writer's client writes it. The
+  the next sync of any writer's client writes it. The
   personal vault has a single author and is excepted (AN-2 covers its rotation). Limits: until the closing head is
   accepted, the removed account together with the server can still insert heads for the old position, and a server that
   withholds the closing head from a reader can show that reader such a chain; the reader then holds a fork, which the
   cross-check finds between devices of one account (07 §7), not between accounts. A reader does not refuse a head only
   because it names an older position than a removal the reader knows: a writer that has not seen the removal yet writes
-  exactly such heads (HD-9), other readers accept them, and the chain would split between honest clients. Closing the
-  rest needs entries that name the last valid head (HD-11, HD-12, SY-10: specified, not implemented, OI-308). Once they
-  are implemented, a closing head is owed only for an entry without `head` that no entry with `head` follows, since a
-  later barrier fixes the whole chain before it; until then this rule holds unchanged.
-- HD-11 (barriers, OI-308; **specified, not implemented**): a barrier is a vault-log entry at position `q` that carries
+  exactly such heads (HD-9), other readers accept them, and the chain would split between honest clients. A closing head is owed only for an entry without `head` that no entry with `head`
+  follows, since a later barrier fixes the whole chain before it.
+- HD-11 (barriers, OI-308): a barrier is a vault-log entry at position `q` that carries
   `head` (03 §5.1), here `(s, K)`; `null` counts as `s = −1`. The barriers in the usable part of the log count, that is
   before the first entry that waits for an anchor (AN-1); while the log waits, no heads are accepted, as today. For every
   barrier:
@@ -273,36 +270,74 @@ revision. An empty vault hashes `CBOR([])`.
   hash and the barrier contains `K`. A client checks a new barrier against its last accepted head (`n`, position `p`)
   alone, also when no new heads came: `n < s`: the further chain must lead over the own head to `K`; `n = s`: the own head
   is `K`; `n > s` and `p < q`: contradiction; `n > s` and `p ≥ q`: it knew the barrier when it accepted the head. No new
-  state is needed.
+  state is needed. Every barrier counts for every head, in the client as in the server (SY-10), not only the nearest one.
   - A violation of (a) or (b) is `sync.ErrFork`: the vault's heads stop, its log goes on, nothing is written, and the
-    client shows the own head, the named head and the barrier's signer. It never drops accepted heads by itself.
+    client shows the own head, the named head and the barrier's signer (`items.BarrierError`) and, as far as it knows
+    them, the items whose accepted revision the named head cannot contain. It never drops accepted heads by itself. The
+    apps keep such a vault readable from their copy (07 CS-18); the way out is a new vault (OI-335). As long as it stops, a
+    client releases nothing from it by itself or to somebody else: no filling in browsers, apps and by auto-type, no
+    passkeys, no SSH agent, no agent requests, no share links, and it does not send anything derived from its contents
+    (breach check, icons). Reading and copying by the user stay. This holds for the whole vault, since the items in doubt
+    are not always known. A client that may not use the vault (13 PO-4 to PO-6, 24 IP-17, 15 TG-5, no role) does not keep
+    it readable: these rules go first.
   - A violation of (c) is `sync.ErrMissing`, and the accepted state stays readable. It is reported only for heads that
     were fetched after the log (SY-8).
   - In both cases the log's high-water mark and copy are kept (07 CS-10); otherwise the server could hide the barrier
     again after a restart.
+  - (a) and (b) are checked for a head as soon as its signature and position are, before its blobs: a server cannot hide a
+    contradiction behind a missing blob. Without a validated vault log no head is accepted.
+  - A writer checks its accepted head against the barriers before it uploads anything: a contradiction is `sync.ErrFork`;
+    if a barrier names a later head, the chain went on, which is `sync.ErrConflict` (sync, write again).
 
   What stays: a member that is not shown the barrier accepts what it accepts today (HD-9, G7); what an account signed
   before its removal was signed stays valid; a malicious admin can, together with the server, stop the vault (it can
   remove everybody anyway), but not silently. Model M20 (spec/formal).
-- HD-12 (naming a head, OI-308; **specified, not implemented**): the signer of an entry of 03 VL-11 names the end of the
+- HD-12 (naming a head, OI-308; `core/sync/bind.go`): the signer of an entry of 03 VL-11 names the end of the
   chain the server serves at that moment, including heads that wait for an anchor; `null` for an empty chain. The own
   last accepted head is not enough: one waiting head of a third account would then block every removal. Naming a head
-  does not anchor it (HD-3), except for the account the entry removes, demotes or releases.
+  does not anchor it (HD-3), except for the account that the entry releases or takes the right to write from; the removal
+  of an account that gave up `write` itself anchors nothing (HD-3, OI-340).
   - Before it signs, the client checks the chain from its own accepted head (HD-2, HD-3 without the anchor, HD-4, HD-6,
     AN-2 for the own superseded identities) and that the end satisfies HD-11 for **all** barriers of the valid log,
     including those in a part that waits for an anchor; without that check an honest admin could sign a barrier no chain
     satisfies. The signer of a `resolve-fork` starts at B's first head, because its own head falls with the switch
-    (FR-10).
+    (FR-10). What the user agrees to before (03 FR-10) is computed from the same heads as the end that is named: the
+    client fetches them again after step 2 of 05 RV-9 and asks again if that shows more than the last question did.
   - Blobs and keys are not needed. If only content fails (HD-5, HD-7, a missing key, `items.ErrIntegrity`), `revoke`,
     `rotate`, `set-role` and `resolve-fork` stay possible, with a hint; a release does not, since it says that the
     admin saw the heads.
-  - If the chain itself does not validate, the vault is stopped for everybody already. A removal then names the served
-    end after an explicit confirmation of the user, never by itself; a release does not.
+  - If the chain itself does not validate, everybody who is served it stops at it. The admin cannot tell whether that is
+    everybody: the server may show it to this device alone, and an entry that names its end then stops the vault for the
+    members that hold the valid chain (HD-11). A removal therefore names the served end only after an explicit
+    confirmation of the user, never by itself; a release does not. The question is part of the operation
+    (`Config.ConfirmBroken`): it is asked after the accounts that lose the right to write have lost it in the mirror (05
+    RV-9 step 3) and while the operation holds the engine, so that no follow-up gives the right back before the entries
+    stand. The answer holds for exactly the end that was shown and for this operation; another end asks again. Without
+    somebody to ask the operation fails.
+  - Such an end is offered only if an honest server could have it; otherwise the error is what is wrong with the chain.
+    Its number is that of the last record served (the numbers have no gap; a number far ahead would keep every later entry
+    from naming a head, VL-11). It lies after the own accepted head, and the served records begin with that head: a
+    shorter or another chain would cut off what this device accepted. VL-11 allows it: no earlier entry named a later
+    head. A device that is refused this way names no end until the server serves its accepted head again; another admin's
+    device that did not accept it is not bound by it. The end of such a chain is what
+    the server states, and the server has it from the writer of the head: if it is not the hash of the stored bytes, every
+    client stops at the barrier, as it did at the chain.
+  - A client asks only in an operation that its user started, and says that the step is final and that the chain may be
+    intact for other members. A sync or another follow-up in the background answers no. A lock of the app answers no. What
+    a "no" leaves open (the `rotate` of a removal or of an own account rotation) stays shown, and the user can start it
+    again, with a new question.
   - All entries of one operation name the same head unless the chain moved on in between.
-  - While the vault log itself waits for an anchor, an admin can only append the release (AN-4). Its client checks the
-    heads against the whole valid log, shows waiting entries and heads in one list, and accepts none of them by that.
-  - A client signs such an entry only for a server that states that it applies SY-10; otherwise it refuses and asks for
-    a server update. Falling back to entries without `head` would be a downgrade that any server could cause.
+  - While the vault log itself waits for an anchor, the client checks the heads against the whole valid log (without the
+    anchors). The own `rotate` that anchors it (AN-2) and the entries of other admins are possible then, since naming
+    accepts nothing; a release shows waiting entries and heads in one list.
+  - An end that the client cannot know is never signed: not from a copy without the server (07 CS-18), not when the served
+    chain is shorter than the own accepted head or than a named head, not when the log moved on meanwhile.
+  - A client signs such an entry only for a server that states that it applies SY-10 (`sync.HeadPage.Binds`); otherwise it
+    refuses before it changes anything, also the role in the mirror, and asks for a server update
+    (`sync.ErrOldServer`). Falling back to entries without `head` would be a downgrade that any server could cause. At
+    such a server no removal, demotion to read, rotation, release or fork resolution of a shared or secrets vault is
+    possible (owner, decision E6); grants, items and the personal vault go on. A rotation that is owed already (05 RV-7) keeps
+    the admins from writing until the update. A rotation of the account asks before it begins (05 §6 step 1).
 
 ## 3. Sync
 
@@ -377,10 +412,11 @@ revision. An empty vault hashes `CBOR([])`.
   (`ErrConflict`). An entry for a position that another one took meanwhile is `ErrConflict` as well. Fork resolution
   does not fetch again: a position beyond the copy stops it, and the user repeats the command. Implemented in
   `core/sync/recheck.go`; `logs.BeyondError` marks such a reference.
-  With HD-11 (specified, not implemented) the reverse case exists too: a log fetched again can hold a barrier whose head
+  With HD-11 the reverse case exists too: a log fetched again can hold a barrier whose head
   is newer than the heads fetched before. The client then fetches the heads once more before it reports that the chain is
   too short; if the log moved on in each of five rounds, the operation ends with `sync.ErrConflict` (try again), not with
-  a warning.
+  a warning. If that happens in the sync after the upload of an own head, the error is one of its own, not
+  `sync.ErrConflict`: the head was not refused, and writing the change again would store it twice.
 - SY-9 (a write counts once it is served): the server's acknowledgement of a write proves nothing. A client reports a
   change as done only after the server served it back:
   - Log entries (account, vault and org log): after the upload the client syncs the log; its validated copy must hold
@@ -397,7 +433,7 @@ revision. An empty vault hashes `CBOR([])`.
   journal (05 RB-4) completes it. TK envelopes for other accounts and machines cannot be checked: only their recipient can
   read them, who reports a missing one (`sync.ErrNoKey`). The rule covers the moment after the write; a server that
   withdraws the change later serves an older state (FR-2, HD-2). Implemented in `core/sync/stored.go`.
-- SY-10 (both chains in one step, OI-308; **specified, not implemented**): without the server's help honest clients would
+- SY-10 (both chains in one step, OI-308; implemented in the server): without the server's help honest clients would
   split: some accept a head that arrives while an admin appends a barrier, others refuse it. The server therefore checks
   two values that the client copies from the signed objects: the `head` of a vault-log entry and `vault_log.seq` of a
   head. It parses and verifies nothing, as before.
@@ -405,7 +441,8 @@ revision. An empty vault hashes `CBOR([])`.
     `null` only if the vault has no head.
   - A head with `seq = n` for position `p` is stored only if for every stored entry with `head = (s, K)` at `q`:
     `q > p` ⇒ `n ≤ s`; `n = s` ⇒ its hash is `K`; `q ≤ p` ⇒ `n > s`. If the vault has such an entry, a head
-    without a position is refused.
+    without a position is refused. All such entries count, not only the two around `p`: on a server that lost heads `s`
+    can fall along the log.
   - Both checks and the insert run in one transaction under one lock per vault, and read after they hold it.
   - A refusal is `ErrConflict`, an ordinary lost race: sync, build again, retry. A refused object was never part of the
     chain, and an acknowledged write is never lost.
@@ -414,6 +451,9 @@ revision. An empty vault hashes `CBOR([])`.
     today with bytes nobody can read.
   - There is no exception, also not after a restore (OI-336, owner 2026-12-23): the re-upload (28 RU-3) stops before the
     first entry whose head the server lost, and an admin goes on with `resolve-fork` (03 VL-10).
+  - Implemented in migration 00041 (`app.check_log_chain`, `app.check_head_chain`) and `testing/harness/memserver`; both
+    pass one table of decisions (`testing/harness/headcases`). Clients state the position with every head
+    (`sync.HeadAppend.LogSeq`) and learn from `sync.HeadPage.Binds` whether the server applies the rule (HD-12).
 
 ### 3.1 Storage quota of item revisions (OI-315)
 

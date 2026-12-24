@@ -17,6 +17,8 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override val lockState: StateFlow<LockState> = state.asStateFlow()
     private val lockCount = MutableStateFlow(0L)
     override val locks: StateFlow<Long> = lockCount.asStateFlow()
+    private val questionCount = MutableStateFlow(0L)
+    override val questions: StateFlow<Long> = questionCount.asStateFlow()
 
     private val app: App = call {
         Mobile.open(dir, keys, clipboard, urls, LockListener { s ->
@@ -26,7 +28,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
                 state.value = LockState.LOCKED // before the count: who sees the new count finds the core locked
                 lockCount.update { it + 1 }
             }
-        })
+        }).also { a -> a.setQuestionListener { questionCount.update { n -> n + 1 } } }
     }
 
     override fun setup(): Setup = call {
@@ -140,7 +142,8 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
                     val c = cs.get(j.toLong())
                     AccountChange(c.type, c.kind, c.subject)
                 },
-                at = a.at, until = a.until, decision = a.decision,
+                at = a.at, until = a.until, decision = a.decision, own = a.own, named = a.named,
+                entries = strings(a.entries),
             )
         }
     }
@@ -195,6 +198,15 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override fun createItem(vaultId: String, draft: ItemDraft): String = call { app.createItem(vaultId, bind(draft)) }
 
     override fun updateItem(itemId: String, draft: ItemDraft) = call { app.updateItem(itemId, bind(draft)) }
+
+    override fun brokenChain(): BrokenChain? = call {
+        app.brokenChain()?.let { BrokenChain(it.id, it.vault, it.change, it.hash, it.reason) }
+    }
+
+    override fun answerBrokenChain(id: String, confirmed: Boolean) = call { app.answerBrokenChain(id, confirmed) }
+
+    override fun saveToPersonal(itemId: String, draft: ItemDraft): String =
+        call { app.saveToPersonal(itemId, bind(draft)) }
 
     /** The draft of the bindings: changed and new fields with their values, untouched concealed ones by id. */
     private fun bind(d: ItemDraft): space.symbolon.mobile.ItemDraft {

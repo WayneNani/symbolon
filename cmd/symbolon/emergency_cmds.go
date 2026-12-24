@@ -13,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/emergency"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Emergency access (spec/12): the owner sets up k-of-n trustees, trustees request, approve after the waiting
@@ -315,6 +316,10 @@ func (x *device) emergencyRevoke(ctx context.Context, vetoed *logs.ID) error {
 		return err
 	}
 	if err := x.rotateUpload(ctx, out, a.ID); err != nil {
+		if vetoed != nil && errors.Is(err, devicelayer.ErrNotStarted) {
+			// The waiting period of the request goes on, so the server at least hears of the veto.
+			err = errors.Join(err, x.conn.VetoEmergencyRequest(ctx, *vetoed))
+		}
 		return err
 	}
 	if vetoed != nil {
@@ -325,6 +330,7 @@ func (x *device) emergencyRevoke(ctx context.Context, vetoed *logs.ID) error {
 	if err := ignoreNotFound(x.conn.DeleteEmergencySetup(ctx, a.ID)); err != nil {
 		return err
 	}
+	x.ask()
 	if err := x.reanchor(ctx); err != nil {
 		return err
 	}
@@ -380,14 +386,14 @@ func (x *device) emergencyApprove(ctx context.Context, prefix string) error {
 	}
 	r := v.Server
 	out := x.e.stdout
-	fmt.Fprintf(out, "%s requests emergency access to %s's account.\n", x.accountName(r.Requester), x.accountName(r.Owner))
+	fmt.Fprintf(out, "%s requests emergency access to %s's account.\n", x.personName(r.Requester), x.personName(r.Owner))
 	fmt.Fprintf(out, "First seen on this device: %s; approval possible from %s.\n", emergencyTime(v.Seen),
 		emergencyTime(v.ReleaseAt))
 	if x.e.clock() < v.ReleaseAt {
 		return emergency.ErrWaiting
 	}
 	fmt.Fprintf(out, "Before you approve, reach %s in person or by phone. If %s is fine, do not approve.\n",
-		x.accountName(r.Owner), x.accountName(r.Owner))
+		x.personName(r.Owner), x.personName(r.Owner))
 	if !yes(x.e, "Did you check, and do you approve? [y/N] ") {
 		return sync.ErrDeclined
 	}
@@ -438,7 +444,7 @@ func emergencyCombine(ctx context.Context, e *env, args []string) error {
 	}
 	defer act.Secret.Wipe()
 	if *handle == "" {
-		*handle = x.accountName(act.Owner)
+		*handle, _ = x.contactOf(act.Owner) // without a contact the server knows no such handle
 	}
 	anon, err := e.net.Anonymous(ctx, x.f.Server)
 	if err != nil {

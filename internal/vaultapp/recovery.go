@@ -145,6 +145,9 @@ func (s *session) rotatePublishThen(ctx context.Context, out *account.Output, th
 			invariant(s.d.Discard()) // the account's genesis is acknowledged (the device signed in)
 			return err
 		}
+		if errors.Is(err, devicelayer.ErrNotStarted) {
+			return errors.Join(err, then()) // a veto must not wait for an update of the server
+		}
 		if j, _ := devicelayer.LoadJournal(s.app.files()); j != nil {
 			s.app.lockLocked()
 			return CodeUnavailable
@@ -157,7 +160,7 @@ func (s *session) rotatePublishThen(ctx context.Context, out *account.Output, th
 	if _, err := s.refresh(ctx); err != nil {
 		return err
 	}
-	return errors.Join(s.reanchorPending(ctx), after)
+	return errors.Join(s.asking(ctx, func() error { return s.reanchorPending(ctx) }), after)
 }
 
 // NewRecoveryCodes creates an unsigned recovery-code set and returns its sheet; the codes leave Go only here, once

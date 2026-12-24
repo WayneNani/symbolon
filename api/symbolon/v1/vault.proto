@@ -167,9 +167,9 @@ message Head {
 message GetHeadsResponse {
   repeated Head heads = 1;
   bool has_more = 2;
-  // The server checks log and head chain in one step (spec/04 SY-10). A client appends an entry that names a head only
-  // to a server that says so.
-  bool binds_heads = 3;
+
+  reserved 3;
+  reserved "binds_heads";
 }
 
 message PutItemBlobRequest {

@@ -323,14 +323,9 @@ revision. An empty vault hashes `CBOR([])`.
   - While the vault log itself waits for an anchor, the client checks the heads against the whole valid log (without the
     anchors). The own `rotate` that anchors it (AN-2) and the entries of other admins are possible then, since naming
     accepts nothing; a release shows waiting entries and heads in one list.
-  - An end that the client cannot know is never signed: not from a copy without the server (07 CS-18), not when the served
+  - An end that the client cannot know is never signed: not from a copy without the server (07 CS-18;
+    `sync.HeadPage.Copy`), not when the served
     chain is shorter than the own accepted head or than a named head, not when the log moved on meanwhile.
-  - A client signs such an entry only for a server that states that it applies SY-10 (`sync.HeadPage.Binds`); otherwise it
-    refuses before it changes anything, also the role in the mirror, and asks for a server update
-    (`sync.ErrOldServer`). Falling back to entries without `head` would be a downgrade that any server could cause. At
-    such a server no removal, demotion to read, rotation, release or fork resolution of a shared or secrets vault is
-    possible (owner, decision E6); grants, items and the personal vault go on. A rotation that is owed already (05 RV-7) keeps
-    the admins from writing until the update. A rotation of the account asks before it begins (05 §6 step 1).
 
 ## 3. Sync
 
@@ -439,14 +434,13 @@ revision. An empty vault hashes `CBOR([])`.
   - Both checks and the insert run in one transaction under one lock per vault, and read after they hold it.
   - A refusal is `ErrConflict`, an ordinary lost race: sync, build again, retry. A refused object was never part of the
     chain, and an acknowledged write is never lost.
-  - `GetHeads` states that the server applies the rule (HD-12).
   - Wrong values of a member help it nothing: clients check the signed ones. It can stop the vault that way, as it can
     today with bytes nobody can read.
   - There is no exception, also not after a restore (OI-336, owner 2026-12-23): the re-upload (28 RU-3) stops before the
     first entry whose head the server lost, and an admin goes on with `resolve-fork` (03 VL-10).
   - Implemented in `app.check_log_chain` and `app.check_head_chain` and `testing/harness/memserver`; both
     pass one table of decisions (`testing/harness/headcases`). Clients state the position with every head
-    (`sync.HeadAppend.LogSeq`) and learn from `sync.HeadPage.Binds` whether the server applies the rule (HD-12).
+    (`sync.HeadAppend.LogSeq`).
 
 ### 3.1 Storage quota of item revisions (OI-315)
 

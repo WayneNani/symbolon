@@ -282,14 +282,9 @@ func TestTransport(t *testing.T) {
 	is(t, "a head for a position before the entry", s.PutHead(ctx, vault, h), sync.ErrConflict)
 	h.LogSeq = 3
 	ok(t, s.PutHead(ctx, vault, h))
-	if page, err := s.GetHeads(ctx, vault, 0); err != nil || !page.Binds || len(page.Records) != 4 {
+	if page, err := s.GetHeads(ctx, vault, 0); err != nil || len(page.Records) != 4 {
 		t.Fatalf("heads %+v %v", page, err)
 	}
-	f.oldFrom = 2 // from the second page on the server does not state SY-10
-	if page, err := s.GetHeads(ctx, vault, 0); err != nil || page.Binds || len(page.Records) != 4 {
-		t.Fatalf("heads of a server that states SY-10 on one page only: %+v %v", page, err)
-	}
-	f.oldFrom = 0
 	item := logs.NewID()
 	var refs []sync.BlobRef
 	for rev := range uint64(10) {

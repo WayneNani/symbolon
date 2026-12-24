@@ -1348,9 +1348,6 @@ class AppViewModel(
             ErrorCode.NOT_STORED ->
                 "NICHT gespeichert: Der Server hat die Änderung bestätigt, liefert sie aber nicht aus. Sie gilt nicht. " +
                     "Prüfe den Stand und versuche es noch einmal; passiert es wieder, vertraue diesem Server nicht."
-            ErrorCode.SERVER_UPDATE ->
-                "Der Server ist zu alt: Er kann Entzug, neue Schlüssel und Freigaben nicht sicher speichern. Der " +
-                    "Vorgang wurde nicht ausgeführt. Bitte den Betreiber, den Server zu aktualisieren, und versuche es danach erneut."
             ErrorCode.TREE_GENERATION ->
                 "Der Server führt das Transparenzprotokoll in einer anderen Generation oder ist älter als diese App. " +
                     "Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat."

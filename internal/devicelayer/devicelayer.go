@@ -87,17 +87,8 @@ func (s *Session) publish(ctx context.Context, out *account.Output) error {
 
 // RotateUpload uploads the output of a rotation with a journal and revokes the removed authorities at the server
 // right after the upload, before any re-anchoring (05 RV-5): they are staged in the client state before the upload,
-// so that every later run retries a revocation that this one does not complete (ResumeRevocations). A server that cannot
-// store what follows in the vaults gets nothing: ErrNotStarted, and the device is back in the state before the rotation.
+// so that every later run retries a revocation that this one does not complete (ResumeRevocations).
 func (s *Session) RotateUpload(ctx context.Context, out *account.Output, removed ...logs.ID) error {
-	if err := s.canReanchor(ctx); err != nil {
-		return errors.Join(err, s.D.Discard())
-	}
-	return s.rotateUpload(ctx, out, removed...)
-}
-
-// rotateUpload is RotateUpload without the question to the server.
-func (s *Session) rotateUpload(ctx context.Context, out *account.Output, removed ...logs.ID) error {
 	if err := s.Eng.StageRevocations(removed); err != nil {
 		return err
 	}
@@ -114,38 +105,11 @@ func (s *Session) rotateUpload(ctx context.Context, out *account.Output, removed
 	return err
 }
 
-// ErrNotStarted: a rotation of the account was not begun, because the server cannot store the rotations of the vaults that
-// follow it (04 HD-12), or could not be asked. Nothing was uploaded.
-var ErrNotStarted = errors.New("nothing was changed")
-
-// canReanchor asks before the identity changes whether the vaults that the account administers can follow (AN-2). At a
-// server from before 04 SY-10 they would wait for their anchor (AN-1), and none of their members could use them.
-func (s *Session) canReanchor(ctx context.Context) error {
-	vaults, err := s.Vaults()
-	if err == nil && slices.ContainsFunc(vaults, func(v Vault) bool { return s.mayAdminister(v.ID) }) {
-		err = s.Eng.CheckServer(ctx)
-	}
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNotStarted, err)
-	}
-	return nil
-}
-
-// mayAdminister reports whether the account is admin of a vault, or whether this device does not know that yet.
-func (s *Session) mayAdminister(vault logs.ID) bool {
-	l := s.Eng.VaultLog(vault)
-	if l.Len() == 0 {
-		return true
-	}
-	r, _ := l.RoleAt(s.D.Log().Account(), l.Head())
-	return r == logs.RoleAdmin
-}
-
 // ResolveUpload uploads a fork resolution this device wrote with a recovery code (05 §5 step 4, OI-66) like
 // RotateUpload: the authorities it removes are staged for the server-side revocation, the journal is written, the
 // engine publishes the resolution and records the switch when the device left its own branch
 // (sync.Engine.PublishResolution), the device record is saved, and the removed authorities are revoked. The caller
-// syncs the vaults and re-anchors afterwards (03 FR-9, AN-2); a forked device cannot ask before which vaults it has.
+// syncs the vaults and re-anchors afterwards (03 FR-9, AN-2).
 func (s *Session) ResolveUpload(ctx context.Context, r sync.Resolution, out *account.Output, removed ...logs.ID) error {
 	if err := s.Eng.StageRevocations(removed); err != nil {
 		return err
@@ -175,8 +139,7 @@ func (s *Session) RotatePublish(ctx context.Context, out *account.Output, remove
 }
 
 // CompleteRotation completes a rotation that removals left pending (AL-5), for example after an upload broke off
-// between the remove-authority entries and the rotate. Only a writable device does it. It does not ask first whether the
-// vaults can follow (RotateUpload): the removal is on the server, and the vaults are not loaded yet.
+// between the remove-authority entries and the rotate. Only a writable device does it.
 func (s *Session) CompleteRotation(ctx context.Context) error {
 	if !s.D.Log().PendingRotation() {
 		return nil
@@ -189,7 +152,7 @@ func (s *Session) CompleteRotation(ctx context.Context) error {
 		return err
 	}
 	s.Notice("a pending rotation is completed")
-	if err := s.rotateUpload(ctx, out); err != nil {
+	if err := s.RotateUpload(ctx, out); err != nil {
 		return err
 	}
 	if err := s.Reanchor(ctx); err != nil {

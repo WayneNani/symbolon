@@ -46,7 +46,6 @@ type fake struct {
 
 	mu          stdsync.Mutex
 	page        int
-	oldFrom     uint64 // heads from this seq on come without the statement of SY-10 (0: none)
 	invites     map[string]bool
 	handles     map[string]logs.ID
 	authorities map[[2]logs.ID]authority
@@ -745,7 +744,7 @@ func (f *fake) GetHeads(ctx context.Context, req *connect.Request[symbolonv1.Get
 		return nil, codeOf(err)
 	}
 	entries, more := logEntries(raw.Records, req.Msg.GetFromSeq(), f.pageSize())
-	res := &symbolonv1.GetHeadsResponse{HasMore: more, BindsHeads: raw.Binds && (f.oldFrom == 0 || req.Msg.GetFromSeq() < f.oldFrom)}
+	res := &symbolonv1.GetHeadsResponse{HasMore: more}
 	for _, e := range entries {
 		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: e.GetSeq(), Head: e.GetEntry()})
 	}

@@ -145,9 +145,6 @@ func (s *session) rotatePublishThen(ctx context.Context, out *account.Output, th
 			invariant(s.d.Discard()) // the account's genesis is acknowledged (the device signed in)
 			return err
 		}
-		if errors.Is(err, devicelayer.ErrNotStarted) {
-			return errors.Join(err, then()) // a veto must not wait for an update of the server
-		}
 		if j, _ := devicelayer.LoadJournal(s.app.files()); j != nil {
 			s.app.lockLocked()
 			return CodeUnavailable

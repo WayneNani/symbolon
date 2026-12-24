@@ -29,8 +29,7 @@ var ErrRotationPending = errors.New("sync: the vault key must be rotated first: 
 // A principal that an interrupted run already removed is not revoked again; the rotation is completed (RV-7). If
 // another admin appended an entry in between, for example the rotation for this very removal, or a member wrote a head
 // (ErrConflict), the operation starts over and only appends what is still missing (repeat). The entries name the end of
-// the head chain (04 HD-12): ErrOldServer if the server does not compare them, BrokenHeadsError if the chain does not
-// validate.
+// the head chain (04 HD-12): BrokenHeadsError if the chain does not validate.
 func (e *Engine) Revoke(ctx context.Context, d *account.Device, vault ID, principals []ID) ([]items.ID, error) {
 	if len(principals) == 0 {
 		return nil, ErrInvalid

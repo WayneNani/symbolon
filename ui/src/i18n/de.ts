@@ -139,8 +139,6 @@ export const de = {
     'Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb.',
   'error.not-stored':
     'NICHT gespeichert: Der Server hat die Änderung bestätigt, liefert sie aber nicht aus. Sie gilt nicht; wem du gerade den Zugriff entziehen wolltest, der hat ihn noch. Prüfe den Stand und versuche es noch einmal. Passiert es wieder, vertraue diesem Server nicht.',
-  'error.server-update':
-    'Der Server ist zu alt: Er kann Entzug, neue Schlüssel und Freigaben nicht sicher speichern. Der Vorgang wurde nicht ausgeführt. Bitte den Betreiber, den Server zu aktualisieren, und versuche es danach erneut.',
   'error.tree-generation':
     'Der Server führt das Transparenzprotokoll in einer anderen Generation oder ist älter als diese App. Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat.',
   'error.contested':

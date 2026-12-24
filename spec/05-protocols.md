@@ -557,12 +557,7 @@ stopped; the device's user resolves it as in steps 2–4 if the account is an ad
 
 1. **Pre-rotation sync:** validate the account log and every org log, vault log and head chain in which the account
    holds rights; record these positions `P` (needed for AN-2). A client that stays open syncs again right before the
-   rotation: what another own device wrote since its last sync would otherwise count as written after `P`. If the account
-   is admin of a secrets or shared vault, the client also asks whether the server can store the vault rotations of step 5
-   (04 HD-12, SY-10), and changes nothing if not (`devicelayer.ErrNotStarted`): after the account's rotation these
-   vaults would wait for their anchor until the server is updated (AN-1), for every member and machine. It does not ask
-   when it completes a removal that is in the log already (AL-5) or resolves a fork of the account log (§5): it does not
-   know its vaults yet, and the account comes first.
+   rotation: what another own device wrote since its last sync would otherwise count as written after `P`.
 2. Append one or more `remove-authority` entries (AL-4).
 3. Generate `AK_{e+1}`, the identity seed of epoch `e+1` and the next personal TK and store the `ak-prev` wrap, the
    identity wrap and the keyring wrap of the new personal TK: before the entries, because the other devices need them as
@@ -986,7 +981,7 @@ Phase-2 details:
   aligns the whole mirror with one follow-up, because the former admin can no longer perform its own: every account the log
   names, then the accounts that only the server names (`ListVaultMembers`, answered to admins alone), the own last. The
   latter lose their role, whatever the server says about them, at most 256 in one run; so a false list can take access
-  but never give it (OI-342). A server without that call leaves them as they are. If a grant of another admin was between
+  but never give it (OI-342). If a grant of another admin was between
   its two steps, the follow-up of that grant sets the role again after its entry. A follow-up
   the server refuses is kept while the validated log shows the own account as admin, and dropped otherwise; one for an
   account that the server no longer takes as a member (it left the org or was deleted) is done, for it has no access.

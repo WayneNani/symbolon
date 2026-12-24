@@ -189,28 +189,6 @@ func TestEmergencyVeto(t *testing.T) {
 	_ = logs.MinEmergencyWait
 }
 
-// TestEmergencyOldServer (12 EA-23, 04 HD-12): at a server that cannot store the vault rotations that follow, emergency
-// access is not removed, but the server is told of a veto all the same.
-func TestEmergencyOldServer(t *testing.T) {
-	w := newWorld(t)
-	cs := family(t, w, "alice", "bob", "carol")
-	a, b := cs[0], cs[1]
-	a.must("", "vault", "create", "prod")
-	a.must("y\n", "emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d")
-	id := requestRE.FindStringSubmatch(b.must("y\n", "emergency", "request", "alice"))[1]
-	w.oldServer = true
-	a.fail("the server is too old", "y\n", "emergency", "revoke")
-	if out := a.must("", "emergency", "status"); !strings.Contains(out, id) {
-		t.Fatalf("the request is gone: %s", out)
-	}
-	a.fail("the server is too old", "y\n", "emergency", "veto", id)
-	if out := a.must("", "emergency", "status"); !strings.Contains(out, id+" by bob for me: vetoed") {
-		t.Fatalf("status after the veto: %s", out)
-	}
-	w.oldServer = false
-	a.must("y\n", "emergency", "revoke")
-}
-
 // TestEmergencySetupBrokenOff (12 EA-7): the shares do not reach the server. The status says so instead of claiming the
 // access is set up, and the same command completes it later.
 func TestEmergencySetupBrokenOff(t *testing.T) {

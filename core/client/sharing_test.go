@@ -108,12 +108,6 @@ func TestSharing(t *testing.T) {
 		t.Fatalf("members %+v", members)
 	}
 	is(t, "a reader lists members", second(b.s.ListVaultMembers(ctx, vault)), sync.ErrForbidden)
-	const list = "/symbolon.v1.SharingService/ListVaultMembers"
-	f.hook(list, func(connect.AnyRequest) (connect.AnyResponse, error) {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unknown"))
-	})
-	is(t, "an older server", second(a.s.ListVaultMembers(ctx, vault)), sync.ErrOldServer)
-	f.hook(list, nil)
 	ok(t, a.s.SetOrgMember(ctx, org, b.id, ""))
 	is(t, "not a member", a.s.SetOrgMember(ctx, org, b.id, ""), sync.ErrNotFound)
 	is(t, "set member refused", b.s.SetVaultMember(ctx, vault, b.id, "admin", 0), sync.ErrForbidden)

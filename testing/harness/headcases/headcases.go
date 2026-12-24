@@ -40,17 +40,6 @@ func Run(t *testing.T, s Server) {
 		})
 	}
 	t.Run("random", func(t *testing.T) { random(t, newVault(t, s)) })
-	t.Run("binds", func(t *testing.T) {
-		v := newVault(t, s)
-		for range 2 { // without and with a head
-			if p, err := s.Admin.GetHeads(v.ctx, v.id, 0); err != nil || !p.Binds {
-				t.Fatalf("the server does not state SY-10: %+v %v", p, err)
-			}
-			if err := v.head(s.Admin, 0, 0); err != nil && !errors.Is(err, sync.ErrConflict) {
-				t.Fatal(err)
-			}
-		}
-	})
 }
 
 func matches(err, want error) bool {

@@ -77,8 +77,4 @@ func TestRule_SY10_API(t *testing.T) {
 	expect(t, "head for its position", put(2, new(uint64(1))), 0)
 	expect(t, "role from its position", role("", new(uint64(1))), 0)
 	expect(t, "role from an earlier position", role("read", zero), connect.CodeAborted)
-
-	if res := must(alice.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:]}))); !res.Msg.GetBindsHeads() {
-		t.Error("the server does not state that it checks both chains")
-	}
 }

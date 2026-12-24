@@ -837,9 +837,7 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   `authorized_keys`-Zeile, die auf jedem Host zu entfernen ist (ein Entzug macht eine Kopie des Schlüssels nicht
   ungültig, nur ein neuer Schlüssel hilft). Ist die Passphrase nicht im Eintrag gespeichert, kommt die Zeile aus dem
   Feld `ssh-public-key` und ist als ungeprüft markiert.
-  Meldet der Befehl **„the server is too old for this“**, muss der Betreiber zuerst den Server aktualisieren; bis dahin gehen
-  `unshare`, `vault release`, `vault fork … resolve` und, wenn dein Konto einen geteilten Tresor verwaltet, `devices rm`
-  nicht, und es wurde nichts geändert. Meldet er **„other devices changed the same data again and again“**, schreibt ein
+  Meldet der Befehl **„other devices changed the same data again and again“**, schreibt ein
   anderes Mitglied ununterbrochen; das Schreibrecht der Entfernten ist am Server schon weg, sie sind aber noch Mitglied. Der
   Befehl nennt die Konten: noch einmal versuchen oder diese Konten zuerst entziehen.
   Warten Änderungen der Entfernten auf ihre Verankerung, zeigt der Befehl sie vorher und fragt: Der Entzug macht sie gültig.

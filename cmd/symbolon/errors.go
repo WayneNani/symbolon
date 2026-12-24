@@ -30,8 +30,6 @@ var hints = []struct {
 	{sync.ErrNotStored, "NOT SAVED: the server confirmed the change, but does not show it, so it is not in effect. If you " +
 		"removed someone or a device, they may still have access. Check the current state and run the command again; if " +
 		"this happens again, do not trust this server"},
-	{sync.ErrOldServer, "the server is too old for this: it cannot store removals, new vault keys, releases and fork " +
-		"resolutions safely. Ask its operator to update the server, then run the command again"},
 	{sync.ErrBrokenHeads, "SECURITY: the item changes that the server serves for this vault do not validate, so this " +
 		"device signs nothing that builds on them. Whoever you wanted to remove can no longer write at the server, but is " +
 		"still a member and can read"},

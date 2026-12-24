@@ -627,12 +627,9 @@ func (x *Head) GetHead() []byte {
 }
 
 type GetHeadsResponse struct {
-	state   protoimpl.MessageState `protogen:"open.v1"`
-	Heads   []*Head                `protobuf:"bytes,1,rep,name=heads,proto3" json:"heads,omitempty"`
-	HasMore bool                   `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
-	// The server checks log and head chain in one step (spec/04 SY-10). A client appends an entry that names a head only
-	// to a server that says so.
-	BindsHeads    bool `protobuf:"varint,3,opt,name=binds_heads,json=bindsHeads,proto3" json:"binds_heads,omitempty"`
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Heads         []*Head                `protobuf:"bytes,1,rep,name=heads,proto3" json:"heads,omitempty"`
+	HasMore       bool                   `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -677,13 +674,6 @@ func (x *GetHeadsResponse) GetHeads() []*Head {
 func (x *GetHeadsResponse) GetHasMore() bool {
 	if x != nil {
 		return x.HasMore
-	}
-	return false
-}
-
-func (x *GetHeadsResponse) GetBindsHeads() bool {
-	if x != nil {
-		return x.BindsHeads
 	}
 	return false
 }
@@ -1207,12 +1197,10 @@ const file_symbolon_v1_vault_proto_rawDesc = "" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x1b\n" +
 	"\tprev_hash\x18\x02 \x01(\fR\bprevHash\x12\x1b\n" +
 	"\thead_hash\x18\x03 \x01(\fR\bheadHash\x12\x12\n" +
-	"\x04head\x18\x04 \x01(\fR\x04head\"w\n" +
+	"\x04head\x18\x04 \x01(\fR\x04head\"i\n" +
 	"\x10GetHeadsResponse\x12'\n" +
 	"\x05heads\x18\x01 \x03(\v2\x11.symbolon.v1.HeadR\x05heads\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\x12\x1f\n" +
-	"\vbinds_heads\x18\x03 \x01(\bR\n" +
-	"bindsHeads\"\x9e\x01\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMoreJ\x04\b\x03\x10\x04R\vbinds_heads\"\x9e\x01\n" +
 	"\x12PutItemBlobRequest\x12\"\n" +
 	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12 \n" +
 	"\aitem_id\x18\x02 \x01(\fB\a\xbaH\x04z\x02h\x10R\x06itemId\x12!\n" +

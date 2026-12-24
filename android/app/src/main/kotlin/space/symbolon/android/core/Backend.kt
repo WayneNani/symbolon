@@ -466,9 +466,6 @@ enum class ErrorCode(val code: String) {
     /** The server acknowledged a change and then did not serve it: the change is not in effect (spec/04 SY-9). */
     NOT_STORED("not-stored"),
 
-    /** The server is too old for a removal, a new vault key or a release; it was not done (spec/04 HD-12). */
-    SERVER_UPDATE("server-update"),
-
     /** The server runs a generation of the transparency log that the user has not confirmed (spec/20 CL-1). */
     TREE_GENERATION("tree-generation"),
 

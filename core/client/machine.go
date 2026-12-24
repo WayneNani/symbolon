@@ -322,7 +322,7 @@ func (m *MachineSession) GetLog(ctx context.Context, log logs.LogID, from uint64
 	}
 }
 
-// GetHeads implements sync.Transport for a granted vault. Binds stays false: a machine appends no entries.
+// GetHeads implements sync.Transport for a granted vault.
 func (m *MachineSession) GetHeads(ctx context.Context, vault sync.ID, from uint64) (sync.HeadPage, error) {
 	s := m.s
 	return s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {

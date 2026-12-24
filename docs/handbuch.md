@@ -709,10 +709,6 @@ befristete Freigabe für einen Client vor 1.0), hält deiner bei diesem Eintrag 
 ihn zu raten. Nichts danach wird benutzt; nach dem Update läuft es weiter. Meldet das die neueste Version, legt der
 Server oder ein Mitglied Daten vor, die kein Client kennt: Das ist dann eine Integritätswarnung.
 
-**Geteilte Tresore:** Entzieht jemand mit einer neuen Version den Zugriff, rotiert oder entfernt ein Gerät, lesen ältere
-Versionen den Tresor nicht mehr. Sprecht euch ab, dass alle ihre Geräte und Maschinen vorher aktualisieren. Meldet dein Client
-„the server is too old for this“ („Der Server ist zu alt“), muss zuerst der Betreiber den Server aktualisieren.
-
 Die Desktop-App prüft höchstens einmal am Tag und fragt in einem Dialog. Installiert wird nur, was die
 Offline-Schlüssel des Projekts freigegeben haben, nur eine neuere Version und nur nach deinem Ja. Ein Mirror kann
 dir keine alte oder fremde Version unterschieben. Die Browser-Erweiterung kommt später aus den Stores, die

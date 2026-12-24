@@ -442,32 +442,10 @@ OI-308 schlägt vor, die Änderung mit der Generation 2 zu bündeln. Davon rät 
 Zu **einem** Formatwechsel wird es so: Version 3 gehört zum eingefrorenen Stand von 1.0. Danach ist aus heutiger Sicht
 nur noch der Wechsel zur Generation 2 absehbar.
 
-### 7.3 Ältere Clients und gemischte Tresore
-
-- Ein alter Client hält am ersten Eintrag der Version 3 mit „Update nötig“ und benutzt den Tresor ab da nicht mehr
-  weiter. Andere Tresore laufen weiter. Danach kann er dort auch nichts mehr anhängen; VL-12 schließt also keinen
-  ehrlichen Schreiber aus.
-- Solange ein Tresor keinen solchen Eintrag hat, arbeiten alte und neue Clients zusammen.
-- **Vor 1.0** genügt ein Release, das Version 3 liest und schreibt. **Nach 1.0** wären es zwei: erst lesen, eine
-  angekündigte Frist später schreiben. Kein Client weiß, welche Version die anderen Mitglieder und die Maschinen haben.
-- `min_version` (AL-7) hilft nicht, es gilt nur für das eigene Konto. Organisationen können alte Clients mit
-  `min_client` (13 PO-5) vorher ausschließen, wenn die Unterstützung als neue Stufe zählt.
-
 ### 7.4 Server
 
-- Zuerst der Server, dann die Clients. Die Antwort auf `GetHeads` sagt, dass der Server SY-10 anwendet; alte Server
-  ignorieren unbekannte Felder still, darum braucht es dieses Zeichen.
-- Fehlt es, hängt der Client **keinen** Eintrag nach 3.1 an und meldet, dass der Server ein Update braucht. Ein Rückfall
-  auf das alte Format wäre ein Downgrade, das ein bösartiger Server nach Belieben auslösen könnte. Ein Eintrag mit
-  `head` ohne Serverregel würde Clients spalten. Verhindert sind damit bei altem Server Entzug, Herabstufung auf `read`,
-  Rotation, Freigabe und Fork-Auflösung, vollständig und vor jeder Änderung (E6).
-- **Ein Gerät entfernen** rotiert zuerst das Konto, dann die Tresore. Am alten Server bliebe es dazwischen stehen, und jeder
-  verwaltete Tresor wartete für alle Mitglieder auf seinen Anker. Der Client fragt deshalb vorher und lässt es ganz (05 §6).
-  Ein Veto gegen einen Notzugriff schickt er trotzdem.
-- Migration: `vault_heads` bekommt die Log-Position, `log_entries` Nummer und Hash des genannten Kopfs, alle leer
-  erlaubt für Altbestand. Die Trigger der beiden Ketten prüfen SY-10 unter einer Sperre je Tresor. Die Prüfung muss die
-  Tabellen **nach** dem Erhalt der Sperre lesen.
-- Der Schalter für das Wiederherstellen (E12) wird **nicht** gebaut, siehe 11.1 F1.
+Die Trigger der beiden Ketten prüfen SY-10 unter einer Sperre je Tresor. Die Prüfung muss die Tabellen **nach** dem
+Erhalt der Sperre lesen. Der Schalter für das Wiederherstellen (E12) wird **nicht** gebaut, siehe 11.1 F1.
 
 ### 7.5 Soll HD-10 bleiben?
 

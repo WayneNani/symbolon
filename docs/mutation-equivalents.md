@@ -930,12 +930,6 @@ core/items: 98.6 %):
 - share.go:457 #5248 ROR `EpochAt(…).Epoch < Epoch().Epoch` → `!=` (`staleHead`): no position has a later epoch than the
   current one.
 
-### core/sync: roles without an entry (OI-342; `-diff kopfbindung-w6`, ids of 2026-12-24)
-
-98.2 % (55 mutants), 1 survivor:
-
-- sync/mirror.go:73 #3044 LCR `err != nil && !errors.Is(err, ErrOldServer)` → `==`: the same for no error, this one and any other.
-
 ### core/sync: joining an org again (OI-338, `-diff kopfbindung-w6`, ids of 2026-12-24)
 
 96.0 % (50 mutants, 2 survivors):

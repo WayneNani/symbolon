@@ -907,8 +907,6 @@ export const ERROR_CODES = [
    * to lose access may still have it.
    */
   'not-stored',
-  /** The server is too old for a removal, a new vault key or a release (spec/04 HD-12). It was not done. */
-  'server-update',
   /** The server runs another generation of the transparency log, which the user has not confirmed (spec/20 CL-1). */
   'tree-generation',
   /**

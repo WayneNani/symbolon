@@ -186,8 +186,6 @@ type memNet struct {
 	appendFailAt, appends int
 	// dropAppends: log appends are acknowledged and not kept (04 SY-9).
 	dropAppends bool
-	// oldServer: the server is from before 04 SY-10.
-	oldServer bool
 	// hideLog makes the server refuse the account log of this account.
 	hideLog logs.ID
 	// noLogs are vaults whose log cannot be fetched.
@@ -344,7 +342,6 @@ func (c *memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.He
 		return sync.HeadPage{}, err
 	}
 	p, err := c.Session.GetHeads(ctx, v, from)
-	p.Binds = p.Binds && !c.n.oldServer
 	if c.n.fewHeads > 0 && v == c.n.fewVault {
 		p.Records = p.Records[:max(len(p.Records)-c.n.fewHeads, 0)]
 	}

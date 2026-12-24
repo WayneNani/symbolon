@@ -316,10 +316,6 @@ func (x *device) emergencyRevoke(ctx context.Context, vetoed *logs.ID) error {
 		return err
 	}
 	if err := x.rotateUpload(ctx, out, a.ID); err != nil {
-		if vetoed != nil && errors.Is(err, devicelayer.ErrNotStarted) {
-			// The waiting period of the request goes on, so the server at least hears of the veto.
-			err = errors.Join(err, x.conn.VetoEmergencyRequest(ctx, *vetoed))
-		}
 		return err
 	}
 	if vetoed != nil {

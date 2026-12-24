@@ -493,7 +493,7 @@ func (c *Session) GetHeads(_ context.Context, v logs.ID, from uint64) (sync.Head
 	if err := c.member(v, false); err != nil {
 		return sync.HeadPage{}, err
 	}
-	out := sync.HeadPage{Binds: true}
+	out := sync.HeadPage{}
 	vd, ok := c.s.vaults[v]
 	if !ok {
 		return out, nil

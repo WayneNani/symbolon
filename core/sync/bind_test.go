@@ -20,14 +20,6 @@ import (
 
 // Own entries that name the end of the head chain (04 HD-12, SY-10) and the order of a removal (05 RV-9).
 
-// oldServer is a server from before SY-10: it states nothing about heads and entries.
-type oldServer struct{ sync.Transport }
-
-func (o oldServer) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
-	page, err := o.Transport.GetHeads(ctx, v, from)
-	return sync.HeadPage{Records: page.Records}, err
-}
-
 // served is the end of the head chain at the server.
 func served(t testing.TB, w *world, v logs.ID) logs.HeadBinding {
 	t.Helper()
@@ -81,8 +73,8 @@ func TestRule_HD12_Names(t *testing.T) {
 	c.mustRead(t, v, 2)
 	a.agrees(t, v, a, b, c)
 
-	// The personal vault has none (VL-11), whatever the server says about SY-10.
-	a.tr = oldServer{a.tr}
+	// The personal vault has none (VL-11), and needs no end of the chain.
+	a.tr = copied{a.tr}
 	a.reopen()
 	ok(t, a.e.RotateVault(w.ctx, a.d, a.vault))
 	if got := a.bindings(a.vault); len(got) != 0 {
@@ -90,13 +82,13 @@ func TestRule_HD12_Names(t *testing.T) {
 	}
 }
 
-// TestRule_HD12_OldServer (04 SY-10): at a server that does not say that it compares head and chain, nothing that needs a
-// head is signed, and nothing is changed, not even a role in the mirror. Writing and granting go on.
-func TestRule_HD12_OldServer(t *testing.T) {
+// TestRule_HD12_Copy: over a transport that reads a copy, which cannot know the end of the chain, nothing that needs a
+// head is signed, and nothing is changed, not even a role in the mirror. Granting goes on.
+func TestRule_HD12_Copy(t *testing.T) {
 	refused := func(t *testing.T, w *world, op func() error) {
 		t.Helper()
 		writes := w.srv.Writes()
-		want(t, op(), sync.ErrOldServer)
+		want(t, op(), errBoom)
 		if got := w.srv.Writes(); got != writes {
 			t.Fatalf("%d writes", got-writes)
 		}
@@ -104,10 +96,9 @@ func TestRule_HD12_OldServer(t *testing.T) {
 	t.Run("removal and rotation", func(t *testing.T) {
 		f, b, c, v, _ := interrupted(t)
 		w := f.w
-		c.tr = oldServer{c.tr}
+		c.tr = copied{c.tr}
 		c.reopen()
 		c.mustRead(t, v, 1)
-		refused(t, w, func() error { return c.e.CheckServer(w.ctx) }) // asked before a rotation of the account
 		c.grant(t, v, logs.RoleWrite, b)
 		e := vaultEntry(t, v, lastEntry(c, v), c, logs.TypeSetRole,
 			logs.VaultSetRoleBody{Principal: acct(b), Role: logs.RoleRead, Head: served(t, w, v)})
@@ -129,13 +120,13 @@ func TestRule_HD12_OldServer(t *testing.T) {
 		w, a, _, v := staleAfterSelfDemotion(t)
 		r, err := a.e.ReleasableVault(w.ctx, v.id)
 		ok(t, err)
-		a.tr = oldServer{a.tr}
+		a.tr = copied{a.tr}
 		a.reopen()
 		refused(t, w, func() error { _, err := a.e.ReleaseVault(w.ctx, a.d, v.id, r); return err })
 	})
 	t.Run("fork", func(t *testing.T) {
 		f, _, _, _, v := vaultForkFam(t)
-		f.a.tr = oldServer{f.a.tr}
+		f.a.tr = copied{f.a.tr}
 		f.a.reopen()
 		refused(t, f.w, func() error {
 			_, err := f.a.e.ResolveLogFork(f.w.ctx, f.a.d, vaultID(v), func(sync.LogFork) bool {
@@ -145,28 +136,6 @@ func TestRule_HD12_OldServer(t *testing.T) {
 			return err
 		})
 	})
-}
-
-// TestRule_HD12_Copy: a transport that reads a copy says why no entry may name its end; that is not an old server.
-func TestRule_HD12_Copy(t *testing.T) {
-	f := newFam(t)
-	v := f.a.sharedVault(t)
-	f.a.tr = copied{f.a.tr}
-	f.a.reopen()
-	err := f.a.e.RotateVault(f.w.ctx, f.a.d, v)
-	want(t, err, errBoom)
-	if errors.Is(err, sync.ErrOldServer) {
-		t.Fatalf("got %v", err)
-	}
-}
-
-// TestCheckServer (05 §6 step 1): what the server says about SY-10, or why it cannot be asked.
-func TestCheckServer(t *testing.T) {
-	f := newFam(t)
-	ok(t, f.a.e.CheckServer(f.w.ctx))
-	f.a.tr = unreadable{f.a.tr}
-	f.a.reopen()
-	want(t, f.a.e.CheckServer(f.w.ctx), errBoom)
 }
 
 // TestReleasableVerifier: an engine that has no device, and so no keys, cannot check what a release would accept.
@@ -194,16 +163,12 @@ func TestRemoveOneself(t *testing.T) {
 	}
 }
 
-type unreadable struct{ sync.Transport }
-
-func (unreadable) GetHeads(context.Context, logs.ID, uint64) (sync.HeadPage, error) {
-	return sync.HeadPage{Binds: true}, errBoom
-}
-
 type copied struct{ sync.Transport }
 
-func (copied) GetHeads(context.Context, logs.ID, uint64) (sync.HeadPage, error) {
-	return sync.HeadPage{Copy: errBoom}, nil
+func (c copied) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
+	page, err := c.Transport.GetHeads(ctx, v, from)
+	page.Copy = errBoom
+	return page, err
 }
 
 // writesBefore lets y write a head before each of the next n calls of op for the vault by the device that the hook
@@ -407,17 +372,6 @@ func TestRule_RV9_Strays(t *testing.T) {
 		t.Fatal("no rotation to complete")
 	}
 	settled(v)
-
-	v = stray(func(op string, _ logs.ID) error {
-		if op == "ListVaultMembers" {
-			return sync.ErrOldServer
-		}
-		return nil
-	})
-	ok(t, remove(v))
-	if w.srv.Role(v, acct(b)) != "" || w.srv.Role(v, acct(d)) != "admin" || len(a.e.Outbox()) != 0 {
-		t.Fatalf("a server without the list: bob %q, dave %q, %+v", w.srv.Role(v, acct(b)), w.srv.Role(v, acct(d)), a.e.Outbox())
-	}
 
 	// Carol grants dave the vault while the removal goes on: it takes away the role that she raised before her entry.
 	v = stray(failOn("ListVaultMembers"))
@@ -1740,7 +1694,8 @@ func TestReleasableWithoutHeads(t *testing.T) {
 }
 
 // TestRule_RU3_Head: a server that was restored takes an entry back only if the head chain ends there where the entry
-// says. One that ends earlier or later has nothing uploaded, and an old server is not given the entry at all.
+// says. One that ends earlier or later has nothing uploaded, and one of which only a copy is read is not given the
+// entry.
 func TestRule_RU3_Head(t *testing.T) {
 	f := newFam(t)
 	w, a, b := f.w, f.a, f.join(t, "bob")
@@ -1776,10 +1731,10 @@ func TestRule_RU3_Head(t *testing.T) {
 		err  error
 		n    int
 	}{
-		"same end":   {at, plain, nil, 2},
-		"fewer":      {early, plain, sync.ErrHeadsLost, 0},
-		"more":       {late, plain, sync.ErrHeadsLost, 0},
-		"old server": {at, func(tr sync.Transport) sync.Transport { return oldServer{tr} }, sync.ErrOldServer, 0},
+		"same end": {at, plain, nil, 2},
+		"fewer":    {early, plain, sync.ErrHeadsLost, 0},
+		"more":     {late, plain, sync.ErrHeadsLost, 0},
+		"copy":     {at, func(tr sync.Transport) sync.Transport { return copied{tr} }, errBoom, 0},
 		"no answer": {at, func(tr sync.Transport) sync.Transport {
 			return &faulty{Transport: tr, hook: failOn("GetHeads", v)}
 		}, errBoom, 0},

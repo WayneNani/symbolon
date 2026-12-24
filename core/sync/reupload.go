@@ -113,7 +113,7 @@ func (e *Engine) reupload(ctx context.Context, r Reuploaded, todo []*logs.Entry)
 }
 
 // holdsEnd checks that the head chain of a vault ends at the server where an entry says (SY-10, 28 RU-3): an entry
-// without head needs nothing. A server that does not compare them would store an entry that no chain can satisfy.
+// without head needs nothing.
 func (e *Engine) holdsEnd(ctx context.Context, vault ID, head logs.HeadBinding) error {
 	if head.IsZero() {
 		return nil
@@ -123,8 +123,8 @@ func (e *Engine) holdsEnd(ctx context.Context, vault ID, head logs.HeadBinding) 
 	if err != nil {
 		return err
 	}
-	if err := page.binds(); err != nil {
-		return err
+	if page.Copy != nil {
+		return page.Copy
 	}
 	if page.end() != head {
 		return ErrHeadsLost

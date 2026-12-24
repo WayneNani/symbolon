@@ -18,6 +18,7 @@ CLI) verbunden.
 | `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
 | `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand mit kurzem Aufschub bis zur Sperre); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
 | `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
+| `desktop/internal/enclave` | Nur macOS: Secure Enclave über CryptoKit für den Schlüsselspeicher `keystore.Enclave` (spec/07 KS-26…KS-30). Der Swift-Teil wird vorher mit `go generate ./internal/enclave` gebaut (Command Line Tools genügen). `SYMBOLON_TEST_ENCLAVE=1 go test ./internal/enclave` prüft auch die echte Abfrage; ohne die Variable erscheint keine. Die CI baut das Paket nicht |
 | `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels, Regel des IPC-Filters (`AllowMessage`) |
 | `ui/desktop.html`, `ui/src/entries/desktop.tsx`, `ui/src/backend/wails.ts` | Einstieg der App und `WailsBackend` (ruft `window.go.vaultapp.Bindings.<Methode>`) |
 

@@ -278,9 +278,9 @@ at setup (KS-14g); the app never picks a weaker store on its own;
 - KS-7 (limits): a process of the same user can call `Unlock` as well (the user sees the prompt and can refuse it),
   can read the item in the short time the collection is open and can read the app's memory while it is unlocked:
   a compromised endpoint stays outside the threat model (00). If the user lets the daemon unlock the collection at
-  login or gives it an empty password, the presence check is gone; `docs/desktop.md` says so. Other platforms
-  (macOS Keychain with a Secure Enclave key, Windows with a TPM key and Windows Hello) implement the same interface
-  later (OI-71); the TPM2 store of Linux is §2.4a.
+  login or gives it an empty password, the presence check is gone; `docs/desktop.md` says so. The TPM2 store of
+  Linux is §2.4a, the Secure Enclave store of macOS §2.4b; Windows (a TPM key with Windows Hello) implements the same
+  interface later (OI-71).
 - KS-8 (local preferences): favourites are a device-local preference, not part of the item (no format change): a
   file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
   counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
@@ -592,6 +592,39 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   secret: the sensitive parameters are encrypted under a salt it cannot recover (KS-20), and a relay that substitutes
   the storage key is caught by `srk`, except at setup (as an attacker on the bus). It can use up PIN attempts, as any
   member of `tss`. Until the relay exists the desktop app offers no TPM store (KS-14g unchanged).
+
+### 2.4b Secure Enclave key store (macOS, OI-71)
+
+The key store of the macOS desktop app (`key_store = "secure-enclave"`; `keystore.Enclave`, the calls to CryptoKit in
+`desktop/internal/enclave`). The app itself does not build on macOS yet (OI-71). KS-5 and KS-5a apply.
+
+- KS-26 (key): a P-256 key agreement key generated in the Secure Enclave (`SecureEnclave.P256.KeyAgreement`), never
+  exportable, with the access control `privateKeyUsage` and `userPresence` and the class
+  `WhenUnlockedThisDeviceOnly`: every use asks for Touch ID or the login password in the system's own prompt (DV-3),
+  or for an Apple Watch if the user allowed that in the system settings. `userPresence` has no smart card: with a PIV
+  card the prompt still asks for the login password.
+  CryptoKit returns the key as a block that only this Secure Enclave opens. It is not a keychain item: the data
+  protection keychain needs an entitlement that only a signed app with a provisioning profile has.
+- KS-27 (secret): at setup the client also generates an ephemeral P-256 key in software. `platform_secret` = the ECDH
+  secret (the 32-byte x coordinate) of the two keys, which `KEK_dev` takes through HKDF (02 §7). The private half of
+  the ephemeral key is discarded. Before anything is written the store derives the secret once more through the
+  Secure Enclave, with its prompt, and compares; a prompt that fails or is refused ends the setup and leaves an
+  earlier file as it was.
+- KS-28 (file): `enclave-<store id>` in the data directory, mode 0600, written atomically, canonical CBOR
+  `{v: 1, key, peer, sum}` of at most 4096 bytes: `key` = the block of KS-26, `peer` = the ephemeral public key
+  (uncompressed, 65 bytes), `sum = H(peer ‖ key)`. Neither `key` nor `peer` is secret. A file that does not decode, has
+  another version or a wrong `sum` is `keystore.ErrCorrupt` and never reaches CryptoKit, which ends the whole process on
+  some damaged blocks. `sum` finds damage, not an attacker: whoever can write the file can make the app fail or lose
+  the device key, but every other key or peer gives another secret, which opens nothing.
+- KS-29 (unlock): a refused or failed prompt, and one that a lock closes, is `keystore.ErrCancelled`, retried only on a
+  new user action; a block that this Secure Enclave does not open (another Mac) is `keystore.ErrCorrupt`; a Mac without a
+  Secure Enclave is `keystore.ErrUnavailable`. The app never falls back to a file (KS-6).
+- KS-30 (storage and limits): the device registers `storage = "hardware"` (02 DV-2): the store has no software variant
+  (DV-4). The login password is an accepted authenticator, so whoever knows it can unlock; for that reason the key is
+  not invalidated when a fingerprint is enrolled (as KA-5). A process of the same user can read the file and
+  start the prompt itself: the user sees it, with that program's name, and can refuse it (as KS-7). The Secure
+  Enclave keeps nothing, so deleting the file loses the key, and a backup of the data directory is useless on another
+  Mac: the device is recovered (05 §4) or paired again.
 
 ### 2.5 Platform secret of the Android app (AP 3.4)
 

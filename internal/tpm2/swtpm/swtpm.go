@@ -72,7 +72,14 @@ func Start(t testing.TB) *TPM {
 	if bin == "" {
 		t.Skipf("set %s=1 to run the tests against swtpm", Env)
 	}
-	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	// Without SOCK_CLOEXEC, which macOS lacks: the lock keeps another fork from inheriting the descriptors.
+	syscall.ForkLock.RLock()
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fds[0])
+		syscall.CloseOnExec(fds[1])
+	}
+	syscall.ForkLock.RUnlock()
 	if err != nil {
 		t.Fatal(err)
 	}

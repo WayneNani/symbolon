@@ -9,6 +9,14 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Plattformen | 1.0 liefert **Linux, macOS, Android, CLI und die Erweiterung für Chromium und Firefox**; Windows und iOS folgen | Die Mac-App entsteht parallel | OI-13 |
 | Stände vor 1.0 | **Keine Rücksicht**: keine Umstellung alter Dateien, Einträge oder Datenbanken, keine Sonderwege für ältere Clients und Server. Die Migrationen sind zu einer zusammengefasst (Nummern wie „Migration 00034“ in älteren Einträgen meinen den Stand von Commit 5008613) | Vor 1.0 nutzt niemand Symbolon, auch die eigene Instanz wird neu aufgesetzt; jeder Sonderweg ist Code, den ein Audit prüfen müsste | OI-322, OI-327, OI-343 |
 
+## 2026-12-24 (Schlüsselspeicher unter macOS, spec/07 §2.4b, OI-71)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Zugang zur Secure Enclave | **CryptoKit** über eine kleine Swift-Brücke in `desktop/`; der Schlüssel liegt als nur dort lesbarer Block in einer Datei | Ein Eintrag im Schlüsselbund verlangt eine signierte App mit Entitlement (ohne: Fehler -34018), CryptoKit nicht. CryptoKit gibt es nur in Swift; der Block ließe sich aus C nur über ein nicht dokumentiertes Attribut laden | 12.4 |
+| Entsperren | **Touch ID oder Anmeldepasswort** (`userPresence`), nicht nur Touch ID | Wie unter Android (KA-5): Ein neuer Fingerabdruck soll den Besitzer nicht aussperren | 12.4 |
+| CLI | **Vorerst ohne** diesen Speicher | Sie wird ohne cgo gebaut | 12.4 |
+
 ## 2026-12-23 (Eigenschafts- und Mutationstests für TypeScript)
 
 | Thema | Entscheidung | Begründung | Konzept |

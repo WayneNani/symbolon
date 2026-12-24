@@ -14,7 +14,7 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Thema | Entscheidung | Begründung | Konzept |
 |---|---|---|---|
 | Webview-Schutz | **Eigenes Objekt anstelle des Wails-Objekts** als Navigations-Delegate und einziger Nachrichtenempfänger, nur Erlaubtes geht weiter | Wails hat unter macOS keine Navigationssperre und keine Stelle für einen Filter. Was eine neue Wails-Version zusätzlich annimmt, kommt so nicht an ihm vorbei; findet die App das Objekt nicht, beendet sie sich | 9.3 |
-| Import | **Vorerst aus** statt ohne Sandbox | Der Import-Prozess liest fremde Dateien, während die App offen ist | 12.4 |
+| Sandbox des Imports | **`sandbox_init`** im Import-Prozess mit einem Profil, das alles verbietet; scheitert es, gibt es keinen Import | Als veraltet markiert, aber der einzige Weg, auf dem sich ein Prozess selbst einsperrt; die App Sandbox gälte für die ganze App. Braucht cgo: Die Release-CLI meldet auf dem Mac weiter „reduced“ | 12.4 |
 
 ## 2026-12-24 (Schlüsselspeicher unter macOS, spec/07 §2.4b, OI-71)
 

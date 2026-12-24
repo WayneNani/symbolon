@@ -220,8 +220,7 @@ Was anders ist als unter Linux:
 - **Sperren** auch beim Wechsel zu einem anderen Benutzer.
 - **Zwischenablage:** Der Hinweis heißt `org.nspasteboard.ConcealedType`; kopierte Werte gehen nicht über die
   allgemeine Zwischenablage an andere Geräte. Fremde Inhalte liest die App nie.
-- **Noch nicht dabei:** Import (dem Import-Prozess fehlt eine Sandbox, OI-104), Browser-Erweiterung, Auto-Type (OI-262)
-  und Updates (brauchen signierte Releases).
+- **Noch nicht dabei:** Browser-Erweiterung, Auto-Type (OI-262) und Updates (brauchen signierte Releases).
 
 ## SSH-Agent (AP 2.12)
 

@@ -77,7 +77,7 @@ func TestCreateAccount(t *testing.T) {
 }
 
 // TestCreateAccountRefused: inputs that cannot work are refused before anything exists; a server with another RP
-// ID is named (RI-8), one too old to report it is not compared.
+// ID is named (RI-8).
 func TestCreateAccountRefused(t *testing.T) {
 	w := newWorld(t)
 	x := w.desk()

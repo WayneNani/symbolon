@@ -376,16 +376,10 @@ Desktop-App, Flatpak, Pakete und Image).
   Node-Image aus `server/deploy/Containerfile` nach und vergleicht sie, und `SHA256SUMS` mit der Offline-Signatur deckt
   sie ab. Hochgeladen wird genau dieses Paket.
 - **Entwicklungs-Builds** (Version `dev`) werden nie aktualisiert; `update check` zeigt trotzdem die neueste Version.
-- Bis zur Root-Zeremonie ist `internal/update/trust/root.json` leer; dann meldet `update` „no trusted update
-  root“. Binaries vor dem ersten Release mit Root müssen einmal von Hand ersetzt werden.
-- **Zweiter Hash (SHA3-256):** Clients ab v0.1.2 prüfen neben SHA-256 auch SHA3-256, wenn die Metadaten ihn
-  nennen; unbekannte Hash-Namen ignorieren sie (spec/16 UP-4). So reicht ein Bruch von SHA-2 allein nicht, und ein
-  späterer Wechsel des Verfahrens braucht kein Client-Update vorab. v0.1.1 nimmt nur genau einen Hash an und
-  verwirft Metadaten mit zweien komplett. Deshalb schreibt `symbolon-tuf` SHA3-256 nur mit `-sha3` (bei `release`
-  und `publish`). Einschalten, sobald keine v0.1.1 mehr aktualisiert werden muss: `-sha3` in
-  `internal/releaseflow` (Aufruf von `symbolon-tuf release`) und im Workflow `tuf` (Aufruf von `publish`)
-  ergänzen. Bestehende Targets behalten ihre Hashes; ein Release, der erneut hinzugefügt wird, bekommt SHA3-256
-  dazu.
+- **Zweiter Hash (SHA3-256):** `symbolon-tuf` schreibt SHA-256 und SHA3-256, und die Clients prüfen jeden Hash, den sie
+  kennen; unbekannte Hash-Namen ignorieren sie (spec/16 UP-4). So reicht ein Bruch von SHA-2 allein nicht, und ein
+  späterer Wechsel des Verfahrens braucht kein Client-Update vorab. v0.1.1 nimmt nur genau einen Hash an und bekommt
+  deshalb keine Updates mehr: neu installieren.
 - **Hybride Signaturen (vorbereitet, nicht in Betrieb):** `symbolon-tuf` kann Ed25519 + SLH-DSA (spec/16 §10.6):
   `pq-enroll` pro YubiKey mit den SSH-Schlüsseln seiner Rollen (`-root`, `-targets`, `-release`; auf dem
   Offline-System; der erste Root-Schlüssel einer Epoche erzeugt das Root-Kennwort mit `-new-password`, beide
@@ -400,8 +394,8 @@ Desktop-App, Flatpak, Pakete und Image).
     weg, sobald die Erneuerungs-Root veröffentlicht ist.
   - **Der Schalter ist der neueste Root in `release/tuf/`:** Hat er hybride Schlüssel, signiert `symbolon-release`
     zusätzlich `SHA256SUMS.sigs` (ein Touch mehr: `sign-release -sig SHA256SUMS.sig -pq`) und die Targets mit
-    `-pq`, schreibt SHA3-256 (`release -sha3`); der Job `publish` von `release.yml` prüft `SHA256SUMS.sigs` mit
-    `verify-release` gegen diesen Root, und der Workflow `tuf` signiert mit `-sha3 -slh-key` (Secret
+    `-pq`; der Job `publish` von `release.yml` prüft `SHA256SUMS.sigs` mit
+    `verify-release` gegen diesen Root, und der Workflow `tuf` signiert mit `-slh-key` (Secret
     `TUF_ONLINE_SLH_KEY` der Umgebung `tuf-online`, ohne das Secret schlägt er fehl). Mit klassischem Root ändert
     sich nichts. Vor dem Commit des ersten hybriden Roots: Secret anlegen, Zeremonie nach spec/16 §10.5.
   - **Für Betreiber:** `symbolon-tuf verify-release -root ROOT.json -assets DIR` prüft heruntergeladene Assets

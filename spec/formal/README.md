@@ -979,7 +979,7 @@ two heads, a verifier zero to three, for position 0 or 1.
 | S2 | sanity (`m_nob`): without rule b, another head stands at `s`; breaks Z1, Z2 and Z3 | false (attack) |
 | S3 | sanity (`m_noc`): without rule c, a verifier accepts a chain that ends before `s` | false (attack) |
 | S4 | sanity (`m_null`): `null` also means "the signer knows no heads" and binds nothing | false (attack) |
-| S5 | sanity (`m_nohead`): `E` without `head`, the state of today without a closing head | false (attack) |
+| S5 | sanity (`m_nohead`): `E` without `head`, the state before entry format version 3 | false (attack) |
 | S6 | sanity (`m_super`): a barrier signed with a superseded identity counts at once, without its signer's anchor | false (attack) |
 | L1 | documented limit: a verifier that is not shown `E` accepts R's heads (G7, HD-9) | false (as expected) |
 | L2 | documented limit (`m_admin`): a malicious admin names a head of its choice | false (as expected) |
@@ -987,7 +987,7 @@ two heads, a verifier zero to three, for position 0 or 1.
 
 Not covered, and where it is argued or tested instead:
 
-- **One barrier.** Several barriers, VL-11 (`head.seq` never decreases), VL-12 (entries without `head`), a second admin and
+- **One barrier.** Several barriers, VL-11 (`head.seq` never decreases), a second admin and
   forks of the log with `resolve-fork` are outside the model. The throw-away model computed them exhaustively within small
   bounds (docs/entwurf-kopfbindung.md 9.1); that is a search, not a proof.
 - **Fresh verifiers.** Each verifier judges a whole chain once. The check of a new barrier against an accepted head and

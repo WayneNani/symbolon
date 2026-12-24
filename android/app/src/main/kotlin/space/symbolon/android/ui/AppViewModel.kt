@@ -1337,7 +1337,7 @@ class AppViewModel(
                 "NICHT gespeichert: Der Server hat die Änderung bestätigt, liefert sie aber nicht aus. Sie gilt nicht. " +
                     "Prüfe den Stand und versuche es noch einmal; passiert es wieder, vertraue diesem Server nicht."
             ErrorCode.TREE_GENERATION ->
-                "Der Server führt das Transparenzprotokoll in einer anderen Generation oder ist älter als diese App. " +
+                "Der Server führt das Transparenzprotokoll in einer anderen Generation. " +
                     "Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat."
             ErrorCode.CONTESTED ->
                 "Ein anderes Gerät ändert gerade ständig etwas, deshalb wurde der Vorgang nicht fertig. Wolltest du " +

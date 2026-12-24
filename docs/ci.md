@@ -13,7 +13,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `versions`, `rebuild`, `rebuild-release` | nichts |
@@ -23,7 +23,8 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 ### ci.yml
 
 Ziel ist ein Lauf von etwa 10 Minuten pro Push oder Pull Request (Abschnitt „Laufzeit“): Die langsamen Teile laufen
-in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; die Fehler-Sweeps von
+in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs starten deshalb erst nach
+`repo-hygiene`, damit die langen nicht auf einen Platz warten. Alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; die Fehler-Sweeps von
 `cmd/symbolon` schreiben und `fsync`en tausende kleine Dateien).
 
 - **changes:** entscheidet, ob die optionalen Jobs laufen: `android` und `android-emulator` bei Änderungen in
@@ -48,10 +49,10 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   Geheimnisse durch `crypto.Erase` laufen (`core/crypto`, Konto, Einträge, Logs, Sync, Notfallzugang, Maschinen,
   Agenten, `internal/vaultapp`), bestehen ihre Tests damit, einschließlich `internal/erasetest` (der Stack ist nach
   `Erase` gelöscht; spec/01 §14, MH-4). Release-Builds setzen das Experiment noch nicht.
-- **gates:** Bedingungsabdeckung und MC/DC mit mutonce, je Paket: strenge Pakete 100 % (`make mcdc`), die übrigen
-  ≥ 90 % (`make mcdc-rest`, braucht swtpm: die Tests von `internal/tpm2`, `internal/keystore/tpmstore` und dem TPM-Teil von
-  `cmd/symbolon` laufen gegen einen Software-TPM), Entscheidungen mit `&&`/`||` überall vollständig; dazu die
-  Anweisungsabdeckung (`make cover`). swtpm hält seinen Zustand unter `SYMBOLON_SWTPM_DIR=/tmp`, weil Ubuntus
+- **gates, gates-rest:** Bedingungsabdeckung und MC/DC mit mutonce, je Paket: in `gates` die strengen Pakete 100 %
+  (`make mcdc`), in `gates-rest` die übrigen ≥ 90 % (`make mcdc-rest`, braucht swtpm: die Tests von `internal/tpm2`, `internal/keystore/tpmstore` und dem TPM-Teil von
+  `cmd/symbolon` laufen gegen einen Software-TPM), Entscheidungen mit `&&`/`||` überall vollständig; `gates` prüft dazu die
+  Anweisungsabdeckung (`make cover`, jedes Paket von `core/` einmal, alle in einem Lauf). swtpm hält seinen Zustand unter `SYMBOLON_SWTPM_DIR=/tmp`, weil Ubuntus
   AppArmor-Profil für swtpm `/dev/shm` (`TMPDIR`) womöglich nicht erlaubt. Bis 2026-12-20 lief die Bedingungsabdeckung mit gobco in den Jobs `condcov` und `condcov-heavy`.
 - **testgen:** `make test-testgen`: die Tests von `core/crypto`, `core/account`, `core/sync`, `core/emergency`,
   `core/access` und des Angriffs-Harness mit dem Build-Tag `symbolon_testgen`, also auf Konten der
@@ -83,8 +84,8 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   Test der Zwischenablage verlangt ein Display),
   `make desktop-mcdc` (mutonce, ≥ 90 % je Paket), Build mit WebKitGTK 4.1, Rauchtest unter Xvfb.
 - **android:** baut das Image `tools/android/Containerfile` (Podman des Runners), bindet den Kern (gomobile), Unit-
-  Tests, Android Lint und APKs; lädt die Test-APKs als Artefakt `android-test-apks` hoch.
-- **android-emulator:** lädt `android-test-apks`, Emulator mit KVM in `tools/android/Containerfile.emulator`,
+  Tests, Android Lint und Release-APK (`make android-check`).
+- **android-emulator:** baut die Debug- und die Test-APK selbst (`make android-apk`), statt auf `android` zu warten; Emulator mit KVM in `tools/android/Containerfile.emulator`,
   Instrumentierungs- und Rauchtests.
 - **desktop-cross:** Cross-Compile der plattformunabhängigen Pakete für darwin und windows.
 - **repo-hygiene:** gitleaks über die ganze Historie, actionlint (mit dem shellcheck des Runners), zizmor
@@ -116,7 +117,7 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
 - **Der Job `sign`** übernimmt aus SBOMs, Paketen und Erweiterung genau die erwarteten Dateinamen
   (`scripts/artifact.sh take`); eine fehlende oder zusätzliche Datei bricht ab, keine kann ein anderes Asset ersetzen.
 - **Grenze:** Der Inhalt der SBOMs ist nur so gut wie der Job, der sie erzeugt (OI-320).
-- Die übrigen Workflows geben nur Test-Artefakte weiter (`android-test-apks`, der Fuzz-Korpus für `cbordiff`); sie
+- Die übrigen Workflows geben nur Test-Artefakte weiter (der Fuzz-Korpus für `cbordiff`); sie
   erreichen weder ein Secret noch einen Release.
 
 ### nightly.yml
@@ -252,7 +253,10 @@ Tests von `tpmstore` jede PIN nur einmal ab (30 s), und `vaultapp` hat einen eig
 Auf GitHub brauchte ein großer Pull Request am 24. Dezember 2026 (257 Go-Dateien) 29 min: `mutation-diff` 28 min, weil die
 Teilung nach Operatoren einem Job fast die halbe Arbeit gab, und `race` 15 min; bei kleinen war `race` mit 11 bis 14 min der
 längste Job. Deshalb die vier gleich großen Teile von `mutation-diff-part` (aus den Zeiten dieses Laufs berechnet: 12 min)
-und `race-core`.
+und `race-core`. Der nächste Pull Request brauchte damit 15 min: `gates` 14,8 min, weil drei Prüfungen nacheinander liefen und
+die Anweisungsabdeckung die strengen Pakete zweimal testete, und `android-emulator` war erst nach 14,5 min fertig, weil er auf
+`android` wartete und dieser 2 min auf einen Platz. Deshalb `gates-rest`, ein gemeinsamer Lauf für `make cover` (lokal
+1,3 min statt 4,6 min auf GitHub) und die eigenen APKs in `android-emulator`.
 
 ## Der erste Lauf
 

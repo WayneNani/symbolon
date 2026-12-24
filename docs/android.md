@@ -98,6 +98,7 @@ passieren.
 make android-image                                   # einmal (oder nach Änderung des Containerfile)
 make android-aar                                     # Kern → android/app/libs/symbolon-core.aar
 make android-app                                     # Unit-Tests, Lint, Debug-, Release- und Test-APK
+                                                     # (in der CI geteilt: android-check und android-apk)
 make android-emulator-test                           # Instrumentation- und Smoke-Test (siehe „Emulator-Tests“)
 # aus einer Distrobox: PODMAN="distrobox-host-exec podman" an jedes make anhängen
 ```
@@ -463,7 +464,7 @@ läuft mit Warnungen als Fehlern (`src/androidTest/…/ui/Accessibility.kt`).
 ### Emulator-Tests (OI-87)
 
 ```sh
-make android-app                                     # Debug-APK und Test-APK (assembleDebugAndroidTest)
+make android-apk                                     # Debug-APK und Test-APK (assembleDebugAndroidTest)
 make android-emulator-image                          # einmal: debian 13 mit den Bibliotheken des Emulators
 make android-emulator-test                           # Emulator booten, Tests, Smoke-Test, Emulator beenden
 # aus einer Distrobox: PODMAN="distrobox-host-exec podman"; der Rechner braucht /dev/kvm

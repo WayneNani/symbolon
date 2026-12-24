@@ -3,6 +3,8 @@
 #   make android-aar    the core as an Android library (gomobile bind) -> android/app/libs/symbolon-core.aar
 #   make android-app    debug and release APK, the instrumentation test APK, unit tests, Android Lint
 #                       -> android/app/build/outputs
+#   make android-check  its first half: release APK, unit tests, Android Lint (CI job android)
+#   make android-apk    its second half: debug APK and instrumentation test APK (CI job android-emulator)
 #   make android-verify regenerate gradle/verification-metadata.xml and app/gradle.lockfile (after a dependency
 #                       change; review the diff)
 # Gradle runs without a daemon, with two workers and 2 GiB heap (android/gradle.properties).
@@ -14,6 +16,8 @@ GRADLE_VERSION=9.9.0
 GRADLE_SHA256=0b00b0ffe07c4d4789c12d4935a44a7057d55774b7540bd4a3f76f336deb177a
 WRAPPER_JAR_SHA256=621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8
 GRADLE_ARGS=(--no-daemon --max-workers=2 --console=plain)
+CHECK=(testDebugUnitTest lintDebug assembleRelease)
+APK=(assembleDebug assembleDebugAndroidTest)
 
 aar() {
   cd /src/android/gobind
@@ -43,21 +47,19 @@ check_wrapper() {
     || { echo "gradle-wrapper.properties does not pin the distribution checksum"; exit 1; }
 }
 
-app() {
+gradle_build() { # task...
   check_wrapper
   test -f /src/android/app/libs/symbolon-core.aar || aar
   cd /src/android
-  nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" testDebugUnitTest lintDebug assembleDebug assembleRelease \
-    assembleDebugAndroidTest
-  sha256sum app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk \
-    app/build/outputs/apk/androidTest/debug/*.apk
+  nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" "$@"
+  find app/build/outputs/apk -name '*.apk' -exec sha256sum {} +
 }
 
 verify() {
   check_wrapper
   cd /src/android
   nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" --write-verification-metadata sha256 --write-locks \
-    testDebugUnitTest lintDebug assembleDebug assembleRelease assembleDebugAndroidTest
+    "${CHECK[@]}" "${APK[@]}"
 }
 
 # Creates the Gradle wrapper from the pinned distribution (once; the wrapper files are committed).
@@ -73,8 +75,10 @@ wrapper() {
 
 case "${1:-}" in
   aar) aar ;;
-  app) app ;;
+  app) gradle_build "${CHECK[@]}" "${APK[@]}" ;;
+  check) gradle_build "${CHECK[@]}" ;;
+  apk) gradle_build "${APK[@]}" ;;
   verify) verify ;;
   wrapper) wrapper ;;
-  *) echo "usage: $0 aar|app|verify|wrapper"; exit 2 ;;
+  *) echo "usage: $0 aar|app|check|apk|verify|wrapper"; exit 2 ;;
 esac

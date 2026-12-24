@@ -282,6 +282,7 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
 
   it('keeps the last key without a key store copy', async () => {
     const { user, key } = await openSettings({ keys: 2, keyStoreCopy: false });
+    await expect(key.removeKeyStoreCopy('')).resolves.toBeUndefined(); // nothing left to remove, so no PIN is asked for
     await user.click(await card().findByRole('button', { name: 'Schlüssel 2 entfernen' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Schlüssel 2 entfernen?' })).getByRole('button', { name: 'Entfernen' }));
     const last = await card().findByRole<HTMLButtonElement>('button', { name: 'Schlüssel 1 entfernen' });

@@ -167,7 +167,7 @@ type alertState struct {
 	scanned bool
 }
 
-// settleFailure is what a sync could not complete in a vault (05 RV-7, 04 HD-10, 03 AN-2).
+// settleFailure is what a sync could not complete in a vault (05 RV-7, 03 AN-2).
 type settleFailure struct {
 	vault logs.ID
 	err   error

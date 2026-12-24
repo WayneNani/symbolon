@@ -304,7 +304,7 @@ func TestLostRaceAttempts(t *testing.T) {
 		return a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(c), Role: logs.RoleRead}})
 	})
 	a.withFaults(nil)
-	appendVault(t, a, v, logs.TypeRevoke, logs.RevokeBody{Principal: acct(b)}) // a removal without its rotate
+	appendVault(t, a, v, logs.TypeRevoke, logs.RevokeBody{Principal: acct(b), Head: served(t, w, v)}) // a removal without its rotate
 	a.withFaults(conflict)
 	check("complete", 6, func() error {
 		_, err := a.e.CompleteVaultRotation(w.ctx, a.d, v)

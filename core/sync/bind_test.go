@@ -812,13 +812,13 @@ func TestRule_RV9_CrashRelease(t *testing.T) {
 	}
 	a.sweep(t, release, func(t *testing.T, _ bool) {
 		ok(t, a.e.SyncVaultLog(w.ctx, v.id))
-		if len(a.bindings(v.id)) == 0 {
+		if len(a.bindings(v.id)) == 1 { // that of bob's own demotion
 			ok(t, release())
 		}
 		ok(t, a.e.AddTK(v.id, 0, v.tk))
 		_, err := a.e.SyncVault(w.ctx, v.id)
 		ok(t, err)
-		if got := a.bindings(v.id); !slices.Equal(got, []logs.HeadBinding{served(t, w, v.id)}) {
+		if got := a.bindings(v.id); !slices.Equal(got, slices.Repeat([]logs.HeadBinding{served(t, w, v.id)}, 2)) {
 			t.Fatalf("names %+v", got)
 		}
 	}, b)

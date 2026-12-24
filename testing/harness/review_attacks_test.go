@@ -9,6 +9,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -64,9 +65,28 @@ func TestRule_VL3_MachineTakesAccountID(t *testing.T) {
 	}
 }
 
+// forgeOldHead stores a head by bob's superseded identity id, at his account position ref and a vault-log position before
+// it, at the end of the chain that bob accepted: what a removed authority with his old identity can write with the server.
+func forgeOldHead(t *testing.T, bob *device, vault logs.ID, id *crypto.AuthorityKeys, ref logs.LogRef, at items.LogRef) logs.HeadBinding {
+	t.Helper()
+	cur, _ := bob.e.VaultState(vault).Head()
+	prev := cur.Hash
+	author := bob.e.Author()
+	author.Ref = items.LogRef{Seq: ref.Seq, Hash: items.Hash(ref.Hash)}
+	h := items.Head{V: 1, Vault: items.ID(vault), Seq: cur.Seq + 1, Prev: &prev, VaultLog: at, Author: author,
+		Items: items.ItemsHash(bob.e.VaultState(vault).Triples())}
+	sh := itemsSignHead(t, id, h)
+	dec, err := items.DecodeSignedHead(sh)
+	noErr(t, err)
+	rec := sync.HeadRecord{Head: sh, Changes: []items.Triple{}}
+	noErr(t, bob.n.back.Session(acctOf(bob)).PutHead(bgCtx, vault, sync.HeadAppend{Seq: h.Seq, Prev: (*logs.Hash)(&prev),
+		Hash: logs.Hash(dec.HeadHash), Record: rec.Encode()}))
+	return logs.BindHead(logs.HeadRef{Seq: h.Seq, Hash: logs.Hash(dec.HeadHash)})
+}
+
 // TestRule_HD3_UnrelatedEntryNoAnchor (04 HD-3, 03 AN-1, OI-26; review finding S2): bob, a vault admin, rotates his
-// account and demotes himself to read. A removed authority holding bob's old identity, with the server, writes a head
-// at a vault-log position before the demotion. Alice's sync waits for its anchor (logs.ErrAnchorPending); an
+// account. A removed authority holding bob's old identity, with the server, writes a head at a vault-log position before
+// the rotation. Bob demotes himself to read with a client that names this head unchecked. Alice's sync waits for its anchor (logs.ErrAnchorPending); an
 // unrelated entry of alice (an empty anchor) does not anchor it, only a release of bob (AN-4) does.
 func TestRule_HD3_UnrelatedEntryNoAnchor(t *testing.T) {
 	f := newFamily(t)
@@ -80,22 +100,9 @@ func TestRule_HD3_UnrelatedEntryNoAnchor(t *testing.T) {
 	oldID, oldRef := bob.d.Identity(), bob.d.Log().Head()
 	before, _ := bob.e.Position(vault)
 	rotateAccount(t, bob)
-	appendAs(t, bob, vault, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acctOf(bob), Role: logs.RoleRead}, true)
-	mustRead(t, alice, vault, 1)
-
-	n.back.SetRole(vault, acctOf(bob), memserver.RoleWrite) // the server still takes bob's heads
-	cur, _ := bob.e.VaultState(vault).Head()
-	prev := cur.Hash
-	author := bob.e.Author()
-	author.Ref = items.LogRef{Seq: oldRef.Seq, Hash: items.Hash(oldRef.Hash)}
-	h := items.Head{V: 1, Vault: items.ID(vault), Seq: cur.Seq + 1, Prev: &prev, VaultLog: before, Author: author,
-		Items: items.ItemsHash(bob.e.VaultState(vault).Triples())}
-	sh := itemsSignHead(t, oldID, h)
-	dec, err := items.DecodeSignedHead(sh)
-	noErr(t, err)
-	rec := sync.HeadRecord{Head: sh, Changes: []items.Triple{}}
-	noErr(t, n.back.Session(acctOf(bob)).PutHead(bgCtx, vault, sync.HeadAppend{Seq: h.Seq, Prev: (*logs.Hash)(&prev),
-		Hash: logs.Hash(dec.HeadHash), Record: rec.Encode()}))
+	forgeOldHead(t, bob, vault, oldID, oldRef, before)
+	appendAs(t, bob, vault, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acctOf(bob), Role: logs.RoleRead,
+		Head: servedEnd(t, bob.transport(), vault)}, false)
 	if _, err := readVault(alice, vault); !errors.Is(err, logs.ErrAnchorPending) {
 		t.Fatalf("before any entry: %v", err)
 	}
@@ -104,6 +111,7 @@ func TestRule_HD3_UnrelatedEntryNoAnchor(t *testing.T) {
 	if _, err := readVault(alice, vault); !errors.Is(err, logs.ErrAnchorPending) {
 		t.Fatalf("after an unrelated entry: %v", err)
 	}
-	appendAs(t, alice, vault, logs.TypeAnchor, logs.AnchorBody{Release: []logs.ID{acctOf(bob)}}, true)
+	appendAs(t, alice, vault, logs.TypeAnchor, logs.VaultAnchorBody{Release: []logs.ID{acctOf(bob)},
+		Head: servedEnd(t, alice.transport(), vault)}, true)
 	mustRead(t, alice, vault, 1)
 }

@@ -228,19 +228,6 @@ func (s *Session) emptyHead(ctx context.Context, vault logs.ID) error {
 	if !s.writes(vault) {
 		return nil // a reader writes no head (HD-3); its earlier heads wait for a release (03 AN-4, OI-297)
 	}
-	return s.appendEmptyHead(ctx, vault)
-}
-
-// writeEmptyHead writes a head without item changes, also as the first head of a vault (HD-1), after the AN-2 check of
-// the head chain (as emptyHead).
-func (s *Session) writeEmptyHead(ctx context.Context, vault logs.ID) error {
-	if err := s.Eng.StaleHeads(ctx, vault); err != nil {
-		return staleErr(vault, err)
-	}
-	return s.appendEmptyHead(ctx, vault)
-}
-
-func (s *Session) appendEmptyHead(ctx context.Context, vault logs.ID) error {
 	step, err := s.Eng.NextHead(vault, s.D.Identity(), nil)
 	if err != nil {
 		return err

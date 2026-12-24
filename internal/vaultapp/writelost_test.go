@@ -76,8 +76,8 @@ func TestSaveToPersonal(t *testing.T) {
 		loses func(f *family)
 		sync  bool // a sync finds it out before the save
 	}{
-		"demoted":               {func(f *family) { f.bob.sets(f.shared, f.phone.acct(), logs.RoleRead) }, false},
-		"demoted, synced":       {func(f *family) { f.bob.sets(f.shared, f.phone.acct(), logs.RoleRead) }, true},
+		"demoted":               {func(f *family) { f.bob.demotes(f.shared, f.phone.acct()) }, false},
+		"demoted, synced":       {func(f *family) { f.bob.demotes(f.shared, f.phone.acct()) }, true},
 		"lowered at the server": {func(f *family) { f.lowered("read") }, false},
 		"removed":               {(*family).removesAlice, false},
 		"removed, synced":       {(*family).removesAlice, true},

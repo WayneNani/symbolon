@@ -10,6 +10,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness"
 )
 
 // served is a transport whose GetLog answers with fixed bytes or an error.
@@ -552,7 +553,7 @@ func TestRotateOnce(t *testing.T) {
 	}
 }
 
-// bobSetsRole appends bob's set-role entry for principal to vault v, without a head as a client from before 04 HD-12 does.
+// bobSetsRole appends bob's set-role entry for principal to vault v.
 func (w *world) bobSetsRole(v, principal logs.ID, r logs.Role) {
 	w.t.Helper()
 	_, err := w.bobEng.SyncVault(w.ctx, v)
@@ -560,8 +561,12 @@ func (w *world) bobSetsRole(v, principal logs.ID, r logs.Role) {
 	l := w.bobEng.VaultLog(v)
 	last, _ := l.Entry(l.Len() - 1)
 	h := last.Hash()
+	body := logs.VaultSetRoleBody{Principal: principal, Role: r}
+	if r == logs.RoleRead {
+		body.Head = harness.EndOf(w.srv.Heads(v), logs.NoHead())
+	}
 	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeSetRole,
-		Body:    logs.VaultSetRoleBody{Principal: principal, Role: r},
+		Body:    body,
 		Signers: []logs.Signer{{Account: w.bob, Ref: w.bobD.Log().Head()}}})
 	must(w.t, err)
 	must(w.t, w.bobEng.AppendVault(w.ctx, v, []*logs.Entry{en.Sign(w.bobD.Identity())}))

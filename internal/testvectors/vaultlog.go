@@ -138,7 +138,7 @@ func genVaultLog() (*File, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &File{Construction: "vault-log", Spec: "03 §5.1 (VL-11, VL-12), 03 §9 (EV-2), 04 §2 (HD-11)",
+	f := &File{Construction: "vault-log", Spec: "03 §5.1 (VL-11), 03 §9 (EV-2), 04 §2 (HD-11)",
 		Notes: "Entries that name the last head which counts. common.account_log is the account log of the vault's only " +
 			"admin (a CBOR array of encoded entries as byte strings), common.signer_seed the 160-byte A9 seed of its " +
 			"identity, common.vault the vault id, common.genesis the encoded first entry of the vault log. Vectors with an input entry: decode the entry strictly, verify its " +
@@ -248,13 +248,12 @@ func (w *vaultLogWorld) chainCases() ([]chainCase, error) {
 		{"null, and the first head follows the entry", "", "", log(empty), chain(afterEmpty)},
 		{"null, and no head", "", "", log(empty), nil},
 		{"a second entry names the same head", "", "", log(bound, w.rotate(bound, 0, 2, bindingOf(first))), chain(first)},
-		{"an entry without head before the first one with it", "", "",
-			log(w.rotate(w.gen, 0, 1, absent)), chain(first, second)},
 		{"a later head for a position before the entry", "HD-11", "fork", log(bound), chain(first, second)},
 		{"another head at the named seq", "HD-11", "fork", log(w.rotate(w.gen, 0, 1, otherHash)), chain(first)},
 		{"null, and a head for a position before the entry", "HD-11", "fork", log(empty), chain(first)},
 		{"the chain ends before the named head", "HD-11", "missing", log(higher), chain(first)},
 		{"no head although the entry names head 0", "HD-11", "missing", log(bound), nil},
+		{"version 1 without head", "VL-11", "malformed", log(w.rotate(w.gen, 0, 1, absent)), nil},
 		{"version 3 without head", "VL-11", "malformed", log(w.rotate(w.gen, 3, 1, absent)), nil},
 		{"head in version 2", "EV-2", "malformed", log(w.rotate(w.gen, 2, 1, bindingOf(first))), chain(first)},
 		{"head in an anchor without release", "VL-11", "malformed",
@@ -262,6 +261,6 @@ func (w *vaultLogWorld) chainCases() ([]chainCase, error) {
 		{"head.seq falls", "VL-11", "malformed", log(higher, w.rotate(higher, 0, 2, bindingOf(first))), chain(first, second)},
 		{"the same seq with another hash", "VL-11", "malformed", log(bound, w.rotate(bound, 0, 2, otherHash)), chain(first)},
 		{"null after a head", "VL-11", "malformed", log(bound, w.rotate(bound, 0, 2, logs.NoHead())), chain(first)},
-		{"no head after an entry with head", "VL-12", "malformed", log(bound, w.rotate(bound, 0, 2, absent)), chain(first)},
+		{"no head after an entry with head", "VL-11", "malformed", log(bound, w.rotate(bound, 0, 2, absent)), chain(first)},
 	}, nil
 }

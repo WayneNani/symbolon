@@ -43,7 +43,7 @@ func vaultEntryTypes(t *testing.T) []string {
 }
 
 // TestVaultEntryClassification: every entry type of the vault log has an explicit line for each place that treats the
-// types differently and lets the ones it does not name pass: closes (VL-11, 04 HD-10), effect (03 FR-8), additions (EV-3) and
+// types differently and lets the ones it does not name pass: closes (VL-11), effect (03 FR-8), additions (EV-3) and
 // droppableTypes (FR-9). A new type without a line fails here. core/sync has the same test for removes (04 HD-3).
 func TestVaultEntryClassification(t *testing.T) {
 	_, w := orgVault(t)

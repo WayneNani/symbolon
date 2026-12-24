@@ -1023,7 +1023,8 @@ func TestAlternativeAnchorOwnEntry(t *testing.T) {
 	_, err = b.e.LoadKeyring(w.ctx, b.d)
 	ok(t, err)
 	ok(t, b.e.SyncVaultLog(w.ctx, v.id))
-	v.appendTo(t, b, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: b.d.Log().Account(), Role: logs.RoleRead})
+	v.appendTo(t, b, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: b.d.Log().Account(), Role: logs.RoleRead,
+		Head: served(t, w, v.id)})
 	_, err = a.e.SyncVault(w.ctx, v.id)
 	want(t, err, logs.ErrAnchorPending)
 }
@@ -1045,7 +1046,8 @@ func staleAfterSelfDemotion(t *testing.T) (*world, *dev, *dev, *sharedVault) {
 	_, err = b.e.LoadKeyring(w.ctx, b.d)
 	ok(t, err)
 	ok(t, b.e.SyncVaultLog(w.ctx, v.id))
-	v.appendTo(t, b, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: b.d.Log().Account(), Role: logs.RoleRead})
+	v.appendTo(t, b, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: b.d.Log().Account(), Role: logs.RoleRead,
+		Head: served(t, w, v.id)})
 	_, err = a.e.SyncVault(w.ctx, v.id)
 	want(t, err, logs.ErrAnchorPending)
 	return w, a, b, v
@@ -1065,7 +1067,8 @@ func TestRule_HD3_AlternativeAnchorNeedsRemoval(t *testing.T) {
 		v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: bob, Role: logs.RoleWrite})
 		_, err = a.e.SyncVault(w.ctx, v.id)
 		want(t, err, logs.ErrAnchorPending)
-		v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: bob, Role: logs.RoleRead})
+		v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: bob, Role: logs.RoleRead,
+			Head: served(t, w, v.id)})
 		revs, err := a.e.SyncVault(w.ctx, v.id)
 		ok(t, err)
 		if len(revs) != 1 {
@@ -1074,13 +1077,14 @@ func TestRule_HD3_AlternativeAnchorNeedsRemoval(t *testing.T) {
 	})
 	t.Run("revoke of a reader", func(t *testing.T) {
 		w, a, b, v := staleAfterSelfDemotion(t)
-		v.appendTo(t, a, logs.TypeRevoke, logs.RevokeBody{Principal: b.d.Log().Account()})
+		v.appendTo(t, a, logs.TypeRevoke, logs.RevokeBody{Principal: b.d.Log().Account(), Head: served(t, w, v.id)})
 		_, err := a.e.SyncVault(w.ctx, v.id)
 		want(t, err, logs.ErrAnchorPending)
 	})
 	t.Run("release", func(t *testing.T) {
 		w, a, b, v := staleAfterSelfDemotion(t)
-		v.appendTo(t, a, logs.TypeAnchor, logs.AnchorBody{Release: []logs.ID{b.d.Log().Account()}})
+		v.appendTo(t, a, logs.TypeAnchor, logs.VaultAnchorBody{Release: []logs.ID{b.d.Log().Account()},
+			Head: served(t, w, v.id)})
 		revs, err := a.e.SyncVault(w.ctx, v.id)
 		ok(t, err)
 		if len(revs) != 1 {

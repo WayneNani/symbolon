@@ -205,7 +205,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		}
 		delete(s.stopped, v.ID)
 		if anchor {
-			s.settle(ctx, l, v.ID) // 05 RV-7, 04 HD-10; only a writable device
+			s.settle(ctx, l, v.ID) // 05 RV-7; only a writable device
 		}
 		vaults = append(vaults, s.info(v.ID, v.Name, "secrets"))
 	}

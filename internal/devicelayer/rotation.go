@@ -10,11 +10,9 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// What follows an entry that takes rights away in a vault (05 RV-7, 04 HD-10): the rotation, also when the operation
-// that removed somebody broke off before it, and the closing head, an empty head at the new position of the vault log, if
-// a client from before 04 HD-12 appended the entry without the head it cuts the chain at.
-// Both are owed by the validated log and the accepted head, not by a record of this device: whichever device of an
-// admin (the rotation) or of a writer (the head) syncs next completes them.
+// What follows an entry that takes rights away in a vault (05 RV-7): the rotation, also when the operation that
+// removed somebody broke off before it. It is owed by the validated log, not by a record of this device: whichever device
+// of an admin syncs next completes it.
 
 // ErrRotationOutstanding: a removal from a vault waits for its rotation, and this account is no admin that could append
 // it. What is written until then can be read with the key the removed principal held; writing is not refused (05
@@ -26,17 +24,13 @@ var ErrRotationOutstanding = errors.New("somebody was removed from the vault, bu
 const noticeRotated = "the key of a vault was changed: an earlier removal from it had not been completed"
 
 // SettleVault completes, on every sync of a vault, what a removal left open: the rotation if the own account is an
-// admin (sync.ErrRotationPending when it fails), and the closing head if it writes. A vault whose rotation only another
-// account can append gets the closing head and is reported with ErrRotationOutstanding. The vault must be synced. Only
-// a writable device writes; on any other it does nothing.
+// admin (sync.ErrRotationPending when it fails). A vault whose rotation only another account can append is reported with
+// ErrRotationOutstanding. The vault must be synced. Only a writable device writes; on any other it does nothing.
 func (s *Session) SettleVault(ctx context.Context, vault logs.ID) error {
 	if s.Writable() != nil {
 		return nil
 	}
 	if err := s.PrepareWrite(ctx, vault); err != nil {
-		return err
-	}
-	if err := s.CloseVault(ctx, vault); err != nil {
 		return err
 	}
 	if pending, _ := s.Eng.OwesRotation(vault); pending {
@@ -110,42 +104,8 @@ func (s *Session) finishAnchor(ctx context.Context, vault logs.ID, pending error
 	return true, nil
 }
 
-// CloseVault writes the closing head of a vault (HD-10) if one is owed (owesClosing). After a lost race it syncs the
-// vault and tries once more; the head that won may already close it.
-func (s *Session) CloseVault(ctx context.Context, vault logs.ID) error {
-	if !s.owesClosing(vault) {
-		return nil
-	}
-	err := s.writeEmptyHead(ctx, vault)
-	if !errors.Is(err, sync.ErrConflict) {
-		return err
-	}
-	if err := s.SyncVault(ctx, vault); err != nil {
-		return err
-	}
-	if !s.owesClosing(vault) {
-		return nil
-	}
-	return s.writeEmptyHead(ctx, vault)
-}
-
-// owesClosing reports whether the account writes a shared or secrets vault whose accepted head lies before the last
-// entry that took rights away or rotated the vault (logs.VaultLog.ClosingPosition). A vault without a head owes one as
-// well: an account that lost the right to write could otherwise still sign the first one. The personal vault has a
-// single author, whose own rotation the re-anchoring follows (AN-2).
-func (s *Session) owesClosing(vault logs.ID) bool {
-	if vault == s.Personal() {
-		return false
-	}
-	if !s.writes(vault) {
-		return false
-	}
-	snap, _ := s.Eng.VaultState(vault).Snapshot() // the zero position without a head
-	return snap.Head.VaultLog.Seq < s.Eng.VaultLog(vault).ClosingPosition()
-}
-
 // RevokeFrom removes principals from a vault and rotates it (sync.Engine.Revoke). The entries name the end of the head
-// chain (04 HD-12), so no closing head follows them (HD-10).
+// chain (04 HD-12).
 func (s *Session) RevokeFrom(ctx context.Context, vault logs.ID, principals []logs.ID) ([]items.ID, error) {
 	return s.Eng.Revoke(ctx, s.D, vault, principals)
 }

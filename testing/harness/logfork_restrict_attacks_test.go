@@ -48,7 +48,8 @@ func TestRule_FR_LogForkRestrictions(t *testing.T) {
 	noErr(t, err)
 	al, h := a.d.Log(), last.Hash()
 	d := logs.Draft{Log: id, Seq: last.Seq + 1, Prev: &h, OrgRef: last.OrgRef, Type: logs.TypeResolveFork,
-		Body: logs.ResolveForkBody{Abandoned: f.Own.Ref()}, Signers: []logs.Signer{{Account: al.Account(), Ref: al.Head()}}}
+		Body:    logs.VaultResolveForkBody{Abandoned: f.Own.Ref(), Head: servedEnd(t, a.transport(), tm.vault)},
+		Signers: []logs.Signer{{Account: al.Account(), Ref: al.Head()}}}
 	en, err := logs.NewEntry(d)
 	noErr(t, err)
 	en = en.Sign(a.d.Identity())

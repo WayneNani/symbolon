@@ -487,8 +487,8 @@ func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
 
 // settleVault completes what earlier operations left open in a synced vault (devicelayer): the empty head that a
 // rotation of the account left out while the vault waited for a release (AnchorOwed, 03 AN-2, AN-4), the vault rotation
-// a removal left out and the closing head after it (SettleVault, 05 RV-7, 04 HD-10). A failure, and a rotation that
-// only another account can append, is reported on every run, not fatal.
+// a removal left out (SettleVault, 05 RV-7). A failure, and a rotation that only another account can append, is reported
+// on every run, not fatal.
 func (x *device) settleVault(ctx context.Context, name string, vault logs.ID) {
 	l := x.layer()
 	for _, err := range []error{l.AnchorOwed(ctx, vault), l.SettleVault(ctx, vault)} {

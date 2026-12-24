@@ -21,7 +21,11 @@ func demotedThenRotated(t *testing.T, role logs.Role) (*world, *dev, *dev, *shar
 	w.srv.SetRole(v.id, acct(b), "admin")
 	b.writeIn(v.id, logs.NewID(), login("by bob, epoch 0 identity"))
 	ok(t, b.e.SyncVaultLog(w.ctx, v.id))
-	v.appendTo(t, b, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acct(b), Role: role})
+	body := logs.VaultSetRoleBody{Principal: acct(b), Role: role}
+	if role == logs.RoleRead {
+		body.Head = served(t, w, v.id)
+	}
+	v.appendTo(t, b, logs.TypeSetRole, body)
 	rotate(t, b)
 	_, err := a.e.SyncVault(w.ctx, v.id)
 	want(t, err, logs.ErrAnchorPending)

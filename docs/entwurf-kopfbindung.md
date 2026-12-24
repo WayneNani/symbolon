@@ -3,8 +3,10 @@
 Stand: Entwurf 3 vom 2026-12-23, **umgesetzt** (W0 bis W6, 9.4, fertig am 2026-12-24). Der Owner hat
 am 2026-12-23 die Empfehlungen aus Abschnitt 11 angenommen und die zwei Fragen aus W1 entschieden (11.1). Welle W1 ist
 fertig: Die offenen Fälle sind nachgerechnet (9.1), die Regeln stehen in `spec/`, und das formale Modell M20 liegt in
-`spec/formal`. Normativ ist die Spec, dieses Dokument begründet sie und beschreibt die Umsetzung (9.4). Was die
-Nachrechnung am Entwurf 2 geändert hat, steht in Abschnitt 10 ab P12.
+`spec/formal`. **Am 2026-12-24 entfallen** (vor 1.0 gibt es keine älteren Stände): VL-12, HD-10 und alles, was unten für
+Einträge ohne `head`, ältere Clients und ältere Server steht. Normativ ist die Spec, dieses
+Dokument begründet sie und beschreibt die Umsetzung (9.4). Was die Nachrechnung am Entwurf 2 geändert hat, steht in
+Abschnitt 10 ab P12.
 
 Betrifft 03 §2.1 und §5 (Tresor-Log), 04 §2 und §3 (Köpfe, Abgleich) und 05 §8, §9 (Teilen, Entzug); berührt 06, 07 §3
 und 28 §3 (Restore). OI-308 ist damit erledigt; offen bleiben OI-300, OI-335 und OI-341. Die neuen
@@ -440,12 +442,6 @@ OI-308 schlägt vor, die Änderung mit der Generation 2 zu bündeln. Davon rät 
 Zu **einem** Formatwechsel wird es so: Version 3 gehört zum eingefrorenen Stand von 1.0. Danach ist aus heutiger Sicht
 nur noch der Wechsel zur Generation 2 absehbar.
 
-### 7.2 Bestehende Logs
-
-Einträge ohne `head` bleiben lesbar (VL-12). Für sie gilt HD-10 weiter. Der erste schließende Eintrag nach dem Update
-trägt `head` und schützt ab dann auch die Vergangenheit: Er legt die ganze Kette davor fest. Umgeschrieben wird nichts.
-Wer es sofort will, rotiert den Tresor einmal.
-
 ### 7.3 Ältere Clients und gemischte Tresore
 
 - Ein alter Client hält am ersten Eintrag der Version 3 mit „Update nötig“ und benutzt den Tresor ab da nicht mehr
@@ -475,10 +471,9 @@ Wer es sofort will, rotiert den Tresor einmal.
 
 ### 7.5 Soll HD-10 bleiben?
 
-Nur für alte Einträge. Für einen Eintrag mit `head` bringt der abschließende Kopf nichts mehr: Wer den Eintrag kennt,
-ist durch HD-11 geschützt; wer ihn nicht kennt, bekommt auch den Kopf nicht gezeigt. Er kostet aber einen weiteren
-Schreibvorgang und erzeugt selbst Konflikte bei Schreibern. `ClosingPosition` zählt künftig nur noch Einträge ohne
-`head`, denen kein Eintrag mit `head` folgt: Eine spätere Schranke legt die ganze Kette davor fest. Der leere Kopf zum **Verankern** nach einer Kontorotation (HD-8, AN-2) bleibt; er hat einen anderen Zweck.
+Nein. Wer einen Eintrag mit `head` kennt, ist durch HD-11 geschützt; wer ihn nicht kennt, bekommt auch einen
+abschließenden Kopf nicht gezeigt. Der leere Kopf zum **Verankern** nach einer Kontorotation (HD-8, AN-2) bleibt; er hat
+einen anderen Zweck.
 
 ### 7.6 Kosten im Betrieb
 

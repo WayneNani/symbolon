@@ -350,7 +350,7 @@ func TestExpired(t *testing.T) {
 	if _, exp := GrantExpired(v, s.ev.id(), t0+1e9); exp {
 		t.Fatal("unknown account")
 	}
-	s.addVault(logs.TypeRevoke, logs.RevokeBody{Principal: s.bob.id()})
+	s.addVault(logs.TypeRevoke, logs.RevokeBody{Principal: s.bob.id(), Head: logs.NoHead()})
 	if _, exp := GrantExpired(s.vaultLog(), s.bob.id(), t0+1e9); exp {
 		t.Fatal("revoked principal")
 	}

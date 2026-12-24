@@ -1002,8 +1002,6 @@ Phase-2 details:
   entry whose admin demotes itself, which no client offers, until it or another account that ever was an admin is removed.
   If it removes itself, the client that completes the rotation (RV-7) aligns the mirror.
   A call without a position is refused.
-  - The closing head (HD-10) is not written after an entry with `head`. The empty head that
-    anchors after an account rotation (RV-2, HD-8) stays.
   - A release (RV-2b) names the last head shown; if the chain moved on, the server refuses it and the client shows the
     list again. Before a removal the client shows the waiting heads of the removed account as well, since the entry
     makes them usable up to the named head, unless the account had given up `write` itself (04 HD-3, OI-340).

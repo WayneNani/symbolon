@@ -585,10 +585,7 @@ func (r *combRun) act(t *testing.T) error {
 		}
 		return x.e.AppendVault(ctx, v, []*logs.Entry{en})
 	case opRotate:
-		if err := x.e.RotateVault(ctx, x.d, v); err != nil {
-			return err
-		}
-		return x.layer(r.link).CloseVault(ctx, v)
+		return x.e.RotateVault(ctx, x.d, v)
 	default:
 		return r.approve(t)
 	}

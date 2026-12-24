@@ -146,8 +146,6 @@ seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). De
   Freigabe. Entschlüsseln kann das Konto nichts, aber den Tresor beim Server lesen und mit ungültigen Einträgen stören. Wird der
   Admin entzogen, nimmt der Client des Entziehenden auch diese Serverrolle weg (05 RV-9), bei einem älteren Server nicht. Stuft er
   sich vorher selbst herab, bleibt sie bis zu seinem Entzug.
-- **Grenze:** Entzüge aus älteren Versionen nennen keinen Kopf. Für sie gilt weiter der abschließende Kopf (HD-10), bis der
-  nächste Entzug oder die nächste Rotation die ganze Kette davor festlegt.
 - **Grenze:** Mit einem Server, der die Regel nicht kennt, geht kein Entzug (04 HD-12). Ein bösartiger Server kann das
   vortäuschen; er könnte den Entzug aber ohnehin ablehnen.
 - **Grenze:** Solange kein Admin eines Tresors online war, um eine abgebrochene Rotation nachzuholen, schreiben

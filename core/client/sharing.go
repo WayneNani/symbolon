@@ -203,11 +203,6 @@ func (*MachineSession) PutVaultEnvelope(context.Context, sync.ID, sync.ID, uint6
 	return 0, sync.ErrForbidden
 }
 
-// GetVaultEnvelopes implements sync.Transport: forbidden (machines read MachineEnvelopes).
-func (*MachineSession) GetVaultEnvelopes(context.Context, sync.ID, uint64) ([]sync.Envelope, error) {
-	return nil, sync.ErrForbidden
-}
-
 // PutMachineEnvelope implements sync.Transport: forbidden.
 func (*MachineSession) PutMachineEnvelope(context.Context, sync.ID, sync.ID, uint64, []byte) (uint64, error) {
 	return 0, sync.ErrForbidden

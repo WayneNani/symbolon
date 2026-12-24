@@ -77,7 +77,9 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
 - EV-3 (versions): version 1 is the format of this document without the additions below. Version 2 adds the keys
   `until` and `request` of `grant` and the types `breakglass` and `end-breakglass` in vault logs (spec/15). From
   1.0 on, every type or body key added to a known log kind comes with a new version (the entry formats are frozen
-  otherwise); a new log kind or a changed meaning of an existing key is a new version as well.
+  otherwise); a new log kind or a changed meaning of an existing key is a new version as well. Version 3
+  (**specified, not implemented**, OI-308) adds the key `head` to `revoke`, `rotate`, `set-role`, `resolve-fork` and
+  `anchor` in vault logs (§5.1); a client of today stops at such an entry with `logs.ErrUnsupportedVersion`.
 - EV-4 (minimum): the lower bound of the allow-list is the client's built-in minimum (07 CS-1). A forced migration
   (R6) that retires a format raises it in a release; writers then write at least it. `min_version` of the account
   log (AL-7) makes a client that does not implement it stop and ask for an update; it does not reject entries with a
@@ -153,7 +155,9 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   principle is that of FR-5 (v), (vi): a resolution never widens rights or relaxes a restriction without the user
   seeing it; the carry-over re-appends what A restricted. Only the branch the server serves can
   be kept, since the server appends to one log; keeping the other branch requires the operator to restore it on the
-  server, after which the roles of A and B swap. Personal vaults have no `resolve-fork` (VL-2): their only signer
+  server, after which the roles of A and B swap. With §5.1 (specified, not implemented) the `resolve-fork`, the
+  `revoke` and `set-role` to read of the carry-over and the `rotate` name the end of B's head chain (04 HD-12).
+  Personal vaults have no `resolve-fork` (VL-2): their only signer
   is the owner's identity, so a fork of a personal vault comes from an account-log fork and is handled by FR-9.
 - FR-8 (accepting a resolution): with `f` and A as in FR-6 and B the served log, the client switches the log to B
   only when its user accepts on this device after the client showed both entries at `f` with their signers, every
@@ -223,7 +227,10 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   itself, which was on it until then, or, at a pin move of FR-12, by the other account), the client drops the vault's head state, its in-memory copy and its keys and accepts the served head chain like a client that never saw
   the vault (07 §8): until the gossip of its own devices (07 XC-2) shows a higher head, the server can serve an older
   head chain of that vault (the freshness limit G7). A head-chain fork without a log switch stays a hard stop
-  (HD-2).
+  (HD-2). With §5.1 (specified, not implemented) the served chain must satisfy every barrier of B, so it reaches at
+  least the head that the resolution names. Barriers that only A holds do not count on B: a head they excluded can
+  become valid there. Keeping them would stop honest vaults after a server restore (28 W-B), so the resolver's client
+  shows such heads before the resolution instead.
 - FR-11 (limits): a malicious server can still withhold a resolution or the log (denial of service); roll a client
   that has not seen a resolution back to before it (G7); and show different branches to different members for as
   long as their objects never meet (a partition). A member detects a partition through any object of the other
@@ -457,6 +464,40 @@ Role      = "read" | "write" | "admin"
   `pending_rotation`. VL-10 is checked on the branch that carries the entry; whether a client on the abandoned branch
   accepts that branch is decided by FR-8 against its copy.
 
+### 5.1 Entries that name a head (OI-308; specified, not implemented)
+
+Until this section is implemented, VL-4, VL-5, VL-10 and AN-4 hold without `head`, and the closing head (04 HD-10) is the
+only protection. Reasons, alternatives and the order of the work are in docs/entwurf-kopfbindung.md (German).
+
+An entry that ends a right or an epoch, or releases waiting objects, names the end of the head chain (04 §2) at the
+moment it was signed. Such an entry is a **barrier**: 04 HD-11 says which heads it admits, HD-12 what its signer checks,
+SY-10 what the server checks.
+
+```
+HeadRef = { seq: uint, hash: hash }          # seq and head_hash (04 §2) of a head of this vault
+
+revoke        body = { principal: id, head: HeadRef | null }
+rotate        body = { epoch: uint, tk_commit: hash, envelopes: [ … ], head: HeadRef | null }
+set-role      body = { principal: id, role: "read", head: HeadRef | null }
+resolve-fork  body = { abandoned: LogRef, head: HeadRef | null }
+anchor        body = { release: [id], head: HeadRef | null }
+```
+
+- VL-11 (`head`): in a vault of kind `shared` or `secrets` an entry of version 3 carries `head` exactly when it is a
+  `revoke`, a `rotate`, a `set-role` with `role = "read"`, a `resolve-fork` or an `anchor` with `release`; type, body and
+  the vault's kind alone decide it, also when the entry changes nothing (a machine, a principal that already reads). No
+  other entry carries it, and none of a personal vault does (04 HD-10: a single author; its `rotate` waits in the journal
+  of an account rotation, 05 RB-6, and must not race with a write). `null` means that the chain has no head, never that
+  the signer knows none. Along the log `head.seq` never decreases, an equal `seq` has the equal `hash`, and `null` stands
+  only while no earlier entry named a head. Otherwise `logs.ErrMalformed`. `hash` is the hash of the named head in that
+  head's own generation (01 GN-4).
+- VL-12 (transition): an entry of the kinds of VL-11 without `head` (version 1 or 2) is valid only while no earlier entry
+  of the log carries `head`; afterwards it is `logs.ErrMalformed`. A client that omits `head` therefore cannot undo the
+  protection of a log that has it.
+- VL-11 and VL-12 depend on the log alone. Whether the named head exists is not a question of the log's validity: a
+  dispute about heads must not make a removal invalid, and every verifier of the log reaches the same result, also one
+  without heads.
+
 ## 6. Org log
 
 State: `org`, owner, members (account id → `AccountRef`, role ∈ {owner, admin, member}), groups (id → members,
@@ -554,7 +595,10 @@ account-log position, so that every verifier evaluates the same identity.
   no position at all is not anchored: every object of the superseded identity after the genesis counts as stale.
   A device that leaves the abandoned branch of an account-log fork with its own resolution takes its positions from
   the kept branch, validated before it writes the resolution (05 §5, OI-271); a head chain up to such a position is
-  accepted against the account log before the resolution.
+  accepted against the account log before the resolution. A head that a device signed itself before it learned of a
+  rotation by another own device is such a position as well, also if the device could not read it back before (07
+  CS-13b): it signed it as the successor of the chain it had accepted. It accepts the chain up to exactly that head
+  against the account log it signed it with, and anchors it; for every other device the head waits (AN-1).
 - AN-3 (residual limit): objects that a removed authority signed before the rotation started are indistinguishable
   from legitimate ones. Verifiers that have not seen A's rotation (stale copy, withheld by the server) accept objects
   with the old identity; this is the same freshness limit as G7 (00).
@@ -583,8 +627,9 @@ account-log position, so that every verifier evaluates the same identity.
   (fail closed). A release is not bound to the list: it clears whatever the log and the head chain hold for the named
   accounts, and a head that arrives after it for an older position is accepted until a closing head stands (04 HD-10),
   which the releasing client writes right after the release; before it asks, it says that every older change the server
-  holds by then counts as valid (OI-308). Formal model M17 (spec/formal). Rejected alternatives: letting the account
-  append its own anchor without a role (the server mirror
+  holds by then counts as valid. With §5.1 (specified, not implemented, OI-308) a release names the last head shown
+  and makes no head after it usable (04 HD-11). Formal models M17 and M20 (spec/formal). Rejected alternatives:
+  letting the account append its own anchor without a role (the server mirror
   lets only owners, admins and managers append, SH-1; opening it to every member would let any member stop the log
   with bytes the server cannot check, and a member that removed itself is not served the log at all), and dropping
   the obligation once the signer holds no role (a removed authority of an admin, with the server, could forge entries
@@ -611,6 +656,14 @@ quorum signature = Sign(identity, "quorum", { proposal: Proposal, signer: { acco
   position).
 - QU-4: a client MUST show the full decoded proposal before signing and MUST refuse to sign or append after `expiry`
   (own clock). Verifiers do not check `expiry` against their clock (EN-5).
+- QU-4a (what "full" means): the display names everything the change alters, with the value before it (the state at
+  `base`) and after it: the role and the threshold with their old value, for `add-member` the whole account id and the
+  first key, compared with the pin (02 PN-1), for `resolve-fork` the abandoned entry, and for `set-policy` every key
+  that changes, with the members of structured values, keys the client does not know and the list `optional`. A value
+  that is not plain text is shown escaped or by its encoding, never left out. A client that cannot decode or show a
+  change this way (`OrgLog.Review` fails, e.g. for an unknown type) says so and MUST NOT sign it. The settings come
+  from one table (`logs.PolicyKeys`), from which every front end displays; a test fails when a field of the policy has
+  no row in it. The same display precedes the policy that a fork resolution carries over (FR-7).
 - QU-5: the server stores proposals and approvals outside the log and relays them (13 §2: `RelayProposal`,
   `Approval`, QR-2…QR-9); any signer may append the entry once the threshold is reached.
 

@@ -260,6 +260,6 @@ class ConsentViewModelTest {
         val bad = org.copy(kind = "problem", problem = "withheld")
         assertEquals("Tresor aaaaaaaa… lässt sich nicht prüfen", Texts.waitingTitle(bad))
         assertEquals(listOf("Der Server hält Daten zurück."),
-            Texts.waitingBody(bad) { AppViewModel.messageOf(ErrorCode.of(it)) })
+            Texts.waitingBody(bad) { AppViewModel.messageOf(it) })
     }
 }

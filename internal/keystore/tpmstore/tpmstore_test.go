@@ -20,15 +20,20 @@ import (
 
 const testID = "0123456789abcdef0123456789abcdef"
 
-// pins answers the PIN prompts of a TPM store with fixed PINs and counts them.
+// longPIN is a PIN that every TPM accepts as a new one (KS-19), also swtpm with its empty lockout authorization.
+const longPIN = "1234567890"
+
+// pins answers the PIN prompts of a TPM store with fixed PINs, counts them and keeps the minimum length named last.
 type pins struct {
-	pin   string
-	err   error
-	asked int
+	pin    string
+	err    error
+	asked  int
+	minLen int
 }
 
-func (p *pins) ask(context.Context, bool) ([]byte, error) {
+func (p *pins) ask(_ context.Context, _ bool, minLen int) ([]byte, error) {
 	p.asked++
+	p.minLen = minLen
 	return []byte(p.pin), p.err
 }
 
@@ -43,7 +48,7 @@ func tpmStore(t *testing.T, tr tpm2.Transport, p *pins) Store {
 func TestTPMStore(t *testing.T) {
 	ctx := context.Background()
 	s := swtpm.Start(t)
-	p := &pins{pin: "123456"}
+	p := &pins{pin: longPIN}
 	st := tpmStore(t, s, p)
 	if st.Kind() != keystore.KindTPM2 {
 		t.Fatal(st.Kind())
@@ -90,7 +95,7 @@ func TestTPMStoreLockout(t *testing.T) {
 	ctx := context.Background()
 	s := swtpm.Start(t)
 	s.SetDA(t, 2, 1000)
-	p := &pins{pin: "123456"}
+	p := &pins{pin: longPIN}
 	st := tpmStore(t, s, p)
 	if _, err := st.Create(ctx, testID); err != nil {
 		t.Fatal(err)
@@ -126,7 +131,7 @@ func TestTPMStoreLockout(t *testing.T) {
 	}
 	s.Tamper = nil
 	s.ResetDA(t)
-	p.pin = "123456"
+	p.pin = longPIN
 	if _, err := st.Load(ctx, testID); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +142,7 @@ func TestTPMStoreLockout(t *testing.T) {
 func TestTPMStoreRefusals(t *testing.T) {
 	ctx := context.Background()
 	s := swtpm.Start(t)
-	p := &pins{pin: "123456"}
+	p := &pins{pin: longPIN}
 	st := tpmStore(t, s, p)
 	if _, err := st.Create(ctx, testID); err != nil {
 		t.Fatal(err)
@@ -161,12 +166,12 @@ func TestTPMStoreRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A sealed object of another size than a platform secret.
-	k, err := crypto.DeriveTPMPIN(testID, []byte("123456"))
+	k, err := crypto.DeriveTPMPIN(testID, []byte(longPIN))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for v, auth := range map[uint64]crypto.Secret{
-		tpmFileV1: crypto.TPMAuthValue(testID, []byte("123456")), tpmFileV: k.Auth,
+		tpmFileV1: crypto.TPMAuthValue(testID, []byte(longPIN)), tpmFileV: k.Auth,
 	} {
 		o, err := tpm2.Seal(s, auth, []byte("short"))
 		if err != nil {
@@ -193,10 +198,10 @@ func TestTPMStoreRefusals(t *testing.T) {
 	}
 	p.err = nil
 	p.pin = "12345"
-	if _, err := st.Create(ctx, keystore.NewID()); err != ErrPIN {
+	if _, err := st.Create(ctx, keystore.NewID()); !errors.Is(err, ErrPIN) {
 		t.Fatal(err)
 	}
-	p.pin = "123456"
+	p.pin = longPIN
 	// No dictionary-attack protection.
 	s.SetDA(t, 5, 0)
 	if _, err := st.Create(ctx, keystore.NewID()); err != ErrNoDA {
@@ -223,7 +228,7 @@ func TestTPMStoreRefusals(t *testing.T) {
 func TestTPMStoreFaults(t *testing.T) {
 	ctx := context.Background()
 	base := swtpm.Start(t)
-	p := &pins{pin: "123456"}
+	p := &pins{pin: longPIN}
 	st := tpmStore(t, base, p)
 	if _, err := st.Create(ctx, testID); err != nil {
 		t.Fatal(err)
@@ -276,7 +281,7 @@ func TestTPMStoreFaults(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p.pin = "123456"
+	p.pin = longPIN
 	st.Dir = file
 	if _, err := st.Create(ctx, testID); err == nil {
 		t.Fatal("created below a file")
@@ -287,14 +292,26 @@ func TestTPMStoreFaults(t *testing.T) {
 func TestTPMStoreOffline(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
-		pin string
-		ok  bool
+		pin    string
+		minLen int
+		ok     bool
 	}{
-		{"123456", true}, {"12345", false}, {"äöüäöü", true}, {"äöüäö", false}, {"\xff23456", false},
-		{strings.Repeat("1", MaxPIN), true}, {strings.Repeat("1", MaxPIN+1), false},
+		{"123456", MinPIN, true}, {"12345", MinPIN, false}, {"äöüäöü", MinPIN, true}, {"äöüäö", MinPIN, false},
+		{"\xff23456", MinPIN, false}, {strings.Repeat("1", MaxPIN), MinPIN, true},
+		{strings.Repeat("1", MaxPIN+1), MinPIN, false}, {longPIN, MinPINWeak, true}, {longPIN[1:], MinPINWeak, false},
+		{"äöüäöüäöüä", MinPINWeak, true}, {"äöüäöüäöü", MinPINWeak, false},
 	} {
-		if err := CheckPIN([]byte(c.pin)); (err == nil) != c.ok {
-			t.Fatalf("%q: %v", c.pin, err)
+		err := CheckPIN([]byte(c.pin), c.minLen)
+		if (err == nil) != c.ok || (err != nil && !errors.Is(err, ErrPIN)) {
+			t.Fatalf("%q, at least %d: %v", c.pin, c.minLen, err)
+		}
+	}
+	for minLen, want := range map[int]string{
+		MinPIN:     "keystore: the PIN needs at least 6 characters and at most 128 bytes",
+		MinPINWeak: "keystore: the PIN needs at least 10 characters on a TPM that does not limit guesses and at most 128 bytes",
+	} {
+		if got := (&PINError{Min: minLen}).Error(); got != want {
+			t.Fatal(got)
 		}
 	}
 	st := Store{Dir: t.TempDir(), PIN: (&pins{pin: "123456"}).ask}

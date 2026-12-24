@@ -151,6 +151,9 @@ new Postgres admin password, dropping leftover roles with the prefix (BR-24).
   `["permit-pty", "permit-port-forwarding", "permit-user-rc"]` (user certificates only; agent and X11 forwarding are
   never granted). A static secret whose reference is the item of an SSH CA key or of a Postgres admin credential,
   or whose value is a field of kind `ssh-private-key`, is a policy error: the broker's own keys are never issuable.
+  The broker compares the items at every issuance, because a role can name the item of an own key by its id. While one
+  of its own keys (BR-38 lists more) does not resolve (the item is missing, renamed or ambiguous, or its vault cannot
+  be fetched), it cannot compare and issues **no** static secret; the error in its log names the reference.
 - BR-14 (claim matcher): `claims` maps claim names (`[a-z_][a-z0-9_]{0,62}`, not one of `iss`, `aud`, `exp`, `nbf`,
   `iat`, `jti`) to non-empty lists of at most 64 patterns. A pattern is an exact value or a value ending in one `*`
   (any suffix, also empty); `*` elsewhere is a policy error. A role matches a token when **every** listed claim is
@@ -470,7 +473,7 @@ bound to an issuer) are found.
 | B9 | A dynamic user outlives its TTL (open sessions, crash of the broker) | BR-26 | `TestLifecycle`, `TestReapAfterCrash` |
 | B10 | A template role that grants superuser rights, or a built-in role such as `pg_execute_server_program` (shell as the database's OS user) | BR-27 | `TestTemplateCheck` |
 | B11 | An SSH certificate wider than the policy (principals, forwarding, validity) | BR-28 | `TestExchange`, `TestSSHCertificate`, `TestSSHCertificateInteropSSHKeygen` (`ssh-keygen -L`) |
-| B12 | The broker's own keys issued as static secrets | BR-13 | `TestPolicyOwnKeys` |
+| B12 | The broker's own keys issued as static secrets | BR-13 | `TestPolicyOwnKeys`, `TestOwnKeysUnresolved` |
 | B13 | A broker that sets `LD_PRELOAD` or `PATH` in the job | BR-37 | `TestEnvAllowed`, `TestDecodeResponse` (internal/broker), `TestExchange` (job) |
 | B14 | Request floods, kid floods (JWKS refresh storms) | BR-20, BR-32 | `TestRateLimit`, `TestRateLimitBeforeParsing`, `TestKeySetRefreshLimit` |
 | B15 | Values, tokens or passwords in logs | BR-33 | `TestAuditWithoutSecrets` |

@@ -153,8 +153,8 @@ func (c *stallConn) GetEnvelopes(ctx context.Context, r []byte, after uint64) ([
 	return hang(c.st, ctx, "GetEnvelopes", func() ([]sync.Envelope, error) { return c.memConn.GetEnvelopes(ctx, r, after) })
 }
 
-func (c *stallConn) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
-	return hang(c.st, ctx, "GetHeads", func() ([][]byte, error) { return c.memConn.GetHeads(ctx, v, from) })
+func (c *stallConn) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
+	return hang(c.st, ctx, "GetHeads", func() (sync.HeadPage, error) { return c.memConn.GetHeads(ctx, v, from) })
 }
 
 func (c *stallConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {
@@ -630,6 +630,32 @@ func TestLockGate(t *testing.T) {
 	}
 	if !g.endSetup() || g.endSetup() {
 		t.Fatal("the lock during the setup is not reported once")
+	}
+}
+
+// TestLockSeenAtOnce: a lock counts from the moment it was asked for, also when the operation ends before the context of
+// its caller is cancelled (each one is cancelled in a goroutine of its own): an unlock reports no success and leaves no
+// session, and an operation hands out nothing.
+func TestLockSeenAtOnce(t *testing.T) {
+	_, x := paired(t)
+	a := x.app
+	for range 50 {
+		_, err := online(a, t.Context(), func(context.Context, *session) (string, error) {
+			a.gate.request()
+			return "secret", nil
+		})
+		a.gate.done()
+		wantCode(t, err, CodeLocked)
+	}
+	for range 50 {
+		a.mu.Lock()
+		err := a.unlocking(t.Context(), func(context.Context) error { a.gate.request(); return nil })
+		open := a.s != nil
+		a.gate.done()
+		a.mu.Unlock()
+		if wantCode(t, err, CodeCancelled); open {
+			t.Fatal("a session is open after the lock")
+		}
 	}
 }
 

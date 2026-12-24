@@ -1,6 +1,8 @@
 package sync_test
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/logs"
@@ -66,6 +68,8 @@ func TestHandoverKeysFor(t *testing.T) {
 	ft := &faulty{Transport: bob.tr}
 	loaded, err := bob.open(func(c *sync.Config) { c.Store = sync.NewMemStore(); c.Transport = ft })
 	ok(t, err)
+	_, err = loaded.AcceptOwner(w.ctx, f.a.d.Log().Ref())
+	ok(t, err)
 	_, err = loaded.LoadVaultKeys(w.ctx, bob.d, v)
 	ok(t, err)
 	ft.hook = failOn("GetVaultEnvelopes")
@@ -75,7 +79,7 @@ func TestHandoverKeysFor(t *testing.T) {
 	headsOnly := sync.Handover{Heads: h.Heads, MinVersion: h.MinVersion}
 	_, err = fresh(failOn("GetLog", v)).MergeHandover(w.ctx, headsOnly.Encode())
 	want(t, err, errBoom)
-	// A replica without keys (a verifier) loads none: the head cannot be accepted.
+	// A replica without keys (a verifier) loads none: the head cannot be accepted, and the vault is named as left out.
 	e, err := bob.open(func(c *sync.Config) {
 		c.Store = sync.NewMemStore()
 		c.Account = sync.NewLogReplica(acct(bob))
@@ -84,7 +88,10 @@ func TestHandoverKeysFor(t *testing.T) {
 	_, err = e.SyncAccount(w.ctx)
 	ok(t, err)
 	_, err = e.MergeHandover(w.ctx, headsOnly.Encode())
-	want(t, err, sync.ErrNoKey)
+	ok(t, err)
+	if got := e.Uncompared(); !slices.Equal(got, []logs.ID{v}) {
+		t.Fatalf("left out %v", got)
+	}
 
 	// After a rotation the vault has two epochs: an engine without any key of it loads them all.
 	ok(t, f.a.e.RotateVault(w.ctx, f.a.d, v))
@@ -121,4 +128,109 @@ func lookupHWM(list []sync.LogHWM, id logs.ID) (sync.LogHWM, bool) {
 		}
 	}
 	return sync.LogHWM{}, false
+}
+
+// belowMark: bob's engine holds a copy of a vault log or of the org log that ends below its mark. His phone reported a
+// later position while the server refused the log to him (a floor, 07 XC-2), then he got access again. The next sync
+// replays the copy, which fetches the log of its signer (returned) again.
+func belowMark(t *testing.T, org bool) (bob *dev, id logs.LogID, signer logs.ID, edit *tampered) {
+	t.Helper()
+	f := newFam(t)
+	w, a := f.w, f.a
+	bob = f.join(t, "bob")
+	var err error
+	if org {
+		id, signer = orgID(f.org.Org), acct(a)
+	} else {
+		carol := f.join(t, "carol")
+		v := a.sharedVault(t)
+		id, signer = vaultID(v), acct(carol)
+		a.grant(t, v, logs.RoleAdmin, carol)
+		carol.mustRead(t, v, 1)
+		carol.grant(t, v, logs.RoleRead, bob)
+	}
+	edit = &tampered{Transport: bob.tr}
+	bob.e, err = bob.open(func(c *sync.Config) { c.Transport = edit })
+	ok(t, err)
+	reads := func(x *dev) {
+		if org {
+			_, err := x.e.SyncOrg(w.ctx, id.ID)
+			ok(t, err)
+		} else {
+			x.mustRead(t, id.ID, 1)
+		}
+	}
+	reads(bob)
+	phone := bob.pair("phone")
+	if org {
+		f.join(t, "dave")
+	} else {
+		ok(t, a.e.RotateVault(w.ctx, a.d, id.ID))
+	}
+	reads(phone)
+	ak, ep := phone.d.AK(), phone.d.AKEpoch()
+	_, err = phone.e.PublishGossip(w.ctx, ak, ep)
+	ok(t, err)
+	if org {
+		ok(t, qerr(a.e.RemoveMember(w.ctx, a.d, id.ID, acct(bob))))
+	} else {
+		_, err = a.e.Revoke(w.ctx, a.d, id.ID, []logs.ID{acct(bob)})
+		ok(t, err)
+	}
+	ok(t, bob.e.CheckGossip(w.ctx, ak, ep))
+	if org {
+		inv, err := a.e.Invite(w.ctx, id.ID)
+		ok(t, err)
+		ok(t, bob.tr.RedeemOrgInvite(w.ctx, id.ID, inv.Secret[:])) // JoinOrg would sync the log
+		ok(t, a.e.AddMember(w.ctx, a.d, id.ID, acct(bob)))
+	} else {
+		a.grant(t, id.ID, logs.RoleRead, bob)
+	}
+	return bob, id, signer, edit
+}
+
+// TestReplayBelowMark (04 SY-8, 03 LV): a signer's log that cannot be fetched for the replay of a copy below its mark is
+// reported as that failure and not as a broken chain; a served log that does not follow the copy still is one. Neither
+// changes the copy or the state, and the next sync succeeds.
+func TestReplayBelowMark(t *testing.T) {
+	for _, org := range []bool{false, true} {
+		bob, id, signer, edit := belowMark(t, org)
+		var length func() uint64
+		var syncLog func() error
+		if org {
+			length = func() uint64 { l, _ := bob.e.Org(id.ID); return l.Len() }
+			syncLog = func() error { _, err := bob.e.SyncOrg(bob.w.ctx, id.ID); return err }
+		} else {
+			length = func() uint64 { return bob.e.VaultLog(id.ID).Len() }
+			syncLog = func() error { return bob.e.SyncVaultLog(bob.w.ctx, id.ID) }
+		}
+		n, before := length(), bob.e.State()
+		mark, _ := lookupHWM(append(before.Logs.Vaults, before.Logs.Orgs...), id.ID)
+		if mark.HWM.Seq < n {
+			t.Fatalf("org %v: the mark %d is not above the copy of %d entries", org, mark.HWM.Seq, n)
+		}
+		fails := func(want, not error) {
+			t.Helper()
+			err := syncLog()
+			if !errors.Is(err, want) || errors.Is(err, not) {
+				t.Fatalf("org %v: got %v, want %v", org, err, want)
+			}
+			if length() != n || bob.e.State().Counter != before.Counter {
+				t.Fatalf("org %v: a failed sync changed the copy or the state", org)
+			}
+		}
+		good := edit.Transport
+		edit.Transport = &faulty{Transport: good, hook: failOn("GetLog", signer)}
+		fails(errBoom, logs.ErrChain)
+		edit.Transport = good
+		edit.log = func(l logs.LogID, raw [][]byte) [][]byte {
+			if l == id {
+				return raw[2:] // the last entry of the copy and the one after it are missing
+			}
+			return raw
+		}
+		fails(logs.ErrChain, errBoom)
+		edit.log = nil
+		ok(t, syncLog())
+	}
 }

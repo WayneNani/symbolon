@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.WaitingVault
 
 /*
@@ -55,7 +54,7 @@ private fun WaitingRow(v: WaitingVault, busy: Boolean, vm: AppViewModel) {
     val title = Texts.waitingTitle(v)
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-        for (line in Texts.waitingBody(v) { AppViewModel.messageOf(ErrorCode.of(it)) }) Small(line)
+        for (line in Texts.waitingBody(v) { AppViewModel.messageOf(it) }) Small(line)
         if (v.kind == "account") {
             Row {
                 TextButton(onClick = { vm.askAcceptOwner(v.id) }, enabled = !busy,

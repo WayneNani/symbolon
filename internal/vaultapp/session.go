@@ -62,6 +62,7 @@ type session struct {
 	conn      Conn
 	guard     *devicelayer.RelayGuard // the engine's transport: conn with the check of approved proposals (admin.go)
 	vaults    []*vaultInfo
+	unsynced  []logs.ID // granted or listed vaults that the last sync could not read (anchorVaults)
 	entries   map[key]*entry
 	favorites map[key]bool
 	// checks are the sealed checks of the security keys in the record (07 KS-9), loaded by checkKeys.
@@ -182,10 +183,11 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		}
 	}
 	// A rotation this session made or resumed re-anchors everything after the refresh (reanchorPending); otherwise
-	// the org logs and vaults that wait for the own anchor get it here (AN-2, RV-2a; org logs before the vaults, only
-	// a writable device).
+	// the personal vault, the org logs and the vaults that wait for the own anchor get it here (AN-2, RV-2a; org logs
+	// before the vaults, only a writable device).
 	anchor := !s.reanchor
 	if anchor {
+		l.ResumePersonalAnchor(ctx)
 		l.ResumeOrgAnchors(ctx)
 	}
 	s.alerts.settle = nil
@@ -201,6 +203,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		}
 		if err != nil {
 			failed = append(failed, v.id)
+			s.owes(v.id, err)
 			continue
 		}
 		if anchor {
@@ -220,13 +223,14 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if slices.Contains(failed, m.ID) {
 			continue // a secrets vault of the directory that failed above
 		}
-		ok, err := l.SyncShared(ctx, m.ID)
+		ok, err := l.RefreshShared(ctx, m.ID, anchor)
 		if waits(err) { // 05 SH-11: not used and not a failure; the app lists it apart (consent.go)
 			pending = append(pending, m.ID)
 			continue
 		}
 		if err != nil {
 			failed = append(failed, m.ID)
+			s.owes(m.ID, err)
 			continue
 		}
 		if ok {
@@ -236,8 +240,10 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 			vaults = append(vaults, s.sharedInfo(m.ID))
 		}
 	}
+	unsynced := slices.Clone(failed)
 	if !online {
 		s.rebuild(vaults)
+		s.unsynced = unsynced
 		return failed, nil
 	}
 	s.countWaiting(ctx, l, pending)
@@ -256,7 +262,13 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	if err := s.gossip(ctx); err != nil {
 		return failed, err
 	}
+	for _, v := range s.eng.Uncompared() { // it waits for another member or device (07 XC-2)
+		if !slices.Contains(failed, v) {
+			failed = append(failed, v)
+		}
+	}
 	s.rebuild(vaults)
+	s.unsynced = unsynced
 	return failed, s.save()
 }
 

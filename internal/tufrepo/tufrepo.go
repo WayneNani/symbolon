@@ -33,6 +33,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/atomicfile"
 )
 
 // Signer signs data in an SSHSIG namespace and returns the armored signature (the output of ssh-keygen -Y sign).
@@ -681,6 +682,9 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[str
 		}
 	}
 	for name, sum := range list {
+		if !tuf.TargetPathOK(tag + "/" + name) {
+			return nil, fmt.Errorf("%w: the name %s is too long for a target path", ErrRelease, name)
+		}
 		data, err := os.ReadFile(filepath.Join(assetsDir, name)) //nolint:gosec // G304: an asset listed in the offline-signed SHA256SUMS
 		if err != nil {
 			return nil, err
@@ -717,23 +721,8 @@ func verifySSHRelease(root *tuf.Signed, sums, armored []byte) error {
 	return fmt.Errorf("%w: %s is not signed by the SSH half of a release key", ErrRelease, tuf.SigName)
 }
 
-// writeAtomic writes a public file (0644) through a temporary file in the same directory and a rename, so a
-// failure leaves the old file whole.
-func writeAtomic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(data)
-	err = errors.Join(werr, f.Chmod(0o644), f.Close())
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		return errors.Join(err, os.Remove(f.Name()))
-	}
-	return nil
-}
+// writeAtomic writes a public file (0644) in one step that survives a power failure (atomicfile).
+func writeAtomic(path string, data []byte) error { return atomicfile.Write(path, data, 0o644) }
 
 // AllowedKeys returns the keys that may sign the file at path: for root n the root keys of roots n-1 and n, for
 // a targets version the targets keys of the newest root. The roots it relies on must verify (UP-17).

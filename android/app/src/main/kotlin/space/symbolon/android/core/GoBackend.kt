@@ -3,6 +3,7 @@ package space.symbolon.android.core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import space.symbolon.mobile.App
 import space.symbolon.mobile.Clipboard
 import space.symbolon.mobile.KeyStore
@@ -14,10 +15,17 @@ import space.symbolon.mobile.URLOpener
 class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpener) : VaultBackend {
     private val state = MutableStateFlow(LockState.LOCKED)
     override val lockState: StateFlow<LockState> = state.asStateFlow()
+    private val lockCount = MutableStateFlow(0L)
+    override val locks: StateFlow<Long> = lockCount.asStateFlow()
 
     private val app: App = call {
         Mobile.open(dir, keys, clipboard, urls, LockListener { s ->
-            state.value = if (s == Mobile.StateUnlocked) LockState.UNLOCKED else LockState.LOCKED
+            if (s == Mobile.StateUnlocked) {
+                state.value = LockState.UNLOCKED
+            } else {
+                state.value = LockState.LOCKED // before the count: who sees the new count finds the core locked
+                lockCount.update { it + 1 }
+            }
         })
     }
 
@@ -381,6 +389,6 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         } catch (e: BackendException) {
             throw e
         } catch (e: Exception) {
-            throw BackendException(ErrorCode.of(e.message))
+            throw BackendException(ErrorCode.of(e.message), ErrorCode.raw(e.message))
         }
 }

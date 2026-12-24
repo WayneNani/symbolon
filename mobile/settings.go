@@ -56,8 +56,8 @@ func (l *FindingList) Get(i int) *Finding { return get(l.v, i) }
 type Device struct {
 	ID   string
 	Name string
-	// Kind is "desktop" (any device), "security-key" or "synced-passkey"; KeyStorage is "software", "tpm" (a key in
-	// secure hardware), "prf-device-bound" or "prf-synced".
+	// Kind is "device", "security-key" or "synced-passkey"; KeyStorage is "software", "hardware", "prf-device-bound" or
+	// "prf-synced".
 	Kind       string
 	KeyStorage string
 	// Current marks this device.

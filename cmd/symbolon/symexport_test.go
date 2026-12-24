@@ -81,6 +81,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	b.fail("no input", "", "import", sealed)
 	wrong, _ := crypto.FormatCode(crypto.GenerateCode())
 	b.fail("export code does not open", wrong+"\n", "import", sealed)
+	b.fail("version 0.1 wrote it", wrong+"\n", "import", sealed) // cannot be told from a wrong code
 	damaged := append([]byte(nil), mustRead(t, sealed)...)
 	damaged[len(damaged)-10] ^= 1 // inside the last chunk
 	b.fail("malformed file", code+"\n", "import", tempFile(t, "damaged.sym", damaged))

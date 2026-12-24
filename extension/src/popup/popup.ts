@@ -49,6 +49,11 @@ export function groupCode(code: string): string {
   return `${code.slice(0, half)} ${code.slice(half)}`;
 }
 
+/** A text with its placeholder {name} replaced by a value, which is inserted as it is ("$&" has no meaning in it). */
+function withValue(key: TextKey, name: string, value: string): string {
+  return text[key].replace(`{${name}}`, () => value);
+}
+
 export class Popup {
   private state: PopupState | null = null;
   private message: { key: TextKey; tone: 'ok' | 'bad' } | null = null;
@@ -145,7 +150,7 @@ export class Popup {
       return [...out, this.footer()];
     }
     const site = s.site;
-    const count = s.candidates.length === 1 ? text['site.one'] : text['site.other'].replace('{count}', String(s.candidates.length));
+    const count = s.candidates.length === 1 ? text['site.one'] : withValue('site.other', 'count', String(s.candidates.length));
     out.push(el('div', { class: 'site' }, el('span', { 'aria-hidden': 'true' }, site.insecure ? '⚠' : '🔒'), `${site.host} · ${count}`));
     if (site.insecure) {
       out.push(el('p', { class: 'msg warn' }, text['site.insecure']));
@@ -157,7 +162,11 @@ export class Popup {
     if (form?.blocked === true) {
       out.push(el('p', { class: 'msg bad' }, text['form.blocked']));
     } else if (form?.target !== null && form?.target !== undefined) {
-      out.push(el('p', { class: 'msg warn' }, text['form.target'].replace('{target}', form.target)));
+      out.push(el('p', { class: 'msg warn' }, withValue('form.target', 'target', form.target)));
+    }
+    const codeTarget = form?.code.target ?? null;
+    if (codeTarget !== null && s.candidates.some((c) => c.totp)) {
+      out.push(el('p', { class: 'msg warn' }, withValue('form.codeTarget', 'target', codeTarget)));
     }
     if (s.pending !== null) {
       out.push(this.saveBox(s.pending));
@@ -177,17 +186,11 @@ export class Popup {
       }
       const actions = el('div', { class: 'tags' }, fill);
       if (c.totp) {
-        const code = button(text['totp'], () => {
-          void this.act({ kind: 'totp', id: c.id }, (a) => {
-            this.message = a.result === 'filled' ? { key: 'totp.filled', tone: 'ok' } : null;
-            this.render();
-            if (a.result !== 'filled') {
-              this.showCode(a.code ?? '');
-            }
-          });
-        }, 'btn sm');
-        code.setAttribute('aria-label', `${text['totp']}: ${c.title}`);
-        actions.append(code);
+        // Without a confirmation a code for a foreign target is only shown, for typing.
+        actions.append(this.codeButton('totp', c, null));
+        if (codeTarget !== null) {
+          actions.append(this.codeButton('totp.anyway', c, codeTarget));
+        }
       }
       list.append(
         el(
@@ -206,7 +209,7 @@ export class Popup {
     }
     if (s.pending === null && form?.password === true) {
       out.push(
-        button(text['save.fromPage'].replace('{host}', site.host), () => {
+        button(withValue('save.fromPage', 'host', site.host), () => {
           void this.act({ kind: 'capture' }, () => this.reload());
         }, 'link'),
       );
@@ -215,8 +218,27 @@ export class Popup {
     return out;
   }
 
+  /** Fills the current code, or shows it with the reason why it is not in the page. */
+  private codeButton(key: TextKey, c: { id: string; title: string }, allowTarget: string | null): HTMLButtonElement {
+    const b = button(text[key], () => {
+      void this.act({ kind: 'totp', id: c.id, allowTarget }, (a) => {
+        if (a.result === 'filled') {
+          this.message = { key: 'totp.filled', tone: 'ok' };
+          this.render();
+          return;
+        }
+        // An isolated page answers "origin"; it was reported as blocked.
+        this.message = { key: fillKey(this.state?.form?.code.blocked === true ? 'blocked' : a.result), tone: 'bad' };
+        this.render();
+        this.showCode(a.code ?? '');
+      });
+    }, 'btn sm');
+    b.setAttribute('aria-label', `${text[key]}: ${c.title}`);
+    return b;
+  }
+
   private showCode(code: string): void {
-    this.root.append(el('p', { class: 'msg ok', role: 'status' }, text['totp.code'].replace('{code}', code)));
+    this.root.append(el('p', { class: 'msg ok', role: 'status' }, withValue('totp.code', 'code', code)));
   }
 
   private filled(result: string | undefined): void {
@@ -257,8 +279,8 @@ export class Popup {
     return el(
       'div',
       { class: 'save', role: 'group', 'aria-label': text['save.label'] },
-      el('p', {}, text['save.question'].replace('{host}', host)),
-      el('p', { class: 'muted' }, text['save.user'].replace('{user}', p.username === '' ? text['save.noUser'] : p.username)),
+      el('p', {}, withValue('save.question', 'host', host)),
+      el('p', { class: 'muted' }, withValue('save.user', 'user', p.username === '' ? text['save.noUser'] : p.username)),
       el('label', { for: 'save-title' }, text['save.title']),
       title,
       actions,
@@ -309,7 +331,7 @@ function fillKey(result: string | undefined): TextKey {
   }
 }
 
-const errorKeys: Record<string, TextKey> = {
+const errorKeys = new Map<string, TextKey>(Object.entries({
   locked: 'error.locked',
   'no-app': 'error.no-app',
   closed: 'error.no-app',
@@ -321,8 +343,8 @@ const errorKeys: Record<string, TextKey> = {
   'pairing-code': 'error.pairing-code',
   'pairing-confirm': 'error.pairing-confirm',
   'no-field': 'fill.noField',
-};
+}));
 
 export function errorKey(error: string): TextKey {
-  return errorKeys[error] ?? 'error.error';
+  return errorKeys.get(error) ?? 'error.error';
 }

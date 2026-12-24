@@ -177,7 +177,8 @@ refresh and nothing derived from it is used.
   and SHA-256, and its SHA3-256 if the target lists one.
 - UP-12 (release signature): `SHA256SUMS.sig` MUST verify as SSHSIG in namespace `symbolon-release` over
   `SHA256SUMS` with a key of the root's release role (FIDO2 flags as UP-4), and `SHA256SUMS` (strict `sha256sum`
-  format, no name twice) MUST list the asset with the target's SHA-256. This is the signature an operator checks with
+  format, every name one segment by the rule for target paths of UP-4, so at most 255 bytes, no name twice) MUST list
+  the asset with the target's SHA-256. This is the signature an operator checks with
   `ssh-keygen -Y verify -f release/allowed_signers …`; reproducibility is what the owner checked before signing it
   (`scripts/release-verify.sh`) and what anyone can repeat for a published release (`scripts/rebuild.sh <tag>`:
   fresh containers pinned by the tag, every rebuilt asset against the signed `SHA256SUMS`, docs/release.md
@@ -220,6 +221,17 @@ refresh and nothing derived from it is used.
   success and that being offline or a blocking network is a harmless cause. The 3 days keep a device that was off, or
   a program not started, for weeks from warning because of its first failed checks. An installation without any success
   counts from its first check; a recorded time in the future counts as the time of the next failed check.
+- UP-19 (checks at the same time): several processes may use one state directory (two commands, two instances of the
+  app). A check works on the trusted files as it read them when it started. It replaces one only while all four (root,
+  timestamp, snapshot, targets) are still the same on disk, and compares and writes under an exclusive lock on the
+  directory (an empty file `.lock` that stays; as 07 CS-4a). So the version a check compared under UP-7 is the version
+  it replaces, under the same root, and a file that verifies is never replaced by an older version. If another check
+  has written meanwhile, this one starts again from the new files, at most 5 times, then it ends with "another update
+  check is using the update state" and has replaced nothing newer. The lock is never held for a request to a mirror; the
+  wait for it is at most 5 s. The record of UP-16 is read and written under the same lock; if the lock cannot be taken
+  it is written without it, since a failure that is never counted would hide UP-16. A success also ends the count of
+  checks that still run at that moment. The time of the last automatic check (UP-14) needs no lock: at worst two
+  instances of the app both check.
 
 - UP-17 (offline tool): `symbolon-tuf` builds new metadata only on verified metadata. It verifies every root in
   `release/tuf/` from the root built into the program on (UP-6) and the newest targets under the root that was current
@@ -301,7 +313,8 @@ against a local TLS mirror built by `internal/tufrepo` (`internal/tuftest`), tam
 release signature, self-test and rollback, Flatpak, development build, consent flow of the desktop, companions
 behind symlinks, of a package manager, not writable or newer (`TestCompanionTargets`), a program of a package
 manager (`TestApplyRefuses`), stale targets under a freeze with the online key (`TestStaleTargets`, UP-15), checks that keep failing, seldom
-starts and long times offline (`TestOverdue`, `TestHealth`, `TestCheckCutOff`, UP-16), unreadable and oversized
+starts and long times offline (`TestOverdue`, `TestHealth`, `TestCheckCutOff`, UP-16), checks at the same time (`TestConcurrentCheckKeepsNewer`, `TestBusyState`,
+`TestHeldLock`, `TestHangingCheck`, `TestParallelChecks`, `TestRecordUnderLock`, UP-19), unreadable and oversized
 metadata (`TestUnreadableMetadata`, UP-14). Harness (06, row "Update
 mirrors"): `TestRule_UP_UpdateMirror` runs the mirror attacks (tampered metadata, swapped binary, rollback, freeze,
 freeze with the online key, a mirror that serves nothing, mix and match, old metadata for a fresh installation) end to end through `internal/update`. `internal/tufrepo`:

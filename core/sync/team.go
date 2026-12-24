@@ -96,6 +96,15 @@ func (e *Engine) SetPolicy(ctx context.Context, d *account.Device, org ID, p *lo
 	})
 }
 
+// SetPolicyAt is SetPolicy for a policy that was compared with the one at base (13 QR-3): when the synced org log has
+// another head, nothing is signed and the error is ErrStale, so that the change of another admin is not replaced
+// unseen.
+func (e *Engine) SetPolicyAt(ctx context.Context, d *account.Device, org ID, base LogRef, p *logs.Policy) (QuorumOutcome, error) {
+	return e.orgChange(ctx, d, org, func(*logs.OrgLog) orgChange {
+		return orgChange{typ: logs.TypeSetPolicy, body: p.Body(), quorum: true, base: &base}
+	})
+}
+
 // Proposals returns the relayed proposals of an org as this client checks them against its validated org log (13
 // QR-4, AV-3), in the relay's order. Only the org's owners and admins may list them (the relay refuses others).
 func (e *Engine) Proposals(ctx context.Context, org ID) ([]ProposalView, error) {
@@ -261,16 +270,13 @@ func (e *Engine) approvedBy(v ProposalView) bool {
 func quorumAccounts(p *logs.Proposal) []ID {
 	switch p.Type {
 	case logs.TypeAddMember:
-		var b logs.AddMemberBody
-		_ = cbor.Unmarshal(p.Body, &b)
+		b := logs.CheckedBody[logs.AddMemberBody](p.Body)
 		return []ID{b.Member.Account}
 	case logs.TypeRemoveMember:
-		var b logs.RemoveMemberBody
-		_ = cbor.Unmarshal(p.Body, &b)
+		b := logs.CheckedBody[logs.RemoveMemberBody](p.Body)
 		return []ID{b.Member}
 	case logs.TypeSetRole:
-		var b logs.OrgSetRoleBody
-		_ = cbor.Unmarshal(p.Body, &b)
+		b := logs.CheckedBody[logs.OrgSetRoleBody](p.Body)
 		return []ID{b.Member}
 	default:
 		return nil

@@ -32,10 +32,14 @@ func (e *Engine) Revoke(ctx context.Context, d *account.Device, vault ID, princi
 	if len(principals) == 0 {
 		return nil, ErrInvalid
 	}
-	err := e.run(ctx, func(w *ClientState) error { return e.rotate(ctx, w, d, vault, principals) })
-	if errors.Is(err, ErrConflict) {
-		err = e.run(ctx, func(w *ClientState) error { return e.revokeRest(ctx, w, d, vault, principals) })
-	}
+	err := againOnConflict(func(again bool) error {
+		return e.run(ctx, func(w *ClientState) error {
+			if again {
+				return e.revokeRest(ctx, w, d, vault, principals)
+			}
+			return e.rotate(ctx, w, d, vault, principals)
+		})
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -109,10 +113,11 @@ func (e *Engine) CompleteVaultRotation(ctx context.Context, d *account.Device, v
 	if vault == e.personalVault() {
 		complete = e.completePersonalRotation
 	}
-	done, err := complete(ctx, d, vault)
-	if errors.Is(err, ErrConflict) {
-		return complete(ctx, d, vault)
-	}
+	done := false
+	err := againOnConflict(func(bool) (err error) {
+		done, err = complete(ctx, d, vault)
+		return err
+	})
 	return done, err
 }
 
@@ -150,11 +155,10 @@ func (e *Engine) completePersonalRotation(ctx context.Context, d *account.Device
 		if err != nil {
 			return err
 		}
-		if err := e.putKeyring(ctx, out.Blobs[0]); err != nil {
-			return err
-		}
 		done = true
-		return e.upload(ctx, w, pv, out.Vault, nil)
+		c := e.change(scratch, nil, nil) // the device built and signed the entries
+		c.entries, c.wrap = out.Vault, &out.Blobs[0]
+		return e.upload(ctx, w, c)
 	})
 	if err != nil {
 		return false, err
@@ -164,52 +168,34 @@ func (e *Engine) completePersonalRotation(ctx context.Context, d *account.Device
 
 // rotate appends revoke entries for principals and a rotate (see Revoke and RotateVault).
 func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, vault ID, principals []ID) error {
-	identity, err := writerOf(d)
+	var scratch *logs.VaultLog
+	identity, err := signer(d, func() (err error) { scratch, err = e.servedVault(ctx, w, vault); return err })
 	if err != nil {
 		return err
 	}
-	scratch, err := e.servedVault(ctx, w, vault)
-	if err != nil {
-		return err
-	}
-	orgRef := e.replayedOrgRef(scratch)
+	c := e.change(scratch, e.replayedOrgRef(scratch), identity)
 	resumed := scratch.RevokedSinceRotate()
-	var entries []*logs.Entry
 	for _, p := range principals {
 		if slices.ContainsFunc(resumed, func(en *logs.Entry) bool { return logs.RevokedPrincipal(en) == p }) {
 			continue // removed by a run that broke off before its rotate
 		}
-		en := e.nextEntry(scratch, logs.TypeRevoke, logs.RevokeBody{Principal: p}, orgRef, identity)
-		if err := scratch.Append(en); err != nil {
-			return err
+		c.add(logs.TypeRevoke, logs.RevokeBody{Principal: p})
+		if c.err != nil {
+			return c.err
 		}
-		entries = append(entries, en)
 	}
-	removed := removals(scratch, vault, append(resumed, entries...))
-	tk, epoch := newTK(), scratch.LastEpoch()+1
-	refs, fs, err := e.rotateEnvelopes(scratch, identity, vault, epoch, tk)
+	removed := removals(scratch, vault, append(resumed, c.entries...))
+	epoch, tk, err := c.addRotate(d)
 	if err != nil {
 		return err
 	}
-	rot := e.nextEntry(scratch, logs.TypeRotate, logs.VaultRotateBody{Epoch: epoch, TKCommit: logs.TKCommit(vault, epoch, tk),
-		Envelopes: refs}, orgRef, identity)
-	if err := scratch.Append(rot); err != nil {
-		return err
+	// After the envelopes, the mirror memberships of removed accounts are dropped (RV-1).
+	c.follow = append(c.follow, removed...)
+	err = e.upload(ctx, w, c)
+	if stored(e.vault(vault).log, c.entries[len(c.entries)-1:]) == nil {
+		e.keys.put(vault, epoch, tk) // also when a follow-up of the rotate is left (SH-9)
 	}
-	for i := range fs {
-		fs[i].Entry = rot.Ref()
-	}
-	wrap := must(d.KeyringWrap(scratch, epoch, tk)) // writerOf checked the device; the TK matches the rotate
-	// The keyring wrap first (see CreateVault), then the entries, then the envelopes, then the mirror memberships of
-	// removed accounts are dropped (RV-1).
-	if err := e.putKeyring(ctx, wrap); err != nil {
-		return err
-	}
-	if err := e.upload(ctx, w, vault, append(entries, rot), append(fs, removed...)); err != nil {
-		return err
-	}
-	e.keys.put(vault, epoch, tk)
-	return nil
+	return err
 }
 
 // removals returns the follow-ups that drop the mirror memberships of the accounts named by revoke entries of scratch

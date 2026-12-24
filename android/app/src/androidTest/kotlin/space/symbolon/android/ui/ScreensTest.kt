@@ -130,6 +130,17 @@ class ScreensTest {
         compose.onNodeWithText("Mail").assertDoesNotExist()
     }
 
+    /** What the last sync left open stands above the list, like on the desktop. */
+    @Test
+    fun incompleteSyncIsShown() {
+        show(FakeBackend().apply { failedVaults = 2; maintenancePending = true; unlock() })
+        waitFor("2 Tresore konnten nicht synchronisiert werden")
+        compose.onNodeWithText("Eine offene Rotation braucht ein Gerät, das schreiben darf (symbolon status).")
+            .assertIsDisplayed()
+        compose.onNodeWithText("Synchronisiert: ${Texts.time("2026-11-23T10:00:00Z")}").assertIsDisplayed()
+        screen("18-incomplete-sync")
+    }
+
     @Test
     fun failedUnlockIsAnnounced() {
         val b = FakeBackend().apply { unlockError = ErrorCode.UNLOCK_FAILED }

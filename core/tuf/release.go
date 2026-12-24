@@ -255,7 +255,7 @@ func ParseReleaseSignatures(b []byte) []Signature {
 }
 
 // ParseSums parses SHA256SUMS as written by sha256sum: one line per file, "<64 hex>  <name>" (or " *<name>"),
-// each name a single target path segment, no name twice, every line ended by a newline.
+// each name a valid target path of a single segment (segmentOK), no name twice, every line ended by a newline.
 func ParseSums(b []byte) (map[string][sha256.Size]byte, error) {
 	if len(b) > MaxSumsSize {
 		return nil, ErrFormat

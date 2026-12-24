@@ -62,7 +62,12 @@ describe('answers', () => {
     for (const bad of ['x', '[]', '{"error":"oops"}', '{"ok":1}', '{"ok":{},"x":1}', '{}']) {
       expect(() => parseAnswer(bad)).toThrow(ProtocolError);
     }
+    for (const code of ['locked', 'not-found', 'invalid', 'rate', 'unavailable', 'integrity', 'withheld', 'unknown']) {
+      expect(() => parseAnswer(JSON.stringify({ error: code }))).toThrow(expect.objectContaining({ name: 'AnswerError', code }) as Error);
+    }
     expect(() => candidates({ items: 'x' })).toThrow(ProtocolError);
+    expect(() => candidates({ items: [null] })).toThrow(ProtocolError);
+    expect(candidates({ items: new Array(50).fill({ id: 'i', title: 't', username: 'u', totp: true }) })).toHaveLength(50);
     expect(() => candidates({ items: [1] })).toThrow(ProtocolError);
     expect(() => candidates({ items: [{ id: 'i', title: 't', username: 'u', totp: 'yes' }] })).toThrow(ProtocolError);
     expect(() => candidates({ items: [{ id: 1, title: 't', username: 'u', totp: true }] })).toThrow(ProtocolError);

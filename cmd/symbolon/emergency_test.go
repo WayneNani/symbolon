@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -186,6 +187,65 @@ func TestEmergencyVeto(t *testing.T) {
 		t.Fatalf("devices: %s", l)
 	}
 	_ = logs.MinEmergencyWait
+}
+
+// TestEmergencySetupBrokenOff (12 EA-7): the shares do not reach the server. The status says so instead of claiming the
+// access is set up, and the same command completes it later.
+func TestEmergencySetupBrokenOff(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	cs := family(t, w, "alice", "bob", "carol")
+	a, b := cs[0], cs[1]
+	setup := []string{"emergency", "setup", "--trustee", "bob", "--trustee", "carol", "--wait", "3d"}
+	w.setupErr = errInjected
+	for range 2 {
+		hasAll(t, "setup", a.fail("injected", "y\n", setup...).err, "not ready yet", "same command again", "emergency revoke'")
+		out := a.must("", "emergency", "status")
+		hasAll(t, "status", out, "NOT ready: 2 of ", "bob", "waiting period 3 days", "do not hold their shares")
+		if strings.Contains(out, "Your emergency access: ") {
+			t.Fatalf("claimed as set up: %s", out)
+		}
+	}
+	w.setupErr = nil
+	hasAll(t, "finished", a.must("", "emergency", "setup"), "Finished the emergency access", "2 of ", "waiting period 3 days")
+	hasAll(t, "status", a.must("", "emergency", "status"), "Your emergency access: 2 of ")
+	hasAll(t, "trustee", b.must("", "emergency", "status"), "You are a trustee of alice")
+	a.fail("already set up", "", setup...)
+
+	// The kept setup does not open: what is set up stays visible, and only a new one is certain.
+	store := sync.FileStore{Dir: filepath.Join(a.home, "sync")}
+	if err := store.Save("emergency-setup", []byte{0xff}); err != nil {
+		t.Fatal(err)
+	}
+	hasAll(t, "damaged", a.must("", "emergency", "status"), "cannot be told", "Your emergency access: 2 of ")
+	a.fail("emergency revoke", "", setup...)
+
+	// Revoked instead of finished.
+	a.must("y\n", "emergency", "revoke")
+	w.setupErr = errInjected
+	a.fail("not ready yet", "y\n", setup...)
+	w.setupErr = nil
+	a.must("y\n", "emergency", "revoke")
+	hasAll(t, "revoked", a.must("", "emergency", "status"), "You have not set up")
+	a.must("y\n", setup...)
+}
+
+// TestEmergencyLogUnreachable: the server does not serve the log of another account. That is no verdict on its request or
+// share, and the status says so.
+func TestEmergencyLogUnreachable(t *testing.T) {
+	t.Parallel()
+	w, a, _, c, id := emergencyBase(t)
+	w.hidden = []logs.ID{w.handles["alice"], w.handles["bob"]}
+	out := c.must("", "emergency", "status")
+	hasAll(t, "trustee", out, "trustee of alice; that could not be checked", "request "+id, "NOT CHECKED")
+	if strings.Contains(out, "INVALID") {
+		t.Fatalf("a verdict without the log: %s", out)
+	}
+	w.hidden = []logs.ID{w.handles["bob"]}
+	out = a.must("", "emergency", "status")
+	hasAll(t, "owner", out, "NOT CHECKED", "YOUR account", "symbolon emergency veto "+id)
+	w.hidden = nil
+	hasAll(t, "again", c.must("", "emergency", "status"), "You are a trustee of alice (2 needed", "you may approve from")
 }
 
 // emergencyBase is a world with alice's setup (trustees bob and carol, 3 days) and bob's request, the waiting

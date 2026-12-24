@@ -27,6 +27,9 @@ describe('ItemEditor', () => {
     await expectAccessible();
     expect(form.getByRole('radio', { name: 'Login' })).toHaveProperty('checked', true);
     expect(form.queryByRole('radio', { name: 'Datei' })).toBeNull();
+    // The browser engine neither remembers nor checks the spelling of a secret, and nothing is prefilled.
+    const secret = input(form, 'Passwort');
+    expect([secret.autocomplete, secret.getAttribute('spellcheck'), secret.placeholder, secret.value]).toEqual(['off', 'false', '', '']);
     await user.type(input(form, 'Titel'), 'Router');
     await user.type(input(form, 'Benutzername'), 'admin');
     await user.click(form.getByRole('button', { name: 'Passwort generieren' }));
@@ -227,6 +230,91 @@ describe('ItemEditor', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+  });
+
+  it('keeps a tag with a comma while the tags are not edited', async () => {
+    const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], totpSecret: undefined });
+    });
+    const update = vi.spyOn(backend, 'updateItem');
+    await user.type(input(form, 'Titel'), ' 2');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(update.mock.calls[0]?.[1]).toMatchObject({ title: 'Aktenplan 2', tags: ['Kunden, alt', 'büro'] });
+  });
+
+  it('keeps a tag with a comma when another tag is added', async () => {
+    const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], totpSecret: undefined });
+    });
+    const update = vi.spyOn(backend, 'updateItem');
+    await user.type(input(form, 'Tags (durch Komma getrennt)'), ', neu');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(update.mock.calls[0]?.[1]).toMatchObject({ tags: ['Kunden, alt', 'büro', 'neu'] });
+  });
+
+  it('keeps title, URLs and notes while they are not edited, and trims them when they are', async () => {
+    const stored = { title: 'Router', urls: [' https://a.example ', 'https://b.example\nzweite Zeile'], notes: '  eingerückt\r\n\tTab \n\n' };
+    const { user, form, backend } = await openEdit(/Router/, (b) => {
+      void b.createItem('private', { type: 'login', fields: [], tags: ['alt'], totpSecret: undefined, ...stored });
+    });
+    const update = vi.spyOn(backend, 'updateItem').mockRejectedValue(new Error('invalid')); // the dialog stays open
+    const saved = async () => {
+      const n = update.mock.calls.length;
+      await user.click(form.getByRole('button', { name: 'Speichern' }));
+      await waitFor(() => {
+        expect(update).toHaveBeenCalledTimes(n + 1);
+      });
+      await form.findByRole('alert');
+      return update.mock.calls[n]?.[1];
+    };
+    await user.type(input(form, 'Tags (durch Komma getrennt)'), ', neu');
+    expect(await saved()).toMatchObject({ ...stored, tags: ['alt', 'neu'] });
+    const notes = form.getByLabelText<HTMLTextAreaElement>('Notizen');
+    await user.type(notes, 'Ende ');
+    expect(await saved()).toMatchObject({ title: stored.title, urls: stored.urls, notes: 'eingerückt\n\tTab \n\nEnde' });
+    await user.type(input(form, 'Titel'), ' 2 ');
+    expect(await saved()).toMatchObject({ title: 'Router 2', urls: stored.urls });
+    await user.type(form.getByLabelText('Webseite'), ' ');
+    expect(await saved()).toMatchObject({ urls: ['https://a.example', 'https://b.example', 'zweite Zeile'] });
+  });
+
+  it('keeps the URLs of an item whose type shows none', async () => {
+    const { user, form, backend } = await openEdit(/^Merkzettel/, (b) => {
+      void b.createItem('private', { type: 'note', title: 'Merkzettel', urls: ['https://a.example'], fields: [], notes: '', tags: [], totpSecret: undefined });
+    });
+    const update = vi.spyOn(backend, 'updateItem');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    expect(update.mock.calls[0]?.[1].urls).toEqual(['https://a.example']);
+  });
+
+  it('saves edited tags and changes only the field that was typed in', async () => {
+    const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
+      const text = (label: string, value: string) => ({ id: null, kind: 'text' as const, label, value });
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [text('Eins', 'a'), text('Zwei', 'b')], notes: '', tags: ['alt', 'büro'], totpSecret: undefined });
+    });
+    expect(form.queryByRole('button', { name: /erzeugen/ })).toBeNull(); // only passwords are generated
+    const update = vi.spyOn(backend, 'updateItem');
+    await user.type(input(form, 'Zwei'), 'c');
+    const tags = input(form, 'Tags (durch Komma getrennt)');
+    expect(tags.value).toBe('alt, büro');
+    await user.type(tags, ' ,neu ');
+    await user.type(input(form, 'Titel'), ' ');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    const draft = update.mock.calls[0]?.[1];
+    expect(draft).toMatchObject({ title: 'Aktenplan', tags: ['alt', 'büro', 'neu'] });
+    expect(draft?.fields.map((f) => f.value)).toEqual(['a', 'bc']);
   });
 
   it('edits file items without fields or URLs', async () => {

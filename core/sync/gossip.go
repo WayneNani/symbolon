@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -122,9 +123,12 @@ func (e *Engine) PublishGossip(ctx context.Context, ak crypto.Secret, epoch uint
 // the same position with another hash is ErrFork. Gossip is a hint (XC-3): records that are malformed, from an
 // authority that is not an active device of the account, under another AK epoch, with a counter already seen, or
 // that do not open are ignored. A head of another device that is older than this holder's is not compared (the
-// other device detects a divergence when it sees this holder's gossip).
+// other device detects a divergence when it sees this holder's gossip). A vault that waits (compare) is left out and
+// stops nothing else; the record does not count as seen then, so the next check compares it again. Uncompared names
+// these vaults.
 func (e *Engine) CheckGossip(ctx context.Context, ak crypto.Secret, epoch uint64) error {
 	return e.run(ctx, func(w *ClientState) error {
+		e.uncompared = nil
 		raw, err := e.cfg.Transport.GetGossip(ctx)
 		if err != nil {
 			return err
@@ -134,17 +138,25 @@ func (e *Engine) CheckGossip(ctx context.Context, ak crypto.Secret, epoch uint64
 			if !ok {
 				continue
 			}
-			if err := e.compare(ctx, w, p.Logs, p.Heads); err != nil {
+			waits, err := e.compare(ctx, w, p.Logs, p.Heads)
+			if err != nil {
 				return err
 			}
 			if err := e.compareGossipTree(ctx, w, p.Tlog); err != nil {
 				return err
+			}
+			if len(waits) > 0 {
+				continue
 			}
 			w.Gossip = upsert(w.Gossip, GossipSeen{Authority: rec.Authority, Counter: rec.Counter, Seen: e.now()}, gossipKey)
 		}
 		return nil
 	})
 }
+
+// Uncompared returns the vaults that the last CheckGossip or MergeHandover left out because they wait: for an anchor
+// (03 AN-1) or for an envelope with their key that has not been sent yet (05 SH-9).
+func (e *Engine) Uncompared() []ID { return slices.Clone(e.uncompared) }
 
 // openGossip decodes and opens one record of another active device of the account (XC-3 filters).
 func (e *Engine) openGossip(w *ClientState, b []byte, ak crypto.Secret, epoch uint64) (*GossipRecord, *gossipPayload, bool) {
@@ -225,27 +237,51 @@ func elapsed(at, interval, now uint64) bool {
 
 // compare brings this holder up to the positions another device reported (gossip, XC-2) or handed over (HO-1):
 // every higher position is fetched and validated; a position that is then not in the validated copy is a rollback
-// or a fork.
-func (e *Engine) compare(ctx context.Context, w *ClientState, l Logs, heads []HeadRef) error {
+// or a fork. A vault that waits (vaultWaits) is left out of the rest of the comparison and returned.
+func (e *Engine) compare(ctx context.Context, w *ClientState, l Logs, heads []HeadRef) ([]ID, error) {
+	var waits []ID
 	if err := e.reachAccount(ctx, w, l.Account); err != nil {
-		return err
+		return nil, err
 	}
 	for _, h := range l.Orgs { // before the vaults: the log of an org-owned vault references its org log (VL-7)
 		if err := e.reachOrgLog(ctx, w, h); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	for _, h := range l.Vaults {
-		if err := e.reachVaultLog(ctx, w, h); err != nil {
+	reach := func(vault ID, fn func() error) error {
+		if slices.Contains(waits, vault) {
+			return nil
+		}
+		err := fn()
+		if !vaultWaits(err) {
 			return err
+		}
+		waits = append(waits, vault)
+		if !slices.Contains(e.uncompared, vault) {
+			e.uncompared = append(e.uncompared, vault)
+		}
+		return nil
+	}
+	for _, h := range l.Vaults {
+		if err := reach(h.ID, func() error { return e.reachVaultLog(ctx, w, h) }); err != nil {
+			return nil, err
 		}
 	}
 	for _, h := range heads {
-		if err := e.reachHead(ctx, w, h); err != nil {
-			return err
+		if err := reach(h.Vault, func() error { return e.reachHead(ctx, w, h) }); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return waits, nil
+}
+
+// vaultWaits reports whether a vault cannot be compared yet through no fault of the server's positions: its log or heads
+// wait for an anchor (AN-1), or the envelope with its key has not arrived (SH-9). Its own sync reports the same.
+func vaultWaits(err error) bool {
+	if errors.Is(err, logs.ErrAnchorPending) {
+		return true
+	}
+	return errors.Is(err, ErrNoKey)
 }
 
 func (e *Engine) reachAccount(ctx context.Context, w *ClientState, target LogRef) error {
@@ -253,7 +289,7 @@ func (e *Engine) reachAccount(ctx context.Context, w *ClientState, target LogRef
 		return nil
 	}
 	if target.Seq >= e.cfg.Account.Log().Len() {
-		if _, err := e.syncAccount(ctx, w); err != nil {
+		if err := e.catchUp(ctx, w); err != nil {
 			return err
 		}
 	}
@@ -275,11 +311,23 @@ func (e *Engine) reachVaultLog(ctx context.Context, w *ClientState, target LogHW
 		if errors.Is(err, ErrNotAccepted) {
 			return nil // not used here: it takes no room in the state (05 SH-11)
 		}
+		if errors.Is(err, logs.ErrAnchorPending) {
+			return pendingAt(v.log, target.HWM, err)
+		}
 		if err != nil {
 			return err
 		}
 	}
 	return contains(v.log, target.HWM)
+}
+
+// pendingAt returns pending, the state of a vault log that waits for an anchor, unless the copy that was read holds
+// another entry at the reported position: that is a fork at once.
+func pendingAt(l *logs.VaultLog, target LogRef, pending error) error {
+	if err := contains(l, target); errors.Is(err, ErrFork) {
+		return err
+	}
+	return pending
 }
 
 // reachOrgLog brings an org log up to a reported position, as reachVaultLog. The position also becomes a floor when
@@ -343,6 +391,9 @@ func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) 
 		if errors.Is(err, ErrStateTooLarge) {
 			return nil // no room for the vault on this device (CS-22); its own sync reports it
 		}
+		if errors.Is(err, ErrNoKey) && e.lostVault(v.log) {
+			return nil // the validated log removed the account: it cannot read the vault, whoever the server serves
+		}
 		if err != nil {
 			return err
 		}
@@ -363,20 +414,31 @@ func (e *Engine) reachHead(ctx context.Context, w *ClientState, target HeadRef) 
 	return nil
 }
 
+// lostVault reports whether the validated log of a vault gives the own account no role at its usable head.
+func (e *Engine) lostVault(l *logs.VaultLog) bool {
+	r, _ := l.RoleAt(e.ownAccount(), l.Head()) // the head is usable
+	return r == logs.RoleNone
+}
+
 // keysFor loads the keys of a vault whose heads a handover or gossip comparison must accept (OI-41, HO-1, XC-2):
 // heads are accepted only with their blobs opened (HD-7, IT-1…IT-6), so a device paired after the account joined or
 // created vaults other than the personal one needs their TKs first (keyring wraps and envelopes, LoadVaultKeys). A
 // replica that is not an account.Device (a machine or verifier) has no keys to load; an empty log has none, and a
 // vault whose every epoch of the synced log has a key is not loaded again.
 func (e *Engine) keysFor(ctx context.Context, w *ClientState, vault ID) error {
+	if err := e.syncVaultLog(ctx, w, vault, e.vault(vault)); err != nil {
+		return err
+	}
+	return e.missingKeys(ctx, w, vault)
+}
+
+// missingKeys loads the keys of a vault if the synced copy of its log has an epoch without one (keysFor).
+func (e *Engine) missingKeys(ctx context.Context, w *ClientState, vault ID) error {
 	d, isDevice := e.cfg.Account.(*account.Device)
 	if !isDevice {
 		return nil
 	}
 	v := e.vault(vault)
-	if err := e.syncVaultLog(ctx, w, vault, v); err != nil {
-		return err
-	}
 	if v.log.Len() == 0 {
 		return nil // no log, no keys: the head chain is then compared with nothing (ErrRollback)
 	}

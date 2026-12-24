@@ -89,6 +89,9 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   it only for the "old password" hint of the health check (10 HE-26) and never for validation (EN-5). It is inside
   the ciphertext, so the server does not learn when passwords change (G10). Items without it have an unknown age.
   `Diff` (HI-6) does not list it: it changes only together with a password field, which the diff shows.
+- IT-15 (reserved tags): tags that begin with `symbolon:` mark the clients' own records (directory of vaults, vault
+  names, orgs, groups, contacts, offboarding). Lists and exports hide such items, and clients read them as records. No
+  input of a user sets such a tag: the CLI (`--tag`), the app and the import (11 IE-9) refuse it.
 - Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (07 CS-7, MAY, after 1.0, OI-3);
   until they are added they are unsupported items.
 
@@ -215,7 +218,8 @@ revision. An empty vault hashes `CBOR([])`.
   before the demotion). An admin accepts such a head only by a decision about the author: a release, or a removal
   after granting `write` again. The admin's client lists such heads (seq, author) for a release only when the author
   holds neither `write` nor `admin` at the vault log's head (a writer anchors its heads itself, AN-2) and builds the
-  release on the last head it showed (05 RV-2b, OI-297).
+  release on the last head it showed (05 RV-2b, OI-297). With HD-11 (specified, not implemented) an entry that carries
+  `head` anchors only heads up to the one it names.
 - HD-4: `vault_log.seq` never decreases along the chain, and every `vault_log` is in the client's validated vault log.
 - HD-5 (diff): the triples of `h_i` differ from those of `h_{i−1}` only by new items (`rev = 0`) and by revisions
   `rev + 1` of existing items; no triple disappears. Every new or changed triple refers to a blob whose header has the
@@ -254,7 +258,51 @@ revision. An empty vault hashes `CBOR([])`.
   cross-check finds between devices of one account (07 §7), not between accounts. A reader does not refuse a head only
   because it names an older position than a removal the reader knows: a writer that has not seen the removal yet writes
   exactly such heads (HD-9), other readers accept them, and the chain would split between honest clients. Closing the
-  rest needs entries that name the last valid head (OI-308).
+  rest needs entries that name the last valid head (HD-11, HD-12, SY-10: specified, not implemented, OI-308). Once they
+  are implemented, a closing head is owed only for an entry without `head` that no entry with `head` follows, since a
+  later barrier fixes the whole chain before it; until then this rule holds unchanged.
+- HD-11 (barriers, OI-308; **specified, not implemented**): a barrier is a vault-log entry at position `q` that carries
+  `head` (03 §5.1), here `(s, K)`; `null` counts as `s = −1`. The barriers in the usable part of the log count, that is
+  before the first entry that waits for an anchor (AN-1); while the log waits, no heads are accepted, as today. For every
+  barrier:
+  - (a) a head whose `vault_log.seq` is below `q` has a `seq` of at most `s`, whoever signed it and whenever;
+  - (b) the head with `seq = s` has the hash `K`;
+  - (c) a chain is accepted only if it reaches `s`.
+
+  That heads for positions from `q` on have a `seq` above `s` follows from (b) and (c): such a head contains the barrier's
+  hash and the barrier contains `K`. A client checks a new barrier against its last accepted head (`n`, position `p`)
+  alone, also when no new heads came: `n < s`: the further chain must lead over the own head to `K`; `n = s`: the own head
+  is `K`; `n > s` and `p < q`: contradiction; `n > s` and `p ≥ q`: it knew the barrier when it accepted the head. No new
+  state is needed.
+  - A violation of (a) or (b) is `sync.ErrFork`: the vault's heads stop, its log goes on, nothing is written, and the
+    client shows the own head, the named head and the barrier's signer. It never drops accepted heads by itself.
+  - A violation of (c) is `sync.ErrMissing`, and the accepted state stays readable. It is reported only for heads that
+    were fetched after the log (SY-8).
+  - In both cases the log's high-water mark and copy are kept (07 CS-10); otherwise the server could hide the barrier
+    again after a restart.
+
+  What stays: a member that is not shown the barrier accepts what it accepts today (HD-9, G7); what an account signed
+  before its removal was signed stays valid; a malicious admin can, together with the server, stop the vault (it can
+  remove everybody anyway), but not silently. Model M20 (spec/formal).
+- HD-12 (naming a head, OI-308; **specified, not implemented**): the signer of an entry of 03 VL-11 names the end of the
+  chain the server serves at that moment, including heads that wait for an anchor; `null` for an empty chain. The own
+  last accepted head is not enough: one waiting head of a third account would then block every removal. Naming a head
+  does not anchor it (HD-3), except for the account the entry removes, demotes or releases.
+  - Before it signs, the client checks the chain from its own accepted head (HD-2, HD-3 without the anchor, HD-4, HD-6,
+    AN-2 for the own superseded identities) and that the end satisfies HD-11 for **all** barriers of the valid log,
+    including those in a part that waits for an anchor; without that check an honest admin could sign a barrier no chain
+    satisfies. The signer of a `resolve-fork` starts at B's first head, because its own head falls with the switch
+    (FR-10).
+  - Blobs and keys are not needed. If only content fails (HD-5, HD-7, a missing key, `items.ErrIntegrity`), `revoke`,
+    `rotate`, `set-role` and `resolve-fork` stay possible, with a hint; a release does not, since it says that the
+    admin saw the heads.
+  - If the chain itself does not validate, the vault is stopped for everybody already. A removal then names the served
+    end after an explicit confirmation of the user, never by itself; a release does not.
+  - All entries of one operation name the same head unless the chain moved on in between.
+  - While the vault log itself waits for an anchor, an admin can only append the release (AN-4). Its client checks the
+    heads against the whole valid log, shows waiting entries and heads in one list, and accepts none of them by that.
+  - A client signs such an entry only for a server that states that it applies SY-10; otherwise it refuses and asks for
+    a server update. Falling back to entries without `head` would be a downgrade that any server could cause.
 
 ## 3. Sync
 
@@ -267,9 +315,19 @@ revision. An empty vault hashes `CBOR([])`.
   (`Engine.SyncVault`).
 - SY-2: server-sent events only announce "vault X has a new head". They carry no content.
 - SY-3 (conflicts): the server accepts one write per head position (`prev` must be the current head); the losing client
-  re-bases on the new head and writes `rev + 1` again. Both revisions stay in history. The loser uploaded its blob
+  re-bases on the new head and writes `rev + 1` again; it loads the vault's keys again first, since the winner may have
+  rotated the vault (05 §9). Both revisions stay in history. The loser uploaded its blob
   before its head (blob first, so that no accepted head names a missing blob), so the blob stays at the server as a
-  revision no head references; SY-6 keeps it from blocking the item.
+  revision no head references; SY-6 keeps it from blocking the item. A client checks its own head by HD-3 before it
+  uploads it, like any reader: it can learn from the logs that its account was removed before the server's mirror
+  changes (`logs.ErrUnauthorised`), or that another own device replaced the identity before it holds the new one.
+- SY-3a (changes the user has not seen): re-basing never replaces content that the writer did not see. A change of parts
+  of an item is applied to the winner's revision if that revision changed none of these parts (or changed them to the
+  same value); otherwise nothing is written and the user is told which parts another device changed, by name and
+  without values. A write that replaces or deletes the whole content (restoring a revision, a tombstone, a new agent
+  record in place of an old one) is made only on the revision the user saw. A change that depends only on the winner's
+  content (moving to and out of the trash, attachments) re-bases as in SY-3. Losing a revision to the history (§6) is not
+  enough: nobody looks there for a change they do not know was dropped.
 - SY-4: the client processes the vault log before heads, and heads before blobs; it never shows content from a head it
   has not accepted.
 - SY-5 (head records): the server cannot read heads, so it cannot tell which blobs a head references. A head is
@@ -299,6 +357,63 @@ revision. An empty vault hashes `CBOR([])`.
   bytes. HI-1 is unchanged: the loser is a validly signed revision with the same `rev` and `prev` that no accepted
   revision names as `prev` (§7 T6). The client protocol (headers, heads, signatures, HD-*, HI-*) is unchanged; only
   the server's storage key and the fetch request (which now names the hash) changed.
+
+- SY-8 (a log older than the object that names it): the logs are fetched before the heads (SY-4), and the log of
+  another account or org once per operation, so another writer can extend a log and write an object that names the new
+  position before the client fetches that object. A position beyond the client's copy is therefore no proof of a
+  rollback yet. When a served head, revision, vault-log or org-log entry names one (HD-3, IT-4, SR-2, VL-7), the client
+  fetches that log (vault, org, own or other account) once more and checks the same objects again; keys of vault epochs
+  that came with it are loaded. A `grant` with an identity that the copy of the grantee's log does not hold (VL-3) is
+  treated the same way: the grantee may have rotated since. Every log the objects name is then at least as new as they
+  are, so an honest race ends here. If the position is still missing, the operation fails with `sync.ErrRollback` (a
+  grant: `logs.ErrMalformed`) as before and accepts nothing. If the log cannot be fetched again, it accepts nothing
+  either and fails with the error of that fetch: a lost connection proves no rollback, and a server that wants to stop
+  a client can refuse every request anyway. The same holds when the client validates its own copy of a log again (the
+  copy ends below the high-water mark) and cannot fetch the log of a signer: it reports that error, not a broken chain. The rule never delays FR-2: a log that ends below the client's copy or
+  high-water mark fails on that fetch, the first or the repeated one. Per check a log is fetched again at most once, so
+  a server cannot cause a loop. A client that prepares its own log entries on the served log (`AppendVault`, rotation,
+  re-anchoring, release) does the same. If the own account's log that it fetched again holds a rotation, the checks of
+  AN-2 run with it, the entry is signed with the identity in force after it, and an entry signed before is not uploaded
+  (`ErrConflict`). An entry for a position that another one took meanwhile is `ErrConflict` as well. Fork resolution
+  does not fetch again: a position beyond the copy stops it, and the user repeats the command. Implemented in
+  `core/sync/recheck.go`; `logs.BeyondError` marks such a reference.
+  With HD-11 (specified, not implemented) the reverse case exists too: a log fetched again can hold a barrier whose head
+  is newer than the heads fetched before. The client then fetches the heads once more before it reports that the chain is
+  too short; if the log moved on in each of five rounds, the operation ends with `sync.ErrConflict` (try again), not with
+  a warning.
+- SY-9 (a write counts once it is served): the server's acknowledgement of a write proves nothing. A client reports a
+  change as done only after the server served it back:
+  - Log entries (account, vault and org log): after the upload the client syncs the log; its validated copy must hold
+    every uploaded entry, in the account log within the acknowledged part (05 RB-1). If an org or vault log waits for an
+    anchor (AN-1) after the upload, and before a fork resolution moves the mark, the client reads the entries from the
+    server: `logs.ErrAnchorPending` at the end of an upload means that the entries are stored and the log still waits.
+  - Heads: the chain that the sync after the upload accepted must hold the own head. Later heads of other writers may
+    follow it; another head at its position is not the own one.
+  - Envelopes and wraps of the own account: the client fetches each one after storing it.
+  Otherwise the operation fails with `sync.ErrNotStored`, and the user is told that the change was NOT saved, for a
+  removal also that the removed device or member may still have access. Follow-ups of an entry (envelopes, access mirror,
+  SH-9) are sent only after the entry was served. If the entries of an account operation were served and a wrap, an
+  envelope or the personal-vault entry after them was not, the change stands but is incomplete: `sync.ErrMissing`, and the
+  journal (05 RB-4) completes it. TK envelopes for other accounts and machines cannot be checked: only their recipient can
+  read them, who reports a missing one (`sync.ErrNoKey`). The rule covers the moment after the write; a server that
+  withdraws the change later serves an older state (FR-2, HD-2). Implemented in `core/sync/stored.go`.
+- SY-10 (both chains in one step, OI-308; **specified, not implemented**): without the server's help honest clients would
+  split: some accept a head that arrives while an admin appends a barrier, others refuse it. The server therefore checks
+  two values that the client copies from the signed objects: the `head` of a vault-log entry and `vault_log.seq` of a
+  head. It parses and verifies nothing, as before.
+  - An entry with `head = (s, K)` is stored only if the stored chain ends exactly at `s` with the hash `K`; one with
+    `null` only if the vault has no head.
+  - A head with `seq = n` for position `p` is stored only if for every stored entry with `head = (s, K)` at `q`:
+    `q > p` ⇒ `n ≤ s`; `n = s` ⇒ its hash is `K`; `q ≤ p` ⇒ `n > s`. If the vault has such an entry, a head
+    without a position is refused.
+  - Both checks and the insert run in one transaction under one lock per vault, and read after they hold it.
+  - A refusal is `ErrConflict`, an ordinary lost race: sync, build again, retry. A refused object was never part of the
+    chain, and an acknowledged write is never lost.
+  - `GetHeads` states that the server applies the rule (HD-12).
+  - Wrong values of a member help it nothing: clients check the signed ones. It can stop the vault that way, as it can
+    today with bytes nobody can read.
+  - There is no exception, also not after a restore (OI-336, owner 2026-12-23): the re-upload (28 RU-3) stops before the
+    first entry whose head the server lost, and an admin goes on with `resolve-fork` (03 VL-10).
 
 ### 3.1 Storage quota of item revisions (OI-315)
 
@@ -440,10 +555,11 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 - HI-5 (keys): a revision under an older epoch needs the TK of that epoch; a member that only holds later epochs sees
   it as unavailable (`sync.ErrNoKey`), not as withheld.
 - HI-6 (diff): `items.Diff(a, b)` compares two plaintexts client-side: title, type, URLs, fields (matched by kind and
-  label, in order), notes, TOTP, passkey, tags, attachments (by id) and the trash marker. Every change names the
-  path, the kind (added, removed, changed) and whether it is secret. Secret are: field kinds `hidden`, `password`,
+  label, in order), notes, TOTP, passkey, SSH agent rules (09 SA-6), agent record (23 AG-2), tags, attachments (by id)
+  and the trash marker; only `pw_changed` is left out (IT-14). Every change names the path, the kind (added, removed, changed) and whether it is secret. Secret are: field kinds `hidden`, `password`,
   `pin`, `card-number`, `card-cvv`, `ssh-private-key`, `passphrase`, `api-key`, `api-secret` (`items.SecretKind`),
-  notes, the TOTP configuration and the passkey.
+  notes, the TOTP configuration, the passkey, the SSH agent rules and the agent record. The last four are compared as
+  a whole and never carry values: the agent record shows that an agent's rights changed, not which.
 - HI-7 (masking): front ends show the values of secret changes only after an explicit reveal (CLI `--reveal`, UI
   reveal button with timeout); otherwise they show only that the value changed. Diffs never leave the client.
 - HI-8 (restore from history): restoring an older version is a new revision `rev + 1` with the older plaintext

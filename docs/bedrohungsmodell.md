@@ -72,6 +72,7 @@ eigene Konten anlegen und mit bösartigen oder entfernten Mitgliedern zusammenar
 | Von einem selbst angelegten Konto aus einen Tresor mit untergeschobenen Zugangsdaten teilen | Unbenutzt, bis der Nutzer den Besitzer annimmt (CLI, Desktop, Android) | `TestRule_SH11_ForeignVault`, `TestForeignVaultNowhere` |
 | Ein altes Format, schwächere Parameter, CBC | Abgelehnt, Mindestversion je Konto (G5) | `TestAttack_BW11_CBCKey`, `TestAttack_BW12_Downgrade`, `TestRule_G5_MinVersion` |
 | Einen älteren Stand zeigen, einen Eintrag weglassen, eine alte Revision als neu verkaufen | Erkannt (`sync.ErrRollback`, `sync.ErrMissing`), sobald das Gerät den neueren Stand kannte (G6) | `TestRule_R14_RollbackAndDeletion`, `TestAttack_DL01_Replay`, M8 |
+| Eine Änderung bestätigen, aber nicht speichern (ein Entzug, ein entferntes Gerät, ein Eintrag) | Erkannt (`sync.ErrNotStored`): Das Gerät meldet eine Änderung erst als erledigt, wenn der Server sie ausliefert; sonst steht dort, dass NICHT gespeichert wurde. Schlüsselumschläge für andere Mitglieder kann nur der Empfänger prüfen | `TestRule_SY9_AcknowledgedWrites`, spec/04 SY-9 |
 | Zwei Geräten verschiedene Konto-Logs zeigen (Fork) | Beide stoppen; ein Wechsel nur nach Prüfung einer gültigen Auflösung | M3b, M13; `TestRule_FR_AccountFork`, `TestRule_FR_LogFork` |
 | Verschiedenen Nutzern verschiedene Identitätsschlüssel eines Kontos zeigen | Mit Zeugen erkannt; der Besitzer sieht fremde Einträge an seinen Positionen im Transparenz-Log | M14; `TestRule_TL_SplitView`, `TestRule_TL_TreeRollback` |
 | Bei der Kopplung eines Geräts mitlesen oder ein eigenes Gerät einschleusen | Geht nicht ohne den getippten Code (130 Bit) | M1; `TestRule_C2_Pairing` |
@@ -128,8 +129,10 @@ nichts Neues (RV-7).
 - **Grenze:** Ein Kopf nennt die Log-Position, zu der er geschrieben wurde. Bis der neue Kopf steht, kann der Entfernte
   zusammen mit einem bösartigen Server noch Änderungen für die Zeit vor dem Entzug einschieben. Hält der Server den
   neuen Kopf einem Mitglied vor, gilt das für dieses Mitglied weiter; der Vergleich zwischen den eigenen Geräten deckt
-  die Abweichung auf. Dasselbe gilt für Konten, die ein Admin mit `vault release` freigibt. Ganz schließt das erst ein
-  neues Format der Log-Einträge (OI-308).
+  die Abweichung auf. Dasselbe gilt für Konten, die ein Admin mit `vault release` freigibt.
+  **Geplant, noch nicht umgesetzt** (OI-308, HD-11): Entzug, Rotation und Freigabe nennen den letzten Kopf. Wer den Entzug
+  kennt, nimmt dann keinen später eingeschobenen Kopf mehr an. Wem der Server den Entzug vorenthält, der bleibt auch
+  danach ungeschützt.
 - **Grenze:** Solange kein Admin eines Tresors online war, um eine abgebrochene Rotation nachzuholen, schreiben
   Mitglieder ohne Admin-Recht mit dem alten Schlüssel weiter. Ihr Client zeigt das bei jedem Lauf.
 - Belege: M4 R1–R3, M5; `TestRule_C1_RemovedAuthority`, `TestRule_G7_RemovedMember`, `TestRemovalSweep`,
@@ -277,8 +280,9 @@ Code gelöst:
   fehlen; die PRF-Verfügbarkeit ist nicht auf allen Plattformen bestätigt (OI-7).
 - **TPM nur in der CLI:** Mit `--key-store tpm2` versiegelt das TPM den Geräteschlüssel unter einer PIN; Vorgabe ist
   weiter die Datei, und die Desktop-App hat den Speicher noch nicht (OI-72). Unter Linux ist die Lockout-Autorisierung
-  des TPM meist leer: Wer den Rechner stiehlt, kann dann unbegrenzt PINs probieren, und nur eine lange PIN schützt
-  (OI-321, [docs/cli.md](cli.md)).
+  des TPM meist leer: Wer den Rechner stiehlt, kann dann unbegrenzt PINs probieren, und nur eine lange PIN schützt.
+  Eine neue PIN braucht dort deshalb mindestens 10 Zeichen; ein Datum oder Muster bleibt auch damit schwach, und
+  kürzere PINs älterer Geräte öffnen weiter ([docs/cli.md](cli.md)).
 - **Offene Punkte mit Sicherheitsbezug** (Auswahl aus [spec/open-issues.md](../spec/open-issues.md)): OI-39
   (Dienstverweigerung über Kopplungs-Slots), OI-186 (Verknüpfbarkeit über den Icon-Dienst), OI-210 (Plattformgeheimnis
   von `symbolon-eso` liegt neben dem Maschinenschlüssel), OI-222 (SSH-Zertifikate des Brokers nicht widerrufbar),

@@ -3,8 +3,6 @@ package logs
 import (
 	"errors"
 	"slices"
-
-	"github.com/WayneNani/symbolon/core/cbor"
 )
 
 // Fork resolution of org and vault logs (03 FR-6…FR-9, VL-10, OL-8, 05 §5.1). A client keeps a bounded copy of
@@ -315,13 +313,13 @@ func resolveOn(b branchView, fk *LogFork) (Resolution, error) {
 }
 
 // resolutionOf returns the seq of the first resolve-fork at or after ab.Seq (≤ the log's length) whose abandoned
-// position is exactly ab. The body of every other entry type has other keys and does not decode into a
-// ResolveForkBody (strict CBOR), so it never matches ab, whose hash is not zero.
+// position is exactly ab.
 func (c *chain) resolutionOf(ab LogRef) (uint64, bool) {
 	for _, e := range c.entries[ab.Seq:] {
-		var body ResolveForkBody
-		_ = cbor.Unmarshal(e.Body, &body) // validated by replay (VL-10, OL-8)
-		if body.Abandoned == ab {
+		if e.Type != TypeResolveFork {
+			continue
+		}
+		if CheckedBody[ResolveForkBody](e.Body).Abandoned == ab {
 			return e.Seq, true
 		}
 	}
@@ -380,6 +378,8 @@ type CarryOver struct {
 	// Policy is a set-policy body when B's head policy is less strict than A's in a key A tightened: B's policy
 	// with those keys taken from A's (org logs; nil: none).
 	Policy *SetPolicyBody
+	// Settings are the settings of Policy with their values at B's head as Old, to show before signing (QU-4).
+	Settings []PolicySetting
 }
 
 // Empty reports whether nothing needs to be carried over.
@@ -484,27 +484,24 @@ func (v *VaultLog) thresholdAt(uint64) uint64 { return 1 }
 
 // effect applies a vault-log entry of the copy to A's head state: grant (role and until; it ends a setup of its
 // principal, BG-2), set-role (keeps the until, TG-2), revoke and end-breakglass.
+// The bodies count as checked: a copy is written only from a validated log, into the authenticated state (07 CS-16).
 func (v *VaultLog) effect(e *Entry, fk *LogFork) {
 	switch e.Type {
 	case TypeGrant:
-		var b GrantBody
-		_ = cbor.Unmarshal(e.Body, &b) // validated when the client added it
+		b := CheckedBody[GrantBody](e.Body)
 		id, _ := b.Principal.ID()
 		fk.rights[id] = right{rank: slices.Index(vaultRoles, b.Role), until: b.Until}
 		v.endOnA(fk, id)
 	case TypeSetRole:
-		var b VaultSetRoleBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[VaultSetRoleBody](e.Body)
 		r := fk.rightOf(v, b.Principal)
 		r.rank = slices.Index(vaultRoles, b.Role)
 		fk.rights[b.Principal] = r
 	case TypeRevoke:
-		var b RevokeBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[RevokeBody](e.Body)
 		fk.rights[b.Principal] = right{}
 	case TypeEndBreakGlass:
-		var b EndBreakGlassBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[EndBreakGlassBody](e.Body)
 		v.endOnA(fk, b.Responder)
 	}
 }
@@ -559,16 +556,13 @@ func (o *OrgLog) adminRank() int { return 2 }
 func (o *OrgLog) effect(e *Entry, fk *LogFork) {
 	switch e.Type {
 	case TypeAddMember:
-		var b AddMemberBody
-		_ = cbor.Unmarshal(e.Body, &b) // validated when the client added it
+		b := CheckedBody[AddMemberBody](e.Body)
 		fk.rights[b.Member.Account] = right{rank: slices.Index(orgRoles, b.Role)}
 	case TypeRemoveMember:
-		var b RemoveMemberBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[RemoveMemberBody](e.Body)
 		fk.rights[b.Member] = right{}
 	case TypeSetRole:
-		var b OrgSetRoleBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[OrgSetRoleBody](e.Body)
 		fk.rights[b.Member] = right{rank: slices.Index(orgRoles, b.Role)}
 	default:
 		teamEffect(e, fk)

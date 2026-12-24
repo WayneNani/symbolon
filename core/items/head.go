@@ -91,6 +91,13 @@ func (h *SignedHead) verify(auth WriteAuthority) (Identity, error) {
 	return identity, nil
 }
 
+// Verify checks a head as every reader of the vault does before it accepts it (HD-3): the author's write right at the
+// head's position and the signature by the author's identity. A client checks its own head with it before the upload.
+func (h *SignedHead) Verify(auth WriteAuthority) error {
+	_, err := h.verify(auth)
+	return err
+}
+
 // ItemsHash returns the flat hash H(LABEL("vault-items") ‖ CBOR([[item, rev, blob_hash], …])) over the triples
 // sorted by item id. An empty vault hashes CBOR([]).
 func ItemsHash(triples []Triple) Hash {

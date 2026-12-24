@@ -13,10 +13,10 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff` und `mutation-diff-2` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `fuzz-packages`, `fuzz` (Matrix), `cbordiff`, `slhdsa`, `josediff`, `notediff`, `rebuild`, `rebuild-release` | nichts |
+| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `versions`, `rebuild`, `rebuild-release` | nichts |
 | `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**`, von Hand | `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
@@ -33,7 +33,8 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   Start von Hand, der Aufruf aus `nightly.yml` und ein Push ohne brauchbaren Vorgänger lassen alles laufen. Ein
   übersprungener Job zählt für die Required Checks als bestanden.
 - **go:** `go build`/`go vet`, alle Tests ohne Race-Detektor (mit privatem `dbus-daemon` und swtpm für den
-  TPM2-Schlüsselspeicher, `SYMBOLON_TEST_SWTPM=1`; die Server-Tests überspringen ohne Datenbank), `make vuln` und
+  TPM2-Schlüsselspeicher, `SYMBOLON_TEST_SWTPM=1`; die Server-Tests überspringen ohne Datenbank), die Tests von
+  `tools/cbordiff` (`core/cbor` gegen den Fall-Generator des nächtlichen Vergleichs, unter einer Sekunde), `make vuln` und
   `make unicode-version` (`TestUnicodeVersion` von `core/text` im Wurzel-, Desktop- und gobind-Modul: die NFC-Tabellen
   jedes ausgelieferten Binarys haben die Unicode-Version des Formats, spec/01 EN-4a; ein Update von
   `golang.org/x/text` oder von Go, das sie ändert, scheitert hier). Fuzzing läuft nur nachts.
@@ -57,11 +58,13 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   Test-Generation (spec/28 CM-17: ML-DSA-87, ML-KEM-1024 + P-384, andere Labels und Längen). Danach
   `scripts/testgen-guard.sh`: `build-release.sh` lehnt Build-Tags ab, ein Release-Binary enthält die Test-Generation
   nicht (Marker `symbolon/testgen-`), und `symbolon_testgen` kompiliert nicht zusammen mit `production`.
-- **mutation-diff** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete
-  (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis>"`, Schwelle 95 %, Bericht als Artefakt). Ohne geänderte Zeilen in
-  den strengen Paketen ist der Job sofort grün.
+- **mutation-diff, mutation-diff-2** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete
+  (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis> -ops <Operatoren>"`, Schwelle 95 % je Job, Bericht als Artefakt).
+  Jeder der beiden Jobs hat einen Teil der Operatoren, zusammen alle (`TestMutationDiffOperators`). Ohne geänderte Zeilen
+  in den strengen Paketen sind sie sofort grün.
 - **server-db:** die Server-Tests unter `-race` gegen einen Postgres-18-Service (Digest gepinnt), der
-  Ende-zu-Ende-Test muss wirklich laufen, und `make generate-api` ohne Diff.
+  Ende-zu-Ende-Test muss wirklich laufen, `make test-versions` (die heutigen Programme öffnen die Daten früherer
+  Stände, `release.md` „Versionstests“), und `make generate-api` ohne Diff.
 - **server-gates:** gegen denselben Service die Anweisungsabdeckung des Servers (`make cover-server`) sowie
   Bedingungsabdeckung und MC/DC der Server-Pakete (`make mcdc-server`, ≥ 90 % je Paket), danach die
   Ende-zu-Ende-Tests in der Test-Generation (`make test-testgen-server`): echte API und echtes Schema mit den
@@ -71,7 +74,7 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   kennt die Version im `with: version:` der Action nicht; sie wird von Hand angehoben (das Release-Binary muss mit
   einer Go-Version gebaut sein, die mindestens der Sprachversion aus `go.mod` entspricht).
 - **ui, share, extension:** `npm ci --ignore-scripts`, `npm audit signatures`, `npm audit --audit-level=moderate`,
-  Lint, Typecheck, Tests mit Abdeckung; `share` vergleicht den reproduzierbaren Build mit `share/SHA256SUMS`,
+  Lint, Typecheck, Tests mit Abdeckung (Eigenschaftstests mit festem Seed und wenigen Läufen); `share` vergleicht den reproduzierbaren Build mit `share/SHA256SUMS`,
   `extension` packt die ZIPs und prüft die Berechtigungen der Manifeste. Node kommt aus `*/.nvmrc`.
 - **extension-e2e:** `make extension-e2e` (Podman des Runners, ohne Container-Grenzen): Erweiterung, Host und App
   im gepinnten Playwright-Image ohne Netz (docs/extension.md „Ende-zu-Ende-Test“); danach `npm audit signatures`
@@ -119,16 +122,33 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
 ### nightly.yml
 
 - **advisories** (jede Nacht): `make vuln` und `npm audit --audit-level=moderate` aller Lockfiles (`ui`, `share`,
-  `extension`, `extension/e2e`). Das ist der Teil, dessen Ergebnis sich ohne Code-Änderung ändert.
+  `extension`, `extension/e2e`, `tools/stryker`). Das ist der Teil, dessen Ergebnis sich ohne Code-Änderung ändert.
 - **changed:** Der Rest läuft nur, wenn `main` seit dem letzten erfolgreichen Nachtlauf weitergegangen ist; auf
   demselben Code brächte der Mutationstest dasselbe Ergebnis. Sonntags (03:47 UTC) und von Hand läuft immer alles.
 - **full-ci:** ruft `ci.yml` auf (`workflow_call`), also jeden Job einschließlich Android und `extension-e2e`.
-- **mutation:** Mutationstests aller strengen Pakete mit mutonce (`make mutonce`, Gesamtwert ≥ 90 %) als Artefakt.
-- **fuzz-packages, fuzz:** langes Fuzzing jedes Pakets mit Fuzz-Targets (Matrix, 10 min je Target). Der erzeugte
-  Korpus (`$GOCACHE/fuzz`) liegt im GitHub-Cache und wird in der nächsten Nacht wieder geladen, damit die Suche
-  weitergeht statt beim eingecheckten Korpus neu zu beginnen; gespeichert wird nur nach einem grünen Job. Ein
+- **mutation** (Matrix, vier Shards): Mutationstests aller strengen Pakete mit mutonce, `make mutonce-shard SHARD=n
+  SHARDS=4` (`scripts/mutonce-shard.sh`): Paket für Paket, jedes für sich ≥ 90 %, Berichte als Artefakt
+  `mutation-reports-<n>`. Verteilt wird nach der gemessenen Dauer (`MUTONCE_MINUTES` im Makefile), das längste zuerst,
+  immer an den Shard mit der wenigsten Arbeit. `core/sync` braucht länger als alle übrigen zusammen und ist nach
+  Operatoren geteilt (`MUTONCE_SPLIT`), jeder Teil mit derselben Schwelle. Ein neues Paket ist ohne Eintrag dabei.
+  `TestMutonceShards` (`internal/releaseflow`, in jedem Pull Request) prüft, dass die Shards aus `nightly.yml` zusammen
+  jedes strenge Paket genau einmal enthalten, das Skript vor dem Start, dass die Teile alle Operatoren von mutonce haben.
+- **typescript** (Matrix `extension`, `share`, `ui`): zuerst die Eigenschaftstests mit fast-check mit 5000 Läufen und
+  zufälligem Seed; ein Fehler nennt Seed, Pfad und das verkleinerte Gegenbeispiel und lässt sich mit
+  `PROPERTY_SEED=<seed> PROPERTY_RUNS=5000 npx vitest run property` wiederholen. Danach Mutationstests mit Stryker
+  (`scripts/stryker.sh <paket>`, Schwelle je Paket in `tools/stryker/stryker.config.mjs`), Berichte (JSON, HTML) als
+  Artefakt `stryker-<paket>`. Pull Requests lassen die Eigenschaftstests mit festem Seed und 100 Läufen in den Jobs
+  `ui`, `share` und `extension` mitlaufen, Mutationstests laufen dort nicht.
+- **fuzz-jobs, fuzz:** langes Fuzzing aller Fuzz-Targets des Wurzelmoduls (Matrix, 10 min je Target).
+  `scripts/fuzz.sh jobs` findet die Targets selbst und teilt ein Paket, das mehr als 50 min bräuchte, auf mehrere Jobs
+  auf (`core/crypto` auf fünf); das Zeitlimit eines Jobs folgt aus der Zahl seiner Targets und der `fuzztime`.
+  `TestFuzzJobs` prüft, dass jedes Target genau einmal vorkommt. Fehlt ein Target im Paket, ist der Job rot.
+- **fuzz-corpus:** legt den erzeugten Korpus aller Fuzz-Jobs (`$GOCACHE/fuzz`) zu dem der vorigen Nächte und speichert
+  ihn als einen GitHub-Cache (`fuzz-corpus-all-…`), auch wenn ein Target einen Fehler fand. Jeder Fuzz-Job lädt ihn, damit
+  die Suche weitergeht statt beim eingecheckten Korpus neu zu beginnen, gleich in welchem Job ein Target landet. Ein
   manipulierter Korpus könnte nur das Fuzzing verschlechtern, er erreicht keinen Build und keinen Release.
-- **cbordiff:** der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt).
+- **cbordiff:** der Differenztest von `core/cbor` gegen Python cbor2 (hash-gepinnt), mit dem Korpus, den die Fuzz-Jobs
+  von `core/cbor` in derselben Nacht erzeugt haben; fehlt er, ist der Job rot. Die Hälfte ohne cbor2 läuft auch in `go`.
 - **josediff:** der Differenztest der eigenen Prüfung von OIDC-ID-Tokens (`core/crypto` jose.go, `core/oidc`, der
   Verifier des Brokers) gegen `github.com/coreos/go-oidc/v3` und `github.com/go-jose/go-jose/v4` im eigenen Modul
   `tools/josediff` (`make josediff`, nachts mit 10 min Fuzzing): gültige Tokens aller Schlüsselgrößen, ein Katalog
@@ -138,6 +158,20 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
   spec/20 §9) gegen `golang.org/x/mod/sumdb/note` und `github.com/transparency-dev/formats` im eigenen Modul
   `tools/notediff` (`make notediff`, nachts mit 5 min Fuzzing je Target): Parser, Prüfschlüssel und Signaturen in beide
   Richtungen. Er schlägt bei jeder Abweichung fehl, die keine der im Test genannten strengeren Regeln (CP-3) erklärt.
+- **combinations:** alle Kombinationen aus Rolle, Tresorart, Gerätezustand, Verbindung, angenommenem Besitzer,
+  ausstehender Rotation und Vorgang gegen die Antwort der Spec (`testing/harness/combinations_test.go`, etwa eine
+  Minute). Jeder Pull Request prüft in `go`, `race` und `testgen` eine Auswahl davon, in der jedes Paar vorkommt; alle
+  laufen von Hand mit `SYMBOLON_COMBINATIONS=all go test -run '^TestCombinations' ./testing/harness`.
+- **versions:** `make test-matrix` gegen einen Postgres-18-Service: die Programme früherer Stände, hier aus ihrem Tag
+  gebaut, gegen die heutigen in beiden Richtungen, und das erste Öffnen alter Daten an jeder Stelle abgebrochen
+  (`release.md` „Versionstests“). Den kurzen Teil davon prüft `server-db` in jedem Pull Request.
+- **simulation:** die Simulation mehrerer Konten und Geräte (`testing/harness/simulation_test.go`,
+  `scripts/simulation.sh`) mit zufälligem Seed, drei Gruppen nebeneinander, zusammen etwa 20 min. Im Pull Request läuft
+  dieselbe Simulation kurz und mit festem Seed als Teil von `go` und `race`. Bei einem Fehler steht der Seed im Log, und
+  das Gegenbeispiel liegt als Artefakt `simulation-counterexample` bei: nach `testing/harness/testdata/rapid/` legen
+  und mit `go test ./testing/harness -v -run 'TestSimulation$/<Gruppe>' -rapid.steps=60 -rapid.failfile=…` wiederholen
+  (dieselbe Schrittzahl wie im Lauf, sonst entsteht ein anderer Ablauf). Länger oder mit anderem Seed:
+  `scripts/simulation.sh 1h 42`, Schritte je Lauf mit `SIMULATION_STEPS`.
 - **rebuild:** `scripts/rebuild.sh --twice` auf dem Kopf von `main` (nur wenn er sich bewegt hat): Go-Binaries,
   Link-Seiten und Erweiterungs-Pakete zweimal in frischen Containern, die sich in Pfad, Benutzer, umask,
   Dateizeiten, Zeitzone, Locale und Parallelität unterscheiden, byte-genau verglichen; bei einer Abweichung beide

@@ -157,7 +157,8 @@ func (x *App) History(itemID string) (*History, error) {
 // DiffEntry is one change between two versions. A secret change has no values (RevealDiffValue shows one).
 type DiffEntry struct {
 	ID string
-	// Path is "type", "title", "url", "field", "notes", "totp", "passkey", "tag", "attachment" or "trashed".
+	// Path is "type", "title", "url", "field", "notes", "totp", "passkey", "ssh", "agent", "tag",
+	// "attachment" or "trashed".
 	Path string
 	// FieldKind and Label name the field of a "field" change.
 	FieldKind string

@@ -19,10 +19,12 @@ import (
 	"github.com/WayneNani/symbolon/internal/tpm2"
 )
 
-// PIN limits of the TPM2 key store (KS-19): at least MinPIN characters, at most MaxPIN bytes of UTF-8.
+// PIN limits of the TPM2 key store (KS-19): a new PIN has at least Limit.MinPIN characters (MinPIN, or MinPINWeak on a
+// TPM that does not limit the guesses), at most MaxPIN bytes of UTF-8.
 const (
-	MinPIN = 6
-	MaxPIN = 128
+	MinPIN     = 6
+	MinPINWeak = 10
+	MaxPIN     = 128
 )
 
 const (
@@ -40,9 +42,23 @@ const (
 	ErrNoDA keystore.Error = "keystore: the TPM's dictionary-attack protection is off"
 	// ErrOwnerPassword: the TPM's owner hierarchy has a password, which the key store does not ask for (KS-18).
 	ErrOwnerPassword keystore.Error = "keystore: the TPM's owner hierarchy has a password" //nolint:gosec // G101: an error message, no credential
-	// ErrPIN: a new PIN breaks the rules of KS-19.
-	ErrPIN keystore.Error = "keystore: the PIN needs at least 6 characters and at most 128 bytes"
+	// ErrPIN: a PIN breaks the rules of KS-19 (see PINError).
+	ErrPIN keystore.Error = "keystore: the PIN breaks the length rules"
 )
+
+// PINError is ErrPIN with the minimum length that applied.
+type PINError struct{ Min int }
+
+func (e *PINError) Error() string {
+	why := ""
+	if e.Min > MinPIN {
+		why = " on a TPM that does not limit guesses"
+	}
+	return fmt.Sprintf("keystore: the PIN needs at least %d characters%s and at most %d bytes", e.Min, why, MaxPIN)
+}
+
+// Is matches ErrPIN.
+func (e *PINError) Is(target error) bool { return target == ErrPIN }
 
 // WrongPINError is ErrWrongPIN with the number of attempts left before the TPM locks out (Left < 0: unknown).
 type WrongPINError struct{ Left int }
@@ -65,8 +81,9 @@ type Store struct {
 	Dir string
 	// Open opens the TPM and returns a function that closes it; nil opens /dev/tpmrm0.
 	Open func() (tpm2.Transport, func() error, error)
-	// PIN asks the user for the PIN. With create true it is a new PIN: the callback asks twice and compares.
-	PIN func(ctx context.Context, create bool) ([]byte, error)
+	// PIN asks the user for the PIN. With create true it is a new PIN of at least minLen characters (Limit.MinPIN): the
+	// callback names the minimum, asks twice and compares.
+	PIN func(ctx context.Context, create bool, minLen int) ([]byte, error)
 	// Weak is told, before the PIN is asked for, that the TPM does not limit PIN guesses (KS-21); nil: nobody is.
 	Weak func(l Limit, create bool)
 }
@@ -83,6 +100,15 @@ const (
 	// LimitLoose: the parameters themselves allow more than MaxGuesses guesses in a year.
 	LimitLoose
 )
+
+// MinPIN returns the minimum length of a new PIN (KS-19): where the TPM does not limit the guesses, only the PIN's
+// length does. PINs chosen before keep opening whatever their length.
+func (l Limit) MinPIN() int {
+	if l == LimitOK {
+		return MinPIN
+	}
+	return MinPINWeak
+}
 
 // MaxGuesses is the number of guesses per year up to which the dictionary-attack parameters count as a limit
 // (KS-21): a tenth of all 6-digit PINs. Common settings allow some thousand to some ten thousand.
@@ -145,10 +171,11 @@ const (
 
 func (t Store) name(id string) string { return "tpm-" + id }
 
-// CheckPIN checks a new PIN against KS-19 (the caller normalises it to NFC).
-func CheckPIN(pin []byte) error {
-	if !utf8.Valid(pin) || utf8.RuneCount(pin) < MinPIN || len(pin) > MaxPIN {
-		return ErrPIN
+// CheckPIN checks a PIN against KS-19 (the caller normalises it to NFC): a new one with the minimum of its TPM
+// (Limit.MinPIN), one that unlocks with MinPIN, the shortest that was ever allowed.
+func CheckPIN(pin []byte, minLen int) error {
+	if !utf8.Valid(pin) || utf8.RuneCount(pin) < minLen || len(pin) > MaxPIN {
+		return &PINError{Min: minLen}
 	}
 	return nil
 }
@@ -168,9 +195,9 @@ func (t Store) open() (tpm2.Transport, func() error, error) {
 	return d, d.Close, nil
 }
 
-// Create asks for a new PIN, seals a new platform secret under it, checks that it unseals, and stores the sealed
-// object. It refuses a TPM in lockout and one without dictionary-attack protection, and warns of one that does not
-// limit the guesses of a thief (KS-21).
+// Create asks for a new PIN (at least as long as this TPM requires, KS-19), seals a new platform secret under it, checks
+// that it unseals, and stores the sealed object. It refuses a TPM in lockout and one without dictionary-attack
+// protection, and warns of one that does not limit the guesses of a thief (KS-21).
 func (t Store) Create(ctx context.Context, id string) (crypto.Secret, error) {
 	if err := keystore.CheckID(id); err != nil {
 		return nil, err
@@ -188,12 +215,13 @@ func (t Store) Create(ctx context.Context, id string) (crypto.Secret, error) {
 		return nil, err
 	}
 	t.warn(p, true)
-	pin, err := t.PIN(ctx, true)
+	minLen := limitOf(p).MinPIN()
+	pin, err := t.PIN(ctx, true, minLen)
 	defer clear(pin)
 	if err != nil {
 		return nil, err
 	}
-	if err := CheckPIN(pin); err != nil {
+	if err := CheckPIN(pin, minLen); err != nil {
 		return nil, err
 	}
 	sec := keystore.NewSecret()
@@ -312,8 +340,8 @@ func decodeTPMFile(b []byte) (*tpmFile, error) {
 
 // Load opens the TPM, asks for the PIN and unseals the platform secret of id (KS-23). A wrong PIN is a
 // *WrongPINError with the attempts left; a TPM in lockout is ErrLockout before the PIN is asked for. A file of version 1
-// is replaced by one of version 2 once the PIN opened it; if that fails, the old one stays and the next Load tries
-// again.
+// is replaced by one of version 2 once the PIN opened it, whatever a new PIN would need; if that fails, the old one
+// stays and the next Load tries again.
 func (t Store) Load(ctx context.Context, id string) (crypto.Secret, error) {
 	f, err := t.load(id)
 	if err != nil {
@@ -332,12 +360,12 @@ func (t Store) Load(ctx context.Context, id string) (crypto.Secret, error) {
 		return nil, ErrLockout
 	}
 	t.warn(p, false)
-	pin, err := t.PIN(ctx, false)
+	pin, err := t.PIN(ctx, false, MinPIN)
 	defer clear(pin)
 	if err != nil {
 		return nil, err
 	}
-	if err := CheckPIN(pin); err != nil {
+	if err := CheckPIN(pin, MinPIN); err != nil {
 		return nil, err // cannot be the PIN: no attempt is spent on it
 	}
 	sec, err := unseal(tr, f, id, pin)

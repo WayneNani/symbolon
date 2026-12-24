@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -83,7 +85,7 @@ func writeRawAt(t *testing.T, c *cli, vault string, id logs.ID, p *items.Plain) 
 	x.e.unlock() // other commands run beside this one
 	v, err := x.resolveVault(vault)
 	noErr(t, err)
-	noErr(t, x.writeItem(ctx, v, id, p))
+	noErr(t, x.writeItemWith(ctx, v, id, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) { return p, nil }))
 	noErr(t, x.save())
 }
 
@@ -208,6 +210,44 @@ func TestMachineDetails(t *testing.T) {
 	m.must("", "machine", "accept", "--name", "prod", "--vault", vault[:8])
 	if out := m.must("", "machine", "status"); !strings.Contains(out, "Vault prod") {
 		t.Errorf("status after accept: %q", out)
+	}
+}
+
+// TestMachineAfterRotation (05 RV-7, 07 MS-7): removing an authority rotates every vault of the account. The machine reads
+// the new values and the old ones; a machine the server no longer lets in, or no longer gives the vault, is told so.
+func TestMachineAfterRotation(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a, m := w.cli(), w.cli()
+	a.initAccount("alice")
+	a.must("", "vault", "create", "prod")
+	a.must("one\n", "item", "add", "--vault", "prod", "--type", "api-key", "--title", "OLD", "--key")
+	st := a.must("", "status")
+	acct := strings.Trim(strings.Fields(statusField(st, "Account"))[1], "()")
+	w.onSleep = func() bool {
+		a.must(lastCode(m.out.String(), "Machine fingerprint")+"\n", "machine", "approve", "--vault", "prod")
+		return false
+	}
+	m.must("", "machine", "init", "--server", origin, "--account", acct, "--trust", statusField(st, "Account fingerprint"))
+	m.must("", "machine", "accept", "--name", "prod")
+	for _, tag := range []string{"two", "three"} {
+		a.must("y\n", "devices", "rm", recoveryID(a))
+		a.must(tag+"\n", "item", "add", "--vault", "prod", "--type", "api-key", "--title", tag, "--key")
+		if out := m.must("", "read", "symbolon://prod/"+tag); out != tag+"\n" {
+			t.Fatalf("new value: %q", out)
+		}
+		if out := m.must("", "read", "symbolon://prod/OLD"); out != "one\n" {
+			t.Fatalf("old value: %q", out)
+		}
+	}
+	for want, err := range map[string]error{
+		"refuses the sign-in":         client.ErrUnauthenticated,
+		"refuses this machine the va": sync.ErrForbidden,
+		"was revoked":                 machine.ErrRevoked,
+	} {
+		if got := describe(refused(err)); !strings.Contains(got, "no access") || !strings.Contains(got, want) {
+			t.Errorf("%v: %s", err, got)
+		}
 	}
 }
 

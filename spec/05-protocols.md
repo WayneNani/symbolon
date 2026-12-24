@@ -554,22 +554,26 @@ stopped; the device's user resolves it as in steps 2–4 if the account is an ad
 ## 6. Removing an authority and compromise rotation
 
 1. **Pre-rotation sync:** validate the account log and every org log, vault log and head chain in which the account
-   holds rights; record these positions `P` (needed for AN-2).
+   holds rights; record these positions `P` (needed for AN-2). A client that stays open syncs again right before the
+   rotation: what another own device wrote since its last sync would otherwise count as written after `P`.
 2. Append one or more `remove-authority` entries (AL-4).
-3. Generate `AK_{e+1}`, the identity seed of epoch `e+1` and the next personal TK and store the `ak-prev` wrap and the
-   identity wrap. Append `rotate` (AL-6), signed by the acting device authority and the new identity, then store the
-   `ak` envelopes (naming the rotate entry) for all remaining authorities except the acting device.
-4. Append the personal vault `rotate` (empty envelopes, VL-2) signed by the new identity, and store the keyring wrap of
-   the new personal TK. Then revoke every removed authority at the server (`RevokeAuthority`: it ends the
-   authority's sessions and removes its passkey credentials), before step 5 (RV-5).
+3. Generate `AK_{e+1}`, the identity seed of epoch `e+1` and the next personal TK and store the `ak-prev` wrap, the
+   identity wrap and the keyring wrap of the new personal TK: before the entries, because the other devices need them as
+   soon as the rotate is in the log. Wraps of a rotation that never arrives stay unused (RB-3). Append `rotate` (AL-6),
+   signed by the acting device authority and the new identity, then store the `ak` envelopes (naming the rotate entry)
+   for all remaining authorities except the acting device.
+4. Append the personal vault `rotate` (empty envelopes, VL-2) signed by the new identity. Then revoke every removed
+   authority at the server (`RevokeAuthority`: it ends the authority's sessions and removes its passkey credentials),
+   before step 5 (RV-5).
 5. **Re-anchor (AN-2):** first, in every org log where the account is owner or admin, append `anchor` (the entries
    of org-owned vaults reference org-log positions, VL-7, which wait for that anchor, AN-1); then, in every vault
    where it is admin, append a vault `rotate` (new epoch and envelopes; a rotation by the new identity is also the
    anchor); in every vault where it has write but not admin, and in the personal vault (whose log step 4 anchored),
    write an empty head (HD-8). Before each, compare with `P`; on a difference signed by the old identity, stop for
    that log and show it (`logs.ErrStaleIdentity`). In the personal vault the device then writes no empty head,
-   shows it and goes on with the other logs; those heads wait until a write of a device that adopted the rotation
-   anchors them (AN-1). `P` is the device's persisted high-water mark per vault log and head chain (for a head chain
+   shows it and goes on with the other logs; those heads wait until the device that signed them, or one that accepted
+   them before it learned of the rotation, has adopted the rotation and anchors them on its next sync (AN-1, RV-2a, 07
+   CS-13b). `P` is the device's persisted high-water mark per vault log and head chain (for a head chain
    the head mark of the device's own switch when that is later, §5): a sync never moves it past objects that wait
    for an anchor (AN-1), so it is the position validated before the rotation also when a re-anchoring is resumed
    after a restart (OI-37; the CLI checks vault-log entries with `logs.StaleSince` and heads by the epoch of their
@@ -735,18 +739,26 @@ held the member's TKs. Grants and rotations always use the member's current iden
 - SH-9 (follow-ups, OI-45): the server-side effects that must follow an appended org- or vault-log entry but are
   not part of it (the TK envelopes a `grant` or `rotate` references, the mirror changes of the accounts an entry adds,
   removes or promotes) are follow-ups. The client persists them in its state (07 §2 `outbox`) before it uploads the
-  entries, performs them in order after the upload and removes each one done. An envelope is kept as sealed: the
+  entries, performs them in order after the upload and removes each one done, also when the log then waits for the
+  anchor of another account (03 AN-1): the entries are stored (04 SY-9), and a removed member would otherwise keep its
+  server-side role until that anchor. An envelope is kept as sealed: the
   entry references its hash, and HPKE is randomised, so a re-sealed envelope would not match. `Resume` completes
   the follow-ups an interrupted operation left: for each, the log it follows is synced and validated, and the
   validated copy alone decides: the entry is in the copy → perform it; another entry holds its position → the entry
   never landed (a lost race or a failed upload), drop it; the copy ends before the position → keep it. A mirror change
   whose role is not the one its account holds at the end of the copy is dropped as well: a later entry changed the
-  role and brought its own mirror change, which the old one would undo. A log that
-  fails to sync or a follow-up the server refuses keeps its follow-ups (in order) while the others complete.
+  role and brought its own mirror change, which the old one would undo. So is an envelope whose recipient a later entry
+  removed: the server refuses it, a new grant brings its own, and it must not hold back the envelopes of the others. A log that
+  fails to sync or a follow-up the server refuses keeps its follow-ups (in order) while the others complete. A vault log
+  that waits for the anchor of another account (03 AN-1) and otherwise passes the checks of a re-anchoring (AN-2) gives
+  away the envelopes of the own entries it holds, but only to a recipient that is a principal both in the usable state
+  before the waiting entry and after the last entry: that recipient may need the envelope before it can write the
+  anchor. Its other follow-ups wait with it.
   Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
   idempotent). A grant whose envelope upload failed therefore no longer needs a revoke and a new grant, and a
   rotation whose envelopes failed no longer needs a second rotation. The vault-mirror membership of a new grantee
-  is set before its entry (it lets the grantee read the vault and its envelope); it is not a follow-up. The CLI
+  is set before its entry (it lets the grantee read the vault and its envelope); it is not a follow-up. RV-9
+  (specified, not implemented) adds a follow-up that is not dropped when its entry never landed. The CLI
   resumes on every run. Implemented in `core/sync` (`Engine.Resume`, `Followup`).
 - SH-10 (org roles, OI-43): an owner or admin makes a member admin or owner, or demotes it, with `set-role`, and
   removes an owner or admin with `remove-member`, both in the quorum format at threshold 1 (OL-6, `Engine.SetOrgRole`,
@@ -781,7 +793,11 @@ held the member's TKs. Grants and rotations always use the member's current iden
   - Only actions of the user raise a pin to `tofu`. The automatic release of a break-glass request (15 BG-5) does not
     make the responder a contact.
   - The rule changes no format. A client from before it uses every vault that grants the account a role; the rule
-    protects only the devices that apply it. Machines read only the vaults of their owner (§10) and are not affected.
+    protects only the devices that apply it.
+  - **No way around it.** `core/sync` applies the rule in every engine; a caller cannot switch it off. Only a merged
+    handover brings new vaults in without a question, since its giver uses them. A machine asks nobody: its engine
+    runs on the account log of its trust anchor, so the vaults of its owner count as own ones, and any other vault is
+    refused (`machine.ErrTrust`, 07 MS-1).
 
 ## 9. Removal from a vault and epochs
 
@@ -808,17 +824,24 @@ Phase-2 details:
   vault `rotate` (the same operation without revokes; it anchors the log and moves the TK away from the removed
   authority), then an empty head (HD-8); in vaults where it only writes, the empty head. The org logs come first
   because org-owned vaults validate only against an org log that does not wait for the anchor (03 AN-1, VL-7).
-- RV-2a (resumed re-anchoring): a re-anchoring that a failure interrupted is completed by later runs, in the order
-  of RV-2: org logs that hold an entry signed by a superseded identity of the own account with no entry by the
-  current identity after it get their `anchor` (`AnchorOrg` repeats the AN-2 check) before any secrets or shared
-  vault is synced, then secrets and shared vaults whose log waits for an anchor are re-anchored when they are synced
-  (CLI `refresh`; a shared vault that cannot be synced before its own anchor is no exception, OI-297). A vault whose
-  log already holds a `rotate` signed by the current identity is not rotated again: its empty head completes the
-  re-anchoring. A vault whose replay stops at an entry whose org log waits for an anchor (03 AN-1) is reported as
-  waiting (`logs.ErrAnchorPending`), never as a rollback, and nothing is written on it (OI-216). Logs that wait for another account's anchor are left alone.
-  This needs the org pinned; a device that joined with a recovery code or the emergency secret pins it from the
-  account's record before the rotation (§4 step 9, OI-83). An org log the server no longer serves to the account
-  (RV-3) is skipped, also by the re-anchoring right after a rotation.
+- RV-2a (resumed re-anchoring): a re-anchoring that a failure interrupted is completed by later runs, in the order of
+  RV-2: org logs that hold an entry signed by a superseded identity of the own account with no entry by the current
+  identity after it get their `anchor` (`AnchorOrg` repeats the AN-2 check) before any secrets or shared vault is
+  synced, then secrets and shared vaults whose log waits for an anchor are re-anchored when they are synced (`refresh` of
+  the CLI and the apps, `devicelayer.RefreshShared`; a shared vault that cannot be synced before its own anchor is no exception, OI-297). A vault whose log
+  already holds a `rotate` signed by the current identity is not rotated again: its empty head completes the
+  re-anchoring. The personal vault gets the empty head it still lacks after every sync that finds its last own head
+  signed by a superseded identity (`devicelayer.ResumePersonalAnchor`): the rotating device itself syncs without an
+  error, but its other devices cannot sync that vault before (AN-1). In the same way a secrets or shared vault is
+  re-anchored after a sync that finds the last own head, or for an admin the last own log entry, signed by a superseded
+  identity (`devicelayer.AnchorOwed`; an admin without an own log entry: whose latest grant names a superseded
+  identity): the rotation cannot reach a vault whose log the server did not serve, and the other members would wait. A
+  vault whose sync had just failed is tried in the re-anchoring too, but its failure does not stop the others; the
+  removal plan of the apps lists it, and until its key is new they show it as a vault whose key is not yet renewed. A vault whose replay stops at an entry whose org log waits for an anchor (03 AN-1) is reported as
+  waiting (`logs.ErrAnchorPending`), never as a rollback, and nothing is written on it (OI-216). Logs that wait for
+  another account's anchor are left alone. This needs the org pinned; a device that joined with a recovery code or the
+  emergency secret pins it from the account's record before the rotation (§4 step 9, OI-83). An org log the server no
+  longer serves to the account (RV-3) is skipped, also by the re-anchoring right after a rotation.
 - RV-2b (release, 03 AN-4, OI-272): a rotating account that is neither owner nor admin of an org (it set its own
   role to member or removed itself before, or it manages a group) appends nothing there; the org log waits for an
   anchor it may not append. An owner or admin releases it: `Engine.Releasable` replays the served log as
@@ -912,6 +935,41 @@ Phase-2 details:
   (`devices rm`). The apps compare on every sync and show the findings in their notification area, with the same
   way to end one. A server from before the call answers `Unimplemented`; the client then stays silent. An orphan of
   an older client (an addition whose entry never landed) is reported and may be revoked like any other.
+- RV-9 (order with bound heads, 03 §5.1, 04 HD-11, HD-12, SY-10, OI-308; **specified, not implemented**): SY-10 lets a
+  writer that keeps writing make an admin's entry lose the race again and again. A client that removes or demotes an
+  account therefore proceeds in this order:
+  1. It persists a follow-up (SH-9) that sets the account's role in the server's access mirror to the role in the
+     validated vault log. Unlike the other mirror follow-ups it is not dropped when the entry never landed: it undoes
+     step 2 then.
+  2. It lowers the account to `read` in the mirror, unless it is the own account, which would lose the right to append
+     its own entry.
+  3. It fetches the end of the head chain, checks it (HD-12), signs and appends; on `ErrConflict` it repeats this step, at
+     most five times. A `rotate` that is signed again keeps its key, `tk_commit` and envelopes. If another writer causes
+     the conflicts, the client then names that account.
+  4. It performs the follow-ups: envelopes, then the follow-up of step 1.
+
+  The follow-up of step 1 ends only when the mirror and the log agree: after setting the role the client reads the log
+  again and repeats if the role changed. If the entry takes the role `admin` from an account, the client aligns every
+  account of the vault, the own last, because the former admin can no longer perform its own follow-ups. A follow-up
+  the server refuses is kept while the validated log shows the own account as admin, and dropped otherwise.
+  Every `SetVaultMember` names the vault-log position its role comes from: the last entry of the validated log the client
+  read (OI-337, owner 2026-12-23; **specified, not implemented**). The server refuses a position beyond its last stored
+  entry and one older than the position of the account's last accepted change, also if that change removed the account; an
+  equal position is accepted, so a repeated follow-up is harmless and step 2 can lower a role before the entry exists. A
+  late call of a former admin can therefore not overwrite a role from a newer log. A refusal is `ErrConflict`: the client
+  reads the log again. Not covered: an admin removes itself and another admin lowers it at the server before its client has
+  aligned the others; an account it had lowered in step 2 then stays at `read` although the log grants `write`. That is less
+  access, not more, and any admin repairs it by setting the role again.
+  - The closing head (step 1 of this section, HD-10) is not written after an entry with `head`. The empty head that
+    anchors after an account rotation (RV-2, HD-8) stays.
+  - A release (RV-2b) names the last head shown; if the chain moved on, the server refuses it and the client shows the
+    list again. Before a removal the client shows the waiting heads of the removed account as well, since the entry
+    makes them usable up to the named head.
+  - A rotation completed later (RV-7) names the end of the chain at that time; the `revoke` before it is already a
+    barrier.
+  - A writer whose head is refused syncs, loads the keys and seals its change again (04 SY-3). If the server refuses for
+    lack of permission while the log still grants `write`, it waits shortly and tries again; if the log took the right
+    away, it writes nothing and keeps the input for the user.
 
 ## 10. Machines
 
@@ -946,6 +1004,7 @@ Machine M                                     Server                          Ad
     ListMachineGrants → vault ids; GetMachineEnvelopes(v) → env with log_seq; check the vault log (owner = trust
     anchor), the grant at log_seq for m with H(env), open env (SC-1…SC-6, VL-6, tk_commit); store the grant
  5  every read: sign in, validate account log, vault log, heads and blobs, decrypt locally; cache (07 §6)
+    an item under a newer vault key: GetMachineEnvelopes(v) once, check each as in step 4 (07 MS-7)
 ```
 
 - MA-1 (fingerprint): the admin's client never registers or grants a machine bundle whose fingerprint the user did
@@ -970,7 +1029,10 @@ Machine M                                     Server                          Ad
   registered for the caller's account. The vault-log grant is what the machine checks; the server-side grant is
   access control only, and it counts only while the machine's account is itself a member of the vault (server-side
   mirror, any role): an account that another admin removes from a vault it had created loses its machines' access at
-  the same moment, in sessions that exist too (`app.machine_vault`, migration 00036). Removal is `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
+  the same moment, in sessions that exist too (`app.machine_vault`, migration 00036). Every `rotate` of the vault gives
+  the machine an envelope with the new key (03 VL-5; `PutMachineEnvelope` with the seq of the `rotate`), whatever the
+  reason: a removed authority (§6 step 5), another machine revoked, a completed interrupted rotation (RV-7). Removal is
+  `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
 - MA-6 (decided, OI-42): a machine reads only its owner's account log, never other accounts' or org logs, so it uses
   only vaults owned by its trust anchor in which no other account is or ever was a principal: a verifier of a vault
   log needs the account log of every principal (VL-3 checks each grantee's genesis kid) and of every signer and
@@ -1252,6 +1314,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, §4) | a reader accepts as history only the revisions the writer chained from its accepted revision (no swap, no reordering); attachment chunks cannot be reordered, truncated or mixed (done, `spec/formal/README.md`) | AP 2.6 |
 | M9 | Emergency access (§14, 12) | the emergency secret and AK stay secret against the server and `k − 1` trustees; no activation without `k` trustees; requests and the veto are authentic; a veto a trustee saw stops its release; the waiting period cannot be shortened by the server; sanity: `k = 1`, a server-held share and a client without waiting period are attacked; documented limit: a withheld veto (done, `spec/formal/README.md`) | AP 3.6 |
 | M13 | Vault- and org-log fork resolution (§5.1, 03 FR-6…FR-10) | only a resolution signed by an admin with rights on both branches is accepted; clients converge on the resolver's branch; a resolution cannot undo a removal of the abandoned branch (carry-over); the TK adopted after the switch stays secret; an account switch drops only own entries of the abandoned branch; sanity: without carry-over, without the tail check and without the A-side signer check the attacks are found (done, `spec/formal/README.md`) | OI-16, OI-65 |
+| M20 | Entries that name a head (03 §5.1, 04 HD-11, HD-12, OI-308; the rules are specified, not implemented) | a verifier that holds a removal or release accepts for earlier log positions only heads its signer had seen, the same as every other verifier, and never a chain that ends before the named head; a barrier of a superseded identity counts only with its signer's anchor; documented limits: a verifier without the entry (G7), a malicious admin (done, `spec/formal/README.md`) | before OI-308 is implemented |
 
 ## 17. Server sessions (OI-9, OI-27, OI-28)
 

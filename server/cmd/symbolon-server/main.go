@@ -50,12 +50,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -379,6 +381,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		return fmt.Errorf("database: %w", err)
 	}
 	defer st.Close()
+	if err := st.CheckSchema(ctx); err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
 	auditPurge := time.NewTicker(accessLogPurgeInterval)
 	defer auditPurge.Stop()
 	go purgeAccessLog(ctx, st.PurgeAccessLog, auditPurge.C, log)
@@ -403,14 +408,7 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 		log.InfoContext(ctx, "IdP issuers", "count", len(cfg.idp))
 	}
 	handler := routes(st, wa, cfg.origin, proxies, page, cfg.quota, cfg.items, cfg.push, cfg.witnesses, cfg.idp, log)
-	srv := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-	}
+	srv := newServer(handler, log)
 	ln, err := net.Listen("tcp", cfg.listen)
 	if err != nil {
 		return err
@@ -427,6 +425,38 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdown)
+}
+
+// newServer returns the HTTP server with its limits.
+func newServer(h http.Handler, logger *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          log.New(quietWriter{logger}, "", 0),
+	}
+}
+
+// quietWriter replaces the HTTP server's error lines, which name the client address, by a fixed message. Of a panic in
+// a handler it keeps where it happened: the source lines of the stack, which hold no data of a request.
+type quietWriter struct{ logger *slog.Logger }
+
+func (q quietWriter) Write(p []byte) (int, error) {
+	if !bytes.HasPrefix(p, []byte("http: panic serving ")) {
+		q.logger.Warn("http server error (details withheld)")
+		return len(p), nil
+	}
+	var at []string
+	for line := range strings.Lines(string(p[max(0, bytes.LastIndex(p, []byte("\ngoroutine "))):])) {
+		if source, ok := strings.CutPrefix(line, "\t"); ok {
+			at = append(at, strings.TrimSpace(source))
+		}
+	}
+	q.logger.Error("panic in an http handler (details withheld)", "at", at)
+	return len(p), nil
 }
 
 // routes is the only place that mounts handlers: the Connect API, the health check and, with a page, the share-link

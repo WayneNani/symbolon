@@ -156,6 +156,9 @@ type alertState struct {
 type settleFailure struct {
 	vault logs.ID
 	err   error
+	// unsynced: the vault could not be read at all. It is shown only while it lacks the re-anchoring after a rotation of
+	// the own account; the sync status lists every such vault.
+	unsynced bool
 }
 
 // alertsAD is the associated data of the alerts file.
@@ -469,19 +472,39 @@ func (s *session) accessAlerts() []SecurityAlert {
 	return out
 }
 
-// settleAlerts are the vaults whose last removal is not complete: the key was not changed yet (05 RV-7), by this device
-// or by the admin who has to, or another step failed, which the next sync tries again.
+// settleAlerts are the vaults whose last removal is not complete: the key was not changed yet (05 RV-7, also after a
+// device was removed from the account, 03 AN-2), by this device or by the admin who has to, or another step failed,
+// which the next sync tries again.
 func (s *session) settleAlerts() []SecurityAlert {
 	var out []SecurityAlert
 	for _, f := range s.alerts.settle {
+		owed, key := s.layer().OwesAnchor(f.vault)
+		if f.unsynced && !owed {
+			continue
+		}
 		a := SecurityAlert{ID: "settle:" + f.vault.String(), Kind: alertRotationOpen, Severity: severityWarning,
-			Vault: s.vaultName(f.vault)}
-		if pending, _ := s.eng.OwesRotation(f.vault); !pending {
+			Vault: s.anchorName(f.vault)}
+		if pending, _ := s.eng.OwesRotation(f.vault); !pending && !key {
 			a.Kind, a.Detail = alertFollowupError, string(codeOf(f.err))
 		}
 		out = append(out, a)
 	}
 	return out
+}
+
+// owes keeps the failed sync of a vault for the notification area (settleAlerts).
+func (s *session) owes(vault logs.ID, err error) {
+	s.alerts.settle = append(s.alerts.settle, settleFailure{vault: vault, err: err, unsynced: true})
+}
+
+// anchorName names a vault of the account, also one whose last sync failed; nil for any other.
+func (s *session) anchorName(vault logs.ID) *string {
+	for _, v := range s.anchorVaults() {
+		if v.ID == vault {
+			return ptr(v.Name)
+		}
+	}
+	return s.vaultName(vault)
 }
 
 // settle completes what earlier operations left open in a synced vault (devicelayer AnchorOwed, SettleVault) and keeps

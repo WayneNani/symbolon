@@ -69,6 +69,31 @@ func TestForeignRegistration(t *testing.T) {
 	}
 }
 
+// TestRemovalNotStored (04 SY-9): the server acknowledges the removal of a device or a member and does not keep it. The
+// command fails and says that nothing was saved; both removals work later.
+func TestRemovalNotStored(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	cs := family(t, w, "alice", "bob")
+	a := cs[0]
+	b := pairWith(w, a, "alice")
+	bid := lastCode(b.must("", "status"), "This device")
+	a.must("", "vault", "create", "--shared", "home")
+	a.must("", "share", "home", "--with", "bob")
+	w.appendDrop = true
+	a.fail("NOT SAVED", "y\n", "devices", "rm", bid)
+	a.fail("NOT SAVED", "", "unshare", "home", "--with", "bob")
+	w.appendDrop = false
+	if len(w.revoked) != 0 {
+		t.Fatalf("revoked %v", w.revoked)
+	}
+	a.must("", "unshare", "home", "--with", "bob")
+	a.must("y\n", "devices", "rm", bid)
+	if len(w.revoked) != 1 {
+		t.Fatalf("revoked %v", w.revoked)
+	}
+}
+
 // TestRegistrationStates: a removal that never reached the server, a registration with another key, an incomplete
 // list, a list that cannot be fetched and a server from before the listing.
 func TestRegistrationStates(t *testing.T) {

@@ -47,7 +47,12 @@ func (s *Session) SettleVault(ctx context.Context, vault logs.ID) error {
 // PrepareWrite completes a pending rotation of a vault the own account administers before new revisions are sealed
 // for it (05 RV-7), and syncs the vault to the new epoch. If the rotation fails, nothing may be written
 // (sync.ErrRotationPending with the cause). For any other vault it does nothing and reads only the engine's copy.
+// A device that knows of another device's rotation from the account log, but whose sync did not get the new account key
+// or the wrap of the new identity, cannot sign for the account: the identity is loaded first, or nothing is written.
 func (s *Session) PrepareWrite(ctx context.Context, vault logs.ID) error {
+	if _, err := s.Eng.CurrentIdentity(ctx, s.D); err != nil {
+		return err
+	}
 	if _, own := s.Eng.OwesRotation(vault); !own {
 		return nil
 	}
@@ -108,9 +113,15 @@ func (s *Session) RevokeFrom(ctx context.Context, vault logs.ID, principals []lo
 
 // closeNow writes the closing head after an operation that is done; a failure is reported, not fatal.
 func (s *Session) closeNow(ctx context.Context, vault logs.ID) {
-	if err := s.CloseVault(ctx, vault); err != nil {
-		s.Notice("the vault's position could not be fixed after the change; the next run tries again: " + s.Describe(err))
+	err := s.CloseVault(ctx, vault)
+	if err == nil {
+		return
 	}
+	why := s.Describe(err)
+	if errors.Is(err, sync.ErrNotStored) {
+		why = err.Error() // the description speaks of the user's change, and that one is stored
+	}
+	s.Notice("the vault's position could not be fixed after the change; the next run tries again: " + why)
 }
 
 // ReleaseVault releases the accounts shown to the admin (sync.Engine.ReleaseVault, 03 AN-4) and writes the closing

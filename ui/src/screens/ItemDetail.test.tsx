@@ -124,12 +124,14 @@ describe('ItemDetail', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     const { backend } = await renderDetail('forgejo');
     const first = (await backend.getTotpCode('forgejo')).code;
+    const get = vi.spyOn(backend, 'getTotpCode');
     const row = (await screen.findByText('noch 20 Sekunden gültig')).closest('div') as HTMLElement;
     expect(row.textContent).toContain(`${first.slice(0, 3)} ${first.slice(3)}`);
     act(() => {
       vi.advanceTimersByTime(1000);
     });
     expect(within(row).getByText('noch 19 Sekunden gültig')).toBeTruthy();
+    expect(get).toHaveBeenCalledTimes(1); // a valid code is not fetched again
     act(() => {
       vi.advanceTimersByTime(19_000);
     });
@@ -402,6 +404,32 @@ describe('ItemDetail', () => {
     unmount();
     await renderDetail('wifi');
     expect(await screen.findByText('Tresor mit 4 Personen')).toBeTruthy();
+  });
+
+  it('offers Auto-Type for logins only', async () => {
+    for (const [itemId, offered] of [['forgejo', true], ['wifi', false]] as const) {
+      const { backend, unmount } = await renderDetail(itemId);
+      unmount();
+      await backend.autoType!.setEnabled(true);
+      const again = renderWithBackend(
+        <ItemDetailView itemId={itemId} vaults={[]} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} />,
+        backend,
+      );
+      await screen.findByRole('heading', { level: 2 });
+      if (offered) {
+        expect(await screen.findByRole('region', { name: 'Auto-Type' })).toBeTruthy();
+      } else {
+        expect(screen.queryByRole('region', { name: 'Auto-Type' })).toBeNull();
+      }
+      again.unmount();
+    }
+  });
+
+  it('names the group an item is shared with', async () => {
+    const data = sampleData(Date.now());
+    data.items.find((item) => item.detail.id === 'card')!.detail.sharing = { kind: 'group', name: 'Ops', members: 3 };
+    await renderDetail('card', { data });
+    expect(await screen.findByText('Gruppe Ops · 3 Personen')).toBeTruthy();
   });
 
   it('shows unsupported item types without interpreting them', async () => {

@@ -445,10 +445,18 @@ Sperren bricht ab. Ein neues Gerät eines Mitglieds lässt sich auch unter der R
 ## Organisation verwalten (OI-111)
 
 Ist das Konto Owner oder Admin einer Organisation, zeigt die Seitenleiste „Organisation verwalten“ (spec/13 §4):
-Quorum und Richtlinie, Vorschläge mit Zustimmen, Zurückziehen und „Im Log abbrechen“ (jeweils erst nach einem
-Bestätigungsdialog mit der entschlüsselten Änderung), Mitglieder mit Pin-Zustand und Geräten aus ihren geprüften
+Quorum und Richtlinie mit allen Einstellungen, Vorschläge mit Zustimmen, Zurückziehen und „Im Log abbrechen“ (jeweils
+erst nach einem Bestätigungsdialog), Mitglieder mit Pin-Zustand und Geräten aus ihren geprüften
 Konto-Logs, Einladungen (Hinweis des Servers) und die Zugriffsmatrix der Org-Tresore, die die App synchronisiert. Die
 Namen der Organisationen und Kontakte kommen aus den Verzeichniseinträgen der CLI im persönlichen Tresor.
+Ein Vorschlag zeigt in der Liste und im Bestätigungsdialog alles, was er ändert (spec/03 QU-4a): bei der Richtlinie
+jede geänderte Einstellung mit altem und neuem Wert (auch Schlüssel, die diese Version nicht kennt) und die
+unveränderten darunter, bei Rollen und Schwellwert den bisherigen Wert, bei Mitgliedern die ganze Konto-ID und beim
+Aufnehmen den Vergleich des Schlüssels mit dem Pin. Eine Änderung, die die App nicht vollständig anzeigen kann, hat
+keinen Knopf „Zustimmen“, und auch das Backend stimmt ihr nicht zu. Die Liste der Einstellungen kommt aus `core/logs`;
+`ui/src/backend/policy-keys.json` wird daraus erzeugt (`go test ./internal/vaultapp -run TestPolicyKeysFile -update`),
+und ein UI-Test verlangt für jede eine Beschriftung.
+
 Zugestimmt wird nur einem Vorschlag, den die letzte Ansicht gezeigt hat, und nur solange das Relay genau diesen
 Vorschlag ausliefert: Tauscht der Server die Änderung unter derselben Id aus, unterschreibt die App nichts
 (`integrity`). Vorschlagen, Aufnehmen, Entfernen und Offboarding bleiben bei der CLI (`symbolon org …`).

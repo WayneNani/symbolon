@@ -226,7 +226,7 @@ func printDiff(w io.Writer, from, to int, cs []items.Change, reveal bool) {
 }
 
 // shown returns a value for display: secret values are masked unless reveal, a value that is never displayed (TOTP,
-// passkey) is "(secret)".
+// passkey, SSH agent rules, agent record) is "(secret)".
 func shown(v string, secret, reveal bool) string {
 	if !secret {
 		return v
@@ -310,7 +310,7 @@ func itemRestore(ctx context.Context, e *env, args []string) error {
 	now := e.clock()
 	v, id := logs.ID(acc.Header.Vault), logs.ID(acc.Header.Item)
 	err = x.writeItemWith(ctx, v, id, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
-		cp, err := currentPlain(cur)
+		cp, err := seenOnly(cur, acc.Triple()) // the restore replaces the whole content
 		if err != nil {
 			return nil, err
 		}

@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
+	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/api"
 	"github.com/WayneNani/symbolon/server/internal/auth"
@@ -192,6 +193,10 @@ func TestMachineSignInRejects(t *testing.T) {
 	expect(t, "corrupt stored bundle", finish(keys, s1, s1, func() {
 		e.exec("update app.machines set bundle = 'x' where id = $1", machine[:])
 	}), connect.CodeInternal)
+	old := must(cbor.Marshal(map[string][]byte{"sig_ed": {1}, "sig_ml": {2}, "kem": {3}}))
+	expect(t, "stored bundle of version 0.1", finish(keys, s1, s1, func() {
+		e.exec("update app.machines set bundle = $2 where id = $1", machine[:], old)
+	}), connect.CodeUnimplemented)
 	expect(t, "machine revoked between begin and finish", finish(keys, s1, s1, func() {
 		must(alice.machine.RevokeMachine(ctx, req(&symbolonv1.RevokeMachineRequest{MachineId: machine[:]})))
 	}), connect.CodeUnauthenticated)

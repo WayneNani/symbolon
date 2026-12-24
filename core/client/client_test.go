@@ -263,8 +263,8 @@ func TestTransport(t *testing.T) {
 	ok(t, err)
 	heads, err := s.GetHeads(ctx, vault, 0)
 	ok(t, err)
-	if len(vl) != 3 || len(heads) != 3 || heads[2][0] != 0xa2 {
-		t.Fatalf("vault log %d, heads %d", len(vl), len(heads))
+	if len(vl) != 3 || len(heads.Records) != 3 || heads.Records[2][0] != 0xa2 {
+		t.Fatalf("vault log %d, heads %d", len(vl), len(heads.Records))
 	}
 	item := logs.NewID()
 	var refs []sync.BlobRef

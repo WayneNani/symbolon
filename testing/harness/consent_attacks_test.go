@@ -15,10 +15,6 @@ import (
 func TestRule_SH11_ForeignVault(t *testing.T) {
 	n := newNet(t)
 	user, mallory := n.create("user"), n.create("mallory")
-	user.ask = true
-	user.reopen()
-	_, err := user.e.LoadKeyring(n.ctx, user.d)
-	noErr(t, err)
 	user.write(logs.NewID(), loginItem("mine"))
 	vault, err := mallory.e.CreateVault(n.ctx, mallory.d, logs.VaultShared, nil)
 	noErr(t, err)

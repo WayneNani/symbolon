@@ -261,7 +261,8 @@ func (c *Session) PutMachineEnvelope(_ context.Context, v, m logs.ID, logSeq uin
 	return c.putShareEnvelope(v, m, true, logSeq, payload)
 }
 
-// GetVaultEnvelopes implements sync.Transport: the caller's account envelopes of a vault it is a member of.
+// GetVaultEnvelopes implements sync.Transport: the envelopes of the caller, an account or a machine, in a vault it is a
+// member of.
 func (c *Session) GetVaultEnvelopes(_ context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
 	defer c.lock()()
 	vd, ok := c.s.vaults[v]
@@ -273,9 +274,13 @@ func (c *Session) GetVaultEnvelopes(_ context.Context, v logs.ID, after uint64) 
 	}
 	var out []sync.Envelope
 	for _, x := range vd.envelopes {
-		if x.recipient == c.account && !x.machine && x.e.Cursor > after && c.visible(x.w) {
+		if x.recipient == c.account && x.e.Cursor > after && c.visible(x.w) {
 			out = append(out, clone(x.e))
-			c.record(v, "vault-envelope", x.e.ID, 0)
+			kind := "vault-envelope"
+			if x.machine {
+				kind = "machine-envelope"
+			}
+			c.record(v, kind, x.e.ID, 0)
 		}
 	}
 	return out, nil

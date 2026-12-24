@@ -3,15 +3,21 @@ package space.symbolon.android.ui
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.symbolon.android.core.AccountChange
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.BackendException
 import space.symbolon.android.core.DiffEntry
+import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.Finding
+import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.ItemDetail
+import space.symbolon.android.core.ShareLinkInfo
+import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.Transparency
 
 class TextsAndEditorTest {
@@ -82,6 +88,7 @@ class TextsAndEditorTest {
     @Test
     fun smallTexts() {
         assertEquals("23.11.2026 10:00", Texts.time("2026-11-23T10:00:00Z", ZoneOffset.UTC))
+        assertEquals("23.11.2026 10:00", Texts.time("2026-11-23T11:00:00+01:00", ZoneOffset.UTC))
         assertEquals("", Texts.time(""))
         assertEquals("gestern", Texts.time("gestern"))
         assertEquals(listOf("Alarm", "Warnung", "Hinweis"), listOf("alarm", "warning", "info").map(Texts::severity))
@@ -101,6 +108,83 @@ class TextsAndEditorTest {
         }
         assertTrue(Texts.finding(Finding("i", "T", "reused", 3)).contains("3 Einträgen"))
         assertTrue(Texts.finding(Finding("i", "T", "old", 400)).contains("400 Tagen"))
+    }
+
+    /** The sync state as on the desktop: skipped vaults and an open rotation are named, a problem has a text. */
+    @Test
+    fun syncLines() {
+        val ok = SyncStatus("ok", "2026-11-23T10:00:00Z", "", "confirmed", 0, false)
+        fun lines(s: SyncStatus) = Texts.syncLines(s, ZoneOffset.UTC)
+        assertEquals(listOf("Synchronisiert: 23.11.2026 10:00"), lines(ok))
+        assertEquals(listOf("Noch nicht synchronisiert"), lines(ok.copy(lastSync = "")))
+        assertEquals(listOf("Synchronisiert: 23.11.2026 10:00", "1 Tresor konnte nicht synchronisiert werden"),
+            lines(ok.copy(failedVaults = 1)))
+        assertEquals(
+            listOf("Server nicht erreichbar", "Lokale Kopie: nur Lesen, bis der Server wieder erreichbar ist",
+                "Unbestätigtes Gerät: nur Lesen", "3 Tresore konnten nicht synchronisiert werden",
+                "Eine offene Rotation braucht ein Gerät, das schreiben darf (symbolon status)."),
+            lines(ok.copy(state = "offline", localCopy = true, device = "unconfirmed", failedVaults = 3,
+                maintenancePending = true)),
+        )
+        assertEquals(listOf("Synchronisieren fehlgeschlagen: Der Server hält Daten zurück."),
+            lines(ok.copy(state = "error", problem = "withheld")))
+        assertEquals(listOf("Synchronisieren fehlgeschlagen: Etwas ist schiefgegangen (Code „new-code“)."),
+            lines(ok.copy(state = "error", problem = "new-code")))
+    }
+
+    @Test
+    fun timesOfLinksAndLogins() {
+        val l = ShareLinkInfo("l", "active", "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z", 2, 1, "")
+        assertEquals("aktiv · 1 von 2 Aufrufen · gültig bis 27.11.2026 10:00", Texts.link(l, ZoneOffset.UTC))
+        assertEquals("aktiv · 1 von 2 Aufrufen · gültig bis 27.11.2026 10:00 · zuletzt 21.11.2026 08:30",
+            Texts.link(l.copy(lastViewAt = "2026-11-21T08:30:00Z"), ZoneOffset.UTC))
+        val o = IdpOrg("o", "Team", "https://idp.example.org", "2026-11-23T22:00:00Z", true)
+        assertEquals("Angemeldet bis 23.11.2026 22:00", Texts.idpLogin(o, ZoneOffset.UTC))
+        assertEquals("Anmeldung abgelaufen (23.11.2026 22:00)", Texts.idpLogin(o.copy(valid = false), ZoneOffset.UTC))
+        assertEquals("Nicht angemeldet", Texts.idpLogin(o.copy(valid = false, validUntil = "")))
+    }
+
+    /** A code this app does not know has a general text that names it; nothing but a code is ever named. */
+    @Test
+    fun unknownCodes() {
+        fun text(message: String?) =
+            AppViewModel.messageOf(BackendException(ErrorCode.of(message), ErrorCode.raw(message)))
+        assertEquals("Symbolon ist gesperrt.", text("go.Universe\$proxyerror: locked"))
+        assertEquals("Etwas ist schiefgegangen (Code „rp-mismatch“).", text("rp-mismatch"))
+        assertEquals("Etwas ist schiefgegangen (Code „rp-mismatch“).", text("go.Universe\$proxyerror: rp-mismatch"))
+        for (m in listOf(null, "", "unknown", "open /data/x: No such file", "Mail von Alice", "a".repeat(41), "x: ")) {
+            assertEquals(m, "Etwas ist schiefgegangen.", text(m))
+        }
+        assertEquals("Etwas ist schiefgegangen.", AppViewModel.messageOf(""))
+        assertEquals("Etwas ist schiefgegangen.", AppViewModel.messageOf(BackendException(ErrorCode.UNKNOWN)))
+        assertEquals(AppViewModel.messageOf(ErrorCode.QUOTA), AppViewModel.messageOf("quota"))
+    }
+
+    /** What the user did not touch is written back as it is stored; a tag with a comma stays one tag. */
+    @Test
+    fun savingKeepsWhatWasNotEdited() {
+        val item = ItemDetail("v:1", " Mail ", "note", listOf(" https://a.example.org"), emptyList(), "  n",
+            listOf("Müller, GmbH", "b", " c "), hasTotp = false, passkeyRpId = "", vaultId = "v")
+        val e = EditorState.edit(item)
+        fun draft(s: EditorState) = (s.draft() as EditorState.Result.Ok).draft
+        val same = draft(e)
+        assertEquals(item.title, same.title)
+        assertEquals(item.urls, same.urls) // a note offers no URLs, but keeps those it has
+        assertEquals(item.notes, same.notes)
+        assertEquals(item.tags, same.tags)
+        assertEquals(item.tags, draft(e.copy(title = "Post")).tags)
+        assertEquals(listOf("Müller, GmbH", "b", "c", "neu"), draft(e.copy(tags = e.tags + ", neu")).tags)
+        assertEquals(listOf("neu", "Müller, GmbH"), draft(e.copy(tags = "neu,Müller,GmbH")).tags)
+        assertEquals(listOf("Müller", "b"), draft(e.copy(tags = "Müller, b")).tags)
+        assertEquals(listOf("GmbH", "Müller"), draft(e.copy(tags = "GmbH, Müller")).tags)
+        assertFalse(e.toString().contains("Müller"))
+
+        // The longest stored tag wins, and each one stands for itself once.
+        val stored = listOf("a, b", "a, b, c", "a")
+        assertEquals(listOf("a, b, c", "a, b", "a", "x"), EditorState.parseTags("a, b, c, a, b, a, x", stored))
+        assertEquals(listOf("a, b", "a", "b"), EditorState.parseTags("a,b,a,b", listOf("a, b")))
+        assertEquals(listOf("x", "y"), EditorState.parseTags(" x ,, y,", emptyList()))
+        assertEquals(emptyList<String>(), EditorState.parseTags("", stored))
     }
 
     @Test
@@ -166,5 +250,12 @@ class TextsAndEditorTest {
         assertEquals(ItemSchema.Totp.NONE, e.copy(type = "file").schema.totp)
         assertTrue(Schemas.multiline("address"))
         assertFalse(Schemas.multiline("text"))
+    }
+
+    @Test
+    fun everyOpaqueDiffPathHasAName() {
+        for (p in Texts.OPAQUE_PATHS) assertNotEquals(p, Texts.diffPath(p))
+        assertEquals("Regeln für den SSH-Agenten", Texts.diffPath("ssh"))
+        assertEquals("Rechte des Agenten", Texts.diffPath("agent"))
     }
 }

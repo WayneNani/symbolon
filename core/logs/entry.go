@@ -260,6 +260,18 @@ func decodeBody(e *Entry, v any) error {
 	return nil
 }
 
+// CheckedBody decodes the body of an entry (or proposal) that a log or CheckProposal accepted before, which includes
+// that it decodes into T (LV-3). A failure is a violated invariant and stops the process, as a zero body would turn
+// into a wrong decision (a principal without a name, an anchor without a release list). A body from outside that
+// nothing validated yet must not come here: use the error of the decoder.
+func CheckedBody[T any](body RawCBOR) T {
+	var b T
+	if err := cbor.Unmarshal(body, &b); err != nil {
+		panic("logs: internal invariant violated: a validated body does not decode")
+	}
+	return b
+}
+
 // mustMarshal encodes values built by this package that always encode.
 func mustMarshal(v any) []byte {
 	b, err := cbor.Marshal(v)

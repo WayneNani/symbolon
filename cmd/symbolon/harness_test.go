@@ -56,12 +56,14 @@ type world struct {
 	// emergencyTamper rewrites the emergency requests the server lists; emergencyCut marks the list of shares incomplete
 	emergencyTamper func(sync.EmergencyRequestList) sync.EmergencyRequestList
 	emergencyCut    bool
-	deleteErr       error                                                // DeleteAccount fails with this error
-	registrations   func(sync.Registrations) (sync.Registrations, error) // rewrites what the server lists as registered
-	revokeErr       error                                                // RevokeAuthority fails with this error (after counting the call)
-	execs           []execCall
-	calls           int // transport calls of account sessions so far
-	failAt          int // > 0: the failAt-th call fails with errInjected
+	// setupErr refuses the shares of an emergency setup
+	setupErr      error
+	deleteErr     error                                                // DeleteAccount fails with this error
+	registrations func(sync.Registrations) (sync.Registrations, error) // rewrites what the server lists as registered
+	revokeErr     error                                                // RevokeAuthority fails with this error (after counting the call)
+	execs         []execCall
+	calls         int // transport calls of account sessions so far
+	failAt        int // > 0: the failAt-th call fails with errInjected
 	// storage operations of the data directories so far, and the one to fail (> 0); see storeSweep
 	saves, saveFailAt, loads, loadFailAt int
 	// machines: requests, registered bundles and TK envelopes (05 §10), as the server keeps them
@@ -77,6 +79,7 @@ type world struct {
 	envFail      bool                                                // TK envelope uploads to member accounts fail
 	appendFail   logs.Kind                                           // appends to logs of this kind fail ("" none)
 	appendPass   int                                                 // so many appends of that kind still succeed
+	appendDrop   bool                                                // log appends are acknowledged and not kept (04 SY-9)
 	listExtra    []sync.Membership                                   // vaults the server lists in addition (a lying server)
 	accessTamper func([]sync.AccessRecord) []sync.AccessRecord       // rewrites the own requests the server lists
 	// rewrites the requests of a vault the server lists to its admins
@@ -87,6 +90,7 @@ type world struct {
 	reads, readFailAt, readAlienAt int
 	hookReads                      bool            // reads of vault items go through w.entries
 	onDelete                       func()          // called when the server deletes an account (account delete)
+	onPutHead                      func()          // called before a head is stored (a concurrent writer)
 	pwned                          *fakePwned      // the range service of the breach check (spec/10 §5)
 	secrets                        *fakeSecrets    // the Secret Service of the session bus (--key-store, OI-38)
 	swtpm                          *swtpm.TPM      // the TPM of --key-store tpm2 (nil: none, tpmstore.ErrNoTPM)
@@ -449,7 +453,11 @@ func (m memMachine) GetAgentDecision(ctx context.Context, id logs.ID) (bool, []b
 	return m.Session.GetAgentDecision(ctx, id)
 }
 
-func (m memMachine) MachineEnvelopes(_ context.Context, vault logs.ID) ([]sync.Envelope, error) {
+func (m memMachine) MachineEnvelopes(ctx context.Context, vault logs.ID) ([]sync.Envelope, error) {
+	return m.GetVaultEnvelopes(ctx, vault, 0)
+}
+
+func (m memMachine) GetVaultEnvelopes(_ context.Context, vault logs.ID, _ uint64) ([]sync.Envelope, error) {
 	if err := m.w.hit(); err != nil {
 		return nil, err
 	}
@@ -1005,6 +1013,9 @@ func (c memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) er
 		}
 		c.w.appendPass--
 	}
+	if c.w.appendDrop {
+		return nil
+	}
 	return c.Session.AppendLog(ctx, id, e)
 }
 
@@ -1015,20 +1026,25 @@ func (c memConn) CreateVault(ctx context.Context, v logs.ID) error {
 	return c.Session.CreateVault(ctx, v)
 }
 
-func (c memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+func (c memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	if err := c.w.hit(); err != nil {
-		return nil, err
+		return sync.HeadPage{}, err
 	}
 	out, err := c.Session.GetHeads(ctx, v, from)
 	if err != nil || c.w.headTamper == nil {
 		return out, err
 	}
-	return c.w.headTamper(v, out), nil
+	out.Records = c.w.headTamper(v, out.Records)
+	return out, nil
 }
 
 func (c memConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {
 	if err := c.w.hit(); err != nil {
 		return err
+	}
+	if f := c.w.onPutHead; f != nil {
+		c.w.onPutHead = nil // once: f writes itself
+		f()
 	}
 	return c.Session.PutHead(ctx, v, h)
 }

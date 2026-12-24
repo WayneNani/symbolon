@@ -47,7 +47,6 @@ type device struct {
 	store *sync.MemStore
 	vault logs.ID
 	rpid  string // sync.Config.RPID for a new state
-	ask   bool   // sync.Config.AskOwners
 }
 
 func (n *net) acct(d *account.Device) logs.ID { return d.Log().Account() }
@@ -79,7 +78,7 @@ func (x *device) reopen() {
 	x.n.t.Helper()
 	e, err := sync.Open(sync.Config{Transport: x.transport(), Store: x.store, StateKey: bytes.Repeat([]byte{0x17}, 32),
 		Account: x.d, Holder: x.d.Authority(), Server: origin, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed,
-		Now: func() uint64 { return x.n.clock }, RPID: x.rpid, AskOwners: x.ask})
+		Now: func() uint64 { return x.n.clock }, RPID: x.rpid})
 	noErr(x.n.t, err)
 	x.e = e
 }
@@ -105,6 +104,13 @@ func (x *device) pair(name string) *device {
 	_, err = y.e.MergeHandover(n.ctx, handover)
 	noErr(n.t, err)
 	return y
+}
+
+// accepts makes the owner of a vault a contact of x, as the user does before the first use of the vault (05 SH-11).
+func (x *device) accepts(owner *device) {
+	x.n.t.Helper()
+	_, err := x.e.AcceptOwner(x.n.ctx, owner.d.Log().Ref())
+	noErr(x.n.t, err)
 }
 
 // write seals a revision of item in the personal vault and writes a head.
@@ -289,6 +295,7 @@ func shareVault(t testing.TB, n *net, a, b *device) *shared {
 	n.back.SetRole(v.id, bl.Account(), memserver.RoleWrite) // the access mirror links a and b (05 §8)
 	noErr(t, a.e.AppendVault(n.ctx, v.id, v.entries[1:]))
 	noErr(t, a.e.AddTK(v.id, 0, v.tk))
+	b.accepts(a)
 	noErr(t, b.e.SyncVaultLog(n.ctx, v.id))
 	noErr(t, b.e.Keys().AddEnvelope(b.e.VaultLog(v.id), b.d.Identity(), bl.Account(), v.grant.Hash(), env))
 	return v

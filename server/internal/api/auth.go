@@ -109,9 +109,9 @@ func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, toConnect(ctx, signInErr(err))
 	}
-	authority, err := crypto.ParseBundle(stored)
+	authority, err := storedBundle(ctx, stored)
 	if err != nil {
-		return nil, toConnect(ctx, err) // stored bundles were validated at registration
+		return nil, err
 	}
 	// The authority's signature certifies the session key (a recovery authority certifies the new device's key).
 	msg := auth.SignInMessage(a.origin, account[:], authorityID[:], c.Tag, m.GetSessionKey())
@@ -128,6 +128,24 @@ func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Requ
 		return nil, toConnect(ctx, signInErr(err))
 	}
 	return connect.NewResponse(&symbolonv1.FinishAuthoritySignInResponse{SessionToken: token, ExpiresAt: ts(expires)}), nil
+}
+
+// errOldFormat: the key was registered with version 0.1, before key bundles named their generation (spec/01 GN-1). Such an
+// account is created anew (spec/28 CM-5); its clients get this message instead of an internal error.
+var errOldFormat = connect.NewError(connect.CodeUnimplemented,
+	errors.New("created with version 0.1, whose format this server does not read: create the account anew"))
+
+// storedBundle parses a bundle from the database. It was validated at registration, so one that does not parse is of
+// version 0.1 (errOldFormat) or damaged (Internal, logged).
+func storedBundle(ctx context.Context, stored []byte) (*crypto.Bundle, error) {
+	b, err := crypto.ParseBundle(stored)
+	if err == nil {
+		return b, nil
+	}
+	if auth.OldBundle(stored) {
+		return nil, errOldFormat
+	}
+	return nil, toConnect(ctx, err)
 }
 
 // signInErr hides whether a challenge, account or authority exists.

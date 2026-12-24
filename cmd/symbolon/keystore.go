@@ -57,13 +57,13 @@ func checkKeyStore(kind string) error {
 
 // tpmStore returns the TPM2 key store of the data directory (07 KS-17…KS-24).
 func (e *env) tpmStore(h *home) tpmstore.Store {
-	return tpmstore.Store{Dir: h.dir, Open: e.tpm, PIN: func(_ context.Context, create bool) ([]byte, error) {
-		return tpmPIN(e, create)
+	return tpmstore.Store{Dir: h.dir, Open: e.tpm, PIN: func(_ context.Context, create bool, minLen int) ([]byte, error) {
+		return tpmPIN(e, create, minLen)
 	}, Weak: func(l tpmstore.Limit, create bool) { warnTPM(e, l, create) }}
 }
 
 // warnTPM tells the user that the TPM does not limit the PIN guesses of a thief (KS-21): in full before a new PIN is
-// chosen, in one line at every unlock.
+// chosen, with the reason and the minimum length that follows from it (KS-19), in one line at every unlock.
 func warnTPM(e *env, l tpmstore.Limit, create bool) {
 	if !create {
 		fmtNotice(e, "reminder: this TPM does not stop a thief from guessing the PIN; only a long PIN protects "+
@@ -81,27 +81,28 @@ func warnTPM(e *env, l tpmstore.Limit, create bool) {
 WARNING: the TPM does not protect a short PIN if this computer is stolen.
   %s
   A 6-digit PIN can then be found within days, and with it the thief opens this device's vaults.
+  The new PIN therefore needs at least %d characters here (otherwise %d). Letters are allowed.
 What helps:
-  - Choose a long PIN: at least 12 random letters and digits, or 5 random words.
+  - Choose a long PIN: best 12 random letters and digits, or 5 random words.
   - %s
   - If the computer is ever stolen, remove this device from another one at once ('symbolon devices rm').
 The device is registered as "software", not as "hardware". Details: docs/cli.md.
 
-`, why, fix)
+`, why, l.MinPIN(), tpmstore.MinPIN, fix)
 }
 
-// tpmPIN asks for the TPM PIN (KS-19): a new one twice, NFC-normalised.
-func tpmPIN(e *env, create bool) ([]byte, error) {
+// tpmPIN asks for the TPM PIN (KS-19): a new one of at least minLen characters twice, NFC-normalised.
+func tpmPIN(e *env, create bool, minLen int) ([]byte, error) {
 	if !create {
 		p, err := e.secret("TPM PIN: ")
 		return []byte(norm.NFC.String(p)), err
 	}
-	p, err := e.secret("New TPM PIN (at least 6 characters, longer is better; letters are allowed): ")
+	p, err := e.secret(fmt.Sprintf("New TPM PIN (at least %d characters, longer is better; letters are allowed): ", minLen))
 	if err != nil {
 		return nil, err
 	}
 	p = norm.NFC.String(p)
-	if err := tpmstore.CheckPIN([]byte(p)); err != nil {
+	if err := tpmstore.CheckPIN([]byte(p), minLen); err != nil {
 		return nil, err
 	}
 	q, err := e.secret("Repeat the TPM PIN: ")

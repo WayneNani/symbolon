@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -64,16 +65,21 @@ func (e *Engine) SyncVaultLog(ctx context.Context, vault ID) error {
 
 func (e *Engine) syncVault(ctx context.Context, w *ClientState, id ID) ([]*items.Revision, error) {
 	v := e.vault(id)
-	if err := e.syncVaultLog(ctx, w, id, v); err != nil {
+	if err := e.currentVault(ctx, w, id, v); err != nil {
 		return nil, err
 	}
-	if _, err := e.vaultPolicy(v.log); err != nil {
-		return nil, err // 13 PO-4…PO-6: the org's policy excludes this client or device
-	}
-	if err := e.grantAllows(id, v.log); err != nil {
-		return nil, err // 15 TG-5: the own temporary grant has expired
-	}
 	return e.syncHeads(ctx, w, id, v)
+}
+
+// currentVault syncs a vault log and checks that this client may use the vault under it.
+func (e *Engine) currentVault(ctx context.Context, w *ClientState, id ID, v *vaultReplica) error {
+	if err := e.syncVaultLog(ctx, w, id, v); err != nil {
+		return err
+	}
+	if _, err := e.vaultPolicy(v.log); err != nil {
+		return err // 13 PO-4…PO-6: the org's policy excludes this client or device
+	}
+	return e.grantAllows(id, v.log) // 15 TG-5: the own temporary grant has expired
 }
 
 // syncVaultLog advances the vault log against its high-water mark (advanceVaultLog). A log that the served log
@@ -106,10 +112,17 @@ func (e *Engine) advanceVaultLog(ctx context.Context, w *ClientState, id ID, v *
 	}
 	cand := v.log
 	if short(v.log.Len(), hwm.HWM) {
-		cand, _ = logs.ReplayVault(id, resolver{e}, v.log.Entries()) // entries were validated before
+		// A replay, not a Clone: it resolves the signers and evaluates their obligations again (AN-1). A signer's log that
+		// cannot be fetched ends it early. That error is reported: the served entries do not follow the shorter copy, which
+		// would read as a broken chain (logs.ErrChain).
+		have := v.log.Entries()
+		cand, err = logs.ReplayVault(id, resolver{e}, have)
+		if err := anchorPendingOnly(cand, have, err); err != nil {
+			return err
+		}
 	}
-	if err := cand.Sync(served); err != nil {
-		return classify(err)
+	if err := e.recheck(ctx, w, func() error { return cand.Sync(served) }); err != nil {
+		return err
 	}
 	if err := contains(cand, hwm.HWM); err != nil {
 		return err
@@ -163,26 +176,24 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 	// The accepted state stays readable when the chain after it is rejected, for example while a head waits for an
 	// anchor (AN-1 holds back only the state after that head): after a restart the device holds no blobs until here.
 	v.blobs = acceptedBlobs(v.state.Triples(), blobs)
-	// Up to a head mark of the device's own fork resolution, the chain was served before the resolution's rotation:
-	// it is accepted against the account log before the resolution (05 §5, AN-2, OI-271). Both parts are accepted on a
-	// copy: a rejected rest (a head after the mark that waits for an anchor, AN-1) leaves the accepted state, its blobs
-	// and its snapshot as they were, as for any rejected chain.
-	n, pre := e.preRotationHeads(w, id, recs, v.log)
-	st := *v.state
-	revs, err := st.AcceptChain(pre, steps[:n], blobs)
+	// The chain is accepted on a copy: a rejected part (a head that waits for an anchor, AN-1) leaves the accepted state,
+	// its blobs and its snapshot as they were.
+	var st items.VaultState
+	var revs []*items.Revision
+	err = e.recheck(ctx, w, func() (err error) { // the heads were fetched after the logs they name (SY-8)
+		st, revs, err = e.acceptServed(w, id, v, recs, steps, blobs)
+		return err
+	})
 	if err != nil {
-		return nil, classify(err)
-	}
-	r, err := st.AcceptChain(e.Reader(), steps[n:], blobs)
-	if err != nil {
-		return nil, classify(err)
+		return nil, err
 	}
 	if err := e.keepHead(w, id, &st); err != nil {
 		return nil, err
 	}
+	settleWritten(w, id, &st)
 	*v.state = st
-	revs = append(revs, r...)
 	v.blobs = acceptedBlobs(v.state.Triples(), blobs)
+	v.accepted = recs
 	return revs, nil
 }
 
@@ -225,11 +236,11 @@ func (e *Engine) servedChain(ctx context.Context, id ID, v *vaultReplica) (
 	if has {
 		start = cur.Seq
 	}
-	raw, err := e.cfg.Transport.GetHeads(ctx, id, start)
+	page, err := e.cfg.Transport.GetHeads(ctx, id, start)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	recs, err := decodeRecords(raw)
+	recs, err := decodeRecords(page.Records)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -387,10 +398,14 @@ func (e *Engine) NextHead(vault ID, identity *crypto.AuthorityKeys, changes []*i
 
 // WriteHead uploads the sealed revisions and the head record of step (SY-3: a lost race for the head position is
 // ErrConflict; sync, rebase and write rev + 1 again) and then syncs the vault, which accepts the own head like any
-// other. An unconfirmed or forked device writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork). An
-// admin's device writes no new revisions while a rotation of the vault is pending (ErrRotationPending, 05 RV-7): it
-// completes the rotation first; an empty head (HD-8) is written. The blobs of a lost race stay at the server
-// unreferenced and block nothing (04 SY-6, 05 RB-9).
+// other, also when a rotation by another own device crossed it (written.go); a chain that does not hold the own head
+// then is ErrNotStored (SY-9). A head that its readers would reject is not uploaded, as an entry the log rules reject
+// (AppendVault): one at a position where the own account holds no write (HD-3: logs.ErrUnauthorised), or one signed with
+// an identity that a rotation by another own device replaced (items.ErrIntegrity). An unconfirmed or forked device
+// writes no head (07 UC-2, 03 FR-4: logs.ErrUnconfirmed, logs.ErrFork), nor does one without the account key of the
+// current epoch (05 §6 step 7: account.ErrAKOutdated). An admin's device writes no new revisions while a rotation of the
+// vault is pending (ErrRotationPending, 05 RV-7): it completes the rotation first; an empty head (HD-8) is written. The
+// blobs of a lost race stay at the server unreferenced and block nothing (04 SY-6, 05 RB-9).
 func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, sealed []*items.Sealed) ([]*items.Revision,
 	error) {
 	if err := e.mayWrite(); err != nil {
@@ -405,6 +420,9 @@ func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, seal
 	if err != nil {
 		return nil, ErrInvalid
 	}
+	if err := sh.Verify(e.auth); err != nil {
+		return nil, err
+	}
 	t := e.cfg.Transport
 	changes := make([]items.Triple, 0, len(sealed))
 	for _, s := range sealed {
@@ -415,19 +433,33 @@ func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, seal
 	}
 	rec := HeadRecord{Head: step.Head, Changes: changes}
 	h := HeadAppend{Seq: sh.Head.Seq, Prev: (*Hash)(sh.Head.Prev), Hash: Hash(sh.HeadHash), Record: rec.Encode()}
+	if err := e.noteWritten(HeadRef{Vault: vault, Seq: h.Seq, Hash: h.Hash}); err != nil {
+		return nil, err
+	}
 	if err := t.PutHead(ctx, vault, h); err != nil {
 		return nil, err
 	}
-	return e.SyncVault(ctx, vault)
+	revs, err := e.SyncVault(ctx, vault)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.vault(vault).headStored(step.Head); err != nil {
+		return nil, err
+	}
+	return revs, nil
 }
 
 // AppendAccount uploads account-log entries that the device already validated and committed, in order, and syncs
-// the account log.
+// the account log, which must hold them then (SY-9).
 func (e *Engine) AppendAccount(ctx context.Context, entries []*logs.Entry) ([]Notice, error) {
 	if err := e.appendAll(ctx, entries); err != nil {
 		return nil, err
 	}
-	return e.SyncAccount(ctx)
+	n, err := e.SyncAccount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return n, e.accountStored(entries)
 }
 
 // AppendVault uploads the entries of one vault log in order (a genesis registers the vault first) and syncs the
@@ -455,14 +487,15 @@ func (e *Engine) AppendVault(ctx context.Context, vault ID, entries []*logs.Entr
 			}
 		}
 	}
-	if err := e.appendAll(ctx, entries); err != nil {
-		return err
-	}
-	return e.SyncVaultLog(ctx, vault)
+	return e.send(ctx, entries, nil, false, func() error {
+		return e.synced(ctx, vault, entries, e.SyncVaultLog(ctx, vault))
+	})
 }
 
 // checkVault validates entries on top of a scratch copy of the served vault log (see AppendVault). A batch that
-// starts with a genesis is validated on an empty copy.
+// starts with a genesis is validated on an empty copy. Entries for a position that the served log holds lost the race
+// for it, and entries whose signer's account another own device rotated meanwhile were signed with the identity before:
+// both are ErrConflict (prepare them again).
 func (e *Engine) checkVault(ctx context.Context, w *ClientState, vault ID, entries []*logs.Entry) error {
 	if len(entries) == 0 {
 		return nil
@@ -474,13 +507,23 @@ func (e *Engine) checkVault(ctx context.Context, w *ClientState, vault ID, entri
 			return err
 		}
 	}
-	scratch, err := logs.ReplayVault(vault, resolver{e}, served)
-	if err := anchorPendingOnly(scratch, served, err); err != nil {
+	epoch := e.cfg.Account.Log().Epoch().Epoch
+	var scratch *logs.VaultLog
+	if err := e.recheck(ctx, w, func() (err error) { // the served entries may name positions beyond the copies (SY-8)
+		scratch, err = logs.ReplayVault(vault, resolver{e}, served)
+		return anchorPendingOnly(scratch, served, err)
+	}); err != nil {
 		return err
+	}
+	if e.cfg.Account.Log().Epoch().Epoch != epoch {
+		return fmt.Errorf("%w: another device of the account rotated it", ErrConflict)
 	}
 	hwm, _ := lookup(w.Logs.Vaults, vault[:], hwmKey)
 	if err := contains(scratch, hwm.HWM); err != nil {
 		return err
+	}
+	if entries[0].Seq < scratch.Len() {
+		return fmt.Errorf("%w: another entry holds position %d of the vault log", ErrConflict, entries[0].Seq)
 	}
 	for _, en := range entries {
 		if err := scratch.Append(en); err != nil {
@@ -504,27 +547,38 @@ func (e *Engine) appendAll(ctx context.Context, entries []*logs.Entry) error {
 // "wrap/ak-prev", "wrap/keyring").
 func WrapRecipient(kind string) []byte { return []byte("wrap/" + kind) }
 
-// Publish stores everything an account operation produced (account.Output): the account-log entries (then the
-// account log is synced), the AK envelopes under the recipient's kid with the position of the entry they name, the
-// wraps under WrapRecipient, and the personal-vault entries (then the personal vault log is synced).
+// Publish stores everything an account operation produced (account.Output): the wraps under WrapRecipient first (05 §6
+// step 3: once a rotate is in the log, the other devices need them; a wrap whose entries never arrive is orphaned and
+// harmless, RB-3), the account-log entries (then the account log is synced), the AK envelopes under the recipient's kid
+// with the position of the entry they name, and the personal-vault entries (then the personal vault log is synced).
+// ErrNotStored means that the account log does not hold the change; a part that the server did not keep although the log
+// holds the change is ErrMissing (SY-9).
 func (e *Engine) Publish(ctx context.Context, out *account.Output) error {
+	if err := e.putWraps(ctx, out.Blobs); err != nil {
+		if len(out.Account) == 0 {
+			return incomplete(err) // the entries were stored before (journal, fork resolution)
+		}
+		return err
+	}
 	if err := e.appendAll(ctx, out.Account); err != nil {
 		return err
 	}
 	if _, err := e.SyncAccount(ctx); err != nil {
 		return err
 	}
-	t := e.cfg.Transport
+	if err := e.accountStored(out.Account); err != nil {
+		return err
+	}
+	return incomplete(e.publishRest(ctx, out))
+}
+
+// publishRest stores what follows the account-log entries of an operation (Publish).
+func (e *Engine) publishRest(ctx context.Context, out *account.Output) error {
 	l := e.cfg.Account.Log()
 	for _, env := range out.Envelopes {
-		seq, _ := l.Find(env.Entry) // the entries were synced above
-		if _, err := t.PutEnvelope(ctx, Envelope{ID: logs.NewID(), Recipient: env.Recipient[:], LogSeq: &seq,
+		seq, _ := l.Find(env.Entry) // the entries were synced before
+		if err := e.putOwn(ctx, Envelope{ID: logs.NewID(), Recipient: env.Recipient[:], LogSeq: &seq,
 			Payload: env.Bytes}); err != nil {
-			return err
-		}
-	}
-	for _, b := range out.Blobs {
-		if _, err := t.PutEnvelope(ctx, Envelope{ID: logs.NewID(), Recipient: WrapRecipient(b.Kind), Payload: b.Bytes}); err != nil {
 			return err
 		}
 	}
@@ -532,6 +586,15 @@ func (e *Engine) Publish(ctx context.Context, out *account.Output) error {
 		return nil
 	}
 	return e.AppendVault(ctx, out.Vault[0].Log.ID, out.Vault)
+}
+
+func (e *Engine) putWraps(ctx context.Context, blobs []account.Blob) error {
+	for _, b := range blobs {
+		if err := e.putWrap(ctx, b); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // LoadKeyring syncs the personal vault log, loads the device's older AKs through the ak-prev chain (AK-4,

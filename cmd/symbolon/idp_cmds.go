@@ -379,16 +379,6 @@ func parseAge(s string) (uint64, error) {
 	return uint64(d / time.Second), nil
 }
 
-// printIdP prints the policy key idp.
-func (x *device) printIdP(p *logs.Policy) {
-	if p.IdP == nil {
-		fmt.Fprintf(x.e.stdout, "  %s = none\n", logs.PolicyIdP)
-		return
-	}
-	fmt.Fprintf(x.e.stdout, "  %s = issuer %s, client %s, max_age %ds, group %q\n", logs.PolicyIdP, p.IdP.Issuer,
-		p.IdP.ClientID, p.IdP.MaxAge, p.IdP.Group)
-}
-
 // oidcConfig returns the IdP login configuration (tests set e.oidc), with the browser opened by the platform's
 // opener.
 func (e *env) oidcConfig() idpflow.Config {

@@ -116,6 +116,16 @@ check: vet test race cover mcdc mcdc-rest vuln unicode-version
 cover-server:
 	nice -n 10 scripts/servercov.sh 85
 
+# Versions (docs/release.md "Versionstests"): test-versions opens the data that older states wrote with the programs of
+# this tree (CI job server-db); test-matrix builds the older programs and runs them against these in both directions,
+# with every crash point (every night). Both need SYMBOLON_TEST_DATABASE_URL.
+.PHONY: test-versions test-matrix
+test-versions:
+	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "test-versions: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi
+	SYMBOLON_TEST_VERSIONS=1 nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 -timeout 5m -run '^TestFrozen$$' ./server/internal/e2e/versions
+test-matrix:
+	nice -n 10 scripts/versions.sh test
+
 # API contract (Apache-2.0, shared by server and clients): lint the protos in api/ and regenerate api/gen
 # (committed). buf runs from its own module (api/tools).
 generate-api:
@@ -132,6 +142,28 @@ MUTONCE_MIN  ?= 90
 mutonce:
 	@scripts/mutonce.sh $(MUTONCE_MIN) $(addprefix ./,$(MUTONCE_DIRS))
 
+# The nightly run in SHARDS parallel jobs (scripts/mutonce-shard.sh): shard SHARD runs its units one after the other,
+# each with the gate MUTONCE_MIN of its own. A unit is a strict package; core/sync, which takes longer than all others
+# together, is split by operator (MUTONCE_SPLIT: together every operator of mutonce, which the script checks before it
+# starts). MUTONCE_MINUTES holds the duration of the slow units, measured on a sample on 2026-12-23, for the balance
+# only. TestMutonceShards: the shards of the nightly run hold every strict package.
+MUTONCE_SPLIT   := core/sync:ROR core/sync:SBR core/sync:LCR,AOR,RET,ERR,SEL
+MUTONCE_MINUTES := core/sync:ROR=48 core/sync:SBR=45 core/importer=29 core/logs=21 core/sync:LCR,AOR,RET,ERR,SEL=11 \
+  core/sshagent=9 core/crypto=9 core/tuf=7 core/account=2
+MUTONCE_SPLIT_DIRS := $(sort $(foreach u,$(MUTONCE_SPLIT),$(firstword $(subst :, ,$(u)))))
+MUTONCE_UNITS := $(filter-out $(MUTONCE_SPLIT_DIRS),$(STRICT_DIRS)) \
+  $(foreach u,$(MUTONCE_SPLIT),$(if $(filter $(firstword $(subst :, ,$(u))),$(STRICT_DIRS)),$(u)))
+
+.PHONY: mutonce-shard mutonce-shard-list mutonce-strict-dirs mutonce-units
+mutonce-shard:
+	@MUTONCE_UNITS="$(MUTONCE_UNITS)" MUTONCE_MINUTES="$(MUTONCE_MINUTES)" scripts/mutonce-shard.sh run $(MUTONCE_MIN) $(SHARD) $(SHARDS)
+mutonce-shard-list:
+	@MUTONCE_UNITS="$(MUTONCE_UNITS)" MUTONCE_MINUTES="$(MUTONCE_MINUTES)" scripts/mutonce-shard.sh list $(SHARD) $(SHARDS)
+mutonce-strict-dirs:
+	@printf '%s\n' $(STRICT_DIRS)
+mutonce-units:
+	@printf '%s\n' $(MUTONCE_UNITS)
+
 # MC/DC and condition coverage (docs/engineering.md, testing standard 5) with mutonce (scripts/mcdc.sh): every
 # decision, also one with a single condition (an if, for or switch condition, a comparison: seen true and false),
 # and in every decision with && or || each condition shown to change the outcome on its own. Gates per package:
@@ -142,7 +174,7 @@ mutonce:
 # database tests would skip). In every package each decision with && or || is covered in full, whatever the gate.
 # A decision mutonce cannot instrument counts as not covered. MCDC_MIN 90 % of the conditions is the former 95 % of
 # gobco, which counted both outcomes of a condition: a condition seen only one way was half a gap there.
-MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/filelock internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/keystore/tpmstore internal/tpm2 internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/atomicfile internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/filelock internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/keystore/tpmstore internal/tpm2 internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
 MCDC_MIN  ?= 90
 # Hardening that runs in a child process or only when a system call fails (seccomp, Landlock, namespaces, prctl):
 # no floor for the conditions, but every decision with && or || in full.

@@ -57,16 +57,22 @@ export function fillable(el: HTMLInputElement, layout: Layout): boolean {
   return top !== null && (top === el || el.contains(top));
 }
 
-/** What the content script found in the top frame. */
-export interface Detection {
+/** Where the forms of the fields to fill send to (BX-22). */
+export interface FormTarget {
+  /** A form target of another origin than the page, which the user has to confirm. */
+  target: string | null;
+  /** The forms name a script, http from an https page, or several foreign origins: never filled. */
+  blocked: boolean;
+}
+
+/** What the content script found in the top frame; target and blocked are those of the login fields. */
+export interface Detection extends FormTarget {
   password: HTMLInputElement | null;
   username: HTMLInputElement | null;
-  /** A form target of another origin than the page, which the user has to confirm (BX-22). */
-  target: string | null;
-  /** The form posts to javascript: or from https to http: never filled (BX-22). */
-  blocked: boolean;
-  /** A field for a one-time code. */
+  /** The field a one-time code goes into: a marked or named one, else the focused text field. */
   otp: HTMLInputElement | null;
+  /** The target of the form of that field. */
+  code: FormTarget;
 }
 
 function inputs(root: ParentNode): HTMLInputElement[] {
@@ -87,9 +93,9 @@ export function detect(doc: Document, layout: Layout): Detection {
   const otp =
     all.find((el) => el.autocomplete === 'one-time-code') ??
     all.find((el) => isText(el) && el.type !== 'email' && /(otp|totp|2fa|mfa|one.?time|token|code)/i.test(`${el.name} ${el.id}`)) ??
+    all.find((el) => isText(el) && el === doc.activeElement) ??
     null;
-  const { target, blocked } = formTarget(doc, password ?? username);
-  return { password, username, target, blocked, otp };
+  return { password, username, ...formTargets(doc, [password, username]), otp, code: formTargets(doc, [otp]) };
 }
 
 function pickUsername(scope: HTMLInputElement[], password: HTMLInputElement | null): HTMLInputElement | null {
@@ -106,21 +112,23 @@ function pickUsername(scope: HTMLInputElement[], password: HTMLInputElement | nu
 }
 
 /**
- * The target of the field's form and its submitters (BX-22): the form's action and the formaction of every button
- * and input whose form owner is this form, wherever it is in the tree (the form attribute associates one from
- * outside; form.elements would miss image buttons). All foreign origins count: more than one is blocked (the popup
- * can confirm exactly one).
+ * The target of the forms of the fields to fill and of their submitters (BX-22): each form's action and the
+ * formaction of every button and input whose form owner is that form, wherever it is in the tree (the form attribute
+ * associates one from outside; form.elements would miss image buttons). All foreign origins count: more than one is
+ * blocked (the popup can confirm exactly one).
  */
-function formTarget(doc: Document, field: HTMLInputElement | null): { target: string | null; blocked: boolean } {
-  const form = field?.form ?? null;
-  if (form === null) {
-    return { target: null, blocked: false };
-  }
+function formTargets(doc: Document, fields: (HTMLInputElement | null)[]): FormTarget {
   const page = new URL(doc.URL);
-  const actions = [form.getAttribute('action') ?? ''];
-  for (const el of Array.from((form.getRootNode() as ParentNode).querySelectorAll('button[formaction], input[formaction]'))) {
-    if ((el as HTMLButtonElement | HTMLInputElement).form === form) {
-      actions.push(el.getAttribute('formaction') ?? '');
+  const actions: string[] = [];
+  for (const form of new Set(fields.map((f) => f?.form ?? null))) {
+    if (form === null) {
+      continue;
+    }
+    actions.push(form.getAttribute('action') ?? '');
+    for (const el of Array.from((form.getRootNode() as ParentNode).querySelectorAll('button[formaction], input[formaction]'))) {
+      if ((el as HTMLButtonElement | HTMLInputElement).form === form) {
+        actions.push(el.getAttribute('formaction') ?? '');
+      }
     }
   }
   const foreign = new Set<string>();
@@ -160,47 +168,50 @@ export function setValue(el: HTMLInputElement, value: string): void {
 
 export type FillResult = 'filled' | 'origin' | 'no-field' | 'blocked' | 'target';
 
+/** A field to fill and its value; a null value leaves the field as it is, but its form still counts. */
+type Entry = [field: HTMLInputElement | null, value: string | null];
+
 /**
- * Fills a login (BX-26): only if the page's origin is still the one the app matched, only into fillable fields,
- * never into a blocked form, and into a form of another target only if the user confirmed exactly that target.
+ * The one way values get into a page (BX-22, BX-26): only if the page's origin is still the one the app matched, only
+ * into fillable fields, never into a blocked form, and into a form of another target only if the user confirmed
+ * exactly that target.
  */
-export function fill(doc: Document, layout: Layout, pageOrigin: string, expected: string, login: { username: string; password: string },
-  allowTarget: string | null): FillResult {
+function write(doc: Document, layout: Layout, pageOrigin: string, expected: string, allowTarget: string | null,
+  pick: (d: Detection) => Entry[]): FillResult {
   if (pageOrigin !== expected) {
     return 'origin';
   }
-  const d = detect(doc, layout);
-  if (d.blocked) {
+  const entries = pick(detect(doc, layout));
+  const { target, blocked } = formTargets(doc, entries.map(([field]) => field));
+  if (blocked) {
     return 'blocked';
   }
-  if (d.target !== null && d.target !== allowTarget) {
+  if (target !== null && target !== allowTarget) {
     return 'target';
   }
-  if (d.password === null && d.username === null) {
+  if (entries.every(([field]) => field === null)) {
     return 'no-field';
   }
-  if (d.username !== null && login.username !== '') {
-    setValue(d.username, login.username);
-  }
-  if (d.password !== null) {
-    setValue(d.password, login.password);
+  for (const [field, value] of entries) {
+    if (field !== null && value !== null) {
+      setValue(field, value);
+    }
   }
   return 'filled';
 }
 
+/** Fills a login; an empty user name leaves its field as it is. */
+export function fill(doc: Document, layout: Layout, pageOrigin: string, expected: string, login: { username: string; password: string },
+  allowTarget: string | null): FillResult {
+  return write(doc, layout, pageOrigin, expected, allowTarget, (d) => [
+    [d.username, login.username === '' ? null : login.username],
+    [d.password, login.password],
+  ]);
+}
+
 /** Fills a one-time code into the code field or the focused text field. */
-export function fillCode(doc: Document, layout: Layout, pageOrigin: string, expected: string, code: string): FillResult {
-  if (pageOrigin !== expected) {
-    return 'origin';
-  }
-  const active = doc.activeElement;
-  const focused = active instanceof HTMLInputElement && isText(active) && fillable(active, layout) ? active : null;
-  const field = detect(doc, layout).otp ?? focused;
-  if (field === null) {
-    return 'no-field';
-  }
-  setValue(field, code);
-  return 'filled';
+export function fillCode(doc: Document, layout: Layout, pageOrigin: string, expected: string, code: string, allowTarget: string | null): FillResult {
+  return write(doc, layout, pageOrigin, expected, allowTarget, (d) => [[d.otp, code]]);
 }
 
 /** The values a submit sends: the password field of the form and its user name, null without a password. */

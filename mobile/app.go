@@ -33,7 +33,9 @@ const (
 	CodeStateChanged = "state-changed"
 	// CodeStorageFull: the storage quota of the vault or the account at the server is used up.
 	CodeStorageFull = "storage-full"
-	CodeUnknown     = "unknown"
+	// CodeNotStored: the server acknowledged a change and then did not serve it (04 SY-9): it is not in effect.
+	CodeNotStored = "not-stored"
+	CodeUnknown   = "unknown"
 )
 
 // Lock states.

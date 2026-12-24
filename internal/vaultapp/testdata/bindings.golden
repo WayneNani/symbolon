@@ -186,16 +186,16 @@ ListScope {kind: string, vaultId,omitempty: string}
 LogPosition {seq: number, hash: string}
 Modification {by: string, device: string, at: *string}
 OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, invitations: []InvitationView, proposals: []ProposalView, access: []VaultAccessView, waiting: []WaitingEntryView}
-OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number}
-OrgPolicyView {threshold: number, admins: number, settings: PolicySettings, supported: bool, unknownKeys: []string}
+OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number, emergencyAccess: number}
+OrgPolicyView {threshold: number, admins: number, settings: []PolicySettingView, supported: bool, unknownKeys: []string}
 OrgSummary {id: string, name: string, myRole: string}
 Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool}
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
 PlannedVault {name: string, action: string}
-PolicySettings {shareLinks: string, shareLinkMaxDays: number, shareLinkMaxViews: number, minClient: number, deviceStorage: string, sshConfirm: bool, breachCheck: bool, export: bool, adminAccess: bool}
-ProposalChange {kind: string, member,omitempty: *string, role,omitempty: *string, threshold,omitempty: *number, settings,omitempty: *PolicySettings, type,omitempty: *string}
+PolicySettingView {key: string, known: bool, old: *string, new: *string, changed: bool}
+ProposalChange {kind: string, member,omitempty: *string, accountId,omitempty: *string, key,omitempty: *string, keyState,omitempty: *string, oldRole,omitempty: *string, role,omitempty: *string, oldThreshold,omitempty: *number, threshold,omitempty: *number, settings,omitempty: []PolicySettingView, seq,omitempty: *number, hash,omitempty: *string, type,omitempty: *string}
 ProposalView {id: string, status: string, change: *ProposalChange, approvers: []string, threshold: number, forged: number, expiresAt: *string, approvedByMe: bool}
 RecoveryCheck {fingerprint: string}
 RecoveryCodes {remaining: number, total: number}

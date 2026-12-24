@@ -241,6 +241,23 @@ func TestHandlerAuditFailure(t *testing.T) {
 	}
 }
 
+// TestRotatedVault (spec/07 MS-7): the broker reads on after its vault got a new key.
+func TestRotatedVault(t *testing.T) {
+	w := newWorld(t)
+	w.put(apiKey("API_KEY", "k-1"))
+	s := NewMachineSource(w.m, w.dial, 0, w.now)
+	ctx := context.Background()
+	_, err := s.Vault(ctx, "broker")
+	ok(t, err)
+	ok(t, w.e.RotateVault(ctx, w.admin, w.vault))
+	w.put(apiKey("SECOND", "k-2"))
+	v, err := s.Vault(ctx, "broker")
+	ok(t, err)
+	if len(v.Secrets) != 2 || v.Offline {
+		t.Fatalf("%d secrets, offline %v", len(v.Secrets), v.Offline)
+	}
+}
+
 // TestMachineSource: live fetches are reused within the window, cache hits are not, waiting callers give up with
 // their context.
 func TestMachineSource(t *testing.T) {

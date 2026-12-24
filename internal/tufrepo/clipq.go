@@ -18,6 +18,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/tuf"
 	"github.com/WayneNani/symbolon/core/tufpq"
+	"github.com/WayneNani/symbolon/internal/atomicfile"
 	"github.com/WayneNani/symbolon/internal/ctap"
 )
 
@@ -289,7 +290,7 @@ func cmdPQEnroll(ctx context.Context, args []string, e Env) error {
 func writeCredentials(dir string, creds *tufpq.Credentials, archive string) error {
 	path := credentialsPath(dir)
 	tmp := path + ".new"
-	if err := os.WriteFile(tmp, creds.Marshal(), 0o644); err != nil { //nolint:gosec // G306: public credential ids
+	if err := writeAtomic(tmp, creds.Marshal()); err != nil {
 		return err
 	}
 	// A hard link never replaces an existing archive; the rename then gives the name to the new file and leaves
@@ -299,7 +300,7 @@ func writeCredentials(dir string, creds *tufpq.Credentials, archive string) erro
 			return errors.Join(err, os.Remove(tmp))
 		}
 	}
-	return os.Rename(tmp, path)
+	return atomicfile.Rename(tmp, path)
 }
 
 // enrollCredentials loads pq-credentials.json, or starts epoch n with a new nonce: n must follow the epoch of the

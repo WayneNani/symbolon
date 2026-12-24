@@ -235,13 +235,17 @@ func (m *MachineSession) Grants(ctx context.Context) ([]sync.ID, error) {
 	return out, nil
 }
 
-// MachineEnvelopes returns the machine's TK envelopes of a granted vault, page by page; LogSeq is the seq of the
-// vault-log entry each one names (a hint, checked against the vault log by the machine).
+// MachineEnvelopes returns all TK envelopes of the machine in a granted vault.
 func (m *MachineSession) MachineEnvelopes(ctx context.Context, vault sync.ID) ([]sync.Envelope, error) {
+	return m.GetVaultEnvelopes(ctx, vault, 0)
+}
+
+// GetVaultEnvelopes implements sync.Transport: the machine's TK envelopes of a granted vault after a cursor, page by
+// page; LogSeq is the seq of the vault-log entry each one names (a hint, checked against the vault log by the machine).
+func (m *MachineSession) GetVaultEnvelopes(ctx context.Context, vault sync.ID, after uint64) ([]sync.Envelope, error) {
 	s := m.s
 	p := s.pager()
 	var out []sync.Envelope
-	after := uint64(0)
 	for {
 		res, err := unary(ctx, s, s.svc.machine.GetMachineEnvelopes, &symbolonv1.GetMachineEnvelopesRequest{
 			VaultId: vault[:], AfterCursor: after, PageSize: envelopePage})
@@ -296,7 +300,7 @@ func (m *MachineSession) GetLog(ctx context.Context, log logs.LogID, from uint64
 }
 
 // GetHeads implements sync.Transport for a granted vault.
-func (m *MachineSession) GetHeads(ctx context.Context, vault sync.ID, from uint64) ([][]byte, error) {
+func (m *MachineSession) GetHeads(ctx context.Context, vault sync.ID, from uint64) (sync.HeadPage, error) {
 	s := m.s
 	return s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
 		r, err := unary(ctx, s, s.svc.machine.GetGrantedHeads, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:],
@@ -340,7 +344,7 @@ func (*MachineSession) PutEnvelope(context.Context, sync.Envelope) (uint64, erro
 	return 0, sync.ErrForbidden
 }
 
-// GetEnvelopes implements sync.Transport: forbidden (machines read their envelopes with MachineEnvelopes).
+// GetEnvelopes implements sync.Transport: forbidden (machines read their envelopes with GetVaultEnvelopes).
 func (*MachineSession) GetEnvelopes(context.Context, []byte, uint64) ([]sync.Envelope, error) {
 	return nil, sync.ErrForbidden
 }

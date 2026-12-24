@@ -14,6 +14,7 @@ class ErrorCodeTest {
         assertEquals(ErrorCode.STATE_MISSING, ErrorCode.of("java.lang.Exception: state-missing"))
         assertEquals(ErrorCode.STATE_CHANGED, ErrorCode.of("state-changed"))
         assertEquals(ErrorCode.STORAGE_FULL, ErrorCode.of("storage-full"))
+        assertEquals(ErrorCode.NOT_STORED, ErrorCode.of("not-stored"))
         assertEquals(ErrorCode.UNKNOWN, ErrorCode.of("lockedx"))
         assertEquals(ErrorCode.UNKNOWN, ErrorCode.of("the server said: something"))
         assertEquals(ErrorCode.UNKNOWN, ErrorCode.of(null))

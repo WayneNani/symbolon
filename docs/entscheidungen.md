@@ -2,6 +2,29 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-23 (Eigenschafts- und Mutationstests für TypeScript)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| `fast-check` und Stryker | **Als reine Testabhängigkeiten zugelassen**, exakt gepinnt (fast-check 4.11.0, Stryker 10.1.1), nie ausgeliefert | Selbst schreiben hieße: Generatoren mit Verkleinern der Gegenbeispiele und ein Werkzeug, das TypeScript umbaut und Testläufe verwaltet; beides ist umfangreich und bringt keine Sicherheit im Produkt. Beide sind gepflegt und verbreitet. Ein Fehler darin kann nur einen Test verfälschen | 12.5 |
+| Ort | `fast-check` als Entwicklungsabhängigkeit in `extension/`, `share/` und `ui/` (je zwei Pakete mehr: `fast-check`, `pure-rand`); Stryker in einem **eigenen Paket `tools/stryker`** mit eigenem Lockfile | Stryker bringt rund 190 Pakete mit und hätte die drei Lockfiles mehr als verdoppelt. So ist beim Bau der ausgelieferten Dateien nichts davon installiert | 12.5 |
+| Laufzeit | Im Pull Request nur die Eigenschaftstests mit festem Seed und 100 Läufen; 5000 Läufe mit zufälligem Seed und die Mutationstests nur nachts | Die CI bleibt schnell, und ein Pull Request scheitert nur an der eigenen Änderung | 12.5 |
+| Umfang in `ui/` | Mutiert werden Logik, Brücke zu Go und die Bildschirme, die Geheimnisse zeigen oder eine Zustimmung einholen | Das ganze Paket hat rund 12 600 Mutanten, ein Drittel davon im Test-Double des Backends; der Lauf dauerte Stunden, ohne mehr über die Sicherheit zu sagen | 12.5 |
+
+## 2026-12-23 (Entzug nennt den letzten Kopf, OI-308)
+
+Die Empfehlungen aus [docs/entwurf-kopfbindung.md](entwurf-kopfbindung.md), Abschnitt 11, sind angenommen, nur E12 ist ersetzt. Die
+wichtigsten:
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Zeitpunkt (E1) | **Vor 1.0 und vor dem Audit**, nicht zusammen mit Generation 2 | Danach wäre es ein Umstieg in zwei Stufen für alle | 03 §5.1 |
+| Server (E2) | Er gleicht Log und Köpfe **in einem Schritt** ab | Ohne das blockieren sich ehrliche Geräte bei jedem Wettlauf | 04 SY-10 |
+| Widerspruch (E3) | Client **hält an und zeigt**, verwirft nie selbst | Sonst könnte ein Admin mit dem Server Änderungen anderer unbemerkt löschen | 04 HD-11 |
+| Alter Server (E6) | **Kein Entzug**, Meldung „Server aktualisieren“ | Einen Rückfall könnte ein bösartiger Server jederzeit erzwingen | 04 HD-12 |
+| Schalter nach einem Restore (E12) | **Kein Schalter** (ersetzt die frühere Zustimmung zu E12) | Die Nachrechnung zeigt: Mit Schalter kann ein Tresor dauerhaft stehen bleiben, ohne ihn bleibt er benutzbar; ein Admin macht mit `resolve-fork` weiter | 04 SY-10, OI-336 |
+| Rechte am Server (OI-337) | `SetVaultMember` **nennt die Log-Position**, aus der die Rolle stammt; der Server lehnt ältere ab | Der verspätete Aufruf eines ehemaligen Admins kann eine neuere Rolle nicht mehr überschreiben | 05 RV-9, OI-337 |
+
 ## 2026-12-22 (Links gesperrter Konten, OI-307)
 
 | Thema | Entscheidung | Begründung | Konzept |
@@ -31,7 +54,7 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Argon2id | PIN zuerst durch **Argon2id** (256 MiB, 3 Durchläufe, 4 Bahnen), daraus authValue und eine Maske über dem Plattformgeheimnis (Dateiversion 2). Der vorhandene Code in `core/crypto`, keine neue Abhängigkeit | Zweite Schicht, falls die Geheimnisse des TPM ausgelesen werden; ohne die Maske brächte Argon2id dort nichts, weil das TPM das Geheimnis selbst enthielte. Gegen Raten am TPM hilft es nicht | 12.4 |
 | Parameter | Fest je Dateiversion, **nicht in der Datei** | Eine veränderte Datei kann sie weder senken noch den Speicher erschöpfen | 12.4 |
 | Alte Dateien | Version 1 bleibt lesbar und wird beim nächsten erfolgreichen Entsperren ersetzt (neu versiegeln, probeweise entsiegeln, dann in einem Schritt umbenennen); ein Fehler dabei lässt die alte Datei stehen und das Entsperren gelingt | Niemand wird durch einen Abbruch ausgesperrt | 12.4 |
-| Mindestlänge | Bleibt bei 6 Zeichen, Empfehlung 12 zufällige Zeichen oder 5 Wörter (OI-321) | Eine höhere Grenze träfe auch Rechner mit gesetzter Lockout-Autorisierung | 12.4 |
+| Mindestlänge | **10 Zeichen für eine neue PIN, wenn das TPM das Durchprobieren nicht begrenzt** (leere Lockout-Autorisierung oder zu großzügige Parameter), sonst weiter 6. Empfehlung bleibt: 12 zufällige Zeichen oder 5 Wörter. Bestehende PINs öffnen weiter, auch kürzere (OI-321, vom Owner entschieden) | Ohne Grenze im TPM schützt nur die Länge: 6 Ziffern sind in Tagen durchprobiert, 10 zufällige erst in Jahrzehnten. Rechner mit gesetzter Lockout-Autorisierung trifft die höhere Grenze nicht, und niemand wird ausgesperrt | 12.4 |
 
 ## 2026-12-22 (Mehrere Prozesse und fehlender Zustand, OI-324)
 
@@ -40,6 +63,7 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Gleichzeitige Prozesse | **Sperre je Datenverzeichnis** (`flock`, Windows `LockFileEx`) um jeden Abschnitt aus Lesen, Ändern und Schreiben, dazu eine Prüfung vor jedem Schreiben | Die Sperre verhindert den Konflikt, die Prüfung schützt auch vor Programmen ohne Sperre. Das Betriebssystem gibt eine Sperre beim Absturz selbst frei; keine neue Abhängigkeit | 07 CS-4a |
 | Warten auf den Nutzer | Die Sperre wird **während jeder Eingabe freigegeben**; danach wird geprüft, ob sich der Zustand geändert hat | Eine offene Frage darf weder den SSH-Agenten noch andere Befehle minutenlang aufhalten | 07 CS-4a |
 | Prüfung vor dem Schreiben | **Hash des ganzen Inhalts** statt nur des Zählers | Zwei Prozesse vergeben vom selben Stand aus denselben nächsten Zählerwert | 07 CS-4a |
+| Vertraute Update-Metadaten | Vor jedem Schreiben prüfen, ob noch **alle vier Dateien** so sind wie beim Lesen, unter einer kurzen Sperre; sonst **von vorn** mit dem neuen Stand, höchstens fünfmal (OI-326) | Eine Datei allein genügt nicht: Nach einem Schlüsselwechsel gälte die neuere als ungültig und damit als ersetzbar. Eine Sperre über die ganze Prüfung ließe eine andere so lange warten, wie ein Mirror nicht antwortet | 16 UP-19 |
 | Fehlender Zustand | **Melden, nicht ersetzen**; neuer Zustand nur auf Wunsch und dann als unbestätigtes Gerät | Ein leerer Zustand nähme jeden älteren Stand des Servers an. Die Bestätigung holt die Marken zurück wie nach einer Wiederherstellung | 07 CS-23 |
 
 ## 2026-12-22 (Zustimmung zu geteilten Tresoren, OI-325)
@@ -49,6 +73,7 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Tresor eines fremden Kontos | Wird erst benutzt, wenn der Nutzer **den Besitzer als Kontakt angenommen** hat oder der Organisation beigetreten ist; vorher steht er getrennt als „wartet“, mit Konto und Sicherheitsnummer | Der Server kann Konten anlegen und von ihnen aus teilen. Ohne Frage stünden fremde Zugangsdaten unter einem frei gewählten Namen zwischen den eigenen | 05 SH-11 |
 | Woran die Annahme hängt | Am **vorhandenen Pin** des Besitzers, keine zweite Liste; sie gilt für alle seine Tresore | Eine Entscheidung je Person ist verständlich und passt zu TOFU und Sicherheitsnummer; keine Änderung am Zustandsformat | 02 PN-1 |
 | Tresore, die schon benutzt werden | **Bleiben** und werden als „Besitzer nicht angenommen“ markiert; abwählen geht mit `vault decline` | Ein Familientresor darf nicht durch ein Update verschwinden. Still zu Kontakten macht das Update niemanden, weil Kontakte auch beim Teilen zählen (OL-4) | 05 SH-11 |
+| Frage im Kern | **Immer**, ohne Schalter für den Aufrufer (OI-327). Maschinen fragen niemanden: Sie lesen nur Tresore ihres Vertrauensankers und lehnen andere ab | Ein neuer Aufrufer, der den Schalter vergisst, hätte fremde Tresore still benutzt | 05 SH-11, 07 MS-1 |
 | Hinweis bei jedem Befehl | **Nein**, nur in `vault list` und `status` | Jeder Server könnte ihn sonst nach Belieben auslösen | 05 SH-11 |
 | Wartende Tresore in den Apps | **Eigener Bereich, keine Meldung** und kein Alarm; angenommen werden nur Besitzer, die der Bereich gezeigt hat, mit Name und Sicherheitsnummer | Aus demselben Grund wie in der CLI; der Kern lehnt ab, wenn der Server inzwischen einen anderen Schlüssel zeigt | 05 SH-11 |
 | Fehlender Zustand in den Apps | **Dieselbe Wahl wie in der CLI** auf dem Sperrbildschirm; danach ist das Gerät unbestätigt | Ein leerer Zustand nähme jeden älteren Stand des Servers an | 07 CS-23 |

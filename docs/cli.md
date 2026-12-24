@@ -32,7 +32,7 @@ weitermachen, sondern nachsehen.
 | `sync/state` | Client-Zustand (Hochwassermarken, Köpfe, Pins, Kopie des eigenen Konto-Logs), verschlüsselt (07 §3, CS-13) |
 | `.lock-session`, `sync/.lock-…` | leere Sperrdateien (07 CS-4a); bleiben liegen, das Betriebssystem gibt die Sperre am Ende des Prozesses frei |
 | `sync/health` | Cache der Leak-Prüfung (nur MAC-Schlüssel, Treffer-Zahl, Zeit) und der Schalter `hibp off`, verschlüsselt unter dem Zustandsschlüssel (spec/10 HE-22) |
-| `machine/…` | Identität, Zustand und Secrets-Cache einer Maschine (07 §6) |
+| `machine/…` | Identität, Zustand, Secrets-Cache und die Umschläge späterer Tresorschlüssel (`envelopes-…`) einer Maschine (07 §6) |
 
 **Fehlt `sync/state`**, weiß das Gerät nicht mehr, was es schon gesehen und geprüft hat, und könnte einen älteren Stand
 des Servers nicht erkennen. Die CLI macht dann nicht mit einem leeren Zustand weiter, sondern meldet es und schreibt
@@ -56,8 +56,8 @@ Gerät. Fehlt
   auf dem Session-Bus bricht der Befehl ab; die CLI weicht nie von selbst auf die Datei aus. Wer den Schlüsselbund
   beim Login automatisch entsperren lässt, verliert die Bestätigung (07 KS-7).
 
-- `tpm2` (Linux mit TPM 2.0): Das TPM versiegelt das Geheimnis unter einer **PIN** (mindestens 6 Zeichen, beim
-  Einrichten zweimal). Jeder Befehl, der das Gerät öffnet, fragt nach der PIN. Das TPM zählt falsche PINs und sperrt
+- `tpm2` (Linux mit TPM 2.0): Das TPM versiegelt das Geheimnis unter einer **PIN** (mindestens 6 Zeichen,
+  mindestens 10, wenn das TPM das Durchprobieren nicht begrenzt; beim Einrichten zweimal). Jeder Befehl, der das Gerät öffnet, fragt nach der PIN. Das TPM zählt falsche PINs und sperrt
   nach einigen Fehlversuchen (Wörterbuchangriff-Schutz); die Meldung nennt die verbleibenden Versuche. Gegen einen Dieb
   des Rechners hilft das nur mit gesetzter Lockout-Autorisierung, sonst schützt allein eine lange PIN. Die Datei
   `tpm-<id>` im Datenverzeichnis öffnet sich nur mit diesem TPM; ein Backup allein reicht nicht mehr. Details unten.
@@ -69,6 +69,14 @@ nicht: dafür neu koppeln. Für wertvolle Secrets gilt das Gate G1
 Gerätezustand (Status, Beitrittsweg, Recovery-Markierung, misstraute Autoritäten) liegt im Geräte-Datensatz nur
 verschlüsselt unter diesem KEK vor (07 CS-12). Geräte-Datensätze älterer Pre-Alpha-Versionen (Version 1) werden
 nicht migriert: Verzeichnis löschen und das Gerät neu koppeln bzw. wiederherstellen.
+
+**Verzeichnisse, Konten und verschlüsselte Exporte von 0.1.x** liest keine spätere Version (spec/28 CM-5: vor 1.0
+ändert sich das Format ohne Umstellung). Die CLI sagt das und ändert nichts, und der Server lehnt die Anmeldung eines
+solchen Kontos mit derselben Begründung ab. `symbolon-admin migrate` stellt eine Datenbank mit solchen Konten nur mit
+einem ausdrücklichen Schalter um ([betrieb.md](betrieb.md), „Upgrade“). Wer noch Daten in 0.1.x hat, exportiert sie **mit der alten Version, bevor
+der Server aktualisiert wird** (`symbolon account export`), öffnet den Export ebenfalls mit der alten Version
+(`symbolon account export --open alice.sym --out alice.json`; das braucht weder Konto noch Server), legt das Konto neu
+an, importiert die JSON-Datei mit `symbolon import` und löscht sie danach: Sie enthält alles im Klartext.
 
 #### TPM einrichten (`--key-store tpm2`, 07 KS-17…KS-24)
 
@@ -93,8 +101,13 @@ nimmt `secret-service` bzw. einen Security-Key in der Desktop-App.
 **Wie lang muss die PIN sein?** Unter Linux ist die Lockout-Autorisierung des TPM normalerweise **leer**. Dann kann
 jeder, der den Rechner in der Hand hat, ein anderes System starten, den Zähler der Fehlversuche immer wieder
 zurücksetzen und weiterraten. Die CLI warnt davor beim Einrichten, erinnert bei jedem Entsperren in einer Zeile daran
-und meldet das Gerät als `software` an. Dasselbe gilt, wenn das TPM mehr als 100 000 Versuche im Jahr zulässt. Was
-hilft, am besten beides:
+und meldet das Gerät als `software` an. Dasselbe gilt, wenn das TPM mehr als 100 000 Versuche im Jahr zulässt.
+
+**Mindestlänge.** Auf einem solchen TPM verlangt die CLI für eine **neue** PIN mindestens **10 Zeichen**, sonst 6. Das
+gilt für `init`, `pair`, `recover` und `unlock --key`; Grund und Länge stehen in der Warnung vor der Eingabe. Eine
+kürzere PIN eines bestehenden Geräts öffnet weiter, auch bei der Umstellung einer älteren Datei. Sicherer wird sie
+dadurch nicht: Wer eine kurze PIN auf einem solchen TPM hat, koppelt ein neues Gerät und entfernt das alte. 10 Zeichen
+sind die Untergrenze, keine Empfehlung. Was hilft, am besten beides:
 
 - **Lange PIN:** mindestens 12 zufällige Buchstaben und Ziffern oder 5 zufällige Wörter. Buchstaben sind erlaubt.
 - **Lockout-Autorisierung setzen, bevor das Gerät eingerichtet wird:** `tpm2_changeauth -c lockout`, das Passwort
@@ -110,6 +123,7 @@ Die Zeiten gelten für alle Möglichkeiten, im Mittel reicht die Hälfte.
 |---|---|---|---|
 | 6 Ziffern | 10^6 | etwa 2,3 Tage | etwa 3,5 Tage, mit gemieteter Rechenleistung Stunden oder weniger |
 | 8 Ziffern | 10^8 | etwa 8 Monate | etwa 1 Jahr, mit gemieteter Rechenleistung Tage |
+| 10 zufällige Ziffern | 10^10 | etwa 63 Jahre | etwa 95 Jahre, mit gemieteter Rechenleistung Monate oder weniger |
 | 12 zufällige Kleinbuchstaben und Ziffern | 5 · 10^18 | aussichtslos | aussichtslos |
 
 Eine selbst ausgedachte PIN (Datum, Muster) fällt viel schneller. Mit gesetzter Lockout-Autorisierung und einem
@@ -541,8 +555,15 @@ symbolon totp mail
 ```
 
 Einträge werden über den Titel oder einen ID-Präfix (mindestens 4 Hex-Zeichen) gefunden. Ohne `--vault` gilt der
-persönliche Tresor. Jede Änderung ist eine neue Revision mit frischem Schlüssel, die über `prev` an die vorige
+persönliche Tresor. Tags, die mit `symbolon:` beginnen, lehnt `--tag` ab: Sie kennzeichnen die eigenen
+Verzeichniseinträge der CLI, und ein solcher Eintrag wäre in keiner Liste zu sehen. Jede Änderung ist eine neue Revision mit frischem Schlüssel, die über `prev` an die vorige
 gebunden ist (spec/04 HI-1).
+
+Ändert ein anderes Gerät denselben Eintrag, während ein Befehl läuft oder nach einem Geheimnis fragt, geht nichts still
+verloren (04 SY-3a): `item edit` übernimmt die andere Fassung und wendet nur die eigenen Angaben darauf an. Hat das andere
+Gerät denselben Teil geändert (z. B. das Passwort), schreibt der Befehl nichts und nennt den Teil. `item restore`,
+endgültiges Löschen und das erneute Registrieren eines Agenten ersetzen den ganzen Inhalt und brechen deshalb bei jeder
+fremden Änderung ab.
 
 ### Anhänge (spec/04 §4)
 
@@ -594,7 +615,8 @@ symbolon item download mail scan.pdf --rev 3 --out ~/scan-alt.pdf   # Anhang ein
 Der Verlauf wird über die Kette der Revisionen geprüft: der Server kann ältere Revisionen nicht vertauschen,
 umsortieren oder durch eine andere gültig signierte Revision ersetzen. Hält er welche zurück, zeigt `history` die
 geprüften und endet mit „the server withholds older revisions“. Der Vergleich läuft nur lokal; Werte geheimer Felder,
-Notizen, TOTP und Passkey erscheinen nur mit `--reveal` (TOTP und Passkey nie als Wert).
+Notizen, TOTP und Passkey erscheinen nur mit `--reveal` (TOTP und Passkey nie als Wert). Geänderte Regeln eines
+SSH-Schlüssels (`ssh`) und Rechte eines Agenten (`agent`) stehen ebenfalls im Verlauf, immer ohne Werte.
 
 `restore --rev N` schreibt den Inhalt der Revision N als nächste Revision, signiert von diesem Gerät und über `prev`
 an die aktuelle gekettet; der Verlauf bleibt, wie er ist. Revision N muss zu den letzten 100 gehören und wird vorher
@@ -709,6 +731,11 @@ symbolon machine status
   Maschine prüft die Freigabe gegen das Tresor-Log, der Admin die Maschine über den Fingerabdruck. Den lokalen Namen
   des Tresors wählt die Maschine (`accept --name`); `--vault` ist der ID-Präfix, den `approve` ausgibt (ohne
   `--vault` nimmt `accept` den einzigen noch nicht angenommenen Tresor).
+- **Neuer Tresorschlüssel (07 MS-7):** Entfernt der Eigentümer ein Gerät, bekommen seine Tresore neue Schlüssel. Die
+  Maschine holt ihren beim nächsten Lesen selbst und braucht keine neue Freigabe. Meldet sie, der Server habe den
+  Schlüssel nicht geliefert, genügt meist ein Befehl wie `symbolon status` auf dem Gerät, das den Tresor geändert hat:
+  Es liefert Ausstehendes nach. Bleibt die Meldung, hält der Server den Schlüssel zurück. „no access“ heißt, dass der
+  Maschine der Zugriff entzogen wurde.
 - **Cache (07 §6):** Nach jedem erfolgreichen Abruf speichert die Maschine die entschlüsselten Secrets verschlüsselt
   unter ihrem Zustandsschlüssel. Sie fragt immer zuerst den Server. Nur wenn er **nicht erreichbar** ist und der
   Cache jünger als die TTL ist (Standard 72 h, höchstens 30 Tage, nach der Uhr der Maschine), nutzt sie den Cache und
@@ -855,10 +882,16 @@ symbolon org offboard team dave                     # Austritt: entfernen, entzi
 
 - **Richtlinie** (13 §3): `share_links` (`allow`, `password`, `forbid`), `share_link_max_days` (1–30),
   `share_link_max_views` (1–100), `min_client`, `device_storage` (`any`, `hardware`), `ssh_confirm`, `breach_check`,
-  `export`, `admin_access` (jeweils `true`/`false`). Sie gilt für Tresore, die der Organisation gehören, und wird von
+  `export`, `admin_access` (jeweils `true`/`false`), `icons` (`allow`, `forbid`) und `idp` (siehe unten). Sie gilt für Tresore, die der Organisation gehören, und wird von
   ehrlichen Clients durchgesetzt: `share-link create`, `account export`, `health` und der SSH-Agent halten sie ein.
   Gegen ein bösartiges Mitglied schützt sie nicht (es hat den Tresorschlüssel). Die CLI registriert ihre Geräte mit
   Speicherklasse `software`: Mit `device_storage=hardware` benutzt sie die Tresore der Organisation nicht.
+- **Anzeige vor der Unterschrift** (03 QU-4a): `org propose`, `org proposals`, `org approve` und `org fork … resolve`
+  zeigen jede Einstellung, die sich ändert, mit neuem und altem Wert (`icons = forbid  (was allow)`), auch Schlüssel,
+  die diese Version nicht kennt, und darunter die unveränderten; bei Rollen und Schwellwert steht der bisherige Wert
+  dabei, bei Mitgliedern die ganze Konto-ID. Was die CLI nicht vollständig anzeigen kann, unterschreibt sie nicht. Ändert
+  ein anderer Admin die Organisation, während `org propose … policy` fragt, wird nichts unterschrieben: Befehl
+  wiederholen und die Werte neu vergleichen.
 - **Notfallzugriff** (spec/12): Ein per Notfallzugriff hinzugefügtes Gerät unterliegt der Richtlinie wie jedes andere
   Gerät des Kontos und kann nicht vorschlagen oder zustimmen, solange es unbestätigt ist (13 TE-1, TE-2, QR-5a).
 - **Unbekannte Richtlinie:** Kennt diese Version einen Schlüssel der Richtlinie nicht oder verlangt `min_client` eine
@@ -1052,11 +1085,15 @@ symbolon emergency approve 3fa2c1d4       # erst nach der Wartezeit auf diesem G
   Servers zählen nicht.
 - Vertrauenspersonen müssen mit Alice verbunden sein (gemeinsamer Tresor oder gemeinsame Organisation), und ein Konto
   hat eine Einrichtung zur Zeit; vor einer neuen die alte mit `emergency revoke` beenden (EA-33).
-- Nicht prüfbare Anfragen gegen andere Konten zählt die CLI nur; `emergency status` listet sie einzeln.
+- Bricht `setup` ab, nachdem der Notfallzugriff im Kontolog steht, haben die Vertrauenspersonen ihre Anteile noch nicht:
+  `emergency status` zeigt dann „NOT ready“. Derselbe Befehl auf demselben Gerät schließt die Einrichtung ab (mit den
+  zuerst gewählten Angaben), `emergency revoke` entfernt sie. Andere Geräte erkennen den Abbruch nicht (EA-7).
+- Nicht prüfbare Anfragen gegen andere Konten zählt die CLI nur; `emergency status` listet sie einzeln. `NOT CHECKED`
+  heißt: Das Kontolog war nicht abrufbar, der Befehl lässt sich wiederholen; `INVALID` ist ein Prüfergebnis.
 - Vor dem Freigeben fragt die CLI, ob du die Inhaberin persönlich oder telefonisch erreicht hast. Ist sie wohlauf,
   gib nicht frei und sag ihr Bescheid.
 - Alice sieht jede offene Anfrage bei jedem Lauf der CLI als Warnung, auch eine, die sich nicht prüfen lässt
-  (`INVALID`), und einen Hinweis, wenn der Server mehr Anfragen hat, als die CLI liest (EA-22, EA-32). Die Desktop- und
+  (`INVALID`, `NOT CHECKED`), und einen Hinweis, wenn der Server mehr Anfragen hat, als die CLI liest (EA-22, EA-32). Die Desktop- und
   die Android-App zeigen Notfallanfragen noch nicht. Ihr Widerspruch entfernt die Notfall-Autorität und
   rotiert die Kontoschlüssel: Anteile, die die Vertrauenspersonen halten, sind danach wertlos.
 - `combine` setzt die Anteile nur auf Bobs Gerät zusammen und legt in einem leeren Verzeichnis ein **unbestätigtes**
@@ -1175,7 +1212,8 @@ Rollback und eingefrorene Mirrors), Länge und SHA-256 des Downloads und die Off
 installiert nur eine neuere Version. Das neue Binary muss `symbolon --version` korrekt beantworten, bevor und
 nachdem es das alte ersetzt; sonst bleibt bzw. kommt das alte zurück (`symbolon.previous` bleibt liegen). Binaries
 in Pfaden ohne Schreibrecht (Paketmanager) werden nicht angefasst. Mirrors: `SYMBOLON_UPDATE_URL`,
-`SYMBOLON_UPDATE_TARGETS_URL`; Zustand: `$XDG_STATE_HOME/symbolon/update`. Einzelheiten: `docs/release.md`.
+`SYMBOLON_UPDATE_TARGETS_URL`; Zustand: `$XDG_STATE_HOME/symbolon/update`. Mehrere Prüfungen
+gleichzeitig stören sich nicht: Ältere Metadaten ersetzen nie neuere (UP-19). Einzelheiten: `docs/release.md`.
 
 Jeder Log-Eintrag trägt die niedrigste Formatversion, die ihn beschreibt (03 EV-1; Version 2 sind befristete
 Freigaben und Break-Glass). Ein Eintrag mit höherer Version, als dieser Client kennt, hält das Log an und meldet

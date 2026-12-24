@@ -178,6 +178,13 @@ var invariants = []struct{ name, sql string }{
 		                           'app.machine_windows']) t
 		 where has_table_privilege('app_rw', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
 		    or has_any_column_privilege('app_rw', t, 'SELECT,INSERT,UPDATE')`},
+	{"runtime role reads the schema version and nothing else of goose's table", `
+		select a.attname from pg_attribute a
+		 where a.attrelid = 'public.goose_db_version'::regclass and a.attnum > 0
+		   and (has_column_privilege('app_rw', a.attrelid, a.attnum, 'SELECT') <> (a.attname = 'version_id')
+		        or has_column_privilege('app_rw', a.attrelid, a.attnum, 'INSERT,UPDATE'))
+		union all
+		select 'delete' where has_table_privilege('app_rw', 'public.goose_db_version', 'DELETE,TRUNCATE')`},
 	{"runtime role never deletes or truncates", `
 		select c.relname from pg_class c
 		 where c.relnamespace = 'app'::regnamespace and c.relkind in ('r', 'p')

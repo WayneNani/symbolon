@@ -108,7 +108,7 @@ func TestForeignVaultWaits(t *testing.T) {
 	}
 }
 
-// TestKnownForeignVault (05 SH-11, migration): a vault in use from before the client asked stays, is marked, and goes
+// TestKnownForeignVault (05 SH-11, migration): a vault in use from before the rule stays, is marked, and goes
 // with 'vault decline'.
 func TestKnownForeignVault(t *testing.T) {
 	t.Parallel()
@@ -121,14 +121,28 @@ func TestKnownForeignVault(t *testing.T) {
 	x := openDeviceForTest(t, a)
 	v := x.pending[0]
 	old, err := sync.Open(sync.Config{Transport: x.conn, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
-		Holder: x.d.Authority(), Server: x.f.Server, Now: x.e.clock}) // a client that does not ask
+		Holder: x.d.Authority(), Server: x.f.Server, Now: x.e.clock})
 	noErr(t, err)
 	_, err = old.LoadKeyring(ctx, x.d)
+	noErr(t, err)
+	offer, err := old.VaultOffer(ctx, v)
+	noErr(t, err)
+	_, err = old.AcceptOwner(ctx, *offer.Owner.Account)
 	noErr(t, err)
 	_, err = old.LoadVaultKeys(ctx, x.d, v)
 	noErr(t, err)
 	_, err = old.SyncVault(ctx, v)
 	noErr(t, err)
+	// A client from before the rule never asked: it only met the owner.
+	st := old.State()
+	for i := range st.Peers {
+		if st.Peers[i].Account == *offer.Owner.Account {
+			st.Peers[i].State = sync.PinSeen
+		}
+	}
+	sealed, err := sync.SealState(x.sk, st)
+	noErr(t, err)
+	noErr(t, x.h.syncStore().Save(sync.StateFile, sealed))
 
 	hasAll(t, "list", a.must("", "vault", "list"), "home", "owner not accepted: symbolon vault accept|decline "+id[:8])
 	hasAll(t, "items", a.must("", "item", "list", "--vault", "home"), "GitHub")

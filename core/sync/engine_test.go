@@ -205,8 +205,12 @@ func TestAccountFork(t *testing.T) {
 	if shown.Own.Hash() != offline.Account[0].Hash() || len(shown.OwnSigners) != 1 || len(shown.ServedSigners) != 1 {
 		t.Fatalf("fork shown: %+v", shown)
 	}
+	y.resealState(func(st *sync.ClientState) { st.Written = []sync.HeadRef{{Vault: logs.ID{0xff}, Seq: 1}} })
 	ok(t, y.e.AcceptResolution(w.ctx, y.d, func(sync.Fork) bool { return true }))
 	st := y.e.State()
+	if len(st.Written) != 0 { // signed on the abandoned branch (07 CS-13b)
+		t.Fatalf("own heads %v", st.Written)
+	}
 	if len(st.Switches) != 1 || st.Switches[0].Abandoned != offline.Account[0].Ref() || st.Logs.Account != x.d.Log().Head() {
 		t.Fatalf("switch not recorded: %+v", st.Switches)
 	}

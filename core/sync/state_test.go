@@ -70,6 +70,9 @@ func TestDecodeState(t *testing.T) {
 		"emergency-unsorted": func(s *sync.ClientState) {
 			s.Emergency = []sync.EmergencySeen{{Request: logs.Hash{2}}, {Request: logs.Hash{1}}}
 		},
+		"written-unsorted": func(s *sync.ClientState) {
+			s.Written = []sync.HeadRef{{Vault: logs.ID{2}}, {Vault: logs.ID{1}}}
+		},
 		"breakglass-unsorted": func(s *sync.ClientState) {
 			s.BreakGlass = []sync.BreakGlassSeen{{Request: logs.Hash{2}}, {Request: logs.Hash{1}}}
 		},
@@ -100,6 +103,7 @@ func TestDecodeState(t *testing.T) {
 	p.Verified = v(5)
 	s.Peers = []sync.Pin{p}
 	s.Orgs = []sync.OrgPin{orgPin(1, sync.PinVerified)}
+	s.Written = []sync.HeadRef{{Vault: logs.ID{1}, Hash: logs.Hash{1}}, {Vault: logs.ID{1}, Hash: logs.Hash{2}}, {Vault: logs.ID{2}}}
 	s.Agents = make([]sync.AgentDecided, sync.MaxAgentDecided)
 	for i := range s.Agents {
 		s.Agents[i] = sync.AgentDecided{Request: logs.ID{byte(i >> 8), byte(i)}, Until: uint64(i)}

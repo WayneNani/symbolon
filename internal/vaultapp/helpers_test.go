@@ -182,8 +182,12 @@ type memNet struct {
 	recoveryTamper func(*sync.RecoveryMaterial)
 	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).
 	appendFailAt, appends int
+	// dropAppends: log appends are acknowledged and not kept (04 SY-9).
+	dropAppends bool
 	// hideLog makes the server refuse the account log of this account.
 	hideLog logs.ID
+	// noLogs are vaults whose log cannot be fetched.
+	noLogs []logs.ID
 	// accessErr fails the listing of access requests; treeTamper rewrites the tree head (a lying server, spec/20).
 	accessErr  error
 	treeTamper func(tlog.Served) tlog.Served
@@ -297,6 +301,9 @@ func (c *memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]b
 	if err := c.hit(); err != nil {
 		return nil, err
 	}
+	if slices.Contains(c.n.noLogs, id.ID) {
+		return nil, errInjected
+	}
 	if id.ID == c.n.hideLog {
 		return nil, sync.ErrNotFound
 	}
@@ -328,9 +335,9 @@ func (c *memConn) PushConfig(ctx context.Context) (sync.PushConfig, error) {
 	return c.Session.PushConfig(ctx)
 }
 
-func (c *memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) ([][]byte, error) {
+func (c *memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
 	if err := c.hit(); err != nil {
-		return nil, err
+		return sync.HeadPage{}, err
 	}
 	return c.Session.GetHeads(ctx, v, from)
 }
@@ -369,6 +376,9 @@ func (c *memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) e
 	c.n.appends++
 	if c.n.appends == c.n.appendFailAt {
 		return errInjected
+	}
+	if c.n.dropAppends {
+		return nil
 	}
 	err := c.Session.AppendLog(ctx, id, e)
 	if errors.Is(err, sync.ErrConflict) { // as core/client: an identical entry at the position is no conflict

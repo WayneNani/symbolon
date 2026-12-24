@@ -133,7 +133,7 @@ func (s *session) diff(ctx context.Context, id string, from, to uint64) ([]DiffE
 }
 
 // hidden reports whether a change's values are never part of a diff list: secret values (revealed on request),
-// TOTP and passkey (never shown) and the trash marker (a time, shown as the change kind).
+// TOTP, passkey, SSH agent rules and agent record (never shown) and the trash marker (a time, shown as the change kind).
 func hidden(c items.Change) bool {
 	if c.Secret {
 		return true
@@ -165,8 +165,8 @@ func fieldOf(name string, a, b *items.Plain) (*string, *string) {
 	return ptr(name), nil
 }
 
-// revealDiff returns the values of one secret change on an explicit user action (HI-7); TOTP and passkey values
-// never leave the backend.
+// revealDiff returns the values of one secret change on an explicit user action (HI-7); the values of TOTP,
+// passkey, SSH agent rules and agent record are not in the diff.
 func (s *session) revealDiff(ctx context.Context, id string, from, to uint64, entry string) (DiffValues, error) {
 	cs, _, _, err := s.changes(ctx, id, from, to)
 	if err != nil {
@@ -184,7 +184,7 @@ func (s *session) revealDiff(ctx context.Context, id string, from, to uint64, en
 	}
 	c := cs[i]
 	switch c.Path {
-	case "totp", "passkey":
+	case "totp", "passkey", "ssh", "agent":
 		return DiffValues{}, CodeInvalid
 	}
 	o, n := values(c)

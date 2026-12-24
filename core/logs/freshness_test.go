@@ -1,6 +1,8 @@
 package logs
 
 import (
+	"errors"
+	"strings"
 	"testing"
 )
 
@@ -113,5 +115,43 @@ func TestReplayAccountError(t *testing.T) {
 	wantRule(t, err, ErrMalformed, "LV-1")
 	if l.Len() != 0 {
 		t.Fatal("len")
+	}
+}
+
+// TestBeyond (04 SY-8): a position that a signed object names beyond the copy is a rollback with the log and the
+// position as its cause, exactly from the end of the copy on; a served log or a mark that the copy is compared with has
+// no such cause.
+func TestBeyond(t *testing.T) {
+	ow, vw := orgVault(t)
+	vw.add(TypeGrant, vw.grantBody("carol", RoleRead, 0), "bob")
+	v, bob := vw.vault(), vw.accts["bob"]
+	l := bob.replay()
+	_, inAcct := l.IdentityAt(LogRef{Seq: l.Len()})
+	_, inVault := v.EpochAt(LogRef{Seq: v.Len()})
+	saved := vw.orgRef
+	vw.orgRef = &LogRef{Seq: uint64(len(ow.entries))}
+	inOrg := v.Append(vw.draft(TypeAnchor, AnchorBody{}, "bob"))
+	vw.orgRef = saved
+	for _, tc := range []struct {
+		err error
+		log LogID
+		seq uint64
+	}{{inAcct, l.ID(), l.Len()}, {inVault, v.ID(), v.Len()}, {inOrg, ow.log, uint64(len(ow.entries))}} {
+		wantRule(t, tc.err, ErrRollback, "FR-2")
+		var b *BeyondError
+		if !errors.As(tc.err, &b) || b.Log != tc.log || b.Ref.Seq != tc.seq {
+			t.Fatalf("cause %+v of %v", b, tc.err)
+		}
+		if !strings.Contains(b.Error(), string(tc.log.Kind)+" log "+tc.log.ID.String()) {
+			t.Fatalf("message %q", b)
+		}
+	}
+	_, fork := l.IdentityAt(LogRef{Seq: l.Len() - 1})
+	wantRule(t, fork, ErrFork, "FR-2")
+	for _, err := range []error{fork, l.Contains(LogRef{Seq: l.Len()}), l.Sync(nil), v.Sync(vw.entries[:1])} {
+		var b *BeyondError
+		if err == nil || errors.As(err, &b) {
+			t.Fatalf("not a reference: %v", err)
+		}
 	}
 }

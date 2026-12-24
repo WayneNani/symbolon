@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -199,6 +200,24 @@ func TestRealMain(t *testing.T) {
 		"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:99999"})
 	if err := run(ctx, bad, log, none); err == nil {
 		t.Error("run on an invalid listen address succeeded")
+	}
+}
+
+// TestSchemaVersion: the server does not start on a schema that is older or newer than its migrations, and says what to do.
+func TestSchemaVersion(t *testing.T) {
+	db := testdb.New(t)
+	e := env(map[string]string{"SYMBOLON_DATABASE_URL": db.AppURL, "SYMBOLON_ORIGIN": "https://vault.example.org",
+		"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:0"})
+	for _, step := range []struct{ sql, want string }{
+		{"insert into goose_db_version (version_id, is_applied) select max(version_id) + 1, true from goose_db_version", "newer than this server"},
+		{"delete from goose_db_version where version_id >= (select max(version_id) - 1 from goose_db_version)", "run symbolon-admin migrate"},
+	} {
+		testdb.Exec(t, db.OwnerURL, step.sql)
+		var stderr bytes.Buffer
+		if code := realMain(context.Background(), nil, e, io.Discard, &stderr, func(string) { t.Error("listening") }); code != 1 ||
+			!strings.Contains(stderr.String(), step.want) {
+			t.Errorf("exit %d: %s", code, stderr.String())
+		}
 	}
 }
 
@@ -428,5 +447,39 @@ func TestPushRoots(t *testing.T) {
 	if c, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x",
 		"SYMBOLON_ORIGIN": "https://vault.example.org"})); err != nil || c.pushRoots != nil {
 		t.Errorf("default: %v", err)
+	}
+}
+
+// TestErrorLogWithoutAddresses: the server's own error lines never name a client or repeat what a request sent; of a
+// panic the log keeps the place.
+func TestErrorLogWithoutAddresses(t *testing.T) {
+	var buf bytes.Buffer
+	srv := newServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("from the request") }),
+		slog.New(slog.NewTextHandler(&buf, nil)))
+	served := make(chan struct{})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(ln); close(served) }()
+	res, err := http.Get("http://" + ln.Addr().String()) //nolint:noctx // a request to the test's own listener
+	if err == nil {
+		_ = res.Body.Close()
+		t.Fatal("the handler did not panic")
+	}
+	if err := srv.Shutdown(context.Background()); err != nil { // waits for the connection, and so for its log line
+		t.Fatal(err)
+	}
+	<-served
+	got := buf.String()
+	if strings.Contains(got, "127.0.0.1") || strings.Contains(got, "from the request") ||
+		!strings.Contains(got, "main_test.go:") {
+		t.Fatalf("panic: %s", got)
+	}
+	buf.Reset()
+	line := "http: TLS handshake error from 198.51.100.4:1234: EOF"
+	srv.ErrorLog.Print(line)
+	if got := buf.String(); strings.Contains(got, "198.51.100.4") || !strings.Contains(got, "withheld") {
+		t.Fatal(got)
 	}
 }

@@ -3,6 +3,7 @@ package devicelayer
 import (
 	"bytes"
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/logs"
@@ -22,6 +23,23 @@ func (s *Session) SyncShared(ctx context.Context, vault logs.ID) (bool, error) {
 	}
 	_, err := s.Eng.SyncVault(ctx, vault)
 	return err == nil, err
+}
+
+// RefreshShared syncs a shared vault (SyncShared) and, with anchor, re-anchors it first when its log or heads wait for an
+// anchor of the own account (03 AN-2, 05 RV-2a): a rotation that broke off before it reached the vault, or was resumed
+// after a restart, leaves it like that, and no sync succeeds before the anchor. The CLI and the apps use it alike.
+func (s *Session) RefreshShared(ctx context.Context, vault logs.ID, anchor bool) (bool, error) {
+	granted, err := s.SyncShared(ctx, vault)
+	if !anchor {
+		return granted, err
+	}
+	if !errors.Is(err, logs.ErrAnchorPending) {
+		return granted, err
+	}
+	if err := s.AnchorVault(ctx, vault); err != nil {
+		return false, err
+	}
+	return s.SyncShared(ctx, vault)
 }
 
 // Offer is a vault that waits for the user's acceptance of its owner, or why it cannot be offered: with Err only

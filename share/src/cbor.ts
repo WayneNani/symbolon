@@ -16,7 +16,8 @@ export class CborError extends Error {
 }
 
 const maxDepth = 8;
-const utf8 = new TextDecoder('utf-8', { fatal: true });
+/** ignoreBOM keeps a leading U+FEFF as part of the text: without it the decoder would drop the character. */
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 class Reader {
   pos = 0;

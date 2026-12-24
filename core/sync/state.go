@@ -54,6 +54,7 @@ type ClientState struct {
 	Gossip      []GossipSeen     `cbor:"gossip"`
 	Switches    []Switch         `cbor:"switches,omitempty"`
 	Outbox      []Followup       `cbor:"outbox,omitempty"`
+	Written     []HeadRef        `cbor:"written,omitempty"` // own heads not accepted yet (07 CS-13b)
 	Revocations []ID             `cbor:"revocations,omitempty"`
 	AccountLog  [][]byte         `cbor:"account_log,omitempty"`
 	Copies      []LogCopy        `cbor:"copies,omitempty"`
@@ -230,6 +231,9 @@ func DecodeState(b []byte) (*ClientState, error) {
 	}
 	if err := checkOutbox(s.Outbox); err != nil {
 		return nil, err
+	}
+	if !ascending(s.Written, writtenKey) {
+		return nil, ErrState
 	}
 	if !copySize(s.AccountLog) {
 		return nil, ErrState

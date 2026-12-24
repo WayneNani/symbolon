@@ -88,11 +88,18 @@ class SaveViewModel(
     val username: String get() = save?.username ?: ""
 
     init {
+        viewModelScope.launch { backend.locks.collect { onLocked() } }
         val s = save
         if (s != null) {
             _state.update { it.copy(title = defaultTitle(s.target)) }
             if (backend.lockState.value == LockState.UNLOCKED) step { load() }
         }
+    }
+
+    /** The core locked: what came from the vault goes, and the unlock is offered again. The typed login stays. */
+    private fun onLocked() = _state.update {
+        if (it.phase != SaveState.Phase.READY) return@update it
+        it.copy(phase = SaveState.Phase.LOCKED, vaults = emptyList(), vaultId = "", matches = emptyList())
     }
 
     fun unlock() = step {
@@ -102,8 +109,11 @@ class SaveViewModel(
 
     private suspend fun load() {
         val s = save ?: return
+        val session = backend.locks.value
         val vaults = withContext(io) { backend.overview() }.vaults.filter { it.writable }
         val matches = withContext(io) { backend.autofillCandidates(s.target) }.filter { it.username == s.username }
+        // Locked or cancelled meanwhile: nothing of the vault shows any more.
+        if (save == null || backend.locks.value != session) return
         _state.update {
             it.copy(phase = SaveState.Phase.READY, vaults = vaults, vaultId = vaults.firstOrNull()?.id ?: "",
                 matches = matches,
@@ -153,7 +163,7 @@ class SaveViewModel(
         try {
             f()
         } catch (e: BackendException) {
-            _state.update { it.copy(message = AppViewModel.messageOf(e.code)) }
+            _state.update { it.copy(message = AppViewModel.messageOf(e)) }
         } finally {
             _state.update { it.copy(busy = false) }
         }

@@ -84,6 +84,7 @@ describe('WaitingVaultsView', () => {
     const title = '„Haushalt“ von einem unbekannten Konto (b81e6f02…)';
     expect(await view().findByRole('heading', { name: title })).toBeTruthy();
     expect(view().getByText('in Benutzung')).toBeTruthy();
+    expect(view().getAllByText(/^Diesen Tresor benutzt Symbolon schon, aber du hast seinen Besitzer nie angenommen/)).toHaveLength(1);
     await expectAccessible();
     const decline = view().getByRole('button', { name: `${title} abgeben` });
     await user.click(decline);
@@ -94,6 +95,11 @@ describe('WaitingVaultsView', () => {
     await user.click(dialog.getByRole('button', { name: 'Abgeben' }));
     expect(await screen.findByText('Der Tresor wird nicht mehr benutzt.')).toBeTruthy();
     expect(consent.declined).toEqual(['household']);
+    // The list is read again and the question is gone.
+    await waitFor(() => {
+      expect(view().queryByText('in Benutzung')).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
     // The owner of the other vault is a contact already: no name is asked for.
     await user.click(view().getByRole('button', { name: 'Von Mara annehmen' }));
     const accept = within(await screen.findByRole('dialog'));
@@ -114,6 +120,10 @@ describe('WaitingVaultsView', () => {
     });
     expect(nav().getByRole('button', { name: 'Wartende Tresore mindestens 20 Tresore warten auf deine Entscheidung' })).toBeTruthy();
     expect(await view().findByText(/^Das behauptet nur der Server/)).toBeTruthy();
+    const rows = view().getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows[0]).toMatch(/^Von einer Organisation \(99999999…\), der dieses Gerät nicht beigetreten istTresor 11111111…Das behauptet/);
+    expect(rows[1]).toMatch(/^Tresor 22222222… lässt sich nicht prüfenDer Server hat Daten zurückgehalten/);
+    expect(rows[2]).toBe('Von einem unbekannten Konto (o0…)Tresor v0… · nur lesenAnnehmen …');
     expect(view().getByText(/^Der Server hat Daten zurückgehalten/)).toBeTruthy();
     expect(view().getAllByRole('listitem')).toHaveLength(20);
     expect(view().getAllByRole('button', { name: /annehmen$/ })).toHaveLength(18);

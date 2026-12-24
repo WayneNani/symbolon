@@ -1,7 +1,7 @@
 // Versions and diffs of the FakeBackend. A snapshot holds the whole plaintext of a version, secret values included;
 // snapshots never leave the fake. The diff follows spec 04 HI-6 (items.Diff) closely enough for tests and the preview.
 import { isConcealedKind } from './schema';
-import type { AttachmentView, DiffKind, DiffPath, FieldKind, ItemType, VersionChange } from './types';
+import { OPAQUE_PATHS, type AttachmentView, type DiffKind, type DiffPath, type FieldKind, type ItemType, type VersionChange } from './types';
 
 export interface SnapshotField {
   kind: FieldKind;
@@ -45,13 +45,10 @@ export interface FullDiffEntry {
 }
 
 /** Secret paths besides concealed fields (HI-6). */
-const SECRET_PATHS: ReadonlySet<DiffPath> = new Set<DiffPath>(['notes', 'totp', 'passkey']);
-
-/** Paths whose values never leave the backend, not even on reveal. */
-export const HIDDEN_PATHS: ReadonlySet<DiffPath> = new Set<DiffPath>(['totp', 'passkey']);
+const SECRET_PATHS: ReadonlySet<DiffPath> = new Set<DiffPath>(['notes', ...OPAQUE_PATHS]);
 
 /** Paths that only report the kind of change, without values. */
-const VALUELESS_PATHS: ReadonlySet<DiffPath> = new Set<DiffPath>([...HIDDEN_PATHS, 'trashed']);
+const VALUELESS_PATHS: ReadonlySet<DiffPath> = new Set<DiffPath>([...OPAQUE_PATHS, 'trashed']);
 
 /** Computes the changes from `a` to `b`. Entry ids are stable for the same pair of snapshots. */
 export function diffSnapshots(a: Snapshot, b: Snapshot): FullDiffEntry[] {

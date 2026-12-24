@@ -894,7 +894,8 @@ symbolon-healthcheck.timer`.
 ## Migrationen
 
 - Migrationen liegen eingebettet im Binary (`server/migrations`, goose). `symbolon-admin migrate` läuft als
-  `app_owner`, der Server hat nur `app_rw`. `symbolon-admin status` zeigt Schema-Version und Zählerstände.
+  `app_owner`, der Server hat nur `app_rw`, migriert nie selbst und startet nur auf genau seinem Schema. Bei Konten aus 0.1.x bricht `migrate` vor jeder
+  Änderung ab (Abschnitt „Upgrade“). `symbolon-admin status` zeigt Schema-Version und Zählerstände.
   Weitere Befehle: `account disable`/`enable` (Abschnitt „Konten sperren und entsperren“), `delete-account` und
   `audit-retention` (Abschnitt „Konten löschen und Aufbewahrung des Audits“).
 - **Angewendete Migrationen ändern sich nie**, eine Korrektur ist eine neue Migration (`server-checks.yml` prüft das
@@ -1108,13 +1109,45 @@ belegen (OI-39).
 4. `systemctl stop symbolon-server && systemctl start symbolon-migrate && systemctl start symbolon-server`.
 5. Prüfen: `podman ps`, `/healthz`, Journal (Zeile `starting symbolon-server` mit der neuen Version und dem Commit).
 
+**Schema-Version:** Der Server vergleicht beim Start die Version des Schemas mit den Migrationen, die in ihm stecken, und
+startet nur, wenn beide gleich sind. Sonst endet er mit Code 1 und einer Zeile im Journal:
+
+- „older than this server“: `symbolon-admin migrate` dieser Version fehlt noch. systemd versucht den Start alle 2 s
+  wieder; nach `systemctl start symbolon-migrate` läuft der Server von selbst an, spätestens mit
+  `systemctl start symbolon-server`. Bis dahin ändert er nichts und nimmt keine Anfragen an.
+- „newer than this server“: Die Datenbank wurde schon von einer neueren Version migriert. Migrationen laufen nur
+  vorwärts, und eine ältere Version kennt das neue Schema nicht: den neueren Digest wieder eintragen oder das Backup von
+  vor dem Upgrade zurückspielen.
+
+Geprüft wird nur beim Start. Deshalb den Server vor `migrate` stoppen (Schritt 4), sonst arbeitet der alte bis zu seinem
+nächsten Neustart auf dem neuen Schema. `app_rw` darf dafür genau die Spalte `version_id` von `public.goose_db_version`
+lesen (Migration 00040). Wer ein Backup ohne Rechte zurückspielt (`pg_restore --no-privileges`), sieht ebenfalls „older“;
+dann fehlen `app_rw` alle Rechte, nicht nur dieses.
+
+**Von 0.1.x** gibt es kein Upgrade der Daten: Spätere Versionen lesen Konten, Maschinen und Verzeichnisse von 0.1 nicht
+(spec/28 CM-5). Enthält die Datenbank welche, bricht `symbolon-admin migrate` ab, bevor es etwas ändert, und nennt ihre
+Zahl; die Unit `symbolon-migrate` endet dann mit einem Fehler, und Schritt 4 startet den Server nicht. Nur dieser Befehl
+migriert, der Server selbst ändert das Schema nie. Dann:
+
+1. Digest (bzw. Binaries) wieder auf 0.1.x setzen, `systemctl daemon-reload`, `systemctl start symbolon-server`. Die
+   Datenbank ist unverändert, der alte Server läuft damit weiter; der neue würde auf ihr nicht starten.
+2. Jedes Konto mit den Programmen von 0.1.x exportieren ([cli.md](cli.md), „Verzeichnisse, Konten und verschlüsselte
+   Exporte von 0.1.x“).
+3. Neuen Digest eintragen und einmal mit dem Schalter migrieren: `symbolon-admin migrate --abandon-0.1` (Variante A: das
+   Skript aus Schritt 5 der Einrichtung; Variante B: mit der Umgebung aus `symbolon-migrate.service`). Danach den Server
+   starten, Konten und Maschinen neu anlegen und die Exporte importieren. Einfacher ist oft eine neue, leere Datenbank:
+   Sie braucht keinen Schalter.
+4. Die alten Konten mit `symbolon-admin delete-account <handle> --yes` entfernen. Solange sie da sind, verlangt jedes
+   weitere `migrate` den Schalter, und ihr Handle ist belegt; wer ihn behalten will, löscht das alte Konto vor dem neuen
+   Anlegen.
+
 Nach dem Upgrade auf Migration 00033 (Maschinenfenster, spec/05 MA-7) gibt eine neue Maschine ihre Anfrage erst ab,
 wenn auf einem Gerät des Eigentümers `symbolon machine approve` läuft (es öffnet das Fenster und wartet). Admin-Geräte
 mit einer älteren CLI öffnen das Fenster nicht und können keine neue Maschine mehr freigeben: zuerst die CLI
 aktualisieren. Schon freigegebene Maschinen sind nicht betroffen.
 
 Kein `AutoUpdate=registry`: Ein Upgrade ist eine geprüfte Änderung. Zurück auf die alte Version geht nur, wenn keine
-Migration lief; sonst Backup zurückspielen.
+Migration lief (sonst startet sie nicht, siehe „Schema-Version“); dann das Backup zurückspielen.
 
 ## Überwachung
 

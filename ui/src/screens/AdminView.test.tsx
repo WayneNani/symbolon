@@ -20,6 +20,9 @@ async function openAdmin(...args: Parameters<typeof renderApp>) {
 
 const card = (title: string) => within(screen.getByRole('heading', { name: title }).parentElement as HTMLElement);
 
+/** The value of a row of a settings list. */
+const rowOf = (list: ReturnType<typeof card>, name: string) => list.getByText(name).parentElement?.querySelector('dd')?.textContent;
+
 function proposalItem(text: string): HTMLElement {
   return screen.getByText(text).closest('li') as HTMLElement;
 }
@@ -62,30 +65,36 @@ describe('AdminView', () => {
     expect(policy.getByText(/brauchen 2 von 3 Owner- und Admin-Signaturen/)).toBeTruthy();
     expect(policy.getByText(/können alle ihre Tresore lesen \(admin_access\)/)).toBeTruthy();
     expect(policy.getByText('nur mit Passwort')).toBeTruthy();
-    expect(policy.getByText('höchstens 7 Tage, 100 Abrufe')).toBeTruthy();
+    expect(rowOf(policy, 'Freigabe-Links: höchstens Tage')).toBe('7');
+    expect(rowOf(policy, 'Website-Icons')).toBe('erlaubt');
+    expect(rowOf(policy, 'IdP-Anmeldung: Aussteller')).toBe('keine');
     expect(policy.getByText('beliebig')).toBeTruthy();
     const proposals = card('Vorschläge');
-    expect(proposals.getByText('Lea wird Admin')).toBeTruthy();
-    expect(proposals.getByText('Richtlinie setzen: Freigabe-Links verboten, Export ja, Admins sehen alle Tresore nein')).toBeTruthy();
-    expect(proposals.getByText('Schwellwert auf 3 setzen')).toBeTruthy();
+    expect(proposals.getByText('Lea wird Admin (bisher Mitglied)')).toBeTruthy();
+    expect(proposals.getByText('Richtlinie ändern: 8 Einstellungen')).toBeTruthy();
+    expect(proposals.getByText('Schwellwert von 2 auf 3 setzen')).toBeTruthy();
     expect(proposals.getByText('Nicht lesbarer Vorschlag')).toBeTruthy();
-    expect(proposals.getByText('Jonas aus der Organisation entfernen')).toBeTruthy();
+    expect(proposals.getByText('Jonas (Admin) aus der Organisation entfernen')).toBeTruthy();
     expect(proposals.getByText('Tom als Admin aufnehmen')).toBeTruthy();
-    expect(proposals.getByText('Änderung vom Typ set-ca')).toBeTruthy();
+    expect(proposals.getByText('Änderung vom Typ set-ca, die diese Version nicht anzeigen kann')).toBeTruthy();
     expect(proposals.getByText(/1 Zustimmung ließ sich nicht prüfen/)).toBeTruthy();
     expect(proposals.getByText('Du hast zugestimmt.')).toBeTruthy();
-    expect(within(proposalItem('Lea wird Admin')).getByText(/1 von 2 Zustimmungen · zugestimmt: Mara · läuft ab/)).toBeTruthy();
+    expect(within(proposalItem('Lea wird Admin (bisher Mitglied)')).getByText(/1 von 2 Zustimmungen · zugestimmt: Mara · läuft ab/)).toBeTruthy();
     expect(within(proposalItem('Nicht lesbarer Vorschlag')).getByText('0 von 2 Zustimmungen')).toBeTruthy();
     // Only open proposals the account has not approved can be approved; only open ones cancelled in the log.
-    expect(within(proposalItem('Schwellwert auf 3 setzen')).queryByRole('button', { name: 'Zustimmen' })).toBeNull();
-    expect(within(proposalItem('Schwellwert auf 3 setzen')).queryByRole('button', { name: 'Im Log abbrechen' })).toBeNull();
+    expect(within(proposalItem('Schwellwert von 2 auf 3 setzen')).queryByRole('button', { name: 'Zustimmen' })).toBeNull();
+    expect(within(proposalItem('Schwellwert von 2 auf 3 setzen')).queryByRole('button', { name: 'Im Log abbrechen' })).toBeNull();
     expect(within(proposalItem(
-      'Richtlinie setzen: Freigabe-Links verboten, Export ja, Admins sehen alle Tresore nein',
+      'Richtlinie ändern: 8 Einstellungen',
     )).queryByRole('button', { name: 'Zustimmen' })).toBeNull();
     const members = card('Mitglieder');
     expect(members.getByText('Mara')).toBeTruthy();
     expect(members.getByText('nur gesehen')).toBeTruthy();
     expect(members.getByText('2 Geräte in Hardware, 1 in Software, 1 Passkeys, 8 Recovery-Codes')).toBeTruthy();
+    // An emergency access is named as such and does not count as a recovery code.
+    expect(
+      members.getByText('1 Geräte in Hardware, 0 in Software, 2 Passkeys, 8 Recovery-Codes, Notfallzugang eingerichtet'),
+    ).toBeTruthy();
     const invitations = card('Einladungen');
     expect(invitations.getByText('Tom wartet auf Aufnahme')).toBeTruthy();
     expect(invitations.getByText('offen')).toBeTruthy();
@@ -98,21 +107,78 @@ describe('AdminView', () => {
     await expectAccessible();
   });
 
+  it('shows every setting a policy proposal changes, before and after, also in the confirmation (QU-4)', async () => {
+    const { user, backend } = await openAdmin({}, (b) => {
+      const admin = b.admin as FakeAdmin;
+      const get = admin.getOrgAdmin.bind(admin);
+      admin.getOrgAdmin = (id) =>
+        get(id).then((v) => ({ ...v, proposals: v.proposals.map((p) => (p.id === 'p2' ? { ...p, approvedByMe: false } : p)) }));
+    });
+    const item = proposalItem('Richtlinie ändern: 8 Einstellungen');
+    const check = (list: ReturnType<typeof card>) => {
+      expect(rowOf(list, 'Freigabe-Links')).toBe('nur mit Passwort → verboten');
+      expect(rowOf(list, 'Admins sehen alle Tresore')).toBe('ja → nein');
+      expect(rowOf(list, 'Website-Icons')).toBe('erlaubt → verboten');
+      expect(rowOf(list, 'IdP-Anmeldung: Aussteller')).toBe('keine → https://idp.example.org/');
+      expect(rowOf(list, 'IdP-Anmeldung: Client-ID')).toBe('keine → symbolon');
+      expect(rowOf(list, 'IdP-Anmeldung: höchstens alt (Sekunden)')).toBe('keine → 43200');
+      expect(rowOf(list, 'IdP-Anmeldung: Gruppe')).toBe('keine → ""');
+      expect(rowOf(list, 'require_backup (dieser Version unbekannt)')).toBe('keine → {"days":7}');
+      expect(list.getByText(/^Unverändert: .*Export erlaubt: nein; /)).toBeTruthy();
+    };
+    check(within(item));
+    await user.click(within(item).getByRole('button', { name: 'Zustimmen' }));
+    check(within(await screen.findByRole('dialog')));
+    await expectAccessible();
+    expect(backend.admin).toBeTruthy();
+  });
+
+  it('shows whole ids, the key of a new admin and an abandoned entry, and does not approve what it cannot show', async () => {
+    await openAdmin();
+    const added = within(proposalItem('Tom als Admin aufnehmen'));
+    expect(rowOf(added, 'Konto-ID')).toBe('a5');
+    expect(rowOf(added, 'Erster Schlüssel')).toBe('5f1c');
+    expect(added.getByText(/^NICHT der Schlüssel/)).toBeTruthy();
+    expect(rowOf(within(proposalItem('Jonas (Admin) aus der Organisation entfernen')), 'Konto-ID')).toBe('a3');
+    const fork = within(proposalItem('Abspaltung des Org-Logs auflösen: Zweig mit Eintrag 12 verwerfen'));
+    expect(rowOf(fork, 'Hash des verworfenen Eintrags')).toBe('c0ffee');
+    for (const text of ['Änderung vom Typ set-ca, die diese Version nicht anzeigen kann', 'Nicht lesbarer Vorschlag']) {
+      const other = within(proposalItem(text));
+      expect(other.getByText(/stimmt nur Änderungen zu, die es vollständig anzeigt/)).toBeTruthy();
+      expect(other.queryByRole('button', { name: 'Zustimmen' })).toBeNull();
+    }
+  });
+
+  it('shows a pinned key of a new admin as known, and a role it does not know by its name', async () => {
+    await openAdmin({}, (b) => {
+      const admin = b.admin as FakeAdmin;
+      const get = admin.getOrgAdmin.bind(admin);
+      admin.getOrgAdmin = (id) =>
+        get(id).then((v) => ({
+          ...v,
+          proposals: v.proposals.map((p) =>
+            p.change?.kind === 'add-member' ? { ...p, change: { ...p.change, role: 'auditor', keyState: 'pinned' } } : p,
+          ),
+        }));
+    });
+    expect(within(proposalItem('Tom als auditor aufnehmen')).getByText(/^der Schlüssel, den dieses Gerät/)).toBeTruthy();
+  });
+
   it('approves after a confirmation: the quorum completes or one more approval counts', async () => {
     const { user } = await openAdmin();
-    await user.click(within(proposalItem('Lea wird Admin')).getByRole('button', { name: 'Zustimmen' }));
-    expect(screen.getByRole('dialog').textContent).toContain('Lea wird Admin. Vergleiche die Änderung');
+    await user.click(within(proposalItem('Lea wird Admin (bisher Mitglied)')).getByRole('button', { name: 'Zustimmen' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Lea wird Admin (bisher Mitglied). Vergleiche die Änderung');
     await confirmIn(user, 'Abbrechen');
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    await user.click(within(proposalItem('Lea wird Admin')).getByRole('button', { name: 'Zustimmen' }));
+    await user.click(within(proposalItem('Lea wird Admin (bisher Mitglied)')).getByRole('button', { name: 'Zustimmen' }));
     await confirmIn(user, 'Zustimmen');
     await waitFor(() => {
       expect(toast()).toBe('Quorum erreicht, die Änderung steht im Org-Log.');
     });
     await waitFor(() => {
-      expect(screen.queryByText('Lea wird Admin')).toBeNull();
+      expect(screen.queryByText('Lea wird Admin (bisher Mitglied)')).toBeNull();
     });
     await user.click(within(proposalItem('Tom als Admin aufnehmen')).getByRole('button', { name: 'Zustimmen' }));
     await confirmIn(user, 'Zustimmen');
@@ -123,15 +189,15 @@ describe('AdminView', () => {
 
   it('withdraws and cancels proposals', async () => {
     const { user } = await openAdmin();
-    await user.click(within(proposalItem('Schwellwert auf 3 setzen')).getByRole('button', { name: 'Zurückziehen' }));
+    await user.click(within(proposalItem('Schwellwert von 2 auf 3 setzen')).getByRole('button', { name: 'Zurückziehen' }));
     await confirmIn(user, 'Zurückziehen');
     await waitFor(() => {
       expect(toast()).toBe('Vorschlag zurückgezogen.');
     });
     await waitFor(() => {
-      expect(screen.queryByText('Schwellwert auf 3 setzen')).toBeNull();
+      expect(screen.queryByText('Schwellwert von 2 auf 3 setzen')).toBeNull();
     });
-    await user.click(within(proposalItem('Änderung vom Typ set-ca')).getByRole('button', { name: 'Im Log abbrechen' }));
+    await user.click(within(proposalItem('Änderung vom Typ set-ca, die diese Version nicht anzeigen kann')).getByRole('button', { name: 'Im Log abbrechen' }));
     expect(screen.getByRole('dialog').textContent).toContain('macht alle Zustimmungen');
     await confirmIn(user, 'Im Log abbrechen');
     await waitFor(() => {
@@ -142,7 +208,7 @@ describe('AdminView', () => {
   it('shows a failed approval as a toast', async () => {
     const { user, backend } = await openAdmin();
     backend.admin?.setFailure('approveProposal', 'unavailable');
-    await user.click(within(proposalItem('Lea wird Admin')).getByRole('button', { name: 'Zustimmen' }));
+    await user.click(within(proposalItem('Lea wird Admin (bisher Mitglied)')).getByRole('button', { name: 'Zustimmen' }));
     await confirmIn(user, 'Zustimmen');
     await waitFor(() => {
       expect(toast()).toBe('Der Dienst ist gerade nicht erreichbar.');
@@ -258,6 +324,7 @@ describe('FakeAdmin', () => {
     await expect(admin.getOrgAdmin('nope')).rejects.toEqual(new BackendError('not-found'));
     await expect(admin.approveProposal('team', 'nope')).rejects.toEqual(new BackendError('not-found'));
     await expect(admin.approveProposal('team', 'p3')).rejects.toEqual(new BackendError('invalid'));
+    await expect(admin.approveProposal('team', 'p7')).rejects.toEqual(new BackendError('not-found'));
     const again = await admin.approveProposal('team', 'p2');
     expect(again).toEqual({ appended: false, approvals: 1, threshold: 2 });
     await admin.withdrawProposal('team', 'p2', true);

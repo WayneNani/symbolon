@@ -63,6 +63,15 @@ func (c *chain) Contains(ref LogRef) error {
 	return nil
 }
 
+// holds is Contains for a position that a signed object names: a position beyond the log has a BeyondError as its
+// cause.
+func (c *chain) holds(ref LogRef) error {
+	if ref.Seq >= c.Len() {
+		return &RuleError{Rule: "FR-2", Seq: ref.Seq, Err: ErrRollback, Cause: &BeyondError{Log: c.id, Ref: ref}}
+	}
+	return c.Contains(ref)
+}
+
 // admit checks the rules every log kind applies to the next entry before its type-specific rules: LV-1 (log id),
 // LV-2 (seq, prev), LV-4 (signature order), LV-7 (text in NFC), EV-2 (format version) and the generation (LV-1).
 func (c *chain) admit(e *Entry) error {

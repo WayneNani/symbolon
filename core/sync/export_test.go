@@ -14,3 +14,6 @@ func Superseded(l *logs.VaultLog, f Followup) bool { return superseded(l, f) }
 
 // Idle reports whether no operation is in progress: outside one, the engine fetches nothing and holds no context.
 func (e *Engine) Idle() bool { return e.call == nil }
+
+// Removes reports whether the entry takes write from account or releases it (Authority.Writer, 04 HD-3).
+func Removes(v *logs.VaultLog, e *logs.Entry, account ID) bool { return removes(v, e, account) }

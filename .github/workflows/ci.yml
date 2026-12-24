@@ -91,6 +91,9 @@ jobs:
           go vet ./...
       - name: Tests
         run: go test -count=1 -timeout 30m ./...
+      # Its own module. The nightly job cbordiff adds the comparison with cbor2 and the generated corpus.
+      - name: core/cbor against the case generator of tools/cbordiff
+        run: go test -C tools/cbordiff -count=1 ./...
       - name: govulncheck
         run: make vuln
       - name: Unicode version of the NFC tables in every shipped module (spec/01 EN-4a)
@@ -269,13 +272,15 @@ jobs:
 
   # Mutation testing of the lines a pull request changes in the strict packages (mutonce -diff, gate 95 %): catches
   # tests that execute code without checking its result, which the coverage gates cannot see. The full run over all
-  # strict packages is nightly (nightly.yml).
+  # strict packages is nightly (nightly.yml). Two jobs, each with a part of the operators and the gate for itself: a
+  # large pull request would wait longest for this test. Together they have every operator (TestMutationDiffOperators).
   mutation-diff:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
       BASE_REF: ${{ github.base_ref }}
+      OPS: SBR,ERR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -286,12 +291,39 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Mutation testing of the changed lines (mutonce, score >= 95 %)
-        run: make mutonce MUTONCE_MIN=95 MUTONCE_FLAGS="-diff origin/${BASE_REF}" MUTONCE_JSON=mutonce-diff.json
+        run: make mutonce MUTONCE_MIN=95 MUTONCE_FLAGS="-diff origin/${BASE_REF} -ops ${OPS}" MUTONCE_JSON=mutonce-diff.json
       - name: Upload mutation report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-diff-report
+          path: mutonce-diff.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  mutation-diff-2:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BASE_REF: ${{ github.base_ref }}
+      OPS: ROR,LCR,AOR,RET,SEL
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Mutation testing of the changed lines (mutonce, score >= 95 %)
+        run: make mutonce MUTONCE_MIN=95 MUTONCE_FLAGS="-diff origin/${BASE_REF} -ops ${OPS}" MUTONCE_JSON=mutonce-diff.json
+      - name: Upload mutation report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-diff-report-2
           path: mutonce-diff.json
           if-no-files-found: ignore
           retention-days: 14
@@ -332,6 +364,8 @@ jobs:
         run: |
           out="$(go test -count=1 -run '^TestEndToEnd$' -v ./server/internal/e2e)"
           echo "$out" | grep -- '--- PASS: TestEndToEnd'
+      - name: Data of older versions (docs/release.md "Versionstests")
+        run: make test-versions
       - name: API contract lint and generated code up to date
         run: |
           make generate-api

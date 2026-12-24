@@ -273,8 +273,11 @@ type RecoveryCodes struct {
 
 // DeviceView is one authority of the account.
 type DeviceView struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Kind is "device", "security-key" or "synced-passkey"; KeyStorage is "software" or "hardware" for a device,
+	// "prf-device-bound" or "prf-synced" for a passkey. The log records no more (spec/02 DV-2): neither whether a
+	// device is a phone or a computer, nor in which hardware its key is.
 	Kind       string  `json:"kind"`
 	KeyStorage string  `json:"keyStorage"`
 	Current    bool    `json:"current"`

@@ -357,7 +357,7 @@ func TestForkResolveOwnBranch(t *testing.T) {
 	heads := func() int {
 		raw, err := w.srv.Session(own.Account()).GetHeads(context.Background(), pv, 0)
 		noErr(t, err)
-		return len(raw)
+		return len(raw.Records)
 	}
 	n := heads()
 	r := b.run("y\n"+codes[3]+"\n", "fork", "resolve")

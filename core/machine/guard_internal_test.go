@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,7 @@ func TestStoredFileLimitsBeforeDecoding(t *testing.T) {
 		{"decodeLocal", MaxLocal, func(b []byte) error { _, err := decodeLocal(b); return err }},
 		{"DecodeState", MaxStateFile, func(b []byte) error { _, err := DecodeState(b); return err }},
 		{"openState", MaxStateFile, func(b []byte) error { _, err := openState(key, id, b); return err }},
+		{"openEnvelopes", MaxStateFile, func(b []byte) error { _, err := openEnvelopes(key, id, id, b); return err }},
 		{"openCache", MaxCacheFile, func(b []byte) error { _, err := openCache(key, id, id, b); return err }},
 	} {
 		t.Run(d.name, func(t *testing.T) {
@@ -126,11 +128,54 @@ func TestStoredFilesStrict(t *testing.T) {
 	if _, err := openCache(key, id, logs.NewID(), raw); err != ErrState {
 		t.Fatal("cache file of another vault", err)
 	}
+	env := sealEnvelopes(key, id, v, []received{})
+	if _, err := openEnvelopes(key, id, v, env); err != nil {
+		t.Fatal("control: valid envelopes file", err)
+	}
+	pt := withExtraField(t, must(cbor.Marshal(envelopeList{V: formatVersion, Envelopes: []received{}})))
+	if _, err := openEnvelopes(key, id, v, must(crypto.CAEADSeal(key, labelState, envelopesAD(id, v), pt))); err != ErrState {
+		t.Fatal("envelopes file with unknown key", err)
+	}
+	if _, err := openEnvelopes(key, id, logs.NewID(), env); err != ErrState {
+		t.Fatal("envelopes file of another vault", err)
+	}
 	for _, ttl := range []uint64{0, MaxTTL + 1} {
 		bad := *e
 		bad.TTL = ttl
 		if _, err := openCache(key, id, v, sealCache(key, id, &bad)); err != ErrState {
 			t.Fatalf("cache file with ttl %d: %v", ttl, err)
+		}
+	}
+}
+
+// TestOpenEnvelopes: the file of received envelopes opens for its machine and vault only, with sorted entries of the
+// known version.
+func TestOpenEnvelopes(t *testing.T) {
+	key := crypto.Secret(bytes.Repeat([]byte{7}, 32))
+	id, v := logs.NewID(), logs.NewID()
+	list := []received{{Entry: logs.Hash{1}, Envelope: []byte{1}}, {Entry: logs.Hash{2}, Envelope: []byte{2}}}
+	raw := sealEnvelopes(key, id, v, list)
+	got, err := openEnvelopes(key, id, v, raw)
+	noErr(t, err)
+	if !reflect.DeepEqual(got, list) {
+		t.Fatalf("%v", got)
+	}
+	other := crypto.Secret(bytes.Repeat([]byte{8}, 32))
+	sealed := func(pt []byte) []byte { return must(crypto.CAEADSeal(key, labelState, envelopesAD(id, v), pt)) }
+	for name, open := range map[string]func() ([]received, error){
+		"other key":     func() ([]received, error) { return openEnvelopes(other, id, v, raw) },
+		"other machine": func() ([]received, error) { return openEnvelopes(key, v, v, raw) },
+		"other vault":   func() ([]received, error) { return openEnvelopes(key, id, id, raw) },
+		"unsorted": func() ([]received, error) {
+			return openEnvelopes(key, id, v, sealEnvelopes(key, id, v, []received{list[1], list[0]}))
+		},
+		"other version": func() ([]received, error) {
+			return openEnvelopes(key, id, v, sealed(must(cbor.Marshal(envelopeList{V: 2, Envelopes: list}))))
+		},
+		"no CBOR": func() ([]received, error) { return openEnvelopes(key, id, v, sealed([]byte{0xff})) },
+	} {
+		if got, err := open(); err != ErrState || got != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
@@ -359,7 +404,9 @@ func TestFetchRaisesMinVersion(t *testing.T) {
 	noErr(t, e.AppendVault(ctx, v, []*logs.Entry{entry}))
 	srv.SetRole(v, m.id.id, memserver.RoleRead)
 	noErr(t, m.Accept(grant))
-	m.st.MinVersion = 0
+	st := m.st.clone()
+	st.MinVersion = 0
+	noErr(t, m.save(st))
 	_, err = m.Secrets(ctx, srv.Session(m.id.id), "prod")
 	noErr(t, err)
 	if m.st.MinVersion == 0 {

@@ -119,7 +119,7 @@ func TestAdminView(t *testing.T) {
 	}
 	pid := tm.propose()
 	v := tm.view()
-	if v.Policy.Threshold != 2 || v.Policy.Admins != 2 || !v.Policy.Supported || v.Policy.Settings.ShareLinks != "allow" {
+	if v.Policy.Threshold != 2 || v.Policy.Admins != 2 || !v.Policy.Supported || setting(t, v.Policy.Settings, "share_links") != "allow" {
 		t.Fatalf("policy %+v", v.Policy)
 	}
 	if len(v.Members) != 3 {
@@ -153,7 +153,7 @@ func TestAdminView(t *testing.T) {
 	}
 	p := v.Proposals[0]
 	if p.ID != pid.String() || p.Status != "open" || p.Change.Kind != "set-policy" ||
-		p.Change.Settings.ShareLinks != "forbid" || !slices.Equal(p.Approvers, []string{"Bob"}) || p.ApprovedByMe ||
+		setting(t, p.Change.Settings, "share_links") != "allow -> forbid" || !slices.Equal(p.Approvers, []string{"Bob"}) || p.ApprovedByMe ||
 		p.ExpiresAt == nil || p.Threshold != 2 {
 		t.Fatalf("proposal %+v", p)
 	}
@@ -183,7 +183,7 @@ func TestAdminView(t *testing.T) {
 	if !r.Appended || r.Approvals != 2 || r.Threshold != 2 {
 		t.Fatalf("approval %+v", r)
 	}
-	if v := tm.view(); v.Policy.Settings.ShareLinks != "forbid" || len(v.Proposals) != 0 {
+	if v := tm.view(); setting(t, v.Policy.Settings, "share_links") != "forbid" || len(v.Proposals) != 0 {
 		t.Fatalf("after the approval %+v", v)
 	}
 	// A member whose account log does not validate counts no authorities.
@@ -308,47 +308,122 @@ func TestAdminUnconfirmed(t *testing.T) {
 	wantCode(t, tm.x.b.WithdrawProposal(tm.org.String(), pid.String(), true), CodeInvalid)
 }
 
-// TestAdminDecode: every kind of change decodes to its view; a body that does not decode shows as "other".
+// setting returns the value of the only setting with a key: the new one, with the old one before it if it changes.
+func setting(t *testing.T, settings []PolicySettingView, key string) string {
+	t.Helper()
+	text := func(v *string) string {
+		if v == nil {
+			return "null"
+		}
+		return *v
+	}
+	i := slices.IndexFunc(settings, func(s PolicySettingView) bool { return s.Key == key })
+	if i < 0 {
+		t.Fatalf("no setting %s in %+v", key, settings)
+	}
+	s := settings[i]
+	if !s.Changed {
+		return text(s.New)
+	}
+	return text(s.Old) + " -> " + text(s.New)
+}
+
+// TestAdminDecode (03 QU-4, 13 QR-5): every kind of change decodes to its view with the values before it; a change
+// that does not decode in full is "other" and does not count as shown.
 func TestAdminDecode(t *testing.T) {
 	tm := newTeam(t)
 	s := tm.x.app.s
 	bob := tm.bob.acct()
-	enc := func(v any) []byte {
-		b, err := cbor.Marshal(v)
+	o, err := tm.bob.eng.SyncOrg(tm.w.ctx, tm.org)
+	must(t, err)
+	change := func(typ string, body any) *ProposalChange {
+		t.Helper()
+		b, err := cbor.Marshal(body)
 		must(t, err)
-		return b
+		return s.change(o, &logs.Proposal{Type: typ, Body: b, Base: o.Head()})
 	}
-	cases := []struct {
-		typ  string
-		body []byte
-		want string
-	}{
-		{logs.TypeSetRole, enc(logs.OrgSetRoleBody{Member: bob, Role: logs.OrgMember}), "set-role"},
-		{logs.TypeRemoveMember, enc(logs.RemoveMemberBody{Member: bob}), "remove-member"},
-		{logs.TypeAddMember, enc(logs.AddMemberBody{Member: logs.AccountRef{Account: bob}, Role: logs.OrgAdmin}), "add-member"},
-		{logs.TypeSetThreshold, enc(logs.SetThresholdBody{Threshold: 3}), "set-threshold"},
-		{logs.TypeSetPolicy, enc(logs.DefaultPolicy().Body()), "set-policy"},
-		{logs.TypeSetRole, []byte{0xff}, "other"},
-		{logs.TypeRemoveMember, []byte{0xff}, "other"},
-		{logs.TypeAddMember, []byte{0xff}, "other"},
-		{logs.TypeSetThreshold, []byte{0xff}, "other"},
-		{logs.TypeSetPolicy, []byte{0xff}, "other"},
-		{"set-ca", nil, "other"},
+	pin, _ := s.eng.Pin(bob)
+	stranger := logs.AccountRef{Account: logs.NewID()}
+	add := func(m logs.AccountRef) *ProposalChange {
+		return change(logs.TypeAddMember, logs.AddMemberBody{Member: m, Role: logs.OrgAdmin})
 	}
-	for _, c := range cases {
-		got := s.change(&logs.Proposal{Type: c.typ, Body: c.body})
-		if got.Kind != c.want {
-			t.Fatalf("%s: %+v", c.typ, got)
+	if c := change(logs.TypeSetRole, logs.OrgSetRoleBody{Member: bob, Role: logs.OrgMember}); c.Kind != "set-role" ||
+		*c.Member != "Bob" || *c.AccountID != bob.String() || *c.OldRole != "admin" || *c.Role != "member" || c.Key != nil {
+		t.Fatalf("set-role %+v", c)
+	}
+	if c := change(logs.TypeRemoveMember, logs.RemoveMemberBody{Member: bob}); c.Kind != "remove-member" ||
+		*c.Member != "Bob" || *c.OldRole != "admin" {
+		t.Fatalf("remove-member %+v", c)
+	}
+	if c := add(pin.Account); c.Kind != "add-member" || *c.Role != "admin" || *c.Key != pin.Account.Genesis.String() ||
+		*c.KeyState != "pinned" {
+		t.Fatalf("add-member %+v", c)
+	}
+	if c := add(logs.AccountRef{Account: bob}); *c.KeyState != "differs" {
+		t.Fatalf("add-member with another key %+v", c)
+	}
+	if c := add(stranger); *c.KeyState != "unpinned" || len(*c.Member) != 8 || *c.AccountID != stranger.Account.String() {
+		t.Fatalf("add-member of a stranger %+v", c)
+	}
+	if c := change(logs.TypeSetThreshold, logs.SetThresholdBody{Threshold: 3}); c.Kind != "set-threshold" ||
+		*c.OldThreshold != 2 || *c.Threshold != 3 {
+		t.Fatalf("set-threshold %+v", c)
+	}
+	if c := change(logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: logs.LogRef{Seq: 4}}); c.Kind != "resolve-fork" ||
+		*c.Seq != 4 || *c.Hash != (logs.Hash{}).String() {
+		t.Fatalf("resolve-fork %+v", c)
+	}
+
+	// A policy change lists every setting, also icons, the IdP requirement and keys this version does not know.
+	pol := logs.DefaultPolicy()
+	pol.Icons, pol.IdP = logs.IconsForbid, &logs.IdPPolicy{Issuer: "https://idp.example/", ClientID: "c", MaxAge: 7200}
+	body := pol.Body()
+	body.Policy["x_new"] = logs.RawCBOR{0x07}
+	c := change(logs.TypeSetPolicy, body)
+	for key, want := range map[string]string{"icons": "allow -> forbid", "idp.issuer": "null -> https://idp.example/",
+		"idp.client_id": "null -> c", "idp.max_age": "null -> 7200", "idp.group": `null -> ""`, "x_new": "null -> 7",
+		"export": "true"} {
+		if got := setting(t, c.Settings, key); c.Kind != "set-policy" || got != want {
+			t.Errorf("%s: %s, want %s", key, got, want)
 		}
 	}
-	if got := s.change(&logs.Proposal{Type: logs.TypeSetRole, Body: enc(logs.OrgSetRoleBody{Member: logs.NewID(),
-		Role: logs.OrgAdmin})}); len(*got.Member) != 8 {
-		t.Fatalf("an unknown account is shown by its short id: %+v", got)
+	if n := len(logs.PolicyKeys()) + 1; len(c.Settings) != n {
+		t.Fatalf("%d settings, want %d", len(c.Settings), n)
 	}
-	v := s.proposalView(sync.ProposalView{ID: logs.NewID(), Status: sync.ProposalInvalid, Err: errors.New("x")})
-	if v.Change != nil || v.ExpiresAt != nil {
+
+	for _, typ := range []string{logs.TypeSetRole, logs.TypeRemoveMember, logs.TypeAddMember, logs.TypeSetThreshold,
+		logs.TypeSetPolicy, logs.TypeResolveFork, "set-ca"} {
+		if c := change(typ, "garbage"); c.Kind != "other" || *c.Type != typ || (ProposalView{Change: c}).shown() {
+			t.Fatalf("%s: %+v", typ, c)
+		}
+	}
+	if c := change("x\u202e", nil); *c.Type != `"x\u202e"` {
+		t.Fatalf("type %q", *c.Type)
+	}
+	v := s.proposalView(o, sync.ProposalView{ID: logs.NewID(), Status: sync.ProposalInvalid, Err: errors.New("x")})
+	if v.Change != nil || v.ExpiresAt != nil || v.shown() {
 		t.Fatalf("undecodable proposal %+v", v)
 	}
+}
+
+// TestAdminApproveUndecoded (03 QU-4): a proposal whose change the view could not show is not approved.
+func TestAdminApproveUndecoded(t *testing.T) {
+	tm := newTeam(t)
+	pid := tm.propose()
+	tm.w.net.relayTamper = func(list []sync.RelayedProposal) []sync.RelayedProposal {
+		for i := range list {
+			p, err := logs.DecodeProposal(list[i].Payload)
+			must(t, err)
+			p.Type = "set-ca"
+			list[i].Payload = p.Encode()
+		}
+		return list
+	}
+	if v := tm.view(); len(v.Proposals) != 1 || v.Proposals[0].Change.Kind != "other" {
+		t.Fatalf("proposals %+v", v.Proposals)
+	}
+	_, err := tm.x.b.ApproveProposal(tm.org.String(), pid.String())
+	wantCode(t, err, CodeNotFound)
 }
 
 // unconfirm replaces the app's device by the same device restored as unconfirmed (UC-2), as after a recovery.
@@ -377,8 +452,10 @@ func TestCountAuthorities(t *testing.T) {
 	var v OrgMemberView
 	countAuthorities([]*logs.Authority{auth(logs.AuthorityDevice, logs.StorageHardware, false),
 		auth(logs.AuthorityDevice, logs.StorageSoftware, false), auth(logs.AuthorityDevice, logs.StorageSoftware, true),
-		auth(logs.AuthorityPasskey, "", false), auth(logs.AuthorityRecovery, "", false)}, &v)
-	if v.HardwareDevices != 1 || v.SoftwareDevices != 1 || v.Passkeys != 1 || v.RecoveryCodes != 1 {
+		auth(logs.AuthorityPasskey, "", false), auth(logs.AuthorityRecovery, "", false),
+		auth(logs.AuthorityEmergency, "", false), auth(logs.AuthorityEmergency, "", true), auth("future", "", false)}, &v)
+	want := OrgMemberView{HardwareDevices: 1, SoftwareDevices: 1, Passkeys: 1, RecoveryCodes: 1, EmergencyAccess: 1}
+	if v != want {
 		t.Fatalf("%+v", v)
 	}
 }

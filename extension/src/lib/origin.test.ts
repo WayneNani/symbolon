@@ -14,6 +14,12 @@ describe('siteOf', () => {
     expect(siteOf(url)).toEqual(want);
   });
 
+  it('takes hosts of up to 253 characters', () => {
+    const host = (last: number): string => [...Array.from({ length: 3 }, () => 'a'.repeat(63)), 'b'.repeat(last)].join('.');
+    expect(siteOf(`https://${host(61)}/`)?.host).toHaveLength(253);
+    expect(siteOf(`https://${host(62)}/`)).toBeNull();
+  });
+
   it.each([undefined, 'not a url', 'file:///etc/passwd', 'data:text/html,x', 'about:blank', 'chrome-extension://abc/popup.html',
     'https://[::1]/', 'ftp://example.org/', `https://${'a'.repeat(250)}.org/`])('refuses %s', (url) => {
     expect(siteOf(url)).toBeNull();

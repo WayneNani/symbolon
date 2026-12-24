@@ -11,6 +11,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -269,6 +271,44 @@ func MigrationVersion(ctx context.Context, ownerURL string, requireTLS bool) (in
 	}
 	defer closeDB()
 	return p.GetDBVersion(ctx)
+}
+
+// Errors of CheckSchema.
+var (
+	ErrSchemaOld = errors.New("store: the database schema is older than this server: run symbolon-admin migrate of the same version")
+	ErrSchemaNew = errors.New("store: the database schema is newer than this server: run the server of the version that " +
+		"migrated it (migrations do not go back)")
+)
+
+// CheckSchema compares the version of the database schema with the newest embedded migration. It reads as app_rw, which
+// may do so from migration 00040 on: a version it cannot read is older.
+func (s *Store) CheckSchema(ctx context.Context) error {
+	want := newestMigration()
+	var have int64
+	err := s.pool.QueryRow(ctx, "select coalesce(max(version_id), 0) from public.goose_db_version").Scan(&have)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		if slices.Contains([]string{"42501", "42P01"}, pgErr.Code) { // insufficient_privilege, undefined_table
+			return fmt.Errorf("%w (needed: %d)", ErrSchemaOld, want)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case have < want:
+		return fmt.Errorf("%w (version %d, needed: %d)", ErrSchemaOld, have, want)
+	case have > want:
+		return fmt.Errorf("%w (version %d, known: %d)", ErrSchemaNew, have, want)
+	}
+	return nil
+}
+
+// newestMigration is the version of the last embedded migration.
+func newestMigration() int64 {
+	files, _ := fs.Glob(migrations.FS, "*.sql") // the pattern is valid
+	v, _ := goose.NumericComponent(files[len(files)-1])
+	return v
 }
 
 // provider parses the URL once, up front (a malformed one fails here rather than at the first query), and hands

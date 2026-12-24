@@ -81,6 +81,18 @@ describe('LockScreen', () => {
     backend.setFailure('unlock', 'unlock-failed');
     await user.click(button);
     expect((await screen.findByRole('alert')).textContent).toBe('Entsperren fehlgeschlagen. Bitte erneut versuchen.');
+    // Giving up the local state is offered only when it is gone, never after another failure.
+    expect(screen.queryByRole('button', { name: 'Neu beginnen …' })).toBeNull();
+  });
+
+  it('does not offer a new state after another failure of the security key', async () => {
+    const backend = new FakeBackend({ securityKey: { keys: 1, keyStoreCopy: false } });
+    vi.spyOn(backend.securityKey as NonNullable<typeof backend.securityKey>, 'unlockWithSecurityKey').mockRejectedValue(new BackendError('security-key'));
+    const user = userEvent.setup();
+    render(<App backend={backend} />);
+    await user.click(await screen.findByRole('button', { name: 'Mit Sicherheitsschlüssel entsperren' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Neu beginnen …' })).toBeNull();
   });
 
   it('starts a new state only after a question when the state of the device is gone', async () => {

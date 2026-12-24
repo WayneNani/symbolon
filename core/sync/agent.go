@@ -123,7 +123,11 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 	if err := agent.CheckBundle(f.Record, b); err != nil {
 		return err
 	}
-	r, err := agent.OpenRequest(d.Identity(), b, e.ownAccount(), l.Machine, l.ID, l.Envelope)
+	own, err := e.CurrentIdentity(ctx, d)
+	if err != nil {
+		return err
+	}
+	r, err := agent.OpenRequest(own, b, e.ownAccount(), l.Machine, l.ID, l.Envelope)
 	if err != nil {
 		return err
 	}
@@ -227,7 +231,7 @@ func (e *Engine) DecideAgent(ctx context.Context, at AgentTransport, d *account.
 
 // decide signcrypts the decision of a checked view: a denial, an approval with the value, for a secret with a broker
 // an approval with a grant, for a TOTP secret one with the code at now (AG-11, AG-17, AG-24). The view passed
-// checkAgent, so none of the calls can fail: the value passed agent.Value (non-empty, at most an item field's
+// checkAgent, which loaded the identity, so none of the calls can fail: the value passed agent.Value (non-empty, at most an item field's
 // agent.MaxValue bytes), the broker bundle agent.CheckBroker, the TOTP configuration agent.TOTPOf and the request's
 // mode agent.Check.
 func (v *AgentRequestView) decide(d *account.Device, approve bool, now uint64) []byte {

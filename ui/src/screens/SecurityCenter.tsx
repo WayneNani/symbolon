@@ -20,8 +20,7 @@ import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 
 const deviceIcon: Record<DeviceKind, IconName> = {
-  desktop: 'monitor',
-  phone: 'phone',
+  device: 'device',
   'security-key': 'key',
   'synced-passkey': 'key',
 };

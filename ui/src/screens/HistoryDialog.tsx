@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useBackend } from '../backend/context';
-import { ITEM_TYPES, type DiffEntry, type DiffKind, type ItemDetail, type ItemHistory, type ItemType } from '../backend/types';
+import { ITEM_TYPES, OPAQUE_PATHS, type DiffEntry, type DiffKind, type ItemDetail, type ItemHistory, type ItemType } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { Icon } from '../components/icons';
 import { useFailure } from '../components/toast';
@@ -222,8 +222,8 @@ function DiffRow({
   const { t } = useI18n();
   const fail = useFailure();
   const label = pathLabel(entry, t);
-  // TOTP and passkey changes are never revealed (the backend rejects it); only the fact of the change is shown.
-  const hidden = entry.path === 'totp' || entry.path === 'passkey';
+  // These changes are never revealed (the backend rejects it); only the fact of the change is shown.
+  const hidden = OPAQUE_PATHS.has(entry.path);
   const shown = revealed !== undefined;
 
   const value = () => {

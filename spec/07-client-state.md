@@ -41,6 +41,7 @@ ClientState = {
   ?kept:       { abandoned: LogRef, orgs: [ { id, hwm: LogRef } ], vaults: [ { id, hwm: LogRef } ],
                  heads: [ { vault: id, seq: uint, hash: hash } ] },  # positions of a kept branch (CS-13a)
   ?outbox:     [ Followup ],                                        # pending follow-ups (05 SH-9), in order
+  ?written:    [ { vault: id, seq: uint, hash: hash } ],            # own heads not accepted yet (CS-13b)
   ?revocations: [ id ],                                             # removed authorities still to revoke at the
                                                                     #   server (05 RV-5), sorted
   ?account_log: [ bytes ],                                          # the own account log's acknowledged entries
@@ -66,7 +67,8 @@ ClientState = {
 Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
              "vault-member" | "org-member", target: id, role: text, ?payload: bytes }
       # envelope kinds: payload = the SC envelope the entry references by hash, role = ""; mirror kinds: no payload,
-      # role = the server-side role ("" removes)
+      # role = the server-side role ("" removes). 05 RV-9 (specified, not implemented) adds the kind "vault-mirror":
+      # entry = the log's last position when it was added, role = "", no payload; the role comes from the log
 Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
 Tlog = { view: View,                                   # 20 §5.1: size, root, frontier, per tag the logged entries,
@@ -175,6 +177,17 @@ Stored by the platform module beside the state file, never in it:
   record (`heads`), the log positions become marks as 05 §5 says, and `kept` is removed; the switch of an own
   resolution of another abandoned entry removes it unused, and only those switches use it. On load the lists are sorted by id (heads by vault) without duplicates, the
   `heads` of a switch as well, else `ErrState`.
+- CS-13b (own heads, 03 AN-2): before a device uploads a head it records it in `written` in a state write
+  of its own. A device that writes again without a sync that came through signs another head for the same position and
+  records it as well: it cannot know which of them the server has. The records of a vault go when the accepted chain
+  reaches their position. If another own device rotated the
+  account meanwhile and such a head waits for an anchor (03 AN-1), the device accepts the chain up to exactly that head
+  against the account log up to the author position the head names, and the check of 03 AN-2 does not count it, nor what
+  precedes it, as a possible forgery. A head by the superseded identity after it, or one that is not recorded, waits and
+  is shown as before. The list is sorted by vault and hash without duplicates, else `ErrState`; the switch of an account log
+  clears it, the reset of a vault (03 FR-10) removes that vault's. A client from before `written` refuses a state that
+  holds such a record (`ErrState`, as in CS-16). A head whose upload was cut off is not always written again: its
+  record then stays, without further effect, until the next write to the vault.
 - CS-16 (copies of org, vault and pinned account logs, OI-16, OI-189): the state carries, per org and vault log with
   a mark and per pinned account (02 PN-1; its mark is the pin's `seen`), the last validated entries up to the mark
   (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of
@@ -516,7 +529,11 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
      fail the unlock; the next one tries again. Two commands at the same time each write a valid file.
 - KS-19 (PIN): at least 6 characters (Unicode code points after NFC) and at most 128 bytes of UTF-8, asked twice at
   setup and once by every command that opens the device; an input that breaks these rules is refused without an
-  attempt at the TPM. Version 2 stretches the PIN first:
+  attempt at the TPM. A **new** PIN needs at least **10** characters if the TPM does not limit PIN guesses at that moment
+  (KS-21), on every way to a new device (`init`, `pair`, `recover`, `unlock --key`); the store checks it itself
+  (`tpmstore.ErrPIN`), and the client names the reason and the minimum before the user types. The longer minimum never
+  applies to an unlock: a PIN from before the rule (2026-12-22), or one chosen while the TPM limited the guesses, keeps
+  opening, and a version 1 file is replaced under its old PIN (KS-18). Version 2 stretches the PIN first:
   `K = Argon2id(PIN, salt = LABEL("tpm-pin-stretch") ‖ store id, m = 256 MiB, t = 3, p = 4, 32 bytes)`,
   authValue = lowercase hex of `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-auth"), 16)` (32 ASCII
   bytes), mask = `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-mask"), 32)`. Version 1 has the
@@ -569,8 +586,8 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
     only if `lockoutAuthSet` is set **and** the parameters allow at most 100,000 guesses in a year
     (`TPM_PT_MAX_AUTH_FAIL` + one year / `TPM_PT_LOCKOUT_INTERVAL`).
   - **Otherwise** the store still works (no refusal: it would exclude most machines), but the client says so before
-    each PIN prompt: at setup in full (what a thief could do, a long PIN, a lockout authorization, removing a stolen
-    device), at every unlock in one line; and the device does not register `"hardware"` (KS-22).
+    each PIN prompt: at setup in full (what a thief could do, the longer minimum of KS-19, a lockout authorization,
+    removing a stolen device), at every unlock in one line; and the device does not register `"hardware"` (KS-22).
 - KS-22 (`storage`): the device registers `"hardware"` (02 DV-2) only if the TPM limits PIN guesses at setup (KS-21):
   otherwise the PIN is not enforced by the hardware, as with a security key that does not enforce user verification
   (KS-14c). It also registers `"software"` if `manufacturer` is that of a known software TPM: `"IBM"`, the reference
@@ -709,8 +726,8 @@ OfflineCopy = { v: 1,
   search index) are encrypted as `CAEAD(K_state, "client-state", {holder, file: text, counter: uint}, content)`.
   `file` names the file ("state", "log/<kind>/<id>", "blobs/<vault>", "index", "health" for the
   health-check cache of 10 HE-22, "favorites" for the desktop app's favourites of KS-8, "offline" and
-  "offline-digest" for the apps' offline copy of CS-18; these four are written with counter 0); `counter` is the
-  state's write counter at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
+  "offline-digest" for the apps' offline copy of CS-18, "emergency-setup" for an unfinished setup of 12 EA-7; these
+  five are written with counter 0); `counter` is the state's write counter at the time of writing. The own account log is not a separate file: its copy is part of the state (CS-13).
 - CS-3: `K_state` is independent of AK, so the state survives AK rotations and is readable before the server is
   reachable. It is wrapped under `KEK_dev` only.
 - CS-4: writes are atomic (write new file, sync, rename). `counter` increases by one per write of the state file.
@@ -751,7 +768,9 @@ OfflineCopy = { v: 1,
   that a rollback or fork presented after a restart cannot replace the copy. The one exception are follow-ups (05
   SH-9): an operation adds them to the persisted state before it uploads the entries they follow (one extra write),
   so that they survive a failure of the rest of the operation. A second exception are transparency alarms (20 TL-7):
-  the alarm is written although the operation that found it fails.
+  the alarm is written although the operation that found it fails. A third exception comes with 04 HD-11 (specified, not
+  implemented, OI-308): when heads violate a barrier, the vault log's mark and copy are kept although the sync of the
+  vault fails, so that a restart does not forget the barrier.
 - CS-5: a local attacker who replaces the state file by an older copy is outside the threat model (compromised
   endpoint). Platforms with a rollback-resistant counter (TPM NV index, Android rollback-resistant keys) MAY bind
   `counter` to it.
@@ -799,12 +818,15 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   the server refuses to serve to the account (forbidden or not found: the account was removed from the vault, 05 §9)
   is not compared: the receiver cannot read the vault, so there is no state to roll back; the handed-over position
   becomes its high-water mark if higher (a floor for a later sync, FR-1; the same seq with another hash is a fork),
-  and the vault's head is not compared. The head of an org vault whose org policy requires an IdP login that the receiver does not hold
+  and the vault's head is not compared. If the server still serves the log and the log, validated up to the handed-over
+  position, names the account no principal, a receiver without the vault's keys does not compare the head either (a
+  grant that lost the race for its position leaves such a membership). The head of an org vault whose org policy requires an IdP login that the receiver does not hold
   (24 IP-17: a paired device has none yet) is not compared either: the receiver loads none of its keys and accepts
   none of its heads (fail closed), its vault log is still validated up to the handed-over position (the log needs no
   login, IP-18), and the heads follow at the first sync after its own login. A handed-over vault is used whoever owns
   it (05 SH-11): the giver is a confirmed device of the user that uses it. Pairing does not fail on it; the same
-  holds for the gossip comparison (XC-2). Org logs are compared in the same way, after the org pins are merged
+  holds for the gossip comparison (XC-2). A vault that waits (XC-2) does not stop the merge: its handed-over log position
+  becomes the high-water mark, and its head is compared with the next gossip. Org logs are compared in the same way, after the org pins are merged
   (HO-3): a handed-over position is fetched and validated; for an org without a pin, a log the server refuses to serve
   and a log that waits for an anchor (03 AN-1) it becomes the high-water mark. The position of an org whose pin
   conflicts (HO-3) names another log and is ignored.
@@ -857,6 +879,18 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
 - MS-6 (OI-324): the operations of several processes on one machine directory run one after the other (CS-4a), each on
   the state as it is stored. The sign-in happens before the lock, so an unreachable server does not queue them. In a
   directory that takes no lock file (a read-only mount) reads from the cache still work; nothing is written there.
+- MS-7 (vault keys of later epochs): a grant carries the keys of the epochs up to its own, each later `rotate` an
+  envelope with the key of the new one (03 VL-5). If an item needs a key the machine does not have, it fetches its
+  envelopes (`GetMachineEnvelopes`) **once** in that read and takes those that pass the checks of MS-5: referenced by
+  hash for this machine in a `grant` or `rotate` of the validated vault log, sealed by the admin who signed it,
+  `tk_commit` (03 VL-6). The others are ignored. If the key is still missing, the read fails with
+  `machine.ErrNoEnvelope`, without values and without the cache (the server was reachable, MS-3); the next read asks
+  again. If the server becomes unreachable at this request, MS-3 applies. After a successful read the machine keeps the
+  envelopes per vault in the file `envelopes-<vault id>`,
+  `CAEAD(K_state, "client-state", {holder, file, counter: 0}, CBOR{v: 1, envelopes: [ { entry, envelope } ]})`, and
+  checks them against the vault log on every read. The file is a copy of what the server holds: missing or damaged, it
+  is fetched again. It is not part of MachineState, so that versions that do not know it keep reading the state. A
+  machine that is no longer a principal of the validated vault log gets `machine.ErrRevoked`, never the cache.
 
 ## 7. Head cross-check between own devices (phase 1)
 
@@ -875,7 +909,11 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   shorter is a rollback); the same position with a different hash is a fork alarm. This holds for the account log, org
   logs, vault logs and heads alike. Keys, orgs and vaults the server
   refuses to serve to the account are handled as in HO-1. A vault whose owner is not accepted on this device (05 SH-11)
-  is not compared and leaves no mark; once its owner is accepted, the next gossip record compares it.
+  is not compared and leaves no mark; once its owner is accepted, the next gossip record compares it. A vault that waits,
+  because its log or heads wait for an anchor (03 AN-1) or because the envelope with its key has not arrived (05 SH-9),
+  stops only its own comparison: the client goes on with the other vaults, shows the waiting one, and does not record the
+  gossip as seen, so that the next check compares it again (`Engine.Uncompared`). Another entry at a reported position of
+  the log that was read is a fork also while it waits.
 - XC-3: gossip is a hint. It never makes a client accept state; it only triggers fetching and alarms. A removed
   authority cannot produce gossip under `AK_{e+1}`. Records that do not decode, that name an authority which is not
   an active device of the account (or the holder itself), that use another AK epoch than the reader's, whose counter

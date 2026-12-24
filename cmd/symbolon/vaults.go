@@ -18,6 +18,7 @@ import (
 // items in the personal vault (E2E-encrypted, synced between the own devices): type note, title = vault name, tag
 // dirTag and one text field labelled dirLabel with the vault id in hex. Item lists of the personal vault hide them.
 const (
+	recordTag   = "symbolon:" // starts the tags of directory and name records (04 IT-15)
 	dirTag      = "symbolon:vault"
 	dirLabel    = "vault-id"
 	personalArg = "personal"
@@ -28,17 +29,19 @@ type vaultRef struct {
 	id   logs.ID
 }
 
-// entry is one item of a vault as the CLI shows it: id, revision and plaintext (nil for an unsupported plaintext).
+// entry is one item of a vault as the CLI shows it: id, revision, the account that wrote the revision (IT-3) and
+// plaintext (nil for an unsupported plaintext).
 type entry struct {
-	id    logs.ID
-	rev   uint64
-	plain *items.Plain
+	id     logs.ID
+	rev    uint64
+	author logs.ID
+	plain  *items.Plain
 }
 
 // isDirectory reports whether an item is a directory or name record of the CLI (vaults, orgs, groups, contacts,
 // vault names): a tag with the prefix "symbolon:". Item lists hide them.
 func isDirectory(p *items.Plain) bool {
-	return p != nil && slices.ContainsFunc(p.Tags, func(t string) bool { return strings.HasPrefix(t, "symbolon:") })
+	return p != nil && slices.ContainsFunc(p.Tags, func(t string) bool { return strings.HasPrefix(t, recordTag) })
 }
 
 // entries returns the items of a vault at the accepted head (tombstones included), sorted by id.
@@ -71,7 +74,7 @@ func (x *device) readEntries(vault logs.ID) ([]entry, error) {
 		if err != nil {
 			p = nil // outside the schema (IT-13): shown as unsupported
 		}
-		out = append(out, entry{id: logs.ID(t.Item), rev: t.Rev, plain: p})
+		out = append(out, entry{id: logs.ID(t.Item), rev: t.Rev, author: logs.ID(rev.Header.Author.Account), plain: p})
 	}
 	return out, nil
 }
@@ -177,11 +180,14 @@ func (x *device) signer() logs.Signer {
 	return logs.Signer{Account: l.Account(), Ref: l.Head()}
 }
 
-// writeItem seals a new revision of item in vault and writes a head (SY-3: after a lost race the vault is synced
-// and the revision written once more). Attachments of p are carried over from the accepted revision (AT-4).
+// writeItem writes a new item: it never replaces an accepted revision, which the caller has not seen (04 SY-3a). Changes
+// of an item build on the accepted revision (writeItemWith).
 func (x *device) writeItem(ctx context.Context, vault, item logs.ID, p *items.Plain) error {
-	return x.writeItemWith(ctx, vault, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
-		return carryAttachments(k, cur, p)
+	return x.writeItemWith(ctx, vault, item, func(_ *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		if cur != nil {
+			return nil, errChanged
+		}
+		return p, nil
 	})
 }
 
@@ -189,7 +195,8 @@ func (x *device) writeItem(ctx context.Context, vault, item logs.ID, p *items.Pl
 // a new item). It is called again after a lost race.
 type buildFunc func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error)
 
-// writeItemWith is writeItem for a plaintext that depends on the revision key (new attachments, AT-1).
+// writeItemWith seals a new revision of item in vault and writes a head (SY-3: after a lost race the vault is synced,
+// with its keys, since the winner may have rotated it, and the revision is built and written once more).
 func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build buildFunc) error {
 	if err := x.writable(); err != nil {
 		return err
@@ -199,7 +206,7 @@ func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build b
 		if err = x.tryWrite(ctx, vault, item, build); !errors.Is(err, sync.ErrConflict) {
 			return err
 		}
-		if _, err := x.eng.SyncVault(ctx, vault); err != nil {
+		if err := x.layer().SyncVault(ctx, vault); err != nil {
 			return err
 		}
 	}

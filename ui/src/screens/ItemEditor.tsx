@@ -18,6 +18,7 @@ import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { Input, Label, Select, Textarea } from '../components/ui/input';
 import { useI18n, type MessageKey } from '../i18n';
 import { cn } from '../lib/cn';
+import { parseTags, tagText } from '../lib/tags';
 
 export type EditorMode = { kind: 'create'; vaultId: string | null } | { kind: 'edit'; item: ItemDetail };
 
@@ -95,9 +96,11 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
   const [type, setType] = useState<ItemType>(editing === null ? 'login' : (editing.type as ItemType));
   const [vaultId, setVaultId] = useState(preferred?.id ?? '');
   const [title, setTitle] = useState(editing?.title ?? '');
-  const [urls, setUrls] = useState(editing?.urls.join('\n') ?? '');
+  const storedUrls = editing?.urls.join('\n') ?? '';
+  const [urls, setUrls] = useState(storedUrls);
   const [notes, setNotes] = useState(editing?.notes ?? '');
-  const [tags, setTags] = useState(editing?.tags.join(', ') ?? '');
+  const storedTags = editing?.tags ?? [];
+  const [tags, setTags] = useState(tagText(storedTags));
   const [fields, setFields] = useState(() => initialFields(mode, type));
   const [nextKey, setNextKey] = useState(100);
   const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set());
@@ -168,13 +171,15 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
       label: field.label,
       value: field.concealed ? secretValue(field) : field.value,
     }));
+    // What was not edited stays as it is, also where typed text would be trimmed or split: notes may begin with an
+    // indented line, an imported tag may contain a comma (parseTags).
     const draft: ItemDraft = {
       type,
-      title: title.trim(),
-      urls: schema.urls ? splitList(urls, '\n') : [],
+      title: title === editing?.title ? title : title.trim(),
+      urls: editing !== null && urls === storedUrls ? editing.urls : schema.urls ? splitLines(urls) : [],
       fields: draftFields,
-      notes: notes.trim(),
-      tags: splitList(tags, ','),
+      notes: notes === editing?.notes ? notes : notes.trim(),
+      tags: parseTags(tags, storedTags),
       totpSecret,
     };
     setSaving(true);
@@ -438,9 +443,9 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
   );
 }
 
-function splitList(text: string, separator: string): string[] {
+function splitLines(text: string): string[] {
   return text
-    .split(separator)
+    .split('\n')
     .map((part) => part.trim())
     .filter((part) => part !== '');
 }

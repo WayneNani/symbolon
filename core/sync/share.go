@@ -49,15 +49,22 @@ func writable(d *account.Device) error {
 	return nil
 }
 
-// mayWrite checks UC-2 and FR-4 for the engine's own device before an upload that carries no device (heads,
-// attachments, vault-log entries). A replica that is not an account.Device (a machine or a verifier) holds no write
-// right in any vault (MK-3) and is refused (ErrInvalid).
+// mayWrite checks UC-2, FR-4 and 05 §6 step 7 (account.ErrAKOutdated: what a superseded identity signs at the new
+// position of the account log is invalid for every reader) for the engine's own device before an upload that carries no
+// device (heads, attachments, vault-log entries). A replica that is not an account.Device (a machine or a verifier)
+// holds no write right in any vault (MK-3) and is refused (ErrInvalid).
 func (e *Engine) mayWrite() error {
 	d, isDevice := e.cfg.Account.(*account.Device)
 	if !isDevice {
 		return ErrInvalid
 	}
-	return writable(d)
+	if err := writable(d); err != nil {
+		return err
+	}
+	if !d.AKCurrent() {
+		return account.ErrAKOutdated
+	}
+	return nil
 }
 
 // identityOf returns the device's current identity keys (ID-K1); without them it cannot sign (ErrNoKey).
@@ -67,6 +74,34 @@ func identityOf(d *account.Device) (*crypto.AuthorityKeys, error) {
 		return nil, ErrNoKey
 	}
 	return id, nil
+}
+
+// signer returns the identity keys to sign an entry with that is prepared on a log which load fetches. Whether the
+// device may write is checked before the fetch, and again after it: load may take in a rotation by another own device
+// (recheck, 04 SY-8), whose identity signs then.
+func signer(d *account.Device, load func() error) (*crypto.AuthorityKeys, error) {
+	if _, err := writerOf(d); err != nil {
+		return nil, err
+	}
+	if err := load(); err != nil {
+		return nil, err
+	}
+	return writerOf(d)
+}
+
+// CurrentIdentity returns the identity keys of the account's current epoch. A device whose last sync took in the
+// rotation of another own device, but broke off before the new identity, loads it first (LoadIdentity: account.ErrIdentity
+// if no wrap opens).
+func (e *Engine) CurrentIdentity(ctx context.Context, d *account.Device) (*crypto.AuthorityKeys, error) {
+	if id := d.Identity(); id != nil {
+		if id.Kid() == d.Log().Epoch().Identity.Kid() {
+			return id, nil
+		}
+	}
+	if err := e.LoadIdentity(ctx, d); err != nil {
+		return nil, err
+	}
+	return d.Identity(), nil
 }
 
 // CreateVault creates a vault of kind shared or secrets (VL-1): owned by the own account, or by a pinned org in
@@ -96,34 +131,32 @@ func (e *Engine) CreateVault(ctx context.Context, d *account.Device, kind logs.V
 			ref, head := o.Ref(), o.Head()
 			body.Owner.Org, orgRef = &ref, &head
 		}
-		scratch := logs.NewVaultLog(vault, resolver{e})
-		g := e.nextEntry(scratch, logs.TypeGenesis, body, orgRef, identity)
-		if err := scratch.Append(g); err != nil {
-			return err
+		c := e.change(logs.NewVaultLog(vault, resolver{e}), orgRef, identity)
+		c.add(logs.TypeGenesis, body)
+		if c.err != nil {
+			return c.err
 		}
-		wrap := must(d.KeyringWrap(scratch, 0, tk)) // writerOf checked the device; the TK matches the genesis
+		wrap := must(d.KeyringWrap(c.log, 0, tk)) // writerOf checked the device; the TK matches the genesis
 		// The keyring wrap first: a wrap whose genesis never arrives is orphaned and harmless (TK-1), a genesis
 		// without the wrap would lose the TK.
-		if err := e.putKeyring(ctx, wrap); err != nil {
+		if err := e.putWrap(ctx, wrap); err != nil {
 			return err
 		}
 		if err := e.cfg.Transport.CreateVault(ctx, vault); err != nil {
 			return err
 		}
-		if err := e.appendAll(ctx, []*logs.Entry{g}); err != nil {
-			return err
-		}
-		e.keys.put(vault, 0, tk)
-		return e.syncVaultLog(ctx, w, vault, e.vault(vault))
+		// A log of its own: nobody else appends to it, and there is nothing to follow up.
+		return e.send(ctx, c.entries, nil, false, func() error {
+			e.keys.put(vault, 0, tk)
+			return e.synced(ctx, vault, c.entries, e.syncVaultLog(ctx, w, vault, e.vault(vault)))
+		})
 	})
 	return vault, err
 }
 
-// putKeyring stores a keyring wrap of the own account (TK-2).
-func (e *Engine) putKeyring(ctx context.Context, b account.Blob) error {
-	_, err := e.cfg.Transport.PutEnvelope(ctx, Envelope{ID: logs.NewID(), Recipient: WrapRecipient(account.BlobKeyring),
-		Payload: b.Bytes})
-	return err
+// putWrap stores a wrap of the own account under the tag of its kind (TK-2, AK-4, ID-K1).
+func (e *Engine) putWrap(ctx context.Context, b account.Blob) error {
+	return e.putOwn(ctx, Envelope{ID: logs.NewID(), Recipient: WrapRecipient(b.Kind), Payload: b.Bytes})
 }
 
 // Share is one account to grant: its role and the groups whose expansion produced the grant (OL-3, informational).
@@ -240,9 +273,11 @@ func (e *Engine) grantLoaded(ctx context.Context, w *ClientState, d *account.Dev
 	if err != nil {
 		return err
 	}
-	scratch, _ := logs.ReplayVault(vault, resolver{e}, v.log.Entries()) // entries were validated before
-	var entries []*logs.Entry
-	var fs []Followup
+	scratch, err := e.scratchVault(vault)
+	if err != nil {
+		return err
+	}
+	c := e.change(scratch, orgRef, identity)
 	for _, s := range shares {
 		if err := anchored(o, s.Account, e.pinnedBy(w)); err != nil {
 			return err
@@ -258,37 +293,20 @@ func (e *Engine) grantLoaded(ctx context.Context, w *ClientState, d *account.Dev
 		env := must(crypto.SCSeal(identity, bundle, logs.TKContextBytes(vault, epoch, s.Account),
 			must(cbor.Marshal(logs.TKPayload{First: 0, TKs: tks}))))
 		ref := peer.Ref()
-		en := e.nextEntry(scratch, logs.TypeGrant, logs.GrantBody{Principal: logs.Principal{Account: &ref},
-			Bundle: logs.KeyOf(bundle), Role: s.Role, Epoch: epoch, Envelope: logs.HashOf(env), Via: s.Via, Until: s.Until,
-			Request: s.Request}, orgRef, identity)
-		if err := scratch.Append(en); err != nil {
-			return err
+		en := c.add(logs.TypeGrant, logs.GrantBody{Principal: logs.Principal{Account: &ref}, Bundle: logs.KeyOf(bundle),
+			Role: s.Role, Epoch: epoch, Envelope: logs.HashOf(env), Via: s.Via, Until: s.Until, Request: s.Request})
+		if c.err != nil {
+			return c.err
 		}
-		entries = append(entries, en)
-		fs = append(fs, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowEnvelope, Target: s.Account,
-			Payload: env})
+		c.follow = append(c.follow, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowEnvelope,
+			Target: s.Account, Payload: env})
 	}
 	for _, s := range shares {
 		if err := e.cfg.Transport.SetVaultMember(ctx, vault, s.Account, string(s.Role)); err != nil {
 			return err
 		}
 	}
-	return e.upload(ctx, w, vault, entries, fs)
-}
-
-// upload stages the follow-ups of vault-log entries (SH-9), appends the entries, performs the follow-ups and syncs
-// the vault log.
-func (e *Engine) upload(ctx context.Context, w *ClientState, vault ID, entries []*logs.Entry, fs []Followup) error {
-	if err := e.stage(fs); err != nil {
-		return err
-	}
-	if err := e.appendAll(ctx, entries); err != nil {
-		return err
-	}
-	if err := e.complete(ctx, fs); err != nil {
-		return err
-	}
-	return e.syncVaultLog(ctx, w, vault, e.vault(vault))
+	return e.upload(ctx, w, c)
 }
 
 // noMachines refuses to grant accounts a vault that an active machine reads (05 MA-6, ErrMachines): the machine
@@ -347,14 +365,19 @@ func (e *Engine) servedVault(ctx context.Context, w *ClientState, vault ID) (*lo
 	if err := e.consent(w, vault, logs.NewVaultLog(vault, nil), served); err != nil {
 		return nil, err
 	}
-	if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
-		return nil, err
-	}
-	if err := e.staleHeads(ctx, w, vault); err != nil {
-		return nil, err
-	}
-	scratch, err := logs.ReplayVault(vault, resolver{e}, served)
-	if err := anchorPendingOnly(scratch, served, err); err != nil {
+	var scratch *logs.VaultLog
+	// An entry may name a position of an account log beyond the copy (SY-8). The checks of AN-2 run again with it: the
+	// own account may have been rotated.
+	if err := e.recheck(ctx, w, func() (err error) {
+		if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
+			return err
+		}
+		if err := e.staleHeads(ctx, w, vault); err != nil {
+			return err
+		}
+		scratch, err = logs.ReplayVault(vault, resolver{e}, served)
+		return anchorPendingOnly(scratch, served, err)
+	}); err != nil {
 		return nil, err
 	}
 	if err := contains(scratch, hwm.HWM); err != nil {
@@ -373,7 +396,8 @@ func (e *Engine) StaleHeads(ctx context.Context, vault ID) error {
 
 // staleHeads applies AN-2 to the head chain: a head after the persisted head mark (or after a later head mark of the
 // device's own fork resolution, 05 §5) whose author is the own account at an account-log position of a superseded
-// epoch may be a forgery by the removed authority (logs.ErrStaleIdentity). A vault without either is not checked.
+// epoch may be a forgery by the removed authority (logs.ErrStaleIdentity). A vault without either is not checked. The
+// chain up to a head that this device signed itself before it learned of the rotation is no forgery (written.go).
 func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) error {
 	hs, ok := lookup(w.Heads, vault[:], headKey)
 	if mark, _, has := headMark(w, vault); has {
@@ -382,16 +406,17 @@ func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) error
 	if !ok {
 		return nil
 	}
-	raw, err := e.cfg.Transport.GetHeads(ctx, vault, hs.Seq+1)
+	page, err := e.cfg.Transport.GetHeads(ctx, vault, hs.Seq+1)
 	if err != nil {
 		return err
 	}
-	recs, err := decodeRecords(raw)
+	recs, err := decodeRecords(page.Records)
 	if err != nil {
 		return err
 	}
 	l := e.cfg.Account.Log()
 	cur := l.Epoch().Epoch
+	var stale error
 	for _, r := range recs {
 		sh, err := items.DecodeSignedHead(r.Head)
 		if err != nil {
@@ -401,11 +426,14 @@ func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) error
 		if ID(a.Account) != l.Account() {
 			continue
 		}
+		if signedHere(w, vault, Hash(sh.HeadHash)) {
+			continue // the successor of an accepted head: no stale one precedes it
+		}
 		if l.EpochAt(a.Ref.Seq).Epoch < cur {
-			return fmt.Errorf("%w: head %d (AN-2)", logs.ErrStaleIdentity, sh.Head.Seq)
+			stale = fmt.Errorf("%w: head %d (AN-2)", logs.ErrStaleIdentity, sh.Head.Seq)
 		}
 	}
-	return nil
+	return stale
 }
 
 // rotateEnvelopes seals the new TK to every principal active after the last entry of scratch except the own

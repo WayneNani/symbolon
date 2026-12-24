@@ -24,6 +24,8 @@ import (
 type Vault struct {
 	ID   logs.ID
 	Name string
+	// Unsynced: the last sync of the vault failed. Reanchor tries it as well, but a failure does not stop it.
+	Unsynced bool
 }
 
 // Org is an org log to re-anchor or pin, with its local name and the genesis hash its record keeps (PN-4; nil for a
@@ -145,7 +147,10 @@ func (s *Session) CompleteRotation(ctx context.Context) error {
 		return err
 	}
 	s.Notice("a pending rotation is completed")
-	return s.RotatePublish(ctx, out)
+	if err := s.RotatePublish(ctx, out); err != nil {
+		return err
+	}
+	return s.LoadKeyring(ctx) // the TK of the personal vault's new epoch, for the writes of this run
 }
 
 // ResumeRevocations performs the server-side revocations of removed authorities that an earlier run left pending
@@ -240,7 +245,8 @@ func (s *Session) SyncVault(ctx context.Context, vault logs.ID) error {
 // the org anchor (AN-1); a vault re-anchored before its org would not validate, also when a later run resumes an
 // interrupted re-anchoring (RV-2a). A personal vault whose head chain holds heads of the superseded identity after
 // the position validated before (logs.ErrStaleIdentity) is not anchored: that is shown, and the other logs are
-// re-anchored (05 §6 step 5: stop for that log); a later write of a device that adopted the rotation anchors it.
+// re-anchored (05 §6 step 5: stop for that log); a later write of a device that adopted the rotation anchors it. A vault
+// whose last sync failed is tried and reported, so that it cannot keep the others from their anchors.
 func (s *Session) Reanchor(ctx context.Context) error {
 	switch err := s.emptyHead(ctx, s.Personal()); {
 	case errors.Is(err, logs.ErrStaleIdentity):
@@ -276,6 +282,11 @@ func (s *Session) Reanchor(ctx context.Context) error {
 		if errors.Is(err, ErrWaitsForRelease) {
 			// The own anchor is on the server; only a release by a vault admin is left (03 AN-4, OI-297).
 			s.Notice(fmt.Sprintf("vault %s: %s", v.Name, s.Describe(err)))
+			continue
+		}
+		if err != nil && v.Unsynced {
+			// The later syncs complete it (RefreshShared, AnchorOwed); until then OwesAnchor reports it.
+			s.Notice(fmt.Sprintf("vault %s: not re-anchored yet: %s", v.Name, s.Describe(err)))
 			continue
 		}
 		if err != nil {

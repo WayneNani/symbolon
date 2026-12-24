@@ -24,6 +24,7 @@ export const text = {
   'site.idn': 'Internationaler Domainname (xn--): Prüfe die Adresse genau.',
   'form.blocked': 'Hier wird nicht ausgefüllt: Das Formular sendet an eine unsichere Adresse oder an mehrere fremde, oder die Seite ist isoliert.',
   'form.target': 'Achtung: Das Formular sendet an {target}.',
+  'form.codeTarget': 'Achtung: Das Formular für den Code sendet an {target}.',
 
   'list.label': 'Passende Anmeldungen',
   'list.empty': 'Keine passende Anmeldung im Tresor.',
@@ -33,6 +34,7 @@ export const text = {
   'fill.noField': 'Kein passendes Feld auf der Seite gefunden.',
   'fill.target': 'Das Formular sendet jetzt an eine andere Adresse. Nichts ausgefüllt.',
   totp: 'Code',
+  'totp.anyway': 'Code trotzdem ausfüllen',
   'totp.filled': 'Code eingefügt.',
   'totp.code': 'Aktueller Code: {code}',
 

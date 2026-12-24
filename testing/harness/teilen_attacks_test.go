@@ -98,15 +98,21 @@ func TestRule_SH9_ResumeByValidatedLog(t *testing.T) {
 	noErr(t, err)
 	writeSecret(t, alice, vault, logs.NewID(), "WIFI", "hunter2")
 	ft := &failingEnvelopes{Transport: alice.transport(), fail: true}
-	e, err := sync.Open(sync.Config{Transport: ft, Store: alice.store, StateKey: bytes.Repeat([]byte{0x17}, 32),
-		Account: alice.d, Holder: alice.d.Authority(), Server: origin, Joined: sync.JoinedGenesis,
-		Status: sync.StatusConfirmed, Now: func() uint64 { return n.clock }})
-	noErr(t, err)
+	open := func() *sync.Engine {
+		e, err := sync.Open(sync.Config{Transport: ft, Store: alice.store, StateKey: bytes.Repeat([]byte{0x17}, 32),
+			Account: alice.d, Holder: alice.d.Authority(), Server: origin, Joined: sync.JoinedGenesis,
+			Status: sync.StatusConfirmed, Now: func() uint64 { return n.clock }})
+		noErr(t, err)
+		return e
+	}
+	e := open()
 	alice.e = e
 	if err := e.Grant(n.ctx, alice.d, vault, []sync.Share{{Account: acctOf(bob), Role: logs.RoleRead}}); err == nil {
 		t.Fatal("grant did not fail")
 	}
 	ft.fail = false
+	e = open() // after a restart: the engine that granted has read its entry back (04 SY-9)
+	alice.e = e
 	grantSeq := len(n.back.Log(logs.LogID{Kind: logs.KindVault, ID: vault})) - 1
 	sel := harness.Sel{Clients: []string{"alice"}, Op: harness.OpGetLog, Kind: logs.KindVault, ID: vault}
 

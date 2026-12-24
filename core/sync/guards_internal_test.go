@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -97,24 +98,99 @@ func TestNonCanonicalState(t *testing.T) {
 	}
 }
 
-// TestCloneIndependent: every list of a cloned state can be changed without changing the original.
+// fill gives every field of v a value, lists and pointers included, so that no path of the state stays unvisited.
+func fill(t *testing.T, v reflect.Value, path string) {
+	t.Helper()
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			fill(t, v.Field(i), path+"."+v.Type().Field(i).Name)
+		}
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(t, v.Elem(), path)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fill(t, v.Index(0), path+"[]")
+	case reflect.Array:
+		fill(t, v.Index(0), path)
+	case reflect.String:
+		v.SetString("x")
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Uint8, reflect.Uint64:
+		v.SetUint(1)
+	default:
+		t.Fatalf("%s: a state field of kind %v needs a line here", path, v.Kind())
+	}
+}
+
+// sharedPaths returns the paths at which two equal values use the same memory; what lies behind one is not visited.
+func sharedPaths(a, b reflect.Value, path string) []string {
+	var out []string
+	switch a.Kind() {
+	case reflect.Struct:
+		for i := range a.NumField() {
+			out = append(out, sharedPaths(a.Field(i), b.Field(i), path+"."+a.Type().Field(i).Name)...)
+		}
+	case reflect.Pointer:
+		if a.Pointer() == b.Pointer() {
+			return []string{path}
+		}
+		return sharedPaths(a.Elem(), b.Elem(), path)
+	case reflect.Slice:
+		if a.Pointer() == b.Pointer() {
+			return []string{path}
+		}
+		return sharedPaths(a.Index(0), b.Index(0), path+"[]")
+	}
+	return out
+}
+
+// TestCloneIndependent: every list of a cloned state can be changed without changing the original. What the clone
+// shares stands here with the reason why nothing changes it in place; a new field that holds a reference fails the
+// test until clone copies it or it has a line here.
 func TestCloneIndependent(t *testing.T) {
-	s := &ClientState{Logs: Logs{Orgs: []LogHWM{{ID: ID{1}}}, Vaults: []LogHWM{{ID: ID{1}}}},
-		Heads: []HeadState{{Vault: ID{1}}}, Peers: []Pin{{State: PinSeen}}, Orgs: []OrgPin{{State: PinSeen}},
-		Machines: []MachinePin{{Machine: ID{1}}}, Gossip: []GossipSeen{{Authority: ID{1}}}, Switches: []Switch{{At: 1}}}
+	const (
+		element = "an element of a list is replaced as a whole"
+		whole   = "the value is replaced as a whole"
+	)
+	shared := map[string]string{
+		".Heads[].Head.Prev":        element,
+		".Heads[].Items":            element,
+		".Heads[].IKKids":           element,
+		".Heads[].Authors":          element,
+		".Peers[].Verified":         element,
+		".Switches[].Log":           element,
+		".Switches[].Heads":         element,
+		".Outbox[].Payload":         element,
+		".Copies[].Entries":         element,
+		".AccountLog[]":             element,
+		".Tlog.View.Frontier":       whole + " (View.Extend)",
+		".Tlog.View.Conflicts":      whole + " (View.Extend)",
+		".Tlog.View.Tags[].Entries": "only View.Extend appends, on its own copy",
+		".Tlog.Floor":               whole,
+		".Tlog.Alarm":               whole,
+		".Kept":                     whole,
+	}
+	s := &ClientState{}
+	fill(t, reflect.ValueOf(s).Elem(), "")
 	c := s.clone()
-	c.Logs.Orgs[0].ID = ID{2}
-	c.Logs.Vaults[0].ID = ID{2}
-	c.Heads[0].Vault = ID{2}
-	c.Peers[0].State = PinVerified
-	c.Orgs[0].State = PinVerified
-	c.Machines[0].Machine = ID{2}
-	c.Gossip[0].Authority = ID{2}
-	c.Switches[0].At = 2
-	if s.Logs.Orgs[0].ID != (ID{1}) || s.Logs.Vaults[0].ID != (ID{1}) || s.Heads[0].Vault != (ID{1}) ||
-		s.Peers[0].State != PinSeen || s.Orgs[0].State != PinSeen || s.Machines[0].Machine != (ID{1}) ||
-		s.Gossip[0].Authority != (ID{1}) || s.Switches[0].At != 1 {
-		t.Fatal("the clone shares a list with the original")
+	if !reflect.DeepEqual(s, c) {
+		t.Fatal("the clone differs")
+	}
+	got := sharedPaths(reflect.ValueOf(s).Elem(), reflect.ValueOf(c).Elem(), "")
+	for _, p := range got {
+		if shared[p] == "" {
+			t.Errorf("%s: the clone shares it with the original", p)
+		}
+		delete(shared, p)
+	}
+	for p := range shared {
+		t.Errorf("%s: not shared any more, remove the line", p)
+	}
+	if (&ClientState{}).clone().Tlog != nil {
+		t.Error("a state without a tree got one")
 	}
 }
 

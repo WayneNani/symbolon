@@ -367,16 +367,17 @@ func (e *Engine) vaultEntry(ctx context.Context, w *ClientState, d *account.Devi
 	if err != nil {
 		return err
 	}
-	v := e.vault(vault)
-	scratch, _ := logs.ReplayVault(vault, resolver{e}, v.log.Entries()) // entries were validated before
-	en := e.nextEntry(scratch, typ, body, e.replayedOrgRef(scratch), identity)
-	if err := scratch.Append(en); err != nil {
+	scratch, err := e.scratchVault(vault)
+	if err != nil {
 		return err
 	}
-	if err := e.appendAll(ctx, []*logs.Entry{en}); err != nil {
-		return err
+	c := e.change(scratch, e.replayedOrgRef(scratch), identity)
+	c.unrecorded = true
+	c.add(typ, body)
+	if c.err != nil {
+		return c.err
 	}
-	return e.syncVaultLog(ctx, w, vault, v)
+	return e.upload(ctx, w, c)
 }
 
 // ReleaseBreakGlass releases, in a vault the own account administers, every stored break-glass request whose

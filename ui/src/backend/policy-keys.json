@@ -1,0 +1,17 @@
+[
+  "share_links",
+  "share_link_max_days",
+  "share_link_max_views",
+  "min_client",
+  "device_storage",
+  "ssh_confirm",
+  "breach_check",
+  "export",
+  "admin_access",
+  "icons",
+  "idp.issuer",
+  "idp.client_id",
+  "idp.max_age",
+  "idp.group",
+  "optional"
+]

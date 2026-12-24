@@ -17,9 +17,6 @@ const ErrNotAccepted Error = "sync: the owner of this vault is not accepted on t
 // named in the genesis of the copy or, without one, of the served log. The replay that follows proves that this owner
 // signed the genesis and compares the owner with its pin (PN-3, PN-4).
 func (e *Engine) consent(w *ClientState, vault ID, have *logs.VaultLog, served []*logs.Entry) error {
-	if !e.cfg.AskOwners {
-		return nil
-	}
 	if e.call.handed {
 		return nil
 	}

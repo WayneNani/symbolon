@@ -41,7 +41,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.DiffEntry
-import space.symbolon.android.core.ErrorCode
 
 /*
  * The screens of OI-89 and OI-203 (German like the desktop UI). Every button that repeats on a screen says what it
@@ -268,8 +267,7 @@ private fun DiffRow(d: DiffEntry, revealed: Pair<String, String>?, vm: AppViewMo
         } else {
             Small("geändert (geheim)")
         }
-        // TOTP and passkey values never leave the core.
-        if (d.path != "totp" && d.path != "passkey") {
+        if (d.path !in Texts.OPAQUE_PATHS) {
             val action = if (revealed == null) "Anzeigen" else "Verbergen"
             TextButton(onClick = { vm.toggleDiffValue(d.id) },
                 modifier = Modifier.semantics { contentDescription = "$name: Werte ${action.lowercase()}" }) {
@@ -342,7 +340,7 @@ private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Small(Texts.severity(a.severity) + if (a.at.isEmpty()) "" else " · " + Texts.time(a.at))
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-            for (line in Texts.alertBody(a) { AppViewModel.messageOf(ErrorCode.of(it)) }) Text(line)
+            for (line in Texts.alertBody(a) { AppViewModel.messageOf(it) }) Text(line)
             when (a.decision) {
                 "acknowledge" -> Button(onClick = { vm.acknowledge(a.id) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "„$title“ zur Kenntnis nehmen" },
@@ -433,7 +431,7 @@ fun TransparencyScreen(state: UiState, vm: AppViewModel) {
         }
         items(Texts.evidence(t)) { Text(it) }
         if (t.problem.isNotEmpty()) {
-            item { Text("Letzte Prüfung fehlgeschlagen: " + AppViewModel.messageOf(ErrorCode.of(t.problem))) }
+            item { Text("Letzte Prüfung fehlgeschlagen: " + AppViewModel.messageOf(t.problem)) }
         }
         if (t.witnesses.isNotEmpty()) item { SubHeading("Zeugen") }
         items(t.witnesses, key = { it.kid }) { w ->

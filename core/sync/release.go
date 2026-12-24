@@ -67,11 +67,8 @@ func (e *Engine) Releasable(ctx context.Context, org ID) (Release, error) {
 func (e *Engine) ReleaseOrg(ctx context.Context, d *account.Device, org ID, shown logs.LogRef) ([]ID, error) {
 	var out []ID
 	err := e.run(ctx, func(w *ClientState) error {
-		identity, err := writerOf(d)
-		if err != nil {
-			return err
-		}
-		o, err := e.servedOrg(ctx, w, org)
+		var o *logs.OrgLog
+		identity, err := signer(d, func() (err error) { o, err = e.servedOrg(ctx, w, org); return err })
 		if err != nil {
 			return err
 		}
@@ -88,7 +85,7 @@ func (e *Engine) ReleaseOrg(ctx context.Context, d *account.Device, org ID, show
 			return err
 		}
 		out = ids
-		return e.uploadOrg(ctx, w, org, en)
+		return e.uploadOrg(ctx, w, en)
 	})
 	return out, err
 }
@@ -177,11 +174,8 @@ func (e *Engine) ReleasableVault(ctx context.Context, vault ID) (VaultRelease, e
 func (e *Engine) ReleaseVault(ctx context.Context, d *account.Device, vault ID, shown VaultMark) ([]ID, error) {
 	var out []ID
 	err := e.run(ctx, func(w *ClientState) error {
-		identity, err := writerOf(d)
-		if err != nil {
-			return err
-		}
-		r, err := e.vaultRelease(ctx, w, vault)
+		var r VaultRelease
+		identity, err := signer(d, func() (err error) { r, err = e.vaultRelease(ctx, w, vault); return err })
 		if err != nil {
 			return err
 		}
@@ -192,12 +186,13 @@ func (e *Engine) ReleaseVault(ctx context.Context, d *account.Device, vault ID, 
 		if len(ids) == 0 {
 			return fmt.Errorf("%w: nothing waits for a release (AN-4)", ErrInvalid)
 		}
-		en := e.nextEntry(r.Log, logs.TypeAnchor, logs.AnchorBody{Release: ids}, e.replayedOrgRef(r.Log), identity)
-		if err := r.Log.Append(en); err != nil {
-			return err
+		c := e.change(r.Log, e.replayedOrgRef(r.Log), identity)
+		c.add(logs.TypeAnchor, logs.AnchorBody{Release: ids})
+		if c.err != nil {
+			return c.err
 		}
 		out = ids
-		return e.upload(ctx, w, vault, []*logs.Entry{en}, nil)
+		return e.upload(ctx, w, c)
 	})
 	return out, err
 }

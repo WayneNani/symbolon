@@ -165,6 +165,15 @@
       "groupName": "extension dependencies"
     },
     {
+      "description": "Mutation testing of the TypeScript packages (tools/stryker: Stryker and its vitest runner, never shipped): releases at least two weeks old, exact versions; not with the Go tools",
+      "matchFileNames": [
+        "tools/stryker/**"
+      ],
+      "minimumReleaseAge": "14 days",
+      "rangeStrategy": "pin",
+      "groupName": "stryker"
+    },
+    {
       "description": "End-to-end test of the extension (make extension-e2e): playwright-core in extension/e2e and the Playwright image in the Makefile must have the same version, so they move in one PR",
       "matchDepNames": [
         "playwright-core",

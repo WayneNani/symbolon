@@ -109,7 +109,12 @@ AgentBroker = { machine: id,                     # the symbolon-broker's machine
   device reads, (b) its revision's author account is the device's own account (IT-3), (c) its `id` equals the
   machine id under which the server lists the request and (d) it is the only such live record of that machine id in
   all vaults the device reads (two records are ambiguous: refused). A request of a machine without a record is
-  refused without asking the human.
+  refused without asking the human. "The vaults the device reads" are the personal vault, the own secrets vaults and
+  the vaults shared with the account; a vault that an org's policy refuses to the device or that waits for a release
+  is left out and does not stop the lookup in the others.
+- AG-6a (registration): a device registers only an agent whose requests AG-6 and AG-9 can accept. Before the machine is
+  registered it checks that the account may write to the vault, that the machine has no live record in another vault it
+  reads (AG-6 d) and that the account itself wrote the current revision of every named item (AG-9).
 - AG-16 (allow rules): a secret's `allow` narrows the grant from "any request to the destination" to requests whose
   method is named by a rule (byte for byte) and whose path matches that rule's pattern. A pattern is `/` followed by
   segments separated by `/`: `*` matches one non-empty segment, `**` (only as the last segment) any number of

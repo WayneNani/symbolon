@@ -63,6 +63,16 @@ func (g *lockGate) done() {
 	}
 }
 
+// requested reports whether a lock came since the caller took App.mu, or waited for it already; the caller still holds
+// it, so the lock is not done. Only this tells it reliably: request counts the lock before it cancels anything, while the
+// contexts of join are cancelled one by one in goroutines of their own, so an operation may have ended because of the
+// lock when the context of its caller does not show it yet.
+func (g *lockGate) requested() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.waiting > 0
+}
+
 // join returns ctx, which a lock cancels as well. end releases it.
 func (g *lockGate) join(ctx context.Context) (c context.Context, end func()) {
 	g.mu.Lock()
@@ -141,7 +151,7 @@ func online[T any](a *App, ctx context.Context, fn func(ctx context.Context, s *
 		a.status.problem = a.reopenLocked(c) // the operation failed all the same; the user repeats it on the new state
 		a.agentSyncedLocked(a.status.problem)
 	}
-	if c.Err() != nil && ctx.Err() == nil {
+	if a.gate.requested() {
 		return zero, CodeLocked
 	}
 	return v, err

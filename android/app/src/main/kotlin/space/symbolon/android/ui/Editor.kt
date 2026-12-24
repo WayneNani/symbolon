@@ -83,6 +83,8 @@ data class EditorState(
     val nextKey: Int = 100,
     /** Why the draft cannot be saved yet, null when it can. */
     val problem: String? = null,
+    /** The item as it is stored, null for a new one: what the user did not change is written back exactly so. */
+    val stored: ItemDetail? = null,
 ) {
     val schema: ItemSchema get() = Schemas.types[type] ?: ItemSchema(Schemas.types.getValue("note").kinds,
         emptyList(), false, ItemSchema.Totp.NONE)
@@ -115,9 +117,14 @@ data class EditorState(
         val draftFields = fields.map {
             if (it.keeps) DraftField(it.id, it.kind, it.label, null) else DraftField(null, it.kind, it.label, it.value)
         }
-        val urlList = if (s.urls) urls.lines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
-        val tagList = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-        return Result.Ok(ItemDraft(type, title.trim(), notes, urlList, tagList, draftFields, secret))
+        val urlList = when {
+            stored != null && urls == urlText(stored.urls) -> stored.urls
+            s.urls -> urls.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            else -> emptyList()
+        }
+        val name = if (title == stored?.title) title else title.trim()
+        return Result.Ok(ItemDraft(type, name, notes, urlList, parseTags(tags, stored?.tags.orEmpty()), draftFields,
+            secret))
     }
 
     sealed interface Result {
@@ -136,11 +143,40 @@ data class EditorState(
         /** The editor of an existing item: concealed values stay empty (kept unless the user types a new one). */
         fun edit(item: ItemDetail) = EditorState(
             itemId = item.id, type = item.type, vaultId = item.vaultId, title = item.title,
-            urls = item.urls.joinToString("\n"), notes = item.notes, tags = item.tags.joinToString(", "),
+            urls = urlText(item.urls), notes = item.notes, tags = tagText(item.tags),
             fields = item.fields.mapIndexed { i, f ->
                 EditField(i, f.id, f.kind, f.label, f.concealed, true, if (f.concealed) "" else f.value)
             },
-            totpStored = item.hasTotp,
+            totpStored = item.hasTotp, stored = item,
         )
+
+        private fun urlText(urls: List<String>) = urls.joinToString("\n")
+        private fun tagText(tags: List<String>) = tags.joinToString(", ")
+
+        /**
+         * The tags in [text], separated by commas. A [stored] tag may contain a comma itself (an import, another
+         * client): it stays one tag as long as its text is still there as a whole.
+         */
+        fun parseTags(text: String, stored: List<String>): List<String> {
+            if (text == tagText(stored)) return stored
+            val parts = splitTags(text)
+            val whole = stored.filter { ',' in it }.sortedByDescending { it.length }.toMutableList()
+            val tags = mutableListOf<String>()
+            var i = 0
+            while (i < parts.size) {
+                val tag = whole.firstOrNull { splitTags(it) == parts.drop(i).take(splitTags(it).size) }
+                if (tag != null) {
+                    whole -= tag
+                    tags += tag
+                    i += splitTags(tag).size
+                } else {
+                    if (parts[i].isNotEmpty()) tags += parts[i]
+                    i++
+                }
+            }
+            return tags
+        }
+
+        private fun splitTags(text: String) = text.split(',').map { it.trim() }
     }
 }

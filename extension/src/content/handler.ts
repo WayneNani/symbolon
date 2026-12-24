@@ -21,7 +21,7 @@ export function windowOrigin(w: Pick<Window, 'origin' | 'location'>): string | n
 }
 
 /** What detect answers in a document without an origin of its own: no fields, blocked. */
-const refused: FormInfo = { password: false, username: false, otp: false, target: null, blocked: true };
+const refused: FormInfo = { password: false, username: false, otp: false, target: null, blocked: true, code: { target: null, blocked: true } };
 
 /**
  * Answers one message of the background for the top frame of a page whose origin is pageOrigin (documentOrigin;
@@ -34,13 +34,13 @@ export function answer(doc: Document, layout: Layout, pageOrigin: string | null,
   switch (m.kind) {
     case 'detect': {
       const d = detect(doc, layout);
-      const info: FormInfo = { password: d.password !== null, username: d.username !== null, otp: d.otp !== null, target: d.target, blocked: d.blocked };
+      const info: FormInfo = { password: d.password !== null, username: d.username !== null, otp: d.otp !== null, target: d.target, blocked: d.blocked, code: d.code };
       return info;
     }
     case 'fill':
       return fill(doc, layout, pageOrigin, m.origin, { username: m.username, password: m.password }, m.allowTarget);
     case 'fill-code':
-      return fillCode(doc, layout, pageOrigin, m.origin, m.code);
+      return fillCode(doc, layout, pageOrigin, m.origin, m.code, m.allowTarget);
     case 'read': {
       if (pageOrigin !== m.origin) {
         return null;

@@ -143,7 +143,7 @@ the `symbolon-eso` namespace to the cluster administrators.
   | 200 | the value | `{"value": "<value>"}` |
   | 400 | KE-5, KE-7 | `{"error": "bad_request"}` |
   | 401 | KE-6 | `{"error": "unauthorized"}` |
-  | 403 | not on the allow-list, no grant for the vault name, private key | `{"error": "forbidden"}` |
+  | 403 | not on the allow-list, no grant for the vault name or a revoked one (07 MS-7), private key | `{"error": "forbidden"}` |
   | 404 | **only** when the vault was verified (live or from the cache) and the item or field is not in it | `{"error": "not_found"}` |
   | 405 | KE-5 | `{"error": "method_not_allowed"}` |
   | 409 | more than one item matches | `{"error": "ambiguous"}` |

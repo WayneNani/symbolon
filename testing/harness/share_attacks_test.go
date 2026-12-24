@@ -283,7 +283,8 @@ func writeStaleHead(t *testing.T, x *device, vault logs.ID, id *crypto.Authority
 }
 
 // engineOrgInjection is the engine-level part of BW08: the server lists the user as a member of an org of its own
-// making and shares a vault owned by it; the client never uses an org it did not pin (logs.ErrUnauthorised).
+// making and shares a vault owned by it; the client never uses an org it did not pin (logs.ErrUnauthorised), nor a
+// vault of it (sync.ErrNotAccepted, 05 SH-11).
 func engineOrgInjection(t *testing.T) {
 	n := newNet(t)
 	user, mallory := n.create("user"), n.create("mallory")
@@ -303,7 +304,7 @@ func engineOrgInjection(t *testing.T) {
 	vault, err := mallory.e.CreateVault(n.ctx, mallory.d, logs.VaultShared, &ref.Org)
 	noErr(t, err)
 	n.back.SetRole(vault, acctOf(user), memserver.RoleRead)
-	if _, err := user.e.LoadVaultKeys(n.ctx, user.d, vault); !errors.Is(err, logs.ErrUnauthorised) {
+	if _, err := user.e.LoadVaultKeys(n.ctx, user.d, vault); !errors.Is(err, sync.ErrNotAccepted) {
 		t.Fatalf("vault of an unpinned org: %v", err)
 	}
 }
@@ -413,6 +414,7 @@ func engineOrgAnchoring(t *testing.T) {
 	if len(granted) != 1 || granted[0] != acctOf(eve) {
 		t.Fatalf("granted %v", granted)
 	}
+	eve.accepts(bob)
 	if _, err := eve.e.LoadVaultKeys(n.ctx, eve.d, vault); err != nil {
 		t.Fatal(err)
 	}

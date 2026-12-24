@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
@@ -114,18 +115,66 @@ func (s *Session) ownAnchorPending(ctx context.Context, id logs.LogID) bool {
 	return pending
 }
 
-// AnchorOwed writes the empty head of the re-anchoring (03 AN-2, HD-8) into a vault that the account writes and whose
-// accepted head chain ends, for the own account, with a head of a superseded identity: the rotation could not write it
-// while the vault waited for a release (03 AN-4, OI-297), and the own copy, accepted before the rotation, syncs
-// without an error. Only a writable device writes; for any other vault it does nothing.
+// AnchorOwed completes the re-anchoring (03 AN-2, HD-8) of a vault in which the last head of the own account, or in a
+// vault that it administers its last log entry, was signed with a superseded identity: the rotation could not reach the
+// vault (it waited for a release, 03 AN-4, OI-297, or its last sync had failed), and the own copy, accepted before the
+// rotation, syncs without an error, while the other members wait. Only a writable device writes; for any other vault it
+// does nothing.
 func (s *Session) AnchorOwed(ctx context.Context, vault logs.ID) error {
 	if s.Writable() != nil {
 		return nil
 	}
-	if !s.owesHead(vault) {
+	if owed, _ := s.OwesAnchor(vault); !owed {
 		return nil
 	}
 	return s.AnchorVault(ctx, vault)
+}
+
+// OwesAnchor reports whether the accepted copy of a vault still lacks the re-anchoring after a rotation of the own
+// account (AnchorOwed), and whether the new vault key is part of it: until then an authority removed from the account
+// still holds the current one. A vault this session has not synced owes nothing it could know of.
+func (s *Session) OwesAnchor(vault logs.ID) (owed, key bool) {
+	key = s.owesEntry(vault)
+	return key || s.owesHead(vault), key
+}
+
+// owesEntry reports whether the account administers a vault and its last entry in the accepted log was signed by an
+// identity before the current epoch: the vault rotation of the re-anchoring is missing (ReanchorVault). An admin that
+// never signed an entry owes it when its grant names an earlier identity: its removed authorities could open the vault
+// key as well. The rotation is the own entry that settles it.
+func (s *Session) owesEntry(vault logs.ID) bool {
+	l, own := s.Eng.VaultLog(vault), s.D.Log().Account()
+	if r, _ := l.RoleAt(own, l.Head()); r != logs.RoleAdmin {
+		return false
+	}
+	entries := l.Entries()
+	for i := len(entries) - 1; i >= 0; i-- {
+		for _, sg := range entries[i].Signers {
+			if sg.Account == own {
+				return sg.Ref.Seq < s.D.Log().Epoch().Since
+			}
+		}
+	}
+	return slices.ContainsFunc(l.Active(), func(p *logs.VaultPrincipal) bool {
+		return p.ID == own && p.Bundle.Kid() != s.D.Log().Epoch().Identity.Kid()
+	})
+}
+
+// ResumePersonalAnchor writes the empty head of the re-anchoring (03 AN-2, 05 §6 step 5) that a rotation still owes the
+// personal vault, because it broke off after its upload (RV-2a). The rotating device accepted its earlier heads before
+// the rotation and syncs without an error, while a device of the account that has not seen them cannot sync the vault
+// until that head is there (AN-1). Failures are reported, not fatal; the next sync tries again. Only a writable device
+// writes. The personal vault must be synced.
+func (s *Session) ResumePersonalAnchor(ctx context.Context) {
+	if s.Writable() != nil {
+		return
+	}
+	if !s.owesHead(s.Personal()) {
+		return
+	}
+	if err := s.emptyHead(ctx, s.Personal()); err != nil {
+		s.Notice("personal vault: re-anchoring failed: " + s.Describe(err))
+	}
 }
 
 // owesHead reports whether the account writes a vault and its last head in the accepted chain was signed by an

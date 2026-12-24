@@ -215,3 +215,65 @@ func TestSync_MachineGrantDelivery(t *testing.T) {
 		t.Fatalf("foreign vault: %v", err)
 	}
 }
+
+// TestRule_MS7_WithheldRotationKey (07 MS-7, 03 VL-6): after a rotation of the vault the server withholds the machine's
+// envelope with the new key, or delivers one of another machine, an older one or a forged one instead. The machine asks
+// once per read, returns no values (machine.ErrNoEnvelope, no fallback to the cache) and keeps nothing; with the real
+// envelope it reads the entries of both epochs.
+func TestRule_MS7_WithheldRotationKey(t *testing.T) {
+	n := newNet(t)
+	owner := n.create("owner")
+	vault := secretsVault(t, owner)
+	writeSecret(t, owner, vault, logs.NewID(), "OLD", "old-value")
+	m, other := enrolMachine(t, n, owner, vault), enrolMachine(t, n, owner, vault)
+	tr := n.srv.Client("machine", m.Identity().ID())
+	_, err := m.Secrets(n.ctx, tr, "prod")
+	noErr(t, err)
+	noErr(t, owner.e.RotateVault(n.ctx, owner.d, vault))
+	noErr(t, owner.e.RotateVault(n.ctx, owner.d, vault))
+	writeSecret(t, owner, vault, logs.NewID(), "NEW", "new-value")
+
+	foreign := n.back.MachineEnvelopes(vault, other.Identity().ID())
+	fetches := func() int {
+		k := 0
+		for _, c := range n.srv.Calls() {
+			if c.Client == "machine" && c.Op == harness.OpGetVaultEnvelopes {
+				k++
+			}
+		}
+		return k
+	}
+	for name, edit := range map[string]func(p *harness.Payload){
+		"withheld":        func(p *harness.Payload) { p.Envelopes = nil },
+		"another machine": func(p *harness.Payload) { p.Envelopes = foreign },
+		"older":           func(p *harness.Payload) { p.Envelopes = p.Envelopes[:1] },
+		"older, claimed to be the new one": func(p *harness.Payload) {
+			p.Envelopes[1].Payload = p.Envelopes[0].Payload
+		},
+		"forged": func(p *harness.Payload) {
+			b := bytes.Clone(p.Envelopes[1].Payload)
+			b[len(b)/2] ^= 1
+			p.Envelopes[1].Payload = b
+		},
+	} {
+		before := fetches()
+		n.srv.Add(harness.Mutation{Name: name, Sel: harness.Sel{Clients: []string{"machine"},
+			Op: harness.OpGetVaultEnvelopes}, Edit: func(_ harness.Call, p *harness.Payload) { edit(p) }})
+		r, err := m.Secrets(n.ctx, tr, "prod")
+		if !errors.Is(err, machine.ErrNoEnvelope) || r != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := fetches() - before; got != 1 {
+			t.Fatalf("%s: %d fetches", name, got)
+		}
+		n.srv.Reset()
+	}
+	r, err := m.Secrets(n.ctx, tr, "prod")
+	noErr(t, err)
+	for name, want := range map[string]string{"OLD": "old-value", "NEW": "new-value"} {
+		s, _ := r.Entry.Lookup(name)
+		if v, _ := s.Value(); v != want {
+			t.Fatalf("%s: %q", name, v)
+		}
+	}
+}

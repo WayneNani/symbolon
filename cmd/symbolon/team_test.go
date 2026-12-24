@@ -76,7 +76,8 @@ func TestTeamCommands(t *testing.T) {
 		"share_link_max_days=2")
 	hasAll(t, "policy proposal", out, "export = false", "1 of 2 approvals")
 	id := proposal(t, out)
-	hasAll(t, "proposals", b.must("", "org", "proposals", "team"), id, "open", "1/2", "set the policy", "export=false",
+	hasAll(t, "proposals", b.must("", "org", "proposals", "team"), id, "open", "1/2", "set the policy:", "export = false  (was true)",
+		"share_links = password  (was allow)", "share_link_max_days = 2  (was 30)", "unchanged: ", "icons = allow",
 		"approved by ")
 	b.fail("cancelled", "n\n", "org", "approve", "team", id)
 	hasAll(t, "approve", b.must("y\n", "org", "approve", "team", id), "the quorum is complete")
@@ -86,7 +87,7 @@ func TestTeamCommands(t *testing.T) {
 	// A role change: one approval of three needed by now, then a second.
 	out = a.must("y\n", "org", "role", "team", "dave", "admin")
 	idRole := proposal(t, out)
-	hasAll(t, "proposal list", c.must("", "org", "proposals", "team"), "set the role of", "to admin")
+	hasAll(t, "proposal list", c.must("", "org", "proposals", "team"), "set the role of", "from member to admin")
 	out = c.must("y\n", "org", "propose", "team", "threshold", "3")
 	idThr := proposal(t, out)
 	hasAll(t, "approve role", b.must("y\n", "org", "approve", "team", idRole), "the quorum is complete")
@@ -278,7 +279,7 @@ func TestTeamPolicyEnforcement(t *testing.T) {
 	hasAll(t, "unsupported", r.err, "vault ops", "unsupported org policy")
 	hasAll(t, "list", r.out, "not usable")
 	a.fail("unsupported org policy", "pw\npw\n", "share-link", "create", "db", "--vault", "ops", "--password")
-	hasAll(t, "policy view", a.must("", "org", "policy", "team"), "require_idp = (not known", "does not support")
+	hasAll(t, "policy view", a.must("", "org", "policy", "team"), "require_idp = true  (not known", "does not support")
 	a.fail("unsupported org policy", "", "org", "propose", "team", "policy", "export=true")
 	r = a.run("plaintext\n", "account", "export", "--plaintext", "--out", a.home+"/export2.json")
 	hasAll(t, "export unsupported", r.err, "left out of the export")
@@ -318,4 +319,25 @@ func TestTeamApproveShown(t *testing.T) {
 	tm.w.relayTamper = nil
 	hasAll(t, "approve", tm.b.must("y\n", "org", "approve", "team", id), "the quorum is complete")
 	hasAll(t, "policy", tm.a.must("", "org", "policy", "team"), "export = false", "admin_access = false")
+}
+
+// TestAuthoritySummary (13 AV-1): removed authorities do not count, and an emergency access is no recovery code.
+func TestAuthoritySummary(t *testing.T) {
+	t.Parallel()
+	auth := func(kind logs.AuthorityKind, storage string, removed bool) *logs.Authority {
+		a := &logs.Authority{Removed: removed}
+		a.Kind, a.Storage = kind, storage
+		return a
+	}
+	as := []*logs.Authority{auth(logs.AuthorityDevice, logs.StorageHardware, false),
+		auth(logs.AuthorityDevice, logs.StorageHardware, true), auth(logs.AuthorityDevice, logs.StorageSoftware, false),
+		auth(logs.AuthorityDevice, logs.StorageSoftware, false), auth(logs.AuthorityPasskey, "", false),
+		auth(logs.AuthorityRecovery, "", false), auth(logs.AuthorityRecovery, "", true)}
+	want := "3 device(s) (hardware 1, software 2), 1 passkey(s), 1 recovery code(s)"
+	if got := authoritySummary(as); got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if got := authoritySummary(append(as, auth(logs.AuthorityEmergency, "", false))); got != want+", emergency access" {
+		t.Errorf("%q", got)
+	}
 }

@@ -339,7 +339,7 @@ func (l *AccountLog) epochAt(s uint64) Epoch {
 // IdentityAt returns the identity in force at position ref, after checking that ref is in the validated copy
 // (SR-2: ErrRollback beyond the copy, ErrFork on a hash mismatch). Superseded reports a later rotate (AN-1).
 func (l *AccountLog) IdentityAt(ref LogRef) (IdentityInfo, error) {
-	if err := l.Contains(ref); err != nil {
+	if err := l.holds(ref); err != nil {
 		return IdentityInfo{}, err
 	}
 	ep := l.epochAt(ref.Seq)
@@ -447,8 +447,7 @@ func (l *AccountLog) resolutionOf(ab LogRef) (uint64, bool) {
 		if e.Type != TypeResolveFork {
 			continue
 		}
-		var b ResolveForkBody
-		_ = cbor.Unmarshal(e.Body, &b) // validated by replay
+		b := CheckedBody[ResolveForkBody](e.Body)
 		if b.Abandoned == ab {
 			return s, true
 		}
@@ -527,8 +526,7 @@ func (l *AccountLog) removalAllowed(e *Entry) bool {
 	if e.Type != TypeRemoveAuthority {
 		return true
 	}
-	var b RemoveAuthorityBody
-	_ = cbor.Unmarshal(e.Body, &b) // validated by replay
+	b := CheckedBody[RemoveAuthorityBody](e.Body)
 	victim, ok := l.auth[b.Authority]
 	if !ok {
 		return true
@@ -1218,8 +1216,7 @@ func (l *AccountLog) deliveryFor(h Hash, k crypto.Kid) (AKDelivery, bool) {
 	e := l.entries[seq]
 	switch e.Type {
 	case TypeAddAuthority:
-		var b AddAuthorityBody
-		_ = cbor.Unmarshal(e.Body, &b) // validated on append
+		b := CheckedBody[AddAuthorityBody](e.Body)
 		if b.Authority.Bundle.B.Kid() != k {
 			return AKDelivery{}, false
 		}

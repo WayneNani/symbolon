@@ -232,15 +232,28 @@ func (x *device) printCarry(c logs.CarryOver) {
 			x.accountName(id))
 	}
 	for _, g := range c.Groups {
-		fmt.Fprintf(out, "  carried over to the server's branch: group %s keeps %d members and %d managers\n",
-			shortID(g.Group), len(g.Members), len(g.Managers))
+		fmt.Fprintf(out, "  carried over to the server's branch: group %s keeps the members %s and the managers %s\n",
+			shortID(g.Group), x.accountNames(g.Members), x.accountNames(g.Managers))
 	}
 	if c.Threshold > 0 {
 		fmt.Fprintf(out, "  carried over to the server's branch: quorum threshold %d\n", c.Threshold)
 	}
 	if c.Policy != nil {
-		fmt.Fprintln(out, "  carried over to the server's branch: the tightened org policy")
+		fmt.Fprintln(out, "  carried over to the server's branch: the tightened org policy:")
+		x.printLines("    ", changeLines(c.Settings))
 	}
+}
+
+// accountNames names accounts, or says that there are none.
+func (x *device) accountNames(ids []logs.ID) string {
+	if len(ids) == 0 {
+		return "(none)"
+	}
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		names = append(names, x.accountName(id))
+	}
+	return strings.Join(names, ", ")
 }
 
 // entrySigners names the accounts that signed a log entry.

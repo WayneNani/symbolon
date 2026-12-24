@@ -145,8 +145,13 @@ func TestVaultLogFork(t *testing.T) {
 		t.Fatalf("dave was shown %+v", shown)
 	}
 	epoch := d.e.VaultLog(v).LastEpoch()
+	other := sync.HeadRef{Vault: logs.ID{0xff}, Seq: 1}
+	d.resealState(func(st *sync.ClientState) { st.Written = []sync.HeadRef{{Vault: v, Seq: 9}, other} })
 	ok(t, d.e.AcceptLogResolution(ctx, id, yesFork))
 	st := d.e.State()
+	if !slices.Equal(st.Written, []sync.HeadRef{other}) { // signed on the abandoned branch (07 CS-13b)
+		t.Fatalf("own heads %v", st.Written)
+	}
 	mark := st.Logs.Vaults[slices.IndexFunc(st.Logs.Vaults, func(h sync.LogHWM) bool { return h.ID == v })].HWM
 	if d.e.VaultLog(v).Head() != mark {
 		t.Fatal("the in-memory copy is not the accepted branch")
@@ -317,6 +322,16 @@ func TestOrgLogFork(t *testing.T) {
 	if fk.Own.Type != logs.TypeRemoveMember || fk.Served.Type != logs.TypeAddMember || len(fk.Carry.Roles) != 1 {
 		t.Fatalf("fork %+v", fk)
 	}
+	// A resolution that the server acknowledges and drops does not move the mark (04 SY-9).
+	before := a.e.State().Logs.Orgs[0]
+	dr := a.withDrops()
+	dr.drop = dropsOp("AppendLog")
+	_, err = a.e.ResolveLogFork(ctx, a.d, id, yesFork)
+	notStored(t, "org log", err)
+	if a.e.State().Logs.Orgs[0] != before {
+		t.Fatal("mark moved")
+	}
+	dr.drop = nil
 	q, err := a.e.ResolveLogFork(ctx, a.d, id, yesFork)
 	ok(t, err)
 	if !q.Appended {

@@ -69,6 +69,8 @@ describe('parseTerms', () => {
     ['version', terms({ v: 2 })],
     ['id not bytes', terms({ id: 'x' })],
     ['other id', terms({ id: new Uint8Array(16) })],
+    ['beginning of the id', terms({ id: link.id.slice(0, 15) })],
+    ['empty id', terms({ id: new Uint8Array(0) })],
     ['password not boolean', terms({ password: 1 })],
     ['password mode', terms({ password: true })],
     ['created not a number', terms({ created: 'x' })],

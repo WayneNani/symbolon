@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
@@ -115,18 +116,29 @@ func (s *machineSource) secrets(ctx context.Context, name string) ([]machine.Sec
 			s.t = t
 		}
 		if err != nil {
-			return nil, err
+			return nil, refused(err)
 		}
 	}
 	r, err := s.m.Secrets(ctx, s.t, name)
 	if err != nil {
-		return nil, err
+		return nil, refused(err)
 	}
 	if r.Offline {
 		fmt.Fprintf(s.e.stderr, "symbolon: server unreachable; using secrets cached at %s (valid until %s)\n",
 			unix(r.Entry.Fetched), unix(r.Entry.Fetched+r.Entry.TTL))
 	}
 	return r.Entry.Secrets, nil
+}
+
+// refused names what it means for a machine when the server rejects its sign-in or its read of a vault.
+func refused(err error) error {
+	if errors.Is(err, client.ErrUnauthenticated) {
+		return fmt.Errorf("no access: the server refuses the sign-in of this machine (revoked, or unknown to it): %w", err)
+	}
+	if errors.Is(err, sync.ErrForbidden) {
+		return fmt.Errorf("no access: the server refuses this machine the vault (access revoked): %w", err)
+	}
+	return err
 }
 
 func unix(t uint64) string { return time.Unix(int64(t), 0).UTC().Format(time.RFC3339) } //nolint:gosec // G115: clock seconds

@@ -178,9 +178,9 @@ func (m machineServer) FinishMachineSignIn(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, toConnect(ctx, signInErr(err))
 	}
-	bundle, err := crypto.ParseBundle(stored)
+	bundle, err := storedBundle(ctx, stored)
 	if err != nil {
-		return nil, toConnect(ctx, err) // stored bundles were validated at registration
+		return nil, err
 	}
 	msg := auth.SignInMessage(m.origin, account[:], machine[:], c.Tag, r.GetSessionKey())
 	if err := auth.VerifySignIn(bundle, msg, r.GetSignature()); err != nil {

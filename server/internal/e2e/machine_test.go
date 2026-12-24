@@ -32,6 +32,11 @@ func (o online) GetLog(ctx context.Context, l logs.LogID, from uint64) ([][]byte
 	return b, reach(err)
 }
 
+func (o online) GetVaultEnvelopes(ctx context.Context, vault logs.ID, after uint64) ([]sync.Envelope, error) {
+	es, err := o.MachineSession.GetVaultEnvelopes(ctx, vault, after)
+	return es, reach(err)
+}
+
 // TestMachineOverNetwork (spec/05 §10, OI-34): a machine asks the owner account for access, the owner's device
 // compares the fingerprint, registers and pins the machine, grants it a secrets vault (vault-log grant, server
 // grant, TK envelope) and answers; the machine signs in with its own bundle (SV-9), pins the owner's account, accepts
@@ -154,11 +159,23 @@ func TestMachineOverNetwork(t *testing.T) {
 	if r.Offline {
 		t.Fatal("offline while the server is up")
 	}
+
+	// The owner rotates the vault: the machine fetches its envelope with the new key (07 MS-7).
+	ok(t, a.e.RotateVault(ctx, dA, vault))
+	a.writeIn(vault, logs.NewID(), &items.Plain{Type: items.TypeAPIKey, Title: "NEW_KEY",
+		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "after"}}})
+	r, err = m.Secrets(ctx, online{ms}, "prod")
+	ok(t, err)
+	fresh, _ := r.Entry.Lookup("NEW_KEY")
+	if v, _ := fresh.Value(); v != "after" || len(r.Entry.Secrets) != 2 {
+		t.Fatalf("after the rotation: %q, %d secrets", v, len(r.Entry.Secrets))
+	}
 	w.srv.Close()
 	clock += 1800
 	r, err = m.Secrets(ctx, online{ms}, "prod")
 	ok(t, err)
-	if v, _ := r.Entry.Secrets[0].Value(); !r.Offline || v != "s3cr3t" {
+	old, _ := r.Entry.Lookup("PAYMENT_API_KEY")
+	if v, _ := old.Value(); !r.Offline || v != "s3cr3t" {
 		t.Fatalf("outage within the TTL: offline %v value %q", r.Offline, v)
 	}
 	clock += 3600

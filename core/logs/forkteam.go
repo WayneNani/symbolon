@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"maps"
 	"slices"
-
-	"github.com/WayneNani/symbolon/core/cbor"
 )
 
 // The restrictions of an abandoned org-log branch that are not roles (03 FR-7, FR-8): a raised quorum threshold
@@ -17,20 +15,16 @@ import (
 func teamEffect(e *Entry, fk *LogFork) {
 	switch e.Type {
 	case TypeSetThreshold:
-		var b SetThresholdBody
-		_ = cbor.Unmarshal(e.Body, &b) // validated when the client added it
+		b := CheckedBody[SetThresholdBody](e.Body)
 		fk.threshold = b.Threshold
 	case TypeSetPolicy:
-		var b SetPolicyBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[SetPolicyBody](e.Body)
 		fk.policy = &b
 	case TypeSetGroup:
-		var b SetGroupBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[SetGroupBody](e.Body)
 		fk.groups[b.Group] = &Group{ID: b.Group, Members: b.Members, Managers: b.Managers}
 	case TypeDeleteGroup:
-		var b DeleteGroupBody
-		_ = cbor.Unmarshal(e.Body, &b)
+		b := CheckedBody[DeleteGroupBody](e.Body)
 		fk.groups[b.Group] = nil
 	}
 }
@@ -133,8 +127,7 @@ func (o *OrgLog) signedAsRemoved(fk *LogFork, e *Entry) bool {
 	if e.Type != TypeSetGroup {
 		return false
 	}
-	var b SetGroupBody
-	_ = cbor.Unmarshal(e.Body, &b) // validated by replay
+	b := CheckedBody[SetGroupBody](e.Body)
 	for _, r := range fk.Groups {
 		if r.Group != b.Group {
 			continue
@@ -166,8 +159,10 @@ func (o *OrgLog) carryTeam(fk *LogFork, removed []ID, out *CarryOver) {
 		out.Threshold = fk.Threshold
 	}
 	if lax := o.laxKeys(fk, head); len(lax) > 0 {
-		b := mergePolicy(o.policyBodyAt(head), fk.policy, lax)
+		before := o.policyBodyAt(head)
+		b := mergePolicy(before, fk.policy, lax)
 		out.Policy = &b
+		out.Settings, _ = ComparePolicies(&before, &b) // both consist of validated values
 	}
 }
 
@@ -197,8 +192,7 @@ func (o *OrgLog) policyBodyAt(s uint64) SetPolicyBody {
 		if e.Type != TypeSetPolicy {
 			continue
 		}
-		var b SetPolicyBody
-		_ = cbor.Unmarshal(e.Body, &b) // validated by replay
+		b := CheckedBody[SetPolicyBody](e.Body)
 		return b
 	}
 	return SetPolicyBody{Policy: map[string]RawCBOR{}, Optional: []string{}}

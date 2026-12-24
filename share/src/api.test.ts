@@ -17,7 +17,7 @@ describe('openShare', () => {
     const [url, init] = vi.mocked(fetchFn).mock.calls[0]!;
     expect(url).toBe('https://vault.example.org' + openPath);
     expect(init).toMatchObject({ method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
-      referrerPolicy: 'no-referrer' });
+      referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1' } });
     expect(JSON.parse(init.body as string)).toEqual({ id: 'AQI=', access: 'Aw==' });
   });
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -40,7 +41,7 @@ func TestLimitOf(t *testing.T) {
 func TestEmptyLockoutAuth(t *testing.T) {
 	ctx := context.Background()
 	s := swtpm.Start(t)
-	p := &pins{pin: "123456"}
+	p := &pins{pin: longPIN}
 	st := tpmStore(t, s, p)
 	type call struct {
 		l      Limit
@@ -69,7 +70,7 @@ func TestEmptyLockoutAuth(t *testing.T) {
 	// Parameters that are no limit, then a TPM that limits the guesses.
 	s.SetDA(t, 1<<31, 1000)
 	s.SetLockoutAuth(t, []byte("lockout"))
-	calls, p.pin = nil, "123456"
+	calls, p.pin = nil, longPIN
 	if _, err := st.Load(ctx, testID); err != nil || len(calls) != 1 || calls[0].l != LimitLoose {
 		t.Fatalf("%v %+v", err, calls)
 	}
@@ -91,17 +92,80 @@ func TestEmptyLockoutAuth(t *testing.T) {
 	}
 }
 
+// TestNewPINLength (07 KS-19, OI-321): a new PIN needs 10 characters on a TPM that does not limit the guesses, 6 on one
+// that does; the prompt knows the minimum before the user types, and a PIN that is too short leaves nothing behind.
+func TestNewPINLength(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name   string
+		setup  func(s *swtpm.TPM)
+		minLen int
+	}{
+		{"no lockout authorization", func(*swtpm.TPM) {}, 10},
+		{"loose parameters", func(s *swtpm.TPM) { s.SetDA(t, 1<<31, 1000); s.SetLockoutAuth(t, []byte("lockout")) }, 10},
+		{"limited", func(s *swtpm.TPM) { s.SetLockoutAuth(t, []byte("lockout")) }, 6},
+	} {
+		s := swtpm.Start(t)
+		c.setup(s)
+		p := &pins{pin: longPIN[:c.minLen-1]}
+		st := tpmStore(t, s, p)
+		if _, err := st.Create(ctx, testID); !errors.Is(err, ErrPIN) || p.minLen != c.minLen {
+			t.Fatalf("%s: %v, the prompt named %d", c.name, err, p.minLen)
+		}
+		if _, err := st.Info(testID); err != keystore.ErrNotFound {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		p.pin = longPIN[:c.minLen]
+		if _, err := st.Create(ctx, testID); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+	}
+}
+
+// TestShortPINStays (07 KS-18, KS-19, OI-321): a PIN of 6 characters from before the longer minimum keeps opening its
+// file, of version 2 as well as of version 1, which is still replaced; no unlock asks for the longer minimum.
+func TestShortPINStays(t *testing.T) {
+	ctx := context.Background()
+	s := swtpm.Start(t) // no lockout authorization
+	const short = "123456"
+	p := &pins{pin: short}
+	st := tpmStore(t, s, p)
+	open := func(want crypto.Secret) {
+		t.Helper()
+		got, err := st.Load(ctx, testID)
+		if err != nil || !bytes.Equal(got, want) || p.minLen != MinPIN {
+			t.Fatalf("%v, the prompt named %d", err, p.minLen)
+		}
+		if f, err := st.load(testID); err != nil || f.V != tpmFileV || f.Limited {
+			t.Fatalf("%+v %v", f, err)
+		}
+	}
+	sec, _ := writeV1(t, s, st.Dir, short)
+	open(sec) // replaces version 1
+	open(sec)
+	// Version 2 as the client before this rule sealed it.
+	props, err := tpm2.ReadProperties(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec = keystore.NewSecret()
+	if err := st.seal(s, props, testID, []byte(short), sec); err != nil {
+		t.Fatal(err)
+	}
+	open(sec)
+}
+
 // TestLoadPINRules (07 KS-19): what cannot be the PIN costs no attempt.
 func TestLoadPINRules(t *testing.T) {
 	ctx := context.Background()
 	s := swtpm.Start(t)
-	p := &pins{pin: "123456"}
+	p := &pins{pin: longPIN}
 	st := tpmStore(t, s, p)
 	if _, err := st.Create(ctx, testID); err != nil {
 		t.Fatal(err)
 	}
 	p.pin = "12345"
-	if _, err := st.Load(ctx, testID); err != ErrPIN {
+	if _, err := st.Load(ctx, testID); !errors.Is(err, ErrPIN) {
 		t.Fatal(err)
 	}
 	if props, err := tpm2.ReadProperties(s); err != nil || props.LockoutCounter != 0 {

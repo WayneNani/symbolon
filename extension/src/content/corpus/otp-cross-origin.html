@@ -1,0 +1,5 @@
+<meta name="expect" content='{"password":null,"username":null,"target":null,"blocked":false,"otp":"#otp","code":{"target":"https://verify.example.net","blocked":false}}'>
+<form id="second" action="/verify">
+  <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" data-rect="10 10 200 30">
+</form>
+<button form="second" formaction="https://verify.example.net/code" data-rect="10 50 80 30">Weiter</button>

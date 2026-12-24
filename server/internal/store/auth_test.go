@@ -455,3 +455,45 @@ func TestMigrateAndAdmin(t *testing.T) {
 		t.Errorf("status: %+v %v", st, err)
 	}
 }
+
+// TestCheckSchema (docs/betrieb.md, "Upgrade"): the server accepts exactly the schema of its own migrations. One whose
+// version app_rw cannot read is older than migration 00040.
+func TestCheckSchema(t *testing.T) {
+	ctx := context.Background()
+	check := func(url string) error {
+		st, err := store.Open(ctx, url, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		return st.CheckSchema(ctx)
+	}
+	db := testdb.New(t)
+	if err := check(db.AppURL); err != nil {
+		t.Fatalf("schema of today: %v", err)
+	}
+	for _, step := range []struct {
+		sql  string
+		want error
+	}{
+		{"insert into goose_db_version (version_id, is_applied) select max(version_id) + 1, true from goose_db_version", store.ErrSchemaNew},
+		{"delete from goose_db_version where version_id >= (select max(version_id) - 1 from goose_db_version)", store.ErrSchemaOld},
+		{"delete from goose_db_version", store.ErrSchemaOld},
+		{"revoke select (version_id) on goose_db_version from app_rw", store.ErrSchemaOld},
+		{"drop table goose_db_version", store.ErrSchemaOld}, // never migrated
+	} {
+		testdb.Exec(t, db.OwnerURL, step.sql)
+		if err := check(db.AppURL); !errors.Is(err, step.want) {
+			t.Errorf("after %q: %v", step.sql, err)
+		}
+	}
+	// A database that does not answer is neither.
+	st, err := store.Open(ctx, db.AppURL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if err := st.CheckSchema(ctx); err == nil || errors.Is(err, store.ErrSchemaOld) || errors.Is(err, store.ErrSchemaNew) {
+		t.Errorf("closed pool: %v", err)
+	}
+}

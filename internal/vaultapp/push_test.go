@@ -78,7 +78,7 @@ func TestPushReceivedOnlySyncs(t *testing.T) {
 		must(t, err)
 		h, err := srv.GetHeads(ctx, w.phone.personal(), 0)
 		must(t, err)
-		return [4]int{len(l), len(v), len(h), len(w.srv.Envelopes(w.phone.acct()))}
+		return [4]int{len(l), len(v), len(h.Records), len(w.srv.Envelopes(w.phone.acct()))}
 	}
 	before, writes := snapshot(), w.srv.Writes()
 	all, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}})

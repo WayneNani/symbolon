@@ -180,15 +180,69 @@ func TestWriteFailures(t *testing.T) {
 	if _, err := Init(d, origin); err == nil {
 		t.Fatal("init over a directory named like the state")
 	}
-	if _, err := os.Stat("/dev/full"); err != nil {
-		t.Skip("no /dev/full")
-	}
+	failWrites(t, KeyFile)
 	f := t.TempDir()
-	if err := os.Symlink("/dev/full", filepath.Join(f, StateFile+".tmp")); err != nil {
+	if _, err := Init(f, origin); !errors.Is(err, errBoom) {
+		t.Fatalf("init without a stored key: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f, StateFile)); err == nil {
+		t.Fatal("a state without a key")
+	}
+}
+
+// failWrites makes every write of the file name fail after it replaced the file, like a directory that does not sync.
+func failWrites(t *testing.T, name string) {
+	t.Helper()
+	write := writeFile
+	t.Cleanup(func() { writeFile = write })
+	writeFile = func(path string, b []byte) error {
+		if err := write(path, b); err != nil {
+			return err
+		}
+		if filepath.Base(path) == name {
+			return errBoom
+		}
+		return nil
+	}
+}
+
+// signing records what the witness has on the disk when it co-signs.
+type signing struct {
+	Server
+	dir    string
+	states []tlog.WitnessState
+}
+
+func (s *signing) AddCosignature(ctx context.Context, c tlog.ServedCosig) (bool, error) {
+	_, st, err := Load(s.dir)
+	if err != nil {
+		return false, err
+	}
+	s.states = append(s.states, st)
+	return s.Server.AddCosignature(ctx, c)
+}
+
+// TestStateBeforeCosignature (WI-2): the new state is stored before the co-signature leaves; when it may not survive a
+// power failure, nothing is co-signed, and the next round stores it again and goes on.
+func TestStateBeforeCosignature(t *testing.T) {
+	srv, w, _ := setup(t)
+	rec := &signing{Server: w.Server, dir: w.Dir}
+	w.Server = rec
+	grow(t, srv, 1)
+	t.Run("not durable", func(t *testing.T) {
+		failWrites(t, StateFile)
+		if _, err := w.Poll(ctx); !errors.Is(err, errBoom) {
+			t.Fatal(err)
+		}
+		if len(rec.states) != 0 || w.State.Size != 0 {
+			t.Fatalf("co-signed %d heads, state %d", len(rec.states), w.State.Size)
+		}
+	})
+	if _, err := w.Poll(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAtomic(filepath.Join(f, StateFile), []byte{1}); err == nil {
-		t.Fatal("write to a full device")
+	if len(rec.states) != 1 || rec.states[0].Size != 1 || rec.states[0] != w.State {
+		t.Fatalf("states at the co-signature: %+v", rec.states)
 	}
 }
 

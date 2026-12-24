@@ -594,7 +594,12 @@ func TargetPathOK(p string) bool {
 
 const segmentAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
 
+// segmentOK is the rule for one segment of a target path and for a file name in SHA256SUMS (ParseSums), so that both
+// accept the same names: 1 to MaxTargetPath bytes of segmentAlphabet, not only dots.
 func segmentOK(s string) bool {
+	if len(s) > MaxTargetPath {
+		return false
+	}
 	if strings.Trim(s, ".") == "" {
 		// empty, "." or ".." (and other dot-only names)
 		return false

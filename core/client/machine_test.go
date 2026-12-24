@@ -112,8 +112,8 @@ func TestMachine(t *testing.T) {
 	ok(t, err)
 	blobs, err := m.GetBlobs(ctx, vault, []sync.BlobRef{{Item: item, Hash: crypto.Hash([]byte("blob"))}})
 	ok(t, err)
-	if len(own) != 1 || len(vlog) != 3 || len(heads) != 3 || len(blobs) != 1 {
-		t.Fatalf("reads %d %d %d %d", len(own), len(vlog), len(heads), len(blobs))
+	if len(own) != 1 || len(vlog) != 3 || len(heads.Records) != 3 || len(blobs) != 1 {
+		t.Fatalf("reads %d %d %d %d", len(own), len(vlog), len(heads.Records), len(blobs))
 	}
 	_, err = m.GetLog(ctx, accountLog(logs.NewID()), 0)
 	is(t, "other account", err, sync.ErrForbidden)
@@ -148,7 +148,6 @@ func TestMachine(t *testing.T) {
 		"ListVaults":               second(m.ListVaults(ctx)),
 		"SetVaultMember":           m.SetVaultMember(ctx, vault, vault, ""),
 		"PutVaultEnvelope":         second(m.PutVaultEnvelope(ctx, vault, vault, 0, nil)),
-		"GetVaultEnvelopes":        second(m.GetVaultEnvelopes(ctx, vault, 0)),
 		"PutMachineEnvelope":       second(m.PutMachineEnvelope(ctx, vault, vault, 0, nil)),
 		"CreateOrg":                m.CreateOrg(ctx, vault),
 		"ListOrgs":                 second(m.ListOrgs(ctx)),

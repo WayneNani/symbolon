@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -172,57 +173,60 @@ func execChild(ctx context.Context, e *env, name string, args, environ []string)
 	return 0, nil
 }
 
-// command is one top-level command.
+// command is one top-level command. The help lists every command that is not hidden.
 type command struct {
-	run   func(ctx context.Context, e *env, args []string) error
-	brief string
+	name   string
+	run    func(ctx context.Context, e *env, args []string) error
+	brief  string
+	hidden bool
 }
 
-func commands() map[string]command {
-	return map[string]command{
-		"init":           {cmdInit, "create a new account on this device"},
-		"pair":           {cmdPair, "pair this device with an existing one (run --accept on the existing device first)"},
-		"confirm":        {cmdConfirm, "head confirmation of a device that joined by recovery (--accept, --history)"},
-		"recover":        {cmdRecover, "join this device with a recovery code"},
-		"unlock":         {cmdUnlock, "unlock --key: join this device with a FIDO2 security key (passkey with PRF)"},
-		"passkey":        {cmdPasskey, passkeyUsage + ": passkeys on FIDO2 security keys (spec/05 §2.1)"},
-		"devices":        {cmdDevices, "list the account's authorities; devices rm <id> removes one and rotates; devices revoke <id> ends an unknown sign-in at the server"},
-		"recovery-codes": {cmdRecoveryCodes, "recovery-codes new: a new set of recovery codes replaces the active one"},
-		"status":         {cmdStatus, "sync and show the state of this device"},
-		"fork":           {cmdFork, "fork [show | accept | resolve | export]: compare, accept or resolve a forked account log"},
-		"reupload":       {cmdReupload, reuploadUsage},
-		"item":           {cmdItem, "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff"},
-		"trash":          {cmdTrash, "trash list|restore|purge: items moved to the trash (kept 30 days)"},
-		"totp":           {cmdTOTP, "print the current TOTP code of an item"},
-		"vault":          {cmdVault, "vault create [--shared] [--org O] <name> | list | accept | decline | grant | request | requests | approve | deny | release | fork"},
-		"contact":        {cmdContact, contactUsage},
-		"org":            {cmdOrg, "org create|invite|join|admit|members|remove|release|fork (families and teams)"},
-		"group":          {cmdGroup, "group set <org> <group> <member>...: the members of a group of an org"},
-		"share":          {cmdShare, "share <vault> --with <contact | org/group> [--role read|write|admin]"},
-		"unshare":        {cmdUnshare, "unshare <vault> --with <contact | org/group>: remove and rotate the vault key"},
-		"run":            {cmdRun, "run --env <vault> -- cmd: run a command with the vault's secrets as environment"},
-		"read":           {cmdRead, "read symbolon://<vault>/<item>[/<field>]: print one secret"},
-		"inject":         {cmdInject, "inject -i template -o file: fill symbolon:// references into a file (0600)"},
-		"machine":        {cmdMachine, "machine init|approve|accept|status"},
-		"broker":         {cmdBroker, "broker run|export --url URL --role R: credentials from symbolon-broker in a CI job"},
-		"agent":          {cmdAgent, agentUsage + ": AI agents ask for single secrets (docs/agents.md)"},
-		"share-link":     {cmdShareLink, "share-link create|list|revoke: links for people outside the instance"},
-		"request-link":   {cmdRequestLink, requestLinkUsage + ": people outside the instance send you a secret"},
-		"account":        {cmdAccount, "account export|delete: export everything, delete the account (GDPR)"},
-		"emergency":      {cmdEmergency, "emergency setup|status|revoke|veto|request|approve|combine: k-of-n emergency access"},
-		"breakglass":     {cmdBreakGlass, "breakglass setup|request|status|veto: pre-authorised emergency access to an org vault"},
-		"health":         {cmdHealth, "health [--no-network] [--json]: weak, reused, exposed and old passwords; hibp on|off"},
-		"ssh-key":        {cmdSSHKey, sshKeyUsage + ": SSH keys in the vault (docs/cli.md)"},
-		"ssh":            {cmdSSH, "ssh git-setup <item> [--repo]: sign Git commits with a vault key through the agent"},
-		"ssh-agent":      {cmdSSHAgent, "ssh-agent [--socket P] [--timeout D]: the read-only SSH agent (foreground)"},
-		"import":         {cmdImport, "import <file>: KeePass, 1Password, Bitwarden, CSV, CXF, PuTTY (sandboxed parser)"},
-		"export":         {cmdExport, "export --format cxf|csv --out FILE: plaintext export for other managers"},
-		"transparency":   {cmdTransparency, transparencyUsage + ": the transparency log of account logs (spec/20)"},
-		"update":         {cmdUpdate, "update check | apply [--yes]: verified updates of this binary (spec/16)"},
-		"version":        {cmdVersion, "print the version"},
-
-		// not listed: the sandboxed parser that 'import' starts (spec/11 IE-1)
-		"import-worker": {cmdImportWorker, "internal: the sandboxed parser of 'import'"},
+// commands returns the commands in the order of the help.
+func commands() []command {
+	return []command{
+		{name: "init", run: cmdInit, brief: "create a new account on this device"},
+		{name: "pair", run: cmdPair, brief: "pair this device with an existing one (run --accept on the existing device first)"},
+		{name: "confirm", run: cmdConfirm, brief: "head confirmation of a device that joined by recovery (--accept, --history)"},
+		{name: "recover", run: cmdRecover, brief: "join this device with a recovery code"},
+		{name: "unlock", run: cmdUnlock, brief: "unlock --key: join this device with a FIDO2 security key (passkey with PRF)"},
+		{name: "passkey", run: cmdPasskey, brief: passkeyUsage + ": passkeys on FIDO2 security keys (spec/05 §2.1)"},
+		{name: "devices", run: cmdDevices, brief: "list the account's authorities; devices rm <id> removes one and rotates; devices revoke <id> ends an unknown sign-in at the server"},
+		{name: "recovery-codes", run: cmdRecoveryCodes, brief: "recovery-codes new: a new set of recovery codes replaces the active one"},
+		{name: "status", run: cmdStatus, brief: "sync and show the state of this device"},
+		{name: "fork", run: cmdFork, brief: "fork [show | accept | resolve | export]: compare, accept or resolve a forked account log"},
+		{name: "reupload", run: cmdReupload, brief: reuploadUsage},
+		{name: "transparency", run: cmdTransparency, brief: transparencyUsage + ": the transparency log of account logs (spec/20)"},
+		{name: "emergency", run: cmdEmergency, brief: "emergency setup|status|revoke|veto|request|approve|combine: k-of-n emergency access"},
+		{name: "account", run: cmdAccount, brief: "account export|delete: export everything, delete the account (GDPR)"},
+		{name: "item", run: cmdItem, brief: itemUsage},
+		{name: "trash", run: cmdTrash, brief: "trash list|restore|purge: items moved to the trash (kept 30 days)"},
+		{name: "totp", run: cmdTOTP, brief: "print the current TOTP code of an item"},
+		{name: "health", run: cmdHealth, brief: "health [--no-network] [--json]: weak, reused, exposed and old passwords; hibp on|off"},
+		{name: "import", run: cmdImport, brief: "import <file>: KeePass, 1Password, Bitwarden, CSV, CXF, PuTTY (sandboxed parser)"},
+		{name: "export", run: cmdExport, brief: "export --format cxf|csv --out FILE: plaintext export for other managers"},
+		{name: "vault", run: cmdVault, brief: "vault create [--shared] [--org O] <name> | list | audit | accept | decline | grant | request | requests | approve | deny | release | fork"},
+		{name: "contact", run: cmdContact, brief: contactUsage},
+		{name: "share", run: cmdShare, brief: "share <vault> --with <contact | org/group> [--role read|write|admin]"},
+		{name: "unshare", run: cmdUnshare, brief: "unshare <vault> --with <contact | org/group>: remove and rotate the vault key"},
+		{name: "org", run: cmdOrg, brief: "org create|invite|join|admit|members|remove|role|propose|proposals|approve|withdraw|policy|invitations|access|" +
+			"reconcile|offboard|release|fork|idp|directory (families and teams)"},
+		{name: "group", run: cmdGroup, brief: "group set <org> <group> <member>...: the members of a group of an org"},
+		{name: "breakglass", run: cmdBreakGlass, brief: "breakglass setup|request|status|veto: pre-authorised emergency access to an org vault"},
+		{name: "share-link", run: cmdShareLink, brief: "share-link create|list|revoke: links for people outside the instance"},
+		{name: "request-link", run: cmdRequestLink, brief: requestLinkUsage + ": people outside the instance send you a secret"},
+		{name: "run", run: cmdRun, brief: "run --env <vault> -- cmd: run a command with the vault's secrets as environment"},
+		{name: "read", run: cmdRead, brief: "read symbolon://<vault>/<item>[/<field>]: print one secret"},
+		{name: "inject", run: cmdInject, brief: "inject -i template -o file: fill symbolon:// references into a file (0600)"},
+		{name: "machine", run: cmdMachine, brief: "machine init|approve|accept|status"},
+		{name: "broker", run: cmdBroker, brief: "broker run|export --url URL --role R: credentials from symbolon-broker in a CI job"},
+		{name: "agent", run: cmdAgent, brief: agentUsage + ": AI agents ask for single secrets (docs/agents.md)"},
+		{name: "ssh-key", run: cmdSSHKey, brief: sshKeyUsage + ": SSH keys in the vault (docs/cli.md)"},
+		{name: "ssh-agent", run: cmdSSHAgent, brief: "ssh-agent [--socket P] [--timeout D]: the read-only SSH agent (foreground)"},
+		{name: "ssh", run: cmdSSH, brief: "ssh git-setup <item> [--repo]: sign Git commits with a vault key through the agent"},
+		{name: "update", run: cmdUpdate, brief: "update check | apply [--yes]: verified updates of this binary (spec/16)"},
+		{name: "version", run: cmdVersion, brief: "print the version"},
+		// the sandboxed parser that 'import' starts (spec/11 IE-1)
+		{name: "import-worker", run: cmdImportWorker, brief: "internal: the sandboxed parser of 'import'", hidden: true},
 	}
 }
 
@@ -240,13 +244,13 @@ func run(ctx context.Context, args []string, e *env) int {
 	case "--version":
 		args = []string{"version"}
 	}
-	c, ok := cmds[args[0]]
-	if !ok {
+	i := slices.IndexFunc(cmds, func(c command) bool { return c.name == args[0] })
+	if i < 0 {
 		fmt.Fprintf(e.stderr, "symbolon: unknown command %q\n", args[0])
 		usage(e.stderr, cmds)
 		return 2
 	}
-	err := c.run(ctx, e, args[1:])
+	err := cmds[i].run(ctx, e, args[1:])
 	e.unlock()
 	if e.lost != nil { // a question whose answer no longer counts reads as "no"; this is the reason
 		err = e.lost
@@ -268,13 +272,13 @@ func run(ctx context.Context, args []string, e *env) int {
 	return 1
 }
 
-func usage(w io.Writer, cmds map[string]command) {
+func usage(w io.Writer, cmds []command) {
 	fmt.Fprintln(w, "usage: symbolon <command> [arguments]")
 	fmt.Fprintln(w)
-	for _, name := range []string{"init", "pair", "confirm", "recover", "unlock", "passkey", "devices", "recovery-codes", "status", "fork", "reupload", "item", "trash", "totp",
-		"vault", "run", "read", "inject", "machine", "broker", "share-link", "request-link", "account", "health", "ssh-key", "ssh-agent",
-		"ssh", "import", "export", "update", "version"} {
-		fmt.Fprintf(w, "  %-10s %s\n", name, cmds[name].brief)
+	for _, c := range cmds {
+		if !c.hidden {
+			fmt.Fprintf(w, "  %-14s %s\n", c.name, c.brief)
+		}
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Run 'symbolon <command> -h' for the flags of a command. Guide: docs/cli.md.")

@@ -174,11 +174,13 @@ func request(r *http.Request) (Ref, bool) {
 	return ref, true
 }
 
-// sourceStatus maps a failed fetch to its status (KE-9, KE-11): no grant 403; unreachable without a usable cache,
-// a timeout or a cancelled request 503; anything else (a failed validation) 502.
+// sourceStatus maps a failed fetch to its status (KE-9, KE-11): no grant, or a revoked one, 403; unreachable without a
+// usable cache, a timeout or a cancelled request 503; anything else (a failed validation) 502.
 func sourceStatus(err error) (int, string) {
-	if errors.Is(err, machine.ErrUnknownVault) {
-		return http.StatusForbidden, codeForbidden
+	for _, e := range []error{machine.ErrUnknownVault, machine.ErrRevoked} {
+		if errors.Is(err, e) {
+			return http.StatusForbidden, codeForbidden
+		}
 	}
 	for _, e := range []error{machine.ErrNoCache, machine.ErrExpired, machine.ErrUnreachable,
 		context.DeadlineExceeded, context.Canceled} {

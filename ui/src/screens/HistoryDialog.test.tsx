@@ -74,6 +74,24 @@ describe('HistoryDialog', () => {
     await expectAccessible();
   });
 
+  it('names changed SSH agent rules and agent rights without a way to reveal them', async () => {
+    const { dialog, user } = await openHistory('forgejo', (backend) => {
+      const entry = { fieldKind: null, label: null, kind: 'changed', secret: true, old: null, new: null } as const;
+      vi.spyOn(backend, 'getDiff').mockResolvedValue([
+        { ...entry, id: '0', path: 'ssh' },
+        { ...entry, id: '1', path: 'agent' },
+      ]);
+    });
+    await user.click(await dialog.findByRole('button', { name: 'Version 1 mit der aktuellen Version vergleichen' }));
+    await waitFor(() => {
+      expect(rows(diffList())).toEqual([
+        '~Regeln für den SSH-Agenten geändertgeändert (geheim)',
+        '~Rechte des Agenten geändertgeändert (geheim)',
+      ]);
+    });
+    expect(within(diffList()).queryByRole('button')).toBeNull();
+  });
+
   it('reveals a secret change on request and hides it again', async () => {
     const { dialog, user, backend } = await openHistory();
     const reveal = vi.spyOn(backend, 'revealDiffValue');

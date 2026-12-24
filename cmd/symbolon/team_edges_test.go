@@ -113,14 +113,19 @@ func TestTeamRelayLies(t *testing.T) {
 	}
 	lies = []sync.RelayedProposal{
 		{ID: garbage, Payload: []byte("not a proposal")},
-		variant("frobnicate", map[string]any{}),
+		variant("frobnicate\x1b[2J", map[string]any{}),
 		variant(logs.TypeAddMember, logs.AddMemberBody{Member: logs.AccountRef{Account: tm.w.handles["dave"]},
 			Role: logs.OrgAdmin}),
 		variant(logs.TypeSetPolicy, map[string]any{"policy": 7}),
 	}
 	out := tm.b.must("", "org", "proposals", "team")
 	hasAll(t, "listing", out, id, "(1 approval(s) did not verify and are ignored)", shortID(garbage)+"  invalid",
-		"  frobnicate", "add "+shortID(tm.w.handles["dave"])+" as admin", "set an invalid policy")
+		`a change this version cannot show: "frobnicate\x1b[2J" (`,
+		"add "+shortID(tm.w.handles["dave"])+" ("+tm.w.handles["dave"].String()+") as admin",
+		`a change this version cannot show: "set-policy" (`)
+	if strings.Contains(out, "\x1b") {
+		t.Fatalf("text of the relay reaches the terminal: %q", out)
+	}
 	for _, l := range strings.Split(out, "\n") {
 		if strings.HasPrefix(l, shortID(garbage)) && strings.Contains(l, "expires") {
 			t.Fatalf("garbage shown with a decoded change: %q", l)

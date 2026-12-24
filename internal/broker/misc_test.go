@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -46,17 +47,48 @@ func TestHandlerBodyError(t *testing.T) {
 	}
 }
 
-// TestOwnKeysElsewhere: own keys in another vault or not resolving do not block a static secret.
-func TestOwnKeysElsewhere(t *testing.T) {
+// TestOwnKeysUnresolved (BR-13): while one of the broker's own keys does not resolve (its item is missing, renamed or
+// ambiguous, or its vault cannot be fetched) no static secret is issued, because one of them could be that key; the
+// error names the reference. Once every key resolves, the role works again.
+func TestOwnKeysUnresolved(t *testing.T) {
 	w, b, _ := setup(t)
 	w.clock.Store(t0 + 10)
-	w.put(apiKey("policy", policyJSON(func(m map[string]any) {
-		targetOf(m)["admin"] = "symbolon://other/pg-admin"
-		m["ssh_cas"].([]any)[0].(map[string]any)["key"] = "symbolon://broker/missing-ca"
-	})))
 	ctx := context.Background()
-	ok(t, b.RefreshPolicy(ctx))
-	r, err := b.Exchange(ctx, token(nil), Request{Role: "secrets-only"}, &Record{})
+	n := 0
+	exchange := func() (*Response, error) {
+		n++
+		b.Rates = &RoleRates{}
+		return b.Exchange(ctx, token(func(_, c map[string]any) { c["jti"] = n }), Request{Role: "secrets-only"}, &Record{})
+	}
+	refused := func(name, ref string) {
+		t.Helper()
+		r, err := exchange()
+		if r != nil || err == nil || !strings.Contains(err.Error(), "own key "+ref+" ") {
+			t.Errorf("%s: %+v, %v", name, r, err)
+		}
+	}
+	policy := func(admin, secret string) {
+		w.put(apiKey("policy", policyJSON(func(m map[string]any) {
+			targetOf(m)["admin"] = admin
+			role(m, 1)["secrets"] = []any{secretOf("X", secret)}
+		})))
+		ok(t, b.RefreshPolicy(ctx))
+	}
+	const admin = "symbolon://broker/pg-admin"
+	// The admin credential was renamed in the vault, and the role names its item by the id: the policy still names the
+	// old title.
+	policy(admin, "symbolon://broker/id:"+w.ids["pg-admin"].String()[:16])
+	w.putAs("pg-admin", loginItem("renamed", "broker_admin", "admin-pw"))
+	refused("renamed", admin)
+	w.putAs("pg-admin", loginItem("pg-admin", "broker_admin", "admin-pw"))
+	policy(admin, "symbolon://broker/API_KEY")
+	w.putAs("pg-admin-2", loginItem("pg-admin", "broker_admin", "other"))
+	refused("ambiguous", admin)
+	w.putAs("pg-admin-2", &items.Plain{Type: items.TypeTombstone})
+	policy("symbolon://other/pg-admin", "symbolon://broker/API_KEY")
+	refused("another vault that does not load", "symbolon://other/pg-admin")
+	policy(admin, "symbolon://broker/API_KEY")
+	r, err := exchange()
 	ok(t, err)
 	if r.Secrets[0].Value != "k-123" {
 		t.Fatal(r)

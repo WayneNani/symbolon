@@ -147,6 +147,7 @@ func (s *session) veto(ctx context.Context) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
+	s.syncBeforeRotation(ctx)
 	a, active := s.d.Log().ActiveEmergency()
 	if !active {
 		return CodeInvalid

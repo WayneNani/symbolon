@@ -14,6 +14,12 @@ interface VaultBackend {
     /** The lock state as the core reports it, including the idle lock. */
     val lockState: StateFlow<LockState>
 
+    /**
+     * How often the core locked since the app started. [lockState] skips a lock that is followed by an unlock before
+     * its reader runs, this number does not: it differs after every lock.
+     */
+    val locks: StateFlow<Long>
+
     fun setup(): Setup
     fun unlock()
     fun lock()
@@ -411,9 +417,19 @@ enum class ErrorCode(val code: String) {
 
     /** The storage quota at the server is used up. */
     STORAGE_FULL("storage-full"),
+
+    /** The server acknowledged a change and then did not serve it: the change is not in effect (spec/04 SY-9). */
+    NOT_STORED("not-stored"),
     UNKNOWN("unknown");
 
     companion object {
+        private val CODE = Regex("(?:^|: )([a-z]+(?:-[a-z]+)*)$")
+        private const val MAX_CODE = 40
+
+        /** The code at the end of the message of an exception from the bindings, "" if it does not end with one. */
+        fun raw(message: String?): String =
+            CODE.find(message.orEmpty())?.groupValues?.get(1)?.takeIf { it.length <= MAX_CODE }.orEmpty()
+
         /** Maps the message of an exception from the bindings (the code, possibly after a class-name prefix). */
         fun of(message: String?): ErrorCode {
             if (message == null) return UNKNOWN
@@ -422,7 +438,8 @@ enum class ErrorCode(val code: String) {
     }
 }
 
-class BackendException(val code: ErrorCode) : Exception(code.code)
+/** A failed call; [raw] is the code as the core gave it, which tells more when this app does not know it (UNKNOWN). */
+class BackendException(val code: ErrorCode, val raw: String = code.code) : Exception(code.code)
 
 /** Whether this installation holds a device ("ready"), none yet ("new") or a pairing waits ("pairing"). */
 data class Setup(val kind: String, val keyStore: String, val code: String)

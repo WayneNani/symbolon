@@ -266,7 +266,7 @@ func (a *App) unlocking(ctx context.Context, fn func(ctx context.Context) error)
 	c, end := a.interruptible(ctx)
 	defer end()
 	err := fn(c)
-	if c.Err() != nil && ctx.Err() == nil {
+	if a.gate.requested() {
 		a.lockLocked()
 		return CodeCancelled
 	}
@@ -433,8 +433,7 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	g := &devicelayer.RelayGuard{Transport: t}
 	eng, err := sync.Open(sync.Config{Transport: g, Store: store, StateKey: sk, Account: d,
 		Holder: d.Authority(), Server: rec.Server, Joined: string(saved.Joined), Status: string(saved.Status),
-		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/"), Stored: stored,
-		AskOwners: true})
+		Now: a.now, RPID: rp, Transparency: tt, Origin: strings.TrimSuffix(rec.Server, "/"), Stored: stored})
 	if err != nil {
 		return nil, err
 	}

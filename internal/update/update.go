@@ -49,7 +49,8 @@ type Config struct {
 	MetadataURL, TargetsURL string
 	// Root is the trusted root; nil means the shipped one.
 	Root []byte
-	// StateDir keeps the trusted metadata between runs (rollback protection, UP-7).
+	// StateDir keeps the trusted metadata between runs (rollback protection, UP-7). Several processes may use it at the
+	// same time (UP-19).
 	StateDir string
 	// Asset is the release asset of this program and platform, for example "symbolon_linux_amd64".
 	Asset string
@@ -159,14 +160,12 @@ type Status struct {
 // recorded for Overdue: as failed from the start, so that a check that is cut off (the program ends while a mirror
 // keeps the connection open) counts too.
 func (u *Updater) Check(ctx context.Context) (*Status, error) {
-	loadHealth(u.cfg.StateDir).failed(u.cfg.Now()).save(u.cfg.StateDir)
-	c := &tuf.Client{Remote: httpRemote{u.cfg.MetadataURL, u.cfg.HTTP}, Store: dirStore(u.cfg.StateDir),
-		Root: u.cfg.Root, Now: u.cfg.Now}
-	repo, err := c.Refresh(ctx)
+	u.record(health.failed)
+	repo, err := u.refresh(ctx)
 	if err != nil {
 		return nil, err
 	}
-	health{Since: u.cfg.Now().UTC()}.save(u.cfg.StateDir)
+	u.record(health.succeeded)
 	st := &Status{Current: u.cfg.Current, Metadata: repo.Versions(), Expires: repo.Expires(),
 		TargetsExpires: repo.TargetsExpires(), repo: repo}
 	st.Stale = st.TargetsExpires.Before(u.cfg.Now().Add(StaleTargets))
@@ -182,6 +181,27 @@ func (u *Updater) Check(ctx context.Context) (*Status, error) {
 	// Never older or equal (UP-10): a mirror serving old metadata to a fresh installation cannot downgrade.
 	st.Available = cur.Less(rel.Version)
 	return st, nil
+}
+
+// refreshTries bounds how often a check starts again because another one changed the trusted metadata (UP-19). Checks
+// that run at the same time write the same newest files, so each of the four can get in the way once.
+const refreshTries = 5
+
+// openStore opens the trusted metadata for one refresh (a seam for the tests of checks at the same time).
+var openStore = func(dir string) tuf.Store { return openTrusted(dir) }
+
+// refresh runs the client workflow of core/tuf on the state directory. If another check changed the trusted metadata
+// meanwhile, it starts again from the new files (ErrBusy after refreshTries): what this one fetched may be older.
+func (u *Updater) refresh(ctx context.Context) (*tuf.Repo, error) {
+	for range refreshTries {
+		c := &tuf.Client{Remote: httpRemote{u.cfg.MetadataURL, u.cfg.HTTP}, Store: openStore(u.cfg.StateDir),
+			Root: u.cfg.Root, Now: u.cfg.Now}
+		repo, err := c.Refresh(ctx)
+		if !errors.Is(err, errChanged) {
+			return repo, err
+		}
+	}
+	return nil, ErrBusy
 }
 
 // Apply installs the release of a check over exe (the resolved path of the running binary): download and verify
@@ -462,22 +482,6 @@ func (h httpRemote) Fetch(ctx context.Context, name string, limit int64) ([]byte
 		return nil, ErrTooLarge
 	}
 	return b, nil
-}
-
-// dirStore keeps the trusted metadata in a directory (0700, files 0600, written by rename).
-type dirStore string
-
-// Load implements tuf.Store.
-func (d dirStore) Load(name string) ([]byte, error) {
-	return os.ReadFile(filepath.Join(string(d), name)) //nolint:gosec // G304: the fixed TUF role file names of core/tuf
-}
-
-// Save implements tuf.Store.
-func (d dirStore) Save(name string, data []byte) error {
-	if err := os.MkdirAll(string(d), 0o700); err != nil {
-		return err
-	}
-	return writeFile(filepath.Join(string(d), name), data)
 }
 
 // writeFile writes data to path through a temporary file and a rename, both synced: a crash leaves the old or the new

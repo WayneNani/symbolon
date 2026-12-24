@@ -138,6 +138,7 @@ Development only (never shipped):
 | `vite` | Dev server and production bundler (JSX via its built-in transform; no `@vitejs/plugin-react`) |
 | `tailwindcss`, `@tailwindcss/vite` | Utility CSS compiled to one static stylesheet; the shadcn/ui styling base |
 | `vitest`, `@vitest/coverage-v8` | Test runner and coverage gate |
+| `fast-check` | Property tests with generated inputs and shrinking (`*.property.test.ts`, [`docs/engineering.md`](../docs/engineering.md) "TypeScript"); brings only `pure-rand` |
 | `jsdom` | DOM for the tests |
 | `@testing-library/react`, `@testing-library/dom`, `@testing-library/user-event` | Tests through roles, labels and real keyboard/pointer events |
 | `axe-core` | Accessibility checks of every screen (used directly; `vitest-axe` would only wrap it) |

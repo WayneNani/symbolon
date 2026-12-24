@@ -63,6 +63,7 @@
     "state-changed",
     "state-missing",
     "storage-full",
+    "tree-generation",
     "unavailable",
     "unknown",
     "unlock-failed",

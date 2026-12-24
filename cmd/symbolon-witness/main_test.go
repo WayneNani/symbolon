@@ -3,63 +3,66 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/witness"
-	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
+// offline is a server that cannot be reached.
+type offline struct{ witness.Server }
+
+func (offline) GetTreeHead(context.Context, string) (tlog.Served, error) {
+	return tlog.Served{}, errors.New("offline")
+}
+
 func TestCommands(t *testing.T) {
-	srv := memserver.New(func() uint64 { return 1 })
-	mem := func(string) (witness.Server, error) { return srv.Session(logs.ID{}), nil }
+	key, err := crypto.NewNoteSigner("vault.example.org/symbolon-tlog/1", crypto.NoteEd25519, make([]byte, crypto.NoteSeedSize))
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
+	at := func(server string) []string {
+		return []string{"init", "--dir", dir, "--server", server, "--name", "w.example/a", "--log-vkey",
+			tlog.NewVerifierKey(key.Key()).String()}
+	}
+	create := at("https://vault.example.org")
+	done, cancel := context.WithCancel(context.Background())
+	cancel()
 	var out, errb bytes.Buffer
-	runCmd := func(ctx context.Context, args ...string) int {
+	fake := func(string) (witness.Server, error) { return offline{}, nil }
+	runCmd := func(want int, dial func(string) (witness.Server, error), args ...string) string {
+		t.Helper()
 		out.Reset()
 		errb.Reset()
-		return realMain(ctx, args, &out, &errb, mem)
-	}
-	ctx := context.Background()
-	for _, args := range [][]string{nil, {"init"}, {"init", "--bogus"}, {"frob", "--dir", dir}} {
-		if code := runCmd(ctx, args...); code != 2 {
-			t.Fatalf("%v: exit %d", args, code)
+		if code := realMain(done, args, &out, &errb, dial); code != want {
+			t.Fatalf("%v: exit %d, %s", args, code, errb.String())
 		}
+		return out.String()
 	}
-	if code := runCmd(ctx, "kid", "--dir", dir); code != 1 {
-		t.Fatal("kid before init")
+	for _, args := range [][]string{nil, {"init"}, {"init", "--bogus"}, {"frob", "--dir", dir}} {
+		runCmd(2, fake, args...)
 	}
-	if code := runCmd(ctx, "run", "--dir", dir); code != 1 {
-		t.Fatal("run before init")
+	runCmd(1, fake, "keys", "--dir", dir)
+	runCmd(1, fake, "run", "--dir", dir)
+	// The form of the server's URL is checked by the real client, the other values by the witness.
+	runCmd(1, dial, at("http://x")...)
+	runCmd(1, dial, "init", "--dir", dir, "--server", "https://vault.example.org", "--name", "w.example/a")
+	keys := runCmd(0, dial, create...)
+	if fields := strings.Fields(keys); len(fields) != 2 || !strings.HasPrefix(fields[1], "w.example/a+") {
+		t.Fatalf("keys %q", keys)
 	}
-	// The origin's form is checked by the real client.
-	if code := realMain(ctx, []string{"init", "--dir", dir, "--server", "http://x"}, &out, &errb, dial); code != 1 {
-		t.Fatal("http origin accepted")
+	runCmd(1, dial, create...)
+	if got := runCmd(0, fake, "keys", "--dir", dir); got != keys {
+		t.Fatalf("keys %q", got)
 	}
-	if code := runCmd(ctx, "init", "--dir", dir, "--server", "https://vault.example.org"); code != 0 {
-		t.Fatalf("init: %s", errb.String())
-	}
-	kid := strings.TrimSpace(out.String())
-	if len(kid) != 64 {
-		t.Fatalf("kid %q", kid)
-	}
-	if code := runCmd(ctx, "init", "--dir", dir, "--server", "https://vault.example.org"); code != 1 {
-		t.Fatal("second init")
-	}
-	if code := runCmd(ctx, "kid", "--dir", dir); code != 0 || strings.TrimSpace(out.String()) != kid {
-		t.Fatal("kid")
-	}
-	done, cancel := context.WithCancel(ctx)
-	cancel()
-	if code := runCmd(done, "run", "--dir", dir, "--interval", "1s"); code != 0 {
-		t.Fatalf("run: %s", errb.String())
-	}
-	if !strings.Contains(errb.String(), "witness running") {
+	runCmd(0, fake, "run", "--dir", dir, "--interval", "1s")
+	if !strings.Contains(errb.String(), "witness running") || !strings.Contains(errb.String(), "offline") {
 		t.Fatalf("log %s", errb.String())
 	}
-	// run dials the origin of the state with the real client.
-	if code := realMain(done, []string{"run", "--dir", dir}, &out, &errb, dial); code != 0 {
-		t.Fatalf("run with the real client: %s", errb.String())
-	}
+	runCmd(1, func(string) (witness.Server, error) { return nil, errors.New("no server") }, "run", "--dir", dir)
+	runCmd(0, dial, "run", "--dir", dir) // dials the server of the state; the context has ended
 }

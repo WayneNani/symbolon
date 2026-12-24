@@ -436,9 +436,19 @@ Befehl nicht nach, RU-6). Exit-Code 1, wenn ein Log nicht nachgeladen werden kon
 ```sh
 symbolon transparency status                 # Baumgröße, Zeugen, Konflikte, Alarm
 symbolon transparency verify                 # eigenes Konto-Log genau so im Baum (und von frischen Zeugen gedeckt)?
-symbolon transparency witnesses <kid>… [--threshold K]   # Zeugen verlangen; ohne kid: keine
+symbolon transparency witness add <Name> <Prüfschlüssel>…   # Zeugen eintragen (Ed25519, ML-DSA-44 oder beide)
+symbolon transparency witness remove <Name>
+symbolon transparency witness require <K> [--pq-min N]      # so viele müssen gegenzeichnen, N davon post-quantum
+symbolon transparency generation <n>         # neue Generation des Baums, vom Betreiber auf zweitem Weg angekündigt
 symbolon transparency accept                 # einen Alarm nach Prüfung bestätigen (Ansicht wird neu aufgebaut)
+symbolon transparency evidence               # Beweis zu einem Alarm als JSON (zwei signierte Checkpoints, Beweispfad)
 ```
+
+Ein Zeuge mit beiden Schlüsseln zählt nur, wenn beide Signaturen gültig sind. Ist ein post-quantum-fähiger Zeuge
+eingetragen, muss mindestens einer davon unter den K sein (`--pq-min` ändert das). Wechselt der Server die Generation,
+prüft die CLI den Baum erst wieder nach `generation <n>`; die bekannten Konto-Einträge müssen im neuen Baum gleich
+sein, sonst gibt es einen Alarm. Beim ersten Lauf nach dem Update auf C2SP-Checkpoints verwirft die CLI ihre alte
+Ansicht samt Zeugen (ein Alarm bleibt) und verlangt keine Zeugen mehr, bis du sie neu einträgst.
 
 Die CLI gleicht den Transparenz-Log des Servers höchstens stündlich im normalen Lauf ab, bei `status`, `verify` und
 `confirm --history` immer, und vor jeder Weitergabe von Schlüsseln an andere Konten ebenfalls: der Baum muss nur wachsen, das eigene Konto-Log und die Logs

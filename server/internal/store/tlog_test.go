@@ -3,6 +3,8 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -107,53 +109,113 @@ func TestTransparencyTree(t *testing.T) {
 	if m, err := w.st.TreeLeaves(w.ctx, machine, 0, 4); err != nil || len(m) != 0 {
 		t.Fatalf("leaves for a machine session: %d %v", len(m), err)
 	}
-	// A co-signature beyond the tree is not stored.
-	if ok, err := w.st.PutTreeCosignature(w.ctx, store.Cosignature{Kid: rnd(32), Size: 99, Root: rnd(32), Cosig: []byte{1}}, 1); err != nil || ok {
-		t.Fatalf("stored %v: %v", ok, err)
-	}
 }
 
-// TestTransparencyCosignatures: the newest co-signature per witness, never beyond the tree (TL-14).
-func TestTransparencyCosignatures(t *testing.T) {
+// TestTransparencyRecords: the newest record per co-signer (TL-14), never beyond the tree; one of another
+// generation replaces it, also at a smaller size.
+func TestTransparencyRecords(t *testing.T) {
 	w := newWorld(t)
 	alice := w.signUp("alice")
 	w.chain(alice, store.KindAccount, alice.id, genesisHash(w, alice), 1, 3)
-	kid := rnd(32)
-	put := func(size, time int64) bool {
-		t.Helper()
-		ok, err := w.st.PutTreeCosignature(w.ctx, store.Cosignature{Kid: kid, Size: size, Root: rnd(32),
-			Cosig: []byte{byte(size), byte(time)}}, time)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ok
-	}
+	var last store.TreeRecord
 	for _, tc := range []struct {
+		origin     string
 		size, time int64
 		stored     bool
 	}{
-		{5, 1, false}, // beyond the tree
-		{2, 10, true},
-		{2, 10, false}, // the same again
-		{2, 9, false},  // older time
-		{1, 99, false}, // smaller size
-		{2, 11, true},  // refresh
-		{4, 1, true},   // larger size, any time
+		{"o/1", 5, 1, false}, // beyond the tree
+		{"o/1", 2, 10, true},
+		{"o/1", 2, 10, false}, // the same again
+		{"o/1", 2, 9, false},  // older time
+		{"o/1", 1, 99, false}, // smaller size
+		{"o/1", 2, 11, true},  // refresh
+		{"o/1", 4, 1, true},   // larger size, any time
+		{"o/2", 1, 1, true},   // new generation
 	} {
-		if got := put(tc.size, tc.time); got != tc.stored {
-			t.Fatalf("size %d time %d: stored %v", tc.size, tc.time, got)
+		r := store.TreeRecord{Name: "a", Size: tc.size, Time: tc.time, Note: rnd(9)}
+		ok, err := w.st.PutTreeRecord(w.ctx, tc.origin, r)
+		if err != nil || ok != tc.stored {
+			t.Fatalf("%+v: stored %v, %v", tc, ok, err)
+		}
+		if ok {
+			last = r
 		}
 	}
-	other := rnd(32)
-	if _, err := w.st.PutTreeCosignature(w.ctx, store.Cosignature{Kid: other, Size: 3, Root: rnd(32), Cosig: []byte{9}}, 1); err != nil {
+	other := store.TreeRecord{Name: "b", Size: 3, Time: 1, Note: rnd(9)}
+	if _, err := w.st.PutTreeRecord(w.ctx, "o/2", other); err != nil {
 		t.Fatal(err)
 	}
-	cs, err := w.st.TreeCosignatures(w.ctx)
-	if err != nil || len(cs) != 2 || cs[0].Size != 4 || cs[1].Size != 3 {
-		t.Fatalf("co-signatures %+v %v", cs, err)
+	rs, err := w.st.TreeRecords(w.ctx, "o/2")
+	if err != nil || !reflect.DeepEqual(rs, []store.TreeRecord{last, other}) {
+		t.Fatalf("records %+v %v", rs, err)
 	}
-	if n := w.count("select count(*) from app.audit_log where table_name = 'tlog_cosignatures'"); n != 4 {
+	if rs, err := w.st.TreeRecords(w.ctx, "o/1"); err != nil || len(rs) != 0 {
+		t.Fatalf("records of the old generation %+v %v", rs, err)
+	}
+	if n := w.count("select count(*) from app.audit_log where table_name = 'tlog_records'"); n != 5 {
 		t.Fatalf("%d audit rows", n)
+	}
+}
+
+// TestTreeResume (LK-3b): the operator's confirmation of the current tree is taken once and is valid for an hour.
+func TestTreeResume(t *testing.T) {
+	w := newWorld(t)
+	w.signUp("alice")
+	a, err := store.OpenAdmin(w.ctx, w.db.OwnerURL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close(w.ctx) }()
+	size, frontier, err := a.TreeHead(w.ctx)
+	if err != nil || size != 1 || len(frontier) != 1 {
+		t.Fatalf("head %d %x: %v", size, frontier, err)
+	}
+	take := func(name string, want error) {
+		t.Helper()
+		n, root, err := w.st.TakeTreeResume(w.ctx)
+		if !errors.Is(err, want) || err == nil && (n != size || string(root) != string(frontier[0])) {
+			t.Fatalf("%s: %d %x %v", name, n, root, err)
+		}
+	}
+	confirm := func(root []byte) {
+		t.Helper()
+		if err := a.ConfirmTree(w.ctx, size, root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	take("none", store.ErrNotFound)
+	confirm(rnd(32))
+	confirm(frontier[0]) // replaces the first
+	take("confirmed", nil)
+	take("taken", store.ErrNotFound)
+	confirm(frontier[0])
+	if _, err := w.db.Admin.Exec(w.ctx, "update app.tlog_resume set created_at = now() - interval '61 minutes'"); err != nil {
+		t.Fatal(err)
+	}
+	take("too old", store.ErrNotFound)
+}
+
+// TestTreeSignerLock: one holder at a time; the database releases the lock with the connection.
+func TestTreeSignerLock(t *testing.T) {
+	w := newWorld(t)
+	l, err := w.st.LockTreeSigner(w.ctx)
+	if err != nil || l == nil || l.Held(w.ctx) != nil {
+		t.Fatalf("lock: %v", err)
+	}
+	if second, err := w.st.LockTreeSigner(w.ctx); err != nil || second != nil {
+		t.Fatalf("second lock: %v %v", second, err)
+	}
+	l.Close(w.ctx)
+	if l.Held(w.ctx) == nil {
+		t.Fatal("held after the end")
+	}
+	if l, err = w.st.LockTreeSigner(w.ctx); err != nil || l == nil {
+		t.Fatalf("lock again: %v", err)
+	}
+	l.Close(w.ctx)
+	w.st.Close()
+	if _, err := w.st.LockTreeSigner(w.ctx); err == nil {
+		t.Fatal("lock without a database")
 	}
 }
 
@@ -251,7 +313,7 @@ func TestRule_TL15_MigrationDeletesAhead(t *testing.T) {
 		}
 		kept[byte(i+1)] = ahead <= 600
 	}
-	if _, err := p.Up(ctx); err != nil {
+	if _, err := p.UpTo(ctx, 31); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := conn.Query(ctx, "select witness_kid from app.tlog_cosignatures")

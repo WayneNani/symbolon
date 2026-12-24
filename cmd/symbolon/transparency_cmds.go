@@ -2,19 +2,25 @@ package main
 
 import (
 	"context"
-	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/tlog"
 )
 
 // Transparency log (spec/20): every run brings the view up to date after the account and vault sync (TL-3…TL-6);
-// 'symbolon transparency' shows it, verifies the own log, configures witnesses and acknowledges an alarm.
+// 'symbolon transparency' shows it, verifies the own log, configures witnesses, acknowledges an alarm and prints its
+// evidence, and confirms a new generation of the tree.
 
-const transparencyUsage = "transparency status | verify | accept | witnesses [--threshold K] [KID...]"
+const (
+	transparencyArgs = "status | verify | accept | evidence | generation N | " +
+		"witness add NAME VKEY... | witness remove NAME | witness require K [--pq-min N]"
+	transparencyUsage = "transparency " + transparencyArgs
+)
 
 // transparency syncs the tree on every run. An alarm or a failure is reported, not fatal: reading stays possible,
 // and the key gate refuses to send key material while an alarm is set (TL-8).
@@ -24,6 +30,11 @@ func (x *device) transparency(ctx context.Context) {
 	if errors.Is(err, sync.ErrTransparency) {
 		fmtNotice(x.e, "TRANSPARENCY ALARM: "+describe(err)+"; no key material is sent to other accounts until "+
 			"you check it ('symbolon transparency status') and acknowledge it ('symbolon transparency accept')")
+		return
+	}
+	if errors.Is(err, sync.ErrGeneration) {
+		fmtNotice(x.e, "transparency log: "+describe(err)+"; the tree is not checked until you confirm the generation that "+
+			"the operator announced to you ('symbolon transparency generation N')")
 		return
 	}
 	if err != nil {
@@ -39,8 +50,8 @@ func (x *device) rescan(ctx context.Context) {
 }
 
 func cmdTransparency(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "transparency", "status | verify | accept | witnesses [--threshold K] [KID...]")
-	threshold := fs.Int("threshold", -1, "witnesses required (witnesses; default: all listed)")
+	fs := flags(e, "transparency", transparencyArgs)
+	pqMin := fs.Int("pq-min", -1, "post-quantum capable witnesses among the required (witness require; default: 1 if there is one)")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -61,8 +72,12 @@ func cmdTransparency(ctx context.Context, e *env, args []string) error {
 		return transparencyVerify(ctx, e)
 	case "accept":
 		return transparencyAccept(ctx, e)
-	case "witnesses":
-		return transparencyWitnesses(ctx, e, pos[1:], *threshold)
+	case "evidence":
+		return transparencyEvidence(ctx, e)
+	case "generation":
+		return transparencyGeneration(ctx, e, pos[1:])
+	case "witness":
+		return transparencyWitness(ctx, e, pos[1:], *pqMin)
 	}
 	return usageErr(transparencyUsage)
 }
@@ -71,10 +86,10 @@ func cmdTransparency(ctx context.Context, e *env, args []string) error {
 func (x *device) printTransparency() {
 	st := x.eng.Transparency()
 	out := x.e.stdout
-	fmt.Fprintf(out, "Tree size:           %d\n", st.Size)
+	fmt.Fprintf(out, "Tree size:           %d (generation %d)\n", st.Size, st.Generation)
+	fmt.Fprintf(out, "Tree root:           %x\n", st.Root)
 	if st.Threshold > 0 {
-		fmt.Fprintf(out, "Witnessed size:      %d (%d of %d witnesses required)\n", st.Witnessed, st.Threshold,
-			len(st.Witnesses))
+		fmt.Fprintf(out, "Witnessed size:      %d (%s)\n", st.Witnessed, required(st))
 	} else {
 		fmt.Fprintln(out, "Witnesses:           none required")
 	}
@@ -83,7 +98,14 @@ func (x *device) printTransparency() {
 		if w.Stale {
 			mark = "  STALE (no co-signature for 24 hours)"
 		}
-		fmt.Fprintf(out, "  witness %s  size %d%s\n", w.Kid, w.Size, mark)
+		if w.Problem != nil {
+			mark += "  the served co-signature does not count: " + describe(w.Problem)
+		}
+		kind := "classical only"
+		if w.PostQuantum() {
+			kind = "post-quantum"
+		}
+		fmt.Fprintf(out, "  witness %s  %s  size %d%s\n", w.Name(), kind, w.Size, mark)
 	}
 	if st.OwnStale {
 		fmt.Fprintln(out, "Warning: this account's newest entry has not been witnessed for 24 hours (TL-9).")
@@ -101,6 +123,15 @@ func (x *device) printTransparency() {
 		return
 	}
 	fmt.Fprintln(out, "No alarm.")
+}
+
+// required says what the status requires of the witnesses, with a warning below the default (20 CO-6).
+func required(st sync.TransparencyStatus) string {
+	s := fmt.Sprintf("%d of %d witnesses required, %d of them post-quantum", st.Threshold, len(st.Witnesses), st.PQMin)
+	if st.PQMin < st.PQDefault {
+		s += "; WARNING: below the default, a future quantum computer could forge what is required"
+	}
+	return s
 }
 
 // alarmTag names the account tag an alarm concerns ("" for one about the tree).
@@ -156,33 +187,111 @@ func transparencyAccept(ctx context.Context, e *env) error {
 	return nil
 }
 
-// transparencyWitnesses sets the witnesses this device requires (TL-5): kids of 64 hex digits, the threshold
-// (default: all). No kid switches witnesses off.
-func transparencyWitnesses(ctx context.Context, e *env, args []string, threshold int) error {
-	kids := make([]crypto.Kid, 0, len(args))
-	for _, a := range args {
-		b, err := hex.DecodeString(a)
-		if err != nil {
-			return usageErr("witnesses: each witness is a kid of 64 hex digits")
-		}
-		if len(b) != crypto.KidSize {
-			return usageErr("witnesses: each witness is a kid of 64 hex digits")
-		}
-		kids = append(kids, crypto.Kid(b))
-	}
-	k := len(kids)
-	if threshold >= 0 {
-		k = threshold
+// transparencyWitness changes the witnesses this device requires (TL-5, 20 CL-2): 'add' takes a name and its verifier
+// keys (again: replaces them), 'remove' a name, 'require' the threshold and the post-quantum minimum. While all are
+// required, adding and removing keeps it so.
+func transparencyWitness(ctx context.Context, e *env, args []string, pqMin int) error {
+	if len(args) < 2 {
+		return usageErr(transparencyUsage)
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
 		return err
 	}
-	if err := x.eng.SetWitnesses(kids, uint64(k)); err != nil {
-		return fmt.Errorf("%w: at most 8 distinct witnesses and a threshold between 1 and their number", err)
+	st := x.eng.Transparency()
+	k := st.Threshold
+	var pq *uint64
+	if st.PQSet {
+		pq = new(uint64(st.PQMin)) //nolint:gosec // G115: a count of witnesses
 	}
-	fmt.Fprintln(e.stdout, "Witnesses: "+strconv.Itoa(len(kids))+", required: "+strconv.Itoa(k)+".")
+	var kept []tlog.Cosigner
+	for _, w := range st.Witnesses {
+		if args[0] == "require" || w.Name() != args[1] {
+			kept = append(kept, w.Cosigner)
+		}
+	}
+	switch args[0] {
+	case "add":
+		c, err := tlog.NewCosigner(args[1], args[2:])
+		if err != nil {
+			return usageErr("witness add: NAME and one or two verifier keys of it (NAME+…), one of each type")
+		}
+		kept = append(kept, c)
+	case "remove":
+		if len(kept) == len(st.Witnesses) {
+			return fmt.Errorf("%w: no witness %q", sync.ErrInvalid, args[1])
+		}
+	case "require":
+		if k, err = strconv.Atoi(args[1]); err != nil || k < 0 {
+			return usageErr("witness require: K is a number")
+		}
+		if pq = nil; pqMin >= 0 {
+			pq = new(uint64(pqMin))
+		}
+	default:
+		return usageErr(transparencyUsage)
+	}
+	if args[0] != "require" && k == len(st.Witnesses) {
+		k = len(kept)
+	}
+	if err := x.eng.SetWitnesses(kept, uint64(k), pq); err != nil {
+		return fmt.Errorf("%w: at most 8 witnesses without a common key, a threshold between 1 and their number (0 for none), "+
+			"and no more post-quantum ones than there are ('witness require')", err)
+	}
+	fmt.Fprintf(e.stdout, "%s.\n", required(x.eng.Transparency()))
 	return nil
+}
+
+// transparencyGeneration confirms a new generation of the tree (20 CL-1).
+func transparencyGeneration(ctx context.Context, e *env, args []string) error {
+	if len(args) != 1 {
+		return usageErr(transparencyUsage)
+	}
+	n, err := strconv.ParseUint(args[0], 10, 64)
+	if err != nil {
+		return usageErr("generation: N is a number")
+	}
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "This device is on generation %d. Confirm a new one only if the operator announced it to you on\n"+
+		"another channel than this server; otherwise the server may be showing you a tree of your own.\n", x.eng.Transparency().Generation)
+	if !yes(e, fmt.Sprintf("Did the operator announce generation %d? [y/N] ", n)) {
+		return sync.ErrDeclined
+	}
+	if err := x.eng.ConfirmGeneration(ctx, n); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.stdout, "Generation %d; the tree holds the entries this device knew.\n", n)
+	return nil
+}
+
+// transparencyEvidence prints the evidence of an alarm for third parties as JSON (20 CL-5).
+func transparencyEvidence(ctx context.Context, e *env) error {
+	x, err := openDevice(ctx, e)
+	if err != nil {
+		return err
+	}
+	x.rescan(ctx)
+	a := x.eng.Transparency().Alarm
+	if a == nil || a.Evidence == nil {
+		return errors.New("no evidence: there is no alarm about two checkpoints that the server signed")
+	}
+	v := a.Evidence
+	proof := [][]byte{}
+	for _, h := range v.Proof {
+		proof = append(proof, slices.Clone(h[:]))
+	}
+	enc := json.NewEncoder(e.stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(struct {
+		LogKey string   `json:"log_key"`       // the verifier key of both checkpoints
+		Small  string   `json:"small"`         // the smaller checkpoint
+		Large  string   `json:"large"`         // the larger one (or of the same size)
+		Root   []byte   `json:"root_in_large"` // what the larger tree has at the smaller size, unlike the smaller one
+		Proof  [][]byte `json:"consistency_proof"`
+	}{v.LogKey, string(v.Small), string(v.Large), v.Root[:], proof})
 }
 
 // transparencyVerdict shows the transparency verdict of the presented own log before a confirmation by history

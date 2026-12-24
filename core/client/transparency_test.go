@@ -1,16 +1,19 @@
 package client_test
 
 import (
+	"bytes"
 	"testing"
 
 	"connectrpc.com/connect"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/client"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
+
+const treeOrigin = "vault.example.org/symbolon-tlog/1"
 
 // TestTransparency: the TransparencyService calls against the honest fake (spec/20 TL-12, TL-13), the witness's
 // upload on the anonymous transport, and responses that break the shape.
@@ -19,7 +22,7 @@ func TestTransparency(t *testing.T) {
 	c := f.client()
 	a := create(t, f, c, "alice")
 	anon := c.Anonymous()
-	h, err := anon.GetTreeHead(ctx)
+	h, err := anon.GetTreeHead(ctx, treeOrigin)
 	ok(t, err)
 	if h.Size != 1 {
 		t.Fatalf("head %+v", h)
@@ -41,21 +44,23 @@ func TestTransparency(t *testing.T) {
 	_, err = anon.GetConsistencyProof(ctx, 1, 9)
 	is(t, "beyond the tree", err, sync.ErrInvalid)
 	// A witness co-signs on the anonymous transport.
-	k := crypto.GenerateAuthorityKeys()
-	f.mem.SetTransparency(f.origin, k.Kid())
-	cs := tlog.Cosign(k, tlog.NewHead(f.origin, h.Size, h.Root), 7)
-	stored, err := anon.AddCosignature(ctx, tlog.ServedCosig{Size: h.Size, Root: h.Root, Cosig: cs.Encode()})
+	k := memserver.NewCosigner("w1", false)
+	f.mem.SetTransparency(treeOrigin, k.Cosigner)
+	rec := k.Record(f.mem.LogNote(h.Size, h.Root), 7)
+	stored, err := anon.AddRecord(ctx, rec)
 	ok(t, err)
 	if !stored {
 		t.Fatal("not stored")
 	}
-	_, err = anon.AddCosignature(ctx, tlog.ServedCosig{Size: h.Size, Root: tlog.Hash{1}, Cosig: cs.Encode()})
+	_, err = anon.AddRecord(ctx, k.Record(f.mem.LogNote(h.Size, tlog.Hash{1}), 8))
 	is(t, "other root", err, sync.ErrInvalid)
-	h, err = anon.GetTreeHead(ctx)
+	h, err = anon.GetTreeHead(ctx, treeOrigin)
 	ok(t, err)
-	if len(h.Cosigs) != 1 {
-		t.Fatalf("co-signatures %+v", h.Cosigs)
+	if len(h.Records) != 1 || h.Records[0].Name != rec.Name || !bytes.Equal(h.Records[0].Note, rec.Note) || len(h.Checkpoint) == 0 || h.LogKey == "" {
+		t.Fatalf("head %+v", h)
 	}
+	_, err = anon.GetTreeHead(ctx, "vault.example.org/symbolon-tlog/2")
+	is(t, "another origin", err, sync.ErrInvalid) // core/sync: another generation (CL-1)
 
 	// Responses that break the shape are ErrProtocol; refusals keep their class.
 	bad := []struct {
@@ -64,17 +69,10 @@ func TestTransparency(t *testing.T) {
 		call func() error
 	}{
 		{"/symbolon.v1.TransparencyService/GetTreeHead", connect.NewResponse(&symbolonv1.GetTreeHeadResponse{Root: []byte{1}}),
-			func() error { _, err := anon.GetTreeHead(ctx); return err }},
+			func() error { _, err := anon.GetTreeHead(ctx, treeOrigin); return err }},
 		{"/symbolon.v1.TransparencyService/GetTreeHead", connect.NewResponse(&symbolonv1.GetTreeHeadResponse{
-			Root: make([]byte, 32), Cosignatures: make([]*symbolonv1.Cosignature, tlog.MaxWitnesses+1)}),
-			func() error { _, err := anon.GetTreeHead(ctx); return err }},
-		{"/symbolon.v1.TransparencyService/GetTreeHead", connect.NewResponse(&symbolonv1.GetTreeHeadResponse{
-			Root: make([]byte, 32), Cosignatures: []*symbolonv1.Cosignature{{Root: []byte{1}}}}),
-			func() error { _, err := anon.GetTreeHead(ctx); return err }},
-		{"/symbolon.v1.TransparencyService/GetTreeHead", connect.NewResponse(&symbolonv1.GetTreeHeadResponse{
-			Root: make([]byte, 32), Cosignatures: []*symbolonv1.Cosignature{{Root: make([]byte, 32),
-				Cosig: make([]byte, tlog.MaxCosig+1)}}}),
-			func() error { _, err := anon.GetTreeHead(ctx); return err }},
+			Root: make([]byte, 32), Records: make([]*symbolonv1.CosignerRecord, tlog.MaxWitnesses+1)}),
+			func() error { _, err := anon.GetTreeHead(ctx, treeOrigin); return err }},
 		{"/symbolon.v1.TransparencyService/GetTreeLeaves", connect.NewResponse(&symbolonv1.GetTreeLeavesResponse{
 			Leaves: [][]byte{{1}, {2}}}),
 			func() error { _, err := a.s.GetTreeLeaves(ctx, 0, 1); return err }},
@@ -100,13 +98,13 @@ func TestTransparency(t *testing.T) {
 			return nil, connect.NewError(connect.CodeUnavailable, nil)
 		})
 	}
-	_, err = anon.GetTreeHead(ctx)
+	_, err = anon.GetTreeHead(ctx, treeOrigin)
 	is(t, "unavailable", err, client.ErrUnavailable)
 	_, err = a.s.GetTreeLeaves(ctx, 0, 1)
 	is(t, "unavailable", err, client.ErrUnavailable)
 	_, err = anon.GetConsistencyProof(ctx, 1, 1)
 	is(t, "unavailable", err, client.ErrUnavailable)
-	_, err = anon.AddCosignature(ctx, tlog.ServedCosig{Size: 1, Cosig: []byte{1}})
+	_, err = anon.AddRecord(ctx, rec)
 	is(t, "unavailable", err, client.ErrUnavailable)
 }
 

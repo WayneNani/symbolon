@@ -28,6 +28,7 @@ would tell a scanner which known flaws apply, which nothing else the server answ
 | `internal/api` | Connect handlers; `NewHandler` is the only way to mount them (rate limit → privilege → validation) |
 | `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID from `SYMBOLON_RP_ID`, default `symbolon.space`), privilege interceptor |
 | `internal/store` | the only database access (depguard); RLS identity per transaction; typed errors |
+| `internal/translog` | the transparency log (spec/20 §3): tree cache, proofs, co-signers' records, the one signer behind the consistency lock, pushes to witnesses |
 | `internal/ratelimit` | token buckets per client address (IPv6: per /64), trusted-proxy handling |
 | `internal/telemetry` | request ids, access log, redacting logger (no OpenTelemetry yet) |
 | `internal/admin` | logic of `symbolon-admin` |
@@ -59,8 +60,8 @@ sign-in signature), `SYMBOLON_LISTEN_ADDR` (default `127.0.0.1:8080`, TLS termin
 `SYMBOLON_RP_ID` (passkey RP ID, default `symbolon.space`; checked at start, spec/02 §13),
 `SYMBOLON_WEBAUTHN_ORIGINS` (default `https://<SYMBOLON_RP_ID>`), `SYMBOLON_WEBAUTHN_OPAQUE_ORIGINS`
 (`android:apk-key-hash:…`), `SYMBOLON_TRUSTED_PROXIES` (CIDRs whose `X-Forwarded-For` is honoured),
-`SYMBOLON_PUSH_ORIGINS` (push origins for content-free notifications, spec/17; unset: none, and the server makes
-no outbound connection), `SYMBOLON_PUSH_ALLOW_PRIVATE` (`true` lets the notifier reach a push server at a
+`SYMBOLON_PUSH_ORIGINS` (push origins for content-free notifications, spec/17; unset: none. These and the
+checkpoints for witnesses with a push URL are the server's only outbound connections), `SYMBOLON_PUSH_ALLOW_PRIVATE` (`true` lets the notifier reach a push server at a
 private address, e.g. ntfy behind the same reverse proxy; docs/betrieb.md), `SYMBOLON_PUSH_CA` (PEM bundle that
 replaces the system roots for the push client only, a push server behind an internal CA; spec/17 NT-21),
 `SYMBOLON_SHARE_DIR` (built pages; enables share links), `SYMBOLON_REQUEST_LINKS=on` (enables request links,
@@ -69,8 +70,10 @@ requests, spec/18 §10; needs `SYMBOLON_SHARE_DIR` and the separate `symbolon-ma
 `SYMBOLON_ATTACHMENT_VAULT_QUOTA` and `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA` (bytes; defaults 2 GiB and 8 GiB),
 `SYMBOLON_ITEM_VAULT_QUOTA` and `SYMBOLON_ITEM_ACCOUNT_QUOTA` (bytes of item revisions, spec/04 IQ-1; defaults 1 GiB
 and 4 GiB),
-`SYMBOLON_WITNESSES` (comma-separated kids of the transparency witnesses whose co-signatures are accepted, at most 8;
-spec/20) and `SYMBOLON_IDP_ISSUERS` (file with the OIDC issuers and their JWK sets for the IdP policy, read at start;
+`SYMBOLON_TLOG_SEED_FILE`, `SYMBOLON_TLOG_LOCK_DIR`, `SYMBOLON_TLOG_GENERATION` (default 1) and
+`SYMBOLON_TLOG_PUSH_INTERVAL` (default and least 15m) for the log key that signs checkpoints of the transparency log,
+`SYMBOLON_WITNESSES` (its co-signers, at most 8, comma separated: verifier keys and an optional push URL, separated by
+spaces; spec/20 §3) and `SYMBOLON_IDP_ISSUERS` (file with the OIDC issuers and their JWK sets for the IdP policy, read at start;
 spec/24). Explanations for operators: docs/betrieb.md.
 
 `symbolon-mailer` (optional, own process and container) sends the codes: it connects as the role `app_mailer`
@@ -232,7 +235,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | GetVaultAudit (vault admins only) | vault.read |
 | PushService (spec/17; registering needs a device session and `SYMBOLON_PUSH_ORIGINS`) | RegisterPush, UnregisterPush | account.write |
 | | GetPushConfig | account.read |
-| TransparencyService (spec/20) | GetTreeHead, GetConsistencyProof, AddCosignature (witnesses of `SYMBOLON_WITNESSES` only) | public (no leaf, no tag, no entry hash) |
+| TransparencyService (spec/20) | GetTreeHead, GetConsistencyProof, AddCosignature (co-signers of `SYMBOLON_WITNESSES` only) | public (no leaf, no tag, no entry hash) |
 | | GetTreeLeaves | account.read |
 | MachineService | CreateMachineRequest (only while the account's machine window is open, spec/05 MA-7), TakeMachineResponse, BeginMachineSignIn, FinishMachineSignIn | public |
 | | OpenMachineWindow, ListMachineRequests, CompleteMachineRequest, RegisterMachine, RevokeMachine | account.write |

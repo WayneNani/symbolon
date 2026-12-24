@@ -1,5 +1,5 @@
-// Package admin implements symbolon-admin: migrate, invite, status, account, delete-account, audit-retention and
-// idp-clear. It connects as the owner role app_owner, whose credentials the server never holds. Admins can create
+// Package admin implements symbolon-admin: migrate, invite, status, account, delete-account, audit-retention, idp-clear
+// and tlog. It connects as the owner role app_owner, whose credentials the server never holds. Admins can create
 // invites, see counts, disable, enable and delete accounts and set the retention of the access log; there is nothing
 // to read in a vault (konzept §10: admins can lock and delete, not read).
 package admin
@@ -18,6 +18,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/version"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
+	"github.com/WayneNani/symbolon/server/internal/translog"
 )
 
 // Usage is printed for unknown commands.
@@ -41,6 +42,10 @@ commands:
   audit-retention [<days>]        print or set the retention of the access log (1 to 3650 days, AU-3)
   idp-clear <org id>              drop the IdP mirror of an org with its logins (spec/24 IP-15: the escape when the
                                   org's IdP is gone for good; the org's quorum still has to drop the policy)
+  tlog [resume]                   print size and root of the transparency log; with resume confirm this tree, so that
+                                  the server signs it although its consistency lock is missing (first start, new
+                                  generation, lost volume; spec/20 LK-3b). Compare it with a device first. Valid once
+                                  and for an hour
 
 environment:
   SYMBOLON_MIGRATE_DATABASE_URL  owner role app_owner, sslmode=verify-full (required)
@@ -97,6 +102,7 @@ var commands = map[string]command{
 	"delete-account":  {args: []int{1, 2}, run: deleteAccount},
 	"audit-retention": {args: []int{0, 1}, run: auditRetention},
 	"idp-clear":       {args: []int{1}, run: idpClear},
+	"tlog":            {args: []int{0, 1}, run: treeHead},
 }
 
 // abandonOld is the switch of migrate that accepts the loss of the accounts of version 0.1.
@@ -301,6 +307,32 @@ func idpClear(ctx context.Context, a *store.Admin, args []string, _ string, _ bo
 	}
 	_, err = fmt.Fprintf(out, "IdP mirror of org %s dropped; its members' clients still require the login until the "+
 		"org's quorum drops the policy (symbolon org propose <org> policy idp=none)\n", uuidText(org))
+	return err
+}
+
+// treeHead prints the head of the transparency log and, with "resume", confirms it (spec/20 LK-3b).
+func treeHead(ctx context.Context, a *store.Admin, args []string, _ string, _ bool, out io.Writer) error {
+	if len(args) == 1 && args[0] != "resume" {
+		return ErrUsage
+	}
+	size, frontier, err := a.TreeHead(ctx)
+	if err != nil {
+		return err
+	}
+	head, err := translog.HeadOf("", size, frontier)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(out, "tree size: %d\nroot:      %x\n", head.Size, head.Root); err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		return nil
+	}
+	if err := a.ConfirmTree(ctx, size, head.Root[:]); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, "confirmed; the server signs this tree within seconds if its consistency lock is missing")
 	return err
 }
 

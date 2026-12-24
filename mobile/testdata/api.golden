@@ -26,6 +26,7 @@ func (*App).BrokenChain() (*BrokenChain, error)
 func (*App).CancelConfirmation() (error)
 func (*App).CancelIdPLogin() (error)
 func (*App).CancelPairing() (error)
+func (*App).ConfirmGeneration(int) (error)
 func (*App).CopyField(string, string) (int, error)
 func (*App).CopyTotpCode(string) (int, error)
 func (*App).CreateItem(string, *ItemDraft) (string, error)
@@ -181,7 +182,7 @@ type ShareLinkList struct {}
 type StringList struct {}
 type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool; LocalCopy bool}
 type TotpCode struct {Code string; Period int64; ValidUntil int64}
-type Transparency struct {On bool; Size int64; Witnessed int64; Threshold int; Witnesses *WitnessList; Stale int; Alarm string; AlarmAccount string; AlarmSize int64; AlarmOther int64; Conflicts int; AllConflicts int; OwnStale bool; Own string; Problem string}
+type Transparency struct {On bool; Generation int64; PQLow bool; Size int64; Witnessed int64; Threshold int; Witnesses *WitnessList; Stale int; Alarm string; AlarmAccount string; AlarmSize int64; AlarmOther int64; Conflicts int; AllConflicts int; OwnStale bool; Own string; Problem string}
 type TrashList struct {}
 type TrashedItem struct {ID string; VaultID string; Type string; Title string; TrashedAt string; PurgeAt string; Writable bool}
 type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool; OwnerAccepted bool}
@@ -190,5 +191,5 @@ type Version struct {Rev int64; By string; Change string; ChangedPaths *StringLi
 type VersionList struct {}
 type WaitingVault struct {ID string; Kind string; OwnerID string; OwnerName string; SafetyNumber string; Role string; InUse bool; Name string; Problem string}
 type WaitingVaultList struct {Next string}
-type Witness struct {Kid string; Size int64; At string; Stale bool}
+type Witness struct {Name string; Keys string; PostQuantum bool; Invalid bool; Size int64; At string; Stale bool}
 type WitnessList struct {}

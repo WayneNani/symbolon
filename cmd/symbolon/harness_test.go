@@ -89,17 +89,17 @@ type world struct {
 	hidden            []logs.ID // logs the server does not serve to account sessions
 	// reads of vault items (env.entries) so far, the one to fail (> 0) or to return outside the schema (> 0)
 	reads, readFailAt, readAlienAt int
-	hookReads                      bool            // reads of vault items go through w.entries
-	onDelete                       func()          // called when the server deletes an account (account delete)
-	onPutHead                      func()          // called before a head is stored (a concurrent writer)
-	pwned                          *fakePwned      // the range service of the breach check (spec/10 §5)
-	secrets                        *fakeSecrets    // the Secret Service of the session bus (--key-store, OI-38)
-	swtpm                          *swtpm.TPM      // the TPM of --key-store tpm2 (nil: none, tpmstore.ErrNoTPM)
-	clis                           []*cli          // the installations of this world (fork copies them)
-	tlogErr                        error           // tree heads of account sessions fail with this error
-	copies                         map[*cli]*cli   // fork: the copy of each cli of the original world
-	oidc                           *idpflow.Config // the IdP login of every cli (idp_test.go)
-	scim                           *http.Client    // the client of directory suggestions (idp_test.go)
+	hookReads                      bool                                   // reads of vault items go through w.entries
+	onDelete                       func()                                 // called when the server deletes an account (account delete)
+	onPutHead                      func()                                 // called before a head is stored (a concurrent writer)
+	pwned                          *fakePwned                             // the range service of the breach check (spec/10 §5)
+	secrets                        *fakeSecrets                           // the Secret Service of the session bus (--key-store, OI-38)
+	swtpm                          *swtpm.TPM                             // the TPM of --key-store tpm2 (nil: none, tpmstore.ErrNoTPM)
+	clis                           []*cli                                 // the installations of this world (fork copies them)
+	treeHead                       func(tlog.Served) (tlog.Served, error) // rewrites the tree heads of account sessions
+	copies                         map[*cli]*cli                          // fork: the copy of each cli of the original world
+	oidc                           *idpflow.Config                        // the IdP login of every cli (idp_test.go)
+	scim                           *http.Client                           // the client of directory suggestions (idp_test.go)
 }
 
 type memRequest struct {
@@ -141,12 +141,13 @@ type memConn struct {
 	w *world
 }
 
-// GetTreeHead fails with w.tlogErr when it is set (an unavailable transparency log).
-func (c memConn) GetTreeHead(ctx context.Context) (tlog.Served, error) {
-	if c.w.tlogErr != nil {
-		return tlog.Served{}, c.w.tlogErr
+// GetTreeHead passes the head through w.treeHead when it is set (an unavailable or lying transparency log).
+func (c memConn) GetTreeHead(ctx context.Context, origin string) (tlog.Served, error) {
+	h, err := c.Session.GetTreeHead(ctx, origin)
+	if err != nil || c.w.treeHead == nil {
+		return h, err
 	}
-	return c.Session.GetTreeHead(ctx)
+	return c.w.treeHead(h)
 }
 
 func (c memConn) RevokeAuthority(_ context.Context, id logs.ID) error {

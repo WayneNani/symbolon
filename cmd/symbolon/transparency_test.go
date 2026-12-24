@@ -1,50 +1,79 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
+const treeOrigin = "vault.example.org/symbolon-tlog/1"
+
 // cosign co-signs the server's current tree head with k.
-func (w *world) cosign(t *testing.T, k *crypto.AuthorityKeys) {
+func (w *world) cosign(t *testing.T, k *memserver.Cosigner) {
 	t.Helper()
-	s := w.srv.Session(logs.ID{})
-	h, err := s.GetTreeHead(context.Background())
-	noErr(t, err)
-	c := tlog.Cosign(k, tlog.NewHead(origin, h.Size, h.Root), uint64(w.clock))
-	_, err = s.AddCosignature(context.Background(), tlog.ServedCosig{Size: h.Size, Root: h.Root, Cosig: c.Encode()})
-	noErr(t, err)
+	noErr(t, k.Cosign(w.srv, uint64(w.clock)))
 }
 
-// TestTransparencyCommands: status, witnesses, verify and accept (spec/20, docs/cli.md).
+// addArgs are the arguments that configure k.
+func addArgs(k *memserver.Cosigner) []string {
+	return append([]string{"transparency", "witness", "add", k.Name()}, k.Keys()...)
+}
+
+// TestTransparencyCommands: status, witness, verify and accept (spec/20, docs/cli.md).
 func TestTransparencyCommands(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
 	a.initAccount("alice")
 	out := a.must("", "transparency", "status")
-	for _, want := range []string{"Tree size:", "none required", "No alarm."} {
+	for _, want := range []string{"Tree size:", "Tree root:", "none required", "No alarm."} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("status lacks %q:\n%s", want, out)
 		}
 	}
 	a.fail("usage", "", "transparency")
 	a.fail("usage", "", "transparency", "frob")
-	a.fail("64 hex digits", "", "transparency", "witnesses", "zz")
-	a.fail("64 hex digits", "", "transparency", "witnesses", "abcd")
-	k := crypto.GenerateAuthorityKeys()
-	kid := k.Kid().String()
-	a.fail("threshold", "", "transparency", "witnesses", "--threshold", "2", kid)
-	if out := a.must("", "transparency", "witnesses", kid); !strings.Contains(out, "required: 1") {
+	a.fail("usage", "", "transparency", "witness", "frob", "w1")
+	a.fail("usage", "", "transparency", "witness", "add")
+	a.fail("verifier keys", "", "transparency", "witness", "add", "w1")
+	a.fail("is a number", "", "transparency", "witness", "require", "x")
+	a.fail("is a number", "", "transparency", "witness", "require", "--", "-1")
+	a.fail("no witness", "", "transparency", "witness", "remove", "w1")
+	k, classical := memserver.NewCosigner("w1", false), memserver.NewCosigner("w2", true)
+	a.fail("threshold", "", "transparency", "witness", "require", "1")
+	if out := a.must("", addArgs(k)...); !strings.Contains(out, "1 of 1 witnesses required, 1 of them post-quantum.") {
 		t.Fatal(out)
 	}
-	w.srv.SetTransparency(origin, k.Kid())
+	if out := a.must("", addArgs(k)...); !strings.Contains(out, "1 of 1 witnesses") {
+		t.Fatalf("the same witness again: %s", out)
+	}
+	if out := a.must("", addArgs(classical)...); !strings.Contains(out, "2 of 2 witnesses") {
+		t.Fatal(out)
+	}
+	a.fail("threshold", "", "transparency", "witness", "require", "2", "--pq-min", "2")
+	if out := a.must("", "transparency", "witness", "require", "1", "--pq-min", "0"); !strings.Contains(out, "1 of 2") || !strings.Contains(out, "WARNING") {
+		t.Fatal(out)
+	}
+	if out := a.must("", addArgs(k)...); !strings.Contains(out, "1 of 2") || !strings.Contains(out, "WARNING") {
+		t.Fatalf("adding changed what is required: %s", out)
+	}
+	if out := a.must("", "transparency", "witness", "require", "2"); strings.Contains(out, "WARNING") {
+		t.Fatal(out)
+	}
+	w.srv.SetTransparency(treeOrigin, k.Cosigner, classical.Cosigner)
+	if out := a.must("", "transparency", "status"); !strings.Contains(out, "witness w1  post-quantum") || !strings.Contains(out, "witness w2  classical only") {
+		t.Fatal(out)
+	}
+	if out := a.must("", "transparency", "witness", "remove", "w2"); !strings.Contains(out, "1 of 1") {
+		t.Fatal(out)
+	}
 	if r := a.fail("not confirmed", "", "transparency", "verify"); !strings.Contains(r.out, "STALE") {
 		t.Fatalf("no stale witness:\n%s", r.out)
 	}
@@ -52,17 +81,23 @@ func TestTransparencyCommands(t *testing.T) {
 	if out := a.must("", "transparency", "verify"); !strings.Contains(out, "1 fresh witness") {
 		t.Fatal(out)
 	}
-	a.must("", "transparency", "witnesses", "--threshold", "0")
+	w.srv.SetTransparency(treeOrigin, memserver.NewCosigner("w1", true).Cosigner)
+	w.clock++
+	w.cosign(t, memserver.NewCosigner("w1", true)) // without the ML-DSA-44 line this device requires
+	if out := a.must("", "transparency", "status"); !strings.Contains(out, "does not count") {
+		t.Fatal(out)
+	}
+	a.must("", "transparency", "witness", "remove", "w1")
 	if out := a.must("", "transparency", "verify"); !strings.Contains(out, "no witnesses configured") {
 		t.Fatal(out)
 	}
 	a.must("", "transparency", "accept") // nothing to acknowledge
 	// An unavailable log is reported, not fatal.
-	w.tlogErr = errors.New("unavailable")
+	w.treeHead = func(tlog.Served) (tlog.Served, error) { return tlog.Served{}, errors.New("unavailable") }
 	if r := a.run("", "transparency", "status"); r.code != 0 || !strings.Contains(r.err, "transparency log:") {
 		t.Fatalf("unavailable: %+v", r)
 	}
-	w.tlogErr = nil
+	w.treeHead = nil
 	// A conflict of an account nobody here monitors is listed, without an alarm.
 	stranger := logs.NewID()
 	w.srv.LogLeaf(stranger, 0, logs.Hash{1})
@@ -81,6 +116,7 @@ func TestTransparencyCommands(t *testing.T) {
 		strings.Contains(alarmLine(r.out), "account tag") {
 		t.Fatalf("no alarm about the tree: %+v", r)
 	}
+	a.fail("no evidence", "", "transparency", "evidence") // nothing signed contradicts itself
 	w.asOf = 0
 	a.fail("declined", "n\n", "transparency", "accept")
 	if out := a.must("y\n", "transparency", "accept"); !strings.Contains(out, "Acknowledged") {
@@ -101,6 +137,54 @@ func TestTransparencyCommands(t *testing.T) {
 	}
 }
 
+// TestTransparencyGeneration: a new generation is reported on every run and taken after the user confirmed it (20 CL-1).
+func TestTransparencyGeneration(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	a.must("", "transparency", "status")
+	w.srv.SetTransparency("vault.example.org/symbolon-tlog/2")
+	if r := a.run("", "transparency", "status"); r.code != 0 || !strings.Contains(r.err, "transparency generation N") {
+		t.Fatalf("status: %+v", r)
+	}
+	a.fail("usage", "", "transparency", "generation")
+	a.fail("is a number", "", "transparency", "generation", "x")
+	a.fail("declined", "n\n", "transparency", "generation", "2")
+	a.fail("another generation", "y\n", "transparency", "generation", "3")
+	a.must("y\n", "transparency", "generation", "2")
+	if out := a.must("", "transparency", "status"); !strings.Contains(out, "(generation 2)") {
+		t.Fatal(out)
+	}
+}
+
+// TestTransparencyEvidence: the evidence of a split is printed as JSON (20 CL-5).
+func TestTransparencyEvidence(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	a.must("", "transparency", "status")
+	a.fail("no evidence", "", "transparency", "evidence")
+	w.treeHead = func(h tlog.Served) (tlog.Served, error) {
+		h.Root = tlog.Hash{1}
+		h.Checkpoint = w.srv.LogNote(h.Size, h.Root).Encode()
+		return h, nil
+	}
+	var got struct {
+		LogKey, Small, Large string
+		Root                 []byte `json:"root_in_large"`
+	}
+	noErr(t, json.Unmarshal([]byte(a.must("", "transparency", "evidence")), &got))
+	small, err := tlog.ParseNote([]byte(got.Small), treeOrigin)
+	noErr(t, err)
+	large, err := tlog.ParseNote([]byte(got.Large), treeOrigin)
+	noErr(t, err)
+	if small.Size != large.Size || small.Root == large.Root || !bytes.Equal(got.Root, large.Root[:]) {
+		t.Fatalf("%+v", got)
+	}
+}
+
 // alarmLine returns the line of the status that reports the alarm.
 func alarmLine(out string) string {
 	for l := range strings.Lines(out) {
@@ -118,8 +202,8 @@ func TestTransparencyRecovery(t *testing.T) {
 	w := newWorld(t)
 	a := w.cli()
 	codes := a.initAccount("alice")
-	k := crypto.GenerateAuthorityKeys()
-	w.srv.SetTransparency(origin, k.Kid())
+	k := memserver.NewCosigner("w1", false)
+	w.srv.SetTransparency(treeOrigin, k.Cosigner)
 	recovered := func(i int) *cli {
 		w.clock += 3600
 		r := w.cli()
@@ -127,14 +211,14 @@ func TestTransparencyRecovery(t *testing.T) {
 		return r
 	}
 	r := recovered(0)
-	r.must("", "transparency", "witnesses", k.Kid().String())
+	r.must("", addArgs(k)...)
 	out := r.must("I recognise this history\n", "confirm", "--history")
 	if !strings.Contains(out, "NOT covered by fresh co-signatures") {
 		t.Fatalf("no witness warning:\n%s", out)
 	}
 	r2 := recovered(1)
 	w.cosign(t, k)
-	r2.must("", "transparency", "witnesses", k.Kid().String())
+	r2.must("", addArgs(k)...)
 	if out := r2.must("I recognise this history\n", "confirm", "--history"); !strings.Contains(out, "exactly the logged one") {
 		t.Fatal(out)
 	}

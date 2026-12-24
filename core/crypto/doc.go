@@ -4,7 +4,7 @@
 //   - labels, SHA-256, HKDF-SHA-256, len16 and the labelled HMAC-SHA-256 MAC (A1, spec 01 §2),
 //   - the context-committing AEAD CAEAD and key wrapping (A2, A3),
 //   - hybrid Ed25519 + ML-DSA-65 signatures with strict Ed25519 verification (A4, A5),
-//   - the C2SP checkpoint signatures of the transparency log: Ed25519 and ML-DSA-44 (spec 20 §9.2–§9.4),
+//   - the C2SP checkpoint signatures of the transparency log: Ed25519 and ML-DSA-44 (spec 20 §2.2–§2.4),
 //   - key bundles and their 32-byte identifiers (A6),
 //   - HPKE with X-Wing and signcryption (A7, A8),
 //   - deterministic and random authority keys (A9),

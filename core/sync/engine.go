@@ -41,15 +41,13 @@ type Config struct {
 	StateKey  crypto.Secret  // K_state (07 §3)
 	Account   AccountReplica // the own account log
 	Holder    ID             // the device authority (or machine) id
-	Server    string         // server origin; a stored state for another origin is refused
+	Server    string         // server URL, also for the origin of the tree (20 CP-1); a stored state for another one is refused
 	Joined    string         // how the holder joined (07 §2), used for a new state
 	Status    string         // confirmation status (07 §4), used for a new state
 	Now       func() uint64  // the holder's clock in seconds (informational times, gossip intervals)
 	// Transparency reaches the server's transparency log (spec 20); nil switches transparency off (machines, tests
 	// of other features): no view is kept and the key gate (TL-8) does nothing.
 	Transparency TransparencyTransport
-	// Origin is the server origin that tree heads and co-signatures name (spec 20 §2.2); empty means Server.
-	Origin string
 	// RPID is the account's RP ID for a new state (07 RI-7): what the user gave at account creation, recovery or a
 	// security-key unlock; "" is rpid.Default. A stored state keeps its own; a pairing or confirmation handover sets
 	// it (HO-5). It is never taken from the server.
@@ -96,9 +94,10 @@ type Engine struct {
 	auth       *Authority
 	keys       *Keyring
 	call       *call
-	dropped    []LogDrop // own entries of abandoned account branches dropped by syncs (FR-9)
-	noticed    []Notice  // of entries taken in by operations that return no notices (Notices)
-	uncompared []ID      // see Uncompared
+	dropped    []LogDrop        // own entries of abandoned account branches dropped by syncs (FR-9)
+	noticed    []Notice         // of entries taken in by operations that return no notices (Notices)
+	uncompared []ID             // see Uncompared
+	cosigs     map[string]error // why the co-signers' records of the last scan do not count (WitnessStatus.Problem)
 }
 
 // vaultReplica is the in-memory view of one vault: its validated log, the accepted head state and the blobs of the

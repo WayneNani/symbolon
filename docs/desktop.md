@@ -355,8 +355,9 @@ Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zu
 
 Das Sicherheitscenter hat die Karte „Transparenzprotokoll“: Baumgröße, bezeugte Größe, die Zeugen mit ihrer letzten
 Gegenzeichnung, Alarm und Konflikte, das Urteil über das eigene Konto-Log (spec/20 TL-10) und „Zeugen festlegen“
-(Schlüssel-IDs mit 64 Hex-Zeichen, höchstens 8, und wie viele gegenzeichnen müssen; leer und 0 schaltet Zeugen ab,
-wie `symbolon transparency witnesses`). Jedes Öffnen prüft den Baum; sonst prüft der Abgleich höchstens stündlich
+(Prüfschlüssel, einer pro Zeile, gleicher Name gehört zusammen, höchstens 8 Zeugen, und wie viele gegenzeichnen müssen;
+leer und 0 schaltet Zeugen ab, wie `symbolon transparency witness`). Führt der Server eine andere Generation, bestätigt
+man sie dort mit der Nummer, die der Betreiber angekündigt hat (CL-1). Jedes Öffnen prüft den Baum; sonst prüft der Abgleich höchstens stündlich
 (TL-3b). Mit der lokalen Kopie zeigt die Karte die gespeicherte Sicht und prüft nichts.
 
 Bei jedem Abgleich eines bestätigten Geräts laufen außerdem die Zugriffs-Nacharbeiten der CLI

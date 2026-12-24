@@ -3,9 +3,10 @@ package sync_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
@@ -25,13 +26,13 @@ type tl struct {
 	errProof  error
 }
 
-func (t *tl) GetTreeHead(ctx context.Context) (tlog.Served, error) {
+func (t *tl) GetTreeHead(ctx context.Context, origin string) (tlog.Served, error) {
 	if t.errHead != nil {
 		return tlog.Served{}, t.errHead
 	}
-	h, err := t.s.GetTreeHead(ctx)
+	h, err := t.s.GetTreeHead(ctx, origin)
 	if t.tree != nil {
-		h = tlog.Served{Size: uint64(len(t.tree)), Root: tlog.Root(treeHashes(t.tree))}
+		h = tlog.Served{Size: uint64(len(t.tree)), Root: tlog.Root(treeHashes(t.tree)), LogKey: h.LogKey}
 	}
 	if t.head != nil {
 		h = t.head(h)
@@ -119,26 +120,47 @@ func (x *dev) alarmed(err error, kind string) {
 	}
 }
 
-// witness is a witness key allowed by the server.
-func (w *world) witness() *crypto.AuthorityKeys {
-	k := crypto.GenerateAuthorityKeys()
-	w.witnesses = append(w.witnesses, k.Kid())
-	w.srv.SetTransparency(origin, w.witnesses...)
+// witness is a new witness allowed by the server: w1, w2, … (memserver.Cosigner).
+func (w *world) witness() *memserver.Cosigner {
+	k := memserver.NewCosigner(fmt.Sprintf("w%d", len(w.witnesses)+1), false)
+	w.witnesses = append(w.witnesses, k.Cosigner)
+	w.srv.SetTransparency(treeOrigin, w.witnesses...)
 	return k
 }
 
 // cosign co-signs the server's current head with k at the world's clock.
-func (w *world) cosign(k *crypto.AuthorityKeys) {
+func (w *world) cosign(k *memserver.Cosigner) {
 	w.t.Helper()
-	s := w.srv.Session(logs.ID{})
-	h, err := s.GetTreeHead(w.ctx)
-	ok(w.t, err)
-	c := tlog.Cosign(k, tlog.NewHead(origin, h.Size, h.Root), w.clock)
-	stored, err := s.AddCosignature(w.ctx, tlog.ServedCosig{Size: h.Size, Root: h.Root, Cosig: c.Encode()})
-	ok(w.t, err)
-	if !stored {
-		w.t.Fatal("co-signature not stored")
+	ok(w.t, k.Cosign(w.srv, w.clock))
+}
+
+// requires makes the device require k of the witnesses.
+func (x *dev) requires(k uint64, ws ...*memserver.Cosigner) {
+	x.w.t.Helper()
+	var cs []tlog.Cosigner
+	for _, w := range ws {
+		cs = append(cs, w.Cosigner)
 	}
+	ok(x.w.t, x.e.SetWitnesses(cs, k, nil))
+}
+
+// record returns a head as k co-signs it at time, with a line of the log key.
+func (w *world) record(k *memserver.Cosigner, size uint64, root tlog.Hash, time uint64) tlog.Record {
+	return k.Record(w.srv.LogNote(size, root), time)
+}
+
+// without returns a record without the line at index i (0: the log's, then the co-signer's).
+func without(t testing.TB, r tlog.Record, i int) tlog.Record {
+	t.Helper()
+	n, err := tlog.ParseNote(r.Note, treeOrigin)
+	ok(t, err)
+	n.Lines = slices.Delete(n.Lines, i, i+1)
+	return tlog.Record{Name: r.Name, Note: n.Encode()}
+}
+
+// serves replaces the co-signers' records.
+func (t *tl) serves(rs ...tlog.Record) {
+	t.head = func(h tlog.Served) tlog.Served { h.Records = rs; return h }
 }
 
 func TestTransparencyOff(t *testing.T) {
@@ -152,7 +174,7 @@ func TestTransparencyOff(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 	// SetWitnesses works without a transport (a local setting).
-	ok(t, a.e.SetWitnesses([]crypto.Kid{{1}}, 1))
+	a.requires(1, memserver.NewCosigner("w1", false))
 	a.transparent()
 	want(t, a.e.CheckOwn(), sync.ErrUnlogged) // before a sync the state holds only the setting
 }
@@ -295,20 +317,25 @@ func TestTransparencyWitnesses(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k1, k2 := w.witness(), w.witness()
-	other := crypto.GenerateAuthorityKeys()
-	w.srv.SetTransparency(origin, append(w.witnesses, other.Kid())...)
-	for _, tc := range []struct {
-		kids []crypto.Kid
-		k    uint64
+	other := w.witness()
+	for name, tc := range map[string]struct {
+		cs []tlog.Cosigner
+		k  uint64
+		pq *uint64
 	}{
-		{distinctKids(tlog.MaxWitnesses + 1), 1},
-		{[]crypto.Kid{k1.Kid()}, 2},
-		{[]crypto.Kid{k1.Kid()}, 0},
-		{[]crypto.Kid{k1.Kid(), k1.Kid()}, 1},
+		"too many":           {cosigners(tlog.MaxWitnesses + 1), 1, nil},
+		"threshold too high": {[]tlog.Cosigner{k1.Cosigner}, 2, nil},
+		"threshold 0":        {[]tlog.Cosigner{k1.Cosigner}, 0, nil},
+		"the same twice":     {[]tlog.Cosigner{k1.Cosigner, k1.Cosigner}, 1, nil},
+		"pq_min above k":     {[]tlog.Cosigner{k1.Cosigner, k2.Cosigner}, 1, new(uint64(2))},
+		"none of the kind":   {[]tlog.Cosigner{memserver.NewCosigner("c", true).Cosigner}, 1, new(uint64(1))},
+		"no name":            {[]tlog.Cosigner{{}}, 1, nil},
 	} {
-		want(t, a.e.SetWitnesses(tc.kids, tc.k), sync.ErrInvalid)
+		if err := a.e.SetWitnesses(tc.cs, tc.k, tc.pq); !errors.Is(err, sync.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k2.Kid(), k1.Kid()}, 2))
+	a.requires(2, k2, k1)
 	tt := a.transparent()
 	st := a.mustSync()
 	if st.Witnessed != 0 || st.Threshold != 2 || len(st.Witnesses) != 2 || !st.Witnesses[0].Stale {
@@ -327,28 +354,28 @@ func TestTransparencyWitnesses(t *testing.T) {
 		t.Fatalf("witnessed %d of %d", st.Witnessed, st.Size)
 	}
 	ok(t, a.e.CheckOwn())
-	// A co-signature that is older than the stored one, malformed, or by a forged signature changes nothing.
+	// A record that is malformed or signs another root changes nothing; the status names the reason.
 	size := st.Size
 	rotate(t, a)
+	n, err := tlog.ParseNote(w.record(k1, size+1, mustRoot(t, w, size+1), w.clock).Note, treeOrigin)
+	ok(t, err)
+	n.Root[0] ^= 1
+	n.Lines[0] = w.srv.LogNote(n.Size, n.Root).Lines[0]
 	tt.head = func(h tlog.Served) tlog.Served {
-		c := h.Cosigs[0]
-		bad := c
-		bad.Cosig = []byte{1}
-		forged := c
-		forged.Root[0] ^= 1
-		return tlog.Served{Size: h.Size, Root: h.Root, Cosigs: append(h.Cosigs, bad, forged)}
+		h.LogKey, h.Records = "", []tlog.Record{{Name: "w1", Note: n.Encode()}, {Name: "w2", Note: []byte{1}}}
+		return h
 	}
 	st = a.mustSync()
-	if st.Witnessed != size {
-		t.Fatalf("witnessed moved to %d", st.Witnessed)
+	if st.Witnessed != size || !errors.Is(st.Witnesses[0].Problem, tlog.ErrSignature) || !errors.Is(st.Witnesses[1].Problem, tlog.ErrMalformed) {
+		t.Fatalf("status %+v", st)
 	}
 	tt.head = nil
 	// Removing a witness keeps the other's co-signature; dropping all switches witnesses off.
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k1.Kid()}, 1))
+	a.requires(1, k1)
 	if st := a.e.Transparency(); st.Witnessed == 0 || len(st.Witnesses) != 1 {
 		t.Fatalf("after removing one %+v", st)
 	}
-	ok(t, a.e.SetWitnesses(nil, 0))
+	a.requires(0)
 	ok(t, a.e.CheckOwn())
 }
 
@@ -356,7 +383,7 @@ func TestTransparencyWitnessStale(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k := w.witness()
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	a.requires(1, k)
 	a.transparent()
 	w.cosign(k)
 	a.mustSync()
@@ -390,39 +417,28 @@ func TestTransparencyCosigSplit(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k := w.witness()
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	a.requires(1, k)
 	tt := a.transparent()
 	a.mustSync()
 	rotate(t, a)
 	// A co-signed head of another tree of a smaller size: the consistency proof fails.
 	fake := tlog.Root([]tlog.Hash{{9}})
-	c := tlog.Cosign(k, tlog.NewHead(origin, 1, fake), w.clock)
-	tt.head = func(h tlog.Served) tlog.Served {
-		h.Cosigs = []tlog.ServedCosig{{Size: 1, Root: fake, Cosig: c.Encode()}}
-		return h
-	}
+	split := w.record(k, 1, fake, w.clock)
+	tt.serves(split)
 	_, err := a.tsync()
 	a.alarmed(err, sync.AlarmSplit)
 	tt.head = nil
 	ok(t, a.e.AcceptTransparency(w.ctx))
 	// A co-signed head larger than the served tree: the server shows this holder an older tree.
-	h, err := w.srv.Session(acct(a)).GetTreeHead(w.ctx)
-	ok(t, err)
-	big := tlog.Cosign(k, tlog.NewHead(origin, h.Size+5, h.Root), w.clock)
-	tt.head = func(h tlog.Served) tlog.Served {
-		h.Cosigs = []tlog.ServedCosig{{Size: h.Size + 5, Root: h.Root, Cosig: big.Encode()}}
-		return h
-	}
+	size := a.e.Transparency().Size
+	tt.serves(w.record(k, size+5, mustRoot(t, w, size), w.clock))
 	_, err = a.tsync()
 	a.alarmed(err, sync.AlarmRollback)
 	tt.head = nil
 	ok(t, a.e.AcceptTransparency(w.ctx))
 	rotate(t, a)
 	// A transport failure while fetching the proof is no alarm.
-	tt.head = func(h tlog.Served) tlog.Served {
-		h.Cosigs = []tlog.ServedCosig{{Size: 1, Root: fake, Cosig: c.Encode()}}
-		return h
-	}
+	tt.serves(split)
 	tt.errProof = errBoom
 	_, err = a.tsync()
 	want(t, err, errBoom)
@@ -612,7 +628,7 @@ func TestTransparencyGate(t *testing.T) {
 	b0 := f.join(t, "b0")
 	a.grant(t, v, logs.RoleRead, b, b0)
 	// With a witness: b's newest entry must be witnessed.
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	a.requires(1, k)
 	c := f.join(t, "c")
 	err := a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(c), Role: logs.RoleRead}})
 	want(t, err, sync.ErrUnwitnessed)
@@ -627,7 +643,7 @@ func TestTransparencyGate(t *testing.T) {
 	ok(t, err)
 	// The tree names another entry for b: an alarm, and no key material after it.
 	d := f.join(t, "d")
-	honest, err := w.srv.Session(acct(a)).GetTreeHead(w.ctx)
+	honest, err := w.srv.Session(acct(a)).GetTreeHead(w.ctx, treeOrigin)
 	ok(t, err)
 	enc, err := w.srv.Session(acct(a)).GetTreeLeaves(w.ctx, 0, honest.Size)
 	ok(t, err)
@@ -639,7 +655,7 @@ func TestTransparencyGate(t *testing.T) {
 		}
 		tree = append(tree, l.Encode())
 	}
-	ok(t, a.e.SetWitnesses(nil, 0))
+	a.requires(0)
 	tt.tree = tree
 	a.alarmed(a.e.AcceptTransparency(w.ctx), sync.AlarmMismatch) // d is pinned (an org member)
 	err = a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(d), Role: logs.RoleRead}})
@@ -764,12 +780,12 @@ func TestTransparencyHandover(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k := w.witness()
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	a.requires(1, k)
 	a.transparent()
 	a.mustSync()
 	a2 := a.pair("a2")
 	st := a2.e.Transparency()
-	if st.Threshold != 1 || len(st.Witnesses) != 1 || st.Witnesses[0].Kid != k.Kid() {
+	if st.Threshold != 1 || len(st.Witnesses) != 1 || !slices.Equal(st.Witnesses[0].Keys(), k.Keys()) {
 		t.Fatalf("handed-over witnesses %+v", st)
 	}
 	a2.transparent()
@@ -777,9 +793,9 @@ func TestTransparencyHandover(t *testing.T) {
 	size := a.e.Transparency().Size
 	// A floor of the same size does not replace the one of the pairing, nor do other witnesses replace the own.
 	a3 := a.pair("a3")
-	_, err := a3.e.MergeHandover(w.ctx, forgedHandoverSized(t, a, size, tlog.Hash{1}, []crypto.Kid{{1}}, 1))
+	_, err := a3.e.MergeHandover(w.ctx, forgedHandoverSized(t, a, size, tlog.Hash{1}, cosigners(1), 1))
 	ok(t, err)
-	if a3.e.Transparency().Witnesses[0].Kid != k.Kid() {
+	if !slices.Equal(a3.e.Transparency().Witnesses[0].Keys(), k.Keys()) {
 		t.Fatal("own witnesses replaced")
 	}
 	w.create("x")
@@ -802,13 +818,14 @@ func TestTransparencyHandover(t *testing.T) {
 	a5.alarmed(err, sync.AlarmRollback)
 }
 
-func forgedHandoverSized(t *testing.T, a *dev, size uint64, root tlog.Hash, kids []crypto.Kid, k uint64) []byte {
+func forgedHandoverSized(t *testing.T, a *dev, size uint64, root tlog.Hash, cs []tlog.Cosigner, k uint64) []byte {
 	t.Helper()
 	h, err := sync.DecodeHandover(a.e.Handover())
 	ok(t, err)
-	h.Tlog = &sync.HandoverTlog{Head: sync.TreeRef{Size: size, Root: root}, Witnesses: kids, Threshold: k}
-	if kids == nil {
-		h.Tlog.Witnesses = []crypto.Kid{}
+	h.Tlog = &sync.HandoverTlog{Generation: 1, Head: sync.TreeRef{Size: size, Root: root}, Witnesses: []sync.HandoverCosigner{},
+		Threshold: k}
+	for _, c := range cs {
+		h.Tlog.Witnesses = append(h.Tlog.Witnesses, sync.HandoverCosigner{Name: c.Name(), Keys: c.Keys()})
 	}
 	return h.Encode()
 }
@@ -819,9 +836,9 @@ func TestTransparencyHandoverDecode(t *testing.T) {
 	a.transparent()
 	a.mustSync()
 	for name, b := range map[string][]byte{
-		"too many witnesses": forgedHandoverSized(t, a, 1, tlog.Hash{}, make([]crypto.Kid, tlog.MaxWitnesses+1), 1),
-		"unsorted":           forgedHandoverSized(t, a, 1, tlog.Hash{}, []crypto.Kid{{2}, {1}}, 1),
-		"threshold":          forgedHandoverSized(t, a, 1, tlog.Hash{}, []crypto.Kid{{1}}, 2),
+		"too many witnesses": forgedHandoverSized(t, a, 1, tlog.Hash{}, cosigners(tlog.MaxWitnesses+1), 1),
+		"unsorted":           forgedHandoverSized(t, a, 1, tlog.Hash{}, []tlog.Cosigner{cosigners(2)[1], cosigners(1)[0]}, 1),
+		"threshold":          forgedHandoverSized(t, a, 1, tlog.Hash{}, cosigners(1), 2),
 	} {
 		if _, err := sync.DecodeHandover(b); !errors.Is(err, sync.ErrMalformed) {
 			t.Fatalf("%s: %v", name, err)
@@ -842,11 +859,16 @@ func TestTransparencyStateDecode(t *testing.T) {
 	a.transparent()
 	a.mustSync()
 	for name, mod := range map[string]func(s *sync.ClientState){
-		"view":      func(s *sync.ClientState) { s.Tlog.View.Root[0] ^= 1 },
-		"witnesses": func(s *sync.ClientState) { s.Tlog.Witnesses = make([]sync.WitnessSeen, tlog.MaxWitnesses+1) },
-		"unsorted": func(s *sync.ClientState) {
-			s.Tlog.Witnesses = []sync.WitnessSeen{{Kid: crypto.Kid{2}}, {Kid: crypto.Kid{1}}}
+		"view": func(s *sync.ClientState) { s.Tlog.View.Root[0] ^= 1 },
+		"witnesses": func(s *sync.ClientState) {
+			s.Tlog.Witnesses, s.Tlog.Threshold = seen(cosigners(tlog.MaxWitnesses+1)...), 1
 		},
+		"unsorted": func(s *sync.ClientState) {
+			s.Tlog.Witnesses, s.Tlog.Threshold = seen(cosigners(2)[1], cosigners(1)[0]), 1
+		},
+		"key":       func(s *sync.ClientState) { s.Tlog.Witnesses, s.Tlog.Threshold = []sync.CosignerSeen{{Name: "w1"}}, 1 },
+		"pq_min":    func(s *sync.ClientState) { s.Tlog.PQMin = new(uint64(1)) },
+		"former":    func(s *sync.ClientState) { s.Tlog.Former = []tlog.TagLog{{}, {}} },
 		"threshold": func(s *sync.ClientState) { s.Tlog.Threshold = 1 },
 		"witnessed": func(s *sync.ClientState) { s.Tlog.Witnessed = s.Tlog.View.Size + 1 },
 		"alarm":     func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: "other"} },
@@ -881,7 +903,7 @@ func TestTransparencyEdges(t *testing.T) {
 	a := w.create("a")
 	a2 := a.pair("a2")
 	// A device with a transparency state but no scan gossips no tree head and hands over an empty floor.
-	ok(t, a.e.SetWitnesses(nil, 0))
+	a.requires(0)
 	_, err := a.e.PublishGossip(w.ctx, a.d.AK(), a.d.AKEpoch())
 	ok(t, err)
 	a2.transparent()
@@ -915,7 +937,7 @@ func TestTransparencyOwnFetchedMismatch(t *testing.T) {
 	a2.mustSync()
 	// a appends; the tree logs another hash for that position than the entry the server serves.
 	rotate(t, a)
-	h, err := w.srv.Session(acct(a)).GetTreeHead(w.ctx)
+	h, err := w.srv.Session(acct(a)).GetTreeHead(w.ctx, treeOrigin)
 	ok(t, err)
 	enc, err := w.srv.Session(acct(a)).GetTreeLeaves(w.ctx, 0, h.Size)
 	ok(t, err)

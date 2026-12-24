@@ -674,8 +674,10 @@ symbolon transparency accept     # erst nach Prüfung
 
 Ein Alarm ist ein Hinweis auf einen Angriff oder auf einen Fehler beim Betrieb. Bestätige ihn erst, wenn du weißt,
 welches von beiden. Transparenz-Zeugen (vom Betreiber unabhängige Programme, die den Baum gegenzeichnen) machen die
-Prüfung stärker: `symbolon transparency witnesses <kid>…` mit den Kennungen, die dir der Betreiber oder der Zeuge
-selbst über einen zweiten Weg gibt. In der Desktop-App: „Meldungen“ → „Prüfen und bestätigen …“ (zeigt den Befund
+Prüfung stärker: `symbolon transparency witness add <Name> <Prüfschlüssel>…` mit den Schlüsseln, die dir der Betreiber
+oder der Zeuge selbst über einen zweiten Weg gibt, dann `witness require <Anzahl>`. Meldet dein Gerät eine **andere
+Generation** des Protokolls, frag den Betreiber auf einem zweiten Weg; erst wenn er sie angekündigt hat:
+`symbolon transparency generation <n>` (in den Apps im „Transparenzprotokoll“). In der Desktop-App: „Meldungen“ → „Prüfen und bestätigen …“ (zeigt den Befund
 und verlangt ein Häkchen) und Sicherheitscenter → „Transparenzprotokoll“ (Status, „Zeugen festlegen“). In der
 Android-App dasselbe über „Menü“ → „Meldungen“ (oder „Meldungen öffnen“ im Alarm-Band) und „Menü“ →
 „Transparenzprotokoll“.

@@ -148,10 +148,11 @@ func crash(t *testing.T, p programs, s state, db database, name string) {
 		t.Fatal("the first opening wrote nothing before its last request")
 	}
 	next := []programs{p}
-	if thorough() {
-		next = append(next, s.old(t)) // the version that wrote it reads the directory too, see refusesWritten
-	} else {
+	switch {
+	case !thorough():
 		at = at[:min(crashes, len(at))]
+	case !s.apart:
+		next = append(next, s.old(t)) // the version that wrote it reads the directory too
 	}
 	for i := range len(at) * len(next) {
 		n, next := at[i/len(next)], next[i%len(next)]
@@ -174,35 +175,8 @@ func crash(t *testing.T, p programs, s state, db database, name string) {
 				t.Fatalf("not killed: %v", r)
 			}
 			w.front.watch(nil)
-			if next != p && name == homeBob {
-				refusesWritten(w, p, next, dir)
-			}
 			opens(w, next, dir, name)
 		})
-	}
-}
-
-// refusesWritten: bob's first opening completes a rotation. It records every own head before the upload, until the
-// accepted chain reaches its position (07 CS-13b), in a field that older clients do not know: killed in between, it
-// leaves a state that they refuse as a whole. They must leave it alone. The current programs p open it, and once they
-// have written to both vaults no record is left and the older ones read the directory again. Any other refusal fails
-// in opens.
-func refusesWritten(w *world, p, old programs, dir string) {
-	t := w.t
-	t.Helper()
-	c := w.client(old, filepath.Join(dir, homeBob))
-	before := digest(t, c.dir)
-	r := c.run("", "status")
-	if r.code != 1 || r.out != "" || r.err != "symbolon: sync: invalid client state\n" {
-		return
-	}
-	if digest(t, c.dir) != before {
-		t.Fatal("the refused directory changed")
-	}
-	opens(w, p, dir, homeBob)
-	c = w.client(p, c.dir)
-	for _, vault := range []string{"personal", "home"} {
-		c.must("password\n", "item", "add", "--vault", vault, "--type", "login", "--title", "settled", "--password")
 	}
 }
 

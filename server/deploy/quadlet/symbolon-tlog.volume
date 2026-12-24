@@ -1,0 +1,8 @@
+# Consistency lock of the transparency log (docs/betrieb.md 6b, spec/20 LK-3a): the newest checkpoint the log key signed.
+# Exclude it from every backup and never restore it: an older lock would let the server sign a second tree.
+
+[Unit]
+Description=Symbolon transparency log lock volume
+
+[Volume]
+VolumeName=symbolon-tlog

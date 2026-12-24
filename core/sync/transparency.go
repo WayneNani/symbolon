@@ -6,24 +6,26 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/tlog"
 )
 
 // Transparency log of account logs (spec/20, TL-3…TL-10). The engine keeps a view of the server's tree in the client
 // state (ClientState.Tlog), extends it from the leaves on every SyncTransparency, compares it with the account logs
-// it validated (own and pinned), with the co-signatures of the configured witnesses, with the heads of the own
+// it validated (own and pinned), with the checkpoints the configured witnesses co-signed, with the heads of the own
 // devices' gossip and with a handed-over floor, and gates key material sent to other accounts on it (TL-8). An
 // alarm is written to the client state even though the operation that found it fails (TL-7) and stays until the
-// user acknowledges it (AcceptTransparency).
+// user acknowledges it (AcceptTransparency). The tree has a generation, which only the user or a handover raises
+// (CL-1, ConfirmGeneration).
 
 // TransparencyTransport reaches the transparency log of the server (TL-12, TL-13). *client.Session and the harness
 // implement it. Nothing it returns is trusted.
 type TransparencyTransport interface {
-	// GetTreeHead returns the size and root of the server's tree and the co-signatures it relays.
-	GetTreeHead(ctx context.Context) (tlog.Served, error)
+	// GetTreeHead returns the size and root of the server's tree and the co-signers' records it relays. ErrInvalid if
+	// the server's tree has another origin.
+	GetTreeHead(ctx context.Context, origin string) (tlog.Served, error)
 	// GetTreeLeaves returns the encoded leaves with start ≤ index < end (at most tlog.LeavesPage).
 	GetTreeLeaves(ctx context.Context, start, end uint64) ([][]byte, error)
 	// GetConsistencyProof returns the consistency proof from size from to size to.
@@ -40,12 +42,16 @@ const (
 	ErrUnlogged = tlog.ErrUnlogged
 	// ErrUnwitnessed: another account's newest entry is not covered by enough witnesses yet (TL-8c).
 	ErrUnwitnessed = tlog.ErrUnwitnessed
+	// ErrGeneration: the server refuses the origin of this holder's generation of the tree (CL-1): it runs another one,
+	// which the user confirms with ConfirmGeneration after the operator announced it. A server from before the C2SP
+	// checkpoints answers the same.
+	ErrGeneration Error = "sync: the server runs another generation of the transparency log, or is too old for this version"
 )
 
 // Alarm kinds (TL-7).
 const (
 	AlarmRollback = "rollback" // the tree, or a log the tree holds, is shorter than seen before
-	AlarmSplit    = "split"    // a head that is not an extension of the view
+	AlarmSplit    = "split"    // a head that does not extend the view, or a new generation that changes a monitored log
 	AlarmConflict = "conflict" // two leaves at one position of a monitored account
 	AlarmUnlogged = "unlogged" // validated entries the tree does not hold
 	AlarmMismatch = "mismatch" // validated entries that differ from the logged ones
@@ -63,26 +69,38 @@ const (
 
 // TlogState is the transparency part of the client state (07 §2 tlog).
 type TlogState struct {
-	View      tlog.View     `cbor:"view"`
-	Witnesses []WitnessSeen `cbor:"witnesses"` // the configured witnesses, sorted by kid
-	Threshold uint64        `cbor:"threshold"` // k (0: no witness required)
-	Witnessed uint64        `cbor:"witnessed"` // the size covered by k co-signatures (TL-5)
-	Baseline  uint64        `cbor:"baseline"`  // conflicts below this leaf index are acknowledged (TL-7)
-	Floor     *TreeRef      `cbor:"floor,omitempty"`
-	Alarm     *Alarm        `cbor:"alarm,omitempty"`
-	Pending   uint64        `cbor:"pending,omitempty"` // since when the own newest leaf is unwitnessed (TL-9)
-	Scanned   uint64        `cbor:"scanned,omitempty"` // the time of the last scan that was due (TL-3b)
+	Generation uint64         `cbor:"generation,omitempty"` // of the tree, ≥ 1 (CL-1); 0 only in a state from before the checkpoints
+	View       tlog.View      `cbor:"view"`
+	Witnesses  []CosignerSeen `cbor:"witnesses"`        // the configured co-signers, sorted by name
+	Threshold  uint64         `cbor:"threshold"`        // k (0: no witness required)
+	PQMin      *uint64        `cbor:"pq_min,omitempty"` // set by the user; nil: the default (CO-6)
+	Witnessed  uint64         `cbor:"witnessed"`        // the size covered by k co-signers (TL-5, CL-2)
+	Baseline   uint64         `cbor:"baseline"`         // conflicts below this leaf index are acknowledged (TL-7)
+	Floor      *TreeRef       `cbor:"floor,omitempty"`
+	Alarm      *Alarm         `cbor:"alarm,omitempty"`
+	Pending    uint64         `cbor:"pending,omitempty"` // since when the own newest leaf is unwitnessed (TL-9)
+	Scanned    uint64         `cbor:"scanned,omitempty"` // the time of the last scan that was due (TL-3b)
+	// Former holds the monitored accounts' logged entries of the generation before, sorted by tag, until the new tree
+	// reached them (CL-1).
+	Former []tlog.TagLog `cbor:"former,omitempty"`
+	// Signed is the newest checkpoint with a line of the log key that fits the view, for the evidence of CL-5.
+	Signed []byte `cbor:"signed,omitempty"`
 }
 
-// WitnessSeen is a configured witness and its newest co-signature this holder verified: the co-signed size and
-// root, the witness's time and this holder's time of the verification (0: none yet).
-type WitnessSeen struct {
-	Kid  crypto.Kid `cbor:"kid"`
-	Size uint64     `cbor:"size"`
-	Root tlog.Hash  `cbor:"root"`
-	Time uint64     `cbor:"time"`
-	Seen uint64     `cbor:"seen"`
+// CosignerSeen is a configured co-signer (CO-1) and its newest checkpoint that counted for this holder: the size and
+// root, the co-signer's time (CO-2) and this holder's time of the verification (0: none yet).
+type CosignerSeen struct {
+	Name string    `cbor:"name,omitempty"`
+	Keys []string  `cbor:"keys,omitempty"` // verifier keys
+	Size uint64    `cbor:"size"`
+	Root tlog.Hash `cbor:"root"`
+	Time uint64    `cbor:"time"`
+	Seen uint64    `cbor:"seen"`
+	Kid  []byte    `cbor:"kid,omitempty"` // only in a state from before the checkpoints, which upgrade drops
 }
+
+// cosigner returns the checked co-signer (TlogState.check, SetWitnesses).
+func (w CosignerSeen) cosigner() tlog.Cosigner { return must(tlog.NewCosigner(w.Name, w.Keys)) }
 
 // TreeRef is a tree head without its origin: a size and a root.
 type TreeRef struct {
@@ -94,11 +112,23 @@ type TreeRef struct {
 // the tag of the account it concerns (nil for an alarm about the tree: a rollback or split of it, or a state written
 // before alarms named the account).
 type Alarm struct {
-	Kind  string     `cbor:"kind"`
-	At    uint64     `cbor:"at"`
-	Size  uint64     `cbor:"size"`
-	Other uint64     `cbor:"other"`
-	Tag   *tlog.Hash `cbor:"tag,omitempty"`
+	Kind     string     `cbor:"kind"`
+	At       uint64     `cbor:"at"`
+	Size     uint64     `cbor:"size"`
+	Other    uint64     `cbor:"other"`
+	Tag      *tlog.Hash `cbor:"tag,omitempty"`
+	Evidence *Evidence  `cbor:"evidence,omitempty"`
+}
+
+// Evidence proves to a third party that the log key signed two trees that do not fit together (CL-5): Proof is the
+// consistency proof from the tree of Small's size with root Root to the checkpoint Large, and Root is not Small's root.
+// With equal sizes Root is Large's root and Proof is empty. It holds no leaf.
+type Evidence struct {
+	LogKey string      `cbor:"log_key"` // the verifier key of both checkpoints
+	Small  []byte      `cbor:"small"`   // signed notes
+	Large  []byte      `cbor:"large"`
+	Root   tlog.Hash   `cbor:"root"`
+	Proof  []tlog.Hash `cbor:"proof"`
 }
 
 // alarmKey is an alarm in comparable form.
@@ -110,7 +140,7 @@ type alarmKey struct {
 
 func (a Alarm) key() alarmKey {
 	k := alarmKey{alarm: a}
-	k.alarm.Tag = nil
+	k.alarm.Tag, k.alarm.Evidence = nil, nil
 	if a.Tag != nil {
 		k.tag, k.tagged = *a.Tag, true
 	}
@@ -140,29 +170,67 @@ func (a *alarmError) Unwrap() []error { return []error{ErrTransparency, a.err} }
 
 // newTlog returns the transparency state of a holder that has none yet.
 func newTlog() *TlogState {
-	return &TlogState{View: tlog.NewView(), Witnesses: []WitnessSeen{}}
+	return &TlogState{Generation: 1, View: tlog.NewView(), Witnesses: []CosignerSeen{}}
 }
 
-func witnessKey(w WitnessSeen) []byte { return w.Kid[:] }
+// upgrade replaces a state from before the C2SP checkpoints, whose heads and witnesses had another format: only the alarm
+// stays, until the user acknowledges it (20 §5.1).
+func (t *TlogState) upgrade() *TlogState {
+	if t.Generation != 0 {
+		return t
+	}
+	n := newTlog()
+	n.Alarm = t.Alarm
+	return n
+}
+
+func cosignerKey(w CosignerSeen) []byte { return []byte(w.Name) }
+
+func tagKey(t tlog.TagLog) []byte { return t.Tag[:] }
 
 // check validates a decoded transparency state (ErrState).
 func (t *TlogState) check() error {
 	if err := t.View.Check(); err != nil {
 		return ErrState
 	}
-	if len(t.Witnesses) > tlog.MaxWitnesses {
+	if checkCosigners(t.Witnesses, t.Threshold, t.PQMin) != nil {
 		return ErrState
 	}
-	if !ascending(t.Witnesses, witnessKey) {
-		return ErrState
-	}
-	if t.Threshold > uint64(len(t.Witnesses)) {
+	if !ascending(t.Former, tagKey) {
 		return ErrState
 	}
 	if t.Witnessed > t.View.Size {
 		return ErrState
 	}
 	return checkAlarm(t.Alarm)
+}
+
+// checkCosigners checks a configuration of co-signers (CO-1, CO-6): valid ones, sorted by name, with a quorum they can
+// reach. ErrMalformed otherwise.
+func checkCosigners(ws []CosignerSeen, k uint64, pqMin *uint64) error {
+	if !ascending(ws, cosignerKey) {
+		return ErrMalformed
+	}
+	cs := make([]tlog.Cosigner, 0, len(ws))
+	for _, w := range ws {
+		c, err := tlog.NewCosigner(w.Name, w.Keys)
+		if err != nil {
+			return ErrMalformed
+		}
+		cs = append(cs, c)
+	}
+	if quorum(cs, k, pqMin).Check(cs) != nil {
+		return ErrMalformed
+	}
+	return nil
+}
+
+func quorum(cs []tlog.Cosigner, k uint64, pqMin *uint64) tlog.Quorum {
+	q := tlog.Quorum{K: k, PQ: tlog.DefaultPQ(cs)}
+	if pqMin != nil {
+		q.PQ = *pqMin
+	}
+	return q
 }
 
 func checkAlarm(a *Alarm) error {
@@ -196,15 +264,20 @@ func tlogOf(w *ClientState) *TlogState {
 
 // TransparencyStatus is what a client shows about the transparency log (spec 20 §5).
 type TransparencyStatus struct {
-	On        bool             // the engine has a transparency transport
-	Size      uint64           // the view's size
-	Witnessed uint64           // the size covered by Threshold co-signatures
-	Threshold int              // witnesses required (0: none)
-	Witnesses []WitnessStatus  // the configured witnesses
-	Alarm     *Alarm           // the alarm, if any (TL-7)
-	Conflicts []ConflictStatus // the conflicts kept as evidence
-	Baseline  uint64           // conflicts below this leaf index are acknowledged (TL-7)
-	OwnStale  bool             // the own newest leaf is unwitnessed for more than StaleAfter (TL-9)
+	On         bool             // the engine has a transparency transport
+	Generation uint64           // of the tree (CL-1)
+	Size       uint64           // the view's size
+	Root       tlog.Hash        // the view's root
+	Witnessed  uint64           // the size covered by Threshold co-signers, PQMin of them post-quantum capable
+	Threshold  int              // witnesses required (0: none)
+	PQMin      int              // post-quantum capable ones among them (CO-6)
+	PQDefault  int              // what PQMin is unless the user sets it
+	PQSet      bool             // the user set PQMin
+	Witnesses  []WitnessStatus  // the configured witnesses
+	Alarm      *Alarm           // the alarm, if any (TL-7)
+	Conflicts  []ConflictStatus // the conflicts kept as evidence
+	Baseline   uint64           // conflicts below this leaf index are acknowledged (TL-7)
+	OwnStale   bool             // the own newest leaf is unwitnessed for more than StaleAfter (TL-9)
 }
 
 // ConflictStatus is a conflict kept as evidence and whether the user acknowledged it: below the baseline (TL-7) or,
@@ -214,30 +287,34 @@ type ConflictStatus struct {
 	Acknowledged bool
 }
 
-// WitnessStatus is one configured witness: its newest verified co-signature and whether it is stale (TL-9).
+// WitnessStatus is one configured witness: its newest checkpoint that counted and whether it is stale (TL-9). Problem
+// says why the record that the last scan got does not count (CO-1, CO-2, CO-4), nil if it does or none was served.
 type WitnessStatus struct {
-	Kid   crypto.Kid
-	Size  uint64
-	Time  uint64
-	Stale bool
+	tlog.Cosigner
+	Size    uint64
+	Time    uint64
+	Stale   bool
+	Problem error
 }
 
 // Transparency returns the transparency status of the persisted state.
 func (e *Engine) Transparency() TransparencyStatus {
-	st := TransparencyStatus{On: e.cfg.Transparency != nil}
+	st := TransparencyStatus{On: e.cfg.Transparency != nil, Generation: 1}
 	t := e.st.Tlog
 	if t == nil {
 		return st
 	}
 	now := e.now()
-	st.Size, st.Witnessed, st.Threshold, st.Baseline = t.View.Size, t.Witnessed, int(t.Threshold), t.Baseline //nolint:gosec // G115: the threshold is bounded by the configured witnesses
-	st.Alarm = t.Alarm
+	st.Generation, st.Size, st.Root, st.Witnessed, st.Baseline, st.Alarm = t.Generation, t.View.Size, t.View.Root, t.Witnessed, t.Baseline, t.Alarm
+	cs, q := t.cosigners()
+	st.Threshold, st.PQMin = int(q.K), int(q.PQ)                     //nolint:gosec // G115: bounded by the configured witnesses
+	st.PQDefault, st.PQSet = int(tlog.DefaultPQ(cs)), t.PQMin != nil //nolint:gosec // G115: 0 or 1
 	for _, c := range t.View.Conflicts {
 		st.Conflicts = append(st.Conflicts, ConflictStatus{Conflict: c, Acknowledged: t.View.Acknowledged(c, t.Baseline)})
 	}
-	for _, w := range t.Witnesses {
-		st.Witnesses = append(st.Witnesses, WitnessStatus{Kid: w.Kid, Size: w.Size, Time: w.Time,
-			Stale: stale(w.Seen, now) || ahead(w)})
+	for i, w := range t.Witnesses {
+		st.Witnesses = append(st.Witnesses, WitnessStatus{Cosigner: cs[i], Size: w.Size, Time: w.Time,
+			Stale: stale(w.Seen, now), Problem: e.cosigs[w.Name]})
 	}
 	if t.Pending != 0 {
 		st.OwnStale = stale(t.Pending, now)
@@ -249,53 +326,49 @@ func (e *Engine) Transparency() TransparencyStatus {
 // ahead (elapsed).
 func stale(at, now uint64) bool { return elapsed(at, StaleAfter, now) }
 
-// ahead reports whether a kept co-signature's time lies more than tlog.MaxAhead after its verification (TL-15). Only
-// a state written before the rule holds one: it counts as stale (TL-9, TL-10) and the witness's next valid
-// co-signature replaces it (newerCosig). Its size still counts for the witnessed size like any older co-signature's:
-// the size the witness signed does not depend on its clock.
-func ahead(w WitnessSeen) bool { return tlog.Ahead(w.Time, w.Seen) }
-
-// SetWitnesses configures the witnesses this holder requires (TL-5): at most tlog.MaxWitnesses distinct kids and a
-// threshold between 1 and their number (none and 0 switch witnesses off). Co-signatures verified before are kept
-// for kids that stay configured. ErrInvalid otherwise.
-func (e *Engine) SetWitnesses(kids []crypto.Kid, threshold uint64) error {
-	if len(kids) > tlog.MaxWitnesses {
-		return ErrInvalid
+// SetWitnesses configures the witnesses this holder requires (TL-5, CL-2): co-signers that differ in name and key, at
+// most tlog.MaxWitnesses, a threshold between 1 and their number (none and 0 switch witnesses off) and the number of
+// post-quantum capable ones among the required (CO-6; nil: the default). The checkpoints a co-signer signed before are
+// kept while its keys stay. ErrInvalid otherwise.
+func (e *Engine) SetWitnesses(cs []tlog.Cosigner, threshold uint64, pqMin *uint64) error {
+	next := make([]CosignerSeen, 0, len(cs))
+	for _, c := range cs {
+		next = append(next, CosignerSeen{Name: c.Name(), Keys: c.Keys()})
 	}
-	if threshold > uint64(len(kids)) {
-		return ErrInvalid
-	}
-	if len(kids) > 0 {
-		if threshold == 0 {
-			return ErrInvalid
-		}
-	}
-	sorted := slices.Clone(kids)
-	slices.SortFunc(sorted, func(a, b crypto.Kid) int { return bytes.Compare(a[:], b[:]) })
-	if len(slices.Compact(slices.Clone(sorted))) != len(sorted) {
+	slices.SortFunc(next, func(a, b CosignerSeen) int { return strings.Compare(a.Name, b.Name) })
+	if checkCosigners(next, threshold, pqMin) != nil {
 		return ErrInvalid
 	}
 	return e.run(context.Background(), func(w *ClientState) error {
 		t := tlogOf(w)
-		next := make([]WitnessSeen, 0, len(sorted))
-		for _, k := range sorted {
-			old, _ := lookup(t.Witnesses, k[:], witnessKey)
-			old.Kid = k
-			next = append(next, old)
+		for i, c := range next {
+			if old, _ := lookup(t.Witnesses, cosignerKey(c), cosignerKey); slices.Equal(old.Keys, c.Keys) {
+				next[i] = old
+			}
 		}
-		t.Witnesses, t.Threshold = next, threshold
+		t.Witnesses, t.Threshold, t.PQMin = next, threshold, pqMin
 		t.Witnessed = witnessed(t)
 		return nil
 	})
 }
 
-// witnessed returns the size covered by Threshold of the configured witnesses' co-signatures (TL-5).
-func witnessed(t *TlogState) uint64 {
-	sizes := make([]uint64, 0, len(t.Witnesses))
+// cosigners returns the configured co-signers and what is required of them.
+func (t *TlogState) cosigners() ([]tlog.Cosigner, tlog.Quorum) {
+	cs := make([]tlog.Cosigner, 0, len(t.Witnesses))
 	for _, w := range t.Witnesses {
-		sizes = append(sizes, w.Size)
+		cs = append(cs, w.cosigner())
 	}
-	return tlog.Witnessed(sizes, t.Threshold)
+	return cs, quorum(cs, t.Threshold, t.PQMin)
+}
+
+// witnessed returns the size covered by the required co-signers (TL-5, CL-2).
+func witnessed(t *TlogState) uint64 {
+	cs, q := t.cosigners()
+	sizes := make([]tlog.CosignedSize, 0, len(cs))
+	for i, w := range t.Witnesses {
+		sizes = append(sizes, tlog.CosignedSize{Size: w.Size, PostQuantum: cs[i].PostQuantum()})
+	}
+	return q.Witnessed(sizes)
 }
 
 // SyncTransparency brings the view up to the server's tree and checks it (TL-3…TL-6a, TL-9): the leaves extend the
@@ -345,15 +418,90 @@ func (e *Engine) AcceptTransparency(ctx context.Context) error {
 	return e.run(ctx, func(w *ClientState) error { return e.resetTree(ctx, w) })
 }
 
+// ConfirmGeneration moves this holder to generation n of the tree, a higher one than its own (CL-1), after the user
+// confirmed the operator's announcement of it. The server must serve that generation (ErrGeneration, so that a mistyped
+// number changes nothing). The view starts anew; what it held of the monitored accounts must reappear unchanged in the
+// new tree: otherwise the decision stays and the check that follows raises a split alarm that names the account. An
+// alarm that stood before stays. ErrInvalid for another n or without a transparency transport.
+func (e *Engine) ConfirmGeneration(ctx context.Context, n uint64) error {
+	if e.cfg.Transparency == nil {
+		return ErrInvalid
+	}
+	err := e.run(ctx, func(w *ClientState) error {
+		if n <= tlogOf(w).Generation {
+			return ErrInvalid
+		}
+		e.enter(w, n)
+		_, err := e.scan(ctx, w)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return e.runQuiet(ctx, func(w *ClientState) error { return e.syncTree(ctx, w) })
+}
+
+// enter starts generation n (CL-1): the configured witnesses, the alarm and, for the continuity check, the logged
+// entries of the monitored accounts stay; an entry list of an earlier generation stays while it is the longer one.
+func (e *Engine) enter(w *ClientState, n uint64) {
+	old := tlogOf(w)
+	t := newTlog()
+	t.Generation, t.Threshold, t.PQMin, t.Alarm, t.Former = n, old.Threshold, old.PQMin, old.Alarm, slices.Clone(old.Former)
+	t.Witnesses = unseen(old.Witnesses)
+	for account := range e.positions(w) {
+		tag := tagOf(account)
+		now, _ := lookup(old.View.Tags, tag[:], tagKey)
+		if before, _ := lookup(t.Former, tag[:], tagKey); len(now.Entries) > len(before.Entries) {
+			t.Former = upsert(t.Former, now, tagKey)
+		}
+	}
+	w.Tlog = t
+}
+
+// unseen returns the co-signers without the checkpoints they signed.
+func unseen(ws []CosignerSeen) []CosignerSeen {
+	out := make([]CosignerSeen, 0, len(ws))
+	for _, w := range ws {
+		out = append(out, CosignerSeen{Name: w.Name, Keys: w.Keys})
+	}
+	return out
+}
+
+// forget drops what the generation before held of an account: the user acknowledged that the new tree differs.
+func (t *TlogState) forget(tag tlog.Hash) {
+	t.Former = slices.DeleteFunc(slices.Clone(t.Former), func(f tlog.TagLog) bool { return f.Tag == tag })
+}
+
+// continuity checks that the new tree holds the entries that the generation before held of the monitored accounts
+// (CL-1), as far as it reaches; waived positions stay waived (TL-7a). Another entry is a split alarm that names the
+// account.
+func (e *Engine) continuity(w *ClientState) error {
+	t := tlogOf(w)
+	var left []tlog.TagLog
+	for _, f := range t.Former {
+		t.View.WaiveRange(f.Tag, f.WaiveFrom, f.WaiveTo)
+		before, _, _ := (&tlog.View{Tags: []tlog.TagLog{f}}).Logged(f.Tag)
+		n, err := t.View.Monitor(f.Tag, 0, before)
+		if err != nil {
+			return e.tagAlarm(w, AlarmSplit, f.Tag, err)
+		}
+		if n < uint64(len(before)) {
+			left = append(left, f)
+		}
+	}
+	t.Former = left
+	return nil
+}
+
 // AcknowledgeSwitch is TL-7a: after the user accepted a fork resolution of the own account log (03 FR-5,
 // AcceptResolution), the tree holds the abandoned and the accepted branch from the fork point on. Unless an alarm is
-// set that the fork does not explain (another kind than conflict or mismatch, or one about another account or the
-// tree), the view is kept and brought up to the server's tree, the own account's conflicts logged so far are
-// acknowledged (its tag's baseline, not the global one) and its positions from the abandoned seq of the newest own
-// switch up to what the tree holds now are not compared any more; positions logged later are, and a later conflict
-// is an alarm. Every other account's conflicts, the handed-over floor and the witnesses' co-signatures are checked as
-// by SyncTransparency. ErrInvalid without a transparency transport or an accepted own switch; ErrTransparency while
-// an alarm the fork does not explain is set (it is left as it is) or when the checks after the scan find one.
+// set that the fork does not explain (one about another account or the tree, or a rollback or unlogged entries), the
+// view is kept and brought up to the server's tree, the own account's conflicts logged so far are acknowledged (its
+// tag's baseline, not the global one) and its positions from the abandoned seq of the newest own switch up to what
+// the tree holds now are not compared any more; positions logged later are, and a later conflict is an alarm. Every
+// other account's conflicts, the handed-over floor and the witnesses' co-signatures are checked as by
+// SyncTransparency. ErrInvalid without a transparency transport or an accepted own switch; ErrTransparency while an
+// alarm the fork does not explain is set (it is left as it is) or when the checks after the scan find one.
 func (e *Engine) AcknowledgeSwitch(ctx context.Context) error {
 	return e.acknowledgeOf(ctx, e.ownAccount(), nil)
 }
@@ -404,7 +552,8 @@ func sameLog(a, b *logs.LogID) bool {
 }
 
 // switchAlarm reports whether an alarm allows acknowledging a fork resolution: none, or one that the fork itself
-// explains (a conflict or a mismatch of the own account).
+// explains (a conflict or a mismatch of the own account, or a split of it: another entry than in the generation before,
+// CL-1).
 func switchAlarm(t *TlogState, own tlog.Hash) bool {
 	if t == nil {
 		return true
@@ -412,7 +561,7 @@ func switchAlarm(t *TlogState, own tlog.Hash) bool {
 	if t.Alarm == nil {
 		return true
 	}
-	if !oneOf(t.Alarm.Kind, AlarmConflict, AlarmMismatch) {
+	if !oneOf(t.Alarm.Kind, AlarmConflict, AlarmMismatch, AlarmSplit) {
 		return false
 	}
 	return t.Alarm.concerns(own)
@@ -429,6 +578,7 @@ func (e *Engine) acknowledgeSwitch(ctx context.Context, w *ClientState, own tlog
 	}
 	t.View.Acknowledge(own)
 	t.View.Waive(own, from)
+	t.forget(own)
 	return nil
 }
 
@@ -437,11 +587,12 @@ func (e *Engine) acknowledgeSwitch(ctx context.Context, w *ClientState, own tlog
 // acknowledged them before.
 func (e *Engine) resetTree(ctx context.Context, w *ClientState) error {
 	t := tlogOf(w)
-	waived := slices.Clone(t.View.Tags) // each tag's waiver (TL-7a: the own account's and moved pins')
-	t.View, t.Alarm, t.Floor, t.Pending = tlog.NewView(), nil, nil, 0
-	for i := range t.Witnesses { // their co-signatures were compared with the dropped view
-		t.Witnesses[i] = WitnessSeen{Kid: t.Witnesses[i].Kid}
+	if a := t.Alarm; a != nil && a.Kind == AlarmSplit && a.Tag != nil {
+		t.forget(*a.Tag) // the user saw that the new generation differs for this account (CL-1)
 	}
+	waived := slices.Clone(t.View.Tags) // each tag's waiver (TL-7a: the own account's and moved pins')
+	t.View, t.Alarm, t.Floor, t.Pending, t.Signed = tlog.NewView(), nil, nil, 0, nil
+	t.Witnesses = unseen(t.Witnesses) // their checkpoints were compared with the dropped view
 	before := e.positions(w)
 	head, err := e.scan(ctx, w)
 	if err != nil {
@@ -489,8 +640,11 @@ func (e *Engine) TransparencyDue() bool {
 
 func due(t *TlogState, now uint64) bool { return elapsed(t.Scanned, ScanInterval, now) }
 
-// checkTree runs the checks of a transparency sync after the scan (TL-4…TL-6a, TL-9).
+// checkTree runs the checks of a transparency sync after the scan (TL-4…TL-6a, TL-9, CL-1).
 func (e *Engine) checkTree(ctx context.Context, w *ClientState, head tlog.Served, before map[ID]uint64) error {
+	if err := e.continuity(w); err != nil {
+		return err
+	}
 	if err := e.cosigned(ctx, w, head); err != nil {
 		return err
 	}
@@ -530,7 +684,14 @@ func count(r LogRef) uint64 {
 // served head for the co-signature check.
 func (e *Engine) scan(ctx context.Context, w *ClientState) (tlog.Served, error) {
 	t := tlogOf(w)
-	head, err := e.cfg.Transparency.GetTreeHead(ctx)
+	origin, err := e.treeOrigin(t)
+	if err != nil {
+		return tlog.Served{}, err
+	}
+	head, err := e.cfg.Transparency.GetTreeHead(ctx, origin)
+	if errors.Is(err, ErrInvalid) { // the origin is all it can refuse
+		return tlog.Served{}, fmt.Errorf("%w (this device: %d)", ErrGeneration, t.Generation)
+	}
 	if err != nil {
 		return tlog.Served{}, err
 	}
@@ -544,9 +705,9 @@ func (e *Engine) scan(ctx context.Context, w *ClientState) (tlog.Served, error) 
 	if err != nil {
 		return tlog.Served{}, err
 	}
-	v, err := t.View.Extend(tlog.NewHead(e.origin(), head.Size, head.Root), leaves)
+	v, err := t.View.Extend(tlog.Checkpoint{Origin: origin, Size: head.Size, Root: head.Root}, leaves)
 	if errors.Is(err, tlog.ErrSplit) {
-		return tlog.Served{}, e.alarm(w, AlarmSplit, head.Size, err)
+		return tlog.Served{}, e.prove(ctx, t, head.Checkpoint, head.LogKey, e.alarm(w, AlarmSplit, head.Size, err))
 	}
 	if err != nil {
 		return tlog.Served{}, err
@@ -619,50 +780,120 @@ func (e *Engine) compareHead(ctx context.Context, w *ClientState, h TreeRef) err
 	return nil
 }
 
-// cosigned checks the co-signatures of the configured witnesses (TL-5): each valid one is compared with the view
-// (an inconsistent one is a split) and kept if it is newer than the witness's last; the witnessed size follows.
-// Co-signatures of other keys, of another origin or that do not verify are ignored, and so are those whose time lies
-// more than tlog.MaxAhead after this holder's clock (TL-15): their head is still compared with the view, since a
-// signed head that does not fit the view is a split whatever its time.
+// cosigned checks the records of the configured co-signers (TL-5, CO-1…CO-4): a checkpoint of this holder's origin that
+// all keys of the co-signer signed is compared with the view (an inconsistent one is a split) and kept if it is newer
+// than the co-signer's last; the witnessed size follows. A record whose time does not count (TL-15, CO-2) is compared
+// all the same: a co-signed checkpoint that does not fit the view is a split whatever its time. Every other record is
+// left out, with its reason in the status.
 func (e *Engine) cosigned(ctx context.Context, w *ClientState, head tlog.Served) error {
 	t := tlogOf(w)
 	now := e.now()
-	for _, sc := range head.Cosigs {
-		c, err := tlog.DecodeCosig(sc.Cosig)
-		if err != nil {
-			continue
-		}
-		kid, err := c.Verify(tlog.NewHead(e.origin(), sc.Size, sc.Root))
-		if err != nil {
-			continue
-		}
-		old, configured := lookup(t.Witnesses, kid[:], witnessKey)
+	e.cosigs = map[string]error{}
+	if n, signed, _ := e.logSigned(t, head.Checkpoint, head.LogKey); signed && (TreeRef{Size: n.Size, Root: n.Root}) == t.ref() {
+		e.keepSigned(t, n)
+	}
+	for _, r := range head.Records {
+		old, configured := lookup(t.Witnesses, []byte(r.Name), cosignerKey)
 		if !configured {
 			continue
 		}
-		if err := e.compareHead(ctx, w, TreeRef{Size: sc.Size, Root: sc.Root}); err != nil {
-			return err
-		}
-		if tlog.Ahead(c.Time, now) {
+		n, signed, err := e.logSigned(t, r.Note, head.LogKey)
+		if err != nil {
+			e.cosigs[r.Name] = err
 			continue
 		}
-		if !newerCosig(sc.Size, c.Time, old) {
+		time, err := n.Cosigned(old.cosigner(), now)
+		e.cosigs[r.Name] = err
+		if errors.Is(err, tlog.ErrSignature) || errors.Is(err, tlog.ErrUncosigned) {
 			continue
 		}
-		t.Witnesses = upsert(t.Witnesses, WitnessSeen{Kid: kid, Size: sc.Size, Root: sc.Root, Time: c.Time,
-			Seen: now}, witnessKey)
+		if split := e.compareHead(ctx, w, TreeRef{Size: n.Size, Root: n.Root}); split != nil {
+			return e.prove(ctx, t, r.Note, head.LogKey, split)
+		}
+		if signed {
+			e.keepSigned(t, n)
+		}
+		if err != nil || !newerCosig(n.Size, time, old) {
+			continue
+		}
+		t.Witnesses = upsert(t.Witnesses, CosignerSeen{Name: old.Name, Keys: old.Keys, Size: n.Size, Root: n.Root, Time: time,
+			Seen: now}, cosignerKey)
 	}
 	t.Witnessed = witnessed(t)
 	return nil
 }
 
-// newerCosig reports whether a co-signature of size and time is newer than a witness's last: a larger size, or the
-// same size and a later time or a last one whose time lay too far ahead (TL-15, ahead).
-func newerCosig(size, time uint64, old WitnessSeen) bool {
+// newerCosig reports whether a co-signed checkpoint of size and time is newer than a co-signer's last: a larger size, or
+// the same size and a later time.
+func newerCosig(size, time uint64, old CosignerSeen) bool {
 	if size != old.Size {
 		return size > old.Size
 	}
-	return time > old.Time || ahead(old)
+	return time > old.Time
+}
+
+// logSigned parses a note of this holder's origin (CP-3) and reports whether it has a valid line of the log key that the
+// server names (LK-4; false without a key). An invalid line of that key is ErrMalformed (CO-4).
+func (e *Engine) logSigned(t *TlogState, note []byte, logKey string) (tlog.Note, bool, error) {
+	n, err := tlog.ParseNote(note, must(e.treeOrigin(t))) // the scan before used it
+	if err != nil {
+		return tlog.Note{}, false, err
+	}
+	key, err := tlog.ParseVerifierKey(logKey)
+	if err != nil {
+		return n, false, nil
+	}
+	signed, err := n.CheckLog(key)
+	return n, signed, err
+}
+
+// logLine returns the note with the lines of the log key alone.
+func logLine(n tlog.Note) []byte {
+	n.Lines = slices.DeleteFunc(slices.Clone(n.Lines), func(l tlog.Line) bool { return l.Name != n.Origin })
+	return n.Encode()
+}
+
+// keepSigned keeps a log-signed checkpoint that fits the view for the evidence of CL-5 if it is larger than the last.
+func (e *Engine) keepSigned(t *TlogState, n tlog.Note) {
+	if old, _, _ := e.logSigned(t, t.Signed, ""); n.Size > old.Size {
+		t.Signed = logLine(n)
+	}
+}
+
+// prove returns the alarm about a head that does not fit the view, with the evidence of CL-5 if the log key signed both
+// that head (the note other) and an own checkpoint, and the server serves what joins the leaves of the smaller tree to
+// the larger one.
+func (e *Engine) prove(ctx context.Context, t *TlogState, other []byte, logKey string, found error) error {
+	var a *alarmError
+	if !errors.As(found, &a) {
+		return found
+	}
+	small, own, _ := e.logSigned(t, t.Signed, logKey)
+	large, signed, _ := e.logSigned(t, other, logKey)
+	if !own || !signed {
+		return found
+	}
+	if small.Size >= large.Size { // of one size, the server serves the own tree
+		small, large = large, small
+	}
+	root, proof, err := e.prefix(ctx, small.Size, large.Checkpoint)
+	if err == nil && root != small.Root {
+		a.alarm.Evidence = &Evidence{LogKey: logKey, Small: logLine(small), Large: logLine(large), Root: root, Proof: proof}
+	}
+	return found
+}
+
+// prefix returns the root of the first size leaves of the tree of c and the consistency proof from there, as the server
+// serves them. The proof decides: an answer that is missing or malformed gives a root that it does not join to c.
+func (e *Engine) prefix(ctx context.Context, size uint64, c tlog.Checkpoint) (tlog.Hash, []tlog.Hash, error) {
+	leaves, _ := e.leaves(ctx, 0, size)
+	var f tlog.Frontier
+	for _, b := range leaves {
+		l, _ := tlog.DecodeLeaf(b)
+		f.Append(l.Hash())
+	}
+	proof, _ := e.cfg.Transparency.GetConsistencyProof(ctx, size, c.Size)
+	return f.Root(), proof, tlog.VerifyConsistency(size, c.Size, f.Root(), c.Root, proof)
 }
 
 // reachFloor compares a handed-over head with the view once the view reached it (TL-6a).
@@ -687,12 +918,9 @@ func hashes(entries []*logs.Entry) []tlog.Hash {
 	return out
 }
 
-// origin returns the server origin of tree heads (Config.Origin, else Config.Server).
-func (e *Engine) origin() string {
-	if e.cfg.Origin != "" {
-		return e.cfg.Origin
-	}
-	return e.cfg.Server
+// treeOrigin computes the origin of this holder's generation of the tree from the server URL (CP-1, CL-1).
+func (e *Engine) treeOrigin(t *TlogState) (string, error) {
+	return tlog.Origin(e.cfg.Server, t.Generation)
 }
 
 // tagOf returns the transparency tag of an account (TL-1a).
@@ -888,7 +1116,8 @@ func (e *Engine) persistAlarm(err error) {
 // CheckOwn is the transparency verdict for a device that confirms itself by history (TL-10, 05 CF-7): no alarm, the
 // own acknowledged log exactly logged, and with witnesses required the own newest leaf below the size covered by
 // fresh co-signatures (verified by this holder within StaleAfter of its own clock and made by the witness within
-// StaleAfter of it). Call it after SyncTransparency. ErrInvalid without a transparency transport or before a sync.
+// StaleAfter of it; CL-2: as many post-quantum capable ones as required). Call it after SyncTransparency. ErrInvalid
+// without a transparency transport or before a sync.
 func (e *Engine) CheckOwn() error {
 	if e.cfg.Transparency == nil {
 		return ErrInvalid
@@ -910,30 +1139,34 @@ func (e *Engine) CheckOwn() error {
 	return fresh.View.Covers(tagOf(e.ownAccount()), e.ownHashes(), witnessed(fresh), fresh.Threshold)
 }
 
-// recent reports whether a co-signature was made and verified within StaleAfter of now, its time not too far ahead
-// of its verification (TL-15).
-func recent(w WitnessSeen, now uint64) bool {
+// recent reports whether a co-signature was made and verified within StaleAfter of now.
+func recent(w CosignerSeen, now uint64) bool {
 	if stale(w.Seen, now) {
-		return false
-	}
-	if ahead(w) {
 		return false
 	}
 	return w.Time+StaleAfter > now
 }
 
+// GossipTree is the head of a view in the own devices' gossip with the tree's generation (TL-6, CL-4).
+type GossipTree struct {
+	N uint64 `cbor:"n,omitempty"` // 0 only in a record of a device from before the checkpoints
+	TreeRef
+}
+
 // viewRef returns the view's head for the own devices' gossip (TL-6), nil without a transparency state.
-func viewRef(w *ClientState) *TreeRef {
+func viewRef(w *ClientState) *GossipTree {
 	if w.Tlog == nil {
 		return nil
 	}
-	return &TreeRef{Size: w.Tlog.View.Size, Root: w.Tlog.View.Root} // an empty view is not compared (compareHead)
+	return &GossipTree{N: w.Tlog.Generation, TreeRef: w.Tlog.ref()} // an empty view is not compared (compareHead)
 }
+
+func (t *TlogState) ref() TreeRef { return TreeRef{Size: t.View.Size, Root: t.View.Root} }
 
 // compareGossipTree compares another own device's view head with this holder's view (TL-6, TL-5a). A head larger than
 // the view first brings the view up to the server's current tree (the other device may have scanned later). Without a
-// transparency transport, a view or a reported head nothing is compared.
-func (e *Engine) compareGossipTree(ctx context.Context, w *ClientState, h *TreeRef) error {
+// transparency transport, a view or a reported head nothing is compared, nor is a head of another generation (CL-4).
+func (e *Engine) compareGossipTree(ctx context.Context, w *ClientState, h *GossipTree) error {
 	if h == nil {
 		return nil
 	}
@@ -941,6 +1174,9 @@ func (e *Engine) compareGossipTree(ctx context.Context, w *ClientState, h *TreeR
 		return nil
 	}
 	if w.Tlog == nil {
+		return nil
+	}
+	if h.N != w.Tlog.Generation {
 		return nil
 	}
 	if h.Size > w.Tlog.View.Size {
@@ -952,56 +1188,73 @@ func (e *Engine) compareGossipTree(ctx context.Context, w *ClientState, h *TreeR
 			return err
 		}
 	}
-	return e.compareHead(ctx, w, *h)
+	return e.compareHead(ctx, w, h.TreeRef)
 }
 
-// HandoverTlog is the transparency part of a handover (07 §5, TL-6a): the giving device's view head, its witnesses
-// and threshold.
+// HandoverTlog is the transparency part of a handover (07 §5, TL-6a, CL-4): the giving device's generation, view head,
+// witnesses, threshold and, if its user set it, pq_min.
 type HandoverTlog struct {
-	Head      TreeRef      `cbor:"head"`
-	Witnesses []crypto.Kid `cbor:"witnesses"`
-	Threshold uint64       `cbor:"threshold"`
+	Generation uint64             `cbor:"generation"`
+	Head       TreeRef            `cbor:"head"`
+	Witnesses  []HandoverCosigner `cbor:"witnesses"`
+	Threshold  uint64             `cbor:"threshold"`
+	PQMin      *uint64            `cbor:"pq_min,omitempty"`
+}
+
+// HandoverCosigner is a configured co-signer in a handover.
+type HandoverCosigner struct {
+	Name string   `cbor:"name"`
+	Keys []string `cbor:"keys"`
 }
 
 // handoverTlog returns the transparency part of this holder's handover (nil without a view).
 func handoverTlog(s *ClientState) *HandoverTlog {
-	if s.Tlog == nil {
+	t := s.Tlog
+	if t == nil {
 		return nil
 	}
-	h := &HandoverTlog{Head: TreeRef{Size: s.Tlog.View.Size, Root: s.Tlog.View.Root}, Witnesses: []crypto.Kid{},
-		Threshold: s.Tlog.Threshold}
-	for _, w := range s.Tlog.Witnesses {
-		h.Witnesses = append(h.Witnesses, w.Kid)
+	h := &HandoverTlog{Generation: t.Generation, Head: t.ref(), Witnesses: []HandoverCosigner{}, Threshold: t.Threshold,
+		PQMin: t.PQMin}
+	for _, w := range t.Witnesses {
+		h.Witnesses = append(h.Witnesses, HandoverCosigner{Name: w.Name, Keys: w.Keys})
 	}
 	return h
 }
 
-// check validates a received transparency part (ErrMalformed).
-func (h *HandoverTlog) check() error {
-	if len(h.Witnesses) > tlog.MaxWitnesses {
-		return ErrMalformed
+// cosigners returns the handed-over co-signers as a state keeps them.
+func (h *HandoverTlog) cosigners() []CosignerSeen {
+	out := make([]CosignerSeen, 0, len(h.Witnesses))
+	for _, w := range h.Witnesses {
+		out = append(out, CosignerSeen{Name: w.Name, Keys: w.Keys})
 	}
-	if !ascending(h.Witnesses, func(k crypto.Kid) []byte { return k[:] }) {
-		return ErrMalformed
-	}
-	if h.Threshold > uint64(len(h.Witnesses)) {
-		return ErrMalformed
-	}
-	return nil
+	return out
 }
 
-// mergeTlog merges a handed-over transparency part (TL-6a): the witnesses and threshold if this holder has none
-// configured, and the head as a floor (the larger of an existing floor and the head).
-func mergeTlog(w *ClientState, h *HandoverTlog) {
+// check validates a received transparency part (ErrMalformed).
+func (h *HandoverTlog) check() error {
+	if h.Generation == 0 {
+		return ErrMalformed
+	}
+	return checkCosigners(h.cosigners(), h.Threshold, h.PQMin)
+}
+
+// mergeTlog merges a handed-over transparency part (TL-6a, CL-4): a higher generation, which the giver's user confirmed;
+// the witnesses with what is required of them if this holder has none configured; and the head as a floor (the larger of
+// an existing floor and the head) unless it is of an older generation.
+func (e *Engine) mergeTlog(w *ClientState, h *HandoverTlog) {
 	if h == nil {
 		return
 	}
 	t := tlogOf(w)
 	if len(t.Witnesses) == 0 {
-		for _, k := range h.Witnesses {
-			t.Witnesses = append(t.Witnesses, WitnessSeen{Kid: k})
-		}
-		t.Threshold = h.Threshold
+		t.Witnesses, t.Threshold, t.PQMin = h.cosigners(), h.Threshold, h.PQMin
+	}
+	if h.Generation < t.Generation {
+		return
+	}
+	if h.Generation > t.Generation {
+		e.enter(w, h.Generation)
+		t = w.Tlog
 	}
 	if t.Floor != nil {
 		if t.Floor.Size >= h.Head.Size {

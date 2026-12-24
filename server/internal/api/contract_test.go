@@ -48,9 +48,9 @@ var publicAllowlist = map[protoreflect.FullName]string{
 	"symbolon.v1.RequestLinkService.SubmitRequestLink":    "as OpenRequestLink; at most max_submissions (≤ 10) per request, the last one ends it (RL-12)",
 	"symbolon.v1.ShareLinkService.SendShareLinkCode":      "anyone with the link (and password) of a share with email: queues one code for the address the sender sealed, never another (spec/18 MC-5); one per 60 s and 10 per link, 20 per owner and day, 200 queued (MC-8, MC-12); the mailer limits per address (MC-13); only with SYMBOLON_MAIL_CONFIRM=on",
 	"symbolon.v1.RequestLinkService.SendRequestLinkCode":  "as SendShareLinkCode for a request with email",
-	"symbolon.v1.TransparencyService.GetTreeHead":         "witnesses have no account (spec/20 TL-12): size, root and co-signatures, no leaf; reveals the number of account-log entries of the instance",
+	"symbolon.v1.TransparencyService.GetTreeHead":         "witnesses have no account (spec/20 TL-12): size, root, signed checkpoint and records, no leaf; reveals the number of account-log entries of the instance",
 	"symbolon.v1.TransparencyService.GetConsistencyProof": "as GetTreeHead: inner node hashes only, no leaf (TP4)",
-	"symbolon.v1.TransparencyService.AddCosignature":      "a witness uploads its co-signature (TL-14, TL-15): only allowed kids, verified signature over this origin and the tree's root at that size, a time at most 600 s ahead, the newest per witness",
+	"symbolon.v1.TransparencyService.AddCosignature":      "a witness uploads its record (TL-14, TL-15): only listed co-signers, verified lines of the log key and of every key of the co-signer over a prefix of the tree, a time at most 600 s ahead, the newest per co-signer",
 }
 
 // Responses with a repeated field that is bounded without page_size, with the reason.
@@ -69,7 +69,7 @@ var boundedLists = map[protoreflect.FullName]string{
 	"symbolon.v1.AccessService.ListOwnAccessRequests":     "at most 8 live requests per requester",
 	"symbolon.v1.AgentService.ListAgentRequests":          "at most 32 open requests per account (limit in the query)",
 	"symbolon.v1.RequestLinkService.GetRequestInbox":      "at most 10 submissions per request (max_submissions)",
-	"symbolon.v1.TransparencyService.GetTreeHead":         "at most 8 co-signatures: one per allowed witness",
+	"symbolon.v1.TransparencyService.GetTreeHead":         "at most 8 records: one per listed co-signer",
 	"symbolon.v1.TransparencyService.GetConsistencyProof": "at most 64 hashes (the tree height)",
 	"symbolon.v1.TransparencyService.GetTreeLeaves":       "at most 1024 leaves per request (end - start)",
 	"symbolon.v1.IdPService.GetOrgIdP":                    "one entry per linked vault of the caller and per member of one org",
@@ -209,7 +209,7 @@ func TestListsAreBounded(t *testing.T) {
 // validation runs after authorization, so the rules are not visible to callers who may not call the method.
 // Public methods validate.
 func TestValidationAfterAuthorization(t *testing.T) {
-	srv := httptest.NewServer(api.NewHandler(api.Config{ShareLinks: true, RequestLinks: true}))
+	srv := httptest.NewServer(api.NewHandler(api.Config{Log: testLog(nil, nil), ShareLinks: true, RequestLinks: true}))
 	t.Cleanup(srv.Close)
 	for _, md := range appMethods(t) {
 		path := fmt.Sprintf("/%s/%s", md.Parent().FullName(), md.Name())

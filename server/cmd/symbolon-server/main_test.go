@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/version"
 	"github.com/WayneNani/symbolon/server/internal/store"
 	"github.com/WayneNani/symbolon/server/internal/testdb"
@@ -77,34 +80,52 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-// TestWitnesses: SYMBOLON_WITNESSES takes up to 8 distinct kids of 64 hex digits (spec/20 TL-14).
-func TestWitnesses(t *testing.T) {
-	kid := func(b byte) string { return strings.Repeat(fmt.Sprintf("%02x", b), 32) }
-	many := make([]string, 9)
-	for i := range many {
-		many[i] = kid(byte(i + 1))
+// TestTransparencyConfig (spec/20 LK-1, LK-3, WP-1): the server signs only with a seed and a lock directory, witnesses
+// need both, and the origin counts the generation.
+func TestTransparencyConfig(t *testing.T) {
+	dir := t.TempDir()
+	seed, short := filepath.Join(dir, "seed"), filepath.Join(dir, "short")
+	for path, n := range map[string]int{seed: 32, short: 31} {
+		if err := os.WriteFile(path, make([]byte, n), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
+	const file, lock, gen, every, list = "SYMBOLON_TLOG_SEED_FILE", "SYMBOLON_TLOG_LOCK_DIR", "SYMBOLON_TLOG_GENERATION",
+		"SYMBOLON_TLOG_PUSH_INTERVAL", "SYMBOLON_WITNESSES"
+	k, err := crypto.NewNoteSigner("w.example/a", crypto.NoteCosignEd25519, make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	witness := tlog.NewVerifierKey(k.Key()).String()
 	for _, tc := range []struct {
 		name string
-		v    string
-		n    int
-		ok   bool
+		env  map[string]string
+		want string // origin, signing, push interval, witnesses; empty: refused
 	}{
-		{"unset", "", 0, true},
-		{"two", kid(1) + ", " + kid(2), 2, true},
-		{"eight", strings.Join(many[:8], ","), 8, true},
-		{"nine", strings.Join(many, ","), 0, false},
-		{"not hex", strings.Repeat("zz", 32), 0, false},
-		{"short", kid(1)[:62], 0, false},
-		{"twice", kid(1) + "," + kid(1), 0, false},
+		{"nothing", nil, "vault.example.org/symbolon-tlog/1 false 15m0s 0"},
+		{"all", map[string]string{file: seed, lock: dir, gen: "2", every: "20m", list: witness},
+			"vault.example.org/symbolon-tlog/2 true 20m0s 1"},
+		{"the least interval", map[string]string{every: "15m"}, "vault.example.org/symbolon-tlog/1 false 15m0s 0"},
+		{"no lock directory", map[string]string{file: seed}, ""},
+		{"no seed file", map[string]string{file: filepath.Join(dir, "none"), lock: dir}, ""},
+		{"short seed", map[string]string{file: short, lock: dir}, ""},
+		{"witness without a seed", map[string]string{list: witness}, ""},
+		{"no witness", map[string]string{file: seed, lock: dir, list: "x"}, ""},
+		{"generation 0", map[string]string{gen: "0"}, ""},
+		{"generation x", map[string]string{gen: "x"}, ""},
+		{"interval below 15 minutes", map[string]string{every: "14m59s"}, ""},
+		{"interval x", map[string]string{every: "x"}, ""},
+		{"a host that no origin can name", map[string]string{"SYMBOLON_ORIGIN": "https://vault_1.example.org"}, ""},
 	} {
-		c, err := loadConfig(env(map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org",
-			"SYMBOLON_WITNESSES": tc.v}))
-		if (err == nil) != tc.ok {
-			t.Errorf("%s: %v", tc.name, err)
+		e := map[string]string{"SYMBOLON_DATABASE_URL": "x", "SYMBOLON_ORIGIN": "https://vault.example.org"}
+		maps.Copy(e, tc.env)
+		c, err := loadConfig(env(e))
+		got := fmt.Sprint(c.tlog.origin, " ", c.tlog.key != nil, " ", c.tlog.interval, " ", len(c.tlog.witnesses))
+		if err != nil {
+			got = ""
 		}
-		if tc.ok && len(c.witnesses) != tc.n {
-			t.Errorf("%s: %d witnesses", tc.name, len(c.witnesses))
+		if got != tc.want {
+			t.Errorf("%s: %q, %v", tc.name, got, err)
 		}
 	}
 }
@@ -239,13 +260,19 @@ func TestHealthzWithoutDatabase(t *testing.T) {
 
 func TestRunServes(t *testing.T) {
 	db := testdb.New(t)
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	seed := filepath.Join(t.TempDir(), "seed")
+	if err := os.WriteFile(seed, make([]byte, 32), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer // read after the server stopped
+	log := slog.New(slog.NewTextHandler(&logs, nil))
 	ctx, cancel := context.WithCancel(context.Background())
 	addr := make(chan string, 1)
 	done := make(chan error, 1)
 	go func() {
 		done <- run(ctx, env(map[string]string{"SYMBOLON_DATABASE_URL": db.AppURL, "SYMBOLON_ORIGIN": "https://vault.example.org",
-			"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:0", "SYMBOLON_TRUSTED_PROXIES": "127.0.0.1"}),
+			"SYMBOLON_INSECURE_DB": "true", "SYMBOLON_LISTEN_ADDR": "127.0.0.1:0", "SYMBOLON_TRUSTED_PROXIES": "127.0.0.1",
+			"SYMBOLON_TLOG_SEED_FILE": seed, "SYMBOLON_TLOG_LOCK_DIR": filepath.Dir(seed)}),
 			log, func(a string) { addr <- a })
 	}()
 	var base string
@@ -306,6 +333,9 @@ func TestRunServes(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("server did not stop")
+	}
+	if !strings.Contains(logs.String(), "log_key=vault.example.org/symbolon-tlog/1+") {
+		t.Error("the verifier key of the log is not logged")
 	}
 }
 

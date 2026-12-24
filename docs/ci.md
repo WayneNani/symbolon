@@ -156,7 +156,7 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
   von Angriffen und JWK-Set-Varianten, die bewussten Abweichungen. Er schlägt fehl, wenn Symbolon ein Token annimmt,
   das die Bibliotheken ablehnen, oder beide es verschieden lesen; strenger als die Bibliotheken darf Symbolon sein.
 - **notediff:** der Differenztest der C2SP-Checkpoints des Transparenz-Logs (`core/tlog`, `core/crypto` note.go,
-  spec/20 §9) gegen `golang.org/x/mod/sumdb/note` und `github.com/transparency-dev/formats` im eigenen Modul
+  spec/20 §2) gegen `golang.org/x/mod/sumdb/note` und `github.com/transparency-dev/formats` im eigenen Modul
   `tools/notediff` (`make notediff`, nachts mit 5 min Fuzzing je Target): Parser, Prüfschlüssel und Signaturen in beide
   Richtungen. Er schlägt bei jeder Abweichung fehl, die keine der im Test genannten strengeren Regeln (CP-3) erklärt.
 - **combinations:** alle Kombinationen aus Rolle, Tresorart, Gerätezustand, Verbindung, angenommenem Besitzer,

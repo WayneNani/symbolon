@@ -13,12 +13,16 @@ type state struct {
 	// refused: the current clients do not read this state's data (spec/28 CM-5: before 1.0 a format may change in
 	// place). They have to say so and to leave it alone. Its frozen world is small.
 	refused bool
+	// apart: its data is read, but its clients and servers cannot share the transparency log with those of this tree (the
+	// C2SP switch, spec/20), and its clients do not read a directory that a current one wrote. Server and devices are
+	// updated together.
+	apart bool
 }
 
 var states = []state{
 	// v0.1.0 has the same programs (the tags differ in release.yml and the Makefile only).
 	{name: "v0.1.1", refused: true}, // before the generation byte of every ciphertext and key (spec/01 §1.1)
-	{name: "37ec747"},
+	{name: "37ec747", apart: true},
 }
 
 func (s state) frozen() string { return filepath.Join("testdata", s.name) }

@@ -36,7 +36,7 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Schreiben | `generatePassword()`, `ItemDraft` (`addURL`, `addTag`, `addField` mit Wert, `keepField(id, …)` für einen unveränderten verdeckten Wert, `setTotpSecret`), `createItem(vaultId, draft)`, `updateItem(itemId, draft)`, `saveToPersonal(itemId, draft)` nach `write-lost`; nach `saved-unread` ist die Änderung gespeichert, der Editor schließt |
 | Papierkorb, Verlauf | `moveToTrash`, `restoreItem`, `purgeItem`, `listTrash()`, `history(itemId)`, `diff(itemId, from, to)` (ohne geheime Werte), `revealDiffValue(itemId, from, to, entryId, newer)` (**ein** Wert je Aufruf), `restoreVersion(itemId, rev)` |
 | Einstellungen, Bericht | `settings()`, `setSettings(idleMinutes, clipboardSeconds)`, `securityReport()` (Zahlen, Befunde, Geräte, Recovery-Codes; ohne Leak-Prüfung) |
-| Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(kids, threshold)`, `overview().alerts`/`alarm` |
+| Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(keys, threshold)`, `confirmGeneration(n)`, `overview().alerts`/`alarm` |
 | Beschädigter Tresor (spec/04 HD-12) | `setQuestionListener(l)` → `questionChanged(open)`, `brokenChain()` → die offene Frage oder `null` (wartet nicht auf den Vorgang, der fragt), `answerBrokenChain(id, confirmed)`; Sperren schließt die Frage mit Nein |
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: keine Nachricht erreicht Go; der normale Sync, zählt nicht als Aktivität für die Sperre) |
@@ -318,8 +318,8 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   ViewModel prüft beides noch einmal. Findet die neue Prüfung wieder einen Widerspruch (`integrity`), bleibt der
   Alarm, die Ansicht sagt es und das Häkchen ist wieder leer.
 - **Transparenzprotokoll**: Baumgröße, bezeugte Größe, Zeugen mit letzter Gegenzeichnung, Alarm, Konflikte, Urteil,
-  letzter Fehler; „Zeugen festlegen“ (Schlüssel-IDs, eine pro Zeile, und die Zahl nötiger Gegenzeichnungen; leer und
-  0 schaltet ab). Mit der lokalen Kopie zeigt es die gespeicherte Sicht und lässt nichts ändern.
+  letzter Fehler; „Zeugen festlegen“ (Prüfschlüssel, einer pro Zeile, und die Zahl nötiger Gegenzeichnungen; leer und
+  0 schaltet ab); eine andere Generation des Baums bestätigen (spec/20 CL-1). Mit der lokalen Kopie zeigt es die gespeicherte Sicht und lässt nichts ändern.
 
 - **Anhänge** (OI-89): Der Eintrag listet seine Anhänge mit Name, Typ und Größe. „Speichern“ öffnet den „Speichern
   unter“-Dialog des Systems; Go lädt und prüft alle Chunks erst in eine temporäre Datei im Datenverzeichnis der App

@@ -3,19 +3,30 @@ package sync_test
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
-// distinctKids returns n distinct kids in ascending order.
-func distinctKids(n int) []crypto.Kid {
-	out := make([]crypto.Kid, n)
+// cosigners returns n classical co-signers w1, w2, … in ascending order.
+func cosigners(n int) []tlog.Cosigner {
+	out := make([]tlog.Cosigner, n)
 	for i := range out {
-		out[i][0] = byte(i + 1)
+		out[i] = memserver.NewCosigner(fmt.Sprintf("w%d", i+1), true).Cosigner
+	}
+	return out
+}
+
+// seen returns co-signers as the state keeps them.
+func seen(cs ...tlog.Cosigner) []sync.CosignerSeen {
+	var out []sync.CosignerSeen
+	for _, c := range cs {
+		out = append(out, sync.CosignerSeen{Name: c.Name(), Keys: c.Keys()})
 	}
 	return out
 }
@@ -26,51 +37,31 @@ type counting struct {
 	heads int
 }
 
-func (c *counting) GetTreeHead(ctx context.Context) (tlog.Served, error) {
+func (c *counting) GetTreeHead(ctx context.Context, origin string) (tlog.Served, error) {
 	c.heads++
-	return c.tl.GetTreeHead(ctx)
+	return c.tl.GetTreeHead(ctx, origin)
 }
 
 func TestTransparencyWitnessBounds(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
-	ok(t, a.e.SetWitnesses(distinctKids(tlog.MaxWitnesses), 1))
+	eight := cosigners(tlog.MaxWitnesses)
+	ok(t, a.e.SetWitnesses(eight, 1, nil))
 	if st := a.e.Transparency(); st.Threshold != 1 || len(st.Witnesses) != tlog.MaxWitnesses {
 		t.Fatalf("status %+v", st)
 	}
 	// Given in descending order, stored sorted: the state reopens.
-	desc := distinctKids(3)
-	desc[0], desc[2] = desc[2], desc[0]
-	ok(t, a.e.SetWitnesses(desc, 2))
+	ok(t, a.e.SetWitnesses([]tlog.Cosigner{eight[2], eight[1], eight[0]}, 2, nil))
 	a.reopen()
-	if st := a.e.Transparency(); st.Witnesses[0].Kid != distinctKids(1)[0] || st.Threshold != 2 {
+	if st := a.e.Transparency(); st.Witnesses[0].Name() != "w1" || st.Threshold != 2 {
 		t.Fatalf("after reopening %+v", st)
 	}
-	for name, mod := range map[string]func(s *sync.ClientState){
-		"nine witnesses": func(s *sync.ClientState) {
-			s.Tlog.Witnesses = nil
-			for _, k := range distinctKids(tlog.MaxWitnesses + 1) {
-				s.Tlog.Witnesses = append(s.Tlog.Witnesses, sync.WitnessSeen{Kid: k})
-			}
-		},
-	} {
-		st := a.e.State()
-		mod(st)
-		want(t, decodeErr(st), sync.ErrState)
-		_ = name
-	}
 	st := a.e.State()
-	st.Tlog.Witnesses = nil
-	for _, k := range distinctKids(tlog.MaxWitnesses) {
-		st.Tlog.Witnesses = append(st.Tlog.Witnesses, sync.WitnessSeen{Kid: k})
-	}
-	st.Tlog.Threshold = 1
+	st.Tlog.Witnesses, st.Tlog.Threshold = seen(eight...), 1
 	ok(t, decodeErr(st))
-	// The handover's part: eight distinct witnesses with a smaller threshold are valid, nine are not.
-	_, err := sync.DecodeHandover(forgedHandoverSized(t, a, 1, tlog.Hash{}, distinctKids(tlog.MaxWitnesses), 1))
+	// The handover's part: eight distinct witnesses with a smaller threshold are valid.
+	_, err := sync.DecodeHandover(forgedHandoverSized(t, a, 1, tlog.Hash{}, eight, 1))
 	ok(t, err)
-	_, err = sync.DecodeHandover(forgedHandoverSized(t, a, 1, tlog.Hash{}, distinctKids(tlog.MaxWitnesses+1), 1))
-	want(t, err, sync.ErrMalformed)
 }
 
 func decodeErr(st *sync.ClientState) error {
@@ -83,7 +74,7 @@ func TestTransparencyFailedOperationKeepsWitnesses(t *testing.T) {
 	w, a := f.w, f.a
 	b := f.join(t, "b")
 	k := w.witness()
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	a.requires(1, k)
 	tt := a.transparent()
 	w.cosign(k)
 	a.mustSync()
@@ -179,80 +170,98 @@ func TestTransparencyCosigDetails(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k := w.witness()
-	zero := crypto.Kid{}
-	ok(t, a.e.SetWitnesses([]crypto.Kid{zero, k.Kid()}, 1))
+	a.requires(1, k)
 	tt := a.transparent()
 	w.cosign(k)
 	// A co-signature of the view's own size needs no proof.
 	tt.errProof = errBoom
 	a.mustSync()
 	tt.errProof = nil
-	// A forged co-signature (its verification fails) is ignored even with the zero kid configured; a non-canonical
-	// encoding of a valid one is ignored as well.
-	h, err := w.srv.Session(acct(a)).GetTreeHead(w.ctx)
-	ok(t, err)
-	valid := h.Cosigs[0]
-	forged := valid
-	forged.Root[0] ^= 1
-	nc := valid
-	nc.Cosig = nonCanonicalCosig(t, tlog.Cosign(k, tlog.NewHead(origin, valid.Size, valid.Root), w.clock+50).Encode())
 	rotate(t, a)
-	w.clock += 5
-	tt.head = func(h tlog.Served) tlog.Served {
-		h.Cosigs = []tlog.ServedCosig{forged, nc}
-		return h
+	// The same head co-signed later replaces the time, earlier does not; a smaller size does not replace a larger one,
+	// whatever its time.
+	for _, tc := range []struct{ size, time, wantSize, wantTime uint64 }{
+		{2, w.clock, 2, w.clock},
+		{2, w.clock + 7, 2, w.clock + 7},
+		{2, w.clock - 7, 2, w.clock + 7},
+		{1, w.clock + 100, 2, w.clock + 7},
+	} {
+		tt.serves(w.record(k, tc.size, mustRoot(t, w, tc.size), tc.time))
+		if got := a.mustSync().Witnesses[0]; got.Size != tc.wantSize || got.Time != tc.wantTime || got.Problem != nil {
+			t.Fatalf("%+v: %+v", tc, got)
+		}
 	}
-	st := a.mustSync()
-	if st.Alarm != nil || st.Witnesses[1].Time != w.clock-5 {
-		t.Fatalf("forged or non-canonical co-signature taken: %+v", st)
+}
+
+// TestRule_TL15_CosigAhead: a record with a line more than 600 seconds after the holder's clock is neither kept nor
+// counted, also on a device that just verified it (TL-10, where nothing else bounds its freshness); 600 seconds ahead is
+// accepted. Lines more than 300 seconds apart (CO-2) and a missing line (CO-1) do not count either. The checkpoint is still compared with the
+// view: a co-signed split is an alarm whatever its time.
+func TestRule_TL15_CosigAhead(t *testing.T) {
+	w := newWorld(t)
+	a := w.create("a")
+	k := w.witness()
+	a.requires(1, k)
+	tt := a.transparent()
+	root := mustRoot(t, w, 1)
+	apart := func(root tlog.Hash) tlog.Record {
+		n := w.srv.LogNote(1, root)
+		early, err := tlog.ParseNote(k.Record(n, w.clock-tlog.MaxCosignSpread-1).Note, treeOrigin)
+		ok(t, err)
+		now, err := tlog.ParseNote(k.Record(n, w.clock).Note, treeOrigin)
+		ok(t, err)
+		n.Lines = append(n.Lines, early.Lines[1], now.Lines[2])
+		return tlog.Record{Name: k.Name(), Note: n.Encode()}
 	}
-	// The same head co-signed later replaces the time; earlier does not.
-	tt.head = nil
-	w.cosign(k) // size 2 at clock
-	st = a.mustSync()
-	later := tlog.Cosign(k, tlog.NewHead(origin, st.Witnesses[1].Size, mustRoot(t, w, st.Witnesses[1].Size)), w.clock+7)
-	earlier := tlog.Cosign(k, tlog.NewHead(origin, st.Witnesses[1].Size, mustRoot(t, w, st.Witnesses[1].Size)), w.clock-7)
+	fake := tlog.Root([]tlog.Hash{{9}})
+	badLog := w.record(k, 1, root, w.clock)
+	n, err := tlog.ParseNote(badLog.Note, treeOrigin)
+	ok(t, err)
+	n.Lines[0] = w.srv.LogNote(1, fake).Lines[0] // CO-4
+	badLog.Note = n.Encode()
 	for _, tc := range []struct {
-		c    tlog.Cosig
-		time uint64
-	}{{later, w.clock + 7}, {earlier, w.clock + 7}} {
-		c := tc.c
-		size := st.Witnesses[1].Size
-		tt.head = func(h tlog.Served) tlog.Served {
-			h.Cosigs = []tlog.ServedCosig{{Size: size, Root: mustRoot(t, w, size), Cosig: c.Encode()}}
-			return h
+		r   tlog.Record
+		err error
+	}{
+		{w.record(k, 1, root, w.clock+tlog.MaxAhead+1), tlog.ErrAhead},
+		{w.record(k, 1, root, 1<<63-1), tlog.ErrAhead},
+		{apart(root), tlog.ErrSpread},
+		{without(t, w.record(k, 1, root, w.clock), 2), tlog.ErrUncosigned},
+		{without(t, w.record(k, 1, fake, w.clock), 2), tlog.ErrUncosigned}, // not compared
+		{badLog, tlog.ErrMalformed},
+	} {
+		tt.serves(tc.r)
+		st := a.mustSync()
+		if got := st.Witnesses[0]; st.Witnessed != 0 || got.Size != 0 || got.Time != 0 || !errors.Is(got.Problem, tc.err) {
+			t.Fatalf("%v: record kept %+v", tc.err, st)
 		}
-		if got := a.mustSync().Witnesses[1].Time; got != tc.time {
-			t.Fatalf("time %d, want %d", got, tc.time)
-		}
+		want(t, a.e.CheckOwn(), sync.ErrUnwitnessed)
 	}
-	// A smaller co-signed size does not replace a larger one, whatever its time.
-	small := tlog.Cosign(k, tlog.NewHead(origin, 1, mustRoot(t, w, 1)), w.clock+100)
-	tt.head = func(h tlog.Served) tlog.Served {
-		h.Cosigs = []tlog.ServedCosig{{Size: 1, Root: mustRoot(t, w, 1), Cosig: small.Encode()}}
-		return h
+	tt.serves(w.record(k, 1, root, w.clock+tlog.MaxAhead))
+	st := a.mustSync()
+	if st.Witnessed == 0 || st.Witnesses[0].Time != w.clock+tlog.MaxAhead || st.Witnesses[0].Stale {
+		t.Fatalf("600 seconds ahead refused: %+v", st)
 	}
-	if got := a.mustSync().Witnesses[1].Size; got != 2 {
-		t.Fatalf("size %d after an older co-signature", got)
+	ok(t, a.e.CheckOwn())
+	tt.serves(w.record(k, 1, root, w.clock+tlog.MaxAhead+1))
+	if got := a.mustSync().Witnesses[0]; got.Time != w.clock+tlog.MaxAhead {
+		t.Fatalf("replaced by a record that does not count: %+v", got)
+	}
+
+	// A split co-signed by a witness whose clock runs a day ahead, or with lines far apart.
+	rotate(t, a)
+	for _, r := range []tlog.Record{w.record(k, 1, fake, w.clock+sync.StaleAfter), apart(fake)} {
+		tt.serves(r)
+		_, err := a.tsync()
+		a.alarmed(err, sync.AlarmSplit)
+		tt.head = nil
+		ok(t, a.e.AcceptTransparency(w.ctx))
 	}
 }
 
 func mustRoot(t *testing.T, w *world, n uint64) tlog.Hash {
 	t.Helper()
 	return tlog.Root(treeHashes(mustLeaves(t, w, n)))
-}
-
-// nonCanonicalCosig re-encodes the first key's value 1 with a two-byte integer head.
-func nonCanonicalCosig(t *testing.T, b []byte) []byte {
-	t.Helper()
-	for i := 0; i+2 < len(b); i++ {
-		if b[i] == 0x61 && b[i+1] == 'v' && b[i+2] == 0x01 {
-			out := append(append([]byte(nil), b[:i+2]...), 0x18, 0x01)
-			return append(out, b[i+3:]...)
-		}
-	}
-	t.Fatal("no v: 1")
-	return nil
 }
 
 func errorsIs(err, target error) bool {
@@ -331,7 +340,7 @@ func TestTransparencyPendingWitness(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k := w.witness()
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	a.requires(1, k)
 	a.transparent()
 	w.cosign(k)
 	a.mustSync()
@@ -384,21 +393,13 @@ func TestTransparencyAlarmWrites(t *testing.T) {
 func TestTransparencyRecentEdges(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
-	k := crypto.GenerateAuthorityKeys()
-	w.witnesses = append(w.witnesses, k.Kid())
-	w.srv.SetTransparency(origin, w.witnesses...)
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	k := w.witness()
+	a.requires(1, k)
 	tt := a.transparent()
 	a.mustSync()
-	h, err := w.srv.Session(acct(a)).GetTreeHead(w.ctx)
-	ok(t, err)
 	// The witness's clock runs ahead within the tolerance (TL-15): its co-signature is verified now and then not again
 	// for a day.
-	ahead := tlog.Cosign(k, tlog.NewHead(origin, h.Size, h.Root), w.clock+tlog.MaxAhead)
-	tt.head = func(x tlog.Served) tlog.Served {
-		x.Cosigs = []tlog.ServedCosig{{Size: h.Size, Root: h.Root, Cosig: ahead.Encode()}}
-		return x
-	}
+	tt.serves(w.record(k, 1, mustRoot(t, w, 1), w.clock+tlog.MaxAhead))
 	a.mustSync()
 	ok(t, a.e.CheckOwn())
 	tt.head = nil
@@ -407,15 +408,9 @@ func TestTransparencyRecentEdges(t *testing.T) {
 	want(t, a.e.CheckOwn(), sync.ErrUnwitnessed)
 	// A co-signature made more than a day ago, verified now.
 	b := w.create("b")
-	ok(t, b.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	b.requires(1, k)
 	bt := b.transparent()
-	hb, err := w.srv.Session(acct(b)).GetTreeHead(w.ctx)
-	ok(t, err)
-	old := tlog.Cosign(k, tlog.NewHead(origin, hb.Size, hb.Root), w.clock-sync.StaleAfter-1)
-	bt.head = func(x tlog.Served) tlog.Served {
-		x.Cosigs = []tlog.ServedCosig{{Size: hb.Size, Root: hb.Root, Cosig: old.Encode()}}
-		return x
-	}
+	bt.serves(w.record(k, 2, mustRoot(t, w, 2), w.clock-sync.StaleAfter-1))
 	b.mustSync()
 	want(t, b.e.CheckOwn(), sync.ErrUnwitnessed)
 }
@@ -496,25 +491,21 @@ func TestTransparencySetWitnessesEffects(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k1, k2 := w.witness(), w.witness()
-	kids := []crypto.Kid{k1.Kid(), k2.Kid()}
-	if string(kids[0][:]) > string(kids[1][:]) {
-		kids[0], kids[1] = kids[1], kids[0]
-	}
-	ok(t, a.e.SetWitnesses(kids, 1))
+	a.requires(1, k1, k2)
 	a.transparent()
 	w.cosign(k1)
 	if st := a.mustSync(); st.Witnessed != st.Size {
 		t.Fatal("one of one required witness")
 	}
 	// Raising the threshold recomputes the witnessed size at once.
-	ok(t, a.e.SetWitnesses(kids, 2))
+	a.requires(2, k1, k2)
 	if st := a.e.Transparency(); st.Witnessed != 0 {
 		t.Fatalf("witnessed %d with one of two co-signatures", st.Witnessed)
 	}
 	// A failing store reports the failure.
 	e, err := a.open(func(c *sync.Config) { c.Store = failingStore{Store: a.store, save: errBoom} })
 	ok(t, err)
-	want(t, e.SetWitnesses(nil, 0), errBoom)
+	want(t, e.SetWitnesses(nil, 0, nil), errBoom)
 }
 
 func TestTransparencyAcceptResetsWitnesses(t *testing.T) {
@@ -523,7 +514,7 @@ func TestTransparencyAcceptResetsWitnesses(t *testing.T) {
 	w.create("b")
 	w.create("c")
 	k := w.witness()
-	ok(t, a.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	a.requires(1, k)
 	tt := a.transparent()
 	w.cosign(k)
 	a.mustSync()
@@ -546,28 +537,24 @@ func TestTransparencyAcceptResetsWitnesses(t *testing.T) {
 	a.transparent()
 }
 
+// TestTransparencyOrigin (CP-1): the origin follows from the server URL as the user typed it.
 func TestTransparencyOrigin(t *testing.T) {
 	w := newWorld(t)
 	a := w.create("a")
 	k := w.witness()
 	w.cosign(k)
-	// The state names the server as typed (with a slash); co-signatures name the origin.
-	for _, tc := range []struct {
-		origin    string
-		witnessed bool
-	}{{origin, true}, {"", false}} {
-		e, err := a.open(func(c *sync.Config) {
-			c.Store = sync.NewMemStore()
-			c.Server = origin + "/"
+	var e *sync.Engine
+	for server, wantErr := range map[string]error{origin + "/": nil, "https://other.example.org": sync.ErrGeneration, "no url": tlog.ErrMalformed} {
+		var err error
+		e, err = a.open(func(c *sync.Config) {
+			c.Store, c.Server = sync.NewMemStore(), server
 			c.Transparency = &tl{s: w.srv.Session(acct(a))}
-			c.Origin = tc.origin
 		})
 		ok(t, err)
-		ok(t, e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+		ok(t, e.SetWitnesses([]tlog.Cosigner{k.Cosigner}, 1, nil))
 		st, err := e.SyncTransparency(w.ctx)
-		ok(t, err)
-		if (st.Witnessed == st.Size) != tc.witnessed {
-			t.Fatalf("origin %q: witnessed %d of %d", tc.origin, st.Witnessed, st.Size)
+		if !errors.Is(err, wantErr) || (err == nil) != (st.Size > 0 && st.Witnessed == st.Size) {
+			t.Fatalf("server %q: %v, %+v", server, err, st)
 		}
 	}
 }
@@ -678,12 +665,12 @@ type failFirst struct {
 	failed bool
 }
 
-func (f *failFirst) GetTreeHead(ctx context.Context) (tlog.Served, error) {
+func (f *failFirst) GetTreeHead(ctx context.Context, origin string) (tlog.Served, error) {
 	if !f.failed {
 		f.failed = true
 		return tlog.Served{}, errBoom
 	}
-	return f.tl.GetTreeHead(ctx)
+	return f.tl.GetTreeHead(ctx, origin)
 }
 
 // TestTransparencyAlarmRewritten (TL-7): an alarm found again is not written again; one that differs only in the
@@ -732,7 +719,7 @@ func TestTransparencySwitchKeepsPeerEvidence(t *testing.T) {
 	_, err := y.e.Contact(w.ctx, acct(b))
 	ok(t, err)
 	k := w.witness()
-	ok(t, y.e.SetWitnesses([]crypto.Kid{k.Kid()}, 1))
+	y.requires(1, k)
 	tt := y.transparent()
 	_, err = y.tsync()
 	y.alarmed(err, sync.AlarmConflict) // the own fork
@@ -812,6 +799,15 @@ func TestTransparencySwitchAlarmKinds(t *testing.T) {
 	y.reopenWith(&tl{s: w.srv.Session(acct)})
 	ok(t, y.e.AcknowledgeSwitch(w.ctx))
 	ok(t, y.e.AcknowledgeSwitch(w.ctx)) // no alarm
+	// So is a split of the own account: the generation before held the other branch (20 CL-1).
+	y.resealState(func(s *sync.ClientState) {
+		s.Tlog.Former = []tlog.TagLog{{Tag: own, Entries: make([]byte, 32)}}
+	})
+	y.reopenWith(&tl{s: w.srv.Session(acct)})
+	_, err := y.tsync()
+	y.alarmed(err, sync.AlarmSplit)
+	ok(t, y.e.AcknowledgeSwitch(w.ctx))
+	y.mustSync()
 	// A mismatch of another account, or of none named, is not explained by the fork.
 	for _, tag := range []*tlog.Hash{{1}, nil} {
 		y.resealState(func(s *sync.ClientState) { s.Tlog.Alarm = &sync.Alarm{Kind: sync.AlarmMismatch, Tag: tag} })

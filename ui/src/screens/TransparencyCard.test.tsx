@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { fakeKey } from '../backend/fake-transparency';
 import { expectAccessible, pending, renderApp } from '../test/helpers';
 
 async function openCard(...args: Parameters<typeof renderApp>) {
@@ -11,14 +12,14 @@ async function openCard(...args: Parameters<typeof renderApp>) {
   return { ...app, card };
 }
 
-const kid = 'cd'.repeat(32);
 
 describe('TransparencyCard', () => {
   it('shows the status, the verdict and the witnesses and is accessible', async () => {
     const { card } = await openCard();
     expect(card.getByText('Baumgröße 1042 · Bezeugt bis 1040, 1 von 1 Zeugen nötig')).toBeTruthy();
     expect(card.getByText('Das Log dieses Kontos ist genau das protokollierte.')).toBeTruthy();
-    expect(card.getByText('a1a1a1a1a1a1a1a1… bezeugt bis 1040')).toBeTruthy();
+    expect(card.getByText('w1.example bezeugt bis 1040')).toBeTruthy();
+    expect(card.getByText('post-quantum')).toBeTruthy();
     expect(card.getByText('vor 10 Minuten')).toBeTruthy();
     expect(card.queryByRole('button', { name: 'Prüfen und bestätigen …' })).toBeNull();
     await expectAccessible();
@@ -30,11 +31,12 @@ describe('TransparencyCard', () => {
       b.transparency?.set({
         on: false,
         threshold: 0,
-        witnesses: [{ kid, size: 0, at: null, stale: true }],
+        witnesses: [{ name: 'w2', keys: [fakeKey('w2', false)], postQuantum: false, invalid: true, size: 0, at: null, stale: true }],
         conflicts: [
           { index: 5, seq: 2, account: 'bob', acknowledged: true },
           { index: 9, seq: 3, account: 'bob', acknowledged: false },
         ],
+        pqLow: true,
         ownStale: true,
         problem: 'unavailable',
         alarm: { kind: 'mismatch', at: null, size: 9, other: 7, account: 'bob' },
@@ -49,6 +51,9 @@ describe('TransparencyCard', () => {
     expect(card.getByText('Letzte Prüfung fehlgeschlagen: Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
     expect(card.getByText('noch keine Gegenzeichnung')).toBeTruthy();
     expect(card.getByText('veraltet')).toBeTruthy();
+    expect(card.getByText('nur klassisch')).toBeTruthy();
+    expect(card.getByText('Gegenzeichnung ungültig')).toBeTruthy();
+    expect(card.getByText(/^Es werden weniger Post-Quanten-Zeugen/)).toBeTruthy();
     expect(card.queryByText('Zeugen festlegen')).toBeNull(); // not while the app reads its own copy
   });
 
@@ -84,20 +89,40 @@ describe('TransparencyCard', () => {
   it('sets the witnesses and reports invalid input', async () => {
     const { user, card } = await openCard();
     await user.click(card.getByText('Zeugen festlegen'));
-    const kids = card.getByRole('textbox', { name: /^Schlüssel-IDs der Zeugen/ });
+    const keys = card.getByRole('textbox', { name: /^Prüfschlüssel der Zeugen/ });
     const threshold = card.getByRole('spinbutton', { name: 'Nötige Gegenzeichnungen' });
-    await user.type(kids, '\nzz');
+    await user.type(keys, '\nzz');
     await user.click(card.getByRole('button', { name: 'Zeugen speichern' }));
     await waitFor(() => {
       expect(screen.getAllByRole('status').at(-1)?.textContent).toBe('Die Eingaben sind unvollständig oder ungültig.');
     });
-    await user.clear(kids);
-    await user.type(kids, `${'A1'.repeat(32)}\n  ${kid}\n`);
+    await user.clear(keys);
+    await user.type(keys, `${fakeKey('w1.example')}\n  ${fakeKey('w2')}\n${fakeKey('w2', false)}\n`);
     await user.clear(threshold);
     await user.type(threshold, '2');
     await user.click(card.getByRole('button', { name: 'Zeugen speichern' }));
     expect(await card.findByText('Baumgröße 1042 · Bezeugt bis 1040, 2 von 2 Zeugen nötig')).toBeTruthy();
     expect(screen.getAllByRole('status').at(-1)?.textContent).toBe('Zeugen gespeichert');
+  });
+
+  it('takes a new generation only when the server runs it', async () => {
+    const { user, card } = await openCard({}, (b) => {
+      const tr = b.transparency as NonNullable<typeof b.transparency>;
+      tr.set({ problem: 'tree-generation' });
+      tr.serverGeneration = 3;
+    });
+    const input = card.getByRole('spinbutton', { name: 'Angekündigte Generation (jetzt 1)' });
+    await user.type(input, '2');
+    await user.click(card.getByRole('button', { name: 'Generation bestätigen' }));
+    await waitFor(() => {
+      expect(screen.getAllByRole('status').at(-1)?.textContent).toMatch(/^Der Server führt das Transparenzprotokoll/);
+    });
+    await user.clear(input);
+    await user.type(input, '3');
+    await user.click(card.getByRole('button', { name: 'Generation bestätigen' }));
+    await waitFor(() => {
+      expect(card.queryByRole('button', { name: 'Generation bestätigen' })).toBeNull();
+    });
   });
 
   it('shows loading and error states with retry', async () => {

@@ -1,5 +1,5 @@
 # Symbolon server (docs/betrieb.md). Only on the internal network symbolon: it can reach symbolon-db and nothing
-# else (egress deny); the reverse proxy on the host reaches it at 10.89.250.2:8080. Read-only root, no capability,
+# else (egress deny, but for the optional network of the witnesses below); the reverse proxy on the host reaches it at 10.89.250.2:8080. Read-only root, no capability,
 # no new privileges, own user namespace, non-root uid 65532 from the image, limits on memory, tasks and CPU.
 #
 # Image: pin the digest of a release whose SHA256SUMS signature you verified (docs/betrieb.md, "Release prüfen");
@@ -51,6 +51,14 @@ Environment=SYMBOLON_TRUSTED_PROXIES=10.89.250.1/32
 # Optional share links (spec/08 §7, docs/betrieb.md): the image ships the link pages; request links additionally
 # need SYMBOLON_REQUEST_LINKS=on.
 #Environment=SYMBOLON_SHARE_DIR=/usr/share/symbolon/share
+# Optional signed checkpoints for transparency witnesses (spec/20 §3, docs/betrieb.md 6b): the seed of the log key, the
+# lock on a volume without a backup, and the witnesses. The network only for witnesses with a push URL.
+#Secret=symbolon-tlog-seed,type=mount,target=/run/secrets/tlog-seed,uid=65532,gid=65532,mode=0400
+#Volume=symbolon-tlog.volume:/var/lib/symbolon-tlog:U
+#Environment=SYMBOLON_TLOG_SEED_FILE=/run/secrets/tlog-seed
+#Environment=SYMBOLON_TLOG_LOCK_DIR=/var/lib/symbolon-tlog
+#Environment="SYMBOLON_WITNESSES=<verifier key> <verifier key> https://witness.example.net/prefix"
+#Network=symbolon-witness.network
 HealthCmd=["/usr/local/bin/symbolon-server","healthcheck"]
 HealthInterval=30s
 HealthStartupInterval=2s

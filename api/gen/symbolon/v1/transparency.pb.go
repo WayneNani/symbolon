@@ -23,31 +23,30 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Cosignature is a witness co-signature (spec/20 §2.2) with the size and root it signs.
-type Cosignature struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	Size  uint64                 `protobuf:"varint,1,opt,name=size,proto3" json:"size,omitempty"`
-	Root  []byte                 `protobuf:"bytes,2,opt,name=root,proto3" json:"root,omitempty"`
-	// CBOR Cosig {v, witness, time, sig}.
-	Cosig         []byte `protobuf:"bytes,3,opt,name=cosig,proto3" json:"cosig,omitempty"`
+// CosignerRecord is the newest checkpoint a co-signer signed (spec/20 TL-14): one signed note with the line of the
+// log key and every line of the co-signer. Size, root and time are in the note.
+type CosignerRecord struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Note          []byte                 `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *Cosignature) Reset() {
-	*x = Cosignature{}
+func (x *CosignerRecord) Reset() {
+	*x = CosignerRecord{}
 	mi := &file_symbolon_v1_transparency_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *Cosignature) String() string {
+func (x *CosignerRecord) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*Cosignature) ProtoMessage() {}
+func (*CosignerRecord) ProtoMessage() {}
 
-func (x *Cosignature) ProtoReflect() protoreflect.Message {
+func (x *CosignerRecord) ProtoReflect() protoreflect.Message {
 	mi := &file_symbolon_v1_transparency_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -59,28 +58,21 @@ func (x *Cosignature) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use Cosignature.ProtoReflect.Descriptor instead.
-func (*Cosignature) Descriptor() ([]byte, []int) {
+// Deprecated: Use CosignerRecord.ProtoReflect.Descriptor instead.
+func (*CosignerRecord) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_transparency_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *Cosignature) GetSize() uint64 {
+func (x *CosignerRecord) GetName() string {
 	if x != nil {
-		return x.Size
+		return x.Name
 	}
-	return 0
+	return ""
 }
 
-func (x *Cosignature) GetRoot() []byte {
+func (x *CosignerRecord) GetNote() []byte {
 	if x != nil {
-		return x.Root
-	}
-	return nil
-}
-
-func (x *Cosignature) GetCosig() []byte {
-	if x != nil {
-		return x.Cosig
+		return x.Note
 	}
 	return nil
 }
@@ -135,8 +127,13 @@ type GetTreeHeadResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Size  uint64                 `protobuf:"varint,1,opt,name=size,proto3" json:"size,omitempty"`
 	Root  []byte                 `protobuf:"bytes,2,opt,name=root,proto3" json:"root,omitempty"`
-	// The newest co-signature of each allowed witness.
-	Cosignatures  []*Cosignature `protobuf:"bytes,3,rep,name=cosignatures,proto3" json:"cosignatures,omitempty"`
+	// The newest record of each co-signer of the operator.
+	Records []*CosignerRecord `protobuf:"bytes,4,rep,name=records,proto3" json:"records,omitempty"`
+	// The newest checkpoint the log key signed, as a note with only that line; empty before the first one. For witnesses
+	// that poll (WI-2). It can be behind size and root.
+	Checkpoint []byte `protobuf:"bytes,5,opt,name=checkpoint,proto3" json:"checkpoint,omitempty"`
+	// The verifier key of the log key (signed-note form), for information (LK-4).
+	LogKey        string `protobuf:"bytes,6,opt,name=log_key,json=logKey,proto3" json:"log_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -185,11 +182,25 @@ func (x *GetTreeHeadResponse) GetRoot() []byte {
 	return nil
 }
 
-func (x *GetTreeHeadResponse) GetCosignatures() []*Cosignature {
+func (x *GetTreeHeadResponse) GetRecords() []*CosignerRecord {
 	if x != nil {
-		return x.Cosignatures
+		return x.Records
 	}
 	return nil
+}
+
+func (x *GetTreeHeadResponse) GetCheckpoint() []byte {
+	if x != nil {
+		return x.Checkpoint
+	}
+	return nil
+}
+
+func (x *GetTreeHeadResponse) GetLogKey() string {
+	if x != nil {
+		return x.LogKey
+	}
+	return ""
 }
 
 type GetConsistencyProofRequest struct {
@@ -289,8 +300,9 @@ func (x *GetConsistencyProofResponse) GetProof() [][]byte {
 }
 
 type AddCosignatureRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Cosignature   *Cosignature           `protobuf:"bytes,1,opt,name=cosignature,proto3" json:"cosignature,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The note must carry the line of the server's log key over a checkpoint of its tree.
+	Record        *CosignerRecord `protobuf:"bytes,2,opt,name=record,proto3" json:"record,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -325,16 +337,16 @@ func (*AddCosignatureRequest) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_transparency_proto_rawDescGZIP(), []int{5}
 }
 
-func (x *AddCosignatureRequest) GetCosignature() *Cosignature {
+func (x *AddCosignatureRequest) GetRecord() *CosignerRecord {
 	if x != nil {
-		return x.Cosignature
+		return x.Record
 	}
 	return nil
 }
 
 type AddCosignatureResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the co-signature was stored (false: an older or equal one of the same witness).
+	// Whether the record was stored (false: an older or equal one of the same co-signer).
 	Stored        bool `protobuf:"varint,1,opt,name=stored,proto3" json:"stored,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -478,25 +490,29 @@ var File_symbolon_v1_transparency_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_transparency_proto_rawDesc = "" +
 	"\n" +
-	"\x1esymbolon/v1/transparency.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"j\n" +
-	"\vCosignature\x12\x1b\n" +
-	"\x04size\x18\x01 \x01(\x04B\a\xbaH\x042\x02(\x01R\x04size\x12\x1b\n" +
-	"\x04root\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x04root\x12!\n" +
-	"\x05cosig\x18\x03 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x01R\x05cosig\"8\n" +
+	"\x1esymbolon/v1/transparency.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"Q\n" +
+	"\x0eCosignerRecord\x12\x1e\n" +
+	"\x04name\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x04name\x12\x1f\n" +
+	"\x04note\x18\x02 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x04R\x04note\"8\n" +
 	"\x12GetTreeHeadRequest\x12\"\n" +
 	"\x06origin\x18\x01 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x06origin\"\x8e\x01\n" +
+	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\x06origin\"\xe9\x01\n" +
 	"\x13GetTreeHeadResponse\x12\x12\n" +
 	"\x04size\x18\x01 \x01(\x04R\x04size\x12\x1b\n" +
-	"\x04root\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x04root\x12F\n" +
-	"\fcosignatures\x18\x03 \x03(\v2\x18.symbolon.v1.CosignatureB\b\xbaH\x05\x92\x01\x02\x10\bR\fcosignatures\"R\n" +
+	"\x04root\x18\x02 \x01(\fB\a\xbaH\x04z\x02h R\x04root\x12?\n" +
+	"\arecords\x18\x04 \x03(\v2\x1b.symbolon.v1.CosignerRecordB\b\xbaH\x05\x92\x01\x02\x10\bR\arecords\x12)\n" +
+	"\n" +
+	"checkpoint\x18\x05 \x01(\fB\t\xbaH\x06z\x04\x18\x80\x80\x04R\n" +
+	"checkpoint\x12!\n" +
+	"\alog_key\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\x06logKeyJ\x04\b\x03\x10\x04R\fcosignatures\"R\n" +
 	"\x1aGetConsistencyProofRequest\x12\x1b\n" +
 	"\x04from\x18\x01 \x01(\x04B\a\xbaH\x042\x02(\x01R\x04from\x12\x17\n" +
 	"\x02to\x18\x02 \x01(\x04B\a\xbaH\x042\x02(\x01R\x02to\"C\n" +
 	"\x1bGetConsistencyProofResponse\x12$\n" +
-	"\x05proof\x18\x01 \x03(\fB\x0e\xbaH\v\x92\x01\b\x10@\"\x04z\x02h R\x05proof\"[\n" +
-	"\x15AddCosignatureRequest\x12B\n" +
-	"\vcosignature\x18\x01 \x01(\v2\x18.symbolon.v1.CosignatureB\x06\xbaH\x03\xc8\x01\x01R\vcosignature\"0\n" +
+	"\x05proof\x18\x01 \x03(\fB\x0e\xbaH\v\x92\x01\b\x10@\"\x04z\x02h R\x05proof\"g\n" +
+	"\x15AddCosignatureRequest\x12;\n" +
+	"\x06record\x18\x02 \x01(\v2\x1b.symbolon.v1.CosignerRecordB\x06\xbaH\x03\xc8\x01\x01R\x06recordJ\x04\b\x01\x10\x02R\vcosignature\"0\n" +
 	"\x16AddCosignatureResponse\x12\x16\n" +
 	"\x06stored\x18\x01 \x01(\bR\x06stored\"X\n" +
 	"\x14GetTreeLeavesRequest\x12%\n" +
@@ -528,7 +544,7 @@ func file_symbolon_v1_transparency_proto_rawDescGZIP() []byte {
 
 var file_symbolon_v1_transparency_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_symbolon_v1_transparency_proto_goTypes = []any{
-	(*Cosignature)(nil),                 // 0: symbolon.v1.Cosignature
+	(*CosignerRecord)(nil),              // 0: symbolon.v1.CosignerRecord
 	(*GetTreeHeadRequest)(nil),          // 1: symbolon.v1.GetTreeHeadRequest
 	(*GetTreeHeadResponse)(nil),         // 2: symbolon.v1.GetTreeHeadResponse
 	(*GetConsistencyProofRequest)(nil),  // 3: symbolon.v1.GetConsistencyProofRequest
@@ -539,8 +555,8 @@ var file_symbolon_v1_transparency_proto_goTypes = []any{
 	(*GetTreeLeavesResponse)(nil),       // 8: symbolon.v1.GetTreeLeavesResponse
 }
 var file_symbolon_v1_transparency_proto_depIdxs = []int32{
-	0, // 0: symbolon.v1.GetTreeHeadResponse.cosignatures:type_name -> symbolon.v1.Cosignature
-	0, // 1: symbolon.v1.AddCosignatureRequest.cosignature:type_name -> symbolon.v1.Cosignature
+	0, // 0: symbolon.v1.GetTreeHeadResponse.records:type_name -> symbolon.v1.CosignerRecord
+	0, // 1: symbolon.v1.AddCosignatureRequest.record:type_name -> symbolon.v1.CosignerRecord
 	1, // 2: symbolon.v1.TransparencyService.GetTreeHead:input_type -> symbolon.v1.GetTreeHeadRequest
 	3, // 3: symbolon.v1.TransparencyService.GetConsistencyProof:input_type -> symbolon.v1.GetConsistencyProofRequest
 	5, // 4: symbolon.v1.TransparencyService.AddCosignature:input_type -> symbolon.v1.AddCosignatureRequest

@@ -70,6 +70,10 @@ function Status({ view, transparency, onChanged }: { view: TransparencyView; tra
       {view.problem !== null && (
         <p className="m-0 text-warn">{t('transparency.problem', { error: t(`error.${view.problem as BackendErrorCode}`) })}</p>
       )}
+      {view.on && view.problem === 'tree-generation' && (
+        <GenerationForm current={view.generation} transparency={transparency} onSaved={onChanged} />
+      )}
+      {view.pqLow && <p className="m-0 text-warn">{t('transparency.pqLow')}</p>}
       {(view.alarm !== null || open) && (
         <div>
           <Button
@@ -90,9 +94,11 @@ function Status({ view, transparency, onChanged }: { view: TransparencyView; tra
           </h4>
           <ul className="m-0 list-none p-0">
             {view.witnesses.map((w) => (
-              <li key={w.kid} className="flex flex-wrap items-center gap-2 py-0.5">
-                <span className="font-mono text-xs">{t('transparency.witness', { kid: w.kid.slice(0, 16), size: w.size })}</span>
+              <li key={w.name} className="flex flex-wrap items-center gap-2 py-0.5">
+                <span className="font-mono text-xs">{t('transparency.witness', { name: w.name, size: w.size })}</span>
                 <span className="text-xs text-faint">{w.at === null ? t('transparency.witness.never') : relative(w.at, now)}</span>
+                <Badge>{t(w.postQuantum ? 'transparency.witness.postQuantum' : 'transparency.witness.classical')}</Badge>
+                {w.invalid && <Badge tone="bad">{t('transparency.witness.invalid')}</Badge>}
                 {w.stale && <Badge tone="warn">{t('transparency.witness.stale')}</Badge>}
               </li>
             ))}
@@ -111,18 +117,50 @@ function Status({ view, transparency, onChanged }: { view: TransparencyView; tra
   );
 }
 
-/** The witnesses this device requires (TL-5): key ids one per line and the number of co-signatures needed. */
+/** The new generation of the tree, which the user knows from the operator on another channel (CL-1). */
+function GenerationForm({ current, transparency, onSaved }: { current: number; transparency: TransparencyBackend; onSaved: () => void }) {
+  const { t } = useI18n();
+  const notify = useToast();
+  const fail = useFailure();
+  const [generation, setGeneration] = useState('');
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <Label className="flex flex-col gap-1">
+        {t('transparency.generation', { generation: current })}
+        <Input
+          type="number"
+          min={current + 1}
+          className="w-24"
+          value={generation}
+          onChange={(event) => {
+            setGeneration(event.target.value);
+          }}
+        />
+      </Label>
+      <Button
+        size="sm"
+        onClick={() => {
+          transparency.confirmGeneration(Number(generation)).then(() => {
+            notify(t('transparency.generation.done'));
+            onSaved();
+          }, fail);
+        }}
+      >
+        {t('transparency.generation.confirm')}
+      </Button>
+    </div>
+  );
+}
+
+/** The witnesses this device requires (TL-5): verifier keys one per line and the number of co-signatures needed. */
 function WitnessForm({ view, transparency, onSaved }: { view: TransparencyView; transparency: TransparencyBackend; onSaved: () => void }) {
   const { t } = useI18n();
   const notify = useToast();
   const fail = useFailure();
-  const [kids, setKids] = useState(view.witnesses.map((w) => w.kid).join('\n'));
+  const [keys, setKeys] = useState(view.witnesses.flatMap((w) => w.keys).join('\n'));
   const [threshold, setThreshold] = useState(view.threshold);
   const save = () => {
-    const list = kids
-      .split(/\s+/)
-      .map((k) => k.toLowerCase())
-      .filter((k) => k !== '');
+    const list = keys.split(/\s+/).filter((k) => k !== '');
     transparency.setWitnesses(list, threshold).then(() => {
       notify(t('transparency.edit.saved'));
       onSaved();
@@ -133,14 +171,14 @@ function WitnessForm({ view, transparency, onSaved }: { view: TransparencyView; 
       <summary className="cursor-pointer text-[13px] font-semibold">{t('transparency.edit')}</summary>
       <div className="mt-2 flex max-w-xl flex-col gap-2">
         <Label className="flex flex-col gap-1">
-          {t('transparency.edit.kids')}
+          {t('transparency.edit.keys')}
           <Textarea
             rows={3}
             spellCheck={false}
             className="font-mono text-xs"
-            value={kids}
+            value={keys}
             onChange={(event) => {
-              setKids(event.target.value);
+              setKeys(event.target.value);
             }}
           />
         </Label>

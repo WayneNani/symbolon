@@ -17,11 +17,14 @@ type fakeTransparency struct{ f *fake }
 
 var _ symbolonv1connect.TransparencyServiceHandler = fakeTransparency{}
 
-func (x fakeTransparency) GetTreeHead(ctx context.Context, _ *connect.Request[symbolonv1.GetTreeHeadRequest]) (*connect.Response[symbolonv1.GetTreeHeadResponse], error) {
-	h, _ := x.f.mem.Session(logs.ID{}).GetTreeHead(ctx)
-	out := &symbolonv1.GetTreeHeadResponse{Size: h.Size, Root: h.Root[:]}
-	for _, c := range h.Cosigs {
-		out.Cosignatures = append(out.Cosignatures, &symbolonv1.Cosignature{Size: c.Size, Root: c.Root[:], Cosig: c.Cosig})
+func (x fakeTransparency) GetTreeHead(ctx context.Context, req *connect.Request[symbolonv1.GetTreeHeadRequest]) (*connect.Response[symbolonv1.GetTreeHeadResponse], error) {
+	h, err := x.f.mem.Session(logs.ID{}).GetTreeHead(ctx, req.Msg.GetOrigin())
+	if err != nil {
+		return nil, codeOf(err)
+	}
+	out := &symbolonv1.GetTreeHeadResponse{Size: h.Size, Root: h.Root[:], Checkpoint: h.Checkpoint, LogKey: h.LogKey}
+	for _, r := range h.Records {
+		out.Records = append(out.Records, &symbolonv1.CosignerRecord{Name: r.Name, Note: r.Note})
 	}
 	return connect.NewResponse(out), nil
 }
@@ -39,11 +42,8 @@ func (x fakeTransparency) GetConsistencyProof(ctx context.Context, req *connect.
 }
 
 func (x fakeTransparency) AddCosignature(ctx context.Context, req *connect.Request[symbolonv1.AddCosignatureRequest]) (*connect.Response[symbolonv1.AddCosignatureResponse], error) {
-	c := req.Msg.GetCosignature()
-	var root tlog.Hash
-	copy(root[:], c.GetRoot())
-	stored, err := x.f.mem.Session(logs.ID{}).AddCosignature(ctx, tlog.ServedCosig{Size: c.GetSize(), Root: root,
-		Cosig: c.GetCosig()})
+	r := req.Msg.GetRecord()
+	stored, err := x.f.mem.Session(logs.ID{}).AddRecord(ctx, tlog.Record{Name: r.GetName(), Note: r.GetNote()})
 	if err != nil {
 		return nil, codeOf(err)
 	}

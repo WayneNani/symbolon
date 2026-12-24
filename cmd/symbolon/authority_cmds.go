@@ -3,11 +3,9 @@ package main
 import (
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -16,13 +14,9 @@ import (
 // 'devices revoke', which ends one.
 
 // registrationNotice compares what the server lets sign in with the account log and warns about every difference. It
-// never fails the command: the server may also hide a registration. A server from before the listing is no reason for a
-// notice: the user can do nothing about it.
+// never fails the command: the server may also hide a registration.
 func (x *device) registrationNotice(ctx context.Context) {
 	c, err := x.eng.CheckRegistrations(ctx, x.conn)
-	if errors.Is(err, client.ErrUnimplemented) {
-		return
-	}
 	if err != nil {
 		fmtNotice(x.e, "the sign-ins registered at the server could not be checked: "+describe(err))
 		return

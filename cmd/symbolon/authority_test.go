@@ -121,12 +121,6 @@ func TestRegistrationStates(t *testing.T) {
 
 	w.registrations = func(sync.Registrations) (sync.Registrations, error) { return sync.Registrations{}, errInjected }
 	hasAll(t, "unreachable", a.run("", "item", "list").err, "could not be checked")
-	w.registrations = func(sync.Registrations) (sync.Registrations, error) {
-		return sync.Registrations{}, client.ErrUnimplemented
-	}
-	if r := a.run("", "item", "list"); r.code != 0 || strings.Contains(r.err, "sign-in") {
-		t.Fatalf("older server: %d %s", r.code, r.err)
-	}
 }
 
 // TestAccountDeleteTooYoung (05 AD-1): the refusal of a young device names the time and the way out and deletes nothing.

@@ -141,10 +141,10 @@ func TestAccountAndSignIn(t *testing.T) {
 		t.Fatalf("relying party %q %v", rp, err)
 	}
 	f.hook("/symbolon.v1.AuthService/GetRelyingParty", func(connect.AnyRequest) (connect.AnyResponse, error) {
-		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("older server"))
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("no such call"))
 	})
 	_, err = c.Anonymous().RelyingParty(ctx)
-	is(t, "relying party of an older server", err, client.ErrUnimplemented)
+	is(t, "no relying party", err, client.ErrUnimplemented)
 
 	s, err := c.SignIn(ctx, a.id, a.device, a.keys)
 	ok(t, err)

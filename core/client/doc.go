@@ -14,8 +14,8 @@
 //
 // Server refusals are the transport errors of core/sync (ErrConflict, ErrSequence, ErrNotFound, ErrForbidden,
 // ErrRateLimited, ErrTooLarge, ErrInvalid); the errors of this package are ErrConfig, ErrInsecure,
-// ErrUnauthenticated, ErrUnimplemented (phase 2: other accounts' logs, org logs), ErrProtocol, ErrLimit, ErrServer
-// and ErrUnavailable (the server cannot be reached).
+// ErrUnauthenticated, ErrUnimplemented (the server does not offer the call), ErrProtocol, ErrLimit, ErrServer and
+// ErrUnavailable (the server cannot be reached).
 //
 // Machines (spec/05 §10): a machine sends its request and takes the answer over the anonymous transport
 // (CreateMachineRequest, TakeMachineResponse), signs in with its own bundle (SignInMachine, SV-9) and reads through a

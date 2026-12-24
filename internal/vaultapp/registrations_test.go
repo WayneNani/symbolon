@@ -121,8 +121,7 @@ func TestRegistrationRemoved(t *testing.T) {
 	}
 }
 
-// TestRegistrationListFails: a server that does not answer is a warning of its own and no failed sync; one from before
-// the listing is none.
+// TestRegistrationListFails: a server that does not answer is a warning of its own and no failed sync.
 func TestRegistrationListFails(t *testing.T) {
 	w, x := paired(t)
 	fail := func(err error) map[string]SecurityAlert {
@@ -134,9 +133,6 @@ func TestRegistrationListFails(t *testing.T) {
 		return got
 	}
 	if got := fail(client.ErrUnavailable); len(got) != 1 || got[alertRegistrationError].Detail != string(CodeUnavailable) {
-		t.Fatalf("%+v", got)
-	}
-	if got := fail(client.ErrUnimplemented); len(got) != 0 {
 		t.Fatalf("%+v", got)
 	}
 }

@@ -29,7 +29,6 @@ wichtigsten:
 | Widerspruch (E3) | Client **hält an und zeigt**, verwirft nie selbst | Sonst könnte ein Admin mit dem Server Änderungen anderer unbemerkt löschen | 04 HD-11 |
 | Schalter nach einem Restore (E12) | **Kein Schalter** (ersetzt die frühere Zustimmung zu E12) | Die Nachrechnung zeigt: Mit Schalter kann ein Tresor dauerhaft stehen bleiben, ohne ihn bleibt er benutzbar; ein Admin macht mit `resolve-fork` weiter | 04 SY-10, OI-336 |
 | Rechte am Server (OI-337) | `SetVaultMember` **nennt die Log-Position**, aus der die Rolle stammt; der Server lehnt ältere ab | Der verspätete Aufruf eines ehemaligen Admins kann eine neuere Rolle nicht mehr überschreiben | 05 RV-9, OI-337 |
-| Rechteänderung ohne Position (Umsetzung W3) | Von älteren Clients **angenommen, bis ein Eintrag des Tresors einen Kopf nennt**; sie zählt als letzte gespeicherte Position | Ältere Clients arbeiten mit dem neuen Server weiter; danach können sie das Log ohnehin nicht mehr lesen. Bis dahin schützt die Regel nicht vor einem alten Client | 05 RV-9 |
 
 ## 2026-12-22 (Links gesperrter Konten, OI-307)
 

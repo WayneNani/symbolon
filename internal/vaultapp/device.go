@@ -200,8 +200,7 @@ type Connector interface {
 	// (05 §1 step 6, SV-4).
 	CreateAccount(ctx context.Context, server, invite, handle string, genesis *logs.Entry,
 		keys *crypto.AuthorityKeys) (Conn, error)
-	// RelyingParty returns the RP ID the server reports (02 RI-8), only to compare it with the user's;
-	// client.ErrUnimplemented from a server too old to report it.
+	// RelyingParty returns the RP ID the server reports (02 RI-8), only to compare it with the user's.
 	RelyingParty(ctx context.Context, server string) (string, error)
 }
 

@@ -262,7 +262,7 @@ const (
 )
 
 // ListAuthorities returns the authorities and WebAuthn credentials that can sign in to the account, as the server
-// reports them (spec/02 LC-2). A server from before this call answers ErrUnimplemented.
+// reports them (spec/02 LC-2).
 func (s *Session) ListAuthorities(ctx context.Context) (sync.Registrations, error) {
 	var out sync.Registrations
 	req := &symbolonv1.ListAuthoritiesRequest{PageSize: authorityPage}

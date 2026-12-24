@@ -3,9 +3,7 @@ package vaultapp
 import (
 	"context"
 	"encoding/hex"
-	"errors"
 
-	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -34,12 +32,9 @@ type registrationState struct {
 }
 
 // checkRegistrations compares what the server lets sign in with the account log. It never fails the sync: the server
-// may also hide a registration. A server from before the listing is no reason for an alert.
+// may also hide a registration.
 func (s *session) checkRegistrations(ctx context.Context) {
 	c, err := s.eng.CheckRegistrations(ctx, s.conn)
-	if errors.Is(err, client.ErrUnimplemented) {
-		err = nil
-	}
 	s.alerts.registrations = registrationState{RegistrationCheck: c, err: err}
 }
 

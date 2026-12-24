@@ -207,8 +207,7 @@ server's `created_at` and the request's `time` never shorten it.
   `ListEmergencyShares` pages through the caller's shares or returns those of one owner. The number of setups that name
   an account as a trustee is not limited, so one common list could push a request against the own account out of
   sight. A client reads both kinds, at most 16 pages each, and says when a listing goes on; the share it needs for a
-  release or a combination is asked for by its owner. The server refuses a request without a
-  scope.
+  release or a combination is asked for by its owner. The server refuses a request without a scope.
   A request or share whose check needs an account log that could not be fetched is shown as not checked, neither as
   invalid nor left out; a combination that fails names the releases it could not check for that reason.
 - EA-33 (one setup, connected trustees): the server keeps one setup per account, like the log (03 AL-13). A new setup

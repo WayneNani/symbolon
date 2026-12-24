@@ -855,7 +855,7 @@ func (c *memConn) ListAuthorities(ctx context.Context) (sync.Registrations, erro
 	}
 	entries, err := logs.DecodeEntries(raw)
 	if err != nil {
-		return sync.Registrations{}, client.ErrUnimplemented
+		return sync.Registrations{}, err
 	}
 	l, _ := logs.ReplayAccount(c.Account(), entries) // the valid prefix
 	var r sync.Registrations

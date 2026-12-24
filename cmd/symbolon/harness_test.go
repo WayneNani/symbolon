@@ -45,7 +45,7 @@ type world struct {
 	// 'pair --accept' or 'machine approve' on the other device does.
 	noWindow bool
 	mwindows map[logs.ID]bool // accounts whose machine window is open (MA-7)
-	rpErr    error            // GetRelyingParty fails with this error (an older server: client.ErrUnimplemented)
+	rpErr    error            // GetRelyingParty fails with this error
 	sleepErr error            // waiting fails with this error (an interrupted wait)
 	// recoveryTamper rewrites the recovery material the server hands out (a lying server)
 	recoveryTamper func(*sync.RecoveryMaterial)

@@ -955,8 +955,8 @@ Phase-2 details:
   The comparison changes nothing by itself. The user ends an unknown or removed registration after a confirmation
   (`RevokeAuthority`, `RevokeCredential`; CLI `devices revoke <id>`); one the log lists goes with its log entry
   (`devices rm`). The apps compare on every sync and show the findings in their notification area, with the same
-  way to end one. A server from before the call answers `Unimplemented`; the client then stays silent. An orphan of
-  an older client (an addition whose entry never landed) is reported and may be revoked like any other.
+  way to end one. An orphan (an addition whose entry never landed) is reported and
+  may be revoked like any other.
 - RV-9 (order with bound heads, 03 §5.1, 04 HD-11, HD-12, SY-10, OI-308): SY-10 lets a writer that keeps writing make an admin's entry lose the race
   again and again. A client that removes or demotes an account therefore proceeds in this order:
   1. It fetches and checks the end of the head chain (HD-12): a server that cannot store the entries must not lower anybody.

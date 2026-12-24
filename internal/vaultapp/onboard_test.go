@@ -104,9 +104,6 @@ func TestCreateAccountRefused(t *testing.T) {
 	w.net.rpID = "Kaputt"
 	_, err = x.b.StartAccount(req)
 	wantCode(t, err, CodeInvalid) // the server reports no valid RP ID
-	w.net.rpErr = client.ErrUnimplemented
-	_, err = x.b.StartAccount(newAccount())
-	must(t, err)
 	w.net.rpErr = client.ErrUnavailable
 	_, err = x.b.StartAccount(newAccount())
 	wantCode(t, err, CodeUnavailable)

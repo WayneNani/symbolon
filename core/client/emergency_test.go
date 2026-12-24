@@ -137,8 +137,7 @@ func emergencyPages(f *fake, procedure string, page func(n int, r any) connect.A
 }
 
 // TestEmergencyPages (12 EA-32): both scopes of the requests and the shares are read page by page; an endless listing
-// is cut and marked for its kind; pages that do not advance are refused; the one list of a server from before the
-// scopes is taken once and marked when it is full.
+// is cut and marked for its kind; pages that do not advance are refused.
 func TestEmergencyPages(t *testing.T) {
 	f := newFake(t)
 	me := create(t, f, f.client(), "alice")
@@ -200,22 +199,6 @@ func TestEmergencyPages(t *testing.T) {
 		return &answer{Requests: []*symbolonv1.EmergencyRequest{entry(next(after), me.id)}, HasMore: true}
 	})
 	list("endless own requests", 16, true, false)
-
-	legacy := func(n int, owner logs.ID) func(bool, []byte) *answer {
-		return func(bool, []byte) *answer {
-			a := &answer{Requests: []*symbolonv1.EmergencyRequest{entry(1, me.id)}}
-			for i := 1; i < n; i++ {
-				a.Requests = append(a.Requests, entry(i+1, owner))
-			}
-			return a
-		}
-	}
-	requests(legacy(3, other))
-	list("older server", 3, false, false)
-	requests(legacy(256, other))
-	list("older server, full list", 256, true, true)
-	requests(legacy(2, me.id))
-	list("older server, own requests only", 2, false, false)
 
 	requests(func(bool, []byte) *answer { return &answer{HasMore: true} })
 	_, err := me.s.ListEmergencyRequests(ctx)

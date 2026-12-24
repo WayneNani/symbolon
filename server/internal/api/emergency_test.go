@@ -344,7 +344,7 @@ func TestEmergencyStorageFailures(t *testing.T) {
 			return err
 		}},
 		{"requests", "emergency_requests", func() error {
-			_, err := a.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{Scope: symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN}))
+			_, err := a.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{Scope: symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE}))
 			return err
 		}},
 		{"veto", "emergency_requests", func() error {

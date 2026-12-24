@@ -277,8 +277,8 @@ func TestExpiredGrantBinds(t *testing.T) {
 	w.bound(s, v)
 }
 
-// TestReleaseBinds (03 AN-4, 04 HD-12): the release names the last head shown. After it a head at an earlier position has
-// no place. (A head that arrives between the list and the release: core/sync TestReleaseNotRepeated.)
+// TestReleaseBinds (03 AN-4, 04 HD-12): the release names the last head shown. After it a head at an earlier position
+// has no place. (A head that arrives between the list and the release: core/sync TestReleaseNotRepeated.)
 func TestReleaseBinds(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()

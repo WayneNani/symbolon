@@ -34,7 +34,7 @@ func TestCorruptLocalState(t *testing.T) {
 	restore := func() { noErr(t, os.WriteFile(dev, orig, 0o600)) }
 
 	rewriteDevice(t, a, func(_ *home, f *deviceFile) { f.V = 1 })
-	a.fail("outdated version", "", "status")
+	a.fail("unknown version", "", "status")
 	restore()
 
 	rewriteDevice(t, a, func(_ *home, f *deviceFile) { f.StateKey = []byte("not a wrapped key") })

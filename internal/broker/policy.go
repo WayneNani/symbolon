@@ -208,8 +208,6 @@ type rawTarget struct {
 	TLS      string `json:"tls"`
 	CA       string `json:"ca"`
 	MaxRoles int    `json:"max_roles"`
-	// Owner was the role that received a dropped user's objects; it is refused with a reason (BR-25).
-	Owner *string `json:"owner"`
 }
 
 type rawCA struct {
@@ -467,9 +465,6 @@ func target(r rawTarget) (*PGTarget, error) {
 	t.Port = port
 	if !Identifier(r.Database) {
 		return nil, policyError("postgres %s: database", r.Name)
-	}
-	if r.Owner != nil {
-		return nil, policyError("postgres %s: owner was removed, a dropped user's objects are dropped (BR-25)", r.Name)
 	}
 	admin, err := machine.ParseRef(r.Admin)
 	if err != nil {

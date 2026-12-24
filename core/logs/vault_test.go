@@ -54,8 +54,8 @@ func (w *world) draftAt(typ string, body any, name string, ep int, ref LogRef) *
 	return e.Sign(a.idents[ep])
 }
 
-// bound returns the body of a vault-log entry with the head it must carry (VL-11): the one that the last entry with head
-// names, or the empty chain.
+// bound returns the body of a vault-log entry with the head it must carry (VL-11): the one that the last entry with
+// head names, or the empty chain.
 func (w *world) bound(body any) any {
 	if w.log.Kind != KindVault || len(w.entries) == 0 {
 		return body

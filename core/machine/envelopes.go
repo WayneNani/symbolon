@@ -13,8 +13,7 @@ import (
 
 // The TK envelopes of later vault-log entries (MS-7). A grant carries the keys of every epoch up to its own; each
 // rotation of the vault gives the machine another envelope with the key of the new epoch (03 VL-5). The machine keeps
-// them in a file per vault next to its state, not in the state, whose strict decoder in earlier versions would refuse a
-// new field.
+// them in a file per vault next to its state.
 
 // received is a TK envelope and the grant or rotate that references it.
 type received struct {

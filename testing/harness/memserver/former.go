@@ -2,9 +2,9 @@ package memserver
 
 import "github.com/WayneNani/symbolon/core/logs"
 
-// Former co-members (spec/05 SH-2a, OI-59), as server/ enforces them (migration 00011): when two accounts stop
+// Former co-members (spec/05 SH-2a, OI-59), as server/ enforces them: when two accounts stop
 // sharing any vault (mirror membership, any role) and any org (both admitted), each may keep reading the other's
-// account log, but only the prefix that existed at that moment. Vault history (SH-2b, OI-80, migration 00012): when
+// account log, but only the prefix that existed at that moment. Vault history (SH-2b, OI-80): when
 // an account's membership of a vault ends while other members remain, every current member of that vault reads the
 // account's log up to its length at that moment. The readable prefix is the larger of the two. Sharing again restores
 // the normal rules; a deleted account is governed by AD-5 alone.

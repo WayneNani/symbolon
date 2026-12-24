@@ -9,7 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Attachments and purge as server/ enforces them (spec/04 AT-7, AT-8, TR-5; migration 00008).
+// Attachments and purge as server/ enforces them (spec/04 AT-7, AT-8, TR-5).
 
 // Default attachment quotas of server/ (AT-8).
 const (

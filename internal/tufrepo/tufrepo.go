@@ -235,7 +235,8 @@ func Targets(version int64, expires time.Time, targets map[string]tuf.TargetFile
 
 // Referencing returns the signed part of a snapshot (file targets.json) or timestamp (file snapshot.json) that
 // references data, the file of the given version.
-func Referencing(role string, version int64, expires time.Time, file string, refVersion int64, data []byte) *tuf.Signed {
+func Referencing(role string, version int64, expires time.Time, file string, refVersion int64,
+	data []byte) *tuf.Signed {
 	f := FileInfo(data)
 	return &tuf.Signed{Type: role, SpecVersion: tuf.SpecVersion, Version: version,
 		Expires: expires.UTC().Format(tuf.ExpiresLayout),

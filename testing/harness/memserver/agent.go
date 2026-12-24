@@ -10,7 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Agent requests (spec/23 §3.1) as server/ enforces them (migration 00024): a registered machine stores an opaque
+// Agent requests (spec/23 §3.1) as server/ enforces them: a registered machine stores an opaque
 // request for at most 10 minutes (at most 4 open per machine, 32 per account); the owner account lists the open,
 // undecided ones and stores one decision per request; the requesting machine fetches it. The server verifies
 // nothing. A machine's bundle is what RegisterAgent recorded (server/: RegisterMachine).

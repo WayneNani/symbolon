@@ -319,7 +319,8 @@ func TestReleaseTargets(t *testing.T) {
 	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits: "1"}, good), root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits + "a": "1"}, good), root); !errors.Is(err, tufrepo.ErrRelease) {
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits + "a": "1"}, good),
+		root); !errors.Is(err, tufrepo.ErrRelease) {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(d, "a")); err != nil {

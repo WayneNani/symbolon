@@ -11,8 +11,8 @@ import (
 )
 
 // What follows an entry that takes rights away in a vault (05 RV-7): the rotation, also when the operation that
-// removed somebody broke off before it. It is owed by the validated log, not by a record of this device: whichever device
-// of an admin syncs next completes it.
+// removed somebody broke off before it. It is owed by the validated log, not by a record of this device: whichever
+// device of an admin syncs next completes it.
 
 // ErrRotationOutstanding: a removal from a vault waits for its rotation, and this account is no admin that could append
 // it. What is written until then can be read with the key the removed principal held; writing is not refused (05
@@ -24,8 +24,8 @@ var ErrRotationOutstanding = errors.New("somebody was removed from the vault, bu
 const noticeRotated = "the key of a vault was changed: an earlier removal from it had not been completed"
 
 // SettleVault completes, on every sync of a vault, what a removal left open: the rotation if the own account is an
-// admin (sync.ErrRotationPending when it fails). A vault whose rotation only another account can append is reported with
-// ErrRotationOutstanding. The vault must be synced. Only a writable device writes; on any other it does nothing.
+// admin (sync.ErrRotationPending when it fails). A vault whose rotation only another account can append is reported
+// with ErrRotationOutstanding. The vault must be synced. Only a writable device writes; on any other it does nothing.
 func (s *Session) SettleVault(ctx context.Context, vault logs.ID) error {
 	if s.Writable() != nil {
 		return nil

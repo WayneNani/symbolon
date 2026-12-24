@@ -61,7 +61,7 @@ func TestRPIDHandover(t *testing.T) {
 	if y.e.RPID() != ownRPID {
 		t.Fatalf("paired device RP ID %q", y.e.RPID())
 	}
-	// A handover without an RP ID (the default, or an older client) sets the default.
+	// A handover without an RP ID (the default) sets the default.
 	h.RPID = ""
 	_, err = y.e.MergeHandover(w.ctx, h.Encode())
 	ok(t, err)

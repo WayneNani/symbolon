@@ -783,7 +783,8 @@ func (w *world) fork(t *testing.T) *world {
 		mwindows: maps.Clone(w.mwindows), mbundles: maps.Clone(w.mbundles), menvs: map[[2]logs.ID][]sync.Envelope{},
 		mgrants: map[logs.ID][]logs.ID{}, down: w.down, dialErr: w.dialErr, anonErr: w.anonErr, sleepErr: w.sleepErr, recoveryTamper: w.recoveryTamper,
 		asOf: w.asOf, revoked: slices.Clone(w.revoked), mreqTamper: w.mreqTamper, logTamper: w.logTamper, headTamper: w.headTamper, blobTamper: w.blobTamper,
-		envFail: w.envFail, appendFail: w.appendFail, listExtra: slices.Clone(w.listExtra), mrevoked: slices.Clone(w.mrevoked), hidden: slices.Clone(w.hidden),
+		envFail: w.envFail, appendFail: w.appendFail, listExtra: slices.Clone(w.listExtra),
+		mrevoked: slices.Clone(w.mrevoked), hidden: slices.Clone(w.hidden),
 		copies: map[*cli]*cli{}, pwned: w.pwned.clone()}
 	c.srv = w.srv.CloneWithClock(func() uint64 { return uint64(c.clock) })
 	for id, r := range w.mreqs {

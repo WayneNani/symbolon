@@ -247,10 +247,11 @@ revision. An empty vault hashes `CBOR([])`.
   IT-6 make readers reject such revisions once the head references the new state, but a writer that never sees the
   rotation (server withholds it) keeps writing under the old epoch. G7 is therefore conditional on writers having seen
   the rotation; own devices cross-check heads from phase 1 (07 §7).
-- HD-10 (closing head after an entry without `head`): dropped (2026-12-24); every such entry names a head (03 VL-11). What
-  stays of it: a head is judged at the log position it names (IT-3, HD-3), and a reader does not refuse a head only because
-  it names an older position than a removal the reader knows. A writer that has not seen the removal yet writes exactly
-  such heads (HD-9), other readers accept them, and the chain would split between honest clients. HD-11 settles which count.
+- HD-10 (closing head after an entry without `head`): dropped (2026-12-24); every such entry names a head (03 VL-11).
+  What stays of it: a head is judged at the log position it names (IT-3, HD-3), and a reader does not refuse a head only
+  because it names an older position than a removal the reader knows. A writer that has not seen the removal yet writes
+  exactly such heads (HD-9), other readers accept them, and the chain would split between honest clients. HD-11 settles
+  which count.
 - HD-11 (barriers, OI-308): a barrier is a vault-log entry at position `q` that carries
   `head` (03 §5.1), here `(s, K)`; `null` counts as `s = −1`. The barriers in the usable part of the log count, that is
   before the first entry that waits for an anchor (AN-1); while the log waits, no heads are accepted, as today. For every

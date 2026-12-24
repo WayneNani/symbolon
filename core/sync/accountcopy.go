@@ -42,8 +42,8 @@ func copySize(entries [][]byte) bool {
 
 // AccountCopy returns the own account log as this holder acknowledged it (07 CS-13), replayed from genesis (LV,
 // AL): this is the holder's own branch, against which a served branch is compared after a restart (03 FR-5). It is
-// nil for a state without a copy (a log beyond MaxAccountCopy, or a state that was too large with it, CS-22). The copy must
-// replay for the state's account and end exactly at the high-water mark; anything else is ErrState.
+// nil for a state without a copy (a log beyond MaxAccountCopy, or a state that was too large with it, CS-22). The copy
+// must replay for the state's account and end exactly at the high-water mark; anything else is ErrState.
 func (s *ClientState) AccountCopy() (*logs.AccountLog, error) {
 	if len(s.AccountLog) == 0 {
 		return nil, nil

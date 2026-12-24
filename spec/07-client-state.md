@@ -100,8 +100,7 @@ than the pinned one is a key change (`crypto.ErrKeyChanged`), checked before the
 
 The pinned RP ID (02 §13): `rp_id` holds the account's RP ID in its stored form, absent for the default
 `symbolon.space` and otherwise an RP ID of 02 RI-1 other than the default, so that each RP ID has one encoding
-(`DecodeState` refuses anything else, `ErrState`). A state written before per-deployment RP IDs has none and keeps the
-default, which was the only RP ID then.
+(`DecodeState` refuses anything else, `ErrState`).
 
 - RI-7 (where it comes from): a new state takes the RP ID its holder was started with (`sync.Config.RPID`): the
   user's `--rp-id` at account creation, at a security-key unlock, a recovery or an emergency join (02 RI-2, RI-3); a
@@ -162,11 +161,9 @@ Stored by the platform module beside the state file, never in it:
   log), compares the served branch with it and accepts a resolution only through `Engine.AcceptResolution`. Other
   commands keep restoring from the served log after checking the mark (FR-2) and stop on a fork (FR-4). The
   desktop and Android apps restore from the copy, read-only, when the served log forks or the server is
-  unreachable (CS-19); both choose the log with `devicelayer.AccountLog`. Migration: a state written before the
-  copy existed has no `account_log`; the next account sync writes it. Until then a fork
-  cannot be compared on that device. The copy is not part of the handover (§5): a paired device starts its own copy
-  with its first sync. 03 FR-1 asks for "the entries themselves": for the own account log this is the copy; org and
-  vault logs keep the bounded copies of CS-16.
+  unreachable (CS-19); both choose the log with `devicelayer.AccountLog`. The copy is not part of the
+  handover (§5): a paired device starts its own copy with its first sync. 03 FR-1 asks for "the entries themselves": for
+  the own account log this is the copy; org and vault logs keep the bounded copies of CS-16.
 - CS-13a (positions of a kept branch, OI-271): `kept` holds what `PrepareResolution` validated on the kept branch
   before this device writes a resolution of a fork whose abandoned branch it stands on (05 §5): the device's entry
   at the fork point (`abandoned`), the position of every org and vault log that validated, and the last head of
@@ -183,9 +180,8 @@ Stored by the platform module beside the state file, never in it:
   against the account log up to the author position the head names, and the check of 03 AN-2 does not count it, nor what
   precedes it, as a possible forgery. A head by the superseded identity after it, or one that is not recorded, waits and
   is shown as before. The list is sorted by vault and hash without duplicates, else `ErrState`; the switch of an account log
-  clears it, the reset of a vault (03 FR-10) removes that vault's. A client from before `written` refuses a state that
-  holds such a record (`ErrState`, as in CS-16). A head whose upload was cut off is not always written again: its
-  record then stays, without further effect, until the next write to the vault.
+  clears it, the reset of a vault (03 FR-10) removes that vault's. A head whose upload was cut
+  off is not always written again: its record then stays, without further effect, until the next write to the vault.
 - CS-16 (copies of org, vault and pinned account logs, OI-16, OI-189): the state carries, per org and vault log with
   a mark and per pinned account (02 PN-1; its mark is the pin's `seen`), the last validated entries up to the mark
   (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of
@@ -198,9 +194,6 @@ Stored by the platform module beside the state file, never in it:
   entry before) and ends exactly at the mark, else `ErrState`; copies are sorted by kind and id, each log once. The
   copy is the client's branch A of 03 FR-6 and FR-12: it is compared with a served log that does not hold the mark
   (FR-8, FR-9, FR-12), and a fork before its first entry stays a hard stop. It is not part of the handover (§5).
-  Migration: a state written before the copies existed has none; the next sync of each log writes it (a pinned
-  account's: the next validation of its log). A client that only knows org and vault copies refuses a state with an
-  account copy (`ErrState`): states are not downgraded.
 - CS-12 (sealed saved device): `Saved` is stored only as `CAEAD(KEK_dev, "client-state", {holder: authority, file:
   "device", counter: 0}, Saved)`, so that status, joining method, recovery marker, history flag and the distrusted
   kids cannot be changed locally without `KEK_dev` (the wraps inside are under `KEK_dev` already). The authority id
@@ -308,18 +301,18 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   key is not enrolled twice); it is not an authority, is not in the account log and the
   server never learns of it. For every entry, with `unlock_input = LABEL("unlock") ‖ authority_id` (the device
   authority), the app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input` and derives `K_unlock =
-  HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)`. The sealed copy is the file `security-keys` beside the favourites (KS-8), sealed under
-  `K_state`: `[{credential: H(credential_id), check, ?anchor: H(credential_id), ?device_only:
-  true}]`, at most 8 entries; `anchor` is set on an authority entry and names the anchor of the same key (KS-14f),
-  `device_only` marks a key the user keeps a lock of this device only (05 §1.1 step 1; the app does not offer step 7
-  for it). Adding a key writes the copy first and the
-  record second, removing one the record first; so the copy may hold more entries than the record (a crash between
-  the two writes), never fewer, and the next unlock drops the extra ones. A record with entries but without
-  a copy, or with an entry whose check is missing from the copy or differs, stops the unlock (`account.ErrSaved`). The
-  AAGUID is shown only while unlocked, from the copy. A record whose `rp_id` is no valid RP ID never reaches the key; a
-  changed one only makes the key miss the credential (it is scoped to its RP ID). A key that already holds one of the
-  record's credentials is not enrolled again (the silent probe of the exclusion finds it; "this key already unlocks
-  this device"). One ceremony of this kind runs at a time, and the lock cancels it (KS-5, KS-14e).
+  HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)`. The sealed copy is the file
+  `security-keys` beside the favourites (KS-8), sealed under `K_state`: `[{credential: H(credential_id), check, ?anchor:
+  H(credential_id), ?device_only: true}]`, at most 8 entries; `anchor` is set on an authority entry and names the anchor
+  of the same key (KS-14f), `device_only` marks a key the user keeps a lock of this device only (05 §1.1 step 1; the app
+  does not offer step 7 for it). Adding a key writes the copy first and the record second, removing one the record
+  first; so the copy may hold more entries than the record (a crash between the two writes), never fewer, and the next
+  unlock drops the extra ones. A record with entries but without a copy, or with an entry whose check is missing from
+  the copy or differs, stops the unlock (`account.ErrSaved`). The AAGUID is shown only while unlocked, from the copy. A
+  record whose `rp_id` is no valid RP ID never reaches the key; a changed one only makes the key miss the credential (it
+  is scoped to its RP ID). A key that already holds one of the record's credentials is not enrolled again (the silent
+  probe of the exclusion finds it; "this key already unlocks this device"). One ceremony of this kind runs at a time,
+  and the lock cancels it (KS-5, KS-14e).
 - KS-10 (unlocking with a key): the app finds which connected key holds which entry's credential with the silent
   probe of 05 SK-7 step 3 (`up: false`, no UV, no extension; nothing of it is kept), then runs `getAssertion` over
   that credential with the salt of KS-9 (touch and PIN or built-in verification, SK-5, SK-6) → `K_unlock` →

@@ -67,15 +67,7 @@ PIN-Raten wirklich begrenzt (Lockout-Autorisierung gesetzt, kein Software-TPM wi
 nicht: dafür neu koppeln. Für wertvolle Secrets gilt das Gate G1
 (`docs/umsetzungsplan.md`). Der KEK wird wie in 02 §7 mit der Autoritäts-ID als Salz abgeleitet; der gesicherte
 Gerätezustand (Status, Beitrittsweg, Recovery-Markierung, misstraute Autoritäten) liegt im Geräte-Datensatz nur
-verschlüsselt unter diesem KEK vor (07 CS-12). Geräte-Datensätze älterer Pre-Alpha-Versionen (Version 1) werden
-nicht migriert: Verzeichnis löschen und das Gerät neu koppeln bzw. wiederherstellen.
-
-**Verzeichnisse, Konten und verschlüsselte Exporte von 0.1.x** liest keine spätere Version (spec/28 CM-5: vor 1.0
-ändert sich das Format ohne Umstellung). Die CLI sagt das und ändert nichts, und der Server wird neu
-aufgesetzt ([betrieb.md](betrieb.md), „Upgrade“). Wer noch Daten in 0.1.x hat, exportiert sie **mit der alten Version, bevor
-der Server aktualisiert wird** (`symbolon account export`), öffnet den Export ebenfalls mit der alten Version
-(`symbolon account export --open alice.sym --out alice.json`; das braucht weder Konto noch Server), legt das Konto neu
-an, importiert die JSON-Datei mit `symbolon import` und löscht sie danach: Sie enthält alles im Klartext.
+verschlüsselt unter diesem KEK vor (07 CS-12).
 
 #### TPM einrichten (`--key-store tpm2`, 07 KS-17…KS-24)
 
@@ -1019,8 +1011,7 @@ symbolon breakglass veto ops dave                   # Widerspruch: beendet die E
 - **Ablauf** steht signiert in der Freigabe. Der Client des Empfängers hört ab dem Zeitpunkt nach **seiner eigenen
   Uhr** auf, den Tresor zu benutzen; der Client eines Tresor-Admins entzieht die Freigabe beim nächsten Lauf nach
   Ablauf und rotiert den Tresorschlüssel. **Ehrlich:** Bis dahin hält ein bösartiger Empfänger die bisherigen
-  Schlüssel, und was er gelesen hat, behält er (Einträge ändern, wenn nötig). Ältere Clients, die das Ablaufdatum
-  nicht kennen, lehnen den Tresor ab, statt die Freigabe für dauerhaft zu halten (15 TG-3): Team-Clients aktualisieren.
+  Schlüssel, und was er gelesen hat, behält er (Einträge ändern, wenn nötig).
 - **Anfragen** unterschreibt das anfragende Mitglied; der Admin-Client prüft sie gegen Org- und Konto-Log. Die
   Zustimmung ist eine normale Freigabe, die die Anfrage nennt; dieselbe Anfrage gibt nie eine zweite Freigabe. Nur für
   Tresore einer Organisation; höchstens 8 offene Anfragen je Konto, Gültigkeit 7 Tage.

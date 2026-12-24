@@ -273,7 +273,7 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   accepts without a question; the out-of-band question to the contact covers both). Unlike the account's own
   devices, a co-member keeps no distrust list: an authority A removed that a later entry of B adds again (AL-2, signed
   by an authority active on B) is accepted like any addition. A fork before the copy's first entry or a pin without a
-  copy (a state written before the copies existed, or a copy shortened by `MaxLogCopies`) cannot be compared
+  copy (none written yet, or a copy shortened by `MaxLogCopies`) cannot be compared
   (`sync.ErrNoCopy`) and stays stopped; the only way forward then is the explicit re-pin of PN-3 (`symbolon contact
   verify --accept-change`, `sync.Engine.AcceptKeyChange`), which takes the served log from genesis after the user
   typed the safety number, without comparing it with A: a user decision, never a sync.

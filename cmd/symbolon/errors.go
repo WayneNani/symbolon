@@ -72,11 +72,9 @@ var hints = []struct {
 		"command that syncs ('symbolon status') on the owner's device that changed the vault last, which sends what is " +
 		"missing, then try again; if it stays, the server withholds the key"},
 	{machine.ErrState, "the data of this machine does not open, and nothing was changed: platform-secret does not " +
-		"belong to it, a file is damaged, or version 0.1 wrote it, whose format later versions do not read (then set " +
-		"up the machine again in a new directory)"},
+		"belong to it, or a file is damaged (then set up the machine again in a new directory)"},
 	{account.ErrSaved, "the data of this device does not open, and nothing was changed: platform-secret does not " +
-		"belong to it, a file is damaged, or version 0.1 wrote it, whose format later versions do not read (then " +
-		"create the account again, in a new directory)"},
+		"belong to it, or a file is damaged (then pair or recover the device again, in a new directory)"},
 	{machine.ErrTrust, "SECURITY: the data does not belong to the trusted owner"},
 	{account.ErrPairing, "pairing failed: wrong code, or the server tampered with the messages"},
 	{account.ErrConfirm, "confirmation failed: wrong code, or the server tampered with the messages"},

@@ -68,7 +68,7 @@ func TestRecords(t *testing.T) {
 	}
 }
 
-// TestRecordFormat: tags and labels are stored; another client and an older version read them.
+// TestRecordFormat: tags and labels are stored; other clients read them.
 func TestRecordFormat(t *testing.T) {
 	want := &items.Plain{Type: "note", Title: "n", Tags: []string{"symbolon:org"}, Fields: []items.Field{
 		{Kind: "text", Label: "account-id", Value: "4"}, {Kind: "text", Label: "group-id", Value: "3"},

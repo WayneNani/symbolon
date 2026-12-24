@@ -170,11 +170,8 @@ func passwordPrompt(format string) string {
 	return "Password of the file: "
 }
 
-// errExportCode: an encrypted export does not open with its code. Version 0.1 wrote exports that later versions do not
-// read (spec/28 CM-5); from outside they look like a wrong code.
-const errExportCode = cliError("the export code does not open this export: another code, a damaged file, or version " +
-	"0.1 wrote it, whose format later versions do not read (then open it with 0.1: symbolon account export --open FILE " +
-	"--out FILE.json, and import the JSON file)")
+// errExportCode: an encrypted export does not open with its code.
+const errExportCode = cliError("the export code does not open this export: another code or a damaged file")
 
 // importError names the export code where the file's password is the code of an encrypted Symbolon export.
 func importError(format string, err error) error {

@@ -139,7 +139,7 @@ dictionaries. It returns an estimate in bits (log2 of the guesses an attacker wh
   field value of the item last changed. It is inside the item ciphertext (the server learns nothing) and
   informational like `trashed` (EN-5: never used for validation).
 - HE-27 (verdict): a password is **old** if `now − pw_changed ≥ 365 days` (`OldAfter`). A `pw_changed` in the future
-  counts as age 0. Items without `pw_changed` (written before AP 2.8 or imported) have an unknown age and are not
+  counts as age 0. Items without `pw_changed` (imported ones) have an unknown age and are not
   reported. "Old" is a hint, not a problem (NIST SP 800-63B advises against forced periodic changes): it does not
   change the exit code (§8).
 

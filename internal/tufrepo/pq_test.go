@@ -421,7 +421,8 @@ func TestHybridTargetsAndRelease(t *testing.T) {
 	old := tufrepo.FileInfo([]byte("x"))
 	delete(old.Hashes, tuf.HashSHA3)
 	if _, err := (tufrepo.Repo{Dir: w.r.Dir, Trusted: root1(w.r.Dir)}).WriteTargets(t0,
-		map[string]tuf.TargetFile{"v0.9.0/a": old}); !errors.Is(err, tufrepo.ErrSHA3) || !strings.HasSuffix(err.Error(), " for v0.9.0/a") {
+		map[string]tuf.TargetFile{"v0.9.0/a": old}); !errors.Is(err, tufrepo.ErrSHA3) ||
+		!strings.HasSuffix(err.Error(), " for v0.9.0/a") {
 		t.Fatal(err)
 	}
 	// A release without SHA256SUMS.sigs is refused; one without SHA256SUMS.sig is listed without it.

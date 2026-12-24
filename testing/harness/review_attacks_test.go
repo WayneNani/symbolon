@@ -65,8 +65,9 @@ func TestRule_VL3_MachineTakesAccountID(t *testing.T) {
 	}
 }
 
-// forgeOldHead stores a head by bob's superseded identity id, at his account position ref and a vault-log position before
-// it, at the end of the chain that bob accepted: what a removed authority with his old identity can write with the server.
+// forgeOldHead stores a head by bob's superseded identity id, at his account position ref and a vault-log position
+// before it, at the end of the chain that bob accepted: what a removed authority with his old identity can write with
+// the server.
 func forgeOldHead(t *testing.T, bob *device, vault logs.ID, id *crypto.AuthorityKeys, ref logs.LogRef, at items.LogRef) logs.HeadBinding {
 	t.Helper()
 	cur, _ := bob.e.VaultState(vault).Head()
@@ -85,9 +86,10 @@ func forgeOldHead(t *testing.T, bob *device, vault logs.ID, id *crypto.Authority
 }
 
 // TestRule_HD3_UnrelatedEntryNoAnchor (04 HD-3, 03 AN-1, OI-26; review finding S2): bob, a vault admin, rotates his
-// account. A removed authority holding bob's old identity, with the server, writes a head at a vault-log position before
-// the rotation. Bob demotes himself to read with a client that names this head unchecked. Alice's sync waits for its anchor (logs.ErrAnchorPending); an
-// unrelated entry of alice (an empty anchor) does not anchor it, only a release of bob (AN-4) does.
+// account. A removed authority holding bob's old identity, with the server, writes a head at a vault-log position
+// before the rotation. Bob demotes himself to read with a client that names this head unchecked. Alice's sync waits for
+// its anchor (logs.ErrAnchorPending); an unrelated entry of alice (an empty anchor) does not anchor it, only a release
+// of bob (AN-4) does.
 func TestRule_HD3_UnrelatedEntryNoAnchor(t *testing.T) {
 	f := newFamily(t)
 	n, alice := f.n, f.alice

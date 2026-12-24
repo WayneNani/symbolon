@@ -284,8 +284,8 @@ at setup (KS-14g); the app never picks a weaker store on its own;
 - KS-8 (local preferences): favourites are a device-local preference, not part of the item (no format change): a
   file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
   counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
-- KS-9 (security-key wraps, Linux, AP 2.3, OI-233): the platform secret can be wrapped under FIDO2 security keys. The
-  device record holds `security_keys = [SecurityKeyWrap]` with 1…4 entries:
+- KS-9 (security-key wraps, Linux and macOS, AP 2.3, OI-233): the platform secret can be wrapped under FIDO2 security
+  keys. The device record holds `security_keys = [SecurityKeyWrap]` with 1…4 entries:
   `SecurityKeyWrap = {credential: bytes, wrap: Wrap(K_unlock, "platform-secret", {authority, credential:
   H(credential_id)}, platform_secret), ?rp_id: text, ?authority: id, check: {passed: bool, aaguid: bytes(16)}}`,
   at most 4 keys and at most 8 entries (an anchor and an authority entry of the same key during KS-14f). `check` is
@@ -425,9 +425,9 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     register such a key later. Implemented in `internal/vaultapp/keyauthority.go`.
   - KS-14g (choice at setup): the app offers, in this order and preselecting the first available: (1) a security
     key (`security-key` store, as authority and lock, or with "protect only this device" as a dedicated lock);
-    (2) the Secret Service (KS-1, with KS-15); (3) the file store only with `SYMBOLON_KEY_STORE=file` (KS-6). It
-    names the chosen way and its `storage` value, and it never picks a weaker way without the user's choice
-    (27 HB-6).
+    (2) the system's key store (Linux: the Secret Service, KS-1, with KS-15); (3) the file store only with
+    `SYMBOLON_KEY_STORE=file` (KS-6). It names the chosen way and its `storage` value, and it never picks a weaker way
+    without the user's choice (27 HB-6).
 - KS-15 (Secret Service without a prompt, a hint): when `Unlock` on the collection completes without a prompt (the
   call returns the prompt path `/`), the app shows a lasting hint: "The keyring did not ask for a password. If it has
   no password or unlocks itself at login, it does not protect the vault against someone who can read your files,
@@ -452,10 +452,10 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     `delay` inhibitor for sleep and releases it only after dropping), when the app exits, 12 hours after the UV
     unlock that created it and after a failed unwrap. The next unlock is KS-10 again.
   - Fail closed: KS-16 is available only while the app watches these logind signals on a live system-bus
-    connection. If the watch cannot be set up or the connection drops, the app drops `session_wrap` at once and
-    offers no touch-only unlock until the watch is back. The setting "unlock with a touch until the screen locks"
-    is on by default only where the session reports `LockedHint` (GNOME, KDE Plasma); elsewhere (for example
-    wlroots lockers that do not set it) it is off, and the settings say why.
+    connection; on macOS, which has no such watch yet, it is not offered. If the watch cannot be set up or the
+    connection drops, the app drops `session_wrap` at once and offers no touch-only unlock until the watch is back. The
+    setting "unlock with a touch until the screen locks" is on by default only where the session reports `LockedHint`
+    (GNOME, KDE Plasma); elsewhere (for example wlroots lockers that do not set it) it is off, and the settings say why.
   - Memory: `session_wrap` and `s` live in memory that is locked (`mlock`) and excluded from core dumps
     (`MADV_DONTDUMP`); the desktop app sets `PR_SET_DUMPABLE` to 0 at start, which also refuses `ptrace` by other
     processes of the user. Nothing of KS-16 is written to disk; it does not change `storage`, and the server is not

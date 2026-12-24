@@ -8,8 +8,8 @@ type Error string
 func (e Error) Error() string { return string(e) }
 
 const (
-	// ErrUnsupported: security keys are reached over hidraw on Linux only (OI-230).
-	ErrUnsupported Error = "ctap: security keys are supported on Linux only"
+	// ErrUnsupported: this build has no access to security keys (Windows, OI-230; macOS without cgo).
+	ErrUnsupported Error = "ctap: security keys are not supported by this build"
 	// ErrNoDevice: no FIDO security key is connected (or none is accessible, SK-10).
 	ErrNoDevice Error = "ctap: no security key found"
 	// ErrNoCredential: none of the connected keys holds one of the account's credentials.

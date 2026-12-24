@@ -1,10 +1,10 @@
-//go:build !linux
+//go:build !linux && !(darwin && cgo)
 
 package hidraw
 
 import "github.com/WayneNani/symbolon/internal/ctap"
 
-// System reports ErrUnsupported: macOS and Windows use their platform APIs (OI-230).
+// System reports ErrUnsupported: Windows uses its platform API (OI-230), and on macOS IOKit needs cgo.
 func System() ([]ctap.Conn, error) { return nil, ctap.ErrUnsupported }
 
 // FromFD reports ErrUnsupported (27 is Linux only).

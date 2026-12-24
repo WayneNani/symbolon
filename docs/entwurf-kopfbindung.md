@@ -820,7 +820,7 @@ message GetHeadsResponse           { …; bool binds_heads = 3; }        // der 
 `log_seq` schickt der Client ab W3 bei **jedem** Kopf. `Append` (core/sync/transport.go) bekommt `Head logs.HeadBinding`,
 `HeadAppend` bekommt `LogSeq uint64`, `HeadPage` bekommt `Binds bool`.
 
-**Migration** 00041:
+**Migration**:
 
 ```sql
 alter table app.vault_heads add column log_seq bigint check (log_seq >= 0);  -- null: Altbestand
@@ -864,7 +864,7 @@ entfernen). Außerdem:
   danach an der Schranke statt an der Kette. Schlechter wird es dadurch nicht, der Weg heraus ist OI-335.
 - **Zeigt der Server ein verkürztes Log,** folgt die Nacharbeit dem gezeigten Log. Er könnte die Rolle auch ohne sie setzen.
 - **Keine Pause zwischen den Versuchen.** Der Betroffene schreibt nach Schritt 2 nicht mehr; gegen andere hilft Warten nicht.
-- **Alte Clients** (`make test-matrix`): Sie melden „update needed“, schreiben nichts und laufen sonst weiter.
+- **Alte Clients**: Sie melden „update needed“, schreiben nichts und laufen sonst weiter.
 
 **Nach dem Sicherheitsreview** (2026-12-24, oben und in 4.3, 4.5 eingearbeitet):
 

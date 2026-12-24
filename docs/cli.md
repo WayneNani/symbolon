@@ -71,9 +71,8 @@ verschlüsselt unter diesem KEK vor (07 CS-12). Geräte-Datensätze älterer Pre
 nicht migriert: Verzeichnis löschen und das Gerät neu koppeln bzw. wiederherstellen.
 
 **Verzeichnisse, Konten und verschlüsselte Exporte von 0.1.x** liest keine spätere Version (spec/28 CM-5: vor 1.0
-ändert sich das Format ohne Umstellung). Die CLI sagt das und ändert nichts, und der Server lehnt die Anmeldung eines
-solchen Kontos mit derselben Begründung ab. `symbolon-admin migrate` stellt eine Datenbank mit solchen Konten nur mit
-einem ausdrücklichen Schalter um ([betrieb.md](betrieb.md), „Upgrade“). Wer noch Daten in 0.1.x hat, exportiert sie **mit der alten Version, bevor
+ändert sich das Format ohne Umstellung). Die CLI sagt das und ändert nichts, und der Server wird neu
+aufgesetzt ([betrieb.md](betrieb.md), „Upgrade“). Wer noch Daten in 0.1.x hat, exportiert sie **mit der alten Version, bevor
 der Server aktualisiert wird** (`symbolon account export`), öffnet den Export ebenfalls mit der alten Version
 (`symbolon account export --open alice.sym --out alice.json`; das braucht weder Konto noch Server), legt das Konto neu
 an, importiert die JSON-Datei mit `symbolon import` und löscht sie danach: Sie enthält alles im Klartext.

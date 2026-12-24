@@ -18,7 +18,7 @@ side (AG-20…AG-22, PX-14…PX-18); a secret can release TOTP one-time codes wh
 (AG-23…AG-26); a confirmation code lets the human match a dialog to the session that asked (AG-27, PX-19).
 Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
 Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
-(the device side), `core/machine` (the agent side's account log), `server` (`AgentService`, migration 00024),
+(the device side), `core/machine` (the agent side's account log), `server` (`AgentService`),
 `cmd/symbolon` (`agent …`), `internal/agentproxy` and `cmd/symbolon-proxy`, `internal/vaultapp` and `ui/` (desktop
 dialog), `mobile/` and `android/` (approval screen of the Android app). User documentation: `docs/agents.md`.
 
@@ -168,7 +168,7 @@ purpose, nor whether a key is present (OI-242).
 - AG-8 (server, §3.1): stores the envelope for at most 10 minutes under the request id, bound to the calling
   machine; at most 4 open requests per machine and 32 per account; pings the account's subscribed devices (17 NT-1).
 
-### 3.1 Server (`AgentService`, migration 00024)
+### 3.1 Server (`AgentService`)
 
 | RPC | Privilege | Effect |
 |---|---|---|

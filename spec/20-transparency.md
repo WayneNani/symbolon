@@ -534,8 +534,8 @@ Labels (01 §13): `tlog-leaf` (prefix of `leaf_input`), `tlog-account` (tag), `t
 ## 8. Implementation and tests
 
 - Implementation: `core/tlog`, `core/crypto/note.go`, `core/sync/transparency.go`, `core/client/transparency.go`,
-  `server/internal/translog`, `server/internal/api/transparency.go`, `server/internal/store/tlog.go`, migrations 00022
-  and 00042, `internal/witness`, `cmd/symbolon-witness`, `cmd/symbolon/transparency_cmds.go`, `internal/vaultapp` (the
+  `server/internal/translog`, `server/internal/api/transparency.go`, `server/internal/store/tlog.go`,
+  `server/migrations`, `internal/witness`, `cmd/symbolon-witness`, `cmd/symbolon/transparency_cmds.go`, `internal/vaultapp` (the
   desktop and Android apps).
 - `core/tlog` and `core/crypto` (strict): RFC 9162 hashing against fixed vectors and against a naive recursive
   implementation for every tree size up to 70, inclusion and consistency proofs for every pair of sizes up to 70

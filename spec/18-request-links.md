@@ -173,7 +173,7 @@ enc, ct  = HPKE.SealBase(pk, info = LABEL("request") ‖ id, aad = pin, pt = CBO
 ## 7. Server (RL-10 … RL-16, RL-21)
 
 Connect service `symbolon.v1.RequestLinkService` (api/symbolon/v1/requestlink.proto), tables `app.request_links` and
-`app.request_submissions` with RLS and FORCE (migration 00017; renumber at merge). Mounted only when
+`app.request_submissions` with RLS and FORCE. Mounted only when
 `SYMBOLON_REQUEST_LINKS=on` and the server serves the page (`SYMBOLON_SHARE_DIR`); off by default (konzept 1.1).
 
 | RPC | Privilege | Effect |
@@ -219,10 +219,10 @@ Connect service `symbolon.v1.RequestLinkService` (api/symbolon/v1/requestlink.pr
   application logs; the audit trail records create, revoke, open, submit, inbox reads, deletions and the lock with the owner
   and a 32-bit `log_ref`; no IP addresses are stored.
 - Storage bound per account: 128 rows × 10 submissions × (16 400 + 32) bytes ≈ 21 MB, plus states and blobs.
-- A stored submission pings the devices of the request's owner (17 NT-1, content-free, trigger in migration 00017).
+- A stored submission pings the devices of the request's owner (17 NT-1, content-free).
 - Account deletion (05 §15.1) deletes the account's requests and submissions (trigger on `deleted_at`). The server
   export (EX-1) lists the account's request links: 8-hex log reference, times, limit, counts and state, nothing of
-  the link (migration 00019).
+  the link.
 
 ## 8. Submitter page (RL-17 … RL-19)
 

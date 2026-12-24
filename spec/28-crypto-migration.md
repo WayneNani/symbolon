@@ -495,7 +495,7 @@ account. Before a real generation exists, a test generation (§6) exercises the 
 
   **Found and fixed** (places that hard-wired generation 1): the bundle and hybrid signature bounds before decoding
   (`MaxBundleSize`, `MaxSignatureSize` 4096 → 8192), the emergency request bound (12, `MaxRequestSize`), the API
-  contract (bundles, hybrid signatures and emergency requests, CM-20) and the schema (migration 00029); the authority
+  contract (bundles, hybrid signatures and emergency requests, CM-20) and the schema; the authority
   seed length (restoring keys from a wrap, CM-19); the derivations of passkey, recovery and emergency authorities and
   `K_bind` (now per generation of the authority's record); the PRF input (`account.PRFInputOf`); the generation of
   new devices, identities, passkeys, recovery and emergency authorities (CM-19).

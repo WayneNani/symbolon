@@ -2,6 +2,12 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-24 (Keine Rücksicht auf Stände vor 1.0)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Ältere Stände | Vor 1.0 **keine Rücksicht auf ältere Stände**; die Migrationen sind zu einer zusammengefasst (Nummern wie „Migration 00034“ in älteren Einträgen meinen den Stand von Commit 5008613) | Niemand nutzt Symbolon vor 1.0, auch die eigene Instanz wird neu aufgesetzt | OI-343 |
+
 ## 2026-12-23 (Eigenschafts- und Mutationstests für TypeScript)
 
 | Thema | Entscheidung | Begründung | Konzept |

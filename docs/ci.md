@@ -64,8 +64,7 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
   `mutation-diff` zählt sie zusammen (`scripts/mutonce-sum.sh`), nennt die Überlebenden und verlangt 95 %; fehlt ein Teil,
   ist es rot. Ohne geänderte Zeilen in den strengen Paketen sind alle nach einer halben Minute grün.
 - **server-db:** die Server-Tests unter `-race` gegen einen Postgres-18-Service (Digest gepinnt), der
-  Ende-zu-Ende-Test muss wirklich laufen, `make test-versions` (die heutigen Programme öffnen die Daten früherer
-  Stände, `release.md` „Versionstests“), und `make generate-api` ohne Diff.
+  Ende-zu-Ende-Test muss wirklich laufen, und `make generate-api` ohne Diff.
 - **server-gates:** gegen denselben Service die Anweisungsabdeckung des Servers (`make cover-server`) sowie
   Bedingungsabdeckung und MC/DC der Server-Pakete (`make mcdc-server`, ≥ 90 % je Paket), danach die
   Ende-zu-Ende-Tests in der Test-Generation (`make test-testgen-server`): echte API und echtes Schema mit den
@@ -93,8 +92,8 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 
 ### server-checks.yml
 
-- **migrations:** im Pull Request dürfen angewendete Migrationen sich nicht ändern (Vergleich mit der PR-Basis);
-  squawk (Version und SHA-256 gepinnt) prüft alle Migrationen nach `MIGRATIONS_LINT_AFTER` (Makefile, derzeit 25).
+- **migrations:** Migrationen aus dem neuesten Release-Tag ab v1.0 dürfen sich nicht ändern (ohne einen solchen Tag
+  prüft der Schritt nichts und sagt das); squawk (Version und SHA-256 gepinnt) prüft alle Migrationen.
 - **image:** baut das Server-Image, vergleicht dessen Binaries byte-genau mit denen von `scripts/build-release.sh`
   auf dem Runner und die Link-Seiten im Image mit `share/SHA256SUMS`, prüft User 65532 und fehlende Shell und macht
   einen Rauchtest gegen einen Wegwerf-Postgres, mit `SYMBOLON_SHARE_DIR` auf die Seiten im Image (der Server
@@ -163,9 +162,6 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
   ausstehender Rotation und Vorgang gegen die Antwort der Spec (`testing/harness/combinations_test.go`, etwa eine
   Minute). Jeder Pull Request prüft in `go`, `race` und `testgen` eine Auswahl davon, in der jedes Paar vorkommt; alle
   laufen von Hand mit `SYMBOLON_COMBINATIONS=all go test -run '^TestCombinations' ./testing/harness`.
-- **versions:** `make test-matrix` gegen einen Postgres-18-Service: die Programme früherer Stände, hier aus ihrem Tag
-  gebaut, gegen die heutigen in beiden Richtungen, und das erste Öffnen alter Daten an jeder Stelle abgebrochen
-  (`release.md` „Versionstests“). Den kurzen Teil davon prüft `server-db` in jedem Pull Request.
 - **simulation:** die Simulation mehrerer Konten und Geräte (`testing/harness/simulation_test.go`,
   `scripts/simulation.sh`) mit zufälligem Seed, vier Gruppen nebeneinander, zusammen etwa 20 min. Im Pull Request läuft
   dieselbe Simulation kurz und mit festem Seed als Teil von `go` und `race`. Bei einem Fehler steht der Seed im Log, und

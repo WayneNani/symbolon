@@ -325,7 +325,7 @@ CsUYapGGPo4dkMgIAUqom/Xajj7h2fB2MPA3j2jxq2I=    # Wurzel, Base64 kanonisch, 32 B
 - Speicherung **je Gegenzeichner atomar** (Review M-4): ein Datensatz `(Name, Größe, Wurzel, Zeit, signierter
   Checkpoint, alle Zeilen)`, der nur als Ganzes ersetzt wird. Sonst könnten nach Teilfehlern die Ed25519-Zeile für
   Größe N und die ML-DSA-Zeile für M ≠ N liegen, und CS-1 wäre nie erfüllt. Blätter, Frontier und Trigger
-  (Migration 00022) bleiben, wie sie sind.
+  bleiben, wie sie sind.
 
 ### 3.6 Clients
 
@@ -681,7 +681,7 @@ Quellen nachgeprüft. Wo die Behandlung vom Vorschlag abweicht, steht die Begrü
 | M-2 | mittel | Squatting eines Origins im Witness-Netz | ja (participate.md: Zeugen ändern Einträge nie) | 8.6; hostbasierter Origin mit Nachweis der Domainkontrolle; E3, E8 |
 | M-3 | mittel | Monokultur der Zeugen; zurückgesetzter Zeugenzustand | ja (WI-6 regelt nur Seed-Verlust) | 8.2; WP-3 Seed und Zustand gekoppelt. **Abweichung:** die Implementierung zeigt nicht der Client-Status, sondern docs/betrieb.md, weil sie nur auf About-Seiten steht |
 | M-4 | mittel | Push-Worker je Prozess; Speicherung je Key-ID bricht die UND-Zählung; Prüfung der Push-Antworten fehlt | ja | LK-3, WP-1 (ein Worker), 3.5 (atomar je Gegenzeichner), WP-1 (Prüfpfad von `AddCosignature`) |
-| N-1 | niedrig | Wirkung des Zukunftszeitstempels ungenau, Fix unvollständig, Server-Cast `int64` | ja (core/sync/transparency.go:897-902, :630-631; Migration 00022:43) | 8.4 präzisiert; CS-2 und E10 vereinheitlicht; Umsetzung durch einen anderen Agenten |
+| N-1 | niedrig | Wirkung des Zukunftszeitstempels ungenau, Fix unvollständig, Server-Cast `int64` | ja (core/sync/transparency.go:897-902, :630-631) | 8.4 präzisiert; CS-2 und E10 vereinheitlicht; Umsetzung durch einen anderen Agenten |
 | N-2 | niedrig | Log-Schlüssel nicht pinnen; Beweis braucht Konsistenzbeweis | ja | LK-4, CL-5 |
 | N-3 | niedrig | tlog-witness-Zusammenfassung unvollständig (400, 422 bei `old 0`, Monitor bis 1 h, atomar, 409 durch Dritte) | ja | §2, WP-2, 8.6 |
 | N-4 | niedrig | CP-3 nicht strikt genug | ja | CP-3; erwartete Abweichungen im Differenztest (6) |

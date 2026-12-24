@@ -454,7 +454,7 @@ revision. An empty vault hashes `CBOR([])`.
     today with bytes nobody can read.
   - There is no exception, also not after a restore (OI-336, owner 2026-12-23): the re-upload (28 RU-3) stops before the
     first entry whose head the server lost, and an admin goes on with `resolve-fork` (03 VL-10).
-  - Implemented in migration 00041 (`app.check_log_chain`, `app.check_head_chain`) and `testing/harness/memserver`; both
+  - Implemented in `app.check_log_chain` and `app.check_head_chain` and `testing/harness/memserver`; both
     pass one table of decisions (`testing/harness/headcases`). Clients state the position with every head
     (`sync.HeadAppend.LogSeq`) and learn from `sync.HeadPage.Binds` whether the server applies the rule (HD-12).
 
@@ -535,7 +535,7 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   would exceed either is refused (`ResourceExhausted`, `sync.ErrRateLimited`). The defaults are 2 GiB per vault and
   8 GiB per account (server configuration `SYMBOLON_ATTACHMENT_VAULT_QUOTA`, `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA`, in
   bytes). Clients additionally refuse attachments above their own limit before encrypting (CLI: 256 MiB by default).
-- AT-9 (storage choice): chunks are stored in Postgres (`bytea`, migration 00008) rather than a blob directory: the
+- AT-9 (storage choice): chunks are stored in Postgres (`bytea`) rather than a blob directory: the
   same RLS + FORCE, role checks and audit trigger as item blobs, no file paths built from request data (no traversal,
   no symlink races, no file-descriptor exhaustion), deletion in the same transaction as the purge (TR-5), one backup
   path (the existing Postgres backup) and no second store to secure and monitor. The cost (database size, about

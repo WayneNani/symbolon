@@ -168,7 +168,7 @@ transports are not supported (OI-231).
      build the entry, the client calls `RevokeAuthority` for the chosen id, which removes the credential at the server
      again (also while no authority with that id is registered); an upload that fails later is retried like every
      pending entry (§18). The server takes one credential per authority id and only before that authority is
-     registered (migration 00037), so that no session can add a sign-in to an existing passkey.
+     registered, so that no session can add a sign-in to an existing passkey.
 - SK-4a (local attestation check, native clients): before step 3 of SK-4 and for every dedicated credential of 07
   KS-9, the client checks the attestation the key returned, for itself only:
   1. accepted is format `packed` with `x5c` (full attestation); every other format (`packed` without `x5c`, i.e.
@@ -641,7 +641,7 @@ held the member's TKs. Grants and rotations always use the member's current iden
 - SH-1 (server access mirror): the server cannot verify signatures. It keeps a mirror of vault and org membership
   that the clients set from the entries they append (`SetVaultMember`, `SetOrgMember`, `SharingService`); the mirror
   decides only who may read and write which opaque bytes. Clients trust nothing but their validated logs. Org roles
-  in the mirror (migration 00006): `owner` and `admin` (append to the org log, change the mirror, create
+  in the mirror: `owner` and `admin` (append to the org log, change the mirror, create
   invitations), `manager` (a member that manages a group in the org log: may append, OI-43), `member`, and
   `invited` (redeemed an invitation, not admitted yet). The client that appends an org entry sets the mirror role
   that the validated log implies for every account whose role the entry changes (`add-member` → `member`,
@@ -675,7 +675,7 @@ held the member's TKs. Grants and rotations always use the member's current iden
   each other's whole log under SH-2 (normal rules), and when they stop again the cut-off moves to the new length. Where
   SH-2 gives the whole log for another reason (an author in one of the caller's vaults or orgs, an account invited to an
   org the caller administers), that wins. A deleted account is governed by AD-5 alone (its cut-offs are dropped).
-  Memberships that ended before the server recorded cut-offs (migration 00011) have none. `GetPeerAccountLog` marks a
+  Memberships that ended before the server recorded cut-offs have none. `GetPeerAccountLog` marks a
   prefix as `truncated`; the flag does not say whether the account's log continued, and clients validate what they
   receive without relying on it (03 VL-3a). A malicious server can serve more than the prefix (a privacy breach of data
   it holds anyway; the client validates it as usual) or less (fail closed). An account that never shared with a former
@@ -703,7 +703,7 @@ held the member's TKs. Grants and rotations always use the member's current iden
   prefix as `truncated`; full reads under SH-2 or AD-5 win and are not marked. Deleted accounts: AD-5 alone decides
   (the vault cut-offs of a deleted account are dropped with its SH-2a cut-offs); its readers are the members of every
   vault and org the account was ever a member of, a superset of SH-2b's readers, so the rules agree on who reads and
-  AD-5 lifts the limit (as for SH-2a). Memberships that ended before migration 00012 have no vault cut-off and are not
+  AD-5 lifts the limit (as for SH-2a). Memberships that ended before the server recorded them have no vault cut-off and are not
   backfilled: the server kept no log lengths at removal, and the timestamps it kept (`created_at` of log entries, the
   audit trail) are transaction start times that do not order an append against a concurrent removal, so a derived
   cut-off could include an entry written after the end or omit one a member read before it. A later member of such a
@@ -992,7 +992,7 @@ Phase-2 details:
   account that the server no longer takes as a member (it left the org or was deleted) is done, for it has no access.
   A server that shows an older log gets the roles of that log: less than it can do by itself.
   Every `SetVaultMember` names the vault-log position its role comes from: the last entry of the validated log the client
-  read (OI-337, owner 2026-12-23; implemented: migration 00041, `sync.Transport.SetVaultMember`). The server refuses a position beyond its last stored
+  read (OI-337, owner 2026-12-23; implemented: `sync.Transport.SetVaultMember`). The server refuses a position beyond its last stored
   entry and one older than the position of the account's last accepted change, also if that change removed the account; an
   equal position is accepted, so a repeated follow-up is harmless and step 2 can lower a role before the entry exists. A
   late call of a former admin can therefore not overwrite a role from a newer log. A refusal is `ErrConflict`: the client
@@ -1074,7 +1074,7 @@ Machine M                                     Server                          Ad
   registered for the caller's account. The vault-log grant is what the machine checks; the server-side grant is
   access control only, and it counts only while the machine's account is itself a member of the vault (server-side
   mirror, any role): an account that another admin removes from a vault it had created loses its machines' access at
-  the same moment, in sessions that exist too (`app.machine_vault`, migration 00036). Every `rotate` of the vault gives
+  the same moment, in sessions that exist too (`app.machine_vault`). Every `rotate` of the vault gives
   the machine an envelope with the new key (03 VL-5; `PutMachineEnvelope` with the seq of the `rotate`), whatever the
   reason: a removed authority (§6 step 5), another machine revoked, a completed interrupted rotation (RV-7). Removal is
   `revoke` + `rotate` in the vault log (§9) and `RevokeMachine` at the server.
@@ -1107,7 +1107,7 @@ Machine M                                     Server                          Ad
   again. A machine approved before and named by its id prefix (a pin, MA-1) needs no request and opens no window.
 
 Implemented in `core/machine` (`Prepare`, `Init`, `AcceptFrom`, `Secrets`), `core/client` (`MachineSession`,
-machine RPCs), the server (`MachineService`, migrations 00004 and 00033) and `cmd/symbolon`
+machine RPCs), the server (`MachineService`) and `cmd/symbolon`
 (`machine init|approve|accept`).
 A machine inside a Kubernetes cluster that serves the External Secrets Operator is specified in 21.
 The broker, a machine that exchanges OIDC ID tokens of CI jobs for short-lived credentials, is specified in 22.
@@ -1178,7 +1178,7 @@ Specified in [12-emergency-access.md](12-emergency-access.md) (AP 3.6, OI-18 dec
 (`shamir-share`), activation requests signed by a trustee, a waiting period counted by each trustee's own clock,
 releases by SC to the requester (`shamir-release`), combination only in the requester's client, the owner's veto as
 removal plus rotation, activation as recovery (§4) with the emergency authority. Server: `EmergencyService`
-(12 §8), migration 00013. Recovery delegates of draft 0 are removed (review H3).
+(12 §8). Recovery delegates of draft 0 are removed (review H3).
 
 ## 15. Account deletion, data export and server audit (phase 2, AP 2.9, GDPR)
 
@@ -1207,7 +1207,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   an authority of its own (02 LC-1). The authority must therefore have been registered **at least 7 days ago, or with
   the account** (its founding device). `app.delete_own_account(authority)` decides this in the transaction that
   deletes, under a lock on the account and the authority, by the database's own time of the registration, which the
-  server's runtime role cannot write (migration 00037); `BeginAccountDeletion` tells a younger authority beforehand,
+  server's runtime role cannot write; `BeginAccountDeletion` tells a younger authority beforehand,
   with `PERMISSION_DENIED` and the detail `DeletionNotYet { allowed_from }`. A stolen session (token and session key)
   thus cannot delete the account at once: for 7 days every client of the account warns about the foreign authority
   and can revoke it (RV-8). An honest device added within the last 7 days gets a message of its own with the time; the

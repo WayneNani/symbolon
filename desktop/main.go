@@ -9,23 +9,18 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	goruntime "runtime"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/logger"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/linux"
 
-	"github.com/WayneNani/symbolon/desktop/internal/dbusapi"
 	"github.com/WayneNani/symbolon/desktop/internal/shell"
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/hidbroker"
 	"github.com/WayneNani/symbolon/internal/importworker"
-	"github.com/WayneNani/symbolon/internal/keystore"
-	"github.com/WayneNani/symbolon/internal/keystore/secretbus"
 	"github.com/WayneNani/symbolon/internal/pwned"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 	"github.com/WayneNani/symbolon/internal/version"
@@ -71,12 +66,21 @@ func run() int {
 		fmt.Fprintln(os.Stderr, "symbolon-desktop: process hardening failed:", err)
 	}
 	rt := &runtimeShell{}
-	app := vaultapp.New(vaultapp.Config{Dir: dir, Store: keyStore(dir), Net: vaultapp.NewClientConnector(nil),
-		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux",
-		AgentSocket: agentSocket(), OnSSH: rt.emitSSH, OnBrokenChain: rt.emitBroken, Breach: pwned.New(nil, nil),
-		SecurityKeys: hidbroker.Desktop(os.Getenv), AutoType: newAutoTyper(rt), ImportWorker: importWorker(),
-		Ready: guardReady})
-	serveBrowser(app, rt)
+	store, storage := keyStore(dir)
+	cfg := vaultapp.Config{Dir: dir, Store: store, Storage: storage, Net: vaultapp.NewClientConnector(nil),
+		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: platform, OnSSH: rt.emitSSH,
+		OnBrokenChain: rt.emitBroken, Breach: pwned.New(nil, nil), SecurityKeys: hidbroker.Desktop(os.Getenv),
+		AutoType: newAutoTyper(rt), Ready: guardReady}
+	// Not on macOS yet: the SSH agent, the browser extension, the import, whose worker has no sandbox there, and the
+	// updates, which need signed releases (docs/desktop.md).
+	onLinux := platform == "linux"
+	if onLinux {
+		cfg.AgentSocket, cfg.ImportWorker = agentSocket(), importWorker()
+	}
+	app := vaultapp.New(cfg)
+	if onLinux {
+		serveBrowser(app, rt)
+	}
 	err = wails.Run(&options.App{
 		Title:     "Symbolon",
 		Width:     1100,
@@ -87,6 +91,7 @@ func run() int {
 			Assets:     dist,
 			Middleware: shell.Headers,
 		},
+		Menu:                     appMenu,
 		Bind:                     []any{vaultapp.NewBindings(app)},
 		EnableDefaultContextMenu: false,
 		DragAndDrop:              &options.DragAndDrop{DisableWebViewDrop: true},
@@ -98,7 +103,9 @@ func run() int {
 			rt.start(ctx)
 			installGuard()
 			watchLock(ctx, app)
-			go checkUpdates(ctx, dir)
+			if onLinux {
+				go checkUpdates(ctx, dir)
+			}
 		},
 		OnDomReady: func(context.Context) { installGuard() },
 		OnShutdown: func(context.Context) { app.Shutdown() },
@@ -121,20 +128,13 @@ func importWorker() string {
 	return exe
 }
 
-// dataDir is $SYMBOLON_DESKTOP_HOME, else $XDG_DATA_HOME/symbolon-desktop, else ~/.local/share/symbolon-desktop
-// (never the CLI's directory: the app is a device of its own, spec/07 §2.4).
+// dataDir is $SYMBOLON_DESKTOP_HOME, else the platform's directory for the app (never the CLI's directory: the app is
+// a device of its own, spec/07 §2.4).
 func dataDir() (string, error) {
 	if d := os.Getenv("SYMBOLON_DESKTOP_HOME"); d != "" {
 		return d, nil
 	}
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "symbolon-desktop"), nil
-	}
-	h, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(h, ".local", "share", "symbolon-desktop"), nil
+	return defaultDataDir()
 }
 
 // agentSocket is the socket of the SSH agent (spec/09 SA-10): $XDG_RUNTIME_DIR/symbolon/ssh-agent.sock, the same
@@ -157,34 +157,5 @@ func serveBrowser(app *vaultapp.App, rt *runtimeShell) {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "symbolon-desktop: no browser extension channel:", err)
-	}
-}
-
-// keyStore returns the key store (07 KS-1, KS-6): the Secret Service, or the file only with the explicit setting
-// SYMBOLON_KEY_STORE=file. Without a Secret Service there is none and setup is refused.
-func keyStore(dir string) keystore.Store {
-	if os.Getenv("SYMBOLON_KEY_STORE") == keystore.KindFile {
-		return keystore.File{Dir: dir}
-	}
-	api, err := secretbus.NewSecretService()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "symbolon-desktop: no Secret Service on the session bus; setup is refused "+
-			"(SYMBOLON_KEY_STORE=file stores the key in a file without user presence)")
-		return nil
-	}
-	return keystore.SecretService{API: api}
-}
-
-// watchLock locks the app on screen lock and before suspend (logind, 07 KS-5). Without a system bus or logind the
-// idle timer remains.
-func watchLock(ctx context.Context, app *vaultapp.App) {
-	conn, err := dbus.ConnectSystemBus()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "symbolon-desktop: no system bus; locking on idle only")
-		return
-	}
-	if err := dbusapi.WatchLock(ctx, conn, func(dbusapi.Reason) { app.Lock() }); err != nil {
-		_ = conn.Close()
-		fmt.Fprintln(os.Stderr, "symbolon-desktop: no logind session; locking on idle only")
 	}
 }

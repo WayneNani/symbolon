@@ -9,6 +9,13 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Plattformen | 1.0 liefert **Linux, macOS, Android, CLI und die Erweiterung für Chromium und Firefox**; Windows und iOS folgen | Die Mac-App entsteht parallel | OI-13 |
 | Stände vor 1.0 | **Keine Rücksicht**: keine Umstellung alter Dateien, Einträge oder Datenbanken, keine Sonderwege für ältere Clients und Server. Die Migrationen sind zu einer zusammengefasst (Nummern wie „Migration 00034“ in älteren Einträgen meinen den Stand von Commit 5008613) | Vor 1.0 nutzt niemand Symbolon, auch die eigene Instanz wird neu aufgesetzt; jeder Sonderweg ist Code, den ein Audit prüfen müsste | OI-322, OI-327, OI-343 |
 
+## 2026-12-24 (Desktop-App unter macOS, spec/26 WV-2a)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Webview-Schutz | **Eigenes Objekt anstelle des Wails-Objekts** als Navigations-Delegate und einziger Nachrichtenempfänger, nur Erlaubtes geht weiter | Wails hat unter macOS keine Navigationssperre und keine Stelle für einen Filter. Was eine neue Wails-Version zusätzlich annimmt, kommt so nicht an ihm vorbei; findet die App das Objekt nicht, beendet sie sich | 9.3 |
+| Import | **Vorerst aus** statt ohne Sandbox | Der Import-Prozess liest fremde Dateien, während die App offen ist | 12.4 |
+
 ## 2026-12-24 (Schlüsselspeicher unter macOS, spec/07 §2.4b, OI-71)
 
 | Thema | Entscheidung | Begründung | Konzept |

@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -9,6 +10,7 @@ import (
 // then exits with an error instead of running the webview unfiltered (OI-78); with the handler, the handler is
 // blocked and the filter takes its place. The gate of the bindings opens only then (spec/26 WV-3).
 func TestGuardFailsClosed(t *testing.T) {
+	guardReady, readyOnce = make(chan struct{}), sync.Once{} // other tests may have opened the gate
 	if installed, _ := probeFilter(false); installed {
 		t.Fatal("filter reported as installed without a Wails handler")
 	}

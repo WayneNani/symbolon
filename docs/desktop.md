@@ -1,11 +1,11 @@
 # Desktop-App (`symbolon-desktop`)
 
-Stand: AP 2.2, 2.12 (SSH-Agent) und 4.3 (Auto-Type), Linux zuerst. Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
+Stand: AP 2.2, 2.12 (SSH-Agent) und 4.3 (Auto-Type), Linux zuerst; macOS siehe [unten](#unter-macos). Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
 [entscheidungen.md](entscheidungen.md) (2026-11-23, AP 2.2).
 
 Die Desktop-App ist der Go-Kern mit der gemeinsamen React-Oberfläche aus `ui/` in der Webview des Systems
-(WebKitGTK unter Linux), verbunden über **Wails v2.17.1**. Sie ist ein **eigenes Gerät** des Kontos mit eigenem
-Datenverzeichnis und eigenem Geräteschlüssel; sie wird per Kopplungscode mit einem vorhandenen Gerät (zum Beispiel der
+(WebKitGTK unter Linux, WKWebView unter macOS), verbunden über **Wails v2.17.1**. Sie ist ein **eigenes Gerät** des
+Kontos mit eigenem Datenverzeichnis und eigenem Geräteschlüssel; sie wird per Kopplungscode mit einem vorhandenen Gerät (zum Beispiel der
 CLI) verbunden.
 
 ## Aufbau
@@ -15,7 +15,7 @@ CLI) verbunden.
 | `internal/vaultapp` | Logik der App ohne Wails und ohne cgo: Gerätedatensatz, Kopplung, Entsperren und Sperren (Leerlauf mit injizierbarer Uhr), Sync, die schmalen Bindings (`Bindings`, eine Methode pro Methode von `VaultBackend`), Zwischenablage mit Ablauf, Fehlercodes, SSH-Agent im App-Prozess (`sshagent.go`). Getestet mit dem Memserver, ohne Netz |
 | `internal/sshlocal`, `internal/agentsock`, `core/sshagent` | Mit der CLI geteilt: Einstellungen und Protokoll des Agenten (verschlüsselt unter K_state), Socket, Peer-Prüfung, Annahme-Schleife, Protokoll und Regeln (spec/09) |
 | `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch; der TPM2-Speicher (KS-17…KS-24, `internal/keystore/tpmstore` über `internal/tpm2` und go-tpm) ist nur in der CLI und wird in die App nicht gelinkt |
-| `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
+| `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre und IPC-Filter (`guard.go`, `guard_linux.c`, `guard_darwin.m`, cgo), alles Übrige je System in `platform_<os>.go` und `clipboard_<os>.go` |
 | `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand mit kurzem Aufschub bis zur Sperre); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
 | `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
 | `desktop/internal/enclave` | Nur macOS: Secure Enclave über CryptoKit für den Schlüsselspeicher `keystore.Enclave` (spec/07 KS-26…KS-30). Der Swift-Teil wird vorher mit `go generate ./internal/enclave` gebaut (Command Line Tools genügen). `SYMBOLON_TEST_ENCLAVE=1 go test ./internal/enclave` prüft auch die echte Abfrage; ohne die Variable erscheint keine. Die CI baut das Paket nicht |
@@ -67,6 +67,19 @@ Tests der Logik laufen mit den normalen Gates des Hauptmoduls (`make test`, `mak
 und beide Dateien im selben Commit prüfen. Fehlercodes, Meldungs- und Feldarten stehen in
 `ui/src/backend/values.json` (`-run Values -update`); Tests vergleichen damit die Listen des UI und der Android-App.
 
+### macOS
+
+Auf einem Mac mit Apple-Chip, mit den Command Line Tools (kein Xcode): zuerst das UI wie oben ohne Container bauen
+und nach `desktop/frontend/dist` kopieren, dann
+
+```sh
+tools/desktop/macos.sh                           # Ergebnis: out/desktop/Symbolon.app
+```
+
+Die App ist nur für diesen Mac signiert (ad hoc, mit gehärteter Laufzeit); fertige Pakete brauchen eine Developer ID
+und kommen später. Die Tests: `(cd desktop && go generate ./internal/enclave && go test -tags desktop,production ./...)`.
+Die CI baut die Mac-Fassung nicht (weder `desktop/` noch `internal/ctap/hidraw` mit cgo).
+
 ## Starten
 
 ```sh
@@ -75,7 +88,7 @@ out/desktop/symbolon-desktop
 
 | Variable | Wirkung |
 |---|---|
-| `SYMBOLON_DESKTOP_HOME` | Datenverzeichnis; sonst `$XDG_DATA_HOME/symbolon-desktop`, sonst `~/.local/share/symbolon-desktop`. Nie das Verzeichnis der CLI |
+| `SYMBOLON_DESKTOP_HOME` | Datenverzeichnis; sonst `$XDG_DATA_HOME/symbolon-desktop`, sonst `~/.local/share/symbolon-desktop`; unter macOS `~/Library/Application Support/symbolon-desktop`. Nie das Verzeichnis der CLI |
 | `SYMBOLON_KEY_STORE=file` | Geräteschlüssel in einer Datei statt im Secret Service (KS-6): keine Bestätigung beim Entsperren. Nur für Systeme ohne Secret Service, bewusst gewählt |
 
 ### Einrichten (Kopplung)
@@ -197,6 +210,18 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   `flatpak override --user --device=all space.symbolon.Desktop` gibt der App selbst alle Geräte frei; dann versucht
   sie `/dev/hidraw*` zuerst (27 HB-5). Ein FIDO2-Portal (credentialsd) ersetzt den Vermittler, sobald es
   `hmac-secret`/PRF durchreicht und in den Distributionen ist (OI-275).
+
+## Unter macOS
+
+Was anders ist als unter Linux:
+
+- **Schlüsselspeicher:** Secure Enclave statt Secret Service. Touch ID oder das Anmeldepasswort entsperrt; das Gerät
+  gilt als hardwaregeschützt. Security-Keys gehen wie unter Linux, ohne Vermittler.
+- **Sperren** auch beim Wechsel zu einem anderen Benutzer.
+- **Zwischenablage:** Der Hinweis heißt `org.nspasteboard.ConcealedType`; kopierte Werte gehen nicht über die
+  allgemeine Zwischenablage an andere Geräte. Fremde Inhalte liest die App nie.
+- **Noch nicht dabei:** Import (dem Import-Prozess fehlt eine Sandbox, OI-104), Browser-Erweiterung, Auto-Type (OI-262)
+  und Updates (brauchen signierte Releases).
 
 ## SSH-Agent (AP 2.12)
 

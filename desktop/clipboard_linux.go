@@ -8,7 +8,12 @@ void symbolon_clipboard_set(const char *text, size_t len);
 */
 import "C"
 
-import "unsafe"
+import (
+	"context"
+	"unsafe"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+)
 
 // setSecretText puts text on the clipboard with the password-manager hint, on the GTK main thread
 // (clipboard_linux.c). The C copy of the value is wiped and freed here; GTK owns its own copy until the clipboard
@@ -25,3 +30,6 @@ func setSecretText(text string) {
 	C.free(p)
 	clear(b)
 }
+
+// clipboardText reads the clipboard.
+func clipboardText(ctx context.Context) (string, error) { return runtime.ClipboardGetText(ctx) }

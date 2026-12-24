@@ -246,12 +246,14 @@ at setup (KS-14g); the app never picks a weaker store on its own;
 - KS-5 (lock): the platform secret, `KEK_dev`, the device keys, AK, the TKs, `K_state` and every decrypted item
   exist in memory only while the app is unlocked; it drops them (and overwrites the buffers it owns) when it locks:
   after an idle time without a call from the UI (default 5 minutes), when the session is locked or the system
-  prepares to sleep (logind `Lock`, `LockedHint`, `PrepareForSleep`), or on the user's request. Unlocking repeats
+  prepares to sleep (logind `Lock`, `LockedHint`, `PrepareForSleep`; macOS: `com.apple.screenIsLocked`,
+  `NSWorkspaceWillSleepNotification`, and a switch to another user), or on the user's request. Unlocking repeats
   KS-2 (Secret Service) or KS-10 (security keys). The only thing that survives a lock is the memory-only
   `session_wrap` of KS-16, and only an idle lock. Values copied to the
   clipboard are cleared after 30 s or at the lock, but only while the clipboard still holds them. A copied value is
   marked as a secret for clipboard managers and histories (Linux: the extra target `x-kde-passwordManagerHint` with
-  the value `secret`, honoured by Klipper, CopyQ, GPaste, cliphist and others), goes to CLIPBOARD only (never to the
+  the value `secret`, honoured by Klipper, CopyQ, GPaste, cliphist and others; macOS: the type
+  `org.nspasteboard.ConcealedType`, and no transfer to other devices by Universal Clipboard), goes to CLIPBOARD only (never to the
   PRIMARY selection, which a middle click pastes) and is never handed to a clipboard manager for storing. A manager
   that ignores the hint can still record it; the 30 s clearing does not reach such a copy.
 - KS-5a (a lock does not wait, desktop and Android app): a lock MUST NOT wait for the user, a server, the key store or
@@ -267,10 +269,11 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     deletion of the account (its local data is removed when the server confirms it) and the settling of a passkey
     registration that failed half-way.
   - Limit: a read or write on a file system that does not answer (a network mount) cannot be cancelled.
-- KS-5b (sleep, Linux desktop): the app holds a `delay` inhibitor for `sleep` at logind (`Manager.Inhibit`), so that the
+- KS-5b (sleep, desktop): the app holds a `delay` inhibitor for `sleep` at logind (`Manager.Inhibit`), so that the
   system sleeps only after the lock and no key is written to the disk by a hibernation. It releases the inhibitor as
   soon as the lock is done and takes a new one after waking up (`PrepareForSleep(false)`). Best effort: logind waits at
   most `InhibitDelayMaxSec` (default 5 s), and without logind, or when it refuses, the app works without the inhibitor.
+  macOS waits for the app to handle the sleep notification; the app locks in it and holds up the sleep for at most 2 s.
 - KS-6 (fallback): a 0600 file next to the device record, as in the CLI, only if the user explicitly selects it
   (`SYMBOLON_KEY_STORE=file`). The app never falls back on its own: without a Secret Service and without that
   setting it refuses setup. Such a device registers `"software"` as well, and the app shows that the key is in a

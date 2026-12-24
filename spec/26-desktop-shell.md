@@ -17,11 +17,16 @@ numbered WV-1…
   hands out is narrow (one field per call; the secret-releasing calls share the rate limit of OI-170, `CodeQuota`).
 - WV-2 (IPC filter, fail closed): the shell blocks Wails's handler of the webview's IPC messages and passes on only
   `runtime:ready`, log (`L…`) and event (`E…`) messages and calls (`C…`) whose name, decoded exactly as Wails decodes
-  it, is an exported method of `vaultapp.Bindings` (`desktop/guard_linux.c`, `shell.AllowMessage`). Every other
-  runtime message is dropped and logged by kind only. If Wails's handler is not found the filter cannot be installed
+  it, is an exported method of `vaultapp.Bindings` (`desktop/guard_linux.c`, `desktop/guard_darwin.m`,
+  `shell.AllowMessage`). Every other runtime message is dropped and logged by kind only. If Wails's handler is not found the filter cannot be installed
   and the app exits instead of running the webview unfiltered (`TestGuardFailsClosed`). Navigation outside
   `wails://wails/` and new windows are refused (`decide-policy`).
-- WV-3 (no answer before the filter): the filter is installed on the GTK main loop after Wails created the webview,
+- WV-2a (macOS): WKWebView hands messages and navigation to objects of the app. The shell takes the place of Wails's
+  object as the navigation delegate, removes every message handler whatever its name, and installs its own: only
+  strings from the main frame that `shell.AllowMessage` allows, and the end of a navigation, are passed on to Wails's
+  object. Frames and downloads are refused as well, and there is no UI delegate (no new windows, file or permission
+  dialogs). One message more than on Linux: `window.print`, which WKWebView lacks, opens the system's print dialog.
+- WV-3 (no answer before the filter): the filter is installed on the main thread after Wails created the webview,
   which may be after the page's first script ran. Until it is installed, no binding answers: every method waits for
   the shell's signal (`vaultapp.Config.Ready`, closed when the filter is in place, `symbolonGuardReady`) and fails
   with `unavailable` after 30 s (`TestBindingsWaitForFilter` calls every exported method). So before the filter no
@@ -32,7 +37,8 @@ numbered WV-1…
   an URL of an item by its index, after a user action, if it is an http or https URL with a host (04 IT-8,
   `OpenURL`), and the authorization URL of an IdP login (24 IP-8a). Behind those checks the shell checks again
   (`shell.CheckURL`): an absolute http or https URL with a host and without spaces or control characters; anything
-  else is not handed to `xdg-open`.
+  else is not handed to the system.
 - WV-5 (limits): injected script that runs after the filter can still call every bound method while the app is
   unlocked (reveal and copy values within the rate limits, change items). The filter and the gate depend on Wails v2's
-  message handler and its Linux frontend (re-checked with Wails v3, OI-70); they are part of the audit scope (5.1).
+  message handler and its Linux and macOS frontends (re-checked with Wails v3, OI-70); they are part of the
+  audit scope (5.1).

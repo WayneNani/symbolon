@@ -147,7 +147,7 @@ func (w *world) onMain() {
 		w.tuf.AddRelease("0.2.0", map[string][]byte{"symbolon_linux_amd64": []byte(binary)})
 		return
 	}
-	s := tufrepo.Targets(2, time.Now().Add(time.Hour), map[string]tuf.TargetFile{tag + "/a": tufrepo.FileInfo([]byte("a"), true)})
+	s := tufrepo.Targets(2, time.Now().Add(time.Hour), map[string]tuf.TargetFile{tag + "/a": tufrepo.FileInfo([]byte("a"))})
 	b, err := tufrepo.Sign(context.Background(), tufrepo.Unsigned(s), tuf.RoleTargets, w.hybridTarget.Signer(w.t),
 		[]tuf.Key{w.hybridTarget.Key})
 	if err != nil {
@@ -326,8 +326,8 @@ func (w *world) tool(c Cmd) ([]byte, error) {
 		w.t.Error("symbolon-tuf with the agent or with the wrong terminal", args)
 	}
 	i := slices.Index(args, "-pq")
-	if args[0] != "release" && (i >= 0) != (w.hybrid != nil) || slices.Contains(args, "-sha3") != (w.hybrid != nil && args[0] == "release") {
-		w.t.Error("symbolon-tuf: -pq and -sha3 only under a hybrid root", args)
+	if args[0] != "release" && (i >= 0) != (w.hybrid != nil) {
+		w.t.Error("symbolon-tuf: -pq only under a hybrid root", args)
 	}
 	var out, errb bytes.Buffer
 	env := tufrepo.Env{Stdout: &out, Stderr: &errb, Now: time.Now, Trusted: w.tuf.RootFile(1),

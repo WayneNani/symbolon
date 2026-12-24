@@ -16,7 +16,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	stdsha3 "crypto/sha3"
+	"crypto/sha3"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -235,24 +235,18 @@ func Targets(version int64, expires time.Time, targets map[string]tuf.TargetFile
 
 // Referencing returns the signed part of a snapshot (file targets.json) or timestamp (file snapshot.json) that
 // references data, the file of the given version.
-func Referencing(role string, version int64, expires time.Time, file string, refVersion int64, data []byte,
-	sha3 bool) *tuf.Signed {
-	f := FileInfo(data, sha3)
+func Referencing(role string, version int64, expires time.Time, file string, refVersion int64, data []byte) *tuf.Signed {
+	f := FileInfo(data)
 	return &tuf.Signed{Type: role, SpecVersion: tuf.SpecVersion, Version: version,
 		Expires: expires.UTC().Format(tuf.ExpiresLayout),
 		Meta:    map[string]tuf.MetaFile{file: {Version: refVersion, Length: f.Length, Hashes: f.Hashes}}}
 }
 
-// FileInfo returns the length and SHA-256 of data, and its SHA3-256 if sha3 is set. Clients before v0.1.2 refuse
-// metadata with a second hash (spec/16 UP-4), so SHA3-256 is written only on request.
-func FileInfo(data []byte, sha3 bool) tuf.TargetFile {
-	sum := sha256.Sum256(data)
-	h := map[string]string{tuf.HashSHA256: hex.EncodeToString(sum[:])}
-	if sha3 {
-		sum3 := stdsha3.Sum256(data)
-		h[tuf.HashSHA3] = hex.EncodeToString(sum3[:])
-	}
-	return tuf.TargetFile{Length: int64(len(data)), Hashes: h}
+// FileInfo returns the length, SHA-256 and SHA3-256 of data (spec/16 UP-4).
+func FileInfo(data []byte) tuf.TargetFile {
+	sum, sum3 := sha256.Sum256(data), sha3.Sum256(data)
+	return tuf.TargetFile{Length: int64(len(data)), Hashes: map[string]string{
+		tuf.HashSHA256: hex.EncodeToString(sum[:]), tuf.HashSHA3: hex.EncodeToString(sum3[:])}}
 }
 
 // Unsigned returns the metadata file of s without signatures.
@@ -451,8 +445,6 @@ type Repo struct {
 	// Trusted is the root file built into the program (internal/update/trust): the anchor of LatestRoot and of
 	// everything written on top of a committed file (UP-17).
 	Trusted []byte
-	// SHA3: Publish also writes SHA3-256 into snapshot and timestamp (see FileInfo).
-	SHA3 bool
 }
 
 // Versions returns the versions of the files <n>.<name> in the directory, ascending; they must be 1..n without gaps.
@@ -641,8 +633,8 @@ func AllowedSigners(b []byte) []string {
 // v<version>/<name>, plus SHA256SUMS and its signature file. Each file must match SHA256SUMS, and the signature
 // file must meet the release role of root (the check the publish job and scripts/release-verify.sh make): under a
 // classical root SHA256SUMS.sig, under a hybrid root SHA256SUMS.sigs (spec/16 PQ-4; SHA256SUMS.sig, for operators,
-// is listed as well if it is there) and every target gets sha3-256 (PQ-7).
-func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[string]tuf.TargetFile, error) {
+// is listed as well if it is there).
+func ReleaseTargets(tag, assetsDir string, root *tuf.Signed) (map[string]tuf.TargetFile, error) {
 	ver, ok := strings.CutPrefix(tag, "v")
 	if !ok {
 		return nil, fmt.Errorf("%w: tag %q is not v<version>", ErrRelease, tag)
@@ -655,7 +647,6 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[str
 		return nil, err
 	}
 	hybrid := HybridRoot(root)
-	sha3 = sha3 || hybrid
 	sigName := tuf.SigName
 	if hybrid {
 		sigName = tuf.SigsName
@@ -671,14 +662,14 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[str
 	if err != nil {
 		return nil, fmt.Errorf("%w: SHA256SUMS: %w", ErrRelease, err)
 	}
-	out := map[string]tuf.TargetFile{tag + "/" + tuf.SumsName: FileInfo(sums, sha3),
-		tag + "/" + sigName: FileInfo(sig, sha3)}
+	out := map[string]tuf.TargetFile{tag + "/" + tuf.SumsName: FileInfo(sums),
+		tag + "/" + sigName: FileInfo(sig)}
 	if hybrid {
 		if old, err := os.ReadFile(filepath.Join(assetsDir, tuf.SigName)); err == nil { //nolint:gosec // G304: as above
 			if err := verifySSHRelease(root, sums, old); err != nil {
 				return nil, err
 			}
-			out[tag+"/"+tuf.SigName] = FileInfo(old, sha3)
+			out[tag+"/"+tuf.SigName] = FileInfo(old)
 		}
 	}
 	for name, sum := range list {
@@ -692,7 +683,7 @@ func ReleaseTargets(tag, assetsDir string, root *tuf.Signed, sha3 bool) (map[str
 		if sha256.Sum256(data) != sum {
 			return nil, fmt.Errorf("%w: %s differs from SHA256SUMS", ErrRelease, name)
 		}
-		out[tag+"/"+name] = FileInfo(data, sha3)
+		out[tag+"/"+name] = FileInfo(data)
 	}
 	return out, nil
 }
@@ -804,13 +795,13 @@ func Publish(ctx context.Context, r Repo, out string, online Signer, now time.Ti
 	}
 	files[filepath.Base(r.Path(tv, tuf.RoleTargets))] = targets
 	version := now.Unix()
-	snap := Referencing(tuf.RoleSnapshot, version, now.Add(snapshotTTL), tuf.TargetsFile, tv, targets, r.SHA3)
+	snap := Referencing(tuf.RoleSnapshot, version, now.Add(snapshotTTL), tuf.TargetsFile, tv, targets)
 	snapFile, err := Sign(ctx, Unsigned(snap), tuf.RoleSnapshot, online, RoleKeys(root, tuf.RoleSnapshot))
 	if err != nil {
 		return err
 	}
 	files[strconv.FormatInt(version, 10)+"."+tuf.SnapshotFile] = snapFile
-	ts := Referencing(tuf.RoleTimestamp, version, now.Add(timestampTTL), tuf.SnapshotFile, version, snapFile, r.SHA3)
+	ts := Referencing(tuf.RoleTimestamp, version, now.Add(timestampTTL), tuf.SnapshotFile, version, snapFile)
 	tsFile, err := Sign(ctx, Unsigned(ts), tuf.RoleTimestamp, online, RoleKeys(root, tuf.RoleTimestamp))
 	if err != nil {
 		return err

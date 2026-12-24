@@ -352,7 +352,7 @@ func TestResumeTargets(t *testing.T) {
 			w.tuf.AddRelease("0.1.1", map[string][]byte{"a": []byte("1")}) // a renewal
 		}},
 		"other entries": {stop: "git add", signs: true, set: func(t *testing.T, w *world) {
-			replace(t, w, func(s *tuf.Signed) { s.Targets["v9.0.0/a"] = tufrepo.FileInfo([]byte("x"), false) }, w.tuf.Targets[0])
+			replace(t, w, func(s *tuf.Signed) { s.Targets["v9.0.0/a"] = tufrepo.FileInfo([]byte("x")) }, w.tuf.Targets[0])
 		}},
 		"another version": {stop: "git add", signs: true, set: func(t *testing.T, w *world) {
 			replace(t, w, func(s *tuf.Signed) { s.Version = 5 }, w.tuf.Targets[0])
@@ -432,7 +432,7 @@ func TestTargetsFiles(t *testing.T) {
 		"commit changed bytes":   {func(_ *testing.T, w *world) { w.blob = "x" }, "as signed"},
 		"signed something else": {func(t *testing.T, w *world) {
 			w.signTool = func(args []string) {
-				edit := tufrepo.Targets(4, time.Now().Add(time.Hour), map[string]tuf.TargetFile{tag + "/x": tufrepo.FileInfo([]byte("x"), false)})
+				edit := tufrepo.Targets(4, time.Now().Add(time.Hour), map[string]tuf.TargetFile{tag + "/x": tufrepo.FileInfo([]byte("x"))})
 				k := w.tuf.Targets[0]
 				b, err := tufrepo.Sign(context.Background(), tufrepo.Unsigned(edit), tuf.RoleTargets, k, []tuf.Key{k.TUFKey()})
 				if err != nil {

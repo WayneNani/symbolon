@@ -110,9 +110,8 @@ TUF 1.0.31 metadata without delegations, with these deviations (all fixed, no ne
   `v<MAJOR>.<MINOR>.<PATCH>/<asset>` with the asset names of the release (`symbolon_linux_amd64`, `SHA256SUMS`, …).
   Hashes: at most 4 entries; `sha256` (hex) is required, because it ties a target to `SHA256SUMS`; `sha3-256`
   (hex) is checked whenever it is present, so a break of SHA-2 alone does not suffice against metadata that lists
-  it; other names are ignored, so a later repository can add an algorithm without locking out this client. Clients
-  up to v0.1.1 accepted exactly one hash (`sha256`) and refuse metadata with a second one: `symbolon-tuf` writes
-  `sha3-256` only with `-sha3` (on `release` and `publish`), to be switched on once no such client is left. From the
+  it; other names are ignored, so a later repository can add an algorithm without locking out this client. `symbolon-tuf`
+  always writes both; targets listed earlier may name `sha256` only until their release is added again. From the
   switch of §10, the key type `symbolon-hybrid-v1` (PQ-2) with signature entries `{"keyid", "sig", "slh"}` (PQ-3)
   is added, and `sha3-256` is required (PQ-7).
 - Roots set `consistent_snapshot: true` and define exactly the roles root, timestamp, snapshot, targets and release.

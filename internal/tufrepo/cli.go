@@ -227,9 +227,6 @@ func cmdRoot(_ context.Context, args []string, e Env) error {
 	return nil
 }
 
-// sha3Usage explains -sha3: clients before v0.1.2 refuse metadata with a second hash.
-const sha3Usage = "also write SHA3-256 hashes (clients before v0.1.2 refuse such metadata)"
-
 func cmdRelease(_ context.Context, args []string, e Env) error {
 	fs := newFlags("release", e)
 	dir := fs.String("dir", "", "repository directory")
@@ -237,7 +234,6 @@ func cmdRelease(_ context.Context, args []string, e Env) error {
 	assets := fs.String("assets", "", "directory with the verified release assets (out/release-verify/<tag>/assets)")
 	exp := &duration{}
 	fs.Var(exp, "expires", "lifetime of the targets")
-	sha3 := fs.Bool("sha3", false, sha3Usage)
 	if err := parse(fs, args, 0, "dir", "tag", "assets"); err != nil {
 		return err
 	}
@@ -246,7 +242,7 @@ func cmdRelease(_ context.Context, args []string, e Env) error {
 	if err != nil {
 		return err
 	}
-	add, err := ReleaseTargets(*tag, *assets, root, *sha3)
+	add, err := ReleaseTargets(*tag, *assets, root)
 	if err != nil {
 		return err
 	}
@@ -376,7 +372,6 @@ func cmdPublish(ctx context.Context, args []string, e Env) error {
 	ts := &duration{TimestampLifetime}
 	fs.Var(snap, "snapshot-expires", "lifetime of the snapshot")
 	fs.Var(ts, "timestamp-expires", "lifetime of the timestamp")
-	sha3 := fs.Bool("sha3", false, sha3Usage)
 	slhKey := fs.String("slh-key", "", "SLH-DSA private key file of the online key (hybrid root)")
 	if err := parse(fs, args, 0, "dir", "out", "key"); err != nil {
 		return err
@@ -385,7 +380,7 @@ func cmdPublish(ctx context.Context, args []string, e Env) error {
 	if *slhKey != "" {
 		online = Hybrid{SSH: online, SLH: SLHKeyFile(*slhKey)}
 	}
-	if err := Publish(ctx, Repo{Dir: *dir, SHA3: *sha3, Trusted: e.Trusted}, *out, online, e.Now(), snap.d, ts.d); err != nil {
+	if err := Publish(ctx, Repo{Dir: *dir, Trusted: e.Trusted}, *out, online, e.Now(), snap.d, ts.d); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Stdout, "%s published and verified\n", *out)

@@ -418,10 +418,11 @@ func TestHybridTargetsAndRelease(t *testing.T) {
 	tuftest.SkipRealSLHUnderRace(t)
 	w := hybridWorld(t)
 	w.switchRootSigned()
-	// Targets 1 and 2 of the classical repository list no sha3-256.
-	code, out := w.run("renew", "-dir", w.r.Dir, "-expires", "90d")
-	if code != 1 || !strings.Contains(out, "sha3-256") || !strings.Contains(out, "v1.0.0/symbolon_linux_amd64") {
-		t.Fatal(code, out)
+	old := tufrepo.FileInfo([]byte("x"))
+	delete(old.Hashes, tuf.HashSHA3)
+	if _, err := (tufrepo.Repo{Dir: w.r.Dir, Trusted: root1(w.r.Dir)}).WriteTargets(t0,
+		map[string]tuf.TargetFile{"v0.9.0/a": old}); !errors.Is(err, tufrepo.ErrSHA3) || !strings.HasSuffix(err.Error(), " for v0.9.0/a") {
+		t.Fatal(err)
 	}
 	// A release without SHA256SUMS.sigs is refused; one without SHA256SUMS.sig is listed without it.
 	assets := w.assets("1.0.0")
@@ -461,7 +462,7 @@ func TestHybridTargetsAndRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := tufrepo.ReleaseTargets("v1.0.0", assets, root, false)
+	got, err := tufrepo.ReleaseTargets("v1.0.0", assets, root)
 	if err != nil {
 		t.Fatal(err)
 	}

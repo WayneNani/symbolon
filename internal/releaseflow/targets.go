@@ -159,11 +159,8 @@ func (f *flow) newTargets(ctx context.Context) (*change, error) {
 	if err := f.publishedSums(ctx, hybrid); err != nil {
 		return nil, err
 	}
-	args := []string{"release", "-dir", repo.Dir, "-tag", f.Tag, "-assets", f.assets, "-expires", "90d"}
-	if hybrid { // spec/16 §10: the targets carry SHA3-256 (PQ-7) and both halves are signed
-		args = append(args, "-sha3")
-	}
-	if err := f.tufTool(ctx, false, args...); err != nil {
+	if err := f.tufTool(ctx, false, "release", "-dir", repo.Dir, "-tag", f.Tag, "-assets", f.assets,
+		"-expires", "90d"); err != nil {
 		return nil, err
 	}
 	n, b, err := repo.Latest(tuf.RoleTargets)

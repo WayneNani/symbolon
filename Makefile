@@ -79,14 +79,14 @@ cover:
 
 # runtime/secret (spec/01 §14, MH-4): build everything and test the packages whose secrets go through crypto.Erase
 # with GOEXPERIMENT=runtimesecret, among them internal/erasetest (the stack is erased) and core/crypto's check of
-# secret mode. Release builds do not set the experiment yet (MH-4). Locally the go command must not switch
-# toolchains while the experiment is set (GOTOOLCHAIN=local with the go.mod toolchain first in PATH).
+# secret mode. Release builds for Linux set it too (scripts/build-release.sh). The toolchain of go.mod is called
+# itself: an older go command crashes when it switches toolchains with an experiment it does not know.
 RUNTIMESECRET_PKGS := ./core/crypto/... ./core/account ./core/items ./core/logs ./core/sync ./core/emergency \
   ./core/machine ./core/agent ./core/tufpq ./internal/erasetest ./internal/vaultapp
 .PHONY: runtimesecret
 runtimesecret:
-	GOEXPERIMENT=runtimesecret go build ./...
-	GOEXPERIMENT=runtimesecret nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 $(RUNTIMESECRET_PKGS)
+	export PATH="$$(go env GOROOT)/bin:$$PATH" GOTOOLCHAIN=local GOEXPERIMENT=runtimesecret; \
+	  go build ./... && nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 $(RUNTIMESECRET_PKGS)
 
 # Short fuzz run of every Fuzz target (30 s each, 2 workers).
 fuzz:

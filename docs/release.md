@@ -326,7 +326,8 @@ das Flatpak):
   andere Einstellungen der Umgebung: `GOAMD64=v3`, `GOARM64=v9.0` oder `GOFIPS140=latest` in der Shell oder in
   `go env -w` ergaben andere Binaries (nachgeprüft), ebenso wirken `GOEXPERIMENT` und ein `go.work` in einem
   übergeordneten Verzeichnis (andere Modulversionen). Jetzt: `GOENV=off`, `GOWORK=off`, `GOAMD64=v1`,
-  `GOARM64=v8.0`, `GOFIPS140=off`, ohne `GOEXPERIMENT` und `GOROOT`. Die Releases ändern sich dadurch nicht (die
+  `GOARM64=v8.0`, `GOFIPS140=off`, ohne `GOROOT` und mit genau einem `GOEXPERIMENT` (`runtimesecret` seit
+  2026-12-25, spec/01 MH-4; damals keins). Die Releases ändern sich dadurch nicht (die
   CI hatte diese Werte schon). `make verify-reproducible` baut jetzt alle Release-Binaries für beide Architekturen
   zweimal auf dem eigenen Rechner, das zweite Mal mit umask 077, anderer Zeitzone und gesetzten `GOAMD64`,
   `GOARM64`, `GOFIPS140`, `GOFLAGS` (mit dem alten Skript wichen die amd64-Binaries ab, jetzt sind alle gleich).
@@ -555,4 +556,5 @@ die als Secrets in das passende Environment kommen (`release-apple`, `release-wi
 - **Apple** (OI-166): Developer ID Application, Notarisierung mit `notarytool`, Stapling.
 - **Windows** (OI-167): Authenticode mit einem Zertifikat auf einem HSM bzw. Azure Trusted Signing.
 - **Browser-Stores** (OI-168): Chrome Web Store, AMO, Edge Add-ons mit festen Erweiterungs-IDs.
-- **Android** (OI-90): F-Droid bzw. eigenes F-Droid-Repository, später Play.
+- **Android** (OI-90): GitHub und F-Droid mit einem eigenen Schlüssel auf einem Hardware-Token, Google Play mit Play
+  App Signing. Das sind zwei Unterzeichner: Wer die Quelle wechselt, installiert die App neu.

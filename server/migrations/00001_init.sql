@@ -47,7 +47,8 @@ grant usage on schema app to app_rw;
 grant select (version_id) on public.goose_db_version to app_rw;
 
 -- Every table has row level security, forced so that the owner is bound too. The owner (migrations, symbolon-admin,
--- SECURITY DEFINER functions) may change everything except the audit log, hence the policy owner_all of each table.
+-- SECURITY DEFINER functions) may change everything except the audit log, hence the policy owner_all of each table; of
+-- the audit log it may only delete what is past the retention (spec/05 AU-7).
 
 -- Session privileges. Proto methods declare one of them (or "public"/"authenticated"); sessions carry a subset.
 create table app.privileges (code text primary key);
@@ -69,7 +70,8 @@ create table app.accounts (
   deleted_at  timestamptz
 );
 
--- Append-only: rows arrive through the audit trigger and the audited fetch functions. Never ciphertext.
+-- Append-only until the retention ends (guard_audit_log below): rows arrive through the audit trigger and the audited
+-- fetch functions. Never ciphertext.
 create table app.audit_log (
   id         bigint generated always as identity primary key,
   at         timestamptz not null default now(),
@@ -79,6 +81,8 @@ create table app.audit_log (
   row_key    jsonb,
   detail     jsonb
 );
+create index audit_log_actor_idx on app.audit_log (actor, id) where actor is not null;  -- export_account()
+create index audit_log_at_idx on app.audit_log (at);  -- purge_logs()
 
 create function app.current_account_id() returns uuid
 language sql stable security definer set search_path = app, pg_temp
@@ -122,22 +126,14 @@ begin
 end
 $$;
 
-create function app.deny_change() returns trigger
-language plpgsql set search_path = app, pg_temp
-as $$ begin raise exception 'audit_log is append-only'; end $$;
-
 create function app.bump_version() returns trigger
 language plpgsql set search_path = app, pg_temp
 as $$ begin new.version := old.version + 1; return new; end $$;
 
-create trigger audit_log_append_only before update or delete on app.audit_log
-  for each row execute function app.deny_change();
-create trigger audit_log_no_truncate before truncate on app.audit_log
-  for each statement execute function app.deny_change();
-
 alter table app.audit_log enable row level security, force row level security;
 create policy owner_read   on app.audit_log for select to app_owner using (true);
 create policy owner_insert on app.audit_log for insert to app_owner with check (true);
+create policy owner_delete on app.audit_log for delete to app_owner using (true);
 
 create trigger accounts_audit after insert or update or delete on app.accounts
   for each row execute function app.audit('id');
@@ -2622,15 +2618,16 @@ grant execute on function app.purge_attachments(),
 -- 15 Access log: audit per fetch (spec/05 §15.3 AU-1…AU-5)
 --
 -- Every FETCH row the audited fetch functions write into app.audit_log is diverted by a trigger into app.access_log,
--- with the session's authority (app.authority_id) and the account the record belongs to. The access log is append-only
--- except for records past the retention (app.retention, set by symbolon-admin only) and the records of an account that
--- is being erased. Vault admins read the records of their vault through app.vault_audit.
+-- with the session's authority (app.authority_id) and the account the record belongs to. Both logs are append-only
+-- except for records past their retention (app.retention, set by symbolon-admin only) and, in the access log, the
+-- records of an account that is being erased. Vault admins read the records of their vault through app.vault_audit.
 ----------------------------------------------------------------------------------------------------------------------
 
--- Retention of the access log in days (AU-3). One row; only the owner role changes it (symbolon-admin).
+-- Retention of the access log (AU-3) and of the audit log (AU-7) in days. One row; only the owner role changes it (symbolon-admin).
 create table app.retention (
   singleton       boolean primary key default true check (singleton),
   access_log_days bigint  not null default 90 check (access_log_days between 1 and 3650),
+  audit_log_days  bigint  not null default 365 check (audit_log_days between 1 and 3650),
   version         bigint  not null default 1
 );
 insert into app.retention default values;
@@ -2721,19 +2718,65 @@ create trigger access_log_append_only before update or delete on app.access_log
   for each row execute function app.guard_access_log();
 create trigger access_log_no_truncate before truncate on app.access_log
   for each statement execute function app.guard_access_log();
--- Deletes at most 10 000 access records older than the retention (AU-3). Called hourly by the server.
-create function app.purge_access_log() returns integer
+
+-- The audit log is append-only (AU-7): a row may be deleted only after the retention; updates and truncation are
+-- refused.
+create function app.guard_audit_log() returns trigger
+language plpgsql set search_path = app, pg_temp
+as $$
+begin
+  if tg_op = 'DELETE' then
+    if old.at < now() - make_interval(days => (select r.audit_log_days::integer from app.retention r)) then
+      return old;
+    end if;
+  end if;
+  raise exception 'audit_log is append-only';
+end
+$$;
+
+create trigger audit_log_append_only before update or delete on app.audit_log
+  for each row execute function app.guard_audit_log();
+create trigger audit_log_no_truncate before truncate on app.audit_log
+  for each statement execute function app.guard_audit_log();
+
+-- Every deletion from the audit log, by whomever, leaves a row that says how much went and up to where (AU-7).
+create function app.record_audit_purge() returns trigger
+language plpgsql security definer set search_path = app, pg_temp
+as $$
+begin
+  insert into app.audit_log (table_name, op, row_key, detail)
+  select 'audit_log', 'PURGE', jsonb_build_object('id', max(g.id)),
+         jsonb_build_object('rows', count(*), 'until', max(g.at))
+    from gone g having count(*) > 0;
+  return null;
+end
+$$;
+
+create trigger audit_log_purge after delete on app.audit_log
+  referencing old table as gone for each statement execute function app.record_audit_purge();
+
+-- Deletes at most 10 000 rows of each log older than its retention (AU-3, AU-7) and returns the larger of the two
+-- counts. Called hourly by the server. The audit log loses whole days only, so it gains a PURGE row once a day and not
+-- every hour.
+create function app.purge_logs() returns integer
 language plpgsql security definer set search_path = app, pg_temp
 as $$
 declare
   v_n integer;
+  v_audit integer;
 begin
   delete from app.access_log
    where id in (select l.id from app.access_log l
                  where l.at < now() - make_interval(days => (select r.access_log_days::integer from app.retention r))
                  order by l.at limit 10000);
   get diagnostics v_n = row_count;
-  return v_n;
+  delete from app.audit_log
+   where id in (select l.id from app.audit_log l
+                 where l.at < date_trunc('day', now())
+                              - make_interval(days => (select r.audit_log_days::integer from app.retention r))
+                 order by l.at limit 10000);
+  get diagnostics v_audit = row_count;
+  return greatest(v_n, v_audit);
 end
 $$;
 
@@ -2758,7 +2801,7 @@ begin
 end
 $$;
 
-grant execute on function app.purge_access_log(), app.vault_audit(uuid, bigint, integer) to app_rw;
+grant execute on function app.purge_logs(), app.vault_audit(uuid, bigint, integer) to app_rw;
 
 ----------------------------------------------------------------------------------------------------------------------
 -- 16 Emergency access (spec/12-emergency-access.md)

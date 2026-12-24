@@ -1231,8 +1231,8 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   keeps the account log while one of those vaults or orgs exists. The members of those vaults and orgs keep read
   access to the deleted account's log (SH-2 is extended by this history for deleted accounts; live former
   co-members and the members of their former vaults read a prefix, SH-2a, SH-2b). Access records of its fetches in retained vaults stay until the retention ends (AU-4):
-  they are the vault's accountability record and name only the (now handle-less) account id. The operator's audit
-  trail (row keys, never values) is append-only and keeps its rows (follow-up OI-56).
+  they are the vault's accountability record and name only the (now handle-less) account id. Rows of the operator's
+  audit trail (row keys, never values) stay until its retention ends (AU-7).
 - AD-6 (remaining members): a deleted account stays a principal of retained vault logs until an admin revokes it and
   rotates (§9); the account's devices delete their keys (the CLI removes its data directory after the deletion), so
   envelopes sealed to its last identity are not opened by an honest client. Showing "account deleted" next to a
@@ -1326,7 +1326,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   a record is deleted only after the retention (AU-3) or with the account it belongs to for objects deleted with it
   (AD-3). Every audited fetch row of the operator's audit trail is diverted into this table by a trigger, so later
   fetch functions are covered without change.
-- AU-3 (retention): 90 days by default; the operator sets 1 to 3650 days (`symbolon-admin audit-retention`). The
+- AU-3 (retention): 90 days by default; the operator sets 1 to 3650 days (`symbolon-admin audit-retention access`). The
   runtime role cannot change it. The server deletes expired records every hour in bounded batches.
 - AU-4 (visibility): the admins of a vault (server mirror role `admin`, which follows a vault-log grant with role
   admin that every member can see: the visible setting of konzept 7.6) read the records of their vault with
@@ -1336,6 +1336,13 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   so it could recompute any chain; retention purges would break it.
 - AU-6 (malicious server): audit records are server assertions. A malicious server can omit, invent or alter them;
   clients do not verify them and the harness relies on none of them.
+- AU-7 (the operator's audit trail): `app.audit_log` records every change of the server's tables (table, operation, row
+  keys, names of the changed columns, the acting account; never values). It keeps its rows for one year by default; the
+  operator sets 1 to 3650 days (`symbolon-admin audit-retention trail`), and the change of the retention is itself
+  recorded. Updates, truncation and deletions within the retention are refused even for the owner role. Every
+  deletion, also one by hand, leaves a row `PURGE` with the number of rows, the last id and the last time that went,
+  so a shortened trail says so (as far as AU-6 allows: who controls the database can switch the triggers off). The server
+  deletes whole days, in the hourly run of AU-3.
 
 ## 16. Formal models and gates
 

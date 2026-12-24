@@ -420,9 +420,9 @@ func run(ctx context.Context, getenv func(string) string, log *slog.Logger, read
 	if err := st.CheckSchema(ctx); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
-	auditPurge := time.NewTicker(accessLogPurgeInterval)
+	auditPurge := time.NewTicker(logPurgeInterval)
 	defer auditPurge.Stop()
-	go purgeAccessLog(ctx, st.PurgeAccessLog, auditPurge.C, log)
+	go purgeLogs(ctx, st.PurgeLogs, auditPurge.C, log)
 	if page != nil {
 		purge := time.NewTicker(5 * time.Minute)
 		defer purge.Stop()

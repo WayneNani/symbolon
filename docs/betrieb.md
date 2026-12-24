@@ -330,7 +330,7 @@ symbolon-admin status                       # Build, Schema-Version, Zählerstä
 symbolon-admin invite                       # Token nur auf diesem Terminal
 symbolon-admin account disable alice        # sperrt das Konto, beendet alle Sitzungen sofort
 symbolon-admin delete-account alice         # Vorschau; mit --yes endgültig
-symbolon-admin audit-retention 30
+symbolon-admin audit-retention access 30
 ```
 
 Der Container läuft wie die Units: internes Netz `symbolon`, nur lesbares Root-Dateisystem, keine Capabilities,
@@ -1057,7 +1057,7 @@ symbolon-admin account enable alice                                     # wieder
   Konto geschrieben hat, samt seinem Konto-Log, solange ein Tresor oder eine Organisation existiert, in der es je
   Mitglied war (deren Logs nennen es), damit die anderen Mitglieder ihre Daten weiter prüfen können.
   Keine Wartefrist: Die Löschung ist sofort endgültig. Im `audit_log` steht die Löschung (Zeilenschlüssel, nie
-  Werte); dieses Protokoll bleibt nur anhängend (OI-56).
+  Werte), bis die Frist dieses Protokolls abläuft (unten).
 - **Backups:** Gelöschte Daten bleiben in Borg- und PBS-Sicherungen, bis diese nach ihrer eigenen Frist auslaufen.
   Wer nach einer Löschung ein Backup zurückspielt, löscht das Konto danach erneut (`delete-account … --yes`) und
   dokumentiert das. Die Fristen der Backups gehören in die Datenschutzinformation der Instanz.
@@ -1066,12 +1066,18 @@ symbolon-admin account enable alice                                     # wieder
   Einträge ihres Tresors (`symbolon vault audit`), jedes Konto seine eigenen im Export. Aufbewahrung:
 
   ```
-  symbolon-admin audit-retention         # zeigt die Frist (Standard 90 Tage)
-  symbolon-admin audit-retention 30      # 1 bis 3650 Tage
+  symbolon-admin audit-retention             # zeigt beide Fristen
+  symbolon-admin audit-retention access 30   # Abrufe: 1 bis 3650 Tage, Standard 90
+  symbolon-admin audit-retention trail 730   # Änderungen: 1 bis 3650 Tage, Standard 365
   ```
 
   Der Server löscht abgelaufene Einträge stündlich in Stapeln von 10 000; die Laufzeitrolle kann die Frist nicht
   ändern und sonst nichts löschen. Die Einträge sind Aussagen des Servers, kein Beweis gegenüber Nutzern (AU-6).
+- **Protokoll der Änderungen (AU-7):** `app.audit_log` hält jede Änderung an den Tabellen des Servers fest (Tabelle,
+  Operation, Zeilenschlüssel, handelndes Konto, nie Werte), auch nach dem Löschen eines Kontos mit dessen ID. Nach der
+  Frist löscht der Server ganze Tage. Jede Löschung, auch eine von Hand, hinterlässt eine Zeile `PURGE` mit Anzahl,
+  letzter ID und letztem Zeitpunkt. Gegen jemanden, der die Datenbank beherrscht, schützt das nicht: Er kann die
+  Trigger abschalten. Die Frist gehört in die Datenschutzinformation der Instanz.
 
 ## Schlüssel der Anmelde-Challenges (spec/05 SV-2a)
 
@@ -1282,7 +1288,7 @@ cosign verify "$(cat symbolon-server-image.txt)" \
   `-buildvcs=false`, `-ldflags=-s -w -buildid=`; Version und Commit nur über `-X` aus `SYMBOLON_VERSION` und
   `SYMBOLON_COMMIT` (ohne beide: `dev`, Commit unbekannt). `-trimpath` hält die Flags aus den eingebetteten
   Build-Infos heraus. Einstellungen der Shell und von `go env -w` wirken nicht (`GOENV=off`, `GOWORK=off`,
-  `GOAMD64=v1`, `GOARM64=v8.0`, `GOFIPS140=off`, kein `GOEXPERIMENT`).
+  `GOAMD64=v1`, `GOARM64=v8.0`, `GOFIPS140=off`, `GOEXPERIMENT=runtimesecret`).
 - `SYMBOLON_VERSION=X.Y.Z SYMBOLON_COMMIT=<Commit> make desktop` baut die Desktop-App im Container
   (Debian-Pakete aus snapshot.debian.org zum Datum des festgenagelten Basis-Images), `make flatpak` mit denselben
   Variablen das Flatpak-Bundle und danach `make packages` die deb- und rpm-Pakete; `scripts/release-verify.sh`

@@ -226,7 +226,7 @@ jobs:
 
   # The crypto with runtime/secret (spec/01 §14, MH-4): everything builds with GOEXPERIMENT=runtimesecret, and the
   # packages whose secrets go through crypto.Erase pass their tests with it, the check that the stack is erased
-  # (internal/erasetest) included. Release builds do not set the experiment yet.
+  # (internal/erasetest) included. Release builds set the experiment, too.
   runtimesecret:
     needs: repo-hygiene
     runs-on: ubuntu-24.04

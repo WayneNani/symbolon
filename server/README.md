@@ -24,7 +24,7 @@ would tell a scanner which known flaws apply, which nothing else the server answ
 | `cmd/symbolon-server` | the server; routes are mounted only here (`routes`) |
 | `cmd/symbolon-mailer` | the optional mailer of the email confirmation (spec/18 §10): queue as `app_mailer`, SMTP with TLS required |
 | `internal/mailer` | its logic: sealed address, limits per address and hour, the fixed template, the SMTP client |
-| `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (build, schema version and counts), `account disable`/`enable` (spec/05 SV-5, `operator_set_account_disabled()`), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3) |
+| `cmd/symbolon-admin` | `migrate`, `invite` (single-use account invite), `status` (build, schema version and counts), `account disable`/`enable` (spec/05 SV-5, `operator_set_account_disabled()`), `delete-account` (spec/05 §15.1 AD-7), `audit-retention` (AU-3, AU-7) |
 | `internal/api` | Connect handlers; `NewHandler` is the only way to mount them (rate limit → privilege → validation) |
 | `internal/auth` | sessions, request proofs, sign-in messages, WebAuthn (RP ID from `SYMBOLON_RP_ID`, default `symbolon.space`), privilege interceptor |
 | `internal/store` | the only database access (depguard); RLS identity per transaction; typed errors |
@@ -102,7 +102,7 @@ Each test gets its own database (`internal/testdb`). CI runs the same in the job
 service container. Executable specifications:
 
 - `internal/store/invariants_test.go`: RLS enabled and forced on every table; every table audited or exempt with a
-  reason; audit log append-only even for the owner and superuser; `app_rw` owns nothing, is unprivileged, never
+  reason; audit log append-only even for the owner and superuser, except after the retention (AU-7); `app_rw` owns nothing, is unprivileged, never
   deletes, cannot touch audit log, invites, challenges or recovery fetches, and cannot select ciphertext columns
   (marked `sensitive:`); SECURITY DEFINER only on an allowlist with fixed `search_path`; timeouts on `app_rw`.
 - `internal/api/contract_test.go`: every RPC declares a privilege (deny by default), public RPCs are allowlisted
@@ -178,9 +178,9 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `share_links` | external share links (spec/08): meta, ciphertext ≤ 64 KiB + 61, verifier hash, expiry, view limit, view times, failed attempts, revocation; ciphertext deleted with the last view, on revocation, lock or expiry | owner: select without meta, ciphertext and verifier; create, revoke and the anonymous open only through definer functions (`create_share_link()`, `revoke_share_link()`, `open_share_link()`, `purge_share_links()`) |
 | `attachments` | per (vault, attachment): uploader, item hint, chunk count, bytes, created, committed (spec/04 AT-7) | none; only through definer functions (`put_attachment_chunk()`, `commit_attachment()`, `purge_item()`, `purge_attachments()`) |
 | `attachment_chunks` | chunk ciphertexts of `2^k + 73` bytes (12 ≤ k ≤ 20), one per index; deleted with their attachment; no row trigger (each upload updates the audited attachment row) | none; read only through `fetch_attachment_chunk()` (audited per chunk) |
-| `audit_log` | append-only: trigger rows (key columns and changed column names, never values); `FETCH` rows of the fetch functions are diverted into `access_log` | none |
-| `access_log` | one record per fetched item revision, attachment chunk and envelope (spec/05 §15.3 AU-1): time, account, authority or machine, vault, object; append-only except after the retention (`retention`) and for an erased account | none (`vault_audit()` for vault admins, `export_account()`, `purge_access_log()`) |
-| `retention` | one row: retention of the access log in days (default 90, `symbolon-admin audit-retention`) | none |
+| `audit_log` | append-only except after the retention, every deletion leaves a `PURGE` row (spec/05 AU-7): trigger rows (key columns and changed column names, never values); `FETCH` rows of the fetch functions are diverted into `access_log` | none |
+| `access_log` | one record per fetched item revision, attachment chunk and envelope (spec/05 §15.3 AU-1): time, account, authority or machine, vault, object; append-only except after the retention (`retention`) and for an erased account | none (`vault_audit()` for vault admins, `export_account()`, `purge_logs()`) |
+| `retention` | one row: retention of the access log (default 90 days) and of the audit log (365), `symbolon-admin audit-retention` | none |
 | `past_members` | every vault and org an account has ever been a member of (triggers on the mirror): their logs can name it, so its account log stays when it is deleted and their members keep reading it (spec/05 §15.1 AD-5) | none |
 | `former_peers` | (reader, account) pairs that stopped sharing any vault and any org (triggers on the mirror): the reader keeps reading the account's log up to `upto`, its length at that moment (spec/05 SH-2a, OI-59); appends to an account log and the recording are serialised by advisory locks; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
 | `former_vault_members` | (vault, account) pairs whose mirror membership ended while other members remained (trigger on `vault_members`): every current member of the vault reads the account's log up to `upto`, its length at that moment (spec/05 SH-2b, OI-80); recorded under the same locks as `former_peers`; deleted with the vault; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |

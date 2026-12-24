@@ -48,7 +48,7 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 - **runtimesecret:** `make runtimesecret`: alles baut mit `GOEXPERIMENT=runtimesecret`, und die Pakete, deren
   Geheimnisse durch `crypto.Erase` laufen (`core/crypto`, Konto, Einträge, Logs, Sync, Notfallzugang, Maschinen,
   Agenten, `internal/vaultapp`), bestehen ihre Tests damit, einschließlich `internal/erasetest` (der Stack ist nach
-  `Erase` gelöscht; spec/01 §14, MH-4). Release-Builds setzen das Experiment noch nicht.
+  `Erase` gelöscht; spec/01 §14, MH-4). Release-Builds für Linux setzen das Experiment auch.
 - **gates, gates-rest:** Bedingungsabdeckung und MC/DC mit mutonce, je Paket: in `gates` die strengen Pakete 100 %
   (`make mcdc`), in `gates-rest` die übrigen ≥ 90 % (`make mcdc-rest`, braucht swtpm: die Tests von `internal/tpm2`, `internal/keystore/tpmstore` und dem TPM-Teil von
   `cmd/symbolon` laufen gegen einen Software-TPM), Entscheidungen mit `&&`/`||` überall vollständig; `gates` prüft dazu die

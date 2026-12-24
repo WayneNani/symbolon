@@ -8,7 +8,8 @@ import (
 )
 
 // Admin is a connection as the owner role (app_owner) for symbolon-admin. The server never holds these
-// credentials. Owner policies still apply (FORCE RLS): the audit log stays append-only.
+// credentials. Owner policies still apply (FORCE RLS): the audit log stays append-only until
+// its retention ends (05 AU-7).
 type Admin struct{ conn *pgx.Conn }
 
 // OpenAdmin connects as the owner role. With requireTLS the sslmode=verify-full rule applies.

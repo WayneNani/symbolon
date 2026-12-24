@@ -2,11 +2,12 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
-## 2026-12-24 (Keine Rücksicht auf Stände vor 1.0)
+## 2026-12-24 (Umfang von 1.0)
 
 | Thema | Entscheidung | Begründung | Konzept |
 |---|---|---|---|
-| Ältere Stände | Vor 1.0 **keine Rücksicht auf ältere Stände**; die Migrationen sind zu einer zusammengefasst (Nummern wie „Migration 00034“ in älteren Einträgen meinen den Stand von Commit 5008613) | Niemand nutzt Symbolon vor 1.0, auch die eigene Instanz wird neu aufgesetzt | OI-343 |
+| Plattformen | 1.0 liefert **Linux, macOS, Android, CLI und die Erweiterung für Chromium und Firefox**; Windows und iOS folgen | Die Mac-App entsteht parallel | OI-13 |
+| Stände vor 1.0 | **Keine Rücksicht**: keine Umstellung alter Dateien, Einträge oder Datenbanken, keine Sonderwege für ältere Clients und Server. Die Migrationen sind zu einer zusammengefasst (Nummern wie „Migration 00034“ in älteren Einträgen meinen den Stand von Commit 5008613) | Vor 1.0 nutzt niemand Symbolon, auch die eigene Instanz wird neu aufgesetzt; jeder Sonderweg ist Code, den ein Audit prüfen müsste | OI-322, OI-327, OI-343 |
 
 ## 2026-12-23 (Eigenschafts- und Mutationstests für TypeScript)
 
@@ -365,7 +366,6 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 
 ## Offen
 
-- Domain `symbolon.space` registrieren, DNSSEC und CAA einschalten (deine Aufgabe, vor AP 0.10)
 - Budget für externe Reviews: Spec-Review an G0, Core-Review an G1 (deine Entscheidung; empfohlen)
 - Mac-Runner bzw. Mac für den iOS-Teil des RP-ID-Spikes
 - TMview-Suche für „Symbolon“ (EU, DE, US, Klassen 9 und 42) vor der öffentlichen Ankündigung

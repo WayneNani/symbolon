@@ -17,7 +17,7 @@ Alle Befehle im Detail stehen in [cli.md](cli.md); dieses Dokument verweist dort
 | Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
 
 macOS, Windows und iOS gibt es noch nicht. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
-Es gibt noch keine signierten Releases (OI-169): Wer Symbolon jetzt benutzt, baut es selbst.
+Die Releases vor 1.0 sind Vorabversionen: Eine spätere Version kann verlangen, dass du neu anfängst.
 
 ## Begriffe
 
@@ -714,8 +714,7 @@ Offline-Schlüssel des Projekts freigegeben haben, nur eine neuere Version und n
 dir keine alte oder fremde Version unterschieben. Die Browser-Erweiterung kommt später aus den Stores, die
 Android-App aus einem App-Store.
 
-**Stand:** Bis zur Schlüssel-Zeremonie (OI-169) meldet `update` „no trusted update root“; Builds mit Version `dev`
-werden nie aktualisiert. Details: [cli.md „Updates“](cli.md#updates-spec16), [release.md](release.md).
+Builds mit Version `dev` werden nie aktualisiert. Details: [cli.md „Updates“](cli.md#updates-spec16), [release.md](release.md).
 
 ## Konto löschen
 

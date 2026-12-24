@@ -202,9 +202,6 @@ Ein lokaler Angreifer kann außerdem lokale Zustandsdateien zurückdrehen (CS-5)
 | Eine Abhängigkeit ist bösartig | Wenige Abhängigkeiten mit Allow-List (depguard), gepinnte Versionen, `govulncheck`, gitleaks, zizmor | [engineering.md](engineering.md), [ci.md](ci.md) |
 | Der Owner selbst signiert eine bösartige Version | **Nicht abgedeckt.** Dagegen helfen nur Reproduzierbarkeit und unabhängige Prüfer (AP 5.2 offen) | spec/16 §1 „Not goals“ |
 
-Stand: Die Root-Zeremonie ist noch nicht gemacht (OI-169); bis dahin gibt es keine signierten Releases und keine
-automatischen Updates.
-
 ### 9. Optionale Dienste und Dritte
 
 Jeder dieser Dienste ist standardmäßig aus oder nicht installiert.

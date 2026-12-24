@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test APK is an app of its own (space.symbolon.android.test, own UID and process): for Symbolon it plays the
+     foreign app with a login form (AutofillTest). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name="space.symbolon.testapp.LoginActivity"
+            android:exported="true" />
+    </application>
+</manifest>

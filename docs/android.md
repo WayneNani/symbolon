@@ -192,9 +192,11 @@ Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
   liest (keine vom Nutzer installierten CAs). Für den Java-Stack, den die App nicht nutzt, verbietet die
   `network_security_config` Klartext und Nutzer-CAs.
 - **Berechtigungen**: `INTERNET`, `USE_BIOMETRIC` (ohne sie kann die App `BiometricPrompt` nicht zeigen),
-  `POST_NOTIFICATIONS` (erst wenn der Nutzer Benachrichtigungen einschaltet, siehe unten) und `CAMERA` (erst wenn der
-  Nutzer den QR-Code eines neuen Geräts scannt; ohne sie tippt er den Code), sonst keine. Anhänge laufen über den
-  Dokumenten-Dialog des Systems, ohne Speicher-Berechtigung. Keine WebView, keine exportierten Komponenten außer der
+  `POST_NOTIFICATIONS` (erst wenn der Nutzer Benachrichtigungen einschaltet, siehe unten), `ACCESS_NETWORK_STATE`
+  (ohne Rückfrage erteilt; der Job eines Pings wartet auf ein Netz, spec/17 NT-14, und ab Android 14 lehnt das System
+  einen solchen Job sonst mit einer Ausnahme ab) und `CAMERA` (erst wenn der Nutzer den QR-Code eines neuen Geräts
+  scannt; ohne sie tippt er den Code), sonst keine. Anhänge laufen über den Dokumenten-Dialog des Systems, ohne
+  Speicher-Berechtigung. Keine WebView, keine exportierten Komponenten außer der
   Start-Aktivität (sie nimmt auch die Rückleitung der IdP-Anmeldung an, siehe unten), den beiden Diensten, die nur
   das System binden kann (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`), und dem UnifiedPush-Empfänger.
 - **Komponenten**: Das zusammengeführte Manifest enthält außer der Start-Aktivität und den beiden Diensten nichts
@@ -491,7 +493,7 @@ Was läuft:
 |---|---|
 | `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen; unvollständiger Abgleich über der Liste (diese vier Tests sind geschrieben, aber noch nicht auf dem Emulator gelaufen). Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
 | `SecureWindowTest` (echter Kern) | `MainActivity` mit dem Go-Kern (gomobile, x86_64): der Kern öffnet seinen Speicher, der erste Bildschirm erscheint und besteht die Barrierefreiheitsprüfung; `FLAG_SECURE` auf dem Hauptfenster, auf `AutofillAuthActivity` und auf `CredentialActivity` (direkt nach `onCreate` gelesen); die erste Überschrift liegt unter der Statusleiste (Edge-to-Edge) |
-| `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau drei Berechtigungen |
+| `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau fünf Berechtigungen |
 | Smoke-Test (adb) | App über die Start-Aktivität starten, Bildschirmfoto (`screencap`) muss ohne Status- und Navigationsleiste (die gehören dem System) vollständig schwarz sein (`FLAG_SECURE`), der Startbildschirm muss trotzdem im Barrierefreiheitsbaum stehen (`uiautomator dump`), ein Bildschirmfoto des Startbildschirms des Launchers als Gegenprobe darf nicht schwarz sein; Logcat beider Läufe ohne `FATAL EXCEPTION`, ANR, `Fatal signal` und ohne StrictMode-Verstoß (Debug-Builds protokollieren alle StrictMode-Verstöße, `SymbolonApp`) |
 
 Die Compose-Tests laufen in einer leeren `ComponentActivity` aus `ui-test-manifest`, die nur das Debug-APK enthält

@@ -229,7 +229,7 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   busy and taken over at a later load. Keys are loaded at every unlock and sync and after every write of an item;
   a key loads per device setting `always` (recorded, SA-7) or `once` (until the app locks, not recorded), with an
   optional lifetime (counted from the first load in an unlock, not restarted by syncs) and, for `always`, unlock on
-  demand (SA-19). Every lock of the app (user, idle timer, screen lock and suspend through logind) suspends the
+  demand (SA-19). Every lock of the app (user, idle timer, screen lock and suspend, 07 KS-5) suspends the
   agent; a sync that fails as in SA-19 or a settings file that does not open (CS-11) locks it. Requests made while
   the app is locked are logged at the next unlock (at most 256). Confirmation (SA-18) is the app's own dialog:
   confirmations are always required in the app (no `no_confirm` setting), the dialog shows the item title, key
@@ -246,7 +246,7 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
 - SA-24 (one agent per socket): `symbolon ssh-agent` sends the `query` extension to an existing socket first; if
   the answer names `symbolon@symbolon.space` (SA-9), it prints the socket and exits without starting a second agent.
   Another agent at the path stops the start (SA-10).
-- SA-25 (platforms): Linux as above. macOS uses the path of SA-10 (OI-121). Windows has no transport yet: the app
+- SA-25 (platforms): Linux as above. macOS uses the path of SA-10; the program shown is the path it was started with. Windows has no transport yet: the app
   runs no agent there (named pipe, OI-120).
 
 ## 8. Tests

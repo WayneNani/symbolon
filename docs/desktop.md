@@ -232,7 +232,7 @@ nie, nur Signaturen.
   laden (bis zum Sperren)“, dazu optional eine Lebensdauer und „Bei Bedarf entsperren“. Diese Einstellungen gelten nur
   für dieses Gerät (die App ist ein eigenes Gerät, sie liest nie die Einstellungen der CLI). In der Seitenleiste unter
   „SSH-Agent“: Agent an/aus, Socket, Hinweis für `~/.ssh/config` und das Signatur-Protokoll (90 Tage, nur lokal).
-- **Socket:** `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock`, derselbe Pfad wie bei `symbolon ssh-agent`. Er wird beim
+- **Socket:** `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock` (macOS: `~/.symbolon/s/agent.sock`), derselbe Pfad wie bei `symbolon ssh-agent`. Er wird beim
   ersten Entsperren geöffnet, bei dem ein Schlüssel geladen wird, und bleibt offen, solange die App läuft (auch
   gesperrt). Läuft schon ein Agent der CLI, meldet die App „belegt“ und übernimmt beim nächsten Synchronisieren.
   Läuft die App, startet `symbolon ssh-agent` keinen zweiten Agenten, sondern gibt nur den Socket aus (SA-24).
@@ -251,13 +251,13 @@ nie, nur Signaturen.
   vorn. „10 Minuten“ gilt für denselben Schlüssel, Benutzer und Ziel-Host-Schlüssel (bei Signaturen: Namensraum)
   und fehlt bei weitergeleiteten und bei ungebundenen Anmeldungen: Ohne Bindung ist das Ziel unbekannt, ein Ja
   gälte sonst für jeden Server und jeden Benutzer.
-- **Sperren:** Jede Sperre der App (Strg+L, Leerlauf, Bildschirmsperre, Ruhezustand über logind) verwirft die
+- **Sperren:** Jede Sperre der App (Strg+L, Leerlauf, Bildschirmsperre, Ruhezustand) verwirft die
   Schlüssel des Agenten. Schlüssel mit „Bei Bedarf entsperren“ bleiben gelistet; eine Signaturanfrage löst dann die
   Entsperrung über den Schlüsselbund aus (dessen eigener Dialog), danach folgt die Bestätigung.
 - **Grenzen:** Gegen andere Nutzer schützen Socket-Rechte und Peer-Prüfung, gegen Inhalte der Webview die CSP und der
   IPC-Filter. Unter **X11** kann ein Programm desselben Nutzers den Dialog lesen und fernsteuern; dort schützt die
   Bestätigung nicht gegen Schadcode des Nutzers (Wayland trennt die Fenster). Bestätigung mit Polkit, Touch ID oder
-  Windows Hello: OI-122. Windows (Named Pipe) und macOS: OI-120, OI-121. Git-Signatur und Ziel-Regeln lassen sich in
+  Windows Hello: OI-122. Windows (Named Pipe): OI-120. Git-Signatur und Ziel-Regeln lassen sich in
   der App noch nicht einstellen (OI-123); dafür `symbolon ssh-agent`.
 
 ## Browser-Erweiterung (AP 2.4)

@@ -70,12 +70,12 @@ func run() int {
 	cfg := vaultapp.Config{Dir: dir, Store: store, Storage: storage, Net: vaultapp.NewClientConnector(nil),
 		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: platform, OnSSH: rt.emitSSH,
 		OnBrokenChain: rt.emitBroken, Breach: pwned.New(nil, nil), SecurityKeys: hidbroker.Desktop(os.Getenv),
-		AutoType: newAutoTyper(rt), Ready: guardReady}
-	// Not on macOS yet: the SSH agent, the browser extension, the import, whose worker has no sandbox there, and the
-	// updates, which need signed releases (docs/desktop.md).
+		AutoType: newAutoTyper(rt), AgentSocket: agentSocket(), Ready: guardReady}
+	// Not on macOS yet: the browser extension, the import, whose worker has no sandbox there, and the updates, which
+	// need signed releases (docs/desktop.md).
 	onLinux := platform == "linux"
 	if onLinux {
-		cfg.AgentSocket, cfg.ImportWorker = agentSocket(), importWorker()
+		cfg.ImportWorker = importWorker()
 	}
 	app := vaultapp.New(cfg)
 	if onLinux {
@@ -137,8 +137,8 @@ func dataDir() (string, error) {
 	return defaultDataDir()
 }
 
-// agentSocket is the socket of the SSH agent (spec/09 SA-10): $XDG_RUNTIME_DIR/symbolon/ssh-agent.sock, the same
-// path as the CLI's agent (only one of them serves it, plan 2.12). Without XDG_RUNTIME_DIR the app runs no agent.
+// agentSocket is the socket of the SSH agent (spec/09 SA-10), the same path as the CLI's agent (only one of them
+// serves it, plan 2.12). Without XDG_RUNTIME_DIR on Linux the app runs no agent.
 func agentSocket() string {
 	p, err := agentsock.Path(os.Getenv, goruntime.GOOS)
 	if err != nil {

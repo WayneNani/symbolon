@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -14,51 +13,6 @@ import (
 )
 
 const secondOrigin = "vault.example.org/symbolon-tlog/2"
-
-// TestTransparencyUpgrade (20 §5.1): the transparency part of a state from before the C2SP formats is dropped when it
-// is read; only its alarm stays, until the user acknowledges it.
-func TestTransparencyUpgrade(t *testing.T) {
-	type oldSeen struct {
-		Kid  crypto.Kid `cbor:"kid"`
-		Size uint64     `cbor:"size"`
-		Root tlog.Hash  `cbor:"root"`
-		Time uint64     `cbor:"time"`
-		Seen uint64     `cbor:"seen"`
-	}
-	type oldTlog struct {
-		View      tlog.View   `cbor:"view"`
-		Witnesses []oldSeen   `cbor:"witnesses"`
-		Threshold uint64      `cbor:"threshold"`
-		Witnessed uint64      `cbor:"witnessed"`
-		Baseline  uint64      `cbor:"baseline"`
-		Alarm     *sync.Alarm `cbor:"alarm,omitempty"`
-	}
-	w := newWorld(t)
-	a := w.create("a")
-	a.transparent()
-	a.mustSync()
-	view := a.e.State().Tlog.View
-	alarm := &sync.Alarm{Kind: sync.AlarmRollback, At: 5, Size: 7, Other: 6}
-	b, err := cbor.Marshal(oldTlog{View: view, Witnesses: []oldSeen{{Kid: crypto.Kid{1}, Size: 1}}, Threshold: 1, Witnessed: 1,
-		Alarm: alarm})
-	ok(t, err)
-	a.resealState(func(s *sync.ClientState) {
-		s.Tlog = &sync.TlogState{}
-		ok(t, cbor.Unmarshal(b, s.Tlog))
-	})
-	tt := a.transparent()
-	st := a.e.Transparency()
-	if st.Size != 0 || st.Generation != 1 || len(st.Witnesses) != 0 || st.Threshold != 0 || st.Alarm == nil || *st.Alarm != *alarm {
-		t.Fatalf("after the update %+v", st)
-	}
-	_, err = a.tsync()
-	a.alarmed(err, sync.AlarmRollback)
-	ok(t, a.e.AcceptTransparency(w.ctx))
-	a.reopenWith(tt)
-	if st = a.mustSync(); st.Size != view.Size {
-		t.Fatalf("scanned %d of %d leaves", st.Size, view.Size)
-	}
-}
 
 // TestGeneration (CL-1): another generation is reported and taken only on the user's confirmation of the one the server
 // runs; the configured witnesses stay, what they signed does not.
@@ -242,7 +196,7 @@ func TestGenerationHandoverAndGossip(t *testing.T) {
 	if s := a2.e.State().Tlog; s.Generation != 2 || s.Floor != nil {
 		t.Fatalf("after the handover of generation 1: %+v", s)
 	}
-	for i, n := range []uint64{0, 1, 3} { // 0: a device from before the switch
+	for i, n := range []uint64{1, 3} {
 		craft(t, a2, a.holder, a2.d.AKEpoch(), uint64(i)+1, a2.d.AK(), gossip{Logs: a2.e.State().Logs, Heads: []sync.HeadRef{},
 			Tlog: &sync.GossipTree{N: n, TreeRef: sync.TreeRef{Size: 1, Root: tlog.Hash{9}}}})
 		ok(t, a2.e.CheckGossip(w.ctx, a2.d.AK(), a2.d.AKEpoch()))

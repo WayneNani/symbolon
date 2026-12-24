@@ -43,9 +43,8 @@ const (
 	// ErrUnwitnessed: another account's newest entry is not covered by enough witnesses yet (TL-8c).
 	ErrUnwitnessed = tlog.ErrUnwitnessed
 	// ErrGeneration: the server refuses the origin of this holder's generation of the tree (CL-1): it runs another one,
-	// which the user confirms with ConfirmGeneration after the operator announced it. A server from before the C2SP
-	// checkpoints answers the same.
-	ErrGeneration Error = "sync: the server runs another generation of the transparency log, or is too old for this version"
+	// which the user confirms with ConfirmGeneration after the operator announced it.
+	ErrGeneration Error = "sync: the server runs another generation of the transparency log"
 )
 
 // Alarm kinds (TL-7).
@@ -69,7 +68,7 @@ const (
 
 // TlogState is the transparency part of the client state (07 §2 tlog).
 type TlogState struct {
-	Generation uint64         `cbor:"generation,omitempty"` // of the tree, ≥ 1 (CL-1); 0 only in a state from before the checkpoints
+	Generation uint64         `cbor:"generation"` // of the tree, ≥ 1 (CL-1)
 	View       tlog.View      `cbor:"view"`
 	Witnesses  []CosignerSeen `cbor:"witnesses"`        // the configured co-signers, sorted by name
 	Threshold  uint64         `cbor:"threshold"`        // k (0: no witness required)
@@ -90,13 +89,12 @@ type TlogState struct {
 // CosignerSeen is a configured co-signer (CO-1) and its newest checkpoint that counted for this holder: the size and
 // root, the co-signer's time (CO-2) and this holder's time of the verification (0: none yet).
 type CosignerSeen struct {
-	Name string    `cbor:"name,omitempty"`
-	Keys []string  `cbor:"keys,omitempty"` // verifier keys
+	Name string    `cbor:"name"`
+	Keys []string  `cbor:"keys"` // verifier keys
 	Size uint64    `cbor:"size"`
 	Root tlog.Hash `cbor:"root"`
 	Time uint64    `cbor:"time"`
 	Seen uint64    `cbor:"seen"`
-	Kid  []byte    `cbor:"kid,omitempty"` // only in a state from before the checkpoints, which upgrade drops
 }
 
 // cosigner returns the checked co-signer (TlogState.check, SetWitnesses).
@@ -109,8 +107,7 @@ type TreeRef struct {
 }
 
 // Alarm is a transparency alarm (TL-7): its kind, this holder's time, the view's size, the other size involved and
-// the tag of the account it concerns (nil for an alarm about the tree: a rollback or split of it, or a state written
-// before alarms named the account).
+// the tag of the account it concerns (nil for an alarm about the tree: a rollback or split of it).
 type Alarm struct {
 	Kind     string     `cbor:"kind"`
 	At       uint64     `cbor:"at"`
@@ -173,23 +170,15 @@ func newTlog() *TlogState {
 	return &TlogState{Generation: 1, View: tlog.NewView(), Witnesses: []CosignerSeen{}}
 }
 
-// upgrade replaces a state from before the C2SP checkpoints, whose heads and witnesses had another format: only the alarm
-// stays, until the user acknowledges it (20 §5.1).
-func (t *TlogState) upgrade() *TlogState {
-	if t.Generation != 0 {
-		return t
-	}
-	n := newTlog()
-	n.Alarm = t.Alarm
-	return n
-}
-
 func cosignerKey(w CosignerSeen) []byte { return []byte(w.Name) }
 
 func tagKey(t tlog.TagLog) []byte { return t.Tag[:] }
 
 // check validates a decoded transparency state (ErrState).
 func (t *TlogState) check() error {
+	if t.Generation == 0 {
+		return ErrState
+	}
 	if err := t.View.Check(); err != nil {
 		return ErrState
 	}
@@ -1149,7 +1138,7 @@ func recent(w CosignerSeen, now uint64) bool {
 
 // GossipTree is the head of a view in the own devices' gossip with the tree's generation (TL-6, CL-4).
 type GossipTree struct {
-	N uint64 `cbor:"n,omitempty"` // 0 only in a record of a device from before the checkpoints
+	N uint64 `cbor:"n"`
 	TreeRef
 }
 

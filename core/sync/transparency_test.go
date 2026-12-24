@@ -859,7 +859,8 @@ func TestTransparencyStateDecode(t *testing.T) {
 	a.transparent()
 	a.mustSync()
 	for name, mod := range map[string]func(s *sync.ClientState){
-		"view": func(s *sync.ClientState) { s.Tlog.View.Root[0] ^= 1 },
+		"generation": func(s *sync.ClientState) { s.Tlog.Generation = 0 },
+		"view":       func(s *sync.ClientState) { s.Tlog.View.Root[0] ^= 1 },
 		"witnesses": func(s *sync.ClientState) {
 			s.Tlog.Witnesses, s.Tlog.Threshold = seen(cosigners(tlog.MaxWitnesses+1)...), 1
 		},

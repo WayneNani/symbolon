@@ -140,7 +140,7 @@ export const de = {
   'error.not-stored':
     'NICHT gespeichert: Der Server hat die Änderung bestätigt, liefert sie aber nicht aus. Sie gilt nicht; wem du gerade den Zugriff entziehen wolltest, der hat ihn noch. Prüfe den Stand und versuche es noch einmal. Passiert es wieder, vertraue diesem Server nicht.',
   'error.tree-generation':
-    'Der Server führt das Transparenzprotokoll in einer anderen Generation oder ist älter als diese App. Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat.',
+    'Der Server führt das Transparenzprotokoll in einer anderen Generation. Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat.',
   'error.contested':
     'Ein anderes Gerät ändert gerade ständig etwas, deshalb wurde der Vorgang nicht fertig. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am Server nicht mehr, lesen aber noch. Bitte erneut versuchen.',
   'error.broken-heads':

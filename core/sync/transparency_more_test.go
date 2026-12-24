@@ -738,7 +738,7 @@ func TestTransparencySwitchKeepsPeerEvidence(t *testing.T) {
 	if st.Alarm.Tag == nil || *st.Alarm.Tag != tlog.Tag(acct(b)) {
 		t.Fatalf("the peer alarm names %+v", st.Alarm.Tag)
 	}
-	// An alarm about b is not reset by a switch; nor is one that names no account (a state from before the tag).
+	// An alarm about b is not reset by a switch; nor is one that names no account.
 	counter := y.e.State().Counter
 	want(t, y.e.AcknowledgeSwitch(w.ctx), sync.ErrTransparency)
 	if y.e.State().Counter != counter {

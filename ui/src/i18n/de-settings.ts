@@ -33,8 +33,6 @@ export const deSettings = {
   'settings.securityKey.enrollMore': 'Weiteren Schlüssel hinzufügen',
   'settings.securityKey.full': 'Es sind bereits {max} Schlüssel eingetragen, mehr geht nicht.',
   'settings.securityKey.enrollTouch': 'Berühre den Schlüssel viermal, jedes Mal, wenn er blinkt …',
-  'settings.securityKey.unchecked':
-    'Vor den Prüfungen eingerichtet – entfernen und neu hinzufügen, um nur noch mit Schlüsseln zu entsperren',
   'settings.securityKey.single':
     'Wenn du diesen Schlüssel verlierst, richte das Gerät mit dem Wiederherstellungsblatt neu ein. Ein zweiter Schlüssel verhindert das.',
   'settings.securityKey.secondTip': 'Ein zweiter Schlüssel dient als Ersatz, falls du später nur noch mit Schlüsseln entsperrst.',

@@ -159,7 +159,6 @@ function SecurityKeyList({
                     {key.model === '' && key.aaguid !== '' && (
                       <span className="ml-2 text-xs text-muted">{t('settings.securityKey.unconfirmed')}</span>
                     )}
-                    {key.unchecked && <span className="block text-xs text-warn">{t('settings.securityKey.unchecked')}</span>}
                   </span>
                   <Button
                     size="sm"

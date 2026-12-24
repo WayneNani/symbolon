@@ -121,8 +121,6 @@ export const de = {
   'error.security-key-broker':
     'Der Vermittler für Sicherheitsschlüssel ist nicht installiert oder antwortet nicht. Installiere das Paket space.symbolon.Desktop.Hid neben der App. Notweg: flatpak override --user --device=all space.symbolon.Desktop (gibt der App alle Geräte frei).',
   'error.security-key-unknown': 'Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.',
-  'error.security-key-unchecked':
-    'Ein Schlüssel wurde vor den Prüfungen eingerichtet und kann nicht der einzige Weg ins Gerät werden. Entferne ihn und füge ihn neu hinzu.',
   'error.security-key-busy': 'Gerade läuft schon eine Aktion mit dem Sicherheitsschlüssel. Warte, bis sie fertig ist, und versuche es dann erneut.',
   'error.changed': 'Währenddessen hat sich etwas geändert. Bitte erneut versuchen.',
   'error.rp-mismatch':

@@ -183,7 +183,7 @@ func TestKeyAuthority(t *testing.T) {
 		st.Keys[0].DeviceOnly {
 		t.Fatalf("before %+v", st)
 	}
-	anchor := x.app.s.rec.keys()[0]
+	anchor := x.app.s.rec.SecurityKeys[0]
 	conn := x.confirmed.Conn()
 	x.app.cfg.SecurityKeys = func() ([]ctap.Conn, error) { return []ctap.Conn{conn}, nil }
 	// The name in NFC (decomposed it is longer than the bound), at the bound.
@@ -193,7 +193,7 @@ func TestKeyAuthority(t *testing.T) {
 		t.Fatal("the connection stays open")
 	}
 	x.plug(x.confirmed)
-	entries := x.app.s.rec.keys()
+	entries := x.app.s.rec.SecurityKeys
 	if len(entries) != 2 || entries[1].Authority == nil || entries[0].Authority != nil {
 		t.Fatalf("entries %+v", entries)
 	}
@@ -216,7 +216,7 @@ func TestKeyAuthority(t *testing.T) {
 	// The paired anchor survives a lock; the first unlock with the authority entry removes it.
 	must(t, x.b.Lock())
 	must(t, x.b.UnlockWithSecurityKey(""))
-	entries = x.app.s.rec.keys()
+	entries = x.app.s.rec.SecurityKeys
 	if len(entries) != 1 || entries[0].Authority == nil || len(x.app.s.anchors) != 0 || len(x.app.s.checks) != 1 {
 		t.Fatalf("anchor kept: %+v", entries)
 	}
@@ -299,7 +299,7 @@ func TestKeyAuthorityRefused(t *testing.T) {
 	w.net.wa.storeOther = true
 	wantCode(t, x.b.RegisterKeyAuthority("", "k"), CodeSecurityKey)
 	w.net.wa.storeOther = false
-	if len(x.app.s.rec.keys()) != 1 || len(passkeys(x)) != 0 || len(w.net.wa.creds) != 0 {
+	if len(x.app.s.rec.SecurityKeys) != 1 || len(passkeys(x)) != 0 || len(w.net.wa.creds) != 0 {
 		t.Fatal("something was kept")
 	}
 	// A lock while the key waits: nothing reaches the server. A lock after the server stored the credential: nothing
@@ -343,7 +343,7 @@ func keyAccountTwo(t *testing.T, w *world) *keyDesk {
 // entryIDs returns the ids of the record's entries.
 func entryIDs(x *keyDesk) []string {
 	var ids []string
-	for _, e := range x.app.s.rec.keys() {
+	for _, e := range x.app.s.rec.SecurityKeys {
 		ids = append(ids, e.id())
 	}
 	return ids
@@ -405,7 +405,7 @@ func TestKeyAuthorityRemovePaired(t *testing.T) {
 func TestKeyAuthorityRemovedDuring(t *testing.T) {
 	w := newWorld(t)
 	x := keyAccountTwo(t, w)
-	anchor := x.app.s.rec.keys()[0] // the confirmed key's
+	anchor := x.app.s.rec.SecurityKeys[0] // the confirmed key's
 	x.app.cfg.SecurityKeys = func() ([]ctap.Conn, error) {
 		must(t, x.app.RemoveSecurityKey(anchor.id()))
 		return x.confirmed.Opener()()
@@ -415,7 +415,7 @@ func TestKeyAuthorityRemovedDuring(t *testing.T) {
 	if len(w.net.revoked) != revoked+1 || len(w.net.wa.creds) != 0 || len(passkeys(x)) != 0 {
 		t.Fatal("the credential was kept")
 	}
-	if e := x.app.s.rec.keys(); len(e) != 1 || e[0].Authority != nil || len(x.app.s.anchors) != 0 {
+	if e := x.app.s.rec.SecurityKeys; len(e) != 1 || e[0].Authority != nil || len(x.app.s.anchors) != 0 {
 		t.Fatalf("entries %+v", e)
 	}
 	must(t, x.b.Lock())
@@ -430,7 +430,7 @@ func TestKeyEntriesBound(t *testing.T) {
 	x := keyAccount(t, newWorld(t), false)
 	s := x.app.s
 	saved, anchors := s.rec, s.anchors
-	first := s.rec.keys()[0]
+	first := s.rec.SecurityKeys[0]
 	// entries builds a record of the first entry and n-1 others; pairs maps an entry to its anchor (by index).
 	entries := func(n int, pairs map[int]int) []securityKeyRecord {
 		list := []securityKeyRecord{first}
@@ -502,7 +502,7 @@ func TestKeyAuthorityFaults(t *testing.T) {
 	fail := failKey(x)
 	nothing := func(what string) {
 		t.Helper()
-		if len(w.net.wa.creds) != 0 || len(passkeys(x)) != 0 || len(x.app.s.rec.keys()) != 1 {
+		if len(w.net.wa.creds) != 0 || len(passkeys(x)) != 0 || len(x.app.s.rec.SecurityKeys) != 1 {
 			t.Fatalf("%s: something was kept", what)
 		}
 	}
@@ -541,14 +541,14 @@ func TestKeyAuthorityFaults(t *testing.T) {
 	yw.wa.onFinish = func() { yw.appendFailAt = yw.appends + 1 }
 	revoked = len(yw.revoked)
 	if err := y.app.RegisterKeyAuthority(t.Context(), "", "k"); !errors.Is(err, errInjected) ||
-		len(yw.revoked) != revoked+1 || len(passkeys(y)) != 0 || len(y.app.s.rec.keys()) != 1 {
+		len(yw.revoked) != revoked+1 || len(passkeys(y)) != 0 || len(y.app.s.rec.SecurityKeys) != 1 {
 		t.Fatalf("upload: %v", err)
 	}
 	yw.wa.onFinish, yw.appendFailAt = nil, 0
 	must(t, y.b.RegisterKeyAuthority("", "k"))
 	must(t, y.b.Lock())
 	must(t, y.b.UnlockWithSecurityKey(""))
-	if len(y.app.s.rec.keys()) != 1 || y.app.s.rec.keys()[0].Authority == nil {
+	if len(y.app.s.rec.SecurityKeys) != 1 || y.app.s.rec.SecurityKeys[0].Authority == nil {
 		t.Fatal("not registered after the failed upload")
 	}
 
@@ -565,19 +565,19 @@ func TestKeyAuthorityFaults(t *testing.T) {
 		}
 		put()
 		zw.wa.onFinish = nil
-		anchor := logs.HashOf(z.app.s.rec.keys()[0].Credential)
-		if len(passkeys(z)) != 1 || len(z.app.s.rec.keys()) != 1 || z.app.s.paired(anchor) {
-			t.Fatalf("%s: %d passkeys, entries %d", file, len(passkeys(z)), len(z.app.s.rec.keys()))
+		anchor := logs.HashOf(z.app.s.rec.SecurityKeys[0].Credential)
+		if len(passkeys(z)) != 1 || len(z.app.s.rec.SecurityKeys) != 1 || z.app.s.paired(anchor) {
+			t.Fatalf("%s: %d passkeys, entries %d", file, len(passkeys(z)), len(z.app.s.rec.SecurityKeys))
 		}
 		must(t, z.b.RegisterKeyAuthority("", "k"))
-		if len(passkeys(z)) != 1 || len(zw.revoked) != 0 || len(z.app.s.rec.keys()) != 2 || !z.app.s.paired(anchor) {
-			t.Fatalf("%s: not taken: %d passkeys, %d entries", file, len(passkeys(z)), len(z.app.s.rec.keys()))
+		if len(passkeys(z)) != 1 || len(zw.revoked) != 0 || len(z.app.s.rec.SecurityKeys) != 2 || !z.app.s.paired(anchor) {
+			t.Fatalf("%s: not taken: %d passkeys, %d entries", file, len(passkeys(z)), len(z.app.s.rec.SecurityKeys))
 		}
 		must(t, z.b.Lock())
 		must(t, z.b.UnlockWithSecurityKey(""))
-		if len(z.app.s.rec.keys()) != 1 || z.app.s.rec.keys()[0].Authority == nil || len(z.app.s.checks) != 1 ||
+		if len(z.app.s.rec.SecurityKeys) != 1 || z.app.s.rec.SecurityKeys[0].Authority == nil || len(z.app.s.checks) != 1 ||
 			len(z.app.s.anchors) != 0 {
-			t.Fatalf("%s: after the unlock %d entries", file, len(z.app.s.rec.keys()))
+			t.Fatalf("%s: after the unlock %d entries", file, len(z.app.s.rec.SecurityKeys))
 		}
 	}
 }
@@ -724,12 +724,12 @@ func TestKeyAuthorityUnlockOrder(t *testing.T) {
 	}
 	must(t, x.b.UnlockWithSecurityKey(""))
 	put()
-	if len(x.app.s.rec.keys()) != 2 || len(x.app.s.anchors) != 1 {
-		t.Fatalf("anchor dropped without a record: %+v", x.app.s.rec.keys())
+	if len(x.app.s.rec.SecurityKeys) != 2 || len(x.app.s.anchors) != 1 {
+		t.Fatalf("anchor dropped without a record: %+v", x.app.s.rec.SecurityKeys)
 	}
 	must(t, x.b.Lock())
 	must(t, x.b.UnlockWithSecurityKey(""))
-	if len(x.app.s.rec.keys()) != 1 {
+	if len(x.app.s.rec.SecurityKeys) != 1 {
 		t.Fatal("anchor kept")
 	}
 	// The authority entry first in the record, then a dedicated credential: both keys open the device.

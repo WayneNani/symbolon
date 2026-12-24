@@ -42,7 +42,7 @@ export interface EnrolledKey {
   id: string;
   /**
    * Hex AAGUID of the key model (32 characters) while unlocked; always "" while locked (it comes from the sealed copy
-   * of the checks). All zeros for a key that hides its model or was enrolled before the model was kept.
+   * of the checks). All zeros for a key that hides its model.
    */
   aaguid: string;
   /**
@@ -55,11 +55,6 @@ export interface EnrolledKey {
    * authority entry is listed once (KS-14f).
    */
   authority: boolean;
-  /**
-   * The key was enrolled before the checks of KS-14c: it cannot become the only way in (removeKeyStoreCopy rejects
-   * "security-key-unchecked") until it is removed and added again. Known only while unlocked; false while locked.
-   */
-  unchecked: boolean;
   /** The key can become a passkey authority of the account (registerKeyAuthority, KS-13a); known only while unlocked. */
   canRegister: boolean;
   /**
@@ -95,9 +90,8 @@ export interface SecurityKeyBackend {
   /**
    * Deletes the key store's copy (unlocked only; KS-11, KS-14d) after one of the device's keys opened it: a key
    * ceremony like unlockWithSecurityKey (touch, pin "" until "pin-required", the same rejections). Afterwards only the
-   * keys open this device, which stays "software". Rejects "invalid" without an enrolled key and
-   * "security-key-unchecked" while a key enrolled before the checks of KS-14c is listed (before any touch); resolves
-   * at once when the copy is gone already.
+   * keys open this device, which stays "software". Rejects "invalid" without an enrolled key;
+   * resolves at once when the copy is gone already.
    */
   removeKeyStoreCopy(pin: string): Promise<void>;
   /**

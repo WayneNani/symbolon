@@ -55,7 +55,6 @@
     "security-key-busy",
     "security-key-enrolled",
     "security-key-last",
-    "security-key-unchecked",
     "security-key-unknown",
     "security-key-unsuitable",
     "setup-refused",

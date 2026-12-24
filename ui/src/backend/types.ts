@@ -870,8 +870,6 @@ export const ERROR_CODES = [
   'security-key-broker',
   /** The connected key holds none of this device's credentials: it does not unlock this device (KS-10). */
   'security-key-unknown',
-  /** A key enrolled before the checks of KS-14c cannot become the only way in; remove it and add it again (KS-11). */
-  'security-key-unchecked',
   /** Another security-key ceremony of this app is running. */
   'security-key-busy',
   /**

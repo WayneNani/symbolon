@@ -58,8 +58,6 @@ type session struct {
 	favorites map[key]bool
 	// checks are the sealed checks of the security keys in the record (07 KS-9), loaded by checkKeys.
 	checks map[logs.Hash]keyCheck
-	// unchecked are the entries enrolled before the checks of KS-14c existed (from the sealed copy).
-	unchecked map[logs.Hash]bool
 	// anchors maps an authority entry to the anchor of the same key, deviceOnly marks the anchors the user keeps a
 	// lock of this device only (from the sealed copy, 07 KS-14f).
 	anchors    map[logs.Hash]logs.Hash

@@ -44,8 +44,6 @@ export interface FakeSecurityKeyState {
   keys: number;
   /** The key store still holds its copy (spec/07 KS-11). */
   keyStoreCopy: boolean;
-  /** How many of the first keys were enrolled before the checks of KS-14c. Default none. */
-  unchecked?: number;
   /** How many of the first keys are passkey authorities of the account already (KS-13). Default none. */
   authorities?: number;
 }
@@ -54,7 +52,6 @@ export interface FakeSecurityKeyState {
 interface FakeKey {
   id: string;
   aaguid: string;
-  unchecked: boolean;
   /** A passkey authority of the account (KS-13a); its anchor and authority entry count as one key (KS-14f). */
   authority: boolean;
   /** Kept a lock of this device only (DeclineKeyAuthority, or "protect only this device" at the setup). */
@@ -92,14 +89,14 @@ export class FakeSecurityKey implements SecurityKeyBackend {
   ) {
     this.keyStoreCopy = initial.keyStoreCopy;
     for (let i = 0; i < initial.keys; i++) {
-      this.add(i < (initial.unchecked ?? 0), i < (initial.authorities ?? 0));
+      this.add(i < (initial.authorities ?? 0));
     }
   }
 
-  private add(unchecked = false, authority = false): void {
+  private add(authority = false): void {
     const aaguid = FAKE_AAGUIDS[this.serial % FAKE_AAGUIDS.length] ?? '';
     this.serial++;
-    this.keys.push({ id: `fake-key-${String(this.serial)}`, aaguid, unchecked, authority, deviceOnly: false });
+    this.keys.push({ id: `fake-key-${String(this.serial)}`, aaguid, authority, deviceOnly: false });
   }
 
   private check(pin: string): void {
@@ -130,7 +127,6 @@ export class FakeSecurityKey implements SecurityKeyBackend {
       aaguid: hidden ? '' : k.aaguid,
       model: hidden ? '' : (FAKE_MODELS[k.aaguid] ?? ''),
       authority: k.authority,
-      unchecked: !hidden && k.unchecked,
       canRegister: !hidden && !k.authority,
       deviceOnly: !hidden && k.deviceOnly,
     }));
@@ -192,7 +188,7 @@ export class FakeSecurityKey implements SecurityKeyBackend {
    * "protect only this device" (05 §1.1 step 1).
    */
   storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState, deviceOnly: boolean): void {
-    this.keys = keys.map((k) => ({ id: k.id, aaguid: k.aaguid, unchecked: false, authority: false, deviceOnly }));
+    this.keys = keys.map((k) => ({ id: k.id, aaguid: k.aaguid, authority: false, deviceOnly }));
     this.keyStoreCopy = false;
     this.setup = setup;
   }
@@ -245,9 +241,6 @@ export class FakeSecurityKey implements SecurityKeyBackend {
       }
       if (this.keys.length === 0) {
         throw new BackendError('invalid');
-      }
-      if (this.keys.some((k) => k.unchecked)) {
-        throw new BackendError('security-key-unchecked');
       }
       this.check(pin);
       this.keyStoreCopy = false;

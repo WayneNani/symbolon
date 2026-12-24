@@ -89,12 +89,12 @@ func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string) error 
 		known   map[string]logs.ID
 	)
 	if err == nil {
-		for _, e := range s.rec.keys() {
+		for _, e := range s.rec.SecurityKeys {
 			if s.anchorFree(e) == nil {
 				anchors = append(anchors, e.Credential)
 			}
 		}
-		known = knownPasskeys(s.d.Log().Authorities(), s.rec.keys())
+		known = knownPasskeys(s.d.Log().Authorities(), s.rec.SecurityKeys)
 		_, registers := s.conn.(passkeyConn)
 		if len(anchors) == 0 || !registers && len(known) == 0 {
 			err = CodeInvalid
@@ -103,7 +103,7 @@ func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string) error 
 			err = errors.Join(CodeInvalid, werr)
 		}
 	}
-	if err == nil && len(s.rec.keys()) >= maxKeyEntries {
+	if err == nil && len(s.rec.SecurityKeys) >= maxKeyEntries {
 		err = CodeInvalid
 	}
 	var (
@@ -195,7 +195,7 @@ func (a *App) finishRegistration(ctx context.Context, s *session, r *registered,
 		return nil, err // the server stored a credential that is no authority
 	}
 	// A key removed while it waited for the touch stays removed (07 KS-11): nothing is appended.
-	if !slices.ContainsFunc(s.rec.keys(), func(e securityKeyRecord) bool {
+	if !slices.ContainsFunc(s.rec.SecurityKeys, func(e securityKeyRecord) bool {
 		return logs.HashOf(e.Credential) == r.anchor
 	}) {
 		return nil, CodeChanged
@@ -229,7 +229,7 @@ func (s *session) addAuthorityEntry(e *securityKeyRecord, anchor logs.Hash) erro
 		return err
 	}
 	rec := *s.rec
-	rec.setKeys(append(slices.Clone(s.rec.keys()), *e), checks)
+	rec.setKeys(append(slices.Clone(s.rec.SecurityKeys), *e), checks)
 	if err := s.app.saveRecord(&rec); err != nil {
 		return err
 	}
@@ -250,7 +250,7 @@ func (a *App) takeAuthority(s *session, r *registered, err error) error {
 	if err := account.CheckPasskey(s.d.Log(), r.authority, r.prf); err != nil {
 		return err // output 2 is never used
 	}
-	if !slices.ContainsFunc(s.rec.keys(), func(e securityKeyRecord) bool {
+	if !slices.ContainsFunc(s.rec.SecurityKeys, func(e securityKeyRecord) bool {
 		return logs.HashOf(e.Credential) == r.anchor
 	}) {
 		return CodeChanged // removed while it waited for the touch (07 KS-11)
@@ -380,11 +380,11 @@ func (a *App) DeclineKeyAuthority(id string) error {
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(s.rec.keys(), func(e securityKeyRecord) bool { return e.id() == id })
+	i := slices.IndexFunc(s.rec.SecurityKeys, func(e securityKeyRecord) bool { return e.id() == id })
 	if i < 0 {
 		return CodeNotFound
 	}
-	h := logs.HashOf(s.rec.keys()[i].Credential)
+	h := logs.HashOf(s.rec.SecurityKeys[i].Credential)
 	if s.deviceOnly[h] {
 		return nil
 	}

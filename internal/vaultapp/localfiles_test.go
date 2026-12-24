@@ -67,8 +67,8 @@ func TestLocalFilesOfEarlierBuilds(t *testing.T) {
 	if must(t, s.loadAutoType()); !s.autoType.enabled {
 		t.Error("auto-type")
 	}
-	if checks, found, err := s.loadKeyChecks(); err != nil || !found || !checks[logs.Hash{3}].Passed {
-		t.Errorf("key checks %v, %v, %v", checks, found, err)
+	if checks, err := s.loadKeyChecks(); err != nil || !checks[logs.Hash{3}].Passed {
+		t.Errorf("key checks %v, %v", checks, err)
 	}
 	if l := s.loadReleases(); l.Since != 5 {
 		t.Errorf("releases %+v", l)

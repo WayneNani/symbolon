@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FakeSsh } from '../backend/fake-ssh';
 import type { SshConfirmation } from '../backend/ssh-types';
 import { expectAccessible, renderApp } from '../test/helpers';
-import { ARM_MS, SshConfirmDialog } from './SshConfirmDialog';
+import { ARM_MS } from '../lib/useArmed';
+import { SshConfirmDialog } from './SshConfirmDialog';
 
 const NOW = Date.parse('2026-11-23T10:00:00Z');
 

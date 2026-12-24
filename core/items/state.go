@@ -2,7 +2,6 @@ package items
 
 import (
 	"bytes"
-	"cmp"
 	"maps"
 	"slices"
 
@@ -164,26 +163,19 @@ type Waiting struct {
 }
 
 // Waiting checks a chain as AcceptChain does and reports the heads for which AcceptChain would stop with
-// ErrAnchorPending: for every account whose obligation is still open at the end of the chain, the head that opened
-// it, sorted by seq. A chain that AcceptChain accepts has none; any other error is AcceptChain's. The state is never
+// ErrAnchorPending: every head of an account whose obligation is still open at the end of the chain, from the one that
+// opened it, by seq. A chain that AcceptChain accepts has none; any other error is AcceptChain's. The state is never
 // changed (a release of the authors, 03 AN-4, is decided on this list).
 func (s *VaultState) Waiting(r *Reader, steps []Step, blobs BlobSource) ([]Waiting, error) {
-	_, _, pending, err := s.walk(r, steps, blobs, true)
-	if err != nil {
-		return nil, err
-	}
-	out := []Waiting{}
-	for account, o := range pending {
-		out = append(out, Waiting{Account: account, Seq: o.seq})
-	}
-	slices.SortFunc(out, func(a, b Waiting) int { return cmp.Compare(a.Seq, b.Seq) })
-	return out, nil
+	_, _, waiting, err := s.walk(r, steps, blobs, true)
+	return waiting, err
 }
 
-// obligation is an open AN-1 obligation of an account along a chain: the account-log position an anchoring head
-// must reach and the seq of the head that opened it.
-type obligation struct {
-	need, seq uint64
+// obligations are the open AN-1 obligations along a chain: per account the account-log position that an anchoring head
+// must reach, and the heads that wait for one, by seq.
+type obligations struct {
+	need  map[ID]uint64
+	heads []Waiting
 }
 
 // chainWalk is what the steps of one walk share.
@@ -191,15 +183,15 @@ type chainWalk struct {
 	r        *Reader
 	blobs    BlobSource
 	barriers []Barrier
-	pending  map[ID]obligation
+	pending  obligations
 	purged   map[ID]Triple
 }
 
-// walk verifies a chain on a copy of the state and returns the copy, the revisions and the obligations still open. With
+// walk verifies a chain on a copy of the state and returns the copy, the revisions and the heads that still wait. With
 // complete the chain must reach every head that a barrier names (HD-11 c). That comes before the open obligations: the
 // heads that are missing may hold the anchors.
 func (s *VaultState) walk(r *Reader, steps []Step, blobs BlobSource, complete bool) (
-	*VaultState, []*Revision, map[ID]obligation, error) {
+	*VaultState, []*Revision, []Waiting, error) {
 	w := s.clone()
 	barriers, err := r.Authority.Barriers(s.vault)
 	if err != nil {
@@ -209,7 +201,7 @@ func (s *VaultState) walk(r *Reader, steps []Step, blobs BlobSource, complete bo
 		return nil, nil, nil, err
 	}
 	var out []*Revision
-	c := &chainWalk{r: r, blobs: blobs, barriers: barriers, pending: map[ID]obligation{},
+	c := &chainWalk{r: r, blobs: blobs, barriers: barriers, pending: obligations{need: map[ID]uint64{}},
 		purged: s.purgedItems(r, steps, blobs)}
 	for i := range steps {
 		revs, err := w.step(c, &steps[i])
@@ -224,7 +216,7 @@ func (s *VaultState) walk(r *Reader, steps []Step, blobs BlobSource, complete bo
 			return nil, nil, nil, err
 		}
 	}
-	return w, out, c.pending, nil
+	return w, out, c.pending.heads, nil
 }
 
 // purgedItems returns, for every item that has a change without a blob in the chain, its last triple in the chain
@@ -266,7 +258,7 @@ func (s *VaultState) step(c *chainWalk, st *Step) ([]*Revision, error) {
 		return nil, err
 	}
 	h := &sh.Head
-	anchor(c.pending, h.Seq, h.Author, identity)
+	c.pending.anchor(h.Seq, h.Author, identity)
 	revs, err := s.applyChanges(c.r, h, st.Changes, c.blobs, c.purged)
 	if err != nil {
 		return nil, err
@@ -298,19 +290,19 @@ func (s *VaultState) link(a WriteAuthority, barriers []Barrier, b []byte) (*Sign
 }
 
 // anchor applies AN-1 along a chain: a head by an account clears that account's obligation if its account-log
-// position is at or after the rotation; a head by a superseded identity opens (or raises) an obligation. An
-// obligation keeps the seq of the head that opened it.
-func anchor(pending map[ID]obligation, seq uint64, a Author, id Identity) {
-	o := pending[a.Account]
-	if a.Ref.Seq >= o.need { // also without an open obligation (need 0)
-		delete(pending, a.Account)
-		o = obligation{seq: seq}
+// position is at or after the rotation; a head by a superseded identity opens (or raises) an obligation. While it is
+// open, every head of the account waits.
+func (o *obligations) anchor(seq uint64, a Author, id Identity) {
+	if a.Ref.Seq >= o.need[a.Account] { // also without an open obligation (need 0)
+		delete(o.need, a.Account)
+		o.heads = slices.DeleteFunc(o.heads, func(w Waiting) bool { return w.Account == a.Account })
 	}
-	if !id.Superseded {
-		return
+	if id.Superseded {
+		o.need[a.Account] = max(o.need[a.Account], id.RotatedAt)
 	}
-	o.need = max(o.need, id.RotatedAt)
-	pending[a.Account] = o
+	if _, open := o.need[a.Account]; open {
+		o.heads = append(o.heads, Waiting{Account: a.Account, Seq: seq})
+	}
 }
 
 // decodeHead decodes a signed head and checks that it belongs to this vault.

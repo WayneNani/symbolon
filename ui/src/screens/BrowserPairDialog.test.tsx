@@ -5,7 +5,7 @@ import type { BrowserPairingRequest } from '../backend/browser-types';
 import { FAKE_APP_CODE, FAKE_EXTENSION_CODE, type FakeBrowser } from '../backend/fake-browser';
 import { expectAccessible, findInDom, renderApp } from '../test/helpers';
 import { BrowserPairDialog } from './BrowserPairDialog';
-import { ARM_MS } from './SshConfirmDialog';
+import { ARM_MS } from '../lib/useArmed';
 
 const NOW = Date.parse('2026-11-23T10:00:00Z');
 

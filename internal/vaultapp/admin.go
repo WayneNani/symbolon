@@ -2,13 +2,13 @@ package vaultapp
 
 import (
 	"context"
-	"encoding/hex"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Org administration of the desktop app (spec/13 §4, AV-7, OI-111): the orgs the account owns or administers, each
@@ -16,16 +16,8 @@ import (
 // proposals as this client checked them and the access matrix of the org vaults this device validated. The only
 // writes are approving and withdrawing a proposal; the UI shows the decoded change and asks first (QU-4).
 
-// Directory records of the CLI in the personal vault that name orgs and contacts (cmd/symbolon share_cmds.go). Names
-// are local: the logs carry ids only.
-const (
-	orgTag       = "symbolon:org"
-	contactTag   = "symbolon:contact"
-	orgLabel     = "org-id"
-	accountLabel = "account-id"
-	// maxExpiry caps an untrusted proposal expiry for display (as the CLI).
-	maxExpiry = 1 << 40
-)
+// maxExpiry caps an untrusted proposal expiry for display (as the CLI).
+const maxExpiry = 1 << 40
 
 // OrgSummary is an org the account administers (OrgSummary in types.ts).
 type OrgSummary struct {
@@ -149,39 +141,9 @@ type ApprovalResult struct {
 	Threshold uint64 `json:"threshold"`
 }
 
-// dirRecord is a directory record of the personal vault: its title and fields by label.
-type dirRecord struct {
-	name   string
-	fields map[string]string
-}
-
-// records returns the directory records of the personal vault with a tag.
-func (s *session) records(tag string) []dirRecord {
-	var out []dirRecord
-	for _, e := range s.read(s.personal()) {
-		if !hasTag(e.plain, tag) {
-			continue
-		}
-		r := dirRecord{name: e.plain.Title, fields: map[string]string{}}
-		for _, f := range e.plain.Fields {
-			r.fields[f.Label] = f.Value
-		}
-		out = append(out, r)
-	}
-	slices.SortStableFunc(out, func(a, b dirRecord) int { return strings.Compare(a.name, b.name) })
-	return out
-}
-
-// idOf parses a hex id field of a record.
-func (r dirRecord) idOf(label string) (logs.ID, bool) {
-	b, err := hex.DecodeString(r.fields[label])
-	if err != nil {
-		return logs.ID{}, false
-	}
-	if len(b) != logs.IDSize {
-		return logs.ID{}, false
-	}
-	return logs.ID(b), true
+// records returns the records of the personal vault with a tag.
+func (s *session) records(tag string) []devicelayer.Record {
+	return devicelayer.Records(plains(s.read(s.personal())), tag)
 }
 
 // accountName returns the handle of the own account, the contact name of another account or its short id.
@@ -189,11 +151,8 @@ func (s *session) accountName(id logs.ID) string {
 	if id == s.d.Log().Account() {
 		return s.rec.Handle
 	}
-	for _, r := range s.records(contactTag) {
-		aid, _ := r.idOf(accountLabel) // a record without a valid id has the zero id, which no account has
-		if aid == id {
-			return r.name
-		}
+	if name, ok := devicelayer.NameOf(s.records(devicelayer.TagContact), devicelayer.LabelAccount, id); ok {
+		return name
 	}
 	return shortID(id)
 }
@@ -217,8 +176,8 @@ func (s *session) orgs(ctx context.Context) []adminOrg {
 	var out []adminOrg
 	own := s.d.Log().Account()
 	seen := map[logs.ID]bool{}
-	for _, r := range s.records(orgTag) {
-		id, ok := r.idOf(orgLabel)
+	for _, r := range s.records(devicelayer.TagOrg) {
+		id, ok := r.ID(devicelayer.LabelOrg)
 		if !ok {
 			continue
 		}
@@ -231,21 +190,12 @@ func (s *session) orgs(ctx context.Context) []adminOrg {
 			continue
 		}
 		role, _ := o.RoleAt(own, o.Head()) // the head of a synced or replayed log is usable
-		if !adminRole(role) {
+		if !role.Admin() {
 			continue
 		}
-		out = append(out, adminOrg{id: id, name: r.name, log: o, role: role, waiting: waiting})
+		out = append(out, adminOrg{id: id, name: r.Name, log: o, role: role, waiting: waiting})
 	}
 	return out
-}
-
-func adminRole(r logs.OrgRole) bool {
-	switch r {
-	case logs.OrgOwner, logs.OrgAdmin:
-		return true
-	default:
-		return false
-	}
 }
 
 // listOrgs lists the orgs the account administers.
@@ -316,7 +266,7 @@ func (s *session) orgAdmin(ctx context.Context, orgID string) (OrgAdminView, err
 func policyView(o *logs.OrgLog) OrgPolicyView {
 	admins := 0
 	for _, m := range o.Members() {
-		if adminRole(m.RoleAt(o.Head().Seq)) {
+		if m.RoleAt(o.Head().Seq).Admin() {
 			admins++
 		}
 	}

@@ -10,7 +10,7 @@ import {
   type VaultSummary,
 } from '../backend/types';
 import { Avatar, EmptyState, ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { Icon } from '../components/icons';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
@@ -267,7 +267,7 @@ function Attachments({ item, editable, onReload }: { item: ItemDetail; editable:
   const backend = useBackend();
   const notify = useToast();
   const fail = useFailure();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   // TOTP items carry only the TOTP configuration (spec 04 §1.1); every other known type can have files.
   const canAdd = editable && item.type !== 'totp';
   if (item.attachments.length === 0 && !canAdd) {
@@ -297,12 +297,11 @@ function Attachments({ item, editable, onReload }: { item: ItemDetail; editable:
   };
 
   const remove = (file: AttachmentView) => {
-    setConfirm({
+    ask({
       title: t('attachment.confirmTitle', { name: file.name }),
       body: t('attachment.confirmBody'),
       confirm: t('attachment.remove'),
       onConfirm: () => {
-        setConfirm(null);
         backend.removeAttachment(item.id, file.id).then(() => {
           notify(t('attachment.removed', { name: file.name }));
           onReload();
@@ -361,12 +360,7 @@ function Attachments({ item, editable, onReload }: { item: ItemDetail; editable:
           ))}
         </ul>
       )}
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </section>
   );
 }

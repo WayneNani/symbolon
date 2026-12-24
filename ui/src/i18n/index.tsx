@@ -56,7 +56,8 @@ export function createI18n(messages: Messages): I18n {
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
   const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-  const t = (key: MessageKey, params?: Params) => format(messages[key], params);
+  // A key built from a value this version does not know has no text.
+  const t = (key: MessageKey, params?: Params) => format((messages as Partial<Messages>)[key] ?? messages['value.unknown'], params);
   return {
     locale,
     t,

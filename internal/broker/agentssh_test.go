@@ -16,22 +16,23 @@ import (
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 // sshRedemption returns the redemption of a new request for an SSH certificate (AG-20) of key at host, approved for
 // role with a window of window seconds; a nil key is a request without one.
 func (s *agentScene) sshRedemption(role, host string, key []byte, window uint64) *agent.Redemption {
 	s.t.Helper()
-	owner := s.w.admin.Log()
+	owner := s.w.Admin.Log()
 	r, err := agent.NewRequest(agent.Params{Account: owner.Account(), Agent: s.agentID, Handle: "web", Host: host,
-		Mode: agent.ModeProxy, Window: window, SSHKey: key}, s.w.unix())
+		Mode: agent.ModeProxy, Window: window, SSHKey: key}, s.w.Unix())
 	ok(s.t, err)
-	bk := s.w.m.Identity().Keys()
+	bk := s.w.Machine.Identity().Keys()
 	kid := bk.Kid()
 	sec := items.AgentSecret{Handle: "web", Hosts: []string{host}, Window: window,
-		Broker: &items.AgentBroker{Machine: items.ID(s.w.m.Identity().ID()), Kid: kid[:], Role: role, SSH: key != nil}}
-	env, err := agent.DecideBroker(s.w.admin.Identity(), s.agentKey.Bundle(), bk.Bundle(), r, sec,
-		s.w.admin.Authority(), s.w.unix())
+		Broker: &items.AgentBroker{Machine: items.ID(s.w.Machine.Identity().ID()), Kid: kid[:], Role: role, SSH: key != nil}}
+	env, err := agent.DecideBroker(s.w.Admin.Identity(), s.agentKey.Bundle(), bk.Bundle(), r, sec,
+		s.w.Admin.Authority(), s.w.Unix())
 	ok(s.t, err)
 	d, err := agent.OpenDecision(s.agentKey, owner, r, env)
 	ok(s.t, err)
@@ -127,7 +128,7 @@ func TestAgentSSHRefusals(t *testing.T) {
 			return s.sshRedemption("deploy-ssh", "web-01.example.org", newSSHKey(s.t).PublicBlob(), 300)
 		}, 502, "agent role deploy-ssh: the certificate and the host keys exceed 8192 bytes"},
 		{"ca", func(s *agentScene) *agent.Redemption {
-			s.w.put(sshKeyItem("ssh-ca", "not a key", ""))
+			s.w.Put(sshKeyItem("ssh-ca", "not a key", ""))
 			return s.sshRedemption("deploy-ssh", "web-01.example.org", newSSHKey(s.t).PublicBlob(), 300)
 		}, 502, "ssh CA prod"},
 	}
@@ -154,7 +155,7 @@ func TestAgentSSHRefusals(t *testing.T) {
 // policy replaces the scene's policy with the test policy changed by mod and refreshes it.
 func (s *agentScene) policy(mod func(m map[string]any)) {
 	s.t.Helper()
-	s.w.put(apiKey("policy", agentPolicy(s.srv.URL, mod)))
+	s.w.Put(machineworld.APIKey("policy", agentPolicy(s.srv.URL, mod)))
 	ok(s.t, s.b.RefreshPolicy(context.Background()))
 }
 

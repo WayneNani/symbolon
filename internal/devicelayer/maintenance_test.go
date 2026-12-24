@@ -222,6 +222,33 @@ func TestResumeOrgAnchorsMember(t *testing.T) {
 	}
 }
 
+// TestResumeOrgAnchorsInvited (OI-338, 05 SH-3): an org that the account was removed from and is invited to again is
+// returned until the account is admitted, and a rotation in between passes over it.
+func TestResumeOrgAnchorsInvited(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.eng.SyncOrg(w.ctx, w.bobOrg)
+	must(t, err)
+	me := w.d.Log().Account()
+	_, err = w.bobEng.RemoveMember(w.ctx, w.bobD, w.bobOrg, me)
+	must(t, err)
+	inv, err := w.bobEng.Invite(w.ctx, w.bobOrg)
+	must(t, err)
+	must(t, w.eng.JoinOrg(w.ctx, inv))
+	s := w.session()
+	s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "own"}, {ID: w.bobOrg, Name: "bob's"}}, nil }
+	s.Vaults = func() ([]Vault, error) { return []Vault{{ID: w.secrets, Name: "secrets"}}, nil }
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	must(t, s.Reanchor(w.ctx))
+	if got := s.ResumeOrgAnchors(w.ctx); len(got) != 1 || got[0].ID != w.bobOrg {
+		t.Fatalf("invited: %v", got)
+	}
+	must(t, w.bobEng.AddMember(w.ctx, w.bobD, w.bobOrg, me))
+	if got := s.ResumeOrgAnchors(w.ctx); len(got) != 0 {
+		t.Fatalf("invited after the admission: %v", got)
+	}
+}
+
 // TestAnchorVault (AN-1): a vault that waits for the own anchor is re-anchored by a writable device; a read-only
 // device reports the pending anchor.
 func TestAnchorVault(t *testing.T) {

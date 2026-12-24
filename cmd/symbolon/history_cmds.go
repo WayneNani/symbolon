@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 )
 
 // History and diff (spec/04 §6, docs/cli.md): the previous revisions of an item, verified through the revision
@@ -210,7 +211,7 @@ func printDiff(w io.Writer, from, to int, cs []items.Change, reveal bool) {
 	}
 	marks := map[string]string{items.Added: "+", items.Removed: "-", items.Changed: "~"}
 	for _, c := range cs {
-		old, cur := displaySafe(shown(c.Old, c.Secret, reveal)), displaySafe(shown(c.New, c.Secret, reveal))
+		old, cur := text.Display(shown(c.Old, c.Secret, reveal)), text.Display(shown(c.New, c.Secret, reveal))
 		path := oneLine(c.Path)
 		switch c.Kind {
 		case items.Added:
@@ -321,7 +322,7 @@ func itemRestore(ctx context.Context, e *env, args []string) error {
 		}
 		q := *p
 		q.Attachments, q.Trashed, q.PwChanged = carried, 0, cp.PwChanged
-		stampPassword(passwords(cp), &q, now)
+		q.StampPassword(cp, now)
 		return &q, nil
 	})
 	if err != nil {

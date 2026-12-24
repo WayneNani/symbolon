@@ -314,14 +314,6 @@ func (w *sim) settle() {
 			if err == nil {
 				last[x], err = x.refresh()
 			}
-			for _, v := range x.stuck { // the user of an admin decides to release what waits (03 AN-4)
-				if w.past[0].now(v, x.account) == logs.RoleAdmin {
-					if rerr := x.release(v); rerr != nil {
-						w.t.Logf("%s: release of %s: %v", x.name, w.vaultName(v), rerr)
-						w.noAlarm(x, "release at the end", rerr)
-					}
-				}
-			}
 			w.check(x)
 			delete(alarm, x)
 			if err != nil {
@@ -330,9 +322,7 @@ func (w *sim) settle() {
 				x.stop()
 			}
 		}
-		if w.back.Writes() == before {
-			w.readmit(devices, last)
-		}
+		w.decide(devices)
 		if w.back.Writes() == before {
 			break
 		}
@@ -376,7 +366,7 @@ func (w *sim) settle() {
 // mirror checks that the server's access mirror gives every account the role of the log at the end (05 RV-9), unless
 // something still waits: a follow-up at a device that does not sync the vault (it was removed, or its account is no
 // admin now), a role change of the simulation that broke off, a role from an older log that a lying server
-// showed, or a grant that nobody can settle (abandoned).
+// showed, or an unfinished grant of a demoted admin (abandoned).
 func (w *sim) mirror(syncs func(*simDevice, logs.ID) bool) {
 	if w.lasting {
 		return
@@ -395,7 +385,7 @@ func (w *sim) mirror(syncs func(*simDevice, logs.ID) bool) {
 				continue
 			}
 			if w.abandoned(v, x.account) {
-				w.stats["role of an unfinished grant (OI-342)"]++
+				w.stats["role of an unfinished grant"]++
 				continue
 			}
 			if got, want := w.back.Role(v, x.account), string(h.now(v, x.account)); got != want {
@@ -405,19 +395,15 @@ func (w *sim) mirror(syncs func(*simDevice, logs.ID) bool) {
 	}
 }
 
-// abandoned reports whether an account that the log of a vault never named may have a role at the server because a grant
-// broke off before its entry, and the account that granted is no admin any more: nobody settles that role (OI-342).
+// abandoned reports whether an account may have a role at the server that the log does not give, because a grant broke off
+// before its entry and a set-role of the simulation, which settles only its target, then took admin from the one who granted.
 func (w *sim) abandoned(v, account logs.ID) bool {
-	h := w.past[0]
-	named := slices.ContainsFunc(h.log(logs.KindVault, v), func(e *logs.Entry) bool {
-		if e.Type != logs.TypeGrant {
+	return slices.ContainsFunc(w.past[0].log(logs.KindVault, v), func(e *logs.Entry) bool {
+		if e.Type != logs.TypeSetRole {
 			return false
 		}
-		p := simBody[logs.GrantBody](e).Principal.Account
-		return p != nil && p.Account == account
-	})
-	return !named && slices.ContainsFunc(w.raised[[2]logs.ID{v, account}], func(by logs.ID) bool {
-		return h.now(v, by) != logs.RoleAdmin
+		b := simBody[logs.VaultSetRoleBody](e)
+		return b.Role != logs.RoleAdmin && slices.Contains(w.raised[[2]logs.ID{v, account}], b.Principal)
 	})
 }
 

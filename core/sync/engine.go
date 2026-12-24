@@ -656,20 +656,7 @@ func (e *Engine) fetchLog(ctx context.Context, id logs.LogID, seq uint64) ([]*lo
 	if err != nil {
 		return nil, err
 	}
-	return decodeEntries(raw)
-}
-
-// decodeEntries decodes served log entries (LV-1 format checks).
-func decodeEntries(raw [][]byte) ([]*logs.Entry, error) {
-	out := make([]*logs.Entry, 0, len(raw))
-	for _, b := range raw {
-		en, err := logs.Decode(b)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, en)
-	}
-	return out, nil
+	return logs.DecodeEntries(raw)
 }
 
 // resolver gives vault-log replay and the write authority access to account logs (logs.Resolver): the own replica,
@@ -726,7 +713,7 @@ func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
 	if err != nil {
 		return nil, &peerLogError{account: id, err: err}
 	}
-	served, err := decodeEntries(raw)
+	served, err := logs.DecodeEntries(raw)
 	if err != nil {
 		return nil, err
 	}

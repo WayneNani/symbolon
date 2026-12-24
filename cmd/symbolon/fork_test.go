@@ -13,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // localState returns the persisted client state of a cli and its saved device state.
@@ -24,7 +25,7 @@ func localState(t *testing.T, c *cli) (*sync.ClientState, *account.Saved) {
 	ps, err := h.platformSecret()
 	noErr(t, err)
 	k := kek(ps, f.Authority)
-	saved, err := openSaved(k, f.Authority, f.Saved)
+	saved, err := devicelayer.OpenSaved(k, f.Authority, f.Saved)
 	noErr(t, err)
 	sk, err := sync.OpenStateKey(k, f.Authority, f.StateKey)
 	noErr(t, err)

@@ -17,11 +17,11 @@ func secretsWorld(t *testing.T) (*world, *desk, logs.ID) {
 	v, err := ph.eng.CreateVault(ctx, ph.d, logs.VaultSecrets, nil)
 	must(t, err)
 	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "db"})
-	ph.record(dirTag, "homelab", dirLabel, v.String())
+	ph.record(devicelayer.TagVault, "werkstatt", devicelayer.LabelVault, v.String())
 	ref, err := ph.eng.CreateOrg(ctx, ph.d)
 	must(t, err)
-	ph.record(orgTag, "Team", orgLabel, ref.Org.String())
-	ph.record(orgTag, "kaputt", orgLabel, "zz")
+	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, ref.Org.String())
+	ph.record(devicelayer.TagOrg, "kaputt", devicelayer.LabelOrg, "zz")
 	x := w.desk()
 	x.pair()
 	return w, x, v
@@ -35,7 +35,7 @@ func TestRemoveDevice(t *testing.T) {
 	p, err := x.b.GetRemovalPlan(phone)
 	must(t, err)
 	if p.Name != "phone" || p.Kind != "device" || p.Orgs != 1 || p.Items == 0 || len(p.Vaults) != 1 ||
-		p.Vaults[0].Name != "homelab" || p.Vaults[0].Action != "rotate" {
+		p.Vaults[0].Name != "werkstatt" || p.Vaults[0].Action != "rotate" {
 		t.Fatalf("plan %+v", p)
 	}
 	self := x.app.s.d.Authority().String()
@@ -276,7 +276,7 @@ func (x *desk) rotatedSince(v logs.ID) bool {
 	x.w.t.Helper()
 	raw, err := x.w.srv.Session(x.w.phone.acct()).GetLog(x.w.ctx, logs.LogID{Kind: logs.KindVault, ID: v}, 0)
 	must(x.w.t, err)
-	entries, err := devicelayer.DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	must(x.w.t, err)
 	kid := x.app.s.d.Log().Epoch().Identity.Kid()
 	return slices.ContainsFunc(entries, func(e *logs.Entry) bool {

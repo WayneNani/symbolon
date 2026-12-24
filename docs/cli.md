@@ -805,6 +805,9 @@ symbolon org members familie
 symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresorschlüssel, listet zu ändernde Einträge
 ```
 
+- **Wieder beitreten:** Kennt das Gerät die Organisation von früher, sagt die CLI bei jedem Lauf, dass du auf die Aufnahme
+  wartest; bis dahin benutzt es die Organisation nicht (SH-3). Bleibt der Hinweis, obwohl dich ein Admin aufgenommen hat,
+  hält der Server das Log zurück: Vertraue ihm nicht.
 - **`contact add <handle>`** prüft das Konto-Log des anderen ab dessen Genesis, pinnt es (`tofu`) und zeigt die
   Sicherheitsnummer (12 Gruppen à 5 Ziffern, für beide Seiten gleich). `contact verify <name> <nummer>` vergleicht
   und speichert `verified`; `contact list` zeigt die Pins; `contact fork <name>` zeigt einen Fork im Konto-Log des
@@ -831,8 +834,8 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   anderes Mitglied ununterbrochen; das Schreibrecht der Entfernten ist am Server schon weg, sie sind aber noch Mitglied. Der
   Befehl nennt die Konten: noch einmal versuchen oder diese Konten zuerst entziehen.
   Warten Änderungen der Entfernten auf ihre Verankerung, zeigt der Befehl sie vorher und fragt: Der Entzug macht sie gültig.
-  Ausnahme (OI-340): Hatte das Konto sein Schreibrecht vorher selbst abgegeben, warten sie auch nach dem Entzug weiter, obwohl der
-  Befehl etwas anderes sagt. Dann hilft `vault release`.
+  Hatte ein Konto sein Schreibrecht vorher selbst abgegeben, nimmt der Entzug seine wartenden Änderungen nicht an und zeigt sie
+  nicht; dafür gibt es `vault release`.
 - **Beschädigte Änderungen (04 HD-12):** Liefert der Server für einen Tresor Änderungen, die die Prüfung nicht bestehen, fehlt
   der Tresor mit einem Hinweis; andere Befehle laufen weiter. Entziehst du dort jemandem den Zugriff oder entfernst ein
   Gerät, fragt die CLI mitten im Vorgang, ob der neue Eintrag genau das Ende nennen darf, das der Server zeigt. **Das ist
@@ -898,9 +901,8 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   meldet ihn und schließt die Rotation für alle anderen ab; den leeren Kopf schreibt er beim ersten Start nach der
   Freigabe nach. Auch hier vorher beim Konto nachfragen. Wer in einem Tresor nur liest, schreibt nach einer Rotation dort keinen
   leeren Kopf mehr. Die Desktop-App bietet die Tresor-Freigabe nicht an.
-  Sagt `vault release` „Nothing in … waits“, während andere Mitglieder weiter `anchor pending` sehen, kannte dein Gerät die
-  wartenden Änderungen schon, bevor ihr Autor sein Konto rotiert hat (OI-340). Abhilfe: dem Konto noch einmal Schreibrecht geben
-  und es wieder entziehen (`share <tresor> --with <konto> --role write`, dann `unshare`). Auch hier vorher beim Konto nachfragen.
+  Der Befehl zeigt auch Änderungen, die dein Gerät schon angenommen hatte, bevor ihr Autor sein Konto rotiert hat („already
+  accepted by this device“): Neue Geräte und Mitglieder warten darauf, auch wenn der Tresor bei dir geht.
 
 ### Team: Quorum, Richtlinien, Verwaltung, Austritt (spec/13)
 

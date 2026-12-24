@@ -227,7 +227,7 @@ func TestUploadOrderRepairs(t *testing.T) {
 		}
 	}
 
-	w, a, _, sv := demotedThenRotated(t)
+	w, a, _, sv := demotedThenRotated(t, logs.RoleRead)
 	r, err := a.e.ReleasableVault(w.ctx, sv.id)
 	ok(t, err)
 	s, _ := a.withSteps()

@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 var (
@@ -574,7 +575,7 @@ func TestRecoverOrgEdges(t *testing.T) {
 	d.must("", "org", "create", "club")
 	a.must("", "org", "join", "--name", "club", invitationRE.FindString(d.must("", "org", "invite", "club")))
 	d.must("y\n", "org", "admit", "club")
-	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "no-id", Tags: []string{orgTag}})
+	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "no-id", Tags: []string{devicelayer.TagOrg}})
 	ctx := context.Background()
 	x, err := openDevice(ctx, a.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
@@ -582,15 +583,15 @@ func TestRecoverOrgEdges(t *testing.T) {
 	legacy, err := x.eng.CreateOrg(ctx, x.d)
 	noErr(t, err)
 	for name, genesis := range map[string]string{"legacy": "", "garbled": "zz", "short": "abcd"} {
-		f := map[string]string{orgLabel: legacy.Org.String()}
+		f := map[string]string{devicelayer.LabelOrg: legacy.Org.String()}
 		if genesis != "" {
-			f[genesisLabel] = genesis
+			f[devicelayer.LabelGenesis] = genesis
 		}
-		noErr(t, x.addRecord(ctx, orgTag, name, f))
+		noErr(t, x.addRecord(ctx, devicelayer.TagOrg, name, f))
 	}
 	gone, err := x.eng.CreateOrg(ctx, x.d)
 	noErr(t, err)
-	noErr(t, x.addRecord(ctx, orgTag, "gone", orgFields(gone)))
+	noErr(t, x.addRecord(ctx, devicelayer.TagOrg, "gone", orgFields(gone)))
 	// dave's rotation stops before his anchor: club waits for it
 	var rc string
 	for _, l := range strings.Split(d.must("", "devices"), "\n") {
@@ -616,5 +617,32 @@ func TestRecoverOrgEdges(t *testing.T) {
 	}
 	if p, pinned := y.eng.OrgPin(gone.Org); !pinned || p.Org != gone {
 		t.Fatalf("pin %+v %v", p, pinned)
+	}
+}
+
+// TestRejoinOrg (OI-338, 05 SH-3): a removed member that joins the org again is told that it waits, on that run and on
+// every later one until an admin admits it; nothing speaks of a rollback, and the org keeps its one record.
+func TestRejoinOrg(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	cs := family(t, w, "alice", "bob")
+	a, b := cs[0], cs[1]
+	st, _ := localState(t, b)
+	fam := "org-" + shortID(st.Orgs[0].Org.Org)
+	b.must("", "org", "members", fam)
+	a.must("y\n", "org", "remove", "family", "bob")
+	hasAll(t, "join", b.must("", "org", "join", invitationRE.FindString(a.must("", "org", "invite", "family")), "--name", "new"),
+		"Joined org "+fam+" again", "still has to admit you")
+	r := b.run("", "status")
+	if r.code != 0 || strings.Count(r.err, "org "+fam+": the server says that you are only invited") != 1 ||
+		strings.Contains(r.err, "SECURITY") {
+		t.Fatalf("status while waiting: exit %d\n%s", r.code, r.err)
+	}
+	if r := b.fail("only invited", "", "org", "members", fam); strings.Contains(r.err, "SECURITY") {
+		t.Fatalf("members while waiting: %s", r.err)
+	}
+	a.must("y\n", "org", "admit", "family")
+	if r := b.run("", "org", "members", fam); r.code != 0 || strings.Contains(r.err, "invited") {
+		t.Fatalf("members after the admission: exit %d\n%s", r.code, r.err)
 	}
 }

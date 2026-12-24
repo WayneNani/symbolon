@@ -28,7 +28,7 @@ func TestAgentMintTokens(t *testing.T) {
 	s := newAgentScene(t)
 	// Proxmox: the role's ttl (30m) is shorter than the window; the value is the whole header value.
 	tok := s.open(s.redeem(s.redemption("pve", 3600)))
-	end := s.w.clock.Load() + 1800
+	end := s.w.Clock.Load() + 1800
 	if len(s.svc.pve) != 1 || s.svc.pveLog != 1 {
 		t.Fatal(s.svc.pve, s.svc.pveLog)
 	}
@@ -44,7 +44,7 @@ func TestAgentMintTokens(t *testing.T) {
 	}
 	// Cloudflare: the default ttl (15m) is longer than the window (300 s).
 	tok = s.open(s.redeem(s.redemption("cf", 300)))
-	end = s.w.clock.Load() + 300
+	end = s.w.Clock.Load() + 300
 	if string(tok.Value) != cfValue || tok.Expires != uint64(end) || len(s.svc.cf) != 1 {
 		t.Fatalf("cloudflare: %d", tok.Expires)
 	}
@@ -55,7 +55,7 @@ func TestAgentMintTokens(t *testing.T) {
 	}
 	// Home Assistant: the access token lives 1800 s, shorter than ttl and window (1h).
 	tok = s.open(s.redeem(s.redemption("ha", 3600)))
-	if string(tok.Value) != haToken || tok.Expires != uint64(s.w.clock.Load()+1800) {
+	if string(tok.Value) != haToken || tok.Expires != uint64(s.w.Clock.Load()+1800) {
 		t.Fatalf("ha: %d", tok.Expires)
 	}
 	if a := s.lastAudit(); a["token_ref"] != "client/https://agent.example.org/" || a["rotated"] != nil {
@@ -104,7 +104,7 @@ func TestReapProxmoxCloudflare(t *testing.T) {
 	}
 	// Up to its end (rounded up by a second) the Proxmox role is not due.
 	for _, d := range []int64{0, 121} {
-		s.w.clock.Add(d)
+		s.w.Clock.Add(d)
 		out, err = s.b.ReapTokens(ctx)
 		ok(t, err)
 		if _, ran := out["pve"]; ran || s.svc.pveLog != 2 {
@@ -115,7 +115,7 @@ func TestReapProxmoxCloudflare(t *testing.T) {
 		t.Fatal(out, s.svc.cf)
 	}
 	// A failed run stays due.
-	s.w.clock.Add(1)
+	s.w.Clock.Add(1)
 	s.svc.fail = http.StatusServiceUnavailable
 	if _, err := s.b.ReapTokens(ctx); !errors.Is(err, tokens.ErrUpstream) {
 		t.Fatal(err)

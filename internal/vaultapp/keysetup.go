@@ -76,8 +76,14 @@ type setupJournal struct {
 	DeviceOnly bool `cbor:"device_only,omitempty"`
 }
 
+// setupAD is the associated data of the setup journal. This file encodes in field order, not in the canonical order of
+// core/cbor (01 EN-1), so devicelayer.OpenFile does not open a journal that is already stored.
 func setupAD(holder logs.ID) []byte {
-	ad, _ := cbor.Marshal(savedAD{Holder: holder, File: fileSetup})
+	ad, _ := cbor.Marshal(struct {
+		Holder  logs.ID `cbor:"holder"`
+		File    string  `cbor:"file"`
+		Counter uint64  `cbor:"counter"`
+	}{holder, fileSetup, 0})
 	return ad
 }
 
@@ -218,7 +224,7 @@ func (a *App) storeSetup(o *onboarding) (*record, error) {
 	defer sk.Wipe()
 	rec := &record{V: recordVersion, Server: o.server, Handle: o.handle, Account: o.d.Log().Account(), Name: o.name,
 		Authority: o.authority, KeyStore: keyStoreKeys, StateKey: wrap,
-		Saved: sealSaved(k, o.authority, o.d.Saved().Encode())}
+		Saved: devicelayer.SealSaved(k, o.authority, o.d.Saved().Encode())}
 	o.apply(rec)
 	j := setupJournal{V: 1, Invite: o.invite, RPID: o.rp, Storage: o.storage(), Output: devicelayer.JournalOf(o.out),
 		Codes: devicelayer.JournalOf(o.codes), Checks: []keyCheckEntry{}, DeviceOnly: o.deviceOnly}
@@ -282,7 +288,10 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 	if err != nil {
 		return nil, sync.ErrState
 	}
-	keys := authorityKeys(k, saved)
+	keys, err := devicelayer.AuthorityKeys(k, saved)
+	if err != nil {
+		return nil, err
+	}
 	// Only a refusal of this attempt lets CancelSetup discard the setup.
 	if err := a.markRefused(false); err != nil {
 		return nil, err

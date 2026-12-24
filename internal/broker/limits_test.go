@@ -11,7 +11,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
-	"io/fs"
 	"log"
 	"log/slog"
 	"net/http"
@@ -26,6 +25,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/oidc"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 // Bounds of core/oidc that the tests probe through the broker (BR-15, BR-16, BR-20; OI-254).
@@ -371,7 +371,7 @@ func TestKeySetBoundaries(t *testing.T) {
 func TestBrokerDetails(t *testing.T) {
 	w, b, db := setup(t)
 	ctx := context.Background()
-	w.clock.Store(t0 + 10)
+	w.Clock.Store(t0 + 10)
 	key := jobKey(t)
 	req := Request{Role: "deploy", SSHPublicKey: key.AuthorizedKey("")}
 	r1, err := b.Exchange(ctx, token(nil), req, &Record{})
@@ -396,7 +396,7 @@ func TestBrokerDetails(t *testing.T) {
 	if db.templates != 1 {
 		t.Fatal("same revision checked again")
 	}
-	w.put(apiKey("policy", policyJSON(func(m map[string]any) { m["audience"] = audience })+" "))
+	w.Put(machineworld.APIKey("policy", policyJSON(func(m map[string]any) { m["audience"] = audience })+" "))
 	ok(t, b.RefreshPolicy(ctx))
 	_, err = b.Exchange(ctx, token(func(_, c map[string]any) { c["jti"] = 4 }), req, &Record{})
 	ok(t, err)
@@ -417,9 +417,9 @@ func TestBrokerDetails(t *testing.T) {
 	// A user certificate without source addresses or forced command carries no critical options; the CA key is the
 	// ssh-private-key field also when the item has a hidden field first.
 	ca, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
-	w.put(&items.Plain{Type: items.TypeSSHKey, Title: "ssh-ca", Fields: []items.Field{{Kind: items.KindHidden,
+	w.Put(&items.Plain{Type: items.TypeSSHKey, Title: "ssh-ca", Fields: []items.Field{{Kind: items.KindHidden,
 		Value: "note"}, {Kind: items.KindSSHPrivateKey, Value: ca.MarshalOpenSSH("", nil)}}})
-	w.put(apiKey("policy", policyJSON(func(m map[string]any) {
+	w.Put(machineworld.APIKey("policy", policyJSON(func(m map[string]any) {
 		delete(sshOf(m), "source_addresses")
 		delete(sshOf(m), "force_command")
 	})))
@@ -432,7 +432,7 @@ func TestBrokerDetails(t *testing.T) {
 		t.Fatalf("%+v", info)
 	}
 	// An RSA CA above 3072 bits.
-	w.put(sshKeyItem("ssh-ca", rsaCA(4096), ""))
+	w.Put(sshKeyItem("ssh-ca", rsaCA(4096), ""))
 	_, err = b.Exchange(ctx, token(func(_, c map[string]any) { c["jti"] = 8 }), req, &Record{})
 	ok(t, err)
 	// A missing CA item, a missing admin item: the reasons name them.
@@ -441,7 +441,7 @@ func TestBrokerDetails(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ssh-ca matches 0 items") {
 		t.Fatal(err)
 	}
-	w.put(sshKeyItem("ssh-ca", testCA(), ""))
+	w.Put(sshKeyItem("ssh-ca", testCA(), ""))
 	w.del("pg-admin")
 	_, err = b.Exchange(ctx, token(func(_, c map[string]any) { c["jti"] = 10 }), req, &Record{})
 	if err == nil || !strings.Contains(err.Error(), "pg-admin matches 0 items") {
@@ -463,7 +463,7 @@ func TestBrokerDetails(t *testing.T) {
 	if _, err := b2.Policy(); err == nil || !strings.Contains(err.Error(), "no policy loaded yet") {
 		t.Fatal(err)
 	}
-	w.put(apiKey("policy", policyJSON(nil)))
+	w.Put(machineworld.APIKey("policy", policyJSON(nil)))
 	ok(t, b2.RefreshPolicy(ctx))
 	b2.PolicyMaxAge = -1
 	_, err = b2.Policy()
@@ -474,11 +474,11 @@ func TestBrokerDetails(t *testing.T) {
 func TestOwnKeyByField(t *testing.T) {
 	w, b, _ := setup(t)
 	ctx := context.Background()
-	w.clock.Store(t0 + 10)
-	w.put(&items.Plain{Type: items.TypeSSHKey, Title: "ssh-ca", Fields: []items.Field{{Kind: items.KindSSHPrivateKey,
+	w.Clock.Store(t0 + 10)
+	w.Put(&items.Plain{Type: items.TypeSSHKey, Title: "ssh-ca", Fields: []items.Field{{Kind: items.KindSSHPrivateKey,
 		Value: testCA()}, {Kind: items.KindText, Label: "comment", Value: "x"}}})
-	w.put(apiKey("policy", policyJSON(func(m map[string]any) {
-		role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/id:"+w.ids["ssh-ca"].String()[:16]+"/comment")}
+	w.Put(machineworld.APIKey("policy", policyJSON(func(m map[string]any) {
+		role(m, 1)["secrets"] = []any{secretOf("X", "symbolon://broker/id:"+w.IDs["ssh-ca"].String()[:16]+"/comment")}
 	})))
 	ok(t, b.RefreshPolicy(ctx))
 	_, err := b.Exchange(ctx, token(nil), Request{Role: "secrets-only"}, &Record{})
@@ -500,22 +500,15 @@ func TestSmallParts(t *testing.T) {
 	if r.Allow("y", 2, now) {
 		t.Fatal("lowered limit")
 	}
-	// References: exactly MaxRef bytes and names of maxName bytes; a longer input is refused before splitting.
-	n := strings.Repeat("a", maxName)
-	exact := RefPrefix + n + "/" + n + "/" + n
-	if len(exact) != MaxRef {
-		t.Fatal(len(exact))
-	}
-	if _, err := ParseRef(exact); err != nil {
+	// An item of the same name in another vault is not the broker's own key.
+	if _, err := ParsePolicy([]byte(policyJSON(func(m map[string]any) {
+		role(m, 1)["secrets"] = []any{secretOf("A", "symbolon://prod/ssh-ca")}
+	}))); err != nil {
 		t.Fatal(err)
-	}
-	long := exact + "x"
-	if a := testing.AllocsPerRun(10, func() { _, _ = ParseRef(long) }); a != 0 {
-		t.Fatalf("an oversized reference allocates (%v)", a)
 	}
 	// resolve picks the kind of the value field even when an earlier field sorts after it.
 	r2, err := resolve([]machine.Secret{{Name: "a", Fields: []machine.Field{{Kind: "hidden", Value: "3"},
-		{Kind: "api-key", Value: "2"}}}}, Ref{Vault: "v", Item: "a"})
+		{Kind: "api-key", Value: "2"}}}}, machine.Ref{Vault: "v", Item: "a"})
 	ok(t, err)
 	if r2.Kind != "api-key" {
 		t.Fatal(r2.Kind)
@@ -608,25 +601,6 @@ func TestHandlerDetails(t *testing.T) {
 
 func TestRunDetails(t *testing.T) {
 	dir := t.TempDir()
-	// readFile: a missing file, a file of exactly the limit, one byte more, an empty file.
-	if _, err := readFile(filepath.Join(dir, "nope"), 10); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatal(err)
-	}
-	f := filepath.Join(dir, "f")
-	ok(t, os.WriteFile(f, []byte("0123456789"), 0o600))
-	if b, err := readFile(f, 10); err != nil || len(b) != 10 {
-		t.Fatal(err)
-	}
-	if _, err := readFile(f, 9); err == nil || err.Error() != "f is larger than 9 bytes" {
-		t.Fatal(err)
-	}
-	ok(t, os.WriteFile(f, nil, 0o600))
-	if _, err := readFile(f, 9); err == nil || err.Error() != "f is empty" {
-		t.Fatal(err)
-	}
-	if _, err := readFile(dir, 9); err == nil || strings.Contains(err.Error(), "empty") {
-		t.Fatal(err)
-	}
 	// Durations: the upper bound itself; text.
 	if d, err := within("720h", 0, 0, 720*time.Hour); err != nil || d != 720*time.Hour {
 		t.Fatal(err)
@@ -678,14 +652,6 @@ func TestRunDetails(t *testing.T) {
 	reap(ctx, b, slog.New(slog.NewJSONHandler(&logs, nil)))
 	if !strings.Contains(logs.String(), "db down") {
 		t.Fatal(logs.String())
-	}
-	// A server CA file that does not exist; a missing certificate and key.
-	if _, err := serverRoots(filepath.Join(dir, "nope")); err == nil || !strings.Contains(err.Error(), "server_ca: open") {
-		t.Fatal(err)
-	}
-	cf := &certFiles{cert: filepath.Join(dir, "c"), key: filepath.Join(dir, "k")}
-	if _, err := cf.get(nil); err == nil {
-		t.Fatal("missing files")
 	}
 }
 

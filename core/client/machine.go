@@ -2,10 +2,14 @@ package client
 
 import (
 	"context"
+	"crypto/x509"
+	"errors"
+	"fmt"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -167,10 +171,29 @@ func (s *Session) PutMachineEnvelope(ctx context.Context, vault, machine sync.ID
 // MachineSession is the transport of a machine (MA-4): it reads the owner's account log and the logs, heads, blobs
 // and TK envelopes of the vaults granted to the machine. Every write and every other read fails with
 // sync.ErrForbidden; the server refuses them as well. It signs in again with the machine's keys when the server
-// ends the session.
+// ends the session. A failure to reach the server matches machine.ErrUnreachable as well as ErrUnavailable.
 type MachineSession struct{ s *Session }
 
 var _ sync.Transport = (*MachineSession)(nil)
+
+// unreachable marks a failure to reach the server (ErrUnavailable) as machine.ErrUnreachable, the only error that lets
+// a machine use its cache (07 MS-3); every other error stays as it is (fail closed).
+func unreachable(err error) error {
+	if errors.Is(err, ErrUnavailable) {
+		return fmt.Errorf("%w: %w", machine.ErrUnreachable, err)
+	}
+	return err
+}
+
+// DialMachine signs the machine id of account in at server; roots replaces the system roots unless it is nil.
+func DialMachine(ctx context.Context, server string, roots *x509.CertPool, account sync.ID,
+	id *machine.Identity) (*MachineSession, error) {
+	c, err := New(Config{Server: server, RootCAs: roots})
+	if err != nil {
+		return nil, err
+	}
+	return c.SignInMachine(ctx, account, id.ID(), id.Keys())
+}
 
 // SignInMachine signs in as a machine registered for account (spec/05 §17 SV-9): the machine's keys certify a fresh
 // session key.
@@ -178,7 +201,7 @@ func (c *Client) SignInMachine(ctx context.Context, account, machine sync.ID, si
 	s := c.newSession()
 	s.account, s.authority, s.signer, s.machine = account, machine, signer, true
 	if err := s.renew(ctx); err != nil {
-		return nil, err
+		return nil, unreachable(err) // the sign-in runs over the anonymous session
 	}
 	return &MachineSession{s: s}, nil
 }

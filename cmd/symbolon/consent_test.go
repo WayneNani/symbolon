@@ -9,6 +9,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // foreignVault lets c share a new vault with a login and an SSH key with an account that never accepted c: the server
@@ -26,15 +27,15 @@ func (c *cli) foreignVault(name, with string) string {
 		}
 	}
 	for _, v := range openDeviceForTest(c.w.t, c).mustDirectory() {
-		if v.id.String() == id {
-			c.w.srv.SetRole(v.id, c.w.handles[with], "write")
+		if v.ID.String() == id {
+			c.w.srv.SetRole(v.ID, c.w.handles[with], "write")
 		}
 	}
 	c.must("", "share", name, "--with", with, "--role", "write")
 	return id
 }
 
-func (x *device) mustDirectory() []vaultRef {
+func (x *device) mustDirectory() []devicelayer.Vault {
 	dir, err := x.directory()
 	if err != nil {
 		panic(err)

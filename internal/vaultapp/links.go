@@ -3,11 +3,10 @@ package vaultapp
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"errors"
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -16,6 +15,8 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/sharelink"
+	"github.com/WayneNani/symbolon/core/text"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Request links and share links of the desktop app (spec/18, spec/08; OI-170, OI-75), as the CLI does them
@@ -140,34 +141,6 @@ func password(p *string) string {
 	return *p
 }
 
-// displaySafe makes an unauthenticated value safe to show (RL-3): control characters other than line breaks and
-// tabs and bidirectional formatting characters (which reorder what is shown) become \uXXXX. The imported item keeps
-// the value unchanged.
-func displaySafe(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if unsafeRune(r) {
-			fmt.Fprintf(&b, "\\u%04x", r)
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
-func unsafeRune(r rune) bool {
-	if r == '\n' {
-		return false
-	}
-	if r == '\t' {
-		return false
-	}
-	if unicode.IsControl(r) {
-		return true
-	}
-	return unicode.Is(unicode.Bidi_Control, r)
-}
-
 // openedRequest is a request whose state this device opened.
 type openedRequest struct {
 	id   logs.ID
@@ -210,7 +183,7 @@ func (s *session) requestLinks(ctx context.Context) ([]RequestLinkView, error) {
 			Failed: int(l.Failed)}
 		if r, err := s.openRequest(ctx, l.ID); err == nil {
 			vault := logs.ID(r.in.Vault())
-			v.Purpose, v.VaultID, v.VaultName = ptr(displaySafe(r.in.Form().Purpose)), ptr(vault.String()), s.vaultName(vault)
+			v.Purpose, v.VaultID, v.VaultName = ptr(text.Display(r.in.Form().Purpose)), ptr(vault.String()), s.vaultName(vault)
 		}
 		out = append(out, v)
 	}
@@ -238,7 +211,7 @@ func (s *session) inbox(ctx context.Context) ([]RequestInboxView, error) {
 			continue
 		}
 		vault := logs.ID(r.in.Vault())
-		v := RequestInboxView{RequestID: l.ID.String(), Purpose: displaySafe(r.in.Form().Purpose),
+		v := RequestInboxView{RequestID: l.ID.String(), Purpose: text.Display(r.in.Form().Purpose),
 			VaultID: vault.String(), VaultName: s.vaultName(vault), Writable: s.writableVault(vault),
 			Submissions: []SubmissionView{}}
 		for _, sub := range r.subs {
@@ -276,9 +249,9 @@ func submissionView(r *openedRequest, sub client.RequestSubmission) SubmissionVi
 		return v
 	}
 	for i, f := range r.in.Form().Fields {
-		sf := SubmissionField{Name: displaySafe(f.Name), Concealed: f.Concealed}
+		sf := SubmissionField{Name: text.Display(f.Name), Concealed: f.Concealed}
 		if !f.Concealed {
-			sf.Value = ptr(displaySafe(values[i]))
+			sf.Value = ptr(text.Display(values[i]))
 		}
 		v.Fields = append(v.Fields, sf)
 	}
@@ -321,51 +294,23 @@ func (s *session) revealSubmission(ctx context.Context, requestID string, seq, i
 	if index >= len(r.in.Form().Fields) {
 		return "", CodeNotFound
 	}
-	return displaySafe(values[index]), nil
+	return text.Display(values[index]), nil
 }
 
 // acceptSubmission imports a submission as a new login in the request's target vault (titled after the purpose
-// unless a title is given), then deletes it at the server. It returns the new item's id.
+// unless a title is given), then deletes it at the server, also if this device has not read the item back yet: a second
+// import would double it. It returns the new item's id.
 func (s *session) acceptSubmission(ctx context.Context, requestID string, seq int, title *string) (string, error) {
 	r, sub, values, err := s.submission(ctx, requestID, seq)
 	if err != nil {
 		return "", err
 	}
-	vault := logs.ID(r.in.Vault())
-	p := submissionItem(r, sub, values, password(title))
-	var item logs.ID
-	err = s.write(ctx, vault, func() logs.ID { item = logs.NewID(); return item },
-		func(*items.RevisionKey, *items.Revision) (*items.Plain, error) { return p, nil })
-	if err != nil {
+	id, err := s.add(ctx, logs.ID(r.in.Vault()), devicelayer.SubmissionItem(r.id, r.in.Form(), sub.Received, values,
+		strings.TrimSpace(password(title))))
+	if stored(err) != nil {
 		return "", err
 	}
-	if err := s.conn.DeleteRequestSubmission(ctx, r.id, sub.Seq); err != nil {
-		return "", err
-	}
-	return itemID(key{vault: vault, item: item}), nil
-}
-
-// submissionItem builds the item of an accepted submission, as the CLI: a login with one field per non-empty value
-// (concealed fields hidden) and a note on where it came from.
-func submissionItem(r *openedRequest, sub client.RequestSubmission, values []string, title string) *items.Plain {
-	title = strings.TrimSpace(title)
-	if title == "" {
-		title = r.in.Form().Purpose
-	}
-	p := &items.Plain{Type: items.TypeLogin, Title: norm.NFC.String(title),
-		Notes: fmt.Sprintf("Received through request link %s on %s. The sender is not confirmed.", shortID(r.id),
-			iso(sub.Received))}
-	for i, f := range r.in.Form().Fields {
-		if values[i] == "" {
-			continue
-		}
-		kind := items.KindText
-		if f.Concealed {
-			kind = items.KindHidden
-		}
-		p.Fields = append(p.Fields, items.Field{Kind: kind, Label: f.Name, Value: values[i]})
-	}
-	return p
+	return id, errors.Join(err, s.conn.DeleteRequestSubmission(ctx, r.id, sub.Seq))
 }
 
 // discardSubmission deletes a submission without importing it.

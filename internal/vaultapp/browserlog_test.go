@@ -8,7 +8,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/browserext"
 	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 func (b *bdesk) releases(pid string) BrowserReleaseLog {
@@ -119,8 +119,7 @@ func TestBrowserReleaseLogBounds(t *testing.T) {
 	seal := func(v any) {
 		pt, err := cbor.Marshal(v)
 		must(t, err)
-		ct, err := crypto.CAEADSeal(s.sk, "client-state", s.releasesAD(), pt)
-		must(t, err)
+		ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileReleases, 0, pt)
 		must(t, os.WriteFile(path, ct, 0o600))
 	}
 	for name, prepare := range map[string]func(){

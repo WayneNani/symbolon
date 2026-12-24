@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 // seedDir writes a seed with the given contents.
@@ -34,11 +35,11 @@ func load(t *testing.T, dir, name string) []byte {
 // or state, or a lost machine file, reseeds and removes every other file (directories stay).
 func TestSeed(t *testing.T) {
 	id, st := []byte("identity-1"), []byte("state-1")
-	seed := seedDir(t, platform, id, st)
+	seed := seedDir(t, machineworld.Platform, id, st)
 	state := filepath.Join(t.TempDir(), "state")
 	ps, store, reseeded, err := Seed(seed, state)
 	ok(t, err)
-	if !reseeded || !bytes.Equal(ps, platform) {
+	if !reseeded || !bytes.Equal(ps, machineworld.Platform) {
 		t.Fatal("first start did not seed")
 	}
 	if b, _ := store.Load(SeedState); !bytes.Equal(b, st) {
@@ -89,14 +90,14 @@ func TestSeedErrors(t *testing.T) {
 	big := make([]byte, maxState+1)
 	for name, seed := range map[string]string{
 		"no platform":     seedDir(t, nil, id, st),
-		"short platform":  seedDir(t, platform[:31], id, st),
-		"long platform":   seedDir(t, append(bytes.Clone(platform), 0), id, st),
-		"no identity":     seedDir(t, platform, nil, st),
-		"empty identity":  seedDir(t, platform, []byte{}, st),
-		"no state":        seedDir(t, platform, id, nil),
-		"large state":     seedDir(t, platform, id, big),
+		"short platform":  seedDir(t, machineworld.Platform[:31], id, st),
+		"long platform":   seedDir(t, append(bytes.Clone(machineworld.Platform), 0), id, st),
+		"no identity":     seedDir(t, machineworld.Platform, nil, st),
+		"empty identity":  seedDir(t, machineworld.Platform, []byte{}, st),
+		"no state":        seedDir(t, machineworld.Platform, id, nil),
+		"large state":     seedDir(t, machineworld.Platform, id, big),
 		"missing seed":    filepath.Join(t.TempDir(), "none"),
-		"state directory": seedDir(t, platform, id, nil),
+		"state directory": seedDir(t, machineworld.Platform, id, nil),
 	} {
 		if name == "state directory" {
 			ok(t, os.Mkdir(filepath.Join(seed, SeedState), 0o700)) // a directory opens but does not read
@@ -112,7 +113,7 @@ func TestSeedErrors(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	seed := seedDir(t, platform, id, st)
+	seed := seedDir(t, machineworld.Platform, id, st)
 	// The writable directory is a file.
 	file := filepath.Join(t.TempDir(), "file")
 	ok(t, os.WriteFile(file, nil, 0o600))
@@ -144,15 +145,14 @@ func TestSeedErrors(t *testing.T) {
 
 // TestSeedOpensMachine: the seed of a real machine directory opens with core/machine in the writable directory.
 func TestSeedOpensMachine(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "machine")
-	w := newWorld(t, dir)
+	w, dir := newWorld(t)
 	seed := filepath.Join(t.TempDir(), "seed")
 	writeSeed(t, dir, seed)
 	ps, store, _, err := Seed(seed, filepath.Join(t.TempDir(), "state"))
 	ok(t, err)
-	m, err := machine.Open(store, ps, w.now)
+	m, err := machine.Open(store, ps, w.Unix)
 	ok(t, err)
-	if m.Identity().ID() != w.m.Identity().ID() || len(m.State().Grants) != 1 {
+	if m.Identity().ID() != w.Machine.Identity().ID() || len(m.State().Grants) != 1 {
 		t.Fatal("another machine")
 	}
 }

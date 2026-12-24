@@ -331,11 +331,13 @@ func pendingAt(l *logs.VaultLog, target LogRef, pending error) error {
 }
 
 // reachOrgLog brings an org log up to a reported position, as reachVaultLog. The position also becomes a floor when
-// this holder has no pin for the org (PN-4: it does not validate the log yet) and while the served log waits for an
-// anchor (AN-1: it is used only up to it; the sync that ends the wait must hold the position).
+// this holder has no pin for the org (PN-4: it does not validate the log yet), while the account is only invited
+// (ErrInvited) and while the served log waits for an anchor (AN-1: it is used only up to it; the sync that ends the wait
+// must hold the position).
 func (e *Engine) reachOrgLog(ctx context.Context, w *ClientState, target LogHWM) error {
 	id := orgLog(target.ID)
-	if _, pinned := lookup(w.Orgs, target.ID[:], orgKey); !pinned {
+	pin, pinned := lookup(w.Orgs, target.ID[:], orgKey)
+	if !pinned {
 		return floor(&w.Logs.Orgs, target)
 	}
 	o, ok := e.orgs[target.ID]
@@ -345,14 +347,15 @@ func (e *Engine) reachOrgLog(ctx context.Context, w *ClientState, target LogHWM)
 		if refused(err, id) {
 			return floor(&w.Logs.Orgs, target)
 		}
-		if errors.Is(err, logs.ErrAnchorPending) {
+		if errors.Is(err, logs.ErrAnchorPending) || errors.Is(err, ErrInvited) {
 			return floor(&w.Logs.Orgs, target)
 		}
 		if err != nil {
 			return err
 		}
 	}
-	if err := contains(o, target.HWM); err != nil {
+	err := e.invited(ctx, pin.Org, contains(o, target.HWM))
+	if err != nil && !errors.Is(err, ErrInvited) {
 		return err
 	}
 	return floor(&w.Logs.Orgs, target) // a copy that was read before may wait for an anchor beyond the mark
@@ -442,7 +445,7 @@ func (e *Engine) missingKeys(ctx context.Context, w *ClientState, vault ID) erro
 	if v.log.Len() == 0 {
 		return nil // no log, no keys: the head chain is then compared with nothing (ErrRollback)
 	}
-	if uint64(e.keys.count(vault)) > v.log.Epoch() { //nolint:gosec // G115: non-negative
+	if e.keys.complete(v.log) {
 		return nil
 	}
 	return e.loadVaultKeys(ctx, w, d, vault)

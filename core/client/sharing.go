@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"errors"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -18,7 +19,7 @@ const (
 	secretSize     = 16
 )
 
-// listMemberships follows the pages of ListVaults or ListOrgs.
+// listMemberships follows the pages of ListVaults, ListOrgs or ListVaultMembers.
 func (s *Session) listMemberships(page func(after []byte) ([]*symbolonv1.Membership, bool, error)) ([]sync.Membership, error) {
 	p := s.pager()
 	var out []sync.Membership
@@ -67,6 +68,19 @@ func (s *Session) ListOrgs(ctx context.Context) ([]sync.Membership, error) {
 			PageSize: membershipPage})
 		return r.GetOrgs(), r.GetHasMore(), err
 	})
+}
+
+// ListVaultMembers implements sync.Transport, page by page.
+func (s *Session) ListVaultMembers(ctx context.Context, vault sync.ID) ([]sync.Membership, error) {
+	out, err := s.listMemberships(func(after []byte) ([]*symbolonv1.Membership, bool, error) {
+		r, err := unary(ctx, s, s.svc.share.ListVaultMembers, &symbolonv1.ListVaultMembersRequest{VaultId: vault[:],
+			AfterAccountId: after, PageSize: membershipPage})
+		return r.GetMembers(), r.GetHasMore(), err
+	})
+	if errors.Is(err, ErrUnimplemented) {
+		return nil, sync.ErrOldServer
+	}
+	return out, err
 }
 
 // SetVaultMember implements sync.Transport.
@@ -190,6 +204,11 @@ func (s *Session) ListOrgInvites(ctx context.Context, org sync.ID) ([]sync.OrgIn
 
 // ListVaults implements sync.Transport: forbidden.
 func (*MachineSession) ListVaults(context.Context) ([]sync.Membership, error) {
+	return nil, sync.ErrForbidden
+}
+
+// ListVaultMembers implements sync.Transport: forbidden.
+func (*MachineSession) ListVaultMembers(context.Context, sync.ID) ([]sync.Membership, error) {
 	return nil, sync.ErrForbidden
 }
 

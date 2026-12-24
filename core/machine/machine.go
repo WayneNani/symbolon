@@ -121,13 +121,9 @@ func fetchAccount(ctx context.Context, t sync.Transport, account logs.ID) (*logs
 	if err != nil {
 		return nil, err
 	}
-	entries := make([]*logs.Entry, 0, len(raw))
-	for _, b := range raw {
-		e, err := logs.Decode(b)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, e)
+	entries, err := logs.DecodeEntries(raw)
+	if err != nil {
+		return nil, err
 	}
 	l, err := logs.ReplayAccount(account, entries)
 	if err != nil {
@@ -288,6 +284,25 @@ type Result struct {
 	Entry   *Entry
 	Offline bool
 }
+
+// Dialed turns the outcome of a sign-in into the transport for Secrets (MS-3). If the server could not be reached
+// (ErrUnreachable), it is a transport whose first call fails with that error, so that Secrets falls back to the cache;
+// every other error is returned.
+func Dialed(t sync.Transport, err error) (sync.Transport, error) {
+	if errors.Is(err, ErrUnreachable) {
+		return down{err: err}, nil
+	}
+	return t, err
+}
+
+// down stands for a server that could not be dialled: Secrets calls GetLog of the owner's account log first and makes
+// no other call after it fails.
+type down struct {
+	sync.Transport
+	err error
+}
+
+func (d down) GetLog(context.Context, logs.LogID, uint64) ([][]byte, error) { return nil, d.err }
 
 // Secrets returns the secrets of the vault with the given name (MS-3): it always tries the server first and
 // writes the cache after a successful live fetch. Only if the live fetch fails with ErrUnreachable it falls back to

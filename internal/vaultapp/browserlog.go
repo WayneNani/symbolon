@@ -7,8 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -58,32 +56,17 @@ type BrowserReleaseLog struct {
 	Releases []BrowserRelease `json:"releases"`
 }
 
-func (s *session) releasesAD() []byte {
-	ad, _ := cbor.Marshal(fileAD{Holder: s.rec.Authority, File: fileReleases, Counter: 0})
-	return ad
-}
-
 // loadReleases opens the log; a missing file is an empty log from the start, a file that does not open, decode or
 // validate is an empty log since now.
 func (s *session) loadReleases() releaseLog {
 	empty := releaseLog{V: releasesVersion, Releases: []releaseRecord{}}
-	raw, err := s.app.files().Load(fileReleases)
+	var l releaseLog
+	err := s.loadFile(fileReleases, maxReleasesFile, &l)
 	if errors.Is(err, sync.ErrNotFound) {
 		return empty
 	}
 	empty.Since = s.app.now()
 	if err != nil {
-		return empty
-	}
-	if len(raw) > maxReleasesFile {
-		return empty
-	}
-	pt, err := crypto.CAEADOpen(s.sk, "client-state", s.releasesAD(), raw)
-	if err != nil {
-		return empty
-	}
-	var l releaseLog
-	if err := cbor.Unmarshal(pt, &l); err != nil {
 		return empty
 	}
 	if l.V != releasesVersion {
@@ -93,12 +76,7 @@ func (s *session) loadReleases() releaseLog {
 }
 
 // saveReleases writes the log.
-func (s *session) saveReleases(l releaseLog) error {
-	b, _ := cbor.Marshal(l) // fixed types always encode
-	ct, err := crypto.CAEADSeal(s.sk, "client-state", s.releasesAD(), b)
-	invariant(err) // a 32-byte K_state
-	return s.app.files().Save(fileReleases, ct)
-}
+func (s *session) saveReleases(l releaseLog) error { return s.saveFile(fileReleases, l) }
 
 // logRelease appends a release of pairing pid and drops the pairing's oldest records beyond maxReleases.
 func (s *session) logRelease(pid string, e *entry, origin, kind string, now time.Time) error {

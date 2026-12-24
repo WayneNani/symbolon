@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -73,14 +74,14 @@ func TestWaitingVaults(t *testing.T) {
 		t.Fatalf("%+v", g)
 	}
 	must(t, p.app.DeclineVault(v.String())) // it waits: nothing changes
-	wantCode(t, p.app.AcceptVaultOwner(v.String(), ""), CodeInvalid)
+	wantCode(t, p.app.AcceptVaultOwner(v.String(), ""), vaultapp.CodeInvalid)
 	must(t, p.app.AcceptVaultOwner(v.String(), "bank"))
 	if c, l := seen(); c != 1 || l != 1 {
 		t.Fatalf("accepted: %d candidates, %d listed", c, l)
 	}
 	p.app.Lock()
 	_, err = p.app.WaitingVaults("")
-	wantCode(t, err, CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
 }
 
 // TestNewState (07 CS-23, OI-326): a lost client state is a code of its own; after the user's choice the device is
@@ -90,9 +91,9 @@ func TestNewState(t *testing.T) {
 	p := w.phone()
 	p.pair()
 	p.app.Lock()
-	wantCode(t, p.app.StartNewState(), CodeInvalid)
+	wantCode(t, p.app.StartNewState(), vaultapp.CodeInvalid)
 	must(t, os.Remove(filepath.Join(p.dir, "sync", sync.StateFile)))
-	wantCode(t, p.app.Unlock(), CodeStateMissing)
+	wantCode(t, p.app.Unlock(), vaultapp.CodeStateMissing)
 	must(t, p.app.StartNewState())
 	must(t, p.app.Unlock())
 	device := func() string {
@@ -107,7 +108,7 @@ func TestNewState(t *testing.T) {
 	_, err := p.app.StartConfirmation()
 	must(t, err)
 	must(t, p.app.CancelConfirmation())
-	wantCode(t, p.app.AwaitConfirmation(), CodeNotFound)
+	wantCode(t, p.app.AwaitConfirmation(), vaultapp.CodeNotFound)
 	code, err := p.app.StartConfirmation()
 	must(t, err)
 	w.clock.mu.Lock()

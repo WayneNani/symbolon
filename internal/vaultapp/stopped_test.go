@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // lastHead names the last head that o accepted in vault v.
@@ -298,7 +299,7 @@ func TestContestedNames(t *testing.T) {
 		}
 		return as[0].Name
 	}
-	f.phone.record(contactTag, "Bob\u202e", accountLabel, bob.String())
+	f.phone.record(devicelayer.TagContact, "Bob\u202e", devicelayer.LabelAccount, bob.String())
 	_, err := x.b.SyncNow()
 	must(t, err)
 	s.alerts.settle = []settleFailure{{vault: f.shared, err: race}}

@@ -8,6 +8,7 @@ import (
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/internal/broker/tokens"
 )
 
@@ -67,9 +68,9 @@ type AgentSSHSpec struct {
 type ForgejoSpec struct {
 	URL      string
 	User     string
-	Password Ref
+	Password machine.Ref
 	Scopes   []string
-	CA       *Ref
+	CA       *machine.Ref
 }
 
 // GitHubSpec mints installation access tokens of a GitHub App.
@@ -77,7 +78,7 @@ type GitHubSpec struct {
 	API            string
 	AppID          int64
 	InstallationID int64
-	Key            Ref
+	Key            machine.Ref
 	Repositories   []string
 	Permissions    map[string]string
 }
@@ -94,50 +95,50 @@ type OAuth2Spec struct {
 	TokenURL     string
 	Grant        string
 	ClientID     string
-	ClientSecret *Ref
-	RefreshToken *Ref
+	ClientSecret *machine.Ref
+	RefreshToken *machine.Ref
 	Scopes       []string
 	Audience     string
-	CA           *Ref
+	CA           *machine.Ref
 }
 
 // ProxmoxSpec mints API tokens of a bot user at Proxmox VE (privilege separation off: the user's ACLs).
 type ProxmoxSpec struct {
 	URL      string
 	User     string
-	Password Ref
-	CA       *Ref
+	Password machine.Ref
+	CA       *machine.Ref
 }
 
 // CloudflareSpec mints Cloudflare API tokens with a parent token that may create tokens: account tokens when
 // AccountID is set, user tokens otherwise.
 type CloudflareSpec struct {
 	API        string
-	Token      Ref
+	Token      machine.Ref
 	AccountID  string
 	Policies   []tokens.CloudflarePolicy
 	RequestIPs []string
 }
 
 // credentials returns the references of the role's adapter credentials: the broker's own keys (BR-38, BR-13).
-func (r *AgentRole) credentials() []Ref {
+func (r *AgentRole) credentials() []machine.Ref {
 	if r.Forgejo != nil {
-		return []Ref{r.Forgejo.Password}
+		return []machine.Ref{r.Forgejo.Password}
 	}
 	if r.GitHub != nil {
-		return []Ref{r.GitHub.Key}
+		return []machine.Ref{r.GitHub.Key}
 	}
 	if r.SSH != nil {
 		return nil // the CA key is an own key of ssh_cas already
 	}
 	if r.Proxmox != nil {
-		return []Ref{r.Proxmox.Password}
+		return []machine.Ref{r.Proxmox.Password}
 	}
 	if r.Cloudflare != nil {
-		return []Ref{r.Cloudflare.Token}
+		return []machine.Ref{r.Cloudflare.Token}
 	}
-	var out []Ref
-	for _, ref := range []*Ref{r.OAuth2.ClientSecret, r.OAuth2.RefreshToken} {
+	var out []machine.Ref
+	for _, ref := range []*machine.Ref{r.OAuth2.ClientSecret, r.OAuth2.RefreshToken} {
 		if ref != nil {
 			out = append(out, *ref)
 		}
@@ -374,11 +375,11 @@ func serviceURL(s string, loopbackHTTP, base bool) error {
 }
 
 // optionalRef parses an optional reference ("" is none).
-func optionalRef(s string) (*Ref, error) {
+func optionalRef(s string) (*machine.Ref, error) {
 	if s == "" {
 		return nil, nil
 	}
-	r, err := ParseRef(s)
+	r, err := machine.ParseRef(s)
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +404,7 @@ func forgejoSpec(role string, r *rawForgejo) (*ForgejoSpec, error) {
 	if strings.Contains(r.User, ":") {
 		return nil, policyError("agent role %s: forgejo user", role)
 	}
-	pw, err := ParseRef(r.Password)
+	pw, err := machine.ParseRef(r.Password)
 	if err != nil {
 		return nil, policyError("agent role %s: forgejo password", role)
 	}
@@ -435,7 +436,7 @@ func gitHubSpec(role string, r *rawGitHub) (*GitHubSpec, error) {
 	if r.InstallationID < 1 {
 		return nil, policyError("agent role %s: github installation_id", role)
 	}
-	key, err := ParseRef(r.Key)
+	key, err := machine.ParseRef(r.Key)
 	if err != nil {
 		return nil, policyError("agent role %s: github key", role)
 	}
@@ -505,7 +506,7 @@ func oauth2Spec(role string, r *rawOAuth2) (*OAuth2Spec, error) {
 
 // oauth2Grant returns the grant of an oauth2 adapter (client_credentials by default) and, for refresh_token, the
 // reference of the refresh token, which the other grant must not name.
-func oauth2Grant(role string, r *rawOAuth2) (string, *Ref, error) {
+func oauth2Grant(role string, r *rawOAuth2) (string, *machine.Ref, error) {
 	switch r.Grant {
 	case "", GrantClientCredentials:
 		if r.RefreshToken != "" {
@@ -514,7 +515,7 @@ func oauth2Grant(role string, r *rawOAuth2) (string, *Ref, error) {
 		}
 		return GrantClientCredentials, nil, nil
 	case GrantRefreshToken:
-		ref, err := ParseRef(r.RefreshToken)
+		ref, err := machine.ParseRef(r.RefreshToken)
 		if err != nil {
 			return "", nil, policyError("agent role %s: oauth2 refresh_token", role)
 		}
@@ -533,7 +534,7 @@ func proxmoxSpec(role string, r *rawProxmox) (*ProxmoxSpec, error) {
 	if !tokens.ValidProxmoxUser(r.User) {
 		return nil, policyError("agent role %s: proxmox user %q (name@realm)", role, r.User)
 	}
-	pw, err := ParseRef(r.Password)
+	pw, err := machine.ParseRef(r.Password)
 	if err != nil {
 		return nil, policyError("agent role %s: proxmox password", role)
 	}
@@ -554,7 +555,7 @@ func cloudflareSpec(role string, r *rawCloudflare) (*CloudflareSpec, error) {
 	if err := serviceURL(api, false, true); err != nil {
 		return nil, policyError("agent role %s: cloudflare api: %v", role, err)
 	}
-	tok, err := ParseRef(r.Token)
+	tok, err := machine.ParseRef(r.Token)
 	if err != nil {
 		return nil, policyError("agent role %s: cloudflare token", role)
 	}

@@ -92,90 +92,30 @@ export function VerifyContactDialog({
 }) {
   const { t } = useI18n();
   const notify = useToast();
-  const fail = useFailure();
-  const inputId = useId();
-  const [typed, setTyped] = useState('');
-  const [mismatch, setMismatch] = useState(false);
-
-  const close = () => {
-    setTyped('');
-    setMismatch(false);
-    onClose();
-  };
 
   return (
-    <Dialog
-      open={contact !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          close();
-        }
-      }}
-    >
+    <Dialog open={contact !== null} onOpenChange={onClose}>
       {contact !== null && (
         <DialogContent title={t('contacts.verify.title', { name: contact.name })} description={t('contacts.verify.body', { name: contact.name })}>
           <div className="flex flex-col gap-3 px-[18px] py-4 text-sm">
             <div>
               <div className="text-xs text-muted">{t('contacts.verify.number')}</div>
-              <p
-                className="m-0 grid grid-cols-4 gap-x-3 gap-y-1 font-mono text-base tracking-wider"
-                aria-label={t('contacts.verify.number')}
-              >
-                {contact.safetyNumber.split(' ').map((group, i) => (
-                  <span key={i}>{group}</span>
-                ))}
-              </p>
+              <NumberGrid number={contact.safetyNumber} label={t('contacts.verify.number')} />
             </div>
             {contact.pin === 'verified' ? (
               <p className="m-0 text-muted">{t('contacts.verify.done')}</p>
             ) : (
-              <form
-                noValidate
-                className="flex flex-col gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  contacts.verifyContact(contact.accountId, typed).then(
-                    () => {
-                      notify(t('contacts.verified', { name: contact.name }));
-                      close();
-                      onVerified();
-                    },
-                    (error: unknown) => {
-                      if (errorCode(error) === 'invalid') {
-                        setMismatch(true);
-                        return;
-                      }
-                      fail(error);
-                    },
-                  );
+              <NumberForm
+                name={contact.name}
+                action={t('contacts.verify.submit')}
+                cancel
+                send={(typed) => contacts.verifyContact(contact.accountId, typed)}
+                onDone={() => {
+                  notify(t('contacts.verified', { name: contact.name }));
+                  onClose();
+                  onVerified();
                 }}
-              >
-                <Label htmlFor={inputId}>{t('contacts.verify.typed', { name: contact.name })}</Label>
-                <Input
-                  id={inputId}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={typed}
-                  onChange={(event) => {
-                    setTyped(event.target.value);
-                    setMismatch(false);
-                  }}
-                />
-                {mismatch && (
-                  <p role="alert" className="m-0 text-bad">
-                    {t('contacts.verify.mismatch', { name: contact.name })}
-                  </p>
-                )}
-                <div className="flex justify-end gap-2">
-                  <DialogClose asChild>
-                    <Button>{t('confirm.cancel')}</Button>
-                  </DialogClose>
-                  <Button type="submit" variant="primary" disabled={typed.trim() === ''}>
-                    {t('contacts.verify.submit')}
-                  </Button>
-                </div>
-              </form>
+              />
             )}
             {contact.pin === 'verified' && (
               <div className="flex justify-end">
@@ -188,7 +128,7 @@ export function VerifyContactDialog({
               contacts={contacts}
               contact={contact}
               onChanged={() => {
-                close();
+                onClose();
                 onVerified();
               }}
             />
@@ -210,6 +150,69 @@ function NumberGrid({ number, label }: { number: string; label: string }) {
   );
 }
 
+interface NumberFormProps {
+  name: string;
+  /** The label of the button that sends the number. */
+  action: string;
+  /** With a button that closes the dialog. */
+  cancel?: boolean;
+  send: (typed: string) => Promise<void>;
+  onDone: () => void;
+}
+
+/** The field for the number that the contact reads out; one that does not match ("invalid") can be corrected. */
+function NumberForm({ name, action, cancel = false, send, onDone }: NumberFormProps) {
+  const { t } = useI18n();
+  const fail = useFailure();
+  const inputId = useId();
+  const [typed, setTyped] = useState('');
+  const [mismatch, setMismatch] = useState(false);
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        send(typed).then(onDone, (error: unknown) => {
+          if (errorCode(error) === 'invalid') {
+            setMismatch(true);
+            return;
+          }
+          fail(error);
+        });
+      }}
+    >
+      <Label htmlFor={inputId}>{t('contacts.verify.typed', { name })}</Label>
+      <Input
+        id={inputId}
+        inputMode="numeric"
+        autoComplete="off"
+        spellCheck={false}
+        value={typed}
+        onChange={(event) => {
+          setTyped(event.target.value);
+          setMismatch(false);
+        }}
+      />
+      {mismatch && (
+        <p role="alert" className="m-0 text-bad">
+          {t('contacts.verify.mismatch', { name })}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        {cancel && (
+          <DialogClose asChild>
+            <Button>{t('confirm.cancel')}</Button>
+          </DialogClose>
+        )}
+        <Button type="submit" variant="primary" disabled={typed.trim() === ''}>
+          {action}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 /**
  * Compares what the server shows for a contact with the pin (spec/13 AV-7b): a changed key is re-pinned only with
  * the new number the contact reads out (02 PN-3); a fork of the contact's log moves the pin only to the resolution
@@ -219,11 +222,8 @@ function ServerCheck({ contacts, contact, onChanged }: { contacts: ContactsBacke
   const { t } = useI18n();
   const notify = useToast();
   const fail = useFailure();
-  const inputId = useId();
   const [check, setCheck] = useState<ContactCheck | null>(null);
   const [busy, setBusy] = useState(false);
-  const [typed, setTyped] = useState('');
-  const [mismatch, setMismatch] = useState(false);
   const name = contact.name;
   const resolution = check?.fork?.resolution ?? null;
 
@@ -290,50 +290,22 @@ function ServerCheck({ contacts, contact, onChanged }: { contacts: ContactsBacke
         </div>
       )}
       {check?.servedSafetyNumber != null && (
-        <form
-          noValidate
-          className="flex flex-col gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            contacts.acceptKeyChange(contact.accountId, typed).then(
-              () => {
-                notify(t('contacts.key.accepted', { name }));
-                onChanged();
-              },
-              (error: unknown) => {
-                if (errorCode(error) === 'invalid') {
-                  setMismatch(true);
-                  return;
-                }
-                fail(error);
-              },
-            );
-          }}
-        >
+        <>
           <p role="alert" className="m-0 text-bad">
             {t(check.status === 'key-changed' ? 'contacts.key.changed' : 'contacts.key.uncomparable', { name })}
           </p>
           <div className="text-xs text-muted">{t('contacts.key.number')}</div>
           <NumberGrid number={check.servedSafetyNumber} label={t('contacts.key.number')} />
-          <Label htmlFor={inputId}>{t('contacts.verify.typed', { name })}</Label>
-          <Input
-            id={inputId}
-            inputMode="numeric"
-            autoComplete="off"
-            spellCheck={false}
-            value={typed}
-            onChange={(event) => {
-              setTyped(event.target.value);
-              setMismatch(false);
+          <NumberForm
+            name={name}
+            action={t('contacts.key.accept')}
+            send={(typed) => contacts.acceptKeyChange(contact.accountId, typed)}
+            onDone={() => {
+              notify(t('contacts.key.accepted', { name }));
+              onChanged();
             }}
           />
-          {mismatch && <p className="m-0 text-bad">{t('contacts.verify.mismatch', { name })}</p>}
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary" disabled={typed.trim() === ''}>
-              {t('contacts.key.accept')}
-            </Button>
-          </div>
-        </form>
+        </>
       )}
     </div>
   );

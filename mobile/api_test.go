@@ -47,9 +47,6 @@ func parseAPI(t *testing.T) *api {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
-		if strings.HasPrefix(f, "gobco") {
-			continue // the helpers of gobco's instrumented copy (make condcov)
-		}
 		af, err := parser.ParseFile(a.fset, f, nil, 0)
 		must(t, err)
 		decls = append(decls, af.Decls...)

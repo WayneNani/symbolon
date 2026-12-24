@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { useBackend } from '../backend/context';
 import type { SshAgentBackend, SshConfirmation, SshDecision } from '../backend/ssh-types';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import { useI18n } from '../i18n';
-
-/** The allow buttons stay disabled this long after the dialog opened, so a keystroke meant elsewhere never allows. */
-export const ARM_MS = 1000;
+import { useArmed } from '../lib/useArmed';
+import { useNow } from '../lib/useNow';
+import { useQuestion } from '../lib/useQuestion';
 
 /** Mounts the confirmation dialog where the backend has an SSH agent (MainView: only while unlocked). */
 export function SshConfirmMount() {
@@ -22,37 +22,15 @@ export function SshConfirmMount() {
  * the timeout and keeps one dialog at a time; the UI only shows the current one and passes the answer.
  */
 export function SshConfirmHost({ ssh }: { ssh: SshAgentBackend }) {
-  const [confirmation, setConfirmation] = useState<SshConfirmation | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      ssh.getConfirmation().then(
-        (next) => {
-          if (active) {
-            setConfirmation(next);
-          }
-        },
-        () => {
-          if (active) {
-            setConfirmation(null);
-          }
-        },
-      );
-    };
-    refresh();
-    const off = ssh.onRequest(refresh);
-    return () => {
-      active = false;
-      off();
-    };
-  }, [ssh]);
+  const load = useCallback(() => ssh.getConfirmation(), [ssh]);
+  const subscribe = useCallback((changed: () => void) => ssh.onRequest(changed), [ssh]);
+  const { question: confirmation, done } = useQuestion(load, subscribe);
 
   if (confirmation === null) {
     return null;
   }
   const answer = (decision: SshDecision) => {
-    setConfirmation(null);
+    done(confirmation.id);
     // A dialog that ran out in the meantime is "not-found": nothing to do, the backend denied it already.
     ssh.answerConfirmation(confirmation.id, decision).catch(() => undefined);
   };
@@ -79,22 +57,8 @@ function cacheable(c: SshConfirmation): boolean {
  */
 export function SshConfirmDialog({ confirmation: c, onAnswer }: DialogProps) {
   const { t } = useI18n();
-  const [armed, setArmed] = useState(false);
-  const [now, setNow] = useState(Date.now);
-
-  useEffect(() => {
-    const arm = setTimeout(() => {
-      setArmed(true);
-    }, ARM_MS);
-    const tick = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearTimeout(arm);
-      clearInterval(tick);
-    };
-  }, []);
-
+  const armed = useArmed();
+  const now = useNow(1000);
   const seconds = Math.max(0, Math.ceil((Date.parse(c.expiresAt) - now) / 1000));
   const what = c.kind === 'login' ? t('ssh.kind.login', { user: c.user }) : t('ssh.kind.signature', { namespace: c.namespace });
   const key = [c.title, c.comment].filter((part) => part !== '').join(' · ');

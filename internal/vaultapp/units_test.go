@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 func TestInvariantPanics(t *testing.T) {
@@ -117,8 +117,7 @@ func TestFavoritesFile(t *testing.T) {
 	seal := func(v any) {
 		b, err := cbor.Marshal(v)
 		must(t, err)
-		ct, err := crypto.CAEADSeal(s.sk, "client-state", s.favoritesAD(), b)
-		must(t, err)
+		ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileFavorites, 0, b)
 		must(t, os.WriteFile(fav, ct, 0o600))
 	}
 	seal("not a list")

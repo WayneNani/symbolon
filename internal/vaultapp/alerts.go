@@ -11,10 +11,9 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/access"
-	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
@@ -66,6 +65,9 @@ const (
 	// alertContested: other members' devices keep changing a vault, so that a step of this device there never came to its
 	// end (05 RV-9, sync.RaceError); Name lists the accounts.
 	alertContested = "contested"
+	// alertOrgInvited: the server says that the account is only invited to an org again whose log this device knows
+	// (05 SH-3, sync.ErrInvited); Name is the org.
+	alertOrgInvited = "org-invited"
 
 	severityAlarm   = "alarm"
 	severityWarning = "warning"
@@ -156,6 +158,8 @@ type alertState struct {
 	tlogErr error
 	// settle holds, per vault of the last sync, why a removal is not complete (devicelayer.SettleVault).
 	settle []settleFailure
+	// invited are the orgs that wait for the admission of the account (devicelayer.ResumeOrgAnchors).
+	invited []devicelayer.Org
 	// registrations and emergency are the outcomes of the last comparisons (registrations.go, emergency.go).
 	registrations registrationState
 	emergency     emergencyState
@@ -172,33 +176,12 @@ type settleFailure struct {
 	unsynced bool
 }
 
-// alertsAD is the associated data of the alerts file.
-func (s *session) alertsAD() []byte {
-	ad, _ := cbor.Marshal(struct {
-		Holder  logs.ID `cbor:"holder"`
-		File    string  `cbor:"file"`
-		Counter uint64  `cbor:"counter"`
-	}{s.rec.Authority, fileAlerts, 0})
-	return ad
-}
-
 // loadAlerts opens the alerts file; a missing file or one that does not open, decode or validate starts at the entry
 // after the one that added this device.
 func (s *session) loadAlerts() {
 	s.alerts.w = alertsWire{V: alertsVersion, Mark: s.joined(), Acked: []uint64{}, Events: []alertEvent{}}
-	raw, err := s.app.files().Load(fileAlerts)
-	if err != nil {
-		return
-	}
-	if len(raw) > alertsMaxBytes {
-		return
-	}
-	pt, err := crypto.CAEADOpen(s.sk, "client-state", s.alertsAD(), raw)
-	if err != nil {
-		return
-	}
 	var w alertsWire
-	if err := cbor.Unmarshal(pt, &w); err != nil {
+	if s.loadFile(fileAlerts, alertsMaxBytes, &w) != nil {
 		return
 	}
 	if !validAlerts(w) {
@@ -246,11 +229,7 @@ func (s *session) joined() uint64 {
 }
 
 // saveAlerts writes the alerts file.
-func (s *session) saveAlerts() error {
-	b, _ := cbor.Marshal(s.alerts.w) // fixed types always encode
-	ct, _ := crypto.CAEADSeal(s.sk, "client-state", s.alertsAD(), b)
-	return s.app.files().Save(fileAlerts, ct)
-}
+func (s *session) saveAlerts() error { return s.saveFile(fileAlerts, s.alerts.w) }
 
 // logChange is an AL-11 entry of the account log with its signers.
 type logChange struct {
@@ -379,6 +358,10 @@ func (s *session) alertList() []SecurityAlert {
 	out = append(out, s.accessAlerts()...)
 	out = append(out, s.contradictionAlerts()...)
 	out = append(out, s.settleAlerts()...)
+	for _, o := range s.alerts.invited {
+		out = append(out, SecurityAlert{ID: "org-invited:" + o.ID.String(), Kind: alertOrgInvited, Severity: severityWarning,
+			Name: o.Name})
+	}
 	for _, id := range s.eng.Unseen() {
 		a, _ := s.d.Log().Authority(id) // Unseen lists active authorities of the log
 		out = append(out, SecurityAlert{ID: "unseen:" + id.String(), Kind: alertDeviceUnseen, Severity: severityWarning,
@@ -450,13 +433,13 @@ func (s *session) tagName(tag *tlog.Hash) string {
 	if *tag == tlog.Tag(s.d.Log().Account()) {
 		return s.rec.Handle
 	}
-	for _, r := range s.records(contactTag) {
-		id, ok := r.idOf(accountLabel)
+	for _, r := range s.records(devicelayer.TagContact) {
+		id, ok := r.ID(devicelayer.LabelAccount)
 		if !ok {
 			continue
 		}
 		if *tag == tlog.Tag(id) {
-			return r.name
+			return r.Name
 		}
 	}
 	return fmt.Sprintf("%x", tag[:4])
@@ -477,7 +460,7 @@ func (s *session) accessAlerts() []SecurityAlert {
 		for _, v := range r.Open {
 			a := SecurityAlert{ID: fmt.Sprintf("request:%s:%s", r.Vault, v.Server.ID), Kind: alertAccessRequest,
 				Severity: severityInfo, Name: s.personName(v.Request.Requester.Account), Vault: vault,
-				Detail: displaySafe(v.Request.Reason), At: unixISO(v.Server.Created)}
+				Detail: text.Display(v.Request.Reason), At: unixISO(v.Server.Created)}
 			if v.Request.Mode == access.ModeBreakGlass {
 				a.Kind, a.Severity, a.At, a.Until = alertBreakGlass, severityAlarm, unixISO(v.Seen), unixISO(v.ReleaseAt)
 			}

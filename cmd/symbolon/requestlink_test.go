@@ -262,9 +262,6 @@ func TestSubmissionHelpers(t *testing.T) {
 	if d[1] != 0 || d[2] != 0 || d[3] != 1 {
 		t.Fatalf("duplicates %v", d)
 	}
-	if got := displaySafe("a\x1b[2Jb\tc\nd\u202ee\u0085"); got != "a\\u001b[2Jb\tc\nd\\u202ee\\u0085" {
-		t.Fatalf("displaySafe: %q", got)
-	}
 	if f := requestFields(nil); len(f) != 1 || !f[0].Concealed {
 		t.Fatalf("default field %+v", f)
 	}

@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { useAppInfo, useBackend } from "../backend/context";
 import { errorCode, type BackendErrorCode } from "../backend/types";
 import { LoadingState } from "../components/common";
-import { ConfirmDialog, type ConfirmRequest } from "../components/confirm";
+import { useConfirm } from "../components/confirm";
 import { Icon } from "../components/icons";
 import { Button } from "../components/ui/button";
 import { useI18n } from "../i18n";
@@ -27,7 +27,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const [refusedNow, setRefusedNow] = useState(false);
   const [stateMissing, setStateMissing] = useState(false);
   const [newState, setNewState] = useState(false);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   const restart = useRestart();
   const load = useCallback(
     () => (key === undefined ? Promise.resolve(null) : key.getSecurityKey()),
@@ -62,12 +62,11 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         });
   /** The user gives up the missing client state (07 CS-23); the unlock then takes over what the server serves. */
   const startAnew = (setup: NonNullable<typeof account>) => {
-    setConfirm({
+    ask({
       title: t("lock.newState.title"),
       body: t("lock.newState.body"),
       confirm: t("lock.newState.confirm"),
       onConfirm: () => {
-        setConfirm(null);
         setup.startNewState().then(
           () => {
             setStateMissing(false);
@@ -82,12 +81,11 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
     });
   };
   const discard = (setup: NonNullable<typeof account>) => {
-    setConfirm({
+    ask({
       title: t("lock.setup.discard.title"),
       body: t("lock.setup.discard.body"),
       confirm: t("lock.setup.discard.confirm"),
       onConfirm: () => {
-        setConfirm(null);
         void setup.cancelSetup().finally(() => {
           restart?.();
         });
@@ -182,12 +180,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
             {t("lock.setup.discard")}
           </Button>
         )}
-        <ConfirmDialog
-          request={confirm}
-          onCancel={() => {
-            setConfirm(null);
-          }}
-        />
+        {dialog}
       </section>
     </main>
   );

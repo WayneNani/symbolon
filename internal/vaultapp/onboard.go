@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -325,7 +326,7 @@ func (a *App) startRecoveryLocked(ctx context.Context, req RecoveryRequest) (Rec
 	if err != nil {
 		return RecoveryCheck{}, err
 	}
-	entries, err := decodeEntries(mat.Entries)
+	entries, err := logs.DecodeEntries(mat.Entries)
 	if err != nil {
 		return RecoveryCheck{}, err
 	}
@@ -333,7 +334,7 @@ func (a *App) startRecoveryLocked(ctx context.Context, req RecoveryRequest) (Rec
 	if err != nil {
 		return RecoveryCheck{}, err
 	}
-	o.acct, o.entries, o.envs = mat.Account, entries, recoveryEnvelopes(l, mat)
+	o.acct, o.entries, o.envs = mat.Account, entries, devicelayer.RecoveryEnvelopes(l, mat.Envelopes)
 	a.onboard = o
 	return RecoveryCheck{Fingerprint: crypto.Fingerprint(l.GenesisKid())}, nil
 }
@@ -424,39 +425,6 @@ func (a *App) CancelSetup(ctx context.Context) error {
 		return struct{}{}, a.discardSetup()
 	})
 	return err
-}
-
-// recoveryEnvelopes keys the served AK envelopes by the entry they name and their recipient (AK-3), as the CLI;
-// envelopes without a log position, with a recipient that is no kid or naming an entry beyond the log are left out.
-func recoveryEnvelopes(l *logs.AccountLog, mat sync.RecoveryMaterial) account.Envelopes {
-	envs := account.Envelopes{}
-	for _, env := range mat.Envelopes {
-		if env.LogSeq == nil {
-			continue
-		}
-		if len(env.Recipient) != crypto.KidSize {
-			continue
-		}
-		en, ok := l.Entry(*env.LogSeq)
-		if !ok {
-			continue
-		}
-		envs[account.EnvelopeKey{Entry: en.Hash(), Recipient: crypto.Kid(env.Recipient)}] = env.Payload
-	}
-	return envs
-}
-
-// decodeEntries decodes served log entries.
-func decodeEntries(raw [][]byte) ([]*logs.Entry, error) {
-	out := make([]*logs.Entry, 0, len(raw))
-	for _, b := range raw {
-		en, err := logs.Decode(b)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, en)
-	}
-	return out, nil
 }
 
 // StartAccount checks the inputs and the server's RP ID and returns the recovery sheet of the new account once; the

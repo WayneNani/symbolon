@@ -179,6 +179,11 @@ func (*Replay) PutGossip(context.Context, []byte) error { return ErrOffline }
 // GetGossip implements sync.Transport.
 func (*Replay) GetGossip(context.Context) ([][]byte, error) { return nil, ErrOffline }
 
+// ListVaultMembers implements sync.Transport.
+func (*Replay) ListVaultMembers(context.Context, logs.ID) ([]sync.Membership, error) {
+	return nil, ErrOffline
+}
+
 // SetVaultMember implements sync.Transport.
 func (*Replay) SetVaultMember(context.Context, logs.ID, logs.ID, string, uint64) error {
 	return ErrOffline

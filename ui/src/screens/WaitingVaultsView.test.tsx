@@ -27,6 +27,7 @@ describe('WaitingVaultsView', () => {
     const { user, consent } = await openView();
     expect(nav().getByRole('button', { name: 'Wartende Tresore 1 Tresor wartet auf deine Entscheidung' })).toBeTruthy();
     expect(await view().findByRole('heading', { name: TITLE })).toBeTruthy();
+    expect(view().queryByText(/Wird geladen …|Kein Tresor wartet/)).toBeNull();
     expect(view().getByText(/nur lesen/)).toBeTruthy();
     expect(view().queryByRole('button', { name: /abgeben/ })).toBeNull(); // it is not used: nothing to give up
     await expectAccessible();
@@ -47,6 +48,7 @@ describe('WaitingVaultsView', () => {
     expect(await screen.findByText('Angenommen: Die Tresore dieses Kontos sind jetzt da.')).toBeTruthy();
     expect(consent.accepted).toEqual([{ vaultId: unknown.id, name: 'mara' }]);
     expect(await view().findByText('Kein Tresor wartet.')).toBeTruthy();
+    expect(view().queryByRole('list')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -148,6 +150,8 @@ describe('WaitingVaultsView', () => {
     const consent = backend.consent as FakeConsent;
     consent.fail = 'unavailable';
     renderWithBackend(<WaitingVaultsView consent={consent} onChanged={() => undefined} />, backend);
+    expect(screen.getByText('Wird geladen …')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(await screen.findByRole('alert')).toBeTruthy();
     screen.getByRole('button', { name: 'Erneut versuchen' }).click();
     expect(await screen.findByRole('heading', { name: TITLE })).toBeTruthy();

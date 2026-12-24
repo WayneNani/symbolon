@@ -98,6 +98,31 @@ func TestSavedUnread(t *testing.T) {
 	}
 }
 
+// TestSavedUnreadSubmission: a submission whose item is saved leaves the inbox, so that it cannot be imported twice; one
+// whose item is not saved stays.
+func TestSavedUnreadSubmission(t *testing.T) {
+	w, x := paired(t)
+	_, err := x.b.CreateRequestLink(wlan(x.personalID()))
+	must(t, err)
+	must(t, w.submit(x.clip.get(), "", "netz", "geheim"))
+	in, err := x.b.GetRequestInbox()
+	must(t, err)
+	x.app.s.vaults[0].writable = false
+	_, err = x.b.AcceptSubmission(in[0].RequestID, 1, nil)
+	wantCode(t, err, CodeWriteLost)
+	if in, err := x.b.GetRequestInbox(); err != nil || len(in) != 1 {
+		t.Fatalf("inbox %+v, %v", in, err)
+	}
+	x.app.s.vaults[0].writable = true
+	after := w.net.unread(w.phone.personal())
+	_, err = x.b.AcceptSubmission(in[0].RequestID, 1, nil)
+	wantCode(t, err, CodeSavedUnread)
+	after()
+	if in, err := x.b.GetRequestInbox(); err != nil || len(in) != 0 {
+		t.Fatalf("inbox %+v, %v", in, err)
+	}
+}
+
 // TestSavedUnreadBrowser: the extension offers a login again after a failure, so what is saved is no failure to it.
 func TestSavedUnreadBrowser(t *testing.T) {
 	w, x := paired(t)

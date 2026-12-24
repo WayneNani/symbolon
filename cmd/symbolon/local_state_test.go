@@ -8,6 +8,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // rewriteDevice decodes the device record of c, lets change modify it and writes it back.
@@ -45,10 +46,10 @@ func TestCorruptLocalState(t *testing.T) {
 		ps, err := h.platformSecret()
 		noErr(t, err)
 		k := kek(ps, f.Authority)
-		s, err := openSaved(k, f.Authority, f.Saved)
+		s, err := devicelayer.OpenSaved(k, f.Authority, f.Saved)
 		noErr(t, err)
 		s.Local.AuthorityWrap[len(s.Local.AuthorityWrap)-1] ^= 1
-		f.Saved = sealSaved(k, f.Authority, s.Encode())
+		f.Saved = devicelayer.SealSaved(k, f.Authority, s.Encode())
 	})
 	a.fail("device keys do not open", "", "status")
 	restore()

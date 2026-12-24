@@ -282,7 +282,7 @@ func TestEmergencyUsed(t *testing.T) {
 	tr := w.srv.Session(me)
 	raw, err := tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: me}, 0)
 	must(t, err)
-	served, err := decodeEntries(raw)
+	served, err := logs.DecodeEntries(raw)
 	must(t, err)
 	a, _ := w.phone.d.Log().Authority(act.Authority)
 	kid := a.Bundle.B.Kid()

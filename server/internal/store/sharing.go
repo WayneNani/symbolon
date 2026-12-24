@@ -24,13 +24,13 @@ type Membership struct {
 	Role string
 }
 
-// listMemberships returns at most limit memberships of the caller from query (two parameters: the id after which
-// to start, zero for the first page, and the limit), ordered by id, and whether more follow.
-func (s *Store) listMemberships(ctx context.Context, id Identity, query string, after ID, limit int) ([]Membership, bool, error) {
+// listMemberships returns at most limit memberships from query (parameters: the id after which to start, zero for the
+// first page, the limit, and args), ordered by id, and whether more follow.
+func (s *Store) listMemberships(ctx context.Context, id Identity, query string, after ID, limit int, args ...any) ([]Membership, bool, error) {
 	var out []Membership
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
 		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
-		rows, _ := tx.Query(ctx, query, optUID(after), limit+1)
+		rows, _ := tx.Query(ctx, query, append([]any{optUID(after), limit + 1}, args...)...)
 		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (Membership, error) {
 			var m Membership
@@ -64,6 +64,19 @@ func (s *Store) ListOrgs(ctx context.Context, id Identity, after ID, limit int) 
 	                                    where account_id = app.current_account_id() and app.may('vault.read')
 	                                      and ($1::uuid is null or org_id > $1)
 	                                    order by org_id limit $2`, after, limit)
+}
+
+// ListVaultMembers returns the server-side roles in a vault the caller administers, ordered by account, after the given
+// account. ErrForbidden for anybody else: an admin is a member itself, so its first page is never empty.
+func (s *Store) ListVaultMembers(ctx context.Context, id Identity, vault, after ID, limit int) ([]Membership, bool, error) {
+	list, more, err := s.listMemberships(ctx, id, `select account_id, role from app.vault_members
+	                                                where vault_id = $3 and app.vault_role($3) = 'admin' and app.may('vault.read')
+	                                                  and ($1::uuid is null or account_id > $1)
+	                                                order by account_id limit $2`, after, limit, uid(vault))
+	if err == nil && len(list) == 0 && after == (ID{}) {
+		err = ErrForbidden
+	}
+	return list, more, err
 }
 
 // SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). A new member

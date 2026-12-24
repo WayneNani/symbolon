@@ -136,9 +136,9 @@ package documentation.
   decision, and so does a personal vault if the device that signed the crossing head was removed (03 AN-2); a member
   whose envelope was still to be sent by a device that was removed or whose account is no admin any more needs a new
   grant (05 SH-9), and until then the devices that wait for an anchor of that member wait too. So is the server role of
-  an account that no entry names, after a grant that broke off (OI-342), and one that a device set by an older log which
+  an account whose grant broke off, if a `set-role` of the simulation (no client operation) demoted the granting admin, and one that a device set by an older log which
   the server showed it (05 RV-9); an account that has no role at the server for that reason does not get the vault. At
-  the end of a run an admin releases what waits, or, where it has nothing to release (OI-340), admits the author again
-  and removes it. The run in `go test` has a fixed seed and is short, with `-race` one run per group;
+  the end of a run an admin releases what waits on any device. The run in `go test` has a fixed seed and is short,
+  with `-race` one run per group;
   `scripts/simulation.sh` and the nightly job run it long with a random seed (docs/ci.md).
 - The harness runs in `go test -race` with no network and no sleeps; time is injected.

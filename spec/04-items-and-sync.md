@@ -217,9 +217,12 @@ revision. An empty vault hashes `CBOR([])`.
   third party, would let a removed authority of a self-demoted writer, with the server, place a head at a position
   before the demotion). An admin accepts such a head only by a decision about the author: a release, or a removal
   after granting `write` again. The admin's client lists such heads (seq, author) for a release only when the author
-  holds neither `write` nor `admin` at the vault log's head (a writer anchors its heads itself, AN-2) and builds the
-  release on the last head it showed (05 RV-2b, OI-297). With HD-11 an entry that carries
-  `head` anchors only heads up to the one it names.
+  holds neither `write` nor `admin` at the vault log's head (a writer anchors its heads itself, AN-2) or when the
+  release names it anyway because of a waiting entry (AN-4), and builds the release on the last head it showed (05
+  RV-2b, OI-297). It lists every head for which a new device would wait, also those it accepted itself before the
+  author rotated, and says which these are: it checks the chain from the first head with its content, and that chain
+  must be the one that continues its own accepted head (HD-2), so a head placed before that one later is never offered
+  (OI-340). With HD-11 an entry that carries `head` anchors only heads up to the one it names.
 - HD-4: `vault_log.seq` never decreases along the chain, and every `vault_log` is in the client's validated vault log.
 - HD-5 (diff): the triples of `h_i` differ from those of `h_{i−1}` only by new items (`rev = 0`) and by revisions
   `rev + 1` of existing items; no triple disappears. Every new or changed triple refers to a blob whose header has the

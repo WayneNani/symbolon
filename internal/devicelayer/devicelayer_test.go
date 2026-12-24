@@ -449,7 +449,7 @@ func TestReanchorRefusedOrg(t *testing.T) {
 	s.Vaults = func() ([]Vault, error) { return []Vault{{ID: w.secrets, Name: "secrets"}}, nil }
 	must(t, s.Reanchor(w.ctx))
 	delete(w.tr.fail, "GetLog:org")
-	if !OrgRefused(sync.ErrNotFound) || OrgRefused(errInjected) {
+	if !OrgRefused(sync.ErrNotFound) || !OrgRefused(sync.ErrInvited) || OrgRefused(errInjected) {
 		t.Fatal("OrgRefused")
 	}
 	if !errors.Is(staleErr(w.secrets, logs.ErrStaleIdentity), logs.ErrStaleIdentity) ||
@@ -460,8 +460,7 @@ func TestReanchorRefusedOrg(t *testing.T) {
 		t.Fatal("staleErr passes other errors")
 	}
 	// A vault this account only writes: no rotation, but a sync that fails is reported.
-	w.tr.fail["GetVaultEnvelopes"] = errInjected
-	w.tr.fail["GetEnvelopes"] = errInjected
+	w.tr.fail["GetHeads"] = errInjected
 	if err := s.ReanchorVault(w.ctx, w.shared); !errors.Is(err, errInjected) {
 		t.Fatalf("sync failure %v", err)
 	}
@@ -483,7 +482,7 @@ func TestJournal(t *testing.T) {
 	must(t, err)
 	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
 	must(t, err)
-	entries, err := DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	must(t, err)
 	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
 	must(t, err)
@@ -611,7 +610,7 @@ func TestJournalKept(t *testing.T) {
 	// The server serves the log without the rotation.
 	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
 	must(t, err)
-	entries, err := DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	must(t, err)
 	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
 	must(t, err)
@@ -713,7 +712,7 @@ func TestCompleteRotation(t *testing.T) {
 	must(t, w.eng.Publish(w.ctx, &account.Output{Account: out.Account[:1]})) // the removal without the rotate
 	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
 	must(t, err)
-	entries, err := DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	must(t, err)
 	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
 	must(t, err)
@@ -746,7 +745,7 @@ func TestCompleteRotationRotates(t *testing.T) {
 	must(t, w.eng.Publish(w.ctx, &account.Output{Account: out.Account[:1]}))
 	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
 	must(t, err)
-	entries, err := DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	must(t, err)
 	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
 	must(t, err)
@@ -850,7 +849,7 @@ func (w *world) restored(saved *account.Saved, j *Journal) (*account.Device, boo
 	w.t.Helper()
 	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
 	must(w.t, err)
-	entries, err := DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	must(w.t, err)
 	l, err := logs.ReplayAccount(w.d.Log().Account(), entries)
 	must(w.t, err)

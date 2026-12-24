@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { BrowserBackend } from '../backend/browser-types';
 import { useBackend } from '../backend/context';
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
 import { useI18n, type MessageKey } from '../i18n';
@@ -24,7 +24,7 @@ export function BrowserExtensionsView({ browser }: { browser: BrowserBackend }) 
   const fail = useFailure();
   const load = useCallback(() => browser.listExtensions(), [browser]);
   const { state, reload } = useAsync(load);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   const [open, setOpen] = useState<string | null>(null);
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 
@@ -63,12 +63,11 @@ export function BrowserExtensionsView({ browser }: { browser: BrowserBackend }) 
                 </Button>
                 <Button
                   onClick={() => {
-                    setConfirm({
+                    ask({
                       title: t('browser.list.remove.title'),
                       body: t('browser.list.remove.body'),
                       confirm: t('browser.list.remove'),
                       onConfirm: () => {
-                        setConfirm(null);
                         browser.removeExtension(extension.id).then(() => {
                           notify(t('browser.list.removed'));
                           reload();
@@ -85,12 +84,7 @@ export function BrowserExtensionsView({ browser }: { browser: BrowserBackend }) 
           ))}
         </ul>
       )}
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </section>
   );
 }

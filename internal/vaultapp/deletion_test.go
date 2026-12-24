@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // TestDeleteAccount (05 §15.1 AD-1, AD-8; OI-75): the app deletes the account only with the typed handle; after the
@@ -88,9 +89,9 @@ func TestDeleteAccountBlocked(t *testing.T) {
 	must(t, ph.eng.AddMember(ctx, ph.d, ref.Org, bob.acct()))
 	v, err := ph.eng.CreateVault(ctx, ph.d, logs.VaultShared, nil)
 	must(t, err)
-	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Familie", Tags: []string{vaultNameTag}})
+	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Familie", Tags: []string{devicelayer.TagVaultName}})
 	must(t, ph.eng.Grant(ctx, ph.d, v, []sync.Share{{Account: bob.acct(), Role: logs.RoleRead}}))
-	ph.record(orgTag, "Team", orgLabel, ref.Org.String())
+	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, ref.Org.String())
 	x := w.desk()
 	x.pair()
 	res, err := x.b.DeleteAccount(handle)

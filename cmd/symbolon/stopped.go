@@ -9,6 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 )
 
 // What the CLI says about a vault that another member keeps from an operation (05 RV-9), and about one whose item changes
@@ -57,7 +58,7 @@ func (x *device) titleOf(vault, item logs.ID) string {
 	if err != nil {
 		return "item " + shortID(item)
 	}
-	return fmt.Sprintf("%q (%s)", displaySafe(p.Title), shortID(item))
+	return fmt.Sprintf("%q (%s)", text.Display(p.Title), shortID(item))
 }
 
 // headLabel names a head by its number and the start of its hash.

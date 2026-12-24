@@ -13,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Drift-free fault sweeps (freshSweep): every faulty run starts in a new world, so that the n-th operation is always
@@ -367,8 +368,8 @@ func TestRotationReadFaults(t *testing.T) {
 	t.Parallel()
 	base := newWorld(t)
 	rw := newRotationWorld(base)
-	writeRaw(t, rw.bob, "", &items.Plain{Type: items.TypeNote, Title: "broken", Tags: []string{orgTag},
-		Fields: []items.Field{{Kind: items.KindText, Label: orgLabel, Value: "zz"}}})
+	writeRaw(t, rw.bob, "", &items.Plain{Type: items.TypeNote, Title: "broken", Tags: []string{devicelayer.TagOrg},
+		Fields: []items.Field{{Kind: items.KindText, Label: devicelayer.LabelOrg, Value: "zz"}}})
 	id := thisDevice(rw.second)
 	for _, f := range []fault{faultRead, faultAlien} {
 		t.Run(fmt.Sprint(f), func(t *testing.T) {

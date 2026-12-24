@@ -68,8 +68,9 @@ Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope"
              "vault-mirror" | "vault-member" | "org-member", target: id, role: text, ?payload: bytes }
       # envelope kinds: payload = the SC envelope the entry references by hash, role = ""; mirror kinds: no payload,
       # role = the server-side role ("" removes). "vault-mirror" (05 RV-9): entry = the log's last position when
-      # it was added, role = ""; the role comes from the log. "vault-member" is what older clients wrote; it is read and
-      # treated the same. A client from before "vault-mirror" refuses the state while one is pending (ErrState)
+      # it was added, role = "", target = 0 for the whole mirror; the role comes from the log. "vault-member" is what
+      # older clients wrote; it is read and treated the same. A client from before "vault-mirror" refuses the state while
+      # one is pending (ErrState)
 Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
 Tlog = { view: View,                                   # 20 §5.1: size, root, frontier, per tag the logged entries,

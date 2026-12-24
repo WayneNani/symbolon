@@ -1,9 +1,6 @@
 package items
 
-import (
-	"fmt"
-	"slices"
-)
+import "fmt"
 
 // Barrier is a vault-log entry that names a head (04 HD-11, 03 VL-11): the position of the entry in the vault log and
 // the head that was the last one when it was signed, or nil for the empty chain.
@@ -143,29 +140,22 @@ func (s *VaultState) links(a WriteAuthority, barriers []Barrier, heads [][]byte,
 }
 
 // WaitingHeads returns every encoded head after the accepted one that waits for the anchor of its author (AN-1), by seq:
-// what an admin is shown before an entry about that author makes them usable (HD-12). Unlike Waiting, which names the
-// first one per author, it needs neither blobs nor keys and checks the heads as CheckEnd does, without requiring that the
-// chain reaches the named heads. The state is never changed.
+// what an admin is shown before an entry about that author makes them usable (HD-12). Unlike Waiting it needs neither
+// blobs nor keys and checks the heads as CheckEnd does, without requiring that the chain reaches the named heads. The
+// state is never changed.
 func (s *VaultState) WaitingHeads(a WriteAuthority, heads [][]byte) ([]Waiting, error) {
 	barriers, err := a.Barriers(s.vault)
 	if err != nil {
 		return nil, err
 	}
-	var out []Waiting
-	pending := map[ID]obligation{}
+	pending := obligations{need: map[ID]uint64{}}
 	err = s.clone().links(a, barriers, heads, func(sh *SignedHead, identity Identity) {
-		author := sh.Head.Author
-		anchor(pending, sh.Head.Seq, author, identity)
-		if _, waits := pending[author.Account]; !waits {
-			out = slices.DeleteFunc(out, func(w Waiting) bool { return w.Account == author.Account })
-			return
-		}
-		out = append(out, Waiting{Account: author.Account, Seq: sh.Head.Seq})
+		pending.anchor(sh.Head.Seq, sh.Head.Author, identity)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	return pending.heads, nil
 }
 
 // TriplesAt returns the triples of the head ref from the steps of a chain that begins at the vault's first head, or false

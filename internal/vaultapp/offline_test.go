@@ -234,7 +234,7 @@ func TestForkUnlock(t *testing.T) {
 	ctx := context.Background()
 	raw, err := w.srv.Session(acct).GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, 0)
 	must(t, err)
-	entries, err := devicelayer.DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	must(t, err)
 	l, err := logs.ReplayAccount(acct, entries)
 	must(t, err)

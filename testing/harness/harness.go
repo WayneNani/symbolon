@@ -46,6 +46,7 @@ const (
 	OpGetGossip                Op = "GetGossip"
 	OpListVaults               Op = "ListVaults"
 	OpSetVaultMember           Op = "SetVaultMember"
+	OpListVaultMembers         Op = "ListVaultMembers"
 	OpPutVaultEnvelope         Op = "PutVaultEnvelope"
 	OpGetVaultEnvelopes        Op = "GetVaultEnvelopes"
 	OpPutMachineEnvelope       Op = "PutMachineEnvelope"
@@ -467,6 +468,11 @@ func (c *client) GetGossip(ctx context.Context) ([][]byte, error) {
 func (c *client) ListVaults(ctx context.Context) ([]sync.Membership, error) {
 	_, t := c.begin(OpListVaults, logs.KindVault, logs.ID{})
 	return t.ListVaults(ctx)
+}
+
+func (c *client) ListVaultMembers(ctx context.Context, v logs.ID) ([]sync.Membership, error) {
+	_, t := c.begin(OpListVaultMembers, logs.KindVault, v)
+	return t.ListVaultMembers(ctx, v)
 }
 
 func (c *client) SetVaultMember(ctx context.Context, v, account logs.ID, role string, logSeq uint64) error {

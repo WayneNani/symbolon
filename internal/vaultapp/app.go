@@ -16,6 +16,7 @@ import (
 	"github.com/WayneNani/symbolon/core/browserext"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/health"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
@@ -333,7 +334,7 @@ func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) e
 func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session, error) {
 	k, err := account.DeviceKEK(ps, rec.Authority)
 	invariant(err) // the key store returns 32 bytes (unlockLocked)
-	saved, err := openSaved(k, rec.Authority, rec.Saved)
+	saved, err := devicelayer.OpenSaved(k, rec.Authority, rec.Saved)
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +351,10 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 			return a.resumeSetup(ctx, rec, ps, k, saved, j, sk)
 		}
 	}
-	keys := authorityKeys(k, saved)
+	keys, err := devicelayer.AuthorityKeys(k, saved)
+	if err != nil {
+		return nil, err
+	}
 	conn, err := a.cfg.Net.SignIn(ctx, rec.Server, rec.Account, rec.Authority, keys)
 	var l *logs.AccountLog
 	if err == nil {
@@ -383,7 +387,7 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 		return nil, err
 	}
 	d, applied, err := devicelayer.RestoreWithJournal(l, saved, j, a.restoreOptions(ps, rec, l),
-		func(sealed []byte) (*account.Saved, error) { return openSaved(k, rec.Authority, sealed) })
+		func(sealed []byte) (*account.Saved, error) { return devicelayer.OpenSaved(k, rec.Authority, sealed) })
 	if err != nil {
 		return nil, err
 	}
@@ -448,8 +452,8 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	}
 	s = &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
 		former: map[key]*entry{}, stopped: map[logs.ID]sync.Contradiction{}, shown: map[logs.ID]map[logs.ID][]byte{},
-		released: map[logs.ID]sync.Release{},
-		offered:  map[logs.ID]logs.AccountRef{}}
+		released: map[logs.ID]sync.Release{}, opened: map[items.Hash]*entry{},
+		offered: map[logs.ID]logs.AccountRef{}}
 	if err := s.loadFavorites(); err != nil {
 		return nil, err
 	}

@@ -377,3 +377,17 @@ func TestRule_RV9_WriterCannotStay(t *testing.T) {
 	c.n.srv.Reset()
 	mustRead(t, c.carol, c.vault, 1)
 }
+
+// TestRule_RV9_RoleWithoutEntry (05 RV-9, OI-342): bob is an admin and gives carol a role at the server without an entry.
+// She loses it when alice removes him.
+func TestRule_RV9_RoleWithoutEntry(t *testing.T) {
+	f := newFamily(t)
+	bob, carol := f.join(t, "bob", f.alice, f.alice), f.join(t, "carol", f.alice, f.alice)
+	c := &collusion{n: f.n, alice: f.alice, bob: bob, vault: shareWith(t, f.alice, logs.RoleAdmin, bob)}
+	at := f.alice.e.VaultLog(c.vault).Head().Seq
+	noErr(t, c.n.back.Session(acctOf(bob)).SetVaultMember(bgCtx, c.vault, acctOf(carol), memserver.RoleAdmin, at))
+	c.removes(t)
+	if got := c.n.back.Role(c.vault, acctOf(carol)); got != "" {
+		t.Fatalf("carol keeps the role %q", got)
+	}
+}

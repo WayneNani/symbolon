@@ -6,6 +6,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // stuckOrg builds OI-272 for the app's account: it owns an org in which bob became owner, set his own role to member
@@ -25,8 +26,8 @@ func stuckOrg(t *testing.T) (*world, *desk, *other, logs.ID) {
 	must(t, ph.eng.AddMember(ctx, ph.d, org, bob.acct()))
 	_, err = ph.eng.SetOrgRole(ctx, ph.d, org, bob.acct(), logs.OrgOwner)
 	must(t, err)
-	ph.record(orgTag, "Team", orgLabel, org.String())
-	ph.record(contactTag, "Bob", accountLabel, bob.acct().String())
+	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, org.String())
+	ph.record(devicelayer.TagContact, "Bob", devicelayer.LabelAccount, bob.acct().String())
 	x := w.desk()
 	x.pair()
 	_, err = bob.eng.SyncOrg(ctx, org)

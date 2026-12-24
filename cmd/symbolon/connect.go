@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/WayneNani/symbolon/core/client"
@@ -180,44 +178,8 @@ func (c clientConnector) DialMachine(ctx context.Context, server string, account
 	if err != nil {
 		return nil, err
 	}
-	m, err := cl.SignInMachine(ctx, account, id.ID(), id.Keys())
-	if err != nil {
-		return nil, unreachable(err)
-	}
-	return reachable{m}, nil
+	return cl.SignInMachine(ctx, account, id.ID(), id.Keys())
 }
 
 // clientConn adapts a core/client session to Conn.
 type clientConn struct{ *client.Session }
-
-// unreachable marks a failure to reach the server (client.ErrUnavailable) as machine.ErrUnreachable, the only
-// error that lets a machine fall back to its cache (MS-3).
-func unreachable(err error) error {
-	if errors.Is(err, client.ErrUnavailable) {
-		return fmt.Errorf("%w: %w", machine.ErrUnreachable, err)
-	}
-	return err
-}
-
-// reachable is a machine session whose read failures that mean "server unreachable" match machine.ErrUnreachable.
-type reachable struct{ *client.MachineSession }
-
-func (r reachable) GetLog(ctx context.Context, log logs.LogID, from uint64) ([][]byte, error) {
-	b, err := r.MachineSession.GetLog(ctx, log, from)
-	return b, unreachable(err)
-}
-
-func (r reachable) GetHeads(ctx context.Context, vault logs.ID, from uint64) (sync.HeadPage, error) {
-	b, err := r.MachineSession.GetHeads(ctx, vault, from)
-	return b, unreachable(err)
-}
-
-func (r reachable) GetBlobs(ctx context.Context, vault logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
-	b, err := r.MachineSession.GetBlobs(ctx, vault, refs)
-	return b, unreachable(err)
-}
-
-func (r reachable) GetVaultEnvelopes(ctx context.Context, vault logs.ID, after uint64) ([]sync.Envelope, error) {
-	es, err := r.MachineSession.GetVaultEnvelopes(ctx, vault, after)
-	return es, unreachable(err)
-}

@@ -415,6 +415,121 @@ func (*SetVaultMemberResponse) Descriptor() ([]byte, []int) {
 	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{6}
 }
 
+type ListVaultMembersRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	VaultId []byte                 `protobuf:"bytes,1,opt,name=vault_id,json=vaultId,proto3" json:"vault_id,omitempty"`
+	// Account id of the last member of the previous page; empty for the first page.
+	AfterAccountId []byte `protobuf:"bytes,2,opt,name=after_account_id,json=afterAccountId,proto3" json:"after_account_id,omitempty"`
+	// 1 to 256 members, 0 means 64.
+	PageSize      int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVaultMembersRequest) Reset() {
+	*x = ListVaultMembersRequest{}
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVaultMembersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVaultMembersRequest) ProtoMessage() {}
+
+func (x *ListVaultMembersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVaultMembersRequest.ProtoReflect.Descriptor instead.
+func (*ListVaultMembersRequest) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListVaultMembersRequest) GetVaultId() []byte {
+	if x != nil {
+		return x.VaultId
+	}
+	return nil
+}
+
+func (x *ListVaultMembersRequest) GetAfterAccountId() []byte {
+	if x != nil {
+		return x.AfterAccountId
+	}
+	return nil
+}
+
+func (x *ListVaultMembersRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+type ListVaultMembersResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The ids are account ids.
+	Members       []*Membership `protobuf:"bytes,1,rep,name=members,proto3" json:"members,omitempty"`
+	HasMore       bool          `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListVaultMembersResponse) Reset() {
+	*x = ListVaultMembersResponse{}
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListVaultMembersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListVaultMembersResponse) ProtoMessage() {}
+
+func (x *ListVaultMembersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListVaultMembersResponse.ProtoReflect.Descriptor instead.
+func (*ListVaultMembersResponse) Descriptor() ([]byte, []int) {
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ListVaultMembersResponse) GetMembers() []*Membership {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+func (x *ListVaultMembersResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
+}
+
 type PutVaultEnvelopeRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	VaultId []byte                 `protobuf:"bytes,1,opt,name=vault_id,json=vaultId,proto3" json:"vault_id,omitempty"`
@@ -430,7 +545,7 @@ type PutVaultEnvelopeRequest struct {
 
 func (x *PutVaultEnvelopeRequest) Reset() {
 	*x = PutVaultEnvelopeRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[7]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -442,7 +557,7 @@ func (x *PutVaultEnvelopeRequest) String() string {
 func (*PutVaultEnvelopeRequest) ProtoMessage() {}
 
 func (x *PutVaultEnvelopeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[7]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -455,7 +570,7 @@ func (x *PutVaultEnvelopeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutVaultEnvelopeRequest.ProtoReflect.Descriptor instead.
 func (*PutVaultEnvelopeRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{7}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PutVaultEnvelopeRequest) GetVaultId() []byte {
@@ -502,7 +617,7 @@ type PutVaultEnvelopeResponse struct {
 
 func (x *PutVaultEnvelopeResponse) Reset() {
 	*x = PutVaultEnvelopeResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[8]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -514,7 +629,7 @@ func (x *PutVaultEnvelopeResponse) String() string {
 func (*PutVaultEnvelopeResponse) ProtoMessage() {}
 
 func (x *PutVaultEnvelopeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[8]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -527,7 +642,7 @@ func (x *PutVaultEnvelopeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutVaultEnvelopeResponse.ProtoReflect.Descriptor instead.
 func (*PutVaultEnvelopeResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{8}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PutVaultEnvelopeResponse) GetCursor() uint64 {
@@ -550,7 +665,7 @@ type GetVaultEnvelopesRequest struct {
 
 func (x *GetVaultEnvelopesRequest) Reset() {
 	*x = GetVaultEnvelopesRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[9]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -562,7 +677,7 @@ func (x *GetVaultEnvelopesRequest) String() string {
 func (*GetVaultEnvelopesRequest) ProtoMessage() {}
 
 func (x *GetVaultEnvelopesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[9]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -575,7 +690,7 @@ func (x *GetVaultEnvelopesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultEnvelopesRequest.ProtoReflect.Descriptor instead.
 func (*GetVaultEnvelopesRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{9}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetVaultEnvelopesRequest) GetVaultId() []byte {
@@ -611,7 +726,7 @@ type VaultEnvelope struct {
 
 func (x *VaultEnvelope) Reset() {
 	*x = VaultEnvelope{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[10]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -623,7 +738,7 @@ func (x *VaultEnvelope) String() string {
 func (*VaultEnvelope) ProtoMessage() {}
 
 func (x *VaultEnvelope) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[10]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -636,7 +751,7 @@ func (x *VaultEnvelope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VaultEnvelope.ProtoReflect.Descriptor instead.
 func (*VaultEnvelope) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{10}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *VaultEnvelope) GetEnvelopeId() []byte {
@@ -677,7 +792,7 @@ type GetVaultEnvelopesResponse struct {
 
 func (x *GetVaultEnvelopesResponse) Reset() {
 	*x = GetVaultEnvelopesResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[11]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -689,7 +804,7 @@ func (x *GetVaultEnvelopesResponse) String() string {
 func (*GetVaultEnvelopesResponse) ProtoMessage() {}
 
 func (x *GetVaultEnvelopesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[11]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -702,7 +817,7 @@ func (x *GetVaultEnvelopesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVaultEnvelopesResponse.ProtoReflect.Descriptor instead.
 func (*GetVaultEnvelopesResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{11}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetVaultEnvelopesResponse) GetEnvelopes() []*VaultEnvelope {
@@ -728,7 +843,7 @@ type CreateOrgRequest struct {
 
 func (x *CreateOrgRequest) Reset() {
 	*x = CreateOrgRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[12]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -740,7 +855,7 @@ func (x *CreateOrgRequest) String() string {
 func (*CreateOrgRequest) ProtoMessage() {}
 
 func (x *CreateOrgRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[12]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -753,7 +868,7 @@ func (x *CreateOrgRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOrgRequest.ProtoReflect.Descriptor instead.
 func (*CreateOrgRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{12}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CreateOrgRequest) GetOrgId() []byte {
@@ -771,7 +886,7 @@ type CreateOrgResponse struct {
 
 func (x *CreateOrgResponse) Reset() {
 	*x = CreateOrgResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[13]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -783,7 +898,7 @@ func (x *CreateOrgResponse) String() string {
 func (*CreateOrgResponse) ProtoMessage() {}
 
 func (x *CreateOrgResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[13]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -796,7 +911,7 @@ func (x *CreateOrgResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOrgResponse.ProtoReflect.Descriptor instead.
 func (*CreateOrgResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{13}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{15}
 }
 
 type AppendOrgLogEntryRequest struct {
@@ -809,7 +924,7 @@ type AppendOrgLogEntryRequest struct {
 
 func (x *AppendOrgLogEntryRequest) Reset() {
 	*x = AppendOrgLogEntryRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[14]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -821,7 +936,7 @@ func (x *AppendOrgLogEntryRequest) String() string {
 func (*AppendOrgLogEntryRequest) ProtoMessage() {}
 
 func (x *AppendOrgLogEntryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[14]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -834,7 +949,7 @@ func (x *AppendOrgLogEntryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppendOrgLogEntryRequest.ProtoReflect.Descriptor instead.
 func (*AppendOrgLogEntryRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{14}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AppendOrgLogEntryRequest) GetOrgId() []byte {
@@ -859,7 +974,7 @@ type AppendOrgLogEntryResponse struct {
 
 func (x *AppendOrgLogEntryResponse) Reset() {
 	*x = AppendOrgLogEntryResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[15]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -871,7 +986,7 @@ func (x *AppendOrgLogEntryResponse) String() string {
 func (*AppendOrgLogEntryResponse) ProtoMessage() {}
 
 func (x *AppendOrgLogEntryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[15]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -884,7 +999,7 @@ func (x *AppendOrgLogEntryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppendOrgLogEntryResponse.ProtoReflect.Descriptor instead.
 func (*AppendOrgLogEntryResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{15}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{17}
 }
 
 type GetOrgLogRequest struct {
@@ -899,7 +1014,7 @@ type GetOrgLogRequest struct {
 
 func (x *GetOrgLogRequest) Reset() {
 	*x = GetOrgLogRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[16]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -911,7 +1026,7 @@ func (x *GetOrgLogRequest) String() string {
 func (*GetOrgLogRequest) ProtoMessage() {}
 
 func (x *GetOrgLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[16]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -924,7 +1039,7 @@ func (x *GetOrgLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOrgLogRequest.ProtoReflect.Descriptor instead.
 func (*GetOrgLogRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{16}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetOrgLogRequest) GetOrgId() []byte {
@@ -958,7 +1073,7 @@ type GetOrgLogResponse struct {
 
 func (x *GetOrgLogResponse) Reset() {
 	*x = GetOrgLogResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[17]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -970,7 +1085,7 @@ func (x *GetOrgLogResponse) String() string {
 func (*GetOrgLogResponse) ProtoMessage() {}
 
 func (x *GetOrgLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[17]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -983,7 +1098,7 @@ func (x *GetOrgLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOrgLogResponse.ProtoReflect.Descriptor instead.
 func (*GetOrgLogResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{17}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetOrgLogResponse) GetEntries() []*LogEntry {
@@ -1012,7 +1127,7 @@ type ListOrgsRequest struct {
 
 func (x *ListOrgsRequest) Reset() {
 	*x = ListOrgsRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[18]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1139,7 @@ func (x *ListOrgsRequest) String() string {
 func (*ListOrgsRequest) ProtoMessage() {}
 
 func (x *ListOrgsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[18]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1152,7 @@ func (x *ListOrgsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrgsRequest.ProtoReflect.Descriptor instead.
 func (*ListOrgsRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{18}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListOrgsRequest) GetAfterOrgId() []byte {
@@ -1064,7 +1179,7 @@ type ListOrgsResponse struct {
 
 func (x *ListOrgsResponse) Reset() {
 	*x = ListOrgsResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[19]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1076,7 +1191,7 @@ func (x *ListOrgsResponse) String() string {
 func (*ListOrgsResponse) ProtoMessage() {}
 
 func (x *ListOrgsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[19]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1089,7 +1204,7 @@ func (x *ListOrgsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrgsResponse.ProtoReflect.Descriptor instead.
 func (*ListOrgsResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{19}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListOrgsResponse) GetOrgs() []*Membership {
@@ -1119,7 +1234,7 @@ type SetOrgMemberRequest struct {
 
 func (x *SetOrgMemberRequest) Reset() {
 	*x = SetOrgMemberRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[20]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1131,7 +1246,7 @@ func (x *SetOrgMemberRequest) String() string {
 func (*SetOrgMemberRequest) ProtoMessage() {}
 
 func (x *SetOrgMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[20]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1144,7 +1259,7 @@ func (x *SetOrgMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOrgMemberRequest.ProtoReflect.Descriptor instead.
 func (*SetOrgMemberRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{20}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SetOrgMemberRequest) GetOrgId() []byte {
@@ -1176,7 +1291,7 @@ type SetOrgMemberResponse struct {
 
 func (x *SetOrgMemberResponse) Reset() {
 	*x = SetOrgMemberResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[21]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1188,7 +1303,7 @@ func (x *SetOrgMemberResponse) String() string {
 func (*SetOrgMemberResponse) ProtoMessage() {}
 
 func (x *SetOrgMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[21]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1201,7 +1316,7 @@ func (x *SetOrgMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetOrgMemberResponse.ProtoReflect.Descriptor instead.
 func (*SetOrgMemberResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{21}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{23}
 }
 
 type CreateOrgInviteRequest struct {
@@ -1216,7 +1331,7 @@ type CreateOrgInviteRequest struct {
 
 func (x *CreateOrgInviteRequest) Reset() {
 	*x = CreateOrgInviteRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[22]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1228,7 +1343,7 @@ func (x *CreateOrgInviteRequest) String() string {
 func (*CreateOrgInviteRequest) ProtoMessage() {}
 
 func (x *CreateOrgInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[22]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1241,7 +1356,7 @@ func (x *CreateOrgInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOrgInviteRequest.ProtoReflect.Descriptor instead.
 func (*CreateOrgInviteRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{22}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CreateOrgInviteRequest) GetOrgId() []byte {
@@ -1274,7 +1389,7 @@ type CreateOrgInviteResponse struct {
 
 func (x *CreateOrgInviteResponse) Reset() {
 	*x = CreateOrgInviteResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[23]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1286,7 +1401,7 @@ func (x *CreateOrgInviteResponse) String() string {
 func (*CreateOrgInviteResponse) ProtoMessage() {}
 
 func (x *CreateOrgInviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[23]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1299,7 +1414,7 @@ func (x *CreateOrgInviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOrgInviteResponse.ProtoReflect.Descriptor instead.
 func (*CreateOrgInviteResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{23}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CreateOrgInviteResponse) GetExpiresAt() *timestamppb.Timestamp {
@@ -1319,7 +1434,7 @@ type RedeemOrgInviteRequest struct {
 
 func (x *RedeemOrgInviteRequest) Reset() {
 	*x = RedeemOrgInviteRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[24]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1331,7 +1446,7 @@ func (x *RedeemOrgInviteRequest) String() string {
 func (*RedeemOrgInviteRequest) ProtoMessage() {}
 
 func (x *RedeemOrgInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[24]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1344,7 +1459,7 @@ func (x *RedeemOrgInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedeemOrgInviteRequest.ProtoReflect.Descriptor instead.
 func (*RedeemOrgInviteRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{24}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RedeemOrgInviteRequest) GetOrgId() []byte {
@@ -1369,7 +1484,7 @@ type RedeemOrgInviteResponse struct {
 
 func (x *RedeemOrgInviteResponse) Reset() {
 	*x = RedeemOrgInviteResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[25]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1381,7 +1496,7 @@ func (x *RedeemOrgInviteResponse) String() string {
 func (*RedeemOrgInviteResponse) ProtoMessage() {}
 
 func (x *RedeemOrgInviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[25]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1394,7 +1509,7 @@ func (x *RedeemOrgInviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RedeemOrgInviteResponse.ProtoReflect.Descriptor instead.
 func (*RedeemOrgInviteResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{25}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{27}
 }
 
 type ListOrgInvitesRequest struct {
@@ -1408,7 +1523,7 @@ type ListOrgInvitesRequest struct {
 
 func (x *ListOrgInvitesRequest) Reset() {
 	*x = ListOrgInvitesRequest{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[26]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1420,7 +1535,7 @@ func (x *ListOrgInvitesRequest) String() string {
 func (*ListOrgInvitesRequest) ProtoMessage() {}
 
 func (x *ListOrgInvitesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[26]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1433,7 +1548,7 @@ func (x *ListOrgInvitesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrgInvitesRequest.ProtoReflect.Descriptor instead.
 func (*ListOrgInvitesRequest) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{26}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListOrgInvitesRequest) GetOrgId() []byte {
@@ -1462,7 +1577,7 @@ type OrgInvite struct {
 
 func (x *OrgInvite) Reset() {
 	*x = OrgInvite{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[27]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1474,7 +1589,7 @@ func (x *OrgInvite) String() string {
 func (*OrgInvite) ProtoMessage() {}
 
 func (x *OrgInvite) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[27]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1487,7 +1602,7 @@ func (x *OrgInvite) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrgInvite.ProtoReflect.Descriptor instead.
 func (*OrgInvite) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{27}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *OrgInvite) GetInviteId() []byte {
@@ -1520,7 +1635,7 @@ type ListOrgInvitesResponse struct {
 
 func (x *ListOrgInvitesResponse) Reset() {
 	*x = ListOrgInvitesResponse{}
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[28]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1532,7 +1647,7 @@ func (x *ListOrgInvitesResponse) String() string {
 func (*ListOrgInvitesResponse) ProtoMessage() {}
 
 func (x *ListOrgInvitesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_symbolon_v1_sharing_proto_msgTypes[28]
+	mi := &file_symbolon_v1_sharing_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1545,7 +1660,7 @@ func (x *ListOrgInvitesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOrgInvitesResponse.ProtoReflect.Descriptor instead.
 func (*ListOrgInvitesResponse) Descriptor() ([]byte, []int) {
-	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{28}
+	return file_symbolon_v1_sharing_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListOrgInvitesResponse) GetInvites() []*OrgInvite {
@@ -1592,7 +1707,16 @@ const file_symbolon_v1_sharing_proto_rawDesc = "" +
 	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fH\x00R\x06logSeq\x88\x01\x01B\n" +
 	"\n" +
 	"\b_log_seq\"\x18\n" +
-	"\x16SetVaultMemberResponse\"\xe0\x01\n" +
+	"\x16SetVaultMemberResponse\"\xf3\x01\n" +
+	"\x17ListVaultMembersRequest\x12\"\n" +
+	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12\x8a\x01\n" +
+	"\x10after_account_id\x18\x02 \x01(\fB`\xbaH]\xba\x01Z\n" +
+	"\x18list_vault_members.after\x12\x19must be empty or 16 bytes\x1a#size(this) == 0 || size(this) == 16R\x0eafterAccountId\x12'\n" +
+	"\tpage_size\x18\x03 \x01(\x05B\n" +
+	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"h\n" +
+	"\x18ListVaultMembersResponse\x121\n" +
+	"\amembers\x18\x01 \x03(\v2\x17.symbolon.v1.MembershipR\amembers\x12\x19\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xe0\x01\n" +
 	"\x17PutVaultEnvelopeRequest\x12\"\n" +
 	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12&\n" +
 	"\n" +
@@ -1671,14 +1795,15 @@ const file_symbolon_v1_sharing_proto_rawDesc = "" +
 	"\vredeemed_by\x18\x03 \x01(\fR\n" +
 	"redeemedBy\"J\n" +
 	"\x16ListOrgInvitesResponse\x120\n" +
-	"\ainvites\x18\x01 \x03(\v2\x16.symbolon.v1.OrgInviteR\ainvites2\xed\n" +
-	"\n" +
+	"\ainvites\x18\x01 \x03(\v2\x16.symbolon.v1.OrgInviteR\ainvites2\xde\v\n" +
 	"\x0eSharingService\x12t\n" +
 	"\x11GetPeerAccountLog\x12%.symbolon.v1.GetPeerAccountLogRequest\x1a&.symbolon.v1.GetPeerAccountLogResponse\"\x10\x8a\xb5\x18\faccount.read\x12]\n" +
 	"\n" +
 	"ListVaults\x12\x1e.symbolon.v1.ListVaultsRequest\x1a\x1f.symbolon.v1.ListVaultsResponse\"\x0e\x8a\xb5\x18\n" +
 	"vault.read\x12j\n" +
-	"\x0eSetVaultMember\x12\".symbolon.v1.SetVaultMemberRequest\x1a#.symbolon.v1.SetVaultMemberResponse\"\x0f\x8a\xb5\x18\vvault.write\x12p\n" +
+	"\x0eSetVaultMember\x12\".symbolon.v1.SetVaultMemberRequest\x1a#.symbolon.v1.SetVaultMemberResponse\"\x0f\x8a\xb5\x18\vvault.write\x12o\n" +
+	"\x10ListVaultMembers\x12$.symbolon.v1.ListVaultMembersRequest\x1a%.symbolon.v1.ListVaultMembersResponse\"\x0e\x8a\xb5\x18\n" +
+	"vault.read\x12p\n" +
 	"\x10PutVaultEnvelope\x12$.symbolon.v1.PutVaultEnvelopeRequest\x1a%.symbolon.v1.PutVaultEnvelopeResponse\"\x0f\x8a\xb5\x18\vvault.write\x12r\n" +
 	"\x11GetVaultEnvelopes\x12%.symbolon.v1.GetVaultEnvelopesRequest\x1a&.symbolon.v1.GetVaultEnvelopesResponse\"\x0e\x8a\xb5\x18\n" +
 	"vault.read\x12[\n" +
@@ -1706,7 +1831,7 @@ func file_symbolon_v1_sharing_proto_rawDescGZIP() []byte {
 	return file_symbolon_v1_sharing_proto_rawDescData
 }
 
-var file_symbolon_v1_sharing_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_symbolon_v1_sharing_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_symbolon_v1_sharing_proto_goTypes = []any{
 	(*GetPeerAccountLogRequest)(nil),  // 0: symbolon.v1.GetPeerAccountLogRequest
 	(*GetPeerAccountLogResponse)(nil), // 1: symbolon.v1.GetPeerAccountLogResponse
@@ -1715,73 +1840,78 @@ var file_symbolon_v1_sharing_proto_goTypes = []any{
 	(*ListVaultsResponse)(nil),        // 4: symbolon.v1.ListVaultsResponse
 	(*SetVaultMemberRequest)(nil),     // 5: symbolon.v1.SetVaultMemberRequest
 	(*SetVaultMemberResponse)(nil),    // 6: symbolon.v1.SetVaultMemberResponse
-	(*PutVaultEnvelopeRequest)(nil),   // 7: symbolon.v1.PutVaultEnvelopeRequest
-	(*PutVaultEnvelopeResponse)(nil),  // 8: symbolon.v1.PutVaultEnvelopeResponse
-	(*GetVaultEnvelopesRequest)(nil),  // 9: symbolon.v1.GetVaultEnvelopesRequest
-	(*VaultEnvelope)(nil),             // 10: symbolon.v1.VaultEnvelope
-	(*GetVaultEnvelopesResponse)(nil), // 11: symbolon.v1.GetVaultEnvelopesResponse
-	(*CreateOrgRequest)(nil),          // 12: symbolon.v1.CreateOrgRequest
-	(*CreateOrgResponse)(nil),         // 13: symbolon.v1.CreateOrgResponse
-	(*AppendOrgLogEntryRequest)(nil),  // 14: symbolon.v1.AppendOrgLogEntryRequest
-	(*AppendOrgLogEntryResponse)(nil), // 15: symbolon.v1.AppendOrgLogEntryResponse
-	(*GetOrgLogRequest)(nil),          // 16: symbolon.v1.GetOrgLogRequest
-	(*GetOrgLogResponse)(nil),         // 17: symbolon.v1.GetOrgLogResponse
-	(*ListOrgsRequest)(nil),           // 18: symbolon.v1.ListOrgsRequest
-	(*ListOrgsResponse)(nil),          // 19: symbolon.v1.ListOrgsResponse
-	(*SetOrgMemberRequest)(nil),       // 20: symbolon.v1.SetOrgMemberRequest
-	(*SetOrgMemberResponse)(nil),      // 21: symbolon.v1.SetOrgMemberResponse
-	(*CreateOrgInviteRequest)(nil),    // 22: symbolon.v1.CreateOrgInviteRequest
-	(*CreateOrgInviteResponse)(nil),   // 23: symbolon.v1.CreateOrgInviteResponse
-	(*RedeemOrgInviteRequest)(nil),    // 24: symbolon.v1.RedeemOrgInviteRequest
-	(*RedeemOrgInviteResponse)(nil),   // 25: symbolon.v1.RedeemOrgInviteResponse
-	(*ListOrgInvitesRequest)(nil),     // 26: symbolon.v1.ListOrgInvitesRequest
-	(*OrgInvite)(nil),                 // 27: symbolon.v1.OrgInvite
-	(*ListOrgInvitesResponse)(nil),    // 28: symbolon.v1.ListOrgInvitesResponse
-	(*LogEntry)(nil),                  // 29: symbolon.v1.LogEntry
-	(*LogAppend)(nil),                 // 30: symbolon.v1.LogAppend
-	(*timestamppb.Timestamp)(nil),     // 31: google.protobuf.Timestamp
+	(*ListVaultMembersRequest)(nil),   // 7: symbolon.v1.ListVaultMembersRequest
+	(*ListVaultMembersResponse)(nil),  // 8: symbolon.v1.ListVaultMembersResponse
+	(*PutVaultEnvelopeRequest)(nil),   // 9: symbolon.v1.PutVaultEnvelopeRequest
+	(*PutVaultEnvelopeResponse)(nil),  // 10: symbolon.v1.PutVaultEnvelopeResponse
+	(*GetVaultEnvelopesRequest)(nil),  // 11: symbolon.v1.GetVaultEnvelopesRequest
+	(*VaultEnvelope)(nil),             // 12: symbolon.v1.VaultEnvelope
+	(*GetVaultEnvelopesResponse)(nil), // 13: symbolon.v1.GetVaultEnvelopesResponse
+	(*CreateOrgRequest)(nil),          // 14: symbolon.v1.CreateOrgRequest
+	(*CreateOrgResponse)(nil),         // 15: symbolon.v1.CreateOrgResponse
+	(*AppendOrgLogEntryRequest)(nil),  // 16: symbolon.v1.AppendOrgLogEntryRequest
+	(*AppendOrgLogEntryResponse)(nil), // 17: symbolon.v1.AppendOrgLogEntryResponse
+	(*GetOrgLogRequest)(nil),          // 18: symbolon.v1.GetOrgLogRequest
+	(*GetOrgLogResponse)(nil),         // 19: symbolon.v1.GetOrgLogResponse
+	(*ListOrgsRequest)(nil),           // 20: symbolon.v1.ListOrgsRequest
+	(*ListOrgsResponse)(nil),          // 21: symbolon.v1.ListOrgsResponse
+	(*SetOrgMemberRequest)(nil),       // 22: symbolon.v1.SetOrgMemberRequest
+	(*SetOrgMemberResponse)(nil),      // 23: symbolon.v1.SetOrgMemberResponse
+	(*CreateOrgInviteRequest)(nil),    // 24: symbolon.v1.CreateOrgInviteRequest
+	(*CreateOrgInviteResponse)(nil),   // 25: symbolon.v1.CreateOrgInviteResponse
+	(*RedeemOrgInviteRequest)(nil),    // 26: symbolon.v1.RedeemOrgInviteRequest
+	(*RedeemOrgInviteResponse)(nil),   // 27: symbolon.v1.RedeemOrgInviteResponse
+	(*ListOrgInvitesRequest)(nil),     // 28: symbolon.v1.ListOrgInvitesRequest
+	(*OrgInvite)(nil),                 // 29: symbolon.v1.OrgInvite
+	(*ListOrgInvitesResponse)(nil),    // 30: symbolon.v1.ListOrgInvitesResponse
+	(*LogEntry)(nil),                  // 31: symbolon.v1.LogEntry
+	(*LogAppend)(nil),                 // 32: symbolon.v1.LogAppend
+	(*timestamppb.Timestamp)(nil),     // 33: google.protobuf.Timestamp
 }
 var file_symbolon_v1_sharing_proto_depIdxs = []int32{
-	29, // 0: symbolon.v1.GetPeerAccountLogResponse.entries:type_name -> symbolon.v1.LogEntry
+	31, // 0: symbolon.v1.GetPeerAccountLogResponse.entries:type_name -> symbolon.v1.LogEntry
 	3,  // 1: symbolon.v1.ListVaultsResponse.vaults:type_name -> symbolon.v1.Membership
-	10, // 2: symbolon.v1.GetVaultEnvelopesResponse.envelopes:type_name -> symbolon.v1.VaultEnvelope
-	30, // 3: symbolon.v1.AppendOrgLogEntryRequest.entry:type_name -> symbolon.v1.LogAppend
-	29, // 4: symbolon.v1.GetOrgLogResponse.entries:type_name -> symbolon.v1.LogEntry
-	3,  // 5: symbolon.v1.ListOrgsResponse.orgs:type_name -> symbolon.v1.Membership
-	31, // 6: symbolon.v1.CreateOrgInviteResponse.expires_at:type_name -> google.protobuf.Timestamp
-	31, // 7: symbolon.v1.OrgInvite.expires_at:type_name -> google.protobuf.Timestamp
-	27, // 8: symbolon.v1.ListOrgInvitesResponse.invites:type_name -> symbolon.v1.OrgInvite
-	0,  // 9: symbolon.v1.SharingService.GetPeerAccountLog:input_type -> symbolon.v1.GetPeerAccountLogRequest
-	2,  // 10: symbolon.v1.SharingService.ListVaults:input_type -> symbolon.v1.ListVaultsRequest
-	5,  // 11: symbolon.v1.SharingService.SetVaultMember:input_type -> symbolon.v1.SetVaultMemberRequest
-	7,  // 12: symbolon.v1.SharingService.PutVaultEnvelope:input_type -> symbolon.v1.PutVaultEnvelopeRequest
-	9,  // 13: symbolon.v1.SharingService.GetVaultEnvelopes:input_type -> symbolon.v1.GetVaultEnvelopesRequest
-	12, // 14: symbolon.v1.SharingService.CreateOrg:input_type -> symbolon.v1.CreateOrgRequest
-	14, // 15: symbolon.v1.SharingService.AppendOrgLogEntry:input_type -> symbolon.v1.AppendOrgLogEntryRequest
-	16, // 16: symbolon.v1.SharingService.GetOrgLog:input_type -> symbolon.v1.GetOrgLogRequest
-	18, // 17: symbolon.v1.SharingService.ListOrgs:input_type -> symbolon.v1.ListOrgsRequest
-	20, // 18: symbolon.v1.SharingService.SetOrgMember:input_type -> symbolon.v1.SetOrgMemberRequest
-	22, // 19: symbolon.v1.SharingService.CreateOrgInvite:input_type -> symbolon.v1.CreateOrgInviteRequest
-	24, // 20: symbolon.v1.SharingService.RedeemOrgInvite:input_type -> symbolon.v1.RedeemOrgInviteRequest
-	26, // 21: symbolon.v1.SharingService.ListOrgInvites:input_type -> symbolon.v1.ListOrgInvitesRequest
-	1,  // 22: symbolon.v1.SharingService.GetPeerAccountLog:output_type -> symbolon.v1.GetPeerAccountLogResponse
-	4,  // 23: symbolon.v1.SharingService.ListVaults:output_type -> symbolon.v1.ListVaultsResponse
-	6,  // 24: symbolon.v1.SharingService.SetVaultMember:output_type -> symbolon.v1.SetVaultMemberResponse
-	8,  // 25: symbolon.v1.SharingService.PutVaultEnvelope:output_type -> symbolon.v1.PutVaultEnvelopeResponse
-	11, // 26: symbolon.v1.SharingService.GetVaultEnvelopes:output_type -> symbolon.v1.GetVaultEnvelopesResponse
-	13, // 27: symbolon.v1.SharingService.CreateOrg:output_type -> symbolon.v1.CreateOrgResponse
-	15, // 28: symbolon.v1.SharingService.AppendOrgLogEntry:output_type -> symbolon.v1.AppendOrgLogEntryResponse
-	17, // 29: symbolon.v1.SharingService.GetOrgLog:output_type -> symbolon.v1.GetOrgLogResponse
-	19, // 30: symbolon.v1.SharingService.ListOrgs:output_type -> symbolon.v1.ListOrgsResponse
-	21, // 31: symbolon.v1.SharingService.SetOrgMember:output_type -> symbolon.v1.SetOrgMemberResponse
-	23, // 32: symbolon.v1.SharingService.CreateOrgInvite:output_type -> symbolon.v1.CreateOrgInviteResponse
-	25, // 33: symbolon.v1.SharingService.RedeemOrgInvite:output_type -> symbolon.v1.RedeemOrgInviteResponse
-	28, // 34: symbolon.v1.SharingService.ListOrgInvites:output_type -> symbolon.v1.ListOrgInvitesResponse
-	22, // [22:35] is the sub-list for method output_type
-	9,  // [9:22] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	3,  // 2: symbolon.v1.ListVaultMembersResponse.members:type_name -> symbolon.v1.Membership
+	12, // 3: symbolon.v1.GetVaultEnvelopesResponse.envelopes:type_name -> symbolon.v1.VaultEnvelope
+	32, // 4: symbolon.v1.AppendOrgLogEntryRequest.entry:type_name -> symbolon.v1.LogAppend
+	31, // 5: symbolon.v1.GetOrgLogResponse.entries:type_name -> symbolon.v1.LogEntry
+	3,  // 6: symbolon.v1.ListOrgsResponse.orgs:type_name -> symbolon.v1.Membership
+	33, // 7: symbolon.v1.CreateOrgInviteResponse.expires_at:type_name -> google.protobuf.Timestamp
+	33, // 8: symbolon.v1.OrgInvite.expires_at:type_name -> google.protobuf.Timestamp
+	29, // 9: symbolon.v1.ListOrgInvitesResponse.invites:type_name -> symbolon.v1.OrgInvite
+	0,  // 10: symbolon.v1.SharingService.GetPeerAccountLog:input_type -> symbolon.v1.GetPeerAccountLogRequest
+	2,  // 11: symbolon.v1.SharingService.ListVaults:input_type -> symbolon.v1.ListVaultsRequest
+	5,  // 12: symbolon.v1.SharingService.SetVaultMember:input_type -> symbolon.v1.SetVaultMemberRequest
+	7,  // 13: symbolon.v1.SharingService.ListVaultMembers:input_type -> symbolon.v1.ListVaultMembersRequest
+	9,  // 14: symbolon.v1.SharingService.PutVaultEnvelope:input_type -> symbolon.v1.PutVaultEnvelopeRequest
+	11, // 15: symbolon.v1.SharingService.GetVaultEnvelopes:input_type -> symbolon.v1.GetVaultEnvelopesRequest
+	14, // 16: symbolon.v1.SharingService.CreateOrg:input_type -> symbolon.v1.CreateOrgRequest
+	16, // 17: symbolon.v1.SharingService.AppendOrgLogEntry:input_type -> symbolon.v1.AppendOrgLogEntryRequest
+	18, // 18: symbolon.v1.SharingService.GetOrgLog:input_type -> symbolon.v1.GetOrgLogRequest
+	20, // 19: symbolon.v1.SharingService.ListOrgs:input_type -> symbolon.v1.ListOrgsRequest
+	22, // 20: symbolon.v1.SharingService.SetOrgMember:input_type -> symbolon.v1.SetOrgMemberRequest
+	24, // 21: symbolon.v1.SharingService.CreateOrgInvite:input_type -> symbolon.v1.CreateOrgInviteRequest
+	26, // 22: symbolon.v1.SharingService.RedeemOrgInvite:input_type -> symbolon.v1.RedeemOrgInviteRequest
+	28, // 23: symbolon.v1.SharingService.ListOrgInvites:input_type -> symbolon.v1.ListOrgInvitesRequest
+	1,  // 24: symbolon.v1.SharingService.GetPeerAccountLog:output_type -> symbolon.v1.GetPeerAccountLogResponse
+	4,  // 25: symbolon.v1.SharingService.ListVaults:output_type -> symbolon.v1.ListVaultsResponse
+	6,  // 26: symbolon.v1.SharingService.SetVaultMember:output_type -> symbolon.v1.SetVaultMemberResponse
+	8,  // 27: symbolon.v1.SharingService.ListVaultMembers:output_type -> symbolon.v1.ListVaultMembersResponse
+	10, // 28: symbolon.v1.SharingService.PutVaultEnvelope:output_type -> symbolon.v1.PutVaultEnvelopeResponse
+	13, // 29: symbolon.v1.SharingService.GetVaultEnvelopes:output_type -> symbolon.v1.GetVaultEnvelopesResponse
+	15, // 30: symbolon.v1.SharingService.CreateOrg:output_type -> symbolon.v1.CreateOrgResponse
+	17, // 31: symbolon.v1.SharingService.AppendOrgLogEntry:output_type -> symbolon.v1.AppendOrgLogEntryResponse
+	19, // 32: symbolon.v1.SharingService.GetOrgLog:output_type -> symbolon.v1.GetOrgLogResponse
+	21, // 33: symbolon.v1.SharingService.ListOrgs:output_type -> symbolon.v1.ListOrgsResponse
+	23, // 34: symbolon.v1.SharingService.SetOrgMember:output_type -> symbolon.v1.SetOrgMemberResponse
+	25, // 35: symbolon.v1.SharingService.CreateOrgInvite:output_type -> symbolon.v1.CreateOrgInviteResponse
+	27, // 36: symbolon.v1.SharingService.RedeemOrgInvite:output_type -> symbolon.v1.RedeemOrgInviteResponse
+	30, // 37: symbolon.v1.SharingService.ListOrgInvites:output_type -> symbolon.v1.ListOrgInvitesResponse
+	24, // [24:38] is the sub-list for method output_type
+	10, // [10:24] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_symbolon_v1_sharing_proto_init() }
@@ -1797,7 +1927,7 @@ func file_symbolon_v1_sharing_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_symbolon_v1_sharing_proto_rawDesc), len(file_symbolon_v1_sharing_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

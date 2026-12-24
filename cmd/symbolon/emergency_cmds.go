@@ -457,7 +457,7 @@ func emergencyCombine(ctx context.Context, e *env, args []string) error {
 	if mat.Account != act.Owner {
 		return cliError("the handle " + *handle + " names another account; pass the owner's handle with --handle")
 	}
-	entries, err := decodeEntries(mat.Entries)
+	entries, err := logs.DecodeEntries(mat.Entries)
 	if err != nil {
 		return err
 	}
@@ -465,7 +465,7 @@ func emergencyCombine(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	envs := recoveryEnvelopes(l, mat)
+	envs := devicelayer.RecoveryEnvelopes(l, mat.Envelopes)
 	err = joinInto(ctx, e, h, joinTarget{server: x.f.Server, handle: *handle, name: norm.NFC.String(*name), account: act.Owner,
 		rpid: rp.ID()},
 		func(o account.Options) (*account.Device, *account.Output, error) {

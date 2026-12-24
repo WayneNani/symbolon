@@ -3,7 +3,7 @@ import { useBackend } from '../backend/context';
 import type { ConsentBackend, WaitingVault } from '../backend/consent-types';
 import { errorCode } from '../backend/types';
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -61,7 +61,7 @@ export function WaitingVaultsView({ consent, onChanged }: { consent: ConsentBack
   const load = useCallback(() => loadPages(consent, pages), [consent, pages]);
   const { state, reload } = useAsync(load);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   // From the list, so that a reload shows a changed safety number in the open dialog too.
   const accepting = state.status === 'ok' ? state.data.vaults.find((vault) => vault.id === acceptingId) : undefined;
   const changed = () => {
@@ -69,12 +69,11 @@ export function WaitingVaultsView({ consent, onChanged }: { consent: ConsentBack
     onChanged();
   };
   const decline = (vault: WaitingVault) => {
-    setConfirm({
+    ask({
       title: t('waiting.declineDialog.title', { name: vault.name }),
       body: t('waiting.declineDialog.body'),
       confirm: t('waiting.declineDialog.confirm'),
       onConfirm: () => {
-        setConfirm(null);
         consent.declineVault(vault.id).then(() => {
           notify(t('waiting.declined'));
           changed();
@@ -151,12 +150,7 @@ export function WaitingVaultsView({ consent, onChanged }: { consent: ConsentBack
           </Button>
         </div>
       )}
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
       <Dialog
         open={accepting !== undefined}
         onOpenChange={() => {

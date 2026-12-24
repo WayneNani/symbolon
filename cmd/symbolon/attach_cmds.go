@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Attachments (spec/04 §4, docs/cli.md): attach uploads a file as a new attachment of an item, detach writes a
@@ -32,7 +33,7 @@ func listed(p *items.Plain) bool {
 	if p.IsTombstone() {
 		return false
 	}
-	if isDirectory(p) {
+	if devicelayer.IsRecord(p) {
 		return false
 	}
 	return !p.InTrash()

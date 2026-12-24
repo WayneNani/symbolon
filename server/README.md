@@ -206,7 +206,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | PairingService | CreatePairing (only while the account's pairing window is open, spec/05 PR-11), TakePairingResponse | public |
 | | OpenPairingWindow, GetPairingRequest, CompletePairing, CreateConfirmation, GetConfirmationRequest, CompleteConfirmation, TakeConfirmationResponse | account.write |
 | SharingService | GetPeerAccountLog | account.read |
-| | ListVaults, GetVaultEnvelopes, GetOrgLog, ListOrgs, ListOrgInvites | vault.read |
+| | ListVaults, ListVaultMembers, GetVaultEnvelopes, GetOrgLog, ListOrgs, ListOrgInvites | vault.read |
 | | SetVaultMember, PutVaultEnvelope, CreateOrg, AppendOrgLogEntry, SetOrgMember, CreateOrgInvite, RedeemOrgInvite | vault.write |
 | OrgRelayService (org owners and admins, spec/13 §2) | PutOrgProposal, PutOrgApproval, DeleteOrgProposal | vault.write |
 | | ListOrgProposals | vault.read |
@@ -315,6 +315,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | GetPeerAccountLog of the reader's account | sign-in | allow | allow | allow | allow | absent | deny |
 | ListVaults | sign-in | allow | allow | allow | allow | allow | deny |
 | ListOrgs | sign-in | allow | allow | allow | allow | allow | deny |
+| ListVaultMembers of the owner's vault | sign-in | allow | allow | deny | deny | deny | deny |
 | SetVaultMember of the reader in the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
 | PutVaultEnvelope for the reader of the owner's vault | sign-in | allow | deny | deny | deny | deny | deny |
 | GetVaultEnvelopes of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |

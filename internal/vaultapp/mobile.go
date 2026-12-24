@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 )
 
@@ -128,7 +129,7 @@ func (s *session) receivePairing(ctx context.Context, code string) (PairingReque
 		return PairingRequestView{}, err
 	}
 	s.pairRequest = r
-	return PairingRequestView{AuthorityID: r.Authority().String(), Name: displaySafe(r.Name), Storage: r.Storage},
+	return PairingRequestView{AuthorityID: r.Authority().String(), Name: text.Display(r.Name), Storage: r.Storage},
 		nil
 }
 

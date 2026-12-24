@@ -1,7 +1,6 @@
 package broker
 
 import (
-	"bytes"
 	"context"
 	stdcrypto "crypto"
 	"crypto/ecdsa"
@@ -16,34 +15,23 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"os"
-	"path/filepath"
 	"strings"
 	gosync "sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
-	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
-	"github.com/WayneNani/symbolon/core/sync"
-	"github.com/WayneNani/symbolon/testing/harness/memserver"
+	"github.com/WayneNani/symbolon/internal/machinehost"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 const (
-	origin   = "https://vault.example.org"
 	ghIssuer = "https://token.actions.githubusercontent.com"
 	fjIssuer = "https://forgejo.example.org/api/actions"
 	audience = "https://broker.example.org"
 	t0       = int64(2_000_000_000)
-)
-
-var (
-	devKEK   = bytes.Repeat([]byte{0x42}, 32)
-	platform = crypto.Secret(bytes.Repeat([]byte{0x24}, 32))
 )
 
 // keys of the fake issuers, generated once.
@@ -167,132 +155,21 @@ func policyJSON(mod func(p map[string]any)) string {
 	return string(b)
 }
 
-// world is one honest server, a clock, an admin account with the broker vault (local name "broker") and the
-// broker's machine.
-type world struct {
-	t     testing.TB
-	ctx   context.Context
-	clock atomic.Int64
-	srv   *memserver.Server
-	admin *account.Device
-	e     *sync.Engine
-	vault logs.ID
-	m     *machine.Machine
-	ids   map[string]logs.ID
-	tr    func() (sync.Transport, error) // nil: the honest session
-}
+// world is the machine's world with the vault under the local name "broker".
+type world struct{ *machineworld.World }
 
-func newWorld(t testing.TB) *world {
-	t.Helper()
-	return newWorldAt(t, "")
-}
+func newWorld(t testing.TB) *world { return newWorldAt(t, "") }
 
-// newWorldAt builds the world with the machine in the CLI data directory home (platform-secret and machine/), or in
-// memory for "".
+// newWorldAt puts the machine into the CLI data directory home (in memory for "").
 func newWorldAt(t testing.TB, home string) *world {
 	t.Helper()
-	w := &world{t: t, ctx: context.Background(), ids: map[string]logs.ID{}}
-	w.clock.Store(t0)
-	w.srv = memserver.New(func() uint64 { return uint64(w.clock.Load()) })
-	d, out, err := account.Create(account.Options{Platform: devKEK, Storage: logs.StorageSoftware, Name: "admin"})
-	ok(t, err)
-	w.admin = d
-	w.e, err = sync.Open(sync.Config{Transport: w.srv.Session(d.Log().Account()), Store: sync.NewMemStore(),
-		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: d, Holder: d.Authority(), Server: origin,
-		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.unix})
-	ok(t, err)
-	ok(t, w.e.Publish(w.ctx, out))
-	_, err = w.e.LoadKeyring(w.ctx, d)
-	ok(t, err)
-	w.vault = w.secretsVault()
-	l := d.Log()
-	store := sync.Store(sync.NewMemStore())
-	if home != "" {
-		ok(t, os.MkdirAll(filepath.Join(home, dirMachine), 0o700))
-		ok(t, os.WriteFile(filepath.Join(home, filePlatform), platform, 0o600))
-		store = sync.FileStore{Dir: filepath.Join(home, dirMachine)}
-	}
-	w.m, err = machine.Init(w.ctx, machine.InitParams{Store: store, Platform: platform, Server: origin,
-		Account: l.Account(), Trust: crypto.Fingerprint(l.GenesisKid()), Now: w.unix,
-		Dial: func(id *machine.Identity) (sync.Transport, error) {
-			w.srv.RegisterMachine(id.ID(), l.Account())
-			return w.srv.Session(id.ID()), nil
-		}})
-	ok(t, err)
-	w.approve("broker")
-	return w
-}
-
-func (w *world) unix() uint64   { return uint64(w.clock.Load()) }
-func (w *world) now() time.Time { return time.Unix(w.clock.Load(), 0) }
-
-func (w *world) secretsVault() logs.ID {
-	w.t.Helper()
-	v, tk := logs.NewID(), crypto.Secret(bytes.Repeat([]byte{0x33}, 32))
-	l := w.admin.Log()
-	g, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindVault, ID: v}, Type: logs.TypeGenesis,
-		Signers: []logs.Signer{{Account: l.Account(), Ref: l.Head()}},
-		Body: logs.VaultGenesisBody{Vault: v, Owner: logs.Owner{Account: &logs.AccountRef{Account: l.Account(),
-			Genesis: l.GenesisKid()}}, Kind: logs.VaultSecrets, TKCommit: logs.TKCommit(v, 0, tk)}})
-	ok(w.t, err)
-	ok(w.t, w.e.AppendVault(w.ctx, v, []*logs.Entry{g.Sign(w.admin.Identity())}))
-	ok(w.t, w.e.AddTK(v, 0, tk))
-	return v
-}
-
-func (w *world) approve(name string) {
-	w.t.Helper()
-	req, err := w.m.Request("broker-01")
-	ok(w.t, err)
-	ok(w.t, w.e.SyncVaultLog(w.ctx, w.vault))
-	vl := w.e.VaultLog(w.vault)
-	tk, err := w.e.Keys().TK(items.ID(w.vault), 0)
-	ok(w.t, err)
-	l := w.admin.Log()
-	entry, g, err := machine.Approve(machine.ApproveParams{Vault: vl, Name: name, Identity: w.admin.Identity(),
-		Signer: logs.Signer{Account: l.Account(), Ref: l.Head()}, Request: req, Typed: w.m.Identity().Fingerprint(),
-		TKs: []crypto.Secret{tk}, Now: uint64(w.clock.Load())})
-	ok(w.t, err)
-	ok(w.t, w.e.AppendVault(w.ctx, w.vault, []*logs.Entry{entry}))
-	w.srv.SetRole(w.vault, w.m.Identity().ID(), memserver.RoleRead)
-	ok(w.t, w.m.Accept(g))
-}
-
-// put writes an item revision under a stable id per title.
-func (w *world) put(p *items.Plain) {
-	w.t.Helper()
-	w.putAs(p.Title, p)
+	return &world{machineworld.New(t, t0, "broker", home)}
 }
 
 // del deletes the item of a title (a tombstone revision).
 func (w *world) del(title string) {
-	w.t.Helper()
-	w.putAs(title, &items.Plain{Type: items.TypeTombstone})
-}
-
-func (w *world) putAs(title string, p *items.Plain) {
-	w.t.Helper()
-	id, known := w.ids[title]
-	if !known {
-		id = logs.NewID()
-		w.ids[title] = id
-	}
-	_, err := w.e.SyncVault(w.ctx, w.vault)
-	ok(w.t, err)
-	pos, epoch := w.e.Position(w.vault)
-	tk, err := w.e.Keys().TK(items.ID(w.vault), epoch)
-	ok(w.t, err)
-	s, err := items.Seal(w.e.VaultState(w.vault).NextRevisionKey(items.ID(id)), tk, w.admin.Identity(),
-		items.SealParams{Epoch: epoch, VaultLog: pos, Author: w.e.Author()}, p)
-	ok(w.t, err)
-	st, err := w.e.NextHead(w.vault, w.admin.Identity(), []*items.Sealed{s})
-	ok(w.t, err)
-	_, err = w.e.WriteHead(w.ctx, w.vault, st, []*items.Sealed{s})
-	ok(w.t, err)
-}
-
-func apiKey(name, value string) *items.Plain {
-	return &items.Plain{Type: items.TypeAPIKey, Title: name, Fields: []items.Field{{Kind: items.KindAPIKey, Value: value}}}
+	w.T.Helper()
+	w.PutAs(title, &items.Plain{Type: items.TypeTombstone})
 }
 
 // caKey is the CA key of the tests (Ed25519), generated once.
@@ -330,18 +207,10 @@ func loginItem(title, user, pw string) *items.Plain {
 
 // seed writes the policy and the items it names.
 func (w *world) seed(policy string) {
-	w.put(apiKey("policy", policy))
-	w.put(apiKey("API_KEY", "k-123"))
-	w.put(sshKeyItem("ssh-ca", testCA(), ""))
-	w.put(loginItem("pg-admin", "broker_admin", "admin-pw"))
-}
-
-// session is the machine's transport.
-func (w *world) dial(context.Context) (sync.Transport, error) {
-	if w.tr != nil {
-		return w.tr()
-	}
-	return w.srv.Session(w.m.Identity().ID()), nil
+	w.Put(machineworld.APIKey("policy", policy))
+	w.Put(machineworld.APIKey("API_KEY", "k-123"))
+	w.Put(sshKeyItem("ssh-ca", testCA(), ""))
+	w.Put(loginItem("pg-admin", "broker_admin", "admin-pw"))
 }
 
 // fakeDB records the calls of the broker; fail makes the named call fail.
@@ -413,9 +282,9 @@ func (f *fetcher) fetch(_ context.Context, iss *Issuer) ([]byte, error) {
 
 // broker returns a broker of the world with a fake DB and the Forgejo fetcher.
 func (w *world) broker(db DynamicDB, f *fetcher) *Broker {
-	ref, _ := ParseRef("symbolon://broker/policy")
-	return &Broker{Source: NewMachineSource(w.m, w.dial, 0, w.now), PolicyRef: ref, Keys: &KeySets{Fetch: f.fetch,
-		Now: w.now}, DB: db, Now: w.now, Start: time.Unix(t0-3600, 0), Replay: &ReplayCache{}, Rates: &RoleRates{}}
+	ref, _ := machine.ParseRef("symbolon://broker/policy")
+	return &Broker{Source: machinehost.NewMachineSource(w.Machine, w.Dial, 0, w.Now), PolicyRef: ref, Keys: &KeySets{Fetch: f.fetch,
+		Now: w.Now}, DB: db, Now: w.Now, Start: time.Unix(t0-3600, 0), Replay: &ReplayCache{}, Rates: &RoleRates{}}
 }
 
 func ok(t testing.TB, err error) {

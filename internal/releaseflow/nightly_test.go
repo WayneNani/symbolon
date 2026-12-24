@@ -3,6 +3,7 @@ package releaseflow
 import (
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -91,36 +92,10 @@ func TestFuzzJobs(t *testing.T) {
 	}
 }
 
-// TestMutationDiffOperators: the jobs mutation-diff and mutation-diff-2 in ci.yml together have every operator of the
-// nightly split, which scripts/mutonce-shard.sh compares with those of mutonce, once.
-func TestMutationDiffOperators(t *testing.T) {
-	root := repoRoot(t)
-	b, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got, want []string
-	parts := regexp.MustCompile(`(?m)^      OPS: ([A-Z,]+)$`).FindAllSubmatch(b, -1)
-	for _, m := range parts {
-		got = append(got, strings.Split(string(m[1]), ",")...)
-	}
-	for _, u := range strings.Fields(command(t, root, "make", "-s", "mutonce-units")) {
-		if pkg, ops, split := strings.Cut(u, ":"); split && pkg == "core/sync" {
-			want = append(want, strings.Split(ops, ",")...)
-		}
-	}
-	slices.Sort(got)
-	slices.Sort(want)
-	if len(parts) != 2 || len(want) < 6 || !slices.Equal(got, want) {
-		t.Errorf("%d jobs with the operators %q, want 2 with %q", len(parts), got, want)
-	}
-}
-
-// TestMutonceShards: the shards of the job mutation in nightly.yml together test every strict package once, or once
-// per operator where a package is split (scripts/mutonce-shard.sh compares the operators with those of mutonce).
-func TestMutonceShards(t *testing.T) {
-	root := repoRoot(t)
-	b, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "nightly.yml"))
+// ciShards returns the shards of the only job with a list of them in a workflow, and that there are none missing.
+func ciShards(t *testing.T, workflow string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", workflow))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,31 +104,78 @@ func TestMutonceShards(t *testing.T) {
 		t.Fatalf("%d lists of shards", len(m))
 	}
 	shards := strings.Split(string(m[0][1]), ", ")
-	var got []string
-	seen := map[string]bool{}
 	for i, s := range shards {
 		if s != strconv.Itoa(i+1) {
 			t.Fatalf("shards %q", shards)
 		}
+	}
+	return shards
+}
+
+// TestMutonceSum: the parts of the job mutation-diff-part in ci.yml count together, and only all of them.
+func TestMutonceSum(t *testing.T) {
+	ciShards(t, "ci.yml")
+	dir := t.TempDir()
+	report := func(shard string, killed, survived int) string {
+		one := func(status string, n int) string { return strings.Repeat(`{"status":"`+status+`"},`, n) }
+		return `{"shard":"` + shard + `","outcomes":[` + one("KILLED", killed-2) + one("TIMEOUT", 1) + one("MEMORY", 1) +
+			one("SURVIVED", survived) + `{"status":"FLAKY"}]}`
+	}
+	writeFiles(t, dir, map[string]string{
+		"one": report("1/2", 95, 0), "two": report("2/2", 95, 10), "low": report("2/2", 94, 11),
+		"empty1": `{"shard":"1/2"}`, "empty2": `{"shard":"2/2","outcomes":null}`, "whole": `{"outcomes":[]}`, "bad": `{`,
+	})
+	for _, tc := range []struct {
+		reports string
+		want    string // "": refused
+	}{
+		{"one two", "score 95 % of 200 mutants"},
+		{"two one", "score 95 % of 200 mutants"},
+		{"empty1 empty2", "no mutants"},
+		{"one empty2", "score 100 % of 95 mutants"},
+		{"one low", ""}, // 94.5 %
+		{"one", ""},     // a part is missing
+		{"one one", ""},
+		{"one two low", ""},
+		{"whole", ""},
+		{"one bad", ""},
+		{"one gone", ""},
+	} {
+		out, _, err := script(t, dir, nil, "mutonce-sum.sh", append([]string{"95"}, strings.Fields(tc.reports)...)...)
+		if (err == nil) != (tc.want != "") || !strings.Contains(out, tc.want) {
+			t.Errorf("%s: %v\n%s", tc.reports, err, out)
+		}
+	}
+}
+
+// TestMutonceShards: the shards of the job mutation in nightly.yml together test every strict package once, or each of
+// its parts once where a package is split.
+func TestMutonceShards(t *testing.T) {
+	root := repoRoot(t)
+	shards := ciShards(t, "nightly.yml")
+	got := map[string][]string{} // package -> its parts
+	for _, s := range shards {
 		units := strings.Fields(command(t, root, "make", "-s", "mutonce-shard-list", "SHARD="+s, "SHARDS="+strconv.Itoa(len(shards))))
 		if len(units) == 0 {
 			t.Errorf("shard %s is empty", s)
 		}
 		for _, u := range units {
-			pkg, ops, split := strings.Cut(u, ":")
-			got = append(got, pkg)
-			for _, op := range strings.Split(ops, ",") {
-				if seen[pkg+op] || split == (op == "") {
-					t.Errorf("%s: twice, or without an operator", u)
-				}
-				seen[pkg+op] = true
+			pkg, part, _ := strings.Cut(u, ":")
+			got[pkg] = append(got[pkg], part)
+		}
+	}
+	for pkg, parts := range got {
+		slices.Sort(parts)
+		for i, part := range parts {
+			if want := strconv.Itoa(i+1) + "/" + strconv.Itoa(len(parts)); part != want && (part != "" || len(parts) > 1) {
+				t.Errorf("%s: the parts are %q", pkg, parts)
+				break
 			}
 		}
 	}
-	slices.Sort(got)
 	want := strings.Fields(command(t, root, "make", "-s", "mutonce-strict-dirs"))
 	slices.Sort(want)
-	if len(want) < 20 || !slices.Equal(slices.Compact(got), want) {
+	if len(want) < 20 || !slices.Equal(slices.Sorted(maps.Keys(got)), want) {
 		t.Errorf("the shards test\n%q\nwant\n%q", got, want)
 	}
 }

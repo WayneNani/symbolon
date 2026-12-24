@@ -6,7 +6,7 @@
 // Get instead of slices.
 //
 // Rules of the surface (golden test: testdata/api.golden, checked for bindable types by api_test.go):
-//   - Errors leave Go only as a fixed code: the message of every returned error is one of the Code* constants. The
+//   - Errors leave Go only as a fixed code: the message of every returned error is a vaultapp.Code. The
 //     message of an error of the core never crosses the bridge.
 //   - No call returns more than one secret value: concealed field values leave only through RevealField (one
 //     field), the clipboard (CopyField) or AutofillLogin (one login the user picked, checked again against the

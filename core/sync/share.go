@@ -528,6 +528,9 @@ func (e *Engine) loadVaultKeys(ctx context.Context, w *ClientState, d *account.D
 	if err := e.grantAllows(vault, v.log); err != nil {
 		return err // 15 TG-5: the own temporary grant has expired
 	}
+	if e.keys.complete(v.log) {
+		return nil
+	}
 	return e.openKeys(ctx, d, v.log)
 }
 
@@ -642,6 +645,17 @@ func (s *identities) load() error {
 		}
 	}
 	return nil
+}
+
+// complete reports whether the keyring holds the key of every epoch of a validated vault log. Each key is compared with
+// the log (VL-6): after a fork was resolved the same epoch can have another key.
+func (k *Keyring) complete(v *logs.VaultLog) bool {
+	for ep := uint64(0); ep <= v.Epoch(); ep++ {
+		if v.CheckTK(ep, k.keys[v.Vault()][ep]) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // count returns the number of epochs with a key for a vault.

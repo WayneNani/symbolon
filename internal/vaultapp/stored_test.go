@@ -220,6 +220,14 @@ func TestStateChangedRefused(t *testing.T) {
 	refused("older", CodeStateChanged)
 	must(t, os.Remove(file))
 	refused("missing", CodeStateMissing)
+	record, err := os.ReadFile(x.dir + "/" + fileDevice)
+	must(t, err)
+	if x.app.s.save() == nil {
+		t.Fatal("the device record was saved without the state it belongs to")
+	}
+	if now, err := os.ReadFile(x.dir + "/" + fileDevice); err != nil || !bytes.Equal(now, record) {
+		t.Fatalf("the record was written: %v", err)
+	}
 	must(t, os.WriteFile(file, good, 0o600))
 	otherProcess(t, x)
 	w.clock.advance(1)

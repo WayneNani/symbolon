@@ -19,6 +19,7 @@ import (
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
 	"github.com/WayneNani/symbolon/internal/idpflow"
@@ -119,7 +120,7 @@ func (e *env) reader() *bufio.Reader {
 func (e *env) line(prompt string) (string, error) {
 	var s string
 	err := e.unlocked(func() (err error) {
-		fmt.Fprint(e.stderr, displaySafe(prompt))
+		fmt.Fprint(e.stderr, text.Display(prompt))
 		s, err = readLine(e.reader())
 		return err
 	})
@@ -153,7 +154,7 @@ func readLine(r *bufio.Reader) (string, error) {
 // hiddenTerminal reads without echo from a terminal (golang.org/x/term) and falls back to a plain line read for
 // pipes and files (scripts, tests).
 func hiddenTerminal(e *env, prompt string) (string, error) {
-	fmt.Fprint(e.stderr, displaySafe(prompt))
+	fmt.Fprint(e.stderr, text.Display(prompt))
 	f, ok := e.stdin.(*os.File)
 	if !ok || !term.IsTerminal(int(f.Fd())) {
 		return readLine(e.reader())
@@ -275,7 +276,7 @@ func run(ctx context.Context, args []string, e *env) int {
 	if e.names != nil {
 		msg = explainWith(err, e.names)
 	}
-	fmt.Fprintf(e.stderr, "symbolon: %s\n", displaySafe(msg))
+	fmt.Fprintf(e.stderr, "symbolon: %s\n", text.Display(msg))
 	if errors.Is(err, errUsage) {
 		return 2
 	}

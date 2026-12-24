@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useBackend } from '../backend/context';
 import type { TrashedItem, VaultSummary } from '../backend/types';
 import { Avatar, EmptyState, ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -50,7 +50,7 @@ function TrashList({ items, vaults, onChanged }: { items: TrashedItem[]; vaults:
   const backend = useBackend();
   const notify = useToast();
   const fail = useFailure();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
 
   if (items.length === 0) {
     return <EmptyState icon="trash" title={t('trash.empty.title')} body={t('trash.empty.body')} />;
@@ -64,12 +64,11 @@ function TrashList({ items, vaults, onChanged }: { items: TrashedItem[]; vaults:
   };
 
   const purge = (item: TrashedItem) => {
-    setConfirm({
+    ask({
       title: t('trash.confirmTitle', { title: item.title }),
       body: t('trash.confirmBody'),
       confirm: t('trash.purge'),
       onConfirm: () => {
-        setConfirm(null);
         backend.purgeItem(item.id).then(() => {
           notify(t('trash.purged', { title: item.title }));
           onChanged();
@@ -121,12 +120,7 @@ function TrashList({ items, vaults, onChanged }: { items: TrashedItem[]; vaults:
           </li>
         ))}
       </ul>
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </>
   );
 }

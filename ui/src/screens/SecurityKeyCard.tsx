@@ -3,7 +3,7 @@ import { useBackend } from '../backend/context';
 import type { EnrolledKey, SecurityKeyBackend, SecurityKeyStatus } from '../backend/securitykey-types';
 import { BackendError } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { Icon } from '../components/icons';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
@@ -90,7 +90,7 @@ function SecurityKeyList({
   const { t } = useI18n();
   const notify = useToast();
   const fail = useFailure();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   // The key whose registration as a key to the account is open (one at a time).
   const [registering, setRegistering] = useState<string | null>(null);
   const { keys, keyStoreCopy, max, authorityPending } = status;
@@ -99,13 +99,12 @@ function SecurityKeyList({
 
   const remove = (key: EnrolledKey, number: number) => {
     const body = t('settings.securityKey.remove.body', { number });
-    setConfirm({
+    ask({
       title: t('settings.securityKey.remove.title', { number }),
       // KS-13d, KS-14f: the passkey of the account stays; it goes under "Geräte", on the other devices there.
       body: key.authority ? `${body} ${t('settings.securityKey.remove.authority')}` : body,
       confirm: t('settings.securityKey.remove'),
       onConfirm: () => {
-        setConfirm(null);
         securityKey.removeSecurityKey(key.id).then(() => {
           notify(t('settings.securityKey.removed'));
           reload();
@@ -122,12 +121,11 @@ function SecurityKeyList({
   // KS-11: the question first, then one of the keys opens the device (touch, PIN) and the copy goes.
   const keysOnly = (start: () => void) => {
     const body = t('settings.securityKey.keysOnly.body');
-    setConfirm({
+    ask({
       title: t('settings.securityKey.keysOnly.title'),
       body: keys.length === 1 ? `${body} ${t('settings.securityKey.keysOnly.single')}` : body,
       confirm: t('settings.securityKey.keysOnly.confirm'),
       onConfirm: () => {
-        setConfirm(null);
         start();
       },
     });
@@ -256,12 +254,7 @@ function SecurityKeyList({
         ) : (
           <p className="m-0 text-xs text-muted">{t('settings.securityKey.keysOnly.active')}</p>
         ))}
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </>
   );
 }

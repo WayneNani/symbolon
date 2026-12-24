@@ -4,7 +4,10 @@
 !go.sum
 !core/
 !api/gen/
+!internal/agentsock/
 !internal/eso/
+!internal/filelock/
+!internal/machinehost/
 !cmd/symbolon-eso/
 !scripts/build-release.sh
 **/*_test.go

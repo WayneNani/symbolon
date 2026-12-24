@@ -7,7 +7,6 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
-	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -306,29 +305,4 @@ func TestRecoverRefused(t *testing.T) {
 		t.Fatal("a failed upload left a device")
 	}
 	wantCode(t, x.b.FinishRecovery(w.phone.codes[0]), CodeNotFound)
-}
-
-// TestRecoverMaterial: entries that do not decode or do not validate are refused; envelopes without a position, with
-// a recipient that is no kid or beyond the log are left out.
-func TestRecoverMaterial(t *testing.T) {
-	_, err := decodeEntries([][]byte{{0xff}})
-	if err == nil {
-		t.Fatal("garbage decoded")
-	}
-	w := newWorld(t)
-	mat, err := w.srv.Session(logs.ID{}).FetchRecovery(w.ctx, handle)
-	must(t, err)
-	entries, err := decodeEntries(mat.Entries)
-	must(t, err)
-	l, err := logs.ReplayAccount(mat.Account, entries)
-	must(t, err)
-	n := len(recoveryEnvelopes(l, mat))
-	far := uint64(1000)
-	mat.Envelopes = append(mat.Envelopes, sync.Envelope{Recipient: []byte{1}, LogSeq: &far},
-		sync.Envelope{Recipient: make([]byte, crypto.KidSize)},
-		sync.Envelope{Recipient: make([]byte, crypto.KidSize), LogSeq: &far},
-		sync.Envelope{Recipient: []byte{1}, LogSeq: new(uint64)})
-	if got := len(recoveryEnvelopes(l, mat)); got != n || n == 0 {
-		t.Fatalf("envelopes %d of %d", got, n)
-	}
 }

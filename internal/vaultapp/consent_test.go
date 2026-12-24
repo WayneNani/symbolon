@@ -38,7 +38,7 @@ func (w *world) foreign(name string) *foreign {
 	_, err = m.eng.SyncVault(w.ctx, v)
 	must(t, err)
 	login, key1 := logs.NewID(), logs.NewID()
-	m.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Persönlich (neu)", Tags: []string{vaultNameTag}})
+	m.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Persönlich (neu)", Tags: []string{devicelayer.TagVaultName}})
 	m.put(v, login, fillLogin("GitHub", []string{foreignURL}, user("alice"), pass("12345")))
 	k, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	must(t, err)
@@ -245,7 +245,7 @@ func TestAcceptVaultRefusals(t *testing.T) {
 	if ov, _ := x.b.GetOverview(); ov.Waiting != 2 {
 		t.Fatalf("overview %+v", ov)
 	}
-	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "odd", Tags: []string{contactTag}})
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "odd", Tags: []string{devicelayer.TagContact}})
 	_, err = x.b.SyncNow()
 	must(t, err)
 	if got := waitingOf(t, x, f.vault); got.OwnerName != "" { // a contact record without an account names nobody
@@ -325,7 +325,7 @@ func useWithoutAsking(t *testing.T, x *desk, v logs.ID) {
 	must(t, err)
 	sk, st, err := x.app.state(k, rec)
 	must(t, err)
-	saved, err := openSaved(k, rec.Authority, rec.Saved)
+	saved, err := devicelayer.OpenSaved(k, rec.Authority, rec.Saved)
 	must(t, err)
 	conn, err := x.w.net.SignIn(x.w.ctx, rec.Server, rec.Account, rec.Authority, nil)
 	must(t, err)

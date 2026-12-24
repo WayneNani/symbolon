@@ -10,8 +10,8 @@ import (
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Sign-in with a security key on a new device (05 §2.1 SK-7, OI-282), the desktop app's counterpart of `symbolon
@@ -204,7 +204,7 @@ func (a *App) signInWithKey(ctx context.Context, wc webauthnConnector, server st
 	if err != nil {
 		return in, err
 	}
-	served, err := decodeEntries(raw)
+	served, err := logs.DecodeEntries(raw)
 	if err != nil {
 		return in, err
 	}
@@ -221,7 +221,7 @@ func (a *App) signInWithKey(ctx context.Context, wc webauthnConnector, server st
 	if err != nil {
 		return in, err
 	}
-	in.conn, in.served, in.envs = conn, served, recoveryEnvelopes(l, sync.RecoveryMaterial{Envelopes: envs})
+	in.conn, in.served, in.envs = conn, served, devicelayer.RecoveryEnvelopes(l, envs)
 	return in, nil
 }
 

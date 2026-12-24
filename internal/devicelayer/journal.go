@@ -101,26 +101,13 @@ func LoadJournal(files sync.Store) (*Journal, error) {
 	return &j, nil
 }
 
-// DecodeEntries decodes log entries.
-func DecodeEntries(raw [][]byte) ([]*logs.Entry, error) {
-	out := make([]*logs.Entry, 0, len(raw))
-	for _, b := range raw {
-		en, err := logs.Decode(b)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, en)
-	}
-	return out, nil
-}
-
 // Output rebuilds the operation's output from the journal.
 func (j *Journal) Output() (*account.Output, error) {
-	acct, err := DecodeEntries(j.Account)
+	acct, err := logs.DecodeEntries(j.Account)
 	if err != nil {
 		return nil, err
 	}
-	vault, err := DecodeEntries(j.Vault)
+	vault, err := logs.DecodeEntries(j.Vault)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +200,7 @@ func (s *Session) SettleJournal(ctx context.Context, j *Journal, applied bool) e
 	if j == nil {
 		return nil
 	}
-	entries, err := DecodeEntries(j.Account)
+	entries, err := logs.DecodeEntries(j.Account)
 	if err != nil {
 		return err
 	}
@@ -228,7 +215,7 @@ func (s *Session) SettleJournal(ctx context.Context, j *Journal, applied bool) e
 // was restored from the journal's state against the served log (ResolutionLog), but the process stopped before the
 // state write that records the switch. A journal without a resolve-fork needs nothing.
 func (s *Session) recoverResolution(ctx context.Context, j *Journal) error {
-	entries, err := DecodeEntries(j.Account)
+	entries, err := logs.DecodeEntries(j.Account)
 	if err != nil {
 		return err
 	}
@@ -259,7 +246,7 @@ func ResolutionLog(ctx context.Context, t sync.Transport, acct logs.ID, st *sync
 	if j == nil {
 		return nil, false, nil
 	}
-	entries, err := DecodeEntries(j.Account)
+	entries, err := logs.DecodeEntries(j.Account)
 	if err != nil {
 		return nil, false, err
 	}

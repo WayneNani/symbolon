@@ -34,6 +34,8 @@ const (
 	// ErrShared: the vault is not owned by one account alone (another account is or was a principal, or an org owns
 	// it); a machine reads only its owner's account log and could not validate it (05 MA-6).
 	ErrShared Error = "machine: a machine reads only vaults of its owner account alone (MA-6)"
+	// ErrRef: a reference outside the grammar of 21 KE-7.
+	ErrRef Error = "machine: invalid reference"
 	// ErrInvalid: invalid input from the caller.
 	ErrInvalid Error = "machine: invalid input"
 )

@@ -1,29 +1,33 @@
 package space.symbolon.android.core
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
+/** The values of [list] in the Go core (internal/vaultapp TestValuesFile); the tests run in the module's directory. */
+internal fun goValues(list: String): Set<String> {
+    val text = File("../../ui/src/backend/values.json").readText()
+    val body = Regex("\"$list\": \\[(.*?)]", RegexOption.DOT_MATCHES_ALL).find(text)!!.groupValues[1]
+    return Regex("\"(.*?)\"").findAll(body).map { it.groupValues[1] }.toSet()
+}
+
 class ErrorCodeTest {
+    /** The codes of what only the desktop app does: security keys, an account set up with keys or with another RP ID. */
+    private fun desktopOnly(code: String) =
+        code.startsWith("security-key") || code.startsWith("pin-") || code == "setup-refused" || code == "rp-mismatch"
+
+    @Test
+    fun knowsTheCodesOfTheCore() {
+        assertEquals(goValues("errorCodes").filterNot(::desktopOnly).toSet(), ErrorCode.entries.map { it.code }.toSet())
+    }
+
     @Test
     fun mapsTheMessagesOfTheBindings() {
-        assertEquals(ErrorCode.LOCKED, ErrorCode.of("locked"))
-        assertEquals(ErrorCode.UNLOCK_FAILED, ErrorCode.of("java.lang.Exception: unlock-failed"))
-        assertEquals(ErrorCode.NOT_FOUND, ErrorCode.of("not-found"))
-        assertEquals(ErrorCode.CHANGED, ErrorCode.of("java.lang.Exception: changed"))
-        assertEquals(ErrorCode.STATE_MISSING, ErrorCode.of("java.lang.Exception: state-missing"))
-        assertEquals(ErrorCode.STATE_CHANGED, ErrorCode.of("state-changed"))
-        assertEquals(ErrorCode.STORAGE_FULL, ErrorCode.of("storage-full"))
-        assertEquals(ErrorCode.NOT_STORED, ErrorCode.of("not-stored"))
-        assertEquals(ErrorCode.SERVER_UPDATE, ErrorCode.of("java.lang.Exception: server-update"))
-        assertEquals(ErrorCode.CONTESTED, ErrorCode.of("contested"))
-        assertEquals(ErrorCode.BROKEN_HEADS, ErrorCode.of("broken-heads"))
-        assertEquals(ErrorCode.WRITE_LOST, ErrorCode.of("java.lang.Exception: write-lost"))
-        assertEquals(ErrorCode.KEY_PENDING, ErrorCode.of("key-pending"))
-        assertEquals(ErrorCode.VAULT_BUSY, ErrorCode.of("vault-busy"))
-        assertEquals(ErrorCode.NO_COPIES, ErrorCode.of("no-copies"))
-        assertEquals(ErrorCode.SAVED_UNREAD, ErrorCode.of("java.lang.Exception: saved-unread"))
-        assertEquals(ErrorCode.VAULT_STOPPED, ErrorCode.of("vault-stopped"))
+        for (c in ErrorCode.entries) {
+            assertEquals(c, ErrorCode.of(c.code))
+            assertEquals(c, ErrorCode.of("java.lang.Exception: ${c.code}"))
+        }
         assertEquals(ErrorCode.UNKNOWN, ErrorCode.of("lockedx"))
         assertEquals(ErrorCode.UNKNOWN, ErrorCode.of("the server said: something"))
         assertEquals(ErrorCode.UNKNOWN, ErrorCode.of(null))

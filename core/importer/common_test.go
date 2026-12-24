@@ -2,6 +2,7 @@ package importer
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,5 +253,30 @@ func TestStreamInvalidItems(t *testing.T) {
 	noErr(t, err)
 	if _, code := Validate(withRef, false, nil); code != SkipInvalid {
 		t.Fatal(code)
+	}
+}
+
+// TestWithoutDuplicates (IE-19): title, first username and first URL make a duplicate, of the vault or of the import.
+func TestWithoutDuplicates(t *testing.T) {
+	login := func(title, user, url string) *items.Plain {
+		return &items.Plain{Title: title, URLs: []string{url, "https://second.example"}, Fields: []items.Field{
+			{Kind: items.KindPassword, Value: "p"}, {Kind: items.KindUsername, Value: user},
+			{Kind: items.KindUsername, Value: "second"}}}
+	}
+	there := []*items.Plain{login("a", "u", "x")}
+	list := []Item{{Plain: login("a", "u", "x")}, {Plain: login("b", "u", "x")}, {Plain: login("a", "v", "x")},
+		{Plain: login("a", "u", "y")}, {Plain: &items.Plain{Title: "a"}}, {Plain: &items.Plain{Title: "a"}}}
+	write, dups := WithoutDuplicates(there, list, false)
+	if len(write) != 4 || write[0].Plain.Title != "b" || !slices.Equal(dups, []string{"a", "a"}) {
+		t.Errorf("%d items, duplicates %q", len(write), dups)
+	}
+	first := func(user string) Item {
+		return Item{Plain: &items.Plain{Title: "c", Fields: []items.Field{{Kind: items.KindUsername, Value: user}}}}
+	}
+	if write, _ := WithoutDuplicates(nil, []Item{first("u"), first("v")}, false); len(write) != 2 {
+		t.Errorf("%d items of two users", len(write))
+	}
+	if write, dups = WithoutDuplicates(there, list, true); len(write) != len(list) || dups == nil || len(dups) != 0 {
+		t.Errorf("allowed: %d items, duplicates %q", len(write), dups)
 	}
 }

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { Button } from './ui/button';
 import { Dialog, DialogClose, DialogContent } from './ui/dialog';
@@ -46,4 +46,22 @@ export function ConfirmDialog({ request, onCancel }: ConfirmDialogProps) {
       )}
     </Dialog>
   );
+}
+
+/** The question of a view: `ask` opens it, `dialog` belongs into the view. Either answer closes it first. */
+export function useConfirm(): { ask: (request: ConfirmRequest) => void; dialog: ReactNode } {
+  const [request, setRequest] = useState<ConfirmRequest | null>(null);
+  const close = () => {
+    setRequest(null);
+  };
+  const ask = (next: ConfirmRequest) => {
+    setRequest({
+      ...next,
+      onConfirm: () => {
+        close();
+        next.onConfirm();
+      },
+    });
+  };
+  return { ask, dialog: <ConfirmDialog request={request} onCancel={close} /> };
 }

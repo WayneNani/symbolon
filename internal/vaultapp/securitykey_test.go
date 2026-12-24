@@ -30,6 +30,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/ctap/ctaptest"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -521,8 +522,7 @@ func TestSecurityKeyRecord(t *testing.T) {
 	must(t, x.b.Unlock())
 	x.app.mu.Lock()
 	s := x.app.s
-	ct, err := crypto.CAEADSeal(s.sk, "client-state", s.keyChecksAD(), []byte{0xa0})
-	must(t, err)
+	ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileKeyChecks, 0, []byte{0xa0})
 	must(t, os.WriteFile(copyFile, ct, 0o600))
 	_, _, notList := s.loadKeyChecks()
 	many := map[logs.Hash]keyCheck{}

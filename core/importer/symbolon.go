@@ -34,9 +34,6 @@ const (
 	SkipReserved = "Symbolon client record (vault, org, group or contact; never imported)"
 )
 
-// reservedTagPrefix starts the tags of the CLI's own records (vaults, vault names, orgs, groups, contacts).
-const reservedTagPrefix = "symbolon:"
-
 // SymHeader is the start of the document. NewSymWriter sets Format and Version.
 type SymHeader struct {
 	Format  string     `json:"format"`
@@ -536,5 +533,5 @@ func (a *SymAttachment) content() ([]byte, bool) {
 
 // reserved reports whether a tag list carries a tag of the CLI's own records (IE-9).
 func reserved(tags []string) bool {
-	return slices.ContainsFunc(tags, func(t string) bool { return strings.HasPrefix(t, reservedTagPrefix) })
+	return slices.ContainsFunc(tags, func(t string) bool { return strings.HasPrefix(t, items.RecordTag) })
 }

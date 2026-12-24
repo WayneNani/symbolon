@@ -144,6 +144,7 @@ var codeMap = []struct {
 	{sync.ErrForbidden, CodeInvalid},
 	{sync.ErrMissing, CodeWithheld},
 	{sync.ErrNotFound, CodeNotFound},
+	{sync.ErrInvited, CodeWithheld}, // the notification area says more (alertOrgInvited)
 	{sync.ErrRollback, CodeIntegrity},
 	{sync.ErrFork, CodeIntegrity},
 	{crypto.ErrKeyChanged, CodeIntegrity},

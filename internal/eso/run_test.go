@@ -25,6 +25,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 // writeCert writes a self-signed certificate for 127.0.0.1 and its key and returns the certificate (PEM).
@@ -48,7 +49,7 @@ func writeCert(t *testing.T, certPath, keyPath string, serial int64) []byte {
 
 // setup is a complete service environment: a machine with one secret, its seed, a configuration and TLS files.
 type setup struct {
-	w      *world
+	w      *machineworld.World
 	dir    string // the machine directory the seed is taken from
 	vars   map[string]string
 	cert   []byte
@@ -58,14 +59,13 @@ type setup struct {
 
 func newSetup(t *testing.T) *setup {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "machine")
-	w := newWorld(t, dir)
-	w.write(logs.NewID(), apiKey("API", "live-value"))
+	w, dir := newWorld(t)
+	w.Put(machineworld.APIKey("API", "live-value"))
 	return setupFor(t, w, dir)
 }
 
 // setupFor builds fresh seed, configuration, TLS and state files for the machine of w in dir.
-func setupFor(t *testing.T, w *world, dir string) *setup {
+func setupFor(t *testing.T, w *machineworld.World, dir string) *setup {
 	t.Helper()
 	root := t.TempDir()
 	writeSeed(t, dir, filepath.Join(root, "seed"))
@@ -82,9 +82,9 @@ func setupFor(t *testing.T, w *world, dir string) *setup {
 
 func (s *setup) env() Env {
 	return Env{Getenv: func(k string) string { return s.vars[k] }, Stdin: strings.NewReader(""), Stdout: s.stdout,
-		Stderr: s.logs, Now: s.w.time,
+		Stderr: s.logs, Now: s.w.Now,
 		Dial: func(context.Context, string, *x509.CertPool, logs.ID, *machine.Identity) (sync.Transport, error) {
-			return s.w.session(), nil
+			return s.w.Session(), nil
 		}}
 }
 
@@ -225,11 +225,11 @@ func TestServePlaintext(t *testing.T) {
 	env := s.env()
 	var roots *x509.CertPool
 	env.Dial = func(_ context.Context, server string, r *x509.CertPool, _ logs.ID, _ *machine.Identity) (sync.Transport, error) {
-		if server != origin {
+		if server != machineworld.Origin {
 			return nil, errors.New("wrong server")
 		}
 		roots = r
-		return s.w.session(), nil
+		return s.w.Session(), nil
 	}
 	api, _, stop := s.start(t, env)
 	status, _ := fetch(t, http.DefaultClient, "http://"+api+get("symbolon://prod/API"), tokenA)
@@ -327,38 +327,6 @@ type closeCheck struct {
 func (c *closeCheck) Close() error {
 	c.closed = true
 	return c.Listener.Close()
-}
-
-// TestCertReload: the certificate files are loaded again only when their size or modification time changed, and a
-// broken renewal fails the handshake instead of serving an old or no certificate silently.
-func TestCertReload(t *testing.T) {
-	dir := t.TempDir()
-	cf := &certFiles{cert: filepath.Join(dir, "tls.crt"), key: filepath.Join(dir, "tls.key")}
-	writeCert(t, cf.cert, cf.key, 1)
-	c1, err := cf.get(nil)
-	ok(t, err)
-	c2, err := cf.get(nil)
-	ok(t, err)
-	if c1 != c2 {
-		t.Fatal("unchanged files loaded again")
-	}
-	fi, err := os.Stat(cf.cert)
-	ok(t, err)
-	ok(t, os.WriteFile(cf.cert, bytes.Repeat([]byte("x"), int(fi.Size())), 0o600))
-	ok(t, os.Chtimes(cf.cert, fi.ModTime(), fi.ModTime()))
-	if c3, err := cf.get(nil); err != nil || c3 != c1 {
-		t.Fatal("same stamp not served from memory")
-	}
-	later := fi.ModTime().Add(time.Minute)
-	ok(t, os.Chtimes(cf.cert, later, later))
-	if _, err := cf.get(nil); !errors.Is(err, ErrSetup) {
-		t.Fatalf("broken renewal: %v", err)
-	}
-	writeCert(t, cf.cert, cf.key, 2)
-	ok(t, os.Chtimes(cf.cert, later.Add(time.Minute), later.Add(time.Minute)))
-	if c4, err := cf.get(nil); err != nil || c4 == c1 {
-		t.Fatal("renewal not loaded")
-	}
 }
 
 // TestMainCommands: usage, hash-token and the healthcheck's argument and status handling.

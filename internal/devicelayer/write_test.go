@@ -4,32 +4,28 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// tryPut is one attempt of a write into v, as the CLI and the apps make it.
+// note builds a note.
+func note(title string) Build {
+	return func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+		return &items.Plain{Type: items.TypeNote, Title: title}, nil
+	}
+}
+
+// tryPut is one attempt of a write into v.
 func (w *world) tryPut(v logs.ID) error {
-	k := w.eng.VaultState(v).NextRevisionKey(items.ID(logs.NewID()))
-	pos, epoch := w.eng.Position(v)
-	tk, err := w.eng.Keys().TK(items.ID(v), epoch)
-	if err != nil {
-		return err
-	}
-	s, err := items.Seal(k, tk, w.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: w.eng.Author()},
-		&items.Plain{Type: items.TypeNote, Title: "written"})
-	must(w.t, err)
-	step, err := w.eng.NextHead(v, w.d.Identity(), []*items.Sealed{s})
-	if err != nil {
-		return err
-	}
-	_, err = w.eng.WriteHead(w.ctx, v, step, []*items.Sealed{s})
-	return err
+	return w.session().put(w.ctx, v, []change{{logs.NewID(), note("written")}})
 }
 
 // sleeper records the waits of a session and runs a step in each.
@@ -67,7 +63,7 @@ func TestWriteRaces(t *testing.T) {
 	w := newWorld(t)
 	s, p := w.sleepy()
 	races := 3
-	err := s.Write(w.ctx, w.shared, false, func() error {
+	err := s.write(w.ctx, w.shared, false, func() error {
 		if races > 0 {
 			races--
 			w.bobWrites()
@@ -88,7 +84,7 @@ func TestWriteGivesUp(t *testing.T) {
 	w := newWorld(t)
 	s, p := w.sleepy()
 	n := 0
-	err := s.Write(w.ctx, w.shared, false, func() error { n++; w.bobWrites(); return w.tryPut(w.shared) })
+	err := s.write(w.ctx, w.shared, false, func() error { n++; w.bobWrites(); return w.tryPut(w.shared) })
 	if !errors.Is(err, ErrNotSaved) || !errors.Is(err, sync.ErrConflict) {
 		t.Fatalf("got %v", err)
 	}
@@ -106,7 +102,7 @@ func TestWriteLoweredAtServer(t *testing.T) {
 		s, p := w.sleepy()
 		p.steps = []func() error{func() error { return nil }, func() error { lower(w, "write"); return nil }}
 		lower(w, "read")
-		must(t, s.Write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) }))
+		must(t, s.write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) }))
 		if len(p.waits) != 2 || w.titles(w.shared) != 2 {
 			t.Fatalf("waits %v, %d items", p.waits, w.titles(w.shared))
 		}
@@ -118,12 +114,12 @@ func TestWriteLoweredAtServer(t *testing.T) {
 		s, p := w.sleepy(demote)
 		w.srv.SetRole(v, w.d.Log().Account(), "read")
 		n := 0
-		err := s.Write(w.ctx, v, false, func() error { n++; return w.tryPut(v) })
+		err := s.write(w.ctx, v, false, func() error { n++; return w.tryPut(v) })
 		if !errors.Is(err, ErrWriteLost) || n != 1 || len(p.waits) != 1 {
 			t.Fatalf("got %v after %d attempts, waits %v", err, n, p.waits)
 		}
 		// Known from the start: nothing is tried.
-		if err := s.Write(w.ctx, v, false, func() error { n++; return nil }); !errors.Is(err, ErrWriteLost) || n != 1 {
+		if err := s.write(w.ctx, v, false, func() error { n++; return nil }); !errors.Is(err, ErrWriteLost) || n != 1 {
 			t.Fatalf("got %v after %d attempts", err, n)
 		}
 	})
@@ -133,7 +129,7 @@ func TestWriteLoweredAtServer(t *testing.T) {
 			s, p := w.sleepy()
 			w.tr.fail["GetLog:vault"] = refusal
 			n := 0
-			err := s.Write(w.ctx, w.shared, true, func() error { n++; return nil })
+			err := s.write(w.ctx, w.shared, true, func() error { n++; return nil })
 			if !errors.Is(err, ErrWriteLost) || !errors.Is(err, refusal) || n != 0 || len(p.waits) != len(writePauses) {
 				t.Fatalf("got %v after %d attempts, waits %v", err, n, p.waits)
 			}
@@ -154,12 +150,12 @@ func TestWriteKeyPending(t *testing.T) {
 	must(t, w.bobEng.RotateVault(w.ctx, w.bobD, w.shared))
 	hold = true
 	s, p := w.sleepy()
-	err := s.Write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) })
+	err := s.write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) })
 	if !errors.Is(err, ErrKeyPending) || !errors.Is(err, sync.ErrNoKey) || len(p.waits) != len(writePauses) {
 		t.Fatalf("got %v, waits %v", err, p.waits)
 	}
 	s, _ = w.sleepy(func() error { hold = false; return nil })
-	must(t, s.Write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) }))
+	must(t, s.write(w.ctx, w.shared, true, func() error { return w.tryPut(w.shared) }))
 }
 
 // TestWriteCancelled: the wait ends with ctx, and nothing is tried after it.
@@ -167,7 +163,7 @@ func TestWriteCancelled(t *testing.T) {
 	w := newWorld(t)
 	s, _ := w.sleepy(func() error { return context.Canceled })
 	n := 0
-	err := s.Write(w.ctx, w.shared, false, func() error { n++; return sync.ErrConflict })
+	err := s.write(w.ctx, w.shared, false, func() error { n++; return sync.ErrConflict })
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotSaved) || n != 1 {
 		t.Fatalf("got %v after %d attempts", err, n)
 	}
@@ -180,7 +176,7 @@ func TestWriteSavedUnread(t *testing.T) {
 	for _, cause := range []error{sync.ErrForbidden, sync.ErrConflict, errInjected} {
 		s, p := w.sleepy()
 		n := 0
-		err := s.Write(w.ctx, w.shared, false, func() error { n++; return &sync.SentError{Err: cause} })
+		err := s.write(w.ctx, w.shared, false, func() error { n++; return &sync.SentError{Err: cause} })
 		if !errors.Is(err, ErrSavedUnread) || !errors.Is(err, cause) || n != 1 || p.waits != nil {
 			t.Fatalf("got %v after %d attempts, waits %v", err, n, p.waits)
 		}
@@ -188,7 +184,7 @@ func TestWriteSavedUnread(t *testing.T) {
 	// A repetition that is saved after a lost race says so as well.
 	s, _ := w.sleepy()
 	n := 0
-	err := s.Write(w.ctx, w.shared, false, func() error {
+	err := s.write(w.ctx, w.shared, false, func() error {
 		if n++; n == 1 {
 			return sync.ErrConflict
 		}
@@ -224,14 +220,14 @@ func TestWriteNotRepeated(t *testing.T) {
 	} {
 		s, p := w.sleepy()
 		n := 0
-		err := s.Write(w.ctx, w.shared, false, func() error { n++; return want })
+		err := s.write(w.ctx, w.shared, false, func() error { n++; return want })
 		if err != want || n != 1 || p.waits != nil {
 			t.Fatalf("got %v after %d attempts, waits %v", err, n, p.waits)
 		}
 	}
 	// The same from a sync between the attempts.
 	s, _ := w.sleepy(func() error { w.tr.fail["GetLog:vault"] = errInjected; return nil })
-	if err := s.Write(w.ctx, w.shared, false, func() error { return sync.ErrConflict }); !errors.Is(err, errInjected) ||
+	if err := s.write(w.ctx, w.shared, false, func() error { return sync.ErrConflict }); !errors.Is(err, errInjected) ||
 		errors.Is(err, ErrNotSaved) {
 		t.Fatalf("got %v", err)
 	}
@@ -241,8 +237,137 @@ func TestWriteNotRepeated(t *testing.T) {
 func TestWritePersonal(t *testing.T) {
 	w := newWorld(t)
 	s, p := w.sleepy()
-	must(t, s.Write(w.ctx, w.personal(), true, func() error { return w.tryPut(w.personal()) }))
+	must(t, s.write(w.ctx, w.personal(), true, func() error { return w.tryPut(w.personal()) }))
 	if p.waits != nil {
 		t.Fatalf("waits %v", p.waits)
+	}
+}
+
+// TestWriteItem (04 SY-3): the next revision builds on the accepted one, and what fails before the head writes nothing.
+func TestWriteItem(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	pv, item := w.personal(), logs.NewID()
+	must(t, s.WriteItem(w.ctx, pv, item, true, note("one")))
+	must(t, s.WriteItem(w.ctx, pv, item, false, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+		p, err := cur.Plain()
+		if err != nil || p.Title != "one" || k.Rev() != 1 {
+			t.Errorf("revision %d on %+v, %v", k.Rev(), p, err)
+		}
+		return &items.Plain{Type: items.TypeNote, Title: "two"}, nil
+	}))
+	n := w.titles(pv)
+	failing := func(*items.RevisionKey, *items.Revision) (*items.Plain, error) { return nil, errInjected }
+	if err := s.WriteItem(w.ctx, pv, item, false, failing); err != errInjected {
+		t.Errorf("build: %v", err)
+	}
+	invalid := func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+		return &items.Plain{Type: items.TypeNote, PwChanged: 1}, nil
+	}
+	if err := s.WriteItem(w.ctx, pv, logs.NewID(), false, invalid); !errors.Is(err, items.ErrInvalid) {
+		t.Errorf("seal: %v", err)
+	}
+	if err := s.put(w.ctx, pv, []change{{item, note("a")}, {item, note("b")}}); !errors.Is(err, items.ErrInvalid) {
+		t.Errorf("one item twice in a head: %v", err)
+	}
+	if got := w.titles(pv); got != n {
+		t.Errorf("%d items, want %d", got, n)
+	}
+	// An accepted revision whose blob this device does not hold (restored from the state, not synced in this run).
+	w.reopen()
+	if err := w.session().put(w.ctx, pv, []change{{logs.NewID(), note("no key")}}); !errors.Is(err, sync.ErrNoKey) {
+		t.Errorf("written without the vault key: %v", err)
+	}
+	_, err := w.eng.LoadKeyring(w.ctx, w.d)
+	must(t, err)
+	if err := w.session().put(w.ctx, pv, []change{{item, note("three")}}); err == nil {
+		t.Error("written on a revision that does not open")
+	}
+}
+
+// TestWriteImport (11 IE-19): the items are written in heads of importBatch, those with attachments before them. A head
+// that was only not read back does not end the import: a later one settles it, else the error says that it is saved.
+func TestWriteImport(t *testing.T) {
+	list := func(n int, atts ...importer.Attachment) []importer.Item {
+		out := []importer.Item{{Plain: &items.Plain{Type: items.TypeLogin, Title: "first",
+			Attachments: []items.AttachmentRef{{Name: "not uploaded"}},
+			Fields:      []items.Field{{Kind: items.KindPassword, Value: "p"}}}, Attachments: atts}}
+		for range n - 1 {
+			out = append(out, importer.Item{Plain: &items.Plain{Type: items.TypeNote, Title: "imported"}})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name   string
+		list   []importer.Item
+		heads  uint64
+		unread bool // the first head is not read back
+		want   error
+	}{
+		{"none", nil, 0, false, nil},
+		{"one head", list(importBatch), 1, false, nil},
+		{"two heads", list(importBatch + 1), 2, false, nil},
+		{"an attachment", list(2, importer.Attachment{Name: "a.txt", MediaType: "text/plain", Data: []byte("abc")}), 2, false, nil},
+		{"settled", list(importBatch + 1), 2, true, nil},
+		{"unread", list(1), 1, true, ErrSavedUnread},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			s, _ := w.sleepy()
+			pv := w.personal()
+			before, n := headSeq(w, pv), w.titles(pv)
+			sent := false
+			w.tr.hook = func(m string) error {
+				sent = sent || m == "PutHead"
+				if c.unread && sent && m == "GetHeads" {
+					c.unread = false
+					return errInjected
+				}
+				return nil
+			}
+			conn := w.srv.Session(w.d.Log().Account())
+			if err := s.WriteImport(w.ctx, conn, pv, c.list, 77); !errors.Is(err, c.want) {
+				t.Fatalf("got %v", err)
+			}
+			_, err := w.eng.SyncVault(w.ctx, pv)
+			must(t, err)
+			if h, got := headSeq(w, pv)-before, w.titles(pv)-n; h != c.heads || got != len(c.list) {
+				t.Fatalf("%d heads, %d items", h, got)
+			}
+			for _, tr := range w.eng.VaultState(pv).Triples() {
+				r, err := w.eng.Open(pv, logs.ID(tr.Item))
+				must(t, err)
+				p, err := r.Plain()
+				must(t, err)
+				if p.Title == "first" && (p.PwChanged != 77 || len(p.Attachments) != len(c.list[0].Attachments)) {
+					t.Fatalf("item %+v", p)
+				}
+			}
+		})
+	}
+	w := newWorld(t)
+	bad := list(1, importer.Attachment{MediaType: "text/plain", Data: []byte("abc")}) // no name
+	if err := w.session().WriteImport(w.ctx, w.srv.Session(w.d.Log().Account()), w.personal(), bad, 1); err == nil {
+		t.Fatal("an attachment without a name was written")
+	}
+}
+
+func headSeq(w *world, v logs.ID) uint64 { h, _ := w.eng.VaultState(v).Head(); return h.Seq }
+
+// TestSubmissionItem (18 §5): the item of a submission; empty values give no field.
+func TestSubmissionItem(t *testing.T) {
+	form := requestlink.Form{Purpose: "WLAN", Fields: []requestlink.Field{{Name: "ssid"}, {Name: "none"},
+		{Name: "key", Concealed: true}}}
+	id, at := logs.ID{0xab}, time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("", 3600))
+	want := &items.Plain{Type: items.TypeLogin, Title: "WLAN",
+		Notes: "Received through request link ab000000 on 2026-01-02T02:04:05Z. The sender is not confirmed.",
+		Fields: []items.Field{{Kind: items.KindText, Label: "ssid", Value: "x"},
+			{Kind: items.KindHidden, Label: "key", Value: "y"}}}
+	if got := SubmissionItem(id, form, at, []string{"x", "", "y"}, ""); !reflect.DeepEqual(got, want) {
+		t.Errorf("item %+v", got)
+	}
+	want.Title = "\u00fc"
+	if got := SubmissionItem(id, form, at, []string{"x", "", "y"}, "u\u0308"); !reflect.DeepEqual(got, want) {
+		t.Errorf("titled item %+v", got)
 	}
 }

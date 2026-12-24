@@ -89,7 +89,7 @@ func TestImportBatches(t *testing.T) {
 	base := newWorld(t)
 	a := base.cli()
 	a.initAccount("alice")
-	n := importBatch + 1
+	const n = 101 // devicelayer writes 100 per head
 	path := tempFile(t, "many.csv", manyCSV(n))
 	ref := base.fork(t)
 	hasAll(t, "import", ref.of(a).must("", "import", path), fmt.Sprintf("Imported %d items", n))

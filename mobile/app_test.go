@@ -12,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/internal/keystore"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
 func TestOpen(t *testing.T) {
@@ -32,7 +33,7 @@ func TestOpen(t *testing.T) {
 	for _, c := range cases {
 		app, err := open(c.dir, c.keys, c.clip, nil, nil, &memNet{w: w}, w.clock)
 		if !c.ok {
-			wantCode(t, err, CodeInvalid)
+			wantCode(t, err, vaultapp.CodeInvalid)
 			continue
 		}
 		must(t, err)
@@ -217,7 +218,7 @@ func TestLocked(t *testing.T) {
 		"Login":        func() error { _, err := p.app.AutofillLogin(id, "https://mail.example.org", ""); return err },
 	}
 	for name, call := range calls {
-		if err := call(); err == nil || err.Error() != CodeLocked {
+		if err := call(); err == nil || err.Error() != string(vaultapp.CodeLocked) {
 			t.Fatalf("%s while locked: %v", name, err)
 		}
 	}
@@ -243,24 +244,22 @@ func TestUnlockErrors(t *testing.T) {
 		err   error
 		short bool
 		down  bool
-		code  string
+		code  vaultapp.Code
 	}{
-		{"cancelled", errors.New(KeyStoreCancelled), false, false, CodeCancelled},
-		{"cancelled from Java", errors.New("java.lang.Exception: " + KeyStoreCancelled), false, false, CodeCancelled},
+		{"cancelled", errors.New(KeyStoreCancelled), false, false, vaultapp.CodeCancelled},
+		{"cancelled from Java", errors.New("java.lang.Exception: " + KeyStoreCancelled), false, false, vaultapp.CodeCancelled},
 		{"key gone", errors.New("android.security.KeyStoreException: " + KeyStoreNotFound), false, false,
-			CodeUnlockFailed},
-		{"no key store", errors.New(KeyStoreUnavailable), false, false, CodeUnavailable},
-		{"other", errors.New("javax.crypto.AEADBadTagException"), false, false, CodeUnlockFailed},
-		{"code inside the message", errors.New(KeyStoreCancelled + " later"), false, false, CodeUnlockFailed},
-		{"short secret", nil, true, false, CodeUnlockFailed},
-		{"server down", nil, false, true, CodeUnknown},
+			vaultapp.CodeUnlockFailed},
+		{"no key store", errors.New(KeyStoreUnavailable), false, false, vaultapp.CodeUnavailable},
+		{"other", errors.New("javax.crypto.AEADBadTagException"), false, false, vaultapp.CodeUnlockFailed},
+		{"code inside the message", errors.New(KeyStoreCancelled + " later"), false, false, vaultapp.CodeUnlockFailed},
+		{"short secret", nil, true, false, vaultapp.CodeUnlockFailed},
+		{"server down", nil, false, true, vaultapp.CodeUnknown},
 	}
 	for _, c := range cases {
 		p.keys.loadErr, p.keys.short, p.net.down = c.err, c.short, c.down
 		err := p.app.Unlock()
-		if err == nil || err.Error() != c.code {
-			t.Fatalf("%s: %v, want %s", c.name, err, c.code)
-		}
+		wantCode(t, err, c.code)
 		if p.app.LockState() != StateLocked {
 			t.Fatalf("%s: unlocked", c.name)
 		}
@@ -274,16 +273,16 @@ func TestPairingErrors(t *testing.T) {
 	p := w.phone()
 	p.keys.createErr = errors.New(KeyStoreCancelled)
 	_, err := p.app.StartPairing(origin, handle, "Pixel")
-	wantCode(t, err, CodeCancelled)
+	wantCode(t, err, vaultapp.CodeCancelled)
 	p.keys.createErr = nil
 	_, err = p.app.StartPairing("http://vault.example.org", handle, "Pixel")
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 	// A key store that returns a short secret never reaches core/account.
 	short := &shortCreate{fakeKeys: newKeys()}
 	app, err := open(t.TempDir(), short, &fakeClip{}, nil, nil, &memNet{w: w}, w.clock)
 	must(t, err)
 	_, err = app.StartPairing(origin, handle, "Pixel")
-	wantCode(t, err, CodeUnlockFailed)
+	wantCode(t, err, vaultapp.CodeUnlockFailed)
 	// Started, then cancelled before anybody waits: the pairing and its key are dropped.
 	code, err := p.app.StartPairing(origin, handle, "Pixel")
 	must(t, err)
@@ -297,12 +296,12 @@ func TestPairingErrors(t *testing.T) {
 	if len(p.keys.secrets) != 0 {
 		t.Fatal("the platform secret of a cancelled pairing was kept")
 	}
-	wantCode(t, p.app.AwaitPairing(), CodeInvalid)
+	wantCode(t, p.app.AwaitPairing(), vaultapp.CodeInvalid)
 	// An unreadable device record: Setup reports it.
 	must(t, os.MkdirAll(p.dir, 0o700))
 	must(t, os.WriteFile(filepath.Join(p.dir, "device"), []byte("garbage"), 0o600))
 	_, err = p.app.Setup()
-	wantCode(t, err, CodeUnlockFailed)
+	wantCode(t, err, vaultapp.CodeUnlockFailed)
 }
 
 type shortCreate struct{ *fakeKeys }
@@ -349,7 +348,7 @@ func TestOpenURLWithoutOpener(t *testing.T) {
 	p.pair()
 	list, err := app.ListItems("all", "", "", "")
 	must(t, err)
-	wantCode(t, app.OpenURL(list.Get(0).ID, 0), CodeUnavailable)
+	wantCode(t, app.OpenURL(list.Get(0).ID, 0), vaultapp.CodeUnavailable)
 }
 
 func TestListsOutOfRange(t *testing.T) {

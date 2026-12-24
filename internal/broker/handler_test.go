@@ -2,7 +2,6 @@ package broker
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -11,18 +10,15 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/WayneNani/symbolon/core/machine"
-	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // server returns a handler of the world's broker and the buffer of its audit log.
 func server(t *testing.T) (*Handler, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
 	w, b, _ := setup(t)
-	w.clock.Store(t0 + 10)
+	w.Clock.Store(t0 + 10)
 	var audit, logs bytes.Buffer
-	h := NewHandler(b, NewAudit(w.now, nil, &audit), slog.New(slog.NewJSONHandler(&logs, nil)), w.now)
+	h := NewHandler(b, NewAudit(w.Now, nil, &audit), slog.New(slog.NewJSONHandler(&logs, nil)), w.Now)
 	return h, &audit, &logs
 }
 
@@ -239,81 +235,4 @@ func TestHandlerAuditFailure(t *testing.T) {
 	if !strings.Contains(logs.String(), "disk full") {
 		t.Fatal(logs.String())
 	}
-}
-
-// TestRotatedVault (spec/07 MS-7): the broker reads on after its vault got a new key.
-func TestRotatedVault(t *testing.T) {
-	w := newWorld(t)
-	w.put(apiKey("API_KEY", "k-1"))
-	s := NewMachineSource(w.m, w.dial, 0, w.now)
-	ctx := context.Background()
-	_, err := s.Vault(ctx, "broker")
-	ok(t, err)
-	ok(t, w.e.RotateVault(ctx, w.admin, w.vault))
-	w.put(apiKey("SECOND", "k-2"))
-	v, err := s.Vault(ctx, "broker")
-	ok(t, err)
-	if len(v.Secrets) != 2 || v.Offline {
-		t.Fatalf("%d secrets, offline %v", len(v.Secrets), v.Offline)
-	}
-}
-
-// TestMachineSource: live fetches are reused within the window, cache hits are not, waiting callers give up with
-// their context.
-func TestMachineSource(t *testing.T) {
-	w := newWorld(t)
-	w.put(apiKey("API_KEY", "k-1"))
-	calls := 0
-	dial := func(ctx context.Context) (sync.Transport, error) {
-		calls++
-		return w.dial(ctx)
-	}
-	s := NewMachineSource(w.m, Dialer(dial), 15*time.Second, w.now)
-	ctx := context.Background()
-	v, err := s.Vault(ctx, "broker")
-	ok(t, err)
-	if v.Offline || len(v.Secrets) != 1 {
-		t.Fatalf("%+v", v)
-	}
-	w.put(apiKey("API_KEY", "k-2"))
-	v, _ = s.Vault(ctx, "broker")
-	if calls != 1 || v.Secrets[0].Fields[0].Value != "k-1" {
-		t.Fatal("reuse")
-	}
-	w.clock.Add(15)
-	v, _ = s.Vault(ctx, "broker")
-	if calls != 2 || v.Secrets[0].Fields[0].Value != "k-2" {
-		t.Fatal("window over")
-	}
-	// Offline: the cache serves, and it is not reused.
-	w.clock.Add(15)
-	w.tr = func() (sync.Transport, error) { return nil, machine.ErrUnreachable }
-	v, err = s.Vault(ctx, "broker")
-	ok(t, err)
-	if !v.Offline {
-		t.Fatal("offline")
-	}
-	w.tr = nil
-	v, _ = s.Vault(ctx, "broker")
-	if v.Offline {
-		t.Fatal("cache hit reused")
-	}
-	// A dial error other than unreachable, a vault without grant.
-	w.clock.Add(15)
-	w.tr = func() (sync.Transport, error) { return nil, errors.New("refused") }
-	if _, err := s.Vault(ctx, "broker"); err == nil {
-		t.Fatal("dial error")
-	}
-	w.tr = nil
-	if _, err := s.Vault(ctx, "nope"); err == nil {
-		t.Fatal("no grant")
-	}
-	// A caller waiting for the lock gives up with its context.
-	s.lock <- struct{}{}
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, err := s.Vault(cctx, "broker"); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-	<-s.lock
 }

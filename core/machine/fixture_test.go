@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -181,12 +182,11 @@ func want(t testing.TB, err, target error) {
 	}
 }
 
-// down is a transport whose every call fails as unreachable.
-type down struct{ sync.Transport }
-
-func (down) GetLog(context.Context, logs.LogID, uint64) ([][]byte, error) {
-	return nil, machine.ErrUnreachable
-}
+// errDial is the error of a dial that did not reach the server; down is the transport after it.
+var (
+	errDial = fmt.Errorf("%w: connection refused", machine.ErrUnreachable)
+	down, _ = machine.Dialed(nil, errDial)
+)
 
 // hook is a transport that overrides single calls of an inner transport.
 type hook struct {

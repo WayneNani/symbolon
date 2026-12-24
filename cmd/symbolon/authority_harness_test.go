@@ -20,7 +20,7 @@ func (c memConn) ListAuthorities(ctx context.Context) (sync.Registrations, error
 	if err != nil {
 		return sync.Registrations{}, err
 	}
-	entries, err := decodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	if err != nil {
 		return sync.Registrations{}, client.ErrUnimplemented
 	}

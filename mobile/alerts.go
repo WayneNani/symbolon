@@ -20,7 +20,8 @@ type Alert struct {
 	// ("registration-recent", "-unknown", "-removed", "-changed", "-truncated", "-check-failed") or an emergency request
 	// ("emergency-request", "-used", "-trustee", "-more", "-unverified", "-truncated-own", "-truncated",
 	// "-check-failed"). "contested" means that the devices of the accounts in Name kept changing the vault, so that a step
-	// of this device did not finish (05 RV-9). "vault-contradiction" means that the vault's changes contradict its log (04
+	// of this device did not finish (05 RV-9). "org-invited" means that the account waits for its admission to the org Name
+	// again (05 SH-3). "vault-contradiction" means that the vault's changes contradict its log (04
 	// HD-11): it is read-only here; Name is who signed the log entry. "broken-chain" means that the vault's changes do not
 	// validate (04 HD-12): this device does not use it.
 	Kind string

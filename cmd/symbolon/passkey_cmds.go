@@ -19,6 +19,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Security keys over CTAP2 (spec/05 §2.1, AP 2.3): 'passkey add' registers a PRF passkey authority on a FIDO2
@@ -356,7 +357,7 @@ func cmdUnlock(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	envs := recoveryEnvelopes(l, sync.RecoveryMaterial{Envelopes: raw})
+	envs := devicelayer.RecoveryEnvelopes(l, raw)
 	fmt.Fprintf(e.stdout, "Account fingerprint: %s\n", crypto.Fingerprint(l.GenesisKid()))
 	t := joinTarget{server: *server, handle: *handle, name: *name, account: acct, rpid: rp.ID(), store: *store}
 	return joinWithKey(ctx, e, h, t, conn, func(o account.Options) (*account.Device, *account.Output, error) {
@@ -393,7 +394,7 @@ func servedLog(ctx context.Context, t sync.Transport, acct logs.ID) ([]*logs.Ent
 	if err != nil {
 		return nil, nil, err
 	}
-	served, err := decodeEntries(raw)
+	served, err := logs.DecodeEntries(raw)
 	if err != nil {
 		return nil, nil, err
 	}

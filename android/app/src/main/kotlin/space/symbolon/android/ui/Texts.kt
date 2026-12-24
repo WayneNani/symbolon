@@ -136,6 +136,7 @@ object Texts {
         "rotation-pending" -> "Schlüssel von „${a.vault}“ noch nicht erneuert"
         "key-conflict" -> "Anderer Schlüssel für ${a.name}"
         "contested" -> "Vorgang in „${a.vault}“ nicht fertig geworden"
+        "org-invited" -> "Organisation „${a.name}“: wartet auf deine Aufnahme"
         "vault-contradiction" -> "Tresor „${a.vault}“ angehalten: Seine Änderungen widersprechen seinem Protokoll"
         "broken-chain" -> "Tresor „${a.vault}“ nicht benutzbar: Seine Änderungen sind beschädigt"
         "registration-recent" -> "Neue Anmeldung beim Server: ${signIn(a)}"
@@ -223,6 +224,11 @@ object Texts {
             "Diese Konten ändern den Tresor gerade ständig: ${a.name}. Deshalb wurde der Tresorschlüssel nicht erneuert " +
                 "oder ein Zugriff nicht beendet. Der nächste Abgleich versucht es erneut. Bleibt es dabei, sprich mit " +
                 "ihnen oder entziehe ihnen den Schreibzugriff.",
+        )
+        "org-invited" -> listOf(
+            "Der Server meldet, dass du nur eingeladen bist. Bis ein Admin dich aufnimmt, nutzt dieses Gerät die " +
+                "Organisation nicht und behält, was es von ihr kennt. Hat dich schon ein Admin aufgenommen und die " +
+                "Meldung bleibt, vertraue diesem Server nicht.",
         )
         "vault-contradiction" -> contradiction(a)
         "broken-chain" -> listOf(

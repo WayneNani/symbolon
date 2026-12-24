@@ -10,7 +10,7 @@ import type {
   VaultAccessView,
 } from '../backend/types';
 import { BackendError } from '../backend/types';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { ErrorState, LoadingState } from '../components/common';
 import { ChangeDetails, SettingRows } from '../components/orgchange';
 import { useFailure, useToast } from '../components/toast';
@@ -157,15 +157,14 @@ function Waiting({ admin, view, onChanged }: { admin: AdminBackend; view: OrgAdm
   const { t } = useI18n();
   const notify = useToast();
   const fail = useFailure();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   const names = [...new Set(view.waiting.map((w) => w.account))].join(', ');
   const release = () => {
-    setConfirm({
+    ask({
       title: t('admin.release.title', { names }),
       body: t('admin.release.body', { names }),
       confirm: t('admin.release'),
       onConfirm: () => {
-        setConfirm(null);
         admin.releaseOrg(view.org.id).then((r) => {
           notify(t(r.stillWaiting ? 'admin.release.pending' : 'admin.release.done', { names: r.released.join(', ') }));
           onChanged();
@@ -190,12 +189,7 @@ function Waiting({ admin, view, onChanged }: { admin: AdminBackend; view: OrgAdm
       <Button size="sm" onClick={release}>
         {t('admin.release')}
       </Button>
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </section>
   );
 }
@@ -263,18 +257,17 @@ function Proposals({
   const notify = useToast();
   const fail = useFailure();
   const text = useChangeText();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   if (proposals.length === 0) {
     return <p className="m-0 text-sm text-muted">{t('admin.proposals.empty')}</p>;
   }
   const approve = (p: ProposalView) => {
-    setConfirm({
+    ask({
       title: t('admin.approve.title'),
       body: t('admin.approve.body', { change: text(p.change) }),
       details: <ChangeDetails change={p.change} />,
       confirm: t('admin.approve'),
       onConfirm: () => {
-        setConfirm(null);
         admin.approveProposal(orgId, p.id).then((r) => {
           notify(r.appended ? t('admin.approve.appended') : t('admin.approve.done', { count: r.approvals, threshold: r.threshold }));
           onChanged();
@@ -284,12 +277,11 @@ function Proposals({
   };
   const withdraw = (p: ProposalView, cancel: boolean) => {
     const key = cancel ? 'cancel' : 'withdraw';
-    setConfirm({
+    ask({
       title: t(`admin.${key}.title`),
       body: t(`admin.${key}.body`),
       confirm: t(`admin.${key}`),
       onConfirm: () => {
-        setConfirm(null);
         admin.withdrawProposal(orgId, p.id, cancel).then(() => {
           notify(t(`admin.${key}.done`));
           onChanged();
@@ -348,12 +340,7 @@ function Proposals({
           </li>
         ))}
       </ul>
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </>
   );
 }

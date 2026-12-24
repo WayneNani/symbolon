@@ -55,3 +55,10 @@ regexTarget = "line"
 regexes = [
   '''KeyTypeHybrid\s+= "symbolon-hybrid-v1"''',
 ]
+
+[[allowlists]]
+description = "Local files of the app (spec/07 CS-2): a test vector sealed under a fixed key that the test names (no secret)"
+regexTarget = "line"
+regexes = [
+  '''"security-keys": "01ad021f29e14d00feeeb925''',
+]

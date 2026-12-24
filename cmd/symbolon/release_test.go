@@ -112,7 +112,8 @@ func selfDemoteVault(t *testing.T, c *cli, vault string) {
 
 // TestVaultRelease (OI-297, spec/03 AN-4, 04 HD-3, 05 RV-2b): bob, an admin of alice's shared vault, wrote an item,
 // set his own role to read and then rotated. His set-role waits for an anchor he may no longer append, for alice as
-// well. alice sees the entry, releases bob, and the vault with bob's item is usable again for both.
+// well. alice sees the entry and the item, which her device accepted before (OI-340), releases bob, and the vault with
+// bob's item is usable again for both.
 func TestVaultRelease(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -122,6 +123,7 @@ func TestVaultRelease(t *testing.T) {
 	a.must("", "share", "team", "--with", "bob", "--role", "admin")
 	b.must("", "status")
 	b.must("pw-router\n", "item", "add", "--vault", "team", "--title", "Router", "--password")
+	a.must("", "item", "get", "--vault", "team", "Router")
 	selfDemoteVault(t, b, "team")
 	b.must("y\n", "devices", "rm", recoveryID(b))
 	var id string
@@ -142,7 +144,8 @@ func TestVaultRelease(t *testing.T) {
 	b.fail("unauthorised", "y\n", "vault", "release", id[:8])
 	// alice sees the entry, declines once, then releases.
 	out := a.fail("cancelled", "n\n", "vault", "release", "team").out
-	hasAll(t, "shown entries", out, "set-role", "bob", "no longer admin of the vault")
+	hasAll(t, "shown entries", out, "set-role", "bob", "no longer admin of the vault",
+		"by bob, already accepted by this device")
 	hasAll(t, "release", a.must("y\n", "vault", "release", "team"), "Released bob in team.")
 	hasAll(t, "alice reads bob's item", a.must("", "item", "get", "--reveal", "--vault", "team", "Router"), "pw-router")
 	hasAll(t, "nothing left", a.must("", "vault", "release", "team"), "Nothing in team waits")

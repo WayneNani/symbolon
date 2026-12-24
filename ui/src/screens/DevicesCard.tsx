@@ -1,8 +1,8 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useBackend } from '../backend/context';
 import type { SettingsBackend } from '../backend/settings-types';
 import { ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -18,13 +18,13 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
   const backend = useBackend();
   const notify = useToast();
   const fail = useFailure();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   const load = useCallback(() => backend.getSecurityReport().then((r) => r.devices), [backend]);
   const { state, reload } = useAsync(load);
-  const ask = (deviceId: string) => {
+  const remove = (deviceId: string) => {
     settings.getRemovalPlan(deviceId).then((plan) => {
       const rotate = plan.vaults.filter((v) => v.action === 'rotate').length;
-      setConfirm({
+      ask({
         title: t('settings.remove.title', { name: plan.name }),
         body: t('settings.remove.body', {
           rotate,
@@ -34,7 +34,6 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
         }),
         confirm: t('settings.devices.remove'),
         onConfirm: () => {
-          setConfirm(null);
           settings.removeDevice(deviceId).then(() => {
             notify(t('settings.devices.removed', { name: plan.name }));
             reload();
@@ -63,7 +62,7 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
                   size="sm"
                   aria-label={t('settings.devices.removeLabel', { name: d.name })}
                   onClick={() => {
-                    ask(d.id);
+                    remove(d.id);
                   }}
                 >
                   {t('settings.devices.remove')}
@@ -73,12 +72,7 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
           ))}
         </ul>
       )}
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </section>
   );
 }

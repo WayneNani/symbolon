@@ -11,6 +11,7 @@ package importer
 import (
 	"bytes"
 	"fmt"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
@@ -310,4 +311,36 @@ func Detect(data []byte) string {
 		return FormatCXF
 	}
 	return FormatBitwarden
+}
+
+// WithoutDuplicates returns the items of list to write into a vault with the live items there, and the titles of the
+// others (IE-19): those with the title, first username and first URL of an item there or of an earlier one of list. With
+// allow every item is written.
+func WithoutDuplicates(there []*items.Plain, list []Item, allow bool) (write []Item, dups []string) {
+	dups = []string{}
+	seen := map[string]bool{}
+	for _, p := range there {
+		seen[dupKey(p)] = true
+	}
+	for _, it := range list {
+		k := dupKey(it.Plain)
+		if seen[k] && !allow {
+			dups = append(dups, it.Plain.Title)
+			continue
+		}
+		seen[k] = true
+		write = append(write, it)
+	}
+	return write, dups
+}
+
+func dupKey(p *items.Plain) string {
+	user, url := "", ""
+	if i := slices.IndexFunc(p.Fields, func(f items.Field) bool { return f.Kind == items.KindUsername }); i >= 0 {
+		user = p.Fields[i].Value
+	}
+	if len(p.URLs) > 0 {
+		url = p.URLs[0]
+	}
+	return p.Title + "\x00" + user + "\x00" + url
 }

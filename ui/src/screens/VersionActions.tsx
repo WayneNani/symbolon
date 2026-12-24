@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useBackend } from '../backend/context';
 import { ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
@@ -26,7 +26,7 @@ export function VersionActions({
   const backend = useBackend();
   const notify = useToast();
   const fail = useFailure();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   const load = useCallback(() => backend.getVersionAttachments(itemId, rev), [backend, itemId, rev]);
   const { state, reload } = useAsync(load);
   return (
@@ -64,12 +64,11 @@ export function VersionActions({
         <div>
           <Button
             onClick={() => {
-              setConfirm({
+              ask({
                 title: t('history.restore.title', { rev }),
                 body: t('history.restore.body'),
                 confirm: t('history.restore'),
                 onConfirm: () => {
-                  setConfirm(null);
                   backend.restoreVersion(itemId, rev).then(() => {
                     notify(t('history.restored', { rev }));
                     onRestored();
@@ -82,12 +81,7 @@ export function VersionActions({
           </Button>
         </div>
       )}
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </section>
   );
 }

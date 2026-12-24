@@ -13,6 +13,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 )
 
 // Path is the only endpoint (KE-5).
@@ -40,7 +41,7 @@ const (
 // Handler serves GET /v1/secret (KE-5…KE-14). Ready reports whether the service accepts requests (KE-15).
 type Handler struct {
 	Config *Config
-	Source Source
+	Source machinehost.Source
 	Logger *slog.Logger
 	Ready  func() bool
 	Now    func() time.Time
@@ -152,24 +153,24 @@ func (h *Handler) authorized(r *http.Request, c *Client) outcome {
 }
 
 // request returns the reference of a request without a body whose query is exactly one ref (KE-5, KE-7).
-func request(r *http.Request) (Ref, bool) {
+func request(r *http.Request) (machine.Ref, bool) {
 	if r.ContentLength != 0 {
-		return Ref{}, false
+		return machine.Ref{}, false
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return Ref{}, false
+		return machine.Ref{}, false
 	}
 	if len(q) != 1 {
-		return Ref{}, false
+		return machine.Ref{}, false
 	}
 	vs := q["ref"]
 	if len(vs) != 1 {
-		return Ref{}, false
+		return machine.Ref{}, false
 	}
-	ref, err := ParseRef(vs[0])
+	ref, err := machine.ParseRef(vs[0])
 	if err != nil {
-		return Ref{}, false
+		return machine.Ref{}, false
 	}
 	return ref, true
 }
@@ -194,8 +195,8 @@ func sourceStatus(err error) (int, string) {
 // resolve picks the value of a reference from a verified vault (KE-9): the item by exact name or id prefix (two
 // matches are ambiguous), the field by label then kind or the item's value; 404 only for an absent item or field;
 // an SSH private key only for a client allowed to receive them.
-func resolve(list []machine.Secret, ref Ref, privateKeys bool) (int, string, string) {
-	found := pick(list, ref.Item)
+func resolve(list []machine.Secret, ref machine.Ref, privateKeys bool) (int, string, string) {
+	found := machine.Select(list, ref.Item)
 	switch len(found) {
 	case 0:
 		return http.StatusNotFound, codeNotFound, ""
@@ -225,24 +226,6 @@ func resolve(list []machine.Secret, ref Ref, privateKeys bool) (int, string, str
 		}
 	}
 	return http.StatusOK, "", v
-}
-
-// pick returns the secrets an item reference names: by exact name, or with "id:" by item-id prefix.
-func pick(list []machine.Secret, item string) []machine.Secret {
-	var found []machine.Secret
-	prefix, byID := strings.CutPrefix(item, idPrefix)
-	for _, s := range list {
-		if byID {
-			if strings.HasPrefix(s.Item.String(), prefix) {
-				found = append(found, s)
-			}
-			continue
-		}
-		if s.Name == item {
-			found = append(found, s)
-		}
-	}
-	return found
 }
 
 // bucket is a token bucket (KE-13). It is safe for concurrent use.

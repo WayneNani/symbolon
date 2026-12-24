@@ -46,8 +46,10 @@ func fromOIDC(kind Error, err error) error {
 const (
 	lowerAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789_"
 	upperAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+	alnumAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	nameAlphabet  = alnumAlphabet + "._-"
 	// b64urlAlphabet is the alphabet of unpadded base64url.
-	b64urlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	b64urlAlphabet = alnumAlphabet + "-_"
 )
 
 // lowerName reports whether k is non-empty and consists of [a-z0-9_].

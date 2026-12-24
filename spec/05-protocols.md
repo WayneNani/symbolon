@@ -720,6 +720,12 @@ held the member's TKs. Grants and rotations always use the member's current iden
   genesis (`tofu`); its mirror role is `invited` (SH-2). An admin lists the accounts that redeemed (a hint), compares
   their safety numbers and appends `add-member` (role member), then moves the mirror role to `member` (a follow-up,
   SH-9). Admins are made with `set-role` in the quorum format (OL-6, SH-10).
+  **Joining again.** A device that knows the org's log from an earlier membership gets less than its high-water mark until
+  the admission. If the server serves exactly the pinned genesis and lists the own account as `invited`, the client reports
+  that it waits for the admission (`sync.ErrInvited`) instead of a rollback, on every run. The claim is not trusted: the
+  org and its vaults stay unusable, copy and mark stay as they are, a higher position that another own device reports
+  becomes the mark (07 XC-2), and a log served later must contain the mark (03 FR-2). A server that claims it for good
+  gains what it gets by refusing the log. Every other short log is a rollback.
 - SH-4 (pins, PN-1): an account whose log a client validates only because it signed or authored something is pinned
   as `seen` (kept for key-change detection). An explicit contact, a grant to the account and the owner of a joined
   org become `tofu`; a compared safety number `verified`. OL-4 counts only `tofu` and `verified` pins (and the own
@@ -876,8 +882,9 @@ Phase-2 details:
   identity of an author that holds neither write nor admin waits as well (04 HD-3: its own demotion does not anchor
   it). `Engine.ReleasableVault` replays the served vault log as `RotateVault` does (AN-2 check of the own superseded
   identities in the log and the heads, high-water mark) and lists the entries that wait for an account that is not
-  admin and the heads after the accepted head that wait for such an author (seq,
-  account); an author that holds write or admin is not listed, it anchors its heads itself (AN-2). The CLI shows them
+  admin and all heads that wait for such an author (seq, account), also accepted ones (04 HD-3); an author that holds
+  write or admin is not listed, it anchors its heads itself (AN-2), unless one of its entries is listed: the release
+  of the account accepts both. The CLI shows them
   (`vault release <vault>`, also by an id prefix for a shared vault that cannot be synced) and asks;
   `Engine.ReleaseVault` appends `anchor {release: [id]}` with the last served head as `head`, only on the position shown
   (the last log entry and that head) and only if no entry and no head waits that was not shown (else `sync.ErrConflict`),
@@ -975,8 +982,12 @@ Phase-2 details:
 
   The follow-up (`vault-mirror`, 07 §2) names no role: it sets the one after the last entry of the validated log, and the
   log position that every call names (below) keeps it from replacing a newer one. A grant stages it as well, since it
-  raises the role before its entry. If the entry takes the role `admin` from an account, the client aligns every
-  account of the vault, the own last, because the former admin can no longer perform its own follow-ups. A follow-up
+  raises the role before its entry. If a removal concerns an account that is or ever was an admin of the vault, the client
+  aligns the whole mirror with one follow-up, because the former admin can no longer perform its own: every account the log
+  names, then the accounts that only the server names (`ListVaultMembers`, answered to admins alone), the own last. The
+  latter lose their role, whatever the server says about them, at most 256 in one run; so a false list can take access
+  but never give it (OI-342). A server without that call leaves them as they are. If a grant of another admin was between
+  its two steps, the follow-up of that grant sets the role again after its entry. A follow-up
   the server refuses is kept while the validated log shows the own account as admin, and dropped otherwise; one for an
   account that the server no longer takes as a member (it left the org or was deleted) is done, for it has no access.
   A server that shows an older log gets the roles of that log: less than it can do by itself.
@@ -987,8 +998,9 @@ Phase-2 details:
   late call of a former admin can therefore not overwrite a role from a newer log. A refusal is `ErrConflict`: the client
   reads the log again. Not covered: an admin removes itself and another admin lowers it at the server before its client has
   aligned the others; an account it had lowered in step 2 then stays at `read` although the log grants `write`. That is less
-  access, not more, and any admin repairs it by setting the role again. Also not covered, and more access: a grant that broke
-  off before its entry, if the granting account then loses `admin` and the log never named the recipient (OI-342).
+  access, not more, and any admin repairs it by setting the role again. Also not covered, and more access: a role without an
+  entry whose admin demotes itself, which no client offers, until it or another account that ever was an admin is removed.
+  If it removes itself, the client that completes the rotation (RV-7) aligns the mirror.
   A call without a position comes from a client older than this rule. The server accepts it while no entry of the vault
   names a head and counts it as the last stored position, so that it holds against every older call that names one. Once
   an entry names a head, it is refused: such a client cannot read the log any more. Until then an old client can still

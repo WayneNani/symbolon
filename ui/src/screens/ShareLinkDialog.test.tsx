@@ -73,10 +73,21 @@ describe('ShareLinkDialog', () => {
     await user.click(create);
     expect(await screen.findByText('Die Eingaben sind unvollständig oder ungültig.')).toBeTruthy();
     expect(drafts[0]?.allowPrivateKey).toBe(false);
+    const confirm = () => screen.getByRole<HTMLInputElement>('checkbox', { name: /privater SSH-Schlüssel/ });
+    for (const box of within(dialog).getAllByRole<HTMLInputElement>('checkbox')) {
+      if (!box.checked) {
+        await user.click(box);
+      }
+    }
+    expect(confirm().checked).toBe(true);
     await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
+    // The confirmation counts for one dialog: the next one asks again.
+    await user.click(screen.getByRole('button', { name: 'Per Link teilen' }));
+    await screen.findByRole('dialog');
+    expect(confirm().checked).toBe(false);
   });
 
   it('offers notes when the item has some, and nothing without links', async () => {

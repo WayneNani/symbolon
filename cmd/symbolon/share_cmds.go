@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,129 +12,57 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// Sharing (spec/05 §8, §9): contacts, orgs, groups, shared vaults. Names are local: logs carry ids only, so the
-// names of orgs, groups and contacts are records in the personal vault (like the vault directory), and the name of a
-// shared vault is a record inside the vault itself, readable by every member.
-const (
-	orgTag       = "symbolon:org"
-	groupTag     = "symbolon:group"
-	contactTag   = "symbolon:contact"
-	vaultNameTag = "symbolon:vault-name"
-	orgLabel     = "org-id"
-	genesisLabel = "org-genesis" // the org's genesis hash: the record keeps the org pin (02 PN-4, 07 §2)
-	groupLabel   = "group-id"
-	accountLabel = "account-id"
-)
+// Sharing (spec/05 §8, §9): contacts, orgs, groups, shared vaults. Their names are records (devicelayer.Record).
 
-// record is a named directory record of the personal vault.
-type record struct {
-	name   string
-	fields map[string]string
+// records returns the records of the personal vault with a tag.
+func (x *device) records(tag string) ([]devicelayer.Record, error) {
+	ps, err := x.plains(x.personal())
+	return devicelayer.Records(ps, tag), err
 }
 
-// records returns the directory records with a tag.
-func (x *device) records(tag string) ([]record, error) {
-	es, err := x.entries(x.personal())
-	if err != nil {
-		return nil, err
-	}
-	var out []record
-	for _, en := range es {
-		if !hasTag(en.plain, tag) {
-			continue
-		}
-		r := record{name: en.plain.Title, fields: map[string]string{}}
-		for _, f := range en.plain.Fields {
-			r.fields[f.Label] = f.Value
-		}
-		out = append(out, r)
-	}
-	return out, nil
-}
-
-// hasTag reports whether an item carries a tag. A tombstone carries no tags (items rejects them), so it never
-// matches; an item outside the schema (nil) neither.
-func hasTag(p *items.Plain, tag string) bool { return p != nil && slices.Contains(p.Tags, tag) }
-
-// addRecord writes a directory record into the personal vault.
+// addRecord writes a record into the personal vault.
 func (x *device) addRecord(ctx context.Context, tag, name string, fields map[string]string) error {
-	p := &items.Plain{Type: items.TypeNote, Title: name, Tags: []string{tag}}
-	keys := make([]string, 0, len(fields))
-	for k := range fields {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		p.Fields = append(p.Fields, items.Field{Kind: items.KindText, Label: k, Value: fields[k]})
-	}
-	return x.writeItem(ctx, x.personal(), logs.NewID(), p)
-}
-
-// idField parses a hex id field of a record.
-func idField(r record, label string) (logs.ID, bool) {
-	b, err := hex.DecodeString(r.fields[label])
-	if err != nil || len(b) != logs.IDSize {
-		return logs.ID{}, false
-	}
-	return logs.ID(b), true
+	return x.writeItem(ctx, x.personal(), logs.NewID(), devicelayer.NewRecord(tag, name, fields))
 }
 
 // orgFields are the fields of an org record: the id and the genesis hash, so that a device that joins without a
 // handover can pin the org from the personal vault (PN-4, 07 §2; OI-83).
 func orgFields(ref logs.OrgRef) map[string]string {
-	return map[string]string{orgLabel: ref.Org.String(), genesisLabel: ref.Genesis.String()}
-}
-
-// orgRef returns the OrgRef an org record names; records written before they carried the genesis have none.
-func orgRef(r record) (logs.OrgRef, bool) {
-	org, ok := idField(r, orgLabel)
-	if !ok {
-		return logs.OrgRef{}, false
-	}
-	b, err := hex.DecodeString(r.fields[genesisLabel])
-	if err != nil || len(b) != logs.HashSize {
-		return logs.OrgRef{}, false
-	}
-	return logs.OrgRef{Org: org, Genesis: logs.Hash(b)}, true
+	return map[string]string{devicelayer.LabelOrg: ref.Org.String(), devicelayer.LabelGenesis: ref.Genesis.String()}
 }
 
 // resolveOrg returns the id of an org by its local name.
 func (x *device) resolveOrg(name string) (logs.ID, error) {
-	rs, err := x.records(orgTag)
+	rs, err := x.records(devicelayer.TagOrg)
 	if err != nil {
 		return logs.ID{}, err
 	}
-	for _, r := range rs {
-		if id, ok := idField(r, orgLabel); ok && r.name == name {
-			return id, nil
-		}
+	if id, ok := devicelayer.IDOf(rs, devicelayer.LabelOrg, name); ok {
+		return id, nil
 	}
 	return logs.ID{}, fmt.Errorf("%w: no org named %q (symbolon org create / join)", sync.ErrNotFound, name)
 }
 
 // orgName returns the local name of an org id for display.
 func (x *device) orgName(id logs.ID) string {
-	rs, _ := x.records(orgTag)
-	for _, r := range rs {
-		if oid, ok := idField(r, orgLabel); ok && oid == id {
-			return oneLine(r.name)
-		}
+	rs, _ := x.records(devicelayer.TagOrg)
+	if name, ok := devicelayer.NameOf(rs, devicelayer.LabelOrg, id); ok {
+		return oneLine(name)
 	}
 	return shortID(id)
 }
 
 // resolveAccount returns the account id of a contact name or a handle the server resolves.
 func (x *device) resolveAccount(ctx context.Context, who string) (logs.ID, error) {
-	rs, err := x.records(contactTag)
+	rs, err := x.records(devicelayer.TagContact)
 	if err != nil {
 		return logs.ID{}, err
 	}
-	for _, r := range rs {
-		if id, ok := idField(r, accountLabel); ok && r.name == who {
-			return id, nil
-		}
+	if id, ok := devicelayer.IDOf(rs, devicelayer.LabelAccount, who); ok {
+		return id, nil
 	}
 	return x.e.net.Resolve(ctx, x.f.Server, who)
 }
@@ -154,13 +81,8 @@ func (x *device) contactOf(id logs.ID) (name string, known bool) {
 	if id == x.d.Log().Account() {
 		return "me", true
 	}
-	rs, _ := x.records(contactTag)
-	for _, r := range rs {
-		if aid, ok := idField(r, accountLabel); ok && aid == id {
-			return r.name, true
-		}
-	}
-	return "", false
+	rs, _ := x.records(devicelayer.TagContact)
+	return devicelayer.NameOf(rs, devicelayer.LabelAccount, id)
 }
 
 // rememberContact records the name of an account once.
@@ -168,7 +90,7 @@ func (x *device) rememberContact(ctx context.Context, name string, id logs.ID) e
 	if _, known := x.contactOf(id); known {
 		return nil
 	}
-	return x.addRecord(ctx, contactTag, name, map[string]string{accountLabel: id.String()})
+	return x.addRecord(ctx, devicelayer.TagContact, name, map[string]string{devicelayer.LabelAccount: id.String()})
 }
 
 // printSafety prints an account's pin and the safety number to compare (01 §11, PN-1).
@@ -477,9 +399,14 @@ func (x *device) vaultReleaseShown(ctx context.Context, v logs.ID, name string, 
 	}
 	if len(r.Heads) > 0 {
 		fmt.Fprintf(x.e.stdout, "These changes to %s were written with an identity their author has replaced since, "+
-			"and the author can no longer write in the vault:\n", name)
+			"and the author can no longer confirm them:\n", name)
+		last, _ := r.Mark.Head.Head()
 		for _, h := range r.Heads {
-			fmt.Fprintf(x.e.stdout, "  change %-4d by %s\n", h.Seq, x.personName(h.Account))
+			known := ""
+			if h.Seq+r.New <= last.Seq {
+				known = ", already accepted by this device"
+			}
+			fmt.Fprintf(x.e.stdout, "  change %-4d by %s%s\n", h.Seq, x.personName(h.Account), known)
 		}
 	}
 	var names []string
@@ -545,7 +472,7 @@ func (x *device) orgCreate(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := x.addRecord(ctx, orgTag, name, orgFields(ref)); err != nil {
+	if err := x.addRecord(ctx, devicelayer.TagOrg, name, orgFields(ref)); err != nil {
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Created org %s (%s). Invite members with: symbolon org invite %s\n", name, shortID(ref.Org), name)
@@ -583,9 +510,16 @@ func (x *device) orgJoin(ctx context.Context, token, name string) error {
 	if err := x.eng.JoinOrg(ctx, inv); err != nil {
 		return err
 	}
-	o, _ := x.eng.Org(inv.Org.Org)
-	if err := x.addRecord(ctx, orgTag, name, orgFields(inv.Org)); err != nil {
+	o, known := x.eng.Org(inv.Org.Org)
+	if old := x.orgName(inv.Org.Org); old != shortID(inv.Org.Org) {
+		name = old // it joined before: one record per org
+	} else if err := x.addRecord(ctx, devicelayer.TagOrg, name, orgFields(inv.Org)); err != nil {
 		return err
+	}
+	if !known { // sync.ErrInvited: the device knows the org from an earlier membership
+		fmt.Fprintf(x.e.stdout, "Joined org %s again. An admin still has to admit you; until then this device does not "+
+			"use the org.\n", name)
+		return nil
 	}
 	pin, _ := x.eng.Pin(o.Owner().Account)
 	fmt.Fprintf(x.e.stdout, "Joined org %s. An admin still has to admit you. The owner:\n", name)
@@ -652,13 +586,11 @@ func (x *device) orgMembers(ctx context.Context, name string) error {
 		fmt.Fprintf(x.e.stdout, "%-24s %-7s %-8s %s\n", x.accountName(m.Ref.Account), m.RoleAt(o.Head().Seq), state,
 			x.deviceSummary(ctx, m.Ref.Account))
 	}
-	gs, _ := x.records(groupTag)
+	gs, _ := x.records(devicelayer.TagGroup)
 	for _, g := range o.Groups() {
 		gname := shortID(g.ID)
-		for _, r := range gs {
-			if id, ok := idField(r, groupLabel); ok && id == g.ID {
-				gname = oneLine(r.name)
-			}
+		if local, ok := devicelayer.NameOf(gs, devicelayer.LabelGroup, g.ID); ok {
+			gname = oneLine(local)
 		}
 		var ms []string
 		for _, m := range g.Members {
@@ -740,8 +672,8 @@ func cmdGroup(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	if !known {
-		if err := x.addRecord(ctx, groupTag, pos[2], map[string]string{orgLabel: org.String(),
-			groupLabel: group.String()}); err != nil {
+		if err := x.addRecord(ctx, devicelayer.TagGroup, pos[2], map[string]string{devicelayer.LabelOrg: org.String(),
+			devicelayer.LabelGroup: group.String()}); err != nil {
 			return err
 		}
 	}
@@ -792,14 +724,14 @@ func (x *device) member(ctx context.Context, who string) (logs.ID, error) {
 // groupID returns the id of a group of an org by its local name, or by an id prefix of a group of the org log as
 // synced last ('org members' shows groups without a local name so), or a fresh id.
 func (x *device) groupID(org logs.ID, name string) (logs.ID, bool, error) {
-	rs, err := x.records(groupTag)
+	rs, err := x.records(devicelayer.TagGroup)
 	if err != nil {
 		return logs.ID{}, false, err
 	}
 	for _, r := range rs {
-		oid, ok1 := idField(r, orgLabel)
-		gid, ok2 := idField(r, groupLabel)
-		if ok1 && ok2 && oid == org && r.name == name {
+		oid, ok1 := r.ID(devicelayer.LabelOrg)
+		gid, ok2 := r.ID(devicelayer.LabelGroup)
+		if ok1 && ok2 && oid == org && r.Name == name {
 			return gid, true, nil
 		}
 	}
@@ -983,7 +915,7 @@ func cmdUnshare(ctx context.Context, e *env, args []string) error {
 		if err != nil {
 			continue // outside the schema (IT-13, another client's item): nothing to name
 		}
-		if p.IsTombstone() || isDirectory(p) {
+		if p.IsTombstone() || devicelayer.IsRecord(p) {
 			continue
 		}
 		lines = append(lines, rotationLine(p))
@@ -1080,7 +1012,7 @@ func (x *device) sharedVaults(ctx context.Context) ([]logs.ID, error) {
 	}
 	var out []logs.ID
 	for _, m := range list {
-		if m.ID == x.personal() || slices.ContainsFunc(dir, func(v vaultRef) bool { return v.id == m.ID }) {
+		if m.ID == x.personal() || slices.ContainsFunc(dir, func(v devicelayer.Vault) bool { return v.ID == m.ID }) {
 			continue
 		}
 		out = append(out, m.ID)
@@ -1090,14 +1022,6 @@ func (x *device) sharedVaults(ctx context.Context) ([]logs.ID, error) {
 
 // vaultTitle returns the name a shared vault carries in its name record, if any.
 func (x *device) vaultTitle(v logs.ID) (string, bool) {
-	es, err := x.entries(v)
-	if err != nil {
-		return "", false
-	}
-	for _, en := range es {
-		if hasTag(en.plain, vaultNameTag) {
-			return en.plain.Title, true
-		}
-	}
-	return "", false
+	ps, _ := x.plains(v)
+	return devicelayer.VaultTitle(ps)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -162,6 +163,11 @@ func (e *Engine) AcceptKeyChange(ctx context.Context, account ID, typed string) 
 
 func orgLog(id ID) logs.LogID { return logs.LogID{Kind: logs.KindOrg, ID: id} }
 
+// ErrInvited: the own account is only invited to an org whose log this device already knows further (05 SH-3): it joined
+// again after its removal and waits for its admission. That is the server's word (invited), so the org is not used, and
+// mark and copy stay.
+const ErrInvited Error = "sync: the server says that this account is only invited to the org and waits for its admission"
+
 // errNoOrgLog reports a pinned org whose log the server does not serve.
 var errNoOrgLog = fmt.Errorf("%w: the server serves no log for a pinned org", ErrRollback)
 
@@ -177,7 +183,8 @@ func (e *Engine) OrgPin(org ID) (OrgPin, bool) { return lookup(e.st.Orgs, org[:]
 // SyncOrg fetches and validates the log of a pinned org (FR-2 against its high-water mark, FR-6, LV, OL, SR-2).
 // Only pinned orgs are used (PN-4): an org that is not pinned is logs.ErrUnauthorised, so the server cannot add the
 // user to an org of its own making (BW08); a served genesis that differs from the pinned OrgRef is
-// crypto.ErrKeyChanged (BW09); a log the server withholds is ErrRollback.
+// crypto.ErrKeyChanged (BW09); a log the server withholds is ErrRollback, one it withholds from an account that is only
+// invited ErrInvited.
 func (e *Engine) SyncOrg(ctx context.Context, org ID) (*logs.OrgLog, error) {
 	var out *logs.OrgLog
 	err := e.run(ctx, func(w *ClientState) error {
@@ -195,7 +202,7 @@ func (e *Engine) syncOrg(ctx context.Context, w *ClientState, org ID) (*logs.Org
 	}
 	e.call.orgs[org] = true
 	o, err := e.advanceOrg(ctx, w, org, pin)
-	if !stopped(err) {
+	if err = e.invited(ctx, pin.Org, err); !stopped(err) { // before FR-9, which would shorten the copy
 		return o, err
 	}
 	dropped, derr := e.dropOwn(ctx, w, orgLog(org)) // FR-9, as in syncVaultLog
@@ -206,6 +213,24 @@ func (e *Engine) syncOrg(ctx context.Context, w *ClientState, org ID) (*logs.Org
 		return nil, err
 	}
 	return e.advanceOrg(ctx, w, org, pin)
+}
+
+// invited returns ErrInvited for the rollback of an org log if the server explains it: it serves the genesis of the pin
+// alone, as to every invited account (05 SH-2), and lists the own account as invited. The claim changes what the user is
+// told and nothing else: every other error, also with a list or log that cannot be fetched, is returned as it is.
+func (e *Engine) invited(ctx context.Context, org logs.OrgRef, err error) error {
+	if !errors.Is(err, ErrRollback) {
+		return err
+	}
+	served, _ := e.fetchLog(ctx, orgLog(org.Org), 0)
+	if len(served) != 1 || served[0].Hash() != org.Genesis {
+		return err
+	}
+	orgs, _ := e.cfg.Transport.ListOrgs(ctx)
+	if !slices.Contains(orgs, Membership{ID: org.Org, Role: MirrorInvited}) {
+		return err
+	}
+	return ErrInvited
 }
 
 // advanceOrg advances an org log against its high-water mark (see syncVaultLog).
@@ -390,6 +415,9 @@ func (e *Engine) uploadOrg(ctx context.Context, w *ClientState, en *logs.Entry) 
 // org log (a set-group with unchanged managers) but not change the mirror.
 const MirrorManager = "manager"
 
+// MirrorInvited is the server-side role of an account that redeemed an invitation and is not admitted yet (SH-2).
+const MirrorInvited = "invited"
+
 // mirrorRole returns the server-side role that the access mirror should hold for an account after the usable head
 // of an org log (SH-1): its org role, "manager" for a member that manages a group, "" for a non-member.
 func mirrorRole(o *logs.OrgLog, account ID) string {
@@ -421,16 +449,6 @@ func (e *Engine) orgEntry(o *logs.OrgLog, c orgChange, identity *crypto.Authorit
 		return e.nextQuorum(o, c.typ, c.body, identity)
 	}
 	return e.nextEntry(o, c.typ, c.body, nil, identity)
-}
-
-// adminRole reports whether an org role is owner or admin (the roles whose changes need a quorum, OL-6).
-func adminRole(r logs.OrgRole) bool {
-	switch r {
-	case logs.OrgOwner, logs.OrgAdmin:
-		return true
-	default:
-		return false
-	}
 }
 
 // orgOp makes one org-log change signed by the device's identity on top of the synced org log. A quorum change
@@ -543,7 +561,8 @@ func (e *Engine) Invite(ctx context.Context, org ID) (Invitation, error) {
 
 // JoinOrg joins an org with an invitation: it pins the OrgRef that came out of band (PN-4; a different pin for the
 // same org is crypto.ErrKeyChanged), redeems the invitation at the server, syncs the org log and makes the owner
-// named by the pinned genesis a contact (tofu). An admin then admits the account (AddMember).
+// named by the pinned genesis a contact (tofu). An admin then admits the account (AddMember). On a device that knows the
+// org's log from an earlier membership, log and contacts stay as they are until then (ErrInvited).
 func (e *Engine) JoinOrg(ctx context.Context, inv Invitation) error {
 	return e.run(ctx, func(w *ClientState) error {
 		if err := e.pinOrg(w, inv.Org, PinTOFU); err != nil {
@@ -553,6 +572,9 @@ func (e *Engine) JoinOrg(ctx context.Context, inv Invitation) error {
 			return err
 		}
 		o, err := e.syncOrg(ctx, w, inv.Org.Org)
+		if errors.Is(err, ErrInvited) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -623,7 +645,7 @@ func (e *Engine) RemoveMember(ctx context.Context, d *account.Device, org, membe
 	return e.orgChange(ctx, d, org, func(o *logs.OrgLog) orgChange {
 		r, _ := o.RoleAt(member, o.Head()) // the head is usable
 		return orgChange{typ: logs.TypeRemoveMember, body: logs.RemoveMemberBody{Member: member},
-			quorum: adminRole(r), accounts: []ID{member}}
+			quorum: r.Admin(), accounts: []ID{member}}
 	})
 }
 
@@ -723,7 +745,7 @@ func (e *Engine) servedOrg(ctx context.Context, w *ClientState, org ID) (*logs.O
 		return nil, err
 	}
 	if err := contains(scratch, hwm.HWM); err != nil {
-		return nil, err
+		return nil, e.invited(ctx, pin.Org, err)
 	}
 	if scratch.Len() == 0 {
 		return nil, errNoOrgLog

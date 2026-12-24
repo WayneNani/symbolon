@@ -9,6 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // spoil stores something that is no valid change at the end of vault v and returns the end that the server states then.
@@ -203,7 +204,7 @@ func recovering(t *testing.T) (w *world, y *desk, first, second logs.ID) {
 		v, err := ph.eng.CreateVault(w.ctx, ph.d, logs.VaultSecrets, nil)
 		must(t, err)
 		ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "db"})
-		ph.record(dirTag, name, dirLabel, v.String())
+		ph.record(devicelayer.TagVault, name, devicelayer.LabelVault, v.String())
 		return v
 	}
 	first, second = vault("a"), vault("b")

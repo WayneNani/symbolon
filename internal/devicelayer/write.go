@@ -1,12 +1,19 @@
 package devicelayer
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/WayneNani/symbolon/core/importer"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -52,11 +59,114 @@ func (u *Unread) Next(err error) error {
 // role, short enough for somebody who waits for the answer.
 var writePauses = []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, time.Second, 2 * time.Second}
 
-// Write runs attempt, which seals and uploads a change of the vault, until it does not fail for a passing reason, at most
+// importBatch is the number of items of an import written per head (04 SY-5: head records are at most 64 KiB).
+const importBatch = 100
+
+// Build returns the plaintext of the next revision of an item, sealed under k on top of the accepted revision cur (nil
+// for a new item). It is called again after a lost race.
+type Build func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error)
+
+// change is one item of a head to write.
+type change struct {
+	item  logs.ID
+	build Build
+}
+
+// WriteItem seals a new revision of item in vault and writes a head. With first the vault is synced before the first
+// attempt: a revision sealed on a stale head loses the race after its blob is stored and leaves an unreferenced blob at
+// the server (04 SY-3, OI-79).
+func (s *Session) WriteItem(ctx context.Context, vault, item logs.ID, first bool, build Build) error {
+	return s.write(ctx, vault, first, func() error { return s.put(ctx, vault, []change{{item, build}}) })
+}
+
+// WriteImport writes the items of an import (11 IE-19): each item with attachments through a head of its own, after their
+// upload over conn (AT-6), the others in batches of importBatch. Every attempt takes fresh item ids.
+func (s *Session) WriteImport(ctx context.Context, conn sync.AttachmentTransport, vault logs.ID, list []importer.Item,
+	now uint64) error {
+	var heads [][]importer.Item
+	var plain []importer.Item
+	for _, it := range list {
+		if len(it.Attachments) > 0 {
+			heads = append(heads, []importer.Item{it})
+			continue
+		}
+		plain = append(plain, it)
+	}
+	var unread Unread
+	for _, batch := range slices.AppendSeq(heads, slices.Chunk(plain, importBatch)) {
+		if err := unread.Next(s.write(ctx, vault, false, func() error {
+			changes := make([]change, 0, len(batch))
+			for _, it := range batch {
+				changes = append(changes, change{logs.NewID(), imported(ctx, conn, vault, it, now)})
+			}
+			return s.put(ctx, vault, changes)
+		})); err != nil {
+			return err
+		}
+	}
+	return unread.Err
+}
+
+// imported uploads the attachments of an imported item and returns its plaintext.
+func imported(ctx context.Context, conn sync.AttachmentTransport, vault logs.ID, it importer.Item, now uint64) Build {
+	return func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
+		p := *it.Plain
+		p.StampPassword(nil, now)
+		p.Attachments = nil
+		for _, a := range it.Attachments {
+			ref, err := sync.UploadAttachment(ctx, conn, vault, k, a.Name, a.MediaType, uint64(len(a.Data)),
+				bytes.NewReader(a.Data))
+			if err != nil {
+				return nil, err
+			}
+			p.Attachments = append(p.Attachments, *ref)
+		}
+		return &p, nil
+	}
+}
+
+// put is one attempt of a write: it seals the changes on the accepted head and writes the next one.
+func (s *Session) put(ctx context.Context, vault logs.ID, changes []change) error {
+	if err := s.PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
+		return err
+	}
+	pos, epoch := s.Eng.Position(vault)
+	tk, err := s.Eng.Keys().TK(items.ID(vault), epoch)
+	if err != nil {
+		return err // a server that withholds the TK envelope of a new epoch (sync.ErrNoKey)
+	}
+	sealed := make([]*items.Sealed, 0, len(changes))
+	for _, c := range changes {
+		k := s.Eng.VaultState(vault).NextRevisionKey(items.ID(c.item))
+		var cur *items.Revision
+		if k.Rev() > 0 {
+			if cur, err = s.Eng.Open(vault, c.item); err != nil {
+				return err
+			}
+		}
+		p, err := c.build(k, cur)
+		if err != nil {
+			return err
+		}
+		x, err := items.Seal(k, tk, s.D.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: s.Eng.Author()}, p)
+		if err != nil {
+			return err
+		}
+		sealed = append(sealed, x)
+	}
+	step, err := s.Eng.NextHead(vault, s.D.Identity(), sealed)
+	if err != nil {
+		return err
+	}
+	_, err = s.Eng.WriteHead(ctx, vault, step, sealed)
+	return err
+}
+
+// write runs attempt, which seals and uploads a change of the vault, until it does not fail for a passing reason, at most
 // once more than there are writePauses. attempt is called only while the log lets the account write. Before each repetition
 // the vault is synced with its keys; with first, also before the first attempt. A change that the server took is never
 // repeated (ErrSavedUnread). Cancelling ctx ends the wait.
-func (s *Session) Write(ctx context.Context, vault logs.ID, first bool, attempt func() error) error {
+func (s *Session) write(ctx context.Context, vault logs.ID, first bool, attempt func() error) error {
 	try := func(fetch bool) error {
 		if fetch {
 			if err := s.SyncVault(ctx, vault); err != nil {
@@ -122,4 +232,26 @@ func passing(err error) error {
 		}
 	}
 	return nil
+}
+
+// SubmissionItem returns the item of an accepted submission of a request link (18 §5): a login titled title (else the
+// request's purpose) with a field per non-empty value and a note on where it came from.
+func SubmissionItem(request logs.ID, form requestlink.Form, received time.Time, values []string, title string) *items.Plain {
+	if title == "" {
+		title = form.Purpose
+	}
+	p := &items.Plain{Type: items.TypeLogin, Title: norm.NFC.String(title),
+		Notes: fmt.Sprintf("Received through request link %s on %s. The sender is not confirmed.", request.String()[:8],
+			received.UTC().Format(time.RFC3339))}
+	for i, f := range form.Fields {
+		if values[i] == "" {
+			continue
+		}
+		kind := items.KindText
+		if f.Concealed {
+			kind = items.KindHidden
+		}
+		p.Fields = append(p.Fields, items.Field{Kind: kind, Label: f.Name, Value: values[i]})
+	}
+	return p
 }

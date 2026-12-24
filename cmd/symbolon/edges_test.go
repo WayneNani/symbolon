@@ -20,6 +20,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // TestInvariant: a broken invariant panics with an internal error instead of being reported as a user error.
@@ -281,21 +282,21 @@ func TestGroupEdges(t *testing.T) {
 	if out := a.must("", "group", "set", "fam", "g", "", "bob", "--managers", "bob,"); !strings.Contains(out, "1 member(s)") {
 		t.Fatalf("group set: %s", out)
 	}
-	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "other", Tags: []string{groupTag},
-		Fields: []items.Field{{Kind: items.KindText, Label: groupLabel, Value: logs.NewID().String()}}})
-	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "noid", Tags: []string{groupTag}})
+	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "other", Tags: []string{devicelayer.TagGroup},
+		Fields: []items.Field{{Kind: items.KindText, Label: devicelayer.LabelGroup, Value: logs.NewID().String()}}})
+	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "noid", Tags: []string{devicelayer.TagGroup}})
 	if out := a.must("", "org", "members", "fam"); !strings.Contains(out, "group g: "+shortID(w.handles["bob"])) {
 		t.Fatalf("members with foreign group records: %s", out)
 	}
 	a.must("", "vault", "create", "--shared", "x")
-	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "ghost", Tags: []string{orgTag},
-		Fields: []items.Field{{Kind: items.KindText, Label: orgLabel, Value: logs.NewID().String()}}})
+	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "ghost", Tags: []string{devicelayer.TagOrg},
+		Fields: []items.Field{{Kind: items.KindText, Label: devicelayer.LabelOrg, Value: logs.NewID().String()}}})
 	a.fail("no group", "", "share", "x", "--with", "ghost/g")
 	org, err := openDeviceForTest(t, a).resolveOrg("fam")
 	noErr(t, err)
-	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "lost", Tags: []string{groupTag},
-		Fields: []items.Field{{Kind: items.KindText, Label: orgLabel, Value: org.String()},
-			{Kind: items.KindText, Label: groupLabel, Value: logs.NewID().String()}}})
+	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "lost", Tags: []string{devicelayer.TagGroup},
+		Fields: []items.Field{{Kind: items.KindText, Label: devicelayer.LabelOrg, Value: org.String()},
+			{Kind: items.KindText, Label: devicelayer.LabelGroup, Value: logs.NewID().String()}}})
 	a.fail("not found: group fam/lost", "", "unshare", "x", "--with", "fam/lost")
 	a.fail("has no access", "", "unshare", "x", "--with", "dave")
 
@@ -381,11 +382,11 @@ func TestDirectoryLookupOrder(t *testing.T) {
 		return []items.Field{{Kind: items.KindText, Label: label, Value: value}}
 	}
 	decoys := []*items.Plain{
-		{Type: items.TypeNote, Title: "decoy-org", Tags: []string{orgTag}, Fields: field(orgLabel, logs.NewID().String())},
-		{Type: items.TypeNote, Title: "decoy-contact", Tags: []string{contactTag}, Fields: field(accountLabel, logs.NewID().String())},
-		{Type: items.TypeNote, Title: "decoy-group", Tags: []string{groupTag}, Fields: append(field(orgLabel, logs.NewID().String()),
-			field(groupLabel, logs.NewID().String())...)},
-		{Type: items.TypeNote, Title: "alias", Tags: []string{dirTag}, Fields: field(dirLabel, other.String())},
+		{Type: items.TypeNote, Title: "decoy-org", Tags: []string{devicelayer.TagOrg}, Fields: field(devicelayer.LabelOrg, logs.NewID().String())},
+		{Type: items.TypeNote, Title: "decoy-contact", Tags: []string{devicelayer.TagContact}, Fields: field(devicelayer.LabelAccount, logs.NewID().String())},
+		{Type: items.TypeNote, Title: "decoy-group", Tags: []string{devicelayer.TagGroup}, Fields: append(field(devicelayer.LabelOrg, logs.NewID().String()),
+			field(devicelayer.LabelGroup, logs.NewID().String())...)},
+		{Type: items.TypeNote, Title: "alias", Tags: []string{devicelayer.TagVault}, Fields: field(devicelayer.LabelVault, other.String())},
 	}
 	for i, p := range decoys {
 		writeRawAt(t, a, "", lowID(byte(i+1)), p)
@@ -532,8 +533,8 @@ func TestEmptyVaultLog(t *testing.T) {
 	a.initAccount("alice")
 	v := logs.NewID()
 	noErr(t, w.srv.Session(w.handles["alice"]).CreateVault(context.Background(), v))
-	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "empty", Tags: []string{dirTag},
-		Fields: []items.Field{{Kind: items.KindText, Label: dirLabel, Value: v.String()}}})
+	writeRaw(t, a, "", &items.Plain{Type: items.TypeNote, Title: "empty", Tags: []string{devicelayer.TagVault},
+		Fields: []items.Field{{Kind: items.KindText, Label: devicelayer.LabelVault, Value: v.String()}}})
 	if line := lineWith(a.must("", "vault", "list"), "empty "); line != fmt.Sprintf("%-24s %s", "empty", v) {
 		t.Fatalf("vault list: %q", line)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/oidc"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/idpflow/idptest"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
 // fd returns a duplicate of the descriptor of f that the call takes over, as the app passes detachFd().
@@ -46,9 +47,9 @@ func TestAttachments(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 	_, err = p.app.AddAttachment(id, -1, "x")
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 	_, err = p.app.AddAttachment(logs.NewID().String(), fd(t, f), "x")
-	wantCode(t, err, CodeNotFound)
+	wantCode(t, err, vaultapp.CodeNotFound)
 	it, err := p.app.Item(id)
 	must(t, err)
 	if it.Attachments.Len() != 1 || it.Attachments.Get(0).ID != a.ID || it.Attachments.Get(1) != nil {
@@ -63,8 +64,8 @@ func TestAttachments(t *testing.T) {
 	if !bytes.Equal(got, data) {
 		t.Fatal("saved content")
 	}
-	wantCode(t, p.app.SaveAttachment(id, a.ID, -1), CodeInvalid)
-	wantCode(t, p.app.SaveAttachment(id, "zz", fd(t, out)), CodeNotFound)
+	wantCode(t, p.app.SaveAttachment(id, a.ID, -1), vaultapp.CodeInvalid)
+	wantCode(t, p.app.SaveAttachment(id, "zz", fd(t, out)), vaultapp.CodeNotFound)
 	must(t, p.app.RemoveAttachment(id, a.ID))
 	it, err = p.app.Item(id)
 	must(t, err)
@@ -85,7 +86,7 @@ func TestShareLinks(t *testing.T) {
 	it, err := p.app.Item(id)
 	must(t, err)
 	_, err = p.app.CreateShareLink(id, nil)
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 	d := NewShareLinkDraft(24, 1, true, false)
 	d.AddField(field(t, it, "password").ID)
 	d.SetTitle("")
@@ -100,17 +101,17 @@ func TestShareLinks(t *testing.T) {
 	_, err = p.app.CreateShareLink(id, d)
 	must(t, err)
 	_, err = p.app.CreateShareLink(id, NewShareLinkDraft(0, 1, true, false))
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 	links, err := p.app.ShareLinks()
 	must(t, err)
 	if links.Len() != 2 || links.Get(2) != nil {
 		t.Fatalf("%d links", links.Len())
 	}
 	must(t, p.app.RevokeShareLink(c.ID))
-	wantCode(t, p.app.RevokeShareLink("zz"), CodeNotFound)
+	wantCode(t, p.app.RevokeShareLink("zz"), vaultapp.CodeNotFound)
 	p.app.Lock()
 	_, err = p.app.ShareLinks()
-	wantCode(t, err, CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
 }
 
 // TestApprovePairing: this phone adds a second phone, typed and scanned (05 PR-9, PR-10).
@@ -118,14 +119,14 @@ func TestApprovePairing(t *testing.T) {
 	w := newWorld(t)
 	p := w.phone()
 	p.pair()
-	if _, err := PairingQR("x"); err == nil || err.Error() != CodeInvalid {
+	if _, err := PairingQR("x"); err == nil || err.Error() != string(vaultapp.CodeInvalid) {
 		t.Fatal(err)
 	}
 	q := w.phone()
 	// The server takes the tablet's request only after this phone opened "add device" (05 PR-11).
 	q.net.noWindow = true
 	_, err := q.app.StartPairing(origin, handle, "Tablet")
-	wantCode(t, err, CodeNoPairingWindow)
+	wantCode(t, err, vaultapp.CodeNoPairingWindow)
 	must(t, p.app.ExpectPairing())
 	code, err := q.app.StartPairing(origin, handle, "Tablet")
 	must(t, err)
@@ -136,9 +137,9 @@ func TestApprovePairing(t *testing.T) {
 	if r.Name != "Tablet" {
 		t.Fatalf("%+v", r)
 	}
-	wantCode(t, p.app.ApprovePairing("other"), CodeIntegrity)
+	wantCode(t, p.app.ApprovePairing("other"), vaultapp.CodeIntegrity)
 	_, err = p.app.ReceivePairing(code)
-	wantCode(t, err, CodeInvalid) // used once
+	wantCode(t, err, vaultapp.CodeInvalid) // used once
 	must(t, q.app.CancelPairing())
 	q.net.noWindow = false
 	code, err = q.app.StartPairing(origin, handle, "Tablet")
@@ -198,9 +199,9 @@ func TestIdPLogin(t *testing.T) {
 		t.Fatal("orgs")
 	}
 	_, err = p.app.StartIdPLogin(ref.Org.String(), "http://127.0.0.1/callback")
-	wantCode(t, err, CodeIntegrity)
+	wantCode(t, err, vaultapp.CodeIntegrity)
 	_, err = p.app.FinishIdPLogin("https://symbolon.example.org/idp-callback?code=x&state=y")
-	wantCode(t, err, CodeNotFound)
+	wantCode(t, err, vaultapp.CodeNotFound)
 	auth, err := p.app.StartIdPLogin(ref.Org.String(), "https://symbolon.example.org/idp-callback")
 	must(t, err)
 	back, err := idp.Authorize(ctx, auth)
@@ -216,5 +217,5 @@ func TestIdPLogin(t *testing.T) {
 	must(t, p.app.CancelIdPLogin())
 	p.app.Lock()
 	_, err = p.app.IdPOrgs()
-	wantCode(t, err, CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
 }

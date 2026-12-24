@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -88,9 +90,10 @@ func (x *dev) mustRead(t testing.TB, v logs.ID, n int) {
 	}
 }
 
-// rewriter is a Transport whose GetLog, GetHeads and GetVaultEnvelopes results can be rewritten.
+// rewriter is a Transport whose GetLog, GetHeads, GetVaultEnvelopes and ListOrgs results can be rewritten.
 type rewriter struct {
 	sync.Transport
+	orgs  func() []sync.Membership
 	log   func(id logs.LogID, out [][]byte) [][]byte
 	heads func(out [][]byte) [][]byte
 	envs  func(out []sync.Envelope) []sync.Envelope
@@ -111,6 +114,13 @@ func (r *rewriter) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]
 		return out, err
 	}
 	return r.log(id, out), nil
+}
+
+func (r *rewriter) ListOrgs(ctx context.Context) ([]sync.Membership, error) {
+	if r.orgs == nil {
+		return r.Transport.ListOrgs(ctx)
+	}
+	return r.orgs(), nil
 }
 
 func (r *rewriter) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
@@ -480,6 +490,101 @@ func TestSyncOrg(t *testing.T) {
 		return out
 	}})
 	want(t, c.e.JoinOrg(w.ctx, inv), sync.ErrRollback)
+}
+
+// rejoin takes a member that saw the whole org log out of the org and hands it a new invitation.
+func (f *fam) rejoin(t *testing.T, b *dev) sync.Invitation {
+	t.Helper()
+	w, a, org := f.w, f.a, f.org.Org
+	_, err := b.e.SyncOrg(w.ctx, org)
+	ok(t, err)
+	ok(t, qerr(a.e.RemoveMember(w.ctx, a.d, org, acct(b))))
+	inv, err := a.e.Invite(w.ctx, org)
+	ok(t, err)
+	return inv
+}
+
+// TestRejoinOrg (OI-338, 05 SH-3): a removed member joins the org again on a device that knows its log. The server
+// serves an invited account the genesis alone, which is no rollback: joining succeeds, the org stays unusable
+// (ErrInvited), mark and copy stay as they are, and the log is used again after the admission.
+func TestRejoinOrg(t *testing.T) {
+	for _, reopen := range []bool{false, true} { // the log in memory, or only its mark and copy in the state
+		f := newFam(t)
+		w, a, org := f.w, f.a, f.org.Org
+		b := f.join(t, "bob")
+		inv := f.rejoin(t, b)
+		if reopen {
+			b.reopen()
+		}
+		before := b.e.State()
+		ok(t, b.e.JoinOrg(w.ctx, inv))
+		_, err := b.e.SyncOrg(w.ctx, org)
+		want(t, err, sync.ErrInvited)
+		want(t, b.e.AnchorOrg(w.ctx, b.d, org), sync.ErrInvited) // the other way to read an org log
+		if st := b.e.State(); !slices.Equal(st.Logs.Orgs, before.Logs.Orgs) || !reflect.DeepEqual(st.Copies, before.Copies) {
+			t.Fatalf("mark or copy changed: %+v, had %+v", st.Logs.Orgs, before.Logs.Orgs)
+		}
+		ok(t, a.e.AddMember(w.ctx, a.d, org, acct(b)))
+		o, err := b.e.SyncOrg(w.ctx, org)
+		ok(t, err)
+		if o.Len() != 4 {
+			t.Fatalf("org log %d after the admission", o.Len())
+		}
+	}
+}
+
+// TestInvitedClaim (OI-338, 03 FR-2): that the account is only invited is the server's word. It explains nothing but a
+// log that ends with the genesis of the pin, and it never makes a shorter log valid.
+func TestInvitedClaim(t *testing.T) {
+	f := newFam(t)
+	w, org := f.w, f.org.Org
+	b := f.join(t, "bob")
+	ok(t, f.a.e.SetGroup(w.ctx, f.a.d, org, logs.NewID(), []logs.ID{acct(b)}, nil))
+	o, err := b.e.SyncOrg(w.ctx, org)
+	ok(t, err)
+	other := o.Entries()[1].Encode()
+	invited := []sync.Membership{{ID: logs.NewID(), Role: "member"}, {ID: org, Role: sync.MirrorInvited}}
+	before := b.e.State()
+	calls := 0 // of GetLog for the org in one sync
+	for _, tc := range []struct {
+		name  string
+		serve func(out [][]byte) [][]byte
+		orgs  []sync.Membership
+		want  error
+	}{
+		{"claimed for good", func(out [][]byte) [][]byte { return out[:1] }, invited, sync.ErrInvited},
+		{"no log at all", func([][]byte) [][]byte { return nil }, invited, sync.ErrRollback},
+		{"more than the genesis", func(out [][]byte) [][]byte { return out[:2] }, invited, sync.ErrRollback},
+		{"one other entry", func([][]byte) [][]byte { return [][]byte{other} }, invited, logs.ErrChain},
+		{"one other entry when asked again", func([][]byte) [][]byte {
+			if calls == 1 {
+				return nil
+			}
+			return [][]byte{other}
+		}, invited, sync.ErrRollback},
+		{"admitted", func(out [][]byte) [][]byte { return out[:1] }, []sync.Membership{{ID: org, Role: "member"}}, sync.ErrRollback},
+		{"another org", func(out [][]byte) [][]byte { return out[:1] },
+			[]sync.Membership{{ID: logs.NewID(), Role: sync.MirrorInvited}}, sync.ErrRollback},
+	} {
+		b.withRewriter(&rewriter{orgs: func() []sync.Membership { return tc.orgs },
+			log: func(id logs.LogID, out [][]byte) [][]byte {
+				if id.Kind == logs.KindOrg {
+					calls++
+					return tc.serve(out)
+				}
+				return out
+			}})
+		for range 2 { // a claim that stays changes nothing
+			calls = 0
+			o, err := b.e.SyncOrg(w.ctx, org)
+			if o != nil || !errors.Is(err, tc.want) || errors.Is(err, sync.ErrRollback) != (tc.want == sync.ErrRollback) {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+		}
+		if st := b.e.State(); !slices.Equal(st.Logs.Orgs, before.Logs.Orgs) || !reflect.DeepEqual(st.Copies, before.Copies) {
+			t.Fatalf("%s: mark or copy changed: %+v", tc.name, st.Logs.Orgs)
+		}
+	}
 }
 
 func TestShareVault(t *testing.T) {

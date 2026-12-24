@@ -12,10 +12,13 @@
 // The server is an adversary. Every decoder in this package (Local, State, Request, Grant, cache files) is strict:
 // canonical CBOR without unknown keys, size limits before decoding, sorted lists, and it never panics.
 //
+// ParseRef and Select are the references of the machine services (21 KE-7, KE-9; 22 BR-2).
+//
 // Errors: ErrState (a stored file that does not open or decode), ErrMalformed (a request or grant line that does
 // not decode), ErrTrust (an account or vault owner that does not match the trust anchor), ErrFingerprint (a typed
 // fingerprint that is not 28 Crockford Base32 symbols), ErrTTL (a TTL outside 1 s … 30 days), ErrUnknownVault (no
 // grant for the vault), ErrRevoked (the vault log ended the machine's access), ErrNoEnvelope (the server withholds the
 // key of a rotation), ErrNoCache and ErrExpired (the server is unreachable and no usable cache entry exists),
-// ErrUnreachable (wrapped by transports for network failures), and sync.ErrRollback / sync.ErrFork for MS-4.
+// ErrUnreachable (wrapped by transports for network failures), and sync.ErrRollback / sync.ErrFork for MS-4;
+// ErrRef (a reference outside the grammar).
 package machine

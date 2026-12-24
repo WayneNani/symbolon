@@ -4,7 +4,7 @@
 # Usage: scripts/mutonce-shard.sh list <shard> <shards>                the units of the shard, one per line
 #        scripts/mutonce-shard.sh run <min-score> <shard> <shards>    run them; fails if one is below <min-score>
 # Environment, set by the Makefile:
-#   MUTONCE_UNITS    every unit: a package directory (core/cbor) or a part of one, core/sync:ROR,LCR (these operators)
+#   MUTONCE_UNITS    every unit: a package directory (core/cbor) or a part of one, core/sync:1/3 (mutonce -shard)
 #   MUTONCE_MINUTES  <unit>=<minutes> of the slow units; the others count as 1. Only the balance depends on it: a new
 #                    package is in a shard without an entry, an entry without a unit is skipped.
 #   MUTONCE_OUT      directory of the JSON reports (default out/mutation)
@@ -29,32 +29,16 @@ list() {
       load[min] += $1; if (min == i) print $2 }'
 }
 
-# operators: every package that is split by operator is split into all operators of this mutonce, each once.
-operators() {
-  local all pkg have
-  all="$(go tool -modfile=tools/go.mod mutonce -h 2>&1 | sed -nE 's/^.*operators, comma-separated: ([A-Z,]+);.*/\1/p' | tr ',' '\n' | sort)"
-  [ -n "$all" ] || { echo "mutonce-shard: cannot read the operators from mutonce -h" >&2; exit 1; }
-  for pkg in $(tr -s ' ' '\n' <<< "$MUTONCE_UNITS" | sed -n 's/:.*//p' | sort -u); do
-    have="$(tr -s ' ' '\n' <<< "$MUTONCE_UNITS" | sed -n "s|^$pkg:||p" | tr ',' '\n' | sort)"
-    if [ "$have" != "$all" ]; then
-      echo "mutonce-shard: the parts of $pkg are not all operators of mutonce (< missing, > unknown or twice)" >&2
-      diff <(echo "$all") <(echo "$have") >&2
-      exit 1
-    fi
-  done
-}
-
 run() {
   local min="$1" units u out fail=0 start
   units="$(list "$2" "$3")"
   [ -n "$units" ] || { echo "mutonce-shard: shard $2 of $3 is empty: use fewer" >&2; exit 1; }
-  operators
   out="${MUTONCE_OUT:-out/mutation}"
   mkdir -p "$out"
   for u in $units; do
     echo "::group::$u"
     start="$SECONDS"
-    MUTONCE_JSON="$out/$(tr '/:,' '-' <<< "$u").json" MUTONCE_FLAGS="${MUTONCE_FLAGS:-}$(sed -nE 's/^[^:]+:/ -ops /p' <<< "$u")" \
+    MUTONCE_JSON="$out/$(tr '/:' '-' <<< "$u").json" MUTONCE_FLAGS="${MUTONCE_FLAGS:-}$(sed -nE 's/^[^:]+:/ -shard /p' <<< "$u")" \
       scripts/mutonce.sh "$min" "./${u%%:*}" || { echo "::error::mutation testing of $u failed"; fail=1; }
     echo "$u: $(((SECONDS - start + 59) / 60)) min"
     echo "::endgroup::"

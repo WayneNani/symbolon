@@ -1,9 +1,14 @@
 package items
 
 import (
+	"slices"
+
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/text"
 )
+
+// RecordTag starts the tags of the clients' own records (IT-15).
+const RecordTag = "symbolon:"
 
 // Item types (spec 04 §1 Plain.type). Values outside this list are "unsupported items" (IT-9).
 const (
@@ -197,6 +202,27 @@ func (p *Plain) Supported() bool {
 
 // IsTombstone reports whether p marks a deleted item (IT-7).
 func (p *Plain) IsTombstone() bool { return p.Type == TypeTombstone }
+
+// StampPassword sets PwChanged of a login to now if its password fields differ from those of old, the revision before it
+// (nil for a new item); otherwise the value carried over from old stays (IT-14).
+func (p *Plain) StampPassword(old *Plain, now uint64) {
+	if p.Type == TypeLogin && !slices.Equal(old.passwords(), p.passwords()) {
+		p.PwChanged = now
+	}
+}
+
+func (p *Plain) passwords() []string {
+	var out []string
+	if p == nil {
+		return out
+	}
+	for _, f := range p.Fields {
+		if f.Kind == KindPassword {
+			out = append(out, f.Value)
+		}
+	}
+	return out
+}
 
 // NetworkURLs returns the only values of an item that a client may use for network requests (icons, matching),
 // and only after a user action or through the icon proxy (IT-8, R13, paper BW06/LP03). No other field, including

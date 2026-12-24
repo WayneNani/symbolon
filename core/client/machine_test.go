@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	coremachine "github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
@@ -146,6 +148,7 @@ func TestMachine(t *testing.T) {
 		"PutGossip":                m.PutGossip(ctx, nil),
 		"GetGossip":                second(m.GetGossip(ctx)),
 		"ListVaults":               second(m.ListVaults(ctx)),
+		"ListVaultMembers":         second(m.ListVaultMembers(ctx, vault)),
 		"SetVaultMember":           m.SetVaultMember(ctx, vault, vault, "", 0),
 		"PutVaultEnvelope":         second(m.PutVaultEnvelope(ctx, vault, vault, 0, nil)),
 		"PutMachineEnvelope":       second(m.PutMachineEnvelope(ctx, vault, vault, 0, nil)),
@@ -212,7 +215,11 @@ func TestMachine(t *testing.T) {
 	f.hook("/symbolon.v1.MachineService/GetMachineEnvelopes", nil)
 	ok(t, ms.SignOut(ctx))
 
-	// Transport failures of the RPCs are returned.
+	// Transport failures of the RPCs are returned. An unreachable server matches machine.ErrUnreachable exactly in the
+	// calls of a machine (07 MS-3), any other failure never.
+	ofMachine := map[string]bool{"/symbolon.v1.MachineService/ListMachineGrants": true,
+		"/symbolon.v1.MachineService/GetMachineEnvelopes": true, "/symbolon.v1.MachineService/BeginMachineSignIn": true,
+		"/symbolon.v1.MachineService/FinishMachineSignIn": true}
 	for proc, call := range map[string]func() error{
 		"/symbolon.v1.MachineService/TakeMachineResponse":    func() error { return third(anon.TakeMachineResponse(ctx, machine, poll)) },
 		"/symbolon.v1.MachineService/CompleteMachineRequest": func() error { return a.s.CompleteMachineRequest(ctx, machine, []byte("x")) },
@@ -225,10 +232,17 @@ func TestMachine(t *testing.T) {
 		"/symbolon.v1.MachineService/BeginMachineSignIn":     func() error { return second(c.SignInMachine(ctx, a.id, machine, keys)) },
 		"/symbolon.v1.MachineService/FinishMachineSignIn":    func() error { return second(c.SignInMachine(ctx, a.id, machine, keys)) },
 	} {
-		f.hook(proc, func(connect.AnyRequest) (connect.AnyResponse, error) {
-			return nil, connect.NewError(connect.CodeInternal, errors.New("boom"))
-		})
-		is(t, proc, call(), client.ErrServer)
+		for code, want := range map[connect.Code]error{connect.CodeInternal: client.ErrServer,
+			connect.CodeUnavailable: client.ErrUnavailable} {
+			f.hook(proc, func(connect.AnyRequest) (connect.AnyResponse, error) {
+				return nil, connect.NewError(code, errors.New("boom"))
+			})
+			err := call()
+			is(t, proc, err, want)
+			if got := errors.Is(err, coremachine.ErrUnreachable); got != (code == connect.CodeUnavailable && ofMachine[proc]) {
+				t.Errorf("%s, %s: unreachable %v", proc, code, got)
+			}
+		}
 		f.hook(proc, nil)
 	}
 	_, err = c.SignInMachine(ctx, a.id, machine, failing{})
@@ -244,3 +258,17 @@ func TestMachine(t *testing.T) {
 }
 
 func third[A, B any](_ A, _ B, err error) error { return err }
+
+// TestDialMachine: only a server that does not answer is unreachable; a refused origin fails closed (07 MS-3).
+func TestDialMachine(t *testing.T) {
+	p, err := coremachine.Prepare(make(crypto.Secret, 32))
+	ok(t, err)
+	for server, want := range map[string]error{"http://vault.example.org": client.ErrInsecure,
+		"https://127.0.0.1:1": coremachine.ErrUnreachable} {
+		_, err := client.DialMachine(context.Background(), server, nil, logs.NewID(), p.Identity())
+		is(t, server, err, want)
+		if errors.Is(err, coremachine.ErrUnreachable) != errors.Is(err, client.ErrUnavailable) {
+			t.Errorf("%s: %v", server, err)
+		}
+	}
+}

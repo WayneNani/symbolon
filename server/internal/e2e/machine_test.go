@@ -2,9 +2,7 @@ package e2e_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -15,27 +13,6 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 )
-
-// online maps client.ErrUnavailable to machine.ErrUnreachable, as the CLI's machine transport does, so that the
-// machine may fall back to its cache (spec/07 MS-3) only when the server cannot be reached.
-type online struct{ *client.MachineSession }
-
-func reach(err error) error {
-	if errors.Is(err, client.ErrUnavailable) {
-		return fmt.Errorf("%w: %w", machine.ErrUnreachable, err)
-	}
-	return err
-}
-
-func (o online) GetLog(ctx context.Context, l logs.LogID, from uint64) ([][]byte, error) {
-	b, err := o.MachineSession.GetLog(ctx, l, from)
-	return b, reach(err)
-}
-
-func (o online) GetVaultEnvelopes(ctx context.Context, vault logs.ID, after uint64) ([]sync.Envelope, error) {
-	es, err := o.MachineSession.GetVaultEnvelopes(ctx, vault, after)
-	return es, reach(err)
-}
 
 // TestMachineOverNetwork (spec/05 §10, OI-34): a machine asks the owner account for access, the owner's device
 // compares the fingerprint, registers and pins the machine, grants it a secrets vault (vault-log grant, server
@@ -132,7 +109,7 @@ func TestMachineOverNetwork(t *testing.T) {
 	}
 	envs, err := ms.MachineEnvelopes(ctx, vault)
 	ok(t, err)
-	r, err := m.AcceptFrom(ctx, online{ms}, "prod", vault, envs)
+	r, err := m.AcceptFrom(ctx, ms, "prod", vault, envs)
 	ok(t, err)
 	if len(r.Entry.Secrets) != 1 || r.Entry.Secrets[0].Name != "PAYMENT_API_KEY" {
 		t.Fatalf("secrets %+v", r.Entry.Secrets)
@@ -154,7 +131,7 @@ func TestMachineOverNetwork(t *testing.T) {
 	}
 
 	// A second live read, then an outage: the cache within the TTL, fail closed after it.
-	r, err = m.Secrets(ctx, online{ms}, "prod")
+	r, err = m.Secrets(ctx, ms, "prod")
 	ok(t, err)
 	if r.Offline {
 		t.Fatal("offline while the server is up")
@@ -164,7 +141,7 @@ func TestMachineOverNetwork(t *testing.T) {
 	ok(t, a.e.RotateVault(ctx, dA, vault))
 	a.writeIn(vault, logs.NewID(), &items.Plain{Type: items.TypeAPIKey, Title: "NEW_KEY",
 		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "after"}}})
-	r, err = m.Secrets(ctx, online{ms}, "prod")
+	r, err = m.Secrets(ctx, ms, "prod")
 	ok(t, err)
 	fresh, _ := r.Entry.Lookup("NEW_KEY")
 	if v, _ := fresh.Value(); v != "after" || len(r.Entry.Secrets) != 2 {
@@ -172,14 +149,14 @@ func TestMachineOverNetwork(t *testing.T) {
 	}
 	w.srv.Close()
 	clock += 1800
-	r, err = m.Secrets(ctx, online{ms}, "prod")
+	r, err = m.Secrets(ctx, ms, "prod")
 	ok(t, err)
 	old, _ := r.Entry.Lookup("PAYMENT_API_KEY")
 	if v, _ := old.Value(); !r.Offline || v != "s3cr3t" {
 		t.Fatalf("outage within the TTL: offline %v value %q", r.Offline, v)
 	}
 	clock += 3600
-	if _, err := m.Secrets(ctx, online{ms}, "prod"); !errors.Is(err, machine.ErrExpired) {
+	if _, err := m.Secrets(ctx, ms, "prod"); !errors.Is(err, machine.ErrExpired) {
 		t.Fatalf("outage after the TTL: %v", err)
 	}
 }

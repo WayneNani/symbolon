@@ -63,7 +63,8 @@ Tests der Logik laufen mit den normalen Gates des Hauptmoduls (`make test`, `mak
 `go vet` und die Tests des Moduls aus (mit GTK-Headern und `dbus-daemon`). Die Golden-Datei der Binding-Oberfläche liegt in
 `internal/vaultapp/testdata/bindings.golden`; die Methodenliste, die das UI liest, in
 `ui/src/backend/desktop-methods.json`. Eine Änderung der Oberfläche: `go test ./internal/vaultapp -run Golden -update`
-und beide Dateien im selben Commit prüfen.
+und beide Dateien im selben Commit prüfen. Fehlercodes, Meldungs- und Feldarten stehen in
+`ui/src/backend/values.json` (`-run Values -update`); Tests vergleichen damit die Listen des UI und der Android-App.
 
 ## Starten
 
@@ -330,8 +331,9 @@ Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zu
 - **Zustände** bleiben stehen, bis ihre Ursache weg ist, und lassen sich nicht wegklicken: Transparenz-Alarm und
   nicht bestätigte Konflikte (spec/20 TL-7), Zeugen ohne Gegenzeichnung seit 24 Stunden und ein unbezeugter eigener
   Eintrag (TL-9), ein Gerät des Kontos, dessen Meldungen seit 7 Tagen fehlen (07 XC-4), offene Zugriffs- und
-  Break-Glass-Anfragen in Tresoren, die das Konto verwaltet (15 BG-6; Break-Glass als Alarm), und
-  Zugriffs-Nacharbeiten, die nicht klappten.
+  Break-Glass-Anfragen in Tresoren, die das Konto verwaltet (15 BG-6; Break-Glass als Alarm),
+  Zugriffs-Nacharbeiten, die nicht klappten, und eine Organisation, in die das Konto wieder eingeladen ist und noch
+  aufgenommen werden muss (05 SH-3).
 - **Unbekannte Anmeldungen** (05 RV-8): Bei jedem Abgleich vergleicht die App, was beim Server für dein Konto
   angemeldet ist, mit dem Konto-Log. Eine Anmeldung, die das Log nicht kennt oder schon entfernt hat, beendet
   „Anmeldung beenden …“ nach einer Rückfrage (wie `symbolon devices revoke`). In den ersten 10 Minuten steht sie nur

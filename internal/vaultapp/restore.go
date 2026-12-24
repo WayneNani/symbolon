@@ -58,7 +58,7 @@ func (s *session) restoreVersion(ctx context.Context, id string, rev uint64) err
 		return err
 	}
 	now := s.app.now()
-	return s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur.Header.Rev != seen {
 			return nil, errChanged // another device wrote in between: the user restores against what they saw
 		}
@@ -68,7 +68,7 @@ func (s *session) restoreVersion(ctx context.Context, id string, rev uint64) err
 		}
 		q := *p
 		q.Attachments, q.Trashed, q.PwChanged = carried, 0, e.plain.PwChanged
-		stampPassword(passwords(e.plain), &q, now)
+		q.StampPassword(e.plain, now)
 		return &q, nil
 	})
 }

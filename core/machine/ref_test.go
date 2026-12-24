@@ -1,13 +1,14 @@
-package eso
+package machine
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestParseRef(t *testing.T) {
-	long := strings.Repeat("a", maxName)
+	long := strings.Repeat("a", 128)
 	for _, tc := range []struct {
 		in   string
 		want Ref
@@ -18,7 +19,7 @@ func TestParseRef(t *testing.T) {
 		{"symbolon://prod/id:0123abcd", Ref{Vault: "prod", Item: "id:0123abcd"}},
 		{"symbolon://aA0zZ9/id:0123456789abcdef/f", Ref{Vault: "aA0zZ9", Item: "id:0123456789abcdef", Field: "f"}},
 		{"symbolon://Z/0/a", Ref{Vault: "Z", Item: "0", Field: "a"}},
-		{"symbolon://prod/id:" + strings.Repeat("f", maxID) + "/x", Ref{Vault: "prod", Item: "id:" + strings.Repeat("f", maxID), Field: "x"}},
+		{"symbolon://prod/id:" + strings.Repeat("f", 32) + "/x", Ref{Vault: "prod", Item: "id:" + strings.Repeat("f", 32), Field: "x"}},
 		{"symbolon://" + long + "/" + long + "/" + long, Ref{Vault: long, Item: long, Field: long}},
 	} {
 		got, err := ParseRef(tc.in)
@@ -40,77 +41,31 @@ func TestParseRef(t *testing.T) {
 		"symbolon://prod/item/.f", "symbolon://prod/ité", "symbolon://prod/it\x00em", "symbolon://prod/it\nem",
 		"symbolon://prod/*", "symbolon://prod/item&x=1", "symbolon://prod/item#f", "symbolon://prod/item?x",
 		"symbolon://prod/id:0123abc", "symbolon://prod/id:0123ABCD", "symbolon://prod/id:0123abcg",
-		"symbolon://prod/id:" + strings.Repeat("0", maxID+1), "symbolon://prod/id:", "symbolon://prod/ID:0123abcd",
+		"symbolon://prod/id:" + strings.Repeat("0", 33), "symbolon://prod/id:", "symbolon://prod/ID:0123abcd",
 		"symbolon://" + long + "a/item", "symbolon://prod/" + long + "a", "symbolon://prod/item/" + long + "a",
 		"symbolon://p[/item", "symbolon://p`/item", "symbolon://p{/item", "symbolon://p:/item",
-		"symbolon://" + strings.Repeat("a/", 300),
+		"symbolon://" + strings.Repeat("a/", 1<<14),
 	} {
 		if _, err := ParseRef(in); !errors.Is(err, ErrRef) {
-			t.Fatalf("%q: got %v", in, err)
+			t.Fatalf("%.80q: got %v", in, err)
 		}
 	}
-	// The longest reference has exactly MaxRef bytes (accepted above); an oversized input is rejected before it is
-	// split, without allocating.
-	if len("symbolon://"+long+"/"+long+"/"+long) != MaxRef {
-		t.Fatal("MaxRef is not the longest reference")
-	}
-	huge := RefPrefix + strings.Repeat("a/", 1<<14)
-	if a := testing.AllocsPerRun(10, func() { _, _ = ParseRef(huge) }); a != 0 {
-		t.Fatalf("oversized reference allocates %v times", a)
+	// The longest reference has 397 bytes (accepted above).
+	if n := len("symbolon://" + long + "/" + long + "/" + long); n != 397 {
+		t.Fatal(n)
 	}
 }
 
-func TestParseRule(t *testing.T) {
-	for _, in := range []string{"symbolon://prod/*", "symbolon://prod/DB", "symbolon://prod/DB/user",
-		"symbolon://prod/id:0123abcd"} {
-		u, err := ParseRule(in)
-		if err != nil {
-			t.Fatalf("%q: %v", in, err)
-		}
-		if u.String() != in {
-			t.Fatalf("%q: %q", in, u.String())
-		}
-	}
-	for _, in := range []string{"symbolon://prod/*/f", "symbolon://*/x", "symbolon://prod/**", "symbolon://prod",
-		"symbolon://prod/id:12", "prod/*"} {
-		if _, err := ParseRule(in); !errors.Is(err, ErrRef) {
-			t.Fatalf("%q: got %v", in, err)
-		}
-	}
-}
-
-func TestRuleAllows(t *testing.T) {
-	ref := func(s string) Ref {
-		r, err := ParseRef(s)
-		ok(t, err)
-		return r
-	}
-	rule := func(s string) Rule {
-		u, err := ParseRule(s)
-		ok(t, err)
-		return u
-	}
-	for _, tc := range []struct {
-		rule, ref string
-		allows    bool
-	}{
-		{"symbolon://prod/*", "symbolon://prod/DB", true},
-		{"symbolon://prod/*", "symbolon://prod/DB/user", true},
-		{"symbolon://prod/*", "symbolon://stage/DB", false},
-		{"symbolon://prod/*", "symbolon://Prod/DB", false},
-		{"symbolon://prod/DB", "symbolon://prod/DB", true},
-		{"symbolon://prod/DB", "symbolon://prod/DB/user", true},
-		{"symbolon://prod/DB", "symbolon://prod/db", false},
-		{"symbolon://prod/DB", "symbolon://prod/DB2", false},
-		{"symbolon://prod/DB/user", "symbolon://prod/DB/user", true},
-		{"symbolon://prod/DB/user", "symbolon://prod/DB", false},
-		{"symbolon://prod/DB/user", "symbolon://prod/DB/password", false},
-		{"symbolon://prod/DB/password", "symbolon://prod/DB/user", false},
-		{"symbolon://prod/id:0123abcd", "symbolon://prod/id:0123abcd", true},
-		{"symbolon://prod/id:0123abcd", "symbolon://prod/id:0123abcdef", false},
-	} {
-		if got := rule(tc.rule).Allows(ref(tc.ref)); got != tc.allows {
-			t.Fatalf("%s allows %s: %v", tc.rule, tc.ref, got)
+// TestSelect: 21 KE-9. By exact name or id prefix; every match is returned.
+func TestSelect(t *testing.T) {
+	a, b, c := Secret{Name: "twin"}, Secret{Name: "twin"}, Secret{Name: "id:ab"}
+	a.Item[0], b.Item[0], c.Item[0] = 0xab, 0xab, 0xcd
+	b.Item[15] = 1
+	list := []Secret{a, b, c}
+	for item, want := range map[string][]Secret{"twin": {a, b}, "other": nil, "ab000000": nil, "id:ab000000": {a, b},
+		"id:" + b.Item.String(): {b}, "id:cd000000": {c}, "id:ef000000": nil, "Twin": nil} {
+		if got := Select(list, item); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %d secrets, want %d", item, len(got), len(want))
 		}
 	}
 }
@@ -130,14 +85,14 @@ func FuzzParseRef(f *testing.F) {
 			}
 			return
 		}
-		if len(s) > MaxRef {
+		if len(s) > 397 {
 			t.Fatal("too long accepted")
 		}
 		if r.String() != s {
 			t.Fatalf("%q prints as %q", s, r.String())
 		}
 		if strings.ContainsAny(s[len(RefPrefix):], "%@ ?#&=+:\\") {
-			if !strings.HasPrefix(r.Item, idPrefix) {
+			if !strings.HasPrefix(r.Item, IDPrefix) {
 				t.Fatalf("%q: forbidden character accepted", s)
 			}
 		}

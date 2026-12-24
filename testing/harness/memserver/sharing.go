@@ -195,6 +195,16 @@ func (c *Session) admin(v logs.ID) (*vault, error) {
 	return vd, nil
 }
 
+// ListVaultMembers implements sync.Transport: vault admins only.
+func (c *Session) ListVaultMembers(_ context.Context, v logs.ID) ([]sync.Membership, error) {
+	defer c.lock()()
+	vd, err := c.admin(v)
+	if err != nil {
+		return nil, err
+	}
+	return sortedMemberships(vd.roles, func(r string) (string, bool) { return r, true }), nil
+}
+
 // SetVaultMember implements sync.Transport: vault admins only; a new member must share an org with the caller
 // whose gate admits the caller (24 IP-14); an admin remains. The position that the role comes from lies in the stored log
 // and not before the one of the account's last accepted change (05 RV-9); server/ also takes calls without one from

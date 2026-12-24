@@ -28,6 +28,16 @@ const (
 	OrgMember OrgRole = "member"
 )
 
+// Admin reports whether the role is owner or admin, the roles that administer the org (03 OL-6).
+func (r OrgRole) Admin() bool {
+	switch r {
+	case OrgOwner, OrgAdmin:
+		return true
+	default:
+		return false
+	}
+}
+
 // OrgGenesisBody is the body of an org-log genesis.
 type OrgGenesisBody struct {
 	Org       ID         `cbor:"org"`

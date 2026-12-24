@@ -13,7 +13,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff` und `mutation-diff-2` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `versions`, `rebuild`, `rebuild-release` | nichts |
@@ -38,7 +38,7 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   `make unicode-version` (`TestUnicodeVersion` von `core/text` im Wurzel-, Desktop- und gobind-Modul: die NFC-Tabellen
   jedes ausgelieferten Binarys haben die Unicode-Version des Formats, spec/01 EN-4a; ein Update von
   `golang.org/x/text` oder von Go, das sie ändert, scheitert hier). Fuzzing läuft nur nachts.
-- **race:** `make race-rest`, alle Pakete unter `-race` außer `cmd/symbolon`, `internal/vaultapp` und `server/` (mit swtpm).
+- **race-core, race:** `make race-core`, alles unter `core/` mit `-race`, und `make race-rest`, alle übrigen Pakete außer `cmd/symbolon`, `internal/vaultapp` und `server/` (mit swtpm).
 - **race-vaultapp:** `make race-vaultapp`: die Tests von `internal/vaultapp` in vier Teilen gleichzeitig in einem Job,
   denn nacheinander nutzen sie nur einen Kern. Verteilt wie bei `race-cli`, die langsamen aus `RACE_APP_HEAVY`.
 - **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Top-Level-Tests von `cmd/symbolon` auf vier Jobs
@@ -58,10 +58,10 @@ in eigenen Jobs parallel, alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; 
   Test-Generation (spec/28 CM-17: ML-DSA-87, ML-KEM-1024 + P-384, andere Labels und Längen). Danach
   `scripts/testgen-guard.sh`: `build-release.sh` lehnt Build-Tags ab, ein Release-Binary enthält die Test-Generation
   nicht (Marker `symbolon/testgen-`), und `symbolon_testgen` kompiliert nicht zusammen mit `production`.
-- **mutation-diff, mutation-diff-2** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete
-  (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis> -ops <Operatoren>"`, Schwelle 95 % je Job, Bericht als Artefakt).
-  Jeder der beiden Jobs hat einen Teil der Operatoren, zusammen alle (`TestMutationDiffOperators`). Ohne geänderte Zeilen
-  in den strengen Paketen sind sie sofort grün.
+- **mutation-diff-part, mutation-diff** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete in vier
+  gleich großen Teilen (`make mutonce MUTONCE_FLAGS="-diff origin/<Basis> -shard n/4"`, Berichte als Artefakt).
+  `mutation-diff` zählt sie zusammen (`scripts/mutonce-sum.sh`), nennt die Überlebenden und verlangt 95 %; fehlt ein Teil,
+  ist es rot. Ohne geänderte Zeilen in den strengen Paketen sind alle nach einer halben Minute grün.
 - **server-db:** die Server-Tests unter `-race` gegen einen Postgres-18-Service (Digest gepinnt), der
   Ende-zu-Ende-Test muss wirklich laufen, `make test-versions` (die heutigen Programme öffnen die Daten früherer
   Stände, `release.md` „Versionstests“), und `make generate-api` ohne Diff.
@@ -129,10 +129,10 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
 - **mutation** (Matrix, vier Shards): Mutationstests aller strengen Pakete mit mutonce, `make mutonce-shard SHARD=n
   SHARDS=4` (`scripts/mutonce-shard.sh`): Paket für Paket, jedes für sich ≥ 90 %, Berichte als Artefakt
   `mutation-reports-<n>`. Verteilt wird nach der gemessenen Dauer (`MUTONCE_MINUTES` im Makefile), das längste zuerst,
-  immer an den Shard mit der wenigsten Arbeit. `core/sync` braucht länger als alle übrigen zusammen und ist nach
-  Operatoren geteilt (`MUTONCE_SPLIT`), jeder Teil mit derselben Schwelle. Ein neues Paket ist ohne Eintrag dabei.
+  immer an den Shard mit der wenigsten Arbeit. `core/sync` braucht länger als alle übrigen zusammen und ist in
+  gleich große Teile geteilt (`MUTONCE_SPLIT`, `mutonce -shard`), jeder Teil mit derselben Schwelle. Ein neues Paket ist ohne Eintrag dabei.
   `TestMutonceShards` (`internal/releaseflow`, in jedem Pull Request) prüft, dass die Shards aus `nightly.yml` zusammen
-  jedes strenge Paket genau einmal enthalten, das Skript vor dem Start, dass die Teile alle Operatoren von mutonce haben.
+  jedes strenge Paket genau einmal enthalten, ein geteiltes mit allen Teilen.
 - **typescript** (Matrix `extension`, `share`, `ui`): zuerst die Eigenschaftstests mit fast-check mit 5000 Läufen und
   zufälligem Seed; ein Fehler nennt Seed, Pfad und das verkleinerte Gegenbeispiel und lässt sich mit
   `PROPERTY_SEED=<seed> PROPERTY_RUNS=5000 npx vitest run property` wiederholen. Danach Mutationstests mit Stryker
@@ -248,6 +248,11 @@ bleiben; jeder hat ein Limit von 20 Minuten. In dieses Limit lief `race` am 22. 
 die TPM-PIN machte `internal/keystore/tpmstore` unter `-race` 8 min lang, `internal/vaultapp` 6 min. Seitdem leiten die
 Tests von `tpmstore` jede PIN nur einmal ab (30 s), und `vaultapp` hat einen eigenen Job: lokal auf je 4 Kernen
 `make race-rest` 5,7 min und `make race-vaultapp` 2 min.
+
+Auf GitHub brauchte ein großer Pull Request am 24. Dezember 2026 (257 Go-Dateien) 29 min: `mutation-diff` 28 min, weil die
+Teilung nach Operatoren einem Job fast die halbe Arbeit gab, und `race` 15 min; bei kleinen war `race` mit 11 bis 14 min der
+längste Job. Deshalb die vier gleich großen Teile von `mutation-diff-part` (aus den Zeiten dieses Laufs berechnet: 12 min)
+und `race-core`.
 
 ## Der erste Lauf
 

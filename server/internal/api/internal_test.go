@@ -203,6 +203,7 @@ func TestHandlersWithoutSession(t *testing.T) {
 		"GetPeerAccountLog": func() error { _, err := share.GetPeerAccountLog(ctx, rq(&v1.GetPeerAccountLogRequest{})); return err },
 		"ListVaults":        func() error { _, err := share.ListVaults(ctx, rq(&v1.ListVaultsRequest{})); return err },
 		"ListOrgs":          func() error { _, err := share.ListOrgs(ctx, rq(&v1.ListOrgsRequest{})); return err },
+		"ListVaultMembers":  func() error { _, err := share.ListVaultMembers(ctx, rq(&v1.ListVaultMembersRequest{})); return err },
 		"SetVaultMember":    func() error { _, err := share.SetVaultMember(ctx, rq(&v1.SetVaultMemberRequest{})); return err },
 		"PutVaultEnvelope":  func() error { _, err := share.PutVaultEnvelope(ctx, rq(&v1.PutVaultEnvelopeRequest{})); return err },
 		"GetVaultEnvelopes": func() error { _, err := share.GetVaultEnvelopes(ctx, rq(&v1.GetVaultEnvelopesRequest{})); return err },

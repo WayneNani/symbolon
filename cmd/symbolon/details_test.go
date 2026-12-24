@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 func TestParseIDCharacters(t *testing.T) {
@@ -271,10 +272,10 @@ func TestMalformedDirectoryRecords(t *testing.T) {
 	a.must("pw\n", "item", "add", "--title", "gone", "--password")
 	a.must("y\n", "item", "rm", "gone") // a tombstone in the personal vault
 	for i, tc := range []struct{ tag, label, value string }{
-		{orgTag, orgLabel, "zz"}, {orgTag, orgLabel, "abcd"}, {orgTag, "other", ""},
-		{contactTag, accountLabel, "zz"}, {contactTag, "other", ""},
-		{groupTag, "other", ""}, {groupTag, orgLabel, strings.Repeat("ab", 16)},
-		{dirTag, dirLabel, "zz"}, {dirTag, dirLabel, "abcd"}, {dirTag, "other", ""},
+		{devicelayer.TagOrg, devicelayer.LabelOrg, "zz"}, {devicelayer.TagOrg, devicelayer.LabelOrg, "abcd"}, {devicelayer.TagOrg, "other", ""},
+		{devicelayer.TagContact, devicelayer.LabelAccount, "zz"}, {devicelayer.TagContact, "other", ""},
+		{devicelayer.TagGroup, "other", ""}, {devicelayer.TagGroup, devicelayer.LabelOrg, strings.Repeat("ab", 16)},
+		{devicelayer.TagVault, devicelayer.LabelVault, "zz"}, {devicelayer.TagVault, devicelayer.LabelVault, "abcd"}, {devicelayer.TagVault, "other", ""},
 	} {
 		p := &items.Plain{Type: items.TypeNote, Title: "family", Tags: []string{tc.tag}}
 		if tc.value != "" {

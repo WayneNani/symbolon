@@ -21,7 +21,7 @@ of their section says.
 |---|---|---|---|
 | core/crypto | 95.8 % (27 of 639) | 98.3 % (723 mutants since CAEAD-GCM and PBKDF2, ids of 2026-11-23); 97.7 % after AP 3.7 (2117 mutants); full run 2026-11-25: 98.2 % → 98.5 % (3092 mutants) | 12; 49 after AP 3.7; 47 |
 | core/cbor | 87.8 % (5 of 41) | 95.1 % (also in the full run of 2026-11-25) | 2 |
-| core/text | 100.0 % (0 of 9) | 100.0 % | 0 |
+| core/text | 100.0 % (0 of 9) | 100.0 %; with `Display` (2026-12-24) one equivalent | 0; 1 |
 | core/items | 87.5 % (136 of 1091) | 98.3 % (1087 mutants); full run 2026-11-25: 98.3 % → 98.5 % (1715 mutants) | 19; 25 |
 | core/machine | 87.4 % (111 of 896) | 97.9 % (909 mutants, 2026-11-23); 97.9 % (921 mutants, 2026-11-26, ids updated) | 19 |
 | core/account | 89.3 % (130 of 1217) | 99.0 % (1212 mutants); 99.1 % in the full run of 2026-11-25 (1268 mutants) | 12 |
@@ -675,8 +675,6 @@ equivalent or have no observable effect:
 - handler.go:265 #270 ROR `d > 0` → `>= 0` (`allow`): a zero interval adds zero tokens.
 - run.go:213 #476 SBR `ready.Store(false)` (`Serve`): readiness turns off immediately before both servers shut
   down; the health listener closes in the same step, so no probe can observe the window.
-- run.go:215 #477, 336 #591, source.go:71 #729 (`defer cancel()`), run.go:347 #594 (`res.Body.Close()`), seed.go:84
-  #677, #685 (`f.Close()`): resource releases without an observable result in a test.
 - seed.go:55 #659, #660 (`Seed`, the error of `wipe` ignored) and seed.go:114 #713–#715, 118 #710, #717–#719, 128
   #722 (`wipe`, its errors ignored or dropped): `wipe` fails only when the directory cannot be created, listed or
   changed, and then writing the seed into it fails as well (`FileStore.Save` creates a file and syncs the
@@ -717,13 +715,23 @@ effect:
 - policy.go:818 #1731 ROR on the sum of the host-certificate options: a sum of lengths is never negative.
 - replay.go:35 #1923, #1924, 38 #1927 (`Insert`): the map never grows beyond the capacity, so `>=` and `==` agree;
   sweeping on every insert only costs time.
-- jwks.go:251 #793, run.go:344 #2218, 551 #2385, source.go:74 #2415 (`defer cancel()`), run.go:243 #2147, #2155,
-  280 #2177, #2198, 306 #2230, 313 #2235, 470 #2319, #2338, 561 #2388 (closing files, listeners and bodies):
-  resource releases without an observable result in a test.
+- jwks.go:251 #793 (`defer cancel()`), run.go:280 #2177, #2198 (closing files): resource releases without an
+  observable result in a test.
 - run.go:340 #2215 SBR `stopping.Store(true)`, 342 #2217 SBR `wg.Wait()` (`run`): readiness turns off and the
   periodic tasks end immediately before both servers shut down; nothing observes the window.
-- source.go:71 #2424 SBR `delete(s.recent, name)`: an expired entry is overwritten by the next live fetch or never
-  read again.
+
+### internal/machinehost, internal/eso, internal/broker (`-diff integration`, ids of 2026-12-24)
+
+What the machine services share moved to internal/machinehost: 95.8 % (191 mutants, 8 survivors); internal/eso
+98.2 % (109), internal/broker 97.8 % (135). The survivors are equivalent or have no observable effect:
+
+- machinehost/files.go:34 #4, #12, host.go:96 #126, 116 #132, 126 #135, source.go:84 #161, 113 #185 (`f.Close()`,
+  `defer cancel()`, `res.Body.Close()`): resource releases without an observable result in a test.
+- eso/run.go:209 #390, broker/run.go:412 #2707 ROR `code == 2` → `>= 2` (`healthcheck`): the codes are 0, 1 and 2.
+- The windows before the shutdown (`ready.Store(false)`, `wg.Wait()`) as in the sections of both packages above.
+
+Not equivalent, without a test: host.go:97 #127 ERR (`Shutdown`, its error dropped), which needs a request that
+outlives the 10 seconds.
 
 ### core/oidc (AP 4.4, ids of 2026-11-25)
 
@@ -897,6 +905,12 @@ core/items: 98.6 %):
 
 `make mutonce MUTONCE_DIRS="core/sync" MUTONCE_FLAGS="-diff 463ab2c"`: 100 % (17 mutants, no survivor).
 
+### core/text: showing texts of others (`Display`, moved from the CLI and the app; `-diff ee9ce4b`, ids of 2026-12-24)
+
+| Place | Mutant | Why it is equivalent |
+|---|---|---|
+| text.go:70 `hidden` | #18346 LCR `IsControl(r) \|\| Is(Bidi_Control, r)` → `!=` | no rune is both: control characters have the category Cc, the bidirectional ones Cf |
+
 ### core/sync: what the user agrees to is what is signed (OI-308 W4, after the review; `-diff 1ab8af9`, ids of 2026-12-24)
 
 97.6 % (253 mutants, 6 survivors). bind.go:158 #7169 and logfork.go:369 (`readmitted`) above no longer exist.
@@ -907,6 +921,20 @@ core/items: 98.6 %):
   `err != nil && !errors.Is(err, ErrBrokenHeads)` → `==`: as #7219 and #9049 above.
 - share.go:457 #5248 ROR `EpochAt(…).Epoch < Epoch().Epoch` → `!=` (`staleHead`): no position has a later epoch than the
   current one.
+
+### core/sync: roles without an entry (OI-342; `-diff kopfbindung-w6`, ids of 2026-12-24)
+
+98.2 % (55 mutants), 1 survivor:
+
+- sync/mirror.go:73 #3044 LCR `err != nil && !errors.Is(err, ErrOldServer)` → `==`: the same for no error, this one and any other.
+
+### core/sync: joining an org again (OI-338, `-diff kopfbindung-w6`, ids of 2026-12-24)
+
+96.0 % (50 mutants, 2 survivors):
+
+- gossip.go:350 #2218 LCR `errors.Is(err, ErrAnchorPending) || errors.Is(err, ErrInvited)` → `!=` (`reachOrgLog`): no error is
+  both.
+- gossip.go:358 #2228 LCR `err != nil && !errors.Is(err, ErrInvited)` → `==`: without an error both give false, as #7219 above.
 
 ## TypeScript
 

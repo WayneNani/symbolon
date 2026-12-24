@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/oidc"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 )
 
@@ -103,11 +104,14 @@ func (x *device) idpLogin(ctx context.Context, name string, scopes []string, noB
 	}); err != nil {
 		return err
 	}
-	admin := adminOrOwner(roleOf(o, x.d.Log().Account()))
+	admin := roleOf(o, x.d.Log().Account()).Admin()
 	if admin {
 		x.linkIdPVaults(ctx, org)
 	}
-	until, enforced, err := x.presentIdP(ctx, org, o, v, res.IDToken, admin)
+	until, enforced, set, err := devicelayer.PresentIdP(ctx, x.conn, o, *v, res.IDToken, admin)
+	if set {
+		fmt.Fprintln(x.e.stdout, "The server's mirror of the IdP policy is set.")
+	}
 	if err != nil {
 		return err
 	}
@@ -132,48 +136,6 @@ func (x *device) idpLogin(ctx context.Context, name string, scopes []string, noB
 	fmt.Fprintf(x.e.stdout, "The server accepts this device's sessions for %s until %s.\n", name,
 		time.Unix(int64(until), 0).UTC().Format(time.RFC3339)) //nolint:gosec // G115: Unix seconds
 	return nil
-}
-
-// presentIdP presents the token; an owner or admin sets a missing or different mirror (and presents again, since a
-// changed mirror ends every login). enforced is false when the server has no mirror and this account cannot set it.
-func (x *device) presentIdP(ctx context.Context, org logs.ID, o *logs.OrgLog, v *logs.IdPPolicy, token string,
-	admin bool) (until uint64, enforced bool, err error) {
-	view, err := x.conn.GetOrgIdP(ctx, org)
-	if err != nil {
-		return 0, false, err
-	}
-	if view.Policy != nil {
-		if until, err = x.conn.PresentIdPAssertion(ctx, org, token); err != nil {
-			return 0, false, fmt.Errorf("the server refused the IdP login: %w", err)
-		}
-	}
-	if !admin {
-		return until, view.Policy != nil, nil
-	}
-	if view.Policy != nil {
-		if *view.Policy == *v {
-			return until, true, nil
-		}
-	}
-	if err := x.conn.SetOrgIdP(ctx, org, *v, policySeq(o)); err != nil {
-		return 0, false, fmt.Errorf("setting the server's IdP mirror: %w", err)
-	}
-	fmt.Fprintln(x.e.stdout, "The server's mirror of the IdP policy is set.")
-	if until, err = x.conn.PresentIdPAssertion(ctx, org, token); err != nil {
-		return 0, false, fmt.Errorf("the server refused the IdP login: %w", err)
-	}
-	return until, true, nil
-}
-
-// policySeq returns the position of the last set-policy of an org log (a hint for the server, IP-15).
-func policySeq(o *logs.OrgLog) uint64 {
-	for s := o.Len(); s > 0; s-- {
-		e, _ := o.Entry(s - 1)
-		if e.Type == logs.TypeSetPolicy {
-			return e.Seq
-		}
-	}
-	return 0
 }
 
 // roleOf returns an account's role in an org at its head.
@@ -216,7 +178,7 @@ func (x *device) idpFollowup(ctx context.Context, org logs.ID) {
 	v := o.Policy().IdP
 	if v != nil {
 		x.linkIdPVaults(ctx, org)
-		err = x.conn.SetOrgIdP(ctx, org, *v, policySeq(o))
+		err = devicelayer.SetIdPMirror(ctx, x.conn, o, *v)
 	} else {
 		err = x.conn.ClearOrgIdP(ctx, org)
 		if errors.Is(err, sync.ErrNotFound) {
@@ -284,7 +246,7 @@ func (x *device) idpStatus(ctx context.Context, name string) error {
 		fmt.Fprintf(w, "%d org vault(s) this device knows are not linked at the server yet (not gated there); their "+
 			"admins link them with 'symbolon org idp login %s'.\n", unlinked, name)
 	}
-	if !adminOrOwner(roleOf(o, x.d.Log().Account())) {
+	if !roleOf(o, x.d.Log().Account()).Admin() {
 		return nil
 	}
 	x.idpMembers(org, o, view)

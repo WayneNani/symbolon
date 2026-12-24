@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // evilName is a vault name or title as a member with write access can store it: it hides and clears what stands before
@@ -37,9 +39,9 @@ func TestForeignNames(t *testing.T) {
 	es, err := y.entries(v)
 	noErr(t, err)
 	for _, en := range es {
-		if hasTag(en.plain, vaultNameTag) {
+		if slices.Contains(en.plain.Tags, devicelayer.TagVaultName) {
 			noErr(t, y.writeItemWith(context.Background(), v, en.id, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
-				return &items.Plain{Type: items.TypeNote, Title: evilName, Tags: []string{vaultNameTag}}, nil
+				return &items.Plain{Type: items.TypeNote, Title: evilName, Tags: []string{devicelayer.TagVaultName}}, nil
 			}))
 		}
 	}

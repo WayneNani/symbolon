@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 )
 
 // A vault whose item changes do not validate (04 HD-12, OI-308), and what an admin sees before a removal. A removal names
@@ -132,7 +133,7 @@ func (x *device) vaultRekey(ctx context.Context, name string) error {
 
 // heldLine is line without giving up the locks of the data directories.
 func (e *env) heldLine(prompt string) (string, error) {
-	fmt.Fprint(e.stderr, displaySafe(prompt))
+	fmt.Fprint(e.stderr, text.Display(prompt))
 	return readLine(e.reader())
 }
 

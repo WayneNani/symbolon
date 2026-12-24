@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
 func TestAutofill(t *testing.T) {
@@ -35,9 +36,9 @@ func TestAutofill(t *testing.T) {
 	}
 	// The picked item checked again for another target (AF-6).
 	_, err = p.app.AutofillLogin(c.ItemID, "https://evil.example", "")
-	wantCode(t, err, CodeNotFound)
+	wantCode(t, err, vaultapp.CodeNotFound)
 	_, err = p.app.AutofillLogin(c.ItemID, "", "org.example.bank")
-	wantCode(t, err, CodeNotFound)
+	wantCode(t, err, vaultapp.CodeNotFound)
 
 	cs, err = p.app.AutofillCandidates("", "org.example.bank")
 	must(t, err)
@@ -54,9 +55,9 @@ func TestAutofill(t *testing.T) {
 	for _, tg := range [][2]string{{"", ""}, {"https://mail.example.org", "org.example.bank"},
 		{"https://mail.example.org/login", ""}, {"", "org..bank"}} {
 		_, err = p.app.AutofillCandidates(tg[0], tg[1])
-		wantCode(t, err, CodeInvalid)
+		wantCode(t, err, vaultapp.CodeInvalid)
 		_, err = p.app.AutofillLogin(c.ItemID, tg[0], tg[1])
-		wantCode(t, err, CodeInvalid)
+		wantCode(t, err, vaultapp.CodeInvalid)
 	}
 
 	// The passkey item shows its relying party, never its key.

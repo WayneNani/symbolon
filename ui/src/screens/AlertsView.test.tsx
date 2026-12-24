@@ -44,6 +44,7 @@ function everyKind(): SecurityAlert[] {
     }),
     alert({ id: 'unseen:1', kind: 'device-unseen', name: 'Tablet' }),
     alert({ id: 'followup:1', kind: 'access-check-failed', vault: 'Ops', detail: 'unavailable' }),
+    alert({ id: 'org-invited:1', kind: 'org-invited', name: 'Familie' }),
     alert({ id: 'event:1', kind: 'breakglass-released', name: 'Bob', vault: 'Ops', at, until, decision: 'acknowledge' }),
     alert({ id: 'request:3', kind: 'access-request', severity: 'info', name: 'Dave', vault: 'Ops', detail: 'audit', at }),
     alert({ id: 'event:2', kind: 'grant-expired', severity: 'info', name: 'Bob', vault: 'Ops', at, decision: 'acknowledge' }),
@@ -56,7 +57,20 @@ describe('AlertsView', () => {
     data.security.alerts = everyKind();
     await openAlerts({ data });
     const list = within(screen.getByRole('list', { name: 'Meldungen' }));
-    expect(list.getAllByRole('listitem')).toHaveLength(12);
+    expect(list.getAllByRole('listitem')).toHaveLength(13);
+    expect(screen.queryByText(/Wird geladen …|Keine Meldungen\./)).toBeNull();
+    // Severity, title and time of a card; an alarm has an icon, and no time is shown where the alert has none.
+    const heads = list.getAllByRole('heading').map((heading) => heading.parentElement!);
+    expect(heads.map((head) => head.textContent).slice(0, 5)).toMatchInlineSnapshot(`
+      [
+        "AlarmTransparenz-Alarmvor 1 Stunde",
+        "AlarmNotfallzugriff angefragt: Bob für „Ops“vor 1 Stunde",
+        "AlarmNotfallzugriff angefragt: Carol für „Ops“vor 1 Stunde",
+        "WarnungKonflikte im Transparenzprotokoll",
+        "WarnungZeuge abababababababab… ohne aktuelle Gegenzeichnungvor 1 Stunde",
+      ]
+    `);
+    expect(heads.map((head) => head.querySelectorAll('svg').length)).toEqual([1, 1, 1, ...Array<number>(10).fill(0)]);
     expect(list.getByRole('heading', { name: 'Transparenz-Alarm' })).toBeTruthy();
     expect(list.getByText('Für ein Konto stehen zwei verschiedene Einträge an derselben Stelle.')).toBeTruthy();
     expect(list.getByText('Betrifft das Konto bob.')).toBeTruthy();
@@ -72,13 +86,14 @@ describe('AlertsView', () => {
     expect(list.getByText('Gerät „Tablet“ hinzugefügt')).toBeTruthy();
     expect(list.getByRole('heading', { name: '„Tablet“ seit 7 Tagen nicht gesehen' })).toBeTruthy();
     expect(list.getByText(/Der Dienst ist gerade nicht erreichbar\. Der nächste Abgleich/)).toBeTruthy();
+    expect(list.getByRole('heading', { name: 'Organisation „Familie“: wartet auf deine Aufnahme' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Notfallzugriff freigegeben: Bob in „Ops“' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Zugriffsanfrage von Dave für „Ops“' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Befristeter Zugriff von Bob auf „Ops“ beendet' })).toBeTruthy();
-    expect(list.getAllByText('Verschwindet, sobald die Ursache behoben ist.')).toHaveLength(7);
+    expect(list.getAllByText('Verschwindet, sobald die Ursache behoben ist.')).toHaveLength(8);
     // The alarm shows as a banner and on the sidebar entry.
     expect(screen.getByRole('alert').textContent).toContain('Sicherheitsalarm');
-    expect(nav().getByRole('button', { name: 'Meldungen 12 offene Meldungen' })).toBeTruthy();
+    expect(nav().getByRole('button', { name: 'Meldungen 13 offene Meldungen' })).toBeTruthy();
     await expectAccessible();
   });
 

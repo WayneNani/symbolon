@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Fork inspection and acceptance of a resolution (03 FR-4, FR-5, 05 §5, OI-40): 'symbolon fork' compares the
@@ -181,7 +182,7 @@ func (x *device) signerNames(ids []logs.ID) string {
 func (x *device) saveDistrust() error {
 	s := x.d.Saved()
 	s.Distrust = mergeKids(s.Distrust, x.d.Log().RemovedKids())
-	x.f.Saved = sealSaved(x.kek, x.f.Authority, s.Encode())
+	x.f.Saved = devicelayer.SealSaved(x.kek, x.f.Authority, s.Encode())
 	return x.h.saveDevice(x.f)
 }
 
@@ -234,7 +235,7 @@ func readBranch(path string) ([]*logs.Entry, error) {
 	if err := cbor.Unmarshal(b, &raw); err != nil {
 		return nil, cliError("the file is not a branch written by 'symbolon fork export'")
 	}
-	return decodeEntries(raw)
+	return logs.DecodeEntries(raw)
 }
 
 // forkResolve resolves an account-log fork with a recovery code (05 §5 steps 2–4, OI-66). The branch the server

@@ -391,58 +391,29 @@ func (x *simDevice) release(v logs.ID) error {
 	return nil
 }
 
-// readmit helps devices for which a vault still waits although no admin has anything to release (OI-340): the devices of
-// the admins accepted a head before its author rotated, gave up its rights and was removed, so they do not list it. An
-// admin gives the author the right to write again and takes it away, which anchors its heads (04 HD-3).
-// Only admins whose own sync of the vault succeeded do that; the others wait for a decision of their own (crossed).
-func (w *sim) readmit(devices []*simDevice, last map[*simDevice]map[logs.ID]error) {
+// decide lets an admin release what keeps a vault waiting on any device (03 AN-4), also if its own device accepted the
+// heads before (04 HD-3).
+func (w *sim) decide(devices []*simDevice) {
 	for _, y := range devices {
 		for _, v := range y.stuck {
-			shown, err := y.e.ReleasableVault(w.ctx, v)
-			if err != nil {
-				w.t.Logf("%s: what waits in %s: %v", y.name, w.vaultName(v), err)
-			}
-			i := slices.IndexFunc(devices, func(x *simDevice) bool {
-				return x.e != nil && w.past[0].now(v, x.account) == logs.RoleAdmin && last[x][v] == nil
-			})
-			if i < 0 || len(shown.Accounts()) == 0 {
-				continue
-			}
-			x, author := devices[i], shown.Accounts()[0]
-			if !x.e.OwnerAccepted(v) { // the user has not used the vault so far (05 SH-11)
-				err := x.accept(v)
+			for _, x := range devices {
+				if x.e == nil || w.past[0].now(v, x.account) != logs.RoleAdmin {
+					continue
+				}
+				var err error
+				if slices.Contains(x.waiting, v) { // the user has not used the vault so far (05 SH-11)
+					err = x.accept(v)
+				}
 				if err == nil {
-					_, err = x.refresh()
-				}
-				if err != nil {
-					w.t.Fatalf("P2: %s cannot use %s: %v", x.name, w.vaultName(v), err)
-				}
-				if slices.Contains(x.stuck, v) { // now it sees what waits itself
-					if err := x.release(v); err != nil {
-						w.t.Fatalf("P2: %s cannot release %s: %v", x.name, w.vaultName(v), err)
-					}
-					w.check(x)
-					return
+					err = x.release(v)
 				}
 				w.check(x)
-			}
-			w.t.Logf("%s: admits %s to %s again and removes it", x.name, w.accountName(author), w.vaultName(v))
-			give := func() error { return x.setRole(v, author, logs.RoleWrite) }
-			if w.past[0].now(v, author) == logs.RoleNone {
-				give = func() error {
-					return x.e.Grant(w.ctx, x.d, v, []sync.Share{{Account: author, Role: logs.RoleWrite}})
+				if err == nil {
+					break
 				}
+				w.t.Logf("%s: release of %s: %v", x.name, w.vaultName(v), err)
+				w.noAlarm(x, "release at the end", err)
 			}
-			if err := give(); err != nil {
-				w.t.Fatalf("P2: %s cannot admit %s again: %v", x.name, w.accountName(author), err)
-			}
-			w.check(x)
-			if err := x.revoke(v, author); err != nil {
-				w.t.Fatalf("P2: %s cannot remove %s again: %v", x.name, w.accountName(author), err)
-			}
-			w.check(x)
-			w.stats["admitted again and removed (OI-340)"]++
-			return // the others sync first
 		}
 	}
 }

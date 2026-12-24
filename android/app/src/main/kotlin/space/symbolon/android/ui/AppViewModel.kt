@@ -387,11 +387,18 @@ class AppViewModel(
     /** Shows item [id]; false when it cannot be read (the message says why). */
     private suspend fun Action.showItem(id: String): Boolean {
         val item = call { backend.item(id) } ?: return false
-        val shown = show {
-            it.copy(screen = Screen.Item(id), item = item, revealed = emptyMap(), totp = null, editor = null,
-                history = null, diff = null, diffFrom = null, diffRevealed = emptyMap())
-        }
+        val shown = goTo(Screen.Item(id)) { it.copy(item = item) }
         if (shown && item.hasTotp) startTotp(id)
+        return shown
+    }
+
+    /** Opens [screen]. Everything of the item shown until now is gone; [change] adds what the new screen shows. */
+    private fun Action.goTo(screen: Screen, change: (UiState) -> UiState = { it }): Boolean {
+        val shown = show {
+            change(it.copy(screen = screen, item = null, revealed = emptyMap(), totp = null, editor = null,
+                history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), share = null))
+        }
+        if (shown) totpJob?.cancel()
         return shown
     }
 
@@ -401,13 +408,9 @@ class AppViewModel(
     }
 
     private fun Action.back() {
-        totpJob?.cancel()
         when (val s = state.value.screen) {
             is Screen.Item -> toVault()
-            is Screen.Edit -> {
-                show { it.copy(editor = null) }
-                if (s.itemId != null) open(s.itemId) else toVault()
-            }
+            is Screen.Edit -> if (s.itemId != null) open(s.itemId) else toVault()
             is Screen.History -> open(s.itemId)
             is Screen.AcceptAlarm -> show {
                 it.copy(screen = Screen.Alerts, acceptChecked = false, acceptAgain = false, transparency = null)
@@ -419,10 +422,7 @@ class AppViewModel(
                 stopAgents()
                 toVault()
             }
-            is Screen.Share -> {
-                show { it.copy(share = null) }
-                open(s.itemId)
-            }
+            is Screen.Share -> open(s.itemId)
             Screen.AddDevice -> {
                 declinePairing()
                 toVault()
@@ -439,11 +439,9 @@ class AppViewModel(
     }
 
     private fun Action.toVault() {
-        val shown = show {
-            it.copy(screen = Screen.Vault, item = null, revealed = emptyMap(), totp = null, editor = null,
-                history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), trash = emptyList(),
-                report = null, settings = null, alerts = emptyList(), transparency = null, confirm = null,
-                share = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
+        val shown = goTo(Screen.Vault) {
+            it.copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(), transparency = null,
+                confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
                 agentArmed = false, waiting = emptyList(), waitingNext = "", acceptProblem = null)
         }
         if (!shown) return
@@ -487,18 +485,14 @@ class AppViewModel(
             tell("Es gibt keinen Tresor, in den du schreiben darfst.")
             return@launch
         }
-        totpJob?.cancel()
-        show { it.copy(screen = Screen.Edit(null), editor = EditorState.create(vault.id)) }
+        goTo(Screen.Edit(null)) { it.copy(editor = EditorState.create(vault.id)) }
     }
 
     /** Edits the item shown. */
     fun editItem() {
         val item = state.value.item ?: return
         if (item.type !in Schemas.types) return
-        totpJob?.cancel()
-        action().show {
-            it.copy(screen = Screen.Edit(item.id), editor = EditorState.edit(item), revealed = emptyMap(), totp = null)
-        }
+        action().goTo(Screen.Edit(item.id)) { it.copy(editor = EditorState.edit(item)) }
     }
 
     /** Changes the editor's state (typing, adding and removing fields, the type of a new item). */
@@ -579,8 +573,7 @@ class AppViewModel(
 
     fun openTrash() = launch {
         val t = call { backend.listTrash() } ?: return@launch
-        totpJob?.cancel()
-        show { it.copy(screen = Screen.Trash, trash = t, item = null, revealed = emptyMap(), totp = null) }
+        goTo(Screen.Trash) { it.copy(trash = t) }
     }
 
     private suspend fun Action.reloadTrash() {
@@ -657,10 +650,7 @@ class AppViewModel(
     /** Shows this device's confirmation code and waits for the other device. */
     fun confirmDevice() = launch {
         val code = call { backend.startConfirmation() } ?: return@launch
-        totpJob?.cancel()
-        val shown = show {
-            it.copy(screen = Screen.ConfirmDevice, confirmCode = code, item = null, revealed = emptyMap(), totp = null)
-        }
+        val shown = goTo(Screen.ConfirmDevice) { it.copy(confirmCode = code) }
         if (!shown) return@launch // the lock ended the confirmation in the core as well
         val onScreen = { live && state.value.screen == Screen.ConfirmDevice }
         val done = try {
@@ -687,11 +677,7 @@ class AppViewModel(
 
     fun openWaiting() = launch {
         val p = call { backend.waitingVaults("") } ?: return@launch
-        totpJob?.cancel()
-        show {
-            it.copy(screen = Screen.Waiting, waiting = p.vaults, waitingNext = p.next, item = null,
-                revealed = emptyMap(), totp = null)
-        }
+        goTo(Screen.Waiting) { it.copy(waiting = p.vaults, waitingNext = p.next) }
     }
 
     private suspend fun Action.reloadWaiting() {
@@ -749,11 +735,7 @@ class AppViewModel(
     fun openHistory() = launch {
         val item = state.value.item ?: return@launch
         val h = call { backend.history(item.id) } ?: return@launch
-        totpJob?.cancel()
-        show {
-            it.copy(screen = Screen.History(item.id), history = h, diff = null, diffFrom = null,
-                diffRevealed = emptyMap(), revealed = emptyMap(), totp = null)
-        }
+        goTo(Screen.History(item.id)) { it.copy(history = h) }
     }
 
     private fun currentRev(): Long? = state.value.history?.versions?.firstOrNull { it.current }?.rev
@@ -789,11 +771,7 @@ class AppViewModel(
 
     fun openAlerts() = launch {
         val a = call { backend.alerts() } ?: return@launch
-        totpJob?.cancel()
-        show {
-            it.copy(screen = Screen.Alerts, alerts = a, item = null, revealed = emptyMap(), totp = null,
-                editor = null, acceptChecked = false, acceptAgain = false)
-        }
+        goTo(Screen.Alerts) { it.copy(alerts = a, acceptChecked = false, acceptAgain = false) }
         refreshOverview()
     }
 
@@ -905,8 +883,7 @@ class AppViewModel(
     /** The transparency status (a scan, TL-3b). */
     fun openTransparency() = launch {
         val t = call { backend.transparency() } ?: return@launch
-        totpJob?.cancel()
-        show { it.copy(screen = Screen.Transparency, transparency = t, item = null, revealed = emptyMap()) }
+        goTo(Screen.Transparency) { it.copy(transparency = t) }
     }
 
     /** Sets the witnesses (TL-5): kids separated by white space and the number that must co-sign. */
@@ -927,14 +904,12 @@ class AppViewModel(
 
     fun openReport() = launch {
         val r = call { backend.securityReport() } ?: return@launch
-        totpJob?.cancel()
-        show { it.copy(screen = Screen.Report, report = r, item = null, revealed = emptyMap()) }
+        goTo(Screen.Report) { it.copy(report = r) }
     }
 
     fun openSettings() = launch {
         val s = call { backend.settings() } ?: return@launch
-        totpJob?.cancel()
-        show { it.copy(screen = Screen.Settings, settings = s, item = null, revealed = emptyMap()) }
+        goTo(Screen.Settings) { it.copy(settings = s) }
     }
 
     fun saveSettings(idleLockMinutes: Int, clipboardSeconds: Int) = launch {
@@ -992,10 +967,9 @@ class AppViewModel(
 
     fun openShare() {
         val item = state.value.item ?: return
-        totpJob?.cancel()
-        action().show {
-            it.copy(screen = Screen.Share(item.id), revealed = emptyMap(), totp = null,
-                share = ShareState(item.id, item.fields.map { f -> f.id }.toSet(), item.urls.isNotEmpty()))
+        action().goTo(Screen.Share(item.id)) {
+            val fields = item.fields.map { f -> f.id }.toSet()
+            it.copy(item = item, share = ShareState(item.id, fields, item.urls.isNotEmpty()))
         }
     }
 
@@ -1029,8 +1003,7 @@ class AppViewModel(
 
     fun openLinks() = launch {
         val l = call { backend.shareLinks() } ?: return@launch
-        totpJob?.cancel()
-        show { it.copy(screen = Screen.Links, links = l, item = null, revealed = emptyMap(), totp = null) }
+        goTo(Screen.Links) { it.copy(links = l) }
     }
 
     private suspend fun Action.reloadLinks() {
@@ -1046,11 +1019,7 @@ class AppViewModel(
     // Adding a new device from this one (spec/05 PR-9, PR-10).
 
     fun openAddDevice() {
-        totpJob?.cancel()
-        val shown = action().show {
-            it.copy(screen = Screen.AddDevice, pairRequest = null, item = null, revealed = emptyMap(), totp = null)
-        }
-        if (!shown) return
+        if (!action().goTo(Screen.AddDevice) { it.copy(pairRequest = null) }) return
         // The server accepts the new device's request only while this window is open (spec/05 PR-11).
         launch { call { backend.expectPairing() } }
     }
@@ -1116,8 +1085,7 @@ class AppViewModel(
 
     fun openIdp() = launch {
         val o = call { backend.idpOrgs() } ?: return@launch
-        totpJob?.cancel()
-        show { it.copy(screen = Screen.IdP, idpOrgs = o, item = null, revealed = emptyMap(), totp = null) }
+        goTo(Screen.IdP) { it.copy(idpOrgs = o) }
     }
 
     /** Starts the login and opens the IdP in the browser ([browse]: Custom Tab, false when none opened). */
@@ -1170,11 +1138,7 @@ class AppViewModel(
     /** Opens the approval screen (menu, the notification, after unlock) with the open requests. */
     fun openAgents() = launch {
         val list = call { backend.agentRequests() } ?: return@launch
-        totpJob?.cancel()
-        val shown = show {
-            it.copy(screen = Screen.Agents, item = null, revealed = emptyMap(), totp = null, editor = null)
-        }
-        if (!shown) return@launch
+        if (!goTo(Screen.Agents)) return@launch
         showAgents(list)
         startAgentPoll()
     }
@@ -1212,8 +1176,7 @@ class AppViewModel(
         if (state.value.screen == Screen.Agents) {
             showAgents(list)
         } else if (open && list.isNotEmpty() && state.value.screen == Screen.Vault) {
-            totpJob?.cancel()
-            show { it.copy(screen = Screen.Agents) }
+            goTo(Screen.Agents)
             showAgents(list)
             startAgentPoll()
         }
@@ -1282,7 +1245,6 @@ class AppViewModel(
     }
 
     private fun Action.startTotp(itemId: String) {
-        totpJob?.cancel()
         totpJob = viewModelScope.launch {
             // Only while the item is shown: the loop ends by itself after back or lock, even before a cancel.
             while (state.value.screen == Screen.Item(itemId)) {

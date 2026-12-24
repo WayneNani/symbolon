@@ -83,24 +83,22 @@ func TestSavedUnreadVault(t *testing.T) {
 	a.must("", "item", "add", "--vault", "home", "--type", "note", "--title", "first")
 }
 
-// TestSavedUnreadImport: a batch that was only not read back does not end the import.
-func TestSavedUnreadImport(t *testing.T) {
-	for name, n := range map[string]int{"settled by the next head": importBatch + 1, "the last head": importBatch} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			a := w.cli()
-			a.initAccount("alice")
-			after := w.unread(openDeviceForTest(t, a).personal())
-			w.onSleep = func() bool { w.hidden = nil; return false }
-			r := a.run("", "import", tempFile(t, "many.csv", manyCSV(n)))
-			after()
-			if last := n == importBatch; last != (r.code != 0) || last != strings.Contains(r.err, "SAVED, but not read back yet") {
-				t.Fatalf("%+v", r)
-			}
-			if got := strings.Count(a.must("", "item", "list"), "site-"); got != n {
-				t.Fatalf("%d items, want %d", got, n)
-			}
-		})
+// TestSavedUnreadSubmission: a submission whose item is saved leaves the inbox, so that it cannot be imported twice.
+func TestSavedUnreadSubmission(t *testing.T) {
+	w := newWorld(t)
+	a := w.cli()
+	a.initAccount("alice")
+	url := strings.TrimSpace(a.must("", "request-link", "create", "--purpose", "Zugang", "--field", "Benutzer"))
+	_, _, err := w.submitLink(url, "", "admin")
+	noErr(t, err)
+	after := w.unread(openDeviceForTest(t, a).personal())
+	r := a.run("", "request-link", "accept", logs.ID(parseRequestURL(t, url).ID).String()[:8]+"/1", "--yes")
+	after()
+	if r.code == 0 || !strings.Contains(r.err, "SAVED, but not read back yet") {
+		t.Fatalf("%+v", r)
+	}
+	if out := a.must("", "request-link", "inbox"); !strings.Contains(out, "No pending submissions.") {
+		t.Fatalf("inbox:\n%s", out)
 	}
 }
 

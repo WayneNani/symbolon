@@ -916,6 +916,31 @@ func TestRotateFetches(t *testing.T) {
 	ok(t, err)
 }
 
+// TestLoadVaultKeysOnce: a device that holds every key of a vault fetches none; a key that is not the one of the log,
+// left of an epoch that a fork resolution replaced, does not count and is fetched again.
+func TestLoadVaultKeysOnce(t *testing.T) {
+	f := newFam(t)
+	w, a := f.w, f.a
+	v := a.sharedVault(t)
+	s := a.withSpy()
+	load := func() error {
+		_, err := a.e.LoadVaultKeys(w.ctx, a.d, v)
+		return err
+	}
+	ok(t, load())
+	s.getEnvs = func([]byte) error { return errBoom }
+	ok(t, load())
+	tk, err := a.e.Keys().TK(items.ID(v), 0)
+	ok(t, err)
+	a.e.Keys().Hold(v, 0, bytes.Repeat([]byte{1}, len(tk)))
+	want(t, load(), errBoom)
+	s.getEnvs = nil
+	ok(t, load())
+	if got, _ := a.e.Keys().TK(items.ID(v), 0); !bytes.Equal(got, tk) {
+		t.Fatal("the wrong key stayed")
+	}
+}
+
 // TestLoadVaultKeysFetches: the keyring fetch failure is returned; an epoch-0 account fetches no identity wraps;
 // older identities are fetched once per operation; a TK that fails tk_commit stops the operation.
 func TestLoadVaultKeysFetches(t *testing.T) {

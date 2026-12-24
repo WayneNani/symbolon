@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/machine"
 )
 
 // Limits of the configuration (KE-13).
@@ -16,13 +18,19 @@ const (
 	MaxConfig  = 256 << 10
 	MaxClients = 32
 	MaxRules   = 256
-	maxClient  = 63
 )
 
 // Token length bounds (KE-6).
 const (
 	MinToken = 43
 	MaxToken = 256
+)
+
+// Grammars of the configuration and of the tokens (KE-6, KE-13).
+var (
+	clientName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	tokenHash  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	token      = regexp.MustCompile(fmt.Sprintf(`^[A-Za-z0-9+/=_-]{%d,%d}$`, MinToken, MaxToken))
 )
 
 // Config is the parsed configuration: the clients that may call the webhook.
@@ -46,7 +54,7 @@ func (c Client) String() string { return c.Name }
 func (c Client) GoString() string { return c.Name }
 
 // Allows reports whether one of the client's rules allows the reference.
-func (c *Client) Allows(r Ref) bool {
+func (c *Client) Allows(r machine.Ref) bool {
 	for _, u := range c.Rules {
 		if u.Allows(r) {
 			return true
@@ -112,16 +120,11 @@ func ParseConfig(b []byte) (*Config, error) {
 var errClient = errors.New("invalid name, token_sha256 or allow-list size")
 
 func parseClient(fc fileClient) (Client, error) {
-	if !clientName(fc.Name) {
+	if !clientName.MatchString(fc.Name) {
 		return Client{}, errClient
 	}
-	if len(fc.TokenSHA256) != 2*crypto.HashSize {
+	if !tokenHash.MatchString(fc.TokenSHA256) {
 		return Client{}, errClient
-	}
-	for i := range len(fc.TokenSHA256) {
-		if !lowerHex(fc.TokenSHA256[i]) {
-			return Client{}, errClient
-		}
 	}
 	h, _ := hex.DecodeString(fc.TokenSHA256) // 64 lowercase hex digits always decode
 	if len(fc.Allow) == 0 {
@@ -142,60 +145,12 @@ func parseClient(fc fileClient) (Client, error) {
 	return cl, nil
 }
 
-// clientName reports whether s matches [a-z0-9][a-z0-9-]{0,62}.
-func clientName(s string) bool {
-	if s == "" {
-		return false
-	}
-	if len(s) > maxClient {
-		return false
-	}
-	if !lowerAlnum(s[0]) {
-		return false
-	}
-	for i := range len(s) {
-		if s[i] == '-' {
-			continue
-		}
-		if !lowerAlnum(s[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-func lowerAlnum(c byte) bool {
-	if in(c, '0', '9') {
-		return true
-	}
-	return in(c, 'a', 'z')
-}
-
 // CheckToken checks the grammar of a token (KE-6): MinToken…MaxToken characters of A-Z a-z 0-9 + / = _ -.
 func CheckToken(t string) error {
-	if len(t) < MinToken {
+	if !token.MatchString(t) {
 		return ErrToken
-	}
-	if len(t) > MaxToken {
-		return ErrToken
-	}
-	for i := range len(t) {
-		if !tokenByte(t[i]) {
-			return ErrToken
-		}
 	}
 	return nil
-}
-
-func tokenByte(c byte) bool {
-	if alnum(c) {
-		return true
-	}
-	switch c {
-	case '+', '/', '=', '_', '-':
-		return true
-	}
-	return false
 }
 
 // TokenHash returns the lowercase hex SHA-256 of a token, as the configuration stores it.

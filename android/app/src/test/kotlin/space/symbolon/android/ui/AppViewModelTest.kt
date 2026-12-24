@@ -14,6 +14,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -277,6 +279,36 @@ class AppViewModelTest {
         assertTrue(s.items.isEmpty())
         assertNull(s.totp)
         advanceUntilIdle()
+    }
+
+    /** Whatever opens next, no value and no code of the item left stays in the state, and its codes stop. */
+    @Test
+    fun leavingAnItemDropsItsValues() = test {
+        val b = FakeBackend()
+        val vm = model(b)
+        vm.unlock()
+        advanceUntilIdle()
+        val open = listOf(vm::openTrash, vm::openAlerts, vm::openTransparency, vm::openReport, vm::openSettings,
+            vm::openLinks, vm::openWaiting, vm::openIdp, vm::openAgents, vm::openAddDevice, vm::openHistory,
+            vm::openShare, vm::editItem, vm::newItem, vm::confirmDevice, vm::back)
+        for (leave in open) {
+            vm.open("v:1")
+            runCurrent()
+            vm.toggleReveal("0.1")
+            runCurrent()
+            assertNotNull(leave.name, vm.state.value.totp)
+            assertTrue(leave.name, vm.state.value.revealed.isNotEmpty())
+            leave()
+            runCurrent()
+            val s = vm.state.value
+            assertNotEquals(leave.name, Screen.Item("v:1"), s.screen)
+            assertNull(leave.name, s.totp)
+            assertTrue(leave.name, s.revealed.isEmpty())
+            if (s.screen !is Screen.Share) assertNull(leave.name, s.item)
+            val codes = b.totpCalls
+            advanceTimeBy(31_000)
+            assertEquals(leave.name, codes, b.totpCalls)
+        }
     }
 
     @Test

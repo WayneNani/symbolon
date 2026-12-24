@@ -15,7 +15,8 @@ type noted struct {
 	sync.Transport
 	roles []statedRole
 	heads []sync.HeadAppend
-	fail  string // the role whose change does not reach the server once
+	list  []sync.Membership // what the server lists as members, nil: the truth
+	fail  string            // the role whose change does not reach the server once
 }
 
 type statedRole struct {
@@ -31,6 +32,13 @@ func (n *noted) SetVaultMember(ctx context.Context, v, account logs.ID, role str
 		return errBoom
 	}
 	return n.Transport.SetVaultMember(ctx, v, account, role, logSeq)
+}
+
+func (n *noted) ListVaultMembers(ctx context.Context, v logs.ID) ([]sync.Membership, error) {
+	if n.list != nil {
+		return slices.Clone(n.list), nil
+	}
+	return n.Transport.ListVaultMembers(ctx, v)
 }
 
 func (n *noted) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {

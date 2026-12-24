@@ -14,7 +14,6 @@ import (
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/health"
-	"github.com/WayneNani/symbolon/core/items"
 )
 
 // fakePwned is the range service of the test world: per password a breach count, padding for everything else.
@@ -330,35 +329,5 @@ func TestHealthLocalFiles(t *testing.T) {
 	noenv := &env{getenv: func(string) string { return "" }, stdout: &strings.Builder{}, stderr: &strings.Builder{}}
 	if _, _, err := healthFile(context.Background(), noenv); err == nil {
 		t.Fatal("no home directory")
-	}
-}
-
-func TestStampPassword(t *testing.T) {
-	t.Parallel()
-	login := func(pws ...string) *items.Plain {
-		p := &items.Plain{Type: items.TypeLogin}
-		for _, pw := range pws {
-			p.Fields = append(p.Fields, items.Field{Kind: items.KindPassword, Value: pw})
-		}
-		return p
-	}
-	for _, tc := range []struct {
-		name string
-		old  []string
-		p    *items.Plain
-		want uint64
-	}{
-		{"new with password", nil, login("a"), 9},
-		{"new without password", nil, login(), 0},
-		{"unchanged", []string{"a"}, login("a"), 0},
-		{"changed", []string{"a"}, login("b"), 9},
-		{"added", []string{"a"}, login("a", "b"), 9},
-		{"removed", []string{"a"}, login(), 9},
-		{"note", nil, &items.Plain{Type: items.TypeNote, Fields: []items.Field{{Kind: items.KindPassword, Value: "x"}}}, 0},
-	} {
-		stampPassword(tc.old, tc.p, 9)
-		if tc.p.PwChanged != tc.want {
-			t.Errorf("%s: %d", tc.name, tc.p.PwChanged)
-		}
 	}
 }

@@ -99,3 +99,12 @@ func TestUnicodeVersion(t *testing.T) {
 			"golang.org/x/text or Go version", norm.Version, UnicodeVersion)
 	}
 }
+
+func TestDisplay(t *testing.T) { // 18 RL-3
+	for in, want := range map[string]string{"a\tb\nc": "a\tb\nc", "\x1b[31m": `\u001b[31m`, "a\u202eb": `a\u202eb`,
+		"\u200f": `\u200f`, "\u0085": `\u0085`, "\x00\b": `\u0000\u0008`, "ok ü": "ok ü", "": ""} {
+		if got := Display(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}

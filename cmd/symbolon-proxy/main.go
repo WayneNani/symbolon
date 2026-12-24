@@ -34,9 +34,5 @@ func main() {
 // dial signs the agent identity in as a machine (05 §17 SV-9).
 func dial(ctx context.Context, server string, roots *x509.CertPool, account logs.ID,
 	id *machine.Identity) (agentclient.Transport, error) {
-	cl, err := client.New(client.Config{Server: server, RootCAs: roots})
-	if err != nil {
-		return nil, err
-	}
-	return cl.SignInMachine(ctx, account, id.ID(), id.Keys())
+	return client.DialMachine(ctx, server, roots, account, id)
 }

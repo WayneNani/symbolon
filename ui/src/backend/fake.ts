@@ -300,7 +300,7 @@ export class FakeBackend implements VaultBackend {
         ? undefined
         : new FakeImport({
             locked: () => this.state === 'locked',
-            vaults: () => this.data.vaults.map((vault) => ({ ownerAccepted: true, ...vault })),
+            vaults: () => this.data.vaults,
             titles: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map((i) => i.detail.title),
             add: (vaultId, titles) => {
               for (const title of titles) {
@@ -440,7 +440,6 @@ export class FakeBackend implements VaultBackend {
       const live = this.live();
       return {
         vaults: this.data.vaults.map((vault) => ({
-          ownerAccepted: true,
           ...vault,
           itemCount: live.filter((item) => item.detail.vaultId === vault.id).length,
         })),

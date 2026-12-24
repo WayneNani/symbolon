@@ -795,10 +795,11 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   grant that lost the race for its position leaves such a membership). The head of an org vault whose org policy requires an IdP login that the receiver does not hold
   (24 IP-17: a paired device has none yet) is not compared either: the receiver loads none of its keys and accepts
   none of its heads (fail closed), its vault log is still validated up to the handed-over position (the log needs no
-  login, IP-18), and the heads follow at the first sync after its own login. A handed-over vault is used whoever owns
-  it (05 SH-11): the giver is a confirmed device of the user that uses it. Pairing does not fail on it; the same
-  holds for the gossip comparison (XC-2). A vault that waits (XC-2) does not stop the merge: its handed-over log position
-  becomes the high-water mark, and its head is compared with the next gossip. Org logs are compared in the same way, after the org pins are merged
+  login, IP-18), and the heads follow at the first sync after its own login. A handed-over vault is used with the
+  giver's acceptance of its owner: the pins (HO-2) and org pins are merged first (05 SH-11). Pairing does not fail on a
+  vault whose owner is not accepted (it is left out, as in the gossip comparison, XC-2). A vault that waits (XC-2)
+  does not stop the merge: its handed-over log position becomes the high-water mark, and its head is compared with the
+  next gossip. Org logs are compared in the same way, after the org pins are merged
   (HO-3): a handed-over position is fetched and validated; for an org without a pin, a log the server refuses to serve
   and a log that waits for an anchor (03 AN-1) it becomes the high-water mark. The position of an org whose pin
   conflicts (HO-3) names another log and is ignored.

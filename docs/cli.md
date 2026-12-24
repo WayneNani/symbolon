@@ -865,9 +865,8 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   Sicherheitsnummer. **`vault accept <tresor-id> --name <kontakt>`** fragt nach und nimmt das Konto als Kontakt an;
   danach erscheinen alle Tresore, die es mit dir teilt. `contact add <handle>` bewirkt dasselbe. Wer nicht zustimmt,
   muss nichts tun. Für den Tresor einer Organisation braucht es eine Einladung (`org join`).
-  Tresore, die schon vor dieser Regel benutzt wurden, bleiben und tragen den Hinweis `owner not accepted`:
-  annehmen mit `vault accept`, nicht mehr benutzen mit **`vault decline <tresor>`**. Die Zustimmung gilt für dieses
-  Gerät; ein neu gekoppeltes übernimmt sie. Nach einer Wiederherstellung ohne anderes Gerät ist sie neu zu geben.
+  Die Zustimmung gilt für alle deine Geräte, auch nach einer Wiederherstellung: Sie steht mit dem Kontakt im
+  persönlichen Tresor.
 - **Kein Platz im lokalen Zustand** (07 CS-22): Der Zustand eines Geräts fasst höchstens 16 MiB, das reicht für rund
   100 000 Einträge mit je einigen Änderungen über alle Tresore. Passt ein weiterer großer Tresor nicht hinein, meldet
   das jeder Befehl; der Tresor ist auf diesem Gerät nicht nutzbar, alles andere läuft weiter. Endgültig

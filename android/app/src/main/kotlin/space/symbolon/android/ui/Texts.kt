@@ -374,18 +374,11 @@ object Texts {
         else -> "Wartende Tresore (${o.waiting})"
     }
 
-    /** The vaults in use whose owner the user never accepted; null without one. */
-    fun notAccepted(o: Overview?): String? {
-        val names = o?.vaults.orEmpty().filter { !it.ownerAccepted }.joinToString(", ") { "„${it.name}“" }
-        return if (names.isEmpty()) null else "Besitzer nie angenommen: $names"
-    }
-
     fun waitingTitle(v: WaitingVault): String {
         val owner = "(${v.ownerId.take(8)}…)"
         return when {
             v.kind == "org" -> "Von einer Organisation $owner, der dieses Gerät nicht beigetreten ist"
             v.kind != "account" -> "Tresor ${v.id.take(8)}… lässt sich nicht prüfen"
-            v.inUse -> "„${v.name}“ von " + v.ownerName.ifEmpty { "einem unbekannten Konto $owner" }
             v.ownerName.isNotEmpty() -> "Von ${v.ownerName}"
             else -> "Von einem unbekannten Konto $owner"
         }
@@ -397,10 +390,6 @@ object Texts {
                 "bei (symbolon org join); danach ist der Tresor da.",
         )
         v.kind != "account" -> listOf(errorText(v.problem))
-        v.inUse -> listOf(
-            "Diesen Tresor benutzt Symbolon schon, aber du hast seinen Besitzer nie angenommen. Nimm ihn an, wenn du " +
-                "weißt, wem er gehört. Sonst gib den Tresor ab.",
-        )
         else -> listOf(
             "Tresor ${v.id.take(8)}… · " + when (v.role) {
                 "admin" -> "verwalten"

@@ -373,7 +373,7 @@ describe('FakeBackend', () => {
 });
 
 describe('FakeConsent', () => {
-  it('pages, accepts every vault of an owner and gives one up', async () => {
+  it('pages and accepts every vault of an owner', async () => {
     const consent = new FakeBackend({ locked: false, consent: true }).consent as NonNullable<FakeBackend['consent']>;
     const [first] = consent.vaults as [(typeof consent.vaults)[number]];
     consent.vaults = [first, { ...first, id: 'b' }, { ...first, id: 'c', ownerId: 'other' }];
@@ -386,8 +386,6 @@ describe('FakeConsent', () => {
     await expect(consent.acceptVaultOwner('b', '')).rejects.toMatchObject({ code: 'invalid' });
     await consent.acceptVaultOwner('b', 'mara');
     expect(consent.vaults.map((v) => v.id)).toEqual(['c']);
-    await consent.declineVault('c');
-    expect(consent.vaults).toEqual([]);
     const locked = new FakeBackend({ locked: true }).consent as NonNullable<FakeBackend['consent']>;
     await expect(locked.getWaitingVaults('')).rejects.toMatchObject({ code: 'locked' });
   });

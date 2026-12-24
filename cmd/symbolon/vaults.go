@@ -205,8 +205,8 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 		if args[0] == "fork" {
 			return cmdLogFork(ctx, e, logs.KindVault, args[1:]) // 03 FR-6…FR-8 (logfork_cmds.go)
 		}
-		if args[0] == "accept" || args[0] == "decline" {
-			return cmdVaultConsent(ctx, e, args[0], args[1:]) // 05 SH-11 (consent_cmds.go)
+		if args[0] == "accept" {
+			return cmdVaultAccept(ctx, e, args[1:]) // 05 SH-11 (consent_cmds.go)
 		}
 		if ok, err := vaultAccess(ctx, e, args); ok {
 			return err
@@ -214,7 +214,7 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 	}
 	fs := flags(e, "vault", "create [--shared] [--org <org>] <name> | list [--after <vault id>] | "+
 		"audit <vault> [--limit N] | "+
-		"accept <vault id> [--name <contact>] | decline <vault id> | release <vault> | rekey <vault> | "+
+		"accept <vault id> [--name <contact>] | release <vault> | rekey <vault> | "+
 		"fork <vault> [show | accept | resolve]")
 	shared := fs.Bool("shared", false, "a vault for sharing with other accounts (kind shared) instead of a secrets vault")
 	org := fs.String("org", "", "owned by this org (implies --shared)")
@@ -225,7 +225,7 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	if len(pos) == 0 {
-		return usageErr("vault create [--shared] [--org <org>] <name> | list | accept <vault id> | decline <vault id> | " +
+		return usageErr("vault create [--shared] [--org <org>] <name> | list | accept <vault id> | " +
 			"audit <vault> | release <vault> | rekey <vault>")
 	}
 	after, err := waitingSince(*afterArg)
@@ -252,7 +252,7 @@ func cmdVault(ctx context.Context, e *env, args []string) error {
 	case pos[0] == "rekey" && len(pos) == 2:
 		return x.vaultRekey(ctx, pos[1])
 	}
-	return usageErr("vault create [--shared] [--org <org>] <name> | list | accept <vault id> | decline <vault id> | " +
+	return usageErr("vault create [--shared] [--org <org>] <name> | list | accept <vault id> | " +
 		"audit <vault> | release <vault> | rekey <vault>")
 }
 
@@ -267,7 +267,7 @@ func (x *device) listVaults(ctx context.Context) error {
 	}
 	for _, v := range x.shared {
 		until, _ := x.eng.OwnGrant(v)
-		fmt.Fprintln(x.e.stdout, x.vaultLine(x.vaultName(v), v)+"  (shared with me"+untilNote(until)+x.ownerNote(v)+")")
+		fmt.Fprintln(x.e.stdout, x.vaultLine(x.vaultName(v), v)+"  (shared with me"+untilNote(until)+")")
 	}
 	x.listWaiting(ctx, logs.ID{})
 	return nil

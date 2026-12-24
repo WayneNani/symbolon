@@ -17,25 +17,6 @@ func (x *dev) restarted() *dev {
 	return x
 }
 
-// usedBefore brings x into the state of a client from before SH-11 that uses the vault v of owner: the state holds
-// the vault's head and log, and the owner's pin is only "seen".
-func (x *dev) usedBefore(owner *dev, v logs.ID) {
-	x.w.t.Helper()
-	x.accepts(owner)
-	x.mustRead(x.w.t, v, 1)
-	x.resealState(func(st *sync.ClientState) {
-		for i := range st.Peers {
-			if st.Peers[i].Account.Account == acct(owner) {
-				st.Peers[i].State = sync.PinSeen
-			}
-		}
-	})
-	x.restarted()
-	if x.e.OwnerAccepted(v) {
-		x.w.t.Fatal("the owner is still accepted")
-	}
-}
-
 // foreign lets an account that x never accepted share a vault with one item with x, as a server that works with this
 // account can arrange it.
 func (x *dev) foreign(name string) (*dev, logs.ID) {
@@ -95,7 +76,7 @@ func TestForeignVault(t *testing.T) {
 		SafetyNumber: crypto.SafetyNumber(x.d.Log().GenesisKid(), ref.Genesis)}); !reflect.DeepEqual(o, want) {
 		t.Fatalf("offer %+v, want %+v", o, want)
 	}
-	if !reflect.DeepEqual(x.e.State(), before) || holds(x.e.State(), v, acct(m)) || x.e.OwnerAccepted(v) {
+	if !reflect.DeepEqual(x.e.State(), before) || holds(x.e.State(), v, acct(m)) {
 		t.Fatal("the vault left a trace")
 	}
 	if !x.e.Idle() {
@@ -121,11 +102,7 @@ func TestForeignVault(t *testing.T) {
 		t.Fatalf("pin %+v", pin)
 	}
 	x.mustRead(t, v, 1)
-	if !x.e.OwnerAccepted(v) || !x.e.OwnerAccepted(own) {
-		t.Fatal("not accepted")
-	}
 	x.restarted().mustRead(t, v, 1)
-	want(t, x.e.DeclineVault(w.ctx, v), sync.ErrInvalid)
 	o, err = x.e.VaultOffer(w.ctx, v)
 	ok(t, err)
 	if o.Pin != sync.PinTOFU {
@@ -186,65 +163,77 @@ func TestForeignOrgVault(t *testing.T) {
 	}
 }
 
-// TestKnownVault: a vault that was in use from before the rule stays in use (05 SH-11, migration) until the user
-// gives it up; then it waits like a new one, and no older log of it is taken later (FR-1).
-func TestKnownVault(t *testing.T) {
+// TestAcceptRecorded (05 SH-11): the contacts that another own device recorded are accepted without a request to the
+// server; a pin of this device wins over a record, and a record with another genesis opens nothing.
+func TestAcceptRecorded(t *testing.T) {
 	w := newWorld(t)
 	x := w.create("x")
-	own := x.sharedVault(t)
 	m, v := x.foreign("mallory")
-	x.usedBefore(m, v)
-	x.mustRead(t, v, 1)
-	if x.e.OwnerAccepted(v) {
-		t.Fatal("the owner was accepted silently")
+	ref := m.d.Log().Ref()
+	before := x.e.State()
+	ok(t, x.e.AcceptRecorded(w.ctx, nil))
+	ok(t, x.e.AcceptRecorded(w.ctx, []logs.AccountRef{x.d.Log().Ref()}))
+	if !reflect.DeepEqual(x.e.State(), before) {
+		t.Fatal("nothing to accept changed the state")
 	}
-	mark, _ := lookupHWM(x.e.State().Logs.Vaults, v)
-	ok(t, x.e.DeclineVault(w.ctx, v))
-	st := x.e.State()
-	if h, _ := lookupHWM(st.Logs.Vaults, v); h != mark {
-		t.Fatalf("mark %+v, want %+v", h, mark)
+
+	other := ref
+	other.Genesis[0] ^= 1
+	ok(t, x.e.AcceptRecorded(w.ctx, []logs.AccountRef{other}))
+	_, err := x.read(v)
+	want(t, err, crypto.ErrKeyChanged)
+	ok(t, x.e.AcceptRecorded(w.ctx, []logs.AccountRef{ref})) // the pin stays
+	if p, _ := x.e.Pin(acct(m)); p.Account != other {
+		t.Fatalf("pin %+v", p)
 	}
-	for _, h := range st.Heads {
-		if h.Vault == v {
-			t.Fatal("the items stayed")
-		}
+
+	y := w.create("y")
+	w.srv.SetRole(v, acct(y), "read")
+	m.grant(t, v, logs.RoleRead, y)
+	ok(t, y.e.AcceptRecorded(w.ctx, []logs.AccountRef{ref}))
+	if p, _ := y.e.Pin(acct(m)); p != (sync.Pin{Account: ref, State: sync.PinTOFU, Since: w.clock}) {
+		t.Fatalf("pin %+v", p)
 	}
-	copies := map[logs.ID]bool{}
-	for _, c := range st.Copies {
-		copies[c.Log.ID] = true
+	y.restarted().mustRead(t, v, 1)
+	seen, _ := y.e.Pin(acct(m))
+	ok(t, y.e.AcceptRecorded(w.ctx, []logs.AccountRef{ref, other}))
+	if p, _ := y.e.Pin(acct(m)); p != seen {
+		t.Fatalf("pin %+v, want %+v", p, seen)
 	}
-	if copies[v] || !copies[own] {
-		t.Fatalf("log copies %v", copies)
+}
+
+// TestAcceptRecordedSeen: an account merely met while validating signatures becomes a contact with its record, unless
+// the record names another genesis (PN-3).
+func TestAcceptRecordedSeen(t *testing.T) {
+	f := newFam(t)
+	bob, carol := f.join(t, "bob"), f.join(t, "carol")
+	v := f.a.sharedVault(t)
+	f.a.grant(t, v, logs.RoleRead, bob, carol)
+	bob.mustRead(t, v, 1)
+	seen, _ := bob.e.Pin(acct(carol))
+	other := seen.Account
+	other.Genesis[0] ^= 1
+	ok(t, bob.e.AcceptRecorded(f.w.ctx, []logs.AccountRef{other}))
+	if p, _ := bob.e.Pin(acct(carol)); p != seen {
+		t.Fatalf("pin %+v, want %+v", p, seen)
 	}
-	for range 2 { // also after a restart
-		_, err := x.read(v)
-		want(t, err, sync.ErrNotAccepted)
-		_, err = x.e.Sync(w.ctx) // the mark stays, the vault does not come back
-		ok(t, err)
-		x.restarted()
+	ok(t, bob.e.AcceptRecorded(f.w.ctx, []logs.AccountRef{seen.Account}))
+	seen.State = sync.PinTOFU
+	if p, _ := bob.e.Pin(acct(carol)); p != seen {
+		t.Fatalf("pin %+v, want %+v", p, seen)
 	}
-	_, err := x.e.AcceptOwner(w.ctx, m.d.Log().Ref())
-	ok(t, err)
-	x.withRewriter(&rewriter{log: func(id logs.LogID, out [][]byte) [][]byte {
-		if id.ID != v {
-			return out
-		}
-		return out[:1]
-	}})
-	_, err = x.read(v)
-	want(t, err, sync.ErrRollback)
-	x.restarted().mustRead(t, v, 1)
 }
 
 // TestForeignVaultOtherDevice: gossip of an own device that uses such a vault does not bring it here, a handover of
-// the confirmed device that adds this one does (07 HO-1, XC-2).
+// the confirmed device that adds this one does, with its acceptance of the owner (07 HO-1, HO-2, XC-2).
 func TestForeignVaultOtherDevice(t *testing.T) {
 	w := newWorld(t)
 	x := w.create("x")
 	x.write(logs.NewID(), login("a"))
 	y := x.pair("y")
 	m, v := x.foreign("mallory")
-	x.usedBefore(m, v)
+	x.accepts(m)
+	x.mustRead(t, v, 1)
 	ak, ep := x.d.AK(), x.d.AKEpoch()
 	_, err := x.e.PublishGossip(w.ctx, ak, ep)
 	ok(t, err)

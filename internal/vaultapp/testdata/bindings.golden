@@ -34,7 +34,6 @@ CreateItem(string, ItemDraft) (string, error)
 CreateRequestLink(RequestLinkDraft) (CreatedLink, error)
 CreateShareLink(string, ShareLinkDraft) (CreatedLink, error)
 DeclineKeyAuthority(string) (error)
-DeclineVault(string) (error)
 DeleteAccount(string) (DeletionResult, error)
 DenyBrowserPairing(string) (error)
 DiscardRecoveryCodes() (error)
@@ -239,9 +238,9 @@ TransparencyAlarm {kind: string, at: *string, size: number, other: number, accou
 TransparencyView {on: bool, generation: number, size: number, witnessed: number, threshold: number, pqLow: bool, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
 VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
-VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool, ownerAccepted: bool}
+VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}
 WaitingEntryView {seq: number, type: string, account: string}
-WaitingVault {id: string, kind: string, ownerId: string, ownerName: string, safetyNumber: string, role: string, inUse: bool, name: string, problem: *string}
+WaitingVault {id: string, kind: string, ownerId: string, ownerName: string, safetyNumber: string, role: string, problem: *string}
 WaitingVaults {vaults: []WaitingVault, next: *string}
 WitnessView {name: string, keys: []string, postQuantum: bool, invalid: bool, size: number, at: *string, stale: bool}

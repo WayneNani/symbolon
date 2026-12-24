@@ -193,9 +193,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     override fun overview(): Overview {
         locked()
         return Overview(if (mailTrashed) 0 else 1, if (mailTrashed) 1 else 0, 0,
-            listOf(Vault("v", "Persönlich", "personal", true)) +
-                waiting.filter { it.inUse }.map { Vault(it.id, it.name, "family", true, ownerAccepted = false) },
-            alerts().size, alarm, waiting.count { !it.inUse }, false)
+            listOf(Vault("v", "Persönlich", "personal", true)), alerts().size, alarm, waiting.size, false)
     }
 
     /** Further entries of the notification area (sign-ins, emergency requests); "end" and "veto" remove one. */
@@ -274,12 +272,6 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         }
         if (v.ownerName.isEmpty() && (name.isEmpty() || ' ' in name)) throw BackendException(ErrorCode.INVALID)
         waiting = waiting.filter { it.ownerId != v.ownerId }
-    }
-
-    override fun declineVault(vaultId: String) {
-        locked()
-        calls += "decline-vault $vaultId"
-        waiting = waiting.map { if (it.id == vaultId) it.copy(inUse = false, name = "") else it }
     }
 
     // A missing client state and the confirmation (spec/07 CS-23).
@@ -604,7 +596,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     companion object {
         /** A vault of an account the user does not know. */
-        val strangersVault = WaitingVault("aaaaaaaa01", "account", "b81e6f0201", "", "12345 67890", "read", false, "", "")
+        val strangersVault = WaitingVault("aaaaaaaa01", "account", "b81e6f0201", "", "12345 67890", "read", "")
 
         /** A token for symbolon-proxy with two allow rules (the desktop's sample request). */
         val proxyRequest = AgentRequest(

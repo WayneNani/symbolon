@@ -3,7 +3,7 @@ package mobile
 import "github.com/WayneNani/symbolon/internal/vaultapp"
 
 // Vaults of accounts the user did not accept (05 SH-11, OI-327): they are in no list, no search and no autofill. The app
-// shows them apart, and the user accepts the owner after a look at the safety number, or gives the vault up.
+// shows them apart, and the user accepts the owner after a look at the safety number.
 
 // WaitingVault is a vault whose owner the user did not accept.
 type WaitingVault struct {
@@ -18,9 +18,6 @@ type WaitingVault struct {
 	SafetyNumber string
 	// Role is the role the vault gives this account.
 	Role string
-	// InUse: the vault was in use before the app asked for acceptance; Name is its name then, "" otherwise.
-	InUse bool
-	Name  string
 	// Problem is an error code, "" without one.
 	Problem string
 }
@@ -50,7 +47,7 @@ func waitingVaults(p vaultapp.WaitingVaults) *WaitingVaultList {
 	l := &WaitingVaultList{Next: deref(p.Next)}
 	for _, v := range p.Vaults {
 		l.v = append(l.v, WaitingVault{ID: v.ID, Kind: v.Kind, OwnerID: v.OwnerID, OwnerName: v.OwnerName,
-			SafetyNumber: v.SafetyNumber, Role: v.Role, InUse: v.InUse, Name: v.Name, Problem: deref(v.Problem)})
+			SafetyNumber: v.SafetyNumber, Role: v.Role, Problem: deref(v.Problem)})
 	}
 	return l
 }
@@ -60,6 +57,3 @@ func waitingVaults(p vaultapp.WaitingVaults) *WaitingVaultList {
 func (x *App) AcceptVaultOwner(vaultID, name string) error {
 	return x.b.AcceptVaultOwner(vaultID, name)
 }
-
-// DeclineVault gives up a vault in use whose owner the user did not accept: its items leave this device.
-func (x *App) DeclineVault(vaultID string) error { return x.b.DeclineVault(vaultID) }

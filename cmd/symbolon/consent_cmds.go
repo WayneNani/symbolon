@@ -12,39 +12,27 @@ import (
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
+const vaultAcceptUsage = "vault accept <vault id> [--name <contact>]"
+
 // maxOffers is how many waiting vaults one command describes; 'vault list --after' goes on from there.
 const maxOffers = 20
 
-const (
-	vaultAcceptUsage  = "vault accept <vault id> [--name <contact>]"
-	vaultDeclineUsage = "vault decline <vault id>"
-)
-
-// cmdVaultConsent handles 'vault accept' and 'vault decline' (05 SH-11).
-func cmdVaultConsent(ctx context.Context, e *env, sub string, args []string) error {
-	fs := flags(e, "vault "+sub, "<vault id>")
-	name := ""
-	usage := vaultDeclineUsage
-	if sub == "accept" {
-		usage = vaultAcceptUsage
-		fs = flags(e, "vault accept", "<vault id> [--name <contact>]")
-		fs.StringVar(&name, "name", "", "your name for the account that owns the vault")
-	}
+// cmdVaultAccept handles 'vault accept' (05 SH-11).
+func cmdVaultAccept(ctx context.Context, e *env, args []string) error {
+	fs := flags(e, "vault accept", "<vault id> [--name <contact>]")
+	name := fs.String("name", "", "your name for the account that owns the vault")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return usageErr("%s", usage)
+		return usageErr("%s", vaultAcceptUsage)
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
 		return err
 	}
-	if sub == "decline" {
-		return x.vaultDecline(ctx, pos[0])
-	}
-	return x.vaultAccept(ctx, pos[0], name)
+	return x.vaultAccept(ctx, pos[0], *name)
 }
 
 // waitingVault returns the waiting vault that an id prefix of at least 8 digits names.
@@ -60,22 +48,19 @@ func (x *device) waitingVault(name string) (logs.ID, bool) {
 	return logs.ID{}, false
 }
 
-// vaultAccept shows the owner of a vault that waits, or that is in use from before this client asked, and makes the
-// owner a contact after a question (05 SH-11, 02 PN-1).
+// vaultAccept shows the owner of a vault that waits and makes the owner a contact after a question (05 SH-11, 02 PN-1).
 func (x *device) vaultAccept(ctx context.Context, arg, name string) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
 	v, ok := x.waitingVault(arg)
 	if !ok {
-		var err error
-		if v, err = x.resolveVault(arg); err != nil {
+		v, err := x.resolveVault(arg)
+		if err != nil {
 			return err
 		}
-		if x.eng.OwnerAccepted(v) {
-			fmt.Fprintf(x.e.stdout, "Vault %s is in use; its owner is accepted.\n", x.vaultName(v))
-			return nil
-		}
+		fmt.Fprintf(x.e.stdout, "Vault %s is in use; its owner is accepted.\n", x.vaultName(v))
+		return nil
 	}
 	o, err := x.eng.VaultOffer(ctx, v)
 	if err != nil {
@@ -91,8 +76,8 @@ func (x *device) vaultAccept(ctx context.Context, arg, name string) error {
 	}
 	fmt.Fprintf(x.e.stdout, "Vault %s (you: %s) belongs to %s\n  account:       %s\n  safety number: %s\n"+
 		"Any server can make up an account and share a vault with you. Ask %s whether the vault is theirs, and compare "+
-		"the safety number in person or by a call.\nWith your acceptance the account becomes a contact: this device then "+
-		"uses every vault it shares with you.\n", shortID(v), o.Role, name, owner.Account, o.SafetyNumber, name)
+		"the safety number in person or by a call.\nWith your acceptance the account becomes a contact: your devices then "+
+		"use every vault it shares with you.\n", shortID(v), o.Role, name, owner.Account, o.SafetyNumber, name)
 	x.hold.reopen = true
 	if !yes(x.e, fmt.Sprintf("Accept %s? [y/N] ", oneLine(name))) {
 		return sync.ErrDeclined
@@ -133,28 +118,6 @@ func (x *device) ownerName(id logs.ID, name string) (string, error) {
 		}
 	}
 	return name, nil
-}
-
-// vaultDecline stops using a vault that is in use from before this client asked (05 SH-11).
-func (x *device) vaultDecline(ctx context.Context, arg string) error {
-	if v, ok := x.waitingVault(arg); ok {
-		fmt.Fprintf(x.e.stdout, "Vault %s is not used on this device; it stays that way until you accept its owner.\n",
-			shortID(v))
-		return nil
-	}
-	v, err := x.resolveVault(arg)
-	if err != nil {
-		return err
-	}
-	if x.eng.OwnerAccepted(v) {
-		return cliError("the owner of this vault is accepted; ask an admin of the vault to end the sharing")
-	}
-	name := x.vaultName(v)
-	if err := x.eng.DeclineVault(ctx, v); err != nil {
-		return err
-	}
-	fmt.Fprintf(x.e.stdout, "Vault %s (%s) is no longer used on this device.\n", name, shortID(v))
-	return nil
 }
 
 // waitingSince returns the vault that 'vault list --after' names; the empty name starts at the first.
@@ -219,14 +182,6 @@ func (x *device) notAccepted(name string) error {
 			"list)", sync.ErrNotFound, name)
 	}
 	return fmt.Errorf("%w: no vault named %q (symbolon vault list)", sync.ErrNotFound, name)
-}
-
-// ownerNote marks a shared vault that is in use only because it was before this client asked.
-func (x *device) ownerNote(v logs.ID) string {
-	if x.eng.OwnerAccepted(v) {
-		return ""
-	}
-	return fmt.Sprintf("; owner not accepted: symbolon vault accept|decline %s", shortID(v))
 }
 
 // waits reports whether a shared vault is left out because its owner is not accepted.

@@ -21,10 +21,6 @@ export interface WaitingVault {
   safetyNumber: string;
   /** The role the vault gives this account; "" for the other kinds. */
   role: 'read' | 'write' | 'admin' | '';
-  /** The vault was in use before the app asked for acceptance; it is until the user gives it up. */
-  inUse: boolean;
-  /** Its name, only for a vault in use. */
-  name: string;
   problem: BackendErrorCode | null;
 }
 
@@ -35,7 +31,7 @@ export interface WaitingVaults {
 }
 
 export interface ConsentBackend {
-  /** One page of the vaults that wait, those in use first; after "" starts. Asks the server. */
+  /** One page of the vaults that wait; after "" starts. Asks the server. */
   getWaitingVaults(after: string): Promise<WaitingVaults>;
   /**
    * Accepts the owner of a listed vault as a contact under name (ignored for a contact) and syncs; every vault of that
@@ -43,6 +39,4 @@ export interface ConsentBackend {
    * "integrity" when the server now shows another key for the owner, "not-found" for a vault that was not listed.
    */
   acceptVaultOwner(vaultId: string, name: string): Promise<void>;
-  /** Gives up a vault in use whose owner is not accepted: its items leave this device. A vault that waits stays unused. */
-  declineVault(vaultId: string): Promise<void>;
 }

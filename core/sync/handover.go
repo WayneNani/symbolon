@@ -45,9 +45,13 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 		if w.MinVersion > logs.Version {
 			return logs.ErrUnsupportedVersion
 		}
-		e.call.handed = true // the giver is the user's own confirmed device: the vaults it uses are known (05 SH-11)
-		// Org pins first: the vault logs of org-owned vaults validate only against them (PN-4, VL-7).
+		// The pins first: the vaults of the giver are used here only with its acceptances of their owners (05 SH-11), and
+		// the vault logs of org-owned vaults validate only against the org pins (PN-4, VL-7).
 		conflicts = mergeOrgs(w, h.Orgs)
+		peers, err := mergePins(w, h.Peers)
+		if err != nil {
+			return err
+		}
 		marks := h.Logs
 		marks.Orgs = slices.DeleteFunc(slices.Clone(marks.Orgs), func(o LogHWM) bool {
 			return slices.Contains(conflicts, o.ID) // positions of another org log than the pinned one
@@ -66,11 +70,7 @@ func (e *Engine) MergeHandover(ctx context.Context, raw []byte) ([]ID, error) {
 				}
 			}
 		}
-		c, err := mergePins(w, h.Peers)
-		if err != nil {
-			return err
-		}
-		conflicts = append(conflicts, c...)
+		conflicts = append(conflicts, peers...)
 		conflicts = append(conflicts, mergeMachines(w, h.Machines)...)
 		e.mergeTlog(w, h.Tlog)
 		w.RPID = h.RPID

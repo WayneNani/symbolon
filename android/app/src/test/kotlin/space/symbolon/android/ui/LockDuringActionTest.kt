@@ -144,7 +144,7 @@ class LockDuringActionTest {
         lock()
     }
     private val strangers = listOf(FakeBackend.strangersVault, FakeBackend.strangersVault.copy(id = "b", ownerId = "b"),
-        FakeBackend.strangersVault.copy(id = "used", ownerId = "c", inUse = true, name = "Haushalt"))
+        FakeBackend.strangersVault.copy(id = "c", ownerId = "c"))
     private val end = Alert("x", "registration-unknown", "warning", "abcd", "", "device", emptyList(), "", "", "end")
     private val owed = Alert("x", "broken-chain", "alarm", "", "Haushalt", "invalid", emptyList(), "", "", "complete")
 
@@ -174,9 +174,6 @@ class LockDuringActionTest {
         },
         Case("confirm", { go { openLinks() }; vm.askRevokeLink("l1") }) { vm.confirm() },
         Case("confirm", { alerts(); vm.askDecide("x") }, { extraAlerts = listOf(end) }) { vm.confirm() },
-        Case("confirm", { waiting(); go { moreWaiting() }; vm.askDeclineVault("used") }, { waiting = strangers }) {
-            vm.confirm()
-        },
         Case("confirmDevice", backend = { confirmed = false }) { vm.confirmDevice() },
         Case("openWaiting", backend = { waiting = strangers }) { vm.openWaiting() },
         Case("moreWaiting", { waiting() }, { waiting = strangers }) { vm.moreWaiting() },

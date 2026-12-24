@@ -3,9 +3,7 @@ import { useBackend } from '../backend/context';
 import type { ConsentBackend, WaitingVault } from '../backend/consent-types';
 import { errorCode } from '../backend/types';
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
-import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
-import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { Input, Label } from '../components/ui/input';
@@ -41,47 +39,28 @@ function titleOf(vault: WaitingVault, { t }: I18n): string {
   if (vault.kind === 'org') {
     return t('waiting.org', { id: owner });
   }
-  if (vault.inUse) {
-    return t('waiting.inUse.title', { name: vault.name, owner: vault.ownerName === '' ? t('waiting.inUse.owner', { id: owner }) : vault.ownerName });
-  }
   return vault.ownerName === '' ? t('waiting.account.unknown', { id: owner }) : t('waiting.account.known', { name: vault.ownerName });
 }
 
 /**
  * The vaults of accounts the user did not accept (spec/05 SH-11, OI-327): who shares them as far as this device knows,
- * the acceptance with a name and the safety number, and for a vault that was in use before the app asked, giving it up.
+ * and the acceptance with a name and the safety number.
  * Names and contents of a vault that waits stay unread; the view says so.
  */
 export function WaitingVaultsView({ consent, onChanged }: { consent: ConsentBackend; onChanged: () => void }) {
   const i18n = useI18n();
   const { t } = i18n;
   const notify = useToast();
-  const fail = useFailure();
   const [pages, setPages] = useState(1);
   const load = useCallback(() => loadPages(consent, pages), [consent, pages]);
   const { state, reload } = useAsync(load);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
-  const { ask, dialog } = useConfirm();
   // From the list, so that a reload shows a changed safety number in the open dialog too.
   const accepting = state.status === 'ok' ? state.data.vaults.find((vault) => vault.id === acceptingId) : undefined;
   const changed = () => {
     reload();
     onChanged();
   };
-  const decline = (vault: WaitingVault) => {
-    ask({
-      title: t('waiting.declineDialog.title', { name: vault.name }),
-      body: t('waiting.declineDialog.body'),
-      confirm: t('waiting.declineDialog.confirm'),
-      onConfirm: () => {
-        consent.declineVault(vault.id).then(() => {
-          notify(t('waiting.declined'));
-          changed();
-        }, fail);
-      },
-    });
-  };
-
   return (
     <section aria-labelledby="waiting-heading" className="flex min-h-0 flex-col gap-3.5 overflow-y-auto bg-page px-[22px] py-[18px]">
       <div>
@@ -100,39 +79,23 @@ export function WaitingVaultsView({ consent, onChanged }: { consent: ConsentBack
             return (
               <li key={vault.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-sm">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="m-0 text-sm font-semibold break-words">{title}</h3>
-                    {vault.inUse && <Badge tone="warn">{t('waiting.inUse')}</Badge>}
-                  </div>
+                  <h3 className="m-0 text-sm font-semibold break-words">{title}</h3>
                   <div className="text-xs text-muted">
                     {vault.kind !== 'problem' && t('waiting.vault', { id: vault.id.slice(0, 8) })}
                     {vault.role !== '' && ` · ${t(`waiting.role.${vault.role}`)}`}
                   </div>
-                  {vault.inUse && <p className="m-0 mt-1 text-[13px]">{t('waiting.inUse.body')}</p>}
                   {vault.kind === 'org' && <p className="m-0 mt-1 text-[13px]">{t('waiting.org.body')}</p>}
                   {vault.problem !== null && <p className="m-0 mt-1 text-[13px]">{t(`error.${vault.problem}`)}</p>}
                 </div>
                 {vault.kind === 'account' && (
-                  <div className="flex gap-2">
-                    {vault.inUse && (
-                      <Button
-                        aria-label={t('waiting.declineLabel', { title })}
-                        onClick={() => {
-                          decline(vault);
-                        }}
-                      >
-                        {t('waiting.decline')}
-                      </Button>
-                    )}
-                    <Button
-                      aria-label={t('waiting.acceptLabel', { title })}
-                      onClick={() => {
-                        setAcceptingId(vault.id);
-                      }}
-                    >
-                      {t('waiting.accept')}
-                    </Button>
-                  </div>
+                  <Button
+                    aria-label={t('waiting.acceptLabel', { title })}
+                    onClick={() => {
+                      setAcceptingId(vault.id);
+                    }}
+                  >
+                    {t('waiting.accept')}
+                  </Button>
                 )}
               </li>
             );
@@ -150,7 +113,6 @@ export function WaitingVaultsView({ consent, onChanged }: { consent: ConsentBack
           </Button>
         </div>
       )}
-      {dialog}
       <Dialog
         open={accepting !== undefined}
         onOpenChange={() => {

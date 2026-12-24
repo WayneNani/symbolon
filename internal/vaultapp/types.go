@@ -66,8 +66,6 @@ type VaultSummary struct {
 	Color     string `json:"color"`
 	ItemCount int    `json:"itemCount"`
 	Writable  bool   `json:"writable"`
-	// OwnerAccepted is false for a shared vault that is in use although the user did not accept its owner (05 SH-11).
-	OwnerAccepted bool `json:"ownerAccepted"`
 }
 
 // Overview is getOverview.

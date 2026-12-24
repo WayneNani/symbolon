@@ -429,8 +429,8 @@ Teilt ein Konto, das kein Kontakt ist, einen Tresor mit dir, benutzt die App ihn
 Browser-Erweiterung, Auto-Type, SSH-Agent, Agenten-Freigaben, Sicherheitscenter und lokaler Kopie. Die Seitenleiste
 zeigt dann „Wartende Tresore“ mit Konto, Sicherheitsnummer und deiner Rolle. „Annehmen …“ fragt nach einem Namen und
 nimmt das Konto als Kontakt an; zeigt der Server inzwischen einen anderen Schlüssel, wird nichts angenommen. Wer nicht
-zustimmt, muss nichts tun. Ein Tresor, den die App schon vor dieser Regel benutzt hat, bleibt und steht dort als „in
-Benutzung“; „Abgeben …“ entfernt ihn von diesem Gerät. Die Zustimmung gilt nur für dieses Gerät (OI-327).
+zustimmt, muss nichts tun. Die Zustimmung gilt für alle deine Geräte: Sie steht mit dem Kontakt im persönlichen
+Tresor.
 
 ## Anmeldung bei Organisationen (OI-250, spec/24 IP-8a)
 

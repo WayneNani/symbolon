@@ -16,13 +16,7 @@ const ErrNotAccepted Error = "sync: the owner of this vault is not accepted on t
 // consent decides whether a vault may be used (05 SH-11): before anything of it is validated or kept, by the owner
 // named in the genesis of the copy or, without one, of the served log. The replay that follows proves that this owner
 // signed the genesis and compares the owner with its pin (PN-3, PN-4).
-func (e *Engine) consent(w *ClientState, vault ID, have *logs.VaultLog, served []*logs.Entry) error {
-	if e.call.handed {
-		return nil
-	}
-	if _, known := lookup(w.Heads, vault[:], headKey); known {
-		return nil // in use on this device since before it asked, or handed over by another own device
-	}
+func (e *Engine) consent(w *ClientState, have *logs.VaultLog, served []*logs.Entry) error {
 	owner := have.Owner()
 	if have.Len() == 0 {
 		if len(served) == 0 {
@@ -55,12 +49,6 @@ func (e *Engine) acceptedOwner(w *ClientState, o logs.Owner) bool {
 		return false
 	}
 	return e.pinnedBy(w)(o.Account.Account)
-}
-
-// OwnerAccepted reports whether the user accepted the owner of a vault that this holder has synced. It is false for a
-// vault that stays in use only because it was before the device asked (05 SH-11).
-func (e *Engine) OwnerAccepted(vault ID) bool {
-	return e.acceptedOwner(e.st, e.vault(vault).log.Owner())
 }
 
 // VaultOffer describes a vault whose owner the user did not accept (05 SH-11), for the question whether to accept.
@@ -129,16 +117,30 @@ func (e *Engine) AcceptOwner(ctx context.Context, owner logs.AccountRef) (Pin, e
 	return out, err
 }
 
-// DeclineVault stops the use of a vault whose owner is not accepted and that this holder still has from before it
-// asked (05 SH-11): its items, keys and log copy leave the state; the high-water mark stays, so that a later
-// acceptance does not take an older log (FR-1). The vault of an accepted owner is ErrInvalid: it would come back.
-func (e *Engine) DeclineVault(ctx context.Context, vault ID) error {
-	return e.run(ctx, func(w *ClientState) error {
-		if e.acceptedOwner(w, e.vault(vault).log.Owner()) {
-			return ErrInvalid
+// AcceptRecorded takes over the contacts that the user accepted on another own device (05 SH-11), as the records in the
+// personal vault name them: an account without a pin, or merely seen, becomes "tofu". A pin of this device stays as it
+// is, also when the record names another genesis (PN-3). It asks the server nothing: the genesis is compared when the
+// account's log is served, as for the pins of a handover.
+func (e *Engine) AcceptRecorded(ctx context.Context, contacts []logs.AccountRef) error {
+	news := slices.DeleteFunc(slices.Clone(contacts), func(c logs.AccountRef) bool {
+		if c.Account == e.ownAccount() {
+			return true
 		}
-		e.resetVault(w, vault)
-		w.Copies = slices.DeleteFunc(w.Copies, func(c LogCopy) bool { return c.Log == vaultLog(vault) })
+		pin, pinned := e.Pin(c.Account)
+		return accepted(pin) || pinned && pin.Account != c
+	})
+	if len(news) == 0 {
+		return nil
+	}
+	return e.run(ctx, func(w *ClientState) error {
+		for _, c := range news {
+			pin, pinned := lookup(w.Peers, c.Account[:], pinKey)
+			if !pinned {
+				pin = Pin{Account: c, Since: e.now()}
+			}
+			pin.State = PinTOFU
+			w.Peers = upsert(w.Peers, pin, pinKey)
+		}
 		return nil
 	})
 }

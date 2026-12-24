@@ -172,6 +172,9 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if err := l.PinOrgs(ctx); err != nil { // PN-4, OI-83
 			return nil, err
 		}
+		if err := s.eng.AcceptRecorded(ctx, devicelayer.Contacts(personal)); err != nil { // 05 SH-11
+			return nil, err
+		}
 	}
 	// A rotation this session made or resumed re-anchors everything after the refresh (reanchorPending); otherwise
 	// the personal vault, the org logs and the vaults that wait for the own anchor get it here (AN-2, RV-2a; org logs

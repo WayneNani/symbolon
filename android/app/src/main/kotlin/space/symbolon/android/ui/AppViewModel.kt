@@ -96,7 +96,6 @@ sealed interface Confirm {
 
     /** A decision of the notification area that changes something at the server: "end" or "veto". */
     data class Decide(val alert: Alert) : Confirm
-    data class DeclineVault(val vaultId: String, val name: String) : Confirm
 
     /** Giving up the missing client state of the locked device (spec/07 CS-23). */
     data object NewState : Confirm
@@ -628,11 +627,6 @@ class AppViewModel(
                 // Also after a failure: a veto the server refused has removed the emergency access all the same.
                 reloadAlerts()
             }
-            is Confirm.DeclineVault -> {
-                call { backend.declineVault(c.vaultId) } ?: return@launch
-                say("Der Tresor wird nicht mehr benutzt.")
-                reloadWaiting()
-            }
             Confirm.NewState -> {
                 call { backend.startNewState() } ?: return@launch
                 store.update { it.says(null).copy(stateMissing = false, newState = true) }
@@ -722,12 +716,6 @@ class AppViewModel(
         say("Angenommen: Die Tresore dieses Kontos sind jetzt da.")
         show { it.copy(screen = Screen.Waiting) }
         reloadWaiting()
-    }
-
-    /** Asks before a vault in use is given up; one that only waits needs no decision. */
-    fun askDeclineVault(vaultId: String) {
-        val v = state.value.waiting.firstOrNull { it.id == vaultId && it.inUse } ?: return
-        action().show { it.copy(confirm = Confirm.DeclineVault(v.id, v.name)) }
     }
 
     // History.

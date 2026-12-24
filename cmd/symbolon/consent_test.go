@@ -45,7 +45,8 @@ func (x *device) mustDirectory() []devicelayer.Vault {
 
 // TestForeignVaultWaits (05 SH-11): a vault shared by an account that the user did not accept is in no list, search,
 // export, health check or SSH agent, and ordinary commands say nothing about it; 'vault list' shows it separately.
-// After 'vault accept' it is a vault like any other.
+// After 'vault accept' it is a vault like any other, also on
+// the other devices of the account.
 func TestForeignVaultWaits(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -87,13 +88,14 @@ func TestForeignVaultWaits(t *testing.T) {
 		t.Fatalf("health inputs %d %v", len(in), err)
 	}
 
+	other := pairWith(w, a, "alice")
+	other.fail("not accepted on this device", "", "item", "list", "--vault", id[:8])
 	a.fail("usage", "", "vault", "accept")
 	a.fail("say who owns", "", "vault", "accept", id)
 	a.fail("invalid name", "", "vault", "accept", id, "--name", "a b")
 	a.fail("already the name of another contact", "", "vault", "accept", id, "--name", "bob")
 	a.fail("no vault named", "", "vault", "accept", "nowhere")
 	a.fail("cancelled", "n\n", "vault", "accept", id, "--name", "mal")
-	hasAll(t, "decline", a.must("", "vault", "decline", id), "is not used on this device")
 	hasAll(t, "accept", a.must("y\n", "vault", "accept", id[:8], "--name", "mal"), "you: write", mallory, "Accepted mal")
 	out = a.must("", "vault", "list")
 	hasAll(t, "list", out, "home", "owner mal", "(shared with me)")
@@ -102,57 +104,11 @@ func TestForeignVaultWaits(t *testing.T) {
 	}
 	hasAll(t, "items", a.must("", "item", "list", "--vault", "home"), "GitHub")
 	hasAll(t, "accept again", a.must("", "vault", "accept", "home"), "is accepted")
-	a.fail("owner of this vault is accepted", "", "vault", "decline", "home")
+	hasAll(t, "other device", other.must("", "item", "list", "--vault", "home"), "GitHub") // with the contact record
 	x = openDeviceForTest(t, a)
 	if vs, err := x.agentVaults(); err != nil || !slices.Contains(vs, v) {
 		t.Fatalf("agent vaults %v %v", vs, err)
 	}
-}
-
-// TestKnownForeignVault (05 SH-11, migration): a vault in use from before the rule stays, is marked, and goes
-// with 'vault decline'.
-func TestKnownForeignVault(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	a, m := w.cli(), w.cli()
-	a.initAccount("alice")
-	m.initAccount("mallory")
-	id := m.foreignVault("home", "alice")
-	ctx := context.Background()
-	x := openDeviceForTest(t, a)
-	v := x.pending[0]
-	old, err := sync.Open(sync.Config{Transport: x.conn, Store: x.h.syncStore(), StateKey: x.sk, Account: x.d,
-		Holder: x.d.Authority(), Server: x.f.Server, Now: x.e.clock})
-	noErr(t, err)
-	_, err = old.LoadKeyring(ctx, x.d)
-	noErr(t, err)
-	offer, err := old.VaultOffer(ctx, v)
-	noErr(t, err)
-	_, err = old.AcceptOwner(ctx, *offer.Owner.Account)
-	noErr(t, err)
-	_, err = old.LoadVaultKeys(ctx, x.d, v)
-	noErr(t, err)
-	_, err = old.SyncVault(ctx, v)
-	noErr(t, err)
-	// A client from before the rule never asked: it only met the owner.
-	st := old.State()
-	for i := range st.Peers {
-		if st.Peers[i].Account == *offer.Owner.Account {
-			st.Peers[i].State = sync.PinSeen
-		}
-	}
-	sealed, err := sync.SealState(x.sk, st)
-	noErr(t, err)
-	noErr(t, x.h.syncStore().Save(sync.StateFile, sealed))
-
-	hasAll(t, "list", a.must("", "vault", "list"), "home", "owner not accepted: symbolon vault accept|decline "+id[:8])
-	hasAll(t, "items", a.must("", "item", "list", "--vault", "home"), "GitHub")
-	hasAll(t, "decline", a.must("", "vault", "decline", "home"), "home", "no longer used")
-	a.fail("not accepted on this device", "", "item", "list", "--vault", id)
-	hasAll(t, "list", a.must("", "vault", "list"), "Waiting for your acceptance", id)
-	a.fail("no vault named", "", "vault", "decline", "nowhere")
-	a.must("y\n", "vault", "accept", id, "--name", "mal")
-	hasAll(t, "items", a.must("", "item", "list", "--vault", "home"), "GitHub")
 }
 
 // TestWaitingVaultsListed: what a server can list beside an honest offer: a vault of an org this device did not join,

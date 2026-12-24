@@ -33,7 +33,6 @@ func (*App).CreateItem(string, *ItemDraft) (string, error)
 func (*App).CreateShareLink(string, *ShareLinkDraft) (*CreatedLink, error)
 func (*App).DecideAgent(string, string, bool) (error)
 func (*App).DeclinePairing() (error)
-func (*App).DeclineVault(string) (error)
 func (*App).Diff(string, int64, int64) (*DiffList, error)
 func (*App).ExpectPairing() (error)
 func (*App).FinishIdPLogin(string) (*IdPLoginResult, error)
@@ -185,11 +184,11 @@ type TotpCode struct {Code string; Period int64; ValidUntil int64}
 type Transparency struct {On bool; Generation int64; PQLow bool; Size int64; Witnessed int64; Threshold int; Witnesses *WitnessList; Stale int; Alarm string; AlarmAccount string; AlarmSize int64; AlarmOther int64; Conflicts int; AllConflicts int; OwnStale bool; Own string; Problem string}
 type TrashList struct {}
 type TrashedItem struct {ID string; VaultID string; Type string; Title string; TrashedAt string; PurgeAt string; Writable bool}
-type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool; OwnerAccepted bool}
+type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
 type VaultList struct {}
 type Version struct {Rev int64; By string; Change string; ChangedPaths *StringList; Current bool}
 type VersionList struct {}
-type WaitingVault struct {ID string; Kind string; OwnerID string; OwnerName string; SafetyNumber string; Role string; InUse bool; Name string; Problem string}
+type WaitingVault struct {ID string; Kind string; OwnerID string; OwnerName string; SafetyNumber string; Role string; Problem string}
 type WaitingVaultList struct {Next string}
 type Witness struct {Name string; Keys string; PostQuantum bool; Invalid bool; Size int64; At string; Stale bool}
 type WitnessList struct {}

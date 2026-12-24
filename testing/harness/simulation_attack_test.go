@@ -28,9 +28,6 @@ func (w *sim) ghostAction(rt *rapid.T, x *simDevice) *simOp {
 	var picks []pick
 	h := w.past[0]
 	for _, v := range x.vaults {
-		if !x.e.OwnerAccepted(v) {
-			continue
-		}
 		end := uint64(len(h.log(logs.KindVault, v))) - 1
 		for _, y := range w.devices {
 			if y.e == nil || y.d.Identity() == nil || y.account == x.account || simRank(h.role(v, y.account, end)) >= simRank(logs.RoleWrite) {

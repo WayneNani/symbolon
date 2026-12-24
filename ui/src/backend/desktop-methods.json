@@ -34,7 +34,6 @@
   "CreateRequestLink",
   "CreateShareLink",
   "DeclineKeyAuthority",
-  "DeclineVault",
   "DeleteAccount",
   "DenyBrowserPairing",
   "DiscardRecoveryCodes",

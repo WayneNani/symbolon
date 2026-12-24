@@ -211,7 +211,7 @@ func commands() []command {
 		{name: "health", run: cmdHealth, brief: "health [--no-network] [--json]: weak, reused, exposed and old passwords; hibp on|off"},
 		{name: "import", run: cmdImport, brief: "import <file>: KeePass, 1Password, Bitwarden, CSV, CXF, PuTTY (sandboxed parser)"},
 		{name: "export", run: cmdExport, brief: "export --format cxf|csv --out FILE: plaintext export for other managers"},
-		{name: "vault", run: cmdVault, brief: "vault create [--shared] [--org O] <name> | list | audit | accept | decline | grant | request | requests | approve | deny | release | rekey | fork"},
+		{name: "vault", run: cmdVault, brief: "vault create [--shared] [--org O] <name> | list | audit | accept | grant | request | requests | approve | deny | release | rekey | fork"},
 		{name: "contact", run: cmdContact, brief: contactUsage},
 		{name: "share", run: cmdShare, brief: "share <vault> --with <contact | org/group> [--role read|write|admin]"},
 		{name: "unshare", run: cmdUnshare, brief: "unshare <vault> --with <contact | org/group>: remove and rotate the vault key"},

@@ -144,8 +144,6 @@ export interface VaultSummary {
   itemCount: number;
   /** False for read-only shares; the editor offers only writable vaults. */
   writable: boolean;
-  /** False for a vault in use whose owner the user never accepted (spec/05 SH-11, consent-types.ts). */
-  ownerAccepted: boolean;
 }
 
 export interface Overview {

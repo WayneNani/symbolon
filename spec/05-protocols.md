@@ -800,20 +800,17 @@ held the member's TKs. Grants and rotations always use the member's current iden
   - **Declining** needs no record: the vault keeps waiting. The owner or the server can list any number of vaults, so
     a client describes them in pages and offers the next one; a vault whose log does not grant the account a role is
     not counted, so that empty ones cannot push a real one out of sight.
-  - **Vaults already in use.** A vault whose accepted head is in the client state (07 §2 `heads`) stays in use when a
-    client with this rule meets it for the first time, so that no family vault vanishes with an update. The client
-    marks it as owned by an account that was not accepted and offers both ways: accept the owner, or give the vault up
-    (`Engine.DeclineVault`: items, keys and log copy leave the state, the high-water mark stays). The pin is not
-    raised silently, because OL-4 counts it.
-  - **Other devices.** A pairing or confirmation handover carries the pins and the heads of the giver, so the new
-    device uses what the giver uses. An acceptance on one device does not reach a device that is already paired. After
-    a recovery without a handover the owners have to be accepted again.
+  - **Other devices.** The contact record in the personal vault (04 IT-15) names the account and its genesis. Every own
+    device pins the recorded accounts as `tofu` after it synced the personal vault and before it syncs a shared one
+    (`Engine.AcceptRecorded`), so one acceptance is enough, also after a recovery without a handover. A pin of the
+    device wins over a record: a record with another genesis changes nothing (PN-3), and a record without a genesis is
+    only a name. The state `verified` is not carried: each device compares for itself. Who can write the personal vault
+    can accept for all devices; that is an own device, and it could share or read everything anyway.
+  - A pairing or confirmation handover carries the pins of the giver, which are merged before its vaults are compared
+    (07 HO-2).
   - Only actions of the user raise a pin to `tofu`. The automatic release of a break-glass request (15 BG-5) does not
     make the responder a contact.
-  - The rule changes no format. A client from before it uses every vault that grants the account a role; the rule
-    protects only the devices that apply it.
-  - **No way around it.** `core/sync` applies the rule in every engine; a caller cannot switch it off. Only a merged
-    handover brings new vaults in without a question, since its giver uses them. A machine asks nobody: its engine
+  - **No way around it.** `core/sync` applies the rule in every engine; a caller cannot switch it off. A machine asks nobody: its engine
     runs on the account log of its trust anchor, so the vaults of its owner count as own ones, and any other vault is
     refused (`machine.ErrTrust`, 07 MS-1).
 

@@ -282,6 +282,9 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.pinOrgs(ctx); err != nil {
 		return err
 	}
+	if err := x.acceptRecorded(ctx); err != nil {
+		return err
+	}
 	// Org logs before vaults: an org-owned vault validates only against an org log that does not wait for the own
 	// anchor (VL-7, AN-1), so an interrupted re-anchoring completes the org anchors first (RV-2a).
 	x.resumeOrgAnchors(ctx)
@@ -341,6 +344,15 @@ func (x *device) refresh(ctx context.Context) error {
 // pinOrgs pins the orgs of the directory that this holder has no pin for, from their records (PN-4, OI-83;
 // devicelayer.Session.PinOrgs).
 func (x *device) pinOrgs(ctx context.Context) error { return x.layer().PinOrgs(ctx) }
+
+// acceptRecorded accepts the contacts that another own device recorded (05 SH-11).
+func (x *device) acceptRecorded(ctx context.Context) error {
+	personal, err := x.plains(x.personal())
+	if err != nil {
+		return err
+	}
+	return x.eng.AcceptRecorded(ctx, devicelayer.Contacts(personal))
+}
 
 // syncOrgs is the pre-rotation sync of the org logs before the recovery rotation (05 §4 step 9, §6 step 1): the
 // position it validates is the one the re-anchoring compares with (03 AN-2, OI-83). A log the server no longer

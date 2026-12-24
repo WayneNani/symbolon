@@ -344,8 +344,8 @@ func (x *device) pinOrgs(ctx context.Context) error { return x.layer().PinOrgs(c
 
 // syncOrgs is the pre-rotation sync of the org logs before the recovery rotation (05 §4 step 9, §6 step 1): the
 // position it validates is the one the re-anchoring compares with (03 AN-2, OI-83). A log the server no longer
-// serves to the account (removed from the org), a log of an org that is not pinned and a log that waits for an
-// anchor are left alone; any other failure stops before the rotation, which a later run completes.
+// serves to the account (removed from the org) and a log that waits for an anchor are left alone; any other failure
+// stops before the rotation, which a later run completes. The refresh before pinned every org of the directory.
 func (x *device) syncOrgs(ctx context.Context) error {
 	orgs, err := x.reanchorOrgs()
 	if err != nil {
@@ -353,8 +353,7 @@ func (x *device) syncOrgs(ctx context.Context) error {
 	}
 	for _, o := range orgs {
 		_, err := x.eng.SyncOrg(ctx, o.ID)
-		if err == nil || errors.Is(err, logs.ErrAnchorPending) || errors.Is(err, logs.ErrUnauthorised) ||
-			orgRefused(err) {
+		if err == nil || errors.Is(err, logs.ErrAnchorPending) || orgRefused(err) {
 			continue
 		}
 		return fmt.Errorf("org %s: %w", o.Name, err)

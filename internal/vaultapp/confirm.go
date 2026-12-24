@@ -160,8 +160,8 @@ func (s *session) completeRecovery(ctx context.Context) error {
 	return s.rotatePublish(ctx, out, *used)
 }
 
-// syncOrgs syncs the org logs of the directory's org records; an org whose log waits for an anchor, that the account
-// cannot read or that the server no longer serves to it is skipped, as in the CLI.
+// syncOrgs syncs the org logs of the directory's org records; an org whose log waits for an anchor or
+// that the server no longer serves to the account is skipped, as in the CLI. PinOrgs pinned every one before.
 func (s *session) syncOrgs(ctx context.Context) error {
 	for _, o := range s.anchorOrgs() {
 		_, err := s.eng.SyncOrg(ctx, o.ID)
@@ -179,9 +179,6 @@ func skippableOrg(err error) bool {
 		return true
 	}
 	if errors.Is(err, logs.ErrAnchorPending) {
-		return true
-	}
-	if errors.Is(err, logs.ErrUnauthorised) {
 		return true
 	}
 	return devicelayer.OrgRefused(err)

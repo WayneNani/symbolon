@@ -18,23 +18,25 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/machinehost"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 // fakeSource serves fixed vaults or a fixed error and counts its calls.
 type fakeSource struct {
-	vaults map[string]Vault
+	vaults map[string]machinehost.Vault
 	err    error
 	calls  atomic.Int32
 }
 
-func (f *fakeSource) Vault(_ context.Context, name string) (Vault, error) {
+func (f *fakeSource) Vault(_ context.Context, name string) (machinehost.Vault, error) {
 	f.calls.Add(1)
 	if f.err != nil {
-		return Vault{}, f.err
+		return machinehost.Vault{}, f.err
 	}
 	v, found := f.vaults[name]
 	if !found {
-		return Vault{}, machine.ErrUnknownVault
+		return machinehost.Vault{}, machine.ErrUnknownVault
 	}
 	return v, nil
 }
@@ -49,8 +51,8 @@ var (
 
 const sshValue = "-----BEGIN OPENSSH PRIVATE KEY-----test-----END OPENSSH PRIVATE KEY-----"
 
-func prodVault() Vault {
-	return Vault{Secrets: []machine.Secret{
+func prodVault() machinehost.Vault {
+	return machinehost.Vault{Secrets: []machine.Secret{
 		{Item: idDB, Name: "DB", Fields: []machine.Field{{Kind: items.KindUsername, Label: "user", Value: "app"},
 			{Kind: items.KindPassword, Value: "s3cret-db"}}},
 		{Item: idDup1, Name: "DUP", Fields: []machine.Field{{Kind: items.KindAPIKey, Value: "one"}}},
@@ -72,7 +74,7 @@ type rig struct {
 	ready atomic.Bool
 }
 
-func newRig(t testing.TB, src Source) *rig {
+func newRig(t testing.TB, src machinehost.Source) *rig {
 	t.Helper()
 	r := &rig{log: &bytes.Buffer{}, clock: time.Unix(1_000_000, 0)}
 	if f, isFake := src.(*fakeSource); isFake {
@@ -88,7 +90,7 @@ func newRig(t testing.TB, src Source) *rig {
 }
 
 func fakeProd() *fakeSource {
-	return &fakeSource{vaults: map[string]Vault{"prod": prodVault(), "stage": prodVault()}}
+	return &fakeSource{vaults: map[string]machinehost.Vault{"prod": prodVault(), "stage": prodVault()}}
 }
 
 // do sends a request and returns status and body.
@@ -387,7 +389,7 @@ func TestServerErrorsLogWarn(t *testing.T) {
 	if status, _ := r.do("GET", get("symbolon://prod/DB"), tokenA); status != 503 || !strings.Contains(r.log.String(), `"level":"WARN"`) {
 		t.Fatalf("503: %d %s", status, r.log.String())
 	}
-	r = newRig(t, &fakeSource{vaults: map[string]Vault{"prod": {Secrets: prodVault().Secrets, Offline: true}}})
+	r = newRig(t, &fakeSource{vaults: map[string]machinehost.Vault{"prod": {Secrets: prodVault().Secrets, Offline: true}}})
 	if status, _ := r.do("GET", get("symbolon://prod/DB"), tokenA); status != 200 {
 		t.Fatal(status)
 	}
@@ -396,15 +398,34 @@ func TestServerErrorsLogWarn(t *testing.T) {
 	}
 }
 
-// TestQuietWriter: the HTTP server's own error lines are replaced by a fixed text (KE-14).
-func TestQuietWriter(t *testing.T) {
-	var buf bytes.Buffer
-	q := quietWriter{slog.New(slog.NewJSONHandler(&buf, nil))}
-	n, err := q.Write([]byte("http: TLS handshake error from 10.0.0.1:1234: EOF"))
-	if n != 49 || err != nil {
-		t.Fatalf("%d %v", n, err)
+// TestMaliciousServer: K1. A forged blob is a validation failure: 502 without a value, even though a cache entry
+// exists, and nothing is reused.
+func TestMaliciousServer(t *testing.T) {
+	w := machineworld.New(t, 1_000_000, "prod", "")
+	w.Put(machineworld.APIKey("API", "v1"))
+	honest := true
+	w.Route = func() (sync.Transport, error) {
+		if honest {
+			return w.Session(), nil
+		}
+		return hook{Transport: w.Session(), getBlobs: func(ctx context.Context, v logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
+			bs, err := w.Session().GetBlobs(ctx, v, refs)
+			for i := range bs {
+				bs[i].Bytes = bytes.Clone(bs[i].Bytes)
+				bs[i].Bytes[len(bs[i].Bytes)/2] ^= 1
+			}
+			return bs, err
+		}}, nil
 	}
-	if strings.Contains(buf.String(), "10.0.0.1") || !strings.Contains(buf.String(), "details withheld") {
-		t.Fatal(buf.String())
+	s := machinehost.NewMachineSource(w.Machine, w.Dial, 0, w.Now)
+	_, err := s.Vault(w.Ctx, "prod")
+	ok(t, err)
+	honest = false
+	w.Put(machineworld.APIKey("OTHER", "v2"))
+	r := newRig(t, s)
+	r.h.Now = w.Now
+	status, body := r.do("GET", get("symbolon://prod/API"), tokenA)
+	if status != 502 || body != errBody(codeGateway) {
+		t.Fatalf("forged blob: %d %s", status, body)
 	}
 }

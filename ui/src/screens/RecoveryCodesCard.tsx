@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { AccountBackend, RecoveryCodesResult, RecoverySheet } from '../backend/account-types';
 import { useBackend } from '../backend/context';
 import { ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
@@ -31,7 +31,7 @@ export function RecoveryCodesCard({ account }: { account: AccountBackend }) {
   const fail = useFailure();
   const load = useCallback(() => backend.getSecurityReport().then((r) => r.recoveryCodes), [backend]);
   const { state, reload } = useAsync(load);
-  const [ask, setAsk] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   const [sheet, setSheet] = useState<RecoverySheet | null>(null);
   const [typing, setTyping] = useState(false);
 
@@ -44,7 +44,6 @@ export function RecoveryCodesCard({ account }: { account: AccountBackend }) {
     account.discardRecoveryCodes().catch(fail);
   };
   const create = () => {
-    setAsk(null);
     account.newRecoveryCodes().then(setSheet, fail);
   };
   const done = (result: RecoveryCodesResult) => {
@@ -77,7 +76,7 @@ export function RecoveryCodesCard({ account }: { account: AccountBackend }) {
             size="sm"
             onClick={() => {
               const counts = { remaining: state.data.remaining, total: state.data.total };
-              setAsk({
+              ask({
                 title: t('recovery.ask.title'),
                 body: counts.remaining > 0 ? t('recovery.ask.replace', counts) : t('recovery.ask.body', counts),
                 confirm: t('recovery.ask.confirm'),
@@ -89,12 +88,7 @@ export function RecoveryCodesCard({ account }: { account: AccountBackend }) {
           </Button>
         </div>
       )}
-      <ConfirmDialog
-        request={ask}
-        onCancel={() => {
-          setAsk(null);
-        }}
-      />
+      {dialog}
       <Dialog
         open={sheet !== null}
         onOpenChange={(open) => {

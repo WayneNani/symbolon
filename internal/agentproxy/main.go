@@ -23,9 +23,9 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sshagent"
-	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/agentclient"
 	"github.com/WayneNani/symbolon/internal/agentsock"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 )
 
 // Env is what Main needs from the process; tests inject everything.
@@ -173,14 +173,13 @@ func run(ctx context.Context, args []string, env Env) error {
 	if len(sshUIDs) != 0 && *sshSocket == "" {
 		return fmt.Errorf("%w: --ssh-uid needs --ssh-socket", ErrConfig)
 	}
-	roots, err := loadRoots(*serverCA)
+	roots, err := machinehost.Roots(*serverCA)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: --server-ca: %w", ErrConfig, err)
 	}
-	now := func() uint64 { return uint64(max(env.Now().Unix(), 0)) }
-	m, err := openMachine(*home, now)
+	m, err := machinehost.OpenMachine(*home, env.Now)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: no agent identity in %s (symbolon machine init): %w", ErrConfig, *home, err)
 	}
 	st := m.State()
 	t, err := env.Dial(ctx, st.Server, roots, st.Trust.Account.Account, m.Identity())
@@ -189,9 +188,9 @@ func run(ctx context.Context, args []string, env Env) error {
 	}
 	asker := agentclient.New(m, env.Now, nil, env.Poll)
 	if *brokerURL != "" {
-		broots, err := loadRoots(*brokerCA)
+		broots, err := machinehost.Roots(*brokerCA)
 		if err != nil {
-			return err
+			return fmt.Errorf("%w: --broker-ca: %w", ErrConfig, err)
 		}
 		bc, err := agentclient.NewBrokerClient(*brokerURL, broots)
 		if err != nil {
@@ -290,29 +289,4 @@ func newToken() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b) // crypto/rand never fails (Go >= 1.24)
 	return hex.EncodeToString(b)
-}
-
-// loadRoots reads a PEM file of root certificates; "" means the system roots (nil).
-func loadRoots(file string) (*x509.CertPool, error) {
-	if file == "" {
-		return nil, nil
-	}
-	b, err := os.ReadFile(file) //nolint:gosec // G304: the operator's file
-	if err != nil {
-		return nil, err
-	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(b) {
-		return nil, fmt.Errorf("%w: no certificate in the CA file", ErrConfig)
-	}
-	return pool, nil
-}
-
-// openMachine opens the agent identity of a CLI data directory: platform-secret and machine/ (docs/cli.md).
-func openMachine(home string, now func() uint64) (*machine.Machine, error) {
-	platform, err := os.ReadFile(filepath.Join(home, "platform-secret")) //nolint:gosec // G304: a file of the CLI data directory
-	if err != nil {
-		return nil, fmt.Errorf("%w: no agent identity in %s (symbolon machine init)", ErrConfig, home)
-	}
-	return machine.Open(sync.FileStore{Dir: filepath.Join(home, "machine")}, platform, now)
 }

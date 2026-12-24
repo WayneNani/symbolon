@@ -16,6 +16,7 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/agentclient"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 	"github.com/WayneNani/symbolon/testing/harness/agentworld"
 )
 
@@ -23,8 +24,8 @@ import (
 // goes through the broker's machine).
 type staticSource struct{ secrets []machine.Secret }
 
-func (s staticSource) Vault(context.Context, string) (Vault, error) {
-	return Vault{Secrets: s.secrets}, nil
+func (s staticSource) Vault(context.Context, string) (machinehost.Vault, error) {
+	return machinehost.Vault{Secrets: s.secrets}, nil
 }
 
 // recorder keeps the redemptions the agent side posts.
@@ -63,8 +64,8 @@ func TestAgentExchange(t *testing.T) {
 		{Item: logs.ID{2}, Name: "agent-bot", Fields: []machine.Field{{Kind: items.KindUsername, Value: "agent-bot"},
 			{Kind: items.KindPassword, Value: botPassword}}},
 	}}
-	ref, _ := ParseRef("symbolon://broker/policy")
-	self := NewMachineSource(br.Machine, func(context.Context) (sync.Transport, error) { return br.Session(), nil },
+	ref, _ := machine.ParseRef("symbolon://broker/policy")
+	self := machinehost.NewMachineSource(br.Machine, func(context.Context) (sync.Transport, error) { return br.Session(), nil },
 		0, now)
 	b := &Broker{Source: src, Self: self, PolicyRef: ref, Now: now, Start: now().Add(-time.Hour), Replay: &ReplayCache{},
 		Rates: &RoleRates{}}

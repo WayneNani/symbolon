@@ -15,7 +15,8 @@ import (
 // whatever was shown.
 
 // HeadsOf returns the heads of a vault that wait for the anchor of one of accounts (AN-1), by seq: removing or demoting
-// the account makes them usable up to the end that the entry names (RV-9), so the admin sees them before. It reads only
+// the account makes them usable up to the end that the entry names (RV-9), so the admin sees them before. An account that
+// cannot write any more has none here: only a release accepts its heads (HD-3, ReleasableVault). It reads only
 // signatures, no content (HD-12). A chain that does not validate is its error; the removal itself can still go on.
 func (e *Engine) HeadsOf(ctx context.Context, vault ID, accounts []ID) ([]WaitingHead, error) {
 	var out []WaitingHead
@@ -30,8 +31,9 @@ func (e *Engine) HeadsOf(ctx context.Context, vault ID, accounts []ID) ([]Waitin
 		if err != nil {
 			return err
 		}
+		l = l.Whole()
 		auth := NewAuthority(resolver{e})
-		auth.AddVault(l.Whole())
+		auth.AddVault(l)
 		return e.recheck(ctx, w, func() error {
 			heads, err := headsAfter(st, page)
 			if err != nil {
@@ -43,7 +45,7 @@ func (e *Engine) HeadsOf(ctx context.Context, vault ID, accounts []ID) ([]Waitin
 			}
 			var found []WaitingHead
 			for _, h := range ws {
-				if slices.Contains(accounts, ID(h.Account)) {
+				if slices.Contains(accounts, ID(h.Account)) && canWrite(lastRole(l, ID(h.Account))) {
 					found = append(found, WaitingHead{Account: ID(h.Account), Seq: h.Seq})
 				}
 			}

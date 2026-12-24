@@ -17,14 +17,9 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/text"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
-
-// secretKinds are the field kinds that item get masks unless --reveal is given.
-var secretKinds = map[string]bool{
-	items.KindHidden: true, items.KindPassword: true, items.KindPIN: true, items.KindCardNumber: true,
-	items.KindCardCVV: true, items.KindSSHPrivateKey: true, items.KindPassphrase: true, items.KindAPIKey: true,
-	items.KindAPISecret: true,
-}
 
 // itemTypes are the types `item add` creates in phase 1.
 var itemTypes = []string{items.TypeLogin, items.TypeNote, items.TypeAPIKey, items.TypeSSHKey}
@@ -46,7 +41,7 @@ func (f *itemFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.publicKey, "public-key", "", "file with the SSH public key (ssh-key)")
 	fs.Var(&f.urls, "url", "URL (repeatable; edit replaces all)")
 	fs.Func("tag", "tag (repeatable; edit replaces all)", func(s string) error {
-		if strings.HasPrefix(strings.TrimSpace(s), recordTag) {
+		if strings.HasPrefix(strings.TrimSpace(s), items.RecordTag) {
 			return errRecordTag
 		}
 		return f.tags.Set(s)
@@ -62,7 +57,7 @@ func (f *itemFlags) register(fs *flag.FlagSet) {
 
 // errRecordTag refuses a tag that would turn an item into a directory record: lists and the export would hide it, and
 // this CLI could take it for a vault, org, group or contact (04 IT-15).
-const errRecordTag cliError = "tags that begin with " + recordTag + " are reserved for Symbolon's own records"
+const errRecordTag cliError = "tags that begin with " + items.RecordTag + " are reserved for Symbolon's own records"
 
 // itemUsage lists the item subcommands.
 const itemUsage = "item add|get|list|edit|rm|attach|detach|attachments|download|history|diff|restore"
@@ -130,7 +125,7 @@ func itemAdd(ctx context.Context, e *env, args []string) error {
 	if _, _, err := x.findItem(vault, p.Title); err == nil {
 		return cliError("an item titled " + p.Title + " exists; use 'item edit'")
 	}
-	stampPassword(nil, p, e.clock())
+	p.StampPassword(nil, e.clock())
 	id := logs.NewID()
 	if err := x.writeItem(ctx, vault, id, p); err != nil {
 		return err
@@ -392,12 +387,12 @@ func fieldValue(p *items.Plain, name string) (string, bool, bool) {
 	}
 	for _, f := range p.Fields {
 		if f.Label == name {
-			return f.Value, secretKinds[f.Kind], true
+			return f.Value, items.SecretKind(f.Kind), true
 		}
 	}
 	for _, f := range p.Fields {
 		if f.Kind == name {
-			return f.Value, secretKinds[f.Kind], true
+			return f.Value, items.SecretKind(f.Kind), true
 		}
 	}
 	return "", false, false
@@ -416,13 +411,13 @@ func printItem(w io.Writer, id logs.ID, p *items.Plain, reveal bool) {
 			name = f.Label
 		}
 		v := f.Value
-		if secretKinds[f.Kind] && !reveal {
+		if items.SecretKind(f.Kind) && !reveal {
 			v = masked
 		}
 		if strings.Contains(v, "\n") {
 			v = "\n" + v
 		}
-		fmt.Fprintf(w, "%-9s %s\n", oneLine(name)+":", displaySafe(v))
+		fmt.Fprintf(w, "%-9s %s\n", oneLine(name)+":", text.Display(v))
 	}
 	if p.TOTP != nil {
 		fmt.Fprintln(w, "TOTP:     configured (symbolon totp)")
@@ -432,7 +427,7 @@ func printItem(w io.Writer, id logs.ID, p *items.Plain, reveal bool) {
 	}
 	if p.Notes != "" {
 		if reveal {
-			fmt.Fprintf(w, "Notes:\n%s\n", displaySafe(p.Notes))
+			fmt.Fprintf(w, "Notes:\n%s\n", text.Display(p.Notes))
 		} else {
 			fmt.Fprintf(w, "Notes:    %d lines (--reveal to show)\n", strings.Count(p.Notes, "\n")+1)
 		}
@@ -464,7 +459,7 @@ func itemList(ctx context.Context, e *env, args []string) error {
 		switch {
 		case en.plain == nil:
 			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), "?")
-		case en.plain.IsTombstone(), isDirectory(en.plain), en.plain.InTrash():
+		case en.plain.IsTombstone(), devicelayer.IsRecord(en.plain), en.plain.InTrash():
 		case !en.plain.Supported():
 			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), oneLine(en.plain.Type))
 		default:
@@ -502,7 +497,7 @@ func itemEdit(ctx context.Context, e *env, args []string) error {
 		if err != nil {
 			return nil, err
 		}
-		stampPassword(passwords(cp), q, now)
+		q.StampPassword(cp, now)
 		title = q.Title
 		return carryAttachments(k, cur, q)
 	})
@@ -560,27 +555,4 @@ func cmdTOTP(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintln(e.stdout, code)
 	fmt.Fprintf(e.stderr, "valid for %d more seconds\n", period-now%period)
 	return nil
-}
-
-// passwords returns the values of the password fields of p, in order.
-func passwords(p *items.Plain) []string {
-	var out []string
-	for _, f := range p.Fields {
-		if f.Kind == items.KindPassword {
-			out = append(out, f.Value)
-		}
-	}
-	return out
-}
-
-// stampPassword sets pw_changed of a login item to now when its password fields differ from old (spec/04 IT-14);
-// otherwise the value carried over from the previous revision stays.
-func stampPassword(old []string, p *items.Plain, now uint64) {
-	if p.Type != items.TypeLogin {
-		return
-	}
-	if slices.Equal(old, passwords(p)) {
-		return
-	}
-	p.PwChanged = now
 }

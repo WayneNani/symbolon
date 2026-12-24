@@ -41,6 +41,9 @@ var hints = []struct {
 	{sync.ErrRollback, "SECURITY: the server presented an older state than this device already saw (rollback); if " +
 		"its operator announced a restore from a backup, 'symbolon reupload' uploads this device's newer entries again"},
 	{sync.ErrFork, "SECURITY: the server presented a state that diverges from what this device saw (fork)"},
+	{sync.ErrInvited, "the server says that you are only invited to this org again, so this device does not use it and keeps " +
+		"what it knows of it until an admin admits you ('symbolon org admit'). If an admin already did and this stays, the " +
+		"server withholds the org's log: do not trust it"},
 	{sync.ErrLocked, "another symbolon command works on this data directory and does not finish; nothing was changed, " +
 		"run the command again later"},
 	{sync.ErrStateChanged, "another symbolon command changed the data of this device while this one waited; run the " +

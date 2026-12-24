@@ -22,6 +22,12 @@ func TestHeadsOf(t *testing.T) {
 		ok(t, err)
 		return hs
 	}
+	for _, x := range []*dev{a, b} { // bob gave up write himself: a removal accepts nothing (HD-3)
+		if got := look(acct(x)); len(got) != 0 {
+			t.Fatalf("got %+v", got)
+		}
+	}
+	v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acct(b), Role: logs.RoleWrite})
 	writes := w.srv.Writes()
 	if got := look(acct(b)); !slices.Equal(got, []sync.WaitingHead{{Account: acct(b), Seq: 0}}) {
 		t.Fatalf("got %+v", got)

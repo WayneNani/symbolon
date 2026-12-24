@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -335,6 +336,52 @@ func engineOrgOverwrite(t *testing.T) {
 	bob.reopen()
 	if _, err := bob.e.Contact(n.ctx, acctOf(alice)); !errors.Is(err, crypto.ErrKeyChanged) {
 		t.Fatalf("replaced owner genesis: %v", err)
+	}
+}
+
+// TestRule_SH3_InvitedClaim (05 SH-3, 03 FR-2, OI-338): the server hides the removal of carol from bob. It turns bob into an
+// invited account, for whom a log of the genesis alone is no rollback: sync.ErrInvited however often he asks, his mark
+// stays and he cannot use a vault of the org. It then claims to have admitted him and serves the log without the removal:
+// sync.ErrRollback.
+func TestRule_SH3_InvitedClaim(t *testing.T) {
+	f := newFamily(t)
+	n, alice, org := f.n, f.alice, f.org.Org
+	bob, carol := f.join(t, "bob", alice, alice), f.join(t, "carol", alice, alice)
+	vault, err := alice.e.CreateVault(n.ctx, alice.d, logs.VaultShared, &org)
+	noErr(t, err)
+	noErr(t, alice.e.Grant(n.ctx, alice.d, vault, []sync.Share{{Account: acctOf(bob), Role: logs.RoleRead}}))
+	noErr(t, qerr(alice.e.RemoveMember(n.ctx, alice.d, org, acctOf(carol))))
+	_, err = bob.e.SyncOrg(n.ctx, org)
+	noErr(t, err)
+	marks := bob.e.State().Logs.Orgs
+
+	setRole := func(role string) {
+		noErr(t, n.back.Session(acctOf(alice)).SetOrgMember(bgCtx, org, acctOf(bob), role)) // the server's doing
+	}
+	setRole(sync.MirrorInvited)
+	for range 2 {
+		bob.reopen()
+		if _, err := bob.e.SyncOrg(n.ctx, org); !errors.Is(err, sync.ErrInvited) || errors.Is(err, sync.ErrRollback) {
+			t.Fatalf("claimed to be invited: %v", err)
+		}
+		if _, err := bob.e.LoadVaultKeys(n.ctx, bob.d, vault); !errors.Is(err, sync.ErrInvited) {
+			t.Fatalf("vault of the org: %v", err)
+		}
+		if !slices.Equal(bob.e.State().Logs.Orgs, marks) {
+			t.Fatalf("marks %+v, had %+v", bob.e.State().Logs.Orgs, marks)
+		}
+	}
+	setRole("member")
+	n.srv.Add(harness.Drop(harness.Sel{Clients: []string{"bob"}, Op: harness.OpGetLog, Kind: logs.KindOrg, ID: org},
+		func(i int, _ []byte) bool { return i == 3 }))
+	if _, err := bob.e.SyncOrg(n.ctx, org); !errors.Is(err, sync.ErrRollback) || errors.Is(err, sync.ErrInvited) {
+		t.Fatalf("admitted without the removal: %v", err)
+	}
+	n.srv.Reset()
+	o, err := bob.e.SyncOrg(n.ctx, org)
+	noErr(t, err)
+	if o.Len() != 4 {
+		t.Fatalf("org log %d", o.Len())
 	}
 }
 

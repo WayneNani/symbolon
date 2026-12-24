@@ -448,6 +448,9 @@ func TestStorageFailures(t *testing.T) {
 		{"vault list", "vault_members", "app_rw", rpc(func() (any, error) {
 			return bob.share.ListVaults(ctx, req(&symbolonv1.ListVaultsRequest{}))
 		})},
+		{"vault members", "vault_members", "app_rw", rpc(func() (any, error) {
+			return alice.share.ListVaultMembers(ctx, req(&symbolonv1.ListVaultMembersRequest{VaultId: vault[:]}))
+		})},
 		{"org list", "org_members", "app_rw", rpc(func() (any, error) {
 			return bob.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{}))
 		})},

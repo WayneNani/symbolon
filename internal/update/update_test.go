@@ -266,6 +266,23 @@ func TestApplyRefuses(t *testing.T) {
 	}
 }
 
+// TestReplacedSinceCheck: another update installed the same or a newer release after the check; it stays (UP-13).
+func TestReplacedSinceCheck(t *testing.T) {
+	for _, v := range []string{"1.1.0", "1.2.0"} {
+		f := newFixture(t)
+		u, st := f.check(t)
+		if err := os.WriteFile(f.exe, binary(v), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := u.Apply(context.Background(), st, f.exe); !errors.Is(err, ErrNoUpdate) {
+			t.Fatal(v, err)
+		}
+		if entries, _ := os.ReadDir(filepath.Dir(f.exe)); content(t, f.exe) != string(binary(v)) || len(entries) != 1 {
+			t.Fatal(v, "the newer program was replaced")
+		}
+	}
+}
+
 // TestMaliciousMirror: every file served by the mirror must match the signed metadata.
 func TestMaliciousMirror(t *testing.T) {
 	cases := []struct {
@@ -312,7 +329,12 @@ func TestSelfTestAndRollback(t *testing.T) {
 	if err := u.Apply(context.Background(), st, f.exe); !errors.Is(err, ErrSelfTest) {
 		t.Fatal(err)
 	}
-	f.selfTest = func(string) (string, error) { return "symbolon 9.9.9", nil }
+	f.selfTest = func(p string) (string, error) {
+		if p == f.exe {
+			return string(binary("1.0.0")), nil
+		}
+		return "symbolon 9.9.9", nil
+	}
 	if err := u.Apply(context.Background(), st, f.exe); !errors.Is(err, ErrSelfTest) {
 		t.Fatal(err)
 	}
@@ -320,11 +342,11 @@ func TestSelfTestAndRollback(t *testing.T) {
 		t.Fatal("binary changed")
 	}
 
-	// The installed binary fails its second test: the old one is restored.
+	// The installed binary fails its test after the old one and the download answered: the old one is restored.
 	calls := 0
 	f.selfTest = func(p string) (string, error) {
 		calls++
-		if calls == 2 {
+		if calls == 3 {
 			return "", errors.New("segfault")
 		}
 		b, err := os.ReadFile(p)
@@ -341,11 +363,12 @@ func TestSelfTestAndRollback(t *testing.T) {
 	calls = 0
 	f.selfTest = func(p string) (string, error) {
 		calls++
-		if calls == 2 {
+		if calls == 3 {
 			_ = os.Remove(f.exe + ".previous")
 			return "", errors.New("segfault")
 		}
-		return string(binary("1.1.0")), nil
+		b, err := os.ReadFile(p)
+		return string(b), err
 	}
 	err := u.Apply(context.Background(), st, f.exe)
 	if !errors.Is(err, ErrSelfTest) || !strings.Contains(err.Error(), "restoring") {

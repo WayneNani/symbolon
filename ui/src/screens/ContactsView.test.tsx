@@ -20,7 +20,9 @@ describe('ContactsView', () => {
   it('verifies a contact with the number the contact reads out', async () => {
     const { user } = await openView();
     expect(await view().findByText('Mara')).toBeTruthy();
-    expect(view().getByText(/^Geprüft am/)).toBeTruthy();
+    expect(view().queryByText('Wird geladen …')).toBeNull();
+    expect(view().queryByText(/Noch keine Kontakte/)).toBeNull();
+    expect(view().getByText(/^Geprüft am \d+\.\d+\.\d+/)).toBeTruthy();
     expect(view().getByText('nur gesehen')).toBeTruthy();
     await expectAccessible();
     const jonas = view().getByText('Jonas').closest('li')!;
@@ -194,7 +196,10 @@ describe('ContactsView', () => {
     const backend = new FakeBackend({ locked: false });
     (backend.contacts as FakeContacts).fail = 'unavailable';
     renderWithBackend(<ContactsSection />, backend);
+    expect(screen.getByText('Wird geladen …')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /erneut/i })).toBeNull();
     expect(await screen.findByRole('button', { name: /erneut/i })).toBeTruthy();
+    expect(screen.queryByText('Wird geladen …')).toBeNull();
     const empty = new FakeBackend({ locked: false });
     await empty.contacts!.verifyContact('a3', JONAS); // the fake accepts the number
     await expect(empty.contacts!.verifyContact('nobody', JONAS)).rejects.toMatchObject({ code: 'not-found' });
@@ -211,7 +216,7 @@ describe('ContactsView', () => {
     await empty.lock();
     await expect(empty.contacts!.listContacts()).rejects.toMatchObject({ code: 'locked' });
     renderWithBackend(<ContactsView contacts={new FakeContacts([], () => false, Date.now)} />);
-    expect(await screen.findByText(/Noch keine Kontakte/)).toBeTruthy();
+    expect((await screen.findByText(/Noch keine Kontakte/)).closest('section')!.querySelector('ul')).toBeNull();
     const without = new FakeBackend({ locked: false, contacts: false });
     const { container } = renderWithBackend(<ContactsSection />, without);
     expect(container.textContent).toBe('');

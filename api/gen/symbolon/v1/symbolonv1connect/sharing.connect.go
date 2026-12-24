@@ -42,6 +42,9 @@ const (
 	// SharingServiceSetVaultMemberProcedure is the fully-qualified name of the SharingService's
 	// SetVaultMember RPC.
 	SharingServiceSetVaultMemberProcedure = "/symbolon.v1.SharingService/SetVaultMember"
+	// SharingServiceListVaultMembersProcedure is the fully-qualified name of the SharingService's
+	// ListVaultMembers RPC.
+	SharingServiceListVaultMembersProcedure = "/symbolon.v1.SharingService/ListVaultMembers"
 	// SharingServicePutVaultEnvelopeProcedure is the fully-qualified name of the SharingService's
 	// PutVaultEnvelope RPC.
 	SharingServicePutVaultEnvelopeProcedure = "/symbolon.v1.SharingService/PutVaultEnvelope"
@@ -89,6 +92,9 @@ type SharingServiceClient interface {
 	// from an older log position than the account's last accepted change, or from one the stored log does not reach,
 	// answers ABORTED (spec/05 RV-9).
 	SetVaultMember(context.Context, *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error)
+	// ListVaultMembers returns the server-side roles in a vault the caller administers, so that its client can take away
+	// the ones that the vault log does not give (spec/05 RV-9). Anybody else is refused as by SetVaultMember.
+	ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error)
 	// PutVaultEnvelope stores a TK envelope (spec/02 §10 op "tk") addressed to a member account of a vault the caller
 	// administers.
 	PutVaultEnvelope(context.Context, *connect.Request[v1.PutVaultEnvelopeRequest]) (*connect.Response[v1.PutVaultEnvelopeResponse], error)
@@ -143,6 +149,12 @@ func NewSharingServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+SharingServiceSetVaultMemberProcedure,
 			connect.WithSchema(sharingServiceMethods.ByName("SetVaultMember")),
+			connect.WithClientOptions(opts...),
+		),
+		listVaultMembers: connect.NewClient[v1.ListVaultMembersRequest, v1.ListVaultMembersResponse](
+			httpClient,
+			baseURL+SharingServiceListVaultMembersProcedure,
+			connect.WithSchema(sharingServiceMethods.ByName("ListVaultMembers")),
 			connect.WithClientOptions(opts...),
 		),
 		putVaultEnvelope: connect.NewClient[v1.PutVaultEnvelopeRequest, v1.PutVaultEnvelopeResponse](
@@ -213,6 +225,7 @@ type sharingServiceClient struct {
 	getPeerAccountLog *connect.Client[v1.GetPeerAccountLogRequest, v1.GetPeerAccountLogResponse]
 	listVaults        *connect.Client[v1.ListVaultsRequest, v1.ListVaultsResponse]
 	setVaultMember    *connect.Client[v1.SetVaultMemberRequest, v1.SetVaultMemberResponse]
+	listVaultMembers  *connect.Client[v1.ListVaultMembersRequest, v1.ListVaultMembersResponse]
 	putVaultEnvelope  *connect.Client[v1.PutVaultEnvelopeRequest, v1.PutVaultEnvelopeResponse]
 	getVaultEnvelopes *connect.Client[v1.GetVaultEnvelopesRequest, v1.GetVaultEnvelopesResponse]
 	createOrg         *connect.Client[v1.CreateOrgRequest, v1.CreateOrgResponse]
@@ -238,6 +251,11 @@ func (c *sharingServiceClient) ListVaults(ctx context.Context, req *connect.Requ
 // SetVaultMember calls symbolon.v1.SharingService.SetVaultMember.
 func (c *sharingServiceClient) SetVaultMember(ctx context.Context, req *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error) {
 	return c.setVaultMember.CallUnary(ctx, req)
+}
+
+// ListVaultMembers calls symbolon.v1.SharingService.ListVaultMembers.
+func (c *sharingServiceClient) ListVaultMembers(ctx context.Context, req *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error) {
+	return c.listVaultMembers.CallUnary(ctx, req)
 }
 
 // PutVaultEnvelope calls symbolon.v1.SharingService.PutVaultEnvelope.
@@ -306,6 +324,9 @@ type SharingServiceHandler interface {
 	// from an older log position than the account's last accepted change, or from one the stored log does not reach,
 	// answers ABORTED (spec/05 RV-9).
 	SetVaultMember(context.Context, *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error)
+	// ListVaultMembers returns the server-side roles in a vault the caller administers, so that its client can take away
+	// the ones that the vault log does not give (spec/05 RV-9). Anybody else is refused as by SetVaultMember.
+	ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error)
 	// PutVaultEnvelope stores a TK envelope (spec/02 §10 op "tk") addressed to a member account of a vault the caller
 	// administers.
 	PutVaultEnvelope(context.Context, *connect.Request[v1.PutVaultEnvelopeRequest]) (*connect.Response[v1.PutVaultEnvelopeResponse], error)
@@ -356,6 +377,12 @@ func NewSharingServiceHandler(svc SharingServiceHandler, opts ...connect.Handler
 		SharingServiceSetVaultMemberProcedure,
 		svc.SetVaultMember,
 		connect.WithSchema(sharingServiceMethods.ByName("SetVaultMember")),
+		connect.WithHandlerOptions(opts...),
+	)
+	sharingServiceListVaultMembersHandler := connect.NewUnaryHandler(
+		SharingServiceListVaultMembersProcedure,
+		svc.ListVaultMembers,
+		connect.WithSchema(sharingServiceMethods.ByName("ListVaultMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	sharingServicePutVaultEnvelopeHandler := connect.NewUnaryHandler(
@@ -426,6 +453,8 @@ func NewSharingServiceHandler(svc SharingServiceHandler, opts ...connect.Handler
 			sharingServiceListVaultsHandler.ServeHTTP(w, r)
 		case SharingServiceSetVaultMemberProcedure:
 			sharingServiceSetVaultMemberHandler.ServeHTTP(w, r)
+		case SharingServiceListVaultMembersProcedure:
+			sharingServiceListVaultMembersHandler.ServeHTTP(w, r)
 		case SharingServicePutVaultEnvelopeProcedure:
 			sharingServicePutVaultEnvelopeHandler.ServeHTTP(w, r)
 		case SharingServiceGetVaultEnvelopesProcedure:
@@ -465,6 +494,10 @@ func (UnimplementedSharingServiceHandler) ListVaults(context.Context, *connect.R
 
 func (UnimplementedSharingServiceHandler) SetVaultMember(context.Context, *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.SetVaultMember is not implemented"))
+}
+
+func (UnimplementedSharingServiceHandler) ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.ListVaultMembers is not implemented"))
 }
 
 func (UnimplementedSharingServiceHandler) PutVaultEnvelope(context.Context, *connect.Request[v1.PutVaultEnvelopeRequest]) (*connect.Response[v1.PutVaultEnvelopeResponse], error) {

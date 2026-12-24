@@ -26,6 +26,8 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/broker/tokens"
+	"github.com/WayneNani/symbolon/internal/machinehost"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 // Secrets of the token services in the tests; none of them may appear in a log or an error body.
@@ -336,21 +338,21 @@ type agentScene struct {
 func newAgentScene(t testing.TB) *agentScene {
 	t.Helper()
 	w := newWorld(t)
-	w.clock.Store(t0 + 10)
-	s := &agentScene{t: t, w: w, svc: newServices(w.now), audit: &bytes.Buffer{}, log: &bytes.Buffer{},
+	w.Clock.Store(t0 + 10)
+	s := &agentScene{t: t, w: w, svc: newServices(w.Now), audit: &bytes.Buffer{}, log: &bytes.Buffer{},
 		agentKey: crypto.GenerateAuthorityKeys(), agentID: logs.ID{0xa6, 0xe7}}
 	s.srv = httptest.NewTLSServer(s.svc)
 	t.Cleanup(s.srv.Close)
 	w.seed(agentPolicy(s.srv.URL, nil))
-	w.put(loginItem("agent-bot", "agent-bot", botPassword))
-	w.put(apiKey("gh-key", ghKeyPEM()))
-	w.put(apiKey("idp-secret", idpSecret))
-	w.put(loginItem("pve-bot", "agent-bot@pve", pvePassword))
-	w.put(apiKey("cf-parent", cfParent))
-	w.put(apiKey("ha-refresh", haRefresh))
-	w.put(apiKey("svc-ca", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.srv.Certificate().Raw}))))
+	w.Put(loginItem("agent-bot", "agent-bot", botPassword))
+	w.Put(machineworld.APIKey("gh-key", ghKeyPEM()))
+	w.Put(machineworld.APIKey("idp-secret", idpSecret))
+	w.Put(loginItem("pve-bot", "agent-bot@pve", pvePassword))
+	w.Put(machineworld.APIKey("cf-parent", cfParent))
+	w.Put(machineworld.APIKey("ha-refresh", haRefresh))
+	w.Put(machineworld.APIKey("svc-ca", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.srv.Certificate().Raw}))))
 	s.b = w.broker(&fakeDB{}, &fetcher{body: jwks2()})
-	s.b.Self = s.b.Source.(*MachineSource)
+	s.b.Self = s.b.Source.(*machinehost.MachineSource)
 	pool := x509.NewCertPool()
 	pool.AddCert(s.srv.Certificate())
 	s.b.HTTPClient = func(roots *x509.CertPool) *http.Client {
@@ -360,7 +362,7 @@ func newAgentScene(t testing.TB) *agentScene {
 		return tokens.NewClient(roots)
 	}
 	ok(t, s.b.RefreshPolicy(context.Background()))
-	s.h = NewHandler(s.b, NewAudit(w.now, nil, s.audit), slog.New(slog.NewJSONHandler(s.log, nil)), w.now)
+	s.h = NewHandler(s.b, NewAudit(w.Now, nil, s.audit), slog.New(slog.NewJSONHandler(s.log, nil)), w.Now)
 	return s
 }
 
@@ -368,16 +370,16 @@ func newAgentScene(t testing.TB) *agentScene {
 // with a window of window seconds at the clock.
 func (s *agentScene) redemption(role string, window uint64) *agent.Redemption {
 	s.t.Helper()
-	owner := s.w.admin.Log()
+	owner := s.w.Admin.Log()
 	r, err := agent.NewRequest(agent.Params{Account: owner.Account(), Agent: s.agentID, Handle: "forgejo",
-		Host: "api.example.org", Mode: agent.ModeProxy, Window: window}, s.w.unix())
+		Host: "api.example.org", Mode: agent.ModeProxy, Window: window}, s.w.Unix())
 	ok(s.t, err)
-	bk := s.w.m.Identity().Keys()
+	bk := s.w.Machine.Identity().Keys()
 	kid := bk.Kid()
 	sec := items.AgentSecret{Handle: "forgejo", Hosts: []string{"api.example.org"}, Window: window,
-		Broker: &items.AgentBroker{Machine: items.ID(s.w.m.Identity().ID()), Kid: kid[:], Role: role}}
-	env, err := agent.DecideBroker(s.w.admin.Identity(), s.agentKey.Bundle(), bk.Bundle(), r, sec,
-		s.w.admin.Authority(), s.w.unix())
+		Broker: &items.AgentBroker{Machine: items.ID(s.w.Machine.Identity().ID()), Kid: kid[:], Role: role}}
+	env, err := agent.DecideBroker(s.w.Admin.Identity(), s.agentKey.Bundle(), bk.Bundle(), r, sec,
+		s.w.Admin.Authority(), s.w.Unix())
 	ok(s.t, err)
 	d, err := agent.OpenDecision(s.agentKey, owner, r, env)
 	ok(s.t, err)
@@ -411,10 +413,10 @@ func (s *agentScene) open(rec *httptest.ResponseRecorder) *agent.Token {
 	ok(s.t, err)
 	b, err := crypto.ParseBundle(a.Bundle)
 	ok(s.t, err)
-	if b.Kid() != s.w.m.Identity().Keys().Kid() {
+	if b.Kid() != s.w.Machine.Identity().Keys().Kid() {
 		s.t.Fatal("another bundle")
 	}
-	tok, err := agent.OpenToken(s.agentKey, b, s.w.m.Identity().ID(), s.req, s.dec, a.Token)
+	tok, err := agent.OpenToken(s.agentKey, b, s.w.Machine.Identity().ID(), s.req, s.dec, a.Token)
 	ok(s.t, err)
 	s.tok = tok
 	return tok
@@ -466,7 +468,7 @@ func TestAgentHandler(t *testing.T) {
 		}, agent.RedeemType, 401, "unauthorized"},
 		{"window over", func(s *agentScene) []byte {
 			r := s.redemption("forgejo-ci", 120)
-			s.w.clock.Add(120)
+			s.w.Clock.Add(120)
 			return r.Encode()
 		}, agent.RedeemType, 401, "unauthorized"},
 		{"unknown role", func(s *agentScene) []byte { return s.redemption("nope", 120).Encode() }, agent.RedeemType, 403,
@@ -480,16 +482,16 @@ func TestAgentHandler(t *testing.T) {
 			return s.redemption("forgejo-ci", 120).Encode()
 		}, agent.RedeemType, 503, "unavailable"},
 		{"unreachable", func(s *agentScene) []byte {
-			s.w.tr = func() (sync.Transport, error) { return nil, fmt.Errorf("down: %w", machine.ErrUnreachable) }
+			s.w.Route = func() (sync.Transport, error) { return nil, fmt.Errorf("down: %w", machine.ErrUnreachable) }
 			return s.redemption("forgejo-ci", 120).Encode()
 		}, agent.RedeemType, 503, "unavailable"},
 		{"no fresh policy", func(s *agentScene) []byte {
-			s.w.clock.Add(int64(DefaultPolicyMaxAge/time.Second) + 1)
+			s.w.Clock.Add(int64(DefaultPolicyMaxAge/time.Second) + 1)
 			return s.redemption("forgejo-ci", 120).Encode()
 		}, agent.RedeemType, 503, "unavailable"},
 		{"replay cache full", func(s *agentScene) []byte {
 			s.b.Replay = &ReplayCache{Max: 1}
-			ok(t, s.b.Replay.Insert([32]byte{1}, s.w.now().Add(time.Hour), s.w.now()))
+			ok(t, s.b.Replay.Insert([32]byte{1}, s.w.Now().Add(time.Hour), s.w.Now()))
 			return s.redemption("forgejo-ci", 120).Encode()
 		}, agent.RedeemType, 503, "unavailable"},
 	}
@@ -533,7 +535,7 @@ func TestAgentRateLimits(t *testing.T) {
 	s = newAgentScene(t)
 	// A CI role of the same name has used up its own limit; the agent role is not affected.
 	for range 5 {
-		s.b.Rates.Allow("forgejo-ci", 1, s.w.now())
+		s.b.Rates.Allow("forgejo-ci", 1, s.w.Now())
 	}
 	// Each agent role counts on its own: three tokens of another role leave the three of forgejo-ci.
 	for range 3 {
@@ -545,13 +547,13 @@ func TestAgentRateLimits(t *testing.T) {
 			t.Fatal(n)
 		}
 	}
-	s.w.clock.Add(10)
+	s.w.Clock.Add(10)
 	red := s.redemption("forgejo-ci", 3600)
 	if rec := s.redeem(red); rec.Code != http.StatusTooManyRequests || errorCode(t, rec) != "rate_limited" {
 		t.Fatalf("role limit: %d", rec.Code)
 	}
 	// The refused grant was not used up: an hour after the first issuances it is redeemed within its window.
-	s.w.clock.Add(3590)
+	s.w.Clock.Add(3590)
 	ok(t, s.b.RefreshPolicy(context.Background()))
 	s.open(s.redeem(red))
 	// The global bucket counts every request of both endpoints.
@@ -576,21 +578,21 @@ func TestAgentMint(t *testing.T) {
 	}
 	// The rest of the window is shorter: 120 s of which 30 s have passed.
 	red := s.redemption("forgejo-ci", 120)
-	s.w.clock.Add(30)
+	s.w.Clock.Add(30)
 	tok = s.open(s.redeem(red))
 	if tok.Expires != uint64(t0+10+120) {
 		t.Fatalf("window: %d", tok.Expires)
 	}
 	// A clock between two seconds: Forgejo rounds the end up, the token ends at most at now + ttl.
-	s.b.Now = func() time.Time { return s.w.now().Add(500 * time.Millisecond) }
+	s.b.Now = func() time.Time { return s.w.Now().Add(500 * time.Millisecond) }
 	tok = s.open(s.redeem(s.redemption("forgejo-ci", 3600)))
-	if want := uint64(s.w.clock.Load() + 600); tok.Expires != want {
+	if want := uint64(s.w.Clock.Load() + 600); tok.Expires != want {
 		t.Fatalf("rounded: %d, want %d", tok.Expires, want)
 	}
-	s.b.Now = s.w.now
+	s.b.Now = s.w.Now
 	// GitHub: the installation token (one hour at GitHub) ends with the window for the agent.
 	tok = s.open(s.redeem(s.redemption("gh", 300)))
-	if string(tok.Value) != ghToken || tok.Expires != uint64(s.w.clock.Load()+300) {
+	if string(tok.Value) != ghToken || tok.Expires != uint64(s.w.Clock.Load()+300) {
 		t.Fatalf("github: %d", tok.Expires)
 	}
 	if s.svc.ghBody[0] != `{"repositories":["web"],"permissions":{"issues":"write"}}` {
@@ -598,7 +600,7 @@ func TestAgentMint(t *testing.T) {
 	}
 	// OAuth 2.0: the IdP's expires_in (300 s) is shorter than ttl and window (1h).
 	tok = s.open(s.redeem(s.redemption("idp", 3600)))
-	if string(tok.Value) != idpToken || tok.Expires != uint64(s.w.clock.Load()+300) {
+	if string(tok.Value) != idpToken || tok.Expires != uint64(s.w.Clock.Load()+300) {
 		t.Fatalf("oauth2: %d", tok.Expires)
 	}
 }
@@ -615,33 +617,33 @@ func TestAgentCredentials(t *testing.T) {
 			"reference symbolon://broker/agent-bot matches 0 items"},
 		"forgejo ca missing": {"forgejo-ci", func(s *agentScene) { s.w.del("svc-ca") },
 			"reference symbolon://broker/svc-ca matches 0 items"},
-		"forgejo ca no PEM": {"forgejo-ci", func(s *agentScene) { s.w.put(apiKey("svc-ca", "no pem")) },
+		"forgejo ca no PEM": {"forgejo-ci", func(s *agentScene) { s.w.Put(machineworld.APIKey("svc-ca", "no pem")) },
 			fmt.Sprintf(pemLess, "forgejo-ci")},
 		"github key missing": {"gh", func(s *agentScene) { s.w.del("gh-key") },
 			"reference symbolon://broker/gh-key matches 0 items"},
-		"github key not RSA": {"gh", func(s *agentScene) { s.w.put(apiKey("gh-key", testCA())) },
+		"github key not RSA": {"gh", func(s *agentScene) { s.w.Put(machineworld.APIKey("gh-key", testCA())) },
 			"agent role gh: the key is not an RSA private key of 2048…8192 bits"},
 		"oauth2 secret missing": {"idp", func(s *agentScene) { s.w.del("idp-secret") },
 			"reference symbolon://broker/idp-secret matches 0 items"},
-		"oauth2 ca no PEM": {"idp", func(s *agentScene) { s.w.put(apiKey("svc-ca", "no pem")) },
+		"oauth2 ca no PEM": {"idp", func(s *agentScene) { s.w.Put(machineworld.APIKey("svc-ca", "no pem")) },
 			fmt.Sprintf(pemLess, "idp")},
-		"oauth2 wrong secret": {"idp", func(s *agentScene) { s.w.put(apiKey("idp-secret", "wrong")) },
+		"oauth2 wrong secret": {"idp", func(s *agentScene) { s.w.Put(machineworld.APIKey("idp-secret", "wrong")) },
 			"agent role idp: tokens: upstream failure: POST 127.0.0.1"},
 		"oauth2 refresh missing": {"ha", func(s *agentScene) { s.w.del("ha-refresh") },
 			"reference symbolon://broker/ha-refresh matches 0 items"},
 		"oauth2 ca missing": {"ha", func(s *agentScene) { s.w.del("svc-ca") },
 			"reference symbolon://broker/svc-ca matches 0 items"},
-		"oauth2 wrong refresh token": {"ha", func(s *agentScene) { s.w.put(apiKey("ha-refresh", "old")) },
+		"oauth2 wrong refresh token": {"ha", func(s *agentScene) { s.w.Put(machineworld.APIKey("ha-refresh", "old")) },
 			"agent role ha: tokens: upstream failure: POST 127.0.0.1"},
 		"proxmox password missing": {"pve", func(s *agentScene) { s.w.del("pve-bot") },
 			"reference symbolon://broker/pve-bot matches 0 items"},
-		"proxmox ca no PEM": {"pve", func(s *agentScene) { s.w.put(apiKey("svc-ca", "no pem")) },
+		"proxmox ca no PEM": {"pve", func(s *agentScene) { s.w.Put(machineworld.APIKey("svc-ca", "no pem")) },
 			fmt.Sprintf(pemLess, "pve")},
-		"proxmox wrong password": {"pve", func(s *agentScene) { s.w.put(loginItem("pve-bot", "x", "wrong")) },
+		"proxmox wrong password": {"pve", func(s *agentScene) { s.w.Put(loginItem("pve-bot", "x", "wrong")) },
 			"agent role pve: tokens: upstream failure: POST 127.0.0.1"},
 		"cloudflare token missing": {"cf", func(s *agentScene) { s.w.del("cf-parent") },
 			"reference symbolon://broker/cf-parent matches 0 items"},
-		"cloudflare wrong token": {"cf", func(s *agentScene) { s.w.put(apiKey("cf-parent", "wrong")) },
+		"cloudflare wrong token": {"cf", func(s *agentScene) { s.w.Put(machineworld.APIKey("cf-parent", "wrong")) },
 			"agent role cf: tokens: upstream failure: POST 127.0.0.1"},
 	} {
 		s := newAgentScene(t)
@@ -700,7 +702,7 @@ func TestAgentAudit(t *testing.T) {
 	issued := recs[0]
 	want := map[string]any{"kind": "agent", "outcome": "issued", "status": float64(200),
 		"agent": s.agentID.String(), "request": red.Request.String(), "role": "forgejo-ci", "handle": "forgejo",
-		"host": "api.example.org", "mode": "proxy", "approver": s.w.admin.Authority().String(),
+		"host": "api.example.org", "mode": "proxy", "approver": s.w.Admin.Authority().String(),
 		"token_ref": s.svc.created[0], "expires": time.Unix(t0+10+120, 0).UTC().Format(time.RFC3339)}
 	for k, v := range want {
 		if issued[k] != v {
@@ -755,13 +757,13 @@ func TestReapTokens(t *testing.T) {
 	if out["forgejo-ci"] != 0 || len(out) != 3 || len(s.svc.live()) != 3 {
 		t.Fatal(out, s.svc.live())
 	}
-	s.w.clock.Add(121)
+	s.w.Clock.Add(121)
 	var lb bytes.Buffer
 	reap(ctx, s.b, newLogger(&lb))
 	if live := s.svc.live(); len(live) != 2 || !strings.Contains(lb.String(), `"msg":"agent tokens deleted","role":"forgejo-ci","count":1`) {
 		t.Fatalf("%v %s", live, lb.String())
 	}
-	s.w.clock.Add(600)
+	s.w.Clock.Add(600)
 	out, err = s.b.ReapTokens(ctx)
 	ok(t, err)
 	if out["forgejo-ci"] != 1 || len(s.svc.live()) != 1 || s.svc.live()[0] != "laptop" {
@@ -791,42 +793,13 @@ func TestReapTokens(t *testing.T) {
 	}
 }
 
-// TestMachineSourceOwner: the owner sync of the broker's machine is live (no cache) and serialised with the vault
-// fetches.
-func TestMachineSourceOwner(t *testing.T) {
-	w := newWorld(t)
-	s := NewMachineSource(w.m, w.dial, 0, w.now)
-	ctx := context.Background()
-	l, err := s.Owner(ctx)
-	ok(t, err)
-	if l.Account() != w.admin.Log().Account() {
-		t.Fatal("account")
-	}
-	keys, id := s.Keys()
-	if keys.Kid() != w.m.Identity().Keys().Kid() || id != w.m.Identity().ID() {
-		t.Fatal("keys")
-	}
-	w.tr = func() (sync.Transport, error) { return nil, machine.ErrUnreachable }
-	if _, err := s.Owner(ctx); !errors.Is(err, machine.ErrUnreachable) {
-		t.Fatal(err)
-	}
-	w.tr = nil
-	s.lock <- struct{}{}
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, err := s.Owner(cctx); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-	<-s.lock
-}
-
 // TestAgentRestart (BR-41): a grant redeemed before a restart is not redeemed again after it, also when the approving
 // device's clock ran ahead; the answer names the restart, and an approval after the fence works.
 func TestAgentRestart(t *testing.T) {
 	s := newAgentScene(t)
 	ahead := func() *agent.Redemption { // approved by a device whose clock is agent.MaxAhead ahead
-		s.w.clock.Add(agent.MaxAhead)
-		defer s.w.clock.Add(-agent.MaxAhead)
+		s.w.Clock.Add(agent.MaxAhead)
+		defer s.w.Clock.Add(-agent.MaxAhead)
 		return s.redemption("forgejo-ci", 300)
 	}
 	reds := []*agent.Redemption{s.redemption("forgejo-ci", 300), ahead()}
@@ -835,7 +808,7 @@ func TestAgentRestart(t *testing.T) {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 	}
-	s.b.Start, s.b.Replay, s.b.Rates = s.w.now(), &ReplayCache{}, &RoleRates{} // a new process
+	s.b.Start, s.b.Replay, s.b.Rates = s.w.Now(), &ReplayCache{}, &RoleRates{} // a new process
 	for i, red := range reds {
 		rec := s.redeem(red)
 		if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"`+agent.RedeemRestarted+`"`) {
@@ -848,11 +821,11 @@ func TestAgentRestart(t *testing.T) {
 	if !strings.Contains(s.audit.String(), "restart fence") {
 		t.Fatalf("audit %s", s.audit)
 	}
-	s.w.clock.Add(agent.MaxAhead)
+	s.w.Clock.Add(agent.MaxAhead)
 	if rec := s.redeem(s.redemption("forgejo-ci", 300)); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("the last second of the fence: %d", rec.Code)
 	}
-	s.w.clock.Add(1)
+	s.w.Clock.Add(1)
 	if rec := s.redeem(s.redemption("forgejo-ci", 300)); rec.Code != http.StatusOK {
 		t.Fatalf("after the fence: %d %s", rec.Code, rec.Body)
 	}

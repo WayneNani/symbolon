@@ -44,6 +44,12 @@ service SharingService {
     option (symbolon.authz.v1.privilege) = "vault.write";
   }
 
+  // ListVaultMembers returns the server-side roles in a vault the caller administers, so that its client can take away
+  // the ones that the vault log does not give (spec/05 RV-9). Anybody else is refused as by SetVaultMember.
+  rpc ListVaultMembers(ListVaultMembersRequest) returns (ListVaultMembersResponse) {
+    option (symbolon.authz.v1.privilege) = "vault.read";
+  }
+
   // PutVaultEnvelope stores a TK envelope (spec/02 §10 op "tk") addressed to a member account of a vault the caller
   // administers.
   rpc PutVaultEnvelope(PutVaultEnvelopeRequest) returns (PutVaultEnvelopeResponse) {
@@ -163,6 +169,27 @@ message SetVaultMemberRequest {
 }
 
 message SetVaultMemberResponse {}
+
+message ListVaultMembersRequest {
+  bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
+  // Account id of the last member of the previous page; empty for the first page.
+  bytes after_account_id = 2 [(buf.validate.field).cel = {
+    id: "list_vault_members.after"
+    message: "must be empty or 16 bytes"
+    expression: "size(this) == 0 || size(this) == 16"
+  }];
+  // 1 to 256 members, 0 means 64.
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 256
+  }];
+}
+
+message ListVaultMembersResponse {
+  // The ids are account ids.
+  repeated Membership members = 1;
+  bool has_more = 2;
+}
 
 message PutVaultEnvelopeRequest {
   bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];

@@ -13,20 +13,11 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Team commands (spec/13, AP 3.5): quorum proposals through the relay, the org policy and its enforcement, the admin
 // views and offboarding.
-
-// offboardTag marks the records of an offboarding in the personal vault (13 OB-2).
-const offboardTag = "symbolon:offboarding"
-
-// Field labels of an offboarding record.
-const (
-	memberLabel   = "member-id"
-	vaultLabel    = "vault-id"
-	rotationLabel = "rotation"
-)
 
 // reportQuorum prints the outcome of a quorum change: done when it was appended, otherwise the proposal to approve.
 func (x *device) reportQuorum(org string, q sync.QuorumOutcome, done string) {
@@ -207,7 +198,7 @@ func (x *device) orgPolicy(ctx context.Context, name string) error {
 	}
 	admins := 0
 	for _, m := range o.Members() {
-		if adminOrOwner(m.RoleAt(o.Head().Seq)) {
+		if m.RoleAt(o.Head().Seq).Admin() {
 			admins++
 		}
 	}
@@ -224,15 +215,6 @@ func (x *device) orgPolicy(ctx context.Context, name string) error {
 			"update Symbolon.\n", describe(err))
 	}
 	return nil
-}
-
-func adminOrOwner(r logs.OrgRole) bool {
-	switch r {
-	case logs.OrgOwner, logs.OrgAdmin:
-		return true
-	default:
-		return false
-	}
 }
 
 // orgProposals lists the relayed proposals of an org as this client checked them (13 QR-4, AV-3).
@@ -654,13 +636,13 @@ func revokedBy(vl *logs.VaultLog, principal, account logs.ID) bool {
 // recordRotation stores the rotation list of a vault for an offboarded member in the personal vault (OB-2).
 func (x *device) recordRotation(ctx context.Context, org, id, v logs.ID, changed []items.ID) error {
 	lines := x.rotationLines(v, changed)
-	return x.addRecord(ctx, offboardTag, x.storedVaultName(v), map[string]string{orgLabel: org.String(),
-		memberLabel: id.String(), vaultLabel: v.String(), rotationLabel: strings.Join(lines, "\n")})
+	return x.addRecord(ctx, devicelayer.TagOffboarding, x.storedVaultName(v), map[string]string{devicelayer.LabelOrg: org.String(),
+		devicelayer.LabelMember: id.String(), devicelayer.LabelVault: v.String(), devicelayer.LabelRotation: strings.Join(lines, "\n")})
 }
 
 // offboarded returns the vaults that the offboarding records of the member already hold.
 func (x *device) offboarded(org, id logs.ID) (map[logs.ID]bool, error) {
-	rs, err := x.records(offboardTag)
+	rs, err := x.records(devicelayer.TagOffboarding)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +651,7 @@ func (x *device) offboarded(org, id logs.ID) (map[logs.ID]bool, error) {
 		if !x.offboardingOf(r, org, id) {
 			continue
 		}
-		v, _ := idField(r, vaultLabel) // own records carry the field
+		v, _ := r.ID(devicelayer.LabelVault) // own records carry the field
 		out[v] = true
 	}
 	return out, nil
@@ -698,7 +680,7 @@ func (x *device) rotationLines(v logs.ID, changed []items.ID) []string {
 		if err != nil {
 			continue
 		}
-		if isDirectory(p) {
+		if devicelayer.IsRecord(p) {
 			continue
 		}
 		lines = append(lines, rotationLine(p))
@@ -709,7 +691,7 @@ func (x *device) rotationLines(v logs.ID, changed []items.ID) []string {
 
 // printOffboarding prints the rotation list of every vault revoked for the member so far (13 OB-2).
 func (x *device) printOffboarding(org, id logs.ID, who string) error {
-	rs, err := x.records(offboardTag)
+	rs, err := x.records(devicelayer.TagOffboarding)
 	if err != nil {
 		return err
 	}
@@ -718,9 +700,11 @@ func (x *device) printOffboarding(org, id logs.ID, who string) error {
 		if !x.offboardingOf(r, org, id) {
 			continue
 		}
-		for _, l := range strings.Split(r.fields[rotationLabel], "\n") {
-			if l != "" {
-				lines = append(lines, r.name+": "+l)
+		for _, f := range r.Fields {
+			if f.Label == devicelayer.LabelRotation && f.Value != "" {
+				for l := range strings.SplitSeq(f.Value, "\n") {
+					lines = append(lines, r.Name+": "+l)
+				}
 			}
 		}
 	}
@@ -737,9 +721,9 @@ func (x *device) printOffboarding(org, id logs.ID, who string) error {
 
 // offboardingOf reports whether an offboarding record belongs to the org and member (records are the own, so their
 // fields are well-formed).
-func (x *device) offboardingOf(r record, org, id logs.ID) bool {
-	o, _ := idField(r, orgLabel)
-	m, _ := idField(r, memberLabel)
+func (x *device) offboardingOf(r devicelayer.Record, org, id logs.ID) bool {
+	o, _ := r.ID(devicelayer.LabelOrg)
+	m, _ := r.ID(devicelayer.LabelMember)
 	return o == org && m == id
 }
 

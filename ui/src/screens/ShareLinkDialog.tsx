@@ -30,14 +30,15 @@ export function ShareLinkButton({ item }: { item: ItemDetail }) {
         <Icon name="external" className="text-muted" />
         {t('links.share.open')}
       </button>
-      <ShareLinkDialog
-        links={links}
-        item={item}
-        open={open}
-        onClose={() => {
-          setOpen(false);
-        }}
-      />
+      {open && (
+        <ShareLinkDialog
+          links={links}
+          item={item}
+          onClose={() => {
+            setOpen(false);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -45,8 +46,9 @@ export function ShareLinkButton({ item }: { item: ItemDetail }) {
 /**
  * Chooses what a share link carries (fields, URLs, notes), its lifetime, views and an optional password. The link
  * goes to the clipboard in the backend; the UI never sees it. A private SSH key needs an extra confirmation.
+ * Mounted only while it is open, so that no choice and no confirmation outlives it.
  */
-export function ShareLinkDialog({ links, item, open, onClose }: { links: LinksBackend; item: ItemDetail; open: boolean; onClose: () => void }) {
+export function ShareLinkDialog({ links, item, onClose }: { links: LinksBackend; item: ItemDetail; onClose: () => void }) {
   const { t } = useI18n();
   const copied = useLinkCopied();
   const fail = useFailure();
@@ -75,107 +77,105 @@ export function ShareLinkDialog({ links, item, open, onClose }: { links: LinksBa
     </label>
   );
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      {open && (
-        <DialogContent title={t('links.share.title')} description={t('links.share.description')}>
-          <form
-            className="flex flex-col gap-3 overflow-y-auto px-[18px] py-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const password = (event.currentTarget.elements.namedItem('password') as HTMLInputElement).value;
-              setBusy(true);
-              links
-                .createShareLink(item.id, {
-                  fieldIds: item.fields.filter((f) => fields.has(f.id)).map((f) => f.id),
-                  urls,
-                  notes,
-                  title: null,
-                  expiresHours: hours,
-                  maxViews: views,
-                  password: password === '' ? null : password,
-                  allowPrivateKey: privateKey && allowKey,
-                })
-                .then(
-                  (created) => {
-                    copied(created);
-                    onClose();
-                  },
-                  (error: unknown) => {
-                    fail(error);
-                  },
-                )
-                .finally(() => {
-                  setBusy(false);
-                });
-            }}
-          >
-            <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
-              {item.urls.length > 0 &&
-                check(
-                  t('links.share.urls'),
-                  urls,
-                  () => {
-                    setUrls(!urls);
-                  },
-                  'urls',
-                )}
-              {item.fields.map((f) =>
-                check(
-                  f.label ?? t(`kind.${f.kind}`),
-                  fields.has(f.id),
-                  () => {
-                    toggle(f.id);
-                  },
-                  f.id,
-                ),
-              )}
-              {item.notes !== null &&
-                check(
-                  t('links.share.notes'),
-                  notes,
-                  () => {
-                    setNotes(!notes);
-                  },
-                  'notes',
-                )}
-            </fieldset>
-            {privateKey &&
-              check(
-                t('links.share.privateKey'),
-                allowKey,
-                () => {
-                  setAllowKey(!allowKey);
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent title={t('links.share.title')} description={t('links.share.description')}>
+        <form
+          className="flex flex-col gap-3 overflow-y-auto px-[18px] py-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const password = (event.currentTarget.elements.namedItem('password') as HTMLInputElement).value;
+            setBusy(true);
+            links
+              .createShareLink(item.id, {
+                fieldIds: item.fields.filter((f) => fields.has(f.id)).map((f) => f.id),
+                urls,
+                notes,
+                title: null,
+                expiresHours: hours,
+                maxViews: views,
+                password: password === '' ? null : password,
+                allowPrivateKey: privateKey && allowKey,
+              })
+              .then(
+                (created) => {
+                  copied(created);
+                  onClose();
                 },
-                'key',
+                (error: unknown) => {
+                  fail(error);
+                },
+              )
+              .finally(() => {
+                setBusy(false);
+              });
+          }}
+        >
+          <fieldset className="m-0 flex flex-col gap-1 border-0 p-0">
+            {item.urls.length > 0 &&
+              check(
+                t('links.share.urls'),
+                urls,
+                () => {
+                  setUrls(!urls);
+                },
+                'urls',
               )}
-            <LifetimeSelect value={hours} onChange={setHours} />
-            <Label className="flex flex-col gap-1">
-              {t('links.share.views')}
-              <Input
-                type="number"
-                min={1}
-                max={100}
-                value={views}
-                onChange={(event) => {
-                  setViews(Number(event.target.value));
-                }}
-              />
-            </Label>
-            <Label className="flex flex-col gap-1">
-              {t('links.password')}
-              <Input name="password" type="password" autoComplete="off" />
-            </Label>
-            <div className="flex justify-end gap-2">
-              <DialogClose asChild>
-                <Button>{t('links.cancel')}</Button>
-              </DialogClose>
-              <Button type="submit" variant="primary" disabled={busy || nothing || (privateKey && !allowKey)}>
-                {t('links.create')}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      )}
+            {item.fields.map((f) =>
+              check(
+                f.label ?? t(`kind.${f.kind}`),
+                fields.has(f.id),
+                () => {
+                  toggle(f.id);
+                },
+                f.id,
+              ),
+            )}
+            {item.notes !== null &&
+              check(
+                t('links.share.notes'),
+                notes,
+                () => {
+                  setNotes(!notes);
+                },
+                'notes',
+              )}
+          </fieldset>
+          {privateKey &&
+            check(
+              t('links.share.privateKey'),
+              allowKey,
+              () => {
+                setAllowKey(!allowKey);
+              },
+              'key',
+            )}
+          <LifetimeSelect value={hours} onChange={setHours} />
+          <Label className="flex flex-col gap-1">
+            {t('links.share.views')}
+            <Input
+              type="number"
+              min={1}
+              max={100}
+              value={views}
+              onChange={(event) => {
+                setViews(Number(event.target.value));
+              }}
+            />
+          </Label>
+          <Label className="flex flex-col gap-1">
+            {t('links.password')}
+            <Input name="password" type="password" autoComplete="off" />
+          </Label>
+          <div className="flex justify-end gap-2">
+            <DialogClose asChild>
+              <Button>{t('links.cancel')}</Button>
+            </DialogClose>
+            <Button type="submit" variant="primary" disabled={busy || nothing || (privateKey && !allowKey)}>
+              {t('links.create')}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
     </Dialog>
   );
 }

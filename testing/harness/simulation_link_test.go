@@ -157,6 +157,11 @@ func (l *simLink) ListVaults(ctx context.Context) (out []sync.Membership, err er
 	return out, err
 }
 
+func (l *simLink) ListVaultMembers(ctx context.Context, v logs.ID) (out []sync.Membership, err error) {
+	err = l.call(harness.OpListVaultMembers, func() (err error) { out, err = l.Transport.ListVaultMembers(ctx, v); return err })
+	return out, err
+}
+
 func (l *simLink) SetVaultMember(ctx context.Context, v, a logs.ID, role string, at uint64) error {
 	return l.call(harness.OpSetVaultMember, func() error {
 		err := l.Transport.SetVaultMember(ctx, v, a, role, at)

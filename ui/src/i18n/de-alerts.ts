@@ -57,6 +57,9 @@ export const deAlerts = {
   'alerts.contested.title': 'Vorgang in „{vault}“ nicht fertig geworden',
   'alerts.contested.body':
     'Diese Konten ändern den Tresor gerade ständig: {name}. Deshalb wurde der Tresorschlüssel nicht erneuert oder ein Zugriff nicht beendet. Der nächste Abgleich versucht es erneut. Bleibt es dabei, sprich mit ihnen oder entziehe ihnen den Schreibzugriff.',
+  'alerts.org-invited.title': 'Organisation „{name}“: wartet auf deine Aufnahme',
+  'alerts.org-invited.body':
+    'Der Server meldet, dass du nur eingeladen bist. Bis ein Admin dich aufnimmt, nutzt dieses Gerät die Organisation nicht und behält, was es von ihr kennt. Hat dich schon ein Admin aufgenommen und die Meldung bleibt, vertraue diesem Server nicht.',
   'alerts.vault-contradiction.title': 'Tresor „{vault}“ angehalten: Seine Änderungen widersprechen seinem Protokoll',
   'alerts.vault-contradiction.heads':
     'Ein Protokolleintrag von {name} nennt als letzte Änderung: {named}. Dieses Gerät hat bisher angenommen: {own}.',

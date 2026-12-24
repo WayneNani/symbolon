@@ -30,7 +30,7 @@ import (
 //
 // The platform secret is not in the directory: the key store keeps it (internal/keystore).
 const (
-	fileDevice    = "device"
+	fileDevice    = devicelayer.FileDevice
 	fileFavorites = "favorites"
 	dirSync       = "sync"
 	recordVersion = 1
@@ -118,44 +118,33 @@ func (a *App) saveRecord(r *record) error {
 	return a.files().Save(fileDevice, b)
 }
 
-// savedAD is the associated data of the sealed saved device (07 CS-2, CS-12), as in the CLI.
-type savedAD struct {
-	Holder  logs.ID `cbor:"holder"`
-	File    string  `cbor:"file"`
-	Counter uint64  `cbor:"counter"`
-}
+// maxLocalFile bounds a local file that has no bound of its own.
+const maxLocalFile = 1 << 20
 
-func sealSaved(k crypto.Secret, authority logs.ID, saved []byte) []byte {
-	ad, _ := cbor.Marshal(savedAD{Holder: authority, File: fileDevice})
-	ct, _ := crypto.CAEADSeal(k, "client-state", ad, saved) // a 32-byte key never fails
-	return ct
-}
-
-func openSaved(k crypto.Secret, authority logs.ID, sealed []byte) (*account.Saved, error) {
-	ad, _ := cbor.Marshal(savedAD{Holder: authority, File: fileDevice})
-	pt, err := crypto.CAEADOpen(k, "client-state", ad, sealed)
+// loadFile decodes the local file name (07 CS-2) into v: sync.ErrNotFound if there is none, sync.ErrState if it has more
+// than limit bytes, does not open or does not decode (this device did not write it).
+func (s *session) loadFile(name string, limit int, v any) error {
+	raw, err := s.app.files().Load(name)
 	if err != nil {
-		return nil, fmt.Errorf("%w: the device state does not open with this platform secret", account.ErrSaved)
+		return err
 	}
-	s, err := account.DecodeSaved(pt)
+	if len(raw) > limit {
+		return sync.ErrState
+	}
+	pt, err := devicelayer.OpenFile(s.sk, s.rec.Authority, name, 0, raw)
 	if err != nil {
-		return nil, err
+		return sync.ErrState
 	}
-	if s.Authority != authority {
-		return nil, account.ErrSaved
+	if cbor.Unmarshal(pt, v) != nil {
+		return sync.ErrState
 	}
-	return s, nil
+	return nil
 }
 
-// authorityKeys unwraps the device authority seed (DV-1) for the server sign-in. The wrap is part of the saved
-// device that just opened under the same KEK (CS-12), so it opens too.
-func authorityKeys(k crypto.Secret, s *account.Saved) *crypto.AuthorityKeys {
-	ad, _ := cbor.Marshal(struct {
-		Authority logs.ID `cbor:"authority"`
-	}{s.Authority})
-	keys, err := crypto.UnwrapAuthority(k, "authority", ad, s.Local.AuthorityWrap)
-	invariant(err)
-	return keys
+// saveFile seals v, a value of fixed types, as the local file name.
+func (s *session) saveFile(name string, v any) error {
+	b, _ := cbor.Marshal(v) // fixed types always encode
+	return s.app.files().Save(name, devicelayer.SealFile(s.sk, s.rec.Authority, name, 0, b))
 }
 
 // Conn is a server session of the device: sync and attachments.

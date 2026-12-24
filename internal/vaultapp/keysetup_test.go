@@ -20,6 +20,7 @@ import (
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap/ctaptest"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -466,6 +467,19 @@ func stateKeyOf(t *testing.T, ps crypto.Secret, rec *record) crypto.Secret {
 	return sk
 }
 
+// damagedKeys returns rec with device keys that do not open under the device KEK.
+func damagedKeys(t *testing.T, ps crypto.Secret, rec *record) *record {
+	t.Helper()
+	k, err := account.DeviceKEK(ps, rec.Authority)
+	must(t, err)
+	saved, err := devicelayer.OpenSaved(k, rec.Authority, rec.Saved)
+	must(t, err)
+	saved.Local.AuthorityWrap[len(saved.Local.AuthorityWrap)-1] ^= 1
+	bad := *rec
+	bad.Saved = devicelayer.SealSaved(k, rec.Authority, saved.Encode())
+	return &bad
+}
+
 func (s *storedSetup) journal(t *testing.T) *setupJournal {
 	t.Helper()
 	j, err := s.app.loadSetup(s.rec, s.sk)
@@ -540,9 +554,7 @@ func TestKeySetupJournal(t *testing.T) {
 	bad("garbage", []byte{1, 2, 3})
 	bad("another key", sealed(t, crypto.Secret(bytes.Repeat([]byte{7}, 32)), ad, j))
 	bad("no associated data", sealed(t, s.sk, nil, j))
-	devAD, err := cbor.Marshal(savedAD{Holder: s.rec.Authority, File: fileDevice})
-	must(t, err)
-	bad("another file", sealed(t, s.sk, devAD, j))
+	bad("another file", sealed(t, s.sk, bytes.Replace(ad, []byte("setup"), []byte("state"), 1), j))
 	bad("another holder", sealed(t, s.sk, setupAD(logs.NewID()), j))
 	ct, err := crypto.CAEADSeal(s.sk, "client-state", ad, []byte{0xff})
 	must(t, err)
@@ -671,6 +683,8 @@ func TestKeySetupResumeJournal(t *testing.T) {
 	rec.StateKey[len(rec.StateKey)-1] ^= 1
 	must(t, s.app.saveRecord(&rec))
 	locked("state key", s.unlock(t), account.ErrSaved)
+	must(t, s.app.saveRecord(damagedKeys(t, s.ps, s.rec)))
+	locked("device keys", s.unlock(t), account.ErrSaved)
 	must(t, s.app.saveRecord(s.rec))
 	j := s.journal(t)
 	ad := setupAD(s.rec.Authority)

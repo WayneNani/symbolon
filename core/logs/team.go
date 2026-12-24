@@ -292,22 +292,13 @@ func (o *OrgLog) adminsRemain(e *Entry, member ID, r OrgRole) error {
 	if !o.isAdmin(member, e.Seq-1) {
 		return nil
 	}
-	if adminOrOwner(r) {
+	if r.Admin() {
 		return nil
 	}
 	if o.adminCount(e.Seq-1) > o.thresholdAt(e.Seq-1) {
 		return nil
 	}
 	return fail("OL-2", e.Seq, ErrMalformed)
-}
-
-func adminOrOwner(r OrgRole) bool {
-	switch r {
-	case OrgOwner, OrgAdmin:
-		return true
-	default:
-		return false
-	}
 }
 
 // adminCount returns the number of owners and admins after entry s.

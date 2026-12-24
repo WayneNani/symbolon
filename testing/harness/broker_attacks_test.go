@@ -17,8 +17,10 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/broker"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 	"github.com/WayneNani/symbolon/testing/harness"
 )
 
@@ -87,9 +89,9 @@ func TestRule_BR_MaliciousServer(t *testing.T) {
 	calls := len(n.srv.Calls())
 	tr := n.srv.Client("machine", m.Identity().ID())
 	now := func() time.Time { return time.Unix(int64(n.clock), 0) }
-	ref, err := broker.ParseRef("symbolon://prod/policy")
+	ref, err := machine.ParseRef("symbolon://prod/policy")
 	noErr(t, err)
-	b := &broker.Broker{Source: broker.NewMachineSource(m, func(context.Context) (sync.Transport, error) {
+	b := &broker.Broker{Source: machinehost.NewMachineSource(m, func(context.Context) (sync.Transport, error) {
 		return tr, nil
 	}, 0, now), PolicyRef: ref, Keys: &broker.KeySets{Now: now}, Now: now, Start: now().Add(-time.Hour),
 		Replay: &broker.ReplayCache{}, Rates: &broker.RoleRates{}}

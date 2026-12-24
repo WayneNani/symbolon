@@ -282,6 +282,13 @@ func (f *faulty) ListVaults(ctx context.Context) ([]sync.Membership, error) {
 	return f.Transport.ListVaults(ctx)
 }
 
+func (f *faulty) ListVaultMembers(ctx context.Context, v logs.ID) ([]sync.Membership, error) {
+	if err := f.err("ListVaultMembers", v); err != nil {
+		return nil, err
+	}
+	return f.Transport.ListVaultMembers(ctx, v)
+}
+
 func (f *faulty) SetVaultMember(ctx context.Context, v, account logs.ID, role string, logSeq uint64) error {
 	if err := f.err("SetVaultMember", v); err != nil {
 		return err

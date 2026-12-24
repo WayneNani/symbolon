@@ -418,37 +418,40 @@ export interface BreachCheck {
  * "broken-chain": the changes that the server serves for the vault do not validate (04 HD-12); this device does not use
  * it. "complete" changes the key that it still owes.
  */
-export type AlertKind =
-  | 'transparency-alarm'
-  | 'transparency-conflicts'
-  | 'witness-stale'
-  | 'own-unwitnessed'
-  | 'account-change'
-  | 'device-unseen'
-  | 'breakglass-request'
-  | 'access-request'
-  | 'access-check-failed'
-  | 'breakglass-released'
-  | 'grant-expired'
-  | 'rotation-pending'
-  | 'key-conflict'
-  | 'registration-recent'
-  | 'registration-unknown'
-  | 'registration-removed'
-  | 'registration-changed'
-  | 'registration-truncated'
-  | 'registration-check-failed'
-  | 'emergency-request'
-  | 'emergency-used'
-  | 'emergency-trustee'
-  | 'emergency-more'
-  | 'emergency-unverified'
-  | 'emergency-truncated-own'
-  | 'emergency-truncated'
-  | 'emergency-check-failed'
-  | 'contested'
-  | 'vault-contradiction'
-  | 'broken-chain';
+export const ALERT_KINDS = [
+  'transparency-alarm',
+  'transparency-conflicts',
+  'witness-stale',
+  'own-unwitnessed',
+  'account-change',
+  'device-unseen',
+  'breakglass-request',
+  'access-request',
+  'access-check-failed',
+  'breakglass-released',
+  'grant-expired',
+  'rotation-pending',
+  'key-conflict',
+  'registration-recent',
+  'registration-unknown',
+  'registration-removed',
+  'registration-changed',
+  'registration-truncated',
+  'registration-check-failed',
+  'emergency-request',
+  'emergency-used',
+  'emergency-trustee',
+  'emergency-more',
+  'emergency-unverified',
+  'emergency-truncated-own',
+  'emergency-truncated',
+  'emergency-check-failed',
+  'contested',
+  'org-invited',
+  'vault-contradiction',
+  'broken-chain',
+] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export type AlertSeverity = 'alarm' | 'warning' | 'info';
 
@@ -838,96 +841,99 @@ export interface AdminBackend {
   releaseOrg(orgId: string): Promise<ReleaseResult>;
 }
 
-export type BackendErrorCode =
-  | 'locked'
-  | 'not-found'
-  | 'integrity'
-  | 'invalid'
-  | 'unavailable'
-  | 'cancelled'
-  | 'unlock-failed'
+/** The error codes (vaultapp.Code); backend.test.ts compares them with the constants in Go. */
+export const ERROR_CODES = [
+  'locked',
+  'not-found',
+  'integrity',
+  'invalid',
+  'unavailable',
+  'cancelled',
+  'unlock-failed',
   /** The server did not serve data it must have (an attachment chunk, a previous version; spec 04 T1). */
-  | 'withheld'
+  'withheld',
   /** The server's attachment quota is exhausted (AT-8). */
-  | 'quota'
+  'quota',
   /** The security key needs its PIN (spec/05 SK-6); the UI asks and calls again. */
-  | 'pin-required'
+  'pin-required',
   /** The security key refused the PIN, or it is too short or too long. */
-  | 'pin-invalid'
+  'pin-invalid',
   /** No fitting security key: none connected, a blocked PIN, no touch in time, a key without hmac-secret. */
-  | 'security-key'
+  'security-key',
   /** The key does not fit the unlock (spec/07 KS-14c): no hmac-secret, no PIN or built-in verification, unstable output. */
-  | 'security-key-unsuitable'
+  'security-key-unsuitable',
   /** The connected key already unlocks this device (KS-9). */
-  | 'security-key-enrolled'
+  'security-key-enrolled',
   /** The last key of a device without a key store copy cannot be removed (KS-14b). */
-  | 'security-key-last'
+  'security-key-last',
   /** In the Flatpak the device broker space.symbolon.Desktop.Hid is missing or does not answer (spec/27 HB-5). */
-  | 'security-key-broker'
+  'security-key-broker',
   /** The connected key holds none of this device's credentials: it does not unlock this device (KS-10). */
-  | 'security-key-unknown'
+  'security-key-unknown',
   /** A key enrolled before the checks of KS-14c cannot become the only way in; remove it and add it again (KS-11). */
-  | 'security-key-unchecked'
+  'security-key-unchecked',
   /** Another security-key ceremony of this app is running. */
-  | 'security-key-busy'
+  'security-key-busy',
   /**
    * What the call worked on changed meanwhile: the device record during a key unlock (KS-10), an agent request on the
    * mobile surface (spec/23 AG-10). Nothing was done; trying again works on the current state.
    */
-  | 'changed'
+  'changed',
   /** The server uses another passkey RP ID than the one given for the account (spec/02 RI-8). */
-  | 'rp-mismatch'
+  'rp-mismatch',
   /** A log entry uses a format version this build does not know (spec/03 EV-2): only an update reads it. */
-  | 'update'
+  'update',
   /**
    * The server refused a new account set up with keys (invite and sign-in, spec/05 §1.1 step 6); the setup never
    * reached it and may be discarded (AccountBackend.cancelSetup).
    */
-  | 'setup-refused'
+  'setup-refused',
   /**
    * The server refused the pairing request: no device of the account opened a pairing window (spec/05 PR-11). Start
    * "add device" on an existing device first.
    */
-  | 'no-pairing-window'
+  'no-pairing-window',
   /**
    * The client state of this device is gone (spec/07 CS-23): the unlock changed nothing. A restored copy counts as
    * before; AccountBackend.startNewState gives it up after the user's yes.
    */
-  | 'state-missing'
+  'state-missing',
   /** Another process changed the client state (spec/07 CS-4a). Nothing was done; the call works again. */
-  | 'state-changed'
+  'state-changed',
   /** The storage quota of the vault or the account at the server is used up. */
-  | 'storage-full'
+  'storage-full',
   /**
    * The server acknowledged a change and then did not serve it (spec/04 SY-9). The change is not in effect: whoever was
    * to lose access may still have it.
    */
-  | 'not-stored'
+  'not-stored',
   /** The server is too old for a removal, a new vault key or a release (spec/04 HD-12). It was not done. */
-  | 'server-update'
+  'server-update',
   /**
    * Another member's device kept changing the vault (spec/05 RV-9). Whoever was to be removed can no longer write at the
    * server, but is still a member.
    */
-  | 'contested'
+  'contested',
   /** The item changes that the server serves for the vault do not validate (spec/04 HD-12); otherwise as contested. */
-  | 'broken-heads'
+  'broken-heads',
   /** The account may not write in the vault any more. Nothing was saved; the editor offers `saveToPersonal`. */
-  | 'write-lost'
+  'write-lost',
   /** The new vault key after a removal has not arrived yet. Nothing was saved; try again. */
-  | 'key-pending'
+  'key-pending',
   /** Other devices changed the vault during every attempt. Nothing was saved; try again. */
-  | 'vault-busy'
+  'vault-busy',
   /** The policy of the vault's org allows no copies into another vault (`saveToPersonal`). */
-  | 'no-copies'
+  'no-copies',
   /**
    * The server took the change, but this device has not read it back yet: it is saved. The editor closes and nothing
    * offers to save it again.
    */
-  | 'saved-unread'
+  'saved-unread',
   /** The changes of the vault contradict its log (spec/04 HD-11): the app shows its items, but gives them to nothing else. */
-  | 'vault-stopped'
-  | 'unknown';
+  'vault-stopped',
+  'unknown',
+] as const;
+export type BackendErrorCode = (typeof ERROR_CODES)[number];
 
 /** The only error type a VaultBackend rejects with. The message is for developers and never shown. */
 export class BackendError extends Error {

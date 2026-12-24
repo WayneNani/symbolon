@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -11,9 +12,10 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/WayneNani/symbolon/core/client"
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/requestlink"
+	"github.com/WayneNani/symbolon/core/text"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Request links (spec/18, docs/cli.md): someone without an account sends the user a secret through a link. create
@@ -259,7 +261,7 @@ func printSubmission(e *env, r *openedRequest, s client.RequestSubmission, dup u
 				v = "•••••••• (--reveal)"
 			}
 		}
-		fmt.Fprintf(e.stdout, "      %s: %s\n", f.Name, displaySafe(v))
+		fmt.Fprintf(e.stdout, "      %s: %s\n", f.Name, text.Display(v))
 	}
 }
 
@@ -374,28 +376,6 @@ func (x *device) findSubmission(ctx context.Context, arg string) (*openedRequest
 		shortID(id), seq))
 }
 
-// submissionItem builds the item of an accepted submission: a login titled after the purpose (or title), one field
-// per non-empty value (concealed fields hidden), and a note on where it came from.
-func submissionItem(r *openedRequest, s client.RequestSubmission, values []string, title string) *items.Plain {
-	if title == "" {
-		title = r.in.Form().Purpose
-	}
-	p := &items.Plain{Type: items.TypeLogin, Title: norm.NFC.String(title),
-		Notes: fmt.Sprintf("Received through request link %s on %s. The sender is not confirmed.", shortID(r.id),
-			s.Received.UTC().Format(time.RFC3339))}
-	for i, f := range r.in.Form().Fields {
-		if values[i] == "" {
-			continue
-		}
-		kind := items.KindText
-		if f.Concealed {
-			kind = items.KindHidden
-		}
-		p.Fields = append(p.Fields, items.Field{Kind: kind, Label: f.Name, Value: values[i]})
-	}
-	return p
-}
-
 func requestLinkAccept(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "request-link accept", "<id>/<number> [--title T] [--reveal] [--yes]")
 	title := fs.String("title", "", "title of the new item (default: the request's purpose)")
@@ -420,7 +400,7 @@ func requestLinkAccept(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return cliError("the submission is damaged and cannot be imported; discard it")
 	}
-	p := submissionItem(r, s, values, *title)
+	p := devicelayer.SubmissionItem(r.id, r.in.Form(), s.Received, values, *title)
 	if _, _, err := x.findItem(r.vault, p.Title); err == nil {
 		return cliError("an item titled " + oneLine(p.Title) + " exists in " + x.vaultName(r.vault) + "; choose another with --title")
 	}
@@ -433,10 +413,11 @@ func requestLinkAccept(ctx context.Context, e *env, args []string) error {
 		}
 	}
 	item := logs.NewID()
-	if err := x.writeItem(ctx, r.vault, item, p); err != nil {
-		return err
+	saved := x.writeItem(ctx, r.vault, item, p)
+	if saved != nil && !errors.Is(saved, devicelayer.ErrSavedUnread) { // what is saved must not be imported again
+		return saved
 	}
-	if err := x.conn.DeleteRequestSubmission(ctx, r.id, s.Seq); err != nil {
+	if err := errors.Join(saved, x.conn.DeleteRequestSubmission(ctx, r.id, s.Seq)); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Imported %q (%s) into %s and deleted the submission at the server.\n", p.Title, shortID(item),

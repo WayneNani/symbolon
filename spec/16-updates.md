@@ -186,7 +186,8 @@ refresh and nothing derived from it is used.
   Sigstore stack); they stay for operators and auditors (OI-165).
 - UP-13 (installation): the verified binary is written next to the running one (same directory, so the rename is
   atomic), gets the old mode, and MUST pass a self-test (`<binary> --version` prints `<program> <version>`) before it
-  replaces anything. The old binary is kept as `<binary>.previous` (hard link), the new one is renamed over the old
+  replaces anything. If the binary on disk already reports this release or a newer one (another update was faster), it
+  stays. The old binary is kept as `<binary>.previous` (hard link), the new one is renamed over the old
   one, and the self-test runs again; if it fails, `<binary>.previous` is renamed back. Companion programs of the
   same release (the native-messaging host `symbolon-nm`, spec/14) that are installed next to the program, or for the
   desktop app in `~/.local/bin`, are replaced the same way right after it, after the same checks (their asset must be

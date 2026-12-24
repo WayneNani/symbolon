@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/autotype"
-	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -104,48 +102,29 @@ type typingHost struct {
 	gen     uint64
 }
 
-func (s *session) autoTypeAD() []byte {
-	ad, _ := cbor.Marshal(struct {
-		Holder  [16]byte `cbor:"holder"`
-		File    string   `cbor:"file"`
-		Counter uint64   `cbor:"counter"`
-	}{s.rec.Authority, fileAutoType, 0})
-	return ad
-}
-
 // loadAutoType reads the Auto-Type file (TY-3): missing is off without sequences; anything that does not open,
 // decode or validate is sync.ErrState.
 func (s *session) loadAutoType() error {
 	s.autoType = autoTypeState{seqs: map[key]string{}}
-	raw, err := s.app.files().Load(fileAutoType)
+	var w autoTypeWire
+	err := s.loadFile(fileAutoType, autoTypeMaxBytes, &w)
 	if errors.Is(err, sync.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if len(raw) > autoTypeMaxBytes {
-		return sync.ErrState
-	}
-	pt, err := crypto.CAEADOpen(s.sk, "client-state", s.autoTypeAD(), raw)
+	st, err := checkAutoType(w)
 	if err != nil {
-		return sync.ErrState
-	}
-	st, err := decodeAutoType(pt)
-	if err != nil {
-		return sync.ErrState
+		return err
 	}
 	s.autoType = st
 	return nil
 }
 
-// decodeAutoType decodes and checks the file's content: version 1, at most 4096 entries, sorted and unique by vault
+// checkAutoType checks the file's content: version 1, at most 4096 entries, sorted and unique by vault
 // and item, every sequence valid (TY-3, TY-4).
-func decodeAutoType(pt []byte) (autoTypeState, error) {
-	var w autoTypeWire
-	if err := cbor.Unmarshal(pt, &w); err != nil {
-		return autoTypeState{}, err
-	}
+func checkAutoType(w autoTypeWire) (autoTypeState, error) {
 	if w.V != autoTypeVersion {
 		return autoTypeState{}, sync.ErrState
 	}
@@ -182,9 +161,7 @@ func (s *session) saveAutoType(st autoTypeState) error {
 	slices.SortFunc(w.Sequences, func(a, b autoTypeSeqWire) int {
 		return bytes.Compare(slices.Concat(a.Vault[:], a.Item[:]), slices.Concat(b.Vault[:], b.Item[:]))
 	})
-	b, _ := cbor.Marshal(w)
-	ct, _ := crypto.CAEADSeal(s.sk, "client-state", s.autoTypeAD(), b)
-	if err := s.app.files().Save(fileAutoType, ct); err != nil {
+	if err := s.saveFile(fileAutoType, w); err != nil {
 		return err
 	}
 	kept := map[key]string{}

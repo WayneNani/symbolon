@@ -121,8 +121,7 @@ func TestAlertsFile(t *testing.T) {
 	path := filepath.Join(x.dir, fileAlerts)
 	seal := func(w alertsWire) {
 		b := mustCBOR(t, w)
-		ct, err := crypto.CAEADSeal(s.sk, "client-state", s.alertsAD(), b)
-		must(t, err)
+		ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileAlerts, 0, b)
 		must(t, os.WriteFile(path, ct, 0o600))
 	}
 	for name, bad := range map[string]func(){
@@ -134,8 +133,7 @@ func TestAlertsFile(t *testing.T) {
 		},
 		"too large": func() { must(t, os.WriteFile(path, make([]byte, alertsMaxBytes+1), 0o600)) },
 		"not cbor": func() {
-			ct, err := crypto.CAEADSeal(s.sk, "client-state", s.alertsAD(), []byte{0xff})
-			must(t, err)
+			ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileAlerts, 0, []byte{0xff})
 			must(t, os.WriteFile(path, ct, 0o600))
 		},
 		"version":      func() { seal(alertsWire{V: 2, Acked: []uint64{}, Events: []alertEvent{}}) },
@@ -321,7 +319,7 @@ func accessWorld(t *testing.T, wait uint64) (*world, *desk, *other, logs.ID) {
 	v, err := ph.eng.CreateVault(ctx, ph.d, logs.VaultShared, &ref.Org)
 	must(t, err)
 	must(t, ph.eng.SetupBreakGlass(ctx, ph.d, v, bob.acct(), logs.RoleRead, wait, 900))
-	ph.record(contactTag, "Bob", accountLabel, bob.acct().String())
+	ph.record(devicelayer.TagContact, "Bob", devicelayer.LabelAccount, bob.acct().String())
 	x := w.desk()
 	x.pair()
 	return w, x, bob, v
@@ -441,5 +439,32 @@ func TestAlertEvents(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no event alert")
+	}
+}
+
+// TestAlertOrgInvited (OI-338, 05 SH-3): an org that the account was removed from and is invited to again is an alert until
+// an admin admits the account. The sync itself is no failure.
+func TestAlertOrgInvited(t *testing.T) {
+	f := newFamily(t)
+	ph, ctx := f.phone, f.ctx
+	org := ph.eng.State().Orgs[0].Org.Org
+	ph.record(devicelayer.TagOrg, "Familie", devicelayer.LabelOrg, org.String())
+	x := f.desk()
+	x.pair()
+	_, err := f.bob.eng.RemoveMember(ctx, f.bob.d, org, ph.acct())
+	must(t, err)
+	inv, err := f.bob.eng.Invite(ctx, org)
+	must(t, err)
+	must(t, ph.eng.JoinOrg(ctx, inv))
+	st, err := x.b.SyncNow()
+	must(t, err)
+	if a := alertsOf(t, x, alertOrgInvited); len(a) != 1 || a[0].Name != "Familie" || a[0].Decision != nil || st.Problem != nil {
+		t.Fatalf("alerts %+v, sync %+v", a, st)
+	}
+	must(t, f.bob.eng.AddMember(ctx, f.bob.d, org, ph.acct()))
+	_, err = x.b.SyncNow()
+	must(t, err)
+	if a := alertsOf(t, x, alertOrgInvited); len(a) != 0 {
+		t.Fatalf("after the admission: %+v", a)
 	}
 }

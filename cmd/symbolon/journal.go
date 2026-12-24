@@ -7,6 +7,7 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
@@ -24,7 +25,7 @@ type (
 // layer returns the shared maintenance over this device session.
 func (x *device) layer() *devicelayer.Session {
 	return &devicelayer.Session{Eng: x.eng, D: x.d, Conn: x.conn, Files: x.h.files(),
-		Seal:     func(saved []byte) []byte { return sealSaved(x.kek, x.f.Authority, saved) },
+		Seal:     func(saved []byte) []byte { return devicelayer.SealSaved(x.kek, x.f.Authority, saved) },
 		Save:     x.save,
 		Writable: x.writable,
 		Notice:   func(msg string) { fmtNotice(x.e, msg) },
@@ -45,8 +46,8 @@ func (x *device) reanchorVaults() ([]devicelayer.Vault, error) {
 	}
 	var out []devicelayer.Vault
 	for _, v := range dir {
-		_, unsynced := x.waiting[v.id]
-		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name, Unsynced: unsynced})
+		_, unsynced := x.waiting[v.ID]
+		out = append(out, devicelayer.Vault{ID: v.ID, Name: v.Name, Unsynced: unsynced})
 	}
 	for _, v := range x.shared {
 		out = append(out, devicelayer.Vault{ID: v, Name: x.vaultName(v)})
@@ -57,25 +58,10 @@ func (x *device) reanchorVaults() ([]devicelayer.Vault, error) {
 	return out, nil
 }
 
-// reanchorOrgs lists the orgs of the directory's org records, with the genesis where the record keeps it (PN-4).
+// reanchorOrgs lists the orgs of the directory's org records.
 func (x *device) reanchorOrgs() ([]devicelayer.Org, error) {
-	orgs, err := x.records(orgTag)
-	if err != nil {
-		return nil, err
-	}
-	var out []devicelayer.Org
-	for _, r := range orgs {
-		org, ok := idField(r, orgLabel)
-		if !ok {
-			continue
-		}
-		o := devicelayer.Org{ID: org, Name: r.name}
-		if ref, ok := orgRef(r); ok {
-			o.Genesis = &ref.Genesis
-		}
-		out = append(out, o)
-	}
-	return out, nil
+	ps, err := x.plains(x.personal())
+	return devicelayer.Orgs(ps), err
 }
 
 // loadJournal returns the stored journal, or nil (devicelayer.ErrJournal if it does not decode).
@@ -86,7 +72,7 @@ func loadJournal(h *home) (*journalFile, error) { return devicelayer.LoadJournal
 func restoreWithJournal(l *logs.AccountLog, saved *account.Saved, j *journalFile, o account.Options,
 	k crypto.Secret) (*account.Device, bool, error) {
 	return devicelayer.RestoreWithJournal(l, saved, j, o, func(sealed []byte) (*account.Saved, error) {
-		return openSaved(k, saved.Authority, sealed)
+		return devicelayer.OpenSaved(k, saved.Authority, sealed)
 	})
 }
 
@@ -98,7 +84,7 @@ func (x *device) settleJournal(ctx context.Context, j *journalFile, applied bool
 // completeRotation completes a rotation that removals left pending (AL-5).
 func (x *device) completeRotation(ctx context.Context) error { return x.layer().CompleteRotation(ctx) }
 
-func fmtNotice(e *env, msg string) { fmt.Fprintf(e.stderr, "symbolon: %s\n", displaySafe(msg)) }
+func fmtNotice(e *env, msg string) { fmt.Fprintf(e.stderr, "symbolon: %s\n", text.Display(msg)) }
 
 // rotatePublish uploads the output of a rotation, revokes the removed authorities and re-anchors (AN-2).
 func (x *device) rotatePublish(ctx context.Context, out *account.Output, removed ...logs.ID) error {

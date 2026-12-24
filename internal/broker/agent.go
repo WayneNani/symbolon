@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/internal/broker/tokens"
 )
 
@@ -28,36 +29,13 @@ const KindAgent = "agent"
 const grantReplay = "agent-grant"
 
 // Self is the broker's own machine as the grant check needs it (BR-40): its keys and machine id, and the owner's
-// account log, synced live and validated against the machine's trust anchor. MachineSource implements it.
+// account log, synced live and validated against the machine's trust anchor. machinehost.MachineSource implements
+// it.
 type Self interface {
 	// Keys returns the machine's keys and its machine id.
 	Keys() (*crypto.AuthorityKeys, logs.ID)
 	// Owner syncs the owner's account log live. An unreachable server matches machine.ErrUnreachable.
 	Owner(ctx context.Context) (*logs.AccountLog, error)
-}
-
-// Keys implements Self.
-func (s *MachineSource) Keys() (*crypto.AuthorityKeys, logs.ID) {
-	id := s.m.Identity()
-	return id.Keys(), id.ID()
-}
-
-// Owner implements Self: a live sync of the owner's account log, serialised with the vault fetches (the machine's
-// store is shared). There is no cache fallback: an unreachable server is an error.
-func (s *MachineSource) Owner(ctx context.Context) (*logs.AccountLog, error) {
-	select {
-	case s.lock <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	defer func() { <-s.lock }()
-	ctx, cancel := context.WithTimeout(ctx, FetchTimeout)
-	defer cancel()
-	t, err := s.dial(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return s.m.Owner(ctx, t)
 }
 
 // minter is a token adapter (tokens.Forgejo, tokens.GitHubApp, tokens.OAuth2, tokens.Proxmox, tokens.Cloudflare).
@@ -258,7 +236,7 @@ func (b *Broker) oauth2(ctx context.Context, name string, o *OAuth2Spec) (minter
 }
 
 // optionalValue resolves an optional reference to its value ("" for none).
-func (b *Broker) optionalValue(ctx context.Context, ref *Ref) (string, error) {
+func (b *Broker) optionalValue(ctx context.Context, ref *machine.Ref) (string, error) {
 	if ref == nil {
 		return "", nil
 	}
@@ -307,7 +285,7 @@ func (b *Broker) forgejo(ctx context.Context, name string, f *ForgejoSpec) (*tok
 }
 
 // roots resolves an adapter's optional CA bundle (nil: the system roots).
-func (b *Broker) roots(ctx context.Context, role string, ref *Ref) (*x509.CertPool, error) {
+func (b *Broker) roots(ctx context.Context, role string, ref *machine.Ref) (*x509.CertPool, error) {
 	if ref == nil {
 		return nil, nil
 	}

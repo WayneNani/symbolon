@@ -20,7 +20,7 @@ func TestBrokenChain(t *testing.T) {
 	if q != nil {
 		t.Fatalf("question %+v", q)
 	}
-	wantCode(t, p.app.AnswerBrokenChain("1", true), CodeNotFound)
+	wantCode(t, p.app.AnswerBrokenChain("1", true), vaultapp.CodeNotFound)
 	got := brokenChain(&vaultapp.BrokenChain{ID: "1", Vault: "Ops", Change: 7, Hash: "ab", Reason: "invalid"})
 	if *got != (BrokenChain{ID: "1", Vault: "Ops", Change: 7, Hash: "ab", Reason: "invalid"}) {
 		t.Fatalf("question %+v", got)

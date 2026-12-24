@@ -14,7 +14,6 @@ import (
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/internal/sandbox"
 )
 
@@ -297,12 +296,7 @@ func TestRunWorkerInProcess(t *testing.T) {
 	}
 }
 
-func TestDupKey(t *testing.T) {
-	a := &items.Plain{Title: "t", URLs: []string{"u"}, Fields: []items.Field{{Kind: items.KindPassword, Value: "p"},
-		{Kind: items.KindUsername, Value: "n"}, {Kind: items.KindUsername, Value: "second"}}}
-	if dupKey(a) != "t\x00n\x00u" || dupKey(&items.Plain{Title: "t"}) != "t\x00\x00" {
-		t.Fatal(dupKey(a))
-	}
+func TestQuoteArg(t *testing.T) {
 	if quoteArg("it's") != `'it'\''s'` {
 		t.Fatal("quote")
 	}

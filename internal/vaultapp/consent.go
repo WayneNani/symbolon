@@ -118,12 +118,8 @@ func (s *session) offerView(o devicelayer.Offer) WaitingVault {
 
 // contactName is the name of the contact record of an account, "" without one.
 func (s *session) contactName(id logs.ID) string {
-	for _, r := range s.records(contactTag) {
-		if aid, ok := r.idOf(accountLabel); ok && aid == id {
-			return r.name
-		}
-	}
-	return ""
+	name, _ := devicelayer.NameOf(s.records(devicelayer.TagContact), devicelayer.LabelAccount, id)
+	return name
 }
 
 // acceptVault accepts the owner of a vault as getWaitingVaults showed it: the account becomes a contact (pin tofu, 02
@@ -150,9 +146,8 @@ func (s *session) acceptVault(ctx context.Context, vaultID, name string) error {
 	if known {
 		return nil
 	}
-	return s.write(ctx, s.personal(), logs.NewID, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
-		return &items.Plain{Type: items.TypeNote, Title: name, Tags: []string{contactTag},
-			Fields: []items.Field{{Kind: items.KindText, Label: accountLabel, Value: owner.Account.String()}}}, nil
+	return s.write(ctx, s.personal(), logs.NewID(), func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+		return devicelayer.NewRecord(devicelayer.TagContact, name, map[string]string{devicelayer.LabelAccount: owner.Account.String()}), nil
 	})
 }
 
@@ -162,7 +157,7 @@ func (s *session) freeName(name string) bool {
 	if machine.CheckName(name) != nil || name == s.rec.Handle {
 		return false
 	}
-	return !slices.ContainsFunc(s.records(contactTag), func(r dirRecord) bool { return r.name == name })
+	return !slices.ContainsFunc(s.records(devicelayer.TagContact), func(r devicelayer.Record) bool { return r.Name == name })
 }
 
 // declineVault stops the use of a vault that is in use although its owner is not accepted. A vault that waits is not

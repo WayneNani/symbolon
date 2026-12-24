@@ -77,7 +77,7 @@ func TestWriteTrashHistory(t *testing.T) {
 	// A field id of the older revision is refused.
 	stale := NewItemDraft("login", "Mail", "")
 	stale.KeepField(pf.ID, pf.Kind, pf.Label)
-	wantCode(t, p.app.UpdateItem(id, stale), CodeInvalid)
+	wantCode(t, p.app.UpdateItem(id, stale), vaultapp.CodeInvalid)
 
 	// A new password: the diff names the change but carries no value; one value at a time on request.
 	n := NewItemDraft("login", "Mail", "second")
@@ -123,18 +123,18 @@ func TestWriteTrashHistory(t *testing.T) {
 		t.Fatalf("user name diff %+v", full.v)
 	}
 	_, err = p.app.Diff(id, -1, cur)
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 	_, err = p.app.Diff(id, first, -1)
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 	_, err = p.app.RevealDiffValue(id, -1, cur, secret.ID, true)
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 	_, err = p.app.RevealDiffValue(id, first, cur, "99", true)
-	wantCode(t, err, CodeNotFound)
+	wantCode(t, err, vaultapp.CodeNotFound)
 	_, err = p.app.Diff("nope", first, cur)
-	wantCode(t, err, CodeNotFound)
+	wantCode(t, err, vaultapp.CodeNotFound)
 
 	// Restore the first version: the TOTP and the old user name come back.
-	wantCode(t, p.app.RestoreVersion(id, -1), CodeInvalid)
+	wantCode(t, p.app.RestoreVersion(id, -1), vaultapp.CodeInvalid)
 	must(t, p.app.RestoreVersion(id, first))
 	it, err = p.app.Item(id)
 	must(t, err)
@@ -152,9 +152,9 @@ func TestWriteTrashHistory(t *testing.T) {
 		t.Fatalf("trash %+v", tr.v)
 	}
 	_, err = p.app.History(id)
-	wantCode(t, err, CodeNotFound)
+	wantCode(t, err, vaultapp.CodeNotFound)
 	must(t, p.app.RestoreItem(id))
-	wantCode(t, p.app.PurgeItem(id), CodeNotFound)
+	wantCode(t, p.app.PurgeItem(id), vaultapp.CodeNotFound)
 	must(t, p.app.MoveToTrash(id))
 	must(t, p.app.PurgeItem(id))
 	tr, err = p.app.ListTrash()
@@ -165,16 +165,16 @@ func TestWriteTrashHistory(t *testing.T) {
 
 	// Errors: no draft, an unknown vault, a type the app does not write.
 	_, err = p.app.CreateItem(vault, nil)
-	wantCode(t, err, CodeInvalid)
-	wantCode(t, p.app.UpdateItem(id, nil), CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
+	wantCode(t, p.app.UpdateItem(id, nil), vaultapp.CodeInvalid)
 	_, err = p.app.CreateItem("nope", NewItemDraft("note", "x", ""))
-	wantCode(t, err, CodeNotFound)
+	wantCode(t, err, vaultapp.CodeNotFound)
 	_, err = p.app.CreateItem(vault, NewItemDraft("tombstone", "x", ""))
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 
 	p.app.Lock()
 	_, err = p.app.ListTrash()
-	wantCode(t, err, CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
 }
 
 // TestSettingsAndReport: the idle lock and clipboard time are stored and applied; the report counts and lists.
@@ -189,7 +189,7 @@ func TestSettingsAndReport(t *testing.T) {
 	if s.IdleLockMinutes != 5 || s.ClipboardSeconds != 30 {
 		t.Fatalf("defaults %+v", s)
 	}
-	wantCode(t, p.app.SetSettings(0, 30), CodeInvalid)
+	wantCode(t, p.app.SetSettings(0, 30), vaultapp.CodeInvalid)
 	must(t, p.app.SetSettings(10, 60))
 	s, err = p.app.Settings()
 	must(t, err)
@@ -222,10 +222,10 @@ func TestSettingsAndReport(t *testing.T) {
 
 	p.app.Lock()
 	_, err = p.app.Settings()
-	wantCode(t, err, CodeLocked)
-	wantCode(t, p.app.SetSettings(10, 60), CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
+	wantCode(t, p.app.SetSettings(10, 60), vaultapp.CodeLocked)
 	_, err = p.app.SecurityReport()
-	wantCode(t, err, CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
 }
 
 // TestAutofillSave: a saved login matches exactly its target; an update replaces only the password of a login that
@@ -259,9 +259,9 @@ func TestAutofillSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = p.app.AutofillSave(vault, "ftp://x", "", "x", "u", "pw")
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 	_, err = p.app.AutofillSave(vault, "", "org.example.app", "x", "u", "")
-	wantCode(t, err, CodeInvalid)
+	wantCode(t, err, vaultapp.CodeInvalid)
 
 	// Update: the first password changes, the PIN and the second password stay.
 	shop, err := p.app.AutofillCandidates("https://shop.example.org", "")
@@ -293,11 +293,11 @@ func TestAutofillSave(t *testing.T) {
 		t.Fatal("added password")
 	}
 	// Another target's login, an empty password, an invalid target.
-	wantCode(t, p.app.AutofillUpdate(sid, "https://new.example.org", "", "x"), CodeNotFound)
-	wantCode(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "", ""), CodeInvalid)
-	wantCode(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "org.example.app", "x"), CodeInvalid)
+	wantCode(t, p.app.AutofillUpdate(sid, "https://new.example.org", "", "x"), vaultapp.CodeNotFound)
+	wantCode(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "", ""), vaultapp.CodeInvalid)
+	wantCode(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "org.example.app", "x"), vaultapp.CodeInvalid)
 	p.app.Lock()
-	wantCode(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "", "x"), CodeLocked)
+	wantCode(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "", "x"), vaultapp.CodeLocked)
 }
 
 func TestNewListsOutOfRange(t *testing.T) {

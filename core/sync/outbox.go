@@ -22,7 +22,7 @@ const (
 	FollowMachineEnvelope = "machine-envelope" // PutMachineEnvelope(vault, target, entry.seq, payload)
 	FollowVaultMember     = "vault-member"     // as vault-mirror, written before 05 RV-9; its role and entry do not matter
 	FollowOrgMember       = "org-member"       // SetOrgMember(org, target, role)
-	FollowVaultMirror     = "vault-mirror"     // SetVaultMember(vault, target, role in the log, last position of the log)
+	FollowVaultMirror     = "vault-mirror"     // SetVaultMember(vault, target (zero: every account), role in the log, last position of the log)
 )
 
 // Followup is one pending server-side effect of an appended entry (SH-9): the log and the entry it follows, its kind,
@@ -176,7 +176,11 @@ func (e *Engine) perform(ctx context.Context, l container, f Followup) error {
 		err = t.SetOrgMember(ctx, f.Log.ID, f.Target, f.Role)
 	default: // the mirror of a vault (checkOutbox and the operations admit no other kind)
 		v := l.(*logs.VaultLog)
-		err = e.setMirror(ctx, v, f.Target, lastRole(v, f.Target))
+		if f.Target == everyAccount {
+			err = e.settle(ctx, v)
+		} else {
+			err = e.setMirror(ctx, v, f.Target, lastRole(v, f.Target))
+		}
 	}
 	if errors.Is(err, ErrConflict) {
 		return ErrMirror

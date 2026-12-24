@@ -356,33 +356,113 @@ func TestRule_RV9_AdminLeaves(t *testing.T) {
 	}
 }
 
-// TestMirrorOfUnfinishedGrant (OI-342, RV-9): bob's grant to dave broke off before its entry, then bob was removed. The log
-// never named dave, so no client settles his role, and he keeps it at the server. The clients do not take him as a member.
-func TestMirrorOfUnfinishedGrant(t *testing.T) {
+// TestRule_RV9_Strays (OI-342): dave has a role at the server that no entry gives him, because a grant of bob broke off or
+// because bob set it on purpose. It goes when bob is removed, also if that breaks off on the way.
+func TestRule_RV9_Strays(t *testing.T) {
 	f := newFam(t)
-	w, a, b, d := f.w, f.a, f.join(t, "bob"), f.join(t, "dave")
+	w, a, b, c, d := f.w, f.a, f.join(t, "bob"), f.join(t, "carol"), f.join(t, "dave")
+	stray := func(hook func(string, logs.ID) error) logs.ID {
+		v := a.sharedVault(t)
+		a.grant(t, v, logs.RoleAdmin, b, c)
+		b.withFaults(failOn("AppendLog"))
+		b.mustRead(t, v, 1)
+		want(t, b.e.Grant(w.ctx, b.d, v, []sync.Share{{Account: acct(d), Role: logs.RoleAdmin}}), errBoom)
+		a.withFaults(hook)
+		a.mustRead(t, v, 1)
+		return v
+	}
+	remove := func(v logs.ID) error {
+		_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(b)})
+		return err
+	}
+	settled := func(v logs.ID) {
+		t.Helper()
+		a.reopen()
+		_, err := a.e.Resume(w.ctx)
+		ok(t, err)
+		ok(t, a.e.SyncVaultLog(w.ctx, v))
+		a.agrees(t, v, a, b, c, d)
+		if left := a.e.Outbox(); len(left) != 0 {
+			t.Fatalf("follow-ups %+v", left)
+		}
+	}
+	// The first call takes bob's right to write; then the accounts bob and carol, dave and the own one.
+	for n := 2; n <= 5; n++ {
+		v := stray(failNth("SetVaultMember", n))
+		want(t, remove(v), errBoom)
+		settled(v)
+	}
+	v := stray(nil)
+	appendVault(t, a, v, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acct(b), Role: logs.RoleWrite}) // no admin any more
+	ok(t, remove(v))
+	settled(v)
+
+	// Bob removes himself, which no client offers: the client that completes the rotation settles the mirror.
+	v = stray(nil)
+	b.reopen()
+	appendVault(t, b, v, logs.TypeRevoke, logs.RevokeBody{Principal: acct(b), Head: served(t, w, v)})
+	done, err := a.e.CompleteVaultRotation(w.ctx, a.d, v)
+	ok(t, err)
+	if !done {
+		t.Fatal("no rotation to complete")
+	}
+	settled(v)
+
+	v = stray(func(op string, _ logs.ID) error {
+		if op == "ListVaultMembers" {
+			return sync.ErrOldServer
+		}
+		return nil
+	})
+	ok(t, remove(v))
+	if w.srv.Role(v, acct(b)) != "" || w.srv.Role(v, acct(d)) != "admin" || len(a.e.Outbox()) != 0 {
+		t.Fatalf("a server without the list: bob %q, dave %q, %+v", w.srv.Role(v, acct(b)), w.srv.Role(v, acct(d)), a.e.Outbox())
+	}
+
+	// Carol grants dave the vault while the removal goes on: it takes away the role that she raised before her entry.
+	v = stray(failOn("ListVaultMembers"))
+	want(t, remove(v), errBoom)
+	fc := c.withFaults(nil)
+	c.mustRead(t, v, 1)
+	fc.hook = during("AppendLog", func() {
+		settled(v)
+		if got := w.srv.Role(v, acct(d)); got != "" {
+			t.Fatalf("dave's role %q", got)
+		}
+	})
+	ok(t, c.e.Grant(w.ctx, c.d, v, []sync.Share{{Account: acct(d), Role: logs.RoleWrite}}))
+	ok(t, a.e.SyncVaultLog(w.ctx, v))
+	a.agrees(t, v, d)
+	d.mustRead(t, v, 1)
+}
+
+// TestMirrorListLies (RV-9): what a server lists can only take roles away, in a bounded number of calls per run.
+func TestMirrorListLies(t *testing.T) {
+	f := newFam(t)
+	w, a, b := f.w, f.a, f.join(t, "bob")
 	v := a.sharedVault(t)
 	a.grant(t, v, logs.RoleAdmin, b)
-	b.mustRead(t, v, 1)
-	b.withFaults(failOn("AppendLog"))
-	b.mustRead(t, v, 1)
-	want(t, b.e.Grant(w.ctx, b.d, v, []sync.Share{{Account: acct(d), Role: logs.RoleAdmin}}), errBoom)
+	n := a.withNotes()
 	a.mustRead(t, v, 1)
+	n.list = slices.Repeat([]sync.Membership{{ID: logs.NewID(), Role: "?"}}, 300)
+	n.list[0] = sync.Membership{ID: acct(a)} // named by the log
 	_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(b)})
-	ok(t, err)
-	b.reopen()
-	_, _ = b.e.Resume(w.ctx) // the server refuses him the log
-	if got := w.srv.Role(v, acct(d)); got != "admin" {
-		t.Fatalf("dave's role at the server %q: OI-342 is solved, change the test and the entry", got)
+	want(t, err, sync.ErrMirror)
+	if len(n.roles) > 260 {
+		t.Fatalf("%d calls", len(n.roles))
 	}
-	if _, err := d.read(v); err == nil {
-		t.Fatal("dave reads a vault whose log does not name him")
+	for _, r := range n.roles {
+		if r.account == n.list[1].ID && r.role != "" {
+			t.Fatalf("a listed account gets the role %q", r.role)
+		}
 	}
-	// An admin that knows of it grants him the vault and removes him.
-	a.grant(t, v, logs.RoleRead, d)
-	_, err = a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(d)})
+	n.list = n.list[:257]
+	_, err = a.e.Resume(w.ctx)
 	ok(t, err)
-	a.agrees(t, v, a, b, d)
+	a.agrees(t, v, a, b)
+	if left := a.e.Outbox(); len(left) != 0 {
+		t.Fatalf("follow-ups %+v", left)
+	}
 }
 
 // TestMirrorOfRemovedAdmins (RV-9): the mirror of every account is settled if one of several accounts that are removed was
@@ -1048,7 +1128,7 @@ func TestBoundEndFetches(t *testing.T) {
 
 // TestReleaseNotRepeated (HD-12): a release that lost its race is not repeated with an end that the admin was not shown.
 func TestReleaseNotRepeated(t *testing.T) {
-	w, a, b, v := demotedThenRotated(t)
+	w, a, b, v := demotedThenRotated(t, logs.RoleRead)
 	fl := a.withFaults(nil)
 	w.srv.SetRole(v.id, acct(b), "write") // the server goes along with bob
 	_, err := a.e.SyncVault(w.ctx, v.id)
@@ -1990,8 +2070,9 @@ func TestRule_HD12_WaitingHeads(t *testing.T) {
 }
 
 // TestSelfDemotedAuthorAfterRevoke (OI-340, 04 HD-3): bob gave up his role himself, rotated and was removed. That revoke
-// took no right to write from him, so it does not anchor his head. Alice accepted the head before his rotation: she has
-// nothing to release, and carol waits. Admitting bob once more and removing him anchors it.
+// took no right to write from him, so it does not anchor his heads, and carol's new device waits. Alice accepted the first
+// of them before his rotation: she is shown it with the one that is new to her, and her release alone settles it. A chain
+// with another head by bob's old identity in the place of the accepted one is never shown for a release.
 func TestSelfDemotedAuthorAfterRevoke(t *testing.T) {
 	f := newFam(t)
 	w, a, b, c := f.w, f.a, f.join(t, "bob"), f.join(t, "carol")
@@ -1999,24 +2080,54 @@ func TestSelfDemotedAuthorAfterRevoke(t *testing.T) {
 	a.grant(t, v, logs.RoleAdmin, b)
 	a.grant(t, v, logs.RoleRead, c)
 	b.mustRead(t, v, 1)
+	step, err := b.e.NextHead(v, b.d.Identity(), nil)
+	ok(t, err)
+	forged := (&sync.HeadRecord{Head: step.Head, Changes: []items.Triple{}}).Encode()
 	b.writeIn(v, logs.NewID(), login("by bob"))
 	a.mustRead(t, v, 2)
+	b.writeIn(v, logs.NewID(), login("new to alice"))
 	appendVault(t, b, v, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acct(b), Role: logs.RoleRead, Head: served(t, w, v)})
 	rotate(t, b)
-	revoke := func() {
-		_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(b)})
+	hs, err := a.e.HeadsOf(w.ctx, v, []logs.ID{acct(b)})
+	ok(t, err)
+	if len(hs) != 0 {
+		t.Fatalf("the removal is said to accept %v", hs)
+	}
+	if _, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(b)}); !errors.Is(err, logs.ErrAnchorPending) {
 		ok(t, err)
 	}
-	revoke()
-	_, err := c.read(v)
+	_, err = c.read(v)
 	want(t, err, logs.ErrAnchorPending)
-	r, err := a.e.ReleasableVault(w.ctx, v)
+	shown, err := a.e.ReleasableVault(w.ctx, v)
 	ok(t, err)
-	if len(r.Accounts()) != 0 {
-		t.Fatalf("alice can release %+v", r.Heads)
+	if !slices.Equal(shown.Heads, []sync.WaitingHead{{Account: acct(b), Seq: 1}, {Account: acct(b), Seq: 2}}) || shown.New != 1 {
+		t.Fatalf("shown %+v, %d new", shown.Heads, shown.New)
 	}
-	a.grant(t, v, logs.RoleWrite, b)
-	revoke()
-	c.mustRead(t, v, 2)
-	a.mustRead(t, v, 2)
+	for name, lie := range map[string]struct {
+		from0 bool // only in the chain from the first head on
+		err   error
+	}{"always": {false, sync.ErrFork}, "in the whole chain": {true, sync.ErrMissing}} {
+		a.withRewriter(&rewriter{heads: func(out [][]byte) [][]byte {
+			if len(out) == 3 {
+				return [][]byte{out[0], forged}
+			}
+			if lie.from0 {
+				return out
+			}
+			return [][]byte{forged}
+		}})
+		entries := len(w.srv.Log(vaultID(v)))
+		_, err = a.e.ReleasableVault(w.ctx, v)
+		want(t, err, lie.err)
+		_, err = a.e.ReleaseVault(w.ctx, a.d, v, shown)
+		want(t, err, lie.err)
+		if len(w.srv.Log(vaultID(v))) != entries {
+			t.Fatalf("%s: released", name)
+		}
+	}
+	a.withRewriter(&rewriter{})
+	_, err = a.e.ReleaseVault(w.ctx, a.d, v, shown)
+	ok(t, err)
+	c.mustRead(t, v, 3)
+	a.mustRead(t, v, 3)
 }

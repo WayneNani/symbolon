@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -119,12 +120,13 @@ func TestImportNeedsRotation(t *testing.T) {
 	must(t, w.phone.eng.Grant(w.ctx, w.phone.d, v, []sync.Share{{Account: bob.acct(), Role: logs.RoleWrite}}))
 	w.phone.removeOnly(v, bob.acct())
 	s := x.app.s
-	must(t, s.syncVault(w.ctx, v))
+	must(t, s.layer().SyncVault(w.ctx, v))
 	w.net.appendFailAt = w.net.appends + 1
-	if err := s.tryBatch(w.ctx, v, []*items.Plain{{Type: items.TypeNote, Title: "a"}}); err == nil {
+	list := []importer.Item{{Plain: &items.Plain{Type: items.TypeNote, Title: "a"}}}
+	if err := s.layer().WriteImport(w.ctx, s.conn, v, list, 1); err == nil {
 		t.Fatalf("batch: %v", err)
 	}
-	must(t, s.tryBatch(w.ctx, v, []*items.Plain{{Type: items.TypeNote, Title: "a"}}))
+	must(t, s.layer().WriteImport(w.ctx, s.conn, v, list, 1))
 	if s.eng.VaultLog(v).Epoch() != 1 {
 		t.Fatal("no rotation before the import")
 	}

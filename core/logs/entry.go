@@ -164,6 +164,19 @@ func Decode(b []byte) (*Entry, error) {
 	return &e, checkFormat(&e)
 }
 
+// DecodeEntries decodes served log entries in their order (Decode).
+func DecodeEntries(raw [][]byte) ([]*Entry, error) {
+	out := make([]*Entry, 0, len(raw))
+	for _, b := range raw {
+		e, err := Decode(b)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
 // checkFormat checks the parts of LV-1 that do not depend on a log (the version was checked before decoding).
 func checkFormat(e *Entry) error {
 	if !validKind(e.Log.Kind) {

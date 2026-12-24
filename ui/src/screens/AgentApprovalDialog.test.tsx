@@ -6,7 +6,7 @@ import { FakeAgents, sampleAgentRequest } from '../backend/fake-agents';
 import { FakeBackend } from '../backend/fake';
 import { expectAccessible, renderWithBackend } from '../test/helpers';
 import { AGENT_POLL_MS, AgentApprovalDialog, AgentApprovalHost, AgentApprovalMount } from './AgentApprovalDialog';
-import { ARM_MS } from './SshConfirmDialog';
+import { ARM_MS } from '../lib/useArmed';
 
 const NOW = Date.parse('2026-11-25T10:00:00Z');
 const request = sampleAgentRequest(NOW);

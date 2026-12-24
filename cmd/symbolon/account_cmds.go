@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -555,7 +556,7 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	entries, err := decodeEntries(mat.Entries)
+	entries, err := logs.DecodeEntries(mat.Entries)
 	if err != nil {
 		return err
 	}
@@ -571,7 +572,7 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	envs := recoveryEnvelopes(l, mat)
+	envs := devicelayer.RecoveryEnvelopes(l, mat.Envelopes)
 	err = joinInto(ctx, e, h, joinTarget{server: *server, handle: *handle, name: *name, account: mat.Account, store: *store,
 		rpid: rp.ID()},
 		func(o account.Options) (*account.Device, *account.Output, error) {
@@ -583,26 +584,6 @@ func cmdRecover(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintln(e.stdout, "Confirm it: run 'symbolon confirm' here and 'symbolon confirm --accept' on another device,")
 	fmt.Fprintln(e.stdout, "or 'symbolon confirm --history' if you have no other device.")
 	return nil
-}
-
-// recoveryEnvelopes keys the served AK envelopes by the entry they name and their recipient (AK-3); envelopes
-// without a log position, with a recipient that is no kid or naming an entry beyond the log are left out.
-func recoveryEnvelopes(l *logs.AccountLog, mat sync.RecoveryMaterial) account.Envelopes {
-	envs := account.Envelopes{}
-	for _, env := range mat.Envelopes {
-		if env.LogSeq == nil {
-			continue
-		}
-		if len(env.Recipient) != crypto.KidSize {
-			continue
-		}
-		en, ok := l.Entry(*env.LogSeq)
-		if !ok {
-			continue
-		}
-		envs[account.EnvelopeKey{Entry: en.Hash(), Recipient: crypto.Kid(env.Recipient)}] = env.Payload
-	}
-	return envs
 }
 
 // joinTarget names the account a new device joins, the device record it gets and the RP ID its client state pins

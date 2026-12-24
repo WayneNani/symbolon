@@ -49,7 +49,7 @@ func (e *Engine) Reupload(ctx context.Context) ([]Reuploaded, error) {
 		if c.Log.Kind == logs.KindAccount {
 			continue // the logs of pinned accounts belong to those accounts (RU-1)
 		}
-		entries, _ := decodeEntries(c.Entries) // decoded and chained when the state was opened (CS-16)
+		entries, _ := logs.DecodeEntries(c.Entries) // decoded and chained when the state was opened (CS-16)
 		r, todo := e.plan(ctx, c.Log, entries)
 		out = append(out, e.reupload(ctx, r, todo))
 	}
@@ -75,7 +75,7 @@ func (e *Engine) plan(ctx context.Context, id logs.LogID, entries []*logs.Entry)
 		r.Err = err
 		return r, nil
 	}
-	served, err := decodeEntries(raw)
+	served, err := logs.DecodeEntries(raw)
 	if err != nil {
 		r.Err = err
 		return r, nil

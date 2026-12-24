@@ -4,7 +4,10 @@
 !go.sum
 !core/
 !api/gen/
+!internal/agentsock/
 !internal/broker/
+!internal/filelock/
+!internal/machinehost/
 !cmd/symbolon-broker/
 !scripts/build-release.sh
 **/*_test.go

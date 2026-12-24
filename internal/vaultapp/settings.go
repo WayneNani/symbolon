@@ -5,8 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -43,16 +41,6 @@ type settingsWire struct {
 	Breach    bool   `cbor:"breach_check"`
 }
 
-// settingsAD is the associated data of the settings file.
-func (s *session) settingsAD() []byte {
-	ad, _ := cbor.Marshal(struct {
-		Holder  [16]byte `cbor:"holder"`
-		File    string   `cbor:"file"`
-		Counter uint64   `cbor:"counter"`
-	}{s.rec.Authority, fileSettings, 0})
-	return ad
-}
-
 // defaults are the settings of a device that never changed them.
 func (a *App) defaults() Settings {
 	return Settings{IdleLockMinutes: defaultIdleMins, ClipboardSeconds: defaultClipSecs,
@@ -80,23 +68,13 @@ func checkSettings(st Settings) error {
 // bounds is sync.ErrState (it was not written by this device).
 func (s *session) loadSettings() error {
 	s.settings = s.app.defaults()
-	raw, err := s.app.files().Load(fileSettings)
+	var w settingsWire
+	err := s.loadFile(fileSettings, settingsMaxBytes, &w)
 	if errors.Is(err, sync.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
-	}
-	if len(raw) > settingsMaxBytes {
-		return sync.ErrState
-	}
-	pt, err := crypto.CAEADOpen(s.sk, "client-state", s.settingsAD(), raw)
-	if err != nil {
-		return sync.ErrState
-	}
-	var w settingsWire
-	if err := cbor.Unmarshal(pt, &w); err != nil {
-		return sync.ErrState
 	}
 	if w.V != settingsVersion {
 		return sync.ErrState
@@ -124,10 +102,9 @@ func (s *session) setSettings(st Settings) error {
 		return err
 	}
 	st.BreachAvailable = s.settings.BreachAvailable
-	b, _ := cbor.Marshal(settingsWire{V: settingsVersion, Idle: uint64(st.IdleLockMinutes), //nolint:gosec // G115: checked
-		Clipboard: uint64(st.ClipboardSeconds), Breach: st.BreachCheck}) //nolint:gosec // G115: checked
-	ct, _ := crypto.CAEADSeal(s.sk, "client-state", s.settingsAD(), b)
-	if err := s.app.files().Save(fileSettings, ct); err != nil {
+	w := settingsWire{V: settingsVersion, Idle: uint64(st.IdleLockMinutes), //nolint:gosec // G115: checked
+		Clipboard: uint64(st.ClipboardSeconds), Breach: st.BreachCheck} //nolint:gosec // G115: checked
+	if err := s.saveFile(fileSettings, w); err != nil {
 		return err
 	}
 	s.settings = st

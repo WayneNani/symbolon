@@ -29,6 +29,8 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/machinehost"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 // selfSigned writes a self-signed certificate for 127.0.0.1 and its key into dir and returns the paths and the PEM.
@@ -63,7 +65,7 @@ func TestParseConfig(t *testing.T) {
 	s, err := ParseConfig([]byte(`{"tls_cert":"c","tls_key":"k","home":"/h","audit_log":"/a",
 		"policy":"symbolon://broker/policy"}`))
 	ok(t, err)
-	if s.Listen != DefaultListen || s.HealthListen != DefaultHealth || s.refresh != DefaultPolicyRefresh ||
+	if s.Listen != DefaultListen || s.HealthListen != machinehost.DefaultHealth || s.refresh != DefaultPolicyRefresh ||
 		s.maxAge != DefaultPolicyMaxAge || s.fresh != DefaultFresh {
 		t.Fatalf("%+v", s)
 	}
@@ -142,7 +144,7 @@ func TestMainCommands(t *testing.T) {
 	empty := filepath.Join(dir, "empty")
 	ok(t, os.WriteFile(empty, nil, 0o600))
 	for _, args := range [][]string{{"x"}, {"check-policy"}, {"-config"}, {"healthcheck"}, {"healthcheck", "x"},
-		{"healthcheck", "live", "-port", "1"}} {
+		{"healthcheck", "live", "-port", "1"}, {"healthcheck", "live", "-addr", "127.0.0.1:1", "x"}} {
 		if Main(ctx, args, env) != 2 {
 			t.Errorf("%v", args)
 		}
@@ -198,9 +200,9 @@ func startServe(t *testing.T, w *world, config string, db DynamicDB) *harnessEnv
 	t.Helper()
 	h := &harnessEnv{ticks: make(chan time.Time), reaps: make(chan time.Time), addrs: make(chan [2]string, 1),
 		logs: &lockedBuffer{}, done: make(chan error, 1)}
-	h.env = Env{Stdout: h.logs, Stderr: h.logs, Now: w.now, DB: db,
+	h.env = Env{Stdout: h.logs, Stderr: h.logs, Now: w.Now, DB: db,
 		Dial: func(context.Context, string, *x509.CertPool, logs.ID, *machine.Identity) (sync.Transport, error) {
-			return w.srv.Session(w.m.Identity().ID()), nil
+			return w.Session(), nil
 		},
 		Tick: func(d time.Duration) <-chan time.Time {
 			if d == ReapInterval {
@@ -238,17 +240,17 @@ func TestServeEndToEnd(t *testing.T) {
 		i := issuerOf(m, 1)
 		i["issuer"], i["jwks_url"], i["ca"] = fjIss, fj.URL+"/.well-known/keys", "symbolon://broker/forgejo-ca"
 	}))
-	w.put(apiKey("forgejo-ca", string(fjCA)))
+	w.Put(machineworld.APIKey("forgejo-ca", string(fjCA)))
 	cert, key, certPEM := selfSigned(t, dir)
 	audit := filepath.Join(dir, "audit.log")
 	cfg := writeConfig(t, dir, map[string]any{"listen": "127.0.0.1:0", "health_listen": "127.0.0.1:0",
 		"tls_cert": cert, "tls_key": key, "home": home, "audit_log": audit, "policy": "symbolon://broker/policy",
 		"fresh": "0s"})
 	db := &fakeDB{reaped: []string{RolePrefix + "00112233aabbccdd"}}
-	w.clock.Store(time.Now().Unix() - 600) // the restart fence lies before the tokens of the jobs
+	w.Clock.Store(time.Now().Unix() - 600) // the restart fence lies before the tokens of the jobs
 	h := startServe(t, w, cfg, db)
 	addrs := <-h.addrs
-	w.clock.Add(600)
+	w.Clock.Add(600)
 	if n := strings.Count(h.logs.String(), "postgres user dropped"); n != 1 { // the reaper ran once before serving
 		t.Fatalf("%d reaper runs before serving", n)
 	}
@@ -309,7 +311,7 @@ func TestServeEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The policy refresh picks up a narrowed policy; the reaper runs on its tick.
-	w.put(apiKey("policy", policyJSON(func(m map[string]any) {
+	w.Put(machineworld.APIKey("policy", policyJSON(func(m map[string]any) {
 		i := issuerOf(m, 1)
 		i["issuer"], i["jwks_url"], i["ca"] = fjIss, fj.URL+"/.well-known/keys", "symbolon://broker/forgejo-ca"
 		m["roles"] = []any{role(m, 0)}
@@ -364,9 +366,9 @@ func TestServeFailures(t *testing.T) {
 	}
 	run := func(m map[string]any, env func(*Env)) error {
 		h := &harnessEnv{}
-		h.env = Env{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Now: w.now,
+		h.env = Env{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Now: w.Now,
 			Dial: func(context.Context, string, *x509.CertPool, logs.ID, *machine.Identity) (sync.Transport, error) {
-				return w.srv.Session(w.m.Identity().ID()), nil
+				return w.Session(), nil
 			}}
 		if env != nil {
 			env(&h.env)
@@ -380,11 +382,11 @@ func TestServeFailures(t *testing.T) {
 	pem := filepath.Join(dir, "bad.pem")
 	ok(t, os.WriteFile(pem, []byte("x"), 0o600))
 	badHome := filepath.Join(dir, "badhome")
-	ok(t, os.MkdirAll(filepath.Join(badHome, dirMachine), 0o700))
-	ok(t, os.WriteFile(filepath.Join(badHome, filePlatform), []byte("short"), 0o600))
+	ok(t, os.MkdirAll(filepath.Join(badHome, "machine"), 0o700))
+	ok(t, os.WriteFile(filepath.Join(badHome, machinehost.PlatformFile), []byte("short"), 0o600))
 	emptyHome := filepath.Join(dir, "emptyhome")
 	ok(t, os.MkdirAll(emptyHome, 0o700))
-	ok(t, os.WriteFile(filepath.Join(emptyHome, filePlatform), platform, 0o600))
+	ok(t, os.WriteFile(filepath.Join(emptyHome, machinehost.PlatformFile), machineworld.Platform, 0o600))
 	for name, c := range map[string]struct {
 		mod func(map[string]any)
 		env func(*Env)
@@ -483,33 +485,6 @@ func TestHTTPFetch(t *testing.T) {
 		if _, err := HTTPFetch(ctx, iss); err == nil {
 			t.Errorf("%s: no error", name)
 		}
-	}
-}
-
-func TestCertFilesReload(t *testing.T) {
-	dir := t.TempDir()
-	cert, key, _ := selfSigned(t, dir)
-	f := &certFiles{cert: cert, key: key}
-	c1, err := f.get(nil)
-	ok(t, err)
-	c2, err := f.get(nil)
-	ok(t, err)
-	if c1 != c2 {
-		t.Fatal("reloaded without change")
-	}
-	ok(t, os.WriteFile(cert, []byte("garbage, longer than before"+strings.Repeat("x", 1000)), 0o600))
-	if _, err := f.get(nil); err == nil {
-		t.Fatal("garbage")
-	}
-	selfSigned(t, dir)
-	c3, err := f.get(nil)
-	ok(t, err)
-	if c3 == c1 {
-		t.Fatal("not reloaded")
-	}
-	q := quietWriter{logger: newLogger(&bytes.Buffer{})}
-	if n, _ := q.Write([]byte("abc")); n != 3 {
-		t.Fatal(n)
 	}
 }
 

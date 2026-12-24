@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/WayneNani/symbolon/internal/machinehost"
 )
 
 // tlsConfig is the client TLS configuration of the upstream connections (PX-6).
@@ -19,11 +21,7 @@ var ErrListen = errors.New("agentproxy: the proxy listens on a loopback address 
 
 // Listen opens the proxy's listener on a loopback address (PX-2).
 func Listen(addr string) (net.Listener, error) {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, ErrListen
-	}
-	if !net.ParseIP(host).IsLoopback() {
+	if !machinehost.Loopback(addr) {
 		return nil, ErrListen
 	}
 	return net.Listen("tcp", addr)

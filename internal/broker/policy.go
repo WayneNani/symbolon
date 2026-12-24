@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/machine"
 )
 
 // Limits of the policy (BR-8…BR-14).
@@ -111,7 +112,7 @@ type Issuer struct {
 	URL         string
 	JWKSURL     string
 	Pinned      *KeySet
-	CA          *Ref
+	CA          *machine.Ref
 	Algorithms  []string
 	MaxLifetime time.Duration
 	// CAPEM is the resolved PEM bundle of CA (filled when the policy is applied).
@@ -129,16 +130,16 @@ type PGTarget struct {
 	Host     string
 	Port     int
 	Database string
-	Admin    Ref
+	Admin    machine.Ref
 	TLS      string
-	CA       *Ref
+	CA       *machine.Ref
 	MaxRoles int
 }
 
 // SSHCA is a CA key of SSH certificates (BR-12).
 type SSHCA struct {
 	Name string
-	Key  Ref
+	Key  machine.Ref
 }
 
 // Role is one role of the policy (BR-13).
@@ -155,7 +156,7 @@ type Role struct {
 // SecretSpec is a static secret of a role.
 type SecretSpec struct {
 	Env string
-	Ref Ref
+	Ref machine.Ref
 }
 
 // PGSpec is the dynamic Postgres user of a role.
@@ -333,7 +334,7 @@ func issuer(r rawIssuer) (*Issuer, error) {
 		return nil, err
 	}
 	if r.CA != "" {
-		ca, err := ParseRef(r.CA)
+		ca, err := machine.ParseRef(r.CA)
 		if err != nil {
 			return nil, policyError("issuer %s: ca", r.Name)
 		}
@@ -470,7 +471,7 @@ func target(r rawTarget) (*PGTarget, error) {
 	if r.Owner != nil {
 		return nil, policyError("postgres %s: owner was removed, a dropped user's objects are dropped (BR-25)", r.Name)
 	}
-	admin, err := ParseRef(r.Admin)
+	admin, err := machine.ParseRef(r.Admin)
 	if err != nil {
 		return nil, policyError("postgres %s: admin", r.Name)
 	}
@@ -500,7 +501,7 @@ func (t *PGTarget) tls(r rawTarget) error {
 	if r.CA == "" {
 		return nil
 	}
-	ca, err := ParseRef(r.CA)
+	ca, err := machine.ParseRef(r.CA)
 	if err != nil {
 		return policyError("postgres %s: ca", r.Name)
 	}
@@ -563,7 +564,7 @@ func (p *Policy) cas(list []rawCA) error {
 		if p.CAs[r.Name] != nil {
 			return policyError("duplicate ssh CA %q", r.Name)
 		}
-		key, err := ParseRef(r.Key)
+		key, err := machine.ParseRef(r.Key)
 		if err != nil {
 			return policyError("ssh CA %s: key", r.Name)
 		}
@@ -707,7 +708,7 @@ func (p *Policy) secrets(r rawRole) ([]SecretSpec, error) {
 			return nil, policyError("role %s: duplicate env name %q", r.Name, s.Env)
 		}
 		seen[s.Env] = true
-		ref, err := ParseRef(s.Ref)
+		ref, err := machine.ParseRef(s.Ref)
 		if err != nil {
 			return nil, policyError("role %s: secret %s: reference", r.Name, s.Env)
 		}
@@ -721,9 +722,10 @@ func (p *Policy) secrets(r rawRole) ([]SecretSpec, error) {
 
 // ownKey reports whether ref names the item of one of the broker's own keys (ownRefs): an SSH CA key, a Postgres
 // admin credential or an agent role's adapter credential (BR-13, BR-38).
-func (p *Policy) ownKey(ref Ref) bool {
+func (p *Policy) ownKey(ref machine.Ref) bool {
 	for _, own := range p.ownRefs() {
-		if own.SameItem(ref) {
+		own.Field = ref.Field // another field of the same item counts
+		if own == ref {
 			return true
 		}
 	}

@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 )
 
 const kube = "../../packaging/kubernetes"
@@ -46,7 +49,7 @@ func TestManifests(t *testing.T) {
 	es := readFile(t, "examples/externalsecret.yaml")
 	for _, l := range strings.Split(es, "\n") {
 		if key, isKey := strings.CutPrefix(strings.TrimSpace(l), "key: "); isKey {
-			if _, err := ParseRef(key); err != nil {
+			if _, err := machine.ParseRef(key); err != nil {
 				t.Fatalf("example reference %q: %v", key, err)
 			}
 		}
@@ -54,7 +57,7 @@ func TestManifests(t *testing.T) {
 	dep := readFile(t, "manifests/deployment.yaml")
 	for _, want := range []string{"mountPath: " + DefaultSeed, "mountPath: " + filepath.Dir(DefaultConfig),
 		"mountPath: " + filepath.Dir(DefaultCert), "mountPath: " + DefaultState, `value: "` + DefaultListen + `"`,
-		`value: "` + DefaultHealth + `"`, `"healthcheck", "live"`, `"healthcheck", "ready"`, "containerPort: 8443",
+		`value: "` + machinehost.DefaultHealth + `"`, `"healthcheck", "live"`, `"healthcheck", "ready"`, "containerPort: 8443",
 		"readOnlyRootFilesystem: true", "automountServiceAccountToken: false", "allowPrivilegeEscalation: false"} {
 		if !strings.Contains(dep, want) {
 			t.Fatalf("deployment lacks %q", want)

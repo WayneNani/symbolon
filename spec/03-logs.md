@@ -91,7 +91,8 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
 - FR-1: clients persist per log the highest validated `LogRef` (high-water mark, HWM) and the entries themselves (07).
 - FR-2: a served log that ends below the HWM is a **rollback** (`logs.ErrRollback`): the client keeps its own state,
   does not regress and warns. A served entry at `seq ≤ HWM.seq` whose hash differs from the client's copy is a
-  **fork** (`logs.ErrFork`).
+  **fork** (`logs.ErrFork`). One rollback is explained by the server: an account that is invited again to an org it was
+  removed from reads the genesis alone (05 SH-3, `sync.ErrInvited`).
 - FR-3: device pairing hands the HWMs to the new device (05 §3, 07 §5). Own devices cross-check heads and HWMs from
   phase 1 (07 §7); a device that joined without pairing must have its head confirmed (07 §4).
 - FR-4 (account log fork): the client stops all writes for the account, shows both entries at the first differing
@@ -636,7 +637,7 @@ account-log position, so that every verifier evaluates the same identity.
   carries its threshold; (iv) a release signed with a superseded identity (a removed authority of the admin, with
   the server) clears nothing (AN-1: the obligations pass to its signer). The client of the admin lists the objects a
   release accepts (position, type, signer), asks, and builds the release only on the position it showed (05 §6 step
-  6, RV-2b); in a vault log these include the heads that wait for an author holding neither `write` nor `admin` (04
+  6, RV-2b); in a vault log these include all heads that wait for an author holding neither `write` nor `admin` (04
   HD-3, OI-297). Residual: as with a removal, a release accepts objects that a removed authority of the released account forged
   after that account's rotation started; only that account's client holds the position validated before the
   rotation (AN-2) and can tell. The admin decides on what it is shown; until it releases, the log stays stopped

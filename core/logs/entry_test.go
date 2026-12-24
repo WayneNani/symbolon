@@ -35,6 +35,21 @@ func TestEntryRoundTrip(t *testing.T) {
 	}
 }
 
+// TestDecodeEntries: the entries come in the served order; one that does not decode fails all.
+func TestDecodeEntries(t *testing.T) {
+	a := newAcct(t, 111)
+	a.addAuthority("d1", AuthorityDevice, "d0")
+	raw := [][]byte{a.entries[0].Encode(), a.entries[1].Encode()}
+	got, err := DecodeEntries(raw)
+	ok0(t, err)
+	if len(got) != 2 || got[0].Hash() != a.entries[0].Hash() || got[1].Hash() != a.entries[1].Hash() {
+		t.Fatalf("entries %v", got)
+	}
+	if got, err := DecodeEntries(append(raw, []byte{0xff})); got != nil || !errors.Is(err, ErrMalformed) {
+		t.Fatalf("garbage: %v, %v", got, err)
+	}
+}
+
 // TestRule_H2_EntryHashWithoutSignatures: adding or changing signatures never changes entry_hash (03 §1).
 func TestRule_H2_EntryHashWithoutSignatures(t *testing.T) {
 	a := newAcct(t, 120)

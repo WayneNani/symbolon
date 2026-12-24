@@ -9,55 +9,6 @@ import (
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
-// Error codes: the message of every error the surface returns (the codes of vaultapp.Code; codes_test.go).
-const (
-	CodeLocked       = "locked"
-	CodeNotFound     = "not-found"
-	CodeIntegrity    = "integrity"
-	CodeInvalid      = "invalid"
-	CodeUnavailable  = "unavailable"
-	CodeCancelled    = "cancelled"
-	CodeUnlockFailed = "unlock-failed"
-	CodeWithheld     = "withheld"
-	CodeQuota        = "quota"
-	CodeUpdate       = "update"
-	// CodeChanged: the agent request under the id is not the one shown; nothing was decided (DecideAgent).
-	CodeChanged = "changed"
-	// CodeNoPairingWindow: no device of the account opened "add device", so the server refused this device's pairing
-	// request (05 PR-11; StartPairing).
-	CodeNoPairingWindow = "no-pairing-window"
-	// CodeStateMissing: the client state of this device is gone (07 CS-23): Unlock changes nothing until a copy is
-	// restored or the user chose StartNewState.
-	CodeStateMissing = "state-missing"
-	// CodeStateChanged: another process changed the client state (07 CS-4a); nothing was done, and the call works again.
-	CodeStateChanged = "state-changed"
-	// CodeStorageFull: the storage quota of the vault or the account at the server is used up.
-	CodeStorageFull = "storage-full"
-	// CodeNotStored: the server acknowledged a change and then did not serve it (04 SY-9): it is not in effect.
-	CodeNotStored = "not-stored"
-	// CodeServerUpdate: the server is too old for a removal, a new vault key or a release (04 HD-12); it was not done.
-	CodeServerUpdate = "server-update"
-	// CodeContested: another member's device kept changing the vault meanwhile (05 RV-9): run it again.
-	CodeContested = "contested"
-	// CodeBrokenHeads: the item changes that the server serves for the vault do not validate (04 HD-12).
-	CodeBrokenHeads = "broken-heads"
-	// CodeWriteLost: the account may not write in the vault any more; nothing was saved. The app keeps the input and
-	// offers SaveToPersonal.
-	CodeWriteLost = "write-lost"
-	// CodeSavedUnread: the change is saved, but the server did not serve it back yet. The app closes the editor and must not
-	// offer to save it again.
-	CodeSavedUnread = "saved-unread"
-	// CodeVaultStopped: the vault contradicts its log (04 HD-11), so nothing is released from it.
-	CodeVaultStopped = "vault-stopped"
-	// CodeKeyPending: the new vault key after a removal has not arrived yet; nothing was saved, try again.
-	CodeKeyPending = "key-pending"
-	// CodeVaultBusy: other devices changed the vault during every attempt; nothing was saved, try again.
-	CodeVaultBusy = "vault-busy"
-	// CodeNoCopies: the policy of the vault's org allows no copies into another vault (SaveToPersonal).
-	CodeNoCopies = "no-copies"
-	CodeUnknown  = "unknown"
-)
-
 // Lock states.
 const (
 	StateLocked   = "locked"

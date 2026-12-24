@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
 // The agent side of the tests (spec/23 AG-1, AG-7): a machine identity of the account, registered at the server.
@@ -160,9 +161,9 @@ func TestAgentRequestsAndDecisions(t *testing.T) { // spec/23 §5, AG-9, AG-10, 
 	}
 
 	// Malformed answers decide nothing.
-	wantCode(t, app.DecideAgent("zz", got[0].Hash, true), CodeInvalid)
-	wantCode(t, app.DecideAgent(got[0].ID, "abcd", true), CodeInvalid)
-	wantCode(t, app.DecideAgent(logs.NewID().String(), got[0].Hash, true), CodeNotFound)
+	wantCode(t, app.DecideAgent("zz", got[0].Hash, true), vaultapp.CodeInvalid)
+	wantCode(t, app.DecideAgent(got[0].ID, "abcd", true), vaultapp.CodeInvalid)
+	wantCode(t, app.DecideAgent(logs.NewID().String(), got[0].Hash, true), vaultapp.CodeNotFound)
 
 	// Approve the token: the value of the item, the rules, the window.
 	must(t, app.DecideAgent(got[0].ID, got[0].Hash, true))
@@ -194,8 +195,8 @@ func TestAgentRequestsAndDecisions(t *testing.T) { // spec/23 §5, AG-9, AG-10, 
 	// Locked: nothing is listed or decided.
 	app.Lock()
 	_, err = app.AgentRequests()
-	wantCode(t, err, CodeLocked)
-	wantCode(t, app.DecideAgent(got[0].ID, got[0].Hash, true), CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
+	wantCode(t, app.DecideAgent(got[0].ID, got[0].Hash, true), vaultapp.CodeLocked)
 }
 
 // An SSH request approved on the phone carries a grant for the broker, sealed to it, and no value (AG-18, AG-20).
@@ -240,7 +241,7 @@ func TestAgentChangedRequest(t *testing.T) {
 		return list
 	}
 	for _, approve := range []bool{true, false} {
-		wantCode(t, app.DecideAgent(got[0].ID, got[0].Hash, approve), CodeChanged)
+		wantCode(t, app.DecideAgent(got[0].ID, got[0].Hash, approve), vaultapp.CodeChanged)
 	}
 	if ready, _, err := w.srv.Session(s.m.Identity().ID()).GetAgentDecision(w.ctx, shown.Request); err != nil || ready {
 		t.Fatalf("a decision was stored: %v", err)

@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // team is an org created by the phone with bob as a second admin and threshold 2 (13 §1), an org vault shared with
@@ -52,7 +53,7 @@ func newTeam(t *testing.T) *team {
 	must(t, err)
 	v, err := ph.eng.CreateVault(ctx, ph.d, logs.VaultShared, &org)
 	must(t, err)
-	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Ops", Tags: []string{vaultNameTag}})
+	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Ops", Tags: []string{devicelayer.TagVaultName}})
 	must(t, ph.eng.Grant(ctx, ph.d, v, []sync.Share{{Account: bob.acct(), Role: logs.RoleWrite},
 		{Account: dave.acct(), Role: logs.RoleRead}}))
 	_, err = ph.eng.RemoveMember(ctx, ph.d, org, dave.acct()) // dave keeps the vault (OL-5)
@@ -76,13 +77,13 @@ func newTeam(t *testing.T) *team {
 	must(t, err)
 	must(t, bob.eng.Grant(ctx, bob.d, v2, []sync.Share{{Account: ph.acct(), Role: logs.RoleRead}}))
 
-	ph.record(orgTag, "Team", orgLabel, org.String())
-	ph.record(orgTag, "Team again", orgLabel, org.String()) // a second record of the org lists it once
-	ph.record(orgTag, "Bobs Org", orgLabel, ref2.Org.String())
-	ph.record(orgTag, "broken", orgLabel, "zz")  // not hex
-	ph.record(orgTag, "short", orgLabel, "abcd") // not an id
-	ph.record(orgTag, "unpinned", orgLabel, logs.NewID().String())
-	ph.record(contactTag, "Bob", accountLabel, bob.acct().String())
+	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, org.String())
+	ph.record(devicelayer.TagOrg, "Team again", devicelayer.LabelOrg, org.String()) // a second record of the org lists it once
+	ph.record(devicelayer.TagOrg, "Bobs Org", devicelayer.LabelOrg, ref2.Org.String())
+	ph.record(devicelayer.TagOrg, "broken", devicelayer.LabelOrg, "zz")  // not hex
+	ph.record(devicelayer.TagOrg, "short", devicelayer.LabelOrg, "abcd") // not an id
+	ph.record(devicelayer.TagOrg, "unpinned", devicelayer.LabelOrg, logs.NewID().String())
+	ph.record(devicelayer.TagContact, "Bob", devicelayer.LabelAccount, bob.acct().String())
 	x := w.desk()
 	x.pair()
 	return &team{w: w, x: x, bob: bob, org: org, vault: v}
@@ -486,7 +487,7 @@ func TestAdminUnsupportedPolicy(t *testing.T) {
 		must(t, w.srv.Session(ph.acct()).AppendLog(ctx, o.ID(), sync.Append{Seq: e.Seq, Prev: e.Prev, Hash: e.Hash(),
 			Bytes: e.Encode()}))
 	}
-	ph.record(orgTag, "Org", orgLabel, ref.Org.String())
+	ph.record(devicelayer.TagOrg, "Org", devicelayer.LabelOrg, ref.Org.String())
 	x := w.desk()
 	x.pair()
 	list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}, Filter: "all"})

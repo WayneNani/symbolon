@@ -272,7 +272,8 @@ func TestInterruptedRevoke(t *testing.T) {
 	w.tr.hook = nil
 	must(t, s.SyncVault(w.ctx, v))
 	w.tr.fail["AppendLog"] = errInjected
-	for _, err := range []error{s.PrepareWrite(w.ctx, v), s.SettleVault(w.ctx, v)} {
+	for _, err := range []error{s.PrepareWrite(w.ctx, v), s.SettleVault(w.ctx, v),
+		s.put(w.ctx, v, []change{{logs.NewID(), note("under the old key")}})} {
 		if !errors.Is(err, sync.ErrRotationPending) || !errors.Is(err, errInjected) {
 			t.Fatalf("failed rotation: %v", err)
 		}
@@ -454,11 +455,11 @@ func TestReleaseFails(t *testing.T) {
 	if err := s.ReleaseVault(w.ctx, v, sync.VaultRelease{}); !errors.Is(err, sync.ErrConflict) {
 		t.Fatalf("another position: %v", err)
 	}
-	w.tr.hook = once("AppendLog", func() { w.tr.fail["GetEnvelopes"] = errInjected })
+	w.tr.hook = once("AppendLog", func() { w.tr.fail["GetHeads"] = errInjected })
 	if err := s.ReleaseVault(w.ctx, v, r); !errors.Is(err, errInjected) {
 		t.Fatalf("sync after the release: %v", err)
 	}
-	delete(w.tr.fail, "GetEnvelopes")
+	delete(w.tr.fail, "GetHeads")
 	w.bound(s, v)
 }
 
@@ -612,7 +613,7 @@ func TestPrepareWriteIdentity(t *testing.T) {
 	w.rotates(w.d, w.eng)
 	raw, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: d.Log().Account()}, 0)
 	must(t, err)
-	entries, err := DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	must(t, err)
 	must(t, d.Sync(entries)) // the log of the rotation, but not its account key
 	if err := s.PrepareWrite(w.ctx, v); !errors.Is(err, account.ErrAKOutdated) {

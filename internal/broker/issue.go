@@ -17,6 +17,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 )
 
 // Defaults of the policy refresh (BR-6) and of certificates (BR-28).
@@ -77,8 +78,8 @@ type SSHCert struct {
 // Broker holds the current policy and issues credentials (BR-5…BR-7, BR-23…BR-29) and tokens for AI agents
 // (BR-38…BR-44). It is safe for concurrent use.
 type Broker struct {
-	Source       Source
-	PolicyRef    Ref
+	Source       machinehost.Source
+	PolicyRef    machine.Ref
 	PolicyMaxAge time.Duration
 	Keys         KeyLookup
 	DB           DynamicDB // nil: no Postgres support
@@ -135,7 +136,7 @@ func (b *Broker) RefreshPolicy(ctx context.Context) error {
 }
 
 // parse resolves, parses and completes the policy of a fetched vault.
-func (b *Broker) parse(ctx context.Context, v Vault) (*Policy, error) {
+func (b *Broker) parse(ctx context.Context, v machinehost.Vault) (*Policy, error) {
 	r, err := resolve(v.Secrets, b.PolicyRef)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrPolicy, err)
@@ -291,7 +292,7 @@ func (b *Broker) issue(ctx context.Context, p *Policy, role *Role, pub []byte, r
 }
 
 // value resolves a reference through the source (BR-2, BR-3).
-func (b *Broker) value(ctx context.Context, r Ref) (Resolved, error) {
+func (b *Broker) value(ctx context.Context, r machine.Ref) (Resolved, error) {
 	v, err := b.Source.Vault(ctx, r.Vault)
 	if err != nil {
 		return Resolved{}, sourceError(err)
@@ -310,7 +311,7 @@ func sourceError(err error) error {
 }
 
 // secret resolves a static secret and refuses the broker's own keys (BR-13), whose items are own (ownItems).
-func (b *Broker) secret(ctx context.Context, own map[logs.ID]bool, ref Ref) (Resolved, error) {
+func (b *Broker) secret(ctx context.Context, own map[logs.ID]bool, ref machine.Ref) (Resolved, error) {
 	r, err := b.value(ctx, ref)
 	if err != nil {
 		return Resolved{}, err
@@ -342,8 +343,8 @@ func (b *Broker) ownItems(ctx context.Context, p *Policy) (map[logs.ID]bool, err
 
 // ownRefs returns the references of the broker's own keys: SSH CA keys, Postgres admin credentials and the adapter
 // credentials of the agent roles (BR-13, BR-38).
-func (p *Policy) ownRefs() []Ref {
-	var out []Ref
+func (p *Policy) ownRefs() []machine.Ref {
+	var out []machine.Ref
 	for _, ca := range p.CAs {
 		out = append(out, ca.Key)
 	}

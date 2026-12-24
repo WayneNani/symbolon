@@ -392,7 +392,7 @@ func (e *Engine) GrantAdmins(ctx context.Context, d *account.Device, vault ID) (
 		var shares []Share
 		for _, m := range o.Members() {
 			id := m.Ref.Account
-			if !adminRole(m.RoleAt(o.Head().Seq)) {
+			if !m.RoleAt(o.Head().Seq).Admin() {
 				continue
 			}
 			if r, _ := v.log.RoleAt(id, v.log.Head()); r != logs.RoleNone {

@@ -17,6 +17,7 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/eso"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 	"github.com/WayneNani/symbolon/testing/harness"
 )
 
@@ -40,7 +41,7 @@ func TestRule_KE_MaliciousServer(t *testing.T) {
 	now := func() time.Time { return time.Unix(int64(n.clock), 0) }
 	h := &eso.Handler{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Ready: func() bool { return true }, Now: now,
-		Source: eso.NewMachineSource(m, func(context.Context) (sync.Transport, error) { return tr, nil }, 0, now)}
+		Source: machinehost.NewMachineSource(m, func(context.Context) (sync.Transport, error) { return tr, nil }, 0, now)}
 	ask := func() (int, string) {
 		req := httptest.NewRequest("GET", eso.Path+"?ref=symbolon://prod/PAYMENT_API_KEY", nil)
 		req.Header.Set("Authorization", "Bearer "+token)

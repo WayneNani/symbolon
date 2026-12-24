@@ -188,6 +188,9 @@ type Transport interface {
 	// server refuses one beyond the last stored entry and one before the account's last accepted change (RV-9,
 	// ErrConflict).
 	SetVaultMember(ctx context.Context, vault, account ID, role string, logSeq uint64) error
+	// ListVaultMembers returns the server-side roles in a vault the caller administers, by account. A server that does
+	// not know the call is ErrOldServer.
+	ListVaultMembers(ctx context.Context, vault ID) ([]Membership, error)
 	// PutVaultEnvelope stores a TK envelope for a member account of a vault (vault admins); logSeq is the seq of the
 	// grant or rotate it belongs to (a hint).
 	PutVaultEnvelope(ctx context.Context, vault, account ID, logSeq uint64, payload []byte) (uint64, error)

@@ -8,6 +8,8 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/oidc"
+	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/idpflow/idptest"
 )
@@ -36,18 +38,18 @@ func newIdPTeam(t *testing.T) *idpTeam {
 	must(t, err)
 	v, err := ph.eng.CreateVault(ctx, ph.d, logs.VaultShared, &ref.Org)
 	must(t, err)
-	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Ops", Tags: []string{vaultNameTag}})
+	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Ops", Tags: []string{devicelayer.TagVaultName}})
 	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "runbook"})
 	two, err := ph.eng.CreateOrg(ctx, ph.d)
 	must(t, err)
 	v2, err := ph.eng.CreateVault(ctx, ph.d, logs.VaultShared, &two.Org) // an org vault of another org
 	must(t, err)
-	ph.put(v2, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Plain", Tags: []string{vaultNameTag}})
-	ph.record(orgTag, "Team", orgLabel, ref.Org.String())
-	ph.record(orgTag, "Team again", orgLabel, ref.Org.String())
-	ph.record(orgTag, "Plain", orgLabel, two.Org.String())
-	ph.record(orgTag, "broken", orgLabel, "zz")
-	ph.record(orgTag, "unpinned", orgLabel, logs.NewID().String())
+	ph.put(v2, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Plain", Tags: []string{devicelayer.TagVaultName}})
+	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, ref.Org.String())
+	ph.record(devicelayer.TagOrg, "Team again", devicelayer.LabelOrg, ref.Org.String())
+	ph.record(devicelayer.TagOrg, "Plain", devicelayer.LabelOrg, two.Org.String())
+	ph.record(devicelayer.TagOrg, "broken", devicelayer.LabelOrg, "zz")
+	ph.record(devicelayer.TagOrg, "unpinned", devicelayer.LabelOrg, logs.NewID().String())
 	// The app is paired before the policy (TestIdPPairUnderPolicy pairs after it).
 	x := w.desk()
 	x.app.cfg.IdP = idpflow.Config{HTTP: p.Client(), Open: p.Browser, Timeout: 5 * time.Second, Now: w.clock.Now}
@@ -120,7 +122,7 @@ func TestIdPLogin(t *testing.T) {
 	other := mirror
 	other.MaxAge = 3600
 	o, _ := x.app.s.eng.Org(tm.org)
-	must(t, x.app.s.conn.(idpConn).SetOrgIdP(tm.w.ctx, tm.org, other, policySeq(o)))
+	must(t, devicelayer.SetIdPMirror(tm.w.ctx, x.app.s.conn.(sync.IdPTransport), o, other))
 	res, err = x.b.IdPLogin(tm.org.String())
 	must(t, err)
 	if v, _ := tm.w.srv.IdPMirror(tm.org); v != mirror || !res.Enforced {

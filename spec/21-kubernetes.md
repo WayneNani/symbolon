@@ -111,7 +111,7 @@ the `symbolon-eso` namespace to the cluster administrators.
   webhook provider cannot present client certificates, so mutual TLS is not offered; the bearer token, TLS and the
   NetworkPolicy (KE-16) together authenticate the caller.
 - KE-7 (reference grammar): a reference is `symbolon://<vault>/<item>` or `symbolon://<vault>/<item>/<field>`, at
-  most 397 bytes (the prefix and three names, checked before splitting), after the query was decoded once.
+  most 397 bytes (the prefix and three names), after the query was decoded once.
   `<vault>` and `<field>` match `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`; `<item>` matches the same or is `id:` followed
   by 8…32 lowercase hex digits (an item-id prefix). Anything else is 400: empty or extra segments, a trailing slash,
   `@` (versions), spaces, `%`, non-ASCII or control characters. This is a strict subset of the CLI's references

@@ -2,15 +2,36 @@ import { act, render, renderHook, screen } from '@testing-library/react';
 import { useCallback, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { BackendError } from '../backend/types';
-import { createI18n, de, format, I18nProvider, useI18n, type Messages } from '../i18n';
+import { createI18n, de, format, I18nProvider, useI18n, type Messages, type MessageKey } from '../i18n';
 import { cn } from './cn';
 import { hasMod, shortcutLabel } from './keys';
 import { useAsync } from './useAsync';
+import { useNow } from './useNow';
+import { useQuestion } from './useQuestion';
+import { unknownKeys } from '../test/texts';
 import { REVEAL_TIMEOUT_MS, useReveal } from './useReveal';
 
 describe('cn', () => {
   it('joins truthy class names', () => {
     expect(cn('a', false, null, undefined, '', 'b')).toBe('a b');
+  });
+});
+
+describe('useNow', () => {
+  it('goes on while the view stays open, and stops with it', () => {
+    vi.useFakeTimers({ now: 1_000 });
+    try {
+      const { result, unmount } = renderHook(useNow);
+      expect(result.current).toBe(1_000);
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(result.current).toBe(61_000);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -33,6 +54,9 @@ describe('i18n', () => {
     expect(format('{a} und {b}', { a: 1 })).toBe('1 und {b}');
     expect(format('ohne')).toBe('ohne');
     expect(i18n.t('palette.vault', { name: 'Privat' })).toBe('Tresor „Privat“ öffnen');
+    // A value of a newer core, for example alerts.<kind>.title.
+    expect(i18n.t('alerts.new-kind.title' as MessageKey)).toBe(de['value.unknown']);
+    expect(unknownKeys.splice(0)).toEqual(['alerts.new-kind.title']);
   });
 
   it('chooses plural forms', () => {
@@ -79,6 +103,43 @@ describe('i18n', () => {
       </I18nProvider>,
     );
     expect(screen.getByText('All items en-GB')).toBeTruthy();
+  });
+});
+
+describe('useQuestion', () => {
+  it('shows the open question after every event, and an answered one never again', async () => {
+    let open: { id: string } | null = { id: 'a' };
+    let event: () => void = () => undefined;
+    const off = vi.fn();
+    const { result, unmount } = renderHook(() =>
+      useQuestion(
+        useCallback(() => (open === null ? Promise.reject(new BackendError('locked')) : Promise.resolve(open)), []),
+        useCallback((changed) => {
+          event = changed;
+          return off;
+        }, []),
+      ),
+    );
+    const next = (question: typeof open) =>
+      act(async () => {
+        open = question;
+        event();
+        await Promise.resolve();
+      });
+    await act(() => Promise.resolve());
+    expect(result.current.question).toEqual({ id: 'a' });
+    act(() => {
+      result.current.done('a');
+    });
+    expect(result.current.question).toBeNull();
+    await next({ id: 'a' }); // the backend has not taken the answer yet
+    expect(result.current.question).toBeNull();
+    await next({ id: 'b' });
+    expect(result.current.question).toEqual({ id: 'b' });
+    await next(null);
+    expect(result.current.question).toBeNull();
+    unmount();
+    expect(off).toHaveBeenCalledOnce();
   });
 });
 

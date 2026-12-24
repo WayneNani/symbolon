@@ -109,6 +109,10 @@ func sharingCalls(t *testing.T, e *env, owner, reader, writer, stranger *client,
 			_, err := p.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: reader.account[:], Role: "read"}))
 			return err
 		}},
+		"ListVaultMembers of the owner's vault": {"symbolon.v1.SharingService.ListVaultMembers", func(ctx context.Context, p *client) error {
+			_, err := p.share.ListVaultMembers(ctx, req(&symbolonv1.ListVaultMembersRequest{VaultId: vault[:]}))
+			return err
+		}},
 		"PutVaultEnvelope for the reader of the owner's vault": {"symbolon.v1.SharingService.PutVaultEnvelope", func(ctx context.Context, p *client) error {
 			_, err := p.share.PutVaultEnvelope(ctx, req(&symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: reader.account[:],
 				EnvelopeId: randBytes(16), Payload: []byte("env")}))

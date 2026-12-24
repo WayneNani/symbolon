@@ -34,9 +34,10 @@ while [ "$#" -gt 0 ]; do
 done
 repo="${1:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
 
-# The jobs of ci.yml (job ids; the jobs have no name, so the id is the check's name), bound to GitHub Actions.
+# The jobs of ci.yml (job ids; the jobs have no name, so the id is the check's name), bound to GitHub Actions. Not the
+# job mutation-diff-part: its checks have the shard in their names, and mutation-diff needs all of them.
 actions_app=15368
-checks="$(awk '/^jobs:/ {j = 1; next} j && /^[^ #]/ {j = 0} j && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ {
+checks="$(awk '/^jobs:/ {j = 1; next} j && /^[^ #]/ {j = 0} j && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ && !/-part:/ {
     sub(/^  /, ""); sub(/:[[:space:]]*$/, ""); printf "%s{\"context\":\"%s\",\"integration_id\":'"$actions_app"'}", sep, $0; sep = ","
   }' .github/workflows/ci.yml)"
 if [ -z "$checks" ]; then

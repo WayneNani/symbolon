@@ -5,10 +5,15 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -27,6 +32,8 @@ const (
 	methodsFile = "../../ui/src/backend/desktop-methods.json"
 	// policyKeysFile lists the policy settings (logs.PolicyKeys); a UI test requires a label for each.
 	policyKeysFile = "../../ui/src/backend/policy-keys.json"
+	// valuesFile lists the fixed values that the UI and the Android app know by hand; a test of each compares its lists.
+	valuesFile = "../../ui/src/backend/values.json"
 )
 
 // surface renders the method list with signatures and the JSON shapes of the types they use.
@@ -156,6 +163,61 @@ func TestPolicyKeysFile(t *testing.T) {
 	must(t, err)
 	if !bytes.Equal(got, want) {
 		t.Fatalf("%s is out of date; run go test -update", policyKeysFile)
+	}
+}
+
+// constants returns the values of the string constants of the package in dir that match selects, sorted.
+func constants(t *testing.T, dir string, match func(name string, typ ast.Expr) bool) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	must(t, err)
+	var out []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		must(t, err)
+		ast.Inspect(f, func(n ast.Node) bool {
+			spec, ok := n.(*ast.ValueSpec)
+			if !ok || len(spec.Values) != 1 || !match(spec.Names[0].Name, spec.Type) {
+				return true
+			}
+			if lit, ok := spec.Values[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				v, err := strconv.Unquote(lit.Value)
+				must(t, err)
+				out = append(out, v)
+			}
+			return true
+		})
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestValuesFile keeps the error codes, alert kinds and field kinds that the UI and the Android app know in step with the
+// constants here and in core/items.
+func TestValuesFile(t *testing.T) {
+	prefix := func(p string) func(string, ast.Expr) bool {
+		return func(name string, _ ast.Expr) bool { return strings.HasPrefix(name, p) }
+	}
+	want, err := json.MarshalIndent(map[string][]string{
+		"errorCodes": constants(t, ".", func(_ string, typ ast.Expr) bool {
+			id, ok := typ.(*ast.Ident)
+			return ok && id.Name == "Code"
+		}),
+		"alertKinds": constants(t, ".", prefix("alert")),
+		"fieldKinds": constants(t, "../../core/items", prefix("Kind")),
+	}, "", "  ")
+	must(t, err)
+	want = append(want, '\n')
+	if *update {
+		must(t, os.WriteFile(valuesFile, want, 0o644))
+	}
+	got, err := os.ReadFile(valuesFile)
+	must(t, err)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("%s is out of date; run go test -update", valuesFile)
 	}
 }
 

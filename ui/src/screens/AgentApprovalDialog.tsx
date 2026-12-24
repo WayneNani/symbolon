@@ -4,7 +4,7 @@ import { useBackend } from '../backend/context';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import { type I18n, useI18n } from '../i18n';
-import { ARM_MS } from './SshConfirmDialog';
+import { useArmed } from '../lib/useArmed';
 
 /** How often the UI asks the backend for open agent requests while the app is unlocked. */
 export const AGENT_POLL_MS = 5_000;
@@ -147,17 +147,8 @@ function modeLabel(r: AgentApproval, t: I18n['t']): string {
  */
 export function AgentApprovalDialog({ request: r, onAnswer, onClose }: DialogProps) {
   const { t, relative } = useI18n();
-  const [armed, setArmed] = useState(false);
+  const armed = useArmed();
   const [now] = useState(Date.now);
-
-  useEffect(() => {
-    const arm = setTimeout(() => {
-      setArmed(true);
-    }, ARM_MS);
-    return () => {
-      clearTimeout(arm);
-    };
-  }, []);
 
   const secret = secretLabel(r, t);
   return (

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -124,6 +125,19 @@ func role(role string, logSeq uint64, want error) step {
 	return step{"role", func(v *vault) error { return v.s.Admin.SetVaultMember(v.ctx, v.id, v.s.Peer, role, logSeq) }, want}
 }
 
+// members fails unless tr is shown exactly one admin and the given members of the vault.
+func members(v *vault, tr sync.Transport, others ...sync.Membership) error {
+	list, err := tr.ListVaultMembers(v.ctx, v.id)
+	if err != nil {
+		return err
+	}
+	rest := slices.DeleteFunc(list, func(m sync.Membership) bool { return m.Role == "admin" })
+	if len(list) != len(rest)+1 || !slices.Equal(rest, others) {
+		return fmt.Errorf("members %+v", list)
+	}
+	return nil
+}
+
 func lose(keep uint64) step {
 	return step{"lose heads", func(v *vault) error { v.s.LoseHeads(v.id, keep); return nil }, nil}
 }
@@ -180,7 +194,11 @@ var table = []struct {
 	{"a stranger", with(plain,
 		step{"entry", func(v *vault) error { return v.entry(v.s.Stranger, 2, named(0)) }, sync.ErrForbidden},
 		step{"head", func(v *vault) error { return v.head(v.s.Stranger, 9, 0) }, sync.ErrForbidden},
-		step{"role", func(v *vault) error { return v.s.Stranger.SetVaultMember(v.ctx, v.id, v.s.Peer, "", 9) }, sync.ErrForbidden})},
+		step{"role", func(v *vault) error { return v.s.Stranger.SetVaultMember(v.ctx, v.id, v.s.Peer, "", 9) }, sync.ErrForbidden},
+		step{"members", func(v *vault) error { return members(v, v.s.Stranger) }, sync.ErrForbidden})},
+	{"the roles of a vault", with(plain, role("read", 0, nil),
+		step{"members", func(v *vault) error { return members(v, v.s.Admin, sync.Membership{ID: v.s.Peer, Role: "read"}) }, nil},
+		role("", 1, nil), step{"members", func(v *vault) error { return members(v, v.s.Admin) }, nil})},
 
 	{"a role from the stored log", with(plain, role("read", 2, sync.ErrConflict), role("read", 0, nil), role("write", 0, nil),
 		role("read", 1, nil), role("write", 0, sync.ErrConflict))},

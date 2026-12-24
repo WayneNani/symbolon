@@ -98,7 +98,7 @@ func (s *session) attach(ctx context.Context, e *entry, f *os.File, base string)
 		mt = "application/octet-stream"
 	}
 	var added items.AttachmentRef
-	err = s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	err = s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		q, err := nextOf(k, cur, noAttachment)
 		if err != nil {
 			return nil, err
@@ -209,7 +209,7 @@ func (s *session) removeAttachment(ctx context.Context, id, attID string) error 
 	if err != nil {
 		return err
 	}
-	return s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		return nextOf(k, cur, ref.ID)
 	})
 }

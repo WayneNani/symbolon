@@ -7,7 +7,7 @@ fertig: Die offenen Fälle sind nachgerechnet (9.1), die Regeln stehen in `spec/
 Nachrechnung am Entwurf 2 geändert hat, steht in Abschnitt 10 ab P12.
 
 Betrifft 03 §2.1 und §5 (Tresor-Log), 04 §2 und §3 (Köpfe, Abgleich) und 05 §8, §9 (Teilen, Entzug); berührt 06, 07 §3
-und 28 §3 (Restore). OI-308 ist damit erledigt; offen bleiben OI-300, OI-335 und OI-340 bis OI-342. Die neuen
+und 28 §3 (Restore). OI-308 ist damit erledigt; offen bleiben OI-300, OI-335 und OI-341. Die neuen
 Regeln heißen `VL-11`, `VL-12`, `HD-11`, `HD-12` und `SY-10`.
 
 Begriffe: Ein **Kopf** ist der signierte Stand aller Einträge eines Tresors (04 §2). Das **Log** ist das Tresor-Log
@@ -953,7 +953,7 @@ Umgesetzt am 2026-12-24, ohne Änderung am Produktcode.
   Admins, deren Geräte sie schon vor der Rotation angenommen haben, sehen nichts freizugeben, und neue Geräte und Mitglieder
   kommen nicht in den Tresor. Angenommen wird dadurch nichts Falsches. Das folgt aus HD-3, nicht aus der Kopfbindung.
 - **Ebenfalls gefunden (OI-342):** Bricht eine Freigabe vor ihrem Eintrag ab und verliert der Freigebende danach die Adminrolle, behält
-  der Empfänger seine Rolle am Server, ohne im Log zu stehen. Keine Folge der Kopfbindung.
+  der Empfänger seine Rolle am Server, ohne im Log zu stehen. Keine Folge der Kopfbindung; behoben (05 RV-9).
 - **Drei Fehlalarme der Simulation behoben**, die nur lange Läufe zeigten und nichts mit der Gruppe `barriers` zu tun haben: ein
   Schreiber, der wegen eines verlorenen Umschlags nicht verankern kann (05 SH-9), Köpfe eines Geräts, dem der Server vorher eine
   Abzweigung gezeigt hat, und eine Serverrolle nach einem älteren Log, das der lügende Server zeigte (05 RV-9).

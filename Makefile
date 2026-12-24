@@ -17,8 +17,8 @@ test:
 race:
 	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 ./...
 
-# The CI splits the race run (docs/ci.md): race-rest is every package except cmd/symbolon, internal/vaultapp and
-# server/ (the server runs under -race in the server-db job, against Postgres); race-cli runs shard SHARD of SHARDS of
+# The CI splits the race run (docs/ci.md): race-core is core/, race-rest every other package except cmd/symbolon,
+# internal/vaultapp and server/ (the server runs under -race in the server-db job, against Postgres); race-cli runs shard SHARD of SHARDS of
 # cmd/symbolon's top-level tests, so SHARD=1..SHARDS together run every test once; race-vaultapp runs the four shards
 # of internal/vaultapp at the same time, since its tests use one core. Order: the slow tests of RACE_CLI_HEAVY and
 # RACE_APP_HEAVY (slowest first, measured under -race; a name that no longer exists is skipped), then the others
@@ -38,15 +38,17 @@ race_list = sed -nE 's/^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\).*/\1/p' $(1)/
           for (j = 1; j <= m; j++) { p = (j - 1) % (2 * n); if ((p < n ? p + 1 : 2 * n - p) == i) print S[j] } }'
 RACE_CLI_LIST = $(call race_list,cmd/symbolon,$(RACE_CLI_HEAVY),$(SHARD),$(SHARDS))
 RACE_APP_SHARDS := race-vaultapp-1 race-vaultapp-2 race-vaultapp-3 race-vaultapp-4
-.PHONY: race-rest race-cli race-cli-list race-vaultapp $(RACE_APP_SHARDS)
+.PHONY: race-core race-rest race-cli race-cli-list race-vaultapp $(RACE_APP_SHARDS)
 race-vaultapp:
 	@go build -race ./internal/vaultapp
 	@$(MAKE) --no-print-directory -j 4 -O $(RACE_APP_SHARDS)
 $(RACE_APP_SHARDS): race-vaultapp-%:
 	@names="$$($(call race_list,internal/vaultapp,$(RACE_APP_HEAVY),$*,4) | paste -sd'|')" && test -n "$$names" && \
 	  nice -n 10 go test -timeout $(TEST_TIMEOUT) -race -count=1 -run "^($$names)$$" ./internal/vaultapp
+race-core:
+	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 ./core/...
 race-rest:
-	@pkgs="$$(go list ./... | grep -v -e '/cmd/symbolon$$' -e '/internal/vaultapp$$' -e '/server/')" && \
+	@pkgs="$$(go list ./... | grep -v -e '/symbolon/core/' -e '/cmd/symbolon$$' -e '/internal/vaultapp$$' -e '/server/')" && \
 	  test -n "$$pkgs" && \
 	  nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 $$pkgs
 race-cli-list:
@@ -144,11 +146,10 @@ mutonce:
 
 # The nightly run in SHARDS parallel jobs (scripts/mutonce-shard.sh): shard SHARD runs its units one after the other,
 # each with the gate MUTONCE_MIN of its own. A unit is a strict package; core/sync, which takes longer than all others
-# together, is split by operator (MUTONCE_SPLIT: together every operator of mutonce, which the script checks before it
-# starts). MUTONCE_MINUTES holds the duration of the slow units, measured on a sample on 2026-12-23, for the balance
+# together, is split into MUTONCE_SPLIT equal parts (mutonce -shard). MUTONCE_MINUTES holds the duration of the slow units, measured on a sample on 2026-12-23, for the balance
 # only. TestMutonceShards: the shards of the nightly run hold every strict package.
-MUTONCE_SPLIT   := core/sync:ROR core/sync:SBR core/sync:LCR,AOR,RET,ERR,SEL
-MUTONCE_MINUTES := core/sync:ROR=48 core/sync:SBR=45 core/importer=29 core/logs=21 core/sync:LCR,AOR,RET,ERR,SEL=11 \
+MUTONCE_SPLIT   := core/sync:1/3 core/sync:2/3 core/sync:3/3
+MUTONCE_MINUTES := core/sync:1/3=35 core/sync:2/3=35 core/sync:3/3=35 core/importer=29 core/logs=21 \
   core/sshagent=9 core/crypto=9 core/tuf=7 core/account=2
 MUTONCE_SPLIT_DIRS := $(sort $(foreach u,$(MUTONCE_SPLIT),$(firstword $(subst :, ,$(u)))))
 MUTONCE_UNITS := $(filter-out $(MUTONCE_SPLIT_DIRS),$(STRICT_DIRS)) \
@@ -174,7 +175,7 @@ mutonce-units:
 # database tests would skip). In every package each decision with && or || is covered in full, whatever the gate.
 # A decision mutonce cannot instrument counts as not covered. MCDC_MIN 90 % of the conditions is the former 95 % of
 # gobco, which counted both outcomes of a condition: a condition seen only one way was half a gap there.
-MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/atomicfile internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/filelock internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/keystore/tpmstore internal/tpm2 internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
+MCDC_DIRS ?= $(wildcard core/client cmd/symbolon internal/witness internal/atomicfile internal/agentclient internal/agentproxy internal/agentsock internal/ctap internal/ctap/attestation internal/hidbroker internal/devicelayer internal/eso internal/filelock internal/broker internal/broker/job internal/broker/tokens internal/idpflow internal/importworker internal/machinehost internal/directory internal/nmhost internal/pwned internal/keystore internal/keystore/secretbus internal/keystore/tpmstore internal/tpm2 internal/releaseflow internal/sshlocal internal/tufrepo internal/update internal/vaultapp mobile)
 MCDC_MIN  ?= 90
 # Hardening that runs in a child process or only when a system call fails (seccomp, Landlock, namespaces, prctl):
 # no floor for the conditions, but every decision with && or || in full.

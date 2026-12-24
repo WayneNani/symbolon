@@ -3,9 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/hex"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/WayneNani/symbolon/core/items"
@@ -14,20 +12,8 @@ import (
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// Vault directory (phase 1): vault logs carry no names, so the names of the account's secrets vaults are kept as
-// items in the personal vault (E2E-encrypted, synced between the own devices): type note, title = vault name, tag
-// dirTag and one text field labelled dirLabel with the vault id in hex. Item lists of the personal vault hide them.
-const (
-	recordTag   = "symbolon:" // starts the tags of directory and name records (04 IT-15)
-	dirTag      = "symbolon:vault"
-	dirLabel    = "vault-id"
-	personalArg = "personal"
-)
-
-type vaultRef struct {
-	name string
-	id   logs.ID
-}
+// personalArg names the personal vault.
+const personalArg = "personal"
 
 // entry is one item of a vault as the CLI shows it: id, revision, the account that wrote the revision (IT-3) and
 // plaintext (nil for an unsupported plaintext).
@@ -36,12 +22,6 @@ type entry struct {
 	rev    uint64
 	author logs.ID
 	plain  *items.Plain
-}
-
-// isDirectory reports whether an item is a directory or name record of the CLI (vaults, orgs, groups, contacts,
-// vault names): a tag with the prefix "symbolon:". Item lists hide them.
-func isDirectory(p *items.Plain) bool {
-	return p != nil && slices.ContainsFunc(p.Tags, func(t string) bool { return strings.HasPrefix(t, recordTag) })
 }
 
 // entries returns the items of a vault at the accepted head (tombstones included), sorted by id.
@@ -79,29 +59,20 @@ func (x *device) readEntries(vault logs.ID) ([]entry, error) {
 	return out, nil
 }
 
-// directory returns the secrets vaults recorded in the personal vault.
-func (x *device) directory() ([]vaultRef, error) {
-	es, err := x.entries(x.personal())
-	if err != nil {
-		return nil, err
-	}
-	var out []vaultRef
+// plains returns the plaintexts of the items of a vault.
+func (x *device) plains(vault logs.ID) ([]*items.Plain, error) {
+	es, err := x.entries(vault)
+	out := make([]*items.Plain, 0, len(es))
 	for _, en := range es {
-		if !isDirectory(en.plain) { // a tombstone carries no tags (items rejects it), so it is no directory record
-			continue
-		}
-		for _, f := range en.plain.Fields {
-			if f.Label != dirLabel {
-				continue
-			}
-			b, err := hex.DecodeString(f.Value)
-			if err != nil || len(b) != logs.IDSize {
-				continue
-			}
-			out = append(out, vaultRef{name: en.plain.Title, id: logs.ID(b)})
-		}
+		out = append(out, en.plain)
 	}
-	return out, nil
+	return out, err
+}
+
+// directory returns the secrets vaults recorded in the personal vault.
+func (x *device) directory() ([]devicelayer.Vault, error) {
+	ps, err := x.plains(x.personal())
+	return devicelayer.Directory(ps), err
 }
 
 // everyVault returns the vaults that a command over all vaults reads: the personal vault, the own directory and the vaults
@@ -151,8 +122,8 @@ func (x *device) resolveVault(name string) (logs.ID, error) {
 		return logs.ID{}, err
 	}
 	for _, v := range dir {
-		if v.name == name {
-			return v.id, nil
+		if v.Name == name {
+			return v.ID, nil
 		}
 	}
 	var found []logs.ID
@@ -175,10 +146,10 @@ func (x *device) resolveVault(name string) (logs.ID, error) {
 	return logs.ID{}, x.notAccepted(name)
 }
 
-func dirIDs(dir []vaultRef) []logs.ID {
+func dirIDs(dir []devicelayer.Vault) []logs.ID {
 	out := make([]logs.ID, 0, len(dir))
 	for _, v := range dir {
-		out = append(out, v.id)
+		out = append(out, v.ID)
 	}
 	return out
 }
@@ -193,24 +164,14 @@ func (x *device) storedVaultName(id logs.ID) string {
 	}
 	dir, _ := x.directory()
 	for _, v := range dir {
-		if v.id == id {
-			return v.name
+		if v.ID == id {
+			return v.Name
 		}
 	}
 	if t, ok := x.vaultTitle(id); ok {
 		return t
 	}
 	return id.String()
-}
-
-// syncSecretsVault syncs a secrets vault of the directory: its log, then its keys from the keyring (TK-2, older AK
-// epochs through the ak-prev chain), then its heads (SY-4).
-func (x *device) syncSecretsVault(ctx context.Context, vault logs.ID) error {
-	if _, err := x.eng.LoadVaultKeys(ctx, x.d, vault); err != nil {
-		return err
-	}
-	_, err := x.eng.SyncVault(ctx, vault)
-	return err
 }
 
 // signer returns the account's signer element at its account-log head (vault-log entries, 03 §5).
@@ -230,52 +191,12 @@ func (x *device) writeItem(ctx context.Context, vault, item logs.ID, p *items.Pl
 	})
 }
 
-// buildFunc returns the plaintext of the next revision, sealed under k on top of the accepted revision cur (nil for
-// a new item). It is called again after a lost race.
-type buildFunc func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error)
-
-// writeItemWith seals a new revision of item in vault and writes a head. After a lost race (SY-3), and while the server or
-// the new key of a rotation lags behind the log (05 RV-9), the vault is synced and the revision built and written again
-// (devicelayer.Session.Write).
-func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build buildFunc) error {
+// writeItemWith writes a new revision of item in vault (devicelayer.Session.WriteItem).
+func (x *device) writeItemWith(ctx context.Context, vault, item logs.ID, build devicelayer.Build) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
-	return x.layer().Write(ctx, vault, false, func() error { return x.tryWrite(ctx, vault, item, build) })
-}
-
-func (x *device) tryWrite(ctx context.Context, vault, item logs.ID, build buildFunc) error {
-	if err := x.layer().PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
-		return err
-	}
-	k := x.eng.VaultState(vault).NextRevisionKey(items.ID(item))
-	var cur *items.Revision
-	if k.Rev() > 0 {
-		r, err := x.eng.Open(vault, item)
-		if err != nil {
-			return err
-		}
-		cur = r
-	}
-	p, err := build(k, cur)
-	if err != nil {
-		return err
-	}
-	pos, epoch := x.eng.Position(vault)
-	tk, err := x.eng.Keys().TK(items.ID(vault), epoch)
-	if err != nil {
-		return err
-	}
-	s, err := items.Seal(k, tk, x.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.eng.Author()}, p)
-	if err != nil {
-		return err
-	}
-	step, err := x.eng.NextHead(vault, x.d.Identity(), []*items.Sealed{s})
-	if err != nil {
-		return err
-	}
-	_, err = x.eng.WriteHead(ctx, vault, step, []*items.Sealed{s})
-	return err
+	return x.layer().WriteItem(ctx, vault, item, false, build)
 }
 
 // cmdVault manages vaults: create [--shared] [--org O] NAME, list, audit NAME (privacy_cmds.go).
@@ -342,7 +263,7 @@ func (x *device) listVaults(ctx context.Context) error {
 	}
 	fmt.Fprintf(x.e.stdout, "%-24s %s\n", personalArg, x.personal())
 	for _, v := range dir {
-		fmt.Fprintln(x.e.stdout, x.vaultLine(v.name, v.id))
+		fmt.Fprintln(x.e.stdout, x.vaultLine(v.Name, v.ID))
 	}
 	for _, v := range x.shared {
 		until, _ := x.eng.OwnGrant(v)
@@ -424,14 +345,13 @@ func (x *device) createVault(ctx context.Context, name string, shared bool, orgN
 	// A record that is saved but not read back must not leave a vault without the others. Each vault has a chain of its own.
 	var named, listed devicelayer.Unread
 	if kind == logs.VaultShared {
-		if err := named.Next(x.writeItem(ctx, v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: name,
-			Tags: []string{vaultNameTag}})); err != nil {
+		if err := named.Next(x.writeItem(ctx, v, logs.NewID(),
+			devicelayer.NewRecord(devicelayer.TagVaultName, name, nil))); err != nil {
 			return err
 		}
 	}
-	rec := &items.Plain{Type: items.TypeNote, Title: name, Tags: []string{dirTag},
-		Fields: []items.Field{{Kind: items.KindText, Label: dirLabel, Value: v.String()}}}
-	if err := listed.Next(x.writeItem(ctx, x.personal(), logs.NewID(), rec)); err != nil {
+	if err := listed.Next(x.addRecord(ctx, devicelayer.TagVault, name,
+		map[string]string{devicelayer.LabelVault: v.String()})); err != nil {
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Created %s vault %s (%s).\n", kind, name, v)

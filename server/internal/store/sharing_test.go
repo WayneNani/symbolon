@@ -80,6 +80,24 @@ func TestSharing(t *testing.T) {
 		t.Errorf("bob's vault role: %q %v", role, err)
 	}
 
+	members, more, err := w.st.ListVaultMembers(w.ctx, alice.full, vault, store.ID{}, 1)
+	if err != nil || len(members) != 1 || !more {
+		t.Fatalf("ListVaultMembers: %+v %v %v", members, more, err)
+	}
+	last, more, err := w.st.ListVaultMembers(w.ctx, alice.full, vault, members[0].ID, 1)
+	if err != nil || len(last) != 1 || more || members[0].ID == last[0].ID || members[0].Role == last[0].Role {
+		t.Errorf("ListVaultMembers page 2: %+v %v %v", last, more, err)
+	}
+	if end, more, err := w.st.ListVaultMembers(w.ctx, alice.full, vault, last[0].ID, 1); err != nil || len(end) != 0 || more {
+		t.Errorf("ListVaultMembers after the last: %+v %v %v", end, more, err)
+	}
+	for name, id := range map[string]store.Identity{"a reader": bob.full, "a stranger": carol.full, "no vault.read": alice.with(store.VaultWrite)} {
+		_, _, err := w.st.ListVaultMembers(w.ctx, id, vault, store.ID{}, 9)
+		is(t, name+" lists the members", err, store.ErrForbidden)
+	}
+	_, _, err = w.st.ListVaultMembers(w.ctx, alice.full, rid(), store.ID{}, 9)
+	is(t, "members of a missing vault", err, store.ErrForbidden)
+
 	// TK envelopes for members only.
 	var cursor int64
 	for i := range 2 {

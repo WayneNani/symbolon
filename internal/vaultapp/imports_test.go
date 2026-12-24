@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +21,9 @@ import (
 
 // testWorker is this test binary, which acts as the import worker (TestMain), like the app's own binary.
 var testWorker string
+
+// importBatch is the number of items that an import writes per head (devicelayer).
+const importBatch = 100
 
 // TestMain lets the test binary act as the import worker: the app starts ImportWorker (this binary) with the marker
 // of IE-1, so the tests run the real worker process with its sandbox.
@@ -327,26 +331,33 @@ func TestImportUnits(t *testing.T) {
 			t.Fatalf("%v: %+v", err, p)
 		}
 	}
-	// a trashed item and an item of another vault are no duplicates
+	// a trashed item, an item of another vault and one that this client does not read are no duplicates
 	other := logs.NewID()
 	trashed := &items.Plain{Type: items.TypeNote, Title: "gone", Trashed: 1}
 	elsewhere := &items.Plain{Type: items.TypeNote, Title: "there"}
 	s.entries[key{vault: s.personal(), item: logs.NewID()}] = &entry{key: key{vault: s.personal()}, plain: trashed}
 	s.entries[key{vault: other, item: logs.NewID()}] = &entry{key: key{vault: other}, plain: elsewhere}
+	s.entries[key{vault: s.personal(), item: logs.NewID()}] = &entry{key: key{vault: s.personal()}, plain: &items.Plain{}}
 	list, dups := s.planImport(s.personal(), []importer.Item{{Plain: &items.Plain{Type: items.TypeNote, Title: "gone"}},
-		{Plain: &items.Plain{Type: items.TypeNote, Title: "there"}}}, false)
-	if len(list) != 2 || len(dups) != 0 {
+		{Plain: &items.Plain{Type: items.TypeNote, Title: "there"}}, {Plain: &items.Plain{Type: items.TypeNote}}}, false)
+	if len(list) != 3 || len(dups) != 0 {
 		t.Fatal(list, dups)
 	}
 	// the writer refuses an unknown and a read-only vault
-	if _, err := s.importItems(x.w.ctx, other, list); err != CodeNotFound {
+	if err := s.importItems(x.w.ctx, other, list); err != CodeNotFound {
 		t.Fatal(err)
 	}
 	s.vaults[0].writable = false
-	if _, err := s.importItems(x.w.ctx, s.personal(), list); err == nil {
+	if err := s.importItems(x.w.ctx, s.personal(), list); err == nil {
 		t.Fatal("read-only vault written")
 	}
 	s.vaults[0].writable = true
+	// a vault that does not sync before the import is not written
+	x.w.net.noLogs = []logs.ID{s.personal()}
+	if err := s.importItems(x.w.ctx, s.personal(), list); !errors.Is(err, errInjected) || stored(err) == nil {
+		t.Fatalf("unsynced vault: %v", err)
+	}
+	x.w.net.noLogs = nil
 	// a commit without a ready preview
 	f, err := os.Open(os.DevNull)
 	must(t, err)

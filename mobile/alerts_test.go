@@ -37,7 +37,7 @@ func TestAlertsAndTransparency(t *testing.T) {
 		t.Fatalf("overview %+v", o)
 	}
 	must(t, p.app.ResolveAlert(change.ID, "acknowledge"))
-	wantCode(t, p.app.ResolveAlert(change.ID, "acknowledge"), CodeNotFound)
+	wantCode(t, p.app.ResolveAlert(change.ID, "acknowledge"), vaultapp.CodeNotFound)
 
 	kid := strings.Repeat("cd", 32)
 	must(t, p.app.SetWitnesses(" "+kid+"\n", 1))
@@ -47,14 +47,14 @@ func TestAlertsAndTransparency(t *testing.T) {
 		tr.Stale != 1 || tr.Own != "unwitnessed" || tr.Alarm != "" || tr.Conflicts != 0 || tr.Problem != "" {
 		t.Fatalf("transparency %+v", tr)
 	}
-	wantCode(t, p.app.SetWitnesses("zz", 1), CodeInvalid)
+	wantCode(t, p.app.SetWitnesses("zz", 1), vaultapp.CodeInvalid)
 	must(t, p.app.SetWitnesses("", 0))
 
 	p.app.Lock()
 	_, err = p.app.Alerts()
-	wantCode(t, err, CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
 	_, err = p.app.Transparency()
-	wantCode(t, err, CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
 }
 
 // TestTransparencyAlarm: an alarm, conflicts and fresh witnesses cross the bridge.

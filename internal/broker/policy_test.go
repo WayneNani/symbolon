@@ -404,34 +404,6 @@ func TestEnvAllowed(t *testing.T) {
 	}
 }
 
-func TestParseRef(t *testing.T) {
-	for s, want := range map[string]Ref{
-		"symbolon://broker/policy":                   {"broker", "policy", ""},
-		"symbolon://broker/pg-admin/username":        {"broker", "pg-admin", "username"},
-		"symbolon://b/id:0123abcd":                   {"b", "id:0123abcd", ""},
-		"symbolon://b/id:" + strings.Repeat("a", 32): {"b", "id:" + strings.Repeat("a", 32), ""},
-	} {
-		r, err := ParseRef(s)
-		if err != nil || r != want || r.String() != s {
-			t.Errorf("%s: %+v %v", s, r, err)
-		}
-	}
-	for _, s := range []string{"", "broker/policy", "symbolon://broker", "symbolon://broker/a/b/c", "symbolon:///x",
-		"symbolon://-b/x", "symbolon://b/-x", "symbolon://b/x/", "symbolon://b/x y", "symbolon://b/id:0123abc",
-		"symbolon://b/id:0123ABCD", "symbolon://b/id:" + strings.Repeat("a", 33), "symbolon://" + strings.Repeat("a", 129) + "/x",
-		"symbolon://b/x/" + strings.Repeat("f", 129), strings.Repeat("s", MaxRef+1)} {
-		if _, err := ParseRef(s); !errors.Is(err, ErrRef) {
-			t.Errorf("%q: %v", s, err)
-		}
-	}
-	a, _ := ParseRef("symbolon://b/x/f")
-	b, _ := ParseRef("symbolon://b/x")
-	c, _ := ParseRef("symbolon://c/x")
-	if !a.SameItem(b) || a.SameItem(c) {
-		t.Fatal("SameItem")
-	}
-}
-
 func TestIdentifiers(t *testing.T) {
 	for s, want := range map[string]bool{"app_rw": true, "_x": true, "a1": true, "1a": false, "A": false, "": false,
 		strings.Repeat("a", 63): true, strings.Repeat("a", 64): false, "a-b": false} {

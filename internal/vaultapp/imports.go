@@ -1,7 +1,6 @@
 package vaultapp
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -14,8 +13,6 @@ import (
 	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/sync"
-	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/importworker"
 )
 
@@ -23,9 +20,6 @@ import (
 // runs the worker of IE-1…IE-6 from its own binary (outside the app's lock), shows the summary of IE-19 and writes
 // exactly the previewed items on the user's confirmation. The parsed items stay in memory only while the app is
 // unlocked; locking drops them and closes the file.
-
-// importBatch is the number of items written per head (04 SY-5), as the CLI.
-const importBatch = 100
 
 // importState is the file of an open import dialog. It is guarded by App.mu.
 type importState struct {
@@ -347,42 +341,19 @@ func (a *App) finishPreview(run *importRun, sr *importer.StreamResult, werr erro
 // planImport drops duplicates of live items in the vault and of earlier items of the import (IE-19); allowDup
 // keeps them.
 func (s *session) planImport(vault logs.ID, list []importer.Item, allowDup bool) ([]importer.Item, []string) {
-	seen := map[string]bool{}
+	var live []*items.Plain
 	for _, e := range s.entries {
-		if e.vault == vault {
-			if !inTrash(e) {
-				seen[dupKey(e.plain)] = true
-			}
+		// An item that this client does not read (type "") has no title to compare.
+		if e.vault == vault && e.plain.Type != "" && !inTrash(e) {
+			live = append(live, e.plain)
 		}
 	}
-	out, dups := []importer.Item{}, []string{}
-	for _, it := range list {
-		k := dupKey(it.Plain)
-		if seen[k] {
-			if !allowDup {
-				dups = append(dups, it.Plain.Title)
-				continue
-			}
-		}
-		seen[k] = true
-		out = append(out, it)
-	}
-	return out, dups
+	return importer.WithoutDuplicates(live, list, allowDup)
 }
 
-// dupKey is title, first username and first URL (IE-19).
-func dupKey(p *items.Plain) string {
-	url := ""
-	if len(p.URLs) > 0 {
-		url = p.URLs[0]
-	}
-	return p.Title + "\x00" + firstField(p, items.KindUsername) + "\x00" + url
-}
-
-// commitImport writes the items of the last ready preview into its vault (IE-19): those without attachments in
-// batches of importBatch per head, the others one by one after their attachments were uploaded (AT-6). Items that
-// became duplicates since the preview are not written. The dialog ends with the commit, also after a failure (a new
-// preview skips what was written as duplicates).
+// commitImport writes the items of the last ready preview into its vault (IE-19; devicelayer.Session.WriteImport).
+// Items that became duplicates since the preview are not written. The dialog ends with the commit, also after a failure
+// (a new preview skips what was written as duplicates).
 func (a *App) commitImport(ctx context.Context, s *session) (ImportResult, error) {
 	imp := a.imp
 	if imp == nil {
@@ -394,117 +365,28 @@ func (a *App) commitImport(ctx context.Context, s *session) (ImportResult, error
 	plan := imp.preview
 	a.dropImportLocked()
 	list, dups := s.planImport(plan.vault, plan.items, plan.allowDup)
-	n, err := s.importItems(ctx, plan.vault, list)
+	err := s.importItems(ctx, plan.vault, list)
 	a.agentReloadLocked() // imported SSH keys change the keys of the agent
 	if err != nil {
 		return ImportResult{}, err
 	}
-	return ImportResult{Imported: n, Duplicates: len(dups)}, nil
+	return ImportResult{Imported: len(list), Duplicates: len(dups)}, nil
 }
 
-// importItems writes the items and returns how many were written; the index is rebuilt in any case.
-func (s *session) importItems(ctx context.Context, vault logs.ID, list []importer.Item) (int, error) {
+// importItems writes the items; the index is rebuilt in any case.
+func (s *session) importItems(ctx context.Context, vault logs.ID, list []importer.Item) error {
 	defer s.rebuild(s.vaults)
 	v, ok := s.vault(vault)
 	if !ok {
-		return 0, CodeNotFound
+		return CodeNotFound
 	}
 	if !v.writable {
-		return 0, s.readOnly()
+		return s.readOnly()
 	}
-	if err := s.syncVault(ctx, vault); err != nil {
-		return 0, err
-	}
-	now := s.app.now()
-	n := 0
-	var batch []*items.Plain
-	var unread devicelayer.Unread
-	flush := func() error {
-		if len(batch) == 0 {
-			return nil
-		}
-		if err := unread.Next(s.writeBatch(ctx, vault, batch)); err != nil {
-			return err
-		}
-		n += len(batch)
-		batch = nil
-		return nil
-	}
-	for _, it := range list {
-		p := *it.Plain
-		stampPassword(nil, &p, now)
-		if len(it.Attachments) == 0 {
-			batch = append(batch, &p)
-			if len(batch) < importBatch {
-				continue
-			}
-			if err := flush(); err != nil {
-				return n, err
-			}
-			continue
-		}
-		if err := flush(); err != nil {
-			return n, err
-		}
-		if err := unread.Next(s.writeWithAttachments(ctx, vault, &p, it.Attachments)); err != nil {
-			return n, err
-		}
-		n++
-	}
-	if err := flush(); err != nil {
-		return n, err
-	}
-	return n, unread.Err
-}
-
-// writeWithAttachments uploads the attachments of one new item and writes it.
-func (s *session) writeWithAttachments(ctx context.Context, vault logs.ID, p *items.Plain, atts []importer.Attachment) error {
-	return s.write(ctx, vault, logs.NewID, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
-		q := *p
-		q.Attachments = nil
-		for _, a := range atts {
-			ref, err := sync.UploadAttachment(ctx, s.conn, vault, k, a.Name, a.MediaType, uint64(len(a.Data)),
-				bytes.NewReader(a.Data))
-			if err != nil {
-				return nil, err
-			}
-			q.Attachments = append(q.Attachments, *ref)
-		}
-		return &q, nil
-	})
-}
-
-// writeBatch writes new items through one head. After a lost race (SY-3), and while the server or the new key of a
-// rotation lags behind the log (05 RV-9), the vault is synced and the batch sealed again under fresh keys.
-func (s *session) writeBatch(ctx context.Context, vault logs.ID, batch []*items.Plain) error {
-	return s.layer().Write(ctx, vault, false, func() error { return s.tryBatch(ctx, vault, batch) })
-}
-
-func (s *session) tryBatch(ctx context.Context, vault logs.ID, batch []*items.Plain) error {
-	if err := s.layer().PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
+	if err := s.layer().SyncVault(ctx, vault); err != nil {
 		return err
 	}
-	pos, epoch := s.eng.Position(vault)
-	tk, err := s.eng.Keys().TK(items.ID(vault), epoch)
-	if err != nil {
-		return err
-	}
-	st := s.eng.VaultState(vault)
-	sealed := make([]*items.Sealed, 0, len(batch))
-	for _, p := range batch {
-		k := st.NextRevisionKey(items.ID(logs.NewID()))
-		x, err := items.Seal(k, tk, s.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: s.eng.Author()}, p)
-		if err != nil {
-			return err
-		}
-		sealed = append(sealed, x)
-	}
-	step, err := s.eng.NextHead(vault, s.d.Identity(), sealed)
-	if err != nil {
-		return err
-	}
-	_, err = s.eng.WriteHead(ctx, vault, step, sealed)
-	return err
+	return s.layer().WriteImport(ctx, s.conn, vault, list, s.app.now())
 }
 
 // ChooseImportFile asks for the file to import in the system dialog and detects its format; null when the user

@@ -17,6 +17,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/nmhost"
 )
 
@@ -604,14 +605,13 @@ func TestPairingsFile(t *testing.T) {
 	}
 	// A file whose content repeats another counter.
 	pt, _ := cborMarshal(browserPairings{V: 1, Counter: 7})
-	ad, _ := cborMarshal(fileAD{Holder: s.rec.Authority, File: filePairings, Counter: 8})
-	ct, _ := crypto.CAEADSeal(s.sk, "client-state", ad, pt)
+	ct := devicelayer.SealFile(s.sk, s.rec.Authority, filePairings, 8, pt)
 	f, _ := cborMarshal(sealedFile{V: 1, Counter: 8, Sealed: ct})
 	must(t, b.app.files().Save(filePairings, f))
 	if _, err := s.pairings(); !errors.Is(err, errPairingsFile) {
 		t.Errorf("counter: %v", err)
 	}
-	ct, _ = crypto.CAEADSeal(s.sk, "client-state", ad, []byte{0xff})
+	ct = devicelayer.SealFile(s.sk, s.rec.Authority, filePairings, 8, []byte{0xff})
 	f, _ = cborMarshal(sealedFile{V: 1, Counter: 8, Sealed: ct})
 	must(t, b.app.files().Save(filePairings, f))
 	if _, err := s.pairings(); !errors.Is(err, errPairingsFile) {

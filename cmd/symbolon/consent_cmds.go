@@ -123,12 +123,12 @@ func (x *device) ownerName(id logs.ID, name string) (string, error) {
 	if err := checkLocalName(name); err != nil {
 		return "", err
 	}
-	rs, err := x.records(contactTag)
+	rs, err := x.records(devicelayer.TagContact)
 	if err != nil {
 		return "", err
 	}
 	for _, r := range rs {
-		if r.name == name {
+		if r.Name == name {
 			return "", usageErr("%q is already the name of another contact", name)
 		}
 	}

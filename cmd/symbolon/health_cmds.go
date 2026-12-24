@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Password health (spec/10, docs/cli.md): `symbolon health` checks the passwords of every vault the device reads
@@ -125,7 +126,7 @@ func (x *device) healthInputs() ([]health.Input, error) {
 			return nil, err
 		}
 		for _, en := range es {
-			if isDirectory(en.plain) {
+			if devicelayer.IsRecord(en.plain) {
 				continue
 			}
 			in = append(in, health.Input{Vault: items.ID(v), Item: items.ID(en.id), Plain: en.plain,

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -85,11 +84,11 @@ func openSession(ctx context.Context, e *env, how opening) (*device, error) {
 		return nil, err
 	}
 	k := kek(ps, f.Authority)
-	saved, err := openSaved(k, f.Authority, f.Saved)
+	saved, err := devicelayer.OpenSaved(k, f.Authority, f.Saved)
 	if err != nil {
 		return nil, err
 	}
-	keys, err := authorityKeys(k, saved)
+	keys, err := devicelayer.AuthorityKeys(k, saved)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +120,7 @@ func (s *device) load(ctx context.Context, how opening) (*device, error) {
 	if err != nil {
 		return nil, err
 	}
-	saved, err := openSaved(s.kek, f.Authority, f.Saved)
+	saved, err := devicelayer.OpenSaved(s.kek, f.Authority, f.Saved)
 	if err != nil {
 		return nil, err
 	}
@@ -214,20 +213,6 @@ func accountLogOf(ctx context.Context, conn Conn, acct logs.ID, st *sync.ClientS
 	return nil, false, fmt.Errorf("%w; writes are stopped (FR-4): 'symbolon fork' compares both branches", err)
 }
 
-// authorityKeys unwraps the device authority seed (DV-1) for the server sign-in.
-func authorityKeys(k crypto.Secret, s *account.Saved) (*crypto.AuthorityKeys, error) {
-	ad, _ := cbor.Marshal(struct {
-		Authority logs.ID `cbor:"authority"`
-	}{s.Authority})
-	keys, err := crypto.UnwrapAuthority(k, "authority", ad, s.Local.AuthorityWrap)
-	if err != nil {
-		return nil, fmt.Errorf("%w: the device keys do not open with this platform secret", account.ErrSaved)
-	}
-	return keys, nil
-}
-
-func decodeEntries(raw [][]byte) ([]*logs.Entry, error) { return devicelayer.DecodeEntries(raw) }
-
 // loadState returns the persisted client state. A device stores its first state before its record, so a missing one
 // is lost (07 CS-23): sync.ErrStateMissing.
 func loadState(h *home, sk crypto.Secret, holder logs.ID) (*sync.ClientState, error) {
@@ -307,37 +292,37 @@ func (x *device) refresh(ctx context.Context) error {
 	}
 	x.waiting = map[logs.ID]error{}
 	for _, v := range dir {
-		err := x.syncSecretsVault(ctx, v.id)
+		err := x.layer().SyncVault(ctx, v.ID)
 		if errors.Is(err, logs.ErrAnchorPending) {
-			err = x.anchorVault(ctx, v.id)
+			err = x.anchorVault(ctx, v.ID)
 		}
 		if policyRefused(err) {
-			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 13 PO-4…PO-6: not used, not fatal
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.Name, describe(err))) // 13 PO-4…PO-6: not used, not fatal
 			continue
 		}
 		if errors.Is(err, logs.ErrAnchorPending) { // also devicelayer.ErrWaitsForRelease (03 AN-4: 'vault release')
-			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // this vault alone, not fatal
-			x.waiting[v.id] = err
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.Name, describe(err))) // this vault alone, not fatal
+			x.waiting[v.ID] = err
 			continue
 		}
 		if errors.Is(err, sync.ErrStateTooLarge) {
-			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err))) // 07 CS-22: this vault alone, not fatal
-			x.waiting[v.id] = err
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.Name, describe(err))) // 07 CS-22: this vault alone, not fatal
+			x.waiting[v.ID] = err
 			continue
 		}
-		if err != nil && x.stops(ctx, "vault "+v.name, v.id, err) { // 04 HD-11: this vault alone, not fatal
-			x.waiting[v.id] = err
+		if err != nil && x.stops(ctx, "vault "+v.Name, v.ID, err) { // 04 HD-11: this vault alone, not fatal
+			x.waiting[v.ID] = err
 			continue
 		}
 		if devicelayer.Damaged(err) { // this vault alone: a removal from it must stay possible (HD-12)
-			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.name, describe(err)))
-			x.waiting[v.id] = err
+			fmtNotice(x.e, fmt.Sprintf("vault %s: %s", v.Name, describe(err)))
+			x.waiting[v.ID] = err
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("vault %s: %w", v.name, err)
+			return fmt.Errorf("vault %s: %w", v.Name, err)
 		}
-		x.settleVault(ctx, "vault "+v.name, v.id)
+		x.settleVault(ctx, "vault "+v.Name, v.ID)
 	}
 	if err := x.refreshShared(ctx); err != nil {
 		return err
@@ -363,21 +348,17 @@ func (x *device) pinOrgs(ctx context.Context) error { return x.layer().PinOrgs(c
 // serves to the account (removed from the org), a log of an org that is not pinned and a log that waits for an
 // anchor are left alone; any other failure stops before the rotation, which a later run completes.
 func (x *device) syncOrgs(ctx context.Context) error {
-	orgs, err := x.records(orgTag)
+	orgs, err := x.reanchorOrgs()
 	if err != nil {
 		return err
 	}
-	for _, r := range orgs {
-		org, ok := idField(r, orgLabel)
-		if !ok {
-			continue
-		}
-		_, err := x.eng.SyncOrg(ctx, org)
+	for _, o := range orgs {
+		_, err := x.eng.SyncOrg(ctx, o.ID)
 		if err == nil || errors.Is(err, logs.ErrAnchorPending) || errors.Is(err, logs.ErrUnauthorised) ||
 			orgRefused(err) {
 			continue
 		}
-		return fmt.Errorf("org %s: %w", r.name, err)
+		return fmt.Errorf("org %s: %w", o.Name, err)
 	}
 	return nil
 }
@@ -386,8 +367,12 @@ func (x *device) syncOrgs(ctx context.Context) error {
 func (x *device) resumeSharing(ctx context.Context) { x.layer().ResumeSharing(ctx) }
 
 // resumeOrgAnchors completes an interrupted re-anchoring of org logs after this account rotated (03 AN-2;
-// devicelayer).
-func (x *device) resumeOrgAnchors(ctx context.Context) { x.layer().ResumeOrgAnchors(ctx) }
+// devicelayer), and names the orgs that wait for the admission of this account.
+func (x *device) resumeOrgAnchors(ctx context.Context) {
+	for _, o := range x.layer().ResumeOrgAnchors(ctx) {
+		fmtNotice(x.e, fmt.Sprintf("org %s: %s", oneLine(o.Name), x.explain(sync.ErrInvited)))
+	}
+}
 
 // refreshShared syncs the vaults shared with the account (05 §8). A vault that fails validation is reported and
 // skipped, so that one shared vault cannot stop the use of the others; its error is shown on every run. A vault whose
@@ -451,7 +436,7 @@ func (x *device) save() error {
 	if err := x.eng.CheckStored(); err != nil {
 		return err
 	}
-	x.f.Saved = sealSaved(x.kek, x.f.Authority, x.d.Saved().Encode())
+	x.f.Saved = devicelayer.SealSaved(x.kek, x.f.Authority, x.d.Saved().Encode())
 	return x.h.saveDevice(x.f)
 }
 

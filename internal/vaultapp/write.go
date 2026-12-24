@@ -15,17 +15,9 @@ import (
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// buildFunc returns the plaintext of the next revision on top of the accepted revision cur (nil for a new item),
-// sealed under k. It is called again after a lost race (SY-3).
-type buildFunc func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error)
-
-// write seals a new revision of an item and writes a head. After a lost race (SY-3), and while the server or the new key
-// of a rotation lags behind the log (05 RV-9), the vault is synced and the revision built and written again
-// (devicelayer.Session.Write). The index is rebuilt afterwards; a vault that turned out to take no changes any more is
-// shown as read-only. next returns the item to write in each attempt: a new item takes a fresh id per attempt. The blob
-// of a lost attempt stays at the server unreferenced; it no longer blocks the revision (spec/04 SY-6, OI-77), the fresh
-// id only keeps the lost attempt apart.
-func (s *session) write(ctx context.Context, vault logs.ID, next func() logs.ID, build buildFunc) error {
+// write seals a new revision of an item and writes a head (devicelayer.Session.WriteItem). The index is rebuilt
+// afterwards; a vault that turned out to take no changes any more is shown as read-only.
+func (s *session) write(ctx context.Context, vault, item logs.ID, build devicelayer.Build) error {
 	v, ok := s.vault(vault)
 	if !ok {
 		return CodeNotFound
@@ -33,9 +25,8 @@ func (s *session) write(ctx context.Context, vault logs.ID, next func() logs.ID,
 	if !v.writable {
 		return s.readOnly()
 	}
-	// Sync first (keys included: another device may have rotated the vault): a revision sealed on a stale head
-	// loses the race after its blob is stored and leaves an unreferenced blob at the server (spec/04 SY-3, OI-79).
-	err := s.layer().Write(ctx, vault, true, func() error { return s.tryWrite(ctx, vault, next(), build) })
+	// Synced first, keys included: another device may have written to the vault or rotated it since the last sync.
+	err := s.layer().WriteItem(ctx, vault, item, true, build)
 	if errors.Is(err, devicelayer.ErrWriteLost) {
 		v.writable = false // until the next sync says more
 		return err
@@ -54,42 +45,6 @@ func (s *session) readOnly() error {
 		return errNotWritable
 	}
 	return devicelayer.ErrWriteLost
-}
-
-// same returns the next function of an existing item.
-func same(item logs.ID) func() logs.ID { return func() logs.ID { return item } }
-
-func (s *session) tryWrite(ctx context.Context, vault, item logs.ID, build buildFunc) error {
-	if err := s.layer().PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
-		return err
-	}
-	k := s.eng.VaultState(vault).NextRevisionKey(items.ID(item))
-	var cur *items.Revision
-	if k.Rev() > 0 {
-		r, err := s.eng.Open(vault, item)
-		invariant(err) // the accepted revision of a synced vault
-		cur = r
-	}
-	p, err := build(k, cur)
-	if err != nil {
-		return err
-	}
-	pos, epoch := s.eng.Position(vault)
-	tk, err := s.eng.Keys().TK(items.ID(vault), epoch)
-	if err != nil {
-		return err // a server that withholds the TK envelope of a new epoch (sync.ErrNoKey)
-	}
-	sealed, err := items.Seal(k, tk, s.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos,
-		Author: s.eng.Author()}, p)
-	if err != nil {
-		return err
-	}
-	step, err := s.eng.NextHead(vault, s.d.Identity(), []*items.Sealed{sealed})
-	if err != nil {
-		return err
-	}
-	_, err = s.eng.WriteHead(ctx, vault, step, []*items.Sealed{sealed})
-	return err
 }
 
 // errChanged: the item changed between the UI's view and the write (the UI reloads).
@@ -133,15 +88,14 @@ func (s *session) create(ctx context.Context, vaultID string, d ItemDraft) (stri
 	if err != nil {
 		return "", err
 	}
-	stampPassword(nil, p, s.app.now())
+	p.StampPassword(nil, s.app.now())
 	return s.add(ctx, vault, p)
 }
 
 // add writes a new item and returns its id, also with devicelayer.ErrSavedUnread.
 func (s *session) add(ctx context.Context, vault logs.ID, p *items.Plain) (string, error) {
-	var item logs.ID
-	next := func() logs.ID { item = logs.NewID(); return item }
-	err := s.write(ctx, vault, next, func(_ *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	item := logs.NewID()
+	err := s.write(ctx, vault, item, func(_ *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur != nil {
 			return nil, errChanged
 		}
@@ -173,7 +127,7 @@ func (s *session) update(ctx context.Context, id string, d ItemDraft) error {
 		return err
 	}
 	seen := e.rev.Header.Rev
-	return s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if cur == nil {
 			return nil, errChanged
 		}
@@ -189,7 +143,7 @@ func (s *session) update(ctx context.Context, id string, d ItemDraft) error {
 			return nil, err
 		}
 		p.PwChanged, p.Attachments = old.PwChanged, old.Attachments
-		stampPassword(passwords(old), p, s.app.now())
+		p.StampPassword(old, s.app.now())
 		return p, nil
 	})
 }
@@ -239,7 +193,7 @@ func (s *session) copyOf(id string, d ItemDraft) (*items.Plain, error) {
 		if err != nil {
 			return nil, err
 		}
-		stampPassword(nil, p, s.app.now())
+		p.StampPassword(nil, s.app.now())
 		return p, nil
 	}
 	e := s.lost(id)
@@ -261,7 +215,7 @@ func (s *session) copyOf(id string, d ItemDraft) (*items.Plain, error) {
 		return nil, err
 	}
 	p.PwChanged = e.plain.PwChanged
-	stampPassword(passwords(e.plain), p, s.app.now())
+	p.StampPassword(e.plain, s.app.now())
 	return p, nil
 }
 
@@ -282,7 +236,7 @@ func plainFromDraft(d ItemDraft, old *items.Plain, rev uint64) (*items.Plain, er
 	}
 	for _, t := range d.Tags {
 		t = norm.NFC.String(strings.TrimSpace(t))
-		if strings.HasPrefix(t, recordPrefix) {
+		if strings.HasPrefix(t, items.RecordTag) {
 			return nil, CodeInvalid // "symbolon:" tags mark directory records of the CLI
 		}
 		if t != "" {
@@ -364,28 +318,6 @@ func draftTOTP(secret *string, old *items.Plain) (*items.TOTP, error) {
 	return t, nil
 }
 
-// passwords returns the password values of a plaintext.
-func passwords(p *items.Plain) []string {
-	var out []string
-	for _, f := range p.Fields {
-		if f.Kind == items.KindPassword {
-			out = append(out, f.Value)
-		}
-	}
-	return out
-}
-
-// stampPassword sets pw_changed of a login whose passwords differ from old (IT-14).
-func stampPassword(old []string, p *items.Plain, now uint64) {
-	if p.Type != items.TypeLogin {
-		return
-	}
-	if slices.Equal(old, passwords(p)) {
-		return
-	}
-	p.PwChanged = now
-}
-
 // setTrashed moves a live item to the trash (TR-1) or restores a trashed one (TR-2).
 func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
 	e, err := s.anyItem(id)
@@ -396,7 +328,7 @@ func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
 		return CodeNotFound
 	}
 	now := max(s.app.now(), 1)
-	return s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		q, err := nextOf(k, cur, noAttachment)
 		if err != nil {
 			return nil, err
@@ -420,7 +352,7 @@ func (s *session) purge(ctx context.Context, id string) error {
 		return CodeNotFound // only items in the trash are purged
 	}
 	var rev uint64
-	err = s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
+	err = s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
 		rev = k.Rev()
 		return &items.Plain{Type: items.TypeTombstone}, nil
 	})

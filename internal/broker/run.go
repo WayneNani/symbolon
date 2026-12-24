@@ -7,37 +7,29 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	gosync "sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/crypto"
-	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 )
 
 // Defaults of the local configuration (docs/broker.md).
 const (
 	DefaultConfig        = "/etc/symbolon-broker/broker.json"
 	DefaultListen        = "0.0.0.0:8443"
-	DefaultHealth        = "127.0.0.1:8081"
 	DefaultPolicyRefresh = 60 * time.Second
 	minPolicyRefresh     = 10 * time.Second
 	maxPolicyRefresh     = time.Hour
 	DefaultFresh         = 15 * time.Second
-	ShutdownTimeout      = 10 * time.Second
 	maxConfig            = 64 << 10
-	maxCA                = 1 << 20
 	auditTail            = 64 << 10
-	filePlatform         = "platform-secret"
-	dirMachine           = "machine"
 )
 
 // Config is the local configuration file of the broker host (docs/broker.md). Everything that decides what is
@@ -60,7 +52,7 @@ type Config struct {
 // settings is a validated Config.
 type settings struct {
 	Config
-	policy  Ref
+	policy  machine.Ref
 	refresh time.Duration
 	maxAge  time.Duration
 	fresh   time.Duration
@@ -74,12 +66,12 @@ func ParseConfig(b []byte) (*settings, error) {
 	}
 	s := &settings{Config: c}
 	s.Listen = or(c.Listen, DefaultListen)
-	s.HealthListen = or(c.HealthListen, DefaultHealth)
-	if !loopbackAddr(s.HealthListen) {
+	s.HealthListen = or(c.HealthListen, machinehost.DefaultHealth)
+	if !machinehost.Loopback(s.HealthListen) {
 		return nil, fmt.Errorf("%w: health_listen must be a loopback address", ErrConfig)
 	}
 	if c.Plaintext {
-		if !loopbackAddr(s.Listen) {
+		if !machinehost.Loopback(s.Listen) {
 			return nil, fmt.Errorf("%w: plaintext needs a loopback listen address", ErrConfig)
 		}
 	} else if c.TLSCert == "" {
@@ -92,7 +84,7 @@ func ParseConfig(b []byte) (*settings, error) {
 		return nil, fmt.Errorf("%w: audit_log is required", ErrConfig)
 	}
 	var err error
-	if s.policy, err = ParseRef(c.Policy); err != nil {
+	if s.policy, err = machine.ParseRef(c.Policy); err != nil {
 		return nil, fmt.Errorf("%w: policy is not a reference", ErrConfig)
 	}
 	if s.refresh, err = within(c.PolicyRefresh, DefaultPolicyRefresh, minPolicyRefresh, maxPolicyRefresh); err != nil {
@@ -102,7 +94,7 @@ func ParseConfig(b []byte) (*settings, error) {
 		time.Duration(machine.MaxTTL)*time.Second); err != nil {
 		return nil, fmt.Errorf("%w: policy_max_age: %w", ErrConfig, err)
 	}
-	if s.fresh, err = within(c.Fresh, DefaultFresh, 0, MaxFresh); err != nil {
+	if s.fresh, err = within(c.Fresh, DefaultFresh, 0, machinehost.MaxFresh); err != nil {
 		return nil, fmt.Errorf("%w: fresh: %w", ErrConfig, err)
 	}
 	return s, nil
@@ -133,23 +125,12 @@ func within(s string, def, lo, hi time.Duration) (time.Duration, error) {
 	return d, nil
 }
 
-// loopbackAddr reports whether addr is host:port with a loopback IP address.
-func loopbackAddr(addr string) bool {
-	host, _, _ := net.SplitHostPort(addr) // no host on an error; a nil IP is not loopback
-	return net.ParseIP(host).IsLoopback()
-}
-
-// DialFunc signs the machine in at server (05 §17 SV-9); roots is the server CA pool (nil: system roots). A failure
-// to reach the server must match machine.ErrUnreachable.
-type DialFunc func(ctx context.Context, server string, roots *x509.CertPool, account logs.ID,
-	id *machine.Identity) (sync.Transport, error)
-
 // Env is the process environment of Main.
 type Env struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Now    func() time.Time
-	Dial   DialFunc
+	Dial   machinehost.DialFunc
 	// DB manages dynamic Postgres users; nil disables them.
 	DB DynamicDB
 	// Tick returns the channel of a periodic task; nil means a time.Ticker.
@@ -204,7 +185,7 @@ func fileCommand(args []string, env Env, run func([]byte, Env) error) int {
 	if len(args) != 2 {
 		return usage(env)
 	}
-	b, err := readFile(args[1], MaxPolicy+MaxPolicy)
+	b, err := machinehost.ReadFile(args[1], MaxPolicy+MaxPolicy)
 	if err == nil {
 		err = run(b, env)
 	}
@@ -234,30 +215,10 @@ func auditVerify(b []byte, env Env) error {
 	return nil
 }
 
-// readFile reads a file of 1…limit bytes; the size is bounded before reading.
-func readFile(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // G304: a path of the operator
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("%s is larger than %d bytes", filepath.Base(path), limit)
-	}
-	if len(b) == 0 {
-		return nil, fmt.Errorf("%s is empty", filepath.Base(path))
-	}
-	return b, nil
-}
-
 // Serve runs the service until ctx ends: configuration, machine and audit log first (any failure stops it), then
 // the policy, the listeners and the periodic tasks; at the end readiness turns off and both listeners shut down.
 func Serve(ctx context.Context, config string, env Env) error {
-	raw, err := readFile(config, maxConfig)
+	raw, err := machinehost.ReadFile(config, maxConfig)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConfig, err)
 	}
@@ -265,13 +226,13 @@ func Serve(ctx context.Context, config string, env Env) error {
 	if err != nil {
 		return err
 	}
-	roots, err := serverRoots(s.ServerCA)
+	roots, err := machinehost.Roots(s.ServerCA)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: server_ca: %w", ErrConfig, err)
 	}
-	m, err := openMachine(s.Home, env.Now)
+	m, err := machinehost.OpenMachine(s.Home, env.Now)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	auditFile, last, err := openAudit(s.AuditLog)
 	if err != nil {
@@ -283,7 +244,7 @@ func Serve(ctx context.Context, config string, env Env) error {
 	dial := func(ctx context.Context) (sync.Transport, error) {
 		return env.Dial(ctx, st.Server, roots, st.Trust.Account.Account, m.Identity())
 	}
-	src := NewMachineSource(m, dial, s.fresh, env.Now)
+	src := machinehost.NewMachineSource(m, dial, s.fresh, env.Now)
 	b := &Broker{Source: src, Self: src, PolicyRef: s.policy, PolicyMaxAge: s.maxAge,
 		Keys: &KeySets{Fetch: HTTPFetch, Now: env.Now, OnError: fetchLogger(logger)}, DB: env.DB, Now: env.Now, Start: env.Now(), Replay: &ReplayCache{}, Rates: &RoleRates{}}
 	h := NewHandler(b, NewAudit(env.Now, last, auditFile, env.Stderr), logger, env.Now)
@@ -292,39 +253,23 @@ func Serve(ctx context.Context, config string, env Env) error {
 
 // run starts the listeners and the periodic tasks.
 func run(ctx context.Context, s *settings, env Env, b *Broker, h *Handler, logger *slog.Logger) error {
-	refreshPolicy(ctx, b, logger)
-	listen := env.Listen
-	if listen == nil {
-		listen = net.Listen
-	}
-	api, err := listen("tcp", s.Listen)
-	if err != nil {
-		return err
-	}
+	var tlsConf *tls.Config
 	if !s.Plaintext {
-		cf := &certFiles{cert: s.TLSCert, key: s.TLSKey}
-		if _, err := cf.get(nil); err != nil {
-			_ = api.Close()
-			return err
+		var err error
+		if tlsConf, err = machinehost.ServerTLS(s.TLSCert, s.TLSKey); err != nil {
+			return fmt.Errorf("%w: TLS: %w", ErrConfig, err)
 		}
-		api = tls.NewListener(api, &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: cf.get})
 	}
-	hl, err := listen("tcp", s.HealthListen)
+	refreshPolicy(ctx, b, logger)
+	var stopping atomic.Bool
+	host, err := machinehost.Start(machinehost.Config{API: s.Listen, TLS: tlsConf, Handler: h,
+		WriteTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, Health: s.HealthListen,
+		Probes: healthHandler(readiness(b, &stopping)), Logger: logger, Listen: env.Listen})
 	if err != nil {
-		_ = api.Close()
 		return err
 	}
-	var stopping atomic.Bool
-	ready := readiness(b, &stopping)
-	quiet := log.New(quietWriter{logger}, "", 0)
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10, ErrorLog: quiet}
-	hs := &http.Server{Handler: healthHandler(ready), ReadHeaderTimeout: 5 * time.Second, ErrorLog: quiet}
-	logger.Info("symbolon-broker listening", "addr", api.Addr().String(), "tls", !s.Plaintext,
-		"health", hl.Addr().String(), "policy", s.policy.String())
-	done := make(chan error, 2)
-	go func() { done <- srv.Serve(api) }()
-	go func() { done <- hs.Serve(hl) }()
+	logger.Info("symbolon-broker listening", "addr", host.API, "tls", !s.Plaintext, "health", host.Health,
+		"policy", s.policy.String())
 	tctx, stopTasks := context.WithCancel(ctx)
 	var wg gosync.WaitGroup
 	wg.Add(2)
@@ -332,19 +277,14 @@ func run(ctx context.Context, s *settings, env Env, b *Broker, h *Handler, logge
 	go func() { defer wg.Done(); every(tctx, env, ReapInterval, func() { reap(tctx, b, logger) }) }()
 	reap(ctx, b, logger)
 	if env.Started != nil {
-		env.Started(api.Addr().String(), hl.Addr().String())
+		env.Started(host.API, host.Health)
 	}
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-	}
+	err = host.Wait(ctx)
 	stopping.Store(true)
 	stopTasks()
 	wg.Wait()
-	sctx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
-	defer cancel()
 	logger.Info("symbolon-broker stopping")
-	return errors.Join(err, srv.Shutdown(sctx), hs.Shutdown(sctx))
+	return errors.Join(err, host.Shutdown())
 }
 
 // fetchLogger logs failed key set fetches.
@@ -413,23 +353,6 @@ func reap(ctx context.Context, b *Broker, logger *slog.Logger) {
 	}
 }
 
-// openMachine opens the machine of the CLI data directory home (BR-1): platform-secret and machine/.
-func openMachine(home string, now func() time.Time) (*machine.Machine, error) {
-	ps, err := readFile(filepath.Join(home, filePlatform), crypto.KeySize)
-	if err != nil {
-		return nil, fmt.Errorf("%w: platform secret: %w", ErrConfig, err)
-	}
-	if len(ps) != crypto.KeySize {
-		return nil, fmt.Errorf("%w: platform-secret is not %d bytes", ErrConfig, crypto.KeySize)
-	}
-	unix := func() uint64 { return uint64(now().Unix()) } //nolint:gosec // G115: clock seconds
-	m, err := machine.Open(sync.FileStore{Dir: filepath.Join(home, dirMachine)}, crypto.Secret(ps), unix)
-	if err != nil {
-		return nil, fmt.Errorf("%w: the machine does not open: %w", ErrConfig, err)
-	}
-	return m, nil
-}
-
 // openAudit opens the audit log for appending (mode 0600) and returns its last line.
 func openAudit(path string) (*os.File, []byte, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600) //nolint:gosec // G304: the operator's path
@@ -440,22 +363,6 @@ func openAudit(path string) (*os.File, []byte, error) {
 	tail := make([]byte, auditTail)
 	n, _ := f.ReadAt(tail, max(fi.Size()-auditTail, 0)) // a short read starts the chain from a wrong line, which audit-verify shows there
 	return f, LastLine(tail[:n]), nil
-}
-
-// serverRoots loads the CA pool of the Symbolon server (nil without a file: the system roots).
-func serverRoots(path string) (*x509.CertPool, error) {
-	if path == "" {
-		return nil, nil
-	}
-	b, err := readFile(path, maxCA)
-	if err != nil {
-		return nil, fmt.Errorf("%w: server_ca: %w", ErrConfig, err)
-	}
-	p := x509.NewCertPool()
-	if !p.AppendCertsFromPEM(b) {
-		return nil, fmt.Errorf("%w: server_ca holds no PEM certificate", ErrConfig)
-	}
-	return p, nil
 }
 
 // HTTPFetch fetches the key set of an issuer (BR-20): HTTPS only, TLS 1.2 or later with the issuer's CA bundle or
@@ -493,87 +400,17 @@ func HTTPFetch(ctx context.Context, iss *Issuer) ([]byte, error) {
 	return b, nil
 }
 
-// certFiles serves the TLS certificate from files and loads them again when either changed (BR-32).
-type certFiles struct {
-	cert, key string
-	mu        gosync.Mutex
-	stamp     [2]fileStamp
-	c         *tls.Certificate
-}
-
-type fileStamp struct{ size, mod int64 }
-
-func (f *certFiles) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	stamp, err := stamps(f.cert, f.key)
-	if err != nil {
-		return nil, fmt.Errorf("%w: TLS: %w", ErrConfig, err)
-	}
-	if stamp == f.stamp {
-		return f.c, nil
-	}
-	c, err := tls.LoadX509KeyPair(f.cert, f.key)
-	if err != nil {
-		return nil, fmt.Errorf("%w: TLS: %w", ErrConfig, err)
-	}
-	f.stamp, f.c = stamp, &c
-	return f.c, nil
-}
-
-func stamps(cert, key string) ([2]fileStamp, error) {
-	var out [2]fileStamp
-	for i, p := range []string{cert, key} {
-		fi, err := os.Stat(p)
-		if err != nil {
-			return out, err
-		}
-		out[i] = fileStamp{size: fi.Size(), mod: fi.ModTime().UnixNano()}
-	}
-	return out, nil
-}
-
-// quietWriter replaces the HTTP server's error lines, which can name client addresses, by a fixed message.
-type quietWriter struct{ logger *slog.Logger }
-
-func (q quietWriter) Write(p []byte) (int, error) {
-	q.logger.Warn("http server error (details withheld)")
-	return len(p), nil
-}
-
-// healthcheck asks the health listener: "live" for /healthz, "ready" for /readyz; 0 for 200.
+// healthcheck asks the health listener, at 127.0.0.1:8081 or -addr.
 func healthcheck(ctx context.Context, args []string, env Env) int {
-	addr := DefaultHealth
-	switch len(args) {
-	case 1:
-	case 3:
-		flag, value := args[1], args[2] //nolint:gosec // G602: three elements
-		if flag != "-addr" {
-			return usage(env)
-		}
-		addr = value
-	default:
+	addr, code := machinehost.DefaultHealth, 2
+	if len(args) == 3 && args[1] == "-addr" { //nolint:gosec // G602: three elements
+		addr, args = args[2], args[:1] //nolint:gosec // G602: three elements
+	}
+	if len(args) == 1 {
+		code = machinehost.Healthcheck(ctx, addr, args[0], env.Stderr)
+	}
+	if code == 2 {
 		return usage(env)
 	}
-	path, ok := map[string]string{"live": "/healthz", "ready": "/readyz"}[args[0]]
-	if !ok {
-		return usage(env)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+path, nil)
-	var res *http.Response
-	if err == nil {
-		res, err = (&http.Client{Transport: &http.Transport{Proxy: nil}}).Do(req)
-	}
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, "healthcheck:", err)
-		return 1
-	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		_, _ = fmt.Fprintln(env.Stderr, "healthcheck: status", res.StatusCode)
-		return 1
-	}
-	return 0
+	return code
 }

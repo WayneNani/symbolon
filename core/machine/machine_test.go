@@ -86,13 +86,13 @@ func TestCacheTTL(t *testing.T) {
 	ok(t, err)
 
 	w.clock += machine.DefaultTTL - 1
-	r, err := m.Secrets(w.ctx, down{}, "prod")
+	r, err := m.Secrets(w.ctx, down, "prod")
 	ok(t, err)
 	if !r.Offline || len(r.Entry.Secrets) != 1 {
 		t.Fatal("cache not used while the server is unreachable")
 	}
 	w.clock++
-	_, err = m.Secrets(w.ctx, down{}, "prod")
+	_, err = m.Secrets(w.ctx, down, "prod")
 	want(t, err, machine.ErrExpired)
 
 	// A configured TTL applies to entries written afterwards.
@@ -100,10 +100,10 @@ func TestCacheTTL(t *testing.T) {
 	_, err = m.Secrets(w.ctx, w.session(m), "prod")
 	ok(t, err)
 	w.clock += 59
-	_, err = m.Secrets(w.ctx, down{}, "prod")
+	_, err = m.Secrets(w.ctx, down, "prod")
 	ok(t, err)
 	w.clock++
-	_, err = m.Secrets(w.ctx, down{}, "prod")
+	_, err = m.Secrets(w.ctx, down, "prod")
 	want(t, err, machine.ErrExpired)
 	want(t, m.SetTTL(machine.MaxTTL+1), machine.ErrTTL)
 }
@@ -117,7 +117,7 @@ func TestSecretsFailClosed(t *testing.T) {
 
 	_, err := m.Secrets(w.ctx, w.session(m), "other")
 	want(t, err, machine.ErrUnknownVault)
-	_, err = m.Secrets(w.ctx, down{}, "prod")
+	_, err = m.Secrets(w.ctx, down, "prod")
 	want(t, err, machine.ErrNoCache)
 
 	_, err = m.Secrets(w.ctx, w.session(m), "prod")
@@ -138,12 +138,12 @@ func TestSecretsFailClosed(t *testing.T) {
 
 	// The cache file cannot be read: the error is returned.
 	st.failLoad["cache-"+hexID(w.vault)] = errDisk
-	_, err = m.Secrets(w.ctx, down{}, "prod")
+	_, err = m.Secrets(w.ctx, down, "prod")
 	want(t, err, errDisk)
 	delete(st.failLoad, "cache-"+hexID(w.vault))
 	// A corrupt cache file fails closed.
 	ok(t, st.MemStore.Save("cache-"+hexID(w.vault), []byte{0xa0}))
-	_, err = m.Secrets(w.ctx, down{}, "prod")
+	_, err = m.Secrets(w.ctx, down, "prod")
 	want(t, err, machine.ErrState)
 }
 
@@ -231,6 +231,21 @@ func TestRollbackAfterLostEngineState(t *testing.T) {
 	want(t, err, sync.ErrRollback)
 }
 
+// TestDialed (MS-3): only a dial that did not reach the server leads to the cache; its error stays visible where
+// there is none. Any other error is returned, and a session is passed on.
+func TestDialed(t *testing.T) {
+	_, err := down.GetLog(t.Context(), logs.LogID{}, 0)
+	want(t, err, errDial)
+	if got, err := machine.Dialed(headsUntil{}, nil); err != nil || got == nil {
+		t.Fatal(got, err)
+	}
+	got, err := machine.Dialed(nil, errDisk)
+	want(t, err, errDisk)
+	if got != nil {
+		t.Fatal(got)
+	}
+}
+
 func TestInitFailures(t *testing.T) {
 	w := newWorld(t)
 	base := func() machine.InitParams { return w.params(newStore()) }
@@ -247,7 +262,7 @@ func TestInitFailures(t *testing.T) {
 			p.Dial = func(*machine.Identity) (sync.Transport, error) { return nil, errDisk }
 		}, errDisk},
 		{"unreachable", func(p *machine.InitParams) {
-			p.Dial = func(*machine.Identity) (sync.Transport, error) { return down{}, nil }
+			p.Dial = func(*machine.Identity) (sync.Transport, error) { return down, nil }
 		}, machine.ErrUnreachable},
 		{"garbage log", func(p *machine.InitParams) {
 			p.Dial = func(*machine.Identity) (sync.Transport, error) {
@@ -447,7 +462,7 @@ func TestOwner(t *testing.T) { // spec/23 AG-7, AG-12
 	if l.Ref() != w.admin.Log().Ref() || l.Epoch().Identity.Kid() != w.admin.Log().Epoch().Identity.Kid() {
 		t.Fatal("owner log")
 	}
-	if _, err := m.Owner(w.ctx, down{}); err == nil {
+	if _, err := m.Owner(w.ctx, down); err == nil {
 		t.Fatal("unreachable server accepted")
 	}
 }

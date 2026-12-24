@@ -29,14 +29,15 @@ import (
 	"github.com/WayneNani/symbolon/internal/agentclient"
 	"github.com/WayneNani/symbolon/internal/agentproxy"
 	"github.com/WayneNani/symbolon/internal/broker"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 	"github.com/WayneNani/symbolon/testing/harness/agentworld"
 )
 
 // brokerVault serves the broker's vault: the policy and the SSH CA key.
 type brokerVault struct{ secrets []machine.Secret }
 
-func (v brokerVault) Vault(context.Context, string) (broker.Vault, error) {
-	return broker.Vault{Secrets: v.secrets}, nil
+func (v brokerVault) Vault(context.Context, string) (machinehost.Vault, error) {
+	return machinehost.Vault{Secrets: v.secrets}, nil
 }
 
 // agentIdentities asks the agent at path for its identities (raw protocol: x/crypto/ssh/agent is not used,
@@ -108,8 +109,8 @@ func TestSSHEndToEnd(t *testing.T) {
 			Value: ca.MarshalOpenSSH("ca", nil)}}},
 	}}
 	bnow := func() time.Time { return time.Unix(int64(w.Clock), 0) }
-	ref, _ := broker.ParseRef("symbolon://broker/policy")
-	self := broker.NewMachineSource(br.Machine, func(context.Context) (sync.Transport, error) { return br.Session(), nil },
+	ref, _ := machine.ParseRef("symbolon://broker/policy")
+	self := machinehost.NewMachineSource(br.Machine, func(context.Context) (sync.Transport, error) { return br.Session(), nil },
 		0, bnow)
 	b := &broker.Broker{Source: vault, Self: self, PolicyRef: ref, Now: bnow, Start: bnow().Add(-time.Hour),
 		Replay: &broker.ReplayCache{}, Rates: &broker.RoleRates{}}

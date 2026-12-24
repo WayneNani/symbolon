@@ -3,6 +3,7 @@ package client_test
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -101,6 +102,18 @@ func TestSharing(t *testing.T) {
 	if len(vaults) != 3 {
 		t.Fatalf("alice's vaults %d", len(vaults))
 	}
+	members, err := a.s.ListVaultMembers(ctx, vault)
+	ok(t, err)
+	if len(members) != 2 || !slices.Contains(members, sync.Membership{ID: b.id, Role: "read"}) {
+		t.Fatalf("members %+v", members)
+	}
+	is(t, "a reader lists members", second(b.s.ListVaultMembers(ctx, vault)), sync.ErrForbidden)
+	const list = "/symbolon.v1.SharingService/ListVaultMembers"
+	f.hook(list, func(connect.AnyRequest) (connect.AnyResponse, error) {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("unknown"))
+	})
+	is(t, "an older server", second(a.s.ListVaultMembers(ctx, vault)), sync.ErrOldServer)
+	f.hook(list, nil)
 	ok(t, a.s.SetOrgMember(ctx, org, b.id, ""))
 	is(t, "not a member", a.s.SetOrgMember(ctx, org, b.id, ""), sync.ErrNotFound)
 	is(t, "set member refused", b.s.SetVaultMember(ctx, vault, b.id, "admin", 0), sync.ErrForbidden)

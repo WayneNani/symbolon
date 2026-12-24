@@ -90,7 +90,7 @@ func TestLocked(t *testing.T) {
 
 	ro, err := machine.Open(noLocks{st}, platform, w.now) // a read-only directory
 	ok(t, err)
-	r, err := ro.Secrets(w.ctx, down{}, "prod")
+	r, err := ro.Secrets(w.ctx, down, "prod")
 	ok(t, err)
 	if !r.Offline {
 		t.Error("not from the cache")

@@ -392,6 +392,24 @@ func TestGossipOrgLogs(t *testing.T) {
 		_, err := e.b.e.SyncOrg(e.f.w.ctx, e.f.org.Org)
 		want(t, err, sync.ErrRollback)
 	})
+	t.Run("only invited", func(t *testing.T) { // OI-338
+		e := setup(t)
+		w, org := e.f.w, e.f.org.Org
+		ok(t, e.b.e.JoinOrg(w.ctx, e.f.rejoin(t, e.b)))
+		ok(t, report(t, e, e.b, beyond(e)))
+		marked(t, e, e.b, beyond(e))
+		fresh := w.device(e.c.d, e.c.tr, sync.JoinedRecovery) // knows the org only since now: its copy ends with the genesis
+		ok(t, fresh.e.PinOrg(w.ctx, e.f.org))
+		_, err := fresh.e.SyncOrg(w.ctx, org)
+		ok(t, err)
+		ok(t, report(t, e, fresh, beyond(e)))
+		marked(t, e, fresh, beyond(e))
+		ok(t, e.f.a.e.AddMember(w.ctx, e.f.a.d, org, acct(e.b)))
+		for _, x := range []*dev{e.b, fresh} { // the mark that both keep is on no log
+			_, err = x.e.SyncOrg(w.ctx, org)
+			want(t, err, sync.ErrFork)
+		}
+	})
 	t.Run("not pinned", func(t *testing.T) {
 		e := setup(t)
 		e.f.org.Org = logs.NewID() // an org only the other device knows

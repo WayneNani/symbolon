@@ -1,11 +1,13 @@
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 import type { BrowserBackend, BrowserPairingRequest } from '../backend/browser-types';
 import { useBackend } from '../backend/context';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import { Input, Label } from '../components/ui/input';
 import { useI18n, type MessageKey } from '../i18n';
-import { ARM_MS } from './SshConfirmDialog';
+import { useArmed } from '../lib/useArmed';
+import { useNow } from '../lib/useNow';
+import { useQuestion } from '../lib/useQuestion';
 
 /** Mounts the pairing dialog where the backend has the extension channel (MainView: only while unlocked). */
 export function BrowserPairMount() {
@@ -16,59 +18,40 @@ export function BrowserPairMount() {
   return <BrowserPairHost browser={browser} />;
 }
 
-type Shown = { kind: 'request'; request: BrowserPairingRequest } | { kind: 'paired'; code: string } | null;
-
 /**
  * Shows the pairing dialog whenever the backend reports one (spec/14 BX-11) and, after the right code, the second
  * code for the extension (BX-12). That one stays until the user closes it, although the backend's dialog is over.
  */
 export function BrowserPairHost({ browser }: { browser: BrowserBackend }) {
-  const [shown, setShown] = useState<Shown>(null);
+  const load = useCallback(() => browser.getPairing(), [browser]);
+  const subscribe = useCallback((changed: () => void) => browser.onPairing(changed), [browser]);
+  const { question: request, done } = useQuestion(load, subscribe);
+  const [paired, setPaired] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    const refresh = () => {
-      browser.getPairing().then(
-        (request) => {
-          if (active) {
-            setShown((current) => (current?.kind === 'paired' ? current : request === null ? null : { kind: 'request', request }));
-          }
-        },
-        () => undefined,
-      );
-    };
-    refresh();
-    const off = browser.onPairing(refresh);
-    return () => {
-      active = false;
-      off();
-    };
-  }, [browser]);
-
-  if (shown === null) {
-    return null;
-  }
-  if (shown.kind === 'paired') {
+  if (paired !== null) {
     return (
       <PairedDialog
-        code={shown.code}
+        code={paired}
         onClose={() => {
-          setShown(null);
+          setPaired(null);
         }}
       />
     );
   }
-  const request = shown.request;
+  if (request === null) {
+    return null;
+  }
   return (
     <BrowserPairDialog
       key={request.id}
       request={request}
       onAnswer={(code) => browser.answerPairing(request.id, code)}
       onPaired={(code) => {
-        setShown({ kind: 'paired', code });
+        done(request.id);
+        setPaired(code);
       }}
       onDeny={() => {
-        setShown(null);
+        done(request.id);
         // A dialog that ended in the meantime is "not-found": the backend denied it already.
         browser.denyPairing(request.id).catch(() => undefined);
       }}
@@ -92,25 +75,12 @@ export function BrowserPairDialog({ request, onAnswer, onPaired, onDeny }: Dialo
   const { t, tp } = useI18n();
   const codeId = useId();
   const hintId = useId();
-  const [armed, setArmed] = useState(false);
-  const [now, setNow] = useState(Date.now);
+  const armed = useArmed();
+  const now = useNow(1000);
   const [code, setCode] = useState('');
   const [triesLeft, setTriesLeft] = useState(request.triesLeft);
   const [wrong, setWrong] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    const arm = setTimeout(() => {
-      setArmed(true);
-    }, ARM_MS);
-    const tick = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearTimeout(arm);
-      clearInterval(tick);
-    };
-  }, []);
 
   const digits = code.replace(/\D/g, '');
   const seconds = Math.max(0, Math.ceil((Date.parse(request.expiresAt) - now) / 1000));

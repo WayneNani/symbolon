@@ -515,7 +515,7 @@ func carryRole(o *logs.OrgLog, c logs.Carried) orgChange {
 	if c.Role == "" {
 		r, _ := o.RoleAt(c.Account, o.Head()) // the head is usable
 		return orgChange{typ: logs.TypeRemoveMember, body: logs.RemoveMemberBody{Member: c.Account},
-			quorum: adminRole(r), accounts: []ID{c.Account}}
+			quorum: r.Admin(), accounts: []ID{c.Account}}
 	}
 	return orgChange{typ: logs.TypeSetRole, body: logs.OrgSetRoleBody{Member: c.Account, Role: logs.OrgRole(c.Role)},
 		quorum: true, accounts: []ID{c.Account}}

@@ -37,3 +37,33 @@ func TestPwChanged(t *testing.T) {
 		t.Fatalf("diff lists pw_changed: %v", cs)
 	}
 }
+
+// TestStampPassword (IT-14).
+func TestStampPassword(t *testing.T) {
+	login := func(pws ...string) *Plain {
+		p := &Plain{Type: TypeLogin, Fields: []Field{{Kind: KindUsername, Value: "u"}}}
+		for _, pw := range pws {
+			p.Fields = append(p.Fields, Field{Kind: KindPassword, Value: pw})
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		name   string
+		old, p *Plain
+		want   uint64
+	}{
+		{"new with password", nil, login("a"), 9},
+		{"new without password", nil, login(), 0},
+		{"unchanged", login("a"), login("a"), 0},
+		{"changed", login("a"), login("b"), 9},
+		{"added", login("a"), login("a", "b"), 9},
+		{"removed", login("a"), login(), 9},
+		{"note", nil, &Plain{Type: TypeNote, Fields: []Field{{Kind: KindPassword, Value: "x"}}}, 0},
+		{"note without password", nil, &Plain{Type: TypeNote}, 0},
+	} {
+		tc.p.StampPassword(tc.old, 9)
+		if tc.p.PwChanged != tc.want {
+			t.Errorf("%s: %d", tc.name, tc.p.PwChanged)
+		}
+	}
+}

@@ -53,8 +53,6 @@ const (
 	ErrPolicy Error = "broker: invalid policy"
 	// ErrKeySet reports an invalid JWK set (BR-20).
 	ErrKeySet Error = "broker: invalid key set"
-	// ErrRef reports a reference outside the grammar of BR-2.
-	ErrRef Error = "broker: invalid reference"
 	// ErrConfig reports an invalid local configuration.
 	ErrConfig Error = "broker: invalid configuration"
 )

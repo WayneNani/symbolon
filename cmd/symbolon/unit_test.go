@@ -2,9 +2,7 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +15,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -252,84 +249,21 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// TestDialMachineUnreachable: the production connector marks a server that answers Unavailable (or cannot be
-// reached) as machine.ErrUnreachable, at sign-in and on every read of an established machine session, so that the
-// machine may use its cache (MS-3); other failures are not marked.
+// TestDialMachineUnreachable: the production connector reports a server that answers Unavailable as
+// machine.ErrUnreachable (MS-3; the rules are tested in core/client).
 func TestDialMachineUnreachable(t *testing.T) {
 	t.Parallel()
-	signedIn := false
-	proto := func(m protoMessage) *http.Response {
-		b, err := protoMarshal(m)
-		noErr(t, err)
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/proto"}},
-			Body: io.NopCloser(bytes.NewReader(b)), ContentLength: int64(len(b))}
-	}
-	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		switch {
-		case signedIn && strings.HasSuffix(r.URL.Path, "/BeginMachineSignIn"):
-			return proto(&symbolonv1.BeginMachineSignInResponse{ChallengeId: make([]byte, 16), Challenge: make([]byte, 32)}), nil
-		case signedIn && strings.HasSuffix(r.URL.Path, "/FinishMachineSignIn"):
-			return proto(&symbolonv1.FinishMachineSignInResponse{SessionToken: base64.RawURLEncoding.EncodeToString(make([]byte, 32))}), nil
-		}
+	c := clientConnector{rt: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{},
-			Body: io.NopCloser(strings.NewReader("")), ContentLength: 0}, nil
-	})
-	c := clientConnector{rt: rt}
-	ctx := context.Background()
+			Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
 	prep, err := machine.Prepare(make(crypto.Secret, 32))
 	noErr(t, err)
-	acct := logs.NewID()
-	if _, err := c.DialMachine(ctx, origin, acct, prep.Identity()); !errors.Is(err, machine.ErrUnreachable) {
+	if _, err := c.DialMachine(context.Background(), origin, logs.NewID(), prep.Identity()); !errors.Is(err, machine.ErrUnreachable) {
 		t.Fatalf("dial: %v", err)
-	}
-	signedIn = true
-	m, err := c.DialMachine(ctx, origin, acct, prep.Identity())
-	noErr(t, err)
-	_, err = m.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, 0)
-	if !errors.Is(err, machine.ErrUnreachable) {
-		t.Fatalf("GetLog: %v", err)
-	}
-	if _, err := m.GetHeads(ctx, acct, 0); !errors.Is(err, machine.ErrUnreachable) {
-		t.Fatalf("GetHeads: %v", err)
-	}
-	if _, err := m.GetBlobs(ctx, acct, []sync.BlobRef{{}}); !errors.Is(err, machine.ErrUnreachable) {
-		t.Fatalf("GetBlobs: %v", err)
-	}
-	if _, err := m.GetVaultEnvelopes(ctx, acct, 0); !errors.Is(err, machine.ErrUnreachable) {
-		t.Fatalf("GetVaultEnvelopes: %v", err)
-	}
-	if err := unreachable(errInjected); errors.Is(err, machine.ErrUnreachable) {
-		t.Fatal("another failure marked unreachable")
 	}
 }
 
 type protoMessage = proto.Message
 
 func protoMarshal(m proto.Message) ([]byte, error) { return proto.Marshal(m) }
-
-// TestSealedSaved (07 CS-12): the saved device state opens only under the device KEK of its authority, must decode
-// and must name that authority.
-func TestSealedSaved(t *testing.T) {
-	t.Parallel()
-	ps := make(crypto.Secret, 32)
-	d, _, err := account.Create(options(ps, logs.StorageSoftware, "x", nil))
-	noErr(t, err)
-	id := d.Authority()
-	k := kek(ps, id)
-	sealed := sealSaved(k, id, d.Saved().Encode())
-	got, err := openSaved(k, id, sealed)
-	noErr(t, err)
-	if got.Authority != id {
-		t.Fatal("authority")
-	}
-	if _, err := openSaved(kek(ps, logs.NewID()), id, sealed); !errors.Is(err, account.ErrSaved) {
-		t.Fatalf("other KEK: %v", err)
-	}
-	if _, err := openSaved(k, id, sealSaved(k, id, []byte{0xa0})); !errors.Is(err, account.ErrSaved) {
-		t.Fatalf("garbage: %v", err)
-	}
-	other := logs.NewID()
-	if _, err := openSaved(k, other, sealSaved(k, other, d.Saved().Encode())); !errors.Is(err, account.ErrSaved) {
-		t.Fatalf("another authority: %v", err)
-	}
-}

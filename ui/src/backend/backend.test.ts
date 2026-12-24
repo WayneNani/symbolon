@@ -3,7 +3,8 @@ import { FakeBackend } from './fake';
 import { diffSnapshots, type Snapshot } from './fake-history';
 import { fakeItem, sampleData } from './sample';
 import { ITEM_SCHEMAS, isConcealedKind, isMultilineKind } from './schema';
-import { BackendError, FIELD_KINDS, ITEM_TYPES, errorCode, type ItemDraft, type ListQuery } from './types';
+import { ALERT_KINDS, BackendError, ERROR_CODES, FIELD_KINDS, ITEM_TYPES, errorCode, type ItemDraft, type ListQuery } from './types';
+import values from './values.json';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 
@@ -25,6 +26,11 @@ const draft = (partial: Partial<ItemDraft> = {}): ItemDraft => ({
   tags: [],
   totpSecret: undefined,
   ...partial,
+});
+
+it('knows exactly the values of the Go core (TestValuesFile)', () => {
+  const sorted = (list: readonly string[]) => [...list].sort();
+  expect({ alertKinds: sorted(ALERT_KINDS), errorCodes: sorted(ERROR_CODES), fieldKinds: sorted(FIELD_KINDS) }).toEqual(values);
 });
 
 describe('BackendError and errorCode', () => {

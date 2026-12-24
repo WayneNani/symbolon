@@ -410,12 +410,12 @@ func must(t testing.TB, err error) {
 	}
 }
 
-func wantCode(t testing.TB, err error, code string) {
+func wantCode(t testing.TB, err error, code vaultapp.Code) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("want %s, got no error", code)
 	}
-	if err.Error() != code {
+	if err.Error() != string(code) {
 		t.Fatalf("want %s, got %v", code, err)
 	}
 }

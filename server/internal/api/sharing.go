@@ -75,6 +75,19 @@ func (s sharingServer) SetVaultMember(ctx context.Context, req *connect.Request[
 	return connect.NewResponse(&symbolonv1.SetVaultMemberResponse{}), nil
 }
 
+func (s sharingServer) ListVaultMembers(ctx context.Context, req *connect.Request[symbolonv1.ListVaultMembersRequest]) (*connect.Response[symbolonv1.ListVaultMembersResponse], error) {
+	m := req.Msg
+	id, err := identity(ctx)
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	list, more, err := s.st.ListVaultMembers(ctx, id, id16(m.GetVaultId()), id16(m.GetAfterAccountId()), pageSize(m.GetPageSize(), 64))
+	if err != nil {
+		return nil, toConnect(ctx, err)
+	}
+	return connect.NewResponse(&symbolonv1.ListVaultMembersResponse{Members: memberships(list), HasMore: more}), nil
+}
+
 func (s sharingServer) PutVaultEnvelope(ctx context.Context, req *connect.Request[symbolonv1.PutVaultEnvelopeRequest]) (*connect.Response[symbolonv1.PutVaultEnvelopeResponse], error) {
 	m := req.Msg
 	vault := id16(m.GetVaultId())

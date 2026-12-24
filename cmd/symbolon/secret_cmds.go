@@ -13,26 +13,23 @@ import (
 
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/items"
-	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// refPrefix starts a secret reference (konzept §8.1).
-const refPrefix = "symbolon://"
-
 // ref is a parsed reference symbolon://<vault>/<item>[/<field>].
 type ref struct{ vault, item, field string }
 
-// parseRef parses a reference. Versions (…@3) are not supported in phase 1.
+// parseRef parses a reference more leniently than machine.ParseRef: a name may hold every character but "/" and "@"
+// (docs/cli.md). Versions (…@3) are not supported in phase 1.
 func parseRef(s string) (ref, error) {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(s), refPrefix)
+	rest, ok := strings.CutPrefix(strings.TrimSpace(s), machine.RefPrefix)
 	if !ok {
-		return ref{}, usageErr("a reference starts with %s", refPrefix)
+		return ref{}, usageErr("a reference starts with %s", machine.RefPrefix)
 	}
 	parts := strings.SplitN(rest, "/", 3)
 	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-		return ref{}, usageErr("a reference is %s<vault>/<item>[/<field>]", refPrefix)
+		return ref{}, usageErr("a reference is %s<vault>/<item>[/<field>]", machine.RefPrefix)
 	}
 	r := ref{vault: parts[0], item: parts[1]}
 	if len(parts) == 3 {
@@ -109,15 +106,11 @@ type machineSource struct {
 func (s *machineSource) secrets(ctx context.Context, name string) ([]machine.Secret, error) {
 	if s.t == nil {
 		st := s.m.State()
-		t, err := s.e.net.DialMachine(ctx, st.Server, st.Trust.Account.Account, s.m.Identity())
-		if errors.Is(err, machine.ErrUnreachable) {
-			s.t, err = unreachableTransport{err: err}, nil
-		} else if err == nil {
-			s.t = t
-		}
+		t, err := machine.Dialed(s.e.net.DialMachine(ctx, st.Server, st.Trust.Account.Account, s.m.Identity()))
 		if err != nil {
 			return nil, refused(err)
 		}
+		s.t = t
 	}
 	r, err := s.m.Secrets(ctx, s.t, name)
 	if err != nil {
@@ -142,18 +135,6 @@ func refused(err error) error {
 }
 
 func unix(t uint64) string { return time.Unix(int64(t), 0).UTC().Format(time.RFC3339) } //nolint:gosec // G115: clock seconds
-
-// unreachableTransport stands for a server that could not be dialled. The machine's first call (GetLog of the
-// trusted account log) fails with the dial error, which matches machine.ErrUnreachable, so the machine falls back
-// to its cache (MS-3); it makes no other call after that failure.
-type unreachableTransport struct {
-	sync.Transport
-	err error
-}
-
-func (u unreachableTransport) GetLog(context.Context, logs.LogID, uint64) ([][]byte, error) {
-	return nil, u.err
-}
 
 // resolver resolves references against a source, loading each vault once. An SSH private key is resolved only
 // after a confirmation or with --allow-private-key (allowKey, S19); one confirmation covers the whole command.
@@ -210,32 +191,20 @@ func (r *resolver) value(ctx context.Context, rf ref) (string, error) {
 	return v, nil
 }
 
-// idPrefix marks an item reference by id: symbolon://<vault>/id:<hex prefix>.
-const idPrefix = "id:"
-
 // minIDPrefix is the shortest item-id prefix a reference may use (8 hex digits, 32 bits).
 const minIDPrefix = 8
 
 // pick finds the secret a reference names: by exact name, or with the explicit syntax "id:<prefix>" by an item-id
 // prefix of at least minIDPrefix hex digits. More than one match is an error, never the first one found.
 func pick(list []machine.Secret, rf ref) (machine.Secret, error) {
-	var found []machine.Secret
-	if p, byID := strings.CutPrefix(rf.item, idPrefix); byID {
+	item := rf.item
+	if p, byID := strings.CutPrefix(item, machine.IDPrefix); byID {
 		if len(p) < minIDPrefix {
 			return machine.Secret{}, usageErr("an item-id reference needs at least %d hex digits (id:%s)", minIDPrefix, p)
 		}
-		for _, s := range list {
-			if strings.HasPrefix(s.Item.String(), strings.ToLower(p)) {
-				found = append(found, s)
-			}
-		}
-	} else {
-		for _, s := range list {
-			if s.Name == rf.item {
-				found = append(found, s)
-			}
-		}
+		item = strings.ToLower(item)
 	}
+	found := machine.Select(list, item)
 	switch len(found) {
 	case 0:
 		return machine.Secret{}, fmt.Errorf("%w: no secret %s in vault %s", sync.ErrNotFound, rf.item, rf.vault)

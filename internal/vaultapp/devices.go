@@ -2,7 +2,6 @@ package vaultapp
 
 import (
 	"context"
-	"encoding/hex"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/logs"
@@ -38,7 +37,7 @@ type PlannedVault struct {
 // layer returns the shared maintenance over this session.
 func (s *session) layer() *devicelayer.Session {
 	return &devicelayer.Session{Eng: s.eng, D: s.d, Conn: s.conn, Files: s.app.files(),
-		Seal:     func(saved []byte) []byte { return sealSaved(s.kek, s.rec.Authority, saved) },
+		Seal:     func(saved []byte) []byte { return devicelayer.SealSaved(s.kek, s.rec.Authority, saved) },
 		Save:     s.save,
 		Writable: s.writable,
 		Notice:   func(string) {}, // the outcome shows in the sync status
@@ -54,10 +53,10 @@ func (s *session) layer() *devicelayer.Session {
 func (s *session) anchorVaults() []devicelayer.Vault {
 	var out []devicelayer.Vault
 	unsynced := slices.Clone(s.unsynced)
-	for _, v := range directory(s.read(s.personal())) {
-		failed := slices.Contains(unsynced, v.id)
-		unsynced = slices.DeleteFunc(unsynced, func(id logs.ID) bool { return id == v.id })
-		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name, Unsynced: failed})
+	for _, v := range devicelayer.Directory(plains(s.read(s.personal()))) {
+		v.Unsynced = slices.Contains(unsynced, v.ID)
+		unsynced = slices.DeleteFunc(unsynced, func(id logs.ID) bool { return id == v.ID })
+		out = append(out, v)
 	}
 	for _, v := range s.usable() { // a stopped one is in unsynced
 		if v.shared {
@@ -70,43 +69,9 @@ func (s *session) anchorVaults() []devicelayer.Vault {
 	return out
 }
 
-// genesisLabel is the field of an org record with the org's genesis hash, which pins the org (02 PN-4, OI-83).
-const genesisLabel = "org-genesis"
-
-// anchorOrgs are the orgs of the directory's org records, with the genesis where the record keeps it (PN-4).
-func (s *session) anchorOrgs() []devicelayer.Org { return orgsIn(s.read(s.personal())) }
-
-// hashOf returns the hash in a field of a record, or nil (a record written before it carried the field).
-func (r dirRecord) hashOf(label string) *logs.Hash {
-	b, err := hex.DecodeString(r.fields[label])
-	if err != nil {
-		return nil
-	}
-	if len(b) != logs.HashSize {
-		return nil
-	}
-	h := logs.Hash(b)
-	return &h
-}
-
-// orgsIn are the orgs of the org records among the personal vault's items.
-func orgsIn(personal []*entry) []devicelayer.Org {
-	var out []devicelayer.Org
-	for _, e := range personal {
-		if !hasTag(e.plain, orgTag) {
-			continue
-		}
-		r := dirRecord{name: e.plain.Title, fields: map[string]string{}}
-		for _, f := range e.plain.Fields {
-			r.fields[f.Label] = f.Value
-		}
-		id, ok := r.idOf(orgLabel)
-		if !ok {
-			continue
-		}
-		out = append(out, devicelayer.Org{ID: id, Name: r.name, Genesis: r.hashOf(genesisLabel)})
-	}
-	return out
+// anchorOrgs are the orgs of the directory's org records.
+func (s *session) anchorOrgs() []devicelayer.Org {
+	return devicelayer.Orgs(plains(s.read(s.personal())))
 }
 
 // reanchorPending re-anchors after a rotation that the unlock resumed from the journal (AN-2), once the refresh

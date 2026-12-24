@@ -9,6 +9,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
@@ -51,7 +52,7 @@ func (s *session) contradictionAlerts() []SecurityAlert {
 			continue
 		}
 		a := SecurityAlert{ID: fmt.Sprintf("contradiction:%s:%d", v.id, c.Entry), Kind: alertContradiction,
-			Severity: severityAlarm, Name: s.personNames(c.By), Vault: ptr(displaySafe(v.name)), Detail: doubt(c),
+			Severity: severityAlarm, Name: s.personNames(c.By), Vault: ptr(text.Display(v.name)), Detail: doubt(c),
 			Own: ptr(headLabel(c.Own)), Named: ptr(headLabel(c.Named))}
 		for _, item := range c.Items {
 			a.Entries = append(a.Entries, s.titleOf(key{vault: v.id, item: item}))
@@ -82,7 +83,7 @@ func (s *session) titleOf(k key) string {
 	if e.plain.Title == "" {
 		return shortID(k.item)
 	}
-	return displaySafe(e.plain.Title)
+	return text.Display(e.plain.Title)
 }
 
 // headLabel names a head by its number and the start of its hash, "" for the vault without changes.
@@ -102,7 +103,7 @@ const notCompared = "nicht verglichen"
 // what somebody did, as the CLI does. A contact name says who it is only if the user compared the safety number (pin
 // "verified"); any other account carries its short id and the mark.
 func (s *session) personName(id logs.ID) string {
-	name := displaySafe(s.accountName(id))
+	name := text.Display(s.accountName(id))
 	if id == s.d.Log().Account() {
 		return name
 	}

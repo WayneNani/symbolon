@@ -53,6 +53,19 @@ func (s fakeSharing) ListVaults(ctx context.Context, req *connect.Request[symbol
 	return connect.NewResponse(&symbolonv1.ListVaultsResponse{Vaults: out, HasMore: more}), nil
 }
 
+func (s fakeSharing) ListVaultMembers(ctx context.Context, req *connect.Request[symbolonv1.ListVaultMembersRequest]) (*connect.Response[symbolonv1.ListVaultMembersResponse], error) {
+	m, err := s.f.mems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := m.ListVaultMembers(ctx, id(req.Msg.GetVaultId()))
+	if err != nil {
+		return nil, codeOf(err)
+	}
+	out, more := memberships(list, req.Msg.GetAfterAccountId(), s.f.pageSize())
+	return connect.NewResponse(&symbolonv1.ListVaultMembersResponse{Members: out, HasMore: more}), nil
+}
+
 func (s fakeSharing) ListOrgs(ctx context.Context, req *connect.Request[symbolonv1.ListOrgsRequest]) (*connect.Response[symbolonv1.ListOrgsResponse], error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {

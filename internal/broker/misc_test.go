@@ -21,6 +21,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness/machineworld"
 )
 
 func TestRedacted(t *testing.T) {
@@ -52,7 +53,7 @@ func TestHandlerBodyError(t *testing.T) {
 // error names the reference. Once every key resolves, the role works again.
 func TestOwnKeysUnresolved(t *testing.T) {
 	w, b, _ := setup(t)
-	w.clock.Store(t0 + 10)
+	w.Clock.Store(t0 + 10)
 	ctx := context.Background()
 	n := 0
 	exchange := func() (*Response, error) {
@@ -68,7 +69,7 @@ func TestOwnKeysUnresolved(t *testing.T) {
 		}
 	}
 	policy := func(admin, secret string) {
-		w.put(apiKey("policy", policyJSON(func(m map[string]any) {
+		w.Put(machineworld.APIKey("policy", policyJSON(func(m map[string]any) {
 			targetOf(m)["admin"] = admin
 			role(m, 1)["secrets"] = []any{secretOf("X", secret)}
 		})))
@@ -77,14 +78,14 @@ func TestOwnKeysUnresolved(t *testing.T) {
 	const admin = "symbolon://broker/pg-admin"
 	// The admin credential was renamed in the vault, and the role names its item by the id: the policy still names the
 	// old title.
-	policy(admin, "symbolon://broker/id:"+w.ids["pg-admin"].String()[:16])
-	w.putAs("pg-admin", loginItem("renamed", "broker_admin", "admin-pw"))
+	policy(admin, "symbolon://broker/id:"+w.IDs["pg-admin"].String()[:16])
+	w.PutAs("pg-admin", loginItem("renamed", "broker_admin", "admin-pw"))
 	refused("renamed", admin)
-	w.putAs("pg-admin", loginItem("pg-admin", "broker_admin", "admin-pw"))
+	w.PutAs("pg-admin", loginItem("pg-admin", "broker_admin", "admin-pw"))
 	policy(admin, "symbolon://broker/API_KEY")
-	w.putAs("pg-admin-2", loginItem("pg-admin", "broker_admin", "other"))
+	w.PutAs("pg-admin-2", loginItem("pg-admin", "broker_admin", "other"))
 	refused("ambiguous", admin)
-	w.putAs("pg-admin-2", &items.Plain{Type: items.TypeTombstone})
+	w.PutAs("pg-admin-2", &items.Plain{Type: items.TypeTombstone})
 	policy("symbolon://other/pg-admin", "symbolon://broker/API_KEY")
 	refused("another vault that does not load", "symbolon://other/pg-admin")
 	policy(admin, "symbolon://broker/API_KEY")
@@ -100,22 +101,22 @@ func TestCertificateRefusesBadKey(t *testing.T) {
 	w, b, _ := setup(t)
 	p, err := b.Policy()
 	ok(t, err)
-	_, err = b.certificate(context.Background(), p.Roles["deploy"], []byte("x"), &Record{ID: "00"}, w.now())
+	_, err = b.certificate(context.Background(), p.Roles["deploy"], []byte("x"), &Record{ID: "00"}, w.Now())
 	want(t, err, ErrRequest)
 }
 
 func TestResolve(t *testing.T) {
 	list := []machine.Secret{{Name: "empty"}, {Name: "a", Fields: []machine.Field{{Kind: "hidden", Label: "x",
 		Value: "1"}, {Kind: "api-key", Value: "2"}}}}
-	if _, err := resolve(list, Ref{Vault: "v", Item: "empty"}); !errors.Is(err, ErrUpstream) {
+	if _, err := resolve(list, machine.Ref{Vault: "v", Item: "empty"}); !errors.Is(err, ErrUpstream) {
 		t.Fatal(err)
 	}
-	r, err := resolve(list, Ref{Vault: "v", Item: "a"})
+	r, err := resolve(list, machine.Ref{Vault: "v", Item: "a"})
 	ok(t, err)
 	if r.Value != "2" || r.Kind != "api-key" {
 		t.Fatal(r)
 	}
-	r, err = resolve(list, Ref{Vault: "v", Item: "a", Field: "x"})
+	r, err = resolve(list, machine.Ref{Vault: "v", Item: "a", Field: "x"})
 	ok(t, err)
 	if r.Value != "1" || r.Kind != "hidden" {
 		t.Fatal(r)
@@ -202,7 +203,7 @@ type harnessDial struct{ w *world }
 
 func (h *harnessDial) dial(context.Context, string, *x509.CertPool, logs.ID, *machine.Identity) (sync.Transport,
 	error) {
-	return h.w.srv.Session(h.w.m.Identity().ID()), nil
+	return h.w.Session(), nil
 }
 
 // TestServeRuntime: a broken policy leaves the service up but not ready (and logged); a failing listener ends
@@ -231,7 +232,7 @@ func TestServeRuntime(t *testing.T) {
 		t.Fatal(h.logs.String())
 	}
 	// A listener that fails.
-	env := Env{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Now: w.now, Dial: (&harnessDial{w}).dial,
+	env := Env{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, Now: w.Now, Dial: (&harnessDial{w}).dial,
 		Listen: func(network, addr string) (net.Listener, error) {
 			l, err := net.Listen(network, addr)
 			return failListener{l}, err

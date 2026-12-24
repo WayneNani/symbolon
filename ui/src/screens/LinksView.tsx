@@ -10,7 +10,7 @@ import type {
 } from '../backend/links-types';
 import type { VaultSummary } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -83,18 +83,19 @@ export function LinksView({ links, vaults, onChanged }: { links: LinksBackend; v
       <Card title={t('links.shares')}>
         <ShareLinks key={`shares-${String(generation)}`} links={links} onChanged={changed} />
       </Card>
-      <RequestLinkDialog
-        open={creating}
-        links={links}
-        vaults={vaults.filter((v) => v.writable)}
-        onClose={() => {
-          setCreating(false);
-        }}
-        onCreated={() => {
-          setCreating(false);
-          changed();
-        }}
-      />
+      {creating && (
+        <RequestLinkDialog
+          links={links}
+          vaults={vaults.filter((v) => v.writable)}
+          onClose={() => {
+            setCreating(false);
+          }}
+          onCreated={() => {
+            setCreating(false);
+            changed();
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -167,17 +168,16 @@ function Submission({
   const notify = useToast();
   const fail = useFailure();
   const reveal = useReveal();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   const [accepting, setAccepting] = useState(false);
   const id = `${request.requestId}-${String(submission.seq)}`;
 
   const discard = () => {
-    setConfirm({
+    ask({
       title: t('links.inbox.discard.title'),
       body: t('links.inbox.discard.body'),
       confirm: t('links.inbox.discard'),
       onConfirm: () => {
-        setConfirm(null);
         links.discardSubmission(request.requestId, submission.seq).then(() => {
           notify(t('links.inbox.discarded'));
           onChanged();
@@ -260,12 +260,7 @@ function Submission({
           }, fail);
         }}
       />
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </li>
   );
 }
@@ -337,18 +332,17 @@ function Revoke({ onRevoke }: { onRevoke: () => Promise<void> }) {
   const { t } = useI18n();
   const notify = useToast();
   const fail = useFailure();
-  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
   return (
     <>
       <Button
         size="sm"
         onClick={() => {
-          setConfirm({
+          ask({
             title: t('links.revoke.title'),
             body: t('links.revoke.body'),
             confirm: t('links.revoke'),
             onConfirm: () => {
-              setConfirm(null);
               onRevoke().then(() => {
                 notify(t('links.revoked'));
               }, fail);
@@ -358,12 +352,7 @@ function Revoke({ onRevoke }: { onRevoke: () => Promise<void> }) {
       >
         {t('links.revoke')}
       </Button>
-      <ConfirmDialog
-        request={confirm}
-        onCancel={() => {
-          setConfirm(null);
-        }}
-      />
+      {dialog}
     </>
   );
 }
@@ -466,13 +455,11 @@ export function parseFields(text: string): { name: string; concealed: boolean }[
 }
 
 function RequestLinkDialog({
-  open,
   links,
   vaults,
   onClose,
   onCreated,
 }: {
-  open: boolean;
   links: LinksBackend;
   vaults: VaultSummary[];
   onClose: () => void;
@@ -488,100 +475,98 @@ function RequestLinkDialog({
   const [max, setMax] = useState(1);
   const [busy, setBusy] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      {open && (
-        <DialogContent title={t('links.request.title')} description={t('links.request.description')}>
-          <form
-            className="flex flex-col gap-3 overflow-y-auto px-[18px] py-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const password = (event.currentTarget.elements.namedItem('password') as HTMLInputElement).value;
-              setBusy(true);
-              links
-                .createRequestLink({
-                  purpose,
-                  fields: parseFields(fields),
-                  vaultId,
-                  expiresHours: hours,
-                  maxSubmissions: max,
-                  password: password === '' ? null : password,
-                })
-                .then(
-                  (created) => {
-                    copied(created);
-                    onCreated();
-                  },
-                  (error: unknown) => {
-                    fail(error);
-                  },
-                )
-                .finally(() => {
-                  setBusy(false);
-                });
-            }}
-          >
-            <Label className="flex flex-col gap-1">
-              {t('links.request.purpose')}
-              <Input
-                required
-                value={purpose}
-                onChange={(event) => {
-                  setPurpose(event.target.value);
-                }}
-              />
-            </Label>
-            <Label className="flex flex-col gap-1">
-              {t('links.request.fields')}
-              <Textarea
-                value={fields}
-                onChange={(event) => {
-                  setFields(event.target.value);
-                }}
-              />
-            </Label>
-            <Label className="flex flex-col gap-1">
-              {t('links.request.vault')}
-              <Select
-                value={vaultId}
-                onChange={(event) => {
-                  setVaultId(event.target.value);
-                }}
-              >
-                {vaults.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </Select>
-            </Label>
-            <LifetimeSelect value={hours} onChange={setHours} />
-            <Label className="flex flex-col gap-1">
-              {t('links.request.max')}
-              <Input
-                type="number"
-                min={1}
-                max={10}
-                value={max}
-                onChange={(event) => {
-                  setMax(Number(event.target.value));
-                }}
-              />
-            </Label>
-            <Label className="flex flex-col gap-1">
-              {t('links.password')}
-              <Input name="password" type="password" autoComplete="off" />
-            </Label>
-            <div className="flex justify-end gap-2">
-              <DialogClose asChild>
-                <Button>{t('links.cancel')}</Button>
-              </DialogClose>
-              <Button type="submit" variant="primary" disabled={busy}>
-                {t('links.create')}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      )}
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent title={t('links.request.title')} description={t('links.request.description')}>
+        <form
+          className="flex flex-col gap-3 overflow-y-auto px-[18px] py-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const password = (event.currentTarget.elements.namedItem('password') as HTMLInputElement).value;
+            setBusy(true);
+            links
+              .createRequestLink({
+                purpose,
+                fields: parseFields(fields),
+                vaultId,
+                expiresHours: hours,
+                maxSubmissions: max,
+                password: password === '' ? null : password,
+              })
+              .then(
+                (created) => {
+                  copied(created);
+                  onCreated();
+                },
+                (error: unknown) => {
+                  fail(error);
+                },
+              )
+              .finally(() => {
+                setBusy(false);
+              });
+          }}
+        >
+          <Label className="flex flex-col gap-1">
+            {t('links.request.purpose')}
+            <Input
+              required
+              value={purpose}
+              onChange={(event) => {
+                setPurpose(event.target.value);
+              }}
+            />
+          </Label>
+          <Label className="flex flex-col gap-1">
+            {t('links.request.fields')}
+            <Textarea
+              value={fields}
+              onChange={(event) => {
+                setFields(event.target.value);
+              }}
+            />
+          </Label>
+          <Label className="flex flex-col gap-1">
+            {t('links.request.vault')}
+            <Select
+              value={vaultId}
+              onChange={(event) => {
+                setVaultId(event.target.value);
+              }}
+            >
+              {vaults.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </Select>
+          </Label>
+          <LifetimeSelect value={hours} onChange={setHours} />
+          <Label className="flex flex-col gap-1">
+            {t('links.request.max')}
+            <Input
+              type="number"
+              min={1}
+              max={10}
+              value={max}
+              onChange={(event) => {
+                setMax(Number(event.target.value));
+              }}
+            />
+          </Label>
+          <Label className="flex flex-col gap-1">
+            {t('links.password')}
+            <Input name="password" type="password" autoComplete="off" />
+          </Label>
+          <div className="flex justify-end gap-2">
+            <DialogClose asChild>
+              <Button>{t('links.cancel')}</Button>
+            </DialogClose>
+            <Button type="submit" variant="primary" disabled={busy}>
+              {t('links.create')}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
     </Dialog>
   );
 }

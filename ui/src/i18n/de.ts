@@ -96,6 +96,8 @@ export const de = {
     'Der Datensatz dieses Geräts und alle lokalen Daten der Einrichtung werden gelöscht. Das Wiederherstellungsblatt dieser Einrichtung ist danach ungültig. Anschließend kannst du das Gerät neu einrichten.',
   'lock.setup.discard.confirm': 'Verwerfen',
 
+  'value.unknown': 'Unbekannte Angabe. Diese Version von Symbolon kennt sie nicht.',
+
   'error.title': 'Das hat nicht geklappt',
   'error.retry': 'Erneut versuchen',
   'error.locked': 'Symbolon ist gesperrt.',

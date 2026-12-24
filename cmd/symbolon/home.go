@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Local storage (docs/cli.md "Lokale Daten"). Everything lives in one directory, mode 0700, files 0600:
@@ -29,7 +29,7 @@ import (
 // presence and anyone who can read the user's files can unwrap the device keys; the device registers its storage as
 // "software". --key-store secret-service and tpm2 choose another store (keystore.go).
 const (
-	fileDevice   = "device"
+	fileDevice   = devicelayer.FileDevice
 	filePlatform = "platform-secret"
 	dirSync      = "sync"
 	dirMachine   = "machine"
@@ -175,37 +175,6 @@ type deviceFile struct {
 func kek(platform crypto.Secret, authority logs.ID) crypto.Secret {
 	k, _ := account.DeviceKEK(platform, authority) // the platform secret is 32 bytes (platformSecret)
 	return k
-}
-
-// savedAD is the associated data of the sealed saved state (07 CS-2, CS-12).
-type savedAD struct {
-	Holder  logs.ID `cbor:"holder"`
-	File    string  `cbor:"file"`
-	Counter uint64  `cbor:"counter"`
-}
-
-// sealSaved seals an encoded account.Saved under KEK_dev (07 CS-12).
-func sealSaved(k crypto.Secret, authority logs.ID, saved []byte) []byte {
-	ad, _ := cbor.Marshal(savedAD{Holder: authority, File: fileDevice})
-	ct, _ := crypto.CAEADSeal(k, "client-state", ad, saved) // a 32-byte key never fails
-	return ct
-}
-
-// openSaved opens and decodes a sealed saved state of authority; it must name that authority.
-func openSaved(k crypto.Secret, authority logs.ID, sealed []byte) (*account.Saved, error) {
-	ad, _ := cbor.Marshal(savedAD{Holder: authority, File: fileDevice})
-	pt, err := crypto.CAEADOpen(k, "client-state", ad, sealed)
-	if err != nil {
-		return nil, fmt.Errorf("%w: the device state does not open with this platform secret", account.ErrSaved)
-	}
-	s, err := account.DecodeSaved(pt)
-	if err != nil {
-		return nil, err
-	}
-	if s.Authority != authority {
-		return nil, account.ErrSaved
-	}
-	return s, nil
 }
 
 func (h *home) loadDevice() (*deviceFile, error) {

@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // fakeRange is the range service of the breach check: per password a breach count, padding for everything else.
@@ -125,8 +126,7 @@ func TestSettingsFile(t *testing.T) {
 	s := x.app.s
 	for _, pt := range [][]byte{{0xff}, mustCBOR(t, settingsWire{V: 2, Idle: 5, Clipboard: 30}),
 		mustCBOR(t, settingsWire{V: 1, Idle: 1 << 40, Clipboard: 30})} {
-		ct, err := crypto.CAEADSeal(s.sk, "client-state", s.settingsAD(), pt)
-		must(t, err)
+		ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileSettings, 0, pt)
 		must(t, x.app.files().Save(fileSettings, ct))
 		if err := s.loadSettings(); err == nil {
 			t.Fatalf("settings %x accepted", pt)

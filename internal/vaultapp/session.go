@@ -2,7 +2,6 @@ package vaultapp
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"maps"
 	"slices"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/icons"
@@ -20,16 +18,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// Records the CLI keeps in vaults (cmd/symbolon vaults.go, share_cmds.go): items tagged "symbolon:…" are
-// directory records, never shown as items. The desktop app reads the directory of secrets vaults and the names of
-// shared vaults; it writes neither (OI-73).
-const (
-	recordPrefix = "symbolon:"
-	dirTag       = "symbolon:vault"
-	dirLabel     = "vault-id"
-	vaultNameTag = "symbolon:vault-name"
-	maxFavorites = 4096
-)
+const maxFavorites = 4096
 
 // key names an item: vault and item id.
 type key struct{ vault, item logs.ID }
@@ -80,9 +69,8 @@ type session struct {
 	former map[key]*entry
 	// stopped are the vaults that contradict their log; they are read-only (stopped.go, 04 HD-11).
 	stopped map[logs.ID]sync.Contradiction
-	// opened holds the entries read during one refresh by blob hash (nil for a tombstone), so that the personal
-	// vault, read for the directory and again for the index, is decrypted and decoded once (OI-85); nil outside a
-	// refresh, so that no old revision outlives it.
+	// opened holds the opened entries by blob hash (nil for a tombstone), so that a save or a sync decrypts and decodes
+	// only what changed (OI-85). Each rebuild keeps those of the accepted revisions, so no old one outlives the next index.
 	opened map[items.Hash]*entry
 	// report and findings are the health check of the index without network, computed on first use after a rebuild
 	// (healthReport, OI-85): an unlock that only serves autofill never runs it.
@@ -139,6 +127,7 @@ func (s *session) wipe() {
 	s.kek.Wipe()
 	s.sk.Wipe()
 	s.entries, s.former, s.report, s.findings = nil, nil, nil, nil
+	clear(s.opened)
 }
 
 func (s *session) personal() logs.ID {
@@ -157,8 +146,6 @@ func (s *session) personal() logs.ID {
 // and counted (05 SH-11). A local session (07 CS-18) reads the
 // offline copy and writes nothing: no maintenance, no gossip, no device record.
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
-	s.opened = map[items.Hash]*entry{}
-	defer func() { s.opened = nil }()
 	online := s.local == nil
 	if _, err := s.eng.SyncAccount(ctx); err != nil {
 		return nil, err
@@ -180,8 +167,8 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	if _, err := s.eng.SyncVault(ctx, s.personal()); err != nil {
 		return nil, err
 	}
-	personal := s.read(s.personal()) // read once: the directory and the org records
-	orgs := orgsIn(personal)
+	personal := plains(s.read(s.personal())) // read once: the directory and the org records
+	orgs := devicelayer.Orgs(personal)
 	l.Orgs = func() ([]devicelayer.Org, error) { return orgs, nil }
 	if online {
 		if err := l.PinOrgs(ctx); err != nil { // PN-4, OI-83
@@ -194,33 +181,33 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	anchor := !s.reanchor
 	if anchor {
 		l.ResumePersonalAnchor(ctx)
-		l.ResumeOrgAnchors(ctx)
+		s.alerts.invited = l.ResumeOrgAnchors(ctx)
 	}
 	s.alerts.settle = nil
 	if pending, _ := s.eng.OwesRotation(s.personal()); pending { // LoadKeyring could not complete it
 		s.alerts.settle = append(s.alerts.settle, settleFailure{vault: s.personal(), err: sync.ErrRotationPending})
 	}
 	vaults := []*vaultInfo{s.info(s.personal(), "Persönlich", "personal")}
-	dir := directory(personal)
+	dir := devicelayer.Directory(personal)
 	for _, v := range dir {
-		err := s.syncVault(ctx, v.id)
+		err := l.SyncVault(ctx, v.ID)
 		if errors.Is(err, logs.ErrAnchorPending) && anchor {
-			err = l.AnchorVault(ctx, v.id) // AN-1; only a writable device
+			err = l.AnchorVault(ctx, v.ID) // AN-1; only a writable device
 		}
 		if err != nil {
-			failed = append(failed, v.id)
-			if s.stops(ctx, v.id, err) {
-				vaults = append(vaults, s.info(v.id, v.name, "secrets"))
+			failed = append(failed, v.ID)
+			if s.stops(ctx, v.ID, err) {
+				vaults = append(vaults, s.info(v.ID, v.Name, "secrets"))
 				continue
 			}
-			s.owes(v.id, err)
+			s.owes(v.ID, err)
 			continue
 		}
-		delete(s.stopped, v.id)
+		delete(s.stopped, v.ID)
 		if anchor {
-			s.settle(ctx, l, v.id) // 05 RV-7, 04 HD-10; only a writable device
+			s.settle(ctx, l, v.ID) // 05 RV-7, 04 HD-10; only a writable device
 		}
-		vaults = append(vaults, s.info(v.id, v.name, "secrets"))
+		vaults = append(vaults, s.info(v.ID, v.Name, "secrets"))
 	}
 	var pending []logs.ID
 	shared, err := s.guard.ListVaults(ctx)
@@ -294,15 +281,6 @@ func known(vs []*vaultInfo, id logs.ID) bool {
 	return slices.ContainsFunc(vs, func(v *vaultInfo) bool { return v.id == id })
 }
 
-// syncVault loads the keys of a vault from the keyring (TK-2) and syncs it (SY-4).
-func (s *session) syncVault(ctx context.Context, v logs.ID) error {
-	if _, err := s.eng.LoadVaultKeys(ctx, s.d, v); err != nil {
-		return err
-	}
-	_, err := s.eng.SyncVault(ctx, v)
-	return err
-}
-
 // gossip runs the head cross-check between own devices (07 §7); only confirmed devices take part.
 func (s *session) gossip(ctx context.Context) error {
 	if s.d.Status() != account.StatusConfirmed {
@@ -315,9 +293,13 @@ func (s *session) gossip(ctx context.Context) error {
 	return err
 }
 
-// save writes the device record with the current saved device state (fresh wraps every time).
+// save writes the device record with the current saved device state (fresh wraps every time), unless another process
+// changed the client state it belongs to (07 CS-4a).
 func (s *session) save() error {
-	s.rec.Saved = sealSaved(s.kek, s.rec.Authority, s.d.Saved().Encode())
+	if err := s.eng.CheckStored(); err != nil {
+		return err
+	}
+	s.rec.Saved = devicelayer.SealSaved(s.kek, s.rec.Authority, s.d.Saved().Encode())
 	return s.app.saveRecord(s.rec)
 }
 
@@ -339,11 +321,9 @@ func (s *session) sharedInfo(v logs.ID) *vaultInfo {
 			members++
 		}
 	}
-	name := v.String()[:8]
-	for _, e := range s.read(v) {
-		if hasTag(e.plain, vaultNameTag) {
-			name = e.plain.Title
-		}
+	name, named := devicelayer.VaultTitle(plains(s.read(v)))
+	if !named {
+		name = shortID(v)
 	}
 	return &vaultInfo{id: v, name: name, section: section, shared: true, members: members, writable: s.canWrite(v)}
 }
@@ -392,9 +372,8 @@ func (s *session) read(v logs.ID) []*entry {
 	return out
 }
 
-// open opens one accepted item; nil for a tombstone (and for what read leaves out). During a refresh it remembers the
-// result by blob hash: a blob is immutable and its hash names it, so a second read of the same accepted revision gets
-// the same entry.
+// open opens one accepted item; nil for a tombstone (and for what read leaves out). It remembers the result by blob hash:
+// a blob is immutable and its hash names it, so a second read of the same accepted revision gets the same entry.
 func (s *session) open(v logs.ID, t items.Triple) *entry {
 	rev, err := s.eng.Open(v, logs.ID(t.Item))
 	if s.halted(v) {
@@ -411,63 +390,39 @@ func (s *session) open(v logs.ID, t items.Triple) *entry {
 		}
 		e = &entry{key: key{vault: v, item: logs.ID(t.Item)}, rev: rev, plain: p}
 	}
-	if s.opened != nil {
-		s.opened[t.Blob] = e
-	}
+	s.opened[t.Blob] = e
 	return e
 }
 
 // rebuild replaces the index with the items of vaults and drops the health findings of the old index.
 func (s *session) rebuild(vaults []*vaultInfo) {
 	s.keepLost(vaults)
-	idx := map[key]*entry{}
+	idx, opened := map[key]*entry{}, map[items.Hash]*entry{}
 	for _, v := range vaults {
 		for _, e := range s.read(v.id) {
-			if isRecord(e.plain) {
+			if devicelayer.IsRecord(e.plain) {
 				continue
 			}
 			idx[e.key] = e
 		}
+		for _, t := range s.eng.VaultState(v.id).Triples() {
+			if e, ok := s.opened[t.Blob]; ok {
+				opened[t.Blob] = e
+			}
+		}
 	}
-	s.vaults, s.entries, s.breach = vaults, idx, nil
+	s.vaults, s.entries, s.opened, s.breach = vaults, idx, opened, nil
 	// Only now: a refresh that breaks off keeps the old index, in which a stopped vault must stay one (04 HD-11).
 	maps.DeleteFunc(s.stopped, func(v logs.ID, _ sync.Contradiction) bool { return !known(vaults, v) })
 	s.report, s.findings = nil, nil
 	s.gen++
 }
 
-// isRecord reports whether an item is a directory record of the CLI.
-func isRecord(p *items.Plain) bool {
-	return slices.ContainsFunc(p.Tags, func(t string) bool { return strings.HasPrefix(t, recordPrefix) })
-}
-
-func hasTag(p *items.Plain, tag string) bool { return slices.Contains(p.Tags, tag) }
-
-type dirRef struct {
-	name string
-	id   logs.ID
-}
-
-// directory returns the secrets vaults recorded in the personal vault.
-func directory(personal []*entry) []dirRef {
-	var out []dirRef
-	for _, e := range personal {
-		if !hasTag(e.plain, dirTag) {
-			continue
-		}
-		for _, f := range e.plain.Fields {
-			if f.Label != dirLabel {
-				continue
-			}
-			b, err := hex.DecodeString(f.Value)
-			if err != nil {
-				continue
-			}
-			if len(b) != logs.IDSize {
-				continue
-			}
-			out = append(out, dirRef{name: e.plain.Title, id: logs.ID(b)})
-		}
+// plains returns the plaintexts of entries.
+func plains(es []*entry) []*items.Plain {
+	out := make([]*items.Plain, 0, len(es))
+	for _, e := range es {
+		out = append(out, e.plain)
 	}
 	return out
 }
@@ -491,32 +446,15 @@ func (s *session) vault(id logs.ID) (*vaultInfo, bool) {
 	return nil, false
 }
 
-// favoritesAD is the associated data of the favourites file (07 KS-8, CS-2).
-func (s *session) favoritesAD() []byte {
-	ad, _ := cbor.Marshal(struct {
-		Holder  logs.ID `cbor:"holder"`
-		File    string  `cbor:"file"`
-		Counter uint64  `cbor:"counter"`
-	}{s.rec.Authority, fileFavorites, 0})
-	return ad
-}
-
 // loadFavorites reads the favourites; a missing file is an empty set.
 func (s *session) loadFavorites() error {
-	raw, err := s.app.files().Load(fileFavorites)
+	var list [][2]logs.ID
+	err := s.loadFile(fileFavorites, maxLocalFile, &list)
 	if errors.Is(err, sync.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
-	}
-	pt, err := crypto.CAEADOpen(s.sk, "client-state", s.favoritesAD(), raw)
-	if err != nil {
-		return sync.ErrState
-	}
-	var list [][2]logs.ID
-	if err := cbor.Unmarshal(pt, &list); err != nil {
-		return sync.ErrState
 	}
 	if len(list) > maxFavorites {
 		return sync.ErrState
@@ -539,9 +477,7 @@ func (s *session) saveFavorites() error {
 		}
 		return slices.Compare(a[1][:], b[1][:])
 	})
-	b, _ := cbor.Marshal(list) // fixed types always encode
-	ct, _ := crypto.CAEADSeal(s.sk, "client-state", s.favoritesAD(), b)
-	return s.app.files().Save(fileFavorites, ct)
+	return s.saveFile(fileFavorites, list)
 }
 
 // healthReport returns the health findings of the index without network (spec/10) for the badges and the security

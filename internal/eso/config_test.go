@@ -64,7 +64,7 @@ func TestParseConfig(t *testing.T) {
 		"plus in name":       configJSON(clientJSON("a+b", tokenA, false, "symbolon://prod/*")),
 		"comma in name":      configJSON(clientJSON("a,b", tokenA, false, "symbolon://prod/*")),
 		"brace in name":      configJSON(clientJSON("e{so", tokenA, false, "symbolon://prod/*")),
-		"long name":          configJSON(clientJSON(strings.Repeat("a", maxClient+1), tokenA, false, "symbolon://prod/*")),
+		"long name":          configJSON(clientJSON(strings.Repeat("a", 64), tokenA, false, "symbolon://prod/*")),
 		"hash not hex":       strings.Replace(configJSON(good), TokenHash(tokenA), strings.Repeat("z", 64), 1),
 		"hash short":         strings.Replace(configJSON(good), TokenHash(tokenA), "abcd", 1),
 		"hash long":          strings.Replace(configJSON(good), TokenHash(tokenA), TokenHash(tokenA)+"ab", 1),
@@ -85,8 +85,8 @@ func TestParseConfig(t *testing.T) {
 	mustConfig(t, at+strings.Repeat(" ", MaxConfig-len(at)))
 	// Names with the first and last characters of each range.
 	mustConfig(t, configJSON(clientJSON("a0-z9", tokenA, false, "symbolon://prod/*")))
-	// A long name of exactly maxClient characters and digits first are fine.
-	mustConfig(t, configJSON(clientJSON("9"+strings.Repeat("a-", (maxClient-1)/2), tokenA, false, "symbolon://prod/*")))
+	// A long name of exactly 63 characters and digits first are fine.
+	mustConfig(t, configJSON(clientJSON("9"+strings.Repeat("a-", 31), tokenA, false, "symbolon://prod/*")))
 }
 
 func TestCheckToken(t *testing.T) {
@@ -115,8 +115,8 @@ func TestAuthenticate(t *testing.T) {
 	if short.Authenticate("short") != nil {
 		t.Fatal("short token authenticated")
 	}
-	if ErrRef.Error() != "eso: invalid reference" {
-		t.Fatal(ErrRef.Error())
+	if ErrToken.Error() != "eso: invalid token" {
+		t.Fatal(ErrToken.Error())
 	}
 	for _, tok := range []string{"", "short", strings.Repeat("Z", 64), TokenHash(tokenA), tokenA + "x"} {
 		if got := c.Authenticate(tok); got != nil {

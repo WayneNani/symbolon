@@ -466,11 +466,7 @@ func TestLoadOffline(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	files.failLoad = nil
-	seal := func(pt []byte) {
-		ct, err := crypto.CAEADSeal(stateKey, "client-state", offlineAssoc(holder, FileOffline), pt)
-		must(t, err)
-		must(t, files.Save(FileOffline, ct))
-	}
+	seal := func(pt []byte) { must(t, files.Save(FileOffline, SealFile(stateKey, holder, FileOffline, 0, pt))) }
 	must(t, files.Save(FileOffline, []byte{1, 2, 3}))
 	if _, err := LoadOffline(files, stateKey, holder); !errors.Is(err, ErrOfflineCopy) {
 		t.Fatalf("does not open: %v", err)

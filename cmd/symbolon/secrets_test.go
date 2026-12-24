@@ -225,7 +225,10 @@ func TestPickAmbiguous(t *testing.T) {
 	if _, err := pick([]machine.Secret{a, b}, ref{vault: "prod", item: "id:AB000000"}); err == nil {
 		t.Fatal("ambiguous id prefix accepted")
 	}
-	got, err := pick([]machine.Secret{a, b}, ref{vault: "prod", item: "id:" + b.Item.String()})
+	if _, err := parseRef("prod/twin"); err == nil { // without symbolon://
+		t.Fatal("reference without its scheme accepted")
+	}
+	got, err := pick([]machine.Secret{a, b}, ref{vault: "prod", item: "id:" + strings.ToUpper(b.Item.String())}) // hex digits in either case
 	if err != nil || got.Item != b.Item {
 		t.Fatalf("full id: %v", err)
 	}

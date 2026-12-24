@@ -97,18 +97,6 @@ type offlineMember struct {
 	Role string  `cbor:"role"`
 }
 
-// offlineAD is the associated data of the copy (07 CS-2: written with counter 0, like the favourites).
-type offlineAD struct {
-	Holder  logs.ID `cbor:"holder"`
-	File    string  `cbor:"file"`
-	Counter uint64  `cbor:"counter"`
-}
-
-func offlineAssoc(holder logs.ID, file string) []byte {
-	ad, _ := cbor.Marshal(offlineAD{Holder: holder, File: file}) // fixed types always encode
-	return ad
-}
-
 // entry is a recorded log entry.
 type entry struct {
 	hash logs.Hash
@@ -459,7 +447,7 @@ func loadSealed(files sync.Store, key crypto.Secret, holder logs.ID, name string
 	if len(raw) == 0 {
 		return nil, nil
 	}
-	pt, err := crypto.CAEADOpen(key, "client-state", offlineAssoc(holder, name), raw)
+	pt, err := OpenFile(key, holder, name, 0, raw)
 	if err != nil {
 		return nil, ErrOfflineCopy
 	}
@@ -525,13 +513,12 @@ func (c *OfflineCopy) Flush() {
 	pt, _ := cbor.Marshal(f) // fixed types always encode
 	out := []byte{}
 	if len(pt) <= offlineLimit {
-		out, _ = crypto.CAEADSeal(c.key, "client-state", offlineAssoc(c.holder, FileOffline), pt) // a 32-byte K_state
+		out = SealFile(c.key, c.holder, FileOffline, 0, pt)
 	}
 	if c.files.Save(FileOffline, out) != nil {
 		return
 	}
-	sealed, _ := crypto.CAEADSeal(c.key, "client-state", offlineAssoc(c.holder, FileOfflineDigest), digest)
-	if c.files.Save(FileOfflineDigest, sealed) == nil {
+	if c.files.Save(FileOfflineDigest, SealFile(c.key, c.holder, FileOfflineDigest, 0, digest)) == nil {
 		c.digest = digest
 	}
 }

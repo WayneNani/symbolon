@@ -20,6 +20,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/ctap/attestation"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -779,34 +780,19 @@ func newKeyMarks() keyMarks {
 
 func (s *session) marks() keyMarks { return keyMarks{s.unchecked, s.anchors, s.deviceOnly} }
 
-func (s *session) keyChecksAD() []byte { return keyChecksAD(s.rec.Authority) }
-
-func keyChecksAD(holder logs.ID) []byte {
-	ad, _ := cbor.Marshal(struct {
-		Holder  logs.ID `cbor:"holder"`
-		File    string  `cbor:"file"`
-		Counter uint64  `cbor:"counter"`
-	}{holder, fileKeyChecks, 0})
-	return ad
-}
-
 // loadKeyChecks reads the sealed copy; found is false when the file does not exist.
 func (s *session) loadKeyChecks() (checks map[logs.Hash]keyCheck, found bool, err error) {
 	m := newKeyMarks()
 	s.unchecked, s.anchors, s.deviceOnly = m.unchecked, m.anchors, m.deviceOnly
-	raw, err := s.app.files().Load(fileKeyChecks)
+	var list []keyCheckEntry
+	err = s.loadFile(fileKeyChecks, maxLocalFile, &list)
 	if errors.Is(err, sync.ErrNotFound) {
 		return map[logs.Hash]keyCheck{}, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	var list []keyCheckEntry
-	pt, err := crypto.CAEADOpen(s.sk, "client-state", s.keyChecksAD(), raw)
-	if err == nil {
-		err = cbor.Unmarshal(pt, &list)
-	}
-	if err != nil || len(list) > maxKeyEntries {
+	if len(list) > maxKeyEntries {
 		return nil, false, sync.ErrState
 	}
 	checks = map[logs.Hash]keyCheck{}
@@ -842,8 +828,7 @@ func sealKeyChecks(sk crypto.Secret, holder logs.ID, checks map[logs.Hash]keyChe
 	}
 	slices.SortFunc(list, func(a, b keyCheckEntry) int { return bytes.Compare(a.Credential[:], b.Credential[:]) })
 	b, _ := cbor.Marshal(list) // fixed types always encode
-	ct, _ := crypto.CAEADSeal(sk, "client-state", keyChecksAD(holder), b)
-	return ct
+	return devicelayer.SealFile(sk, holder, fileKeyChecks, 0, b)
 }
 
 // pruneKeyChecks keeps only the checks of the record's entries.

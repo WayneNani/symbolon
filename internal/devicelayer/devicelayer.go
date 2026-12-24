@@ -3,9 +3,10 @@
 // authorities (05 RV-5, OI-140), completing a pending rotation (AL-5), the re-anchoring after the own rotation (03
 // AN-2) and of org logs and vaults that wait for it (RV-2a), the sharing follow-ups (05 SH-9), the org pins of a
 // device that joined without a handover (PN-4), the choice of the account log to restore from (FR-2, 07 CS-13), the
-// check that an approval signs exactly the proposal the user saw (13 QU-4) and the offline copy of the apps (07
-// CS-18). The callers keep their device records, data directories and messages; they hand this package their
-// engine, device and a few functions (Session).
+// check that an approval signs exactly the proposal the user saw (13 QU-4), writing items (04 SY-3), the records of the
+// clients (04 IT-15), sealing local files (07 CS-2), presenting an IdP login (24 IP-9) and the offline copy of the apps
+// (07 CS-18). The callers keep their device records, data directories and messages; they hand this package their engine,
+// device and a few functions (Session).
 package devicelayer
 
 import (
@@ -347,12 +348,10 @@ func (s *Session) Reanchor(ctx context.Context) error {
 	return errors.Join(failed...)
 }
 
-// OrgRefused reports whether the server refused an org log to the account: it is no longer a member (RV-3).
+// OrgRefused reports whether the server refused an org log to the account: it is no longer a member (RV-3), or only
+// invited again (SH-3).
 func OrgRefused(err error) bool {
-	if errors.Is(err, sync.ErrForbidden) {
-		return true
-	}
-	return errors.Is(err, sync.ErrNotFound)
+	return errors.Is(err, sync.ErrForbidden) || errors.Is(err, sync.ErrNotFound) || errors.Is(err, sync.ErrInvited)
 }
 
 // ReanchorVault re-anchors one vault after the own rotation (03 AN-2, 05 §6 step 5): in a vault the account

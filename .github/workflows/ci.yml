@@ -1,7 +1,7 @@
 name: ci
 
 # Target: about 10 minutes for a push or pull request (docs/ci.md "Laufzeit"): the slow parts run in parallel jobs
-# (race detector of cmd/symbolon in four shards, condition coverage in two halves, server gates apart from the server
+# (race detector of cmd/symbolon in four shards, mutation testing in four parts, server gates apart from the server
 # tests), Android and the extension's end-to-end test only when their parts change. A full run of every job (manual
 # start, or nightly.yml after changes on main) is what release.yml requires before a tag.
 on:
@@ -53,7 +53,7 @@ jobs:
           match() { if printf '%s\n' "$files" | grep -qE "$1"; then echo true; else echo false; fi; }
           shared='|^go\.(mod|sum)$|^Makefile$|^\.github/workflows/ci\.yml$'
           {
-            echo "android=$(match "^(android|mobile|tools/android)/$shared")"
+            echo "android=$(match "^(android|mobile|tools/android)/|^ui/src/backend/values\.json$shared")"
             echo "e2e=$(match "^(extension|cmd/symbolon-nm|internal/nmhost|internal/vaultapp|core/browserext)/$shared")"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
@@ -99,8 +99,24 @@ jobs:
       - name: Unicode version of the NFC tables in every shipped module (spec/01 EN-4a)
         run: make unicode-version
 
-  # Race detector over every package except cmd/symbolon (race-cli-*), internal/vaultapp (race-vaultapp) and server/
-  # (server-db).
+  # Race detector: core/ in race-core, every other package in race, except cmd/symbolon (race-cli-*), internal/vaultapp
+  # (race-vaultapp) and server/ (server-db).
+  race-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Tests with race detector (core)
+        run: make race-core
+
   race:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -270,17 +286,20 @@ jobs:
       - name: Tests in the test generation and release guards
         run: make test-testgen
 
-  # Mutation testing of the lines a pull request changes in the strict packages (mutonce -diff, gate 95 %): catches
-  # tests that execute code without checking its result, which the coverage gates cannot see. The full run over all
-  # strict packages is nightly (nightly.yml). Two jobs, each with a part of the operators and the gate for itself: a
-  # large pull request would wait longest for this test. Together they have every operator (TestMutationDiffOperators).
-  mutation-diff:
+  # Mutation testing of the lines a pull request changes in the strict packages: catches tests that execute code without
+  # checking its result, which the coverage gates cannot see (the full run is nightly). Four equal parts, and
+  # mutation-diff holds their sum against the gate: a part of a small change has too few mutants for a percentage.
+  mutation-diff-part:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       BASE_REF: ${{ github.base_ref }}
-      OPS: SBR,ERR
+      SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -290,43 +309,31 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Mutation testing of the changed lines (mutonce, score >= 95 %)
-        run: make mutonce MUTONCE_MIN=95 MUTONCE_FLAGS="-diff origin/${BASE_REF} -ops ${OPS}" MUTONCE_JSON=mutonce-diff.json
+      - name: Mutation testing of the changed lines (mutonce)
+        run: make mutonce MUTONCE_MIN=0 MUTONCE_FLAGS="-diff origin/${BASE_REF} -shard ${SHARD}" MUTONCE_JSON=mutonce-diff.json
       - name: Upload mutation report
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-diff-report
+          name: mutation-diff-${{ matrix.shard }}
           path: mutonce-diff.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
 
-  mutation-diff-2:
-    if: ${{ github.event_name == 'pull_request' }}
+  mutation-diff:
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    needs: mutation-diff-part
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      BASE_REF: ${{ github.base_ref }}
-      OPS: ROR,LCR,AOR,RET,SEL
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
-          cache: false
-      - name: Mutation testing of the changed lines (mutonce, score >= 95 %)
-        run: make mutonce MUTONCE_MIN=95 MUTONCE_FLAGS="-diff origin/${BASE_REF} -ops ${OPS}" MUTONCE_JSON=mutonce-diff.json
-      - name: Upload mutation report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutation-diff-report-2
-          path: mutonce-diff.json
-          if-no-files-found: ignore
-          retention-days: 14
+          pattern: mutation-diff-*
+          path: reports
+      - name: Score of all parts (>= 95 %)
+        run: scripts/mutonce-sum.sh 95 reports/*/mutonce-diff.json
 
   # Server integration tests against a real Postgres (RLS, triggers, access matrix) under the race detector, the
   # end-to-end test (core/sync engines through core/client over TLS against the server, server/internal/e2e) and the
@@ -412,6 +419,7 @@ jobs:
   # logins at unprivileged sshd instances on 127.0.0.1, hostile clients, the peer check with a second user.
   ssh-interop:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -431,6 +439,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -447,6 +456,7 @@ jobs:
   # tests with axe and the coverage gate, production build under the strict CSP.
   ui:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: ui
@@ -478,6 +488,7 @@ jobs:
   # The release build is the container build (make desktop, tools/desktop/Containerfile).
   desktop-linux:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       SYMBOLON_REQUIRE_DBUS: "1"
       TMPDIR: /dev/shm
@@ -593,6 +604,7 @@ jobs:
   # job only checks that the platform-independent client packages of the app compile for both systems.
   desktop-cross:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -614,6 +626,7 @@ jobs:
   # with the published hashes in share/SHA256SUMS.
   share:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: share
@@ -642,6 +655,7 @@ jobs:
 
   extension:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: extension
@@ -710,6 +724,7 @@ jobs:
 
   repo-hygiene:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

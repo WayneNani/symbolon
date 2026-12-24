@@ -4,29 +4,24 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"strings"
-	gosync "sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/machinehost"
 )
 
 // Defaults of the environment (docs/kubernetes.md).
 const (
 	DefaultListen = "0.0.0.0:8443"
-	DefaultHealth = "127.0.0.1:8081"
 	DefaultCert   = "/etc/symbolon-eso/tls/tls.crt"
 	DefaultKey    = "/etc/symbolon-eso/tls/tls.key"
 	DefaultConfig = "/etc/symbolon-eso/config/config.json"
@@ -35,17 +30,6 @@ const (
 	DefaultFresh  = 15 * time.Second
 )
 
-// ShutdownTimeout bounds the graceful shutdown (KE-16).
-const ShutdownTimeout = 10 * time.Second
-
-// maxCA bounds the server CA file.
-const maxCA = 1 << 20
-
-// DialFunc signs the machine in at server (05 §17 SV-9). roots is the CA pool of SYMBOLON_ESO_SERVER_CA (nil: the
-// system roots). A failure to reach the server must match machine.ErrUnreachable.
-type DialFunc func(ctx context.Context, server string, roots *x509.CertPool, account logs.ID,
-	id *machine.Identity) (sync.Transport, error)
-
 // Env is the process environment of Main.
 type Env struct {
 	Getenv func(string) string
@@ -53,7 +37,7 @@ type Env struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Now    func() time.Time
-	Dial   DialFunc
+	Dial   machinehost.DialFunc
 	// Started receives the bound addresses of the webhook and the health listener (tests); nil means none.
 	Started func(api, health string)
 	// Listen opens the listeners (tests); nil means net.Listen.
@@ -97,7 +81,7 @@ type settings struct {
 
 func (e Env) settings() (*settings, error) {
 	s := &settings{listen: e.setting("SYMBOLON_ESO_LISTEN", DefaultListen),
-		health: e.setting("SYMBOLON_ESO_HEALTH_LISTEN", DefaultHealth),
+		health: e.setting("SYMBOLON_ESO_HEALTH_LISTEN", machinehost.DefaultHealth),
 		cert:   e.setting("SYMBOLON_ESO_TLS_CERT", DefaultCert), key: e.setting("SYMBOLON_ESO_TLS_KEY", DefaultKey),
 		config: e.setting("SYMBOLON_ESO_CONFIG", DefaultConfig), seed: e.setting("SYMBOLON_ESO_SEED", DefaultSeed),
 		state: e.setting("SYMBOLON_ESO_STATE", DefaultState), serverCA: e.Getenv("SYMBOLON_ESO_SERVER_CA")}
@@ -108,17 +92,17 @@ func (e Env) settings() (*settings, error) {
 	if fresh < 0 {
 		return nil, fmt.Errorf("%w: SYMBOLON_ESO_FRESH is negative", ErrSetup)
 	}
-	if fresh > MaxFresh {
-		return nil, fmt.Errorf("%w: SYMBOLON_ESO_FRESH is above %s", ErrSetup, MaxFresh)
+	if fresh > machinehost.MaxFresh {
+		return nil, fmt.Errorf("%w: SYMBOLON_ESO_FRESH is above %s", ErrSetup, machinehost.MaxFresh)
 	}
 	s.fresh = fresh
-	if !loopback(s.health) {
+	if !machinehost.Loopback(s.health) {
 		return nil, fmt.Errorf("%w: SYMBOLON_ESO_HEALTH_LISTEN must be a loopback address (KE-15)", ErrSetup)
 	}
 	switch e.Getenv("SYMBOLON_ESO_PLAINTEXT") {
 	case "":
 	case "true":
-		if !loopback(s.listen) {
+		if !machinehost.Loopback(s.listen) {
 			return nil, fmt.Errorf("%w: SYMBOLON_ESO_PLAINTEXT needs a loopback listen address (KE-6)", ErrSetup)
 		}
 		s.plaintext = true
@@ -126,12 +110,6 @@ func (e Env) settings() (*settings, error) {
 		return nil, fmt.Errorf("%w: SYMBOLON_ESO_PLAINTEXT is \"true\" or unset", ErrSetup)
 	}
 	return s, nil
-}
-
-// loopback reports whether addr is host:port with a loopback IP address.
-func loopback(addr string) bool {
-	host, _, _ := net.SplitHostPort(addr) // no host on an error; a nil IP is not loopback
-	return net.ParseIP(host).IsLoopback()
 }
 
 // Serve runs the service until ctx ends (KE-15, KE-16): configuration, seed and machine first (any failure stops
@@ -142,7 +120,7 @@ func Serve(ctx context.Context, env Env) error {
 		return err
 	}
 	logger := slog.New(slog.NewJSONHandler(env.Stderr, nil))
-	raw, err := readMounted(s.config, MaxConfig)
+	raw, err := machinehost.ReadFile(s.config, MaxConfig)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConfig, err)
 	}
@@ -150,24 +128,21 @@ func Serve(ctx context.Context, env Env) error {
 	if err != nil {
 		return err
 	}
-	roots, err := serverRoots(s.serverCA)
+	roots, err := machinehost.Roots(s.serverCA)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: SYMBOLON_ESO_SERVER_CA: %w", ErrSetup, err)
 	}
 	var tlsConf *tls.Config
 	if !s.plaintext {
-		cf := &certFiles{cert: s.cert, key: s.key}
-		if _, err := cf.get(nil); err != nil {
-			return err
+		if tlsConf, err = machinehost.ServerTLS(s.cert, s.key); err != nil {
+			return fmt.Errorf("%w: TLS: %w", ErrSetup, err)
 		}
-		tlsConf = &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: cf.get}
 	}
 	platform, store, reseeded, err := Seed(s.seed, s.state)
 	if err != nil {
 		return err
 	}
-	unix := func() uint64 { return uint64(env.Now().Unix()) } //nolint:gosec // G115: clock seconds
-	m, err := machine.Open(store, platform, unix)
+	m, err := machine.Open(store, platform, machinehost.UnixClock(env.Now))
 	if err != nil {
 		return fmt.Errorf("%w: the machine does not open: %w", ErrSeed, err)
 	}
@@ -176,45 +151,23 @@ func Serve(ctx context.Context, env Env) error {
 		return env.Dial(ctx, st.Server, roots, st.Trust.Account.Account, m.Identity())
 	}
 	var ready atomic.Bool
-	h := &Handler{Config: cfg, Source: NewMachineSource(m, dial, s.fresh, env.Now), Logger: logger,
+	h := &Handler{Config: cfg, Source: machinehost.NewMachineSource(m, dial, s.fresh, env.Now), Logger: logger,
 		Ready: ready.Load, Now: env.Now}
-	listen := env.Listen
-	if listen == nil {
-		listen = net.Listen
-	}
-	api, err := listen("tcp", s.listen)
+	host, err := machinehost.Start(machinehost.Config{API: s.listen, TLS: tlsConf, Handler: h,
+		WriteTimeout: 40 * time.Second, MaxHeaderBytes: 8 << 10, Health: s.health, Probes: healthHandler(ready.Load),
+		Logger: logger, Listen: env.Listen})
 	if err != nil {
 		return err
 	}
-	if tlsConf != nil {
-		api = tls.NewListener(api, tlsConf)
-	}
-	hl, err := listen("tcp", s.health)
-	if err != nil {
-		_ = api.Close()
-		return err
-	}
-	quiet := log.New(quietWriter{logger}, "", 0)
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: quiet}
-	hs := &http.Server{Handler: healthHandler(ready.Load), ReadHeaderTimeout: 5 * time.Second, ErrorLog: quiet}
-	logStart(logger, s, cfg, st, reseeded, api.Addr().String(), hl.Addr().String())
-	done := make(chan error, 2)
-	go func() { done <- srv.Serve(api) }()
-	go func() { done <- hs.Serve(hl) }()
+	logStart(logger, s, cfg, st, reseeded, host.API, host.Health)
 	ready.Store(true)
 	if env.Started != nil {
-		env.Started(api.Addr().String(), hl.Addr().String())
+		env.Started(host.API, host.Health)
 	}
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-	}
+	err = host.Wait(ctx)
 	ready.Store(false)
-	sctx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
-	defer cancel()
 	logger.Info("symbolon-eso stopping")
-	return errors.Join(err, srv.Shutdown(sctx), hs.Shutdown(sctx))
+	return errors.Join(err, host.Shutdown())
 }
 
 // logStart logs the configuration without secrets (KE-14).
@@ -232,65 +185,6 @@ func logStart(logger *slog.Logger, s *settings, cfg *Config, st machine.State, r
 		"reseeded", reseeded, "fresh", s.fresh.String(), "cache_ttl_s", st.TTL)
 }
 
-// serverRoots loads the CA pool of the Symbolon server (nil without a file: the system roots).
-func serverRoots(path string) (*x509.CertPool, error) {
-	if path == "" {
-		return nil, nil
-	}
-	b, err := readMounted(path, maxCA)
-	if err != nil {
-		return nil, fmt.Errorf("%w: SYMBOLON_ESO_SERVER_CA: %w", ErrSetup, err)
-	}
-	p := x509.NewCertPool()
-	if !p.AppendCertsFromPEM(b) {
-		return nil, fmt.Errorf("%w: SYMBOLON_ESO_SERVER_CA holds no PEM certificate", ErrSetup)
-	}
-	return p, nil
-}
-
-// certFiles serves the TLS certificate from files and loads them again when either changed (cert-manager or a
-// re-created Secret, KE-6).
-type certFiles struct {
-	cert, key string
-	mu        gosync.Mutex
-	stamp     [2]fileStamp
-	c         *tls.Certificate
-}
-
-// fileStamp identifies the contents of a file by size and modification time.
-type fileStamp struct{ size, mod int64 }
-
-func (f *certFiles) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	stamp, err := stamps(f.cert, f.key)
-	if err != nil {
-		return nil, fmt.Errorf("%w: TLS: %w", ErrSetup, err)
-	}
-	if stamp == f.stamp {
-		return f.c, nil
-	}
-	c, err := tls.LoadX509KeyPair(f.cert, f.key)
-	if err != nil {
-		return nil, fmt.Errorf("%w: TLS: %w", ErrSetup, err)
-	}
-	f.stamp, f.c = stamp, &c
-	return f.c, nil
-}
-
-// stamps identifies the current contents of the two files.
-func stamps(cert, key string) ([2]fileStamp, error) {
-	var out [2]fileStamp
-	for i, p := range []string{cert, key} {
-		fi, err := os.Stat(p)
-		if err != nil {
-			return out, err
-		}
-		out[i] = fileStamp{size: fi.Size(), mod: fi.ModTime().UnixNano()}
-	}
-	return out, nil
-}
-
 // healthHandler serves /healthz and /readyz (KE-15).
 func healthHandler(ready func() bool) http.Handler {
 	mux := http.NewServeMux()
@@ -305,51 +199,17 @@ func healthHandler(ready func() bool) http.Handler {
 	return mux
 }
 
-// quietWriter replaces the HTTP server's error lines, which can name client addresses, by a fixed message (KE-14).
-type quietWriter struct{ logger *slog.Logger }
-
-func (q quietWriter) Write(p []byte) (int, error) {
-	q.logger.Warn("http server error (details withheld)")
-	return len(p), nil
-}
-
-// healthPaths are the probes of the healthcheck command.
-var healthPaths = map[string]string{"live": "/healthz", "ready": "/readyz"}
-
-func healthUsage(env Env) int {
-	_, _ = fmt.Fprintln(env.Stderr, "usage: symbolon-eso healthcheck live|ready")
-	return 2
-}
-
-// healthcheck asks the health listener of a running service (KE-15): "live" for /healthz, "ready" for /readyz;
-// 0 for 200.
+// healthcheck asks the health listener of a running service (KE-15).
 func healthcheck(ctx context.Context, args []string, env Env) int {
-	if len(args) != 1 {
-		return healthUsage(env)
+	code := 2
+	if len(args) == 1 {
+		addr := env.setting("SYMBOLON_ESO_HEALTH_LISTEN", machinehost.DefaultHealth)
+		code = machinehost.Healthcheck(ctx, addr, args[0], env.Stderr) //nolint:gosec // G602: one element
 	}
-	path, ok := healthPaths[args[0]]
-	if !ok {
-		return healthUsage(env)
+	if code == 2 {
+		_, _ = fmt.Fprintln(env.Stderr, "usage: symbolon-eso healthcheck live|ready")
 	}
-	addr := env.setting("SYMBOLON_ESO_HEALTH_LISTEN", DefaultHealth)
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+path, nil)
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, "healthcheck:", err)
-		return 1
-	}
-	res, err := (&http.Client{Transport: &http.Transport{Proxy: nil}}).Do(req)
-	if err != nil {
-		_, _ = fmt.Fprintln(env.Stderr, "healthcheck:", err)
-		return 1
-	}
-	_ = res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		_, _ = fmt.Fprintln(env.Stderr, "healthcheck: status", res.StatusCode)
-		return 1
-	}
-	return 0
+	return code
 }
 
 // hashToken reads one token line from stdin and prints its hash (KE-6).

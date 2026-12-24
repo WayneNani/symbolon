@@ -220,7 +220,7 @@ func itemContent(p *items.Plain, title string, only []string) (sharelink.Content
 		if name == "" {
 			name = f.Kind
 		}
-		all = append(all, sharelink.Field{Name: name, Value: f.Value, Concealed: secretKinds[f.Kind]})
+		all = append(all, sharelink.Field{Name: name, Value: f.Value, Concealed: items.SecretKind(f.Kind)})
 	}
 	if p.Notes != "" {
 		all = append(all, sharelink.Field{Name: "Notes", Value: p.Notes, Concealed: true})

@@ -570,8 +570,12 @@ func TestAnchoring(t *testing.T) { // AN-1 along the head chain
 		if err != nil || !slices.Equal(got, []Waiting{{Account: c.acctA, Seq: 2}, {Account: c.acctB, Seq: 4}}) {
 			t.Fatalf("reopened: %v %v", got, err)
 		}
+		got, err = c.state.Waiting(c.reader, []Step{s1, headBy(t, c, &s1, c.authorB, c.idB)}, c.blobs)
+		if err != nil || !slices.Equal(got, []Waiting{{Account: c.acctB, Seq: 1}, {Account: c.acctB, Seq: 2}}) {
+			t.Fatalf("every head of an author: %v %v", got, err)
+		}
 		got, err = c.state.Waiting(c.reader, []Step{s1, headBy(t, c, &s1, anchored, c.idB)}, c.blobs)
-		if err != nil || len(got) != 0 || got == nil {
+		if err != nil || len(got) != 0 {
 			t.Fatalf("anchored: %v %v", got, err)
 		}
 		if got, err := c.state.Waiting(c.reader, []Step{s2}, c.blobs); err == nil || got != nil {

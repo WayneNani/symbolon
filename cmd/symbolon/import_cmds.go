@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,8 +15,6 @@ import (
 	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/sync"
-	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/importworker"
 )
 
@@ -26,9 +23,6 @@ import (
 
 const importUsage = "import <file> [--format auto|kdbx|1pux|bitwarden|csv|cxf|ppk|symbolon] [--vault V] [--dry-run] " +
 	"[--key-file F] [--map prop=column,...] [--allow-duplicates] [--yes]"
-
-// importBatch is the number of items written per head (04 SY-5: head records are at most 64 KiB).
-const importBatch = 100
 
 // streamLimits bound what the parent accepts from the worker (IE-5).
 var streamLimits = importer.DefaultStreamLimits
@@ -87,7 +81,7 @@ func cmdImport(ctx context.Context, e *env, args []string) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
-	if err := x.writeImport(ctx, vault, plan.items); err != nil {
+	if err := x.layer().WriteImport(ctx, x.conn, vault, plan.items, e.clock()); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Imported %d items into %s.\n", len(plan.items), x.vaultName(vault))
@@ -285,41 +279,15 @@ func (x *device) planImport(vault logs.ID, res *importer.Result, allowDup bool) 
 	if err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{}
+	var live []*items.Plain
 	for _, en := range es {
 		if listed(en.plain) {
-			seen[dupKey(en.plain)] = true
+			live = append(live, en.plain)
 		}
 	}
 	plan := &importPlan{}
-	for _, it := range res.Items {
-		k := dupKey(it.Plain)
-		if seen[k] {
-			if !allowDup {
-				plan.duplicates = append(plan.duplicates, it.Plain.Title)
-				continue
-			}
-		}
-		seen[k] = true
-		plan.items = append(plan.items, it)
-	}
+	plan.items, plan.duplicates = importer.WithoutDuplicates(live, res.Items, allowDup)
 	return plan, nil
-}
-
-// dupKey is title, first username and first URL (IE-19).
-func dupKey(p *items.Plain) string {
-	url := ""
-	if len(p.URLs) > 0 {
-		url = p.URLs[0]
-	}
-	user := ""
-	for _, f := range p.Fields {
-		if f.Kind == items.KindUsername {
-			user = f.Value
-			break
-		}
-	}
-	return p.Title + "\x00" + user + "\x00" + url
 }
 
 // printImport prints the summary (IE-19): counts, skips, duplicates, hints and the isolation level, never a value;
@@ -367,81 +335,3 @@ func printImport(e *env, res *importer.Result, plan *importPlan, level string, d
 
 // quoteArg quotes a title for a shell command line.
 func quoteArg(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
-// writeImport writes the items: those without attachments in batches of importBatch per head, the others one by
-// one after their attachments were uploaded (IE-19, AT-6).
-func (x *device) writeImport(ctx context.Context, vault logs.ID, list []importer.Item) error {
-	now := x.e.clock()
-	var batch []*items.Plain
-	var unread devicelayer.Unread
-	for _, it := range list {
-		stampPassword(nil, it.Plain, now)
-		if len(it.Attachments) > 0 {
-			if err := unread.Next(x.writeWithAttachments(ctx, vault, it)); err != nil {
-				return err
-			}
-			continue
-		}
-		batch = append(batch, it.Plain)
-		if len(batch) == importBatch {
-			if err := unread.Next(x.writeBatch(ctx, vault, batch)); err != nil {
-				return err
-			}
-			batch = nil
-		}
-	}
-	if len(batch) > 0 {
-		return x.writeBatch(ctx, vault, batch) // it settles or repeats what was not read back
-	}
-	return unread.Err
-}
-
-// writeWithAttachments uploads the attachments of one new item and writes it.
-func (x *device) writeWithAttachments(ctx context.Context, vault logs.ID, it importer.Item) error {
-	return x.writeItemWith(ctx, vault, logs.NewID(), func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
-		p := *it.Plain
-		p.Attachments = nil
-		for _, a := range it.Attachments {
-			ref, err := sync.UploadAttachment(ctx, x.conn, vault, k, a.Name, a.MediaType, uint64(len(a.Data)),
-				bytes.NewReader(a.Data))
-			if err != nil {
-				return nil, err
-			}
-			p.Attachments = append(p.Attachments, *ref)
-		}
-		return &p, nil
-	})
-}
-
-// writeBatch writes new items through one head. After a lost race (SY-3), and while the server or the new key of a
-// rotation lags behind the log (05 RV-9), the vault is synced and the batch sealed again under fresh keys.
-func (x *device) writeBatch(ctx context.Context, vault logs.ID, batch []*items.Plain) error {
-	return x.layer().Write(ctx, vault, false, func() error { return x.tryBatch(ctx, vault, batch) })
-}
-
-func (x *device) tryBatch(ctx context.Context, vault logs.ID, batch []*items.Plain) error {
-	if err := x.layer().PrepareWrite(ctx, vault); err != nil { // 05 RV-7: no new revision under the old key
-		return err
-	}
-	pos, epoch := x.eng.Position(vault)
-	tk, err := x.eng.Keys().TK(items.ID(vault), epoch)
-	if err != nil {
-		return err
-	}
-	st := x.eng.VaultState(vault)
-	sealed := make([]*items.Sealed, 0, len(batch))
-	for _, p := range batch {
-		k := st.NextRevisionKey(items.ID(logs.NewID()))
-		s, err := items.Seal(k, tk, x.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.eng.Author()}, p)
-		if err != nil {
-			return err
-		}
-		sealed = append(sealed, s)
-	}
-	step, err := x.eng.NextHead(vault, x.d.Identity(), sealed)
-	if err != nil {
-		return err
-	}
-	_, err = x.eng.WriteHead(ctx, vault, step, sealed)
-	return err
-}

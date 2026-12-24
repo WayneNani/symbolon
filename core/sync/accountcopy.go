@@ -48,7 +48,7 @@ func (s *ClientState) AccountCopy() (*logs.AccountLog, error) {
 	if len(s.AccountLog) == 0 {
 		return nil, nil
 	}
-	entries, err := decodeEntries(s.AccountLog)
+	entries, err := logs.DecodeEntries(s.AccountLog)
 	if err != nil {
 		return nil, errors.Join(ErrState, err)
 	}

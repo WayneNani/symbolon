@@ -4,6 +4,8 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"testing"
+
+	"github.com/WayneNani/symbolon/internal/vaultapp"
 )
 
 // TestPush: the push calls of the surface (spec/17): configuration, registration, a ping that syncs, the locked
@@ -15,7 +17,7 @@ func TestPush(t *testing.T) {
 	k, err := ecdh.P256().GenerateKey(rand.Reader)
 	must(t, err)
 	auth := make([]byte, 16)
-	wantCode(t, p.app.RegisterPush("https://push.example.org/up", k.PublicKey().Bytes(), auth), CodeUnavailable)
+	wantCode(t, p.app.RegisterPush("https://push.example.org/up", k.PublicKey().Bytes(), auth), vaultapp.CodeUnavailable)
 	w.srv.SetPushOrigins([]string{"https://push.example.org", "https://ntfy.example.org"})
 	must(t, p.app.RegisterPush("https://push.example.org/up", k.PublicKey().Bytes(), auth))
 	c, err := p.app.PushConfig()
@@ -23,7 +25,7 @@ func TestPush(t *testing.T) {
 	if !c.Enabled || !c.Subscribed || c.Origins != "https://push.example.org https://ntfy.example.org" {
 		t.Fatalf("config %+v", c)
 	}
-	wantCode(t, p.app.RegisterPush("https://push.example.org/up", k.PublicKey().Bytes(), auth[:15]), CodeInvalid)
+	wantCode(t, p.app.RegisterPush("https://push.example.org/up", k.PublicKey().Bytes(), auth[:15]), vaultapp.CodeInvalid)
 	w.laptop.put(login("Neu", "https://neu.example.org", "alice", "pw"))
 	must(t, p.app.PushReceived())
 	list, err := p.app.ListItems("all", "neu", "", "")
@@ -33,7 +35,7 @@ func TestPush(t *testing.T) {
 	}
 	must(t, p.app.UnregisterPush())
 	p.app.Lock()
-	wantCode(t, p.app.PushReceived(), CodeLocked)
+	wantCode(t, p.app.PushReceived(), vaultapp.CodeLocked)
 	_, err = p.app.PushConfig()
-	wantCode(t, err, CodeLocked)
+	wantCode(t, err, vaultapp.CodeLocked)
 }

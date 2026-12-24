@@ -8,6 +8,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/oidc"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 )
 
@@ -37,20 +38,10 @@ type IdPLoginResult struct {
 	SubjectChanged bool `json:"subjectChanged"`
 }
 
-// idpConn is the part of the server's IdPService the login uses (spec/24 IP-9, IP-15); the sessions of
-// core/client and the memserver have it, a local session (07 CS-18) has not.
-type idpConn interface {
-	SessionPublicKey() []byte
-	GetOrgIdP(ctx context.Context, org logs.ID) (sync.IdPView, error)
-	SetOrgIdP(ctx context.Context, org logs.ID, v logs.IdPPolicy, policySeq uint64) error
-	LinkVaultOrg(ctx context.Context, vault, org logs.ID) error
-	PresentIdPAssertion(ctx context.Context, org logs.ID, idToken string) (uint64, error)
-}
-
 // idpRun is one login in progress.
 type idpRun struct {
 	s      *session
-	conn   idpConn
+	conn   sync.IdPTransport
 	org    logs.ID
 	policy logs.IdPPolicy
 	admin  bool
@@ -61,8 +52,8 @@ type idpRun struct {
 func (s *session) idpOrgs(ctx context.Context) []IdPOrgView {
 	out := []IdPOrgView{}
 	seen := map[logs.ID]bool{}
-	for _, r := range s.records(orgTag) {
-		id, ok := r.idOf(orgLabel)
+	for _, r := range s.records(devicelayer.TagOrg) {
+		id, ok := r.ID(devicelayer.LabelOrg)
 		if !ok {
 			continue
 		}
@@ -79,7 +70,7 @@ func (s *session) idpOrgs(ctx context.Context) []IdPOrgView {
 			continue
 		}
 		until, valid := s.eng.IdPValidUntil(id, v)
-		view := IdPOrgView{OrgID: id.String(), Name: r.name, Issuer: v.Issuer, Valid: valid}
+		view := IdPOrgView{OrgID: id.String(), Name: r.Name, Issuer: v.Issuer, Valid: valid}
 		if until > v.MaxAge { // a recorded login for this issuer and client id
 			at := iso(time.Unix(int64(until), 0)) //nolint:gosec // G115: clock seconds
 			view.ValidUntil = &at
@@ -94,7 +85,7 @@ func (a *App) startIdP(ctx context.Context, s *session, orgID string) (*idpRun, 
 	if a.idpCancel != nil {
 		return nil, CodeInvalid // one login at a time
 	}
-	conn, ok := s.conn.(idpConn)
+	conn, ok := s.conn.(sync.IdPTransport)
 	if !ok {
 		return nil, CodeUnavailable // a local session: the token is presented in a server session
 	}
@@ -114,7 +105,7 @@ func (a *App) startIdP(ctx context.Context, s *session, orgID string) (*idpRun, 
 		return nil, CodeInvalid
 	}
 	role, _ := o.RoleAt(s.d.Log().Account(), o.Head())
-	return &idpRun{s: s, conn: conn, org: org, policy: *p.IdP, admin: adminRole(role), key: conn.SessionPublicKey()}, nil
+	return &idpRun{s: s, conn: conn, org: org, policy: *p.IdP, admin: role.Admin(), key: conn.SessionPublicKey()}, nil
 }
 
 // idpLogin runs the login of IP-5…IP-8 for an org and records it (IP-17).
@@ -177,7 +168,8 @@ func (a *App) finishIdP(ctx context.Context, run *idpRun, res *idpflow.Result) (
 	if run.admin {
 		s.linkIdPVaults(ctx, run)
 	}
-	enforced, err := s.presentIdP(ctx, run, res.IDToken)
+	o, _ := s.eng.Org(run.org) // synced by startIdP
+	_, enforced, _, err := devicelayer.PresentIdP(ctx, run.conn, o, run.policy, res.IDToken, run.admin)
 	if err != nil {
 		return IdPLoginResult{}, err
 	}
@@ -193,48 +185,6 @@ func (a *App) finishIdP(ctx context.Context, run *idpRun, res *idpflow.Result) (
 	}
 	until := iso(time.Unix(int64(a.now()+run.policy.MaxAge), 0)) //nolint:gosec // G115: clock seconds
 	return IdPLoginResult{ValidUntil: until, Enforced: enforced, SubjectChanged: changed}, nil
-}
-
-// presentIdP presents the token; an owner or admin sets a missing or different mirror and presents again. enforced
-// is false when the server has no mirror and this account cannot set it.
-func (s *session) presentIdP(ctx context.Context, run *idpRun, token string) (bool, error) {
-	view, err := run.conn.GetOrgIdP(ctx, run.org)
-	if err != nil {
-		return false, err
-	}
-	if view.Policy != nil {
-		if _, err := run.conn.PresentIdPAssertion(ctx, run.org, token); err != nil {
-			return false, err
-		}
-		if !run.admin {
-			return true, nil
-		}
-		if *view.Policy == run.policy {
-			return true, nil
-		}
-	}
-	if !run.admin {
-		return false, nil
-	}
-	o, _ := s.eng.Org(run.org) // synced by startIdP
-	if err := run.conn.SetOrgIdP(ctx, run.org, run.policy, policySeq(o)); err != nil {
-		return false, err
-	}
-	if _, err := run.conn.PresentIdPAssertion(ctx, run.org, token); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// policySeq returns the position of the last set-policy of an org log (a hint for the server, IP-15).
-func policySeq(o *logs.OrgLog) uint64 {
-	for i := o.Len(); i > 0; i-- {
-		e, _ := o.Entry(i - 1)
-		if e.Type == logs.TypeSetPolicy {
-			return e.Seq
-		}
-	}
-	return 0
 }
 
 // linkIdPVaults links the org vaults this device administers to the org at the server (IP-15); refusals are left

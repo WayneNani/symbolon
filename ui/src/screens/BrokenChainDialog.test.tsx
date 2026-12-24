@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrokenChain } from '../backend/types';
 import { expectAccessible, renderApp } from '../test/helpers';
 import { BrokenChainDialog } from './BrokenChainDialog';
-import { ARM_MS } from './SshConfirmDialog';
+import { ARM_MS } from '../lib/useArmed';
 
 const question: BrokenChain = { id: '3', vault: 'Ops', change: 12, hash: 'bb0c'.repeat(16), reason: 'malformed' };
 const TITLE = 'Beschädigte Änderungen in „Ops“ bestätigen?';

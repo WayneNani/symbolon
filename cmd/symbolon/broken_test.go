@@ -68,7 +68,7 @@ func TestBrokenChain(t *testing.T) {
 	// Bob, admin of alice's vault, knows it only by its id while it does not validate.
 	hasAll(t, "bob", b.must("y\n", "unshare", v.String()[:12], "--with", "carol"), "Removed carol")
 	named := false
-	ens, err := decodeEntries(w.srv.Log(id)[n:])
+	ens, err := logs.DecodeEntries(w.srv.Log(id)[n:])
 	noErr(t, err)
 	for _, en := range ens {
 		if en.Type == logs.TypeRevoke {

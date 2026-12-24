@@ -3,7 +3,7 @@ import type { AccountBackend } from '../backend/account-types';
 import { useBackend } from '../backend/context';
 import { errorCode } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
-import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
+import { useConfirm } from '../components/confirm';
 import { useFailure, useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/input';
@@ -121,13 +121,13 @@ function ConfirmOtherDevice({ account }: { account: AccountBackend }) {
   const notify = useToast();
   const fail = useFailure();
   const [code, setCode] = useState('');
-  const [ask, setAsk] = useState<ConfirmRequest | null>(null);
+  const { ask, dialog } = useConfirm();
 
   const check = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const typed = code;
     account.getConfirmationRequest(typed).then((r) => {
-      setAsk({
+      ask({
         title: t('confirm.ask.title', { name: r.deviceName }),
         body: t('confirm.ask.body', {
           by: r.addedByName,
@@ -135,7 +135,6 @@ function ConfirmOtherDevice({ account }: { account: AccountBackend }) {
         }),
         confirm: t('confirm.ask.confirm'),
         onConfirm: () => {
-          setAsk(null);
           account.approveConfirmation(typed, r.deviceId).then(() => {
             setCode('');
             notify(t('confirm.approved', { name: r.deviceName }));
@@ -162,12 +161,7 @@ function ConfirmOtherDevice({ account }: { account: AccountBackend }) {
       <Button type="submit" size="sm" className="self-start" disabled={code.trim() === ''}>
         {t('confirm.other.check')}
       </Button>
-      <ConfirmDialog
-        request={ask}
-        onCancel={() => {
-          setAsk(null);
-        }}
-      />
+      {dialog}
     </form>
   );
 }

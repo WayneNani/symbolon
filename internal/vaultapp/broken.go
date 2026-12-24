@@ -9,6 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 )
 
 // A vault whose item changes do not validate (04 HD-12, OI-308). The new key after the removal of a device names the last
@@ -120,7 +121,7 @@ func (s *session) confirmBroken(b *sync.BrokenHeadsError) bool {
 func (s *session) asking(ctx context.Context, fn func() error) error {
 	names := map[logs.ID]string{}
 	for _, v := range s.anchorVaults() {
-		names[v.ID] = displaySafe(v.Name)
+		names[v.ID] = text.Display(v.Name)
 	}
 	s.ask = func(b *sync.BrokenHeadsError) bool {
 		name, known := names[b.Vault]

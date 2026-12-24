@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -220,7 +221,7 @@ func (a *App) finishPairing(ctx context.Context, p *pairing, resp account.Pairin
 	sk, wrap, err := sync.NewStateKey(k, d.Authority())
 	invariant(err) // KEK_dev is 32 bytes
 	rec := &record{V: recordVersion, Server: p.server, Handle: p.handle, Account: p.acct, Name: p.name,
-		Authority: d.Authority(), StateKey: wrap, Saved: sealSaved(k, d.Authority(), d.Saved().Encode())}
+		Authority: d.Authority(), StateKey: wrap, Saved: devicelayer.SealSaved(k, d.Authority(), d.Saved().Encode())}
 	if p.keys != nil {
 		p.keys.apply(rec)
 	} else {

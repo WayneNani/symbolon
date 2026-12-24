@@ -21,6 +21,7 @@ import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ShareLinkInfo
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.Transparency
+import space.symbolon.android.core.goValues
 
 class TextsAndEditorTest {
     private fun alert(kind: String, name: String = "", detail: String = "", until: String = "",
@@ -29,10 +30,7 @@ class TextsAndEditorTest {
 
     @Test
     fun alertTexts() {
-        val kinds = listOf("transparency-alarm", "transparency-conflicts", "witness-stale", "own-unwitnessed",
-            "account-change", "device-unseen", "breakglass-request", "access-request", "access-check-failed",
-            "breakglass-released", "grant-expired", "rotation-pending", "key-conflict")
-        for (k in kinds) {
+        for (k in goValues("alertKinds")) {
             assertFalse(k, Texts.alertTitle(alert(k)).startsWith("Meldung"))
             assertTrue(k, Texts.alertBody(alert(k)) { "E" }.isNotEmpty())
         }
@@ -145,7 +143,9 @@ class TextsAndEditorTest {
         }
         for (c in listOf("created", "changed", "trashed", "restored")) assertTrue(Texts.versionChange(c).isNotEmpty())
         for (t in Schemas.types.keys + "file") assertTrue(t, Texts.type(t) != t)
-        for (s in Schemas.types.values) for (k in s.kinds + s.defaults) assertTrue(k, Texts.kind(k) != k)
+        val kinds = goValues("fieldKinds")
+        for (k in kinds) assertTrue(k, Texts.kind(k) != k)
+        for (s in Schemas.types.values) assertTrue(kinds.containsAll(s.kinds + s.defaults))
         for (c in listOf("exposed", "reused", "weak", "old", "totp-available", "passkey-available")) {
             assertTrue(c, Texts.finding(Finding("i", "T", c, 1)) != c)
         }

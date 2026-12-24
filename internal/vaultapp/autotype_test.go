@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/autotype"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // fakeTyper is the desktop's portal and window (spec/25): it records consent, hiding and keys, and lets a test act
@@ -426,7 +426,7 @@ func TestAutoTypeFile(t *testing.T) {
 		return autoTypeSeqWire{Vault: [16]byte{v}, Item: [16]byte{i}, Seq: q}
 	}
 	good := autoTypeWire{V: 1, Enabled: true, Sequences: []autoTypeSeqWire{seq(1, 1, "{PASSWORD}"), seq(1, 2, "{TOTP}")}}
-	st, err := decodeAutoType(mustCBOR(t, good))
+	st, err := checkAutoType(good)
 	must(t, err)
 	if !st.enabled || len(st.seqs) != 2 {
 		t.Fatalf("decoded %+v", st)
@@ -444,11 +444,7 @@ func TestAutoTypeFile(t *testing.T) {
 		mustCBOR(t, autoTypeWire{V: 1, Sequences: []autoTypeSeqWire{seq(1, 1, "{CMD}")}}),
 	}
 	for _, pt := range bad {
-		if _, err := decodeAutoType(pt); err == nil {
-			t.Fatalf("file %x accepted", pt)
-		}
-		ct, err := crypto.CAEADSeal(s.sk, "client-state", s.autoTypeAD(), pt)
-		must(t, err)
+		ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileAutoType, 0, pt)
 		must(t, x.app.files().Save(fileAutoType, ct))
 		if err := s.loadAutoType(); !errors.Is(err, sync.ErrState) {
 			t.Fatalf("file %x: %v", pt, err)

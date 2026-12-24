@@ -362,7 +362,10 @@ func unary[Req, Res any](ctx context.Context, s *Session,
 		return nil, clockError(server, s.c.now(), err)
 	}
 	if err != nil {
-		return nil, mapErr(err)
+		if err = mapErr(err); s.isMachine() {
+			err = unreachable(err)
+		}
+		return nil, err
 	}
 	return res.Msg, nil
 }

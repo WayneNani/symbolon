@@ -9,10 +9,10 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// demotedThenRotated builds the vault case of OI-297: bob, a vault admin, writes a head, sets his own role to read and
+// demotedThenRotated builds the vault case of OI-297: bob, a vault admin, writes a head, sets his own role to role and
 // then rotates his account. His set-role waits for his anchor (AN-1), which he may no longer append (SR-4): the vault
 // log is stuck for alice as well.
-func demotedThenRotated(t *testing.T) (*world, *dev, *dev, *sharedVault) {
+func demotedThenRotated(t *testing.T, role logs.Role) (*world, *dev, *dev, *sharedVault) {
 	t.Helper()
 	w := newWorld(t)
 	a, b := w.create("alice"), w.create("bob")
@@ -21,7 +21,7 @@ func demotedThenRotated(t *testing.T) (*world, *dev, *dev, *sharedVault) {
 	w.srv.SetRole(v.id, acct(b), "admin")
 	b.writeIn(v.id, logs.NewID(), login("by bob, epoch 0 identity"))
 	ok(t, b.e.SyncVaultLog(w.ctx, v.id))
-	v.appendTo(t, b, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acct(b), Role: logs.RoleRead})
+	v.appendTo(t, b, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acct(b), Role: role})
 	rotate(t, b)
 	_, err := a.e.SyncVault(w.ctx, v.id)
 	want(t, err, logs.ErrAnchorPending)
@@ -31,7 +31,7 @@ func demotedThenRotated(t *testing.T) (*world, *dev, *dev, *sharedVault) {
 // TestReleaseVaultLog (OI-297, 03 AN-4, 05 RV-2b): the stuck vault log, what each side is shown, and the release by
 // the remaining admin on the position shown; bob's earlier head is shown and anchored by the same release (04 HD-3).
 func TestReleaseVaultLog(t *testing.T) {
-	w, a, b, v := demotedThenRotated(t)
+	w, a, b, v := demotedThenRotated(t, logs.RoleRead)
 	r, err := a.e.ReleasableVault(w.ctx, v.id)
 	ok(t, err)
 	if len(r.Objects) != 1 || r.Objects[0].Type != logs.TypeSetRole || r.Objects[0].Account != acct(b) ||
@@ -90,6 +90,17 @@ func TestReleaseVaultLog(t *testing.T) {
 	}
 	_, err = a.e.ReleaseVault(w.ctx, a.d, v.id, r)
 	want(t, err, sync.ErrInvalid)
+}
+
+// TestReleaseVaultLogWriter (03 AN-4): bob keeps the right to write. The release of his set-role names him, which accepts
+// his head as well, so the head is shown.
+func TestReleaseVaultLogWriter(t *testing.T) {
+	w, a, b, v := demotedThenRotated(t, logs.RoleWrite)
+	r, err := a.e.ReleasableVault(w.ctx, v.id)
+	ok(t, err)
+	if len(r.Objects) != 1 || !slices.Equal(r.Heads, []sync.WaitingHead{{Account: acct(b), Seq: 0}}) {
+		t.Fatalf("releasable %+v %+v", r.Objects, r.Heads)
+	}
 }
 
 // TestReleaseVaultHeads (OI-297, 04 HD-3, review finding S2): bob rotated before he set his own role to read, so the

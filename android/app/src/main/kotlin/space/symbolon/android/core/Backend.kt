@@ -420,7 +420,7 @@ data class PushConfig(val enabled: Boolean, val origins: List<String>, val subsc
 
 enum class LockState { LOCKED, UNLOCKED }
 
-/** The error codes of the surface (mobile.Code*); the message of a core error never reaches the app. */
+/** The error codes of the surface (vaultapp.Code); the message of a core error never reaches the app. */
 enum class ErrorCode(val code: String) {
     LOCKED("locked"),
     NOT_FOUND("not-found"),

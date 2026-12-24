@@ -409,12 +409,3 @@ func TestSecretRateLimit(t *testing.T) {
 	_, err = x.b.RevealField(d.ID, d.Fields[1].ID)
 	must(t, err)
 }
-
-func TestDisplaySafe(t *testing.T) {
-	for in, want := range map[string]string{"a\tb\nc": "a\tb\nc", "\x1b[31m": `\u001b[31m`, "a\u202eb": "a\\u202eb",
-		"\u200f": "\\u200f", "ok": "ok"} {
-		if got := displaySafe(in); got != want {
-			t.Fatalf("%q: %q", in, got)
-		}
-	}
-}

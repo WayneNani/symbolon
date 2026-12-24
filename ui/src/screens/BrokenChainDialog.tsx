@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { useBackend } from '../backend/context';
 import type { BrokenChain } from '../backend/types';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogContent } from '../components/ui/dialog';
 import { useI18n } from '../i18n';
-import { ARM_MS } from './SshConfirmDialog';
+import { useArmed } from '../lib/useArmed';
+import { useQuestion } from '../lib/useQuestion';
 
 /**
  * Shows the question about a vault with damaged changes whenever a running operation asks it (spec/04 HD-12). The
@@ -12,33 +13,15 @@ import { ARM_MS } from './SshConfirmDialog';
  */
 export function BrokenChainMount() {
   const backend = useBackend();
-  const [question, setQuestion] = useState<BrokenChain | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const show = (next: BrokenChain | null) => {
-      if (active) {
-        setQuestion(next);
-      }
-    };
-    const refresh = () => {
-      backend.getBrokenChain().then(show, () => {
-        show(null);
-      });
-    };
-    refresh();
-    const off = backend.onBrokenChain(refresh);
-    return () => {
-      active = false;
-      off();
-    };
-  }, [backend]);
+  const load = useCallback(() => backend.getBrokenChain(), [backend]);
+  const subscribe = useCallback((changed: () => void) => backend.onBrokenChain(changed), [backend]);
+  const { question, done } = useQuestion(load, subscribe);
 
   if (question === null) {
     return null;
   }
   const answer = (confirmed: boolean) => {
-    setQuestion(null);
+    done(question.id);
     // "not-found": the question was closed in the meantime, which counts as a no.
     backend.answerBrokenChain(question.id, confirmed).catch(() => undefined);
   };
@@ -51,16 +34,7 @@ export function BrokenChainMount() {
  */
 export function BrokenChainDialog({ question: q, onAnswer }: { question: BrokenChain; onAnswer: (confirmed: boolean) => void }) {
   const { t } = useI18n();
-  const [armed, setArmed] = useState(false);
-
-  useEffect(() => {
-    const arm = setTimeout(() => {
-      setArmed(true);
-    }, ARM_MS);
-    return () => {
-      clearTimeout(arm);
-    };
-  }, []);
+  const armed = useArmed();
 
   return (
     <Dialog

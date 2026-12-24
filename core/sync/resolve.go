@@ -377,7 +377,7 @@ func (e *Engine) keptServed(ctx context.Context, id logs.LogID, at func(logs.Log
 	if err != nil {
 		return nil, err
 	}
-	served, _ := decodeEntries(raw) // nil if an entry does not decode
+	served, _ := logs.DecodeEntries(raw) // nil if an entry does not decode
 	if len(served) == 0 {
 		return nil, nil
 	}

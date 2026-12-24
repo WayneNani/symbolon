@@ -130,6 +130,16 @@ func TestOffboardRotationList(t *testing.T) {
 	if out := w.of(a).must("y\n", "org", "offboard", "team", "dave"); strings.Count(out, "ops: db") != 1 {
 		t.Fatalf("the rotation list was recorded twice:\n%s", out)
 	}
+	// The record names the vault too, but it is no directory record: the vault must not count twice.
+	file := filepath.Join(t.TempDir(), "all.csv")
+	w.of(a).must("plaintext\n", "export", "--format", "csv", "--out", file)
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), ",login,db,"); n != 1 {
+		t.Fatalf("the export holds the item %d times:\n%s", n, raw)
+	}
 }
 
 // TestShareExistingMember (VL-3): sharing a vault with an account that already holds a role in it is refused with a

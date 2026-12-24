@@ -65,27 +65,33 @@ func (s *Session) PinOrgs(ctx context.Context) error {
 // of the superseded identity after the position validated before, ErrStaleIdentity). Logs that wait for another
 // account's anchor are left alone, a member that is no admin cannot anchor, and failures are reported, not fatal.
 // Org logs come before vaults: an org-owned vault validates only against an org log that does not wait for the own
-// anchor (VL-7, AN-1).
-func (s *Session) ResumeOrgAnchors(ctx context.Context) {
+// anchor (VL-7, AN-1). It returns the orgs that the account waits to be admitted to again (sync.ErrInvited), which the
+// client shows on every run.
+func (s *Session) ResumeOrgAnchors(ctx context.Context) (invited []Org) {
 	if s.Writable() != nil {
-		return
+		return nil
 	}
 	orgs, err := s.Orgs()
 	if err != nil {
-		return
+		return nil
 	}
 	for _, o := range orgs {
-		if _, err := s.Eng.SyncOrg(ctx, o.ID); !errors.Is(err, logs.ErrAnchorPending) {
+		_, err := s.Eng.SyncOrg(ctx, o.ID)
+		if errors.Is(err, sync.ErrInvited) {
+			invited = append(invited, o)
+		}
+		if !errors.Is(err, logs.ErrAnchorPending) {
 			continue
 		}
 		if !s.ownAnchorPending(ctx, logs.LogID{Kind: logs.KindOrg, ID: o.ID}) {
 			continue
 		}
-		err := s.Eng.AnchorOrg(ctx, s.D, o.ID)
+		err = s.Eng.AnchorOrg(ctx, s.D, o.ID)
 		if err != nil && !errors.Is(err, logs.ErrUnauthorised) {
 			s.Notice(fmt.Sprintf("org %s: re-anchoring failed: %s", o.Name, s.Describe(err)))
 		}
 	}
+	return invited
 }
 
 // ownAnchorPending reports whether a served log has an entry signed by a superseded identity of the own account
@@ -197,7 +203,7 @@ func (s *Session) owesHead(vault logs.ID) bool {
 // read or an entry does not decode. It only selects logs to re-anchor or skip: the syncs validate everything.
 func (s *Session) servedEntries(ctx context.Context, id logs.LogID) []*logs.Entry {
 	raw, _ := s.Conn.GetLog(ctx, id, 0) // nil on an error
-	entries, _ := DecodeEntries(raw)
+	entries, _ := logs.DecodeEntries(raw)
 	return entries
 }
 
@@ -236,7 +242,7 @@ func FetchAccountLog(ctx context.Context, t sync.Transport, acct logs.ID) (*logs
 	if err != nil {
 		return nil, err
 	}
-	entries, err := DecodeEntries(raw)
+	entries, err := logs.DecodeEntries(raw)
 	if err != nil {
 		return nil, err
 	}

@@ -24,39 +24,68 @@ func lastRole(l *logs.VaultLog, id ID) logs.Role {
 }
 
 // mirrors returns the follow-ups that settle the mirror after an operation on the valid log l that takes rights from
-// targets, and after the removals (revokes) that an interrupted one appended. If one of them is or was an admin, every
-// account the vault ever had is settled: a former admin cannot perform the follow-ups it still has, and nobody else
-// knows of them. The own account comes last: it needs its role for the others. Machines have no role in the mirror.
-func (e *Engine) mirrors(l *logs.VaultLog, targets []ID, revokes []*logs.Entry) []Followup {
-	admin := false
-	var ids []ID
-	add := func(id ID, was logs.Role) {
-		admin = admin || was == logs.RoleAdmin
-		ids = append(ids, id)
-	}
-	for _, id := range targets {
-		add(id, lastRole(l, id))
-	}
+// targets, and after the removals (revokes) that an interrupted one appended. If one of them ever was an admin, the whole
+// mirror is settled (settle): a former admin cannot perform the follow-ups it still has, and nobody else knows of them.
+// Machines have no role in the mirror.
+func (*Engine) mirrors(l *logs.VaultLog, targets []ID, revokes []*logs.Entry) []Followup {
+	ids := slices.Clone(targets)
 	for _, en := range revokes {
-		p, _ := l.Principal(logs.RevokedPrincipal(en))
-		add(p.ID, p.RoleAt(en.Seq-1))
+		ids = append(ids, logs.RevokedPrincipal(en))
 	}
-	accounts := l.Accounts()
-	if admin {
-		own := e.ownAccount()
-		ids = slices.DeleteFunc(slices.Clone(accounts), func(id ID) bool { return id == own })
-		ids = append(ids, own)
+	if slices.ContainsFunc(ids, func(id ID) bool { return wasAdmin(l, id) }) {
+		return []Followup{mirrorOf(l, everyAccount)}
 	}
 	var out []Followup
 	for _, id := range once(ids) {
-		if slices.Contains(accounts, id) {
+		if slices.Contains(l.Accounts(), id) {
 			out = append(out, mirrorOf(l, id))
 		}
 	}
 	return out
 }
 
-// mirrorOf returns the follow-up that settles the mirror for one account.
+// wasAdmin reports whether a principal is or was an admin in l.
+func wasAdmin(l *logs.VaultLog, id ID) bool {
+	p, ok := l.Principal(id)
+	return ok && slices.ContainsFunc(l.Entries(), func(en *logs.Entry) bool { return p.RoleAt(en.Seq) == logs.RoleAdmin })
+}
+
+// everyAccount as the target of a follow-up for the mirror of a vault stands for the whole mirror.
+var everyAccount ID
+
+// maxStrays bounds how many accounts one run takes out of a mirror: the server states them.
+const maxStrays = 256
+
+// settle sets the role of every account the vault ever had to the one in the log, and takes away the ones the server has
+// for accounts that the log never named: an admin can set them without an entry, or its grant broke off before it. The
+// own account comes last: it needs its role for the others. What the server lists can only take access away.
+func (e *Engine) settle(ctx context.Context, l *logs.VaultLog) error {
+	own := e.ownAccount()
+	for _, id := range l.Accounts() {
+		if id == own {
+			continue
+		}
+		if err := e.setMirror(ctx, l, id, lastRole(l, id)); err != nil {
+			return err
+		}
+	}
+	listed, err := e.cfg.Transport.ListVaultMembers(ctx, l.Vault())
+	if err != nil && !errors.Is(err, ErrOldServer) {
+		return err
+	}
+	strays := slices.DeleteFunc(listed, func(m Membership) bool { _, named := l.Principal(m.ID); return named })
+	for _, m := range strays[:min(len(strays), maxStrays)] {
+		if err := e.setMirror(ctx, l, m.ID, logs.RoleNone); err != nil {
+			return err
+		}
+	}
+	if len(strays) > maxStrays {
+		return ErrMirror // the next run goes on
+	}
+	return e.setMirror(ctx, l, own, lastRole(l, own))
+}
+
+// mirrorOf returns the follow-up that settles the mirror for one account, or for everyAccount.
 func mirrorOf(l *logs.VaultLog, id ID) Followup {
 	return Followup{Log: vaultLog(l.Vault()), Entry: lastRef(l), Kind: FollowVaultMirror, Target: id}
 }

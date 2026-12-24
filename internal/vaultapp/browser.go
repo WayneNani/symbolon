@@ -16,12 +16,11 @@ import (
 	"github.com/WayneNani/symbolon/core/autofill"
 	"github.com/WayneNani/symbolon/core/browserext"
 	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
-	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sshagent"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/agentsock"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/nmhost"
 )
 
@@ -674,21 +673,21 @@ func (s *session) browserWrite(ctx context.Context, r browserext.Request) ([]byt
 		return browserext.UpdateAnswer(false), nil
 	}
 	// The password field of the current revision is replaced, also if another device changed the item meanwhile.
-	err = s.write(ctx, e.vault, same(e.item), func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	err = s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		old, err := nextOf(k, cur, noAttachment)
 		if err != nil {
 			return nil, err
 		}
-		before := passwords(old)
-		old.Fields = slices.Clone(old.Fields)
-		i := slices.IndexFunc(old.Fields, func(f items.Field) bool { return f.Kind == items.KindPassword })
+		p := *old
+		p.Fields = slices.Clone(old.Fields)
+		i := slices.IndexFunc(p.Fields, func(f items.Field) bool { return f.Kind == items.KindPassword })
 		if i < 0 {
-			old.Fields = append(old.Fields, items.Field{Kind: items.KindPassword, Value: r.Password})
+			p.Fields = append(p.Fields, items.Field{Kind: items.KindPassword, Value: r.Password})
 		} else {
-			old.Fields[i].Value = r.Password
+			p.Fields[i].Value = r.Password
 		}
-		stampPassword(before, old, s.app.now())
-		return old, nil
+		p.StampPassword(old, s.app.now())
+		return &p, nil
 	})
 	if err := stored(err); err != nil {
 		return nil, err
@@ -719,12 +718,6 @@ type sealedFile struct {
 	Sealed  []byte `cbor:"sealed"`
 }
 
-type fileAD struct {
-	Holder  logs.ID `cbor:"holder"`
-	File    string  `cbor:"file"`
-	Counter uint64  `cbor:"counter"`
-}
-
 // errPairingsFile reports a pairing file that does not open (CS-14).
 var errPairingsFile = errors.New("the browser pairing file does not open")
 
@@ -748,8 +741,7 @@ func (s *session) pairings() (*browserPairings, error) {
 	if err := cbor.Unmarshal(b, &f); err != nil {
 		return nil, errPairingsFile
 	}
-	ad, _ := cbor.Marshal(fileAD{Holder: s.rec.Authority, File: filePairings, Counter: f.Counter})
-	pt, err := crypto.CAEADOpen(s.sk, "client-state", ad, f.Sealed)
+	pt, err := devicelayer.OpenFile(s.sk, s.rec.Authority, filePairings, f.Counter, f.Sealed)
 	if err != nil {
 		return nil, errPairingsFile
 	}
@@ -772,11 +764,9 @@ func (s *session) editPairings(fn func(p *browserPairings) error) error {
 		return err
 	}
 	p.Counter++
-	ad, _ := cbor.Marshal(fileAD{Holder: s.rec.Authority, File: filePairings, Counter: p.Counter})
 	pt, _ := cbor.Marshal(p) // fixed types always encode
-	ct, err := crypto.CAEADSeal(s.sk, "client-state", ad, pt)
-	invariant(err) // a 32-byte K_state and a small file
-	b, _ := cbor.Marshal(sealedFile{V: 1, Counter: p.Counter, Sealed: ct})
+	b, _ := cbor.Marshal(sealedFile{V: 1, Counter: p.Counter,
+		Sealed: devicelayer.SealFile(s.sk, s.rec.Authority, filePairings, p.Counter, pt)})
 	return s.app.files().Save(filePairings, b)
 }
 

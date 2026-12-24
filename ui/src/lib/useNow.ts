@@ -1,7 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-/** The time of the first render (milliseconds), for relative labels like "vor 2 Tagen". Stable across re-renders. */
-export function useNow(): number {
-  const [now] = useState(Date.now);
+const STEP_MS = 30_000;
+
+/** The current time (milliseconds), brought up to date every `step`: half a minute does for labels like "vor 2 Tagen". */
+export function useNow(step = STEP_MS): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, step);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [step]);
   return now;
 }

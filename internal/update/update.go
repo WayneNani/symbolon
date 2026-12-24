@@ -233,7 +233,7 @@ func (u *Updater) Apply(ctx context.Context, st *Status, exe string) error {
 	if err := st.repo.VerifyRelease(rel, sums, sig); err != nil {
 		return err
 	}
-	if err := u.replace(ctx, rel.Asset, exe, u.cfg.Program, rel.Version.String()); err != nil {
+	if err := u.replace(ctx, rel.Asset, exe, u.cfg.Program, rel.Version); err != nil {
 		return err
 	}
 	done := map[string]bool{exe: true}
@@ -276,7 +276,7 @@ func (u *Updater) companion(ctx context.Context, st *Status, rel tuf.Release, su
 	if err := st.repo.VerifyRelease(crel, sums, sig); err != nil {
 		return err
 	}
-	return u.replace(ctx, t, c.Path, c.Program, rel.Version.String())
+	return u.replace(ctx, t, c.Path, c.Program, rel.Version)
 }
 
 // StaleTargets is how close the expiry of the targets in use may come before a check reports them stale (UP-15):
@@ -319,23 +319,25 @@ func replaceable(path string) bool {
 // older reports whether the installed companion reports a release version older than v. One that is newer or
 // equal, a development build, or one that does not answer "<program> <version>" is left as it is.
 func (u *Updater) older(ctx context.Context, c Companion, v tuf.Version) bool {
-	out, err := u.cfg.SelfTest(ctx, c.Path)
+	cur, err := u.installed(ctx, c.Path, c.Program)
+	return err == nil && cur.Less(v)
+}
+
+// installed returns the release version that the program at path reports.
+func (u *Updater) installed(ctx context.Context, path, program string) (tuf.Version, error) {
+	out, err := u.cfg.SelfTest(ctx, path)
 	if err != nil {
-		return false
+		return tuf.Version{}, err
 	}
-	ver, ok := strings.CutPrefix(strings.TrimSpace(out), c.Program+" ")
+	ver, ok := strings.CutPrefix(strings.TrimSpace(out), program+" ")
 	if !ok {
-		return false
+		return tuf.Version{}, ErrSelfTest
 	}
-	cur, err := tuf.ParseVersion(ver)
-	if err != nil {
-		return false
-	}
-	return cur.Less(v)
+	return tuf.ParseVersion(ver)
 }
 
 // replace downloads a target next to path and installs it there (UP-11, UP-13).
-func (u *Updater) replace(ctx context.Context, t tuf.Target, path, program, version string) error {
+func (u *Updater) replace(ctx context.Context, t tuf.Target, path, program string, v tuf.Version) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".update-*")
 	if err != nil {
 		return fmt.Errorf("update: cannot write next to %s (install it where you can write, or use your package manager): %w", path, err)
@@ -351,7 +353,7 @@ func (u *Updater) replace(ctx context.Context, t tuf.Target, path, program, vers
 	if err != nil {
 		return err
 	}
-	return u.install(ctx, path, tmp.Name(), program, version)
+	return u.install(ctx, path, tmp.Name(), program, v)
 }
 
 // fetchTarget downloads a small release file into memory and checks it against its target.
@@ -381,8 +383,13 @@ func (u *Updater) download(ctx context.Context, t tuf.Target, w io.Writer) error
 	return t.Check(n, sum2, sum3)
 }
 
-// install replaces exe with the verified file tmp (UP-13).
-func (u *Updater) install(ctx context.Context, exe, tmp, program, version string) error {
+// install replaces exe with the verified file tmp (UP-13), unless another update put this release or a newer one there
+// since the check.
+func (u *Updater) install(ctx context.Context, exe, tmp, program string, v tuf.Version) error {
+	if cur, err := u.installed(ctx, exe, program); err == nil && !cur.Less(v) {
+		return fmt.Errorf("%w: %s is %s already", ErrNoUpdate, exe, cur)
+	}
+	version := v.String()
 	info, err := os.Stat(exe)
 	if err != nil {
 		return err

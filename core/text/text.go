@@ -1,11 +1,14 @@
 // Package text validates text values of signed, hashed, MACed or AD structures (spec 01 §12 EN-4, decision OI-22):
 // every such value must be valid UTF-8 and already in Unicode NFC. Verifiers reject other text and never
-// normalise it; writers normalise user input before encoding.
+// normalise it; writers normalise user input before encoding. Display is for showing them.
 //
 // Errors: CheckNFC and NFC return ErrNotNFC.
 package text
 
 import (
+	"fmt"
+	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -43,4 +46,26 @@ func NFC(s string) (string, error) {
 		return "", ErrNotNFC
 	}
 	return norm.NFC.String(s), nil
+}
+
+// Display makes a text of somebody else safe to show, also on a terminal: control characters (escape sequences) and
+// bidirectional formatting characters (which reorder what is shown) become \uXXXX; line breaks and tabs stay. What is
+// stored, compared or exported is the text itself.
+func Display(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if hidden(r) {
+			fmt.Fprintf(&b, "\\u%04x", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func hidden(r rune) bool {
+	if r == '\n' || r == '\t' {
+		return false
+	}
+	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 }

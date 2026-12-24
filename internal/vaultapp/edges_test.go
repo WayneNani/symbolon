@@ -12,6 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 func TestNewDefaults(t *testing.T) {
@@ -34,11 +35,11 @@ func TestRecordAndStateDamage(t *testing.T) {
 	w, x := paired(t)
 	k := x.app.s.kek
 	auth := x.app.s.rec.Authority
-	if _, err := openSaved(k, auth, sealSaved(k, auth, []byte{1})); err == nil {
+	if _, err := devicelayer.OpenSaved(k, auth, devicelayer.SealSaved(k, auth, []byte{1})); err == nil {
 		t.Fatal("garbage saved state accepted")
 	}
 	other := logs.NewID()
-	if _, err := openSaved(k, other, sealSaved(k, other, x.app.s.d.Saved().Encode())); err == nil {
+	if _, err := devicelayer.OpenSaved(k, other, devicelayer.SealSaved(k, other, x.app.s.d.Saved().Encode())); err == nil {
 		t.Fatal("saved state of another authority accepted")
 	}
 	x.app.Lock()

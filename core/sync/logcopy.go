@@ -82,7 +82,7 @@ func copyOf(w *ClientState, id logs.LogID) []*logs.Entry {
 	if !ok {
 		return nil
 	}
-	out, _ := decodeEntries(c.Entries) // checked by checkCopies or written by setCopy
+	out, _ := logs.DecodeEntries(c.Entries) // checked by checkCopies or written by setCopy
 	return out
 }
 
@@ -144,7 +144,7 @@ func checkCopy(s *ClientState, c LogCopy) error {
 	if len(c.Entries) > CopyTail {
 		return ErrState
 	}
-	es, err := decodeEntries(c.Entries)
+	es, err := logs.DecodeEntries(c.Entries)
 	if err != nil {
 		return ErrState
 	}

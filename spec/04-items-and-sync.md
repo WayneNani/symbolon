@@ -443,7 +443,7 @@ revision. An empty vault hashes `CBOR([])`.
   - An entry with `head = (s, K)` is stored only if the stored chain ends exactly at `s` with the hash `K`; one with
     `null` only if the vault has no head.
   - A head with `seq = n` for position `p` is stored only if for every stored entry with `head = (s, K)` at `q`:
-    `q > p` ⇒ `n ≤ s`; `n = s` ⇒ its hash is `K`; `q ≤ p` ⇒ `n > s`. If the vault has such an entry, a head
+    `q > p` ⇒ `n ≤ s`; `n = s` ⇒ its hash is `K`; `q ≤ p` ⇒ `n > s`. A head
     without a position is refused. All such entries count, not only the two around `p`: on a server that lost heads `s`
     can fall along the log.
   - Both checks and the insert run in one transaction under one lock per vault, and read after they hold it.

@@ -1001,10 +1001,7 @@ Phase-2 details:
   access, not more, and any admin repairs it by setting the role again. Also not covered, and more access: a role without an
   entry whose admin demotes itself, which no client offers, until it or another account that ever was an admin is removed.
   If it removes itself, the client that completes the rotation (RV-7) aligns the mirror.
-  A call without a position comes from a client older than this rule. The server accepts it while no entry of the vault
-  names a head and counts it as the last stored position, so that it holds against every older call that names one. Once
-  an entry names a head, it is refused: such a client cannot read the log any more. Until then an old client can still
-  overwrite a newer role, as before this rule.
+  A call without a position is refused.
   - The closing head (HD-10) is not written after an entry with `head`. The empty head that
     anchors after an account rotation (RV-2, HD-8) stays.
   - A release (RV-2b) names the last head shown; if the chain moved on, the server refuses it and the client shows the

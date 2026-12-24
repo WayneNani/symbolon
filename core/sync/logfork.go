@@ -44,6 +44,24 @@ type LogFork struct {
 	// branch raised to (org logs).
 	Underquorum []*logs.Entry
 	Carry       logs.CarryOver
+	// Readmitted are the heads of the served chain that a removal on the own branch had ruled out and that count again on
+	// the served one (04 HD-11): the resolution confirms them (vault logs).
+	Readmitted []ForkHead
+	// Stale are the entries of the served branch from Seq on that a superseded identity of the own account signed, and
+	// StaleHeads the heads of the served chain (vault logs) that this device did not accept or sign itself: possible
+	// forgeries by a removed authority (AN-2). They do not stop a resolution, or the device could never leave its branch.
+	// Signed by the own account, it makes the entries usable; the heads keep waiting for an anchor (AN-1).
+	Stale      []logs.LogRef
+	StaleHeads []ForkHead
+	// HeadsErr says why the served head chain does not validate (vault logs): Readmitted and StaleHeads may be incomplete.
+	HeadsErr error
+}
+
+// ForkHead is a head of the served chain that the choice of the served branch makes usable: its author, seq and hash.
+type ForkHead struct {
+	Account ID
+	Seq     uint64
+	Hash    Hash
 }
 
 // LogDrop records entries of an abandoned account branch (the own, or a pinned account's after FR-12) that a sync
@@ -110,7 +128,65 @@ func (e *Engine) branch(ctx context.Context, w *ClientState, id logs.LogID) (bra
 		OwnHead: copied[len(copied)-1].Ref(), ServedHead: last.Ref(), Reduced: fk.Reduced, OnlyOwn: fk.OnlyOwn,
 		Ended: fk.Ended, Threshold: fk.Threshold, Policy: fk.Policy, Groups: fk.Groups, Underquorum: fk.Underquorum,
 		Carry: b.Carry(fk)}
+	for _, en := range b.Entries()[fk.Seq:] {
+		if logs.StaleSince([]*logs.Entry{en}, fk.Seq-1, e.superseded()...) != nil {
+			view.Stale = append(view.Stale, en.Ref())
+		}
+	}
 	return b, fk, view, nil
+}
+
+// shownBranch is branch with what the served branch does to the heads of a vault (showHeads). It takes a server that does
+// not state SY-10 and a chain that does not validate: the entries that name its end stand already.
+func (e *Engine) shownBranch(ctx context.Context, w *ClientState, id logs.LogID) (branchLog, *logs.LogFork, LogFork, error) {
+	b, fk, view, err := e.branch(ctx, w, id)
+	if err != nil || id.Kind == logs.KindOrg {
+		return b, fk, view, err
+	}
+	page, err := e.cfg.Transport.GetHeads(ctx, id.ID, 0)
+	if err != nil {
+		return nil, nil, LogFork{}, err
+	}
+	_, invalid, err := e.checkPage(ctx, w, items.NewVaultState(items.ID(id.ID)), b.(*logs.VaultLog), page)
+	if err != nil {
+		return nil, nil, LogFork{}, err
+	}
+	e.showHeads(w, fk, &view, page, invalid)
+	return b, fk, view, nil
+}
+
+// showHeads lists in view the heads of a page, which starts at the first head, that become usable with the served branch:
+// those that an entry of the abandoned branch had ruled out (HD-11 a and b), and those that a superseded identity of the
+// own account signed after the head that this device accepted (AN-2; all of them if the chain does not hold that head).
+// The list ends at a head that does not decode; invalid is what is wrong with the chain.
+func (e *Engine) showHeads(w *ClientState, fk *logs.LogFork, view *LogFork, page HeadPage, invalid error) {
+	view.Readmitted, view.StaleHeads, view.HeadsErr = nil, nil, invalid
+	var ruled []items.Barrier
+	for _, en := range fk.Own {
+		if h := logs.BoundHead(en); !h.IsZero() {
+			ruled = append(ruled, toBarrier(logs.Barrier{Seq: en.Seq, Head: h}))
+		}
+	}
+	vault := view.Log.ID
+	accepted, _ := lookup(w.Heads, vault[:], headKey)
+	for _, rec := range page.Records {
+		sh, err := decodeHead(rec)
+		if err != nil {
+			return
+		}
+		ref := items.HeadRef{Seq: sh.Head.Seq, Hash: sh.HeadHash}
+		h := ForkHead{Account: ID(sh.Head.Author.Account), Seq: ref.Seq, Hash: Hash(ref.Hash)}
+		if slices.ContainsFunc(ruled, func(b items.Barrier) bool { return !b.Admits(ref, sh.Head.VaultLog.Seq) }) {
+			view.Readmitted = append(view.Readmitted, h)
+		}
+		if h.Hash == accepted.Hash {
+			view.StaleHeads = nil // validated before the rotation
+			continue
+		}
+		if e.staleHead(w, vault, sh) {
+			view.StaleHeads = append(view.StaleHeads, h)
+		}
+	}
 }
 
 // LogForkOf shows a fork of an org or vault log without changing anything: ErrInvalid if the served log holds the
@@ -118,7 +194,7 @@ func (e *Engine) branch(ctx context.Context, w *ClientState, id logs.LogID) (bra
 func (e *Engine) LogForkOf(ctx context.Context, id logs.LogID) (LogFork, error) {
 	var out LogFork
 	err := e.run(ctx, func(w *ClientState) error {
-		_, _, view, err := e.branch(ctx, w, id)
+		_, _, view, err := e.shownBranch(ctx, w, id)
 		out = view
 		return err
 	})
@@ -133,7 +209,7 @@ func (e *Engine) LogForkOf(ctx context.Context, id logs.LogID) (LogFork, error) 
 // head state and keys (FR-10): the caller loads the keys again and syncs the vault.
 func (e *Engine) AcceptLogResolution(ctx context.Context, id logs.LogID, confirm func(LogFork) bool) error {
 	return e.run(ctx, func(w *ClientState) error {
-		b, fk, view, err := e.branch(ctx, w, id)
+		b, fk, view, err := e.shownBranch(ctx, w, id)
 		if err != nil {
 			return err
 		}
@@ -169,9 +245,14 @@ func (e *Engine) switchLog(w *ClientState, id logs.LogID, b branchLog, res logs.
 // the reset.
 func (e *Engine) resetVault(w *ClientState, vault ID) {
 	*e.vault(vault) = *e.newVault(vault, items.NewVaultState(items.ID(vault)))
-	w.Heads = slices.DeleteFunc(w.Heads, func(h HeadState) bool { return h.Vault == vault })
-	w.Written = unwritten(w.Written, vault)
+	forgetHeads(w, vault)
 	delete(e.keys.keys, vault)
+}
+
+// forgetHeads drops the accepted head and the recorded own heads of a vault from the state (FR-10).
+func forgetHeads(st *ClientState, vault ID) {
+	st.Heads = slices.DeleteFunc(st.Heads, func(h HeadState) bool { return h.Vault == vault })
+	st.Written = unwritten(st.Written, vault)
 }
 
 // ResolveLogFork resolves a fork of an org or vault log on the device of an admin whose client stopped on the
@@ -184,32 +265,87 @@ func (e *Engine) resetVault(w *ClientState, vault ID) {
 // holds the rights on both branches is checked before the user is asked (logs.ErrFork, LogFork.CanResolve). An org whose threshold is above 1 gets a relay proposal for
 // the resolve-fork instead (13 QR-3; the outcome names it); the carry-over then follows as separate changes and the
 // device accepts the resolution once it is complete. Only a confirmed device resolves (UC-2, logs.ErrUnconfirmed).
+//
+// The entries of a vault log name the end of the served head chain (04 HD-12), which is checked from its first head on:
+// the accepted head belongs to the abandoned branch (FR-10). A lost race starts over (repeat). The user agrees to the
+// heads up to exactly the end that is named: confirm is called again if entries or heads come to light that the last
+// question did not show, also after the right to write was taken from the accounts that the carry-over reduces.
 func (e *Engine) ResolveLogFork(ctx context.Context, d *account.Device, id logs.LogID, confirm func(LogFork) bool) (QuorumOutcome, error) {
 	var out QuorumOutcome
-	err := e.run(ctx, func(w *ClientState) error {
-		identity, err := quorumIdentity(d) // a confirmed device with the current AK only (UC-2, 13 QR-5, 05 §6 step 7)
-		if err != nil {
+	if id.Kind == logs.KindOrg {
+		err := e.run(ctx, func(w *ClientState) error {
+			b, fk, view, err := e.resolvable(ctx, w, d, id)
+			if err != nil {
+				return err
+			}
+			if !confirm(view) {
+				return ErrDeclined
+			}
+			out, err = e.resolveOrg(ctx, w, b.(*logs.OrgLog), fk, d.Identity())
 			return err
-		}
-		b, fk, view, err := e.branch(ctx, w, id)
-		if err != nil {
-			return err
-		}
-		// The account's authority before the user is asked: a resolution it may not sign is refused anyway.
-		if err := b.CanResolve(fk, e.cfg.Account.Log().Account()); err != nil {
-			return err
-		}
-		if !confirm(view) {
-			return ErrDeclined
-		}
-		if o, ok := b.(*logs.OrgLog); ok {
-			out, err = e.resolveOrg(ctx, w, o, fk, identity)
-			return err
-		}
-		out = QuorumOutcome{Appended: true, Approvals: 1, Threshold: 1}
-		return e.resolveVault(ctx, w, d, b.(*logs.VaultLog), fk, identity)
+		})
+		return out, err
+	}
+	r := &resolution{confirm: confirm}
+	if err := repeat(func(c *contest) error {
+		return e.run(ctx, func(w *ClientState) error { return e.resolveVault(ctx, w, d, id, r, c) })
+	}); err != nil {
+		return QuorumOutcome{}, err
+	}
+	return QuorumOutcome{Appended: true, Approvals: 1, Threshold: 1}, nil
+}
+
+// resolvable returns the served branch of a forked log (branch) if d may resolve the fork: a confirmed device with the
+// current AK (UC-2, 13 QR-5, 05 §6 step 7) of an account that holds the rights on both branches. A resolution it may
+// not sign is refused before the user is asked.
+func (e *Engine) resolvable(ctx context.Context, w *ClientState, d *account.Device, id logs.LogID) (
+	branchLog, *logs.LogFork, LogFork, error) {
+	if _, err := quorumIdentity(d); err != nil {
+		return nil, nil, LogFork{}, err
+	}
+	if err := e.owns(d); err != nil {
+		return nil, nil, LogFork{}, err
+	}
+	b, fk, view, err := e.branch(ctx, w, id)
+	if err != nil {
+		return nil, nil, LogFork{}, err
+	}
+	return b, fk, view, b.CanResolve(fk, e.ownAccount())
+}
+
+// resolution is what the attempts of one vault-log resolution share: the question, what was confirmed, and the entries
+// that the attempts signed.
+type resolution struct {
+	confirm func(LogFork) bool
+	shown   LogFork
+	signed  []Hash
+}
+
+// agreed asks the user unless the view shows nothing that was not in the last question. b is the served branch.
+func (r *resolution) agreed(view LogFork, b branchLog) bool {
+	if within(view.Readmitted, r.shown.Readmitted) && within(view.StaleHeads, r.shown.StaleHeads) &&
+		within(view.Stale, r.shown.Stale) && r.onlyOwn(b) {
+		return true
+	}
+	r.shown = view
+	return r.confirm(view)
+}
+
+// within reports whether everything in now was shown.
+func within[T comparable](now, shown []T) bool {
+	return !slices.ContainsFunc(now, func(x T) bool { return !slices.Contains(shown, x) })
+}
+
+// onlyOwn reports whether b still holds the end that was shown, followed only by entries of this resolution. Before the
+// first question no entry has the hash of the end shown, which is zero.
+func (r *resolution) onlyOwn(b branchLog) bool {
+	at, ok := b.Entry(r.shown.ServedHead.Seq)
+	if !ok || at.Hash() != r.shown.ServedHead.Hash {
+		return false
+	}
+	return !slices.ContainsFunc(b.Entries()[at.Seq+1:], func(en *logs.Entry) bool {
+		return !slices.Contains(r.signed, en.Hash())
 	})
-	return out, err
 }
 
 // staged appends new entries to a scratch copy of a log; the first failure is kept and stops later appends.
@@ -227,22 +363,60 @@ func (s *staged) add(en *logs.Entry) *logs.Entry {
 	return en
 }
 
-// resolveVault appends a vault-log resolution to the served branch v (FR-7): resolve-fork, the carry-over (a revoke
+// resolveVault appends a vault-log resolution to the served branch (FR-7): resolve-fork, the carry-over (a revoke
 // when the abandoned branch left the principal no role, else a set-role, the server-side membership follows; an
 // end-breakglass for every setup the abandoned branch ended) and a rotate.
-func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.Device, v *logs.VaultLog,
-	fk *logs.LogFork, identity *crypto.AuthorityKeys) error {
+func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.Device, id logs.LogID, r *resolution,
+	race *contest) error {
+	b, fk, view, err := e.resolvable(ctx, w, d, id)
+	if err != nil {
+		return err
+	}
+	v := b.(*logs.VaultLog)
 	vault := v.Vault()
+	// agreedEnd returns the end of the chain once the user agreed to what the heads up to exactly this end change.
+	agreedEnd := func() (chainEnd, error) {
+		end, page, err := e.servedEnd(ctx, w, items.NewVaultState(items.ID(vault)), v)
+		if err != nil && !errors.Is(err, ErrBrokenHeads) {
+			return chainEnd{}, err
+		}
+		e.showHeads(w, fk, &view, page, err)
+		if !r.agreed(view, b) {
+			return chainEnd{}, ErrDeclined
+		}
+		return end, err
+	}
+	if _, err := agreedEnd(); err != nil && !errors.Is(err, ErrBrokenHeads) {
+		return err // a chain that does not validate is judged below, as in disarmedEnd
+	}
+	carry := v.Carry(fk)
+	var cut, all []ID
+	for _, c := range carry.Roles {
+		all = append(all, c.Account)
+		if !canWrite(logs.Role(c.Role)) {
+			cut = append(cut, c.Account)
+		}
+	}
+	mirrors := e.mirrors(v, all, nil)
+	if _, err := e.disarm(ctx, v, cut, mirrors); err != nil {
+		return err
+	}
+	var end chainEnd
+	identity, err := signer(d, func() (err error) {
+		end, err = agreedEnd()
+		end, err = e.confirmed(end, err, race)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	race.saw(end)
 	scratch := v.Clone() // replayed in this operation (branch)
 	c := e.change(scratch, e.replayedOrgRef(scratch), identity)
-	c.switches = true
-	c.add(logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: fk.Own[0].Ref()})
-	var roles []Followup
-	carry := v.Carry(fk)
+	c.switches, c.bound = true, end.bound
+	c.add(logs.TypeResolveFork, logs.VaultResolveForkBody{Abandoned: fk.Own[0].Ref(), Head: c.bound})
 	for _, r := range carry.Roles {
-		en := c.add(carryVault(r))
-		roles = append(roles, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowVaultMember, Target: r.Account,
-			Role: r.Role})
+		c.add(carryVault(r, c.bound))
 	}
 	for _, r := range carry.Ended {
 		c.add(logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: r})
@@ -251,10 +425,13 @@ func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.De
 	if err != nil {
 		return err
 	}
-	c.follow = append(c.follow, roles...)
+	c.follow = append(c.follow, mirrors...)
 	res, err := scratch.Resolve(fk)
 	if err != nil {
 		return classify(err)
+	}
+	for _, en := range c.entries {
+		r.signed = append(r.signed, en.Hash())
 	}
 	if err := e.upload(ctx, w, c); err != nil {
 		return err
@@ -264,12 +441,17 @@ func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.De
 	return nil
 }
 
-// carryVault returns the vault-log entry that carries one reduction over (FR-7).
-func carryVault(c logs.Carried) (string, any) {
+// carryVault returns the vault-log entry that carries one reduction over (FR-7). It names the end of the head chain if it
+// takes the right to write (VL-11).
+func carryVault(c logs.Carried, end logs.HeadBinding) (string, any) {
 	if c.Role == "" {
-		return logs.TypeRevoke, logs.RevokeBody{Principal: c.Account}
+		return logs.TypeRevoke, logs.RevokeBody{Principal: c.Account, Head: end}
 	}
-	return logs.TypeSetRole, logs.VaultSetRoleBody{Principal: c.Account, Role: logs.Role(c.Role)}
+	body := logs.VaultSetRoleBody{Principal: c.Account, Role: logs.Role(c.Role)}
+	if body.Role == logs.RoleRead {
+		body.Head = end
+	}
+	return logs.TypeSetRole, body
 }
 
 // resolveOrg appends an org-log resolution to the served branch o (FR-7), or proposes its resolve-fork when the
@@ -303,7 +485,7 @@ func (e *Engine) resolveOrg(ctx context.Context, w *ClientState, o *logs.OrgLog,
 		return QuorumOutcome{}, classify(err)
 	}
 	// The mark moves to the entries without a sync, as in resolveVault.
-	if err := e.send(ctx, s.entries, fs, true, func() error { return e.served(ctx, s.entries) }); err != nil {
+	if err := e.send(ctx, scratch, s.entries, fs, func() error { return e.served(ctx, s.entries) }); err != nil {
 		return QuorumOutcome{}, err
 	}
 	e.switchLog(w, orgLog(org), scratch, res)

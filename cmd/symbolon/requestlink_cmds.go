@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -264,35 +263,6 @@ func printSubmission(e *env, r *openedRequest, s client.RequestSubmission, dup u
 	}
 }
 
-// displaySafe makes a submitted value safe for the terminal: a submitter is not authenticated (RL-3), so control
-// characters (terminal escape sequences) and bidirectional formatting characters (which reorder what is shown) are
-// printed as \uXXXX; line breaks and tabs stay. The imported item keeps the value unchanged.
-func displaySafe(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if unsafeRune(r) {
-			fmt.Fprintf(&b, "\\u%04x", r)
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
-// unsafeRune reports a control character other than line break and tab, or a bidirectional formatting character.
-func unsafeRune(r rune) bool {
-	if r == '\n' {
-		return false
-	}
-	if r == '\t' {
-		return false
-	}
-	if unicode.IsControl(r) {
-		return true
-	}
-	return unicode.Is(unicode.Bidi_Control, r)
-}
-
 // duplicates maps each submission's seq to the seq of an earlier one with the same encapsulated key, or 0.
 func duplicates(subs []client.RequestSubmission) map[uint32]uint32 {
 	out := map[uint32]uint32{}
@@ -452,7 +422,7 @@ func requestLinkAccept(ctx context.Context, e *env, args []string) error {
 	}
 	p := submissionItem(r, s, values, *title)
 	if _, _, err := x.findItem(r.vault, p.Title); err == nil {
-		return cliError("an item titled " + p.Title + " exists in " + x.vaultName(r.vault) + "; choose another with --title")
+		return cliError("an item titled " + oneLine(p.Title) + " exists in " + x.vaultName(r.vault) + "; choose another with --title")
 	}
 	fmt.Fprintf(e.stdout, "Request %s %q\n", shortID(r.id), r.in.Form().Purpose)
 	printSubmission(e, r, s, 0, *reveal)

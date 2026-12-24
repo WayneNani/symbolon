@@ -60,12 +60,15 @@ const (
 type VaultServiceClient interface {
 	// CreateVault registers a vault id with the caller as owner (role admin).
 	CreateVault(context.Context, *connect.Request[v1.CreateVaultRequest]) (*connect.Response[v1.CreateVaultResponse], error)
-	// AppendVaultLogEntry appends to a vault log; only vault admins may (grants, revokes, rotations).
+	// AppendVaultLogEntry appends to a vault log; only vault admins may (grants, revokes, rotations). An entry that names
+	// a head is stored only while the head chain ends exactly there; otherwise it lost a race and answers ABORTED
+	// (spec/04 SY-10).
 	AppendVaultLogEntry(context.Context, *connect.Request[v1.AppendVaultLogEntryRequest]) (*connect.Response[v1.AppendVaultLogEntryResponse], error)
 	// GetVaultLog returns a vault log from from_seq on.
 	GetVaultLog(context.Context, *connect.Request[v1.GetVaultLogRequest]) (*connect.Response[v1.GetVaultLogResponse], error)
 	// PutHead appends the next signed head. seq 0 has no prev_hash; every later head must name the stored head_hash
-	// of seq - 1. A lost race answers ABORTED.
+	// of seq - 1. A lost race answers ABORTED; so does a head that contradicts a stored log entry that names a head
+	// (spec/04 SY-10).
 	PutHead(context.Context, *connect.Request[v1.PutHeadRequest]) (*connect.Response[v1.PutHeadResponse], error)
 	// GetHeads returns heads from from_seq on.
 	GetHeads(context.Context, *connect.Request[v1.GetHeadsRequest]) (*connect.Response[v1.GetHeadsResponse], error)
@@ -201,12 +204,15 @@ func (c *vaultServiceClient) PurgeItem(ctx context.Context, req *connect.Request
 type VaultServiceHandler interface {
 	// CreateVault registers a vault id with the caller as owner (role admin).
 	CreateVault(context.Context, *connect.Request[v1.CreateVaultRequest]) (*connect.Response[v1.CreateVaultResponse], error)
-	// AppendVaultLogEntry appends to a vault log; only vault admins may (grants, revokes, rotations).
+	// AppendVaultLogEntry appends to a vault log; only vault admins may (grants, revokes, rotations). An entry that names
+	// a head is stored only while the head chain ends exactly there; otherwise it lost a race and answers ABORTED
+	// (spec/04 SY-10).
 	AppendVaultLogEntry(context.Context, *connect.Request[v1.AppendVaultLogEntryRequest]) (*connect.Response[v1.AppendVaultLogEntryResponse], error)
 	// GetVaultLog returns a vault log from from_seq on.
 	GetVaultLog(context.Context, *connect.Request[v1.GetVaultLogRequest]) (*connect.Response[v1.GetVaultLogResponse], error)
 	// PutHead appends the next signed head. seq 0 has no prev_hash; every later head must name the stored head_hash
-	// of seq - 1. A lost race answers ABORTED.
+	// of seq - 1. A lost race answers ABORTED; so does a head that contradicts a stored log entry that names a head
+	// (spec/04 SY-10).
 	PutHead(context.Context, *connect.Request[v1.PutHeadRequest]) (*connect.Response[v1.PutHeadResponse], error)
 	// GetHeads returns heads from from_seq on.
 	GetHeads(context.Context, *connect.Request[v1.GetHeadsRequest]) (*connect.Response[v1.GetHeadsResponse], error)

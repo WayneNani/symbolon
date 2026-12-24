@@ -32,7 +32,12 @@ func (x *device) reviewLines(r logs.Review) []string {
 }
 
 // fullName returns the name of an account with its whole id, by which it can be compared.
-func (x *device) fullName(id logs.ID) string { return x.accountName(id) + " (" + id.String() + ")" }
+func (x *device) fullName(id logs.ID) string {
+	if x.compared(id) {
+		return x.accountName(id) + " (" + id.String() + ")"
+	}
+	return x.accountName(id) + " (not compared, " + id.String() + ")"
+}
 
 // orgRoleName names an org role from a log; a role this client does not know is quoted if needed.
 func orgRoleName(r logs.OrgRole) string {
@@ -85,6 +90,6 @@ func changeLines(settings []logs.PolicySetting) []string {
 // printLines prints lines indented by a prefix.
 func (x *device) printLines(prefix string, lines []string) {
 	for _, l := range lines {
-		fmt.Fprintf(x.e.stdout, "%s%s\n", prefix, l)
+		fmt.Fprintf(x.e.stdout, "%s%s\n", prefix, oneLine(l))
 	}
 }

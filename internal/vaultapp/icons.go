@@ -71,21 +71,22 @@ func (s *session) iconCache() *icons.Cache {
 	return c
 }
 
-// iconHosts returns the icon host of every listed item whose vault allows icons (IC-3, IC-4).
+// iconHosts returns the icon host of every listed item whose vault allows icons (IC-3, IC-4); the icon service learns
+// nothing of a stopped vault (releasable).
 func (s *session) iconHosts() map[key]string {
 	allowed := map[logs.ID]bool{}
 	out := map[key]string{}
-	for k, e := range s.entries {
-		ok, seen := allowed[k.vault]
+	for _, e := range s.releasable() {
+		ok, seen := allowed[e.vault]
 		if !seen {
-			ok = s.iconsAllowed(k.vault)
-			allowed[k.vault] = ok
+			ok = s.iconsAllowed(e.vault)
+			allowed[e.vault] = ok
 		}
 		if !ok {
 			continue
 		}
 		if h, found := iconHost(e); found {
-			out[k] = h
+			out[e.key] = h
 		}
 	}
 	return out

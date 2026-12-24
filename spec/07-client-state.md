@@ -65,10 +65,11 @@ ClientState = {
   counter:     uint                                                 # write counter of this state file
 }
 Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
-             "vault-member" | "org-member", target: id, role: text, ?payload: bytes }
+             "vault-mirror" | "vault-member" | "org-member", target: id, role: text, ?payload: bytes }
       # envelope kinds: payload = the SC envelope the entry references by hash, role = ""; mirror kinds: no payload,
-      # role = the server-side role ("" removes). 05 RV-9 (specified, not implemented) adds the kind "vault-mirror":
-      # entry = the log's last position when it was added, role = "", no payload; the role comes from the log
+      # role = the server-side role ("" removes). "vault-mirror" (05 RV-9): entry = the log's last position when
+      # it was added, role = ""; the role comes from the log. "vault-member" is what older clients wrote; it is read and
+      # treated the same. A client from before "vault-mirror" refuses the state while one is pending (ErrState)
 Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
 Tlog = { view: View,                                   # 20 §5.1: size, root, frontier, per tag the logged entries,
@@ -741,7 +742,8 @@ OfflineCopy = { v: 1,
      deleted; the operating system drops the lock when the process ends, so none is left over after a crash) around
      every section that reads the state, changes it and writes it. It reads the state **after** it took the lock. The
      wait is bounded and ends with an error that names the reason. It does not hold the lock while it waits for the
-     user or for another device; after such a wait it checks whether the stored state is still the one it holds, and
+     user or for another device (except for the question of 04 HD-12, during which another process would give the right to
+     write back); after such a wait it checks whether the stored state is still the one it holds, and
      otherwise opens the device again or ends before it writes. A process that runs for long takes the lock for each
      sync and goes on from the stored state.
   2. **Check before every write** (`sync.Guarded`). The client state and a machine's state are replaced only if the
@@ -768,9 +770,10 @@ OfflineCopy = { v: 1,
   that a rollback or fork presented after a restart cannot replace the copy. The one exception are follow-ups (05
   SH-9): an operation adds them to the persisted state before it uploads the entries they follow (one extra write),
   so that they survive a failure of the rest of the operation. A second exception are transparency alarms (20 TL-7):
-  the alarm is written although the operation that found it fails. A third exception comes with 04 HD-11 (specified, not
-  implemented, OI-308): when heads violate a barrier, the vault log's mark and copy are kept although the sync of the
-  vault fails, so that a restart does not forget the barrier.
+  the alarm is written although the operation that found it fails. A third exception are heads that violate a barrier (04
+  HD-11, OI-308): the vault log's mark and copy are kept although the sync of the vault fails, so that a restart does not
+  forget the barrier. If the same operation dropped own entries of that log before (03 FR-9), the drop is kept with it, and
+  so is the removal of the vault's head state (FR-10).
 - CS-5: a local attacker who replaces the state file by an older copy is outside the threat model (compromised
   endpoint). Platforms with a rollback-resistant counter (TPM NV index, Android rollback-resistant keys) MAY bind
   `counter` to it.

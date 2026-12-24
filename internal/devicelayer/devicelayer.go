@@ -9,10 +9,12 @@
 package devicelayer
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -60,6 +62,8 @@ type Session struct {
 	Notice func(string)
 	// Describe renders an error in a notice.
 	Describe func(error) string
+	// Sleep waits between the attempts of a write (Write) and returns the error of a cancelled ctx.
+	Sleep func(ctx context.Context, d time.Duration) error
 	// Vaults returns the secrets vaults of the directory and the vaults shared with the account, in this order.
 	Vaults func() ([]Vault, error)
 	// Orgs returns the org logs the account recorded (org records of the personal vault).
@@ -82,8 +86,17 @@ func (s *Session) publish(ctx context.Context, out *account.Output) error {
 
 // RotateUpload uploads the output of a rotation with a journal and revokes the removed authorities at the server
 // right after the upload, before any re-anchoring (05 RV-5): they are staged in the client state before the upload,
-// so that every later run retries a revocation that this one does not complete (ResumeRevocations).
+// so that every later run retries a revocation that this one does not complete (ResumeRevocations). A server that cannot
+// store what follows in the vaults gets nothing: ErrNotStarted, and the device is back in the state before the rotation.
 func (s *Session) RotateUpload(ctx context.Context, out *account.Output, removed ...logs.ID) error {
+	if err := s.canReanchor(ctx); err != nil {
+		return errors.Join(err, s.D.Discard())
+	}
+	return s.rotateUpload(ctx, out, removed...)
+}
+
+// rotateUpload is RotateUpload without the question to the server.
+func (s *Session) rotateUpload(ctx context.Context, out *account.Output, removed ...logs.ID) error {
 	if err := s.Eng.StageRevocations(removed); err != nil {
 		return err
 	}
@@ -100,11 +113,38 @@ func (s *Session) RotateUpload(ctx context.Context, out *account.Output, removed
 	return err
 }
 
+// ErrNotStarted: a rotation of the account was not begun, because the server cannot store the rotations of the vaults that
+// follow it (04 HD-12), or could not be asked. Nothing was uploaded.
+var ErrNotStarted = errors.New("nothing was changed")
+
+// canReanchor asks before the identity changes whether the vaults that the account administers can follow (AN-2). At a
+// server from before 04 SY-10 they would wait for their anchor (AN-1), and none of their members could use them.
+func (s *Session) canReanchor(ctx context.Context) error {
+	vaults, err := s.Vaults()
+	if err == nil && slices.ContainsFunc(vaults, func(v Vault) bool { return s.mayAdminister(v.ID) }) {
+		err = s.Eng.CheckServer(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotStarted, err)
+	}
+	return nil
+}
+
+// mayAdminister reports whether the account is admin of a vault, or whether this device does not know that yet.
+func (s *Session) mayAdminister(vault logs.ID) bool {
+	l := s.Eng.VaultLog(vault)
+	if l.Len() == 0 {
+		return true
+	}
+	r, _ := l.RoleAt(s.D.Log().Account(), l.Head())
+	return r == logs.RoleAdmin
+}
+
 // ResolveUpload uploads a fork resolution this device wrote with a recovery code (05 §5 step 4, OI-66) like
 // RotateUpload: the authorities it removes are staged for the server-side revocation, the journal is written, the
 // engine publishes the resolution and records the switch when the device left its own branch
 // (sync.Engine.PublishResolution), the device record is saved, and the removed authorities are revoked. The caller
-// syncs the vaults and re-anchors afterwards (03 FR-9, AN-2).
+// syncs the vaults and re-anchors afterwards (03 FR-9, AN-2); a forked device cannot ask before which vaults it has.
 func (s *Session) ResolveUpload(ctx context.Context, r sync.Resolution, out *account.Output, removed ...logs.ID) error {
 	if err := s.Eng.StageRevocations(removed); err != nil {
 		return err
@@ -134,7 +174,8 @@ func (s *Session) RotatePublish(ctx context.Context, out *account.Output, remove
 }
 
 // CompleteRotation completes a rotation that removals left pending (AL-5), for example after an upload broke off
-// between the remove-authority entries and the rotate. Only a writable device does it.
+// between the remove-authority entries and the rotate. Only a writable device does it. It does not ask first whether the
+// vaults can follow (RotateUpload): the removal is on the server, and the vaults are not loaded yet.
 func (s *Session) CompleteRotation(ctx context.Context) error {
 	if !s.D.Log().PendingRotation() {
 		return nil
@@ -147,7 +188,10 @@ func (s *Session) CompleteRotation(ctx context.Context) error {
 		return err
 	}
 	s.Notice("a pending rotation is completed")
-	if err := s.RotatePublish(ctx, out); err != nil {
+	if err := s.rotateUpload(ctx, out); err != nil {
+		return err
+	}
+	if err := s.Reanchor(ctx); err != nil {
 		return err
 	}
 	return s.LoadKeyring(ctx) // the TK of the personal vault's new epoch, for the writes of this run
@@ -246,7 +290,9 @@ func (s *Session) SyncVault(ctx context.Context, vault logs.ID) error {
 // interrupted re-anchoring (RV-2a). A personal vault whose head chain holds heads of the superseded identity after
 // the position validated before (logs.ErrStaleIdentity) is not anchored: that is shown, and the other logs are
 // re-anchored (05 §6 step 5: stop for that log); a later write of a device that adopted the rotation anchors it. A vault
-// whose last sync failed is tried and reported, so that it cannot keep the others from their anchors.
+// whose last sync failed is tried and reported, so that it cannot keep the others from their anchors. A failure in any
+// other vault, also a no to the question about its damaged changes (04 HD-12), does not either: the others follow, and the
+// errors are returned together. Only the end of ctx (a lock) ends the row.
 func (s *Session) Reanchor(ctx context.Context) error {
 	switch err := s.emptyHead(ctx, s.Personal()); {
 	case errors.Is(err, logs.ErrStaleIdentity):
@@ -277,7 +323,12 @@ func (s *Session) Reanchor(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var failed []error
 	for _, v := range vaults {
+		if err := ctx.Err(); err != nil {
+			failed = append(failed, err)
+			break
+		}
 		err := s.ReanchorVault(ctx, v.ID)
 		if errors.Is(err, ErrWaitsForRelease) {
 			// The own anchor is on the server; only a release by a vault admin is left (03 AN-4, OI-297).
@@ -290,10 +341,10 @@ func (s *Session) Reanchor(ctx context.Context) error {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("vault %s: %w", v.Name, err)
+			failed = append(failed, fmt.Errorf("vault %s: %w", v.Name, err))
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // OrgRefused reports whether the server refused an org log to the account: it is no longer a member (RV-3).
@@ -318,17 +369,22 @@ func (s *Session) ReanchorVault(ctx context.Context, vault logs.ID) error {
 	if err := s.rotateOnce(ctx, vault); err != nil {
 		return staleErr(vault, err)
 	}
-	if err := s.SyncVault(ctx, vault); err != nil {
-		if !errors.Is(err, logs.ErrAnchorPending) {
+	pending := s.SyncVault(ctx, vault)
+	if pending != nil {
+		if !errors.Is(pending, logs.ErrAnchorPending) {
 			// Without a new rotate the sync validates the log (SR-3 refuses an entry of a superseded identity after
 			// the own rotate), so a stale object is explained as at the rotation.
-			return staleErr(vault, err)
+			return staleErr(vault, pending)
 		}
 		if s.waitsForRelease(ctx, vault) {
 			return ErrWaitsForRelease
 		}
 	}
-	return s.emptyHead(ctx, vault)
+	err := s.emptyHead(ctx, vault)
+	if errors.Is(err, sync.ErrConflict) {
+		return cmp.Or(pending, err) // the log names a head that waits for another member's anchor (HD-12): no lost race
+	}
+	return err
 }
 
 // rotateOnce rotates a vault the account administers unless the served log holds a rotate by the current identity

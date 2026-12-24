@@ -406,9 +406,9 @@ func fieldValue(p *items.Plain, name string) (string, bool, bool) {
 const masked = "********"
 
 func printItem(w io.Writer, id logs.ID, p *items.Plain, reveal bool) {
-	fmt.Fprintf(w, "Title:    %s\nType:     %s\nID:       %s\n", p.Title, p.Type, id)
+	fmt.Fprintf(w, "Title:    %s\nType:     %s\nID:       %s\n", oneLine(p.Title), oneLine(p.Type), id)
 	for _, u := range p.URLs {
-		fmt.Fprintf(w, "URL:      %s\n", u)
+		fmt.Fprintf(w, "URL:      %s\n", oneLine(u))
 	}
 	for _, f := range p.Fields {
 		name := f.Kind
@@ -422,17 +422,17 @@ func printItem(w io.Writer, id logs.ID, p *items.Plain, reveal bool) {
 		if strings.Contains(v, "\n") {
 			v = "\n" + v
 		}
-		fmt.Fprintf(w, "%-9s %s\n", name+":", v)
+		fmt.Fprintf(w, "%-9s %s\n", oneLine(name)+":", displaySafe(v))
 	}
 	if p.TOTP != nil {
 		fmt.Fprintln(w, "TOTP:     configured (symbolon totp)")
 	}
 	if len(p.Tags) > 0 {
-		fmt.Fprintf(w, "Tags:     %s\n", strings.Join(p.Tags, ", "))
+		fmt.Fprintf(w, "Tags:     %s\n", oneLine(strings.Join(p.Tags, ", ")))
 	}
 	if p.Notes != "" {
 		if reveal {
-			fmt.Fprintf(w, "Notes:\n%s\n", p.Notes)
+			fmt.Fprintf(w, "Notes:\n%s\n", displaySafe(p.Notes))
 		} else {
 			fmt.Fprintf(w, "Notes:    %d lines (--reveal to show)\n", strings.Count(p.Notes, "\n")+1)
 		}
@@ -466,9 +466,9 @@ func itemList(ctx context.Context, e *env, args []string) error {
 			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), "?")
 		case en.plain.IsTombstone(), isDirectory(en.plain), en.plain.InTrash():
 		case !en.plain.Supported():
-			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), en.plain.Type)
+			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), oneLine(en.plain.Type))
 		default:
-			fmt.Fprintf(e.stdout, "%s  %-10s  %s\n", shortID(en.id), en.plain.Type, en.plain.Title)
+			fmt.Fprintf(e.stdout, "%s  %-10s  %s\n", shortID(en.id), en.plain.Type, oneLine(en.plain.Title))
 		}
 	}
 	return nil

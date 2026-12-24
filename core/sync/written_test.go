@@ -63,7 +63,7 @@ func TestWrittenHead(t *testing.T) {
 	if got := y.e.State().Written; len(got) != 1 || got[0].Vault != v {
 		t.Fatalf("recorded %v", got)
 	}
-	other := sync.HeadRef{Vault: logs.ID{0xff}, Seq: 1} // of another vault
+	other := sync.HeadRef{Vault: lastVault, Seq: 1} // of another vault
 	y.resealState(func(st *sync.ClientState) { st.Written = append(st.Written, other) })
 	y.reopen()
 	y.e.State().Written[0] = other // a copy
@@ -242,8 +242,8 @@ func TestResumeWaiting(t *testing.T) {
 	c.mustRead(t, v, 1)
 }
 
-// TestResumeWaitingMirror (SH-9, AN-1): the change of a role in the server's access mirror waits with the log, also when
-// the usable part lists the account: a later entry may have changed the role again.
+// TestResumeWaitingMirror (RV-9, AN-1): while the log waits for an anchor, a role in the server's access mirror that no
+// waiting entry changes is set all the same (see TestResumeMirrorWaitingLog for the others).
 func TestResumeWaitingMirror(t *testing.T) {
 	f := newFam(t)
 	w, a := f.w, f.a
@@ -269,20 +269,15 @@ func TestResumeWaitingMirror(t *testing.T) {
 			Role: "read"}}
 	})
 	n, err := a.e.Resume(w.ctx)
-	want(t, err, logs.ErrAnchorPending)
-	if n != 0 || len(a.e.Outbox()) != 1 || role() != "write" {
+	ok(t, err)
+	if n != 1 || len(a.e.Outbox()) != 0 || role() != "read" {
 		t.Fatalf("resumed %d, left %+v, role %s", n, a.e.Outbox(), role())
 	}
-	ok(t, b.e.RotateVault(w.ctx, b.d, v)) // his anchor
-	_, err = a.e.Resume(w.ctx)
-	ok(t, err)
-	if len(a.e.Outbox()) != 0 || role() != "read" {
-		t.Fatalf("left %+v, role %s", a.e.Outbox(), role())
-	}
+	want(t, a.e.SyncVaultLog(w.ctx, v), logs.ErrAnchorPending)
 }
 
-// TestResumeWaitingKeeps: while the log waits, nothing else is decided: a mirror change and the envelope of a member
-// that a later entry removed are kept, also when the log cannot be read again.
+// TestResumeWaitingKeeps: while the log waits, the envelope of a member that a later entry removed is kept, also when
+// the log cannot be read again.
 func TestResumeWaitingKeeps(t *testing.T) {
 	f := newFam(t)
 	w, a := f.w, f.a
@@ -299,17 +294,17 @@ func TestResumeWaitingKeeps(t *testing.T) {
 	want(t, err, errBoom)
 	b.withFaults(failOn("PutVaultEnvelope")) // his own envelopes are not alice's matter
 	_ = b.e.SyncVaultLog(w.ctx, v)
-	appendVault(t, b, v, logs.TypeRevoke, logs.RevokeBody{Principal: acct(c)})
+	appendVault(t, b, v, logs.TypeRevoke, logs.RevokeBody{Principal: acct(c), Head: b.lastHead(v)})
 	rotate(t, b)
 	a.reopen()
 	before := len(a.e.Outbox()) // bob's and carol's envelopes, dave's mirror change
 	n, err := a.e.Resume(w.ctx)
 	want(t, err, logs.ErrAnchorPending)
-	if out := a.e.Outbox(); before != 3 || n != 1 || len(out) != 2 {
+	if out := a.e.Outbox(); before != 3 || n != 2 || len(out) != 1 || out[0].Target != acct(c) {
 		t.Fatalf("resumed %d of %d, left %+v", n, before, out)
 	}
-	if !f.member(d, v) {
-		t.Fatal("the mirror changed while the log waits")
+	if f.member(d, v) {
+		t.Fatal("dave, whom no waiting entry names, is still in the mirror")
 	}
 	fl = a.withFaults(nil)
 	calls := 0
@@ -322,7 +317,7 @@ func TestResumeWaitingKeeps(t *testing.T) {
 		return nil
 	}
 	n, err = a.e.Resume(w.ctx)
-	if err == nil || n != 0 || len(a.e.Outbox()) != 2 {
+	if err == nil || n != 0 || len(a.e.Outbox()) != 1 {
 		t.Fatalf("resumed %d (%v), left %+v", n, err, a.e.Outbox())
 	}
 }

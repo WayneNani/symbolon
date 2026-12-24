@@ -217,6 +217,64 @@ class FeaturesViewModelTest {
         assertEquals(Screen.Vault, vm.state.value.screen)
     }
 
+    /** A vault that takes no changes any more: the input stays, and only an explicit choice puts it elsewhere. */
+    @Test
+    fun aLostVaultKeepsTheInput() = test {
+        val b = FakeBackend(withTotp = false)
+        val vm = unlocked(b)
+        vm.open("v:1")
+        advanceUntilIdle()
+        vm.editItem()
+        vm.saveToPersonal() // not offered yet
+        vm.edit { it.copy(title = "Mail 2") }
+        b.writeError = ErrorCode.UNAVAILABLE
+        vm.saveEditor()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.editor!!.lost)
+        b.writeError = ErrorCode.WRITE_LOST
+        vm.saveEditor()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.editor!!.lost)
+        assertEquals("Mail 2", vm.state.value.editor!!.title)
+        assertEquals(AppViewModel.messageOf(ErrorCode.WRITE_LOST), vm.state.value.message)
+        assertTrue(b.drafts.isEmpty())
+        b.copyError = ErrorCode.UNAVAILABLE
+        vm.saveToPersonal()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.editor!!.lost)
+        b.copyError = ErrorCode.NO_COPIES
+        vm.saveToPersonal()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.editor!!.lost)
+        vm.saveEditor()
+        advanceUntilIdle()
+        b.copyError = null
+        vm.saveToPersonal()
+        advanceUntilIdle()
+        assertEquals("personal v:1 Mail 2", b.calls.last { it.startsWith("personal") })
+        assertEquals(1, b.drafts.size)
+        assertNull(vm.state.value.editor)
+        assertEquals(Screen.Item("v:1"), vm.state.value.screen)
+    }
+
+    /** A save that the server did not serve back is a save: the editor closes, and nothing offers to save again. */
+    @Test
+    fun savedButNotReadBack() = test {
+        val b = FakeBackend(withTotp = false)
+        val vm = unlocked(b)
+        vm.open("v:1")
+        advanceUntilIdle()
+        vm.editItem()
+        advanceUntilIdle()
+        vm.edit { it.copy(title = "Mail 2") }
+        b.writeError = ErrorCode.SAVED_UNREAD
+        vm.saveEditor()
+        advanceUntilIdle()
+        assertNull(vm.state.value.editor)
+        assertEquals(Screen.Vault, vm.state.value.screen)
+        assertEquals(AppViewModel.messageOf(ErrorCode.SAVED_UNREAD), vm.state.value.message)
+    }
+
     /** Editing keeps an untouched concealed value by id: it never reaches the app. */
     @Test
     fun editItemKeepsConcealedValues() = test {

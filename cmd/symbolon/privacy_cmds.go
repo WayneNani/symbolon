@@ -148,7 +148,7 @@ func accountExport(ctx context.Context, e *env, args []string) error {
 			return err
 		}
 		fmt.Fprintf(e.stdout, "Wrote the plaintext export to %s.\n", *out)
-		return nil
+		return x.complete()
 	}
 	code := crypto.GenerateCode()
 	text, err := crypto.FormatCode(code)
@@ -169,7 +169,7 @@ func accountExport(ctx context.Context, e *env, args []string) error {
 	fmt.Fprintf(e.stdout, "Wrote the encrypted export to %s.\nExport code (shown only once; without it the file "+
 		"cannot be opened):\n  %s\nOpen it with: symbolon account export --open %s --out FILE\nImport it with: "+
 		"symbolon import %s\n", *out, text, *out, *out)
-	return nil
+	return x.complete()
 }
 
 // openExport decrypts an encrypted export with the code the user types and writes the JSON; a file that fails
@@ -247,15 +247,9 @@ func (x *device) writeExport(ctx context.Context, w io.Writer) error {
 	sw := importer.NewSymWriter(w, importer.SymHeader{Created: x.e.now().UTC().Format(time.RFC3339), Server: x.f.Server,
 		Account: importer.SymAccount{ID: l.Account().String(), Handle: x.f.Handle,
 			Fingerprint: crypto.Fingerprint(l.GenesisKid())}})
-	dir, err := x.directory()
+	ids, err := x.everyVault("export")
 	if err != nil {
 		return err
-	}
-	ids := append([]logs.ID{x.personal()}, dirIDs(dir)...)
-	for _, v := range x.shared {
-		if !containsID(ids, v) {
-			ids = append(ids, v)
-		}
 	}
 	for _, v := range ids {
 		if why := x.exportBlocked(v); why != "" {
@@ -266,7 +260,7 @@ func (x *device) writeExport(ctx context.Context, w io.Writer) error {
 		if err != nil {
 			return err
 		}
-		sw.Vault(v.String(), string(x.eng.VaultLog(v).Kind()), x.vaultName(v))
+		sw.Vault(v.String(), string(x.eng.VaultLog(v).Kind()), x.storedVaultName(v))
 		for _, en := range es {
 			if en.plain != nil && en.plain.IsTombstone() {
 				continue
@@ -279,15 +273,6 @@ func (x *device) writeExport(ctx context.Context, w io.Writer) error {
 		}
 	}
 	return sw.Close(server)
-}
-
-func containsID(ids []logs.ID, id logs.ID) bool {
-	for _, x := range ids {
-		if x == id {
-			return true
-		}
-	}
-	return false
 }
 
 // exportHistoryDepth is the history window of the export (HI-3: the CLI's maximum); a test lowers it.
@@ -385,7 +370,7 @@ func auditLine(r client.AuditRecord, titles map[logs.ID]string, account string) 
 	}
 	what := r.Kind + " " + shortID(r.Object)
 	if t := titles[r.Object]; t != "" {
-		what += " " + t
+		what += " " + oneLine(t)
 	}
 	if r.Number != nil {
 		what += fmt.Sprintf(" #%d", *r.Number)

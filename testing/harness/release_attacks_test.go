@@ -93,7 +93,7 @@ func TestRule_AN4_Release(t *testing.T) {
 		}
 		r, err := carol.e.Releasable(n.ctx, org)
 		noErr(t, err)
-		ids, err := carol.e.ReleaseOrg(n.ctx, carol.d, org, r.Head)
+		ids, err := carol.e.ReleaseOrg(n.ctx, carol.d, org, r)
 		noErr(t, err)
 		if len(ids) != 1 || ids[0] != acctOf(bob) {
 			t.Fatalf("released %v", ids)
@@ -115,7 +115,7 @@ func TestRule_AN4_Release(t *testing.T) {
 		r, err := bob.e.Releasable(n.ctx, org)
 		noErr(t, err)
 		before := len(n.back.Log(logs.LogID{Kind: logs.KindOrg, ID: org}))
-		if _, err := bob.e.ReleaseOrg(n.ctx, bob.d, org, r.Head); !errors.Is(err, logs.ErrUnauthorised) {
+		if _, err := bob.e.ReleaseOrg(n.ctx, bob.d, org, r); !errors.Is(err, logs.ErrUnauthorised) {
 			t.Fatalf("bob releases himself: %v", err)
 		}
 		if got := len(n.back.Log(logs.LogID{Kind: logs.KindOrg, ID: org})); got != before {

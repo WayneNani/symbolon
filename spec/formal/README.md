@@ -50,7 +50,7 @@ ProVerif process at a time. The models follow spec draft 1.
 | M18 | AI agents: grant to a broker, short-lived token sealed to the agent (23 AG-17…AG-19; 22 BR-39…BR-42) | `m18-agent-broker.pv` | done, all properties proved (the honest broker mints only for a grant a human approved for exactly that agent, request, role and broker, one token per grant; the agent uses only a token the broker the human approved minted for its own request; a token for an honest agent stays secret, although the attacker is the network between agent and broker and registers machines with any bundle); sanity attacks S1–S5 found as expected; ≈ 3 s |
 | M18b | AI agents: SSH certificates of a broker for a key the agent side generated (23 AG-20…AG-22, PX-15…PX-17; 22 BR-42) | `m18b-agent-ssh.pv` | done, all properties proved (the honest broker certifies only the key of a request a human approved, for that agent, request, broker and role, once; a login with a certificate of the honest CA uses a key a human approved for that role; the SSH key of an honest agent stays secret); sanity attack S6 (key from the posted body) found as expected; ≈ 1 s |
 | M19 | Recovery after both signature schemes broke: freeze at the HWM, rekey confirmed by the user or by `bind` and PK-4, `bind` with `at` for a fresh client with codes only, identity number between peers (28 W-S, CM-10, CM-14, CM-15, CM-18; 02 §3.4, PK-4, ID-1; 03 AL-15; OI-283 (7)) | `m19-crypto-recovery.pv` | done, all properties proved (past confidentiality holds; a frozen device accepts and delivers envelopes only for key holders the user confirmed or it checked itself, and trusts a g+1 rotation signed by a confirmed g+1 device; a fresh client with a post-freeze code set trusts exactly the genuine history up to `at` and the genuine AK; peers exchange a g+1 TK only with the genuine current identities); while modelling, `bind` alone was found insufficient for a passkey rekey (it does not cover the bundle; PK-4 on the g+1 bundle is needed, S2; 28 W-S step 3 now says so); codes from before the freeze kept as the stated limit (L1); sanity attacks S1–S6 found as expected; ≈ 2 min |
-| M20 | Vault-log entries that name the last valid head (03 VL-11, AN-1, AN-4; 04 HD-3, HD-4, HD-11, HD-12; OI-308; **the rules are specified, not implemented**) | `m20-head-binding.pv` | done, all properties proved (a verifier that holds a removal or release accepts for earlier log positions only heads its signer had seen, the same as every other verifier, and never a chain without the named head; a barrier of a superseded identity counts only with its signer's anchor); a verifier without the entry (L1) and a malicious admin (L2) kept as the stated limits; sanity attacks S1–S6 found as expected; ≈ 18 s |
+| M20 | Vault-log entries that name the last valid head (03 VL-11, AN-1, AN-4; 04 HD-3, HD-4, HD-11, HD-12; OI-308) | `m20-head-binding.pv` | done, all properties proved (a verifier that holds a removal or release accepts for earlier log positions only heads its signer had seen, the same as every other verifier, and never a chain without the named head; a barrier of a superseded identity counts only with its signer's anchor); a verifier without the entry (L1) and a malicious admin (L2) kept as the stated limits; sanity attacks S1–S6 found as expected; ≈ 18 s |
 
 ## Common abstractions and why they are adequate
 
@@ -823,8 +823,8 @@ branch in which the removal did not happen — a choice the server can provoke b
   admin per decision); quorums, several resolutions in a row and the head chains are tested in `core/logs`,
   `core/sync` and the harness.
 - **Races between honest clients** (04 SY-10, 05 RV-9): a statement about interleavings and liveness, not about an
-  attacker. A throw-away model outside the repository computed it (docs/entwurf-kopfbindung.md 9.1); a property test
-  against the real engine and database comes with the implementation (OI-308).
+  attacker. A throw-away model outside the repository computed it (docs/entwurf-kopfbindung.md 9.1); the simulation of the harness (spec/harness.md) runs the real engine
+  against the memserver, whose decisions are those of the database (`testing/harness/headcases`).
 - **CBOR parsing** and canonicality (A12, strict decoding): assumed injective; tested by fuzzing and the differential
   CBOR test.
 - **Strict Ed25519 verification**, small-order keys (A5), ML-DSA details: implementation tests (Wycheproof).
@@ -963,7 +963,8 @@ than the TK delivery (a forged `grant` or `rotate` there is the peers' case).
 
 ## M20 — vault-log entries that name the last valid head (`m20-head-binding.pv`)
 
-OI-308. The rules are **specified, not implemented**; the model was written before the code. Until now no model covered
+OI-308. The model was written before the code (`core/logs/barrier.go`, `core/items/barrier.go`, `core/sync/bind.go`). No other
+model covers
 the link between the vault log and the head chain: M5 folds write rights into "signed by W", M13 and M17 have no heads.
 Setting: one shared vault with a validated prefix that ends at position 0, then one entry `E` at position 1 that names the
 end `(s, K)` of the head chain (a barrier): a `revoke` of the writer R, or a release (`anchor {release}`) of the former

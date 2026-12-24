@@ -95,6 +95,7 @@ func TestHandoverKeysFor(t *testing.T) {
 
 	// After a rotation the vault has two epochs: an engine without any key of it loads them all.
 	ok(t, f.a.e.RotateVault(w.ctx, f.a.d, v))
+	bob.mustRead(t, v, 1)
 	bob.writeIn(v, logs.NewID(), login("epoch 1"))
 	_, err = fresh(nil).MergeHandover(w.ctx, bob.e.Handover())
 	ok(t, err)

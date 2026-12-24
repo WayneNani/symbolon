@@ -269,6 +269,9 @@ func (a *App) securityReport(ctx context.Context) (SecurityReport, error) {
 
 // noBreachCheck reports whether the org policy of an item's vault switches the breach check off.
 func (s *session) noBreachCheck(e *entry) bool {
+	if s.halted(e.vault) {
+		return true // 04 HD-11: nothing derived from its items goes out (releasable)
+	}
 	p, err := s.eng.HeldPolicy(e.vault)
 	if err != nil {
 		return true // fail closed: no request for a vault whose policy is not usable

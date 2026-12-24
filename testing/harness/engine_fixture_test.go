@@ -47,6 +47,17 @@ type device struct {
 	store *sync.MemStore
 	vault logs.ID
 	rpid  string // sync.Config.RPID for a new state
+
+	confirm func(*sync.BrokenHeadsError) bool // sync.Config.ConfirmBroken, from the next start on
+}
+
+// servedEnd is what an entry of a vault names as the end of the head chain (04 HD-12): the last head that the server
+// serves.
+func servedEnd(t testing.TB, tr sync.Transport, vault logs.ID) logs.HeadBinding {
+	t.Helper()
+	page, err := tr.GetHeads(bgCtx, vault, 0)
+	noErr(t, err)
+	return harness.EndOf(page.Records, logs.NoHead())
 }
 
 func (n *net) acct(d *account.Device) logs.ID { return d.Log().Account() }
@@ -78,7 +89,7 @@ func (x *device) reopen() {
 	x.n.t.Helper()
 	e, err := sync.Open(sync.Config{Transport: x.transport(), Store: x.store, StateKey: bytes.Repeat([]byte{0x17}, 32),
 		Account: x.d, Holder: x.d.Authority(), Server: origin, Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed,
-		Now: func() uint64 { return x.n.clock }, RPID: x.rpid})
+		Now: func() uint64 { return x.n.clock }, RPID: x.rpid, ConfirmBroken: x.confirm})
 	noErr(x.n.t, err)
 	x.e = e
 }

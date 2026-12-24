@@ -450,7 +450,7 @@ func (s *session) createShareLink(ctx context.Context, itemID string, d ShareLin
 	if err := s.writable(); err != nil {
 		return "", CreatedLink{}, err
 	}
-	e, err := s.item(itemID)
+	e, err := s.releasableItem(itemID)
 	if err != nil {
 		return "", CreatedLink{}, err
 	}

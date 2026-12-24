@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/WayneNani/symbolon/server/internal/testdb"
 )
 
 // TestMatrix runs the programs of each older state (envOld, built by scripts/versions.sh) against those of this tree in
@@ -58,12 +61,31 @@ func newDevices(t *testing.T, s state, old, cur programs) {
 	w.run(old)
 	check(w, cur, dir)
 	write(w, cur, dir, "new")
+	// The old server cannot store a removal safely (05 RV-9): it is refused before anything changes.
+	alice := w.client(cur, filepath.Join(dir, homeAlice))
+	if r := alice.run("", "unshare", "home", "--with", "bob"); r.code != 1 || !strings.Contains(r.err, "the server is too old for this") {
+		t.Fatalf("not refused with a clear message: %v", r)
+	}
+	write(w, cur, dir, "still a member")
+	n := alice.pairCLI(cur, filepath.Join(t.TempDir(), "phone"), "alice", "phone")
+	phone := strings.Fields(field(t, n.must("", "status"), "This device"))[0]
+	if r := alice.run("y\n", "devices", "rm", phone); r.code != 1 || !strings.Contains(r.err, "nothing was changed") {
+		t.Fatalf("not refused with a clear message: %v", r)
+	}
+	write(w, cur, dir, "nothing waits")
 	w.serve(cur)
 	write(w, cur, dir, "after the server")
+	alice.must("y\n", "devices", "rm", phone)
+	write(w, cur, dir, "without the phone")
+	alice.must("", "unshare", "home", "--with", "bob")
+	if r := w.client(cur, filepath.Join(dir, homeBob)).run("", "item", "list", "--vault", "home"); r.code == 0 {
+		t.Fatalf("bob still reads the vault: %v", r)
+	}
 }
 
 // mixedDevices: devices of one account and members of one vault run different versions, and remove devices, revoke
-// access and rotate keys under each other.
+// access and rotate keys under each other. Once a current program did the latter in a vault, the older ones stop there
+// (03 VL-11) until they are updated.
 func mixedDevices(t *testing.T, s state, old, cur programs) {
 	for _, alice := range []programs{old, cur} {
 		other := old
@@ -92,6 +114,10 @@ func mixedDevices(t *testing.T, s state, old, cur programs) {
 			if r := n.run("", "item", "list"); r.code == 0 {
 				t.Fatalf("the removed device still reads: %v", r)
 			}
+			if alice == cur {
+				updateNeeded(w, old, dir)
+				other = cur
+			}
 			writeMixed(w, pick, dir, "two")
 			// The rotation gave alice's vaults new keys. The machine reads on with the current programs (07 MS-7), also
 			// after older ones, which may lack that, ran in its directory once more.
@@ -115,6 +141,36 @@ func mixedDevices(t *testing.T, s state, old, cur programs) {
 			writeMixed(w, pick, dir, "three")
 		})
 	}
+}
+
+// updateNeeded: devices of an older state meet vaults whose log names a head (03 VL-11). They say that they need an update,
+// not that something is wrong, write nothing there, and go on with everything else.
+func updateNeeded(w *world, old programs, dir string) {
+	t := w.t
+	t.Helper()
+	stored := func() []string {
+		return testdb.Exec(t, w.db.admin, "select format('%s %s', (select count(*) from app.log_entries), (select count(*) from app.vault_heads))")
+	}
+	bob, machine := w.client(old, filepath.Join(dir, homeBob)), w.client(old, filepath.Join(dir, homeMachine))
+	before := stored()
+	for _, r := range []result{
+		bob.run("", "item", "get", "--vault", "home", "wifi", "--field", "password", "--reveal"),
+		bob.run("lost\n", "item", "edit", "wifi", "--vault", "home", "--password"),
+		machine.run("", "read", "symbolon://prod/API"),
+	} {
+		if r.code == 0 || r.out != "" || !strings.Contains(r.err, "update needed") || strings.Contains(r.err, "SECURITY") {
+			t.Errorf("not refused with a clear message: %v", r)
+		}
+	}
+	c := w.client(old, filepath.Join(dir, homeApp))
+	app := c.appResult(c.startApp("read").wait())
+	if len(app.Sync.FailedVaults) != 2 || app.Items["mail"] == nil {
+		t.Errorf("the app shows %+v", app)
+	}
+	if after := stored(); !slices.Equal(after, before) {
+		t.Fatalf("the server holds %v, before %v", after, before)
+	}
+	equal(t, bob.secret("bank"), "bob-password")
 }
 
 // crossWritten: clients of writer create everything on a server of srv, then the devices change to reader.

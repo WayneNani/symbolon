@@ -344,7 +344,7 @@ func TestAccessFollowups(t *testing.T) {
 	_, err := x.b.SyncNow()
 	must(t, err)
 	a := alertsOf(t, x, alertBreakGlass)
-	if len(a) != 1 || a[0].Severity != severityAlarm || a[0].Name != "Bob" || a[0].Until == nil ||
+	if len(a) != 1 || a[0].Severity != severityAlarm || a[0].Name != uncompared("Bob", bob.acct()) || a[0].Until == nil ||
 		a[0].Detail != `pager\u202e duty` || a[0].Vault == nil || a[0].Decision != nil {
 		t.Fatalf("alerts %+v", a)
 	}

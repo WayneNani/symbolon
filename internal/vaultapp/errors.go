@@ -57,7 +57,34 @@ const (
 	// CodeNotStored: the server acknowledged a change and then did not serve it (04 SY-9, sync.ErrNotStored). The change
 	// is not in effect: whoever was to lose access may still have it.
 	CodeNotStored Code = "not-stored"
-	CodeUnknown   Code = "unknown"
+	// CodeServerUpdate: the server is too old for a removal, a new vault key or a release (04 HD-12, sync.ErrOldServer).
+	// The operation was not done.
+	CodeServerUpdate Code = "server-update"
+	// CodeContested: another member's device keeps changing the vault, so that the operation never came to its end
+	// (05 RV-9, sync.RaceError). Whoever was to be removed can no longer write at the server, but is still a member.
+	CodeContested Code = "contested"
+	// CodeBrokenHeads: the item changes that the server serves for the vault do not validate (04 HD-12,
+	// sync.ErrBrokenHeads). Whoever was to be removed can no longer write at the server, but is still a member.
+	CodeBrokenHeads Code = "broken-heads"
+	// CodeWriteLost: a vault takes no changes of this account any more (05 RV-9, devicelayer.ErrWriteLost). This change was
+	// not saved; the editor keeps the input and offers SaveToPersonal.
+	CodeWriteLost Code = "write-lost"
+	// CodeKeyPending: a vault has a new key that has not reached this device (05 RV-9, devicelayer.ErrKeyPending). This
+	// change was not saved.
+	CodeKeyPending Code = "key-pending"
+	// CodeVaultBusy: others changed the vault at the same moment again and again (04 SY-3, devicelayer.ErrNotSaved). This
+	// change was not saved.
+	CodeVaultBusy Code = "vault-busy"
+	// CodeNoCopies: the policy of the org that owns the vault forbids exports (13 PO-6), so its item is not copied into the
+	// personal vault.
+	CodeNoCopies Code = "no-copies"
+	// CodeSavedUnread: the server took the change, but this device has not read it back yet (devicelayer.ErrSavedUnread). It is
+	// saved: the editor closes, and nothing offers to save it again.
+	CodeSavedUnread Code = "saved-unread"
+	// CodeVaultStopped: the item is in a vault whose changes contradict its log (04 HD-11): the app shows it, but gives it to
+	// nothing else (session.releasable).
+	CodeVaultStopped Code = "vault-stopped"
+	CodeUnknown      Code = "unknown"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -86,7 +113,13 @@ var codeMap = []struct {
 	code Code
 }{
 	{errNoDevice, CodeNotFound},
+	{devicelayer.ErrSavedUnread, CodeSavedUnread}, // before the errors that they explain
+	{devicelayer.ErrWriteLost, CodeWriteLost},
+	{devicelayer.ErrKeyPending, CodeKeyPending},
+	{devicelayer.ErrNotSaved, CodeVaultBusy},
 	{sync.ErrNotStored, CodeNotStored},
+	{sync.ErrOldServer, CodeServerUpdate},
+	{sync.ErrBrokenHeads, CodeBrokenHeads}, // before what is wrong with the chain, which it matches
 	{logs.ErrUnsupportedVersion, CodeUpdate},
 	{autotype.ErrSyntax, CodeInvalid},
 	{autotype.ErrMissing, CodeNotFound},
@@ -140,11 +173,13 @@ var codeMap = []struct {
 	{account.ErrAKOutdated, CodeInvalid},
 	{account.ErrPersonalVault, CodeInvalid},
 	{logs.ErrPendingRotation, CodeInvalid},
+	{sync.ErrConflict, CodeContested}, // whoever calls the core starts over first; ErrMirror follows below
 	{sync.ErrStateTooLarge, CodeUnavailable},
 	{sync.ErrStateMissing, CodeStateMissing},
 	{sync.ErrStateChanged, CodeStateChanged},
 	{sync.ErrLocked, CodeUnavailable},          // another process keeps writing the state
 	{sync.ErrRotationPending, CodeUnavailable}, // the cause in the chain comes first where it has a code
+	{sync.ErrMirror, CodeUnavailable},          // the change is in the log; the next sync settles the server's mirror
 	{devicelayer.ErrProposalChanged, CodeIntegrity},
 	{devicelayer.ErrOffline, CodeUnavailable},
 	{devicelayer.ErrOfflineCopy, CodeIntegrity},

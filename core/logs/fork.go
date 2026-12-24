@@ -10,14 +10,9 @@ import (
 // entries before the first differing seq f followed by the copy from f on. A served branch B replaces A only
 // through an accepted resolution (FR-8) or, after an account switch, by dropping the own abandoned entries (FR-9).
 
-// checkAbandoned checks the body of a resolve-fork in an org or vault log (VL-10, OL-8): 1 ≤ abandoned.seq ≤ seq,
-// and an abandoned position before the entry is not a position of this log.
-func (c *chain) checkAbandoned(e *Entry, rule string) error {
-	var b ResolveForkBody
-	if err := decodeBody(e, &b); err != nil {
-		return err
-	}
-	ab := b.Abandoned
+// checkAbandoned checks the abandoned position ab of a resolve-fork e in an org or vault log (VL-10, OL-8):
+// 1 ≤ ab.seq ≤ seq, and an abandoned position before the entry is not a position of this log.
+func (c *chain) checkAbandoned(e *Entry, ab LogRef, rule string) error {
 	if ab.Seq == 0 {
 		return fail(rule, e.Seq, ErrMalformed)
 	}
@@ -319,7 +314,8 @@ func (c *chain) resolutionOf(ab LogRef) (uint64, bool) {
 		if e.Type != TypeResolveFork {
 			continue
 		}
-		if CheckedBody[ResolveForkBody](e.Body).Abandoned == ab {
+		// The body of a vault log reads that of an org log too: it has one optional key more.
+		if CheckedBody[VaultResolveForkBody](e.Body).Abandoned == ab {
 			return e.Seq, true
 		}
 	}

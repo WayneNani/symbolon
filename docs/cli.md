@@ -368,6 +368,15 @@ Einträge des Servers, die weniger Eigentümer oder Admins signiert haben, als d
 die Konten, die nur auf dem eigenen Zweig Rechte haben. Den Tresor benennt ein Name aus dem eigenen Verzeichnis,
 `personal` oder der Anfang seiner Kennung (mindestens 8 Hex-Ziffern), die Org ihr lokaler Name oder ihre Kennung.
 
+Beide Befehle, `accept` und `resolve`, zeigen vor der Rückfrage auch:
+
+- Änderungen, die durch den Wechsel **wieder gültig** werden, weil nur der eigene Zweig sie ausgeschlossen hatte.
+- Einträge und Änderungen, die mit einer **abgelösten Identität des eigenen Kontos** signiert sind. Ein entferntes Gerät
+  könnte sie gefälscht haben: Stammen sie nicht von dir, nicht zustimmen.
+- den Hinweis, dass die Liste **unvollständig** sein kann, wenn der Server beschädigte Änderungen liefert.
+
+Kommt während der Frage etwas dazu, sagt die CLI das und fragt mit der neuen Liste noch einmal.
+
 Behalten werden kann nur der Zweig, den der Server ausliefert. `resolve` kann ein Admin des Tresors (bei einer Org:
 Eigentümer oder Admin, im Quorum-Format) ausführen, dessen Gerät auf dem verlassenen Zweig steht und der auf beiden
 Zweigen Admin ist: die CLI zeigt den Fork und alles, was sie übernimmt, und hängt nach Rückfrage `resolve-fork`, die
@@ -451,6 +460,7 @@ symbolon import alice.sym                                  # fragt nach dem Expo
 symbolon account delete                                    # fragt nach dem Handle, löscht das Konto endgültig
 symbolon vault audit home [--limit 50]                     # Abrufe eines Tresors, nur für dessen Admins
 symbolon vault release home                                # wartende Einträge freigeben (03 AN-4, nur Admins)
+symbolon vault rekey home                                  # einen noch offenen Schlüsselwechsel nachholen (05 RV-7)
 ```
 
 - **Export (EX-2…EX-4):** alles, was dieses Gerät entschlüsseln kann: jeder Tresor (persönlich, Secrets, geteilt)
@@ -649,7 +659,7 @@ erfährt nichts davon.
 | `TOTP`, `PASSKEY` | Die Seite der URL bietet TOTP bzw. Passkeys, der Eintrag hat keine (lokale Liste, noch eine kleine Auswahl, OI-63). Nur ein Hinweis. |
 
 Exit-Codes: 0 ohne Probleme, 3 mit Problemen (`EXPOSED`, `REUSED`, `WEAK`), 4 ohne Probleme, aber mit
-unvollständiger Leak-Prüfung, 1 Fehler, 2 falscher Aufruf.
+unvollständiger Leak-Prüfung oder ohne einen Tresor, den dieses Gerät gerade nicht benutzen kann, 1 Fehler, 2 falscher Aufruf.
 
 **Leak-Prüfung (k-Anonymität):** Pro Passwort geht nur der Anfang des SHA-1-Hashes (5 Hex-Ziffern) an
 `api.pwnedpasswords.com`, mit `Add-Padding: true`, ohne Cookies, ohne Anmeldung, mit dem User-Agent `symbolon`. Die
@@ -806,14 +816,44 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
 - **Gruppen** werden beim Teilen in einzelne Freigaben aufgelöst (`via` im Tresor-Log). Dafür müssen die Eigentümerin
   der Organisation und alle, die die Gruppe gesetzt oder die Mitglieder aufgenommen haben, als Kontakt angenommen
   sein (OL-4); nur „gesehene“ Konten genügen nicht.
-- **`unshare`** hängt `revoke` und `rotate` an und schreibt danach einen leeren Kopf, damit keine älteren Änderungen der
-  Entfernten mehr dazukommen: Neue Einträge sind für sie unlesbar (G7). Bricht der Befehl dazwischen ab, holt der
+- **`unshare`** nimmt den Entfernten zuerst am Server das Schreibrecht und hängt dann `revoke` und `rotate` an. Beide
+  nennen die letzte Änderung des Tresors; ältere Änderungen der Entfernten, die später auftauchen, lehnen die Geräte ab.
+  Neue Einträge sind für sie unlesbar (G7). Bricht der Befehl dazwischen ab, holt der
   nächste Befehl eines Tresor-Admins den Rest nach; vorher schreibt sein Gerät nichts Neues in den Tresor. Mitglieder
   ohne Admin-Recht sehen bis dahin bei jedem Befehl einen Hinweis und können weiter schreiben. Alles, was die Entfernten
   vorher lesen konnten, listet der Befehl zum Ändern auf. SSH-Schlüssel stehen dort mit Typ, Fingerabdruck und der
   `authorized_keys`-Zeile, die auf jedem Host zu entfernen ist (ein Entzug macht eine Kopie des Schlüssels nicht
   ungültig, nur ein neuer Schlüssel hilft). Ist die Passphrase nicht im Eintrag gespeichert, kommt die Zeile aus dem
   Feld `ssh-public-key` und ist als ungeprüft markiert.
+  Meldet der Befehl **„the server is too old for this“**, muss der Betreiber zuerst den Server aktualisieren; bis dahin gehen
+  `unshare`, `vault release`, `vault fork … resolve` und, wenn dein Konto einen geteilten Tresor verwaltet, `devices rm`
+  nicht, und es wurde nichts geändert. Meldet er **„other devices changed the same data again and again“**, schreibt ein
+  anderes Mitglied ununterbrochen; das Schreibrecht der Entfernten ist am Server schon weg, sie sind aber noch Mitglied. Der
+  Befehl nennt die Konten: noch einmal versuchen oder diese Konten zuerst entziehen.
+  Warten Änderungen der Entfernten auf ihre Verankerung, zeigt der Befehl sie vorher und fragt: Der Entzug macht sie gültig.
+  Ausnahme (OI-340): Hatte das Konto sein Schreibrecht vorher selbst abgegeben, warten sie auch nach dem Entzug weiter, obwohl der
+  Befehl etwas anderes sagt. Dann hilft `vault release`.
+- **Beschädigte Änderungen (04 HD-12):** Liefert der Server für einen Tresor Änderungen, die die Prüfung nicht bestehen, fehlt
+  der Tresor mit einem Hinweis; andere Befehle laufen weiter. Entziehst du dort jemandem den Zugriff oder entfernst ein
+  Gerät, fragt die CLI mitten im Vorgang, ob der neue Eintrag genau das Ende nennen darf, das der Server zeigt. **Das ist
+  endgültig:** Wer die beschädigten Änderungen bekommt, kann den Tresor nie wieder benutzen. Zeigt der Server den Schaden
+  nur dir, trifft es stattdessen die anderen Mitglieder. Frag deshalb vorher jemanden, ob der Tresor dort noch geht. Ohne
+  Eingabe (Skript) gilt Nein, eine Option zum Überspringen gibt es nicht. Nach einem Nein behält der Tresor seinen alten
+  Schlüssel; `vault rekey <tresor>` holt den Wechsel nach und fragt neu. Reparieren lässt sich ein solcher Tresor nicht:
+  einen neuen anlegen.
+- **Angehaltener Tresor (04 HD-11):** Widersprechen die Änderungen eines Tresors seinem Log, benutzt die CLI ihn nicht mehr
+  und nennt den Unterzeichner, beide Stände und die betroffenen Einträge, soweit bekannt. Sie verwirft nichts, kann die Inhalte
+  aber auch nicht zeigen, weil sie nur Verweise speichert. Desktop- und Android-App lesen sie weiter. Der Ausweg ist ein neuer
+  Tresor. Befehle über alle Tresore (`account export`, `export`, `health`, SSH-Agent) laufen ohne ihn weiter und nennen ihn:
+  **„is left out of the export“** heißt, dass die Datei nicht vollständig ist;
+  der Befehl schreibt sie trotzdem und endet mit Exit-Code 4, damit eine Sicherung per Skript es merkt.
+- **Gespeichert, aber nicht zurückgelesen:** Sagt ein Befehl „SAVED, but not read back yet“, hat der Server die Änderung angenommen und
+  liefert sie noch nicht aus. Nicht wiederholen, sonst steht sie doppelt da.
+- **Namen anderer:** In Sicherheitsfragen, Freigabelisten und Meldungen steht hinter einem Kontakt, dessen Sicherheitsnummer
+  du nicht verglichen hast, „(not compared, 1a2b3c4d)“. Steuerzeichen in fremden Namen und Titeln zeigt die CLI als `\u001b`,
+  Zeilenumbrüche als `\n`; `item get --field`, `read`, `run` und Exporte geben den Wert unverändert aus.
+- **Schreiben während einer Änderung:** Kommt dem Schreiben eine andere Änderung zuvor, versucht die CLI es bis zu fünfmal
+  innerhalb weniger Sekunden. Hast du das Schreibrecht verloren, sagt sie, dass nichts gespeichert wurde.
 - **`org remove`** entfernt ein Mitglied aus der Organisation, aber nicht aus Tresoren (OL-5): dafür `unshare`.
 - **Geteilte Tresore** erscheinen bei `vault list` mit „(shared with me)“ und werden bei jedem Befehl synchronisiert.
   Ein geteilter Tresor, der die Prüfung nicht besteht, wird mit Meldung übersprungen.
@@ -848,9 +888,9 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   geschrieben hat, wenn es im Tresor weder schreiben noch verwalten darf (es kann keinen verankernden Kopf mehr
   schreiben). Ein Admin des Tresors zeigt mit `vault release` die wartenden Einträge (Position, Typ, Konto) und Köpfe
   (Nummer, Konto), fragt nach und gibt die Konten frei; die Freigabe wird nur auf dem gezeigten Stand angehängt.
-  Sie erklärt aber alle älteren Änderungen dieser Konten für gültig, die der Server bis dahin hat, auch solche, die er
-  nicht gezeigt hat; der Befehl sagt das vor der Frage. Direkt danach schreibt er einen leeren Kopf, ab dem
-  nichts Älteres mehr dazukommt, und meldet, wenn inzwischen weitere Änderungen eingetroffen sind. Ein geteilter
+  Sie gilt genau für das Gezeigte: Sie nennt die letzte gezeigte Änderung, und ältere, die später auftauchen, lehnen die
+  Geräte ab. Unter der Liste stehen die Zahl der Änderungen, die dieses Gerät noch nicht kannte, und die letzte Änderung des
+  Tresors. Kommt inzwischen etwas dazu, zeigt der Befehl alles neu und fragt noch einmal (ebenso `org release`). Ein geteilter
   Tresor, der deshalb nicht synchronisiert werden kann, steht nicht in `vault list`: Er wird dann mit den ersten
   mindestens 8 Stellen seiner ID angegeben (die Meldung beim Start nennt sie). Ein eigener Tresor, der auf eine
   Freigabe wartet, wird beim Start nur gemeldet; Befehle auf ihm melden `anchor pending`, bis er freigegeben ist.
@@ -858,6 +898,9 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   meldet ihn und schließt die Rotation für alle anderen ab; den leeren Kopf schreibt er beim ersten Start nach der
   Freigabe nach. Auch hier vorher beim Konto nachfragen. Wer in einem Tresor nur liest, schreibt nach einer Rotation dort keinen
   leeren Kopf mehr. Die Desktop-App bietet die Tresor-Freigabe nicht an.
+  Sagt `vault release` „Nothing in … waits“, während andere Mitglieder weiter `anchor pending` sehen, kannte dein Gerät die
+  wartenden Änderungen schon, bevor ihr Autor sein Konto rotiert hat (OI-340). Abhilfe: dem Konto noch einmal Schreibrecht geben
+  und es wieder entziehen (`share <tresor> --with <konto> --role write`, dann `unshare`). Auch hier vorher beim Konto nachfragen.
 
 ### Team: Quorum, Richtlinien, Verwaltung, Austritt (spec/13)
 

@@ -220,6 +220,16 @@ func (s *Session) AnchorVault(ctx context.Context, vault logs.ID) error {
 	return s.ReanchorVault(ctx, vault)
 }
 
+// Damaged reports whether err says that the item changes that the server serves for a vault do not validate, which stops
+// this vault alone. A state that contradicts what this device saw (03 FR-2) or that lacks data is more than that.
+func Damaged(err error) bool {
+	is := func(target error) bool { return errors.Is(err, target) }
+	if slices.ContainsFunc([]error{sync.ErrRollback, sync.ErrFork, sync.ErrMissing, logs.ErrFork}, is) {
+		return false
+	}
+	return slices.ContainsFunc([]error{items.ErrIntegrity, sync.ErrMalformed}, is)
+}
+
 // FetchAccountLog fetches an account log from genesis and validates it (LV, AL).
 func FetchAccountLog(ctx context.Context, t sync.Transport, acct logs.ID) (*logs.AccountLog, error) {
 	raw, err := t.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, 0)

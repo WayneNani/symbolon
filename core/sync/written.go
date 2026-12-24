@@ -80,11 +80,12 @@ func (e *Engine) acceptServed(w *ClientState, id ID, v *vaultReplica, recs []*He
 	return e.acceptParts(v, n, pre, steps, blobs)
 }
 
-// acceptParts accepts the first n steps with the reader pre and the rest with the engine's.
+// acceptParts accepts the first n steps with the reader pre and the rest with the engine's. Only the whole chain must
+// reach the heads that the log names (HD-11).
 func (e *Engine) acceptParts(v *vaultReplica, n int, pre *items.Reader, steps []items.Step, blobs items.BlobMap) (
 	items.VaultState, []*items.Revision, error) {
 	st := *v.state
-	before, err := st.AcceptChain(pre, steps[:n], blobs)
+	before, err := st.AcceptPart(pre, steps[:n], blobs)
 	if err != nil {
 		return st, nil, err
 	}

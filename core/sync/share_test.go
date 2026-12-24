@@ -13,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -117,7 +118,9 @@ func (r *rewriter) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.H
 	if err != nil || r.heads == nil {
 		return out, err
 	}
-	return sync.HeadPage{Records: r.heads(out.Records)}, nil
+	out.Records = r.heads(out.Records)
+	out.End = harness.EndOf(out.Records, out.End)
+	return out, nil
 }
 
 func (r *rewriter) GetVaultEnvelopes(ctx context.Context, v logs.ID, after uint64) ([]sync.Envelope, error) {
@@ -797,7 +800,7 @@ func TestLoadVaultKeysFailures(t *testing.T) {
 	ok(t, err)
 	g := vaultEntry(t, v, last, a, logs.TypeGrant, logs.GrantBody{Principal: logs.Principal{Account: &cref},
 		Bundle: logs.KeyOf(cn.d.Identity().Bundle()), Role: logs.RoleRead, Envelope: logs.HashOf(bad)})
-	ok(t, a.tr.SetVaultMember(w.ctx, v, acct(cn), memserver.RoleRead))
+	ok(t, a.tr.SetVaultMember(w.ctx, v, acct(cn), memserver.RoleRead, last.Seq))
 	ok(t, a.e.AppendVault(w.ctx, v, []*logs.Entry{g}))
 	_, err = a.tr.PutVaultEnvelope(w.ctx, v, acct(cn), g.Seq, bad)
 	ok(t, err)
@@ -937,7 +940,7 @@ func TestReanchorHeads(t *testing.T) {
 	rd, err := items.DecodeSignedHead(raw.Head)
 	ok(t, err)
 	rrec := sync.HeadRecord{Head: raw.Head, Changes: []items.Triple{}}
-	ok(t, a.tr.PutHead(w.ctx, v, sync.HeadAppend{Seq: rd.Head.Seq, Prev: (*logs.Hash)(rd.Head.Prev),
+	ok(t, a.tr.PutHead(w.ctx, v, sync.HeadAppend{Seq: rd.Head.Seq, LogSeq: rd.Head.VaultLog.Seq, Prev: (*logs.Hash)(rd.Head.Prev),
 		Hash: logs.Hash(rd.HeadHash), Record: rrec.Encode()}))
 	ok(t, a.e.RotateVault(w.ctx, a.d, v))
 	_, err = a.e.SyncVault(w.ctx, v)
@@ -952,7 +955,7 @@ func TestReanchorHeads(t *testing.T) {
 	dec, err := items.DecodeSignedHead(step.Head)
 	ok(t, err)
 	rec := sync.HeadRecord{Head: step.Head, Changes: []items.Triple{}}
-	ok(t, a.tr.PutHead(w.ctx, v, sync.HeadAppend{Seq: dec.Head.Seq, Prev: (*logs.Hash)(dec.Head.Prev),
+	ok(t, a.tr.PutHead(w.ctx, v, sync.HeadAppend{Seq: dec.Head.Seq, LogSeq: pos.Seq, Prev: (*logs.Hash)(dec.Head.Prev),
 		Hash: logs.Hash(dec.HeadHash), Record: rec.Encode()}))
 	want(t, a.e.RotateVault(w.ctx, a.d, v), logs.ErrStaleIdentity)
 	// A malformed head record, or a record whose head does not decode, stops it too.

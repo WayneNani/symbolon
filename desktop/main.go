@@ -73,7 +73,7 @@ func run() int {
 	rt := &runtimeShell{}
 	app := vaultapp.New(vaultapp.Config{Dir: dir, Store: keyStore(dir), Net: vaultapp.NewClientConnector(nil),
 		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: "linux",
-		AgentSocket: agentSocket(), OnSSH: rt.emitSSH, Breach: pwned.New(nil, nil),
+		AgentSocket: agentSocket(), OnSSH: rt.emitSSH, OnBrokenChain: rt.emitBroken, Breach: pwned.New(nil, nil),
 		SecurityKeys: hidbroker.Desktop(os.Getenv), AutoType: newAutoTyper(rt), ImportWorker: importWorker(),
 		Ready: guardReady})
 	serveBrowser(app, rt)

@@ -170,10 +170,11 @@ var invariants = []struct{ name, sql string }{
 		select n.nspname from pg_namespace n join pg_roles r on r.oid = n.nspowner where r.rolname = 'app_rw'
 		union all
 		select p.proname from pg_proc p join pg_roles r on r.oid = p.proowner where r.rolname = 'app_rw'`},
-	{"runtime role cannot touch the audit and access logs, retention, membership history, former co-members, vault history, invites, challenges and their keys, recovery fetches, nonces, pairing and machine windows or push delivery directly", `
+	{"runtime role cannot touch the audit and access logs, retention, membership history, former co-members, vault history, role positions, invites, challenges and their keys, recovery fetches, nonces, pairing and machine windows or push delivery directly", `
 		select t from unnest(array['app.audit_log', 'app.invites', 'app.auth_challenges', 'app.recovery_fetches',
 		                           'app.proof_nonces', 'app.access_log', 'app.retention', 'app.past_members',
-		                           'app.former_peers', 'app.former_vault_members', 'app.push_delivery',
+		                           'app.former_peers', 'app.former_vault_members', 'app.vault_role_positions',
+		                           'app.push_delivery',
 		                           'app.challenge_keys', 'app.used_challenges', 'app.pairing_windows',
 		                           'app.machine_windows']) t
 		 where has_table_privilege('app_rw', t, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')

@@ -145,7 +145,7 @@ func TestVaultLogFork(t *testing.T) {
 		t.Fatalf("dave was shown %+v", shown)
 	}
 	epoch := d.e.VaultLog(v).LastEpoch()
-	other := sync.HeadRef{Vault: logs.ID{0xff}, Seq: 1}
+	other := sync.HeadRef{Vault: lastVault, Seq: 1}
 	d.resealState(func(st *sync.ClientState) { st.Written = []sync.HeadRef{{Vault: v, Seq: 9}, other} })
 	ok(t, d.e.AcceptLogResolution(ctx, id, yesFork))
 	st := d.e.State()
@@ -186,7 +186,7 @@ func TestVaultLogForkRefused(t *testing.T) {
 	_, err = b.read(v)
 	ok(t, err)
 	en := resolveEntry(t, b, v, fk.Own.Ref())
-	ok(t, b.e.AppendVault(ctx, v, []*logs.Entry{en}))
+	b.forges(t, v, en)
 	ok(t, b.e.RotateVault(ctx, b.d, v))
 	want(t, d.e.AcceptLogResolution(ctx, id, yesFork), logs.ErrFork)
 	// Without a copy of the log: ErrNoCopy.
@@ -214,7 +214,7 @@ func resolveEntry(t *testing.T, x *dev, v logs.ID, abandoned logs.LogRef) *logs.
 	last, _ := l.Entry(l.Len() - 1)
 	h := last.Hash()
 	en, err := logs.NewEntry(logs.Draft{Log: vaultID(v), Seq: l.Len(), Prev: &h, Type: logs.TypeResolveFork,
-		Body: logs.ResolveForkBody{Abandoned: abandoned}, Signers: []logs.Signer{{Account: acct(x), Ref: x.d.Log().Head()}}})
+		Body: logs.VaultResolveForkBody{Abandoned: abandoned, Head: x.lastHead(v)}, Signers: []logs.Signer{{Account: acct(x), Ref: x.d.Log().Head()}}})
 	ok(t, err)
 	return en.Sign(x.d.Identity())
 }
@@ -243,7 +243,7 @@ func TestVaultLogForkUpload(t *testing.T) {
 	ok(t, err)
 	_, err = e.ResolveLogFork(ctx, a.d, id, yesFork)
 	want(t, err, errBoom)
-	// An envelope that cannot be delivered stays a follow-up of the rotate, carol's membership one of her revoke.
+	// An envelope that cannot be delivered stays a follow-up of the rotate, and carol's membership one too.
 	a.withFaults(failOn("PutVaultEnvelope"))
 	_, err = a.e.ResolveLogFork(ctx, a.d, id, yesFork)
 	want(t, err, errBoom)
@@ -255,11 +255,8 @@ func TestVaultLogForkUpload(t *testing.T) {
 			if f.Entry.Seq == 0 {
 				t.Fatal("envelope follow-up without its rotate")
 			}
-		case sync.FollowVaultMember:
+		case sync.FollowVaultMirror:
 			members++
-			if f.Entry.Seq == 0 {
-				t.Fatal("membership follow-up without its revoke")
-			}
 		}
 	}
 	if envs == 0 || members != 1 {
@@ -322,6 +319,8 @@ func TestOrgLogFork(t *testing.T) {
 	if fk.Own.Type != logs.TypeRemoveMember || fk.Served.Type != logs.TypeAddMember || len(fk.Carry.Roles) != 1 {
 		t.Fatalf("fork %+v", fk)
 	}
+	_, err = a.e.ResolveLogFork(ctx, a.d, id, noFork)
+	want(t, err, sync.ErrDeclined)
 	// A resolution that the server acknowledges and drops does not move the mark (04 SY-9).
 	before := a.e.State().Logs.Orgs[0]
 	dr := a.withDrops()

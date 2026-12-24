@@ -12,39 +12,43 @@ import (
 )
 
 // unsettled reports what the server's data of a vault still owes after a removal: a rotate after the last revoke
-// (05 RV-7) and a head at the position of the last entry of either type or later (04 HD-10).
+// (05 RV-7) that names the last head before it (04 HD-12), so that nothing older can be added.
 func unsettled(w *world, v logs.ID) error {
-	last := map[string]uint64{}
+	var last *logs.Entry
 	for _, raw := range w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v}) {
 		e, err := logs.Decode(raw)
 		if err != nil {
 			return err
 		}
-		last[e.Type] = e.Seq
+		if e.Type == logs.TypeRevoke || e.Type == logs.TypeRotate {
+			last = e
+		}
 	}
-	if last[logs.TypeRevoke] > last[logs.TypeRotate] {
+	if last == nil || last.Type == logs.TypeRevoke {
 		return errors.New("the last removal has no rotation")
 	}
-	heads := w.srv.Heads(v)
-	if len(heads) == 0 {
-		return errors.New("no head")
+	end := logs.NoHead()
+	for i, raw := range w.srv.Heads(v) {
+		r, err := sync.DecodeHeadRecord(raw)
+		if err != nil {
+			return err
+		}
+		sh, err := items.DecodeSignedHead(r.Head)
+		if err != nil {
+			return err
+		}
+		if sh.Head.VaultLog.Seq < last.Seq {
+			end = logs.BindHead(logs.HeadRef{Seq: uint64(i), Hash: logs.Hash(sh.HeadHash)})
+		}
 	}
-	r, err := sync.DecodeHeadRecord(heads[len(heads)-1])
-	if err != nil {
-		return err
-	}
-	sh, err := items.DecodeSignedHead(r.Head)
-	if err != nil {
-		return err
-	}
-	if at := sh.Head.VaultLog.Seq; at < last[logs.TypeRotate] {
-		return fmt.Errorf("the last head is at %d, the rotation at %d", at, last[logs.TypeRotate])
+	if got := logs.BoundHead(last); got != end {
+		return fmt.Errorf("the rotation names %+v, the last head before it is %+v", got, end)
 	}
 	return nil
 }
 
 // removalSweep breaks every server call of a removal once and lets an admin (by) run a command after it: if the removal
-// of the member landed, the vault, which by knows under name, must then be rotated and closed.
+// of the member landed, the vault, which by knows under name, must then be rotated.
 func removalSweep(t *testing.T, w *world, v logs.ID, by *cli, name string, removal func(w *world) result) {
 	t.Helper()
 	before := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v}))
@@ -64,8 +68,8 @@ func removalSweep(t *testing.T, w *world, v logs.ID, by *cli, name string, remov
 	})
 }
 
-// TestRemovalSweep (05 RV-7, 04 HD-10): whichever server call of a removal fails, the next command of an admin leaves
-// the vault rotated and closed, and it stays usable.
+// TestRemovalSweep (05 RV-7, 04 HD-12): whichever server call of a removal fails, the next command of an admin leaves
+// the vault rotated, and it stays usable.
 func TestRemovalSweep(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*teamCLI, logs.ID) {

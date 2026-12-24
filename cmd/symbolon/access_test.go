@@ -95,20 +95,20 @@ func TestAccessRequestCLI(t *testing.T) {
 	hasAll(t, "notice", r.err, "request "+id+" by dave", "write until", `"migration"`, "open; 'symbolon vault approve ops")
 	hasAll(t, "list", a.must("", "vault", "requests", "ops"), "request "+id+" by dave")
 	a.fail("cancelled", "n\n", "vault", "approve", "ops", id)
-	hasAll(t, "approve", a.must("y\n", "vault", "approve", "ops", id), "Granted dave role write until ")
+	hasAll(t, "approve", a.must("y\n", "vault", "approve", "ops", id), "Granted dave (not compared, "+shortID(tm.w.handles["dave"])+") role write until ")
 	d.must("", "item", "get", "--vault", "ops", "db")
 	hasAll(t, "gone", a.must("", "vault", "requests", "ops"), "No requests.")
 	// Carol: approved with other terms, permanent.
 	id = requestID(t, c.must("", "vault", "request", vault, "--until", "1d"))
 	hasAll(t, "approve terms", a.must("y\n", "vault", "approve", "ops", id, "--role", "read", "--permanent"),
-		"Granted carol role read in ops.")
+		"Granted carol (not compared, ")
 	// Bob: denied.
 	id = requestID(t, tm.b.must("", "vault", "request", vault))
 	hasAll(t, "deny", a.must("", "vault", "deny", "ops", id), "Denied request "+id)
 	hasAll(t, "denied", tm.b.must("", "vault", "requests"), "No open requests of yours")
 	// Bob again: approved with an explicit until.
 	id = requestID(t, tm.b.must("", "vault", "request", vault))
-	hasAll(t, "approve until", a.must("y\n", "vault", "approve", "ops", id, "--until", "1h"), "Granted bob role read until")
+	hasAll(t, "approve until", a.must("y\n", "vault", "approve", "ops", id, "--until", "1h"), "Granted bob (not compared, ")
 
 	// The server lists something that is not a request of bob's.
 	tm.w.accessTamper = func(l []sync.AccessRecord) []sync.AccessRecord {
@@ -164,7 +164,7 @@ func TestBreakGlassCLI(t *testing.T) {
 	// The fast path: the admin approves a break-glass request at once with the setup's terms.
 	a.must("", "breakglass", "setup", "ops", "--responder", "bob", "--wait", "1d", "--duration", "15m")
 	id = requestID(t, b.must("", "breakglass", "request", vault))
-	hasAll(t, "fast path", a.must("y\n", "vault", "approve", "ops", id), "Granted bob role read until ")
+	hasAll(t, "fast path", a.must("y\n", "vault", "approve", "ops", id), "Granted bob (not compared, "+shortID(tm.w.handles["bob"])+") role read until ")
 
 	for _, tc := range [][]string{
 		{"invalid usage", "breakglass"},

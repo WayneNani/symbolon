@@ -11,11 +11,13 @@ import kotlinx.coroutines.withContext
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BackendException
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.History
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.ItemDetail
+import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.Overview
@@ -170,6 +172,9 @@ data class UiState(
     val stateMissing: Boolean = false,
     /** The user gave the missing state up; the next unlock starts anew. */
     val newState: Boolean = false,
+    /** The question of a running operation about damaged changes (spec/04 HD-12); its yes is armed after a moment. */
+    val broken: BrokenChain? = null,
+    val brokenArmed: Boolean = false,
     /** The confirmation code of this device while it waits for the other one. */
     val confirmCode: String? = null,
 ) {
@@ -211,9 +216,11 @@ class AppViewModel(
     private var totpJob: Job? = null
     private var agentArmJob: Job? = null
     private var agentPollJob: Job? = null
+    private var brokenArmJob: Job? = null
 
     init {
         viewModelScope.launch { backend.locks.collect { onLocked() } }
+        viewModelScope.launch { backend.questions.collect { showBroken() } }
         viewModelScope.launch {
             action().run {
                 val setup = call { backend.setup() } ?: return@launch
@@ -302,6 +309,7 @@ class AppViewModel(
         totpJob?.cancel()
         agentArmJob?.cancel()
         agentPollJob?.cancel()
+        brokenArmJob?.cancel()
         store.lock()
     }
 
@@ -507,22 +515,52 @@ class AppViewModel(
     }
 
     fun saveEditor() = launch {
-        val e = state.value.editor ?: return@launch
+        save { e, draft ->
+            if (e.itemId == null) {
+                backend.createItem(e.vaultId, draft)
+            } else {
+                backend.updateItem(e.itemId, draft)
+                e.itemId
+            }
+        }
+    }
+
+    /**
+     * Saves the input as a new item of the personal vault after the vault took no changes any more, only on the user's
+     * explicit choice.
+     */
+    fun saveToPersonal() = launch {
+        if (state.value.editor?.lost != true) return@launch
+        save { e, draft -> backend.saveToPersonal(e.itemId ?: "", draft) }
+    }
+
+    private suspend fun Action.save(write: (EditorState, ItemDraft) -> String) {
+        val e = state.value.editor ?: return
         val draft = when (val r = e.draft()) {
             is EditorState.Result.Problem -> {
                 show { it.copy(editor = e.copy(problem = r.text)) }
-                return@launch
+                return
             }
             is EditorState.Result.Ok -> r.draft
         }
-        val itemId = e.itemId
+        var lost = e.lost
+        var unread = false
         // The lock drops the typed values and may cut the call off: whether it was stored is then open.
-        val failure = { x: BackendException -> if (store.current(session)) messageOf(x) else SAVE_CUT_OFF }
-        val id = if (itemId == null) {
-            call(failure) { backend.createItem(e.vaultId, draft) } ?: return@launch
-        } else {
-            call(failure) { backend.updateItem(itemId, draft) } ?: return@launch
-            itemId
+        val failure = { x: BackendException ->
+            unread = x.code == ErrorCode.SAVED_UNREAD
+            lost = x.code == ErrorCode.WRITE_LOST || (lost && x.code != ErrorCode.NO_COPIES)
+            if (store.current(session)) messageOf(x) else SAVE_CUT_OFF
+        }
+        val id = call(failure) { write(e, draft) }
+        if (unread) { // stored: the input is not kept, so that it is not saved twice
+            show { it.copy(editor = null) }
+            refreshOverview()
+            toVault()
+            return
+        }
+        if (id == null) {
+            show { it.copy(editor = it.editor?.copy(lost = lost)) }
+            return
         }
         say("Gespeichert.")
         show { it.copy(editor = null) }
@@ -772,6 +810,50 @@ class AppViewModel(
         call { backend.resolveAlert(id, "acknowledge") } ?: return@launch
         say("Zur Kenntnis genommen.")
         reloadAlerts()
+    }
+
+    /** Changes the key that a damaged vault still owes; the core asks before it (showBroken). */
+    fun complete(id: String) = launch {
+        val a = state.value.alerts.firstOrNull { it.id == id } ?: return@launch
+        if (a.decision != "complete") return@launch
+        if (call { backend.resolveAlert(id, "complete") } != null) say("Der Schlüssel ist erneuert.")
+        reloadAlerts()
+    }
+
+    /**
+     * Shows the question of the operation that runs now, over every screen, or takes it away when it is closed. The
+     * operation holds "busy"; the question does not wait for it.
+     */
+    private suspend fun showBroken() {
+        val a = action()
+        val q = try {
+            withContext(io) { backend.brokenChain() }
+        } catch (_: BackendException) {
+            null
+        }
+        brokenArmJob?.cancel()
+        if (!a.show { it.copy(broken = q, brokenArmed = false) } || q == null) return
+        brokenArmJob = viewModelScope.launch {
+            delay(BROKEN_ARM_MS)
+            a.show { if (it.broken?.id == q.id) it.copy(brokenArmed = true) else it }
+        }
+    }
+
+    /** The user's answer; a yes counts only once it is armed. */
+    fun answerBroken(confirmed: Boolean): Job {
+        val a = action()
+        return viewModelScope.launch {
+            val st = state.value
+            val q = st.broken ?: return@launch
+            if (confirmed && !st.brokenArmed) return@launch
+            if (!a.show { it.copy(broken = null, brokenArmed = false) }) return@launch
+            try {
+                withContext(io) { backend.answerBrokenChain(q.id, confirmed) }
+            } catch (e: BackendException) {
+                // Closed meanwhile: the operation that asked reports how it ended.
+                if (e.code != ErrorCode.NOT_FOUND) a.failed(e)
+            }
+        }
     }
 
     /** Asks before a sign-in is ended or an emergency request vetoed. */
@@ -1248,6 +1330,9 @@ class AppViewModel(
         /** How long "Freigeben" stays off after a request appeared (the desktop's ARM_MS). */
         const val AGENT_ARM_MS = 1_000L
 
+        /** How long "Endgültig bestätigen" stays off after the question appeared (the desktop's ARM_MS). */
+        const val BROKEN_ARM_MS = 1_000L
+
         /** How often the approval screen checks the open requests again (the desktop's AGENT_POLL_MS). */
         const val AGENT_POLL_MS = 5_000L
 
@@ -1294,6 +1379,32 @@ class AppViewModel(
             ErrorCode.NOT_STORED ->
                 "NICHT gespeichert: Der Server hat die Änderung bestätigt, liefert sie aber nicht aus. Sie gilt nicht. " +
                     "Prüfe den Stand und versuche es noch einmal; passiert es wieder, vertraue diesem Server nicht."
+            ErrorCode.SERVER_UPDATE ->
+                "Der Server ist zu alt: Er kann Entzug, neue Schlüssel und Freigaben nicht sicher speichern. Der " +
+                    "Vorgang wurde nicht ausgeführt. Bitte den Betreiber, den Server zu aktualisieren, und versuche es danach erneut."
+            ErrorCode.CONTESTED ->
+                "Ein anderes Gerät ändert gerade ständig etwas, deshalb wurde der Vorgang nicht fertig. Wolltest du " +
+                    "jemandem den Zugriff entziehen: Schreiben kann die Person am Server nicht mehr, lesen aber noch. " +
+                    "Bitte erneut versuchen."
+            ErrorCode.BROKEN_HEADS ->
+                "Der Server liefert für diesen Tresor Änderungen, die der Prüfung nicht standhalten. Der Vorgang wurde " +
+                    "nicht abgeschlossen. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am " +
+                    "Server nicht mehr, lesen aber noch. Was offen ist, steht bei den Meldungen."
+            ErrorCode.WRITE_LOST ->
+                "Dieser Tresor nimmt keine Änderungen von dir mehr an. Es wurde nichts gespeichert."
+            ErrorCode.KEY_PENDING ->
+                "Der Tresor bekommt gerade einen neuen Schlüssel, und dieses Gerät hat ihn noch nicht. Es wurde nichts " +
+                    "gespeichert. Bitte versuche es gleich noch einmal."
+            ErrorCode.VAULT_BUSY ->
+                "Andere Geräte ändern diesen Tresor gerade ständig. Es wurde nichts gespeichert. Bitte versuche es noch einmal."
+            ErrorCode.NO_COPIES ->
+                "Die Organisation erlaubt keine Kopien aus diesem Tresor. Es wurde nichts gespeichert."
+            ErrorCode.SAVED_UNREAD ->
+                "Die Änderung ist gespeichert, aber noch nicht zurückgelesen. Gib sie nicht noch einmal ein: Nach dem " +
+                    "nächsten Abgleich ist sie zu sehen."
+            ErrorCode.VAULT_STOPPED ->
+                "Dieser Tresor ist angehalten. Du kannst seine Einträge hier lesen und kopieren; Teilen-Links bekommen " +
+                    "nichts daraus. Mehr dazu steht bei den Meldungen."
             ErrorCode.UNKNOWN ->
                 if (raw.isEmpty() || raw == code.code) "Etwas ist schiefgegangen." else "Etwas ist schiefgegangen (Code „$raw“)."
         }

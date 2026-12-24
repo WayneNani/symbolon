@@ -285,6 +285,15 @@ func optHash(b []byte) []byte {
 	return b
 }
 
+// optInt64 converts an optional validated uint64 (nil: absent).
+func optInt64(v *uint64) *int64 {
+	if v == nil {
+		return nil
+	}
+	n := int64Of(*v)
+	return &n
+}
+
 // pageSize returns the requested page size or def when it is 0.
 func pageSize(n int32, def int) int {
 	if n <= 0 {

@@ -121,7 +121,7 @@ func TestTeamRelayLies(t *testing.T) {
 	out := tm.b.must("", "org", "proposals", "team")
 	hasAll(t, "listing", out, id, "(1 approval(s) did not verify and are ignored)", shortID(garbage)+"  invalid",
 		`a change this version cannot show: "frobnicate\x1b[2J" (`,
-		"add "+shortID(tm.w.handles["dave"])+" ("+tm.w.handles["dave"].String()+") as admin",
+		"add "+shortID(tm.w.handles["dave"])+" (not compared, "+tm.w.handles["dave"].String()+") as admin",
 		`a change this version cannot show: "set-policy" (`)
 	if strings.Contains(out, "\x1b") {
 		t.Fatalf("text of the relay reaches the terminal: %q", out)

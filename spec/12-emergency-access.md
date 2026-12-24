@@ -162,7 +162,8 @@ server's `created_at` and the request's `time` never shorten it.
 - EA-23 (revocation, change): revoking emergency access is the same removal plus rotation and `DeleteEmergencySetup`.
   After the rotation is uploaded the client revokes the emergency authority at the server (05 RV-5, resumed by later
   runs), then vetoes and deletes the setup, and only then re-anchors (05 §6 step 5), so that a failing
-  re-anchoring skips none of these server-side steps.
+  re-anchoring skips none of these server-side steps. If the server is too old for the vault rotations that follow
+  (05 §6 step 1), nothing is removed, but the client still sends the veto: the waiting period goes on.
   If the deletion never arrives, the server clears the setup when it stores the next one (EA-33).
   Changing trustees, threshold or waiting period is a revocation followed by a new setup (new `S`, new id). A trustee
   whose safety number changed (PN-3) or whose account was deleted keeps an unusable or orphaned share; the owner's

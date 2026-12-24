@@ -75,13 +75,13 @@ func (s *spy) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error
 	return s.Transport.AppendLog(ctx, id, e)
 }
 
-func (s *spy) SetVaultMember(ctx context.Context, v, account logs.ID, role string) error {
+func (s *spy) SetVaultMember(ctx context.Context, v, account logs.ID, role string, logSeq uint64) error {
 	if s.setMember != nil {
 		if err := s.setMember(v, account, role); err != nil {
 			return err
 		}
 	}
-	return s.Transport.SetVaultMember(ctx, v, account, role)
+	return s.Transport.SetVaultMember(ctx, v, account, role, logSeq)
 }
 
 // withSpy reopens the device's engine over a spy transport and returns it.
@@ -853,19 +853,18 @@ func TestGrantDelivery(t *testing.T) {
 	want(t, err, errBoom)
 }
 
-// TestRotateFetches: a machine principal has no server-side membership to drop; a vault without an accepted head
-// needs no head fetch; the own accepted heads from before the account rotation are not re-checked; a rotation
+// TestRotateFetches: a machine principal has no server-side membership to drop; the end of the head chain is fetched
+// also without an accepted head; the own accepted heads from before the account rotation are not re-checked; a rotation
 // seals to the members' current identities.
 func TestRotateFetches(t *testing.T) {
 	f := newFam(t)
 	w, a := f.w, f.a
 	b := f.join(t, "bob")
-	// No accepted head: no head fetch.
 	v0, err := a.e.CreateVault(w.ctx, a.d, logs.VaultShared, nil)
 	ok(t, err)
 	s := a.withSpy()
 	s.getHeads = func(logs.ID, uint64) error { return errBoom }
-	ok(t, a.e.RotateVault(w.ctx, a.d, v0))
+	want(t, a.e.RotateVault(w.ctx, a.d, v0), errBoom)
 	s.getHeads = nil
 
 	// Own heads at seq 0 and 1 before the account rotation, then a re-anchoring rotation.
@@ -959,7 +958,7 @@ func TestLoadVaultKeysFetches(t *testing.T) {
 	ok(t, err)
 	g := vaultEntry(t, v, last, a, logs.TypeGrant, logs.GrantBody{Principal: logs.Principal{Account: &cref},
 		Bundle: logs.KeyOf(cn.d.Identity().Bundle()), Role: logs.RoleRead, Envelope: logs.HashOf(bad)})
-	ok(t, a.tr.SetVaultMember(w.ctx, v, acct(cn), "read"))
+	ok(t, a.tr.SetVaultMember(w.ctx, v, acct(cn), "read", last.Seq))
 	ok(t, a.e.AppendVault(w.ctx, v, []*logs.Entry{g}))
 	_, err = a.tr.PutVaultEnvelope(w.ctx, v, acct(cn), g.Seq, bad)
 	ok(t, err)

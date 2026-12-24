@@ -12,6 +12,17 @@ import (
 
 // removeOnly revokes principal in vault v without a rotation, as a client that broke off between the two entries.
 func (o *other) removeOnly(v, principal logs.ID) {
+	o.w.t.Helper()
+	o.appends(v, logs.TypeRevoke, logs.RevokeBody{Principal: principal})
+}
+
+// sets gives an account of vault v another role, as a client from before 04 HD-12 (the entry names no head).
+func (o *other) sets(v, principal logs.ID, r logs.Role) {
+	o.w.t.Helper()
+	o.appends(v, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: principal, Role: r})
+}
+
+func (o *other) appends(v logs.ID, typ string, body any) {
 	t := o.w.t
 	t.Helper()
 	_, err := o.eng.SyncVault(o.w.ctx, v)
@@ -19,8 +30,7 @@ func (o *other) removeOnly(v, principal logs.ID) {
 	l := o.eng.VaultLog(v)
 	last, _ := l.Entry(l.Len() - 1)
 	h := last.Hash()
-	d := logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeRevoke,
-		Body:    logs.RevokeBody{Principal: principal},
+	d := logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: typ, Body: body,
 		Signers: []logs.Signer{{Account: o.acct(), Ref: o.d.Log().Head()}}}
 	if org := l.Owner().Org; org != nil {
 		ol, _ := o.eng.Org(org.Org) // synced with the vault
@@ -96,9 +106,10 @@ func TestRotationOfAnotherAdmin(t *testing.T) {
 	if a := alertsOf(t, x, alertRotationOpen); len(a) != 0 {
 		t.Fatalf("alerts %+v", a)
 	}
-	snap, _ := x.app.s.eng.VaultState(f.shared).Snapshot()
-	if snap.Head.VaultLog.Seq < x.app.s.eng.VaultLog(f.shared).ClosingPosition() {
-		t.Fatal("no closing head after the rotation (04 HD-10)")
+	head, _ := x.app.s.eng.VaultState(f.shared).Head()
+	bs := x.app.s.eng.VaultLog(f.shared).Barriers()
+	if want := logs.BindHead(logs.HeadRef{Seq: head.Seq, Hash: logs.Hash(head.Hash)}); bs[len(bs)-1].Head != want {
+		t.Fatalf("the rotation names %+v, the last head is %+v (04 HD-12)", bs[len(bs)-1].Head, want)
 	}
 }
 

@@ -359,7 +359,7 @@ func TestShareResume(t *testing.T) {
 	}
 	w.envFail = false
 	r = a.run("", "vault", "list")
-	if !strings.Contains(r.err, "completed 1 pending sharing step") {
+	if !strings.Contains(r.err, "completed 1 pending sharing step") { // the envelope; the role was settled by the run before
 		t.Fatalf("no resume: %q", r.err)
 	}
 	if out := b.must("", "item", "list", "--vault", "home"); !strings.Contains(out, "wifi") {

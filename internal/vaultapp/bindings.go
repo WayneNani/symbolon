@@ -243,6 +243,13 @@ func (b *Bindings) CreateItem(vaultID string, draft ItemDraft) (string, error) {
 	return on(b, func(ctx context.Context, s *session) (string, error) { return s.create(ctx, vaultID, draft) })
 }
 
+// SaveToPersonal writes a draft that a vault refused (CodeWriteLost) as a new item of the personal vault, on an explicit
+// user action, and returns its id (05 RV-9). itemID is the item that the draft changes, or "" for a new one; its
+// attachments are not copied. CodeNoCopies when the org of its vault forbids exports.
+func (b *Bindings) SaveToPersonal(itemID string, draft ItemDraft) (string, error) {
+	return on(b, func(ctx context.Context, s *session) (string, error) { return s.saveToPersonal(ctx, itemID, draft) })
+}
+
 // UpdateItem writes a new revision of a live item.
 func (b *Bindings) UpdateItem(itemID string, draft ItemDraft) error {
 	return b.write(func(ctx context.Context, s *session) error { return s.update(ctx, itemID, draft) })

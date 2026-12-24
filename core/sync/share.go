@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -146,7 +147,7 @@ func (e *Engine) CreateVault(ctx context.Context, d *account.Device, kind logs.V
 			return err
 		}
 		// A log of its own: nobody else appends to it, and there is nothing to follow up.
-		return e.send(ctx, c.entries, nil, false, func() error {
+		return e.send(ctx, c.log, c.entries, nil, func() error {
 			e.keys.put(vault, 0, tk)
 			return e.synced(ctx, vault, c.entries, e.syncVaultLog(ctx, w, vault, e.vault(vault)))
 		})
@@ -301,8 +302,19 @@ func (e *Engine) grantLoaded(ctx context.Context, w *ClientState, d *account.Dev
 		c.follow = append(c.follow, Followup{Log: vaultLog(vault), Entry: en.Ref(), Kind: FollowEnvelope,
 			Target: s.Account, Payload: env})
 	}
+	// The mirror comes before the entries (SH-9), so the roles name the last entry they were decided on (RV-9). It is set
+	// once more to what the log says, whether or not they land: another admin may have set it for the same position.
+	var mirrors []Followup
 	for _, s := range shares {
-		if err := e.cfg.Transport.SetVaultMember(ctx, vault, s.Account, string(s.Role)); err != nil {
+		mirrors = append(mirrors, mirrorOf(v.log, s.Account))
+	}
+	c.follow = append(c.follow, mirrors...)
+	if err := e.stage(c.follow); err != nil {
+		return err
+	}
+	at := v.log.Head().Seq
+	for _, s := range shares {
+		if err := e.cfg.Transport.SetVaultMember(ctx, vault, s.Account, string(s.Role), at); err != nil {
 			return err
 		}
 	}
@@ -372,11 +384,18 @@ func (e *Engine) servedVault(ctx context.Context, w *ClientState, vault ID) (*lo
 		if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
 			return err
 		}
-		if err := e.staleHeads(ctx, w, vault); err != nil {
+		broken, err := e.staleHeads(ctx, w, vault)
+		if err != nil {
 			return err
 		}
 		scratch, err = logs.ReplayVault(vault, resolver{e}, served)
-		return anchorPendingOnly(scratch, served, err)
+		if err := anchorPendingOnly(scratch, served, err); err != nil {
+			return err
+		}
+		if scratch.Kind() == logs.VaultPersonal {
+			return broken
+		}
+		return nil // the end of the chain is checked next (vaultEnd), and the user may name one that is broken
 	}); err != nil {
 		return nil, err
 	}
@@ -391,49 +410,61 @@ func (e *Engine) servedVault(ctx context.Context, w *ClientState, vault ID) (*lo
 // writes): logs.ErrStaleIdentity when a head of a superseded identity of the own account follows the position
 // validated before the rotation. It changes nothing.
 func (e *Engine) StaleHeads(ctx context.Context, vault ID) error {
-	return e.staleHeads(ctx, e.st, vault)
+	broken, err := e.staleHeads(ctx, e.st, vault)
+	return cmp.Or(err, broken)
 }
 
 // staleHeads applies AN-2 to the head chain: a head after the persisted head mark (or after a later head mark of the
 // device's own fork resolution, 05 §5) whose author is the own account at an account-log position of a superseded
 // epoch may be a forgery by the removed authority (logs.ErrStaleIdentity). A vault without either is not checked. The
-// chain up to a head that this device signed itself before it learned of the rotation is no forgery (written.go).
-func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) error {
+// chain up to a head that this device signed itself before it learned of the rotation is no forgery (written.go). The
+// check ends at a record that does not decode, which it returns as broken: no client accepts a head after it.
+func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) (broken, err error) {
 	hs, ok := lookup(w.Heads, vault[:], headKey)
 	if mark, _, has := headMark(w, vault); has {
 		hs.Seq, ok = max(hs.Seq, mark.Seq), true
 	}
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	page, err := e.cfg.Transport.GetHeads(ctx, vault, hs.Seq+1)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	recs, err := decodeRecords(page.Records)
-	if err != nil {
-		return err
-	}
-	l := e.cfg.Account.Log()
-	cur := l.Epoch().Epoch
 	var stale error
-	for _, r := range recs {
-		sh, err := items.DecodeSignedHead(r.Head)
+	for _, b := range page.Records {
+		sh, err := decodeHead(b)
 		if err != nil {
-			return classify(err)
+			return err, stale
 		}
-		a := sh.Head.Author
-		if ID(a.Account) != l.Account() {
-			continue
-		}
-		if signedHere(w, vault, Hash(sh.HeadHash)) {
-			continue // the successor of an accepted head: no stale one precedes it
-		}
-		if l.EpochAt(a.Ref.Seq).Epoch < cur {
+		if e.staleHead(w, vault, sh) {
 			stale = fmt.Errorf("%w: head %d (AN-2)", logs.ErrStaleIdentity, sh.Head.Seq)
 		}
 	}
-	return stale
+	return nil, stale
+}
+
+// staleHead reports whether a head names the own account as author with a superseded identity and is none that this
+// device signed itself (AN-2).
+func (e *Engine) staleHead(w *ClientState, vault ID, sh *items.SignedHead) bool {
+	l, a := e.cfg.Account.Log(), sh.Head.Author
+	if ID(a.Account) != l.Account() {
+		return false
+	}
+	if signedHere(w, vault, Hash(sh.HeadHash)) {
+		return false // the successor of an accepted head: no stale one precedes it
+	}
+	return l.EpochAt(a.Ref.Seq).Epoch < l.Epoch().Epoch
+}
+
+// decodeHead returns the signed head of a served record.
+func decodeHead(record []byte) (*items.SignedHead, error) {
+	rec, err := DecodeHeadRecord(record)
+	if err != nil {
+		return nil, err
+	}
+	sh, err := items.DecodeSignedHead(rec.Head)
+	return sh, classify(err)
 }
 
 // rotateEnvelopes seals the new TK to every principal active after the last entry of scratch except the own
@@ -497,6 +528,11 @@ func (e *Engine) loadVaultKeys(ctx context.Context, w *ClientState, d *account.D
 	if err := e.grantAllows(vault, v.log); err != nil {
 		return err // 15 TG-5: the own temporary grant has expired
 	}
+	return e.openKeys(ctx, d, v.log)
+}
+
+// openKeys opens the own keyring wraps and TK envelopes of the epochs of a validated vault log.
+func (e *Engine) openKeys(ctx context.Context, d *account.Device, v *logs.VaultLog) error {
 	if err := e.LoadAKChain(ctx, d); err != nil {
 		return err
 	}
@@ -504,10 +540,10 @@ func (e *Engine) loadVaultKeys(ctx context.Context, w *ClientState, d *account.D
 	if err != nil {
 		return err
 	}
-	for ep := uint64(0); ep <= v.log.Epoch(); ep++ {
-		e.openKeyring(d, v.log, ep, wraps)
+	for ep := uint64(0); ep <= v.Epoch(); ep++ {
+		e.openKeyring(d, v, ep, wraps)
 	}
-	return e.openEnvelopes(ctx, d, vault, v.log)
+	return e.openEnvelopes(ctx, d, v.Vault(), v)
 }
 
 // openEnvelopes opens the TK envelopes of the own account referenced by the vault log.

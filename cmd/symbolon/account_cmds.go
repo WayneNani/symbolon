@@ -169,6 +169,7 @@ func cmdRecoveryCodes(ctx context.Context, e *env, args []string) error {
 		fmt.Fprintln(e.stdout, "New recovery codes stored.")
 		return nil
 	}
+	x.ask()
 	if err := x.rotatePublish(ctx, out, removed...); err != nil {
 		return err
 	}
@@ -361,17 +362,7 @@ func pairAccept(ctx context.Context, e *env) error {
 }
 
 // yes asks a yes/no question; only "y" or "yes" is yes.
-func yes(e *env, q string) bool {
-	a, err := e.line(q)
-	if err != nil {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(a)) {
-	case "y", "yes":
-		return true
-	}
-	return false
-}
+func yes(e *env, q string) bool { return agreed(e.line(q)) }
 
 // cmdConfirm runs the head confirmation of a device that joined without pairing (05 §3.1, 07 §4): on the
 // unconfirmed device it shows a code and waits; with --accept a confirmed device types the code; with --history the
@@ -717,6 +708,7 @@ func cmdDevices(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	x.ask()
 	if err := x.rotatePublish(ctx, out, a.ID); err != nil {
 		return err
 	}
@@ -778,7 +770,7 @@ func (x *device) printAuthorities(history bool) {
 		if a.Removed {
 			state = fmt.Sprintf("REMOVED at entry %d", a.RemovedAt)
 		}
-		line := fmt.Sprintf("%s  %-8s  %-28s  %s", shortID(a.ID), a.Kind, x.authorityName(a), state)
+		line := fmt.Sprintf("%s  %-8s  %-28s  %s", shortID(a.ID), a.Kind, oneLine(x.authorityName(a)), state)
 		if history {
 			line += fmt.Sprintf(", added at entry %d by %s", a.Added, shortID(a.AddedBy))
 		}

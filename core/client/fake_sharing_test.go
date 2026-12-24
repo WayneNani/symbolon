@@ -69,7 +69,7 @@ func (s fakeSharing) SetVaultMember(ctx context.Context, req *connect.Request[sy
 		return nil, err
 	}
 	r := req.Msg
-	if err := m.SetVaultMember(ctx, id(r.GetVaultId()), id(r.GetAccountId()), r.GetRole()); err != nil {
+	if err := m.SetVaultMember(ctx, id(r.GetVaultId()), id(r.GetAccountId()), r.GetRole(), r.GetLogSeq()); err != nil {
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.SetVaultMemberResponse{}), nil

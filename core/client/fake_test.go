@@ -46,6 +46,7 @@ type fake struct {
 
 	mu          stdsync.Mutex
 	page        int
+	oldFrom     uint64 // heads from this seq on come without the statement of SY-10 (0: none)
 	invites     map[string]bool
 	handles     map[string]logs.ID
 	authorities map[[2]logs.ID]authority
@@ -692,7 +693,13 @@ func (f *fake) AppendVaultLogEntry(ctx context.Context, req *connect.Request[sym
 	if err != nil {
 		return nil, err
 	}
-	if err := m.AppendLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.Msg.GetVaultId())}, logAppend(req.Msg.GetEntry())); err != nil {
+	e := logAppend(req.Msg.GetEntry())
+	if h := req.Msg.GetHead(); h != nil && h.Seq == nil {
+		e.Head = logs.NoHead()
+	} else if h != nil {
+		e.Head = logs.BindHead(logs.HeadRef{Seq: h.GetSeq(), Hash: logs.Hash(h.GetHash())})
+	}
+	if err := m.AppendLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.Msg.GetVaultId())}, e); err != nil {
 		return nil, codeOf(err)
 	}
 	return connect.NewResponse(&symbolonv1.AppendVaultLogEntryResponse{}), nil
@@ -717,7 +724,7 @@ func (f *fake) PutHead(ctx context.Context, req *connect.Request[symbolonv1.PutH
 		return nil, err
 	}
 	r := req.Msg
-	h := sync.HeadAppend{Seq: r.GetSeq(), Hash: logs.Hash(r.GetHeadHash()), Record: r.GetHead()}
+	h := sync.HeadAppend{Seq: r.GetSeq(), LogSeq: r.GetLogSeq(), Hash: logs.Hash(r.GetHeadHash()), Record: r.GetHead()}
 	if len(r.GetPrevHash()) > 0 {
 		p := logs.Hash(r.GetPrevHash())
 		h.Prev = &p
@@ -738,7 +745,7 @@ func (f *fake) GetHeads(ctx context.Context, req *connect.Request[symbolonv1.Get
 		return nil, codeOf(err)
 	}
 	entries, more := logEntries(raw.Records, req.Msg.GetFromSeq(), f.pageSize())
-	res := &symbolonv1.GetHeadsResponse{HasMore: more}
+	res := &symbolonv1.GetHeadsResponse{HasMore: more, BindsHeads: raw.Binds && (f.oldFrom == 0 || req.Msg.GetFromSeq() < f.oldFrom)}
 	for _, e := range entries {
 		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: e.GetSeq(), Head: e.GetEntry()})
 	}

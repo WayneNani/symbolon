@@ -531,8 +531,9 @@ journal whose resolution the served log does not hold is kept (RB-4); the device
    not reduced by A; `LogFork.CanResolve`) **before** it shows anything to confirm: an account that may not sign the
    resolution is refused without being asked (OI-218). It shows every entry of A from `f` on, the accounts whose
    rights A reduced and A's other restrictions (ended break-glass setups; a raised threshold, tightened policy keys,
-   members and managers removed from groups), and what B lacks of them (the carry-over), and asks the user to
-   confirm.
+   members and managers removed from groups), what B lacks of them (the carry-over), the heads that count again on B
+   (FR-10) and the objects of B that a superseded identity of the own account signed (03 AN-2), and asks the user to
+   confirm. It may ask more than once: again when B or its heads show something new (04 HD-12).
 3. The client appends to B `resolve-fork(abandoned = A's entry at f)` signed by the own identity (org: in the quorum
    format; when B's or A's threshold is above 1 it becomes a relay proposal, QU-5, and the carry-over follows as
    separate changes by B's admins after the approvals), then the carry-over (FR-7: `revoke` or `set-role`,
@@ -541,7 +542,8 @@ journal whose resolution the served log does not hold is kept (RB-4); the device
    (FR-8, step 4) on this device.
 4. Members on A run `symbolon vault fork accept` (`org fork accept`): the client shows both entries at `f`, their
    signers, every entry of A from `f` on, the reductions and other restrictions of A and the accounts that held
-   rights only on A (and B's quorum entries below a threshold A raised), asks, and switches only under FR-8. The
+   rights only on A (and B's quorum entries below a threshold A raised), the heads that count again and the objects of a
+   superseded own identity as in step 2, asks, and switches only under FR-8. The
    vault's head state is dropped (FR-10), the keys of B are loaded and the vault is synced again. A member never
    switches on sync.
 5. Members on B see the `resolve-fork` as an ordinary entry; nothing changes for them.
@@ -555,7 +557,12 @@ stopped; the device's user resolves it as in steps 2–4 if the account is an ad
 
 1. **Pre-rotation sync:** validate the account log and every org log, vault log and head chain in which the account
    holds rights; record these positions `P` (needed for AN-2). A client that stays open syncs again right before the
-   rotation: what another own device wrote since its last sync would otherwise count as written after `P`.
+   rotation: what another own device wrote since its last sync would otherwise count as written after `P`. If the account
+   is admin of a secrets or shared vault, the client also asks whether the server can store the vault rotations of step 5
+   (04 HD-12, SY-10), and changes nothing if not (`devicelayer.ErrNotStarted`): after the account's rotation these
+   vaults would wait for their anchor until the server is updated (AN-1), for every member and machine. It does not ask
+   when it completes a removal that is in the log already (AL-5) or resolves a fork of the account log (§5): it does not
+   know its vaults yet, and the account comes first.
 2. Append one or more `remove-authority` entries (AL-4).
 3. Generate `AK_{e+1}`, the identity seed of epoch `e+1` and the next personal TK and store the `ak-prev` wrap, the
    identity wrap and the keyring wrap of the new personal TK: before the entries, because the other devices need them as
@@ -749,16 +756,26 @@ held the member's TKs. Grants and rotations always use the member's current iden
   whose role is not the one its account holds at the end of the copy is dropped as well: a later entry changed the
   role and brought its own mirror change, which the old one would undo. So is an envelope whose recipient a later entry
   removed: the server refuses it, a new grant brings its own, and it must not hold back the envelopes of the others. A log that
-  fails to sync or a follow-up the server refuses keeps its follow-ups (in order) while the others complete. A vault log
+  fails to sync or a follow-up the server refuses keeps its follow-ups (in order) while the others complete. The envelopes
+  of a vault and the roles in its mirror do not hold each other back: a refused envelope must not keep the access of a
+  removed account. The server takes an envelope only for an account with a role. If it refuses one, the client sets the
+  recipient's role to the one after the last entry of the validated log and sends the envelope once more: another admin may
+  have settled the mirror for the same position, or this client did so while the server showed an older log. A vault log
   that waits for the anchor of another account (03 AN-1) and otherwise passes the checks of a re-anchoring (AN-2) gives
   away the envelopes of the own entries it holds, but only to a recipient that is a principal both in the usable state
   before the waiting entry and after the last entry: that recipient may need the envelope before it can write the
-  anchor. Its other follow-ups wait with it.
+  anchor. Its other follow-ups except those of the vault mirror (below) wait with it.
   Repeating a follow-up is harmless (recipients find envelopes by the hash in the entry; mirror changes are
   idempotent). A grant whose envelope upload failed therefore no longer needs a revoke and a new grant, and a
   rotation whose envelopes failed no longer needs a second rotation. The vault-mirror membership of a new grantee
-  is set before its entry (it lets the grantee read the vault and its envelope); it is not a follow-up. RV-9
-  (specified, not implemented) adds a follow-up that is not dropped when its entry never landed. The CLI
+  is set before its entry (it lets the grantee read the vault and its envelope). Every change of
+  the vault mirror names the log position its role comes from (RV-9): the grant the last entry before its own, a
+  follow-up after the upload its entry, `Resume` the end of the copy that decided it. If the server refuses a follow-up
+  because another admin set the role from a later position, the operation ends with `sync.ErrMirror`: its entries are
+  stored, it is not run again, and `Resume` settles the mirror by the log. The follow-ups of the vault mirror
+  (`vault-mirror`, RV-9) are neither dropped when their entry never landed nor kept back while the log waits for an anchor.
+  They set the role after the last entry of the valid log, waiting entries included: the anchor may be the one of an
+  account that an operation lowered in the mirror, and the server takes it only from an admin. The CLI
   resumes on every run. Implemented in `core/sync` (`Engine.Resume`, `Followup`).
 - SH-10 (org roles, OI-43): an owner or admin makes a member admin or owner, or demotes it, with `set-role`, and
   removes an owner or admin with `remove-member`, both in the quorum format at threshold 1 (OL-6, `Engine.SetOrgRole`,
@@ -802,7 +819,7 @@ held the member's TKs. Grants and rotations always use the member's current iden
 ## 9. Removal from a vault and epochs
 
 1. The admin appends `revoke` (VL-4) and, in the same operation, `rotate` (VL-5) with envelopes for all remaining
-   principals, then writes the closing head (04 HD-10). An operation that breaks off in between is completed (RV-7).
+   principals; both name the end of the head chain (03 §5.1), in the order of RV-9. An operation that breaks off in between is completed (RV-7).
 2. New revisions use the new epoch and fresh IKs (IK-1, IT-6). Old revisions stay readable for remaining members
    through their copy of old TKs.
 3. The UI lists items the removed principal could read ("should be changed"). G7 covers only new data. An SSH key
@@ -850,18 +867,21 @@ Phase-2 details:
   whose usable head gives the roles while `SyncOrg` reports the pending anchor); the CLI shows them (`org release
   <org>`, also named in the hint of a command that finds the log waiting) and the desktop app's admin view lists the
   stuck org with them, and both ask; `Engine.ReleaseOrg` appends
-  `anchor {release: [id]}` only on the position shown (another one is `sync.ErrConflict`: show it again), validated
-  on a scratch copy (RV-4). The released account then completes its own re-anchoring of the org's vaults (RV-2a).
+  `anchor {release: [id]}` only on the position shown and only if nothing waits that was not shown (else
+  `sync.ErrConflict`: show it again), validated on a scratch copy (RV-4). The position alone does not decide what a release
+  covers: a server that withholds the rotation of an account until the list was shown adds that account to it without a
+  new entry. The released account then completes its own re-anchoring of the org's vaults (RV-2a).
   Vault logs follow the same rule (03 AN-4, OI-297): a vault admin that set its own role to read or write (another
   client, a log-fork resolution) and then rotated leaves its `set-role` waiting, and a head written with a superseded
   identity of an author that holds neither write nor admin waits as well (04 HD-3: its own demotion does not anchor
   it). `Engine.ReleasableVault` replays the served vault log as `RotateVault` does (AN-2 check of the own superseded
   identities in the log and the heads, high-water mark) and lists the entries that wait for an account that is not
-  admin and, once the log itself is usable, the heads after the accepted head that wait for such an author (seq,
+  admin and the heads after the accepted head that wait for such an author (seq,
   account); an author that holds write or admin is not listed, it anchors its heads itself (AN-2). The CLI shows them
   (`vault release <vault>`, also by an id prefix for a shared vault that cannot be synced) and asks;
-  `Engine.ReleaseVault` appends `anchor {release: [id]}` only on the position shown (the last log entry and the
-  last served head: another one is `sync.ErrConflict`), validated on a scratch copy (RV-4). The release anchors the
+  `Engine.ReleaseVault` appends `anchor {release: [id]}` with the last served head as `head`, only on the position shown
+  (the last log entry and that head) and only if no entry and no head waits that was not shown (else `sync.ErrConflict`),
+  validated on a scratch copy (RV-4). The release anchors the
   waiting heads of the named accounts as well (HD-3). A client that finds a vault waiting for such accounts does not
   re-anchor it (that would change nothing) and reports it instead of failing (`devicelayer.ErrWaitsForRelease`); a
   vault in which the rotating account only reads gets no empty head (AN-2: only where it holds write). A rotation
@@ -935,36 +955,49 @@ Phase-2 details:
   (`devices rm`). The apps compare on every sync and show the findings in their notification area, with the same
   way to end one. A server from before the call answers `Unimplemented`; the client then stays silent. An orphan of
   an older client (an addition whose entry never landed) is reported and may be revoked like any other.
-- RV-9 (order with bound heads, 03 §5.1, 04 HD-11, HD-12, SY-10, OI-308; **specified, not implemented**): SY-10 lets a
-  writer that keeps writing make an admin's entry lose the race again and again. A client that removes or demotes an
-  account therefore proceeds in this order:
-  1. It persists a follow-up (SH-9) that sets the account's role in the server's access mirror to the role in the
+- RV-9 (order with bound heads, 03 §5.1, 04 HD-11, HD-12, SY-10, OI-308): SY-10 lets a writer that keeps writing make an admin's entry lose the race
+  again and again. A client that removes or demotes an account therefore proceeds in this order:
+  1. It fetches and checks the end of the head chain (HD-12): a server that cannot store the entries must not lower anybody.
+     Then it persists a follow-up (SH-9) that sets the account's role in the server's access mirror to the role in the
      validated vault log. Unlike the other mirror follow-ups it is not dropped when the entry never landed: it undoes
      step 2 then.
   2. It lowers the account to `read` in the mirror, unless it is the own account, which would lose the right to append
      its own entry.
-  3. It fetches the end of the head chain, checks it (HD-12), signs and appends; on `ErrConflict` it repeats this step, at
-     most five times. A `rotate` that is signed again keeps its key, `tk_commit` and envelopes. If another writer causes
-     the conflicts, the client then names that account.
+  3. It fetches the end of the head chain again, checks it, signs and appends. A chain that does not validate is judged
+     here, after step 2, so that its writer cannot move the end that the user confirms (HD-12); the operation waits for
+     the answer. If the user declines, or the client is stopped while it asks, no entry was sent, and the follow-up of
+     step 1 sets the role from the log at the next start or sync: the account may write again, as the log says, and the
+     next attempt begins with step 1. On `ErrConflict` the
+     operation starts over, at most five times: it validates log and chain anew, appends only what is still missing, and a
+     `rotate` gets a new key and new envelopes, because the principals may have changed. If other writers cause the
+     conflicts, the client then names their accounts (`sync.RaceError`). A release is never repeated by itself (RV-2b).
   4. It performs the follow-ups: envelopes, then the follow-up of step 1.
 
-  The follow-up of step 1 ends only when the mirror and the log agree: after setting the role the client reads the log
-  again and repeats if the role changed. If the entry takes the role `admin` from an account, the client aligns every
+  The follow-up (`vault-mirror`, 07 §2) names no role: it sets the one after the last entry of the validated log, and the
+  log position that every call names (below) keeps it from replacing a newer one. A grant stages it as well, since it
+  raises the role before its entry. If the entry takes the role `admin` from an account, the client aligns every
   account of the vault, the own last, because the former admin can no longer perform its own follow-ups. A follow-up
-  the server refuses is kept while the validated log shows the own account as admin, and dropped otherwise.
+  the server refuses is kept while the validated log shows the own account as admin, and dropped otherwise; one for an
+  account that the server no longer takes as a member (it left the org or was deleted) is done, for it has no access.
+  A server that shows an older log gets the roles of that log: less than it can do by itself.
   Every `SetVaultMember` names the vault-log position its role comes from: the last entry of the validated log the client
-  read (OI-337, owner 2026-12-23; **specified, not implemented**). The server refuses a position beyond its last stored
+  read (OI-337, owner 2026-12-23; implemented: migration 00041, `sync.Transport.SetVaultMember`). The server refuses a position beyond its last stored
   entry and one older than the position of the account's last accepted change, also if that change removed the account; an
   equal position is accepted, so a repeated follow-up is harmless and step 2 can lower a role before the entry exists. A
   late call of a former admin can therefore not overwrite a role from a newer log. A refusal is `ErrConflict`: the client
   reads the log again. Not covered: an admin removes itself and another admin lowers it at the server before its client has
   aligned the others; an account it had lowered in step 2 then stays at `read` although the log grants `write`. That is less
-  access, not more, and any admin repairs it by setting the role again.
-  - The closing head (step 1 of this section, HD-10) is not written after an entry with `head`. The empty head that
+  access, not more, and any admin repairs it by setting the role again. Also not covered, and more access: a grant that broke
+  off before its entry, if the granting account then loses `admin` and the log never named the recipient (OI-342).
+  A call without a position comes from a client older than this rule. The server accepts it while no entry of the vault
+  names a head and counts it as the last stored position, so that it holds against every older call that names one. Once
+  an entry names a head, it is refused: such a client cannot read the log any more. Until then an old client can still
+  overwrite a newer role, as before this rule.
+  - The closing head (HD-10) is not written after an entry with `head`. The empty head that
     anchors after an account rotation (RV-2, HD-8) stays.
   - A release (RV-2b) names the last head shown; if the chain moved on, the server refuses it and the client shows the
     list again. Before a removal the client shows the waiting heads of the removed account as well, since the entry
-    makes them usable up to the named head.
+    makes them usable up to the named head, unless the account had given up `write` itself (04 HD-3, OI-340).
   - A rotation completed later (RV-7) names the end of the chain at that time; the `revoke` before it is already a
     barrier.
   - A writer whose head is refused syncs, loads the keys and seals its change again (04 SY-3). If the server refuses for
@@ -1180,7 +1213,8 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   invitations it created and the invitations it redeemed, its vault and org memberships, the TK envelopes addressed
   to it, every vault of which it is the only member (logs, heads, item revisions, envelopes, attachments) and every
   org of which it is the only admitted member (log, invitations, invited accounts), and its access records (AU) of
-  everything deleted with it.
+  everything deleted with it. The log positions of its role changes in every vault (RV-9) go as well, also in vaults it
+  had left before; those of the other accounts go with their vault.
 - AD-4 (handover first): the server refuses (`FAILED_PRECONDITION`, blockers listed) while the account is the only
   admin of a vault with other members or the only owner of an org with other admitted members. The user hands the
   vault or org over first (`share --role admin`, `org role … owner`) or removes the others. Leaving them without an
@@ -1244,7 +1278,9 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   server did not serve one, HI-4) or `no-key` (an epoch the device holds no TK for, HI-5). An attachment is listed
   with `{id, name, media_type, length}` (never its key) in every revision that references it; its content `data`
   appears once per item, at its newest occurrence (the accepted revision first, then the history newest first). A
-  revision, history entry or attachment that fails its checks (HI-2, AT-10) stops the export. Format:
+  revision, history entry or attachment that fails its checks (HI-2, AT-10) stops the export. A vault that the device
+  cannot use now (it contradicts its log, 04 HD-11, is damaged, HD-12, or waits for an anchor, 03 AN-1) does not: the
+  export leaves it out, names it and ends with exit code 4, so that a script notices the partial file. Format:
   `{format: "symbolon-export", version: 2, created, server, account: {id, handle, fingerprint}, vaults: [{id, kind,
   name, items: [item]}], server_data: <EX-1 document>}` with `item = {id, ...revision, ?history: [revision],
   ?history_end}` and `revision = {rev, type, ?title, ?urls, ?fields: [{kind, ?label, value}], ?notes, ?totp:
@@ -1314,7 +1350,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
 | M8 | Verifiable history and attachment chunks (04 HI-1, HI-2, §4) | a reader accepts as history only the revisions the writer chained from its accepted revision (no swap, no reordering); attachment chunks cannot be reordered, truncated or mixed (done, `spec/formal/README.md`) | AP 2.6 |
 | M9 | Emergency access (§14, 12) | the emergency secret and AK stay secret against the server and `k − 1` trustees; no activation without `k` trustees; requests and the veto are authentic; a veto a trustee saw stops its release; the waiting period cannot be shortened by the server; sanity: `k = 1`, a server-held share and a client without waiting period are attacked; documented limit: a withheld veto (done, `spec/formal/README.md`) | AP 3.6 |
 | M13 | Vault- and org-log fork resolution (§5.1, 03 FR-6…FR-10) | only a resolution signed by an admin with rights on both branches is accepted; clients converge on the resolver's branch; a resolution cannot undo a removal of the abandoned branch (carry-over); the TK adopted after the switch stays secret; an account switch drops only own entries of the abandoned branch; sanity: without carry-over, without the tail check and without the A-side signer check the attacks are found (done, `spec/formal/README.md`) | OI-16, OI-65 |
-| M20 | Entries that name a head (03 §5.1, 04 HD-11, HD-12, OI-308; the rules are specified, not implemented) | a verifier that holds a removal or release accepts for earlier log positions only heads its signer had seen, the same as every other verifier, and never a chain that ends before the named head; a barrier of a superseded identity counts only with its signer's anchor; documented limits: a verifier without the entry (G7), a malicious admin (done, `spec/formal/README.md`) | before OI-308 is implemented |
+| M20 | Entries that name a head (03 §5.1, 04 HD-11, HD-12, OI-308) | a verifier that holds a removal or release accepts for earlier log positions only heads its signer had seen, the same as every other verifier, and never a chain that ends before the named head; a barrier of a superseded identity counts only with its signer's anchor; documented limits: a verifier without the entry (G7), a malicious admin (done, `spec/formal/README.md`) | before OI-308 is implemented |
 
 ## 17. Server sessions (OI-9, OI-27, OI-28)
 

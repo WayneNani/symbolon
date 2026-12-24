@@ -210,8 +210,14 @@ func TestRule_SY9_AcknowledgedWrites(t *testing.T) {
 		wantAny(t, tc.name, tc.op(), sync.ErrNotStored)
 		mustRead(t, bob, vault, 1) // the server's mirror and the log still agree
 	}
-	// Another writer's head stands at the position, and the chain goes on after it.
 	n.srv.Reset()
+	// The removals that did not land had taken bob's right to write at the server. Alice's next run gives it back (05 RV-9).
+	if role := n.back.Role(vault, acctOf(bob)); role != "read" {
+		t.Fatalf("bob's role at the server is %q", role)
+	}
+	_, err = alice.e.Resume(n.ctx)
+	noErr(t, err)
+	// Another writer's head stands at the position, and the chain goes on after it.
 	replaced := false
 	n.srv.Add(harness.Mutation{Name: "replace the head", Sel: harness.Sel{Clients: []string{"alice"}, Op: harness.OpPutHead},
 		Edit: func(_ harness.Call, p *harness.Payload) {

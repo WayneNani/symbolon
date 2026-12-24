@@ -84,7 +84,7 @@ func TestReviewLines(t *testing.T) {
 	if !ok {
 		t.Fatal("bob is not pinned")
 	}
-	full := "bob (" + bob.String() + ")"
+	full := "bob (not compared, " + bob.String() + ")"
 	for _, c := range []struct {
 		r    logs.Review
 		want []string
@@ -97,7 +97,7 @@ func TestReviewLines(t *testing.T) {
 		{logs.Review{Type: logs.TypeAddMember, Member: bob, NewRole: logs.OrgAdmin},
 			[]string{"NOT the key this device knows"}},
 		{logs.Review{Type: logs.TypeAddMember, Member: stranger, NewRole: logs.OrgAdmin},
-			[]string{"add ab000000 (" + stranger.String() + ")", "does not know"}},
+			[]string{"add ab000000 (not compared, " + stranger.String() + ")", "does not know"}},
 		{logs.Review{Type: logs.TypeSetThreshold, OldThreshold: 2, NewThreshold: 1},
 			[]string{"set the threshold from 2 to 1"}},
 		{logs.Review{Type: logs.TypeResolveFork, Abandoned: logs.LogRef{Seq: 4, Hash: logs.Hash{0xcd}}},

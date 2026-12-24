@@ -206,11 +206,13 @@ func (w *sim) genuineHead(hs sync.HeadState) bool {
 }
 
 // chains checks the new heads at the honest server: the author may write at the position the head names, positions
-// never go back, and every revision uses the epoch of its position (P3).
+// never go back, and every revision uses the epoch of its position (P3). Every entry that takes a right to write away
+// names the head that was the last one when it was stored (04 HD-11, HD-12).
 func (w *sim) chains() {
 	h := w.past[0]
 	for _, v := range w.vaults {
 		c := h.chain(v)
+		w.bounds(v, h.log(logs.KindVault, v), c)
 		for i := w.checked[v]; i < len(c); i++ {
 			head := c[i].head
 			if i > 0 && head.VaultLog.Seq < c[i-1].head.VaultLog.Seq {
@@ -221,7 +223,7 @@ func (w *sim) chains() {
 					w.accountName(logs.ID(head.Author.Account)), r)
 			}
 			for _, t := range c[i].changes {
-				if rec := w.wrote[t.Blob]; rec != nil && rec.epoch != h.epoch(v, head.VaultLog.Seq) {
+				if rec := w.wrote[t.Blob]; rec != nil && rec.epoch != w.named(v, head.VaultLog).epoch(v, head.VaultLog.Seq) {
 					w.t.Fatalf("P3: head %d of %s holds a revision under epoch %d", i, w.vaultName(v), rec.epoch)
 				}
 			}
@@ -235,6 +237,43 @@ func (w *sim) chains() {
 	}
 	if !w.lying {
 		w.pending, w.stored = nil, 0
+	}
+}
+
+// named is the history whose log of a vault holds the entry that a head names. A device to which the server showed a
+// branch writes heads for the entries of that branch, also after the server ended the lie; the honest server stores
+// them, since it knows the position but not the hash, and the readers refuse them (04 HD-2).
+func (w *sim) named(v logs.ID, ref items.LogRef) *simHistory {
+	for _, h := range w.past {
+		if l := h.log(logs.KindVault, v); ref.Seq < uint64(len(l)) && items.Hash(l[ref.Seq].Hash()) == ref.Hash {
+			return h
+		}
+	}
+	return w.past[0]
+}
+
+// bounds checks the entries of a vault that must name a head against the chain c.
+func (w *sim) bounds(v logs.ID, l []*logs.Entry, c []simHead) {
+	for _, e := range l {
+		bound, ok := simBound(e)
+		if !ok {
+			continue
+		}
+		named := uint64(0) // the number of heads up to the named one
+		if ref, some := bound.Head(); some {
+			named = ref.Seq + 1
+			if named > uint64(len(c)) || logs.Hash(c[ref.Seq].hash) != ref.Hash {
+				w.t.Fatalf("HD-12: entry %d of %s names head %d, which the server does not have", e.Seq, w.vaultName(v), ref.Seq)
+			}
+		} else if bound.IsZero() {
+			w.t.Fatalf("HD-12: entry %d of %s names no head", e.Seq, w.vaultName(v))
+		}
+		for i, head := range c {
+			if before := head.head.VaultLog.Seq < e.Seq; before != (uint64(i) < named) {
+				w.t.Fatalf("HD-11: entry %d of %s names head %d, but head %d stands at entry %d", e.Seq, w.vaultName(v),
+					int64(named)-1, i, head.head.VaultLog.Seq)
+			}
+		}
 	}
 }
 
@@ -275,6 +314,14 @@ func (w *sim) settle() {
 			if err == nil {
 				last[x], err = x.refresh()
 			}
+			for _, v := range x.stuck { // the user of an admin decides to release what waits (03 AN-4)
+				if w.past[0].now(v, x.account) == logs.RoleAdmin {
+					if rerr := x.release(v); rerr != nil {
+						w.t.Logf("%s: release of %s: %v", x.name, w.vaultName(v), rerr)
+						w.noAlarm(x, "release at the end", rerr)
+					}
+				}
+			}
 			w.check(x)
 			delete(alarm, x)
 			if err != nil {
@@ -282,6 +329,9 @@ func (w *sim) settle() {
 				w.noAlarm(x, "sync at the end", err)
 				x.stop()
 			}
+		}
+		if w.back.Writes() == before {
+			w.readmit(devices, last)
 		}
 		if w.back.Writes() == before {
 			break
@@ -306,7 +356,7 @@ func (w *sim) settle() {
 			w.stats["ALARM "+err.Error()]++
 			continue
 		}
-		w.converged(x, last[x], syncs)
+		w.converged(x, last[x])
 	}
 	for _, rec := range w.pending { // left over when the server lied
 		if w.past[0].now(rec.vault, rec.by.account) == logs.RoleNone {
@@ -320,6 +370,61 @@ func (w *sim) settle() {
 	for _, x := range w.devices {
 		w.keys(x)
 	}
+	w.mirror(syncs)
+}
+
+// mirror checks that the server's access mirror gives every account the role of the log at the end (05 RV-9), unless
+// something still waits: a follow-up at a device that does not sync the vault (it was removed, or its account is no
+// admin now), a role change of the simulation that broke off, a role from an older log that a lying server
+// showed, or a grant that nobody can settle (abandoned).
+func (w *sim) mirror(syncs func(*simDevice, logs.ID) bool) {
+	if w.lasting {
+		return
+	}
+	h := w.past[0]
+	for _, v := range w.vaults {
+		if slices.ContainsFunc(w.devices, func(x *simDevice) bool {
+			return (!syncs(x, v) || h.now(v, x.account) != logs.RoleAdmin) &&
+				slices.ContainsFunc(x.stored().Outbox, func(f sync.Followup) bool { return f.Log.ID == v })
+		}) {
+			w.stats["mirror waits"]++
+			continue
+		}
+		for _, x := range w.devices {
+			if k := [2]logs.ID{v, x.account}; w.unsettled[k] || w.oldRole[k] {
+				continue
+			}
+			if w.abandoned(v, x.account) {
+				w.stats["role of an unfinished grant (OI-342)"]++
+				continue
+			}
+			if got, want := w.back.Role(v, x.account), string(h.now(v, x.account)); got != want {
+				w.t.Fatalf("RV-9: the server gives %s role %q in %s, the log %q", w.accountName(x.account), got, w.vaultName(v), want)
+			}
+		}
+	}
+}
+
+// abandoned reports whether an account that the log of a vault never named may have a role at the server because a grant
+// broke off before its entry, and the account that granted is no admin any more: nobody settles that role (OI-342).
+func (w *sim) abandoned(v, account logs.ID) bool {
+	h := w.past[0]
+	named := slices.ContainsFunc(h.log(logs.KindVault, v), func(e *logs.Entry) bool {
+		if e.Type != logs.TypeGrant {
+			return false
+		}
+		p := simBody[logs.GrantBody](e).Principal.Account
+		return p != nil && p.Account == account
+	})
+	return !named && slices.ContainsFunc(w.raised[[2]logs.ID{v, account}], func(by logs.ID) bool {
+		return h.now(v, by) != logs.RoleAdmin
+	})
+}
+
+// shutOut reports whether a member has no role at the server because a device took it from an older log, which the lying
+// server showed it (05 RV-9). The server then does not list the vault to that account, so its devices cannot sync it.
+func (w *sim) shutOut(v, account logs.ID) bool {
+	return w.oldRole[[2]logs.ID{v, account}] && w.back.Role(v, account) == "" && w.past[0].now(v, account) != logs.RoleNone
 }
 
 // keys checks what an account can still open (P3): the device holds no key of an epoch that began when its account was
@@ -356,7 +461,7 @@ func (w *sim) keys(x *simDevice) {
 				w.t.Fatalf("P3: the server holds an envelope of %s for %s that no entry names", w.vaultName(v), w.accountName(x.account))
 			}
 		}
-		if err != nil && h.now(v, x.account) != logs.RoleNone {
+		if err != nil && h.now(v, x.account) != logs.RoleNone && !w.shutOut(v, x.account) {
 			w.t.Fatalf("P2: the server refuses the envelopes of %s to %s: %v", w.vaultName(v), w.accountName(x.account), err)
 		}
 		if x.e == nil {
@@ -430,6 +535,11 @@ func (h *simHistory) unanchored(vaults ...logs.ID) bool {
 			for _, s := range e.Signers {
 				last[s.Account] = s.Ref.Seq
 			}
+			if e.Log.Kind == logs.KindVault && e.Type == logs.TypeAnchor {
+				for _, id := range simBody[logs.VaultAnchorBody](e).Release {
+					delete(last, id) // 03 AN-4
+				}
+			}
 		}
 	}
 	entries(h.log(logs.KindOrg, h.org))
@@ -451,11 +561,32 @@ func (h *simHistory) unanchored(vaults ...logs.ID) bool {
 	return false
 }
 
-// waiting reports whether a vault waits for a decision of its admins (crossed), or for an account whose personal vault
-// waits for one (orphaned).
+// waiting reports whether a vault waits for a decision of its admins (crossed), for an account whose personal vault
+// waits for one (orphaned), or for a writer that needs a new grant before it can anchor its heads (keyless).
 func (w *sim) waiting(v logs.ID) bool {
-	return w.waits[v] || slices.ContainsFunc(w.devices, func(x *simDevice) bool {
+	return w.waits[v] || w.keyless(v) || slices.ContainsFunc(w.devices, func(x *simDevice) bool {
 		return w.orphaned(x) && w.past[0].unseen(&sync.ClientState{}, v, x.account)
+	})
+}
+
+// keyless reports whether the last head of a member with the right to write was signed before the member rotated its
+// account, and the member cannot sign a new one because the envelope of the vault's key was lost with its device
+// (lostWithDevice). Devices that did not accept the head before the rotation wait for it (03 AN-1).
+func (w *sim) keyless(v logs.ID) bool {
+	h := w.past[0]
+	return slices.ContainsFunc(w.devices, func(x *simDevice) bool {
+		if simRank(h.now(v, x.account)) < simRank(logs.RoleWrite) || !w.lostWithDevice(v, x.account) {
+			return false
+		}
+		var last *simHead
+		for _, c := range h.chain(v) {
+			if logs.ID(c.head.Author.Account) == x.account {
+				last = &c
+			}
+		}
+		return last != nil && slices.ContainsFunc(h.log(logs.KindAccount, x.account), func(e *logs.Entry) bool {
+			return e.Seq > last.head.Author.Ref.Seq && e.Type == logs.TypeRotate
+		})
 	})
 }
 
@@ -478,14 +609,6 @@ func (w *sim) orphaned(x *simDevice) bool {
 	return w.waits[x.personal()] && last != nil && last.removed()
 }
 
-// closable reports whether a device can write the closing head of a vault (04 HD-10): its account writes the vault, and
-// it syncs at the end. One whose personal vault waits (orphaned) or that found the server lying does not.
-func (w *sim) closable(v logs.ID, syncs func(*simDevice, logs.ID) bool) bool {
-	return slices.ContainsFunc(w.devices, func(x *simDevice) bool {
-		return syncs(x, v) && simRank(w.past[0].now(v, x.account)) >= simRank(logs.RoleWrite)
-	})
-}
-
 // lostWithDevice reports whether a member waits for an envelope that the only device holding it cannot send any more: the
 // device was removed, or its account is no admin of the vault now, between the entry and the envelope (05 SH-9). The
 // member's client says that it has no key (sync.ErrNoKey); a new grant helps, or making the sender an admin again.
@@ -503,9 +626,8 @@ func (w *sim) lostWithDevice(v, account logs.ID) bool {
 	return false
 }
 
-// converged compares a device with the honest server after the end of all disturbances (P1, P2). syncs tells which
-// devices sync a vault at the end.
-func (w *sim) converged(x *simDevice, failed map[logs.ID]error, syncs func(*simDevice, logs.ID) bool) {
+// converged compares a device with the honest server after the end of all disturbances (P1, P2).
+func (w *sim) converged(x *simDevice, failed map[logs.ID]error) {
 	h, st, personal := w.past[0], x.stored(), x.personal()
 	own := h.log(logs.KindAccount, x.account)
 	if st.Logs.Account != own[len(own)-1].Ref() {
@@ -513,6 +635,10 @@ func (w *sim) converged(x *simDevice, failed map[logs.ID]error, syncs func(*simD
 	}
 	for _, v := range append([]logs.ID{personal}, w.vaults...) {
 		if v != personal && h.now(v, x.account) == logs.RoleNone {
+			continue
+		}
+		if w.shutOut(v, x.account) {
+			w.stats["shut out by a role from an older log (RV-9)"]++
 			continue
 		}
 		hs, has := simHeadOf(st, v)
@@ -547,12 +673,6 @@ func (w *sim) converged(x *simDevice, failed map[logs.ID]error, syncs func(*simD
 		}
 		if !has || items.Hash(hs.Hash) != c[len(c)-1].hash || !slices.Equal(hs.Items, c[len(c)-1].triples) {
 			w.t.Fatalf("P2: %s: head of %s at %d, the server at %d", x.name, w.vaultName(v), hs.Seq, len(c)-1)
-		}
-		if at := x.e.VaultLog(v).ClosingPosition(); c[len(c)-1].head.VaultLog.Seq < at {
-			if w.closable(v, syncs) {
-				w.t.Fatalf("HD-10: no head of %s stands at entry %d or later", w.vaultName(v), at)
-			}
-			w.stats["closing head waits"]++
 		}
 		for _, t := range hs.Items {
 			rev, err := x.e.Open(v, logs.ID(t.Item))

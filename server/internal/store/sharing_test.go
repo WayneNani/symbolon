@@ -72,10 +72,10 @@ func TestSharing(t *testing.T) {
 	if err := w.st.CreateVault(w.ctx, alice.full, vault); err != nil {
 		t.Fatal(err)
 	}
-	is(t, "add carol (no shared org)", w.st.SetVaultMember(w.ctx, alice.full, vault, carol.id, "read"), store.ErrForbidden)
-	is(t, "non-admin adds a member", w.st.SetVaultMember(w.ctx, bob.full, vault, bob.id, "admin"), store.ErrForbidden)
-	is(t, "add bob", w.st.SetVaultMember(w.ctx, alice.full, vault, bob.id, "read"), nil)
-	is(t, "remove the last admin", w.st.SetVaultMember(w.ctx, alice.full, vault, alice.id, ""), store.ErrInvalid)
+	is(t, "add carol (no shared org)", w.st.SetVaultMember(w.ctx, alice.full, vault, carol.id, "read", nil), store.ErrForbidden)
+	is(t, "non-admin adds a member", w.st.SetVaultMember(w.ctx, bob.full, vault, bob.id, "admin", nil), store.ErrForbidden)
+	is(t, "add bob", w.st.SetVaultMember(w.ctx, alice.full, vault, bob.id, "read", nil), nil)
+	is(t, "remove the last admin", w.st.SetVaultMember(w.ctx, alice.full, vault, alice.id, "", nil), store.ErrInvalid)
 	if role, err := w.st.VaultRole(w.ctx, bob.full, vault); err != nil || role != "read" {
 		t.Errorf("bob's vault role: %q %v", role, err)
 	}

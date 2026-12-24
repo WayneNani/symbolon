@@ -605,7 +605,7 @@ func (a *App) removePairingLocked(s *session, pid string, keep net.Conn) error {
 // browserCandidates returns the live logins matching the target, by title (BX-23).
 func (s *session) browserCandidates(t autofill.Target) []browserext.Candidate {
 	out := []browserext.Candidate{}
-	for _, e := range s.entries {
+	for _, e := range s.releasable() {
 		if !fillable(e, t) {
 			continue
 		}
@@ -619,18 +619,6 @@ func (s *session) browserCandidates(t autofill.Target) []browserext.Candidate {
 		return strings.Compare(a.ID, b.ID)
 	})
 	return out
-}
-
-// fillableItem returns a live login matching the target again (AF-6); anything else is not found.
-func (s *session) fillableItem(id string, t autofill.Target) (*entry, error) {
-	e, err := s.item(id)
-	if err != nil {
-		return nil, err
-	}
-	if !fillable(e, t) {
-		return nil, CodeNotFound
-	}
-	return e, nil
 }
 
 // browserSecret answers login and totp (BX-23) after it logged the release (BX-42): a release that cannot be logged
@@ -673,7 +661,7 @@ func (s *session) browserWrite(ctx context.Context, r browserext.Request) ([]byt
 		draft := ItemDraft{Type: items.TypeLogin, Title: r.Title, URLs: []string{r.Origin}, Fields: []DraftField{
 			{Kind: items.KindUsername, Value: ptr(r.Username)}, {Kind: items.KindPassword, Value: ptr(r.Password)}}}
 		id, err := s.create(ctx, s.personal().String(), draft)
-		if err != nil {
+		if err := stored(err); err != nil { // a change that is only not read back must not be offered again
 			return nil, err
 		}
 		return browserext.SaveAnswer(id), nil
@@ -702,7 +690,7 @@ func (s *session) browserWrite(ctx context.Context, r browserext.Request) ([]byt
 		stampPassword(before, old, s.app.now())
 		return old, nil
 	})
-	if err != nil {
+	if err := stored(err); err != nil {
 		return nil, err
 	}
 	return browserext.UpdateAnswer(true), nil

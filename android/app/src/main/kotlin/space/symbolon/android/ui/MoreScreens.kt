@@ -106,13 +106,24 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
             }
         }
+        if (e.lost) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(Texts.editorLost(e))
+                    Button(onClick = vm::saveToPersonal, enabled = !state.busy) {
+                        Text("Als neuen Eintrag im persönlichen Tresor speichern")
+                    }
+                }
+            }
+        }
         if (e.itemId == null) {
             item {
                 Choice("Typ", Texts.type(e.type), Schemas.types.keys.map { it to Texts.type(it) }) { t ->
                     vm.edit { it.withType(t) }
                 }
             }
-            val writable = state.overview?.vaults.orEmpty().filter { it.writable }
+            // A chosen vault that became read-only stays in the list: the input never goes silently into another one.
+            val writable = state.overview?.vaults.orEmpty().filter { it.writable || it.id == e.vaultId }
             if (writable.size > 1) {
                 item {
                     Choice("Tresor", writable.firstOrNull { it.id == e.vaultId }?.name ?: "",
@@ -351,6 +362,9 @@ private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
                 "end", "veto" -> Button(onClick = { vm.askDecide(a.id) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "$title: ${Texts.decide(a)}" },
                 ) { Text(Texts.decide(a)) }
+                "complete" -> Button(onClick = { vm.complete(a.id) }, enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = "$title: Schlüssel erneuern …" },
+                ) { Text("Schlüssel erneuern …") }
                 else -> Small("Verschwindet, sobald die Ursache behoben ist.")
             }
         }

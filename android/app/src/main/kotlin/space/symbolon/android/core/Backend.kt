@@ -20,6 +20,9 @@ interface VaultBackend {
      */
     val locks: StateFlow<Long>
 
+    /** Grows whenever a question about damaged changes opens or closes; [brokenChain] is the open one. */
+    val questions: StateFlow<Long>
+
     fun setup(): Setup
     fun unlock()
     fun lock()
@@ -55,8 +58,15 @@ interface VaultBackend {
     /**
      * "acknowledge" an event, "accept" a transparency alarm after its evidence was shown (spec/20 TL-7), "end" a
      * sign-in at the server (spec/05 RV-8) or "veto" an emergency request (spec/12 EA-21), both after a question.
+     * "complete" changes the key that a damaged vault still owes; it asks through [brokenChain].
      */
     fun resolveAlert(id: String, decision: String)
+
+    /** The question a running operation waits for (spec/04 HD-12); null without one. */
+    fun brokenChain(): BrokenChain?
+
+    /** Answers it; [ErrorCode.NOT_FOUND] when it is closed already, for example by a lock. */
+    fun answerBrokenChain(id: String, confirmed: Boolean)
 
     /** Scans the transparency log and returns its status (spec/20 §5). */
     fun transparency(): Transparency
@@ -93,6 +103,12 @@ interface VaultBackend {
     fun generatePassword(): String
     fun createItem(vaultId: String, draft: ItemDraft): String
     fun updateItem(itemId: String, draft: ItemDraft)
+
+    /**
+     * Saves a draft that a vault no longer takes ([ErrorCode.WRITE_LOST]) as a new item of the personal vault, only on the
+     * user's explicit choice. [itemId] is the item the draft changes, "" for a new one; attachments are not copied.
+     */
+    fun saveToPersonal(itemId: String, draft: ItemDraft): String
     fun moveToTrash(itemId: String)
     fun restoreItem(itemId: String)
     fun purgeItem(itemId: String)
@@ -286,7 +302,16 @@ data class Overview(
 /** An entry of an account change: type, the kind of authority it adds or removes, and its name. */
 data class AccountChange(val type: String, val kind: String, val subject: String)
 
-/** An entry of the notification area; [decision] is "accept", "acknowledge", "end", "veto" or "" for a condition. */
+/**
+ * May the new key of [vault] name the end of changes that do not validate? [change] and [hash] are that end as the server
+ * states it, [reason] is "malformed" (something that is no change) or "invalid" (a change that does not fit).
+ */
+data class BrokenChain(val id: String, val vault: String, val change: Long, val hash: String, val reason: String)
+
+/**
+ * An entry of the notification area; [decision] is "accept", "acknowledge", "end", "veto", "complete" or "" for a
+ * condition.
+ */
 data class Alert(
     val id: String,
     val kind: String,
@@ -298,6 +323,11 @@ data class Alert(
     val at: String,
     val until: String,
     val decision: String,
+    /** For a contradicting vault: the last change this device accepted and the one its log names; "" for none. */
+    val own: String = "",
+    val named: String = "",
+    /** The titles of the items in doubt. */
+    val entries: List<String> = emptyList(),
 )
 
 data class Witness(val kid: String, val size: Long, val at: String, val stale: Boolean)
@@ -420,6 +450,33 @@ enum class ErrorCode(val code: String) {
 
     /** The server acknowledged a change and then did not serve it: the change is not in effect (spec/04 SY-9). */
     NOT_STORED("not-stored"),
+
+    /** The server is too old for a removal, a new vault key or a release; it was not done (spec/04 HD-12). */
+    SERVER_UPDATE("server-update"),
+
+    /** Another member's device kept changing the vault meanwhile; the call may be repeated (spec/05 RV-9). */
+    CONTESTED("contested"),
+
+    /** The item changes that the server serves for the vault do not validate (spec/04 HD-12). */
+    BROKEN_HEADS("broken-heads"),
+
+    /** The account may not write in the vault any more; nothing was saved. The editor offers [Backend.saveToPersonal]. */
+    WRITE_LOST("write-lost"),
+
+    /** The new vault key after a removal has not arrived yet; nothing was saved, try again. */
+    KEY_PENDING("key-pending"),
+
+    /** Other devices changed the vault during every attempt; nothing was saved, try again. */
+    VAULT_BUSY("vault-busy"),
+
+    /** The policy of the vault's org allows no copies into another vault. */
+    NO_COPIES("no-copies"),
+
+    /** The change is saved, but the server did not serve it back yet: nothing is to be saved again. */
+    SAVED_UNREAD("saved-unread"),
+
+    /** The vault contradicts its log, so nothing is released from it (spec/04 HD-11). */
+    VAULT_STOPPED("vault-stopped"),
     UNKNOWN("unknown");
 
     companion object {

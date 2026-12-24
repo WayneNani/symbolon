@@ -856,6 +856,58 @@ them, the read-back in `resolveOrg`, is killed since by `TestOrgLogFork`). Remai
 - sync/vaultwrite.go:110 #10762 LCR `waits != nil && !errors.Is(…)` → `waits != nil == !errors.Is(…)` (`send`): they differ
   only for an error that is nil and an `ErrAnchorPending`, which does not exist.
 
+### core/logs, core/items, core/sync: entries that name a head (OI-308 W2; `-diff sammel`, ids of 2026-12-23)
+
+`make mutonce MUTONCE_DIRS="core/logs core/items core/sync" MUTONCE_FLAGS="-diff sammel"`: 99.0 % (390 mutants, 4 survivors):
+
+- logs/barrier.go:58 #3010 ROR `e.V >= headVersion` → `==` (`withoutHead`): 3 is the newest version; a later one is refused
+  before (EV-2). `>=` stays right for version 4.
+- logs/barrier.go:81 #3030 ROR `r.Seq > before.Seq` → `>=` (`follows`): an equal seq returned before.
+- items/barrier.go:38 #578 ROR `h.Seq < b.Head.Seq` → `<=` (`admits`): an equal seq returned before.
+- sync/barrier.go:38 #6974 ROR `v.log.Len() == known` → `<=` (`syncHeads`): a validated copy never gets shorter there.
+
+### core/logs, core/sync: own entries name the end of the chain (OI-308 W4; `-diff c949015`, ids of 2026-12-24)
+
+`make mutonce MUTONCE_DIRS="core/logs core/items core/sync" MUTONCE_FLAGS="-diff c949015"`: 98.2 % (886 mutants, 16
+survivors; #7178 in `brokenEnd` got its test afterwards, and `giveEnvelope` came later with 100 % of its 24 mutants):
+
+- logs/barrier.go:62 #3047, sync/vault.go:552 #13603 ROR `en.V >= HeadVersion` → `==`: as #3010 above.
+- sync/access.go:124 #6354, bind.go:222 #7219, rotation.go:40 #10933 ROR `c.lost > 0` → `!=`: a count of lost races is
+  never negative.
+- sync/bind.go:81 #7107 LCR `err != nil && !beyond(err)` → `==`, logfork.go:299 #9049 and rotation.go:241 #11091 LCR
+  `err != nil && !errors.Is(err, ErrBrokenHeads)` → `==`: they differ only for a nil error that is one of these errors.
+- sync/bind.go:158 #7169 ROR `len(page.Records) == 0` → `>= 0` (`brokenEnd`): a page with heads states the same end as the
+  page from the first head on; the check saves the request.
+- sync/logfork.go:369 #9092, #9098, #9099 (`readmitted`, no entry of the branch named a head): no head is ruled out by an
+  empty list; the check saves the request for the whole chain.
+- sync/mirror.go:23 #9221 AOR `l.Len() - 1` → `+ 1` (`lastRole`): no role changes after the last entry.
+- sync/mirror.go:68 #9252 LCR `id == own || !canWrite(…)` → `!=` (`disarm`): they differ only if the own account cannot
+  write; whoever removes or resolves is an admin.
+- sync/vaultwrite.go:99 #13788 LCR `isStaged(…) || neverLanded(…)` → `!=` (`upload`): the entries of this attempt landed.
+
+### core/items, core/sync: what the clients show (OI-308 W5; `-diff 454ee59`, ids of 2026-12-24)
+
+`make mutonce MUTONCE_DIRS="core/items core/sync" MUTONCE_FLAGS="-diff 454ee59"`: 99.4 % (170 mutants, 1 survivor; all of
+core/items: 98.6 %):
+
+- sync/show.go:96 #7628 SBR `return c, true` removed (`Contradicted`): a served or missing head puts no accepted item in
+  doubt, so the comparison that follows finds none; the return saves the request.
+
+### core/sync: a stopped vault gives nobody back what the logs do not allow (OI-308 W5, after the review; `-diff 463ab2c`)
+
+`make mutonce MUTONCE_DIRS="core/sync" MUTONCE_FLAGS="-diff 463ab2c"`: 100 % (17 mutants, no survivor).
+
+### core/sync: what the user agrees to is what is signed (OI-308 W4, after the review; `-diff 1ab8af9`, ids of 2026-12-24)
+
+97.6 % (253 mutants, 6 survivors). bind.go:158 #7169 and logfork.go:369 (`readmitted`) above no longer exist.
+
+- bind.go:185 #893 LCR `has && (…)` → `has == (…)` (`brokenEnd`): without an accepted head the right side is true, because no
+  record has the zero hash. #899 ROR `end.Seq == cur.Seq` → `<=`: the check before it leaves no lower number.
+- bind.go:250 #953 ROR `c.lost > 0` → `!=`, logfork.go:380 #2843 and :389 #2854 LCR
+  `err != nil && !errors.Is(err, ErrBrokenHeads)` → `==`: as #7219 and #9049 above.
+- share.go:457 #5248 ROR `EpochAt(…).Epoch < Epoch().Epoch` → `!=` (`staleHead`): no position has a later epoch than the
+  current one.
+
 ## TypeScript
 
 Stryker, `scripts/stryker.sh extension|share|ui` (docs/engineering.md, "TypeScript"). State: 2026-12-23. "Before" is

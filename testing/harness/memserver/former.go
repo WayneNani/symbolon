@@ -71,8 +71,8 @@ func (s *Server) cut(reader, account logs.ID) {
 	s.former[reader][account] = max(s.former[reader][account], s.logLen(account))
 }
 
-// forget drops every cut-off a deleted account is part of, pairwise and per vault (AD-5 alone decides then); the
-// caller holds the lock.
+// forget drops every cut-off a deleted account is part of, pairwise and per vault (AD-5 alone decides then), and its
+// positions in the mirrors of the vaults (05 RV-9); the caller holds the lock.
 func (s *Server) forget(account logs.ID) {
 	delete(s.former, account)
 	for _, m := range s.former {
@@ -80,6 +80,7 @@ func (s *Server) forget(account logs.ID) {
 	}
 	for _, v := range s.vaults {
 		delete(v.former, account)
+		delete(v.positions, account)
 	}
 }
 

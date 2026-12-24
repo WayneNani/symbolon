@@ -28,7 +28,8 @@ func (x *device) layer() *devicelayer.Session {
 		Save:     x.save,
 		Writable: x.writable,
 		Notice:   func(msg string) { fmtNotice(x.e, msg) },
-		Describe: describe,
+		Describe: x.explain,
+		Sleep:    x.e.sleep,
 		Vaults:   x.reanchorVaults,
 		Orgs:     x.reanchorOrgs,
 	}
@@ -44,7 +45,8 @@ func (x *device) reanchorVaults() ([]devicelayer.Vault, error) {
 	}
 	var out []devicelayer.Vault
 	for _, v := range dir {
-		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name})
+		_, unsynced := x.waiting[v.id]
+		out = append(out, devicelayer.Vault{ID: v.id, Name: v.name, Unsynced: unsynced})
 	}
 	for _, v := range x.shared {
 		out = append(out, devicelayer.Vault{ID: v, Name: x.vaultName(v)})
@@ -96,7 +98,7 @@ func (x *device) settleJournal(ctx context.Context, j *journalFile, applied bool
 // completeRotation completes a rotation that removals left pending (AL-5).
 func (x *device) completeRotation(ctx context.Context) error { return x.layer().CompleteRotation(ctx) }
 
-func fmtNotice(e *env, msg string) { _, _ = e.stderr.Write([]byte("symbolon: " + msg + "\n")) }
+func fmtNotice(e *env, msg string) { fmt.Fprintf(e.stderr, "symbolon: %s\n", displaySafe(msg)) }
 
 // rotatePublish uploads the output of a rotation, revokes the removed authorities and re-anchors (AN-2).
 func (x *device) rotatePublish(ctx context.Context, out *account.Output, removed ...logs.ID) error {

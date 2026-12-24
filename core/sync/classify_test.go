@@ -85,7 +85,7 @@ func TestVaultEntryRemoves(t *testing.T) {
 	add(logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: acct(o.carol)})
 	add(logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: logs.LogRef{Seq: 1, Hash: logs.Hash{1}}})
 	ok(t, a.e.RotateVault(o.w.ctx, a.d, v))
-	add(logs.TypeRevoke, logs.RevokeBody{Principal: bob})
+	add(logs.TypeRevoke, logs.RevokeBody{Principal: bob, Head: a.lastHead(v)})
 
 	lines := map[string][]bool{ // per type, the entries above in their order
 		logs.TypeGrant:         {false},

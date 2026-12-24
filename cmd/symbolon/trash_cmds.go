@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // The trash (spec/04 §5, docs/cli.md): `item rm` moves an item to the trash, a revision with the trash time inside
@@ -113,17 +115,22 @@ func (x *device) purgeItem(ctx context.Context, vault, item logs.ID, title strin
 			return cliError("not deleted")
 		}
 	}
-	err := x.writeItemWith(ctx, vault, item, func(_ *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	var rev uint64
+	err := x.writeItemWith(ctx, vault, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if _, err := seenOnly(cur, seen); err != nil {
 			return nil, err
 		}
+		rev = k.Rev()
 		return &items.Plain{Type: items.TypeTombstone}, nil
 	})
+	if errors.Is(err, devicelayer.ErrSavedUnread) { // no later command finds the item in the trash to do it
+		_ = x.conn.PurgeItem(ctx, vault, item, rev)
+		return err
+	}
 	if err != nil {
 		return err
 	}
-	t, _ := x.eng.VaultState(vault).Lookup(items.ID(item)) // just written
-	if err := x.conn.PurgeItem(ctx, vault, item, t.Rev); err != nil {
+	if err := x.conn.PurgeItem(ctx, vault, item, rev); err != nil {
 		return fmt.Errorf("the item is deleted, but the server did not drop its older revisions: %w", err)
 	}
 	fmt.Fprintf(x.e.stdout, "Deleted %q for good (%s).\n", title, shortID(item))
@@ -154,7 +161,7 @@ func trashList(ctx context.Context, e *env, args []string) error {
 	}
 	now := e.clock()
 	for _, en := range es {
-		fmt.Fprintf(e.stdout, "%s  %-10s  %-32s  trashed %s, %s\n", shortID(en.id), en.plain.Type, en.plain.Title,
+		fmt.Fprintf(e.stdout, "%s  %-10s  %-32s  trashed %s, %s\n", shortID(en.id), en.plain.Type, oneLine(en.plain.Title),
 			time.Unix(int64(en.plain.Trashed), 0).UTC().Format(time.DateOnly), purgeIn(en.plain, now)) //nolint:gosec // G115: a Unix time from a validated plaintext
 	}
 	return nil

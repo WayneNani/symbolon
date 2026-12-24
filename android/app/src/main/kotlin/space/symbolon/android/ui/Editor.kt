@@ -83,6 +83,8 @@ data class EditorState(
     val nextKey: Int = 100,
     /** Why the draft cannot be saved yet, null when it can. */
     val problem: String? = null,
+    /** The vault takes no changes from this account any more: the screen offers the personal vault. */
+    val lost: Boolean = false,
     /** The item as it is stored, null for a new one: what the user did not change is written back exactly so. */
     val stored: ItemDetail? = null,
 ) {

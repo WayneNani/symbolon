@@ -362,7 +362,7 @@ func TestAdminDecode(t *testing.T) {
 	if c := add(logs.AccountRef{Account: bob}); *c.KeyState != "differs" {
 		t.Fatalf("add-member with another key %+v", c)
 	}
-	if c := add(stranger); *c.KeyState != "unpinned" || len(*c.Member) != 8 || *c.AccountID != stranger.Account.String() {
+	if c := add(stranger); *c.KeyState != "unpinned" || *c.Member != stranger.Account.String()[:8]+" (nicht verglichen)" || *c.AccountID != stranger.Account.String() {
 		t.Fatalf("add-member of a stranger %+v", c)
 	}
 	if c := change(logs.TypeSetThreshold, logs.SetThresholdBody{Threshold: 3}); c.Kind != "set-threshold" ||

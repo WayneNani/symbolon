@@ -27,6 +27,8 @@ export interface ItemEditorProps {
   vaults: VaultSummary[];
   onClose: () => void;
   onSaved: (itemId: string) => void;
+  /** The change is saved, but not read back yet ("saved-unread"): there is nothing to show or to save again. */
+  onUnread: () => void;
 }
 
 /** Create or edit an item. Concealed values are never loaded into the editor: an empty input keeps the stored value. */
@@ -85,7 +87,7 @@ function newField(kind: FieldKind, key: number): FieldState {
   return { key, id: null, kind, label: null, concealed: isConcealedKind(kind), existing: false, value: '' };
 }
 
-function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'onClose'> & { mode: EditorMode }) {
+function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, 'mode' | 'onClose'> & { mode: EditorMode }) {
   const { t } = useI18n();
   const backend = useBackend();
   const id = useId();
@@ -95,6 +97,8 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
 
   const [type, setType] = useState<ItemType>(editing === null ? 'login' : (editing.type as ItemType));
   const [vaultId, setVaultId] = useState(preferred?.id ?? '');
+  // A chosen vault that became read-only stays in the list: the input never goes silently into another one.
+  const choices = vaults.filter((vault) => vault.writable || vault.id === vaultId);
   const [title, setTitle] = useState(editing?.title ?? '');
   const storedUrls = editing?.urls.join('\n') ?? '';
   const [urls, setUrls] = useState(storedUrls);
@@ -106,6 +110,8 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
   const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set());
   const [problem, setProblem] = useState<MessageKey | null>(null);
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
+  /** The vault takes no changes from this account any more: offer the personal one. */
+  const [lost, setLost] = useState(false);
   const [saving, setSaving] = useState(false);
   const secretInputs = useRef(new Map<number, ValueElement>());
   const totpInput = useRef<HTMLInputElement>(null);
@@ -150,19 +156,18 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
     return value === '' && field.existing ? undefined : value;
   };
 
-  const submit = (event: SyntheticEvent) => {
-    event.preventDefault();
-    setFailure(null);
+  /** The input as a draft; null if something is missing (shown as `problem`). */
+  const readDraft = (): ItemDraft | null => {
     if (title.trim() === '') {
       setProblem('editor.titleRequired');
-      return;
+      return null;
     }
     const totpValue = totpInput.current?.value ?? '';
     const totpSecret = totpValue === '' ? undefined : totpValue;
     const totpMissing = schema.totp === 'required' && totpSecret === undefined;
     if (totpMissing && !storedTotp) {
       setProblem('editor.totpRequired');
-      return;
+      return null;
     }
     setProblem(null);
     const draftFields: DraftField[] = fields.map((field) => ({
@@ -173,7 +178,7 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
     }));
     // What was not edited stays as it is, also where typed text would be trimmed or split: notes may begin with an
     // indented line, an imported tag may contain a comma (parseTags).
-    const draft: ItemDraft = {
+    return {
       type,
       title: title === editing?.title ? title : title.trim(),
       urls: editing !== null && urls === storedUrls ? editing.urls : schema.urls ? splitLines(urls) : [],
@@ -182,12 +187,35 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
       tags: parseTags(tags, storedTags),
       totpSecret,
     };
+  };
+
+  const save = (write: (draft: ItemDraft) => Promise<string>) => {
+    setFailure(null);
+    const draft = readDraft();
+    if (draft === null) {
+      return;
+    }
     setSaving(true);
-    const saved = editing === null ? backend.createItem(vaultId, draft) : backend.updateItem(editing.id, draft).then(() => editing.id);
-    saved.then(onSaved, (error: unknown) => {
+    write(draft).then(onSaved, (error: unknown) => {
+      const code = errorCode(error);
+      if (code === 'saved-unread') {
+        onUnread();
+        return;
+      }
       setSaving(false);
-      setFailure(errorCode(error));
+      setFailure(code);
+      setLost(code === 'write-lost' || (lost && code !== 'no-copies'));
     });
+  };
+
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    save((draft) => (editing === null ? backend.createItem(vaultId, draft) : backend.updateItem(editing.id, draft).then(() => editing.id)));
+  };
+
+  /** Only on the user's explicit choice (05 RV-9): the item leaves the group of the shared vault. */
+  const saveToPersonal = () => {
+    save((draft) => backend.saveToPersonal(editing?.id ?? null, draft));
   };
 
   const titleProblem = problem === 'editor.titleRequired';
@@ -238,7 +266,7 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
                   setVaultId(event.target.value);
                 }}
               >
-                {writable.map((vault) => (
+                {choices.map((vault) => (
                   <option key={vault.id} value={vault.id}>
                     {vault.name}
                   </option>
@@ -429,6 +457,16 @@ function EditorForm({ mode, vaults, onSaved }: Omit<ItemEditorProps, 'mode' | 'o
           <p role="alert" className="m-0 rounded-[10px] bg-bad-soft px-3 py-2.5 text-[13px] text-bad">
             {t(`error.${failure}`)}
           </p>
+        )}
+        {lost && (
+          <div className="grid justify-items-start gap-2 text-[13px]">
+            <p className="m-0">
+              {t('editor.lost')} {(editing?.attachments.length ?? 0) > 0 && t('editor.lost.attachments')}
+            </p>
+            <Button disabled={saving} onClick={saveToPersonal}>
+              {t('editor.lost.save')}
+            </Button>
+          </div>
         )}
       </div>
       <div className="flex justify-end gap-2 border-t border-line px-[18px] py-3">

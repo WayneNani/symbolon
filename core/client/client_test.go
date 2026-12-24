@@ -266,6 +266,30 @@ func TestTransport(t *testing.T) {
 	if len(vl) != 3 || len(heads.Records) != 3 || heads.Records[2][0] != 0xa2 {
 		t.Fatalf("vault log %d, heads %d", len(vl), len(heads.Records))
 	}
+
+	// An entry that names a head and the position of a head reach the server (SY-10).
+	h3 := logs.Hash{4}
+	bound := sync.Append{Seq: 3, Prev: prev, Hash: h3, Bytes: []byte{3}, Head: logs.NoHead()}
+	is(t, "the empty chain", s.AppendLog(ctx, vlog, bound), sync.ErrConflict)
+	bound.Head = logs.BindHead(logs.HeadRef{Seq: 2, Hash: logs.Hash{9}})
+	is(t, "another head", s.AppendLog(ctx, vlog, bound), sync.ErrConflict)
+	bound.Head = logs.BindHead(logs.HeadRef{Seq: 2, Hash: *prev})
+	ok(t, s.AppendLog(ctx, vlog, bound))
+	ok(t, s.AppendLog(ctx, vlog, bound)) // a repeated upload
+	is(t, "only a vault log names heads", s.AppendLog(ctx, accountLog(a.id), sync.Append{Bytes: []byte{1},
+		Head: logs.NoHead()}), sync.ErrInvalid)
+	h := sync.HeadAppend{Seq: 3, LogSeq: 2, Prev: prev, Hash: h3, Record: []byte{1}}
+	is(t, "a head for a position before the entry", s.PutHead(ctx, vault, h), sync.ErrConflict)
+	h.LogSeq = 3
+	ok(t, s.PutHead(ctx, vault, h))
+	if page, err := s.GetHeads(ctx, vault, 0); err != nil || !page.Binds || len(page.Records) != 4 {
+		t.Fatalf("heads %+v %v", page, err)
+	}
+	f.oldFrom = 2 // from the second page on the server does not state SY-10
+	if page, err := s.GetHeads(ctx, vault, 0); err != nil || page.Binds || len(page.Records) != 4 {
+		t.Fatalf("heads of a server that states SY-10 on one page only: %+v %v", page, err)
+	}
+	f.oldFrom = 0
 	item := logs.NewID()
 	var refs []sync.BlobRef
 	for rev := range uint64(10) {
@@ -559,6 +583,9 @@ func TestMaliciousResponses(t *testing.T) {
 			func() error { return second(s.GetLog(ctx, accountLog(a.id), 0)) }, client.ErrLimit},
 		{"heads do not advance", "/symbolon.v1.VaultService/GetHeads",
 			&symbolonv1.GetHeadsResponse{Heads: []*symbolonv1.Head{{Seq: 0, Head: []byte{1}}}, HasMore: true},
+			func() error { return second(s.GetHeads(ctx, v, 5)) }, client.ErrProtocol},
+		{"heads with a gap", "/symbolon.v1.VaultService/GetHeads",
+			&symbolonv1.GetHeadsResponse{Heads: []*symbolonv1.Head{{Seq: 5, Head: []byte{1}}, {Seq: 7, Head: []byte{1}}}},
 			func() error { return second(s.GetHeads(ctx, v, 5)) }, client.ErrProtocol},
 		{"heads over the limit", "/symbolon.v1.VaultService/GetHeads",
 			&symbolonv1.GetHeadsResponse{Heads: []*symbolonv1.Head{{Head: make([]byte, 65)}}},

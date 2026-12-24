@@ -608,6 +608,19 @@ die CLI mit `SECURITY: …`. Schreiben ist dann gesperrt. Was du tust:
    [cli.md](cli.md#fork-eines-tresor--oder-org-logs-03-fr-6fr-10-05-51). Die Auflösung übernimmt jede dieser
    Einschränkungen. Eine Auflösung ohne sie nimmt dein Gerät nicht an: ein beendetes Break-Glass bleibt beendet.
 
+### „Beschädigte Änderungen“ in einem Tresor
+
+Fragt Symbolon, ob es beschädigte Änderungen eines Tresors bestätigen soll, sag zuerst **Nein** und frag ein anderes Mitglied, ob
+der Tresor dort noch geht.
+
+- **Dort geht er:** Der Server zeigt den Schaden nur dir. Nicht bestätigen, denn sonst bleibt der Tresor bei allen anderen stehen.
+  Mit dem Betreiber klären.
+- **Dort geht er auch nicht:** Den Betreiber nach einem heilen Backup fragen. Gibt es keins, legt ihr einen neuen Tresor an. Hast
+  du jemanden entfernt, kannst du danach bestätigen, damit der alte Tresor einen neuen Schlüssel bekommt
+  (`symbolon vault rekey <tresor>` oder in der App „Meldungen“, „Schlüssel erneuern“). Das ist endgültig.
+
+Details: [cli.md](cli.md), „Beschädigte Änderungen“, und [desktop.md](desktop.md).
+
 ### Nach einem Backup-Restore des Servers: `symbolon reupload`
 
 Hat der Betreiber den Server aus einem älteren Backup zurückgespielt **und dir das mitgeteilt** (mit dem Zeitpunkt
@@ -693,6 +706,10 @@ symbolon update apply            # fragt [y/N]
 befristete Freigabe für einen Client vor 1.0), hält deiner bei diesem Eintrag an und meldet `update needed`, statt
 ihn zu raten. Nichts danach wird benutzt; nach dem Update läuft es weiter. Meldet das die neueste Version, legt der
 Server oder ein Mitglied Daten vor, die kein Client kennt: Das ist dann eine Integritätswarnung.
+
+**Geteilte Tresore:** Entzieht jemand mit einer neuen Version den Zugriff, rotiert oder entfernt ein Gerät, lesen ältere
+Versionen den Tresor nicht mehr. Sprecht euch ab, dass alle ihre Geräte und Maschinen vorher aktualisieren. Meldet dein Client
+„the server is too old for this“ („Der Server ist zu alt“), muss zuerst der Betreiber den Server aktualisieren.
 
 Die Desktop-App prüft höchstens einmal am Tag und fragt in einem Dialog. Installiert wird nur, was die
 Offline-Schlüssel des Projekts freigegeben haben, nur eine neuere Version und nur nach deinem Ja. Ein Mirror kann

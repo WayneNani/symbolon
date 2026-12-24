@@ -367,9 +367,9 @@ fully validated sync afterwards.
   transport registers the authorities of re-uploaded `add-authority` entries (05 PR-5); the authorities that a
   re-uploaded entry removes are staged for the server-side revocation before the upload (05 RV-5), because the
   restored server still lets them sign in. Org and vault logs need the append right the restored server grants
-  (admin, its access mirror of that time). With 04 SY-10 (specified, not implemented, OI-308) the server refuses a
-  vault-log entry that names a head it lost: the re-upload of that log then stops before the first such entry and says
-  so. There is no operator switch to relax this (OI-336); an admin goes on with `resolve-fork` (03 VL-10).
+  (admin, its access mirror of that time). With 04 SY-10 the server refuses a
+  vault-log entry that names a head it lost: the re-upload of that log then stops before the first such entry
+  (`sync.ErrHeadsLost`, checked before the append) and says so. There is no operator switch to relax this (OI-336); an admin goes on with `resolve-fork` (03 VL-10).
 - RU-4 (the client decides): the re-upload moves no high-water mark, copy or pin. Afterwards the client syncs as
   always (LV, AL, VL, OL, FR-2): a server that took the upload but keeps serving the old state is still a rollback,
   one that serves something else is a fork, and a mark never moves backwards. A malicious server gains nothing from

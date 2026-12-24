@@ -152,6 +152,7 @@ func kdfScenario(t *testing.T) {
 		"[]sync.BlobRef": true, "[]sync.BlobData": true, "sync.BlobData": true, "sync.Envelope": true,
 		"[]sync.Envelope": true, "sync.RecoveryMaterial": true, "logs.Hash": true, "[]sync.Membership": true,
 		"[]sync.OrgInvite": true, "[]sync.RelayedProposal": true, "sync.HeadPage": true}
+	allowed["logs.HeadBinding"] = true       // a number and a hash that the client compares with what it computed (04 SY-10)
 	page := reflect.TypeFor[sync.HeadPage]() // its fields are held to the same list
 	for i := range page.NumField() {
 		if f := page.Field(i); !allowed[f.Type.String()] {

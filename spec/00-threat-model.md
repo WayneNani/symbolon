@@ -62,7 +62,7 @@ all of these.
 | ID | Goal |
 |---|---|
 | G1 | **Confidentiality.** The adversary learns no item plaintext and no key material of honest users, except what is granted to malicious members it colludes with. |
-| G2 | **Item integrity.** An honest client accepts an item revision only if it was signed by a principal holding write rights in that vault at the vault-log position the revision references, and only through a head chain that extends the client's last accepted head (04). Fields and items cannot be swapped, truncated or moved between vaults. |
+| G2 | **Item integrity.** An honest client accepts an item revision only if it was signed by a principal holding write rights in that vault at the vault-log position the revision references, and only through a head chain that extends the client's last accepted head and holds every head that a usable entry of the client's vault log names (04 HD-2, HD-11). Fields and items cannot be swapped, truncated or moved between vaults. |
 | G3 | **Membership authenticity.** An honest client accepts a key-granting operation (AK to an authority, TK to a principal) only if it was authorised by the relevant log and the envelope names that log entry or is named by it. |
 | G4 | **Key authenticity.** Public keys used for encryption to other principals are bound to identities verified out of band (safety number, fingerprint), via a configured CA, or via trust-on-first-use with change detection. Identity changes are authenticated by the peer's account log from its pinned genesis and surfaced to the user. |
 | G5 | **No downgrade.** The adversary cannot make an honest client use a format, algorithm or key hierarchy older than the client's minimum or the account's recorded minimum. |
@@ -100,6 +100,24 @@ all of these.
   change are not compared with the other users' tree (20 §9.8, CL-1).
 - **Stale peer views (AN-3, HD-9):** a client that has not seen a peer's identity rotation, or a writer that has not
   seen a vault rotation, can be kept in that state by the server; G7 is conditional on having seen the rotation.
+- **End of a right to write (04 HD-9 to HD-12; model M20 L1, L2):** a client that holds a removal, a rotation, a demotion
+  to read, a release or a fork resolution that names a head accepts up to that head the same chain as every other client
+  that holds the entry, no other head for an earlier position, and no chain that ends before it, also against the server
+  together with the keys of the removed account. What stays:
+  - A client that is not shown the entry accepts heads of the removed account as before. If it is shown the entry later, the
+    vault's heads stop there. The cross-check finds the difference between devices of one account (07 §7), not between
+    accounts. A device or member without a history of the vault has no mark of its own: a server that serves it a log that
+    ends before the entry is not detected until it sees the entry or a gossip record.
+  - What the removed account signed before the admin signed the entry is valid; the admin's client names the last head it
+    is served.
+  - A malicious admin, together with the server, can name a chain that others do not have. A server alone can show an
+    honest admin a chain that ends early (not before the admin's own accepted head), or, to that admin only, one that
+    does not validate; in the second case the entry names its end only after the user confirmed it (HD-12). Members
+    that hold the other chain then stop. They see it, but there is no repair except a new vault (OI-335).
+  - An entry without `head`, from a client before entry version 3, binds nothing. Until an entry that names a head follows it,
+    only the closing head (HD-10) protects.
+  - M20 proves the first sentence for logs and chains of bounded shape. That honest clients and an honest server never
+    split is tested (simulation, spec/harness.md; the races of 04 SY-10 against PostgreSQL), not proved.
 - **Stolen recovery code:** a recovery code is a full authority. Its thief can add a device and remove all others;
   the owner's devices are notified (G9) but cannot undo it. Codes must be stored like a house key.
 - **RP ID domain operator (02 §13):** whoever controls the account's RP ID domain could host a page that asks the

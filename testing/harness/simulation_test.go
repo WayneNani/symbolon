@@ -40,17 +40,21 @@ const (
 	simSteps = 25
 )
 
-var simChecks = 5 // runs per group; simulation_race_test.go lowers it
+// Runs per group; simulation_race_test.go lowers them. One made-up chain rarely meets every rule, so barriers has more.
+var (
+	simChecks        = 5
+	simBarrierChecks = 15
+)
 
 // simDefaults sets rapid's flags that were not given on the command line, until the test ends. The live heap is small,
 // so the garbage collector may run less often.
-func simDefaults(t *testing.T) {
+func simDefaults(t *testing.T, checks int) {
 	t.Helper()
 	gc := debug.SetGCPercent(400)
 	t.Cleanup(func() { debug.SetGCPercent(gc) })
 	given := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	for name, value := range map[string]int{"rapid.seed": simSeed, "rapid.checks": simChecks, "rapid.steps": simSteps} {
+	for name, value := range map[string]int{"rapid.seed": simSeed, "rapid.checks": checks, "rapid.steps": simSteps} {
 		if given[name] {
 			continue
 		}
@@ -62,7 +66,7 @@ func simDefaults(t *testing.T) {
 }
 
 func TestSimulation(t *testing.T) {
-	simDefaults(t)
+	simDefaults(t, simChecks)
 	var start *simStart
 	t.Run("start", func(t *testing.T) { start = newSimStart(t) })
 	if start == nil {
@@ -72,15 +76,20 @@ func TestSimulation(t *testing.T) {
 	t.Run("vaults", func(t *testing.T) { simCheck(t, start, simVaults) })
 	t.Run("devices", func(t *testing.T) { simCheck(t, start, simDevices) })
 	t.Run("lies", func(t *testing.T) { simCheck(t, start, simLies) })
+	t.Run("barriers", func(t *testing.T) {
+		simDefaults(t, simBarrierChecks)
+		simCheck(t, start, simBarriers)
+	})
 }
 
 // simMode is what a group of runs exercises.
 type simMode int
 
 const (
-	simVaults  simMode = iota // honest server: vaults, members, items
-	simDevices                // honest server: also adding and removing devices, account rotation
-	simLies                   // the server lies until the end of the run
+	simVaults   simMode = iota // honest server: vaults, members, items
+	simDevices                 // honest server: also adding and removing devices, account rotation
+	simLies                    // the server lies until the end of the run
+	simBarriers                // honest server: rights end and are released, made-up chains on copies (simulation_barrier_test.go)
 )
 
 func simCheck(t *testing.T, start *simStart, mode simMode) {
@@ -95,6 +104,10 @@ func simCheck(t *testing.T, start *simStart, mode simMode) {
 		total["runs"]++
 	})
 	t.Logf("%v", total)
+	if mode == simBarriers && total["runs"] >= 15 &&
+		(total[simStopped] == 0 || total[simLawful] == 0 || total["released"] == 0) {
+		t.Errorf("the runs decide nothing about entries that name a head")
+	}
 }
 
 // simOp is one operation of a device.
@@ -137,6 +150,16 @@ func (w *sim) play(rt *rapid.T, mode simMode) {
 	case simLies:
 		w.lying = true
 		names = append(names, "lie", "lie", "lie", "lie")
+	case simBarriers:
+		names = []string{"write", "write", "write", "sync", "sync", "grant", "revoke", "role", "rotate", "restart", "collude",
+			"collude", "collude", "collude", "collude", "collude"}
+		w.emptyVault()
+		if rapid.Bool().Draw(rt, "releases") {
+			names = append(names, "step down", "release", "release")
+			x := w.devices[rapid.IntRange(0, 1).Draw(rt, "admin")]
+			w.run(x, &simOp{what: "start", fn: x.start}, nil)
+			w.run(x, w.stepDownAction(rt, x, w.vaults[rapid.IntRange(0, len(w.vaults)-1).Draw(rt, "vault")]), nil)
+		}
 	}
 	var step func(depth int)
 	step = func(depth int) {
@@ -208,6 +231,10 @@ func (w *sim) run(x *simDevice, op *simOp, f *simFault) {
 		w.t.Logf("  %s: %v", x.name, err)
 	}
 	w.stats[map[bool]string{true: "done", false: "failed"}[err == nil]]++
+	if err != nil && strings.HasPrefix(op.what, "grant") {
+		k := [2]logs.ID{op.vault, op.target}
+		w.raised[k] = append(w.raised[k], x.account)
+	}
 	w.check(x)
 	w.judge(x, op, was, err)
 	x.behind = x.behind || err != nil
@@ -267,16 +294,26 @@ func (w *sim) action(rt *rapid.T, x *simDevice, name string) *simOp {
 	if name == "ghost" {
 		return w.ghostAction(rt, x)
 	}
+	if name == "collude" {
+		return w.colludeAction(rt, x)
+	}
 	v := vaults[rapid.IntRange(0, len(vaults)-1).Draw(rt, "vault")]
 	fresh := rapid.Bool().Draw(rt, "fresh")
 	if name == "write" {
 		if x.role(v) == logs.RoleRead {
 			return nil // the clients offer no write
 		}
+		fresh = fresh || slices.Contains(x.stuck, v) // all of them sync first; this vault was not read at all
 		return w.writeAction(rt, x, v, fresh)
 	}
 	if x.role(v) != logs.RoleAdmin {
 		return nil // the clients offer the rest to admins only
+	}
+	if name == "step down" {
+		return w.stepDownAction(rt, x, v)
+	}
+	if name == "release" {
+		return &simOp{what: "release " + w.vaultName(v), vault: v, fn: func() error { return x.release(v) }}
 	}
 	synced := func(what string, target logs.ID, fn func() error) *simOp {
 		return &simOp{what: what, vault: v, target: target, fn: func() error {
@@ -290,10 +327,7 @@ func (w *sim) action(rt *rapid.T, x *simDevice, name string) *simOp {
 	}
 	if name == "rotate" {
 		return synced("rotate "+w.vaultName(v), logs.ID{}, func() error {
-			if err := x.e.RotateVault(ctx, x.d, v); err != nil {
-				return err
-			}
-			return x.layer().CloseVault(ctx, v)
+			return x.e.RotateVault(ctx, x.d, v)
 		})
 	}
 	var members, others []logs.ID
@@ -371,8 +405,7 @@ func (x *simDevice) accept(v logs.ID) error {
 	return err
 }
 
-// revoke removes an account from a vault. Reported as done, the removal, its rotation and (unless the client reports
-// that it is still open) the closing head stand at the server.
+// revoke removes an account from a vault. Reported as done, the removal and its rotation stand at the server.
 func (x *simDevice) revoke(v, target logs.ID) error {
 	w := x.w
 	at := len(w.past[0].log(logs.KindVault, v))
@@ -447,10 +480,12 @@ func (w *sim) accountAction(rt *rapid.T, x *simDevice, name string) *simOp {
 		})
 	default:
 		return ends("rotate the account", func() error {
+			before := simSigner{account: x.account, keys: x.d.Identity(), author: x.e.Author()}
 			out, err := x.d.Rotate(logs.ReasonScheduled, x.e.VaultLog(x.personal()))
 			if err != nil {
 				return err
 			}
+			w.former[x.account] = append(w.former[x.account], before)
 			if err := x.layer().RotatePublish(ctx, out); err != nil {
 				return err
 			}
@@ -542,7 +577,7 @@ func (w *sim) judge(x *simDevice, op *simOp, was simBefore, err error) {
 		return
 	}
 	w.noAlarm(x, op.what, err)
-	for _, known := range []error{errSimLink, errSimSession, errSimGone, sync.ErrConflict, sync.ErrForbidden,
+	for _, known := range []error{errSimLink, errSimSession, errSimGone, sync.ErrConflict, sync.ErrMirror, sync.ErrForbidden,
 		sync.ErrNotAccepted, sync.ErrRotationPending, devicelayer.ErrRotationOutstanding} {
 		if errors.Is(err, known) {
 			return
@@ -594,6 +629,10 @@ func (w *sim) judge(x *simDevice, op *simOp, was simBefore, err error) {
 			return
 		}
 		member := h.now(op.vault, op.target) != logs.RoleNone
+		if (errors.Is(err, logs.ErrMalformed) || errors.Is(err, sync.ErrInvalid)) && op.target == x.account &&
+			w.lastAdmin(op.vault, x.account) {
+			return // the other admin lost its role during the operation
+		}
 		if errors.Is(err, logs.ErrMalformed) && op.target != (logs.ID{}) && member == strings.HasPrefix(op.what, "grant") {
 			return
 		}

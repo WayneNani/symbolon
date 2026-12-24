@@ -53,10 +53,17 @@ const (
 	ErrMachines Error = "sync: the vault is granted to a machine, which reads only vaults of one account (MA-6)"
 	// ErrMismatch: a typed safety number does not match the genesis kids it is checked against (PN-1, PN-3).
 	ErrMismatch Error = "sync: safety number does not match"
+	// ErrMirror: the change is in the log, but the server already holds a role of the account that comes from a later
+	// entry of another admin (05 RV-9). The follow-up stays, and Resume settles it by the log.
+	ErrMirror Error = "sync: another admin changed the access of the same account at the same time"
 	// ErrPeerLog: the account log of another account (a signer, author or recipient) could not be fetched. The
 	// operation that needed it is refused (fail closed); a replay that needed the log reports it as an unauthorised
 	// signer (SR-2) as well, with this error and the transport's in front.
 	ErrPeerLog Error = "sync: the account log of another account could not be fetched"
+	// ErrHeadsLost: a re-upload after a server restore (28 RU-3) reached an entry of a vault that names a head which is
+	// not the last one at the server (04 SY-10): the restored server lost item changes. A vault admin goes on from
+	// there by resolving the fork of the vault's log (03 VL-10, ResolveLogFork).
+	ErrHeadsLost Error = "sync: the server no longer has the item changes that this entry of the vault names"
 	// ErrGap: a re-upload after a server restore (28 RU-2) cannot reconnect a log: the client's copy does not reach
 	// back to the end of the log the server serves (an org or vault copy keeps only its last entries, 07 CS-16), or
 	// the state holds no copy of the own account log (07 CS-13).

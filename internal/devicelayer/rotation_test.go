@@ -3,7 +3,6 @@ package devicelayer
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -61,13 +60,51 @@ func once(op string, fn func()) func(string) error {
 	}
 }
 
-// closed fails the test unless the accepted head lies at or after the last removal or rotation.
+// closed fails the test unless the accepted head lies at or after the last removal or rotation, which an old client
+// appended without a head.
 func (w *world) closed(e *sync.Engine, v logs.ID) {
 	w.t.Helper()
 	snap, ok := e.VaultState(v).Snapshot()
 	if at := e.VaultLog(v).ClosingPosition(); !ok || at == 0 || snap.Head.VaultLog.Seq < at {
 		w.t.Fatalf("head at log position %d (has %v), closing position %d", snap.Head.VaultLog.Seq, ok, at)
 	}
+}
+
+// bound fails the test unless the last removal, rotation or release in v names the last head at the server and settling
+// the vault writes no closing head (04 HD-10, HD-12).
+func (w *world) bound(s *Session, v logs.ID) {
+	w.t.Helper()
+	must(w.t, s.SyncVault(w.ctx, v))
+	var want logs.HeadBinding
+	heads := w.srv.Heads(v)
+	if len(heads) == 0 {
+		want = logs.NoHead()
+	} else {
+		rec, err := sync.DecodeHeadRecord(heads[len(heads)-1])
+		must(w.t, err)
+		h, err := items.DecodeSignedHead(rec.Head)
+		must(w.t, err)
+		want = logs.BindHead(logs.HeadRef{Seq: h.Head.Seq, Hash: logs.Hash(h.HeadHash)})
+	}
+	if bs := s.Eng.VaultLog(v).Barriers(); len(bs) == 0 || bs[len(bs)-1].Head != want {
+		w.t.Fatalf("barriers %+v, last head %+v", bs, want)
+	}
+	must(w.t, s.SettleVault(w.ctx, v))
+	if len(w.srv.Heads(v)) != len(heads) {
+		w.t.Fatal("a closing head after an entry that names a head")
+	}
+}
+
+// oldRemoval returns a vault of bob that the phone administers, in which an old client of his took the right to write
+// from a member (returned) without naming a head.
+func (w *world) oldRemoval() (v, member logs.ID) {
+	w.t.Helper()
+	v, member = w.bobVault(logs.RoleAdmin), w.memberID()
+	must(w.t, w.bobEng.Grant(w.ctx, w.bobD, v, []sync.Share{{Account: member, Role: logs.RoleWrite}}))
+	w.bobSetsRole(v, member, logs.RoleRead)
+	_, err := w.eng.SyncVault(w.ctx, v)
+	must(w.t, err)
+	return v, member
 }
 
 // oldRevision seals a revision and head by bob at his current position in v, as a client that keeps them back would.
@@ -90,9 +127,9 @@ func (w *world) oldRevision(v logs.ID, title string) func() error {
 	}
 }
 
-// TestRevokeCloses (04 HD-10): right after a removal the head chain stands at the new position, also in a vault that
-// had no head; a head the removed member signed for the old position has no place in the chain any more.
-func TestRevokeCloses(t *testing.T) {
+// TestRevokeBinds (04 HD-10, HD-12): a removal names the last head, also in a vault that has none, and no head follows it;
+// a head the removed member signed for the old position has no place in the chain any more.
+func TestRevokeBinds(t *testing.T) {
 	for _, n := range []int{0, 2} {
 		w := newWorld(t)
 		s := w.session()
@@ -100,22 +137,15 @@ func TestRevokeCloses(t *testing.T) {
 		late := w.oldRevision(v, "late")
 		changed, err := s.RevokeFrom(w.ctx, v, []logs.ID{w.bob})
 		must(t, err)
-		if len(changed) != n || len(w.notices) != 0 {
-			t.Fatalf("%d items to change, want %d; notices %v", len(changed), n, w.notices)
+		if len(changed) != n || len(w.notices) != 0 || len(w.srv.Heads(v)) != n {
+			t.Fatalf("%d items to change, want %d; %d heads, notices %v", len(changed), n, len(w.srv.Heads(v)), w.notices)
 		}
-		w.closed(w.eng, v)
 		if err := late(); !errors.Is(err, sync.ErrConflict) {
 			t.Fatalf("a head for the old position: %v", err)
 		}
-		_, err = w.eng.SyncVault(w.ctx, v)
-		must(t, err)
+		w.bound(s, v)
 		if got := len(w.eng.VaultState(v).Triples()); got != n {
 			t.Fatalf("%d items, want %d", got, n)
-		}
-		heads := len(w.srv.Heads(v))
-		must(t, s.SettleVault(w.ctx, v))
-		if len(w.srv.Heads(v)) != heads {
-			t.Fatal("a second closing head")
 		}
 	}
 }
@@ -134,57 +164,27 @@ func TestRevokeFromFails(t *testing.T) {
 	}
 }
 
-// TestClosingHeadOwed: the removal stands when its closing head fails: the items to change are returned, the failure
-// is reported, and the next sync writes the head, also after a restart (it follows from the log and the head).
+// TestClosingHeadOwed (HD-10): the closing head after a removal by an old client is written by the next sync that can
+// write it, also after a restart (it follows from the log and the head).
 func TestClosingHeadOwed(t *testing.T) {
-	for _, op := range []string{"PutHead", "GetHeads"} {
-		w := newWorld(t)
-		s := w.session()
-		v := w.ownVault(logs.RoleWrite, 1)
-		calls := 0
-		w.tr.hook = func(m string) error {
-			if m != op {
-				return nil
-			}
-			calls++
-			if op == "GetHeads" && calls == 1 {
-				return nil // the check before the rotation (AN-2)
-			}
-			return errInjected
-		}
-		changed, err := s.RevokeFrom(w.ctx, v, []logs.ID{w.bob})
-		must(t, err)
-		if len(changed) != 1 || len(w.notices) != 1 || !strings.Contains(w.notices[0], "described") {
-			t.Fatalf("%s: %d items, notices %v", op, len(changed), w.notices)
-		}
-		if !s.owesClosing(v) {
-			t.Fatalf("%s: no head owed", op)
-		}
-		w.tr.hook = nil
-		w.reopen()
-		s = w.session()
-		must(t, s.SyncVault(w.ctx, v))
-		must(t, s.SettleVault(w.ctx, v))
-		w.closed(w.eng, v)
-	}
-}
-
-// TestClosingHeadNotStored (04 SY-9): the server drops the closing head. The report does not use the user's description
-// of the error, which says that the change is not in effect: the removal is.
-func TestClosingHeadNotStored(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()
-	v := w.ownVault(logs.RoleWrite, 1)
-	w.tr.drops = true
-	_, err := s.RevokeFrom(w.ctx, v, []logs.ID{w.bob})
-	must(t, err)
-	if len(w.notices) != 1 || strings.Contains(w.notices[0], "described") ||
-		!strings.Contains(w.notices[0], sync.ErrNotStored.Error()) {
-		t.Fatalf("notices %v", w.notices)
+	v, _ := w.oldRemoval()
+	w.tr.fail["PutHead"] = errInjected
+	if err := s.SettleVault(w.ctx, v); !errors.Is(err, errInjected) || !s.owesClosing(v) {
+		t.Fatalf("settle: %v", err)
 	}
-	w.tr.drops = false
+	delete(w.tr.fail, "PutHead")
+	w.reopen()
+	s = w.session()
+	must(t, s.SyncVault(w.ctx, v))
 	must(t, s.SettleVault(w.ctx, v))
 	w.closed(w.eng, v)
+	heads := len(w.srv.Heads(v))
+	must(t, s.SettleVault(w.ctx, v))
+	if len(w.srv.Heads(v)) != heads {
+		t.Fatal("a second closing head")
+	}
 }
 
 // TestClosingByAnotherWriter: an account that gave up its own right to write, or never had it, writes no closing head;
@@ -218,41 +218,44 @@ func TestClosingByAnotherWriter(t *testing.T) {
 	}
 }
 
-// TestClosingRace: another writer's head wins the position. A head from before the removal is accepted and the closing
-// head follows it; a head that already closes the vault leaves nothing to write; a failed sync is reported.
+// TestClosingRace: another writer's head wins the position of the closing head. A head that already closes the vault leaves
+// nothing to write; a failed sync is reported.
 func TestClosingRace(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()
-	v := w.ownVault(logs.RoleWrite, 1)
-	late := w.oldRevision(v, "honest, but late")
-	w.tr.hook = once("PutHead", func() { _ = late() }) // bob had not seen the removal; he can no longer read after it
-	_, err := s.RevokeFrom(w.ctx, v, []logs.ID{w.bob})
-	must(t, err)
-	w.closed(w.eng, v)
-	if n := len(w.eng.VaultState(v).Triples()); n != 2 || len(w.notices) != 0 {
-		t.Fatalf("%d items, notices %v", n, w.notices)
-	}
-
-	v = w.bobVault(logs.RoleAdmin)
-	must(t, w.eng.RotateVault(w.ctx, w.d, v))
-	w.tr.hook = once("PutHead", func() {
-		w.bobReads(v)
-		w.putWith(w.bobEng, w.bobD, v, "by bob, after the rotation")
-	})
+	v, carol := w.oldRemoval()
+	w.tr.hook = once("PutHead", func() { w.putWith(w.bobEng, w.bobD, v, "by bob, after the removal") })
 	heads := len(w.srv.Heads(v))
 	must(t, s.CloseVault(w.ctx, v))
 	if len(w.srv.Heads(v)) != heads+1 {
 		t.Fatal("a closing head after a head that closes the vault")
 	}
 
-	must(t, w.eng.RotateVault(w.ctx, w.d, v))
+	w.bobSetsRole(v, carol, logs.RoleWrite)
+	w.bobSetsRole(v, carol, logs.RoleRead)
+	must(t, w.eng.SyncVaultLog(w.ctx, v))
 	w.tr.hook = once("PutHead", func() {
-		w.bobReads(v)
 		w.putWith(w.bobEng, w.bobD, v, "again")
 		w.tr.fail["GetLog:vault"] = errInjected
 	})
 	if err := s.CloseVault(w.ctx, v); !errors.Is(err, errInjected) {
 		t.Fatalf("sync after the race: %v", err)
+	}
+}
+
+// TestRevokeRace (05 RV-9): a head from before the removal arrives first, honest or not. The removal starts over and
+// names it.
+func TestRevokeRace(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	v := w.ownVault(logs.RoleWrite, 1)
+	late := w.oldRevision(v, "honest, but late")
+	w.tr.hook = once("AppendLog", func() { must(t, late()) })
+	_, err := s.RevokeFrom(w.ctx, v, []logs.ID{w.bob})
+	must(t, err)
+	w.bound(s, v)
+	if n := len(w.eng.VaultState(v).Triples()); n != 2 || len(w.notices) != 0 {
+		t.Fatalf("%d items, notices %v", n, w.notices)
 	}
 }
 
@@ -285,7 +288,6 @@ func TestInterruptedRevoke(t *testing.T) {
 	if len(w.notices) != 1 {
 		t.Fatalf("notices %v", w.notices)
 	}
-	w.closed(w.eng, v)
 }
 
 // TestRotationByAnotherAdmin: an admin whose device sees the pending rotation after another admin completed it takes the
@@ -314,8 +316,7 @@ func TestRotationByAnotherAdmin(t *testing.T) {
 	w.put(v, "by the phone")
 }
 
-// TestRotationOutstanding (VL-8): a writer that is no admin closes the position and gets ErrRotationOutstanding on
-// every sync; it may write.
+// TestRotationOutstanding (VL-8): a writer that is no admin gets ErrRotationOutstanding on every sync; it may write.
 func TestRotationOutstanding(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()
@@ -335,14 +336,11 @@ func TestRotationOutstanding(t *testing.T) {
 			t.Fatalf("settle: %v", err)
 		}
 	}
-	w.closed(w.bobEng, v)
 	must(t, bob.PrepareWrite(w.ctx, v))
 	w.putWith(w.bobEng, w.bobD, v, "by bob")
-	w.tr.fail["PutHead"] = errInjected
 	must(t, w.eng.SyncVaultLog(w.ctx, v))
-	if err := s.SettleVault(w.ctx, v); !errors.Is(err, errInjected) {
-		t.Fatalf("failed closing head: %v", err)
-	}
+	must(t, s.SettleVault(w.ctx, v))
+	w.bound(s, v) // the rotate names bob's head
 }
 
 // member returns a third account, a member of bob's org.
@@ -373,8 +371,8 @@ func (w *world) memberID() logs.ID {
 	return d.Log().Account()
 }
 
-// TestExpiredGrantCloses (15 TG-6): the revocation of an expired temporary grant is followed by the closing head.
-func TestExpiredGrantCloses(t *testing.T) {
+// TestExpiredGrantBinds (15 TG-6): the revocation of an expired temporary grant names the last head.
+func TestExpiredGrantBinds(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()
 	v := w.ownVault(logs.RoleRead, 1)
@@ -385,12 +383,13 @@ func TestExpiredGrantCloses(t *testing.T) {
 	if len(res) != 1 || len(res[0].Expired) != 1 || res[0].ExpireErr != nil {
 		t.Fatalf("follow-ups %+v", res)
 	}
-	w.closed(w.eng, v)
+	w.bound(s, v)
 }
 
-// TestReleaseCloses (03 AN-4, 04 HD-10): the release is followed by the closing head at once, so a head at an earlier
-// position that turns up later has no place; changes that arrived between the list and the release are reported.
-func TestReleaseCloses(t *testing.T) {
+// TestReleaseBinds (03 AN-4, 04 HD-12): the release names the last head shown. One that arrives between the list and the
+// release is not released with the others: the admin is shown the list again. After the release a head at an earlier
+// position has no place.
+func TestReleaseBinds(t *testing.T) {
 	for _, extra := range []bool{false, true} {
 		w := newWorld(t)
 		s := w.session()
@@ -405,21 +404,28 @@ func TestReleaseCloses(t *testing.T) {
 			t.Fatalf("heads %+v", r.Heads)
 		}
 		if extra {
-			// The vault release checks its position first; the server adds the head after that.
-			w.tr.hook = once("AppendLog", func() { _ = late() })
+			// The engine checks the position first; the server adds the head after that.
+			w.tr.hook = once("AppendLog", func() { must(t, late()) })
+			if err := s.ReleaseVault(w.ctx, v, r); !errors.Is(err, sync.ErrConflict) {
+				t.Fatalf("a head that was not shown: %v", err)
+			}
+			shown := r.Mark
+			r, err = w.eng.ReleasableVault(w.ctx, v)
+			must(t, err)
+			if r.Mark.Log != shown.Log || r.Mark.Head == shown.Head {
+				t.Fatalf("shown again %+v, before %+v", r.Mark, shown)
+			}
 		}
-		must(t, s.ReleaseVault(w.ctx, v, r.Mark))
-		if got := len(w.notices); got != map[bool]int{false: 0, true: 1}[extra] {
-			t.Fatalf("extra %v: notices %v", extra, w.notices)
-		}
-		w.closed(w.eng, v)
+		must(t, s.ReleaseVault(w.ctx, v, r))
 		if !extra {
 			if err := late(); !errors.Is(err, sync.ErrConflict) {
 				t.Fatalf("a head for the old position: %v", err)
 			}
 		}
-		_, err = w.eng.SyncVault(w.ctx, v)
-		must(t, err)
+		w.bound(s, v)
+		if len(w.notices) != 0 {
+			t.Fatalf("notices %v", w.notices)
+		}
 	}
 }
 
@@ -445,17 +451,15 @@ func TestReleaseFails(t *testing.T) {
 	v := w.waitingVault()
 	r, err := w.eng.ReleasableVault(w.ctx, v)
 	must(t, err)
-	if err := s.ReleaseVault(w.ctx, v, sync.VaultMark{}); !errors.Is(err, sync.ErrConflict) {
+	if err := s.ReleaseVault(w.ctx, v, sync.VaultRelease{}); !errors.Is(err, sync.ErrConflict) {
 		t.Fatalf("another position: %v", err)
 	}
 	w.tr.hook = once("AppendLog", func() { w.tr.fail["GetEnvelopes"] = errInjected })
-	if err := s.ReleaseVault(w.ctx, v, r.Mark); !errors.Is(err, errInjected) {
+	if err := s.ReleaseVault(w.ctx, v, r); !errors.Is(err, errInjected) {
 		t.Fatalf("sync after the release: %v", err)
 	}
 	delete(w.tr.fail, "GetEnvelopes")
-	must(t, s.SyncVault(w.ctx, v))
-	must(t, s.SettleVault(w.ctx, v))
-	w.closed(w.eng, v)
+	w.bound(s, v)
 }
 
 // TestPersonalRotationCompleted (05 RB-6): the device that rotated the account stopped before the personal vault's
@@ -561,7 +565,7 @@ func TestReleaseStillWaits(t *testing.T) {
 	must(t, err)
 	n := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v}))
 	w.tr.hook = once("AppendLog", func() { w.rotates(carol, carolEng) })
-	must(t, s.ReleaseVault(w.ctx, v, r.Mark))
+	must(t, s.ReleaseVault(w.ctx, v, r))
 	if got := len(w.srv.Log(logs.LogID{Kind: logs.KindVault, ID: v})); got != n+1 {
 		t.Fatalf("%d entries, want the release after %d", got, n)
 	}
@@ -571,24 +575,6 @@ func TestReleaseStillWaits(t *testing.T) {
 	if err := s.SyncVault(w.ctx, v); !errors.Is(err, logs.ErrAnchorPending) {
 		t.Fatalf("the vault does not wait: %v", err)
 	}
-}
-
-// TestReleaseOfLogCloses: a release of a vault whose log itself waited was shown without a head position: nothing is
-// reported about heads.
-func TestReleaseOfLogCloses(t *testing.T) {
-	w := newWorld(t)
-	s := w.session()
-	v := w.waitingVault()
-	r, err := w.eng.ReleasableVault(w.ctx, v)
-	must(t, err)
-	if r.Mark.Head != (sync.Hash{}) {
-		t.Fatal("setup: the log does not wait")
-	}
-	must(t, s.ReleaseVault(w.ctx, v, r.Mark))
-	if len(w.notices) != 0 {
-		t.Fatalf("notices %v", w.notices)
-	}
-	w.closed(w.eng, v)
 }
 
 // TestMergeHandoverConflicts (07 HO-2): an account that the handing-over device knows under another key is returned.
@@ -631,5 +617,84 @@ func TestPrepareWriteIdentity(t *testing.T) {
 	must(t, d.Sync(entries)) // the log of the rotation, but not its account key
 	if err := s.PrepareWrite(w.ctx, v); !errors.Is(err, account.ErrAKOutdated) {
 		t.Fatalf("with the replaced identity: %v", err)
+	}
+}
+
+// TestFinishRotation (05 RV-7, 03 AN-2): a step that the user asks for changes the key only where it is owed and this
+// account can, and says so.
+func TestFinishRotation(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	check := func(when string, s *Session, v logs.ID, want bool, target error) {
+		t.Helper()
+		if done, err := s.FinishRotation(w.ctx, v); done != want || !errors.Is(err, target) {
+			t.Fatalf("%s: %v, %v", when, done, err)
+		}
+	}
+	s.Writable = func() error { return logs.ErrUnconfirmed }
+	check("read-only", s, w.secrets, false, logs.ErrUnconfirmed)
+	s = w.session()
+	check("nothing owed", s, w.secrets, false, nil)
+	check("waits for a release", s, w.waitingVault(), false, ErrWaitsForRelease)
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	w.tr.fail["AppendLog"] = errInjected
+	check("refused", s, w.secrets, false, errInjected)
+	delete(w.tr.fail, "AppendLog")
+	check("own rotation", s, w.secrets, true, nil)
+	check("once", s, w.secrets, false, nil)
+	w.tr.fail["GetLog:vault"] = errInjected
+	check("no connection", s, w.secrets, false, errInjected)
+}
+
+// TestFinishRotationReopened: after a restart the log waits for the own anchor and cannot be read before it (AN-1).
+func TestFinishRotationReopened(t *testing.T) {
+	w := newWorld(t)
+	v := w.bobVault(logs.RoleAdmin)
+	w.putWith(w.bobEng, w.bobD, v, "danach")
+	w.bobRotates()
+	w.reopen()
+	s := w.session()
+	w.tr.fail["AppendLog"] = errInjected
+	if done, err := s.FinishRotation(w.ctx, v); done || !errors.Is(err, errInjected) {
+		t.Fatalf("refused: %v, %v", done, err)
+	}
+	delete(w.tr.fail, "AppendLog")
+	bob := w.session()
+	bob.Eng, bob.D = w.bobEng, w.bobD
+	if done, err := bob.FinishRotation(w.ctx, v); !done || err != nil {
+		t.Fatalf("bob: %v, %v", done, err)
+	}
+	must(t, bob.ReanchorVault(w.ctx, v)) // his head, as his next sync writes it
+	must(t, s.SyncVault(w.ctx, v))
+	r := w.bobVault(logs.RoleRead)
+	w.bobRotates()
+	w.reopen()
+	if done, err := w.session().FinishRotation(w.ctx, r); done || !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("a reader cannot anchor it for bob: %v, %v", done, err)
+	}
+	must(t, w.session().rotateOnce(w.ctx, v)) // the phone's own rotate
+	w.bobRotates()
+	w.reopen()
+	if done, err := w.session().FinishRotation(w.ctx, v); done || !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("it waits for bob again: %v, %v", done, err)
+	}
+}
+
+// TestReanchorWaitingHead (03 AN-1, 04 HD-12): the own rotation names a head that waits for its author's anchor. That is
+// reported as such, not as a race that this device lost: the vault is left out until bob anchors.
+func TestReanchorWaitingHead(t *testing.T) {
+	w := newWorld(t)
+	v := w.ownVault(logs.RoleWrite, 1)
+	w.putWith(w.bobEng, w.bobD, v, "von bob")
+	w.bobRotates()
+	s := w.session()
+	if err := s.SyncVault(w.ctx, v); !errors.Is(err, logs.ErrAnchorPending) {
+		t.Fatalf("setup: %v", err)
+	}
+	for range 2 {
+		if err := s.AnchorVault(w.ctx, v); !errors.Is(err, logs.ErrAnchorPending) || errors.Is(err, sync.ErrConflict) {
+			t.Fatalf("anchor: %v", err)
+		}
 	}
 }

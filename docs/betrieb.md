@@ -1049,7 +1049,7 @@ symbolon-admin account enable alice                                     # wieder
   einziger Admin eines Tresors mit weiteren Mitgliedern oder einziger Owner einer Organisation mit weiteren
   Mitgliedern, lehnt der Befehl ab; die Nutzer übergeben vorher. Gelöscht werden Handle (ersetzt durch
   `deleted.<zufall>`, der Name ist danach wieder frei), Autoritäten, Passkeys, Sitzungen, Umschläge, Maschinen,
-  Freigabe-Links, Mitgliedschaften und alle Tresore und Organisationen, deren einziges Mitglied das Konto ist.
+  Freigabe-Links, Mitgliedschaften (samt den Log-Positionen seiner Rollen) und alle Tresore und Organisationen, deren einziges Mitglied das Konto ist.
   Erhalten bleiben ein Grabstein (Konto-ID, Löschzeitpunkt) und in geteilten Tresoren und Organisationen, was das
   Konto geschrieben hat, samt seinem Konto-Log, solange ein Tresor oder eine Organisation existiert, in der es je
   Mitglied war (deren Logs nennen es), damit die anderen Mitglieder ihre Daten weiter prüfen können.
@@ -1123,6 +1123,33 @@ Geprüft wird nur beim Start. Deshalb den Server vor `migrate` stoppen (Schritt 
 nächsten Neustart auf dem neuen Schema. `app_rw` darf dafür genau die Spalte `version_id` von `public.goose_db_version`
 lesen (Migration 00040). Wer ein Backup ohne Rechte zurückspielt (`pg_restore --no-privileges`), sieht ebenfalls „older“;
 dann fehlen `app_rw` alle Rechte, nicht nur dieses.
+
+**Migration 00041 (Entzug nennt den letzten Kopf, spec/04 SY-10, HD-12, spec/05 RV-9):** Die Reihenfolge ist wichtig:
+
+1. **Zuerst den Server.** Mit einem älteren Server verweigern die neuen Clients jeden Entzug, die Herabstufung auf Lesen,
+   die Rotation eines Tresorschlüssels, `vault release` und das Auflösen eines Tresor-Forks („the server is too old for
+   this“, in den Apps „Der Server ist zu alt“). Auch ein Gerät lässt sich dann nicht entfernen, wenn das Konto einen Tresor
+   außer dem persönlichen verwaltet. Geändert wird dabei nichts. Lesen, Schreiben und neue Freigaben gehen weiter. War beim
+   Update der Clients noch eine Rotation offen, können die Admins des Tresors bis zum Update des Servers auch nichts
+   schreiben.
+2. **Dann alle Geräte und Maschinen aller Mitglieder**, bevor jemand mit einem neuen Client etwas entzieht, rotiert oder ein
+   Gerät entfernt. Der erste solche Eintrag hat ein neues Format: Ältere Clients melden für diesen Tresor „update needed“
+   und benutzen ihn bis zu ihrem Update nicht mehr. Sie verlieren dabei nichts; persönlicher Tresor und andere Tresore
+   laufen weiter. Eine Maschine (`symbolon read`, `symbolon run`) bekommt aber keine Geheimnisse mehr. Welche Version die
+   anderen haben, zeigt kein Client an: vorher nachfragen.
+3. **Nicht zurück:** Ein älterer Client liest einen Tresor mit einem solchen Eintrag nicht mehr. Bricht ein Vorgang gerade ab,
+   während man zurückgeht, öffnet der ältere Client auch den lokalen Zustand nicht („invalid client state“); er ändert ihn
+   nicht, mit dem neuen geht es weiter.
+
+Ältere Clients arbeiten bis dahin mit dem neuen Server weiter. Die Migration ändert keine vorhandenen Zeilen und braucht nur kurze Sperren. Seitdem lehnt
+der Server eine Rechteänderung ab, die aus einem älteren Stand des Tresor-Logs stammt als die letzte; der Client gleicht
+dann ab, zu tun ist nichts.
+
+**Nach einem Restore** aus einem älteren Backup fehlen dem Server womöglich Änderungen, die Geräte schon kennen. Solche Geräte
+halten den Tresor an und können dort niemandem den Zugriff entziehen, bis die Änderungen wieder da sind. Ein Admin, dessen Gerät
+sie nie gesehen hat, kann es. Meldet ein Client „beschädigte Änderungen“ (CLI: „do not pass the check“), zuerst Datenbank und
+Speicher prüfen und möglichst ein heiles Backup zurückspielen. Die Mitglieder sollen bis dahin **nichts bestätigen**: Eine
+Bestätigung ist endgültig, danach hilft nur ein neuer Tresor ([cli.md](cli.md), „Beschädigte Änderungen“).
 
 **Von 0.1.x** gibt es kein Upgrade der Daten: Spätere Versionen lesen Konten, Maschinen und Verzeichnisse von 0.1 nicht
 (spec/28 CM-5). Enthält die Datenbank welche, bricht `symbolon-admin migrate` ab, bevor es etwas ändert, und nennt ihre

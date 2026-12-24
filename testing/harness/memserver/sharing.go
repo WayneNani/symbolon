@@ -196,12 +196,17 @@ func (c *Session) admin(v logs.ID) (*vault, error) {
 }
 
 // SetVaultMember implements sync.Transport: vault admins only; a new member must share an org with the caller
-// whose gate admits the caller (24 IP-14); an admin remains.
-func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role string) error {
+// whose gate admits the caller (24 IP-14); an admin remains. The position that the role comes from lies in the stored log
+// and not before the one of the account's last accepted change (05 RV-9); server/ also takes calls without one from
+// clients of before, which this interface cannot express.
+func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role string, logSeq uint64) error {
 	defer c.lock()()
 	vd, err := c.admin(v)
 	if err != nil {
 		return err
+	}
+	if logSeq >= uint64(len(c.s.logs[logs.LogID{Kind: logs.KindVault, ID: v}])) || logSeq < vd.positions[account] {
+		return sync.ErrConflict
 	}
 	old, exists := vd.roles[account]
 	switch {
@@ -217,6 +222,12 @@ func (c *Session) SetVaultMember(_ context.Context, v, account logs.ID, role str
 		if r == RoleAdmin {
 			if exists && role == "" {
 				c.s.leftVault(vd, account) // the membership ended (SH-2a, SH-2b)
+			}
+			if vd.positions == nil {
+				vd.positions = map[logs.ID]uint64{}
+			}
+			if !c.s.deleted[account] {
+				vd.positions[account] = logSeq
 			}
 			c.s.write()
 			return nil

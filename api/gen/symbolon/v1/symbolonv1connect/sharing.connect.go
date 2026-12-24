@@ -85,7 +85,9 @@ type SharingServiceClient interface {
 	// ListVaults returns the vaults in which the server lists the caller as member, with the server-side role.
 	ListVaults(context.Context, *connect.Request[v1.ListVaultsRequest]) (*connect.Response[v1.ListVaultsResponse], error)
 	// SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). The
-	// client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that.
+	// client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that. A role
+	// from an older log position than the account's last accepted change, or from one the stored log does not reach,
+	// answers ABORTED (spec/05 RV-9).
 	SetVaultMember(context.Context, *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error)
 	// PutVaultEnvelope stores a TK envelope (spec/02 §10 op "tk") addressed to a member account of a vault the caller
 	// administers.
@@ -300,7 +302,9 @@ type SharingServiceHandler interface {
 	// ListVaults returns the vaults in which the server lists the caller as member, with the server-side role.
 	ListVaults(context.Context, *connect.Request[v1.ListVaultsRequest]) (*connect.Response[v1.ListVaultsResponse], error)
 	// SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). The
-	// client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that.
+	// client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that. A role
+	// from an older log position than the account's last accepted change, or from one the stored log does not reach,
+	// answers ABORTED (spec/05 RV-9).
 	SetVaultMember(context.Context, *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error)
 	// PutVaultEnvelope stores a TK envelope (spec/02 §10 op "tk") addressed to a member account of a vault the caller
 	// administers.

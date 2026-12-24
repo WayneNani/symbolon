@@ -27,6 +27,7 @@ import {
   type AppInfo,
   type AttachmentView,
   type BackendErrorCode,
+  type BrokenChain,
   type CopyResult,
   type DiffEntry,
   type FieldView,
@@ -178,6 +179,10 @@ export class FakeBackend implements VaultBackend {
   private readonly data: FakeData;
   private readonly clipboardSeconds: number;
   private readonly listeners = new Set<(state: LockState) => void>();
+  private readonly brokenListeners = new Set<() => void>();
+  private broken: BrokenChain | null = null;
+  /** The answers to the questions of askBroken, in order. */
+  readonly brokenAnswers: boolean[] = [];
   private readonly failures = new Map<Method, BackendErrorCode>();
   private counter = 0;
   private attachmentCounter = 0;
@@ -577,6 +582,14 @@ export class FakeBackend implements VaultBackend {
     });
   }
 
+  saveToPersonal(itemId: string | null, draft: ItemDraft): Promise<string> {
+    return this.call('saveToPersonal', true, () => {
+      const from = itemId === null ? null : this.find(itemId);
+      const fields = draft.fields.map((f) => ({ ...f, id: null, value: f.value ?? from?.secrets[f.id ?? ''] }));
+      return this.addItem('private', { ...draft, fields, totpSecret: draft.totpSecret ?? from?.totpSecret ?? undefined });
+    });
+  }
+
   addAttachment(itemId: string): Promise<AttachmentView | null> {
     return this.call('addAttachment', true, () => {
       const item = this.writable(itemId);
@@ -791,6 +804,9 @@ export class FakeBackend implements VaultBackend {
       changes: [],
       at,
       until: null,
+      own: null,
+      named: null,
+      entries: [],
       decision: 'accept',
     });
   }
@@ -812,6 +828,35 @@ export class FakeBackend implements VaultBackend {
       const seqs = new Set(alert.changes.map((c) => String(c.seq)));
       security.events = security.events.map((e) => (seqs.has(e.id) ? { ...e, isNew: false } : e));
     });
+  }
+
+  /** Opens a question about damaged changes as a running operation does; null closes it. */
+  askBroken(question: BrokenChain | null): void {
+    this.broken = question;
+    for (const listener of this.brokenListeners) {
+      listener();
+    }
+  }
+
+  getBrokenChain(): Promise<BrokenChain | null> {
+    return this.call('getBrokenChain', false, () => this.broken);
+  }
+
+  answerBrokenChain(id: string, confirmed: boolean): Promise<void> {
+    return this.call('answerBrokenChain', false, () => {
+      if (this.broken?.id !== id) {
+        throw new BackendError('not-found');
+      }
+      this.brokenAnswers.push(confirmed);
+      this.askBroken(null);
+    });
+  }
+
+  onBrokenChain(listener: () => void): () => void {
+    this.brokenListeners.add(listener);
+    return () => {
+      this.brokenListeners.delete(listener);
+    };
   }
 
   /** Runs `run` like an asynchronous backend call; a BackendError thrown inside becomes the rejection. */

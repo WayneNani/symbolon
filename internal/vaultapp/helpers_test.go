@@ -139,6 +139,8 @@ type memNet struct {
 	resolveErr, anonErr, signInErr error
 	failAt, calls                  int // > 0: the failAt-th transport call of account sessions fails
 	hide                           []logs.ID
+	fewVault                       logs.ID // its last fewHeads heads are withheld
+	fewHeads                       int
 	listErr                        error
 	onPutHead                      func() // runs before a head is stored (a concurrent writer)
 	asOf                           int    // > 0: sessions read the server as it was after this write (a rollback)
@@ -184,6 +186,8 @@ type memNet struct {
 	appendFailAt, appends int
 	// dropAppends: log appends are acknowledged and not kept (04 SY-9).
 	dropAppends bool
+	// oldServer: the server is from before 04 SY-10.
+	oldServer bool
 	// hideLog makes the server refuse the account log of this account.
 	hideLog logs.ID
 	// noLogs are vaults whose log cannot be fetched.
@@ -339,7 +343,12 @@ func (c *memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.He
 	if err := c.hit(); err != nil {
 		return sync.HeadPage{}, err
 	}
-	return c.Session.GetHeads(ctx, v, from)
+	p, err := c.Session.GetHeads(ctx, v, from)
+	p.Binds = p.Binds && !c.n.oldServer
+	if c.n.fewHeads > 0 && v == c.n.fewVault {
+		p.Records = p.Records[:max(len(p.Records)-c.n.fewHeads, 0)]
+	}
+	return p, err
 }
 
 func (c *memConn) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {

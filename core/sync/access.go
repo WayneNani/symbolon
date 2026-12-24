@@ -94,27 +94,37 @@ func (e *Engine) OwnGrant(vault ID) (uint64, bool) {
 }
 
 // ExpireGrants revokes, in a vault the own account administers, every principal whose temporary grant has expired
-// by this client's clock, and rotates in the same operation (15 TG-6, 05 §9). It returns the principals revoked;
+// by this client's clock, and rotates in the same operation (15 TG-6, 05 §9, as Revoke). It returns the principals revoked;
 // nothing when the own account is not an admin of the vault or nothing has expired. The validated log alone decides,
 // so a later run completes what an interrupted one left.
 func (e *Engine) ExpireGrants(ctx context.Context, d *account.Device, vault ID) ([]ID, error) {
 	var out []ID
-	err := e.run(ctx, func(w *ClientState) error {
-		v := e.vault(vault)
-		if err := e.syncVaultLog(ctx, w, vault, v); err != nil {
+	err := repeat(func(c *contest) error {
+		return e.run(ctx, func(w *ClientState) error {
+			ids, err := e.expireGrants(ctx, w, d, vault, c)
+			out = append(out, ids...)
 			return err
-		}
-		if r, _ := v.log.RoleAt(e.ownAccount(), v.log.Head()); r != logs.RoleAdmin {
-			return nil
-		}
-		ids := access.Expired(v.log, e.now())
-		if len(ids) == 0 {
-			return nil
-		}
-		out = ids
-		return e.rotate(ctx, w, d, vault, ids)
+		})
 	})
-	return out, err
+	return once(out), err
+}
+
+func (e *Engine) expireGrants(ctx context.Context, w *ClientState, d *account.Device, vault ID, c *contest) ([]ID, error) {
+	if err := e.syncVaultLog(ctx, w, vault, e.vault(vault)); err != nil {
+		return nil, err
+	}
+	l := e.vault(vault).log
+	if r, _ := l.RoleAt(e.ownAccount(), l.Head()); r != logs.RoleAdmin {
+		return nil, nil
+	}
+	ids := access.Expired(l, e.now())
+	if len(ids) > 0 {
+		return ids, e.rotate(ctx, w, d, vault, ids, c)
+	}
+	if c.lost > 0 && l.RotationPending() { // the attempt before appended the revokes only
+		return nil, e.rotate(ctx, w, d, vault, nil, c)
+	}
+	return nil, nil
 }
 
 // RequestAccess signs an access request of the own account (15 AR-2) and stores it at the server. It returns the
@@ -372,7 +382,6 @@ func (e *Engine) vaultEntry(ctx context.Context, w *ClientState, d *account.Devi
 		return err
 	}
 	c := e.change(scratch, e.replayedOrgRef(scratch), identity)
-	c.unrecorded = true
 	c.add(typ, body)
 	if c.err != nil {
 		return c.err

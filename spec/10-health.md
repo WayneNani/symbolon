@@ -185,7 +185,7 @@ dictionaries. It returns an estimate in bits (log2 of the guesses an attacker wh
   `totp` and `passkey` hints; totals per category; the leak-check status `checked`, `incomplete`, `skipped` (no
   network) or `off`, and the number of passwords analysed.
 - HE-34 (CLI exit codes): 0 no problem; 3 at least one item is exposed, reused or weak; 4 no problem found but the
-  leak check is incomplete; 1 error (nothing reported); 2 usage. Old passwords and hints never change the exit code.
+  leak check is incomplete or a vault that the device cannot use now is left out (05 EX-2); 1 error (nothing reported); 2 usage. Old passwords and hints never change the exit code.
 - HE-35 (desktop): `getSecurityReport` returns the same categories with item ids for links to the items
   (`ui/src/backend/types.ts`); the UI never computes health itself and never talks to the network (ui/README.md).
 

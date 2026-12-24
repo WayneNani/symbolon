@@ -17,6 +17,9 @@ type WriteAuthority interface {
 	// vault's log at p (IT-3, HD-3). It fails if p is not a position of the validated vault log. It reports whether
 	// a later rotate supersedes that identity; VaultState applies AN-1 to heads along its chain.
 	Writer(vault ID, p LogRef, author Author) (Identity, error)
+	// Barriers returns the entries of the usable part of vault's log that name a head (03 VL-11, HD-11), in log order.
+	// It fails if there is no validated log of the vault.
+	Barriers(vault ID) ([]Barrier, error)
 }
 
 // Identity is an author's identity at an account-log position (SR-2) and its staleness (AN-1).

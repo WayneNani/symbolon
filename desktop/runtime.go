@@ -15,6 +15,7 @@ const (
 	lockEvent    = "symbolon:lock"
 	sshEvent     = "symbolon:ssh"
 	browserEvent = "symbolon:browser"
+	brokenEvent  = "symbolon:broken-chain"
 )
 
 // runtimeShell implements the platform interfaces of vaultapp with the Wails runtime. The runtime needs the
@@ -84,9 +85,14 @@ func (r *runtimeShell) emitSSH(attention bool) {
 	runtime.EventsEmit(ctx, sshEvent)
 }
 
+// emitBroken tells the UI that a question about damaged changes of a vault opened or closed (spec/04 HD-12).
+func (r *runtimeShell) emitBroken(attention bool) { r.emitAttention(brokenEvent, attention) }
+
 // emitBrowser tells the UI that a browser extension's pairing dialog opened or closed (spec/14 BX-11); the window
 // comes to the front so that the user sees where to type the code.
-func (r *runtimeShell) emitBrowser(attention bool) {
+func (r *runtimeShell) emitBrowser(attention bool) { r.emitAttention(browserEvent, attention) }
+
+func (r *runtimeShell) emitAttention(event string, attention bool) {
 	ctx := r.context()
 	if ctx == nil {
 		return
@@ -95,5 +101,5 @@ func (r *runtimeShell) emitBrowser(attention bool) {
 		runtime.WindowUnminimise(ctx)
 		runtime.WindowShow(ctx)
 	}
-	runtime.EventsEmit(ctx, browserEvent)
+	runtime.EventsEmit(ctx, event)
 }

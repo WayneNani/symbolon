@@ -197,6 +197,23 @@ Einzelnen, so wie er sie ausführt:
 
 Vorabversionen (`vX.Y.Z-rc1`) kommen nicht in die TUF-Metadaten (UP-10 kennt nur `MAJOR.MINOR.PATCH`).
 
+### Hinweise für die nächste Version
+
+Das muss in die Release-Notizen der ersten Version, die Einträge mit Kopf schreibt (spec/03 §5.1, Migration 00041). Nach dem
+Release den Abschnitt leeren. Ausführlich: [betrieb.md](betrieb.md), „Upgrade“, Migration 00041.
+
+1. **Erst der Server.** Mit einem älteren Server verweigern die neuen Clients Entzug, Herabstufung auf Lesen, Rotation, `vault
+   release` und das Auflösen eines Tresor-Forks, und meist auch das Entfernen eines Geräts. Kaputt geht dabei nichts.
+2. **Dann alle Geräte und Maschinen aller Mitglieder**, bevor jemand mit einem neuen Client entzieht, rotiert oder ein Gerät
+   entfernt. Ab dem ersten solchen Eintrag melden ältere Clients für diesen Tresor „update needed“; eine ältere Maschine bekommt
+   daraus keine Geheimnisse mehr. Welche Version die anderen haben, zeigt kein Client an.
+3. **Kein Zurück:** Ältere Clients lesen einen Tresor mit einem solchen Eintrag nicht mehr. Ein Backup des Servers von vor dem
+   Update hilft nur, solange es noch keinen gibt: Geräte, die ihn kennen, halten sonst an.
+4. Nach einem **Restore** nichts bestätigen, bevor klar ist, ob ein besseres Backup da ist.
+
+Die Clients werden über TUF unabhängig vom Server angeboten: Die Betreiber brauchen den Hinweis, **bevor** die Clients die neue Version
+sehen. Außerdem gehört hinein, was unten zu 0.1.x steht (vorher exportieren), und OI-322 (TPM-Geräte neu koppeln).
+
 ## Versionstests
 
 `server/internal/e2e/versions` prüft Symbolon über seine eigenen Versionen hinweg, mit den Programmen als eigenen
@@ -209,7 +226,9 @@ Prozessen: CLI, Kern der App, Server und `symbolon-admin`.
   Software-TPMs in `internal/keystore/tpmstore/testdata`.
 - **Alt gegen neu** (`make test-matrix`, jede Nacht): baut die alten Programme aus ihrem Tag und lässt sie in beiden
   Richtungen gegen die heutigen laufen: Server zuerst aktualisiert, Clients zuerst aktualisiert, gemischte Geräte an
-  einem Konto, zurück zur alten Version. Dazu das Abbrechen des ersten Öffnens an jeder Stelle.
+  einem Konto, zurück zur alten Version. Dazu das Abbrechen des ersten Öffnens an jeder Stelle. Wo ein neuer Client ein Format
+  geschrieben hat, das der alte nicht liest (Entzug mit Kopf, spec/03 §5.1), muss der alte „update needed“ sagen, nichts
+  ändern und nach dem Update weiterlaufen.
   Eine Ausnahme für den Rückweg: Wird ein Client abgebrochen, während er einen eigenen Vault-Kopf hochlädt, lehnt ein
   Programm von vor dem 23. Dezember 2026 den Zustand ab (`invalid client state`) und ändert nichts. Das heutige öffnet ihn; nach dem
   nächsten Schreiben in den Vault liest ihn auch das alte wieder (spec/07 CS-13b).

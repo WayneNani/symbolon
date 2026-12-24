@@ -33,10 +33,11 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Wartende Tresore (spec/05 SH-11) | `waitingVaults(after)` seitenweise mit Besitzer, Sicherheitsnummer und Rolle, `acceptVaultOwner(vaultId, name)`, `declineVault(vaultId)`; `overview().waiting`/`moreWaiting`, `ownerAccepted` je Tresor |
 | Sync | `syncStatus()`, `syncNow()` |
 | Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorite(…)` |
-| Schreiben | `generatePassword()`, `ItemDraft` (`addURL`, `addTag`, `addField` mit Wert, `keepField(id, …)` für einen unveränderten verdeckten Wert, `setTotpSecret`), `createItem(vaultId, draft)`, `updateItem(itemId, draft)` |
+| Schreiben | `generatePassword()`, `ItemDraft` (`addURL`, `addTag`, `addField` mit Wert, `keepField(id, …)` für einen unveränderten verdeckten Wert, `setTotpSecret`), `createItem(vaultId, draft)`, `updateItem(itemId, draft)`, `saveToPersonal(itemId, draft)` nach `write-lost`; nach `saved-unread` ist die Änderung gespeichert, der Editor schließt |
 | Papierkorb, Verlauf | `moveToTrash`, `restoreItem`, `purgeItem`, `listTrash()`, `history(itemId)`, `diff(itemId, from, to)` (ohne geheime Werte), `revealDiffValue(itemId, from, to, entryId, newer)` (**ein** Wert je Aufruf), `restoreVersion(itemId, rev)` |
 | Einstellungen, Bericht | `settings()`, `setSettings(idleMinutes, clipboardSeconds)`, `securityReport()` (Zahlen, Befunde, Geräte, Recovery-Codes; ohne Leak-Prüfung) |
 | Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(kids, threshold)`, `overview().alerts`/`alarm` |
+| Beschädigter Tresor (spec/04 HD-12) | `setQuestionListener(l)` → `questionChanged(open)`, `brokenChain()` → die offene Frage oder `null` (wartet nicht auf den Vorgang, der fragt), `answerBrokenChain(id, confirmed)`; Sperren schließt die Frage mit Nein |
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: keine Nachricht erreicht Go; der normale Sync, zählt nicht als Aktivität für die Sperre) |
 | Anhänge (OI-89) | `item().attachments`, `addAttachment(itemId, fd, name)`, `saveAttachment(itemId, attachmentId, fd)`, `removeAttachment(…)`: Go übernimmt den Dateideskriptor des Dokuments, das der Nutzer im System-Dialog gewählt oder angelegt hat, und schließt ihn; der Inhalt geht nie durch Kotlin |
@@ -297,6 +298,10 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   dieses Geräts) haben „Zur Kenntnis genommen“. Das ViewModel schickt `acknowledge` nur für Meldungen mit dieser
   Entscheidung. Unbekannte Anmeldungen beim Server (05 RV-8) haben „Anmeldung beenden …“, Notfallanfragen gegen das
   eigene Konto (12 EA-22, ein Alarm) „Widersprechen …“, beide mit Rückfrage ([desktop.md](desktop.md) „Meldungen“).
+  Ein beschädigter Tresor hat „Schlüssel erneuern …“, wenn er noch einen neuen Schlüssel braucht. Die Rückfrage dazu stellt
+  der Kern, während der Vorgang läuft; der Dialog liegt über jedem Bildschirm ([desktop.md](desktop.md) „Beschädigte und
+  angehaltene Tresore“). Beim Entsperren fragt er hier nie: Ein Konto wiederherstellen kann die Android-App nicht.
+  Aus einem angehaltenen Tresor kommen weder Autofill noch Passkeys, Agenten-Anfragen oder Teilen-Links (`vault-stopped`).
 - **Wartende Tresore** (spec/05 SH-11): Tresore von Konten, die kein Kontakt sind, fehlen überall, auch im Autofill, und
   stehen nur hier, mit Konto und Sicherheitsnummer. „Annehmen …“ zeigt die Nummer groß und fragt nach einem Namen.
   Ein Tresor in Benutzung, dessen Besitzer nie angenommen wurde, steht als Zeile über der Tresorliste („Besitzer

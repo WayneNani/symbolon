@@ -458,7 +458,7 @@ func (s *session) change(o *logs.OrgLog, p *logs.Proposal) *ProposalChange {
 	case logs.TypeResolveFork:
 		c.Seq, c.Hash = ptr(r.Abandoned.Seq), ptr(r.Abandoned.Hash.String())
 	default: // add-member, remove-member and set-role
-		c.Member, c.AccountID = ptr(s.accountName(r.Member)), ptr(r.Member.String())
+		c.Member, c.AccountID = ptr(s.personName(r.Member)), ptr(r.Member.String())
 		c.OldRole, c.Role = ptr(logs.Printable(string(r.OldRole))), ptr(logs.Printable(string(r.NewRole)))
 	}
 	if r.Type == logs.TypeAddMember {

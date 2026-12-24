@@ -171,7 +171,7 @@ func (a *App) agentDropLocked(problem string) {
 }
 
 // agentKeysLocked returns the keys to load: the settings of the device and the keys loaded once, without the
-// ones whose lifetime ended, the ones whose item is gone (trashed, revoked vault, other key) and duplicates.
+// ones whose lifetime ended, the ones whose item is gone (trashed, revoked or stopped vault, other key) and duplicates.
 func (a *App) agentKeysLocked(st *sshlocal.Settings) []sshagent.Key {
 	h := a.agent
 	settings := slices.Clone(st.Keys)
@@ -186,7 +186,7 @@ func (a *App) agentKeysLocked(st *sshlocal.Settings) []sshagent.Key {
 		if h.expired[k] {
 			continue
 		}
-		e, ok := a.s.entries[k]
+		e, ok := a.s.releasableKey(k)
 		if !ok {
 			continue
 		}
@@ -518,6 +518,9 @@ func (a *App) setSSHKey(itemID string, req SSHKeySettings) error {
 		k := e.key
 		var fp string
 		if req.Load != loadOff {
+			if _, err := s.releasableItem(itemID); err != nil {
+				return err
+			}
 			sk, _, err := s.sshKeyOf(itemID)
 			if err != nil {
 				return err

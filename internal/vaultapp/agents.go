@@ -60,10 +60,10 @@ type AgentRule struct {
 	Path    string   `json:"path"`
 }
 
-// agentVaults returns the ids of the vaults the session synced.
+// agentVaults returns the ids of the vaults the session synced. Nothing is released from a stopped one (04 HD-11).
 func (s *session) agentVaults() []logs.ID {
 	out := make([]logs.ID, 0, len(s.vaults))
-	for _, v := range s.vaults {
+	for _, v := range s.usable() {
 		out = append(out, v.id)
 	}
 	return out

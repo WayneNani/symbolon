@@ -42,7 +42,7 @@ func TestOrgRelease(t *testing.T) {
 	// dave sees the entry, declines once, then releases.
 	out := d.fail("cancelled", "n\n", "org", "release", "club").out
 	hasAll(t, "shown entries", out, "set-role", "alice", "no longer owner or admin")
-	hasAll(t, "release", d.must("y\n", "org", "release", "club"), "Released alice in club.")
+	hasAll(t, "release", d.must("y\n", "org", "release", "club"), "Released alice (not compared, ")
 	hasAll(t, "dave's members", d.must("", "org", "members", "club"), "alice", "member")
 	hasAll(t, "alice's members", a.must("", "org", "members", "club"), "me")
 	hasAll(t, "nothing left", d.must("", "org", "release", "club"), "Nothing in club waits")
@@ -83,7 +83,7 @@ func TestOrgReleaseStillWaiting(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("org release: exit %d: %s", r.code, r.err)
 	}
-	hasAll(t, "release", r.out, "Released alice in club.")
+	hasAll(t, "release", r.out, "Released alice (not compared, ")
 	hasAll(t, "still waiting", r.err, "club still waits for the anchor of an owner or admin", "anchor pending")
 	d.fail("anchor pending", "", "org", "members", "club")
 	hasAll(t, "nothing more to release", d.must("", "org", "release", "club"), "Nothing in club waits")

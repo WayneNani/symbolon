@@ -66,7 +66,7 @@ func TestResumeGrant(t *testing.T) {
 		t.Fatalf("staging is one state write (CS-4): counter %d after %d", a.e.State().Counter, counter)
 	}
 	out := a.e.Outbox()
-	if len(out) != 1 || out[0].Kind != sync.FollowEnvelope || out[0].Target != acct(bob) {
+	if len(out) != 2 || out[0].Kind != sync.FollowEnvelope || out[0].Target != acct(bob) || out[1].Kind != sync.FollowVaultMirror {
 		t.Fatalf("outbox %+v", out)
 	}
 	if _, err := bob.read(v); !errors.Is(err, sync.ErrNoKey) {
@@ -76,8 +76,8 @@ func TestResumeGrant(t *testing.T) {
 	want(t, a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(bob), Role: logs.RoleRead}}), logs.ErrMalformed)
 	n, err := a.e.Resume(w.ctx)
 	want(t, err, errBoom)
-	if n != 0 || len(a.e.Outbox()) != 1 {
-		t.Fatalf("a refused follow-up is kept: %d %+v", n, a.e.Outbox())
+	if n != 1 || len(a.e.Outbox()) != 1 {
+		t.Fatalf("a refused follow-up is kept, the role is set: %d %+v", n, a.e.Outbox())
 	}
 	ft.hook = nil
 	a.reopen()
@@ -95,8 +95,8 @@ func TestResumeGrant(t *testing.T) {
 	}
 }
 
-// TestResumeRevoke: a revoke whose rotation envelopes and mirror removal failed is completed by Resume in order:
-// carol's envelope of the new epoch, then bob's membership is dropped.
+// TestResumeRevoke: a revoke whose rotation envelopes and mirror removal failed is completed by Resume: bob's
+// membership is dropped even while carol's envelope of the new epoch is refused, and that envelope follows.
 func TestResumeRevoke(t *testing.T) {
 	f, bob, carol, v := shareSetup(t)
 	w, a := f.w, f.a
@@ -105,21 +105,19 @@ func TestResumeRevoke(t *testing.T) {
 	_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(bob)})
 	want(t, err, errBoom)
 	out := a.e.Outbox()
-	if len(out) != 2 || out[0].Target != acct(carol) || out[1].Kind != sync.FollowVaultMember || out[1].Target != acct(bob) {
+	if len(out) != 2 || out[0].Target != acct(carol) || out[1].Kind != sync.FollowVaultMirror || out[1].Target != acct(bob) {
 		t.Fatalf("outbox %+v", out)
 	}
 	ok(t, bob.e.SyncVaultLog(w.ctx, v)) // still a mirror member
-	// Resuming in order: while carol's envelope fails, bob's removal (after it) waits too.
 	_, err = a.e.Resume(w.ctx)
 	want(t, err, errBoom)
-	ok(t, bob.e.SyncVaultLog(w.ctx, v))
+	want(t, bob.e.SyncVaultLog(w.ctx, v), sync.ErrForbidden)
 	a.reopen()
 	n, err := a.e.Resume(w.ctx)
 	ok(t, err)
-	if n != 2 {
+	if n != 1 {
 		t.Fatalf("resumed %d", n)
 	}
-	want(t, bob.e.SyncVaultLog(w.ctx, v), sync.ErrForbidden)
 	carol.mustRead(t, v, 1)
 	if carol.e.VaultLog(v).Epoch() != 1 {
 		t.Fatal("no rotation")
@@ -127,7 +125,8 @@ func TestResumeRevoke(t *testing.T) {
 }
 
 // TestResumeUnlanded: follow-ups of entries that never reached the server are kept while the log ends before their
-// position and dropped once another entry took it; a log that fails to sync keeps its follow-ups while those of
+// position and dropped once another entry took it, except the one for the mirror, which takes back the role that the
+// grant had raised (RV-9); a log that fails to sync keeps its follow-ups while those of
 // other logs complete.
 func TestResumeUnlanded(t *testing.T) {
 	f, bob, carol, v := shareSetup(t)
@@ -137,18 +136,13 @@ func TestResumeUnlanded(t *testing.T) {
 	ft.hook = nil
 	n, err := a.e.Resume(w.ctx)
 	ok(t, err)
-	if n != 0 || len(a.e.Outbox()) != 1 {
+	if n != 1 || len(a.e.Outbox()) != 1 || f.member(bob, v) {
 		t.Fatalf("an unlanded follow-up is kept while the log is shorter: %d %+v", n, a.e.Outbox())
 	}
-	// Another grant takes the position: the old follow-up is dropped, the new one was completed by the grant.
+	// Another grant takes the position: the old follow-up is dropped, the new ones were completed by the grant.
 	a.grant(t, v, logs.RoleRead, carol)
-	if len(a.e.Outbox()) != 1 {
+	if len(a.e.Outbox()) != 0 {
 		t.Fatalf("outbox %+v", a.e.Outbox())
-	}
-	n, err = a.e.Resume(w.ctx)
-	ok(t, err)
-	if n != 0 || len(a.e.Outbox()) != 0 {
-		t.Fatalf("superseded follow-up: %d %+v", n, a.e.Outbox())
 	}
 	carol.mustRead(t, v, 1)
 
@@ -158,13 +152,13 @@ func TestResumeUnlanded(t *testing.T) {
 	want(t, a.e.Grant(w.ctx, a.d, v2, []sync.Share{{Account: acct(bob), Role: logs.RoleRead},
 		{Account: acct(carol), Role: logs.RoleRead}}), errBoom)
 	want(t, a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(bob), Role: logs.RoleRead}}), errBoom)
-	if len(a.e.Outbox()) != 3 {
+	if len(a.e.Outbox()) != 6 { // an envelope and the mirror for each
 		t.Fatalf("outbox %+v", a.e.Outbox())
 	}
 	ft.hook = failOn("GetLog", v2)
 	n, err = a.e.Resume(w.ctx)
 	want(t, err, errBoom)
-	if n != 1 || len(a.e.Outbox()) != 2 || strings.Count(err.Error(), errBoom.Error()) != 1 {
+	if n != 2 || len(a.e.Outbox()) != 4 || strings.Count(err.Error(), errBoom.Error()) != 1 {
 		t.Fatalf("partial resume: %d %+v %v", n, a.e.Outbox(), err)
 	}
 	bob.mustRead(t, v, 1)
@@ -178,7 +172,7 @@ func TestResumeUnlanded(t *testing.T) {
 	}
 	n, err = a.e.Resume(w.ctx)
 	ok(t, err)
-	if n != 2 || fetches != 1 {
+	if n != 4 || fetches != 1 {
 		t.Fatalf("resumed %d with %d fetches of the vault log", n, fetches)
 	}
 	bob.mustRead(t, v2, 1)
@@ -252,8 +246,9 @@ func (s *onceStore) Save(name string, b []byte) error {
 	return s.Store.Save(name, b)
 }
 
-// TestResumeSuperseded (05 SH-9): a mirror change that an interrupted operation left out is dropped, not performed, when
-// a later entry changed the role of its target: it would undo the mirror change that came with that entry.
+// TestResumeSuperseded (05 SH-9, RV-9): a later entry changed the role of the target of a mirror change that an
+// interrupted operation left out. For an org log it is dropped, not performed: it would undo the mirror change that came
+// with that entry. For a vault log the later entry settles it as well.
 func TestResumeSuperseded(t *testing.T) {
 	t.Run("vault", func(t *testing.T) {
 		f, bob, carol, v := shareSetup(t)
@@ -265,7 +260,7 @@ func TestResumeSuperseded(t *testing.T) {
 		a.withFaults(nil)
 		a.mustRead(t, v, 1)
 		a.grant(t, v, logs.RoleRead, bob)   // granted again before the removal's follow-up was made up for
-		if n := len(a.e.Outbox()); n != 2 { // carol's envelope and bob's removal
+		if n := len(a.e.Outbox()); n != 1 { // carol's envelope; the grant settled bob's role
 			t.Fatalf("%d follow-ups", n)
 		}
 		n, err := a.e.Resume(w.ctx)

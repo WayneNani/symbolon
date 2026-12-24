@@ -8,12 +8,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// LogAppend is one entry to append to a signed log. PrevHash is nil for seq 0.
+// LogAppend is one entry to append to a signed log. PrevHash is nil for seq 0; Bound is the head that a vault-log entry
+// names (nil: none; never set on reads).
 type LogAppend struct {
 	Seq       int64
 	PrevHash  []byte
 	EntryHash []byte
 	Entry     []byte
+	Bound     *HeadBound
+}
+
+// HeadBound is the head that a vault-log entry names, as the client states it (spec/04 SY-10): seq -1 without a hash is
+// the empty chain.
+type HeadBound struct {
+	Seq  int64
+	Hash []byte
 }
 
 // LogEntry is a stored entry.
@@ -23,15 +32,22 @@ type LogEntry = LogAppend
 const pageBytes = 8 << 20
 
 // AppendLog appends to the caller's account log (kind "account", log = own account) or to a vault log (kind
-// "vault", caller must be vault admin).
+// "vault", caller must be vault admin). An entry that names a head other than the end of the stored chain is ErrConflict
+// (spec/04 SY-10).
 func (s *Store) AppendLog(ctx context.Context, id Identity, kind string, log ID, e LogAppend) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error { return appendLog(ctx, tx, kind, log, e) })
 }
 
 func appendLog(ctx context.Context, tx pgx.Tx, kind string, log ID, e LogAppend) error {
-	_, err := tx.Exec(ctx, `insert into app.log_entries (log_kind, log_id, seq, prev_hash, entry_hash, entry, author_account)
-	                        values ($1, $2, $3, $4, $5, $6, app.current_account_id())`,
-		kind, uid(log), e.Seq, e.PrevHash, e.EntryHash, e.Entry)
+	var seq *int64
+	var hash []byte
+	if e.Bound != nil {
+		seq, hash = &e.Bound.Seq, e.Bound.Hash
+	}
+	_, err := tx.Exec(ctx, `insert into app.log_entries (log_kind, log_id, seq, prev_hash, entry_hash, entry, author_account,
+	                                                     bound_seq, bound_hash)
+	                        values ($1, $2, $3, $4, $5, $6, app.current_account_id(), $7, $8)`,
+		kind, uid(log), e.Seq, e.PrevHash, e.EntryHash, e.Entry, seq, hash)
 	return err
 }
 
@@ -93,20 +109,23 @@ func (s *Store) VaultRole(ctx context.Context, id Identity, vault ID) (role stri
 	return role, err
 }
 
-// Head is a stored vault head. PrevHash is nil for seq 0.
+// Head is a stored vault head. PrevHash is nil for seq 0. LogSeq is the position in the vault log that the head names, as
+// the client states it (nil: not stated; never set on reads).
 type Head struct {
 	Seq      int64
 	PrevHash []byte
 	HeadHash []byte
 	Head     []byte
+	LogSeq   *int64
 }
 
-// PutHead appends the next head of a vault.
+// PutHead appends the next head of a vault. A head that contradicts a stored log entry that names a head, or that states
+// no position although there is one, is ErrConflict (spec/04 SY-10).
 func (s *Store) PutHead(ctx context.Context, id Identity, vault ID, h Head) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `insert into app.vault_heads (vault_id, seq, prev_hash, head_hash, head, author_account)
-		                        values ($1, $2, $3, $4, $5, app.current_account_id())`,
-			uid(vault), h.Seq, h.PrevHash, h.HeadHash, h.Head)
+		_, err := tx.Exec(ctx, `insert into app.vault_heads (vault_id, seq, prev_hash, head_hash, head, author_account, log_seq)
+		                        values ($1, $2, $3, $4, $5, app.current_account_id(), $6)`,
+			uid(vault), h.Seq, h.PrevHash, h.HeadHash, h.Head, h.LogSeq)
 		return err
 	})
 }

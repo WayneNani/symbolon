@@ -16,7 +16,7 @@ import type { ContactsBackend } from './contacts-types';
 import type { ConsentBackend } from './consent-types';
 import type { IdPBackend } from './idp-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
-import { codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
+import { BROKEN_EVENT, codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
 import { BROWSER_EVENT } from './wails-browser';
 import { SSH_EVENT } from './wails-ssh';
 
@@ -59,6 +59,7 @@ const cases: [keyof VaultBackend, string, unknown[]][] = [
   ['generatePassword', 'GeneratePassword', []],
   ['createItem', 'CreateItem', ['v', { type: 'note' }]],
   ['updateItem', 'UpdateItem', ['i', { type: 'note' }]],
+  ['saveToPersonal', 'SaveToPersonal', ['i', { type: 'note' }]],
   ['addAttachment', 'AddAttachment', ['i']],
   ['saveAttachment', 'SaveAttachment', ['i', 'a']],
   ['removeAttachment', 'RemoveAttachment', ['i', 'a']],
@@ -75,6 +76,8 @@ const cases: [keyof VaultBackend, string, unknown[]][] = [
   ['getSecurityReport', 'GetSecurityReport', []],
   ['getAlerts', 'GetAlerts', []],
   ['resolveAlert', 'ResolveAlert', ['a', 'acknowledge']],
+  ['getBrokenChain', 'GetBrokenChain', []],
+  ['answerBrokenChain', 'AnswerBrokenChain', ['1', true]],
 ];
 
 /** The SshAgentBackend methods (AP 2.12) and the arguments each one passes through. */
@@ -428,6 +431,20 @@ describe('WailsBackend', () => {
     handler('weird');
     handler();
     expect(listener.mock.calls).toEqual([['locked'], ['unlocked']]);
+    unsubscribe();
+    expect(off).toHaveBeenCalled();
+  });
+
+  it('reports the questions about damaged changes without their payload', () => {
+    const { bound } = fakeBound();
+    const listener = vi.fn();
+    const off = vi.fn();
+    const unsubscribe = new WailsBackend(bound, (name, cb) => {
+      expect(name).toBe(BROKEN_EVENT);
+      cb('anything');
+      return off;
+    }).onBrokenChain(listener);
+    expect(listener.mock.calls).toEqual([[]]);
     unsubscribe();
     expect(off).toHaveBeenCalled();
   });

@@ -251,6 +251,21 @@ describe('FakeBackend', () => {
     await expect(fake.updateItem('forgejo', draft({ title: '' }))).rejects.toMatchObject({ code: 'invalid' });
   });
 
+  it('saves a draft as a new item of the personal vault, with the values it keeps', async () => {
+    const fake = backend();
+    const before = await fake.getItem('forgejo');
+    const password = before.fields.find((f) => f.concealed);
+    const fields = [{ id: password?.id ?? null, kind: 'password' as const, label: null, value: undefined }];
+    const id = await fake.saveToPersonal('forgejo', draft({ title: 'Kopie', fields }));
+    const copy = await fake.getItem(id);
+    expect(copy).toMatchObject({ title: 'Kopie', vaultId: 'private', attachments: [] });
+    expect(copy.totp).not.toBeNull();
+    expect(await fake.revealField(id, copy.fields[0]?.id ?? '')).toBe(await fake.revealField('forgejo', password?.id ?? ''));
+    expect((await fake.getItem('forgejo')).title).toBe('Forgejo');
+    expect((await fake.getItem(await fake.saveToPersonal(null, draft()))).totp).toBeNull();
+    await expect(fake.saveToPersonal('missing', draft())).rejects.toMatchObject({ code: 'not-found' });
+  });
+
   it('accepts a TOTP item without a new secret when one is stored', async () => {
     const fake = backend();
     const id = await fake.createItem('private', draft({ type: 'totp', totpSecret: 'ABC' }));

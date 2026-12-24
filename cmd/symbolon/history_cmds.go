@@ -114,7 +114,7 @@ func changeSummary(older, newer *items.Revision) string {
 			paths = append(paths, c.Path)
 		}
 	}
-	return "changed " + strings.Join(paths, ", ")
+	return "changed " + oneLine(strings.Join(paths, ", "))
 }
 
 // trashChange describes a move into or out of the trash from a to b, or "".
@@ -210,14 +210,15 @@ func printDiff(w io.Writer, from, to int, cs []items.Change, reveal bool) {
 	}
 	marks := map[string]string{items.Added: "+", items.Removed: "-", items.Changed: "~"}
 	for _, c := range cs {
-		old, cur := shown(c.Old, c.Secret, reveal), shown(c.New, c.Secret, reveal)
+		old, cur := displaySafe(shown(c.Old, c.Secret, reveal)), displaySafe(shown(c.New, c.Secret, reveal))
+		path := oneLine(c.Path)
 		switch c.Kind {
 		case items.Added:
-			fmt.Fprintf(w, "  %s %s: %s\n", marks[c.Kind], c.Path, cur)
+			fmt.Fprintf(w, "  %s %s: %s\n", marks[c.Kind], path, cur)
 		case items.Removed:
-			fmt.Fprintf(w, "  %s %s: %s\n", marks[c.Kind], c.Path, old)
+			fmt.Fprintf(w, "  %s %s: %s\n", marks[c.Kind], path, old)
 		default:
-			fmt.Fprintf(w, "  %s %s: %s -> %s\n", marks[c.Kind], c.Path, old, cur)
+			fmt.Fprintf(w, "  %s %s: %s -> %s\n", marks[c.Kind], path, old, cur)
 		}
 	}
 	if !reveal {

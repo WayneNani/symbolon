@@ -67,10 +67,13 @@ func (s *Store) ListOrgs(ctx context.Context, id Identity, after ID, limit int) 
 }
 
 // SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). A new member
-// must share an org with the caller (ErrForbidden otherwise); removing the last admin is ErrInvalid.
-func (s *Store) SetVaultMember(ctx context.Context, id Identity, vault, account ID, role string) error {
+// must share an org with the caller (ErrForbidden otherwise); removing the last admin is ErrInvalid. logSeq is the
+// position in the vault log that the role comes from: ErrConflict beyond the last stored entry and before the position of
+// the account's last accepted change (spec/05 RV-9). Nil comes from a client of before and counts as the last stored
+// position; ErrConflict once an entry of the vault names a head.
+func (s *Store) SetVaultMember(ctx context.Context, id Identity, vault, account ID, role string, logSeq *int64) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, "select app.set_vault_member($1, $2, $3)", uid(vault), uid(account), role)
+		_, err := tx.Exec(ctx, "select app.set_vault_member($1, $2, $3, $4)", uid(vault), uid(account), role, logSeq)
 		return err
 	})
 }

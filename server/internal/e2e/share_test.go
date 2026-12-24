@@ -217,7 +217,7 @@ func TestOrgRolesAndFollowups(t *testing.T) {
 	ft.fail = false
 	n, err := fe.Resume(ctx)
 	ok(t, err)
-	if n != 1 {
+	if n != 2 { // the envelope, and dave's role in the mirror (05 RV-9)
 		t.Fatalf("resumed %d", n)
 	}
 	got, err := dave.titles(vault)

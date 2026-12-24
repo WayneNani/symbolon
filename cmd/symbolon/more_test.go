@@ -329,8 +329,8 @@ func TestReanchorStaleIdentity(t *testing.T) {
 	sh, err := items.DecodeSignedHead(step.Head)
 	noErr(t, err)
 	rec := sync.HeadRecord{Head: step.Head, Changes: []items.Triple{}}
-	noErr(t, x.conn.PutHead(ctx, vault, sync.HeadAppend{Seq: sh.Head.Seq, Prev: (*logs.Hash)(sh.Head.Prev),
-		Hash: logs.Hash(sh.HeadHash), Record: rec.Encode()}))
+	noErr(t, x.conn.PutHead(ctx, vault, sync.HeadAppend{Seq: sh.Head.Seq, LogSeq: pos.Seq,
+		Prev: (*logs.Hash)(sh.Head.Prev), Hash: logs.Hash(sh.HeadHash), Record: rec.Encode()}))
 	if err := x.anchorVault(ctx, vault); !errors.Is(err, logs.ErrStaleIdentity) {
 		t.Fatalf("AN-2 with a stale head as well: %v", err)
 	}

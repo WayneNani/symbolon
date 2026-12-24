@@ -42,21 +42,21 @@ func (s *session) syncAdminOrg(ctx context.Context, id logs.ID) (*logs.OrgLog, *
 	return r.Log, &r, nil
 }
 
-// waitingView lists the waiting entries of an org and records the position shown (release checks against it).
+// waitingView lists the waiting entries of an org and records them (release accepts nothing else).
 func (s *session) waitingView(o adminOrg) []WaitingEntryView {
 	out := []WaitingEntryView{}
 	if o.waiting == nil {
 		delete(s.released, o.id)
 		return out
 	}
-	s.released[o.id] = o.waiting.Head
+	s.released[o.id] = *o.waiting
 	for _, w := range o.waiting.Objects {
-		out = append(out, WaitingEntryView{Seq: w.Seq, Type: w.Type, Account: s.accountName(w.Account)})
+		out = append(out, WaitingEntryView{Seq: w.Seq, Type: w.Type, Account: s.personName(w.Account)})
 	}
 	return out
 }
 
-// release releases the accounts the admin view showed for an org, on the position it showed.
+// release releases the accounts the admin view showed for an org, and nothing else.
 func (s *session) release(ctx context.Context, orgID string) (ReleaseResult, error) {
 	if err := s.writable(); err != nil {
 		return ReleaseResult{}, err
@@ -65,11 +65,11 @@ func (s *session) release(ctx context.Context, orgID string) (ReleaseResult, err
 	if !ok {
 		return ReleaseResult{}, CodeNotFound
 	}
-	head, ok := s.released[id]
+	shown, ok := s.released[id]
 	if !ok {
 		return ReleaseResult{}, CodeNotFound // nothing shown to release
 	}
-	ids, err := s.eng.ReleaseOrg(ctx, s.d, id, head)
+	ids, err := s.eng.ReleaseOrg(ctx, s.d, id, shown)
 	if errors.Is(err, sync.ErrConflict) {
 		return ReleaseResult{}, CodeInvalid // the log changed since it was shown
 	}
@@ -83,7 +83,7 @@ func (s *session) release(ctx context.Context, orgID string) (ReleaseResult, err
 	delete(s.released, id)
 	out := ReleaseResult{Released: []string{}, StillWaiting: pending}
 	for _, a := range ids {
-		out.Released = append(out.Released, s.accountName(a))
+		out.Released = append(out.Released, s.personName(a))
 	}
 	return out, nil
 }

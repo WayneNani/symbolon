@@ -31,6 +31,8 @@ func (a vecAuthority) Writer(items.ID, items.LogRef, items.Author) (items.Identi
 	return items.Identity{Bundle: a.bundle}, nil
 }
 
+func (a vecAuthority) Barriers(items.ID) ([]items.Barrier, error) { return nil, nil }
+
 type vecKeys struct{ tk crypto.Secret }
 
 func (k vecKeys) TK(items.ID, uint64) (crypto.Secret, error) { return k.tk, nil }

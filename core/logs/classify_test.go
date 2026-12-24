@@ -43,7 +43,7 @@ func vaultEntryTypes(t *testing.T) []string {
 }
 
 // TestVaultEntryClassification: every entry type of the vault log has an explicit line for each place that treats the
-// types differently and lets the ones it does not name pass: closes (04 HD-10), effect (03 FR-8), additions (EV-3) and
+// types differently and lets the ones it does not name pass: closes (VL-11, 04 HD-10), effect (03 FR-8), additions (EV-3) and
 // droppableTypes (FR-9). A new type without a line fails here. core/sync has the same test for removes (04 HD-3).
 func TestVaultEntryClassification(t *testing.T) {
 	_, w := orgVault(t)
@@ -71,15 +71,24 @@ func TestVaultEntryClassification(t *testing.T) {
 		TypeGenesis: {samples: []sample{{body: VaultGenesisBody{}}}},
 		TypeGrant: {added: map[string]uint64{"until": 2, "request": 2}, droppable: true, samples: []sample{
 			{body: again, rights: map[ID]right{dave: {rank: write, until: 7200}}, ended: map[ID]uint64{dave: setup}}}},
-		TypeSetRole: {samples: []sample{
+		TypeSetRole: {added: map[string]uint64{"head": 3}, samples: []sample{
 			{body: VaultSetRoleBody{Principal: carol, Role: RoleRead}, closes: true,
 				rights: map[ID]right{carol: {rank: read, until: 3600}}},
+			{body: VaultSetRoleBody{Principal: carol, Role: RoleRead, Head: NoHead()}, closes: true,
+				rights: map[ID]right{carol: {rank: read, until: 3600}}},
 			{body: VaultSetRoleBody{Principal: carol, Role: RoleWrite}, rights: map[ID]right{carol: {rank: write, until: 3600}}}}},
-		TypeRevoke: {samples: []sample{{body: RevokeBody{Principal: carol}, closes: true, rights: map[ID]right{carol: {}}}}},
-		TypeRotate: {droppable: true, samples: []sample{{body: VaultRotateBody{Envelopes: []EnvelopeRef{}}, closes: true}}},
-		TypeAnchor: {droppable: true, samples: []sample{{body: AnchorBody{}},
-			{body: AnchorBody{Release: []ID{carol}}, closes: true}}},
-		TypeResolveFork:   {samples: []sample{{body: ResolveForkBody{}, closes: true}}},
+		TypeRevoke: {added: map[string]uint64{"head": 3}, samples: []sample{
+			{body: RevokeBody{Principal: carol}, closes: true, rights: map[ID]right{carol: {}}},
+			{body: RevokeBody{Principal: carol, Head: NoHead()}, closes: true, rights: map[ID]right{carol: {}}}}},
+		TypeRotate: {added: map[string]uint64{"head": 3}, droppable: true, samples: []sample{
+			{body: VaultRotateBody{Envelopes: []EnvelopeRef{}}, closes: true},
+			{body: VaultRotateBody{Envelopes: []EnvelopeRef{}, Head: NoHead()}, closes: true}}},
+		TypeAnchor: {added: map[string]uint64{"head": 3}, droppable: true, samples: []sample{{body: VaultAnchorBody{}},
+			{body: VaultAnchorBody{Release: []ID{carol}}, closes: true},
+			{body: VaultAnchorBody{Release: []ID{carol}, Head: NoHead()}, closes: true}}},
+		TypeResolveFork: {added: map[string]uint64{"head": 3}, samples: []sample{
+			{body: VaultResolveForkBody{}, closes: true},
+			{body: VaultResolveForkBody{Head: NoHead()}, closes: true}}},
 		TypeBreakGlass:    {added: map[string]uint64{"": 2}, samples: []sample{{body: BreakGlassBody{}}}},
 		TypeEndBreakGlass: {added: map[string]uint64{"": 2}, samples: []sample{{body: EndBreakGlassBody{Responder: dave}, ended: map[ID]uint64{dave: setup}}}},
 	}

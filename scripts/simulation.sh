@@ -15,7 +15,7 @@ dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
 nice -n 10 go test -c -o "$dir/harness.test" ./testing/harness
 cd testing/harness
-groups=(vaults devices lies)
+groups=(vaults devices lies barriers)
 pids=()
 for g in "${groups[@]}"; do
   # rapid ends a run without an error shortly before the test's time limit.

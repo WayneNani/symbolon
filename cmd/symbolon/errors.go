@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tuf"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 	"github.com/WayneNani/symbolon/internal/keystore/tpmstore"
 	"github.com/WayneNani/symbolon/internal/update"
@@ -21,9 +22,22 @@ var hints = []struct {
 	err  error
 	hint string
 }{
+	{devicelayer.ErrWriteLost, "NOT SAVED: your access to the vault was lowered or taken away, or that is happening right now. What " +
+		"you entered is not kept anywhere: enter it again in a vault that you can write to"},
+	{devicelayer.ErrKeyPending, "NOT SAVED: the client of whoever changed the key delivers it to you on its next run; what you " +
+		"entered is not kept anywhere: run the command again later"},
+	{devicelayer.ErrNotSaved, "NOT SAVED: run the command again"},
 	{sync.ErrNotStored, "NOT SAVED: the server confirmed the change, but does not show it, so it is not in effect. If you " +
 		"removed someone or a device, they may still have access. Check the current state and run the command again; if " +
 		"this happens again, do not trust this server"},
+	{sync.ErrOldServer, "the server is too old for this: it cannot store removals, new vault keys, releases and fork " +
+		"resolutions safely. Ask its operator to update the server, then run the command again"},
+	{sync.ErrBrokenHeads, "SECURITY: the item changes that the server serves for this vault do not validate, so this " +
+		"device signs nothing that builds on them. Whoever you wanted to remove can no longer write at the server, but is " +
+		"still a member and can read"},
+	{sync.ErrHeadsLost, "the server does not hold the item changes that this entry of the vault log relies on, so it was " +
+		"not uploaded. If the server was restored from a backup, an admin whose device stops at the vault settles it with " +
+		"'symbolon vault fork resolve <vault>'"},
 	{sync.ErrRollback, "SECURITY: the server presented an older state than this device already saw (rollback); if " +
 		"its operator announced a restore from a backup, 'symbolon reupload' uploads this device's newer entries again"},
 	{sync.ErrFork, "SECURITY: the server presented a state that diverges from what this device saw (fork)"},
@@ -95,6 +109,10 @@ var hints = []struct {
 		"admin with 'symbolon vault release <vault>'"},
 	{sync.ErrIdPLogin, "the org requires a recent login at its IdP: run 'symbolon org idp login <org>'"},
 	{account.ErrUnacknowledged, "another device changed the account at the same time; run the command again"},
+	{sync.ErrMirror, "the change itself is stored; this device settles the access at the server on its next run"},
+	{sync.ErrConflict, "other devices changed the same data again and again at the same time, so this did not come to an " +
+		"end; run the command again. An account that you wanted to remove from a vault can no longer write at the server, " +
+		"but it is still a member"},
 	{sync.ErrSequence, "lost a race: another device changed the same data at the same time (for an item: changed or " +
 		"purged it); nothing was written, run the command again"},
 	{tuf.ErrRollback, "SECURITY: the update mirror serves metadata older than this installation already trusts"},
@@ -111,8 +129,20 @@ var hints = []struct {
 	{update.ErrNotConfigured, "updates work in release builds that carry the trusted root (docs/release.md)"},
 }
 
+// savedUnread begins the message of a change that the server took, but that could not be read back (devicelayer.ErrSavedUnread).
+const savedUnread = "SAVED, but not read back yet: the server took this change, so do not enter it again. Later steps " +
+	"of the command may be missing. Run 'symbolon status' and look for the change; if it is not there, do not trust this " +
+	"server. Why it could not be read back: "
+
 // describe returns the message for an error: a hint for known errors, followed by the error itself.
 func describe(err error) string {
+	var sent *sync.SentError
+	if errors.Is(err, devicelayer.ErrSavedUnread) && errors.As(err, &sent) {
+		return savedUnread + describe(sent.Err)
+	}
+	if h := describeBarrier(err); h != "" && !errors.Is(err, sync.ErrBrokenHeads) {
+		return h + " (" + err.Error() + ")"
+	}
 	for _, h := range hints {
 		if errors.Is(err, h.err) {
 			return h.hint + " (" + err.Error() + ")"

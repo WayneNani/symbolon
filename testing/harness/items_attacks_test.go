@@ -65,6 +65,8 @@ func (a *itemsAuthority) Writer(_ items.ID, p items.LogRef, author items.Author)
 	return items.Identity{Bundle: w.identity}, nil
 }
 
+func (a *itemsAuthority) Barriers(items.ID) ([]items.Barrier, error) { return nil, nil }
+
 type itemsKeys map[uint64]crypto.Secret
 
 func (k itemsKeys) TK(_ items.ID, epoch uint64) (crypto.Secret, error) {

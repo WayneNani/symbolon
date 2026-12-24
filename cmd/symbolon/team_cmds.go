@@ -469,8 +469,13 @@ func (x *device) orgVaults(org logs.ID) ([]logs.ID, error) {
 	if err != nil {
 		return nil, err
 	}
+	return x.ownedBy(org, append(dirIDs(dir), x.shared...)), nil
+}
+
+// ownedBy returns the vaults that belong to an org by their validated log.
+func (x *device) ownedBy(org logs.ID, vaults []logs.ID) []logs.ID {
 	var out []logs.ID
-	for _, v := range append(dirIDs(dir), x.shared...) {
+	for _, v := range vaults {
 		o := x.eng.VaultLog(v).Owner().Org
 		if o == nil {
 			continue
@@ -479,7 +484,7 @@ func (x *device) orgVaults(org logs.ID) ([]logs.ID, error) {
 			out = append(out, v)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // orgAccess prints the access matrix of the org vaults this device can validate (13 AV-5).
@@ -578,6 +583,7 @@ func (x *device) offboardVaults(ctx context.Context, org, id logs.ID) error {
 	if err != nil {
 		return err
 	}
+	vaults = append(vaults, x.ownedBy(org, x.held)...) // also one that does not validate (04 HD-12)
 	done, err := x.offboarded(org, id)
 	if err != nil {
 		return err
@@ -596,7 +602,7 @@ func (x *device) offboardVaults(ctx context.Context, org, id logs.ID) error {
 				x.accountName(id), x.vaultName(v), strings.Join(x.vaultAdmins(vl), ", "))
 			continue
 		}
-		changed, err := x.layer().RevokeFrom(ctx, v, []logs.ID{id})
+		changed, err := x.revoke(ctx, v, []logs.ID{id})
 		if err != nil {
 			return fmt.Errorf("vault %s: %w", x.vaultName(v), err)
 		}
@@ -648,7 +654,7 @@ func revokedBy(vl *logs.VaultLog, principal, account logs.ID) bool {
 // recordRotation stores the rotation list of a vault for an offboarded member in the personal vault (OB-2).
 func (x *device) recordRotation(ctx context.Context, org, id, v logs.ID, changed []items.ID) error {
 	lines := x.rotationLines(v, changed)
-	return x.addRecord(ctx, offboardTag, x.vaultName(v), map[string]string{orgLabel: org.String(),
+	return x.addRecord(ctx, offboardTag, x.storedVaultName(v), map[string]string{orgLabel: org.String(),
 		memberLabel: id.String(), vaultLabel: v.String(), rotationLabel: strings.Join(lines, "\n")})
 }
 

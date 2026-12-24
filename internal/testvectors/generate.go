@@ -23,10 +23,12 @@ import (
 
 // File is one vector file.
 type File struct {
-	Construction string   `json:"construction"`
-	Spec         string   `json:"spec"`
-	Notes        string   `json:"notes,omitempty"`
-	Vectors      []Vector `json:"vectors"`
+	Construction string `json:"construction"`
+	Spec         string `json:"spec"`
+	Notes        string `json:"notes,omitempty"`
+	// Common are inputs that every vector of the file shares.
+	Common  map[string]string `json:"common,omitempty"`
+	Vectors []Vector          `json:"vectors"`
 }
 
 // Vector is one test case. All input and output values are strings: hex for bytes, plain text otherwise.
@@ -91,6 +93,7 @@ func Generate(reset func(seed uint64)) (map[string][]byte, error) {
 		{"hpke.json", genHPKE},
 		{"item.json", genItem},
 		{"export.json", genExport},
+		{"vault-log.json", genVaultLog},
 	}
 	out := make(map[string][]byte, len(gens))
 	for i, g := range gens {

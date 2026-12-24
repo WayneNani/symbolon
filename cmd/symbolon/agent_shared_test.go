@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,7 +135,7 @@ func TestReadVaults(t *testing.T) {
 	noErr(t, err)
 	prod, err := x.resolveVault("prod")
 	noErr(t, err)
-	if len(all) != 3 || len(read) != 2 || containsID(read, all[1]) == containsID(read, all[2]) {
+	if len(all) != 3 || len(read) != 2 || slices.Contains(read, all[1]) == slices.Contains(read, all[2]) {
 		t.Fatalf("vaults %v, read %v", all, read)
 	}
 	x.waiting[prod] = logs.ErrAnchorPending

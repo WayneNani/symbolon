@@ -37,7 +37,9 @@ service SharingService {
   }
 
   // SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). The
-  // client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that.
+  // client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that. A role
+  // from an older log position than the account's last accepted change, or from one the stored log does not reach,
+  // answers ABORTED (spec/05 RV-9).
   rpc SetVaultMember(SetVaultMemberRequest) returns (SetVaultMemberResponse) {
     option (symbolon.authz.v1.privilege) = "vault.write";
   }
@@ -155,6 +157,9 @@ message SetVaultMemberRequest {
       "admin"
     ]
   }];
+  // The position in the vault log that the role comes from. Clients of before do not send it; the server then takes the
+  // last stored position, and refuses the change once the vault log holds an entry that names a head.
+  optional uint64 log_seq = 4 [(buf.validate.field).uint64.lte = 9223372036854775807];
 }
 
 message SetVaultMemberResponse {}

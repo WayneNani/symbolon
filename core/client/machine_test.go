@@ -146,7 +146,7 @@ func TestMachine(t *testing.T) {
 		"PutGossip":                m.PutGossip(ctx, nil),
 		"GetGossip":                second(m.GetGossip(ctx)),
 		"ListVaults":               second(m.ListVaults(ctx)),
-		"SetVaultMember":           m.SetVaultMember(ctx, vault, vault, ""),
+		"SetVaultMember":           m.SetVaultMember(ctx, vault, vault, "", 0),
 		"PutVaultEnvelope":         second(m.PutVaultEnvelope(ctx, vault, vault, 0, nil)),
 		"PutMachineEnvelope":       second(m.PutMachineEnvelope(ctx, vault, vault, 0, nil)),
 		"CreateOrg":                m.CreateOrg(ctx, vault),

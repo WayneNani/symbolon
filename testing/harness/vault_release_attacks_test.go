@@ -13,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -59,6 +60,48 @@ func vaultLen(n *net, vault logs.ID) int {
 	return len(n.back.Log(logs.LogID{Kind: logs.KindVault, ID: vault}))
 }
 
+// TestRule_AN4_ReleaseWithheld (03 AN-4, 05 RV-2b): bob and carol gave up their admin role and rotated. The server shows
+// carol's rotation only after alice saw the list with bob alone. The vault log and the head chain are the same as before,
+// but the release would cover carol as well: alice's client signs nothing and shows the list again.
+func TestRule_AN4_ReleaseWithheld(t *testing.T) {
+	f := newFamily(t)
+	n, alice := f.n, f.alice
+	members := []*device{f.join(t, "bob", alice, alice), f.join(t, "carol", alice, alice)}
+	vault := shareWith(t, alice, logs.RoleAdmin, members...)
+	for i, x := range members {
+		mustRead(t, x, vault, 1+i)
+		writeSecret(t, x, vault, logs.NewID(), "ITEM", "by a later reader")
+		appendAs(t, x, vault, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acctOf(x), Role: logs.RoleRead,
+			Head: servedEnd(t, x.transport(), vault)}, true)
+	}
+	carol := logs.LogID{Kind: logs.KindAccount, ID: acctOf(members[1])}
+	known := len(n.back.Log(carol))
+	for _, x := range members {
+		rotateAccount(t, x)
+	}
+	hidden := len(n.back.Log(carol)) - known
+	n.srv.Add(harness.Mutation{Name: "WithheldRotation", Sel: harness.Sel{Clients: []string{"alice"}, Op: harness.OpGetLog,
+		ID: carol.ID}, Edit: func(_ harness.Call, p *harness.Payload) { p.Bytes = p.Bytes[:max(0, len(p.Bytes)-hidden)] }})
+	shown, err := alice.e.ReleasableVault(n.ctx, vault)
+	noErr(t, err)
+	if !slices.Equal(shown.Accounts(), []logs.ID{acctOf(members[0])}) {
+		t.Fatalf("shown %+v %+v", shown.Objects, shown.Heads)
+	}
+	n.srv.Reset()
+	before := vaultLen(n, vault)
+	if _, err := alice.e.ReleaseVault(n.ctx, alice.d, vault, shown); !errors.Is(err, sync.ErrConflict) || vaultLen(n, vault) != before {
+		t.Fatalf("released what was not shown: %v", err)
+	}
+	again, err := alice.e.ReleasableVault(n.ctx, vault)
+	noErr(t, err)
+	if again.Mark != shown.Mark || len(again.Accounts()) != 2 {
+		t.Fatalf("shown again %+v %+v", again.Objects, again.Heads)
+	}
+	_, err = alice.e.ReleaseVault(n.ctx, alice.d, vault, again)
+	noErr(t, err)
+	mustRead(t, alice, vault, 3)
+}
+
 // TestRule_AN4_VaultRelease (03 AN-4, AN-1, SR-4, 04 HD-3; 05 RV-2b; OI-297): the stuck vault log is released by an
 // admin and the release path gives nobody power: the demoted account cannot release itself (its client refuses, and an
 // entry the server stores for it stops every verifier with logs.ErrUnauthorised), an admin cannot be released, a
@@ -83,7 +126,7 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 		if len(r.Objects) != 1 || r.Objects[0].Type != logs.TypeSetRole || r.Objects[0].Account != acctOf(bob) {
 			t.Fatalf("shown %+v", r.Objects)
 		}
-		ids, err := carol.e.ReleaseVault(n.ctx, carol.d, vault, r.Mark)
+		ids, err := carol.e.ReleaseVault(n.ctx, carol.d, vault, r)
 		noErr(t, err)
 		if !slices.Equal(ids, []logs.ID{acctOf(bob)}) {
 			t.Fatalf("released %v", ids)
@@ -100,14 +143,15 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 		r, err = alice.e.ReleasableVault(n.ctx, vault)
 		noErr(t, err)
 		before := vaultLen(n, vault)
-		if _, err := alice.e.ReleaseVault(n.ctx, alice.d, vault, r.Mark); !errors.Is(err, sync.ErrInvalid) {
+		if _, err := alice.e.ReleaseVault(n.ctx, alice.d, vault, r); !errors.Is(err, sync.ErrInvalid) {
 			t.Fatalf("second release: %v", err)
 		}
 		if vaultLen(n, vault) != before {
 			t.Fatal("a second release was uploaded")
 		}
 		// A release naming bob again, which a malicious admin's client stores, changes nothing (bob cannot anchor).
-		appendAs(t, alice, vault, logs.TypeAnchor, logs.AnchorBody{Release: []logs.ID{acctOf(bob)}}, false)
+		appendAs(t, alice, vault, logs.TypeAnchor, logs.VaultAnchorBody{Release: []logs.ID{acctOf(bob)},
+			Head: servedEnd(t, alice.transport(), vault)}, false)
 		mustRead(t, carol, vault, 2)
 	})
 	t.Run("demoted account", func(t *testing.T) {
@@ -116,7 +160,7 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 		r, err := bob.e.ReleasableVault(n.ctx, vault)
 		noErr(t, err)
 		before := vaultLen(n, vault)
-		if _, err := bob.e.ReleaseVault(n.ctx, bob.d, vault, r.Mark); !errors.Is(err, logs.ErrUnauthorised) {
+		if _, err := bob.e.ReleaseVault(n.ctx, bob.d, vault, r); !errors.Is(err, logs.ErrUnauthorised) {
 			t.Fatalf("bob releases himself: %v", err)
 		}
 		if vaultLen(n, vault) != before {
@@ -194,14 +238,14 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 		r, err := alice.e.ReleasableVault(n.ctx, vault)
 		noErr(t, err)
 		if len(r.Objects) != 0 || len(r.Heads) != 1 || r.Heads[0].Account != acctOf(bob) || r.Heads[0].Seq != h.Seq ||
-			r.Mark.Head != sync.Hash(dec.HeadHash) {
+			r.Mark.Head != logs.BindHead(logs.HeadRef{Seq: h.Seq, Hash: logs.Hash(dec.HeadHash)}) {
 			t.Fatalf("shown %+v %+v %+v", r.Objects, r.Heads, r.Mark)
 		}
 		// bob cannot release himself, also not for a head.
-		if _, err := bob.e.ReleaseVault(n.ctx, bob.d, vault, r.Mark); err == nil {
+		if _, err := bob.e.ReleaseVault(n.ctx, bob.d, vault, r); err == nil {
 			t.Fatal("bob released himself")
 		}
-		_, err = alice.e.ReleaseVault(n.ctx, alice.d, vault, r.Mark)
+		_, err = alice.e.ReleaseVault(n.ctx, alice.d, vault, r)
 		noErr(t, err)
 		mustRead(t, alice, vault, 1) // the forged head changes no item; it is accepted (AN-4 residual)
 	})

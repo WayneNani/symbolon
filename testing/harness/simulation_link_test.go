@@ -157,8 +157,14 @@ func (l *simLink) ListVaults(ctx context.Context) (out []sync.Membership, err er
 	return out, err
 }
 
-func (l *simLink) SetVaultMember(ctx context.Context, v, a logs.ID, role string) error {
-	return l.call(harness.OpSetVaultMember, func() error { return l.Transport.SetVaultMember(ctx, v, a, role) })
+func (l *simLink) SetVaultMember(ctx context.Context, v, a logs.ID, role string, at uint64) error {
+	return l.call(harness.OpSetVaultMember, func() error {
+		err := l.Transport.SetVaultMember(ctx, v, a, role, at)
+		if w := l.x.w; err == nil { // a lying server gets the roles of the older log that it shows (05 RV-9)
+			w.oldRole[[2]logs.ID{v, a}] = w.lying && at+1 < uint64(len(w.past[0].log(logs.KindVault, v)))
+		}
+		return err
+	})
 }
 
 func (l *simLink) PutVaultEnvelope(ctx context.Context, v, a logs.ID, seq uint64, p []byte) (n uint64, err error) {

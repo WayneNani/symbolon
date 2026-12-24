@@ -20,7 +20,9 @@ service VaultService {
     option (symbolon.authz.v1.privilege) = "vault.write";
   }
 
-  // AppendVaultLogEntry appends to a vault log; only vault admins may (grants, revokes, rotations).
+  // AppendVaultLogEntry appends to a vault log; only vault admins may (grants, revokes, rotations). An entry that names
+  // a head is stored only while the head chain ends exactly there; otherwise it lost a race and answers ABORTED
+  // (spec/04 SY-10).
   rpc AppendVaultLogEntry(AppendVaultLogEntryRequest) returns (AppendVaultLogEntryResponse) {
     option (symbolon.authz.v1.privilege) = "vault.write";
   }
@@ -31,7 +33,8 @@ service VaultService {
   }
 
   // PutHead appends the next signed head. seq 0 has no prev_hash; every later head must name the stored head_hash
-  // of seq - 1. A lost race answers ABORTED.
+  // of seq - 1. A lost race answers ABORTED; so does a head that contradicts a stored log entry that names a head
+  // (spec/04 SY-10).
   rpc PutHead(PutHeadRequest) returns (PutHeadResponse) {
     option (symbolon.authz.v1.privilege) = "vault.write";
   }
@@ -69,9 +72,28 @@ message CreateVaultRequest {
 
 message CreateVaultResponse {}
 
+// HeadBinding is the head that a vault-log entry names (spec/03 §5.1). The client copies it from the signed entry; the
+// server does not parse entries and only compares it with the stored chain (spec/04 SY-10).
+message HeadBinding {
+  // Absent when the entry says that the vault has no head (null); then hash is empty.
+  optional uint64 seq = 1 [(buf.validate.field).uint64.lte = 9223372036854775807];
+  // The head_hash of head seq.
+  bytes hash = 2 [(buf.validate.field).cel = {
+    id: "head_binding.hash"
+    message: "must be empty or 32 bytes"
+    expression: "size(this) == 0 || size(this) == 32"
+  }];
+}
+
 message AppendVaultLogEntryRequest {
   bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
   LogAppend entry = 2 [(buf.validate.field).required = true];
+  // The field head of the entry; absent when the entry has none.
+  HeadBinding head = 3 [(buf.validate.field).cel = {
+    id: "head_binding.form"
+    message: "a seq needs a hash, and no seq needs none"
+    expression: "has(this.seq) == (size(this.hash) > 0)"
+  }];
 }
 
 message AppendVaultLogEntryResponse {}
@@ -114,6 +136,9 @@ message PutHeadRequest {
     min_len: 1
     max_len: 65536
   }];
+  // The position in the vault log that the head names (vault_log.seq). Clients of before do not send it; the server then
+  // refuses the head once the vault log holds an entry that names a head (spec/04 SY-10).
+  optional uint64 log_seq = 6 [(buf.validate.field).uint64.lte = 9223372036854775807];
 }
 
 message PutHeadResponse {}
@@ -139,6 +164,9 @@ message Head {
 message GetHeadsResponse {
   repeated Head heads = 1;
   bool has_more = 2;
+  // The server checks log and head chain in one step (spec/04 SY-10). A client appends an entry that names a head only
+  // to a server that says so.
+  bool binds_heads = 3;
 }
 
 message PutItemBlobRequest {

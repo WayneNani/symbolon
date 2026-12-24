@@ -3,6 +3,7 @@ import { useAppInfo, useBackend } from '../backend/context';
 import type { AdminBackend, ListFilter, ListScope, VaultSummary } from '../backend/types';
 import { EmptyState } from '../components/common';
 import { Icon } from '../components/icons';
+import { useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
 import { cn } from '../lib/cn';
@@ -39,6 +40,7 @@ const ALL: View = { kind: 'items', scope: ALL_SCOPE };
 export function MainView() {
   const { t } = useI18n();
   const backend = useBackend();
+  const notify = useToast();
   const { platform } = useAppInfo();
   const [view, setView] = useState<View>(ALL);
   const [filter, setFilter] = useState<ListFilter>('all');
@@ -271,6 +273,11 @@ export function MainView() {
           setEditor(null);
           openItem(itemId);
           setRevision((n) => n + 1);
+          refresh();
+        }}
+        onUnread={() => {
+          setEditor(null);
+          notify(t('error.saved-unread'));
           refresh();
         }}
       />

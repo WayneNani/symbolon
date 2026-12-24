@@ -228,12 +228,17 @@ func TestChainGuards(t *testing.T) {
 // withExtra returns a body as a map with an additional key that sorts after every known key: the strict decoder
 // fills every field and then reports the unknown key.
 func withExtra(t *testing.T, body any) map[string]any {
+	return withKey(t, body, "zzzzzzzzzzzzzzzzzzzzzzzzzzzz", uint64(1))
+}
+
+// withKey returns a body as a map with one more key.
+func withKey(t *testing.T, body any, key string, value any) map[string]any {
 	t.Helper()
 	b, err := cbor.Marshal(body)
 	ok0(t, err)
 	var m map[string]any
 	ok0(t, cbor.Unmarshal(b, &m))
-	m["zzzzzzzzzzzzzzzzzzzzzzzzzzzz"] = uint64(1)
+	m[key] = value
 	return m
 }
 

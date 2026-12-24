@@ -1,7 +1,14 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
 import type { TransparencyView } from '../backend/transparency-types';
-import { errorCode, type AccountChange, type AlertSeverity, type BackendErrorCode, type SecurityAlert } from '../backend/types';
+import {
+  errorCode,
+  type AccountChange,
+  type AlertSeverity,
+  type BackendErrorCode,
+  type BrokenReason,
+  type SecurityAlert,
+} from '../backend/types';
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
 import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
 import { Icon } from '../components/icons';
@@ -117,8 +124,39 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
         title: t('alerts.access-check-failed.title', params),
         body: [t('alerts.access-check-failed.body', { error: t(`error.${alert.detail as BackendErrorCode}`) })],
       };
+    case 'vault-contradiction':
+      return { title: t('alerts.vault-contradiction.title', params), body: contradiction(alert, i18n) };
+    case 'broken-chain':
+      return {
+        title: t('alerts.broken-chain.title', params),
+        body: [
+          t(`broken.reason.${alert.detail as BrokenReason}`),
+          t('alerts.broken-chain.body'),
+          ...(alert.decision === null ? [] : [t('alerts.broken-chain.owed')]),
+        ],
+      };
     default:
       return { title: t(`alerts.${alert.kind}.title`, params), body: [t(`alerts.${alert.kind}.body`, params)] };
+  }
+}
+
+/** What contradicts what in a stopped vault, which items are in doubt and the way out (04 HD-11). */
+function contradiction(alert: SecurityAlert, { t }: I18n): string[] {
+  const head = (label: string | null) => (label === null || label === '' ? t('alerts.vault-contradiction.none') : label);
+  const heads = t('alerts.vault-contradiction.heads', { name: alert.name, own: head(alert.own), named: head(alert.named) });
+  const release = t('alerts.vault-contradiction.release');
+  const way = t('alerts.vault-contradiction.way');
+  switch (alert.detail) {
+    case 'short':
+      return [t('alerts.vault-contradiction.short'), heads, release];
+    case 'some': {
+      const entries = alert.entries.map((title) => `„${title}“`).join(', ');
+      return [t('alerts.vault-contradiction.cause'), t('alerts.vault-contradiction.some', { entries }), heads, release, way];
+    }
+    case 'none':
+      return [t('alerts.vault-contradiction.cause'), t('alerts.vault-contradiction.nothing'), heads, release, way];
+    default:
+      return [t('alerts.vault-contradiction.cause'), t('alerts.vault-contradiction.unknown'), heads, release, way];
   }
 }
 
@@ -174,7 +212,7 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
       onResolved();
     }, fail);
   };
-  const resolve = (decision: 'end' | 'veto') => {
+  const resolve = (decision: 'end' | 'veto' | 'complete') => {
     setAsking(false);
     setBusy(true);
     backend
@@ -234,6 +272,18 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
             }}
           >
             {t(`alerts.${serverDecision}`)}
+          </Button>
+        )}
+        {alert.decision === 'complete' && (
+          <Button
+            size="sm"
+            disabled={busy}
+            aria-label={`${t('alerts.complete')} ${title}`}
+            onClick={() => {
+              resolve('complete'); // the operation asks itself (BrokenChainDialog)
+            }}
+          >
+            {t('alerts.complete')}
           </Button>
         )}
         {alert.decision === null && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}

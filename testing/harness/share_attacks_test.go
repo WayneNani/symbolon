@@ -473,7 +473,7 @@ func engineTKCommit(t *testing.T) {
 	grant := vaultEntryBy(t, vault, last, alice, logs.TypeGrant, logs.GrantBody{Principal: logs.Principal{Account: &bref},
 		Bundle: logs.KeyOf(bob.d.Identity().Bundle()), Role: logs.RoleRead, Envelope: logs.HashOf(env)})
 	tr := alice.transport()
-	noErr(t, tr.SetVaultMember(bgCtx, vault, acctOf(bob), memserver.RoleRead))
+	noErr(t, tr.SetVaultMember(bgCtx, vault, acctOf(bob), memserver.RoleRead, last.Seq))
 	noErr(t, alice.e.AppendVault(n.ctx, vault, []*logs.Entry{grant}))
 	_, err = tr.PutVaultEnvelope(bgCtx, vault, acctOf(bob), grant.Seq, env)
 	noErr(t, err)

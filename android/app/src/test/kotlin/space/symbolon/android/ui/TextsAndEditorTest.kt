@@ -9,7 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.symbolon.android.core.AccountChange
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.core.BackendException
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.FieldView
@@ -47,6 +49,47 @@ class TextsAndEditorTest {
             .contains("frühestens"))
         assertTrue(Texts.alertBody(alert("access-check-failed", detail = "unavailable")) { "<$it>" }[0]
             .contains("<unavailable>"))
+    }
+
+    @Test
+    fun contradictingVault() {
+        val a = alert("vault-contradiction", name = "Bob", detail = "some")
+            .copy(own = "7 (0a1b2c3d)", named = "5 (99887766)", entries = listOf("Router", "VPN"))
+        fun body(x: Alert) = Texts.alertBody(x) { "E" }
+        assertEquals("Tresor „Team“ angehalten: Seine Änderungen widersprechen seinem Protokoll", Texts.alertTitle(a))
+        assertTrue(body(a)[1].endsWith("„Router“, „VPN“."))
+        assertTrue(body(a)[2].contains("nennt als letzte Änderung: 5 (99887766). Dieses Gerät hat bisher angenommen: 7 (0a1b2c3d)."))
+        assertTrue(body(a)[3].contains("verwirft nichts von selbst"))
+        assertTrue(body(a)[4].contains("geben nichts aus diesem Tresor heraus"))
+        assertTrue(body(a.copy(detail = "none"))[1].startsWith("Kein Eintrag"))
+        assertTrue(body(a.copy(detail = "unknown"))[1].contains("nicht bekannt"))
+        assertEquals(3, body(a.copy(detail = "short", own = "")).size)
+        assertTrue(body(a.copy(detail = "short", own = ""))[1].endsWith("angenommen: keine."))
+        assertTrue(Texts.alertTitle(alert("contested")).contains("„Team“"))
+        assertTrue(body(alert("contested", name = "Bob, 1a2b3c4d"))[0].contains("Bob, 1a2b3c4d."))
+    }
+
+    @Test
+    fun brokenChain() {
+        val a = alert("broken-chain", detail = "malformed")
+        assertTrue(Texts.alertTitle(a).contains("nicht benutzbar"))
+        assertEquals(2, Texts.alertBody(a) { "E" }.size)
+        assertTrue(Texts.alertBody(a) { "E" }[0].contains("keine gültige Änderung"))
+        assertTrue(Texts.alertBody(a.copy(decision = "complete")) { "E" }[2].contains("alten Schlüssel"))
+        val q = BrokenChain("1", "Ops", 12, "bb0c", "invalid")
+        val body = Texts.brokenBody(q).joinToString(" ")
+        for (part in listOf("Unterschrift", "Nummer 12: bb0c", "endgültig", "nie wieder", "nur dir", "neuer Tresor")) {
+            assertTrue(part, body.contains(part))
+        }
+    }
+
+    @Test
+    fun lostVault() {
+        val item = ItemDetail("i", "T", "note", emptyList(), emptyList(), "", emptyList(), false, "")
+        assertFalse(Texts.editorLost(EditorState.edit(item)).contains("Anhänge"))
+        assertFalse(Texts.editorLost(EditorState.create("v")).contains("Anhänge"))
+        val files = listOf(AttachmentInfo("a", "x.pdf", "application/pdf", 1))
+        assertTrue(Texts.editorLost(EditorState.edit(item.copy(attachments = files))).contains("nicht kopiert"))
     }
 
     @Test

@@ -31,7 +31,7 @@ func TestRecords(t *testing.T) {
 		rec(TagVault, "dev", LabelVault, b.String()),
 		rec(TagOffboarding, "prod", LabelVault, b.String(), LabelMember, a.String()), // no vault of the directory
 		rec(TagOrg, "Team", LabelOrg, a.String(), LabelGenesis, hash.String()),
-		rec(TagOrg, "old", LabelOrg, b.String()),
+		rec(TagOrg, "none", LabelOrg, b.String()),
 		rec(TagOrg, "short", LabelOrg, b.String(), LabelGenesis, "abcd"),
 		rec(TagOrg, "bad", LabelGenesis, hash.String()),
 	}
@@ -52,8 +52,7 @@ func TestRecords(t *testing.T) {
 	if got := Directory(vault); !reflect.DeepEqual(got, []Vault{{ID: a, Name: "prod"}, {ID: b, Name: "dev"}}) {
 		t.Errorf("directory %+v", got)
 	}
-	if got := Orgs(vault); !reflect.DeepEqual(got, []Org{{ID: a, Name: "Team", Genesis: &hash}, {ID: b, Name: "old"},
-		{ID: b, Name: "short"}}) {
+	if got := Orgs(vault); !reflect.DeepEqual(got, []Org{{ID: a, Name: "Team", Genesis: hash}}) {
 		t.Errorf("orgs %+v", got)
 	}
 	if _, ok := VaultTitle(vault); ok {

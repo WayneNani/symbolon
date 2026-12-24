@@ -31,12 +31,11 @@ type Vault struct {
 	Unsynced bool
 }
 
-// Org is an org log to re-anchor or pin, with its local name and the genesis hash its record keeps (PN-4; nil for a
-// record written before records carried it).
+// Org is an org log to re-anchor or pin, with its local name and the genesis hash its record keeps (PN-4).
 type Org struct {
 	ID      logs.ID
 	Name    string
-	Genesis *logs.Hash
+	Genesis logs.Hash
 }
 
 // Conn is the server connection of a device: the transport of the engine and the server-side revocation.

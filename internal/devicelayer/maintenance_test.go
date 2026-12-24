@@ -63,8 +63,8 @@ func TestResumeSharing(t *testing.T) {
 	}
 }
 
-// TestPinOrgs (PN-4, OI-83): a device without org pins (a recovered device) pins the orgs of its records that keep
-// the genesis; a pinned org and a record without the genesis are left alone; a failed pin fails the sync.
+// TestPinOrgs (PN-4, OI-83): a device without org pins (a recovered device) pins the orgs of its records; a
+// pinned org is left alone; a failed pin fails the sync.
 func TestPinOrgs(t *testing.T) {
 	w := newWorld(t)
 	pin, ok := w.eng.OrgPin(w.org)
@@ -80,12 +80,7 @@ func TestPinOrgs(t *testing.T) {
 	if err := s.PinOrgs(w.ctx); !errors.Is(err, errInjected) {
 		t.Fatalf("records: %v", err)
 	}
-	s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "team"}}, nil }
-	must(t, s.PinOrgs(w.ctx))
-	if _, ok := w.eng.OrgPin(w.org); ok {
-		t.Fatal("pinned without the genesis")
-	}
-	s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "team", Genesis: &genesis}}, nil }
+	s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "team", Genesis: genesis}}, nil }
 	w.estore.failSave = errInjected
 	if err := s.PinOrgs(w.ctx); !errors.Is(err, errInjected) {
 		t.Fatalf("pin failure: %v", err)

@@ -26,7 +26,7 @@ func stuckOrg(t *testing.T) (*world, *desk, *other, logs.ID) {
 	must(t, ph.eng.AddMember(ctx, ph.d, org, bob.acct()))
 	_, err = ph.eng.SetOrgRole(ctx, ph.d, org, bob.acct(), logs.OrgOwner)
 	must(t, err)
-	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, org.String())
+	ph.recordOrg("Team", org)
 	ph.record(devicelayer.TagContact, "Bob", devicelayer.LabelAccount, bob.acct().String())
 	x := w.desk()
 	x.pair()

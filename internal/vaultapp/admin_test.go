@@ -30,6 +30,14 @@ func (o *other) record(tag, title, label, value string) {
 		Fields: []items.Field{{Kind: items.KindText, Label: label, Value: value}}})
 }
 
+// recordOrg records a pinned org in the personal vault (07 §2).
+func (o *other) recordOrg(title string, org logs.ID) {
+	pin, _ := o.eng.OrgPin(org)
+	o.put(o.personal(), logs.NewID(), &items.Plain{Type: items.TypeNote, Title: title, Tags: []string{devicelayer.TagOrg},
+		Fields: []items.Field{{Kind: items.KindText, Label: devicelayer.LabelOrg, Value: org.String()},
+			{Kind: items.KindText, Label: devicelayer.LabelGenesis, Value: pin.Org.Genesis.String()}}})
+}
+
 func newTeam(t *testing.T) *team {
 	w := newWorld(t)
 	ph, ctx := w.phone, w.ctx
@@ -77,9 +85,9 @@ func newTeam(t *testing.T) *team {
 	must(t, err)
 	must(t, bob.eng.Grant(ctx, bob.d, v2, []sync.Share{{Account: ph.acct(), Role: logs.RoleRead}}))
 
-	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, org.String())
-	ph.record(devicelayer.TagOrg, "Team again", devicelayer.LabelOrg, org.String()) // a second record of the org lists it once
-	ph.record(devicelayer.TagOrg, "Bobs Org", devicelayer.LabelOrg, ref2.Org.String())
+	ph.recordOrg("Team", org)
+	ph.recordOrg("Team again", org) // a second record of the org lists it once
+	ph.recordOrg("Bobs Org", ref2.Org)
 	ph.record(devicelayer.TagOrg, "broken", devicelayer.LabelOrg, "zz")  // not hex
 	ph.record(devicelayer.TagOrg, "short", devicelayer.LabelOrg, "abcd") // not an id
 	ph.record(devicelayer.TagOrg, "unpinned", devicelayer.LabelOrg, logs.NewID().String())
@@ -487,7 +495,7 @@ func TestAdminUnsupportedPolicy(t *testing.T) {
 		must(t, w.srv.Session(ph.acct()).AppendLog(ctx, o.ID(), sync.Append{Seq: e.Seq, Prev: e.Prev, Hash: e.Hash(),
 			Bytes: e.Encode()}))
 	}
-	ph.record(devicelayer.TagOrg, "Org", devicelayer.LabelOrg, ref.Org.String())
+	ph.recordOrg("Org", ref.Org)
 	x := w.desk()
 	x.pair()
 	list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}, Filter: "all"})

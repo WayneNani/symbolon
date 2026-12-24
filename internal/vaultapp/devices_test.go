@@ -20,7 +20,7 @@ func secretsWorld(t *testing.T) (*world, *desk, logs.ID) {
 	ph.record(devicelayer.TagVault, "werkstatt", devicelayer.LabelVault, v.String())
 	ref, err := ph.eng.CreateOrg(ctx, ph.d)
 	must(t, err)
-	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, ref.Org.String())
+	ph.recordOrg("Team", ref.Org)
 	ph.record(devicelayer.TagOrg, "kaputt", devicelayer.LabelOrg, "zz")
 	x := w.desk()
 	x.pair()

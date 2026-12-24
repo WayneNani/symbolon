@@ -91,7 +91,7 @@ func TestDeleteAccountBlocked(t *testing.T) {
 	must(t, err)
 	ph.put(v, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Familie", Tags: []string{devicelayer.TagVaultName}})
 	must(t, ph.eng.Grant(ctx, ph.d, v, []sync.Share{{Account: bob.acct(), Role: logs.RoleRead}}))
-	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, ref.Org.String())
+	ph.recordOrg("Team", ref.Org)
 	x := w.desk()
 	x.pair()
 	res, err := x.b.DeleteAccount(handle)

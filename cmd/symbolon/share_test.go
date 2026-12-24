@@ -564,7 +564,7 @@ func TestRecoverReanchorResume(t *testing.T) {
 }
 
 // TestRecoverOrgEdges (OI-83): org records the recovery passes over: a record without an org id, records whose
-// genesis is missing (written before records carried it: not pinned), garbled or short, an org whose log the server
+// genesis is missing, garbled or short, an org whose log the server
 // does not serve, and another account's org whose log waits for that account's anchor (AN-1).
 func TestRecoverOrgEdges(t *testing.T) {
 	t.Parallel()
@@ -580,10 +580,10 @@ func TestRecoverOrgEdges(t *testing.T) {
 	x, err := openDevice(ctx, a.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
 	x.e.unlock() // other commands run beside this one
-	legacy, err := x.eng.CreateOrg(ctx, x.d)
+	bare, err := x.eng.CreateOrg(ctx, x.d)
 	noErr(t, err)
-	for name, genesis := range map[string]string{"legacy": "", "garbled": "zz", "short": "abcd"} {
-		f := map[string]string{devicelayer.LabelOrg: legacy.Org.String()}
+	for name, genesis := range map[string]string{"missing": "", "garbled": "zz", "short": "abcd"} {
+		f := map[string]string{devicelayer.LabelOrg: bare.Org.String()}
 		if genesis != "" {
 			f[devicelayer.LabelGenesis] = genesis
 		}
@@ -612,7 +612,7 @@ func TestRecoverOrgEdges(t *testing.T) {
 	y, err := openDevice(ctx, r.env("", &bytes.Buffer{}, &bytes.Buffer{}))
 	noErr(t, err)
 	y.e.unlock() // other commands run beside this one
-	if _, pinned := y.eng.OrgPin(legacy.Org); pinned {
+	if _, pinned := y.eng.OrgPin(bare.Org); pinned {
 		t.Fatal("an org pinned from a record without its genesis")
 	}
 	if p, pinned := y.eng.OrgPin(gone.Org); !pinned || p.Org != gone {

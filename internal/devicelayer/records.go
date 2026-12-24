@@ -120,7 +120,7 @@ func Directory(personal []*items.Plain) []Vault {
 	return out
 }
 
-// Orgs returns the orgs recorded in the personal vault, with the genesis where the record keeps it (PN-4).
+// Orgs returns the orgs recorded in the personal vault (PN-4). A record without a valid id and genesis hash is none.
 func Orgs(personal []*items.Plain) []Org {
 	var out []Org
 	for _, r := range tagged(personal, TagOrg) {
@@ -128,11 +128,9 @@ func Orgs(personal []*items.Plain) []Org {
 		if !ok {
 			continue
 		}
-		o := Org{ID: id, Name: r.Name}
 		if b := r.bytes(LabelGenesis, logs.HashSize); b != nil {
-			o.Genesis = (*logs.Hash)(b)
+			out = append(out, Org{ID: id, Name: r.Name, Genesis: logs.Hash(b)})
 		}
-		out = append(out, o)
 	}
 	return out
 }

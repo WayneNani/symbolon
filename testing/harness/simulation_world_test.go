@@ -305,7 +305,7 @@ func (x *simDevice) layer() *devicelayer.Session {
 		},
 		Orgs: func() ([]devicelayer.Org, error) {
 			g := x.w.org.Genesis
-			return []devicelayer.Org{{ID: x.w.org.Org, Name: "family", Genesis: &g}}, nil
+			return []devicelayer.Org{{ID: x.w.org.Org, Name: "family", Genesis: g}}, nil
 		},
 	}
 }

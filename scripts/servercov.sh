@@ -10,7 +10,7 @@ if [ -z "${SYMBOLON_TEST_DATABASE_URL:-}" ]; then
   echo "servercov: SYMBOLON_TEST_DATABASE_URL is not set"
   exit 1
 fi
-pkgs="$(go list ./server/... | grep -v -e /internal/testdb -e /internal/e2e/versions/appdriver)"
+pkgs="$(go list ./server/... | grep -v -e /internal/testdb)"
 profile="$(mktemp)"
 trap 'rm -f "$profile"' EXIT
 go test -p 4 -count=1 -coverpkg="$(echo $pkgs | tr ' ' ',')" -coverprofile="$profile" ./server/... >/dev/null

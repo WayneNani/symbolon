@@ -118,16 +118,6 @@ check: vet test race cover mcdc mcdc-rest vuln unicode-version
 cover-server:
 	nice -n 10 scripts/servercov.sh 85
 
-# Versions (docs/release.md "Versionstests"): test-versions opens the data that older states wrote with the programs of
-# this tree (CI job server-db); test-matrix builds the older programs and runs them against these in both directions,
-# with every crash point (every night). Both need SYMBOLON_TEST_DATABASE_URL.
-.PHONY: test-versions test-matrix
-test-versions:
-	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "test-versions: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi
-	SYMBOLON_TEST_VERSIONS=1 nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 -timeout 5m -run '^TestFrozen$$' ./server/internal/e2e/versions
-test-matrix:
-	nice -n 10 scripts/versions.sh test
-
 # API contract (Apache-2.0, shared by server and clients): lint the protos in api/ and regenerate api/gen
 # (committed). buf runs from its own module (api/tools).
 generate-api:
@@ -325,18 +315,15 @@ image-broker:
 image-mailer:
 	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.mailer -t symbolon-mailer:dev .
 
-# Dangerous locking and breaking changes in new migrations (squawk, version and checksum pinned in
+# Dangerous locking and breaking changes in migrations (squawk, version and checksum pinned in
 # .github/workflows/server-checks.yml). Only the Up part: a Down section drops on purpose. goose wraps each file in a
-# transaction unless it says `+goose NO TRANSACTION`. Migrations up to MIGRATIONS_LINT_AFTER are applied and never
-# change (a fix is a new migration); they were written before squawk ran in CI and are not linted. Every newer one
-# must pass all rules: start it with `SET LOCAL lock_timeout = '5s';` and `SET LOCAL statement_timeout = '5min';`
-# (require-lock-timeout, require-statement-timeout) and suppress a deliberate finding on the line before the
-# statement with `-- squawk-ignore <rule>` plus a reason.
-SQUAWK                ?= squawk
-MIGRATIONS_LINT_AFTER := 25
+# transaction unless it says `+goose NO TRANSACTION`. Every migration must pass all rules: start it with
+# `set local lock_timeout = '5s';` and `set local statement_timeout = '5min';` (require-lock-timeout,
+# require-statement-timeout) and suppress a deliberate finding on the line before the statement with
+# `-- squawk-ignore <rule>` plus a reason.
+SQUAWK ?= squawk
 lint-migrations:
 	@for f in $(wildcard server/migrations/*.sql); do \
-	  n=$${f##*/}; n=$${n%%_*}; [ "$$n" -gt $(MIGRATIONS_LINT_AFTER) ] || continue; \
 	  tx=$$(grep -q '^-- +goose NO TRANSACTION' $$f || echo --assume-in-transaction); \
 	  sed '/^-- +goose Down/,$$d' $$f | $(SQUAWK) --pg-version 18 --reporter gcc $$tx --stdin-filepath $$f || exit 1; \
 	done

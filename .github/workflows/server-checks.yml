@@ -1,4 +1,4 @@
-# Server operations checks (umsetzungsplan AP 1.8): migrations (immutable once applied, squawk on new ones) and the
+# Server operations checks (umsetzungsplan AP 1.8): migrations (immutable once released, squawk) and the
 # container image (builds, binaries identical to the release build, link pages identical to share/SHA256SUMS, non-root
 # without a shell, migrates and answers /healthz with the shipped link pages against a throwaway Postgres).
 # Runs only when the server, its build (including the link pages in share/) or this workflow changes.
@@ -51,18 +51,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # applied migrations are compared with the PR base
+          fetch-depth: 0 # with the tags: applied migrations are compared with the newest release
+      # Applied means: part of the newest release from v1.0 on (without pre-releases). Before it nobody runs a server
+      # whose database has to survive, and 00001_init.sql may change.
       - name: Applied migrations are unchanged (a fix is a new migration)
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
         run: |
-          changed="$(git diff --name-only --diff-filter=MDR "origin/$BASE_REF...HEAD" -- server/migrations)"
+          tag="$(git tag --list --sort=-v:refname | grep -E -m1 '^v[1-9][0-9]*\.[0-9]+\.[0-9]+$' || true)"
+          if [ -z "$tag" ]; then
+            echo "no release from v1.0 on: no migration counts as applied, nothing to check"
+            exit 0
+          fi
+          changed="$(git diff --name-only --no-renames --diff-filter=MDT "$tag" HEAD -- 'server/migrations/*.sql')"
           if [ -n "$changed" ]; then
-            echo "::error::applied migrations changed, add a new one instead:"
+            echo "::error::migrations of $tag changed or removed, add a new one instead:"
             echo "$changed"
             exit 1
           fi
+          echo "the migrations of $tag are unchanged"
       # squawk from its GitHub release, version and SHA-256 pinned (a version bump must update both).
       - name: Install squawk
         env:
@@ -73,7 +78,7 @@ jobs:
             "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-x64"
           echo "${SQUAWK_SHA256}  $RUNNER_TEMP/squawk" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/squawk"
-      - name: Lint new migrations (squawk)
+      - name: Lint the migrations (squawk)
         run: make lint-migrations SQUAWK="$RUNNER_TEMP/squawk"
 
   image:

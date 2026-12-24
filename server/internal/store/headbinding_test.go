@@ -1,19 +1,14 @@
 package store_test
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/WayneNani/symbolon/server/internal/store"
-	"github.com/WayneNani/symbolon/server/internal/testdb"
-	"github.com/WayneNani/symbolon/server/migrations"
 )
 
 // chains is a vault whose log and head chain a test extends; hashes are derived from kind and position, so that a test
@@ -548,77 +543,5 @@ func TestRule_AD3_RolePositions(t *testing.T) {
 	is(t, "removal of the deleted account", w.st.SetVaultMember(w.ctx, alice.full, shared.vault, bob.id, "", new(int64(0))), nil)
 	if p := shared.position(bob.id); p != -1 {
 		t.Errorf("a position of the deleted account came back: %d", p)
-	}
-}
-
-// TestHeadBindingOldData: migration 00041 on a vault from before: its heads have no position and its entries name
-// nothing; the chain goes on, first as before and then with entries that name heads.
-func TestHeadBindingOldData(t *testing.T) {
-	ownerURL := testdb.Empty(t, true)
-	ctx := context.Background()
-	cfg, err := pgx.ParseConfig(ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { _ = db.Close() })
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.UpTo(ctx, 40); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := pgx.Connect(ctx, ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(ctx) }()
-	exec := func(sql string, args ...any) error {
-		_, err := conn.Exec(ctx, sql, args...)
-		return err
-	}
-	account, member, vault := rid(), rid(), rid()
-	is(t, "identity", exec("select set_config('app.account_id', $1, false), set_config('app.privileges', $2, false)",
-		uuidText(account), strings.Join(store.AllPrivileges, ",")), nil)
-	is(t, "accounts", exec("insert into app.accounts (id, handle) values ($1, 'alice'), ($2, 'bob')", account, member), nil)
-	is(t, "vault", exec("insert into app.vaults (id, owner_account) values ($1, $2)", vault, account), nil)
-	is(t, "members", exec(`insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'admin'), ($1, $3, 'read')
-		on conflict do nothing`, vault, account, member), nil)
-	for i := range int64(2) {
-		is(t, "old entry", exec(`insert into app.log_entries (log_kind, log_id, seq, prev_hash, entry_hash, entry, author_account)
-			values ('vault', $1, $2, $3, $4, 'e', $5)`, vault, i, prevAt("entry", i), hashAt("entry", i), account), nil)
-		is(t, "old head", exec(`insert into app.vault_heads (vault_id, seq, prev_hash, head_hash, head, author_account)
-			values ($1, $2, $3, $4, 'h', $5)`, vault, i, prevAt("head", i), hashAt("head", i), account), nil)
-	}
-	if _, err := p.Up(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var positions, bound int
-	if err := conn.QueryRow(ctx, `select (select count(log_seq) from app.vault_heads), (select count(bound_seq) from app.log_entries)`).
-		Scan(&positions, &bound); err != nil || positions != 0 || bound != 0 {
-		t.Fatalf("%d positions, %d bound entries after the migration (%v)", positions, bound, err)
-	}
-	head := func(seq int64, logSeq *int64) error {
-		return exec(`insert into app.vault_heads (vault_id, seq, prev_hash, head_hash, head, author_account, log_seq)
-			values ($1, $2, $3, $4, 'h', $5, $6)`, vault, seq, prevAt("head", seq), hashAt("head", seq), account, logSeq)
-	}
-	entry := func(seq, named int64) error {
-		return exec(`insert into app.log_entries (log_kind, log_id, seq, prev_hash, entry_hash, entry, author_account, bound_seq, bound_hash)
-			values ('vault', $1, $2, $3, $4, 'e', $5, $6, $7)`, vault, seq, prevAt("entry", seq), hashAt("entry", seq), account,
-			named, hashAt("head", named))
-	}
-	is(t, "a client of before", head(2, nil), nil)
-	is(t, "a client of now", head(3, new(int64(1))), nil)
-	fails(t, "an entry that names an old head", entry(2, 1))
-	is(t, "an entry that names the last one", entry(2, 3), nil)
-	fails(t, "a client of before after it", head(4, nil))
-	is(t, "a client of now after it", head(4, new(int64(2))), nil)
-	is(t, "the role of an old member", exec("select app.set_vault_member($1, $2, '', 2)", vault, member), nil)
-	fails(t, "a late call", exec("select app.set_vault_member($1, $2, 'read', 1)", vault, member))
-	var old int
-	if err := conn.QueryRow(ctx, `select count(*) from pg_proc where proname = 'set_vault_member' and pronamespace = 'app'::regnamespace`).
-		Scan(&old); err != nil || old != 1 {
-		t.Errorf("%d functions set_vault_member (%v): the old one is a way around the position", old, err)
 	}
 }

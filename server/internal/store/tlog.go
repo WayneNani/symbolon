@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Transparency log of account logs (spec/20, migration 00022). The database appends one leaf per account-log entry
+// Transparency log of account logs (spec/20). The database appends one leaf per account-log entry
 // in the entry's transaction and keeps the tree's compact range; the store reads them. Roots and proofs are
 // computed by the API server with core/tlog.
 

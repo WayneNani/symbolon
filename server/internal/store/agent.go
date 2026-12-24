@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Agent requests (spec/23 §3.1, migration 00024): signcrypted requests of an account's machines and the decisions
+// Agent requests (spec/23 §3.1): signcrypted requests of an account's machines and the decisions
 // of its devices, opaque to the server.
 
 // AgentRequest is a stored open request: id, the machine that stored it, the envelope and the server's time.

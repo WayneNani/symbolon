@@ -1,20 +1,12 @@
 package store_test
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"reflect"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-
 	"github.com/WayneNani/symbolon/core/tlog"
 	"github.com/WayneNani/symbolon/server/internal/store"
-	"github.com/WayneNani/symbolon/server/internal/testdb"
-	"github.com/WayneNani/symbolon/server/migrations"
 )
 
 // leafHash is core/tlog's leaf hash of an account-log entry.
@@ -216,121 +208,5 @@ func TestTreeSignerLock(t *testing.T) {
 	w.st.Close()
 	if _, err := w.st.LockTreeSigner(w.ctx); err == nil {
 		t.Fatal("lock without a database")
-	}
-}
-
-// TestTransparencyBackfill: entries stored before migration 00022 are logged by it, in the order they were stored.
-func TestTransparencyBackfill(t *testing.T) {
-	ownerURL := testdb.Empty(t, true)
-	ctx := context.Background()
-	cfg, err := pgx.ParseConfig(ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { _ = db.Close() })
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.UpTo(ctx, 20); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := pgx.Connect(ctx, ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(ctx) }()
-	var accounts []store.ID
-	var entries [][]byte
-	for i := range 3 {
-		var id store.ID
-		copy(id[:], rnd(16))
-		h := rnd(32)
-		if _, err := conn.Exec(ctx, `insert into app.accounts (id, handle) values ($1, $2)`, id, "user-"+string(rune('a'+i))); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := conn.Exec(ctx, `insert into app.log_entries (log_kind, log_id, seq, entry_hash, entry, author_account, created_at)
-		                             values ('account', $1, 0, $2, '\x01', $1, now() - make_interval(secs => $3))`,
-			id, h, 10-i); err != nil {
-			t.Fatal(err)
-		}
-		accounts, entries = append(accounts, id), append(entries, h)
-	}
-	if _, err := p.Up(ctx); err != nil {
-		t.Fatal(err)
-	}
-	var size int64
-	if err := conn.QueryRow(ctx, "select size from app.tlog_tree").Scan(&size); err != nil || size != 3 {
-		t.Fatalf("size %d: %v", size, err)
-	}
-	rows, err := conn.Query(ctx, "select leaf_hash from app.tlog_leaves order by idx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range 3 {
-		want := leafHash(accounts[i], 0, entries[i])
-		if string(got[i]) != string(want[:]) {
-			t.Fatalf("leaf %d", i)
-		}
-	}
-}
-
-// TestRule_TL15_MigrationDeletesAhead: migration 00031 deletes the co-signatures stored before TL-15 whose witness
-// time lies more than 600 seconds after the time they were stored; one exactly 600 seconds ahead and older ones stay.
-func TestRule_TL15_MigrationDeletesAhead(t *testing.T) {
-	ownerURL := testdb.Empty(t, true)
-	ctx := context.Background()
-	cfg, err := pgx.ParseConfig(ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { _ = db.Close() })
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.UpTo(ctx, 30); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := pgx.Connect(ctx, ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(ctx) }()
-	const stored = 1_800_000_000
-	kept := map[byte]bool{}
-	for i, ahead := range []int64{-86400, 0, 600, 601, 86400 * 365} {
-		kid := bytes.Repeat([]byte{byte(i + 1)}, 32)
-		if _, err := conn.Exec(ctx, `insert into app.tlog_cosignatures (witness_kid, size, root, witness_time, cosig, updated_at)
-		                             values ($1, 1, $2, $3, '\x01', to_timestamp($4))`, kid, rnd(32), stored+ahead, stored); err != nil {
-			t.Fatal(err)
-		}
-		kept[byte(i+1)] = ahead <= 600
-	}
-	if _, err := p.UpTo(ctx, 31); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := conn.Query(ctx, "select witness_kid from app.tlog_cosignatures")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
-	if err != nil {
-		t.Fatal(err)
-	}
-	left := map[byte]bool{}
-	for _, k := range got {
-		left[k[0]] = true
-	}
-	for k, want := range kept {
-		if left[k] != want {
-			t.Fatalf("co-signature %d: kept %v, want %v", k, left[k], want)
-		}
 	}
 }

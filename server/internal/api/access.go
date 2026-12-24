@@ -9,7 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// accessServer implements AccessService (spec/15 §4 AR-8, migration 00015): opaque access and break-glass requests
+// accessServer implements AccessService (spec/15 §4 AR-8): opaque access and break-glass requests
 // for the admins of a vault; the database enforces who may store, list and delete, and the limits.
 type accessServer struct{ *server }
 

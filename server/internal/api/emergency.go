@@ -10,7 +10,7 @@ import (
 )
 
 // emergencyServer implements EmergencyService (spec/12 §8). Shares, requests and releases are opaque to the
-// server; the rules it enforces (EA-27) live in the definer functions of migration 00013.
+// server; the rules it enforces (EA-27) live in the definer functions.
 type emergencyServer struct{ *server }
 
 func (s emergencyServer) CreateEmergencySetup(ctx context.Context, req *connect.Request[symbolonv1.CreateEmergencySetupRequest]) (*connect.Response[symbolonv1.CreateEmergencySetupResponse], error) {

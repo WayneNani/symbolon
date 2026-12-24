@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Account deletion, export and audit per fetch (spec/05 §15, migration 00009).
+// Account deletion, export and audit per fetch (spec/05 §15).
 
 // Blocker is a vault or org that keeps an account from being deleted (AD-4): the account is its only admin or
 // owner and Members other members remain.

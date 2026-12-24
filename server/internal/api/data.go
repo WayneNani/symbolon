@@ -219,7 +219,7 @@ func (v vaultServer) GetHeads(ctx context.Context, req *connect.Request[symbolon
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	res := &symbolonv1.GetHeadsResponse{HasMore: more, BindsHeads: true} // SY-10, migration 00041
+	res := &symbolonv1.GetHeadsResponse{HasMore: more, BindsHeads: true} // SY-10
 	for _, h := range heads {
 		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: uint64Of(h.Seq), PrevHash: h.PrevHash, HeadHash: h.HeadHash, Head: h.Head})
 	}

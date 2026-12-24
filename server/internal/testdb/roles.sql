@@ -16,7 +16,7 @@ alter role app_rw set statement_timeout = '5s';
 alter role app_rw set lock_timeout = '2s';
 alter role app_rw set idle_in_transaction_session_timeout = '10s';
 
--- The optional mailer's role (spec/18 MC-10): login only; migration 00020 grants it the two queue functions.
+-- The optional mailer's role (spec/18 MC-10): login only; the migration grants it the two queue functions.
 do $$
 begin
   if not exists (select from pg_roles where rolname = 'app_mailer') then

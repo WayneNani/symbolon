@@ -12,7 +12,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// Push subscriptions and delivery (spec/17, migration 00016).
+// Push subscriptions and delivery (spec/17).
 
 const pushEndpoint = "https://push.example.org/up"
 

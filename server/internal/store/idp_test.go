@@ -24,7 +24,7 @@ func (w *world) login(m *member, org store.ID, sub byte) (time.Time, error) {
 		Subject: append(make([]byte, 31), sub), ValidUntil: time.Now().Add(2 * time.Hour)})
 }
 
-// TestIdPGate covers migrations 00025 and 00026 (spec/24 IP-11…IP-16): the mirror (never back to an older policy
+// TestIdPGate covers the IdP gate (spec/24 IP-11…IP-16): the mirror (never back to an older policy
 // position), the gate in the role functions for the org log and linked vaults (the member's own TK envelopes
 // included), logins per device authority with the subject binding, links, the reset and the operator's escape.
 func TestIdPGate(t *testing.T) {
@@ -101,7 +101,7 @@ func TestIdPGate(t *testing.T) {
 	if logLen(bob.dev(), "vault", v) != 0 {
 		t.Fatal("gated vault log readable")
 	}
-	// The member's own TK envelopes of the linked vault are gated too (migration 00026), the metadata included.
+	// The member's own TK envelopes of the linked vault are gated too, the metadata included.
 	w.exec("insert into app.vault_envelopes (vault_id, account_id, id, log_seq, payload, sender_account) "+
 		"values ($1, $2, $3, 0, $4, $5)", v, bob.id, rid(), rnd(16), alice.id)
 	if n := w.asSession(bob.dev(), "select count(*) from app.vault_envelopes where vault_id = $1", v); n != 0 {
@@ -194,7 +194,7 @@ func TestIdPGate(t *testing.T) {
 	same := testMirror
 	same.PolicySeq = 5
 	is(t, "same mirror", w.st.SetOrgIdP(w.ctx, alice.dev(), org, same), nil)
-	// The mirror never goes back to an older policy position (migration 00026); the same position is a repair.
+	// The mirror never goes back to an older policy position; the same position is a repair.
 	older := same
 	older.PolicySeq, older.Group = 4, "old"
 	is(t, "older policy position", w.st.SetOrgIdP(w.ctx, alice.dev(), org, older), store.ErrSequence)
@@ -343,7 +343,7 @@ func TestIdPStoreFailures(t *testing.T) {
 	}
 }
 
-// TestIdPOrgRoleGate (spec/24 IP-14, migration 00027): a gated member has no role in the org in the definer
+// TestIdPOrgRoleGate (spec/24 IP-14): a gated member has no role in the org in the definer
 // functions that ask whether two accounts share an org: it files no access request for a vault of an admin it shares
 // only the gated org with, nor for a vault linked to the gated org through another org; it neither reads nor
 // withdraws its own requests for a linked vault; and it adds no account it shares only the gated org with to a
@@ -406,7 +406,7 @@ func TestIdPOrgRoleGate(t *testing.T) {
 	is(t, "logged-in admin adds", w.st.SetVaultMember(w.ctx, alice.dev(), u, carol.id, "read", nil), nil)
 }
 
-// TestIdPLoginLocksMirror (spec/24 IP-10, IP-14, migration 00027): a login is recorded only under the mirror the
+// TestIdPLoginLocksMirror (spec/24 IP-10, IP-14): a login is recorded only under the mirror the
 // token was verified against. An owner's change of the mirror that is in flight while the login is recorded either
 // waits for it (and then ends it) or makes it wait and fails it; a login verified against other values is refused.
 func TestIdPLoginLocksMirror(t *testing.T) {

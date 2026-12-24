@@ -58,7 +58,7 @@ func rows(t *testing.T, doc map[string]any, path string, keys ...string) []map[s
 	return out
 }
 
-// TestExportPhase3 covers EX-1 (spec/05 §15.2) for the tables of phase 3 (migration 00019, OI-174): request links,
+// TestExportPhase3 covers EX-1 (spec/05 §15.2) for the tables of phase 3 (OI-174): request links,
 // emergency access, the org proposal relay, access requests and push subscriptions, each without secrets (no terms,
 // forms, verifiers, states, envelopes, payloads, endpoints or keys) and only what the account can already see.
 func TestExportPhase3(t *testing.T) {

@@ -435,7 +435,7 @@ func TestMigrateAndAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := store.MigrationVersion(ctx, db.OwnerURL, false); err != nil || got != v || v < 5 {
+	if got, err := store.MigrationVersion(ctx, db.OwnerURL, false); err != nil || got != v || v < 1 {
 		t.Errorf("version %d after migrate, %d (%v) reported", v, got, err)
 	}
 	a, err := store.OpenAdmin(ctx, db.OwnerURL, false)
@@ -457,7 +457,7 @@ func TestMigrateAndAdmin(t *testing.T) {
 }
 
 // TestCheckSchema (docs/betrieb.md, "Upgrade"): the server accepts exactly the schema of its own migrations. One whose
-// version app_rw cannot read is older than migration 00040.
+// version app_rw cannot read is not migrated.
 func TestCheckSchema(t *testing.T) {
 	ctx := context.Background()
 	check := func(url string) error {

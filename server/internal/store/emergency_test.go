@@ -224,8 +224,8 @@ func TestEmergency(t *testing.T) {
 	}
 }
 
-// rawSetup stores a setup of m for a new emergency authority directly, as servers before migration 00038 let any
-// account do; every trustee gets a share.
+// rawSetup stores a setup of m for a new emergency authority directly, without the checks of the store (EA-33): any
+// trustees, also next to another setup; every trustee gets a share.
 func (w *world) rawSetup(m *member, trustees ...*member) store.ID {
 	w.t.Helper()
 	auth, _ := w.emergencyAuthority(m)

@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Emergency access (spec/12 §8, migration 00013). The store keeps setups, share envelopes, requests and release
+// Emergency access (spec/12 §8). The store keeps setups, share envelopes, requests and release
 // envelopes; it never sees the emergency secret or a share. The rules of EA-27 are enforced in the definer functions.
 
 // EmergencyShareUpload is one trustee's share envelope of a new setup.

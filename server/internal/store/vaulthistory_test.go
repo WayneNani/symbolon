@@ -6,7 +6,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// Vault history (spec/05 SH-2b, OI-80, migration 00012).
+// Vault history (spec/05 SH-2b, OI-80).
 
 // vaultCut returns the recorded vault cut-off of an account (-1: none).
 func (w *world) vaultCut(vault store.ID, of *member) int {

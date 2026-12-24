@@ -247,7 +247,7 @@ func (c *client) withMethod(method string) *client {
 	return &n
 }
 
-// TestIdPGroupRace (spec/24 IP-10, IP-14, IP-19; migration 00027): PresentIdPAssertion verifies the token against
+// TestIdPGroupRace (spec/24 IP-10, IP-14, IP-19): PresentIdPAssertion verifies the token against
 // the mirror it read and records the login in a second transaction. An owner who restricts the policy to a group in
 // between (the offboarding step of IP-19) makes the record fail: a token without the group is never recorded under a
 // mirror that requires it. The hook runs the owner's SetOrgIdP exactly in that window (s.now() is called between the

@@ -7,7 +7,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// Sign-ins, rendezvous responses and push pings of a disabled account (spec/05 SV-5, migration 00035).
+// Sign-ins, rendezvous responses and push pings of a disabled account (spec/05 SV-5).
 
 // signIns returns every way to create a session for m: with an authority, with a login passkey and as a machine.
 func (w *world) signIns(m *member) map[string]func(token []byte) error {

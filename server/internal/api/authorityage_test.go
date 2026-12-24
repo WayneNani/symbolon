@@ -40,7 +40,7 @@ func allowedFrom(t *testing.T, err error) time.Time {
 
 // TestRule_AD1_AuthorityAge: a session alone does not delete the account. An authority that the session registered
 // itself may delete only after 7 days, no recovery or emergency authority ever may, and both rules hold in the
-// transaction that deletes, not only when the challenge is issued (spec/05 AD-1, migration 00037).
+// transaction that deletes, not only when the challenge is issued (spec/05 AD-1).
 func TestRule_AD1_AuthorityAge(t *testing.T) {
 	const day = 24 * time.Hour
 	begin := func(c *client, a store.ID) (*symbolonv1.BeginAccountDeletionResponse, error) {

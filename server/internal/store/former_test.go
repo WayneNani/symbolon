@@ -9,7 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// Former co-members (spec/05 SH-2a, OI-59, migration 00011).
+// Former co-members (spec/05 SH-2a, OI-59).
 
 // grow appends n entries to m's account log.
 func (w *world) grow(m *member, n int) {

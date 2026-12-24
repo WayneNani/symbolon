@@ -9,7 +9,7 @@ import (
 )
 
 // Sharing between accounts (spec/05 §8, §9). Vault and org membership is a server-side access mirror that clients
-// maintain; the database decides who may read and write which opaque bytes (migration 00005).
+// maintain; the database decides who may read and write which opaque bytes.
 
 // Log kinds of app.log_entries.
 const (
@@ -228,7 +228,7 @@ type PeerLog struct {
 
 // GetPeerLog returns at most limit entries of another account's log from seq on, for a caller that may read it in
 // full (a co-member, an author, AD-5) or only a prefix, as a former co-member or as a member of a vault the account
-// has left, whose rows end at the larger recorded cut-off (Prefix, migrations 00011 and 00012). An account the caller
+// has left, whose rows end at the larger recorded cut-off (Prefix). An account the caller
 // may not read at all is ErrNotFound, like an unknown one.
 func (s *Store) GetPeerLog(ctx context.Context, id Identity, account ID, from int64, limit int) (PeerLog, error) {
 	var out PeerLog

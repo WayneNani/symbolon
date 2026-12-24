@@ -6,7 +6,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// The email confirmation of share and request links in the database (spec/18 §10, migration 00020): the sealed
+// The email confirmation of share and request links in the database (spec/18 §10): the sealed
 // address with the link, code requests with their limits (MC-5, MC-8, MC-12), the code check of open and submit
 // (MC-6, MC-7), the queue as the mailer's role sees it (MC-10) and the wiping of secrets (MC-9).
 

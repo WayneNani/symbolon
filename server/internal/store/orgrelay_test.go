@@ -7,7 +7,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// TestOrgRelay covers the proposal relay (spec/13 §2 QR-2, migration 00014): owners and admins only, the limits,
+// TestOrgRelay covers the proposal relay (spec/13 §2 QR-2): owners and admins only, the limits,
 // replaced approvals, expiry and the clean-up when a member leaves.
 func TestOrgRelay(t *testing.T) {
 	w := newWorld(t)

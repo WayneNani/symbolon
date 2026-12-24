@@ -6,7 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Attachments and purge (spec/04 §4.1, §5 TR-5; migration 00008). The store never sees plaintext: it keeps chunk
+// Attachments and purge (spec/04 §4.1, §5 TR-5). The store never sees plaintext: it keeps chunk
 // ciphertexts, enforces order, ownership, sizes and quota, and the definer functions are the only way to the rows.
 
 // Quota bounds the bytes stored in one vault and by one account, separately for attachments (chunk ciphertexts,

@@ -7,7 +7,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// TestAccessRequests covers the access-request relay (spec/15 §4 AR-8, migration 00015): who may store, list and
+// TestAccessRequests covers the access-request relay (spec/15 §4 AR-8): who may store, list and
 // delete, the limits, expiry, and the clean-up with the vault and the requester's account.
 func TestAccessRequests(t *testing.T) {
 	w := newWorld(t)

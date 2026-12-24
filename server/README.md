@@ -90,12 +90,12 @@ models. Its README has the details and the disclaimer; its tests run with the ot
 Unit tests run everywhere; integration tests need a disposable Postgres and skip cleanly without one:
 
 ```
-podman run -d --name symbolon-pg-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=… docker.io/library/postgres:17
-export SYMBOLON_TEST_DATABASE_URL='postgres://postgres:…@127.0.0.1:55432/postgres?sslmode=disable'
-make race            # or: go test -race ./server/...
+make server-checks   # everything below on a throwaway container of the CI's Postgres (needs podman)
+
+export SYMBOLON_TEST_DATABASE_URL='postgres://postgres:…@127.0.0.1:…/postgres?sslmode=disable'   # or an own one
+go test -race ./server/...
 make cover-server    # statement coverage of server/ as a whole, gate 85 %
-make generate-api   # buf lint + regenerate api/gen
-podman rm -f symbolon-pg-test
+make generate-api    # buf lint + regenerate api/gen
 ```
 
 Each test gets its own database (`internal/testdb`). CI runs the same in the job `server-db` with a Postgres

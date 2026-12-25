@@ -279,15 +279,24 @@ func TestSleepInhibitor(t *testing.T) {
 	if len(l.calls) != 0 {
 		t.Fatal("asked twice")
 	}
-	// Refused: the app locks without it and asks again after the next sleep.
+	// Refused: the app locks without it and asks again after the next sleep that follows the answer.
 	sleep(false)
 	recv(t, "Inhibit", l.calls)
 	l.hold <- false
-	sleep(true)
-	recv(t, "lock", locking)
-	locked <- struct{}{}
-	sleep(false)
-	recv(t, "Inhibit", l.calls)
+	for again, n := false, 0; !again; n++ {
+		if n == 10 {
+			t.Fatal("not asked again after a refusal")
+		}
+		sleep(true)
+		recv(t, "lock", locking)
+		locked <- struct{}{}
+		sleep(false)
+		select {
+		case <-l.calls:
+			again = true
+		case <-time.After(time.Second): // the answer came after the wake-up
+		}
+	}
 	l.hold <- true
 	pipe = recv(t, "descriptor", l.pipes)
 	cancel()

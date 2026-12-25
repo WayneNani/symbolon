@@ -66,9 +66,25 @@ func (k keyStore) Create(_ context.Context, id string) (crypto.Secret, error) {
 	return secret(b, err)
 }
 
-func (k keyStore) Load(_ context.Context, id string) (crypto.Secret, error) {
-	b, err := k.ks.Load(id)
-	return secret(b, err)
+// Load waits for the user's prompt, but not after a lock (07 KS-5a): the lock may run on Android's main thread, which
+// the prompt needs to end. A secret that arrives after ctx ended is wiped.
+func (k keyStore) Load(ctx context.Context, id string) (crypto.Secret, error) {
+	type loaded struct {
+		s   crypto.Secret
+		err error
+	}
+	done := make(chan loaded, 1)
+	go func() {
+		s, err := secret(k.ks.Load(id))
+		done <- loaded{s, err}
+	}()
+	select {
+	case l := <-done:
+		return l.s, l.err
+	case <-ctx.Done():
+		go func() { (<-done).s.Wipe() }()
+		return nil, keystore.ErrCancelled
+	}
 }
 
 func (k keyStore) Delete(_ context.Context, id string) error {

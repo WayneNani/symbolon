@@ -559,7 +559,8 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 6. Einstellungen → Passwörter und Konten → Autofill-Dienst „Symbolon“ wählen. In Chrome auf einer Seite, für die ein
    Login mit `https://<host>` existiert, das Passwortfeld antippen: „Titel · Benutzer“ erscheint; Auswahl fragt bei
    gesperrter App nach der Entsperrung und füllt beide Felder. Auf einer anderen Domain erscheint nichts.
-7. Entfällt: Autofill in einer App prüft `AutofillTest` auf dem Emulator, den Abgleich `androidapp://<paket>` der Kern.
+7. In einer App mit einem Login, dessen Eintrag `androidapp://<paket>` nennt, das Passwortfeld antippen: Der Eintrag
+   erscheint und füllt; in einer anderen App nicht (`AutofillTest` prüft das nur mit einem Fake statt des Kerns).
 8. Android 14+: Symbolon als Anbieter im Credential Manager einschalten; eine App, die Passwörter über Credential
    Manager anfragt, bekommt den Eintrag ihres Pakets.
 9. In Chrome auf einer Seite ohne Eintrag anmelden: Android fragt „In Symbolon speichern?“; danach Entsperren, Titel

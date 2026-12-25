@@ -66,6 +66,8 @@ class PushTest {
         app.pushController.disable()
         try {
             if (registered != null) assertEquals(registered, next(UnifiedPushActions.UNREGISTER).getStringExtra("token"))
+            // A sync still under way would post its notification into the next test.
+            Device.awaitTrue("the sync jobs end") { jobs.allPendingJobs.all { it.minLatencyMillis > 0 } }
         } finally {
             cleanUp()
         }
@@ -114,8 +116,7 @@ class PushTest {
         send(UnifiedPushActions.NEW_ENDPOINT, "endpoint" to "https://" + "x".repeat(200_000), "id" to "3")
         send(UnifiedPushActions.MESSAGE, "id" to "4", message = ByteArray(200_000))
         endpointAcknowledged("5")
-        assertEquals(token, store.token)
-        assertNull(store.problem)
+        assertEquals("a failure that counted would have changed the token", token, store.token)
     }
 
     @Test

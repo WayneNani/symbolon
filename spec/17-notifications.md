@@ -135,7 +135,8 @@ therefore never cause another ping by itself (`TestRule_NT_PingOnlySyncs`).
   ("There is something new. Unlock to sync.") and a fixed id, so any number of pings shows one notification; it
   disappears when the app is unlocked. No content, no count, no sound beyond the platform default for the channel.
 - NT-14 (local coalescing): the app schedules the sync as one job with a fixed id (a pending job absorbs further
-  pings) that needs network; the job syncs once.
+  pings) that needs network; the job syncs once. A ping while it runs may have come too late for it and is followed by
+  one more job.
 
 ## 6. Server delivery
 

@@ -1,12 +1,15 @@
 package mobile
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/items"
@@ -363,7 +366,21 @@ func TestListsOutOfRange(t *testing.T) {
 	}
 }
 
-func TestKeyStoreAdapter(t *testing.T) {
+// promptedKeys is a KeyStore whose Load waits for the user.
+type promptedKeys struct {
+	KeyStore
+	open   chan struct{}
+	answer chan []byte
+}
+
+func (p promptedKeys) Load(string) ([]byte, error) {
+	close(p.open)
+	return <-p.answer, nil
+}
+
+func TestKeyStoreAdapter(t *testing.T) { synctest.Test(t, testKeyStoreAdapter) }
+
+func testKeyStoreAdapter(t *testing.T) {
 	k := keyStore{newKeys()}
 	if k.Kind() != "android-keystore" {
 		t.Fatal(k.Kind())
@@ -371,6 +388,22 @@ func TestKeyStoreAdapter(t *testing.T) {
 	_, err := k.Load(t.Context(), "x")
 	if !errors.Is(err, keystore.ErrNotFound) {
 		t.Fatal(err)
+	}
+	// 07 KS-5a: a lock while the prompt is open ends the wait, and the secret of the late answer is wiped.
+	ctx, lock := context.WithCancel(t.Context())
+	prompt := promptedKeys{open: make(chan struct{}), answer: make(chan []byte)}
+	go func() {
+		<-prompt.open
+		lock()
+	}()
+	if _, err := (keyStore{prompt}).Load(ctx, "x"); !errors.Is(err, keystore.ErrCancelled) {
+		t.Fatal(err)
+	}
+	late := bytes.Repeat([]byte{1}, keystore.SecretSize)
+	prompt.answer <- late
+	synctest.Wait()
+	if !bytes.Equal(late, make([]byte, keystore.SecretSize)) {
+		t.Fatal("the late secret is not wiped")
 	}
 	must(t, k.Delete(t.Context(), "x"))
 	if !strings.HasPrefix(keystore.ErrCorrupt.Error(), "keystore") {

@@ -3,6 +3,7 @@ package space.symbolon.android
 import android.security.KeyStoreException
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.security.KeyStore
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -10,6 +11,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
@@ -78,6 +80,8 @@ class KeystoreTest {
         prompted(Device::enterPin) { keys.create(ID) }
         Device.clearPin()
         assertThrows(ExecutionException::class.java) { prompted({}) { keys.create("$ID-2") } }
+        assertFalse(KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            .containsAlias(AndroidKeyStore.alias("$ID-2")))
         Device.setPin()
         val gone = assertThrows(ExecutionException::class.java) { prompted({}) { keys.load(ID) } }
         assertEquals(Mobile.KeyStoreNotFound, gone.cause?.message)

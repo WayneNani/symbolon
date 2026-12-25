@@ -79,6 +79,9 @@ export class Popup {
   private async act(r: PopupRequest, done: (a: Extract<PopupAnswer, { ok: true }>) => Promise<void> | void): Promise<void> {
     const a = await this.send(r);
     if (!a.ok) {
+      if (r.kind === 'pair-finish' && a.error !== 'pairing-code') {
+        this.pairCode = null; // the pairing is over: offer a new start
+      }
       this.message = { key: errorKey(a.error), tone: 'bad' };
       this.render();
       return;

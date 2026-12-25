@@ -51,7 +51,7 @@ only which parser the worker runs; the parser checks the format again.
   (`SYMBOLON_IMPORT_WORKER=1`, `SYMBOLON_IMPORT_NS=0|1`), the file as descriptor 3, an optional key file as
   descriptor 4, the request (IE-5) on stdin and the item stream on stdout. Its stderr is discarded (it could echo
   parts of the file). No other descriptor is inherited (close-on-exec), the worker dies with the parent
-  (`PR_SET_PDEATHSIG`) and it parses exactly one file. The command refuses to run without the environment marker.
+  (`PR_SET_PDEATHSIG`; on macOS it checks for it every 10 ms) and it parses exactly one file. The command refuses to run without the environment marker.
 - IE-2 (hardening before the first byte of the file is read; Linux, `internal/sandbox`): the parent starts the
   worker in new user, PID, network, mount and IPC namespaces (`CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET|CLONE_NEWNS|
   CLONE_NEWIPC`; the user's own uid and gid are mapped to 0 inside, so that the worker may mount and `chroot` there;

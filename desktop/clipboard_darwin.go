@@ -20,36 +20,39 @@ static void set_secret(NSPasteboard *board, const void *text, size_t len) {
 	}
 }
 
-// get_ours returns the text while the clipboard still holds what the app put there, else NULL: the app never reads the
+// get_ours returns the text while the clipboard still holds what the app put there, else nil: the app never reads the
 // contents of other programs, about which macOS would ask the user.
-static char *get_ours(NSPasteboard *board) {
-	@autoreleasepool {
-		if (board.changeCount != ours) return NULL;
-		const char *s = [board stringForType:NSPasteboardTypeString].UTF8String;
-		return s ? strdup(s) : NULL;
-	}
+static NSString *get_ours(NSPasteboard *board) {
+	return board.changeCount == ours ? [board stringForType:NSPasteboardTypeString] : nil;
+}
+
+// copy_out copies s for Go, with its length: a value may contain NUL.
+static void *copy_out(NSString *s, size_t *len) {
+	NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
+	*len = d.length;
+	void *p = malloc(d.length + 1);
+	if (d) memcpy(p, d.bytes, d.length);
+	return p;
 }
 
 static void app_set(const void *text, size_t len) { set_secret(NSPasteboard.generalPasteboard, text, len); }
-static char *app_get(void) { return get_ours(NSPasteboard.generalPasteboard); }
+static void *app_get(size_t *len) {
+	@autoreleasepool { return copy_out(get_ours(NSPasteboard.generalPasteboard), len); }
+}
 
 // probe copies text to a clipboard of its own and returns "<text the app reads>|<has the hint>|<text the app reads after
 // another program copied something>".
-static char *probe(const void *text, size_t len) {
+static void *probe(const void *text, size_t len, size_t *out) {
 	@autoreleasepool {
 		NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
 		set_secret(board, text, len);
-		char *mine = get_ours(board);
+		NSString *mine = get_ours(board);
 		BOOL hint = [board availableTypeFromArray:@[ @"org.nspasteboard.ConcealedType" ]] != nil;
 		[board clearContents];
 		[board setString:@"other" forType:NSPasteboardTypeString];
-		char *other = get_ours(board);
-		NSString *seen = [NSString stringWithFormat:@"%@|%d|%s", mine ? @(mine) : @"", hint, other ? other : ""];
-		char *out = strdup(seen.UTF8String);
-		free(mine);
-		free(other);
+		NSString *seen = [NSString stringWithFormat:@"%@|%d|%@", mine ?: @"", hint, get_ours(board) ?: @""];
 		[board releaseGlobally];
-		return out;
+		return copy_out(seen, out);
 	}
 }
 */
@@ -66,14 +69,18 @@ func setSecretText(text string) {
 }
 
 // clipboardText returns the value the app copied, or "" once the clipboard holds something else.
-func clipboardText(context.Context) (string, error) { return goText(C.app_get()), nil }
-
-func goText(s *C.char) string {
-	defer C.free(unsafe.Pointer(s))
-	return C.GoString(s)
+func clipboardText(context.Context) (string, error) {
+	var n C.size_t
+	return goText(C.app_get(&n), &n), nil
 }
 
-// probeClipboard runs probe (clipboard_darwin_test.go).
+func goText(p unsafe.Pointer, n *C.size_t) string {
+	defer C.free(p)
+	return C.GoStringN((*C.char)(p), C.int(*n))
+}
+
+// probeClipboard runs probe (platform_darwin_test.go).
 func probeClipboard(text string) string {
-	return goText(C.probe(unsafe.Pointer(unsafe.StringData(text)), C.size_t(len(text))))
+	var n C.size_t
+	return goText(C.probe(unsafe.Pointer(unsafe.StringData(text)), C.size_t(len(text)), &n), &n)
 }

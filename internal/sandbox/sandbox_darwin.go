@@ -38,9 +38,7 @@ func Start(newCmd NewCmd) (*exec.Cmd, bool, error) {
 // processes, no new programs. sandbox_init is deprecated without a replacement for a program that confines itself. Unlike
 // on Linux an error is final: there is no second barrier.
 func Apply(l Limits, _ bool) (Level, error) {
-	if !raceEnabled {
-		go watchMemory(l.Memory)
-	}
+	go watch(l.Memory)
 	l.Memory = 0 // macOS refuses RLIMIT_DATA
 	if err := setLimits(l); err != nil {
 		return Level{}, err
@@ -53,13 +51,14 @@ func Apply(l Limits, _ bool) (Level, error) {
 	return Level{Seatbelt: true, Limits: true, AllThreads: true}, nil
 }
 
-// watchMemory ends the process when the Go runtime holds more than limit bytes (0: no limit).
+// watch ends the process when its parent is gone (macOS has no PR_SET_PDEATHSIG) or the Go runtime holds more than limit
+// bytes (0: no limit; none under the race detector either).
 // ponytail: checked every 10 ms, so a fast allocation overshoots; the parsers' own limits (IE-6) bound single ones.
-func watchMemory(limit uint64) {
+func watch(limit uint64) {
 	s := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
-	for limit > 0 {
+	for {
 		metrics.Read(s)
-		if s[0].Value.Uint64()-s[1].Value.Uint64() > limit {
+		if os.Getppid() == 1 || limit > 0 && !raceEnabled && s[0].Value.Uint64()-s[1].Value.Uint64() > limit {
 			os.Exit(1)
 		}
 		time.Sleep(10 * time.Millisecond)

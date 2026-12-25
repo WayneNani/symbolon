@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"io/fs"
 	"syscall"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
@@ -22,14 +23,17 @@ func PeerCred(fd int) (uid, pid int, program string, err error) {
 	return int(x.Uid), pid, Executable(pid), nil
 }
 
-// Executable returns the path with which pid was started, "" if unknown (display only). kern.procargs2 starts with the number of
-// arguments (4 bytes) and this path.
+// Executable returns the path of the program pid runs, "" if unknown (display only): proc_pidpath of libproc without
+// cgo. The kernel names the file; kern.procargs2 would show what the process itself wrote into its memory.
 func Executable(pid int) string {
-	b, err := unix.SysctlRaw("kern.procargs2", pid)
-	if err != nil || len(b) < 4 {
+	const pidInfo, pathInfo = 2, 11 // PROC_INFO_CALL_PIDINFO, PROC_PIDPATHINFO
+	b := make([]byte, 4*unix.PathMax)
+	_, _, errno := unix.Syscall6(unix.SYS_PROC_INFO, pidInfo, uintptr(pid), pathInfo, 0, //nolint:staticcheck // SA1019
+		uintptr(unsafe.Pointer(&b[0])), uintptr(len(b))) //nolint:gosec // G103: the buffer of the system call
+	if errno != 0 {
 		return ""
 	}
-	path, _, _ := bytes.Cut(b[4:], []byte{0})
+	path, _, _ := bytes.Cut(b, []byte{0})
 	return string(path)
 }
 

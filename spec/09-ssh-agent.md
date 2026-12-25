@@ -246,8 +246,8 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
 - SA-24 (one agent per socket): `symbolon ssh-agent` sends the `query` extension to an existing socket first; if
   the answer names `symbolon@symbolon.space` (SA-9), it prints the socket and exits without starting a second agent.
   Another agent at the path stops the start (SA-10).
-- SA-25 (platforms): Linux as above. macOS uses the path of SA-10; the program shown is the path it was started with. Windows has no transport yet: the app
-  runs no agent there (named pipe, OI-120).
+- SA-25 (platforms): Linux as above. macOS uses the path of SA-10; the program shown is the file the
+  kernel names for the peer (`proc_pidpath`). Windows has no transport yet: the app runs no agent there (named pipe, OI-120).
 
 ## 8. Tests
 

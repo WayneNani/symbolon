@@ -275,6 +275,13 @@ describe('Background', () => {
     expect(w.pipes.at(-1)!.closed).toBe(true);
     expect(err(await w.bg.popup({ kind: 'pair-finish', code: w.app.codeA }))).toBe('no-pairing');
     expect((await w.state()).pairCode).toBeNull();
+    // Three wrong codes end it as well.
+    await w.bg.popup({ kind: 'pair-start' });
+    await w.appPairing;
+    for (const want of ['pairing-code', 'pairing-code', 'pairing-confirm', 'no-pairing']) {
+      expect(err(await w.bg.popup({ kind: 'pair-finish', code: 'x' }))).toBe(want);
+    }
+    expect((await w.state()).pairCode).toBeNull();
     // The app denied it or went away: the popup offers a new start.
     await w.bg.popup({ kind: 'pair-start' });
     w.pipes.at(-1)!.ext.close();

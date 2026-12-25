@@ -30,7 +30,8 @@ func TestLockEvents(t *testing.T) {
 // TestClipboardSecretHint: a copied value carries the hint for clipboard histories; the app reads back only its own
 // value (spec/07 KS-5). It uses a clipboard of its own, not the user's.
 func TestClipboardSecretHint(t *testing.T) {
-	for text, want := range map[string]string{"zweiter Wert ü": "zweiter Wert ü|1|", "": "|0|"} {
+	for text, want := range map[string]string{"zweiter Wert ü": "zweiter Wert ü|1|", "": "|0|",
+		"a\x00b": "a\x00b|1|"} {
 		if got := probeClipboard(text); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
 		}

@@ -47,8 +47,8 @@ describe('pairing', () => {
     expect(pending.codeE).toMatch(/^\d{8}$/);
     await expect(pending.finish('000000x')).rejects.toEqual(new PairingError('code'));
     await expect(pending.finish('000000y')).rejects.toEqual(new PairingError('code'));
-    await expect(pending.finish('000000z')).rejects.toEqual(new PairingError('code'));
-    await expect(pending.finish(app.codeA)).rejects.toEqual(new PairingError('code'));
+    await expect(pending.finish('000000z')).rejects.toEqual(new PairingError('confirm'));
+    await expect(pending.finish(app.codeA)).rejects.toEqual(new PairingError('confirm'));
   });
 
   it('refuses a pair-done that does not verify (a squatter without the app)', async () => {

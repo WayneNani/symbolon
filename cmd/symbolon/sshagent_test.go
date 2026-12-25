@@ -351,7 +351,7 @@ func TestSSHAgentTimeoutAndErrors(t *testing.T) {
 		t.Fatalf("second agent: %d %q %q", r.code, r.out, r.err)
 	}
 	ra.stop()
-	a.fail("XDG_RUNTIME_DIR is not set", "", "ssh-agent")
+	a.fail("is not set; start the agent in a user session", "", "ssh-agent") // no default path: never one in the working directory
 	a.fail("takes no arguments", "", "ssh-agent", "x")
 	a.fail("invalid usage", "", "ssh-agent", "--bogus")
 	w.cli().fail("no Symbolon device", "", "ssh-agent", "--socket", path)

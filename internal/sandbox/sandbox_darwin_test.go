@@ -5,6 +5,7 @@ package sandbox
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -38,6 +39,9 @@ func probe(mode string) {
 		level = l.String()
 	}
 	switch mode {
+	case "orphan":
+		time.Sleep(30 * time.Second)
+		return
 	case "cpu":
 		for i := 0; ; i++ {
 			_ = i * i
@@ -161,5 +165,28 @@ func TestWorkerLimits(t *testing.T) {
 	}
 	if _, err := runProbe(t, "mem"); !errors.As(err, &ee) || ee.ExitCode() != 1 {
 		t.Errorf("memory: %v", err)
+	}
+}
+
+// TestWorkerDiesWithParent: a worker whose parent is gone ends itself (IE-1).
+func TestWorkerDiesWithParent(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	cmd := exec.Command("/bin/sh", "-c", `"$0" & echo started`, os.Args[0]) // the shell ends at once
+	cmd.Env = []string{"SANDBOX_PROBE=orphan"}
+	cmd.Stdout = w
+	err = cmd.Run()
+	_ = w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := io.ReadAll(r); err != nil || string(out) != "started\n" { // the end of the file: the worker is gone
+		t.Fatalf("%q %v", out, err)
 	}
 }

@@ -5,6 +5,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 app="$PWD/out/desktop/Symbolon.app"
+[ -f desktop/frontend/dist/index.html ] || { echo "desktop/frontend/dist has no UI (docs/desktop.md)" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 rm -rf "$app"

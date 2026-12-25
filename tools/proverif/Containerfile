@@ -1,6 +1,8 @@
 # Pinned to the multi-arch index digest (a newer image brings a newer opam repository snapshot).
 FROM docker.io/ocaml/opam:debian-12-ocaml-4.14@sha256:956fb9a504d41996b2f6916c61be667efa129bac97ddbf928ffc872ba215296b
 # The package lists of the pinned image are old: without the update, apt asks for versions the mirror no longer has.
-RUN sudo apt-get update -qq && OPAMJOBS=2 opam install -y proverif.2.05 && opam clean -a -c -s --logs
+# Twice, since a mirror fails now and then.
+RUN install() { sudo apt-get update -qq && OPAMJOBS=2 opam install -y proverif.2.05; }; \
+    { install || { sleep 20; install; }; } && opam clean -a -c -s --logs
 WORKDIR /work
 ENTRYPOINT ["opam", "exec", "--", "proverif"]

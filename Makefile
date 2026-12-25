@@ -119,14 +119,15 @@ cover-server:
 	nice -n 10 scripts/servercov.sh 85
 
 # The checks of the CI jobs server-db and server-gates on this machine, on a throwaway container of the very Postgres
-# the CI uses (read from ci.yml): another major version plans queries differently and hides failures.
+# the CI uses (read from ci.yml): another major version plans queries differently and hides failures. Builds the image
+# too: its context leaves out files that a Go build here finds.
 PG_IMAGE ?= docker.io/library/$(shell awk '$$1 == "image:" && $$2 ~ /^postgres:/ {print $$2; exit}' .github/workflows/ci.yml)
 
 .PHONY: race-server server-checks
 race-server:
 	nice -n 10 go test $(GOFLAGS_LOCAL) -race -count=1 -timeout 30m ./server/...
 
-server-checks: generate-api
+server-checks: generate-api image
 	git diff --exit-code -- api/gen
 	@db="symbolon-server-checks-$$$$"; \
 	trap '$(PODMAN) rm -f "'"$$db"'" >/dev/null 2>&1 || true' EXIT; \

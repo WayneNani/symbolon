@@ -18,7 +18,7 @@ func TestDecodeStateOutbox(t *testing.T) {
 	valid := []sync.Followup{
 		{Log: vlog, Kind: sync.FollowEnvelope, Target: logs.ID{3}, Payload: []byte{1}},
 		{Log: vlog, Kind: sync.FollowMachineEnvelope, Target: logs.ID{3}, Payload: []byte{1}},
-		{Log: vlog, Kind: sync.FollowVaultMember, Target: logs.ID{3}},
+		{Log: vlog, Kind: sync.FollowVaultMirror, Target: logs.ID{3}},
 		{Log: olog, Kind: sync.FollowOrgMember, Target: logs.ID{3}, Role: "admin"},
 	}
 	s, err := sync.DecodeState(good.Encode())
@@ -31,7 +31,7 @@ func TestDecodeStateOutbox(t *testing.T) {
 	}
 	cases := map[string]sync.Followup{
 		"kind":             {Log: vlog, Kind: "letter", Target: logs.ID{3}},
-		"log-kind":         {Log: olog, Kind: sync.FollowVaultMember, Target: logs.ID{3}},
+		"log-kind":         {Log: olog, Kind: sync.FollowVaultMirror, Target: logs.ID{3}},
 		"envelope-missing": {Log: vlog, Kind: sync.FollowEnvelope, Target: logs.ID{3}},
 		"member-payload":   {Log: olog, Kind: sync.FollowOrgMember, Target: logs.ID{3}, Payload: []byte{1}},
 		"envelope-role":    {Log: vlog, Kind: sync.FollowEnvelope, Target: logs.ID{3}, Role: "read", Payload: []byte{1}},
@@ -301,19 +301,6 @@ func TestResumeSuperseded(t *testing.T) {
 		ok(t, err)
 		if r := f.mirrorRole(t, b); r != admin || len(a.e.Outbox()) != 0 {
 			t.Fatalf("mirror role %q, want %q; left %+v", r, admin, a.e.Outbox())
-		}
-	})
-	t.Run("carried role", func(t *testing.T) { // a fork resolution carries a role over (FR-5), then the account is removed
-		f, bob, _, v := shareSetup(t)
-		f.a.grant(t, v, logs.RoleRead, bob)
-		carried := sync.Followup{Kind: sync.FollowVaultMember, Target: acct(bob), Role: string(logs.RoleRead)}
-		if sync.Superseded(f.a.e.VaultLog(v), carried) {
-			t.Fatal("the role is still the one in the log")
-		}
-		_, err := f.a.e.Revoke(f.w.ctx, f.a.d, v, []logs.ID{acct(bob)})
-		ok(t, err)
-		if !sync.Superseded(f.a.e.VaultLog(v), carried) {
-			t.Fatal("the removed account would be a member again")
 		}
 	})
 }

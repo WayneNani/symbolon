@@ -70,7 +70,7 @@ func (e *Engine) settle(ctx context.Context, l *logs.VaultLog) error {
 		}
 	}
 	listed, err := e.cfg.Transport.ListVaultMembers(ctx, l.Vault())
-	if err != nil && !errors.Is(err, ErrOldServer) {
+	if err != nil {
 		return err
 	}
 	strays := slices.DeleteFunc(listed, func(m Membership) bool { _, named := l.Principal(m.ID); return named })

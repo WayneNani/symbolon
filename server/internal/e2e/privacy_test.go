@@ -60,7 +60,7 @@ func TestPrivacyEndToEnd(t *testing.T) {
 	fresh := w.device(bob.d, bob.s, sync.JoinedGenesis, sync.StatusConfirmed)
 	_, err = fresh.e.LoadKeyring(ctx, bob.d)
 	ok(t, err)
-	_, err = fresh.e.AcceptOwner(ctx, alice.d.Log().Ref()) // the acceptance is per device (05 SH-11)
+	_, err = fresh.e.AcceptOwner(ctx, alice.d.Log().Ref()) // this engine reads no contact records (05 SH-11)
 	ok(t, err)
 	if got, err := fresh.titles(vault); err != nil || len(got) != 1 {
 		t.Fatalf("bob after carol's deletion: %v %v", got, err)

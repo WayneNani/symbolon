@@ -281,7 +281,7 @@ var (
 )
 
 // CheckSchema compares the version of the database schema with the newest embedded migration. It reads as app_rw, which
-// may do so from migration 00040 on: a version it cannot read is older.
+// may do so on every migrated database: one whose version it cannot read is not migrated.
 func (s *Store) CheckSchema(ctx context.Context) error {
 	want := newestMigration()
 	var have int64

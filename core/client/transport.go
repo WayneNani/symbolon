@@ -228,20 +228,13 @@ func (s *Session) CreateVault(ctx context.Context, vault sync.ID) error {
 	return err
 }
 
-// GetHeads implements sync.Transport: the head records (spec/04 SY-5) from seq from on, page by page. Binds is set only
-// if the server states SY-10 on every page.
+// GetHeads implements sync.Transport: the head records (spec/04 SY-5) from seq from on, page by page.
 func (s *Session) GetHeads(ctx context.Context, vault sync.ID, from uint64) (sync.HeadPage, error) {
-	binds := true
-	out, err := s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
+	return s.collectHeads(from, func(seq uint64) ([]*symbolonv1.Head, bool, error) {
 		r, err := unary(ctx, s, s.svc.vault.GetHeads, &symbolonv1.GetHeadsRequest{VaultId: vault[:], FromSeq: seq,
 			PageSize: logPage})
-		if !r.GetBindsHeads() {
-			binds = false
-		}
 		return r.GetHeads(), r.GetHasMore(), err
 	})
-	out.Binds = binds
-	return out, err
 }
 
 // collectHeads follows the pages of a head chain from seq from on. The numbers that the server states must have no gap.

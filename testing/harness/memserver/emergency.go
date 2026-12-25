@@ -10,7 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Emergency access (spec/12 §8) as server/ enforces it (migrations 00013, 00018): a setup needs at least threshold
+// Emergency access (spec/12 §8) as server/ enforces it: a setup needs at least threshold
 // trustees, never the owner, whose account logs the owner can read already (EA-33); trustees list their shares and create requests (at most 2 open, not vetoed ones per
 // requester and setup, EA-31); a request expires after created_at + wait + the release window; the owner and the
 // trustees list the requests that have not expired; only the owner vetoes (releases are deleted); a release comes

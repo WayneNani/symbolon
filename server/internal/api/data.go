@@ -200,7 +200,7 @@ func (v vaultServer) PutHead(ctx context.Context, req *connect.Request[symbolonv
 	id, err := v.vaultAccess(ctx, vault)
 	if err == nil {
 		err = v.st.PutHead(ctx, id, vault, store.Head{Seq: int64Of(m.GetSeq()), PrevHash: optHash(m.GetPrevHash()),
-			HeadHash: m.GetHeadHash(), Head: m.GetHead(), LogSeq: optInt64(m.LogSeq)})
+			HeadHash: m.GetHeadHash(), Head: m.GetHead(), LogSeq: int64Of(m.GetLogSeq())})
 	}
 	if err != nil {
 		return nil, toConnect(ctx, err)
@@ -219,7 +219,7 @@ func (v vaultServer) GetHeads(ctx context.Context, req *connect.Request[symbolon
 	if err != nil {
 		return nil, toConnect(ctx, err)
 	}
-	res := &symbolonv1.GetHeadsResponse{HasMore: more, BindsHeads: true} // SY-10, migration 00041
+	res := &symbolonv1.GetHeadsResponse{HasMore: more}
 	for _, h := range heads {
 		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: uint64Of(h.Seq), PrevHash: h.PrevHash, HeadHash: h.HeadHash, Head: h.Head})
 	}

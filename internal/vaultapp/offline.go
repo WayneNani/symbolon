@@ -49,8 +49,7 @@ func (a *App) state(k crypto.Secret, rec *record) (crypto.Secret, *sync.ClientSt
 }
 
 // openLocal opens the device of rec on its own validated copies (no sync yet). Without the copy of the own branch or
-// without an offline copy (a state written by an older version, a copy beyond its bound) it fails with cause, as
-// before.
+// without an offline copy (both are bounded) it fails with cause.
 func (a *App) openLocal(rec *record, ps, k crypto.Secret, saved *account.Saved, cause error) (*session, error) {
 	sk, st, err := a.state(k, rec)
 	if a.newState && errors.Is(err, sync.ErrStateMissing) {

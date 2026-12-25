@@ -118,7 +118,6 @@ type call struct {
 	adopted bool        // the account replica adopted a rotation (adopt)
 	drops   []LogDrop   // own abandoned entries dropped in this operation (FR-9)
 	scanned bool        // the transparency view was brought up to date (key gate, TL-8)
-	handed  bool        // merges a handover, which carries the giver's acceptances (SH-11)
 }
 
 func newCall(ctx context.Context, w *ClientState) *call {
@@ -391,7 +390,7 @@ func (e *Engine) Sync(ctx context.Context) ([]Notice, error) {
 		}
 		for _, id := range ids {
 			if _, err := e.syncVault(ctx, w, id); errors.Is(err, ErrNotAccepted) {
-				continue // a mark of a vault the user gave up, or that only another device uses (SH-11)
+				continue // a mark of a vault that only another device uses (SH-11)
 			} else if err != nil {
 				return err
 			}
@@ -718,10 +717,10 @@ func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
 	}
 	pin, pinned := lookup(c.w.Peers, id[:], pinKey)
 	if err := checkGenesis(id, served, pin, pinned); err != nil {
-		return nil, err
+		return nil, peerStop{err}
 	}
 	if err := advance(p, served, pin.Seen); err != nil {
-		return nil, err
+		return nil, peerStop{err}
 	}
 	l := p.Log()
 	if !pinned {

@@ -119,7 +119,7 @@ func TestIdPService(t *testing.T) {
 	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
 	vg, _ := appendEntry(0, nil)
 	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg})))
-	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: reader.account[:], Role: "read"})))
+	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: reader.account[:], Role: "read"})))
 	must(owner.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]})))
 	_, err := reader.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]}))
 	expect(t, "reader links", err, connect.CodePermissionDenied)
@@ -247,7 +247,7 @@ func (c *client) withMethod(method string) *client {
 	return &n
 }
 
-// TestIdPGroupRace (spec/24 IP-10, IP-14, IP-19; migration 00027): PresentIdPAssertion verifies the token against
+// TestIdPGroupRace (spec/24 IP-10, IP-14, IP-19): PresentIdPAssertion verifies the token against
 // the mirror it read and records the login in a second transaction. An owner who restricts the policy to a group in
 // between (the offboarding step of IP-19) makes the record fail: a token without the group is never recorded under a
 // mirror that requires it. The hook runs the owner's SetOrgIdP exactly in that window (s.now() is called between the
@@ -268,7 +268,7 @@ func TestIdPGroupRace(t *testing.T) {
 	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
 	vg, _ := appendEntry(0, nil)
 	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg})))
-	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:],
+	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)),
 		AccountId: reader.account[:], Role: "read"})))
 	must(owner.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]})))
 	noGroup := &symbolonv1.OrgIdP{Issuer: testIssuer, ClientId: testClient, MaxAge: 3600}

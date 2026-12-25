@@ -77,13 +77,14 @@ func TestVaultEntryRemoves(t *testing.T) {
 		ok(t, a.e.AppendVault(o.w.ctx, v, []*logs.Entry{e.Sign(a.d.Identity())}))
 	}
 	a.grant(t, v, logs.RoleWrite, o.bob)
-	add(logs.TypeSetRole, logs.VaultSetRoleBody{Principal: bob, Role: logs.RoleRead})
+	add(logs.TypeSetRole, logs.VaultSetRoleBody{Principal: bob, Role: logs.RoleRead, Head: a.lastHead(v)})
 	add(logs.TypeSetRole, logs.VaultSetRoleBody{Principal: bob, Role: logs.RoleWrite})
 	add(logs.TypeAnchor, logs.AnchorBody{})
-	add(logs.TypeAnchor, logs.AnchorBody{Release: []logs.ID{bob}})
+	add(logs.TypeAnchor, logs.VaultAnchorBody{Release: []logs.ID{bob}, Head: a.lastHead(v)})
 	add(logs.TypeBreakGlass, logs.BreakGlassBody{Responder: o.carol.d.Log().Ref(), Role: logs.RoleRead, Wait: 3600, Duration: 3600})
 	add(logs.TypeEndBreakGlass, logs.EndBreakGlassBody{Responder: acct(o.carol)})
-	add(logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: logs.LogRef{Seq: 1, Hash: logs.Hash{1}}})
+	add(logs.TypeResolveFork, logs.VaultResolveForkBody{Abandoned: logs.LogRef{Seq: 1, Hash: logs.Hash{1}},
+		Head: a.lastHead(v)})
 	ok(t, a.e.RotateVault(o.w.ctx, a.d, v))
 	add(logs.TypeRevoke, logs.RevokeBody{Principal: bob, Head: a.lastHead(v)})
 

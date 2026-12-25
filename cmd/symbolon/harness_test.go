@@ -45,7 +45,7 @@ type world struct {
 	// 'pair --accept' or 'machine approve' on the other device does.
 	noWindow bool
 	mwindows map[logs.ID]bool // accounts whose machine window is open (MA-7)
-	rpErr    error            // GetRelyingParty fails with this error (an older server: client.ErrUnimplemented)
+	rpErr    error            // GetRelyingParty fails with this error
 	sleepErr error            // waiting fails with this error (an interrupted wait)
 	// recoveryTamper rewrites the recovery material the server hands out (a lying server)
 	recoveryTamper func(*sync.RecoveryMaterial)
@@ -76,7 +76,6 @@ type world struct {
 	headTamper   func(v logs.ID, out [][]byte) [][]byte              // rewrites head chains account sessions read
 	relayTamper  func([]sync.RelayedProposal) []sync.RelayedProposal // rewrites the relay listing (a lying server, 13 QR-8)
 	blobTamper   func(out []sync.BlobData) []sync.BlobData           // rewrites item revisions account sessions read (a lying server)
-	oldServer    bool                                                // the server is from before 04 SY-10
 	envFail      bool                                                // TK envelope uploads to member accounts fail
 	appendFail   logs.Kind                                           // appends to logs of this kind fail ("" none)
 	appendPass   int                                                 // so many appends of that kind still succeed
@@ -784,7 +783,8 @@ func (w *world) fork(t *testing.T) *world {
 		mwindows: maps.Clone(w.mwindows), mbundles: maps.Clone(w.mbundles), menvs: map[[2]logs.ID][]sync.Envelope{},
 		mgrants: map[logs.ID][]logs.ID{}, down: w.down, dialErr: w.dialErr, anonErr: w.anonErr, sleepErr: w.sleepErr, recoveryTamper: w.recoveryTamper,
 		asOf: w.asOf, revoked: slices.Clone(w.revoked), mreqTamper: w.mreqTamper, logTamper: w.logTamper, headTamper: w.headTamper, blobTamper: w.blobTamper,
-		oldServer: w.oldServer, envFail: w.envFail, appendFail: w.appendFail, listExtra: slices.Clone(w.listExtra), mrevoked: slices.Clone(w.mrevoked), hidden: slices.Clone(w.hidden),
+		envFail: w.envFail, appendFail: w.appendFail, listExtra: slices.Clone(w.listExtra),
+		mrevoked: slices.Clone(w.mrevoked), hidden: slices.Clone(w.hidden),
 		copies: map[*cli]*cli{}, pwned: w.pwned.clone()}
 	c.srv = w.srv.CloneWithClock(func() uint64 { return uint64(c.clock) })
 	for id, r := range w.mreqs {
@@ -1033,7 +1033,6 @@ func (c memConn) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.Hea
 		return sync.HeadPage{}, err
 	}
 	out, err := c.Session.GetHeads(ctx, v, from)
-	out.Binds = out.Binds && !c.w.oldServer
 	if err != nil || c.w.headTamper == nil {
 		return out, err
 	}

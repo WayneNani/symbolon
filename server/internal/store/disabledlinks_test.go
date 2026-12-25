@@ -10,7 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// The links of a disabled account (spec/08 SL-20, spec/18 RL-21, OI-307, migration 00034): every public call answers
+// The links of a disabled account (spec/08 SL-20, spec/18 RL-21, OI-307): every public call answers
 // as for an unknown link and counts nothing, waiting code mails are not claimed, enabling brings the links back for
 // the rest of their lifetime, and a call cannot slip past a disable that has returned.
 

@@ -29,7 +29,6 @@ type faulty struct {
 	fail    map[string]error
 	hook    func(m string) error // consulted before fail, if set
 	drops   bool                 // heads are acknowledged and not kept (04 SY-9)
-	old     bool                 // a server from before 04 SY-10
 	revoked []logs.ID
 }
 
@@ -46,9 +45,7 @@ func (f *faulty) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.Hea
 	if err := f.err("GetHeads"); err != nil {
 		return sync.HeadPage{}, err
 	}
-	p, err := f.Transport.GetHeads(ctx, v, from)
-	p.Binds = p.Binds && !f.old
-	return p, err
+	return f.Transport.GetHeads(ctx, v, from)
 }
 
 func (f *faulty) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
@@ -386,56 +383,6 @@ func TestRotateFailures(t *testing.T) {
 				t.Fatal("no error")
 			}
 		})
-	}
-}
-
-// TestRotateOldServer (05 §6, 04 HD-12): at a server from before SY-10 the account is not rotated, because the vaults it
-// administers could not follow and would wait for their anchor. Nothing changes at the server or on the device.
-func TestRotateOldServer(t *testing.T) {
-	refused := func(w *world, err, why error, seq uint64) {
-		t.Helper()
-		if !errors.Is(err, ErrNotStarted) || !errors.Is(err, why) {
-			t.Fatalf("got %v", err)
-		}
-		served, err := w.tr.GetLog(w.ctx, logs.LogID{Kind: logs.KindAccount, ID: w.d.Log().Account()}, 0)
-		must(t, err)
-		if w.d.Log().Len() != seq || uint64(len(served)) != seq || w.d.AKEpoch() != 0 {
-			t.Fatalf("log at %d, served %d, epoch %d", w.d.Log().Len(), len(served), w.d.AKEpoch())
-		}
-		if j, _ := LoadJournal(w.files); j != nil || len(w.eng.Revocations()) != 0 || w.saves != 0 {
-			t.Fatalf("journal %v, revocations %v, %d saves", j, w.eng.Revocations(), w.saves)
-		}
-	}
-	w := newWorld(t)
-	s, before := w.session(), w.d.Log().Len()
-	w.tr.old = true
-	out, id := w.removal()
-	refused(w, s.RotatePublish(w.ctx, out, id), sync.ErrOldServer, before)
-	vaults := s.Vaults
-	s.Vaults = func() ([]Vault, error) { return nil, errInjected }
-	out, id = w.removal()
-	refused(w, s.RotatePublish(w.ctx, out, id), errInjected, before)
-	s.Vaults = func() ([]Vault, error) { return []Vault{{ID: logs.NewID(), Unsynced: true}}, nil } // it may be an admin
-	out, id = w.removal()
-	refused(w, s.RotatePublish(w.ctx, out, id), sync.ErrOldServer, before)
-	w.tr.old = false
-	w.tr.fail["GetHeads"] = errInjected
-	s.Vaults = vaults
-	out, id = w.removal()
-	refused(w, s.RotatePublish(w.ctx, out, id), errInjected, before)
-	delete(w.tr.fail, "GetHeads")
-	out, id = w.removal()
-	must(t, s.RotatePublish(w.ctx, out, id))
-
-	// An account that administers no vault rotates at an old server as well.
-	w = newWorld(t)
-	w.tr.old = true
-	s = w.session()
-	s.Vaults = func() ([]Vault, error) { return []Vault{{ID: w.shared, Name: "shared"}}, nil }
-	out, id = w.removal()
-	must(t, s.RotatePublish(w.ctx, out, id))
-	if w.d.AKEpoch() != 1 {
-		t.Fatal("not rotated")
 	}
 }
 

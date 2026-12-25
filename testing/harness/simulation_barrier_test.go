@@ -135,9 +135,6 @@ func (w *sim) colludeAction(rt *rapid.T, x *simDevice) *simOp {
 	h := w.past[0]
 	var picks []simCollusion
 	for _, v := range x.vaults {
-		if !x.e.OwnerAccepted(v) {
-			continue
-		}
 		for _, y := range w.devices {
 			if y.e == nil || y.d.Identity() == nil || y.account == x.account || len(h.writes(v, y.account)) == 0 {
 				continue

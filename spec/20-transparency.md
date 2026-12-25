@@ -280,8 +280,7 @@ one Symbolon server.
 
 Each holder keeps a **view** in its client state (07 §2 `tlog`): the generation of the tree (CL-1), the newest verified
 tree head (size and root), the frontier of that tree, and per tag the logged entry hashes in order and the index of the
-tag's last leaf. A `tlog` without a generation has the format from before the checkpoints: it is dropped when it is
-first read, and only its alarm stays, until the user acknowledges it (TL-7); the witnesses are configured anew.
+tag's last leaf.
 
 - TL-3 (scan): a sync of the tree fetches the head and the records, then the leaves from the view's size to the
   head's size. Each leaf decodes strictly (≤ 128 bytes, `v = 1`) and extends the frontier; the root over the extended
@@ -534,8 +533,8 @@ Labels (01 §13): `tlog-leaf` (prefix of `leaf_input`), `tlog-account` (tag), `t
 ## 8. Implementation and tests
 
 - Implementation: `core/tlog`, `core/crypto/note.go`, `core/sync/transparency.go`, `core/client/transparency.go`,
-  `server/internal/translog`, `server/internal/api/transparency.go`, `server/internal/store/tlog.go`, migrations 00022
-  and 00042, `internal/witness`, `cmd/symbolon-witness`, `cmd/symbolon/transparency_cmds.go`, `internal/vaultapp` (the
+  `server/internal/translog`, `server/internal/api/transparency.go`, `server/internal/store/tlog.go`,
+  `server/migrations`, `internal/witness`, `cmd/symbolon-witness`, `cmd/symbolon/transparency_cmds.go`, `internal/vaultapp` (the
   desktop and Android apps).
 - `core/tlog` and `core/crypto` (strict): RFC 9162 hashing against fixed vectors and against a naive recursive
   implementation for every tree size up to 70, inclusion and consistency proofs for every pair of sizes up to 70

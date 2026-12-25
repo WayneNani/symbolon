@@ -388,8 +388,6 @@ jobs:
         run: |
           out="$(go test -count=1 -run '^TestEndToEnd$' -v ./server/internal/e2e)"
           echo "$out" | grep -- '--- PASS: TestEndToEnd'
-      - name: Data of older versions (docs/release.md "Versionstests")
-        run: make test-versions
       - name: API contract lint and generated code up to date
         run: |
           make generate-api

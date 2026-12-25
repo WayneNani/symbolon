@@ -132,7 +132,7 @@ func TestLocalFiles(t *testing.T) {
 	other[0] ^= 1
 	noErr(t, os.WriteFile(ps, other, 0o600))
 	a.fail("saved device state rejected", "", "status")
-	a.fail("version 0.1 wrote it", "", "status")
+	a.fail("a file is damaged", "", "status")
 	noErr(t, os.WriteFile(ps, secret, 0o600))
 
 	st := filepath.Join(a.home, dirSync, sync.StateFile)
@@ -148,7 +148,7 @@ func TestLocalFiles(t *testing.T) {
 	noErr(t, os.WriteFile(filepath.Join(m.home, filePlatform), secret, 0o600))
 	m.fail("invalid machine state", "", "read", "symbolon://prod/x")
 	m.fail("invalid machine state", "", "machine", "status")
-	m.fail("version 0.1 wrote it", "", "machine", "status")
+	m.fail("a file is damaged", "", "machine", "status")
 	m.fail("invalid machine state", "", "machine", "accept", "--name", "prod")
 }
 

@@ -17,7 +17,7 @@ Alle Befehle im Detail stehen in [cli.md](cli.md); dieses Dokument verweist dort
 | Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
 
 macOS, Windows und iOS gibt es noch nicht. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
-Es gibt noch keine signierten Releases (OI-169): Wer Symbolon jetzt benutzt, baut es selbst.
+Die Releases vor 1.0 sind Vorabversionen: Eine spätere Version kann verlangen, dass du neu anfängst.
 
 ## Begriffe
 
@@ -709,17 +709,12 @@ befristete Freigabe für einen Client vor 1.0), hält deiner bei diesem Eintrag 
 ihn zu raten. Nichts danach wird benutzt; nach dem Update läuft es weiter. Meldet das die neueste Version, legt der
 Server oder ein Mitglied Daten vor, die kein Client kennt: Das ist dann eine Integritätswarnung.
 
-**Geteilte Tresore:** Entzieht jemand mit einer neuen Version den Zugriff, rotiert oder entfernt ein Gerät, lesen ältere
-Versionen den Tresor nicht mehr. Sprecht euch ab, dass alle ihre Geräte und Maschinen vorher aktualisieren. Meldet dein Client
-„the server is too old for this“ („Der Server ist zu alt“), muss zuerst der Betreiber den Server aktualisieren.
-
 Die Desktop-App prüft höchstens einmal am Tag und fragt in einem Dialog. Installiert wird nur, was die
 Offline-Schlüssel des Projekts freigegeben haben, nur eine neuere Version und nur nach deinem Ja. Ein Mirror kann
 dir keine alte oder fremde Version unterschieben. Die Browser-Erweiterung kommt später aus den Stores, die
 Android-App aus einem App-Store.
 
-**Stand:** Bis zur Schlüssel-Zeremonie (OI-169) meldet `update` „no trusted update root“; Builds mit Version `dev`
-werden nie aktualisiert. Details: [cli.md „Updates“](cli.md#updates-spec16), [release.md](release.md).
+Builds mit Version `dev` werden nie aktualisiert. Details: [cli.md „Updates“](cli.md#updates-spec16), [release.md](release.md).
 
 ## Konto löschen
 

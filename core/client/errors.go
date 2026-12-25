@@ -28,9 +28,8 @@ const (
 	// ErrUnauthenticated: the operation needs a session and there is none, or the server ended it (expired,
 	// signed out, authority revoked) and it could not be renewed.
 	ErrUnauthenticated Error = "client: sign in required"
-	// ErrUnimplemented: the operation belongs to a later phase (reading other accounts' logs, org logs; spec/05 §8,
-	// §10) or the server does not offer it.
-	ErrUnimplemented Error = "client: not implemented in phase 1"
+	// ErrUnimplemented: the server does not offer the operation, or the kind of log is unknown.
+	ErrUnimplemented Error = "client: not offered by the server"
 	// ErrProtocol: the server's response is malformed (wrong identifier sizes, pages that do not advance).
 	ErrProtocol Error = "client: malformed server response"
 	// ErrLimit: the server's responses to one operation exceed the configured size limit.

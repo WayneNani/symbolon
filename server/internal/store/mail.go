@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// The mail queue of the email confirmation (spec/18 §10, migration 00020). The API server fills it through the code
+// The mail queue of the email confirmation (spec/18 §10). The API server fills it through the code
 // requests of sharelink.go and requestlink.go; the separate mailer connects as app_mailer and can only claim jobs and
 // report their outcome. Both run without an account identity.
 

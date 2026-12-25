@@ -273,7 +273,7 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   accepts without a question; the out-of-band question to the contact covers both). Unlike the account's own
   devices, a co-member keeps no distrust list: an authority A removed that a later entry of B adds again (AL-2, signed
   by an authority active on B) is accepted like any addition. A fork before the copy's first entry or a pin without a
-  copy (a state written before the copies existed, or a copy shortened by `MaxLogCopies`) cannot be compared
+  copy (none written yet, or a copy shortened by `MaxLogCopies`) cannot be compared
   (`sync.ErrNoCopy`) and stays stopped; the only way forward then is the explicit re-pin of PN-3 (`symbolon contact
   verify --accept-change`, `sync.Engine.AcceptKeyChange`), which takes the served log from genesis after the user
   typed the safety number, without comparing it with A: a user decision, never a sync.
@@ -473,7 +473,7 @@ Role      = "read" | "write" | "admin"
 
 ### 5.1 Entries that name a head (OI-308)
 
-Clients check VL-11, VL-12 and 04 HD-11 and write every entry of VL-11 with `head` (04 HD-12; `core/logs`, `core/items`,
+Clients check VL-11 and 04 HD-11 and write every entry of VL-11 with `head` (04 HD-12; `core/logs`, `core/items`,
 `core/sync`). Reasons and alternatives are in docs/entwurf-kopfbindung.md (German).
 
 An entry that ends a right or an epoch, or releases waiting objects, names the end of the head chain (04 §2) at the
@@ -490,22 +490,18 @@ resolve-fork  body = { abandoned: LogRef, head: HeadRef | null }
 anchor        body = { release: [id], head: HeadRef | null }
 ```
 
-- VL-11 (`head`): in a vault of kind `shared` or `secrets` an entry of version 3 carries `head` exactly when it is a
+- VL-11 (`head`): in a vault of kind `shared` or `secrets` an entry carries `head` exactly when it is a
   `revoke`, a `rotate`, a `set-role` with `role = "read"`, a `resolve-fork` or an `anchor` with `release`; type, body and
   the vault's kind alone decide it, also when the entry changes nothing (a machine, a principal that already reads). No
-  other entry carries it, and none of a personal vault does (04 HD-10: a single author; its `rotate` waits in the journal
+  other entry carries it, and none of a personal vault does (a single author; its `rotate` waits in the journal
   of an account rotation, 05 RB-6, and must not race with a write). `null` means that the chain has no head, never that
   the signer knows none. Along the log `head.seq` never decreases, an equal `seq` has the equal `hash`, and `null` stands
   only while no earlier entry named a head. Otherwise `logs.ErrMalformed`; in the types that do not define the key at all
   (`grant` and the others) and in org and account logs it is an unknown key (LV-3), in version 1 and 2 it is EV-2, all
   `logs.ErrMalformed` too. `hash` is the hash of the named head in that
   head's own generation (01 GN-4).
-- VL-12 (transition): an entry of the kinds of VL-11 without `head` (version 1 or 2) is valid only while no earlier entry
-  of the log carries `head`; afterwards it is `logs.ErrMalformed`. A client that omits `head` therefore cannot undo the
-  protection of a log that has it. A client that cannot write `head` refuses its own such entry before the upload with
-  `logs.ErrUnsupportedVersion` ("update needed"): nothing is damaged. For that reason no release may read version 3
-  without writing it once another client writes it (waves W2 and W4 ship together).
-- VL-11 and VL-12 depend on the log alone. Whether the named head exists is not a question of the log's validity: a
+- VL-12 (transition for entries without `head`): dropped (2026-12-24); VL-11 has no exception.
+- VL-11 depends on the log alone. Whether the named head exists is not a question of the log's validity: a
   dispute about heads must not make a removal invalid, and every verifier of the log reaches the same result, also one
   without heads.
 
@@ -642,8 +638,7 @@ account-log position, so that every verifier evaluates the same identity.
   after that account's rotation started; only that account's client holds the position validated before the
   rotation (AN-2) and can tell. The admin decides on what it is shown; until it releases, the log stays stopped
   (fail closed). In a vault log a release names the last head shown (§5.1) and makes no head after it usable (04 HD-11), so
-  it covers the list and nothing else. A release without `head` by an older client clears whatever the head chain holds for
-  the named accounts until a closing head stands (04 HD-10). Formal models M17 and M20 (spec/formal). Rejected alternatives:
+  it covers the list and nothing else. Formal models M17 and M20 (spec/formal). Rejected alternatives:
   letting the account append its own anchor without a role (the server mirror
   lets only owners, admins and managers append, SH-1; opening it to every member would let any member stop the log
   with bytes the server cannot check, and a member that removed itself is not served the log at all), and dropping

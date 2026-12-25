@@ -252,7 +252,7 @@ func TestMachineAfterRotation(t *testing.T) {
 	}
 }
 
-// TestMalformedDirectoryRecords: directory records written by another (or an older) client that miss their id,
+// TestMalformedDirectoryRecords: directory records written by another client that miss their id,
 // carry a malformed one or are tombstones are ignored; the commands keep working with the valid records. The
 // malformed records get the lowest item ids, so that the lookups which stop at the first match (resolveOrg, orgName,
 // resolveAccount, accountName, groupID) always meet them before the valid record of the same name: with random ids

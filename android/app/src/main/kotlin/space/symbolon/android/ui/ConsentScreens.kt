@@ -56,14 +56,8 @@ private fun WaitingRow(v: WaitingVault, busy: Boolean, vm: AppViewModel) {
         Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
         for (line in Texts.waitingBody(v) { AppViewModel.messageOf(it) }) Small(line)
         if (v.kind == "account") {
-            Row {
-                TextButton(onClick = { vm.askAcceptOwner(v.id) }, enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = "$title, Tresor ${v.id.take(8)}, annehmen" }) { Text("Annehmen …") }
-                if (v.inUse) {
-                    TextButton(onClick = { vm.askDeclineVault(v.id) }, enabled = !busy,
-                        modifier = Modifier.semantics { contentDescription = "$title abgeben" }) { Text("Abgeben …") }
-                }
-            }
+            TextButton(onClick = { vm.askAcceptOwner(v.id) }, enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "$title, Tresor ${v.id.take(8)}, annehmen" }) { Text("Annehmen …") }
         }
     }
     HorizontalDivider()

@@ -12,7 +12,4 @@ export class WailsConsent implements ConsentBackend {
   acceptVaultOwner(vaultId: string, name: string): Promise<void> {
     return this.call('AcceptVaultOwner', vaultId, name);
   }
-  declineVault(vaultId: string): Promise<void> {
-    return this.call('DeclineVault', vaultId);
-  }
 }

@@ -144,12 +144,8 @@ seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). De
 - **Grenze:** Für einen angehaltenen Tresor gibt es keine Reparatur, nur einen neuen Tresor (OI-335).
 - **Grenze:** Ein Admin kann am Server ein Konto berechtigen, das im Tresor-Log nie stand, mit Absicht oder durch eine abgebrochene
   Freigabe. Entschlüsseln kann das Konto nichts, aber den Tresor beim Server lesen und mit ungültigen Einträgen stören. Wird der
-  Admin entzogen, nimmt der Client des Entziehenden auch diese Serverrolle weg (05 RV-9), bei einem älteren Server nicht. Stuft er
+  Admin entzogen, nimmt der Client des Entziehenden auch diese Serverrolle weg (05 RV-9). Stuft er
   sich vorher selbst herab, bleibt sie bis zu seinem Entzug.
-- **Grenze:** Entzüge aus älteren Versionen nennen keinen Kopf. Für sie gilt weiter der abschließende Kopf (HD-10), bis der
-  nächste Entzug oder die nächste Rotation die ganze Kette davor festlegt.
-- **Grenze:** Mit einem Server, der die Regel nicht kennt, geht kein Entzug (04 HD-12). Ein bösartiger Server kann das
-  vortäuschen; er könnte den Entzug aber ohnehin ablehnen.
 - **Grenze:** Solange kein Admin eines Tresors online war, um eine abgebrochene Rotation nachzuholen, schreiben
   Mitglieder ohne Admin-Recht mit dem alten Schlüssel weiter. Ihr Client zeigt das bei jedem Lauf.
 - **Was belegt ist:** M20 beweist für Logs und Ketten begrenzter Form, dass alle, die den Eintrag kennen, bis zum genannten Kopf
@@ -157,7 +153,8 @@ seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). De
   Server nie auseinanderlaufen, ist getestet (Simulation, Wettläufe gegen PostgreSQL), nicht bewiesen.
 - Belege: M4 R1–R3, M5, M20; `TestRule_C1_RemovedAuthority`, `TestRule_G7_RemovedMember`, `TestRemovalSweep`,
   `TestRule_HD11_InsertAfterRemoval`, `TestRule_HD11_ShortChain`, `TestRule_HD11_WithheldRemoval`, `TestRule_HD11_CutHeads`,
-  `TestRule_HD12_ForgedEnd`, `TestRule_HD12_Downgrade`, `TestRule_RV9_WriterCannotStay`, `TestSimulation` (Gruppe `barriers`),
+  `TestRule_HD12_ForgedEnd`, `TestRule_VL11_WithoutHead`, `TestRule_RV9_WriterCannotStay`,
+  `TestSimulation` (Gruppe `barriers`),
   `TestRule_SY10_Race`.
 
 ### 6. Verlorenes oder gestohlenes Gerät (gesperrt)
@@ -204,9 +201,6 @@ Ein lokaler Angreifer kann außerdem lokale Zustandsdateien zurückdrehen (CS-5)
 | Ein Binary entspricht nicht dem Quellcode | Reproduzierbare Builds; der Owner baut vor der Signatur nach und vergleicht byte-genau | [release.md](release.md), `scripts/release-verify.sh` |
 | Eine Abhängigkeit ist bösartig | Wenige Abhängigkeiten mit Allow-List (depguard), gepinnte Versionen, `govulncheck`, gitleaks, zizmor | [engineering.md](engineering.md), [ci.md](ci.md) |
 | Der Owner selbst signiert eine bösartige Version | **Nicht abgedeckt.** Dagegen helfen nur Reproduzierbarkeit und unabhängige Prüfer (AP 5.2 offen) | spec/16 §1 „Not goals“ |
-
-Stand: Die Root-Zeremonie ist noch nicht gemacht (OI-169); bis dahin gibt es keine signierten Releases und keine
-automatischen Updates.
 
 ### 9. Optionale Dienste und Dritte
 

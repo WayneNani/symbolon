@@ -155,16 +155,14 @@ type tpmFile struct {
 	SRK     []byte `cbor:"srk"`
 	// Manufacturer is the TPM's TPM_PT_MANUFACTURER at sealing (KS-22).
 	Manufacturer string `cbor:"manufacturer"`
-	// Limited: the TPM limited PIN guesses at sealing (LimitOK, KS-21, KS-22). Not in version 1.
-	Limited bool `cbor:"limited,omitempty"`
+	// Limited: the TPM limited PIN guesses at sealing (LimitOK, KS-21, KS-22).
+	Limited bool `cbor:"limited"`
 }
 
 const (
-	// Version 1 seals the platform secret under an authValue derived from the PIN alone; it is only read, and
-	// replaced at the next unlock. Version 2 seals the masked secret under the stretched PIN (KS-19). The parameters
-	// belong to the version: the file names none that someone who can write it could change.
-	tpmFileV1 = 1
-	tpmFileV  = 2
+	// tpmFileV is the format version, the only one that is read. The parameters of the stretching (KS-19) belong to
+	// it: the file names none that someone who can write it could change.
+	tpmFileV = 2
 	// maxTPMFile bounds the stored file before it is decoded.
 	maxTPMFile = 4096
 )
@@ -242,8 +240,8 @@ var stretch = func(id string, pin []byte) (*crypto.TPMPIN, func(), error) {
 	return k, k.Wipe, nil
 }
 
-// seal seals the platform secret sec under the PIN, checks that it unseals and only then replaces the file of id in
-// one step (KS-18, KS-19): whatever happens before leaves the old file, and both open with the same PIN.
+// seal seals the platform secret sec under the PIN, checks that it unseals and only then writes the file of id in
+// one step (KS-18, KS-19).
 func (t Store) seal(tr tpm2.Transport, p *tpm2.Properties, id string, pin, sec []byte) error {
 	k, wipe, err := stretch(id, pin)
 	if err != nil {
@@ -327,21 +325,14 @@ func decodeTPMFile(b []byte) (*tpmFile, error) {
 	if cbor.Unmarshal(b, &f) != nil {
 		return nil, keystore.ErrCorrupt
 	}
-	switch f.V {
-	case tpmFileV:
-		return &f, nil
-	case tpmFileV1:
-		if !f.Limited {
-			return &f, nil
-		}
+	if f.V != tpmFileV {
+		return nil, keystore.ErrCorrupt
 	}
-	return nil, keystore.ErrCorrupt
+	return &f, nil
 }
 
 // Load opens the TPM, asks for the PIN and unseals the platform secret of id (KS-23). A wrong PIN is a
-// *WrongPINError with the attempts left; a TPM in lockout is ErrLockout before the PIN is asked for. A file of version 1
-// is replaced by one of version 2 once the PIN opened it, whatever a new PIN would need; if that fails, the old one
-// stays and the next Load tries again.
+// *WrongPINError with the attempts left; a TPM in lockout is ErrLockout before the PIN is asked for.
 func (t Store) Load(ctx context.Context, id string) (crypto.Secret, error) {
 	f, err := t.load(id)
 	if err != nil {
@@ -375,34 +366,17 @@ func (t Store) Load(ctx context.Context, id string) (crypto.Secret, error) {
 	if err != nil {
 		return nil, mapTPM(err)
 	}
-	if f.V == tpmFileV1 {
-		_ = t.seal(tr, p, id, pin, sec)
-	}
 	return sec, nil
 }
 
-// unseal opens a stored object with the PIN by the rules of the file's version (KS-19).
+// unseal opens a stored object with the PIN (KS-19).
 func unseal(tr tpm2.Transport, f *tpmFile, id string, pin []byte) (crypto.Secret, error) {
-	o := &tpm2.Sealed{Public: f.Public, Private: f.Private, SRKName: f.SRK}
-	if f.V == tpmFileV1 {
-		auth := crypto.TPMAuthValue(id, pin)
-		defer auth.Wipe()
-		sec, err := tpm2.Unseal(tr, o, auth)
-		if err != nil {
-			return nil, err
-		}
-		if len(sec) != keystore.SecretSize {
-			sec.Wipe()
-			return nil, keystore.ErrCorrupt
-		}
-		return sec, nil
-	}
 	k, wipe, err := stretch(id, pin)
 	if err != nil {
 		return nil, err
 	}
 	defer wipe()
-	masked, err := tpm2.Unseal(tr, o, k.Auth)
+	masked, err := tpm2.Unseal(tr, &tpm2.Sealed{Public: f.Public, Private: f.Private, SRKName: f.SRK}, k.Auth)
 	if err != nil {
 		return nil, err
 	}

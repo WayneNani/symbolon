@@ -305,32 +305,19 @@ func TestRule_HD12_WithheldHead(t *testing.T) {
 	}
 }
 
-// before10 is a server that does not say that it compares head and chain (04 SY-10).
-type before10 struct{ sync.Transport }
-
-func (b before10) GetHeads(ctx context.Context, v logs.ID, from uint64) (sync.HeadPage, error) {
-	page, err := b.Transport.GetHeads(ctx, v, from)
-	page.Binds = false
-	return page, err
-}
-
-// TestRule_HD12_Downgrade (03 VL-12): the server claims to be too old for entries that name a head. Alice's client does
-// not fall back to one without; if a member does after such an entry, every reader refuses it.
-func TestRule_HD12_Downgrade(t *testing.T) {
-	c := newCollusion(t)
-	c.n.srv.Add(harness.Mutation{Name: "Before10", Sel: harness.Sel{Op: harness.OpGetHeads},
-		Route: func(_ harness.Call, account logs.ID) sync.Transport { return before10{c.n.back.Session(account)} }})
-	before, writes := vaultLen(c.n, c.vault), c.n.back.Writes()
-	_, err := c.alice.e.Revoke(c.n.ctx, c.alice.d, c.vault, []logs.ID{acctOf(c.bob)})
-	if !errors.Is(err, sync.ErrOldServer) || vaultLen(c.n, c.vault) != before || c.n.back.Writes() != writes {
-		t.Fatalf("removal at an old server: %v, %d writes", err, c.n.back.Writes()-writes)
-	}
-	c.n.srv.Reset()
-	c.removes(t)
-	appendVaultEntry(t, c.n, c.vault, logs.TypeRevoke, logs.RevokeBody{Principal: acctOf(c.carol)}, c.alice.d.Identity(),
-		acctOf(c.alice), c.alice.d.Log().Head())
-	if _, err := readVault(c.carol, c.vault); !errors.Is(err, logs.ErrMalformed) {
-		t.Fatalf("an entry without head after one with it: %v", err)
+// TestRule_VL11_WithoutHead (03 VL-11): an admin's client leaves out the head, in the first entry that must name one or
+// after another one. Every reader refuses the log.
+func TestRule_VL11_WithoutHead(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		c := newCollusion(t)
+		if !first {
+			c.removes(t)
+		}
+		appendVaultEntry(t, c.n, c.vault, logs.TypeRevoke, logs.RevokeBody{Principal: acctOf(c.carol)}, c.alice.d.Identity(),
+			acctOf(c.alice), c.alice.d.Log().Head())
+		if _, err := readVault(c.carol, c.vault); !errors.Is(err, logs.ErrMalformed) {
+			t.Fatalf("an entry without head (the first one: %v): %v", first, err)
+		}
 	}
 }
 

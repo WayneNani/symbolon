@@ -175,7 +175,6 @@ func TestCloneIndependent(t *testing.T) {
 		".Tlog.Signed":              whole,
 		".Tlog.Former":              whole,
 		".Tlog.Witnesses[].Keys":    element,
-		".Tlog.Witnesses[].Kid":     "dropped on reading (upgrade)",
 		".Kept":                     whole,
 	}
 	s := &ClientState{}

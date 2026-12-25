@@ -152,7 +152,7 @@ func TestConfirmationFails(t *testing.T) {
 // TestCompleteRecoveryOrgs: the org logs are synced before the recovery's rotation; an org the account no longer
 // reads is skipped, a failing one stops the completion until the next sync.
 func TestCompleteRecoveryOrgs(t *testing.T) {
-	for err, skip := range map[error]bool{nil: true, logs.ErrAnchorPending: true, logs.ErrUnauthorised: true,
+	for err, skip := range map[error]bool{nil: true, logs.ErrAnchorPending: true, logs.ErrUnauthorised: false,
 		sync.ErrForbidden: true, sync.ErrNotFound: true, errInjected: false} {
 		if skippableOrg(err) != skip {
 			t.Fatalf("%v: skip %v", err, !skip)

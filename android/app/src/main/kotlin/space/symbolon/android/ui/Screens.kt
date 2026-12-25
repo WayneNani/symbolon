@@ -159,12 +159,6 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
             "Widerrufen",
         )
         is Confirm.Decide -> Texts.decideQuestion(c.alert)
-        is Confirm.DeclineVault -> Triple(
-            "„${c.name}“ abgeben?",
-            "Die Einträge dieses Tresors verschwinden von diesem Gerät. Beim Besitzer bleiben sie. Der Tresor wartet " +
-                "danach wieder, und du kannst ihn später annehmen.",
-            "Abgeben",
-        )
         Confirm.NewState -> Triple(
             "Mit dem Stand des Servers neu beginnen?",
             "Dieses Gerät übernimmt, was der Server jetzt zeigt; was es bisher selbst geprüft hat, ist verloren. Es kann " +
@@ -268,12 +262,6 @@ private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit
                     style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = vm::confirmDevice, enabled = !state.busy) { Text("Gerät bestätigen") }
             }
-        }
-    }
-    Texts.notAccepted(state.overview)?.let {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = vm::openWaiting, enabled = !state.busy) { Text("Besitzer prüfen") }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

@@ -118,15 +118,25 @@ check: vet test race cover mcdc mcdc-rest vuln unicode-version
 cover-server:
 	nice -n 10 scripts/servercov.sh 85
 
-# Versions (docs/release.md "Versionstests"): test-versions opens the data that older states wrote with the programs of
-# this tree (CI job server-db); test-matrix builds the older programs and runs them against these in both directions,
-# with every crash point (every night). Both need SYMBOLON_TEST_DATABASE_URL.
-.PHONY: test-versions test-matrix
-test-versions:
-	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "test-versions: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi
-	SYMBOLON_TEST_VERSIONS=1 nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 -timeout 5m -run '^TestFrozen$$' ./server/internal/e2e/versions
-test-matrix:
-	nice -n 10 scripts/versions.sh test
+# The checks of the CI jobs server-db and server-gates on this machine, on a throwaway container of the very Postgres
+# the CI uses (read from ci.yml): another major version plans queries differently and hides failures.
+PG_IMAGE ?= docker.io/library/$(shell awk '$$1 == "image:" && $$2 ~ /^postgres:/ {print $$2; exit}' .github/workflows/ci.yml)
+
+.PHONY: race-server server-checks
+race-server:
+	nice -n 10 go test $(GOFLAGS_LOCAL) -race -count=1 -timeout 30m ./server/...
+
+server-checks: generate-api
+	git diff --exit-code -- api/gen
+	@db="symbolon-server-checks-$$$$"; \
+	trap '$(PODMAN) rm -f "'"$$db"'" >/dev/null 2>&1 || true' EXIT; \
+	$(PODMAN) run -d --rm --name "$$db" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=postgres $(PG_IMAGE) \
+	  -c fsync=off -c max_connections=300 >/dev/null && \
+	ready=false && for _ in $$(seq 1 60); do \
+	  if $(PODMAN) exec "$$db" pg_isready -q -h 127.0.0.1 -U postgres; then ready=true; break; fi; sleep 1; \
+	done && $$ready && \
+	export SYMBOLON_TEST_DATABASE_URL="postgres://postgres:postgres@$$($(PODMAN) port "$$db" 5432)/postgres?sslmode=disable" && \
+	$(MAKE) -j2 -Otarget race-server cover-server mcdc-server test-testgen-server
 
 # API contract (Apache-2.0, shared by server and clients): lint the protos in api/ and regenerate api/gen
 # (committed). buf runs from its own module (api/tools).
@@ -325,18 +335,15 @@ image-broker:
 image-mailer:
 	nice -n 10 $(PODMAN) build -f server/deploy/Containerfile.mailer -t symbolon-mailer:dev .
 
-# Dangerous locking and breaking changes in new migrations (squawk, version and checksum pinned in
+# Dangerous locking and breaking changes in migrations (squawk, version and checksum pinned in
 # .github/workflows/server-checks.yml). Only the Up part: a Down section drops on purpose. goose wraps each file in a
-# transaction unless it says `+goose NO TRANSACTION`. Migrations up to MIGRATIONS_LINT_AFTER are applied and never
-# change (a fix is a new migration); they were written before squawk ran in CI and are not linted. Every newer one
-# must pass all rules: start it with `SET LOCAL lock_timeout = '5s';` and `SET LOCAL statement_timeout = '5min';`
-# (require-lock-timeout, require-statement-timeout) and suppress a deliberate finding on the line before the
-# statement with `-- squawk-ignore <rule>` plus a reason.
-SQUAWK                ?= squawk
-MIGRATIONS_LINT_AFTER := 25
+# transaction unless it says `+goose NO TRANSACTION`. Every migration must pass all rules: start it with
+# `set local lock_timeout = '5s';` and `set local statement_timeout = '5min';` (require-lock-timeout,
+# require-statement-timeout) and suppress a deliberate finding on the line before the statement with
+# `-- squawk-ignore <rule>` plus a reason.
+SQUAWK ?= squawk
 lint-migrations:
 	@for f in $(wildcard server/migrations/*.sql); do \
-	  n=$${f##*/}; n=$${n%%_*}; [ "$$n" -gt $(MIGRATIONS_LINT_AFTER) ] || continue; \
 	  tx=$$(grep -q '^-- +goose NO TRANSACTION' $$f || echo --assume-in-transaction); \
 	  sed '/^-- +goose Down/,$$d' $$f | $(SQUAWK) --pg-version 18 --reporter gcc $$tx --stdin-filepath $$f || exit 1; \
 	done
@@ -469,7 +476,7 @@ flatpak:
 
 # Smoke test of the sandboxed app and its FIDO device broker (OI-162, OI-280, docs/release.md "Flatpak"): needs both
 # bundles of make flatpak in $(FLATPAK_OUT). Builds the test binary of server/internal/e2e/flatpak (static), starts a throwaway Postgres without
-# any network (pinned like server-checks.yml) and runs packaging/flatpak/smoke.sh in the flatpak image inside the
+# any network (the one of the CI, PG_IMAGE) and runs packaging/flatpak/smoke.sh in the flatpak image inside the
 # database container's network namespace: only loopback, nothing is downloaded. The test runs as an unprivileged user
 # without added capabilities; bubblewrap then builds the sandbox in a user namespace and mounts a fresh /proc there,
 # which the kernel refuses while the container runtime masks paths below /proc (systempaths=unconfined unmasks them).
@@ -477,7 +484,6 @@ flatpak:
 # (release.yml sets FLATPAK_SMOKE_SECURITY for that). The image has no user with uid 1000 and docker, unlike podman,
 # adds none for --user; dbus-daemon then cannot look up the groups of a connecting client and drops every connection
 # (the private test buses fail with "broken pipe"). So the test gets the image's passwd and group plus that user.
-FLATPAK_PG_IMAGE       ?= docker.io/library/postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
 FLATPAK_SMOKE_SECURITY ?= --security-opt systempaths=unconfined
 
 .PHONY: flatpak-smoke
@@ -493,7 +499,7 @@ flatpak-smoke:
 	echo 'smoke:x:1000:' >> $(FLATPAK_OUT)/smoke/group
 	db="symbolon-flatpak-smoke-$$$$"; \
 	trap '$(PODMAN) rm -f "'"$$db"'" >/dev/null 2>&1 || true' EXIT; \
-	$(PODMAN) run -d --rm --name "$$db" --network none -e POSTGRES_PASSWORD=postgres $(FLATPAK_PG_IMAGE) >/dev/null && \
+	$(PODMAN) run -d --rm --name "$$db" --network none -e POSTGRES_PASSWORD=postgres $(PG_IMAGE) >/dev/null && \
 	ready=false && for _ in $$(seq 1 60); do \
 	  if $(PODMAN) exec "$$db" pg_isready -q -h 127.0.0.1 -U postgres; then ready=true; break; fi; sleep 1; \
 	done && $$ready && \

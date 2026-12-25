@@ -200,16 +200,19 @@ func TestSecurityKeyFaults(t *testing.T) {
 
 	// A tampered wrap and a wrapped secret of the wrong size.
 	bad := *rec
-	bad.SecurityKey = &securityKeyRecord{Credential: rec.SecurityKey.Credential, Wrap: flipLast(rec.SecurityKey.Wrap)}
+	one := rec.SecurityKeys[0]
+	one.Wrap = flipLast(one.Wrap)
+	bad.SecurityKeys = []securityKeyRecord{one}
 	must(t, x.app.saveRecord(&bad))
 	wantCode(t, x.b.UnlockWithSecurityKey("1234"), CodeUnlockFailed)
-	prf, err := ctap.EvaluateLocal(context.Background(), openAll(t, key), ctap.DefaultRP, rec.SecurityKey.Credential,
+	prf, err := ctap.EvaluateLocal(context.Background(), openAll(t, key), ctap.DefaultRP, rec.SecurityKeys[0].Credential,
 		unlockSalt(rec.Authority), &keyPrompt{pin: []byte("1234")})
 	must(t, err)
 	short, err := crypto.Wrap(unlockKey(prf, rec.Authority), "platform-secret",
-		unlockAD(rec.Authority, rec.SecurityKey.Credential), make(crypto.Secret, 16))
+		unlockAD(rec.Authority, rec.SecurityKeys[0].Credential), make(crypto.Secret, 16))
 	must(t, err)
-	bad.SecurityKey = &securityKeyRecord{Credential: rec.SecurityKey.Credential, Wrap: short}
+	one.Wrap = short
+	bad.SecurityKeys = []securityKeyRecord{one}
 	must(t, x.app.saveRecord(&bad))
 	wantCode(t, x.b.UnlockWithSecurityKey("1234"), CodeUnlockFailed)
 	// The key unwraps, but the saved device does not open (a damaged record).
@@ -342,8 +345,8 @@ func TestSecurityKeyOwnRP(t *testing.T) {
 	must(t, x.b.EnrollSecurityKey(""))
 	rec, err := x.app.loadRecord()
 	must(t, err)
-	if rec.SecurityKey.RPID != w.rpid {
-		t.Fatalf("record RP ID %q", rec.SecurityKey.RPID)
+	if rec.SecurityKeys[0].RPID != w.rpid {
+		t.Fatalf("record RP ID %q", rec.SecurityKeys[0].RPID)
 	}
 	must(t, x.b.Lock())
 	must(t, x.b.UnlockWithSecurityKey(""))
@@ -353,7 +356,7 @@ func TestSecurityKeyOwnRP(t *testing.T) {
 		}
 	}
 	must(t, x.b.Lock())
-	rec.SecurityKey.RPID = "Not.Valid"
+	rec.SecurityKeys[0].RPID = "Not.Valid"
 	must(t, x.app.saveRecord(rec))
 	n := len(key.Calls())
 	wantCode(t, x.b.UnlockWithSecurityKey(""), CodeInvalid)
@@ -425,32 +428,14 @@ func TestSecurityKeyChecks(t *testing.T) {
 	}
 }
 
-// TestSecurityKeyRecord (07 KS-9): a single key keeps the version 1 record an older app reads; a second key makes
-// it version 2 for good, with every entry's check, and the sealed copy of the checks must match it after every
-// unlock. A record written before the copy existed gets one.
+// TestSecurityKeyRecord (07 KS-9): the record holds every entry with its check, and the sealed copy of the checks must
+// match it after every unlock.
 func TestSecurityKeyRecord(t *testing.T) {
 	_, x := paired(t)
 	one := ctaptest.New(ctaptest.Config{BuiltInUV: true})
 	two := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	x.app.cfg.SecurityKeys = one.Opener()
 	must(t, x.b.EnrollSecurityKey(""))
-	rec, err := x.app.loadRecord()
-	must(t, err)
-	if rec.V != recordVersion || rec.SecurityKey == nil || rec.SecurityKey.Check != nil || rec.SecurityKeys != nil {
-		t.Fatalf("version 1: %+v", rec)
-	}
-	// An older app enrolled the key: no sealed copy. The unlock starts one with a zero check.
-	must(t, os.Remove(filepath.Join(x.dir, fileKeyChecks)))
-	must(t, x.b.Lock())
-	must(t, x.b.UnlockWithSecurityKey(""))
-	st, err := x.b.GetSecurityKey()
-	must(t, err)
-	if st.Keys[0].AAGUID != strings.Repeat("00", 16) {
-		t.Fatalf("legacy check %+v", st.Keys[0])
-	}
-	if _, err := os.Stat(filepath.Join(x.dir, fileKeyChecks)); err != nil {
-		t.Fatal("no sealed copy")
-	}
 	// The status of a locked app reads the record only.
 	must(t, x.b.Lock())
 	if st, err := x.b.GetSecurityKey(); err != nil || len(st.Keys) != 1 || st.Keys[0].AAGUID != "" {
@@ -460,17 +445,16 @@ func TestSecurityKeyRecord(t *testing.T) {
 
 	x.app.cfg.SecurityKeys = two.Opener()
 	must(t, x.b.EnrollSecurityKey("1234"))
-	rec, err = x.app.loadRecord()
+	rec, err := x.app.loadRecord()
 	must(t, err)
-	if rec.V != recordVersionKeys || rec.SecurityKey != nil || len(rec.SecurityKeys) != 2 ||
-		rec.SecurityKeys[0].Check == nil || !bytes.Equal(rec.SecurityKeys[1].Check.AAGUID, bytes.Repeat([]byte{0xaa}, 16)) {
-		t.Fatalf("version 2: %+v", rec)
+	if len(rec.SecurityKeys) != 2 || !bytes.Equal(rec.SecurityKeys[1].Check.AAGUID, bytes.Repeat([]byte{0xaa}, 16)) {
+		t.Fatalf("two keys: %+v", rec)
 	}
-	// Back to one key: the record stays version 2.
+	// Back to one key.
 	must(t, x.b.RemoveSecurityKey(rec.SecurityKeys[0].id()))
 	got, err := x.app.loadRecord()
 	must(t, err)
-	if got.V != recordVersionKeys || len(got.SecurityKeys) != 1 {
+	if len(got.SecurityKeys) != 1 {
 		t.Fatalf("after removal %+v", got)
 	}
 
@@ -491,7 +475,7 @@ func TestSecurityKeyRecord(t *testing.T) {
 	// A record edited at rest: a changed check, an entry the copy lacks, a missing copy.
 	edited := *got
 	edited.SecurityKeys = slices.Clone(got.SecurityKeys)
-	edited.SecurityKeys[0].Check = &keyCheck{Passed: true, AAGUID: got.SecurityKeys[0].Check.AAGUID}
+	edited.SecurityKeys[0].Check = keyCheck{Passed: true, AAGUID: got.SecurityKeys[0].Check.AAGUID}
 	foreign := got.SecurityKeys[0]
 	foreign.Credential = []byte("another credential")
 	withForeign := *got
@@ -508,7 +492,7 @@ func TestSecurityKeyRecord(t *testing.T) {
 	}
 	otherModel := *got
 	otherModel.SecurityKeys = slices.Clone(got.SecurityKeys)
-	otherModel.SecurityKeys[0].Check = &keyCheck{AAGUID: bytes.Repeat([]byte{0xbb}, aaguidSize)}
+	otherModel.SecurityKeys[0].Check = keyCheck{AAGUID: bytes.Repeat([]byte{0xbb}, aaguidSize)}
 	unknownVersion := *got
 	unknownVersion.V = 3
 	for name, r := range map[string]*record{"other model": &otherModel, "unknown version": &unknownVersion} {
@@ -524,13 +508,13 @@ func TestSecurityKeyRecord(t *testing.T) {
 	s := x.app.s
 	ct := devicelayer.SealFile(s.sk, s.rec.Authority, fileKeyChecks, 0, []byte{0xa0})
 	must(t, os.WriteFile(copyFile, ct, 0o600))
-	_, _, notList := s.loadKeyChecks()
+	_, notList := s.loadKeyChecks()
 	many := map[logs.Hash]keyCheck{}
 	for i := range maxKeyEntries + 1 {
 		many[logs.Hash{byte(i)}] = keyCheck{AAGUID: make([]byte, aaguidSize)}
 	}
 	must(t, s.saveKeyChecks(many))
-	_, _, tooMany := s.loadKeyChecks()
+	_, tooMany := s.loadKeyChecks()
 	x.app.mu.Unlock()
 	if notList == nil || tooMany == nil {
 		t.Fatalf("copy accepted: %v %v", notList, tooMany)
@@ -607,14 +591,15 @@ func TestRemoveKeyStoreCopy(t *testing.T) {
 	x.app.mu.Lock()
 	orig := x.app.s.rec
 	forged := *orig
-	e := orig.SecurityKey
+	e := orig.SecurityKeys[0]
 	prf, err := ctap.EvaluateLocal(context.Background(), openAll(t, key), ctap.DefaultRP, e.Credential,
 		unlockSalt(orig.Authority), &keyPrompt{})
 	must(t, err)
 	wrap, err := crypto.Wrap(unlockKey(prf, orig.Authority), "platform-secret", unlockAD(orig.Authority, e.Credential),
 		make(crypto.Secret, len(x.app.s.ps)))
 	must(t, err)
-	forged.SecurityKey = &securityKeyRecord{Credential: e.Credential, Wrap: wrap}
+	e.Wrap = wrap
+	forged.SecurityKeys = []securityKeyRecord{e}
 	x.app.s.rec = &forged
 	x.app.mu.Unlock()
 	wantCode(t, x.b.RemoveKeyStoreCopy(""), CodeUnlockFailed)
@@ -629,7 +614,7 @@ func TestRemoveKeyStoreCopy(t *testing.T) {
 	}
 	rec, err := x.app.loadRecord()
 	must(t, err)
-	if rec.KeyStore != keyStoreKeys || rec.StoreID != "" || rec.V != recordVersionKeys || len(x.store.secrets) != 0 {
+	if rec.KeyStore != keyStoreKeys || rec.StoreID != "" || len(x.store.secrets) != 0 {
 		t.Fatalf("not switched: %+v, %d secrets", rec, len(x.store.secrets))
 	}
 	must(t, x.b.RemoveKeyStoreCopy("")) // already switched: nothing to do
@@ -650,34 +635,6 @@ func TestRemoveKeyStoreCopy(t *testing.T) {
 	// Deleting the account removes no key store item (07 KS-14a).
 	x.app.cfg.Store = nil
 	must(t, x.app.deleteSecret(context.Background(), rec))
-}
-
-// TestUncheckedKey (07 KS-11): a key enrolled before the checks existed keeps unlocking but cannot become the only
-// way in; added again it can.
-func TestUncheckedKey(t *testing.T) {
-	_, x := paired(t)
-	key := ctaptest.New(ctaptest.Config{BuiltInUV: true})
-	x.app.cfg.SecurityKeys = key.Opener()
-	must(t, x.b.EnrollSecurityKey(""))
-	must(t, os.Remove(filepath.Join(x.dir, fileKeyChecks))) // as an older app leaves it
-	must(t, x.b.Lock())
-	must(t, x.b.UnlockWithSecurityKey(""))
-	st, err := x.b.GetSecurityKey()
-	must(t, err)
-	if !st.Keys[0].Unchecked {
-		t.Fatal("not marked")
-	}
-	wantCode(t, x.b.RemoveKeyStoreCopy(""), CodeKeyUnchecked)
-	// The mark survives the next unlock (it is in the sealed copy).
-	must(t, x.b.Lock())
-	must(t, x.b.Unlock())
-	wantCode(t, x.b.RemoveKeyStoreCopy(""), CodeKeyUnchecked)
-	must(t, x.b.RemoveSecurityKey(st.Keys[0].ID))
-	must(t, x.b.EnrollSecurityKey(""))
-	must(t, x.b.RemoveKeyStoreCopy(""))
-	if st, _ := x.b.GetSecurityKey(); st.Keys[0].Unchecked || st.KeyStoreCopy {
-		t.Fatalf("%+v", st)
-	}
 }
 
 // TestUnlockRecordChanged: the record changed while the key waited for the touch; the unlock opens nothing.
@@ -711,44 +668,15 @@ func TestUnlockRecordChanged(t *testing.T) {
 	must(t, x.b.UnlockWithSecurityKey(""))
 }
 
-// TestSetKeys (07 KS-9): an authority entry needs version 2 even alone; a version 1 entry keeps no check.
+// TestSetKeys (07 KS-9): every entry gets the check of its credential; one without a check is never written.
 func TestSetKeys(t *testing.T) {
 	id := logs.ID{7}
 	entry := securityKeyRecord{Credential: []byte("c"), Wrap: []byte("w"), Authority: &id}
-	checks := map[logs.Hash]keyCheck{logs.HashOf([]byte("c")): {AAGUID: make([]byte, aaguidSize)}}
+	check := keyCheck{Passed: true, AAGUID: make([]byte, aaguidSize)}
 	r := record{V: recordVersion}
-	r.setKeys([]securityKeyRecord{entry}, checks)
-	if r.V != recordVersionKeys || len(r.SecurityKeys) != 1 || r.SecurityKeys[0].Check == nil || !r.validKeys() {
+	r.setKeys([]securityKeyRecord{entry}, map[logs.Hash]keyCheck{logs.HashOf([]byte("c")): check})
+	if len(r.SecurityKeys) != 1 || !r.SecurityKeys[0].Check.equal(check) || !r.validKeys() {
 		t.Fatalf("authority entry: %+v", r)
-	}
-	entry.Authority = nil
-	r = record{V: recordVersion}
-	r.setKeys([]securityKeyRecord{entry}, checks)
-	if r.V != recordVersion || r.SecurityKey == nil || r.SecurityKey.Check != nil || !r.validKeys() {
-		t.Fatalf("dedicated entry: %+v", r)
-	}
-	defer func() {
-		if recover() == nil {
-			t.Fatal("an entry without a check was written")
-		}
-	}()
-	// A version 1 entry drops a check it came with; no entries keep version 1; version 2 stays.
-	entry.Check = &keyCheck{Passed: true, AAGUID: make([]byte, aaguidSize)}
-	r = record{V: recordVersion}
-	r.setKeys([]securityKeyRecord{entry}, checks)
-	if r.SecurityKey == nil || r.SecurityKey.Check != nil {
-		t.Fatalf("check kept: %+v", r)
-	}
-	r = record{V: recordVersion}
-	r.setKeys(nil, nil)
-	if r.V != recordVersion || r.SecurityKey != nil || r.SecurityKeys != nil {
-		t.Fatalf("no entries: %+v", r)
-	}
-	entry.Authority = &id
-	r = record{V: recordVersionKeys}
-	r.setKeys([]securityKeyRecord{entry}, checks)
-	if r.V != recordVersionKeys || len(r.SecurityKeys) != 1 {
-		t.Fatalf("version 2 with an authority entry: %+v", r)
 	}
 	if c := (keyCheck{AAGUID: []byte{1}}); c.equal(keyCheck{Passed: true, AAGUID: []byte{2}}) || !c.equal(c) {
 		t.Fatal("equal")
@@ -756,50 +684,39 @@ func TestSetKeys(t *testing.T) {
 	if bytes.Equal(challenge(), challenge()) || bytes.Equal(challenge(), make([]byte, 32)) {
 		t.Fatal("challenge not random")
 	}
-	r = record{V: recordVersionKeys}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("an entry without a check was written")
+		}
+	}()
 	r.setKeys([]securityKeyRecord{entry}, nil)
 }
 
 // TestValidKeys (07 KS-9, KS-14a): the shapes a record may have.
 func TestValidKeys(t *testing.T) {
-	check := &keyCheck{AAGUID: make([]byte, aaguidSize)}
 	entry := func(c string) securityKeyRecord {
-		return securityKeyRecord{Credential: []byte(c), Wrap: []byte("w"), Check: check}
+		return securityKeyRecord{Credential: []byte(c), Wrap: []byte("w"), Check: keyCheck{AAGUID: make([]byte, aaguidSize)}}
 	}
-	legacy := &securityKeyRecord{Credential: []byte("c"), Wrap: []byte("w")}
 	nine := make([]securityKeyRecord, maxKeyEntries+1)
 	for i := range nine {
 		nine[i] = entry(fmt.Sprint(i))
 	}
-	authority := logs.ID{1}
 	for name, tc := range map[string]struct {
 		r    record
 		want bool
 	}{
-		"v1 none":             {record{V: 1}, true},
-		"v1 one":              {record{V: 1, SecurityKey: legacy}, true},
-		"v1 with list":        {record{V: 1, SecurityKeys: []securityKeyRecord{entry("a")}}, false},
-		"v1 security-key":     {record{V: 1, KeyStore: keyStoreKeys, SecurityKey: legacy}, false},
-		"v1 entry with check": {record{V: 1, SecurityKey: &securityKeyRecord{Credential: []byte("c"), Check: check}}, false},
-		"v1 entry, authority": {record{V: 1, SecurityKey: &securityKeyRecord{Credential: []byte("c"), Authority: &authority}}, false},
-		"v2 two":              {record{V: 2, SecurityKeys: []securityKeyRecord{entry("a"), entry("b")}}, true},
-		"v2 none":             {record{V: 2}, true},
-		"v2 single field":     {record{V: 2, SecurityKey: legacy}, false},
-		"v2 nine":             {record{V: 2, SecurityKeys: nine}, false},
-		"v2 store, none":      {record{V: 2, KeyStore: keyStoreKeys}, false},
-		"v2 store, store id":  {record{V: 2, KeyStore: keyStoreKeys, StoreID: "x", SecurityKeys: []securityKeyRecord{entry("a")}}, false},
-		"v2 store":            {record{V: 2, KeyStore: keyStoreKeys, SecurityKeys: []securityKeyRecord{entry("a")}}, true},
-		"v2 no check":         {record{V: 2, SecurityKeys: []securityKeyRecord{*legacy}}, false},
-		"v2 short aaguid":     {record{V: 2, SecurityKeys: []securityKeyRecord{{Credential: []byte("c"), Check: &keyCheck{}}}}, false},
-		"v2 empty credential": {record{V: 2, SecurityKeys: []securityKeyRecord{entry("")}}, false},
-		"v2 duplicate":        {record{V: 2, SecurityKeys: []securityKeyRecord{entry("a"), entry("a")}}, false},
-		"v2 eight":            {record{V: 2, SecurityKeys: nine[:maxKeyEntries]}, true},
-		"v2 nine, single":     {record{V: 2, SecurityKey: legacy, SecurityKeys: nine}, false},
-		"v2 store id, none":   {record{V: 2, KeyStore: keyStoreKeys, StoreID: "x"}, false},
-		"v2 short, empty":     {record{V: 2, SecurityKeys: []securityKeyRecord{{Check: &keyCheck{}}}}, false},
-		"v1 list, checked":    {record{V: 1, SecurityKeys: nine[:1], SecurityKey: &securityKeyRecord{Credential: []byte("c"), Check: check}}, false},
-		"v1 list, store":      {record{V: 1, KeyStore: keyStoreKeys, SecurityKeys: nine[:1]}, false},
-		"v1 check, authority": {record{V: 1, SecurityKey: &securityKeyRecord{Credential: []byte("c"), Check: check, Authority: &authority}}, false},
+		"none":             {record{}, true},
+		"two":              {record{SecurityKeys: []securityKeyRecord{entry("a"), entry("b")}}, true},
+		"eight":            {record{SecurityKeys: nine[:maxKeyEntries]}, true},
+		"nine":             {record{SecurityKeys: nine}, false},
+		"store":            {record{KeyStore: keyStoreKeys, SecurityKeys: []securityKeyRecord{entry("a")}}, true},
+		"store, none":      {record{KeyStore: keyStoreKeys}, false},
+		"store, store id":  {record{KeyStore: keyStoreKeys, StoreID: "x", SecurityKeys: []securityKeyRecord{entry("a")}}, false},
+		"store id, none":   {record{KeyStore: keyStoreKeys, StoreID: "x"}, false},
+		"no check":         {record{SecurityKeys: []securityKeyRecord{{Credential: []byte("c")}}}, false},
+		"empty credential": {record{SecurityKeys: []securityKeyRecord{entry("")}}, false},
+		"empty entry":      {record{SecurityKeys: []securityKeyRecord{{}}}, false},
+		"duplicate":        {record{SecurityKeys: []securityKeyRecord{entry("a"), entry("a")}}, false},
 	} {
 		if got := tc.r.validKeys(); got != tc.want {
 			t.Errorf("%s: %v", name, got)
@@ -898,7 +815,7 @@ func TestSecurityKeyEdges(t *testing.T) {
 		t.Fatalf("removed the wrong key: %+v", st.Keys)
 	}
 	x.app.mu.Lock()
-	checks, _, err := x.app.s.loadKeyChecks()
+	checks, err := x.app.s.loadKeyChecks()
 	x.app.mu.Unlock()
 	must(t, err)
 	if len(checks) != 1 {
@@ -967,7 +884,7 @@ func TestSecurityKeyEdges(t *testing.T) {
 	// A record with broken key fields does not load.
 	broken := *rec
 	broken.SecurityKeys = slices.Clone(rec.SecurityKeys)
-	broken.SecurityKeys[0].Check = nil
+	broken.SecurityKeys[0].Check = keyCheck{}
 	must(t, x.app.saveRecord(&broken))
 	if _, err := x.app.loadRecord(); err == nil {
 		t.Fatal("a record without a check loaded")
@@ -989,14 +906,14 @@ func TestSecurityKeyEdges(t *testing.T) {
 	s := x.app.s
 	authority := s.rec.Authority
 	s.rec.Authority = logs.ID{9}
-	_, _, foreign := s.loadKeyChecks()
+	_, foreign := s.loadKeyChecks()
 	s.rec.Authority = authority
 	eight := map[logs.Hash]keyCheck{}
 	for i := range maxKeyEntries {
 		eight[logs.Hash{byte(i)}] = keyCheck{AAGUID: make([]byte, aaguidSize)}
 	}
 	must(t, s.saveKeyChecks(eight))
-	_, _, full := s.loadKeyChecks()
+	_, full := s.loadKeyChecks()
 	must(t, s.saveKeyChecks(s.checks))
 	x.app.mu.Unlock()
 	if foreign == nil || full != nil {
@@ -1029,35 +946,34 @@ func TestSecurityKeyEdges(t *testing.T) {
 	}
 }
 
-// TestKeyChecksLegacy (07 KS-9): a version 1 record whose entry the copy lacks, while the copy holds as many other
-// checks, gets the entry's zero check written; a device without keys drops stale checks.
-func TestKeyChecksLegacy(t *testing.T) {
+// TestKeyChecksMissing (07 KS-9): an entry that the sealed copy lacks, whatever else the copy holds, or a missing copy
+// stops the unlock; a device without keys drops stale checks.
+func TestKeyChecksMissing(t *testing.T) {
 	_, x := paired(t)
 	x.app.cfg.SecurityKeys = ctaptest.New(ctaptest.Config{BuiltInUV: true}).Opener()
 	must(t, x.b.EnrollSecurityKey(""))
+	stale := map[logs.Hash]keyCheck{{0xee}: {AAGUID: make([]byte, aaguidSize)}}
+	good, err := os.ReadFile(filepath.Join(x.dir, fileKeyChecks))
+	must(t, err)
 	x.app.mu.Lock()
-	must(t, x.app.s.saveKeyChecks(map[logs.Hash]keyCheck{{0xee}: {AAGUID: make([]byte, aaguidSize)}}))
+	must(t, x.app.s.saveKeyChecks(stale))
 	x.app.mu.Unlock()
 	must(t, x.b.Lock())
+	wantCode(t, x.b.Unlock(), CodeUnlockFailed)
+	must(t, os.Remove(filepath.Join(x.dir, fileKeyChecks)))
+	wantCode(t, x.b.Unlock(), CodeUnlockFailed)
+	must(t, os.WriteFile(filepath.Join(x.dir, fileKeyChecks), good, 0o600))
 	must(t, x.b.Unlock())
-	x.app.mu.Lock()
-	checks, _, err := x.app.s.loadKeyChecks()
-	unchecked := len(x.app.s.unchecked)
-	x.app.mu.Unlock()
-	must(t, err)
-	if _, stale := checks[logs.Hash{0xee}]; stale || len(checks) != 1 || unchecked != 1 {
-		t.Fatalf("copy %v, %d unchecked", checks, unchecked)
-	}
 	st, err := x.b.GetSecurityKey()
 	must(t, err)
 	must(t, x.b.RemoveSecurityKey(st.Keys[0].ID))
 	x.app.mu.Lock()
-	must(t, x.app.s.saveKeyChecks(map[logs.Hash]keyCheck{{0xee}: {AAGUID: make([]byte, aaguidSize)}}))
+	must(t, x.app.s.saveKeyChecks(stale))
 	x.app.mu.Unlock()
 	must(t, x.b.Lock())
 	must(t, x.b.Unlock())
 	x.app.mu.Lock()
-	checks, _, err = x.app.s.loadKeyChecks()
+	checks, err := x.app.s.loadKeyChecks()
 	x.app.mu.Unlock()
 	must(t, err)
 	if len(checks) != 0 {

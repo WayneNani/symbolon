@@ -132,9 +132,7 @@ new Postgres admin password, dropping leftover roles with the prefix (BR-24).
   "max_roles"}`: `admin` a reference of BR-2 to a login item (field `username`, value = password); `tls` is
   `"verify-full"` (default) or `"disable"`, which is accepted only for a loopback `host` (tests); `ca` an optional
   PEM reference; `max_roles` the most live dynamic users of this target (1…1000, default 20). Identifiers
-  (`database`, template roles) match `[a-z_][a-z0-9_]{0,62}`. The former member `owner` (a role that received the
-  objects of dropped dynamic users) is a policy error with its own reason (BR-25), so that a policy written for it
-  stops issuing before its objects would be dropped.
+  (`database`, template roles) match `[a-z_][a-z0-9_]{0,62}`.
 - BR-12 (SSH CAs): at most 8, each `{"name", "key"}` with `key` a reference of BR-2 to an ssh-key item: the private
   key (field kind `ssh-private-key`) and, if it is passphrase-protected, the item's `passphrase` field (09 SA-3
   limits apply). Ed25519, ECDSA P-256/384/521 and RSA (3072…8192 bits, signatures `rsa-sha2-512`) are accepted.

@@ -30,7 +30,7 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Einrichten | `setup()`, `startPairing(server, handle, deviceName)` → Code (130 Bit), `awaitPairing()`, `cancelPairing()` |
 | Sperre | `lockState()`, `unlock()`, `lock()` |
 | Fehlender Zustand, Bestätigung (spec/07 CS-23) | `startNewState()` nach dem Code `state-missing` und der Zustimmung des Nutzers; `startConfirmation()` → Code, `awaitConfirmation()`, `cancelConfirmation()` |
-| Wartende Tresore (spec/05 SH-11) | `waitingVaults(after)` seitenweise mit Besitzer, Sicherheitsnummer und Rolle, `acceptVaultOwner(vaultId, name)`, `declineVault(vaultId)`; `overview().waiting`/`moreWaiting`, `ownerAccepted` je Tresor |
+| Wartende Tresore (spec/05 SH-11) | `waitingVaults(after)` seitenweise mit Besitzer, Sicherheitsnummer und Rolle, `acceptVaultOwner(vaultId, name)`; `overview().waiting`/`moreWaiting` |
 | Sync | `syncStatus()`, `syncNow()` |
 | Einträge | `overview()`, `listItems(scope, vaultId, text, filter)`, `item(id)`, `revealField(itemId, fieldId)`, `copyField(…)`, `totpCode(itemId)`, `copyTotpCode(itemId)`, `openURL(itemId, i)`, `setFavorite(…)` |
 | Schreiben | `generatePassword()`, `ItemDraft` (`addURL`, `addTag`, `addField` mit Wert, `keepField(id, …)` für einen unveränderten verdeckten Wert, `setTotpSecret`), `createItem(vaultId, draft)`, `updateItem(itemId, draft)`, `saveToPersonal(itemId, draft)` nach `write-lost`; nach `saved-unread` ist die Änderung gespeichert, der Editor schließt |
@@ -305,8 +305,6 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   Aus einem angehaltenen Tresor kommen weder Autofill noch Passkeys, Agenten-Anfragen oder Teilen-Links (`vault-stopped`).
 - **Wartende Tresore** (spec/05 SH-11): Tresore von Konten, die kein Kontakt sind, fehlen überall, auch im Autofill, und
   stehen nur hier, mit Konto und Sicherheitsnummer. „Annehmen …“ zeigt die Nummer groß und fragt nach einem Namen.
-  Ein Tresor in Benutzung, dessen Besitzer nie angenommen wurde, steht als Zeile über der Tresorliste („Besitzer
-  prüfen“) und lässt sich abgeben.
 - **Fehlender Zustand** (spec/07 CS-23): Der Sperrbildschirm bietet „Neu beginnen …“ mit Rückfrage an. Danach ist das
   Gerät unbestätigt; „Gerät bestätigen“ zeigt den Code, den man auf einem bestätigten Gerät eintippt.
 - **Alarm-Band**: Solange `overview().alarm` gilt, steht über jeder entsperrten Ansicht „Sicherheitsalarm …“ mit

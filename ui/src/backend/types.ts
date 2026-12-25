@@ -144,8 +144,6 @@ export interface VaultSummary {
   itemCount: number;
   /** False for read-only shares; the editor offers only writable vaults. */
   writable: boolean;
-  /** False for a vault in use whose owner the user never accepted (spec/05 SH-11, consent-types.ts). */
-  ownerAccepted: boolean;
 }
 
 export interface Overview {
@@ -870,8 +868,6 @@ export const ERROR_CODES = [
   'security-key-broker',
   /** The connected key holds none of this device's credentials: it does not unlock this device (KS-10). */
   'security-key-unknown',
-  /** A key enrolled before the checks of KS-14c cannot become the only way in; remove it and add it again (KS-11). */
-  'security-key-unchecked',
   /** Another security-key ceremony of this app is running. */
   'security-key-busy',
   /**
@@ -907,8 +903,6 @@ export const ERROR_CODES = [
    * to lose access may still have it.
    */
   'not-stored',
-  /** The server is too old for a removal, a new vault key or a release (spec/04 HD-12). It was not done. */
-  'server-update',
   /** The server runs another generation of the transparency log, which the user has not confirmed (spec/20 CL-1). */
   'tree-generation',
   /**

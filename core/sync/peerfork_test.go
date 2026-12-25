@@ -152,7 +152,7 @@ func TestPeerFork(t *testing.T) {
 	if n := len(z.e.State().Switches); n != len(st.Switches) {
 		t.Fatalf("switches after a restart: %d", n)
 	}
-	// Without a copy a log that holds the pin is no fork either (a state written before the copies existed).
+	// Without a copy a log that holds the pin is no fork either (CS-22).
 	z.resealState(func(s *sync.ClientState) { s.Copies = nil })
 	_, err = z.e.PeerForkOf(w.ctx, acct(x))
 	want(t, err, sync.ErrInvalid)

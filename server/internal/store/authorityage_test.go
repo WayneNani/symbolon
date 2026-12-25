@@ -7,7 +7,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// TestAuthorityAgeInDatabase (spec/05 AD-1, migration 00037): the database alone decides which authority may delete an
+// TestAuthorityAgeInDatabase (spec/05 AD-1): the database alone decides which authority may delete an
 // account, and the runtime role can neither set nor change the time of a registration.
 func TestAuthorityAgeInDatabase(t *testing.T) {
 	w := newWorld(t)

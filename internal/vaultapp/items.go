@@ -131,8 +131,7 @@ func (s *session) overview() Overview {
 	}
 	for i, v := range s.vaults {
 		o.Vaults = append(o.Vaults, VaultSummary{ID: v.id.String(), Name: v.name, Section: v.section,
-			Color: accentColors[i%len(accentColors)], ItemCount: counts[v.id], Writable: v.writable,
-			OwnerAccepted: !s.foreign(v)})
+			Color: accentColors[i%len(accentColors)], ItemCount: counts[v.id], Writable: v.writable})
 	}
 	o.SecurityAttention = s.healthReport().Count(func(f *health.Finding) bool { return f.Problem() })
 	alerts := s.alertList()

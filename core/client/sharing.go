@@ -3,7 +3,6 @@ package client
 import (
 	"bytes"
 	"context"
-	"errors"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -72,15 +71,11 @@ func (s *Session) ListOrgs(ctx context.Context) ([]sync.Membership, error) {
 
 // ListVaultMembers implements sync.Transport, page by page.
 func (s *Session) ListVaultMembers(ctx context.Context, vault sync.ID) ([]sync.Membership, error) {
-	out, err := s.listMemberships(func(after []byte) ([]*symbolonv1.Membership, bool, error) {
+	return s.listMemberships(func(after []byte) ([]*symbolonv1.Membership, bool, error) {
 		r, err := unary(ctx, s, s.svc.share.ListVaultMembers, &symbolonv1.ListVaultMembersRequest{VaultId: vault[:],
 			AfterAccountId: after, PageSize: membershipPage})
 		return r.GetMembers(), r.GetHasMore(), err
 	})
-	if errors.Is(err, ErrUnimplemented) {
-		return nil, sync.ErrOldServer
-	}
-	return out, err
 }
 
 // SetVaultMember implements sync.Transport.

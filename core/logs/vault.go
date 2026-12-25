@@ -263,25 +263,8 @@ func (v *VaultLog) RotationPending() bool {
 	return p
 }
 
-// ClosingPosition returns the seq of the last usable entry after which a head of the vault should follow (04 HD-10): an
-// entry that ends an account's right to write (revoke, set-role to read, resolve-fork), starts a new epoch (rotate) or
-// makes waiting heads of an account usable (an anchor with a release). Once the head chain holds a head at this
-// position or later, HD-4 keeps out every head that references an earlier one. 0: no such entry, or a barrier follows
-// the last one: it fixes the whole chain before it (HD-11), and every such entry after it is a barrier too (VL-12).
-func (v *VaultLog) ClosingPosition() uint64 {
-	if len(v.Barriers()) > 0 {
-		return 0
-	}
-	for seq := v.Head().Seq; seq > 0; seq-- {
-		if closes(v.entries[seq]) {
-			return seq
-		}
-	}
-	return 0
-}
-
-// closes reports whether an entry with a checked body ends a right to write, starts an epoch or releases waiting heads:
-// in version 3 it carries head (VL-11), before it asks for a head after it (ClosingPosition).
+// closes reports whether an entry with a checked body ends a right to write, starts an epoch or releases waiting heads
+// (VL-11).
 func closes(e *Entry) bool {
 	switch e.Type {
 	case TypeRevoke, TypeRotate, TypeResolveFork:

@@ -206,7 +206,7 @@ func (c *Session) SetOrgIdP(_ context.Context, org logs.ID, v logs.IdPPolicy, se
 	}
 	old, had := c.s.idp.mirrors[org]
 	if had && seq < old.seq {
-		return sync.ErrSequence // server/: never back to an older policy position (migration 00026)
+		return sync.ErrSequence // server/: never back to an older policy position
 	}
 	c.s.idp.mirrors[org] = idpMirror{v: v, seq: seq}
 	if had && old.v == v {

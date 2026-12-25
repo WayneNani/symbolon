@@ -377,8 +377,8 @@ Client hält; ohne CDN ist das die Gegenstelle der TLS-Verbindung. Der Server tr
 Client-Adresse (spec/05, OI-39). Läuft Caddy auf einem anderen Host, gehört dessen Adresse hinein, z. B.
 `SYMBOLON_TRUSTED_PROXIES=192.0.2.20/32`.
 
-**Anhänge (spec/04 §4.1).** Die verschlüsselten Stücke liegen in Postgres (`app.attachment_chunks`, Migration
-00008) und sind damit im normalen Datenbank-Backup. Jede Datei zählt gegen eine Quote je Tresor und je hochladendem
+**Anhänge (spec/04 §4.1).** Die verschlüsselten Stücke liegen in Postgres (`app.attachment_chunks`)
+und sind damit im normalen Datenbank-Backup. Jede Datei zählt gegen eine Quote je Tresor und je hochladendem
 Konto: `SYMBOLON_ATTACHMENT_VAULT_QUOTA` (Standard 2 GiB) und `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA` (Standard 8 GiB),
 in Bytes; `0` oder leer bedeutet Standard. Nicht abgeschlossene Uploads löscht der Server nach 24 Stunden.
 Stücke einer entfernten Datei bleiben bis zum endgültigen Löschen des Eintrags (OI-60). Die Datenbank wächst also
@@ -386,7 +386,7 @@ mit den Quoten; die Plattengröße der Datenbank-VM danach bemessen.
 
 **Einträge (spec/04 §3.1).** Auch die Revisionen der Einträge haben eine Quote je Tresor und je schreibendem Konto:
 `SYMBOLON_ITEM_VAULT_QUOTA` (Standard 1 GiB) und `SYMBOLON_ITEM_ACCOUNT_QUOTA` (Standard 4 GiB), in Bytes; `0` oder
-leer bedeutet Standard. Jede Revision zählt mit ihrer Größe plus 1 KiB, der Bestand zählt seit Migration 00039 mit.
+leer bedeutet Standard. Jede Revision zählt mit ihrer Größe plus 1 KiB.
 Üblich sind wenige KiB je Revision; der Standard reicht für Hunderttausende. Ist eine Quote voll, lehnt der Server
 neue Revisionen mit einer eigenen Meldung ab; Lesen und endgültiges Löschen gehen weiter (eine kleine Reserve ist dafür
 frei), und das Löschen gibt den Platz in der Quote zurück. Den Stand zeigt als Eigentümer der Datenbank:
@@ -444,7 +444,7 @@ durch wie den Ablauf). Der API-Server verschickt **keine** Mail und bekommt kein
 `symbolon-mailer` (eigenes Image, eigener Container, eigene Datenbankrolle) liest die Warteschlange und spricht als
 einziger mit einem SMTP-Server.
 
-1. Rolle anlegen (vor `symbolon-migrate`, dann vergibt Migration 00020 die Rechte selbst):
+1. Rolle anlegen (vor `symbolon-migrate`, dann vergibt die Migration die Rechte selbst):
    ```
    create role app_mailer login nosuperuser nocreatedb nocreaterole nobypassrls;
    alter role app_mailer set statement_timeout = '5s';
@@ -669,7 +669,7 @@ es nicht will, lässt den Dienst weg.
 
 ### 6b. Transparenz-Zeugen (optional, spec/20)
 
-Der Server führt ab Migration 00022 ein Transparenz-Log aller Konto-Log-Einträge (ein Merkle-Baum nach RFC 9162,
+Der Server führt ein Transparenz-Log aller Konto-Log-Einträge (ein Merkle-Baum nach RFC 9162,
 ein Blatt je Eintrag, angehängt in derselben Transaktion). Clients gleichen den Baum bei jedem Lauf ab. Ohne Zeugen
 erkennt das einen Fork, den der Server in seinen einen Baum schreibt, aber nicht einen Server, der einem Client einen
 eigenen Baum zeigt. Dagegen helfen **Zeugen**: kleine Programme (`symbolon-witness`) ohne Datenbank, ohne Konten und
@@ -831,8 +831,7 @@ Er speichert eine Anmeldung nur unter genau dem Spiegel (Issuer, Client-ID, `max
 Token geprüft hat; ändert ein Owner den Spiegel gleichzeitig, etwa um die Gruppe einzutragen, scheitert die Anmeldung
 und das Mitglied meldet sich neu an (24 IP-11). Ohne gültige Anmeldung hat ein Mitglied in der Organisation keine
 Rolle, auch nicht für Zugriffsanfragen an ihre verknüpften Tresore und nicht beim Hinzufügen von Org-Mitgliedern zu
-eigenen Tresoren (24 IP-14). Migration 00027 gibt der Funktion für die Anmeldung eine neue Signatur: Zwischen
-`symbolon-admin migrate` und dem Neustart des Servers scheitern neue IdP-Anmeldungen; bestehende gelten weiter.
+eigenen Tresoren (24 IP-14).
 Verzeichnis-Vorschläge (`org directory`) laufen nur im Client des Admins; der Server ist daran nicht beteiligt.
 
 ### 7. Prüfen
@@ -898,14 +897,14 @@ symbolon-healthcheck.timer`.
 ## Migrationen
 
 - Migrationen liegen eingebettet im Binary (`server/migrations`, goose). `symbolon-admin migrate` läuft als
-  `app_owner`, der Server hat nur `app_rw`, migriert nie selbst und startet nur auf genau seinem Schema. Bei Konten aus 0.1.x bricht `migrate` vor jeder
-  Änderung ab (Abschnitt „Upgrade“). `symbolon-admin status` zeigt Schema-Version und Zählerstände.
+  `app_owner`, der Server hat nur `app_rw`, migriert nie selbst und startet nur auf genau seinem Schema.
+  `symbolon-admin status` zeigt Schema-Version und Zählerstände.
   Weitere Befehle: `account disable`/`enable` (Abschnitt „Konten sperren und entsperren“), `delete-account` und
   `audit-retention` (Abschnitt „Konten löschen und Aufbewahrung des Audits“).
-- **Angewendete Migrationen ändern sich nie**, eine Korrektur ist eine neue Migration (`server-checks.yml` prüft das
-  gegen die PR-Basis). Neue Migrationen prüft **squawk** (gepinnte Version und Prüfsumme, `make lint-migrations`)
-  auf gefährliche Sperren und brechende Änderungen; 00001 bis 00025 sind älter als der Linter in der CI und bleiben
-  ungeprüft (`MIGRATIONS_LINT_AFTER` im Makefile). Jede neue Migration beginnt mit `SET LOCAL lock_timeout = '5s';`
+- **Angewendete Migrationen ändern sich nie**, eine Korrektur ist eine neue Migration. Angewendet heißt: im neuesten
+  Release ab v1.0 enthalten (`server-checks.yml` vergleicht mit dessen Tag; vorher prüft der Schritt nichts). Alle
+  Migrationen prüft **squawk** (gepinnte Version und Prüfsumme, `make lint-migrations`) auf gefährliche Sperren und
+  brechende Änderungen. Jede Migration beginnt mit `SET LOCAL lock_timeout = '5s';`
   und `SET LOCAL statement_timeout = '5min';`; eine bewusste Ausnahme steht als `-- squawk-ignore <regel>` mit
   Begründung in der Zeile davor.
 - Migrationen laufen nur vorwärts. Zurück geht es nur über ein Backup (siehe unten).
@@ -1015,14 +1014,14 @@ symbolon-admin account enable alice                                     # wieder
   `ResolveAccount` kennt das Handle nicht mehr, und der Abruf des Wiederherstellungsmaterials ist gesperrt. Der Befehl
   nennt die Zahl der beendeten Sitzungen; ein zweites `disable` beendet Sitzungen, die noch offen sind, und ändert
   sonst nichts.
-  Das gilt auch für eine Anmeldung, die beim Sperren gerade läuft (Migration 00035): Sie scheitert und lebt nach dem
+  Das gilt auch für eine Anmeldung, die beim Sperren gerade läuft: Sie scheitert und lebt nach dem
   Entsperren nicht auf. Antworten auf Kopplungs- und Maschinenanfragen gibt der Server so lange nicht heraus, und
   Push-Hinweise gehen erst nach dem Entsperren hinaus.
 - **Entsperren** hebt nur die Sperre auf. Beendete Sitzungen bleiben beendet; die Geräte melden sich neu an.
 - **Was bleibt:** Daten, Logs, Tresore und Mitgliedschaften bleiben unverändert; geteilte Tresore sehen das Konto
   weiter als Mitglied. Die Sperre ist reine Zugangskontrolle des Servers, kein Schutz der Daten gegenüber dem
   Betreiber (die Clients prüfen alles selbst, spec 02 §13).
-- **Freigabe- und Anfrage-Links** des Kontos ruhen, solange es gesperrt ist (Migration 00034, spec 08 SL-20,
+- **Freigabe- und Anfrage-Links** des Kontos ruhen, solange es gesperrt ist (spec 08 SL-20,
   18 RL-21): Öffnen, Einreichen und Code-Anforderung antworten wie bei einem unbekannten Link („abgelaufen,
   verbraucht oder widerrufen“) und zählen nichts; wartende Code-Mails gehen nicht hinaus. Gelöscht wird nichts: Nach
   dem Entsperren funktionieren die Links wieder, aber nur bis zu ihrem ursprünglichen Ablauf, denn die Laufzeit läuft
@@ -1033,7 +1032,7 @@ symbolon-admin account enable alice                                     # wieder
   gefunden“.
 - **Protokoll:** Jede Sperre und Entsperrung steht im `audit_log` (Tabelle `accounts`, Operation `DISABLE` bzw.
   `ENABLE`, Konto-ID als Zeilenschlüssel, ohne Akteur: der Betreiber), daneben die Änderungszeile des Audit-Triggers.
-  Die Laufzeitrolle `app_rw` kann die Funktion nicht aufrufen (Migration 00032).
+  Die Laufzeitrolle `app_rw` kann die Funktion nicht aufrufen.
 
 ## Konten löschen und Aufbewahrung des Audits (spec 05 §15)
 
@@ -1125,70 +1124,18 @@ startet nur, wenn beide gleich sind. Sonst endet er mit Code 1 und einer Zeile i
 
 Geprüft wird nur beim Start. Deshalb den Server vor `migrate` stoppen (Schritt 4), sonst arbeitet der alte bis zu seinem
 nächsten Neustart auf dem neuen Schema. `app_rw` darf dafür genau die Spalte `version_id` von `public.goose_db_version`
-lesen (Migration 00040). Wer ein Backup ohne Rechte zurückspielt (`pg_restore --no-privileges`), sieht ebenfalls „older“;
+lesen. Wer ein Backup ohne Rechte zurückspielt (`pg_restore --no-privileges`), sieht ebenfalls „older“;
 dann fehlen `app_rw` alle Rechte, nicht nur dieses.
 
-**Migration 00042 (C2SP-Checkpoints, spec/20):** Sie löscht die gespeicherten Gegenzeichnungen. `SYMBOLON_WITNESSES`
-mit den alten Kennungen (64 Hex-Ziffern) lässt den neuen Server nicht starten: die Zeile vor dem Upgrade entfernen, danach
-wie in Abschnitt 6b Checkpoints einschalten und jeden Zeugen mit der neuen Version in einem neuen Verzeichnis einrichten.
-
-- **Server und alle Geräte zusammen aktualisieren, auch ohne Zeugen.** Trifft ein alter Client auf den neuen Server oder ein
-  neuer auf den alten, prüft er den Baum nicht und gibt keine Schlüssel an andere Konten weiter (Teilen, Entzug, Rotation
-  geteilter Tresore). Lesen und Schreiben gehen weiter.
-- **Nicht zurück:** Ein älterer Client öffnet ein Datenverzeichnis nicht mehr, das der neue benutzt hat („invalid client
-  state“). Er ändert es nicht.
-- **Clients verlangen nach dem Update keine Zeugen mehr**, bis die Nutzer die neuen Prüfschlüssel eintragen
-  (`symbolon transparency witness add`, `witness require`). Bis dahin vergleichen sie nur mit dem Baum des Servers.
-- **Zeugen mit Push-URL:** Der Server spricht sie über HTTPS nach außen an. Den Ausgang auf sie begrenzen (Abschnitt 6b).
-
-**Migration 00041 (Entzug nennt den letzten Kopf, spec/04 SY-10, HD-12, spec/05 RV-9):** Die Reihenfolge ist wichtig:
-
-1. **Zuerst den Server.** Mit einem älteren Server verweigern die neuen Clients jeden Entzug, die Herabstufung auf Lesen,
-   die Rotation eines Tresorschlüssels, `vault release` und das Auflösen eines Tresor-Forks („the server is too old for
-   this“, in den Apps „Der Server ist zu alt“). Auch ein Gerät lässt sich dann nicht entfernen, wenn das Konto einen Tresor
-   außer dem persönlichen verwaltet. Geändert wird dabei nichts. Lesen, Schreiben und neue Freigaben gehen weiter. War beim
-   Update der Clients noch eine Rotation offen, können die Admins des Tresors bis zum Update des Servers auch nichts
-   schreiben.
-2. **Dann alle Geräte und Maschinen aller Mitglieder**, bevor jemand mit einem neuen Client etwas entzieht, rotiert oder ein
-   Gerät entfernt. Der erste solche Eintrag hat ein neues Format: Ältere Clients melden für diesen Tresor „update needed“
-   und benutzen ihn bis zu ihrem Update nicht mehr. Sie verlieren dabei nichts; persönlicher Tresor und andere Tresore
-   laufen weiter. Eine Maschine (`symbolon read`, `symbolon run`) bekommt aber keine Geheimnisse mehr. Welche Version die
-   anderen haben, zeigt kein Client an: vorher nachfragen.
-3. **Nicht zurück:** Ein älterer Client liest einen Tresor mit einem solchen Eintrag nicht mehr. Bricht ein Vorgang gerade ab,
-   während man zurückgeht, öffnet der ältere Client auch den lokalen Zustand nicht („invalid client state“); er ändert ihn
-   nicht, mit dem neuen geht es weiter.
-
-Ältere Clients arbeiten bis dahin mit dem neuen Server weiter. Die Migration ändert keine vorhandenen Zeilen und braucht nur kurze Sperren. Seitdem lehnt
-der Server eine Rechteänderung ab, die aus einem älteren Stand des Tresor-Logs stammt als die letzte; der Client gleicht
-dann ab, zu tun ist nichts.
+**Stände vor 1.0** haben kein Upgrade: Ihre Datenbank hat ein anderes Schema, der Server startet auf ihr nicht („newer
+than this server“), und `symbolon-admin migrate` ändert sie nicht. Server mit einer leeren Datenbank neu aufsetzen, Konten,
+Geräte und Maschinen neu anlegen.
 
 **Nach einem Restore** aus einem älteren Backup fehlen dem Server womöglich Änderungen, die Geräte schon kennen. Solche Geräte
 halten den Tresor an und können dort niemandem den Zugriff entziehen, bis die Änderungen wieder da sind. Ein Admin, dessen Gerät
 sie nie gesehen hat, kann es. Meldet ein Client „beschädigte Änderungen“ (CLI: „do not pass the check“), zuerst Datenbank und
 Speicher prüfen und möglichst ein heiles Backup zurückspielen. Die Mitglieder sollen bis dahin **nichts bestätigen**: Eine
 Bestätigung ist endgültig, danach hilft nur ein neuer Tresor ([cli.md](cli.md), „Beschädigte Änderungen“).
-
-**Von 0.1.x** gibt es kein Upgrade der Daten: Spätere Versionen lesen Konten, Maschinen und Verzeichnisse von 0.1 nicht
-(spec/28 CM-5). Enthält die Datenbank welche, bricht `symbolon-admin migrate` ab, bevor es etwas ändert, und nennt ihre
-Zahl; die Unit `symbolon-migrate` endet dann mit einem Fehler, und Schritt 4 startet den Server nicht. Nur dieser Befehl
-migriert, der Server selbst ändert das Schema nie. Dann:
-
-1. Digest (bzw. Binaries) wieder auf 0.1.x setzen, `systemctl daemon-reload`, `systemctl start symbolon-server`. Die
-   Datenbank ist unverändert, der alte Server läuft damit weiter; der neue würde auf ihr nicht starten.
-2. Jedes Konto mit den Programmen von 0.1.x exportieren ([cli.md](cli.md), „Verzeichnisse, Konten und verschlüsselte
-   Exporte von 0.1.x“).
-3. Neuen Digest eintragen und einmal mit dem Schalter migrieren: `symbolon-admin migrate --abandon-0.1` (Variante A: das
-   Skript aus Schritt 5 der Einrichtung; Variante B: mit der Umgebung aus `symbolon-migrate.service`). Danach den Server
-   starten, Konten und Maschinen neu anlegen und die Exporte importieren. Einfacher ist oft eine neue, leere Datenbank:
-   Sie braucht keinen Schalter.
-4. Die alten Konten mit `symbolon-admin delete-account <handle> --yes` entfernen. Solange sie da sind, verlangt jedes
-   weitere `migrate` den Schalter, und ihr Handle ist belegt; wer ihn behalten will, löscht das alte Konto vor dem neuen
-   Anlegen.
-
-Nach dem Upgrade auf Migration 00033 (Maschinenfenster, spec/05 MA-7) gibt eine neue Maschine ihre Anfrage erst ab,
-wenn auf einem Gerät des Eigentümers `symbolon machine approve` läuft (es öffnet das Fenster und wartet). Admin-Geräte
-mit einer älteren CLI öffnen das Fenster nicht und können keine neue Maschine mehr freigeben: zuerst die CLI
-aktualisieren. Schon freigegebene Maschinen sind nicht betroffen.
 
 Kein `AutoUpdate=registry`: Ein Upgrade ist eine geprüfte Änderung. Zurück auf die alte Version geht nur, wenn keine
 Migration lief (sonst startet sie nicht, siehe „Schema-Version“); dann das Backup zurückspielen.

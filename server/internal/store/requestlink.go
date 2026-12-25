@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Request links (spec/18 §7, migration 00017). The store never sees the link key, the password, the request's keys
+// Request links (spec/18 §7). The store never sees the link key, the password, the request's keys
 // or the target vault; it keeps terms, sealed form, verifier, the requester's wrapped state and the submissions, and
 // app.submit_request_link ends a request with its last allowed submission.
 

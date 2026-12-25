@@ -61,7 +61,7 @@ func TestWaitingVaults(t *testing.T) {
 	}
 	ov, err := p.app.Overview()
 	must(t, err)
-	if ov.Waiting != 1 || ov.MoreWaiting || ov.Vaults.Len() != 1 || !ov.Vaults.Get(0).OwnerAccepted {
+	if ov.Waiting != 1 || ov.MoreWaiting || ov.Vaults.Len() != 1 {
 		t.Fatalf("%+v", ov)
 	}
 	ws, err := p.app.WaitingVaults("")
@@ -70,10 +70,9 @@ func TestWaitingVaults(t *testing.T) {
 		t.Fatalf("%+v", ws)
 	}
 	if g := ws.Get(0); g.ID != v.String() || g.Kind != "account" || g.OwnerID != o.d.Log().Account().String() ||
-		g.SafetyNumber == "" || g.Role != "write" || g.OwnerName != "" || g.InUse || g.Name != "" || g.Problem != "" {
+		g.SafetyNumber == "" || g.Role != "write" || g.OwnerName != "" || g.Problem != "" {
 		t.Fatalf("%+v", g)
 	}
-	must(t, p.app.DeclineVault(v.String())) // it waits: nothing changes
 	wantCode(t, p.app.AcceptVaultOwner(v.String(), ""), vaultapp.CodeInvalid)
 	must(t, p.app.AcceptVaultOwner(v.String(), "bank"))
 	if c, l := seen(); c != 1 || l != 1 {

@@ -232,8 +232,7 @@ func TestRule_FR5_ForgedResolutionCLI(t *testing.T) {
 	}
 }
 
-// TestForkWithoutCopy: a state written before the copy existed (07 CS-13 migration) cannot compare a fork; any
-// successful run writes the copy.
+// TestForkWithoutCopy: a state without a copy of the own branch (07 CS-13) cannot compare a fork.
 func TestForkWithoutCopy(t *testing.T) {
 	t.Parallel()
 	_, _, b, _, _ := forkWorld(t, true)
@@ -241,8 +240,8 @@ func TestForkWithoutCopy(t *testing.T) {
 	b.fail("keeps no copy of its own branch", "", "fork")
 }
 
-// TestCopyMigration: a device whose state has no copy yet (an older version wrote it) gets one with its next run.
-func TestCopyMigration(t *testing.T) {
+// TestCopyReturns: a device whose state has no copy gets one with its next run, if it fits.
+func TestCopyReturns(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	a := w.cli()
@@ -257,7 +256,7 @@ func TestCopyMigration(t *testing.T) {
 	}
 }
 
-// stripCopy removes the account-log copy from a cli's client state, as an older version wrote it.
+// stripCopy removes the account-log copy from a cli's client state, as if it were too large.
 func stripCopy(t *testing.T, c *cli) {
 	t.Helper()
 	rewriteState(t, c, func(st *sync.ClientState) { st.AccountLog = nil })

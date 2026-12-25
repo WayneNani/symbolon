@@ -52,7 +52,7 @@ func openDevice(ctx context.Context, e *env) (*device, error) {
 
 // openOwn opens the device for 'symbolon fork' (03 FR-5, OI-40): on the copy of its own branch that the client
 // state keeps (07 CS-13), so that a served branch can be compared with it after a restart. It neither uploads nor
-// refreshes; the caller syncs the account log. A state without a copy (written by an older version) falls back to
+// refreshes; the caller syncs the account log. A state without a copy (sync.MaxAccountCopy) falls back to
 // the served log, on which a fork stops as in openDevice.
 func openOwn(ctx context.Context, e *env) (*device, error) {
 	return openSession(ctx, e, onOwn)
@@ -205,8 +205,8 @@ func accountLogOf(ctx context.Context, conn Conn, acct logs.ID, st *sync.ClientS
 		return l, onCopy, err
 	}
 	if own {
-		return nil, false, fmt.Errorf("%w; this device keeps no copy of its own branch yet (its state was written by "+
-			"an older version), so it cannot compare the branches: resolve the fork with a recovery code on a device "+
+		return nil, false, fmt.Errorf("%w; this device keeps no copy of its own branch (the account log or the "+
+			"client state is too large for it), so it cannot compare the branches: resolve the fork with a recovery code on a device "+
 			"whose branch the server serves", err)
 	}
 	return nil, false, fmt.Errorf("%w; writes are stopped (FR-4): 'symbolon fork' compares both branches", err)
@@ -282,6 +282,9 @@ func (x *device) refresh(ctx context.Context) error {
 	if err := x.pinOrgs(ctx); err != nil {
 		return err
 	}
+	if err := x.acceptRecorded(ctx); err != nil {
+		return err
+	}
 	// Org logs before vaults: an org-owned vault validates only against an org log that does not wait for the own
 	// anchor (VL-7, AN-1), so an interrupted re-anchoring completes the org anchors first (RV-2a).
 	x.resumeOrgAnchors(ctx)
@@ -342,10 +345,19 @@ func (x *device) refresh(ctx context.Context) error {
 // devicelayer.Session.PinOrgs).
 func (x *device) pinOrgs(ctx context.Context) error { return x.layer().PinOrgs(ctx) }
 
+// acceptRecorded accepts the contacts that another own device recorded (05 SH-11).
+func (x *device) acceptRecorded(ctx context.Context) error {
+	personal, err := x.plains(x.personal())
+	if err != nil {
+		return err
+	}
+	return x.eng.AcceptRecorded(ctx, devicelayer.Contacts(personal))
+}
+
 // syncOrgs is the pre-rotation sync of the org logs before the recovery rotation (05 §4 step 9, §6 step 1): the
 // position it validates is the one the re-anchoring compares with (03 AN-2, OI-83). A log the server no longer
-// serves to the account (removed from the org), a log of an org that is not pinned and a log that waits for an
-// anchor are left alone; any other failure stops before the rotation, which a later run completes.
+// serves to the account (removed from the org) and a log that waits for an anchor are left alone; any other failure
+// stops before the rotation, which a later run completes. The refresh before pinned every org of the directory.
 func (x *device) syncOrgs(ctx context.Context) error {
 	orgs, err := x.reanchorOrgs()
 	if err != nil {
@@ -353,8 +365,7 @@ func (x *device) syncOrgs(ctx context.Context) error {
 	}
 	for _, o := range orgs {
 		_, err := x.eng.SyncOrg(ctx, o.ID)
-		if err == nil || errors.Is(err, logs.ErrAnchorPending) || errors.Is(err, logs.ErrUnauthorised) ||
-			orgRefused(err) {
+		if err == nil || errors.Is(err, logs.ErrAnchorPending) || orgRefused(err) {
 			continue
 		}
 		return fmt.Errorf("org %s: %w", o.Name, err)
@@ -416,7 +427,7 @@ func (x *device) gossip(ctx context.Context) error {
 	}
 	for _, v := range x.eng.Uncompared() {
 		fmtNotice(x.e, fmt.Sprintf("vault %s: not compared with your other devices yet: it waits for the next sync of "+
-			"another member or device", shortID(v)))
+			"another member or device, or for your decision about the changed log of a contact", shortID(v)))
 	}
 	_, err := x.eng.PublishGossip(ctx, x.d.AK(), x.d.AKEpoch())
 	return err
@@ -487,8 +498,8 @@ func (x *device) anchorVault(ctx context.Context, vault logs.ID) error {
 
 // settleVault completes what earlier operations left open in a synced vault (devicelayer): the empty head that a
 // rotation of the account left out while the vault waited for a release (AnchorOwed, 03 AN-2, AN-4), the vault rotation
-// a removal left out and the closing head after it (SettleVault, 05 RV-7, 04 HD-10). A failure, and a rotation that
-// only another account can append, is reported on every run, not fatal.
+// a removal left out (SettleVault, 05 RV-7). A failure, and a rotation that only another account can append, is
+// reported on every run, not fatal.
 func (x *device) settleVault(ctx context.Context, name string, vault logs.ID) {
 	l := x.layer()
 	for _, err := range []error{l.AnchorOwed(ctx, vault), l.SettleVault(ctx, vault)} {

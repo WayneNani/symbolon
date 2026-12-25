@@ -9,7 +9,7 @@ import (
 )
 
 // Sharing between accounts (spec/05 §8, §9). Vault and org membership is a server-side access mirror that clients
-// maintain; the database decides who may read and write which opaque bytes (migration 00005).
+// maintain; the database decides who may read and write which opaque bytes.
 
 // Log kinds of app.log_entries.
 const (
@@ -82,9 +82,8 @@ func (s *Store) ListVaultMembers(ctx context.Context, id Identity, vault, after 
 // SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). A new member
 // must share an org with the caller (ErrForbidden otherwise); removing the last admin is ErrInvalid. logSeq is the
 // position in the vault log that the role comes from: ErrConflict beyond the last stored entry and before the position of
-// the account's last accepted change (spec/05 RV-9). Nil comes from a client of before and counts as the last stored
-// position; ErrConflict once an entry of the vault names a head.
-func (s *Store) SetVaultMember(ctx context.Context, id Identity, vault, account ID, role string, logSeq *int64) error {
+// the account's last accepted change (spec/05 RV-9).
+func (s *Store) SetVaultMember(ctx context.Context, id Identity, vault, account ID, role string, logSeq int64) error {
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "select app.set_vault_member($1, $2, $3, $4)", uid(vault), uid(account), role, logSeq)
 		return err
@@ -228,7 +227,7 @@ type PeerLog struct {
 
 // GetPeerLog returns at most limit entries of another account's log from seq on, for a caller that may read it in
 // full (a co-member, an author, AD-5) or only a prefix, as a former co-member or as a member of a vault the account
-// has left, whose rows end at the larger recorded cut-off (Prefix, migrations 00011 and 00012). An account the caller
+// has left, whose rows end at the larger recorded cut-off (Prefix). An account the caller
 // may not read at all is ErrNotFound, like an unknown one.
 func (s *Store) GetPeerLog(ctx context.Context, id Identity, account ID, from int64, limit int) (PeerLog, error) {
 	var out PeerLog

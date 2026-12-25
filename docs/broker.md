@@ -102,12 +102,6 @@ Migrationen, deren Objekte bleiben sollen, laufen deshalb als `app_owner`: `SET 
 `SET`, ohne `INHERIT`; Beispiel: [examples/broker/forgejo-migrate.yml](examples/broker/forgejo-migrate.yml)). Damit bekommt diese eine Vorlage bewusst die Rechte des
 Eigentümers; Vorlagen anderer Jobs bekommen sie nicht. `CREATE` auf `public` braucht die Vorlage dann nicht.
 
-Umstieg von älteren Versionen: Das Policy-Feld `owner` gibt es nicht mehr; eine Policy, die es noch enthält, ist
-ungültig (nichts wird ausgestellt, nichts aufgeräumt), bis es entfernt ist. Vorher prüfen, welche Objekte noch
-dynamischen Nutzern gehören (`SELECT … FROM pg_class WHERE pg_get_userbyid(relowner) LIKE 'symbolon_broker_%'`),
-und sie gegebenenfalls von Hand mit `ALTER … OWNER TO app_owner` übernehmen. `GRANT app_owner TO broker_admin`
-kann entfallen.
-
 Vorlagenrollen sind `NOLOGIN` und dürfen (auch über Mitgliedschaften) weder `SUPERUSER` noch `CREATEROLE`,
 `CREATEDB`, `REPLICATION` oder `BYPASSRLS` erreichen und in keiner eingebauten Rolle `pg_*` Mitglied sein
 (`pg_execute_server_program` etwa ist eine Shell als Betriebssystemnutzer der Datenbank, `pg_read_all_data` liest

@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 )
@@ -12,6 +13,7 @@ import (
 // in it counts for nothing.
 func TestRecords(t *testing.T) {
 	a, b, hash := logs.NewID(), logs.NewID(), logs.HashOf([]byte("genesis"))
+	kid := crypto.Kid{7}
 	rec := func(tag, name string, kv ...string) *items.Plain {
 		fields := map[string]string{}
 		for i := 0; i < len(kv); i += 2 {
@@ -26,17 +28,21 @@ func TestRecords(t *testing.T) {
 		rec(TagContact, "Bob", LabelAccount, a.String()+"ab"),
 		rec(TagContact, "Bob", LabelAccount, a.String()+"zz", "a", a.String(), "z", a.String()), // ids in other fields
 		rec(TagContact, "Bob", LabelAccount, b.String()),
+		NewContact("Cleo", logs.AccountRef{Account: b, Genesis: kid}),
+		rec(TagContact, "Dan", LabelAccount, "zz", LabelIdentity, kid.String()),
+		rec(TagContact, "Eve", LabelAccount, a.String(), LabelIdentity, "abcd"),
+		rec(TagOrg, "no contact", LabelAccount, a.String(), LabelIdentity, kid.String()),
 		rec(TagVault, "prod", LabelVault, a.String()),
 		rec(TagVault, "bad", LabelVault, "abcd"),
 		rec(TagVault, "dev", LabelVault, b.String()),
 		rec(TagOffboarding, "prod", LabelVault, b.String(), LabelMember, a.String()), // no vault of the directory
 		rec(TagOrg, "Team", LabelOrg, a.String(), LabelGenesis, hash.String()),
-		rec(TagOrg, "old", LabelOrg, b.String()),
+		rec(TagOrg, "none", LabelOrg, b.String()),
 		rec(TagOrg, "short", LabelOrg, b.String(), LabelGenesis, "abcd"),
 		rec(TagOrg, "bad", LabelGenesis, hash.String()),
 	}
 	contacts := Records(vault, TagContact)
-	if len(contacts) != 6 || contacts[0].Name != "Ann" {
+	if len(contacts) != 9 || contacts[0].Name != "Ann" {
 		t.Errorf("contacts %+v", contacts)
 	}
 	for id, want := range map[logs.ID]string{a: "Ann", b: "Bob", {}: ""} {
@@ -49,11 +55,13 @@ func TestRecords(t *testing.T) {
 			t.Errorf("%s is %s, %v", name, id, ok)
 		}
 	}
+	if got := Contacts(vault); !reflect.DeepEqual(got, []logs.AccountRef{{Account: b, Genesis: kid}}) {
+		t.Errorf("accepted contacts %+v", got)
+	}
 	if got := Directory(vault); !reflect.DeepEqual(got, []Vault{{ID: a, Name: "prod"}, {ID: b, Name: "dev"}}) {
 		t.Errorf("directory %+v", got)
 	}
-	if got := Orgs(vault); !reflect.DeepEqual(got, []Org{{ID: a, Name: "Team", Genesis: &hash}, {ID: b, Name: "old"},
-		{ID: b, Name: "short"}}) {
+	if got := Orgs(vault); !reflect.DeepEqual(got, []Org{{ID: a, Name: "Team", Genesis: hash}}) {
 		t.Errorf("orgs %+v", got)
 	}
 	if _, ok := VaultTitle(vault); ok {
@@ -69,7 +77,7 @@ func TestRecords(t *testing.T) {
 	}
 }
 
-// TestRecordFormat: tags and labels are stored; another client and an older version read them.
+// TestRecordFormat: tags and labels are stored; other clients read them.
 func TestRecordFormat(t *testing.T) {
 	want := &items.Plain{Type: "note", Title: "n", Tags: []string{"symbolon:org"}, Fields: []items.Field{
 		{Kind: "text", Label: "account-id", Value: "4"}, {Kind: "text", Label: "group-id", Value: "3"},

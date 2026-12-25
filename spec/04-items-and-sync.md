@@ -247,20 +247,11 @@ revision. An empty vault hashes `CBOR([])`.
   IT-6 make readers reject such revisions once the head references the new state, but a writer that never sees the
   rotation (server withholds it) keeps writing under the old epoch. G7 is therefore conditional on writers having seen
   the rotation; own devices cross-check heads from phase 1 (07 §7).
-- HD-10 (closing head, OI-309): a head is judged at the log position it names (IT-3, HD-3), so an account that lost the
-  right to write can still sign a valid head for a position before the loss, as long as the chain has not passed that
-  position (HD-4). Entries that name the end of the chain (03 VL-11) settle that (HD-11), and no closing head follows
-  them. After such an entry **without** `head`, which only a client from before entry version 3 wrote, a client that
-  writes the vault moves the chain on: it writes an empty head (HD-8) at the new position, also as the first head of a vault that has none. Whether one is owed follows from the validated log and
-  the accepted head alone (`logs.VaultLog.ClosingPosition` lies after the head's `vault_log`), so nothing is recorded:
-  the next sync of any writer's client writes it. The
-  personal vault has a single author and is excepted (AN-2 covers its rotation). Limits: until the closing head is
-  accepted, the removed account together with the server can still insert heads for the old position, and a server that
-  withholds the closing head from a reader can show that reader such a chain; the reader then holds a fork, which the
-  cross-check finds between devices of one account (07 §7), not between accounts. A reader does not refuse a head only
-  because it names an older position than a removal the reader knows: a writer that has not seen the removal yet writes
-  exactly such heads (HD-9), other readers accept them, and the chain would split between honest clients. A closing head is owed only for an entry without `head` that no entry with `head`
-  follows, since a later barrier fixes the whole chain before it.
+- HD-10 (closing head after an entry without `head`): dropped (2026-12-24); every such entry names a head (03 VL-11).
+  What stays of it: a head is judged at the log position it names (IT-3, HD-3), and a reader does not refuse a head only
+  because it names an older position than a removal the reader knows. A writer that has not seen the removal yet writes
+  exactly such heads (HD-9), other readers accept them, and the chain would split between honest clients. HD-11 settles
+  which count.
 - HD-11 (barriers, OI-308): a barrier is a vault-log entry at position `q` that carries
   `head` (03 §5.1), here `(s, K)`; `null` counts as `s = −1`. The barriers in the usable part of the log count, that is
   before the first entry that waits for an anchor (AN-1); while the log waits, no heads are accepted, as today. For every
@@ -333,14 +324,9 @@ revision. An empty vault hashes `CBOR([])`.
   - While the vault log itself waits for an anchor, the client checks the heads against the whole valid log (without the
     anchors). The own `rotate` that anchors it (AN-2) and the entries of other admins are possible then, since naming
     accepts nothing; a release shows waiting entries and heads in one list.
-  - An end that the client cannot know is never signed: not from a copy without the server (07 CS-18), not when the served
+  - An end that the client cannot know is never signed: not from a copy without the server (07 CS-18;
+    `sync.HeadPage.Copy`), not when the served
     chain is shorter than the own accepted head or than a named head, not when the log moved on meanwhile.
-  - A client signs such an entry only for a server that states that it applies SY-10 (`sync.HeadPage.Binds`); otherwise it
-    refuses before it changes anything, also the role in the mirror, and asks for a server update
-    (`sync.ErrOldServer`). Falling back to entries without `head` would be a downgrade that any server could cause. At
-    such a server no removal, demotion to read, rotation, release or fork resolution of a shared or secrets vault is
-    possible (owner, decision E6); grants, items and the personal vault go on. A rotation that is owed already (05 RV-7) keeps
-    the admins from writing until the update. A rotation of the account asks before it begins (05 §6 step 1).
 
 ## 3. Sync
 
@@ -443,20 +429,19 @@ revision. An empty vault hashes `CBOR([])`.
   - An entry with `head = (s, K)` is stored only if the stored chain ends exactly at `s` with the hash `K`; one with
     `null` only if the vault has no head.
   - A head with `seq = n` for position `p` is stored only if for every stored entry with `head = (s, K)` at `q`:
-    `q > p` ⇒ `n ≤ s`; `n = s` ⇒ its hash is `K`; `q ≤ p` ⇒ `n > s`. If the vault has such an entry, a head
+    `q > p` ⇒ `n ≤ s`; `n = s` ⇒ its hash is `K`; `q ≤ p` ⇒ `n > s`. A head
     without a position is refused. All such entries count, not only the two around `p`: on a server that lost heads `s`
     can fall along the log.
   - Both checks and the insert run in one transaction under one lock per vault, and read after they hold it.
   - A refusal is `ErrConflict`, an ordinary lost race: sync, build again, retry. A refused object was never part of the
     chain, and an acknowledged write is never lost.
-  - `GetHeads` states that the server applies the rule (HD-12).
   - Wrong values of a member help it nothing: clients check the signed ones. It can stop the vault that way, as it can
     today with bytes nobody can read.
   - There is no exception, also not after a restore (OI-336, owner 2026-12-23): the re-upload (28 RU-3) stops before the
     first entry whose head the server lost, and an admin goes on with `resolve-fork` (03 VL-10).
-  - Implemented in migration 00041 (`app.check_log_chain`, `app.check_head_chain`) and `testing/harness/memserver`; both
+  - Implemented in `app.check_log_chain` and `app.check_head_chain` and `testing/harness/memserver`; both
     pass one table of decisions (`testing/harness/headcases`). Clients state the position with every head
-    (`sync.HeadAppend.LogSeq`) and learn from `sync.HeadPage.Binds` whether the server applies the rule (HD-12).
+    (`sync.HeadAppend.LogSeq`).
 
 ### 3.1 Storage quota of item revisions (OI-315)
 
@@ -535,7 +520,7 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   would exceed either is refused (`ResourceExhausted`, `sync.ErrRateLimited`). The defaults are 2 GiB per vault and
   8 GiB per account (server configuration `SYMBOLON_ATTACHMENT_VAULT_QUOTA`, `SYMBOLON_ATTACHMENT_ACCOUNT_QUOTA`, in
   bytes). Clients additionally refuse attachments above their own limit before encrypting (CLI: 256 MiB by default).
-- AT-9 (storage choice): chunks are stored in Postgres (`bytea`, migration 00008) rather than a blob directory: the
+- AT-9 (storage choice): chunks are stored in Postgres (`bytea`) rather than a blob directory: the
   same RLS + FORCE, role checks and audit trigger as item blobs, no file paths built from request data (no traversal,
   no symlink races, no file-descriptor exhaustion), deletion in the same transaction as the purge (TR-5), one backup
   path (the existing Postgres backup) and no second store to secure and monitor. The cost (database size, about

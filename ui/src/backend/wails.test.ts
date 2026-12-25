@@ -216,7 +216,6 @@ const importCases: [keyof ImportBackend, string, unknown[]][] = [
 const consentCases: [keyof ConsentBackend, string, unknown[]][] = [
   ['getWaitingVaults', 'GetWaitingVaults', ['v']],
   ['acceptVaultOwner', 'AcceptVaultOwner', ['v', 'bob']],
-  ['declineVault', 'DeclineVault', ['v']],
 ];
 
 const contactCases: [keyof ContactsBackend, string, unknown[]][] = [

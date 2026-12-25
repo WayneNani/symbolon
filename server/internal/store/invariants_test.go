@@ -107,7 +107,7 @@ var invariants = []struct{ name, sql string }{
 		          'create_agent_request', 'get_agent_decision', 'list_agent_requests', 'put_agent_decision',
 		          'purge_agent_requests', 'agent_request_push', 'agent_requests_forget',
 		          -- IdP policy (spec/24 IP-11…IP-15): the gate helpers the role functions and policies call (the
-		          -- access-request gate of 00027 included), the ungated membership reads of the exemptions, the
+		          -- access-request gate included), the ungated membership reads of the exemptions, the
 		          -- mirror, link, login and subject writes with their own checks
 		          'idp_open', 'vault_idp_open', 'vault_idp_gated', 'org_member_role', 'vault_idp_org', 'vault_idp_member',
 		          'set_org_idp', 'clear_org_idp', 'link_vault_org', 'put_idp_login', 'reset_idp_subject',

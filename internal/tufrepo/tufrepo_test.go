@@ -281,7 +281,7 @@ func TestReleaseTargets(t *testing.T) {
 	}
 	good := func(sums []byte) []byte { return r.Release.Armored(tuf.NamespaceRelease, sums) }
 	dir := writeRelease(t, map[string]string{"a": "1", "b": "2"}, good)
-	add, err := tufrepo.ReleaseTargets("v1.0.0", dir, root, false)
+	add, err := tufrepo.ReleaseTargets("v1.0.0", dir, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,50 +289,50 @@ func TestReleaseTargets(t *testing.T) {
 		t.Fatalf("%v", add)
 	}
 	for _, tag := range []string{"1.0.0", "v1.0", "v1.0.0-rc1"} {
-		if _, err := tufrepo.ReleaseTargets(tag, dir, root, false); !errors.Is(err, tufrepo.ErrRelease) {
+		if _, err := tufrepo.ReleaseTargets(tag, dir, root); !errors.Is(err, tufrepo.ErrRelease) {
 			t.Fatalf("%s: %v", tag, err)
 		}
 	}
 	// Signed by another key, not armored, SHA256SUMS malformed, an asset differs or is missing, no signature file.
 	other := tuftest.NewKey()
 	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{"a": "1"},
-		func(s []byte) []byte { return other.Armored(tuf.NamespaceRelease, s) }), root, false); !errors.Is(err, tufrepo.ErrRelease) {
+		func(s []byte) []byte { return other.Armored(tuf.NamespaceRelease, s) }), root); !errors.Is(err, tufrepo.ErrRelease) {
 		t.Fatal(err)
 	}
 	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{"a": "1"},
-		func([]byte) []byte { return []byte("x") }), root, false); !errors.Is(err, tufrepo.ErrRelease) {
+		func([]byte) []byte { return []byte("x") }), root); !errors.Is(err, tufrepo.ErrRelease) {
 		t.Fatal(err)
 	}
 	d := writeRelease(t, map[string]string{"a": "1"}, good)
 	write(t, filepath.Join(d, tuf.SumsName), []byte("x\n"))
 	write(t, filepath.Join(d, tuf.SigName), good([]byte("x\n")))
-	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root, false); !errors.Is(err, tufrepo.ErrRelease) {
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root); !errors.Is(err, tufrepo.ErrRelease) {
 		t.Fatal(err)
 	}
 	d = writeRelease(t, map[string]string{"a": "1"}, good)
 	write(t, filepath.Join(d, "a"), []byte("2"))
-	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root, false); !errors.Is(err, tufrepo.ErrRelease) {
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root); !errors.Is(err, tufrepo.ErrRelease) {
 		t.Fatal(err)
 	}
 	// A name that SHA256SUMS may list, but whose target path v1.0.0/<name> no client accepts.
 	fits := strings.Repeat("a", tuf.MaxTargetPath-len("v1.0.0/"))
-	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits: "1"}, good), root, false); err != nil {
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits: "1"}, good), root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits + "a": "1"}, good), root,
-		false); !errors.Is(err, tufrepo.ErrRelease) {
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", writeRelease(t, map[string]string{fits + "a": "1"}, good),
+		root); !errors.Is(err, tufrepo.ErrRelease) {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(d, "a")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root, false); !errors.Is(err, os.ErrNotExist) {
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(d, tuf.SigName)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root, false); !errors.Is(err, os.ErrNotExist) {
+	if _, err := tufrepo.ReleaseTargets("v1.0.0", d, root); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 
@@ -701,15 +701,13 @@ func TestSSHKeygenKeepsStdin(t *testing.T) {
 	}
 }
 
-// TestSHA3: -sha3 writes SHA3-256 next to SHA-256 into targets, snapshot and timestamp; the same file keeps every
-// hash on a second release, a differing SHA3-256 is a conflict, and the site verifies like a client.
+// TestSHA3: targets, snapshot and timestamp list SHA3-256 next to SHA-256; a target listed without it (as in
+// release/tuf/2.targets.json) gets it when its release is added again, a differing SHA3-256 is a conflict, and the
+// site verifies like a client.
 func TestSHA3(t *testing.T) {
 	x := []byte("x")
 	sum2, sum3 := sha256.Sum256(x), stdsha3.Sum256(x)
-	if f := tufrepo.FileInfo(x, false); len(f.Hashes) != 1 || f.Hashes[tuf.HashSHA256] != hex.EncodeToString(sum2[:]) {
-		t.Fatalf("%v", f)
-	}
-	f := tufrepo.FileInfo(x, true)
+	f := tufrepo.FileInfo(x)
 	if len(f.Hashes) != 2 || f.Length != 1 || f.Hashes[tuf.HashSHA3] != hex.EncodeToString(sum3[:]) ||
 		f.Hashes[tuf.HashSHA256] != hex.EncodeToString(sum2[:]) {
 		t.Fatalf("%v", f)
@@ -740,11 +738,14 @@ func TestSHA3(t *testing.T) {
 	good := func(sums []byte) []byte { return r.Release.Armored(tuf.NamespaceRelease, sums) }
 	dir := writeRelease(t, map[string]string{"a": "1"}, good)
 	sig := func(string) tufrepo.Signer { return r.Targets[0] }
-	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d")
+	only256 := tufrepo.FileInfo([]byte("1"))
+	delete(only256.Hashes, tuf.HashSHA3)
+	if _, err := repo.WriteTargets(t0.Add(90*24*time.Hour), map[string]tuf.TargetFile{"v1.0.0/a": only256}); err != nil {
+		t.Fatal(err)
+	}
 	hashes(1)
 	signNewest(t, r)
-	// The same release with -sha3 adds SHA3-256; without it again, nothing is lost.
-	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d", "-sha3")
+	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d")
 	hashes(2)
 	signNewest(t, r)
 	mustRun(t, t0, sig, "release", "-dir", r.Dir, "-tag", "v1.0.0", "-assets", dir, "-expires", "90d")
@@ -761,21 +762,22 @@ func TestSHA3(t *testing.T) {
 	}
 	// An algorithm only one side lists does not count, also with an empty value.
 	q := "v1.0.0/q"
-	first := tufrepo.FileInfo([]byte("q"), false)
+	first := tufrepo.FileInfo([]byte("q"))
+	delete(first.Hashes, tuf.HashSHA3)
 	first.Hashes["other"] = ""
 	later := t0.Add(90 * 24 * time.Hour)
 	if _, err := repo.WriteTargets(later, map[string]tuf.TargetFile{q: first}); err != nil {
 		t.Fatal(err)
 	}
 	signNewest(t, r)
-	if _, err := repo.WriteTargets(later, map[string]tuf.TargetFile{q: tufrepo.FileInfo([]byte("q"), true)}); err != nil {
+	if _, err := repo.WriteTargets(later, map[string]tuf.TargetFile{q: tufrepo.FileInfo([]byte("q"))}); err != nil {
 		t.Fatal(err)
 	}
 	if h := targets()[q].Hashes; len(h) != 3 {
 		t.Fatalf("%v", h)
 	}
 
-	// Sign the newest targets and publish with -sha3: snapshot and timestamp list it, and the site verifies.
+	// Sign the newest targets and publish: snapshot and timestamp list it, and the site verifies.
 	v, _, err := repo.Latest(tuf.RoleTargets)
 	if err != nil {
 		t.Fatal(err)
@@ -783,7 +785,7 @@ func TestSHA3(t *testing.T) {
 	mustRun(t, t0, sig, "sign", "-dir", r.Dir, "-key", "k", repo.Path(v, tuf.RoleTargets))
 	site := t.TempDir()
 	online := func(string) tufrepo.Signer { return r.Online }
-	if out := mustRun(t, t0, online, "publish", "-dir", r.Dir, "-out", site, "-key", "k", "-sha3"); !strings.Contains(out, "published and verified") {
+	if out := mustRun(t, t0, online, "publish", "-dir", r.Dir, "-out", site, "-key", "k"); !strings.Contains(out, "published and verified") {
 		t.Fatal(out)
 	}
 	ts, err := os.ReadFile(filepath.Join(site, tuf.TimestampFile))

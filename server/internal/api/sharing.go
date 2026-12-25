@@ -12,7 +12,7 @@ import (
 )
 
 // sharingServer implements SharingService (spec/05 §8, §9). Memberships are a client-maintained access mirror; the
-// database enforces who may read and write (migration 00005).
+// database enforces who may read and write.
 type sharingServer struct{ *server }
 
 func (s sharingServer) GetPeerAccountLog(ctx context.Context, req *connect.Request[symbolonv1.GetPeerAccountLogRequest]) (*connect.Response[symbolonv1.GetPeerAccountLogResponse], error) {
@@ -67,7 +67,7 @@ func (s sharingServer) SetVaultMember(ctx context.Context, req *connect.Request[
 	vault := id16(m.GetVaultId())
 	id, err := vaultServer(s).vaultAccess(ctx, vault)
 	if err == nil {
-		err = s.st.SetVaultMember(ctx, id, vault, id16(m.GetAccountId()), m.GetRole(), optInt64(m.LogSeq))
+		err = s.st.SetVaultMember(ctx, id, vault, id16(m.GetAccountId()), m.GetRole(), int64Of(m.GetLogSeq()))
 	}
 	if err != nil {
 		return nil, toConnect(ctx, err)

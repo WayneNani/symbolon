@@ -374,7 +374,7 @@ func (e *Engine) servedVault(ctx context.Context, w *ClientState, vault ID) (*lo
 	if err != nil {
 		return nil, err
 	}
-	if err := e.consent(w, vault, logs.NewVaultLog(vault, nil), served); err != nil {
+	if err := e.consent(w, logs.NewVaultLog(vault, nil), served); err != nil {
 		return nil, err
 	}
 	var scratch *logs.VaultLog

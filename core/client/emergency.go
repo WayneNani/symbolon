@@ -3,7 +3,6 @@ package client
 import (
 	"bytes"
 	"context"
-	"slices"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -41,7 +40,7 @@ const (
 )
 
 // ListEmergencyShares returns the share envelopes addressed to the account as a trustee, of one owner or of all (the
-// zero ID). A server from before the pages lists at most 256 of every owner.
+// zero ID).
 func (s *Session) ListEmergencyShares(ctx context.Context, owner sync.ID) (sync.EmergencyShareList, error) {
 	var out sync.EmergencyShareList
 	var last [2 * len(sync.ID{})]byte
@@ -96,32 +95,18 @@ func (s *Session) CreateEmergencyRequest(ctx context.Context, id, owner, authori
 	return unix(res.GetCreatedAt().AsTime().Unix()), nil
 }
 
-// legacyEmergencyList is the length at which a server from before the scopes cut its one list, without a mark.
-const legacyEmergencyList = 256
-
 // ListEmergencyRequests returns the requests against the account's setups, then those against setups it holds a share
-// of. A server from before the scopes answers the first question with both kinds; its list may be incomplete when it
-// is full.
+// of.
 func (s *Session) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequestList, error) {
 	own, cut, err := s.emergencyRequests(ctx, symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN)
 	if err != nil {
 		return sync.EmergencyRequestList{}, err
 	}
-	foreign := func(r sync.EmergencyRequest) bool { return r.Owner != s.account }
-	if slices.ContainsFunc(own, foreign) {
-		full := len(own) >= legacyEmergencyList
-		return sync.EmergencyRequestList{Requests: own, OwnTruncated: full, Truncated: full}, nil
-	}
 	trustee, tcut, err := s.emergencyRequests(ctx, symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE)
 	if err != nil {
 		return sync.EmergencyRequestList{}, err
 	}
-	for _, r := range trustee {
-		if foreign(r) { // an older server lists the own ones again
-			own = append(own, r)
-		}
-	}
-	return sync.EmergencyRequestList{Requests: own, OwnTruncated: cut, Truncated: tcut}, nil
+	return sync.EmergencyRequestList{Requests: append(own, trustee...), OwnTruncated: cut, Truncated: tcut}, nil
 }
 
 // emergencyRequests reads the pages of one scope and reports whether it stopped before the end.

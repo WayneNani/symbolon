@@ -9,7 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// orgRelayServer implements OrgRelayService (spec/13 §2 QR-2, migration 00014): opaque proposals and approvals of an
+// orgRelayServer implements OrgRelayService (spec/13 §2 QR-2): opaque proposals and approvals of an
 // org's owners and admins; the database enforces who may use the relay and the limits.
 type orgRelayServer struct{ *server }
 

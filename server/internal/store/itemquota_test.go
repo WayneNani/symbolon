@@ -1,19 +1,12 @@
 package store_test
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
 	"sync"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-
 	"github.com/WayneNani/symbolon/server/internal/store"
-	"github.com/WayneNani/symbolon/server/internal/testdb"
-	"github.com/WayneNani/symbolon/server/migrations"
 )
 
 // charge is what a blob of n bytes counts (spec/04 IQ-1).
@@ -198,59 +191,4 @@ func TestRule_IQ1_Concurrent(t *testing.T) {
 func (w *world) stored(column string, id store.ID) int64 {
 	w.t.Helper()
 	return int64(w.count("select coalesce(sum(octet_length(blob) + 1024), 0) from app.item_blobs where "+column+" = $1", id))
-}
-
-// TestRule_IQ1_Backfill: migration 00039 counts the revisions stored before it, also when they exceed every limit.
-func TestRule_IQ1_Backfill(t *testing.T) {
-	ownerURL := testdb.Empty(t, true)
-	ctx := context.Background()
-	cfg, err := pgx.ParseConfig(ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { _ = db.Close() })
-	p, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.UpTo(ctx, 38); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := pgx.Connect(ctx, ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(ctx) }()
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := conn.Exec(ctx, sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	accounts, vaults := []store.ID{rid(), rid()}, []store.ID{rid(), rid()}
-	for i, a := range accounts {
-		exec("insert into app.accounts (id, handle) values ($1, $2)", a, "user-"+string(rune('a'+i)))
-	}
-	for _, v := range vaults {
-		exec("insert into app.vaults (id, owner_account) values ($1, $2)", v, accounts[0])
-	}
-	want := map[store.ID]int64{}
-	for i, n := range []int{1, 1000, 70000} {
-		v, a := vaults[i%2], accounts[i/2]
-		exec("insert into app.item_blobs (vault_id, item_id, rev, blob, author_account) values ($1, $2, 0, $3, $4)", v, rid(), rnd(n), a)
-		want[v] += charge(n)
-		want[a] += charge(n)
-	}
-	if _, err := p.Up(ctx); err != nil {
-		t.Fatal(err)
-	}
-	for id, n := range want {
-		var got int64
-		if err := conn.QueryRow(ctx, `select coalesce((select bytes from app.item_usage_vaults where vault_id = $1),
-		                                              (select bytes from app.item_usage_accounts where account_id = $1), 0)`,
-			id).Scan(&got); err != nil || got != n {
-			t.Errorf("counted %d, want %d (%v)", got, n, err)
-		}
-	}
 }

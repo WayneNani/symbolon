@@ -95,7 +95,7 @@ func TestRemovalNotStored(t *testing.T) {
 }
 
 // TestRegistrationStates: a removal that never reached the server, a registration with another key, an incomplete
-// list, a list that cannot be fetched and a server from before the listing.
+// list and a list that cannot be fetched.
 func TestRegistrationStates(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -121,12 +121,6 @@ func TestRegistrationStates(t *testing.T) {
 
 	w.registrations = func(sync.Registrations) (sync.Registrations, error) { return sync.Registrations{}, errInjected }
 	hasAll(t, "unreachable", a.run("", "item", "list").err, "could not be checked")
-	w.registrations = func(sync.Registrations) (sync.Registrations, error) {
-		return sync.Registrations{}, client.ErrUnimplemented
-	}
-	if r := a.run("", "item", "list"); r.code != 0 || strings.Contains(r.err, "sign-in") {
-		t.Fatalf("older server: %d %s", r.code, r.err)
-	}
 }
 
 // TestAccountDeleteTooYoung (05 AD-1): the refusal of a young device names the time and the way out and deletes nothing.

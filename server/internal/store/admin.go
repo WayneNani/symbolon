@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Admin is a connection as the owner role (app_owner) for symbolon-admin. The server never holds these
@@ -32,44 +31,6 @@ func OpenAdmin(ctx context.Context, ownerURL string, requireTLS bool) (*Admin, e
 
 // Close closes the connection.
 func (a *Admin) Close(ctx context.Context) error { return a.conn.Close(ctx) }
-
-// StoredBundle is the public key bundle of a registered authority or machine.
-type StoredBundle struct {
-	Account ID
-	Machine bool
-	Bundle  []byte
-}
-
-// StoredBundles returns every key bundle registered in the database, whatever its schema version: a database without
-// the tables has none. It runs in a read-only transaction.
-func (a *Admin) StoredBundles(ctx context.Context) ([]StoredBundle, error) {
-	var out []StoredBundle
-	err := pgx.BeginTxFunc(ctx, a.conn, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		for _, table := range []pgx.Identifier{{"app", "authorities"}, {"app", "machines"}} {
-			var exists bool
-			if err := tx.QueryRow(ctx, "select to_regclass($1) is not null", table.Sanitize()).Scan(&exists); err != nil {
-				return err
-			}
-			if !exists {
-				continue
-			}
-			rows, _ := tx.Query(ctx, "select account_id, bundle from "+table.Sanitize())
-			list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StoredBundle, error) {
-				var account pgtype.UUID
-				b := StoredBundle{Machine: table[1] == "machines"}
-				err := r.Scan(&account, &b.Bundle)
-				b.Account = account.Bytes
-				return b, err
-			})
-			if err != nil {
-				return err
-			}
-			out = append(out, list...)
-		}
-		return nil
-	})
-	return out, mapErr(err)
-}
 
 // CreateInvite stores the hash of a single-use account invite valid for ttl.
 func (a *Admin) CreateInvite(ctx context.Context, tokenHash []byte, ttl time.Duration) (expires time.Time, err error) {

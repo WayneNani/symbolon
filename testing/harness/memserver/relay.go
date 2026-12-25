@@ -9,7 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Proposal relay of server/ (13 QR-2, migration 00014).
+// Proposal relay of server/ (13 QR-2).
 const (
 	MaxOpenProposals  = 32
 	MaxProposalSize   = logs.MaxEntrySize

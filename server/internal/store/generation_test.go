@@ -6,7 +6,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// TestGenerationLimits (migration 00029, spec/28 CM-20): bundles of authorities and machines and emergency request
+// TestGenerationLimits (spec/28 CM-20): bundles of authorities and machines and emergency request
 // wires of up to 8192 bytes are stored, one byte more is refused. A key bundle of a later generation is larger than
 // the 4 KiB that hard-wired generation 1 (the test generation's is about 4.3 KiB).
 func TestGenerationLimits(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Proposal relay of orgs (spec/13 §2 QR-2, migration 00014): proposals and approvals outside the org log, opaque to
+// Proposal relay of orgs (spec/13 §2 QR-2): proposals and approvals outside the org log, opaque to
 // the server, for the org's owners and admins only.
 
 // OrgProposal is a stored proposal with its approvals.

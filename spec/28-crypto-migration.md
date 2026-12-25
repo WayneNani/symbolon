@@ -25,9 +25,7 @@ can repair. Rules are `CM-`, worst cases `W-`.
 - CM-4 (one place): every primitive is called from `core/crypto` only (depguard, 01 §1). The inventory of §2 is
   kept current with 01 §1; a primitive used anywhere else is a review finding.
 - CM-5 (before 1.0): until 1.0, format v1 is changed in place. Data written before such a change is not read and not
-  migrated; accounts of pre-release builds are created anew. `symbolon-admin migrate` stops before any change if the database
-  holds accounts or machines of version 0.1 (bundles without a generation, 01 GN-1), so that they can still be exported
-  with the old programs, and goes on only with an explicit switch. From 1.0 on, every change of algorithm goes through a
+  migrated; accounts of pre-release builds are created anew. From 1.0 on, every change of algorithm goes through a
   new generation and this document.
 
 ## 2. Inventory
@@ -495,7 +493,7 @@ account. Before a real generation exists, a test generation (§6) exercises the 
 
   **Found and fixed** (places that hard-wired generation 1): the bundle and hybrid signature bounds before decoding
   (`MaxBundleSize`, `MaxSignatureSize` 4096 → 8192), the emergency request bound (12, `MaxRequestSize`), the API
-  contract (bundles, hybrid signatures and emergency requests, CM-20) and the schema (migration 00029); the authority
+  contract (bundles, hybrid signatures and emergency requests, CM-20) and the schema; the authority
   seed length (restoring keys from a wrap, CM-19); the derivations of passkey, recovery and emergency authorities and
   `K_bind` (now per generation of the authority's record); the PRF input (`account.PRFInputOf`); the generation of
   new devices, identities, passkeys, recovery and emergency authorities (CM-19).

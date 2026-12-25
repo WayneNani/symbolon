@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// IdP policy (spec/24 IP-11…IP-15, migration 00025): the mirror of an org's idp policy value, the links of org
+// IdP policy (spec/24 IP-11…IP-15): the mirror of an org's idp policy value, the links of org
 // vaults, the logins per (account, device authority, org) and the subject bindings. The gate itself is in the role
 // functions of the database; IdPGate gives the API its explicit error.
 
@@ -145,7 +145,7 @@ type IdPLogin struct {
 
 // PutIdPLogin records a verified login of the session's device authority and returns the stored expiry
 // (ErrIdPRefused for another bound subject or an expired login, ErrNotFound when the mirror's issuer, client id,
-// max_age or group differ from those of l.Mirror: it changed since the token was verified, migration 00027).
+// max_age or group differ from those of l.Mirror: it changed since the token was verified).
 func (s *Store) PutIdPLogin(ctx context.Context, id Identity, org ID, l IdPLogin) (time.Time, error) {
 	var until time.Time
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {

@@ -33,8 +33,8 @@ func TestPairAfterOrgVault(t *testing.T) {
 }
 
 // TestPairHealsWithoutHandover (05 §3, PN-4, 07 HO-3): a pairing that breaks off after the device record was written
-// but before the handover was merged leaves a device without org pins (as an older version did by syncing the
-// vaults first). Its next run pins the orgs from the account's org records and reads the org-owned vault.
+// but before the handover was merged leaves a device without org pins. Its next run pins the orgs from the account's
+// org records and reads the org-owned vault.
 func TestPairHealsWithoutHandover(t *testing.T) {
 	t.Parallel()
 	base, a := orgVaultAccount(t)

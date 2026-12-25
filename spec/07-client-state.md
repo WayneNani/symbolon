@@ -65,12 +65,10 @@ ClientState = {
   counter:     uint                                                 # write counter of this state file
 }
 Followup = { log: { kind: "org" | "vault", id }, entry: LogRef, kind: "envelope" | "machine-envelope" |
-             "vault-mirror" | "vault-member" | "org-member", target: id, role: text, ?payload: bytes }
+             "vault-mirror" | "org-member", target: id, role: text, ?payload: bytes }
       # envelope kinds: payload = the SC envelope the entry references by hash, role = ""; mirror kinds: no payload,
       # role = the server-side role ("" removes). "vault-mirror" (05 RV-9): entry = the log's last position when
-      # it was added, role = "", target = 0 for the whole mirror; the role comes from the log. "vault-member" is what
-      # older clients wrote; it is read and treated the same. A client from before "vault-mirror" refuses the state while
-      # one is pending (ErrState)
+      # it was added, role = "", target = 0 for the whole mirror; the role comes from the log
 Pin = { account: AccountRef, state: "seen" | "tofu" | "verified", since: uint, ?verified: uint, seen: LogRef }
       # seen = highest validated position of that account's log
 Tlog = { generation: uint,                              # of the tree, >= 1, never decreasing (20 CL-1)
@@ -91,8 +89,6 @@ Tlog = { generation: uint,                              # of the tree, >= 1, nev
          ?signed: note }                               # newest log-signed checkpoint that fits the view (20 CL-5)
 ```
 
-A `tlog` without `generation` is from before the C2SP checkpoints (20 §5.1).
-
 Org pins (PN-4) are `verified` for orgs the holder created and `tofu` for orgs joined with an invitation (the
 `OrgRef` came out of band, 05 §8 SH-3). For durability the account records every org it creates or joins with its
 `OrgRef` in the personal vault (CLI: a directory record with the org id and the genesis hash); a holder without a
@@ -104,8 +100,7 @@ than the pinned one is a key change (`crypto.ErrKeyChanged`), checked before the
 
 The pinned RP ID (02 §13): `rp_id` holds the account's RP ID in its stored form, absent for the default
 `symbolon.space` and otherwise an RP ID of 02 RI-1 other than the default, so that each RP ID has one encoding
-(`DecodeState` refuses anything else, `ErrState`). A state written before per-deployment RP IDs has none and keeps the
-default, which was the only RP ID then.
+(`DecodeState` refuses anything else, `ErrState`).
 
 - RI-7 (where it comes from): a new state takes the RP ID its holder was started with (`sync.Config.RPID`): the
   user's `--rp-id` at account creation, at a security-key unlock, a recovery or an emergency join (02 RI-2, RI-3); a
@@ -166,11 +161,9 @@ Stored by the platform module beside the state file, never in it:
   log), compares the served branch with it and accepts a resolution only through `Engine.AcceptResolution`. Other
   commands keep restoring from the served log after checking the mark (FR-2) and stop on a fork (FR-4). The
   desktop and Android apps restore from the copy, read-only, when the served log forks or the server is
-  unreachable (CS-19); both choose the log with `devicelayer.AccountLog`. Migration: a state written before the
-  copy existed has no `account_log`; the next account sync writes it. Until then a fork
-  cannot be compared on that device. The copy is not part of the handover (§5): a paired device starts its own copy
-  with its first sync. 03 FR-1 asks for "the entries themselves": for the own account log this is the copy; org and
-  vault logs keep the bounded copies of CS-16.
+  unreachable (CS-19); both choose the log with `devicelayer.AccountLog`. The copy is not part of the
+  handover (§5): a paired device starts its own copy with its first sync. 03 FR-1 asks for "the entries themselves": for
+  the own account log this is the copy; org and vault logs keep the bounded copies of CS-16.
 - CS-13a (positions of a kept branch, OI-271): `kept` holds what `PrepareResolution` validated on the kept branch
   before this device writes a resolution of a fork whose abandoned branch it stands on (05 §5): the device's entry
   at the fork point (`abandoned`), the position of every org and vault log that validated, and the last head of
@@ -187,9 +180,8 @@ Stored by the platform module beside the state file, never in it:
   against the account log up to the author position the head names, and the check of 03 AN-2 does not count it, nor what
   precedes it, as a possible forgery. A head by the superseded identity after it, or one that is not recorded, waits and
   is shown as before. The list is sorted by vault and hash without duplicates, else `ErrState`; the switch of an account log
-  clears it, the reset of a vault (03 FR-10) removes that vault's. A client from before `written` refuses a state that
-  holds such a record (`ErrState`, as in CS-16). A head whose upload was cut off is not always written again: its
-  record then stays, without further effect, until the next write to the vault.
+  clears it, the reset of a vault (03 FR-10) removes that vault's. A head whose upload was cut
+  off is not always written again: its record then stays, without further effect, until the next write to the vault.
 - CS-16 (copies of org, vault and pinned account logs, OI-16, OI-189): the state carries, per org and vault log with
   a mark and per pinned account (02 PN-1; its mark is the pin's `seen`), the last validated entries up to the mark
   (`copies`), at most `CopyTail` = 64 entries per log and `MaxLogCopies` = 4 MiB of
@@ -202,9 +194,6 @@ Stored by the platform module beside the state file, never in it:
   entry before) and ends exactly at the mark, else `ErrState`; copies are sorted by kind and id, each log once. The
   copy is the client's branch A of 03 FR-6 and FR-12: it is compared with a served log that does not hold the mark
   (FR-8, FR-9, FR-12), and a fork before its first entry stays a hard stop. It is not part of the handover (§5).
-  Migration: a state written before the copies existed has none; the next sync of each log writes it (a pinned
-  account's: the next validation of its log). A client that only knows org and vault copies refuses a state with an
-  account copy (`ErrState`): states are not downgraded.
 - CS-12 (sealed saved device): `Saved` is stored only as `CAEAD(KEK_dev, "client-state", {holder: authority, file:
   "device", counter: 0}, Saved)`, so that status, joining method, recovery marker, history flag and the distrusted
   kids cannot be changed locally without `KEK_dev` (the wraps inside are under `KEK_dev` already). The authority id
@@ -312,26 +301,18 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   key is not enrolled twice); it is not an authority, is not in the account log and the
   server never learns of it. For every entry, with `unlock_input = LABEL("unlock") ‖ authority_id` (the device
   authority), the app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input` and derives `K_unlock =
-  HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)`. A record of format
-  version 1 with a single `security_key` entry is read as a list of one; the app writes `security_keys` (and the
-  record's next format version) only when a second key is added or the key store is `security-key` (KS-14), so an
-  older app keeps reading a record it can open; a version 2 record is never written back as version 1. The single
-  entry of a version 1 record carries no `check` and no `authority` (an older app refuses unknown keys); its check is
-  only in the sealed copy. The sealed copy is the file `security-keys` beside the favourites (KS-8), sealed under
-  `K_state`: `[{credential: H(credential_id), check, ?unchecked: true, ?anchor: H(credential_id), ?device_only:
-  true}]`, at most 8 entries; `anchor` is set on an authority entry and names the anchor of the same key (KS-14f),
-  `device_only` marks a key the user keeps a lock of this device only (05 §1.1 step 1; the app does not offer step 7
-  for it). Adding a key writes the copy first and the
-  record second, removing one the record first; so the copy may hold more entries than the record (a crash between
-  the two writes), never fewer, and the next unlock drops the extra ones. A version 2 record with entries but without
-  a copy, or with an entry whose check is missing from the copy or differs, stops the unlock (`account.ErrSaved`). A
-  version 1 record whose entry is not in the copy (enrolled by an older app) gets a zero check (`passed: false`,
-  AAGUID zero) marked `unchecked: true` in the copy at the next unlock: such a key was never measured, keeps
-  unlocking, and cannot become the only way in (KS-11) until it is removed and added again. The AAGUID is shown only
-  while unlocked, from the copy. A record of version 2 is not read by an app older than this rule. A record whose `rp_id` is no valid RP ID never reaches the key; a
-  changed one only makes the key miss the credential (it is scoped to its RP ID). A key that already holds one of the
-  record's credentials is not enrolled again (the silent probe of the exclusion finds it; "this key already unlocks
-  this device"). One ceremony of this kind runs at a time, and the lock cancels it (KS-5, KS-14e).
+  HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)`. The sealed copy is the file
+  `security-keys` beside the favourites (KS-8), sealed under `K_state`: `[{credential: H(credential_id), check, ?anchor:
+  H(credential_id), ?device_only: true}]`, at most 8 entries; `anchor` is set on an authority entry and names the anchor
+  of the same key (KS-14f), `device_only` marks a key the user keeps a lock of this device only (05 §1.1 step 1; the app
+  does not offer step 7 for it). Adding a key writes the copy first and the record second, removing one the record
+  first; so the copy may hold more entries than the record (a crash between the two writes), never fewer, and the next
+  unlock drops the extra ones. A record with entries but without a copy, or with an entry whose check is missing from
+  the copy or differs, stops the unlock (`account.ErrSaved`). The AAGUID is shown only while unlocked, from the copy. A
+  record whose `rp_id` is no valid RP ID never reaches the key; a changed one only makes the key miss the credential (it
+  is scoped to its RP ID). A key that already holds one of the record's credentials is not enrolled again (the silent
+  probe of the exclusion finds it; "this key already unlocks this device"). One ceremony of this kind runs at a time,
+  and the lock cancels it (KS-5, KS-14e).
 - KS-10 (unlocking with a key): the app finds which connected key holds which entry's credential with the silent
   probe of 05 SK-7 step 3 (`up: false`, no UV, no extension; nothing of it is kept), then runs `getAssertion` over
   that credential with the salt of KS-9 (touch and PIN or built-in verification, SK-5, SK-6) → `K_unlock` →
@@ -345,8 +326,8 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   key enforces that verification for `hmac-secret`. On a device with the Secret Service store the Secret Service copy
   stays unless the user deletes it (KS-14d); the device keeps `storage = "software"` either way (DV-2: the weaker
   of its ways in, DV-4). A device that deleted its Secret Service item switches its record to `key_store =
-  "security-key"`, keeps `"software"`, and KS-10 offers no Secret Service prompt any more. Deleting needs every entry
-  checked (none `unchecked`, KS-9) and an unlock with one of the keys (KS-10, with verification) that yields the
+  "security-key"`, keeps `"software"`, and KS-10 offers no Secret Service prompt any more. Deleting needs
+  an unlock with one of the keys (KS-10, with verification) that yields the
   session's platform secret; then the item is deleted (a missing item is no error), and only then the record
   switches. A crash, a lock or a failed write in between leaves the old record, which the keys open, and the user
   repeats the action. The key store's dialog and the touch run outside the app's lock, which cancels them. A malicious server learns
@@ -521,33 +502,23 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
      `{v: 2, public, private, srk, manufacturer, limited}` of at most 4 KiB: `public` the object's `TPMT_PUBLIC`, `private` the
      content of its `TPM2B_PRIVATE` (encrypted and integrity-protected by the TPM under the storage key), `srk` the
      storage key's name at sealing, `manufacturer` `TPM_PT_MANUFACTURER` at sealing (printable ASCII, padding removed),
-     `limited` whether the TPM limited PIN guesses at sealing (KS-21; absent if not). The device record holds
+     `limited` whether the TPM limited PIN guesses at sealing (KS-21). The device record holds
      `key_store = "tpm2"` and the store id (16 random bytes in hex, as KS-1).
-  5. **Version 1** (clients before 2026-12-22): no `limited`, `data` = the platform secret itself, authValue of KS-19
-     for version 1. A client reads it and never writes it. After the first unlock that succeeds it seals the same
-     secret anew as version 2 under the same PIN, probes the new object (point 3) and replaces the file in one step
-     (write aside, sync, rename, sync the directory). Until the rename the old file is in place, afterwards the new
-     one, and both open with the same PIN, so an abort at any point locks nobody out. A failed replacement does not
-     fail the unlock; the next one tries again. Two commands at the same time each write a valid file.
 - KS-19 (PIN): at least 6 characters (Unicode code points after NFC) and at most 128 bytes of UTF-8, asked twice at
   setup and once by every command that opens the device; an input that breaks these rules is refused without an
   attempt at the TPM. A **new** PIN needs at least **10** characters if the TPM does not limit PIN guesses at that moment
   (KS-21), on every way to a new device (`init`, `pair`, `recover`, `unlock --key`); the store checks it itself
   (`tpmstore.ErrPIN`), and the client names the reason and the minimum before the user types. The longer minimum never
-  applies to an unlock: a PIN from before the rule (2026-12-22), or one chosen while the TPM limited the guesses, keeps
-  opening, and a version 1 file is replaced under its old PIN (KS-18). Version 2 stretches the PIN first:
+  applies to an unlock: a PIN chosen while the TPM limited the guesses keeps opening. The PIN is stretched first:
   `K = Argon2id(PIN, salt = LABEL("tpm-pin-stretch") ‖ store id, m = 256 MiB, t = 3, p = 4, 32 bytes)`,
   authValue = lowercase hex of `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-auth"), 16)` (32 ASCII
-  bytes), mask = `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-mask"), 32)`. Version 1 has the
-  authValue lowercase hex of `HKDF-SHA-256(ikm = PIN, salt = store id, info = LABEL("tpm-pin"), 16)` and no mask.
+  bytes), mask = `HKDF-SHA-256(ikm = K, salt = store id, info = LABEL("tpm-pin-mask"), 32)`.
   - **Parameters:** they belong to the file version and are not in the file, so whoever can write the file can
-    neither weaken them nor make the client allocate more memory. A changed version makes the unlock fail (and costs
-    an attempt); a version 1 file put back opens only if it was sealed under this PIN before.
+    neither weaken them nor make the client allocate more memory. A file of another version is refused.
   - **What the stretching is for:** the mask never reaches the TPM. Whoever reads the TPM's secrets (a broken
     firmware TPM, a decapped chip) no longer gets the platform secret, but has to guess the PIN with one Argon2id
     run per guess. It does **not** slow down guessing at the TPM itself: the store id is in the file, so the guesses
-    can be computed ahead and in parallel. The limit there is KS-21, or the PIN's length. A copy of a version 1
-    file (backup, snapshot) keeps the properties of version 1.
+    can be computed ahead and in parallel. The limit there is KS-21, or the PIN's length.
   - **Hex:** the encoding keeps zero bytes out of the authValue: go-tpm v0.9.8 cuts an authValue at its first zero
     byte when it computes a session's HMAC key (fixed upstream after that release), so about one PIN in eight would
     fail for ever and use up attempts; `internal/tpm2` refuses an authValue with an inner zero byte
@@ -824,10 +795,11 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
   grant that lost the race for its position leaves such a membership). The head of an org vault whose org policy requires an IdP login that the receiver does not hold
   (24 IP-17: a paired device has none yet) is not compared either: the receiver loads none of its keys and accepts
   none of its heads (fail closed), its vault log is still validated up to the handed-over position (the log needs no
-  login, IP-18), and the heads follow at the first sync after its own login. A handed-over vault is used whoever owns
-  it (05 SH-11): the giver is a confirmed device of the user that uses it. Pairing does not fail on it; the same
-  holds for the gossip comparison (XC-2). A vault that waits (XC-2) does not stop the merge: its handed-over log position
-  becomes the high-water mark, and its head is compared with the next gossip. Org logs are compared in the same way, after the org pins are merged
+  login, IP-18), and the heads follow at the first sync after its own login. A handed-over vault is used with the
+  giver's acceptance of its owner: the pins (HO-2) and org pins are merged first (05 SH-11). Pairing does not fail on a
+  vault whose owner is not accepted (it is left out, as in the gossip comparison, XC-2). A vault that waits (XC-2)
+  does not stop the merge: its handed-over log position becomes the high-water mark, and its head is compared with the
+  next gossip. Org logs are compared in the same way, after the org pins are merged
   (HO-3): a handed-over position is fetched and validated; for an org without a pin, a log the server refuses to serve
   and a log that waits for an anchor (03 AN-1) it becomes the high-water mark. The position of an org whose pin
   conflicts (HO-3) names another log and is ignored.
@@ -849,9 +821,7 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
 - HO-5 (RP ID): the giver puts its pinned RP ID into the handover (absent for the default); the receiver takes it as
   its own (`rp_id` of §2), also over the value it was started with: the giver is a confirmed device of the same account
   and the handover is authenticated by its signature and `mac_c` / `mac_r`, so a server cannot change it (02 RI-3).
-  A receiver older than this field refuses a handover that carries it (strict decoding): a device that cannot use an
-  own RP ID is not paired into such an account. A handover without it (the default, or an older giver) sets the
-  default, the only RP ID such a giver knew.
+  A handover without it sets the default.
 
 ## 6. Machines and the secrets cache
 
@@ -911,7 +881,8 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   logs, vault logs and heads alike. Keys, orgs and vaults the server
   refuses to serve to the account are handled as in HO-1. A vault whose owner is not accepted on this device (05 SH-11)
   is not compared and leaves no mark; once its owner is accepted, the next gossip record compares it. A vault that waits,
-  because its log or heads wait for an anchor (03 AN-1) or because the envelope with its key has not arrived (05 SH-9),
+  because its log or heads wait for an anchor (03 AN-1), because the envelope with its key has not arrived (05 SH-9) or
+  because the log of another account that it references stops at that account's pin (03 FR-12, 02 PN-3),
   stops only its own comparison: the client goes on with the other vaults, shows the waiting one, and does not record the
   gossip as seen, so that the next check compares it again (`Engine.Uncompared`). Another entry at a reported position of
   the log that was read is a fork also while it waits.

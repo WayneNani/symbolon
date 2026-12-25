@@ -37,22 +37,18 @@ func (s *Session) ResumeSharing(ctx context.Context) {
 // PinOrgs pins the orgs of the directory that this holder has no pin for, from their records (PN-4, 07 §2): a device
 // that joined without a handover (recovery code with CF-5, emergency secret) holds no org pins, and org-owned vaults
 // and the re-anchoring after the recovery rotation need them (OI-83). A paired device holds them from the handover
-// (HO-3); one whose pairing broke off before the handover was merged (or that an older version paired by syncing
-// the vaults first) has none and gets them here, like a recovered device. An org pinned already keeps its pin; a
-// record without the genesis (written before records carried it) is skipped.
+// (HO-3); one whose pairing broke off before the handover was merged has none and gets them here, like a recovered
+// device. An org pinned already keeps its pin.
 func (s *Session) PinOrgs(ctx context.Context) error {
 	orgs, err := s.Orgs()
 	if err != nil {
 		return err
 	}
 	for _, o := range orgs {
-		if o.Genesis == nil {
-			continue
-		}
 		if _, pinned := s.Eng.OrgPin(o.ID); pinned {
 			continue
 		}
-		if err := s.Eng.PinOrg(ctx, logs.OrgRef{Org: o.ID, Genesis: *o.Genesis}); err != nil {
+		if err := s.Eng.PinOrg(ctx, logs.OrgRef{Org: o.ID, Genesis: o.Genesis}); err != nil {
 			return err
 		}
 	}
@@ -277,7 +273,7 @@ func Classify(err error) error {
 // AccountLog returns the account log to restore a device from: with own and a copy in the state, the copy of the
 // device's own branch (07 CS-13, validated by ClientState.AccountCopy), reported by onCopy; otherwise the served log,
 // which must hold the persisted high-water mark (CheckMark: sync.ErrRollback or sync.ErrFork otherwise). A state
-// without a copy (written by an older version, or a log beyond sync.MaxAccountCopy) falls back to the served log.
+// without a copy (sync.MaxAccountCopy) falls back to the served log.
 func AccountLog(ctx context.Context, t sync.Transport, acct logs.ID, st *sync.ClientState, own bool) (
 	l *logs.AccountLog, onCopy bool, err error) {
 	if own {

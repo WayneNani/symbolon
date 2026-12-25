@@ -85,12 +85,10 @@ func (x *device) contactOf(id logs.ID) (name string, known bool) {
 	return devicelayer.NameOf(rs, devicelayer.LabelAccount, id)
 }
 
-// rememberContact records the name of an account once.
+// rememberContact records the genesis of a pinned account, and its name unless it has one.
 func (x *device) rememberContact(ctx context.Context, name string, id logs.ID) error {
-	if _, known := x.contactOf(id); known {
-		return nil
-	}
-	return x.addRecord(ctx, devicelayer.TagContact, name, map[string]string{devicelayer.LabelAccount: id.String()})
+	pin, _ := x.eng.Pin(id)
+	return x.layer().RecordContact(ctx, name, pin.Account)
 }
 
 // printSafety prints an account's pin and the safety number to compare (01 §11, PN-1).

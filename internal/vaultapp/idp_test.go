@@ -45,9 +45,9 @@ func newIdPTeam(t *testing.T) *idpTeam {
 	v2, err := ph.eng.CreateVault(ctx, ph.d, logs.VaultShared, &two.Org) // an org vault of another org
 	must(t, err)
 	ph.put(v2, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "Plain", Tags: []string{devicelayer.TagVaultName}})
-	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, ref.Org.String())
-	ph.record(devicelayer.TagOrg, "Team again", devicelayer.LabelOrg, ref.Org.String())
-	ph.record(devicelayer.TagOrg, "Plain", devicelayer.LabelOrg, two.Org.String())
+	ph.recordOrg("Team", ref.Org)
+	ph.recordOrg("Team again", ref.Org)
+	ph.recordOrg("Plain", two.Org)
 	ph.record(devicelayer.TagOrg, "broken", devicelayer.LabelOrg, "zz")
 	ph.record(devicelayer.TagOrg, "unpinned", devicelayer.LabelOrg, logs.NewID().String())
 	// The app is paired before the policy (TestIdPPairUnderPolicy pairs after it).

@@ -17,7 +17,6 @@ const SECOND_TIP = 'Ein zweiter Schlüssel dient als Ersatz, falls du später nu
 const PENDING =
   'Deine Schlüssel schützen bisher nur dieses Gerät. Als Kontoschlüssel registriert, melden sie dich auch auf einem neuen Gerät an.';
 const OFFER = 'Mach deinen Sicherheitsschlüssel zum Kontoschlüssel: Dann meldest du dich mit ihm auch auf einem neuen Gerät an.';
-const UNCHECKED = 'Vor den Prüfungen eingerichtet – entfernen und neu hinzufügen, um nur noch mit Schlüsseln zu entsperren';
 
 /** A promise the test settles itself, to see the state while a call runs. */
 function deferred() {
@@ -171,7 +170,6 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     // With the key store's copy a lost key costs nothing: only a quiet tip, no warning.
     expect(card().queryByText(SINGLE)).toBeNull();
     expect(card().getByText(SECOND_TIP)).toBeTruthy();
-    expect(card().queryByText(UNCHECKED)).toBeNull();
     expect(screen.getAllByText('Sicherheitsschlüssel eingerichtet').length).toBeGreaterThan(0);
     expect((await key.getSecurityKey()).enrolled).toBe(true);
     await expectAccessible();
@@ -282,33 +280,9 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(card().getByRole('button', { name: 'Nur noch mit Sicherheitsschlüssel entsperren' })).toBeTruthy();
   });
 
-  it('marks a key enrolled before the checks, which keeps the key store copy', async () => {
-    const { user, key } = await openSettings({ keys: 2, unchecked: 1 });
-    const items = await waitFor(() => keyList().getAllByRole('listitem'));
-    expect(items[0]?.textContent).toContain(UNCHECKED);
-    expect(items[1]?.textContent).not.toContain(UNCHECKED);
-    await expectAccessible();
-    await user.click(card().getByRole('button', { name: 'Nur noch mit Sicherheitsschlüssel entsperren' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kopie löschen' }));
-    expect((await card().findByRole('alert')).textContent).toBe(
-      'Ein Schlüssel wurde vor den Prüfungen eingerichtet und kann nicht der einzige Weg ins Gerät werden. Entferne ihn und füge ihn neu hinzu.',
-    );
-    expect(card().queryByLabelText('PIN des Sicherheitsschlüssels')).toBeNull();
-    expect((await key.getSecurityKey()).keyStoreCopy).toBe(true);
-    // Removed and added again, the key passes the checks.
-    await user.click(card().getByRole('button', { name: 'Schlüssel 1 entfernen' }));
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Entfernen' }));
-    await waitFor(() => {
-      expect(card().queryByText(UNCHECKED)).toBeNull();
-    });
-    await expect(key.removeKeyStoreCopy(FAKE_KEY_PIN)).resolves.toBeUndefined();
-    await expect(key.removeKeyStoreCopy('')).resolves.toBeUndefined();
-    const locked = new FakeBackend({ locked: true, securityKey: { keys: 1, unchecked: 1 } });
-    expect((await (locked.securityKey as FakeSecurityKey).getSecurityKey()).keys[0]?.unchecked).toBe(false);
-  });
-
   it('keeps the last key without a key store copy', async () => {
     const { user, key } = await openSettings({ keys: 2, keyStoreCopy: false });
+    await expect(key.removeKeyStoreCopy('')).resolves.toBeUndefined(); // nothing left to remove, so no PIN is asked for
     await user.click(await card().findByRole('button', { name: 'Schlüssel 2 entfernen' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Schlüssel 2 entfernen?' })).getByRole('button', { name: 'Entfernen' }));
     const last = await card().findByRole<HTMLButtonElement>('button', { name: 'Schlüssel 1 entfernen' });

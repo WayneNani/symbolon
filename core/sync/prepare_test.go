@@ -132,7 +132,7 @@ func TestOvertakenEntry(t *testing.T) {
 	a.grant(t, v, logs.RoleAdmin, b)
 	served := w.entries(vaultID(v))
 	en := vaultEntry(t, v, served[len(served)-1], a, logs.TypeSetRole,
-		logs.VaultSetRoleBody{Principal: acct(b), Role: logs.RoleRead})
+		logs.VaultSetRoleBody{Principal: acct(b), Role: logs.RoleRead, Head: a.lastHead(v)})
 	b.mustRead(t, v, 1)
 	b.grant(t, v, logs.RoleRead, c)
 	fl := a.withFaults(failOn("AppendLog")) // nothing is uploaded

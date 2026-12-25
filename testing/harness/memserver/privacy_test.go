@@ -153,7 +153,7 @@ func TestDeleteFormerMember(t *testing.T) {
 	}
 }
 
-// TestFormerCoMembers mirrors migration 00011 (spec/05 SH-2a): the cut-off is the other account's log length when
+// TestFormerCoMembers mirrors the server (spec/05 SH-2a): the cut-off is the other account's log length when
 // the last shared vault or admitted org membership ended, in both directions; it only grows; invitations never
 // count; a deleted account's cut-offs go (AD-5 alone).
 func TestFormerCoMembers(t *testing.T) {
@@ -243,7 +243,7 @@ func inviteAndRedeem(t *testing.T, admin, joiner *memserver.Session, org logs.ID
 	is(t, "redeem", joiner.RedeemOrgInvite(context.Background(), org, secret), nil)
 }
 
-// TestVaultHistory mirrors migration 00012 (spec/05 SH-2b, OI-80): the members of a vault, also those that join
+// TestVaultHistory mirrors the server (spec/05 SH-2b, OI-80): the members of a vault, also those that join
 // later, read a former member's log up to its length when the membership ended; the cut-off only grows; strangers
 // and members of other vaults read nothing; the readable prefix is the larger of SH-2a's and SH-2b's; a reader
 // that leaves the vault loses it; a deleted account is governed by AD-5 alone.

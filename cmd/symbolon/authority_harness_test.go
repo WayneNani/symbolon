@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -22,7 +21,7 @@ func (c memConn) ListAuthorities(ctx context.Context) (sync.Registrations, error
 	}
 	entries, err := logs.DecodeEntries(raw)
 	if err != nil {
-		return sync.Registrations{}, client.ErrUnimplemented
+		return sync.Registrations{}, err
 	}
 	l, _ := logs.ReplayAccount(c.Account(), entries) // the valid prefix
 	var r sync.Registrations

@@ -20,7 +20,6 @@ import (
 const (
 	FollowEnvelope        = "envelope"         // PutVaultEnvelope(vault, target, entry.seq, payload)
 	FollowMachineEnvelope = "machine-envelope" // PutMachineEnvelope(vault, target, entry.seq, payload)
-	FollowVaultMember     = "vault-member"     // as vault-mirror, written before 05 RV-9; its role and entry do not matter
 	FollowOrgMember       = "org-member"       // SetOrgMember(org, target, role)
 	FollowVaultMirror     = "vault-mirror"     // SetVaultMember(vault, target (zero: every account), role in the log, last position of the log)
 )
@@ -47,13 +46,12 @@ var followKinds = map[string]struct {
 }{
 	FollowEnvelope:        {logs.KindVault, true, false},
 	FollowMachineEnvelope: {logs.KindVault, true, false},
-	FollowVaultMember:     {logs.KindVault, false, true},
 	FollowOrgMember:       {logs.KindOrg, false, true},
 	FollowVaultMirror:     {logs.KindVault, false, false},
 }
 
 // ofMirror reports whether a follow-up settles the role of an account in the access mirror of a vault.
-func ofMirror(f Followup) bool { return f.Log.Kind == logs.KindVault && !followKinds[f.Kind].envelope }
+func ofMirror(f Followup) bool { return f.Kind == FollowVaultMirror }
 
 // checkOutbox validates the follow-ups of a decoded state: known kind, the log kind of the kind, an envelope exactly
 // for the envelope kinds, and a role only where the kind has one.

@@ -494,7 +494,7 @@ func TestAlertOrgInvited(t *testing.T) {
 	f := newFamily(t)
 	ph, ctx := f.phone, f.ctx
 	org := ph.eng.State().Orgs[0].Org.Org
-	ph.record(devicelayer.TagOrg, "Familie", devicelayer.LabelOrg, org.String())
+	ph.recordOrg("Familie", org)
 	x := f.desk()
 	x.pair()
 	_, err := f.bob.eng.RemoveMember(ctx, f.bob.d, org, ph.acct())

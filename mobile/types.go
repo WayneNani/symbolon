@@ -47,8 +47,6 @@ type Vault struct {
 	Section   string // "personal", "secrets", "family" or "team"
 	ItemCount int
 	Writable  bool
-	// OwnerAccepted is false for a vault in use whose owner the user never accepted (05 SH-11, WaitingVaults).
-	OwnerAccepted bool
 }
 
 // VaultList is a list of vaults.
@@ -81,7 +79,7 @@ func overview(o vaultapp.Overview) *Overview {
 	vs := make([]Vault, 0, len(o.Vaults))
 	for _, v := range o.Vaults {
 		vs = append(vs, Vault{ID: v.ID, Name: v.Name, Section: v.Section, ItemCount: v.ItemCount,
-			Writable: v.Writable, OwnerAccepted: v.OwnerAccepted})
+			Writable: v.Writable})
 	}
 	return &Overview{AllCount: o.AllCount, FavoriteCount: o.FavoriteCount, TrashCount: o.TrashCount,
 		SecurityAttention: o.SecurityAttention, Vaults: &VaultList{v: vs}, Alerts: o.Alerts, Alarm: o.Alarm,

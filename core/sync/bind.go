@@ -16,10 +16,6 @@ import (
 // (04 SY-10), so an operation can lose a race against a writer (ErrConflict): it starts over with the new end (repeat).
 
 const (
-	// ErrOldServer: the server does not state that it compares entries with the head chain (04 SY-10). Removals,
-	// rotations and releases of shared vaults are refused, and nothing was changed: an entry with a head would divide
-	// the members' devices there, and one without would be a downgrade that any server could cause.
-	ErrOldServer Error = "sync: the server is too old for removals and key changes in shared vaults: it must be updated first"
 	// ErrBrokenHeads: the changes that the server serves for a vault do not validate, so no own entry can name their end
 	// by itself (BrokenHeadsError).
 	ErrBrokenHeads Error = "sync: the item changes that the server serves for the vault do not validate"
@@ -57,8 +53,8 @@ func (e *Engine) servedEnd(ctx context.Context, w *ClientState, st *items.VaultS
 	if err != nil {
 		return chainEnd{}, page, err
 	}
-	if err := page.binds(); err != nil {
-		return chainEnd{}, page, err
+	if page.Copy != nil {
+		return chainEnd{}, page, page.Copy
 	}
 	end, invalid, err := e.checkPage(ctx, w, st, l, page)
 	if err != nil {
@@ -96,18 +92,6 @@ func (e *Engine) checkPage(ctx context.Context, w *ClientState, st *items.VaultS
 func beyond(err error) bool {
 	var b *logs.BeyondError
 	return errors.As(err, &b)
-}
-
-// CheckServer returns nil if the server states that it compares entries with the head chain (04 SY-10), else ErrOldServer.
-// Whoever is about to rotate the account asks first: the rotation of its vaults, which names heads, comes after it.
-func (e *Engine) CheckServer(ctx context.Context) error {
-	pv := e.personalVault()
-	cur, _ := e.vault(pv).state.Head()
-	page, err := e.cfg.Transport.GetHeads(ctx, pv, cur.Seq)
-	if err != nil {
-		return err
-	}
-	return page.binds()
 }
 
 // unmoved returns ErrConflict if the server holds entries after the last one of l.

@@ -113,8 +113,6 @@ all of these.
     honest admin a chain that ends early (not before the admin's own accepted head), or, to that admin only, one that
     does not validate; in the second case the entry names its end only after the user confirmed it (HD-12). Members
     that hold the other chain then stop. They see it, but there is no repair except a new vault (OI-335).
-  - An entry without `head`, from a client before entry version 3, binds nothing. Until an entry that names a head follows it,
-    only the closing head (HD-10) protects.
   - M20 proves the first sentence for logs and chains of bounded shape. That honest clients and an honest server never
     split is tested (simulation, spec/harness.md; the races of 04 SY-10 against PostgreSQL), not proved.
 - **Stolen recovery code:** a recovery code is a full authority. Its thief can add a device and remove all others;

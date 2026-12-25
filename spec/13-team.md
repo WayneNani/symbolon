@@ -45,7 +45,7 @@ Approval      = { v: 1, signer: { account: id, ref: LogRef }, kid: kid, sig: Sig
   by the same account replaces it). Only the org's owners and admins (mirror roles, 05 SH-1) store, list, approve and
   delete. The server keeps a proposal until it is deleted or one day after the expiry the proposer named; it verifies
   nothing. `DeleteOrgProposal` removes a proposal with its approvals (any owner or admin). RPCs:
-  `PutOrgProposal`, `PutOrgApproval`, `ListOrgProposals`, `DeleteOrgProposal` (migration 00014).
+  `PutOrgProposal`, `PutOrgApproval`, `ListOrgProposals`, `DeleteOrgProposal`.
 - QR-3 (proposing): the proposer's client syncs the org log and builds the proposal at its usable head
   (`base` = that head), with a fresh random id, `time` = its clock, `expiry` = `time` + 7 days, the type and body of
   the change; it checks the change against its validated state as if it were appended (every rule of 03 §2 and §6

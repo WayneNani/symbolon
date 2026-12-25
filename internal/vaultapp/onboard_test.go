@@ -77,7 +77,7 @@ func TestCreateAccount(t *testing.T) {
 }
 
 // TestCreateAccountRefused: inputs that cannot work are refused before anything exists; a server with another RP
-// ID is named (RI-8), one too old to report it is not compared.
+// ID is named (RI-8).
 func TestCreateAccountRefused(t *testing.T) {
 	w := newWorld(t)
 	x := w.desk()
@@ -104,9 +104,6 @@ func TestCreateAccountRefused(t *testing.T) {
 	w.net.rpID = "Kaputt"
 	_, err = x.b.StartAccount(req)
 	wantCode(t, err, CodeInvalid) // the server reports no valid RP ID
-	w.net.rpErr = client.ErrUnimplemented
-	_, err = x.b.StartAccount(newAccount())
-	must(t, err)
 	w.net.rpErr = client.ErrUnavailable
 	_, err = x.b.StartAccount(newAccount())
 	wantCode(t, err, CodeUnavailable)

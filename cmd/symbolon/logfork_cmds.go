@@ -327,8 +327,8 @@ func (x *device) logForkAccept(ctx context.Context, id logs.LogID, name string) 
 	return x.syncSwitched(ctx, id)
 }
 
-// syncSwitched loads the keys of a switched vault, syncs it and completes what the switch left open (settleVault: the
-// closing head after the resolution, 04 HD-10), or syncs a switched org log.
+// syncSwitched loads the keys of a switched vault, syncs it and completes what the switch left open (settleVault), or
+// syncs a switched org log.
 func (x *device) syncSwitched(ctx context.Context, id logs.LogID) error {
 	if id.Kind == logs.KindOrg {
 		_, err := x.eng.SyncOrg(ctx, id.ID)

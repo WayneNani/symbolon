@@ -170,20 +170,16 @@ func TestTPMStoreRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for v, auth := range map[uint64]crypto.Secret{
-		tpmFileV1: crypto.TPMAuthValue(testID, []byte(longPIN)), tpmFileV: k.Auth,
-	} {
-		o, err := tpm2.Seal(s, auth, []byte("short"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		short, _ := cbor.Marshal(tpmFile{V: v, Public: o.Public, Private: o.Private, SRK: o.SRKName})
-		if err := os.WriteFile(path, short, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := st.Load(ctx, testID); err != keystore.ErrCorrupt {
-			t.Fatalf("version %d: %v", v, err)
-		}
+	o, err := tpm2.Seal(s, k.Auth, []byte("short"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, _ := cbor.Marshal(tpmFile{V: tpmFileV, Public: o.Public, Private: o.Private, SRK: o.SRKName})
+	if err := os.WriteFile(path, short, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Load(ctx, testID); err != keystore.ErrCorrupt {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, good, 0o600); err != nil {
 		t.Fatal(err)
@@ -352,7 +348,7 @@ func TestTPMStoreOffline(t *testing.T) {
 	// Stored files that are not sealed objects of this store.
 	path := filepath.Join(st.Dir, "tpm-"+testID)
 	v3, _ := cbor.Marshal(tpmFile{V: 3})
-	v1, _ := cbor.Marshal(tpmFile{V: tpmFileV1, Limited: true})
+	v1, _ := cbor.Marshal(tpmFile{V: 1})
 	for _, b := range [][]byte{[]byte("junk"), make([]byte, maxTPMFile+1), v3, v1} {
 		if err := os.WriteFile(path, b, 0o600); err != nil {
 			t.Fatal(err)
@@ -416,8 +412,6 @@ func FuzzDecodeTPMFile(f *testing.F) {
 	good, _ := cbor.Marshal(tpmFile{V: tpmFileV, Public: []byte{1}, Private: []byte{2}, SRK: []byte{3},
 		Manufacturer: "IFX"})
 	f.Add(good)
-	old, _ := cbor.Marshal(tpmFile{V: tpmFileV1, Public: []byte{1}, Private: []byte{2}, SRK: []byte{3}})
-	f.Add(old)
 	f.Add([]byte{0xa0})
 	f.Fuzz(func(t *testing.T, b []byte) {
 		got, err := decodeTPMFile(b)
@@ -425,7 +419,7 @@ func FuzzDecodeTPMFile(f *testing.F) {
 			return
 		}
 		re, _ := cbor.Marshal(*got)
-		if !bytes.Equal(re, b) || (got.V != tpmFileV && got.V != tpmFileV1) {
+		if !bytes.Equal(re, b) || got.V != tpmFileV {
 			t.Fatalf("accepted %x", b)
 		}
 	})

@@ -49,9 +49,6 @@ const (
 	// CodeKeyNotEnrolled: the connected key holds none of this device's credentials ("this security key does not
 	// unlock this device", 07 KS-10).
 	CodeKeyNotEnrolled Code = "security-key-unknown"
-	// CodeKeyUnchecked: a key enrolled before the checks of KS-14c existed cannot become the only way in; remove it
-	// and add it again (07 KS-11).
-	CodeKeyUnchecked Code = "security-key-unchecked"
 	// CodeKeyBusy: another security-key ceremony of this app is running.
 	CodeKeyBusy Code = "security-key-busy"
 	// CodeBrokerUnavailable: inside the Flatpak the FIDO device broker is not installed or does not answer
@@ -86,14 +83,13 @@ func (c keyCheck) equal(o keyCheck) bool {
 
 // securityKeyRecord is one entry of the device record (07 KS-9). RPID is the RP ID the credential was created for,
 // the account's pinned one at enrolment (RI-2); absent for rpid.Default. Authority is set for the entry of a passkey
-// authority (KS-13), absent for a dedicated credential. Check is present in a record of version 2; the single entry
-// of a version 1 record has none (an older app reads that record), its check is only in the sealed copy.
+// authority (KS-13), absent for a dedicated credential.
 type securityKeyRecord struct {
-	Credential []byte    `cbor:"credential"`
-	Wrap       []byte    `cbor:"wrap"`
-	RPID       string    `cbor:"rp_id,omitempty"`
-	Authority  *logs.ID  `cbor:"authority,omitempty"`
-	Check      *keyCheck `cbor:"check,omitempty"`
+	Credential []byte   `cbor:"credential"`
+	Wrap       []byte   `cbor:"wrap"`
+	RPID       string   `cbor:"rp_id,omitempty"`
+	Authority  *logs.ID `cbor:"authority,omitempty"`
+	Check      keyCheck `cbor:"check"`
 }
 
 // id is the entry's id in the UI: the hex hash of its credential id.
@@ -123,46 +119,22 @@ func storedRPID(id string) string {
 	return id
 }
 
-// keys returns the entries of the record: security_keys, or the single security_key of a version 1 record.
-func (r *record) keys() []securityKeyRecord {
-	if r.SecurityKey != nil {
-		return []securityKeyRecord{*r.SecurityKey}
-	}
-	return r.SecurityKeys
-}
-
-// setKeys stores list with the checks of checks. A version 1 record with at most one entry and a key store keeps
-// that form, so an older app still reads it (07 KS-9); otherwise the record becomes version 2 for good.
+// setKeys stores list with the checks of checks.
 func (r *record) setKeys(list []securityKeyRecord, checks map[logs.Hash]keyCheck) {
-	r.SecurityKey, r.SecurityKeys = nil, nil
-	authority := slices.ContainsFunc(list, func(e securityKeyRecord) bool { return e.Authority != nil })
-	if r.V == recordVersion && len(list) <= 1 && r.KeyStore != keyStoreKeys && !authority {
-		if len(list) == 1 {
-			e := list[0]
-			e.Check = nil
-			r.SecurityKey = &e
-		}
-		return
-	}
-	r.V = recordVersionKeys
 	r.SecurityKeys = make([]securityKeyRecord, len(list))
 	for i, e := range list {
 		c, ok := checks[logs.HashOf(e.Credential)]
 		if !ok {
 			invariant(errKeysEdited) // checkKeys and the enrolment give every entry its check
 		}
-		e.Check = &c
+		e.Check = c
 		r.SecurityKeys[i] = e
 	}
 }
 
 // validKeys checks the security-key fields of a decoded record (07 KS-9, KS-14a).
 func (r *record) validKeys() bool {
-	if r.V == recordVersion {
-		return r.SecurityKeys == nil && r.KeyStore != keyStoreKeys &&
-			(r.SecurityKey == nil || r.SecurityKey.Check == nil && r.SecurityKey.Authority == nil)
-	}
-	if r.SecurityKey != nil || len(r.SecurityKeys) > maxKeyEntries {
+	if len(r.SecurityKeys) > maxKeyEntries {
 		return false
 	}
 	if r.KeyStore == keyStoreKeys && (len(r.SecurityKeys) == 0 || r.StoreID != "") {
@@ -170,7 +142,7 @@ func (r *record) validKeys() bool {
 	}
 	seen := map[string]bool{}
 	for _, e := range r.SecurityKeys {
-		if e.Check == nil || len(e.Check.AAGUID) != aaguidSize || len(e.Credential) == 0 || seen[string(e.Credential)] {
+		if len(e.Check.AAGUID) != aaguidSize || len(e.Credential) == 0 || seen[string(e.Credential)] {
 			return false
 		}
 		seen[string(e.Credential)] = true
@@ -203,16 +175,13 @@ type SecurityKeyUnlock struct {
 // SecurityKeyView is one key of the device.
 type SecurityKeyView struct {
 	ID string `json:"id"`
-	// AAGUID is the key's model id in hex (zero for keys that hide it, and for keys enrolled before it was kept).
+	// AAGUID is the key's model id in hex (zero for keys that hide it).
 	AAGUID string `json:"aaguid"`
 	// Authority: the key is a passkey authority of the account as well (KS-13).
 	Authority bool `json:"authority"`
 	// Model is the model name of a key whose attestation was confirmed at enrolment (05 SK-4a), else ""; known only
 	// while unlocked.
 	Model string `json:"model"`
-	// Unchecked: the key was enrolled before the checks of KS-14c (it cannot become the only way in); known only
-	// while unlocked.
-	Unchecked bool `json:"unchecked"`
 	// CanRegister: the key can become a passkey authority of the account (RegisterKeyAuthority, 07 KS-13a); known
 	// only while unlocked.
 	CanRegister bool `json:"canRegister"`
@@ -287,7 +256,7 @@ func (a *App) SecurityKeyStatus() (SecurityKeyUnlock, error) {
 		return SecurityKeyUnlock{}, err
 	}
 	s := a.s
-	for _, e := range rec.keys() {
+	for _, e := range rec.SecurityKeys {
 		v := SecurityKeyView{ID: e.id(), Authority: e.Authority != nil}
 		// The model only from the sealed copy, while unlocked: the record is not checked before the unlock.
 		if s != nil {
@@ -300,7 +269,6 @@ func (a *App) SecurityKeyStatus() (SecurityKeyUnlock, error) {
 			if c.Passed {
 				v.Model = a.cfg.Attestation.Model(c.AAGUID)
 			}
-			v.Unchecked = s.unchecked[h]
 			v.DeviceOnly = s.deviceOnly[h]
 			v.CanRegister = s.registrable(e) == nil
 			out.AuthorityPending = out.AuthorityPending || v.CanRegister && !v.DeviceOnly && rec.KeyStore == keyStoreKeys
@@ -332,7 +300,7 @@ func (a *App) EnrollSecurityKey(ctx context.Context, pin string) error {
 		a.mu.Unlock()
 		return err
 	}
-	if s.keyCount() >= maxKeys || len(s.rec.keys()) >= maxKeyEntries {
+	if s.keyCount() >= maxKeys || len(s.rec.SecurityKeys) >= maxKeyEntries {
 		a.mu.Unlock()
 		return CodeInvalid
 	}
@@ -342,7 +310,7 @@ func (a *App) EnrollSecurityKey(ctx context.Context, pin string) error {
 		return err
 	}
 	authority, ps := s.rec.Authority, bytes.Clone(s.ps)
-	entries := s.rec.keys()
+	entries := s.rec.SecurityKeys
 	rp, err := ctap.NewRP(s.eng.RPID())
 	invariant(err) // the engine's RP ID is checked when the state is decoded or created
 	a.mu.Unlock()
@@ -364,7 +332,7 @@ func (a *App) EnrollSecurityKey(ctx context.Context, pin string) error {
 		return err
 	}
 	rec := *s.rec
-	rec.setKeys(append(slices.Clone(s.rec.keys()), *e), checks)
+	rec.setKeys(append(slices.Clone(s.rec.SecurityKeys), *e), checks)
 	if err := a.saveRecord(&rec); err != nil {
 		return err
 	}
@@ -415,8 +383,8 @@ func (a *App) beginKeyCeremony(ctx context.Context) (context.Context, func(), er
 // keyCount is the number of keys of the device: its entries, without the authority entries whose anchor on the same
 // key is still in the record (KS-14f).
 func (s *session) keyCount() int {
-	n := len(s.rec.keys())
-	for _, e := range s.rec.keys() {
+	n := len(s.rec.SecurityKeys)
+	for _, e := range s.rec.SecurityKeys {
 		if s.anchorOf(logs.HashOf(e.Credential)) != nil {
 			n--
 		}
@@ -428,7 +396,7 @@ func (s *session) keyCount() int {
 // in the record, else nil. Without a pair, h is the zero hash, which no credential has.
 func (s *session) anchorOf(e logs.Hash) *securityKeyRecord {
 	h := s.anchors[e]
-	for _, x := range s.rec.keys() {
+	for _, x := range s.rec.SecurityKeys {
 		if logs.HashOf(x.Credential) == h {
 			return &x
 		}
@@ -438,7 +406,7 @@ func (s *session) anchorOf(e logs.Hash) *securityKeyRecord {
 
 // paired reports whether h is the anchor of an authority entry in the record.
 func (s *session) paired(h logs.Hash) bool {
-	for _, e := range s.rec.keys() {
+	for _, e := range s.rec.SecurityKeys {
 		if a := s.anchorOf(logs.HashOf(e.Credential)); a != nil && logs.HashOf(a.Credential) == h {
 			return true
 		}
@@ -505,7 +473,7 @@ func (a *App) RemoveSecurityKey(id string) error {
 	if err != nil {
 		return err
 	}
-	entries := s.rec.keys()
+	entries := s.rec.SecurityKeys
 	i := slices.IndexFunc(entries, func(e securityKeyRecord) bool { return e.id() == id })
 	if i < 0 {
 		return CodeNotFound
@@ -539,7 +507,7 @@ func (a *App) RemoveSecurityKey(id string) error {
 
 // RemoveKeyStoreCopy deletes the key store's copy of the platform secret once the device has a security key
 // (07 KS-11, KS-14d). First one of the device's keys must open it with verification (KS-10, the same platform
-// secret), and every key must have passed the checks of KS-14c; then the key store item is deleted (a missing item
+// secret); then the key store item is deleted (a missing item
 // is no error), and only then the record switches to the key store "security-key". A crash or a lock in between
 // leaves the old record, which the keys still open, and the call can be repeated. storage stays (DV-4). The key
 // store's dialog and the touch run outside the app's mutex; the lock cancels them.
@@ -554,13 +522,9 @@ func (a *App) RemoveKeyStoreCopy(ctx context.Context, pin string) error {
 		a.mu.Unlock()
 		return nil
 	}
-	if len(s.rec.keys()) == 0 || a.cfg.Store == nil || a.cfg.Store.Kind() != s.rec.KeyStore {
+	if len(s.rec.SecurityKeys) == 0 || a.cfg.Store == nil || a.cfg.Store.Kind() != s.rec.KeyStore {
 		a.mu.Unlock()
 		return CodeInvalid
-	}
-	if len(s.unchecked) > 0 {
-		a.mu.Unlock()
-		return CodeKeyUnchecked
 	}
 	ctx, end, err := a.beginKeyCeremony(ctx)
 	if err != nil {
@@ -592,7 +556,7 @@ func (a *App) RemoveKeyStoreCopy(ctx context.Context, pin string) error {
 	}
 	next := *s.rec
 	next.KeyStore, next.StoreID = keyStoreKeys, ""
-	next.setKeys(s.rec.keys(), s.checks)
+	next.setKeys(s.rec.SecurityKeys, s.checks)
 	if err := a.saveRecord(&next); err != nil {
 		return err
 	}
@@ -614,7 +578,7 @@ func (a *App) UnlockWithSecurityKey(ctx context.Context, pin string) error {
 	if err != nil {
 		return err
 	}
-	if len(rec.keys()) == 0 {
+	if len(rec.SecurityKeys) == 0 {
 		return CodeInvalid
 	}
 	ps, used, err := a.unwrapWithKey(ctx, rec, pin)
@@ -653,7 +617,7 @@ func (s *session) dropAnchor(credential []byte) {
 		return
 	}
 	rec := *s.rec
-	rec.setKeys(slices.DeleteFunc(slices.Clone(s.rec.keys()), func(e securityKeyRecord) bool {
+	rec.setKeys(slices.DeleteFunc(slices.Clone(s.rec.SecurityKeys), func(e securityKeyRecord) bool {
 		return bytes.Equal(e.Credential, anchor.Credential)
 	}), s.checks)
 	if s.app.saveRecord(&rec) != nil {
@@ -675,7 +639,7 @@ func (a *App) unwrapWithKey(ctx context.Context, rec *record, pin string) (crypt
 	groups := map[group]map[string][]byte{}
 	var order []group
 	salt := unlockSalt(rec.Authority)
-	for _, e := range rec.keys() {
+	for _, e := range rec.SecurityKeys {
 		rp, err := e.relyingParty()
 		if err != nil {
 			continue
@@ -732,7 +696,7 @@ func sameRecord(a, b *record) bool {
 // openWrap opens the wrap of the entry whose credential signed as.
 func openWrap(rec *record, as *ctap.Assertion) (crypto.Secret, error) {
 	defer as.PRF.Wipe()
-	entries := rec.keys()
+	entries := rec.SecurityKeys
 	i := slices.IndexFunc(entries, func(e securityKeyRecord) bool { return bytes.Equal(e.Credential, as.CredentialID) })
 	if i < 0 {
 		return nil, ctap.ErrResponse // SignIn returns only a credential it asked for
@@ -754,12 +718,10 @@ func openWrap(rec *record, as *ctap.Assertion) (crypto.Secret, error) {
 var errKeysEdited = fmt.Errorf("%w: the security keys of the device record do not match the client state",
 	account.ErrSaved)
 
-// keyCheckEntry is one entry of the sealed copy of the checks (07 KS-9). Unchecked marks the entry of a key enrolled
-// before the checks of KS-14c existed (its zero check is not a result).
+// keyCheckEntry is one entry of the sealed copy of the checks (07 KS-9).
 type keyCheckEntry struct {
 	Credential logs.Hash `cbor:"credential"`
 	Check      keyCheck  `cbor:"check"`
-	Unchecked  bool      `cbor:"unchecked,omitempty"`
 	// Anchor is set on the entry of a passkey authority (07 KS-13a): the anchor credential that one silent probe found
 	// on the same key (KS-14f); the authority entry took its check.
 	Anchor *logs.Hash `cbor:"anchor,omitempty"`
@@ -769,38 +731,30 @@ type keyCheckEntry struct {
 
 // keyMarks are the marks of the sealed copy besides the checks.
 type keyMarks struct {
-	unchecked  map[logs.Hash]bool
 	anchors    map[logs.Hash]logs.Hash // authority entry → its anchor on the same key
 	deviceOnly map[logs.Hash]bool
 }
 
 func newKeyMarks() keyMarks {
-	return keyMarks{map[logs.Hash]bool{}, map[logs.Hash]logs.Hash{}, map[logs.Hash]bool{}}
+	return keyMarks{map[logs.Hash]logs.Hash{}, map[logs.Hash]bool{}}
 }
 
-func (s *session) marks() keyMarks { return keyMarks{s.unchecked, s.anchors, s.deviceOnly} }
+func (s *session) marks() keyMarks { return keyMarks{s.anchors, s.deviceOnly} }
 
-// loadKeyChecks reads the sealed copy; found is false when the file does not exist.
-func (s *session) loadKeyChecks() (checks map[logs.Hash]keyCheck, found bool, err error) {
+// loadKeyChecks reads the sealed copy (empty when the file does not exist).
+func (s *session) loadKeyChecks() (map[logs.Hash]keyCheck, error) {
 	m := newKeyMarks()
-	s.unchecked, s.anchors, s.deviceOnly = m.unchecked, m.anchors, m.deviceOnly
+	s.anchors, s.deviceOnly = m.anchors, m.deviceOnly
 	var list []keyCheckEntry
-	err = s.loadFile(fileKeyChecks, maxLocalFile, &list)
-	if errors.Is(err, sync.ErrNotFound) {
-		return map[logs.Hash]keyCheck{}, false, nil
-	}
-	if err != nil {
-		return nil, false, err
+	if err := s.loadFile(fileKeyChecks, maxLocalFile, &list); err != nil && !errors.Is(err, sync.ErrNotFound) {
+		return nil, err
 	}
 	if len(list) > maxKeyEntries {
-		return nil, false, sync.ErrState
+		return nil, sync.ErrState
 	}
-	checks = map[logs.Hash]keyCheck{}
+	checks := map[logs.Hash]keyCheck{}
 	for _, e := range list {
 		checks[e.Credential] = e.Check
-		if e.Unchecked {
-			s.unchecked[e.Credential] = true
-		}
 		if e.Anchor != nil {
 			s.anchors[e.Credential] = *e.Anchor
 		}
@@ -808,7 +762,7 @@ func (s *session) loadKeyChecks() (checks map[logs.Hash]keyCheck, found bool, er
 			s.deviceOnly[e.Credential] = true
 		}
 	}
-	return checks, true, nil
+	return checks, nil
 }
 
 // saveKeyChecks writes the sealed copy, sorted by credential hash.
@@ -820,7 +774,7 @@ func (s *session) saveKeyChecks(checks map[logs.Hash]keyCheck) error {
 func sealKeyChecks(sk crypto.Secret, holder logs.ID, checks map[logs.Hash]keyCheck, m keyMarks) []byte {
 	list := make([]keyCheckEntry, 0, len(checks))
 	for h, c := range checks {
-		e := keyCheckEntry{Credential: h, Check: c, Unchecked: m.unchecked[h], DeviceOnly: m.deviceOnly[h]}
+		e := keyCheckEntry{Credential: h, Check: c, DeviceOnly: m.deviceOnly[h]}
 		if a, ok := m.anchors[h]; ok {
 			e.Anchor = &a
 		}
@@ -834,50 +788,33 @@ func sealKeyChecks(sk crypto.Secret, holder logs.ID, checks map[logs.Hash]keyChe
 // pruneKeyChecks keeps only the checks of the record's entries.
 func (s *session) pruneKeyChecks() error {
 	keep := map[logs.Hash]keyCheck{}
-	for _, e := range s.rec.keys() {
+	for _, e := range s.rec.SecurityKeys {
 		h := logs.HashOf(e.Credential)
 		if c, ok := s.checks[h]; ok {
 			keep[h] = c
 		}
 	}
 	gone := func(h logs.Hash) bool { _, ok := keep[h]; return !ok }
-	maps.DeleteFunc(s.unchecked, func(h logs.Hash, _ bool) bool { return gone(h) })
 	maps.DeleteFunc(s.deviceOnly, func(h logs.Hash, _ bool) bool { return gone(h) })
 	maps.DeleteFunc(s.anchors, func(h, a logs.Hash) bool { return gone(h) || gone(a) })
 	s.checks = keep
 	return s.saveKeyChecks(keep)
 }
 
-// checkKeys compares the record's entries with the sealed copy after the unlock (07 KS-9): an entry of a version 2
-// record must be in the copy with the same check, else the unlock stops. The single entry of a version 1 record
-// (which an older app may have written) gets a zero check when the copy lacks it. Checks of entries no longer in the
-// record are dropped.
+// checkKeys compares the record's entries with the sealed copy after the unlock (07 KS-9): every entry must be in the
+// copy with the same check, else the unlock stops. Checks of entries no longer in the record are dropped.
 func (s *session) checkKeys() error {
-	checks, found, err := s.loadKeyChecks()
+	checks, err := s.loadKeyChecks()
 	if err != nil {
 		return err
 	}
-	entries := s.rec.keys()
-	if !found && len(entries) == 0 {
-		s.checks = checks
-		return nil
-	}
-	dirty := !found || len(checks) != len(entries)
-	for _, e := range entries {
-		h := logs.HashOf(e.Credential)
-		c, ok := checks[h]
-		switch {
-		case e.Check != nil && (!ok || !c.equal(*e.Check)): // version 2 (every entry has a check, validKeys): also
-			// a version 2 record with entries but no copy
+	for _, e := range s.rec.SecurityKeys {
+		if c, ok := checks[logs.HashOf(e.Credential)]; !ok || !c.equal(e.Check) {
 			return errKeysEdited
-		case !ok:
-			checks[h] = keyCheck{AAGUID: make([]byte, aaguidSize)}
-			s.unchecked[h] = true
-			dirty = true
 		}
 	}
 	s.checks = checks
-	if dirty {
+	if len(checks) != len(s.rec.SecurityKeys) {
 		return s.pruneKeyChecks()
 	}
 	return nil

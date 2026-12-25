@@ -191,57 +191,18 @@ Einzelnen, so wie er sie ausführt:
    schreibt `release/tuf/<n>.targets.json` mit allen Assets (gegen `SHA256SUMS` und dessen Signatur geprüft) und
    signiert sie. Als Pull Request einreichen; nach dem Merge veröffentlicht `tuf` die Metadaten.
 5. Prüfen: `symbolon update check` auf einem Rechner mit der Vorversion zeigt die neue Version.
-6. **Den Stand einfrieren** für die Versionstests (nächster Abschnitt): `scripts/versions.sh freeze vX.Y.Z`, als Pull
-   Request einreichen. Vor dem Tag muss der Job `versions` des letzten `nightly`-Laufs grün sein (oder lokal
-   `make test-matrix`): Danach läuft der neue Server eine Weile mit alten Clients.
 
 Vorabversionen (`vX.Y.Z-rc1`) kommen nicht in die TUF-Metadaten (UP-10 kennt nur `MAJOR.MINOR.PATCH`).
 
 ### Hinweise für die nächste Version
 
-Das muss in die Release-Notizen der ersten Version, die Einträge mit Kopf schreibt (spec/03 §5.1, Migration 00041). Nach dem
-Release den Abschnitt leeren. Ausführlich: [betrieb.md](betrieb.md), „Upgrade“, Migration 00041.
-
-1. **Erst der Server.** Mit einem älteren Server verweigern die neuen Clients Entzug, Herabstufung auf Lesen, Rotation, `vault
-   release` und das Auflösen eines Tresor-Forks, und meist auch das Entfernen eines Geräts. Kaputt geht dabei nichts.
-2. **Dann alle Geräte und Maschinen aller Mitglieder**, bevor jemand mit einem neuen Client entzieht, rotiert oder ein Gerät
-   entfernt. Ab dem ersten solchen Eintrag melden ältere Clients für diesen Tresor „update needed“; eine ältere Maschine bekommt
-   daraus keine Geheimnisse mehr. Welche Version die anderen haben, zeigt kein Client an.
-3. **Kein Zurück:** Ältere Clients lesen einen Tresor mit einem solchen Eintrag nicht mehr. Ein Backup des Servers von vor dem
-   Update hilft nur, solange es noch keinen gibt: Geräte, die ihn kennen, halten sonst an.
-4. Nach einem **Restore** nichts bestätigen, bevor klar ist, ob ein besseres Backup da ist.
-5. **Transparenz-Log (Migration 00042):** Server und alle Geräte zusammen aktualisieren. Zeugen neu einrichten; die Geräte
-   verlangen erst wieder Zeugen, wenn die Nutzer sie neu eintragen. Eine Server-Adresse mit Umlauten als `xn--…` eingeben.
-
-Die Clients werden über TUF unabhängig vom Server angeboten: Die Betreiber brauchen den Hinweis, **bevor** die Clients die neue Version
-sehen. Außerdem gehört hinein, was unten zu 0.1.x steht (vorher exportieren), und OI-322 (TPM-Geräte neu koppeln).
+In die Release-Notizen von 1.0 gehört: Es gibt kein Upgrade von Ständen vor 1.0, Server und Konten werden neu angelegt
+([betrieb.md](betrieb.md), „Upgrade“). Danach den Abschnitt leeren.
 
 ## Versionstests
 
-`server/internal/e2e/versions` prüft Symbolon über seine eigenen Versionen hinweg, mit den Programmen als eigenen
-Prozessen: CLI, Kern der App, Server und `symbolon-admin`.
-
-- **Eingefrorene Stände** (`make test-versions`, in jedem Pull Request): Für jeden Stand liegen Datenverzeichnisse und
-  Datenbank im Repository, geschrieben von den Programmen dieses Standes. Alle Migrationen laufen durch, die heutigen
-  Clients öffnen die Verzeichnisse, lesen alles, schreiben und öffnen sie wieder. Bricht das erste Öffnen ab oder ist
-  die Platte voll, öffnet das Verzeichnis danach trotzdem. Dateien des TPM-Speichers liegen mit dem Zustand ihres
-  Software-TPMs in `internal/keystore/tpmstore/testdata`.
-- **Alt gegen neu** (`make test-matrix`, jede Nacht): baut die alten Programme aus ihrem Tag und lässt sie in beiden
-  Richtungen gegen die heutigen laufen: Server zuerst aktualisiert, Clients zuerst aktualisiert, gemischte Geräte an
-  einem Konto, zurück zur alten Version. Dazu das Abbrechen des ersten Öffnens an jeder Stelle. Wo ein neuer Client ein Format
-  geschrieben hat, das der alte nicht liest (Entzug mit Kopf, spec/03 §5.1), muss der alte „update needed“ sagen, nichts
-  ändern und nach dem Update weiterlaufen.
-  Ein Stand mit `apart` in `states_test.go` (vor den C2SP-Checkpoints, spec/20) teilt das Transparenz-Log nicht mit dem heutigen:
-  Geprüft wird dann der gemeinsame Umstieg, dass alte Geräte bis dahin weiter lesen und schreiben, und dass sie ein
-  Verzeichnis ablehnen und nicht ändern, das ein neuer Client benutzt hat.
-
-Ein Stand, dessen Format nicht mehr gelesen wird (0.1.x, spec/28 CM-5), steht in `states_test.go` mit `refused`: Dann
-prüfen die Tests, dass jedes Programm das sagt und nichts verändert; auch `symbolon-admin migrate` bricht vor jeder
-Änderung ab und läuft nur mit `--abandon-0.1` weiter ([betrieb.md](betrieb.md), „Upgrade“). Ändert sich das Format vor 1.0
-noch einmal, braucht `migrate` dieselbe Prüfung für den dann alten Stand. In die Release-Notizen der ersten Version nach
-0.1.x gehört, dass Konten vorher mit 0.1.x exportiert werden müssen. Einen Stand hinzufügen oder ersetzen:
-`server/internal/e2e/versions/testdata/README.md`. Beide Aufrufe brauchen `SYMBOLON_TEST_DATABASE_URL` (Superuser-URL
-eines Wegwerf-Clusters).
+Ab dem ersten Release von 1.0 prüfen sie, dass neue Programme die Daten früherer Releases öffnen und alte und neue
+miteinander laufen. Bis dahin gibt es keine: spec/open-issues.md, OI-343.
 
 ## Regelmäßig
 
@@ -415,16 +376,10 @@ Desktop-App, Flatpak, Pakete und Image).
   Node-Image aus `server/deploy/Containerfile` nach und vergleicht sie, und `SHA256SUMS` mit der Offline-Signatur deckt
   sie ab. Hochgeladen wird genau dieses Paket.
 - **Entwicklungs-Builds** (Version `dev`) werden nie aktualisiert; `update check` zeigt trotzdem die neueste Version.
-- Bis zur Root-Zeremonie ist `internal/update/trust/root.json` leer; dann meldet `update` „no trusted update
-  root“. Binaries vor dem ersten Release mit Root müssen einmal von Hand ersetzt werden.
-- **Zweiter Hash (SHA3-256):** Clients ab v0.1.2 prüfen neben SHA-256 auch SHA3-256, wenn die Metadaten ihn
-  nennen; unbekannte Hash-Namen ignorieren sie (spec/16 UP-4). So reicht ein Bruch von SHA-2 allein nicht, und ein
-  späterer Wechsel des Verfahrens braucht kein Client-Update vorab. v0.1.1 nimmt nur genau einen Hash an und
-  verwirft Metadaten mit zweien komplett. Deshalb schreibt `symbolon-tuf` SHA3-256 nur mit `-sha3` (bei `release`
-  und `publish`). Einschalten, sobald keine v0.1.1 mehr aktualisiert werden muss: `-sha3` in
-  `internal/releaseflow` (Aufruf von `symbolon-tuf release`) und im Workflow `tuf` (Aufruf von `publish`)
-  ergänzen. Bestehende Targets behalten ihre Hashes; ein Release, der erneut hinzugefügt wird, bekommt SHA3-256
-  dazu.
+- **Zweiter Hash (SHA3-256):** `symbolon-tuf` schreibt SHA-256 und SHA3-256, und die Clients prüfen jeden Hash, den sie
+  kennen; unbekannte Hash-Namen ignorieren sie (spec/16 UP-4). So reicht ein Bruch von SHA-2 allein nicht, und ein
+  späterer Wechsel des Verfahrens braucht kein Client-Update vorab. v0.1.1 nimmt nur genau einen Hash an und bekommt
+  deshalb keine Updates mehr: neu installieren.
 - **Hybride Signaturen (vorbereitet, nicht in Betrieb):** `symbolon-tuf` kann Ed25519 + SLH-DSA (spec/16 §10.6):
   `pq-enroll` pro YubiKey mit den SSH-Schlüsseln seiner Rollen (`-root`, `-targets`, `-release`; auf dem
   Offline-System; der erste Root-Schlüssel einer Epoche erzeugt das Root-Kennwort mit `-new-password`, beide
@@ -439,8 +394,8 @@ Desktop-App, Flatpak, Pakete und Image).
     weg, sobald die Erneuerungs-Root veröffentlicht ist.
   - **Der Schalter ist der neueste Root in `release/tuf/`:** Hat er hybride Schlüssel, signiert `symbolon-release`
     zusätzlich `SHA256SUMS.sigs` (ein Touch mehr: `sign-release -sig SHA256SUMS.sig -pq`) und die Targets mit
-    `-pq`, schreibt SHA3-256 (`release -sha3`); der Job `publish` von `release.yml` prüft `SHA256SUMS.sigs` mit
-    `verify-release` gegen diesen Root, und der Workflow `tuf` signiert mit `-sha3 -slh-key` (Secret
+    `-pq`; der Job `publish` von `release.yml` prüft `SHA256SUMS.sigs` mit
+    `verify-release` gegen diesen Root, und der Workflow `tuf` signiert mit `-slh-key` (Secret
     `TUF_ONLINE_SLH_KEY` der Umgebung `tuf-online`, ohne das Secret schlägt er fehl). Mit klassischem Root ändert
     sich nichts. Vor dem Commit des ersten hybriden Roots: Secret anlegen, Zeremonie nach spec/16 §10.5.
   - **Für Betreiber:** `symbolon-tuf verify-release -root ROOT.json -assets DIR` prüft heruntergeladene Assets

@@ -9,13 +9,13 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Sharing limits of server/ (migration 00005).
+// Sharing limits of server/.
 const (
 	MaxOpenInvites = 32
 	InviteTTL      = 7 * 24 * 3600
 )
 
-// Org roles (server-side mirror, migrations 00005 and 00006): "invited" is an account that redeemed an invitation
+// Org roles (server-side mirror): "invited" is an account that redeemed an invitation
 // and was not admitted yet (SH-2, OI-44); "manager" is a member that manages a group (OL-3, OI-43).
 const (
 	OrgOwner   = "owner"
@@ -68,7 +68,7 @@ func (c *Session) mayRead(id logs.LogID) (uint64, error) {
 }
 
 // RegisterMachine records a machine of an owner account: a session of the machine id may read the owner's account
-// log (server/: RegisterMachine and the machine policies of migration 00004).
+// log (server/: RegisterMachine and the machine policies).
 func (s *Server) RegisterMachine(machine, owner logs.ID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

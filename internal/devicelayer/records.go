@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 )
@@ -27,6 +28,7 @@ const (
 	LabelGenesis  = "org-genesis" // the record keeps the org pin (02 PN-4, 07 §2)
 	LabelGroup    = "group-id"
 	LabelAccount  = "account-id"
+	LabelIdentity = "account-genesis" // the record keeps the acceptance of a contact (05 SH-11)
 	LabelMember   = "member-id"
 	LabelRotation = "rotation"
 )
@@ -109,6 +111,26 @@ func IDOf(rs []Record, label, name string) (logs.ID, bool) {
 	return logs.ID{}, false
 }
 
+// NewContact returns the record of a contact the user accepted: its name and the genesis that was accepted, so that the
+// other own devices accept the same account (05 SH-11).
+func NewContact(name string, account logs.AccountRef) *items.Plain {
+	return NewRecord(TagContact, name, map[string]string{LabelAccount: account.Account.String(),
+		LabelIdentity: account.Genesis.String()})
+}
+
+// Contacts returns the accounts that an own device recorded as contacts, for sync.Engine.AcceptRecorded.
+func Contacts(personal []*items.Plain) []logs.AccountRef {
+	var out []logs.AccountRef
+	for _, r := range tagged(personal, TagContact) {
+		id, ok := r.ID(LabelAccount)
+		genesis := r.bytes(LabelIdentity, crypto.KidSize)
+		if ok && genesis != nil {
+			out = append(out, logs.AccountRef{Account: id, Genesis: crypto.Kid(genesis)})
+		}
+	}
+	return out
+}
+
 // Directory returns the secrets vaults recorded in the personal vault.
 func Directory(personal []*items.Plain) []Vault {
 	var out []Vault
@@ -120,7 +142,7 @@ func Directory(personal []*items.Plain) []Vault {
 	return out
 }
 
-// Orgs returns the orgs recorded in the personal vault, with the genesis where the record keeps it (PN-4).
+// Orgs returns the orgs recorded in the personal vault (PN-4). A record without a valid id and genesis hash is none.
 func Orgs(personal []*items.Plain) []Org {
 	var out []Org
 	for _, r := range tagged(personal, TagOrg) {
@@ -128,11 +150,9 @@ func Orgs(personal []*items.Plain) []Org {
 		if !ok {
 			continue
 		}
-		o := Org{ID: id, Name: r.Name}
 		if b := r.bytes(LabelGenesis, logs.HashSize); b != nil {
-			o.Genesis = (*logs.Hash)(b)
+			out = append(out, Org{ID: id, Name: r.Name, Genesis: logs.Hash(b)})
 		}
-		out = append(out, o)
 	}
 	return out
 }

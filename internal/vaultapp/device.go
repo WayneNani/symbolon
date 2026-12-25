@@ -33,10 +33,8 @@ const (
 	fileDevice    = devicelayer.FileDevice
 	fileFavorites = "favorites"
 	dirSync       = "sync"
-	recordVersion = 1
-	// recordVersionKeys is the record with security_keys (07 KS-9): written once a device holds a second key or
-	// the key store "security-key"; never written back as version 1.
-	recordVersionKeys = 2
+	// recordVersion is the format version of the device record; no other one is read.
+	recordVersion = 2
 )
 
 // record is the device record. It holds no clear secret: the state key is wrapped under KEK_dev and the saved
@@ -53,10 +51,7 @@ type record struct {
 	StoreID   string  `cbor:"store_id"`
 	StateKey  []byte  `cbor:"state_key"`
 	Saved     []byte  `cbor:"saved"`
-	// SecurityKey is the one security key of a version 1 record (07 KS-9): the dedicated credential and the wrap
-	// of the platform secret under K_unlock; absent when none is enrolled.
-	SecurityKey *securityKeyRecord `cbor:"security_key,omitempty"`
-	// SecurityKeys are the keys of a version 2 record (1…4 keys, at most 8 entries, KS-9).
+	// SecurityKeys are the keys that open the device (at most 4 keys and 8 entries, KS-9).
 	SecurityKeys []securityKeyRecord `cbor:"security_keys,omitempty"`
 }
 
@@ -104,7 +99,7 @@ func (a *App) loadRecord() (*record, error) {
 	if err := cbor.Unmarshal(b, &r); err != nil {
 		return nil, fmt.Errorf("%w: the device record does not decode", account.ErrSaved)
 	}
-	if r.V != recordVersion && r.V != recordVersionKeys {
+	if r.V != recordVersion {
 		return nil, fmt.Errorf("%w: unknown device record version", account.ErrSaved)
 	}
 	if !r.validKeys() {
@@ -200,8 +195,7 @@ type Connector interface {
 	// (05 §1 step 6, SV-4).
 	CreateAccount(ctx context.Context, server, invite, handle string, genesis *logs.Entry,
 		keys *crypto.AuthorityKeys) (Conn, error)
-	// RelyingParty returns the RP ID the server reports (02 RI-8), only to compare it with the user's;
-	// client.ErrUnimplemented from a server too old to report it.
+	// RelyingParty returns the RP ID the server reports (02 RI-8), only to compare it with the user's.
 	RelyingParty(ctx context.Context, server string) (string, error)
 }
 

@@ -4,7 +4,6 @@ export const deConsent = {
   'nav.waiting.count.one': '{count} Tresor wartet auf deine Entscheidung',
   'nav.waiting.count.other': '{count} Tresore warten auf deine Entscheidung',
   'nav.waiting.more': 'mindestens {count} Tresore warten auf deine Entscheidung',
-  'nav.waiting.inUse': 'Ein Tresor ist in Benutzung, dessen Besitzer du nie angenommen hast',
 
   'waiting.title': 'Wartende Tresore',
   'waiting.hint':
@@ -21,15 +20,8 @@ export const deConsent = {
   'waiting.role.read': 'nur lesen',
   'waiting.role.write': 'lesen und schreiben',
   'waiting.role.admin': 'verwalten',
-  'waiting.inUse': 'in Benutzung',
-  'waiting.inUse.title': '„{name}“ von {owner}',
-  'waiting.inUse.owner': 'einem unbekannten Konto ({id}…)',
-  'waiting.inUse.body':
-    'Diesen Tresor benutzt Symbolon schon, aber du hast seinen Besitzer nie angenommen. Nimm ihn an, wenn du weißt, wem er gehört. Sonst gib den Tresor ab.',
   'waiting.accept': 'Annehmen …',
   'waiting.acceptLabel': '{title} annehmen',
-  'waiting.decline': 'Abgeben …',
-  'waiting.declineLabel': '{title} abgeben',
 
   'waiting.dialog.title': 'Besitzer dieses Tresors annehmen?',
   'waiting.dialog.body':
@@ -42,10 +34,4 @@ export const deConsent = {
     'Der Server zeigt für dieses Konto jetzt einen anderen Schlüssel. Es wurde nichts angenommen. Vergleiche die Nummer neu, bevor du es noch einmal versuchst.',
   'waiting.dialog.confirm': 'Annehmen',
   'waiting.accepted': 'Angenommen: Die Tresore dieses Kontos sind jetzt da.',
-
-  'waiting.declineDialog.title': '„{name}“ abgeben?',
-  'waiting.declineDialog.body':
-    'Die Einträge dieses Tresors verschwinden von diesem Gerät. Beim Besitzer bleiben sie. Der Tresor wartet danach wieder, und du kannst ihn später annehmen.',
-  'waiting.declineDialog.confirm': 'Abgeben',
-  'waiting.declined': 'Der Tresor wird nicht mehr benutzt.',
 } as const;

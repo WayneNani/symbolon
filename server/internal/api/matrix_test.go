@@ -41,7 +41,7 @@ func TestAccessMatrix(t *testing.T) {
 	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
 	g, _ := appendEntry(0, nil)
 	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: g})))
-	must(owner.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], HeadHash: randBytes(32), Head: []byte("h0")})))
+	must(owner.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), HeadHash: randBytes(32), Head: []byte("h0")})))
 	item := randID()
 	must(owner.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Blob: []byte("b")})))
 	for c, role := range map[*client]string{reader: "read", writer: "write"} {
@@ -242,7 +242,7 @@ func TestAccessMatrix(t *testing.T) {
 		}},
 		"PutHead to the owner's vault": {"symbolon.v1.VaultService.PutHead", func(ctx context.Context, p *client) error {
 			seq, prev := next("vault_heads", "head_hash", vault)
-			_, err := p.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: seq, PrevHash: prev, HeadHash: randBytes(32), Head: []byte("h")}))
+			_, err := p.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: seq, PrevHash: prev, HeadHash: randBytes(32), Head: []byte("h")}))
 			return err
 		}},
 		"GetHeads of the owner's vault": {"symbolon.v1.VaultService.GetHeads", func(ctx context.Context, p *client) error {

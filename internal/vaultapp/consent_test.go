@@ -4,7 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/autofill"
 	"github.com/WayneNani/symbolon/core/browserext"
@@ -162,7 +161,7 @@ func TestForeignVaultNowhere(t *testing.T) {
 	ov, err := x.b.GetOverview()
 	must(t, err)
 	if ov.Waiting != 0 || !slices.ContainsFunc(ov.Vaults, func(v VaultSummary) bool {
-		return v.ID == f.vault.String() && v.Section == "family" && v.OwnerAccepted
+		return v.ID == f.vault.String() && v.Section == "family"
 	}) {
 		t.Fatalf("overview %+v", ov)
 	}
@@ -171,7 +170,6 @@ func TestForeignVaultNowhere(t *testing.T) {
 	if len(cs) != 1 || cs[0].Name != "mallory" || cs[0].Pin != sync.PinTOFU || cs[0].SafetyNumber != want.SafetyNumber {
 		t.Fatalf("contacts %+v", cs)
 	}
-	wantCode(t, x.b.DeclineVault(f.vault.String()), CodeInvalid) // its owner is accepted
 }
 
 // TestForeignVaultAgents (05 SH-11, 23 AG-9): the browser extension gets nothing of a vault that waits, and the check of
@@ -259,10 +257,6 @@ func TestAcceptVaultRefusals(t *testing.T) {
 	if cs, _ := x.b.ListContacts(); len(cs) < 2 {
 		t.Fatalf("contacts %+v", cs)
 	}
-	for _, op := range []func(string) error{x.b.DeclineVault, func(v string) error { return x.b.AcceptVaultOwner(v, "n") }} {
-		wantCode(t, op("zz"), CodeNotFound)
-	}
-	wantCode(t, x.b.DeclineVault(logs.NewID().String()), CodeNotFound)
 	_, err = x.b.GetWaitingVaults("zz")
 	wantCode(t, err, CodeNotFound)
 	x.app.Lock()
@@ -270,95 +264,32 @@ func TestAcceptVaultRefusals(t *testing.T) {
 	wantCode(t, err, CodeLocked)
 }
 
-// TestForeignVaultFromBefore (05 SH-11): a vault that was in use before the app asked stays and is marked; the user gives
-// it up, which removes its items from the device, or accepts its owner.
-func TestForeignVaultFromBefore(t *testing.T) {
+// TestAcceptedOnOtherDevice (05 SH-11, OI-327): the acceptance reaches the other own devices with the contact record, in
+// both directions; a record without the genesis opens nothing.
+func TestAcceptedOnOtherDevice(t *testing.T) {
 	w, x := paired(t)
-	f := w.foreign("mallory")
-	v := f.vault.String()
+	f, g := w.foreign("mallory"), w.foreign("eve")
+	bare := devicelayer.NewRecord(devicelayer.TagContact, "bare", map[string]string{
+		devicelayer.LabelAccount: g.mallory.acct().String()})
+	w.phone.put(w.phone.personal(), logs.NewID(), bare)
+	w.phone.put(w.phone.personal(), logs.NewID(), devicelayer.NewContact("mallory", f.mallory.d.Log().Ref()))
 	_, err := x.b.SyncNow()
 	must(t, err)
-	wantCode(t, x.b.DeclineVault(logs.NewID().String()), CodeNotFound)
-	must(t, x.b.DeclineVault(v)) // it waits: nothing to give up
-	before := func() {
-		t.Helper()
-		x.app.Lock()
-		useWithoutAsking(t, x, f.vault)
-		must(t, x.b.Unlock())
-		got := waitingOf(t, x, f.vault)
-		if got == nil || !got.InUse || got.Name != "Persönlich (neu)" || got.Kind != "account" || got.OwnerName != "" {
-			t.Fatalf("waiting %+v", got)
-		}
-		ov, err := x.b.GetOverview()
-		must(t, err)
-		i := slices.IndexFunc(ov.Vaults, func(s VaultSummary) bool { return s.ID == v })
-		if i < 0 || ov.Vaults[i].OwnerAccepted || ov.Waiting != 0 || !ov.Vaults[0].OwnerAccepted {
-			t.Fatalf("overview %+v", ov)
-		}
+	if _, used := x.app.s.vault(f.vault); !used || waitingOf(t, x, f.vault) != nil {
+		t.Fatal("a vault of a contact accepted on the phone waits")
 	}
-	before()
-	w.net.signInErr = client.ErrUnavailable
-	x.app.Lock()
-	must(t, x.b.Unlock())
-	wantCode(t, x.b.DeclineVault(v), CodeUnavailable)
-	w.net.signInErr = nil
+	if _, used := x.app.s.vault(g.vault); used || waitingOf(t, x, g.vault) == nil {
+		t.Fatal("a vault of an account that the phone only named is used")
+	}
+
+	h := w.foreign("ann")
 	_, err = x.b.SyncNow()
 	must(t, err)
-	must(t, x.b.DeclineVault(v))
-	wantSurfaces(t, "given up", f.surfaces(t, x), false)
-	if got := waitingOf(t, x, f.vault); got == nil || got.InUse {
-		t.Fatalf("waiting %+v", got)
+	waitingOf(t, x, h.vault)
+	must(t, x.b.AcceptVaultOwner(h.vault.String(), "ann"))
+	if got := devicelayer.Contacts(plains(x.app.s.read(x.app.s.personal()))); !slices.Contains(got, h.mallory.d.Log().Ref()) {
+		t.Fatalf("recorded contacts %+v", got)
 	}
-	before()
-	must(t, x.b.AcceptVaultOwner(v, "mallory"))
-	if got := waitingOf(t, x, f.vault); got != nil {
-		t.Fatalf("still waiting %+v", got)
-	}
-}
-
-// useWithoutAsking puts a vault into the client state of the locked app as an app from before the rule left it.
-func useWithoutAsking(t *testing.T, x *desk, v logs.ID) {
-	t.Helper()
-	rec, err := x.app.loadRecord()
-	must(t, err)
-	k, err := account.DeviceKEK(x.store.secrets[rec.StoreID], rec.Authority)
-	must(t, err)
-	sk, st, err := x.app.state(k, rec)
-	must(t, err)
-	saved, err := devicelayer.OpenSaved(k, rec.Authority, rec.Saved)
-	must(t, err)
-	conn, err := x.w.net.SignIn(x.w.ctx, rec.Server, rec.Account, rec.Authority, nil)
-	must(t, err)
-	l, err := devicelayer.FetchAccountLog(x.w.ctx, conn, rec.Account)
-	must(t, err)
-	d, err := account.Restore(l, saved, x.app.options(x.store.secrets[rec.StoreID], rec.Name))
-	must(t, err)
-	e, err := sync.Open(sync.Config{Transport: conn, Store: x.app.syncStore(), StateKey: sk, Account: d,
-		Holder: rec.Authority, Server: rec.Server, Joined: st.Joined, Status: st.Status, Now: x.w.now})
-	must(t, err)
-	_, err = e.SyncAccount(x.w.ctx)
-	must(t, err)
-	must(t, e.LoadIdentity(x.w.ctx, d))
-	_, err = e.LoadKeyring(x.w.ctx, d)
-	must(t, err)
-	offer, err := e.VaultOffer(x.w.ctx, v)
-	must(t, err)
-	_, err = e.AcceptOwner(x.w.ctx, *offer.Owner.Account)
-	must(t, err)
-	_, err = e.LoadVaultKeys(x.w.ctx, d, v)
-	must(t, err)
-	_, err = e.SyncVault(x.w.ctx, v)
-	must(t, err)
-	// Such an app never asked: it only met the owner.
-	used := e.State()
-	for i := range used.Peers {
-		if used.Peers[i].Account == *offer.Owner.Account {
-			used.Peers[i].State = sync.PinSeen
-		}
-	}
-	sealed, err := sync.SealState(sk, used)
-	must(t, err)
-	must(t, x.app.syncStore().Save(sync.StateFile, sealed))
 }
 
 // TestWaitingVaultKinds (05 SH-11): the vault of an org that this device did not join is a claim of the server, a vault

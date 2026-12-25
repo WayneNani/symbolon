@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/testing/harness"
 )
 
 // TestOrgRelease (OI-272, spec/03 AN-4, 05 RV-2b): an owner that set its own role to member and then rotated left the
@@ -103,7 +104,8 @@ func selfDemoteVault(t *testing.T, c *cli, vault string) {
 	last, _ := l.Entry(l.Len() - 1)
 	h := last.Hash()
 	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeSetRole,
-		Body:    logs.VaultSetRoleBody{Principal: x.d.Log().Account(), Role: logs.RoleRead},
+		Body: logs.VaultSetRoleBody{Principal: x.d.Log().Account(), Role: logs.RoleRead,
+			Head: harness.EndOf(c.w.srv.Heads(v), logs.NoHead())},
 		Signers: []logs.Signer{x.signer()}})
 	noErr(t, err)
 	noErr(t, x.eng.AppendVault(ctx, v, []*logs.Entry{en.Sign(x.d.Identity())}))

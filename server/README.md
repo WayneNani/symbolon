@@ -77,7 +77,7 @@ spaces; spec/20 §3) and `SYMBOLON_IDP_ISSUERS` (file with the OIDC issuers and 
 spec/24). Explanations for operators: docs/betrieb.md.
 
 `symbolon-mailer` (optional, own process and container) sends the codes: it connects as the role `app_mailer`
-(login only; migration 00020 grants it `app.claim_mail` and `app.mail_result`, nothing else) and to one submission
+(login only; the migration grants it `app.claim_mail` and `app.mail_result`, nothing else) and to one submission
 server with TLS required. Its variables are documented in `cmd/symbolon-mailer/main.go` and docs/betrieb.md.
 
 `contrib/postgres-replication/` holds an **unsupported example** of synchronous streaming replication to a second
@@ -90,12 +90,12 @@ models. Its README has the details and the disclaimer; its tests run with the ot
 Unit tests run everywhere; integration tests need a disposable Postgres and skip cleanly without one:
 
 ```
-podman run -d --name symbolon-pg-test -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=… docker.io/library/postgres:17
-export SYMBOLON_TEST_DATABASE_URL='postgres://postgres:…@127.0.0.1:55432/postgres?sslmode=disable'
-make race            # or: go test -race ./server/...
+make server-checks   # everything below on a throwaway container of the CI's Postgres (needs podman)
+
+export SYMBOLON_TEST_DATABASE_URL='postgres://postgres:…@127.0.0.1:…/postgres?sslmode=disable'   # or an own one
+go test -race ./server/...
 make cover-server    # statement coverage of server/ as a whole, gate 85 %
-make generate-api   # buf lint + regenerate api/gen
-podman rm -f symbolon-pg-test
+make generate-api    # buf lint + regenerate api/gen
 ```
 
 Each test gets its own database (`internal/testdb`). CI runs the same in the job `server-db` with a Postgres
@@ -159,9 +159,9 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `used_challenges` | tags of accepted stateless challenges until they expire (≤ 10 min) | none (`use_challenge()`) |
 | `pairing_windows` | per account: the open pairing window (spec/05 PR-11), 10 min, closed by a completed pairing | none (`open_pairing_window()` for the own account with `account.write`; read by `create_pairing()`) |
 | `machine_windows` | per account: the open machine window (spec/05 MA-7), 10 min, closed by an answered machine request | none (`open_machine_window()` for the own account with `account.write`; read by `create_machine_request()`) |
-| `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; for a vault-log entry that names a head its number and hash (`bound_seq`, −1: the empty chain; `bound_hash`), as the client states them; trigger: continuity, and the head chain ends exactly there (spec/04 SY-10, migration 00041) | own account log; other accounts' logs for co-members of a vault or org and for authors in the caller's vaults and orgs (`may_read_account()`), for former co-members and for the members of a vault the account has left only the prefix up to the end of the sharing or of that membership, the larger of the two (`former_peer_upto()`, spec/05 SH-2a, SH-2b); vault logs: read members, append admins; org logs: read members, append owners and admins |
+| `log_entries` | (kind, log id, seq) PK, prev_hash, entry_hash, entry ≤ 1 MiB; for a vault-log entry that names a head its number and hash (`bound_seq`, −1: the empty chain; `bound_hash`), as the client states them; trigger: continuity, and the head chain ends exactly there (spec/04 SY-10) | own account log; other accounts' logs for co-members of a vault or org and for authors in the caller's vaults and orgs (`may_read_account()`), for former co-members and for the members of a vault the account has left only the prefix up to the end of the sharing or of that membership, the larger of the two (`former_peer_upto()`, spec/05 SH-2a, SH-2b); vault logs: read members, append admins; org logs: read members, append owners and admins |
 | `vaults`, `vault_members` | vault owner; server-side role (read/write/admin), a mirror the clients set from their grants and revokes | members read; creator becomes admin; changes only through `set_vault_member()` (vault admins; a new member must share an org with the admin; an admin remains) |
-| `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head record ≤ 64 KiB (spec/04 SY-5: signed head and changed triples), `log_seq`: the log position the head names, as the client states it (null: older client); trigger: continuity, and no contradiction to an entry that names a head (SY-10). Both chains of a vault are written under one advisory lock (`vault-chain:<id>`), after the author's account row | read members, append write/admin |
+| `vault_heads` | (vault, seq) PK, prev_hash, head_hash, head record ≤ 64 KiB (spec/04 SY-5: signed head and changed triples), `log_seq`: the log position the head names, as the client states it; trigger: continuity, and no contradiction to an entry that names a head (SY-10). Both chains of a vault are written under one advisory lock (`vault-chain:<id>`), after the author's account row | read members, append write/admin |
 | `item_blobs` | (vault, item, rev, blob_hash) PK with blob_hash = SHA-256(blob) generated (spec/04 SY-6: a race loser sits next to the referenced blob, nothing is replaced), blob ≤ 1 MiB + 64 KiB; rev trigger | metadata for members; blob only via `fetch_item_blobs()`, by (item, rev, blob_hash); stored only via `put_item_blob()` |
 | `item_usage_vaults`, `item_usage_accounts` | bytes of the item revisions per vault and per author (spec/04 IQ-1), kept by a trigger on `item_blobs` | none (only the quota check) |
 | `envelopes` | account, id, recipient tag, log_seq, payload ≤ 320 KiB, cursor | own account metadata; payload only via fetch functions |
@@ -181,15 +181,15 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | `audit_log` | append-only: trigger rows (key columns and changed column names, never values); `FETCH` rows of the fetch functions are diverted into `access_log` | none |
 | `access_log` | one record per fetched item revision, attachment chunk and envelope (spec/05 §15.3 AU-1): time, account, authority or machine, vault, object; append-only except after the retention (`retention`) and for an erased account | none (`vault_audit()` for vault admins, `export_account()`, `purge_access_log()`) |
 | `retention` | one row: retention of the access log in days (default 90, `symbolon-admin audit-retention`) | none |
-| `past_members` | every vault and org an account has ever been a member of (triggers on the mirror, backfilled from the audit trail): their logs can name it, so its account log stays when it is deleted and their members keep reading it (spec/05 §15.1 AD-5) | none |
+| `past_members` | every vault and org an account has ever been a member of (triggers on the mirror): their logs can name it, so its account log stays when it is deleted and their members keep reading it (spec/05 §15.1 AD-5) | none |
 | `former_peers` | (reader, account) pairs that stopped sharing any vault and any org (triggers on the mirror): the reader keeps reading the account's log up to `upto`, its length at that moment (spec/05 SH-2a, OI-59); appends to an account log and the recording are serialised by advisory locks; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
 | `former_vault_members` | (vault, account) pairs whose mirror membership ended while other members remained (trigger on `vault_members`): every current member of the vault reads the account's log up to `upto`, its length at that moment (spec/05 SH-2b, OI-80); recorded under the same locks as `former_peers`; deleted with the vault; rows of a deleted account go (AD-5 alone) | none (`former_peer_upto()` for the log policy) |
-| `vault_role_positions` | (vault, account) → position in the vault log that the last accepted change of the mirror role came from, also for removed accounts (spec/05 RV-9, OI-337, migration 00041); `set_vault_member()` refuses an older one; deleted with the vault, and on the account's deletion | none |
-| `agent_requests` | agent requests (spec/23 §3.1, migration 00024): id, account, machine, SC envelope ≤ 16 KiB, server time, expiry (10 minutes), decision envelope ≤ 128 KiB and its time; ≤ 4 open per machine, ≤ 32 per account; purged at expiry, deleted with the machine's revocation and the account's erasure; a new row pings the account (spec/17 NT-1) | none: `create_agent_request()`, `get_agent_decision()` (machine sessions with agent.request), `list_agent_requests()`, `put_agent_decision()` (the account) |
-| `access_requests` | access and break-glass requests (spec/15 §4, migration 00015): vault, id, requester, opaque signed wire ≤ 16 KiB, server time, expiry (capped at 8 days, kept one day after); ≤ 8 live per requester, ≤ 32 per vault; only an account sharing an org with an admin of the vault stores one, through the IdP gate (spec/24 IP-14, migration 00027: a requester that the gate of the vault's linked org refuses stores, reads and deletes none); go with the vault and the requester's deletion | the vault's admins and the requester select live rows; stored and deleted through `put_access_request()`, `delete_access_request()` |
-| `push_subscriptions` | push subscription per device authority (spec/17 NT-7, migration 00016): endpoint ≤ 1000 bytes, `p256dh`, `auth` (all three sensitive), ≤ 32 per account; deleted with the authority's removal, the account and on "gone" or 16 failed pings | own account: id, authority and times only; registered and deleted through `register_push()`, `unregister_push()` |
+| `vault_role_positions` | (vault, account) → position in the vault log that the last accepted change of the mirror role came from, also for removed accounts (spec/05 RV-9, OI-337); `set_vault_member()` refuses an older one; deleted with the vault, and on the account's deletion | none |
+| `agent_requests` | agent requests (spec/23 §3.1): id, account, machine, SC envelope ≤ 16 KiB, server time, expiry (10 minutes), decision envelope ≤ 128 KiB and its time; ≤ 4 open per machine, ≤ 32 per account; purged at expiry, deleted with the machine's revocation and the account's erasure; a new row pings the account (spec/17 NT-1) | none: `create_agent_request()`, `get_agent_decision()` (machine sessions with agent.request), `list_agent_requests()`, `put_agent_decision()` (the account) |
+| `access_requests` | access and break-glass requests (spec/15 §4): vault, id, requester, opaque signed wire ≤ 16 KiB, server time, expiry (capped at 8 days, kept one day after); ≤ 8 live per requester, ≤ 32 per vault; only an account sharing an org with an admin of the vault stores one, through the IdP gate (spec/24 IP-14: a requester that the gate of the vault's linked org refuses stores, reads and deletes none); go with the vault and the requester's deletion | the vault's admins and the requester select live rows; stored and deleted through `put_access_request()`, `delete_access_request()` |
+| `push_subscriptions` | push subscription per device authority (spec/17 NT-7): endpoint ≤ 1000 bytes, `p256dh`, `auth` (all three sensitive), ≤ 32 per account; deleted with the authority's removal, the account and on "gone" or 16 failed pings | own account: id, authority and times only; registered and deleted through `register_push()`, `unregister_push()` |
 | `push_delivery` | delivery state per subscription: pending mark (set by triggers on the writes of NT-1, except for the writing device), last ping, deferral, failures; not audited (no content, changes on every write) | none (`claim_push()` and `push_result()`, only without an account or machine identity) |
-| `mail_jobs` | queue of the email confirmation (spec/18 §10, migration 00020): owner, link kind and id, sealed address (317 bytes), address key, code (all three sensitive, wiped when the mailer reports or after 10 minutes), claim and outcome; rows kept 24 hours for the per-owner limit; `share_links` and `request_links` carry the sealed address, the code hash and the code counters | none (the code requests `send_share_link_code()`, `send_request_link_code()`; the role `app_mailer` only `claim_mail()` and `mail_result()`, only without an account or machine identity) |
+| `mail_jobs` | queue of the email confirmation (spec/18 §10): owner, link kind and id, sealed address (317 bytes), address key, code (all three sensitive, wiped when the mailer reports or after 10 minutes), claim and outcome; rows kept 24 hours for the per-owner limit; `share_links` and `request_links` carry the sealed address, the code hash and the code counters | none (the code requests `send_share_link_code()`, `send_request_link_code()`; the role `app_mailer` only `claim_mail()` and `mail_result()`, only without an account or machine identity) |
 
 ## RPCs
 
@@ -384,10 +384,10 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 
 - **Authority registration is a client claim** (spec/02 LC-1, LC-2). `RegisterAuthority` stores a bundle the
   server cannot match with the account log; clients flag authorities and credentials the log does not list.
-- **Sharing (spec/05 §8.1, migration 00005):** vault and org membership is a mirror that clients set from the entries
+- **Sharing (spec/05 §8.1):** vault and org membership is a mirror that clients set from the entries
   they append; the server cannot check it against the logs and does not try. Linking needs consent: org membership
   starts only with a redeemed invitation, and a vault admin adds only accounts that share an org with it whose IdP
-  gate admits the admin (spec/24 IP-14, migration 00027). Every org member can read every other member's account
+  gate admits the admin (spec/24 IP-14). Every org member can read every other member's account
   log (public keys, encrypted names; OI-44). Org RPCs use the vault privileges. Machines read only their owner's account log (spec/05 §10 MA-6, OI-42).
 - **Machine registration is a client claim** like authority registration: the server cannot check the fingerprint
   comparison (MA-1); machines check their grants against the vault log.

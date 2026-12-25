@@ -116,7 +116,7 @@ func TestKeyPairing(t *testing.T) {
 	if len(w.net.wa.creds) != stored || len(passkeys(y)) != 1 {
 		t.Fatal("a second passkey for a key that is an authority")
 	}
-	entries := y.app.s.rec.keys()
+	entries := y.app.s.rec.SecurityKeys
 	if len(entries) != 2 || entries[1].Authority == nil || *entries[1].Authority != pk.ID ||
 		!bytes.Equal(entries[1].Credential, pk.CredentialID) || !y.app.s.paired(logs.HashOf(entries[0].Credential)) {
 		t.Fatalf("entries %+v", entries)
@@ -124,7 +124,7 @@ func TestKeyPairing(t *testing.T) {
 	wantCode(t, y.b.RegisterKeyAuthority("", "k"), CodeInvalid) // no anchor left to register
 	must(t, y.b.Lock())
 	must(t, y.b.UnlockWithSecurityKey(""))
-	if entries = y.app.s.rec.keys(); len(entries) != 1 || entries[0].Authority == nil || len(y.app.s.anchors) != 0 {
+	if entries = y.app.s.rec.SecurityKeys; len(entries) != 1 || entries[0].Authority == nil || len(y.app.s.anchors) != 0 {
 		t.Fatalf("after the unlock %+v", entries)
 	}
 }
@@ -367,13 +367,13 @@ func TestKeyTakeFaults(t *testing.T) {
 	fail := failKey(x)
 	for _, n := range []int{2, 3} { // the probe for the authority's credential, the assertion
 		fail(0x02, n)
-		if err := y.b.RegisterKeyAuthority("", "k"); err == nil || len(y.app.s.rec.keys()) != 1 {
+		if err := y.b.RegisterKeyAuthority("", "k"); err == nil || len(y.app.s.rec.SecurityKeys) != 1 {
 			t.Fatalf("fault %d: %v", n, err)
 		}
 	}
 	fail(0, 0)
 	s := y.app.s
-	anchor := logs.HashOf(s.rec.keys()[0].Credential)
+	anchor := logs.HashOf(s.rec.SecurityKeys[0].Credential)
 	pk := passkeys(x)[0]
 	r := &registered{authority: pk.ID, prf: bytes.Repeat([]byte{1}, 32), taken: true, anchor: anchor}
 	if err := y.app.takeAuthority(s, r, nil); !errors.Is(err, logs.ErrBinding) {
@@ -392,7 +392,7 @@ func TestKeyTakeFaults(t *testing.T) {
 	ctap.CloseAll(auths)
 	must(t, err)
 	wantCode(t, y.app.takeAuthority(s, r, nil), CodeChanged) // the anchor is gone
-	if len(s.rec.keys()) != 1 {
+	if len(s.rec.SecurityKeys) != 1 {
 		t.Fatal("an entry was stored")
 	}
 }

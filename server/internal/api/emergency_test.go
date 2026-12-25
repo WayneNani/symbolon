@@ -123,7 +123,7 @@ func emergencyCalls(t *testing.T, e *env, owner, reader, writer, stranger *clien
 			return err
 		}},
 		"ListEmergencyRequests": {"symbolon.v1.EmergencyService.ListEmergencyRequests", func(ctx context.Context, p *client) error {
-			_, err := p.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{}))
+			_, err := p.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{Scope: symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN}))
 			return err
 		}},
 		"VetoEmergencyRequest of a request against the owner's setup": {"symbolon.v1.EmergencyService.VetoEmergencyRequest", func(ctx context.Context, p *client) error {
@@ -188,8 +188,9 @@ func TestEmergencyFlow(t *testing.T) {
 	if created == nil {
 		t.Fatal("no server time")
 	}
-	for _, x := range []*client{owner, b, c} {
-		rs := must(x.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{}))).Msg.GetRequests()
+	own, trustee := symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN, symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE
+	for x, scope := range map[*client]symbolonv1.EmergencyScope{owner: own, b: trustee, c: trustee} {
+		rs := must(x.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{Scope: scope}))).Msg.GetRequests()
 		if len(rs) != 1 || string(rs[0].GetRequest()) != "signed" || rs[0].GetVetoed() {
 			t.Fatalf("requests: %v", rs)
 		}
@@ -204,7 +205,6 @@ func TestEmergencyFlow(t *testing.T) {
 		r := must(x.emerg.ListEmergencyRequests(ctx, req(m))).Msg
 		return len(r.GetRequests()), r.GetHasMore()
 	}
-	own, trustee := symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN, symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE
 	for _, x := range []struct {
 		who  *client
 		req  *symbolonv1.ListEmergencyRequestsRequest
@@ -220,7 +220,7 @@ func TestEmergencyFlow(t *testing.T) {
 			t.Fatalf("%v: %d requests, more %v; want %d", x.req, n, more, x.want)
 		}
 	}
-	for _, m := range []*symbolonv1.ListEmergencyRequestsRequest{{AfterRequestId: rid[:]}, {Scope: 3}, {PageSize: 257}, {Scope: own, AfterRequestId: []byte{1}}} {
+	for _, m := range []*symbolonv1.ListEmergencyRequestsRequest{{}, {Scope: 3}, {Scope: own, PageSize: 257}, {Scope: own, AfterRequestId: []byte{1}}} {
 		_, err := owner.emerg.ListEmergencyRequests(ctx, req(m))
 		expect(t, "invalid listing", err, connect.CodeInvalidArgument)
 	}
@@ -344,7 +344,7 @@ func TestEmergencyStorageFailures(t *testing.T) {
 			return err
 		}},
 		{"requests", "emergency_requests", func() error {
-			_, err := a.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{}))
+			_, err := a.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{Scope: symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE}))
 			return err
 		}},
 		{"veto", "emergency_requests", func() error {

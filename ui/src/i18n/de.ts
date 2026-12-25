@@ -121,8 +121,6 @@ export const de = {
   'error.security-key-broker':
     'Der Vermittler für Sicherheitsschlüssel ist nicht installiert oder antwortet nicht. Installiere das Paket space.symbolon.Desktop.Hid neben der App. Notweg: flatpak override --user --device=all space.symbolon.Desktop (gibt der App alle Geräte frei).',
   'error.security-key-unknown': 'Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.',
-  'error.security-key-unchecked':
-    'Ein Schlüssel wurde vor den Prüfungen eingerichtet und kann nicht der einzige Weg ins Gerät werden. Entferne ihn und füge ihn neu hinzu.',
   'error.security-key-busy': 'Gerade läuft schon eine Aktion mit dem Sicherheitsschlüssel. Warte, bis sie fertig ist, und versuche es dann erneut.',
   'error.changed': 'Währenddessen hat sich etwas geändert. Bitte erneut versuchen.',
   'error.rp-mismatch':
@@ -139,10 +137,8 @@ export const de = {
     'Der Speicherplatz für Einträge auf dem Server ist voll. Es wurde nichts gespeichert. Der Betreiber des Servers kann das Limit erhöhen; lösche sonst Einträge endgültig aus dem Papierkorb.',
   'error.not-stored':
     'NICHT gespeichert: Der Server hat die Änderung bestätigt, liefert sie aber nicht aus. Sie gilt nicht; wem du gerade den Zugriff entziehen wolltest, der hat ihn noch. Prüfe den Stand und versuche es noch einmal. Passiert es wieder, vertraue diesem Server nicht.',
-  'error.server-update':
-    'Der Server ist zu alt: Er kann Entzug, neue Schlüssel und Freigaben nicht sicher speichern. Der Vorgang wurde nicht ausgeführt. Bitte den Betreiber, den Server zu aktualisieren, und versuche es danach erneut.',
   'error.tree-generation':
-    'Der Server führt das Transparenzprotokoll in einer anderen Generation oder ist älter als diese App. Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat.',
+    'Der Server führt das Transparenzprotokoll in einer anderen Generation. Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat.',
   'error.contested':
     'Ein anderes Gerät ändert gerade ständig etwas, deshalb wurde der Vorgang nicht fertig. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am Server nicht mehr, lesen aber noch. Bitte erneut versuchen.',
   'error.broken-heads':

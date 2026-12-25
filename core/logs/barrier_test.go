@@ -12,6 +12,7 @@ func named(seq uint64, b byte) HeadBinding { return BindHead(HeadRef{Seq: seq, H
 // barrierVault: alice creates a shared vault, bob is admin, carol and dave write.
 func barrierVault(t *testing.T) *world {
 	w := newWorld(t, KindVault, "alice", "bob", "carol", "dave")
+	w.bare = true
 	w.vaultGenesis("alice", VaultShared)
 	w.add(TypeGrant, w.grantBody("bob", RoleAdmin, 0), "alice")
 	w.add(TypeGrant, w.grantBody("carol", RoleWrite, 0), "alice")
@@ -66,7 +67,7 @@ func refused(t *testing.T, v *VaultLog, e *Entry, rule string) {
 var barrierKinds = []string{TypeRevoke, TypeRotate, TypeSetRole, TypeResolveFork, TypeAnchor}
 
 // TestRule_VL11_Kinds: each kind of entry that ends a right, starts an epoch or releases heads carries head in version
-// 3, a head or null; without it version 3 is refused (VL-11), and head under an earlier version is refused (EV-2).
+// 3, a head or null; without it every version is refused (VL-11), and head under an earlier version is refused (EV-2).
 func TestRule_VL11_Kinds(t *testing.T) {
 	for _, kind := range barrierKinds {
 		t.Run(kind, func(t *testing.T) {
@@ -86,21 +87,11 @@ func TestRule_VL11_Kinds(t *testing.T) {
 				refused(t, w.vault(), w.relabel(e, 2, "alice"), "EV-2")
 				refused(t, w.vault(), w.relabel(e, 1, "alice"), "EV-2")
 			}
-			old := w.barrierEntry(kind, HeadBinding{})
-			if old.V != BaseVersion {
-				t.Fatalf("an entry without head has version %d", old.V)
-			}
-			refused(t, w.vault(), w.relabel(old, 3, "alice"), "VL-11")
-			for _, v := range []uint64{1, 2} { // the formats before head stay valid (VL-12)
-				l := w.vault()
-				ok0(t, l.Append(w.relabel(old, v, "alice")))
-				if len(l.Barriers()) != 0 {
-					t.Fatal("a barrier without head")
+			for range 2 { // as the first barrier and after another one
+				for _, v := range []uint64{1, 2, 3} {
+					refused(t, w.vault(), w.relabel(w.barrierEntry(kind, HeadBinding{}), v, "alice"), "VL-11")
 				}
-			}
-			w.entries = append(w.entries, w.rotateEntry("alice", NoHead()))
-			for _, v := range []uint64{1, 2} { // but not once a barrier stands, also one that names the empty chain
-				refused(t, w.vault(), w.relabel(w.barrierEntry(kind, HeadBinding{}), v, "alice"), "VL-12")
+				w.entries = append(w.entries, w.rotateEntry("alice", NoHead()))
 			}
 		})
 	}
@@ -149,7 +140,8 @@ func TestRule_VL11_OtherEntries(t *testing.T) {
 	s.entries = nil
 	s.add(TypeGenesis, VaultGenesisBody{Vault: s.log.ID, Owner: Owner{Org: &r}, Kind: VaultSecrets}, "alice")
 	ok0(t, s.vault().Append(s.rotateEntry("alice", NoHead())))
-	refused(t, s.vault(), s.relabel(s.rotateEntry("alice", HeadBinding{}), 3, "alice"), "VL-11")
+	s.bare = true
+	refused(t, s.vault(), s.rotateEntry("alice", HeadBinding{}), "VL-11")
 }
 
 // TestRule_VL11_OtherLogs: org and account logs have no heads, their entries of the same types do not know the key.
@@ -174,7 +166,10 @@ func TestRule_VL11_OtherLogs(t *testing.T) {
 
 // headModel says independently of the implementation whether an entry that VL-11 names may follow the earlier ones:
 // it compares with every earlier entry, not with the last one, and counts the empty chain as the head −1.
-func headModel(earlier []HeadBinding, h HeadBinding, v uint64) bool {
+func headModel(earlier []HeadBinding, h HeadBinding) bool {
+	if h.IsZero() {
+		return false
+	}
 	number := func(b HeadBinding) (int, Hash) {
 		if r, ok := b.Head(); ok {
 			return int(r.Seq), r.Hash
@@ -182,54 +177,42 @@ func headModel(earlier []HeadBinding, h HeadBinding, v uint64) bool {
 		return -1, Hash{}
 	}
 	for _, b := range earlier {
-		if b.IsZero() {
-			continue
-		}
-		if h.IsZero() {
-			return false // VL-12
-		}
 		n, nh := number(h)
 		m, mh := number(b)
 		if n < m || n == m && nh != mh {
 			return false
 		}
 	}
-	return h.IsZero() == (v < 3)
+	return true
 }
 
 // TestModel_VaultHeads appends every sequence of up to three rotations with every state of the field and compares the
 // log with headModel.
 func TestModel_VaultHeads(t *testing.T) {
-	type step struct {
-		h HeadBinding
-		v uint64
-	}
-	steps := []step{{HeadBinding{}, 1}, {HeadBinding{}, 3}, {NoHead(), 3}, {named(0, 1), 3}, {named(0, 2), 3},
-		{named(1, 1), 3}, {named(2, 1), 3}}
+	steps := []HeadBinding{{}, NoHead(), named(0, 1), named(0, 2), named(1, 1), named(2, 1)}
 	w := newWorld(t, KindVault, "alice")
+	w.bare = true
 	w.vaultGenesis("alice", VaultShared)
 	var walk func(l *VaultLog, earlier []HeadBinding)
 	walk = func(l *VaultLog, earlier []HeadBinding) {
 		if len(earlier) == 3 {
 			return
 		}
-		for _, s := range steps {
+		for _, h := range steps {
 			c := l.Clone()
-			e := w.relabel(w.rotateEntry("alice", s.h), s.v, "alice")
+			e := w.rotateEntry("alice", h)
 			err := c.Append(e)
-			if want := headModel(earlier, s.h, s.v); (err == nil) != want {
-				t.Fatalf("after %+v: %+v v%d: %v, model %v", earlier, s.h, s.v, err, want)
+			if want := headModel(earlier, h); (err == nil) != want {
+				t.Fatalf("after %+v: %+v: %v, model %v", earlier, h, err, want)
 			}
 			if err != nil {
 				wantRule(t, err, ErrMalformed, "")
 				continue
 			}
-			next := append(slices.Clone(earlier), s.h)
+			next := append(slices.Clone(earlier), h)
 			var want []Barrier
 			for i, h := range next {
-				if !h.IsZero() {
-					want = append(want, Barrier{Seq: uint64(i) + 1, Head: h})
-				}
+				want = append(want, Barrier{Seq: uint64(i) + 1, Head: h})
 			}
 			if got := c.Barriers(); !slices.Equal(got, want) {
 				t.Fatalf("barriers %+v, want %+v", got, want)
@@ -295,26 +278,10 @@ func TestBarriersUsable(t *testing.T) {
 	}
 }
 
-// TestClosingPositionBarrier (04 HD-10): from the first usable barrier on no closing head is asked for.
-func TestClosingPositionBarrier(t *testing.T) {
-	for _, kind := range barrierKinds {
-		w := barrierVault(t)
-		w.entries = append(w.entries, w.rotateEntry("alice", HeadBinding{}))
-		if got := w.vault().ClosingPosition(); got != 4 {
-			t.Fatalf("closing position %d", got)
-		}
-		w.entries = append(w.entries, w.barrierEntry(kind, NoHead()))
-		w.add(TypeAnchor, VaultAnchorBody{}, "bob")
-		if got := w.vault().ClosingPosition(); got != 0 {
-			t.Fatalf("%s: closing position %d with a barrier", kind, got)
-		}
-	}
-}
-
-// TestResolveForkWithHead (VL-10, FR-8): a resolve-fork with head resolves a fork like one without.
+// TestResolveForkWithHead (VL-10, FR-8): a resolve-fork with head resolves a fork.
 func TestResolveForkWithHead(t *testing.T) {
 	w, a := forkVault(t)
-	for _, h := range []HeadBinding{{}, NoHead(), named(2, 1)} {
+	for _, h := range []HeadBinding{NoHead(), named(2, 1)} {
 		t.Run(fmt.Sprintf("%+v", h), func(t *testing.T) {
 			b := w.branch(func() {
 				w.add(TypeResolveFork, VaultResolveForkBody{Abandoned: a[3].Ref(), Head: h}, "alice")

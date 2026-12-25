@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Access requests (spec/15 §4 AR-8, migration 00015): signed request wires for the admins of a vault, opaque to the
+// Access requests (spec/15 §4 AR-8): signed request wires for the admins of a vault, opaque to the
 // server.
 
 // AccessRequest is a stored request: id, vault, the account that stored it, the wire and the server's time.

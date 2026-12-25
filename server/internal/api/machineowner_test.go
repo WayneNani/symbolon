@@ -10,7 +10,7 @@ import (
 )
 
 // TestRule_MA4_MachineOfRemovedMember: a machine reads a vault only while its account is a member of it (spec/05 MA-4,
-// migration 00036). An account that another admin removed from a vault it had created loses its machines' access with
+// §17 SV-9). An account that another admin removed from a vault it had created loses its machines' access with
 // its own, in sessions that exist and in new ones; with a new membership, in any role, both come back.
 func TestRule_MA4_MachineOfRemovedMember(t *testing.T) {
 	e := newEnv(t)
@@ -31,7 +31,7 @@ func TestRule_MA4_MachineOfRemovedMember(t *testing.T) {
 		if by == owner {
 			who = admin
 		}
-		must(by.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: who.account[:], Role: role})))
+		must(by.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: who.account[:], Role: role})))
 	}
 	old := must(owner.machineSignIn(machine, keys))
 

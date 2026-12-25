@@ -34,7 +34,8 @@ func TestAlternativeAnchor(t *testing.T) {
 		t.Fatal("an unanchored head was accepted")
 	}
 	// Alice takes bob's write away: the removal by another principal anchors the head (AN-1).
-	v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: b.d.Log().Account(), Role: logs.RoleRead})
+	v.appendTo(t, a, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: b.d.Log().Account(), Role: logs.RoleRead,
+		Head: served(t, w, v.id)})
 	revs, err := a.e.SyncVault(w.ctx, v.id)
 	ok(t, err)
 	if len(revs) != 1 || revs[0].Header.Item != items.ID(item) {

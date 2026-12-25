@@ -58,8 +58,6 @@ type session struct {
 	favorites map[key]bool
 	// checks are the sealed checks of the security keys in the record (07 KS-9), loaded by checkKeys.
 	checks map[logs.Hash]keyCheck
-	// unchecked are the entries enrolled before the checks of KS-14c existed (from the sealed copy).
-	unchecked map[logs.Hash]bool
 	// anchors maps an authority entry to the anchor of the same key, deviceOnly marks the anchors the user keeps a
 	// lock of this device only (from the sealed copy, 07 KS-14f).
 	anchors    map[logs.Hash]logs.Hash
@@ -174,6 +172,9 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if err := l.PinOrgs(ctx); err != nil { // PN-4, OI-83
 			return nil, err
 		}
+		if err := s.eng.AcceptRecorded(ctx, devicelayer.Contacts(personal)); err != nil { // 05 SH-11
+			return nil, err
+		}
 	}
 	// A rotation this session made or resumed re-anchors everything after the refresh (reanchorPending); otherwise
 	// the personal vault, the org logs and the vaults that wait for the own anchor get it here (AN-2, RV-2a; org logs
@@ -205,7 +206,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		}
 		delete(s.stopped, v.ID)
 		if anchor {
-			s.settle(ctx, l, v.ID) // 05 RV-7, 04 HD-10; only a writable device
+			s.settle(ctx, l, v.ID) // 05 RV-7; only a writable device
 		}
 		vaults = append(vaults, s.info(v.ID, v.Name, "secrets"))
 	}

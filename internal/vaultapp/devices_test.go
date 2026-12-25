@@ -20,7 +20,7 @@ func secretsWorld(t *testing.T) (*world, *desk, logs.ID) {
 	ph.record(devicelayer.TagVault, "werkstatt", devicelayer.LabelVault, v.String())
 	ref, err := ph.eng.CreateOrg(ctx, ph.d)
 	must(t, err)
-	ph.record(devicelayer.TagOrg, "Team", devicelayer.LabelOrg, ref.Org.String())
+	ph.recordOrg("Team", ref.Org)
 	ph.record(devicelayer.TagOrg, "kaputt", devicelayer.LabelOrg, "zz")
 	x := w.desk()
 	x.pair()
@@ -156,25 +156,6 @@ func TestRemoveDeviceNotStored(t *testing.T) {
 	if _, err := x.app.s.removable(phone); err != nil {
 		t.Fatalf("the phone after the failed removal: %v", err)
 	}
-	must(t, x.b.RemoveDevice(phone))
-	if x.app.s.d.AKEpoch() != 1 || len(w.net.revoked) != 1 {
-		t.Fatalf("epoch %d, revoked %v", x.app.s.d.AKEpoch(), w.net.revoked)
-	}
-}
-
-// TestRemoveDeviceOldServer (04 HD-12): at a server that cannot store the vault rotations that follow, the app says so,
-// stays open and changes nothing; after the update of the server the removal works.
-func TestRemoveDeviceOldServer(t *testing.T) {
-	w, x, v := secretsWorld(t)
-	phone := w.phone.d.Authority().String()
-	w.net.oldServer = true
-	wantCode(t, x.b.RemoveDevice(phone), CodeServerUpdate)
-	if x.app.LockState() != Unlocked || x.app.s.d.AKEpoch() != 0 || x.app.s.reanchor || len(w.net.revoked) != 0 {
-		t.Fatalf("state %v, epoch %d, revoked %v", x.app.LockState(), x.app.s.d.AKEpoch(), w.net.revoked)
-	}
-	_, err := x.b.CreateItem(v.String(), ItemDraft{Type: "note", Title: "weiter"})
-	must(t, err)
-	w.net.oldServer = false
 	must(t, x.b.RemoveDevice(phone))
 	if x.app.s.d.AKEpoch() != 1 || len(w.net.revoked) != 1 {
 		t.Fatalf("epoch %d, revoked %v", x.app.s.d.AKEpoch(), w.net.revoked)

@@ -31,12 +31,12 @@ func regCredential(id string, authority ...byte) *symbolonv1.RegisteredCredentia
 }
 
 // TestListAuthorities (02 LC-2): both lists over several pages, each with its own cursor; a list that never ends is
-// cut and marked; malformed pages are refused; a server without the call is ErrUnimplemented.
+// cut and marked; malformed pages are refused; a failure is returned.
 func TestListAuthorities(t *testing.T) {
 	f := newFake(t)
 	a := create(t, f, f.client(), "alice")
 	_, err := a.s.ListAuthorities(ctx)
-	is(t, "server without the call", err, client.ErrUnimplemented)
+	is(t, "no answer", err, client.ErrUnimplemented)
 
 	bound := bytes.Repeat([]byte{2}, 16)
 	pages := []*symbolonv1.ListAuthoritiesResponse{

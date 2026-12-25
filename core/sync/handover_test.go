@@ -1,6 +1,7 @@
 package sync_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -136,4 +137,20 @@ func TestPinMachine(t *testing.T) {
 	if _, found := y.e.MachinePin(m); !found {
 		t.Fatal("pin not handed over")
 	}
+}
+
+// TestHandoverPeerFork (07 HO-1, 03 FR-12): the log of a contact that forked against the giver's pin stops the vaults that
+// reference it, not the pairing; the new device keeps the giver's pin and reports the fork itself.
+func TestHandoverPeerFork(t *testing.T) {
+	w, x, _, z, v, onA, _ := peerForked(t, false)
+	pin, _ := z.e.Pin(acct(x))
+	tablet := z.pair("tablet")
+	if got, _ := tablet.e.Pin(acct(x)); got != pin || got.Seen != onA[len(onA)-1].Ref() {
+		t.Fatalf("pin %+v, the giver's %+v", got, pin)
+	}
+	if got := tablet.e.Uncompared(); !slices.Equal(got, []logs.ID{v.id}) {
+		t.Fatalf("left out: %v", got)
+	}
+	err := tablet.e.SyncVaultLog(w.ctx, v.id)
+	want(t, err, sync.ErrRollback)
 }

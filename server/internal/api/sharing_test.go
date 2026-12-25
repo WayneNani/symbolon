@@ -80,7 +80,7 @@ func (c *client) grow(t *testing.T, n int) {
 }
 
 func setMember(c *client, vault, account store.ID, role string) error {
-	_, err := c.share.SetVaultMember(context.Background(), req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:],
+	_, err := c.share.SetVaultMember(context.Background(), req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)),
 		AccountId: account[:], Role: role}))
 	return err
 }
@@ -283,7 +283,7 @@ func TestSharingEnvelopes(t *testing.T) {
 	expect(t, "removed member reads envelopes", err, connect.CodePermissionDenied)
 
 	// Authors: carol writes a head, leaves the org and the vault keeps her visible to alice.
-	must(carol.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], HeadHash: randBytes(32), Head: []byte("h")})))
+	must(carol.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), HeadHash: randBytes(32), Head: []byte("h")})))
 	if _, err := e.db.Admin.Exec(ctx, "delete from app.org_members where account_id = $1", carol.account); err != nil {
 		t.Fatal(err)
 	}

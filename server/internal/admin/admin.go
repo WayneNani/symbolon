@@ -25,9 +25,7 @@ import (
 const Usage = `usage: symbolon-admin <command>
 
 commands:
-  migrate [--abandon-0.1]         apply the schema migrations (as app_owner); stops before any change if the
-                                  database holds accounts or machines of version 0.1, which this version cannot
-                                  read; --abandon-0.1 migrates it anyway
+  migrate                         apply the schema migrations (as app_owner)
   invite                          create a single-use account invite, valid for 24 hours; prints the token once
   status                          print the build of this binary, the schema version and object counts
   account disable <handle> | --id <account id>
@@ -76,7 +74,7 @@ func Run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return ErrUsage
 	}
 	if cmd.migrate != nil {
-		return cmd.migrate(ctx, args[1:], url, requireTLS, out)
+		return cmd.migrate(ctx, url, requireTLS, out)
 	}
 	a, err := store.OpenAdmin(ctx, url, requireTLS)
 	if err != nil {
@@ -90,12 +88,12 @@ func Run(ctx context.Context, args []string, getenv func(string) string, out io.
 // owner connection, run with one.
 type command struct {
 	args    []int
-	migrate func(ctx context.Context, args []string, url string, requireTLS bool, out io.Writer) error
+	migrate func(ctx context.Context, url string, requireTLS bool, out io.Writer) error
 	run     func(ctx context.Context, a *store.Admin, args []string, url string, requireTLS bool, out io.Writer) error
 }
 
 var commands = map[string]command{
-	"migrate":         {args: []int{0, 1}, migrate: migrate},
+	"migrate":         {args: []int{0}, migrate: migrate},
 	"invite":          {args: []int{0}, run: invite},
 	"status":          {args: []int{0}, run: status},
 	"account":         {args: []int{2, 3}, run: account},
@@ -105,58 +103,13 @@ var commands = map[string]command{
 	"tlog":            {args: []int{0, 1}, run: treeHead},
 }
 
-// abandonOld is the switch of migrate that accepts the loss of the accounts of version 0.1.
-const abandonOld = "--abandon-0.1"
-
-func migrate(ctx context.Context, args []string, url string, requireTLS bool, out io.Writer) error {
-	if len(args) == 0 {
-		if err := refuseOld(ctx, url, requireTLS); err != nil {
-			return err
-		}
-	} else if args[0] != abandonOld {
-		return ErrUsage
-	}
+func migrate(ctx context.Context, url string, requireTLS bool, out io.Writer) error {
 	v, err := store.Migrate(ctx, url, requireTLS)
 	if err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "schema at version %d\n", v)
 	return err
-}
-
-// refuseOld returns an error if the database holds accounts or machines of version 0.1 (auth.OldBundle): nobody can use
-// them after the update, and migrations only run forward, so their data has to be exported before (spec/28 CM-5). It
-// changes nothing.
-func refuseOld(ctx context.Context, url string, requireTLS bool) error {
-	a, err := store.OpenAdmin(ctx, url, requireTLS)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = a.Close(ctx) }()
-	bundles, err := a.StoredBundles(ctx)
-	if err != nil {
-		return err
-	}
-	accounts, machines := map[store.ID]bool{}, 0
-	for _, b := range bundles {
-		if !auth.OldBundle(b.Bundle) {
-			continue
-		}
-		if b.Machine {
-			machines++
-		} else {
-			accounts[b.Account] = true
-		}
-	}
-	if len(accounts)+machines == 0 {
-		return nil
-	}
-	return fmt.Errorf(`the database holds data of version 0.1, which this version cannot read (accounts: %d, machines: %d).
-Nothing was changed. What to do:
-  1. go back to the server of version 0.1; it keeps working with this database
-  2. export every account with the programs of version 0.1 (symbolon account export, then --open; docs/cli.md)
-  3. run migrate %s, create the accounts and machines anew and import the exports
-After step 3 the old accounts stay unusable until delete-account removes them`, len(accounts), machines, abandonOld)
 }
 
 func invite(ctx context.Context, a *store.Admin, _ []string, _ string, _ bool, out io.Writer) error {

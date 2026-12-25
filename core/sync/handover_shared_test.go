@@ -76,7 +76,7 @@ func TestHandoverKeysFor(t *testing.T) {
 	_, err = loaded.MergeHandover(w.ctx, raw)
 	ok(t, err)
 	// A head whose vault log fails to fetch (not a refusal) fails the merge.
-	headsOnly := sync.Handover{Heads: h.Heads, MinVersion: h.MinVersion}
+	headsOnly := sync.Handover{Heads: h.Heads, Peers: h.Peers, MinVersion: h.MinVersion}
 	_, err = fresh(failOn("GetLog", v)).MergeHandover(w.ctx, headsOnly.Encode())
 	want(t, err, errBoom)
 	// A replica without keys (a verifier) loads none: the head cannot be accepted, and the vault is named as left out.

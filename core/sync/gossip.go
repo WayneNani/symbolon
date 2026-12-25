@@ -154,8 +154,7 @@ func (e *Engine) CheckGossip(ctx context.Context, ak crypto.Secret, epoch uint64
 	})
 }
 
-// Uncompared returns the vaults that the last CheckGossip or MergeHandover left out because they wait: for an anchor
-// (03 AN-1) or for an envelope with their key that has not been sent yet (05 SH-9).
+// Uncompared returns the vaults that the last CheckGossip or MergeHandover left out because they wait (vaultWaits).
 func (e *Engine) Uncompared() []ID { return slices.Clone(e.uncompared) }
 
 // openGossip decodes and opens one record of another active device of the account (XC-3 filters).
@@ -276,12 +275,17 @@ func (e *Engine) compare(ctx context.Context, w *ClientState, l Logs, heads []He
 }
 
 // vaultWaits reports whether a vault cannot be compared yet through no fault of the server's positions: its log or heads
-// wait for an anchor (AN-1), or the envelope with its key has not arrived (SH-9). Its own sync reports the same.
+// wait for an anchor (AN-1), the envelope with its key has not arrived (SH-9), or the log of an account it references
+// stops at that account's pin (FR-12, PN-3) until the user decides. Its own sync reports the same.
 func vaultWaits(err error) bool {
 	if errors.Is(err, logs.ErrAnchorPending) {
 		return true
 	}
-	return errors.Is(err, ErrNoKey)
+	if errors.Is(err, ErrNoKey) {
+		return true
+	}
+	var stop peerStop
+	return errors.As(err, &stop)
 }
 
 func (e *Engine) reachAccount(ctx context.Context, w *ClientState, target LogRef) error {

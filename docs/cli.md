@@ -67,16 +67,7 @@ PIN-Raten wirklich begrenzt (Lockout-Autorisierung gesetzt, kein Software-TPM wi
 nicht: dafür neu koppeln. Für wertvolle Secrets gilt das Gate G1
 (`docs/umsetzungsplan.md`). Der KEK wird wie in 02 §7 mit der Autoritäts-ID als Salz abgeleitet; der gesicherte
 Gerätezustand (Status, Beitrittsweg, Recovery-Markierung, misstraute Autoritäten) liegt im Geräte-Datensatz nur
-verschlüsselt unter diesem KEK vor (07 CS-12). Geräte-Datensätze älterer Pre-Alpha-Versionen (Version 1) werden
-nicht migriert: Verzeichnis löschen und das Gerät neu koppeln bzw. wiederherstellen.
-
-**Verzeichnisse, Konten und verschlüsselte Exporte von 0.1.x** liest keine spätere Version (spec/28 CM-5: vor 1.0
-ändert sich das Format ohne Umstellung). Die CLI sagt das und ändert nichts, und der Server lehnt die Anmeldung eines
-solchen Kontos mit derselben Begründung ab. `symbolon-admin migrate` stellt eine Datenbank mit solchen Konten nur mit
-einem ausdrücklichen Schalter um ([betrieb.md](betrieb.md), „Upgrade“). Wer noch Daten in 0.1.x hat, exportiert sie **mit der alten Version, bevor
-der Server aktualisiert wird** (`symbolon account export`), öffnet den Export ebenfalls mit der alten Version
-(`symbolon account export --open alice.sym --out alice.json`; das braucht weder Konto noch Server), legt das Konto neu
-an, importiert die JSON-Datei mit `symbolon import` und löscht sie danach: Sie enthält alles im Klartext.
+verschlüsselt unter diesem KEK vor (07 CS-12).
 
 #### TPM einrichten (`--key-store tpm2`, 07 KS-17…KS-24)
 
@@ -105,8 +96,8 @@ und meldet das Gerät als `software` an. Dasselbe gilt, wenn das TPM mehr als 10
 
 **Mindestlänge.** Auf einem solchen TPM verlangt die CLI für eine **neue** PIN mindestens **10 Zeichen**, sonst 6. Das
 gilt für `init`, `pair`, `recover` und `unlock --key`; Grund und Länge stehen in der Warnung vor der Eingabe. Eine
-kürzere PIN eines bestehenden Geräts öffnet weiter, auch bei der Umstellung einer älteren Datei. Sicherer wird sie
-dadurch nicht: Wer eine kurze PIN auf einem solchen TPM hat, koppelt ein neues Gerät und entfernt das alte. 10 Zeichen
+kürzere PIN eines bestehenden Geräts öffnet weiter. Sicherer wird sie dadurch nicht: Wer eine kurze PIN auf einem
+solchen TPM hat, koppelt ein neues Gerät und entfernt das alte. 10 Zeichen
 sind die Untergrenze, keine Empfehlung. Was hilft, am besten beides:
 
 - **Lange PIN:** mindestens 12 zufällige Buchstaben und Ziffern oder 5 zufällige Wörter. Buchstaben sind erlaubt.
@@ -132,9 +123,7 @@ Eine selbst ausgedachte PIN (Datum, Muster) fällt viel schneller. Mit gesetzter
 **Argon2id.** Die CLI rechnet die PIN vor dem TPM durch Argon2id (256 MiB, etwa 0,3 s je Befehl) und verdeckt das
 Geheimnis zusätzlich mit einem Wert daraus. Das ist eine zweite Schicht für den Fall, dass jemand die Geheimnisse des
 TPM selbst ausliest: Er muss dann trotzdem die PIN raten. Das Raten **am** TPM bremst es nicht, weil sich die Werte
-vorab berechnen lassen; eine 6-stellige PIN bleibt schwach. Dateien älterer Versionen (`v: 1`) stellt die CLI beim
-nächsten erfolgreichen Entsperren um, mit derselben PIN. Alte Kopien in Backups oder Snapshots bleiben auf dem alten
-Stand; wer sie nicht löschen kann, koppelt ein neues Gerät und entfernt das alte.
+vorab berechnen lassen; eine 6-stellige PIN bleibt schwach.
 
 **Voraussetzungen.** Die CLI legt den Speicherschlüssel jedes Mal neu im Owner-Bereich an (nichts bleibt im TPM) und
 braucht dafür ein **leeres Owner-Passwort** (der Normalfall unter Linux); mit Owner-Passwort bricht sie ab. Ein TPM
@@ -320,8 +309,8 @@ mit den Geräten oder Recovery-Codes, die sie signiert haben. Die CLI wechselt n
 nach (ohne Terminal: kein Wechsel) und wechselt nur, wenn der Zweig des Servers den Fork nach FR-5 auflöst: ein
 `resolve-fork`, der genau den eigenen Eintrag aufgibt, signiert von einem Recovery-Code, der auf dem eigenen Zweig
 aktiv ist, und der jede Entfernung des eigenen Zweigs übernimmt. Autoritäten, die der verlassene Zweig entfernt hat,
-bleiben auf diesem Gerät gesperrt (vor dem Wechsel gespeichert). Ohne Kopie (Zustand einer älteren Version, bis zum
-ersten Lauf dieser Version) lässt sich ein Fork auf diesem Gerät nicht vergleichen. Hat der verlassene Zweig rotiert,
+bleiben auf diesem Gerät gesperrt (vor dem Wechsel gespeichert). Ohne Kopie (sie passte nicht
+in den Zustand) lässt sich ein Fork auf diesem Gerät nicht vergleichen. Hat der verlassene Zweig rotiert,
 hatte dieses Gerät dabei Tresor- und Org-Logs neu verankert; diese eigenen Einträge des verlassenen Zweigs verwirft
 der erste Abgleich nach dem Wechsel und meldet sie (`Dropped 1 entry of an abandoned account branch …`, 03 FR-9,
 OI-65). Steht auf dem verlassenen Zweig darüber ein Eintrag eines anderen Kontos oder ein eigener Entzug, bleibt der
@@ -838,9 +827,7 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   `authorized_keys`-Zeile, die auf jedem Host zu entfernen ist (ein Entzug macht eine Kopie des Schlüssels nicht
   ungültig, nur ein neuer Schlüssel hilft). Ist die Passphrase nicht im Eintrag gespeichert, kommt die Zeile aus dem
   Feld `ssh-public-key` und ist als ungeprüft markiert.
-  Meldet der Befehl **„the server is too old for this“**, muss der Betreiber zuerst den Server aktualisieren; bis dahin gehen
-  `unshare`, `vault release`, `vault fork … resolve` und, wenn dein Konto einen geteilten Tresor verwaltet, `devices rm`
-  nicht, und es wurde nichts geändert. Meldet er **„other devices changed the same data again and again“**, schreibt ein
+  Meldet der Befehl **„other devices changed the same data again and again“**, schreibt ein
   anderes Mitglied ununterbrochen; das Schreibrecht der Entfernten ist am Server schon weg, sie sind aber noch Mitglied. Der
   Befehl nennt die Konten: noch einmal versuchen oder diese Konten zuerst entziehen.
   Warten Änderungen der Entfernten auf ihre Verankerung, zeigt der Befehl sie vorher und fragt: Der Entzug macht sie gültig.
@@ -878,9 +865,8 @@ symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresor
   Sicherheitsnummer. **`vault accept <tresor-id> --name <kontakt>`** fragt nach und nimmt das Konto als Kontakt an;
   danach erscheinen alle Tresore, die es mit dir teilt. `contact add <handle>` bewirkt dasselbe. Wer nicht zustimmt,
   muss nichts tun. Für den Tresor einer Organisation braucht es eine Einladung (`org join`).
-  Tresore, die schon vor dieser Regel benutzt wurden, bleiben und tragen den Hinweis `owner not accepted`:
-  annehmen mit `vault accept`, nicht mehr benutzen mit **`vault decline <tresor>`**. Die Zustimmung gilt für dieses
-  Gerät; ein neu gekoppeltes übernimmt sie. Nach einer Wiederherstellung ohne anderes Gerät ist sie neu zu geben.
+  Die Zustimmung gilt für alle deine Geräte, auch nach einer Wiederherstellung: Sie steht mit dem Kontakt im
+  persönlichen Tresor.
 - **Kein Platz im lokalen Zustand** (07 CS-22): Der Zustand eines Geräts fasst höchstens 16 MiB, das reicht für rund
   100 000 Einträge mit je einigen Änderungen über alle Tresore. Passt ein weiterer großer Tresor nicht hinein, meldet
   das jeder Befehl; der Tresor ist auf diesem Gerät nicht nutzbar, alles andere läuft weiter. Endgültig
@@ -1024,8 +1010,7 @@ symbolon breakglass veto ops dave                   # Widerspruch: beendet die E
 - **Ablauf** steht signiert in der Freigabe. Der Client des Empfängers hört ab dem Zeitpunkt nach **seiner eigenen
   Uhr** auf, den Tresor zu benutzen; der Client eines Tresor-Admins entzieht die Freigabe beim nächsten Lauf nach
   Ablauf und rotiert den Tresorschlüssel. **Ehrlich:** Bis dahin hält ein bösartiger Empfänger die bisherigen
-  Schlüssel, und was er gelesen hat, behält er (Einträge ändern, wenn nötig). Ältere Clients, die das Ablaufdatum
-  nicht kennen, lehnen den Tresor ab, statt die Freigabe für dauerhaft zu halten (15 TG-3): Team-Clients aktualisieren.
+  Schlüssel, und was er gelesen hat, behält er (Einträge ändern, wenn nötig).
 - **Anfragen** unterschreibt das anfragende Mitglied; der Admin-Client prüft sie gegen Org- und Konto-Log. Die
   Zustimmung ist eine normale Freigabe, die die Anfrage nennt; dieselbe Anfrage gibt nie eine zweite Freigabe. Nur für
   Tresore einer Organisation; höchstens 8 offene Anfragen je Konto, Gültigkeit 7 Tage.

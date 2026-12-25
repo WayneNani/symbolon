@@ -367,8 +367,7 @@ the account, not of the server: clients pin it and compare the server with it; t
   (`rpid.MatchServer`): a different valid value stops `symbolon init` and `recover` with both values before anything
   is created or a code is used; an invalid value stops without being shown. The value is a check only: the client
   never adopts it (RI-2), and a server that lies can only stop the user, which it can anyway. A paired device, whose
-  RP ID arrives authenticated in the handover (RI-3), only reports a server configured for another RP ID. A server
-  too old to offer the call is noted and not compared.
+  RP ID arrives authenticated in the handover (RI-3), only reports a server configured for another RP ID.
 - Native apps and the desktop app use the platform passkey APIs with the account's RP ID (associated domains / Digital
   Asset Links): an own RP ID needs an app build whose association files name it (Android: own package and signing
   certificate in `assetlinks.json`; iOS and macOS, not built yet: an own build with the associated domain). The CLI

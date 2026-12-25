@@ -96,7 +96,6 @@ sealed interface Confirm {
 
     /** A decision of the notification area that changes something at the server: "end" or "veto". */
     data class Decide(val alert: Alert) : Confirm
-    data class DeclineVault(val vaultId: String, val name: String) : Confirm
 
     /** Giving up the missing client state of the locked device (spec/07 CS-23). */
     data object NewState : Confirm
@@ -628,11 +627,6 @@ class AppViewModel(
                 // Also after a failure: a veto the server refused has removed the emergency access all the same.
                 reloadAlerts()
             }
-            is Confirm.DeclineVault -> {
-                call { backend.declineVault(c.vaultId) } ?: return@launch
-                say("Der Tresor wird nicht mehr benutzt.")
-                reloadWaiting()
-            }
             Confirm.NewState -> {
                 call { backend.startNewState() } ?: return@launch
                 store.update { it.says(null).copy(stateMissing = false, newState = true) }
@@ -722,12 +716,6 @@ class AppViewModel(
         say("Angenommen: Die Tresore dieses Kontos sind jetzt da.")
         show { it.copy(screen = Screen.Waiting) }
         reloadWaiting()
-    }
-
-    /** Asks before a vault in use is given up; one that only waits needs no decision. */
-    fun askDeclineVault(vaultId: String) {
-        val v = state.value.waiting.firstOrNull { it.id == vaultId && it.inUse } ?: return
-        action().show { it.copy(confirm = Confirm.DeclineVault(v.id, v.name)) }
     }
 
     // History.
@@ -1348,11 +1336,8 @@ class AppViewModel(
             ErrorCode.NOT_STORED ->
                 "NICHT gespeichert: Der Server hat die Änderung bestätigt, liefert sie aber nicht aus. Sie gilt nicht. " +
                     "Prüfe den Stand und versuche es noch einmal; passiert es wieder, vertraue diesem Server nicht."
-            ErrorCode.SERVER_UPDATE ->
-                "Der Server ist zu alt: Er kann Entzug, neue Schlüssel und Freigaben nicht sicher speichern. Der " +
-                    "Vorgang wurde nicht ausgeführt. Bitte den Betreiber, den Server zu aktualisieren, und versuche es danach erneut."
             ErrorCode.TREE_GENERATION ->
-                "Der Server führt das Transparenzprotokoll in einer anderen Generation oder ist älter als diese App. " +
+                "Der Server führt das Transparenzprotokoll in einer anderen Generation. " +
                     "Bestätige eine neue Generation nur, wenn der Betreiber sie dir auf einem zweiten Weg angekündigt hat."
             ErrorCode.CONTESTED ->
                 "Ein anderes Gerät ändert gerade ständig etwas, deshalb wurde der Vorgang nicht fertig. Wolltest du " +

@@ -5,18 +5,17 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
-// Consent to shared vaults (05 SH-11, OI-327), as the CLI's `vault accept` and `vault decline`: a vault whose owner the
+// Consent to shared vaults (05 SH-11, OI-327), as the CLI's `vault accept`: a vault whose owner the
 // user did not accept is in no list, search, autofill, SSH agent, export or health check. The app shows such vaults
 // apart, with the owner's account id and safety number and without any name from inside the vault, and says how many
 // wait where the vaults are listed, never as a message (any server could cause that). The acceptance is the pin of the
-// owner; the app adds the name the user gives as a contact record, as the CLI does.
+// owner; the app adds the name the user gives as a contact record, as the CLI does, which the other own devices follow.
 
 // maxWaiting is how many waiting vaults one page describes.
 const maxWaiting = 20
@@ -44,9 +43,6 @@ type WaitingVault struct {
 	SafetyNumber string `json:"safetyNumber"`
 	// Role is the own role ("read", "write" or "admin") of the validated vault log, "" unless an account owns the vault.
 	Role string `json:"role"`
-	// InUse marks a vault that stays in use from before the app asked; Name is its name then, "" otherwise.
-	InUse bool   `json:"inUse"`
-	Name  string `json:"name"`
 	// Problem is the code of why the vault cannot be checked; null otherwise.
 	Problem *string `json:"problem"`
 }
@@ -58,9 +54,6 @@ type WaitingVaults struct {
 	Next *string `json:"next"`
 }
 
-// foreign reports whether a vault is in use although its owner is not accepted (05 SH-11).
-func (s *session) foreign(v *vaultInfo) bool { return v.shared && !s.eng.OwnerAccepted(v.id) }
-
 // countWaiting keeps the vaults that a sync refused and counts those with a real offer, up to a page.
 func (s *session) countWaiting(ctx context.Context, l *devicelayer.Session, pending []logs.ID) {
 	s.pending = pending
@@ -68,8 +61,8 @@ func (s *session) countWaiting(ctx context.Context, l *devicelayer.Session, pend
 	s.waiting, s.moreWaiting = len(page.Offers), page.Next != nil
 }
 
-// waitingVaults describes the vaults that wait after the vault after ("": the vaults in use without acceptance and
-// then the first that wait), and remembers the owners shown: only those are accepted.
+// waitingVaults describes the vaults that wait after the vault after ("": from the start), and remembers the owners
+// shown: only those are accepted.
 func (s *session) waitingVaults(ctx context.Context, after string) (WaitingVaults, error) {
 	out := WaitingVaults{Vaults: []WaitingVault{}}
 	from := logs.ID{}
@@ -81,14 +74,6 @@ func (s *session) waitingVaults(ctx context.Context, after string) (WaitingVault
 		from = id
 	} else {
 		s.offered = map[logs.ID]logs.AccountRef{}
-		for _, v := range s.vaults {
-			if s.foreign(v) {
-				o, err := s.eng.VaultOffer(ctx, v.id)
-				w := s.offerView(devicelayer.Offer{VaultOffer: o, Err: err})
-				w.ID, w.InUse, w.Name = v.id.String(), true, v.name
-				out.Vaults = append(out.Vaults, w)
-			}
-		}
 	}
 	page := s.layer().Offers(ctx, s.pending, from, maxWaiting)
 	for _, o := range page.Offers {
@@ -136,19 +121,10 @@ func (s *session) acceptVault(ctx context.Context, vaultID, name string) error {
 	if !ok {
 		return CodeNotFound
 	}
-	known := s.contactName(owner.Account) != ""
-	if !known && !s.freeName(name) {
+	if s.contactName(owner.Account) == "" && !s.freeName(name) {
 		return CodeInvalid
 	}
-	if _, err := s.eng.AcceptOwner(ctx, owner); err != nil {
-		return err // crypto.ErrKeyChanged: the server now serves another account than the one shown
-	}
-	if known {
-		return nil
-	}
-	return s.write(ctx, s.personal(), logs.NewID(), func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
-		return devicelayer.NewRecord(devicelayer.TagContact, name, map[string]string{devicelayer.LabelAccount: owner.Account.String()}), nil
-	})
+	return s.layer().AcceptOwner(ctx, id, owner, name)
 }
 
 // freeName reports whether a name is one the CLI can take as well and names neither another contact nor the own
@@ -160,36 +136,7 @@ func (s *session) freeName(name string) bool {
 	return !slices.ContainsFunc(s.records(devicelayer.TagContact), func(r devicelayer.Record) bool { return r.Name == name })
 }
 
-// declineVault stops the use of a vault that is in use although its owner is not accepted. A vault that waits is not
-// used anyway: declining it changes nothing.
-func (s *session) declineVault(ctx context.Context, vaultID string) error {
-	id, ok := parseID(vaultID)
-	if !ok {
-		return CodeNotFound
-	}
-	if slices.Contains(s.pending, id) {
-		return nil
-	}
-	v, ok := s.vault(id)
-	if !ok {
-		return CodeNotFound
-	}
-	if !s.foreign(v) {
-		return CodeInvalid
-	}
-	if s.local != nil {
-		return devicelayer.ErrOffline
-	}
-	if err := s.eng.DeclineVault(ctx, id); err != nil {
-		return err
-	}
-	s.pending = append(s.pending, id)
-	s.rebuild(slices.DeleteFunc(slices.Clone(s.vaults), func(o *vaultInfo) bool { return o.id == id }))
-	return nil
-}
-
-// GetWaitingVaults lists the shared vaults whose owner the user did not accept (05 SH-11): first those that stay in use
-// from before the app asked, then those that wait and are not used. after is "" or the next of the page before.
+// GetWaitingVaults lists the shared vaults whose owner the user did not accept (05 SH-11). after is "" or the next of the page before.
 func (b *Bindings) GetWaitingVaults(after string) (WaitingVaults, error) {
 	return on(b, func(ctx context.Context, s *session) (WaitingVaults, error) { return s.waitingVaults(ctx, after) })
 }
@@ -198,22 +145,11 @@ func (b *Bindings) GetWaitingVaults(after string) (WaitingVaults, error) {
 // that has a name) and syncs: every vault that account shares is used from now on. "invalid" for a name that is not
 // allowed or taken, "integrity" when the server now shows another owner.
 func (b *Bindings) AcceptVaultOwner(vaultID, name string) error {
-	return b.consent(func(ctx context.Context, s *session) error { return s.acceptVault(ctx, vaultID, name) })
-}
-
-// DeclineVault gives up a vault that is in use although its owner is not accepted: its items leave this device. It
-// waits then like any other. "invalid" for the vault of an accepted owner.
-func (b *Bindings) DeclineVault(vaultID string) error {
-	return b.consent(func(ctx context.Context, s *session) error { return s.declineVault(ctx, vaultID) })
-}
-
-// consent runs fn and syncs, so that every surface (lists, autofill, the SSH agent) follows the decision.
-func (b *Bindings) consent(fn func(ctx context.Context, s *session) error) error {
 	return b.write(func(ctx context.Context, s *session) error {
-		if err := fn(ctx, s); err != nil {
+		if err := s.acceptVault(ctx, vaultID, name); err != nil {
 			return err
 		}
-		b.app.syncLocked(ctx) // a failure shows in the sync status; the decision stands
+		b.app.syncLocked(ctx) // every surface follows; a failure shows in the sync status, the decision stands
 		return nil
 	})
 }

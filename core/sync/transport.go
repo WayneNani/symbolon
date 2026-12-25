@@ -88,27 +88,14 @@ type OrgInvite struct {
 	RedeemedBy ID
 }
 
-// HeadPage is the answer to GetHeads: the encoded head records in order, number and hash of the last one as the server
-// states them (End, zero without a record), and whether the server states that it checks log and head chain in one step
-// (Binds, SY-10). An older server does not. The server compares entries with the values it states: they were given by the
-// writer of the head and need not be those of the record. A transport that reads a copy instead of a server cannot know
-// the end of the chain: it leaves Binds unset and says why in Copy.
+// HeadPage is the answer to GetHeads: the encoded head records in order, and number and hash of the last one as the
+// server states them (End, zero without a record). The server compares entries with the values it states (SY-10): they
+// were given by the writer of the head and need not be those of the record. A transport that reads a copy instead of a
+// server cannot know the end of the chain: it says why in Copy, and no entry may name that end.
 type HeadPage struct {
 	Records [][]byte
 	End     logs.HeadBinding
-	Binds   bool
 	Copy    error
-}
-
-// binds returns nil if an entry may name the end of the chain, else why not.
-func (p HeadPage) binds() error {
-	if p.Binds {
-		return nil
-	}
-	if p.Copy != nil {
-		return p.Copy
-	}
-	return ErrOldServer
 }
 
 // end returns the stated end of the chain of a page that reaches it: the empty chain without a record.
@@ -188,8 +175,7 @@ type Transport interface {
 	// server refuses one beyond the last stored entry and one before the account's last accepted change (RV-9,
 	// ErrConflict).
 	SetVaultMember(ctx context.Context, vault, account ID, role string, logSeq uint64) error
-	// ListVaultMembers returns the server-side roles in a vault the caller administers, by account. A server that does
-	// not know the call is ErrOldServer.
+	// ListVaultMembers returns the server-side roles in a vault the caller administers, by account.
 	ListVaultMembers(ctx context.Context, vault ID) ([]Membership, error)
 	// PutVaultEnvelope stores a TK envelope for a member account of a vault (vault admins); logSeq is the seq of the
 	// grant or rotate it belongs to (a hint).

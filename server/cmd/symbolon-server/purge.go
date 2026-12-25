@@ -31,5 +31,5 @@ func purgeAccessLog(ctx context.Context, purge func(context.Context) (int, error
 	}
 }
 
-// accessLogBatch is the batch size of app.purge_access_log (migration 00009).
+// accessLogBatch is the batch size of app.purge_access_log.
 const accessLogBatch = 10000

@@ -12,7 +12,6 @@ import (
 	"connectrpc.com/connect"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/api"
 	"github.com/WayneNani/symbolon/server/internal/auth"
@@ -193,10 +192,6 @@ func TestMachineSignInRejects(t *testing.T) {
 	expect(t, "corrupt stored bundle", finish(keys, s1, s1, func() {
 		e.exec("update app.machines set bundle = 'x' where id = $1", machine[:])
 	}), connect.CodeInternal)
-	old := must(cbor.Marshal(map[string][]byte{"sig_ed": {1}, "sig_ml": {2}, "kem": {3}}))
-	expect(t, "stored bundle of version 0.1", finish(keys, s1, s1, func() {
-		e.exec("update app.machines set bundle = $2 where id = $1", machine[:], old)
-	}), connect.CodeUnimplemented)
 	expect(t, "machine revoked between begin and finish", finish(keys, s1, s1, func() {
 		must(alice.machine.RevokeMachine(ctx, req(&symbolonv1.RevokeMachineRequest{MachineId: machine[:]})))
 	}), connect.CodeUnauthenticated)
@@ -343,14 +338,14 @@ func TestStorageFailures(t *testing.T) {
 	// Shared org and vault with bob, a machine with a grant.
 	org, vault := orgOf(alice), vaultOf(alice)
 	join(alice, bob, org)
-	must(alice.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: bob.account[:], Role: "read"})))
+	must(alice.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: bob.account[:], Role: "read"})))
 	machine, mkeys := alice.registerMachine()
 	must(alice.machine.GrantMachine(ctx, req(&symbolonv1.GrantMachineRequest{VaultId: vault[:], MachineId: machine[:]})))
 	m := must(alice.machineSignIn(machine, mkeys))
 	// One row in every table read below: the injected failure is evaluated per row.
 	item := randBytes(16)
 	must(alice.acct.PutEnvelope(ctx, req(&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")})))
-	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: 0, HeadHash: randBytes(32), Head: []byte("h0")})))
+	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 0, HeadHash: randBytes(32), Head: []byte("h0")})))
 	must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item, Rev: 0, Blob: []byte("b")})))
 	must(alice.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{})))
 	must(e.anonymous().machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: randBytes(16),

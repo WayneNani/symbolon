@@ -11,8 +11,6 @@ export function sampleWaiting(): WaitingVault[] {
       ownerName: '',
       safetyNumber: '51820 33914 70265 18843 96027 41358 22709 86410 05937 67182 39554 10876',
       role: 'read',
-      inUse: false,
-      name: '',
       problem: null,
     },
   ];
@@ -24,9 +22,8 @@ export class FakeConsent implements ConsentBackend {
   fail: BackendErrorCode | null = null;
   /** Vaults per page, as the backend's 20. */
   pageSize = 20;
-  /** What the user accepted, with the name, and gave up. */
+  /** What the user accepted, with the name. */
   readonly accepted: { vaultId: string; name: string }[] = [];
-  readonly declined: string[] = [];
 
   constructor(
     public vaults: WaitingVault[],
@@ -55,9 +52,9 @@ export class FakeConsent implements ConsentBackend {
     return vault;
   }
 
-  /** The numbers of the overview: vaults that wait and are not in use, at most one page. */
+  /** The numbers of the overview: vaults that wait, at most one page. */
   counts(): { waiting: number; moreWaiting: boolean } {
-    const n = this.vaults.filter((v) => !v.inUse).length;
+    const n = this.vaults.length;
     return { waiting: Math.min(n, this.pageSize), moreWaiting: n > this.pageSize };
   }
 
@@ -78,14 +75,6 @@ export class FakeConsent implements ConsentBackend {
       }
       this.accepted.push({ vaultId, name });
       this.vaults = this.vaults.filter((v) => v.ownerId !== vault.ownerId);
-    });
-  }
-
-  declineVault(vaultId: string): Promise<void> {
-    return this.run(() => {
-      this.find(vaultId);
-      this.declined.push(vaultId);
-      this.vaults = this.vaults.filter((v) => v.id !== vaultId);
     });
   }
 }

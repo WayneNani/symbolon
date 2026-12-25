@@ -684,11 +684,10 @@ func TestPackageManaged(t *testing.T) {
 	}
 }
 
-// TestApplySHA3: targets that also list SHA3-256 install, and a download is checked against it as well.
+// TestApplySHA3: a download is checked against its SHA3-256 as well.
 func TestApplySHA3(t *testing.T) {
 	for _, broken := range []bool{false, true} {
 		f := newFixture(t)
-		f.repo.SHA3 = true
 		f.repo.AddRelease("1.2.0", map[string][]byte{asset: binary("1.2.0")})
 		f.repo.Publish()
 		u, st := f.check(t)

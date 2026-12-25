@@ -607,19 +607,18 @@ func TestPasskeyOwnRPID(t *testing.T) {
 	plug(w, ctaptest.New(ctaptest.Config{PIN: "1234"}))
 	p.must("1234\n", "passkey", "add", "--name", "second")
 
-	// A recovered device starts with what the user typed. A server that reports its RP ID stops a typo before the
-	// code is used (02 RI-8); an older server does not report it, and then the device starts with the default and
-	// takes the account's RP ID from the confirming device.
+	// A recovered device starts with what the user typed. The RP ID that the server reports stops a typo before the
+	// code is used (02 RI-8). With a server that reports the typed one the device starts with it, and takes the
+	// account's RP ID from the confirming device.
 	rc := w.cli()
 	r = rc.run("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
 	if r.code == 0 || !strings.Contains(r.err, "the server uses "+own+", this account "+rpid.Default) {
 		t.Fatalf("recover with a typo: %+v", r)
 	}
-	w.rpErr = client.ErrUnimplemented
+	f.rpID = rpid.Default
 	r = rc.run("y\n"+codes[0]+"\n", "recover", "--server", origin, "--account", "alice")
-	w.rpErr = nil
-	if r.code != 0 || !strings.Contains(r.out, "Passkey RP ID: "+rpid.Default) ||
-		!strings.Contains(r.err, "does not report its RP ID") {
+	f.rpID = own
+	if r.code != 0 || !strings.Contains(r.out, "Passkey RP ID: "+rpid.Default) {
 		t.Fatalf("recover: %+v", r)
 	}
 	w.onSleep = func() bool {

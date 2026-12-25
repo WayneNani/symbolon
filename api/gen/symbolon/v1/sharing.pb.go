@@ -314,8 +314,7 @@ type SetVaultMemberRequest struct {
 	AccountId []byte                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	// "read", "write", "admin", or "" to remove the account.
 	Role string `protobuf:"bytes,3,opt,name=role,proto3" json:"role,omitempty"`
-	// The position in the vault log that the role comes from. Clients of before do not send it; the server then takes the
-	// last stored position, and refuses the change once the vault log holds an entry that names a head.
+	// The position in the vault log that the role comes from (spec/05 RV-9). Optional only for the check that it is stated.
 	LogSeq        *uint64 `protobuf:"varint,4,opt,name=log_seq,json=logSeq,proto3,oneof" json:"log_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1697,13 +1696,13 @@ const file_symbolon_v1_sharing_proto_rawDesc = "" +
 	"\x04role\x18\x02 \x01(\tR\x04role\"`\n" +
 	"\x12ListVaultsResponse\x12/\n" +
 	"\x06vaults\x18\x01 \x03(\v2\x17.symbolon.v1.MembershipR\x06vaults\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xcf\x01\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xd2\x01\n" +
 	"\x15SetVaultMemberRequest\x12\"\n" +
 	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x12&\n" +
 	"\n" +
 	"account_id\x18\x02 \x01(\fB\a\xbaH\x04z\x02h\x10R\taccountId\x12/\n" +
-	"\x04role\x18\x03 \x01(\tB\x1b\xbaH\x18r\x16R\x00R\x04readR\x05writeR\x05adminR\x04role\x12-\n" +
-	"\alog_seq\x18\x04 \x01(\x04B\x0f\xbaH\f2\n" +
+	"\x04role\x18\x03 \x01(\tB\x1b\xbaH\x18r\x16R\x00R\x04readR\x05writeR\x05adminR\x04role\x120\n" +
+	"\alog_seq\x18\x04 \x01(\x04B\x12\xbaH\x0f\xc8\x01\x012\n" +
 	"\x18\xff\xff\xff\xff\xff\xff\xff\xff\x7fH\x00R\x06logSeq\x88\x01\x01B\n" +
 	"\n" +
 	"\b_log_seq\"\x18\n" +

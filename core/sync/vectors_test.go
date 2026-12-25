@@ -53,7 +53,7 @@ func decodeLog(t *testing.T, raw [][]byte) []*logs.Entry {
 	return out
 }
 
-// TestVaultLogVectors checks spec/test-vectors/vault-log.json (03 VL-11, VL-12, 04 HD-11) as its notes describe.
+// TestVaultLogVectors checks spec/test-vectors/vault-log.json (03 VL-11, 04 HD-11) as its notes describe.
 func TestVaultLogVectors(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "spec", "test-vectors", "vault-log.json"))
 	ok(t, err)

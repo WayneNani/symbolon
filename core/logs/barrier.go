@@ -23,17 +23,14 @@ func (v *VaultLog) Barriers() []Barrier {
 	return out
 }
 
-// bind checks VL-11 and VL-12 for an entry whose body is decoded, with its field head, and records the barrier. It is
-// the last check of an entry: nothing after it fails.
+// bind checks VL-11 for an entry whose body is decoded, with its field head, and records the barrier. It is the last
+// check of an entry: nothing after it fails.
 func (v *VaultLog) bind(e *Entry, h HeadBinding) error {
-	if v.genesis.Kind == VaultPersonal {
-		return noHeadField(e, h)
-	}
-	if !closes(e) {
-		return noHeadField(e, h)
+	if h.IsZero() == v.namesHead(e) {
+		return fail("VL-11", e.Seq, ErrMalformed)
 	}
 	if h.IsZero() {
-		return v.withoutHead(e)
+		return nil
 	}
 	if !v.CanName(h) {
 		return fail("VL-11", e.Seq, ErrMalformed)
@@ -42,30 +39,19 @@ func (v *VaultLog) bind(e *Entry, h HeadBinding) error {
 	return nil
 }
 
+// namesHead reports whether an entry of this log carries head (VL-11): those that closes names, but none of a personal
+// vault, which has a single author.
+func (v *VaultLog) namesHead(e *Entry) bool {
+	if v.genesis.Kind == VaultPersonal {
+		return false
+	}
+	return closes(e)
+}
+
 // CanName reports whether the next barrier may name h: the end of the head chain never goes back (VL-11). Entries that
 // wait for an anchor count.
 func (v *VaultLog) CanName(h HeadBinding) bool {
 	return len(v.barriers) == 0 || h.follows(v.barriers[len(v.barriers)-1].Head)
-}
-
-// noHeadField checks an entry that must not carry head (VL-11).
-func noHeadField(e *Entry, h HeadBinding) error {
-	if h.IsZero() {
-		return nil
-	}
-	return fail("VL-11", e.Seq, ErrMalformed)
-}
-
-// withoutHead checks an entry that would be a barrier but carries no head: a format before head, and no barrier before
-// it (VL-12).
-func (v *VaultLog) withoutHead(e *Entry) error {
-	if e.V >= HeadVersion {
-		return fail("VL-11", e.Seq, ErrMalformed)
-	}
-	if len(v.barriers) > 0 {
-		return fail("VL-12", e.Seq, ErrMalformed)
-	}
-	return nil
 }
 
 // follows reports whether a present binding may follow the binding last of an earlier entry (VL-11): the named seq

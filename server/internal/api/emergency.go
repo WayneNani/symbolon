@@ -10,7 +10,7 @@ import (
 )
 
 // emergencyServer implements EmergencyService (spec/12 §8). Shares, requests and releases are opaque to the
-// server; the rules it enforces (EA-27) live in the definer functions of migration 00013.
+// server; the rules it enforces (EA-27) live in the definer functions.
 type emergencyServer struct{ *server }
 
 func (s emergencyServer) CreateEmergencySetup(ctx context.Context, req *connect.Request[symbolonv1.CreateEmergencySetupRequest]) (*connect.Response[symbolonv1.CreateEmergencySetupResponse], error) {
@@ -77,11 +77,10 @@ func (s emergencyServer) CreateEmergencyRequest(ctx context.Context, req *connec
 	return connect.NewResponse(&symbolonv1.CreateEmergencyRequestResponse{CreatedAt: ts(at)}), nil
 }
 
-// emergencyScopes maps the scopes of the API (validated: every value is known).
+// emergencyScopes maps the scopes of the API (validated: one of them is set).
 var emergencyScopes = map[symbolonv1.EmergencyScope]store.EmergencyScope{
-	symbolonv1.EmergencyScope_EMERGENCY_SCOPE_UNSPECIFIED: store.EmergencyAll,
-	symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN:         store.EmergencyOwn,
-	symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE:     store.EmergencyTrustee,
+	symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN:     store.EmergencyOwn,
+	symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE: store.EmergencyTrustee,
 }
 
 func (s emergencyServer) ListEmergencyRequests(ctx context.Context, req *connect.Request[symbolonv1.ListEmergencyRequestsRequest]) (*connect.Response[symbolonv1.ListEmergencyRequestsResponse], error) {

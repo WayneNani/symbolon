@@ -102,12 +102,14 @@ func (x *logFork) rotateBody(t *testing.T, signer *device) logs.VaultRotateBody 
 			refs = append(refs, logs.EnvelopeRef{Principal: p.ID, Envelope: logs.Hash{1}})
 		}
 	}
-	return logs.VaultRotateBody{Epoch: v.LastEpoch() + 1, TKCommit: logs.Hash{2}, Envelopes: refs}
+	return logs.VaultRotateBody{Epoch: v.LastEpoch() + 1, TKCommit: logs.Hash{2}, Envelopes: refs,
+		Head: servedEnd(t, signer.transport(), x.vault)}
 }
 
 func (x *logFork) resolveBy(t *testing.T, signer *device) {
 	t.Helper()
-	x.appendMain(t, signer, logs.TypeResolveFork, logs.ResolveForkBody{Abandoned: x.abandoned.Ref()})
+	x.appendMain(t, signer, logs.TypeResolveFork, logs.VaultResolveForkBody{Abandoned: x.abandoned.Ref(),
+		Head: servedEnd(t, signer.transport(), x.vault)})
 }
 
 func yesFork(sync.LogFork) bool { return true }
@@ -140,7 +142,8 @@ func TestRule_FR_LogFork(t *testing.T) {
 			x.share(t, x.frank, logs.RoleAdmin)
 			mustRead(t, x.frank, x.vault, 1)
 			x.resolveBy(t, x.frank)
-			x.appendMain(t, x.frank, logs.TypeRevoke, logs.RevokeBody{Principal: acctOf(x.mallory)})
+			x.appendMain(t, x.frank, logs.TypeRevoke, logs.RevokeBody{Principal: acctOf(x.mallory),
+				Head: servedEnd(t, x.frank.transport(), x.vault)})
 			x.appendMain(t, x.frank, logs.TypeRotate, x.rotateBody(t, x.frank))
 		},
 		"removal undone": func(t *testing.T, x *logFork) {

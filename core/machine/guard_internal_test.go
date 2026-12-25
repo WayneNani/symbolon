@@ -364,8 +364,7 @@ func TestPinCheckedBeforeVault(t *testing.T) {
 	}
 }
 
-// TestFetchRaisesMinVersion: a live fetch raises the stored minimum log version to the engine's (a state written
-// by an older version may hold a lower one).
+// TestFetchRaisesMinVersion: a live fetch raises the stored minimum log version to the engine's.
 func TestFetchRaisesMinVersion(t *testing.T) {
 	ctx := context.Background()
 	kek := crypto.Secret(bytes.Repeat([]byte{0x42}, 32))

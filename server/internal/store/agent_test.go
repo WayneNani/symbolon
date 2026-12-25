@@ -15,7 +15,7 @@ func (w *world) agentOf(m *member) store.Identity {
 	return store.Identity{Account: m.id, Machine: id, Privileges: []string{store.MachineRead, store.AgentRequestPrivilege}}
 }
 
-// TestAgentRequests covers the relay of agent requests and decisions (spec/23 §3.1, migration 00024).
+// TestAgentRequests covers the relay of agent requests and decisions (spec/23 §3.1).
 func TestAgentRequests(t *testing.T) {
 	w := newWorld(t)
 	alice, bob := w.signUp("alice"), w.signUp("bob")

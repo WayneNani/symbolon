@@ -4,7 +4,6 @@ import type { WaitingVault } from '../backend/consent-types';
 import { FakeBackend } from '../backend/fake';
 import type { FakeConsent } from '../backend/fake-consent';
 import { sampleWaiting } from '../backend/fake-consent';
-import { sampleData } from '../backend/sample';
 import { expectAccessible, renderApp, renderWithBackend } from '../test/helpers';
 import { WaitingVaultsSection, WaitingVaultsView } from './WaitingVaultsView';
 
@@ -29,7 +28,6 @@ describe('WaitingVaultsView', () => {
     expect(await view().findByRole('heading', { name: TITLE })).toBeTruthy();
     expect(view().queryByText(/Wird geladen …|Kein Tresor wartet/)).toBeNull();
     expect(view().getByText(/nur lesen/)).toBeTruthy();
-    expect(view().queryByRole('button', { name: /abgeben/ })).toBeNull(); // it is not used: nothing to give up
     await expectAccessible();
     await user.click(view().getByRole('button', { name: `${TITLE} annehmen` }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Besitzer dieses Tresors annehmen?' }));
@@ -76,34 +74,9 @@ describe('WaitingVaultsView', () => {
     expect(consent.accepted).toEqual([]);
   });
 
-  it('marks a vault that is in use without acceptance and gives it up', async () => {
-    const data = sampleData(Date.now());
-    data.vaults = data.vaults.map((v) => (v.id === 'household' ? { ...v, ownerAccepted: false } : v));
-    const used = other({ id: 'household', inUse: true, name: 'Haushalt' });
-    const known = other({ id: 'k', ownerId: 'c0', ownerName: 'Mara', role: 'admin' });
-    const { user, consent } = await openView({ data, consent: [used, known] });
-    expect(nav().getByRole('button', { name: /^Wartende Tresore/ })).toBeTruthy();
-    const title = '„Haushalt“ von einem unbekannten Konto (b81e6f02…)';
-    expect(await view().findByRole('heading', { name: title })).toBeTruthy();
-    expect(view().getByText('in Benutzung')).toBeTruthy();
-    expect(view().getAllByText(/^Diesen Tresor benutzt Symbolon schon, aber du hast seinen Besitzer nie angenommen/)).toHaveLength(1);
-    await expectAccessible();
-    const decline = view().getByRole('button', { name: `${title} abgeben` });
-    await user.click(decline);
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Abbrechen' }));
-    expect(consent.declined).toEqual([]);
-    await user.click(decline);
-    const dialog = within(await screen.findByRole('dialog', { name: '„Haushalt“ abgeben?' }));
-    await user.click(dialog.getByRole('button', { name: 'Abgeben' }));
-    expect(await screen.findByText('Der Tresor wird nicht mehr benutzt.')).toBeTruthy();
-    expect(consent.declined).toEqual(['household']);
-    // The list is read again and the question is gone.
-    await waitFor(() => {
-      expect(view().queryByText('in Benutzung')).toBeNull();
-      expect(screen.queryByRole('dialog')).toBeNull();
-    });
-    // The owner of the other vault is a contact already: no name is asked for.
-    await user.click(view().getByRole('button', { name: 'Von Mara annehmen' }));
+  it('asks for no name when the owner is a contact already', async () => {
+    const { user, consent } = await openView({ consent: [other({ id: 'k', ownerId: 'c0', ownerName: 'Mara', role: 'admin' })] });
+    await user.click(await view().findByRole('button', { name: 'Von Mara annehmen' }));
     const accept = within(await screen.findByRole('dialog'));
     expect(accept.queryByRole('textbox')).toBeNull();
     await user.click(accept.getByRole('button', { name: 'Annehmen' }));

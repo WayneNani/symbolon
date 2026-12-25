@@ -10,7 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 )
 
-// Access requests (spec/15 §4, AR-8) as server/ enforces them (migrations 00015, 00027): an account that shares an
+// Access requests (spec/15 §4, AR-8) as server/ enforces them: an account that shares an
 // org with an admin of the vault stores a request (at most 8 live per requester, 32 per vault, 16 KiB); the vault's
 // admins list and delete them; the requester lists and deletes its own. A request lives until it is deleted or one
 // day after the requester's expiry, capped at 8 days from storing. The server verifies nothing. The IdP gate

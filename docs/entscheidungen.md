@@ -2,6 +2,13 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-24 (Umfang von 1.0)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Plattformen | 1.0 liefert **Linux, macOS, Android, CLI und die Erweiterung für Chromium und Firefox**; Windows und iOS folgen | Die Mac-App entsteht parallel | OI-13 |
+| Stände vor 1.0 | **Keine Rücksicht**: keine Umstellung alter Dateien, Einträge oder Datenbanken, keine Sonderwege für ältere Clients und Server. Die Migrationen sind zu einer zusammengefasst (Nummern wie „Migration 00034“ in älteren Einträgen meinen den Stand von Commit 5008613) | Vor 1.0 nutzt niemand Symbolon, auch die eigene Instanz wird neu aufgesetzt; jeder Sonderweg ist Code, den ein Audit prüfen müsste | OI-322, OI-327, OI-343 |
+
 ## 2026-12-23 (Eigenschafts- und Mutationstests für TypeScript)
 
 | Thema | Entscheidung | Begründung | Konzept |
@@ -21,11 +28,8 @@ wichtigsten:
 | Zeitpunkt (E1) | **Vor 1.0 und vor dem Audit**, nicht zusammen mit Generation 2 | Danach wäre es ein Umstieg in zwei Stufen für alle | 03 §5.1 |
 | Server (E2) | Er gleicht Log und Köpfe **in einem Schritt** ab | Ohne das blockieren sich ehrliche Geräte bei jedem Wettlauf | 04 SY-10 |
 | Widerspruch (E3) | Client **hält an und zeigt**, verwirft nie selbst | Sonst könnte ein Admin mit dem Server Änderungen anderer unbemerkt löschen | 04 HD-11 |
-| Alter Server (E6) | **Kein Entzug**, Meldung „Server aktualisieren“ | Einen Rückfall könnte ein bösartiger Server jederzeit erzwingen | 04 HD-12 |
-| Gerät entfernen bei altem Server (Umsetzung W4) | **Auch das nicht**, wenn das Konto Tresore außer dem persönlichen verwaltet; ein Veto gegen einen Notzugriff geht trotzdem an den Server | Die Rotation des Kontos ginge durch, die der Tresore nicht: Sie ständen für alle Mitglieder still, bis der Server aktualisiert ist | 05 §6, 04 HD-12 |
 | Schalter nach einem Restore (E12) | **Kein Schalter** (ersetzt die frühere Zustimmung zu E12) | Die Nachrechnung zeigt: Mit Schalter kann ein Tresor dauerhaft stehen bleiben, ohne ihn bleibt er benutzbar; ein Admin macht mit `resolve-fork` weiter | 04 SY-10, OI-336 |
 | Rechte am Server (OI-337) | `SetVaultMember` **nennt die Log-Position**, aus der die Rolle stammt; der Server lehnt ältere ab | Der verspätete Aufruf eines ehemaligen Admins kann eine neuere Rolle nicht mehr überschreiben | 05 RV-9, OI-337 |
-| Rechteänderung ohne Position (Umsetzung W3) | Von älteren Clients **angenommen, bis ein Eintrag des Tresors einen Kopf nennt**; sie zählt als letzte gespeicherte Position | Ältere Clients arbeiten mit dem neuen Server weiter; danach können sie das Log ohnehin nicht mehr lesen. Bis dahin schützt die Regel nicht vor einem alten Client | 05 RV-9 |
 
 ## 2026-12-22 (Links gesperrter Konten, OI-307)
 
@@ -41,7 +45,7 @@ wichtigsten:
 |---|---|---|---|
 | Abgebrochene Rotation | **Jedes Gerät eines Tresor-Admins holt sie beim nächsten Abgleich nach** und schreibt vorher nichts Neues (RV-7) | Sonst behält ein entferntes Mitglied den aktuellen Schlüssel, bis jemand zufällig rotiert | 05 RV-7 |
 | Mitglieder ohne Admin-Recht | **Hinweis bei jedem Abgleich, kein Schreibverbot**, solange die Rotation fehlt | Sie können nicht rotieren (VL-5); ein Verbot gäbe einem einzelnen Admin oder dem Server eine dauerhafte Blockade in die Hand | 05 RV-7, 04 HD-9 |
-| Abschließender Kopf | Nach Entzug, Rotation, Herabstufung, Fork-Auflösung und Freigabe folgt ein **leerer Kopf**; ob einer fehlt, ergibt sich aus Log und Kopf, ohne neues Feld im Zustand | Köpfe für die Zeit davor finden danach keinen Platz mehr in der Kette; jedes schreibende Gerät kann ihn nachholen | 04 HD-10 |
+| Abschließender Kopf | Nach Entzug, Rotation, Herabstufung, Fork-Auflösung und Freigabe folgt ein **leerer Kopf**; ob einer fehlt, ergibt sich aus Log und Kopf, ohne neues Feld im Zustand | Köpfe für die Zeit davor finden danach keinen Platz mehr in der Kette; jedes schreibende Gerät kann ihn nachholen. **Entfallen am 2026-12-24:** Diese Einträge nennen den Kopf selbst (03 VL-11) | 04 HD-10 |
 | Strengere Prüfung nur im einzelnen Client | **Verworfen** | Ehrliche Schreiber, die den Entzug noch nicht kannten, würden von einem Teil der Mitglieder verworfen, die Kette liefe auseinander. Ganz schließt die Lücke erst ein neues Format der Log-Einträge | OI-308 |
 | Größe des lokalen Zustands | Geschrieben wird nur, was derselbe Client wieder lesen kann; Log-Kopien weichen zuerst, geteilte Tresore und Transparenz-Baum lassen 2 MiB frei. Format unverändert | Ein zu großer Baum oder Tresor darf nur sich selbst betreffen, nicht das Gerät | 07 CS-22, OI-310 |
 | Zeitpunkte in der Zukunft | Zählen als abgelaufen (ab 600 s Vorlauf), **außer** bei den Wartefristen für Notfall- und Break-Glass-Zugriff | Dort darf eine falsche Uhr eine Freigabe verzögern, aber nie vorziehen | 07 XC-1 |
@@ -74,7 +78,7 @@ wichtigsten:
 |---|---|---|---|
 | Tresor eines fremden Kontos | Wird erst benutzt, wenn der Nutzer **den Besitzer als Kontakt angenommen** hat oder der Organisation beigetreten ist; vorher steht er getrennt als „wartet“, mit Konto und Sicherheitsnummer | Der Server kann Konten anlegen und von ihnen aus teilen. Ohne Frage stünden fremde Zugangsdaten unter einem frei gewählten Namen zwischen den eigenen | 05 SH-11 |
 | Woran die Annahme hängt | Am **vorhandenen Pin** des Besitzers, keine zweite Liste; sie gilt für alle seine Tresore | Eine Entscheidung je Person ist verständlich und passt zu TOFU und Sicherheitsnummer; keine Änderung am Zustandsformat | 02 PN-1 |
-| Tresore, die schon benutzt werden | **Bleiben** und werden als „Besitzer nicht angenommen“ markiert; abwählen geht mit `vault decline` | Ein Familientresor darf nicht durch ein Update verschwinden. Still zu Kontakten macht das Update niemanden, weil Kontakte auch beim Teilen zählen (OL-4) | 05 SH-11 |
+| Andere eigene Geräte (2026-12-24) | **Eine Zustimmung gilt für alle**: Der Kontakt-Eintrag im persönlichen Tresor nennt den angenommenen Schlüssel, die anderen Geräte übernehmen ihn. „Verifiziert“ wandert nicht mit. Der Sonderweg für schon benutzte Tresore (`vault decline`) ist entfallen, weil vor 1.0 niemand Symbolon nutzt | Sonst fragt jedes Gerät dieselbe Person noch einmal, und Fragen ohne neuen Inhalt klickt man weg | 05 SH-11 |
 | Frage im Kern | **Immer**, ohne Schalter für den Aufrufer (OI-327). Maschinen fragen niemanden: Sie lesen nur Tresore ihres Vertrauensankers und lehnen andere ab | Ein neuer Aufrufer, der den Schalter vergisst, hätte fremde Tresore still benutzt | 05 SH-11, 07 MS-1 |
 | Hinweis bei jedem Befehl | **Nein**, nur in `vault list` und `status` | Jeder Server könnte ihn sonst nach Belieben auslösen | 05 SH-11 |
 | Wartende Tresore in den Apps | **Eigener Bereich, keine Meldung** und kein Alarm; angenommen werden nur Besitzer, die der Bereich gezeigt hat, mit Name und Sicherheitsnummer | Aus demselben Grund wie in der CLI; der Kern lehnt ab, wenn der Server inzwischen einen anderen Schlüssel zeigt | 05 SH-11 |
@@ -362,7 +366,6 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 
 ## Offen
 
-- Domain `symbolon.space` registrieren, DNSSEC und CAA einschalten (deine Aufgabe, vor AP 0.10)
 - Budget für externe Reviews: Spec-Review an G0, Core-Review an G1 (deine Entscheidung; empfohlen)
 - Mac-Runner bzw. Mac für den iOS-Teil des RP-ID-Spikes
 - TMview-Suche für „Symbolon“ (EU, DE, US, Klassen 9 und 42) vor der öffentlichen Ankündigung

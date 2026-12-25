@@ -121,7 +121,7 @@ server's `created_at` and the request's `time` never shorten it.
   owner may long have stopped watching; the requester requests again. The honest server lets a request expire at
   `created_at + wait + 30 days` (no longer listed, no release, no emergency sign-in, EA-27) and keeps at most **2
   open, not vetoed requests per requester and setup** (a second for a new request after a rotation, EA-30), so that
-  one malicious trustee cannot lock the other trustees out (migration 00018; 00013 had 8 per setup without expiry).
+  one malicious trustee cannot lock the other trustees out.
   A malicious server can deny service anyway.
 - EA-16 (veto check): immediately before releasing, the client syncs the owner's account log onto its copy
   (rollback and fork checks against the copy's high-water mark, FR-2) and requires the emergency authority to be
@@ -162,8 +162,7 @@ server's `created_at` and the request's `time` never shorten it.
 - EA-23 (revocation, change): revoking emergency access is the same removal plus rotation and `DeleteEmergencySetup`.
   After the rotation is uploaded the client revokes the emergency authority at the server (05 RV-5, resumed by later
   runs), then vetoes and deletes the setup, and only then re-anchors (05 §6 step 5), so that a failing
-  re-anchoring skips none of these server-side steps. If the server is too old for the vault rotations that follow
-  (05 §6 step 1), nothing is removed, but the client still sends the veto: the waiting period goes on.
+  re-anchoring skips none of these server-side steps.
   If the deletion never arrives, the server clears the setup when it stores the next one (EA-33).
   Changing trustees, threshold or waiting period is a revocation followed by a new setup (new `S`, new id). A trustee
   whose safety number changed (PN-3) or whose account was deleted keeps an unusable or orphaned share; the owner's
@@ -189,7 +188,7 @@ server's `created_at` and the request's `time` never shorten it.
   rotates (05 §4 step 9), like a used recovery code (RC-K4).
 - EA-26: `S`, shares and opened releases are wiped after the combination and never stored.
 
-## 8. Server (05, migrations 00013, 00018, 00038)
+## 8. Server (05)
 
 - EA-27: the server stores setups (authority, threshold, wait), share envelopes per trustee, requests with the
   server's time, vetoes and release envelopes, under row-level security with `FORCE`. It never sees `S`, a share or a
@@ -208,13 +207,12 @@ server's `created_at` and the request's `time` never shorten it.
   `ListEmergencyShares` pages through the caller's shares or returns those of one owner. The number of setups that name
   an account as a trustee is not limited, so one common list could push a request against the own account out of
   sight. A client reads both kinds, at most 16 pages each, and says when a listing goes on; the share it needs for a
-  release or a combination is asked for by its owner. A request without a scope (older clients) gets one list with the
-  own ones first. An older server ignores the scope; its one list counts as incomplete when it has 256 entries.
+  release or a combination is asked for by its owner. The server refuses a request without a scope.
   A request or share whose check needs an account log that could not be fetched is shown as not checked, neither as
   invalid nor left out; a combination that fails names the releases it could not check for that reason.
 - EA-33 (one setup, connected trustees): the server keeps one setup per account, like the log (03 AL-13). A new setup
   removes setups whose emergency authority was revoked and is refused (`Aborted`) while another one is in force;
-  accounts that had more than one before migration 00038 keep them until they are revoked. A trustee must be an
+  accounts that had more than one before this rule keep them until they are revoked. A trustee must be an
   account whose whole current account log the owner can already read (05 SH-2, a live setup, or a former co-member whose
   log has not grown since); every other account, also an unknown one, gets the same `InvalidArgument`. Without this,
   EA-28 would open the log of any account to whoever names it as a trustee. Honest clients need that log before the
@@ -245,4 +243,4 @@ Residual limits are added to 00 "Known limits": E3 and E9.
 `core/crypto` (Shamir, strict), `core/logs` (kind `emergency`, AL-13, AL-14), `core/emergency` (formats, request,
 share and release envelopes, waiting-period decision, combination; strict, no I/O), `core/account`
 (`Device.AddEmergency`, `JoinEmergency`), `core/sync` (engine operations and the first-sight records), `core/client`
-(`EmergencyService`), server (`EmergencyService`, migration 00013), CLI `symbolon emergency …` (docs/cli.md).
+(`EmergencyService`), server (`EmergencyService`), CLI `symbolon emergency …` (docs/cli.md).

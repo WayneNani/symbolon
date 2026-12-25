@@ -105,7 +105,7 @@ request_hash  = H(LABEL("access-request-id") ‖ CBOR(AccessRequest))
   8 days from storing). Only an account that shares an org with an admin of the vault (server-side mirror) may store
   a request for it; only the vault's mirror admins list and delete them, and the requester lists and deletes its own.
   The IdP gate (24 IP-14) applies to the requester: an org whose gate refuses its session does not count as shared,
-  and for a vault linked to such an org it stores, lists and deletes no request (migration 00027).
+  and for a vault linked to such an org it stores, lists and deletes no request.
 - AR-9 (what the server cannot do): forge a request or change its vault, role, expiry, reason or mode (signature);
   pass off a request under another member's name (AR-3: the membership's genesis kid); forge an approval (the grant
   is a vault-log entry signed by a vault admin, VL-3); replay a request into a second grant (AR-7). It can drop,
@@ -179,7 +179,7 @@ vault-log types (03 §5):
   sight, M11 W1), forge a request or a setup (signatures), replay a request after its release (AR-7), or extend the
   access (`until` is signed).
 
-## 4. Server (05, migration 00015)
+## 4. Server (05)
 
 - SV (AccessService): `PutAccessRequest(vault, id, payload, expires)`, `ListAccessRequests(vault)` (the vault's
   mirror admins), `ListOwnAccessRequests()` (the requester), `DeleteAccessRequest(vault, id)` (mirror admins or the
@@ -206,5 +206,5 @@ vault-log types (03 §5):
 `core/logs` (`until`, `request`, `breakglass`, `end-breakglass`, TG-1…TG-3, AR-7, BG-1, BG-2), `core/access` (strict:
 request format, verification, statuses, the release decision; no I/O), `core/sync` (temporary grants, the grantee's
 check, expiry follow-up, requests, approvals, break-glass setup, veto, first sight and release; client state
-`breakglass`), `core/client` and server (`AccessService`, migration 00015), CLI `share --until`, `vault grant`,
+`breakglass`), `core/client` and server (`AccessService`), CLI `share --until`, `vault grant`,
 `vault request|requests|approve|deny`, `breakglass setup|request|status|veto` (docs/cli.md).

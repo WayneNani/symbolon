@@ -88,9 +88,6 @@ interface VaultBackend {
      */
     fun acceptVaultOwner(vaultId: String, name: String)
 
-    /** Gives up a vault in use whose owner was never accepted. */
-    fun declineVault(vaultId: String)
-
     // A device whose client state is gone (spec/07 CS-23) and the confirmation it needs then (spec/05 §3.1).
 
     /** Gives up the missing state after [ErrorCode.STATE_MISSING] and the user's yes; the next [unlock] starts anew. */
@@ -263,8 +260,6 @@ data class Vault(
     val name: String,
     val section: String,
     val writable: Boolean,
-    /** False for a vault in use whose owner the user never accepted (spec/05 SH-11). */
-    val ownerAccepted: Boolean = true,
 )
 
 /**
@@ -279,9 +274,6 @@ data class WaitingVault(
     val ownerName: String,
     val safetyNumber: String,
     val role: String,
-    /** In use since before the app asked for acceptance; [name] is its name then. */
-    val inUse: Boolean,
-    val name: String,
     /** An error code, "" without one. */
     val problem: String,
 )
@@ -465,9 +457,6 @@ enum class ErrorCode(val code: String) {
 
     /** The server acknowledged a change and then did not serve it: the change is not in effect (spec/04 SY-9). */
     NOT_STORED("not-stored"),
-
-    /** The server is too old for a removal, a new vault key or a release; it was not done (spec/04 HD-12). */
-    SERVER_UPDATE("server-update"),
 
     /** The server runs a generation of the transparency log that the user has not confirmed (spec/20 CL-1). */
     TREE_GENERATION("tree-generation"),

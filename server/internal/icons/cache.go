@@ -116,7 +116,7 @@ func (c *Cache) run(ctx context.Context, host string, fl *flight, fetch func(con
 	defer c.mu.Unlock()
 	fl.cancel()
 	fl.png, fl.outcome = png, outcome
-	close(fl.done)
+	defer close(fl.done) // after the result is stored: its age starts before a caller goes on
 	if c.flights[host] != fl {
 		return // abandoned: no request waits for it any more
 	}

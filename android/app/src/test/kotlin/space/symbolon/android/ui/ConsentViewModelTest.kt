@@ -131,26 +131,6 @@ class ConsentViewModelTest {
         assertEquals("", vm.state.value.waitingNext)
     }
 
-    /** A vault from before the question is marked; giving it up asks first, a vault that only waits has no such step. */
-    @Test
-    fun marksAndGivesUpAVaultInUse() = test {
-        val used = stranger.copy(id = "used", inUse = true, name = "Haushalt")
-        val b = FakeBackend(withTotp = false).apply { waiting = listOf(used, stranger) }
-        val vm = unlocked(b)
-        assertEquals("Besitzer nie angenommen: „Haushalt“", Texts.notAccepted(vm.state.value.overview))
-        vm.openWaiting()
-        advanceUntilIdle()
-        vm.askDeclineVault(stranger.id)
-        assertNull(vm.state.value.confirm)
-        vm.askDeclineVault("used")
-        assertEquals(Confirm.DeclineVault("used", "Haushalt"), vm.state.value.confirm)
-        assertFalse(b.calls.any { it.startsWith("decline-vault") })
-        vm.confirm()
-        advanceUntilIdle()
-        assertTrue("decline-vault used" in b.calls)
-        assertNull(Texts.notAccepted(vm.state.value.overview))
-    }
-
     /** Without its state the device starts anew only after the question; the code then confirms it. */
     @Test
     fun startsANewStateAfterAQuestion() = test {
@@ -312,9 +292,7 @@ class ConsentViewModelTest {
     fun waitingVaultsSayWhoAndWhatToDo() {
         assertEquals("Von einem unbekannten Konto (b81e6f02…)", Texts.waitingTitle(stranger))
         assertEquals("Von Mara", Texts.waitingTitle(stranger.copy(ownerName = "Mara")))
-        assertEquals("„Haushalt“ von Mara",
-            Texts.waitingTitle(stranger.copy(ownerName = "Mara", inUse = true, name = "Haushalt")))
-        val org = WaitingVault("aaaaaaaa03", "org", "cccccccc01", "", "", "", false, "", "")
+        val org = WaitingVault("aaaaaaaa03", "org", "cccccccc01", "", "", "", "")
         assertTrue(Texts.waitingBody(org) { it }.single().startsWith("Das behauptet nur der Server."))
         val bad = org.copy(kind = "problem", problem = "withheld")
         assertEquals("Tresor aaaaaaaa… lässt sich nicht prüfen", Texts.waitingTitle(bad))

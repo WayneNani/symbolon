@@ -84,14 +84,13 @@ export interface FakeOptions {
   settings?: boolean;
   /**
    * The security-key unlock (SecurityKeyBackend, spec/07 KS-9): "available" (no key enrolled yet), "enrolled" (one
-   * key, the key store keeps its copy) or the number of keys, whether the key store keeps its copy (KS-11), how many
-   * of the first keys were enrolled before the checks of KS-14c and how many are passkey authorities already (KS-13);
-   * default absent, like a host without security keys.
+   * key, the key store keeps its copy) or the number of keys, whether the key store keeps its copy (KS-11) and how
+   * many of the first keys are passkey authorities already (KS-13); default absent, like a host without security keys.
    */
   securityKey?:
     | 'available'
     | 'enrolled'
-    | { keys: number; keyStoreCopy?: boolean; unchecked?: number; authorities?: number };
+    | { keys: number; keyStoreCopy?: boolean; authorities?: number };
   /** Agent approvals (AgentBackend, spec/23 §5): the open requests; false leaves it out. Default none open. */
   agents?: AgentApproval[] | false;
   /** Auto-Type (AutoTypeBackend, spec/25), switched off; false leaves it out, a reason makes it unavailable. Default true. */
@@ -301,7 +300,7 @@ export class FakeBackend implements VaultBackend {
         ? undefined
         : new FakeImport({
             locked: () => this.state === 'locked',
-            vaults: () => this.data.vaults.map((vault) => ({ ownerAccepted: true, ...vault })),
+            vaults: () => this.data.vaults,
             titles: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map((i) => i.detail.title),
             add: (vaultId, titles) => {
               for (const title of titles) {
@@ -441,7 +440,6 @@ export class FakeBackend implements VaultBackend {
       const live = this.live();
       return {
         vaults: this.data.vaults.map((vault) => ({
-          ownerAccepted: true,
           ...vault,
           itemCount: live.filter((item) => item.detail.vaultId === vault.id).length,
         })),

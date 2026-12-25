@@ -57,9 +57,6 @@ const (
 	// CodeNotStored: the server acknowledged a change and then did not serve it (04 SY-9, sync.ErrNotStored). The change
 	// is not in effect: whoever was to lose access may still have it.
 	CodeNotStored Code = "not-stored"
-	// CodeServerUpdate: the server is too old for a removal, a new vault key or a release (04 HD-12, sync.ErrOldServer).
-	// The operation was not done.
-	CodeServerUpdate Code = "server-update"
 	// CodeContested: another member's device keeps changing the vault, so that the operation never came to its end
 	// (05 RV-9, sync.RaceError). Whoever was to be removed can no longer write at the server, but is still a member.
 	CodeContested Code = "contested"
@@ -121,7 +118,6 @@ var codeMap = []struct {
 	{devicelayer.ErrKeyPending, CodeKeyPending},
 	{devicelayer.ErrNotSaved, CodeVaultBusy},
 	{sync.ErrNotStored, CodeNotStored},
-	{sync.ErrOldServer, CodeServerUpdate},
 	{sync.ErrGeneration, CodeGeneration},
 	{sync.ErrBrokenHeads, CodeBrokenHeads}, // before what is wrong with the chain, which it matches
 	{logs.ErrUnsupportedVersion, CodeUpdate},

@@ -55,11 +55,8 @@ export interface FakeSecurity {
   events: SecurityEvent[];
 }
 
-/** A vault of the fake; the owner counts as accepted unless it says otherwise. */
-export type FakeVault = Omit<VaultSummary, 'ownerAccepted'> & { ownerAccepted?: boolean };
-
 export interface FakeData {
-  vaults: FakeVault[];
+  vaults: VaultSummary[];
   items: FakeItem[];
   security: FakeSecurity;
 }

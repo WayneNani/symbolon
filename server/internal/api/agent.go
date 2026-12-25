@@ -9,7 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// agentServer implements AgentService (spec/23 §3.1, migration 00024): signcrypted agent requests of an account's
+// agentServer implements AgentService (spec/23 §3.1): signcrypted agent requests of an account's
 // machines and the decisions of its devices, opaque to the server; the database enforces who may store, list,
 // decide and fetch, and the limits.
 type agentServer struct{ *server }

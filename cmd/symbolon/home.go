@@ -148,9 +148,7 @@ func (h *home) createPlatformSecret(ctx context.Context, e *env) (crypto.Secret,
 	return crypto.Secret(s), nil
 }
 
-// deviceVersion is the format version of the device record. Version 1 (pre-alpha) derived KEK_dev from a random
-// salt and stored Saved in clear; it is not read any more (OI-35, 07 CS-12): remove the directory and pair or
-// recover the device again.
+// deviceVersion is the format version of the device record; no other one is read.
 const deviceVersion = 2
 
 // deviceFile is the device record. It holds no clear secret and no clear device state: the state key is wrapped
@@ -190,8 +188,8 @@ func (h *home) loadDevice() (*deviceFile, error) {
 		return nil, cliError("the device record does not decode")
 	}
 	if f.V != deviceVersion {
-		return nil, cliError("the device record has an unknown or outdated version (pre-alpha formats are not " +
-			"migrated); remove the directory and pair or recover this device again")
+		return nil, cliError("the device record has an unknown version; remove the directory and pair or recover " +
+			"this device again")
 	}
 	return &f, nil
 }

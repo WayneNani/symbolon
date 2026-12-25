@@ -447,41 +447,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Versions (docs/release.md "Versionstests"): the programs of older states, built here from their tags, against those
-  # of this commit in both directions, and the first opening of older data killed at every point.
-  versions:
-    needs: changed
-    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    services:
-      postgres:
-        # postgres:18-alpine (18.7), pinned to the multi-arch index digest (as in ci.yml)
-        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      SYMBOLON_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
-      TMPDIR: /dev/shm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # the older states: tags and commits
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Older programs against current ones
-        run: make test-matrix
-
   # Reproducible builds (umsetzungsplan AP 5.2, docs/release.md "Selbst nachbauen"): scripts/rebuild.sh builds the
   # release binaries, the link pages and the extension packages of this commit twice in fresh containers that differ
   # in directory, user, umask, file times, time zone, locale and parallelism, and compares them byte for byte. On a

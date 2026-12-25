@@ -56,10 +56,9 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
   const hasLinks = useBackend().links !== undefined; // request and share links (OI-170)
   const hasSettings = useBackend().settings !== undefined; // device-local settings (OI-75)
   const hasImport = useBackend().importer !== undefined; // the import dialog (spec/11 IE-24)
-  // Vaults that wait for the acceptance of their owner, or are in use without it (spec/05 SH-11).
+  // Vaults that wait for the acceptance of their owner (spec/05 SH-11).
   const waiting = data?.waiting ?? 0;
-  const notAccepted = data?.vaults.some((vault) => !vault.ownerAccepted) ?? false;
-  const hasWaiting = useBackend().consent !== undefined && (waiting > 0 || notAccepted || view.kind === 'waiting');
+  const hasWaiting = useBackend().consent !== undefined && (waiting > 0 || view.kind === 'waiting');
   const waitingLabel = data?.moreWaiting === true ? t('nav.waiting.more', { count: waiting }) : tp('nav.waiting.count', waiting);
   const hasContacts = useBackend().contacts !== undefined; // contacts and safety numbers (spec/13 AV-7a)
 
@@ -155,13 +154,13 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
               { kind: 'waiting' },
               icon('users'),
               t('nav.waiting'),
-              (waiting > 0 || notAccepted) && (
-                <Badge tone={notAccepted ? 'warn' : 'neutral'}>
+              waiting > 0 && (
+                <Badge>
                   <span aria-hidden="true">
-                    {waiting > 0 ? waiting : '!'}
+                    {waiting}
                     {data?.moreWaiting === true && '+'}
                   </span>
-                  <span className="sr-only">{waiting > 0 ? waitingLabel : t('nav.waiting.inUse')}</span>
+                  <span className="sr-only">{waitingLabel}</span>
                 </Badge>
               ),
             )}

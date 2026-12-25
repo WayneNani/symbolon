@@ -138,8 +138,8 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
   the token was verified against: verification (IP-10) and record are two steps, so the record names the issuer,
   client id, `max_age` and group it was verified for, the database locks the mirror's row while it writes the record
   and refuses it (`NotFound`) if any of the four differ; a mirror change running at the same time (IP-15) either
-  waits for the record and then ends it with every other login, or the record waits for it and is refused
-  (migration 00027). A token without the group, presented while an owner adds the group, is therefore never
+  waits for the record and then ends it with every other login, or the record waits for it and is refused.
+  A token without the group, presented while an owner adds the group, is therefore never
   recorded under the mirror that requires it (IP-19). Every later session of the **same device
   authority** uses the record until `valid_until` (the CLI signs in for every command); the record dies with the
   authority (revocation ends its sessions anyway) and with any change of the org's mirror. A token is bound to the
@@ -159,17 +159,16 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 - IP-14 (the gate): for an org with a mirror, a session of an account whose (account, authority) holds no unexpired
   record for that org is treated as if the account had **no role** in the org and in every vault linked to the org
   (IP-15): no org-log appends, no relay (13 QR-2), no invitations or mirror changes, and no reads or writes of a
-  linked vault's log, heads, blobs, envelopes (the member's own TK envelopes included, metadata as well as payload,
-  migration 00026), attachments, audit records or access requests. Where the server asks whether two accounts share
-  an org, the caller's side goes through the gate too (migration 00027): a gated member files no access request
+  linked vault's log, heads, blobs, envelopes (the member's own TK envelopes included, metadata as well as payload),
+  attachments, audit records or access requests. Where the server asks whether two accounts share
+  an org, the caller's side goes through the gate too: a gated member files no access request
   through the gated org, adds no account it shares only the gated org with to a vault (05 SH-2), and as a requester
   neither files, lists nor withdraws access requests for a vault linked to the gated org, even through another org
   it shares with an admin of the vault (it is no vault member, so the vault's own gate never applies to it). The
   other account's side is the mirror role (the gate is per session, and the other account has none here).
   Org-log **reads** are not gated: the signed policy names the issuer a member logs in at, and membership is no
-  secret among members. The server applies it in the role functions every row-level policy uses (migration
-  00025), so a new RPC cannot forget it; a definer function that reads `app.org_members` itself must ask
-  `app.org_role` for the caller (00027). Exempt are
+  secret among members. The server applies it in the role functions every row-level policy uses, so a new RPC cannot forget it; a definer function that reads `app.org_members` itself must ask
+  `app.org_role` for the caller. Exempt are
   `GetOrgIdP` and `PresentIdPAssertion` (needed to log in), `GetOrgLog`, the **account logs** of co-members
   (`app.may_read_account`: public keys and authorities, which a member needs to validate the ungated org log and
   which reveal no vault content; the same accounts are readable as org co-members anyway), the lists of the caller's
@@ -181,7 +180,7 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
   `SetOrgIdP(org, issuer, client_id, max_age, group, policy_seq)` and `ClearOrgIdP(org)` by an owner or admin of the
   org (mirror role; gated by IP-14, so once a mirror exists only with a valid record: a stolen admin session cannot
   remove or redirect the gate); `policy_seq` is the position of the `set-policy` (a hint the server cannot verify);
-  the server refuses a `policy_seq` below the mirror's (`FailedPrecondition`, migration 00026), so a stale client
+  the server refuses a `policy_seq` below the mirror's (`FailedPrecondition`), so a stale client
   cannot take the mirror back to an older policy; the same position is accepted (a repair). Clients set it after the
   `set-policy` that adds, changes or removes `idp` was appended (the client that appends it), and whenever an owner
   or admin finds the mirror different from the validated policy after an IdP login (self-healing). `LinkVaultOrg(vault,
@@ -255,10 +254,10 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 | A captured token presented in another session or by another device (`nonce` of another session key) | refused (IP-10) |
 | A thief with a member's device logs in with its own IdP account | refused (IP-12, subject binding) |
 | A stolen admin session without a login clears or redirects the server mirror | refused (IP-14, IP-15) |
-| A stale client sets the server mirror to an older policy position | refused, `FailedPrecondition` (IP-15, migration 00026) |
-| A member whose login ran out reads its own TK envelopes of a linked vault | refused, metadata included (IP-14, migration 00026) |
-| A member whose login ran out files, lists or withdraws access requests for a linked vault, or adds a co-member of the org to a vault of its own | refused (IP-14, migration 00027) |
-| A member removed from the group presents a token while an owner adds the group to the mirror | not recorded under the new mirror (`NotFound`; IP-11, migration 00027) |
+| A stale client sets the server mirror to an older policy position | refused, `FailedPrecondition` (IP-15) |
+| A member whose login ran out reads its own TK envelopes of a linked vault | refused, metadata included (IP-14) |
+| A member whose login ran out files, lists or withdraws access requests for a linked vault, or adds a co-member of the org to a vault of its own | refused (IP-14) |
+| A member removed from the group presents a token while an owner adds the group to the mirror | not recorded under the new mirror (`NotFound`; IP-11) |
 | The server (or one admin) appends a `set-policy` without `idp` without quorum, or replays an older one | `logs.ErrMalformed` / `logs.ErrUnauthorised` (QR-8); the client keeps requiring the login |
 | The server drops its mirror or never enforces it | no effect on honest clients (IP-17); documented limit IP-3 |
 | An older client meets a policy with `idp` | `logs.ErrUnsupportedPolicy` (IP-4a) |
@@ -268,9 +267,9 @@ idp = { issuer: text, client_id: text, max_age: uint, group: text }     # value 
 
 `core/oidc` (strict package, no I/O): strict JSON, JWK sets, ID-token verification (IP-10), nonce and subject (IP-6,
 IP-12), discovery and token responses (IP-5, IP-7), PKCE and the authorization URL. `core/logs`: the policy key
-(IP-4, policy level 3). `core/sync`: the client state record and the check (IP-17). `server/`: migrations 00025
-(mirror, links, records, subjects, gated role functions; RLS and FORCE), 00026 (monotonic `policy_seq`, gated TK
-envelope reads) and 00027 (the record bound to the verified mirror, the gate where definer functions ask for a
+(IP-4, policy level 3). `core/sync`: the client state record and the check (IP-17). `server/`: the schema
+(mirror, links, records, subjects, gated role functions; RLS and FORCE; monotonic `policy_seq`, gated TK
+envelope reads; the record bound to the verified mirror, the gate where definer functions ask for a
 shared org, gated access requests), `IdPService`, the issuer file (IP-13),
 `symbolon-admin idp-clear`. `internal/idpflow`: the loopback flow (IP-5…IP-8) and the flow with a claimed redirect
 (`Begin`, `Code`, `Finish`, IP-8b); `core/oidc` checks the redirect URI and the callback. `internal/directory`: the SCIM client

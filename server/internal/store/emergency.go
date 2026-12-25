@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// Emergency access (spec/12 §8, migration 00013). The store keeps setups, share envelopes, requests and release
+// Emergency access (spec/12 §8). The store keeps setups, share envelopes, requests and release
 // envelopes; it never sees the emergency secret or a share. The rules of EA-27 are enforced in the definer functions.
 
 // EmergencyShareUpload is one trustee's share envelope of a new setup.
@@ -123,17 +123,14 @@ func (s *Store) CreateEmergencyRequest(ctx context.Context, id Identity, req, ow
 // EmergencyScope selects the requests of ListEmergencyRequests.
 type EmergencyScope string
 
-// The scopes: against the caller's setups, against setups it holds a share of, or both with the own ones first
-// (without pages, for older clients).
+// The scopes: against the caller's setups or against setups it holds a share of.
 const (
 	EmergencyOwn     EmergencyScope = "own"
 	EmergencyTrustee EmergencyScope = "trustee"
-	EmergencyAll     EmergencyScope = "all"
 )
 
 // ListEmergencyRequests returns at most limit requests of the scope that have not expired (created_at + wait + 30
-// days, EA-31), with one of the two scopes ordered by id and after the given id (the zero ID: from the start), and
-// whether more follow (EA-32).
+// days, EA-31), ordered by id and after the given id (the zero ID: from the start), and whether more follow (EA-32).
 func (s *Store) ListEmergencyRequests(ctx context.Context, id Identity, scope EmergencyScope, after ID, limit int) (
 	out []EmergencyRequest, more bool, err error) {
 	err = s.tx(ctx, &id, func(tx pgx.Tx) error {

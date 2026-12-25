@@ -265,8 +265,7 @@ func TestResumeWaitingMirror(t *testing.T) {
 	rotate(t, b)
 	w.srv.SetRole(v, acct(c), "write") // as before a lowered role that a fork resolution carries over (03 FR-7)
 	a.resealState(func(st *sync.ClientState) {
-		st.Outbox = []sync.Followup{{Log: vaultID(v), Entry: entry.Ref(), Kind: sync.FollowVaultMember, Target: acct(c),
-			Role: "read"}}
+		st.Outbox = []sync.Followup{{Log: vaultID(v), Entry: entry.Ref(), Kind: sync.FollowVaultMirror, Target: acct(c)}}
 	})
 	n, err := a.e.Resume(w.ctx)
 	ok(t, err)

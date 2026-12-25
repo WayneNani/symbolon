@@ -117,7 +117,7 @@ func TestRootChain(t *testing.T) {
 // TestPreviousTargets (UP-17): renew, release and sign build only on targets a trusted root signed; entries added to
 // a committed version without a signature do not reach the next one.
 func TestPreviousTargets(t *testing.T) {
-	inject := func(s *tuf.Signed) { s.Targets["v99.0.0/symbolon_linux_amd64"] = tufrepo.FileInfo([]byte("x"), false) }
+	inject := func(s *tuf.Signed) { s.Targets["v99.0.0/symbolon_linux_amd64"] = tufrepo.FileInfo([]byte("x")) }
 	for name, change := range map[string]func(t *testing.T, r *tuftest.Repo, p string){
 		"entry added, unsigned": func(t *testing.T, _ *tuftest.Repo, p string) { edit(t, p, tuf.RoleTargets, inject) },
 		"entry added, old signature": func(t *testing.T, _ *tuftest.Repo, p string) {
@@ -178,7 +178,7 @@ func TestSignShowsChanges(t *testing.T) {
 	root := func(string) tufrepo.Signer { return r.Root[0] }
 
 	p, err := repo.WriteTargets(t0.Add(48*time.Hour), map[string]tuf.TargetFile{
-		"v1.1.0/a": tufrepo.FileInfo([]byte("a2"), false), "v1.1.0/b": tufrepo.FileInfo([]byte("b2"), false)})
+		"v1.1.0/a": tufrepo.FileInfo([]byte("a2")), "v1.1.0/b": tufrepo.FileInfo([]byte("b2"))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestSignShowsChanges(t *testing.T) {
 	// Removed and changed entries, which no command writes, stand out.
 	edit(t, p, tuf.RoleTargets, func(s *tuf.Signed) {
 		delete(s.Targets, "v1.0.0/a")
-		s.Targets["v1.0.0/b"] = tufrepo.FileInfo([]byte("c"), false)
+		s.Targets["v1.0.0/b"] = tufrepo.FileInfo([]byte("c"))
 	})
 	out = mustRun(t, t0, targets, "sign", "-dir", r.Dir, "-key", "k", p)
 	if !strings.Contains(out, "  CHANGED v1.0.0/b\n  REMOVED v1.0.0/a\n") || !strings.Contains(out, "unchanged: 2 targets") {

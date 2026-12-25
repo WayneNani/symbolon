@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/testing/harness"
@@ -32,7 +31,8 @@ func selfDemotedVault(t *testing.T) (*family, logs.ID, *device, *device) {
 	mustRead(t, carol, vault, 1)
 	mustRead(t, bob, vault, 1)
 	writeSecret(t, bob, vault, logs.NewID(), "BOB", "written by bob")
-	appendAs(t, bob, vault, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acctOf(bob), Role: logs.RoleRead}, true)
+	appendAs(t, bob, vault, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acctOf(bob), Role: logs.RoleRead,
+		Head: servedEnd(t, bob.transport(), vault)}, true)
 	rotateAccount(t, bob)
 	bob.reopen()
 	return f, vault, bob, carol
@@ -167,8 +167,8 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 			t.Fatal("bob's client uploaded a release")
 		}
 		// The server stores bob's release anyway: every verifier refuses it (SR-4), nobody gains anything.
-		appendVaultEntry(t, n, vault, logs.TypeAnchor, logs.AnchorBody{Release: []logs.ID{acctOf(bob)}}, bob.d.Identity(),
-			acctOf(bob), bob.d.Log().Head())
+		appendVaultEntry(t, n, vault, logs.TypeAnchor, logs.VaultAnchorBody{Release: []logs.ID{acctOf(bob)},
+			Head: servedEnd(t, bob.transport(), vault)}, bob.d.Identity(), acctOf(bob), bob.d.Log().Head())
 		carol.reopen()
 		if _, err := readVault(carol, vault); !errors.Is(err, logs.ErrUnauthorised) {
 			t.Fatalf("verifier of bob's release: %v", err)
@@ -176,8 +176,8 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 	})
 	t.Run("admin not releasable", func(t *testing.T) {
 		f, vault, _, carol := selfDemotedVault(t)
-		appendVaultEntry(t, f.n, vault, logs.TypeAnchor, logs.AnchorBody{Release: []logs.ID{acctOf(f.alice)}},
-			carol.d.Identity(), acctOf(carol), carol.d.Log().Head())
+		appendVaultEntry(t, f.n, vault, logs.TypeAnchor, logs.VaultAnchorBody{Release: []logs.ID{acctOf(f.alice)},
+			Head: servedEnd(t, carol.transport(), vault)}, carol.d.Identity(), acctOf(carol), carol.d.Log().Head())
 		f.alice.reopen()
 		if _, err := readVault(f.alice, vault); !errors.Is(err, logs.ErrUnauthorised) {
 			t.Fatalf("release of an admin: %v", err)
@@ -188,8 +188,8 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 		n, alice := f.n, f.alice
 		oldID, oldRef := carol.d.Identity(), carol.d.Log().Head()
 		rotateAccount(t, carol)
-		appendVaultEntry(t, n, vault, logs.TypeAnchor, logs.AnchorBody{Release: []logs.ID{acctOf(bob)}}, oldID,
-			acctOf(carol), oldRef)
+		appendVaultEntry(t, n, vault, logs.TypeAnchor, logs.VaultAnchorBody{Release: []logs.ID{acctOf(bob)},
+			Head: servedEnd(t, carol.transport(), vault)}, oldID, acctOf(carol), oldRef)
 		alice.reopen()
 		if _, err := readVault(alice, vault); !errors.Is(err, logs.ErrAnchorPending) {
 			t.Fatalf("verifier after the stale release: %v", err)
@@ -204,8 +204,8 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 		}
 	})
 	t.Run("forged head released", func(t *testing.T) {
-		// Review finding S2: bob rotated, then demoted himself (with his new identity); a removed authority with his
-		// old identity and the server writes a head at a position before the demotion.
+		// Review finding S2: bob rotated; a removed authority with his old identity and the server writes a head at a
+		// position before that, and bob demotes himself (with his new identity) with a client that names it unchecked.
 		f := newFamily(t)
 		n, alice := f.n, f.alice
 		bob := f.join(t, "bob", alice, alice)
@@ -217,28 +217,15 @@ func TestRule_AN4_VaultRelease(t *testing.T) {
 		oldID, oldRef := bob.d.Identity(), bob.d.Log().Head()
 		before, _ := bob.e.Position(vault)
 		rotateAccount(t, bob)
-		appendAs(t, bob, vault, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acctOf(bob), Role: logs.RoleRead}, true)
-		mustRead(t, alice, vault, 1)
-		n.back.SetRole(vault, acctOf(bob), memserver.RoleWrite) // the server still takes bob's heads
-		cur, _ := bob.e.VaultState(vault).Head()
-		prev := cur.Hash
-		author := bob.e.Author()
-		author.Ref = items.LogRef{Seq: oldRef.Seq, Hash: items.Hash(oldRef.Hash)}
-		h := items.Head{V: 1, Vault: items.ID(vault), Seq: cur.Seq + 1, Prev: &prev, VaultLog: before, Author: author,
-			Items: items.ItemsHash(bob.e.VaultState(vault).Triples())}
-		sh := itemsSignHead(t, oldID, h)
-		dec, err := items.DecodeSignedHead(sh)
-		noErr(t, err)
-		rec := sync.HeadRecord{Head: sh, Changes: []items.Triple{}}
-		noErr(t, n.back.Session(acctOf(bob)).PutHead(bgCtx, vault, sync.HeadAppend{Seq: h.Seq, Prev: (*logs.Hash)(&prev),
-			Hash: logs.Hash(dec.HeadHash), Record: rec.Encode()}))
+		forged := forgeOldHead(t, bob, vault, oldID, oldRef, before)
+		appendAs(t, bob, vault, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: acctOf(bob), Role: logs.RoleRead,
+			Head: forged}, false)
 		if _, err := readVault(alice, vault); !errors.Is(err, logs.ErrAnchorPending) {
 			t.Fatalf("before the release: %v", err)
 		}
 		r, err := alice.e.ReleasableVault(n.ctx, vault)
 		noErr(t, err)
-		if len(r.Objects) != 0 || len(r.Heads) != 1 || r.Heads[0].Account != acctOf(bob) || r.Heads[0].Seq != h.Seq ||
-			r.Mark.Head != logs.BindHead(logs.HeadRef{Seq: h.Seq, Hash: logs.Hash(dec.HeadHash)}) {
+		if len(r.Objects) != 0 || len(r.Heads) != 1 || r.Heads[0].Account != acctOf(bob) || r.Mark.Head != forged {
 			t.Fatalf("shown %+v %+v %+v", r.Objects, r.Heads, r.Mark)
 		}
 		// bob cannot release himself, also not for a head.

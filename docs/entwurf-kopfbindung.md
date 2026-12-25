@@ -3,8 +3,10 @@
 Stand: Entwurf 3 vom 2026-12-23, **umgesetzt** (W0 bis W6, 9.4, fertig am 2026-12-24). Der Owner hat
 am 2026-12-23 die Empfehlungen aus Abschnitt 11 angenommen und die zwei Fragen aus W1 entschieden (11.1). Welle W1 ist
 fertig: Die offenen Fälle sind nachgerechnet (9.1), die Regeln stehen in `spec/`, und das formale Modell M20 liegt in
-`spec/formal`. Normativ ist die Spec, dieses Dokument begründet sie und beschreibt die Umsetzung (9.4). Was die
-Nachrechnung am Entwurf 2 geändert hat, steht in Abschnitt 10 ab P12.
+`spec/formal`. **Am 2026-12-24 entfallen** (vor 1.0 gibt es keine älteren Stände): VL-12, HD-10 und alles, was unten für
+Einträge ohne `head`, ältere Clients und ältere Server steht. Normativ ist die Spec, dieses
+Dokument begründet sie und beschreibt die Umsetzung (9.4). Was die Nachrechnung am Entwurf 2 geändert hat, steht in
+Abschnitt 10 ab P12.
 
 Betrifft 03 §2.1 und §5 (Tresor-Log), 04 §2 und §3 (Köpfe, Abgleich) und 05 §8, §9 (Teilen, Entzug); berührt 06, 07 §3
 und 28 §3 (Restore). OI-308 ist damit erledigt; offen bleiben OI-300, OI-335 und OI-341. Die neuen
@@ -440,45 +442,16 @@ OI-308 schlägt vor, die Änderung mit der Generation 2 zu bündeln. Davon rät 
 Zu **einem** Formatwechsel wird es so: Version 3 gehört zum eingefrorenen Stand von 1.0. Danach ist aus heutiger Sicht
 nur noch der Wechsel zur Generation 2 absehbar.
 
-### 7.2 Bestehende Logs
-
-Einträge ohne `head` bleiben lesbar (VL-12). Für sie gilt HD-10 weiter. Der erste schließende Eintrag nach dem Update
-trägt `head` und schützt ab dann auch die Vergangenheit: Er legt die ganze Kette davor fest. Umgeschrieben wird nichts.
-Wer es sofort will, rotiert den Tresor einmal.
-
-### 7.3 Ältere Clients und gemischte Tresore
-
-- Ein alter Client hält am ersten Eintrag der Version 3 mit „Update nötig“ und benutzt den Tresor ab da nicht mehr
-  weiter. Andere Tresore laufen weiter. Danach kann er dort auch nichts mehr anhängen; VL-12 schließt also keinen
-  ehrlichen Schreiber aus.
-- Solange ein Tresor keinen solchen Eintrag hat, arbeiten alte und neue Clients zusammen.
-- **Vor 1.0** genügt ein Release, das Version 3 liest und schreibt. **Nach 1.0** wären es zwei: erst lesen, eine
-  angekündigte Frist später schreiben. Kein Client weiß, welche Version die anderen Mitglieder und die Maschinen haben.
-- `min_version` (AL-7) hilft nicht, es gilt nur für das eigene Konto. Organisationen können alte Clients mit
-  `min_client` (13 PO-5) vorher ausschließen, wenn die Unterstützung als neue Stufe zählt.
-
 ### 7.4 Server
 
-- Zuerst der Server, dann die Clients. Die Antwort auf `GetHeads` sagt, dass der Server SY-10 anwendet; alte Server
-  ignorieren unbekannte Felder still, darum braucht es dieses Zeichen.
-- Fehlt es, hängt der Client **keinen** Eintrag nach 3.1 an und meldet, dass der Server ein Update braucht. Ein Rückfall
-  auf das alte Format wäre ein Downgrade, das ein bösartiger Server nach Belieben auslösen könnte. Ein Eintrag mit
-  `head` ohne Serverregel würde Clients spalten. Verhindert sind damit bei altem Server Entzug, Herabstufung auf `read`,
-  Rotation, Freigabe und Fork-Auflösung, vollständig und vor jeder Änderung (E6).
-- **Ein Gerät entfernen** rotiert zuerst das Konto, dann die Tresore. Am alten Server bliebe es dazwischen stehen, und jeder
-  verwaltete Tresor wartete für alle Mitglieder auf seinen Anker. Der Client fragt deshalb vorher und lässt es ganz (05 §6).
-  Ein Veto gegen einen Notzugriff schickt er trotzdem.
-- Migration: `vault_heads` bekommt die Log-Position, `log_entries` Nummer und Hash des genannten Kopfs, alle leer
-  erlaubt für Altbestand. Die Trigger der beiden Ketten prüfen SY-10 unter einer Sperre je Tresor. Die Prüfung muss die
-  Tabellen **nach** dem Erhalt der Sperre lesen.
-- Der Schalter für das Wiederherstellen (E12) wird **nicht** gebaut, siehe 11.1 F1.
+Die Trigger der beiden Ketten prüfen SY-10 unter einer Sperre je Tresor. Die Prüfung muss die Tabellen **nach** dem
+Erhalt der Sperre lesen. Der Schalter für das Wiederherstellen (E12) wird **nicht** gebaut, siehe 11.1 F1.
 
 ### 7.5 Soll HD-10 bleiben?
 
-Nur für alte Einträge. Für einen Eintrag mit `head` bringt der abschließende Kopf nichts mehr: Wer den Eintrag kennt,
-ist durch HD-11 geschützt; wer ihn nicht kennt, bekommt auch den Kopf nicht gezeigt. Er kostet aber einen weiteren
-Schreibvorgang und erzeugt selbst Konflikte bei Schreibern. `ClosingPosition` zählt künftig nur noch Einträge ohne
-`head`, denen kein Eintrag mit `head` folgt: Eine spätere Schranke legt die ganze Kette davor fest. Der leere Kopf zum **Verankern** nach einer Kontorotation (HD-8, AN-2) bleibt; er hat einen anderen Zweck.
+Nein. Wer einen Eintrag mit `head` kennt, ist durch HD-11 geschützt; wer ihn nicht kennt, bekommt auch einen
+abschließenden Kopf nicht gezeigt. Der leere Kopf zum **Verankern** nach einer Kontorotation (HD-8, AN-2) bleibt; er hat
+einen anderen Zweck.
 
 ### 7.6 Kosten im Betrieb
 
@@ -820,7 +793,7 @@ message GetHeadsResponse           { …; bool binds_heads = 3; }        // der 
 `log_seq` schickt der Client ab W3 bei **jedem** Kopf. `Append` (core/sync/transport.go) bekommt `Head logs.HeadBinding`,
 `HeadAppend` bekommt `LogSeq uint64`, `HeadPage` bekommt `Binds bool`.
 
-**Migration** 00041:
+**Migration**:
 
 ```sql
 alter table app.vault_heads add column log_seq bigint check (log_seq >= 0);  -- null: Altbestand
@@ -864,7 +837,7 @@ entfernen). Außerdem:
   danach an der Schranke statt an der Kette. Schlechter wird es dadurch nicht, der Weg heraus ist OI-335.
 - **Zeigt der Server ein verkürztes Log,** folgt die Nacharbeit dem gezeigten Log. Er könnte die Rolle auch ohne sie setzen.
 - **Keine Pause zwischen den Versuchen.** Der Betroffene schreibt nach Schritt 2 nicht mehr; gegen andere hilft Warten nicht.
-- **Alte Clients** (`make test-matrix`): Sie melden „update needed“, schreiben nichts und laufen sonst weiter.
+- **Alte Clients**: Sie melden „update needed“, schreiben nichts und laufen sonst weiter.
 
 **Nach dem Sicherheitsreview** (2026-12-24, oben und in 4.3, 4.5 eingearbeitet):
 

@@ -180,9 +180,7 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   gespeichert). Die Systemanmeldung bleibt daneben möglich, bis man „Nur noch mit Sicherheitsschlüssel entsperren“
   wählt: Dann löscht die App die Kopie im Schlüsselbund, und nur die eingetragenen Keys öffnen das Gerät (KS-11); der
   letzte Key lässt sich dann nicht mehr entfernen, deshalb besser zwei Keys eintragen. Vorher muss ein eingetragener
-  Key das Gerät einmal öffnen (Berührung, PIN); ein Key, der mit einer älteren Version eingerichtet wurde, muss
-  zuerst entfernt und neu hinzugefügt werden (er wurde nie geprüft). Ab dem zweiten Key oder ohne Kopie im
-  Schlüsselbund öffnet eine ältere Version der App das Gerät nicht mehr (neues Format des Geräte-Datensatzes). Der
+  Key das Gerät einmal öffnen (Berührung, PIN). Der
   Geräte-Datensatz nennt das Modell jedes Keys (AAGUID); eine Sicherung des Datenverzeichnisses verrät es also. Beim
   Einrichten prüft die App die Attestierung des Keys gegen die eingebaute Liste der Hersteller-Roots (zuerst Yubico):
   Bestanden zeigt sie das Modell mit „Herkunft bestätigt“, sonst „Herkunft nicht bestätigt“ (der Key funktioniert
@@ -431,8 +429,8 @@ Teilt ein Konto, das kein Kontakt ist, einen Tresor mit dir, benutzt die App ihn
 Browser-Erweiterung, Auto-Type, SSH-Agent, Agenten-Freigaben, Sicherheitscenter und lokaler Kopie. Die Seitenleiste
 zeigt dann „Wartende Tresore“ mit Konto, Sicherheitsnummer und deiner Rolle. „Annehmen …“ fragt nach einem Namen und
 nimmt das Konto als Kontakt an; zeigt der Server inzwischen einen anderen Schlüssel, wird nichts angenommen. Wer nicht
-zustimmt, muss nichts tun. Ein Tresor, den die App schon vor dieser Regel benutzt hat, bleibt und steht dort als „in
-Benutzung“; „Abgeben …“ entfernt ihn von diesem Gerät. Die Zustimmung gilt nur für dieses Gerät (OI-327).
+zustimmt, muss nichts tun. Die Zustimmung gilt für alle deine Geräte: Sie steht mit dem Kontakt im persönlichen
+Tresor.
 
 ## Anmeldung bei Organisationen (OI-250, spec/24 IP-8a)
 

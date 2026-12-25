@@ -27,7 +27,6 @@ const (
 type EmergencyScope int32
 
 const (
-	// Both kinds in one list without pages: the own ones first, then the newest (clients from before the scopes).
 	EmergencyScope_EMERGENCY_SCOPE_UNSPECIFIED EmergencyScope = 0
 	// Requests against the caller's setups.
 	EmergencyScope_EMERGENCY_SCOPE_OWN EmergencyScope = 1
@@ -645,7 +644,7 @@ func (x *CreateEmergencyRequestResponse) GetCreatedAt() *timestamppb.Timestamp {
 type ListEmergencyRequestsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Scope EmergencyScope         `protobuf:"varint,1,opt,name=scope,proto3,enum=symbolon.v1.EmergencyScope" json:"scope,omitempty"`
-	// Cursor: id of the last request of the previous page; only with a scope.
+	// Cursor: id of the last request of the previous page.
 	AfterRequestId []byte `protobuf:"bytes,2,opt,name=after_request_id,json=afterRequestId,proto3" json:"after_request_id,omitempty"`
 	// Default (0) and maximum 256.
 	PageSize      int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
@@ -807,9 +806,9 @@ func (x *EmergencyRequest) GetWaitSeconds() uint64 {
 
 type ListEmergencyRequestsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Ordered by id with a scope.
+	// Ordered by id.
 	Requests []*EmergencyRequest `protobuf:"bytes,1,rep,name=requests,proto3" json:"requests,omitempty"`
-	// More requests follow; without a scope they can only be read with one.
+	// More requests follow.
 	HasMore       bool `protobuf:"varint,2,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1223,14 +1222,14 @@ const file_symbolon_v1_emergency_proto_rawDesc = "" +
 	"\xbaH\az\x05\x10\x01\x18\x80@R\arequest\"[\n" +
 	"\x1eCreateEmergencyRequestResponse\x129\n" +
 	"\n" +
-	"created_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xa7\x02\n" +
-	"\x1cListEmergencyRequestsRequest\x12;\n" +
-	"\x05scope\x18\x01 \x01(\x0e2\x1b.symbolon.v1.EmergencyScopeB\b\xbaH\x05\x82\x01\x02\x10\x01R\x05scope\x124\n" +
+	"created_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xbc\x01\n" +
+	"\x1cListEmergencyRequestsRequest\x12=\n" +
+	"\x05scope\x18\x01 \x01(\x0e2\x1b.symbolon.v1.EmergencyScopeB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x05scope\x124\n" +
 	"\x10after_request_id\x18\x02 \x01(\fB\n" +
 	"\xbaH\a\xd8\x01\x01z\x02h\x10R\x0eafterRequestId\x12'\n" +
 	"\tpage_size\x18\x03 \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize:k\xbaHh\x1af\n" +
-	"\x0frequests_cursor\x12\x1eafter_request_id needs a scope\x1a3this.scope != 0 || size(this.after_request_id) == 0\"\xb6\x02\n" +
+	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"\xb6\x02\n" +
 	"\x10EmergencyRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\fR\trequestId\x12#\n" +

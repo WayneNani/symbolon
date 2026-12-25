@@ -9,18 +9,24 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness"
 )
 
 // removeOnly revokes principal in vault v without a rotation, as a client that broke off between the two entries.
 func (o *other) removeOnly(v, principal logs.ID) {
 	o.w.t.Helper()
-	o.appends(v, logs.TypeRevoke, logs.RevokeBody{Principal: principal})
+	o.appends(v, logs.TypeRevoke, logs.RevokeBody{Principal: principal, Head: o.end(v)})
 }
 
-// sets gives an account of vault v another role, as a client from before 04 HD-12 (the entry names no head).
-func (o *other) sets(v, principal logs.ID, r logs.Role) {
+// end returns the end of the head chain of v, which an entry that removes somebody names (03 VL-11).
+func (o *other) end(v logs.ID) logs.HeadBinding {
+	return harness.EndOf(o.w.srv.Heads(v), logs.NoHead())
+}
+
+// demotes takes the right to write in vault v from an account.
+func (o *other) demotes(v, principal logs.ID) {
 	o.w.t.Helper()
-	o.appends(v, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: principal, Role: r})
+	o.appends(v, logs.TypeSetRole, logs.VaultSetRoleBody{Principal: principal, Role: logs.RoleRead, Head: o.end(v)})
 }
 
 func (o *other) appends(v logs.ID, typ string, body any) {

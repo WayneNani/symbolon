@@ -10,6 +10,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/testing/harness"
 )
 
 // served is a transport whose GetLog answers with fixed bytes or an error.
@@ -62,8 +63,8 @@ func TestResumeSharing(t *testing.T) {
 	}
 }
 
-// TestPinOrgs (PN-4, OI-83): a device without org pins (a recovered device) pins the orgs of its records that keep
-// the genesis; a pinned org and a record without the genesis are left alone; a failed pin fails the sync.
+// TestPinOrgs (PN-4, OI-83): a device without org pins (a recovered device) pins the orgs of its records; a
+// pinned org is left alone; a failed pin fails the sync.
 func TestPinOrgs(t *testing.T) {
 	w := newWorld(t)
 	pin, ok := w.eng.OrgPin(w.org)
@@ -79,12 +80,7 @@ func TestPinOrgs(t *testing.T) {
 	if err := s.PinOrgs(w.ctx); !errors.Is(err, errInjected) {
 		t.Fatalf("records: %v", err)
 	}
-	s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "team"}}, nil }
-	must(t, s.PinOrgs(w.ctx))
-	if _, ok := w.eng.OrgPin(w.org); ok {
-		t.Fatal("pinned without the genesis")
-	}
-	s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "team", Genesis: &genesis}}, nil }
+	s.Orgs = func() ([]Org, error) { return []Org{{ID: w.org, Name: "team", Genesis: genesis}}, nil }
 	w.estore.failSave = errInjected
 	if err := s.PinOrgs(w.ctx); !errors.Is(err, errInjected) {
 		t.Fatalf("pin failure: %v", err)
@@ -552,7 +548,7 @@ func TestRotateOnce(t *testing.T) {
 	}
 }
 
-// bobSetsRole appends bob's set-role entry for principal to vault v, without a head as a client from before 04 HD-12 does.
+// bobSetsRole appends bob's set-role entry for principal to vault v.
 func (w *world) bobSetsRole(v, principal logs.ID, r logs.Role) {
 	w.t.Helper()
 	_, err := w.bobEng.SyncVault(w.ctx, v)
@@ -560,8 +556,12 @@ func (w *world) bobSetsRole(v, principal logs.ID, r logs.Role) {
 	l := w.bobEng.VaultLog(v)
 	last, _ := l.Entry(l.Len() - 1)
 	h := last.Hash()
+	body := logs.VaultSetRoleBody{Principal: principal, Role: r}
+	if r == logs.RoleRead {
+		body.Head = harness.EndOf(w.srv.Heads(v), logs.NoHead())
+	}
 	en, err := logs.NewEntry(logs.Draft{Log: last.Log, Seq: l.Len(), Prev: &h, Type: logs.TypeSetRole,
-		Body:    logs.VaultSetRoleBody{Principal: principal, Role: r},
+		Body:    body,
 		Signers: []logs.Signer{{Account: w.bob, Ref: w.bobD.Log().Head()}}})
 	must(w.t, err)
 	must(w.t, w.bobEng.AppendVault(w.ctx, v, []*logs.Entry{en.Sign(w.bobD.Identity())}))

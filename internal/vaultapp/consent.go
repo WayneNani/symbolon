@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -122,19 +121,10 @@ func (s *session) acceptVault(ctx context.Context, vaultID, name string) error {
 	if !ok {
 		return CodeNotFound
 	}
-	known := s.contactName(owner.Account) != ""
-	if !known && !s.freeName(name) {
+	if s.contactName(owner.Account) == "" && !s.freeName(name) {
 		return CodeInvalid
 	}
-	if _, err := s.eng.AcceptOwner(ctx, owner); err != nil {
-		return err // crypto.ErrKeyChanged: the server now serves another account than the one shown
-	}
-	if known {
-		return nil
-	}
-	return s.write(ctx, s.personal(), logs.NewID(), func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
-		return devicelayer.NewContact(name, owner), nil
-	})
+	return s.layer().AcceptOwner(ctx, id, owner, name)
 }
 
 // freeName reports whether a name is one the CLI can take as well and names neither another contact nor the own

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -40,6 +42,68 @@ func (s *Session) RefreshShared(ctx context.Context, vault logs.ID, anchor bool)
 		return false, err
 	}
 	return s.SyncShared(ctx, vault)
+}
+
+// AcceptOwner makes the owner of a waiting vault, as the user saw it, a contact named name (05 SH-11): first in the record
+// that the other own devices read, then as the pin of this one, so that an acceptance that breaks off in between holds
+// with the next sync. If the server now shows another owner, it is crypto.ErrKeyChanged and nothing is recorded.
+func (s *Session) AcceptOwner(ctx context.Context, vault logs.ID, owner logs.AccountRef, name string) error {
+	o, err := s.Eng.VaultOffer(ctx, vault)
+	if err != nil {
+		return err
+	}
+	if o.Owner.Account == nil || *o.Owner.Account != owner {
+		return crypto.ErrKeyChanged
+	}
+	if err := s.RecordContact(ctx, name, owner); err != nil {
+		return err
+	}
+	_, err = s.Eng.AcceptOwner(ctx, owner)
+	return err
+}
+
+// RecordContact brings the contact record of an account to the genesis that the user accepted (05 SH-11): a record that
+// names another one, from before a corrected key change (02 PN-3), would make a new own device accept the wrong key. An
+// account without a record gets one, unless name is empty.
+func (s *Session) RecordContact(ctx context.Context, name string, c logs.AccountRef) error {
+	recorded, stale := s.contactRecords(c)
+	if !recorded && name != "" {
+		stale = map[logs.ID]string{logs.NewID(): name}
+	}
+	for item, name := range stale {
+		if err := s.Writable(); err != nil {
+			return err
+		}
+		if err := s.WriteItem(ctx, s.Personal(), item, true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+			return NewContact(name, c), nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// contactRecords reports whether the account of c has a contact record, and the names of its records that do not hold the
+// genesis of c. An item that cannot be read is no record.
+func (s *Session) contactRecords(c logs.AccountRef) (recorded bool, stale map[logs.ID]string) {
+	stale = map[logs.ID]string{}
+	for _, t := range s.Eng.VaultState(s.Personal()).Triples() {
+		rev, err := s.Eng.Open(s.Personal(), logs.ID(t.Item))
+		if err != nil {
+			continue
+		}
+		p, _ := rev.Plain()
+		one := []*items.Plain{p}
+		name, ok := NameOf(tagged(one, TagContact), LabelAccount, c.Account)
+		if !ok {
+			continue
+		}
+		recorded = true
+		if !slices.Contains(Contacts(one), c) {
+			stale[logs.ID(t.Item)] = name
+		}
+	}
+	return recorded, stale
 }
 
 // Offer is a vault that waits for the user's acceptance of its owner, or why it cannot be offered: with Err only

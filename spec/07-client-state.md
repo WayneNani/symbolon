@@ -821,9 +821,7 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
 - HO-5 (RP ID): the giver puts its pinned RP ID into the handover (absent for the default); the receiver takes it as
   its own (`rp_id` of §2), also over the value it was started with: the giver is a confirmed device of the same account
   and the handover is authenticated by its signature and `mac_c` / `mac_r`, so a server cannot change it (02 RI-3).
-  A receiver older than this field refuses a handover that carries it (strict decoding): a device that cannot use an
-  own RP ID is not paired into such an account. A handover without it (the default, or an older giver) sets the
-  default, the only RP ID such a giver knew.
+  A handover without it sets the default.
 
 ## 6. Machines and the secrets cache
 
@@ -883,7 +881,8 @@ MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: 
   logs, vault logs and heads alike. Keys, orgs and vaults the server
   refuses to serve to the account are handled as in HO-1. A vault whose owner is not accepted on this device (05 SH-11)
   is not compared and leaves no mark; once its owner is accepted, the next gossip record compares it. A vault that waits,
-  because its log or heads wait for an anchor (03 AN-1) or because the envelope with its key has not arrived (05 SH-9),
+  because its log or heads wait for an anchor (03 AN-1), because the envelope with its key has not arrived (05 SH-9) or
+  because the log of another account that it references stops at that account's pin (03 FR-12, 02 PN-3),
   stops only its own comparison: the client goes on with the other vaults, shows the waiting one, and does not record the
   gossip as seen, so that the next check compares it again (`Engine.Uncompared`). Another entry at a reported position of
   the log that was read is a fork also while it waits.

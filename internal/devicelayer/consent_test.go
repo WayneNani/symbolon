@@ -3,10 +3,13 @@ package devicelayer
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -154,5 +157,97 @@ func TestOfferPages(t *testing.T) {
 	defer func() { offerScan = 200 }()
 	if got, pages := collect(7); !slices.Equal(got, granted) || pages != 3 {
 		t.Fatalf("%v in %d pages, want %v in 3", got, pages, granted)
+	}
+}
+
+// contacts are the contact records of the personal vault as the server's copy has them.
+func (w *world) contacts() map[string]logs.AccountRef {
+	w.t.Helper()
+	_, err := w.eng.SyncVault(w.ctx, w.personal())
+	must(w.t, err)
+	out := map[string]logs.AccountRef{}
+	for _, tr := range w.eng.VaultState(w.personal()).Triples() {
+		rev, err := w.eng.Open(w.personal(), logs.ID(tr.Item))
+		must(w.t, err)
+		p, err := rev.Plain()
+		must(w.t, err)
+		for _, c := range Contacts([]*items.Plain{p}) {
+			out[p.Title] = c
+		}
+	}
+	return out
+}
+
+// TestAcceptOwner (05 SH-11): an acceptance counts for the owner that was shown, and reaches the record before the pin.
+func TestAcceptOwner(t *testing.T) {
+	w := newWorld(t)
+	s, m := w.session(), newOwner(t, w)
+	v, ref := m.vault(true), m.d.Log().Ref()
+	other := ref
+	other.Genesis[0]++
+	if err := s.AcceptOwner(w.ctx, v, other, "mal"); !errors.Is(err, crypto.ErrKeyChanged) {
+		t.Fatal(err)
+	}
+	org, err := m.e.CreateOrg(w.ctx, m.d)
+	must(t, err)
+	ofOrg, err := m.e.CreateVault(w.ctx, m.d, logs.VaultShared, &org.Org)
+	must(t, err)
+	w.srv.SetRole(ofOrg, w.d.Log().Account(), "write")
+	if err := s.AcceptOwner(w.ctx, ofOrg, ref, "mal"); !errors.Is(err, crypto.ErrKeyChanged) {
+		t.Fatal(err)
+	}
+	if err := s.AcceptOwner(w.ctx, logs.NewID(), ref, "mal"); err == nil {
+		t.Fatal("accepted the owner of an unknown vault")
+	}
+	accepted := func() bool { p, _ := w.eng.Pin(ref.Account); return p.State == sync.PinTOFU }
+	refused := errors.New("unconfirmed")
+	s.Writable = func() error { return refused }
+	if err := s.AcceptOwner(w.ctx, v, ref, "mal"); !errors.Is(err, refused) || accepted() {
+		t.Fatalf("%v, accepted %v", err, accepted())
+	}
+	if got := w.contacts(); len(got) != 0 {
+		t.Fatalf("records %v", got)
+	}
+	s = w.session()
+	must(t, s.AcceptOwner(w.ctx, v, ref, "mal"))
+	if got := w.contacts(); !accepted() || got["mal"] != ref {
+		t.Fatalf("accepted %v, records %v", accepted(), got)
+	}
+}
+
+// TestRecordContact (05 SH-11, 02 PN-3): every record of the account gets the accepted genesis and keeps its name, also
+// one without a genesis; a record that is right is not written again, and only a name makes a new one.
+func TestRecordContact(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	c := logs.AccountRef{Account: logs.NewID(), Genesis: crypto.Kid{1}}
+	must(t, s.RecordContact(w.ctx, "", c))
+	if got := w.contacts(); len(got) != 0 {
+		t.Fatalf("records %v", got)
+	}
+	must(t, s.RecordContact(w.ctx, "bob", c))
+	put := func(p *items.Plain) {
+		must(t, s.WriteItem(w.ctx, w.personal(), logs.NewID(), true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
+			return p, nil
+		}))
+	}
+	put(NewRecord(TagContact, "bare", map[string]string{LabelAccount: c.Account.String()}))
+	carol := logs.AccountRef{Account: logs.NewID(), Genesis: crypto.Kid{9}}
+	put(NewContact("carol", carol))
+	c.Genesis = crypto.Kid{2}
+	must(t, s.RecordContact(w.ctx, "ignored", c))
+	want := map[string]logs.AccountRef{"bob": c, "bare": c, "carol": carol}
+	if got := w.contacts(); !maps.Equal(got, want) {
+		t.Fatalf("records %v, want %v", got, want)
+	}
+	seq := headSeq(w, w.personal())
+	must(t, s.RecordContact(w.ctx, "ignored", c))
+	if got := headSeq(w, w.personal()); got != seq {
+		t.Fatalf("head %d after %d: a right record was written again", got, seq)
+	}
+	w.tr.fail["PutHead"] = errors.New("boom")
+	c.Genesis = crypto.Kid{3}
+	if err := s.RecordContact(w.ctx, "", c); err == nil {
+		t.Fatal("a failed write is no error")
 	}
 }

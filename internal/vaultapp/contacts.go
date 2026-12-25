@@ -62,11 +62,20 @@ func (s *session) verifyContact(ctx context.Context, accountID, typed string) er
 	if !ok {
 		return CodeNotFound
 	}
-	err := s.eng.VerifyContact(ctx, id, typed)
+	return s.recordContact(ctx, id, s.eng.VerifyContact(ctx, id, typed))
+}
+
+// recordContact ends a comparison of safety numbers with the result err: a number that differs is CodeInvalid; after
+// a match the contact's record names the genesis that was compared, for the other own devices (05 SH-11).
+func (s *session) recordContact(ctx context.Context, id logs.ID, err error) error {
 	if errors.Is(err, sync.ErrMismatch) {
 		return CodeInvalid
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	pin, _ := s.eng.Pin(id)
+	return s.layer().RecordContact(ctx, "", pin.Account)
 }
 
 // ListContacts lists the accounts this device pinned with their safety numbers (spec/13 AV-7a).
@@ -178,11 +187,7 @@ func (s *session) acceptKeyChange(ctx context.Context, accountID, typed string) 
 	if !ok {
 		return CodeNotFound
 	}
-	err := s.eng.AcceptKeyChange(ctx, id, typed)
-	if errors.Is(err, sync.ErrMismatch) {
-		return CodeInvalid
-	}
-	return err
+	return s.recordContact(ctx, id, s.eng.AcceptKeyChange(ctx, id, typed))
 }
 
 // acceptContactResolution moves the pin of an account to the served branch (03 FR-12) when the resolution it

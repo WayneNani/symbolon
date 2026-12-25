@@ -95,7 +95,7 @@ func TestRemovalNotStored(t *testing.T) {
 }
 
 // TestRegistrationStates: a removal that never reached the server, a registration with another key, an incomplete
-// list, a list that cannot be fetched and a server from before the listing.
+// list and a list that cannot be fetched.
 func TestRegistrationStates(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

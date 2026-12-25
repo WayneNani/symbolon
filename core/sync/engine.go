@@ -717,10 +717,10 @@ func (e *Engine) fetchPeer(c *call, id ID) (*logs.AccountLog, error) {
 	}
 	pin, pinned := lookup(c.w.Peers, id[:], pinKey)
 	if err := checkGenesis(id, served, pin, pinned); err != nil {
-		return nil, err
+		return nil, peerStop{err}
 	}
 	if err := advance(p, served, pin.Seen); err != nil {
-		return nil, err
+		return nil, peerStop{err}
 	}
 	l := p.Log()
 	if !pinned {

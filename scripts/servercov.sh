@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Statement coverage gate for server/ as a whole (the test-database helper and appdriver, a program of the version
-# tests, excluded; the generated API code lives in api/gen, outside server/).
+# Statement coverage gate for server/ as a whole (the test-database helper excluded; the generated API code lives in
+# api/gen, outside server/).
 # Usage: scripts/servercov.sh <min-percent>
 # Needs SYMBOLON_TEST_DATABASE_URL (superuser URL of a disposable Postgres): without it the database tests skip,
 # so the gate refuses to run instead of passing on unit tests alone.

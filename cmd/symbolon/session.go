@@ -427,7 +427,7 @@ func (x *device) gossip(ctx context.Context) error {
 	}
 	for _, v := range x.eng.Uncompared() {
 		fmtNotice(x.e, fmt.Sprintf("vault %s: not compared with your other devices yet: it waits for the next sync of "+
-			"another member or device", shortID(v)))
+			"another member or device, or for your decision about the changed log of a contact", shortID(v)))
 	}
 	_, err := x.eng.PublishGossip(ctx, x.d.AK(), x.d.AKEpoch())
 	return err

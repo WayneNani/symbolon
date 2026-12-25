@@ -39,15 +39,7 @@ class FakeDistributor(var installed: List<String> = listOf("io.heckel.ntfy")) : 
     }
 }
 
-/** The "ping" vector of spec/test-vectors/webpush.json: the subscription's keys and one ping body. */
-private object PingVector {
-    private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
-    private val block = File("../../spec/test-vectors/webpush.json").readText().split("\"name\":").drop(1)
-        .first { it.trimStart().startsWith("\"ping\"") }
-    private fun field(k: String) = hex(Regex("\"$k\": \"([0-9a-f]*)\"").find(block)!!.groupValues[1])
-    val keys = WebPush.Keys(WebPush.privateFromScalar(field("ua_private")), field("ua_public"), field("auth"))
-    val body = field("body")
-}
+private val ping = PingVector(File("../../spec/test-vectors/webpush.json").readText())
 
 /**
  * spec/17 NT-12: a ping only schedules the sync. Broadcasts with another token, garbled or forged messages, other
@@ -58,22 +50,22 @@ class PushHandlerTest {
     private val store = MemoryPushStore().apply {
         enabled = true
         token = "t0k3n"
-        keys = PingVector.keys
+        keys = ping.keys
     }
     private var scheduled = 0
     private val handler = PushHandler(store, schedule = { scheduled++ })
 
     @Test
     fun validPingSchedulesTheSync() {
-        assertTrue(handler.onMessage("t0k3n", PingVector.body))
-        assertTrue(handler.onMessage("t0k3n", PingVector.body)) // a replay is one more sync, nothing else
+        assertTrue(handler.onMessage("t0k3n", ping.body))
+        assertTrue(handler.onMessage("t0k3n", ping.body)) // a replay is one more sync, nothing else
         assertEquals(2, scheduled)
         assertNull(store.endpoint)
     }
 
     @Test
     fun forgedPingsDoNothing() {
-        val flipped = PingVector.body.clone().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
+        val flipped = ping.body.clone().also { it[it.size - 1] = (it[it.size - 1].toInt() xor 1).toByte() }
         val other = WebPush.generate()
         val rfc = File("../../spec/test-vectors/webpush.json").readText().split("\"name\":").drop(1)
             .first { it.trimStart().startsWith("\"RFC 8291") }
@@ -84,21 +76,21 @@ class PushHandlerTest {
             "t0k3n" to ByteArray(124), // zeros
             "t0k3n" to "sync".toByteArray(), // plaintext
             "t0k3n" to rfcBody, // a valid WebPush message for other keys
-            "other" to PingVector.body, // another token
-            null to PingVector.body, // no token
+            "other" to ping.body, // another token
+            null to ping.body, // no token
             "t0k3n" to null, // no message
         )
         for ((token, msg) in cases) assertFalse(handler.onMessage(token, msg))
         store.keys = WebPush.Keys(other.private, other.public, other.auth)
-        assertFalse(handler.onMessage("t0k3n", PingVector.body)) // the ping of the old keys after a rotation
+        assertFalse(handler.onMessage("t0k3n", ping.body)) // the ping of the old keys after a rotation
         store.keys = null
-        assertFalse(handler.onMessage("t0k3n", PingVector.body))
-        store.keys = PingVector.keys
+        assertFalse(handler.onMessage("t0k3n", ping.body))
+        store.keys = ping.keys
         store.enabled = false
-        assertFalse(handler.onMessage("t0k3n", PingVector.body)) // switched off
+        assertFalse(handler.onMessage("t0k3n", ping.body)) // switched off
         store.enabled = true
         store.token = null
-        assertFalse(handler.onMessage(null, PingVector.body))
+        assertFalse(handler.onMessage(null, ping.body))
         assertEquals(0, scheduled)
     }
 
@@ -137,7 +129,7 @@ class PushFailureTest {
         enabled = true
         token = "t0k3n"
         distributor = "io.heckel.ntfy"
-        keys = PingVector.keys
+        keys = ping.keys
         rotatedAt = clock
     }
     private var scheduled = 0

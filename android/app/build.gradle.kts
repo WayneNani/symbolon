@@ -91,6 +91,7 @@ android {
     sourceSets {
         getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
         getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
+        getByName("androidTest").assets.directories.add("../../spec/test-vectors")
     }
 }
 

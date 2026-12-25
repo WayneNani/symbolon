@@ -860,6 +860,8 @@ export const ERROR_CODES = [
   'security-key',
   /** The key does not fit the unlock (spec/07 KS-14c): no hmac-secret, no PIN or built-in verification, unstable output. */
   'security-key-unsuitable',
+  /** The key's origin is not confirmed; a device registered as hardware-protected refuses it (KS-14d). */
+  'security-key-unconfirmed',
   /** The connected key already unlocks this device (KS-9). */
   'security-key-enrolled',
   /** The last key of a device without a key store copy cannot be removed (KS-14b). */

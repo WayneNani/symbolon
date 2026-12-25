@@ -68,7 +68,7 @@ describe('sign-in with a security key (spec/05 SK-7, OI-282)', () => {
     expect(screen.getByText(/bis du es auf einem anderen Gerät bestätigst/)).toBeTruthy();
     expect(screen.getByText(KEY_HINT)).toBeTruthy();
     // The keys are the only way: the device joins with them.
-    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselspeicher des Systems' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Nur dieses Gerät schützen' })).toBeTruthy();
     await expectAccessible();
     await fill(user, 'passkey.example.org');
@@ -230,7 +230,7 @@ describe('sign-in with a security key (spec/05 SK-7, OI-282)', () => {
     await userEvent.setup().click(tab);
     expect(screen.getByRole('heading', { name: TITLE })).toBeTruthy();
     expect(
-      screen.getByText('Kein Schlüsselbund des Systems gefunden. Du kannst dieses Gerät nur mit einem Sicherheitsschlüssel schützen.'),
+      screen.getByText('Kein Schlüsselspeicher des Systems gefunden. Du kannst dieses Gerät nur mit einem Sicherheitsschlüssel schützen.'),
     ).toBeTruthy();
   });
 

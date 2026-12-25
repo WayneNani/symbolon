@@ -104,7 +104,7 @@ describe('SetupScreen', () => {
     const user = userEvent.setup();
     render(<App backend={backend} />);
     // The loading frame has the same title: wait for the form.
-    expect(await screen.findByText(/Kein Schlüsselbund des Systems gefunden\..*nur mit einem Sicherheitsschlüssel schützen\./)).toBeTruthy();
+    expect(await screen.findByText(/Kein Schlüsselspeicher des Systems gefunden\..*nur mit einem Sicherheitsschlüssel schützen\./)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
     expect(screen.queryByText(/Kein Schlüsselspeicher gefunden/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Koppeln', pressed: true })).toBeTruthy();
@@ -115,7 +115,7 @@ describe('SetupScreen', () => {
       expect(keyChoice.checked).toBe(true);
     });
     expect(screen.getByRole('radio', { name: 'Nur dieses Gerät schützen' })).toBeTruthy();
-    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselspeicher des Systems' })).toBeNull();
     await expectAccessible();
     const account = backend.account;
     if (account === undefined) {

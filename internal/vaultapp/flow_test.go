@@ -246,6 +246,10 @@ func TestItemsReadOnlyBindings(t *testing.T) {
 	if info.Platform != "linux" || info.UnlockMethod != "polkit" || info.Preview {
 		t.Fatalf("info %+v", info)
 	}
+	x.app.cfg.Platform = "mac"
+	if info, err = x.b.GetAppInfo(); err != nil || info.Platform != "mac" || info.UnlockMethod != "touch-id" {
+		t.Fatalf("info %+v %v", info, err)
+	}
 }
 
 func TestLockClearsClipboardAndIdle(t *testing.T) {

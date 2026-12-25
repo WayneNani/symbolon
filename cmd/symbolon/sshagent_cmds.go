@@ -198,7 +198,7 @@ type agentRun struct {
 // cmdSSHAgent runs the agent in the foreground (SA-9…SA-21) until it is interrupted or its lifetime ends.
 func cmdSSHAgent(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "ssh-agent", "[--socket PATH] [--timeout DURATION] [--sync DURATION]")
-	socket := fs.String("socket", "", "socket path (default: $XDG_RUNTIME_DIR/symbolon/ssh-agent.sock)")
+	socket := fs.String("socket", "", "socket path (default: $XDG_RUNTIME_DIR/symbolon/ssh-agent.sock, on macOS ~/.symbolon/s/agent.sock)")
 	timeout := fs.Duration("timeout", 0, "lock the agent and stop after this time, e.g. 8h (default: never)")
 	interval := fs.Duration("sync", 5*time.Minute, "sync at this interval and before a signature after it (0: only at start)")
 	pos, err := parse(fs, args)

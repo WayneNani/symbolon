@@ -84,7 +84,7 @@ export type LockState = 'locked' | 'unlocked';
 /** Whether this installation holds a device: "new" (none yet), "pairing" (waiting for the other device), "ready". */
 export type SetupKind = 'new' | 'pairing' | 'ready';
 /** Where the backend keeps the key of this device (spec 07 §2.4). */
-export type KeyStoreKind = 'secret-service' | 'file';
+export type KeyStoreKind = 'secret-service' | 'secure-enclave' | 'file';
 
 export interface SetupState {
   kind: SetupKind;

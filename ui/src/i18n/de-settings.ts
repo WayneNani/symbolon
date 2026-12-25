@@ -64,11 +64,11 @@ export const deSettings = {
   'settings.securityKey.keysOnly': 'Nur noch mit Sicherheitsschlüssel entsperren',
   'settings.securityKey.keysOnly.title': 'Nur noch mit Sicherheitsschlüssel entsperren?',
   'settings.securityKey.keysOnly.body':
-    'Einer der eingetragenen Schlüssel bestätigt das mit Berührung und PIN, dann wird die Kopie im Schlüsselbund gelöscht. Danach öffnen nur noch die eingetragenen Schlüssel dieses Gerät, die Systemanmeldung nicht mehr. Der letzte Schlüssel lässt sich dann nicht mehr entfernen. Das Gerät bleibt als „software“ eingestuft.',
+    'Einer der eingetragenen Schlüssel bestätigt das mit Berührung und PIN, dann wird die Kopie im Schlüsselspeicher gelöscht. Danach öffnen nur noch die eingetragenen Schlüssel dieses Gerät, die Systemanmeldung nicht mehr. Der letzte Schlüssel lässt sich dann nicht mehr entfernen. Die Einstufung des Geräts ändert sich dadurch nicht.',
   'settings.securityKey.keysOnly.single':
     'Du hast nur einen Schlüssel eingetragen. Trage vorher einen zweiten ein: Geht der einzige verloren, hilft nur noch das Wiederherstellungsblatt.',
   'settings.securityKey.keysOnly.confirm': 'Kopie löschen',
-  'settings.securityKey.keysOnly.done': 'Kopie im Schlüsselbund gelöscht',
+  'settings.securityKey.keysOnly.done': 'Kopie im Schlüsselspeicher gelöscht',
   'settings.securityKey.keysOnly.active':
     'Nur noch die eingetragenen Schlüssel entsperren dieses Gerät; der letzte lässt sich nicht entfernen.',
   'securityKey.pin': 'PIN des Sicherheitsschlüssels',

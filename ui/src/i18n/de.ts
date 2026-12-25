@@ -54,7 +54,7 @@ export const de = {
   'setup.fileKey':
     'Der Schlüssel dieses Geräts liegt in einer Datei (SYMBOLON_KEY_STORE=file): Entsperren fragt dann nicht nach.',
   'setup.noKeyStore':
-    'Kein Schlüsselspeicher gefunden. Die App braucht den Secret Service, zum Beispiel den GNOME-Schlüsselbund. Ohne ihn lässt sich dieses Gerät nicht einrichten.',
+    'Kein Schlüsselspeicher gefunden. Die App braucht unter Linux den Secret Service, zum Beispiel den GNOME-Schlüsselbund, und auf dem Mac die Secure Enclave. Ohne ihn lässt sich dieses Gerät nicht einrichten.',
   'setup.code.title': 'Kopplungscode',
   'setup.code.hint': 'Führe auf einem Gerät deines Kontos „symbolon pair --accept“ aus und tippe diesen Code ein.',
   'setup.code.warning': 'Tippe nur Codes ein, die dein eigenes Gerät anzeigt: Wer den Code hat, kann ein Gerät koppeln.',
@@ -75,7 +75,7 @@ export const de = {
 
   'lock.title': 'Symbolon ist gesperrt',
   'lock.hint': 'Deine Einträge sind verschlüsselt. Entsperre, um weiterzuarbeiten.',
-  'lock.unlock.touch-id': 'Mit Touch ID entsperren',
+  'lock.unlock.touch-id': 'Mit Touch ID oder Passwort entsperren',
   'lock.unlock.windows-hello': 'Mit Windows Hello entsperren',
   'lock.unlock.polkit': 'Mit Systemanmeldung entsperren',
   'lock.unlock.security-key': 'Mit Sicherheitsschlüssel entsperren',

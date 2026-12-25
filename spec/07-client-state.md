@@ -599,7 +599,7 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
 ### 2.4b Secure Enclave key store (macOS, OI-71)
 
 The key store of the macOS desktop app (`key_store = "secure-enclave"`; `keystore.Enclave`, the calls to CryptoKit in
-`desktop/internal/enclave`). The app itself does not build on macOS yet (OI-71). KS-5 and KS-5a apply.
+`desktop/internal/enclave`). KS-5 and KS-5a apply.
 
 - KS-26 (key): a P-256 key agreement key generated in the Secure Enclave (`SecureEnclave.P256.KeyAgreement`), never
   exportable, with the access control `privateKeyUsage` and `userPresence` and the class

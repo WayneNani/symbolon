@@ -24,7 +24,7 @@ import (
 
 // Security keys over CTAP2 (spec/05 §2.1, AP 2.3): 'passkey add' registers a PRF passkey authority on a FIDO2
 // security key, 'passkey keys' lists the connected keys, 'unlock --key' joins a new device with such a key. The
-// CTAP2 client is internal/ctap (pure Go, hidraw on Linux).
+// CTAP2 client is internal/ctap (hidraw on Linux, IOKit on macOS).
 
 const passkeyUsage = "passkey add [--name NAME] | keys" //nolint:gosec // G101: a usage text
 

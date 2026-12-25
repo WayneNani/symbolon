@@ -66,11 +66,15 @@ func on[T any](b *Bindings, fn func(ctx context.Context, s *session) (T, error))
 	})
 }
 
-// GetAppInfo reports the platform and the unlock method (the key store's prompt: "polkit" names the Linux system
-// prompt in the UI's catalogue).
+// GetAppInfo reports the platform and the unlock method (the key store's prompt: "touch-id" on macOS; "polkit" names
+// the Linux system prompt in the UI's catalogue).
 func (b *Bindings) GetAppInfo() (AppInfo, error) {
 	return run(b, func(context.Context) (AppInfo, error) {
-		return AppInfo{Platform: b.app.cfg.Platform, UnlockMethod: "polkit"}, nil
+		method := "polkit"
+		if b.app.cfg.Platform == "mac" {
+			method = "touch-id"
+		}
+		return AppInfo{Platform: b.app.cfg.Platform, UnlockMethod: method}, nil
 	})
 }
 

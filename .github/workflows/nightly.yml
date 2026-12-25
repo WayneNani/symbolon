@@ -472,6 +472,30 @@ jobs:
             out/rebuild.*/b/
           retention-days: 14
 
+  # The Android library and the release APK, built twice in fresh containers and compared byte for byte (OI-90).
+  android-reproducible:
+    needs: changed
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Two builds in fresh containers (make android-reproducible)
+        run: make android-image android-reproducible PODMAN=podman
+      - name: Upload both builds (mismatch)
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-twice
+          path: |
+            android/app/libs/
+            android/app/build/outputs/apk/release/
+            out/android-copy/android/app/libs/
+            out/android-copy/android/app/build/outputs/apk/release/
+          retention-days: 14
+
   # The newest published release, rebuilt as a third party would (weekly and on a manual start): its signed
   # SHA256SUMS against a fresh build of its tag. The release does not change, so a failure here means the pinned
   # inputs (images, Go modules, npm packages, the Debian snapshot) can no longer be fetched or no longer give the

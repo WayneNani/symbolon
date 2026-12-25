@@ -16,7 +16,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 | `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `rebuild-release` | nichts |
+| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
 | `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**`, von Hand | `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
@@ -173,6 +173,8 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
   Link-Seiten und Erweiterungs-Pakete zweimal in frischen Containern, die sich in Pfad, Benutzer, umask,
   Dateizeiten, Zeitzone, Locale und Parallelität unterscheiden, byte-genau verglichen; bei einer Abweichung beide
   Builds als Artefakt `rebuild-twice` für `diffoscope` (`release.md` „Selbst nachbauen“).
+- **android-reproducible:** `make android-reproducible` baut Android-Bibliothek und Release-APK zweimal in frischen
+  Containern (Kopie der eingecheckten Dateien, andere Zeitzone, ohne Go-Caches) und vergleicht sie Byte für Byte.
 - **rebuild-release** (sonntags und von Hand): der neueste veröffentlichte Release, nachgebaut wie von Dritten
   (`scripts/rebuild.sh --release`) und gegen sein signiertes `SHA256SUMS` verglichen. Am Release ändert sich nichts;
   ein Fehlschlag heißt, dass festgenagelte Quellen (Images, Module, npm-Pakete, Debian-Snapshot) fehlen oder

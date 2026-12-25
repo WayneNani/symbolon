@@ -314,7 +314,7 @@ das Flatpak):
 | Flatpak-Bundles | ja | nein: `make flatpak` (privilegierter Container) | `release.yml` baut zweimal, `release-verify.sh` baut nach |
 | Server-Image | Digest in `symbolon-server-image.txt` | nein | der Digest hängt am Builder (BuildKit); den Inhalt prüft `scripts/image-verify.sh` nach `make release-binaries` (`betrieb.md` „Release prüfen“) |
 | SBOMs `*.spdx.json` | ja | nein | syft schreibt Erstellungszeit und einen zufälligen Namensraum hinein; sie beschreiben, sie werden nicht ausgeführt |
-| Android `.aar`, APK | nein | nein | nicht geprüft (OI-90): Go-Teil ohne Pfade und Build-ID, Archiv mit `strip-nondeterminism`, APK ohne VCS-Stempel, aber nie zweimal gebaut und verglichen |
+| Android `.aar`, APK (unsigniert) | nein | nein: `make android-reproducible` | zwei Builds byte-gleich (2026-12-25; nachts in der CI), beide mit den Quellen unter `/src` (`android.md`) |
 
 **Gefunden und behoben (2026-12-21):**
 

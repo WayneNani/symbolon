@@ -426,7 +426,7 @@ ANDROID_RUN_WITH = nice -n 10 $(PODMAN) run --rm --security-opt label=disable -v
                  -v $(1):/cache/gradle -v symbolon-android-go:/cache/go $(ANDROID_IMAGE)
 ANDROID_RUN    = $(call ANDROID_RUN_WITH,symbolon-android-gradle)
 
-.PHONY: android-image android-aar android-app android-check android-apk android-verify
+.PHONY: android-image android-aar android-app android-check android-apk android-reproducible android-verify
 android-image:
 	nice -n 10 $(PODMAN) build --jobs 1 -f tools/android/Containerfile -t $(ANDROID_IMAGE) tools/android
 
@@ -435,6 +435,21 @@ android-aar:
 
 android-app android-check android-apk:
 	$(ANDROID_RUN) tools/android/build.sh $(@:android-%=%)
+
+# Builds the library and the release APK twice and compares them byte for byte: in this tree, then from a copy of its
+# tracked files in a fresh container without the Go caches, in another time zone. Both see the sources as /src: Go
+# records the path of the core module in the library, so the path is part of the build environment.
+ANDROID_COPY ?= out/android-copy
+android-reproducible:
+	rm -rf android/app/build $(ANDROID_COPY)
+	$(ANDROID_RUN) tools/android/build.sh release
+	mkdir -p $(ANDROID_COPY) && git ls-files -z | tar --null -T - -c | tar -x -C $(ANDROID_COPY)
+	nice -n 10 $(PODMAN) run --rm --security-opt label=disable -e TZ=Pacific/Kiritimati -v $(CURDIR)/$(ANDROID_COPY):/src \
+	  -v symbolon-android-gradle:/cache/gradle $(ANDROID_IMAGE) tools/android/build.sh release
+	cmp android/app/libs/symbolon-core.aar $(ANDROID_COPY)/android/app/libs/symbolon-core.aar
+	cd android/app/build/outputs/apk/release && cmp app-release-unsigned.apk $(CURDIR)/$(ANDROID_COPY)/android/app/build/outputs/apk/release/app-release-unsigned.apk
+	rm -rf $(ANDROID_COPY)
+	@echo "android-reproducible: the library and the release APK are byte-identical in both builds"
 
 android-verify:
 	-$(PODMAN) volume rm symbolon-android-gradle-verify >/dev/null 2>&1

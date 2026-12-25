@@ -98,7 +98,9 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 
 - Chromium/Chrome/Edge: `chrome://extensions` → Entwicklermodus → „Entpackte Erweiterung laden“ → `extension/dist/chromium`.
 - Firefox: `about:debugging#/runtime/this-firefox` → „Temporäres Add-on laden“ → `extension/dist/firefox/manifest.json`
-  (dauerhaft erst signiert über AMO, OI-131).
+  (dauerhaft erst signiert über AMO, OI-131). Ab Firefox 140: Er zeigt bei der Installation, welche Daten die Erweiterung
+  verlassen (`data_collection_permissions`, für AMO Pflicht). Für Mozilla zählt dazu auch die App auf demselben Gerät:
+  Anmeldedaten und die Adresse der Seite.
 - Browser aus Flatpak oder Snap können den Host außerhalb ihrer Sandbox nicht starten (OI-135).
 
 ## Benutzung

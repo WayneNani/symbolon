@@ -121,7 +121,9 @@ Größen (Stand AP 3.4): `.aar` 14 MiB (je ABI etwa 13 MiB `libgojni.so`), Relea
 66 MiB. Ein kalter Lauf von `make android-app` (alle Downloads) dauert einige Minuten, ein warmer etwa eine Minute.
 
 Reproduzierbarkeit: Der Go-Teil ist ohne Pfade, Build-Id und VCS-Stempel gebaut und das Archiv ohne Zeitstempel;
-die APKs sind unsigniert. Ein bitgenauer Vergleich zweier Builds ist noch nicht automatisiert (OI-90).
+die APKs sind unsigniert. `make android-reproducible` baut `.aar` und Release-APK zweimal und vergleicht sie Byte für
+Byte (nachts in der CI). Der Quellpfad `/src` gehört zur Bauumgebung: Go schreibt den Pfad des ersetzten Kernmoduls
+in die Bibliothek; wer nachbaut (auch F-Droid), muss die Quellen dort einhängen.
 
 ### Eigene RP-ID
 

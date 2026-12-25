@@ -97,6 +97,9 @@ func (b *channel) call(ctx context.Context, data []byte, touch func()) ([]byte, 
 	if err := allowedCBOR(data); err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // cancelled while the previous answer arrived: the ceremony ends here
+	}
 	if err := b.send(cmdCBOR, data); err != nil {
 		return nil, err
 	}

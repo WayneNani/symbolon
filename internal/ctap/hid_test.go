@@ -240,18 +240,22 @@ func TestCall(t *testing.T) {
 	}
 }
 
-// TestCallCancelAndTimeout: a cancelled context sends CTAPHID_CANCEL and returns the context's error; a key that
+// TestCallCancelAndTimeout: a cancellation sends CTAPHID_CANCEL, returns the context's error and ends the ceremony; a key that
 // stays silent for the idle time is ErrTimeout, after a cancel as well.
 func TestCallCancelAndTimeout(t *testing.T) {
-	s := &script{}
-	ch := &channel{c: s, cid: 9, idle: time.Hour}
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	s := &script{reply: func(*script, []byte) { cancel() }}
+	ch := &channel{c: s, cid: 9, idle: time.Hour}
 	if _, err := ch.call(ctx, []byte{cmdGetAssertion}, func() {}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
 	if last := s.written[len(s.written)-1]; last[4] != cmdCancel || binary.BigEndian.Uint32(last) != 9 {
 		t.Fatal("no CTAPHID_CANCEL on the channel")
+	}
+	// Cancelled before the command: the key gets nothing.
+	n := len(s.written)
+	if _, err := ch.call(ctx, []byte{cmdGetAssertion}, func() {}); !errors.Is(err, context.Canceled) || len(s.written) != n {
+		t.Fatalf("a command after the cancellation: %v, %d reports", err, len(s.written)-n)
 	}
 	s = &script{}
 	ch = &channel{c: s, cid: 9, idle: time.Nanosecond}

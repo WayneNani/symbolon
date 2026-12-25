@@ -102,7 +102,7 @@ type sim struct {
 
 	unsettled map[[2]logs.ID]bool      // a role change of an account in a vault that broke off (setRole leaves no follow-up)
 	oldRole   map[[2]logs.ID]bool      // the last role of an account in a vault was set after an older log that the server showed
-	raised    map[[2]logs.ID][]logs.ID // accounts whose grant to an account in a vault failed, perhaps after it raised the role
+	brokeOff  map[[2]logs.ID][]logs.ID // accounts whose grant to or removal of an account in a vault failed, perhaps after it set the role
 }
 
 // simT is what the simulation needs of a test (rapid.T is no testing.TB).
@@ -126,7 +126,7 @@ func (s *simStart) run(t *simT) *sim {
 	w := &sim{t: t, ctx: context.Background(), clock: s.clock, org: s.org, vaults: slices.Clone(s.vaults),
 		ended: map[logs.ID]bool{}, wrote: map[items.Hash]*simWrite{}, signed: map[items.Hash]*simDevice{}, order: map[items.ID]int{},
 		checked: map[logs.ID]int{}, waits: map[logs.ID]bool{}, former: map[logs.ID][]simSigner{}, told: map[*simDevice]string{}, stats: map[string]int{}, unsettled: map[[2]logs.ID]bool{},
-		oldRole: map[[2]logs.ID]bool{}, raised: map[[2]logs.ID][]logs.ID{}}
+		oldRole: map[[2]logs.ID]bool{}, brokeOff: map[[2]logs.ID][]logs.ID{}}
 	w.back = s.back.CloneWithClock(func() uint64 { return w.clock })
 	w.srv = harness.New(w.back)
 	w.past = []*simHistory{newSimHistory(w.back, s.org.Org)}

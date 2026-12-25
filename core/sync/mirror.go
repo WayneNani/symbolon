@@ -12,7 +12,10 @@ import (
 // chain only while the chain ends there, so an account that keeps writing could hold up its own removal for good. An
 // operation that removes an account therefore first takes its right to write in the mirror (disarm). The log may never
 // say so: the operation can fail or break off. A grant raises the role before its entry, with the same question. The
-// follow-ups that both stage before set the mirror to what the log says, whatever became of the operation.
+// follow-ups that both stage before set the mirror to what the log says, whatever became of the operation. Every rotate
+// and every fork resolution settles the whole mirror (everyAccount): a former admin and a device that was removed cannot
+// perform the follow-ups they still have, and nobody else knows of them. An account rotates its vaults after it removed a
+// device (05 §6 step 5).
 
 // lastRole returns the role of a principal after the last entry of a log, also in a part that waits for an anchor.
 func lastRole(l *logs.VaultLog, id ID) logs.Role {
@@ -21,33 +24,6 @@ func lastRole(l *logs.VaultLog, id ID) logs.Role {
 		return logs.RoleNone
 	}
 	return p.RoleAt(l.Len() - 1)
-}
-
-// mirrors returns the follow-ups that settle the mirror after an operation on the valid log l that takes rights from
-// targets, and after the removals (revokes) that an interrupted one appended. If one of them ever was an admin, the whole
-// mirror is settled (settle): a former admin cannot perform the follow-ups it still has, and nobody else knows of them.
-// Machines have no role in the mirror.
-func (*Engine) mirrors(l *logs.VaultLog, targets []ID, revokes []*logs.Entry) []Followup {
-	ids := slices.Clone(targets)
-	for _, en := range revokes {
-		ids = append(ids, logs.RevokedPrincipal(en))
-	}
-	if slices.ContainsFunc(ids, func(id ID) bool { return wasAdmin(l, id) }) {
-		return []Followup{mirrorOf(l, everyAccount)}
-	}
-	var out []Followup
-	for _, id := range once(ids) {
-		if slices.Contains(l.Accounts(), id) {
-			out = append(out, mirrorOf(l, id))
-		}
-	}
-	return out
-}
-
-// wasAdmin reports whether a principal is or was an admin in l.
-func wasAdmin(l *logs.VaultLog, id ID) bool {
-	p, ok := l.Principal(id)
-	return ok && slices.ContainsFunc(l.Entries(), func(en *logs.Entry) bool { return p.RoleAt(en.Seq) == logs.RoleAdmin })
 }
 
 // everyAccount as the target of a follow-up for the mirror of a vault stands for the whole mirror.
@@ -125,15 +101,4 @@ func (e *Engine) setMirror(ctx context.Context, l *logs.VaultLog, id ID, role lo
 		return err
 	}
 	return nil
-}
-
-// once returns ids without repetitions, in order.
-func once(ids []ID) []ID {
-	var out []ID
-	for _, id := range ids {
-		if !slices.Contains(out, id) {
-			out = append(out, id)
-		}
-	}
-	return out
 }

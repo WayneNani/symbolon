@@ -178,7 +178,7 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 	r *contest) error {
 	var scratch *logs.VaultLog
 	var resumed []*logs.Entry
-	var mirrors []Followup
+	var mirror []Followup
 	var end chainEnd
 	identity, err := signer(d, func() (err error) {
 		if scratch, err = e.servedVault(ctx, w, vault); err != nil {
@@ -191,8 +191,8 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 			return fmt.Errorf("%w: only an admin of the vault may do this", logs.ErrUnauthorised)
 		}
 		resumed = scratch.RevokedSinceRotate()
-		mirrors = e.mirrors(scratch, principals, resumed)
-		end, err = e.disarmedEnd(ctx, w, scratch, principals, mirrors, r)
+		mirror = []Followup{mirrorOf(scratch, everyAccount)}
+		end, err = e.disarmedEnd(ctx, w, scratch, principals, mirror, r)
 		return err
 	})
 	if err != nil {
@@ -214,7 +214,7 @@ func (e *Engine) rotate(ctx context.Context, w *ClientState, d *account.Device, 
 	if err != nil {
 		return err
 	}
-	c.follow = append(c.follow, mirrors...) // after the envelopes (RV-1)
+	c.follow = append(c.follow, mirror...) // after the envelopes (RV-1)
 	err = e.upload(ctx, w, c)
 	if stored(e.vault(vault).log, c.entries[len(c.entries)-1:]) == nil {
 		e.keys.put(vault, epoch, tk) // also when a follow-up of the rotate is left (SH-9)

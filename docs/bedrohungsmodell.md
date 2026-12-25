@@ -143,9 +143,8 @@ seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). De
   anderen an (HD-12).
 - **Grenze:** Für einen angehaltenen Tresor gibt es keine Reparatur, nur einen neuen Tresor (OI-335).
 - **Grenze:** Ein Admin kann am Server ein Konto berechtigen, das im Tresor-Log nie stand, mit Absicht oder durch eine abgebrochene
-  Freigabe. Entschlüsseln kann das Konto nichts, aber den Tresor beim Server lesen und mit ungültigen Einträgen stören. Wird der
-  Admin entzogen, nimmt der Client des Entziehenden auch diese Serverrolle weg (05 RV-9). Stuft er
-  sich vorher selbst herab, bleibt sie bis zu seinem Entzug.
+  Freigabe. Entschlüsseln kann das Konto nichts, aber den Tresor beim Server lesen und mit ungültigen Einträgen stören. Die nächste
+  Rotation des Tresors nimmt diese Serverrolle weg, spätestens die nach dem Entzug des Admins (05 RV-9).
 - **Grenze:** Solange kein Admin eines Tresors online war, um eine abgebrochene Rotation nachzuholen, schreiben
   Mitglieder ohne Admin-Recht mit dem alten Schlüssel weiter. Ihr Client zeigt das bei jedem Lauf.
 - **Was belegt ist:** M20 beweist für Logs und Ketten begrenzter Form, dass alle, die den Eintrag kennen, bis zum genannten Kopf

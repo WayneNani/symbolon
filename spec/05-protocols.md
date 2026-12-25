@@ -976,10 +976,10 @@ Phase-2 details:
 
   The follow-up (`vault-mirror`, 07 §2) names no role: it sets the one after the last entry of the validated log, and the
   log position that every call names (below) keeps it from replacing a newer one. A grant stages it as well, since it
-  raises the role before its entry. If a removal concerns an account that is or ever was an admin of the vault, the client
-  aligns the whole mirror with one follow-up, because the former admin can no longer perform its own: every account the log
-  names, then the accounts that only the server names (`ListVaultMembers`, answered to admins alone), the own last. The
-  latter lose their role, whatever the server says about them, at most 256 in one run; so a false list can take access
+  raises the role before its entry. Every `rotate` and every fork resolution aligns the whole mirror with one follow-up,
+  because a former admin and a device that was removed from its account (§6 step 5 rotates the vaults then) can no longer
+  perform theirs: every account the log names, then the accounts that only the server names (`ListVaultMembers`, answered
+  to admins alone), the own last. Those that only the server names lose their role, whatever the server says about them, at most 256 in one run; so a false list can take access
   but never give it (OI-342). If a grant of another admin was between
   its two steps, the follow-up of that grant sets the role again after its entry. A follow-up
   the server refuses is kept while the validated log shows the own account as admin, and dropped otherwise; one for an
@@ -993,8 +993,7 @@ Phase-2 details:
   reads the log again. Not covered: an admin removes itself and another admin lowers it at the server before its client has
   aligned the others; an account it had lowered in step 2 then stays at `read` although the log grants `write`. That is less
   access, not more, and any admin repairs it by setting the role again. Also not covered, and more access: a role without an
-  entry whose admin demotes itself, which no client offers, until it or another account that ever was an admin is removed.
-  If it removes itself, the client that completes the rotation (RV-7) aligns the mirror.
+  entry whose admin demotes itself, which no client offers, until the next `rotate` of the vault.
   A call without a position is refused.
   - A release (RV-2b) names the last head shown; if the chain moved on, the server refuses it and the client shows the
     list again. Before a removal the client shows the waiting heads of the removed account as well, since the entry

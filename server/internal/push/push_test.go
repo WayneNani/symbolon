@@ -164,7 +164,6 @@ func newPushServer(t *testing.T) *pushServer {
 	p := &pushServer{bodies: map[string][]byte{}, header: map[string]http.Header{}}
 	p.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := p.active.Add(1)
-		defer p.active.Add(-1)
 		for {
 			old := p.peak.Load()
 			if n <= old || p.peak.CompareAndSwap(old, n) {
@@ -178,6 +177,7 @@ func newPushServer(t *testing.T) *pushServer {
 		p.mu.Lock()
 		p.bodies[r.URL.Path], p.header[r.URL.Path] = b, r.Header.Clone()
 		p.mu.Unlock()
+		p.active.Add(-1) // before the answer: the client does not wait for the end of a long one
 		switch r.URL.Path {
 		case "/ok":
 			w.WriteHeader(http.StatusCreated)
@@ -307,6 +307,10 @@ func TestNotifierBounds(t *testing.T) {
 			t.Errorf("round %d %v", sent, err)
 		}
 	}()
+	for p.active.Load() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // one request too many would arrive now
 	for range 10 {
 		p.gate <- struct{}{}
 	}

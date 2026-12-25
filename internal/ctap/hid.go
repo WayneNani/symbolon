@@ -12,7 +12,7 @@ import (
 // ReportSize is the size of a CTAPHID packet: the input and output report of a FIDO HID device, without report id.
 const ReportSize = 64
 
-// Conn is a raw HID connection to one authenticator (hidraw on Linux, the software authenticator in tests).
+// Conn is a raw HID connection to one authenticator (package hidraw, the software authenticator in tests).
 type Conn interface {
 	// WriteReport sends one output report of ReportSize bytes.
 	WriteReport(p []byte) error

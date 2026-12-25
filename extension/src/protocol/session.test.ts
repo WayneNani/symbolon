@@ -47,8 +47,8 @@ describe('pairing', () => {
     expect(pending.codeE).toMatch(/^\d{8}$/);
     await expect(pending.finish('000000x')).rejects.toEqual(new PairingError('code'));
     await expect(pending.finish('000000y')).rejects.toEqual(new PairingError('code'));
-    await expect(pending.finish('000000z')).rejects.toEqual(new PairingError('code'));
-    await expect(pending.finish(app.codeA)).rejects.toEqual(new PairingError('code'));
+    await expect(pending.finish('000000z')).rejects.toEqual(new PairingError('confirm'));
+    await expect(pending.finish(app.codeA)).rejects.toEqual(new PairingError('confirm'));
   });
 
   it('refuses a pair-done that does not verify (a squatter without the app)', async () => {
@@ -225,6 +225,7 @@ describe('session', () => {
       send: () => undefined,
       receive: () => (n++ === 0 ? Promise.resolve({ t: 'hello-ok', nonce: random(32) }) : Promise.reject(new AppError('closed'))),
       close: () => undefined,
+      closed: false,
     };
     const s = await Session.open(subtle, random, ch, pairing, caller);
     const a = s.call({ op: 'status' });

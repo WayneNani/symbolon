@@ -84,7 +84,7 @@ export type LockState = 'locked' | 'unlocked';
 /** Whether this installation holds a device: "new" (none yet), "pairing" (waiting for the other device), "ready". */
 export type SetupKind = 'new' | 'pairing' | 'ready';
 /** Where the backend keeps the key of this device (spec 07 §2.4). */
-export type KeyStoreKind = 'secret-service' | 'file';
+export type KeyStoreKind = 'secret-service' | 'secure-enclave' | 'file';
 
 export interface SetupState {
   kind: SetupKind;
@@ -860,6 +860,8 @@ export const ERROR_CODES = [
   'security-key',
   /** The key does not fit the unlock (spec/07 KS-14c): no hmac-secret, no PIN or built-in verification, unstable output. */
   'security-key-unsuitable',
+  /** The key's origin is not confirmed; a device registered as hardware-protected refuses it (KS-14d). */
+  'security-key-unconfirmed',
   /** The connected key already unlocks this device (KS-9). */
   'security-key-enrolled',
   /** The last key of a device without a key store copy cannot be removed (KS-14b). */

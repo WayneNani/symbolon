@@ -202,17 +202,20 @@ test('extension, host and app in Chromium', async (t) => {
     await page.goto(`${origin}/login`);
 
     await t.test('pairing with both codes: the extension talks to the app through the host', async () => {
-      const popup = await openPopup();
+      let popup = await openPopup();
       assert.equal(await popup.locator('.tag').textContent(), 'nicht gekoppelt');
       const dialog = app.dialog(true);
       await popup.getByRole('button', { name: 'Mit der Desktop-App koppeln' }).click();
       const codeE = (await popup.getByTestId('code-e').textContent()).replace(/\s/g, '');
       assert.match(codeE, /^\d{8}$/);
       await dialog;
+      await popup.close(); // as Firefox does when the user changes to the app
       const closed = app.dialog(false);
       const { code: codeA } = await app.call('answer', { code: codeE });
       assert.match(codeA, /^\d{6}$/);
       await closed;
+      popup = await openPopup();
+      assert.equal((await popup.getByTestId('code-e').textContent()).replace(/\s/g, ''), codeE);
       await popup.locator('#code-a').fill(codeA);
       await popup.getByRole('button', { name: 'Kopplung abschließen' }).click();
       await popup.getByText('Gekoppelt.').waitFor();

@@ -27,6 +27,12 @@ describe('SshAgentView', () => {
     await expectAccessible();
   });
 
+  it('names the X11 limit only on Linux', async () => {
+    await openAgent({ info: { platform: 'mac' } });
+    await view().findByText(/Bereit/);
+    expect(view().queryByText(/Unter X11/)).toBeNull();
+  });
+
   it('switches the agent and lists the signature log', async () => {
     const { user, ssh } = await openAgent({}, (backend) => {
       const fake = backend.ssh as FakeSsh;

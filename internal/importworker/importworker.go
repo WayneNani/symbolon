@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -95,6 +96,9 @@ var ErrRequest = errors.New("invalid import worker request")
 // Serve is the worker: it reads the request, confines the process, reads the file (and key file) and writes the
 // stream.
 func Serve(stdin io.Reader, input, keyFile *os.File, out io.Writer, apply ApplyFunc) error {
+	// Without a key file in the request its descriptor may be the one of the Go runtime's poller, which the finalizer of
+	// keyFile would close.
+	defer runtime.KeepAlive(keyFile)
 	raw, err := io.ReadAll(io.LimitReader(stdin, MaxRequest))
 	if err != nil {
 		return err

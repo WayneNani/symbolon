@@ -1,6 +1,6 @@
 # Browser-Erweiterung (`extension/`, `symbolon-nm`)
 
-Stand: AP 2.4, Linux zuerst. Normativ ist [spec/14](../spec/14-browser-extension.md) (Regeln `BX-`); dieses Dokument
+Stand: AP 2.4, Linux und macOS. Normativ ist [spec/14](../spec/14-browser-extension.md) (Regeln `BX-`); dieses Dokument
 erklärt Aufbau, Entscheidungen, Installation und die Prüfung von Hand.
 
 Die Erweiterung (Manifest V3; Chrome, Edge, Chromium, Brave, Firefox) ist eine **dünne Oberfläche** über der
@@ -11,7 +11,8 @@ App nach den Anmeldungen der aktuellen Seite und bekommt ein Passwort erst, nach
 Popup ─┐                       stdio (Länge + JSON)          Unix-Socket (Länge + JSON)
        ├─ Hintergrund ── Native Messaging ── symbolon-nm ─────────────────────────── Desktop-App
 Seite ─┘   (Kopplung,          (Host: prüft nur das Schema,     $XDG_RUNTIME_DIR/symbolon/browser.sock
-            Sitzung)            kein Schlüssel)                 (Peer-UID, Kopplungen unter K_state)
+            Sitzung)            kein Schlüssel)                 (macOS: ~/.symbolon/s/browser.sock;
+                                                                Peer-UID, Kopplungen unter K_state)
            └────────────── Ende-zu-Ende: CAEAD-GCM mit Sitzungsschlüsseln aus K_pair ──────────────┘
 ```
 
@@ -91,6 +92,9 @@ go build -o ~/.local/bin/symbolon-nm ./cmd/symbolon-nm
 scripts/install-native-host.sh      # Manifeste für Chrome, Chromium, Edge, Brave und Firefox (nur dieser Benutzer)
 ```
 
+Unter macOS steckt der Host in der App (`Symbolon.app/Contents/MacOS/symbolon-nm`). Liegt sie in `/Applications`, genügt
+`scripts/install-native-host.sh`, sonst nennt `--host` den vollen Pfad; nach einem Umzug der App neu ausführen.
+
 Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (öffentlicher Schlüssel `key` in
 `extension/manifest.browsers.json`; der private Schlüssel wurde nicht aufbewahrt, er wird nur zum Signieren eines
 `.crx` gebraucht). Firefox-ID: `symbolon@symbolon.space`. Die IDs der Stores kommen mit AP 2.10 dazu (OI-131,
@@ -107,7 +111,8 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
 
 1. Desktop-App starten und entsperren. Popup öffnen → „Mit der Desktop-App koppeln“. Das Popup zeigt einen Code.
 2. In der App öffnet sich „Browser-Erweiterung koppeln?“ mit Browser, Erweiterung und Programm. Den Code aus dem
-   Popup eintippen, „Koppeln“. Die App zeigt einen zweiten Code; ihn im Popup eintippen, „Kopplung abschließen“.
+   Popup eintippen, „Koppeln“. Die App zeigt einen zweiten Code; ihn im Popup eintippen, „Kopplung abschließen“. Ist das
+   Popup inzwischen zu (Firefox schließt es beim Wechsel zur App), öffne es wieder: Es macht an derselben Stelle weiter.
 3. Auf einer Anmeldeseite das Popup öffnen (`Alt+Umschalt+S`): passende Einträge mit Titel und Benutzername. „Ausfüllen“
    (oder Enter) füllt Benutzer und Passwort, „Code“ füllt den TOTP-Code.
 4. Nach dem Absenden eines neuen oder geänderten Passworts zeigt das Symbol eine „1“; im Popup „Speichern“ oder
@@ -152,7 +157,7 @@ Popup ab, sobald es eine Seite ist. Gewartet wird nur auf Ereignisse und auf das
 
 | Fall | Erwartung |
 |---|---|
-| Kopplung | Popup zeigt den achtstelligen Code, die App bekommt den Dialog, der Test tippt ihn ein; den sechsstelligen Code der App tippt er ins Popup; die App führt danach genau eine Kopplung |
+| Kopplung | Popup zeigt den achtstelligen Code, die App bekommt den Dialog, der Test schließt das Popup und tippt ihn ein; das neue Popup zeigt den Code wieder; den sechsstelligen Code der App tippt er ins Popup; die App führt danach genau eine Kopplung |
 | Passender Ursprung (`http://127.0.0.1:<port>`) | genau der Eintrag dieses Ursprungs, nicht der einer anderen Domain; „Ausfüllen“ füllt Benutzer und Passwort, das Popup schließt sich |
 | Anderer Ursprung (`http://localhost:<port>`, dieselbe Seite) | „Keine passende Anmeldung“, Felder leer |
 | Isoliertes Dokument (`/sandboxed` mit `Content-Security-Policy: sandbox allow-scripts`) | `self.origin` ist `"null"`; das Popup bietet den Eintrag der Adresse an, sagt „Hier wird nicht ausgefüllt“ und sperrt „Ausfüllen“, Felder leer |
@@ -196,6 +201,6 @@ Firefox, die Oberfläche der Desktop-App mit ihrem Dialog, falsche Codes, https-
 
 ## Offene Punkte
 
-OI-130 (Safari), OI-131 (Store-IDs, Einreichung, AMO-Signatur; AP 2.10), OI-132 (Windows, macOS), OI-134 (iframes),
+OI-130 (Safari), OI-131 (Store-IDs, Einreichung, AMO-Signatur; AP 2.10), OI-132 (Windows), OI-134 (iframes),
 OI-135 (Flatpak/Snap-Browser).
 Passkey-Anbieter in der Erweiterung: nach 1.0, nur Linux (Umsetzungsplan).

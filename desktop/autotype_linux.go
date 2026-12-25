@@ -26,9 +26,7 @@ type autoTyper struct {
 	reason string
 }
 
-var _ vaultapp.AutoTyper = (*autoTyper)(nil)
-
-func newAutoTyper(rt *runtimeShell) *autoTyper { return &autoTyper{rt: rt} }
+func newAutoTyper(rt *runtimeShell) vaultapp.AutoTyper { return &autoTyper{rt: rt} }
 
 // check decides once whether this session offers typing (TY-20).
 func (a *autoTyper) check() {

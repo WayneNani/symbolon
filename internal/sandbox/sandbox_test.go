@@ -344,6 +344,7 @@ func TestLevelString(t *testing.T) {
 		"reduced (parsing thread only; not isolated: files, network and local sockets, other processes)": {},
 		"namespaces, empty root, no capabilities, landlock v6, seccomp, no-new-privs, limits": {Namespaces: true,
 			EmptyRoot: true, NoCaps: true, Landlock: 6, Seccomp: true, NoNewPrivs: true, Limits: true, AllThreads: true},
+		"seatbelt, limits":                          {Seatbelt: true, Limits: true, AllThreads: true},
 		"namespaces, empty root, limits":            {Namespaces: true, EmptyRoot: true, Limits: true, AllThreads: true},
 		"landlock v4, seccomp, limits":              {Landlock: 4, Seccomp: true, Limits: true, AllThreads: true},
 		"landlock v9, landlock sockets, limits":     {Landlock: 9, LandlockSockets: true, Limits: true, AllThreads: true},

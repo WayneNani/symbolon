@@ -20,8 +20,13 @@ func PeerCred(fd int) (uid, pid int, program string, err error) {
 	if err != nil {
 		return 0, 0, "", err
 	}
-	exe, _ := os.Readlink("/proc/" + strconv.Itoa(int(u.Pid)) + "/exe")
-	return int(u.Uid), int(u.Pid), exe, nil
+	return int(u.Uid), int(u.Pid), Executable(int(u.Pid)), nil
+}
+
+// Executable returns the program of pid, "" if unknown (display only).
+func Executable(pid int) string {
+	exe, _ := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe")
+	return exe
 }
 
 // Harden makes the process non-dumpable (no ptrace by the same user, no core dump) and sets RLIMIT_CORE to 0.

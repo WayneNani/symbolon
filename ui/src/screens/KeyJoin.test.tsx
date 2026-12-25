@@ -13,7 +13,7 @@ type User = ReturnType<typeof userEvent.setup>;
 const RP_ID = 'Passkey-RP-ID (optional)';
 const PAIR_HINT = /wird nach dem Koppeln ein Schlüssel zu deinem Konto: Wer ihn und seine PIN hat/;
 const RECOVER_HINT = /Sobald ein anderes Gerät dieses bestätigt hat, wird er ein Schlüssel zu deinem Konto/;
-const KEYS_ONLY = 'Kein Schlüsselbund des Systems gefunden. Du kannst dieses Gerät nur mit einem Sicherheitsschlüssel schützen.';
+const KEYS_ONLY = 'Kein Schlüsselspeicher des Systems gefunden. Du kannst dieses Gerät nur mit einem Sicherheitsschlüssel schützen.';
 const SECOND = 'Steck jetzt deinen zweiten Schlüssel ein.';
 
 function setup(options: FakeOptions = {}) {
@@ -55,11 +55,11 @@ describe('pairing with a security key (spec/05 §1.1 last paragraph, §3, OI-282
     expect(screen.getByRole('button', { name: 'Koppeln', pressed: true })).toBeTruthy();
     expect(screen.getByText(PAIR_HINT)).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Nur dieses Gerät schützen' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Mit dem Schlüsselspeicher des Systems' })).toBeTruthy();
     expect(screen.getByText(/Die Schlüssel brauchen sie vor dem Koppeln/)).toBeTruthy();
     await expectAccessible();
     // The key store's pairing takes the RP ID from the other device: no field there.
-    await user.click(screen.getByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' }));
+    await user.click(screen.getByRole('radio', { name: 'Mit dem Schlüsselspeicher des Systems' }));
     expect(screen.queryByLabelText(RP_ID)).toBeNull();
     expect(screen.getByRole('button', { name: 'Kopplung starten' })).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'Mit Sicherheitsschlüssel' }));
@@ -268,7 +268,7 @@ describe('recovery with a security key (spec/05 §1.1 last paragraph, §4, OI-28
     const { user, account } = setup();
     await user.click(await screen.findByRole('button', { name: 'Wiederherstellen' }));
     await keyPreselected();
-    await user.click(screen.getByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' }));
+    await user.click(screen.getByRole('radio', { name: 'Mit dem Schlüsselspeicher des Systems' }));
     await fill(user);
     await user.click(screen.getByRole('button', { name: 'Konto suchen' }));
     const withKeys = vi.spyOn(account, 'recoverWithKeys');
@@ -285,7 +285,7 @@ describe('setup without a key store (07 KS-14g)', () => {
     expect(await screen.findByText(KEYS_ONLY)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
     await keyPreselected();
-    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselspeicher des Systems' })).toBeNull();
     await expectAccessible();
     await fill(user);
     const begin = vi.spyOn(account, 'beginKeyPairing');
@@ -311,7 +311,7 @@ describe('setup without a key store (07 KS-14g)', () => {
     expect(screen.getByRole('heading', { name: 'Konto wiederherstellen' })).toBeTruthy();
     expect(screen.getByText(KEYS_ONLY)).toBeTruthy();
     await keyPreselected();
-    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Mit dem Schlüsselspeicher des Systems' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Neues Konto' }));
     expect(screen.getByRole('heading', { name: 'Neues Konto anlegen' })).toBeTruthy();
     expect(screen.getByText(KEYS_ONLY)).toBeTruthy();

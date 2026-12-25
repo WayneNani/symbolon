@@ -88,6 +88,7 @@ export class World {
           send: () => undefined,
           receive: () => Promise.reject(new AppError('no-app')),
           close: () => undefined,
+          closed: true,
         };
     }
     return pipe.ext;

@@ -1,5 +1,5 @@
 import { useCallback, useId } from 'react';
-import { useBackend } from '../backend/context';
+import { useAppInfo, useBackend } from '../backend/context';
 import type { SshAgentBackend, SshAgentStatus, SshLogEntry } from '../backend/ssh-types';
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
 import { useFailure } from '../components/toast';
@@ -42,6 +42,7 @@ export function SshAgentView({ ssh }: { ssh: SshAgentBackend }) {
 
 function AgentStatus({ ssh, status, onChanged }: { ssh: SshAgentBackend; status: SshAgentStatus; onChanged: () => void }) {
   const { t, tp } = useI18n();
+  const { platform } = useAppInfo();
   const fail = useFailure();
   const switchId = useId();
   if (!status.available) {
@@ -81,7 +82,7 @@ function AgentStatus({ ssh, status, onChanged }: { ssh: SshAgentBackend; status:
           {`export SSH_AUTH_SOCK=${socket}`}
         </pre>
       </div>
-      <p className="m-0 text-xs text-muted">{t('ssh.agent.limit')}</p>
+      {platform === 'linux' && <p className="m-0 text-xs text-muted">{t('ssh.agent.limit')}</p>}
     </div>
   );
 }

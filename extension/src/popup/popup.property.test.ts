@@ -28,6 +28,7 @@ const state: fc.Arbitrary<PopupState> = fc
     form: s.form,
     candidates: s.candidates,
     pending: s.pending === null ? null : { origin: `https://${s.pending.host}`, username: s.pending.username, existing: s.pending.existing },
+    pairCode: null,
   }));
 
 const tags = ['DIV', 'B', 'SPAN', 'P', 'UL', 'LI', 'BUTTON', 'LABEL', 'INPUT', 'svg', 'path'];

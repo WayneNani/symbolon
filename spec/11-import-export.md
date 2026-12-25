@@ -51,7 +51,7 @@ only which parser the worker runs; the parser checks the format again.
   (`SYMBOLON_IMPORT_WORKER=1`, `SYMBOLON_IMPORT_NS=0|1`), the file as descriptor 3, an optional key file as
   descriptor 4, the request (IE-5) on stdin and the item stream on stdout. Its stderr is discarded (it could echo
   parts of the file). No other descriptor is inherited (close-on-exec), the worker dies with the parent
-  (`PR_SET_PDEATHSIG`) and it parses exactly one file. The command refuses to run without the environment marker.
+  (`PR_SET_PDEATHSIG`; on macOS it checks for it every 10 ms) and it parses exactly one file. The command refuses to run without the environment marker.
 - IE-2 (hardening before the first byte of the file is read; Linux, `internal/sandbox`): the parent starts the
   worker in new user, PID, network, mount and IPC namespaces (`CLONE_NEWUSER|CLONE_NEWPID|CLONE_NEWNET|CLONE_NEWNS|
   CLONE_NEWIPC`; the user's own uid and gid are mapped to 0 inside, so that the worker may mount and `chroot` there;
@@ -75,6 +75,10 @@ only which parser the worker runs; the parser checks the format again.
   Landlock and seccomp steps are best effort and reported in the stream's first record (`isolation`), which the CLI
   prints ("Parser isolation: …"); no-new-privs, not-dumpable and the resource limits are mandatory: if one fails,
   the worker stops.
+- IE-2a (macOS, binaries with cgo): the worker confines its whole process with `sandbox_init` and a profile that denies
+  everything (files, every socket, Mach services, new programs, information about and signals to other processes); if
+  that fails, the worker stops. The limits of IE-6 apply except `RLIMIT_DATA`, which macOS refuses: the worker checks its
+  memory every 10 ms and ends itself above the limit. Tested like IE-3, with the same probe without the sandbox.
 - IE-3 (what isolation means): the level is full only if the worker is cut off from all three of
   - the filesystem: namespaces with the empty root, or Landlock (any ABI);
   - every socket (TCP, UDP, pathname and abstract Unix sockets such as the session bus `/run/user/$UID/bus` or the
@@ -89,7 +93,7 @@ only which parser the worker runs; the parser checks the format again.
   not full; with the seccomp filter it is. Namespaces whose mount or `chroot` failed count as no empty root.
   Landlock and the seccomp filter are the only barriers where unprivileged user namespaces are disabled (Debian/
   Ubuntu sysctls, AppArmor's userns restriction, hardened kernels, some containers). Without any of them (old
-  kernels, other architectures, non-Linux systems: OI-104) the worker runs with resource limits and a minimal
+  kernels, other architectures, Windows, a macOS binary without cgo: OI-104) the worker runs with resource limits and a minimal
   environment only. The seccomp filter is a deny list of the calls above, not an allow list: Go's runtime needs a
   broad system-call set that changes between Go versions; it needs none of the denied calls in the worker. Tested
   by starting a probe under the sandbox that tries to open and create files next to the data directory, to connect
@@ -312,6 +316,6 @@ only which parser the worker runs; the parser checks the format again.
 - OI-273: exports above the import limits (128 MiB of file, 384 MiB of attachments) need a streaming import or a
   selection (`--from-vault`); until then such an export stays readable with `account export --open`, but
   `symbolon import` refuses it as too large.
-- OI-104: Windows and macOS worker isolation (AppContainer / `sandbox_init` or a restricted token); until then the
-  worker runs with "reduced isolation" there.
+- OI-104: Windows worker isolation (AppContainer or a restricted token); until then the worker runs with "reduced
+  isolation" there, as on macOS in a binary without cgo (the CLI of the releases).
 - OI-105: KeeAgent destination constraints and key files outside the database are reported, not imported.

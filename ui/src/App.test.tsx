@@ -52,7 +52,7 @@ describe('App', () => {
 
 describe('LockScreen', () => {
   it.each<[UnlockMethod, string]>([
-    ['touch-id', 'Mit Touch ID entsperren'],
+    ['touch-id', 'Mit Touch ID oder Passwort entsperren'],
     ['windows-hello', 'Mit Windows Hello entsperren'],
     ['polkit', 'Mit Systemanmeldung entsperren'],
     ['security-key', 'Mit Sicherheitsschlüssel entsperren'],

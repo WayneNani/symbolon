@@ -27,6 +27,7 @@ func TestPath(t *testing.T) {
 		{"no runtime dir", "linux", env("HOME", "/home/a"), "", ErrNoRuntimeDir},
 		{"linux too long", "linux", env("XDG_RUNTIME_DIR", long), "", ErrPathTooLong},
 		{"darwin", "darwin", env("HOME", "/Users/alice"), "/Users/alice/.symbolon/s/agent.sock", nil},
+		{"darwin without home", "darwin", env(), "", ErrNoRuntimeDir},
 		{"darwin too long", "darwin", env("HOME", long[:90]), "", ErrPathTooLong},
 		{"windows", "windows", env(), "", ErrUnsupported},
 	}

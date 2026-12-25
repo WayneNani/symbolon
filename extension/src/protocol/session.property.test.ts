@@ -117,7 +117,7 @@ describe('pairing (properties)', () => {
             expect(p.key.extractable).toBe(false);
             return;
           }
-          await expect(pending.finish(code)).rejects.toEqual(new PairingError('code'));
+          await expect(pending.finish(code)).rejects.toEqual(new PairingError(i < 2 ? 'code' : 'confirm'));
         }
       }),
       scaled(0.4),

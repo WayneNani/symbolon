@@ -58,10 +58,15 @@ func (f File) Load(_ context.Context, id string) (crypto.Secret, error) {
 
 // Delete removes the file of id.
 func (f File) Delete(_ context.Context, id string) error {
+	return remove(f.Dir, id, f.name(id))
+}
+
+// remove deletes the file of a valid id; a missing one is no error.
+func remove(dir, id, name string) error {
 	if err := CheckID(id); err != nil {
 		return err
 	}
-	err := os.Remove(filepath.Join(f.Dir, f.name(id)))
+	err := os.Remove(filepath.Join(dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

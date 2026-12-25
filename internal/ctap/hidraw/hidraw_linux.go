@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/WayneNani/symbolon/internal/ctap"
 )
@@ -87,22 +86,7 @@ func (h *hidraw) WriteReport(p []byte) error {
 	return err
 }
 
-// ReadReport reads one report. The kernel's hidraw node is pollable, so ctx ends a waiting read through the
-// deadline.
-func (h *hidraw) ReadReport(ctx context.Context) ([]byte, error) {
-	_ = h.r.SetReadDeadline(time.Time{})
-	stop := context.AfterFunc(ctx, func() { _ = h.r.SetReadDeadline(time.Unix(1, 0)) })
-	defer stop()
-	buf := make([]byte, ctap.ReportSize)
-	n, err := h.r.Read(buf)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	if err != nil {
-		return nil, err
-	}
-	return buf[:n], nil
-}
+func (h *hidraw) ReadReport(ctx context.Context) ([]byte, error) { return readReport(ctx, h.r) }
 
 func (h *hidraw) Close() error {
 	if h.r == h.w {

@@ -86,7 +86,7 @@ RUNTIMESECRET_PKGS := ./core/crypto/... ./core/account ./core/items ./core/logs 
 .PHONY: runtimesecret
 runtimesecret:
 	export PATH="$$(go env GOROOT)/bin:$$PATH" GOTOOLCHAIN=local GOEXPERIMENT=runtimesecret; \
-	  go build ./... && nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 $(RUNTIMESECRET_PKGS)
+	  go build ./... && nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -count=1 $(RUNTIMESECRET_PKGS)
 
 # Short fuzz run of every Fuzz target (30 s each, 2 workers).
 fuzz:

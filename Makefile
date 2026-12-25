@@ -526,6 +526,12 @@ flatpak-smoke:
 	  -e "SYMBOLON_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" \
 	  $(FLATPAK_IMAGE) /bin/sh /smoke.sh
 
+# Test of the Flatpak repository (scripts/flatpak-repo.sh): signing, installing and updating with the flatpak client.
+.PHONY: flatpak-repo-test
+flatpak-repo-test:
+	nice -n 10 $(PODMAN) run --rm --privileged --network none --security-opt label=disable -v $(CURDIR):/src:ro \
+	  $(FLATPAK_IMAGE) /src/packaging/flatpak/repo-test.sh
+
 # Distribution packages (OI-76, docs/release.md "Pakete"): deb and rpm of symbolon, symbolon-server and
 # symbolon-desktop from out/release (make release-binaries) and out/desktop (make desktop) into $(PACKAGES_OUT), packed
 # by nfpm at the version pinned here (go run: module checksum database). SYMBOLON_VERSION is required;

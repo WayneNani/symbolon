@@ -11,8 +11,8 @@
 # symbolon/ssh-agent.sock, which the host sees at the same path (internal/agentsock). In the sandbox the app never
 # updates itself (FLATPAK_ID is set, spec/16 UP-14): flatpak updates it.
 #
-# The build needs the network (Go modules, npm packages: build-args --share=network); that is fine for an own
-# repository, Flathub needs vendored sources (OI-161).
+# The build needs the network (Go modules, npm packages: build-args --share=network); that is fine for the
+# own repository (OI-161).
 app-id: space.symbolon.Desktop
 runtime: org.gnome.Platform
 runtime-version: "50"

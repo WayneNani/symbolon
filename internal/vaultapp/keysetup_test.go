@@ -29,6 +29,8 @@ import (
 type keyDesk struct {
 	*desk
 	confirmed, plain *ctaptest.Authenticator
+	// attested makes a further confirmed key.
+	attested func(tamper func(cmd byte, resp []byte) []byte) *ctaptest.Authenticator
 }
 
 func newKeyDesk(t *testing.T, w *world) *keyDesk {
@@ -36,8 +38,11 @@ func newKeyDesk(t *testing.T, w *world) *keyDesk {
 	x := w.desk()
 	leaf, chain, list := testAttestation(t, x.app.cfg.Clock.Now())
 	x.app.cfg.Attestation = list
-	k := &keyDesk{desk: x, confirmed: ctaptest.New(ctaptest.Config{BuiltInUV: true, AttestationKey: leaf,
-		AttestationChain: chain}), plain: ctaptest.New(ctaptest.Config{BuiltInUV: true})}
+	attested := func(tamper func(cmd byte, resp []byte) []byte) *ctaptest.Authenticator {
+		return ctaptest.New(ctaptest.Config{BuiltInUV: true, AttestationKey: leaf, AttestationChain: chain, Tamper: tamper})
+	}
+	k := &keyDesk{desk: x, confirmed: attested(nil), plain: ctaptest.New(ctaptest.Config{BuiltInUV: true}),
+		attested: attested}
 	k.plug(k.confirmed)
 	return k
 }
@@ -414,12 +419,12 @@ func TestKeySetupDuringCeremony(t *testing.T) {
 		t.Fatalf("%+v, %d keys", r, len(rec.SecurityKeys))
 	}
 	// CancelSetup in an unlocked session leaves the session's ceremony alone.
-	x.plug(ctaptest.New(ctaptest.Config{BuiltInUV: true, Tamper: func(cmd byte, resp []byte) []byte {
+	x.plug(x.attested(func(cmd byte, resp []byte) []byte {
 		if cmd == 0x01 {
 			must(t, x.app.CancelSetup(t.Context()))
 		}
 		return resp
-	}}))
+	}))
 	must(t, x.b.EnrollSecurityKey(""))
 }
 
@@ -948,4 +953,39 @@ func TestKeySetupRefusedMark(t *testing.T) {
 		t.Fatalf("a mark that cannot be removed kept the record: %v", err)
 	}
 	put()
+}
+
+// TestHardwareRefusesUnconfirmedKey (07 KS-14c, KS-14d, 02 DV-4): a device registered with storage "hardware",
+// through its keys or its key store, takes no further key whose origin is not confirmed.
+func TestHardwareRefusesUnconfirmedKey(t *testing.T) {
+	for name, setup := range map[string]func(t *testing.T, x *keyDesk){
+		"keys": func(t *testing.T, x *keyDesk) {
+			_, err := x.b.BeginKeySetup(newAccount(), false)
+			must(t, err)
+			_, err = x.b.EnrollSetupKey("")
+			must(t, err)
+			sheet, err := x.b.FinishKeySetup()
+			must(t, err)
+			_, err = x.b.ConfirmAccount(sheet.Codes[0])
+			must(t, err)
+		},
+		"key store": func(t *testing.T, x *keyDesk) {
+			cfg := x.app.cfg
+			cfg.Storage = logs.StorageHardware
+			x.app = New(cfg)
+			x.b = NewBindings(x.app)
+			x.pair()
+			must(t, x.b.EnrollSecurityKey(""))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newKeyDesk(t, newWorld(t))
+			setup(t, x)
+			x.plug(x.plain)
+			wantCode(t, x.b.EnrollSecurityKey(""), CodeKeyUnconfirmed)
+			if n := len(x.app.s.rec.SecurityKeys); n != 1 {
+				t.Fatalf("%d keys in the record", n)
+			}
+		})
+	}
 }

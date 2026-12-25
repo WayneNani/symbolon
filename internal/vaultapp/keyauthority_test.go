@@ -643,7 +643,8 @@ func TestKeyAuthorityNotRegistrable(t *testing.T) {
 	must(t, x.b.RegisterKeyAuthority("", "k"))
 	must(t, x.b.Lock())
 	must(t, x.b.UnlockWithSecurityKey("")) // the anchor goes
-	third := ctaptest.New(ctaptest.Config{BuiltInUV: true})
+	third := x.attested(nil)
+	x.plain = x.attested(nil) // the device is "hardware" and takes only confirmed keys (KS-14d)
 	for _, k := range []*ctaptest.Authenticator{third, x.plain} {
 		x.plug(k)
 		must(t, x.b.EnrollSecurityKey(""))
@@ -733,9 +734,10 @@ func TestKeyAuthorityUnlockOrder(t *testing.T) {
 		t.Fatal("anchor kept")
 	}
 	// The authority entry first in the record, then a dedicated credential: both keys open the device.
-	x.plug(x.plain)
+	second := x.attested(nil)
+	x.plug(second)
 	must(t, x.b.EnrollSecurityKey(""))
-	for _, k := range []*ctaptest.Authenticator{x.plain, x.confirmed} {
+	for _, k := range []*ctaptest.Authenticator{second, x.confirmed} {
 		must(t, x.b.Lock())
 		x.plug(k)
 		must(t, x.b.UnlockWithSecurityKey(""))

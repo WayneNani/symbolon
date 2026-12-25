@@ -9,7 +9,9 @@ import android.os.CancellationSignal
 import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import javax.crypto.Mac
+import kotlin.concurrent.withLock
 import space.symbolon.android.R
 import space.symbolon.mobile.Mobile
 
@@ -22,18 +24,26 @@ fun interface Authenticator {
 /**
  * [Authenticator] with the platform's BiometricPrompt (strong biometrics or the device credential), shown over
  * the app's activity in the foreground. The core calls it on its own thread and waits; the prompt runs on the main
- * thread. Without a resumed activity of the app there is no prompt: the call fails as cancelled.
+ * thread. An activity that is just opening is waited for: autofill and credential requests unlock from onCreate.
+ * Without a resumed activity of the app there is no prompt: the call fails as cancelled.
  */
 class BiometricAuthenticator(app: Application) : Authenticator, Application.ActivityLifecycleCallbacks {
-    @Volatile
+    private val lock = ReentrantLock()
+    private val resumed = lock.newCondition()
     private var current: WeakReference<Activity> = WeakReference(null)
 
     init {
         app.registerActivityLifecycleCallbacks(this)
     }
 
+    private fun foreground(): Activity? = lock.withLock {
+        var left = TimeUnit.SECONDS.toNanos(RESUME_TIMEOUT_SECONDS)
+        while (current.get() == null && left > 0) left = resumed.awaitNanos(left)
+        current.get()
+    }
+
     override fun authenticate(mac: Mac): Mac {
-        val activity = current.get() ?: throw Exception(Mobile.KeyStoreCancelled)
+        val activity = foreground() ?: throw Exception(Mobile.KeyStoreCancelled)
         val done = CountDownLatch(1)
         var result: Mac? = null
         var failure: String = Mobile.KeyStoreCancelled
@@ -73,11 +83,12 @@ class BiometricAuthenticator(app: Application) : Authenticator, Application.Acti
         return result ?: throw Exception(failure)
     }
 
-    override fun onActivityResumed(activity: Activity) {
+    override fun onActivityResumed(activity: Activity) = lock.withLock {
         current = WeakReference(activity)
+        resumed.signalAll()
     }
 
-    override fun onActivityPaused(activity: Activity) {
+    override fun onActivityPaused(activity: Activity) = lock.withLock {
         if (current.get() === activity) current = WeakReference(null)
     }
 
@@ -89,5 +100,6 @@ class BiometricAuthenticator(app: Application) : Authenticator, Application.Acti
 
     private companion object {
         const val PROMPT_TIMEOUT_MINUTES = 5L
+        const val RESUME_TIMEOUT_SECONDS = 5L
     }
 }

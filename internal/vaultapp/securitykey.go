@@ -42,6 +42,9 @@ const (
 	// CodeKeyUnsuitable: the key failed 07 KS-14c 1 or 2 (no hmac-secret, no PIN and no built-in verification, the
 	// same output with and without verification, or an output that is not stable); it is refused.
 	CodeKeyUnsuitable Code = "security-key-unsuitable"
+	// CodeKeyUnconfirmed: the key failed 07 KS-14c 3 (its origin is not confirmed); a device registered with storage
+	// "hardware" refuses it (KS-14d, 02 DV-4).
+	CodeKeyUnconfirmed Code = "security-key-unconfirmed"
 	// CodeKeyEnrolled: the connected key already unlocks this device.
 	CodeKeyEnrolled Code = "security-key-enrolled"
 	// CodeLastKey: the last key of a device without a key store copy cannot be removed (07 KS-14b).
@@ -324,6 +327,9 @@ func (a *App) EnrollSecurityKey(ctx context.Context, pin string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if !check.Passed && a.restoreOptions(nil, s.rec, s.d.Log()).Storage == logs.StorageHardware {
+		return CodeKeyUnconfirmed // KS-14d; the unused credential stays on the key
 	}
 	checks := maps.Clone(s.checks)
 	checks[logs.HashOf(e.Credential)] = check

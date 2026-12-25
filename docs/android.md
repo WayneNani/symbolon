@@ -192,9 +192,11 @@ Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
   liest (keine vom Nutzer installierten CAs). Für den Java-Stack, den die App nicht nutzt, verbietet die
   `network_security_config` Klartext und Nutzer-CAs.
 - **Berechtigungen**: `INTERNET`, `USE_BIOMETRIC` (ohne sie kann die App `BiometricPrompt` nicht zeigen),
-  `POST_NOTIFICATIONS` (erst wenn der Nutzer Benachrichtigungen einschaltet, siehe unten) und `CAMERA` (erst wenn der
-  Nutzer den QR-Code eines neuen Geräts scannt; ohne sie tippt er den Code), sonst keine. Anhänge laufen über den
-  Dokumenten-Dialog des Systems, ohne Speicher-Berechtigung. Keine WebView, keine exportierten Komponenten außer der
+  `POST_NOTIFICATIONS` (erst wenn der Nutzer Benachrichtigungen einschaltet, siehe unten), `ACCESS_NETWORK_STATE`
+  (ohne Rückfrage erteilt; der Job eines Pings wartet auf ein Netz, spec/17 NT-14, und ab Android 14 lehnt das System
+  einen solchen Job sonst mit einer Ausnahme ab) und `CAMERA` (erst wenn der Nutzer den QR-Code eines neuen Geräts
+  scannt; ohne sie tippt er den Code), sonst keine. Anhänge laufen über den Dokumenten-Dialog des Systems, ohne
+  Speicher-Berechtigung. Keine WebView, keine exportierten Komponenten außer der
   Start-Aktivität (sie nimmt auch die Rückleitung der IdP-Anmeldung an, siehe unten), den beiden Diensten, die nur
   das System binden kann (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`), und dem UnifiedPush-Empfänger.
 - **Komponenten**: Das zusammengeführte Manifest enthält außer der Start-Aktivität und den beiden Diensten nichts
@@ -489,9 +491,12 @@ Was läuft:
 
 | Test | Prüft |
 |---|---|
-| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen; unvollständiger Abgleich über der Liste (diese vier Tests sind geschrieben, aber noch nicht auf dem Emulator gelaufen). Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
+| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen; unvollständiger Abgleich über der Liste. Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
 | `SecureWindowTest` (echter Kern) | `MainActivity` mit dem Go-Kern (gomobile, x86_64): der Kern öffnet seinen Speicher, der erste Bildschirm erscheint und besteht die Barrierefreiheitsprüfung; `FLAG_SECURE` auf dem Hauptfenster, auf `AutofillAuthActivity` und auf `CredentialActivity` (direkt nach `onCreate` gelesen); die erste Überschrift liegt unter der Statusleiste (Edge-to-Edge) |
-| `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau drei Berechtigungen |
+| `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau fünf Berechtigungen |
+| `KeystoreTest` (Geräte-PIN) | `AndroidKeyStore` und `BiometricAuthenticator` mit dem echten Android Keystore und dem Systemdialog: Die PIN gibt das Geheimnis, bei jedem Laden dasselbe; Abbrechen gibt `keystore-cancelled`; ohne Dialog verweigert der Keystore selbst die Benutzung, auch gleich nach einer PIN-Eingabe; nach dem Entfernen der Bildschirmsperre ist der Schlüssel endgültig weg (`keystore-not-found`, auch mit neuer PIN), und ohne Sperre entsteht keiner |
+| `AutofillTest` (Fake-Backend, echter Keystore) | Symbolon als Autofill-Dienst des Systems, das Formular in einer fremden App (`LoginActivity` im Test-APK, eigene UID): gesperrt nur „Symbolon entsperren“ ohne Titel, PIN im Systemdialog, dann der Eintrag, das Geheimnis erst nach der Auswahl, beide Felder gefüllt. Eine App, die für ihr Formular eine Web-Domain behauptet, wird nur nach ihrem Paket gefragt und bekommt nichts |
+| `PushTest` (Fake-Backend) | UnifiedPush mit einem falschen Verteiler (`FakeDistributor` im Test-APK, eigene UID und eigener Prozess) über echte Broadcasts: Anmelden mit der Identität der App, Endpunkt mit ACK, Abmelden; ein Fehlschlag nach dem Endpunkt, `TEMP_UNAVAILABLE`, fremde Tokens und übergroße Werte ändern nichts; jeder Fehlergrund mit neuem Token, Wiederholung als Job mit Backoff; `UNREGISTERED` mit `useDistributor` führt zu keiner Anmeldung dort; ein verschlüsselter Ping wird zum Abgleich-Job und zur Meldung (gesperrt „Es gibt Neues“, entsperrt die Anfrage eines Agenten) |
 | Smoke-Test (adb) | App über die Start-Aktivität starten, Bildschirmfoto (`screencap`) muss ohne Status- und Navigationsleiste (die gehören dem System) vollständig schwarz sein (`FLAG_SECURE`), der Startbildschirm muss trotzdem im Barrierefreiheitsbaum stehen (`uiautomator dump`), ein Bildschirmfoto des Startbildschirms des Launchers als Gegenprobe darf nicht schwarz sein; Logcat beider Läufe ohne `FATAL EXCEPTION`, ANR, `Fatal signal` und ohne StrictMode-Verstoß (Debug-Builds protokollieren alle StrictMode-Verstöße, `SymbolonApp`) |
 
 Die Compose-Tests laufen in einer leeren `ComponentActivity` aus `ui-test-manifest`, die nur das Debug-APK enthält
@@ -522,10 +527,23 @@ Gefunden und behoben:
 - **Espresso 3.5.0 auf Android 17**: Die von Compose mitgebrachte Version scheitert an `InputManager.getInstance`;
   `espresso-core` 3.7.0 festgenagelt.
 
-**Weiterhin nicht automatisiert** (OI-87): Autofill und Credential Manager Ende zu Ende (ein Login-Formular in einer
-Test-App, Auswahl im Systemdialog), ein echter Keystore mit `BiometricPrompt` (auf dem Emulator ginge es mit einer
-Geräte-PIN und `adb shell locksettings`), Kopplung gegen einen Testserver: Der Kern spricht nur TLS und vertraut nur
-den System-CAs, ein Memserver unter 10.0.2.2 bräuchte also ein Zertifikat, dem das Systemabbild vertraut.
+**Stand 2026-12-24**: 29 Tests in etwa 30 s, davon Keystore, Autofill und UnifiedPush zusammen etwa 7 s. Die PIN
+setzt und entfernt der Test selbst (`locksettings`), andere Fenster liest und bedient `Device.kt` über
+`UiAutomation`, ohne weitere Bibliothek. Der falsche Verteiler und das Formular sind Java, weil der eigene Prozess
+des Test-APKs keine Kotlin-Laufzeit hat. Gefunden und behoben:
+
+- **Pings brachten die App zum Absturz**: Ab Android 14 verlangt ein Job mit Netzbedingung
+  `ACCESS_NETWORK_STATE`; ohne sie warf `JobScheduler.schedule` bei jedem neuen Endpunkt, jedem Ping und jeder
+  Wiederholung eine `SecurityException` im Empfänger.
+- **Entsperren aus Autofill brach ab**: `AutofillAuthActivity` (und ebenso `CredentialActivity`) entsperrt schon in
+  `onCreate`; war die Aktivität dann noch nicht im Vordergrund, meldete `BiometricAuthenticator` „abgebrochen“, ohne
+  zu fragen. Er wartet jetzt bis zu fünf Sekunden auf sie.
+
+**Weiterhin nicht automatisiert**: Autofill mit dem echten Kern und im Browser (nur Browser mit bekanntem Zertifikat
+dürfen eine Domain nennen), Inline-Vorschläge und das Speichern nach der Anmeldung; Credential Manager Ende zu Ende
+und Kopplung gegen einen Testserver (OI-87): Der Kern spricht nur TLS und vertraut nur den System-CAs, ein Memserver
+unter 10.0.2.2 bräuchte also ein Zertifikat, dem das Systemabbild vertraut; UnifiedPush mit einem echten Verteiler
+(OI-183, OI-305).
 
 ## Manuelle Prüfung
 
@@ -541,8 +559,8 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 6. Einstellungen → Passwörter und Konten → Autofill-Dienst „Symbolon“ wählen. In Chrome auf einer Seite, für die ein
    Login mit `https://<host>` existiert, das Passwortfeld antippen: „Titel · Benutzer“ erscheint; Auswahl fragt bei
    gesperrter App nach der Entsperrung und füllt beide Felder. Auf einer anderen Domain erscheint nichts.
-7. Eine App mit Login, für die ein Eintrag `androidapp://<paket>` existiert: Autofill bietet ihn an; eine andere App
-   nicht.
+7. In einer App mit einem Login, dessen Eintrag `androidapp://<paket>` nennt, das Passwortfeld antippen: Der Eintrag
+   erscheint und füllt; in einer anderen App nicht (`AutofillTest` prüft das nur mit einem Fake statt des Kerns).
 8. Android 14+: Symbolon als Anbieter im Credential Manager einschalten; eine App, die Passwörter über Credential
    Manager anfragt, bekommt den Eintrag ihres Pakets.
 9. In Chrome auf einer Seite ohne Eintrag anmelden: Android fragt „In Symbolon speichern?“; danach Entsperren, Titel
@@ -584,7 +602,7 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 ## Offene Punkte
 
 OI-91 (Speicher der iOS-Erweiterung; OI-85 ist seit 2026-12-21 erledigt), OI-86 (Passkey-Anbieter),
-OI-87 (Emulator-Tests: Compose-UI, Espresso `AccessibilityChecks`, Keystore), OI-89 (Gerätetest der Prüfungen 13–15
+OI-87 (Emulator-Tests: Credential Manager, Kopplung), OI-89 (Gerätetest der Prüfungen 13–15
 und 17: Anhänge, Teilen, QR-Kopplung, Inline-Vorschläge), OI-250 (Gerätetest der IdP-Anmeldung mit verifiziertem
 App-Link; die Domain, OI-12), OI-90 (Release: Signierschlüssel, Play-Store, reproduzierbarer Vergleich, F-Droid);
 Benachrichtigungen: OI-181 (VAPID), OI-183 (Gerätetests, Akku-Sparmodi).

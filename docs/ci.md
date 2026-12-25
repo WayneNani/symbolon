@@ -126,8 +126,8 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
 - **changed:** Der Rest läuft nur, wenn `main` seit dem letzten erfolgreichen Nachtlauf weitergegangen ist; auf
   demselben Code brächte der Mutationstest dasselbe Ergebnis. Sonntags (03:47 UTC) und von Hand läuft immer alles.
 - **full-ci:** ruft `ci.yml` auf (`workflow_call`), also jeden Job einschließlich Android und `extension-e2e`.
-- **mutation** (Matrix, vier Shards): Mutationstests aller strengen Pakete mit mutonce, `make mutonce-shard SHARD=n
-  SHARDS=4` (`scripts/mutonce-shard.sh`): Paket für Paket, jedes für sich ≥ 90 %, Berichte als Artefakt
+- **mutation** (Matrix, neun Shards): Mutationstests aller strengen Pakete mit mutonce, `make mutonce-shard SHARD=n
+  SHARDS=9` (`scripts/mutonce-shard.sh`): Paket für Paket, jedes für sich ≥ 90 %, Berichte als Artefakt
   `mutation-reports-<n>`. Verteilt wird nach der gemessenen Dauer (`MUTONCE_MINUTES` im Makefile), das längste zuerst,
   immer an den Shard mit der wenigsten Arbeit. `core/sync` braucht länger als alle übrigen zusammen und ist in
   gleich große Teile geteilt (`MUTONCE_SPLIT`, `mutonce -shard`), jeder Teil mit derselben Schwelle. Ein neues Paket ist ohne Eintrag dabei.

@@ -156,11 +156,12 @@ mutonce:
 
 # The nightly run in SHARDS parallel jobs (scripts/mutonce-shard.sh): shard SHARD runs its units one after the other,
 # each with the gate MUTONCE_MIN of its own. A unit is a strict package; core/sync, which takes longer than all others
-# together, is split into MUTONCE_SPLIT equal parts (mutonce -shard). MUTONCE_MINUTES holds the duration of the slow units, measured on a sample on 2026-12-23, for the balance
-# only. TestMutonceShards: the shards of the nightly run hold every strict package.
-MUTONCE_SPLIT   := core/sync:1/3 core/sync:2/3 core/sync:3/3
-MUTONCE_MINUTES := core/sync:1/3=35 core/sync:2/3=35 core/sync:3/3=35 core/importer=29 core/logs=21 \
-  core/sshagent=9 core/crypto=9 core/tuf=7 core/account=2
+# together, is split into MUTONCE_SPLIT equal parts (mutonce -shard). MUTONCE_MINUTES holds the duration of the slow units, for
+# the balance only (nightly run of 2026-12-25; core/sync from a third of it that took 95 minutes, core/sshagent and
+# core/crypto from a sample). TestMutonceShards: the shards of the nightly run hold every strict package.
+MUTONCE_SPLIT   := $(foreach n,1 2 3 4 5 6 7 8,core/sync:$(n)/8)
+MUTONCE_MINUTES := $(addsuffix =50,$(MUTONCE_SPLIT)) core/logs=30 core/importer=16 \
+  core/sshagent=9 core/crypto=9 core/tuf=4 core/account=3
 MUTONCE_SPLIT_DIRS := $(sort $(foreach u,$(MUTONCE_SPLIT),$(firstword $(subst :, ,$(u)))))
 MUTONCE_UNITS := $(filter-out $(MUTONCE_SPLIT_DIRS),$(STRICT_DIRS)) \
   $(foreach u,$(MUTONCE_SPLIT),$(if $(filter $(firstword $(subst :, ,$(u))),$(STRICT_DIRS)),$(u)))

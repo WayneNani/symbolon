@@ -164,7 +164,7 @@ type simDevice struct {
 	e       *sync.Engine
 	vaults  []logs.ID // the shared vaults of the last refresh
 	waiting []logs.ID // those whose owner is not accepted
-	stuck   []logs.ID // of vaults, those that wait for a release (03 AN-4)
+	stuck   []logs.ID // of vaults, those that wait for a release (03 AN-4), and those with entries of an old own identity
 }
 
 func (x *simDevice) options() account.Options { return logsOpts(x.name) }
@@ -409,6 +409,9 @@ func (x *simDevice) refresh() (map[logs.ID]error, error) {
 		}
 		if errors.Is(err, devicelayer.ErrWaitsForRelease) {
 			x.vaults, x.stuck = append(x.vaults, m.ID), append(x.stuck, m.ID)
+		}
+		if errors.Is(err, logs.ErrStaleIdentity) && w.past[0].now(m.ID, x.account) == logs.RoleRead {
+			x.stuck = append(x.stuck, m.ID) // no device of the account can anchor it any more: an admin decides (03 AN-4)
 		}
 		if err != nil {
 			failed[m.ID] = err

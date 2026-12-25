@@ -9,8 +9,7 @@ import (
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 )
 
-// TestRule_SY10_API: the forms of a head binding that the contract accepts, the refusal as a lost race, and what a
-// client of before (no head, no position) can and cannot do. The decisions themselves: testing/harness/headcases.
+// TestRule_SY10_API: the forms of a head binding that the contract accepts, and the refusal as a lost race. The decisions themselves: testing/harness/headcases.
 func TestRule_SY10_API(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

@@ -796,7 +796,8 @@ held the member's TKs. Grants and rotations always use the member's current iden
     every run (any server could cause that). It shows the owner's account id and safety number and the own role, from
     the validated log (`Engine.VaultOffer`), and no name from inside the vault. For the vault of an org that is not
     pinned nothing can be validated: it is shown as a claim of the server, and the way in is an invitation (SH-3).
-    `Engine.AcceptOwner` pins the account only with the genesis that was shown (else `crypto.ErrKeyChanged`).
+    An acceptance counts only for the genesis that was shown (else `crypto.ErrKeyChanged`); it writes the contact
+    record first and the pin second, so that one that breaks off in between still reaches every device.
   - **Declining** needs no record: the vault keeps waiting. The owner or the server can list any number of vaults, so
     a client describes them in pages and offers the next one; a vault whose log does not grant the account a role is
     not counted, so that empty ones cannot push a real one out of sight.
@@ -804,7 +805,8 @@ held the member's TKs. Grants and rotations always use the member's current iden
     device pins the recorded accounts as `tofu` after it synced the personal vault and before it syncs a shared one
     (`Engine.AcceptRecorded`), so one acceptance is enough, also after a recovery without a handover. A pin of the
     device wins over a record: a record with another genesis changes nothing (PN-3), and a record without a genesis is
-    only a name. The state `verified` is not carried: each device compares for itself. Who can write the personal vault
+    only a name. A key change that the user accepts on one device (PN-3) also corrects the
+    record, or a device without a pin would accept the old key. The state `verified` is not carried: each device compares for itself. Who can write the personal vault
     can accept for all devices; that is an own device, and it could share or read everything anyway.
   - A pairing or confirmation handover carries the pins of the giver, which are merged before its vaults are compared
     (07 HO-2).

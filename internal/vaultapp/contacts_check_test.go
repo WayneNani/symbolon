@@ -2,12 +2,14 @@ package vaultapp
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // forkBob forks bob's account log for the desktop (03 FR-12): a copy of bob's device appends n entries that the
@@ -128,8 +130,21 @@ func TestCheckContactKey(t *testing.T) {
 		t.Fatalf("key change %+v", c)
 	}
 	wantCode(t, x.b.AcceptKeyChange(id, sn), CodeInvalid)
+	// The record of the contact follows the accepted key, or a new own device would accept the old one (05 SH-11).
+	served := 0
+	tm.w.net.logTamper = func(raw [][]byte) [][]byte {
+		if served++; served == 1 {
+			return fake
+		}
+		return raw
+	}
 	must(t, x.b.AcceptKeyChange(id, *c.ServedSafetyNumber))
 	tm.w.net.logTamper = nil
+	pin, _ := x.app.s.eng.Pin(bob.acct())
+	if got := devicelayer.Contacts(plains(x.app.s.read(x.app.s.personal()))); pin.Account == bob.d.Log().Ref() ||
+		!slices.Equal(got, []logs.AccountRef{pin.Account}) {
+		t.Fatalf("recorded contacts %+v, pin %+v", got, pin)
+	}
 
 	// The server serves another key, then a log that does not decode: the check fails.
 	calls := 0

@@ -83,6 +83,12 @@ func (e *peerLogError) Error() string {
 
 func (e *peerLogError) Unwrap() []error { return []error{ErrPeerLog, e.err} }
 
+// peerStop is a fork, a rollback or a key change of another account's log (03 FR-12, 02 PN-3), as opposed to one of the
+// log that is being read.
+type peerStop struct{ error }
+
+func (e peerStop) Unwrap() error { return e.error }
+
 // surface names a failed fetch of another account's log in front of the error of the operation that needed it:
 // a log replay wraps the failure of its resolver into "unauthorised signer (SR-2)" and prints only that. The error
 // still matches everything it matched before (the operation stays refused).

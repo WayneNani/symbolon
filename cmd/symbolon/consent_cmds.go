@@ -82,11 +82,8 @@ func (x *device) vaultAccept(ctx context.Context, arg, name string) error {
 	if !yes(x.e, fmt.Sprintf("Accept %s? [y/N] ", oneLine(name))) {
 		return sync.ErrDeclined
 	}
-	if _, err := x.eng.AcceptOwner(ctx, owner); err != nil {
+	if err := x.layer().AcceptOwner(ctx, v, owner, name); err != nil {
 		return x.keyChange(ctx, owner.Account, err)
-	}
-	if err := x.rememberContact(ctx, name, owner.Account); err != nil {
-		return err
 	}
 	if err := x.refreshShared(ctx); err != nil {
 		return err

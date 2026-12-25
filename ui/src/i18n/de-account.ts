@@ -51,7 +51,7 @@ export const deAccount = {
   'setup.create.dropped': 'Kein Code stimmte; es wurde kein Konto angelegt. Starte neu.',
   'setup.method': 'Wie soll dieses Gerät geschützt werden?',
   'setup.method.key': 'Mit Sicherheitsschlüssel',
-  'setup.method.system': 'Mit dem Schlüsselbund des Systems',
+  'setup.method.system': 'Mit dem Schlüsselspeicher des Systems',
   'setup.method.device': 'Nur dieses Gerät schützen',
   'setup.method.key.hint':
     'Der Schlüssel entsperrt dieses Gerät und wird ein Schlüssel zu deinem Konto: Wer ihn und seine PIN hat, kann von überall ein neues Gerät hinzufügen. Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon.',
@@ -62,9 +62,9 @@ export const deAccount = {
   'setup.method.device.hint':
     'Der Schlüssel entsperrt nur dieses Gerät; ein neues Gerät kann sich mit ihm nicht anmelden. Als Kontoschlüssel registrieren kannst du ihn später noch.',
   'setup.method.system.hint': 'Dieses Gerät wird mit der Anmeldung des Systems entsperrt. Sicherheitsschlüssel kannst du später hinzufügen.',
-  'setup.method.systemOnly': 'Dieses Gerät wird mit dem Schlüsselbund des Systems geschützt.',
+  'setup.method.systemOnly': 'Dieses Gerät wird mit dem Schlüsselspeicher des Systems geschützt.',
   'setup.keysOnly':
-    'Kein Schlüsselbund des Systems gefunden. Du kannst dieses Gerät nur mit einem Sicherheitsschlüssel schützen.',
+    'Kein Schlüsselspeicher des Systems gefunden. Du kannst dieses Gerät nur mit einem Sicherheitsschlüssel schützen.',
   'setup.method.chosen': 'Gewählter Weg: {method}',
   'setup.key.submit': 'Weiter zum Schlüssel',
   'setup.key.keys': 'Schlüssel für dieses Gerät',

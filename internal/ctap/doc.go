@@ -13,8 +13,8 @@
 //
 // Layers:
 //   - hid.go: CTAPHID framing over a Conn (64-byte reports), channel allocation, keepalive and cancel (SK-2);
-//   - reportdesc.go: the FIDO usage in HID report descriptors; the subpackage hidraw opens the keys under
-//     /dev/hidraw* on Linux (SK-2, SK-10), the only platform code;
+//   - reportdesc.go: the FIDO usage in HID report descriptors; the subpackage hidraw opens the keys on
+//     Linux and macOS (SK-2, SK-10), the only platform code;
 //   - commands.go, authdata.go: the CTAP2 commands and the authenticator data (SK-3);
 //   - session.go: user verification with built-in UV or a pinUvAuthToken from the PIN (SK-5, SK-6), registration
 //     and assertion with hmac-secret (SK-4, SK-7, SK-8);

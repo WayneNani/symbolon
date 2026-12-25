@@ -242,5 +242,5 @@ export const deAlerts = {
   'deletion.tooEarly':
     'Nichts wurde gelöscht. Dieses Gerät ist erst seit weniger als 7 Tagen im Konto; so kann niemand mit einem frisch hinzugefügten Gerät dein Konto löschen. Möglich ist es ab {date} oder sofort von einem älteren Gerät.',
   'deletion.localLeft':
-    'Das Konto ist gelöscht. Die lokalen Daten dieses Geräts konnten nicht vollständig entfernt werden; lösche den Datenordner der App und den Eintrag im Schlüsselbund von Hand.',
+    'Das Konto ist gelöscht. Die lokalen Daten dieses Geräts konnten nicht vollständig entfernt werden; lösche den Datenordner der App und unter Linux den Eintrag im Schlüsselbund von Hand.',
 } as const;

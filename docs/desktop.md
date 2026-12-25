@@ -1,11 +1,11 @@
 # Desktop-App (`symbolon-desktop`)
 
-Stand: AP 2.2, 2.12 (SSH-Agent) und 4.3 (Auto-Type), Linux zuerst. Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
+Stand: AP 2.2, 2.12 (SSH-Agent) und 4.3 (Auto-Type), Linux zuerst; macOS siehe [unten](#unter-macos). Bei Widersprüchen gilt `spec/` (vor allem spec/07 §2.4). Entscheidungen und Begründungen:
 [entscheidungen.md](entscheidungen.md) (2026-11-23, AP 2.2).
 
 Die Desktop-App ist der Go-Kern mit der gemeinsamen React-Oberfläche aus `ui/` in der Webview des Systems
-(WebKitGTK unter Linux), verbunden über **Wails v2.17.1**. Sie ist ein **eigenes Gerät** des Kontos mit eigenem
-Datenverzeichnis und eigenem Geräteschlüssel; sie wird per Kopplungscode mit einem vorhandenen Gerät (zum Beispiel der
+(WebKitGTK unter Linux, WKWebView unter macOS), verbunden über **Wails v2.17.1**. Sie ist ein **eigenes Gerät** des
+Kontos mit eigenem Datenverzeichnis und eigenem Geräteschlüssel; sie wird per Kopplungscode mit einem vorhandenen Gerät (zum Beispiel der
 CLI) verbunden.
 
 ## Aufbau
@@ -15,9 +15,10 @@ CLI) verbunden.
 | `internal/vaultapp` | Logik der App ohne Wails und ohne cgo: Gerätedatensatz, Kopplung, Entsperren und Sperren (Leerlauf mit injizierbarer Uhr), Sync, die schmalen Bindings (`Bindings`, eine Methode pro Methode von `VaultBackend`), Zwischenablage mit Ablauf, Fehlercodes, SSH-Agent im App-Prozess (`sshagent.go`). Getestet mit dem Memserver, ohne Netz |
 | `internal/sshlocal`, `internal/agentsock`, `core/sshagent` | Mit der CLI geteilt: Einstellungen und Protokoll des Agenten (verschlüsselt unter K_state), Socket, Peer-Prüfung, Annahme-Schleife, Protokoll und Regeln (spec/09) |
 | `internal/keystore` | Schlüsselspeicher für das Plattform-Secret (spec/07 KS-1…KS-7): Schnittstelle `Store`, Secret Service (gesperrte eigene Sammlung) über die kleine Schnittstelle `SecretAPI`, Datei nur auf ausdrücklichen Wunsch; der TPM2-Speicher (KS-17…KS-24, `internal/keystore/tpmstore` über `internal/tpm2` und go-tpm) ist nur in der CLI und wird in die App nicht gelinkt |
-| `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre über `decide-policy` und IPC-Filter (`guard_linux.c`, `guard_linux.go`, cgo) |
+| `desktop/` | Eigenes Go-Modul `github.com/WayneNani/symbolon/desktop` (Apache-2.0): Wails-Hülle (`main.go`), Wails-Runtime als Zwischenablage, Dateidialoge und Browser (`runtime.go`), Navigationssperre und IPC-Filter (`guard.go`, `guard_linux.c`, `guard_darwin.m`, cgo), alles Übrige je System in `platform_<os>.go` und `clipboard_<os>.go` |
 | `desktop/internal/dbusapi` | D-Bus: logind (Bildschirmsperre, Ruhezustand mit kurzem Aufschub bis zur Sperre); den Secret Service (`keystore.SecretAPI`) spricht `internal/keystore/secretbus` an, das auch die CLI nutzt |
 | `desktop/internal/portal`, `desktop/autotype_linux.go`, `core/autotype`, `internal/vaultapp/autotype.go` | Auto-Type (spec/25): Client des XDG-RemoteDesktop-Portals, Fenster und Fokus der App, Sequenzen und Lauf |
+| `desktop/internal/enclave` | Nur macOS: Secure Enclave über CryptoKit für den Schlüsselspeicher `keystore.Enclave` (spec/07 KS-26…KS-30). Der Swift-Teil wird vorher mit `go generate ./internal/enclave` gebaut (Command Line Tools genügen). `SYMBOLON_TEST_ENCLAVE=1 go test ./internal/enclave` prüft auch die echte Abfrage; ohne die Variable erscheint keine. Die CI baut das Paket nicht |
 | `desktop/internal/shell` | Header des Asset-Servers (CSP mit `frame-ancestors 'none'`), Prüfung des eingebetteten UI-Bündels, Regel des IPC-Filters (`AllowMessage`) |
 | `ui/desktop.html`, `ui/src/entries/desktop.tsx`, `ui/src/backend/wails.ts` | Einstieg der App und `WailsBackend` (ruft `window.go.vaultapp.Bindings.<Methode>`) |
 
@@ -66,6 +67,19 @@ Tests der Logik laufen mit den normalen Gates des Hauptmoduls (`make test`, `mak
 und beide Dateien im selben Commit prüfen. Fehlercodes, Meldungs- und Feldarten stehen in
 `ui/src/backend/values.json` (`-run Values -update`); Tests vergleichen damit die Listen des UI und der Android-App.
 
+### macOS
+
+Auf einem Mac mit Apple-Chip, mit den Command Line Tools (kein Xcode): zuerst das UI wie oben ohne Container bauen
+und nach `desktop/frontend/dist` kopieren, dann
+
+```sh
+tools/desktop/macos.sh                           # Ergebnis: out/desktop/Symbolon.app
+```
+
+Die App ist nur für diesen Mac signiert (ad hoc, mit gehärteter Laufzeit); fertige Pakete brauchen eine Developer ID
+und kommen später. Die Tests: `(cd desktop && go generate ./internal/enclave && go test -tags desktop,production ./...)`.
+Die CI baut die Mac-Fassung nicht (weder `desktop/` noch `internal/ctap/hidraw` mit cgo).
+
 ## Starten
 
 ```sh
@@ -74,7 +88,7 @@ out/desktop/symbolon-desktop
 
 | Variable | Wirkung |
 |---|---|
-| `SYMBOLON_DESKTOP_HOME` | Datenverzeichnis; sonst `$XDG_DATA_HOME/symbolon-desktop`, sonst `~/.local/share/symbolon-desktop`. Nie das Verzeichnis der CLI |
+| `SYMBOLON_DESKTOP_HOME` | Datenverzeichnis; sonst `$XDG_DATA_HOME/symbolon-desktop`, sonst `~/.local/share/symbolon-desktop`; unter macOS `~/Library/Application Support/symbolon-desktop`. Nie das Verzeichnis der CLI |
 | `SYMBOLON_KEY_STORE=file` | Geräteschlüssel in einer Datei statt im Secret Service (KS-6): keine Bestätigung beim Entsperren. Nur für Systeme ohne Secret Service, bewusst gewählt |
 
 ### Einrichten (Kopplung)
@@ -197,6 +211,18 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   sie `/dev/hidraw*` zuerst (27 HB-5). Ein FIDO2-Portal (credentialsd) ersetzt den Vermittler, sobald es
   `hmac-secret`/PRF durchreicht und in den Distributionen ist (OI-275).
 
+## Unter macOS
+
+Was anders ist als unter Linux:
+
+- **Schlüsselspeicher:** Secure Enclave statt Secret Service. Touch ID oder das Anmeldepasswort entsperrt; das Gerät
+  gilt als hardwaregeschützt. Security-Keys gehen wie unter Linux, ohne Vermittler.
+- **Sperren** auch beim Wechsel zu einem anderen Benutzer.
+- **Zwischenablage:** Der Hinweis heißt `org.nspasteboard.ConcealedType`; kopierte Werte gehen nicht über die
+  allgemeine Zwischenablage an andere Geräte. Fremde Inhalte liest die App nie.
+- **Browser-Erweiterung:** Der Host `symbolon-nm` liegt in der App (`docs/extension.md`, Installation). Safari: OI-130.
+- **Noch nicht dabei:** Auto-Type (OI-262) und Updates (brauchen signierte Releases).
+
 ## SSH-Agent (AP 2.12)
 
 Die App bringt einen eigenen SSH-Agenten mit (spec/09 §7, SA-23). Er läuft im Prozess der App; Schlüssel verlassen ihn
@@ -206,7 +232,7 @@ nie, nur Signaturen.
   laden (bis zum Sperren)“, dazu optional eine Lebensdauer und „Bei Bedarf entsperren“. Diese Einstellungen gelten nur
   für dieses Gerät (die App ist ein eigenes Gerät, sie liest nie die Einstellungen der CLI). In der Seitenleiste unter
   „SSH-Agent“: Agent an/aus, Socket, Hinweis für `~/.ssh/config` und das Signatur-Protokoll (90 Tage, nur lokal).
-- **Socket:** `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock`, derselbe Pfad wie bei `symbolon ssh-agent`. Er wird beim
+- **Socket:** `$XDG_RUNTIME_DIR/symbolon/ssh-agent.sock` (macOS: `~/.symbolon/s/agent.sock`), derselbe Pfad wie bei `symbolon ssh-agent`. Er wird beim
   ersten Entsperren geöffnet, bei dem ein Schlüssel geladen wird, und bleibt offen, solange die App läuft (auch
   gesperrt). Läuft schon ein Agent der CLI, meldet die App „belegt“ und übernimmt beim nächsten Synchronisieren.
   Läuft die App, startet `symbolon ssh-agent` keinen zweiten Agenten, sondern gibt nur den Socket aus (SA-24).
@@ -225,25 +251,25 @@ nie, nur Signaturen.
   vorn. „10 Minuten“ gilt für denselben Schlüssel, Benutzer und Ziel-Host-Schlüssel (bei Signaturen: Namensraum)
   und fehlt bei weitergeleiteten und bei ungebundenen Anmeldungen: Ohne Bindung ist das Ziel unbekannt, ein Ja
   gälte sonst für jeden Server und jeden Benutzer.
-- **Sperren:** Jede Sperre der App (Strg+L, Leerlauf, Bildschirmsperre, Ruhezustand über logind) verwirft die
+- **Sperren:** Jede Sperre der App (Strg+L, Leerlauf, Bildschirmsperre, Ruhezustand) verwirft die
   Schlüssel des Agenten. Schlüssel mit „Bei Bedarf entsperren“ bleiben gelistet; eine Signaturanfrage löst dann die
   Entsperrung über den Schlüsselbund aus (dessen eigener Dialog), danach folgt die Bestätigung.
 - **Grenzen:** Gegen andere Nutzer schützen Socket-Rechte und Peer-Prüfung, gegen Inhalte der Webview die CSP und der
   IPC-Filter. Unter **X11** kann ein Programm desselben Nutzers den Dialog lesen und fernsteuern; dort schützt die
   Bestätigung nicht gegen Schadcode des Nutzers (Wayland trennt die Fenster). Bestätigung mit Polkit, Touch ID oder
-  Windows Hello: OI-122. Windows (Named Pipe) und macOS: OI-120, OI-121. Git-Signatur und Ziel-Regeln lassen sich in
+  Windows Hello: OI-122. Windows (Named Pipe): OI-120. Git-Signatur und Ziel-Regeln lassen sich in
   der App noch nicht einstellen (OI-123); dafür `symbolon ssh-agent`.
 
 ## Browser-Erweiterung (AP 2.4)
 
-Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` für die Browser-Erweiterung (spec/14,
-`docs/extension.md`). Kopplungen bestätigst du im Dialog der App mit dem Code aus der Erweiterung; die Seitenleiste
-„Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie. „Freigaben“ zeigt je Kopplung, welche
-Passwörter und Einmalcodes sie bekommen hat (Zeit, Seite, Eintrag, Art; die neuesten 100, spec/14 BX-42): Steht dort
-etwas, das du nicht ausgewählt hast, entferne die Kopplung. Die App schreibt den Eintrag vor der Herausgabe, mit
-`K_state` verschlüsselt in `browser-releases`; lässt er sich nicht schreiben, gibt sie nichts heraus. War die Datei
-beschädigt, beginnt das Protokoll neu und sagt seit wann. Jede Sperre der App beendet alle Verbindungen der
-Erweiterungen.
+Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` (macOS: `~/.symbolon/s/browser.sock`)
+für die Browser-Erweiterung (spec/14, `docs/extension.md`). Kopplungen bestätigst du im Dialog der App mit dem Code
+aus der Erweiterung; die Seitenleiste „Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie.
+„Freigaben“ zeigt je Kopplung, welche Passwörter und Einmalcodes sie bekommen hat (Zeit, Seite, Eintrag, Art; die
+neuesten 100, spec/14 BX-42): Steht dort etwas, das du nicht ausgewählt hast, entferne die Kopplung. Die App schreibt
+den Eintrag vor der Herausgabe, mit `K_state` verschlüsselt in `browser-releases`; lässt er sich nicht schreiben, gibt
+sie nichts heraus. War die Datei beschädigt, beginnt das Protokoll neu und sagt seit wann. Jede Sperre der App beendet
+alle Verbindungen der Erweiterungen.
 
 ## Auto-Type (AP 4.3, spec/25)
 
@@ -624,13 +650,13 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 ## Offene Punkte
 
-OI-70 (Wails v3), OI-71 (macOS und Windows: Schlüsselspeicher, Builds), OI-72 (TPM2 unter Linux: in der CLI seit
+OI-70 (Wails v3), OI-71 (Windows: Schlüsselspeicher, Build; macOS: Signatur, Runner), OI-72 (TPM2 unter Linux: in der CLI seit
 2026-12-21; in der App erst mit einem TPM-Relay neben dem Geräte-Vermittler, weil ein roher `/dev/tpmrm0`-Deskriptor
 der Sandbox das ganze TPM gäbe, spec/07 KS-25), OI-203
 (Meldungen und Transparenz in der Android-App; die Bestätigung über die Historie, CF-5, bleibt bei der CLI),
 OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
-Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux; macOS
-und Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
-OI-121 (macOS), OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124
+Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux und
+macOS; Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
+OI-121 (Test auf einem macOS-Runner), OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124
 (End-to-End-Test im Container). Auto-Type (AP 4.3): OI-260 (X11), OI-261 (globales Tastenkürzel), OI-262 (macOS und
 Windows), OI-263 (Unterschiede der Portale, wlroots), OI-264 (Zielfenster unter Wayland).

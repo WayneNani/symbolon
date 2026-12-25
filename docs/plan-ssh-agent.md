@@ -109,7 +109,7 @@ der App keinen zweiten Agenten. Entscheidungen über den Plan hinaus: Die App is
 Einstellungen; in der App wird immer bestätigt (kein „ohne Bestätigung“); Dialog ohne Polkit (Grenze X11, OI-122);
 „einmal laden“ gilt bis zum Sperren; die Lebensdauer zählt ab dem ersten Laden je Entsperren; öffentliche Schlüssel
 für „bei Bedarf entsperren“ nur im Speicher (nach einem Neustart erscheint der Agent mit dem ersten Entsperren);
-der ganze App-Prozess ist nicht dumpbar. Offen: Windows (OI-120), macOS (OI-121), Namensräume und Ziele in der App
+der ganze App-Prozess ist nicht dumpbar. Offen: Windows (OI-120), Namensräume und Ziele in der App
 (OI-123), End-to-End-Test mit Server im Container (OI-124).
 
 1. Agent im Prozess der App. Läuft die App, startet die CLI keinen zweiten Agenten: Die CLI prüft, ob der Socket

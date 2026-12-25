@@ -246,12 +246,14 @@ at setup (KS-14g); the app never picks a weaker store on its own;
 - KS-5 (lock): the platform secret, `KEK_dev`, the device keys, AK, the TKs, `K_state` and every decrypted item
   exist in memory only while the app is unlocked; it drops them (and overwrites the buffers it owns) when it locks:
   after an idle time without a call from the UI (default 5 minutes), when the session is locked or the system
-  prepares to sleep (logind `Lock`, `LockedHint`, `PrepareForSleep`), or on the user's request. Unlocking repeats
+  prepares to sleep (logind `Lock`, `LockedHint`, `PrepareForSleep`; macOS: `com.apple.screenIsLocked`,
+  `NSWorkspaceWillSleepNotification`, and a switch to another user), or on the user's request. Unlocking repeats
   KS-2 (Secret Service) or KS-10 (security keys). The only thing that survives a lock is the memory-only
   `session_wrap` of KS-16, and only an idle lock. Values copied to the
   clipboard are cleared after 30 s or at the lock, but only while the clipboard still holds them. A copied value is
   marked as a secret for clipboard managers and histories (Linux: the extra target `x-kde-passwordManagerHint` with
-  the value `secret`, honoured by Klipper, CopyQ, GPaste, cliphist and others), goes to CLIPBOARD only (never to the
+  the value `secret`, honoured by Klipper, CopyQ, GPaste, cliphist and others; macOS: the type
+  `org.nspasteboard.ConcealedType`, and no transfer to other devices by Universal Clipboard), goes to CLIPBOARD only (never to the
   PRIMARY selection, which a middle click pastes) and is never handed to a clipboard manager for storing. A manager
   that ignores the hint can still record it; the 30 s clearing does not reach such a copy.
 - KS-5a (a lock does not wait, desktop and Android app): a lock MUST NOT wait for the user, a server, the key store or
@@ -267,10 +269,11 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     deletion of the account (its local data is removed when the server confirms it) and the settling of a passkey
     registration that failed half-way.
   - Limit: a read or write on a file system that does not answer (a network mount) cannot be cancelled.
-- KS-5b (sleep, Linux desktop): the app holds a `delay` inhibitor for `sleep` at logind (`Manager.Inhibit`), so that the
+- KS-5b (sleep, desktop): the app holds a `delay` inhibitor for `sleep` at logind (`Manager.Inhibit`), so that the
   system sleeps only after the lock and no key is written to the disk by a hibernation. It releases the inhibitor as
   soon as the lock is done and takes a new one after waking up (`PrepareForSleep(false)`). Best effort: logind waits at
   most `InhibitDelayMaxSec` (default 5 s), and without logind, or when it refuses, the app works without the inhibitor.
+  macOS waits for the app to handle the sleep notification; the app locks in it and holds up the sleep for at most 2 s.
 - KS-6 (fallback): a 0600 file next to the device record, as in the CLI, only if the user explicitly selects it
   (`SYMBOLON_KEY_STORE=file`). The app never falls back on its own: without a Secret Service and without that
   setting it refuses setup. Such a device registers `"software"` as well, and the app shows that the key is in a
@@ -278,14 +281,14 @@ at setup (KS-14g); the app never picks a weaker store on its own;
 - KS-7 (limits): a process of the same user can call `Unlock` as well (the user sees the prompt and can refuse it),
   can read the item in the short time the collection is open and can read the app's memory while it is unlocked:
   a compromised endpoint stays outside the threat model (00). If the user lets the daemon unlock the collection at
-  login or gives it an empty password, the presence check is gone; `docs/desktop.md` says so. Other platforms
-  (macOS Keychain with a Secure Enclave key, Windows with a TPM key and Windows Hello) implement the same interface
-  later (OI-71); the TPM2 store of Linux is §2.4a.
+  login or gives it an empty password, the presence check is gone; `docs/desktop.md` says so. The TPM2 store of
+  Linux is §2.4a, the Secure Enclave store of macOS §2.4b; Windows (a TPM key with Windows Hello) implements the same
+  interface later (OI-71).
 - KS-8 (local preferences): favourites are a device-local preference, not part of the item (no format change): a
   file `favorites` of the data directory holds `CAEAD(K_state, "client-state", {holder, file: "favorites",
   counter: 0}, CBOR [item id, …])` (CS-2), the ids sorted, at most 4096.
-- KS-9 (security-key wraps, Linux, AP 2.3, OI-233): the platform secret can be wrapped under FIDO2 security keys. The
-  device record holds `security_keys = [SecurityKeyWrap]` with 1…4 entries:
+- KS-9 (security-key wraps, Linux and macOS, AP 2.3, OI-233): the platform secret can be wrapped under FIDO2 security
+  keys. The device record holds `security_keys = [SecurityKeyWrap]` with 1…4 entries:
   `SecurityKeyWrap = {credential: bytes, wrap: Wrap(K_unlock, "platform-secret", {authority, credential:
   H(credential_id)}, platform_secret), ?rp_id: text, ?authority: id, check: {passed: bool, aaguid: bytes(16)}}`,
   at most 4 keys and at most 8 entries (an anchor and an authority entry of the same key during KS-14f). `check` is
@@ -425,9 +428,9 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     register such a key later. Implemented in `internal/vaultapp/keyauthority.go`.
   - KS-14g (choice at setup): the app offers, in this order and preselecting the first available: (1) a security
     key (`security-key` store, as authority and lock, or with "protect only this device" as a dedicated lock);
-    (2) the Secret Service (KS-1, with KS-15); (3) the file store only with `SYMBOLON_KEY_STORE=file` (KS-6). It
-    names the chosen way and its `storage` value, and it never picks a weaker way without the user's choice
-    (27 HB-6).
+    (2) the system's key store (Linux: the Secret Service, KS-1, with KS-15); (3) the file store only with
+    `SYMBOLON_KEY_STORE=file` (KS-6). It names the chosen way and its `storage` value, and it never picks a weaker way
+    without the user's choice (27 HB-6).
 - KS-15 (Secret Service without a prompt, a hint): when `Unlock` on the collection completes without a prompt (the
   call returns the prompt path `/`), the app shows a lasting hint: "The keyring did not ask for a password. If it has
   no password or unlocks itself at login, it does not protect the vault against someone who can read your files,
@@ -452,10 +455,10 @@ at setup (KS-14g); the app never picks a weaker store on its own;
     `delay` inhibitor for sleep and releases it only after dropping), when the app exits, 12 hours after the UV
     unlock that created it and after a failed unwrap. The next unlock is KS-10 again.
   - Fail closed: KS-16 is available only while the app watches these logind signals on a live system-bus
-    connection. If the watch cannot be set up or the connection drops, the app drops `session_wrap` at once and
-    offers no touch-only unlock until the watch is back. The setting "unlock with a touch until the screen locks"
-    is on by default only where the session reports `LockedHint` (GNOME, KDE Plasma); elsewhere (for example
-    wlroots lockers that do not set it) it is off, and the settings say why.
+    connection; on macOS, which has no such watch yet, it is not offered. If the watch cannot be set up or the
+    connection drops, the app drops `session_wrap` at once and offers no touch-only unlock until the watch is back. The
+    setting "unlock with a touch until the screen locks" is on by default only where the session reports `LockedHint`
+    (GNOME, KDE Plasma); elsewhere (for example wlroots lockers that do not set it) it is off, and the settings say why.
   - Memory: `session_wrap` and `s` live in memory that is locked (`mlock`) and excluded from core dumps
     (`MADV_DONTDUMP`); the desktop app sets `PR_SET_DUMPABLE` to 0 at start, which also refuses `ptrace` by other
     processes of the user. Nothing of KS-16 is written to disk; it does not change `storage`, and the server is not
@@ -592,6 +595,39 @@ checks what go-tpm leaves to the caller (KS-18, KS-20).
   secret: the sensitive parameters are encrypted under a salt it cannot recover (KS-20), and a relay that substitutes
   the storage key is caught by `srk`, except at setup (as an attacker on the bus). It can use up PIN attempts, as any
   member of `tss`. Until the relay exists the desktop app offers no TPM store (KS-14g unchanged).
+
+### 2.4b Secure Enclave key store (macOS, OI-71)
+
+The key store of the macOS desktop app (`key_store = "secure-enclave"`; `keystore.Enclave`, the calls to CryptoKit in
+`desktop/internal/enclave`). KS-5 and KS-5a apply.
+
+- KS-26 (key): a P-256 key agreement key generated in the Secure Enclave (`SecureEnclave.P256.KeyAgreement`), never
+  exportable, with the access control `privateKeyUsage` and `userPresence` and the class
+  `WhenUnlockedThisDeviceOnly`: every use asks for Touch ID or the login password in the system's own prompt (DV-3),
+  or for an Apple Watch if the user allowed that in the system settings. `userPresence` has no smart card: with a PIV
+  card the prompt still asks for the login password.
+  CryptoKit returns the key as a block that only this Secure Enclave opens. It is not a keychain item: the data
+  protection keychain needs an entitlement that only a signed app with a provisioning profile has.
+- KS-27 (secret): at setup the client also generates an ephemeral P-256 key in software. `platform_secret` = the ECDH
+  secret (the 32-byte x coordinate) of the two keys, which `KEK_dev` takes through HKDF (02 §7). The private half of
+  the ephemeral key is discarded. Before anything is written the store derives the secret once more through the
+  Secure Enclave, with its prompt, and compares; a prompt that fails or is refused ends the setup and leaves an
+  earlier file as it was.
+- KS-28 (file): `enclave-<store id>` in the data directory, mode 0600, written atomically, canonical CBOR
+  `{v: 1, key, peer, sum}` of at most 4096 bytes: `key` = the block of KS-26, `peer` = the ephemeral public key
+  (uncompressed, 65 bytes), `sum = H(peer ‖ key)`. Neither `key` nor `peer` is secret. A file that does not decode, has
+  another version or a wrong `sum` is `keystore.ErrCorrupt` and never reaches CryptoKit, which ends the whole process on
+  some damaged blocks. `sum` finds damage, not an attacker: whoever can write the file can make the app fail or lose
+  the device key, but every other key or peer gives another secret, which opens nothing.
+- KS-29 (unlock): a refused or failed prompt, and one that a lock closes, is `keystore.ErrCancelled`, retried only on a
+  new user action; a block that this Secure Enclave does not open (another Mac) is `keystore.ErrCorrupt`; a Mac without a
+  Secure Enclave is `keystore.ErrUnavailable`. The app never falls back to a file (KS-6).
+- KS-30 (storage and limits): the device registers `storage = "hardware"` (02 DV-2): the store has no software variant
+  (DV-4). The login password is an accepted authenticator, so whoever knows it can unlock; for that reason the key is
+  not invalidated when a fingerprint is enrolled (as KA-5). A process of the same user can read the file and
+  start the prompt itself: the user sees it, with that program's name, and can refuse it (as KS-7). The Secure
+  Enclave keeps nothing, so deleting the file loses the key, and a backup of the data directory is useless on another
+  Mac: the device is recovered (05 §4) or paired again.
 
 ### 2.5 Platform secret of the Android app (AP 3.4)
 

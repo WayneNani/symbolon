@@ -37,16 +37,16 @@ func (r *runtimeShell) context() context.Context {
 	return r.ctx
 }
 
-// SetText marks the value as a secret for clipboard managers and leaves the PRIMARY selection alone
-// (clipboard_linux.c, spec/07 KS-5); Wails's ClipboardSetText would write both without a hint.
+// SetText marks the value as a secret for clipboard managers and leaves the PRIMARY selection of Linux alone
+// (clipboard_<os>.go, spec/07 KS-5); Wails's ClipboardSetText would write both without a hint.
 func (r *runtimeShell) SetText(text string) error {
 	setSecretText(text)
 	return nil
 }
 
-func (r *runtimeShell) GetText() (string, error) { return runtime.ClipboardGetText(r.context()) }
+func (r *runtimeShell) GetText() (string, error) { return clipboardText(r.context()) }
 
-// OpenURL opens an http(s) URL that vaultapp checked (IT-8) in the system browser (xdg-open), after the shell's own
+// OpenURL opens an http(s) URL that vaultapp checked (IT-8) in the system browser, after the shell's own
 // check (spec/26 WV-4, shell.CheckURL).
 func (r *runtimeShell) OpenURL(url string) error {
 	if err := shell.CheckURL(url); err != nil {

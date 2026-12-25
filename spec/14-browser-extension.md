@@ -39,13 +39,13 @@ messages, session counters, pairing state, rate limits; strict package, no I/O),
   caller outside these forms end the host. The caller is a claim of whoever started the host; it is bound into the
   pairing (BX-11) and compared at every session (BX-14), never trusted for access on its own.
 - BX-4 (socket, host ↔ app): Linux: `$XDG_RUNTIME_DIR/symbolon/browser.sock` (inside Flatpak
-  `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/symbolon/browser.sock`), in the private directory of 09 SA-10 with the same
-  rules (directory 0700 of the user, socket 0600, stale sockets replaced, a live one stops the start). Frames are
-  `uint32be length ‖ UTF-8 JSON` with 1 ≤ length ≤ `MaxFrame`, checked before the body is read. The first frame
-  from the host is `attach` (§5); everything after it is the relayed traffic of one port. The app checks the peer
-  of every connection (SO_PEERCRED): another UID is closed without an answer. The host checks before it sends
-  anything that the socket directory is a 0700 directory of its own UID and that the peer of the connection has its
-  own UID (BX-31). macOS and Windows: OI-132.
+  `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/symbolon/browser.sock`), macOS: `~/.symbolon/s/browser.sock`, in the private
+  directory of 09 SA-10 with the same rules (directory 0700 of the user, socket 0600, stale sockets replaced, a live
+  one stops the start). Frames are `uint32be length ‖ UTF-8 JSON` with 1 ≤ length ≤ `MaxFrame`, checked before the
+  body is read. The first frame from the host is `attach` (§5); everything after it is the relayed traffic of one
+  port. The app checks the peer of every connection (SO_PEERCRED, on macOS LOCAL_PEERCRED): another UID is closed
+  without an answer. The host checks before it sends anything that the socket directory is a 0700 directory of its own
+  UID and that the peer of the connection has its own UID (BX-31). Windows: OI-132.
 - BX-5 (resources): the app serves at most 16 connections at a time (more are closed at once); a connection waits
   at most 10 minutes for its next frame and at most 10 seconds for the rest of a started frame and for writing an
   answer. The host has no timeout of its own: the browser ends it when the extension closes the port.
@@ -101,12 +101,13 @@ the user can tell E that the real app accepted this transcript (model M10, sanit
   the reveal and a connection that ends before it: the slot reserved by `pair-commit` is held for the reveal only
   that long, so a local process cannot keep the pairing `busy`. At most 3 denied pairings per 10 minutes; after that
   every `pair-commit` gets `rate` until the oldest denial is 10 minutes old.
-- BX-12 (completion): after the right code A stores the pairing (BX-13) and sends `pair-done`. E shows `code_e`
-  only after it received `pair-keys` and sent `pair-reveal`, with the hint to type it into the app. E completes the
+- BX-12 (completion): after the right code A stores the pairing (BX-13) and sends `pair-done`. E shows `code_e` only
+  after it received `pair-keys` and sent `pair-reveal`, with the hint to type it into the app; a popup opened again
+  while the port is open shows it again (Firefox closes the popup when the user changes to the app). E completes the
   pairing only if `mac` verifies **and** the user typed `code_a` (compared in constant time, three tries); it then
   stores `id` and `K_pair` (the key as a non-extractable WebCrypto key, BX-40). Otherwise E drops the keys; a pairing
-  that exists in A only is useless (nobody else has its key) and the user removes it there. E sends no request under
-  a pairing it has not completed.
+  that exists in A only is useless (nobody else has its key) and the user removes it there. E sends no request under a
+  pairing it has not completed.
 - BX-13 (record): A keeps its pairings in the device-local file `browser-pairings` (07 CS-14):
 
   ```
@@ -265,9 +266,9 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
 
 - BX-30: the host is registered as `space.symbolon.nm` with `type: stdio` and the absolute path of `symbolon-nm`.
   Chromium-based browsers (Chrome, Chromium, Edge, Brave) list exactly the Symbolon extension origins in
-  `allowed_origins`; Firefox lists exactly `symbolon@symbolon.space` in `allowed_extensions`. Linux user-level
-  manifests are written by `scripts/install-native-host.sh` with mode 0644 into the browsers' per-user directories.
-  Store ids are added with AP 2.10 (OI-131).
+  `allowed_origins`; Firefox lists exactly `symbolon@symbolon.space` in `allowed_extensions`. User-level manifests on
+  Linux and macOS are written by `scripts/install-native-host.sh` with mode 0644 into the browsers' per-user
+  directories. Store ids are added with AP 2.10 (OI-131).
 - BX-31 (peers): see BX-4. Both sides check that the other side runs as the same user; the content of the channel
   is protected end to end (BX-14), so a hijacked host or manifest gains nothing but the ability to drop messages.
 

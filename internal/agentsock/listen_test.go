@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 package agentsock
 
@@ -48,6 +48,7 @@ func TestListenAccept(t *testing.T) {
 	noErr(t, err)
 	_ = sc.Close()
 	exe, _ := os.Executable()
+	exe, _ = filepath.EvalSymlinks(exe) // the kernel names the file itself
 	if p.UID != os.Getuid() || p.PID != os.Getpid() || p.Program != exe {
 		t.Fatalf("peer %+v", p)
 	}

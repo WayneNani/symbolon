@@ -221,8 +221,8 @@ Alter und neuer Satz sind kurz gleichzeitig aktiv, und mehr als 64 erlaubt das K
 
 Ein FIDO2-Security-Key mit `hmac-secret` (z. B. YubiKey 5, Nitrokey 3, SoloKey 2, Token2) wird zu einer
 Passkey-Autorität des Kontos (für die RP-ID des Kontos, Standard `symbolon.space`; `passkey add` nennt sie). Die CLI
-spricht CTAP2 direkt über USB (`/dev/hidraw*`, eigene Go-Implementierung, kein `libfido2`, kein Browser). Der Key
-braucht eine **PIN** oder einen Fingerabdruck; ohne beides lehnt die CLI ihn ab (die PIN setzt man mit dem Werkzeug des
+spricht CTAP2 direkt über USB (Linux `/dev/hidraw*`, macOS IOKit; eigene Go-Implementierung, kein `libfido2`, kein
+Browser). Der Key braucht eine **PIN** oder einen Fingerabdruck; ohne beides lehnt die CLI ihn ab (die PIN setzt man mit dem Werkzeug des
 Herstellers, etwa `ykman fido access change-pin`).
 
 ```sh
@@ -244,13 +244,17 @@ symbolon unlock --key --server https://vault.example.org --account alice --rp-id
 - Unter Linux braucht der Nutzer Lese- und Schreibrechte auf `/dev/hidraw*` des Keys. Aktuelles systemd gibt sie dem
   angemeldeten Nutzer für FIDO-Geräte (`uaccess`); sonst die udev-Regel des Herstellers
   (`70-u2f.rules` aus `libfido2` bzw. `libu2f-udev`). In Toolbox/Distrobox muss `/dev/hidraw*` im Container
-  sichtbar sein. macOS und Windows: noch nicht (OI-230), dort bleibt die Kopplung.
+  sichtbar sein. macOS braucht keine Rechte, aber eine mit cgo gebaute CLI (`go build` auf dem Mac mit den Command Line
+  Tools). Windows: noch nicht (OI-230), dort bleibt die Kopplung.
 - Nur echte USB-Keys: Die CLI prüft jedes Gerät vor dem ersten Befehl (hidraw-Treiber, USB-Bus, kein virtuelles
-  uhid-Gerät, FIDO-Usage; spec/27 HB-3). Software-Authenticatoren über uhid werden abgelehnt („security key refused:
-  virtual device (uhid)“). Befehle, die einen Key zurücksetzen oder die PIN ändern, sendet die CLI nie (HB-7).
+  uhid-Gerät, FIDO-Usage; spec/27 HB-3; auf macOS spec/05 SK-2). Software-Authenticatoren über uhid werden abgelehnt
+  („security key refused: virtual device (uhid)“). Befehle, die einen Key zurücksetzen oder die PIN ändern, sendet die CLI nie (HB-7).
 - Entfernen: `symbolon devices rm <id>` wie jede Autorität (Rotation; der Server löscht das Credential).
 
 **Manueller Test mit einem echten Key (z. B. YubiKey 5 mit PIN):**
+
+0. Ohne Konto und Server, Linux und macOS (zweimal PIN, drei Berührungen, nichts bleibt auf dem Key):
+   `SYMBOLON_TEST_FIDO=1 go test -count=1 -v -run TestPrompt ./internal/ctap/hidraw`
 
 1. Key anstecken, `symbolon passkey keys`: Zeile mit `FIDO_2_0`/`FIDO_2_1`, `user verification: PIN`, `usable`.
    Ohne Zeile: Rechte auf `/dev/hidraw*` prüfen (`ls -l /dev/hidraw*`, `getfacl`).

@@ -2,8 +2,8 @@
 // mount and IPC namespaces where the kernel allows that (Start), and the worker confines itself before it reads the
 // first byte of the file (Apply): an empty read-only root, no capabilities, no-new-privs, Landlock without any
 // allowed path or port, a seccomp filter without sockets and without access to other processes, not dumpable, and
-// resource limits. The system calls are in sandbox_linux.go; other
-// platforms get the resource limits only and report "reduced" isolation (OI-104).
+// resource limits. The system calls are in sandbox_linux.go; macOS uses its own sandbox (sandbox_darwin.go, needs cgo).
+// Other platforms confine nothing and report "reduced" isolation (OI-104).
 package sandbox
 
 import (
@@ -35,6 +35,7 @@ type Level struct {
 	// LandlockSockets: the ruleset also denies UDP and connecting to pathname Unix sockets (kernels newer than ABI 6).
 	LandlockSockets bool
 	Seccomp         bool // the seccomp filter of seccomp_linux.go: no sockets, no signals or ptrace to other processes
+	Seatbelt        bool // the sandbox of macOS with a profile that denies everything
 	AllThreads      bool // no-new-privs, capabilities and Landlock apply to every thread (else to the parsing thread)
 	NoNewPrivs      bool
 	Limits          bool // resource limits set, process not dumpable
@@ -49,6 +50,9 @@ func (l Level) Full() bool {
 
 // open lists what the worker can still reach.
 func (l Level) open() []string {
+	if l.Seatbelt {
+		return nil
+	}
 	var open []string
 	// An empty root hides every path; Landlock (any ABI) refuses to open one.
 	if !l.isolatedRoot() && l.Landlock == 0 {
@@ -88,6 +92,7 @@ func (l Level) String() string {
 	add(l.Landlock > 0, "landlock v"+strconv.Itoa(l.Landlock))
 	add(l.LandlockSockets, "landlock sockets")
 	add(l.Seccomp, "seccomp")
+	add(l.Seatbelt, "seatbelt")
 	add(l.NoNewPrivs, "no-new-privs")
 	add(l.Limits, "limits")
 	if !l.AllThreads {

@@ -7,10 +7,11 @@
 //     Every read unlocks the collection through the keyring daemon's own prompt (user presence, DV-3) and locks it
 //     again right after. The D-Bus calls are behind the small interface SecretAPI; the desktop module implements it
 //     with godbus, tests with a fake.
+//   - Enclave (macOS, 07 KS-26…KS-30): the ECDH secret of a Secure Enclave key that asks for Touch ID or the login
+//     password on every use. The calls are behind EnclaveAPI; the desktop module implements it with CryptoKit.
 //   - File (07 KS-6): a 0600 file without user presence, like the CLI. Only for an explicit setting.
 //
-// macOS (Keychain with a Secure Enclave key) and Windows (TPM key with Windows Hello) implement Store later
-// (OI-71), a TPM2 store on Linux as well (OI-72).
+// Windows (TPM key with Windows Hello) implements Store later (OI-71).
 package keystore
 
 import (
@@ -31,11 +32,13 @@ const (
 	KindFile          = "file"
 	// KindTPM2 is the TPM2 key store of the CLI (07 KS-17…KS-24), in internal/keystore/tpmstore.
 	KindTPM2 = "tpm2"
+	// KindEnclave is the key store of the macOS desktop app (07 KS-26…KS-30).
+	KindEnclave = "secure-enclave"
 )
 
 // Store keeps one platform secret per store id.
 type Store interface {
-	// Kind names the store (KindSecretService, KindFile, KindTPM2).
+	// Kind names the store (KindSecretService, KindFile, KindTPM2, KindEnclave).
 	Kind() string
 	// Create generates a new platform secret, stores it under id and returns it. An existing secret of id is
 	// replaced.

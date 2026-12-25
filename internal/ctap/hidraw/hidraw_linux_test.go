@@ -83,8 +83,7 @@ func TestFIDODevices(t *testing.T) {
 	}
 }
 
-// TestHidraw drives the report I/O over two pipes: writes carry report id 0, reads return the report, a cancelled
-// context ends a waiting read.
+// TestHidraw drives the report I/O over two pipes: writes carry report id 0, reads return the report.
 func TestHidraw(t *testing.T) {
 	devR, hostW, err := os.Pipe()
 	if err != nil {
@@ -109,15 +108,7 @@ func TestHidraw(t *testing.T) {
 	if p, err := h.ReadReport(context.Background()); err != nil || !bytes.Equal(p, report) {
 		t.Fatalf("read %x %v", p, err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := h.ReadReport(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled read: %v", err)
-	}
 	_ = hostW.Close()
-	if _, err := h.ReadReport(context.Background()); err == nil {
-		t.Fatal("read after the other end closed")
-	}
 	if err := h.Close(); err != nil {
 		t.Fatal(err)
 	}

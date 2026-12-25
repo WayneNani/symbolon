@@ -103,17 +103,19 @@ confirmation (§3.1, CF-5), because only a confirmed device registers passkeys (
   authority (AK-3) and checks `ak_commit` (AK-2). It creates its own device authority and appends `add-authority`
   signed by the passkey authority. The device is **unconfirmed** until §3.1 completes (AL-12, 07 §4). All other
   devices are notified (AL-11).
-- **CLI (and the desktop app on Linux):** a FIDO2 security key with `hmac-secret` over CTAP2 (§2.1, salt per PK-2)
-  works like a PRF passkey (and the device is unconfirmed in the same way). Without a security key the CLI is paired
-  (§3). There is no browser hand-off.
+- **CLI (and the desktop app on Linux and macOS):** a FIDO2 security key with `hmac-secret` over CTAP2 (§2.1, salt per
+  PK-2) works like a PRF passkey (and the device is unconfirmed in the same way). Without a security key the CLI is
+  paired (§3). There is no browser hand-off.
 
 ### 2.1 Security keys over CTAP2 (native clients without a browser, AP 2.3)
 
-Clients that have no platform passkey API with PRF (the CLI on every system, the desktop app on Linux) talk to a FIDO2
+Clients that have no platform passkey API with PRF (the CLI and the desktop app on Linux and macOS) talk to a FIDO2
 security key directly: CTAP 2.0/2.1 over USB HID (CTAPHID). The client takes the role that a browser plays for a web
-page: it builds the client data, chooses the RP ID, runs user verification and evaluates `hmac-secret`. macOS and
-Windows use their platform APIs instead (AuthenticationServices, `webauthn.dll`; OI-230); NFC, BLE and hybrid
-transports are not supported (OI-231).
+page: it builds the client data, chooses the RP ID, runs user verification and evaluates `hmac-secret`. macOS
+allows this without a signed app or an entitlement. Its AuthenticationServices needs both, offers the PRF of a
+security key only from macOS 26.4 on and shows a system dialog for every request, which rules out the silent probe of
+SK-7; it stays the way for platform passkeys (OI-230). Windows uses its platform API (`webauthn.dll`, OI-230); NFC, BLE
+and hybrid transports are not supported (OI-231).
 
 - SK-1 (RP ID and client data): the RP ID is the account's RP ID pinned in the client state (02 §13 RI-2, 07 RI-7):
   `symbolon.space` or the per-deployment RP ID chosen at account creation. It never comes from the server; the user
@@ -131,7 +133,10 @@ transports are not supported (OI-231).
 - SK-2 (transport): the client finds authenticators as HID devices whose report descriptor declares usage page
   `0xF1D0`, usage `0x01` (Linux: `/sys/class/hidraw/*/device/report_descriptor`, `/dev/hidraw*`); every descriptor,
   opened directly (CLI, desktop app) or received from the broker, passes the checks of 27 HB-3 before any CTAP
-  traffic, so a uhid device or a node on another bus is refused (`ctap.ErrDevice`) in the CLI as well. It allocates a
+  traffic, so a uhid device or a node on another bus is refused (`ctap.ErrDevice`) in the CLI as well. On macOS the
+  client reads the same descriptor from IOKit (`IOHIDDevice`, `ReportDescriptor`) and refuses a device that has no
+  `IOUSBHostInterface` above it in the kernel's device tree (a software device, whatever transport it claims) or whose
+  input reports are not 64 bytes; a build without cgo has no transport there (`ctap.ErrUnsupported`). It allocates a
   channel with `CTAPHID_INIT` and a random 8-byte nonce (a response with another nonce is ignored), sends CTAP2
   commands with `CTAPHID_CBOR`, follows `KEEPALIVE` (status `UPNEEDED` → the UI asks for a touch), sends
   `CTAPHID_CANCEL` when the user aborts and gives up after 60 s without an answer. The authenticator is not trusted to
@@ -270,13 +275,13 @@ transports are not supported (OI-231).
     credential for it).
   - **RP ID domain.** Whoever controls the RP ID's domain could serve a page that asks for the credential (02 §13,
     00 known limits): with an own RP ID under the operator's domain that is the operator.
-  - **Local processes and devices.** Another process of the same user can open `/dev/hidraw*` as well and ask the
-    key; it still needs the touch and the PIN, so it is the compromised endpoint of 00. A USB device that pretends to
-    be an authenticator can answer anything: a wrong PRF output stops at PK-4, malformed answers at SK-2/SK-3; it
-    learns `LEFT(SHA-256(PIN), 16)` like any CTAP authenticator the user gives the PIN to.
-- SK-10 (system access, Linux): the user needs read and write access to the key's `/dev/hidraw*` node; current
-  systemd grants it to the logged-in user for FIDO devices (`uaccess`), older systems need the vendor's udev rule.
-  The client does not run with extra privileges.
+  - **Local processes and devices.** Another process of the same user can open the key (`/dev/hidraw*`, IOKit) as well
+    and ask it; it still needs the touch and the PIN, so it is the compromised endpoint of 00. A USB device that
+    pretends to be an authenticator can answer anything: a wrong PRF output stops at PK-4, malformed answers at
+    SK-2/SK-3; it learns `LEFT(SHA-256(PIN), 16)` like any CTAP authenticator the user gives the PIN to.
+- SK-10 (system access): on macOS the logged-in user may open FIDO devices without further rights. On Linux the user
+  needs read and write access to the key's `/dev/hidraw*` node; current systemd grants it to the logged-in user for FIDO
+  devices (`uaccess`), older systems need the vendor's udev rule. The client does not run with extra privileges.
 
 ## 3. Device pairing (review C2)
 

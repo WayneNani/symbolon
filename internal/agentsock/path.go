@@ -10,8 +10,8 @@ import (
 
 // Errors of this package.
 var (
-	// ErrNoRuntimeDir reports a Linux session without XDG_RUNTIME_DIR (no fallback to /tmp).
-	ErrNoRuntimeDir = errors.New("agentsock: XDG_RUNTIME_DIR is not set; start the agent in a user session or pass --socket")
+	// ErrNoRuntimeDir reports a Linux session without XDG_RUNTIME_DIR (no fallback to /tmp) or a macOS one without HOME.
+	ErrNoRuntimeDir = errors.New("agentsock: XDG_RUNTIME_DIR (on macOS HOME) is not set; start the agent in a user session or pass --socket")
 	// ErrPathTooLong reports a socket path above the limit of the platform.
 	ErrPathTooLong = errors.New("agentsock: socket path too long")
 	// ErrUnsupported reports a platform without an agent transport (Windows: named pipe in 2.12).
@@ -46,7 +46,11 @@ func socketPath(getenv func(string) string, goos, linuxName, darwinName string) 
 	case "linux":
 		return linuxPath(getenv, linuxName)
 	case "darwin":
-		return checkLength(filepath.Join(getenv("HOME"), ".symbolon", "s", darwinName), maxPathDarwin)
+		home := getenv("HOME")
+		if home == "" {
+			return "", ErrNoRuntimeDir
+		}
+		return checkLength(filepath.Join(home, ".symbolon", "s", darwinName), maxPathDarwin)
 	}
 	return "", ErrUnsupported
 }

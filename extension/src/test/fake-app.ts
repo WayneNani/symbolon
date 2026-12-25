@@ -14,18 +14,21 @@ export class Pipe {
   private readonly toExt: unknown[] = [];
   private appWaiters: ((m: unknown) => void)[] = [];
   private extWaiters: ((m: unknown) => void)[] = [];
-  closed = false;
-
   /** The extension's end. */
-  readonly ext: Channel = {
+  readonly ext: Channel & { closed: boolean } = {
+    closed: false,
     send: (m: ToApp) => {
       this.deliver(this.toApp, this.appWaiters, JSON.parse(JSON.stringify(encode(m))));
     },
     receive: async () => decodeFromApp(await this.take(this.toExt, this.extWaiters)),
     close: () => {
-      this.closed = true;
+      this.ext.closed = true;
     },
   };
+
+  get closed(): boolean {
+    return this.ext.closed;
+  }
 
   sendToExt(m: unknown): void {
     this.deliver(this.toExt, this.extWaiters, m);

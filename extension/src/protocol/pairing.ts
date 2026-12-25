@@ -13,6 +13,7 @@ export interface Pairing {
 }
 
 export class PairingError extends Error {
+  /** "code": a wrong code that may be tried again; "confirm": the pairing failed for good. */
   constructor(readonly reason: 'code' | 'confirm') {
     super(`pairing: ${reason}`);
     this.name = 'PairingError';
@@ -44,7 +45,7 @@ export async function startPairing(subtle: SubtleCrypto, random: (n: number) => 
     codeE,
     async finish(typed: string): Promise<Pairing> {
       if (tries >= maxTries) {
-        throw new PairingError('code');
+        throw new PairingError('confirm');
       }
       done ??= expect(ch, 'pair-done');
       const m = await done;
@@ -57,6 +58,7 @@ export async function startPairing(subtle: SubtleCrypto, random: (n: number) => 
       if (!equalBytes(utf8(typed.replace(/\s/g, '')), utf8(codeA))) {
         if (tries >= maxTries) {
           key.fill(0);
+          throw new PairingError('confirm');
         }
         throw new PairingError('code');
       }

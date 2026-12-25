@@ -18,6 +18,7 @@ function state(fields: Partial<PopupState> = {}): PopupState {
       { id: 'v:2', title: '', username: 'admin', totp: false },
     ],
     pending: null,
+    pairCode: null,
     ...fields,
   };
 }
@@ -240,6 +241,15 @@ describe('Popup', () => {
     await flush();
     expect(calls.at(-2)).toEqual({ kind: 'pair-finish', code: '615204' });
     expect(root.querySelector('.msg.ok[role="status"]')?.textContent).toBe('Gekoppelt.');
+    // A popup opened again goes on with the running pairing.
+    await setup(ok(state({ paired: false, pairCode: '48213907' }))).load();
+    expect(root.querySelector('[data-testid="code-e"]')?.textContent).toBe('4821 3907');
+    // A pairing that failed for good offers a new start.
+    await setup(ok(state({ paired: false, pairCode: '48213907' })), () => ({ ok: false, error: 'pairing-confirm' })).load();
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flush();
+    expect(root.textContent).toContain(text['error.pairing-confirm']);
+    expect(document.activeElement).toBe(byText('Mit der Desktop-App koppeln'));
     // A failed reload keeps what is shown.
     const q = setup(ok(state({ paired: false })), () => ({ ok: true }), () => ({ ok: false, error: 'x' }));
     await q.load();

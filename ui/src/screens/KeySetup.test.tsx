@@ -74,7 +74,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     await waitFor(() => {
       expect(keyChoice.checked).toBe(true);
     });
-    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Mit dem Schlüsselbund des Systems' }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Mit dem Schlüsselspeicher des Systems' }).checked).toBe(false);
     expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Nur dieses Gerät schützen' }).checked).toBe(false);
     expect(screen.getByText(/wird ein Schlüssel zu deinem Konto: Wer ihn und seine PIN hat/)).toBeTruthy();
     expect(screen.getByText(/Dieses bleibt unbestätigt, und alle deine Geräte erfahren davon/)).toBeTruthy();
@@ -250,7 +250,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
   it('takes the system key store when chosen, and offers only it without key access', async () => {
     const { user, account } = setup();
     await fill(user);
-    await user.click(await screen.findByRole('radio', { name: 'Mit dem Schlüsselbund des Systems' }));
+    await user.click(await screen.findByRole('radio', { name: 'Mit dem Schlüsselspeicher des Systems' }));
     expect(screen.getByText(/mit der Anmeldung des Systems entsperrt/)).toBeTruthy();
     await expectAccessible();
     const begin = vi.spyOn(account, 'beginKeySetup');
@@ -262,7 +262,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
   it('offers only the system key store when the app reaches no keys', async () => {
     const { user, account } = setup({});
     await fill(user);
-    expect(screen.getByText('Dieses Gerät wird mit dem Schlüsselbund des Systems geschützt.')).toBeTruthy();
+    expect(screen.getByText('Dieses Gerät wird mit dem Schlüsselspeicher des Systems geschützt.')).toBeTruthy();
     expect(screen.queryByRole('radio')).toBeNull();
     await expect(
       account.beginKeySetup({ server: 'https://x', handle: 'h', deviceName: 'd', rpId: '', invite: 'i' }, false),
@@ -278,7 +278,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     const user = userEvent.setup();
     render(<App backend={backend} />);
     await fill(user);
-    expect(await screen.findByText('Dieses Gerät wird mit dem Schlüsselbund des Systems geschützt.')).toBeTruthy();
+    expect(await screen.findByText('Dieses Gerät wird mit dem Schlüsselspeicher des Systems geschützt.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Weiter zu den Codes' })).toBeTruthy();
   });
 

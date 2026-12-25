@@ -350,7 +350,7 @@ func TestSecretServiceFaults(t *testing.T) {
 
 func TestInvalidIDs(t *testing.T) {
 	ctx := context.Background()
-	stores := []Store{SecretService{API: newFake()}, File{Dir: t.TempDir()}}
+	stores := []Store{SecretService{API: newFake()}, File{Dir: t.TempDir()}, Enclave{Dir: t.TempDir(), API: &fakeEnclave{}}}
 	for _, s := range stores {
 		for _, id := range []string{"", "../etc", strings.Repeat("A", 32), strings.Repeat("g", 32),
 			strings.Repeat("0", 31), "0123456789abcdef0123456789abcde/"} {

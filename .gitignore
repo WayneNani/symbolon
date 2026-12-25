@@ -15,6 +15,8 @@ __pycache__/
 /desktop/frontend/dist/*
 !/desktop/frontend/dist/.gitkeep
 /desktop/symbolon-desktop
+# Swift part of the macOS key store (go generate ./internal/enclave in desktop/)
+/desktop/internal/enclave/libsymbolonenclave.a
 # fail files of rapid (counterexamples of a local run)
 **/testdata/rapid/
 

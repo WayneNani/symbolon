@@ -239,9 +239,9 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     await user.click(await card().findByRole('button', { name: 'Nur noch mit Sicherheitsschlüssel entsperren' }));
     const dialog = await screen.findByRole('dialog', { name: 'Nur noch mit Sicherheitsschlüssel entsperren?' });
     expect(dialog.textContent).toContain('Einer der eingetragenen Schlüssel bestätigt das mit Berührung und PIN');
-    expect(dialog.textContent).toContain('die Kopie im Schlüsselbund gelöscht.');
+    expect(dialog.textContent).toContain('die Kopie im Schlüsselspeicher gelöscht.');
     expect(dialog.textContent).toContain('Der letzte Schlüssel lässt sich dann nicht mehr entfernen.');
-    expect(dialog.textContent).toContain('„software“');
+    expect(dialog.textContent).toContain('Die Einstufung des Geräts ändert sich dadurch nicht.');
     expect(dialog.textContent).not.toContain('Trage vorher einen zweiten ein');
     await expectAccessible();
     await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));

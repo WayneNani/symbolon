@@ -429,9 +429,9 @@ dass die D-Bus-Service-Datei exportiert ist (Start bei Bedarf). Den Weg App → 
 Im Release (OI-162) baut `release.yml` das Bundle auf zwei Runnern und vergleicht beide byte-genau (dazu die
 Dateiliste mit den OSTree-Prüfsummen, `symbolon-desktop.flatpak.files`, damit ein Unterschied zeigt, welche Datei
 abweicht), ebenso das Bundle des Vermittlers; `scripts/release-verify.sh` baut beide noch einmal. Die Bundles stehen
-als `symbolon-desktop.flatpak` und `symbolon-hid.flatpak` im Release und damit in `SHA256SUMS`. Wie es zu den
-Nutzern kommt (eigenes Repository mit GPG-Schlüssel, nur Bundle,
-Flathub), entscheidet der Owner (OI-161); bis dahin: Bundle laden, gegen `SHA256SUMS` prüfen, `flatpak install`.
+als `symbolon-desktop.flatpak` und `symbolon-hid.flatpak` im Release und damit in `SHA256SUMS`. Zur 1.0
+kommt ein eigenes Flatpak-Repository mit GPG-Schlüssel dazu, aus dem auch ein als Datei installiertes Bundle seine
+Updates bekommt (entschieden, OI-161); bis dahin: Bundle laden, gegen `SHA256SUMS` prüfen, `flatpak install`.
 
 Sandbox: Fenster (Wayland, X11 nur als Rückfall), GPU, Netz, `org.freedesktop.secrets` (eigene Sammlung im
 Schlüsselbund, spec/07 KS-1) und logind auf dem System-Bus (Sperren bei Bildschirmsperre). **Kein Zugriff auf das
@@ -439,8 +439,7 @@ Home-Verzeichnis.** Der SSH-Agent-Socket liegt in `$XDG_RUNTIME_DIR/app/space.sy
 (für den Host unter demselben Pfad sichtbar; `IdentityAgent` entsprechend setzen). Grenzen: Die Dateidialoge von
 Wails v2 sind keine Portale und sehen nur die Sandbox (Anhänge, Import, Export; OI-161); die Bestätigung des
 SSH-Agenten kann das anfragende Programm nicht nennen (eigener PID-Namensraum). In der Sandbox aktualisiert sich die
-App nicht selbst; das macht `flatpak update` aus dem eigenen Repository (OI-161: Repository mit GPG-Schlüssel, später
-Flathub).
+App nicht selbst; das macht `flatpak update` aus dem eigenen Repository (OI-161).
 
 ### Rauchtest in der Sandbox
 

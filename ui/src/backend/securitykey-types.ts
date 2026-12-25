@@ -79,7 +79,8 @@ export interface SecurityKeyBackend {
   /**
    * Adds the one connected key (unlocked only; KS-9, KS-14c): four touches, the PIN once as for
    * unlockWithSecurityKey. Rejects "security-key-enrolled" for a key that already unlocks this device,
-   * "security-key-unsuitable" for a key that fails KS-14c 1 or 2, and "invalid" when `max` keys are enrolled.
+   * "security-key-unsuitable" for a key that fails KS-14c 1 or 2, "security-key-unconfirmed" for one that fails 3 on
+   * a device with storage "hardware" (KS-14d), and "invalid" when `max` keys are enrolled.
    */
   enrollSecurityKey(pin: string): Promise<void>;
   /**

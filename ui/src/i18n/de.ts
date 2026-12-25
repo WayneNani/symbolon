@@ -116,6 +116,8 @@ export const de = {
     'Kein passender Sicherheitsschlüssel: Schlüssel anschließen (genau einen beim Einrichten), berühren, wenn er blinkt; eine gesperrte PIN setzt nur das Werkzeug des Herstellers zurück.',
   'error.security-key-unsuitable':
     'Der Schlüssel ist ungeeignet: Er braucht hmac-secret und eine PIN oder eingebaute Prüfung und muss Prüfung und Berührung trennen.',
+  'error.security-key-unconfirmed':
+    'Die Herkunft des Schlüssels ist nicht bestätigt (Software-Authentifikator oder unbekanntes Modell). Dieses Gerät ist als hardwaregeschützt registriert und nimmt ihn deshalb nicht an.',
   'error.security-key-enrolled': 'Dieser Schlüssel entsperrt das Gerät schon. Schließe einen anderen an.',
   'error.security-key-last': 'Der letzte Schlüssel lässt sich nicht entfernen, weil nur noch Schlüssel dieses Gerät öffnen.',
   'error.security-key-broker':

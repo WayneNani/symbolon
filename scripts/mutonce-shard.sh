@@ -8,8 +8,8 @@
 #   MUTONCE_MINUTES  <unit>=<minutes> of the slow units; the others count as 1. Only the balance depends on it: a new
 #                    package is in a shard without an entry, an entry without a unit is skipped.
 #   MUTONCE_OUT      directory of the JSON reports (default out/mutation)
-# The longest unit goes first, each to the shard with the least to do, so the shards 1 to <shards> together hold every
-# unit exactly once (TestMutonceShards in internal/releaseflow).
+# scripts/share-out.sh makes the shards; together they hold every unit exactly once (TestMutonceShards in
+# internal/releaseflow).
 set -euo pipefail
 
 usage() {
@@ -18,15 +18,7 @@ usage() {
 }
 
 list() {
-  if ! [[ "$1" =~ ^[1-9][0-9]?$ && "$2" =~ ^[1-9][0-9]?$ ]] || [ "$1" -gt "$2" ]; then
-    echo "mutonce-shard: no shard $1 of $2" >&2
-    return 1
-  fi
-  tr -s ' \n' '\n' <<< "${MUTONCE_UNITS:?}" | sed '/^$/d' | awk -v minutes="${MUTONCE_MINUTES:-}" '
-    BEGIN { k = split(minutes, m, " "); for (j = 1; j <= k; j++) { split(m[j], e, "="); w[e[1]] = e[2] } }
-    { print ($0 in w ? w[$0] : 1), $0 }' | LC_ALL=C sort -k1,1nr -k2,2 | awk -v i="$1" -v n="$2" '
-    { min = 1; for (s = 2; s <= n; s++) if (load[s] + 0 < load[min] + 0) min = s
-      load[min] += $1; if (min == i) print $2 }'
+  tr -s ' \n' '\n' <<< "${MUTONCE_UNITS:?}" | scripts/share-out.sh "$1" "$2" "${MUTONCE_MINUTES:-}"
 }
 
 run() {

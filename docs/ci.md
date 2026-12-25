@@ -13,7 +13,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli` (vier Teile), `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `macos`, `runtime`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
 | `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
@@ -27,30 +27,31 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 `repo-hygiene`, damit die langen nicht auf einen Platz warten. Alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; die Fehler-Sweeps von
 `cmd/symbolon` schreiben und `fsync`en tausende kleine Dateien).
 
-- **changes:** entscheidet, ob die optionalen Jobs laufen: `android` und `android-emulator` bei Änderungen in
+- **changes:** entscheidet, ob die optionalen Jobs laufen (`macos` siehe unten): `android` und `android-emulator` bei Änderungen in
   `android/`, `mobile/` oder `tools/android/`, `extension-e2e` bei Änderungen in `extension/`, `cmd/symbolon-nm/`,
   `internal/nmhost/`, `internal/vaultapp/` oder `core/browserext/`; beide auch bei `go.mod`, `go.sum`, `Makefile`
   und `ci.yml`. Verglichen wird im Pull Request mit der Basis, beim Push mit dem vorigen Kopf von `main`. Ein
   Start von Hand, der Aufruf aus `nightly.yml` und ein Push ohne brauchbaren Vorgänger lassen alles laufen. Ein
   übersprungener Job zählt für die Required Checks als bestanden.
-- **go:** `go build`/`go vet`, alle Tests ohne Race-Detektor (mit privatem `dbus-daemon` und swtpm für den
+- **go:** `go build`/`go vet`, die Tests ohne Race-Detektor (im Pull Request und beim Push ohne `cmd/symbolon` und
+  `internal/vaultapp`, deren Tests auch in `race-cli`, `race-vaultapp` und `gates-rest` laufen; nachts alle; mit privatem `dbus-daemon` und swtpm für den
   TPM2-Schlüsselspeicher, `SYMBOLON_TEST_SWTPM=1`; die Server-Tests überspringen ohne Datenbank), die Tests von
   `tools/cbordiff` (`core/cbor` gegen den Fall-Generator des nächtlichen Vergleichs, unter einer Sekunde), `make vuln` und
   `make unicode-version` (`TestUnicodeVersion` von `core/text` im Wurzel-, Desktop- und gobind-Modul: die NFC-Tabellen
   jedes ausgelieferten Binarys haben die Unicode-Version des Formats, spec/01 EN-4a; ein Update von
   `golang.org/x/text` oder von Go, das sie ändert, scheitert hier). Fuzzing läuft nur nachts.
-- **race-core, race:** `make race-core`, alles unter `core/` mit `-race`, und `make race-rest`, alle übrigen Pakete außer `cmd/symbolon`, `internal/vaultapp` und `server/` (mit swtpm).
+- **race-core, race:** `make race-core`, alles unter `core/` mit `-race` (`core/sync` und `core/crypto` in je vier Teilen), und `make race-rest`, alle übrigen Pakete außer `cmd/symbolon`, `internal/vaultapp` und `server/` (mit swtpm).
 - **race-vaultapp:** `make race-vaultapp`: die Tests von `internal/vaultapp` in vier Teilen gleichzeitig in einem Job,
-  denn nacheinander nutzen sie nur einen Kern. Verteilt wie bei `race-cli`, die langsamen aus `RACE_APP_HEAVY`.
-- **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Top-Level-Tests von `cmd/symbolon` auf vier Jobs
-  verteilt, zusammen jeder Test genau einmal. Erst die langsamen aus `RACE_CLI_HEAVY` (Makefile), dann die übrigen
-  sortiert, hin und her ausgeteilt (1 2 3 4 4 3 2 1 …), damit sich die langsamen nicht in einem Shard sammeln.
+  denn nacheinander nutzen sie nur einen Kern.
+- **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Tests von `cmd/symbolon` in vier etwa gleich langen
+  Teilen. `scripts/share-out.sh` verteilt nach der Dauer der langsamen Tests (`SECONDS_…` im Makefile); dass die Teile
+  zusammen jeden Test genau einmal enthalten, prüft `TestTestParts`.
 - **runtimesecret:** `make runtimesecret`: alles baut mit `GOEXPERIMENT=runtimesecret`, und die Pakete, deren
   Geheimnisse durch `crypto.Erase` laufen (`core/crypto`, Konto, Einträge, Logs, Sync, Notfallzugang, Maschinen,
   Agenten, `internal/vaultapp`), bestehen ihre Tests damit, einschließlich `internal/erasetest` (der Stack ist nach
   `Erase` gelöscht; spec/01 §14, MH-4). Release-Builds für Linux setzen das Experiment auch.
 - **gates, gates-rest:** Bedingungsabdeckung und MC/DC mit mutonce, je Paket: in `gates` die strengen Pakete 100 %
-  (`make mcdc`), in `gates-rest` die übrigen ≥ 90 % (`make mcdc-rest`, braucht swtpm: die Tests von `internal/tpm2`, `internal/keystore/tpmstore` und dem TPM-Teil von
+  (`make mcdc`), die übrigen ≥ 90 % (`make mcdc-rest`, `cmd/symbolon` in `gates-rest`, der Rest in `gates`; braucht swtpm: die Tests von `internal/tpm2`, `internal/keystore/tpmstore` und dem TPM-Teil von
   `cmd/symbolon` laufen gegen einen Software-TPM), Entscheidungen mit `&&`/`||` überall vollständig; `gates` prüft dazu die
   Anweisungsabdeckung (`make cover`, jedes Paket von `core/` einmal, alle in einem Lauf). swtpm hält seinen Zustand unter `SYMBOLON_SWTPM_DIR=/tmp`, weil Ubuntus
   AppArmor-Profil für swtpm `/dev/shm` (`TMPDIR`) womöglich nicht erlaubt. Bis 2026-12-20 lief die Bedingungsabdeckung mit gobco in den Jobs `condcov` und `condcov-heavy`.
@@ -86,6 +87,11 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
   Tests, Android Lint und Release-APK (`make android-check`).
 - **android-emulator:** baut die Debug- und die Test-APK selbst (`make android-apk`), statt auf `android` zu warten; Emulator mit KVM in `tools/android/Containerfile.emulator`,
   Instrumentierungs- und Rauchtests.
+- **macos:** auf einem Mac mit Apple-Chip, bei Änderungen in `desktop/`, `ui/`, `internal/` oder `tools/desktop/`: baut das
+  App-Bundle (`tools/desktop/macos.sh`: cgo, Objective-C, Swift) und testet die Pakete mit eigenem Mac-Code. Tests mit Touch
+  ID und Secure Enclave überspringen sich dort; sie laufen von Hand auf einem echten Mac.
+- **runtime** (nur Pull Requests): nennt die Dauer jedes Jobs. Über 8 Minuten gibt es eine Warnung, über 12 Minuten ist der
+  Job rot (docs/engineering.md, „Testing standard“ 12).
 - **desktop-cross:** Cross-Compile der plattformunabhängigen Pakete für darwin und windows.
 - **repo-hygiene:** gitleaks über die ganze Historie, actionlint (mit dem shellcheck des Runners), zizmor
   (offline, über `pipx`).
@@ -255,6 +261,13 @@ und `race-core`. Der nächste Pull Request brauchte damit 15 min: `gates` 14,8 m
 die Anweisungsabdeckung die strengen Pakete zweimal testete, und `android-emulator` war erst nach 14,5 min fertig, weil er auf
 `android` wartete und dieser 2 min auf einen Platz. Deshalb `gates-rest`, ein gemeinsamer Lauf für `make cover` (lokal
 1,3 min statt 4,6 min auf GitHub) und die eigenen APKs in `android-emulator`.
+
+Am 25. Dezember 2026 brauchte ein Pull Request 10 min (`race-core` 10,2, `go` 9,8, `race-cli-3` 8,8, `gates-rest` 8,2). Die
+Tests von `cmd/symbolon` liefen dreimal, `core/sync` begann erst zur Hälfte, und die Teile von `race-cli` dauerten 4,8 bis
+8,8 min. Deshalb die Auswahl in `go`, die Teile nach gemessener Dauer und die Hälfte von `make mcdc-rest` in `gates`.
+Lokal war es fast immer die Platte: `testing.TempDir` nimmt `GOTMPDIR` vor `TMPDIR`, und auf btrfs warten die
+Fehler-Sweeps auf `fsync`. `make test` legt die Dateien der Tests deshalb in den RAM (`scripts/ramtest.sh`, mit Obergrenze):
+auf 16 Kernen 2,3 min statt fast 30, `make race` 12,5 min; dabei höchstens 0,7 GB Dateien und immer über 6 GB frei.
 
 ## Der erste Lauf
 

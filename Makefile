@@ -8,54 +8,82 @@ STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover fuzz vet vuln check cover-server generate-api
 
-# cmd/symbolon takes about 10 minutes under -race on a loaded machine: longer than go test's default of 10.
+# Longer than go test's default of 10 minutes, for a loaded machine.
 TEST_TIMEOUT := 30m
+# The tests' files in RAM, with a limit (scripts/ramtest.sh).
+RAMTEST := nice -n 10 scripts/ramtest.sh
 
+# Packages whose tests take minutes on one core run in PARTS parallel test runs (part-<n>-<package>), the others as
+# usual (test-rest; core-rest and noncore-rest for the CI). test and race run everything. RACE=-race: race detector.
+SPLIT_PKGS := core/crypto core/sync internal/vaultapp
+PARTS      := 1 2 3 4
+parts       = $(foreach p,$(1),$(foreach n,$(PARTS),part-$(n)-$(p)))
+# <test>=<seconds> of the slow tests, only for the balance (scripts/share-out.sh; measured on 2026-12-26, make slow-tests).
+SECONDS_core/crypto := TestSLHACVPKeyGen=35 TestSLHFault=28 TestSLH=28 TestSLHACVPSigGen=26 \
+  TestImportPrimitiveBoundaries=22 FuzzVerifySLH=21 TestDeriveTPMPIN=10 TestGenerateSSHKey=9 TestSLHSeedOrder=7
+SECONDS_core/sync := TestRule_RV9_RaceAnywhere=24 TestRule_RV9_Crash=15 TestRule_RV9_CrashFork=14 \
+  TestKeepPositionsFailures=13 TestUploadOrder=10
+SECONDS_internal/vaultapp := TestLockSweepRotation=69 TestFaultSweeps=65 TestImportPasswordAndKDF=41 \
+  TestWaitingVaultKinds=9 TestCheckContactKey=8 TestSaveToPersonal=7
+SECONDS_cmd/symbolon := TestRemovalSweep=58 TestHealthFaults=51 TestAccessCLISweeps=48 TestAccountExportFaults=46 \
+  TestSSHKeyReadFailures=45 TestSharingFaults=45 TestRecoveryRevokeFaults=45 TestRotationStoreFaults=44 \
+  TestReuploadFaults=44 TestAnhaengeFaults=44 TestKeyChangeFaults=43 TestSSHLocalFiles=41 TestDeviceRemovalFaults=40 \
+  TestForkFaults=39 TestSSHAgentStartFaults=38 TestRecoveryReadFaults=35 TestVaultForkFaults=34 \
+  TestRotationOrgVault=30 TestTrashPurgeExpiredFaults=29 TestEmergencyFaults=25 TestForkResolveInterrupted=23 \
+  TestMachineEdges=21 TestVaultAudit=17 TestAnhaengeReadFaults=17 TestAccountDeleteFaults=15 TestTransportFaults=15 \
+  TestImportExportFaults=14 TestStoreFaults=9
+# $(1) package directory, $(2) part, $(3) number of parts: the tests of the part, one per line (TestTestParts).
+test_part = sed -nE 's/^func ((Test|Fuzz|Example)[A-Za-z0-9_]*)\(([a-z]+ \*testing\.[TF])?\).*/\1/p' $(1)/*_test.go | \
+  scripts/share-out.sh $(2) $(3) "$(SECONDS_$(1))"
+run_part  = names="$$($(call test_part,$(1),$(2),$(3)) | paste -sd'|' -)" && test -n "$$names" && \
+  go test $(RACE) -timeout $(TEST_TIMEOUT) -count=1 -run "^($$names)$$" ./$(1)
+
+.PHONY: test-parallel test-rest core-parallel core-rest noncore-rest $(call parts,$(SPLIT_PKGS))
 test:
-	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -count=1 ./...
-
+	@$(RAMTEST) $(MAKE) --no-print-directory -j 5 -Otarget test-parallel
 race:
-	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 ./...
+	@$(RAMTEST) $(MAKE) --no-print-directory -j 5 -Otarget test-parallel RACE=-race
+test-parallel: $(call parts,$(SPLIT_PKGS)) test-rest
+core-parallel: $(call parts,$(filter core/%,$(SPLIT_PKGS))) core-rest
+define part_rule
+part-$(1)-$(2):
+	@$$(call run_part,$(2),$(1),$(words $(PARTS)))
+endef
+$(foreach p,$(SPLIT_PKGS),$(foreach n,$(PARTS),$(eval $(call part_rule,$(n),$(p)))))
 
-# The CI splits the race run (docs/ci.md): race-core is core/, race-rest every other package except cmd/symbolon,
-# internal/vaultapp and server/ (the server runs under -race in the server-db job, against Postgres); race-cli runs shard SHARD of SHARDS of
-# cmd/symbolon's top-level tests, so SHARD=1..SHARDS together run every test once; race-vaultapp runs the four shards
-# of internal/vaultapp at the same time, since its tests use one core. Order: the slow tests of RACE_CLI_HEAVY and
-# RACE_APP_HEAVY (slowest first, measured under -race; a name that no longer exists is skipped), then the others
-# sorted; dealt out like cards back and forth (1 2 3 4 4 3 2 1 …), so that the slow ones do not meet in one shard.
+# $(1): further grep options for packages to leave out; $(2): grep pattern of the packages to keep.
+run_rest = pkgs="$$(go list ./... | grep -v $(foreach p,$(SPLIT_PKGS),-e '/symbolon/$(p)$$') $(1) | grep '$(2)')" && \
+  test -n "$$pkgs" && go test $(RACE) $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -count=1 $$pkgs
+test-rest:
+	@$(call run_rest,,.)
+core-rest:
+	@$(call run_rest,,/symbolon/core/)
+noncore-rest:
+	@$(call run_rest,-e '/symbolon/core/' -e '/cmd/symbolon$$' -e '/server/',.)
+
+# The race run of the CI (docs/ci.md): race-core is core/, race-vaultapp internal/vaultapp, race-cli part SHARD of
+# SHARDS of cmd/symbolon, race-rest every other package except server/ (which runs under -race in the job server-db,
+# against Postgres).
 SHARDS ?= 4
 SHARD  ?= 1
-RACE_CLI_HEAVY := TestRemovalSweep TestAnhaengeFaults TestImportExportFaults TestRecoveryReadFaults TestVaultForkFaults \
-  TestForkFaults TestAccessCLISweeps TestAnhaengeReadFaults TestRotationReadFaults TestConfirmFaults TestSharingFaults \
-  TestRecoveryRevokeFaults TestAccountExportFaults TestDeviceRemovalFaults TestLostRace TestAgentFaults
-RACE_APP_HEAVY := TestFaultSweeps TestLockSweepRotation TestImportPasswordAndKDF TestWaitingVaultKinds TestCheckContactKey
-# race_list: $(1) package directory, $(2) its slow tests, $(3) shard, $(4) number of shards.
-race_list = sed -nE 's/^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\).*/\1/p' $(1)/*_test.go | LC_ALL=C sort | \
-  awk -v heavy="$(2)" -v n=$(4) -v i=$(3) ' \
-    BEGIN { k = split(heavy, h, " "); for (j = 1; j <= k; j++) rank[h[j]] = j } \
-    { if ($$0 in rank) H[rank[$$0]] = $$0; else R[++r] = $$0 } \
-    END { for (j = 1; j <= k; j++) if (j in H) S[++m] = H[j]; for (j = 1; j <= r; j++) S[++m] = R[j]; \
-          for (j = 1; j <= m; j++) { p = (j - 1) % (2 * n); if ((p < n ? p + 1 : 2 * n - p) == i) print S[j] } }'
-RACE_CLI_LIST = $(call race_list,cmd/symbolon,$(RACE_CLI_HEAVY),$(SHARD),$(SHARDS))
-RACE_APP_SHARDS := race-vaultapp-1 race-vaultapp-2 race-vaultapp-3 race-vaultapp-4
-.PHONY: race-core race-rest race-cli race-cli-list race-vaultapp $(RACE_APP_SHARDS)
-race-vaultapp:
-	@go build -race ./internal/vaultapp
-	@$(MAKE) --no-print-directory -j 4 -O $(RACE_APP_SHARDS)
-$(RACE_APP_SHARDS): race-vaultapp-%:
-	@names="$$($(call race_list,internal/vaultapp,$(RACE_APP_HEAVY),$*,4) | paste -sd'|')" && test -n "$$names" && \
-	  nice -n 10 go test -timeout $(TEST_TIMEOUT) -race -count=1 -run "^($$names)$$" ./internal/vaultapp
+.PHONY: race-core race-rest race-cli race-vaultapp test-part-list slow-tests
 race-core:
-	nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 ./core/...
+	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget core-parallel RACE=-race
+race-vaultapp:
+	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget $(call parts,internal/vaultapp) RACE=-race
 race-rest:
-	@pkgs="$$(go list ./... | grep -v -e '/symbolon/core/' -e '/cmd/symbolon$$' -e '/internal/vaultapp$$' -e '/server/')" && \
-	  test -n "$$pkgs" && \
-	  nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -race -count=1 $$pkgs
-race-cli-list:
-	@$(RACE_CLI_LIST)
+	@$(RAMTEST) $(MAKE) --no-print-directory noncore-rest RACE=-race
+race-cli: RACE := -race
 race-cli:
-	@names="$$($(RACE_CLI_LIST) | paste -sd'|')" && test -n "$$names" && \
-	  nice -n 10 go test -timeout $(TEST_TIMEOUT) -race -count=1 -run "^($$names)$$" ./cmd/symbolon
+	@$(call run_part,cmd/symbolon,$(SHARD),$(SHARDS))
+
+# The tests of part SHARD of SHARDS of a package, and its slowest tests: make slow-tests PKG=core/sync.
+PKG ?= core/sync
+test-part-list:
+	@$(call test_part,$(PKG),$(SHARD),$(SHARDS))
+slow-tests:
+	@$(RAMTEST) go test -count=1 -timeout $(TEST_TIMEOUT) -v ./$(PKG) | \
+	  sed -nE 's/^--- [A-Z]+: ([^ ]+) \(([0-9.]+)s\)/\2 \1/p' | LC_ALL=C sort -rn | head -20
 
 # Test generation (spec/28 CM-17): the tag symbolon_testgen adds a generation with other labels and other lengths
 # (ML-DSA-87, ML-KEM-1024 + P-384, a 176-byte seed) to core/crypto, and the packages of TESTGEN_PKGS run every test on
@@ -201,9 +229,12 @@ mcdc:
 # (Debian/Ubuntu: apt install swtpm; Fedora: dnf install swtpm). `make test` runs them when swtpm is installed.
 SWTPM := $(shell command -v swtpm 2>/dev/null)
 export SYMBOLON_TEST_SWTPM ?= $(if $(SWTPM),1,)
+# MCDC_PART=1 or 2: half of the packages, for the CI jobs gates-rest and gates (cmd/symbolon takes half of the time).
+MCDC_PART ?=
+mcdc_dirs  = $(if $(MCDC_PART),$(shell printf '%s\n' $(MCDC_DIRS) | scripts/share-out.sh $(MCDC_PART) 2 "cmd/symbolon=40"),$(MCDC_DIRS))
 mcdc-rest:
 	@if [ -z "$$SYMBOLON_TEST_SWTPM" ]; then echo "mcdc-rest: swtpm is not installed (the TPM2 key store's tests need it)"; exit 1; fi
-	@scripts/mcdc.sh $(MCDC_MIN) $(addprefix ./,$(MCDC_DIRS))
+	@scripts/mcdc.sh $(MCDC_MIN) $(addprefix ./,$(mcdc_dirs))
 	@scripts/mcdc.sh 0 $(addprefix ./,$(MCDC_ANDOR_DIRS))
 mcdc-server:
 	@if [ -z "$$SYMBOLON_TEST_DATABASE_URL" ]; then echo "mcdc-server: SYMBOLON_TEST_DATABASE_URL is not set"; exit 1; fi

@@ -1,7 +1,7 @@
 name: ci
 
 # Target: about 10 minutes for a push or pull request (docs/ci.md "Laufzeit"): the slow parts run in parallel jobs
-# (race detector of cmd/symbolon in four shards, mutation testing in four parts, server gates apart from the server
+# (race detector of cmd/symbolon in four parts, mutation testing in four parts, server gates apart from the server
 # tests), Android and the extension's end-to-end test only when their parts change. GitHub runs 20 jobs at once: the
 # short jobs start after repo-hygiene, so that the long ones do not wait for a place. A full run of every job (manual
 # start, or nightly.yml after changes on main) is what release.yml requires before a tag.
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Which optional jobs run: android, android-emulator and extension-e2e only when their parts change (pull request:
+  # Which optional jobs run: android, android-emulator, macos and extension-e2e only when their parts change (pull request:
   # against the base; push: against the previous head of main). A manual or nightly run (workflow_dispatch, or
   # workflow_call from nightly.yml) and a push without a usable previous head run everything.
   changes:
@@ -29,6 +29,7 @@ jobs:
     outputs:
       android: ${{ steps.diff.outputs.android }}
       e2e: ${{ steps.diff.outputs.e2e }}
+      macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +42,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         run: |
-          all() { printf 'android=true\ne2e=true\n' >> "$GITHUB_OUTPUT"; echo "full run ($EVENT)"; }
+          all() { printf 'android=true\ne2e=true\nmacos=true\n' >> "$GITHUB_OUTPUT"; echo "full run ($EVENT)"; }
           case "$EVENT" in
             pull_request) range="origin/$BASE_REF...HEAD" ;;
             push)
@@ -56,6 +57,7 @@ jobs:
           {
             echo "android=$(match "^(android|mobile|tools/android)/|^ui/src/backend/values\.json$shared")"
             echo "e2e=$(match "^(extension|cmd/symbolon-nm|internal/nmhost|internal/vaultapp|core/browserext)/$shared")"
+            echo "macos=$(match "^(desktop|ui|internal|cmd/symbolon-nm|tools/desktop)/|^packaging/flatpak/.*\.svg$$shared")"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
@@ -90,8 +92,15 @@ jobs:
         run: |
           go build ./...
           go vet ./...
+      # In a pull request or push without cmd/symbolon and internal/vaultapp, whose tests also run in race-cli-*,
+      # race-vaultapp and gates-rest (there with swtpm). Every other run, the nightly one included, takes all.
       - name: Tests
-        run: go test -count=1 -timeout 30m ./...
+        env:
+          LEAVE_OUT: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '/cmd/symbolon$|/internal/vaultapp$' || '^$' }}
+        run: |
+          pkgs="$(go list ./... | grep -vE "$LEAVE_OUT")"
+          # shellcheck disable=SC2086 # one argument per package
+          go test -count=1 -timeout 30m $pkgs
       # Its own module. The nightly job cbordiff adds the comparison with cbor2 and the generated corpus.
       - name: core/cbor against the case generator of tools/cbordiff
         run: go test -C tools/cbordiff -count=1 ./...
@@ -158,9 +167,13 @@ jobs:
       - name: Tests with race detector (vaultapp)
         run: make race-vaultapp
 
-  # cmd/symbolon under the race detector in four shards (make race-cli: the slow tests spread first, then the rest;
-  # about 10 minutes in one job on four cores, 1.5-3.6 minutes per shard).
-  race-cli-1:
+  # cmd/symbolon under the race detector in four parts of about the same length (Makefile, SECONDS_cmd/symbolon).
+  race-cli:
+    name: race-cli-${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -173,56 +186,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Tests with race detector (shard 1 of 4)
-        run: make race-cli SHARD=1 SHARDS=4
-
-  race-cli-2:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      TMPDIR: /dev/shm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Tests with race detector (shard 2 of 4)
-        run: make race-cli SHARD=2 SHARDS=4
-
-  race-cli-3:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      TMPDIR: /dev/shm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Tests with race detector (shard 3 of 4)
-        run: make race-cli SHARD=3 SHARDS=4
-
-  race-cli-4:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      TMPDIR: /dev/shm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Tests with race detector (shard 4 of 4)
-        run: make race-cli SHARD=4 SHARDS=4
+      - name: Tests with race detector (cmd/symbolon)
+        run: make race-cli SHARD=${{ matrix.part }} SHARDS=${{ strategy.job-total }}
 
   # The crypto with runtime/secret (spec/01 §14, MH-4): everything builds with GOEXPERIMENT=runtimesecret, and the
   # packages whose secrets go through crypto.Erase pass their tests with it, the check that the stack is erased
@@ -248,6 +213,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
+      SYMBOLON_SWTPM_DIR: /tmp
       TMPDIR: /dev/shm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -261,6 +227,12 @@ jobs:
         run: make mcdc
       - name: Statement coverage gate
         run: make cover
+      - name: swtpm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends swtpm
+      - name: MC/DC gate (other packages, mutonce, 90 % per package; cmd/symbolon in gates-rest)
+        run: make mcdc-rest MCDC_PART=2
 
   gates-rest:
     runs-on: ubuntu-24.04
@@ -281,8 +253,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends swtpm
-      - name: MC/DC gate (other packages, mutonce, 90 % per package)
-        run: make mcdc-rest
+      - name: MC/DC gate (cmd/symbolon, mutonce, 90 %; the other packages in gates)
+        run: make mcdc-rest MCDC_PART=1
 
   # Test generation (spec/28 CM-17): the core packages and the harness on accounts of a generation with other labels
   # and other lengths, and the guards that keep it out of every release (make test-testgen).
@@ -635,6 +607,40 @@ jobs:
             done
           done
 
+  # Desktop app for macOS (docs/desktop.md "macOS") on Apple silicon: the code with cgo, Objective-C and Swift, which
+  # nothing else builds, its tests and the app bundle, signed ad hoc. The tests that need Touch ID skip.
+  macos:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          package-manager-cache: false
+      - name: UI bundle
+        run: |
+          npm --prefix ui ci --ignore-scripts
+          npm --prefix ui run build:desktop
+          cp -R ui/dist-desktop/assets desktop/frontend/dist/
+          cp ui/dist-desktop/desktop.html desktop/frontend/dist/index.html
+      - name: App bundle
+        run: tools/desktop/macos.sh
+      - name: Vet and tests of the packages with code for macOS
+        run: |
+          pkgs="./internal/agentsock/... ./internal/ctap/... ./internal/sandbox/... ./internal/importworker/... ./internal/keystore/..."
+          # shellcheck disable=SC2086 # one argument per package
+          go vet $pkgs && go test -count=1 $pkgs
+          cd desktop && go vet -tags desktop,production ./... && go test -count=1 -tags desktop,production ./...
+
   # Recipient page of share links (spec/08 §7): no lifecycle scripts, lint (attack-surface rules), strict typecheck,
   # tests with axe, the Go/WebCrypto vector cross-check and the coverage gate, then the reproducible build compared
   # with the published hashes in share/SHA256SUMS.
@@ -759,3 +765,25 @@ jobs:
       # spec/05 SK-4a 6: the attestation root list is exactly what the signed vendor sources generate.
       - name: Attestation root list
         run: scripts/attestation-roots.sh --check
+
+  # Slow tests are a defect (docs/engineering.md, testing standard 12): a job of a pull request that takes more than 8
+  # minutes gets a warning, one with more than 12 fails this job. needs lists every other job (TestRuntimeJob).
+  runtime:
+    needs: [changes, go, race-core, race, race-vaultapp, race-cli, runtimesecret, gates, gates-rest, testgen,
+      mutation-diff-part, mutation-diff, server-db, server-gates, ssh-interop, lint, ui, desktop-linux, android,
+      android-emulator, desktop-cross, macos, share, extension, extension-e2e, repo-hygiene]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Duration of every job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          gh api --paginate "$RUN/jobs?per_page=100" --jq '.jobs[] | select(.completed_at != null and .conclusion != "skipped")
+            | "\((.completed_at | fromdate) - (.started_at | fromdate)) \(.name)"' | sort -rn | awk '
+            { printf "%d:%02d %s\n", $1 / 60, $1 % 60, $2 }
+            $1 > 480 { print "::warning::" $2 " took more than 8 minutes" }
+            $1 > 720 { print "::error::" $2 " took more than 12 minutes"; bad = 1 }
+            END { exit bad }'

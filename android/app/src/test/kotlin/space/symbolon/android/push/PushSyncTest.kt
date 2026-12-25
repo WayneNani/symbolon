@@ -1,6 +1,8 @@
 package space.symbolon.android.push
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.BackendException
@@ -30,6 +32,19 @@ class PushSyncTest {
         b.agents = listOf(FakeBackend.totpRequest)
         assertEquals(PushOutcome.AGENT_REQUEST, PushSync.run(b))
         assertEquals(2, b.pushes)
+    }
+
+    @Test
+    fun aPingDuringASyncIsFollowedByOneMore() {
+        val run = SyncRun()
+        assertFalse(run.follow())
+        run.begin()
+        assertTrue(run.follow())
+        assertTrue(run.follow())
+        assertTrue(run.end())
+        run.begin()
+        assertFalse(run.end())
+        assertFalse(run.follow())
     }
 
     @Test

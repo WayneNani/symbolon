@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 /**
  * What the installed package declares, as the system sees it (docs/android.md "Sicherheitsmodell"): the autofill
  * service and the credential provider can only be bound by the system, nothing else is exported, no backup, only
- * the three permissions.
+ * the five permissions.
  */
 @RunWith(AndroidJUnit4::class)
 @Suppress("DEPRECATION") // the int-flag PackageManager calls: the tests also run on Android 11 and 12
@@ -69,13 +69,14 @@ class ManifestTest {
     }
 
     @Test
-    fun noBackupAndOnlyFourPermissions() {
+    fun noBackupAndOnlyFivePermissions() {
         val info = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS)
         assertEquals(0, info.applicationInfo!!.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
         val requested = info.requestedPermissions.orEmpty().toSortedSet()
         assertEquals(
             sortedSetOf(Manifest.permission.INTERNET, Manifest.permission.USE_BIOMETRIC,
-                Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.CAMERA),
+                Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ACCESS_NETWORK_STATE,
+                Manifest.permission.CAMERA),
             requested,
         )
     }

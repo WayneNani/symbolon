@@ -53,6 +53,32 @@ object PushSync {
     }
 }
 
+/** Whether the sync of a ping runs: a ping meanwhile may have come too late for it and needs one more (NT-14). */
+class SyncRun {
+    private var running = false
+    private var again = false
+
+    @Synchronized
+    fun begin() {
+        running = true
+        again = false
+    }
+
+    /** True if a sync runs; it is then followed by another one. */
+    @Synchronized
+    fun follow(): Boolean {
+        again = running
+        return running
+    }
+
+    /** Ends the run and says whether another one must follow. */
+    @Synchronized
+    fun end(): Boolean {
+        running = false
+        return again
+    }
+}
+
 /**
  * The job a ping schedules (NT-14): one job with a fixed id that needs a network, so any number of pings before it
  * runs is one sync. It brings the subscription up to date, then syncs; while the app is locked it shows the one
@@ -71,6 +97,7 @@ class PushSyncService : JobService() {
             }
             return true
         }
+        run.begin()
         thread(name = "symbolon-push-sync") {
             when (PushSync.run(app.backend)) {
                 PushOutcome.LOCKED -> LockedNotification.show(this)
@@ -84,6 +111,7 @@ class PushSyncService : JobService() {
                 }
             }
             jobFinished(params, false)
+            if (run.end()) schedule(this)
         }
         return true
     }
@@ -93,6 +121,7 @@ class PushSyncService : JobService() {
     companion object {
         private const val JOB_ID = 0x5359 // "SY"
         private const val RETRY_JOB_ID = 0x5352 // "SR"
+        private val run = SyncRun()
 
         /**
          * Schedules the retry of a failed registration after [delayMs] once a network is there (NT-22); a newer
@@ -106,10 +135,10 @@ class PushSyncService : JobService() {
                 .build())
         }
 
-        /** Schedules the sync unless one is pending already. */
+        /** Schedules the sync, in place of a pending one; while one runs, it follows that one. */
         fun schedule(context: Context) {
+            if (run.follow()) return
             val js = context.getSystemService(JobScheduler::class.java) ?: return
-            if (js.getPendingJob(JOB_ID) != null) return
             js.schedule(JobInfo.Builder(JOB_ID, ComponentName(context, PushSyncService::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .build())

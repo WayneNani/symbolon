@@ -157,15 +157,8 @@ race-server:
 
 server-checks: generate-api image
 	git diff --exit-code -- api/gen
-	@db="symbolon-server-checks-$$$$"; \
-	trap '$(PODMAN) rm -f "'"$$db"'" >/dev/null 2>&1 || true' EXIT; \
-	$(PODMAN) run -d --rm --name "$$db" -p 127.0.0.1::5432 -e POSTGRES_PASSWORD=postgres $(PG_IMAGE) \
-	  -c fsync=off -c max_connections=300 >/dev/null && \
-	ready=false && for _ in $$(seq 1 60); do \
-	  if $(PODMAN) exec "$$db" pg_isready -q -h 127.0.0.1 -U postgres; then ready=true; break; fi; sleep 1; \
-	done && $$ready && \
-	export SYMBOLON_TEST_DATABASE_URL="postgres://postgres:postgres@$$($(PODMAN) port "$$db" 5432)/postgres?sslmode=disable" && \
-	$(MAKE) -j2 -Otarget race-server cover-server mcdc-server test-testgen-server
+	@PODMAN="$(PODMAN)" PG_IMAGE="$(PG_IMAGE)" scripts/with-postgres.sh port \
+	  $(MAKE) -j2 -Otarget race-server cover-server mcdc-server test-testgen-server
 
 # API contract (Apache-2.0, shared by server and clients): lint the protos in api/ and regenerate api/gen
 # (committed). buf runs from its own module (api/tools).
@@ -428,6 +421,21 @@ extension-e2e:
 	nice -n 10 $(PODMAN) run --rm --network none --user pwuser --shm-size 256m $(EXTENSION_E2E_LIMITS) \
 	  --security-opt label=disable -v $(CURDIR):/src:ro $(PLAYWRIGHT_IMAGE) /src/extension/e2e/run.sh
 
+# End-to-end test of the user interface (docs/desktop.md "Ende-zu-Ende-Test"): the desktop app's built UI in the same
+# Chromium, on the app logic of internal/vaultapp, the API server and a throwaway Postgres (TestUI in
+# server/internal/e2e). The containers have no network but each other.
+.PHONY: ui-e2e
+ui-e2e:
+	cd ui && $(EXTENSION_NPM) ci --ignore-scripts && nice -n 10 $(EXTENSION_NPM) run build:desktop
+	cd extension/e2e && $(EXTENSION_NPM) ci --ignore-scripts
+	@mkdir -p out/ui-e2e
+	CGO_ENABLED=0 nice -n 10 go test -c -trimpath -o out/ui-e2e/e2e.test ./server/internal/e2e
+	PODMAN="$(PODMAN)" PG_IMAGE="$(PG_IMAGE)" scripts/with-postgres.sh inside sh -c 'exec nice -n 10 $(PODMAN) run --rm \
+	  --network "container:$$PG_CONTAINER" --user pwuser --shm-size 256m $(EXTENSION_E2E_LIMITS) \
+	  --security-opt label=disable -v $(CURDIR):/src:ro -e E2E_UI=/src/ui/dist-desktop -e E2E_HOST=/src/out/ui-e2e/e2e.test \
+	  -e "SYMBOLON_TEST_DATABASE_URL=$$SYMBOLON_TEST_DATABASE_URL" \
+	  $(PLAYWRIGHT_IMAGE) node --test --test-reporter=spec /src/extension/e2e/ui.test.mjs'
+
 # Desktop app (AP 2.2, docs/desktop.md), Linux amd64: reproducible container build (tools/desktop/Containerfile:
 # debian 13 with GTK 3 and WebKitGTK 4.1, Go and Node pinned) that runs the desktop module's tests, builds the UI
 # bundle, embeds it and starts the binary headless (smoke test). The binary lands in $(DESKTOP_OUT). SYMBOLON_VERSION
@@ -545,18 +553,12 @@ flatpak-smoke:
 	echo 'smoke:x:1000:1000:smoke:/tmp:/bin/sh' >> $(FLATPAK_OUT)/smoke/passwd
 	$(PODMAN) run --rm $(FLATPAK_IMAGE) cat /etc/group | awk -F: '$$3 != 1000' > $(FLATPAK_OUT)/smoke/group
 	echo 'smoke:x:1000:' >> $(FLATPAK_OUT)/smoke/group
-	db="symbolon-flatpak-smoke-$$$$"; \
-	trap '$(PODMAN) rm -f "'"$$db"'" >/dev/null 2>&1 || true' EXIT; \
-	$(PODMAN) run -d --rm --name "$$db" --network none -e POSTGRES_PASSWORD=postgres $(PG_IMAGE) >/dev/null && \
-	ready=false && for _ in $$(seq 1 60); do \
-	  if $(PODMAN) exec "$$db" pg_isready -q -h 127.0.0.1 -U postgres; then ready=true; break; fi; sleep 1; \
-	done && $$ready && \
-	nice -n 10 $(PODMAN) run --rm --network "container:$$db" --user 1000:1000 $(FLATPAK_SMOKE_SECURITY) \
+	PODMAN="$(PODMAN)" PG_IMAGE="$(PG_IMAGE)" scripts/with-postgres.sh inside sh -c 'exec nice -n 10 $(PODMAN) run --rm \
+	  --network "container:$$PG_CONTAINER" --user 1000:1000 $(FLATPAK_SMOKE_SECURITY) \
 	  --security-opt label=disable -v $(abspath $(FLATPAK_OUT)):/out:ro \
 	  -v $(abspath $(FLATPAK_OUT))/smoke/passwd:/etc/passwd:ro -v $(abspath $(FLATPAK_OUT))/smoke/group:/etc/group:ro \
 	  -v $(CURDIR)/packaging/flatpak/smoke.sh:/smoke.sh:ro \
-	  -e "SYMBOLON_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" \
-	  $(FLATPAK_IMAGE) /bin/sh /smoke.sh
+	  -e "SYMBOLON_TEST_DATABASE_URL=$$SYMBOLON_TEST_DATABASE_URL" $(FLATPAK_IMAGE) /bin/sh /smoke.sh'
 
 # Test of the Flatpak repository (scripts/flatpak-repo.sh): signing, installing and updating with the flatpak client.
 .PHONY: flatpak-repo-test

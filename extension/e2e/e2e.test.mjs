@@ -7,21 +7,12 @@
 // Run by extension/e2e/run.sh inside the container of make extension-e2e.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { readFileSync, watch } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
-
-function env(name) {
-  const v = process.env[name];
-  if (v === undefined || v === '') {
-    throw new Error(`${name} is not set`);
-  }
-  return v;
-}
+import { Backend, env } from './backend.mjs';
 
 const extension = env('E2E_EXTENSION'); // extension/dist/chromium
 const appBinary = env('E2E_APP'); // the test binary of internal/vaultapp
@@ -48,53 +39,16 @@ async function servePage() {
   return { server, port: server.address().port };
 }
 
-/** The app: the vaultapp test binary, one JSON object per line in both directions. */
-class App {
+/** The app: the vaultapp test binary; the commands are answered in order and echo their op. */
+class App extends Backend {
   constructor(origin) {
-    this.messages = [];
-    this.waiters = [];
-    this.proc = spawn(appBinary, ['-test.run', '^TestBrowserE2E$', '-test.count', '1'], {
-      env: { ...process.env, SYMBOLON_BROWSER_E2E_SOCKET: socket, SYMBOLON_BROWSER_E2E_ORIGIN: origin },
-      stdio: ['pipe', 'pipe', 'inherit'],
-    });
-    this.exited = new Promise((resolve) => this.proc.on('exit', resolve));
-    void this.exited.then((code) => {
-      for (const w of this.waiters.splice(0)) {
-        w.reject(new Error(`app exited (${code})`));
-      }
-    });
-    createInterface({ input: this.proc.stdout }).on('line', (line) => {
-      if (!line.startsWith('{')) {
-        process.stderr.write(`app: ${line}\n`); // go test's own output (PASS, a failure)
-        return;
-      }
-      this.messages.push(JSON.parse(line));
-      this.flush();
-    });
-  }
-
-  flush() {
-    for (const w of [...this.waiters]) {
-      const i = this.messages.findIndex(w.match);
-      if (i >= 0) {
-        this.waiters.splice(this.waiters.indexOf(w), 1);
-        w.resolve(this.messages.splice(i, 1)[0]);
-      }
-    }
-  }
-
-  /** The next message that matches (taken from the queue). */
-  next(match) {
-    return new Promise((resolve, reject) => {
-      this.waiters.push({ match, resolve, reject });
-      this.flush();
-    });
+    super(appBinary, 'TestBrowserE2E', { SYMBOLON_BROWSER_E2E_SOCKET: socket, SYMBOLON_BROWSER_E2E_ORIGIN: origin });
   }
 
   /** Sends a command and returns its answer; an answer with an error fails. */
   async call(op, args = {}) {
     const answer = this.next((m) => m.op === op);
-    this.proc.stdin.write(`${JSON.stringify({ op, ...args })}\n`);
+    this.send({ op, ...args });
     const a = await answer;
     assert.equal(a.error, undefined, `${op}: ${a.error}`);
     return a;
@@ -102,11 +56,6 @@ class App {
 
   dialog(open) {
     return this.next((m) => m.op === 'dialog' && m.open === open);
-  }
-
-  async stop() {
-    this.proc.stdin.end();
-    return this.exited;
   }
 }
 

@@ -28,8 +28,8 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 `cmd/symbolon` schreiben und `fsync`en tausende kleine Dateien).
 
 - **changes:** entscheidet, ob die optionalen Jobs laufen (`macos` siehe unten): `android` und `android-emulator` bei Änderungen in
-  `android/`, `mobile/` oder `tools/android/`, `extension-e2e` bei Änderungen in `extension/`, `cmd/symbolon-nm/`,
-  `internal/nmhost/`, `internal/vaultapp/` oder `core/browserext/`; beide auch bei `go.mod`, `go.sum`, `Makefile`
+  `android/`, `mobile/` oder `tools/android/`, `extension-e2e` bei Änderungen in `extension/`, `ui/`,
+  `cmd/symbolon-nm/`, `internal/`, `core/`, `api/` oder `server/`; beide auch bei `go.mod`, `go.sum`, `Makefile`
   und `ci.yml`. Verglichen wird im Pull Request mit der Basis, beim Push mit dem vorigen Kopf von `main`. Ein
   Start von Hand, der Aufruf aus `nightly.yml` und ein Push ohne brauchbaren Vorgänger lassen alles laufen. Ein
   übersprungener Job zählt für die Required Checks als bestanden.
@@ -78,7 +78,8 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
   Lint, Typecheck, Tests mit Abdeckung (Eigenschaftstests mit festem Seed und wenigen Läufen); `share` vergleicht den reproduzierbaren Build mit `share/SHA256SUMS`,
   `extension` packt die ZIPs und prüft die Berechtigungen der Manifeste. Node kommt aus `*/.nvmrc`.
 - **extension-e2e:** `make extension-e2e` (Podman des Runners, ohne Container-Grenzen): Erweiterung, Host und App
-  im gepinnten Playwright-Image ohne Netz (docs/extension.md „Ende-zu-Ende-Test“); danach `npm audit signatures`
+  im gepinnten Playwright-Image ohne Netz (docs/extension.md „Ende-zu-Ende-Test“); im selben Job `make ui-e2e`: die
+  Oberfläche der App mit Server und Postgres (docs/desktop.md „Ende-zu-Ende-Test“); danach `npm audit signatures`
   für `extension/e2e`.
 - **desktop-linux:** UI-Bundle bauen und einbetten, `make desktop-check` unter Xvfb (mit privatem `dbus-daemon`; der
   Test der Zwischenablage verlangt ein Display),

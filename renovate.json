@@ -174,7 +174,7 @@
       "groupName": "stryker"
     },
     {
-      "description": "End-to-end test of the extension (make extension-e2e): playwright-core in extension/e2e and the Playwright image in the Makefile must have the same version, so they move in one PR",
+      "description": "End-to-end tests of the extension and the UI (make extension-e2e, make ui-e2e): playwright-core in extension/e2e and the Playwright image in the Makefile must have the same version, so they move in one PR",
       "matchDepNames": [
         "playwright-core",
         "mcr.microsoft.com/playwright"

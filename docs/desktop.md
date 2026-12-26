@@ -607,6 +607,25 @@ jedes Bild neu als 64 × 64-PNG kodiert und in der Datei `icons` unter K_state g
 7 Tage). Die UI bekommt die PNGs als Base64 über `GetItemIcons` und zeigt sie über selbst erzeugte `blob:`-URLs
 (CSP `img-src 'self' blob:`); ohne Icon bleibt der Buchstabe. Ausschalten löscht den Cache.
 
+## Ende-zu-Ende-Test
+
+```sh
+make ui-e2e                                            # in einer Toolbox: PODMAN="distrobox-host-exec podman"
+```
+
+Die gebaute Oberfläche (`ui/dist-desktop`, mit ihrer CSP) läuft in Chromium auf der echten App-Logik, dem echten
+API-Server (TLS) und einem Wegwerf-Postgres. `extension/e2e/ui.test.mjs` steht an der Stelle von Wails und reicht
+jeden Aufruf an `vaultapp.Bindings` weiter; die Go-Seite ist `TestUI` in `server/internal/e2e`. Image und
+`playwright-core` sind die der Erweiterung ([extension.md](extension.md)). Rund 10 Sekunden ohne den Bau.
+
+| Konto | Ablauf |
+|---|---|
+| In der App angelegt | falsche Einladung; Konto anlegen mit zurückgetipptem Code; Verbindungsabbruch beim Speichern; sperren und neu starten; ohne Server lesen; auf einem neuen Gerät wiederherstellen und am alten bestätigen; in beide Richtungen lesen; Gerät entfernen |
+| Aus der CLI (`core/sync` wie dort) | App koppeln; in beide Richtungen lesen; geteilter Tresor wartet, bis die Sicherheitsnummer bestätigt ist |
+
+Nicht dabei: das native Fenster (WebKitGTK, WebView2; der Rauchtest startet es), Schlüsselbund, Sicherheitsschlüssel,
+Anhänge und die Webseite der Freigabelinks. Schlägt ein Schritt fehl, steht der Inhalt aller Fenster im Protokoll.
+
 ## Manuelle Prüfung vor einem Release
 
 Automatisch geprüft sind Logik (Memserver), D-Bus-Adapter (privater Bus) und der Start unter Xvfb. Von Hand auf einem

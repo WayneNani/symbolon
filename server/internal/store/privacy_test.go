@@ -14,7 +14,7 @@ func (w *world) shareVault(owner, member *member, role string) store.ID {
 	v := rid()
 	is(w.t, "CreateVault", w.st.CreateVault(w.ctx, owner.full, v), nil)
 	is(w.t, "genesis", w.st.AppendLog(w.ctx, owner.full, "vault", v, store.LogAppend{Seq: 0, EntryHash: rnd(32), Entry: []byte("g")}), nil)
-	is(w.t, "item", w.st.PutItemBlob(w.ctx, owner.full, v, store.ItemBlob{ItemRef: store.ItemRef{Item: v}, Blob: []byte("b")}, itemQuota), nil)
+	is(w.t, "item", w.st.PutItemBlobs(w.ctx, owner.full, v, itemQuota, store.ItemBlob{ItemRef: store.ItemRef{Item: v}, Blob: []byte("b")}), nil)
 	if member != nil {
 		if _, err := w.db.Admin.Exec(w.ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, $3)",
 			v, member.id, role); err != nil {

@@ -41,7 +41,7 @@ func TestMachine(t *testing.T) {
 		hprev = &h
 	}
 	item := logs.NewID()
-	ok(t, a.s.PutBlob(ctx, vault, sync.BlobData{Item: item, Rev: 0, Bytes: []byte("blob")}))
+	ok(t, a.s.PutBlobs(ctx, vault, sync.BlobData{Item: item, Rev: 0, Bytes: []byte("blob")}))
 
 	// 1: the machine's request (anonymous), 2: the admin lists, registers, grants, answers.
 	machine, keys := logs.NewID(), crypto.GenerateAuthorityKeys()
@@ -132,7 +132,7 @@ func TestMachine(t *testing.T) {
 		"AppendLog":                m.AppendLog(ctx, vl, sync.Append{}),
 		"CreateVault":              m.CreateVault(ctx, vault),
 		"PutHead":                  m.PutHead(ctx, vault, sync.HeadAppend{}),
-		"PutBlob":                  m.PutBlob(ctx, vault, sync.BlobData{}),
+		"PutBlobs":                 m.PutBlobs(ctx, vault, sync.BlobData{}),
 		"PutEnvelope":              second(m.PutEnvelope(ctx, sync.Envelope{})),
 		"GetEnvelopes":             second(m.GetEnvelopes(ctx, []byte("x"), 0)),
 		"FetchRecovery":            second(m.FetchRecovery(ctx, "alice")),

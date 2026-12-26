@@ -751,16 +751,19 @@ func (f *fake) GetHeads(ctx context.Context, req *connect.Request[symbolonv1.Get
 	return connect.NewResponse(res), nil
 }
 
-func (f *fake) PutItemBlob(ctx context.Context, req *connect.Request[symbolonv1.PutItemBlobRequest]) (*connect.Response[symbolonv1.PutItemBlobResponse], error) {
+func (f *fake) PutItemBlobs(ctx context.Context, req *connect.Request[symbolonv1.PutItemBlobsRequest]) (*connect.Response[symbolonv1.PutItemBlobsResponse], error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := req.Msg
-	if err := m.PutBlob(ctx, id(r.GetVaultId()), sync.BlobData{Item: id(r.GetItemId()), Rev: r.GetRev(), Bytes: r.GetBlob()}); err != nil {
+	var blobs []sync.BlobData
+	for _, b := range req.Msg.GetBlobs() {
+		blobs = append(blobs, sync.BlobData{Item: id(b.GetItemId()), Rev: b.GetRev(), Bytes: b.GetBlob()})
+	}
+	if err := m.PutBlobs(ctx, id(req.Msg.GetVaultId()), blobs...); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.PutItemBlobResponse{}), nil
+	return connect.NewResponse(&symbolonv1.PutItemBlobsResponse{}), nil
 }
 
 func (f *fake) GetItemBlobs(ctx context.Context, req *connect.Request[symbolonv1.GetItemBlobsRequest]) (*connect.Response[symbolonv1.GetItemBlobsResponse], error) {
@@ -768,7 +771,7 @@ func (f *fake) GetItemBlobs(ctx context.Context, req *connect.Request[symbolonv1
 	if err != nil {
 		return nil, err
 	}
-	if len(req.Msg.GetRefs()) > 8 {
+	if len(req.Msg.GetRefs()) > 256 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("too many refs"))
 	}
 	var refs []sync.BlobRef
@@ -779,11 +782,16 @@ func (f *fake) GetItemBlobs(ctx context.Context, req *connect.Request[symbolonv1
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	res := &symbolonv1.GetItemBlobsResponse{}
-	for _, b := range got {
-		res.Blobs = append(res.Blobs, &symbolonv1.ItemBlob{ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
+	return connect.NewResponse(&symbolonv1.GetItemBlobsResponse{Blobs: f.itemBlobs(got)}), nil
+}
+
+// itemBlobs is a response with item blobs; it ends after a page, as the server's does after its limit in bytes.
+func (f *fake) itemBlobs(got []sync.BlobData) []*symbolonv1.ItemBlob {
+	var out []*symbolonv1.ItemBlob
+	for _, b := range got[:min(len(got), f.pageSize())] {
+		out = append(out, &symbolonv1.ItemBlob{ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
 	}
-	return connect.NewResponse(res), nil
+	return out
 }
 
 func (f *fake) OpenPairingWindow(ctx context.Context, _ *connect.Request[symbolonv1.OpenPairingWindowRequest]) (*connect.Response[symbolonv1.OpenPairingWindowResponse], error) {

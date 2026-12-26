@@ -132,7 +132,8 @@ type MachineServiceClient interface {
 	GetGrantedVaultLog(context.Context, *connect.Request[v1.GetGrantedVaultLogRequest]) (*connect.Response[v1.GetGrantedVaultLogResponse], error)
 	// GetGrantedHeads returns the head records of a vault granted to the calling machine.
 	GetGrantedHeads(context.Context, *connect.Request[v1.GetGrantedHeadsRequest]) (*connect.Response[v1.GetGrantedHeadsResponse], error)
-	// GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine (audited per blob).
+	// GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine, as GetItemBlobs (audited
+	// per blob).
 	GetGrantedItemBlobs(context.Context, *connect.Request[v1.GetGrantedItemBlobsRequest]) (*connect.Response[v1.GetGrantedItemBlobsResponse], error)
 }
 
@@ -413,7 +414,8 @@ type MachineServiceHandler interface {
 	GetGrantedVaultLog(context.Context, *connect.Request[v1.GetGrantedVaultLogRequest]) (*connect.Response[v1.GetGrantedVaultLogResponse], error)
 	// GetGrantedHeads returns the head records of a vault granted to the calling machine.
 	GetGrantedHeads(context.Context, *connect.Request[v1.GetGrantedHeadsRequest]) (*connect.Response[v1.GetGrantedHeadsResponse], error)
-	// GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine (audited per blob).
+	// GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine, as GetItemBlobs (audited
+	// per blob).
 	GetGrantedItemBlobs(context.Context, *connect.Request[v1.GetGrantedItemBlobsRequest]) (*connect.Response[v1.GetGrantedItemBlobsResponse], error)
 }
 

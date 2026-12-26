@@ -24,8 +24,8 @@ func TestRule_IQ1_FullQuota(t *testing.T) {
 	}
 	item := randBytes(16)
 	put := func(vault store.ID, item []byte, rev uint64, n int) error {
-		_, err := alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item, Rev: rev,
-			Blob: randBytes(n)}))
+		_, err := alice.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item, Rev: rev,
+			Blob: randBytes(n)}}}))
 		return err
 	}
 	full := func(what string, err error, account bool) {

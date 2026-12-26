@@ -82,32 +82,45 @@ func DecodeSignedHead(b []byte) (*SignedHead, error) {
 // ref returns the number and the hash of the head.
 func (h *SignedHead) ref() HeadRef { return HeadRef{Seq: h.Head.Seq, Hash: h.HeadHash} }
 
-// verify checks the author's write right and identity (HD-3) and the head signature. It returns the identity.
-func (h *SignedHead) verify(auth WriteAuthority) (Identity, error) {
+// author checks the author's write right (HD-3) and returns the identity that must have signed the head.
+func (h *SignedHead) author(auth WriteAuthority) (Identity, error) {
 	identity, err := auth.Writer(h.Head.Vault, h.Head.VaultLog, h.Head.Author)
 	if err != nil {
 		return Identity{}, fmt.Errorf("items: head author: %w", err)
 	}
-	if err := crypto.Verify(identity.Bundle, labelHead, must(cbor.Marshal(h.Head)), h.sig); err != nil {
-		return Identity{}, integrity(err)
-	}
 	return identity, nil
+}
+
+// checkSignature checks the head signature by identity.
+func (h *SignedHead) checkSignature(identity Identity) error {
+	if err := crypto.Verify(identity.Bundle, labelHead, must(cbor.Marshal(h.Head)), h.sig); err != nil {
+		return integrity(err)
+	}
+	return nil
 }
 
 // Verify checks a head as every reader of the vault does before it accepts it (HD-3): the author's write right at the
 // head's position and the signature by the author's identity. A client checks its own head with it before the upload.
 func (h *SignedHead) Verify(auth WriteAuthority) error {
-	_, err := h.verify(auth)
-	return err
+	identity, err := h.author(auth)
+	if err != nil {
+		return err
+	}
+	return h.checkSignature(identity)
 }
 
 // ItemsHash returns the flat hash H(LABEL("vault-items") ‖ CBOR([[item, rev, blob_hash], …])) over the triples
 // sorted by item id. An empty vault hashes CBOR([]).
 func ItemsHash(triples []Triple) Hash {
-	sorted := slices.Clone(triples)
+	return hashSorted(slices.SortedFunc(slices.Values(triples), func(a, b Triple) int { return compareIDs(a.Item, b.Item) }))
+}
+
+// hashSorted is ItemsHash of triples that are sorted already.
+func hashSorted(sorted []Triple) Hash {
 	if sorted == nil {
 		sorted = []Triple{}
 	}
-	slices.SortFunc(sorted, func(a, b Triple) int { return bytes.Compare(a.Item[:], b.Item[:]) })
 	return hash(crypto.Label(labelItems), must(cbor.Marshal(sorted)))
 }
+
+func compareIDs(a, b ID) int { return bytes.Compare(a[:], b[:]) }

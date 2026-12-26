@@ -346,7 +346,7 @@ func TestVault(t *testing.T) {
 	t.Run("item revisions and audited fetch", func(t *testing.T) {
 		item := randID()
 		put := func(rev uint64) error {
-			_, err := alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Rev: rev, Blob: []byte{byte(rev)}}))
+			_, err := alice.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Rev: rev, Blob: []byte{byte(rev)}}}}))
 			return err
 		}
 		expect(t, "rev 1 before rev 0", put(1), connect.CodeFailedPrecondition)
@@ -354,7 +354,7 @@ func TestVault(t *testing.T) {
 		expect(t, "rev 0 again", put(0), connect.CodeAborted)
 		expect(t, "rev 1", put(1), 0)
 		// A race loser at rev 1 (spec/04 SY-6): other bytes are stored next to the revision, never instead of it.
-		_, err := alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Rev: 1, Blob: []byte{9}}))
+		_, err := alice.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Rev: 1, Blob: []byte{9}}}}))
 		expect(t, "loser", err, 0)
 		res := must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{
 			{ItemId: item[:], Rev: 0, BlobHash: blobHash("\x00")}, {ItemId: item[:], Rev: 1, BlobHash: blobHash("\x01")},

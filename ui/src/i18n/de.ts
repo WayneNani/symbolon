@@ -43,7 +43,7 @@ export const de = {
 
   'setup.title': 'Dieses Gerät einrichten',
   'setup.hint':
-    'Kopple die App mit einem Gerät, das schon zu deinem Konto gehört: Starte dort zuerst „Gerät hinzufügen“ (in der CLI: symbolon pair --accept), dann hier die Kopplung.',
+    'Kopple die App mit einem Gerät, das schon zu deinem Konto gehört: Starte dort zuerst „Gerät hinzufügen“ (in den Einstellungen; in der CLI: symbolon pair --accept), dann hier die Kopplung.',
   'setup.server': 'Server',
   'setup.handle': 'Konto',
   'setup.device': 'Name dieses Geräts',
@@ -56,7 +56,7 @@ export const de = {
   'setup.noKeyStore':
     'Kein Schlüsselspeicher gefunden. Die App braucht unter Linux den Secret Service, zum Beispiel den GNOME-Schlüsselbund, und auf dem Mac die Secure Enclave. Ohne ihn lässt sich dieses Gerät nicht einrichten.',
   'setup.code.title': 'Kopplungscode',
-  'setup.code.hint': 'Führe auf einem Gerät deines Kontos „symbolon pair --accept“ aus und tippe diesen Code ein.',
+  'setup.code.hint': 'Tippe diesen Code auf dem Gerät ein, auf dem du „Gerät hinzufügen“ gestartet hast.',
   'setup.code.warning': 'Tippe nur Codes ein, die dein eigenes Gerät anzeigt: Wer den Code hat, kann ein Gerät koppeln.',
   'setup.code.waiting': 'Warte auf das andere Gerät …',
   'setup.cancel': 'Abbrechen',

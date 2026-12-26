@@ -231,11 +231,11 @@ func (f *faulty) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) (
 	return f.Transport.GetBlobs(ctx, v, refs)
 }
 
-func (f *faulty) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error {
-	if err := f.err("PutBlob", v); err != nil {
+func (f *faulty) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) error {
+	if err := f.err("PutBlobs", v); err != nil {
 		return err
 	}
-	return f.Transport.PutBlob(ctx, v, b)
+	return f.Transport.PutBlobs(ctx, v, b...)
 }
 
 func (f *faulty) PutEnvelope(ctx context.Context, e sync.Envelope) (uint64, error) {

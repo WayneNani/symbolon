@@ -355,8 +355,9 @@ func TestChainRules(t *testing.T) { // HD-2…HD-7, IT-5
 // fill adds n fake triples to a state (only for limit tests).
 func fill(s *VaultState, n int) {
 	for i := range n {
-		s.triples[ID{0xf0, byte(i >> 16), byte(i >> 8), byte(i)}] = Triple{}
+		s.set(Triple{Item: ID{0xf0, byte(i >> 16), byte(i >> 8), byte(i)}})
 	}
+	s.sort()
 }
 
 func TestSnapshot(t *testing.T) { // fresh client, HD-7

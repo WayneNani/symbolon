@@ -23,6 +23,14 @@ export interface RemovalPlan {
   items: number;
 }
 
+/** The request of a new device as this device verified it (05 PR-1). The name is display data. */
+export interface PairingRequestView {
+  authorityId: string;
+  name: string;
+  /** "hardware" or "software", as the new device states it. */
+  storage: string;
+}
+
 export interface SettingsBackend {
   getSettings(): Promise<Settings>;
   /** Rejects "invalid" for values out of bounds. Takes effect at once (idle timer, next copy). */
@@ -34,6 +42,17 @@ export interface SettingsBackend {
    * when the upload broke off (the next unlock completes it).
    */
   removeDevice(deviceId: string): Promise<void>;
+  /** Opens the pairing window for 10 minutes: only then does the server accept a new device's request (05 PR-11). */
+  expectPairing(): Promise<void>;
+  /**
+   * Fetches and verifies the request of the code a new device shows and keeps it until approvePairing, declinePairing
+   * or the lock (05 PR-10). A code works once on this device. Rejects "invalid" for a wrong or used code, "not-found"
+   * when no device waits under it.
+   */
+  receivePairing(code: string): Promise<PairingRequestView>;
+  /** Adds the device of the kept request; "integrity" when it is not the one shown. */
+  approvePairing(authorityId: string): Promise<void>;
+  declinePairing(): Promise<void>;
 }
 
 export const IDLE_MINUTES = [1, 2, 5, 10, 15, 30, 60] as const;

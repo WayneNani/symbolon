@@ -12,6 +12,8 @@ export interface ConfirmRequest {
   /** Label of the confirming button. */
   confirm: string;
   onConfirm: () => void;
+  /** Runs when the user cancels. */
+  onCancel?: () => void;
 }
 
 export interface ConfirmDialogProps {
@@ -63,5 +65,9 @@ export function useConfirm(): { ask: (request: ConfirmRequest) => void; dialog: 
       },
     });
   };
-  return { ask, dialog: <ConfirmDialog request={request} onCancel={close} /> };
+  const cancel = () => {
+    close();
+    request?.onCancel?.();
+  };
+  return { ask, dialog: <ConfirmDialog request={request} onCancel={cancel} /> };
 }

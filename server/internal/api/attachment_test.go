@@ -52,8 +52,8 @@ func attachmentCalls(t *testing.T, owner *client, vault, item store.ID) map[stri
 	must(0, putChunk(owner, vault, attItem, upload, 0, smallChunk))
 	must(0, putChunk(owner, vault, attItem, done, 0, smallChunk))
 	must(0, commit(owner, vault, done, 1))
-	must(owner.vault.PutItemBlob(context.Background(), req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:],
-		ItemId: item[:], Rev: 1, Blob: []byte("tomb")})))
+	must(owner.vault.PutItemBlobs(context.Background(), req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:],
+		Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Rev: 1, Blob: []byte("tomb")}}})))
 	return map[string]call{
 		"PurgeItem of an item of the owner's vault": {"symbolon.v1.VaultService.PurgeItem", func(ctx context.Context, p *client) error {
 			return purge(p, vault, item, 1)
@@ -153,10 +153,10 @@ func TestPurgeItem(t *testing.T) {
 	alice := e.signUp("alice")
 	vault, item, other := newVault(t, alice), randID(), randID()
 	for rev := range uint64(3) {
-		must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Rev: rev,
-			Blob: []byte{byte(rev)}})))
+		must(alice.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Rev: rev,
+			Blob: []byte{byte(rev)}}}})))
 	}
-	must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: other[:], Blob: []byte("o")})))
+	must(alice.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: other[:], Blob: []byte("o")}}})))
 	att, keep := randID(), randID()
 	must(0, putChunk(alice, vault, item, att, 0, smallChunk))
 	must(0, commit(alice, vault, att, 1))
@@ -183,6 +183,6 @@ func TestPurgeItem(t *testing.T) {
 		t.Fatalf("attachment of another item: %v", err)
 	}
 	// A purged revision number can be written again only as the next revision.
-	_, err = alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Rev: 3, Blob: []byte{3}}))
+	_, err = alice.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Rev: 3, Blob: []byte{3}}}}))
 	expect(t, "next revision after the purge", err, 0)
 }

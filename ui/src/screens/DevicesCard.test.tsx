@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import type { FakeSettings } from '../backend/fake-settings';
+import { describe, expect, it, vi } from 'vitest';
+import { FAKE_PAIRING_CODE, type FakeSettings } from '../backend/fake-settings';
+import { BackendError } from '../backend/types';
 import { expectAccessible, renderApp } from '../test/helpers';
 
 const nav = () => within(screen.getByRole('navigation', { name: 'Tresore und Bereiche' }));
@@ -53,6 +54,72 @@ describe('DevicesCard', () => {
     await expect(settings.getRemovalPlan('nope')).rejects.toThrow();
     const current = (await backend.getSecurityReport()).devices.find((d) => d.current);
     await expect(settings.removeDevice(current?.id as string)).rejects.toThrow();
+  });
+
+  it('adds a device after showing which one asks', async () => {
+    const { user, card, settings } = await openDevices();
+    settings.fail = true;
+    await user.click(card.getByRole('button', { name: 'Gerät hinzufügen' }));
+    expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    expect(card.queryByLabelText('Kopplungscode des neuen Geräts')).toBeNull(); // no window, no code
+    await user.click(card.getByRole('button', { name: 'Gerät hinzufügen' }));
+    const field = await card.findByLabelText<HTMLInputElement>('Kopplungscode des neuen Geräts');
+    const next = card.getByRole<HTMLButtonElement>('button', { name: 'Weiter' });
+    await user.type(field, '  ');
+    expect(next.disabled).toBe(true);
+    await user.type(field, 'falsch');
+    await user.click(next);
+    expect(await screen.findByText(/^Zu diesem Code wartet kein Gerät/)).toBeTruthy();
+    expect(field.value).toBe('  falsch'); // a typing mistake can be corrected
+    await expectAccessible();
+
+    await user.clear(field);
+    await user.type(field, FAKE_PAIRING_CODE);
+    await user.click(next);
+    const ask = await screen.findByRole('dialog', { name: '„Handy“ hinzufügen?' });
+    expect(within(ask).getByText(/^Schlüsselspeicher: Hardware\. Bestätige nur/)).toBeTruthy();
+    await expectAccessible();
+    await user.click(within(ask).getByRole('button', { name: 'Abbrechen' }));
+    expect(settings.pairing).toBeNull(); // declined
+    expect(card.queryByText('Handy')).toBeNull();
+    expect(field.value).toBe(''); // a code works once
+
+    await user.type(field, FAKE_PAIRING_CODE);
+    await user.click(next);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Hinzufügen' }));
+    expect(await screen.findByText('„Handy“ ist jetzt ein Gerät deines Kontos.')).toBeTruthy();
+    expect(await card.findByRole('button', { name: 'Handy entfernen' })).toBeTruthy();
+    expect(card.queryByLabelText('Kopplungscode des neuen Geräts')).toBeNull();
+  });
+
+  it('adds nothing when the request changed or the form is closed', async () => {
+    const { user, card, settings, backend } = await openDevices();
+    const count = (await backend.getSecurityReport()).devices.length;
+    await user.click(card.getByRole('button', { name: 'Gerät hinzufügen' }));
+    await user.type(await card.findByLabelText('Kopplungscode des neuen Geräts'), FAKE_PAIRING_CODE);
+    await user.click(card.getByRole('button', { name: 'Weiter' }));
+    const ask = within(await screen.findByRole('dialog'));
+    settings.pairing = { authorityId: 'other', name: 'Handy', storage: 'software' };
+    await user.click(ask.getByRole('button', { name: 'Hinzufügen' }));
+    expect(await screen.findByText(/^Die Anfrage hat sich geändert/)).toBeTruthy();
+    expect((await backend.getSecurityReport()).devices.length).toBe(count);
+
+    const receive = vi.spyOn(settings, 'receivePairing');
+    receive.mockResolvedValueOnce({ authorityId: 'a', name: 'Alt', storage: 'software' });
+    await user.type(card.getByLabelText('Kopplungscode des neuen Geräts'), 'x');
+    await user.click(card.getByRole('button', { name: 'Weiter' }));
+    const software = within(await screen.findByRole('dialog'));
+    expect(software.getByText(/^Schlüsselspeicher: Software/)).toBeTruthy();
+    await user.click(software.getByRole('button', { name: 'Hinzufügen' }));
+    expect(await screen.findByText(/^Zu diesem Code wartet kein Gerät/)).toBeTruthy();
+    receive.mockRejectedValueOnce(new BackendError('invalid'));
+    await user.type(card.getByLabelText('Kopplungscode des neuen Geräts'), 'x');
+    await user.click(card.getByRole('button', { name: 'Weiter' }));
+    expect(await screen.findByText(/^Kein gültiger Kopplungscode/)).toBeTruthy();
+
+    await user.click(card.getByRole('button', { name: 'Abbrechen' }));
+    await user.click(card.getByRole('button', { name: 'Gerät hinzufügen' }));
+    expect((await card.findByLabelText<HTMLInputElement>('Kopplungscode des neuen Geräts')).value).toBe('');
   });
 
   it('shows a list that does not load with a retry', async () => {

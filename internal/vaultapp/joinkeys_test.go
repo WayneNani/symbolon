@@ -51,12 +51,11 @@ func pairCarol(name string) PairingRequest {
 // approveOnSleep lets x approve the pairing code on the first poll of the new device (05 §3 steps 3–4, PR-10).
 func approveOnSleep(t *testing.T, w *world, x *keyDesk, code string) {
 	t.Helper()
-	m := NewMobile(x.app)
 	w.clock.onSleep = func() {
 		w.clock.onSleep = nil
-		v, err := m.ReceivePairing(code)
+		v, err := x.b.ReceivePairing(code)
 		must(t, err)
-		must(t, m.ApprovePairing(v.AuthorityID))
+		must(t, x.b.ApprovePairing(v.AuthorityID))
 	}
 }
 

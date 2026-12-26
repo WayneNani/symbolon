@@ -24,7 +24,7 @@ func TestRule_MA4_MachineOfRemovedMember(t *testing.T) {
 	}
 	must(owner.machine.PutMachineEnvelope(ctx, req(&symbolonv1.PutMachineEnvelopeRequest{VaultId: vault[:],
 		MachineId: machine[:], EnvelopeId: randBytes(16), Payload: []byte("tk")})))
-	must(owner.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: vault[:], Blob: []byte("b")})))
+	must(owner.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: vault[:], Blob: []byte("b")}}})))
 	setRole := func(by *client, role string) {
 		t.Helper()
 		who := owner

@@ -63,13 +63,13 @@ func TestRules(t *testing.T) {
 	is(t, "head prev", sa.PutHead(ctx, v, sync.HeadAppend{Seq: 1, Prev: &h1, Record: []byte{1}}), sync.ErrSequence)
 	is(t, "head size", sa.PutHead(ctx, v, sync.HeadAppend{Seq: 1, Prev: &h0, Record: make([]byte, memserver.MaxHead+1)}), sync.ErrTooLarge)
 	item := logs.ID{7}
-	is(t, "rev without predecessor", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Rev: 1, Bytes: []byte{1}}), sync.ErrSequence)
-	is(t, "rev 0", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}), nil)
+	is(t, "rev without predecessor", sb.PutBlobs(ctx, v, sync.BlobData{Item: item, Rev: 1, Bytes: []byte{1}}), sync.ErrSequence)
+	is(t, "rev 0", sb.PutBlobs(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}), nil)
 	// Blobs are stored by content (04 SY-6): other bytes at the same revision are a second candidate, the same
 	// bytes again a conflict; a revision needs any candidate of its predecessor.
-	is(t, "same bytes", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}), sync.ErrConflict)
-	is(t, "race loser", sa.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{2}}), nil)
-	is(t, "rev 1", sb.PutBlob(ctx, v, sync.BlobData{Item: item, Rev: 1, Bytes: []byte{3}}), nil)
+	is(t, "same bytes", sb.PutBlobs(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}), sync.ErrConflict)
+	is(t, "race loser", sa.PutBlobs(ctx, v, sync.BlobData{Item: item, Bytes: []byte{2}}), nil)
+	is(t, "rev 1", sb.PutBlobs(ctx, v, sync.BlobData{Item: item, Rev: 1, Bytes: []byte{3}}), nil)
 	h := func(b byte) sync.Hash { return sync.Hash(crypto.Hash([]byte{b})) }
 	blobs, err := sb.GetBlobs(ctx, v, []sync.BlobRef{{Item: item, Hash: h(2)}, {Item: item, Rev: 5, Hash: h(1)},
 		{Item: item, Hash: h(3)}, {Item: item}})

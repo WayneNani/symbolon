@@ -368,11 +368,11 @@ func (c *memConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) err
 	return c.Session.PutHead(ctx, v, h)
 }
 
-func (c *memConn) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error {
+func (c *memConn) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) error {
 	if err := c.hit(); err != nil {
 		return err
 	}
-	return c.Session.PutBlob(ctx, v, b)
+	return c.Session.PutBlobs(ctx, v, b...)
 }
 
 func (c *memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {

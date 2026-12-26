@@ -133,7 +133,7 @@ func TestVaultAudit(t *testing.T) {
 	a, b := create(t, f, c, "alice"), create(t, f, c, "bob")
 	v, item := logs.NewID(), logs.NewID()
 	ok(t, a.s.CreateVault(ctx, v))
-	ok(t, a.s.PutBlob(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}))
+	ok(t, a.s.PutBlobs(ctx, v, sync.BlobData{Item: item, Bytes: []byte{1}}))
 	f.mem.SetRole(v, b.id, memserver.RoleRead)
 	for range 5 {
 		ok(t, second(b.s.GetBlobs(ctx, v, []sync.BlobRef{{Item: item, Hash: crypto.Hash([]byte{1})}})))

@@ -188,45 +188,25 @@ func (r *Revision) Plain() (*Plain, error) { return ParsePlain(r.plain) }
 // padding. ik_kid uniqueness (IT-5) and the anchoring rule AN-1 are checked by VaultState, which sees all
 // revisions and heads of a vault; Open alone accepts a revision whose author identity has since been superseded.
 func (r *Reader) Open(vault ID, blob []byte) (*Revision, error) {
-	b, err := DecodeBlob(blob)
-	if err != nil {
-		return nil, err
-	}
-	h := &b.Header
-	if h.Vault != vault {
-		return nil, ErrIntegrity
-	}
-	identity, err := r.Authority.Writer(vault, h.VaultLog, h.Author)
-	if err != nil {
-		return nil, fmt.Errorf("items: author: %w", err)
-	}
-	if err := crypto.Verify(identity.Bundle, labelItem, b.signedMessage(), b.sig); err != nil {
-		return nil, integrity(err)
-	}
-	epoch, err := r.Authority.VaultEpoch(vault, h.VaultLog)
+	c := &blobCheck{vault: vault, raw: blob}
+	runChecks(r, []*blobCheck{c})
+	return c.rev, c.err
+}
+
+// key returns the vault key of a revision after the check of its epoch (IT-6).
+func (r *Reader) key(h *Header) (crypto.Secret, error) {
+	epoch, err := r.Authority.VaultEpoch(h.Vault, h.VaultLog)
 	if err != nil {
 		return nil, fmt.Errorf("items: vault log: %w", err)
 	}
 	if h.Epoch != epoch {
 		return nil, ErrEpoch
 	}
-	tk, err := r.Keys.TK(vault, h.Epoch)
+	tk, err := r.Keys.TK(h.Vault, h.Epoch)
 	if err != nil {
 		return nil, fmt.Errorf("items: vault key: %w", err)
 	}
-	ik, err := crypto.Unwrap(tk, labelIK, h.ikAD(), b.wrappedIK)
-	if err != nil {
-		return nil, integrity(err)
-	}
-	padded, err := crypto.CAEADOpen(ik, labelItem, must(cbor.Marshal(h)), b.body)
-	if err != nil {
-		return nil, integrity(err)
-	}
-	plain, err := Unpad(padded)
-	if err != nil {
-		return nil, err
-	}
-	return &Revision{Header: *h, Hash: b.Hash, plain: plain, ik: ik}, nil
+	return tk, nil
 }
 
 // RevisionKey is the fresh item key and ik_kid of one revision (IT-5, IK-1), bound to vault, item, revision and

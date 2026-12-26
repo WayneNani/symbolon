@@ -96,9 +96,15 @@ out/desktop/symbolon-desktop
 1. Der Einrichtungsbildschirm bietet „Koppeln“ (unten), „Neues Konto“ und „Wiederherstellen“ (nächster Abschnitt).
 2. In der App Server, Konto und Gerätename eingeben, „Kopplung starten“. Beim ersten Mal legt der Schlüsselbund-Dienst
    die Sammlung „Symbolon“ an und fragt nach ihrem **Passwort** (das ist die Rechner-PIN aus konzept 9.5).
-3. Die App zeigt den Kopplungscode (130 Bit). Auf einem Gerät des Kontos `symbolon pair --accept` ausführen und den
-   Code eintippen. Nur Codes eintippen, die das eigene Gerät anzeigt.
+   Vorher muss ein Gerät des Kontos „Gerät hinzufügen“ gestartet haben (nächster Absatz, Android-App oder
+   `symbolon pair --accept`): Nur dann nimmt der Server die Kopplung an (spec/05 PR-11).
+3. Die App zeigt den Kopplungscode (130 Bit). Ihn auf jenem Gerät eintippen. Nur Codes eintippen, die das eigene
+   Gerät anzeigt.
 4. Die App übernimmt die Übergabe (Hochwassermarken, Köpfe, Pins; spec/07 §5) und ist entsperrt.
+
+Ein weiteres Gerät nimmt die App unter „Einstellungen“ → „Geräte“ → „Gerät hinzufügen“ auf (`adddevice.go`, spec/05
+PR-10): Kopplungsfenster öffnen (10 Minuten), Code eintippen, Name und Schlüsselspeicher prüfen, hinzufügen. Dieselben
+Aufrufe nutzt die Android-App.
 
 ### Neues Konto, Wiederherstellen, Gerätebestätigung (OI-75)
 
@@ -620,7 +626,7 @@ jeden Aufruf an `vaultapp.Bindings` weiter; die Go-Seite ist `TestUI` in `server
 
 | Konto | Ablauf |
 |---|---|
-| In der App angelegt | falsche Einladung; Konto anlegen mit zurückgetipptem Code; Verbindungsabbruch beim Speichern; sperren und neu starten; ohne Server lesen; auf einem neuen Gerät wiederherstellen und am alten bestätigen; in beide Richtungen lesen; Gerät entfernen |
+| In der App angelegt | falsche Einladung; Konto anlegen mit zurückgetipptem Code; Verbindungsabbruch beim Speichern; sperren und neu starten; ohne Server lesen; auf einem neuen Gerät wiederherstellen und am alten bestätigen; in beide Richtungen lesen; weiteres Gerät hinzufügen; Gerät entfernen |
 | Aus der CLI (`core/sync` wie dort) | App koppeln; in beide Richtungen lesen; geteilter Tresor wartet, bis die Sicherheitsnummer bestätigt ist |
 
 Nicht dabei: das native Fenster (WebKitGTK, WebView2; der Rauchtest startet es), Schlüsselbund, Sicherheitsschlüssel,
@@ -633,7 +639,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 1. Neues Datenverzeichnis, App starten: Einrichtungsbildschirm; Sammlung „Symbolon“ wird beim Koppeln angelegt
    (Passwort-Dialog des Schlüsselbunds).
-2. Kopplung mit `symbolon pair --accept`; Einträge erscheinen; Sync-Status „Synchronisiert …“.
+2. Kopplung mit `symbolon pair --accept` und mit „Gerät hinzufügen“ einer zweiten Desktop-App; Einträge erscheinen; Sync-Status „Synchronisiert …“.
 3. Passwort kopieren, nach 30 s ist die Zwischenablage leer; zwischendurch etwas anderes kopieren: bleibt erhalten.
    Ein Zwischenablage-Verlauf (Klipper, CopyQ) zeigt das kopierte Passwort nicht; mittlere Maustaste fügt es nicht ein.
 4. Bildschirm sperren (`loginctl lock-session`): App ist gesperrt. Entsperren fragt den Schlüsselbund; Abbrechen

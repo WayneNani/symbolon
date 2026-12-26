@@ -43,7 +43,7 @@ func TestAccessMatrix(t *testing.T) {
 	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: g})))
 	must(owner.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), HeadHash: randBytes(32), Head: []byte("h0")})))
 	item := randID()
-	must(owner.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Blob: []byte("b")})))
+	must(owner.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Blob: []byte("b")}}})))
 	for c, role := range map[*client]string{reader: "read", writer: "write"} {
 		if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, $3)",
 			vault, c.account, role); err != nil {
@@ -249,8 +249,8 @@ func TestAccessMatrix(t *testing.T) {
 			_, err := p.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:]}))
 			return err
 		}},
-		"PutItemBlob to the owner's vault": {"symbolon.v1.VaultService.PutItemBlob", func(ctx context.Context, p *client) error {
-			_, err := p.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: randBytes(16), Blob: []byte("b")}))
+		"PutItemBlobs to the owner's vault": {"symbolon.v1.VaultService.PutItemBlobs", func(ctx context.Context, p *client) error {
+			_, err := p.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: randBytes(16), Blob: []byte("b")}}}))
 			return err
 		}},
 		"GetItemBlobs of the owner's vault": {"symbolon.v1.VaultService.GetItemBlobs", func(ctx context.Context, p *client) error {

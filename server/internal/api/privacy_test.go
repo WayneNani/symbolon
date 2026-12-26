@@ -70,7 +70,7 @@ func TestAccountDeletion(t *testing.T) {
 		must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: v[:]})))
 		g, _ := appendEntry(0, nil)
 		must(alice.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: v[:], Entry: g})))
-		must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: v[:], ItemId: v[:], Blob: []byte("b")})))
+		must(alice.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: v[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: v[:], Blob: []byte("b")}}})))
 		must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: v[:], Refs: []*symbolonv1.ItemRef{{ItemId: v[:], BlobHash: blobHash("b")}}})))
 	}
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
@@ -226,7 +226,7 @@ func TestVaultAudit(t *testing.T) {
 	vault := randID()
 	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
 	item := randID()
-	must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Blob: []byte("b")})))
+	must(alice.vault.PutItemBlobs(ctx, req(&symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Blob: []byte("b")}}})))
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
 		vault, bob.account); err != nil {
 		t.Fatal(err)

@@ -125,8 +125,8 @@ func (*Replay) CreateVault(context.Context, logs.ID) error { return ErrOffline }
 // PutHead implements sync.Transport.
 func (*Replay) PutHead(context.Context, logs.ID, sync.HeadAppend) error { return ErrOffline }
 
-// PutBlob implements sync.Transport.
-func (*Replay) PutBlob(context.Context, logs.ID, sync.BlobData) error { return ErrOffline }
+// PutBlobs implements sync.Transport.
+func (*Replay) PutBlobs(context.Context, logs.ID, ...sync.BlobData) error { return ErrOffline }
 
 // PutEnvelope implements sync.Transport.
 func (*Replay) PutEnvelope(context.Context, sync.Envelope) (uint64, error) { return 0, ErrOffline }

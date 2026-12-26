@@ -4,9 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
+	"sync/atomic"
+
+	"golang.org/x/sync/errgroup"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -24,8 +29,12 @@ const (
 	logPage        = 256 // entries and heads per page
 	envelopePage   = 64
 	gossipPage     = 64
-	blobBatch      = 8 // revisions per GetItemBlobs
-	recoveryPage   = 256
+	// A slow line must take each request with revisions within the timeout, also several at a time: small ones.
+	getBatch      = 64        // revisions per GetItemBlobs
+	getParallel   = 4         // GetItemBlobs at a time
+	putBatch      = 256       // revisions per PutItemBlobs
+	putBatchBytes = 512 << 10 // bytes of the revisions in one PutItemBlobs, unless one alone is larger
+	recoveryPage  = 256
 )
 
 // checkSize refuses empty payloads (sync.ErrInvalid) and payloads above limit (sync.ErrTooLarge).
@@ -39,21 +48,21 @@ func checkSize(b []byte, limit int) error {
 	return nil
 }
 
-// pager tracks the bytes and the cursor of a list operation that follows server pages.
+// pager tracks the bytes of a list operation that follows server pages, also of several at a time.
 type pager struct {
-	total, max int
+	total atomic.Int64
+	max   int64
 }
 
 // add counts n bytes against the limit of the operation.
 func (p *pager) add(n int) error {
-	p.total += n
-	if p.total > p.max {
+	if p.total.Add(int64(n)) > p.max {
 		return ErrLimit
 	}
 	return nil
 }
 
-func (s *Session) pager() *pager { return &pager{max: s.c.maxTotal} }
+func (s *Session) pager() *pager { return &pager{max: int64(s.c.maxTotal)} }
 
 // more checks a page boundary: a page that announces more must advance the cursor (next > cur) and not be empty.
 func more(hasMore bool, n int, advanced bool) (bool, error) {
@@ -281,27 +290,49 @@ func (s *Session) PutHead(ctx context.Context, vault sync.ID, h sync.HeadAppend)
 	return err
 }
 
-// GetBlobs implements sync.Transport, eight revisions per request.
+// GetBlobs implements sync.Transport.
 func (s *Session) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
-	return s.collectBlobs(refs, func(batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
+	return s.collectBlobs(ctx, refs, func(ctx context.Context, batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
 		res, err := unary(ctx, s, s.svc.vault.GetItemBlobs, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: batch})
 		return res.GetBlobs(), err
 	})
 }
 
-// collectBlobs fetches the revisions in batches of blobBatch.
-func (s *Session) collectBlobs(refs []sync.BlobRef, fetch func([]*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error)) ([]sync.BlobData, error) {
+// collectBlobs fetches the revisions in requests of at most getBatch, getParallel at a time.
+func (s *Session) collectBlobs(ctx context.Context, refs []sync.BlobRef, fetch fetchBlobs) ([]sync.BlobData, error) {
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(getParallel)
+	batches := slices.Collect(slices.Chunk(refs, getBatch))
+	parts := make([][]sync.BlobData, len(batches))
 	p := s.pager()
+	for i, batch := range batches {
+		g.Go(func() (err error) {
+			parts[i], err = collectBatch(ctx, p, batch, fetch)
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.Concat(parts...), nil
+}
+
+type fetchBlobs func(context.Context, []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error)
+
+// collectBatch fetches at most getBatch revisions. A response may end early (the server's limit in bytes): what it lacks
+// is asked for again, until a response brings none of the revisions. Those left then are absent.
+func collectBatch(ctx context.Context, p *pager, refs []sync.BlobRef, fetch fetchBlobs) ([]sync.BlobData, error) {
 	var out []sync.BlobData
-	for start := 0; start < len(refs); start += blobBatch {
-		var batch []*symbolonv1.ItemRef
-		for _, r := range refs[start:min(start+blobBatch, len(refs))] {
-			batch = append(batch, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev, BlobHash: r.Hash[:]})
+	for len(refs) > 0 {
+		req := make([]*symbolonv1.ItemRef, 0, len(refs))
+		for _, r := range refs {
+			req = append(req, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev, BlobHash: r.Hash[:]})
 		}
-		blobs, err := fetch(batch)
+		blobs, err := fetch(ctx, req)
 		if err != nil {
 			return nil, err
 		}
+		got := map[sync.BlobRef]bool{}
 		for _, b := range blobs {
 			item, err := toID(b.GetItemId())
 			if err != nil {
@@ -310,20 +341,41 @@ func (s *Session) collectBlobs(refs []sync.BlobRef, fetch func([]*symbolonv1.Ite
 			if err := p.add(len(b.GetBlob())); err != nil {
 				return nil, err
 			}
+			got[sync.BlobRef{Item: item, Rev: b.GetRev(), Hash: crypto.Hash(b.GetBlob())}] = true
 			out = append(out, sync.BlobData{Item: item, Rev: b.GetRev(), Bytes: b.GetBlob()})
 		}
+		missing := slices.DeleteFunc(slices.Clone(refs), func(r sync.BlobRef) bool { return got[r] })
+		if len(missing) == len(refs) {
+			break
+		}
+		refs = missing
 	}
 	return out, nil
 }
 
-// PutBlob implements sync.Transport.
-func (s *Session) PutBlob(ctx context.Context, vault sync.ID, b sync.BlobData) error {
-	if err := checkSize(b.Bytes, maxBlob); err != nil {
-		return err
+// PutBlobs implements sync.Transport: as many revisions per request as putBatch and putBatchBytes allow. The server
+// stores those of one request together or not at all.
+func (s *Session) PutBlobs(ctx context.Context, vault sync.ID, blobs ...sync.BlobData) error {
+	for _, b := range blobs {
+		if err := checkSize(b.Bytes, maxBlob); err != nil {
+			return err
+		}
 	}
-	_, err := unary(ctx, s, s.svc.vault.PutItemBlob, &symbolonv1.PutItemBlobRequest{VaultId: vault[:],
-		ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
-	return err
+	for len(blobs) > 0 {
+		req := &symbolonv1.PutItemBlobsRequest{VaultId: vault[:]}
+		size := 0
+		for _, b := range blobs[:min(putBatch, len(blobs))] {
+			if size += len(b.Bytes); size > putBatchBytes && len(req.Blobs) > 0 {
+				break
+			}
+			req.Blobs = append(req.Blobs, &symbolonv1.ItemBlob{ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
+		}
+		if _, err := unary(ctx, s, s.svc.vault.PutItemBlobs, req); err != nil {
+			return err
+		}
+		blobs = blobs[len(req.Blobs):]
+	}
+	return nil
 }
 
 // PutEnvelope implements sync.Transport.

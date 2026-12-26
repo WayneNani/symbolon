@@ -128,13 +128,17 @@ func (s *VaultState) CheckEnd(a WriteAuthority, heads [][]byte) (End, bool, erro
 // links verifies encoded heads one after the other as successors of the working state (link), which advances with them,
 // and passes each to visit.
 func (s *VaultState) links(a WriteAuthority, barriers []Barrier, heads [][]byte, visit func(*SignedHead, Identity)) error {
+	checks := make([]*headCheck, 0, len(heads))
 	for _, b := range heads {
-		sh, identity, err := s.link(a, barriers, b)
-		if err != nil {
+		checks = append(checks, &headCheck{raw: b})
+	}
+	runChecks(&Reader{Authority: a}, checks)
+	for _, c := range checks {
+		if err := s.link(barriers, c); err != nil {
 			return err
 		}
-		visit(sh, identity)
-		s.advance(sh)
+		visit(c.head, c.identity)
+		s.advance(c.head)
 	}
 	return nil
 }
@@ -165,15 +169,15 @@ func TriplesAt(steps []Step, ref HeadRef) ([]Triple, bool) {
 	s := NewVaultState(ID{})
 	for _, st := range steps {
 		for _, t := range st.Changes {
-			s.triples[t.Item] = t
+			s.set(t)
 		}
 		sh, err := DecodeSignedHead(st.Head)
 		if err != nil {
 			return nil, false
 		}
 		if sh.HeadHash == ref.Hash {
-			out := s.Triples()
-			return out, ItemsHash(out) == sh.Head.Items
+			s.sort()
+			return s.sorted, hashSorted(s.sorted) == sh.Head.Items
 		}
 	}
 	return nil, false

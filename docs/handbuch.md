@@ -97,9 +97,9 @@ symbolon pair --accept                                                          
 symbolon pair --server https://vault.example.org --account alice --name desktop   # 2. neues Gerät, binnen 10 Minuten: zeigt den Code
 ```
 
-Den Code tippst du dann beim wartenden `symbolon pair --accept` ein. In der **Android-App** öffnet „Gerät
-hinzufügen“ das Fenster; in der **Desktop-App** und der Android-App als neuem Gerät gibst du danach Server, Konto und
-Gerätenamen ein. Meldet das neue Gerät, dass kein Gerät des Kontos gerade eine Kopplung erwartet, ist kein Fenster
+Den Code tippst du dann beim wartenden `symbolon pair --accept` ein. In den Apps öffnet „Gerät hinzufügen“ das
+Fenster (**Desktop-App:** Einstellungen → Geräte); auf dem neuen Gerät gibst du danach Server, Konto und Gerätenamen
+ein. Meldet das neue Gerät, dass kein Gerät des Kontos gerade eine Kopplung erwartet, ist kein Fenster
 offen (noch nicht gestartet, abgelaufen oder schon von einer Kopplung verbraucht): auf dem vorhandenen Gerät „Gerät
 hinzufügen“ bzw. `symbolon pair --accept` starten und es auf dem neuen Gerät noch einmal versuchen.
 

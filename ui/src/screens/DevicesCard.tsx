@@ -8,9 +8,10 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
+import { AddDevice } from './AddDevice';
 
 /**
- * The account's devices with their removal (05 §6, OI-73): the backend describes what happens (new account keys,
+ * The account's devices with adding one (05 §3) and their removal (05 §6, OI-73): the backend describes what happens (new account keys,
  * re-keyed vaults, the items the device could read), the user confirms, the backend rotates and revokes.
  */
 export function DevicesCard({ settings }: { settings: SettingsBackend }) {
@@ -72,6 +73,7 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
           ))}
         </ul>
       )}
+      <AddDevice settings={settings} onAdded={reload} />
       {dialog}
     </section>
   );

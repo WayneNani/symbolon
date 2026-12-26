@@ -35,12 +35,12 @@ func pairingRequest(v vaultapp.PairingRequestView, err error) (*PairingRequest, 
 
 // ExpectPairing opens the account's pairing window for 10 minutes (05 PR-11). The app calls it when the user opens
 // "add device": the server accepts the new device's request only while the window is open.
-func (x *App) ExpectPairing() error { return x.m.ExpectPairing() }
+func (x *App) ExpectPairing() error { return x.b.ExpectPairing() }
 
 // ReceivePairing fetches and verifies the request of a typed pairing code and keeps it until ApprovePairing or
 // DeclinePairing; a lock discards it. A code is used once on this device.
 func (x *App) ReceivePairing(code string) (*PairingRequest, error) {
-	return pairingRequest(x.m.ReceivePairing(code))
+	return pairingRequest(x.b.ReceivePairing(code))
 }
 
 // ReceivePairingQR is ReceivePairing for the payload of a scanned QR code; only the exact payload a device shows is
@@ -50,7 +50,7 @@ func (x *App) ReceivePairingQR(payload string) (*PairingRequest, error) {
 }
 
 // ApprovePairing adds the device of the kept request if its authority id is authorityID (the request shown).
-func (x *App) ApprovePairing(authorityID string) error { return x.m.ApprovePairing(authorityID) }
+func (x *App) ApprovePairing(authorityID string) error { return x.b.ApprovePairing(authorityID) }
 
 // DeclinePairing discards the kept request.
-func (x *App) DeclinePairing() error { return x.m.DeclinePairing() }
+func (x *App) DeclinePairing() error { return x.b.DeclinePairing() }

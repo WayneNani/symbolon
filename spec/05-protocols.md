@@ -357,7 +357,7 @@ New device N                                             Existing device E (unlo
   session only. The second appends the `add-authority` for exactly that request, after the user confirmed it and
   only if the app names the authority id it showed; nothing is fetched again in between, so the server cannot swap
   in another device. A lock, a decline, a mismatch or a new code discards the request (`sync.Engine.ReceivePairing`,
-  `CompletePairing`; `vaultapp.Mobile`).
+  `CompletePairing`; `vaultapp.Bindings`, for a scanned code `vaultapp.Mobile`).
 - PR-11 (pairing window, OI-39): the server accepts a pairing request (`CreatePairing`, step 2) for an account only
   while the account's pairing window is open. A device of the account opens it through its session
   (`OpenPairingWindow`, privilege `account.write`) when the user starts "add device" (step 0): CLI

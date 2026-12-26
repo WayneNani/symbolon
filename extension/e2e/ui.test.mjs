@@ -250,6 +250,25 @@ test('an account created in the app', async (t) => {
     await reveals(old, 'Mailkonto', 'zweites-9Xk?');
   });
 
+  await step('add a device from the app: it reads at once and needs no confirmation', async () => {
+    const old = pages.get('laptop');
+    const tablet = await open('tablet');
+    await enter(tablet, 'Koppeln', 'alice', 'Tablet');
+    await button(tablet, 'Kopplung starten').click();
+    await shows(tablet, 'Kein Gerät deines Kontos erwartet gerade eine Kopplung'); // only while the window is open
+    await button(old, 'Einstellungen').click();
+    await button(old, 'Gerät hinzufügen').click();
+    const field = old.getByLabel('Kopplungscode des neuen Geräts');
+    await field.waitFor();
+    await button(tablet, 'Kopplung starten').click();
+    await field.fill(await tablet.getByText(/^[0-9A-Z]{2,}(-[0-9A-Z]+)+$/).textContent());
+    await button(old, 'Weiter').click();
+    await button(old.getByRole('dialog', { name: '„Tablet“ hinzufügen?' }), 'Hinzufügen').click();
+    await reveals(tablet, 'Mailkonto', 'zweites-9Xk?');
+    assert.equal(await button(tablet, 'Neuer Eintrag').first().isDisabled(), false);
+    await button(old, 'Tablet entfernen').waitFor();
+  });
+
   await step('a removed device gets nothing new', async () => {
     const [old, fresh] = [pages.get('laptop'), pages.get('neu')];
     await button(old, 'Einstellungen').click();

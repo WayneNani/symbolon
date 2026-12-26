@@ -50,7 +50,6 @@ export const de = {
   'setup.device.default': 'Desktop',
   'setup.pair': 'Kopplung starten',
   'setup.starting': 'Wird vorbereitet …',
-  'setup.noAccount': 'Noch kein Konto? Lege es mit der CLI an (symbolon init); wiederherstellen geht dort mit symbolon recover.',
   'setup.fileKey':
     'Der Schlüssel dieses Geräts liegt in einer Datei (SYMBOLON_KEY_STORE=file): Entsperren fragt dann nicht nach.',
   'setup.noKeyStore':

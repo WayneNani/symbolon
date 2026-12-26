@@ -4,16 +4,21 @@ const KeyStoreNotFound = "keystore-not-found"
 const KeyStoreUnavailable = "keystore-unavailable"
 const StateLocked = "locked"
 const StateUnlocked = "unlocked"
+func (*AgentList).Get(int) (*Agent)
+func (*AgentList).Len() (int)
 func (*AgentRequestList).Get(int) (*AgentRequest)
 func (*AgentRequestList).Len() (int)
 func (*AgentRuleList).Get(int) (*AgentRule)
 func (*AgentRuleList).Len() (int)
+func (*AgentSecretList).Get(int) (*AgentSecret)
+func (*AgentSecretList).Len() (int)
 func (*AlertList).Get(int) (*Alert)
 func (*AlertList).Len() (int)
 func (*App).AcceptVaultOwner(string, string) (error)
 func (*App).AddAttachment(string, int, string) (*Attachment, error)
 func (*App).AgentHints() ([]byte, error)
 func (*App).AgentRequests() (*AgentRequestList, error)
+func (*App).Agents() (*AgentList, error)
 func (*App).Alerts() (*AlertList, error)
 func (*App).AnswerBrokenChain(string, bool) (error)
 func (*App).ApprovePairing(string) (error)
@@ -60,6 +65,7 @@ func (*App).RestoreItem(string) (error)
 func (*App).RestoreVersion(string, int64) (error)
 func (*App).RevealDiffValue(string, int64, int64, string, bool) (string, error)
 func (*App).RevealField(string, string) (string, error)
+func (*App).RevokeAgent(string) (error)
 func (*App).RevokeShareLink(string) (error)
 func (*App).SaveAttachment(string, string, int) (error)
 func (*App).SaveToPersonal(string, *ItemDraft) (string, error)
@@ -139,11 +145,15 @@ interface KeyStore.Load(string) ([]byte, error)
 interface LockListener.LockChanged(string) ()
 interface QuestionListener.QuestionChanged(bool) ()
 interface URLOpener.OpenURL(string) (error)
+type Agent struct {ID string; Name string; Fingerprint string; Vault string; State string; ExpiresAt string; Secrets *AgentSecretList}
 type AgentHint struct {Agent string; Handle string; Destination string; Purpose string}
+type AgentList struct {}
 type AgentRequest struct {ID string; Hash string; Confirm string; Agent string; AgentFingerprint string; Secret string; Field string; Handle string; Destination string; Mode string; WindowSeconds int; Allow *AgentRuleList; Broker string; SSHKey string; TOTP bool; Purpose string; RequestedAt string}
 type AgentRequestList struct {}
 type AgentRule struct {Methods *StringList; Path string}
 type AgentRuleList struct {}
+type AgentSecret struct {Handle string; Secret string; Destination string; Plain bool; WindowSeconds int}
+type AgentSecretList struct {}
 type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; Own string; Named string; Entries *StringList; At string; Until string; Decision string}
 type AlertList struct {}
 type App struct {}

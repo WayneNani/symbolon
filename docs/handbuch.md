@@ -16,7 +16,7 @@ Alle Befehle im Detail stehen in [cli.md](cli.md); dieses Dokument verweist dort
 | Browser-Erweiterung | Chrome, Edge, Chromium, Brave, Firefox unter Linux | Ausfüllen und Speichern von Anmeldungen, braucht die Desktop-App | [extension.md](extension.md) |
 | Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
 
-macOS, Windows und iOS gibt es noch nicht. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
+Die Desktop-App für macOS kommt mit Version 1.0, Windows und iOS folgen später. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
 Die Releases vor 1.0 sind Vorabversionen: Eine spätere Version kann verlangen, dass du neu anfängst.
 
 ## Begriffe
@@ -49,7 +49,7 @@ unter „Meldungen“; ein Alarm zeigt zusätzlich ein rotes Band über jeder An
 
 ### 1.1 Konto anlegen
 
-Ein Konto legst du in der CLI an. Du brauchst die Adresse des Servers und ein **Einladungs-Token** vom Betreiber
+Ein Konto legst du in der CLI oder in der Desktop-App an. Du brauchst die Adresse des Servers und ein **Einladungs-Token** vom Betreiber
 (gültig 24 Stunden, einmal benutzbar).
 
 ```sh
@@ -531,8 +531,8 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   neuer Login angelegt oder das Passwort eines Logins mit derselben Adresse und demselben Benutzernamen ersetzt
   werden soll. Die Adresse des neuen Logins ist genau das Ziel der Anfrage (`https://host` oder
   `androidapp://<paket>`), so dass er später nur dort angeboten wird.
-- **Menü** der Tresorliste: Neuer Eintrag, Anfragen von Agenten, Meldungen, Sicherheit (Bericht mit mehrfach verwendeten, schwachen und
-  alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
+- **Menü** der Tresorliste: Neuer Eintrag, Anfragen von Agenten, KI-Agenten (ansehen und widerrufen), Meldungen,
+  Sicherheit (Bericht mit mehrfach verwendeten, schwachen und alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
   Links, Gerät hinzufügen (Code eintippen oder den QR-Code des neuen Geräts mit der Kamera scannen), Anmeldung bei
   Organisationen (IdP im Browser, wenn die Richtlinie einer Organisation es verlangt), Einstellungen (Sperre nach
   Leerlauf 1–60 min, Zwischenablage 10–120 s, nur für dieses Gerät). Im Eintrag: Bearbeiten, Verlauf (Versionen

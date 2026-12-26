@@ -171,6 +171,14 @@ func (l linkless) ListAgentRequests(ctx context.Context) ([]sync.AgentListing, e
 	return list, err
 }
 
+func (l linkless) ListMachines(context.Context) ([]client.RegisteredMachine, error) {
+	var out []client.RegisteredMachine
+	for id, b := range l.Machines() {
+		out = append(out, client.RegisteredMachine{Machine: id, Bundle: b})
+	}
+	return out, nil
+}
+
 func (l linkless) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
 	list, err := l.Session.ListShareLinks(ctx)
 	var out []client.ShareLinkInfo

@@ -183,8 +183,15 @@ Einträge musst du selbst zuletzt gespeichert haben (spec/23 AG-9): Hat ein ande
 ihn und speichere ihn mit `item edit` noch einmal; vorher lehnt `agent register` ihn ab.
 
 Erneutes `agent register` für dieselbe Maschine und denselben Tresor ersetzt den Eintrag; ein zweiter Eintrag in einem
-anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a). `symbolon agent revoke claude-ci` legt ihn in
-den Papierkorb und sperrt die Maschine am Server.
+anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a).
+
+**Widerrufen:** in der Desktop-App unter „KI-Agenten“, in der Android-App im Menü „KI-Agenten“ oder mit
+`symbolon agent revoke claude-ci`. Beide Apps und `symbolon agent list` zeigen alle Agenten mit ihrem Zustand und die Apps
+auch, wonach jeder fragen darf. Widerrufen sperrt zuerst die Maschine am Server und legt dann den Eintrag in den
+Papierkorb; dasselbe geschieht, wenn du den Eintrag in der CLI löschst. Eine Freigabe, die noch läuft, beendet der Proxy
+in der Regel innerhalb von 5 Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. Aus dem Papierkorb
+zurückgeholt bleibt der Agent widerrufen: neu einrichten. Werte, die ein Agent im Klartext bekommen hat, kennt er weiter:
+ändern.
 
 ### 4. Den Proxy starten
 

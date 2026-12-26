@@ -1,0 +1,224 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Why a command has no way in an app.
+const (
+	missing    = "OI-344"
+	forScripts = "for scripts and services"
+	onMachine  = "runs on the machine that asks"
+	ownWay     = "each client has its own"
+	noPhone    = "work for a computer"
+)
+
+// parity names the way of every CLI command in the desktop app (the method of its bindings) and in the Android app (the
+// method of the mobile core), or why there is none (owner, 2026-12-26): the desktop app does everything but what is for
+// scripts and machines, the Android app what someone needs who has only a phone.
+var parity = map[string][2]string{
+	"init":                    {"StartAccount", missing},
+	"pair":                    {"StartPairing", "StartPairing"},
+	"confirm":                 {"StartConfirmation", "StartConfirmation"},
+	"recover":                 {"StartRecovery", missing},
+	"unlock":                  {"BeginKeySignIn", missing},
+	"passkey add":             {"EnrollSecurityKey", missing},
+	"passkey keys":            {"GetSecurityKey", missing},
+	"devices list":            {"GetAccount", "SecurityReport"},
+	"devices rm":              {"RemoveDevice", missing},
+	"devices revoke":          {"ResolveAlert", "ResolveAlert"},
+	"recovery-codes":          {"NewRecoveryCodes", missing},
+	"status":                  {"SyncNow", "SyncNow"},
+	"fork show":               {missing, missing},
+	"fork accept":             {missing, missing},
+	"fork resolve":            {missing, noPhone},
+	"fork export":             {missing, noPhone},
+	"reupload":                {missing, noPhone},
+	"transparency status":     {"GetTransparency", "Transparency"},
+	"transparency verify":     {"SyncNow", "SyncNow"},
+	"transparency accept":     {"ResolveAlert", "ResolveAlert"},
+	"transparency evidence":   {missing, noPhone},
+	"transparency generation": {"ConfirmGeneration", "ConfirmGeneration"},
+	"transparency witness":    {"SetWitnesses", "SetWitnesses"},
+	"emergency setup":         {missing, missing},
+	"emergency status":        {missing, missing},
+	"emergency revoke":        {missing, missing},
+	"emergency veto":          {"ResolveAlert", "ResolveAlert"},
+	"emergency request":       {missing, missing},
+	"emergency approve":       {missing, missing},
+	"emergency combine":       {missing, noPhone},
+	"account export":          {missing, missing},
+	"account delete":          {"DeleteAccount", missing},
+	"item add":                {"CreateItem", "CreateItem"},
+	"item get":                {"GetItem", "Item"},
+	"item list":               {"ListItems", "ListItems"},
+	"item edit":               {"UpdateItem", "UpdateItem"},
+	"item rm":                 {"MoveToTrash", "MoveToTrash"},
+	"item attach":             {"AddAttachment", "AddAttachment"},
+	"item detach":             {"RemoveAttachment", "RemoveAttachment"},
+	"item attachments":        {"GetItem", "Item"},
+	"item download":           {"SaveAttachment", "SaveAttachment"},
+	"item history":            {"GetHistory", "History"},
+	"item diff":               {"GetDiff", "Diff"},
+	"item restore":            {"RestoreVersion", "RestoreVersion"},
+	"trash list":              {"ListTrash", "ListTrash"},
+	"trash restore":           {"RestoreItem", "RestoreItem"},
+	"trash purge":             {"PurgeItem", "PurgeItem"},
+	"totp":                    {"GetTotpCode", "TotpCode"},
+	"health":                  {"GetSecurityReport", "SecurityReport"},
+	"import":                  {"ImportPreview", noPhone},
+	"export":                  {missing, missing},
+	"vault create":            {missing, missing},
+	"vault list":              {"GetOverview", "Overview"},
+	"vault audit":             {missing, missing},
+	"vault accept":            {"AcceptVaultOwner", "AcceptVaultOwner"},
+	"vault grant":             {missing, missing},
+	"vault request":           {missing, missing},
+	"vault requests":          {missing, missing},
+	"vault approve":           {missing, missing},
+	"vault deny":              {missing, missing},
+	"vault release":           {missing, missing},
+	"vault rekey":             {missing, missing},
+	"vault fork":              {missing, noPhone},
+	"contact add":             {missing, missing},
+	"contact verify":          {"VerifyContact", missing},
+	"contact list":            {"ListContacts", missing},
+	"contact fork":            {"AcceptContactResolution", missing},
+	"share":                   {missing, missing},
+	"unshare":                 {missing, missing},
+	"org create":              {missing, missing},
+	"org invite":              {missing, missing},
+	"org join":                {missing, missing},
+	"org admit":               {missing, missing},
+	"org members":             {"GetOrgAdmin", missing},
+	"org remove":              {missing, missing},
+	"org role":                {missing, missing},
+	"org propose":             {missing, noPhone},
+	"org proposals":           {"GetOrgAdmin", missing},
+	"org approve":             {"ApproveProposal", missing},
+	"org withdraw":            {"WithdrawProposal", missing},
+	"org policy":              {"GetOrgAdmin", noPhone},
+	"org invitations":         {"GetOrgAdmin", missing},
+	"org access":              {"GetOrgAdmin", noPhone},
+	"org reconcile":           {missing, noPhone},
+	"org offboard":            {missing, noPhone},
+	"org release":             {"ReleaseOrg", missing},
+	"org fork":                {missing, noPhone},
+	"org idp":                 {"IdPLogin", "StartIdPLogin"},
+	"org directory":           {missing, noPhone},
+	"group":                   {missing, missing},
+	"breakglass setup":        {missing, noPhone},
+	"breakglass request":      {missing, missing},
+	"breakglass status":       {missing, missing},
+	"breakglass veto":         {missing, missing},
+	"share-link create":       {"CreateShareLink", "CreateShareLink"},
+	"share-link list":         {"ListShareLinks", "ShareLinks"},
+	"share-link revoke":       {"RevokeShareLink", "RevokeShareLink"},
+	"request-link create":     {"CreateRequestLink", missing},
+	"request-link list":       {"ListRequestLinks", missing},
+	"request-link revoke":     {"RevokeRequestLink", missing},
+	"request-link inbox":      {"GetRequestInbox", missing},
+	"request-link accept":     {"AcceptSubmission", missing},
+	"request-link discard":    {"DiscardSubmission", missing},
+	"run":                     {forScripts, forScripts},
+	"read":                    {forScripts, forScripts},
+	"inject":                  {forScripts, forScripts},
+	"machine init":            {onMachine, onMachine},
+	"machine approve":         {forScripts, forScripts},
+	"machine accept":          {onMachine, onMachine},
+	"machine status":          {onMachine, onMachine},
+	"broker run":              {forScripts, forScripts},
+	"broker export":           {forScripts, forScripts},
+	"agent register":          {missing, missing},
+	"agent list":              {"GetAgents", "Agents"},
+	"agent approve":           {"AnswerAgentRequest", "DecideAgent"},
+	"agent deny":              {"AnswerAgentRequest", "DecideAgent"},
+	"agent revoke":            {"RevokeAgent", "RevokeAgent"},
+	"agent request":           {onMachine, onMachine},
+	"ssh-key generate":        {missing, missing},
+	"ssh-key import":          {"ImportPreview", noPhone},
+	"ssh-key export":          {missing, noPhone},
+	"ssh-key public":          {"CopySshPublicKey", missing},
+	"ssh-key list":            {"ListItems", "ListItems"},
+	"ssh-key load":            {"SetSshKey", noPhone},
+	"ssh-key unload":          {"SetSshKey", noPhone},
+	"ssh-key log":             {"GetSshLog", noPhone},
+	"ssh-agent":               {"SetSshAgentEnabled", noPhone},
+	"ssh":                     {missing, noPhone},
+	"update check":            {ownWay, ownWay},
+	"update apply":            {ownWay, ownWay},
+	"version":                 {"GetAppInfo", ownWay},
+	"import-worker":           {ownWay, ownWay},
+}
+
+// subcommands returns the subcommands that the help of a command names ("a|b|c: …"), none for a command without.
+func subcommands(c command) []string {
+	list, _, _ := strings.Cut(strings.TrimPrefix(c.brief, c.name+" "), ":")
+	if inner, ok := strings.CutPrefix(list, "["); ok {
+		list = strings.TrimSuffix(inner, "]")
+	}
+	for _, args := range []string{`<[^>]*>|\([^)]*\)`, `\[[^\]]*\]`, `--\S+ \S+`} {
+		list = regexp.MustCompile(args).ReplaceAllString(list, "")
+	}
+	if !strings.Contains(list, "|") {
+		return nil
+	}
+	var out []string
+	for part := range strings.SplitSeq(list, "|") {
+		if f := strings.Fields(part); len(f) > 0 && !slices.Contains(out, f[0]) {
+			out = append(out, f[0])
+		}
+	}
+	return out
+}
+
+// TestParity: a new command names its way in the apps or says why it has none, and every way exists.
+func TestParity(t *testing.T) {
+	b, err := os.ReadFile("../../ui/src/backend/desktop-methods.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var desktop []string
+	if err := json.Unmarshal(b, &desktop); err != nil {
+		t.Fatal(err)
+	}
+	api, err := os.ReadFile("../../mobile/testdata/api.golden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons := []string{missing, forScripts, onMachine, ownWay, noPhone}
+	known := map[string]bool{}
+	for _, c := range commands() {
+		names := []string{c.name}
+		if subs := subcommands(c); subs != nil {
+			names = nil
+			for _, s := range subs {
+				names = append(names, c.name+" "+s)
+			}
+		}
+		for _, n := range names {
+			known[n] = true
+			way, ok := parity[n]
+			if !ok {
+				t.Errorf("%q: how do the apps do it?", n)
+				continue
+			}
+			if !slices.Contains(reasons, way[0]) && !slices.Contains(desktop, way[0]) {
+				t.Errorf("%q: the desktop app has no %s", n, way[0])
+			}
+			if !slices.Contains(reasons, way[1]) && !strings.Contains(string(api), "func (*App)."+way[1]+"(") {
+				t.Errorf("%q: the Android app has no %s", n, way[1])
+			}
+		}
+	}
+	for n := range parity {
+		if !known[n] {
+			t.Errorf("%q is no command", n)
+		}
+	}
+}

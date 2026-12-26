@@ -187,6 +187,12 @@ interface VaultBackend {
      */
     fun decideAgent(id: String, hash: String, approve: Boolean)
 
+    /** The account's agents by name (spec/23 AG-5). */
+    fun agents(): List<AgentInfo>
+
+    /** Revokes an agent of [agents] at the server and moves its record to the trash. */
+    fun revokeAgent(agentId: String)
+
     /** The table that opens the hints of pings while the app is locked (AG-30). It holds keys: stored encrypted only. */
     fun agentHints(): ByteArray
 
@@ -199,6 +205,26 @@ interface VaultBackend {
  * [agent] is the agent's own statement; from a request the unlocked app checked, only [purpose] is.
  */
 data class AgentHint(val agent: String, val secret: String, val destination: String, val purpose: String)
+
+/** An agent of the account: [state] is "active", "expired" or "revoked" (the server refuses it), [expiresAt] "" without an end. */
+data class AgentInfo(
+    val id: String,
+    val name: String,
+    val fingerprint: String,
+    val vault: String,
+    val state: String,
+    val expiresAt: String,
+    val secrets: List<AgentSecretInfo>,
+)
+
+/** A secret an agent may ask for: [secret] is "" for an item that is gone; [plain]: the agent may get the value itself. */
+data class AgentSecretInfo(
+    val handle: String,
+    val secret: String,
+    val destination: String,
+    val plain: Boolean,
+    val windowSeconds: Int,
+)
 
 /** An allow rule of an agent's secret (spec/23 AG-16): methods and a path pattern. */
 data class AgentRule(val methods: List<String>, val path: String)

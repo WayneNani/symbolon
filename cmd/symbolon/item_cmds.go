@@ -522,7 +522,7 @@ func itemRm(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	if *purge {
-		return x.purgeItem(ctx, v, id, p.Title, *ok)
+		return x.purgeItem(ctx, v, id, p, *ok)
 	}
 	return x.trashItem(ctx, v, id, p)
 }

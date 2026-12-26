@@ -70,7 +70,37 @@ export interface AgentApproval {
   requestedAt: string;
 }
 
+/** An agent of the account (spec/23 AG-5). */
+export interface AgentInfo {
+  /** Item id of the agent's record. */
+  id: string;
+  name: string;
+  fingerprint: string;
+  /** Name of the vault with the record. */
+  vault: string;
+  /** "expired": the record's end has passed; "revoked": the server refuses the agent, only the record is left. */
+  state: 'active' | 'expired' | 'revoked';
+  /** ISO time of the record's end; empty without one. */
+  expiresAt: string;
+  secrets: AgentSecretInfo[];
+}
+
+/** A secret an agent may ask for. */
+export interface AgentSecretInfo {
+  handle: string;
+  /** Title of the item or the broker role; empty if the item is gone. */
+  secret: string;
+  destination: string;
+  /** The agent process may get the value itself. */
+  plain: boolean;
+  windowSeconds: number;
+}
+
 export interface AgentBackend {
+  /** The account's agents, by name. */
+  list(): Promise<AgentInfo[]>;
+  /** Revokes an agent: the server refuses its machine, then its record goes to the trash. */
+  revoke(id: string): Promise<void>;
   /** The open requests that passed the device's checks, oldest first; empty if there is none. Polled by the UI. */
   getRequests(): Promise<AgentApproval[]>;
   /** Decides the request shown: its id and hash (spec/23 AG-10, AG-11). */

@@ -106,6 +106,9 @@ func (s *session) anyItem(id string) (*entry, error) {
 // inTrash reports whether an entry is in the trash.
 func inTrash(e *entry) bool { return e.plain.InTrash() }
 
+// isAgent reports whether e is an agent record: the list of agents shows it (GetAgents), the list of items does not.
+func isAgent(e *entry) bool { return e.plain.Type == items.TypeAgent }
+
 func (s *session) touchRecent(k key) {
 	s.recent = slices.DeleteFunc(s.recent, func(r key) bool { return r == k })
 	s.recent = append([]key{k}, s.recent...)
@@ -121,6 +124,9 @@ func (s *session) overview() Overview {
 	for _, e := range s.entries {
 		if inTrash(e) {
 			o.TrashCount++
+			continue
+		}
+		if isAgent(e) {
 			continue
 		}
 		counts[e.vault]++
@@ -153,7 +159,7 @@ func (s *session) list(q ListQuery) ([]ItemSummary, error) {
 	text := strings.ToLower(strings.TrimSpace(q.Text))
 	out := []ItemSummary{}
 	for _, e := range in {
-		if inTrash(e) {
+		if inTrash(e) || isAgent(e) {
 			continue
 		}
 		if !filterMatches(e.plain, q.Filter) {

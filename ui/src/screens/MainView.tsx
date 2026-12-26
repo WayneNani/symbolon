@@ -15,6 +15,7 @@ import { ItemDetailView } from './ItemDetail';
 import { ItemEditor, type EditorMode } from './ItemEditor';
 import { ItemList } from './ItemList';
 import { SecurityCenter } from './SecurityCenter';
+import { AgentsSection } from './AgentsView';
 import { AlertsView } from './AlertsView';
 import { BrowserExtensionsSection } from './BrowserExtensionsView';
 import { LinksSection } from './LinksView';
@@ -202,6 +203,7 @@ export function MainView() {
         {view.kind === 'admin' && <AdminView admin={backend.admin as AdminBackend} />}
         {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}
         {view.kind === 'ssh' && <SshAgentSection />}
+        {view.kind === 'agents' && <AgentsSection onChanged={refresh} />}
         {view.kind === 'browser' && <BrowserExtensionsSection />}
         {view.kind === 'icons' && <IconSettingsSection onChanged={itemIcons.refresh} />}
         {view.kind === 'links' && <LinksSection vaults={vaults} onChanged={refresh} />}

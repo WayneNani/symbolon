@@ -192,6 +192,12 @@ func (offlineConn) ListAgentRequests(context.Context) ([]sync.AgentListing, erro
 	return nil, devicelayer.ErrOffline
 }
 
+func (offlineConn) ListMachines(context.Context) ([]client.RegisteredMachine, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) RevokeMachine(context.Context, logs.ID) error { return devicelayer.ErrOffline }
+
 func (offlineConn) PutAgentDecision(context.Context, logs.ID, []byte) error {
 	return devicelayer.ErrOffline
 }

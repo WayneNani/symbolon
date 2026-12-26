@@ -268,6 +268,24 @@ class ScreensTest {
         assertTrue(b.calls.toString(), "accept aaaaaaaa01 mara" in b.calls)
     }
 
+    /** The account's agents: what each may ask for, and the revocation after a question (spec/23 AG-5). */
+    @Test
+    fun agentListAndRevocation() {
+        val b = FakeBackend().apply { agentList = listOf(FakeBackend.agentInfo); unlock() }
+        show(b)
+        waitFor("Tresor")
+        compose.onNodeWithText("Menü").performClick()
+        compose.onNodeWithText(Texts.AGENT_LIST_TITLE).performClick()
+        waitFor(Texts.AGENT_LIST_HINT)
+        compose.onNodeWithText(Texts.AGENT_SEES).assertIsDisplayed()
+        screen("18-agents")
+        compose.onNodeWithText("Widerrufen …").performClick()
+        waitFor("„claude-ci“ widerrufen?")
+        compose.onNodeWithText("Widerrufen").performClick()
+        waitFor(Texts.AGENT_LIST_EMPTY)
+        assertTrue(b.calls.toString(), "revoke v:agent" in b.calls)
+    }
+
     /** Without its client state the locked device offers to start anew, after a question (spec/07 CS-23). */
     @Test
     fun missingStateStartsAnewAfterAQuestion() {

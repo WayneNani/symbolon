@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // agentOf creates an agent identity of the phone's account and registers it with the server (spec/23 AG-1); the
@@ -224,6 +226,133 @@ func TestAgentDialogFailures(t *testing.T) {
 		x.app.mu.Lock()
 		x.app.s.conn = orig
 		x.app.mu.Unlock()
+	}
+}
+
+// TestAgentList (spec/23 AG-5): the account's agents with what they may ask for; the trash ends the machine first.
+func TestAgentList(t *testing.T) {
+	w, x := paired(t)
+	if none, err := x.b.GetAgents(); err != nil || none == nil || len(none) != 0 {
+		t.Fatalf("no agents: %v %v", none, err)
+	}
+	m := w.agentOf(t)
+	id := m.Identity().ID()
+	kid := m.Identity().Keys().Kid()
+	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "old",
+		Agent: &items.AgentRecord{ID: items.ID{7}, Kid: kid[:], Expires: 1, Secrets: []items.AgentSecret{
+			{Handle: "gone", Item: items.ID{9}, Hosts: []string{"a.example.org", "b.example.org"}, Plain: true, Window: 120},
+			{Handle: "web", Hosts: []string{"web.example.org"}, Broker: &items.AgentBroker{Machine: items.ID{8}, Kid: kid[:],
+				Role: "deploy"}}}}})
+	_, err := x.b.SyncNow()
+	must(t, err)
+	got, err := x.b.GetAgents()
+	must(t, err)
+	if len(got) != 2 {
+		t.Fatalf("agents %+v", got)
+	}
+	a, old := got[0], got[1]
+	if a.Name != "claude-ci" || a.State != "active" || a.Fingerprint != m.Identity().Fingerprint() || a.ExpiresAt != "" ||
+		a.Vault == "" || !slices.Equal(a.Secrets, []AgentSecretView{{Handle: "forgejo", Secret: "forgejo token",
+		Destination: "api.example.org", WindowSeconds: items.DefaultAgentWindow}}) {
+		t.Fatalf("agent %+v", a)
+	}
+	if old.State != "revoked" || old.ExpiresAt != "1970-01-01T00:00:01Z" || !slices.Equal(old.Secrets, []AgentSecretView{
+		{Handle: "gone", Destination: "a.example.org, b.example.org", Plain: true, WindowSeconds: 120},
+		{Handle: "web", Secret: "deploy", Destination: "web.example.org", WindowSeconds: items.DefaultAgentWindow}}) {
+		t.Fatalf("old agent %+v", old)
+	}
+	// A machine the server still lists and whose record has ended.
+	w.srv.RegisterAgent(logs.ID{7}, w.phone.d.Log().Account(), m.Identity().Keys().Bundle())
+	if got, err = x.b.GetAgents(); err != nil || got[1].State != "expired" {
+		t.Fatalf("expired agent: %+v %v", got, err)
+	}
+
+	// The server's list fails: nothing changes, and the user can try again (PX-21).
+	for _, end := range []func(string) error{x.b.MoveToTrash, x.b.RevokeAgent} {
+		w.net.failAt = w.net.calls + 1
+		if err := end(a.ID); err == nil {
+			t.Fatal("trashed while the machine goes on")
+		}
+	}
+	w.net.failAt = 0
+	w.net.down = errInjected
+	if _, err := x.b.GetAgents(); err == nil {
+		t.Fatal("a list without the server's machines")
+	}
+	w.net.down = nil
+	if got, err = x.b.GetAgents(); err != nil || len(got) != 2 || got[0].State != "active" {
+		t.Fatalf("after the failure: %+v %v", got, err)
+	}
+	must(t, x.b.RevokeAgent(a.ID))
+	if _, ok := w.srv.Session(w.phone.d.Log().Account()).Machines()[id]; ok {
+		t.Fatal("the machine is still registered")
+	}
+	if got, err = x.b.GetAgents(); err != nil || len(got) != 1 || got[0].Name != "old" {
+		t.Fatalf("after the trash: %+v %v", got, err)
+	}
+	hidden := func(i ItemSummary) bool { return i.Title == "claude-ci" }
+	if list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}}); err != nil || slices.ContainsFunc(list, hidden) {
+		t.Fatalf("a record in the trash is in the list: %+v %v", list, err)
+	}
+	// Back from the trash the record is listed, and the server refuses the agent all the same.
+	must(t, x.b.RestoreItem(a.ID))
+	if got, err = x.b.GetAgents(); err != nil || len(got) != 2 || got[0].State != "revoked" {
+		t.Fatalf("restored: %+v %v", got, err)
+	}
+	if err := x.b.RevokeAgent(hexOf(w.phone.personal()) + ":" + hexOf(logs.NewID())); !errors.Is(err, CodeNotFound) {
+		t.Fatalf("no such item: %v", err)
+	}
+	list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}, Text: "forgejo"})
+	must(t, err)
+	all, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}})
+	if err != nil || slices.ContainsFunc(all, hidden) {
+		t.Fatalf("the list of items: %+v %v", all, err)
+	}
+	if o, err := x.b.GetOverview(); err != nil || o.AllCount != len(all) {
+		t.Fatalf("overview %+v %v", o, err)
+	}
+	token := list[0].ID
+	if err := x.b.RevokeAgent(token); !errors.Is(err, CodeInvalid) {
+		t.Fatalf("no agent: %v", err)
+	}
+	must(t, x.b.MoveToTrash(token))
+	if got, err = x.b.GetAgents(); err != nil || got[0].Secrets[0].Secret != "" {
+		t.Fatalf("the secret is in the trash: %+v %v", got, err)
+	}
+	// The server refuses the agent already, and its record cannot be moved.
+	w.net.failAt = w.net.calls + 2
+	if err := x.b.RevokeAgent(a.ID); err == nil {
+		t.Fatal("the record stays")
+	}
+	w.net.failAt = 0
+
+	// The normal way of deleting an item ends the machine as well, and so does the deletion of a record that another
+	// device moved to the trash without it.
+	account := w.srv.Session(w.phone.d.Log().Account())
+	must(t, x.b.MoveToTrash(old.ID))
+	if _, ok := account.Machines()[logs.ID{7}]; ok {
+		t.Fatal("the machine of a trashed record goes on")
+	}
+	w.srv.RegisterAgent(logs.ID{7}, w.phone.d.Log().Account(), m.Identity().Keys().Bundle())
+	w.net.failAt = w.net.calls + 1
+	if err := x.b.PurgeItem(old.ID); err == nil {
+		t.Fatal("deleted while the machine goes on")
+	}
+	w.net.failAt = 0
+	must(t, x.b.PurgeItem(old.ID))
+	if _, ok := account.Machines()[logs.ID{7}]; ok {
+		t.Fatal("the machine of a deleted record goes on")
+	}
+}
+
+// TestOfflineAgents: without the server an agent is neither listed nor revoked.
+func TestOfflineAgents(t *testing.T) {
+	var c offlineConn
+	_, list := c.ListMachines(t.Context())
+	for _, err := range []error{list, c.RevokeMachine(t.Context(), logs.ID{1})} {
+		if !errors.Is(err, devicelayer.ErrOffline) {
+			t.Fatal(err)
+		}
 	}
 }
 

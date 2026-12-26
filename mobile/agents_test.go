@@ -143,6 +143,35 @@ func TestAgentHint(t *testing.T) {
 	wantCode(t, err, vaultapp.CodeNotFound)
 }
 
+func TestAgentList(t *testing.T) { // spec/23 AG-5
+	s := newAgentScene(t)
+	app := s.p.app
+	l, err := app.Agents()
+	must(t, err)
+	if l.Len() != 1 || l.Get(1) != nil {
+		t.Fatalf("%d agents", l.Len())
+	}
+	a := l.Get(0)
+	if a.Name != "claude-ci" || a.State != "active" || a.Fingerprint != s.m.Identity().Fingerprint() || a.Vault == "" ||
+		a.ExpiresAt != "" || a.Secrets.Len() != 3 || a.Secrets.Get(3) != nil {
+		t.Fatalf("agent %+v", a)
+	}
+	if got := *a.Secrets.Get(1); got != (AgentSecret{Handle: "otp", Secret: "pypi login", Destination: "pypi.org", Plain: true,
+		WindowSeconds: 120}) {
+		t.Fatalf("secret %+v", got)
+	}
+	must(t, app.MoveToTrash(a.ID))
+	l, err = app.Agents()
+	must(t, err)
+	if _, ok := s.w.srv.Session(s.w.laptop.d.Log().Account()).Machines()[s.m.Identity().ID()]; ok || l.Len() != 0 {
+		t.Fatal("the agent goes on")
+	}
+	app.Lock()
+	if _, err := app.Agents(); err == nil {
+		t.Fatal("agents of a locked app")
+	}
+}
+
 func TestAgentRequestsAndDecisions(t *testing.T) { // spec/23 §5, AG-9, AG-10, AG-11, AG-16, AG-20, AG-23, AG-24, AG-27
 	s := newAgentScene(t)
 	w, app := s.w, s.p.app

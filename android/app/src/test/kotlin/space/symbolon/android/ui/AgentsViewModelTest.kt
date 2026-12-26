@@ -22,6 +22,7 @@ import kotlin.time.Duration.Companion.seconds
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.ui.AppViewModel.Companion.AGENT_ARM_MS
 import space.symbolon.android.ui.AppViewModel.Companion.AGENT_POLL_MS
+import space.symbolon.android.ui.FakeBackend.Companion.agentInfo
 import space.symbolon.android.ui.FakeBackend.Companion.proxyRequest
 import space.symbolon.android.ui.FakeBackend.Companion.sshRequest
 import space.symbolon.android.ui.FakeBackend.Companion.totpRequest
@@ -279,5 +280,39 @@ class AgentsViewModelTest {
         vm.resumed()
         runCurrent()
         assertTrue(vm.state.value.screen is Screen.Item)
+    }
+
+    /** The list of agents (AG-5): one is revoked after a confirmation; a failure shows what the server has now. */
+    @Test
+    fun revokesAnAgent() = test {
+        val b = FakeBackend(withTotp = false).apply { agentList = listOf(agentInfo) }
+        val vm = unlocked(b)
+        vm.openAgentList()
+        runCurrent()
+        assertEquals(Screen.AgentList, vm.state.value.screen)
+        assertEquals(listOf(agentInfo), vm.state.value.agentList)
+        vm.askRevokeAgent("nope")
+        assertNull(vm.state.value.confirm)
+        vm.askRevokeAgent(agentInfo.id)
+        assertEquals(Confirm.RevokeAgent(agentInfo), vm.state.value.confirm)
+        vm.dismissConfirm()
+        assertFalse("revoke ${agentInfo.id}" in b.calls)
+
+        b.revokeError = ErrorCode.UNAVAILABLE
+        b.agentList = listOf(agentInfo.copy(state = "revoked"))
+        vm.askRevokeAgent(agentInfo.id)
+        vm.confirm()
+        runCurrent()
+        assertEquals("revoked", vm.state.value.agentList.single().state)
+
+        b.revokeError = null
+        vm.askRevokeAgent(agentInfo.id)
+        vm.confirm()
+        runCurrent()
+        assertTrue(vm.state.value.agentList.isEmpty())
+        assertEquals("Eintrag von „claude-ci“ ist im Papierkorb.", vm.state.value.message)
+        vm.back()
+        runCurrent()
+        assertEquals(Screen.Vault, vm.state.value.screen)
     }
 }

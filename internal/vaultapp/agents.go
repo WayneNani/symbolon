@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
@@ -59,6 +60,99 @@ type AgentApproval struct {
 type AgentRule struct {
 	Methods []string `json:"methods"`
 	Path    string   `json:"path"`
+}
+
+// AgentView is an agent of the account for the list of agents (23 AG-5).
+type AgentView struct {
+	// ID is the item id of the agent's record.
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Fingerprint string `json:"fingerprint"`
+	Vault       string `json:"vault"`
+	// State is "active", "expired" (the record's end has passed) or "revoked" (the server refuses the agent).
+	State string `json:"state"`
+	// ExpiresAt is the end of the record; empty without one.
+	ExpiresAt string            `json:"expiresAt"`
+	Secrets   []AgentSecretView `json:"secrets"`
+}
+
+// AgentSecretView is a secret an agent may ask for.
+type AgentSecretView struct {
+	Handle string `json:"handle"`
+	// Secret is the title of the item or the broker role; empty for an item that is gone.
+	Secret      string `json:"secret"`
+	Destination string `json:"destination"`
+	// Plain: the agent process may get the value itself (AG-15).
+	Plain         bool `json:"plain"`
+	WindowSeconds int  `json:"windowSeconds"`
+}
+
+// recordVaults returns the ids of all vaults, also of a stopped one: an agent can be revoked at any time.
+func (s *session) recordVaults() []logs.ID {
+	out := make([]logs.ID, 0, len(s.vaults))
+	for _, v := range s.vaults {
+		out = append(out, v.id)
+	}
+	return out
+}
+
+// agents lists the account's agents.
+func (s *session) agents(ctx context.Context) ([]AgentView, error) {
+	list, err := s.layer().Agents(ctx, s.conn, s.recordVaults())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AgentView, 0, len(list))
+	for _, a := range list {
+		v := AgentView{ID: itemID(key{vault: a.Vault, item: a.Item}), Name: a.Name, Fingerprint: a.Fingerprint(),
+			State: a.State(s.app.now()), Secrets: make([]AgentSecretView, 0, len(a.Record.Secrets))}
+		if info, ok := s.vault(a.Vault); ok {
+			v.Vault = info.name
+		}
+		if a.Record.Expires != 0 {
+			v.ExpiresAt = iso(time.Unix(int64(a.Record.Expires), 0)) //nolint:gosec // G115: clock seconds
+		}
+		for _, sec := range a.Record.Secrets {
+			v.Secrets = append(v.Secrets, AgentSecretView{Handle: sec.Handle, Secret: s.secretTitle(a.Vault, sec),
+				Destination: strings.Join(sec.Hosts, ", "), Plain: sec.Plain, WindowSeconds: int(sec.MaxWindow())}) //nolint:gosec // G115: ≤ items.MaxAgentWindow
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// secretTitle names what a secret releases: the broker role or its live item, empty without one.
+func (s *session) secretTitle(vault logs.ID, sec items.AgentSecret) string {
+	if sec.Broker != nil {
+		return sec.Broker.Role
+	}
+	k := key{vault: vault, item: logs.ID(sec.Item)}
+	if e, ok := s.entries[k]; !ok || e.plain.InTrash() {
+		return ""
+	}
+	return s.titleOf(k)
+}
+
+// revokeAgent revokes the agent of a record (devicelayer.Session.RevokeAgent).
+func (s *session) revokeAgent(ctx context.Context, id string) error {
+	e, err := s.anyItem(id)
+	if err != nil {
+		return err
+	}
+	if !isAgent(e) {
+		return CodeInvalid
+	}
+	return s.layer().RevokeAgent(ctx, s.conn, e.plain, func() error { return s.setTrashed(ctx, id, true) })
+}
+
+// GetAgents lists the account's agents (23 AG-5), by name.
+func (b *Bindings) GetAgents() ([]AgentView, error) {
+	return on(b, func(ctx context.Context, s *session) ([]AgentView, error) { return s.agents(ctx) })
+}
+
+// RevokeAgent revokes an agent of GetAgents at the server and moves its record to the trash (23 AG-5).
+func (b *Bindings) RevokeAgent(agentID string) error {
+	return b.write(func(ctx context.Context, s *session) error { return s.revokeAgent(ctx, agentID) })
 }
 
 // agentVaults returns the ids of the vaults the session synced. Nothing is released from a stopped one (04 HD-11).

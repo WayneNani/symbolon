@@ -17,6 +17,7 @@ export type View =
   | { kind: 'security' }
   | { kind: 'ssh' }
   | { kind: 'admin' }
+  | { kind: 'agents' }
   | { kind: 'browser' }
   | { kind: 'icons' }
   | { kind: 'links' }
@@ -51,6 +52,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
   const alerts = data?.alerts ?? 0;
   const hasSsh = useBackend().ssh !== undefined;
   const hasAdmin = useBackend().admin !== undefined; // org administration (spec/13 §4)
+  const hasAgents = useBackend().agents !== undefined; // AI agents (spec/23)
   const hasBrowser = useBackend().browser !== undefined;
   const hasIcons = useBackend().icons !== undefined; // website icons (spec/19)
   const hasLinks = useBackend().links !== undefined; // request and share links (OI-170)
@@ -171,6 +173,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
           {hasLinks && nav({ kind: 'links' }, icon('external'), t('nav.links'))}
           {hasImport && nav({ kind: 'import' }, icon('download'), t('nav.import'))}
           {hasSsh && nav({ kind: 'ssh' }, icon('key'), t('nav.ssh'))}
+          {hasAgents && nav({ kind: 'agents' }, icon('code'), t('nav.agents'))}
           {hasContacts && nav({ kind: 'contacts' }, icon('users'), t('nav.contacts'))}
           {hasAdmin && nav({ kind: 'admin' }, icon('users'), t('nav.admin'))}
           {hasBrowser && nav({ kind: 'browser' }, icon('external'), t('nav.browser'))}

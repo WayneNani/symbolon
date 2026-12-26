@@ -1273,18 +1273,15 @@ Neues“ brächte ihr nichts. Benachrichtigungen ohne Inhalt gibt es nur in den 
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen
   auch gegen den echten Server (`core/client`, Ende-zu-Ende-Tests in `server/internal/e2e`, auch fürs Teilen).
-- **Recovery-Codes:** Nach `init` lässt sich kein neuer Satz anlegen (OI-75); einen verlorenen Code entfernt
-  `devices rm`.
 - **Teilen:** Maschinen nur in Tresoren, in die allein der Eigentümer schreibt (OI-42).
 - **Schlüsselspeicher:** siehe oben. Security-Keys melden ein Gerät an (`unlock --key`), schützen aber nicht das
   Plattformgeheimnis der CLI; Security-Keys nur über USB unter Linux (NFC, BLE, hybrid: OI-231).
-- **Fork des Konto-Logs:** siehe [Fork des Konto-Logs](#fork-des-konto-logs-03-fr-4-fr-5). Eine Auflösung mit
-  einem Recovery-Code schreiben (05 §5) kann die CLI noch nicht (OI-66).
+- **Fork des Konto-Logs:** siehe [Fork des Konto-Logs](#fork-des-konto-logs-03-fr-4-fr-5).
 - **Fork eines Tresor- oder Org-Logs:** auflösen kann nur ein Admin, dessen Gerät den verlassenen Zweig hält; ein
   Admin auf dem Zweig des Servers kann die Einträge eines Mitglieds noch nicht übernehmen (OI-190).
 - **Nach einer Rotation** verankert das rotierende Gerät seine Tresore neu (Tresor-Rotation, siehe oben), außer seit
   der letzten geprüften Position sind Objekte mit der alten Identität aufgetaucht (03 AN-2): dann bleibt der Tresor
   unverankert und die Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Maschinen erhalten den
-  neuen Schlüssel ebenfalls; Maschinen entziehen (`revoke` im Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht
-  an.
+  neuen Schlüssel ebenfalls; einer Maschine den Zugriff auf einen Secrets-Tresor zu entziehen bietet die CLI noch nicht an
+  (einen KI-Agenten widerruft `agent revoke`).
 - Keine Zwischenablage (die Desktop-App hat eine mit Ablauf).

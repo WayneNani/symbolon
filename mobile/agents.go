@@ -98,6 +98,68 @@ func agentRequest(v vaultapp.AgentApproval) AgentRequest {
 		Purpose: v.Purpose, RequestedAt: v.RequestedAt}
 }
 
+// Agent is an agent of the account (23 AG-5). RevokeAgent ends it.
+type Agent struct {
+	ID          string
+	Name        string
+	Fingerprint string
+	Vault       string
+	// State is "active", "expired" or "revoked" (the server refuses the agent).
+	State string
+	// ExpiresAt is the RFC 3339 end of the record, "" without one.
+	ExpiresAt string
+	Secrets   *AgentSecretList
+}
+
+// AgentSecret is a secret an agent may ask for: Secret is the item's title or the broker role ("" for an item that is
+// gone), Destination the hosts, Plain whether the agent process may get the value itself.
+type AgentSecret struct {
+	Handle        string
+	Secret        string
+	Destination   string
+	Plain         bool
+	WindowSeconds int
+}
+
+// AgentSecretList is a list of an agent's secrets.
+type AgentSecretList struct{ v []AgentSecret }
+
+// Len returns the number of secrets.
+func (l *AgentSecretList) Len() int { return len(l.v) }
+
+// Get returns secret i, nil if i is out of range.
+func (l *AgentSecretList) Get(i int) *AgentSecret { return get(l.v, i) }
+
+// AgentList is a list of agents.
+type AgentList struct{ v []Agent }
+
+// Len returns the number of agents.
+func (l *AgentList) Len() int { return len(l.v) }
+
+// Get returns agent i, nil if i is out of range.
+func (l *AgentList) Get(i int) *Agent { return get(l.v, i) }
+
+// Agents lists the account's agents, by name.
+func (x *App) Agents() (*AgentList, error) {
+	vs, err := x.b.GetAgents()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Agent, 0, len(vs))
+	for _, v := range vs {
+		secrets := make([]AgentSecret, 0, len(v.Secrets))
+		for _, s := range v.Secrets {
+			secrets = append(secrets, AgentSecret(s))
+		}
+		out = append(out, Agent{ID: v.ID, Name: v.Name, Fingerprint: v.Fingerprint, Vault: v.Vault, State: v.State,
+			ExpiresAt: v.ExpiresAt, Secrets: &AgentSecretList{v: secrets}})
+	}
+	return &AgentList{v: out}, nil
+}
+
+// RevokeAgent revokes an agent of Agents at the server and moves its record to the trash.
+func (x *App) RevokeAgent(agentID string) error { return x.b.RevokeAgent(agentID) }
+
 // AgentHints returns the table that opens the hints of push pings while the app is locked (AG-30): the agents' names
 // and hint keys. The app stores it encrypted and replaces it after every unlock and sync; CodeLocked while the app is
 // locked.

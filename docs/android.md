@@ -366,6 +366,11 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   Entsperren, nach einem Abgleich und beim Zurückkehren in die App, wenn die Tresorliste offen ist und eine geprüfte
   Anfrage wartet, nie aus einer anderen Ansicht heraus (die Meldung verweist dann auf das Menü).
 
+- **KI-Agenten** (spec/23 AG-5): alle Agenten des Kontos mit Zustand (aktiv, abgelaufen, widerrufen), Tresor,
+  Fingerabdruck und allem, wonach sie fragen dürfen (`agents()`). „Widerrufen …“ sperrt nach einer Rückfrage die Maschine
+  am Server und legt den Eintrag in den Papierkorb (`moveToTrash`); die Rückfrage nennt die Werte, die der Agent im
+  Klartext bekommen haben kann.
+
 Beim Sperren verwirft das ViewModel den ganzen Zustand aller Ansichten (Editor mit getippten Werten, aufgedeckte
 Verlaufswerte, Bericht, Meldungen, Teilen-Auswahl, angezeigte Kopplungsanfrage, Anfragen von Agenten) bis auf den
 Push-Status; der Kern

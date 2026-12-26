@@ -91,6 +91,7 @@ fun SymbolonScreens(
                     Screen.Scan -> ScanScreen(vm, platform)
                     Screen.IdP -> IdpScreen(state, vm, platform)
                     Screen.Agents -> AgentsScreen(state, vm)
+                    Screen.AgentList -> AgentListScreen(state, vm)
                     Screen.Waiting -> WaitingScreen(state, vm)
                     is Screen.AcceptOwner -> AcceptOwnerScreen(screen.vaultId, state, vm)
                     Screen.ConfirmDevice -> ConfirmDeviceScreen(state, vm)
@@ -158,6 +159,7 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
                 "bleibt beim Empfänger.",
             "Widerrufen",
         )
+        is Confirm.RevokeAgent -> Texts.revokeAgentQuestion(c.agent)
         is Confirm.Decide -> Texts.decideQuestion(c.alert)
         Confirm.NewState -> Triple(
             "Mit dem Stand des Servers neu beginnen?",
@@ -306,6 +308,7 @@ private fun VaultMenu(state: UiState, vm: AppViewModel) {
             },
             onClick = { open = false; vm.openAgents() },
         )
+        DropdownMenuItem(text = { Text(Texts.AGENT_LIST_TITLE) }, onClick = { open = false; vm.openAgentList() })
         DropdownMenuItem(
             text = { Text(if (o == null || o.alerts == 0) "Meldungen" else "Meldungen (${o.alerts})") },
             onClick = { open = false; vm.openAlerts() },

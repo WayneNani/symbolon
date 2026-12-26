@@ -45,8 +45,8 @@ type Base struct {
 // the normalised address (MC-3). An invalid address is mailconfirm.ErrAddress.
 func New(password, email string) (Base, string, error) {
 	b := Base{Key: make([]byte, KeySize), Password: password != "", Email: email != ""}
-	_, _ = rand.Read(b.ID[:]) // crypto/rand.Read never fails
-	_, _ = rand.Read(b.Key)
+	_, _ = rand.Read(b.Key) // crypto/rand.Read never fails
+	_, _ = rand.Read(b.ID[:])
 	if !b.Email {
 		return b, "", nil
 	}

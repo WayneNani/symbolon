@@ -261,10 +261,16 @@ client; it links no server code).
 10. **No flaky tests**, no network access in tests, no sleeping. Randomness in tests comes from a seeded
    deterministic reader where determinism matters.
 11. `go test -race` must pass.
+12. **Slow tests are a defect.** A test over 5 seconds (`make slow-tests PKG=<package>`, without `-race`) needs a reason:
+   first cut repeated setup and waiting, then move long runs to `nightly.yml` with a short one of a fixed seed in the
+   pull request. A CI job of a pull request stays below 8 minutes (warning) and never takes more than 12 (the job
+   `runtime` fails). Work is not cut by testing less.
 
 ## Local resource limits
 
-The development machine is a workstation. Use `make` targets (they run with `nice` and `-p 4`). Do not run fuzzing
+The development machine is a workstation. Use `make` targets (they run with `nice` and `-p 4`). `make test` and `make race`
+keep the tests' files in RAM through `scripts/ramtest.sh`, which stops them at 3 GB of files or with less than 2 GB of
+memory left, uses the disk when memory is short, and removes what a killed run left behind. Do not run fuzzing
 longer than the `make fuzz` default locally, and do not start more than one heavy build at a time.
 
 ## Commits

@@ -105,7 +105,7 @@ func (s *agentScene) ask(t *testing.T, handle string) *agent.Request {
 func (s *agentScene) askMode(t *testing.T, handle, mode string) *agent.Request {
 	t.Helper()
 	r, err := agent.NewRequest(agent.Params{Account: s.x.d.Log().Account(), Agent: s.machine, Handle: handle,
-		Host: "api.example.org", Mode: mode, Window: 300, Purpose: "tag"}, s.w.clock)
+		Hosts: []string{"api.example.org"}, Mode: mode, Window: 300, Purpose: "tag"}, s.w.clock)
 	ok(t, err)
 	s.relay.list = append(s.relay.list, sync.AgentListing{ID: r.Request, Machine: s.machine,
 		Envelope: r.Seal(s.keys, s.x.d.Log().Epoch().Identity), Created: s.w.clock})
@@ -159,7 +159,7 @@ func TestAgentSwappedEnvelope(t *testing.T) { // AG-10, AG-11
 		t.Fatal("first listing")
 	}
 	other, err := agent.NewRequest(agent.Params{Account: s.x.d.Log().Account(), Agent: s.machine, Handle: "forgejo",
-		Host: "api.example.org", Mode: agent.ModeProxy, Window: 3600, Purpose: "tag"}, s.w.clock)
+		Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 3600, Purpose: "tag"}, s.w.clock)
 	ok(t, err)
 	other.Request = shown.Request
 	s.relay.list = []sync.AgentListing{{ID: shown.Request, Machine: s.machine,
@@ -257,7 +257,7 @@ func TestAgentSecretByOtherWriter(t *testing.T) {
 			{Handle: "forgejo", Item: items.ID(secret), Hosts: []string{"api.example.org"}}}}})
 	relay := &agentRelay{bundles: map[logs.ID]*crypto.Bundle{machine: keys.Bundle()}, decisions: map[logs.ID][]byte{}}
 	r, err := agent.NewRequest(agent.Params{Account: acct(a), Agent: machine, Handle: "forgejo",
-		Host: "api.example.org", Mode: agent.ModeProxy, Window: 60}, f.w.clock)
+		Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60}, f.w.clock)
 	ok(t, err)
 	relay.list = []sync.AgentListing{{ID: r.Request, Machine: machine,
 		Envelope: r.Seal(keys, a.d.Log().Epoch().Identity)}}

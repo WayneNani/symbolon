@@ -11,7 +11,7 @@ import (
 // same bytes (canonical form).
 func FuzzDecodeRequest(f *testing.F) {
 	r := &Request{V: Version, Account: logs.ID{1}, Agent: logs.ID{2}, Request: logs.ID{3}, Handle: "forgejo",
-		Host: "api.example.org", Mode: ModeProxy, Window: 300, Purpose: "deploy", Created: 1}
+		Hosts: []string{"api.example.org"}, Mode: ModeProxy, Window: 300, Purpose: "deploy", Created: 1}
 	f.Add(r.Encode())
 	f.Add([]byte{0xa0})
 	f.Add([]byte{})

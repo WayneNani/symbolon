@@ -165,6 +165,17 @@ func (a *Asker) open(ctx context.Context, t Transport, r *agent.Request, env []b
 	return r, d, err
 }
 
+// Confirm checks with the server that an approval still stands (23 PX-21): the machine session is still accepted (a
+// revoked agent's is not) and the approving device is still an active device of the owner's account, by a freshly synced
+// log. machine.ErrUnreachable means that the server did not answer; every other error ends the approval.
+func (a *Asker) Confirm(ctx context.Context, t Transport, approver logs.ID) error {
+	owner, _, err := a.owner(ctx, t)
+	if err != nil {
+		return err
+	}
+	return agent.CheckApprover(owner, approver)
+}
+
 // unix returns t in Unix seconds (clocks before 1970 are 0).
 func unix(t time.Time) uint64 {
 	return uint64(max(t.Unix(), 0))

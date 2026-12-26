@@ -90,6 +90,15 @@ interface DialogProps {
   onClose: () => void;
 }
 
+/** The window: whole hours as such, else minutes (at least 1); a TOTP code ends with its period at the latest. */
+function Window({ r, t }: { r: AgentApproval; t: I18n['t'] }) {
+  const minutes = Math.max(1, Math.round(r.windowSeconds / 60));
+  if (r.totp) {
+    return <>{t('agents.window.totp', { minutes })}</>;
+  }
+  return <>{minutes % 60 === 0 ? t('agents.window.hours', { n: minutes / 60 }) : t('agents.window.minutes', { n: minutes })}</>;
+}
+
 /**
  * What an approval allows: the allow rules, or for an SSH certificate logins as the role's principals (AG-20), for a
  * TOTP code the code for the destination (advisory: plain mode, AG-23).
@@ -191,9 +200,7 @@ export function AgentApprovalDialog({ request: r, onAnswer, onClose }: DialogPro
           </dd>
           <dt className="text-muted">{t('agents.window')}</dt>
           <dd className="m-0">
-            {t(r.totp ? 'agents.window.totp' : 'agents.window.value', {
-              minutes: Math.max(1, Math.round(r.windowSeconds / 60)),
-            })}
+            <Window r={r} t={t} />
           </dd>
           <dt className="text-muted">{t('agents.requested')}</dt>
           <dd className="m-0">{relative(r.requestedAt, now)}</dd>

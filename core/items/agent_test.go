@@ -77,6 +77,20 @@ func TestAgentRecordChecks(t *testing.T) { // AG-2
 		{"bad field", func(r *AgentRecord) { r.Secrets[0].Field = strings.Repeat("x", MaxFieldLabel+1) }, false},
 		{"window too long", func(r *AgentRecord) { r.Secrets[0].Window = MaxAgentWindow + 1 }, false},
 		{"window max", func(r *AgentRecord) { r.Secrets[0].Window = MaxAgentWindow }, true},
+		{"plain window max", func(r *AgentRecord) {
+			r.Secrets[0].Plain, r.Secrets[0].Window = true, MaxAgentWindowShort
+		}, true},
+		{"plain window too long", func(r *AgentRecord) {
+			r.Secrets[0].Plain, r.Secrets[0].Window = true, MaxAgentWindowShort+1
+		}, false},
+		{"broker window max", func(r *AgentRecord) {
+			r.Secrets[0] = AgentSecret{Handle: "a", Hosts: []string{"a.org"}, Window: MaxAgentWindowShort,
+				Broker: &AgentBroker{Kid: make([]byte, 32), Role: "ci"}}
+		}, true},
+		{"broker window too long", func(r *AgentRecord) {
+			r.Secrets[0] = AgentSecret{Handle: "a", Hosts: []string{"a.org"}, Window: MaxAgentWindowShort + 1,
+				Broker: &AgentBroker{Kid: make([]byte, 32), Role: "ci"}}
+		}, false},
 		{"no hosts", func(r *AgentRecord) { r.Secrets[0].Hosts = nil }, false},
 		{"too many hosts", func(r *AgentRecord) {
 			r.Secrets[0].Hosts = nil

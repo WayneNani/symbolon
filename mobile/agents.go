@@ -30,7 +30,7 @@ type AgentRequest struct {
 	Secret string
 	Field  string
 	Handle string
-	// Destination is the host the secret may go to; Mode is "proxy" or "plain".
+	// Destination names the hosts the secret may go to, separated by ", "; Mode is "proxy" or "plain".
 	Destination   string
 	Mode          string
 	WindowSeconds int
@@ -120,7 +120,7 @@ func OpenAgentHint(table, slot []byte) (*AgentHint, error) {
 	if err != nil {
 		return nil, vaultapp.CodeNotFound
 	}
-	return &AgentHint{Agent: name, Handle: r.Handle, Destination: r.Host, Purpose: r.Purpose}, nil
+	return &AgentHint{Agent: name, Handle: r.Handle, Destination: r.Destination(), Purpose: r.Purpose}, nil
 }
 
 // DecideAgent approves (approve) or denies the request the screen showed, named by its ID and Hash (AG-10, AG-11).

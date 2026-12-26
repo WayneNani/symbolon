@@ -200,7 +200,7 @@ func TestForeignVaultAgents(t *testing.T) {
 		return len(c.Items)
 	}
 	ask := func() *AgentApproval {
-		w.askFor(t, m, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 300,
+		w.askFor(t, m, agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 300,
 			Purpose: "x"})
 		w.clock.advance(agentSyncEvery)
 		r, err := firstAgentRequest(b.b)

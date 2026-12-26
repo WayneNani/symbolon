@@ -59,7 +59,7 @@ func newAgentScene(t *testing.T) *agentScene {
 }
 
 func forgejo() agent.Params {
-	return agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 300}
+	return agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 300}
 }
 
 // decisionSwap is the agent's machine session at a server that answers GetAgentDecision with another envelope.
@@ -94,7 +94,7 @@ func TestRule_AG_ServerForgesApproval(t *testing.T) {
 
 	// A request the server makes up for the agent's machine id, signed with its own key.
 	r, err := agent.NewRequest(agent.Params{Account: s.w.Account(), Agent: s.a.ID(), Handle: "forgejo",
-		Host: "api.example.org", Mode: agent.ModeProxy, Window: 60, Purpose: "routine check"}, s.w.Clock)
+		Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60, Purpose: "routine check"}, s.w.Clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,11 +238,13 @@ func TestRule_AG_OtherSecretOrDestination(t *testing.T) {
 		p   agent.Params
 		err error
 	}{
-		"other handle": {agent.Params{Handle: "aws", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60},
+		"other handle": {agent.Params{Handle: "aws", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60},
 			agent.ErrNotAllowed},
-		"other host": {agent.Params{Handle: "forgejo", Host: "evil.example.org", Mode: agent.ModeProxy, Window: 60},
+		"other host": {agent.Params{Handle: "forgejo", Hosts: []string{"evil.example.org"}, Mode: agent.ModeProxy, Window: 60},
 			agent.ErrNotAllowed},
-		"plain mode": {agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModePlain, Window: 60},
+		"a second host": {agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org", "evil.example.org"},
+			Mode: agent.ModeProxy, Window: 60}, agent.ErrNotAllowed},
+		"plain mode": {agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModePlain, Window: 60},
 			agent.ErrNotAllowed},
 	} {
 		s := newAgentScene(t)
@@ -308,7 +310,7 @@ func TestRule_AG_SwappedEnvelope(t *testing.T) {
 		return r, sync.AgentListing{ID: r.Request, Machine: a.ID(), Envelope: r.Seal(keys, identity)}
 	}
 	shown, e1 := seal(forgejo(), logs.ID{})
-	swapped, e2 := seal(agent.Params{Handle: "deploy", Host: "api.example.org", Mode: agent.ModePlain, Window: 3600},
+	swapped, e2 := seal(agent.Params{Handle: "deploy", Hosts: []string{"api.example.org"}, Mode: agent.ModePlain, Window: 3600},
 		shown.Request)
 	relay := &listing{Session: w.Session(), list: []sync.AgentListing{e1}}
 	vs, err := w.Eng.AgentRequests(w.Ctx, relay, w.Device, []logs.ID{w.Vault})
@@ -349,8 +351,9 @@ func (l *listing) PutAgentDecision(context.Context, logs.ID, []byte) error {
 	return nil
 }
 
-// proxyScene runs the proxy handler over the scene's asker with a fake API.
-func proxyScene(t *testing.T, s *agentScene, api http.RoundTripper, logbuf *bytes.Buffer) *agentproxy.Proxy {
+// proxyScene runs the proxy handler over the scene's asker with a fake API; confirmEvery 0 is the default.
+func proxyScene(t *testing.T, s *agentScene, api http.RoundTripper, logbuf *bytes.Buffer,
+	confirmEvery time.Duration) *agentproxy.Proxy {
 	t.Helper()
 	p, err := agentproxy.New(agentproxy.Config{Token: "tkn", Upstream: api,
 		Logger:  slog.New(slog.NewJSONHandler(logbuf, nil)),
@@ -358,7 +361,10 @@ func proxyScene(t *testing.T, s *agentScene, api http.RoundTripper, logbuf *byte
 		Ask: func(ctx context.Context, p agent.Params, timeout time.Duration, created func(*agent.Request)) (
 			*agent.Request, *agent.Decision, error) {
 			return s.asker.Ask(ctx, s.a.Session(), p, timeout, created)
-		}})
+		},
+		Confirm: func(ctx context.Context, approver logs.ID) error {
+			return s.asker.Confirm(ctx, s.a.Session(), approver)
+		}, ConfirmEvery: confirmEvery})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +396,7 @@ func proxyGet(p http.Handler, target, auth string) *httptest.ResponseRecorder {
 func TestRule_PX_DenyByDefault(t *testing.T) {
 	s := newAgentScene(t)
 	api, logbuf := &echoAPI{}, &bytes.Buffer{}
-	p := proxyScene(t, s, api, logbuf)
+	p := proxyScene(t, s, api, logbuf, 0)
 	ph := agentproxy.Placeholder("forgejo")
 	for name, w := range map[string]*httptest.ResponseRecorder{
 		"other host":   proxyGet(p, "http://evil.example.org/", "token "+ph),
@@ -406,12 +412,37 @@ func TestRule_PX_DenyByDefault(t *testing.T) {
 	}
 }
 
+// TestRule_PX_RevocationEndsWindow (23 PX-21): the owner approves a window and revokes the agent at once: the proxy
+// drops the value although the window is open, and the API gets nothing more.
+func TestRule_PX_RevocationEndsWindow(t *testing.T) {
+	s := newAgentScene(t)
+	api, logbuf := &echoAPI{}, &bytes.Buffer{}
+	p := proxyScene(t, s, api, logbuf, 10*time.Millisecond) // the checks end with the approval
+	s.human = func() { s.w.DecideAll(true) }
+	get := func() int {
+		return proxyGet(p, "http://api.example.org/user", "token "+agentproxy.Placeholder("forgejo")).Code
+	}
+	if code := get(); code != 200 {
+		t.Fatal("not approved", code)
+	}
+	s.w.Srv.RevokeAgent(s.a.ID())
+	for deadline := time.Now().Add(20 * time.Second); get() == 200; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the approval outlives the agent")
+		}
+	}
+	before := api.calls
+	if code := get(); code != http.StatusBadGateway || api.calls != before {
+		t.Fatalf("after the revocation: %d, %d calls", code, api.calls-before)
+	}
+}
+
 // TestRule_PX_PlaceholderNotInLogs (23 PX-8, PX-9, AGG5): an approved request reaches the API with the value; the
 // agent sees the API's echo only as the placeholder; the log holds neither the value nor the placeholder.
 func TestRule_PX_PlaceholderNotInLogs(t *testing.T) {
 	s := newAgentScene(t)
 	api, logbuf := &echoAPI{}, &bytes.Buffer{}
-	p := proxyScene(t, s, api, logbuf)
+	p := proxyScene(t, s, api, logbuf, 0)
 	s.human = func() { s.w.DecideAll(true) }
 	w := proxyGet(p, "http://api.example.org/user", "token "+agentproxy.Placeholder("forgejo"))
 	if w.Code != 200 || api.calls != 1 {
@@ -440,7 +471,7 @@ func (basicEchoAPI) RoundTrip(r *http.Request) (*http.Response, error) {
 // the bare base64 credentials in JSON: the agent sees only the base64 of its own placeholder credentials.
 func TestRule_PX_BasicEchoRedacted(t *testing.T) {
 	s := newAgentScene(t)
-	p := proxyScene(t, s, basicEchoAPI{}, &bytes.Buffer{})
+	p := proxyScene(t, s, basicEchoAPI{}, &bytes.Buffer{}, 0)
 	s.human = func() { s.w.DecideAll(true) }
 	b64 := base64.StdEncoding.EncodeToString
 	mine := b64([]byte("git:" + agentproxy.Placeholder("forgejo")))
@@ -521,7 +552,7 @@ func TestRule_AG_SizesRevealNothing(t *testing.T) {
 			return nil
 		}
 		asker := agentclient.New(a.Machine, func() time.Time { return time.Unix(int64(w.Clock), 0) }, decide, 0)
-		_, _, err := asker.Ask(w.Ctx, tap, agent.Params{Handle: c.handle, Host: "api.example.org",
+		_, _, err := asker.Ask(w.Ctx, tap, agent.Params{Handle: c.handle, Hosts: []string{"api.example.org"},
 			Mode: agent.ModeProxy, Window: 60, Purpose: c.purpose}, time.Minute, nil)
 		if approve != (err == nil) {
 			t.Fatalf("%s: %v", c.name, err)
@@ -550,7 +581,7 @@ func TestRule_PX_ShortValueRefused(t *testing.T) {
 	pin := w.Secret("card pin", "4711")
 	sec := items.AgentSecret{Handle: "pin", Item: items.ID(pin), Hosts: []string{"api.example.org"}}
 	a.Register("claude-ci", sec)
-	p := agent.Params{Handle: "pin", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60}
+	p := agent.Params{Handle: "pin", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60}
 	now := func() time.Time { return time.Unix(int64(w.Clock), 0) }
 	var refused error
 	asker := agentclient.New(a.Machine, now, func(context.Context, time.Duration) error {

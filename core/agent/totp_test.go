@@ -143,7 +143,7 @@ func totpWorld(t *testing.T) (*world, items.AgentSecret, *Request) {
 	w.record.Secrets[1].TOTP = true
 	s, _ := w.record.Secret("pypi")
 	p := w.params()
-	p.Handle, p.Host, p.Mode, p.Window = "pypi", "upload.example.org", ModePlain, 300
+	p.Handle, p.Hosts, p.Mode, p.Window = "pypi", []string{"upload.example.org"}, ModePlain, 300
 	r, err := NewRequest(p, t0)
 	if err != nil {
 		t.Fatal(err)

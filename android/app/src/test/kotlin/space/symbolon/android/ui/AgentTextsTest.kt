@@ -22,10 +22,12 @@ class AgentTextsTest {
             Texts.agentAllowed(r))
         assertNull(Texts.agentAllowedNote(r))
         assertEquals("5 min", Texts.agentWindow(r))
+        assertEquals("90 min", Texts.agentWindow(r.copy(windowSeconds = 5400)))
+        assertEquals("12 h", Texts.agentWindow(r.copy(windowSeconds = 43200)))
         assertEquals("„Release-Tag v1.4.0 pushen“", Texts.agentPurpose(r))
         assertEquals("Fingerabdruck B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", Texts.agentFingerprint(r))
         assertEquals("Forgejo token (Feld token)", Texts.agentSecret(r.copy(field = "token")))
-        assertEquals("alle Anfragen an das Ziel", Texts.agentAllowed(r.copy(allow = emptyList())).single())
+        assertEquals("alle Anfragen an jedes genannte Ziel", Texts.agentAllowed(r.copy(allow = emptyList())).single())
     }
 
     @Test

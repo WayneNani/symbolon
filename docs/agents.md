@@ -1,7 +1,7 @@
 # KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
 
 Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-30,
-PX-1…PX-20, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
+PX-1…PX-21, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
 
 Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
 pushen oder eine Release-Seite anzulegen. Er soll es nie dauerhaft bekommen und am besten gar nicht sehen. Symbolon
@@ -104,11 +104,17 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
 - `HANDLE`: der Name, unter dem der Agent fragt (`a-z 0-9 _ -`).
 - `EINTRAG`, `FELD`: Titel oder Id-Präfix des Eintrags im Tresor; ohne Feld der „Wert“ des Eintrags (das Feld
   `value`, sonst der erste API-Key, das Passwort …).
-- `HOST`: erlaubte Ziele, kleingeschrieben, optional mit `:port` (443 weglassen).
+- `HOST`: erlaubte Ziele, kleingeschrieben, optional mit `:port` (443 weglassen). Über den Proxy gilt eine Freigabe für
+  alle Ziele, die sein `--secret` nennt; der Dialog zeigt sie. Sollst du einzeln gefragt werden, nimm je Ziel ein eigenes
+  Handle.
 - `+plain`: auch der Klartext-Modus ist erlaubt (Standard: nur über den Proxy). Ein Wert unter 16 Byte geht nur
   mit `+plain`; ohne lehnt `agent register` ihn ab, mit weist es darauf hin, dass Anfragen über den Proxy abgelehnt
   werden.
-- `/FENSTER`: längstes Zeitfenster einer Freigabe, höchstens `1h` (Standard 5 Minuten).
+- `/FENSTER`: längstes Zeitfenster einer Freigabe, höchstens `12h`, mit `+plain` oder Broker höchstens `1h` (Standard
+  5 Minuten). So lange kann auch ein fehlgeleiteter Agent das Token über den Proxy benutzen, wenn auch nicht auslesen:
+  lange Fenster nur für eng begrenzte Tokens. Der Proxy prüft alle 5 Minuten, ob die Freigabe noch gilt. Nach
+  `symbolon agent revoke` oder wenn du das Gerät entfernst, das freigegeben hat, vergisst er den Wert vorzeitig; ist der
+  Server nicht erreichbar, spätestens nach einer Stunde.
 - `--expires 30d` begrenzt den ganzen Eintrag.
 - `--allow 'HANDLE=METHODE[,METHODE…]:PFAD'` (mehrfach) erlaubt dem Secret nur Anfragen mit diesen Methoden
   (`GET HEAD POST PUT PATCH DELETE OPTIONS`) auf Pfade, die zum Muster passen. Im Muster steht `*` für genau ein
@@ -246,11 +252,12 @@ Beispiele für Werkzeuge:
   nur `https://` können, nehmen den HTTP-Socket (`gh`, nächster Abschnitt), sonst den Klartext-Modus (OI-241).
 
 Bei der ersten Anfrage mit einem Platzhalter erscheint auf deinem Desktop der Dialog „Zugangsdaten für einen
-KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`, oder in
-der Android-App, siehe unten). Bis du entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`,
-Standard 9 Minuten; bricht das Werkzeug vorher ab, gilt die Freigabe beim nächsten Versuch). Danach nutzt er den Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und
-vergisst ihn dann. Escape (oder ein Klick neben den Dialog) schließt ihn, ohne zu entscheiden: Die Anfrage bleibt
-offen, bis sie abläuft, und erscheint erst nach dem nächsten Entsperren wieder; zum Ablehnen gibt es „Ablehnen“.
+KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`, oder in der
+Android-App, siehe unten). Bis du entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`, Standard
+9 Minuten; bricht das Werkzeug vorher ab, gilt die Freigabe beim nächsten Versuch). Danach nutzt er den Wert für die
+freigegebenen Ziele bis zum Ende des Zeitfensters und vergisst ihn dann. Escape (oder ein Klick neben den Dialog)
+schließt ihn, ohne zu entscheiden: Die Anfrage bleibt offen, bis sie abläuft, und erscheint erst nach dem nächsten
+Entsperren wieder; zum Ablehnen gibt es „Ablehnen“.
 
 ### GitHub: `git` und `gh`
 
@@ -260,9 +267,9 @@ Agenten-Tresor (`Contents` und `Pull requests` schreibend reichen für Branches 
 
 ```
 symbolon agent register --vault agent-ci --name claude-ci \
-  --secret 'github=github agent@github.com,api.github.com/1h' ci-runner
+  --secret 'github=github agent@github.com,api.github.com/12h' ci-runner
 sudo -u symbolon-proxy symbolon-proxy --home /var/lib/symbolon-proxy --token-file /run/symbolon-proxy/http_proxy \
-  --secret 'github@github.com,api.github.com' --window 1h \
+  --secret 'github@github.com,api.github.com' --window 12h \
   --http-socket /run/symbolon-proxy/http/api.sock --agent-uid 1001
 ```
 
@@ -276,8 +283,8 @@ gh config set http_unix_socket /run/symbolon-proxy/http/api.sock
 ```
 
 und in seiner Umgebung `http_proxy` (aus der Token-Datei) sowie `GH_TOKEN=symbolon://agent/github`. Danach gehen
-`git clone`, `git push` und `gh` wie gewohnt mit `https://github.com/…`-Adressen. `github.com` und `api.github.com`
-sind zwei Ziele, also zwei Freigaben je Fenster.
+`git clone`, `git push` und `gh` wie gewohnt mit `https://github.com/…`-Adressen. Eine Freigabe gilt für beide Ziele und
+hier für höchstens 12 Stunden, also etwa einmal am Tag.
 
 - `gh` spricht über den Socket (`--http-socket`) unverschlüsselt mit dem Proxy, der die Anfrage per HTTPS weitergibt.
   Der Proxy bricht also kein TLS auf und braucht keine eigene CA (spec/23 PX-20). Der Zugriff hängt an der UID wie

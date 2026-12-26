@@ -50,7 +50,7 @@ func (w *world) agentMachine(t *testing.T) *machine.Machine {
 // ask stores a request of the agent and returns it.
 func (w *world) ask(t *testing.T, m *machine.Machine, host string) *agent.Request {
 	t.Helper()
-	return w.askFor(t, m, agent.Params{Handle: "forgejo", Host: host, Mode: agent.ModeProxy, Window: 300,
+	return w.askFor(t, m, agent.Params{Handle: "forgejo", Hosts: []string{host}, Mode: agent.ModeProxy, Window: 300,
 		Purpose: "push the tag"})
 }
 
@@ -173,7 +173,7 @@ func TestAgentApprovalTOTP(t *testing.T) {
 	w.phone.put(w.phone.personal(), logs.NewID(), &items.Plain{Type: items.TypeAgent, Title: "claude-ci",
 		Agent: &items.AgentRecord{ID: items.ID(m.Identity().ID()), Kid: kid[:], Secrets: []items.AgentSecret{
 			{Handle: "otp", Item: items.ID(login), Hosts: []string{"pypi.org"}, Plain: true, Window: 120, TOTP: true}}}})
-	r := w.askFor(t, m, agent.Params{Handle: "otp", Host: "pypi.org", Mode: agent.ModePlain, Window: 300})
+	r := w.askFor(t, m, agent.Params{Handle: "otp", Hosts: []string{"pypi.org"}, Mode: agent.ModePlain, Window: 300})
 	w.clock.advance(agentSyncEvery)
 	got, err := firstAgentRequest(x.b)
 	must(t, err)
@@ -263,7 +263,7 @@ func TestMobileAgentRequests(t *testing.T) {
 	w.clock.advance(agentSyncEvery)
 	r1 := w.ask(t, ag, "api.example.org")
 	w.ask(t, ag, "evil.example.org") // refused by the record (AG-9): not listed
-	r2 := w.askFor(t, ag, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60})
+	r2 := w.askFor(t, ag, agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60})
 	got, err := m.AgentRequests()
 	must(t, err)
 	if len(got) != 2 || got[0].ID != r1.Request.String() || got[1].ID != r2.Request.String() ||

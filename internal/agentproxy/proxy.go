@@ -29,6 +29,8 @@ import (
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sshagent"
 	"github.com/WayneNani/symbolon/internal/agentclient"
 )
@@ -40,6 +42,12 @@ const (
 	MaxConns        = 64
 	DefaultWindow   = 5 * time.Minute
 	DefaultTimeout  = agentclient.MaxTimeout // the owner may first have to reach for the phone
+	// DefaultConfirm is how often the proxy checks that an open approval still stands, MaxUnconfirmed how long it
+	// keeps one without an answer of the server (PX-21).
+	DefaultConfirm = 5 * time.Minute
+	MaxUnconfirmed = time.Hour
+	// confirmTimeout bounds one such check.
+	confirmTimeout = time.Minute
 	// PurposeHeader carries the agent's purpose of a request; it is removed before forwarding (PX-5).
 	PurposeHeader = "X-Symbolon-Purpose"
 	// PlaceholderPrefix starts every placeholder (PX-4).
@@ -56,8 +64,8 @@ func Placeholder(handle string) string { return PlaceholderPrefix + handle }
 // placeholderRE finds placeholders; the handle grammar is checked separately (items.ValidAgentHandle).
 var placeholderRE = regexp.MustCompile(`symbolon://agent/([A-Za-z0-9_-]*)`)
 
-// Secret is one --secret of the proxy: a handle, the hosts the proxy asks for at all and the request headers in
-// which its placeholder may appear (canonical names; default Authorization).
+// Secret is one --secret of the proxy: a handle, the hosts the proxy asks for (sorted; one approval covers all) and the
+// request headers in which its placeholder may appear (canonical names; default Authorization).
 type Secret struct {
 	Handle  string
 	Hosts   []string
@@ -68,6 +76,9 @@ type Secret struct {
 // server stored the request, before the wait, and returns the request and the approval.
 type Asker func(ctx context.Context, p agent.Params, timeout time.Duration, created func(*agent.Request)) (
 	*agent.Request, *agent.Decision, error)
+
+// Confirmer checks that an approval of the device still stands (agentclient.Asker.Confirm over a machine session).
+type Confirmer func(ctx context.Context, approver logs.ID) error
 
 // Config configures a Proxy.
 type Config struct {
@@ -81,6 +92,9 @@ type Config struct {
 	Timeout   time.Duration // wait for a decision (0: DefaultTimeout)
 	Purpose   string        // purpose when a request has no PurposeHeader
 	Ask       Asker
+	Confirm   Confirmer
+	// ConfirmEvery is the interval of Confirm while a window is open (0: DefaultConfirm).
+	ConfirmEvery time.Duration
 	// Upstream sends the forwarded requests (nil: HTTPS with the system roots, PX-6).
 	Upstream http.RoundTripper
 	Logger   *slog.Logger
@@ -102,6 +116,7 @@ type Proxy struct {
 	agent      *sshagent.Agent // the SSH agent of the certificates (nil without SSH secrets)
 }
 
+// grantKey names an approval: that of a --secret covers all its hosts (host is empty), that of an --ssh one host.
 type grantKey struct{ handle, host string }
 
 // grant is an accepted approval: the value, the allow rules of the decision (AG-16) and the end of the window; for
@@ -114,6 +129,18 @@ type grant struct {
 	until   time.Time
 	ssh     *sshGrant
 	confirm string
+	// approver is the device that decided, checked the last time the server confirmed that the approval stands (PX-21).
+	approver logs.ID
+	checked  time.Time
+}
+
+// open reports whether the window is open at now: neither the monotonic nor the wall clock has passed its end. The
+// monotonic clock stands still while the host is suspended, the wall clock can be set back (AG-13).
+func (g grant) open(now time.Time) bool {
+	if !now.Before(g.until) {
+		return false
+	}
+	return now.Round(0).Before(g.until.Round(0))
 }
 
 // clone returns the grant with a value of its own, which the caller wipes.
@@ -122,7 +149,7 @@ func (g grant) clone() grant {
 	return g
 }
 
-// call is one approval in flight; concurrent requests for the same (handle, host) wait for it (PX-5). Its grant has a
+// call is one approval in flight; concurrent requests for the same grantKey wait for it (PX-5). Its grant has a
 // value of its own, wiped when the last waiter took a clone.
 type call struct {
 	done    chan struct{}
@@ -140,6 +167,9 @@ func New(cfg Config) (*Proxy, error) {
 		return nil, ErrConfig
 	}
 	if cfg.Ask == nil {
+		return nil, ErrConfig
+	}
+	if cfg.Confirm == nil {
 		return nil, ErrConfig
 	}
 	if !agent.ValidPurpose(cfg.Purpose) {
@@ -168,6 +198,9 @@ func New(cfg Config) (*Proxy, error) {
 	if p.cfg.Timeout == 0 {
 		p.cfg.Timeout = DefaultTimeout
 	}
+	if p.cfg.ConfirmEvery == 0 {
+		p.cfg.ConfirmEvery = DefaultConfirm
+	}
 	if p.cfg.Upstream == nil {
 		p.cfg.Upstream = DefaultUpstream(nil)
 	}
@@ -189,10 +222,10 @@ func checkSecret(s Secret) error {
 	if !items.ValidAgentHandle(s.Handle) {
 		return ErrConfig
 	}
-	if len(s.Hosts) == 0 {
+	if !agent.ValidHosts(s.Hosts) { // one approval covers them all (PX-5)
 		return ErrConfig
 	}
-	if !validHosts(s.Hosts) {
+	if slices.Contains(s.Hosts, SSHHost) {
 		return ErrConfig
 	}
 	if len(s.Headers) == 0 {
@@ -310,7 +343,7 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) outcome {
 		}
 	}()
 	for _, h := range handles {
-		g, err := p.value(r.Context(), h, host, purposeOf(r, p.cfg.Purpose), false)
+		g, err := p.value(r.Context(), grantKey{handle: h}, p.secrets[h].Hosts, purposeOf(r, p.cfg.Purpose))
 		if err != nil {
 			return p.approvalFailed(w, err, handles, h, g.confirm)
 		}
@@ -506,14 +539,13 @@ func (p *Proxy) allowed(handle, header, host string) error {
 	return nil
 }
 
-// value returns the grant of a handle for a host: a held grant whose window is open, else a new approval (PX-5,
-// PX-7); for an SSH secret (ssh) the approval asks for a certificate of a new key (PX-15). Concurrent callers for the
-// same (handle, host) share one approval. The value belongs to the caller, who wipes it.
-func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh bool) (grant, error) {
-	k := grantKey{handle, host}
+// value returns the grant k for the hosts: a held grant whose window is open, else a new approval (PX-5, PX-7); for an
+// SSH secret (k has a host) the approval asks for a certificate of a new key (PX-15). Concurrent callers for the same k
+// share one approval. The value belongs to the caller, who wipes it.
+func (p *Proxy) value(ctx context.Context, k grantKey, hosts []string, purpose string) (grant, error) {
 	p.mu.Lock()
 	if g, ok := p.grants[k]; ok {
-		if p.cfg.Now().Before(g.until) {
+		if g.open(p.cfg.Now()) {
 			g = g.clone()
 			p.mu.Unlock()
 			return g, nil
@@ -530,20 +562,20 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh boo
 	p.pending[k] = c
 	p.mu.Unlock()
 
-	params := agent.Params{Handle: handle, Host: host, Mode: agent.ModeProxy,
+	params := agent.Params{Handle: k.handle, Hosts: hosts, Mode: agent.ModeProxy,
 		Window: uint64(p.cfg.Window / time.Second), Purpose: purpose} //nolint:gosec // G115: a negative window wraps above items.MaxAgentWindow and core/agent refuses it
 	var key *crypto.SSHKey
-	if ssh {
+	if k.host != "" {
 		key = newSSHKey()
 		params.SSHKey = key.PublicBlob()
 	}
 	created := func(r *agent.Request) {
-		p.cfg.Logger.Info("approval requested", "handle", handle, "host", host, "confirm", r.ConfirmCode())
+		p.cfg.Logger.Info("approval requested", "handle", k.handle, "hosts", hosts, "confirm", r.ConfirmCode())
 	}
 	r, d, err := p.cfg.Ask(context.WithoutCancel(ctx), params, p.cfg.Timeout, created)
 	var g grant
 	if err == nil {
-		g, err = p.accepted(handle, host, key, r, d)
+		g, err = p.accepted(k, key, r, d)
 	}
 	if r != nil {
 		g.confirm = r.ConfirmCode()
@@ -564,6 +596,7 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh boo
 	}
 	if err == nil {
 		time.AfterFunc(g.until.Sub(p.cfg.Now()), p.expire)
+		time.AfterFunc(p.cfg.ConfirmEvery, func() { p.confirm(k, g.confirm) })
 	}
 	close(c.done)
 	return g, err
@@ -571,20 +604,53 @@ func (p *Proxy) value(ctx context.Context, handle, host, purpose string, ssh boo
 
 // accepted turns an approval into a grant: the value, or for a request with a key the key, the certificate and the
 // host keys of the broker's SSH token (PX-16, checked as AG-21 once more).
-func (p *Proxy) accepted(handle, host string, key *crypto.SSHKey, r *agent.Request, d *agent.Decision) (grant, error) {
-	until := p.cfg.Now().Add(time.Duration(d.Window) * time.Second) //nolint:gosec // G115: ≤ 3600
+func (p *Proxy) accepted(k grantKey, key *crypto.SSHKey, r *agent.Request, d *agent.Decision) (grant, error) {
+	now := p.cfg.Now()
+	g := grant{approver: d.Approver, checked: now}
+	g.until = now.Add(time.Duration(d.Window) * time.Second) //nolint:gosec // G115: ≤ items.MaxAgentWindow
 	if key == nil {
-		return grant{value: d.Value, allow: d.Allow, until: until}, nil
+		g.value, g.allow = d.Value, d.Allow
+		return g, nil
 	}
 	tok, info, err := agent.OpenSSHToken(r, d.Value)
 	if err != nil {
 		return grant{}, err
 	}
-	p.cfg.Logger.Info("ssh certificate", "handle", handle, "host", host, "key", key.Fingerprint(),
+	p.cfg.Logger.Info("ssh certificate", "handle", k.handle, "host", k.host, "key", key.Fingerprint(),
 		"serial", info.Serial, "principals", info.Principals, "valid_before", info.ValidBefore,
-		"expires", until.Unix())
-	return grant{until: until, ssh: &sshGrant{key: key, cert: info.Blob, hosts: tok.Hosts,
-		comment: "symbolon-proxy " + handle + "@" + host}}, nil
+		"expires", g.until.Unix())
+	g.ssh = &sshGrant{key: key, cert: info.Blob, hosts: tok.Hosts, comment: "symbolon-proxy " + k.handle + "@" + k.host}
+	return g, nil
+}
+
+// confirm checks that the approval of a held grant still stands and drops it otherwise (PX-21): when the server refuses
+// the agent, when the approving device is no longer active, and when the server has not answered for MaxUnconfirmed. It
+// runs every Config.ConfirmEvery while the window is open; code tells the approval from a later one for the same k.
+func (p *Proxy) confirm(k grantKey, code string) {
+	p.expire()
+	p.mu.Lock()
+	g := p.grants[k]
+	p.mu.Unlock()
+	if g.confirm != code { // the window ended
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), confirmTimeout)
+	defer cancel()
+	err := p.cfg.Confirm(ctx, g.approver)
+	now := p.cfg.Now()
+	if err == nil {
+		g.checked = now
+	} else if !errors.Is(err, machine.ErrUnreachable) || now.Sub(g.checked) >= MaxUnconfirmed {
+		p.cfg.Logger.Info("approval dropped", "handle", k.handle, "confirm", code, "reason", err.Error())
+		g.until = time.Time{}
+	}
+	p.mu.Lock()
+	if p.grants[k].confirm == code {
+		p.grants[k] = g
+	}
+	p.mu.Unlock()
+	p.expire()
+	time.AfterFunc(p.cfg.ConfirmEvery, func() { p.confirm(k, code) })
 }
 
 // wait waits for an approval in flight, of which the caller is counted as a waiter.

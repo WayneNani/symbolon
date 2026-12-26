@@ -194,10 +194,12 @@ func TestPPKIndependentWriter(t *testing.T) {
 	f, _ = ParsePPK([]byte(ppkSpec{version: 3, alg: SSHTypeRSA, public: pubBigE, private: rsaPriv}.text()))
 	_, err = f.Open(nil)
 	wantErr(t, err, ErrSSHKey)
-	// a field name that sorts before the expected one, an unknown KDF name in an otherwise valid file
+	// a field name that sorts before the expected one, an unknown KDF name in an otherwise valid file, a number of
+	// lines that is negative as a 32-bit int
 	good := ppkSpec{version: 3, alg: SSHTypeEd25519, public: edPub, private: sshStr(seed), pass: "pw", argon: "Argon2id"}.text()
 	for _, bad := range []string{strings.Replace(good, "Comment:", "Commen:", 1),
-		strings.Replace(good, "Key-Derivation: Argon2id", "Key-Derivation: Argon2x", 1)} {
+		strings.Replace(good, "Key-Derivation: Argon2id", "Key-Derivation: Argon2x", 1),
+		strings.Replace(good, "Public-Lines: ", "Public-Lines: 429496729", 1)} {
 		if _, err := ParsePPK([]byte(bad)); err == nil {
 			t.Fatal("accepted")
 		}
@@ -242,6 +244,11 @@ func TestPPKWriteBlob(t *testing.T) {
 			if len(l) != c.want[i] {
 				t.Fatalf("%d bytes: line %d has %d characters, want %d", c.n, i, len(l), c.want[i])
 			}
+		}
+		// Read back, the blob may end at the last line.
+		r := &ppkLines{lines: lines}
+		if got := r.blob("X"); r.bad || !bytes.Equal(got, bytes.Repeat([]byte{7}, c.n)) {
+			t.Fatalf("%d bytes read back: %x", c.n, got)
 		}
 	}
 }

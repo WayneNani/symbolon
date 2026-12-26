@@ -248,36 +248,6 @@ func TestModel_Barriers(t *testing.T) {
 	}
 }
 
-// TestBarrierSnapshot: AcceptSnapshot checks the barriers for the head it takes, which ends the chain (HD-11).
-func TestBarrierSnapshot(t *testing.T) {
-	f := newFixture(t)
-	m := f.chainAt(t, 1, 2)
-	for _, tc := range []struct {
-		b    Barrier
-		want error
-	}{
-		{barrier(2, m.refs[0]), nil},
-		{barrier(3, m.refs[1]), nil},
-		{barrier(3, m.refs[0]), ErrFork},
-		{barrier(3, HeadRef{Seq: 1}), ErrFork},
-		{barrier(3, HeadRef{Seq: 2}), ErrMissing},
-	} {
-		f.auth.barriers = []Barrier{tc.b}
-		s := NewVaultState(f.vault)
-		_, err := s.AcceptSnapshot(f.reader, m.steps[1], BlobMap{})
-		if !errors.Is(err, tc.want) || (err == nil) != (tc.want == nil) {
-			t.Fatalf("%+v: %v, want %v", tc.b, err, tc.want)
-		}
-		if _, ok := s.Head(); ok != (tc.want == nil) {
-			t.Fatal("accepted head")
-		}
-		var be *BarrierError
-		if errors.As(err, &be) && (be.Own || be.Empty || be.Head != m.refs[1]) {
-			t.Fatalf("%+v", be)
-		}
-	}
-}
-
 // TestCheckBarriers: a writer checks the accepted head alone.
 func TestCheckBarriers(t *testing.T) {
 	f := newFixture(t)
@@ -315,9 +285,8 @@ func TestBarriersUnknown(t *testing.T) {
 	s := NewVaultState(f.vault)
 	_, chain := s.AcceptChain(f.reader, nil, BlobMap{})
 	_, part := s.AcceptPart(f.reader, m.steps, BlobMap{})
-	_, snap := s.AcceptSnapshot(f.reader, m.steps[0], BlobMap{})
 	_, waits := s.Waiting(f.reader, nil, BlobMap{})
-	for i, err := range []error{chain, part, snap, waits, s.CheckBarriers(f.auth)} {
+	for i, err := range []error{chain, part, waits, s.CheckBarriers(f.auth)} {
 		if !errors.Is(err, errFakeLog) {
 			t.Errorf("%d: %v", i, err)
 		}

@@ -178,19 +178,36 @@ func (r *Revision) IsTombstone() bool {
 	return p.IsTombstone()
 }
 
+// Predecessor names the revision before r (HI-1), or false if the history ends at r: at revision 0 and at a tombstone,
+// which has no history (IT-7, TR-5).
+func (r *Revision) Predecessor() (Triple, bool) {
+	if r.Header.Prev == nil || r.IsTombstone() {
+		return Triple{}, false
+	}
+	return Triple{Item: r.Header.Item, Rev: r.Header.Rev - 1, Blob: *r.Header.Prev}, true
+}
+
 // Plain parses the authenticated plaintext (ParsePlain). A schema mismatch is ErrUnknownFormat; the revision itself
 // stays valid and is shown as an unsupported item (IT-9).
 func (r *Revision) Plain() (*Plain, error) { return ParsePlain(r.plain) }
 
-// Open verifies and decrypts a blob of vault (IT-1…IT-4, IT-6). It checks, in this order: format and structure,
+// Open verifies and decrypts the blob that the triple t of vault names (IT-1…IT-4, IT-6). t comes from an accepted head
+// or a verified successor (HI-1): nothing else says that the revision is part of the vault, so there is no way to open a
+// blob without it. It checks, in this order: the hash, format and structure,
 // the vault, the vault-log position and the author's write right and identity, the signature, the epoch at the
 // vault-log position (ErrEpoch, so ErrEpoch always concerns an authentic revision), the IK wrap, the body and the
 // padding. ik_kid uniqueness (IT-5) and the anchoring rule AN-1 are checked by VaultState, which sees all
 // revisions and heads of a vault; Open alone accepts a revision whose author identity has since been superseded.
-func (r *Reader) Open(vault ID, blob []byte) (*Revision, error) {
-	c := &blobCheck{vault: vault, raw: blob}
+func (r *Reader) Open(vault ID, t Triple, blob []byte) (*Revision, error) {
+	c := &blobCheck{vault: vault, raw: blob, want: t.Blob}
 	runChecks(r, []*blobCheck{c})
-	return c.rev, c.err
+	if c.err != nil {
+		return nil, c.err
+	}
+	if c.rev.Triple() != t {
+		return nil, ErrIntegrity
+	}
+	return c.rev, nil
 }
 
 // key returns the vault key of a revision after the check of its epoch (IT-6).

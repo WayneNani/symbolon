@@ -137,7 +137,7 @@ func TestItemVectors(t *testing.T) {
 				Authority: vecReaderAuthority{epoch: epoch, bundle: author.Bundle(), authorised: in["authorised"] == "true"},
 				Keys:      vecReaderKeys{tk: unhex(t, in["tk"])},
 			}
-			rev, err := r.Open(ID(unhex(t, in["vault"])), unhex(t, in["blob"]))
+			rev, err := openBlob(&r, ID(unhex(t, in["vault"])), unhex(t, in["blob"]))
 			if !v.Valid {
 				want, ok := classes[v.Error]
 				if !ok {

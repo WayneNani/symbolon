@@ -30,7 +30,7 @@ func (f *fixture) attachment(t testing.TB, data []byte) (*Revision, *AttachmentR
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev, err := f.reader.Open(f.vault, s.Bytes)
+	rev, err := openBlob(f.reader, f.vault, s.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestCarryAttachment(t *testing.T) { // AT-4, OI-23
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev1, err := f.reader.Open(f.vault, s1.Bytes)
+	rev1, err := openBlob(f.reader, f.vault, s1.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -291,7 +291,7 @@ func (x *device) exportItem(ctx context.Context, v, id logs.ID) (*importer.SymIt
 	case err != nil:
 		return nil, err
 	case len(hist) == exportHistoryDepth:
-		if hist[len(hist)-1].Header.Prev != nil {
+		if _, more := hist[len(hist)-1].Predecessor(); more {
 			end = importer.HistoryWindow
 		}
 	}

@@ -2,13 +2,13 @@ package requestlink
 
 import (
 	"bytes"
-	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/linkkey"
 )
 
 const now = 1_800_000_000
@@ -120,7 +120,7 @@ func TestRoundTrip(t *testing.T) {
 }
 
 func TestLinkURL(t *testing.T) {
-	l := Link{Key: bytes.Repeat([]byte{0xff}, KeySize), Password: true}
+	l := Link{Base: linkkey.Base{Key: bytes.Repeat([]byte{0xff}, KeySize), Password: true}}
 	l.ID[0] = 0xfe
 	u := l.URL("https://vault.example.org")
 	if !strings.HasPrefix(u, "https://vault.example.org/request/#Av4") ||
@@ -129,41 +129,15 @@ func TestLinkURL(t *testing.T) {
 	}
 }
 
+// TestParseFragmentRejects: the fragment itself is tested in core/linkkey.
 func TestParseFragmentRejects(t *testing.T) {
-	good := Link{Key: bytes.Repeat([]byte{1}, KeySize)}.Fragment()
-	raw, _ := base64.RawURLEncoding.DecodeString(good)
-	withMode := func(m byte) string {
-		b := bytes.Clone(raw)
-		b[0] = m
-		return base64.RawURLEncoding.EncodeToString(b)
+	good := Link{Base: linkkey.Base{Key: bytes.Repeat([]byte{1}, KeySize)}}.Fragment()
+	if len(good) != FragmentLen {
+		t.Fatal("length", len(good))
 	}
-	tests := map[string]string{
-		"empty":                             "",
-		"short":                             good[:FragmentLen-1],
-		"long":                              good + "A",
-		"invalid character":                 "!" + good[1:],
-		"standard alphabet":                 "+" + good[1:],
-		"padding":                           good[:FragmentLen-1] + "=",
-		"line breaks":                       good[:FragmentLen-4] + "\r\n" + good[FragmentLen-4:FragmentLen-2],
-		"carriage return":                   good[:FragmentLen-8] + "\r\r\r\r" + good[FragmentLen-8:FragmentLen-4],
-		"line break decoding without error": "AX" + strings.Repeat("0", FragmentLen-4) + "\r0",
-		"mode 0":                            withMode(0),
-		"mode 5":                            withMode(5),
-	}
-	for name, s := range tests {
-		t.Run(name, func(t *testing.T) {
-			_, err := ParseFragment(s)
-			wantErr(t, err, ErrLink)
-		})
-	}
-	for _, m := range []byte{ModePlain, ModePassword, ModeEmail, ModeEmailPassword} {
-		l, err := ParseFragment(withMode(m))
-		if err != nil || l.Password != (m%2 == 0) || l.Email != (m > ModePassword) {
-			t.Fatalf("mode %d: %v", m, err)
-		}
-		if l.Fragment() != withMode(m) {
-			t.Fatalf("mode %d: round trip", m)
-		}
+	for _, s := range []string{"", good[1:], good + "A", "!" + good[1:]} {
+		_, err := ParseFragment(s)
+		wantErr(t, err, ErrLink)
 	}
 }
 
@@ -309,17 +283,17 @@ func TestPasswordRules(t *testing.T) {
 // matches), so that the submitter's decoder sees a form that passed CAEAD and the pin.
 func sealForm(t *testing.T, form []byte) (Link, []byte, []byte) {
 	t.Helper()
-	l := Link{Key: bytes.Repeat([]byte{4}, KeySize)}
+	l := Link{Base: linkkey.Base{Key: bytes.Repeat([]byte{4}, KeySize)}}
 	l.ID[0] = 5
 	tm := validTerms()
 	tm.ID = l.ID[:]
 	terms, _ := cbor.Marshal(tm)
-	k, err := deriveKeys(l, "")
-	if err != nil {
-		t.Fatal(err)
+	k, ok := linkkey.Request.Derive(l.Base, "")
+	if !ok {
+		t.Fatal("keys")
 	}
 	l.Pin = pinOf(terms, form)
-	blob, err := crypto.CAEADGCMSeal(k.enc, labelMeta, terms, form)
+	blob, err := crypto.CAEADGCMSeal(k.Enc, labelMeta, terms, form)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,12 +351,12 @@ func TestSubmitterRejects(t *testing.T) {
 	_, _, err := ps.Open(stripped, pw.Blob)
 	wantErr(t, err, ErrTerms)
 	// A server that also holds the link seals a form with its own key under K_form: the pin catches it.
-	k, _ := deriveKeys(r.Link, "")
+	k, _ := linkkey.Request.Derive(r.Link.Base, "")
 	forged, err := encodeForm(crypto.GenerateRequestKey().Public(), "Zugang zum Kundenserver web-01", testFields)
 	if err != nil {
 		t.Fatal(err)
 	}
-	blob, _ := crypto.CAEADGCMSeal(k.enc, labelMeta, r.Terms, forged)
+	blob, _ := crypto.CAEADGCMSeal(k.Enc, labelMeta, r.Terms, forged)
 	_, _, err = s.Open(r.Terms, blob)
 	wantErr(t, err, ErrPin)
 	// Seal before a successful Open.
@@ -580,21 +554,6 @@ func mutStored(t *testing.T, sw storedWire, mut func(*storedWire)) []byte {
 		t.Fatal(err)
 	}
 	return b
-}
-
-func TestPadding(t *testing.T) {
-	for _, k := range []int{0, 23, 24, 255, 256, 1000} {
-		n := 300 + k
-		p := padLen(n)
-		if (n-1+byteStringHeader(p)+p)%PadBlock != 0 {
-			t.Fatalf("padLen(%d) = %d", n, p)
-		}
-	}
-	for k, want := range map[int]int{0: 1, 23: 1, 24: 2, 255: 2, 256: 3} {
-		if byteStringHeader(k) != want {
-			t.Fatalf("header(%d)", k)
-		}
-	}
 }
 
 func TestMustPanics(t *testing.T) {

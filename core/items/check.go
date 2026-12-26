@@ -46,7 +46,7 @@ func parallel(n int, f func(int)) {
 type blobCheck struct {
 	vault ID
 	raw   []byte
-	want  *Hash // the hash that raw must have, if it was asked for by hash
+	want  Hash // the hash that raw must have
 
 	blob     *Blob
 	identity Identity
@@ -57,7 +57,7 @@ type blobCheck struct {
 }
 
 func (c *blobCheck) decode() {
-	if c.want != nil && hash(c.raw) != *c.want {
+	if hash(c.raw) != c.want {
 		c.err = ErrIntegrity
 		return
 	}
@@ -154,7 +154,7 @@ func checkChain(r *Reader, vault ID, steps []Step, blobs BlobSource) chainChecks
 			if _, dup := out.blobs[t.Blob]; dup || !ok {
 				continue
 			}
-			c := &blobCheck{vault: vault, raw: raw, want: &t.Blob}
+			c := &blobCheck{vault: vault, raw: raw, want: t.Blob}
 			out.blobs[t.Blob] = c
 			all = append(all, c)
 		}

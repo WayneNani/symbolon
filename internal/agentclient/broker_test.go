@@ -68,7 +68,7 @@ func brokerScene(t *testing.T) (*scene, *fakeBroker) {
 
 func TestAskBroker(t *testing.T) { // AG-17…AG-19
 	s, f := brokerScene(t)
-	_, d, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute)
+	_, d, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestAskBroker(t *testing.T) { // AG-17…AG-19
 	}
 	// A token that ends before the window cuts the window to the seconds it has left at the agent's clock.
 	f.expires = s.w.Clock + 30 // the clock advances by 2 per poll: about 28 s are left
-	_, d, err = s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute)
+	_, d, err = s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestAskBrokerFailures(t *testing.T) { // AG-19
 	for name, c := range cases {
 		s, f := brokerScene(t)
 		c.mod(s, f)
-		if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute); !errors.Is(err, c.want) {
+		if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute, nil); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

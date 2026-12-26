@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestVerifyAttacks(t *testing.T) {
 		{"signature too large", parts[0] + "." + parts[1] + "." + b64(make([]byte, maxSignature+1))},
 	} {
 		_, err := v.Verify(ctx, c.raw)
-		if !IsTokenError(err) {
+		if !errors.Is(err, ErrToken) {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}

@@ -60,25 +60,25 @@ const (
 type AccountServiceClient interface {
 	// AppendAccountLogEntry appends to the caller's own account log. One write per position; a lost race answers
 	// ABORTED and the client refetches and rebases.
-	AppendAccountLogEntry(context.Context, *connect.Request[v1.AppendAccountLogEntryRequest]) (*connect.Response[v1.AppendAccountLogEntryResponse], error)
+	AppendAccountLogEntry(context.Context, *v1.AppendAccountLogEntryRequest) (*v1.AppendAccountLogEntryResponse, error)
 	// GetAccountLog returns the caller's account log from from_seq on, one page at a time.
-	GetAccountLog(context.Context, *connect.Request[v1.GetAccountLogRequest]) (*connect.Response[v1.GetAccountLogResponse], error)
+	GetAccountLog(context.Context, *v1.GetAccountLogRequest) (*v1.GetAccountLogResponse, error)
 	// PutEnvelope stores an envelope (SC) or wrap of the caller's account under an opaque recipient tag (the
 	// recipient authority's kid for SC envelopes).
-	PutEnvelope(context.Context, *connect.Request[v1.PutEnvelopeRequest]) (*connect.Response[v1.PutEnvelopeResponse], error)
+	PutEnvelope(context.Context, *v1.PutEnvelopeRequest) (*v1.PutEnvelopeResponse, error)
 	// GetEnvelopes returns the caller's envelopes for one recipient tag after a cursor. Every returned envelope is
 	// recorded in the audit log.
-	GetEnvelopes(context.Context, *connect.Request[v1.GetEnvelopesRequest]) (*connect.Response[v1.GetEnvelopesResponse], error)
+	GetEnvelopes(context.Context, *v1.GetEnvelopesRequest) (*v1.GetEnvelopesResponse, error)
 	// FetchRecoveryMaterial returns, without a session, the account id, the account log and the newest envelope
 	// addressed to each active recovery authority. Rate limited per account in the database (10 per hour) and per
 	// client address.
-	FetchRecoveryMaterial(context.Context, *connect.Request[v1.FetchRecoveryMaterialRequest]) (*connect.Response[v1.FetchRecoveryMaterialResponse], error)
+	FetchRecoveryMaterial(context.Context, *v1.FetchRecoveryMaterialRequest) (*v1.FetchRecoveryMaterialResponse, error)
 	// PutGossip stores the newest gossip record of one of the caller's registered authorities and replaces the
 	// previous one (spec/07 §7 XC-1). The record is opaque to the server.
-	PutGossip(context.Context, *connect.Request[v1.PutGossipRequest]) (*connect.Response[v1.PutGossipResponse], error)
+	PutGossip(context.Context, *v1.PutGossipRequest) (*v1.PutGossipResponse, error)
 	// GetGossip returns the newest gossip record per authority of the caller's account, ordered by authority id
 	// (XC-2). Gossip is a hint: clients ignore records they cannot open or have already seen (XC-3).
-	GetGossip(context.Context, *connect.Request[v1.GetGossipRequest]) (*connect.Response[v1.GetGossipResponse], error)
+	GetGossip(context.Context, *v1.GetGossipRequest) (*v1.GetGossipResponse, error)
 }
 
 // NewAccountServiceClient constructs a client for the symbolon.v1.AccountService service. By
@@ -149,63 +149,91 @@ type accountServiceClient struct {
 }
 
 // AppendAccountLogEntry calls symbolon.v1.AccountService.AppendAccountLogEntry.
-func (c *accountServiceClient) AppendAccountLogEntry(ctx context.Context, req *connect.Request[v1.AppendAccountLogEntryRequest]) (*connect.Response[v1.AppendAccountLogEntryResponse], error) {
-	return c.appendAccountLogEntry.CallUnary(ctx, req)
+func (c *accountServiceClient) AppendAccountLogEntry(ctx context.Context, req *v1.AppendAccountLogEntryRequest) (*v1.AppendAccountLogEntryResponse, error) {
+	response, err := c.appendAccountLogEntry.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetAccountLog calls symbolon.v1.AccountService.GetAccountLog.
-func (c *accountServiceClient) GetAccountLog(ctx context.Context, req *connect.Request[v1.GetAccountLogRequest]) (*connect.Response[v1.GetAccountLogResponse], error) {
-	return c.getAccountLog.CallUnary(ctx, req)
+func (c *accountServiceClient) GetAccountLog(ctx context.Context, req *v1.GetAccountLogRequest) (*v1.GetAccountLogResponse, error) {
+	response, err := c.getAccountLog.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PutEnvelope calls symbolon.v1.AccountService.PutEnvelope.
-func (c *accountServiceClient) PutEnvelope(ctx context.Context, req *connect.Request[v1.PutEnvelopeRequest]) (*connect.Response[v1.PutEnvelopeResponse], error) {
-	return c.putEnvelope.CallUnary(ctx, req)
+func (c *accountServiceClient) PutEnvelope(ctx context.Context, req *v1.PutEnvelopeRequest) (*v1.PutEnvelopeResponse, error) {
+	response, err := c.putEnvelope.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetEnvelopes calls symbolon.v1.AccountService.GetEnvelopes.
-func (c *accountServiceClient) GetEnvelopes(ctx context.Context, req *connect.Request[v1.GetEnvelopesRequest]) (*connect.Response[v1.GetEnvelopesResponse], error) {
-	return c.getEnvelopes.CallUnary(ctx, req)
+func (c *accountServiceClient) GetEnvelopes(ctx context.Context, req *v1.GetEnvelopesRequest) (*v1.GetEnvelopesResponse, error) {
+	response, err := c.getEnvelopes.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // FetchRecoveryMaterial calls symbolon.v1.AccountService.FetchRecoveryMaterial.
-func (c *accountServiceClient) FetchRecoveryMaterial(ctx context.Context, req *connect.Request[v1.FetchRecoveryMaterialRequest]) (*connect.Response[v1.FetchRecoveryMaterialResponse], error) {
-	return c.fetchRecoveryMaterial.CallUnary(ctx, req)
+func (c *accountServiceClient) FetchRecoveryMaterial(ctx context.Context, req *v1.FetchRecoveryMaterialRequest) (*v1.FetchRecoveryMaterialResponse, error) {
+	response, err := c.fetchRecoveryMaterial.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PutGossip calls symbolon.v1.AccountService.PutGossip.
-func (c *accountServiceClient) PutGossip(ctx context.Context, req *connect.Request[v1.PutGossipRequest]) (*connect.Response[v1.PutGossipResponse], error) {
-	return c.putGossip.CallUnary(ctx, req)
+func (c *accountServiceClient) PutGossip(ctx context.Context, req *v1.PutGossipRequest) (*v1.PutGossipResponse, error) {
+	response, err := c.putGossip.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetGossip calls symbolon.v1.AccountService.GetGossip.
-func (c *accountServiceClient) GetGossip(ctx context.Context, req *connect.Request[v1.GetGossipRequest]) (*connect.Response[v1.GetGossipResponse], error) {
-	return c.getGossip.CallUnary(ctx, req)
+func (c *accountServiceClient) GetGossip(ctx context.Context, req *v1.GetGossipRequest) (*v1.GetGossipResponse, error) {
+	response, err := c.getGossip.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // AccountServiceHandler is an implementation of the symbolon.v1.AccountService service.
 type AccountServiceHandler interface {
 	// AppendAccountLogEntry appends to the caller's own account log. One write per position; a lost race answers
 	// ABORTED and the client refetches and rebases.
-	AppendAccountLogEntry(context.Context, *connect.Request[v1.AppendAccountLogEntryRequest]) (*connect.Response[v1.AppendAccountLogEntryResponse], error)
+	AppendAccountLogEntry(context.Context, *v1.AppendAccountLogEntryRequest) (*v1.AppendAccountLogEntryResponse, error)
 	// GetAccountLog returns the caller's account log from from_seq on, one page at a time.
-	GetAccountLog(context.Context, *connect.Request[v1.GetAccountLogRequest]) (*connect.Response[v1.GetAccountLogResponse], error)
+	GetAccountLog(context.Context, *v1.GetAccountLogRequest) (*v1.GetAccountLogResponse, error)
 	// PutEnvelope stores an envelope (SC) or wrap of the caller's account under an opaque recipient tag (the
 	// recipient authority's kid for SC envelopes).
-	PutEnvelope(context.Context, *connect.Request[v1.PutEnvelopeRequest]) (*connect.Response[v1.PutEnvelopeResponse], error)
+	PutEnvelope(context.Context, *v1.PutEnvelopeRequest) (*v1.PutEnvelopeResponse, error)
 	// GetEnvelopes returns the caller's envelopes for one recipient tag after a cursor. Every returned envelope is
 	// recorded in the audit log.
-	GetEnvelopes(context.Context, *connect.Request[v1.GetEnvelopesRequest]) (*connect.Response[v1.GetEnvelopesResponse], error)
+	GetEnvelopes(context.Context, *v1.GetEnvelopesRequest) (*v1.GetEnvelopesResponse, error)
 	// FetchRecoveryMaterial returns, without a session, the account id, the account log and the newest envelope
 	// addressed to each active recovery authority. Rate limited per account in the database (10 per hour) and per
 	// client address.
-	FetchRecoveryMaterial(context.Context, *connect.Request[v1.FetchRecoveryMaterialRequest]) (*connect.Response[v1.FetchRecoveryMaterialResponse], error)
+	FetchRecoveryMaterial(context.Context, *v1.FetchRecoveryMaterialRequest) (*v1.FetchRecoveryMaterialResponse, error)
 	// PutGossip stores the newest gossip record of one of the caller's registered authorities and replaces the
 	// previous one (spec/07 §7 XC-1). The record is opaque to the server.
-	PutGossip(context.Context, *connect.Request[v1.PutGossipRequest]) (*connect.Response[v1.PutGossipResponse], error)
+	PutGossip(context.Context, *v1.PutGossipRequest) (*v1.PutGossipResponse, error)
 	// GetGossip returns the newest gossip record per authority of the caller's account, ordered by authority id
 	// (XC-2). Gossip is a hint: clients ignore records they cannot open or have already seen (XC-3).
-	GetGossip(context.Context, *connect.Request[v1.GetGossipRequest]) (*connect.Response[v1.GetGossipResponse], error)
+	GetGossip(context.Context, *v1.GetGossipRequest) (*v1.GetGossipResponse, error)
 }
 
 // NewAccountServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -215,43 +243,43 @@ type AccountServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewAccountServiceHandler(svc AccountServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	accountServiceMethods := v1.File_symbolon_v1_account_proto.Services().ByName("AccountService").Methods()
-	accountServiceAppendAccountLogEntryHandler := connect.NewUnaryHandler(
+	accountServiceAppendAccountLogEntryHandler := connect.NewUnaryHandlerSimple(
 		AccountServiceAppendAccountLogEntryProcedure,
 		svc.AppendAccountLogEntry,
 		connect.WithSchema(accountServiceMethods.ByName("AppendAccountLogEntry")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accountServiceGetAccountLogHandler := connect.NewUnaryHandler(
+	accountServiceGetAccountLogHandler := connect.NewUnaryHandlerSimple(
 		AccountServiceGetAccountLogProcedure,
 		svc.GetAccountLog,
 		connect.WithSchema(accountServiceMethods.ByName("GetAccountLog")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accountServicePutEnvelopeHandler := connect.NewUnaryHandler(
+	accountServicePutEnvelopeHandler := connect.NewUnaryHandlerSimple(
 		AccountServicePutEnvelopeProcedure,
 		svc.PutEnvelope,
 		connect.WithSchema(accountServiceMethods.ByName("PutEnvelope")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accountServiceGetEnvelopesHandler := connect.NewUnaryHandler(
+	accountServiceGetEnvelopesHandler := connect.NewUnaryHandlerSimple(
 		AccountServiceGetEnvelopesProcedure,
 		svc.GetEnvelopes,
 		connect.WithSchema(accountServiceMethods.ByName("GetEnvelopes")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accountServiceFetchRecoveryMaterialHandler := connect.NewUnaryHandler(
+	accountServiceFetchRecoveryMaterialHandler := connect.NewUnaryHandlerSimple(
 		AccountServiceFetchRecoveryMaterialProcedure,
 		svc.FetchRecoveryMaterial,
 		connect.WithSchema(accountServiceMethods.ByName("FetchRecoveryMaterial")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accountServicePutGossipHandler := connect.NewUnaryHandler(
+	accountServicePutGossipHandler := connect.NewUnaryHandlerSimple(
 		AccountServicePutGossipProcedure,
 		svc.PutGossip,
 		connect.WithSchema(accountServiceMethods.ByName("PutGossip")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accountServiceGetGossipHandler := connect.NewUnaryHandler(
+	accountServiceGetGossipHandler := connect.NewUnaryHandlerSimple(
 		AccountServiceGetGossipProcedure,
 		svc.GetGossip,
 		connect.WithSchema(accountServiceMethods.ByName("GetGossip")),
@@ -282,30 +310,30 @@ func NewAccountServiceHandler(svc AccountServiceHandler, opts ...connect.Handler
 // UnimplementedAccountServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAccountServiceHandler struct{}
 
-func (UnimplementedAccountServiceHandler) AppendAccountLogEntry(context.Context, *connect.Request[v1.AppendAccountLogEntryRequest]) (*connect.Response[v1.AppendAccountLogEntryResponse], error) {
+func (UnimplementedAccountServiceHandler) AppendAccountLogEntry(context.Context, *v1.AppendAccountLogEntryRequest) (*v1.AppendAccountLogEntryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccountService.AppendAccountLogEntry is not implemented"))
 }
 
-func (UnimplementedAccountServiceHandler) GetAccountLog(context.Context, *connect.Request[v1.GetAccountLogRequest]) (*connect.Response[v1.GetAccountLogResponse], error) {
+func (UnimplementedAccountServiceHandler) GetAccountLog(context.Context, *v1.GetAccountLogRequest) (*v1.GetAccountLogResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccountService.GetAccountLog is not implemented"))
 }
 
-func (UnimplementedAccountServiceHandler) PutEnvelope(context.Context, *connect.Request[v1.PutEnvelopeRequest]) (*connect.Response[v1.PutEnvelopeResponse], error) {
+func (UnimplementedAccountServiceHandler) PutEnvelope(context.Context, *v1.PutEnvelopeRequest) (*v1.PutEnvelopeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccountService.PutEnvelope is not implemented"))
 }
 
-func (UnimplementedAccountServiceHandler) GetEnvelopes(context.Context, *connect.Request[v1.GetEnvelopesRequest]) (*connect.Response[v1.GetEnvelopesResponse], error) {
+func (UnimplementedAccountServiceHandler) GetEnvelopes(context.Context, *v1.GetEnvelopesRequest) (*v1.GetEnvelopesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccountService.GetEnvelopes is not implemented"))
 }
 
-func (UnimplementedAccountServiceHandler) FetchRecoveryMaterial(context.Context, *connect.Request[v1.FetchRecoveryMaterialRequest]) (*connect.Response[v1.FetchRecoveryMaterialResponse], error) {
+func (UnimplementedAccountServiceHandler) FetchRecoveryMaterial(context.Context, *v1.FetchRecoveryMaterialRequest) (*v1.FetchRecoveryMaterialResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccountService.FetchRecoveryMaterial is not implemented"))
 }
 
-func (UnimplementedAccountServiceHandler) PutGossip(context.Context, *connect.Request[v1.PutGossipRequest]) (*connect.Response[v1.PutGossipResponse], error) {
+func (UnimplementedAccountServiceHandler) PutGossip(context.Context, *v1.PutGossipRequest) (*v1.PutGossipResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccountService.PutGossip is not implemented"))
 }
 
-func (UnimplementedAccountServiceHandler) GetGossip(context.Context, *connect.Request[v1.GetGossipRequest]) (*connect.Response[v1.GetGossipResponse], error) {
+func (UnimplementedAccountServiceHandler) GetGossip(context.Context, *v1.GetGossipRequest) (*v1.GetGossipResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccountService.GetGossip is not implemented"))
 }

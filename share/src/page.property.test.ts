@@ -55,8 +55,9 @@ describe('share page (properties)', () => {
       fc.asyncProperty(secret, content, change, fc.nat(383), async (s, c, f, at) => {
         const link: Link = { ...s, password: false };
         const { meta, blob } = await share(link, c);
-        const run = (m: Bytes, b: Bytes, l = link) =>
-          open({ hash: '', clearHash: () => undefined, origin, subtle, fetch: answer({ meta: m, blob: b }), copy: () => Promise.resolve() }, l, '');
+        const run = async (m: Bytes, b: Bytes, l = link) =>
+          open({ hash: '', clearHash: () => undefined, origin, subtle, fetch: answer({ meta: m, blob: b }), copy: () => Promise.resolve() }, l,
+            await deriveKeys(subtle, l, ''), '');
         expect((await run(meta, blob)).content).toEqual(c);
         const flip = (b: Bytes): Bytes => b.map((x, i) => (i === (at >> 3) % b.length ? x ^ (1 << (at & 7)) : x));
         for (const r of await Promise.allSettled([run(f(meta), blob), run(meta, f(blob)), run(meta, blob, { ...link, key: flip(link.key) }),
@@ -115,8 +116,9 @@ describe('request page (properties)', () => {
     await fc.assert(
       fc.asyncProperty(secret, bytes(32), form, form, change, async (s, sk, f, other, ch) => {
         const { link, terms, blob } = await sealRequest(s, sk, f);
-        const run = (t: Bytes, b: Bytes, l = link) =>
-          openRequest({ hash: '', clearHash: () => undefined, origin, subtle, fetch: answer({ terms: t, blob: b }) }, l, '');
+        const run = async (t: Bytes, b: Bytes, l = link) =>
+          openRequest({ hash: '', clearHash: () => undefined, origin, subtle, fetch: answer({ terms: t, blob: b }) }, l,
+            await requestKeys(subtle, l, ''), '');
         const got = await run(terms, blob);
         expect({ purpose: got.form.purpose, fields: got.form.fields }).toEqual(f);
         // A form that was sealed correctly but is not the one the link names (RL-1: who knows K_link cannot swap it).

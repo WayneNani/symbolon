@@ -411,7 +411,7 @@ func TestReplay(t *testing.T) {
 	now := time.Unix(t0, 0)
 	k := func(b byte) [32]byte { return [32]byte{b} }
 	ok(t, c.Insert(k(1), now.Add(time.Minute), now))
-	if err := c.Insert(k(1), now.Add(time.Minute), now.Add(59*time.Second)); !IsTokenError(err) {
+	if err := c.Insert(k(1), now.Add(time.Minute), now.Add(59*time.Second)); !errors.Is(err, ErrToken) {
 		t.Fatal(err)
 	}
 	ok(t, c.Insert(k(2), now.Add(2*time.Minute), now))

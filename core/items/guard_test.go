@@ -37,24 +37,6 @@ func (c *chainFixture) headOver(t testing.TB, id *crypto.AuthorityKeys, log LogR
 	return Step{Head: signHead(t, id, h), Changes: hashes}
 }
 
-// snapshotHead returns a first head (seq 0) at log by author, signed by id, committing exactly the triples of
-// commit, listing changes (whose blobs are registered).
-func (c *chainFixture) snapshotHead(t testing.TB, id *crypto.AuthorityKeys, log LogRef, author Author,
-	commit []*Sealed, changes ...*Sealed) Step {
-	t.Helper()
-	m := map[ID]Triple{}
-	for _, s := range commit {
-		m[s.Header.Item] = s.Triple()
-	}
-	h := Head{V: 1, Vault: c.vault, VaultLog: log, Author: author, Items: ItemsHash(slices.Collect(maps.Values(m)))}
-	hashes := make([]Triple, 0, len(changes))
-	for _, s := range changes {
-		c.blobs[s.Hash] = s.Bytes
-		hashes = append(hashes, s.Triple())
-	}
-	return Step{Head: signHead(t, id, h), Changes: hashes}
-}
-
 // sharedIK seals two new items (0x20, 0x21) by A at log1 that reuse one ik_kid (IT-5).
 func (c *chainFixture) sharedIK(t testing.TB) (*Sealed, *Sealed) {
 	t.Helper()
@@ -143,7 +125,7 @@ func TestBlobHashCheckedBeforeOpen(t *testing.T) {
 	s := c.seal(t, c.item, 1, login("v1"))
 	st := c.headOver(t, c.idA, c.log1, c.authorA, []*Sealed{s}, s)
 	noWrite := c.sealAs(t, c.item, 1, login("x"), c.idB, c.authorB, c.log3, 1)
-	if _, err := c.reader.Open(c.vault, noWrite.Bytes); !errors.Is(err, errFakeNoWrite) {
+	if _, err := openBlob(c.reader, c.vault, noWrite.Bytes); !errors.Is(err, errFakeNoWrite) {
 		t.Fatal("test bug: substitute must fail Open with errFakeNoWrite", err)
 	}
 	c.blobs[s.Hash] = noWrite.Bytes
@@ -154,18 +136,13 @@ func TestBlobHashCheckedBeforeOpen(t *testing.T) {
 }
 
 // TestChangeCountLimitExact checks that exactly MaxItems changes pass the count limit (they then fail on the first
-// missing blob) in AcceptChain and AcceptSnapshot.
+// missing blob).
 func TestChangeCountLimitExact(t *testing.T) {
 	c := newChain(t)
 	st := c.next(t, c.idA, c.log1, c.authorA)
 	st.Changes = make([]Triple, MaxItems)
 	if _, err := c.state.AcceptChain(c.reader, []Step{st}, c.blobs); !errors.Is(err, ErrMissing) {
 		t.Fatal("AcceptChain with MaxItems changes", err)
-	}
-	snap := c.genesisStep(t)
-	snap.Changes = make([]Triple, MaxItems)
-	if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, snap, c.blobs); !errors.Is(err, ErrMissing) {
-		t.Fatal("AcceptSnapshot with MaxItems changes", err)
 	}
 }
 
@@ -196,61 +173,6 @@ func TestNextHeadGuards(t *testing.T) {
 	n := c.seal(t, ID{0x30}, 0, login("new"))
 	if _, err := c.state.NextHead(c.idA, c.log1, c.authorA, []*Sealed{n}); err != nil {
 		t.Fatal("vault of exactly MaxItems items", err)
-	}
-}
-
-// TestCommittedSnapshotAttacks runs snapshot attacks whose head commits to the resulting items.
-func TestCommittedSnapshotAttacks(t *testing.T) {
-	cases := map[string]func(t *testing.T, c *chainFixture) Step{
-		"HD-4/blob-newer": func(t *testing.T, c *chainFixture) Step {
-			s := c.sealAs(t, ID{0x06}, 0, login("x"), c.idA, c.authorA, c.log2, 0)
-			return c.snapshotHead(t, c.idA, c.log1, c.authorA, []*Sealed{s}, s)
-		},
-		"duplicate-item": func(t *testing.T, c *chainFixture) Step {
-			r0, r1 := c.seal(t, ID{0x07}, 0, login("a")), c.seal(t, ID{0x07}, 1, login("b"))
-			return c.snapshotHead(t, c.idA, c.log1, c.authorA, []*Sealed{r1}, r0, r1)
-		},
-		"IT-5/ik-kid-reuse": func(t *testing.T, c *chainFixture) Step {
-			s1, s2 := c.sharedIK(t)
-			return c.snapshotHead(t, c.idA, c.log1, c.authorA, []*Sealed{s1}, s1, s2)
-		},
-	}
-	for name, build := range cases {
-		t.Run(name, func(t *testing.T) {
-			c := newChain(t)
-			s := NewVaultState(c.vault)
-			if _, err := s.AcceptSnapshot(c.reader, build(t, c), c.blobs); !errors.Is(err, ErrIntegrity) {
-				t.Fatalf("got %v, want ErrIntegrity", err)
-			}
-			if _, ok := s.Head(); ok {
-				t.Fatal("state changed on error")
-			}
-		})
-	}
-	t.Run("blob-older-than-head", func(t *testing.T) {
-		c := newChain(t)
-		s := c.sealAs(t, ID{0x06}, 0, login("x"), c.idA, c.authorA, c.log1, 0)
-		if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, c.snapshotHead(t, c.idA, c.log2, c.authorA, []*Sealed{s}, s), c.blobs); err != nil {
-			t.Fatal(err)
-		}
-	})
-}
-
-// TestSnapshotRecordsBlobAuthors checks HD-6 after a snapshot: the highest position of every blob author is
-// recorded, also when a later-listed blob of the same author carries a lower position.
-func TestSnapshotRecordsBlobAuthors(t *testing.T) {
-	c := newChain(t)
-	b6 := Author{Account: c.acctB, Ref: ref(6, 0xb6)}
-	hi := c.sealAs(t, ID{0x08}, 0, login("hi"), c.idB, c.authorB, c.log2, 0)
-	lo := c.sealAs(t, ID{0x09}, 0, login("lo"), c.idB, b6, c.log2, 0)
-	fresh := NewVaultState(c.vault)
-	if _, err := fresh.AcceptSnapshot(c.reader, c.snapshotHead(t, c.idA, c.log2, c.authorA, []*Sealed{hi, lo}, hi, lo), c.blobs); err != nil {
-		t.Fatal(err)
-	}
-	prev := fresh.headHash
-	h := Head{V: 1, Vault: c.vault, Seq: 1, Prev: &prev, VaultLog: c.log2, Author: b6, Items: fresh.head.Items}
-	if _, err := fresh.AcceptChain(c.reader, []Step{{Head: signHead(t, c.idB, h)}}, c.blobs); !errors.Is(err, ErrRollback) {
-		t.Fatalf("author position below a snapshot blob: %v", err)
 	}
 }
 
@@ -368,7 +290,6 @@ func TestDecodeLimitsBeforeDecoding(t *testing.T) {
 		want   error
 	}{
 		{"DecodeSignedHead", MaxHeadSize, func(b []byte) error { _, err := DecodeSignedHead(b); return err }, ErrIntegrity},
-		{"DecodeHeader", MaxHeaderSize, func(b []byte) error { _, err := DecodeHeader(b); return err }, ErrIntegrity},
 		{"DecodeBlob", MaxBlobSize, func(b []byte) error { _, err := DecodeBlob(b); return err }, ErrIntegrity},
 		{"ParsePlain", MaxPlain, func(b []byte) error { _, err := ParsePlain(b); return err }, ErrUnknownFormat},
 	} {
@@ -423,10 +344,10 @@ func TestIKWrapAD(t *testing.T) {
 		resignBlob(t, &w, f.idA)
 		return encode(t, w)
 	}
-	if _, err := f.reader.Open(f.vault, build(0)); err != nil {
+	if _, err := openBlob(f.reader, f.vault, build(0)); err != nil {
 		t.Fatal("IK wrapped under the specified AD", err)
 	}
-	if _, err := f.reader.Open(f.vault, build(1)); !errors.Is(err, ErrIntegrity) {
+	if _, err := openBlob(f.reader, f.vault, build(1)); !errors.Is(err, ErrIntegrity) {
 		t.Fatal("IK wrapped under another revision's AD", err)
 	}
 }
@@ -571,14 +492,17 @@ func TestOpenChunkLimitBeforeHashing(t *testing.T) {
 	}
 }
 
-// TestCheckShapeNonCanonical checks that checkShape reports non-canonical input as ErrIntegrity, not as a foreign
-// format.
-func TestCheckShapeNonCanonical(t *testing.T) {
-	// {"v": 1} with the integer in a non-minimal two-byte form.
-	if err := checkShape([]byte{0xa1, 0x61, 'v', 0x18, 0x01}, []string{"v"}, ""); !errors.Is(err, ErrIntegrity) {
+// TestCheckShape checks that checkShape reports non-canonical input as ErrIntegrity, and as many keys as asked for but
+// not the same ones as a foreign format.
+func TestCheckShape(t *testing.T) {
+	// {"h": {"v": 1}} with the integer in a non-minimal two-byte form.
+	if err := checkShape([]byte{0xa1, 0x61, 'h', 0xa1, 0x61, 'v', 0x18, 0x01}, []string{"h"}, "h"); !errors.Is(err, ErrIntegrity) {
 		t.Fatal(err)
 	}
-	if err := checkShape([]byte{0xa1, 0x61, 'v', 0x01}, []string{"v"}, ""); err != nil {
+	if err := checkShape([]byte{0xa1, 0x61, 'h', 0xa1, 0x61, 'v', 0x01}, []string{"h"}, "h"); err != nil {
 		t.Fatal("control", err)
+	}
+	if err := checkShape([]byte{0xa1, 0x61, 'h', 0xa1, 0x61, 'v', 0x01}, []string{"b"}, "h"); !errors.Is(err, ErrUnknownFormat) {
+		t.Fatal("other key", err)
 	}
 }

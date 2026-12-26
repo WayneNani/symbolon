@@ -31,9 +31,9 @@ func mailShare(t *testing.T, views uint64, password string) *sharelink.Share {
 	return s
 }
 
-func createMailReq(s *sharelink.Share) *connect.Request[symbolonv1.CreateShareLinkRequest] {
+func createMailReq(s *sharelink.Share) *symbolonv1.CreateShareLinkRequest {
 	r := createReq(s)
-	r.Msg.Mail = s.Mail
+	r.Mail = s.Mail
 	return r
 }
 
@@ -48,23 +48,23 @@ func mailRequest(t *testing.T, max uint64) *requestlink.Request {
 	return r
 }
 
-func createMailRequestReq(r *requestlink.Request) *connect.Request[symbolonv1.CreateRequestLinkRequest] {
+func createMailRequestReq(r *requestlink.Request) *symbolonv1.CreateRequestLinkRequest {
 	c := createRequestReq(r)
-	c.Msg.Mail = r.Mail
+	c.Mail = r.Mail
 	return c
 }
 
-func shareCodeReq(t *testing.T, s *sharelink.Share, password string) *connect.Request[symbolonv1.SendShareLinkCodeRequest] {
+func shareCodeReq(t *testing.T, s *sharelink.Share, password string) *symbolonv1.SendShareLinkCodeRequest {
 	o, err := sharelink.NewOpener(s.Link, password)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return req(&symbolonv1.SendShareLinkCodeRequest{Id: s.Link.ID[:], Access: o.Access(), MailKey: o.MailKey()})
+	return &symbolonv1.SendShareLinkCodeRequest{Id: s.Link.ID[:], Access: o.Access(), MailKey: o.MailKey()}
 }
 
-func requestCodeReq(t *testing.T, r *requestlink.Request) *connect.Request[symbolonv1.SendRequestLinkCodeRequest] {
+func requestCodeReq(t *testing.T, r *requestlink.Request) *symbolonv1.SendRequestLinkCodeRequest {
 	s := submitterOf(t, r, "")
-	return req(&symbolonv1.SendRequestLinkCodeRequest{Id: r.Link.ID[:], Access: s.Access(), MailKey: s.MailKey()})
+	return &symbolonv1.SendRequestLinkCodeRequest{Id: r.Link.ID[:], Access: s.Access(), MailKey: s.MailKey()}
 }
 
 // mailed reads the newest queued code of a link and opens its sealed address with the key the page sent, as the
@@ -118,7 +118,7 @@ func TestShareLinkMailFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := func(c string) error {
-		_, err := anon.links.OpenShareLink(ctx, req(&symbolonv1.OpenShareLinkRequest{Id: s.Link.ID[:], Access: o.Access(), Code: c}))
+		_, err := anon.links.OpenShareLink(ctx, &symbolonv1.OpenShareLinkRequest{Id: s.Link.ID[:], Access: o.Access(), Code: c})
 		return err
 	}
 	if err := open(""); codeOf(err) != connect.CodeUnauthenticated {
@@ -142,42 +142,42 @@ func TestShareLinkMailFlow(t *testing.T) {
 	if err := open(wrong); codeOf(err) != connect.CodeUnauthenticated {
 		t.Fatalf("wrong code: %v", err)
 	}
-	res, err := anon.links.OpenShareLink(ctx, req(&symbolonv1.OpenShareLinkRequest{Id: s.Link.ID[:], Access: o.Access(), Code: c}))
+	res, err := anon.links.OpenShareLink(ctx, &symbolonv1.OpenShareLinkRequest{Id: s.Link.ID[:], Access: o.Access(), Code: c})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _, err := o.Open(res.Msg.GetMeta(), res.Msg.GetBlob()); err != nil || got.Title != shareContent.Title {
+	if got, _, err := o.Open(res.GetMeta(), res.GetBlob()); err != nil || got.Title != shareContent.Title {
 		t.Fatalf("opened %+v %v", got, err)
 	}
 	if err := open(c); codeOf(err) != connect.CodeUnauthenticated {
 		t.Fatalf("used code: %v", err)
 	}
-	list := must(alice.links.ListShareLinks(ctx, req(&symbolonv1.ListShareLinksRequest{})))
-	if l := list.Msg.GetLinks()[0]; !l.GetEmail() || l.GetCodesSent() != 1 || l.GetCodeFailures() != 1 {
+	list := must(alice.links.ListShareLinks(ctx, &symbolonv1.ListShareLinksRequest{}))
+	if l := list.GetLinks()[0]; !l.GetEmail() || l.GetCodesSent() != 1 || l.GetCodeFailures() != 1 {
 		t.Fatalf("owner's list %+v", l)
 	}
 
 	// a code for a share without email, a code with a share without email
 	plain := newShareLink(t, 1, "")
 	must(alice.links.CreateShareLink(ctx, createReq(plain)))
-	if _, err := anon.links.SendShareLinkCode(ctx, req(&symbolonv1.SendShareLinkCodeRequest{Id: plain.Link.ID[:],
-		Access: accessOf(t, plain, ""), MailKey: randBytes(32)})); codeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := anon.links.SendShareLinkCode(ctx, &symbolonv1.SendShareLinkCodeRequest{Id: plain.Link.ID[:],
+		Access: accessOf(t, plain, ""), MailKey: randBytes(32)}); codeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("code for a share without email: %v", err)
 	}
-	if _, err := anon.links.OpenShareLink(ctx, req(&symbolonv1.OpenShareLinkRequest{Id: plain.Link.ID[:],
-		Access: accessOf(t, plain, ""), Code: "123456"})); codeOf(err) != connect.CodeInvalidArgument {
+	if _, err := anon.links.OpenShareLink(ctx, &symbolonv1.OpenShareLinkRequest{Id: plain.Link.ID[:],
+		Access: accessOf(t, plain, ""), Code: "123456"}); codeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("code for a share without email: %v", err)
 	}
-	if _, err := anon.links.OpenShareLink(ctx, req(&symbolonv1.OpenShareLinkRequest{Id: plain.Link.ID[:],
-		Access: accessOf(t, plain, ""), Code: "12345"})); codeOf(err) != connect.CodeInvalidArgument {
+	if _, err := anon.links.OpenShareLink(ctx, &symbolonv1.OpenShareLinkRequest{Id: plain.Link.ID[:],
+		Access: accessOf(t, plain, ""), Code: "12345"}); codeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("malformed code: %v", err)
 	}
-	if _, err := anon.links.SendShareLinkCode(ctx, req(&symbolonv1.SendShareLinkCodeRequest{Id: randBytes(16),
-		Access: randBytes(32), MailKey: randBytes(32)})); codeOf(err) != connect.CodeNotFound {
+	if _, err := anon.links.SendShareLinkCode(ctx, &symbolonv1.SendShareLinkCodeRequest{Id: randBytes(16),
+		Access: randBytes(32), MailKey: randBytes(32)}); codeOf(err) != connect.CodeNotFound {
 		t.Fatalf("code for an unknown share: %v", err)
 	}
-	if _, err := alice.links.CreateShareLink(ctx, req(&symbolonv1.CreateShareLinkRequest{Id: s.Link.ID[:], Meta: s.Meta,
-		Blob: s.Blob, Verifier: s.Verifier[:], Mail: randBytes(100)})); codeOf(err) != connect.CodeInvalidArgument {
+	if _, err := alice.links.CreateShareLink(ctx, &symbolonv1.CreateShareLinkRequest{Id: s.Link.ID[:], Meta: s.Meta,
+		Blob: s.Blob, Verifier: s.Verifier[:], Mail: randBytes(100)}); codeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("sealed address of the wrong size: %v", err)
 	}
 }
@@ -213,7 +213,7 @@ func TestRequestLinkMailFlow(t *testing.T) {
 	r := mailRequest(t, 1)
 	must(alice.rlinks.CreateRequestLink(ctx, createMailRequestReq(r)))
 	s := submitterOf(t, r, "")
-	if _, err := anon.rlinks.OpenRequestLink(ctx, req(&symbolonv1.OpenRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access()})); codeOf(err) != connect.CodeUnauthenticated {
+	if _, err := anon.rlinks.OpenRequestLink(ctx, &symbolonv1.OpenRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access()}); codeOf(err) != connect.CodeUnauthenticated {
 		t.Fatalf("open without code: %v", err)
 	}
 	must(anon.rlinks.SendRequestLinkCode(ctx, requestCodeReq(t, r)))
@@ -221,22 +221,22 @@ func TestRequestLinkMailFlow(t *testing.T) {
 	if address != "jo@example.net" {
 		t.Fatalf("queued for %q", address)
 	}
-	res := must(anon.rlinks.OpenRequestLink(ctx, req(&symbolonv1.OpenRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access(), Code: c})))
-	if _, _, err := s.Open(res.Msg.GetTerms(), res.Msg.GetBlob()); err != nil {
+	res := must(anon.rlinks.OpenRequestLink(ctx, &symbolonv1.OpenRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access(), Code: c}))
+	if _, _, err := s.Open(res.GetTerms(), res.GetBlob()); err != nil {
 		t.Fatal(err)
 	}
 	enc, ct, err := s.Seal([]string{"geheim"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := anon.rlinks.SubmitRequestLink(ctx, req(&symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:],
-		Access: s.Access(), Enc: enc, Ct: ct})); codeOf(err) != connect.CodeUnauthenticated {
+	if _, err := anon.rlinks.SubmitRequestLink(ctx, &symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:],
+		Access: s.Access(), Enc: enc, Ct: ct}); codeOf(err) != connect.CodeUnauthenticated {
 		t.Fatalf("submit without code: %v", err)
 	}
-	must(anon.rlinks.SubmitRequestLink(ctx, req(&symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access(),
-		Code: c, Enc: enc, Ct: ct})))
-	list := must(alice.rlinks.ListRequestLinks(ctx, req(&symbolonv1.ListRequestLinksRequest{})))
-	if l := list.Msg.GetLinks()[0]; !l.GetEmail() || l.GetCodesSent() != 1 || l.GetSubmissions() != 1 {
+	must(anon.rlinks.SubmitRequestLink(ctx, &symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access(),
+		Code: c, Enc: enc, Ct: ct}))
+	list := must(alice.rlinks.ListRequestLinks(ctx, &symbolonv1.ListRequestLinksRequest{}))
+	if l := list.GetLinks()[0]; !l.GetEmail() || l.GetCodesSent() != 1 || l.GetSubmissions() != 1 {
 		t.Fatalf("owner's list %+v", l)
 	}
 	if _, err := anon.rlinks.SendRequestLinkCode(ctx, requestCodeReq(t, r)); codeOf(err) != connect.CodeNotFound {
@@ -259,12 +259,12 @@ func TestMailConfirmOff(t *testing.T) {
 	}
 	plain := newShareLink(t, 1, "")
 	must(alice.links.CreateShareLink(ctx, createReq(plain)))
-	if _, err := anon.links.SendShareLinkCode(ctx, req(&symbolonv1.SendShareLinkCodeRequest{Id: plain.Link.ID[:],
-		Access: accessOf(t, plain, ""), MailKey: randBytes(32)})); codeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := anon.links.SendShareLinkCode(ctx, &symbolonv1.SendShareLinkCodeRequest{Id: plain.Link.ID[:],
+		Access: accessOf(t, plain, ""), MailKey: randBytes(32)}); codeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("share code: %v", err)
 	}
-	if _, err := anon.rlinks.SendRequestLinkCode(ctx, req(&symbolonv1.SendRequestLinkCodeRequest{Id: randBytes(16),
-		Access: randBytes(32), MailKey: randBytes(32)})); codeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := anon.rlinks.SendRequestLinkCode(ctx, &symbolonv1.SendRequestLinkCodeRequest{Id: randBytes(16),
+		Access: randBytes(32), MailKey: randBytes(32)}); codeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("request code: %v", err)
 	}
 	var n int

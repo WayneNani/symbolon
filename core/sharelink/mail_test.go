@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/mailconfirm"
 )
 
@@ -70,23 +69,6 @@ func TestCreateBadEmail(t *testing.T) {
 	o.Email = "not an address"
 	_, err := Create(testContent, o)
 	wantErr(t, err, mailconfirm.ErrAddress)
-}
-
-// TestKeyScheduleExtension: for modes 0x01 and 0x02 the first 64 bytes of the 96-byte HKDF output are those of the
-// 64-byte output of draft 1, so existing links and vectors keep their keys (MC-2).
-func TestKeyScheduleExtension(t *testing.T) {
-	l := Link{Key: bytes.Repeat([]byte{3}, KeySize)}
-	k, err := deriveKeys(l, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	okm, err := crypto.HKDF(l.Key, l.ID[:], append(crypto.Label(labelKey), ModePlain), 2*KeySize)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(k.enc, okm[:KeySize]) || !bytes.Equal(k.access, okm[KeySize:]) {
-		t.Fatal("K or A changed")
-	}
 }
 
 func decodeFragment(f string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(f) }

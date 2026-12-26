@@ -360,69 +360,6 @@ func fill(s *VaultState, n int) {
 	s.sort()
 }
 
-func TestSnapshot(t *testing.T) { // fresh client, HD-7
-	c := newChain(t)
-	r1 := c.sealAs(t, c.item, 1, login("v1"), c.idB, c.authorB, c.log2, 0)
-	n0 := c.sealAs(t, ID{0x05}, 0, &Plain{Type: TypeNote, Notes: "n"}, c.idB, c.authorB, c.log2, 0)
-	s1 := c.next(t, c.idB, c.log2, c.authorB, r1, n0)
-	c.accept(t, s1)
-	snap := Step{Head: s1.Head, Changes: []Triple{n0.Triple(), r1.Triple()}}
-
-	fresh := NewVaultState(c.vault)
-	revs, err := fresh.AcceptSnapshot(c.reader, snap, c.blobs)
-	if err != nil || len(revs) != 2 {
-		t.Fatalf("snapshot: %v", err)
-	}
-	if fh, _ := fresh.Head(); fh.Seq != 1 {
-		t.Fatal("snapshot head")
-	}
-	if _, err := fresh.AcceptSnapshot(c.reader, snap, c.blobs); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("second snapshot: %v", err)
-	}
-	// The fresh client continues with the chain; HD-6 uses the authors recorded from the snapshot.
-	authorB2 := Author{Account: c.acctB, Ref: ref(6, 0xb6)}
-	h := c.successor()
-	h.VaultLog, h.Author = c.log2, authorB2
-	if _, err := fresh.AcceptChain(c.reader, []Step{{Head: signHead(t, c.idB, h)}}, c.blobs); !errors.Is(err, ErrRollback) {
-		t.Fatalf("HD-6 after snapshot: %v", err)
-	}
-
-	newer := c.sealAs(t, ID{0x06}, 0, login("x"), c.idA, c.authorA, c.log2, 0)
-	c.blobs[newer.Hash] = newer.Bytes
-	gStep := c.genesisStep(t)
-	r1b := c.sealAs(t, c.item, 1, login("v1b"), c.idA, c.authorA, c.log1, 0)
-	c.blobs[r1b.Hash] = r1b.Bytes
-	for name, tc := range map[string]struct {
-		step Step
-		want []error
-	}{
-		"decode":            {Step{Head: []byte{0xff}}, []error{ErrIntegrity}},
-		"HD-3/signature":    {Step{Head: signHead(t, c.idA, decodeHeadWire(t, s1.Head).Head)}, []error{ErrIntegrity, crypto.ErrSignature}},
-		"too-many":          {Step{Head: s1.Head, Changes: make([]Triple, MaxItems+1)}, []error{ErrIntegrity}},
-		"HD-7/missing":      {Step{Head: s1.Head, Changes: []Triple{{Blob: Hash{9}}}}, []error{ErrMissing}},
-		"HD-4/blob-newer":   {Step{Head: gStep.Head, Changes: []Triple{newer.Triple()}}, []error{ErrIntegrity}},
-		"duplicate-item":    {Step{Head: s1.Head, Changes: []Triple{r1b.Triple(), r1.Triple()}}, []error{ErrIntegrity}},
-		"HD-7/dropped-item": {Step{Head: s1.Head, Changes: []Triple{r1.Triple()}}, []error{ErrIntegrity}},
-	} {
-		s := NewVaultState(c.vault)
-		if _, err := s.AcceptSnapshot(c.reader, tc.step, c.blobs); !errorsIs(err, tc.want...) {
-			t.Errorf("%s: %v, want %v", name, err, tc.want)
-		}
-		if _, ok := s.Head(); ok {
-			t.Errorf("%s: state changed", name)
-		}
-	}
-	k := NewRevisionKey(c.vault, ID{0x40}, 0, nil)
-	p := SealParams{VaultLog: c.log1, Author: c.authorA}
-	a, _ := Seal(k, c.keys[0], c.idA, p, login("a"))
-	k.used, k.item = false, ID{0x41}
-	b, _ := Seal(k, c.keys[0], c.idA, p, login("b"))
-	c.blobs[a.Hash], c.blobs[b.Hash] = a.Bytes, b.Bytes
-	if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, Step{Head: s1.Head, Changes: []Triple{a.Triple(), b.Triple()}}, c.blobs); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("IT-5 in snapshot: %v", err)
-	}
-}
-
 func TestCheckBlobs(t *testing.T) { // HD-7
 	c := newChain(t)
 	if err := c.state.CheckBlobs(BlobMap{}); !errors.Is(err, ErrMissing) {
@@ -584,16 +521,6 @@ func TestAnchoring(t *testing.T) { // AN-1 along the head chain
 		}
 		if h, _ := c.state.Head(); h.Seq != 0 {
 			t.Fatal("state moved")
-		}
-	})
-	t.Run("snapshot", func(t *testing.T) {
-		c := newChain(t)
-		s1 := headBy(t, c, nil, c.authorB, c.idB)
-		c.accept(t, s1)
-		staleB(c)
-		snap := Step{Head: s1.Head, Changes: []Triple{c.g.Triple()}}
-		if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, snap, c.blobs); !errors.Is(err, ErrAnchorPending) {
-			t.Fatalf("snapshot: %v", err)
 		}
 	})
 }

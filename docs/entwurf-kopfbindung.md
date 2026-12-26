@@ -703,8 +703,6 @@ Umgesetzt am 2026-12-23. Abweichungen vom Entwurf, jeweils mit Grund; der Text d
 Grenzen, die W4 und W5 kennen müssen:
 
 - `Engine.Sync` bricht wie bisher beim ersten Tresor mit einem Fehler ab. Die Clients gleichen je Tresor ab.
-- `AcceptSnapshot` sieht nur einen Kopf. Ob ein späterer Kopf über `K` führt, kann es nicht prüfen; der Produktcode benutzt
-  es nicht.
 
 **Typen (core/logs).** Der Schlüssel heißt überall `head`, Kodierung in kanonischer Reihenfolge `seq`, `hash`.
 
@@ -745,7 +743,7 @@ func (h *HeadBinding) UnmarshalCBOR(b []byte) error // f6 → null, sonst cbor.U
 
 **Regeln an der Kette (core/items).** `WriteAuthority` bekommt `Barriers(vault ID) ([]Barrier, error)`. `VaultState` prüft
 jeden neuen Kopf vor seinen Blobs (a, b) und nach dem letzten c; dazu die Tabelle aus 4.2 für den schon akzeptierten Kopf, auch
-ohne neue Köpfe und bei `AcceptSnapshot`.
+ohne neue Köpfe.
 
 | Verstoß | core/items | core/sync | Folge |
 |---|---|---|---|

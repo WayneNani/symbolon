@@ -33,12 +33,11 @@ const clockSkew = time.Hour
 
 var errShareMeta = connect.NewError(connect.CodeInvalidArgument, errors.New("invalid share meta"))
 
-func (s shareLinkServer) CreateShareLink(ctx context.Context, req *connect.Request[symbolonv1.CreateShareLinkRequest]) (*connect.Response[symbolonv1.CreateShareLinkResponse], error) {
+func (s shareLinkServer) CreateShareLink(ctx context.Context, m *symbolonv1.CreateShareLinkRequest) (*symbolonv1.CreateShareLinkResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	m := req.Msg
 	meta, err := sharelink.ParseMeta(m.GetMeta())
 	if err != nil {
 		return nil, errShareMeta
@@ -57,10 +56,7 @@ func (s shareLinkServer) CreateShareLink(ctx context.Context, req *connect.Reque
 	err = s.st.CreateShareLink(ctx, id, store.NewShareLink{ID: id16(m.GetId()), Meta: m.GetMeta(), Blob: m.GetBlob(),
 		Verifier: m.GetVerifier(), Expires: time.Unix(int64(meta.Expires), 0), MaxViews: int(meta.MaxViews), //nolint:gosec // G115: bounded above
 		Mail: mail})
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.CreateShareLinkResponse{}), nil
+	return &symbolonv1.CreateShareLinkResponse{}, err
 }
 
 var shareStates = map[string]symbolonv1.ShareLinkState{
@@ -71,14 +67,14 @@ var shareStates = map[string]symbolonv1.ShareLinkState{
 	store.ShareLocked:   symbolonv1.ShareLinkState_SHARE_LINK_STATE_LOCKED,
 }
 
-func (s shareLinkServer) ListShareLinks(ctx context.Context, req *connect.Request[symbolonv1.ListShareLinksRequest]) (*connect.Response[symbolonv1.ListShareLinksResponse], error) {
+func (s shareLinkServer) ListShareLinks(ctx context.Context, req *symbolonv1.ListShareLinksRequest) (*symbolonv1.ListShareLinksResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	links, more, err := s.st.ListShareLinks(ctx, id, id16(req.Msg.GetAfterId()), pageSize(req.Msg.GetPageSize(), 64))
+	links, more, err := s.st.ListShareLinks(ctx, id, id16(req.GetAfterId()), pageSize(req.GetPageSize(), 64))
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res := &symbolonv1.ListShareLinksResponse{HasMore: more}
 	for _, l := range links {
@@ -91,42 +87,36 @@ func (s shareLinkServer) ListShareLinks(ctx context.Context, req *connect.Reques
 			FailedAttempts: uint32(l.Failed), State: shareStates[l.State], Email: l.Email, //nolint:gosec // G115: 0…10 (database check)
 			CodesSent: uint32(l.CodesSent), CodeFailures: uint32(l.CodeFailures)}) //nolint:gosec // G115: 0…10 (database check)
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (s shareLinkServer) RevokeShareLink(ctx context.Context, req *connect.Request[symbolonv1.RevokeShareLinkRequest]) (*connect.Response[symbolonv1.RevokeShareLinkResponse], error) {
+func (s shareLinkServer) RevokeShareLink(ctx context.Context, req *symbolonv1.RevokeShareLinkRequest) (*symbolonv1.RevokeShareLinkResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	if err := s.st.RevokeShareLink(ctx, id, id16(req.Msg.GetId())); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.RevokeShareLinkResponse{}), nil
+	return &symbolonv1.RevokeShareLinkResponse{}, s.st.RevokeShareLink(ctx, id, id16(req.GetId()))
 }
 
-func (s shareLinkServer) OpenShareLink(ctx context.Context, req *connect.Request[symbolonv1.OpenShareLinkRequest]) (*connect.Response[symbolonv1.OpenShareLinkResponse], error) {
-	v := sharelink.Verifier(req.Msg.GetAccess())
-	link := id16(req.Msg.GetId())
-	meta, blob, err := s.st.OpenShareLink(ctx, link, v[:], codeHash(link, req.Msg.GetCode()))
+func (s shareLinkServer) OpenShareLink(ctx context.Context, req *symbolonv1.OpenShareLinkRequest) (*symbolonv1.OpenShareLinkResponse, error) {
+	v := sharelink.Verifier(req.GetAccess())
+	link := id16(req.GetId())
+	meta, blob, err := s.st.OpenShareLink(ctx, link, v[:], codeHash(link, req.GetCode()))
 	if err != nil {
-		return nil, publicLinkError(ctx, err)
+		return nil, publicLinkError(err)
 	}
-	return connect.NewResponse(&symbolonv1.OpenShareLinkResponse{Meta: meta, Blob: blob}), nil
+	return &symbolonv1.OpenShareLinkResponse{Meta: meta, Blob: blob}, nil
 }
 
-func (s shareLinkServer) SendShareLinkCode(ctx context.Context, req *connect.Request[symbolonv1.SendShareLinkCodeRequest]) (*connect.Response[symbolonv1.SendShareLinkCodeResponse], error) {
+func (s shareLinkServer) SendShareLinkCode(ctx context.Context, req *symbolonv1.SendShareLinkCodeRequest) (*symbolonv1.SendShareLinkCodeResponse, error) {
 	if !s.mail {
 		return nil, errNoMailConfirm
 	}
-	v := sharelink.Verifier(req.Msg.GetAccess())
-	link := id16(req.Msg.GetId())
+	v := sharelink.Verifier(req.GetAccess())
+	link := id16(req.GetId())
 	code := mailconfirm.NewCode()
 	h := mailconfirm.CodeHash(link, code)
-	if err := s.st.SendShareLinkCode(ctx, link, v[:], req.Msg.GetMailKey(), code, h[:]); err != nil {
-		return nil, publicLinkError(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.SendShareLinkCodeResponse{}), nil
+	return &symbolonv1.SendShareLinkCodeResponse{}, publicLinkError(s.st.SendShareLinkCode(ctx, link, v[:], req.GetMailKey(), code, h[:]))
 }
 
 // errNoMailConfirm answers a code request or a link with email when email confirmation is off (MC-16).
@@ -154,7 +144,7 @@ func codeHash(link store.ID, code string) []byte {
 }
 
 // publicLinkError maps the results of the anonymous link calls to the codes the pages explain.
-func publicLinkError(ctx context.Context, err error) error {
+func publicLinkError(err error) error {
 	switch {
 	case errors.Is(err, store.ErrForbidden):
 		return connect.NewError(connect.CodePermissionDenied, errors.New("wrong password or damaged link"))
@@ -165,5 +155,5 @@ func publicLinkError(ctx context.Context, err error) error {
 	case errors.Is(err, store.ErrNoMail):
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("link without email confirmation"))
 	}
-	return toConnect(ctx, err)
+	return err
 }

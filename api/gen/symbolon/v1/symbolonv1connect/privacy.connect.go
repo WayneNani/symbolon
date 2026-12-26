@@ -53,15 +53,15 @@ type PrivacyServiceClient interface {
 	// returns a single-use challenge for a deletion request signed by one of the account's active device or passkey
 	// authorities (AD-1). The authority must have been registered at least 7 days ago or with the account; a younger
 	// one is refused with PERMISSION_DENIED and the detail DeletionNotYet.
-	BeginAccountDeletion(context.Context, *connect.Request[v1.BeginAccountDeletionRequest]) (*connect.Response[v1.BeginAccountDeletionResponse], error)
+	BeginAccountDeletion(context.Context, *v1.BeginAccountDeletionRequest) (*v1.BeginAccountDeletionResponse, error)
 	// DeleteAccount checks the authority's signature over the deletion request (label "account-delete") and deletes
 	// the caller's account irreversibly (AD-2, AD-3, AD-5). Blockers that appeared since the challenge answer
 	// FAILED_PRECONDITION. The age of the authority is checked again, in the transaction that deletes.
-	DeleteAccount(context.Context, *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error)
+	DeleteAccount(context.Context, *v1.DeleteAccountRequest) (*v1.DeleteAccountResponse, error)
 	// ExportAccountData returns the caller's server-side metadata as one JSON document (EX-1, GDPR Art. 15 and 20).
-	ExportAccountData(context.Context, *connect.Request[v1.ExportAccountDataRequest]) (*connect.Response[v1.ExportAccountDataResponse], error)
+	ExportAccountData(context.Context, *v1.ExportAccountDataRequest) (*v1.ExportAccountDataResponse, error)
 	// GetVaultAudit returns the access records of a vault, newest first, to the vault's admins (AU-4).
-	GetVaultAudit(context.Context, *connect.Request[v1.GetVaultAuditRequest]) (*connect.Response[v1.GetVaultAuditResponse], error)
+	GetVaultAudit(context.Context, *v1.GetVaultAuditRequest) (*v1.GetVaultAuditResponse, error)
 }
 
 // NewPrivacyServiceClient constructs a client for the symbolon.v1.PrivacyService service. By
@@ -111,23 +111,39 @@ type privacyServiceClient struct {
 }
 
 // BeginAccountDeletion calls symbolon.v1.PrivacyService.BeginAccountDeletion.
-func (c *privacyServiceClient) BeginAccountDeletion(ctx context.Context, req *connect.Request[v1.BeginAccountDeletionRequest]) (*connect.Response[v1.BeginAccountDeletionResponse], error) {
-	return c.beginAccountDeletion.CallUnary(ctx, req)
+func (c *privacyServiceClient) BeginAccountDeletion(ctx context.Context, req *v1.BeginAccountDeletionRequest) (*v1.BeginAccountDeletionResponse, error) {
+	response, err := c.beginAccountDeletion.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // DeleteAccount calls symbolon.v1.PrivacyService.DeleteAccount.
-func (c *privacyServiceClient) DeleteAccount(ctx context.Context, req *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error) {
-	return c.deleteAccount.CallUnary(ctx, req)
+func (c *privacyServiceClient) DeleteAccount(ctx context.Context, req *v1.DeleteAccountRequest) (*v1.DeleteAccountResponse, error) {
+	response, err := c.deleteAccount.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ExportAccountData calls symbolon.v1.PrivacyService.ExportAccountData.
-func (c *privacyServiceClient) ExportAccountData(ctx context.Context, req *connect.Request[v1.ExportAccountDataRequest]) (*connect.Response[v1.ExportAccountDataResponse], error) {
-	return c.exportAccountData.CallUnary(ctx, req)
+func (c *privacyServiceClient) ExportAccountData(ctx context.Context, req *v1.ExportAccountDataRequest) (*v1.ExportAccountDataResponse, error) {
+	response, err := c.exportAccountData.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetVaultAudit calls symbolon.v1.PrivacyService.GetVaultAudit.
-func (c *privacyServiceClient) GetVaultAudit(ctx context.Context, req *connect.Request[v1.GetVaultAuditRequest]) (*connect.Response[v1.GetVaultAuditResponse], error) {
-	return c.getVaultAudit.CallUnary(ctx, req)
+func (c *privacyServiceClient) GetVaultAudit(ctx context.Context, req *v1.GetVaultAuditRequest) (*v1.GetVaultAuditResponse, error) {
+	response, err := c.getVaultAudit.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PrivacyServiceHandler is an implementation of the symbolon.v1.PrivacyService service.
@@ -136,15 +152,15 @@ type PrivacyServiceHandler interface {
 	// returns a single-use challenge for a deletion request signed by one of the account's active device or passkey
 	// authorities (AD-1). The authority must have been registered at least 7 days ago or with the account; a younger
 	// one is refused with PERMISSION_DENIED and the detail DeletionNotYet.
-	BeginAccountDeletion(context.Context, *connect.Request[v1.BeginAccountDeletionRequest]) (*connect.Response[v1.BeginAccountDeletionResponse], error)
+	BeginAccountDeletion(context.Context, *v1.BeginAccountDeletionRequest) (*v1.BeginAccountDeletionResponse, error)
 	// DeleteAccount checks the authority's signature over the deletion request (label "account-delete") and deletes
 	// the caller's account irreversibly (AD-2, AD-3, AD-5). Blockers that appeared since the challenge answer
 	// FAILED_PRECONDITION. The age of the authority is checked again, in the transaction that deletes.
-	DeleteAccount(context.Context, *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error)
+	DeleteAccount(context.Context, *v1.DeleteAccountRequest) (*v1.DeleteAccountResponse, error)
 	// ExportAccountData returns the caller's server-side metadata as one JSON document (EX-1, GDPR Art. 15 and 20).
-	ExportAccountData(context.Context, *connect.Request[v1.ExportAccountDataRequest]) (*connect.Response[v1.ExportAccountDataResponse], error)
+	ExportAccountData(context.Context, *v1.ExportAccountDataRequest) (*v1.ExportAccountDataResponse, error)
 	// GetVaultAudit returns the access records of a vault, newest first, to the vault's admins (AU-4).
-	GetVaultAudit(context.Context, *connect.Request[v1.GetVaultAuditRequest]) (*connect.Response[v1.GetVaultAuditResponse], error)
+	GetVaultAudit(context.Context, *v1.GetVaultAuditRequest) (*v1.GetVaultAuditResponse, error)
 }
 
 // NewPrivacyServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -154,25 +170,25 @@ type PrivacyServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewPrivacyServiceHandler(svc PrivacyServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	privacyServiceMethods := v1.File_symbolon_v1_privacy_proto.Services().ByName("PrivacyService").Methods()
-	privacyServiceBeginAccountDeletionHandler := connect.NewUnaryHandler(
+	privacyServiceBeginAccountDeletionHandler := connect.NewUnaryHandlerSimple(
 		PrivacyServiceBeginAccountDeletionProcedure,
 		svc.BeginAccountDeletion,
 		connect.WithSchema(privacyServiceMethods.ByName("BeginAccountDeletion")),
 		connect.WithHandlerOptions(opts...),
 	)
-	privacyServiceDeleteAccountHandler := connect.NewUnaryHandler(
+	privacyServiceDeleteAccountHandler := connect.NewUnaryHandlerSimple(
 		PrivacyServiceDeleteAccountProcedure,
 		svc.DeleteAccount,
 		connect.WithSchema(privacyServiceMethods.ByName("DeleteAccount")),
 		connect.WithHandlerOptions(opts...),
 	)
-	privacyServiceExportAccountDataHandler := connect.NewUnaryHandler(
+	privacyServiceExportAccountDataHandler := connect.NewUnaryHandlerSimple(
 		PrivacyServiceExportAccountDataProcedure,
 		svc.ExportAccountData,
 		connect.WithSchema(privacyServiceMethods.ByName("ExportAccountData")),
 		connect.WithHandlerOptions(opts...),
 	)
-	privacyServiceGetVaultAuditHandler := connect.NewUnaryHandler(
+	privacyServiceGetVaultAuditHandler := connect.NewUnaryHandlerSimple(
 		PrivacyServiceGetVaultAuditProcedure,
 		svc.GetVaultAudit,
 		connect.WithSchema(privacyServiceMethods.ByName("GetVaultAudit")),
@@ -197,18 +213,18 @@ func NewPrivacyServiceHandler(svc PrivacyServiceHandler, opts ...connect.Handler
 // UnimplementedPrivacyServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedPrivacyServiceHandler struct{}
 
-func (UnimplementedPrivacyServiceHandler) BeginAccountDeletion(context.Context, *connect.Request[v1.BeginAccountDeletionRequest]) (*connect.Response[v1.BeginAccountDeletionResponse], error) {
+func (UnimplementedPrivacyServiceHandler) BeginAccountDeletion(context.Context, *v1.BeginAccountDeletionRequest) (*v1.BeginAccountDeletionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PrivacyService.BeginAccountDeletion is not implemented"))
 }
 
-func (UnimplementedPrivacyServiceHandler) DeleteAccount(context.Context, *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error) {
+func (UnimplementedPrivacyServiceHandler) DeleteAccount(context.Context, *v1.DeleteAccountRequest) (*v1.DeleteAccountResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PrivacyService.DeleteAccount is not implemented"))
 }
 
-func (UnimplementedPrivacyServiceHandler) ExportAccountData(context.Context, *connect.Request[v1.ExportAccountDataRequest]) (*connect.Response[v1.ExportAccountDataResponse], error) {
+func (UnimplementedPrivacyServiceHandler) ExportAccountData(context.Context, *v1.ExportAccountDataRequest) (*v1.ExportAccountDataResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PrivacyService.ExportAccountData is not implemented"))
 }
 
-func (UnimplementedPrivacyServiceHandler) GetVaultAudit(context.Context, *connect.Request[v1.GetVaultAuditRequest]) (*connect.Response[v1.GetVaultAuditResponse], error) {
+func (UnimplementedPrivacyServiceHandler) GetVaultAudit(context.Context, *v1.GetVaultAuditRequest) (*v1.GetVaultAuditResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PrivacyService.GetVaultAudit is not implemented"))
 }

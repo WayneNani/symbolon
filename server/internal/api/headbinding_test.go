@@ -15,13 +15,13 @@ func TestRule_SY10_API(t *testing.T) {
 	ctx := context.Background()
 	alice, bob := e.signUp("alice"), e.signUp("bob")
 	vault := vaultOf(alice)
-	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], HeadHash: make([]byte, 32), Head: []byte("h"),
-		LogSeq: new(uint64(0))})))
-	log := must(alice.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))).Msg.GetEntries()
+	must(alice.vault.PutHead(ctx, &symbolonv1.PutHeadRequest{VaultId: vault[:], HeadHash: make([]byte, 32), Head: []byte("h"),
+		LogSeq: new(uint64(0))}))
+	log := must(alice.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})).GetEntries()
 	prev := log[0].GetEntryHash()
 	appendNaming := func(h *symbolonv1.HeadBinding) error {
 		entry, hash := appendEntry(1, prev)
-		_, err := alice.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: entry, Head: h}))
+		_, err := alice.vault.AppendVaultLogEntry(ctx, &symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: entry, Head: h})
 		if err == nil {
 			prev = hash
 		}
@@ -45,20 +45,20 @@ func TestRule_SY10_API(t *testing.T) {
 
 	// Every head and every role states a position.
 	org := randID()
-	must(alice.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
+	must(alice.share.CreateOrg(ctx, &symbolonv1.CreateOrgRequest{OrgId: org[:]}))
 	must(e.db.Admin.Exec(ctx, "insert into app.org_members (org_id, account_id, role) values ($1, $2, 'member')", org, bob.account))
 	put := func(seq uint64, logSeq *uint64) error {
 		hash := make([]byte, 32)
 		hash[0] = byte(seq)
 		p := make([]byte, 32)
 		p[0] = byte(seq - 1)
-		_, err := alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: seq, PrevHash: p, HeadHash: hash,
-			Head: []byte("h"), LogSeq: logSeq}))
+		_, err := alice.vault.PutHead(ctx, &symbolonv1.PutHeadRequest{VaultId: vault[:], Seq: seq, PrevHash: p, HeadHash: hash,
+			Head: []byte("h"), LogSeq: logSeq})
 		return err
 	}
 	role := func(role string, logSeq *uint64) error {
-		_, err := alice.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: bob.account[:],
-			Role: role, LogSeq: logSeq}))
+		_, err := alice.share.SetVaultMember(ctx, &symbolonv1.SetVaultMemberRequest{VaultId: vault[:], AccountId: bob.account[:],
+			Role: role, LogSeq: logSeq})
 		return err
 	}
 	expect(t, "head without a position", put(1, nil), connect.CodeInvalidArgument)

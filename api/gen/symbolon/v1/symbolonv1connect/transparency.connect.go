@@ -50,17 +50,17 @@ const (
 // TransparencyServiceClient is a client for the symbolon.v1.TransparencyService service.
 type TransparencyServiceClient interface {
 	// GetTreeHead returns the current size and root and the stored records of the co-signers (TL-12, TL-14).
-	GetTreeHead(context.Context, *connect.Request[v1.GetTreeHeadRequest]) (*connect.Response[v1.GetTreeHeadResponse], error)
+	GetTreeHead(context.Context, *v1.GetTreeHeadRequest) (*v1.GetTreeHeadResponse, error)
 	// GetConsistencyProof returns the RFC 9162 consistency proof from the tree of size `from` to the tree of size
 	// `to`; 0 < from ≤ to ≤ the current size (INVALID_ARGUMENT otherwise).
-	GetConsistencyProof(context.Context, *connect.Request[v1.GetConsistencyProofRequest]) (*connect.Response[v1.GetConsistencyProofResponse], error)
+	GetConsistencyProof(context.Context, *v1.GetConsistencyProofRequest) (*v1.GetConsistencyProofResponse, error)
 	// AddCosignature stores a co-signer's record (TL-14). The operator must list the co-signer, the note must carry a
 	// valid line of the log key and one of every key of the co-signer, its times must be at most 600 seconds after the
 	// server's clock (TL-15), and its checkpoint must be a prefix of the tree: otherwise INVALID_ARGUMENT. A record older
 	// than the stored one of the co-signer is ignored.
-	AddCosignature(context.Context, *connect.Request[v1.AddCosignatureRequest]) (*connect.Response[v1.AddCosignatureResponse], error)
+	AddCosignature(context.Context, *v1.AddCosignatureRequest) (*v1.AddCosignatureResponse, error)
 	// GetTreeLeaves returns the encoded leaves with start ≤ index < end, at most 1024 (TL-13).
-	GetTreeLeaves(context.Context, *connect.Request[v1.GetTreeLeavesRequest]) (*connect.Response[v1.GetTreeLeavesResponse], error)
+	GetTreeLeaves(context.Context, *v1.GetTreeLeavesRequest) (*v1.GetTreeLeavesResponse, error)
 }
 
 // NewTransparencyServiceClient constructs a client for the symbolon.v1.TransparencyService service.
@@ -110,39 +110,55 @@ type transparencyServiceClient struct {
 }
 
 // GetTreeHead calls symbolon.v1.TransparencyService.GetTreeHead.
-func (c *transparencyServiceClient) GetTreeHead(ctx context.Context, req *connect.Request[v1.GetTreeHeadRequest]) (*connect.Response[v1.GetTreeHeadResponse], error) {
-	return c.getTreeHead.CallUnary(ctx, req)
+func (c *transparencyServiceClient) GetTreeHead(ctx context.Context, req *v1.GetTreeHeadRequest) (*v1.GetTreeHeadResponse, error) {
+	response, err := c.getTreeHead.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetConsistencyProof calls symbolon.v1.TransparencyService.GetConsistencyProof.
-func (c *transparencyServiceClient) GetConsistencyProof(ctx context.Context, req *connect.Request[v1.GetConsistencyProofRequest]) (*connect.Response[v1.GetConsistencyProofResponse], error) {
-	return c.getConsistencyProof.CallUnary(ctx, req)
+func (c *transparencyServiceClient) GetConsistencyProof(ctx context.Context, req *v1.GetConsistencyProofRequest) (*v1.GetConsistencyProofResponse, error) {
+	response, err := c.getConsistencyProof.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // AddCosignature calls symbolon.v1.TransparencyService.AddCosignature.
-func (c *transparencyServiceClient) AddCosignature(ctx context.Context, req *connect.Request[v1.AddCosignatureRequest]) (*connect.Response[v1.AddCosignatureResponse], error) {
-	return c.addCosignature.CallUnary(ctx, req)
+func (c *transparencyServiceClient) AddCosignature(ctx context.Context, req *v1.AddCosignatureRequest) (*v1.AddCosignatureResponse, error) {
+	response, err := c.addCosignature.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetTreeLeaves calls symbolon.v1.TransparencyService.GetTreeLeaves.
-func (c *transparencyServiceClient) GetTreeLeaves(ctx context.Context, req *connect.Request[v1.GetTreeLeavesRequest]) (*connect.Response[v1.GetTreeLeavesResponse], error) {
-	return c.getTreeLeaves.CallUnary(ctx, req)
+func (c *transparencyServiceClient) GetTreeLeaves(ctx context.Context, req *v1.GetTreeLeavesRequest) (*v1.GetTreeLeavesResponse, error) {
+	response, err := c.getTreeLeaves.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // TransparencyServiceHandler is an implementation of the symbolon.v1.TransparencyService service.
 type TransparencyServiceHandler interface {
 	// GetTreeHead returns the current size and root and the stored records of the co-signers (TL-12, TL-14).
-	GetTreeHead(context.Context, *connect.Request[v1.GetTreeHeadRequest]) (*connect.Response[v1.GetTreeHeadResponse], error)
+	GetTreeHead(context.Context, *v1.GetTreeHeadRequest) (*v1.GetTreeHeadResponse, error)
 	// GetConsistencyProof returns the RFC 9162 consistency proof from the tree of size `from` to the tree of size
 	// `to`; 0 < from ≤ to ≤ the current size (INVALID_ARGUMENT otherwise).
-	GetConsistencyProof(context.Context, *connect.Request[v1.GetConsistencyProofRequest]) (*connect.Response[v1.GetConsistencyProofResponse], error)
+	GetConsistencyProof(context.Context, *v1.GetConsistencyProofRequest) (*v1.GetConsistencyProofResponse, error)
 	// AddCosignature stores a co-signer's record (TL-14). The operator must list the co-signer, the note must carry a
 	// valid line of the log key and one of every key of the co-signer, its times must be at most 600 seconds after the
 	// server's clock (TL-15), and its checkpoint must be a prefix of the tree: otherwise INVALID_ARGUMENT. A record older
 	// than the stored one of the co-signer is ignored.
-	AddCosignature(context.Context, *connect.Request[v1.AddCosignatureRequest]) (*connect.Response[v1.AddCosignatureResponse], error)
+	AddCosignature(context.Context, *v1.AddCosignatureRequest) (*v1.AddCosignatureResponse, error)
 	// GetTreeLeaves returns the encoded leaves with start ≤ index < end, at most 1024 (TL-13).
-	GetTreeLeaves(context.Context, *connect.Request[v1.GetTreeLeavesRequest]) (*connect.Response[v1.GetTreeLeavesResponse], error)
+	GetTreeLeaves(context.Context, *v1.GetTreeLeavesRequest) (*v1.GetTreeLeavesResponse, error)
 }
 
 // NewTransparencyServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -152,25 +168,25 @@ type TransparencyServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewTransparencyServiceHandler(svc TransparencyServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	transparencyServiceMethods := v1.File_symbolon_v1_transparency_proto.Services().ByName("TransparencyService").Methods()
-	transparencyServiceGetTreeHeadHandler := connect.NewUnaryHandler(
+	transparencyServiceGetTreeHeadHandler := connect.NewUnaryHandlerSimple(
 		TransparencyServiceGetTreeHeadProcedure,
 		svc.GetTreeHead,
 		connect.WithSchema(transparencyServiceMethods.ByName("GetTreeHead")),
 		connect.WithHandlerOptions(opts...),
 	)
-	transparencyServiceGetConsistencyProofHandler := connect.NewUnaryHandler(
+	transparencyServiceGetConsistencyProofHandler := connect.NewUnaryHandlerSimple(
 		TransparencyServiceGetConsistencyProofProcedure,
 		svc.GetConsistencyProof,
 		connect.WithSchema(transparencyServiceMethods.ByName("GetConsistencyProof")),
 		connect.WithHandlerOptions(opts...),
 	)
-	transparencyServiceAddCosignatureHandler := connect.NewUnaryHandler(
+	transparencyServiceAddCosignatureHandler := connect.NewUnaryHandlerSimple(
 		TransparencyServiceAddCosignatureProcedure,
 		svc.AddCosignature,
 		connect.WithSchema(transparencyServiceMethods.ByName("AddCosignature")),
 		connect.WithHandlerOptions(opts...),
 	)
-	transparencyServiceGetTreeLeavesHandler := connect.NewUnaryHandler(
+	transparencyServiceGetTreeLeavesHandler := connect.NewUnaryHandlerSimple(
 		TransparencyServiceGetTreeLeavesProcedure,
 		svc.GetTreeLeaves,
 		connect.WithSchema(transparencyServiceMethods.ByName("GetTreeLeaves")),
@@ -195,18 +211,18 @@ func NewTransparencyServiceHandler(svc TransparencyServiceHandler, opts ...conne
 // UnimplementedTransparencyServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedTransparencyServiceHandler struct{}
 
-func (UnimplementedTransparencyServiceHandler) GetTreeHead(context.Context, *connect.Request[v1.GetTreeHeadRequest]) (*connect.Response[v1.GetTreeHeadResponse], error) {
+func (UnimplementedTransparencyServiceHandler) GetTreeHead(context.Context, *v1.GetTreeHeadRequest) (*v1.GetTreeHeadResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.TransparencyService.GetTreeHead is not implemented"))
 }
 
-func (UnimplementedTransparencyServiceHandler) GetConsistencyProof(context.Context, *connect.Request[v1.GetConsistencyProofRequest]) (*connect.Response[v1.GetConsistencyProofResponse], error) {
+func (UnimplementedTransparencyServiceHandler) GetConsistencyProof(context.Context, *v1.GetConsistencyProofRequest) (*v1.GetConsistencyProofResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.TransparencyService.GetConsistencyProof is not implemented"))
 }
 
-func (UnimplementedTransparencyServiceHandler) AddCosignature(context.Context, *connect.Request[v1.AddCosignatureRequest]) (*connect.Response[v1.AddCosignatureResponse], error) {
+func (UnimplementedTransparencyServiceHandler) AddCosignature(context.Context, *v1.AddCosignatureRequest) (*v1.AddCosignatureResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.TransparencyService.AddCosignature is not implemented"))
 }
 
-func (UnimplementedTransparencyServiceHandler) GetTreeLeaves(context.Context, *connect.Request[v1.GetTreeLeavesRequest]) (*connect.Response[v1.GetTreeLeavesResponse], error) {
+func (UnimplementedTransparencyServiceHandler) GetTreeLeaves(context.Context, *v1.GetTreeLeavesRequest) (*v1.GetTreeLeavesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.TransparencyService.GetTreeLeaves is not implemented"))
 }

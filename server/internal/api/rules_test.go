@@ -114,7 +114,7 @@ func (e *env) storedExpiry(t *testing.T, token string) time.Time {
 func TestRule_SV5_SessionToken(t *testing.T) {
 	ctx := context.Background()
 	alive := func(c *client) error {
-		_, err := c.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+		_, err := c.acct.GetAccountLog(ctx, &symbolonv1.GetAccountLogRequest{})
 		return err
 	}
 
@@ -158,15 +158,15 @@ func TestRule_SV5_SessionToken(t *testing.T) {
 		lives(t, "CreateAccount", e.storedExpiry(t, alice.token), 7*24*time.Hour)
 
 		anon := e.anonymous()
-		begin := must(anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{
-			AccountId: alice.account[:], AuthorityId: alice.authority[:]})))
+		begin := must(anon.auth.BeginAuthoritySignIn(ctx, &symbolonv1.BeginAuthoritySignInRequest{
+			AccountId: alice.account[:], AuthorityId: alice.authority[:]}))
 		session := crypto.GenerateSessionKey()
 		sig := must(alice.keys.Sign(auth.LabelSignIn, auth.SignInMessage(origin, alice.account[:], alice.authority[:],
-			begin.Msg.GetChallenge(), session.Public().Bytes())))
-		fin := must(anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{
-			ChallengeId: begin.Msg.GetChallengeId(), AuthoritySignature: sig.Bytes(), SessionKey: session.Public().Bytes()})))
-		lives(t, "FinishAuthoritySignIn, reported", fin.Msg.GetExpiresAt().AsTime(), 7*24*time.Hour)
-		lives(t, "FinishAuthoritySignIn, stored", e.storedExpiry(t, fin.Msg.GetSessionToken()), 7*24*time.Hour)
+			begin.GetChallenge(), session.Public().Bytes())))
+		fin := must(anon.auth.FinishAuthoritySignIn(ctx, &symbolonv1.FinishAuthoritySignInRequest{
+			ChallengeId: begin.GetChallengeId(), AuthoritySignature: sig.Bytes(), SessionKey: session.Public().Bytes()}))
+		lives(t, "FinishAuthoritySignIn, reported", fin.GetExpiresAt().AsTime(), 7*24*time.Hour)
+		lives(t, "FinishAuthoritySignIn, stored", e.storedExpiry(t, fin.GetSessionToken()), 7*24*time.Hour)
 
 		machine, mkeys := alice.registerMachine()
 		m, err := alice.machineSignIn(machine, mkeys)
@@ -195,7 +195,7 @@ func TestRule_SV5_SessionToken(t *testing.T) {
 			t.Fatal(err)
 		}
 		expect(t, "before the revocation", alive(c), 0)
-		must(alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: id[:]})))
+		must(alice.auth.RevokeAuthority(ctx, &symbolonv1.RevokeAuthorityRequest{AuthorityId: id[:]}))
 		expect(t, "session of the revoked authority", alive(c), connect.CodeUnauthenticated)
 		expect(t, "session of another authority", alive(alice), 0)
 	})
@@ -223,7 +223,7 @@ func TestRule_SV5_SessionToken(t *testing.T) {
 		c := &client{e: e, account: alice.account, session: session, token: token}
 		c.connect()
 		expect(t, "passkey session before the revocation", alive(c), 0)
-		must(alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: passkey[:]})))
+		must(alice.auth.RevokeAuthority(ctx, &symbolonv1.RevokeAuthorityRequest{AuthorityId: passkey[:]}))
 		expect(t, "session of the removed credential", alive(c), connect.CodeUnauthenticated)
 		// The session row itself was not revoked (it names no authority): the removed credential ends it.
 		var revoked bool
@@ -252,7 +252,7 @@ func TestRule_SV5_SessionToken(t *testing.T) {
 		c := &client{e: e, account: alice.account, session: session, token: token}
 		c.connect()
 		expect(t, "login-only session before the revocation", alive(c), 0)
-		must(alice.auth.RevokeCredential(ctx, req(&symbolonv1.RevokeCredentialRequest{CredentialId: cred.CredentialID})))
+		must(alice.auth.RevokeCredential(ctx, &symbolonv1.RevokeCredentialRequest{CredentialId: cred.CredentialID}))
 		expect(t, "session of the removed login-only credential", alive(c), connect.CodeUnauthenticated)
 		expect(t, "session of the device", alive(alice), 0)
 		var revoked bool
@@ -278,7 +278,7 @@ func TestRule_SV5_SessionToken(t *testing.T) {
 		expect(t, "session of another account", alive(alice), 0)
 		_, err = bob.signIn(bob.authority, bob.keys)
 		expect(t, "sign-in to the disabled account", err, connect.CodeUnauthenticated)
-		_, err = e.anonymous().auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "bob"}))
+		_, err = e.anonymous().auth.ResolveAccount(ctx, &symbolonv1.ResolveAccountRequest{Handle: "bob"})
 		expect(t, "the disabled account's handle", err, connect.CodeNotFound)
 
 		if s, err := owner.SetAccountDisabled(ctx, bob.account, false); err != nil || !s.Changed {
@@ -299,7 +299,7 @@ func TestRule_SV5_SessionToken(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		must(other.auth.SignOut(ctx, req(&symbolonv1.SignOutRequest{})))
+		must(other.auth.SignOut(ctx, &symbolonv1.SignOutRequest{}))
 		expect(t, "signed-out session", alive(other), connect.CodeUnauthenticated)
 		expect(t, "the other session of the account", alive(alice), 0)
 	})
@@ -365,55 +365,55 @@ func TestRule_SV7_PollTokens(t *testing.T) {
 	kinds := map[string]func() rendezvous{
 		"pairing": func() rendezvous {
 			// A pairing request needs an open pairing window (05 PR-11); completing a pairing closes it.
-			must(alice.pairing.OpenPairingWindow(ctx, req(&symbolonv1.OpenPairingWindowRequest{})))
+			must(alice.pairing.OpenPairingWindow(ctx, &symbolonv1.OpenPairingWindowRequest{}))
 			id := randBytes(16)
-			res := must(anon.pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: id,
-				AccountId: alice.account[:], Request: []byte("U")})))
-			return rendezvous{id: id, poll: res.Msg.GetPollToken(),
+			res := must(anon.pairing.CreatePairing(ctx, &symbolonv1.CreatePairingRequest{PairingId: id,
+				AccountId: alice.account[:], Request: []byte("U")}))
+			return rendezvous{id: id, poll: res.GetPollToken(),
 				complete: func() {
-					must(alice.pairing.CompletePairing(ctx, req(&symbolonv1.CompletePairingRequest{PairingId: id, Response: []byte("R")})))
+					must(alice.pairing.CompletePairing(ctx, &symbolonv1.CompletePairingRequest{PairingId: id, Response: []byte("R")}))
 				},
 				take: func(poll []byte) (bool, []byte, error) {
-					r, err := anon.pairing.TakePairingResponse(ctx, req(&symbolonv1.TakePairingResponseRequest{PairingId: id, PollToken: poll}))
+					r, err := anon.pairing.TakePairingResponse(ctx, &symbolonv1.TakePairingResponseRequest{PairingId: id, PollToken: poll})
 					if err != nil {
 						return false, nil, err
 					}
-					return r.Msg.GetReady(), r.Msg.GetResponse(), nil
+					return r.GetReady(), r.GetResponse(), nil
 				}}
 		},
 		"confirmation": func() rendezvous {
 			id := randBytes(16)
-			res := must(alice.pairing.CreateConfirmation(ctx, req(&symbolonv1.CreateConfirmationRequest{ConfirmationId: id,
-				Request: []byte("Q")})))
-			return rendezvous{id: id, poll: res.Msg.GetPollToken(),
+			res := must(alice.pairing.CreateConfirmation(ctx, &symbolonv1.CreateConfirmationRequest{ConfirmationId: id,
+				Request: []byte("Q")}))
+			return rendezvous{id: id, poll: res.GetPollToken(),
 				complete: func() {
-					must(alice.pairing.CompleteConfirmation(ctx, req(&symbolonv1.CompleteConfirmationRequest{ConfirmationId: id, Response: []byte("R")})))
+					must(alice.pairing.CompleteConfirmation(ctx, &symbolonv1.CompleteConfirmationRequest{ConfirmationId: id, Response: []byte("R")}))
 				},
 				take: func(poll []byte) (bool, []byte, error) {
-					r, err := alice.pairing.TakeConfirmationResponse(ctx, req(&symbolonv1.TakeConfirmationResponseRequest{
-						ConfirmationId: id, PollToken: poll}))
+					r, err := alice.pairing.TakeConfirmationResponse(ctx, &symbolonv1.TakeConfirmationResponseRequest{
+						ConfirmationId: id, PollToken: poll})
 					if err != nil {
 						return false, nil, err
 					}
-					return r.Msg.GetReady(), r.Msg.GetResponse(), nil
+					return r.GetReady(), r.GetResponse(), nil
 				}}
 		},
 		"machine": func() rendezvous {
 			// A machine request needs an open machine window (05 MA-7); answering it closes the window.
-			must(alice.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{})))
+			must(alice.machine.OpenMachineWindow(ctx, &symbolonv1.OpenMachineWindowRequest{}))
 			id := randBytes(16)
-			res := must(anon.machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: id,
-				AccountId: alice.account[:], Request: []byte("M")})))
-			return rendezvous{id: id, poll: res.Msg.GetPollToken(),
+			res := must(anon.machine.CreateMachineRequest(ctx, &symbolonv1.CreateMachineRequestRequest{MachineId: id,
+				AccountId: alice.account[:], Request: []byte("M")}))
+			return rendezvous{id: id, poll: res.GetPollToken(),
 				complete: func() {
-					must(alice.machine.CompleteMachineRequest(ctx, req(&symbolonv1.CompleteMachineRequestRequest{MachineId: id, Response: []byte("R")})))
+					must(alice.machine.CompleteMachineRequest(ctx, &symbolonv1.CompleteMachineRequestRequest{MachineId: id, Response: []byte("R")}))
 				},
 				take: func(poll []byte) (bool, []byte, error) {
-					r, err := anon.machine.TakeMachineResponse(ctx, req(&symbolonv1.TakeMachineResponseRequest{MachineId: id, PollToken: poll}))
+					r, err := anon.machine.TakeMachineResponse(ctx, &symbolonv1.TakeMachineResponseRequest{MachineId: id, PollToken: poll})
 					if err != nil {
 						return false, nil, err
 					}
-					return r.Msg.GetReady(), r.Msg.GetResponse(), nil
+					return r.GetReady(), r.GetResponse(), nil
 				}}
 		},
 	}
@@ -473,9 +473,9 @@ func TestRule_MA7_MachineWindow(t *testing.T) {
 	ctx := context.Background()
 	alice := e.signUp("alice")
 	bob := e.signUp("bob")
-	request := func(id []byte) (*connect.Response[symbolonv1.CreateMachineRequestResponse], error) {
-		return e.anonymous().machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: id,
-			AccountId: alice.account[:], Request: []byte("M")}))
+	request := func(id []byte) (*symbolonv1.CreateMachineRequestResponse, error) {
+		return e.anonymous().machine.CreateMachineRequest(ctx, &symbolonv1.CreateMachineRequestRequest{MachineId: id,
+			AccountId: alice.account[:], Request: []byte("M")})
 	}
 	bots := func(what string, n int, want connect.Code) {
 		t.Helper()
@@ -486,12 +486,12 @@ func TestRule_MA7_MachineWindow(t *testing.T) {
 	}
 	open := func(c *client) time.Time {
 		t.Helper()
-		return must(c.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{}))).Msg.GetExpiresAt().AsTime()
+		return must(c.machine.OpenMachineWindow(ctx, &symbolonv1.OpenMachineWindowRequest{})).GetExpiresAt().AsTime()
 	}
 	listed := func() [][]byte {
 		t.Helper()
 		var ids [][]byte
-		for _, r := range must(alice.machine.ListMachineRequests(ctx, req(&symbolonv1.ListMachineRequestsRequest{}))).Msg.GetRequests() {
+		for _, r := range must(alice.machine.ListMachineRequests(ctx, &symbolonv1.ListMachineRequestsRequest{})).GetRequests() {
 			ids = append(ids, r.GetMachineId())
 		}
 		return ids
@@ -503,13 +503,13 @@ func TestRule_MA7_MachineWindow(t *testing.T) {
 		t.Fatalf("%d requests stored without a window", len(ids))
 	}
 	// Only a session of the account opens the window; another account's window or the pairing window admit nothing.
-	_, err := e.anonymous().machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{}))
+	_, err := e.anonymous().machine.OpenMachineWindow(ctx, &symbolonv1.OpenMachineWindowRequest{})
 	expect(t, "window without a session", err, connect.CodeUnauthenticated)
 	open(bob)
-	must(alice.pairing.OpenPairingWindow(ctx, req(&symbolonv1.OpenPairingWindowRequest{})))
+	must(alice.pairing.OpenPairingWindow(ctx, &symbolonv1.OpenPairingWindowRequest{}))
 	bots("request with bob's window or alice's pairing window", 1, connect.CodePermissionDenied)
-	_, err = e.anonymous().pairing.CreatePairing(ctx, req(&symbolonv1.CreatePairingRequest{PairingId: randBytes(16),
-		AccountId: bob.account[:], Request: []byte("U")}))
+	_, err = e.anonymous().pairing.CreatePairing(ctx, &symbolonv1.CreatePairingRequest{PairingId: randBytes(16),
+		AccountId: bob.account[:], Request: []byte("U")})
 	expect(t, "pairing with bob's machine window", err, connect.CodePermissionDenied)
 
 	// The user starts the approval: the window opens for 10 minutes and the machine's request is stored.
@@ -530,12 +530,12 @@ func TestRule_MA7_MachineWindow(t *testing.T) {
 		t.Errorf("listed %d requests, the newest first: %x (want %x)", len(ids), ids, late)
 	}
 	// Answering a request closes the window; the machine takes its answer with the poll token.
-	must(alice.machine.CompleteMachineRequest(ctx, req(&symbolonv1.CompleteMachineRequestRequest{MachineId: machine, Response: []byte("R")})))
+	must(alice.machine.CompleteMachineRequest(ctx, &symbolonv1.CompleteMachineRequestRequest{MachineId: machine, Response: []byte("R")}))
 	bots("request after the answer", 1, connect.CodePermissionDenied)
-	took := must(e.anonymous().machine.TakeMachineResponse(ctx, req(&symbolonv1.TakeMachineResponseRequest{MachineId: machine,
-		PollToken: created.Msg.GetPollToken()})))
-	if !took.Msg.GetReady() || string(took.Msg.GetResponse()) != "R" {
-		t.Fatalf("take: %v %q", took.Msg.GetReady(), took.Msg.GetResponse())
+	took := must(e.anonymous().machine.TakeMachineResponse(ctx, &symbolonv1.TakeMachineResponseRequest{MachineId: machine,
+		PollToken: created.GetPollToken()}))
+	if !took.GetReady() || string(took.GetResponse()) != "R" {
+		t.Fatalf("take: %v %q", took.GetReady(), took.GetResponse())
 	}
 }
 
@@ -614,15 +614,15 @@ func TestRule_SH3_OrgInvitations(t *testing.T) {
 	org := orgOf(alice)
 	create := func(c *client, hash []byte) (store.ID, *symbolonv1.CreateOrgInviteResponse, error) {
 		id := randID()
-		res, err := c.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: id[:],
-			TokenHash: hash}))
+		res, err := c.share.CreateOrgInvite(ctx, &symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: id[:],
+			TokenHash: hash})
 		if err != nil {
 			return id, nil, err
 		}
-		return id, res.Msg, nil
+		return id, res, nil
 	}
 	redeem := func(c *client, secret []byte) error {
-		_, err := c.share.RedeemOrgInvite(ctx, req(&symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: secret}))
+		_, err := c.share.RedeemOrgInvite(ctx, &symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: secret})
 		return err
 	}
 
@@ -656,14 +656,14 @@ func TestRule_SH3_OrgInvitations(t *testing.T) {
 	expect(t, "redeem", redeem(bob, secret), 0)
 	expect(t, "redeem again by another account", redeem(carol, secret), connect.CodeNotFound)
 	expect(t, "redeem again by the same account", redeem(bob, secret), connect.CodeNotFound)
-	orgs := must(bob.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{}))).Msg.GetOrgs()
+	orgs := must(bob.share.ListOrgs(ctx, &symbolonv1.ListOrgsRequest{})).GetOrgs()
 	if len(orgs) != 1 || store.ID(orgs[0].GetId()) != org || orgs[0].GetRole() != "invited" {
 		t.Fatalf("redeemer's orgs: %v, want role invited", orgs)
 	}
-	if orgs := must(carol.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{}))).Msg.GetOrgs(); len(orgs) != 0 {
+	if orgs := must(carol.share.ListOrgs(ctx, &symbolonv1.ListOrgsRequest{})).GetOrgs(); len(orgs) != 0 {
 		t.Fatalf("second redeemer joined: %v", orgs)
 	}
-	invites := must(alice.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))).Msg.GetInvites()
+	invites := must(alice.share.ListOrgInvites(ctx, &symbolonv1.ListOrgInvitesRequest{OrgId: org[:]})).GetInvites()
 	redeemedBy := map[string][]byte{}
 	for _, inv := range invites {
 		redeemedBy[string(inv.GetInviteId())] = inv.GetRedeemedBy()
@@ -715,7 +715,7 @@ func TestRule_SH3_OrgInvitations(t *testing.T) {
 	expect(t, "after one of 32 was redeemed", err, 0)
 	other2 := e.signUp("erin")
 	org2 := orgOf(other2)
-	_, err = other2.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org2[:], InviteId: randBytes(16),
-		TokenHash: randBytes(32)}))
+	_, err = other2.share.CreateOrgInvite(ctx, &symbolonv1.CreateOrgInviteRequest{OrgId: org2[:], InviteId: randBytes(16),
+		TokenHash: randBytes(32)})
 	expect(t, "the limit is per org", err, 0)
 }

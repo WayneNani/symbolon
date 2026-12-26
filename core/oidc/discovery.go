@@ -47,7 +47,7 @@ func ParseDiscovery(b []byte, issuer string) (*Provider, error) {
 		}
 		*f.out = s
 	}
-	methods, _ := stringList(m["code_challenge_methods_supported"], maxMethods)
+	methods := stringList(m["code_challenge_methods_supported"], maxMethods)
 	if !slices.Contains(methods, "S256") {
 		return nil, badDoc("no PKCE S256")
 	}

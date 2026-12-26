@@ -2,13 +2,12 @@ package requestlink
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"fmt"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/linkkey"
 	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/text"
 )
@@ -34,24 +33,20 @@ const (
 
 // Format constants of v1 (spec 18). None of them is ever read from the server (SL-2 applies).
 const (
-	Version      = 1
-	IDSize       = 16
-	KeySize      = 32
-	PinSize      = 32
-	AccessSize   = 32
-	ModePlain    = 0x01
-	ModePassword = 0x02
-	// ModeEmail and ModeEmailPassword add the email confirmation of 18 §10 (MC-1).
-	ModeEmail         = 0x03
-	ModeEmailPassword = 0x04
+	Version           = 1
+	IDSize            = linkkey.IDSize
+	KeySize           = linkkey.KeySize
+	PinSize           = 32
+	ModePlain         = linkkey.ModePlain
+	ModePassword      = linkkey.ModePassword
+	ModeEmail         = linkkey.ModeEmail
+	ModeEmailPassword = linkkey.ModeEmailPassword
 	// MailSize is the size of the sealed address E of a request with email (MC-4).
 	MailSize = mailconfirm.SealedSize
 	// FragmentLen is the length of the URL fragment: base64url without padding of mode ‖ id ‖ K_link ‖ pin (81 bytes).
 	FragmentLen = 108
-	// Iterations is the PBKDF2-HMAC-SHA-256 iteration count of the password (18 §4).
-	Iterations = 600_000
-	// MaxPassword is the longest password in bytes after NFC normalisation.
-	MaxPassword = 1024
+	Iterations  = linkkey.Iterations
+	MaxPassword = linkkey.MaxPassword
 	// MaxSubmissions is the largest submission limit of a request.
 	MaxSubmissions = 10
 	// MaxLifetime is the longest time between created and expires, in seconds (30 days).
@@ -66,7 +61,7 @@ const (
 	MaxFields  = 16
 	// MaxForm is the largest form encoding including padding; PadBlock the length granularity of form and payload.
 	MaxForm  = 4096
-	PadBlock = 256
+	PadBlock = linkkey.PadBlock
 	// MaxValue bounds one submitted value in bytes, MaxPayload the payload encoding including padding.
 	MaxValue   = 8192
 	MaxPayload = 16384
@@ -86,16 +81,11 @@ const (
 
 // Labels (spec 01 §13).
 const (
-	labelKey      = "request-key"
-	labelPassword = "request-password"
-	labelAccess   = "request-access"
-	labelMeta     = "request-meta"
-	labelPin      = "request-pin"
-	labelSubmit   = "request"
-	labelState    = "request-sk"
+	labelMeta   = "request-meta"
+	labelPin    = "request-pin"
+	labelSubmit = "request"
+	labelState  = "request-sk"
 )
-
-const linkSize = 1 + IDSize + KeySize + PinSize
 
 // cause returns e with the underlying error in its chain (a decoder or crypto sentinel, never secret material), so
 // that callers and tests can tell the failing step from the class.
@@ -107,34 +97,12 @@ var errMismatch = fmt.Errorf("%w: another request or password mode", ErrTerms)
 // Link is the secret part of a request link (RL-5): the request id, the link key, whether a password is needed,
 // whether the submitter confirms an email address (MC-1), and the pin over the exact terms and form (RL-1).
 type Link struct {
-	ID       [IDSize]byte
-	Key      crypto.Secret
-	Password bool
-	Email    bool
-	Pin      [PinSize]byte
-}
-
-// mode returns the mode byte of the link.
-func (l Link) mode() byte {
-	m := byte(ModePlain)
-	if l.Password {
-		m = ModePassword
-	}
-	if l.Email {
-		m += ModeEmail - ModePlain
-	}
-	return m
+	linkkey.Base
+	Pin [PinSize]byte
 }
 
 // Fragment returns the URL fragment base64url(mode ‖ id ‖ K_link ‖ pin) without padding.
-func (l Link) Fragment() string {
-	b := make([]byte, 0, linkSize)
-	b = append(b, l.mode())
-	b = append(b, l.ID[:]...)
-	b = append(b, l.Key...)
-	b = append(b, l.Pin[:]...)
-	return base64.RawURLEncoding.EncodeToString(b)
-}
+func (l Link) Fragment() string { return l.Base.Fragment(l.Pin[:]) }
 
 // URL returns origin ‖ "/request/#" ‖ fragment. origin is the server's public origin without trailing slash.
 func (l Link) URL(origin string) string { return origin + Path + "#" + l.Fragment() }
@@ -142,32 +110,11 @@ func (l Link) URL(origin string) string { return origin + Path + "#" + l.Fragmen
 // ParseFragment parses a URL fragment (without "#"): exactly FragmentLen base64url characters without padding whose
 // unused trailing bits are zero, and a known mode (RL-5).
 func ParseFragment(s string) (Link, error) {
-	if len(s) != FragmentLen {
+	b, pin, ok := linkkey.Parse(s, PinSize)
+	if !ok {
 		return Link{}, ErrLink
 	}
-	// FragmentLen characters encode exactly linkSize bytes without unused bits, so every decode error (a character
-	// outside the alphabet) leaves b short; the decoder also skips '\r' and '\n', so a fragment of the right length
-	// can decode short without an error. The length is the one check for both.
-	b, _ := base64.RawURLEncoding.Strict().DecodeString(s)
-	if len(b) != linkSize {
-		return Link{}, ErrLink
-	}
-	var l Link
-	switch b[0] {
-	case ModePlain:
-	case ModePassword:
-		l.Password = true
-	case ModeEmail:
-		l.Email = true
-	case ModeEmailPassword:
-		l.Password, l.Email = true, true
-	default:
-		return Link{}, ErrLink
-	}
-	copy(l.ID[:], b[1:1+IDSize])
-	l.Key = crypto.Secret(bytes.Clone(b[1+IDSize : 1+IDSize+KeySize]))
-	copy(l.Pin[:], b[1+IDSize+KeySize:])
-	return l, nil
+	return Link{Base: b, Pin: [PinSize]byte(pin)}, nil
 }
 
 // Terms are the request's clear terms (RL-8): the associated data of the sealed form and what the server enforces.
@@ -287,7 +234,7 @@ func encodeForm(pk []byte, purpose string, fields []Field) ([]byte, error) {
 		return nil, err
 	}
 	w := formWire{V: Version, KEM: KEMX25519, PK: pk, Purpose: purpose, Fields: fields, Pad: []byte{}}
-	w.Pad = make([]byte, padLen(len(must(cbor.Marshal(w)))))
+	w.Pad = linkkey.Pad(len(must(cbor.Marshal(w))))
 	b := must(cbor.Marshal(w))
 	if len(b) > MaxForm {
 		return nil, ErrForm
@@ -316,40 +263,10 @@ func decodeForm(b []byte) (Form, error) {
 	if err := checkForm(w.Purpose, w.Fields); err != nil {
 		return Form{}, err
 	}
-	if err := checkPad(w.Pad, ErrForm); err != nil {
-		return Form{}, err
+	if !linkkey.IsPad(w.Pad) {
+		return Form{}, ErrForm
 	}
 	return Form{Key: w.PK, Purpose: w.Purpose, Fields: w.Fields}, nil
-}
-
-func checkPad(pad []byte, e Error) error {
-	for _, p := range pad {
-		if p != 0 {
-			return e
-		}
-	}
-	return nil
-}
-
-// padLen returns the number of pad bytes k for which an encoding of n bytes with an empty pad (one header byte)
-// grows to a multiple of PadBlock: n - 1 + header(k) + k.
-func padLen(n int) int {
-	for k := 0; ; k++ {
-		if (n-1+byteStringHeader(k)+k)%PadBlock == 0 {
-			return k
-		}
-	}
-}
-
-// byteStringHeader is the size of the CBOR header of a byte string of length k (k < 65536).
-func byteStringHeader(k int) int {
-	if k < 24 {
-		return 1
-	}
-	if k < 256 {
-		return 2
-	}
-	return 3
 }
 
 // pinOf is H(LABEL("request-pin") ‖ H(terms) ‖ H(form)) over the exact encodings (RL-1).
@@ -358,53 +275,9 @@ func pinOf(terms, form []byte) [PinSize]byte {
 	return crypto.Hash(crypto.Label(labelPin), th[:], fh[:])
 }
 
-// keys holds the form key K_form, the access secret A and the address key K_mail of a link (18 §4, MC-2).
-type keys struct {
-	enc    crypto.Secret
-	access []byte
-	mail   crypto.Secret
-}
-
-// deriveKeys runs the key schedule (RL-6, RL-7). A password link needs a non-empty password; a link without
-// password refuses one.
-func deriveKeys(l Link, password string) (keys, error) {
-	ikm := crypto.Secret(bytes.Clone(l.Key))
-	if l.Password {
-		p, err := passwordKey(password, l.ID)
-		if err != nil {
-			return keys{}, err
-		}
-		ikm = append(ikm, p...)
-	}
-	if !l.Password {
-		if password != "" {
-			return keys{}, ErrPassword
-		}
-	}
-	info := append(crypto.Label(labelKey), l.mode())
-	okm := must(crypto.HKDF(ikm, l.ID[:], info, 3*KeySize))
-	return keys{enc: okm[:KeySize], access: bytes.Clone(okm[KeySize : 2*KeySize]), mail: okm[2*KeySize:]}, nil
-}
-
-// passwordKey is P = PBKDF2-HMAC-SHA-256(UTF-8(NFC(password)), LABEL("request-password") ‖ id, 600 000, 32).
-func passwordKey(password string, id [IDSize]byte) (crypto.Secret, error) {
-	if password == "" {
-		return nil, ErrPassword
-	}
-	pw, err := text.NFC(password)
-	if err != nil {
-		return nil, ErrPassword
-	}
-	if len(pw) > MaxPassword {
-		return nil, ErrPassword
-	}
-	salt := append(crypto.Label(labelPassword), id[:]...)
-	return must(crypto.PBKDF2([]byte(pw), salt, Iterations, KeySize)), nil
-}
-
 // Verifier returns V = H(LABEL("request-access") ‖ access), what the server stores and compares (RL-12).
 func Verifier(access []byte) [crypto.HashSize]byte {
-	return crypto.Hash(crypto.Label(labelAccess), access)
+	return linkkey.Request.Verifier(access)
 }
 
 // submitInfo is the HPKE info LABEL("request") ‖ id of a submission (18 §6).
@@ -434,7 +307,7 @@ func encodePayload(values []string, n int) ([]byte, error) {
 		norm = append(norm, s)
 	}
 	w := payloadWire{V: Version, Values: norm, Pad: []byte{}}
-	w.Pad = make([]byte, padLen(len(must(cbor.Marshal(w)))))
+	w.Pad = linkkey.Pad(len(must(cbor.Marshal(w))))
 	b := must(cbor.Marshal(w))
 	if len(b) > MaxPayload {
 		return nil, ErrPayload
@@ -460,8 +333,8 @@ func decodePayload(b []byte, n int) ([]string, error) {
 			return nil, err
 		}
 	}
-	if err := checkPad(w.Pad, ErrSubmission); err != nil {
-		return nil, err
+	if !linkkey.IsPad(w.Pad) {
+		return nil, ErrSubmission
 	}
 	return w.Values, nil
 }
@@ -529,20 +402,19 @@ func Create(o Options, w Owner) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	address, err := normalizeEmail(o.Email)
+	base, address, err := linkkey.New(o.Password, o.Email)
 	if err != nil {
 		return nil, err
 	}
-	l := Link{Key: randomBytes(KeySize), Password: o.Password != "", Email: address != ""}
-	copy(l.ID[:], randomBytes(IDSize))
+	l := Link{Base: base}
 	t := Terms{V: Version, ID: l.ID[:], Password: l.Password, Created: o.Created, Expires: o.Expires,
 		MaxSubmissions: o.MaxSubmissions}
 	if err := checkTerms(t); err != nil {
 		return nil, err
 	}
-	k, err := deriveKeys(l, o.Password)
-	if err != nil {
-		return nil, err
+	k, ok := linkkey.Request.Derive(l.Base, o.Password)
+	if !ok {
+		return nil, ErrPassword
 	}
 	terms := must(cbor.Marshal(t))
 	st := stateWire{V: Version, SK: key.Bytes(), Vault: bytes.Clone(o.Vault[:]), Terms: terms, Form: form}
@@ -552,41 +424,33 @@ func Create(o Options, w Owner) (*Request, error) {
 		return nil, ErrState
 	}
 	l.Pin = pinOf(terms, form)
-	r := &Request{Link: l, Terms: terms, Blob: must(crypto.CAEADGCMSeal(k.enc, labelMeta, terms, form)),
-		Verifier: Verifier(k.access), State: must(cbor.Marshal(storedWire{AKEpoch: w.Epoch, Wrapped: wrapped}))}
+	r := &Request{Link: l, Terms: terms, Blob: must(crypto.CAEADGCMSeal(k.Enc, labelMeta, terms, form)),
+		Verifier: Verifier(k.Access), State: must(cbor.Marshal(storedWire{AKEpoch: w.Epoch, Wrapped: wrapped}))}
 	if l.Email {
-		r.Mail = must(mailconfirm.Seal(k.mail, mailconfirm.KindRequest, l.ID, address))
+		r.Mail = must(mailconfirm.Seal(k.Mail, mailconfirm.KindRequest, l.ID, address))
 	}
 	return r, nil
-}
-
-// normalizeEmail returns "" for no address and the normalised address (MC-3) otherwise.
-func normalizeEmail(address string) (string, error) {
-	if address == "" {
-		return "", nil
-	}
-	return mailconfirm.NormalizeAddress(address)
 }
 
 // Submitter is the submitter side of one link (the Go twin of the page): it derives the keys once, hands out the
 // access secret, opens and checks the form the server returns and seals the values to the requester's key.
 type Submitter struct {
 	link Link
-	k    keys
+	k    linkkey.Keys
 	form *Form
 }
 
 // NewSubmitter derives the keys of a link. password is "" for a link without password.
 func NewSubmitter(l Link, password string) (*Submitter, error) {
-	k, err := deriveKeys(l, password)
-	if err != nil {
-		return nil, err
+	k, ok := linkkey.Request.Derive(l.Base, password)
+	if !ok {
+		return nil, ErrPassword
 	}
 	return &Submitter{link: l, k: k}, nil
 }
 
 // Access returns the access secret A that OpenRequestLink and SubmitRequestLink send to the server.
-func (s *Submitter) Access() []byte { return bytes.Clone(s.k.access) }
+func (s *Submitter) Access() []byte { return bytes.Clone(s.k.Access) }
 
 // MailKey returns the address key K_mail that SendRequestLinkCode sends to the server (18 MC-5), or nil for a link
 // without email.
@@ -594,7 +458,7 @@ func (s *Submitter) MailKey() []byte {
 	if !s.link.Email {
 		return nil
 	}
-	return bytes.Clone(s.k.mail)
+	return bytes.Clone(s.k.Mail)
 }
 
 // Open checks terms and sealed form served for the link (18 §4) and returns them: the terms must decode strictly
@@ -614,7 +478,7 @@ func (s *Submitter) Open(terms, blob []byte) (Terms, Form, error) {
 	if len(blob) > MaxBlob {
 		return Terms{}, Form{}, ErrIntegrity
 	}
-	pt, err := crypto.CAEADGCMOpen(s.k.enc, labelMeta, terms, blob)
+	pt, err := crypto.CAEADGCMOpen(s.k.Enc, labelMeta, terms, blob)
 	if err != nil {
 		return Terms{}, Form{}, ErrIntegrity
 	}
@@ -737,13 +601,6 @@ func (in *Inbox) Open(enc, ct []byte) ([]string, error) {
 		return nil, cause(ErrSubmission, err)
 	}
 	return decodePayload(pt, len(in.form.Fields))
-}
-
-// randomBytes returns n bytes from crypto/rand (it never fails since Go 1.24).
-func randomBytes(n int) []byte {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return b
 }
 
 // invariantPanic is the panic value of must: a bug in this package, never bad input.

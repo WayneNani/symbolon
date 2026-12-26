@@ -67,6 +67,9 @@ const targets = {
   httpOther: ['HTTP://a.example/', 'blocked'],
   script: ['javascript' + ':void 0', 'blocked'],
   scriptCase: [' JavaScript' + ':void 0', 'blocked'],
+  data: ['data:text/html,x', 'blocked'],
+  mail: ['mailto:a@a.example', 'blocked'],
+  app: ['a-example:login', 'blocked'],
   broken: ['https://[::1', 'blocked'],
 } as const;
 type Target = keyof typeof targets;

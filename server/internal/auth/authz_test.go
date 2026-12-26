@@ -91,49 +91,49 @@ func TestInterceptorOverConnect(t *testing.T) {
 	t.Cleanup(srv.Close)
 	acct := symbolonv1connect.NewAccountServiceClient(srv.Client(), srv.URL)
 	authc := symbolonv1connect.NewAuthServiceClient(srv.Client(), srv.URL)
-	ctx := context.Background()
 	for _, tc := range []struct {
 		name string
-		call func(privs []string) error
+		call func(ctx context.Context) error
 		priv []string // nil: anonymous
 		want connect.Code
 	}{
-		{"public, anonymous", func(p []string) error {
-			_, err := acct.FetchRecoveryMaterial(ctx, withPrivs(&symbolonv1.FetchRecoveryMaterialRequest{}, p))
+		{"public, anonymous", func(ctx context.Context) error {
+			_, err := acct.FetchRecoveryMaterial(ctx, &symbolonv1.FetchRecoveryMaterialRequest{})
 			return err
 		}, nil, connect.CodeUnimplemented},
-		{"privilege, anonymous", func(p []string) error {
-			_, err := acct.GetAccountLog(ctx, withPrivs(&symbolonv1.GetAccountLogRequest{}, p))
+		{"privilege, anonymous", func(ctx context.Context) error {
+			_, err := acct.GetAccountLog(ctx, &symbolonv1.GetAccountLogRequest{})
 			return err
 		}, nil, connect.CodeUnauthenticated},
-		{"privilege, missing", func(p []string) error {
-			_, err := acct.GetAccountLog(ctx, withPrivs(&symbolonv1.GetAccountLogRequest{}, p))
+		{"privilege, missing", func(ctx context.Context) error {
+			_, err := acct.GetAccountLog(ctx, &symbolonv1.GetAccountLogRequest{})
 			return err
 		}, []string{"vault.read"}, connect.CodePermissionDenied},
-		{"privilege, held", func(p []string) error {
-			_, err := acct.GetAccountLog(ctx, withPrivs(&symbolonv1.GetAccountLogRequest{}, p))
+		{"privilege, held", func(ctx context.Context) error {
+			_, err := acct.GetAccountLog(ctx, &symbolonv1.GetAccountLogRequest{})
 			return err
 		}, []string{"account.read"}, connect.CodeUnimplemented},
-		{"authenticated", func(p []string) error {
-			_, err := authc.SignOut(ctx, withPrivs(&symbolonv1.SignOutRequest{}, p))
+		{"authenticated", func(ctx context.Context) error {
+			_, err := authc.SignOut(ctx, &symbolonv1.SignOutRequest{})
 			return err
 		}, []string{}, connect.CodeUnimplemented},
 	} {
-		if got := connect.CodeOf(tc.call(tc.priv)); got != tc.want {
+		if got := connect.CodeOf(tc.call(withPrivs(tc.priv))); got != tc.want {
 			t.Errorf("%s: code %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
 
-func withPrivs[T any](m *T, privs []string) *connect.Request[T] {
-	r := connect.NewRequest(m)
+// withPrivs is the context of a call as a session with the privileges; nil: anonymous.
+func withPrivs(privs []string) context.Context {
+	ctx, call := connect.NewClientContext(context.Background())
 	if privs != nil {
-		r.Header().Set("X-Test-Session", "1")
+		call.RequestHeader().Set("X-Test-Session", "1")
 		for _, p := range privs {
-			r.Header().Add("X-Test-Privilege", p)
+			call.RequestHeader().Add("X-Test-Privilege", p)
 		}
 	}
-	return r
+	return ctx
 }
 
 // TestMiddlewareRejects covers every way a request with an Authorization header is refused. None of them may

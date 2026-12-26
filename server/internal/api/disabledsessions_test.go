@@ -49,7 +49,7 @@ func TestRule_SV5_DisableDuringSignIn(t *testing.T) {
 			if n := e.count("select count(*) from app.sessions where revoked_at is null"); n != 0 {
 				t.Errorf("%d live sessions after the enable", n)
 			}
-			_, err = alice.share.ListVaults(ctx, req(&symbolonv1.ListVaultsRequest{}))
+			_, err = alice.share.ListVaults(ctx, &symbolonv1.ListVaultsRequest{})
 			expect(t, "session from before the disable", err, connect.CodeUnauthenticated)
 			must(signIn())
 		})

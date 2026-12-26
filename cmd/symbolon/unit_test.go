@@ -22,6 +22,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 func TestSystemEnv(t *testing.T) {
@@ -178,11 +179,11 @@ func TestParsers(t *testing.T) {
 	if joinIDs([]logs.ID{{1}, {2}}) != "01000000, 02000000" {
 		t.Fatal("joinIDs")
 	}
-	if !errors.Is(classify(logs.ErrRollback), sync.ErrRollback) || !errors.Is(classify(logs.ErrFork), sync.ErrFork) {
-		t.Fatal("classify")
+	if !errors.Is(devicelayer.Classify(logs.ErrRollback), sync.ErrRollback) || !errors.Is(devicelayer.Classify(logs.ErrFork), sync.ErrFork) {
+		t.Fatal("Classify")
 	}
-	if classify(errInput) != errInput {
-		t.Fatal("classify passes other errors")
+	if devicelayer.Classify(errInput) != errInput {
+		t.Fatal("Classify passes other errors")
 	}
 	p := &items.Plain{Type: items.TypeNote, Title: "t", Notes: "n"}
 	if v, secret, ok := fieldValue(p, "notes"); v != "n" || !secret || !ok {

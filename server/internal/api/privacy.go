@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/server/internal/auth"
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
@@ -70,14 +71,14 @@ var blockerKinds = map[string]symbolonv1.DeletionBlockerKind{
 	"org":   symbolonv1.DeletionBlockerKind_DELETION_BLOCKER_KIND_ORG,
 }
 
-func (p privacyServer) BeginAccountDeletion(ctx context.Context, req *connect.Request[symbolonv1.BeginAccountDeletionRequest]) (*connect.Response[symbolonv1.BeginAccountDeletionResponse], error) {
+func (p privacyServer) BeginAccountDeletion(ctx context.Context, req *symbolonv1.BeginAccountDeletionRequest) (*symbolonv1.BeginAccountDeletionResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	blockers, err := p.st.DeletionBlockers(ctx, id)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res := &symbolonv1.BeginAccountDeletionResponse{}
 	for _, b := range blockers {
@@ -85,67 +86,64 @@ func (p privacyServer) BeginAccountDeletion(ctx context.Context, req *connect.Re
 			Id: append([]byte(nil), b.ID[:]...), Members: uint32(min(b.Members, 1<<31))}) //nolint:gosec // G115: bounded
 	}
 	if len(blockers) > 0 {
-		return connect.NewResponse(res), nil
+		return res, nil
 	}
-	authority := id16(req.Msg.GetAuthorityId())
+	authority := id16(req.GetAuthorityId())
 	if err := p.mayDelete(ctx, id, authority); err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	c := store.Challenge{ID: newID(), Kind: "account-delete", Account: id.Account, AuthorityID: authority,
 		Challenge: random(32)}
 	expires, err := p.st.CreateChallenge(ctx, c, challengeTTL)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res.ChallengeId, res.Challenge, res.ExpiresAt = c.ID[:], c.Challenge, ts(expires)
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (p privacyServer) DeleteAccount(ctx context.Context, req *connect.Request[symbolonv1.DeleteAccountRequest]) (*connect.Response[symbolonv1.DeleteAccountResponse], error) {
+func (p privacyServer) DeleteAccount(ctx context.Context, req *symbolonv1.DeleteAccountRequest) (*symbolonv1.DeleteAccountResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	c, err := p.st.TakeChallenge(ctx, id16(req.Msg.GetChallengeId()), "account-delete")
+	c, err := p.st.TakeChallenge(ctx, id16(req.GetChallengeId()), "account-delete")
 	if err != nil {
-		return nil, toConnect(ctx, deletionErr(err))
+		return nil, deletionErr(err)
 	}
 	if c.Account != id.Account {
 		return nil, errDeletion
 	}
 	_, stored, err := p.st.SigninAuthority(ctx, c.Account, c.AuthorityID)
 	if err != nil {
-		return nil, toConnect(ctx, deletionErr(err))
+		return nil, deletionErr(err)
 	}
-	bundle, err := storedBundle(ctx, stored)
+	bundle, err := crypto.ParseBundle(stored) // checked at registration: a failure is damage (Internal)
 	if err != nil {
 		return nil, err
 	}
 	handle, err := p.st.AccountHandle(ctx, id)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	msg := auth.DeletionMessage(p.origin, c.Account[:], c.AuthorityID[:], c.Challenge, handle)
-	if err := auth.VerifyDeletion(bundle, msg, req.Msg.GetSignature()); err != nil {
+	if err := auth.VerifyDeletion(bundle, msg, req.GetSignature()); err != nil {
 		return nil, errDeletion
 	}
 	// The database decides whether this authority may delete (AD-1); BeginAccountDeletion told the user the reason.
-	if err := p.st.DeleteAccount(ctx, id, c.AuthorityID); err != nil {
-		return nil, toConnect(ctx, deletionErr(err))
-	}
-	return connect.NewResponse(&symbolonv1.DeleteAccountResponse{}), nil
+	return &symbolonv1.DeleteAccountResponse{}, deletionErr(p.st.DeleteAccount(ctx, id, c.AuthorityID))
 }
 
-func (p privacyServer) ExportAccountData(ctx context.Context, _ *connect.Request[symbolonv1.ExportAccountDataRequest]) (*connect.Response[symbolonv1.ExportAccountDataResponse], error) {
+func (p privacyServer) ExportAccountData(ctx context.Context, _ *symbolonv1.ExportAccountDataRequest) (*symbolonv1.ExportAccountDataResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	doc, err := p.st.ExportAccount(ctx, id)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.ExportAccountDataResponse{Document: doc}), nil
+	return &symbolonv1.ExportAccountDataResponse{Document: doc}, nil
 }
 
 var auditKinds = map[string]symbolonv1.AuditObjectKind{
@@ -163,15 +161,14 @@ func optID(b store.ID) []byte {
 	return append([]byte(nil), b[:]...)
 }
 
-func (p privacyServer) GetVaultAudit(ctx context.Context, req *connect.Request[symbolonv1.GetVaultAuditRequest]) (*connect.Response[symbolonv1.GetVaultAuditResponse], error) {
+func (p privacyServer) GetVaultAudit(ctx context.Context, m *symbolonv1.GetVaultAuditRequest) (*symbolonv1.GetVaultAuditResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	m := req.Msg
 	records, more, err := p.st.VaultAudit(ctx, id, id16(m.GetVaultId()), int64Of(m.GetBeforeCursor()), pageSize(m.GetPageSize(), 64))
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res := &symbolonv1.GetVaultAuditResponse{HasMore: more}
 	for _, r := range records {
@@ -183,5 +180,5 @@ func (p privacyServer) GetVaultAudit(ctx context.Context, req *connect.Request[s
 		}
 		res.Records = append(res.Records, a)
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }

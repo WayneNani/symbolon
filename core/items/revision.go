@@ -15,8 +15,6 @@ const (
 
 // Size limits of revisions.
 const (
-	// MaxHeaderSize bounds an encoded Header before it is decoded.
-	MaxHeaderSize = 1024
 	// MaxBlobSize bounds an encoded blob before it is decoded: the padded plaintext, CAEAD overhead, header,
 	// wrapped key and signature.
 	MaxBlobSize = MaxPadded + 16<<10
@@ -37,28 +35,6 @@ type Header struct {
 	IKKid    ID     `cbor:"ik_kid"`
 	VaultLog LogRef `cbor:"vault_log"`
 	Author   Author `cbor:"author"`
-}
-
-var headerKeys = []string{"v", "vault", "item", "rev", "prev", "epoch", "ik_kid", "vault_log", "author"}
-
-// DecodeHeader decodes a Header strictly. A canonical map without exactly the v1 keys or with v ≠ 1 is
-// ErrUnknownFormat; anything else that is not a canonical v1 header, or whose prev is not null exactly for rev 0
-// (HI-1), is ErrIntegrity.
-func DecodeHeader(b []byte) (*Header, error) {
-	if len(b) > MaxHeaderSize {
-		return nil, ErrIntegrity
-	}
-	if err := checkShape(b, headerKeys, ""); err != nil {
-		return nil, err
-	}
-	var h Header
-	if err := cbor.Unmarshal(b, &h); err != nil {
-		return nil, ErrIntegrity
-	}
-	if !h.chained() {
-		return nil, ErrIntegrity
-	}
-	return &h, nil
 }
 
 // chained reports whether prev is null exactly for rev 0 (HI-1).
@@ -178,19 +154,36 @@ func (r *Revision) IsTombstone() bool {
 	return p.IsTombstone()
 }
 
+// Predecessor names the revision before r (HI-1), or false if the history ends at r: at revision 0 and at a tombstone,
+// which has no history (IT-7, TR-5).
+func (r *Revision) Predecessor() (Triple, bool) {
+	if r.Header.Prev == nil || r.IsTombstone() {
+		return Triple{}, false
+	}
+	return Triple{Item: r.Header.Item, Rev: r.Header.Rev - 1, Blob: *r.Header.Prev}, true
+}
+
 // Plain parses the authenticated plaintext (ParsePlain). A schema mismatch is ErrUnknownFormat; the revision itself
 // stays valid and is shown as an unsupported item (IT-9).
 func (r *Revision) Plain() (*Plain, error) { return ParsePlain(r.plain) }
 
-// Open verifies and decrypts a blob of vault (IT-1…IT-4, IT-6). It checks, in this order: format and structure,
+// Open verifies and decrypts the blob that the triple t of vault names (IT-1…IT-4, IT-6). t comes from an accepted head
+// or a verified successor (HI-1): nothing else says that the revision is part of the vault, so there is no way to open a
+// blob without it. It checks, in this order: the hash, format and structure,
 // the vault, the vault-log position and the author's write right and identity, the signature, the epoch at the
 // vault-log position (ErrEpoch, so ErrEpoch always concerns an authentic revision), the IK wrap, the body and the
 // padding. ik_kid uniqueness (IT-5) and the anchoring rule AN-1 are checked by VaultState, which sees all
 // revisions and heads of a vault; Open alone accepts a revision whose author identity has since been superseded.
-func (r *Reader) Open(vault ID, blob []byte) (*Revision, error) {
-	c := &blobCheck{vault: vault, raw: blob}
+func (r *Reader) Open(vault ID, t Triple, blob []byte) (*Revision, error) {
+	c := &blobCheck{vault: vault, raw: blob, want: t.Blob}
 	runChecks(r, []*blobCheck{c})
-	return c.rev, c.err
+	if c.err != nil {
+		return nil, c.err
+	}
+	if c.rev.Triple() != t {
+		return nil, ErrIntegrity
+	}
+	return c.rev, nil
 }
 
 // key returns the vault key of a revision after the check of its epoch (IT-6).

@@ -233,6 +233,8 @@ func TestAgentTransportFailures(t *testing.T) {
 	s.x.reopen()
 	_, err := s.x.e.AgentRequests(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault})
 	want(t, err, sync.ErrMissing)
+	_, err = s.x.e.AgentHints(s.w.ctx, s.x.d, []logs.ID{s.x.vault})
+	want(t, err, sync.ErrMissing)
 }
 
 // In a shared vault another writer can rewrite the secret's item (title, value): the device refuses the request

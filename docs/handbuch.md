@@ -684,17 +684,16 @@ Android-App dasselbe über „Menü“ → „Meldungen“ (oder „Meldungen ö
 
 ## Benachrichtigungen
 
-Nur die Android-App. Eingeschaltet bekommt das Handy einen **leeren** Ping, wenn es auf dem Server etwas Neues gibt;
+Nur die Android-App. Eingeschaltet bekommt das Handy einen Ping, wenn es auf dem Server etwas Neues gibt;
 der Ping löst nur einen normalen, geprüften Abgleich aus. Zustellung über UnifiedPush (z. B. die App ntfy), ohne
 Google-Dienste. Der Betreiber muss einen Push-Dienst erlauben.
 
 - Der Push-Dienst lernt, **wann** auf deinem Konto etwas passiert, nicht was.
 - Ein Server, der Pings unterdrückt, verzögert nur; beim Öffnen der App wird immer abgeglichen.
-- Fragt ein KI-Agent, während die App entsperrt ist, meldet sie „Ein Agent fragt nach einem Geheimnis. Entsperren, um
-  zu entscheiden.“ (ohne Agent, Secret oder Ziel). Ist sie gesperrt, kommt nur „Es gibt Neues“: Was neu ist, weiß
-  die App erst nach dem Abgleich.
+- Fragt ein KI-Agent, nennt die Meldung Agent, Secret, Ziel und seine Begründung. Lesen können das nur deine Geräte.
+  Bei allem anderen sagt eine gesperrte App nur „Es gibt Neues“.
 - CLI und Desktop-App synchronisieren bei jeder Benutzung und brauchen keine Pings.
-- Details: [android.md „Benachrichtigungen“](android.md#benachrichtigungen-ohne-inhalt-ap-38-spec17).
+- Details: [android.md „Benachrichtigungen“](android.md#benachrichtigungen-ap-38-spec17).
 
 ## Updates
 

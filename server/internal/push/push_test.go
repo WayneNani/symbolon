@@ -1,6 +1,7 @@
 package push
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
@@ -217,7 +218,7 @@ func (p *pushServer) client() *http.Client {
 func (p *pushServer) origin() string { return p.URL }
 
 // TestNotifierOutcomes: each answer of the push service maps to its outcome (NT-15); the request carries the
-// headers of §3 and a body that decrypts to the constant ping under the subscription's keys (NT-4).
+// headers of §3 and a body of one size that decrypts to the ping under the subscription's keys (NT-4).
 func TestNotifierOutcomes(t *testing.T) {
 	p := newPushServer(t)
 	s := newSub(t)
@@ -238,6 +239,9 @@ func TestNotifierOutcomes(t *testing.T) {
 		ids[id] = path
 		f.targets = append(f.targets, store.PushTarget{ID: id, Endpoint: p.origin() + path, P256dh: s.pub, Auth: s.auth})
 	}
+	slot := bytes.Repeat([]byte{7}, SlotSize) // the hint of an agent request in one of them (spec/23 AG-29)
+	f.targets[0].Slot = slot
+	hinted := ids[f.targets[0].ID]
 	// An endpoint outside the origins, a stored invalid key and an unreachable host.
 	outside, badKey, down := store.ID{1}, store.ID{2}, store.ID{3}
 	closed := httptest.NewTLSServer(http.NotFoundHandler())
@@ -265,13 +269,17 @@ func TestNotifierOutcomes(t *testing.T) {
 	if _, ok := p.bodies["/ok"]; !ok || len(p.bodies) != len(cases) {
 		t.Fatalf("requests %d", len(p.bodies))
 	}
-	// No content: every body is 124 bytes and opens to the constant ping; the headers are fixed.
+	// Every body has the same size and opens to the label and the slot (zeros without a hint); the headers are fixed.
 	for path, b := range p.bodies {
-		if len(b) != crypto.WebPushHeaderSize+len(Ping)+1+crypto.GCMTagSize {
+		if len(b) != 1237 {
 			t.Errorf("%s: %d bytes", path, len(b))
 		}
 		pt, err := crypto.WebPushOpen(s.priv, s.auth, b)
-		if err != nil || string(pt) != "symbolon/v1/push-sync" {
+		want := make([]byte, SlotSize)
+		if path == hinted {
+			want = slot
+		}
+		if err != nil || string(pt) != "symbolon/v1/push-sync"+string(want) {
 			t.Errorf("%s: %q %v", path, pt, err)
 		}
 		h := p.header[path]

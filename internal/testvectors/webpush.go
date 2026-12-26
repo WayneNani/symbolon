@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 
+	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
 )
 
@@ -32,7 +33,7 @@ func genWebPush() (*File, error) {
 		Notes: "body = salt(16) || rs(4, big-endian) || idlen(1) = 65 || as_public(65) || AES-128-GCM(CEK, NONCE, pt || 0x02). " +
 			"IKM = HKDF(salt = auth, ikm = ECDH(ua, as), info = \"WebPush: info\" || 0x00 || ua_public || as_public, 32); " +
 			"CEK = HKDF(salt, IKM, \"Content-Encoding: aes128gcm\" || 0x00, 16); NONCE = HKDF(salt, IKM, \"Content-Encoding: nonce\" || 0x00, 12). " +
-			"The ping plaintext is LABEL(\"push-sync\"); open with ua_private and auth."}
+			"The ping plaintext is LABEL(\"push-sync\") || slot (1113 zero bytes: no agent request); open with ua_private and auth."}
 	rfcBody := append(b64u(rfc8291Header), b64u(rfc8291Record)...)
 	f.Vectors = append(f.Vectors, Vector{Name: "RFC 8291 Appendix A",
 		Input: map[string]string{"ua_private": h(b64u(rfc8291UAPrivate)), "ua_public": h(b64u(rfc8291UAPublic)),
@@ -45,7 +46,7 @@ func genWebPush() (*File, error) {
 		return nil, err
 	}
 	auth := seq(0xa0, crypto.WebPushAuthSize)
-	ping := crypto.Label("push-sync")
+	ping := append(crypto.Label("push-sync"), make([]byte, agent.HintSlot)...)
 	body, err := crypto.WebPushSeal(ua.PublicKey().Bytes(), auth, ping)
 	if err != nil {
 		return nil, err

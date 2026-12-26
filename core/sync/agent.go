@@ -107,6 +107,20 @@ func (e *Engine) agentCandidates(vaults []ID) ([]agent.Candidate, error) {
 	return out, nil
 }
 
+// AgentHints returns the table with which this device opens the hints of push pings while it is locked (23 AG-30),
+// from the agent records in the given vaults.
+func (e *Engine) AgentHints(ctx context.Context, d *account.Device, vaults []ID) (*agent.HintTable, error) {
+	own, err := e.CurrentIdentity(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	cands, err := e.agentCandidates(vaults)
+	if err != nil {
+		return nil, err
+	}
+	return agent.NewHintTable(own, e.ownAccount(), cands), nil
+}
+
 // checkAgent runs AG-9 for one listed request and fills the view.
 func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.Device, cands []agent.Candidate,
 	v *AgentRequestView) error {

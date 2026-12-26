@@ -63,7 +63,7 @@ func (w *world) askFor(t *testing.T, m *machine.Machine, p agent.Params) *agent.
 	r, err := agent.NewRequest(p, w.now())
 	must(t, err)
 	must(t, w.srv.Session(m.Identity().ID()).CreateAgentRequest(w.ctx, r.Request, r.Seal(m.Identity().Keys(),
-		owner.Epoch().Identity)))
+		owner.Epoch().Identity), nil))
 	return r
 }
 

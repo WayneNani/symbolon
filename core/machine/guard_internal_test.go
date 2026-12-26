@@ -308,6 +308,20 @@ func TestSaveCounter(t *testing.T) {
 	if m.st.Counter != 2 || len(m.st.Grants) != 1 {
 		t.Fatal("state changed by a failed save")
 	}
+
+	// The hint key of a decision (MS-8): kept once, unchanged by a failed save.
+	hint := crypto.Secret(bytes.Repeat([]byte{7}, crypto.KeySize))
+	if err := m.SetHintKey(t.Context(), hint); err != errSave || m.HintKey() != nil {
+		t.Fatal("SetHintKey with a failing store", err)
+	}
+	m.file = sync.NewGuarded(store, fileState)
+	noErr(t, m.SetHintKey(t.Context(), hint))
+	noErr(t, m.SetHintKey(t.Context(), bytes.Clone(hint)))
+	stored, err := m.load()
+	noErr(t, err)
+	if !bytes.Equal(stored.HintKey, hint) || stored.Counter != 3 {
+		t.Fatalf("hint key not stored once: counter %d", stored.Counter)
+	}
 }
 
 // vaultLogCounter counts requests for vault logs.

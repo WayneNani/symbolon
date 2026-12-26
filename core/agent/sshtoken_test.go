@@ -136,7 +136,7 @@ func TestSSHGrant(t *testing.T) { // AG-18, AG-20, AG-21, BR-40
 	r := s.request(t)
 	d := s.approve(t, r, t0)
 	// An approval of the request that releases a value instead of a grant is refused on the agent side.
-	value := &Decision{V: Version, Decision: Approve, Value: []byte(testValue), Window: 60, Approver: d.Approver,
+	value := &Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte(testValue), Window: 60, Approver: d.Approver,
 		At: d.At}
 	if _, err := OpenDecision(s.agent, s.owner, r, s.sealDecision(r, must(cbor.Marshal(value)))); !errors.Is(err,
 		ErrSSHKey) {

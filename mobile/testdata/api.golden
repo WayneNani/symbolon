@@ -12,6 +12,7 @@ func (*AlertList).Get(int) (*Alert)
 func (*AlertList).Len() (int)
 func (*App).AcceptVaultOwner(string, string) (error)
 func (*App).AddAttachment(string, int, string) (*Attachment, error)
+func (*App).AgentHints() ([]byte, error)
 func (*App).AgentRequests() (*AgentRequestList, error)
 func (*App).Alerts() (*AlertList, error)
 func (*App).AnswerBrokenChain(string, bool) (error)
@@ -126,6 +127,7 @@ func (*WitnessList).Len() (int)
 func NewItemDraft(string, string, string) (*ItemDraft)
 func NewShareLinkDraft(int, int, bool, bool) (*ShareLinkDraft)
 func Open(string, KeyStore, Clipboard, URLOpener, LockListener) (*App, error)
+func OpenAgentHint([]byte, []byte) (*AgentHint, error)
 func PairingQR(string) (string, error)
 interface Clipboard.GetText() (string, error)
 interface Clipboard.SetSensitiveText(string) (error)
@@ -137,6 +139,7 @@ interface KeyStore.Load(string) ([]byte, error)
 interface LockListener.LockChanged(string) ()
 interface QuestionListener.QuestionChanged(bool) ()
 interface URLOpener.OpenURL(string) (error)
+type AgentHint struct {Agent string; Handle string; Destination string; Purpose string}
 type AgentRequest struct {ID string; Hash string; Confirm string; Agent string; AgentFingerprint string; Secret string; Field string; Handle string; Destination string; Mode string; WindowSeconds int; Allow *AgentRuleList; Broker string; SSHKey string; TOTP bool; Purpose string; RequestedAt string}
 type AgentRequestList struct {}
 type AgentRule struct {Methods *StringList; Path string}

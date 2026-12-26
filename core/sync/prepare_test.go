@@ -68,7 +68,7 @@ func (w *world) entries(id logs.LogID) []*logs.Entry {
 }
 
 // TestAgentWithoutIdentity: an approval on a device whose last sync broke off before the identity loads it; without it
-// the request is not offered.
+// the request is not offered and there is no hint table (AG-30).
 func TestAgentWithoutIdentity(t *testing.T) {
 	s := newAgentScene(t)
 	r := s.ask(t, "forgejo")
@@ -84,8 +84,15 @@ func TestAgentWithoutIdentity(t *testing.T) {
 		return err
 	}
 	want(t, decide(), errBoom)
+	_, err = s.x.e.AgentHints(s.w.ctx, d, []logs.ID{s.x.vault})
+	want(t, err, errBoom)
 	fl.hook = nil
 	ok(t, decide())
+	tab, err := s.x.e.AgentHints(s.w.ctx, d, []logs.ID{s.x.vault})
+	ok(t, err)
+	if len(tab.Agents) != 1 || tab.Agents[0].Agent != r.Agent {
+		t.Fatal("hint table without the agent")
+	}
 	if len(s.relay.decisions) != 1 {
 		t.Fatal("no decision")
 	}

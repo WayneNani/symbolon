@@ -17,7 +17,7 @@ func (s agentServer) CreateAgentRequest(ctx context.Context, m *symbolonv1.Creat
 	if err != nil {
 		return nil, err
 	}
-	exp, err := s.st.CreateAgentRequest(ctx, id, id16(m.GetRequestId()), m.GetEnvelope())
+	exp, err := s.st.CreateAgentRequest(ctx, id, id16(m.GetRequestId()), m.GetEnvelope(), m.GetHint())
 	return &symbolonv1.CreateAgentRequestResponse{ExpiresAt: ts(exp)}, alreadyExists(err)
 }
 

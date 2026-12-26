@@ -252,7 +252,7 @@ func TestDecodeTrailingAndLimits(t *testing.T) {
 	if _, err := decodeRequest(pad(bytes.Replace(enc, canon, long, 1), RequestPayload)); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("non-canonical request: %v", err)
 	}
-	d := must(cbor.Marshal(Decision{V: Version, Decision: Approve, Value: []byte("v"), Window: 1, Approver: logs.ID{1}, At: 1}))
+	d := must(cbor.Marshal(Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte("v"), Window: 1, Approver: logs.ID{1}, At: 1}))
 	if _, err := decodeDecision(pad(append(d, 1), DecisionPayload)); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("decision with trailing data: %v", err)
 	}
@@ -424,7 +424,7 @@ func (w *world) sealDecision(r *Request, payload []byte) []byte {
 func TestOpenDecisionRejects(t *testing.T) { // AG-12
 	w := newWorld(t)
 	r := w.request(t)
-	ok := Decision{V: Version, Decision: Approve, Value: []byte(testValue), Window: 300, Approver: w.d.Authority(),
+	ok := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte(testValue), Window: 300, Approver: w.d.Authority(),
 		At: t0}
 	mod := func(f func(*Decision)) []byte {
 		d := ok
@@ -464,6 +464,7 @@ func TestOpenDecisionRejects(t *testing.T) { // AG-12
 		"value too short":  {mod(func(d *Decision) { d.Value = make([]byte, MinProxyValue-1) }), ErrShortValue},
 		"window 0":         {mod(func(d *Decision) { d.Window = 0 }), ErrMalformed},
 		"window too long":  {mod(func(d *Decision) { d.Window = 301 }), ErrMalformed},
+		"no hint key":      {mod(func(d *Decision) { d.HintKey = nil }), ErrMalformed},
 		"deny with value":  {mod(func(d *Decision) { d.Decision, d.Window = Deny, 0 }), ErrMalformed},
 		"deny with window": {mod(func(d *Decision) { d.Decision, d.Value = Deny, nil }), ErrMalformed},
 		"unknown approver": {mod(func(d *Decision) { d.Approver = logs.ID{9} }), ErrApprover},

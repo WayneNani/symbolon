@@ -5,6 +5,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import space.symbolon.android.core.AccountChange
+import space.symbolon.android.core.AgentHint
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
@@ -562,8 +563,15 @@ object Texts {
     const val AGENT_SSH_KEY_NOTE = "für diese Anfrage auf der Agentenseite erzeugt"
     const val AGENT_PURPOSE_NOTE = "Vom Agenten angegeben, nicht geprüft."
 
-    /** The text of the notification after a sync found an open request: nothing about agent or secret (lock screen). */
+    /** The agent notification on a lock screen that hides sensitive content: nothing about agent or secret. */
     const val AGENT_NOTIFICATION = "Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden."
+
+    fun agentNotificationTitle(r: AgentHint): String = "${r.agent} möchte „${r.secret}“"
+
+    /** The purpose is the agent's own claim and marked as such (AG-10). */
+    fun agentNotificationText(r: AgentHint): String = "Für ${r.destination}." +
+        (if (r.purpose.isEmpty()) "" else " Begründung des Agenten (ungeprüft): „${r.purpose}“.") +
+        " Zum Entscheiden entsperren."
 
     /** After a decision was refused because another request was listed under the id (AG-10). */
     const val AGENT_CHANGED = "Die Anfrage hat sich geändert; es wurde nichts entschieden. Sie wird neu angezeigt – " +

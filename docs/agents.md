@@ -1,6 +1,6 @@
 # KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
 
-Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-27,
+Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-30,
 PX-1…PX-20, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
 
 Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
@@ -293,11 +293,12 @@ sind zwei Ziele, also zwei Freigaben je Fenster.
 
 Die Android-App zeigt dieselbe Frage wie der Desktop-Dialog, mit derselben Prüfung auf dem Gerät (spec/23 §5):
 
-- Mit eingeschalteten Benachrichtigungen bekommt das Handy einen leeren Ping. Ist die App gerade entsperrt, gleicht
-  sie ab und meldet „Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden.“ – ohne Agent, Secret, Ziel
-  oder Code, die Meldung kann also auf dem Sperrbildschirm stehen. Ist sie gesperrt (sie sperrt sich beim
-  Ausschalten des Bildschirms), kommt nur die allgemeine Meldung „Es gibt Neues. Zum Abgleichen entsperren.“: Der
-  Ping sagt nicht, was neu ist.
+- Mit eingeschalteten Benachrichtigungen meldet das Handy zum Beispiel „claude-ci möchte „github-token““ mit Ziel und
+  Begründung, auch bei gesperrter App. Die Begründung (`--purpose`) schreibt der Agent selbst, Symbolon prüft sie nicht.
+  Bei der **ersten** Anfrage eines neuen Agenten steht bei gesperrter App nur „Es gibt Neues“: Den Schlüssel für die
+  Meldung bekommt er mit der ersten Entscheidung. Blendet dein Sperrbildschirm vertrauliche Inhalte aus, steht dort nur
+  „Ein Agent fragt nach einem Geheimnis“. Server und Push-Dienst können die Meldung nicht lesen.
+- Freigeben geht nur in der entsperrten App; erst sie prüft, ob der Agent das Secret überhaupt anfragen darf.
 - Nach dem Entsperren (und nach jedem Abgleich, wenn du auf der Tresorliste bist) öffnet die App „Zugangsdaten für
   einen KI-Agenten freigeben?“ von selbst, sobald eine geprüfte Anfrage offen ist; sonst über „Menü“ → „Anfragen von
   Agenten“.
@@ -432,7 +433,7 @@ Proxy-Token.
   Im Klartext-Modus hält der Agent Schlüssel und Zertifikat bis zu deren Ende (spec/23 L8).
 
 - Kein CONNECT und kein TLS-Aufbrechen (OI-241).
-- Android: Während die App gesperrt ist, sagt die Meldung nur „Es gibt Neues“; dass ein Agent fragt, zeigt die App
-  erst nach dem Entsperren (der Ping trägt keinen Inhalt, spec/17 NT-5).
+- Android: Je Gerät kommt höchstens eine Meldung pro Minute; bei mehreren offenen Anfragen nennt die gesperrte App nur
+  die neueste (spec/17 NT-4, NT-15).
 - Die gemerkten entschiedenen Anfragen gelten je Gerät: Ein zweites Gerät deines Kontos kann eine vom Server erneut
   vorgelegte Anfrage einmal zeigen; der Server nimmt aber nur eine Entscheidung pro Anfrage an.

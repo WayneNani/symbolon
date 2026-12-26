@@ -1,22 +1,27 @@
 package space.symbolon.android
 
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.job.JobScheduler
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.util.Base64
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import space.symbolon.android.core.AgentHint
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.VaultBackend
 import space.symbolon.android.push.PingVector
@@ -179,7 +184,26 @@ class PushTest {
         pinged("1", "Es gibt Neues. Zum Abgleichen entsperren.")
         assertEquals("synced while locked", 0, fake.pushes)
         fake.lockState.value = LockState.UNLOCKED
-        pinged("2", Texts.AGENT_NOTIFICATION)
+        pinged("2", Texts.agentNotificationText(AgentHint("claude-ci", "Forgejo token", "api.forgejo.example.org",
+            "Release-Tag v1.4.0 pushen")))
+        val n = notifications.activeNotifications.first { it.id == 2 }.notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+        assertEquals(Texts.AGENT_NOTIFICATION, n.publicVersion.extras.getString("android.text"))
+    }
+
+    /** The hint table is kept encrypted under a Keystore key and read back; garbage and no table are none. */
+    @Test
+    fun theHintTableIsStoredEncrypted() {
+        val table = "claude-ci".toByteArray()
+        store.hints = table
+        assertArrayEquals(table, store.hints)
+        val prefs = app.getSharedPreferences("push", Context.MODE_PRIVATE)
+        val stored = Base64.decode(prefs.getString("hints", null), Base64.NO_WRAP)
+        assertFalse(String(stored, Charsets.ISO_8859_1).contains("claude-ci"))
+        prefs.edit().putString("hints", Base64.encodeToString(ByteArray(40), Base64.NO_WRAP)).commit()
+        assertNull(store.hints)
+        store.hints = null
+        assertNull(store.hints)
     }
 
     private companion object {

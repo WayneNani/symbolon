@@ -24,8 +24,18 @@ const (
 	maxRetryAfter   = time.Hour
 )
 
-// Ping is the plaintext of every ping (NT-4): LABEL("push-sync"), the same for every subscription and event.
-var Ping = crypto.Label("push-sync")
+// SlotSize is the size of a ping's slot (NT-4): the machine id (16 bytes) and the hint (1097 bytes, spec/23 AG-29) of
+// an open agent request, or zeros.
+const SlotSize = 16 + 1097
+
+// ping returns the plaintext of a ping (NT-4): LABEL("push-sync") and the slot, zeros without one, so that the push
+// service sees one size for every event.
+func ping(slot []byte) []byte {
+	label := crypto.Label("push-sync")
+	out := make([]byte, len(label)+SlotSize)
+	copy(out[copy(out, label):], slot)
+	return out
+}
 
 // Headers of every ping (spec/17 §3). TTL: a day; Topic: a push service that supports topics keeps only the
 // newest undelivered ping per subscription (RFC 8030 §5.4).
@@ -128,7 +138,7 @@ func (n *Notifier) send(ctx context.Context, t store.PushTarget) (string, time.D
 	if err != nil {
 		return store.PushGone, 0
 	}
-	body, err := crypto.WebPushSeal(t.P256dh, t.Auth, Ping)
+	body, err := crypto.WebPushSeal(t.P256dh, t.Auth, ping(t.Slot))
 	if err != nil { // keys are checked at registration; a stored invalid key cannot get better
 		return store.PushGone, 0
 	}

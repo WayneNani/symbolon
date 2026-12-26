@@ -96,7 +96,7 @@ type MachineConn interface {
 	// MachineEnvelopes returns the machine's TK envelopes of a granted vault.
 	MachineEnvelopes(ctx context.Context, vault logs.ID) ([]sync.Envelope, error)
 	// CreateAgentRequest and GetAgentDecision are the agent side of AgentService (spec/23 AG-7, AG-12).
-	CreateAgentRequest(ctx context.Context, request logs.ID, envelope []byte) error
+	CreateAgentRequest(ctx context.Context, request logs.ID, envelope, hint []byte) error
 	GetAgentDecision(ctx context.Context, request logs.ID) (bool, []byte, error)
 }
 

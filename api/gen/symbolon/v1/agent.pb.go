@@ -28,7 +28,10 @@ type CreateAgentRequestRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	RequestId []byte                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	// SC envelope to the account identity (spec/23 §3), opaque to the server.
-	Envelope      []byte `protobuf:"bytes,2,opt,name=envelope,proto3" json:"envelope,omitempty"`
+	Envelope []byte `protobuf:"bytes,2,opt,name=envelope,proto3" json:"envelope,omitempty"`
+	// The request once more for the notification of a locked device (spec/23 AG-29), opaque to the server, which puts
+	// the one of the newest open request into the account's push pings (spec/17 NT-4); empty before the first decision.
+	Hint          []byte `protobuf:"bytes,3,opt,name=hint,proto3" json:"hint,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -73,6 +76,13 @@ func (x *CreateAgentRequestRequest) GetRequestId() []byte {
 func (x *CreateAgentRequestRequest) GetEnvelope() []byte {
 	if x != nil {
 		return x.Envelope
+	}
+	return nil
+}
+
+func (x *CreateAgentRequestRequest) GetHint() []byte {
+	if x != nil {
+		return x.Hint
 	}
 	return nil
 }
@@ -462,11 +472,12 @@ var File_symbolon_v1_agent_proto protoreflect.FileDescriptor
 
 const file_symbolon_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x17symbolon/v1/agent.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"l\n" +
+	"\x17symbolon/v1/agent.proto\x12\vsymbolon.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dsymbolon/authz/v1/authz.proto\"\x8d\x01\n" +
 	"\x19CreateAgentRequestRequest\x12&\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\trequestId\x12'\n" +
-	"\benvelope\x18\x02 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x01R\benvelope\"W\n" +
+	"\benvelope\x18\x02 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x01R\benvelope\x12\x1f\n" +
+	"\x04hint\x18\x03 \x01(\fB\v\xbaH\b\xd8\x01\x01z\x03h\xc9\bR\x04hint\"W\n" +
 	"\x1aCreateAgentRequestResponse\x129\n" +
 	"\n" +
 	"expires_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"A\n" +

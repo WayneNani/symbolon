@@ -255,15 +255,6 @@ func runWorkerProcess(ctx context.Context, in, keyFile *os.File, req *workerRequ
 	return sr, err
 }
 
-// workerOutcome accepts the stream only if it was complete and valid and the worker exited with status 0.
-func workerOutcome(sr *importer.StreamResult, readErr, waitErr error) (*importer.StreamResult, error) {
-	sr, err := importworker.Outcome(sr, readErr, waitErr)
-	if err != nil {
-		return nil, errWorker
-	}
-	return sr, nil
-}
-
 // importPlan is what will be written and what not.
 type importPlan struct {
 	items      []importer.Item

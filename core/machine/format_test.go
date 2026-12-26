@@ -93,40 +93,6 @@ func TestRequestLine(t *testing.T) {
 	}
 }
 
-func TestGrantLine(t *testing.T) {
-	g := &machine.Grant{Name: "prod", Vault: logs.NewID(), Entry: logs.Hash{1}, Envelope: []byte{1, 2, 3}}
-	got, err := machine.DecodeGrant(g.Encode())
-	ok(t, err)
-	if got.Name != g.Name || got.Vault != g.Vault || got.Entry != g.Entry || !bytes.Equal(got.Envelope, g.Envelope) {
-		t.Fatal("grant round trip")
-	}
-	type wire struct {
-		V        uint64    `cbor:"v"`
-		Name     string    `cbor:"name"`
-		Vault    logs.ID   `cbor:"vault"`
-		Entry    logs.Hash `cbor:"entry"`
-		Envelope []byte    `cbor:"envelope"`
-	}
-	enc := func(w wire) string {
-		b, err := cbor.Marshal(w)
-		ok(t, err)
-		return machine.GrantPrefix + base64.RawURLEncoding.EncodeToString(b)
-	}
-	bad := []string{
-		"",
-		machine.GrantPrefix + "%%",
-		machine.GrantPrefix + base64.RawURLEncoding.EncodeToString([]byte{0x01}),
-		enc(wire{V: 2, Name: "a", Envelope: []byte{1}}),
-		enc(wire{V: 1, Name: "", Envelope: []byte{1}}),
-		enc(wire{V: 1, Name: "a", Envelope: []byte{}}),
-	}
-	for i, line := range bad {
-		if _, err := machine.DecodeGrant(line); err != machine.ErrMalformed {
-			t.Fatalf("case %d: %v", i, err)
-		}
-	}
-}
-
 func TestSecrets(t *testing.T) {
 	id := logs.NewID()
 	p := &items.Plain{Type: items.TypeLogin, Title: "db", Fields: []items.Field{

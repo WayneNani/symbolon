@@ -51,13 +51,13 @@ const (
 type OrgRelayServiceClient interface {
 	// PutOrgProposal stores a relay proposal under its id (at most 32 live proposals per org). expires_at is the
 	// proposer's expiry, capped at 30 days from now; the server keeps the proposal until one day after it.
-	PutOrgProposal(context.Context, *connect.Request[v1.PutOrgProposalRequest]) (*connect.Response[v1.PutOrgProposalResponse], error)
+	PutOrgProposal(context.Context, *v1.PutOrgProposalRequest) (*v1.PutOrgProposalResponse, error)
 	// PutOrgApproval stores the caller's approval of a stored proposal, replacing an earlier approval of the caller.
-	PutOrgApproval(context.Context, *connect.Request[v1.PutOrgApprovalRequest]) (*connect.Response[v1.PutOrgApprovalResponse], error)
+	PutOrgApproval(context.Context, *v1.PutOrgApprovalRequest) (*v1.PutOrgApprovalResponse, error)
 	// ListOrgProposals returns the live proposals of an org, oldest first, each with its approvals.
-	ListOrgProposals(context.Context, *connect.Request[v1.ListOrgProposalsRequest]) (*connect.Response[v1.ListOrgProposalsResponse], error)
+	ListOrgProposals(context.Context, *v1.ListOrgProposalsRequest) (*v1.ListOrgProposalsResponse, error)
 	// DeleteOrgProposal removes a proposal and its approvals (withdrawn, or appended to the log).
-	DeleteOrgProposal(context.Context, *connect.Request[v1.DeleteOrgProposalRequest]) (*connect.Response[v1.DeleteOrgProposalResponse], error)
+	DeleteOrgProposal(context.Context, *v1.DeleteOrgProposalRequest) (*v1.DeleteOrgProposalResponse, error)
 }
 
 // NewOrgRelayServiceClient constructs a client for the symbolon.v1.OrgRelayService service. By
@@ -107,36 +107,52 @@ type orgRelayServiceClient struct {
 }
 
 // PutOrgProposal calls symbolon.v1.OrgRelayService.PutOrgProposal.
-func (c *orgRelayServiceClient) PutOrgProposal(ctx context.Context, req *connect.Request[v1.PutOrgProposalRequest]) (*connect.Response[v1.PutOrgProposalResponse], error) {
-	return c.putOrgProposal.CallUnary(ctx, req)
+func (c *orgRelayServiceClient) PutOrgProposal(ctx context.Context, req *v1.PutOrgProposalRequest) (*v1.PutOrgProposalResponse, error) {
+	response, err := c.putOrgProposal.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PutOrgApproval calls symbolon.v1.OrgRelayService.PutOrgApproval.
-func (c *orgRelayServiceClient) PutOrgApproval(ctx context.Context, req *connect.Request[v1.PutOrgApprovalRequest]) (*connect.Response[v1.PutOrgApprovalResponse], error) {
-	return c.putOrgApproval.CallUnary(ctx, req)
+func (c *orgRelayServiceClient) PutOrgApproval(ctx context.Context, req *v1.PutOrgApprovalRequest) (*v1.PutOrgApprovalResponse, error) {
+	response, err := c.putOrgApproval.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListOrgProposals calls symbolon.v1.OrgRelayService.ListOrgProposals.
-func (c *orgRelayServiceClient) ListOrgProposals(ctx context.Context, req *connect.Request[v1.ListOrgProposalsRequest]) (*connect.Response[v1.ListOrgProposalsResponse], error) {
-	return c.listOrgProposals.CallUnary(ctx, req)
+func (c *orgRelayServiceClient) ListOrgProposals(ctx context.Context, req *v1.ListOrgProposalsRequest) (*v1.ListOrgProposalsResponse, error) {
+	response, err := c.listOrgProposals.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // DeleteOrgProposal calls symbolon.v1.OrgRelayService.DeleteOrgProposal.
-func (c *orgRelayServiceClient) DeleteOrgProposal(ctx context.Context, req *connect.Request[v1.DeleteOrgProposalRequest]) (*connect.Response[v1.DeleteOrgProposalResponse], error) {
-	return c.deleteOrgProposal.CallUnary(ctx, req)
+func (c *orgRelayServiceClient) DeleteOrgProposal(ctx context.Context, req *v1.DeleteOrgProposalRequest) (*v1.DeleteOrgProposalResponse, error) {
+	response, err := c.deleteOrgProposal.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // OrgRelayServiceHandler is an implementation of the symbolon.v1.OrgRelayService service.
 type OrgRelayServiceHandler interface {
 	// PutOrgProposal stores a relay proposal under its id (at most 32 live proposals per org). expires_at is the
 	// proposer's expiry, capped at 30 days from now; the server keeps the proposal until one day after it.
-	PutOrgProposal(context.Context, *connect.Request[v1.PutOrgProposalRequest]) (*connect.Response[v1.PutOrgProposalResponse], error)
+	PutOrgProposal(context.Context, *v1.PutOrgProposalRequest) (*v1.PutOrgProposalResponse, error)
 	// PutOrgApproval stores the caller's approval of a stored proposal, replacing an earlier approval of the caller.
-	PutOrgApproval(context.Context, *connect.Request[v1.PutOrgApprovalRequest]) (*connect.Response[v1.PutOrgApprovalResponse], error)
+	PutOrgApproval(context.Context, *v1.PutOrgApprovalRequest) (*v1.PutOrgApprovalResponse, error)
 	// ListOrgProposals returns the live proposals of an org, oldest first, each with its approvals.
-	ListOrgProposals(context.Context, *connect.Request[v1.ListOrgProposalsRequest]) (*connect.Response[v1.ListOrgProposalsResponse], error)
+	ListOrgProposals(context.Context, *v1.ListOrgProposalsRequest) (*v1.ListOrgProposalsResponse, error)
 	// DeleteOrgProposal removes a proposal and its approvals (withdrawn, or appended to the log).
-	DeleteOrgProposal(context.Context, *connect.Request[v1.DeleteOrgProposalRequest]) (*connect.Response[v1.DeleteOrgProposalResponse], error)
+	DeleteOrgProposal(context.Context, *v1.DeleteOrgProposalRequest) (*v1.DeleteOrgProposalResponse, error)
 }
 
 // NewOrgRelayServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -146,25 +162,25 @@ type OrgRelayServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewOrgRelayServiceHandler(svc OrgRelayServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	orgRelayServiceMethods := v1.File_symbolon_v1_orgrelay_proto.Services().ByName("OrgRelayService").Methods()
-	orgRelayServicePutOrgProposalHandler := connect.NewUnaryHandler(
+	orgRelayServicePutOrgProposalHandler := connect.NewUnaryHandlerSimple(
 		OrgRelayServicePutOrgProposalProcedure,
 		svc.PutOrgProposal,
 		connect.WithSchema(orgRelayServiceMethods.ByName("PutOrgProposal")),
 		connect.WithHandlerOptions(opts...),
 	)
-	orgRelayServicePutOrgApprovalHandler := connect.NewUnaryHandler(
+	orgRelayServicePutOrgApprovalHandler := connect.NewUnaryHandlerSimple(
 		OrgRelayServicePutOrgApprovalProcedure,
 		svc.PutOrgApproval,
 		connect.WithSchema(orgRelayServiceMethods.ByName("PutOrgApproval")),
 		connect.WithHandlerOptions(opts...),
 	)
-	orgRelayServiceListOrgProposalsHandler := connect.NewUnaryHandler(
+	orgRelayServiceListOrgProposalsHandler := connect.NewUnaryHandlerSimple(
 		OrgRelayServiceListOrgProposalsProcedure,
 		svc.ListOrgProposals,
 		connect.WithSchema(orgRelayServiceMethods.ByName("ListOrgProposals")),
 		connect.WithHandlerOptions(opts...),
 	)
-	orgRelayServiceDeleteOrgProposalHandler := connect.NewUnaryHandler(
+	orgRelayServiceDeleteOrgProposalHandler := connect.NewUnaryHandlerSimple(
 		OrgRelayServiceDeleteOrgProposalProcedure,
 		svc.DeleteOrgProposal,
 		connect.WithSchema(orgRelayServiceMethods.ByName("DeleteOrgProposal")),
@@ -189,18 +205,18 @@ func NewOrgRelayServiceHandler(svc OrgRelayServiceHandler, opts ...connect.Handl
 // UnimplementedOrgRelayServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedOrgRelayServiceHandler struct{}
 
-func (UnimplementedOrgRelayServiceHandler) PutOrgProposal(context.Context, *connect.Request[v1.PutOrgProposalRequest]) (*connect.Response[v1.PutOrgProposalResponse], error) {
+func (UnimplementedOrgRelayServiceHandler) PutOrgProposal(context.Context, *v1.PutOrgProposalRequest) (*v1.PutOrgProposalResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.OrgRelayService.PutOrgProposal is not implemented"))
 }
 
-func (UnimplementedOrgRelayServiceHandler) PutOrgApproval(context.Context, *connect.Request[v1.PutOrgApprovalRequest]) (*connect.Response[v1.PutOrgApprovalResponse], error) {
+func (UnimplementedOrgRelayServiceHandler) PutOrgApproval(context.Context, *v1.PutOrgApprovalRequest) (*v1.PutOrgApprovalResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.OrgRelayService.PutOrgApproval is not implemented"))
 }
 
-func (UnimplementedOrgRelayServiceHandler) ListOrgProposals(context.Context, *connect.Request[v1.ListOrgProposalsRequest]) (*connect.Response[v1.ListOrgProposalsResponse], error) {
+func (UnimplementedOrgRelayServiceHandler) ListOrgProposals(context.Context, *v1.ListOrgProposalsRequest) (*v1.ListOrgProposalsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.OrgRelayService.ListOrgProposals is not implemented"))
 }
 
-func (UnimplementedOrgRelayServiceHandler) DeleteOrgProposal(context.Context, *connect.Request[v1.DeleteOrgProposalRequest]) (*connect.Response[v1.DeleteOrgProposalResponse], error) {
+func (UnimplementedOrgRelayServiceHandler) DeleteOrgProposal(context.Context, *v1.DeleteOrgProposalRequest) (*v1.DeleteOrgProposalResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.OrgRelayService.DeleteOrgProposal is not implemented"))
 }

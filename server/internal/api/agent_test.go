@@ -18,8 +18,8 @@ func agentCalls(e *env, machine *client) map[string]call {
 			e.t.Fatal(err)
 		}
 		id := randBytes(16)
-		must(machine.agents.CreateAgentRequest(ctx, req(&symbolonv1.CreateAgentRequestRequest{RequestId: id,
-			Envelope: []byte("env")})))
+		must(machine.agents.CreateAgentRequest(ctx, &symbolonv1.CreateAgentRequestRequest{RequestId: id,
+			Envelope: []byte("env")}))
 		return id
 	}
 	return map[string]call{
@@ -27,21 +27,21 @@ func agentCalls(e *env, machine *client) map[string]call {
 			if _, err := e.db.Admin.Exec(ctx, "delete from app.agent_requests"); err != nil {
 				e.t.Fatal(err)
 			}
-			_, err := p.agents.CreateAgentRequest(ctx, req(&symbolonv1.CreateAgentRequestRequest{RequestId: randBytes(16),
-				Envelope: []byte("env")}))
+			_, err := p.agents.CreateAgentRequest(ctx, &symbolonv1.CreateAgentRequestRequest{RequestId: randBytes(16),
+				Envelope: []byte("env")})
 			return err
 		}},
 		"GetAgentDecision of the machine's request": {"symbolon.v1.AgentService.GetAgentDecision", func(ctx context.Context, p *client) error {
-			_, err := p.agents.GetAgentDecision(ctx, req(&symbolonv1.GetAgentDecisionRequest{RequestId: open(ctx)}))
+			_, err := p.agents.GetAgentDecision(ctx, &symbolonv1.GetAgentDecisionRequest{RequestId: open(ctx)})
 			return err
 		}},
 		"ListAgentRequests": {"symbolon.v1.AgentService.ListAgentRequests", func(ctx context.Context, p *client) error {
-			_, err := p.agents.ListAgentRequests(ctx, req(&symbolonv1.ListAgentRequestsRequest{}))
+			_, err := p.agents.ListAgentRequests(ctx, &symbolonv1.ListAgentRequestsRequest{})
 			return err
 		}},
 		"PutAgentDecision of a request of the owner's machine": {"symbolon.v1.AgentService.PutAgentDecision", func(ctx context.Context, p *client) error {
-			_, err := p.agents.PutAgentDecision(ctx, req(&symbolonv1.PutAgentDecisionRequest{RequestId: open(ctx),
-				Envelope: []byte("dec")}))
+			_, err := p.agents.PutAgentDecision(ctx, &symbolonv1.PutAgentDecisionRequest{RequestId: open(ctx),
+				Envelope: []byte("dec")})
 			return err
 		}},
 	}
@@ -59,37 +59,37 @@ func TestAgentRelay(t *testing.T) {
 	other := must(owner.machineSignIn(oid, okeys))
 
 	id := randBytes(16)
-	res := must(m.agents.CreateAgentRequest(ctx, req(&symbolonv1.CreateAgentRequestRequest{RequestId: id, Envelope: []byte("E")})))
-	if !res.Msg.GetExpiresAt().IsValid() {
+	res := must(m.agents.CreateAgentRequest(ctx, &symbolonv1.CreateAgentRequestRequest{RequestId: id, Envelope: []byte("E")}))
+	if !res.GetExpiresAt().IsValid() {
 		t.Fatal("no expiry")
 	}
-	_, err := m.agents.CreateAgentRequest(ctx, req(&symbolonv1.CreateAgentRequestRequest{RequestId: id, Envelope: []byte("E")}))
+	_, err := m.agents.CreateAgentRequest(ctx, &symbolonv1.CreateAgentRequestRequest{RequestId: id, Envelope: []byte("E")})
 	wantCode(t, "taken id", err, connect.CodeAlreadyExists)
-	_, err = m.agents.CreateAgentRequest(ctx, req(&symbolonv1.CreateAgentRequestRequest{RequestId: randBytes(3), Envelope: []byte("E")}))
+	_, err = m.agents.CreateAgentRequest(ctx, &symbolonv1.CreateAgentRequestRequest{RequestId: randBytes(3), Envelope: []byte("E")})
 	wantCode(t, "short id", err, connect.CodeInvalidArgument)
 
-	list := must(owner.agents.ListAgentRequests(ctx, req(&symbolonv1.ListAgentRequestsRequest{})))
-	if n := len(list.Msg.GetRequests()); n != 1 || string(list.Msg.GetRequests()[0].GetMachineId()) != string(mid[:]) ||
-		string(list.Msg.GetRequests()[0].GetEnvelope()) != "E" || !list.Msg.GetRequests()[0].GetCreatedAt().IsValid() {
-		t.Fatalf("list: %v", list.Msg)
+	list := must(owner.agents.ListAgentRequests(ctx, &symbolonv1.ListAgentRequestsRequest{}))
+	if n := len(list.GetRequests()); n != 1 || string(list.GetRequests()[0].GetMachineId()) != string(mid[:]) ||
+		string(list.GetRequests()[0].GetEnvelope()) != "E" || !list.GetRequests()[0].GetCreatedAt().IsValid() {
+		t.Fatalf("list: %v", list)
 	}
-	got := must(m.agents.GetAgentDecision(ctx, req(&symbolonv1.GetAgentDecisionRequest{RequestId: id})))
-	if got.Msg.GetReady() {
+	got := must(m.agents.GetAgentDecision(ctx, &symbolonv1.GetAgentDecisionRequest{RequestId: id}))
+	if got.GetReady() {
 		t.Fatal("ready before a decision")
 	}
-	_, err = other.agents.GetAgentDecision(ctx, req(&symbolonv1.GetAgentDecisionRequest{RequestId: id}))
+	_, err = other.agents.GetAgentDecision(ctx, &symbolonv1.GetAgentDecisionRequest{RequestId: id})
 	wantCode(t, "another machine", err, connect.CodeNotFound)
-	must(owner.agents.PutAgentDecision(ctx, req(&symbolonv1.PutAgentDecisionRequest{RequestId: id, Envelope: []byte("D")})))
-	_, err = owner.agents.PutAgentDecision(ctx, req(&symbolonv1.PutAgentDecisionRequest{RequestId: id, Envelope: []byte("D2")}))
+	must(owner.agents.PutAgentDecision(ctx, &symbolonv1.PutAgentDecisionRequest{RequestId: id, Envelope: []byte("D")}))
+	_, err = owner.agents.PutAgentDecision(ctx, &symbolonv1.PutAgentDecisionRequest{RequestId: id, Envelope: []byte("D2")})
 	wantCode(t, "second decision", err, connect.CodeNotFound)
-	got = must(m.agents.GetAgentDecision(ctx, req(&symbolonv1.GetAgentDecisionRequest{RequestId: id})))
-	if !got.Msg.GetReady() || string(got.Msg.GetEnvelope()) != "D" {
-		t.Fatalf("decision: %v", got.Msg)
+	got = must(m.agents.GetAgentDecision(ctx, &symbolonv1.GetAgentDecisionRequest{RequestId: id}))
+	if !got.GetReady() || string(got.GetEnvelope()) != "D" {
+		t.Fatalf("decision: %v", got)
 	}
 	for range 3 {
-		must(m.agents.CreateAgentRequest(ctx, req(&symbolonv1.CreateAgentRequestRequest{RequestId: randBytes(16), Envelope: []byte("E")})))
+		must(m.agents.CreateAgentRequest(ctx, &symbolonv1.CreateAgentRequestRequest{RequestId: randBytes(16), Envelope: []byte("E")}))
 	}
-	_, err = m.agents.CreateAgentRequest(ctx, req(&symbolonv1.CreateAgentRequestRequest{RequestId: randBytes(16), Envelope: []byte("E")}))
+	_, err = m.agents.CreateAgentRequest(ctx, &symbolonv1.CreateAgentRequestRequest{RequestId: randBytes(16), Envelope: []byte("E")})
 	wantCode(t, "fifth open request", err, connect.CodeResourceExhausted)
 }
 

@@ -83,9 +83,9 @@ func TestScalars(t *testing.T) {
 		{`["a","b"]`, 2, 2, true}, {`[]`, 0, 0, true}, {`["a","b"]`, 1, 0, false}, {`["a",1]`, 2, 0, false},
 		{`"a"`, 2, 0, false}, {``, 2, 0, false},
 	} {
-		l, ok := stringList([]byte(c.in), c.limit)
-		if ok != c.ok || len(l) != c.n {
-			t.Errorf("%s: %v %v", c.in, l, ok)
+		l := stringList([]byte(c.in), c.limit)
+		if (l != nil) != c.ok || len(l) != c.n {
+			t.Errorf("%s: %v", c.in, l)
 		}
 	}
 	if inAlphabet("", "a") || inAlphabet("ab", "a") || !inAlphabet("aa", "a") {

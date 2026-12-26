@@ -87,7 +87,7 @@ func TestRule_AG_ServerForgesApproval(t *testing.T) {
 		env, _ := crypto.SCSeal(srvKey, s.a.Machine.Identity().Keys().Bundle(), ctx, payload)
 		return env
 	}}
-	_, d, err := s.asker.Ask(s.w.Ctx, forged, forgejo(), time.Minute)
+	_, d, err := s.asker.Ask(s.w.Ctx, forged, forgejo(), time.Minute, nil)
 	if err == nil || d != nil {
 		t.Fatalf("forged decision accepted: %v", err)
 	}
@@ -142,11 +142,11 @@ func TestRule_AG_ReplayedApproval(t *testing.T) {
 	var first []byte
 	s.human = func() { s.w.DecideAll(true) }
 	tap := &tapping{Session: s.a.Session(), seen: func(b []byte) { first = b }}
-	if _, _, err := s.asker.Ask(s.w.Ctx, tap, forgejo(), time.Minute); err != nil {
+	if _, _, err := s.asker.Ask(s.w.Ctx, tap, forgejo(), time.Minute, nil); err != nil {
 		t.Fatal(err)
 	}
 	replay := decisionSwap{Session: s.a.Session(), env: func(logs.ID) []byte { return first }}
-	if _, _, err := s.asker.Ask(s.w.Ctx, replay, forgejo(), time.Minute); !errors.Is(err, crypto.ErrWrongContext) {
+	if _, _, err := s.asker.Ask(s.w.Ctx, replay, forgejo(), time.Minute, nil); !errors.Is(err, crypto.ErrWrongContext) {
 		t.Fatalf("replayed decision: %v", err)
 	}
 
@@ -156,7 +156,7 @@ func TestRule_AG_ReplayedApproval(t *testing.T) {
 		l, _ := s.w.Session().ListAgentRequests(s.w.Ctx)
 		kept = l[0]
 	}
-	_, _, _ = s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), 3*time.Second)
+	_, _, _ = s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), 3*time.Second, nil)
 	s.w.Clock += 11 * 60
 	relay := &injected{Session: s.w.Session(), extra: []sync.AgentListing{kept}}
 	vs, err := s.w.Eng.AgentRequests(s.w.Ctx, relay, s.w.Device, []logs.ID{s.w.Vault})
@@ -206,7 +206,7 @@ func TestRule_AG_OtherSecretOrDestination(t *testing.T) {
 				t.Errorf("%s: decided", name)
 			}
 		}
-		if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), tc.p, 4*time.Second); !errors.Is(err, agentclient.ErrTimeout) {
+		if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), tc.p, 4*time.Second, nil); !errors.Is(err, agentclient.ErrTimeout) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if !errors.Is(refused, tc.err) {
@@ -227,7 +227,7 @@ func TestRule_AG_BundleSubstitution(t *testing.T) {
 			t.Errorf("substituted bundle: %v %v", vs, err)
 		}
 	}
-	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), 4*time.Second); !errors.Is(err, agentclient.ErrTimeout) {
+	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), 4*time.Second, nil); !errors.Is(err, agentclient.ErrTimeout) {
 		t.Fatalf("ask: %v", err)
 	}
 }
@@ -309,7 +309,7 @@ func proxyScene(t *testing.T, s *agentScene, api http.RoundTripper, logbuf *byte
 		Secrets: []agentproxy.Secret{{Handle: "forgejo", Hosts: []string{"api.example.org"}, Headers: []string{"Authorization"}}},
 		Ask: func(ctx context.Context, p agent.Params, timeout time.Duration, created func(*agent.Request)) (
 			*agent.Request, *agent.Decision, error) {
-			return s.asker.AskWith(ctx, s.a.Session(), p, timeout, created)
+			return s.asker.Ask(ctx, s.a.Session(), p, timeout, created)
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -420,7 +420,7 @@ func TestRule_AG_DecidedRequestReplayed(t *testing.T) {
 		kept = l[0]
 		s.w.DecideAll(true)
 	}
-	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), time.Minute); err != nil {
+	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), time.Minute, nil); err != nil {
 		t.Fatal(err)
 	}
 	relay := &listing{Session: s.w.Session(), list: []sync.AgentListing{kept}}
@@ -474,7 +474,7 @@ func TestRule_AG_SizesRevealNothing(t *testing.T) {
 		}
 		asker := agentclient.New(a.Machine, func() time.Time { return time.Unix(int64(w.Clock), 0) }, decide, 0)
 		_, _, err := asker.Ask(w.Ctx, tap, agent.Params{Handle: c.handle, Host: "api.example.org",
-			Mode: agent.ModeProxy, Window: 60, Purpose: c.purpose}, time.Minute)
+			Mode: agent.ModeProxy, Window: 60, Purpose: c.purpose}, time.Minute, nil)
 		if approve != (err == nil) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -514,7 +514,7 @@ func TestRule_PX_ShortValueRefused(t *testing.T) {
 		}
 		return nil
 	}, 0)
-	if _, _, err := asker.Ask(w.Ctx, a.Session(), p, 4*time.Second); !errors.Is(err, agentclient.ErrTimeout) {
+	if _, _, err := asker.Ask(w.Ctx, a.Session(), p, 4*time.Second, nil); !errors.Is(err, agentclient.ErrTimeout) {
 		t.Fatalf("ask: %v", err)
 	}
 	if !errors.Is(refused, agent.ErrShortValue) {
@@ -550,7 +550,7 @@ func TestRule_PX_ShortValueRefused(t *testing.T) {
 		}
 		return nil
 	}, 0)
-	if _, d, err := asker.Ask(w.Ctx, a.Session(), p, time.Minute); !errors.Is(err, agent.ErrShortValue) || d != nil {
+	if _, d, err := asker.Ask(w.Ctx, a.Session(), p, time.Minute, nil); !errors.Is(err, agent.ErrShortValue) || d != nil {
 		t.Fatalf("short approval accepted: %v", err)
 	}
 	if !signed {

@@ -156,7 +156,11 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sharelink/sharelink.go:182 #77 ROR `m.Expires <= m.Created` → `==`: for `Expires < Created` the unsigned
   difference in the next check wraps around and exceeds `MaxLifetime`, so the meta is rejected with the same
   `ErrMeta`.
-- sharelink/sharelink.go:261 #146 ROR `(…)%PadBlock == 0` → `<= 0`: the dividend is positive, so the remainder is
+- linkkey/linkkey.go ROR `len(s) != EncodedLen(…)` → `>` and `len(raw) != …` → `<` (`Parse`): a shorter fragment decodes
+  short, which the second check rejects; one of the right length never decodes to more bytes.
+- linkkey/linkkey.go SBR, ROR of `if err != nil` (`Kind.PasswordKey`): `text.NFC` returns "" with every error, which the
+  next check rejects the same way.
+- linkkey/linkkey.go ROR `(…)%PadBlock == 0` → `<= 0` (`Pad`): the dividend is positive, so the remainder is
   never negative.
 - health/estimate.go:156 #167 ROR `classOf(last) != c` → `>` (`sequence`): the classes of a sequence (lower, upper,
   digit) are bordered by symbols on both sides, and the symbol class is the highest of them, so a run that leaves its
@@ -173,8 +177,7 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
   decode rejects with the same `ErrState`.
 - machine/identity.go:115 #149 SBR, #162 ROR, 116 #163 SBR (`openIdentity`): on an unwrap failure the seed is nil
   and `crypto.AuthorityKeysFromSeed(nil)` fails with the same `ErrState`.
-- machine/identity.go:244 #250 SBR, #255 ROR, 245 #256 SBR (`DecodeRequest`) and 287 #273 SBR, #278 ROR, 288 #279
-  SBR (`DecodeGrant`): `decodeLine` returns nil bytes with every error, which the next strict decode rejects with
+- machine/identity.go:244 #250 SBR, #255 ROR, 245 #256 SBR (`DecodeRequest`): `decodeLine` returns nil bytes with every error, which the next strict decode rejects with
   the same `ErrMalformed` (`decodeLine` itself is tested directly in `TestLineGuards`).
 - sync/engine.go:430 #1095 ROR `err == nil` → `false` (`adopt`, listed for gremlins as engine.go:388): after the
   envelope that adopted the rotation, further `AdoptRotation` calls return `nil, nil`.
@@ -393,7 +396,6 @@ survivors (`-diff main`, 42 mutants).
 
 - requestlink/requestlink.go:213 #82 ROR `t.Expires <= t.Created` → `==` (`checkTerms`): as sharelink.go:182, for
   `Expires < Created` the unsigned difference in the next check wraps and exceeds `MaxLifetime`, same `ErrTerms`.
-- requestlink/requestlink.go:338 #206 ROR `(…)%PadBlock == 0` → `<= 0` (`padLen`): the dividend is positive.
 - account/ops.go:245 #877 SBR `defer got.Wipe()` (`RecoverySet.Contains`, OI-75): wiping the parsed copy of a typed
   code is not observable; account/ops.go:248 #881 ROR `ConstantTimeCompare(…) == 1` → `>= 1`: it returns only 0 or 1.
 - requestlink/requestlink.go:622 #399 ROR `subtle.ConstantTimeCompare(…) != 1` → `< 1` (`Submitter.Open`):

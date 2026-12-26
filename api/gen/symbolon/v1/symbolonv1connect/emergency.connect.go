@@ -63,23 +63,23 @@ const (
 type EmergencyServiceClient interface {
 	// CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7). An account has one
 	// setup, and its trustees are accounts whose log the caller can read already (EA-33).
-	CreateEmergencySetup(context.Context, *connect.Request[v1.CreateEmergencySetupRequest]) (*connect.Response[v1.CreateEmergencySetupResponse], error)
+	CreateEmergencySetup(context.Context, *v1.CreateEmergencySetupRequest) (*v1.CreateEmergencySetupResponse, error)
 	// DeleteEmergencySetup deletes a setup of the caller with its shares, requests and releases (EA-23).
-	DeleteEmergencySetup(context.Context, *connect.Request[v1.DeleteEmergencySetupRequest]) (*connect.Response[v1.DeleteEmergencySetupResponse], error)
+	DeleteEmergencySetup(context.Context, *v1.DeleteEmergencySetupRequest) (*v1.DeleteEmergencySetupResponse, error)
 	// ListEmergencyShares returns the share envelopes addressed to the caller as a trustee, in pages (EA-32).
-	ListEmergencyShares(context.Context, *connect.Request[v1.ListEmergencySharesRequest]) (*connect.Response[v1.ListEmergencySharesResponse], error)
+	ListEmergencyShares(context.Context, *v1.ListEmergencySharesRequest) (*v1.ListEmergencySharesResponse, error)
 	// CreateEmergencyRequest stores an activation request of the caller, a trustee of the setup (EA-11).
-	CreateEmergencyRequest(context.Context, *connect.Request[v1.CreateEmergencyRequestRequest]) (*connect.Response[v1.CreateEmergencyRequestResponse], error)
+	CreateEmergencyRequest(context.Context, *v1.CreateEmergencyRequestRequest) (*v1.CreateEmergencyRequestResponse, error)
 	// ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) or against setups the
 	// caller holds a share of (as trustee, EA-20), in pages (EA-32).
-	ListEmergencyRequests(context.Context, *connect.Request[v1.ListEmergencyRequestsRequest]) (*connect.Response[v1.ListEmergencyRequestsResponse], error)
+	ListEmergencyRequests(context.Context, *v1.ListEmergencyRequestsRequest) (*v1.ListEmergencyRequestsResponse, error)
 	// VetoEmergencyRequest marks a request against one of the caller's setups as vetoed and deletes its releases
 	// (EA-21; the veto that counts is the removal of the emergency authority in the account log).
-	VetoEmergencyRequest(context.Context, *connect.Request[v1.VetoEmergencyRequestRequest]) (*connect.Response[v1.VetoEmergencyRequestResponse], error)
+	VetoEmergencyRequest(context.Context, *v1.VetoEmergencyRequestRequest) (*v1.VetoEmergencyRequestResponse, error)
 	// PutEmergencyRelease stores the caller's release envelope for a request (EA-19).
-	PutEmergencyRelease(context.Context, *connect.Request[v1.PutEmergencyReleaseRequest]) (*connect.Response[v1.PutEmergencyReleaseResponse], error)
+	PutEmergencyRelease(context.Context, *v1.PutEmergencyReleaseRequest) (*v1.PutEmergencyReleaseResponse, error)
 	// ListEmergencyReleases returns the releases of one of the caller's own requests (EA-24).
-	ListEmergencyReleases(context.Context, *connect.Request[v1.ListEmergencyReleasesRequest]) (*connect.Response[v1.ListEmergencyReleasesResponse], error)
+	ListEmergencyReleases(context.Context, *v1.ListEmergencyReleasesRequest) (*v1.ListEmergencyReleasesResponse, error)
 }
 
 // NewEmergencyServiceClient constructs a client for the symbolon.v1.EmergencyService service. By
@@ -157,66 +157,98 @@ type emergencyServiceClient struct {
 }
 
 // CreateEmergencySetup calls symbolon.v1.EmergencyService.CreateEmergencySetup.
-func (c *emergencyServiceClient) CreateEmergencySetup(ctx context.Context, req *connect.Request[v1.CreateEmergencySetupRequest]) (*connect.Response[v1.CreateEmergencySetupResponse], error) {
-	return c.createEmergencySetup.CallUnary(ctx, req)
+func (c *emergencyServiceClient) CreateEmergencySetup(ctx context.Context, req *v1.CreateEmergencySetupRequest) (*v1.CreateEmergencySetupResponse, error) {
+	response, err := c.createEmergencySetup.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // DeleteEmergencySetup calls symbolon.v1.EmergencyService.DeleteEmergencySetup.
-func (c *emergencyServiceClient) DeleteEmergencySetup(ctx context.Context, req *connect.Request[v1.DeleteEmergencySetupRequest]) (*connect.Response[v1.DeleteEmergencySetupResponse], error) {
-	return c.deleteEmergencySetup.CallUnary(ctx, req)
+func (c *emergencyServiceClient) DeleteEmergencySetup(ctx context.Context, req *v1.DeleteEmergencySetupRequest) (*v1.DeleteEmergencySetupResponse, error) {
+	response, err := c.deleteEmergencySetup.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListEmergencyShares calls symbolon.v1.EmergencyService.ListEmergencyShares.
-func (c *emergencyServiceClient) ListEmergencyShares(ctx context.Context, req *connect.Request[v1.ListEmergencySharesRequest]) (*connect.Response[v1.ListEmergencySharesResponse], error) {
-	return c.listEmergencyShares.CallUnary(ctx, req)
+func (c *emergencyServiceClient) ListEmergencyShares(ctx context.Context, req *v1.ListEmergencySharesRequest) (*v1.ListEmergencySharesResponse, error) {
+	response, err := c.listEmergencyShares.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CreateEmergencyRequest calls symbolon.v1.EmergencyService.CreateEmergencyRequest.
-func (c *emergencyServiceClient) CreateEmergencyRequest(ctx context.Context, req *connect.Request[v1.CreateEmergencyRequestRequest]) (*connect.Response[v1.CreateEmergencyRequestResponse], error) {
-	return c.createEmergencyRequest.CallUnary(ctx, req)
+func (c *emergencyServiceClient) CreateEmergencyRequest(ctx context.Context, req *v1.CreateEmergencyRequestRequest) (*v1.CreateEmergencyRequestResponse, error) {
+	response, err := c.createEmergencyRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListEmergencyRequests calls symbolon.v1.EmergencyService.ListEmergencyRequests.
-func (c *emergencyServiceClient) ListEmergencyRequests(ctx context.Context, req *connect.Request[v1.ListEmergencyRequestsRequest]) (*connect.Response[v1.ListEmergencyRequestsResponse], error) {
-	return c.listEmergencyRequests.CallUnary(ctx, req)
+func (c *emergencyServiceClient) ListEmergencyRequests(ctx context.Context, req *v1.ListEmergencyRequestsRequest) (*v1.ListEmergencyRequestsResponse, error) {
+	response, err := c.listEmergencyRequests.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // VetoEmergencyRequest calls symbolon.v1.EmergencyService.VetoEmergencyRequest.
-func (c *emergencyServiceClient) VetoEmergencyRequest(ctx context.Context, req *connect.Request[v1.VetoEmergencyRequestRequest]) (*connect.Response[v1.VetoEmergencyRequestResponse], error) {
-	return c.vetoEmergencyRequest.CallUnary(ctx, req)
+func (c *emergencyServiceClient) VetoEmergencyRequest(ctx context.Context, req *v1.VetoEmergencyRequestRequest) (*v1.VetoEmergencyRequestResponse, error) {
+	response, err := c.vetoEmergencyRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PutEmergencyRelease calls symbolon.v1.EmergencyService.PutEmergencyRelease.
-func (c *emergencyServiceClient) PutEmergencyRelease(ctx context.Context, req *connect.Request[v1.PutEmergencyReleaseRequest]) (*connect.Response[v1.PutEmergencyReleaseResponse], error) {
-	return c.putEmergencyRelease.CallUnary(ctx, req)
+func (c *emergencyServiceClient) PutEmergencyRelease(ctx context.Context, req *v1.PutEmergencyReleaseRequest) (*v1.PutEmergencyReleaseResponse, error) {
+	response, err := c.putEmergencyRelease.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListEmergencyReleases calls symbolon.v1.EmergencyService.ListEmergencyReleases.
-func (c *emergencyServiceClient) ListEmergencyReleases(ctx context.Context, req *connect.Request[v1.ListEmergencyReleasesRequest]) (*connect.Response[v1.ListEmergencyReleasesResponse], error) {
-	return c.listEmergencyReleases.CallUnary(ctx, req)
+func (c *emergencyServiceClient) ListEmergencyReleases(ctx context.Context, req *v1.ListEmergencyReleasesRequest) (*v1.ListEmergencyReleasesResponse, error) {
+	response, err := c.listEmergencyReleases.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // EmergencyServiceHandler is an implementation of the symbolon.v1.EmergencyService service.
 type EmergencyServiceHandler interface {
 	// CreateEmergencySetup stores the caller's setup for one of its emergency authorities (EA-7). An account has one
 	// setup, and its trustees are accounts whose log the caller can read already (EA-33).
-	CreateEmergencySetup(context.Context, *connect.Request[v1.CreateEmergencySetupRequest]) (*connect.Response[v1.CreateEmergencySetupResponse], error)
+	CreateEmergencySetup(context.Context, *v1.CreateEmergencySetupRequest) (*v1.CreateEmergencySetupResponse, error)
 	// DeleteEmergencySetup deletes a setup of the caller with its shares, requests and releases (EA-23).
-	DeleteEmergencySetup(context.Context, *connect.Request[v1.DeleteEmergencySetupRequest]) (*connect.Response[v1.DeleteEmergencySetupResponse], error)
+	DeleteEmergencySetup(context.Context, *v1.DeleteEmergencySetupRequest) (*v1.DeleteEmergencySetupResponse, error)
 	// ListEmergencyShares returns the share envelopes addressed to the caller as a trustee, in pages (EA-32).
-	ListEmergencyShares(context.Context, *connect.Request[v1.ListEmergencySharesRequest]) (*connect.Response[v1.ListEmergencySharesResponse], error)
+	ListEmergencyShares(context.Context, *v1.ListEmergencySharesRequest) (*v1.ListEmergencySharesResponse, error)
 	// CreateEmergencyRequest stores an activation request of the caller, a trustee of the setup (EA-11).
-	CreateEmergencyRequest(context.Context, *connect.Request[v1.CreateEmergencyRequestRequest]) (*connect.Response[v1.CreateEmergencyRequestResponse], error)
+	CreateEmergencyRequest(context.Context, *v1.CreateEmergencyRequestRequest) (*v1.CreateEmergencyRequestResponse, error)
 	// ListEmergencyRequests returns the requests against the caller's setups (as owner, EA-22) or against setups the
 	// caller holds a share of (as trustee, EA-20), in pages (EA-32).
-	ListEmergencyRequests(context.Context, *connect.Request[v1.ListEmergencyRequestsRequest]) (*connect.Response[v1.ListEmergencyRequestsResponse], error)
+	ListEmergencyRequests(context.Context, *v1.ListEmergencyRequestsRequest) (*v1.ListEmergencyRequestsResponse, error)
 	// VetoEmergencyRequest marks a request against one of the caller's setups as vetoed and deletes its releases
 	// (EA-21; the veto that counts is the removal of the emergency authority in the account log).
-	VetoEmergencyRequest(context.Context, *connect.Request[v1.VetoEmergencyRequestRequest]) (*connect.Response[v1.VetoEmergencyRequestResponse], error)
+	VetoEmergencyRequest(context.Context, *v1.VetoEmergencyRequestRequest) (*v1.VetoEmergencyRequestResponse, error)
 	// PutEmergencyRelease stores the caller's release envelope for a request (EA-19).
-	PutEmergencyRelease(context.Context, *connect.Request[v1.PutEmergencyReleaseRequest]) (*connect.Response[v1.PutEmergencyReleaseResponse], error)
+	PutEmergencyRelease(context.Context, *v1.PutEmergencyReleaseRequest) (*v1.PutEmergencyReleaseResponse, error)
 	// ListEmergencyReleases returns the releases of one of the caller's own requests (EA-24).
-	ListEmergencyReleases(context.Context, *connect.Request[v1.ListEmergencyReleasesRequest]) (*connect.Response[v1.ListEmergencyReleasesResponse], error)
+	ListEmergencyReleases(context.Context, *v1.ListEmergencyReleasesRequest) (*v1.ListEmergencyReleasesResponse, error)
 }
 
 // NewEmergencyServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -226,49 +258,49 @@ type EmergencyServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewEmergencyServiceHandler(svc EmergencyServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	emergencyServiceMethods := v1.File_symbolon_v1_emergency_proto.Services().ByName("EmergencyService").Methods()
-	emergencyServiceCreateEmergencySetupHandler := connect.NewUnaryHandler(
+	emergencyServiceCreateEmergencySetupHandler := connect.NewUnaryHandlerSimple(
 		EmergencyServiceCreateEmergencySetupProcedure,
 		svc.CreateEmergencySetup,
 		connect.WithSchema(emergencyServiceMethods.ByName("CreateEmergencySetup")),
 		connect.WithHandlerOptions(opts...),
 	)
-	emergencyServiceDeleteEmergencySetupHandler := connect.NewUnaryHandler(
+	emergencyServiceDeleteEmergencySetupHandler := connect.NewUnaryHandlerSimple(
 		EmergencyServiceDeleteEmergencySetupProcedure,
 		svc.DeleteEmergencySetup,
 		connect.WithSchema(emergencyServiceMethods.ByName("DeleteEmergencySetup")),
 		connect.WithHandlerOptions(opts...),
 	)
-	emergencyServiceListEmergencySharesHandler := connect.NewUnaryHandler(
+	emergencyServiceListEmergencySharesHandler := connect.NewUnaryHandlerSimple(
 		EmergencyServiceListEmergencySharesProcedure,
 		svc.ListEmergencyShares,
 		connect.WithSchema(emergencyServiceMethods.ByName("ListEmergencyShares")),
 		connect.WithHandlerOptions(opts...),
 	)
-	emergencyServiceCreateEmergencyRequestHandler := connect.NewUnaryHandler(
+	emergencyServiceCreateEmergencyRequestHandler := connect.NewUnaryHandlerSimple(
 		EmergencyServiceCreateEmergencyRequestProcedure,
 		svc.CreateEmergencyRequest,
 		connect.WithSchema(emergencyServiceMethods.ByName("CreateEmergencyRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	emergencyServiceListEmergencyRequestsHandler := connect.NewUnaryHandler(
+	emergencyServiceListEmergencyRequestsHandler := connect.NewUnaryHandlerSimple(
 		EmergencyServiceListEmergencyRequestsProcedure,
 		svc.ListEmergencyRequests,
 		connect.WithSchema(emergencyServiceMethods.ByName("ListEmergencyRequests")),
 		connect.WithHandlerOptions(opts...),
 	)
-	emergencyServiceVetoEmergencyRequestHandler := connect.NewUnaryHandler(
+	emergencyServiceVetoEmergencyRequestHandler := connect.NewUnaryHandlerSimple(
 		EmergencyServiceVetoEmergencyRequestProcedure,
 		svc.VetoEmergencyRequest,
 		connect.WithSchema(emergencyServiceMethods.ByName("VetoEmergencyRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	emergencyServicePutEmergencyReleaseHandler := connect.NewUnaryHandler(
+	emergencyServicePutEmergencyReleaseHandler := connect.NewUnaryHandlerSimple(
 		EmergencyServicePutEmergencyReleaseProcedure,
 		svc.PutEmergencyRelease,
 		connect.WithSchema(emergencyServiceMethods.ByName("PutEmergencyRelease")),
 		connect.WithHandlerOptions(opts...),
 	)
-	emergencyServiceListEmergencyReleasesHandler := connect.NewUnaryHandler(
+	emergencyServiceListEmergencyReleasesHandler := connect.NewUnaryHandlerSimple(
 		EmergencyServiceListEmergencyReleasesProcedure,
 		svc.ListEmergencyReleases,
 		connect.WithSchema(emergencyServiceMethods.ByName("ListEmergencyReleases")),
@@ -301,34 +333,34 @@ func NewEmergencyServiceHandler(svc EmergencyServiceHandler, opts ...connect.Han
 // UnimplementedEmergencyServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedEmergencyServiceHandler struct{}
 
-func (UnimplementedEmergencyServiceHandler) CreateEmergencySetup(context.Context, *connect.Request[v1.CreateEmergencySetupRequest]) (*connect.Response[v1.CreateEmergencySetupResponse], error) {
+func (UnimplementedEmergencyServiceHandler) CreateEmergencySetup(context.Context, *v1.CreateEmergencySetupRequest) (*v1.CreateEmergencySetupResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.EmergencyService.CreateEmergencySetup is not implemented"))
 }
 
-func (UnimplementedEmergencyServiceHandler) DeleteEmergencySetup(context.Context, *connect.Request[v1.DeleteEmergencySetupRequest]) (*connect.Response[v1.DeleteEmergencySetupResponse], error) {
+func (UnimplementedEmergencyServiceHandler) DeleteEmergencySetup(context.Context, *v1.DeleteEmergencySetupRequest) (*v1.DeleteEmergencySetupResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.EmergencyService.DeleteEmergencySetup is not implemented"))
 }
 
-func (UnimplementedEmergencyServiceHandler) ListEmergencyShares(context.Context, *connect.Request[v1.ListEmergencySharesRequest]) (*connect.Response[v1.ListEmergencySharesResponse], error) {
+func (UnimplementedEmergencyServiceHandler) ListEmergencyShares(context.Context, *v1.ListEmergencySharesRequest) (*v1.ListEmergencySharesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.EmergencyService.ListEmergencyShares is not implemented"))
 }
 
-func (UnimplementedEmergencyServiceHandler) CreateEmergencyRequest(context.Context, *connect.Request[v1.CreateEmergencyRequestRequest]) (*connect.Response[v1.CreateEmergencyRequestResponse], error) {
+func (UnimplementedEmergencyServiceHandler) CreateEmergencyRequest(context.Context, *v1.CreateEmergencyRequestRequest) (*v1.CreateEmergencyRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.EmergencyService.CreateEmergencyRequest is not implemented"))
 }
 
-func (UnimplementedEmergencyServiceHandler) ListEmergencyRequests(context.Context, *connect.Request[v1.ListEmergencyRequestsRequest]) (*connect.Response[v1.ListEmergencyRequestsResponse], error) {
+func (UnimplementedEmergencyServiceHandler) ListEmergencyRequests(context.Context, *v1.ListEmergencyRequestsRequest) (*v1.ListEmergencyRequestsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.EmergencyService.ListEmergencyRequests is not implemented"))
 }
 
-func (UnimplementedEmergencyServiceHandler) VetoEmergencyRequest(context.Context, *connect.Request[v1.VetoEmergencyRequestRequest]) (*connect.Response[v1.VetoEmergencyRequestResponse], error) {
+func (UnimplementedEmergencyServiceHandler) VetoEmergencyRequest(context.Context, *v1.VetoEmergencyRequestRequest) (*v1.VetoEmergencyRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.EmergencyService.VetoEmergencyRequest is not implemented"))
 }
 
-func (UnimplementedEmergencyServiceHandler) PutEmergencyRelease(context.Context, *connect.Request[v1.PutEmergencyReleaseRequest]) (*connect.Response[v1.PutEmergencyReleaseResponse], error) {
+func (UnimplementedEmergencyServiceHandler) PutEmergencyRelease(context.Context, *v1.PutEmergencyReleaseRequest) (*v1.PutEmergencyReleaseResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.EmergencyService.PutEmergencyRelease is not implemented"))
 }
 
-func (UnimplementedEmergencyServiceHandler) ListEmergencyReleases(context.Context, *connect.Request[v1.ListEmergencyReleasesRequest]) (*connect.Response[v1.ListEmergencyReleasesResponse], error) {
+func (UnimplementedEmergencyServiceHandler) ListEmergencyReleases(context.Context, *v1.ListEmergencyReleasesRequest) (*v1.ListEmergencyReleasesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.EmergencyService.ListEmergencyReleases is not implemented"))
 }

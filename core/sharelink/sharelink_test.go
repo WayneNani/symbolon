@@ -2,13 +2,13 @@ package sharelink
 
 import (
 	"bytes"
-	"encoding/base64"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/linkkey"
 )
 
 const now = 1_800_000_000
@@ -84,7 +84,7 @@ func TestCreateOpenRoundTrip(t *testing.T) {
 }
 
 func TestLinkURL(t *testing.T) {
-	l := Link{Key: bytes.Repeat([]byte{0xff}, KeySize), Password: true}
+	l := Link{Base: linkkey.Base{Key: bytes.Repeat([]byte{0xff}, KeySize), Password: true}}
 	l.ID[0] = 0xfe
 	u := l.URL("https://vault.example.org")
 	if !strings.HasPrefix(u, "https://vault.example.org/share/#Av4") || len(u) != len("https://vault.example.org/share/#")+FragmentLen {
@@ -92,44 +92,15 @@ func TestLinkURL(t *testing.T) {
 	}
 }
 
+// TestParseFragmentRejects: the fragment itself is tested in core/linkkey.
 func TestParseFragmentRejects(t *testing.T) {
-	good := Link{Key: bytes.Repeat([]byte{1}, KeySize)}.Fragment()
-	raw, _ := base64.RawURLEncoding.DecodeString(good)
-	withMode := func(m byte) string {
-		b := bytes.Clone(raw)
-		b[0] = m
-		return base64.RawURLEncoding.EncodeToString(b)
+	good := Link{Base: linkkey.Base{Key: bytes.Repeat([]byte{1}, KeySize)}}.Fragment()
+	if len(good) != FragmentLen {
+		t.Fatal("length", len(good))
 	}
-	tests := map[string]string{
-		"empty":             "",
-		"short":             good[:FragmentLen-1],
-		"long":              good + "A",
-		"invalid character": "!" + good[1:],
-		"standard alphabet": "+" + good[1:],
-		"padding":           good[:FragmentLen-1] + "=",
-		"trailing bits set": good[:FragmentLen-1] + "B",
-		// Go's decoder skips '\r' and '\n' even in strict mode (OI-175).
-		"line breaks":                        good[:FragmentLen-4] + "\r\n" + good[FragmentLen-4:FragmentLen-2],
-		"carriage returns":                   good[:FragmentLen-8] + "\r\r\r\r" + good[FragmentLen-8:FragmentLen-4],
-		"line breaks decoding without error": "AQ" + strings.Repeat("A", FragmentLen-4) + "\r\n",
-		"line break appended":                good + "\n",
-		"mode 0":                             withMode(0),
-		"mode 5":                             withMode(5),
-	}
-	for name, s := range tests {
-		t.Run(name, func(t *testing.T) {
-			_, err := ParseFragment(s)
-			wantErr(t, err, ErrLink)
-		})
-	}
-	for _, m := range []byte{ModePlain, ModePassword, ModeEmail, ModeEmailPassword} {
-		l, err := ParseFragment(withMode(m))
-		if err != nil || l.Password != (m%2 == 0) || l.Email != (m > ModePassword) {
-			t.Fatal(m, err)
-		}
-		if l.Fragment() != withMode(m) {
-			t.Fatal("round trip", m)
-		}
+	for _, s := range []string{"", good[1:], good + "A", "!" + good[1:]} {
+		_, err := ParseFragment(s)
+		wantErr(t, err, ErrLink)
 	}
 }
 
@@ -303,30 +274,17 @@ func TestPadding(t *testing.T) {
 			t.Fatalf("n = %d: length %d", n, len(b))
 		}
 	}
-	tests := []struct{ k, want int }{{0, 1}, {23, 1}, {24, 2}, {255, 2}, {256, 3}}
-	for _, tc := range tests {
-		if got := byteStringHeader(tc.k); got != tc.want {
-			t.Fatalf("header(%d) = %d", tc.k, got)
-		}
-	}
-	// n = 232: exactly 24 more bytes are missing, but 24 pad bytes take a two-byte header; the next multiple
-	// needs a three-byte header.
-	for _, tc := range []struct{ n, k int }{{232, 278}, {233, 23}, {256, 0}, {200, 55}} {
-		if k := padLen(tc.n); k != tc.k {
-			t.Fatalf("padLen(%d) = %d, want %d", tc.n, k, tc.k)
-		}
-	}
 }
 
 // sealContent seals an arbitrary content encoding under the keys of a share without password, so that the content checks after a
 // successful decryption can be reached.
 func sealContent(t *testing.T, s *Share, body []byte) []byte {
 	t.Helper()
-	k, err := deriveKeys(s.Link, "")
-	if err != nil {
-		t.Fatal(err)
+	k, ok := linkkey.Share.Derive(s.Link.Base, "")
+	if !ok {
+		t.Fatal("keys")
 	}
-	blob, err := crypto.CAEADGCMSeal(k.enc, "share", s.Meta, body)
+	blob, err := crypto.CAEADGCMSeal(k.Enc, "share", s.Meta, body)
 	if err != nil {
 		t.Fatal(err)
 	}

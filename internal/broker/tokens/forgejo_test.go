@@ -183,7 +183,7 @@ func TestForgejoIssue(t *testing.T) {
 		if !is.Expires.Equal(want) {
 			t.Fatalf("expires %v, want %v", is.Expires, want)
 		}
-		exp, ok := parseBrokerName(is.Ref)
+		exp, ok := parseNamed(is.Ref, brokerPrefix)
 		if !ok {
 			t.Fatalf("ref %q outside the grammar", is.Ref)
 		}
@@ -437,7 +437,7 @@ func TestParseForgejoName(t *testing.T) {
 		"symbolon-broker-ffffffffffffffff-1765533600":          1765533600,
 		"symbolon-broker-0123456789abcdef-9223372036854775807": 1<<63 - 1,
 	} {
-		got, ok := parseBrokerName(name)
+		got, ok := parseNamed(name, brokerPrefix)
 		if !ok || got != want {
 			t.Errorf("%q: %d %v", name, got, ok)
 		}
@@ -445,7 +445,7 @@ func TestParseForgejoName(t *testing.T) {
 	for _, name := range []string{"", "symbolon-broker-0123456789abcdef", "symbolon-broker-0123456789abcdef-",
 		"symbolon-broker-0123456789abcdef-00", "symbolon-broker-0123456789abcdef--0", "symbolon-broker-0123456789abcdef-a",
 		"symbolon-broker-0123456789abcdeg-1", "symbolon-broker-0123456789abcdef+1"} {
-		if _, ok := parseBrokerName(name); ok {
+		if _, ok := parseNamed(name, brokerPrefix); ok {
 			t.Errorf("%q accepted", name)
 		}
 	}

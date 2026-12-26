@@ -249,7 +249,7 @@ describe('the request form', () => {
       const fetchFn: Fetch = () => Promise.resolve(new Response(JSON.stringify({ terms: b64(r.terms), blob: b64(blob) })));
       const keys = await requestKeys(subtle, r.link, '');
       digest.mockClear();
-      await expect(request.openWith({ hash: '', clearHash: () => undefined, origin: '', subtle, fetch: fetchFn }, r.link, keys, '')).rejects.toMatchObject({ failure: 'integrity' });
+      await expect(request.open({ hash: '', clearHash: () => undefined, origin: '', subtle, fetch: fetchFn }, r.link, keys, '')).rejects.toMatchObject({ failure: 'integrity' });
       expect(digest).toHaveBeenCalledTimes(calls);
     }
     digest.mockRestore();
@@ -273,10 +273,12 @@ describe('keys', () => {
     const plain: Link = { id, key, password: false };
     const { meta, blob } = await sealShare(plain, { v: 1, title: '', fields: [{ name: '', value: '', concealed: true }], pad: new Uint8Array(0) }, (await deriveKeys(subtle, plain, '')).enc);
     await share.open({ hash: '', clearHash: () => undefined, origin: '', subtle: spied, copy: () => Promise.resolve(),
-      fetch: () => Promise.resolve(new Response(JSON.stringify({ meta: b64(meta), blob: b64(blob) }))) }, plain, '');
+      fetch: () => Promise.resolve(new Response(JSON.stringify({ meta: b64(meta), blob: b64(blob) }))) }, plain,
+      await deriveKeys(spied, plain, ''), '');
     const r = await sealRequest({ id, key }, sk, { purpose: 'p', fields: [{ name: 'n', concealed: false }] });
     const opened = await request.open({ hash: '', clearHash: () => undefined, origin: '', subtle: spied,
-      fetch: () => Promise.resolve(new Response(JSON.stringify({ terms: b64(r.terms), blob: b64(r.blob) }))) }, r.link, '');
+      fetch: () => Promise.resolve(new Response(JSON.stringify({ terms: b64(r.terms), blob: b64(r.blob) }))) }, r.link,
+      await requestKeys(spied, r.link, ''), '');
     await request.sealValues(spied, r.link, opened, ['v']);
     expect(new Set(keys.map((k) => k.algorithm.name))).toEqual(new Set(['PBKDF2', 'HKDF', 'AES-GCM', 'HMAC', 'X25519']));
     expect(keys.filter((k) => k.type !== 'public' && k.extractable)).toEqual([]);

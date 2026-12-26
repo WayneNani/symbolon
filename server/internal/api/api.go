@@ -131,7 +131,7 @@ func NewHandler(cfg Config) http.Handler {
 			return linkProcedures[spec.Procedure]
 		}))
 	}
-	interceptors = append(interceptors, auth.NewInterceptor(), newValidator(), s.idpGate())
+	interceptors = append(interceptors, auth.NewInterceptor(), newValidator(), errorMapper(), s.idpGate())
 	opts := []connect.HandlerOption{
 		connect.WithInterceptors(interceptors...),
 		connect.WithReadMaxBytes(readMaxBytes),
@@ -227,6 +227,19 @@ var (
 	errUnauthenticated = errors.New("no session in context")
 	errSignIn          = errors.New("sign-in failed")
 )
+
+// errorMapper passes every error of the IdP gate and the handlers through toConnect.
+func errorMapper() connect.Interceptor {
+	return connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			res, err := next(ctx, req)
+			if err != nil {
+				return nil, toConnect(ctx, err)
+			}
+			return res, nil
+		}
+	})
+}
 
 // toConnect keeps database and verification details out of responses; they go to the log with the request id.
 func toConnect(ctx context.Context, err error) error {

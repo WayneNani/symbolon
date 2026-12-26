@@ -3,8 +3,6 @@ package client_test
 import (
 	"context"
 
-	"connectrpc.com/connect"
-
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/api/gen/symbolon/v1/symbolonv1connect"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -16,17 +14,17 @@ type fakeSharing struct{ f *fake }
 
 var _ symbolonv1connect.SharingServiceHandler = fakeSharing{}
 
-func (s fakeSharing) GetPeerAccountLog(ctx context.Context, req *connect.Request[symbolonv1.GetPeerAccountLogRequest]) (*connect.Response[symbolonv1.GetPeerAccountLogResponse], error) {
+func (s fakeSharing) GetPeerAccountLog(ctx context.Context, req *symbolonv1.GetPeerAccountLogRequest) (*symbolonv1.GetPeerAccountLogResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := m.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: id(req.Msg.GetAccountId())}, req.Msg.GetFromSeq())
+	raw, err := m.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: id(req.GetAccountId())}, req.GetFromSeq())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw, req.Msg.GetFromSeq(), s.f.pageSize())
-	return connect.NewResponse(&symbolonv1.GetPeerAccountLogResponse{Entries: entries, HasMore: more}), nil
+	entries, more := logEntries(raw, req.GetFromSeq(), s.f.pageSize())
+	return &symbolonv1.GetPeerAccountLogResponse{Entries: entries, HasMore: more}, nil
 }
 
 func memberships(list []sync.Membership, after []byte, page int) ([]*symbolonv1.Membership, bool) {
@@ -43,70 +41,65 @@ func memberships(list []sync.Membership, after []byte, page int) ([]*symbolonv1.
 	return out, false
 }
 
-func (s fakeSharing) ListVaults(ctx context.Context, req *connect.Request[symbolonv1.ListVaultsRequest]) (*connect.Response[symbolonv1.ListVaultsResponse], error) {
+func (s fakeSharing) ListVaults(ctx context.Context, req *symbolonv1.ListVaultsRequest) (*symbolonv1.ListVaultsResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
 	list, _ := m.ListVaults(ctx)
-	out, more := memberships(list, req.Msg.GetAfterVaultId(), s.f.pageSize())
-	return connect.NewResponse(&symbolonv1.ListVaultsResponse{Vaults: out, HasMore: more}), nil
+	out, more := memberships(list, req.GetAfterVaultId(), s.f.pageSize())
+	return &symbolonv1.ListVaultsResponse{Vaults: out, HasMore: more}, nil
 }
 
-func (s fakeSharing) ListVaultMembers(ctx context.Context, req *connect.Request[symbolonv1.ListVaultMembersRequest]) (*connect.Response[symbolonv1.ListVaultMembersResponse], error) {
+func (s fakeSharing) ListVaultMembers(ctx context.Context, req *symbolonv1.ListVaultMembersRequest) (*symbolonv1.ListVaultMembersResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	list, err := m.ListVaultMembers(ctx, id(req.Msg.GetVaultId()))
+	list, err := m.ListVaultMembers(ctx, id(req.GetVaultId()))
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	out, more := memberships(list, req.Msg.GetAfterAccountId(), s.f.pageSize())
-	return connect.NewResponse(&symbolonv1.ListVaultMembersResponse{Members: out, HasMore: more}), nil
+	out, more := memberships(list, req.GetAfterAccountId(), s.f.pageSize())
+	return &symbolonv1.ListVaultMembersResponse{Members: out, HasMore: more}, nil
 }
 
-func (s fakeSharing) ListOrgs(ctx context.Context, req *connect.Request[symbolonv1.ListOrgsRequest]) (*connect.Response[symbolonv1.ListOrgsResponse], error) {
+func (s fakeSharing) ListOrgs(ctx context.Context, req *symbolonv1.ListOrgsRequest) (*symbolonv1.ListOrgsResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
 	list, _ := m.ListOrgs(ctx)
-	out, more := memberships(list, req.Msg.GetAfterOrgId(), s.f.pageSize())
-	return connect.NewResponse(&symbolonv1.ListOrgsResponse{Orgs: out, HasMore: more}), nil
+	out, more := memberships(list, req.GetAfterOrgId(), s.f.pageSize())
+	return &symbolonv1.ListOrgsResponse{Orgs: out, HasMore: more}, nil
 }
 
-func (s fakeSharing) SetVaultMember(ctx context.Context, req *connect.Request[symbolonv1.SetVaultMemberRequest]) (*connect.Response[symbolonv1.SetVaultMemberResponse], error) {
+func (s fakeSharing) SetVaultMember(ctx context.Context, r *symbolonv1.SetVaultMemberRequest) (*symbolonv1.SetVaultMemberResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := req.Msg
-	if err := m.SetVaultMember(ctx, id(r.GetVaultId()), id(r.GetAccountId()), r.GetRole(), r.GetLogSeq()); err != nil {
-		return nil, codeOf(err)
-	}
-	return connect.NewResponse(&symbolonv1.SetVaultMemberResponse{}), nil
+	return &symbolonv1.SetVaultMemberResponse{}, codeOf(m.SetVaultMember(ctx, id(r.GetVaultId()), id(r.GetAccountId()), r.GetRole(), r.GetLogSeq()))
 }
 
-func (s fakeSharing) PutVaultEnvelope(ctx context.Context, req *connect.Request[symbolonv1.PutVaultEnvelopeRequest]) (*connect.Response[symbolonv1.PutVaultEnvelopeResponse], error) {
+func (s fakeSharing) PutVaultEnvelope(ctx context.Context, r *symbolonv1.PutVaultEnvelopeRequest) (*symbolonv1.PutVaultEnvelopeResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := req.Msg
 	c, err := m.PutVaultEnvelope(ctx, id(r.GetVaultId()), id(r.GetAccountId()), r.GetLogSeq(), r.GetPayload())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.PutVaultEnvelopeResponse{Cursor: c}), nil
+	return &symbolonv1.PutVaultEnvelopeResponse{Cursor: c}, nil
 }
 
-func (s fakeSharing) GetVaultEnvelopes(ctx context.Context, req *connect.Request[symbolonv1.GetVaultEnvelopesRequest]) (*connect.Response[symbolonv1.GetVaultEnvelopesResponse], error) {
+func (s fakeSharing) GetVaultEnvelopes(ctx context.Context, req *symbolonv1.GetVaultEnvelopesRequest) (*symbolonv1.GetVaultEnvelopesResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	list, err := m.GetVaultEnvelopes(ctx, id(req.Msg.GetVaultId()), req.Msg.GetAfterCursor())
+	list, err := m.GetVaultEnvelopes(ctx, id(req.GetVaultId()), req.GetAfterCursor())
 	if err != nil {
 		return nil, codeOf(err)
 	}
@@ -119,85 +112,68 @@ func (s fakeSharing) GetVaultEnvelopes(ctx context.Context, req *connect.Request
 		res.Envelopes = append(res.Envelopes, &symbolonv1.VaultEnvelope{EnvelopeId: e.ID[:], LogSeq: *e.LogSeq,
 			Payload: e.Payload, Cursor: e.Cursor})
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (s fakeSharing) CreateOrg(ctx context.Context, req *connect.Request[symbolonv1.CreateOrgRequest]) (*connect.Response[symbolonv1.CreateOrgResponse], error) {
+func (s fakeSharing) CreateOrg(ctx context.Context, req *symbolonv1.CreateOrgRequest) (*symbolonv1.CreateOrgResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.CreateOrg(ctx, id(req.Msg.GetOrgId())); err != nil {
-		return nil, codeOf(err)
-	}
-	return connect.NewResponse(&symbolonv1.CreateOrgResponse{}), nil
+	return &symbolonv1.CreateOrgResponse{}, codeOf(m.CreateOrg(ctx, id(req.GetOrgId())))
 }
 
-func (s fakeSharing) AppendOrgLogEntry(ctx context.Context, req *connect.Request[symbolonv1.AppendOrgLogEntryRequest]) (*connect.Response[symbolonv1.AppendOrgLogEntryResponse], error) {
+func (s fakeSharing) AppendOrgLogEntry(ctx context.Context, req *symbolonv1.AppendOrgLogEntryRequest) (*symbolonv1.AppendOrgLogEntryResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.AppendLog(ctx, logs.LogID{Kind: logs.KindOrg, ID: id(req.Msg.GetOrgId())}, logAppend(req.Msg.GetEntry())); err != nil {
-		return nil, codeOf(err)
-	}
-	return connect.NewResponse(&symbolonv1.AppendOrgLogEntryResponse{}), nil
+	return &symbolonv1.AppendOrgLogEntryResponse{}, codeOf(m.AppendLog(ctx, logs.LogID{Kind: logs.KindOrg, ID: id(req.GetOrgId())}, logAppend(req.GetEntry())))
 }
 
-func (s fakeSharing) GetOrgLog(ctx context.Context, req *connect.Request[symbolonv1.GetOrgLogRequest]) (*connect.Response[symbolonv1.GetOrgLogResponse], error) {
+func (s fakeSharing) GetOrgLog(ctx context.Context, req *symbolonv1.GetOrgLogRequest) (*symbolonv1.GetOrgLogResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := m.GetLog(ctx, logs.LogID{Kind: logs.KindOrg, ID: id(req.Msg.GetOrgId())}, req.Msg.GetFromSeq())
+	raw, err := m.GetLog(ctx, logs.LogID{Kind: logs.KindOrg, ID: id(req.GetOrgId())}, req.GetFromSeq())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw, req.Msg.GetFromSeq(), s.f.pageSize())
-	return connect.NewResponse(&symbolonv1.GetOrgLogResponse{Entries: entries, HasMore: more}), nil
+	entries, more := logEntries(raw, req.GetFromSeq(), s.f.pageSize())
+	return &symbolonv1.GetOrgLogResponse{Entries: entries, HasMore: more}, nil
 }
 
-func (s fakeSharing) SetOrgMember(ctx context.Context, req *connect.Request[symbolonv1.SetOrgMemberRequest]) (*connect.Response[symbolonv1.SetOrgMemberResponse], error) {
+func (s fakeSharing) SetOrgMember(ctx context.Context, r *symbolonv1.SetOrgMemberRequest) (*symbolonv1.SetOrgMemberResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := req.Msg
-	if err := m.SetOrgMember(ctx, id(r.GetOrgId()), id(r.GetAccountId()), r.GetRole()); err != nil {
-		return nil, codeOf(err)
-	}
-	return connect.NewResponse(&symbolonv1.SetOrgMemberResponse{}), nil
+	return &symbolonv1.SetOrgMemberResponse{}, codeOf(m.SetOrgMember(ctx, id(r.GetOrgId()), id(r.GetAccountId()), r.GetRole()))
 }
 
-func (s fakeSharing) CreateOrgInvite(ctx context.Context, req *connect.Request[symbolonv1.CreateOrgInviteRequest]) (*connect.Response[symbolonv1.CreateOrgInviteResponse], error) {
+func (s fakeSharing) CreateOrgInvite(ctx context.Context, r *symbolonv1.CreateOrgInviteRequest) (*symbolonv1.CreateOrgInviteResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := req.Msg
-	if err := m.CreateOrgInvite(ctx, id(r.GetOrgId()), id(r.GetInviteId()), logs.Hash(r.GetTokenHash())); err != nil {
-		return nil, codeOf(err)
-	}
-	return connect.NewResponse(&symbolonv1.CreateOrgInviteResponse{}), nil
+	return &symbolonv1.CreateOrgInviteResponse{}, codeOf(m.CreateOrgInvite(ctx, id(r.GetOrgId()), id(r.GetInviteId()), logs.Hash(r.GetTokenHash())))
 }
 
-func (s fakeSharing) RedeemOrgInvite(ctx context.Context, req *connect.Request[symbolonv1.RedeemOrgInviteRequest]) (*connect.Response[symbolonv1.RedeemOrgInviteResponse], error) {
+func (s fakeSharing) RedeemOrgInvite(ctx context.Context, req *symbolonv1.RedeemOrgInviteRequest) (*symbolonv1.RedeemOrgInviteResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.RedeemOrgInvite(ctx, id(req.Msg.GetOrgId()), req.Msg.GetSecret()); err != nil {
-		return nil, codeOf(err)
-	}
-	return connect.NewResponse(&symbolonv1.RedeemOrgInviteResponse{}), nil
+	return &symbolonv1.RedeemOrgInviteResponse{}, codeOf(m.RedeemOrgInvite(ctx, id(req.GetOrgId()), req.GetSecret()))
 }
 
-func (s fakeSharing) ListOrgInvites(ctx context.Context, req *connect.Request[symbolonv1.ListOrgInvitesRequest]) (*connect.Response[symbolonv1.ListOrgInvitesResponse], error) {
+func (s fakeSharing) ListOrgInvites(ctx context.Context, req *symbolonv1.ListOrgInvitesRequest) (*symbolonv1.ListOrgInvitesResponse, error) {
 	m, err := s.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	list, err := m.ListOrgInvites(ctx, id(req.Msg.GetOrgId()))
+	list, err := m.ListOrgInvites(ctx, id(req.GetOrgId()))
 	if err != nil {
 		return nil, codeOf(err)
 	}
@@ -209,5 +185,5 @@ func (s fakeSharing) ListOrgInvites(ctx context.Context, req *connect.Request[sy
 		}
 		res.Invites = append(res.Invites, inv)
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }

@@ -18,9 +18,9 @@ func sharingCalls(t *testing.T, e *env, owner, reader, writer, stranger *client,
 	t.Helper()
 	ctx := context.Background()
 	org := randID()
-	must(owner.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
+	must(owner.share.CreateOrg(ctx, &symbolonv1.CreateOrgRequest{OrgId: org[:]}))
 	g, _ := appendEntry(0, nil)
-	must(owner.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g})))
+	must(owner.share.AppendOrgLogEntry(ctx, &symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g}))
 	for _, c := range []*client{reader, writer} {
 		if _, err := e.db.Admin.Exec(ctx, "insert into app.org_members (org_id, account_id, role) values ($1, $2, 'member')",
 			org, c.account); err != nil {
@@ -29,8 +29,8 @@ func sharingCalls(t *testing.T, e *env, owner, reader, writer, stranger *client,
 	}
 	invite := func() []byte {
 		secret := randBytes(16)
-		must(owner.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
-			TokenHash: auth.OrgInviteHash(secret)})))
+		must(owner.share.CreateOrgInvite(ctx, &symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
+			TokenHash: auth.OrgInviteHash(secret)}))
 		return secret
 	}
 	invite()
@@ -45,112 +45,112 @@ func sharingCalls(t *testing.T, e *env, owner, reader, writer, stranger *client,
 	}
 	proposal := func() []byte {
 		id := randBytes(16)
-		must(owner.relay.PutOrgProposal(ctx, req(&symbolonv1.PutOrgProposalRequest{OrgId: org[:], ProposalId: id,
-			Payload: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})))
+		must(owner.relay.PutOrgProposal(ctx, &symbolonv1.PutOrgProposalRequest{OrgId: org[:], ProposalId: id,
+			Payload: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}))
 		return id
 	}
 	held := proposal()
 	accessReq := func(c *client) []byte {
 		id := randBytes(16)
-		must(c.access.PutAccessRequest(ctx, req(&symbolonv1.PutAccessRequestRequest{VaultId: vault[:], RequestId: id,
-			Request: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})))
+		must(c.access.PutAccessRequest(ctx, &symbolonv1.PutAccessRequestRequest{VaultId: vault[:], RequestId: id,
+			Request: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}))
 		return id
 	}
 	return map[string]call{
 		"PutAccessRequest for the owner's vault": {"symbolon.v1.AccessService.PutAccessRequest", func(ctx context.Context, p *client) error {
-			_, err := p.access.PutAccessRequest(ctx, req(&symbolonv1.PutAccessRequestRequest{VaultId: vault[:], RequestId: randBytes(16),
-				Request: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}))
+			_, err := p.access.PutAccessRequest(ctx, &symbolonv1.PutAccessRequestRequest{VaultId: vault[:], RequestId: randBytes(16),
+				Request: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})
 			return err
 		}},
 		"ListAccessRequests of the owner's vault": {"symbolon.v1.AccessService.ListAccessRequests", func(ctx context.Context, p *client) error {
-			_, err := p.access.ListAccessRequests(ctx, req(&symbolonv1.ListAccessRequestsRequest{VaultId: vault[:]}))
+			_, err := p.access.ListAccessRequests(ctx, &symbolonv1.ListAccessRequestsRequest{VaultId: vault[:]})
 			return err
 		}},
 		"ListOwnAccessRequests": {"symbolon.v1.AccessService.ListOwnAccessRequests", func(ctx context.Context, p *client) error {
-			_, err := p.access.ListOwnAccessRequests(ctx, req(&symbolonv1.ListOwnAccessRequestsRequest{}))
+			_, err := p.access.ListOwnAccessRequests(ctx, &symbolonv1.ListOwnAccessRequestsRequest{})
 			return err
 		}},
 		"DeleteAccessRequest of a reader's request": {"symbolon.v1.AccessService.DeleteAccessRequest", func(ctx context.Context, p *client) error {
-			_, err := p.access.DeleteAccessRequest(ctx, req(&symbolonv1.DeleteAccessRequestRequest{VaultId: vault[:],
-				RequestId: accessReq(reader)}))
+			_, err := p.access.DeleteAccessRequest(ctx, &symbolonv1.DeleteAccessRequestRequest{VaultId: vault[:],
+				RequestId: accessReq(reader)})
 			return err
 		}},
 		"PutOrgProposal for the owner's org": {"symbolon.v1.OrgRelayService.PutOrgProposal", func(ctx context.Context, p *client) error {
-			_, err := p.relay.PutOrgProposal(ctx, req(&symbolonv1.PutOrgProposalRequest{OrgId: org[:], ProposalId: randBytes(16),
-				Payload: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}))
+			_, err := p.relay.PutOrgProposal(ctx, &symbolonv1.PutOrgProposalRequest{OrgId: org[:], ProposalId: randBytes(16),
+				Payload: []byte{1}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})
 			return err
 		}},
 		"PutOrgApproval of the owner's proposal": {"symbolon.v1.OrgRelayService.PutOrgApproval", func(ctx context.Context, p *client) error {
-			_, err := p.relay.PutOrgApproval(ctx, req(&symbolonv1.PutOrgApprovalRequest{OrgId: org[:], ProposalId: held,
-				Payload: []byte{2}}))
+			_, err := p.relay.PutOrgApproval(ctx, &symbolonv1.PutOrgApprovalRequest{OrgId: org[:], ProposalId: held,
+				Payload: []byte{2}})
 			return err
 		}},
 		"ListOrgProposals of the owner's org": {"symbolon.v1.OrgRelayService.ListOrgProposals", func(ctx context.Context, p *client) error {
-			_, err := p.relay.ListOrgProposals(ctx, req(&symbolonv1.ListOrgProposalsRequest{OrgId: org[:]}))
+			_, err := p.relay.ListOrgProposals(ctx, &symbolonv1.ListOrgProposalsRequest{OrgId: org[:]})
 			return err
 		}},
 		"DeleteOrgProposal of an owner's proposal": {"symbolon.v1.OrgRelayService.DeleteOrgProposal", func(ctx context.Context, p *client) error {
-			_, err := p.relay.DeleteOrgProposal(ctx, req(&symbolonv1.DeleteOrgProposalRequest{OrgId: org[:], ProposalId: proposal()}))
+			_, err := p.relay.DeleteOrgProposal(ctx, &symbolonv1.DeleteOrgProposalRequest{OrgId: org[:], ProposalId: proposal()})
 			return err
 		}},
 		"GetPeerAccountLog of the reader's account": {"symbolon.v1.SharingService.GetPeerAccountLog", func(ctx context.Context, p *client) error {
-			_, err := p.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: reader.account[:]}))
+			_, err := p.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: reader.account[:]})
 			return err
 		}},
 		"ListVaults": {"symbolon.v1.SharingService.ListVaults", func(ctx context.Context, p *client) error {
-			_, err := p.share.ListVaults(ctx, req(&symbolonv1.ListVaultsRequest{}))
+			_, err := p.share.ListVaults(ctx, &symbolonv1.ListVaultsRequest{})
 			return err
 		}},
 		"ListOrgs": {"symbolon.v1.SharingService.ListOrgs", func(ctx context.Context, p *client) error {
-			_, err := p.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{}))
+			_, err := p.share.ListOrgs(ctx, &symbolonv1.ListOrgsRequest{})
 			return err
 		}},
 		"SetVaultMember of the reader in the owner's vault": {"symbolon.v1.SharingService.SetVaultMember", func(ctx context.Context, p *client) error {
-			_, err := p.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: reader.account[:], Role: "read"}))
+			_, err := p.share.SetVaultMember(ctx, &symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: reader.account[:], Role: "read"})
 			return err
 		}},
 		"ListVaultMembers of the owner's vault": {"symbolon.v1.SharingService.ListVaultMembers", func(ctx context.Context, p *client) error {
-			_, err := p.share.ListVaultMembers(ctx, req(&symbolonv1.ListVaultMembersRequest{VaultId: vault[:]}))
+			_, err := p.share.ListVaultMembers(ctx, &symbolonv1.ListVaultMembersRequest{VaultId: vault[:]})
 			return err
 		}},
 		"PutVaultEnvelope for the reader of the owner's vault": {"symbolon.v1.SharingService.PutVaultEnvelope", func(ctx context.Context, p *client) error {
-			_, err := p.share.PutVaultEnvelope(ctx, req(&symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: reader.account[:],
-				EnvelopeId: randBytes(16), Payload: []byte("env")}))
+			_, err := p.share.PutVaultEnvelope(ctx, &symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: reader.account[:],
+				EnvelopeId: randBytes(16), Payload: []byte("env")})
 			return err
 		}},
 		"GetVaultEnvelopes of the owner's vault": {"symbolon.v1.SharingService.GetVaultEnvelopes", func(ctx context.Context, p *client) error {
-			_, err := p.share.GetVaultEnvelopes(ctx, req(&symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:]}))
+			_, err := p.share.GetVaultEnvelopes(ctx, &symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:]})
 			return err
 		}},
 		"CreateOrg": {"symbolon.v1.SharingService.CreateOrg", func(ctx context.Context, p *client) error {
-			_, err := p.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: randBytes(16)}))
+			_, err := p.share.CreateOrg(ctx, &symbolonv1.CreateOrgRequest{OrgId: randBytes(16)})
 			return err
 		}},
 		"AppendOrgLogEntry to the owner's org": {"symbolon.v1.SharingService.AppendOrgLogEntry", func(ctx context.Context, p *client) error {
 			seq, prev := nextOrg()
 			entry, _ := appendEntry(seq, prev)
-			_, err := p.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: entry}))
+			_, err := p.share.AppendOrgLogEntry(ctx, &symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: entry})
 			return err
 		}},
 		"GetOrgLog of the owner's org": {"symbolon.v1.SharingService.GetOrgLog", func(ctx context.Context, p *client) error {
-			_, err := p.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]}))
+			_, err := p.share.GetOrgLog(ctx, &symbolonv1.GetOrgLogRequest{OrgId: org[:]})
 			return err
 		}},
 		"SetOrgMember of the reader in the owner's org": {"symbolon.v1.SharingService.SetOrgMember", func(ctx context.Context, p *client) error {
-			_, err := p.share.SetOrgMember(ctx, req(&symbolonv1.SetOrgMemberRequest{OrgId: org[:], AccountId: reader.account[:], Role: "member"}))
+			_, err := p.share.SetOrgMember(ctx, &symbolonv1.SetOrgMemberRequest{OrgId: org[:], AccountId: reader.account[:], Role: "member"})
 			return err
 		}},
 		"CreateOrgInvite for the owner's org": {"symbolon.v1.SharingService.CreateOrgInvite", func(ctx context.Context, p *client) error {
-			_, err := p.share.CreateOrgInvite(ctx, req(&symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
-				TokenHash: randBytes(32)}))
+			_, err := p.share.CreateOrgInvite(ctx, &symbolonv1.CreateOrgInviteRequest{OrgId: org[:], InviteId: randBytes(16),
+				TokenHash: randBytes(32)})
 			return err
 		}},
 		"ListOrgInvites of the owner's org": {"symbolon.v1.SharingService.ListOrgInvites", func(ctx context.Context, p *client) error {
-			_, err := p.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))
+			_, err := p.share.ListOrgInvites(ctx, &symbolonv1.ListOrgInvitesRequest{OrgId: org[:]})
 			return err
 		}},
 		"RedeemOrgInvite of an owner's invitation": {"symbolon.v1.SharingService.RedeemOrgInvite", func(ctx context.Context, p *client) error {
-			_, err := p.share.RedeemOrgInvite(ctx, req(&symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: invite()}))
+			_, err := p.share.RedeemOrgInvite(ctx, &symbolonv1.RedeemOrgInviteRequest{OrgId: org[:], Secret: invite()})
 			if p == stranger { // the stranger stays a stranger for the other rows
 				if _, derr := e.db.Admin.Exec(ctx, "delete from app.org_members where org_id = $1 and account_id = $2", org, p.account); derr != nil {
 					t.Fatal(derr)

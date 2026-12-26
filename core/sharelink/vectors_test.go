@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/linkkey"
 	"github.com/WayneNani/symbolon/core/mailconfirm"
 )
 
@@ -96,7 +97,7 @@ func openVector(t *testing.T, in, out map[string]string) (Content, error) {
 		if !bytes.Equal(l.ID[:], unhex(t, out["id"])) || !bytes.Equal(l.Key, unhex(t, out["link_key"])) {
 			t.Fatal("fragment fields")
 		}
-		if !bytes.Equal(o.k.enc, unhex(t, out["key"])) || !bytes.Equal(o.Access(), unhex(t, out["access"])) {
+		if !bytes.Equal(o.k.Enc, unhex(t, out["key"])) || !bytes.Equal(o.Access(), unhex(t, out["access"])) {
 			t.Fatal("key schedule")
 		}
 		v := Verifier(o.Access())
@@ -104,9 +105,9 @@ func openVector(t *testing.T, in, out map[string]string) (Content, error) {
 			t.Fatal("verifier")
 		}
 		if l.Password {
-			p, err := passwordKey(in["password"], l.ID)
-			if err != nil || !bytes.Equal(p, unhex(t, out["password_key"])) {
-				t.Fatal("password key", err)
+			p, ok := linkkey.Share.PasswordKey(in["password"], l.ID)
+			if !ok || !bytes.Equal(p, unhex(t, out["password_key"])) {
+				t.Fatal("password key")
 			}
 		}
 		if out["mail_key"] != "" {

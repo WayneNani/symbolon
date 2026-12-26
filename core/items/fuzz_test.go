@@ -61,25 +61,6 @@ func FuzzOpen(f *testing.F) {
 	})
 }
 
-func FuzzDecodeHeader(f *testing.F) {
-	fx := newFixture(f)
-	s := fx.seal(f, ID{1}, 0, login("a"))
-	f.Add(encode(f, s.Header))
-	f.Add([]byte{0xa1, 0x61, 0x76, 0x02})
-	f.Fuzz(func(t *testing.T, b []byte) {
-		h, err := DecodeHeader(b)
-		if err != nil {
-			if !knownError(err) {
-				t.Fatalf("unexpected error type %v", err)
-			}
-			return
-		}
-		if h.V != 1 || !bytes.Equal(encode(t, h), b) {
-			t.Fatal("accepted header is not canonical v1")
-		}
-	})
-}
-
 func FuzzDecodeSignedHead(f *testing.F) {
 	c := newChain(f)
 	f.Add(c.genesisStep(f).Head)

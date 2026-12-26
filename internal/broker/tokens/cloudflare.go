@@ -366,7 +366,7 @@ func parseCloudflareList(b []byte) ([]cloudflareToken, error) {
 	return out, nil
 }
 
-// Reap deletes the broker tokens of the collection whose end (in their name, parseBrokerName) lies before now and
+// Reap deletes the broker tokens of the collection whose end (in their name, parseNamed) lies before now and
 // returns how many it deleted. It lists up to cloudflareMaxPages pages first and then deletes; a token that is
 // already gone (404) is not counted. Names outside the grammar (the parent token among them) are never touched.
 // The first failure ends the run.

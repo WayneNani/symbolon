@@ -98,7 +98,7 @@ func emergencyCalls(t *testing.T, e *env, owner, reader, writer, stranger *clien
 				auth = e.registerEmergency(p.account)
 				e.connect(p.account, others(p)...)
 			}
-			_, err := p.emerg.CreateEmergencySetup(ctx, req(setupReq(auth, others(p)...)))
+			_, err := p.emerg.CreateEmergencySetup(ctx, setupReq(auth, others(p)...))
 			if p == owner && code(err) == connect.CodeAborted {
 				return nil // allowed, but the owner has the setups of the rows below already (EA-33)
 			}
@@ -109,36 +109,36 @@ func emergencyCalls(t *testing.T, e *env, owner, reader, writer, stranger *clien
 			if p.account != (store.ID{}) {
 				auth = e.adminSetup(p.account, others(p)...)
 			}
-			_, err := p.emerg.DeleteEmergencySetup(ctx, req(&symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]}))
+			_, err := p.emerg.DeleteEmergencySetup(ctx, &symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]})
 			return err
 		}},
 		"ListEmergencyShares": {"symbolon.v1.EmergencyService.ListEmergencyShares", func(ctx context.Context, p *client) error {
-			_, err := p.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{}))
+			_, err := p.emerg.ListEmergencyShares(ctx, &symbolonv1.ListEmergencySharesRequest{})
 			return err
 		}},
 		"CreateEmergencyRequest for the owner's setup": {"symbolon.v1.EmergencyService.CreateEmergencyRequest", func(ctx context.Context, p *client) error {
 			id := randID()
-			_, err := p.emerg.CreateEmergencyRequest(ctx, req(&symbolonv1.CreateEmergencyRequestRequest{RequestId: id[:],
-				OwnerAccount: owner.account[:], AuthorityId: setup[:], Request: []byte("request")}))
+			_, err := p.emerg.CreateEmergencyRequest(ctx, &symbolonv1.CreateEmergencyRequestRequest{RequestId: id[:],
+				OwnerAccount: owner.account[:], AuthorityId: setup[:], Request: []byte("request")})
 			return err
 		}},
 		"ListEmergencyRequests": {"symbolon.v1.EmergencyService.ListEmergencyRequests", func(ctx context.Context, p *client) error {
-			_, err := p.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{Scope: symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN}))
+			_, err := p.emerg.ListEmergencyRequests(ctx, &symbolonv1.ListEmergencyRequestsRequest{Scope: symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN})
 			return err
 		}},
 		"VetoEmergencyRequest of a request against the owner's setup": {"symbolon.v1.EmergencyService.VetoEmergencyRequest", func(ctx context.Context, p *client) error {
 			r := e.adminRequest(owner.account, vetoSetup, writer.account, 0)
-			_, err := p.emerg.VetoEmergencyRequest(ctx, req(&symbolonv1.VetoEmergencyRequestRequest{RequestId: r[:]}))
+			_, err := p.emerg.VetoEmergencyRequest(ctx, &symbolonv1.VetoEmergencyRequestRequest{RequestId: r[:]})
 			return err
 		}},
 		"PutEmergencyRelease for the reader's request after the waiting period": {"symbolon.v1.EmergencyService.PutEmergencyRelease", func(ctx context.Context, p *client) error {
 			r := e.adminRequest(owner.account, releaseSetup, reader.account, 2*week)
-			_, err := p.emerg.PutEmergencyRelease(ctx, req(&symbolonv1.PutEmergencyReleaseRequest{RequestId: r[:],
-				Envelope: []byte("release")}))
+			_, err := p.emerg.PutEmergencyRelease(ctx, &symbolonv1.PutEmergencyReleaseRequest{RequestId: r[:],
+				Envelope: []byte("release")})
 			return err
 		}},
 		"ListEmergencyReleases of the reader's request": {"symbolon.v1.EmergencyService.ListEmergencyReleases", func(ctx context.Context, p *client) error {
-			_, err := p.emerg.ListEmergencyReleases(ctx, req(&symbolonv1.ListEmergencyReleasesRequest{RequestId: readerReq[:]}))
+			_, err := p.emerg.ListEmergencyReleases(ctx, &symbolonv1.ListEmergencyReleasesRequest{RequestId: readerReq[:]})
 			return err
 		}},
 	}
@@ -152,7 +152,7 @@ func TestEmergencyFlow(t *testing.T) {
 	owner := e.signUp("owner")
 	a, b, c := e.signUp("trustee-a"), e.signUp("trustee-b"), e.signUp("trustee-c")
 	auth := e.registerEmergency(owner.account)
-	if _, err := owner.emerg.CreateEmergencySetup(ctx, req(setupReq(auth, a, b))); code(err) != connect.CodeInvalidArgument {
+	if _, err := owner.emerg.CreateEmergencySetup(ctx, setupReq(auth, a, b)); code(err) != connect.CodeInvalidArgument {
 		t.Fatalf("setup with strangers as trustees (EA-33): %v", err)
 	}
 	e.connect(owner.account, a, b, c)
@@ -165,44 +165,44 @@ func TestEmergencyFlow(t *testing.T) {
 		{AuthorityId: auth[:], Threshold: 3, WaitSeconds: week, Shares: setupReq(auth, a, b).Shares}, // k > n
 	}
 	for i, r := range bad {
-		if _, err := owner.emerg.CreateEmergencySetup(ctx, req(r)); code(err) != connect.CodeInvalidArgument {
+		if _, err := owner.emerg.CreateEmergencySetup(ctx, r); code(err) != connect.CodeInvalidArgument {
 			t.Fatalf("bad setup %d: %v", i, err)
 		}
 	}
-	must(owner.emerg.CreateEmergencySetup(ctx, req(setupReq(auth, a, b, c))))
-	if _, err := owner.emerg.CreateEmergencySetup(ctx, req(setupReq(auth, a, b))); code(err) != connect.CodeAborted {
+	must(owner.emerg.CreateEmergencySetup(ctx, setupReq(auth, a, b, c)))
+	if _, err := owner.emerg.CreateEmergencySetup(ctx, setupReq(auth, a, b)); code(err) != connect.CodeAborted {
 		t.Fatalf("second setup: %v", err)
 	}
-	shares := must(b.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{}))).Msg.GetShares()
+	shares := must(b.emerg.ListEmergencyShares(ctx, &symbolonv1.ListEmergencySharesRequest{})).GetShares()
 	if len(shares) != 1 || shares[0].GetIndex() != 2 || shares[0].GetWaitSeconds() != week || shares[0].GetThreshold() != 2 {
 		t.Fatalf("shares of b: %v", shares)
 	}
-	if n := len(must(owner.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{}))).Msg.GetShares()); n != 0 {
+	if n := len(must(owner.emerg.ListEmergencyShares(ctx, &symbolonv1.ListEmergencySharesRequest{})).GetShares()); n != 0 {
 		t.Fatal("the owner holds no share")
 	}
 
 	// a request by a; b and c see it, so does the owner; the owner's co-trustee logs are readable (EA-28)
 	rid := randID()
-	created := must(a.emerg.CreateEmergencyRequest(ctx, req(&symbolonv1.CreateEmergencyRequestRequest{RequestId: rid[:],
-		OwnerAccount: owner.account[:], AuthorityId: auth[:], Request: []byte("signed")}))).Msg.GetCreatedAt()
+	created := must(a.emerg.CreateEmergencyRequest(ctx, &symbolonv1.CreateEmergencyRequestRequest{RequestId: rid[:],
+		OwnerAccount: owner.account[:], AuthorityId: auth[:], Request: []byte("signed")})).GetCreatedAt()
 	if created == nil {
 		t.Fatal("no server time")
 	}
 	own, trustee := symbolonv1.EmergencyScope_EMERGENCY_SCOPE_OWN, symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE
 	for x, scope := range map[*client]symbolonv1.EmergencyScope{owner: own, b: trustee, c: trustee} {
-		rs := must(x.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{Scope: scope}))).Msg.GetRequests()
+		rs := must(x.emerg.ListEmergencyRequests(ctx, &symbolonv1.ListEmergencyRequestsRequest{Scope: scope})).GetRequests()
 		if len(rs) != 1 || string(rs[0].GetRequest()) != "signed" || rs[0].GetVetoed() {
 			t.Fatalf("requests: %v", rs)
 		}
 	}
 	for _, pair := range [][2]*client{{a, owner}, {owner, a}, {b, a}} {
-		if _, err := pair[0].share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: pair[1].account[:]})); err != nil {
+		if _, err := pair[0].share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: pair[1].account[:]}); err != nil {
 			t.Fatalf("linked log: %v", err)
 		}
 	}
 	listed := func(x *client, m *symbolonv1.ListEmergencyRequestsRequest) (int, bool) {
 		t.Helper()
-		r := must(x.emerg.ListEmergencyRequests(ctx, req(m))).Msg
+		r := must(x.emerg.ListEmergencyRequests(ctx, m))
 		return len(r.GetRequests()), r.GetHasMore()
 	}
 	for _, x := range []struct {
@@ -221,24 +221,24 @@ func TestEmergencyFlow(t *testing.T) {
 		}
 	}
 	for _, m := range []*symbolonv1.ListEmergencyRequestsRequest{{}, {Scope: 3}, {Scope: own, PageSize: 257}, {Scope: own, AfterRequestId: []byte{1}}} {
-		_, err := owner.emerg.ListEmergencyRequests(ctx, req(m))
+		_, err := owner.emerg.ListEmergencyRequests(ctx, m)
 		expect(t, "invalid listing", err, connect.CodeInvalidArgument)
 	}
-	_, err := b.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{AfterOwnerAccount: owner.account[:]}))
+	_, err := b.emerg.ListEmergencyShares(ctx, &symbolonv1.ListEmergencySharesRequest{AfterOwnerAccount: owner.account[:]})
 	expect(t, "half a cursor", err, connect.CodeInvalidArgument)
-	if r := must(b.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{OwnerAccount: owner.account[:],
-		AfterOwnerAccount: owner.account[:], AfterAuthorityId: auth[:]}))).Msg; len(r.GetShares()) != 0 || r.GetHasMore() {
+	if r := must(b.emerg.ListEmergencyShares(ctx, &symbolonv1.ListEmergencySharesRequest{OwnerAccount: owner.account[:],
+		AfterOwnerAccount: owner.account[:], AfterAuthorityId: auth[:]})); len(r.GetShares()) != 0 || r.GetHasMore() {
 		t.Fatalf("shares after the last one: %v", r)
 	}
 
 	stranger := e.signUp("stranger")
-	if _, err := stranger.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: owner.account[:]})); code(err) != connect.CodeNotFound {
+	if _, err := stranger.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: owner.account[:]}); code(err) != connect.CodeNotFound {
 		t.Fatalf("stranger reads the owner's log: %v", err)
 	}
 
 	// releases: not before the waiting period, not by the requester
 	put := func(x *client, id store.ID) error {
-		_, err := x.emerg.PutEmergencyRelease(ctx, req(&symbolonv1.PutEmergencyReleaseRequest{RequestId: id[:], Envelope: []byte("r")}))
+		_, err := x.emerg.PutEmergencyRelease(ctx, &symbolonv1.PutEmergencyReleaseRequest{RequestId: id[:], Envelope: []byte("r")})
 		return err
 	}
 	if err := put(b, rid); code(err) != connect.CodeInvalidArgument {
@@ -256,7 +256,7 @@ func TestEmergencyFlow(t *testing.T) {
 	if err := put(b, rid); code(err) != connect.CodeAborted {
 		t.Fatalf("second release: %v", err)
 	}
-	rels := must(a.emerg.ListEmergencyReleases(ctx, req(&symbolonv1.ListEmergencyReleasesRequest{RequestId: rid[:]}))).Msg.GetReleases()
+	rels := must(a.emerg.ListEmergencyReleases(ctx, &symbolonv1.ListEmergencyReleasesRequest{RequestId: rid[:]})).GetReleases()
 	if len(rels) != 1 || rels[0].GetIndex() != 2 {
 		t.Fatalf("releases: %v", rels)
 	}
@@ -266,11 +266,11 @@ func TestEmergencyFlow(t *testing.T) {
 	if err != nil || kind != "emergency" {
 		t.Fatalf("emergency sign-in while open: %v %q", err, kind)
 	}
-	if _, err := b.emerg.VetoEmergencyRequest(ctx, req(&symbolonv1.VetoEmergencyRequestRequest{RequestId: rid[:]})); code(err) != connect.CodeNotFound {
+	if _, err := b.emerg.VetoEmergencyRequest(ctx, &symbolonv1.VetoEmergencyRequestRequest{RequestId: rid[:]}); code(err) != connect.CodeNotFound {
 		t.Fatalf("veto by a trustee: %v", err)
 	}
-	must(owner.emerg.VetoEmergencyRequest(ctx, req(&symbolonv1.VetoEmergencyRequestRequest{RequestId: rid[:]})))
-	if n := len(must(a.emerg.ListEmergencyReleases(ctx, req(&symbolonv1.ListEmergencyReleasesRequest{RequestId: rid[:]}))).Msg.GetReleases()); n != 0 {
+	must(owner.emerg.VetoEmergencyRequest(ctx, &symbolonv1.VetoEmergencyRequestRequest{RequestId: rid[:]}))
+	if n := len(must(a.emerg.ListEmergencyReleases(ctx, &symbolonv1.ListEmergencyReleasesRequest{RequestId: rid[:]})).GetReleases()); n != 0 {
 		t.Fatal("releases kept after the veto")
 	}
 	if err := put(c, rid); code(err) != connect.CodeInvalidArgument {
@@ -283,8 +283,8 @@ func TestEmergencyFlow(t *testing.T) {
 	// at most 2 open requests per requester and setup (EA-31)
 	for i := range 3 {
 		id := randID()
-		_, err := b.emerg.CreateEmergencyRequest(ctx, req(&symbolonv1.CreateEmergencyRequestRequest{RequestId: id[:],
-			OwnerAccount: owner.account[:], AuthorityId: auth[:], Request: []byte("r")}))
+		_, err := b.emerg.CreateEmergencyRequest(ctx, &symbolonv1.CreateEmergencyRequestRequest{RequestId: id[:],
+			OwnerAccount: owner.account[:], AuthorityId: auth[:], Request: []byte("r")})
 		if want := connect.Code(0); i == 2 {
 			want = connect.CodeResourceExhausted
 			if code(err) != want {
@@ -295,11 +295,11 @@ func TestEmergencyFlow(t *testing.T) {
 		}
 	}
 
-	must(owner.emerg.DeleteEmergencySetup(ctx, req(&symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]})))
-	if _, err := owner.emerg.DeleteEmergencySetup(ctx, req(&symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]})); code(err) != connect.CodeNotFound {
+	must(owner.emerg.DeleteEmergencySetup(ctx, &symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]}))
+	if _, err := owner.emerg.DeleteEmergencySetup(ctx, &symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]}); code(err) != connect.CodeNotFound {
 		t.Fatalf("second delete: %v", err)
 	}
-	if n := len(must(b.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{}))).Msg.GetShares()); n != 0 {
+	if n := len(must(b.emerg.ListEmergencyShares(ctx, &symbolonv1.ListEmergencySharesRequest{})).GetShares()); n != 0 {
 		t.Fatal("shares kept after the delete")
 	}
 }
@@ -317,7 +317,7 @@ func TestEmergencyStorageFailures(t *testing.T) {
 	owner, a, b := e.signUp("owner"), e.signUp("trustee-a"), e.signUp("trustee-b")
 	auth := e.adminSetup(owner.account, a, b)
 	rid := e.adminRequest(owner.account, auth, a.account, 2*week)
-	if _, err := b.emerg.PutEmergencyRelease(ctx, req(&symbolonv1.PutEmergencyReleaseRequest{RequestId: rid[:], Envelope: []byte("r")})); err != nil {
+	if _, err := b.emerg.PutEmergencyRelease(ctx, &symbolonv1.PutEmergencyReleaseRequest{RequestId: rid[:], Envelope: []byte("r")}); err != nil {
 		t.Fatal(err)
 	}
 	fresh := e.registerEmergency(owner.account)
@@ -326,38 +326,38 @@ func TestEmergencyStorageFailures(t *testing.T) {
 		do          func() error
 	}{
 		{"setup", "emergency_setups", func() error {
-			_, err := owner.emerg.CreateEmergencySetup(ctx, req(setupReq(fresh, a, b)))
+			_, err := owner.emerg.CreateEmergencySetup(ctx, setupReq(fresh, a, b))
 			return err
 		}},
 		{"delete", "emergency_setups", func() error {
-			_, err := owner.emerg.DeleteEmergencySetup(ctx, req(&symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]}))
+			_, err := owner.emerg.DeleteEmergencySetup(ctx, &symbolonv1.DeleteEmergencySetupRequest{AuthorityId: auth[:]})
 			return err
 		}},
 		{"shares", "emergency_shares", func() error {
-			_, err := a.emerg.ListEmergencyShares(ctx, req(&symbolonv1.ListEmergencySharesRequest{}))
+			_, err := a.emerg.ListEmergencyShares(ctx, &symbolonv1.ListEmergencySharesRequest{})
 			return err
 		}},
 		{"request", "emergency_requests", func() error {
 			id := randID()
-			_, err := a.emerg.CreateEmergencyRequest(ctx, req(&symbolonv1.CreateEmergencyRequestRequest{RequestId: id[:],
-				OwnerAccount: owner.account[:], AuthorityId: auth[:], Request: []byte("q")}))
+			_, err := a.emerg.CreateEmergencyRequest(ctx, &symbolonv1.CreateEmergencyRequestRequest{RequestId: id[:],
+				OwnerAccount: owner.account[:], AuthorityId: auth[:], Request: []byte("q")})
 			return err
 		}},
 		{"requests", "emergency_requests", func() error {
-			_, err := a.emerg.ListEmergencyRequests(ctx, req(&symbolonv1.ListEmergencyRequestsRequest{Scope: symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE}))
+			_, err := a.emerg.ListEmergencyRequests(ctx, &symbolonv1.ListEmergencyRequestsRequest{Scope: symbolonv1.EmergencyScope_EMERGENCY_SCOPE_TRUSTEE})
 			return err
 		}},
 		{"veto", "emergency_requests", func() error {
-			_, err := owner.emerg.VetoEmergencyRequest(ctx, req(&symbolonv1.VetoEmergencyRequestRequest{RequestId: rid[:]}))
+			_, err := owner.emerg.VetoEmergencyRequest(ctx, &symbolonv1.VetoEmergencyRequestRequest{RequestId: rid[:]})
 			return err
 		}},
 		{"release", "emergency_releases", func() error {
 			r2 := e.adminRequest(owner.account, auth, a.account, 2*week)
-			_, err := b.emerg.PutEmergencyRelease(ctx, req(&symbolonv1.PutEmergencyReleaseRequest{RequestId: r2[:], Envelope: []byte("r")}))
+			_, err := b.emerg.PutEmergencyRelease(ctx, &symbolonv1.PutEmergencyReleaseRequest{RequestId: r2[:], Envelope: []byte("r")})
 			return err
 		}},
 		{"releases", "emergency_releases", func() error {
-			_, err := a.emerg.ListEmergencyReleases(ctx, req(&symbolonv1.ListEmergencyReleasesRequest{RequestId: rid[:]}))
+			_, err := a.emerg.ListEmergencyReleases(ctx, &symbolonv1.ListEmergencyReleasesRequest{RequestId: rid[:]})
 			return err
 		}},
 	}

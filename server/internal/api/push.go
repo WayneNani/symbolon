@@ -22,23 +22,23 @@ var (
 	errBadPushArg = connect.NewError(connect.CodeInvalidArgument, errors.New("invalid input"))
 )
 
-func (s pushServer) GetPushConfig(ctx context.Context, _ *connect.Request[symbolonv1.GetPushConfigRequest]) (*connect.Response[symbolonv1.GetPushConfigResponse], error) {
+func (s pushServer) GetPushConfig(ctx context.Context, _ *symbolonv1.GetPushConfigRequest) (*symbolonv1.GetPushConfigResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	subscribed, err := s.st.PushSubscribed(ctx, id)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.GetPushConfigResponse{Enabled: len(s.pushOrigins) > 0,
-		Origins: s.pushOrigins, Subscribed: subscribed}), nil
+	return &symbolonv1.GetPushConfigResponse{Enabled: len(s.pushOrigins) > 0,
+		Origins: s.pushOrigins, Subscribed: subscribed}, nil
 }
 
-func (s pushServer) RegisterPush(ctx context.Context, req *connect.Request[symbolonv1.RegisterPushRequest]) (*connect.Response[symbolonv1.RegisterPushResponse], error) {
+func (s pushServer) RegisterPush(ctx context.Context, m *symbolonv1.RegisterPushRequest) (*symbolonv1.RegisterPushResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	if len(s.pushOrigins) == 0 {
 		return nil, errPushOff
@@ -46,26 +46,19 @@ func (s pushServer) RegisterPush(ctx context.Context, req *connect.Request[symbo
 	if id.Authority == ([16]byte{}) {
 		return nil, errNoDevice
 	}
-	m := req.Msg
 	if push.CheckEndpoint(m.GetEndpoint(), s.pushOrigins) != nil {
 		return nil, errBadPushArg
 	}
 	if crypto.WebPushCheckKeys(m.GetP256Dh(), m.GetAuth()) != nil {
 		return nil, errBadPushArg
 	}
-	if err := s.st.RegisterPush(ctx, id, m.GetEndpoint(), m.GetP256Dh(), m.GetAuth()); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.RegisterPushResponse{}), nil
+	return &symbolonv1.RegisterPushResponse{}, s.st.RegisterPush(ctx, id, m.GetEndpoint(), m.GetP256Dh(), m.GetAuth())
 }
 
-func (s pushServer) UnregisterPush(ctx context.Context, _ *connect.Request[symbolonv1.UnregisterPushRequest]) (*connect.Response[symbolonv1.UnregisterPushResponse], error) {
+func (s pushServer) UnregisterPush(ctx context.Context, _ *symbolonv1.UnregisterPushRequest) (*symbolonv1.UnregisterPushResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	if err := s.st.UnregisterPush(ctx, id); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.UnregisterPushResponse{}), nil
+	return &symbolonv1.UnregisterPushResponse{}, s.st.UnregisterPush(ctx, id)
 }

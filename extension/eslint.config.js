@@ -78,9 +78,15 @@ export default tseslint.config(
     rules: { 'no-console': 'off' },
   },
   {
-    // The end-to-end test (OI-133) is not part of the extension: it runs Node in a container and drives Chromium.
+    // The end-to-end tests (OI-133, make ui-e2e) are not part of the extension: they run Node in a container and drive
+    // Chromium; the functions they pass to the page use its window.
     files: ['e2e/*.mjs'],
-    languageOptions: { globals: { process: 'readonly', URL: 'readonly' } },
-    rules: { 'no-restricted-globals': 'off', 'no-restricted-properties': 'off', 'no-restricted-syntax': 'off' },
+    languageOptions: { globals: { process: 'readonly', console: 'readonly', URL: 'readonly', window: 'readonly' } },
+    rules: {
+      'no-console': 'off',
+      'no-restricted-globals': 'off',
+      'no-restricted-properties': 'off',
+      'no-restricted-syntax': 'off',
+    },
   },
 );

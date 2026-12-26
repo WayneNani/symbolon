@@ -547,7 +547,7 @@ wrapping of the test writer (ppk.go:426 #1763, #1766, #1768) by `TestPPKWriteBlo
   never match the public key (Ed25519 seed, ECDSA scalar, RSA `Validate`), so the key is refused with `ErrSSHKey`.
 - ppk.go:295 #1673 ROR `r.pos >= len(r.lines)` → `==`: the position grows by one line at a time, and `blob` never
   moves it beyond the last line.
-- ppk.go:327 #1692 ROR `r.pos+n > len(r.lines)` → `>=`: a blob that ends at the last line leaves no line for the
+- ppk.go:327 #1692 ROR `count > len(r.lines) − r.pos` → `>=`: a blob that ends at the last line leaves no line for the
   field that always follows it (`Private-Lines`, `Key-Derivation`, `Private-MAC`), whose name check then fails.
 
 The other survivors are loop bounds that cannot be passed (argon2.go:225 #158 `index < segments`, 357 #282 and 361

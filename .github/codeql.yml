@@ -1,0 +1,12 @@
+# Configuration of the CodeQL analysis (nightly.yml, job codeql). It reports to the repository's "Security" tab and
+# blocks nothing.
+queries:
+  - uses: security-extended
+query-filters:
+  # Every logger writes JSON or quoted text (log/slog), so a value cannot forge a line.
+  - exclude:
+      id: go/log-injection
+  # Hashes that a format or protocol prescribes (PuTTY, KeePass, Have I Been Pwned) and the SHA-256 of the key schedule,
+  # none of which stores a password; gosec checks every use of a weak hash (golangci-lint).
+  - exclude:
+      id: go/weak-sensitive-data-hashing

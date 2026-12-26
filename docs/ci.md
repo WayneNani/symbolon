@@ -16,7 +16,7 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 | `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli` (vier Teile), `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `macos`, `runtime`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
+| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `codeql` (Matrix), `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
 | `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**` und `release/flatpak/**`, von Hand | `flatpak`, `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
@@ -130,6 +130,10 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
 
 - **advisories** (jede Nacht): `make vuln` und `npm audit --audit-level=moderate` aller Lockfiles (`ui`, `share`,
   `extension`, `extension/e2e`, `tools/stryker`). Das ist der Teil, dessen Ergebnis sich ohne Code-Änderung ändert.
+- **codeql** (Matrix Go, TypeScript): verfolgt nicht vertrauenswürdige Eingaben durch den Code (`.github/codeql.yml`: Abfragen
+  `security-extended` mit begründeten Ausnahmen). Funde stehen im Repository unter „Security“, sichtbar nur mit
+  Schreibrecht, und machen keinen Lauf rot. Kotlin ist nicht dabei. Lokal: CodeQL-CLI, `codeql database create
+  --codescanning-config=.github/codeql.yml` und `codeql database analyze`.
 - **changed:** Der Rest läuft nur, wenn `main` seit dem letzten erfolgreichen Nachtlauf weitergegangen ist; auf
   demselben Code brächte der Mutationstest dasselbe Ergebnis. Sonntags (03:47 UTC) und von Hand läuft immer alles.
 - **full-ci:** ruft `ci.yml` auf (`workflow_call`), also jeden Job einschließlich Android und `extension-e2e`.

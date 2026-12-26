@@ -15,7 +15,8 @@ should never hold them permanently, and where possible never hold them at all. T
 Rules are numbered AG-1… (approval) and PX-1… (proxy); allow rules restrict a secret to methods and paths (AG-16,
 PX-13); a broker can mint short-lived tokens (AG-17…AG-19) and SSH certificates for a key that never leaves the agent
 side (AG-20…AG-22, PX-14…PX-18); a secret can release TOTP one-time codes whose key never leaves the device
-(AG-23…AG-26); a confirmation code lets the human match a dialog to the session that asked (AG-27, PX-19).
+(AG-23…AG-26); a confirmation code lets the human match a dialog to the session that asked (AG-27, PX-19). A hint in
+the push ping lets the notification of a locked phone name the request (AG-28…AG-30).
 Models: M16 (`formal/m16-agent-approval.pv`, §8), M18 and M18b (§9).
 Implementation: `core/agent` (formats, checks; strict package), `core/items` (the agent record, §2.2), `core/sync`
 (the device side), `core/machine` (the agent side's account log), `server` (`AgentService`),
@@ -168,11 +169,33 @@ purpose, nor whether a key is present (OI-242).
 - AG-8 (server, §3.1): stores the envelope for at most 10 minutes under the request id, bound to the calling
   machine; at most 4 open requests per machine and 32 per account; pings the account's subscribed devices (17 NT-1).
 
+**Hints.** A locked phone cannot open the request envelope: the account identity is behind the platform's user
+authentication (07 §2.5). So that its notification can still say which agent asks for what, the agent side sends the
+request a second time, under a symmetric key that serves this purpose only:
+
+- AG-28 (hint key): `K_hint = HKDF(ikm = seed of the account identity of the current epoch, salt = the agent's machine
+  id, info = LABEL("agent-hint-key"), L = 32)`. Every device of the account can compute it; the agent gets it as
+  `hint_key` in every decision, a denial as well (AG-11), and keeps it in its machine state (07 §6). The server never
+  has it. After a rotation of the identity (AG-14) the next decision brings the new key.
+- AG-29 (hint): `hint = CAEAD(K_hint, "agent-hint", {account, agent}, pad(CBOR(AgentRequest), 1024))`, 1097 bytes, sent
+  with `CreateAgentRequest`; without a `K_hint` (before the first decision) the request has no hint. The server puts the
+  hint of the account's newest open request into the pings it sends (17 NT-4).
+- AG-30 (hint table, locked app): after every unlock and sync the app replaces its hint table `{account, [{agent, name,
+  K_hint}]}`, built from the live agent records of the own account (AG-6), and stores it under a Keystore key that
+  needs no user authentication; switching notifications off deletes it. It holds no handle, title or value. While locked
+  the app opens the slot of a checked ping with it: a known machine id, a hint that opens and decodes strictly (§3),
+  `created` within the bounds of AG-9. Then it shows the notification of 17 NT-24, otherwise the one of 17 NT-13.
+- A hint **decides nothing**. It proves only that the agent (or a device of the account) wrote it, not that the record
+  allows the request: approval needs the unlocked app, the request envelope and every check of AG-9, and `request_hash`
+  is taken from there (AG-10). No key, value or grant depends on `K_hint`; whoever learns it (the agent identity, L3; a
+  rooted phone) can read and make up notifications of that agent, which leads to a dialog only if a valid request
+  exists. M16 does not model it.
+
 ### 3.1 Server (`AgentService`)
 
 | RPC | Privilege | Effect |
 |---|---|---|
-| `CreateAgentRequest(request, envelope)` | `agent.request` (machine session) | stores an open request (AG-8); `RESOURCE_EXHAUSTED` over the limits, `ALREADY_EXISTS` for a used id |
+| `CreateAgentRequest(request, envelope, ?hint)` | `agent.request` (machine session) | stores an open request (AG-8) and its hint (AG-29); `RESOURCE_EXHAUSTED` over the limits, `ALREADY_EXISTS` for a used id |
 | `GetAgentDecision(request)` | `agent.request` | the decision envelope once stored (`ready`), only for the calling machine's own request |
 | `ListAgentRequests()` | `account.read` | the open requests of the account: id, machine id, envelope, server time (hints) |
 | `PutAgentDecision(request, envelope)` | `account.write` | stores the decision once, only for an open, undecided, unexpired request of the account; `NOT_FOUND` otherwise |
@@ -207,7 +230,8 @@ of this section.
   <title>" and that the TOTP key stays on the device, AG-23), the destination host, the mode ("injected by symbolon-proxy" or "plaintext
   to the agent process"), the allowed requests (the secret's rules, AG-16, or "every request to the destination";
   in plain mode marked as advisory), the window, the request time and the purpose **quoted and marked as stated by the agent,
-  unverified**. The purpose is shown only after AG-9 passed; it never changes a decision. Approve and deny need an
+  unverified**. In the dialog the purpose is shown only after AG-9 passed (in a notification also from a hint, AG-30);
+  it never changes a decision. Approve and deny need an
   explicit action; there is no default button and no approval that covers more than one request. The answer names
   the request shown by its id **and its `request_hash`**: at the decision the device lists and checks the requests
   again (AG-9) and decides only if the request it re-opens under that id has exactly that hash, otherwise nothing is
@@ -248,6 +272,7 @@ AgentDecision = { v: 1, decision: "approve" | "deny",
                   ?window: uint,           # approve only: min(request window, the secret's window); for a code also its period's end (AG-24)
                   ?allow: [AgentRule],     # approve only: the secret's allow rules (AG-16), if it has any
                   ?totp: true,             # approve only: value is a TOTP code (AG-25)
+                  hint_key: bytes(32),     # K_hint of the agent (AG-28)
                   approver: id,            # the approving device authority
                   at: uint }               # the device's clock
 ctx_dec      = { op: "agent-decision", account, agent, request, request_hash }
@@ -378,14 +403,15 @@ output ("Bestätigungscode … vergleiche ihn mit der Ausgabe des Agenten").
 
 The Android app (OI-243) decides with the same logic (`mobile.AgentRequests` lists every request that passed AG-9,
 `mobile.DecideAgent` decides by id and `request_hash` and answers `changed` for another request under the id, nothing
-decided). A ping only starts the normal sync (17 NT-12) and names no event (NT-5), so the app learns of a request only
-from that sync:
+decided). A ping only starts the normal sync (17 NT-12):
 
-- While the app is unlocked, a sync after a ping that finds an open request posts one notification with a fixed text
-  and id, "Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden." It names no agent, secret, host or
-  code (it may show on the lock screen); it goes with the unlock and when the approval screen shows a request. While
-  the app is locked (it locks when the screen turns off) the ping shows only the content-free notification of 17
-  NT-13, and the unlock lists the requests.
+- While the app is unlocked, a sync after a ping that finds an open request posts one notification (fixed id) with the
+  agent, the secret, the destination and the purpose of the oldest one, all from the checked request (AG-10). While the
+  app is locked (it locks when the screen turns off) the same notification comes from the hint in the ping (AG-30) and
+  names the handle instead of the item's title; without a hint that opens, the ping shows only the content-free
+  notification of 17 NT-13. A lock screen that hides sensitive content shows the fixed text "Ein Agent fragt nach einem
+  Geheimnis. Entsperren, um zu entscheiden." instead. The notification goes with the unlock and when the approval screen
+  shows a request; the confirmation code is never in it.
 - After an unlock, a sync, the app's return to the front from the vault list and a tap on the notification, the app
   shows the approval screen (also reachable from the menu, "Anfragen von Agenten"): one request at a time with
   everything of AG-10, the fingerprint under the agent's name and the confirmation code with the note to compare it.
@@ -566,6 +592,7 @@ HTTP socket (PX-20). TLS interception stays an open option for tools that can do
 | Server compares envelope sizes (approve vs deny, which secret) | requests and decisions are padded to one size each (§3, AG-11) |
 | Agent process uses the echo redaction as an oracle (makes the API reflect guesses) | PX-12: no value shorter than 16 bytes in mode `proxy`; random tokens only (L2) |
 | Agent process writes a misleading purpose ("routine check") | AG-10: marked as unverified, the authenticated facts (agent, secret, host, window) come first |
+| Server or push service makes up a notification to lure the human into an approval | a hint opens only under `K_hint`, bound to the agent, and only for 10 minutes (AG-28…AG-30); it decides nothing: the dialog after the unlock shows only requests that passed AG-9 (`TestRule_AG_HintForDevicesOnly`) |
 | Agent process floods the human with requests | 4 open requests per machine at the server, one open approval per (handle, host) in the proxy |
 | Other local processes use the proxy | PX-2 token, kept out of stdout and the journal (only the proxy's user reads the token file) |
 | The network between agent and broker (or the agent process) has another SSH key certified than the one the human saw | the key travels in the signed request (fingerprint in the dialog, AG-10, AG-20) and, sealed to the broker, in the grant; the redemption has no key; the agent side refuses a certificate for another key (AG-21; 22 BR-42; M18b K1, S6) |
@@ -629,7 +656,8 @@ Limits:
 - **L4** (human): a human who approves everything gives the agent everything the record allows. The record bounds it
   (secrets, hosts, window, expiry).
 - **L5** (metadata): the server learns which machine asked, when, how often, and whether and when a device decided.
-  The sizes of request and decision reveal nothing more: both are padded to one size each (§3, AG-11; OI-242).
+  The sizes of request, hint and decision reveal nothing more: all are padded to one size each (§3, AG-11, AG-29;
+  OI-242). That a request has no hint tells the server that the agent never got a decision, which it knows.
 
 ## 8. Formal model M16
 

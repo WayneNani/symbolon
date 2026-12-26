@@ -198,6 +198,19 @@ func (m *Mobile) AgentRequests() ([]AgentApproval, error) {
 	return vs, nil
 }
 
+// AgentHints returns the encoded table that opens the hints of push pings while the app is locked (23 AG-30). It holds
+// keys: the platform stores it encrypted. Like AgentRequests it does not count as user activity.
+func (m *Mobile) AgentHints() ([]byte, error) {
+	a := m.b.app
+	t, err := online(a, context.Background(), func(ctx context.Context, s *session) (*agent.HintTable, error) {
+		return s.eng.AgentHints(ctx, s.d, s.agentVaults())
+	})
+	if err != nil {
+		return nil, codeOf(err)
+	}
+	return t.Encode(), nil
+}
+
 // DecideAgent approves (approve) or denies the agent request the screen showed, named by its id and its request hash
 // (AG-10, AG-11), with the checks and the decision of Bindings.AnswerAgentRequest. Only its error for another request
 // under the same id differs: CodeChanged instead of CodeIntegrity, so the app says that the request changed and shows

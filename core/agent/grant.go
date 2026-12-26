@@ -115,7 +115,7 @@ func DecideBroker(identity *crypto.AuthorityKeys, agentBundle, broker *crypto.Bu
 	ctx := brokerCtxBytes(opGrant, g.Account, g.Agent, g.Request, g.Broker)
 	genv := must(crypto.SCSeal(identity, broker, ctx, pad(must(cbor.Marshal(g)), GrantPayload)))
 	d := Decision{V: Version, Decision: Approve, Grant: genv, Window: w, Allow: s.Allow, Approver: approver, At: now}
-	return must(crypto.SCSeal(identity, agentBundle, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload))), nil
+	return d.seal(identity, agentBundle, r), nil
 }
 
 // BrokerOf returns the broker's machine id and kid that an approval's grant is addressed to (AG-19). The grant's

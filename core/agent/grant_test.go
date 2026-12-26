@@ -320,7 +320,7 @@ func TestOpenTokenRejects(t *testing.T) { // AG-19
 func TestDecisionWithGrant(t *testing.T) { // AG-12, AG-17
 	b := newBrokerWorld(t)
 	r := b.request(t)
-	ok := Decision{V: Version, Decision: Approve, Grant: []byte("g"), Window: 300, Approver: b.d.Authority(), At: t0}
+	ok := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Grant: []byte("g"), Window: 300, Approver: b.d.Authority(), At: t0}
 	mod := func(f func(*Decision)) []byte {
 		d := ok
 		f(&d)

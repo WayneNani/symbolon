@@ -24,7 +24,7 @@ func TestAgent(t *testing.T) {
 	ok(t, err)
 
 	r := logs.NewID()
-	ok(t, m.CreateAgentRequest(ctx, r, []byte("E")))
+	ok(t, m.CreateAgentRequest(ctx, r, []byte("E"), nil))
 	ready, _, err := m.GetAgentDecision(ctx, r)
 	ok(t, err)
 	if ready {

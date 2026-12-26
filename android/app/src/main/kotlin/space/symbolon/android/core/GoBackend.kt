@@ -387,6 +387,14 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun decideAgent(id: String, hash: String, approve: Boolean) = call { app.decideAgent(id, hash, approve) }
 
+    override fun agentHints(): ByteArray = call { app.agentHints() }
+
+    override fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint? = try {
+        Mobile.openAgentHint(table, slot).let { AgentHint(it.agent, it.handle, it.destination, it.purpose) }
+    } catch (_: Exception) {
+        null
+    }
+
     private fun parts(t: AutofillTarget): Pair<String, String> = when (t) {
         is AutofillTarget.Web -> Pair(t.origin, "")
         is AutofillTarget.App -> Pair("", t.packageName)

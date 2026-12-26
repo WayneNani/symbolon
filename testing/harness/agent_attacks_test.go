@@ -134,6 +134,54 @@ func (i *injected) AgentBundle(ctx context.Context, m logs.ID) (*crypto.Bundle, 
 	return i.Session.AgentBundle(ctx, m)
 }
 
+// TestRule_AG_HintForDevicesOnly (23 AG-28…AG-30): the server relays the hint of a request but can neither read it nor
+// make one up, show one agent's request under another agent's name or an old one as new; its size says nothing about
+// the request. A hint the device opened decides nothing: the request stays open.
+func TestRule_AG_HintForDevicesOnly(t *testing.T) {
+	s := newAgentScene(t)
+	s.human = func() { s.w.DecideAll(false) }
+	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), time.Minute, nil); !errors.Is(err, agent.ErrDenied) {
+		t.Fatal(err)
+	}
+	p := forgejo()
+	p.Purpose = "push the release tag"
+	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), p, 3*time.Second, nil); !errors.Is(err, agentclient.ErrTimeout) {
+		t.Fatal(err)
+	}
+	slot := s.w.Srv.AgentSlot(s.w.Account())
+	if len(slot) != agent.HintSlot || bytes.Contains(slot, []byte("forgejo")) || bytes.Contains(slot, []byte("release")) {
+		t.Fatalf("slot of %d bytes", len(slot))
+	}
+	other := s.w.NewAgent()
+	other.Register("claude-other", items.AgentSecret{Handle: "forgejo", Item: items.ID(s.w.Secret("t", "tok-9-not-a-secret-x")),
+		Hosts: []string{"api.example.org"}})
+	tab, err := s.w.Eng.AgentHints(s.w.Ctx, s.w.Device, []logs.ID{s.w.Vault})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, r, err := agent.OpenHint(tab.Encode(), slot, s.w.Clock)
+	if err != nil || name != "claude-ci" || r.Purpose != p.Purpose {
+		t.Fatalf("hint: %q %v", name, err)
+	}
+	if vs := s.w.Views(); len(vs) != 1 || vs[0].Err != nil {
+		t.Fatalf("the opened hint changed the request: %d open", len(vs))
+	}
+
+	own := crypto.Secret(bytes.Repeat([]byte{1}, crypto.KeySize)) // a key the server made up
+	oid, id := other.ID(), s.a.ID()
+	for name, forged := range map[string][]byte{
+		"made up by the server":    append(bytes.Clone(id[:]), r.SealHint(own)...),
+		"under another agent's id": append(bytes.Clone(oid[:]), slot[len(oid):]...),
+	} {
+		if _, _, err := agent.OpenHint(tab.Encode(), forged, s.w.Clock); !errors.Is(err, agent.ErrNoHint) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, _, err := agent.OpenHint(tab.Encode(), slot, s.w.Clock+11*60); !errors.Is(err, agent.ErrNoHint) {
+		t.Errorf("replayed: %v", err)
+	}
+}
+
 // TestRule_AG_ReplayedApproval (23 AGG2; M16 Q1 injective, S1, S3): the server answers a new request with the
 // decision of an earlier approved one (same handle and host): the agent refuses it, the earlier value is not used
 // again. A request replayed to the device after its window is refused as stale.

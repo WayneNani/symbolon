@@ -4311,6 +4311,7 @@ create table app.agent_requests (
   account_id  uuid  not null references app.accounts,
   machine_id  uuid  not null references app.machines on delete cascade,
   envelope    bytea not null check (octet_length(envelope) between 1 and 16384),
+  hint        bytea check (octet_length(hint) = 1097), -- for the push pings (spec/23 AG-29); null: none
   created_at  timestamptz not null default now(),
   expires_at  timestamptz not null,
   decision    bytea check (octet_length(decision) between 1 and 131072),
@@ -4321,6 +4322,7 @@ create index agent_requests_account_idx on app.agent_requests (account_id, creat
 create index agent_requests_machine_idx on app.agent_requests (machine_id);
 create index agent_requests_expiry_idx on app.agent_requests (expires_at);
 comment on column app.agent_requests.envelope is 'sensitive: ciphertext, read only through app.list_agent_requests';
+comment on column app.agent_requests.hint is 'sensitive: ciphertext, read only by app.claim_push';
 comment on column app.agent_requests.decision is 'sensitive: ciphertext, read only through app.get_agent_decision';
 create trigger agent_requests_audit after insert or update or delete on app.agent_requests
   for each row execute function app.audit('account_id', 'machine_id');
@@ -4342,7 +4344,7 @@ end
 $$;
 
 -- Stores an open request of the current machine (AG-8): at most 4 open per machine, 32 per account.
-create function app.create_agent_request(p_id uuid, p_envelope bytea) returns timestamptz
+create function app.create_agent_request(p_id uuid, p_envelope bytea, p_hint bytea) returns timestamptz
 language plpgsql security definer set search_path = app, pg_temp
 as $$
 declare
@@ -4361,8 +4363,8 @@ begin
   if (select count(*) from app.agent_requests where account_id = v_account and expires_at > now()) >= 32 then
     raise exception using errcode = 'SY010', message = 'too many open agent requests of this account';
   end if;
-  insert into app.agent_requests (id, account_id, machine_id, envelope, expires_at)
-  values (p_id, v_account, v_machine, p_envelope, v_expires);
+  insert into app.agent_requests (id, account_id, machine_id, envelope, hint, expires_at)
+  values (p_id, v_account, v_machine, p_envelope, p_hint, v_expires);
   return v_expires;
 end
 $$;
@@ -4432,7 +4434,7 @@ $$;
 create trigger machines_agent_requests_forget after update of revoked_at on app.machines
   for each row when (new.revoked_at is not null and old.revoked_at is null)
   execute function app.agent_requests_forget();
-grant execute on function app.purge_agent_requests(), app.create_agent_request(uuid, bytea),
+grant execute on function app.purge_agent_requests(), app.create_agent_request(uuid, bytea, bytea),
   app.get_agent_decision(uuid), app.list_agent_requests(), app.put_agent_decision(uuid, bytea) to app_rw;
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -4839,10 +4841,11 @@ $$;
 
 -- The notifier's claim (NT-15, NT-16): at most p_limit subscriptions whose mark is at least p_delay old, whose last
 -- ping is at least p_interval old and that are not deferred; their marks are cleared and sent_at set. The marks of a
--- disabled account stay, so a ping goes out after it is enabled. Only in a transaction without an account or machine
+-- disabled account stay, so a ping goes out after it is enabled. slot is the machine id and the hint of the account's
+-- newest open agent request (NT-4), null without one or without its hint. Only in a transaction without an account or machine
 -- identity (the server's background task, never a request).
 create function app.claim_push(p_delay interval, p_interval interval, p_limit integer)
-returns table (id uuid, endpoint text, p256dh bytea, auth bytea)
+returns table (id uuid, endpoint text, p256dh bytea, auth bytea, slot bytea)
 language plpgsql security definer set search_path = app, pg_temp
 as $$
 begin
@@ -4867,7 +4870,11 @@ begin
       from c where d.subscription_id = c.subscription_id
     returning d.subscription_id
   )
-  select s.id, s.endpoint, s.p256dh, s.auth from app.push_subscriptions s join u on u.subscription_id = s.id;
+  select s.id, s.endpoint, s.p256dh, s.auth,
+         (select uuid_send(r.machine_id) || r.hint from app.agent_requests r
+           where r.account_id = s.account_id and r.decision is null and r.expires_at > now()
+           order by r.created_at desc, r.id limit 1)
+    from app.push_subscriptions s join u on u.subscription_id = s.id;
 end
 $$;
 

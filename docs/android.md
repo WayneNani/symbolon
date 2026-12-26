@@ -39,12 +39,12 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 | Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(keys, threshold)`, `confirmGeneration(n)`, `overview().alerts`/`alarm` |
 | Beschädigter Tresor (spec/04 HD-12) | `setQuestionListener(l)` → `questionChanged(open)`, `brokenChain()` → die offene Frage oder `null` (wartet nicht auf den Vorgang, der fragt), `answerBrokenChain(id, confirmed)`; Sperren schließt die Frage mit Nein |
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
-| Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: keine Nachricht erreicht Go; der normale Sync, zählt nicht als Aktivität für die Sperre) |
+| Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: der normale Sync, zählt nicht als Aktivität für die Sperre) |
 | Anhänge (OI-89) | `item().attachments`, `addAttachment(itemId, fd, name)`, `saveAttachment(itemId, attachmentId, fd)`, `removeAttachment(…)`: Go übernimmt den Dateideskriptor des Dokuments, das der Nutzer im System-Dialog gewählt oder angelegt hat, und schließt ihn; der Inhalt geht nie durch Kotlin |
 | Teilen per Link (OI-89) | `newShareLinkDraft(stunden, aufrufe, urls, notizen)` mit `addField`, `setPassword`, `allowPrivateKey`; `createShareLink(itemId, draft)` (der Link geht in Go in die Zwischenablage), `shareLinks()`, `revokeShareLink(id)` |
 | Gerät hinzufügen (OI-89) | `pairingQR(code)` (Paketfunktion), `receivePairing(code)`, `receivePairingQR(payload)` → Name, Schlüsselspeicher, Autoritäts-Id; `approvePairing(authorityId)`, `declinePairing()` (spec/05 PR-9, PR-10) |
 | IdP-Anmeldung (OI-250) | `idPOrgs()`, `startIdPLogin(orgId, redirectUri)` → URL des IdP, `finishIdPLogin(callback)`, `cancelIdPLogin()` (spec/24 IP-8b) |
-| KI-Agenten (OI-243) | `agentRequests()` → die offenen Anfragen, die dieses Gerät geprüft hat (spec/23 AG-9), mit den Feldern des Desktop-Dialogs (Id, Hash, Bestätigungscode, Agent mit Fingerabdruck, Secret, Feld, Ziel, Modus, Fenster, Regeln, Broker, SSH-Schlüssel, TOTP, Begründung, Zeitpunkt; zählt nicht als Aktivität); `decideAgent(id, hash, approve)` entscheidet nur die Anfrage mit genau diesem Hash (`changed`: eine andere Anfrage unter der Id, nichts entschieden). Wert, Zusage für den Broker oder TOTP-Code erzeugt der Kern; die App sieht keinen |
+| KI-Agenten (OI-243) | `agentHints()` und die Paketfunktion `openAgentHint(table, slot)` für die Meldung der gesperrten App (spec/23 AG-30); `agentRequests()` → die offenen Anfragen, die dieses Gerät geprüft hat (spec/23 AG-9), mit den Feldern des Desktop-Dialogs (Id, Hash, Bestätigungscode, Agent mit Fingerabdruck, Secret, Feld, Ziel, Modus, Fenster, Regeln, Broker, SSH-Schlüssel, TOTP, Begründung, Zeitpunkt; zählt nicht als Aktivität); `decideAgent(id, hash, approve)` entscheidet nur die Anfrage mit genau diesem Hash (`changed`: eine andere Anfrage unter der Id, nichts entschieden). Wert, Zusage für den Broker oder TOTP-Code erzeugt der Kern; die App sieht keinen |
 
 Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, `update`, …; die Meldung der
 Java-Exception ist der Code). Listen sind Typen mit `len()`/`get(i)`, weil gobind keine Slices außer `[]byte`
@@ -380,12 +380,15 @@ verschwinden mit der Sperre, das Ergebnis eines Schreibvorgangs bleibt als neutr
 ein Speichern im Editor ab, sagt der Sperrbildschirm das. „In Symbolon speichern“ bietet nach einer Sperre wieder das
 Entsperren an; das übergebene Login bleibt.
 
-## Benachrichtigungen ohne Inhalt (AP 3.8, spec/17)
+## Benachrichtigungen (AP 3.8, spec/17)
 
 Wer will, schaltet im Tresor „Benachrichtigungen“ ein. Das Handy bekommt dann einen Ping, wenn auf dem Server etwas
 Neues liegt, das dieses Konto lesen darf (neue Log-Einträge, Köpfe, Umschläge, Notfall- und Zugriffsanfragen,
-Bestätigungsanfragen neuer Geräte), aber nie vom eigenen Schreiben. Der Ping enthält nichts: immer dieselben 21
-Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses Geräts verschlüsselt.
+Bestätigungsanfragen neuer Geräte), aber nie vom eigenen Schreiben. Der Ping besteht aus `symbolon/v1/push-sync` und
+1113 Nullbytes, mit WebPush (RFC 8291) an die Schlüssel dieses Geräts verschlüsselt. Nur solange ein KI-Agent auf eine
+Freigabe wartet, steht statt der Nullen dessen Anfrage darin, verschlüsselt für die Geräte des Kontos (spec/23 AG-29).
+Damit nennt auch die gesperrte App Agent, Secret, Ziel und Begründung. Dafür legt sie nach jedem Entsperren und Sync
+Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohne Nutzerfreigabe (`PrefsPushStore`).
 
 - **Zustellung ohne Google-Dienste:** UnifiedPush mit einer Verteiler-App (z. B. **ntfy** aus F-Droid), die mit
   einem Push-Server verbunden ist, den der Symbolon-Betreiber erlaubt (`SYMBOLON_PUSH_ORIGINS`, `docs/betrieb.md`).
@@ -454,7 +457,7 @@ Bytes `symbolon/v1/push-sync`, mit WebPush (RFC 8291) an die Schlüssel dieses G
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Stand des Abgleichs, Zeiten, unbekannte Codes, Entwurf mit `keepField`, Unverändertes bleibt wie gespeichert), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: wartende Tresore, fehlender Zustand, Beenden und Widerspruch | `ConsentViewModelTest` (Annahme nur nach der Sicherheitsnummer und mit Name, geänderter Schlüssel wird neu gezeigt, Seiten, Abgeben und Neubeginn erst nach Rückfrage, Bestätigung des Geräts, Texte aller neuen Meldungsarten) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
-| Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Text der Meldung ohne Inhalt), `PushSyncTest` (gesperrt nur die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
+| Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Texte der Meldung mit und ohne Inhalt), `PushSyncTest` (gesperrt nur die Anfrage aus dem Ping oder die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), `PushFailureTest` (Fehler des Verteilers nach NT-22: Fehlschlag nach Endpunkt behält ihn, neues Token, Backoff, Gründe, Abmeldung ohne Wechsel, fremde Tokens), Schalter, Auswahl und Neuwahl im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
@@ -498,7 +501,7 @@ Was läuft:
 | `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau fünf Berechtigungen |
 | `KeystoreTest` (Geräte-PIN) | `AndroidKeyStore` und `BiometricAuthenticator` mit dem echten Android Keystore und dem Systemdialog: Die PIN gibt das Geheimnis, bei jedem Laden dasselbe; Abbrechen gibt `keystore-cancelled`; ohne Dialog verweigert der Keystore selbst die Benutzung, auch gleich nach einer PIN-Eingabe; nach dem Entfernen der Bildschirmsperre ist der Schlüssel endgültig weg (`keystore-not-found`, auch mit neuer PIN), und ohne Sperre entsteht keiner |
 | `AutofillTest` (Fake-Backend, echter Keystore) | Symbolon als Autofill-Dienst des Systems, das Formular in einer fremden App (`LoginActivity` im Test-APK, eigene UID): gesperrt nur „Symbolon entsperren“ ohne Titel, PIN im Systemdialog, dann der Eintrag, das Geheimnis erst nach der Auswahl, beide Felder gefüllt. Eine App, die für ihr Formular eine Web-Domain behauptet, wird nur nach ihrem Paket gefragt und bekommt nichts |
-| `PushTest` (Fake-Backend) | UnifiedPush mit einem falschen Verteiler (`FakeDistributor` im Test-APK, eigene UID und eigener Prozess) über echte Broadcasts: Anmelden mit der Identität der App, Endpunkt mit ACK, Abmelden; ein Fehlschlag nach dem Endpunkt, `TEMP_UNAVAILABLE`, fremde Tokens und übergroße Werte ändern nichts; jeder Fehlergrund mit neuem Token, Wiederholung als Job mit Backoff; `UNREGISTERED` mit `useDistributor` führt zu keiner Anmeldung dort; ein verschlüsselter Ping wird zum Abgleich-Job und zur Meldung (gesperrt „Es gibt Neues“, entsperrt die Anfrage eines Agenten) |
+| `PushTest` (Fake-Backend) | UnifiedPush mit einem falschen Verteiler (`FakeDistributor` im Test-APK, eigene UID und eigener Prozess) über echte Broadcasts: Anmelden mit der Identität der App, Endpunkt mit ACK, Abmelden; ein Fehlschlag nach dem Endpunkt, `TEMP_UNAVAILABLE`, fremde Tokens und übergroße Werte ändern nichts; jeder Fehlergrund mit neuem Token, Wiederholung als Job mit Backoff; `UNREGISTERED` mit `useDistributor` führt zu keiner Anmeldung dort; ein verschlüsselter Ping wird zum Abgleich-Job und zur Meldung (gesperrt „Es gibt Neues“, entsperrt die Anfrage eines Agenten, auf dem Sperrbildschirm mit neutralem Text); die Hinweis-Tabelle liegt verschlüsselt in den Einstellungen |
 | Smoke-Test (adb) | App über die Start-Aktivität starten, Bildschirmfoto (`screencap`) muss ohne Status- und Navigationsleiste (die gehören dem System) vollständig schwarz sein (`FLAG_SECURE`), der Startbildschirm muss trotzdem im Barrierefreiheitsbaum stehen (`uiautomator dump`), ein Bildschirmfoto des Startbildschirms des Launchers als Gegenprobe darf nicht schwarz sein; Logcat beider Läufe ohne `FATAL EXCEPTION`, ANR, `Fatal signal` und ohne StrictMode-Verstoß (Debug-Builds protokollieren alle StrictMode-Verstöße, `SymbolonApp`) |
 
 Die Compose-Tests laufen in einer leeren `ComponentActivity` aus `ui-test-manifest`, die nur das Debug-APK enthält
@@ -595,10 +598,12 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
     erscheint keiner inline, sondern alle in der Liste. Eine Tastatur ohne Inline-Vorschläge zeigt wie bisher die
     Liste.
 18. KI-Agenten (docs/agents.md; Benachrichtigungen an, ein Secret `forgejo` mit `+plain`): Mit der App entsperrt
-    `symbolon agent request forgejo --host api.example.org` auf dem Agenten-Rechner starten: Die Meldung „Ein Agent fragt nach einem Geheimnis. Entsperren,
-    um zu entscheiden.“ erscheint, ohne Namen oder Ziel. Antippen öffnet die Ansicht; der Bestätigungscode gleicht dem
+    `symbolon agent request forgejo --host api.example.org --purpose Test` auf dem Agenten-Rechner starten: Die Meldung
+    nennt Agent, Secret, Ziel und Begründung. Antippen öffnet die Ansicht; der Bestätigungscode gleicht dem
     auf stderr des Agenten. „Freigeben“ ist eine Sekunde lang aus; danach gibt die CLI den Wert aus. Bei gesperrter App
-    kommt nur „Es gibt Neues“, nach dem Entsperren erscheint die Anfrage von selbst. Bildschirmfoto der Ansicht wird
+    nennt die nächste Anfrage dasselbe (die allererste eines Agenten nur „Es gibt Neues“), mit in den
+    Systemeinstellungen verborgenen Inhalten nur „Ein Agent fragt nach einem Geheimnis“; nach dem Entsperren erscheint
+    die Anfrage von selbst. Bildschirmfoto der Ansicht wird
     verweigert.
 
 ## Offene Punkte

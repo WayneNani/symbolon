@@ -49,6 +49,17 @@ class WebPushTest {
         assertEquals(2, valid)
     }
 
+    /** Only LABEL("push-sync") and a slot of its size are a ping (NT-12). */
+    @Test
+    fun slots() {
+        val label = "symbolon/v1/push-sync".toByteArray()
+        val slot = ByteArray(WebPush.SLOT_SIZE) { it.toByte() }
+        assertArrayEquals(slot, WebPush.slot(label + slot))
+        for (other in listOf(label, label + slot + 0, label + slot.copyOf(slot.size - 1), slot + label, ByteArray(0))) {
+            assertNull(WebPush.slot(other))
+        }
+    }
+
     @Test
     fun generatedKeysMatchTheVectorForm() {
         val k = WebPush.generate()

@@ -45,7 +45,7 @@ can repair. Rules are `CM-`, worst cases `W-`.
 | X25519 (extension pairing, 14 BX-10) | local pairing of browser extension and app | none | protocol version |
 | Ed25519 session signatures (01 §6.1) | server request proofs only | none | not stored |
 | C2SP signatures of the transparency log (20 §2): Ed25519 log key (signed-note 0x01), Ed25519 co-signature (0x04), ML-DSA-44 co-signature (0x06) | checkpoints and witness co-signatures | per co-signer: AND of 0x04 and 0x06 when both are configured, else none; the log key: none (LK-5 optional) | the key type of the configured verifier keys; the tree by its origin (20 CP-1); a witness's algorithms change by configuring it anew (SG-5) |
-| WebPush (P-256, AES-128-GCM, 17 NT-4) | wake-up pings with a constant plaintext | none | – (no content) |
+| WebPush (P-256, AES-128-GCM, 17 NT-4) | wake-up pings; the slot holds at most an agent hint, itself CAEAD (23 AG-29) | none | – (no content readable without `K_hint`) |
 | CTAP2 `hmac-secret` (HMAC-SHA-256 in the authenticator), PIN protocol (P-256, AES) | PRF passkeys, security keys; from 16 §10 the SLH-DSA keys of the update channel | fixed by FIDO | – |
 | WebAuthn assertions (ES256, EdDSA) and the RP ID | server sign-in (02 §3.5); the RP ID also scopes every PRF output | none | – |
 | Platform key stores (TPM, keyring, Secure Enclave, StrongBox) | `KEK_dev` (07 §2) | none | – |

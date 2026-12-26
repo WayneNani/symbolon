@@ -865,9 +865,11 @@ Sent inside the SC payload of the pairing envelope (op `ak` with `pairing`) and 
 MachineState = { v: 1, holder: id (machine id), server: text, trust: { account: AccountRef } | { org: OrgRef },
                  min_version: uint, logs: { accounts: [ { id, hwm } ], orgs: [ … ], vaults: [ … ] },
                  heads: [ { vault, seq, hash } ], cache: [ { vault: id, head: hash, fetched: uint, ttl: uint } ],
-                 counter: uint }
+                 ?hint_key: bytes(32), counter: uint }
 ```
 
+- MS-8: `hint_key` is the `K_hint` of an agent identity's last decision (23 AG-28); a decision with the same key writes
+  nothing. A directory that takes no writes keeps none, and the agent's requests then have no hint.
 - MS-1: `trust` is set once by `symbolon machine init --trust` (05 §10) and never changed by the server. Init pins
   the full `AccountRef` only after the admin approved the machine and the machine's first sign-in fetched the owner's
   account log; nothing is stored before.

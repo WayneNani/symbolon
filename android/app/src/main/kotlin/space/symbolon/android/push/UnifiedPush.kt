@@ -8,9 +8,17 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import space.symbolon.android.SymbolonApp
+import space.symbolon.android.platform.AndroidKeyStore
 
 /**
  * The UnifiedPush connector protocol (AND_3.1) implemented directly with broadcasts, without the connector library
@@ -115,14 +123,59 @@ class PrefsPushStore(private val prefs: SharedPreferences) : PushStore {
             }
         }
 
+    override var slot: ByteArray?
+        get() = bytes("slot")
+        set(v) = prefs.edit { putString("slot", v?.let(::b64)) }
+    override var hints: ByteArray?
+        get() = bytes("hints")?.let(HintCipher::open)
+        set(v) = prefs.edit { putString("hints", v?.let(HintCipher::seal)?.let(::b64)) }
+
     private fun bytes(k: String): ByteArray? = prefs.getString(k, null)?.let { Base64.decode(it, Base64.NO_WRAP) }
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
 }
 
 /**
+ * AES-GCM under a Keystore key for the hint table (spec/23 AG-30). The key needs no user authentication, as the locked
+ * app must use it; it only keeps the table unreadable outside this device. Without a working Keystore there is no
+ * table, and the notification of the locked app says less.
+ */
+private object HintCipher {
+    private const val ALIAS = "symbolon-agent-hints"
+    private const val IV_SIZE = 12
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance(AndroidKeyStore.PROVIDER).apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, AndroidKeyStore.PROVIDER)
+        gen.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build())
+        return gen.generateKey()
+    }
+
+    private fun cipher() = Cipher.getInstance("AES/GCM/NoPadding")
+
+    fun seal(b: ByteArray): ByteArray? = runCatching {
+        cipher().run {
+            init(Cipher.ENCRYPT_MODE, key())
+            iv + doFinal(b)
+        }
+    }.getOrNull()
+
+    fun open(b: ByteArray): ByteArray? = runCatching {
+        cipher().run {
+            init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, IV_SIZE))
+            doFinal(b, IV_SIZE, b.size - IV_SIZE)
+        }
+    }.getOrNull()
+}
+
+/**
  * The connector's receiver. It must be exported (the distributor is another app) and therefore receives
  * broadcasts from any app: [PushHandler] drops everything that does not carry our token, and messages that do not
- * decrypt to the constant ping. A message with an id is acknowledged to our distributor only.
+ * decrypt to a ping. A message with an id is acknowledged to our distributor only.
  */
 class PushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

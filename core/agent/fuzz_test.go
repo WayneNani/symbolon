@@ -34,11 +34,11 @@ func FuzzDecodeRequest(f *testing.F) {
 
 // FuzzDecodeDecision: the decision decoder never panics and accepts only canonical encodings.
 func FuzzDecodeDecision(f *testing.F) {
-	d := Decision{V: Version, Decision: Approve, Value: []byte("v"), Window: 60, Approver: logs.ID{1}, At: 1}
+	d := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte("v"), Window: 60, Approver: logs.ID{1}, At: 1}
 	f.Add(must(cbor.Marshal(d)))
-	d = Decision{V: Version, Decision: Deny, Approver: logs.ID{1}, At: 1}
+	d = Decision{V: Version, HintKey: testHintKey, Decision: Deny, Approver: logs.ID{1}, At: 1}
 	f.Add(must(cbor.Marshal(d)))
-	d = Decision{V: Version, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true, Approver: logs.ID{1},
+	d = Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true, Approver: logs.ID{1},
 		At: 1}
 	f.Add(must(cbor.Marshal(d)))
 	f.Add([]byte{0xa0})

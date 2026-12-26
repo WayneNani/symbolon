@@ -2,6 +2,7 @@ package space.symbolon.android.ui
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import space.symbolon.android.core.AccountChange
+import space.symbolon.android.core.AgentHint
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.AgentRule
 import space.symbolon.android.core.Alert
@@ -585,6 +586,18 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         if (r.hash != hash) throw BackendException(ErrorCode.CHANGED)
         agents = agents - r
     }
+
+    /** The table the unlocked core hands out; [openAgentHint] opens any slot but zeros with it. */
+    val hintTable = byteArrayOf(1)
+    var hint = AgentHint("claude-ci", "forgejo", "api.forgejo.example.org", "Release-Tag v1.4.0 pushen")
+
+    override fun agentHints(): ByteArray {
+        locked()
+        return hintTable
+    }
+
+    override fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint? =
+        if (table.contentEquals(hintTable) && slot.any { it != 0.toByte() }) hint else null
 
     private fun locked() {
         if (lockState.value == LockState.LOCKED) throw BackendException(ErrorCode.LOCKED)

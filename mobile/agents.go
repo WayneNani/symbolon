@@ -1,6 +1,11 @@
 package mobile
 
-import "github.com/WayneNani/symbolon/internal/vaultapp"
+import (
+	"time"
+
+	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/internal/vaultapp"
+)
 
 // AI agents (spec/23 §5, AG-10, OI-243): the approval screen of the mobile app. A ping only starts the normal sync
 // (17 NT-12); the app then asks for the open agent requests that passed this device's checks (AG-9) and shows one at a
@@ -91,6 +96,31 @@ func agentRequest(v vaultapp.AgentApproval) AgentRequest {
 		Secret: v.Secret, Field: v.Field, Handle: v.Handle, Destination: v.Destination, Mode: v.Mode,
 		WindowSeconds: v.WindowSeconds, Allow: &AgentRuleList{v: rules}, Broker: v.Broker, SSHKey: v.SSHKey, TOTP: v.TOTP,
 		Purpose: v.Purpose, RequestedAt: v.RequestedAt}
+}
+
+// AgentHints returns the table that opens the hints of push pings while the app is locked (AG-30): the agents' names
+// and hint keys. The app stores it encrypted and replaces it after every unlock and sync; CodeLocked while the app is
+// locked.
+func (x *App) AgentHints() ([]byte, error) { return x.m.AgentHints() }
+
+// AgentHint is what the notification of a locked app says about an agent request (AG-30). Agent is the record's title;
+// the rest is the agent's own statement, not checked against its record: only the unlocked app does that (AG-9).
+type AgentHint struct {
+	Agent       string
+	Handle      string
+	Destination string
+	Purpose     string // "" without one
+}
+
+// OpenAgentHint opens the slot of a checked ping with the stored table (AG-30) and needs no unlocked app.
+// CodeNotFound: the slot holds no fresh request of an agent in the table (the app then says only that there is
+// something new).
+func OpenAgentHint(table, slot []byte) (*AgentHint, error) {
+	name, r, err := agent.OpenHint(table, slot, uint64(time.Now().Unix())) //nolint:gosec // G115: clock seconds
+	if err != nil {
+		return nil, vaultapp.CodeNotFound
+	}
+	return &AgentHint{Agent: name, Handle: r.Handle, Destination: r.Host, Purpose: r.Purpose}, nil
 }
 
 // DecideAgent approves (approve) or denies the request the screen showed, named by its ID and Hash (AG-10, AG-11).

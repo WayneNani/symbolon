@@ -64,11 +64,12 @@ func (s *Session) AgentBundle(ctx context.Context, machine sync.ID) (*crypto.Bun
 	return nil, sync.ErrNotFound
 }
 
-// CreateAgentRequest stores a request envelope of this machine under its request id (spec/23 AG-7).
-func (m *MachineSession) CreateAgentRequest(ctx context.Context, request sync.ID, envelope []byte) error {
+// CreateAgentRequest stores a request envelope of this machine under its request id (spec/23 AG-7), with the hint for
+// the push pings of the account's devices (AG-29), nil without one.
+func (m *MachineSession) CreateAgentRequest(ctx context.Context, request sync.ID, envelope, hint []byte) error {
 	s := m.s
 	_, err := unary(ctx, s, s.svc.agents.CreateAgentRequest, &symbolonv1.CreateAgentRequestRequest{
-		RequestId: request[:], Envelope: envelope})
+		RequestId: request[:], Envelope: envelope, Hint: hint})
 	return err
 }
 

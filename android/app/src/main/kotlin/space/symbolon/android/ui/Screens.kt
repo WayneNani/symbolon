@@ -338,7 +338,7 @@ fun pushText(s: PushStatus): String = when (s) {
     PushStatus.NO_DISTRIBUTOR -> "keine UnifiedPush-App (z. B. ntfy) installiert"
     PushStatus.CHOOSE -> "UnifiedPush-App wählen"
     PushStatus.WAITING -> "warte auf die UnifiedPush-App"
-    PushStatus.ACTIVE -> "an (ohne Inhalt, nur „es gibt Neues“)"
+    PushStatus.ACTIVE -> "an (Server und Push-Dienst sehen keinen Inhalt)"
     PushStatus.SERVER_OFF -> "der Server sendet keine"
     PushStatus.REFUSED -> "der Server lehnt den Push-Dienst dieser UnifiedPush-App ab"
     PushStatus.ERROR -> "Fehler"

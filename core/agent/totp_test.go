@@ -233,7 +233,7 @@ func TestTOTPRejects(t *testing.T) { // AG-23, AG-24
 
 func TestOpenDecisionTOTP(t *testing.T) { // AG-25
 	w, _, r := totpWorld(t)
-	ok := Decision{V: Version, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true,
+	ok := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true,
 		Approver: w.d.Authority(), At: t0}
 	mod := func(f func(*Decision)) []byte {
 		d := ok

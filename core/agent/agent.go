@@ -113,9 +113,11 @@ type Decision struct {
 	Window   uint64            `cbor:"window,omitempty"`
 	Allow    []items.AgentRule `cbor:"allow,omitempty"`
 	// TOTP marks an approval whose value is a one-time code of a TOTP secret (AG-25).
-	TOTP     bool    `cbor:"totp,omitempty"`
-	Approver logs.ID `cbor:"approver"`
-	At       uint64  `cbor:"at"`
+	TOTP bool `cbor:"totp,omitempty"`
+	// HintKey is K_hint of the agent (AG-28): it encrypts the hints of its later requests.
+	HintKey  crypto.Secret `cbor:"hint_key"`
+	Approver logs.ID       `cbor:"approver"`
+	At       uint64        `cbor:"at"`
 }
 
 // String returns crypto.Redacted: a decision may hold a value.
@@ -337,10 +339,7 @@ func Check(rec *items.AgentRecord, r *Request, now uint64) (items.AgentSecret, e
 	if rec.Expired(now) {
 		return items.AgentSecret{}, ErrRecordExpired
 	}
-	if r.Created > now+MaxAhead {
-		return items.AgentSecret{}, ErrStale
-	}
-	if r.Created+MaxAge < now {
+	if !r.fresh(now) {
 		return items.AgentSecret{}, ErrStale
 	}
 	s, _ := rec.Secret(r.Handle) // an unknown handle is the zero secret, which allows no host
@@ -361,6 +360,14 @@ func Check(rec *items.AgentRecord, r *Request, now uint64) (items.AgentSecret, e
 		}
 	}
 	return s, nil
+}
+
+// fresh reports whether the request was created at most MaxAge before and MaxAhead after the device's clock (AG-9).
+func (r *Request) fresh(now uint64) bool {
+	if r.Created > now+MaxAhead {
+		return false
+	}
+	return r.Created+MaxAge >= now
 }
 
 // sshFits reports whether the request carries an SSH key exactly when the secret is an SSH certificate (AG-20).
@@ -410,7 +417,13 @@ func Decide(identity *crypto.AuthorityKeys, agent *crypto.Bundle, r *Request, s 
 		}
 		d.Decision, d.Value, d.Window, d.Allow = Approve, value, Granted(r, s), s.Allow
 	}
-	return must(crypto.SCSeal(identity, agent, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload))), nil
+	return d.seal(identity, agent, r), nil
+}
+
+// seal adds the agent's hint key (AG-28) and signcrypts the decision to the agent bundle.
+func (d Decision) seal(identity *crypto.AuthorityKeys, agent *crypto.Bundle, r *Request) []byte {
+	d.HintKey = HintKey(identity, r.Agent)
+	return must(crypto.SCSeal(identity, agent, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload)))
 }
 
 // OpenDecision opens a decision for the agent's own pending request (AG-12): with the agent's keys, against the
@@ -455,6 +468,9 @@ func decodeDecision(raw []byte) (*Decision, error) {
 // check checks a decoded decision against the request it answers.
 func (d *Decision) check(r *Request) error {
 	if d.V != Version {
+		return ErrMalformed
+	}
+	if len(d.HintKey) != crypto.KeySize {
 		return ErrMalformed
 	}
 	switch d.Decision {

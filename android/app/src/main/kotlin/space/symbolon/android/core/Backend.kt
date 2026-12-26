@@ -186,7 +186,19 @@ interface VaultBackend {
      * id (nothing decided; show it anew); [ErrorCode.NOT_FOUND]: no longer open.
      */
     fun decideAgent(id: String, hash: String, approve: Boolean)
+
+    /** The table that opens the hints of pings while the app is locked (AG-30). It holds keys: stored encrypted only. */
+    fun agentHints(): ByteArray
+
+    /** The agent request in the [slot] of a checked ping, null for any other slot. Works while the app is locked. */
+    fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint?
 }
+
+/**
+ * What a notification says about an agent request (spec/23 AG-30): from a hint, [secret] is the handle and all but
+ * [agent] is the agent's own statement; from a request the unlocked app checked, only [purpose] is.
+ */
+data class AgentHint(val agent: String, val secret: String, val destination: String, val purpose: String)
 
 /** An allow rule of an agent's secret (spec/23 AG-16): methods and a path pattern. */
 data class AgentRule(val methods: List<String>, val path: String)

@@ -34,8 +34,15 @@ object WebPush {
     const val MAX_BODY = 4096
     private const val TAG_SIZE = 16
 
-    /** The only plaintext of a ping: LABEL("push-sync") (spec/17 NT-4). */
-    val PING: ByteArray = "symbolon/v1/push-sync".toByteArray(Charsets.US_ASCII)
+    /** The size of a ping's slot: the hint of an open agent request, or zeros (spec/17 NT-4). */
+    const val SLOT_SIZE = 16 + 1097
+    private val PING = "symbolon/v1/push-sync".toByteArray(Charsets.US_ASCII)
+
+    /** The slot of a ping's plaintext LABEL("push-sync") ‖ slot, null for any other plaintext (NT-12). */
+    fun slot(plain: ByteArray): ByteArray? {
+        if (plain.size != PING.size + SLOT_SIZE || !plain.copyOf(PING.size).contentEquals(PING)) return null
+        return plain.copyOfRange(PING.size, plain.size)
+    }
 
     private val P256: ECParameterSpec by lazy {
         AlgorithmParameters.getInstance("EC").run {

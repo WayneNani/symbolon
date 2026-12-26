@@ -440,11 +440,11 @@ func (m memMachine) Grants(context.Context) ([]logs.ID, error) {
 }
 
 // The agent side of AgentService counts as transport calls (fault sweeps).
-func (m memMachine) CreateAgentRequest(ctx context.Context, id logs.ID, env []byte) error {
+func (m memMachine) CreateAgentRequest(ctx context.Context, id logs.ID, env, hint []byte) error {
 	if err := m.w.hit(); err != nil {
 		return err
 	}
-	return m.Session.CreateAgentRequest(ctx, id, env)
+	return m.Session.CreateAgentRequest(ctx, id, env, hint)
 }
 
 func (m memMachine) GetAgentDecision(ctx context.Context, id logs.ID) (bool, []byte, error) {

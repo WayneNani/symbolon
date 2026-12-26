@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -46,7 +47,7 @@ func (w *world) seal(m *machine.Machine, p agent.Params, id logs.ID) (*agent.Req
 func (w *world) ask(m *machine.Machine, p agent.Params) *agent.Request {
 	w.t.Helper()
 	r, env := w.seal(m, p, logs.ID{})
-	must(w.t, w.srv.Session(m.Identity().ID()).CreateAgentRequest(w.ctx, r.Request, env))
+	must(w.t, w.srv.Session(m.Identity().ID()).CreateAgentRequest(w.ctx, r.Request, env, nil))
 	return r
 }
 
@@ -109,6 +110,37 @@ func (s *agentScene) requests() []*AgentRequest {
 		s.w.t.Fatal("a request past the end")
 	}
 	return out
+}
+
+// TestAgentHint (AG-30): the table the unlocked app hands out opens the hint of a fresh request while the app is
+// locked; anything else is CodeNotFound.
+func TestAgentHint(t *testing.T) {
+	s := newAgentScene(t)
+	w, app := s.w, s.p.app
+	first := w.ask(s.m, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60})
+	s.requests()
+	must(t, app.DecideAgent(first.Request.String(), first.Hash().String(), false))
+	d, err := w.decision(s.m, first)
+	if !errors.Is(err, agent.ErrDenied) {
+		t.Fatal(err)
+	}
+	table, err := app.AgentHints()
+	must(t, err)
+	app.Lock()
+	_, err = app.AgentHints()
+	wantCode(t, err, vaultapp.CodeLocked)
+
+	r, err := agent.NewRequest(agent.Params{Account: first.Account, Agent: first.Agent, Handle: "forgejo",
+		Host: "api.example.org", Mode: agent.ModeProxy, Window: 60, Purpose: "push the tag"}, uint64(time.Now().Unix()))
+	must(t, err)
+	slot := append(bytes.Clone(r.Agent[:]), r.SealHint(d.HintKey)...)
+	h, err := OpenAgentHint(table, slot)
+	must(t, err)
+	if *h != (AgentHint{Agent: "claude-ci", Handle: "forgejo", Destination: "api.example.org", Purpose: "push the tag"}) {
+		t.Fatalf("hint %+v", h)
+	}
+	_, err = OpenAgentHint(table, make([]byte, len(slot)))
+	wantCode(t, err, vaultapp.CodeNotFound)
 }
 
 func TestAgentRequestsAndDecisions(t *testing.T) { // spec/23 §5, AG-9, AG-10, AG-11, AG-16, AG-20, AG-23, AG-24, AG-27

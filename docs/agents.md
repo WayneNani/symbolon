@@ -1,7 +1,7 @@
 # KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
 
 Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-27,
-PX-1…PX-19, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
+PX-1…PX-20, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
 
 Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
 pushen oder eine Release-Seite anzulegen. Er soll es nie dauerhaft bekommen und am besten gar nicht sehen. Symbolon
@@ -243,14 +243,51 @@ Beispiele für Werkzeuge:
   (`http://user:symbolon%3A%2F%2Fagent%2Fforgejo@…`) funktioniert, der Proxy ersetzt den Platzhalter in den
   dekodierten Anmeldedaten.
 - `HTTPS_PROXY` bleibt leer: Der Proxy macht kein CONNECT und bricht kein TLS auf (spec/23 §6.1). Werkzeuge, die
-  nur `https://` können, brauchen den Klartext-Modus oder warten auf OI-241.
+  nur `https://` können, nehmen den HTTP-Socket (`gh`, nächster Abschnitt), sonst den Klartext-Modus (OI-241).
 
 Bei der ersten Anfrage mit einem Platzhalter erscheint auf deinem Desktop der Dialog „Zugangsdaten für einen
 KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`, oder in
 der Android-App, siehe unten). Bis du entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`,
-Standard 2 Minuten). Danach nutzt er den Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und
+Standard 9 Minuten; bricht das Werkzeug vorher ab, gilt die Freigabe beim nächsten Versuch). Danach nutzt er den Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und
 vergisst ihn dann. Escape (oder ein Klick neben den Dialog) schließt ihn, ohne zu entscheiden: Die Anfrage bleibt
 offen, bis sie abläuft, und erscheint erst nach dem nächsten Entsperren wieder; zum Ablehnen gibt es „Ablehnen“.
+
+### GitHub: `git` und `gh`
+
+Ein Fine-grained Token für genau die Repositories, an denen der Agent arbeiten soll, kommt als Eintrag in den
+Agenten-Tresor (`Contents` und `Pull requests` schreibend reichen für Branches und PRs; ohne `Workflows` und ohne
+`Administration`). Kurzlebige Tokens stellt der Broker mit einer GitHub App aus ([broker.md](broker.md)).
+
+```
+symbolon agent register --vault agent-ci --name claude-ci \
+  --secret 'github=github agent@github.com,api.github.com/1h' ci-runner
+sudo -u symbolon-proxy symbolon-proxy --home /var/lib/symbolon-proxy --token-file /run/symbolon-proxy/http_proxy \
+  --secret 'github@github.com,api.github.com' --window 1h \
+  --http-socket /run/symbolon-proxy/http/api.sock --agent-uid 1001
+```
+
+Als Benutzer des Agenten (UID 1001), einmal:
+
+```
+git config --global url.http://github.com/.insteadOf https://github.com/
+git config --global credential.http://github.com.helper \
+  '!f() { echo username=x-access-token; echo password=symbolon://agent/github; }; f'
+gh config set http_unix_socket /run/symbolon-proxy/http/api.sock
+```
+
+und in seiner Umgebung `http_proxy` (aus der Token-Datei) sowie `GH_TOKEN=symbolon://agent/github`. Danach gehen
+`git clone`, `git push` und `gh` wie gewohnt mit `https://github.com/…`-Adressen. `github.com` und `api.github.com`
+sind zwei Ziele, also zwei Freigaben je Fenster.
+
+- `gh` spricht über den Socket (`--http-socket`) unverschlüsselt mit dem Proxy, der die Anfrage per HTTPS weitergibt.
+  Der Proxy bricht also kein TLS auf und braucht keine eigene CA (spec/23 PX-20). Der Zugriff hängt an der UID wie
+  beim SSH-Socket.
+- `gh` schickt dann **alle** Anfragen dorthin. Was `gh` von anderen Hosts lädt (Release-Dateien, Logs von Actions),
+  lehnt der Proxy mit 403 ab, solange der Host nicht bei `--secret` steht.
+- SSH-Adressen (`git@github.com:…`) gehen nicht: GitHub nimmt SSH-Zertifikate einer eigenen CA nur bei Enterprise
+  Cloud. Nimm `https://`.
+- Liegt beim Benutzer des Agenten noch ein eigener Zugang (`~/.ssh`, `gh auth login`, ein Credential-Helper), nützt
+  der Platzhalter nichts. Der Agent braucht einen eigenen Benutzer, besser eine eigene VM.
 
 ### Auf dem Handy entscheiden (Android)
 
@@ -305,13 +342,13 @@ Mit `--ssh` bekommt der Proxy zusätzlich einen SSH-Agenten. Der Agent fragt üb
 ```
 sudo -u symbolon-proxy symbolon-proxy --home /var/lib/symbolon-proxy --listen 127.0.0.1:8411 \
   --token-file /run/symbolon-proxy/http_proxy --broker https://broker.example.internal \
-  --ssh 'web@web-01.example.internal' --ssh-socket /run/symbolon-proxy/ssh/agent.sock --ssh-uid 1001
+  --ssh 'web@web-01.example.internal' --ssh-socket /run/symbolon-proxy/ssh/agent.sock --agent-uid 1001
 ```
 
 - `--ssh HANDLE@HOST[,HOST…]` nennt die Hosts, für die der Proxy überhaupt fragt (alles andere: 403 ohne Frage).
-- `--ssh-socket` ist der Socket des Agenten. Ohne `--ssh-uid` darf nur der Nutzer des Proxys hinein
+- `--ssh-socket` ist der Socket des Agenten. Ohne `--agent-uid` darf nur der Nutzer des Proxys hinein
   (Verzeichnis 0700, Socket 0600). Läuft der Agent unter einem anderen Nutzer (empfohlen, spec/23 PX-11), nennt
-  `--ssh-uid` dessen UID: Das Verzeichnis wird 0711, der Socket 0666, und der Proxy prüft bei jeder Verbindung die
+  `--agent-uid` dessen UID: Das Verzeichnis wird 0711, der Socket 0666, und der Proxy prüft bei jeder Verbindung die
   UID des Gegenübers (SO_PEERCRED); andere Nutzer werden ohne Antwort getrennt und protokolliert.
 
 Im Agenten (der Name `ssh.symbolon.invalid` ist reserviert und verlässt den Proxy nie):

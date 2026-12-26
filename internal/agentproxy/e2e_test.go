@@ -115,7 +115,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 	m := regexp.MustCompile(`^http_proxy=(http://agent:([0-9a-f]{32})@\S+)\n$`).FindStringSubmatch(string(line))
 	if m == nil || !strings.Contains(out.String(), "placeholder forgejo=symbolon://agent/forgejo") ||
-		!strings.Contains(out.String(), "written to "+tokenFile) {
+		!strings.Contains(out.String(), "written to "+tokenFile) || strings.Contains(out.String(), "http socket") {
 		t.Fatalf("token file %q, stdout %q", line, out.String())
 	}
 	if strings.Contains(out.String(), m[2]) || strings.Contains(logbuf.String(), m[2]) {
@@ -282,11 +282,13 @@ func TestMainFailures(t *testing.T) {
 		"bad ssh":         {append(base, "--ssh", "web", "--ssh-socket", sock), env(nil, nil), 1},
 		"ssh no socket":   {append(base, "--ssh", "web@web-01.example.org"), env(nil, nil), 1},
 		"socket no ssh":   {append(base, "--ssh-socket", sock), env(nil, nil), 1},
-		"uid no socket":   {append(base, "--ssh-uid", "1000"), env(nil, nil), 1},
-		"bad uid":         {append(base, "--ssh-uid", "x"), env(nil, nil), 1},
+		"uid no socket":   {append(base, "--agent-uid", "1000"), env(nil, nil), 1},
+		"bad uid":         {append(base, "--agent-uid", "x"), env(nil, nil), 1},
 		"ssh listen":      {sshArgs("--ssh-socket", filepath.Join(dirAsFile, "x", "s.sock")), listening(), 1},
 		"ssh token dir":   {sshArgs("--ssh-socket", sock, "--token-file", "/nonexistent/http_proxy"), listening(), 1},
-		"ssh":             {sshArgs("--ssh-socket", sock, "--ssh-uid", "65534"), listening(), -1},
+		"ssh":             {sshArgs("--ssh-socket", sock, "--agent-uid", "65534"), listening(), -1},
+		"http socket":     {append(base, "--http-socket", sock, "--agent-uid", "65534"), listening(), -1},
+		"http listen":     {append(base, "--http-socket", filepath.Join(dirAsFile, "x", "s.sock")), listening(), 1},
 	} {
 		ctx := w.Ctx
 		if tc.code < 0 { // starts and stops at once: the context is over

@@ -3,7 +3,8 @@
 // belong; the proxy asks the owner's devices for a decision per (handle, host) and window, puts the value into the
 // allowed headers only on the way to the allow-listed host, forwards over HTTPS and removes exact echoes of the value
 // from the response. With --ssh it also obtains SSH certificates of a symbolon-broker for a key that never leaves its
-// SSH agent (PX-14…PX-18). Everything not configured is denied; nothing secret is logged.
+// SSH agent (PX-14…PX-18). With --http-socket tools that know only https:// reach it over a unix socket (PX-20).
+// Everything not configured is denied; nothing secret is logged.
 package agentproxy
 
 import (
@@ -38,7 +39,7 @@ const (
 	MaxHeaderBytes  = 64 << 10
 	MaxConns        = 64
 	DefaultWindow   = 5 * time.Minute
-	DefaultTimeout  = 2 * time.Minute
+	DefaultTimeout  = agentclient.MaxTimeout // the owner may first have to reach for the phone
 	// PurposeHeader carries the agent's purpose of a request; it is removed before forwarding (PX-5).
 	PurposeHeader = "X-Symbolon-Purpose"
 	// PlaceholderPrefix starts every placeholder (PX-4).
@@ -248,6 +249,20 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	o := p.serve(w, r)
 	p.cfg.Logger.Info("request", "method", r.Method, "host", hostOf(r), "handles", o.handles, "outcome", o.result,
 		"status", o.status)
+}
+
+// Socket returns the handler of the HTTP socket (PX-20): a request in origin form, as a tool sends it that speaks HTTP
+// to a unix socket in place of TLS to the host (gh, curl), is served as the proxy request for its Host header. The
+// socket's peer check stands for the proxy token.
+func (p *Proxy) Socket() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.Clone(r.Context())
+		r.Header.Set("Proxy-Authorization", string(p.auth))
+		if strings.HasPrefix(r.RequestURI, "/") {
+			r.URL.Scheme, r.URL.Host = "http", r.Host
+		}
+		p.ServeHTTP(w, r)
+	})
 }
 
 // hostOf returns the target host of a request for the log line (no path, no query).

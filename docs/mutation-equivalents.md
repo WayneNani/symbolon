@@ -156,6 +156,10 @@ FR-5 at seq 0) and the field `AccountLog.abandoned` (written, never read).
 - sharelink/sharelink.go:182 #77 ROR `m.Expires <= m.Created` → `==`: for `Expires < Created` the unsigned
   difference in the next check wraps around and exceeds `MaxLifetime`, so the meta is rejected with the same
   `ErrMeta`.
+- linkkey/linkkey.go ROR `len(s) != EncodedLen(…)` → `>` and `len(raw) != …` → `<` (`Parse`): a shorter fragment decodes
+  short, which the second check rejects; one of the right length never decodes to more bytes.
+- linkkey/linkkey.go SBR, ROR of `if err != nil` (`Kind.PasswordKey`): `text.NFC` returns "" with every error, which the
+  next check rejects the same way.
 - linkkey/linkkey.go ROR `(…)%PadBlock == 0` → `<= 0` (`Pad`): the dividend is positive, so the remainder is
   never negative.
 - health/estimate.go:156 #167 ROR `classOf(last) != c` → `>` (`sequence`): the classes of a sequence (lower, upper,

@@ -365,7 +365,7 @@ revision. An empty vault hashes `CBOR([])`.
   trusts a hash a client names. It accepts one write per `(item, rev, blob_hash)` (the same bytes again are
   `ErrConflict`), requires a stored blob at `(item, rev − 1)` for `rev > 0` (any of them) and never changes or
   replaces a stored blob. One request may carry several blobs, which are stored all or none. A response to a fetch may
-  end early (4 MiB); the client asks again for what it lacks, and what a response with nothing new leaves is missing. Several blobs may therefore share `(item, rev)`: the revision a head references and race
+  end early (512 KiB); the client asks again for what it lacks, and what a response with nothing new leaves is missing. Several blobs may therefore share `(item, rev)`: the revision a head references and race
   losers (SY-3) or blobs of writers that never wrote their head. Readers fetch only by the full triple: the hash comes
   from a triple of an accepted or offered head (SY-1, HD-5, HD-7) or from `prev` of an accepted revision (HI-2), so a
   blob no head references is never fetched by an honest client. Unreferenced blobs stay until the item is purged

@@ -182,7 +182,7 @@ func (s *Store) PutItemBlobs(ctx context.Context, id Identity, vault ID, q Quota
 	})
 }
 
-// GetItemBlobs returns the requested revisions that exist, matched by item, revision and hash, up to 4 MiB and at least
+// GetItemBlobs returns the requested revisions that exist, matched by item, revision and hash, up to 512 KiB and at least
 // one, through the audited fetch function.
 func (s *Store) GetItemBlobs(ctx context.Context, id Identity, vault ID, refs []ItemRef) ([]ItemBlob, error) {
 	items := make([]pgtype.UUID, len(refs))

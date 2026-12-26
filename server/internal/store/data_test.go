@@ -175,23 +175,30 @@ func TestVaultData(t *testing.T) {
 	}
 	is(t, "one of three fails", w.st.PutItemBlobs(w.ctx, alice.full, vault, itemQuota, next(3, "b3"), next(4, "b4"), next(6, "b6")), store.ErrSequence)
 	is(t, "all three", w.st.PutItemBlobs(w.ctx, alice.full, vault, itemQuota, next(3, "b3"), next(4, "b4"), next(5, "b5")), nil)
-	// A response ends at 4 MiB, but it brings at least one revision; only what it brings is audited.
+	// A response ends at 512 KiB, but it brings at least one revision; only what it brings is audited.
 	large := rid()
 	refs = nil
 	for rev := range int64(5) {
-		b := bytes.Repeat([]byte{byte(rev)}, 1<<20)
+		b := bytes.Repeat([]byte{byte(rev)}, 200<<10)
 		is(t, "large blob", w.st.PutItemBlobs(w.ctx, alice.full, vault, itemQuota, store.ItemBlob{ItemRef: store.ItemRef{Item: large, Rev: rev}, Blob: b}), nil)
 		refs = append(refs, store.ItemRef{Item: large, Rev: rev, Hash: h(string(b))})
 	}
 	before := w.count("select count(*) from app.access_log where kind = 'item'")
 	blobs, err = w.st.GetItemBlobs(w.ctx, alice.full, vault, refs)
-	if err != nil || len(blobs) != 4 || blobs[3].Rev != 3 {
-		t.Errorf("GetItemBlobs over 4 MiB: %d blobs, %v", len(blobs), err)
+	if err != nil || len(blobs) != 2 || blobs[1].Rev != 1 {
+		t.Errorf("GetItemBlobs over 512 KiB: %d blobs, %v", len(blobs), err)
 	}
-	if after := w.count("select count(*) from app.access_log where kind = 'item'"); after != before+4 {
-		t.Errorf("audited %d of 4 blobs", after-before)
+	if after := w.count("select count(*) from app.access_log where kind = 'item'"); after != before+2 {
+		t.Errorf("audited %d of 2 blobs", after-before)
 	}
-	before += 4
+	before += 2
+	alone := bytes.Repeat([]byte{9}, 600<<10)
+	is(t, "over the limit alone", w.st.PutItemBlobs(w.ctx, alice.full, vault, itemQuota, store.ItemBlob{ItemRef: store.ItemRef{Item: large, Rev: 5}, Blob: alone}), nil)
+	one, err := w.st.GetItemBlobs(w.ctx, alice.full, vault, []store.ItemRef{{Item: large, Rev: 5, Hash: h(string(alone))}, refs[4]})
+	if err != nil || len(one) != 1 {
+		t.Errorf("GetItemBlobs with a large revision: %d blobs, %v", len(one), err)
+	}
+	before++
 	if _, err := w.st.GetItemBlobs(w.ctx, alice.full, vault, refs[:1]); err != nil {
 		t.Fatal(err)
 	}

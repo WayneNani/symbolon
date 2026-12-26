@@ -1183,12 +1183,22 @@ Vorgänge kommen mit fester Rate, auch wenn der Server nicht nachkommt; ihre Dau
 Rate verdoppelt sich alle 10 Sekunden, bis eine Art von Vorgang ihre Grenze reißt. Danach stehen die Zeiten der
 Anfragen im Server in der letzten Stufe davor.
 
-Gemessen am 2026-12-26 (Desktop-Prozessor mit 8 Kernen, alles auf einem Rechner): Bis 320 Vorgänge je Sekunde dauern 95 % der
-Syncs ohne Neues unter 0,15 s, der gespeicherten Einträge unter 0,2 s und der ersten Syncs mit 200 Einträgen unter
-0,3 s; bei 640 je Sekunde staut es sich. Server, Datenbank und Geräte teilen sich dabei den Rechner. Nicht enthalten
+Gemessen am 2026-12-26 (Desktop-Prozessor mit 8 Kernen, alles auf einem Rechner): Bis 160 Vorgänge je Sekunde dauern 95 % der
+Syncs ohne Neues unter 25 ms, der gespeicherten Einträge unter 80 ms und der ersten Syncs mit 200 Einträgen unter
+0,1 s; 320 je Sekunde sind die Grenze, nicht jeder Lauf hält sie. Server, Datenbank und Geräte teilen sich dabei den Rechner. Nicht enthalten
 sind das Netz, der Reverse Proxy und die Rate Limits je Client-Adresse (200 Anfragen sofort, dann 20 je Sekunde; der
-Client wartet so lange). Große Arbeiten eines Geräts bleiben darunter: Ein erster Sync mit 4000 Einträgen braucht 23
-Anfragen und 0,5 s, ein Import von 1000 Einträgen in Schritten zu 100 braucht 50 Anfragen und 2 s.
+Client wartet so lange). Große Arbeiten eines Geräts bleiben darunter: Ein erster Sync mit 4000 Einträgen
+braucht 70 Anfragen, ein Import von 1000 Einträgen in Schritten zu 100 braucht 60.
+
+Mit simuliertem Netz (netem: Laufzeit hin und zurück, Bandbreite) bestimmt die Datenmenge die Dauer, rund 4 KB je
+Eintrag, davon 3,4 KB Signaturen:
+
+| | ohne Netz | 20 ms, 50 Mbit/s | 60 ms, 20 Mbit/s | 200 ms, 2 Mbit/s, 1 % Verlust |
+|---|---|---|---|---|
+| Erster Sync, 4000 Einträge | 0,6 s | 3,7 s | 9 s | 77 s |
+| Sync ohne Neues | 0,04 s | 0,2 s | 0,5 s | 1,8 s |
+| Einen Eintrag speichern | 0,1 s | 0,2 s | 0,5 s | 1,6 s |
+| 1000 Einträge importieren | 1,7 s | 4,7 s | 12 s | 70 s |
 
 ## Release
 

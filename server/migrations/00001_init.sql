@@ -2376,7 +2376,7 @@ end
 $$;
 
 -- Item blobs for vault members (vault.read) and for machines granted the vault (machine.read), audited per blob: those
--- of the requested ones that fit into 4 MiB, at least one.
+-- of the requested ones that fit into 512 KiB, at least one: a slow line must take a response within the timeout.
 create function app.fetch_item_blobs(p_vault uuid, p_items uuid[], p_revs bigint[], p_hashes bytea[])
 returns table (item_id uuid, rev bigint, blob bytea)
 language plpgsql security definer set search_path = app, pg_temp
@@ -2397,7 +2397,7 @@ begin
           on b.item_id = r.r_item and b.rev = r.r_rev and b.blob_hash = r.r_hash
        where b.vault_id = p_vault
       window w as (order by b.item_id, b.rev, b.blob_hash rows unbounded preceding)),
-    hit as (select f.item_id, f.rev, f.blob from found f where f.n = 1 or f.bytes <= 4194304),
+    hit as (select f.item_id, f.rev, f.blob from found f where f.n = 1 or f.bytes <= 524288),
     logged as (
       insert into app.audit_log (actor, table_name, op, row_key, detail)
       select app.current_account_id(), 'item_blobs', 'FETCH',

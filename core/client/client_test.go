@@ -304,7 +304,7 @@ func TestTransport(t *testing.T) {
 		n        uint64
 		size     int
 		requests int
-	}{{"none", 0, 1, 0}, {"by number", 600, 1, 3}, {"by size", 5, 700 << 10, 3}, {"the largest", 2, 1<<20 + 64<<10, 2}} {
+	}{{"none", 0, 1, 0}, {"by number", 600, 1, 3}, {"by size", 5, 200 << 10, 3}, {"the largest", 2, 1<<20 + 64<<10, 2}} {
 		before := f.count("/symbolon.v1.VaultService/PutItemBlobs")
 		_, blobs := revs(tc.n, tc.size)
 		ok(t, s.PutBlobs(ctx, vault, blobs...))

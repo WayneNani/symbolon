@@ -85,7 +85,7 @@ type server struct {
 }
 
 // Limits of the transport. A request body is at most auth.MaxBody (item blobs plus framing); a response at most 16 MiB
-// (a log page of 8 MiB plus one entry; item blobs end at 4 MiB).
+// (a log page of 8 MiB plus one entry; item blobs end at 512 KiB, one alone is larger).
 const (
 	readMaxBytes = auth.MaxBody
 	sendMaxBytes = 16 << 20

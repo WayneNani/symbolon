@@ -29,10 +29,12 @@ const (
 	logPage        = 256 // entries and heads per page
 	envelopePage   = 64
 	gossipPage     = 64
-	blobBatch      = 256     // revisions per request
-	blobParallel   = 4       // requests for revisions at a time
-	blobBatchBytes = 3 << 19 // bytes of the revisions in one PutItemBlobs, below maxRequest and above maxBlob
-	recoveryPage   = 256
+	// A slow line must take each request with revisions within the timeout, also several at a time: small ones.
+	getBatch      = 64        // revisions per GetItemBlobs
+	getParallel   = 4         // GetItemBlobs at a time
+	putBatch      = 256       // revisions per PutItemBlobs
+	putBatchBytes = 512 << 10 // bytes of the revisions in one PutItemBlobs, unless one alone is larger
+	recoveryPage  = 256
 )
 
 // checkSize refuses empty payloads (sync.ErrInvalid) and payloads above limit (sync.ErrTooLarge).
@@ -296,11 +298,11 @@ func (s *Session) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobR
 	})
 }
 
-// collectBlobs fetches the revisions in requests of at most blobBatch, blobParallel at a time.
+// collectBlobs fetches the revisions in requests of at most getBatch, getParallel at a time.
 func (s *Session) collectBlobs(ctx context.Context, refs []sync.BlobRef, fetch fetchBlobs) ([]sync.BlobData, error) {
 	g, ctx := errgroup.WithContext(ctx)
-	g.SetLimit(blobParallel)
-	batches := slices.Collect(slices.Chunk(refs, blobBatch))
+	g.SetLimit(getParallel)
+	batches := slices.Collect(slices.Chunk(refs, getBatch))
 	parts := make([][]sync.BlobData, len(batches))
 	p := s.pager()
 	for i, batch := range batches {
@@ -317,7 +319,7 @@ func (s *Session) collectBlobs(ctx context.Context, refs []sync.BlobRef, fetch f
 
 type fetchBlobs func(context.Context, []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error)
 
-// collectBatch fetches at most blobBatch revisions. A response may end early (the server's limit in bytes): what it lacks
+// collectBatch fetches at most getBatch revisions. A response may end early (the server's limit in bytes): what it lacks
 // is asked for again, until a response brings none of the revisions. Those left then are absent.
 func collectBatch(ctx context.Context, p *pager, refs []sync.BlobRef, fetch fetchBlobs) ([]sync.BlobData, error) {
 	var out []sync.BlobData
@@ -351,7 +353,7 @@ func collectBatch(ctx context.Context, p *pager, refs []sync.BlobRef, fetch fetc
 	return out, nil
 }
 
-// PutBlobs implements sync.Transport: as many revisions per request as blobBatch and blobBatchBytes allow. The server
+// PutBlobs implements sync.Transport: as many revisions per request as putBatch and putBatchBytes allow. The server
 // stores those of one request together or not at all.
 func (s *Session) PutBlobs(ctx context.Context, vault sync.ID, blobs ...sync.BlobData) error {
 	for _, b := range blobs {
@@ -362,8 +364,8 @@ func (s *Session) PutBlobs(ctx context.Context, vault sync.ID, blobs ...sync.Blo
 	for len(blobs) > 0 {
 		req := &symbolonv1.PutItemBlobsRequest{VaultId: vault[:]}
 		size := 0
-		for _, b := range blobs[:min(blobBatch, len(blobs))] {
-			if size += len(b.Bytes); size > blobBatchBytes {
+		for _, b := range blobs[:min(putBatch, len(blobs))] {
+			if size += len(b.Bytes); size > putBatchBytes && len(req.Blobs) > 0 {
 				break
 			}
 			req.Blobs = append(req.Blobs, &symbolonv1.ItemBlob{ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})

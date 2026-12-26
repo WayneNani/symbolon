@@ -76,7 +76,7 @@ type VaultServiceClient interface {
 	// needs a blob at rev n - 1, stored or earlier in the request. Other blobs at the same (item, rev) (race losers, SY-3)
 	// do not block it; the same bytes again answer ABORTED.
 	PutItemBlobs(context.Context, *connect.Request[v1.PutItemBlobsRequest]) (*connect.Response[v1.PutItemBlobsResponse], error)
-	// GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash, up to 4 MiB in
+	// GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash, up to 512 KiB in
 	// one response, at least one: the client asks again for what is absent until a response is empty. What is absent then
 	// does not exist (the client reports a selective deletion, HD-7). Every returned blob is recorded in the audit log.
 	GetItemBlobs(context.Context, *connect.Request[v1.GetItemBlobsRequest]) (*connect.Response[v1.GetItemBlobsResponse], error)
@@ -220,7 +220,7 @@ type VaultServiceHandler interface {
 	// needs a blob at rev n - 1, stored or earlier in the request. Other blobs at the same (item, rev) (race losers, SY-3)
 	// do not block it; the same bytes again answer ABORTED.
 	PutItemBlobs(context.Context, *connect.Request[v1.PutItemBlobsRequest]) (*connect.Response[v1.PutItemBlobsResponse], error)
-	// GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash, up to 4 MiB in
+	// GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash, up to 512 KiB in
 	// one response, at least one: the client asks again for what is absent until a response is empty. What is absent then
 	// does not exist (the client reports a selective deletion, HD-7). Every returned blob is recorded in the audit log.
 	GetItemBlobs(context.Context, *connect.Request[v1.GetItemBlobsRequest]) (*connect.Response[v1.GetItemBlobsResponse], error)

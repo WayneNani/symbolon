@@ -15,8 +15,7 @@ type HeadRef struct {
 }
 
 // Step is one head of a chain as served by the server: the signed head and the triples that are new or changed
-// relative to its predecessor (SY-5). For a snapshot (AcceptSnapshot) Changes lists every triple. The triples are
-// untrusted hints: a present blob must carry the triple's item and revision, and the flat hash of the signed head
+// relative to its predecessor (SY-5). The triples are untrusted hints: a present blob must carry the triple's item and revision, and the flat hash of the signed head
 // authenticates the triple of a purged revision (HD-5a).
 type Step struct {
 	Head    []byte
@@ -356,7 +355,7 @@ func (s *VaultState) checkLink(sh *SignedHead) error {
 	return nil
 }
 
-// firstLink requires the first head of a vault when nothing has been accepted (HD-1); later heads need a snapshot.
+// firstLink requires the first head of a vault when nothing has been accepted (HD-1); without it later heads are ErrMissing.
 func firstLink(h *Head) error {
 	if h.Seq != 0 {
 		return ErrMissing
@@ -495,83 +494,6 @@ func (s *VaultState) advance(sh *SignedHead) {
 	s.head = &sh.Head
 	s.headHash = sh.HeadHash
 	s.noteAuthor(sh.Head.Author)
-}
-
-// AcceptSnapshot accepts a head without a predecessor, for a client that has no accepted head of this vault yet
-// (fresh device; 07 §8 limits apply: the head may be old). Changes must list the blob hash of every triple. A head
-// signed by a superseded identity cannot be anchored without the chain and is ErrAnchorPending (AN-1); blobs of
-// earlier heads are not checked for staleness (their heads are not visible). It checks HD-1, HD-3, IT-1…IT-6 for every blob, that no blob was written against a later vault-log position than
-// the head, that items and ik_kids are unique, and the flat hash (HD-7). A state that already holds a head is
-// ErrInvalid. The barriers count for the head itself (HD-11); whether a head after a named one follows it cannot be
-// seen without the chain. On error the state is unchanged.
-func (s *VaultState) AcceptSnapshot(r *Reader, st Step, blobs BlobSource) ([]*Revision, error) {
-	if s.head != nil {
-		return nil, ErrInvalid
-	}
-	w := s.clone()
-	checks := checkChain(r, s.vault, []Step{st}, blobs)
-	head := checks.heads[0]
-	if err := w.ownHead(head); err != nil {
-		return nil, err
-	}
-	if head.err != nil {
-		return nil, head.err
-	}
-	sh := head.head
-	if err := w.checkSnapshot(r.Authority, sh); err != nil {
-		return nil, err
-	}
-	if head.identity.Superseded {
-		return nil, ErrAnchorPending
-	}
-	if len(st.Changes) > MaxItems {
-		return nil, ErrIntegrity
-	}
-	revs := make([]*Revision, 0, len(st.Changes))
-	for _, c := range st.Changes {
-		rev, err := checks.revision(c.Blob)
-		if err != nil {
-			return nil, err
-		}
-		if rev.Triple() != c {
-			return nil, ErrIntegrity
-		}
-		if err := w.checkSnapshotBlob(&rev.Header, &sh.Head); err != nil {
-			return nil, err
-		}
-		if err := w.record(rev); err != nil {
-			return nil, err
-		}
-		revs = append(revs, rev)
-	}
-	if err := w.finish(sh); err != nil {
-		return nil, err
-	}
-	*s = *w
-	return revs, nil
-}
-
-// checkSnapshot checks the barriers (HD-11) for the head of a snapshot, which is the end of the chain.
-func (s *VaultState) checkSnapshot(a WriteAuthority, sh *SignedHead) error {
-	barriers, err := a.Barriers(s.vault)
-	if err != nil {
-		return err
-	}
-	if err := checkBarriers(barriers, sh.ref(), sh.Head.VaultLog.Seq, false); err != nil {
-		return err
-	}
-	return checkComplete(barriers, sh.ref(), true, false)
-}
-
-// checkSnapshotBlob checks that a snapshot blob is not newer than its head and names a new item.
-func (s *VaultState) checkSnapshotBlob(hd *Header, h *Head) error {
-	if hd.VaultLog.Seq > h.VaultLog.Seq {
-		return ErrIntegrity
-	}
-	if _, dup := s.triples[hd.Item]; dup {
-		return ErrIntegrity
-	}
-	return nil
 }
 
 // CheckBlobs verifies HD-7 against a local blob store: every triple of the accepted head has a blob (else

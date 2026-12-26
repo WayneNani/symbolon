@@ -29,7 +29,7 @@ func newHistory(t *testing.T) *historyFixture {
 			log = f.log2
 		}
 		s := f.sealAs(t, h.item, i, login("v"+string(rune('0'+i))), f.idA, f.authorA, log, 0)
-		r, err := f.reader.Open(f.vault, s.Bytes)
+		r, err := openBlob(f.reader, f.vault, s.Bytes)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,6 +66,57 @@ func TestHistory(t *testing.T) { // HI-2, HI-3
 	// Revision 0 has no history.
 	if got, err := h.reader.History(h.revs[0], HistoryDepth, h.blobs); err != nil || len(got) != 0 {
 		t.Fatalf("rev 0: %d, %v", len(got), err)
+	}
+}
+
+func TestHistoryEndsAtTombstone(t *testing.T) { // HI-2, IT-7
+	h := newHistory(t)
+	// A writer that ignores IT-7: revision 4 is a tombstone, revision 5 is live again. The server still has everything.
+	var next *Revision
+	for i, p := range []*Plain{{Type: TypeTombstone}, login("again")} {
+		prev := h.revs[3].Hash
+		if next != nil {
+			prev = next.Hash
+		}
+		s, err := Seal(NewRevisionKey(h.vault, h.item, 4+uint64(i), &prev), h.keys[0], h.idA,
+			SealParams{VaultLog: h.log2, Author: h.authorA}, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.blobs[s.Hash] = s.Bytes
+		if next, err = openBlob(h.reader, h.vault, s.Bytes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := h.reader.History(next, HistoryDepth, h.blobs)
+	if err != nil || len(got) != 1 || !got[0].IsTombstone() {
+		t.Fatalf("live again: %d revisions, %v", len(got), err)
+	}
+	if got, err := h.reader.History(got[0], HistoryDepth, h.blobs); err != nil || len(got) != 0 {
+		t.Fatalf("tombstone: %d revisions, %v", len(got), err)
+	}
+}
+
+func TestOpenNamedRevision(t *testing.T) { // a reader opens only what a head or a successor names
+	h := newHistory(t)
+	good := h.seals[1].Triple()
+	if r, err := h.reader.Open(h.vault, good, h.seals[1].Bytes); err != nil || r.Triple() != good {
+		t.Fatal(err)
+	}
+	for name, mod := range map[string]func(*Triple){
+		"item": func(t *Triple) { t.Item = ID{0x32} },
+		"rev":  func(t *Triple) { t.Rev = 2 },
+		"blob": func(t *Triple) { t.Blob = h.seals[2].Hash },
+	} {
+		named := good
+		mod(&named)
+		if r, err := h.reader.Open(h.vault, named, h.seals[1].Bytes); r != nil || !errors.Is(err, ErrIntegrity) {
+			t.Errorf("another %s: %v", name, err)
+		}
+	}
+	garbage := []byte{0xff} // a writer can name any bytes
+	if r, err := h.reader.Open(h.vault, Triple{Item: good.Item, Rev: good.Rev, Blob: hash(garbage)}, garbage); r != nil || !errors.Is(err, ErrIntegrity) {
+		t.Errorf("named garbage: %v", err)
 	}
 }
 
@@ -108,7 +159,7 @@ func TestHistoryAttacks(t *testing.T) { // HI-2, HI-4, 04 §7 T1, T6
 		"HD-4/later-log": {func(t *testing.T, h *historyFixture) (*Revision, BlobSource) {
 			// A revision 4 at log1 whose predecessor (revision 3) was written at the later log2.
 			s := h.sealAs(t, h.item, 4, login("v4"), h.idA, h.authorA, h.log1, 0)
-			r, err := h.reader.Open(h.vault, s.Bytes)
+			r, err := openBlob(h.reader, h.vault, s.Bytes)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +188,7 @@ func (h *historyFixture) withPrev(t *testing.T, p Hash) *Revision {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := h.reader.Open(h.vault, s.Bytes)
+	r, err := openBlob(h.reader, h.vault, s.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +217,7 @@ func TestHistoryRevisionNumber(t *testing.T) { // HI-2: the predecessor must be 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := h.reader.Open(h.vault, s.Bytes)
+	r, err := openBlob(h.reader, h.vault, s.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,10 +301,6 @@ func TestPrevRules(t *testing.T) { // HI-1 in HD-5 (reader) and NextHead (writer
 	st.Changes[0].Rev = 7
 	if _, err := c.state.AcceptChain(c.reader, []Step{st}, c.blobs); !errors.Is(err, ErrIntegrity) {
 		t.Fatalf("wrong triple: %v", err)
-	}
-	snap := Step{Head: c.genesisStep(t).Head, Changes: []Triple{{Item: ID{0x66}, Rev: 0, Blob: c.g.Hash}}}
-	if _, err := NewVaultState(c.vault).AcceptSnapshot(c.reader, snap, c.blobs); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("snapshot with wrong triple: %v", err)
 	}
 }
 
@@ -452,7 +499,7 @@ func TestCarryAttachments(t *testing.T) { // AT-4
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev1, err := f.reader.Open(f.vault, s.Bytes)
+	rev1, err := openBlob(f.reader, f.vault, s.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +649,7 @@ func TestHistoryHigherPredecessor(t *testing.T) { // HI-2: a predecessor with a 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := h.reader.Open(h.vault, s.Bytes)
+	r, err := openBlob(h.reader, h.vault, s.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}

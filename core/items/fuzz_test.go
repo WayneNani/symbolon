@@ -47,7 +47,7 @@ func FuzzOpen(f *testing.F) {
 	f.Add(s.Bytes)
 	f.Add(mutateBlob(f, s.Bytes, func(w *blobWire) { w.Body[90] ^= 4 }))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		rev, err := fx.reader.Open(fx.vault, b)
+		rev, err := openBlob(fx.reader, fx.vault, b)
 		if err != nil {
 			if !knownError(err) {
 				t.Fatalf("unexpected error type %v", err)

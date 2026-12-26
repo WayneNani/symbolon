@@ -11,6 +11,15 @@ import (
 )
 
 // sealPadded builds a blob around an arbitrary padded plaintext (a writer that ignores IT-2).
+// openBlob opens a blob as the revision it claims to be, as if an accepted head named it.
+func openBlob(r *Reader, vault ID, b []byte) (*Revision, error) {
+	d, err := DecodeBlob(b)
+	if err != nil {
+		return nil, err
+	}
+	return r.Open(vault, Triple{Item: d.Header.Item, Rev: d.Header.Rev, Blob: d.Hash}, b)
+}
+
 func (f *fixture) sealPadded(t testing.TB, item ID, padded []byte) []byte {
 	t.Helper()
 	k := NewRevisionKey(f.vault, item, 0, nil)
@@ -37,7 +46,7 @@ func TestSealOpen(t *testing.T) { // IT-1
 	if s.Triple() != (Triple{Item: item, Rev: 0, Blob: hash(s.Bytes)}) {
 		t.Fatal("triple")
 	}
-	rev, err := f.reader.Open(f.vault, s.Bytes)
+	rev, err := openBlob(f.reader, f.vault, s.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,13 +230,13 @@ func TestOpenRules(t *testing.T) {
 		"IT-2/bad-padding":      {f.vault, f.sealPadded(t, item, make([]byte, 256)), []error{ErrIntegrity}},
 		"IT-2/no-class":         {f.vault, f.sealPadded(t, item, append([]byte{0x80}, make([]byte, 99)...)), []error{ErrIntegrity}},
 	} {
-		_, err := f.reader.Open(tc.vault, tc.blob)
+		_, err := openBlob(f.reader, tc.vault, tc.blob)
 		if !errorsIs(err, tc.want...) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 	}
 	f.auth.failEpoch = true
-	if _, err := f.reader.Open(f.vault, good.Bytes); !errors.Is(err, errFakeLog) {
+	if _, err := openBlob(f.reader, f.vault, good.Bytes); !errors.Is(err, errFakeLog) {
 		t.Fatalf("epoch lookup error: %v", err)
 	}
 }

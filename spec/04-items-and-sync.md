@@ -573,7 +573,11 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   `GetItemBlobs` (SY-6: the server may hold race losers under the same number) and accepts revision
   `r − 1` only if `H(blob) = prev` of revision `r`, the blob opens (IT-1…IT-6 at its own vault-log position, so the
   author's write right and the epoch are those of its time), it names the same vault and item and `rev − 1`, and its
-  `vault_log.seq` is not above that of revision `r` (HD-4 along the item). Implemented in `items.Reader.History`.
+  `vault_log.seq` is not above that of revision `r` (HD-4 along the item). The history ends at revision 0 and at a
+  tombstone (IT-7): what a purge removed does not come back when a writer continues the item against IT-7, and HD-5a
+  lets a client accept the revisions below a tombstone without seeing them. Implemented in `items.Reader.History`.
+- HI-2a (named revisions only): a reader opens a blob only as the revision that an accepted head or a verified
+  successor names: item, number and hash must match (`items.Reader.Open` takes the triple).
 - HI-3 (depth): clients show and verify the newest `N = 10` previous revisions by default (`item history --depth`
   1…100). An honest server keeps every revision of an item until it is purged (TR-5), so it serves the whole
   window.

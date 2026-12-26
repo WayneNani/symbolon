@@ -1170,6 +1170,24 @@ Migration lief (sonst startet sie nicht, siehe „Schema-Version“); dann das B
   Dritten, die dir das melden sollten.
 - Noch nicht gebaut: OpenTelemetry und ein Metrik-Endpunkt (server/README.md, offene Punkte).
 
+### Lasttest
+
+```sh
+make load-test                      # 100 Konten mit je 200 Einträgen, rund zwei Minuten
+make load-test LOAD="500 1000"      # Konten, Einträge je Konto
+```
+
+Nur von Hand und auf einem sonst ruhigen Rechner: `TestLoad` (`server/internal/e2e/load_test.go`) lässt Geräte mit dem
+echten Client gegen den API-Server und ein Wegwerf-Postgres arbeiten, das wie im Betrieb auf die Platte schreibt. Die
+Vorgänge kommen mit fester Rate, auch wenn der Server nicht nachkommt; ihre Dauer zählt ab dem geplanten Beginn. Die
+Rate verdoppelt sich alle 10 Sekunden, bis eine Art von Vorgang ihre Grenze reißt. Danach stehen die Zeiten der
+Anfragen im Server in der letzten Stufe davor.
+
+Gemessen am 2026-12-26 (Desktop-Prozessor mit 8 Kernen, alles auf einem Rechner): Bis 160 Vorgänge je Sekunde dauern 95 % der
+Syncs ohne Neues unter 20 ms, der gespeicherten Einträge unter 80 ms und der ersten Syncs mit 200 Einträgen unter
+0,7 s; bei 320 je Sekunde staut es sich. Server, Datenbank und Geräte teilen sich dabei den Rechner. Nicht enthalten
+sind das Netz, der Reverse Proxy und die Rate Limits je Client-Adresse (OI-344).
+
 ## Release
 
 ### Ablauf

@@ -5,7 +5,8 @@
 #
 # The command gets SYMBOLON_TEST_DATABASE_URL (a superuser URL, server/internal/testdb) and PG_CONTAINER, the
 # container's name. "port": the database is on a free port of 127.0.0.1. "inside": the container has no network and no
-# port; the URL holds for containers started with --network container:$PG_CONTAINER.
+# port; the URL holds for containers started with --network container:$PG_CONTAINER. PG_FSYNC=on writes to disk as in
+# production (make load-test).
 set -euo pipefail
 mode="$1"
 shift
@@ -18,7 +19,7 @@ case "$mode" in
 esac
 trap '"${podman[@]}" rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true' EXIT
 "${podman[@]}" run -d --rm --name "$PG_CONTAINER" "${network[@]}" -e POSTGRES_PASSWORD=postgres "$PG_IMAGE" \
-  -c fsync=off -c max_connections=300 >/dev/null
+  -c "fsync=${PG_FSYNC:-off}" -c max_connections=300 >/dev/null
 ready=false
 for _ in $(seq 1 60); do
   if "${podman[@]}" exec "$PG_CONTAINER" pg_isready -q -h 127.0.0.1 -U postgres; then ready=true; break; fi

@@ -436,6 +436,15 @@ ui-e2e:
 	  -e "SYMBOLON_TEST_DATABASE_URL=$$SYMBOLON_TEST_DATABASE_URL" \
 	  $(PLAYWRIGHT_IMAGE) node --test --test-reporter=spec /src/extension/e2e/ui.test.mjs'
 
+# Load test (docs/betrieb.md "Lasttest"), by hand only: devices with the real client against the API server and a
+# throwaway Postgres that writes to disk. Two minutes; LOAD="accounts items-per-account".
+LOAD ?= 100 200
+
+.PHONY: load-test
+load-test:
+	PG_FSYNC=on PODMAN="$(PODMAN)" PG_IMAGE="$(PG_IMAGE)" SYMBOLON_LOAD="$(LOAD)" scripts/with-postgres.sh port \
+	  go test -count=1 -v -run '^TestLoad$$' ./server/internal/e2e
+
 # Desktop app (AP 2.2, docs/desktop.md), Linux amd64: reproducible container build (tools/desktop/Containerfile:
 # debian 13 with GTK 3 and WebKitGTK 4.1, Go and Node pinned) that runs the desktop module's tests, builds the UI
 # bundle, embeds it and starts the binary headless (smoke test). The binary lands in $(DESKTOP_OUT). SYMBOLON_VERSION

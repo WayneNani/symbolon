@@ -124,17 +124,32 @@ func (x *dev) write(item logs.ID, title string) {
 // writeIn seals the next revision of an item in a vault and writes a head.
 func (x *dev) writeIn(vault, item logs.ID, plain *items.Plain) {
 	x.w.t.Helper()
+	ok(x.w.t, x.put(vault, map[logs.ID]*items.Plain{item: plain}))
+}
+
+// put seals the next revisions of items in a vault and writes one head over them.
+func (x *dev) put(vault logs.ID, plains map[logs.ID]*items.Plain) error {
 	vs := x.e.VaultState(vault)
 	pos, epoch := x.e.Position(vault)
 	tk, err := x.e.Keys().TK(items.ID(vault), epoch)
-	ok(x.w.t, err)
-	s, err := items.Seal(vs.NextRevisionKey(items.ID(item)), tk, x.d.Identity(),
-		items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.e.Author()}, plain)
-	ok(x.w.t, err)
-	step, err := x.e.NextHead(vault, x.d.Identity(), []*items.Sealed{s})
-	ok(x.w.t, err)
-	_, err = x.e.WriteHead(x.w.ctx, vault, step, []*items.Sealed{s})
-	ok(x.w.t, err)
+	if err != nil {
+		return err
+	}
+	var sealed []*items.Sealed
+	for item, plain := range plains {
+		s, err := items.Seal(vs.NextRevisionKey(items.ID(item)), tk, x.d.Identity(),
+			items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.e.Author()}, plain)
+		if err != nil {
+			return err
+		}
+		sealed = append(sealed, s)
+	}
+	step, err := x.e.NextHead(vault, x.d.Identity(), sealed)
+	if err != nil {
+		return err
+	}
+	_, err = x.e.WriteHead(x.w.ctx, vault, step, sealed)
+	return err
 }
 
 // read syncs and returns the title of the accepted revision of an item.

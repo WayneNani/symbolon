@@ -113,8 +113,10 @@ class PushTest {
         send(UnifiedPushActions.TEMP_UNAVAILABLE, "useDistributor" to "org.example.other")
         send(UnifiedPushActions.UNREGISTERED, token = "foreign")
         send(UnifiedPushActions.NEW_ENDPOINT, "endpoint" to "https://foreign.example.org", "id" to "2", token = "foreign")
-        send(UnifiedPushActions.NEW_ENDPOINT, "endpoint" to "https://" + "x".repeat(200_000), "id" to "3")
-        send(UnifiedPushActions.MESSAGE, "id" to "4", message = ByteArray(200_000))
+        // Beyond the limits of the app (1000 characters, 4096 bytes), but both together well within the buffer Android has
+        // for the broadcasts of a process (about 500 KB): beyond that it kills the app instead of delivering them.
+        send(UnifiedPushActions.NEW_ENDPOINT, "endpoint" to "https://" + "x".repeat(20_000), "id" to "3")
+        send(UnifiedPushActions.MESSAGE, "id" to "4", message = ByteArray(20_000))
         endpointAcknowledged("5")
         assertEquals("a failure that counted would have changed the token", token, store.token)
     }

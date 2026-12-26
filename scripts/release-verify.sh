@@ -41,7 +41,7 @@ cd "$dir/assets"
 echo "== SHA256SUMS covers every asset and matches"
 sha256sum --strict -c SHA256SUMS
 # The signature files are not listed; a second signer finds those of the first in the draft (spec/16 PQ-4).
-ls -1 | grep -v -x -F -e SHA256SUMS -e SHA256SUMS.sig -e SHA256SUMS.sigs -e SHA256SUMS.sigstore.json | sort > ../have
+printf '%s\n' * | grep -v -x -F -e SHA256SUMS -e SHA256SUMS.sig -e SHA256SUMS.sigs -e SHA256SUMS.sigstore.json | sort > ../have
 awk '{sub(/^\*/, "", $2); print $2}' SHA256SUMS | sort > ../listed
 diff -u ../listed ../have
 

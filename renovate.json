@@ -42,13 +42,13 @@
       "datasourceTemplate": "go"
     },
     {
-      "description": "zizmor run from PyPI in workflows",
+      "description": "zizmor and shellcheck run from PyPI in workflows",
       "customType": "regex",
       "managerFilePatterns": [
         "/^\\.github/workflows/.+\\.ya?ml$/"
       ],
       "matchStrings": [
-        "pipx run (?<depName>zizmor)==(?<currentValue>[0-9][^\\s]*)"
+        "pipx run (?:--spec )?(?<depName>zizmor|shellcheck-py)==(?<currentValue>[0-9][^\\s]*)"
       ],
       "datasourceTemplate": "pypi"
     },

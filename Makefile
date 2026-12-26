@@ -286,7 +286,7 @@ notediff:
 RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon) $(wildcard cmd/symbolon-nm) $(wildcard cmd/symbolon-witness)
 RELEASE_ARCHS := amd64 arm64
 
-.PHONY: release-binaries verify-reproducible image lint-migrations
+.PHONY: release-binaries verify-reproducible image lint-migrations lint-shell
 
 # Release binaries for linux/amd64 and linux/arm64 in out/release/linux_<arch>/ (scripts/release-verify.sh compares
 # them with a draft release before the offline signature).
@@ -373,6 +373,12 @@ lint-migrations:
 	  tx=$$(grep -q '^-- +goose NO TRANSACTION' $$f || echo --assume-in-transaction); \
 	  sed '/^-- +goose Down/,$$d' $$f | $(SQUAWK) --pg-version 18 --reporter gcc $$tx --stdin-filepath $$f || exit 1; \
 	done
+
+# Every shell script of the repository (shellcheck; the version is pinned in .github/workflows/ci.yml). Suppress a
+# deliberate finding on the line before with `# shellcheck disable=<code> # <reason>`.
+SHELLCHECK ?= shellcheck
+lint-shell:
+	git ls-files -z '*.sh' | xargs -0 $(SHELLCHECK)
 
 # Recipient page of share links (spec/08 §7, SL-1) and submitter page of request links (spec/18 §8): reproducible
 # build into share/dist (index.html, share.js, share.css, request.html, request.js, request.css with SRI) and the

@@ -46,10 +46,10 @@ JSON
 # policy ENV NAME TYPE(branch|tag): add a deployment policy unless it exists.
 policy() {
   if [ "$dry" -eq 0 ]; then
-    if gh api "repos/$repo/environments/$1/deployment-branch-policies" \
-      --jq ".branch_policies[] | select(.name == \"$2\" and .type == \"$3\") | .id" | grep -q .; then
-      return
-    fi
+    local id
+    id="$(gh api "repos/$repo/environments/$1/deployment-branch-policies" \
+      --jq ".branch_policies[] | select(.name == \"$2\" and .type == \"$3\") | .id")"
+    if [ -n "$id" ]; then return; fi
   fi
   call POST "repos/$repo/environments/$1/deployment-branch-policies" <<JSON
 {"name":"$2","type":"$3"}

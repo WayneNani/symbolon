@@ -10,10 +10,10 @@ if [ -z "${SYMBOLON_TEST_DATABASE_URL:-}" ]; then
   echo "servercov: SYMBOLON_TEST_DATABASE_URL is not set"
   exit 1
 fi
-pkgs="$(go list ./server/... | grep -v -e /internal/testdb)"
+pkgs="$(go list ./server/... | grep -v -e /internal/testdb | paste -sd, -)"
 profile="$(mktemp)"
 trap 'rm -f "$profile"' EXIT
-go test -p 4 -count=1 -coverpkg="$(echo $pkgs | tr ' ' ',')" -coverprofile="$profile" ./server/... >/dev/null
+go test -p 4 -count=1 -coverpkg="$pkgs" -coverprofile="$profile" ./server/... >/dev/null
 pct="$(go tool cover -func="$profile" | awk '/^total:/ {sub("%", "", $3); print $3}')"
 echo "server statement coverage: ${pct}%"
 if ! awk -v p="$pct" -v m="$min" 'BEGIN{exit !(p+0 >= m+0)}'; then

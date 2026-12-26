@@ -29,7 +29,7 @@ const (
 	OpGetHeads                 Op = "GetHeads"
 	OpPutHead                  Op = "PutHead"
 	OpGetBlobs                 Op = "GetBlobs"
-	OpPutBlob                  Op = "PutBlob"
+	OpPutBlobs                 Op = "PutBlobs"
 	OpPutEnvelope              Op = "PutEnvelope"
 	OpGetEnvelopes             Op = "GetEnvelopes"
 	OpFetchRecovery            Op = "FetchRecovery"
@@ -320,14 +320,14 @@ func (c *client) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) (
 	return p.Blobs, nil
 }
 
-func (c *client) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error {
-	call, t := c.begin(OpPutBlob, logs.KindVault, v)
-	p := &Payload{Blobs: []sync.BlobData{b}}
+func (c *client) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) error {
+	call, t := c.begin(OpPutBlobs, logs.KindVault, v)
+	p := &Payload{Blobs: b}
 	c.edit(call, p)
 	if len(p.Blobs) == 0 {
 		return nil
 	}
-	return t.PutBlob(ctx, v, p.Blobs[0])
+	return t.PutBlobs(ctx, v, p.Blobs...)
 }
 
 func (c *client) PutEnvelope(ctx context.Context, e sync.Envelope) (uint64, error) {

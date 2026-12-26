@@ -132,25 +132,25 @@ func JSONInteger(raw json.RawMessage) (uint64, bool) {
 	return n, true
 }
 
-// stringList decodes a JSON array of strings of at most limit elements; ok is false for anything else.
-func stringList(raw json.RawMessage, limit int) ([]string, bool) {
+// stringList decodes a JSON array of strings of at most limit elements; nil for anything else.
+func stringList(raw json.RawMessage, limit int) []string {
 	var list []json.RawMessage
 	if !bytes.HasPrefix(raw, []byte(`[`)) {
-		return nil, false
+		return nil
 	}
 	_ = json.Unmarshal(raw, &list) // a valid JSON array
 	if len(list) > limit {
-		return nil, false
+		return nil
 	}
 	out := make([]string, 0, len(list))
 	for _, r := range list {
 		s, ok := JSONString(r)
 		if !ok {
-			return nil, false
+			return nil
 		}
 		out = append(out, s)
 	}
-	return out, true
+	return out
 }
 
 // inAlphabet reports whether s is non-empty and every byte of it is in alphabet.

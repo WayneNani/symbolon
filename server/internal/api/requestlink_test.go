@@ -36,9 +36,9 @@ func newRequestLink(t *testing.T, max uint64, password string) *requestlink.Requ
 	return r
 }
 
-func createRequestReq(r *requestlink.Request) *connect.Request[symbolonv1.CreateRequestLinkRequest] {
-	return req(&symbolonv1.CreateRequestLinkRequest{Id: r.Link.ID[:], Terms: r.Terms, Blob: r.Blob,
-		Verifier: r.Verifier[:], State: r.State})
+func createRequestReq(r *requestlink.Request) *symbolonv1.CreateRequestLinkRequest {
+	return &symbolonv1.CreateRequestLinkRequest{Id: r.Link.ID[:], Terms: r.Terms, Blob: r.Blob,
+		Verifier: r.Verifier[:], State: r.State}
 }
 
 func submitterOf(t *testing.T, r *requestlink.Request, password string) *requestlink.Submitter {
@@ -50,12 +50,12 @@ func submitterOf(t *testing.T, r *requestlink.Request, password string) *request
 	return s
 }
 
-func openRequestReq(t *testing.T, r *requestlink.Request, password string) *connect.Request[symbolonv1.OpenRequestLinkRequest] {
-	return req(&symbolonv1.OpenRequestLinkRequest{Id: r.Link.ID[:], Access: submitterOf(t, r, password).Access()})
+func openRequestReq(t *testing.T, r *requestlink.Request, password string) *symbolonv1.OpenRequestLinkRequest {
+	return &symbolonv1.OpenRequestLinkRequest{Id: r.Link.ID[:], Access: submitterOf(t, r, password).Access()}
 }
 
 // submitReq opens the request as the page would (with the stored terms and form) and seals value.
-func submitReq(t *testing.T, r *requestlink.Request, password, value string) *connect.Request[symbolonv1.SubmitRequestLinkRequest] {
+func submitReq(t *testing.T, r *requestlink.Request, password, value string) *symbolonv1.SubmitRequestLinkRequest {
 	t.Helper()
 	s := submitterOf(t, r, password)
 	if _, _, err := s.Open(r.Terms, r.Blob); err != nil {
@@ -65,7 +65,7 @@ func submitReq(t *testing.T, r *requestlink.Request, password, value string) *co
 	if err != nil {
 		t.Fatal(err)
 	}
-	return req(&symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access(), Enc: enc, Ct: ct})
+	return &symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access(), Enc: enc, Ct: ct}
 }
 
 // requestLinkCalls are the access-matrix rows of RequestLinkService (server/README.md).
@@ -84,21 +84,21 @@ func requestLinkCalls(t *testing.T, owner *client) map[string]call {
 			return err
 		}},
 		"ListRequestLinks of the own account": {"symbolon.v1.RequestLinkService.ListRequestLinks", func(ctx context.Context, p *client) error {
-			_, err := p.rlinks.ListRequestLinks(ctx, req(&symbolonv1.ListRequestLinksRequest{}))
+			_, err := p.rlinks.ListRequestLinks(ctx, &symbolonv1.ListRequestLinksRequest{})
 			return err
 		}},
 		"GetRequestInbox of an owner's request link": {"symbolon.v1.RequestLinkService.GetRequestInbox", func(ctx context.Context, p *client) error {
-			_, err := p.rlinks.GetRequestInbox(ctx, req(&symbolonv1.GetRequestInboxRequest{Id: revocable.Link.ID[:]}))
+			_, err := p.rlinks.GetRequestInbox(ctx, &symbolonv1.GetRequestInboxRequest{Id: revocable.Link.ID[:]})
 			return err
 		}},
 		"DeleteRequestSubmission of an owner's submission": {"symbolon.v1.RequestLinkService.DeleteRequestSubmission", func(ctx context.Context, p *client) error {
 			r := created()
 			must(owner.rlinks.SubmitRequestLink(ctx, submitReq(t, r, "", "x")))
-			_, err := p.rlinks.DeleteRequestSubmission(ctx, req(&symbolonv1.DeleteRequestSubmissionRequest{Id: r.Link.ID[:], Seq: 1}))
+			_, err := p.rlinks.DeleteRequestSubmission(ctx, &symbolonv1.DeleteRequestSubmissionRequest{Id: r.Link.ID[:], Seq: 1})
 			return err
 		}},
 		"RevokeRequestLink of an owner's request link": {"symbolon.v1.RequestLinkService.RevokeRequestLink", func(ctx context.Context, p *client) error {
-			_, err := p.rlinks.RevokeRequestLink(ctx, req(&symbolonv1.RevokeRequestLinkRequest{Id: revocable.Link.ID[:]}))
+			_, err := p.rlinks.RevokeRequestLink(ctx, &symbolonv1.RevokeRequestLinkRequest{Id: revocable.Link.ID[:]})
 			return err
 		}},
 		"OpenRequestLink of an owner's request link with its access secret": {"symbolon.v1.RequestLinkService.OpenRequestLink", func(ctx context.Context, p *client) error {
@@ -129,7 +129,7 @@ func TestRequestLinkFlow(t *testing.T) {
 	expect(t, "wrong password", err, connect.CodePermissionDenied)
 	res := must(anon.rlinks.OpenRequestLink(ctx, openRequestReq(t, r, "pw for the call")))
 	s := submitterOf(t, r, "pw for the call")
-	terms, form, err := s.Open(res.Msg.GetTerms(), res.Msg.GetBlob())
+	terms, form, err := s.Open(res.GetTerms(), res.GetBlob())
 	if err != nil || terms.MaxSubmissions != 2 || form.Fields[0].Name != "Schlüssel" {
 		t.Fatalf("submitter: %+v %v", form, err)
 	}
@@ -137,20 +137,20 @@ func TestRequestLinkFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(anon.rlinks.SubmitRequestLink(ctx, req(&symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access(),
-		Enc: enc, Ct: ct})))
+	must(anon.rlinks.SubmitRequestLink(ctx, &symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:], Access: s.Access(),
+		Enc: enc, Ct: ct}))
 	must(anon.rlinks.SubmitRequestLink(ctx, submitReq(t, r, "pw for the call", "second")))
 	_, err = anon.rlinks.SubmitRequestLink(ctx, submitReq(t, r, "pw for the call", "third"))
 	expect(t, "third submission to a two-shot request", err, connect.CodeNotFound)
-	_, err = anon.rlinks.SubmitRequestLink(ctx, req(&symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:],
-		Access: s.Access(), Enc: enc, Ct: ct[:100]}))
+	_, err = anon.rlinks.SubmitRequestLink(ctx, &symbolonv1.SubmitRequestLinkRequest{Id: r.Link.ID[:],
+		Access: s.Access(), Enc: enc, Ct: ct[:100]})
 	expect(t, "short ciphertext", err, connect.CodeInvalidArgument)
 
-	list := must(alice.rlinks.ListRequestLinks(ctx, req(&symbolonv1.ListRequestLinksRequest{PageSize: 10})))
-	if len(list.Msg.GetLinks()) != 1 || list.Msg.GetHasMore() {
-		t.Fatalf("list: %v", list.Msg)
+	list := must(alice.rlinks.ListRequestLinks(ctx, &symbolonv1.ListRequestLinksRequest{PageSize: 10}))
+	if len(list.GetLinks()) != 1 || list.GetHasMore() {
+		t.Fatalf("list: %v", list)
 	}
-	l := list.Msg.GetLinks()[0]
+	l := list.GetLinks()[0]
 	if !bytes.Equal(l.GetId(), r.Link.ID[:]) || l.GetState() != symbolonv1.RequestLinkState_REQUEST_LINK_STATE_USED ||
 		l.GetSubmissions() != 2 || l.GetPending() != 2 || l.GetFailedAttempts() != 1 || l.GetMaxSubmissions() != 2 {
 		t.Fatalf("listed request: %v", l)
@@ -160,14 +160,14 @@ func TestRequestLinkFlow(t *testing.T) {
 	}
 
 	// The owner's inbox: the state opens under AK, the first submission is what was submitted.
-	inbox := must(alice.rlinks.GetRequestInbox(ctx, req(&symbolonv1.GetRequestInboxRequest{Id: r.Link.ID[:]})))
-	in, err := requestlink.OpenState(inbox.Msg.GetState(), r.Link.ID, requestOwner.Account, func(uint64) (crypto.Secret, bool) {
+	inbox := must(alice.rlinks.GetRequestInbox(ctx, &symbolonv1.GetRequestInboxRequest{Id: r.Link.ID[:]}))
+	in, err := requestlink.OpenState(inbox.GetState(), r.Link.ID, requestOwner.Account, func(uint64) (crypto.Secret, bool) {
 		return requestOwner.AK, true
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	subs := inbox.Msg.GetSubmissions()
+	subs := inbox.GetSubmissions()
 	if len(subs) != 2 || subs[0].GetSeq() != 1 || subs[1].GetSeq() != 2 {
 		t.Fatalf("submissions: %v", subs)
 	}
@@ -175,34 +175,34 @@ func TestRequestLinkFlow(t *testing.T) {
 	if err != nil || values[0] != "sk-live-1234" {
 		t.Fatalf("opened: %q %v", values, err)
 	}
-	must(alice.rlinks.DeleteRequestSubmission(ctx, req(&symbolonv1.DeleteRequestSubmissionRequest{Id: r.Link.ID[:], Seq: 1})))
-	_, err = alice.rlinks.DeleteRequestSubmission(ctx, req(&symbolonv1.DeleteRequestSubmissionRequest{Id: r.Link.ID[:], Seq: 1}))
+	must(alice.rlinks.DeleteRequestSubmission(ctx, &symbolonv1.DeleteRequestSubmissionRequest{Id: r.Link.ID[:], Seq: 1}))
+	_, err = alice.rlinks.DeleteRequestSubmission(ctx, &symbolonv1.DeleteRequestSubmissionRequest{Id: r.Link.ID[:], Seq: 1})
 	expect(t, "delete twice", err, connect.CodeNotFound)
 
 	// Revocation by the owner only; bob cannot see, read or end alice's request.
 	rv := newRequestLink(t, 1, "")
 	must(alice.rlinks.CreateRequestLink(ctx, createRequestReq(rv)))
 	bob := e.signUp("bob")
-	_, err = bob.rlinks.RevokeRequestLink(ctx, req(&symbolonv1.RevokeRequestLinkRequest{Id: rv.Link.ID[:]}))
+	_, err = bob.rlinks.RevokeRequestLink(ctx, &symbolonv1.RevokeRequestLinkRequest{Id: rv.Link.ID[:]})
 	expect(t, "bob revokes", err, connect.CodeNotFound)
-	_, err = bob.rlinks.GetRequestInbox(ctx, req(&symbolonv1.GetRequestInboxRequest{Id: rv.Link.ID[:]}))
+	_, err = bob.rlinks.GetRequestInbox(ctx, &symbolonv1.GetRequestInboxRequest{Id: rv.Link.ID[:]})
 	expect(t, "bob reads the inbox", err, connect.CodeNotFound)
-	must(alice.rlinks.RevokeRequestLink(ctx, req(&symbolonv1.RevokeRequestLinkRequest{Id: rv.Link.ID[:]})))
+	must(alice.rlinks.RevokeRequestLink(ctx, &symbolonv1.RevokeRequestLinkRequest{Id: rv.Link.ID[:]}))
 	_, err = anon.rlinks.OpenRequestLink(ctx, openRequestReq(t, rv, ""))
 	expect(t, "open a revoked request", err, connect.CodeNotFound)
-	if n := len(must(bob.rlinks.ListRequestLinks(ctx, req(&symbolonv1.ListRequestLinksRequest{}))).Msg.GetLinks()); n != 0 {
+	if n := len(must(bob.rlinks.ListRequestLinks(ctx, &symbolonv1.ListRequestLinksRequest{})).GetLinks()); n != 0 {
 		t.Fatalf("bob lists %d requests", n)
 	}
-	page := must(alice.rlinks.ListRequestLinks(ctx, req(&symbolonv1.ListRequestLinksRequest{PageSize: 1})))
-	if len(page.Msg.GetLinks()) != 1 || !page.Msg.GetHasMore() {
-		t.Fatalf("paging: %v", page.Msg)
+	page := must(alice.rlinks.ListRequestLinks(ctx, &symbolonv1.ListRequestLinksRequest{PageSize: 1}))
+	if len(page.GetLinks()) != 1 || !page.GetHasMore() {
+		t.Fatalf("paging: %v", page)
 	}
-	rest := must(alice.rlinks.ListRequestLinks(ctx, req(&symbolonv1.ListRequestLinksRequest{AfterId: page.Msg.GetLinks()[0].GetId()})))
-	if len(rest.Msg.GetLinks()) != 1 || rest.Msg.GetHasMore() {
-		t.Fatalf("second page: %v", rest.Msg)
+	rest := must(alice.rlinks.ListRequestLinks(ctx, &symbolonv1.ListRequestLinksRequest{AfterId: page.GetLinks()[0].GetId()}))
+	if len(rest.GetLinks()) != 1 || rest.GetHasMore() {
+		t.Fatalf("second page: %v", rest)
 	}
 	states := map[symbolonv1.RequestLinkState]bool{}
-	for _, x := range append(page.Msg.GetLinks(), rest.Msg.GetLinks()...) {
+	for _, x := range append(page.GetLinks(), rest.GetLinks()...) {
 		states[x.GetState()] = true
 	}
 	if !states[symbolonv1.RequestLinkState_REQUEST_LINK_STATE_REVOKED] {
@@ -236,8 +236,8 @@ func TestRequestLinkCreateRejectsTerms(t *testing.T) {
 		"already expired": past,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := alice.rlinks.CreateRequestLink(ctx, req(&symbolonv1.CreateRequestLinkRequest{Id: r.Link.ID[:],
-				Terms: terms, Blob: r.Blob, Verifier: r.Verifier[:], State: r.State}))
+			_, err := alice.rlinks.CreateRequestLink(ctx, &symbolonv1.CreateRequestLinkRequest{Id: r.Link.ID[:],
+				Terms: terms, Blob: r.Blob, Verifier: r.Verifier[:], State: r.State})
 			expect(t, name, err, connect.CodeInvalidArgument)
 		})
 	}
@@ -316,7 +316,7 @@ func TestRequestLinkConfig(t *testing.T) {
 	expect(t, "submit beyond the burst", err, connect.CodeResourceExhausted)
 	_, err = anon.rlinks.OpenRequestLink(ctx, openRequestReq(t, r, ""))
 	expect(t, "open beyond the burst", err, connect.CodeResourceExhausted)
-	_, err = alice.rlinks.ListRequestLinks(ctx, req(&symbolonv1.ListRequestLinksRequest{}))
+	_, err = alice.rlinks.ListRequestLinks(ctx, &symbolonv1.ListRequestLinksRequest{})
 	expect(t, "the owner's calls are not limited by ShareOpen", err, 0)
 }
 
@@ -341,11 +341,11 @@ func TestRequestLinkStorageFailures(t *testing.T) {
 			return err
 		}},
 		"list": {"request_links", "app_rw", func() error {
-			_, err := alice.rlinks.ListRequestLinks(ctx, req(&symbolonv1.ListRequestLinksRequest{}))
+			_, err := alice.rlinks.ListRequestLinks(ctx, &symbolonv1.ListRequestLinksRequest{})
 			return err
 		}},
 		"inbox": {"request_submissions", "app_owner", func() error {
-			_, err := alice.rlinks.GetRequestInbox(ctx, req(&symbolonv1.GetRequestInboxRequest{Id: r.Link.ID[:]}))
+			_, err := alice.rlinks.GetRequestInbox(ctx, &symbolonv1.GetRequestInboxRequest{Id: r.Link.ID[:]})
 			return err
 		}},
 		"create": {"request_links", "app_owner", func() error {
@@ -353,11 +353,11 @@ func TestRequestLinkStorageFailures(t *testing.T) {
 			return err
 		}},
 		"delete": {"request_submissions", "app_owner", func() error {
-			_, err := alice.rlinks.DeleteRequestSubmission(ctx, req(&symbolonv1.DeleteRequestSubmissionRequest{Id: r.Link.ID[:], Seq: 1}))
+			_, err := alice.rlinks.DeleteRequestSubmission(ctx, &symbolonv1.DeleteRequestSubmissionRequest{Id: r.Link.ID[:], Seq: 1})
 			return err
 		}},
 		"revoke": {"request_links", "app_owner", func() error {
-			_, err := alice.rlinks.RevokeRequestLink(ctx, req(&symbolonv1.RevokeRequestLinkRequest{Id: r.Link.ID[:]}))
+			_, err := alice.rlinks.RevokeRequestLink(ctx, &symbolonv1.RevokeRequestLinkRequest{Id: r.Link.ID[:]})
 			return err
 		}},
 	} {

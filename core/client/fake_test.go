@@ -373,8 +373,8 @@ func signInMessage(origin string, account, authority, challenge, key []byte) []b
 	return m
 }
 
-func (f *fake) CreateAccount(_ context.Context, req *connect.Request[symbolonv1.CreateAccountRequest]) (*connect.Response[symbolonv1.CreateAccountResponse], error) {
-	m := req.Msg
+func (f *fake) CreateAccount(_ context.Context, req *symbolonv1.CreateAccountRequest) (*symbolonv1.CreateAccountResponse, error) {
+	m := req
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.invites[m.GetInviteToken()] {
@@ -406,34 +406,34 @@ func (f *fake) CreateAccount(_ context.Context, req *connect.Request[symbolonv1.
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.CreateAccountResponse{SessionToken: token,
-		ExpiresAt: timestamppb.New(time.Now().Add(24 * time.Hour))}), nil
+	return &symbolonv1.CreateAccountResponse{SessionToken: token,
+		ExpiresAt: timestamppb.New(time.Now().Add(24 * time.Hour))}, nil
 }
 
-func (f *fake) GetRelyingParty(context.Context, *connect.Request[symbolonv1.GetRelyingPartyRequest]) (*connect.Response[symbolonv1.GetRelyingPartyResponse], error) {
-	return connect.NewResponse(&symbolonv1.GetRelyingPartyResponse{RpId: "passkey.example.org"}), nil
+func (f *fake) GetRelyingParty(context.Context, *symbolonv1.GetRelyingPartyRequest) (*symbolonv1.GetRelyingPartyResponse, error) {
+	return &symbolonv1.GetRelyingPartyResponse{RpId: "passkey.example.org"}, nil
 }
 
-func (f *fake) ResolveAccount(_ context.Context, req *connect.Request[symbolonv1.ResolveAccountRequest]) (*connect.Response[symbolonv1.ResolveAccountResponse], error) {
+func (f *fake) ResolveAccount(_ context.Context, req *symbolonv1.ResolveAccountRequest) (*symbolonv1.ResolveAccountResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	a, found := f.handles[req.Msg.GetHandle()]
+	a, found := f.handles[req.GetHandle()]
 	if !found {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("not found"))
 	}
-	return connect.NewResponse(&symbolonv1.ResolveAccountResponse{AccountId: a[:]}), nil
+	return &symbolonv1.ResolveAccountResponse{AccountId: a[:]}, nil
 }
 
-func (f *fake) BeginAuthoritySignIn(_ context.Context, req *connect.Request[symbolonv1.BeginAuthoritySignInRequest]) (*connect.Response[symbolonv1.BeginAuthoritySignInResponse], error) {
+func (f *fake) BeginAuthoritySignIn(_ context.Context, req *symbolonv1.BeginAuthoritySignInRequest) (*symbolonv1.BeginAuthoritySignInResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cid, value := random(16), random(32)
-	f.challenges[string(cid)] = challenge{account: id(req.Msg.GetAccountId()), authority: id(req.Msg.GetAuthorityId()), value: value}
-	return connect.NewResponse(&symbolonv1.BeginAuthoritySignInResponse{ChallengeId: cid, Challenge: value}), nil
+	f.challenges[string(cid)] = challenge{account: id(req.GetAccountId()), authority: id(req.GetAuthorityId()), value: value}
+	return &symbolonv1.BeginAuthoritySignInResponse{ChallengeId: cid, Challenge: value}, nil
 }
 
-func (f *fake) FinishAuthoritySignIn(_ context.Context, req *connect.Request[symbolonv1.FinishAuthoritySignInRequest]) (*connect.Response[symbolonv1.FinishAuthoritySignInResponse], error) {
-	m := req.Msg
+func (f *fake) FinishAuthoritySignIn(_ context.Context, req *symbolonv1.FinishAuthoritySignInRequest) (*symbolonv1.FinishAuthoritySignInResponse, error) {
+	m := req
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	failed := connect.NewError(connect.CodeUnauthenticated, errors.New("sign-in failed"))
@@ -457,67 +457,67 @@ func (f *fake) FinishAuthoritySignIn(_ context.Context, req *connect.Request[sym
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.FinishAuthoritySignInResponse{SessionToken: token,
-		ExpiresAt: timestamppb.New(time.Now().Add(24 * time.Hour))}), nil
+	return &symbolonv1.FinishAuthoritySignInResponse{SessionToken: token,
+		ExpiresAt: timestamppb.New(time.Now().Add(24 * time.Hour))}, nil
 }
 
-func (f *fake) RegisterAuthority(ctx context.Context, req *connect.Request[symbolonv1.RegisterAuthorityRequest]) (*connect.Response[symbolonv1.RegisterAuthorityResponse], error) {
+func (f *fake) RegisterAuthority(ctx context.Context, req *symbolonv1.RegisterAuthorityRequest) (*symbolonv1.RegisterAuthorityResponse, error) {
 	s, err := session(ctx)
 	if err != nil {
 		return nil, err
 	}
-	bundle, err := crypto.ParseBundle(req.Msg.GetBundle())
+	bundle, err := crypto.ParseBundle(req.GetBundle())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	k := [2]logs.ID{s.account, id(req.Msg.GetAuthorityId())}
+	k := [2]logs.ID{s.account, id(req.GetAuthorityId())}
 	if _, found := f.authorities[k]; found {
 		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("already exists"))
 	}
-	f.authorities[k] = authority{kind: req.Msg.GetKind(), bundle: bundle}
+	f.authorities[k] = authority{kind: req.GetKind(), bundle: bundle}
 	kid := bundle.Kid()
-	return connect.NewResponse(&symbolonv1.RegisterAuthorityResponse{Kid: kid[:]}), nil
+	return &symbolonv1.RegisterAuthorityResponse{Kid: kid[:]}, nil
 }
 
-func (f *fake) RevokeAuthority(ctx context.Context, req *connect.Request[symbolonv1.RevokeAuthorityRequest]) (*connect.Response[symbolonv1.RevokeAuthorityResponse], error) {
+func (f *fake) RevokeAuthority(ctx context.Context, req *symbolonv1.RevokeAuthorityRequest) (*symbolonv1.RevokeAuthorityResponse, error) {
 	s, err := session(ctx)
 	if err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	k := [2]logs.ID{s.account, id(req.Msg.GetAuthorityId())}
+	k := [2]logs.ID{s.account, id(req.GetAuthorityId())}
 	a, found := f.authorities[k]
 	if !found {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("not found"))
 	}
 	a.removed = true
 	f.authorities[k] = a
-	return connect.NewResponse(&symbolonv1.RevokeAuthorityResponse{}), nil
+	return &symbolonv1.RevokeAuthorityResponse{}, nil
 }
 
-func (f *fake) RevokeCredential(ctx context.Context, req *connect.Request[symbolonv1.RevokeCredentialRequest]) (*connect.Response[symbolonv1.RevokeCredentialResponse], error) {
+func (f *fake) RevokeCredential(ctx context.Context, req *symbolonv1.RevokeCredentialRequest) (*symbolonv1.RevokeCredentialResponse, error) {
 	s, err := session(ctx)
 	if err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	cid := string(req.Msg.GetCredentialId())
+	cid := string(req.GetCredentialId())
 	if account, found := f.credentials[cid]; !found || account != s.account {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("not found"))
 	}
 	delete(f.credentials, cid)
-	return connect.NewResponse(&symbolonv1.RevokeCredentialResponse{}), nil
+	return &symbolonv1.RevokeCredentialResponse{}, nil
 }
 
-func (f *fake) SignOut(ctx context.Context, _ *connect.Request[symbolonv1.SignOutRequest]) (*connect.Response[symbolonv1.SignOutResponse], error) {
+func (f *fake) SignOut(ctx context.Context, _ *symbolonv1.SignOutRequest) (*symbolonv1.SignOutResponse, error) {
 	if _, err := session(ctx); err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.SignOutResponse{}), nil
+	return &symbolonv1.SignOutResponse{}, nil
 }
 
 func (f *fake) mems(ctx context.Context) (*memserver.Session, error) {
@@ -554,41 +554,41 @@ func logAppend(e *symbolonv1.LogAppend) sync.Append {
 	return a
 }
 
-func (f *fake) AppendAccountLogEntry(ctx context.Context, req *connect.Request[symbolonv1.AppendAccountLogEntryRequest]) (*connect.Response[symbolonv1.AppendAccountLogEntryResponse], error) {
+func (f *fake) AppendAccountLogEntry(ctx context.Context, req *symbolonv1.AppendAccountLogEntryRequest) (*symbolonv1.AppendAccountLogEntryResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.AppendLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: m.Account()}, logAppend(req.Msg.GetEntry())); err != nil {
+	if err := m.AppendLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: m.Account()}, logAppend(req.GetEntry())); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.AppendAccountLogEntryResponse{}), nil
+	return &symbolonv1.AppendAccountLogEntryResponse{}, nil
 }
 
-func (f *fake) GetAccountLog(ctx context.Context, req *connect.Request[symbolonv1.GetAccountLogRequest]) (*connect.Response[symbolonv1.GetAccountLogResponse], error) {
+func (f *fake) GetAccountLog(ctx context.Context, req *symbolonv1.GetAccountLogRequest) (*symbolonv1.GetAccountLogResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := m.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: m.Account()}, req.Msg.GetFromSeq())
+	raw, err := m.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: m.Account()}, req.GetFromSeq())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw, req.Msg.GetFromSeq(), f.pageSize())
-	return connect.NewResponse(&symbolonv1.GetAccountLogResponse{Entries: entries, HasMore: more}), nil
+	entries, more := logEntries(raw, req.GetFromSeq(), f.pageSize())
+	return &symbolonv1.GetAccountLogResponse{Entries: entries, HasMore: more}, nil
 }
 
-func (f *fake) PutEnvelope(ctx context.Context, req *connect.Request[symbolonv1.PutEnvelopeRequest]) (*connect.Response[symbolonv1.PutEnvelopeResponse], error) {
+func (f *fake) PutEnvelope(ctx context.Context, req *symbolonv1.PutEnvelopeRequest) (*symbolonv1.PutEnvelopeResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := req.Msg
+	r := req
 	cursor, err := m.PutEnvelope(ctx, sync.Envelope{ID: id(r.GetEnvelopeId()), Recipient: r.GetRecipient(), LogSeq: r.LogSeq, Payload: r.GetPayload()})
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.PutEnvelopeResponse{Cursor: cursor}), nil
+	return &symbolonv1.PutEnvelopeResponse{Cursor: cursor}, nil
 }
 
 func envelopes(in []sync.Envelope) []*symbolonv1.Envelope {
@@ -599,12 +599,12 @@ func envelopes(in []sync.Envelope) []*symbolonv1.Envelope {
 	return out
 }
 
-func (f *fake) GetEnvelopes(ctx context.Context, req *connect.Request[symbolonv1.GetEnvelopesRequest]) (*connect.Response[symbolonv1.GetEnvelopesResponse], error) {
+func (f *fake) GetEnvelopes(ctx context.Context, req *symbolonv1.GetEnvelopesRequest) (*symbolonv1.GetEnvelopesResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	all, err := m.GetEnvelopes(ctx, req.Msg.GetRecipient(), req.Msg.GetAfterCursor())
+	all, err := m.GetEnvelopes(ctx, req.GetRecipient(), req.GetAfterCursor())
 	if err != nil {
 		return nil, codeOf(err)
 	}
@@ -613,21 +613,21 @@ func (f *fake) GetEnvelopes(ctx context.Context, req *connect.Request[symbolonv1
 	if more {
 		all = all[:p]
 	}
-	return connect.NewResponse(&symbolonv1.GetEnvelopesResponse{Envelopes: envelopes(all), HasMore: more}), nil
+	return &symbolonv1.GetEnvelopesResponse{Envelopes: envelopes(all), HasMore: more}, nil
 }
 
-func (f *fake) FetchRecoveryMaterial(ctx context.Context, req *connect.Request[symbolonv1.FetchRecoveryMaterialRequest]) (*connect.Response[symbolonv1.FetchRecoveryMaterialResponse], error) {
-	m, err := f.mem.Session(logs.ID{}).FetchRecovery(ctx, req.Msg.GetHandle())
+func (f *fake) FetchRecoveryMaterial(ctx context.Context, req *symbolonv1.FetchRecoveryMaterialRequest) (*symbolonv1.FetchRecoveryMaterialResponse, error) {
+	m, err := f.mem.Session(logs.ID{}).FetchRecovery(ctx, req.GetHandle())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	from := req.Msg.GetFromSeq()
+	from := req.GetFromSeq()
 	entries, more := logEntries(m.Entries[min(from, uint64(len(m.Entries))):], from, f.pageSize())
-	return connect.NewResponse(&symbolonv1.FetchRecoveryMaterialResponse{AccountId: m.Account[:], Entries: entries,
-		HasMore: more, Envelopes: envelopes(m.Envelopes)}), nil
+	return &symbolonv1.FetchRecoveryMaterialResponse{AccountId: m.Account[:], Entries: entries,
+		HasMore: more, Envelopes: envelopes(m.Envelopes)}, nil
 }
 
-func (f *fake) PutGossip(ctx context.Context, req *connect.Request[symbolonv1.PutGossipRequest]) (*connect.Response[symbolonv1.PutGossipResponse], error) {
+func (f *fake) PutGossip(ctx context.Context, req *symbolonv1.PutGossipRequest) (*symbolonv1.PutGossipResponse, error) {
 	s, err := session(ctx)
 	if err != nil {
 		return nil, err
@@ -637,11 +637,11 @@ func (f *fake) PutGossip(ctx context.Context, req *connect.Request[symbolonv1.Pu
 	if f.gossip[s.account] == nil {
 		f.gossip[s.account] = map[logs.ID][]byte{}
 	}
-	f.gossip[s.account][id(req.Msg.GetAuthorityId())] = req.Msg.GetRecord()
-	return connect.NewResponse(&symbolonv1.PutGossipResponse{}), nil
+	f.gossip[s.account][id(req.GetAuthorityId())] = req.GetRecord()
+	return &symbolonv1.PutGossipResponse{}, nil
 }
 
-func (f *fake) GetGossip(ctx context.Context, req *connect.Request[symbolonv1.GetGossipRequest]) (*connect.Response[symbolonv1.GetGossipResponse], error) {
+func (f *fake) GetGossip(ctx context.Context, req *symbolonv1.GetGossipRequest) (*symbolonv1.GetGossipResponse, error) {
 	s, err := session(ctx)
 	if err != nil {
 		return nil, err
@@ -650,7 +650,7 @@ func (f *fake) GetGossip(ctx context.Context, req *connect.Request[symbolonv1.Ge
 	defer f.mu.Unlock()
 	var ids []logs.ID
 	for a := range f.gossip[s.account] {
-		if bytes.Compare(a[:], req.Msg.GetAfterAuthorityId()) > 0 {
+		if bytes.Compare(a[:], req.GetAfterAuthorityId()) > 0 {
 			ids = append(ids, a)
 		}
 	}
@@ -663,7 +663,7 @@ func (f *fake) GetGossip(ctx context.Context, req *connect.Request[symbolonv1.Ge
 		}
 		res.Records = append(res.Records, &symbolonv1.Gossip{AuthorityId: bytes.Clone(a[:]), Record: f.gossip[s.account][a]})
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
 func slicesSort(ids []logs.ID) {
@@ -676,53 +676,53 @@ func slicesSort(ids []logs.ID) {
 	}
 }
 
-func (f *fake) CreateVault(ctx context.Context, req *connect.Request[symbolonv1.CreateVaultRequest]) (*connect.Response[symbolonv1.CreateVaultResponse], error) {
+func (f *fake) CreateVault(ctx context.Context, req *symbolonv1.CreateVaultRequest) (*symbolonv1.CreateVaultResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.CreateVault(ctx, id(req.Msg.GetVaultId())); err != nil {
+	if err := m.CreateVault(ctx, id(req.GetVaultId())); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.CreateVaultResponse{}), nil
+	return &symbolonv1.CreateVaultResponse{}, nil
 }
 
-func (f *fake) AppendVaultLogEntry(ctx context.Context, req *connect.Request[symbolonv1.AppendVaultLogEntryRequest]) (*connect.Response[symbolonv1.AppendVaultLogEntryResponse], error) {
+func (f *fake) AppendVaultLogEntry(ctx context.Context, req *symbolonv1.AppendVaultLogEntryRequest) (*symbolonv1.AppendVaultLogEntryResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	e := logAppend(req.Msg.GetEntry())
-	if h := req.Msg.GetHead(); h != nil && h.Seq == nil {
+	e := logAppend(req.GetEntry())
+	if h := req.GetHead(); h != nil && h.Seq == nil {
 		e.Head = logs.NoHead()
 	} else if h != nil {
 		e.Head = logs.BindHead(logs.HeadRef{Seq: h.GetSeq(), Hash: logs.Hash(h.GetHash())})
 	}
-	if err := m.AppendLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.Msg.GetVaultId())}, e); err != nil {
+	if err := m.AppendLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.GetVaultId())}, e); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.AppendVaultLogEntryResponse{}), nil
+	return &symbolonv1.AppendVaultLogEntryResponse{}, nil
 }
 
-func (f *fake) GetVaultLog(ctx context.Context, req *connect.Request[symbolonv1.GetVaultLogRequest]) (*connect.Response[symbolonv1.GetVaultLogResponse], error) {
+func (f *fake) GetVaultLog(ctx context.Context, req *symbolonv1.GetVaultLogRequest) (*symbolonv1.GetVaultLogResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := m.GetLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.Msg.GetVaultId())}, req.Msg.GetFromSeq())
+	raw, err := m.GetLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.GetVaultId())}, req.GetFromSeq())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw, req.Msg.GetFromSeq(), f.pageSize())
-	return connect.NewResponse(&symbolonv1.GetVaultLogResponse{Entries: entries, HasMore: more}), nil
+	entries, more := logEntries(raw, req.GetFromSeq(), f.pageSize())
+	return &symbolonv1.GetVaultLogResponse{Entries: entries, HasMore: more}, nil
 }
 
-func (f *fake) PutHead(ctx context.Context, req *connect.Request[symbolonv1.PutHeadRequest]) (*connect.Response[symbolonv1.PutHeadResponse], error) {
+func (f *fake) PutHead(ctx context.Context, req *symbolonv1.PutHeadRequest) (*symbolonv1.PutHeadResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := req.Msg
+	r := req
 	h := sync.HeadAppend{Seq: r.GetSeq(), LogSeq: r.GetLogSeq(), Hash: logs.Hash(r.GetHeadHash()), Record: r.GetHead()}
 	if len(r.GetPrevHash()) > 0 {
 		p := logs.Hash(r.GetPrevHash())
@@ -731,62 +731,70 @@ func (f *fake) PutHead(ctx context.Context, req *connect.Request[symbolonv1.PutH
 	if err := m.PutHead(ctx, id(r.GetVaultId()), h); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.PutHeadResponse{}), nil
+	return &symbolonv1.PutHeadResponse{}, nil
 }
 
-func (f *fake) GetHeads(ctx context.Context, req *connect.Request[symbolonv1.GetHeadsRequest]) (*connect.Response[symbolonv1.GetHeadsResponse], error) {
+func (f *fake) GetHeads(ctx context.Context, req *symbolonv1.GetHeadsRequest) (*symbolonv1.GetHeadsResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := m.GetHeads(ctx, id(req.Msg.GetVaultId()), req.Msg.GetFromSeq())
+	raw, err := m.GetHeads(ctx, id(req.GetVaultId()), req.GetFromSeq())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw.Records, req.Msg.GetFromSeq(), f.pageSize())
+	entries, more := logEntries(raw.Records, req.GetFromSeq(), f.pageSize())
 	res := &symbolonv1.GetHeadsResponse{HasMore: more}
 	for _, e := range entries {
 		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: e.GetSeq(), Head: e.GetEntry()})
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (f *fake) PutItemBlob(ctx context.Context, req *connect.Request[symbolonv1.PutItemBlobRequest]) (*connect.Response[symbolonv1.PutItemBlobResponse], error) {
+func (f *fake) PutItemBlobs(ctx context.Context, req *symbolonv1.PutItemBlobsRequest) (*symbolonv1.PutItemBlobsResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r := req.Msg
-	if err := m.PutBlob(ctx, id(r.GetVaultId()), sync.BlobData{Item: id(r.GetItemId()), Rev: r.GetRev(), Bytes: r.GetBlob()}); err != nil {
+	var blobs []sync.BlobData
+	for _, b := range req.GetBlobs() {
+		blobs = append(blobs, sync.BlobData{Item: id(b.GetItemId()), Rev: b.GetRev(), Bytes: b.GetBlob()})
+	}
+	if err := m.PutBlobs(ctx, id(req.GetVaultId()), blobs...); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.PutItemBlobResponse{}), nil
+	return &symbolonv1.PutItemBlobsResponse{}, nil
 }
 
-func (f *fake) GetItemBlobs(ctx context.Context, req *connect.Request[symbolonv1.GetItemBlobsRequest]) (*connect.Response[symbolonv1.GetItemBlobsResponse], error) {
+func (f *fake) GetItemBlobs(ctx context.Context, req *symbolonv1.GetItemBlobsRequest) (*symbolonv1.GetItemBlobsResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(req.Msg.GetRefs()) > 8 {
+	if len(req.GetRefs()) > 256 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("too many refs"))
 	}
 	var refs []sync.BlobRef
-	for _, r := range req.Msg.GetRefs() {
+	for _, r := range req.GetRefs() {
 		refs = append(refs, sync.BlobRef{Item: id(r.GetItemId()), Rev: r.GetRev(), Hash: sync.Hash(r.GetBlobHash())})
 	}
-	got, err := m.GetBlobs(ctx, id(req.Msg.GetVaultId()), refs)
+	got, err := m.GetBlobs(ctx, id(req.GetVaultId()), refs)
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	res := &symbolonv1.GetItemBlobsResponse{}
-	for _, b := range got {
-		res.Blobs = append(res.Blobs, &symbolonv1.ItemBlob{ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
-	}
-	return connect.NewResponse(res), nil
+	return &symbolonv1.GetItemBlobsResponse{Blobs: f.itemBlobs(got)}, nil
 }
 
-func (f *fake) OpenPairingWindow(ctx context.Context, _ *connect.Request[symbolonv1.OpenPairingWindowRequest]) (*connect.Response[symbolonv1.OpenPairingWindowResponse], error) {
+// itemBlobs is a response with item blobs; it ends after a page, as the server's does after its limit in bytes.
+func (f *fake) itemBlobs(got []sync.BlobData) []*symbolonv1.ItemBlob {
+	var out []*symbolonv1.ItemBlob
+	for _, b := range got[:min(len(got), f.pageSize())] {
+		out = append(out, &symbolonv1.ItemBlob{ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
+	}
+	return out
+}
+
+func (f *fake) OpenPairingWindow(ctx context.Context, _ *symbolonv1.OpenPairingWindowRequest) (*symbolonv1.OpenPairingWindowResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
@@ -794,92 +802,92 @@ func (f *fake) OpenPairingWindow(ctx context.Context, _ *connect.Request[symbolo
 	if err := m.OpenPairingWindow(ctx); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.OpenPairingWindowResponse{}), nil
+	return &symbolonv1.OpenPairingWindowResponse{}, nil
 }
 
-func (f *fake) CreatePairing(ctx context.Context, req *connect.Request[symbolonv1.CreatePairingRequest]) (*connect.Response[symbolonv1.CreatePairingResponse], error) {
-	r := req.Msg
+func (f *fake) CreatePairing(ctx context.Context, req *symbolonv1.CreatePairingRequest) (*symbolonv1.CreatePairingResponse, error) {
+	r := req
 	poll, err := f.mem.Session(logs.ID{}).CreatePairing(ctx, id(r.GetPairingId()), id(r.GetAccountId()), r.GetRequest())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.CreatePairingResponse{PollToken: poll}), nil
+	return &symbolonv1.CreatePairingResponse{PollToken: poll}, nil
 }
 
-func (f *fake) GetPairingRequest(ctx context.Context, req *connect.Request[symbolonv1.GetPairingRequestRequest]) (*connect.Response[symbolonv1.GetPairingRequestResponse], error) {
+func (f *fake) GetPairingRequest(ctx context.Context, req *symbolonv1.GetPairingRequestRequest) (*symbolonv1.GetPairingRequestResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r, err := m.GetPairingRequest(ctx, id(req.Msg.GetPairingId()))
+	r, err := m.GetPairingRequest(ctx, id(req.GetPairingId()))
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.GetPairingRequestResponse{Request: r}), nil
+	return &symbolonv1.GetPairingRequestResponse{Request: r}, nil
 }
 
-func (f *fake) CompletePairing(ctx context.Context, req *connect.Request[symbolonv1.CompletePairingRequest]) (*connect.Response[symbolonv1.CompletePairingResponse], error) {
+func (f *fake) CompletePairing(ctx context.Context, req *symbolonv1.CompletePairingRequest) (*symbolonv1.CompletePairingResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.CompletePairing(ctx, id(req.Msg.GetPairingId()), req.Msg.GetResponse()); err != nil {
+	if err := m.CompletePairing(ctx, id(req.GetPairingId()), req.GetResponse()); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.CompletePairingResponse{}), nil
+	return &symbolonv1.CompletePairingResponse{}, nil
 }
 
-func (f *fake) TakePairingResponse(ctx context.Context, req *connect.Request[symbolonv1.TakePairingResponseRequest]) (*connect.Response[symbolonv1.TakePairingResponseResponse], error) {
-	ready, r, err := f.mem.Session(logs.ID{}).TakePairingResponse(ctx, id(req.Msg.GetPairingId()), req.Msg.GetPollToken())
+func (f *fake) TakePairingResponse(ctx context.Context, req *symbolonv1.TakePairingResponseRequest) (*symbolonv1.TakePairingResponseResponse, error) {
+	ready, r, err := f.mem.Session(logs.ID{}).TakePairingResponse(ctx, id(req.GetPairingId()), req.GetPollToken())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.TakePairingResponseResponse{Ready: ready, Response: r}), nil
+	return &symbolonv1.TakePairingResponseResponse{Ready: ready, Response: r}, nil
 }
 
-func (f *fake) CreateConfirmation(ctx context.Context, req *connect.Request[symbolonv1.CreateConfirmationRequest]) (*connect.Response[symbolonv1.CreateConfirmationResponse], error) {
+func (f *fake) CreateConfirmation(ctx context.Context, req *symbolonv1.CreateConfirmationRequest) (*symbolonv1.CreateConfirmationResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	poll, err := m.CreateConfirmation(ctx, id(req.Msg.GetConfirmationId()), req.Msg.GetRequest())
+	poll, err := m.CreateConfirmation(ctx, id(req.GetConfirmationId()), req.GetRequest())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.CreateConfirmationResponse{PollToken: poll}), nil
+	return &symbolonv1.CreateConfirmationResponse{PollToken: poll}, nil
 }
 
-func (f *fake) GetConfirmationRequest(ctx context.Context, req *connect.Request[symbolonv1.GetConfirmationRequestRequest]) (*connect.Response[symbolonv1.GetConfirmationRequestResponse], error) {
+func (f *fake) GetConfirmationRequest(ctx context.Context, req *symbolonv1.GetConfirmationRequestRequest) (*symbolonv1.GetConfirmationRequestResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	r, err := m.GetConfirmationRequest(ctx, id(req.Msg.GetConfirmationId()))
+	r, err := m.GetConfirmationRequest(ctx, id(req.GetConfirmationId()))
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.GetConfirmationRequestResponse{Request: r}), nil
+	return &symbolonv1.GetConfirmationRequestResponse{Request: r}, nil
 }
 
-func (f *fake) CompleteConfirmation(ctx context.Context, req *connect.Request[symbolonv1.CompleteConfirmationRequest]) (*connect.Response[symbolonv1.CompleteConfirmationResponse], error) {
+func (f *fake) CompleteConfirmation(ctx context.Context, req *symbolonv1.CompleteConfirmationRequest) (*symbolonv1.CompleteConfirmationResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.CompleteConfirmation(ctx, id(req.Msg.GetConfirmationId()), req.Msg.GetResponse()); err != nil {
+	if err := m.CompleteConfirmation(ctx, id(req.GetConfirmationId()), req.GetResponse()); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.CompleteConfirmationResponse{}), nil
+	return &symbolonv1.CompleteConfirmationResponse{}, nil
 }
 
-func (f *fake) TakeConfirmationResponse(ctx context.Context, req *connect.Request[symbolonv1.TakeConfirmationResponseRequest]) (*connect.Response[symbolonv1.TakeConfirmationResponseResponse], error) {
+func (f *fake) TakeConfirmationResponse(ctx context.Context, req *symbolonv1.TakeConfirmationResponseRequest) (*symbolonv1.TakeConfirmationResponseResponse, error) {
 	m, err := f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ready, r, err := m.TakeConfirmationResponse(ctx, id(req.Msg.GetConfirmationId()), req.Msg.GetPollToken())
+	ready, r, err := m.TakeConfirmationResponse(ctx, id(req.GetConfirmationId()), req.GetPollToken())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.TakeConfirmationResponseResponse{Ready: ready, Response: r}), nil
+	return &symbolonv1.TakeConfirmationResponseResponse{Ready: ready, Response: r}, nil
 }

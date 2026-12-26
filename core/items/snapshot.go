@@ -58,9 +58,10 @@ func RestoreVaultState(snap Snapshot) (*VaultState, error) {
 		if _, dup := s.triples[t.Item]; dup {
 			return nil, ErrIntegrity
 		}
-		s.triples[t.Item] = t
+		s.set(t)
 	}
-	if ItemsHash(snap.Triples) != h.Items {
+	s.sort()
+	if hashSorted(s.sorted) != h.Items {
 		return nil, ErrIntegrity
 	}
 	for _, k := range snap.IKKids {

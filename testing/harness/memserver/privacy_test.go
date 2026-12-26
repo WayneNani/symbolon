@@ -25,7 +25,7 @@ func TestDeleteAccount(t *testing.T) {
 	for _, v := range []logs.ID{shared, personal} {
 		is(t, "create", sa.CreateVault(ctx, v), nil)
 		is(t, "genesis", sa.AppendLog(ctx, logs.LogID{Kind: logs.KindVault, ID: v}, sync.Append{Seq: 0, Hash: h0, Bytes: []byte{1}}), nil)
-		is(t, "blob", sa.PutBlob(ctx, v, sync.BlobData{Item: v, Bytes: []byte{1}}), nil)
+		is(t, "blob", sa.PutBlobs(ctx, v, sync.BlobData{Item: v, Bytes: []byte{1}}), nil)
 	}
 	is(t, "account genesis", sa.AppendLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: a}, sync.Append{Seq: 0, Hash: h0, Bytes: []byte{1}}), nil)
 	s.SetRole(shared, b, memserver.RoleRead)

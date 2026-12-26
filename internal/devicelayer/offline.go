@@ -647,13 +647,15 @@ func (r *recorder) GetBlobs(ctx context.Context, vault logs.ID, refs []sync.Blob
 	return got, nil
 }
 
-// PutBlob implements sync.Transport.
-func (r *recorder) PutBlob(ctx context.Context, vault logs.ID, b sync.BlobData) error {
-	if err := r.Transport.PutBlob(ctx, vault, b); err != nil {
+// PutBlobs implements sync.Transport.
+func (r *recorder) PutBlobs(ctx context.Context, vault logs.ID, blobs ...sync.BlobData) error {
+	if err := r.Transport.PutBlobs(ctx, vault, blobs...); err != nil {
 		return err
 	}
 	defer r.lock()()
-	r.c.rec.addBlob(vault, b)
+	for _, b := range blobs {
+		r.c.rec.addBlob(vault, b)
+	}
 	return nil
 }
 

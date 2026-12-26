@@ -18,6 +18,19 @@ export const deSettings = {
   'settings.devices.remove': 'Entfernen',
   'settings.devices.removeLabel': '{name} entfernen',
   'settings.devices.removed': '{name} entfernt, das Konto hat neue Schlüssel.',
+  'settings.addDevice': 'Gerät hinzufügen',
+  'settings.addDevice.hint':
+    'Starte jetzt die Kopplung auf dem neuen Gerät (innerhalb von 10 Minuten) und tippe hier den Code ein, den es zeigt. Nur Codes von deinem eigenen Gerät: Wer den Code kennt und den Server kontrolliert, kann ein Gerät hinzufügen.',
+  'settings.addDevice.code': 'Kopplungscode des neuen Geräts',
+  'settings.addDevice.check': 'Weiter',
+  'settings.addDevice.title': '„{name}“ hinzufügen?',
+  'settings.addDevice.body':
+    'Schlüsselspeicher: {storage}. Bestätige nur, wenn du gerade selbst ein Gerät mit diesem Namen einrichtest. Es bekommt Zugriff auf alle deine Tresore.',
+  'settings.addDevice.confirm': 'Hinzufügen',
+  'settings.addDevice.done': '„{name}“ ist jetzt ein Gerät deines Kontos.',
+  'settings.addDevice.invalid': 'Kein gültiger Kopplungscode, schon benutzt, oder dieses Gerät darf keine Geräte hinzufügen.',
+  'settings.addDevice.not-found': 'Zu diesem Code wartet kein Gerät. Prüfe den Code auf dem neuen Gerät.',
+  'settings.addDevice.integrity': 'Die Anfrage hat sich geändert; es wurde kein Gerät hinzugefügt.',
   'settings.remove.title': '„{name}“ entfernen?',
   'settings.remove.body':
     'Das Konto bekommt neue Schlüssel, das Gerät wird beim Server gesperrt. {rotate} Tresore bekommen einen neuen Schlüssel, {anchor} werden neu verankert, {orgs} Organisationen ebenso. War das Gerät verloren, ändere die Geheimnisse der {items} Einträge, die es lesen konnte.',

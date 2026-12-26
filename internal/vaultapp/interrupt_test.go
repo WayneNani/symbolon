@@ -161,8 +161,8 @@ func (c *stallConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) e
 	return hangErr(c.st, ctx, "PutHead", func() error { return c.memConn.PutHead(ctx, v, h) })
 }
 
-func (c *stallConn) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error {
-	return hangErr(c.st, ctx, "PutBlob", func() error { return c.memConn.PutBlob(ctx, v, b) })
+func (c *stallConn) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) error {
+	return hangErr(c.st, ctx, "PutBlobs", func() error { return c.memConn.PutBlobs(ctx, v, b...) })
 }
 
 func (c *stallConn) ListVaults(ctx context.Context) ([]sync.Membership, error) {

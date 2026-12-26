@@ -370,6 +370,7 @@ func TestRequestAcceptAndTTL(t *testing.T) {
 		t.Fatal("request fingerprint")
 	}
 	want(t, m.Accept(&machine.Grant{Name: "", Vault: logs.NewID(), Envelope: []byte{1}}), machine.ErrInvalid)
+	want(t, m.Accept(&machine.Grant{Name: "prod", Vault: logs.NewID()}), machine.ErrInvalid)
 	g1 := &machine.Grant{Name: "prod", Vault: logs.NewID(), Envelope: []byte{1}}
 	ok(t, m.Accept(g1))
 	ok(t, m.Accept(&machine.Grant{Name: "dev", Vault: logs.NewID(), Envelope: []byte{1}}))

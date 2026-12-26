@@ -100,8 +100,8 @@ func TestAttack_LP01_AdminReset(t *testing.T) {
 }
 
 // kdfScenario is BW07/LP04/DL04: no server-supplied KDF parameter is read anywhere. Statically, no package in core/
-// imports a password KDF except the link password helper (crypto.PBKDF2, spec/08 §3, spec/18 §4), whose only callers
-// are core/sharelink and core/requestlink with their format constant Iterations, and the KDFs of imported files (spec/11 IE-7), whose
+// imports a password KDF except the link password helper (crypto.PBKDF2, spec/08 §3, spec/18 §4), whose only caller
+// is core/linkkey with the format constant Iterations, and the KDFs of imported files (spec/11 IE-7), whose
 // only callers are in core/importer, and no Transport method carries anything but opaque
 // bytes, ids, positions and cursors. Dynamically, a parameter the server rewrites in a served object (the epoch in
 // an item header) is rejected. The share-meta part of the rows (a meta with a KDF parameter is rejected) is in
@@ -135,17 +135,15 @@ func kdfScenario(t *testing.T) {
 		})
 	}
 	calls := 0
-	linkPkgs := []string{filepath.Join("..", "..", "core", "sharelink") + string(filepath.Separator),
-		filepath.Join("..", "..", "core", "requestlink") + string(filepath.Separator)}
+	linkkey := filepath.Join("..", "..", "core", "linkkey") + string(filepath.Separator)
 	coreCalls(t, "crypto.PBKDF2(", func(path, line string) {
 		calls++
-		inLink := strings.HasPrefix(path, linkPkgs[0]) || strings.HasPrefix(path, linkPkgs[1])
-		if !inLink || !strings.Contains(line, ", Iterations, ") {
-			t.Errorf("%s calls crypto.PBKDF2 with parameters that are not the link format constants: %s", path, line)
+		if !strings.HasPrefix(path, linkkey) || !strings.Contains(line, ", Iterations, ") {
+			t.Errorf("%s calls crypto.PBKDF2 with parameters that are not the link format constant: %s", path, line)
 		}
 	})
-	if calls != 2 {
-		t.Errorf("crypto.PBKDF2 has %d callers in core, want exactly core/sharelink and core/requestlink", calls)
+	if calls != 1 {
+		t.Errorf("crypto.PBKDF2 has %d callers in core, want exactly core/linkkey", calls)
 	}
 	allowed := map[string]bool{"context.Context": true, "logs.LogID": true, "logs.ID": true, "uint64": true, "[]uint8": true,
 		"[][]uint8": true, "string": true, "bool": true, "error": true, "sync.Append": true, "sync.HeadAppend": true,

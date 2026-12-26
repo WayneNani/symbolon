@@ -20,12 +20,12 @@ func TestRule_IQ1_FullQuota(t *testing.T) {
 	alice := e.signUp("alice")
 	first, second := randID(), randID()
 	for _, v := range []store.ID{first, second} {
-		must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: v[:]})))
+		must(alice.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: v[:]}))
 	}
 	item := randBytes(16)
 	put := func(vault store.ID, item []byte, rev uint64, n int) error {
-		_, err := alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item, Rev: rev,
-			Blob: randBytes(n)}))
+		_, err := alice.vault.PutItemBlobs(ctx, &symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item, Rev: rev,
+			Blob: randBytes(n)}}})
 		return err
 	}
 	full := func(what string, err error, account bool) {
@@ -48,7 +48,7 @@ func TestRule_IQ1_FullQuota(t *testing.T) {
 	if err := put(first, item, 1, 256); err != nil {
 		t.Fatalf("tombstone: %v", err)
 	}
-	must(alice.vault.PurgeItem(ctx, req(&symbolonv1.PurgeItemRequest{VaultId: first[:], ItemId: item, Rev: 1})))
+	must(alice.vault.PurgeItem(ctx, &symbolonv1.PurgeItemRequest{VaultId: first[:], ItemId: item, Rev: 1}))
 	if err := put(second, item, 0, 8<<10); err != nil {
 		t.Fatalf("after the purge: %v", err)
 	}

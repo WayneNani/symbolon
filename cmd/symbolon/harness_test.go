@@ -1062,11 +1062,11 @@ func (c memConn) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) (
 	return out, err
 }
 
-func (c memConn) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error {
+func (c memConn) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) error {
 	if err := c.w.hit(); err != nil {
 		return err
 	}
-	return c.Session.PutBlob(ctx, v, b)
+	return c.Session.PutBlobs(ctx, v, b...)
 }
 
 func (c memConn) PutEnvelope(ctx context.Context, e sync.Envelope) (uint64, error) {

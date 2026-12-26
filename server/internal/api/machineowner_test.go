@@ -20,36 +20,36 @@ func TestRule_MA4_MachineOfRemovedMember(t *testing.T) {
 	vault, kept := vaultOf(owner), vaultOf(owner)
 	machine, keys := owner.registerMachine()
 	for _, v := range [][]byte{vault[:], kept[:]} {
-		must(owner.machine.GrantMachine(ctx, req(&symbolonv1.GrantMachineRequest{VaultId: v, MachineId: machine[:]})))
+		must(owner.machine.GrantMachine(ctx, &symbolonv1.GrantMachineRequest{VaultId: v, MachineId: machine[:]}))
 	}
-	must(owner.machine.PutMachineEnvelope(ctx, req(&symbolonv1.PutMachineEnvelopeRequest{VaultId: vault[:],
-		MachineId: machine[:], EnvelopeId: randBytes(16), Payload: []byte("tk")})))
-	must(owner.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: vault[:], Blob: []byte("b")})))
+	must(owner.machine.PutMachineEnvelope(ctx, &symbolonv1.PutMachineEnvelopeRequest{VaultId: vault[:],
+		MachineId: machine[:], EnvelopeId: randBytes(16), Payload: []byte("tk")}))
+	must(owner.vault.PutItemBlobs(ctx, &symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: vault[:], Blob: []byte("b")}}}))
 	setRole := func(by *client, role string) {
 		t.Helper()
 		who := owner
 		if by == owner {
 			who = admin
 		}
-		must(by.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: who.account[:], Role: role})))
+		must(by.share.SetVaultMember(ctx, &symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: who.account[:], Role: role}))
 	}
 	old := must(owner.machineSignIn(machine, keys))
 
 	check := func(what string, m *client, want connect.Code, grants int) {
 		t.Helper()
-		_, err := m.machine.GetGrantedVaultLog(ctx, req(&symbolonv1.GetGrantedVaultLogRequest{VaultId: vault[:]}))
+		_, err := m.machine.GetGrantedVaultLog(ctx, &symbolonv1.GetGrantedVaultLogRequest{VaultId: vault[:]})
 		expect(t, what+": log", err, want)
-		_, err = m.machine.GetGrantedHeads(ctx, req(&symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]}))
+		_, err = m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]})
 		expect(t, what+": heads", err, want)
-		_, err = m.machine.GetGrantedItemBlobs(ctx, req(&symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
-			Refs: []*symbolonv1.ItemRef{{ItemId: vault[:], BlobHash: blobHash("b")}}}))
+		_, err = m.machine.GetGrantedItemBlobs(ctx, &symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
+			Refs: []*symbolonv1.ItemRef{{ItemId: vault[:], BlobHash: blobHash("b")}}})
 		expect(t, what+": blobs", err, want)
-		_, err = m.machine.GetMachineEnvelopes(ctx, req(&symbolonv1.GetMachineEnvelopesRequest{VaultId: vault[:]}))
+		_, err = m.machine.GetMachineEnvelopes(ctx, &symbolonv1.GetMachineEnvelopesRequest{VaultId: vault[:]})
 		expect(t, what+": envelopes", err, want)
-		_, err = m.machine.GetGrantedVaultLog(ctx, req(&symbolonv1.GetGrantedVaultLogRequest{VaultId: kept[:]}))
+		_, err = m.machine.GetGrantedVaultLog(ctx, &symbolonv1.GetGrantedVaultLogRequest{VaultId: kept[:]})
 		expect(t, what+": another vault", err, 0)
-		if g := must(m.machine.ListMachineGrants(ctx, req(&symbolonv1.ListMachineGrantsRequest{}))); len(g.Msg.GetVaultIds()) != grants {
-			t.Errorf("%s: %d grants, want %d", what, len(g.Msg.GetVaultIds()), grants)
+		if g := must(m.machine.ListMachineGrants(ctx, &symbolonv1.ListMachineGrantsRequest{})); len(g.GetVaultIds()) != grants {
+			t.Errorf("%s: %d grants, want %d", what, len(g.GetVaultIds()), grants)
 		}
 	}
 	setRole(owner, "admin")
@@ -57,7 +57,7 @@ func TestRule_MA4_MachineOfRemovedMember(t *testing.T) {
 	setRole(admin, "")
 	check("removed, session from before", old, connect.CodePermissionDenied, 1)
 	check("removed, new session", must(owner.machineSignIn(machine, keys)), connect.CodePermissionDenied, 1)
-	_, err := owner.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+	_, err := owner.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})
 	expect(t, "the removed account itself", err, connect.CodePermissionDenied)
 	setRole(admin, "read")
 	check("reader", old, 0, 2)

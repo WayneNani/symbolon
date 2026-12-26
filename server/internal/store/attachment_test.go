@@ -72,13 +72,13 @@ func TestAttachments(t *testing.T) {
 
 	// Purge of an item (TR-5).
 	for rev := range int64(2) {
-		is(t, "blob", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev},
-			Blob: []byte{byte(rev)}}, itemQuota), nil)
+		is(t, "blob", w.st.PutItemBlobs(w.ctx, alice.full, vault, itemQuota, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev},
+			Blob: []byte{byte(rev)}}), nil)
 	}
 	// Race losers (spec/04 SY-6) below the tombstone's revision go with the purge, those at its revision stay.
 	for rev := range int64(2) {
-		is(t, "loser", w.st.PutItemBlob(w.ctx, alice.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev},
-			Blob: []byte{byte(rev + 10)}}, itemQuota), nil)
+		is(t, "loser", w.st.PutItemBlobs(w.ctx, alice.full, vault, itemQuota, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev},
+			Blob: []byte{byte(rev + 10)}}), nil)
 	}
 	is(t, "purge without write", w.st.PurgeItem(w.ctx, bob.full, vault, item, 1), store.ErrForbidden)
 	is(t, "purge unknown item", w.st.PurgeItem(w.ctx, alice.full, vault, rid(), 1), store.ErrNotFound)

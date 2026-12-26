@@ -8,10 +8,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	stdsync "sync"
 	"time"
-
-	"connectrpc.com/connect"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -350,12 +349,12 @@ func (s *Session) SignOut(ctx context.Context) error {
 // after a new sign-in, unless the server refused it for the time of the request proof (SV-11): a new session would
 // be refused the same way, so that is ErrClock with the difference the server claims.
 func unary[Req, Res any](ctx context.Context, s *Session,
-	fn func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), msg *Req) (*Res, error) {
-	res, err := fn(ctx, connect.NewRequest(msg))
+	fn func(context.Context, *Req) (*Res, error), msg *Req) (*Res, error) {
+	res, err := fn(ctx, msg)
 	_, clock := clockRefusal(err)
 	if unauthenticated(err) && !clock {
 		if s.renewed(ctx) {
-			res, err = fn(ctx, connect.NewRequest(msg))
+			res, err = fn(ctx, msg)
 		}
 	}
 	if server, clock := clockRefusal(err); clock {
@@ -367,7 +366,7 @@ func unary[Req, Res any](ctx context.Context, s *Session,
 		}
 		return nil, err
 	}
-	return res.Msg, nil
+	return res, nil
 }
 
 // renewed signs in again if the session has a signer and reports whether that succeeded.
@@ -399,15 +398,7 @@ type signer struct {
 
 // RoundTrip implements http.RoundTripper.
 func (t *signer) RoundTrip(r *http.Request) (*http.Response, error) {
-	token, key := t.s.credentials()
-	if token != nil {
-		signed, err := t.sign(r, token, key)
-		if err != nil {
-			return nil, err
-		}
-		r = signed
-	}
-	res, err := t.base.RoundTrip(r)
+	res, err := t.send(r)
 	if err != nil {
 		return nil, err
 	}
@@ -417,6 +408,51 @@ func (t *signer) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	res.Body = &limited{r: res.Body, max: t.max}
 	return res, nil
+}
+
+// send sends r, signed if the session has credentials. A signed request that the server's limit per client address
+// refuses (429 with Retry-After) is sent again after that time with a new proof, as long as the timeout of the request
+// allows: the first sync of a large vault and an import need more requests than the limit takes at once.
+func (t *signer) send(r *http.Request) (*http.Response, error) {
+	token, key := t.s.credentials()
+	if token == nil {
+		return t.base.RoundTrip(r)
+	}
+	for {
+		signed, err := t.sign(r, token, key)
+		if err != nil {
+			return nil, err
+		}
+		res, err := t.base.RoundTrip(signed)
+		if err != nil {
+			return nil, err
+		}
+		wait := retryAfter(res)
+		if deadline, ok := r.Context().Deadline(); wait == 0 || (ok && time.Until(deadline) <= wait) {
+			return res, nil
+		}
+		_, _ = io.CopyN(io.Discard, res.Body, 1<<10) // a body read to its end keeps the connection
+		_ = res.Body.Close()
+		select {
+		case <-time.After(wait):
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		}
+		signed.Body = must(signed.GetBody())
+		r = signed
+	}
+}
+
+// retryAfter returns how long a 429 answer asks to wait, at least a second, or 0 for every other answer.
+func retryAfter(res *http.Response) time.Duration {
+	if res.StatusCode != http.StatusTooManyRequests {
+		return 0
+	}
+	n, err := strconv.ParseUint(res.Header.Get("Retry-After"), 10, 16)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(max(n, 1)) * time.Second
 }
 
 // sign returns a copy of r with the Authorization and Symbolon-Proof headers (spec/05 §17).

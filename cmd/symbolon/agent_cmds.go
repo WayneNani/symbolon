@@ -851,7 +851,7 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 		key = newAgentSSHKey()
 		p.SSHKey = key.PublicBlob()
 	}
-	r, d, err := asker.AskWith(ctx, t, p, *timeout, func(r *agent.Request) {
+	r, d, err := asker.Ask(ctx, t, p, *timeout, func(r *agent.Request) {
 		printConfirm(e, r, m.Identity().Fingerprint())
 	})
 	if errors.Is(err, agent.ErrInvalid) {

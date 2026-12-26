@@ -152,7 +152,7 @@ describe('recipient page', () => {
   it('refuses the meta of another link', async () => {
     const d = deps(plain, server(plain));
     const link = { id: new Uint8Array(16), key: new Uint8Array(32), password: false };
-    await expect(open(d, link, '')).rejects.toMatchObject({ failure: 'meta' });
+    await expect(open(d, link, await deriveKeys(d.subtle, link, ''), '')).rejects.toMatchObject({ failure: 'meta' });
   });
 
   it('shows an untitled content and unnamed fields with fallbacks', async () => {

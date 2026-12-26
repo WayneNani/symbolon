@@ -73,7 +73,7 @@ var invariants = []struct{ name, sql string }{
 		          'purge_item',
 		          -- item revisions (spec/04 IQ-1): the only way to store one, with the access check and the quota, and
 		          -- the trigger that keeps the counters
-		          'put_item_blob', 'count_item_blobs',
+		          'put_item_blobs', 'count_item_blobs',
 		          -- emergency access (spec/12 §8): setups, requests, vetoes and releases with their own checks, the
 		          -- gate and link helpers the sign-in, recovery and log policies call, the deletion trigger
 		          'emergency_open', 'emergency_linked', 'account_log_readable', 'create_emergency_setup', 'delete_emergency_setup',

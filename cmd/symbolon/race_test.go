@@ -32,7 +32,7 @@ func TestEditAfterLostRace(t *testing.T) {
 	s, err := items.Seal(k, tk, x.d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: x.eng.Author()},
 		&items.Plain{Type: items.TypeLogin, Title: "lost"})
 	noErr(t, err)
-	noErr(t, x.conn.PutBlob(context.Background(), vault, sync.BlobData{Item: id, Rev: k.Rev(), Bytes: s.Bytes}))
+	noErr(t, x.conn.PutBlobs(context.Background(), vault, sync.BlobData{Item: id, Rev: k.Rev(), Bytes: s.Bytes}))
 
 	a.must("", "item", "edit", "mail", "--title", "mail2")
 	a.must("", "item", "edit", "mail2", "--title", "mail3")

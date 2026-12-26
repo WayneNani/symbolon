@@ -55,12 +55,12 @@ var publicAllowlist = map[protoreflect.FullName]string{
 
 // Responses with a repeated field that is bounded without page_size, with the reason.
 var boundedLists = map[protoreflect.FullName]string{
-	"symbolon.v1.VaultService.GetItemBlobs":               "at most 8 refs per request",
+	"symbolon.v1.VaultService.GetItemBlobs":               "at most 256 refs per request, 512 KiB",
 	"symbolon.v1.AuthService.BeginWebAuthnLogin":          "the account's credentials",
 	"symbolon.v1.AccountService.FetchRecoveryMaterial":    "entries are paged by page_size; envelopes: one per recovery authority",
 	"symbolon.v1.MachineService.ListMachineRequests":      "the newest 8 open machine requests of the account (a machine window takes at most 8, MA-7)",
 	"symbolon.v1.MachineService.ListMachineGrants":        "at most 256 vault ids (limit in the query)",
-	"symbolon.v1.MachineService.GetGrantedItemBlobs":      "at most 8 refs per request",
+	"symbolon.v1.MachineService.GetGrantedItemBlobs":      "at most 256 refs per request, 512 KiB",
 	"symbolon.v1.PrivacyService.BeginAccountDeletion":     "at most 64 blockers (limit in the query)",
 	"symbolon.v1.EmergencyService.ListEmergencyReleases":  "at most 16 releases: one per trustee and request",
 	"symbolon.v1.OrgRelayService.ListOrgProposals":        "at most 32 live proposals per org, one approval per member",

@@ -2150,11 +2150,10 @@ const file_symbolon_v1_machine_proto_rawDesc = "" +
 	"\xbaH\a\x1a\x05\x18\x80\x02(\x00R\bpageSize\"]\n" +
 	"\x17GetGrantedHeadsResponse\x12'\n" +
 	"\x05heads\x18\x01 \x03(\v2\x11.symbolon.v1.HeadR\x05heads\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"v\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"w\n" +
 	"\x1aGetGrantedItemBlobsRequest\x12\"\n" +
-	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x124\n" +
-	"\x04refs\x18\x02 \x03(\v2\x14.symbolon.v1.ItemRefB\n" +
-	"\xbaH\a\x92\x01\x04\b\x01\x10\bR\x04refs\"J\n" +
+	"\bvault_id\x18\x01 \x01(\fB\a\xbaH\x04z\x02h\x10R\avaultId\x125\n" +
+	"\x04refs\x18\x02 \x03(\v2\x14.symbolon.v1.ItemRefB\v\xbaH\b\x92\x01\x05\b\x01\x10\x80\x02R\x04refs\"J\n" +
 	"\x1bGetGrantedItemBlobsResponse\x12+\n" +
 	"\x05blobs\x18\x01 \x03(\v2\x15.symbolon.v1.ItemBlobR\x05blobs2\xbf\x10\n" +
 	"\x0eMachineService\x12u\n" +

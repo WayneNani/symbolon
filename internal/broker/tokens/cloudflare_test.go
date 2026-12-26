@@ -129,7 +129,7 @@ func (f *fakeCloudflare) serveCreate(w http.ResponseWriter, r *http.Request) {
 	if err := d.Decode(&c); err != nil {
 		t.Errorf("body %v", err)
 	}
-	exp, ok := parseBrokerName(c.Name)
+	exp, ok := parseNamed(c.Name, brokerPrefix)
 	if !ok || c.ExpiresOn != time.Unix(exp, 0).UTC().Format(time.RFC3339) {
 		t.Errorf("name %q expires_on %q", c.Name, c.ExpiresOn)
 	}

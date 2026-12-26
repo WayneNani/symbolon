@@ -1,4 +1,4 @@
-import type { RemovalPlan, Settings, SettingsBackend } from './settings-types';
+import type { PairingRequestView, RemovalPlan, Settings, SettingsBackend } from './settings-types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 
@@ -17,5 +17,17 @@ export class WailsSettings implements SettingsBackend {
   }
   removeDevice(deviceId: string): Promise<void> {
     return this.call('RemoveDevice', deviceId);
+  }
+  expectPairing(): Promise<void> {
+    return this.call('ExpectPairing');
+  }
+  receivePairing(code: string): Promise<PairingRequestView> {
+    return this.call('ReceivePairing', code);
+  }
+  approvePairing(authorityId: string): Promise<void> {
+    return this.call('ApprovePairing', authorityId);
+  }
+  declinePairing(): Promise<void> {
+    return this.call('DeclinePairing');
   }
 }

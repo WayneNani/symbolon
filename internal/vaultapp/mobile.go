@@ -9,15 +9,13 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/account"
-	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 )
 
 // Mobile holds the calls of the mobile apps that the desktop UI contract (Bindings) does not have, over the same
 // logic (OI-89, OI-250): attachments through files the platform opened (Android's document picker hands the app a
-// file descriptor, not a path), approving a pairing on this device in two steps, typed or scanned as a QR code (05
-// PR-9, PR-10), and the IdP login with a claimed https redirect (spec/24 IP-8b). Every call counts as user activity
-// and returns errors only as a Code.
+// file descriptor, not a path), receiving a pairing request by a scanned QR code (05 PR-9), and the IdP login with a
+// claimed https redirect (spec/24 IP-8b). Every call counts as user activity and returns errors only as a Code.
 type Mobile struct {
 	b *Bindings
 }
@@ -76,37 +74,7 @@ func (m *Mobile) SaveAttachmentFile(itemID, attachmentID string, f *os.File) err
 	return nil
 }
 
-// PairingRequestView is a pairing request as this device verified it (05 PR-1): the new device's name, its key
-// storage and the id of its authority, which ApprovePairing must name.
-type PairingRequestView struct {
-	AuthorityID string
-	Name        string
-	Storage     string
-}
-
-// ExpectPairing opens the account's pairing window at the server for 10 minutes (05 PR-11): the app calls it when
-// the user opens "add device", before the new device shows its code; only then does the server accept the new
-// device's request. Opening it again renews it.
-func (m *Mobile) ExpectPairing() error {
-	_, err := on(m.b, func(ctx context.Context, s *session) (struct{}, error) {
-		if err := s.writable(); err != nil {
-			return struct{}{}, err
-		}
-		return struct{}{}, s.eng.OpenPairingWindow(ctx)
-	})
-	return err
-}
-
-// ReceivePairing fetches and verifies the request of a pairing code typed on this device (05 §3 step 3, PR-1) and
-// keeps it in the unlocked session until ApprovePairing or DeclinePairing (PR-10); a lock discards it. A code is used
-// once on this device (PR-5): a code that failed or was declined cannot be received again.
-func (m *Mobile) ReceivePairing(code string) (PairingRequestView, error) {
-	return on(m.b, func(ctx context.Context, s *session) (PairingRequestView, error) {
-		return s.receivePairing(ctx, code)
-	})
-}
-
-// ReceivePairingQR is ReceivePairing for the payload of a scanned QR code (05 PR-9): only the exact payload a
+// ReceivePairingQR is Bindings.ReceivePairing for the payload of a scanned QR code (05 PR-9): only the exact payload a
 // device shows is accepted, before anything is fetched.
 func (m *Mobile) ReceivePairingQR(payload string) (PairingRequestView, error) {
 	return on(m.b, func(ctx context.Context, s *session) (PairingRequestView, error) {
@@ -116,53 +84,6 @@ func (m *Mobile) ReceivePairingQR(payload string) (PairingRequestView, error) {
 		}
 		return s.receivePairing(ctx, code)
 	})
-}
-
-// receivePairing replaces a kept request with the request of code.
-func (s *session) receivePairing(ctx context.Context, code string) (PairingRequestView, error) {
-	s.pairRequest = nil
-	if err := s.writable(); err != nil {
-		return PairingRequestView{}, err
-	}
-	r, err := s.eng.ReceivePairing(ctx, s.d, code)
-	if err != nil {
-		return PairingRequestView{}, err
-	}
-	s.pairRequest = r
-	return PairingRequestView{AuthorityID: r.Authority().String(), Name: text.Display(r.Name), Storage: r.Storage},
-		nil
-}
-
-// ApprovePairing adds the device of the kept request (05 §3 step 4) if it is the one the user saw (authorityID);
-// "not-found" without a kept request, "integrity" for another authority (the request is then discarded).
-func (m *Mobile) ApprovePairing(authorityID string) error {
-	_, err := on(m.b, func(ctx context.Context, s *session) (struct{}, error) {
-		r := s.pairRequest
-		s.pairRequest = nil
-		if r == nil {
-			return struct{}{}, CodeNotFound
-		}
-		if r.Authority().String() != authorityID {
-			return struct{}{}, CodeIntegrity
-		}
-		if err := s.writable(); err != nil {
-			return struct{}{}, err
-		}
-		if err := s.eng.CompletePairing(ctx, s.d, r); err != nil {
-			return struct{}{}, err
-		}
-		return struct{}{}, s.save()
-	})
-	return err
-}
-
-// DeclinePairing discards a kept request.
-func (m *Mobile) DeclinePairing() error {
-	_, err := on(m.b, func(_ context.Context, s *session) (struct{}, error) {
-		s.pairRequest = nil
-		return struct{}{}, nil
-	})
-	return err
 }
 
 // idpPending is an IdP login of a mobile app that waits for its redirect (spec/24 IP-8b).

@@ -247,6 +247,10 @@ export class FakeBackend implements VaultBackend {
             (deviceId) => {
               this.data.security.devices = this.data.security.devices.filter((d) => d.id !== deviceId);
             },
+            (name) => {
+              const device = { kind: 'device', keyStorage: 'hardware', current: false, lastSeen: null, status: 'active' } as const;
+              this.data.security.devices = [...this.data.security.devices, { ...device, id: 'd-new', name }];
+            },
           );
     this.account =
       options.account === false

@@ -73,9 +73,9 @@ func (c *client) tokenFor(sub string, change map[string]any) string {
 	return idToken("k1", claims)
 }
 
-func (c *client) present(org store.ID, token string) (*connect.Response[symbolonv1.PresentIdPAssertionResponse], error) {
-	return c.idp.PresentIdPAssertion(context.Background(), req(&symbolonv1.PresentIdPAssertionRequest{OrgId: org[:],
-		IdToken: token}))
+func (c *client) present(org store.ID, token string) (*symbolonv1.PresentIdPAssertionResponse, error) {
+	return c.idp.PresentIdPAssertion(context.Background(), &symbolonv1.PresentIdPAssertionRequest{OrgId: org[:],
+		IdToken: token})
 }
 
 var testOrgIdP = &symbolonv1.OrgIdP{Issuer: testIssuer, ClientId: testClient, MaxAge: 3600, Group: "team"}
@@ -108,38 +108,38 @@ func TestIdPService(t *testing.T) {
 	ctx := context.Background()
 	owner, reader, stranger := e.signUp("owner"), e.signUp("reader"), e.signUp("stranger")
 	org := randID()
-	must(owner.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
+	must(owner.share.CreateOrg(ctx, &symbolonv1.CreateOrgRequest{OrgId: org[:]}))
 	g, _ := appendEntry(0, nil)
-	must(owner.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g})))
+	must(owner.share.AppendOrgLogEntry(ctx, &symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g}))
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.org_members (org_id, account_id, role) values ($1, $2, 'member')",
 		org, reader.account); err != nil {
 		t.Fatal(err)
 	}
 	vault := randID()
-	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	must(owner.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: vault[:]}))
 	vg, _ := appendEntry(0, nil)
-	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg})))
-	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: reader.account[:], Role: "read"})))
-	must(owner.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]})))
-	_, err := reader.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]}))
+	must(owner.vault.AppendVaultLogEntry(ctx, &symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg}))
+	must(owner.share.SetVaultMember(ctx, &symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: reader.account[:], Role: "read"}))
+	must(owner.idp.LinkVaultOrg(ctx, &symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]}))
+	_, err := reader.idp.LinkVaultOrg(ctx, &symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]})
 	expect(t, "reader links", err, connect.CodePermissionDenied)
 	other := randID()
-	_, err = owner.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: other[:]}))
+	_, err = owner.idp.LinkVaultOrg(ctx, &symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: other[:]})
 	expect(t, "link to another org", err, connect.CodePermissionDenied)
 
 	// Without a mirror: presenting is NotFound, the view empty.
 	_, err = owner.present(org, owner.tokenFor("o", nil))
 	expect(t, "present without mirror", err, connect.CodeNotFound)
-	view := must(reader.idp.GetOrgIdP(ctx, req(&symbolonv1.GetOrgIdPRequest{OrgId: org[:]})))
-	if view.Msg.GetIdp() != nil || view.Msg.GetValidUntil() != nil {
-		t.Fatalf("view %v", view.Msg)
+	view := must(reader.idp.GetOrgIdP(ctx, &symbolonv1.GetOrgIdPRequest{OrgId: org[:]}))
+	if view.GetIdp() != nil || view.GetValidUntil() != nil {
+		t.Fatalf("view %v", view)
 	}
-	_, err = stranger.idp.GetOrgIdP(ctx, req(&symbolonv1.GetOrgIdPRequest{OrgId: org[:]}))
+	_, err = stranger.idp.GetOrgIdP(ctx, &symbolonv1.GetOrgIdPRequest{OrgId: org[:]})
 	expect(t, "stranger views", err, connect.CodePermissionDenied)
 
 	// Setting the mirror: owners and admins, a valid value, a configured issuer.
 	set := func(c *client, m *symbolonv1.OrgIdP) error {
-		_, err := c.idp.SetOrgIdP(ctx, req(&symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: m, PolicySeq: 3}))
+		_, err := c.idp.SetOrgIdP(ctx, &symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: m, PolicySeq: 3})
 		return err
 	}
 	expect(t, "reader sets", set(reader, testOrgIdP), connect.CodePermissionDenied)
@@ -150,20 +150,20 @@ func TestIdPService(t *testing.T) {
 	expect(t, "set", set(owner, testOrgIdP), 0)
 
 	// The gate: explicit error with the org for org- and vault-scoped requests; exemptions pass.
-	_, err = owner.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))
+	_, err = owner.share.ListOrgInvites(ctx, &symbolonv1.ListOrgInvitesRequest{OrgId: org[:]})
 	if idpDetail(t, err) != org {
 		t.Fatal("detail names another org")
 	}
-	_, err = owner.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]}))
+	_, err = owner.share.GetOrgLog(ctx, &symbolonv1.GetOrgLogRequest{OrgId: org[:]})
 	expect(t, "org-log read while gated", err, 0) // org-log reads are not gated
-	_, err = reader.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+	_, err = reader.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})
 	if idpDetail(t, err) != org {
 		t.Fatal("detail names another org")
 	}
-	_, err = owner.idp.SetOrgIdP(ctx, req(&symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: testOrgIdP}))
+	_, err = owner.idp.SetOrgIdP(ctx, &symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: testOrgIdP})
 	idpDetail(t, err)
-	must(owner.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{})))
-	_, err = stranger.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+	must(owner.share.ListOrgs(ctx, &symbolonv1.ListOrgsRequest{}))
+	_, err = stranger.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})
 	expect(t, "stranger reads the vault log", err, connect.CodePermissionDenied) // no role, not the gate's detail
 
 	// Presenting: refusals.
@@ -188,41 +188,41 @@ func TestIdPService(t *testing.T) {
 
 	// A valid login opens the org and its vault for this device's sessions.
 	res, err := owner.present(org, owner.tokenFor("o", nil))
-	if err != nil || res.Msg.GetValidUntil().AsTime().Before(time.Now().Add(59*time.Minute)) {
+	if err != nil || res.GetValidUntil().AsTime().Before(time.Now().Add(59*time.Minute)) {
 		t.Fatalf("present: %v %v", res, err)
 	}
-	must(owner.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]})))
+	must(owner.share.ListOrgInvites(ctx, &symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))
 	again := owner.withPrivileges(store.AllPrivileges...)
-	must(again.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]})))
-	_, err = reader.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+	must(again.share.ListOrgInvites(ctx, &symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))
+	_, err = reader.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})
 	idpDetail(t, err)
 	must(reader.present(org, reader.tokenFor("r", nil)))
-	l := must(reader.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]})))
-	if len(l.Msg.GetEntries()) != 1 {
+	l := must(reader.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+	if len(l.GetEntries()) != 1 {
 		t.Fatal("logged-in reader does not read the vault")
 	}
 	_, err = reader.present(org, reader.tokenFor("other-user", nil))
 	expect(t, "another subject", err, connect.CodePermissionDenied)
 
 	// The view of an owner lists the members' logins.
-	view = must(owner.idp.GetOrgIdP(ctx, req(&symbolonv1.GetOrgIdPRequest{OrgId: org[:]})))
-	if view.Msg.GetIdp().GetIssuer() != testIssuer || view.Msg.GetPolicySeq() != 3 || view.Msg.GetValidUntil() == nil ||
-		!view.Msg.GetSubjectBound() || len(view.Msg.GetMembers()) != 2 || len(view.Msg.GetLinkedVaultIds()) != 1 {
-		t.Fatalf("owner view %v", view.Msg)
+	view = must(owner.idp.GetOrgIdP(ctx, &symbolonv1.GetOrgIdPRequest{OrgId: org[:]}))
+	if view.GetIdp().GetIssuer() != testIssuer || view.GetPolicySeq() != 3 || view.GetValidUntil() == nil ||
+		!view.GetSubjectBound() || len(view.GetMembers()) != 2 || len(view.GetLinkedVaultIds()) != 1 {
+		t.Fatalf("owner view %v", view)
 	}
 
 	// Reset, a mirror whose issuer the operator removed, clear.
-	must(owner.idp.ResetIdPSubject(ctx, req(&symbolonv1.ResetIdPSubjectRequest{OrgId: org[:], AccountId: reader.account[:]})))
+	must(owner.idp.ResetIdPSubject(ctx, &symbolonv1.ResetIdPSubjectRequest{OrgId: org[:], AccountId: reader.account[:]}))
 	must(reader.present(org, reader.tokenFor("other-user", nil)))
 	if _, err := e.db.Admin.Exec(ctx, "update app.org_idp set issuer = 'https://gone.example.org' where org_id = $1", org); err != nil {
 		t.Fatal(err)
 	}
 	_, err = reader.present(org, reader.tokenFor("other-user", nil))
 	expect(t, "issuer no longer configured", err, connect.CodeFailedPrecondition)
-	must(owner.idp.ClearOrgIdP(ctx, req(&symbolonv1.ClearOrgIdPRequest{OrgId: org[:]})))
-	_, err = owner.idp.ClearOrgIdP(ctx, req(&symbolonv1.ClearOrgIdPRequest{OrgId: org[:]}))
+	must(owner.idp.ClearOrgIdP(ctx, &symbolonv1.ClearOrgIdPRequest{OrgId: org[:]}))
+	_, err = owner.idp.ClearOrgIdP(ctx, &symbolonv1.ClearOrgIdPRequest{OrgId: org[:]})
 	expect(t, "clear again", err, connect.CodeNotFound)
-	_, err = owner.idp.ResetIdPSubject(ctx, req(&symbolonv1.ResetIdPSubjectRequest{OrgId: org[:], AccountId: reader.account[:]}))
+	_, err = owner.idp.ResetIdPSubject(ctx, &symbolonv1.ResetIdPSubjectRequest{OrgId: org[:], AccountId: reader.account[:]})
 	expect(t, "reset without binding", err, connect.CodeNotFound)
 
 	// Machines are not gated and cannot present.
@@ -257,22 +257,22 @@ func TestIdPGroupRace(t *testing.T) {
 	ctx := context.Background()
 	owner, reader := e.signUp("owner"), e.signUp("reader")
 	org := randID()
-	must(owner.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
+	must(owner.share.CreateOrg(ctx, &symbolonv1.CreateOrgRequest{OrgId: org[:]}))
 	g, _ := appendEntry(0, nil)
-	must(owner.share.AppendOrgLogEntry(ctx, req(&symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g})))
+	must(owner.share.AppendOrgLogEntry(ctx, &symbolonv1.AppendOrgLogEntryRequest{OrgId: org[:], Entry: g}))
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.org_members (org_id, account_id, role) values ($1, $2, 'member')",
 		org, reader.account); err != nil {
 		t.Fatal(err)
 	}
 	vault := randID()
-	must(owner.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	must(owner.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: vault[:]}))
 	vg, _ := appendEntry(0, nil)
-	must(owner.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg})))
-	must(owner.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)),
-		AccountId: reader.account[:], Role: "read"})))
-	must(owner.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]})))
+	must(owner.vault.AppendVaultLogEntry(ctx, &symbolonv1.AppendVaultLogEntryRequest{VaultId: vault[:], Entry: vg}))
+	must(owner.share.SetVaultMember(ctx, &symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)),
+		AccountId: reader.account[:], Role: "read"}))
+	must(owner.idp.LinkVaultOrg(ctx, &symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: org[:]}))
 	noGroup := &symbolonv1.OrgIdP{Issuer: testIssuer, ClientId: testClient, MaxAge: 3600}
-	must(owner.idp.SetOrgIdP(ctx, req(&symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: noGroup, PolicySeq: 3})))
+	must(owner.idp.SetOrgIdP(ctx, &symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: noGroup, PolicySeq: 3}))
 	must(owner.present(org, owner.tokenFor("o", nil)))
 
 	// The member was removed from the IdP group: its token carries none. The owner restricts the policy to the
@@ -285,7 +285,7 @@ func TestIdPGroupRace(t *testing.T) {
 		calls++ // 1: the client signs the proof, 2: the auth middleware, 3: PresentIdPAssertion after reading the mirror
 		if calls == 3 && !fired {
 			fired = true
-			must(owner.idp.SetOrgIdP(ctx, req(&symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: withGroup, PolicySeq: 4})))
+			must(owner.idp.SetOrgIdP(ctx, &symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: withGroup, PolicySeq: 4}))
 		}
 		return real()
 	}
@@ -295,11 +295,11 @@ func TestIdPGroupRace(t *testing.T) {
 		t.Fatal("hook did not run")
 	}
 	expect(t, "token verified against the mirror without the group", err, connect.CodeNotFound)
-	view := must(reader.idp.GetOrgIdP(ctx, req(&symbolonv1.GetOrgIdPRequest{OrgId: org[:]})))
-	if view.Msg.GetIdp().GetGroup() != "team" || view.Msg.GetValidUntil() != nil {
-		t.Fatalf("login recorded under the new mirror: %v", view.Msg)
+	view := must(reader.idp.GetOrgIdP(ctx, &symbolonv1.GetOrgIdPRequest{OrgId: org[:]}))
+	if view.GetIdp().GetGroup() != "team" || view.GetValidUntil() != nil {
+		t.Fatalf("login recorded under the new mirror: %v", view)
 	}
-	_, err = reader.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+	_, err = reader.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})
 	expect(t, "vault log without a login", err, connect.CodePermissionDenied)
 	// The same token presented now (the mirror with the group) is refused by the verification.
 	_, err = reader.present(org, reader.tokenFor("r", map[string]any{"groups": nil}))
@@ -311,11 +311,11 @@ func TestIdPGateErrors(t *testing.T) {
 	e := newEnv(t)
 	owner := e.signUp("owner")
 	org := randID()
-	must(owner.share.CreateOrg(context.Background(), req(&symbolonv1.CreateOrgRequest{OrgId: org[:]})))
+	must(owner.share.CreateOrg(context.Background(), &symbolonv1.CreateOrgRequest{OrgId: org[:]}))
 	if _, err := e.db.Admin.Exec(context.Background(), "revoke execute on function app.idp_gated(uuid) from app_rw"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := owner.share.ListOrgInvites(context.Background(), req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))
+	_, err := owner.share.ListOrgInvites(context.Background(), &symbolonv1.ListOrgInvitesRequest{OrgId: org[:]})
 	expect(t, "gate without its function", err, connect.CodePermissionDenied)
 }
 

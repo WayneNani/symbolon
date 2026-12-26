@@ -548,16 +548,27 @@ func (c *Session) GetBlobs(_ context.Context, v logs.ID, refs []sync.BlobRef) ([
 	return out, nil
 }
 
-// PutBlob implements sync.Transport.
-func (c *Session) PutBlob(_ context.Context, v logs.ID, b sync.BlobData) error {
+// PutBlobs implements sync.Transport: all or none, as one request to the server.
+func (c *Session) PutBlobs(_ context.Context, v logs.ID, blobs ...sync.BlobData) error {
 	defer c.lock()()
 	if err := c.member(v, true); err != nil {
 		return err
 	}
+	vd := c.s.vaults[v]
+	before := maps.Clone(vd.blobs)
+	for _, b := range blobs {
+		if err := c.putBlob(vd, b); err != nil {
+			vd.blobs = before
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Session) putBlob(vd *vault, b sync.BlobData) error {
 	if len(b.Bytes) > MaxBlob {
 		return sync.ErrTooLarge
 	}
-	vd := c.s.vaults[v]
 	// Blobs are stored by content (04 SY-6): the hash is the server's own, race losers do not block a revision.
 	ref := sync.BlobRef{Item: b.Item, Rev: b.Rev, Hash: crypto.Hash(b.Bytes)}
 	if _, ok := vd.blobs[ref]; ok {

@@ -47,7 +47,7 @@ func FuzzOpen(f *testing.F) {
 	f.Add(s.Bytes)
 	f.Add(mutateBlob(f, s.Bytes, func(w *blobWire) { w.Body[90] ^= 4 }))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		rev, err := fx.reader.Open(fx.vault, b)
+		rev, err := openBlob(fx.reader, fx.vault, b)
 		if err != nil {
 			if !knownError(err) {
 				t.Fatalf("unexpected error type %v", err)
@@ -58,25 +58,6 @@ func FuzzOpen(f *testing.F) {
 			t.Fatal("a blob other than the sealed one opened")
 		}
 		_, _ = rev.Plain()
-	})
-}
-
-func FuzzDecodeHeader(f *testing.F) {
-	fx := newFixture(f)
-	s := fx.seal(f, ID{1}, 0, login("a"))
-	f.Add(encode(f, s.Header))
-	f.Add([]byte{0xa1, 0x61, 0x76, 0x02})
-	f.Fuzz(func(t *testing.T, b []byte) {
-		h, err := DecodeHeader(b)
-		if err != nil {
-			if !knownError(err) {
-				t.Fatalf("unexpected error type %v", err)
-			}
-			return
-		}
-		if h.V != 1 || !bytes.Equal(encode(t, h), b) {
-			t.Fatal("accepted header is not canonical v1")
-		}
 	})
 }
 
@@ -95,7 +76,7 @@ func FuzzDecodeSignedHead(f *testing.F) {
 		if (sh.Head.Seq == 0) != (sh.Head.Prev == nil) {
 			t.Fatal("HD-1 shape violated")
 		}
-		if _, err := sh.verify(c.auth); err == nil {
+		if err := sh.Verify(c.auth); err == nil {
 			_, _ = NewVaultState(c.vault).AcceptChain(c.reader, []Step{{Head: b}}, c.blobs)
 		}
 	})

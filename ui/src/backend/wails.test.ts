@@ -139,6 +139,10 @@ const settingsCases: [keyof SettingsBackend, string, unknown[]][] = [
   ['setSettings', 'SetSettings', [{ idleLockMinutes: 5 }]],
   ['getRemovalPlan', 'GetRemovalPlan', ['d']],
   ['removeDevice', 'RemoveDevice', ['d']],
+  ['expectPairing', 'ExpectPairing', []],
+  ['receivePairing', 'ReceivePairing', ['c']],
+  ['approvePairing', 'ApprovePairing', ['a']],
+  ['declinePairing', 'DeclinePairing', []],
 ];
 
 /** The SecurityKeyBackend methods (spec/07 KS-9). */

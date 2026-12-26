@@ -127,9 +127,9 @@ type Transport interface {
 	// GetBlobs returns the requested item revisions that exist, matched by item, revision and blob hash; a missing
 	// one is absent.
 	GetBlobs(ctx context.Context, vault ID, refs []BlobRef) ([]BlobData, error)
-	// PutBlob stores an item revision (writers) under its content hash: rev 0 starts an item, rev n needs a blob at
-	// rev n − 1; the same bytes again are ErrConflict (04 SY-6).
-	PutBlob(ctx context.Context, vault ID, b BlobData) error
+	// PutBlobs stores item revisions (writers) under their content hashes: rev 0 starts an item, rev n needs a blob at
+	// rev n − 1; the same bytes again are ErrConflict (04 SY-6). After an error some of them may be stored.
+	PutBlobs(ctx context.Context, vault ID, blobs ...BlobData) error
 
 	// PutEnvelope stores an envelope or wrap of the own account and returns its cursor.
 	PutEnvelope(ctx context.Context, e Envelope) (uint64, error)

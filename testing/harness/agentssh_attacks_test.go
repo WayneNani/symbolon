@@ -70,7 +70,7 @@ func TestRule_AG_SSHKeySubstitution(t *testing.T) {
 			return nil
 		}, 0).WithBroker(b)
 		return asker.Ask(w.Ctx, ag.Session(), agent.Params{Handle: "web", Host: "web-01.example.org",
-			Mode: agent.ModeProxy, Window: 120, SSHKey: key.PublicBlob()}, time.Minute)
+			Mode: agent.ModeProxy, Window: 120, SSHKey: key.PublicBlob()}, time.Minute, nil)
 	}
 
 	// Honest: the grant carries the request's key, the certificate is for it.

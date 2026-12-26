@@ -140,6 +140,15 @@ func itemsLogin(title, url string, fields ...items.Field) *items.Plain {
 	return &items.Plain{Type: items.TypeLogin, Title: title, URLs: []string{url}, Fields: fields}
 }
 
+// open opens a blob as the revision it claims to be, as if an accepted head named it.
+func (w *itemsWorld) open(vault items.ID, b []byte) (*items.Revision, error) {
+	d, err := items.DecodeBlob(b)
+	if err != nil {
+		return nil, err
+	}
+	return w.reader.Open(vault, items.Triple{Item: d.Header.Item, Rev: d.Header.Rev, Blob: d.Hash}, b)
+}
+
 // seal writes revision rev of item as A at log1 (epoch 0).
 func (w *itemsWorld) seal(t testing.TB, item items.ID, rev uint64, p *items.Plain) *items.Sealed {
 	t.Helper()
@@ -289,7 +298,7 @@ func TestAttack_BW04_ItemMetadata(t *testing.T) {
 	w := newItemsWorld(t)
 	item := itemsRandomID()
 	s := w.seal(t, item, 0, itemsLogin("bank", "https://bank.example.org"))
-	if _, err := w.reader.Open(w.vault, s.Bytes); err != nil {
+	if _, err := w.open(w.vault, s.Bytes); err != nil {
 		t.Fatal(err)
 	}
 	for name, fn := range map[string]func(*items.Header){
@@ -302,11 +311,11 @@ func TestAttack_BW04_ItemMetadata(t *testing.T) {
 	} {
 		x := itemsDecode(t, s.Bytes)
 		fn(&x.Header)
-		_, err := w.reader.Open(w.vault, itemsEnc(t, x))
+		_, err := w.open(w.vault, itemsEnc(t, x))
 		itemsWant(t, name, err, items.ErrIntegrity)
 	}
 	// Moving the revision to another vault (Move mutation).
-	_, err := w.reader.Open(itemsRandomID(), s.Bytes)
+	_, err := w.open(itemsRandomID(), s.Bytes)
 	itemsWant(t, "vault", err, items.ErrIntegrity)
 }
 
@@ -326,7 +335,7 @@ func TestAttack_LP06_ItemMetadata(t *testing.T) {
 		x := itemsDecode(t, s.Bytes)
 		fn(&x.Header)
 		x.sign(t, w.a)
-		_, err := w.reader.Open(w.vault, itemsEnc(t, x))
+		_, err := w.open(w.vault, itemsEnc(t, x))
 		itemsWant(t, name, err, items.ErrIntegrity)
 		if !errors.Is(err, crypto.ErrAuth) {
 			t.Fatalf("%s: re-signed header must fail at CAEAD, got %v", name, err)
@@ -357,7 +366,7 @@ func swapScenario(t *testing.T, resign bool) {
 		if resign {
 			x.sign(t, w.a)
 		}
-		_, err := w.reader.Open(w.vault, itemsEnc(t, x))
+		_, err := w.open(w.vault, itemsEnc(t, x))
 		itemsWant(t, name, err, items.ErrIntegrity)
 	}
 }
@@ -383,7 +392,7 @@ func iconScenario(t *testing.T) {
 		Notes:   secret,
 		Passkey: &items.Passkey{CredentialID: []byte{1}, RPID: "attacker.example", UserHandle: []byte{2}, PrivateKey: []byte{3}},
 	})
-	rev, err := w.reader.Open(w.vault, s.Bytes)
+	rev, err := w.open(w.vault, s.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +405,7 @@ func iconScenario(t *testing.T) {
 	}
 	// An unsupported item type is never interpreted, so it cannot carry network URLs either (IT-9).
 	future := w.seal(t, itemsRandomID(), 0, &items.Plain{Type: "future-type", URLs: []string{secret}})
-	rev, err = w.reader.Open(w.vault, future.Bytes)
+	rev, err = w.open(w.vault, future.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +416,7 @@ func iconScenario(t *testing.T) {
 	x := itemsDecode(t, s.Bytes)
 	x.Body[len(x.Body)/2] ^= 0x20
 	x.sign(t, w.a)
-	_, err = w.reader.Open(w.vault, itemsEnc(t, x))
+	_, err = w.open(w.vault, itemsEnc(t, x))
 	itemsWant(t, "bitflip", err, items.ErrIntegrity)
 	itemsNoNetworkImports(t)
 }
@@ -467,7 +476,7 @@ func TestAttack_LP05_Malleable(t *testing.T) {
 	for i := range s.Bytes {
 		b := bytes.Clone(s.Bytes)
 		b[i] ^= 0x01
-		_, err := w.reader.Open(w.vault, b)
+		_, err := w.open(w.vault, b)
 		itemsWant(t, "blob byte "+strconv.Itoa(i), err, items.ErrIntegrity, items.ErrUnknownFormat, errItemsNotInLog,
 			errItemsUnauthorised)
 	}
@@ -495,7 +504,7 @@ func TestAttack_LP05_Malleable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rev, err := w.reader.Open(w.vault, fileBlob.Bytes)
+	rev, err := w.open(w.vault, fileBlob.Bytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +549,7 @@ func TestAttack_DL01_Replay(t *testing.T) {
 	// A replayed revision moved to another item (Replay + Move).
 	x := itemsDecode(t, r1.Bytes)
 	x.Header.Item = itemsRandomID()
-	_, err = w.reader.Open(w.vault, itemsEnc(t, x))
+	_, err = w.open(w.vault, itemsEnc(t, x))
 	itemsWant(t, "moved-replay", err, items.ErrIntegrity)
 }
 
@@ -550,11 +559,11 @@ func TestAttack_BW10_NoItemKey(t *testing.T) {
 	s := w.seal(t, itemsRandomID(), 0, itemsLogin("x", "https://example.org"))
 	x := itemsDecode(t, s.Bytes)
 	legacy := itemsEnc(t, map[string]any{"header": x.Header, "body": x.Body, "sig": x.Sig})
-	_, err := w.reader.Open(w.vault, legacy)
+	_, err := w.open(w.vault, legacy)
 	itemsWant(t, "no-wrapped-ik", err, items.ErrUnknownFormat)
 	flagged := itemsEnc(t, map[string]any{"header": x.Header, "wrapped_ik": x.WrappedIK, "body": x.Body, "sig": x.Sig,
 		"legacy": true})
-	_, err = w.reader.Open(w.vault, flagged)
+	_, err = w.open(w.vault, flagged)
 	itemsWant(t, "legacy-flag", err, items.ErrUnknownFormat)
 
 	// A writer (holding valid keys) reuses one IK and ik_kid for two items; the vault state rejects the second.
@@ -564,7 +573,7 @@ func TestAttack_BW10_NoItemKey(t *testing.T) {
 	h2.Item = itemsRandomID()
 	b1 := w.forge(t, h1, ik, itemsLogin("one", "https://one.example.org"))
 	b2 := w.forge(t, h2, ik, itemsLogin("two", "https://two.example.org"))
-	if _, err := w.reader.Open(w.vault, b1); err != nil {
+	if _, err := w.open(w.vault, b1); err != nil {
 		t.Fatalf("independently forged blob must match the format: %v", err)
 	}
 	t1 := items.Triple{Item: h1.Item, Rev: 0, Blob: items.Hash(crypto.Hash(b1))}
@@ -603,13 +612,15 @@ func TestRule_R14_RollbackAndDeletion(t *testing.T) {
 
 	// Selective deletion: a fresh client gets the head but item b's blob is withheld.
 	fresh := items.NewVaultState(w.vault)
-	snap := items.Step{Head: s1.Head, Changes: []items.Triple{ra.Triple(), rb.Triple()}}
-	_, err = fresh.AcceptSnapshot(w.reader, snap, items.BlobMap{ra.Hash: ra.Bytes})
+	_, err = fresh.AcceptChain(w.reader, []items.Step{g, s1}, items.BlobMap{ra.Hash: ra.Bytes})
 	itemsWant(t, "withheld-blob", err, items.ErrMissing)
-	// Omitting item b from the snapshot listing breaks the flat hash.
-	_, err = fresh.AcceptSnapshot(w.reader, items.Step{Head: s1.Head, Changes: []items.Triple{ra.Triple()}}, w.blobs)
+	// Omitting item b from the listing breaks the flat hash.
+	_, err = fresh.AcceptChain(w.reader, []items.Step{g, {Head: s1.Head}}, w.blobs)
 	itemsWant(t, "omitted-item", err, items.ErrIntegrity)
-	if _, err := fresh.AcceptSnapshot(w.reader, snap, w.blobs); err != nil {
+	// The end of the chain alone is not accepted, also with every blob.
+	_, err = fresh.AcceptChain(w.reader, []items.Step{{Head: s1.Head, Changes: []items.Triple{ra.Triple(), rb.Triple()}}}, w.blobs)
+	itemsWant(t, "end-alone", err, items.ErrMissing)
+	if _, err := fresh.AcceptChain(w.reader, []items.Step{g, s1}, w.blobs); err != nil {
 		t.Fatal(err)
 	}
 	// Local completeness check (HD-7) against a store that lost a blob.
@@ -657,13 +668,13 @@ func TestRule_H1_HeadOrdering(t *testing.T) {
 
 	// B was revoked at seq 3 (rotation to epoch 1): a revision and head by B at the new position are unauthorised.
 	rb := w.sealAs(t, w.b, w.authorB, w.log3, 1, item, 1, itemsLogin("by B", "https://example.org"))
-	_, err := w.reader.Open(w.vault, rb.Bytes)
+	_, err := w.open(w.vault, rb.Bytes)
 	itemsWant(t, "revoked-author-revision", err, errItemsUnauthorised)
 	try("revoked-author-head", items.Step{Head: itemsSignHead(t, w.b, head(cur.Seq+1, cur.Hash, w.log3, w.authorB))}, errItemsUnauthorised)
 
 	// After the rotation, a revision under the old epoch at the rotated position (IT-6, G7).
 	stale := w.sealAs(t, w.a, w.authorA, w.log3, 0, item, 1, itemsLogin("old epoch", "https://example.org"))
-	_, err = w.reader.Open(w.vault, stale.Bytes)
+	_, err = w.open(w.vault, stale.Bytes)
 	itemsWant(t, "old-epoch", err, items.ErrEpoch)
 	st, err := w.state.NextHead(w.a, w.log3, w.authorA, []*items.Sealed{stale})
 	if err != nil {
@@ -673,6 +684,6 @@ func TestRule_H1_HeadOrdering(t *testing.T) {
 
 	// A vault-log position that is not in the client's validated log (IT-4).
 	unknown := w.sealAs(t, w.a, w.authorA, items.LogRef{Seq: 2, Hash: items.Hash{0xee}}, 0, item, 1, itemsLogin("x", "https://example.org"))
-	_, err = w.reader.Open(w.vault, unknown.Bytes)
+	_, err = w.open(w.vault, unknown.Bytes)
 	itemsWant(t, "unvalidated-log", err, errItemsNotInLog)
 }

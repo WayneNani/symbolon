@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
@@ -16,37 +15,32 @@ type fakeRelay struct{ f *fake }
 
 var _ symbolonv1connect.OrgRelayServiceHandler = fakeRelay{}
 
-func (r fakeRelay) PutOrgProposal(ctx context.Context, req *connect.Request[symbolonv1.PutOrgProposalRequest]) (*connect.Response[symbolonv1.PutOrgProposalResponse], error) {
+func (r fakeRelay) PutOrgProposal(ctx context.Context, msg *symbolonv1.PutOrgProposalRequest) (*symbolonv1.PutOrgProposalResponse, error) {
 	m, err := r.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	msg := req.Msg
 	if err := m.PutOrgProposal(ctx, id(msg.GetOrgId()), id(msg.GetProposalId()), msg.GetPayload(),
 		uint64(msg.GetExpiresAt().AsTime().Unix())); err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.PutOrgProposalResponse{}), nil
+	return &symbolonv1.PutOrgProposalResponse{}, nil
 }
 
-func (r fakeRelay) PutOrgApproval(ctx context.Context, req *connect.Request[symbolonv1.PutOrgApprovalRequest]) (*connect.Response[symbolonv1.PutOrgApprovalResponse], error) {
+func (r fakeRelay) PutOrgApproval(ctx context.Context, msg *symbolonv1.PutOrgApprovalRequest) (*symbolonv1.PutOrgApprovalResponse, error) {
 	m, err := r.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	msg := req.Msg
-	if err := m.PutOrgApproval(ctx, id(msg.GetOrgId()), id(msg.GetProposalId()), msg.GetPayload()); err != nil {
-		return nil, codeOf(err)
-	}
-	return connect.NewResponse(&symbolonv1.PutOrgApprovalResponse{}), nil
+	return &symbolonv1.PutOrgApprovalResponse{}, codeOf(m.PutOrgApproval(ctx, id(msg.GetOrgId()), id(msg.GetProposalId()), msg.GetPayload()))
 }
 
-func (r fakeRelay) ListOrgProposals(ctx context.Context, req *connect.Request[symbolonv1.ListOrgProposalsRequest]) (*connect.Response[symbolonv1.ListOrgProposalsResponse], error) {
+func (r fakeRelay) ListOrgProposals(ctx context.Context, req *symbolonv1.ListOrgProposalsRequest) (*symbolonv1.ListOrgProposalsResponse, error) {
 	m, err := r.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	list, err := m.ListOrgProposals(ctx, id(req.Msg.GetOrgId()))
+	list, err := m.ListOrgProposals(ctx, id(req.GetOrgId()))
 	if err != nil {
 		return nil, codeOf(err)
 	}
@@ -58,16 +52,13 @@ func (r fakeRelay) ListOrgProposals(ctx context.Context, req *connect.Request[sy
 		}
 		res.Proposals = append(res.Proposals, op)
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (r fakeRelay) DeleteOrgProposal(ctx context.Context, req *connect.Request[symbolonv1.DeleteOrgProposalRequest]) (*connect.Response[symbolonv1.DeleteOrgProposalResponse], error) {
+func (r fakeRelay) DeleteOrgProposal(ctx context.Context, req *symbolonv1.DeleteOrgProposalRequest) (*symbolonv1.DeleteOrgProposalResponse, error) {
 	m, err := r.f.mems(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.DeleteOrgProposal(ctx, id(req.Msg.GetOrgId()), id(req.Msg.GetProposalId())); err != nil {
-		return nil, codeOf(err)
-	}
-	return connect.NewResponse(&symbolonv1.DeleteOrgProposalResponse{}), nil
+	return &symbolonv1.DeleteOrgProposalResponse{}, codeOf(m.DeleteOrgProposal(ctx, id(req.GetOrgId()), id(req.GetProposalId())))
 }

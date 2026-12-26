@@ -3,8 +3,8 @@ package items
 import "github.com/WayneNani/symbolon/core/cbor"
 
 // checkShape tells a foreign or older format apart from a damaged v1 object before the strict decode. data must
-// be canonical CBOR (else ErrIntegrity). Its top-level map must have exactly the given keys, and the map under key
-// inner (the top-level map itself if inner is empty) must carry v = 1; otherwise the object is ErrUnknownFormat
+// be canonical CBOR (else ErrIntegrity). It must be a map with exactly the given keys, and the map under key inner must
+// carry v = 1; otherwise the object is ErrUnknownFormat
 // (BW10, BW11: "legacy" blobs without an item key, other versions, CBC-era layouts).
 func checkShape(data []byte, keys []string, inner string) error {
 	var x any
@@ -20,11 +20,7 @@ func checkShape(data []byte, keys []string, inner string) error {
 			return ErrUnknownFormat
 		}
 	}
-	versioned := any(top)
-	if inner != "" {
-		versioned = top[inner]
-	}
-	if !isVersion1(versioned) {
+	if !isVersion1(top[inner]) {
 		return ErrUnknownFormat
 	}
 	return nil

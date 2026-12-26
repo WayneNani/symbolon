@@ -9,6 +9,7 @@ AnswerBrokenChain(string, bool) (error)
 AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
 AnswerSshConfirmation(string, string) (error)
 ApproveConfirmation(string, string) (error)
+ApprovePairing(string) (error)
 ApproveProposal(string, string) (ApprovalResult, error)
 AutoType(string) (AutoTypeResult, error)
 AwaitConfirmation() (error)
@@ -34,12 +35,14 @@ CreateItem(string, ItemDraft) (string, error)
 CreateRequestLink(RequestLinkDraft) (CreatedLink, error)
 CreateShareLink(string, ShareLinkDraft) (CreatedLink, error)
 DeclineKeyAuthority(string) (error)
+DeclinePairing() (error)
 DeleteAccount(string) (DeletionResult, error)
 DenyBrowserPairing(string) (error)
 DiscardRecoveryCodes() (error)
 DiscardSubmission(string, int) (error)
 EnrollSecurityKey(string) (error)
 EnrollSetupKey(string) (KeySetup, error)
+ExpectPairing() (error)
 FinishKeySetup() (RecoverySheet, error)
 FinishKeySignIn(string) (error)
 FinishRecovery(string) (error)
@@ -93,6 +96,7 @@ MoveToTrash(string) (error)
 NewRecoveryCodes() (RecoverySheet, error)
 OpenUrl(string, int) (error)
 PurgeItem(string) (error)
+ReceivePairing(string) (PairingRequestView, error)
 RecoverWithKeys(bool) (KeySetup, error)
 RefreshIcons() (int, error)
 RegisterKeyAuthority(string, string) (error)
@@ -196,6 +200,7 @@ OrgSummary {id: string, name: string, myRole: string}
 Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool}
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
+PairingRequestView {authorityId: string, name: string, storage: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
 PlannedVault {name: string, action: string}
 PolicySettingView {key: string, known: bool, old: *string, new: *string, changed: bool}

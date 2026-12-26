@@ -18,29 +18,29 @@ const (
 )
 
 func putChunk(c *client, vault, item, att store.ID, index uint32, size int) error {
-	_, err := c.attach.PutAttachmentChunk(context.Background(), req(&symbolonv1.PutAttachmentChunkRequest{
-		VaultId: vault[:], ItemId: item[:], AttachmentId: att[:], Index: index, Chunk: randBytes(size)}))
+	_, err := c.attach.PutAttachmentChunk(context.Background(), &symbolonv1.PutAttachmentChunkRequest{
+		VaultId: vault[:], ItemId: item[:], AttachmentId: att[:], Index: index, Chunk: randBytes(size)})
 	return err
 }
 
 func commit(c *client, vault, att store.ID, chunks uint32) error {
-	_, err := c.attach.CommitAttachment(context.Background(), req(&symbolonv1.CommitAttachmentRequest{
-		VaultId: vault[:], AttachmentId: att[:], Chunks: chunks}))
+	_, err := c.attach.CommitAttachment(context.Background(), &symbolonv1.CommitAttachmentRequest{
+		VaultId: vault[:], AttachmentId: att[:], Chunks: chunks})
 	return err
 }
 
 func getChunk(c *client, vault, att store.ID, index uint32) ([]byte, error) {
-	res, err := c.attach.GetAttachmentChunk(context.Background(), req(&symbolonv1.GetAttachmentChunkRequest{
-		VaultId: vault[:], AttachmentId: att[:], Index: index}))
+	res, err := c.attach.GetAttachmentChunk(context.Background(), &symbolonv1.GetAttachmentChunkRequest{
+		VaultId: vault[:], AttachmentId: att[:], Index: index})
 	if err != nil {
 		return nil, err
 	}
-	return res.Msg.GetChunk(), nil
+	return res.GetChunk(), nil
 }
 
 func purge(c *client, vault, item store.ID, rev uint64) error {
-	_, err := c.vault.PurgeItem(context.Background(), req(&symbolonv1.PurgeItemRequest{VaultId: vault[:],
-		ItemId: item[:], Rev: rev}))
+	_, err := c.vault.PurgeItem(context.Background(), &symbolonv1.PurgeItemRequest{VaultId: vault[:],
+		ItemId: item[:], Rev: rev})
 	return err
 }
 
@@ -52,8 +52,8 @@ func attachmentCalls(t *testing.T, owner *client, vault, item store.ID) map[stri
 	must(0, putChunk(owner, vault, attItem, upload, 0, smallChunk))
 	must(0, putChunk(owner, vault, attItem, done, 0, smallChunk))
 	must(0, commit(owner, vault, done, 1))
-	must(owner.vault.PutItemBlob(context.Background(), req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:],
-		ItemId: item[:], Rev: 1, Blob: []byte("tomb")})))
+	must(owner.vault.PutItemBlobs(context.Background(), &symbolonv1.PutItemBlobsRequest{VaultId: vault[:],
+		Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Rev: 1, Blob: []byte("tomb")}}}))
 	return map[string]call{
 		"PurgeItem of an item of the owner's vault": {"symbolon.v1.VaultService.PurgeItem", func(ctx context.Context, p *client) error {
 			return purge(p, vault, item, 1)
@@ -75,7 +75,7 @@ func attachmentCalls(t *testing.T, owner *client, vault, item store.ID) map[stri
 func newVault(t *testing.T, c *client) store.ID {
 	t.Helper()
 	v := randID()
-	must(c.vault.CreateVault(context.Background(), req(&symbolonv1.CreateVaultRequest{VaultId: v[:]})))
+	must(c.vault.CreateVault(context.Background(), &symbolonv1.CreateVaultRequest{VaultId: v[:]}))
 	return v
 }
 
@@ -153,10 +153,10 @@ func TestPurgeItem(t *testing.T) {
 	alice := e.signUp("alice")
 	vault, item, other := newVault(t, alice), randID(), randID()
 	for rev := range uint64(3) {
-		must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Rev: rev,
-			Blob: []byte{byte(rev)}})))
+		must(alice.vault.PutItemBlobs(ctx, &symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Rev: rev,
+			Blob: []byte{byte(rev)}}}}))
 	}
-	must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: other[:], Blob: []byte("o")})))
+	must(alice.vault.PutItemBlobs(ctx, &symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: other[:], Blob: []byte("o")}}}))
 	att, keep := randID(), randID()
 	must(0, putChunk(alice, vault, item, att, 0, smallChunk))
 	must(0, commit(alice, vault, att, 1))
@@ -166,16 +166,16 @@ func TestPurgeItem(t *testing.T) {
 	expect(t, "unknown item", purge(alice, vault, randID(), 1), connect.CodeNotFound)
 	expect(t, "not the newest", purge(alice, vault, item, 1), connect.CodeFailedPrecondition)
 	expect(t, "beyond the newest", purge(alice, vault, item, 3), connect.CodeFailedPrecondition)
-	_, err := alice.vault.PurgeItem(ctx, req(&symbolonv1.PurgeItemRequest{VaultId: vault[:], ItemId: item[:]}))
+	_, err := alice.vault.PurgeItem(ctx, &symbolonv1.PurgeItemRequest{VaultId: vault[:], ItemId: item[:]})
 	expect(t, "rev 0", err, connect.CodeInvalidArgument)
 	expect(t, "purge", purge(alice, vault, item, 2), 0)
 	expect(t, "purge again", purge(alice, vault, item, 2), 0)
 
-	res := must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{
+	res := must(alice.vault.GetItemBlobs(ctx, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{
 		{ItemId: item[:], Rev: 0, BlobHash: blobHash("\x00")}, {ItemId: item[:], Rev: 1, BlobHash: blobHash("\x01")},
-		{ItemId: item[:], Rev: 2, BlobHash: blobHash("\x02")}, {ItemId: other[:], Rev: 0, BlobHash: blobHash("o")}}})))
-	if len(res.Msg.GetBlobs()) != 2 || res.Msg.GetBlobs()[0].GetRev()+res.Msg.GetBlobs()[1].GetRev() != 2 {
-		t.Fatalf("after purge: %d blobs", len(res.Msg.GetBlobs()))
+		{ItemId: item[:], Rev: 2, BlobHash: blobHash("\x02")}, {ItemId: other[:], Rev: 0, BlobHash: blobHash("o")}}}))
+	if len(res.GetBlobs()) != 2 || res.GetBlobs()[0].GetRev()+res.GetBlobs()[1].GetRev() != 2 {
+		t.Fatalf("after purge: %d blobs", len(res.GetBlobs()))
 	}
 	_, err = getChunk(alice, vault, att, 0)
 	expect(t, "purged attachment", err, connect.CodeNotFound)
@@ -183,6 +183,6 @@ func TestPurgeItem(t *testing.T) {
 		t.Fatalf("attachment of another item: %v", err)
 	}
 	// A purged revision number can be written again only as the next revision.
-	_, err = alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Rev: 3, Blob: []byte{3}}))
+	_, err = alice.vault.PutItemBlobs(ctx, &symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Rev: 3, Blob: []byte{3}}}})
 	expect(t, "next revision after the purge", err, 0)
 }

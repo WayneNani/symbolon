@@ -54,25 +54,25 @@ type IdPServiceClient interface {
 	// GetOrgIdP returns the org's mirror (absent without one), whether the caller's session holds an unexpired login,
 	// whether a subject is bound, the linked vaults the caller is a member of and, for owners and admins with a
 	// login, the latest expiry per member (the offboarding hint, IP-19). Admitted members only.
-	GetOrgIdP(context.Context, *connect.Request[v1.GetOrgIdPRequest]) (*connect.Response[v1.GetOrgIdPResponse], error)
+	GetOrgIdP(context.Context, *v1.GetOrgIdPRequest) (*v1.GetOrgIdPResponse, error)
 	// SetOrgIdP sets the mirror after the set-policy that adds or changes idp (IP-15). Owners and admins only,
 	// through the gate; the issuer must be configured by the operator (FailedPrecondition otherwise). A change of
 	// issuer, client id, max_age or group ends every login of the org.
-	SetOrgIdP(context.Context, *connect.Request[v1.SetOrgIdPRequest]) (*connect.Response[v1.SetOrgIdPResponse], error)
+	SetOrgIdP(context.Context, *v1.SetOrgIdPRequest) (*v1.SetOrgIdPResponse, error)
 	// ClearOrgIdP drops the mirror after the set-policy that removes idp (IP-15). Owners and admins only, through the
 	// gate.
-	ClearOrgIdP(context.Context, *connect.Request[v1.ClearOrgIdPRequest]) (*connect.Response[v1.ClearOrgIdPResponse], error)
+	ClearOrgIdP(context.Context, *v1.ClearOrgIdPRequest) (*v1.ClearOrgIdPResponse, error)
 	// LinkVaultOrg records that an org-owned vault belongs to the org (IP-15): a vault admin that is an admitted org
 	// member, once; the same link again is a no-op, a link to another org is refused (Aborted).
-	LinkVaultOrg(context.Context, *connect.Request[v1.LinkVaultOrgRequest]) (*connect.Response[v1.LinkVaultOrgResponse], error)
+	LinkVaultOrg(context.Context, *v1.LinkVaultOrgRequest) (*v1.LinkVaultOrgResponse, error)
 	// PresentIdPAssertion verifies an ID token (IP-10: the operator's key set of the mirror's issuer, aud = client
 	// id, a nonce bound to this session's key, issued within 10 minutes, the group) and records the login of this
 	// device authority for the org until min(iat, now) + max_age (IP-11). Only device-authority sessions of admitted
 	// members. A token that fails is PermissionDenied with a fixed reason; a kid outside the configured key set
 	// FailedPrecondition.
-	PresentIdPAssertion(context.Context, *connect.Request[v1.PresentIdPAssertionRequest]) (*connect.Response[v1.PresentIdPAssertionResponse], error)
+	PresentIdPAssertion(context.Context, *v1.PresentIdPAssertionRequest) (*v1.PresentIdPAssertionResponse, error)
 	// ResetIdPSubject removes the subject binding of a member (IP-12). Owners and admins only, through the gate.
-	ResetIdPSubject(context.Context, *connect.Request[v1.ResetIdPSubjectRequest]) (*connect.Response[v1.ResetIdPSubjectResponse], error)
+	ResetIdPSubject(context.Context, *v1.ResetIdPSubjectRequest) (*v1.ResetIdPSubjectResponse, error)
 }
 
 // NewIdPServiceClient constructs a client for the symbolon.v1.IdPService service. By default, it
@@ -136,33 +136,57 @@ type idPServiceClient struct {
 }
 
 // GetOrgIdP calls symbolon.v1.IdPService.GetOrgIdP.
-func (c *idPServiceClient) GetOrgIdP(ctx context.Context, req *connect.Request[v1.GetOrgIdPRequest]) (*connect.Response[v1.GetOrgIdPResponse], error) {
-	return c.getOrgIdP.CallUnary(ctx, req)
+func (c *idPServiceClient) GetOrgIdP(ctx context.Context, req *v1.GetOrgIdPRequest) (*v1.GetOrgIdPResponse, error) {
+	response, err := c.getOrgIdP.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // SetOrgIdP calls symbolon.v1.IdPService.SetOrgIdP.
-func (c *idPServiceClient) SetOrgIdP(ctx context.Context, req *connect.Request[v1.SetOrgIdPRequest]) (*connect.Response[v1.SetOrgIdPResponse], error) {
-	return c.setOrgIdP.CallUnary(ctx, req)
+func (c *idPServiceClient) SetOrgIdP(ctx context.Context, req *v1.SetOrgIdPRequest) (*v1.SetOrgIdPResponse, error) {
+	response, err := c.setOrgIdP.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ClearOrgIdP calls symbolon.v1.IdPService.ClearOrgIdP.
-func (c *idPServiceClient) ClearOrgIdP(ctx context.Context, req *connect.Request[v1.ClearOrgIdPRequest]) (*connect.Response[v1.ClearOrgIdPResponse], error) {
-	return c.clearOrgIdP.CallUnary(ctx, req)
+func (c *idPServiceClient) ClearOrgIdP(ctx context.Context, req *v1.ClearOrgIdPRequest) (*v1.ClearOrgIdPResponse, error) {
+	response, err := c.clearOrgIdP.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // LinkVaultOrg calls symbolon.v1.IdPService.LinkVaultOrg.
-func (c *idPServiceClient) LinkVaultOrg(ctx context.Context, req *connect.Request[v1.LinkVaultOrgRequest]) (*connect.Response[v1.LinkVaultOrgResponse], error) {
-	return c.linkVaultOrg.CallUnary(ctx, req)
+func (c *idPServiceClient) LinkVaultOrg(ctx context.Context, req *v1.LinkVaultOrgRequest) (*v1.LinkVaultOrgResponse, error) {
+	response, err := c.linkVaultOrg.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PresentIdPAssertion calls symbolon.v1.IdPService.PresentIdPAssertion.
-func (c *idPServiceClient) PresentIdPAssertion(ctx context.Context, req *connect.Request[v1.PresentIdPAssertionRequest]) (*connect.Response[v1.PresentIdPAssertionResponse], error) {
-	return c.presentIdPAssertion.CallUnary(ctx, req)
+func (c *idPServiceClient) PresentIdPAssertion(ctx context.Context, req *v1.PresentIdPAssertionRequest) (*v1.PresentIdPAssertionResponse, error) {
+	response, err := c.presentIdPAssertion.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ResetIdPSubject calls symbolon.v1.IdPService.ResetIdPSubject.
-func (c *idPServiceClient) ResetIdPSubject(ctx context.Context, req *connect.Request[v1.ResetIdPSubjectRequest]) (*connect.Response[v1.ResetIdPSubjectResponse], error) {
-	return c.resetIdPSubject.CallUnary(ctx, req)
+func (c *idPServiceClient) ResetIdPSubject(ctx context.Context, req *v1.ResetIdPSubjectRequest) (*v1.ResetIdPSubjectResponse, error) {
+	response, err := c.resetIdPSubject.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // IdPServiceHandler is an implementation of the symbolon.v1.IdPService service.
@@ -170,25 +194,25 @@ type IdPServiceHandler interface {
 	// GetOrgIdP returns the org's mirror (absent without one), whether the caller's session holds an unexpired login,
 	// whether a subject is bound, the linked vaults the caller is a member of and, for owners and admins with a
 	// login, the latest expiry per member (the offboarding hint, IP-19). Admitted members only.
-	GetOrgIdP(context.Context, *connect.Request[v1.GetOrgIdPRequest]) (*connect.Response[v1.GetOrgIdPResponse], error)
+	GetOrgIdP(context.Context, *v1.GetOrgIdPRequest) (*v1.GetOrgIdPResponse, error)
 	// SetOrgIdP sets the mirror after the set-policy that adds or changes idp (IP-15). Owners and admins only,
 	// through the gate; the issuer must be configured by the operator (FailedPrecondition otherwise). A change of
 	// issuer, client id, max_age or group ends every login of the org.
-	SetOrgIdP(context.Context, *connect.Request[v1.SetOrgIdPRequest]) (*connect.Response[v1.SetOrgIdPResponse], error)
+	SetOrgIdP(context.Context, *v1.SetOrgIdPRequest) (*v1.SetOrgIdPResponse, error)
 	// ClearOrgIdP drops the mirror after the set-policy that removes idp (IP-15). Owners and admins only, through the
 	// gate.
-	ClearOrgIdP(context.Context, *connect.Request[v1.ClearOrgIdPRequest]) (*connect.Response[v1.ClearOrgIdPResponse], error)
+	ClearOrgIdP(context.Context, *v1.ClearOrgIdPRequest) (*v1.ClearOrgIdPResponse, error)
 	// LinkVaultOrg records that an org-owned vault belongs to the org (IP-15): a vault admin that is an admitted org
 	// member, once; the same link again is a no-op, a link to another org is refused (Aborted).
-	LinkVaultOrg(context.Context, *connect.Request[v1.LinkVaultOrgRequest]) (*connect.Response[v1.LinkVaultOrgResponse], error)
+	LinkVaultOrg(context.Context, *v1.LinkVaultOrgRequest) (*v1.LinkVaultOrgResponse, error)
 	// PresentIdPAssertion verifies an ID token (IP-10: the operator's key set of the mirror's issuer, aud = client
 	// id, a nonce bound to this session's key, issued within 10 minutes, the group) and records the login of this
 	// device authority for the org until min(iat, now) + max_age (IP-11). Only device-authority sessions of admitted
 	// members. A token that fails is PermissionDenied with a fixed reason; a kid outside the configured key set
 	// FailedPrecondition.
-	PresentIdPAssertion(context.Context, *connect.Request[v1.PresentIdPAssertionRequest]) (*connect.Response[v1.PresentIdPAssertionResponse], error)
+	PresentIdPAssertion(context.Context, *v1.PresentIdPAssertionRequest) (*v1.PresentIdPAssertionResponse, error)
 	// ResetIdPSubject removes the subject binding of a member (IP-12). Owners and admins only, through the gate.
-	ResetIdPSubject(context.Context, *connect.Request[v1.ResetIdPSubjectRequest]) (*connect.Response[v1.ResetIdPSubjectResponse], error)
+	ResetIdPSubject(context.Context, *v1.ResetIdPSubjectRequest) (*v1.ResetIdPSubjectResponse, error)
 }
 
 // NewIdPServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -198,37 +222,37 @@ type IdPServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewIdPServiceHandler(svc IdPServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	idPServiceMethods := v1.File_symbolon_v1_idp_proto.Services().ByName("IdPService").Methods()
-	idPServiceGetOrgIdPHandler := connect.NewUnaryHandler(
+	idPServiceGetOrgIdPHandler := connect.NewUnaryHandlerSimple(
 		IdPServiceGetOrgIdPProcedure,
 		svc.GetOrgIdP,
 		connect.WithSchema(idPServiceMethods.ByName("GetOrgIdP")),
 		connect.WithHandlerOptions(opts...),
 	)
-	idPServiceSetOrgIdPHandler := connect.NewUnaryHandler(
+	idPServiceSetOrgIdPHandler := connect.NewUnaryHandlerSimple(
 		IdPServiceSetOrgIdPProcedure,
 		svc.SetOrgIdP,
 		connect.WithSchema(idPServiceMethods.ByName("SetOrgIdP")),
 		connect.WithHandlerOptions(opts...),
 	)
-	idPServiceClearOrgIdPHandler := connect.NewUnaryHandler(
+	idPServiceClearOrgIdPHandler := connect.NewUnaryHandlerSimple(
 		IdPServiceClearOrgIdPProcedure,
 		svc.ClearOrgIdP,
 		connect.WithSchema(idPServiceMethods.ByName("ClearOrgIdP")),
 		connect.WithHandlerOptions(opts...),
 	)
-	idPServiceLinkVaultOrgHandler := connect.NewUnaryHandler(
+	idPServiceLinkVaultOrgHandler := connect.NewUnaryHandlerSimple(
 		IdPServiceLinkVaultOrgProcedure,
 		svc.LinkVaultOrg,
 		connect.WithSchema(idPServiceMethods.ByName("LinkVaultOrg")),
 		connect.WithHandlerOptions(opts...),
 	)
-	idPServicePresentIdPAssertionHandler := connect.NewUnaryHandler(
+	idPServicePresentIdPAssertionHandler := connect.NewUnaryHandlerSimple(
 		IdPServicePresentIdPAssertionProcedure,
 		svc.PresentIdPAssertion,
 		connect.WithSchema(idPServiceMethods.ByName("PresentIdPAssertion")),
 		connect.WithHandlerOptions(opts...),
 	)
-	idPServiceResetIdPSubjectHandler := connect.NewUnaryHandler(
+	idPServiceResetIdPSubjectHandler := connect.NewUnaryHandlerSimple(
 		IdPServiceResetIdPSubjectProcedure,
 		svc.ResetIdPSubject,
 		connect.WithSchema(idPServiceMethods.ByName("ResetIdPSubject")),
@@ -257,26 +281,26 @@ func NewIdPServiceHandler(svc IdPServiceHandler, opts ...connect.HandlerOption) 
 // UnimplementedIdPServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedIdPServiceHandler struct{}
 
-func (UnimplementedIdPServiceHandler) GetOrgIdP(context.Context, *connect.Request[v1.GetOrgIdPRequest]) (*connect.Response[v1.GetOrgIdPResponse], error) {
+func (UnimplementedIdPServiceHandler) GetOrgIdP(context.Context, *v1.GetOrgIdPRequest) (*v1.GetOrgIdPResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.IdPService.GetOrgIdP is not implemented"))
 }
 
-func (UnimplementedIdPServiceHandler) SetOrgIdP(context.Context, *connect.Request[v1.SetOrgIdPRequest]) (*connect.Response[v1.SetOrgIdPResponse], error) {
+func (UnimplementedIdPServiceHandler) SetOrgIdP(context.Context, *v1.SetOrgIdPRequest) (*v1.SetOrgIdPResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.IdPService.SetOrgIdP is not implemented"))
 }
 
-func (UnimplementedIdPServiceHandler) ClearOrgIdP(context.Context, *connect.Request[v1.ClearOrgIdPRequest]) (*connect.Response[v1.ClearOrgIdPResponse], error) {
+func (UnimplementedIdPServiceHandler) ClearOrgIdP(context.Context, *v1.ClearOrgIdPRequest) (*v1.ClearOrgIdPResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.IdPService.ClearOrgIdP is not implemented"))
 }
 
-func (UnimplementedIdPServiceHandler) LinkVaultOrg(context.Context, *connect.Request[v1.LinkVaultOrgRequest]) (*connect.Response[v1.LinkVaultOrgResponse], error) {
+func (UnimplementedIdPServiceHandler) LinkVaultOrg(context.Context, *v1.LinkVaultOrgRequest) (*v1.LinkVaultOrgResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.IdPService.LinkVaultOrg is not implemented"))
 }
 
-func (UnimplementedIdPServiceHandler) PresentIdPAssertion(context.Context, *connect.Request[v1.PresentIdPAssertionRequest]) (*connect.Response[v1.PresentIdPAssertionResponse], error) {
+func (UnimplementedIdPServiceHandler) PresentIdPAssertion(context.Context, *v1.PresentIdPAssertionRequest) (*v1.PresentIdPAssertionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.IdPService.PresentIdPAssertion is not implemented"))
 }
 
-func (UnimplementedIdPServiceHandler) ResetIdPSubject(context.Context, *connect.Request[v1.ResetIdPSubjectRequest]) (*connect.Response[v1.ResetIdPSubjectResponse], error) {
+func (UnimplementedIdPServiceHandler) ResetIdPSubject(context.Context, *v1.ResetIdPSubjectRequest) (*v1.ResetIdPSubjectResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.IdPService.ResetIdPSubject is not implemented"))
 }

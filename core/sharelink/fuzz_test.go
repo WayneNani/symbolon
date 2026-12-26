@@ -3,11 +3,13 @@ package sharelink
 import (
 	"bytes"
 	"testing"
+
+	"github.com/WayneNani/symbolon/core/linkkey"
 )
 
 func FuzzParseFragment(f *testing.F) {
-	f.Add(Link{Key: bytes.Repeat([]byte{1}, KeySize)}.Fragment())
-	f.Add(Link{Key: bytes.Repeat([]byte{2}, KeySize), Password: true}.Fragment())
+	f.Add(Link{Base: linkkey.Base{Key: bytes.Repeat([]byte{1}, KeySize)}}.Fragment())
+	f.Add(Link{Base: linkkey.Base{Key: bytes.Repeat([]byte{2}, KeySize), Password: true}}.Fragment())
 	f.Add("")
 	f.Fuzz(func(t *testing.T, s string) {
 		l, err := ParseFragment(s)

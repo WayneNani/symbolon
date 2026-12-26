@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/linkkey"
 	"github.com/WayneNani/symbolon/core/mailconfirm"
 )
 
@@ -92,7 +93,7 @@ func submitVector(t *testing.T, in, out map[string]string) error {
 			!bytes.Equal(l.Pin[:], unhex(t, out["pin"])) {
 			t.Fatal("fragment fields")
 		}
-		if !bytes.Equal(s.k.enc, unhex(t, out["key"])) || !bytes.Equal(s.Access(), unhex(t, out["access"])) {
+		if !bytes.Equal(s.k.Enc, unhex(t, out["key"])) || !bytes.Equal(s.Access(), unhex(t, out["access"])) {
 			t.Fatal("key schedule")
 		}
 		v := Verifier(s.Access())
@@ -100,9 +101,9 @@ func submitVector(t *testing.T, in, out map[string]string) error {
 			t.Fatal("verifier")
 		}
 		if l.Password {
-			p, err := passwordKey(in["password"], l.ID)
-			if err != nil || !bytes.Equal(p, unhex(t, out["password_key"])) {
-				t.Fatal("password key", err)
+			p, ok := linkkey.Request.PasswordKey(in["password"], l.ID)
+			if !ok || !bytes.Equal(p, unhex(t, out["password_key"])) {
+				t.Fatal("password key")
 			}
 		}
 		if out["mail_key"] != "" {

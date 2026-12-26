@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -288,10 +289,45 @@ func TestTransport(t *testing.T) {
 	item := logs.NewID()
 	var refs []sync.BlobRef
 	for rev := range uint64(10) {
-		ok(t, s.PutBlob(ctx, vault, sync.BlobData{Item: item, Rev: rev, Bytes: []byte{byte(rev)}}))
+		ok(t, s.PutBlobs(ctx, vault, sync.BlobData{Item: item, Rev: rev, Bytes: []byte{byte(rev)}}))
 		refs = append(refs, sync.BlobRef{Item: item, Rev: rev, Hash: crypto.Hash([]byte{byte(rev)})})
 	}
-	is(t, "revision gap", s.PutBlob(ctx, vault, sync.BlobData{Item: item, Rev: 12, Bytes: []byte{1}}), sync.ErrSequence)
+	revs := func(n uint64, size int) (sync.ID, []sync.BlobData) {
+		blobs, id := []sync.BlobData{}, logs.NewID()
+		for rev := range n {
+			blobs = append(blobs, sync.BlobData{Item: id, Rev: rev, Bytes: make([]byte, size)})
+		}
+		return id, blobs
+	}
+	for _, tc := range []struct {
+		name     string
+		n        uint64
+		size     int
+		requests int
+	}{{"none", 0, 1, 0}, {"by number", 600, 1, 3}, {"by size", 5, 200 << 10, 3}, {"the largest", 2, 1<<20 + 64<<10, 2}} {
+		before := f.count("/symbolon.v1.VaultService/PutItemBlobs")
+		_, blobs := revs(tc.n, tc.size)
+		ok(t, s.PutBlobs(ctx, vault, blobs...))
+		refs := []sync.BlobRef{{Item: logs.NewID()}} // absent
+		for _, b := range blobs {
+			refs = append(refs, sync.BlobRef{Item: b.Item, Rev: b.Rev, Hash: crypto.Hash(b.Bytes)})
+		}
+		back, err := s.GetBlobs(ctx, vault, refs)
+		ok(t, err)
+		if !reflect.DeepEqual(back, blobs) && len(back)+len(blobs) > 0 {
+			t.Errorf("%s: %d of %d revisions read back in order", tc.name, len(back), len(blobs))
+		}
+		if got := f.count("/symbolon.v1.VaultService/PutItemBlobs") - before; got != tc.requests {
+			t.Errorf("%s: %d requests, want %d", tc.name, got, tc.requests)
+		}
+	}
+	id, blobsGap := revs(300, 1)
+	blobsGap[299].Rev = 400
+	is(t, "refused in the second request", s.PutBlobs(ctx, vault, blobsGap...), sync.ErrSequence)
+	if _, stored := f.mem.Blob(vault, sync.BlobRef{Item: id, Rev: 255, Hash: crypto.Hash([]byte{0})}); !stored {
+		t.Error("the first request was not stored")
+	}
+	is(t, "revision gap", s.PutBlobs(ctx, vault, sync.BlobData{Item: item, Rev: 12, Bytes: []byte{1}}), sync.ErrSequence)
 	refs = append(refs, sync.BlobRef{Item: logs.NewID(), Rev: 0})
 	blobs, err := s.GetBlobs(ctx, vault, refs)
 	ok(t, err)
@@ -454,7 +490,7 @@ func TestLocalChecks(t *testing.T) {
 		{"other account's log", s.AppendLog(ctx, accountLog(logs.NewID()), sync.Append{Bytes: []byte{1}}), sync.ErrForbidden},
 		{"unknown log kind", s.AppendLog(ctx, logs.LogID{Kind: "group"}, sync.Append{Bytes: []byte{1}}), client.ErrUnimplemented},
 		{"head too large", s.PutHead(ctx, v, sync.HeadAppend{Record: big(64 << 10)}), sync.ErrTooLarge},
-		{"blob too large", s.PutBlob(ctx, v, sync.BlobData{Bytes: big(1<<20 + 64<<10)}), sync.ErrTooLarge},
+		{"blob too large", s.PutBlobs(ctx, v, sync.BlobData{Bytes: big(1<<20 + 64<<10)}), sync.ErrTooLarge},
 		{"empty recipient", second(s.PutEnvelope(ctx, sync.Envelope{Payload: []byte{1}})), sync.ErrInvalid},
 		{"envelope too large", second(s.PutEnvelope(ctx, sync.Envelope{Recipient: []byte{1}, Payload: big(320 << 10)})), sync.ErrTooLarge},
 		{"recipient too long", second(s.GetEnvelopes(ctx, big(64), 0)), sync.ErrTooLarge},

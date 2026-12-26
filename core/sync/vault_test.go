@@ -167,7 +167,7 @@ func TestWriteHead(t *testing.T) {
 	ok(t, err)
 	y.write(logs.NewID(), login("y again"))
 
-	y.withFaults(failOn("PutBlob"))
+	y.withFaults(failOn("PutBlobs"))
 	_, err = y.e.LoadKeyring(w.ctx, y.d)
 	ok(t, err)
 	_, err = y.tryWrite(y.vault, logs.NewID(), login("z"))

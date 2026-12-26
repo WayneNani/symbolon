@@ -20,19 +20,14 @@ const (
 	MaxLocal = 4 << 10
 	// MaxRequest bounds a decoded machine request (a bundle is about 3.3 KiB).
 	MaxRequest = 8 << 10
-	// MaxGrant bounds a decoded grant (the TK envelope is at most 320 KiB, memserver.MaxEnvelope).
-	MaxGrant = 330 << 10
 	// MaxName is the longest machine or vault name in bytes.
 	MaxName = 64
 	// MinPlatformSecret is the shortest platform secret (02 §7: at least 32 bytes).
 	MinPlatformSecret = 32
 )
 
-// Prefixes of the lines a machine and an admin exchange out of band (phase 1 has no server RPC for them).
-const (
-	RequestPrefix = "symbolon-machine:"
-	GrantPrefix   = "symbolon-grant:"
-)
+// RequestPrefix starts the line with which a machine asks an admin for access.
+const RequestPrefix = "symbolon-machine:"
 
 // Store file names (sync.Store: lowercase letters, digits and hyphens).
 const (
@@ -240,7 +235,7 @@ func (r *Request) Encode() string {
 // DecodeRequest decodes a request line strictly (prefix, size, canonical CBOR, valid bundle, valid name).
 // Failures are ErrMalformed.
 func DecodeRequest(line string) (*Request, error) {
-	b, err := decodeLine(line, RequestPrefix, MaxRequest)
+	b, err := decodeLine(line)
 	if err != nil {
 		return nil, err
 	}
@@ -267,40 +262,6 @@ type Grant struct {
 	Envelope []byte    `cbor:"envelope"`
 }
 
-type grantWire struct {
-	V        uint64    `cbor:"v"`
-	Name     string    `cbor:"name"`
-	Vault    logs.ID   `cbor:"vault"`
-	Entry    logs.Hash `cbor:"entry"`
-	Envelope []byte    `cbor:"envelope"`
-}
-
-// Encode returns the grant line: GrantPrefix followed by base64url(CBOR).
-func (g *Grant) Encode() string {
-	b := must(cbor.Marshal(grantWire{V: formatVersion, Name: g.Name, Vault: g.Vault, Entry: g.Entry, Envelope: g.Envelope}))
-	return GrantPrefix + base64.RawURLEncoding.EncodeToString(b)
-}
-
-// DecodeGrant decodes a grant line strictly. Failures are ErrMalformed.
-func DecodeGrant(line string) (*Grant, error) {
-	b, err := decodeLine(line, GrantPrefix, MaxGrant)
-	if err != nil {
-		return nil, err
-	}
-	var w grantWire
-	if err := cbor.Unmarshal(b, &w); err != nil {
-		return nil, ErrMalformed
-	}
-	if w.V != formatVersion {
-		return nil, ErrMalformed
-	}
-	g := &Grant{Name: w.Name, Vault: w.Vault, Entry: w.Entry, Envelope: w.Envelope}
-	if err := checkGrant(g); err != nil {
-		return nil, ErrMalformed
-	}
-	return g, nil
-}
-
 // checkGrant checks the fields of a grant that are not covered by the CBOR schema.
 func checkGrant(g *Grant) error {
 	if err := checkName(g.Name); err != nil {
@@ -312,13 +273,13 @@ func checkGrant(g *Grant) error {
 	return nil
 }
 
-// decodeLine strips whitespace and the prefix and decodes base64url without padding, bounded by max bytes.
-func decodeLine(line, prefix string, max int) ([]byte, error) {
-	s, ok := strings.CutPrefix(strings.TrimSpace(line), prefix)
+// decodeLine strips whitespace and the prefix and decodes base64url without padding, bounded by MaxRequest bytes.
+func decodeLine(line string) ([]byte, error) {
+	s, ok := strings.CutPrefix(strings.TrimSpace(line), RequestPrefix)
 	if !ok {
 		return nil, ErrMalformed
 	}
-	if base64.RawURLEncoding.DecodedLen(len(s)) > max {
+	if base64.RawURLEncoding.DecodedLen(len(s)) > MaxRequest {
 		return nil, ErrMalformed
 	}
 	b, err := base64.RawURLEncoding.Strict().DecodeString(s)

@@ -24,9 +24,9 @@ func registerPasskey(t *testing.T, c *client, key *authenticator) {
 	t.Helper()
 	ctx := context.Background()
 	authority := randID()
-	begin := must(c.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{AuthorityId: authority[:]})))
-	must(c.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
-		ChallengeId: begin.Msg.GetChallengeId(), AttestationJson: key.attest(begin.Msg.GetOptionsJson(), nil)})))
+	begin := must(c.auth.BeginWebAuthnRegistration(ctx, &symbolonv1.BeginWebAuthnRegistrationRequest{AuthorityId: authority[:]}))
+	must(c.auth.FinishWebAuthnRegistration(ctx, &symbolonv1.FinishWebAuthnRegistrationRequest{
+		ChallengeId: begin.GetChallengeId(), AttestationJson: key.attest(begin.GetOptionsJson(), nil)}))
 }
 
 // passkeyLogin runs a WebAuthn login of c's account with key; between hook runs between begin and finish.
@@ -34,20 +34,20 @@ func passkeyLogin(c *client, key *authenticator, between func()) error {
 	ctx := context.Background()
 	anon := c.e.anonymous()
 	session := crypto.GenerateSessionKey()
-	b, err := anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: c.account[:], SessionKey: session.Public().Bytes()}))
+	b, err := anon.auth.BeginWebAuthnLogin(ctx, &symbolonv1.BeginWebAuthnLoginRequest{AccountId: c.account[:], SessionKey: session.Public().Bytes()})
 	if err != nil {
 		return err
 	}
 	// SV-3: the nonce lets the client recompute the challenge over its own session key.
-	bound := crypto.Hash(crypto.Label("webauthn-login"), b.Msg.GetNonce(), session.Public().Bytes())
-	if challengeOf(c.e.t, b.Msg.GetOptionsJson()) != base64.RawURLEncoding.EncodeToString(bound[:]) {
+	bound := crypto.Hash(crypto.Label("webauthn-login"), b.GetNonce(), session.Public().Bytes())
+	if challengeOf(c.e.t, b.GetOptionsJson()) != base64.RawURLEncoding.EncodeToString(bound[:]) {
 		return errors.New("the login challenge does not bind the session key")
 	}
 	if between != nil {
 		between()
 	}
-	_, err = anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.Msg.GetChallengeId(),
-		AssertionJson: key.assert(b.Msg.GetOptionsJson(), c.account[:], nil)}))
+	_, err = anon.auth.FinishWebAuthnLogin(ctx, &symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: b.GetChallengeId(),
+		AssertionJson: key.assert(b.GetOptionsJson(), c.account[:], nil)})
 	return err
 }
 
@@ -76,16 +76,16 @@ func TestHandlerConfig(t *testing.T) {
 		t.Errorf("session lives %v, configured 2h", d)
 	}
 	anon := e.anonymous()
-	_, err = anon.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "alice"}))
+	_, err = anon.auth.ResolveAccount(ctx, &symbolonv1.ResolveAccountRequest{Handle: "alice"})
 	expect(t, "second public call", err, 0)
-	_, err = anon.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "alice"}))
+	_, err = anon.auth.ResolveAccount(ctx, &symbolonv1.ResolveAccountRequest{Handle: "alice"})
 	expect(t, "third public call", err, 0)
-	_, err = anon.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "alice"}))
+	_, err = anon.auth.ResolveAccount(ctx, &symbolonv1.ResolveAccountRequest{Handle: "alice"})
 	expect(t, "public call beyond the burst", err, connect.CodeResourceExhausted)
-	_, err = anon.auth.GetRelyingParty(ctx, req(&symbolonv1.GetRelyingPartyRequest{}))
+	_, err = anon.auth.GetRelyingParty(ctx, &symbolonv1.GetRelyingPartyRequest{})
 	expect(t, "GetRelyingParty is limited like every public call", err, connect.CodeResourceExhausted)
 	for range 5 { // authenticated methods are not limited by the public limiter
-		_, err = alice.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+		_, err = alice.acct.GetAccountLog(ctx, &symbolonv1.GetAccountLogRequest{})
 		expect(t, "authenticated call", err, 0)
 	}
 
@@ -125,7 +125,7 @@ func TestInputRejections(t *testing.T) {
 		change(r)
 		msg := auth.SignInMessage(origin, r.GetAccountId(), r.GetAuthorityId(), auth.InviteHash(r.GetInviteToken()), r.GetSessionKey())
 		r.Signature = must(keys.Sign(auth.LabelSignIn, msg)).Bytes()
-		_, err := e.anonymous().auth.CreateAccount(ctx, req(r))
+		_, err := e.anonymous().auth.CreateAccount(ctx, r)
 		return err
 	}
 	expect(t, "genesis at seq 1", create(func(r *symbolonv1.CreateAccountRequest) {
@@ -137,13 +137,13 @@ func TestInputRejections(t *testing.T) {
 		t.Errorf("%d accounts after rejected creations", n)
 	}
 
-	_, err := alice.machine.RegisterMachine(ctx, req(&symbolonv1.RegisterMachineRequest{MachineId: randBytes(16), Bundle: notBundle}))
+	_, err := alice.machine.RegisterMachine(ctx, &symbolonv1.RegisterMachineRequest{MachineId: randBytes(16), Bundle: notBundle})
 	expect(t, "machine with an invalid bundle", err, connect.CodeInvalidArgument)
-	_, err = alice.auth.RegisterAuthority(ctx, req(&symbolonv1.RegisterAuthorityRequest{AuthorityId: randBytes(16),
-		Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_PASSKEY, Bundle: notBundle}))
+	_, err = alice.auth.RegisterAuthority(ctx, &symbolonv1.RegisterAuthorityRequest{AuthorityId: randBytes(16),
+		Kind: symbolonv1.AuthorityKind_AUTHORITY_KIND_PASSKEY, Bundle: notBundle})
 	expect(t, "authority with an invalid bundle", err, connect.CodeInvalidArgument)
-	_, err = e.anonymous().machine.FinishMachineSignIn(ctx, req(&symbolonv1.FinishMachineSignInRequest{
-		ChallengeId: randBytes(16), Signature: randBytes(64), SessionKey: smallOrder}))
+	_, err = e.anonymous().machine.FinishMachineSignIn(ctx, &symbolonv1.FinishMachineSignInRequest{
+		ChallengeId: randBytes(16), Signature: randBytes(64), SessionKey: smallOrder})
 	expect(t, "machine sign-in with a small-order session key", err, connect.CodeInvalidArgument)
 }
 
@@ -165,20 +165,20 @@ func TestMachineSignInRejects(t *testing.T) {
 	machine, keys := alice.registerMachine()
 	anon := e.anonymous()
 	finish := func(sign *crypto.AuthorityKeys, certified, sent *crypto.SessionKey, before func()) error {
-		begin, err := anon.machine.BeginMachineSignIn(ctx, req(&symbolonv1.BeginMachineSignInRequest{AccountId: alice.account[:], MachineId: machine[:]}))
+		begin, err := anon.machine.BeginMachineSignIn(ctx, &symbolonv1.BeginMachineSignInRequest{AccountId: alice.account[:], MachineId: machine[:]})
 		if err != nil {
 			return err
 		}
 		if before != nil {
 			before()
 		}
-		msg := auth.SignInMessage(origin, alice.account[:], machine[:], begin.Msg.GetChallenge(), certified.Public().Bytes())
+		msg := auth.SignInMessage(origin, alice.account[:], machine[:], begin.GetChallenge(), certified.Public().Bytes())
 		sig := must(sign.Sign(auth.LabelSignIn, msg))
-		r := &symbolonv1.FinishMachineSignInRequest{ChallengeId: begin.Msg.GetChallengeId(), Signature: sig.Bytes(), SessionKey: sent.Public().Bytes()}
-		if _, err := anon.machine.FinishMachineSignIn(ctx, req(r)); err != nil {
+		r := &symbolonv1.FinishMachineSignInRequest{ChallengeId: begin.GetChallengeId(), Signature: sig.Bytes(), SessionKey: sent.Public().Bytes()}
+		if _, err := anon.machine.FinishMachineSignIn(ctx, r); err != nil {
 			return err
 		}
-		_, err = anon.machine.FinishMachineSignIn(ctx, req(r))
+		_, err = anon.machine.FinishMachineSignIn(ctx, r)
 		expect(t, "challenge used twice", err, connect.CodeUnauthenticated)
 		return nil
 	}
@@ -186,24 +186,24 @@ func TestMachineSignInRejects(t *testing.T) {
 	expect(t, "valid sign-in", finish(keys, s1, s1, nil), 0)
 	expect(t, "signature by other keys", finish(crypto.GenerateAuthorityKeys(), s1, s1, nil), connect.CodeUnauthenticated)
 	expect(t, "signature for another session key", finish(keys, s1, s2, nil), connect.CodeUnauthenticated)
-	_, err := anon.machine.FinishMachineSignIn(ctx, req(&symbolonv1.FinishMachineSignInRequest{ChallengeId: randBytes(16),
-		Signature: randBytes(64), SessionKey: s1.Public().Bytes()}))
+	_, err := anon.machine.FinishMachineSignIn(ctx, &symbolonv1.FinishMachineSignInRequest{ChallengeId: randBytes(16),
+		Signature: randBytes(64), SessionKey: s1.Public().Bytes()})
 	expect(t, "unknown challenge", err, connect.CodeUnauthenticated)
 	expect(t, "corrupt stored bundle", finish(keys, s1, s1, func() {
 		e.exec("update app.machines set bundle = 'x' where id = $1", machine[:])
 	}), connect.CodeInternal)
 	expect(t, "machine revoked between begin and finish", finish(keys, s1, s1, func() {
-		must(alice.machine.RevokeMachine(ctx, req(&symbolonv1.RevokeMachineRequest{MachineId: machine[:]})))
+		must(alice.machine.RevokeMachine(ctx, &symbolonv1.RevokeMachineRequest{MachineId: machine[:]}))
 	}), connect.CodeUnauthenticated)
 
 	// Requests and responses of machines without a session.
-	_, err = anon.machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: randBytes(16),
-		AccountId: randBytes(16), Request: []byte("r")}))
+	_, err = anon.machine.CreateMachineRequest(ctx, &symbolonv1.CreateMachineRequestRequest{MachineId: randBytes(16),
+		AccountId: randBytes(16), Request: []byte("r")})
 	expect(t, "request for an unknown account", err, connect.CodeNotFound)
-	_, err = anon.machine.TakeMachineResponse(ctx, req(&symbolonv1.TakeMachineResponseRequest{MachineId: randBytes(16), PollToken: randBytes(32)}))
+	_, err = anon.machine.TakeMachineResponse(ctx, &symbolonv1.TakeMachineResponseRequest{MachineId: randBytes(16), PollToken: randBytes(32)})
 	expect(t, "response of an unknown request", err, connect.CodeNotFound)
 	m2, _ := alice.registerMachine()
-	_, err = alice.machine.RegisterMachine(ctx, req(&symbolonv1.RegisterMachineRequest{MachineId: m2[:], Bundle: crypto.GenerateAuthorityKeys().Bundle().Bytes()}))
+	_, err = alice.machine.RegisterMachine(ctx, &symbolonv1.RegisterMachineRequest{MachineId: m2[:], Bundle: crypto.GenerateAuthorityKeys().Bundle().Bytes()})
 	expect(t, "machine id registered with another bundle", err, connect.CodeAlreadyExists)
 }
 
@@ -217,8 +217,8 @@ func TestCeremonyEdgeCases(t *testing.T) {
 	registerPasskey(t, alice, key)
 	expect(t, "passkey login", passkeyLogin(alice, key, nil), 0)
 
-	_, err := alice.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
-		ChallengeId: randBytes(16), AttestationJson: []byte(`{"clientExtensionResults":{}}`)}))
+	_, err := alice.auth.FinishWebAuthnRegistration(ctx, &symbolonv1.FinishWebAuthnRegistrationRequest{
+		ChallengeId: randBytes(16), AttestationJson: []byte(`{"clientExtensionResults":{}}`)})
 	expect(t, "registration of an unknown ceremony", err, connect.CodeNotFound)
 
 	// A stored authority bundle that no longer parses fails the sign-in without a session.
@@ -237,7 +237,7 @@ func TestCeremonyEdgeCases(t *testing.T) {
 		e.exec(`update app.webauthn_credentials set credential = '{"id": 5}' where account_id = $1`, alice.account[:])
 	}), connect.CodeInternal)
 	expect(t, "login with a corrupt credential", passkeyLogin(alice, key, nil), connect.CodeInternal)
-	_, err = alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{}))
+	_, err = alice.auth.BeginWebAuthnRegistration(ctx, &symbolonv1.BeginWebAuthnRegistrationRequest{})
 	expect(t, "registration next to a corrupt credential", err, connect.CodeInternal)
 }
 
@@ -253,13 +253,13 @@ func TestChallengeLimit(t *testing.T) {
 	machine, mkeys := alice.registerMachine()
 	anon := e.anonymous()
 	for i := range 40 {
-		_, err := anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{AccountId: alice.account[:],
-			AuthorityId: alice.authority[:]}))
+		_, err := anon.auth.BeginAuthoritySignIn(ctx, &symbolonv1.BeginAuthoritySignInRequest{AccountId: alice.account[:],
+			AuthorityId: alice.authority[:]})
 		expect(t, "authority challenge", err, 0)
-		_, err = anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:],
-			SessionKey: crypto.GenerateSessionKey().Public().Bytes()}))
+		_, err = anon.auth.BeginWebAuthnLogin(ctx, &symbolonv1.BeginWebAuthnLoginRequest{AccountId: alice.account[:],
+			SessionKey: crypto.GenerateSessionKey().Public().Bytes()})
 		expect(t, "passkey login challenge", err, 0)
-		_, err = anon.machine.BeginMachineSignIn(ctx, req(&symbolonv1.BeginMachineSignInRequest{AccountId: alice.account[:], MachineId: machine[:]}))
+		_, err = anon.machine.BeginMachineSignIn(ctx, &symbolonv1.BeginMachineSignInRequest{AccountId: alice.account[:], MachineId: machine[:]})
 		expect(t, "machine challenge", err, 0)
 		if t.Failed() {
 			t.Fatalf("begin %d", i)
@@ -279,11 +279,11 @@ func TestChallengeLimit(t *testing.T) {
 	}
 	// Challenges of signed-in sessions are stored: 32 per account.
 	for i := range 32 {
-		if _, err := alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{})); err != nil {
+		if _, err := alice.auth.BeginWebAuthnRegistration(ctx, &symbolonv1.BeginWebAuthnRegistrationRequest{}); err != nil {
 			t.Fatalf("registration challenge %d: %v", i, err)
 		}
 	}
-	_, err := alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{}))
+	_, err := alice.auth.BeginWebAuthnRegistration(ctx, &symbolonv1.BeginWebAuthnRegistrationRequest{})
 	expect(t, "33rd registration challenge", err, connect.CodeResourceExhausted)
 }
 
@@ -295,17 +295,17 @@ func TestMachineGrantBoundaries(t *testing.T) {
 	alice := e.signUp("alice")
 	granted, other := randID(), randID()
 	for _, v := range []store.ID{granted, other} {
-		must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: v[:]})))
+		must(alice.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: v[:]}))
 	}
 	machine, keys := alice.registerMachine()
-	must(alice.machine.GrantMachine(ctx, req(&symbolonv1.GrantMachineRequest{VaultId: granted[:], MachineId: machine[:]})))
-	_, err := alice.machine.PutMachineEnvelope(ctx, req(&symbolonv1.PutMachineEnvelopeRequest{VaultId: other[:], MachineId: machine[:],
-		EnvelopeId: randBytes(16), Payload: []byte("tk")}))
+	must(alice.machine.GrantMachine(ctx, &symbolonv1.GrantMachineRequest{VaultId: granted[:], MachineId: machine[:]}))
+	_, err := alice.machine.PutMachineEnvelope(ctx, &symbolonv1.PutMachineEnvelopeRequest{VaultId: other[:], MachineId: machine[:],
+		EnvelopeId: randBytes(16), Payload: []byte("tk")})
 	expect(t, "envelope for a vault not granted to the machine", err, connect.CodePermissionDenied)
 	m := must(alice.machineSignIn(machine, keys))
-	_, err = m.machine.GetGrantedHeads(ctx, req(&symbolonv1.GetGrantedHeadsRequest{VaultId: other[:]}))
+	_, err = m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: other[:]})
 	expect(t, "heads of an ungranted vault", err, connect.CodePermissionDenied)
-	_, err = m.machine.GetGrantedHeads(ctx, req(&symbolonv1.GetGrantedHeadsRequest{VaultId: granted[:]}))
+	_, err = m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: granted[:]})
 	expect(t, "heads of the granted vault", err, 0)
 }
 
@@ -333,27 +333,27 @@ func TestStorageFailures(t *testing.T) {
 	key := newAuthenticator(t)
 	registerPasskey(t, alice, key)
 	deviceAuthority, deviceKeys := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE)
-	must(alice.acct.PutGossip(ctx, req(&symbolonv1.PutGossipRequest{AuthorityId: alice.authority[:], Record: []byte("g")})))
+	must(alice.acct.PutGossip(ctx, &symbolonv1.PutGossipRequest{AuthorityId: alice.authority[:], Record: []byte("g")}))
 
 	// Shared org and vault with bob, a machine with a grant.
 	org, vault := orgOf(alice), vaultOf(alice)
 	join(alice, bob, org)
-	must(alice.share.SetVaultMember(ctx, req(&symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: bob.account[:], Role: "read"})))
+	must(alice.share.SetVaultMember(ctx, &symbolonv1.SetVaultMemberRequest{VaultId: vault[:], LogSeq: new(uint64(0)), AccountId: bob.account[:], Role: "read"}))
 	machine, mkeys := alice.registerMachine()
-	must(alice.machine.GrantMachine(ctx, req(&symbolonv1.GrantMachineRequest{VaultId: vault[:], MachineId: machine[:]})))
+	must(alice.machine.GrantMachine(ctx, &symbolonv1.GrantMachineRequest{VaultId: vault[:], MachineId: machine[:]}))
 	m := must(alice.machineSignIn(machine, mkeys))
 	// One row in every table read below: the injected failure is evaluated per row.
 	item := randBytes(16)
-	must(alice.acct.PutEnvelope(ctx, req(&symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")})))
-	must(alice.vault.PutHead(ctx, req(&symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 0, HeadHash: randBytes(32), Head: []byte("h0")})))
-	must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item, Rev: 0, Blob: []byte("b")})))
-	must(alice.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{})))
-	must(e.anonymous().machine.CreateMachineRequest(ctx, req(&symbolonv1.CreateMachineRequestRequest{MachineId: randBytes(16),
-		AccountId: alice.account[:], Request: []byte("r")})))
-	must(alice.machine.PutMachineEnvelope(ctx, req(&symbolonv1.PutMachineEnvelopeRequest{VaultId: vault[:], MachineId: machine[:],
-		EnvelopeId: randBytes(16), Payload: []byte("tk")})))
-	must(alice.share.PutVaultEnvelope(ctx, req(&symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: bob.account[:],
-		EnvelopeId: randBytes(16), Payload: []byte("tk")})))
+	must(alice.acct.PutEnvelope(ctx, &symbolonv1.PutEnvelopeRequest{EnvelopeId: randBytes(16), Recipient: []byte("r"), Payload: []byte("p")}))
+	must(alice.vault.PutHead(ctx, &symbolonv1.PutHeadRequest{VaultId: vault[:], LogSeq: new(uint64(0)), Seq: 0, HeadHash: randBytes(32), Head: []byte("h0")}))
+	must(alice.vault.PutItemBlobs(ctx, &symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item, Rev: 0, Blob: []byte("b")}}}))
+	must(alice.machine.OpenMachineWindow(ctx, &symbolonv1.OpenMachineWindowRequest{}))
+	must(e.anonymous().machine.CreateMachineRequest(ctx, &symbolonv1.CreateMachineRequestRequest{MachineId: randBytes(16),
+		AccountId: alice.account[:], Request: []byte("r")}))
+	must(alice.machine.PutMachineEnvelope(ctx, &symbolonv1.PutMachineEnvelopeRequest{VaultId: vault[:], MachineId: machine[:],
+		EnvelopeId: randBytes(16), Payload: []byte("tk")}))
+	must(alice.share.PutVaultEnvelope(ctx, &symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: bob.account[:],
+		EnvelopeId: randBytes(16), Payload: []byte("tk")}))
 
 	type call func() error
 	rpc := func(f func() (any, error)) call { return func() error { _, err := f(); return err } }
@@ -369,97 +369,97 @@ func TestStorageFailures(t *testing.T) {
 			return passkeyLogin(alice, key, nil)
 		}},
 		{"passkey registration: handle", "accounts", "app_rw", rpc(func() (any, error) {
-			return alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{}))
+			return alice.auth.BeginWebAuthnRegistration(ctx, &symbolonv1.BeginWebAuthnRegistrationRequest{})
 		})},
 		{"passkey registration: credentials", "webauthn_credentials", "app_rw", rpc(func() (any, error) {
-			return alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{}))
+			return alice.auth.BeginWebAuthnRegistration(ctx, &symbolonv1.BeginWebAuthnRegistrationRequest{})
 		})},
 		{"sign-out", "sessions", "app_rw", rpc(func() (any, error) {
-			return alice.withPrivileges(store.AccountRead).auth.SignOut(ctx, req(&symbolonv1.SignOutRequest{}))
+			return alice.withPrivileges(store.AccountRead).auth.SignOut(ctx, &symbolonv1.SignOutRequest{})
 		})},
 		// Account data.
 		{"account log", "log_entries", "app_rw", rpc(func() (any, error) {
-			return alice.acct.GetAccountLog(ctx, req(&symbolonv1.GetAccountLogRequest{}))
+			return alice.acct.GetAccountLog(ctx, &symbolonv1.GetAccountLogRequest{})
 		})},
 		{"envelopes", "envelopes", "app_owner", rpc(func() (any, error) {
-			return alice.acct.GetEnvelopes(ctx, req(&symbolonv1.GetEnvelopesRequest{Recipient: []byte("r")}))
+			return alice.acct.GetEnvelopes(ctx, &symbolonv1.GetEnvelopesRequest{Recipient: []byte("r")})
 		})},
 		{"gossip", "gossip", "app_rw", rpc(func() (any, error) {
-			return alice.acct.GetGossip(ctx, req(&symbolonv1.GetGossipRequest{}))
+			return alice.acct.GetGossip(ctx, &symbolonv1.GetGossipRequest{})
 		})},
 		// Vault data.
 		{"vault access", "vaults", "app_rw", rpc(func() (any, error) {
-			return alice.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:]}))
+			return alice.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: vault[:]})
 		})},
 		{"vault log", "log_entries", "app_rw", rpc(func() (any, error) {
-			return alice.vault.GetVaultLog(ctx, req(&symbolonv1.GetVaultLogRequest{VaultId: vault[:]}))
+			return alice.vault.GetVaultLog(ctx, &symbolonv1.GetVaultLogRequest{VaultId: vault[:]})
 		})},
 		{"heads", "vault_heads", "app_rw", rpc(func() (any, error) {
-			return alice.vault.GetHeads(ctx, req(&symbolonv1.GetHeadsRequest{VaultId: vault[:]}))
+			return alice.vault.GetHeads(ctx, &symbolonv1.GetHeadsRequest{VaultId: vault[:]})
 		})},
 		{"item blobs", "item_blobs", "app_owner", rpc(func() (any, error) {
-			return alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:],
-				Refs: []*symbolonv1.ItemRef{{ItemId: item, BlobHash: blobHash("b")}}}))
+			return alice.vault.GetItemBlobs(ctx, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:],
+				Refs: []*symbolonv1.ItemRef{{ItemId: item, BlobHash: blobHash("b")}}})
 		})},
 		// Machines.
 		{"machine requests", "pairing_sessions", "app_rw", rpc(func() (any, error) {
-			return alice.machine.ListMachineRequests(ctx, req(&symbolonv1.ListMachineRequestsRequest{}))
+			return alice.machine.ListMachineRequests(ctx, &symbolonv1.ListMachineRequestsRequest{})
 		})},
 		{"machine window", "machine_windows", "app_owner", rpc(func() (any, error) {
-			return alice.machine.OpenMachineWindow(ctx, req(&symbolonv1.OpenMachineWindowRequest{}))
+			return alice.machine.OpenMachineWindow(ctx, &symbolonv1.OpenMachineWindowRequest{})
 		})},
 		{"machines", "machines", "app_rw", rpc(func() (any, error) {
-			return alice.machine.ListMachines(ctx, req(&symbolonv1.ListMachinesRequest{}))
+			return alice.machine.ListMachines(ctx, &symbolonv1.ListMachinesRequest{})
 		})},
 		{"machine access", "machine_grants", "app_owner", rpc(func() (any, error) {
-			return m.machine.GetGrantedHeads(ctx, req(&symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]}))
+			return m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]})
 		})},
 		{"machine grants", "machine_grants", "app_rw", rpc(func() (any, error) {
-			return m.machine.ListMachineGrants(ctx, req(&symbolonv1.ListMachineGrantsRequest{}))
+			return m.machine.ListMachineGrants(ctx, &symbolonv1.ListMachineGrantsRequest{})
 		})},
 		{"machine envelopes", "machine_envelopes", "app_owner", rpc(func() (any, error) {
-			return m.machine.GetMachineEnvelopes(ctx, req(&symbolonv1.GetMachineEnvelopesRequest{VaultId: vault[:]}))
+			return m.machine.GetMachineEnvelopes(ctx, &symbolonv1.GetMachineEnvelopesRequest{VaultId: vault[:]})
 		})},
 		{"owner log", "log_entries", "app_rw", rpc(func() (any, error) {
-			return m.machine.GetOwnerLog(ctx, req(&symbolonv1.GetOwnerLogRequest{}))
+			return m.machine.GetOwnerLog(ctx, &symbolonv1.GetOwnerLogRequest{})
 		})},
 		{"granted vault log", "log_entries", "app_rw", rpc(func() (any, error) {
-			return m.machine.GetGrantedVaultLog(ctx, req(&symbolonv1.GetGrantedVaultLogRequest{VaultId: vault[:]}))
+			return m.machine.GetGrantedVaultLog(ctx, &symbolonv1.GetGrantedVaultLogRequest{VaultId: vault[:]})
 		})},
 		{"granted heads", "vault_heads", "app_rw", rpc(func() (any, error) {
-			return m.machine.GetGrantedHeads(ctx, req(&symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]}))
+			return m.machine.GetGrantedHeads(ctx, &symbolonv1.GetGrantedHeadsRequest{VaultId: vault[:]})
 		})},
 		{"granted item blobs", "item_blobs", "app_owner", rpc(func() (any, error) {
-			return m.machine.GetGrantedItemBlobs(ctx, req(&symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
-				Refs: []*symbolonv1.ItemRef{{ItemId: item, BlobHash: blobHash("b")}}}))
+			return m.machine.GetGrantedItemBlobs(ctx, &symbolonv1.GetGrantedItemBlobsRequest{VaultId: vault[:],
+				Refs: []*symbolonv1.ItemRef{{ItemId: item, BlobHash: blobHash("b")}}})
 		})},
 		// Sharing.
 		{"peer visibility", "vault_members", "app_owner", rpc(func() (any, error) {
-			return alice.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: bob.account[:]}))
+			return alice.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: bob.account[:]})
 		})},
 		{"peer log", "log_entries", "app_rw", rpc(func() (any, error) {
-			return alice.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: bob.account[:]}))
+			return alice.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: bob.account[:]})
 		})},
 		{"vault list", "vault_members", "app_rw", rpc(func() (any, error) {
-			return bob.share.ListVaults(ctx, req(&symbolonv1.ListVaultsRequest{}))
+			return bob.share.ListVaults(ctx, &symbolonv1.ListVaultsRequest{})
 		})},
 		{"vault members", "vault_members", "app_rw", rpc(func() (any, error) {
-			return alice.share.ListVaultMembers(ctx, req(&symbolonv1.ListVaultMembersRequest{VaultId: vault[:]}))
+			return alice.share.ListVaultMembers(ctx, &symbolonv1.ListVaultMembersRequest{VaultId: vault[:]})
 		})},
 		{"org list", "org_members", "app_rw", rpc(func() (any, error) {
-			return bob.share.ListOrgs(ctx, req(&symbolonv1.ListOrgsRequest{}))
+			return bob.share.ListOrgs(ctx, &symbolonv1.ListOrgsRequest{})
 		})},
 		{"vault envelopes", "vault_envelopes", "app_owner", rpc(func() (any, error) {
-			return bob.share.GetVaultEnvelopes(ctx, req(&symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:]}))
+			return bob.share.GetVaultEnvelopes(ctx, &symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:]})
 		})},
 		{"org access", "orgs", "app_rw", rpc(func() (any, error) {
-			return alice.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]}))
+			return alice.share.GetOrgLog(ctx, &symbolonv1.GetOrgLogRequest{OrgId: org[:]})
 		})},
 		{"org log", "log_entries", "app_rw", rpc(func() (any, error) {
-			return alice.share.GetOrgLog(ctx, req(&symbolonv1.GetOrgLogRequest{OrgId: org[:]}))
+			return alice.share.GetOrgLog(ctx, &symbolonv1.GetOrgLogRequest{OrgId: org[:]})
 		})},
 		{"org invitations", "org_invites", "app_rw", rpc(func() (any, error) {
-			return alice.share.ListOrgInvites(ctx, req(&symbolonv1.ListOrgInvitesRequest{OrgId: org[:]}))
+			return alice.share.ListOrgInvites(ctx, &symbolonv1.ListOrgInvitesRequest{OrgId: org[:]})
 		})},
 	}
 	for _, tc := range cases {
@@ -476,10 +476,10 @@ func TestStorageFailures(t *testing.T) {
 
 	// A passkey registration whose account lookup fails after the ceremony began stores nothing.
 	t.Run("passkey registration finish: handle", func(t *testing.T) {
-		begin := must(alice.auth.BeginWebAuthnRegistration(ctx, req(&symbolonv1.BeginWebAuthnRegistrationRequest{})))
+		begin := must(alice.auth.BeginWebAuthnRegistration(ctx, &symbolonv1.BeginWebAuthnRegistrationRequest{}))
 		restore := e.sabotage("accounts", "app_rw")
-		_, err := alice.auth.FinishWebAuthnRegistration(ctx, req(&symbolonv1.FinishWebAuthnRegistrationRequest{
-			ChallengeId: begin.Msg.GetChallengeId(), AttestationJson: newAuthenticator(t).attest(begin.Msg.GetOptionsJson(), nil)}))
+		_, err := alice.auth.FinishWebAuthnRegistration(ctx, &symbolonv1.FinishWebAuthnRegistrationRequest{
+			ChallengeId: begin.GetChallengeId(), AttestationJson: newAuthenticator(t).attest(begin.GetOptionsJson(), nil)})
 		restore()
 		expect(t, "finish", err, connect.CodeInternal)
 	})

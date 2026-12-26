@@ -769,7 +769,7 @@ func (r *combRun) route(c harness.Call, account logs.ID) sync.Transport {
 		return cutOff{}
 	}
 	switch c.Op {
-	case harness.OpAppendLog, harness.OpPutBlob, harness.OpPutHead:
+	case harness.OpAppendLog, harness.OpPutBlobs, harness.OpPutHead:
 		k.wrote, k.done = true, true
 	default:
 		k.done = k.reads
@@ -786,7 +786,7 @@ func (cutOff) GetHeads(context.Context, logs.ID, uint64) (sync.HeadPage, error) 
 	return sync.HeadPage{}, errCut
 }
 func (cutOff) PutHead(context.Context, logs.ID, sync.HeadAppend) error                { return errCut }
-func (cutOff) PutBlob(context.Context, logs.ID, sync.BlobData) error                  { return errCut }
+func (cutOff) PutBlobs(context.Context, logs.ID, ...sync.BlobData) error              { return errCut }
 func (cutOff) PutEnvelope(context.Context, sync.Envelope) (uint64, error)             { return 0, errCut }
 func (cutOff) SetVaultMember(context.Context, logs.ID, logs.ID, string, uint64) error { return errCut }
 func (cutOff) GetBlobs(context.Context, logs.ID, []sync.BlobRef) ([]sync.BlobData, error) {

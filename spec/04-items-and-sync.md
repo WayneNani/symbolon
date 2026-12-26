@@ -364,7 +364,8 @@ revision. An empty vault hashes `CBOR([])`.
   `blob_hash = H(blob)` is computed by the server from the uploaded bytes (SHA-256, the `blob_hash` of §1); it never
   trusts a hash a client names. It accepts one write per `(item, rev, blob_hash)` (the same bytes again are
   `ErrConflict`), requires a stored blob at `(item, rev − 1)` for `rev > 0` (any of them) and never changes or
-  replaces a stored blob. Several blobs may therefore share `(item, rev)`: the revision a head references and race
+  replaces a stored blob. One request may carry several blobs, which are stored all or none. A response to a fetch may
+  end early (512 KiB); the client asks again for what it lacks, and what a response with nothing new leaves is missing. Several blobs may therefore share `(item, rev)`: the revision a head references and race
   losers (SY-3) or blobs of writers that never wrote their head. Readers fetch only by the full triple: the hash comes
   from a triple of an accepted or offered head (SY-1, HD-5, HD-7) or from `prev` of an accepted revision (HI-2), so a
   blob no head references is never fetched by an honest client. Unreferenced blobs stay until the item is purged
@@ -372,7 +373,7 @@ revision. An empty vault hashes `CBOR([])`.
 - SY-7 (alternatives rejected, OI-77): the server cannot tell a referenced blob from a race loser (heads are
   opaque, the change list of SY-5 is unsigned, and the server parses no content, konzept "dummer Server"). A rule
   that lets any writer replace an "unreferenced" blob at `(item, rev)` would let a malicious co-writer replace the
-  blob an accepted head names, or one an honest writer is about to name (between its `PutBlob` and its `PutHead`):
+  blob an accepted head names, or one an honest writer is about to name (between its `PutBlobs` and its `PutHead`):
   readers would see a missing revision and the server would hold two histories under one address. Letting only the
   uploader replace its own blob does not help when the uploader never comes back (an abandoned upload blocks every
   other writer). Chaining onto the served orphan is impossible (HD-5 binds a new blob to the author and vault-log
@@ -572,7 +573,11 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
   `GetItemBlobs` (SY-6: the server may hold race losers under the same number) and accepts revision
   `r − 1` only if `H(blob) = prev` of revision `r`, the blob opens (IT-1…IT-6 at its own vault-log position, so the
   author's write right and the epoch are those of its time), it names the same vault and item and `rev − 1`, and its
-  `vault_log.seq` is not above that of revision `r` (HD-4 along the item). Implemented in `items.Reader.History`.
+  `vault_log.seq` is not above that of revision `r` (HD-4 along the item). The history ends at revision 0 and at a
+  tombstone (IT-7): what a purge removed does not come back when a writer continues the item against IT-7, and HD-5a
+  lets a client accept the revisions below a tombstone without seeing them. Implemented in `items.Reader.History`.
+- HI-2a (named revisions only): a reader opens a blob only as the revision that an accepted head or a verified
+  successor names: item, number and hash must match (`items.Reader.Open` takes the triple).
 - HI-3 (depth): clients show and verify the newest `N = 10` previous revisions by default (`item history --depth`
   1…100). An honest server keeps every revision of an item until it is purged (TR-5), so it serves the whole
   window.

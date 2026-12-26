@@ -18,19 +18,19 @@ import (
 func privacyCalls(owner *client, vault store.ID) map[string]call {
 	return map[string]call{
 		"BeginAccountDeletion for the own account": {"symbolon.v1.PrivacyService.BeginAccountDeletion", func(ctx context.Context, p *client) error {
-			_, err := p.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: p.authority[:]}))
+			_, err := p.privacy.BeginAccountDeletion(ctx, &symbolonv1.BeginAccountDeletionRequest{AuthorityId: p.authority[:]})
 			return err
 		}},
 		"DeleteAccount with an unknown challenge": {"symbolon.v1.PrivacyService.DeleteAccount", func(ctx context.Context, p *client) error {
-			_, err := p.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: randBytes(16), Signature: []byte("s")}))
+			_, err := p.privacy.DeleteAccount(ctx, &symbolonv1.DeleteAccountRequest{ChallengeId: randBytes(16), Signature: []byte("s")})
 			return err
 		}},
 		"ExportAccountData of the own account": {"symbolon.v1.PrivacyService.ExportAccountData", func(ctx context.Context, p *client) error {
-			_, err := p.privacy.ExportAccountData(ctx, req(&symbolonv1.ExportAccountDataRequest{}))
+			_, err := p.privacy.ExportAccountData(ctx, &symbolonv1.ExportAccountDataRequest{})
 			return err
 		}},
 		"GetVaultAudit of the owner's vault": {"symbolon.v1.PrivacyService.GetVaultAudit", func(ctx context.Context, p *client) error {
-			_, err := p.privacy.GetVaultAudit(ctx, req(&symbolonv1.GetVaultAuditRequest{VaultId: vault[:]}))
+			_, err := p.privacy.GetVaultAudit(ctx, &symbolonv1.GetVaultAuditRequest{VaultId: vault[:]})
 			return err
 		}},
 	}
@@ -40,7 +40,7 @@ func privacyCalls(owner *client, vault store.ID) map[string]call {
 func (c *client) beginDeletion(t *testing.T) *symbolonv1.BeginAccountDeletionResponse {
 	t.Helper()
 	return must(c.privacy.BeginAccountDeletion(context.Background(),
-		req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: c.authority[:]}))).Msg
+		&symbolonv1.BeginAccountDeletionRequest{AuthorityId: c.authority[:]}))
 }
 
 // deletion signs the deletion request of a challenge with keys as authority.
@@ -67,17 +67,17 @@ func TestAccountDeletion(t *testing.T) {
 	alice, bob := e.signUp("alice"), e.signUp("bob")
 	personal, shared := randID(), randID()
 	for _, v := range []store.ID{personal, shared} {
-		must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: v[:]})))
+		must(alice.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: v[:]}))
 		g, _ := appendEntry(0, nil)
-		must(alice.vault.AppendVaultLogEntry(ctx, req(&symbolonv1.AppendVaultLogEntryRequest{VaultId: v[:], Entry: g})))
-		must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: v[:], ItemId: v[:], Blob: []byte("b")})))
-		must(alice.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: v[:], Refs: []*symbolonv1.ItemRef{{ItemId: v[:], BlobHash: blobHash("b")}}})))
+		must(alice.vault.AppendVaultLogEntry(ctx, &symbolonv1.AppendVaultLogEntryRequest{VaultId: v[:], Entry: g}))
+		must(alice.vault.PutItemBlobs(ctx, &symbolonv1.PutItemBlobsRequest{VaultId: v[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: v[:], Blob: []byte("b")}}}))
+		must(alice.vault.GetItemBlobs(ctx, &symbolonv1.GetItemBlobsRequest{VaultId: v[:], Refs: []*symbolonv1.ItemRef{{ItemId: v[:], BlobHash: blobHash("b")}}}))
 	}
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
 		shared, bob.account); err != nil {
 		t.Fatal(err)
 	}
-	must(bob.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: shared[:], Refs: []*symbolonv1.ItemRef{{ItemId: shared[:], BlobHash: blobHash("b")}}})))
+	must(bob.vault.GetItemBlobs(ctx, &symbolonv1.GetItemBlobsRequest{VaultId: shared[:], Refs: []*symbolonv1.ItemRef{{ItemId: shared[:], BlobHash: blobHash("b")}}}))
 
 	// Alice is the only admin of a vault bob reads: blocked, no challenge.
 	b := alice.beginDeletion(t)
@@ -101,16 +101,16 @@ func TestAccountDeletion(t *testing.T) {
 		"bob's challenge":   alice.deletion(other, alice.authority, alice.keys, "alice"),
 		"garbage signature": {ChallengeId: b.GetChallengeId(), Signature: []byte("garbage")},
 	} {
-		_, err := alice.privacy.DeleteAccount(ctx, req(r))
+		_, err := alice.privacy.DeleteAccount(ctx, r)
 		expect(t, name, err, connect.CodePermissionDenied)
 		b = alice.beginDeletion(t) // a refused request consumed the challenge
 	}
 
 	r := alice.deletion(b, alice.authority, alice.keys, "alice")
-	must(alice.privacy.DeleteAccount(ctx, req(r)))
-	_, err := alice.privacy.DeleteAccount(ctx, req(r))
+	must(alice.privacy.DeleteAccount(ctx, r))
+	_, err := alice.privacy.DeleteAccount(ctx, r)
 	expect(t, "replayed after the deletion", err, connect.CodeUnauthenticated)
-	_, err = e.anonymous().auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "alice"}))
+	_, err = e.anonymous().auth.ResolveAccount(ctx, &symbolonv1.ResolveAccountRequest{Handle: "alice"})
 	expect(t, "resolve the freed handle", err, connect.CodeNotFound)
 	_, err = alice.signIn(alice.authority, alice.keys)
 	expect(t, "sign in after the deletion", err, connect.CodeUnauthenticated)
@@ -138,9 +138,9 @@ func TestAccountDeletion(t *testing.T) {
 			t.Errorf("%s: %d, want %d", c.sql, got, c.want)
 		}
 	}
-	log := must(bob.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: alice.account[:]})))
-	if len(log.Msg.GetEntries()) != 1 {
-		t.Fatalf("bob reads alice's log: %v", log.Msg)
+	log := must(bob.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: alice.account[:]}))
+	if len(log.GetEntries()) != 1 {
+		t.Fatalf("bob reads alice's log: %v", log)
 	}
 	// The handle is free again.
 	e.signUp("alice")
@@ -154,14 +154,14 @@ func TestAccountDeletionLosesItsLog(t *testing.T) {
 	carol, dave := e.signUp("carol"), e.signUp("dave")
 	org, solo := randID(), randID()
 	for _, o := range []store.ID{org, solo} {
-		must(carol.share.CreateOrg(ctx, req(&symbolonv1.CreateOrgRequest{OrgId: o[:]})))
+		must(carol.share.CreateOrg(ctx, &symbolonv1.CreateOrgRequest{OrgId: o[:]}))
 	}
 	b := carol.beginDeletion(t)
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.org_members (org_id, account_id, role) values ($1, $2, 'member')",
 		org, dave.account); err != nil {
 		t.Fatal(err)
 	}
-	_, err := carol.privacy.DeleteAccount(ctx, req(carol.deletion(b, carol.authority, carol.keys, "carol")))
+	_, err := carol.privacy.DeleteAccount(ctx, carol.deletion(b, carol.authority, carol.keys, "carol"))
 	expect(t, "blocked after the challenge", err, connect.CodeFailedPrecondition)
 	b = carol.beginDeletion(t)
 	if len(b.GetBlockers()) != 1 || b.GetBlockers()[0].GetKind() != symbolonv1.DeletionBlockerKind_DELETION_BLOCKER_KIND_ORG {
@@ -171,7 +171,7 @@ func TestAccountDeletionLosesItsLog(t *testing.T) {
 		org, dave.account); err != nil {
 		t.Fatal(err)
 	}
-	must(carol.privacy.DeleteAccount(ctx, req(carol.deletion(carol.beginDeletion(t), carol.authority, carol.keys, "carol"))))
+	must(carol.privacy.DeleteAccount(ctx, carol.deletion(carol.beginDeletion(t), carol.authority, carol.keys, "carol")))
 	for _, c := range []struct {
 		sql  string
 		arg  store.ID
@@ -189,7 +189,7 @@ func TestAccountDeletionLosesItsLog(t *testing.T) {
 
 	// Eve shares nothing: her account log goes with her.
 	eve := e.signUp("eve")
-	must(eve.privacy.DeleteAccount(ctx, req(eve.deletion(eve.beginDeletion(t), eve.authority, eve.keys, "eve"))))
+	must(eve.privacy.DeleteAccount(ctx, eve.deletion(eve.beginDeletion(t), eve.authority, eve.keys, "eve")))
 	if got := e.count("select count(*) from app.log_entries where log_kind = 'account' and log_id = $1", eve.account); got != 0 {
 		t.Errorf("eve's account log: %d entries", got)
 	}
@@ -200,9 +200,9 @@ func TestExportAccountData(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	alice := e.signUp("alice")
-	res := must(alice.privacy.ExportAccountData(ctx, req(&symbolonv1.ExportAccountDataRequest{})))
+	res := must(alice.privacy.ExportAccountData(ctx, &symbolonv1.ExportAccountDataRequest{}))
 	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(res.Msg.GetDocument(), &doc); err != nil {
+	if err := json.Unmarshal(res.GetDocument(), &doc); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range []string{"format", "version", "generated_at", "account", "authorities", "credentials", "sessions",
@@ -224,17 +224,17 @@ func TestVaultAudit(t *testing.T) {
 	ctx := context.Background()
 	alice, bob := e.signUp("alice"), e.signUp("bob")
 	vault := randID()
-	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	must(alice.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: vault[:]}))
 	item := randID()
-	must(alice.vault.PutItemBlob(ctx, req(&symbolonv1.PutItemBlobRequest{VaultId: vault[:], ItemId: item[:], Blob: []byte("b")})))
+	must(alice.vault.PutItemBlobs(ctx, &symbolonv1.PutItemBlobsRequest{VaultId: vault[:], Blobs: []*symbolonv1.ItemBlob{{ItemId: item[:], Blob: []byte("b")}}}))
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
 		vault, bob.account); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
-		must(bob.vault.GetItemBlobs(ctx, req(&symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{{ItemId: item[:], BlobHash: blobHash("b")}}})))
+		must(bob.vault.GetItemBlobs(ctx, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: []*symbolonv1.ItemRef{{ItemId: item[:], BlobHash: blobHash("b")}}}))
 	}
-	page := must(alice.privacy.GetVaultAudit(ctx, req(&symbolonv1.GetVaultAuditRequest{VaultId: vault[:], PageSize: 2}))).Msg
+	page := must(alice.privacy.GetVaultAudit(ctx, &symbolonv1.GetVaultAuditRequest{VaultId: vault[:], PageSize: 2}))
 	if len(page.GetRecords()) != 2 || !page.GetHasMore() {
 		t.Fatalf("first page %v", page)
 	}
@@ -244,12 +244,12 @@ func TestVaultAudit(t *testing.T) {
 		r.Number == nil || r.GetNumber() != 0 || len(r.GetMachineId()) != 0 {
 		t.Fatalf("record %v", r)
 	}
-	rest := must(alice.privacy.GetVaultAudit(ctx, req(&symbolonv1.GetVaultAuditRequest{VaultId: vault[:],
-		BeforeCursor: page.GetRecords()[1].GetCursor()}))).Msg
+	rest := must(alice.privacy.GetVaultAudit(ctx, &symbolonv1.GetVaultAuditRequest{VaultId: vault[:],
+		BeforeCursor: page.GetRecords()[1].GetCursor()}))
 	if len(rest.GetRecords()) != 1 || rest.GetHasMore() || rest.GetRecords()[0].GetCursor() >= page.GetRecords()[1].GetCursor() {
 		t.Fatalf("second page %v", rest)
 	}
-	_, err := bob.privacy.GetVaultAudit(ctx, req(&symbolonv1.GetVaultAuditRequest{VaultId: vault[:]}))
+	_, err := bob.privacy.GetVaultAudit(ctx, &symbolonv1.GetVaultAuditRequest{VaultId: vault[:]})
 	expect(t, "a reader", err, connect.CodePermissionDenied)
 }
 
@@ -261,22 +261,22 @@ func TestDeleteFormerMember(t *testing.T) {
 	ctx := context.Background()
 	alice, dave := e.signUp("alice"), e.signUp("dave")
 	vault := randID()
-	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	must(alice.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: vault[:]}))
 	for _, stmt := range []string{"insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
 		"delete from app.vault_members where vault_id = $1 and account_id = $2"} {
 		if _, err := e.db.Admin.Exec(ctx, stmt, vault, dave.account); err != nil {
 			t.Fatal(err)
 		}
 	}
-	must(dave.privacy.DeleteAccount(ctx, req(dave.deletion(dave.beginDeletion(t), dave.authority, dave.keys, "dave"))))
+	must(dave.privacy.DeleteAccount(ctx, dave.deletion(dave.beginDeletion(t), dave.authority, dave.keys, "dave")))
 	if got := e.count("select count(*) from app.log_entries where log_kind = 'account' and log_id = $1", dave.account); got != 1 {
 		t.Fatalf("dave's account log: %d entries", got)
 	}
-	log := must(alice.share.GetPeerAccountLog(ctx, req(&symbolonv1.GetPeerAccountLogRequest{AccountId: dave.account[:]})))
-	if len(log.Msg.GetEntries()) != 1 {
-		t.Fatalf("alice reads dave's log: %v", log.Msg)
+	log := must(alice.share.GetPeerAccountLog(ctx, &symbolonv1.GetPeerAccountLogRequest{AccountId: dave.account[:]}))
+	if len(log.GetEntries()) != 1 {
+		t.Fatalf("alice reads dave's log: %v", log)
 	}
-	if log.Msg.GetTruncated() {
+	if log.GetTruncated() {
 		t.Fatal("dave's log (AD-5) marked as a prefix")
 	}
 	// A live account that left the vault stays readable for its former co-members only up to the moment it left
@@ -293,7 +293,7 @@ func TestDeleteFormerMember(t *testing.T) {
 		t.Fatalf("alice reads %d entries of erin's log (truncated %v), want the prefix of 1", n, truncated)
 	}
 	// Erin deletes her account: AD-5 alone decides (alice is a member of the vault that named her: all of it).
-	must(erin.privacy.DeleteAccount(ctx, req(erin.deletion(erin.beginDeletion(t), erin.authority, erin.keys, "erin"))))
+	must(erin.privacy.DeleteAccount(ctx, erin.deletion(erin.beginDeletion(t), erin.authority, erin.keys, "erin")))
 	if got := e.count("select count(*) from app.former_peers where reader_account = $1 or account_id = $1", erin.account); got != 0 {
 		t.Fatalf("cut-offs of the deleted erin: %d", got)
 	}
@@ -309,16 +309,16 @@ func TestVaultAuditEnvelopeRecord(t *testing.T) {
 	ctx := context.Background()
 	alice, bob := e.signUp("alice"), e.signUp("bob")
 	vault := randID()
-	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: vault[:]})))
+	must(alice.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: vault[:]}))
 	if _, err := e.db.Admin.Exec(ctx, "insert into app.vault_members (vault_id, account_id, role) values ($1, $2, 'read')",
 		vault, bob.account); err != nil {
 		t.Fatal(err)
 	}
 	envelope := randID()
-	must(alice.share.PutVaultEnvelope(ctx, req(&symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: bob.account[:],
-		EnvelopeId: envelope[:], Payload: []byte("tk")})))
-	must(bob.share.GetVaultEnvelopes(ctx, req(&symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:]})))
-	records := must(alice.privacy.GetVaultAudit(ctx, req(&symbolonv1.GetVaultAuditRequest{VaultId: vault[:]}))).Msg.GetRecords()
+	must(alice.share.PutVaultEnvelope(ctx, &symbolonv1.PutVaultEnvelopeRequest{VaultId: vault[:], AccountId: bob.account[:],
+		EnvelopeId: envelope[:], Payload: []byte("tk")}))
+	must(bob.share.GetVaultEnvelopes(ctx, &symbolonv1.GetVaultEnvelopesRequest{VaultId: vault[:]}))
+	records := must(alice.privacy.GetVaultAudit(ctx, &symbolonv1.GetVaultAuditRequest{VaultId: vault[:]})).GetRecords()
 	if len(records) != 1 {
 		t.Fatalf("%d records", len(records))
 	}
@@ -335,29 +335,29 @@ func TestPrivacyStorageFailures(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	alice := e.signUp("alice")
-	must(alice.vault.CreateVault(ctx, req(&symbolonv1.CreateVaultRequest{VaultId: randBytes(16)})))
-	must(alice.acct.PutGossip(ctx, req(&symbolonv1.PutGossipRequest{AuthorityId: alice.authority[:], Record: []byte("g")})))
+	must(alice.vault.CreateVault(ctx, &symbolonv1.CreateVaultRequest{VaultId: randBytes(16)}))
+	must(alice.acct.PutGossip(ctx, &symbolonv1.PutGossipRequest{AuthorityId: alice.authority[:], Record: []byte("g")}))
 	if err := e.st.AddCredential(ctx, store.Identity{Account: alice.account, Privileges: store.AllPrivileges},
 		store.Credential{CredentialID: randBytes(16), JSON: []byte(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
 	begin := func() error {
-		_, err := alice.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: alice.authority[:]}))
+		_, err := alice.privacy.BeginAccountDeletion(ctx, &symbolonv1.BeginAccountDeletionRequest{AuthorityId: alice.authority[:]})
 		return err
 	}
 	// A deletion with a wrong signature passes every lookup and is refused at the signature check.
 	var b *symbolonv1.BeginAccountDeletionResponse
 	unsigned := func() error {
-		_, err := alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
-			Signature: make([]byte, 64)}))
+		_, err := alice.privacy.DeleteAccount(ctx, &symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
+			Signature: make([]byte, 64)})
 		return err
 	}
 	list := func() error {
-		_, err := alice.auth.ListAuthorities(ctx, req(&symbolonv1.ListAuthoritiesRequest{}))
+		_, err := alice.auth.ListAuthorities(ctx, &symbolonv1.ListAuthoritiesRequest{})
 		return err
 	}
 	export := func() error {
-		_, err := alice.privacy.ExportAccountData(ctx, req(&symbolonv1.ExportAccountDataRequest{}))
+		_, err := alice.privacy.ExportAccountData(ctx, &symbolonv1.ExportAccountDataRequest{})
 		return err
 	}
 	// Each case first passes the step (before: the code it ends with), then fails it with the table broken.
@@ -387,8 +387,8 @@ func TestPrivacyStorageFailures(t *testing.T) {
 	// Taking the challenge fails: not reported as an unknown challenge.
 	b = alice.beginDeletion(t)
 	restore := e.sabotage("auth_challenges", "app_owner")
-	_, err := alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
-		Signature: make([]byte, 64)}))
+	_, err := alice.privacy.DeleteAccount(ctx, &symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
+		Signature: make([]byte, 64)})
 	restore()
 	expect(t, "deletion with the challenges broken", err, connect.CodeInternal)
 
@@ -400,9 +400,9 @@ func TestPrivacyStorageFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.age(t, broken, 8*24*time.Hour)
-	b = must(alice.privacy.BeginAccountDeletion(ctx, req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: broken[:]}))).Msg
-	_, err = alice.privacy.DeleteAccount(ctx, req(&symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
-		Signature: make([]byte, 64)}))
+	b = must(alice.privacy.BeginAccountDeletion(ctx, &symbolonv1.BeginAccountDeletionRequest{AuthorityId: broken[:]}))
+	_, err = alice.privacy.DeleteAccount(ctx, &symbolonv1.DeleteAccountRequest{ChallengeId: b.GetChallengeId(),
+		Signature: make([]byte, 64)})
 	expect(t, "deletion with a damaged bundle", err, connect.CodeInternal)
 
 	if n := e.count("select count(*) from app.accounts where id = $1", alice.account); n != 1 {

@@ -3,7 +3,7 @@ GOFLAGS_LOCAL := -p 4
 CORE_PKGS     := ./core/...
 # Strict packages (100 % statements and conditions, single-condition decisions). Only existing directories are
 # listed, so a missing package never makes `go list` fail and silently empties a gate.
-STRICT_DIRS   := $(wildcard core/cbor core/crypto core/tufpq core/logs core/items core/account core/text core/rpid core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/icons core/mailconfirm core/tlog core/agent core/oidc core/autotype)
+STRICT_DIRS   := $(wildcard core/cbor core/crypto core/tufpq core/logs core/items core/account core/text core/rpid core/sync core/machine core/sharelink core/health core/sshagent core/autofill core/importer core/emergency core/browserext core/tuf core/access core/requestlink core/linkkey core/icons core/mailconfirm core/tlog core/agent core/oidc core/autotype)
 STRICT_PKGS   := $(addprefix ./,$(addsuffix /...,$(STRICT_DIRS)))
 
 .PHONY: test race cover fuzz vet vuln check cover-server generate-api
@@ -441,6 +441,15 @@ ui-e2e:
 	  --security-opt label=disable -v $(CURDIR):/src:ro -e E2E_UI=/src/ui/dist-desktop -e E2E_HOST=/src/out/ui-e2e/e2e.test \
 	  -e "SYMBOLON_TEST_DATABASE_URL=$$SYMBOLON_TEST_DATABASE_URL" \
 	  $(PLAYWRIGHT_IMAGE) node --test --test-reporter=spec /src/extension/e2e/ui.test.mjs'
+
+# Load test (docs/betrieb.md "Lasttest"), by hand only: devices with the real client against the API server and a
+# throwaway Postgres that writes to disk. Two minutes; LOAD="accounts items-per-account".
+LOAD ?= 100 200
+
+.PHONY: load-test
+load-test:
+	PG_FSYNC=on PODMAN="$(PODMAN)" PG_IMAGE="$(PG_IMAGE)" SYMBOLON_LOAD="$(LOAD)" scripts/with-postgres.sh port \
+	  go test -count=1 -v -run '^TestLoad$$' ./server/internal/e2e
 
 # Desktop app (AP 2.2, docs/desktop.md), Linux amd64: reproducible container build (tools/desktop/Containerfile:
 # debian 13 with GTK 3 and WebKitGTK 4.1, Go and Node pinned) that runs the desktop module's tests, builds the UI

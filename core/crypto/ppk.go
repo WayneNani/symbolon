@@ -323,11 +323,12 @@ func (r *ppkLines) hexField(name string) []byte {
 }
 
 func (r *ppkLines) blob(name string) []byte {
-	n := int(r.number(name))
-	if r.pos+n > len(r.lines) {
+	count := int64(r.number(name)) // int has 32 bits on some phones
+	if count > int64(len(r.lines)-r.pos) {
 		r.bad = true
 		return nil
 	}
+	n := int(count)
 	s := strings.Join(r.lines[r.pos:r.pos+n], "")
 	r.pos += n
 	b, err := base64.StdEncoding.DecodeString(s)

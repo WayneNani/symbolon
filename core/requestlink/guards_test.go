@@ -12,6 +12,7 @@ import (
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/linkkey"
 )
 
 // wantCause checks that err is class e with a cause in its chain (not the bare sentinel).
@@ -88,7 +89,7 @@ func encodeFormNoLimit(pk []byte, purpose string, fields []Field) ([]byte, error
 		return nil, err
 	}
 	w := formWire{V: Version, KEM: KEMX25519, PK: pk, Purpose: purpose, Fields: fields, Pad: []byte{}}
-	w.Pad = make([]byte, padLen(len(must(cbor.Marshal(w)))))
+	w.Pad = linkkey.Pad(len(must(cbor.Marshal(w))))
 	return cbor.Marshal(w)
 }
 
@@ -236,8 +237,5 @@ func TestKnownLabels(t *testing.T) {
 	id := [IDSize]byte{1}
 	if !bytes.Equal(submitInfo(id), append([]byte("symbolon/v1/request"), id[:]...)) {
 		t.Fatal("submission info")
-	}
-	if byteStringHeader(1000) != 3 {
-		t.Fatal("header of a long pad")
 	}
 }

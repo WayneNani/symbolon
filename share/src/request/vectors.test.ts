@@ -38,7 +38,7 @@ function deps(v: Vector): Deps {
 /** run is the page's pipeline on a vector: parse, derive, open and check, and with values seal. */
 async function run(v: Vector): Promise<void> {
   const link = parseFragment(v.input['fragment'] ?? '');
-  const opened = await open(deps(v), link, v.input['password'] ?? '');
+  const opened = await open(deps(v), link, await deriveKeys(subtle, link, v.input['password'] ?? ''), '');
   const values = JSON.parse(v.input['values'] ?? 'null') as string[] | null;
   if (values !== null) {
     await sealValues(subtle, link, opened, values);
@@ -70,7 +70,7 @@ describe('request-link.json', () => {
     }
     const form = await caeadGcmOpen(subtle, keys.form, 'request-meta', fromHex(v.input['terms']!), fromHex(v.input['blob']!));
     expect(toHex(form)).toBe(out['form']);
-    const opened = await open(deps(v), link, v.input['password']!);
+    const opened = await open(deps(v), link, keys, '');
     expect(opened.form.purpose).toBe(out['purpose']);
     expect(opened.form.fields).toEqual(JSON.parse(out['fields']!));
     expect(toHex(opened.form.pk)).toBe(out['pk']);

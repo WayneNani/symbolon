@@ -2,11 +2,10 @@ package sharelink
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/base64"
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/linkkey"
 	"github.com/WayneNani/symbolon/core/mailconfirm"
 	"github.com/WayneNani/symbolon/core/text"
 )
@@ -28,23 +27,19 @@ const (
 
 // Format constants of v1 (spec 08). None of them is ever read from the server (SL-2).
 const (
-	Version      = 1
-	IDSize       = 16
-	KeySize      = 32
-	AccessSize   = 32
-	ModePlain    = 0x01
-	ModePassword = 0x02
-	// ModeEmail and ModeEmailPassword add the email confirmation of spec 18 §10 (MC-1).
-	ModeEmail         = 0x03
-	ModeEmailPassword = 0x04
+	Version           = 1
+	IDSize            = linkkey.IDSize
+	KeySize           = linkkey.KeySize
+	ModePlain         = linkkey.ModePlain
+	ModePassword      = linkkey.ModePassword
+	ModeEmail         = linkkey.ModeEmail
+	ModeEmailPassword = linkkey.ModeEmailPassword
 	// MailSize is the size of the sealed address E of a share with email (MC-4).
 	MailSize = mailconfirm.SealedSize
 	// FragmentLen is the length of the URL fragment: base64url without padding of mode ‖ id ‖ K_link (49 bytes).
 	FragmentLen = 66
-	// Iterations is the PBKDF2-HMAC-SHA-256 iteration count of the password (08 §3).
-	Iterations = 600_000
-	// MaxPassword is the longest password in bytes after NFC normalisation.
-	MaxPassword = 1024
+	Iterations  = linkkey.Iterations
+	MaxPassword = linkkey.MaxPassword
 	// MaxViews is the largest view limit of a share.
 	MaxViews = 100
 	// MaxLifetime is the longest time between created and expires, in seconds (30 days).
@@ -58,7 +53,7 @@ const (
 	MaxFields = 32
 	// MaxContent is the largest content encoding including padding; PadBlock its length granularity.
 	MaxContent = 65536
-	PadBlock   = 256
+	PadBlock   = linkkey.PadBlock
 	// MinBlob and MaxBlob bound the ciphertext (CAEAD-GCM overhead plus content).
 	MinBlob = crypto.GCMOverhead
 	MaxBlob = MaxContent + crypto.GCMOverhead
@@ -68,43 +63,17 @@ const (
 
 // Labels (spec 01 §13).
 const (
-	labelKey      = "share-key"
-	labelPassword = "share-password"
-	labelAccess   = "share-access"
-	labelShare    = "share"
+	labelShare = "share"
 )
-
-const linkSize = 1 + IDSize + KeySize
 
 // Link is the secret part of a share link (SL-5): the share id, the link key, whether a password is needed and
 // whether the recipient confirms an email address (MC-1).
 type Link struct {
-	ID       [IDSize]byte
-	Key      crypto.Secret
-	Password bool
-	Email    bool
-}
-
-// mode returns the mode byte of the link.
-func (l Link) mode() byte {
-	m := byte(ModePlain)
-	if l.Password {
-		m = ModePassword
-	}
-	if l.Email {
-		m += ModeEmail - ModePlain
-	}
-	return m
+	linkkey.Base
 }
 
 // Fragment returns the URL fragment base64url(mode ‖ id ‖ K_link) without padding.
-func (l Link) Fragment() string {
-	b := make([]byte, 0, linkSize)
-	b = append(b, l.mode())
-	b = append(b, l.ID[:]...)
-	b = append(b, l.Key...)
-	return base64.RawURLEncoding.EncodeToString(b)
-}
+func (l Link) Fragment() string { return l.Base.Fragment(nil) }
 
 // URL returns origin ‖ "/share/#" ‖ fragment. origin is the server's public origin without trailing slash.
 func (l Link) URL(origin string) string { return origin + Path + "#" + l.Fragment() }
@@ -112,31 +81,11 @@ func (l Link) URL(origin string) string { return origin + Path + "#" + l.Fragmen
 // ParseFragment parses a URL fragment (without "#"): exactly FragmentLen base64url characters without padding whose
 // unused trailing bits are zero, and a known mode (SL-5).
 func ParseFragment(s string) (Link, error) {
-	if len(s) != FragmentLen {
+	b, _, ok := linkkey.Parse(s, 0)
+	if !ok {
 		return Link{}, ErrLink
 	}
-	// FragmentLen characters encode exactly linkSize bytes without unused bits, so every decode error (a character
-	// outside the alphabet, trailing bits set) leaves b short; the decoder also skips '\r' and '\n', so a fragment
-	// of the right length can decode short without an error (OI-175). The length is the one check for both.
-	b, _ := base64.RawURLEncoding.Strict().DecodeString(s)
-	if len(b) != linkSize {
-		return Link{}, ErrLink
-	}
-	var l Link
-	switch b[0] {
-	case ModePlain:
-	case ModePassword:
-		l.Password = true
-	case ModeEmail:
-		l.Email = true
-	case ModeEmailPassword:
-		l.Password, l.Email = true, true
-	default:
-		return Link{}, ErrLink
-	}
-	copy(l.ID[:], b[1:1+IDSize])
-	l.Key = crypto.Secret(bytes.Clone(b[1+IDSize:]))
-	return l, nil
+	return Link{Base: b}, nil
 }
 
 // Meta is the share's metadata (08 §4), the associated data of its ciphertext.
@@ -246,33 +195,12 @@ func encodeContent(c Content) ([]byte, error) {
 		return nil, err
 	}
 	w := contentWire{V: Version, Title: c.Title, Fields: c.Fields, Pad: []byte{}}
-	w.Pad = make([]byte, padLen(len(must(cbor.Marshal(w)))))
+	w.Pad = linkkey.Pad(len(must(cbor.Marshal(w))))
 	b := must(cbor.Marshal(w))
 	if len(b) > MaxContent {
 		return nil, ErrContent
 	}
 	return b, nil
-}
-
-// padLen returns the number of pad bytes k for which an encoding of n bytes with an empty pad (one header byte)
-// grows to a multiple of PadBlock: n - 1 + header(k) + k.
-func padLen(n int) int {
-	for k := 0; ; k++ {
-		if (n-1+byteStringHeader(k)+k)%PadBlock == 0 {
-			return k
-		}
-	}
-}
-
-// byteStringHeader is the size of the CBOR header of a byte string of length k (k < 65536).
-func byteStringHeader(k int) int {
-	if k < 24 {
-		return 1
-	}
-	if k < 256 {
-		return 2
-	}
-	return 3
 }
 
 // decodeContent decodes the content strictly (SL-9). Its only caller (Opener.Open) has bounded the ciphertext, so
@@ -288,61 +216,15 @@ func decodeContent(b []byte) (Content, error) {
 	if err := checkContent(w.Title, w.Fields); err != nil {
 		return Content{}, err
 	}
-	for _, p := range w.Pad {
-		if p != 0 {
-			return Content{}, ErrContent
-		}
+	if !linkkey.IsPad(w.Pad) {
+		return Content{}, ErrContent
 	}
 	return Content{Title: w.Title, Fields: w.Fields}, nil
 }
 
-// keys holds the content key K, the access secret A and the address key K_mail of a link (08 §3, 18 MC-2).
-type keys struct {
-	enc    crypto.Secret
-	access []byte
-	mail   crypto.Secret
-}
-
-// deriveKeys runs the key schedule (SL-6, SL-7). A password link needs a non-empty password; a link without
-// password refuses one.
-func deriveKeys(l Link, password string) (keys, error) {
-	ikm := crypto.Secret(bytes.Clone(l.Key))
-	if l.Password {
-		p, err := passwordKey(password, l.ID)
-		if err != nil {
-			return keys{}, err
-		}
-		ikm = append(ikm, p...)
-	}
-	if !l.Password {
-		if password != "" {
-			return keys{}, ErrPassword
-		}
-	}
-	info := append(crypto.Label(labelKey), l.mode())
-	okm := must(crypto.HKDF(ikm, l.ID[:], info, 3*KeySize))
-	return keys{enc: okm[:KeySize], access: bytes.Clone(okm[KeySize : 2*KeySize]), mail: okm[2*KeySize:]}, nil
-}
-
-// passwordKey is P = PBKDF2-HMAC-SHA-256(UTF-8(NFC(password)), LABEL("share-password") ‖ id, 600 000, 32).
-func passwordKey(password string, id [IDSize]byte) (crypto.Secret, error) {
-	if password == "" {
-		return nil, ErrPassword
-	}
-	pw, err := text.NFC(password)
-	if err != nil {
-		return nil, ErrPassword
-	}
-	if len(pw) > MaxPassword {
-		return nil, ErrPassword
-	}
-	salt := append(crypto.Label(labelPassword), id[:]...)
-	return must(crypto.PBKDF2([]byte(pw), salt, Iterations, KeySize)), nil
-}
-
 // Verifier returns V = H(LABEL("share-access") ‖ access), what the server stores and compares (SL-11).
 func Verifier(access []byte) [crypto.HashSize]byte {
-	return crypto.Hash(crypto.Label(labelAccess), access)
+	return linkkey.Share.Verifier(access)
 }
 
 // Options are the sender's choices for a share.
@@ -373,56 +255,47 @@ func Create(c Content, o Options) (*Share, error) {
 	if err != nil {
 		return nil, err
 	}
-	address, err := normalizeEmail(o.Email)
+	base, address, err := linkkey.New(o.Password, o.Email)
 	if err != nil {
 		return nil, err
 	}
-	l := Link{Key: randomBytes(KeySize), Password: o.Password != "", Email: address != ""}
-	copy(l.ID[:], randomBytes(IDSize))
+	l := Link{Base: base}
 	m := Meta{V: Version, ID: l.ID[:], Password: l.Password, Created: o.Created, Expires: o.Expires,
 		MaxViews: o.MaxViews}
 	if err := checkMeta(m); err != nil {
 		return nil, err
 	}
-	k, err := deriveKeys(l, o.Password)
-	if err != nil {
-		return nil, err
+	k, ok := linkkey.Share.Derive(l.Base, o.Password)
+	if !ok {
+		return nil, ErrPassword
 	}
 	meta := must(cbor.Marshal(m))
-	blob := must(crypto.CAEADGCMSeal(k.enc, labelShare, meta, body))
-	s := &Share{Link: l, Meta: meta, Blob: blob, Verifier: Verifier(k.access)}
+	blob := must(crypto.CAEADGCMSeal(k.Enc, labelShare, meta, body))
+	s := &Share{Link: l, Meta: meta, Blob: blob, Verifier: Verifier(k.Access)}
 	if l.Email {
-		s.Mail = must(mailconfirm.Seal(k.mail, mailconfirm.KindShare, l.ID, address))
+		s.Mail = must(mailconfirm.Seal(k.Mail, mailconfirm.KindShare, l.ID, address))
 	}
 	return s, nil
-}
-
-// normalizeEmail returns "" for no address and the normalised address (MC-3) otherwise.
-func normalizeEmail(address string) (string, error) {
-	if address == "" {
-		return "", nil
-	}
-	return mailconfirm.NormalizeAddress(address)
 }
 
 // Opener is the recipient side of one link: it derives the keys once (the password costs one PBKDF2 run), hands
 // out the access secret for the server and opens what the server returns.
 type Opener struct {
 	link Link
-	k    keys
+	k    linkkey.Keys
 }
 
 // NewOpener derives the keys of a link. password is "" for a link without password.
 func NewOpener(l Link, password string) (*Opener, error) {
-	k, err := deriveKeys(l, password)
-	if err != nil {
-		return nil, err
+	k, ok := linkkey.Share.Derive(l.Base, password)
+	if !ok {
+		return nil, ErrPassword
 	}
 	return &Opener{link: l, k: k}, nil
 }
 
 // Access returns the access secret A that OpenShareLink sends to the server.
-func (o *Opener) Access() []byte { return bytes.Clone(o.k.access) }
+func (o *Opener) Access() []byte { return bytes.Clone(o.k.Access) }
 
 // MailKey returns the address key K_mail that SendShareLinkCode sends to the server (18 MC-5), or nil for a link
 // without email.
@@ -430,7 +303,7 @@ func (o *Opener) MailKey() []byte {
 	if !o.link.Email {
 		return nil
 	}
-	return bytes.Clone(o.k.mail)
+	return bytes.Clone(o.k.Mail)
 }
 
 // Open checks a meta and ciphertext served for the link (SL-8) and returns the content and the authenticated meta.
@@ -450,7 +323,7 @@ func (o *Opener) Open(meta, blob []byte) (Content, Meta, error) {
 	if len(blob) > MaxBlob {
 		return Content{}, Meta{}, ErrIntegrity
 	}
-	pt, err := crypto.CAEADGCMOpen(o.k.enc, labelShare, meta, blob)
+	pt, err := crypto.CAEADGCMOpen(o.k.Enc, labelShare, meta, blob)
 	if err != nil {
 		return Content{}, Meta{}, ErrIntegrity
 	}
@@ -459,13 +332,6 @@ func (o *Opener) Open(meta, blob []byte) (Content, Meta, error) {
 		return Content{}, Meta{}, err
 	}
 	return c, m, nil
-}
-
-// randomBytes returns n bytes from crypto/rand (it never fails since Go 1.24).
-func randomBytes(n int) []byte {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return b
 }
 
 // invariantPanic is the panic value of must: a bug in this package, never bad input.

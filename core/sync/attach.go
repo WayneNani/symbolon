@@ -69,15 +69,13 @@ func (e *Engine) History(ctx context.Context, vault, item ID, depth int) (*items
 	if err != nil {
 		return nil, nil, err
 	}
-	if cur.IsTombstone() {
-		return cur, nil, nil
-	}
 	var hist []*items.Revision
 	for next := cur; len(hist) < depth; next = hist[len(hist)-1] {
-		if next.Header.Prev == nil {
+		t, ok := next.Predecessor()
+		if !ok {
 			break
 		}
-		prev, err := e.previous(ctx, vault, next)
+		prev, err := e.previous(ctx, vault, next, t)
 		if err != nil {
 			return cur, hist, err
 		}
@@ -86,11 +84,9 @@ func (e *Engine) History(ctx context.Context, vault, item ID, depth int) (*items
 	return cur, hist, nil
 }
 
-// previous fetches and verifies the revision before next (HI-2).
-func (e *Engine) previous(ctx context.Context, vault ID, next *items.Revision) (*items.Revision, error) {
-	h := next.Header
-	ref := BlobRef{Item: ID(h.Item), Rev: h.Rev - 1, Hash: Hash(*h.Prev)}
-	got, err := e.cfg.Transport.GetBlobs(ctx, vault, []BlobRef{ref})
+// previous fetches and verifies the revision t before next (HI-2).
+func (e *Engine) previous(ctx context.Context, vault ID, next *items.Revision, t items.Triple) (*items.Revision, error) {
+	got, err := e.cfg.Transport.GetBlobs(ctx, vault, []BlobRef{blobRef(t)})
 	if err != nil {
 		return nil, err
 	}

@@ -292,7 +292,7 @@ func (e *Engine) Open(vault, item ID) (*items.Revision, error) {
 	if !ok {
 		return nil, ErrMissing
 	}
-	return e.Reader().Open(items.ID(vault), b)
+	return e.Reader().Open(items.ID(vault), t, b)
 }
 
 // SetStatus records the holder's confirmation status (07 §4) and persists it.

@@ -21,7 +21,7 @@ func TestRule_HI_History(t *testing.T) {
 	r0 := w.seal(t, item, 0, itemsLogin("v0", "https://a.example.org"))
 	r1 := w.seal(t, item, 1, itemsLogin("v1", "https://a.example.org"))
 	r2 := w.seal(t, item, 2, itemsLogin("v2", "https://a.example.org"))
-	cur, err := w.reader.Open(w.vault, r2.Bytes)
+	cur, err := w.open(w.vault, r2.Bytes)
 	noErr(t, err)
 	honest := items.BlobMap{r0.Hash: r0.Bytes, r1.Hash: r1.Bytes}
 	if got, err := w.reader.History(cur, items.HistoryDepth, honest); err != nil || len(got) != 2 {
@@ -77,7 +77,7 @@ func (w *itemsWorld) sealFile(t *testing.T, item items.ID, rev uint64, data []by
 		&items.Plain{Type: items.TypeFile, Attachments: []items.AttachmentRef{*ref}})
 	noErr(t, err)
 	w.sealed[item] = map[uint64]items.Hash{rev: s.Hash}
-	r, err := w.reader.Open(w.vault, s.Bytes)
+	r, err := w.open(w.vault, s.Bytes)
 	noErr(t, err)
 	p, err := r.Plain()
 	noErr(t, err)

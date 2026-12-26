@@ -54,7 +54,11 @@ func (c itemCase) input() map[string]string {
 
 func (c itemCase) open() (*items.Revision, error) {
 	r := items.Reader{Authority: vecAuthority{c.epoch, c.author.Bundle(), c.authorised}, Keys: vecKeys{c.tk}}
-	return r.Open(items.ID(c.vault), c.blob)
+	b, err := items.DecodeBlob(c.blob)
+	if err != nil {
+		return nil, err
+	}
+	return r.Open(items.ID(c.vault), items.Triple{Item: b.Header.Item, Rev: b.Header.Rev, Blob: b.Hash}, c.blob)
 }
 
 // itemErrorClass maps an error of items.Reader.Open to the class of the vectors.

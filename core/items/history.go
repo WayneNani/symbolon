@@ -9,49 +9,28 @@ const HistoryDepth = 10
 // History verifies up to depth previous revisions of cur, newest first (HI-2). Starting at cur it follows prev and
 // accepts revision rev − 1 only from a blob whose hash is the prev of its successor, that opens under the reader
 // (IT-1…IT-6 at its own vault-log position), names the same item and revision rev − 1 and whose vault-log seq is not
-// above its successor's. The walk ends at revision 0 or after depth revisions. A blob that blobs does not hold is
-// ErrMissing (HI-4, withheld); a blob that fails a check is ErrIntegrity or the error of Reader.Open. On error the
-// revisions verified before the failure are returned with it.
+// above its successor's. The walk ends at revision 0, at a tombstone or after depth revisions. A blob that blobs does
+// not hold is ErrMissing (HI-4, withheld); a blob that fails a check is ErrIntegrity or the error of Reader.Open. On
+// error the revisions verified before the failure are returned with it.
 func (r *Reader) History(cur *Revision, depth int, blobs BlobSource) ([]*Revision, error) {
 	var out []*Revision
-	next := cur
-	for len(out) < depth {
-		if next.Header.Prev == nil {
-			return out, nil
+	for next := cur; len(out) < depth; next = out[len(out)-1] {
+		t, ok := next.Predecessor()
+		if !ok {
+			break
 		}
-		rev, err := r.previous(next, blobs)
+		b, ok := blobs.Blob(t.Blob)
+		if !ok {
+			return out, ErrMissing
+		}
+		rev, err := r.Open(next.Header.Vault, t, b)
 		if err != nil {
 			return out, err
 		}
+		if rev.Header.VaultLog.Seq > next.Header.VaultLog.Seq {
+			return out, ErrIntegrity
+		}
 		out = append(out, rev)
-		next = rev
 	}
 	return out, nil
-}
-
-// previous verifies the predecessor of next (HI-2).
-func (r *Reader) previous(next *Revision, blobs BlobSource) (*Revision, error) {
-	want := *next.Header.Prev
-	b, ok := blobs.Blob(want)
-	if !ok {
-		return nil, ErrMissing
-	}
-	if hash(b) != want {
-		return nil, ErrIntegrity
-	}
-	rev, err := r.Open(next.Header.Vault, b)
-	if err != nil {
-		return nil, err
-	}
-	h := &rev.Header
-	if h.Item != next.Header.Item {
-		return nil, ErrIntegrity
-	}
-	if h.Rev+1 != next.Header.Rev {
-		return nil, ErrIntegrity
-	}
-	if h.VaultLog.Seq > next.Header.VaultLog.Seq {
-		return nil, ErrIntegrity
-	}
-	return rev, nil
 }

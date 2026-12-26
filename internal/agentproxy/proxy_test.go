@@ -17,11 +17,16 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/items"
+	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/internal/agentclient"
 )
+
+var testApprover = logs.ID{7}
 
 const proxyPass = "pass-for-tests"
 
@@ -67,6 +72,16 @@ type asker struct {
 	// unstored: the request was never stored (no request returned, created not called)
 	unstored bool
 	codes    []string // the confirmation codes of the requests made
+	// confirmed are the approvers confirm was called with; it answers gone.
+	confirmed []logs.ID
+	gone      error
+}
+
+func (a *asker) confirm(_ context.Context, approver logs.ID) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.confirmed = append(a.confirmed, approver)
+	return a.gone
 }
 
 func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration, created func(*agent.Request)) (*agent.Request,
@@ -80,7 +95,7 @@ func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration, created 
 	if a.unstored {
 		return nil, nil, a.err
 	}
-	r := &agent.Request{Handle: p.Handle, Host: p.Host, Mode: p.Mode, Window: p.Window, Purpose: p.Purpose,
+	r := &agent.Request{Handle: p.Handle, Hosts: p.Hosts, Mode: p.Mode, Window: p.Window, Purpose: p.Purpose,
 		Created: uint64(len(a.params)), SSHKey: p.SSHKey} // Created: every request has its own code
 	a.codes = append(a.codes, r.ConfirmCode())
 	created(r)
@@ -91,7 +106,8 @@ func (a *asker) ask(_ context.Context, p agent.Params, _ time.Duration, created 
 	if p.SSHKey != nil {
 		value = a.token(p.SSHKey)
 	}
-	return r, &agent.Decision{Decision: agent.Approve, Value: value, Window: a.window, Allow: a.allow}, nil
+	return r, &agent.Decision{Decision: agent.Approve, Value: value, Window: a.window, Allow: a.allow,
+		Approver: testApprover}, nil
 }
 
 func (a *asker) count() int {
@@ -112,7 +128,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{up: &upstream{body: "ok"}, ask: &asker{value: "tok-123", window: 60}, now: time.Unix(1000, 0),
 		logs: &bytes.Buffer{}}
-	p, err := New(Config{Token: proxyPass, Ask: f.ask.ask, Upstream: f.up, Purpose: "default purpose",
+	p, err := New(Config{Token: proxyPass, Ask: f.ask.ask, Confirm: f.ask.confirm, Upstream: f.up, Purpose: "default purpose",
 		Logger: slog.New(slog.NewTextHandler(f.logs, nil)), Now: func() time.Time { return f.now },
 		Secrets: []Secret{
 			{Handle: "forgejo", Hosts: []string{"api.example.org", "git.example.org:8443"},
@@ -248,7 +264,7 @@ func TestInjectAndRedact(t *testing.T) { // PX-5…PX-9
 		}
 	}
 	if len(f.ask.params) != 1 || !reflect.DeepEqual(f.ask.params[0], agent.Params{Handle: "forgejo",
-		Host: "api.example.org", Mode: agent.ModeProxy, Window: 300, Purpose: "push the tag"}) {
+		Hosts: []string{"api.example.org", "git.example.org:8443"}, Mode: agent.ModeProxy, Window: 300, Purpose: "push the tag"}) {
 		t.Fatalf("asked %+v", f.ask.params)
 	}
 
@@ -264,20 +280,20 @@ func TestInjectAndRedact(t *testing.T) { // PX-5…PX-9
 		r.Header.Get("Private-Token") != "tok-123" {
 		t.Fatalf("basic: %v", r.Header)
 	}
-	// The window is per host: another allowed host asks again, with the default purpose.
-	f.do("GET", "http://git.example.org:8443/", map[string]string{"Authorization": "Bearer " + Placeholder("forgejo")})
-	if f.ask.count() != 2 || f.ask.params[1].Host != "git.example.org:8443" || f.ask.params[1].Purpose != "default purpose" {
-		t.Fatalf("second host: %+v", f.ask.params)
+	// The approval covers every host of the secret.
+	if w := f.do("GET", "http://git.example.org:8443/", map[string]string{"Authorization": "Bearer " + Placeholder("forgejo")}); w.Code != 201 ||
+		f.ask.count() != 1 || f.up.last().Host != "git.example.org:8443" {
+		t.Fatalf("second host: %d, asked %+v", w.Code, f.ask.params)
 	}
 	// After the window the value is wiped and asked for again.
 	f.now = f.now.Add(61 * time.Second)
 	f.do("GET", "http://api.example.org/", map[string]string{"Authorization": "Bearer " + Placeholder("forgejo")})
-	if f.ask.count() != 3 {
-		t.Fatal("not asked after the window")
+	if f.ask.count() != 2 || f.ask.params[1].Purpose != "default purpose" {
+		t.Fatalf("after the window: %+v", f.ask.params)
 	}
 	// No placeholder: forwarded without approval and without redaction.
 	f.up.body = "tok-123"
-	if w := f.do("GET", "http://api.example.org/", nil); w.Body.String() != "tok-123" || f.ask.count() != 3 {
+	if w := f.do("GET", "http://api.example.org/", nil); w.Body.String() != "tok-123" || f.ask.count() != 2 {
 		t.Fatalf("plain: %q", w.Body)
 	}
 	// Basic credentials without a placeholder, and a malformed Basic value, are left alone.
@@ -368,7 +384,7 @@ func TestApprovalOutcomes(t *testing.T) { // PX-5
 	}
 }
 
-func TestSharedApproval(t *testing.T) { // PX-5: one approval per (handle, host)
+func TestSharedApproval(t *testing.T) { // PX-5: one approval per handle
 	f := newFixture(t)
 	f.ask.block = make(chan struct{})
 	var wg stdsync.WaitGroup
@@ -392,7 +408,7 @@ func TestSharedApproval(t *testing.T) { // PX-5: one approval per (handle, host)
 		time.Sleep(time.Millisecond)
 	}
 	cancel()
-	if _, err := f.p.value(ctx, "forgejo", "api.example.org", "", false); !errors.Is(err, context.Canceled) {
+	if _, err := f.p.value(ctx, grantKey{handle: "forgejo"}, nil, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled waiter: %v", err)
 	}
 	close(f.ask.block)
@@ -418,15 +434,21 @@ func TestBusy(t *testing.T) { // PX-10
 }
 
 func TestNewConfig(t *testing.T) { // PX-1
-	ok := Config{Token: "t", Ask: (&asker{}).ask, Secrets: []Secret{{Handle: "a", Hosts: []string{"a.org"},
+	ok := Config{Token: "t", Ask: (&asker{}).ask, Confirm: (&asker{}).confirm, Secrets: []Secret{{Handle: "a", Hosts: []string{"a.org"},
 		Headers: []string{"Authorization"}}}}
 	if p, err := New(ok); err != nil || p.cfg.Window != DefaultWindow || p.cfg.Timeout != DefaultTimeout ||
+		p.cfg.ConfirmEvery != DefaultConfirm ||
 		p.cfg.Upstream == nil || p.cfg.Logger == nil || p.cfg.Now == nil {
 		t.Fatalf("defaults: %v", err)
 	}
 	for name, mod := range map[string]func(*Config){
-		"no token":    func(c *Config) { c.Token = "" },
-		"no ask":      func(c *Config) { c.Ask = nil },
+		"no token":   func(c *Config) { c.Token = "" },
+		"no ask":     func(c *Config) { c.Ask = nil },
+		"no confirm": func(c *Config) { c.Confirm = nil },
+		"unsorted": func(c *Config) {
+			c.Secrets = []Secret{{Handle: "a", Hosts: []string{"b.org", "a.org"}, Headers: []string{"X"}}}
+		},
+		"reserved":    func(c *Config) { c.Secrets = []Secret{{Handle: "a", Hosts: []string{SSHHost}, Headers: []string{"X"}}} },
 		"bad purpose": func(c *Config) { c.Purpose = "a\nb" },
 		"no secrets":  func(c *Config) { c.Secrets = nil },
 		"bad handle":  func(c *Config) { c.Secrets = []Secret{{Handle: "A", Hosts: []string{"a.org"}, Headers: []string{"X"}}} },
@@ -642,10 +664,10 @@ func TestValuesPerRequest(t *testing.T) {
 
 	f = newFixture(t)
 	f.ask.block = make(chan struct{})
-	k := grantKey{"forgejo", "api.example.org"}
+	k := grantKey{handle: "forgejo"}
 	got := make([]grant, 3)
 	for i := range got {
-		wg.Go(func() { got[i], _ = f.p.value(context.Background(), k.handle, k.host, "", false) })
+		wg.Go(func() { got[i], _ = f.p.value(context.Background(), k, []string{"api.example.org"}, "") })
 	}
 	var c *call
 	for waiting := 0; waiting < len(got)-1; runtime.Gosched() {
@@ -678,7 +700,7 @@ func TestValueWipedAtWindowEnd(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 	f.p.mu.Lock()
-	value := f.p.grants[grantKey{"forgejo", "api.example.org"}].value
+	value := f.p.grants[grantKey{handle: "forgejo"}].value
 	f.p.mu.Unlock()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		f.p.mu.Lock()
@@ -690,5 +712,106 @@ func TestValueWipedAtWindowEnd(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%d grants held, wiped %v", held, wiped)
 		}
+	}
+}
+
+// TestApprovalConfirmed (PX-21): while a window is open the proxy asks whether the approval still stands. A refusal
+// drops and wipes the value at once, a server that does not answer only after MaxUnconfirmed.
+func TestApprovalConfirmed(t *testing.T) {
+	k := grantKey{handle: "forgejo"}
+	held := func(f *fixture) []byte {
+		f.p.mu.Lock()
+		defer f.p.mu.Unlock()
+		return f.p.grants[k].value
+	}
+	approve := func(t *testing.T) (*fixture, string) {
+		t.Helper()
+		f := newFixture(t)
+		f.ask.window = 12 * 3600
+		f.do("GET", "http://api.example.org/", map[string]string{"Private-Token": Placeholder("forgejo")})
+		if string(held(f)) != "tok-123" {
+			t.Fatal("no approval")
+		}
+		return f, f.ask.codes[0]
+	}
+	t.Run("stands", func(t *testing.T) {
+		f, code := approve(t)
+		f.p.confirm(k, code)
+		if held(f) == nil || len(f.ask.confirmed) != 1 || f.ask.confirmed[0] != testApprover {
+			t.Fatalf("held %q, confirmed %v", held(f), f.ask.confirmed)
+		}
+	})
+	t.Run("refused", func(t *testing.T) {
+		f, code := approve(t)
+		value := held(f)
+		f.ask.gone = agent.ErrApprover
+		f.p.confirm(k, code)
+		if held(f) != nil || bytes.Count(value, []byte{0}) != len(value) || !strings.Contains(f.logs.String(), "approval dropped") {
+			t.Fatalf("held %q, value %q, log %s", held(f), value, f.logs)
+		}
+		f.do("GET", "http://api.example.org/", map[string]string{"Private-Token": Placeholder("forgejo")})
+		if f.ask.count() != 2 {
+			t.Fatal("not asked again")
+		}
+	})
+	t.Run("unreachable", func(t *testing.T) {
+		f, code := approve(t)
+		f.now = f.now.Add(MaxUnconfirmed)
+		f.p.confirm(k, code) // the hour starts anew
+		f.ask.gone = machine.ErrUnreachable
+		f.now = f.now.Add(MaxUnconfirmed - time.Second)
+		f.p.confirm(k, code)
+		if held(f) == nil {
+			t.Fatal("dropped before MaxUnconfirmed")
+		}
+		f.now = f.now.Add(time.Second)
+		f.p.confirm(k, code)
+		if held(f) != nil {
+			t.Fatal("kept after MaxUnconfirmed")
+		}
+	})
+	for name, gone := range map[string]error{"refused late": agent.ErrApprover, "unreachable for long": machine.ErrUnreachable} {
+		t.Run(name, func(t *testing.T) {
+			f, code := approve(t)
+			f.ask.gone = gone
+			f.now = f.now.Add(2 * MaxUnconfirmed)
+			f.p.confirm(k, code)
+			if held(f) != nil {
+				t.Fatal("kept")
+			}
+		})
+	}
+	t.Run("window over", func(t *testing.T) {
+		f, code := approve(t)
+		f.p.confirm(k, "another approval")
+		f.now = f.now.Add(12 * time.Hour)
+		f.p.confirm(k, code)
+		if held(f) != nil || len(f.ask.confirmed) != 0 {
+			t.Fatalf("held %q, confirmed %v", held(f), f.ask.confirmed)
+		}
+	})
+}
+
+// TestWindowClocks (AG-13): a window is over when either clock says so; the monotonic clock stands still while the host
+// is suspended, the wall clock can be set back.
+func TestWindowClocks(t *testing.T) {
+	monotonic := func(t *time.Time, d time.Duration) { // moves only the monotonic clock (ext)
+		(*struct {
+			wall uint64
+			ext  int64
+			loc  *time.Location
+		})(unsafe.Pointer(t)).ext += int64(d)
+	}
+	now := time.Now()
+	resumed, setBack := now.Add(time.Hour), now // an hour on one clock, nothing on the other
+	monotonic(&resumed, -time.Hour)
+	monotonic(&setBack, time.Hour)
+	if resumed.Sub(now) != 0 || resumed.Unix() != now.Unix()+3600 || setBack.Sub(now) != time.Hour || setBack.Unix() != now.Unix() {
+		t.Fatal("fixture: time.Time has another layout")
+	}
+	g := grant{until: now.Add(time.Minute)}
+	if !g.open(now) || g.open(now.Add(time.Minute)) || g.open(resumed) || g.open(setBack) {
+		t.Fatalf("now %v, at the end %v, after a suspend %v, clock set back %v", g.open(now), g.open(now.Add(time.Minute)),
+			g.open(resumed), g.open(setBack))
 	}
 }

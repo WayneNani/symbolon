@@ -15,7 +15,7 @@ import (
 )
 
 func params() agent.Params {
-	return agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 300, Purpose: "tag"}
+	return agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 300, Purpose: "tag"}
 }
 
 // scene: an agent registered for one secret; sleep runs onSleep (the human) and advances the clock.
@@ -87,7 +87,7 @@ func TestAskHint(t *testing.T) {
 		t.Fatal(err)
 	}
 	name, r, err := agent.OpenHint(tab.Encode(), slots[1], s.w.Clock)
-	if err != nil || name != "claude-ci" || r.Handle != "forgejo" || r.Host != "api.example.org" {
+	if err != nil || name != "claude-ci" || r.Handle != "forgejo" || r.Destination() != "api.example.org" {
 		t.Fatalf("%q %v", name, err)
 	}
 }
@@ -238,5 +238,24 @@ func TestAskWithCreated(t *testing.T) { // AG-27: the code is known once the req
 	if _, _, err := s.asker.Ask(s.w.Ctx, failing{Transport: s.a.Session(), create: boom}, params(), time.Minute,
 		created); !errors.Is(err, boom) || len(seen) != 1 {
 		t.Fatalf("create failed: %v, %d calls", err, len(seen))
+	}
+}
+
+func TestConfirm(t *testing.T) { // PX-21
+	s := newScene(t)
+	approver := s.w.Device.Authority()
+	if err := s.asker.Confirm(s.w.Ctx, s.a.Session(), approver); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.asker.Confirm(s.w.Ctx, s.a.Session(), logs.ID{9}); !errors.Is(err, agent.ErrApprover) {
+		t.Fatalf("unknown device: %v", err)
+	}
+	flaky := &flakyLog{Transport: s.a.Session(), fail: true}
+	if err := s.asker.Confirm(s.w.Ctx, flaky, approver); !errors.Is(err, machine.ErrUnreachable) {
+		t.Fatalf("no answer: %v", err)
+	}
+	s.w.Srv.RevokeAgent(s.a.ID())
+	if err := s.asker.Confirm(s.w.Ctx, s.a.Session(), approver); err == nil || errors.Is(err, machine.ErrUnreachable) {
+		t.Fatalf("revoked agent: %v", err)
 	}
 }

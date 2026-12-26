@@ -111,7 +111,8 @@ func TestGitThroughProxy(t *testing.T) {
 	}
 	a := w.NewAgentIn(sync.FileStore{Dir: filepath.Join(home, "machine")}, platform)
 	sec := w.Secret("github token", gitToken)
-	a.Register("claude", items.AgentSecret{Handle: "github", Item: items.ID(sec), Hosts: []string{"example.com"}})
+	a.Register("claude", items.AgentSecret{Handle: "github", Item: items.ID(sec), Hosts: []string{"api.example.com", "example.com"},
+		Window: items.MaxAgentWindow})
 
 	socket := filepath.Join(shortDir(t), "p", "http.sock")
 	tokenFile := filepath.Join(dir, "http_proxy")
@@ -120,10 +121,10 @@ func TestGitThroughProxy(t *testing.T) {
 	ctx, cancel := context.WithCancel(w.Ctx)
 	done := make(chan int, 1)
 	go func() {
-		done <- agentproxy.Main(ctx, []string{"--home", home, "--listen", "127.0.0.1:0", "--secret", "github@example.com",
-			"--token-file", tokenFile, "--http-socket", socket},
+		done <- agentproxy.Main(ctx, []string{"--home", home, "--listen", "127.0.0.1:0", "--secret",
+			"github@example.com,api.example.com", "--window", "12h", "--token-file", tokenFile, "--http-socket", socket},
 			agentproxy.Env{Getenv: func(string) string { return "" }, Stdout: out, Stderr: logbuf, Now: time.Now,
-				Upstream: gitHost(t, git, filepath.Join(dir, "repos")), Poll: 5 * time.Millisecond,
+				Upstream: gitHost(t, git, filepath.Join(dir, "repos")), Poll: 5 * time.Millisecond, ConfirmEvery: 20 * time.Millisecond,
 				Started: func(addr string) { started <- addr },
 				Dial: func(context.Context, string, *x509.CertPool, logs.ID, *machine.Identity) (agentclient.Transport, error) {
 					return a.Session(), nil
@@ -175,21 +176,36 @@ func TestGitThroughProxy(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	}
 	gh := &http.Client{Transport: &http.Transport{DialTLSContext: dial, DialContext: dial, DisableKeepAlives: true}}
-	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/user", nil)
-	req.Header.Set("Authorization", "token "+agentproxy.Placeholder("github"))
-	res, err := gh.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	user := func() (int, string) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.example.com/user", nil)
+		req.Header.Set("Authorization", "token "+agentproxy.Placeholder("github"))
+		res, err := gh.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		return res.StatusCode, string(body)
 	}
-	body, _ := io.ReadAll(res.Body)
-	_ = res.Body.Close()
-	if string(body) != "GET example.com/user" {
-		t.Fatalf("over the socket: %d %s", res.StatusCode, body)
+	if code, body := user(); body != "GET api.example.com/user" {
+		t.Fatalf("over the socket: %d %s", code, body)
 	}
 
 	close(stop)
 	if n := <-approved; n != 1 {
 		t.Errorf("%d approvals, want 1", n)
+	}
+	// Revoking the agent ends the approval long before its window does (PX-21).
+	w.Srv.RevokeAgent(a.ID())
+	for deadline := time.Now().Add(20 * time.Second); !strings.Contains(logbuf.String(), "approval dropped"); {
+		if time.Now().After(deadline) {
+			t.Fatal("the approval outlives the revoked agent")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if code, body := user(); code != http.StatusBadGateway {
+		t.Errorf("after the revocation: %d %s", code, body)
 	}
 	cancel()
 	if code := <-done; code != 0 {

@@ -190,7 +190,11 @@ func TestAgentUsage(t *testing.T) {
 		{"0 machines compared", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "a=abcd:r"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/x"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/0s"}},
-		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/2h"}},
+		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/12h1s"}},
+		{"more than 1h", []string{"agent", "register", "--secret", "a=tok@a.org+plain/1h1s"}},
+		{"more than 1h", []string{"agent", "register", "--secret", "a=@a.org/2h", "--broker", "a=abcd:r"}},
+		{"0 machines compared", []string{"agent", "register", "--secret", "a=@a.org/1h", "--broker", "a=abcd:r"}},
+		{"no item nope", []string{"agent", "register", "--secret", "a=nope@a.org/12h"}},
 		{"invalid host", []string{"agent", "register", "--secret", "a=tok@localhost"}},
 		{"invalid --ttl", []string{"agent", "register", "--secret", "a=tok@a.org", "--expires", "x"}},
 		{"no item nope", []string{"agent", "register", "--secret", "a=nope@a.org"}},
@@ -259,7 +263,7 @@ func TestAgentUsage(t *testing.T) {
 		t.Errorf("unreachable server: %q", r.err)
 	}
 	wc.down = false
-	mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "--window", "2h", "forgejo")
+	mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "--window", "13h", "forgejo")
 	mc.fail("flag provided", "", "agent", "request", "--nope")
 }
 

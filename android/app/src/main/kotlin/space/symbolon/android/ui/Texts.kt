@@ -613,7 +613,7 @@ object Texts {
     fun agentAllowed(r: AgentRequest): List<String> = when {
         r.totp -> listOf("den Code für das Ziel (nur ein Hinweis)")
         r.sshKey.isNotEmpty() -> listOf("SSH-Anmeldungen als Principals der Broker-Rolle")
-        r.allow.isEmpty() -> listOf("alle Anfragen an das Ziel")
+        r.allow.isEmpty() -> listOf("alle Anfragen an jedes genannte Ziel")
         else -> r.allow.map { "${it.methods.joinToString(", ")} ${it.path}" }
     }
 
@@ -630,10 +630,14 @@ object Texts {
 
     private const val AGENT_ADVISORY = "nur ein Hinweis: im Klartext-Modus kann der Agent den Wert beliebig verwenden"
 
-    /** The window in whole minutes (at least 1); for a TOTP code it ends with the code's period at the latest. */
+    /** The window: whole hours as such, else minutes (at least 1); for a TOTP code it ends with the code's period at the latest. */
     fun agentWindow(r: AgentRequest): String {
         val minutes = maxOf(1, Math.round(r.windowSeconds / 60.0).toInt())
-        return if (r.totp) "bis zum Ende der Code-Periode, höchstens $minutes min" else "$minutes min"
+        return when {
+            r.totp -> "bis zum Ende der Code-Periode, höchstens $minutes min"
+            minutes % 60 == 0 -> "${minutes / 60} h"
+            else -> "$minutes min"
+        }
     }
 
     /** The purpose, quoted: it is the agent's claim (shown with [AGENT_PURPOSE_NOTE]). */

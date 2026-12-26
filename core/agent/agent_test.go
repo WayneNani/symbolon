@@ -56,7 +56,7 @@ func newWorld(t *testing.T) *world {
 const testValue = "tok-000-not-a-secret"
 
 func (w *world) params() Params {
-	return Params{Account: w.owner.Account(), Agent: w.id, Handle: "forgejo", Host: "api.example.org", Mode: ModeProxy,
+	return Params{Account: w.owner.Account(), Agent: w.id, Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: ModeProxy,
 		Window: 300, Purpose: "push the release tag"}
 }
 
@@ -102,6 +102,10 @@ func TestFlow(t *testing.T) { // AG-7, AG-9, AG-11, AG-12
 	if err != nil {
 		t.Fatal(err)
 	}
+	two := &Request{Hosts: []string{"api.example.org", "example.org"}}
+	if got.Destination() != "api.example.org" || two.Destination() != "api.example.org, example.org" {
+		t.Fatalf("destinations %q, %q", got.Destination(), two.Destination())
+	}
 	if string(d.Value) != testValue || d.Window != 120 || d.Approver != w.d.Authority() || d.At != t0+11 {
 		t.Fatalf("decision: %v %d", d.Value, d.Window)
 	}
@@ -122,10 +126,23 @@ func TestFlow(t *testing.T) { // AG-7, AG-9, AG-11, AG-12
 	}
 	// Changing anything of the request changes request_hash and so ctx_dec.
 	r3 := *r
-	r3.Host = "evil.example.org"
+	r3.Hosts = []string{"evil.example.org"}
 	if _, err := OpenDecision(w.agent, w.owner, &r3, dec); !errors.Is(err, crypto.ErrWrongContext) {
 		t.Fatalf("other host: %v", err)
 	}
+}
+
+// longHosts returns items.MaxAgentHosts sorted hosts of n bytes in all.
+func longHosts(n int) []string {
+	hosts := make([]string, items.MaxAgentHosts)
+	for i := range hosts {
+		size := n / len(hosts)
+		if i < n%len(hosts) {
+			size++
+		}
+		hosts[i] = string(rune('a'+i)) + strings.Repeat("x", size-len(".org")-1) + ".org"
+	}
+	return hosts
 }
 
 func TestNewRequestRanges(t *testing.T) { // AG-3, AG-7
@@ -140,7 +157,12 @@ func TestNewRequestRanges(t *testing.T) { // AG-3, AG-7
 		{"plain", func(p *Params) { p.Mode = ModePlain }, t0, true},
 		{"no purpose", func(p *Params) { p.Purpose = "" }, t0, true},
 		{"bad handle", func(p *Params) { p.Handle = "Forgejo" }, t0, false},
-		{"bad host", func(p *Params) { p.Host = "localhost" }, t0, false},
+		{"bad host", func(p *Params) { p.Hosts = []string{"localhost"} }, t0, false},
+		{"no host", func(p *Params) { p.Hosts = nil }, t0, false},
+		{"two hosts", func(p *Params) { p.Hosts = []string{"api.example.org", "example.org"} }, t0, true},
+		{"unsorted hosts", func(p *Params) { p.Hosts = []string{"example.org", "api.example.org"} }, t0, false},
+		{"most host bytes", func(p *Params) { p.Hosts = longHosts(MaxHostBytes) }, t0, true},
+		{"too many host bytes", func(p *Params) { p.Hosts = longHosts(MaxHostBytes + 1) }, t0, false},
 		{"bad mode", func(p *Params) { p.Mode = "env" }, t0, false},
 		{"window 0", func(p *Params) { p.Window = 0 }, t0, false},
 		{"window max", func(p *Params) { p.Window = items.MaxAgentWindow }, t0, true},
@@ -325,11 +347,11 @@ func TestSizesRevealNothing(t *testing.T) {
 	w := newWorld(t)
 	label := strings.Repeat("a", 63)
 	host := strings.Join([]string{label, label, label, strings.Repeat("b", 61)}, ".") + ":65535"
-	if len(host) != 253+6 || !items.ValidAgentHost(host) {
+	if len(host) != 253+6 || !ValidHosts([]string{host}) {
 		t.Fatal("fixture: longest host", len(host))
 	}
 	largest := &Request{V: Version, Account: logs.ID{1}, Agent: logs.ID{2}, Request: logs.ID{3},
-		Handle: strings.Repeat("h", 63), Host: host, Mode: ModeProxy, Window: items.MaxAgentWindow,
+		Handle: strings.Repeat("h", 63), Hosts: longHosts(MaxHostBytes), Mode: ModeProxy, Window: items.MaxAgentWindow,
 		Purpose: strings.Repeat("p", MaxPurpose), Created: ^uint64(0)}
 	if !largest.valid() || len(largest.Encode()) >= RequestPayload {
 		t.Fatalf("the largest request does not fit: %d bytes", len(largest.Encode()))
@@ -372,10 +394,11 @@ func TestCheck(t *testing.T) { // AG-5, AG-9
 		{"record expired", func(_ *Request, rec *items.AgentRecord) { rec.Expires = t0 }, t0, ErrRecordExpired, ""},
 		{"record valid", func(_ *Request, rec *items.AgentRecord) { rec.Expires = t0 + 1 }, t0, nil, "forgejo"},
 		{"unknown handle", func(r *Request, _ *items.AgentRecord) { r.Handle = "aws" }, t0, ErrNotAllowed, ""},
-		{"other host", func(r *Request, _ *items.AgentRecord) { r.Host = "upload.example.org" }, t0, ErrNotAllowed, ""},
+		{"other host", func(r *Request, _ *items.AgentRecord) { r.Hosts = []string{"upload.example.org"} }, t0, ErrNotAllowed, ""},
+		{"one other host", func(r *Request, _ *items.AgentRecord) { r.Hosts = append(r.Hosts, "upload.example.org") }, t0, ErrNotAllowed, ""},
 		{"plain refused", func(r *Request, _ *items.AgentRecord) { r.Mode = ModePlain }, t0, ErrNotAllowed, ""},
 		{"plain allowed", func(r *Request, _ *items.AgentRecord) {
-			r.Mode, r.Handle, r.Host = ModePlain, "pypi", "upload.example.org"
+			r.Mode, r.Handle, r.Hosts = ModePlain, "pypi", []string{"upload.example.org"}
 		}, t0, nil, "pypi"},
 	}
 	for _, tc := range cases {

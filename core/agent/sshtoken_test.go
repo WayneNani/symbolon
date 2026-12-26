@@ -35,7 +35,7 @@ func newSSHWorld(t *testing.T) *sshWorld {
 
 func (s *sshWorld) params() Params {
 	p := s.world.params()
-	p.Handle, p.Host, p.SSHKey = "web", "web-01.example.org", s.key.PublicBlob()
+	p.Handle, p.Hosts, p.SSHKey = "web", []string{"web-01.example.org"}, s.key.PublicBlob()
 	return p
 }
 
@@ -88,11 +88,17 @@ func TestSSHRequest(t *testing.T) { // AG-20
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// A certificate is for one host.
+	two := s.params()
+	two.Hosts = []string{"a.example.org", "b.example.org"}
+	if _, err := NewRequest(two, t0); !errors.Is(err, ErrInvalid) {
+		t.Errorf("two hosts: %v", err)
+	}
 	// The largest request with an SSH key still fits the padded payload (the key adds 60 bytes).
 	label := strings.Repeat("a", 63)
 	largest := &Request{V: Version, Account: logs.ID{1}, Agent: logs.ID{2}, Request: logs.ID{3},
-		Handle: strings.Repeat("h", 63), Host: strings.Join([]string{label, label, label, strings.Repeat("b", 61)}, ".") +
-			":65535", Mode: ModeProxy, Window: items.MaxAgentWindow, Purpose: strings.Repeat("p", MaxPurpose),
+		Handle: strings.Repeat("h", 63), Hosts: []string{strings.Join([]string{label, label, label, strings.Repeat("b", 61)}, ".") +
+			":65535"}, Mode: ModeProxy, Window: items.MaxAgentWindow, Purpose: strings.Repeat("p", MaxPurpose),
 		Created: ^uint64(0), SSHKey: s.key.PublicBlob()}
 	if !largest.valid() || len(largest.Encode()) >= RequestPayload {
 		t.Fatalf("the largest request does not fit: %d bytes", len(largest.Encode()))

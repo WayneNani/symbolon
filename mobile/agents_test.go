@@ -117,7 +117,7 @@ func (s *agentScene) requests() []*AgentRequest {
 func TestAgentHint(t *testing.T) {
 	s := newAgentScene(t)
 	w, app := s.w, s.p.app
-	first := w.ask(s.m, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60})
+	first := w.ask(s.m, agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60})
 	s.requests()
 	must(t, app.DecideAgent(first.Request.String(), first.Hash().String(), false))
 	d, err := w.decision(s.m, first)
@@ -131,7 +131,7 @@ func TestAgentHint(t *testing.T) {
 	wantCode(t, err, vaultapp.CodeLocked)
 
 	r, err := agent.NewRequest(agent.Params{Account: first.Account, Agent: first.Agent, Handle: "forgejo",
-		Host: "api.example.org", Mode: agent.ModeProxy, Window: 60, Purpose: "push the tag"}, uint64(time.Now().Unix()))
+		Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60, Purpose: "push the tag"}, uint64(time.Now().Unix()))
 	must(t, err)
 	slot := append(bytes.Clone(r.Agent[:]), r.SealHint(d.HintKey)...)
 	h, err := OpenAgentHint(table, slot)
@@ -151,11 +151,11 @@ func TestAgentRequestsAndDecisions(t *testing.T) { // spec/23 §5, AG-9, AG-10, 
 	}
 	key, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	must(t, err)
-	w.ask(s.m, agent.Params{Handle: "forgejo", Host: "evil.example.org", Mode: agent.ModeProxy, Window: 60}) // refused (AG-9)
-	tok := w.ask(s.m, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 600,
+	w.ask(s.m, agent.Params{Handle: "forgejo", Hosts: []string{"evil.example.org"}, Mode: agent.ModeProxy, Window: 60}) // refused (AG-9)
+	tok := w.ask(s.m, agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 600,
 		Purpose: "push the tag"})
-	otp := w.ask(s.m, agent.Params{Handle: "otp", Host: "pypi.org", Mode: agent.ModePlain, Window: 300})
-	ssh := w.ask(s.m, agent.Params{Handle: "web", Host: "web-01.example.org", Mode: agent.ModeProxy, Window: 60,
+	otp := w.ask(s.m, agent.Params{Handle: "otp", Hosts: []string{"pypi.org"}, Mode: agent.ModePlain, Window: 300})
+	ssh := w.ask(s.m, agent.Params{Handle: "web", Hosts: []string{"web-01.example.org"}, Mode: agent.ModeProxy, Window: 60,
 		SSHKey: key.PublicBlob()})
 	got := s.requests()
 	if len(got) != 3 {
@@ -165,7 +165,7 @@ func TestAgentRequestsAndDecisions(t *testing.T) { // spec/23 §5, AG-9, AG-10, 
 		h := r.Hash()
 		if got[i].ID != r.Request.String() || got[i].Hash != logs.Hash(h).String() || got[i].Confirm != r.ConfirmCode() ||
 			got[i].Agent != "claude-ci" || got[i].AgentFingerprint != s.m.Identity().Fingerprint() ||
-			got[i].Handle != r.Handle || got[i].Destination != r.Host || got[i].Mode != r.Mode || got[i].RequestedAt == "" {
+			got[i].Handle != r.Handle || got[i].Destination != r.Destination() || got[i].Mode != r.Mode || got[i].RequestedAt == "" {
 			t.Fatalf("request %d: %+v", i, got[i])
 		}
 	}
@@ -236,7 +236,7 @@ func TestAgentSSHGrant(t *testing.T) {
 	s := newAgentScene(t)
 	key, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	must(t, err)
-	r := s.w.ask(s.m, agent.Params{Handle: "web", Host: "web-01.example.org", Mode: agent.ModeProxy, Window: 60,
+	r := s.w.ask(s.m, agent.Params{Handle: "web", Hosts: []string{"web-01.example.org"}, Mode: agent.ModeProxy, Window: 60,
 		SSHKey: key.PublicBlob()})
 	got := s.requests()
 	if len(got) != 1 {
@@ -259,12 +259,12 @@ func TestAgentSSHGrant(t *testing.T) {
 func TestAgentChangedRequest(t *testing.T) {
 	s := newAgentScene(t)
 	w, app := s.w, s.p.app
-	shown := w.ask(s.m, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60})
+	shown := w.ask(s.m, agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60})
 	got := s.requests()
 	if len(got) != 1 {
 		t.Fatalf("%d requests", len(got))
 	}
-	swapped, env := w.seal(s.m, agent.Params{Handle: "otp", Host: "pypi.org", Mode: agent.ModePlain, Window: 300},
+	swapped, env := w.seal(s.m, agent.Params{Handle: "otp", Hosts: []string{"pypi.org"}, Mode: agent.ModePlain, Window: 300},
 		shown.Request)
 	s.p.net.relay = func(list []sync.AgentListing) []sync.AgentListing {
 		for i := range list {

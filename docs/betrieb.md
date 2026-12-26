@@ -1186,7 +1186,8 @@ Anfragen im Server in der letzten Stufe davor.
 Gemessen am 2026-12-26 (Desktop-Prozessor mit 8 Kernen, alles auf einem Rechner): Bis 160 Vorgänge je Sekunde dauern 95 % der
 Syncs ohne Neues unter 20 ms, der gespeicherten Einträge unter 80 ms und der ersten Syncs mit 200 Einträgen unter
 0,7 s; bei 320 je Sekunde staut es sich. Server, Datenbank und Geräte teilen sich dabei den Rechner. Nicht enthalten
-sind das Netz, der Reverse Proxy und die Rate Limits je Client-Adresse (OI-344).
+sind das Netz, der Reverse Proxy und die Rate Limits je Client-Adresse. Diese strecken große Arbeiten eines einzelnen
+Geräts: 200 Anfragen gehen sofort, dann 20 je Sekunde; der Client wartet so lange.
 
 ## Release
 

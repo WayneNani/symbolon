@@ -187,7 +187,9 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Tests with race detector (cmd/symbolon)
-        run: make race-cli SHARD=${{ matrix.part }} SHARDS=${{ strategy.job-total }}
+        env:
+          SHARDS: ${{ strategy.job-total }}
+        run: make race-cli SHARD=${{ matrix.part }} SHARDS="$SHARDS"
 
   # The crypto with runtime/secret (spec/01 §14, MH-4): everything builds with GOEXPERIMENT=runtimesecret, and the
   # packages whose secrets go through crypto.Erase pass their tests with it, the check that the stack is erased

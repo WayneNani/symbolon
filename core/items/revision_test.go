@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 )
 
@@ -102,57 +101,41 @@ func TestSealErrors(t *testing.T) {
 	}
 }
 
-func TestDecodeHeader(t *testing.T) {
+// TestDecodeBlobHeader: a header of another version is an unknown format; any other deviation from the v1 header is
+// damage.
+func TestDecodeBlobHeader(t *testing.T) {
 	f := newFixture(t)
 	s := f.seal(t, ID{1}, 0, login("a"))
-	hb := encode(t, s.Header)
-	h, err := DecodeHeader(hb)
-	if err != nil || *h != s.Header {
-		t.Fatalf("decode: %v", err)
-	}
-	m := map[string]any{"v": uint64(1), "vault": s.Header.Vault[:], "item": s.Header.Item[:], "rev": uint64(0),
-		"prev": (*Hash)(nil), "epoch": uint64(0), "ik_kid": s.Header.IKKid[:], "vault_log": s.Header.VaultLog, "author": s.Header.Author}
+	w := decodeWire(t, s.Bytes)
 	with := func(k string, v any) []byte {
-		c := map[string]any{}
-		for a, b := range m {
-			c[a] = b
-		}
+		h := map[string]any{"v": uint64(1), "vault": s.Header.Vault[:], "item": s.Header.Item[:], "rev": uint64(0),
+			"prev": (*Hash)(nil), "epoch": s.Header.Epoch, "ik_kid": s.Header.IKKid[:], "vault_log": s.Header.VaultLog,
+			"author": s.Header.Author}
+		h[k] = v
 		if v == nil {
-			delete(c, k)
-		} else {
-			c[k] = v
+			delete(h, k)
 		}
-		return encode(t, c)
+		return encode(t, map[string]any{"header": h, "wrapped_ik": w.WrappedIK, "body": w.Body, "sig": w.Sig})
 	}
-	if !bytes.Equal(with("v", uint64(1)), hb) {
-		t.Fatal("generic map encoding differs from Header")
+	if !bytes.Equal(with("v", uint64(1)), s.Bytes) {
+		t.Fatal("generic map encoding differs from the blob")
 	}
-	renamed := with("rev", nil)
-	renamed = encode(t, func() map[string]any {
-		var x map[string]any
-		_ = cbor.Unmarshal(renamed, &x)
-		x["revision"] = uint64(0)
-		return x
-	}())
 	for name, tc := range map[string]struct {
 		b    []byte
 		want error
 	}{
-		"too-large":        {make([]byte, MaxHeaderSize+1), ErrIntegrity},
-		"not-cbor":         {[]byte{0xff}, ErrIntegrity},
-		"not-canonical":    {[]byte{0x18, 0x01}, ErrIntegrity},
-		"array":            {encode(t, []uint64{1}), ErrUnknownFormat},
-		"missing-key":      {with("epoch", nil), ErrUnknownFormat},
-		"extra-key":        {with("cipher", "aes-cbc"), ErrUnknownFormat},
-		"renamed-key":      {renamed, ErrUnknownFormat},
-		"G5/version-2":     {with("v", uint64(2)), ErrUnknownFormat},
-		"G5/version-0":     {with("v", uint64(0)), ErrUnknownFormat},
-		"version-negative": {with("v", int64(-1)), ErrUnknownFormat},
-		"version-text":     {with("v", "1"), ErrUnknownFormat},
-		"short-vault":      {with("vault", []byte{1, 2}), ErrIntegrity},
-		"rev-as-text":      {with("rev", "0"), ErrIntegrity},
+		"missing-key":        {with("epoch", nil), ErrIntegrity},
+		"extra-key":          {with("cipher", "aes-cbc"), ErrIntegrity},
+		"G5/version-0":       {with("v", uint64(0)), ErrUnknownFormat},
+		"version-negative":   {with("v", int64(-1)), ErrUnknownFormat},
+		"version-text":       {with("v", "1"), ErrUnknownFormat},
+		"version-missing":    {with("v", nil), ErrUnknownFormat},
+		"short-vault":        {with("vault", []byte{1, 2}), ErrIntegrity},
+		"rev-as-text":        {with("rev", "0"), ErrIntegrity},
+		"HI-1/rev-no-prev":   {with("rev", uint64(1)), ErrIntegrity},
+		"HI-1/prev-at-rev-0": {with("prev", &Hash{1}), ErrIntegrity},
 	} {
-		if _, err := DecodeHeader(tc.b); !errors.Is(err, tc.want) {
+		if _, err := DecodeBlob(tc.b); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 	}

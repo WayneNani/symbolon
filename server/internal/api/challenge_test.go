@@ -24,15 +24,15 @@ func beginAuthority(t *testing.T, c *client) signInAttempt {
 	t.Helper()
 	ctx := context.Background()
 	anon := c.e.anonymous()
-	begin := must(anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{AccountId: c.account[:],
-		AuthorityId: c.authority[:]})))
+	begin := must(anon.auth.BeginAuthoritySignIn(ctx, &symbolonv1.BeginAuthoritySignInRequest{AccountId: c.account[:],
+		AuthorityId: c.authority[:]}))
 	session := crypto.GenerateSessionKey()
-	msg := auth.SignInMessage(origin, c.account[:], c.authority[:], begin.Msg.GetChallenge(), session.Public().Bytes())
+	msg := auth.SignInMessage(origin, c.account[:], c.authority[:], begin.GetChallenge(), session.Public().Bytes())
 	sig := must(c.keys.Sign(auth.LabelSignIn, msg))
-	token := begin.Msg.GetChallengeId()
+	token := begin.GetChallengeId()
 	return signInAttempt{token: token, finish: func() error {
-		_, err := anon.auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{ChallengeId: token,
-			AuthoritySignature: sig.Bytes(), SessionKey: session.Public().Bytes()}))
+		_, err := anon.auth.FinishAuthoritySignIn(ctx, &symbolonv1.FinishAuthoritySignInRequest{ChallengeId: token,
+			AuthoritySignature: sig.Bytes(), SessionKey: session.Public().Bytes()})
 		return err
 	}}
 }
@@ -42,15 +42,15 @@ func beginMachine(t *testing.T, c *client, machine [16]byte, keys *crypto.Author
 	t.Helper()
 	ctx := context.Background()
 	anon := c.e.anonymous()
-	begin := must(anon.machine.BeginMachineSignIn(ctx, req(&symbolonv1.BeginMachineSignInRequest{AccountId: c.account[:],
-		MachineId: machine[:]})))
+	begin := must(anon.machine.BeginMachineSignIn(ctx, &symbolonv1.BeginMachineSignInRequest{AccountId: c.account[:],
+		MachineId: machine[:]}))
 	session := crypto.GenerateSessionKey()
-	msg := auth.SignInMessage(origin, c.account[:], machine[:], begin.Msg.GetChallenge(), session.Public().Bytes())
+	msg := auth.SignInMessage(origin, c.account[:], machine[:], begin.GetChallenge(), session.Public().Bytes())
 	sig := must(keys.Sign(auth.LabelSignIn, msg))
-	token := begin.Msg.GetChallengeId()
+	token := begin.GetChallengeId()
 	return signInAttempt{token: token, finish: func() error {
-		_, err := anon.machine.FinishMachineSignIn(ctx, req(&symbolonv1.FinishMachineSignInRequest{ChallengeId: token,
-			Signature: sig.Bytes(), SessionKey: session.Public().Bytes()}))
+		_, err := anon.machine.FinishMachineSignIn(ctx, &symbolonv1.FinishMachineSignInRequest{ChallengeId: token,
+			Signature: sig.Bytes(), SessionKey: session.Public().Bytes()})
 		return err
 	}}
 }
@@ -61,13 +61,13 @@ func beginPasskey(t *testing.T, c *client, key *authenticator) signInAttempt {
 	ctx := context.Background()
 	anon := c.e.anonymous()
 	session := crypto.GenerateSessionKey()
-	begin := must(anon.auth.BeginWebAuthnLogin(ctx, req(&symbolonv1.BeginWebAuthnLoginRequest{AccountId: c.account[:],
-		SessionKey: session.Public().Bytes()})))
-	assertion := key.assert(begin.Msg.GetOptionsJson(), c.account[:], nil)
-	token := begin.Msg.GetChallengeId()
+	begin := must(anon.auth.BeginWebAuthnLogin(ctx, &symbolonv1.BeginWebAuthnLoginRequest{AccountId: c.account[:],
+		SessionKey: session.Public().Bytes()}))
+	assertion := key.assert(begin.GetOptionsJson(), c.account[:], nil)
+	token := begin.GetChallengeId()
 	return signInAttempt{token: token, finish: func() error {
-		_, err := anon.auth.FinishWebAuthnLogin(ctx, req(&symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: token,
-			AssertionJson: assertion}))
+		_, err := anon.auth.FinishWebAuthnLogin(ctx, &symbolonv1.FinishWebAuthnLoginRequest{ChallengeId: token,
+			AssertionJson: assertion})
 		return err
 	}}
 }
@@ -163,8 +163,8 @@ func TestChallengeKeyOfAnotherInstance(t *testing.T) {
 		session := crypto.GenerateSessionKey()
 		msg := auth.SignInMessage(origin, alice.account[:], alice.authority[:], c.Tag, session.Public().Bytes())
 		sig := must(alice.keys.Sign(auth.LabelSignIn, msg))
-		_, err = e.anonymous().auth.FinishAuthoritySignIn(ctx, req(&symbolonv1.FinishAuthoritySignInRequest{ChallengeId: token,
-			AuthoritySignature: sig.Bytes(), SessionKey: session.Public().Bytes()}))
+		_, err = e.anonymous().auth.FinishAuthoritySignIn(ctx, &symbolonv1.FinishAuthoritySignInRequest{ChallengeId: token,
+			AuthoritySignature: sig.Bytes(), SessionKey: session.Public().Bytes()})
 		return err
 	}
 	e.now = func() time.Time { return start.Add(4 * time.Second) }
@@ -191,8 +191,8 @@ func TestChallengeStorageFailures(t *testing.T) {
 
 	restore = e.sabotage("challenge_keys", "app_owner")
 	e.now = func() time.Time { return start.Add(2 * time.Minute) } // the cached keys are too old
-	_, err := anon.auth.BeginAuthoritySignIn(ctx, req(&symbolonv1.BeginAuthoritySignInRequest{AccountId: alice.account[:],
-		AuthorityId: alice.authority[:]}))
+	_, err := anon.auth.BeginAuthoritySignIn(ctx, &symbolonv1.BeginAuthoritySignInRequest{AccountId: alice.account[:],
+		AuthorityId: alice.authority[:]})
 	expect(t, "begin without the keys", err, connect.CodeInternal)
 	expect(t, "finish without the keys", b.finish(), connect.CodeInternal)
 	restore()

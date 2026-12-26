@@ -290,7 +290,6 @@ func TestDecodeLimitsBeforeDecoding(t *testing.T) {
 		want   error
 	}{
 		{"DecodeSignedHead", MaxHeadSize, func(b []byte) error { _, err := DecodeSignedHead(b); return err }, ErrIntegrity},
-		{"DecodeHeader", MaxHeaderSize, func(b []byte) error { _, err := DecodeHeader(b); return err }, ErrIntegrity},
 		{"DecodeBlob", MaxBlobSize, func(b []byte) error { _, err := DecodeBlob(b); return err }, ErrIntegrity},
 		{"ParsePlain", MaxPlain, func(b []byte) error { _, err := ParsePlain(b); return err }, ErrUnknownFormat},
 	} {
@@ -493,14 +492,17 @@ func TestOpenChunkLimitBeforeHashing(t *testing.T) {
 	}
 }
 
-// TestCheckShapeNonCanonical checks that checkShape reports non-canonical input as ErrIntegrity, not as a foreign
-// format.
-func TestCheckShapeNonCanonical(t *testing.T) {
-	// {"v": 1} with the integer in a non-minimal two-byte form.
-	if err := checkShape([]byte{0xa1, 0x61, 'v', 0x18, 0x01}, []string{"v"}, ""); !errors.Is(err, ErrIntegrity) {
+// TestCheckShape checks that checkShape reports non-canonical input as ErrIntegrity, and as many keys as asked for but
+// not the same ones as a foreign format.
+func TestCheckShape(t *testing.T) {
+	// {"h": {"v": 1}} with the integer in a non-minimal two-byte form.
+	if err := checkShape([]byte{0xa1, 0x61, 'h', 0xa1, 0x61, 'v', 0x18, 0x01}, []string{"h"}, "h"); !errors.Is(err, ErrIntegrity) {
 		t.Fatal(err)
 	}
-	if err := checkShape([]byte{0xa1, 0x61, 'v', 0x01}, []string{"v"}, ""); err != nil {
+	if err := checkShape([]byte{0xa1, 0x61, 'h', 0xa1, 0x61, 'v', 0x01}, []string{"h"}, "h"); err != nil {
 		t.Fatal("control", err)
+	}
+	if err := checkShape([]byte{0xa1, 0x61, 'h', 0xa1, 0x61, 'v', 0x01}, []string{"b"}, "h"); !errors.Is(err, ErrUnknownFormat) {
+		t.Fatal("other key", err)
 	}
 }

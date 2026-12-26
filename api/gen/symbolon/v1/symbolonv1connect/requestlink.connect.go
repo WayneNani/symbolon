@@ -63,27 +63,27 @@ const (
 type RequestLinkServiceClient interface {
 	// CreateRequestLink stores a request of the caller's account (RL-10). The server parses the terms strictly and
 	// enforces the expiry and submission limit stated in them.
-	CreateRequestLink(context.Context, *connect.Request[v1.CreateRequestLinkRequest]) (*connect.Response[v1.CreateRequestLinkResponse], error)
+	CreateRequestLink(context.Context, *v1.CreateRequestLinkRequest) (*v1.CreateRequestLinkResponse, error)
 	// ListRequestLinks returns the caller's requests with their state and counts, never terms, form, verifier or
 	// state.
-	ListRequestLinks(context.Context, *connect.Request[v1.ListRequestLinksRequest]) (*connect.Response[v1.ListRequestLinksResponse], error)
+	ListRequestLinks(context.Context, *v1.ListRequestLinksRequest) (*v1.ListRequestLinksResponse, error)
 	// GetRequestInbox returns the stored state of one request of the caller and its pending submissions.
-	GetRequestInbox(context.Context, *connect.Request[v1.GetRequestInboxRequest]) (*connect.Response[v1.GetRequestInboxResponse], error)
+	GetRequestInbox(context.Context, *v1.GetRequestInboxRequest) (*v1.GetRequestInboxResponse, error)
 	// DeleteRequestSubmission removes one pending submission of a request of the caller (after import or discard).
-	DeleteRequestSubmission(context.Context, *connect.Request[v1.DeleteRequestSubmissionRequest]) (*connect.Response[v1.DeleteRequestSubmissionResponse], error)
+	DeleteRequestSubmission(context.Context, *v1.DeleteRequestSubmissionRequest) (*v1.DeleteRequestSubmissionResponse, error)
 	// RevokeRequestLink ends a request of the caller now (RL-14): the sealed form and the verifier are deleted, no more
 	// fetches or submissions; pending submissions stay readable.
-	RevokeRequestLink(context.Context, *connect.Request[v1.RevokeRequestLinkRequest]) (*connect.Response[v1.RevokeRequestLinkResponse], error)
+	RevokeRequestLink(context.Context, *v1.RevokeRequestLinkRequest) (*v1.RevokeRequestLinkResponse, error)
 	// OpenRequestLink is the submitter page's first fetch (RL-12): with the right access secret it returns terms and
 	// sealed form. A wrong access secret counts a failed attempt (PermissionDenied); a request that is gone, used up,
 	// revoked, locked or expired is NotFound.
-	OpenRequestLink(context.Context, *connect.Request[v1.OpenRequestLinkRequest]) (*connect.Response[v1.OpenRequestLinkResponse], error)
+	OpenRequestLink(context.Context, *v1.OpenRequestLinkRequest) (*v1.OpenRequestLinkResponse, error)
 	// SubmitRequestLink stores one submission (RL-12); the last allowed one ends the request in the same transaction.
 	// Errors as OpenRequestLink.
-	SubmitRequestLink(context.Context, *connect.Request[v1.SubmitRequestLinkRequest]) (*connect.Response[v1.SubmitRequestLinkResponse], error)
+	SubmitRequestLink(context.Context, *v1.SubmitRequestLinkRequest) (*v1.SubmitRequestLinkResponse, error)
 	// SendRequestLinkCode queues a one-time code for the sealed address of a request with email (spec/18 §10 MC-5).
 	// Errors as SendShareLinkCode. Served only with SYMBOLON_MAIL_CONFIRM=on.
-	SendRequestLinkCode(context.Context, *connect.Request[v1.SendRequestLinkCodeRequest]) (*connect.Response[v1.SendRequestLinkCodeResponse], error)
+	SendRequestLinkCode(context.Context, *v1.SendRequestLinkCodeRequest) (*v1.SendRequestLinkCodeResponse, error)
 }
 
 // NewRequestLinkServiceClient constructs a client for the symbolon.v1.RequestLinkService service.
@@ -161,70 +161,102 @@ type requestLinkServiceClient struct {
 }
 
 // CreateRequestLink calls symbolon.v1.RequestLinkService.CreateRequestLink.
-func (c *requestLinkServiceClient) CreateRequestLink(ctx context.Context, req *connect.Request[v1.CreateRequestLinkRequest]) (*connect.Response[v1.CreateRequestLinkResponse], error) {
-	return c.createRequestLink.CallUnary(ctx, req)
+func (c *requestLinkServiceClient) CreateRequestLink(ctx context.Context, req *v1.CreateRequestLinkRequest) (*v1.CreateRequestLinkResponse, error) {
+	response, err := c.createRequestLink.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListRequestLinks calls symbolon.v1.RequestLinkService.ListRequestLinks.
-func (c *requestLinkServiceClient) ListRequestLinks(ctx context.Context, req *connect.Request[v1.ListRequestLinksRequest]) (*connect.Response[v1.ListRequestLinksResponse], error) {
-	return c.listRequestLinks.CallUnary(ctx, req)
+func (c *requestLinkServiceClient) ListRequestLinks(ctx context.Context, req *v1.ListRequestLinksRequest) (*v1.ListRequestLinksResponse, error) {
+	response, err := c.listRequestLinks.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetRequestInbox calls symbolon.v1.RequestLinkService.GetRequestInbox.
-func (c *requestLinkServiceClient) GetRequestInbox(ctx context.Context, req *connect.Request[v1.GetRequestInboxRequest]) (*connect.Response[v1.GetRequestInboxResponse], error) {
-	return c.getRequestInbox.CallUnary(ctx, req)
+func (c *requestLinkServiceClient) GetRequestInbox(ctx context.Context, req *v1.GetRequestInboxRequest) (*v1.GetRequestInboxResponse, error) {
+	response, err := c.getRequestInbox.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // DeleteRequestSubmission calls symbolon.v1.RequestLinkService.DeleteRequestSubmission.
-func (c *requestLinkServiceClient) DeleteRequestSubmission(ctx context.Context, req *connect.Request[v1.DeleteRequestSubmissionRequest]) (*connect.Response[v1.DeleteRequestSubmissionResponse], error) {
-	return c.deleteRequestSubmission.CallUnary(ctx, req)
+func (c *requestLinkServiceClient) DeleteRequestSubmission(ctx context.Context, req *v1.DeleteRequestSubmissionRequest) (*v1.DeleteRequestSubmissionResponse, error) {
+	response, err := c.deleteRequestSubmission.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RevokeRequestLink calls symbolon.v1.RequestLinkService.RevokeRequestLink.
-func (c *requestLinkServiceClient) RevokeRequestLink(ctx context.Context, req *connect.Request[v1.RevokeRequestLinkRequest]) (*connect.Response[v1.RevokeRequestLinkResponse], error) {
-	return c.revokeRequestLink.CallUnary(ctx, req)
+func (c *requestLinkServiceClient) RevokeRequestLink(ctx context.Context, req *v1.RevokeRequestLinkRequest) (*v1.RevokeRequestLinkResponse, error) {
+	response, err := c.revokeRequestLink.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // OpenRequestLink calls symbolon.v1.RequestLinkService.OpenRequestLink.
-func (c *requestLinkServiceClient) OpenRequestLink(ctx context.Context, req *connect.Request[v1.OpenRequestLinkRequest]) (*connect.Response[v1.OpenRequestLinkResponse], error) {
-	return c.openRequestLink.CallUnary(ctx, req)
+func (c *requestLinkServiceClient) OpenRequestLink(ctx context.Context, req *v1.OpenRequestLinkRequest) (*v1.OpenRequestLinkResponse, error) {
+	response, err := c.openRequestLink.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // SubmitRequestLink calls symbolon.v1.RequestLinkService.SubmitRequestLink.
-func (c *requestLinkServiceClient) SubmitRequestLink(ctx context.Context, req *connect.Request[v1.SubmitRequestLinkRequest]) (*connect.Response[v1.SubmitRequestLinkResponse], error) {
-	return c.submitRequestLink.CallUnary(ctx, req)
+func (c *requestLinkServiceClient) SubmitRequestLink(ctx context.Context, req *v1.SubmitRequestLinkRequest) (*v1.SubmitRequestLinkResponse, error) {
+	response, err := c.submitRequestLink.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // SendRequestLinkCode calls symbolon.v1.RequestLinkService.SendRequestLinkCode.
-func (c *requestLinkServiceClient) SendRequestLinkCode(ctx context.Context, req *connect.Request[v1.SendRequestLinkCodeRequest]) (*connect.Response[v1.SendRequestLinkCodeResponse], error) {
-	return c.sendRequestLinkCode.CallUnary(ctx, req)
+func (c *requestLinkServiceClient) SendRequestLinkCode(ctx context.Context, req *v1.SendRequestLinkCodeRequest) (*v1.SendRequestLinkCodeResponse, error) {
+	response, err := c.sendRequestLinkCode.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RequestLinkServiceHandler is an implementation of the symbolon.v1.RequestLinkService service.
 type RequestLinkServiceHandler interface {
 	// CreateRequestLink stores a request of the caller's account (RL-10). The server parses the terms strictly and
 	// enforces the expiry and submission limit stated in them.
-	CreateRequestLink(context.Context, *connect.Request[v1.CreateRequestLinkRequest]) (*connect.Response[v1.CreateRequestLinkResponse], error)
+	CreateRequestLink(context.Context, *v1.CreateRequestLinkRequest) (*v1.CreateRequestLinkResponse, error)
 	// ListRequestLinks returns the caller's requests with their state and counts, never terms, form, verifier or
 	// state.
-	ListRequestLinks(context.Context, *connect.Request[v1.ListRequestLinksRequest]) (*connect.Response[v1.ListRequestLinksResponse], error)
+	ListRequestLinks(context.Context, *v1.ListRequestLinksRequest) (*v1.ListRequestLinksResponse, error)
 	// GetRequestInbox returns the stored state of one request of the caller and its pending submissions.
-	GetRequestInbox(context.Context, *connect.Request[v1.GetRequestInboxRequest]) (*connect.Response[v1.GetRequestInboxResponse], error)
+	GetRequestInbox(context.Context, *v1.GetRequestInboxRequest) (*v1.GetRequestInboxResponse, error)
 	// DeleteRequestSubmission removes one pending submission of a request of the caller (after import or discard).
-	DeleteRequestSubmission(context.Context, *connect.Request[v1.DeleteRequestSubmissionRequest]) (*connect.Response[v1.DeleteRequestSubmissionResponse], error)
+	DeleteRequestSubmission(context.Context, *v1.DeleteRequestSubmissionRequest) (*v1.DeleteRequestSubmissionResponse, error)
 	// RevokeRequestLink ends a request of the caller now (RL-14): the sealed form and the verifier are deleted, no more
 	// fetches or submissions; pending submissions stay readable.
-	RevokeRequestLink(context.Context, *connect.Request[v1.RevokeRequestLinkRequest]) (*connect.Response[v1.RevokeRequestLinkResponse], error)
+	RevokeRequestLink(context.Context, *v1.RevokeRequestLinkRequest) (*v1.RevokeRequestLinkResponse, error)
 	// OpenRequestLink is the submitter page's first fetch (RL-12): with the right access secret it returns terms and
 	// sealed form. A wrong access secret counts a failed attempt (PermissionDenied); a request that is gone, used up,
 	// revoked, locked or expired is NotFound.
-	OpenRequestLink(context.Context, *connect.Request[v1.OpenRequestLinkRequest]) (*connect.Response[v1.OpenRequestLinkResponse], error)
+	OpenRequestLink(context.Context, *v1.OpenRequestLinkRequest) (*v1.OpenRequestLinkResponse, error)
 	// SubmitRequestLink stores one submission (RL-12); the last allowed one ends the request in the same transaction.
 	// Errors as OpenRequestLink.
-	SubmitRequestLink(context.Context, *connect.Request[v1.SubmitRequestLinkRequest]) (*connect.Response[v1.SubmitRequestLinkResponse], error)
+	SubmitRequestLink(context.Context, *v1.SubmitRequestLinkRequest) (*v1.SubmitRequestLinkResponse, error)
 	// SendRequestLinkCode queues a one-time code for the sealed address of a request with email (spec/18 §10 MC-5).
 	// Errors as SendShareLinkCode. Served only with SYMBOLON_MAIL_CONFIRM=on.
-	SendRequestLinkCode(context.Context, *connect.Request[v1.SendRequestLinkCodeRequest]) (*connect.Response[v1.SendRequestLinkCodeResponse], error)
+	SendRequestLinkCode(context.Context, *v1.SendRequestLinkCodeRequest) (*v1.SendRequestLinkCodeResponse, error)
 }
 
 // NewRequestLinkServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -234,49 +266,49 @@ type RequestLinkServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewRequestLinkServiceHandler(svc RequestLinkServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	requestLinkServiceMethods := v1.File_symbolon_v1_requestlink_proto.Services().ByName("RequestLinkService").Methods()
-	requestLinkServiceCreateRequestLinkHandler := connect.NewUnaryHandler(
+	requestLinkServiceCreateRequestLinkHandler := connect.NewUnaryHandlerSimple(
 		RequestLinkServiceCreateRequestLinkProcedure,
 		svc.CreateRequestLink,
 		connect.WithSchema(requestLinkServiceMethods.ByName("CreateRequestLink")),
 		connect.WithHandlerOptions(opts...),
 	)
-	requestLinkServiceListRequestLinksHandler := connect.NewUnaryHandler(
+	requestLinkServiceListRequestLinksHandler := connect.NewUnaryHandlerSimple(
 		RequestLinkServiceListRequestLinksProcedure,
 		svc.ListRequestLinks,
 		connect.WithSchema(requestLinkServiceMethods.ByName("ListRequestLinks")),
 		connect.WithHandlerOptions(opts...),
 	)
-	requestLinkServiceGetRequestInboxHandler := connect.NewUnaryHandler(
+	requestLinkServiceGetRequestInboxHandler := connect.NewUnaryHandlerSimple(
 		RequestLinkServiceGetRequestInboxProcedure,
 		svc.GetRequestInbox,
 		connect.WithSchema(requestLinkServiceMethods.ByName("GetRequestInbox")),
 		connect.WithHandlerOptions(opts...),
 	)
-	requestLinkServiceDeleteRequestSubmissionHandler := connect.NewUnaryHandler(
+	requestLinkServiceDeleteRequestSubmissionHandler := connect.NewUnaryHandlerSimple(
 		RequestLinkServiceDeleteRequestSubmissionProcedure,
 		svc.DeleteRequestSubmission,
 		connect.WithSchema(requestLinkServiceMethods.ByName("DeleteRequestSubmission")),
 		connect.WithHandlerOptions(opts...),
 	)
-	requestLinkServiceRevokeRequestLinkHandler := connect.NewUnaryHandler(
+	requestLinkServiceRevokeRequestLinkHandler := connect.NewUnaryHandlerSimple(
 		RequestLinkServiceRevokeRequestLinkProcedure,
 		svc.RevokeRequestLink,
 		connect.WithSchema(requestLinkServiceMethods.ByName("RevokeRequestLink")),
 		connect.WithHandlerOptions(opts...),
 	)
-	requestLinkServiceOpenRequestLinkHandler := connect.NewUnaryHandler(
+	requestLinkServiceOpenRequestLinkHandler := connect.NewUnaryHandlerSimple(
 		RequestLinkServiceOpenRequestLinkProcedure,
 		svc.OpenRequestLink,
 		connect.WithSchema(requestLinkServiceMethods.ByName("OpenRequestLink")),
 		connect.WithHandlerOptions(opts...),
 	)
-	requestLinkServiceSubmitRequestLinkHandler := connect.NewUnaryHandler(
+	requestLinkServiceSubmitRequestLinkHandler := connect.NewUnaryHandlerSimple(
 		RequestLinkServiceSubmitRequestLinkProcedure,
 		svc.SubmitRequestLink,
 		connect.WithSchema(requestLinkServiceMethods.ByName("SubmitRequestLink")),
 		connect.WithHandlerOptions(opts...),
 	)
-	requestLinkServiceSendRequestLinkCodeHandler := connect.NewUnaryHandler(
+	requestLinkServiceSendRequestLinkCodeHandler := connect.NewUnaryHandlerSimple(
 		RequestLinkServiceSendRequestLinkCodeProcedure,
 		svc.SendRequestLinkCode,
 		connect.WithSchema(requestLinkServiceMethods.ByName("SendRequestLinkCode")),
@@ -309,34 +341,34 @@ func NewRequestLinkServiceHandler(svc RequestLinkServiceHandler, opts ...connect
 // UnimplementedRequestLinkServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedRequestLinkServiceHandler struct{}
 
-func (UnimplementedRequestLinkServiceHandler) CreateRequestLink(context.Context, *connect.Request[v1.CreateRequestLinkRequest]) (*connect.Response[v1.CreateRequestLinkResponse], error) {
+func (UnimplementedRequestLinkServiceHandler) CreateRequestLink(context.Context, *v1.CreateRequestLinkRequest) (*v1.CreateRequestLinkResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.CreateRequestLink is not implemented"))
 }
 
-func (UnimplementedRequestLinkServiceHandler) ListRequestLinks(context.Context, *connect.Request[v1.ListRequestLinksRequest]) (*connect.Response[v1.ListRequestLinksResponse], error) {
+func (UnimplementedRequestLinkServiceHandler) ListRequestLinks(context.Context, *v1.ListRequestLinksRequest) (*v1.ListRequestLinksResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.ListRequestLinks is not implemented"))
 }
 
-func (UnimplementedRequestLinkServiceHandler) GetRequestInbox(context.Context, *connect.Request[v1.GetRequestInboxRequest]) (*connect.Response[v1.GetRequestInboxResponse], error) {
+func (UnimplementedRequestLinkServiceHandler) GetRequestInbox(context.Context, *v1.GetRequestInboxRequest) (*v1.GetRequestInboxResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.GetRequestInbox is not implemented"))
 }
 
-func (UnimplementedRequestLinkServiceHandler) DeleteRequestSubmission(context.Context, *connect.Request[v1.DeleteRequestSubmissionRequest]) (*connect.Response[v1.DeleteRequestSubmissionResponse], error) {
+func (UnimplementedRequestLinkServiceHandler) DeleteRequestSubmission(context.Context, *v1.DeleteRequestSubmissionRequest) (*v1.DeleteRequestSubmissionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.DeleteRequestSubmission is not implemented"))
 }
 
-func (UnimplementedRequestLinkServiceHandler) RevokeRequestLink(context.Context, *connect.Request[v1.RevokeRequestLinkRequest]) (*connect.Response[v1.RevokeRequestLinkResponse], error) {
+func (UnimplementedRequestLinkServiceHandler) RevokeRequestLink(context.Context, *v1.RevokeRequestLinkRequest) (*v1.RevokeRequestLinkResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.RevokeRequestLink is not implemented"))
 }
 
-func (UnimplementedRequestLinkServiceHandler) OpenRequestLink(context.Context, *connect.Request[v1.OpenRequestLinkRequest]) (*connect.Response[v1.OpenRequestLinkResponse], error) {
+func (UnimplementedRequestLinkServiceHandler) OpenRequestLink(context.Context, *v1.OpenRequestLinkRequest) (*v1.OpenRequestLinkResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.OpenRequestLink is not implemented"))
 }
 
-func (UnimplementedRequestLinkServiceHandler) SubmitRequestLink(context.Context, *connect.Request[v1.SubmitRequestLinkRequest]) (*connect.Response[v1.SubmitRequestLinkResponse], error) {
+func (UnimplementedRequestLinkServiceHandler) SubmitRequestLink(context.Context, *v1.SubmitRequestLinkRequest) (*v1.SubmitRequestLinkResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.SubmitRequestLink is not implemented"))
 }
 
-func (UnimplementedRequestLinkServiceHandler) SendRequestLinkCode(context.Context, *connect.Request[v1.SendRequestLinkCodeRequest]) (*connect.Response[v1.SendRequestLinkCodeResponse], error) {
+func (UnimplementedRequestLinkServiceHandler) SendRequestLinkCode(context.Context, *v1.SendRequestLinkCodeRequest) (*v1.SendRequestLinkCodeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.RequestLinkService.SendRequestLinkCode is not implemented"))
 }

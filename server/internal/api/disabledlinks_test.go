@@ -80,7 +80,7 @@ func shareCalls(t *testing.T, name string, s *sharelink.Share, password, code st
 // requestCalls are the public calls on a request link, as shareCalls.
 func requestCalls(t *testing.T, name string, r *requestlink.Request, password, code string) []publicCall {
 	t.Helper()
-	sub := submitReq(t, r, password, "geheim").Msg
+	sub := submitReq(t, r, password, "geheim")
 	id, access := r.Link.ID[:], sub.GetAccess()
 	return []publicCall{
 		{name + ": open", api.OpenRequestLinkProcedure, id, access, func(id, access []byte) proto.Message {

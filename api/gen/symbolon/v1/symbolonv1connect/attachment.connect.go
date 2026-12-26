@@ -49,13 +49,13 @@ type AttachmentServiceClient interface {
 	// PutAttachmentChunk stores chunk `index` of an attachment of the vault (writers). Index 0 creates the attachment
 	// for the caller; index n needs index n - 1; one write per index; only the uploader adds chunks, only before the
 	// commit. A chunk that would exceed the vault or account quota is ResourceExhausted (AT-8).
-	PutAttachmentChunk(context.Context, *connect.Request[v1.PutAttachmentChunkRequest]) (*connect.Response[v1.PutAttachmentChunkResponse], error)
+	PutAttachmentChunk(context.Context, *v1.PutAttachmentChunkRequest) (*v1.PutAttachmentChunkResponse, error)
 	// CommitAttachment ends the upload: exactly the indexes 0 … chunks - 1 exist and all but the last are full
 	// chunks. Committing again with the same count succeeds. Uncommitted attachments are deleted after 24 hours.
-	CommitAttachment(context.Context, *connect.Request[v1.CommitAttachmentRequest]) (*connect.Response[v1.CommitAttachmentResponse], error)
+	CommitAttachment(context.Context, *v1.CommitAttachmentRequest) (*v1.CommitAttachmentResponse, error)
 	// GetAttachmentChunk returns chunk `index` of a committed attachment of the vault (readers). Every returned chunk
 	// is recorded in the audit log. A missing chunk is NotFound (the client reports it as withheld, AT-10).
-	GetAttachmentChunk(context.Context, *connect.Request[v1.GetAttachmentChunkRequest]) (*connect.Response[v1.GetAttachmentChunkResponse], error)
+	GetAttachmentChunk(context.Context, *v1.GetAttachmentChunkRequest) (*v1.GetAttachmentChunkResponse, error)
 }
 
 // NewAttachmentServiceClient constructs a client for the symbolon.v1.AttachmentService service. By
@@ -98,18 +98,30 @@ type attachmentServiceClient struct {
 }
 
 // PutAttachmentChunk calls symbolon.v1.AttachmentService.PutAttachmentChunk.
-func (c *attachmentServiceClient) PutAttachmentChunk(ctx context.Context, req *connect.Request[v1.PutAttachmentChunkRequest]) (*connect.Response[v1.PutAttachmentChunkResponse], error) {
-	return c.putAttachmentChunk.CallUnary(ctx, req)
+func (c *attachmentServiceClient) PutAttachmentChunk(ctx context.Context, req *v1.PutAttachmentChunkRequest) (*v1.PutAttachmentChunkResponse, error) {
+	response, err := c.putAttachmentChunk.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CommitAttachment calls symbolon.v1.AttachmentService.CommitAttachment.
-func (c *attachmentServiceClient) CommitAttachment(ctx context.Context, req *connect.Request[v1.CommitAttachmentRequest]) (*connect.Response[v1.CommitAttachmentResponse], error) {
-	return c.commitAttachment.CallUnary(ctx, req)
+func (c *attachmentServiceClient) CommitAttachment(ctx context.Context, req *v1.CommitAttachmentRequest) (*v1.CommitAttachmentResponse, error) {
+	response, err := c.commitAttachment.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetAttachmentChunk calls symbolon.v1.AttachmentService.GetAttachmentChunk.
-func (c *attachmentServiceClient) GetAttachmentChunk(ctx context.Context, req *connect.Request[v1.GetAttachmentChunkRequest]) (*connect.Response[v1.GetAttachmentChunkResponse], error) {
-	return c.getAttachmentChunk.CallUnary(ctx, req)
+func (c *attachmentServiceClient) GetAttachmentChunk(ctx context.Context, req *v1.GetAttachmentChunkRequest) (*v1.GetAttachmentChunkResponse, error) {
+	response, err := c.getAttachmentChunk.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // AttachmentServiceHandler is an implementation of the symbolon.v1.AttachmentService service.
@@ -117,13 +129,13 @@ type AttachmentServiceHandler interface {
 	// PutAttachmentChunk stores chunk `index` of an attachment of the vault (writers). Index 0 creates the attachment
 	// for the caller; index n needs index n - 1; one write per index; only the uploader adds chunks, only before the
 	// commit. A chunk that would exceed the vault or account quota is ResourceExhausted (AT-8).
-	PutAttachmentChunk(context.Context, *connect.Request[v1.PutAttachmentChunkRequest]) (*connect.Response[v1.PutAttachmentChunkResponse], error)
+	PutAttachmentChunk(context.Context, *v1.PutAttachmentChunkRequest) (*v1.PutAttachmentChunkResponse, error)
 	// CommitAttachment ends the upload: exactly the indexes 0 … chunks - 1 exist and all but the last are full
 	// chunks. Committing again with the same count succeeds. Uncommitted attachments are deleted after 24 hours.
-	CommitAttachment(context.Context, *connect.Request[v1.CommitAttachmentRequest]) (*connect.Response[v1.CommitAttachmentResponse], error)
+	CommitAttachment(context.Context, *v1.CommitAttachmentRequest) (*v1.CommitAttachmentResponse, error)
 	// GetAttachmentChunk returns chunk `index` of a committed attachment of the vault (readers). Every returned chunk
 	// is recorded in the audit log. A missing chunk is NotFound (the client reports it as withheld, AT-10).
-	GetAttachmentChunk(context.Context, *connect.Request[v1.GetAttachmentChunkRequest]) (*connect.Response[v1.GetAttachmentChunkResponse], error)
+	GetAttachmentChunk(context.Context, *v1.GetAttachmentChunkRequest) (*v1.GetAttachmentChunkResponse, error)
 }
 
 // NewAttachmentServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -133,19 +145,19 @@ type AttachmentServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewAttachmentServiceHandler(svc AttachmentServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	attachmentServiceMethods := v1.File_symbolon_v1_attachment_proto.Services().ByName("AttachmentService").Methods()
-	attachmentServicePutAttachmentChunkHandler := connect.NewUnaryHandler(
+	attachmentServicePutAttachmentChunkHandler := connect.NewUnaryHandlerSimple(
 		AttachmentServicePutAttachmentChunkProcedure,
 		svc.PutAttachmentChunk,
 		connect.WithSchema(attachmentServiceMethods.ByName("PutAttachmentChunk")),
 		connect.WithHandlerOptions(opts...),
 	)
-	attachmentServiceCommitAttachmentHandler := connect.NewUnaryHandler(
+	attachmentServiceCommitAttachmentHandler := connect.NewUnaryHandlerSimple(
 		AttachmentServiceCommitAttachmentProcedure,
 		svc.CommitAttachment,
 		connect.WithSchema(attachmentServiceMethods.ByName("CommitAttachment")),
 		connect.WithHandlerOptions(opts...),
 	)
-	attachmentServiceGetAttachmentChunkHandler := connect.NewUnaryHandler(
+	attachmentServiceGetAttachmentChunkHandler := connect.NewUnaryHandlerSimple(
 		AttachmentServiceGetAttachmentChunkProcedure,
 		svc.GetAttachmentChunk,
 		connect.WithSchema(attachmentServiceMethods.ByName("GetAttachmentChunk")),
@@ -168,14 +180,14 @@ func NewAttachmentServiceHandler(svc AttachmentServiceHandler, opts ...connect.H
 // UnimplementedAttachmentServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAttachmentServiceHandler struct{}
 
-func (UnimplementedAttachmentServiceHandler) PutAttachmentChunk(context.Context, *connect.Request[v1.PutAttachmentChunkRequest]) (*connect.Response[v1.PutAttachmentChunkResponse], error) {
+func (UnimplementedAttachmentServiceHandler) PutAttachmentChunk(context.Context, *v1.PutAttachmentChunkRequest) (*v1.PutAttachmentChunkResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AttachmentService.PutAttachmentChunk is not implemented"))
 }
 
-func (UnimplementedAttachmentServiceHandler) CommitAttachment(context.Context, *connect.Request[v1.CommitAttachmentRequest]) (*connect.Response[v1.CommitAttachmentResponse], error) {
+func (UnimplementedAttachmentServiceHandler) CommitAttachment(context.Context, *v1.CommitAttachmentRequest) (*v1.CommitAttachmentResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AttachmentService.CommitAttachment is not implemented"))
 }
 
-func (UnimplementedAttachmentServiceHandler) GetAttachmentChunk(context.Context, *connect.Request[v1.GetAttachmentChunkRequest]) (*connect.Response[v1.GetAttachmentChunkResponse], error) {
+func (UnimplementedAttachmentServiceHandler) GetAttachmentChunk(context.Context, *v1.GetAttachmentChunkRequest) (*v1.GetAttachmentChunkResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AttachmentService.GetAttachmentChunk is not implemented"))
 }

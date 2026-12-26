@@ -3,6 +3,7 @@ import requestLink from '../../../spec/test-vectors/request-link.json';
 import type { Fetch } from '../api';
 import { expectAccessible, fromHex, toHex } from '../test/helpers';
 import { hpkeOpen } from '../test/hpke-open';
+import { deriveKeys } from './keys';
 import { parseFragment } from './link';
 import { messages, open, start, type Deps } from './page';
 
@@ -204,7 +205,7 @@ describe('submitter page', () => {
   it('refuses an oversized blob before decrypting', async () => {
     const big = { ...plain, input: { ...plain.input, blob: '00'.repeat(4158) } };
     const link = parseFragment(plain.input['fragment']!);
-    await expect(open(deps(big, server(big).fetch), link, '')).rejects.toMatchObject({ failure: 'integrity' });
+    await expect(open(deps(big, server(big).fetch), link, await deriveKeys(globalThis.crypto.subtle, link, ''), '')).rejects.toMatchObject({ failure: 'integrity' });
   });
 });
 

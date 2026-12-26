@@ -191,7 +191,7 @@ func header(b []byte) (alg, kid string, err error) {
 func Audience(raw json.RawMessage, want string) bool {
 	a, ok := JSONString(raw)
 	if !ok {
-		list, _ := stringList(raw, 1) // not an array of strings, or more than one: nil
+		list := stringList(raw, 1) // not an array of strings, or more than one: nil
 		if len(list) == 0 {
 			return false
 		}
@@ -288,7 +288,7 @@ func (x Expect) binding(c map[string]json.RawMessage, out *Claims) error {
 	if x.Group == "" {
 		return nil
 	}
-	groups, _ := stringList(c["groups"], maxGroups)
+	groups := stringList(c["groups"], maxGroups)
 	if !slices.Contains(groups, x.Group) {
 		return refuse("group")
 	}

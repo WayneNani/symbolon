@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -155,6 +154,3 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
-
-// IsTokenError reports whether err is a token rejection (for the audit reason).
-func IsTokenError(err error) bool { return errors.Is(err, ErrToken) }

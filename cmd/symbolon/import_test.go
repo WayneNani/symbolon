@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
+	"github.com/WayneNani/symbolon/internal/importworker"
 	"github.com/WayneNani/symbolon/internal/sandbox"
 )
 
@@ -205,7 +206,7 @@ func TestWorkerResourceLimits(t *testing.T) {
 	t.Parallel()
 	k, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	text, _ := crypto.MarshalPPK(k, "", []byte("pp"), 2, nil) // version 2: no Argon2, cheap to write
-	allow := kdfOf(importer.KDFLimits{ArgonMemory: 1 << 21, ArgonIterations: 1024, ArgonParallelism: 64})
+	allow := importworker.KDFOf(importer.KDFLimits{ArgonMemory: 1 << 21, ArgonIterations: 1024, ArgonParallelism: 64})
 	req := workerRequest{V: 1, Format: importer.FormatPPK, Password: []byte("pp"), UsePassword: true, KDF: allow,
 		CPU: 1, Memory: 1 << 30, Files: 64}
 	// a version 3 file whose Argon2 cost exceeds one second of CPU
@@ -288,10 +289,10 @@ func TestRunWorkerInProcess(t *testing.T) {
 	}
 	dir, _ := os.Open(t.TempDir())
 	defer func() { _ = dir.Close() }()
-	if _, err := readBounded(dir, 10); !errors.Is(err, importer.ErrFormat) {
+	if _, err := importworker.ReadBounded(dir, 10); !errors.Is(err, importer.ErrFormat) {
 		t.Fatal(err)
 	}
-	if got, err := workerOutcome(&importer.StreamResult{}, nil, errors.New("exit status 1")); got != nil || !errors.Is(err, errWorker) {
+	if got, err := importworker.Outcome(&importer.StreamResult{}, nil, errors.New("exit status 1")); got != nil || !errors.Is(err, importworker.ErrWorker) {
 		t.Fatal("exit status")
 	}
 }

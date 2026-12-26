@@ -33,8 +33,8 @@ func newShareLink(t *testing.T, views uint64, password string) *sharelink.Share 
 	return s
 }
 
-func createReq(s *sharelink.Share) *connect.Request[symbolonv1.CreateShareLinkRequest] {
-	return req(&symbolonv1.CreateShareLinkRequest{Id: s.Link.ID[:], Meta: s.Meta, Blob: s.Blob, Verifier: s.Verifier[:]})
+func createReq(s *sharelink.Share) *symbolonv1.CreateShareLinkRequest {
+	return &symbolonv1.CreateShareLinkRequest{Id: s.Link.ID[:], Meta: s.Meta, Blob: s.Blob, Verifier: s.Verifier[:]}
 }
 
 func accessOf(t *testing.T, s *sharelink.Share, password string) []byte {
@@ -46,8 +46,8 @@ func accessOf(t *testing.T, s *sharelink.Share, password string) []byte {
 	return o.Access()
 }
 
-func openReq(t *testing.T, s *sharelink.Share, password string) *connect.Request[symbolonv1.OpenShareLinkRequest] {
-	return req(&symbolonv1.OpenShareLinkRequest{Id: s.Link.ID[:], Access: accessOf(t, s, password)})
+func openReq(t *testing.T, s *sharelink.Share, password string) *symbolonv1.OpenShareLinkRequest {
+	return &symbolonv1.OpenShareLinkRequest{Id: s.Link.ID[:], Access: accessOf(t, s, password)}
 }
 
 // shareLinkCalls are the access-matrix rows of ShareLinkService (server/README.md).
@@ -61,11 +61,11 @@ func shareLinkCalls(t *testing.T, owner *client) map[string]call {
 			return err
 		}},
 		"ListShareLinks of the own account": {"symbolon.v1.ShareLinkService.ListShareLinks", func(ctx context.Context, p *client) error {
-			_, err := p.links.ListShareLinks(ctx, req(&symbolonv1.ListShareLinksRequest{}))
+			_, err := p.links.ListShareLinks(ctx, &symbolonv1.ListShareLinksRequest{})
 			return err
 		}},
 		"RevokeShareLink of an owner's share link": {"symbolon.v1.ShareLinkService.RevokeShareLink", func(ctx context.Context, p *client) error {
-			_, err := p.links.RevokeShareLink(ctx, req(&symbolonv1.RevokeShareLinkRequest{Id: revocable.Link.ID[:]}))
+			_, err := p.links.RevokeShareLink(ctx, &symbolonv1.RevokeShareLinkRequest{Id: revocable.Link.ID[:]})
 			return err
 		}},
 		"OpenShareLink of an owner's share link with its access secret": {"symbolon.v1.ShareLinkService.OpenShareLink", func(ctx context.Context, p *client) error {
@@ -96,7 +96,7 @@ func TestShareLinkFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, meta, err := o.Open(res.Msg.GetMeta(), res.Msg.GetBlob())
+	content, meta, err := o.Open(res.GetMeta(), res.GetBlob())
 	if err != nil || content.Fields[0].Value != "s3cret" || meta.MaxViews != 2 {
 		t.Fatalf("recipient: %+v %v", content, err)
 	}
@@ -104,11 +104,11 @@ func TestShareLinkFlow(t *testing.T) {
 	_, err = anon.links.OpenShareLink(ctx, openReq(t, s, "pw for the call"))
 	expect(t, "third view of a two-view share", err, connect.CodeNotFound)
 
-	list := must(alice.links.ListShareLinks(ctx, req(&symbolonv1.ListShareLinksRequest{PageSize: 10})))
-	if len(list.Msg.GetLinks()) != 1 || list.Msg.GetHasMore() {
-		t.Fatalf("list: %v", list.Msg)
+	list := must(alice.links.ListShareLinks(ctx, &symbolonv1.ListShareLinksRequest{PageSize: 10}))
+	if len(list.GetLinks()) != 1 || list.GetHasMore() {
+		t.Fatalf("list: %v", list)
 	}
-	l := list.Msg.GetLinks()[0]
+	l := list.GetLinks()[0]
 	if !bytes.Equal(l.GetId(), s.Link.ID[:]) || l.GetState() != symbolonv1.ShareLinkState_SHARE_LINK_STATE_CONSUMED ||
 		len(l.GetViewedAt()) != 2 || l.GetFailedAttempts() != 1 || l.GetMaxViews() != 2 {
 		t.Fatalf("listed share: %v", l)
@@ -121,21 +121,21 @@ func TestShareLinkFlow(t *testing.T) {
 	r := newShareLink(t, 1, "")
 	must(alice.links.CreateShareLink(ctx, createReq(r)))
 	bob := e.signUp("bob")
-	_, err = bob.links.RevokeShareLink(ctx, req(&symbolonv1.RevokeShareLinkRequest{Id: r.Link.ID[:]}))
+	_, err = bob.links.RevokeShareLink(ctx, &symbolonv1.RevokeShareLinkRequest{Id: r.Link.ID[:]})
 	expect(t, "bob revokes", err, connect.CodeNotFound)
-	must(alice.links.RevokeShareLink(ctx, req(&symbolonv1.RevokeShareLinkRequest{Id: r.Link.ID[:]})))
+	must(alice.links.RevokeShareLink(ctx, &symbolonv1.RevokeShareLinkRequest{Id: r.Link.ID[:]}))
 	_, err = anon.links.OpenShareLink(ctx, openReq(t, r, ""))
 	expect(t, "open a revoked share", err, connect.CodeNotFound)
-	if n := len(must(bob.links.ListShareLinks(ctx, req(&symbolonv1.ListShareLinksRequest{}))).Msg.GetLinks()); n != 0 {
+	if n := len(must(bob.links.ListShareLinks(ctx, &symbolonv1.ListShareLinksRequest{})).GetLinks()); n != 0 {
 		t.Fatalf("bob lists %d shares", n)
 	}
-	page := must(alice.links.ListShareLinks(ctx, req(&symbolonv1.ListShareLinksRequest{PageSize: 1})))
-	if len(page.Msg.GetLinks()) != 1 || !page.Msg.GetHasMore() {
-		t.Fatalf("paging: %v", page.Msg)
+	page := must(alice.links.ListShareLinks(ctx, &symbolonv1.ListShareLinksRequest{PageSize: 1}))
+	if len(page.GetLinks()) != 1 || !page.GetHasMore() {
+		t.Fatalf("paging: %v", page)
 	}
-	rest := must(alice.links.ListShareLinks(ctx, req(&symbolonv1.ListShareLinksRequest{AfterId: page.Msg.GetLinks()[0].GetId()})))
-	if len(rest.Msg.GetLinks()) != 1 || rest.Msg.GetHasMore() {
-		t.Fatalf("second page: %v", rest.Msg)
+	rest := must(alice.links.ListShareLinks(ctx, &symbolonv1.ListShareLinksRequest{AfterId: page.GetLinks()[0].GetId()}))
+	if len(rest.GetLinks()) != 1 || rest.GetHasMore() {
+		t.Fatalf("second page: %v", rest)
 	}
 }
 
@@ -167,8 +167,8 @@ func TestShareLinkCreateRejectsMeta(t *testing.T) {
 		"unknown key (KDF)": {append(bytes.Clone(s.Meta[:len(s.Meta)-0]), 0x00), connect.CodeInvalidArgument},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := alice.links.CreateShareLink(ctx, req(&symbolonv1.CreateShareLinkRequest{Id: s.Link.ID[:], Meta: tc.meta,
-				Blob: s.Blob, Verifier: s.Verifier[:]}))
+			_, err := alice.links.CreateShareLink(ctx, &symbolonv1.CreateShareLinkRequest{Id: s.Link.ID[:], Meta: tc.meta,
+				Blob: s.Blob, Verifier: s.Verifier[:]})
 			expect(t, name, err, tc.code)
 		})
 	}
@@ -239,7 +239,7 @@ func TestShareLinkConfig(t *testing.T) {
 	}
 	_, err = anon.links.OpenShareLink(ctx, openReq(t, s, ""))
 	expect(t, "open beyond the burst", err, connect.CodeResourceExhausted)
-	_, err = anon.auth.ResolveAccount(ctx, req(&symbolonv1.ResolveAccountRequest{Handle: "alice"}))
+	_, err = anon.auth.ResolveAccount(ctx, &symbolonv1.ResolveAccountRequest{Handle: "alice"})
 	expect(t, "other public methods are not limited by ShareOpen", err, 0)
 }
 
@@ -256,7 +256,7 @@ func TestShareLinkStorageFailures(t *testing.T) {
 	}{
 		"open": {"app_owner", func() error { _, err := anon.links.OpenShareLink(ctx, openReq(t, s, "")); return err }},
 		"list": {"app_rw", func() error {
-			_, err := alice.links.ListShareLinks(ctx, req(&symbolonv1.ListShareLinksRequest{}))
+			_, err := alice.links.ListShareLinks(ctx, &symbolonv1.ListShareLinksRequest{})
 			return err
 		}},
 		"create": {"app_owner", func() error {
@@ -264,7 +264,7 @@ func TestShareLinkStorageFailures(t *testing.T) {
 			return err
 		}},
 		"revoke": {"app_owner", func() error {
-			_, err := alice.links.RevokeShareLink(ctx, req(&symbolonv1.RevokeShareLinkRequest{Id: s.Link.ID[:]}))
+			_, err := alice.links.RevokeShareLink(ctx, &symbolonv1.RevokeShareLinkRequest{Id: s.Link.ID[:]})
 			return err
 		}},
 	} {

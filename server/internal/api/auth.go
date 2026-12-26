@@ -37,8 +37,7 @@ func alreadyExists(err error) error {
 	return err
 }
 
-func (a authServer) CreateAccount(ctx context.Context, req *connect.Request[symbolonv1.CreateAccountRequest]) (*connect.Response[symbolonv1.CreateAccountResponse], error) {
-	m := req.Msg
+func (a authServer) CreateAccount(ctx context.Context, m *symbolonv1.CreateAccountRequest) (*symbolonv1.CreateAccountResponse, error) {
 	if m.GetGenesis().GetSeq() != 0 {
 		return nil, invalid("genesis must have seq 0")
 	}
@@ -52,7 +51,7 @@ func (a authServer) CreateAccount(ctx context.Context, req *connect.Request[symb
 	invite := auth.InviteHash(m.GetInviteToken())
 	msg := auth.SignInMessage(a.origin, m.GetAccountId(), m.GetAuthorityId(), invite, m.GetSessionKey())
 	if err := auth.VerifySignIn(bundle, msg, m.GetSignature()); err != nil {
-		return nil, toConnect(ctx, errSignIn)
+		return nil, errSignIn
 	}
 	token, hash := auth.NewToken()
 	kid := bundle.Kid()
@@ -64,80 +63,69 @@ func (a authServer) CreateAccount(ctx context.Context, req *connect.Request[symb
 			SessionKey: m.GetSessionKey(), Privileges: store.AllPrivileges, TTL: a.ttl},
 	})
 	if err != nil {
-		return nil, toConnect(ctx, alreadyExists(err))
+		return nil, alreadyExists(err)
 	}
-	return connect.NewResponse(&symbolonv1.CreateAccountResponse{SessionToken: token, ExpiresAt: ts(expires)}), nil
+	return &symbolonv1.CreateAccountResponse{SessionToken: token, ExpiresAt: ts(expires)}, nil
 }
 
 // GetRelyingParty reports the configured RP ID and nothing else (02 RI-8). It is public and rate limited like the
 // other public methods; it reads no account data.
-func (a authServer) GetRelyingParty(context.Context, *connect.Request[symbolonv1.GetRelyingPartyRequest]) (*connect.Response[symbolonv1.GetRelyingPartyResponse], error) {
-	return connect.NewResponse(&symbolonv1.GetRelyingPartyResponse{RpId: a.rpID}), nil
+func (a authServer) GetRelyingParty(context.Context, *symbolonv1.GetRelyingPartyRequest) (*symbolonv1.GetRelyingPartyResponse, error) {
+	return &symbolonv1.GetRelyingPartyResponse{RpId: a.rpID}, nil
 }
 
-func (a authServer) ResolveAccount(ctx context.Context, req *connect.Request[symbolonv1.ResolveAccountRequest]) (*connect.Response[symbolonv1.ResolveAccountResponse], error) {
-	id, err := a.st.ResolveAccount(ctx, req.Msg.GetHandle())
+func (a authServer) ResolveAccount(ctx context.Context, req *symbolonv1.ResolveAccountRequest) (*symbolonv1.ResolveAccountResponse, error) {
+	id, err := a.st.ResolveAccount(ctx, req.GetHandle())
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.ResolveAccountResponse{AccountId: id[:]}), nil
+	return &symbolonv1.ResolveAccountResponse{AccountId: id[:]}, nil
 }
 
 // BeginAuthoritySignIn stores nothing: the challenge is a token of the server (SV-2a) that names account and
 // authority, so it reveals nothing about either and nobody can occupy the account's challenge places.
-func (a authServer) BeginAuthoritySignIn(ctx context.Context, req *connect.Request[symbolonv1.BeginAuthoritySignInRequest]) (*connect.Response[symbolonv1.BeginAuthoritySignInResponse], error) {
+func (a authServer) BeginAuthoritySignIn(ctx context.Context, req *symbolonv1.BeginAuthoritySignInRequest) (*symbolonv1.BeginAuthoritySignInResponse, error) {
 	token, c, err := a.sealChallenge(ctx, auth.Challenge{Kind: auth.KindAuthority,
-		Account: id16(req.Msg.GetAccountId()), Subject: id16(req.Msg.GetAuthorityId())})
+		Account: id16(req.GetAccountId()), Subject: id16(req.GetAuthorityId())})
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.BeginAuthoritySignInResponse{
-		ChallengeId: token, Challenge: c.Tag, ExpiresAt: ts(c.Expires())}), nil
+	return &symbolonv1.BeginAuthoritySignInResponse{
+		ChallengeId: token, Challenge: c.Tag, ExpiresAt: ts(c.Expires())}, nil
 }
 
-func (a authServer) FinishAuthoritySignIn(ctx context.Context, req *connect.Request[symbolonv1.FinishAuthoritySignInRequest]) (*connect.Response[symbolonv1.FinishAuthoritySignInResponse], error) {
-	m := req.Msg
+func (a authServer) FinishAuthoritySignIn(ctx context.Context, m *symbolonv1.FinishAuthoritySignInRequest) (*symbolonv1.FinishAuthoritySignInResponse, error) {
 	if _, err := crypto.ParseSessionPublicKey(m.GetSessionKey()); err != nil {
 		return nil, invalid("invalid session key")
 	}
 	c, err := a.openChallenge(ctx, auth.KindAuthority, m.GetChallengeId())
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	account, authorityID := store.ID(c.Account), store.ID(c.Subject)
 	_, stored, err := a.st.SigninAuthority(ctx, account, authorityID)
 	if err != nil {
-		return nil, toConnect(ctx, signInErr(err))
+		return nil, signInErr(err)
 	}
-	authority, err := storedBundle(ctx, stored)
+	authority, err := crypto.ParseBundle(stored) // checked at registration: a failure is damage (Internal)
 	if err != nil {
 		return nil, err
 	}
 	// The authority's signature certifies the session key (a recovery authority certifies the new device's key).
 	msg := auth.SignInMessage(a.origin, account[:], authorityID[:], c.Tag, m.GetSessionKey())
 	if err := auth.VerifySignIn(authority, msg, m.GetAuthoritySignature()); err != nil {
-		return nil, toConnect(ctx, errSignIn)
+		return nil, errSignIn
 	}
 	if err := a.useChallenge(ctx, c); err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	token, hash := auth.NewToken()
 	expires, err := a.st.CreateSession(ctx, account, store.NewSession{TokenHash: hash, Method: "authority",
 		AuthorityID: authorityID, SessionKey: m.GetSessionKey(), Privileges: store.AllPrivileges, TTL: a.ttl})
 	if err != nil { // the account may have been disabled since the challenge
-		return nil, toConnect(ctx, signInErr(err))
+		return nil, signInErr(err)
 	}
-	return connect.NewResponse(&symbolonv1.FinishAuthoritySignInResponse{SessionToken: token, ExpiresAt: ts(expires)}), nil
-}
-
-// storedBundle parses a bundle from the database. It was validated at registration, so one that does not parse is
-// damaged (Internal, logged).
-func storedBundle(ctx context.Context, stored []byte) (*crypto.Bundle, error) {
-	b, err := crypto.ParseBundle(stored)
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return b, nil
+	return &symbolonv1.FinishAuthoritySignInResponse{SessionToken: token, ExpiresAt: ts(expires)}, nil
 }
 
 // signInErr hides whether a challenge, account or authority exists.
@@ -188,23 +176,23 @@ func (a authServer) loginOptions(account store.ID, creds []store.Credential, non
 
 // BeginWebAuthnLogin stores nothing: the nonce of the WebAuthn challenge is the tag of a server token that names
 // the account and the session key (SV-2a, SV-3).
-func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request[symbolonv1.BeginWebAuthnLoginRequest]) (*connect.Response[symbolonv1.BeginWebAuthnLoginResponse], error) {
-	account := id16(req.Msg.GetAccountId())
-	if _, err := crypto.ParseSessionPublicKey(req.Msg.GetSessionKey()); err != nil {
+func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *symbolonv1.BeginWebAuthnLoginRequest) (*symbolonv1.BeginWebAuthnLoginResponse, error) {
+	account := id16(req.GetAccountId())
+	if _, err := crypto.ParseSessionPublicKey(req.GetSessionKey()); err != nil {
 		return nil, invalid("invalid session key")
 	}
 	creds, err := a.loginCredentials(ctx, account)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	token, c, err := a.sealChallenge(ctx, auth.Challenge{Kind: auth.KindWebAuthnLogin, Account: account,
-		SessionKey: req.Msg.GetSessionKey()})
+		SessionKey: req.GetSessionKey()})
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	options, _, err := a.loginOptions(account, creds, c.Tag, c.SessionKey)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res := &symbolonv1.BeginWebAuthnLoginResponse{ChallengeId: token, OptionsJson: options, Nonce: c.Tag}
 	for _, cr := range creds {
@@ -214,41 +202,40 @@ func (a authServer) BeginWebAuthnLogin(ctx context.Context, req *connect.Request
 		}
 		res.Credentials = append(res.Credentials, ref)
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
 // FinishWebAuthnLogin rebuilds the session data of the login from the token and the account's current credentials
 // (a credential removed in between no longer signs in), verifies the assertion and records the challenge as used.
-func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Request[symbolonv1.FinishWebAuthnLoginRequest]) (*connect.Response[symbolonv1.FinishWebAuthnLoginResponse], error) {
-	m := req.Msg
+func (a authServer) FinishWebAuthnLogin(ctx context.Context, m *symbolonv1.FinishWebAuthnLoginRequest) (*symbolonv1.FinishWebAuthnLoginResponse, error) {
 	c, err := a.openChallenge(ctx, auth.KindWebAuthnLogin, m.GetChallengeId())
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	account := store.ID(c.Account)
 	creds, err := a.loginCredentials(ctx, account)
 	if err != nil {
-		return nil, toConnect(ctx, signInErr(err))
+		return nil, signInErr(err)
 	}
 	_, session, err := a.loginOptions(account, creds, c.Tag, c.SessionKey)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	raw, byID := decode(creds)
 	parsed, err := auth.DecodeCredentials(raw)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	cred, err := a.wa.FinishLogin(account[:], parsed, session, m.GetAssertionJson())
 	if errors.Is(err, auth.ErrPRFOutput) {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	if err != nil {
 		logFailure(ctx, "webauthn login", err)
-		return nil, toConnect(ctx, errSignIn)
+		return nil, errSignIn
 	}
 	if err := a.useChallenge(ctx, c); err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	updated, _ := json.Marshal(cred) // plain data (byte slices, strings, numbers, bools): cannot fail
 	stored := byID[string(cred.ID)]
@@ -257,63 +244,63 @@ func (a authServer) FinishWebAuthnLogin(ctx context.Context, req *connect.Reques
 		store.NewSession{TokenHash: hash, Method: "webauthn", CredentialID: stored.CredentialID,
 			SessionKey: c.SessionKey, Privileges: store.AllPrivileges, TTL: a.ttl})
 	if err != nil { // the account may have been disabled since the challenge
-		return nil, toConnect(ctx, signInErr(err))
+		return nil, signInErr(err)
 	}
-	return connect.NewResponse(&symbolonv1.FinishWebAuthnLoginResponse{
-		SessionToken: token, ExpiresAt: ts(expires), CredentialId: stored.CredentialID}), nil
+	return &symbolonv1.FinishWebAuthnLoginResponse{
+		SessionToken: token, ExpiresAt: ts(expires), CredentialId: stored.CredentialID}, nil
 }
 
-func (a authServer) BeginWebAuthnRegistration(ctx context.Context, req *connect.Request[symbolonv1.BeginWebAuthnRegistrationRequest]) (*connect.Response[symbolonv1.BeginWebAuthnRegistrationResponse], error) {
+func (a authServer) BeginWebAuthnRegistration(ctx context.Context, req *symbolonv1.BeginWebAuthnRegistrationRequest) (*symbolonv1.BeginWebAuthnRegistrationResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	handle, err := a.st.AccountHandle(ctx, id)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	existing, err := a.st.AccountCredentials(ctx, id)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	raw, _ := decode(existing)
 	parsed, err := auth.DecodeCredentials(raw)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	options, session, challenge, err := a.wa.BeginRegistration(id.Account[:], handle, parsed)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	c := store.Challenge{ID: newID(), Kind: "webauthn-register", Account: id.Account, Challenge: challenge, Data: session}
-	if len(req.Msg.GetAuthorityId()) == 16 {
-		c.AuthorityID = id16(req.Msg.GetAuthorityId())
+	if len(req.GetAuthorityId()) == 16 {
+		c.AuthorityID = id16(req.GetAuthorityId())
 	}
 	if _, err := a.st.CreateChallenge(ctx, c, challengeTTL); err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.BeginWebAuthnRegistrationResponse{ChallengeId: c.ID[:], OptionsJson: options}), nil
+	return &symbolonv1.BeginWebAuthnRegistrationResponse{ChallengeId: c.ID[:], OptionsJson: options}, nil
 }
 
-func (a authServer) FinishWebAuthnRegistration(ctx context.Context, req *connect.Request[symbolonv1.FinishWebAuthnRegistrationRequest]) (*connect.Response[symbolonv1.FinishWebAuthnRegistrationResponse], error) {
+func (a authServer) FinishWebAuthnRegistration(ctx context.Context, req *symbolonv1.FinishWebAuthnRegistrationRequest) (*symbolonv1.FinishWebAuthnRegistrationResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	c, err := a.st.TakeChallenge(ctx, id16(req.Msg.GetChallengeId()), "webauthn-register")
+	c, err := a.st.TakeChallenge(ctx, id16(req.GetChallengeId()), "webauthn-register")
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	if c.Account != id.Account {
-		return nil, toConnect(ctx, store.ErrNotFound) // another account's ceremony: indistinguishable from a missing one
+		return nil, store.ErrNotFound // another account's ceremony: indistinguishable from a missing one
 	}
 	handle, err := a.st.AccountHandle(ctx, id)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	cred, err := a.wa.FinishRegistration(id.Account[:], handle, c.Data, req.Msg.GetAttestationJson())
+	cred, err := a.wa.FinishRegistration(id.Account[:], handle, c.Data, req.GetAttestationJson())
 	if errors.Is(err, auth.ErrPRFOutput) {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	if err != nil {
 		logFailure(ctx, "webauthn registration", err)
@@ -321,9 +308,9 @@ func (a authServer) FinishWebAuthnRegistration(ctx context.Context, req *connect
 	}
 	stored, _ := json.Marshal(cred) // plain data (byte slices, strings, numbers, bools): cannot fail
 	if err := a.st.AddCredential(ctx, id, store.Credential{CredentialID: cred.ID, AuthorityID: c.AuthorityID, JSON: stored}); err != nil {
-		return nil, toConnect(ctx, alreadyExists(err))
+		return nil, alreadyExists(err)
 	}
-	return connect.NewResponse(&symbolonv1.FinishWebAuthnRegistrationResponse{CredentialId: cred.ID}), nil
+	return &symbolonv1.FinishWebAuthnRegistrationResponse{CredentialId: cred.ID}, nil
 }
 
 var authorityKinds = map[symbolonv1.AuthorityKind]string{
@@ -333,32 +320,29 @@ var authorityKinds = map[symbolonv1.AuthorityKind]string{
 	symbolonv1.AuthorityKind_AUTHORITY_KIND_EMERGENCY: "emergency",
 }
 
-func (a authServer) RegisterAuthority(ctx context.Context, req *connect.Request[symbolonv1.RegisterAuthorityRequest]) (*connect.Response[symbolonv1.RegisterAuthorityResponse], error) {
+func (a authServer) RegisterAuthority(ctx context.Context, req *symbolonv1.RegisterAuthorityRequest) (*symbolonv1.RegisterAuthorityResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	bundle, err := crypto.ParseBundle(req.Msg.GetBundle())
+	bundle, err := crypto.ParseBundle(req.GetBundle())
 	if err != nil {
 		return nil, invalid("invalid bundle")
 	}
 	kid := bundle.Kid()
-	err = a.st.RegisterAuthority(ctx, id, id16(req.Msg.GetAuthorityId()), authorityKinds[req.Msg.GetKind()], kid[:], req.Msg.GetBundle())
+	err = a.st.RegisterAuthority(ctx, id, id16(req.GetAuthorityId()), authorityKinds[req.GetKind()], kid[:], req.GetBundle())
 	if err != nil {
-		return nil, toConnect(ctx, alreadyExists(err))
+		return nil, alreadyExists(err)
 	}
-	return connect.NewResponse(&symbolonv1.RegisterAuthorityResponse{Kid: kid[:]}), nil
+	return &symbolonv1.RegisterAuthorityResponse{Kid: kid[:]}, nil
 }
 
-func (a authServer) RevokeAuthority(ctx context.Context, req *connect.Request[symbolonv1.RevokeAuthorityRequest]) (*connect.Response[symbolonv1.RevokeAuthorityResponse], error) {
+func (a authServer) RevokeAuthority(ctx context.Context, req *symbolonv1.RevokeAuthorityRequest) (*symbolonv1.RevokeAuthorityResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	if err := a.st.RevokeAuthority(ctx, id, id16(req.Msg.GetAuthorityId())); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.RevokeAuthorityResponse{}), nil
+	return &symbolonv1.RevokeAuthorityResponse{}, a.st.RevokeAuthority(ctx, id, id16(req.GetAuthorityId()))
 }
 
 // authorityKindOf maps the stored kinds back (the database CHECK admits no others).
@@ -371,16 +355,15 @@ var authorityKindOf = map[string]symbolonv1.AuthorityKind{
 
 // ListAuthorities lists what can sign in to the caller's account, for the comparison with the account log on the
 // clients (spec/02 LC-2, spec/05 RV-8).
-func (a authServer) ListAuthorities(ctx context.Context, req *connect.Request[symbolonv1.ListAuthoritiesRequest]) (*connect.Response[symbolonv1.ListAuthoritiesResponse], error) {
+func (a authServer) ListAuthorities(ctx context.Context, m *symbolonv1.ListAuthoritiesRequest) (*symbolonv1.ListAuthoritiesResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	m := req.Msg
 	as, cs, more, err := a.st.ListAuthorities(ctx, id, id16(m.GetAfterAuthorityId()), optHash(m.GetAfterCredentialId()),
 		pageSize(m.GetPageSize(), 64))
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res := &symbolonv1.ListAuthoritiesResponse{HasMore: more}
 	for _, x := range as {
@@ -391,30 +374,24 @@ func (a authServer) ListAuthorities(ctx context.Context, req *connect.Request[sy
 		res.Credentials = append(res.Credentials, &symbolonv1.RegisteredCredential{CredentialId: c.ID,
 			AuthorityId: optID(c.Authority), RegisteredAt: ts(c.Registered)})
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
 // RevokeCredential removes a login-only credential of the caller's account and ends its sessions (spec/05 RV-6). Like
 // RevokeAuthority it is a claim of the account's session: the server cannot read the account log (OI-29), and clients
 // refuse a removed credential by the log alone.
-func (a authServer) RevokeCredential(ctx context.Context, req *connect.Request[symbolonv1.RevokeCredentialRequest]) (*connect.Response[symbolonv1.RevokeCredentialResponse], error) {
+func (a authServer) RevokeCredential(ctx context.Context, req *symbolonv1.RevokeCredentialRequest) (*symbolonv1.RevokeCredentialResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	if err := a.st.RevokeCredential(ctx, id, req.Msg.GetCredentialId()); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.RevokeCredentialResponse{}), nil
+	return &symbolonv1.RevokeCredentialResponse{}, a.st.RevokeCredential(ctx, id, req.GetCredentialId())
 }
 
-func (a authServer) SignOut(ctx context.Context, _ *connect.Request[symbolonv1.SignOutRequest]) (*connect.Response[symbolonv1.SignOutResponse], error) {
+func (a authServer) SignOut(ctx context.Context, _ *symbolonv1.SignOutRequest) (*symbolonv1.SignOutResponse, error) {
 	s, _ := auth.SessionFrom(ctx) // the interceptor admits only authenticated callers
 	id := store.Identity{Account: s.Account, Machine: s.Machine, Privileges: s.Privileges}
-	if err := a.st.RevokeSession(ctx, id, s.TokenHash); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.SignOutResponse{}), nil
+	return &symbolonv1.SignOutResponse{}, a.st.RevokeSession(ctx, id, s.TokenHash)
 }
 
 // logFailure records why a ceremony failed; the client only learns that it did.

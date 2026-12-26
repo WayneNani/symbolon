@@ -17,7 +17,7 @@ func TestEmailModes(t *testing.T) {
 		o := opts(c.password)
 		o.Email = "Jo@Mail.Example.ORG"
 		r := create(t, o)
-		if !r.Link.Email || r.Link.mode() != c.mode {
+		if !r.Link.Email || r.Link.Password != (c.mode == ModeEmailPassword) {
 			t.Fatalf("link %+v", r.Link)
 		}
 		l, err := ParseFragment(r.Link.Fragment())

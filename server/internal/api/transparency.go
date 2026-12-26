@@ -18,58 +18,58 @@ type transparencyServer struct{ *server }
 var errBadTree = connect.NewError(connect.CodeInvalidArgument, errors.New("invalid input"))
 
 // treeError maps an error of the log.
-func treeError(ctx context.Context, err error) error {
+func treeError(err error) error {
 	if errors.Is(err, translog.ErrInput) {
 		return errBadTree
 	}
-	return toConnect(ctx, err)
+	return err
 }
 
-func (s transparencyServer) GetTreeHead(ctx context.Context, req *connect.Request[symbolonv1.GetTreeHeadRequest]) (*connect.Response[symbolonv1.GetTreeHeadResponse], error) {
-	if req.Msg.GetOrigin() != s.log.Origin() {
+func (s transparencyServer) GetTreeHead(ctx context.Context, req *symbolonv1.GetTreeHeadRequest) (*symbolonv1.GetTreeHeadResponse, error) {
+	if req.GetOrigin() != s.log.Origin() {
 		return nil, errBadTree
 	}
 	head, err := s.log.Head(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	records, err := s.log.Records(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	out := &symbolonv1.GetTreeHeadResponse{Size: head.Size, Root: head.Root[:], Checkpoint: s.log.Checkpoint(), LogKey: s.log.LogKey()}
 	for _, r := range records {
 		out.Records = append(out.Records, &symbolonv1.CosignerRecord{Name: r.Name, Note: r.Note})
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
-func (s transparencyServer) GetConsistencyProof(ctx context.Context, req *connect.Request[symbolonv1.GetConsistencyProofRequest]) (*connect.Response[symbolonv1.GetConsistencyProofResponse], error) {
-	p, err := s.log.Proof(ctx, req.Msg.GetFrom(), req.Msg.GetTo())
+func (s transparencyServer) GetConsistencyProof(ctx context.Context, req *symbolonv1.GetConsistencyProofRequest) (*symbolonv1.GetConsistencyProofResponse, error) {
+	p, err := s.log.Proof(ctx, req.GetFrom(), req.GetTo())
 	if err != nil {
-		return nil, treeError(ctx, err)
+		return nil, treeError(err)
 	}
 	out := &symbolonv1.GetConsistencyProofResponse{}
 	for _, h := range p {
 		out.Proof = append(out.Proof, h[:])
 	}
-	return connect.NewResponse(out), nil
+	return out, nil
 }
 
-func (s transparencyServer) AddCosignature(ctx context.Context, req *connect.Request[symbolonv1.AddCosignatureRequest]) (*connect.Response[symbolonv1.AddCosignatureResponse], error) {
-	stored, err := s.log.Add(ctx, req.Msg.GetRecord().GetName(), req.Msg.GetRecord().GetNote())
+func (s transparencyServer) AddCosignature(ctx context.Context, req *symbolonv1.AddCosignatureRequest) (*symbolonv1.AddCosignatureResponse, error) {
+	stored, err := s.log.Add(ctx, req.GetRecord().GetName(), req.GetRecord().GetNote())
 	if err != nil {
-		return nil, treeError(ctx, err)
+		return nil, treeError(err)
 	}
-	return connect.NewResponse(&symbolonv1.AddCosignatureResponse{Stored: stored}), nil
+	return &symbolonv1.AddCosignatureResponse{Stored: stored}, nil
 }
 
-func (s transparencyServer) GetTreeLeaves(ctx context.Context, req *connect.Request[symbolonv1.GetTreeLeavesRequest]) (*connect.Response[symbolonv1.GetTreeLeavesResponse], error) {
+func (s transparencyServer) GetTreeLeaves(ctx context.Context, req *symbolonv1.GetTreeLeavesRequest) (*symbolonv1.GetTreeLeavesResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	start, end := req.Msg.GetStart(), req.Msg.GetEnd()
+	start, end := req.GetStart(), req.GetEnd()
 	if start > end {
 		return nil, errBadTree
 	}
@@ -78,14 +78,14 @@ func (s transparencyServer) GetTreeLeaves(ctx context.Context, req *connect.Requ
 	}
 	head, err := s.log.Head(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	if end > head.Size {
 		return nil, errBadTree
 	}
 	leaves, err := s.st.TreeLeaves(ctx, id, int64(start), int64(end)) //nolint:gosec // G115: end <= head.Size
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.GetTreeLeavesResponse{Leaves: leaves}), nil
+	return &symbolonv1.GetTreeLeavesResponse{Leaves: leaves}, nil
 }

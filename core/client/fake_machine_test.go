@@ -89,7 +89,7 @@ func (f *fake) granted(ctx context.Context, vault []byte) (fakeSession, error) {
 	return s, nil
 }
 
-func (f *fake) OpenMachineWindow(ctx context.Context, _ *connect.Request[symbolonv1.OpenMachineWindowRequest]) (*connect.Response[symbolonv1.OpenMachineWindowResponse], error) {
+func (f *fake) OpenMachineWindow(ctx context.Context, _ *symbolonv1.OpenMachineWindowRequest) (*symbolonv1.OpenMachineWindowResponse, error) {
 	s, err := f.deviceSession(ctx)
 	if err != nil {
 		return nil, err
@@ -97,22 +97,22 @@ func (f *fake) OpenMachineWindow(ctx context.Context, _ *connect.Request[symbolo
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.machines.windows[s.account] = true
-	return connect.NewResponse(&symbolonv1.OpenMachineWindowResponse{}), nil
+	return &symbolonv1.OpenMachineWindowResponse{}, nil
 }
 
-func (f *fake) CreateMachineRequest(_ context.Context, req *connect.Request[symbolonv1.CreateMachineRequestRequest]) (*connect.Response[symbolonv1.CreateMachineRequestResponse], error) {
+func (f *fake) CreateMachineRequest(_ context.Context, req *symbolonv1.CreateMachineRequestRequest) (*symbolonv1.CreateMachineRequestResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	m := req.Msg
+	m := req
 	if !f.machines.windows[id(m.GetAccountId())] {
 		return nil, errDenied
 	}
 	poll := random(32)
 	f.machines.requests[id(m.GetMachineId())] = fakeRequest{account: id(m.GetAccountId()), request: m.GetRequest(), poll: poll}
-	return connect.NewResponse(&symbolonv1.CreateMachineRequestResponse{PollToken: poll}), nil
+	return &symbolonv1.CreateMachineRequestResponse{PollToken: poll}, nil
 }
 
-func (f *fake) ListMachineRequests(ctx context.Context, _ *connect.Request[symbolonv1.ListMachineRequestsRequest]) (*connect.Response[symbolonv1.ListMachineRequestsResponse], error) {
+func (f *fake) ListMachineRequests(ctx context.Context, _ *symbolonv1.ListMachineRequestsRequest) (*symbolonv1.ListMachineRequestsResponse, error) {
 	s, err := f.deviceSession(ctx)
 	if err != nil {
 		return nil, err
@@ -125,58 +125,58 @@ func (f *fake) ListMachineRequests(ctx context.Context, _ *connect.Request[symbo
 			res.Requests = append(res.Requests, &symbolonv1.MachineRequest{MachineId: append([]byte{}, mid[:]...), Request: r.request})
 		}
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (f *fake) CompleteMachineRequest(ctx context.Context, req *connect.Request[symbolonv1.CompleteMachineRequestRequest]) (*connect.Response[symbolonv1.CompleteMachineRequestResponse], error) {
+func (f *fake) CompleteMachineRequest(ctx context.Context, req *symbolonv1.CompleteMachineRequestRequest) (*symbolonv1.CompleteMachineRequestResponse, error) {
 	s, err := f.deviceSession(ctx)
 	if err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	mid := id(req.Msg.GetMachineId())
+	mid := id(req.GetMachineId())
 	r, found := f.machines.requests[mid]
 	if !found || r.account != s.account || r.response != nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("not found"))
 	}
-	r.response = req.Msg.GetResponse()
+	r.response = req.GetResponse()
 	f.machines.requests[mid] = r
-	return connect.NewResponse(&symbolonv1.CompleteMachineRequestResponse{}), nil
+	return &symbolonv1.CompleteMachineRequestResponse{}, nil
 }
 
-func (f *fake) TakeMachineResponse(_ context.Context, req *connect.Request[symbolonv1.TakeMachineResponseRequest]) (*connect.Response[symbolonv1.TakeMachineResponseResponse], error) {
+func (f *fake) TakeMachineResponse(_ context.Context, req *symbolonv1.TakeMachineResponseRequest) (*symbolonv1.TakeMachineResponseResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	mid := id(req.Msg.GetMachineId())
+	mid := id(req.GetMachineId())
 	r, found := f.machines.requests[mid]
-	if !found || string(r.poll) != string(req.Msg.GetPollToken()) {
+	if !found || string(r.poll) != string(req.GetPollToken()) {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("not found"))
 	}
 	if r.response == nil {
-		return connect.NewResponse(&symbolonv1.TakeMachineResponseResponse{}), nil
+		return &symbolonv1.TakeMachineResponseResponse{}, nil
 	}
 	delete(f.machines.requests, mid)
-	return connect.NewResponse(&symbolonv1.TakeMachineResponseResponse{Ready: true, Response: r.response}), nil
+	return &symbolonv1.TakeMachineResponseResponse{Ready: true, Response: r.response}, nil
 }
 
-func (f *fake) RegisterMachine(ctx context.Context, req *connect.Request[symbolonv1.RegisterMachineRequest]) (*connect.Response[symbolonv1.RegisterMachineResponse], error) {
+func (f *fake) RegisterMachine(ctx context.Context, req *symbolonv1.RegisterMachineRequest) (*symbolonv1.RegisterMachineResponse, error) {
 	s, err := f.deviceSession(ctx)
 	if err != nil {
 		return nil, err
 	}
-	b, err := crypto.ParseBundle(req.Msg.GetBundle())
+	b, err := crypto.ParseBundle(req.GetBundle())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.machines.machines[id(req.Msg.GetMachineId())] = fakeMachine{account: s.account, bundle: b}
+	f.machines.machines[id(req.GetMachineId())] = fakeMachine{account: s.account, bundle: b}
 	kid := b.Kid()
-	return connect.NewResponse(&symbolonv1.RegisterMachineResponse{Kid: kid[:]}), nil
+	return &symbolonv1.RegisterMachineResponse{Kid: kid[:]}, nil
 }
 
-func (f *fake) ListMachines(ctx context.Context, req *connect.Request[symbolonv1.ListMachinesRequest]) (*connect.Response[symbolonv1.ListMachinesResponse], error) {
+func (f *fake) ListMachines(ctx context.Context, req *symbolonv1.ListMachinesRequest) (*symbolonv1.ListMachinesResponse, error) {
 	s, err := f.deviceSession(ctx)
 	if err != nil {
 		return nil, err
@@ -185,7 +185,7 @@ func (f *fake) ListMachines(ctx context.Context, req *connect.Request[symbolonv1
 	defer f.mu.Unlock()
 	var all []*symbolonv1.Machine
 	for mid, m := range f.machines.machines {
-		if m.account == s.account && string(mid[:]) > string(req.Msg.GetAfterMachineId()) {
+		if m.account == s.account && string(mid[:]) > string(req.GetAfterMachineId()) {
 			all = append(all, &symbolonv1.Machine{MachineId: append([]byte{}, mid[:]...), Bundle: m.bundle.Bytes(), Revoked: m.revoked})
 		}
 	}
@@ -201,17 +201,17 @@ func (f *fake) ListMachines(ctx context.Context, req *connect.Request[symbolonv1
 		all, res.HasMore = all[:f.page], true
 	}
 	res.Machines = all
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (f *fake) RevokeMachine(ctx context.Context, req *connect.Request[symbolonv1.RevokeMachineRequest]) (*connect.Response[symbolonv1.RevokeMachineResponse], error) {
+func (f *fake) RevokeMachine(ctx context.Context, req *symbolonv1.RevokeMachineRequest) (*symbolonv1.RevokeMachineResponse, error) {
 	s, err := f.deviceSession(ctx)
 	if err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	mid := id(req.Msg.GetMachineId())
+	mid := id(req.GetMachineId())
 	m, found := f.machines.machines[mid]
 	if !found || m.account != s.account {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("not found"))
@@ -223,26 +223,26 @@ func (f *fake) RevokeMachine(ctx context.Context, req *connect.Request[symbolonv
 			delete(f.sessions, h)
 		}
 	}
-	return connect.NewResponse(&symbolonv1.RevokeMachineResponse{}), nil
+	return &symbolonv1.RevokeMachineResponse{}, nil
 }
 
-func (f *fake) GrantMachine(ctx context.Context, req *connect.Request[symbolonv1.GrantMachineRequest]) (*connect.Response[symbolonv1.GrantMachineResponse], error) {
+func (f *fake) GrantMachine(ctx context.Context, req *symbolonv1.GrantMachineRequest) (*symbolonv1.GrantMachineResponse, error) {
 	if _, err := f.deviceSession(ctx); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.machines.grants[[2]logs.ID{id(req.Msg.GetVaultId()), id(req.Msg.GetMachineId())}] = true
-	return connect.NewResponse(&symbolonv1.GrantMachineResponse{}), nil
+	f.machines.grants[[2]logs.ID{id(req.GetVaultId()), id(req.GetMachineId())}] = true
+	return &symbolonv1.GrantMachineResponse{}, nil
 }
 
-func (f *fake) PutMachineEnvelope(ctx context.Context, req *connect.Request[symbolonv1.PutMachineEnvelopeRequest]) (*connect.Response[symbolonv1.PutMachineEnvelopeResponse], error) {
+func (f *fake) PutMachineEnvelope(ctx context.Context, req *symbolonv1.PutMachineEnvelopeRequest) (*symbolonv1.PutMachineEnvelopeResponse, error) {
 	if _, err := f.deviceSession(ctx); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	m := req.Msg
+	m := req
 	k := [2]logs.ID{id(m.GetVaultId()), id(m.GetMachineId())}
 	if !f.machines.grants[k] {
 		return nil, errDenied
@@ -250,19 +250,19 @@ func (f *fake) PutMachineEnvelope(ctx context.Context, req *connect.Request[symb
 	f.machines.cursor++
 	f.machines.envelopes[k] = append(f.machines.envelopes[k], &symbolonv1.MachineEnvelope{EnvelopeId: m.GetEnvelopeId(),
 		LogSeq: m.GetLogSeq(), Payload: m.GetPayload(), Cursor: f.machines.cursor})
-	return connect.NewResponse(&symbolonv1.PutMachineEnvelopeResponse{Cursor: f.machines.cursor}), nil
+	return &symbolonv1.PutMachineEnvelopeResponse{Cursor: f.machines.cursor}, nil
 }
 
-func (f *fake) BeginMachineSignIn(_ context.Context, req *connect.Request[symbolonv1.BeginMachineSignInRequest]) (*connect.Response[symbolonv1.BeginMachineSignInResponse], error) {
+func (f *fake) BeginMachineSignIn(_ context.Context, req *symbolonv1.BeginMachineSignInRequest) (*symbolonv1.BeginMachineSignInResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cid, value := random(16), random(32)
-	f.challenges[string(cid)] = challenge{account: id(req.Msg.GetAccountId()), authority: id(req.Msg.GetMachineId()), value: value}
-	return connect.NewResponse(&symbolonv1.BeginMachineSignInResponse{ChallengeId: cid, Challenge: value}), nil
+	f.challenges[string(cid)] = challenge{account: id(req.GetAccountId()), authority: id(req.GetMachineId()), value: value}
+	return &symbolonv1.BeginMachineSignInResponse{ChallengeId: cid, Challenge: value}, nil
 }
 
-func (f *fake) FinishMachineSignIn(_ context.Context, req *connect.Request[symbolonv1.FinishMachineSignInRequest]) (*connect.Response[symbolonv1.FinishMachineSignInResponse], error) {
-	m := req.Msg
+func (f *fake) FinishMachineSignIn(_ context.Context, req *symbolonv1.FinishMachineSignInRequest) (*symbolonv1.FinishMachineSignInResponse, error) {
+	m := req
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	failed := connect.NewError(connect.CodeUnauthenticated, errors.New("sign-in failed"))
@@ -287,11 +287,11 @@ func (f *fake) FinishMachineSignIn(_ context.Context, req *connect.Request[symbo
 		return nil, err
 	}
 	f.machines.sessions[c.authority] = true
-	return connect.NewResponse(&symbolonv1.FinishMachineSignInResponse{SessionToken: token,
-		ExpiresAt: timestamppb.New(time.Now().Add(24 * time.Hour))}), nil
+	return &symbolonv1.FinishMachineSignInResponse{SessionToken: token,
+		ExpiresAt: timestamppb.New(time.Now().Add(24 * time.Hour))}, nil
 }
 
-func (f *fake) ListMachineGrants(ctx context.Context, _ *connect.Request[symbolonv1.ListMachineGrantsRequest]) (*connect.Response[symbolonv1.ListMachineGrantsResponse], error) {
+func (f *fake) ListMachineGrants(ctx context.Context, _ *symbolonv1.ListMachineGrantsRequest) (*symbolonv1.ListMachineGrantsResponse, error) {
 	s, err := f.machineSession(ctx)
 	if err != nil {
 		return nil, err
@@ -304,19 +304,19 @@ func (f *fake) ListMachineGrants(ctx context.Context, _ *connect.Request[symbolo
 			res.VaultIds = append(res.VaultIds, append([]byte{}, k[0][:]...))
 		}
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (f *fake) GetMachineEnvelopes(ctx context.Context, req *connect.Request[symbolonv1.GetMachineEnvelopesRequest]) (*connect.Response[symbolonv1.GetMachineEnvelopesResponse], error) {
-	s, err := f.granted(ctx, req.Msg.GetVaultId())
+func (f *fake) GetMachineEnvelopes(ctx context.Context, req *symbolonv1.GetMachineEnvelopesRequest) (*symbolonv1.GetMachineEnvelopesResponse, error) {
+	s, err := f.granted(ctx, req.GetVaultId())
 	if err != nil {
 		return nil, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	res := &symbolonv1.GetMachineEnvelopesResponse{}
-	for _, e := range f.machines.envelopes[[2]logs.ID{id(req.Msg.GetVaultId()), s.authority}] {
-		if e.GetCursor() <= req.Msg.GetAfterCursor() {
+	for _, e := range f.machines.envelopes[[2]logs.ID{id(req.GetVaultId()), s.authority}] {
+		if e.GetCursor() <= req.GetAfterCursor() {
 			continue
 		}
 		if len(res.Envelopes) == f.page {
@@ -325,64 +325,64 @@ func (f *fake) GetMachineEnvelopes(ctx context.Context, req *connect.Request[sym
 		}
 		res.Envelopes = append(res.Envelopes, e)
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (f *fake) GetOwnerLog(ctx context.Context, req *connect.Request[symbolonv1.GetOwnerLogRequest]) (*connect.Response[symbolonv1.GetOwnerLogResponse], error) {
+func (f *fake) GetOwnerLog(ctx context.Context, req *symbolonv1.GetOwnerLogRequest) (*symbolonv1.GetOwnerLogResponse, error) {
 	s, err := f.machineSession(ctx)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := f.mem.Session(s.account).GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: s.account}, req.Msg.GetFromSeq())
+	raw, err := f.mem.Session(s.account).GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: s.account}, req.GetFromSeq())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw, req.Msg.GetFromSeq(), f.pageSize())
-	return connect.NewResponse(&symbolonv1.GetOwnerLogResponse{Entries: entries, HasMore: more}), nil
+	entries, more := logEntries(raw, req.GetFromSeq(), f.pageSize())
+	return &symbolonv1.GetOwnerLogResponse{Entries: entries, HasMore: more}, nil
 }
 
-func (f *fake) GetGrantedVaultLog(ctx context.Context, req *connect.Request[symbolonv1.GetGrantedVaultLogRequest]) (*connect.Response[symbolonv1.GetGrantedVaultLogResponse], error) {
-	s, err := f.granted(ctx, req.Msg.GetVaultId())
+func (f *fake) GetGrantedVaultLog(ctx context.Context, req *symbolonv1.GetGrantedVaultLogRequest) (*symbolonv1.GetGrantedVaultLogResponse, error) {
+	s, err := f.granted(ctx, req.GetVaultId())
 	if err != nil {
 		return nil, err
 	}
-	raw, err := f.mem.Session(s.account).GetLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.Msg.GetVaultId())}, req.Msg.GetFromSeq())
+	raw, err := f.mem.Session(s.account).GetLog(ctx, logs.LogID{Kind: logs.KindVault, ID: id(req.GetVaultId())}, req.GetFromSeq())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw, req.Msg.GetFromSeq(), f.pageSize())
-	return connect.NewResponse(&symbolonv1.GetGrantedVaultLogResponse{Entries: entries, HasMore: more}), nil
+	entries, more := logEntries(raw, req.GetFromSeq(), f.pageSize())
+	return &symbolonv1.GetGrantedVaultLogResponse{Entries: entries, HasMore: more}, nil
 }
 
-func (f *fake) GetGrantedHeads(ctx context.Context, req *connect.Request[symbolonv1.GetGrantedHeadsRequest]) (*connect.Response[symbolonv1.GetGrantedHeadsResponse], error) {
-	s, err := f.granted(ctx, req.Msg.GetVaultId())
+func (f *fake) GetGrantedHeads(ctx context.Context, req *symbolonv1.GetGrantedHeadsRequest) (*symbolonv1.GetGrantedHeadsResponse, error) {
+	s, err := f.granted(ctx, req.GetVaultId())
 	if err != nil {
 		return nil, err
 	}
-	raw, err := f.mem.Session(s.account).GetHeads(ctx, id(req.Msg.GetVaultId()), req.Msg.GetFromSeq())
+	raw, err := f.mem.Session(s.account).GetHeads(ctx, id(req.GetVaultId()), req.GetFromSeq())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	entries, more := logEntries(raw.Records, req.Msg.GetFromSeq(), f.pageSize())
+	entries, more := logEntries(raw.Records, req.GetFromSeq(), f.pageSize())
 	res := &symbolonv1.GetGrantedHeadsResponse{HasMore: more}
 	for _, e := range entries {
 		res.Heads = append(res.Heads, &symbolonv1.Head{Seq: e.GetSeq(), Head: e.GetEntry()})
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (f *fake) GetGrantedItemBlobs(ctx context.Context, req *connect.Request[symbolonv1.GetGrantedItemBlobsRequest]) (*connect.Response[symbolonv1.GetGrantedItemBlobsResponse], error) {
-	s, err := f.granted(ctx, req.Msg.GetVaultId())
+func (f *fake) GetGrantedItemBlobs(ctx context.Context, req *symbolonv1.GetGrantedItemBlobsRequest) (*symbolonv1.GetGrantedItemBlobsResponse, error) {
+	s, err := f.granted(ctx, req.GetVaultId())
 	if err != nil {
 		return nil, err
 	}
 	var refs []sync.BlobRef
-	for _, r := range req.Msg.GetRefs() {
+	for _, r := range req.GetRefs() {
 		refs = append(refs, sync.BlobRef{Item: id(r.GetItemId()), Rev: r.GetRev(), Hash: sync.Hash(r.GetBlobHash())})
 	}
-	got, err := f.mem.Session(s.account).GetBlobs(ctx, id(req.Msg.GetVaultId()), refs)
+	got, err := f.mem.Session(s.account).GetBlobs(ctx, id(req.GetVaultId()), refs)
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return connect.NewResponse(&symbolonv1.GetGrantedItemBlobsResponse{Blobs: f.itemBlobs(got)}), nil
+	return &symbolonv1.GetGrantedItemBlobsResponse{Blobs: f.itemBlobs(got)}, nil
 }

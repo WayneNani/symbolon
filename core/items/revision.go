@@ -15,8 +15,6 @@ const (
 
 // Size limits of revisions.
 const (
-	// MaxHeaderSize bounds an encoded Header before it is decoded.
-	MaxHeaderSize = 1024
 	// MaxBlobSize bounds an encoded blob before it is decoded: the padded plaintext, CAEAD overhead, header,
 	// wrapped key and signature.
 	MaxBlobSize = MaxPadded + 16<<10
@@ -37,28 +35,6 @@ type Header struct {
 	IKKid    ID     `cbor:"ik_kid"`
 	VaultLog LogRef `cbor:"vault_log"`
 	Author   Author `cbor:"author"`
-}
-
-var headerKeys = []string{"v", "vault", "item", "rev", "prev", "epoch", "ik_kid", "vault_log", "author"}
-
-// DecodeHeader decodes a Header strictly. A canonical map without exactly the v1 keys or with v ≠ 1 is
-// ErrUnknownFormat; anything else that is not a canonical v1 header, or whose prev is not null exactly for rev 0
-// (HI-1), is ErrIntegrity.
-func DecodeHeader(b []byte) (*Header, error) {
-	if len(b) > MaxHeaderSize {
-		return nil, ErrIntegrity
-	}
-	if err := checkShape(b, headerKeys, ""); err != nil {
-		return nil, err
-	}
-	var h Header
-	if err := cbor.Unmarshal(b, &h); err != nil {
-		return nil, ErrIntegrity
-	}
-	if !h.chained() {
-		return nil, ErrIntegrity
-	}
-	return &h, nil
 }
 
 // chained reports whether prev is null exactly for rev 0 (HI-1).

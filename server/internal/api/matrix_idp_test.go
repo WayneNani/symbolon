@@ -36,29 +36,29 @@ func idpCalls(t *testing.T, e *env, owner, reader, writer *client, vault store.I
 	plain := fresh()
 	return map[string]call{
 		"GetOrgIdP of an org of the owner": {"symbolon.v1.IdPService.GetOrgIdP", func(ctx context.Context, p *client) error {
-			_, err := p.idp.GetOrgIdP(ctx, req(&symbolonv1.GetOrgIdPRequest{OrgId: plain[:]}))
+			_, err := p.idp.GetOrgIdP(ctx, &symbolonv1.GetOrgIdPRequest{OrgId: plain[:]})
 			return err
 		}},
 		"SetOrgIdP of a fresh org of the owner": {"symbolon.v1.IdPService.SetOrgIdP", func(ctx context.Context, p *client) error {
 			org := fresh()
-			_, err := p.idp.SetOrgIdP(ctx, req(&symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: testOrgIdP, PolicySeq: 1}))
+			_, err := p.idp.SetOrgIdP(ctx, &symbolonv1.SetOrgIdPRequest{OrgId: org[:], Idp: testOrgIdP, PolicySeq: 1})
 			return err
 		}},
 		"ClearOrgIdP of a fresh mirrored org with the owner's login": {"symbolon.v1.IdPService.ClearOrgIdP", func(ctx context.Context, p *client) error {
 			org := mirrored()
 			exec("insert into app.idp_logins (account_id, authority_id, org_id, valid_until) values ($1, $2, $3, now() + interval '1 hour')",
 				owner.account, owner.authority, org)
-			_, err := p.idp.ClearOrgIdP(ctx, req(&symbolonv1.ClearOrgIdPRequest{OrgId: org[:]}))
+			_, err := p.idp.ClearOrgIdP(ctx, &symbolonv1.ClearOrgIdPRequest{OrgId: org[:]})
 			return err
 		}},
 		"ResetIdPSubject of the reader in a fresh org of the owner": {"symbolon.v1.IdPService.ResetIdPSubject", func(ctx context.Context, p *client) error {
 			org := fresh()
 			exec("insert into app.idp_subjects (account_id, org_id, subject) values ($1, $2, $3)", reader.account, org, randBytes(32))
-			_, err := p.idp.ResetIdPSubject(ctx, req(&symbolonv1.ResetIdPSubjectRequest{OrgId: org[:], AccountId: reader.account[:]}))
+			_, err := p.idp.ResetIdPSubject(ctx, &symbolonv1.ResetIdPSubjectRequest{OrgId: org[:], AccountId: reader.account[:]})
 			return err
 		}},
 		"LinkVaultOrg of the owner's vault to an org of the owner": {"symbolon.v1.IdPService.LinkVaultOrg", func(ctx context.Context, p *client) error {
-			_, err := p.idp.LinkVaultOrg(ctx, req(&symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: plain[:]}))
+			_, err := p.idp.LinkVaultOrg(ctx, &symbolonv1.LinkVaultOrgRequest{VaultId: vault[:], OrgId: plain[:]})
 			return err
 		}},
 		"PresentIdPAssertion for a fresh mirrored org": {"symbolon.v1.IdPService.PresentIdPAssertion", func(ctx context.Context, p *client) error {

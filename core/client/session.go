@@ -12,8 +12,6 @@ import (
 	stdsync "sync"
 	"time"
 
-	"connectrpc.com/connect"
-
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
@@ -351,12 +349,12 @@ func (s *Session) SignOut(ctx context.Context) error {
 // after a new sign-in, unless the server refused it for the time of the request proof (SV-11): a new session would
 // be refused the same way, so that is ErrClock with the difference the server claims.
 func unary[Req, Res any](ctx context.Context, s *Session,
-	fn func(context.Context, *connect.Request[Req]) (*connect.Response[Res], error), msg *Req) (*Res, error) {
-	res, err := fn(ctx, connect.NewRequest(msg))
+	fn func(context.Context, *Req) (*Res, error), msg *Req) (*Res, error) {
+	res, err := fn(ctx, msg)
 	_, clock := clockRefusal(err)
 	if unauthenticated(err) && !clock {
 		if s.renewed(ctx) {
-			res, err = fn(ctx, connect.NewRequest(msg))
+			res, err = fn(ctx, msg)
 		}
 	}
 	if server, clock := clockRefusal(err); clock {
@@ -368,7 +366,7 @@ func unary[Req, Res any](ctx context.Context, s *Session,
 		}
 		return nil, err
 	}
-	return res.Msg, nil
+	return res, nil
 }
 
 // renewed signs in again if the session has a signer and reports whether that succeeded.

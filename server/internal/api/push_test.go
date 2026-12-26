@@ -26,14 +26,14 @@ func pushKey() []byte {
 	return k.PublicKey().Bytes()
 }
 
-func pushRequest(endpoint string) *connect.Request[symbolonv1.RegisterPushRequest] {
-	return req(&symbolonv1.RegisterPushRequest{Endpoint: endpoint, P256Dh: pushKey(), Auth: randBytes(16)})
+func pushRequest(endpoint string) *symbolonv1.RegisterPushRequest {
+	return &symbolonv1.RegisterPushRequest{Endpoint: endpoint, P256Dh: pushKey(), Auth: randBytes(16)}
 }
 
 func pushCalls() map[string]call {
 	return map[string]call{
 		"GetPushConfig": {"symbolon.v1.PushService.GetPushConfig", func(ctx context.Context, p *client) error {
-			_, err := p.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))
+			_, err := p.push.GetPushConfig(ctx, &symbolonv1.GetPushConfigRequest{})
 			return err
 		}},
 		"RegisterPush for the own device": {"symbolon.v1.PushService.RegisterPush", func(ctx context.Context, p *client) error {
@@ -41,7 +41,7 @@ func pushCalls() map[string]call {
 			return err
 		}},
 		"UnregisterPush for the own device": {"symbolon.v1.PushService.UnregisterPush", func(ctx context.Context, p *client) error {
-			_, err := p.push.UnregisterPush(ctx, req(&symbolonv1.UnregisterPushRequest{}))
+			_, err := p.push.UnregisterPush(ctx, &symbolonv1.UnregisterPushRequest{})
 			return err
 		}},
 	}
@@ -53,12 +53,12 @@ func TestPush(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	alice := e.signUp("alice")
-	cfg := must(alice.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))).Msg
+	cfg := must(alice.push.GetPushConfig(ctx, &symbolonv1.GetPushConfigRequest{}))
 	if !cfg.GetEnabled() || len(cfg.GetOrigins()) != 1 || cfg.GetOrigins()[0] != pushOrigin || cfg.GetSubscribed() {
 		t.Fatalf("config %+v", cfg)
 	}
 	must(alice.push.RegisterPush(ctx, pushRequest(pushOrigin+"/upXYZ?up=1")))
-	if !must(alice.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))).Msg.GetSubscribed() {
+	if !must(alice.push.GetPushConfig(ctx, &symbolonv1.GetPushConfigRequest{})).GetSubscribed() {
 		t.Error("not subscribed after registering")
 	}
 	for name, r := range map[string]*symbolonv1.RegisterPushRequest{
@@ -69,12 +69,12 @@ func TestPush(t *testing.T) {
 		"key not on the curve":  {Endpoint: pushOrigin + "/up", P256Dh: append([]byte{4}, make([]byte, 64)...), Auth: randBytes(16)},
 		"short auth (validate)": {Endpoint: pushOrigin + "/up", P256Dh: pushKey(), Auth: randBytes(15)},
 	} {
-		if _, err := alice.push.RegisterPush(ctx, req(r)); code(err) != connect.CodeInvalidArgument {
+		if _, err := alice.push.RegisterPush(ctx, r); code(err) != connect.CodeInvalidArgument {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	must(alice.push.UnregisterPush(ctx, req(&symbolonv1.UnregisterPushRequest{})))
-	if must(alice.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))).Msg.GetSubscribed() {
+	must(alice.push.UnregisterPush(ctx, &symbolonv1.UnregisterPushRequest{}))
+	if must(alice.push.GetPushConfig(ctx, &symbolonv1.GetPushConfigRequest{})).GetSubscribed() {
 		t.Error("subscribed after unregistering")
 	}
 
@@ -90,7 +90,7 @@ func TestPush(t *testing.T) {
 
 	off := newEnvWith(t, func(c *api.Config) { c.PushOrigins = nil })
 	bob := off.signUp("bob")
-	if must(bob.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))).Msg.GetEnabled() {
+	if must(bob.push.GetPushConfig(ctx, &symbolonv1.GetPushConfigRequest{})).GetEnabled() {
 		t.Error("enabled without origins")
 	}
 	if _, err := bob.push.RegisterPush(ctx, pushRequest(pushOrigin+"/up")); code(err) != connect.CodeFailedPrecondition {
@@ -101,9 +101,9 @@ func TestPush(t *testing.T) {
 	carol := broken.signUp("carol")
 	broken.st.Close()
 	for name, err := range map[string]error{
-		"config":     second(carol.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))),
+		"config":     second(carol.push.GetPushConfig(ctx, &symbolonv1.GetPushConfigRequest{})),
 		"register":   second(carol.push.RegisterPush(ctx, pushRequest(pushOrigin+"/up"))),
-		"unregister": second(carol.push.UnregisterPush(ctx, req(&symbolonv1.UnregisterPushRequest{}))),
+		"unregister": second(carol.push.UnregisterPush(ctx, &symbolonv1.UnregisterPushRequest{})),
 	} {
 		if c := code(err); c != connect.CodeInternal && c != connect.CodeUnauthenticated {
 			t.Errorf("%s on a closed store: %v", name, err)
@@ -149,15 +149,15 @@ func TestPushStorageFailures(t *testing.T) {
 	must(alice.push.RegisterPush(ctx, pushRequest(pushOrigin+"/upA1b2C3")))
 
 	restore := e.sabotage("push_subscriptions", "app_rw")
-	_, err := alice.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))
+	_, err := alice.push.GetPushConfig(ctx, &symbolonv1.GetPushConfigRequest{})
 	restore()
 	expect(t, "config with the subscriptions broken", err, connect.CodeInternal)
 
 	restore = e.sabotage("push_subscriptions", "app_owner")
-	_, err = alice.push.UnregisterPush(ctx, req(&symbolonv1.UnregisterPushRequest{}))
+	_, err = alice.push.UnregisterPush(ctx, &symbolonv1.UnregisterPushRequest{})
 	restore()
 	expect(t, "unregister with the subscriptions broken", err, connect.CodeInternal)
-	if !must(alice.push.GetPushConfig(ctx, req(&symbolonv1.GetPushConfigRequest{}))).Msg.GetSubscribed() {
+	if !must(alice.push.GetPushConfig(ctx, &symbolonv1.GetPushConfigRequest{})).GetSubscribed() {
 		t.Error("a failed unregistration removed the subscription")
 	}
 }

@@ -27,7 +27,7 @@ func TestRule_AG_ConfirmCodeMatches(t *testing.T) {
 		}
 		s.w.DecideAll(true)
 	}
-	r, _, err := s.asker.AskWith(s.w.Ctx, s.a.Session(), forgejo(), time.Minute, func(r *agent.Request) {
+	r, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), forgejo(), time.Minute, func(r *agent.Request) {
 		agentSide = append(agentSide, r.ConfirmCode())
 	})
 	if err != nil {

@@ -70,7 +70,7 @@ func FuzzParseForgejoName(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
-		exp, ok := parseBrokerName(name)
+		exp, ok := parseNamed(name, brokerPrefix)
 		if !ok {
 			return
 		}

@@ -3,8 +3,6 @@ package api
 import (
 	"context"
 
-	"connectrpc.com/connect"
-
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
@@ -14,58 +12,45 @@ import (
 // decide and fetch, and the limits.
 type agentServer struct{ *server }
 
-func (s agentServer) CreateAgentRequest(ctx context.Context, req *connect.Request[symbolonv1.CreateAgentRequestRequest]) (*connect.Response[symbolonv1.CreateAgentRequestResponse], error) {
+func (s agentServer) CreateAgentRequest(ctx context.Context, m *symbolonv1.CreateAgentRequestRequest) (*symbolonv1.CreateAgentRequestResponse, error) {
 	id, err := identity(ctx)
-	m := req.Msg
-	var res *symbolonv1.CreateAgentRequestResponse
-	if err == nil {
-		exp, e := s.st.CreateAgentRequest(ctx, id, id16(m.GetRequestId()), m.GetEnvelope())
-		res, err = &symbolonv1.CreateAgentRequestResponse{ExpiresAt: ts(exp)}, e
-	}
 	if err != nil {
-		return nil, toConnect(ctx, alreadyExists(err))
+		return nil, err
 	}
-	return connect.NewResponse(res), nil
+	exp, err := s.st.CreateAgentRequest(ctx, id, id16(m.GetRequestId()), m.GetEnvelope())
+	return &symbolonv1.CreateAgentRequestResponse{ExpiresAt: ts(exp)}, alreadyExists(err)
 }
 
-func (s agentServer) GetAgentDecision(ctx context.Context, req *connect.Request[symbolonv1.GetAgentDecisionRequest]) (*connect.Response[symbolonv1.GetAgentDecisionResponse], error) {
+func (s agentServer) GetAgentDecision(ctx context.Context, req *symbolonv1.GetAgentDecisionRequest) (*symbolonv1.GetAgentDecisionResponse, error) {
 	id, err := identity(ctx)
-	var res *symbolonv1.GetAgentDecisionResponse
-	if err == nil {
-		ready, dec, e := s.st.GetAgentDecision(ctx, id, id16(req.Msg.GetRequestId()))
-		res, err = &symbolonv1.GetAgentDecisionResponse{Ready: ready, Envelope: dec}, e
-	}
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	return connect.NewResponse(res), nil
+	ready, dec, err := s.st.GetAgentDecision(ctx, id, id16(req.GetRequestId()))
+	return &symbolonv1.GetAgentDecisionResponse{Ready: ready, Envelope: dec}, err
 }
 
-func (s agentServer) ListAgentRequests(ctx context.Context, _ *connect.Request[symbolonv1.ListAgentRequestsRequest]) (*connect.Response[symbolonv1.ListAgentRequestsResponse], error) {
+func (s agentServer) ListAgentRequests(ctx context.Context, _ *symbolonv1.ListAgentRequestsRequest) (*symbolonv1.ListAgentRequestsResponse, error) {
 	id, err := identity(ctx)
 	var list []store.AgentRequest
 	if err == nil {
 		list, err = s.st.ListAgentRequests(ctx, id)
 	}
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	out := make([]*symbolonv1.AgentRequest, 0, len(list))
 	for _, a := range list {
 		out = append(out, &symbolonv1.AgentRequest{RequestId: a.ID[:], MachineId: a.Machine[:], Envelope: a.Envelope,
 			CreatedAt: ts(a.Created)})
 	}
-	return connect.NewResponse(&symbolonv1.ListAgentRequestsResponse{Requests: out}), nil
+	return &symbolonv1.ListAgentRequestsResponse{Requests: out}, nil
 }
 
-func (s agentServer) PutAgentDecision(ctx context.Context, req *connect.Request[symbolonv1.PutAgentDecisionRequest]) (*connect.Response[symbolonv1.PutAgentDecisionResponse], error) {
+func (s agentServer) PutAgentDecision(ctx context.Context, m *symbolonv1.PutAgentDecisionRequest) (*symbolonv1.PutAgentDecisionResponse, error) {
 	id, err := identity(ctx)
-	m := req.Msg
 	if err == nil {
 		err = s.st.PutAgentDecision(ctx, id, id16(m.GetRequestId()), m.GetEnvelope())
 	}
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.PutAgentDecisionResponse{}), nil
+	return &symbolonv1.PutAgentDecisionResponse{}, err
 }

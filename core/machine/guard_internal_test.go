@@ -180,19 +180,19 @@ func TestOpenEnvelopes(t *testing.T) {
 	}
 }
 
-// TestLineGuards checks decodeLine and the strict decoding of request and grant lines.
+// TestLineGuards checks decodeLine and the strict decoding of request lines.
 func TestLineGuards(t *testing.T) {
 	enc := base64.RawURLEncoding.EncodeToString
-	if _, err := decodeLine(enc([]byte{1}), "P:", 8); err != ErrMalformed {
+	if _, err := decodeLine(enc([]byte{1})); err != ErrMalformed {
 		t.Fatal("missing prefix", err)
 	}
-	if _, err := decodeLine("P:"+enc(make([]byte, 9)), "P:", 8); err != ErrMalformed {
+	if _, err := decodeLine(RequestPrefix + enc(make([]byte, MaxRequest+1))); err != ErrMalformed {
 		t.Fatal("above the limit", err)
 	}
-	if b, err := decodeLine("P:"+enc(make([]byte, 8)), "P:", 8); err != nil || len(b) != 8 {
+	if b, err := decodeLine(RequestPrefix + enc(make([]byte, MaxRequest))); err != nil || len(b) != MaxRequest {
 		t.Fatal("exactly the limit", err)
 	}
-	if _, err := decodeLine("P:AB=C", "P:", 8); err != ErrMalformed {
+	if _, err := decodeLine(RequestPrefix + "AB=C"); err != ErrMalformed {
 		t.Fatal("invalid base64", err)
 	}
 
@@ -200,16 +200,10 @@ func TestLineGuards(t *testing.T) {
 	noErr(t, err)
 	req, err := request(id, "web-01")
 	noErr(t, err)
-	b, err := decodeLine(req.Encode(), RequestPrefix, MaxRequest)
+	b, err := decodeLine(req.Encode())
 	noErr(t, err)
 	if _, err := DecodeRequest(RequestPrefix + enc(withExtraField(t, b))); err != ErrMalformed {
 		t.Fatal("request with unknown key", err)
-	}
-	g := &Grant{Name: "prod", Vault: logs.NewID(), Envelope: []byte{1}}
-	b, err = decodeLine(g.Encode(), GrantPrefix, MaxGrant)
-	noErr(t, err)
-	if _, err := DecodeGrant(GrantPrefix + enc(withExtraField(t, b))); err != ErrMalformed {
-		t.Fatal("grant with unknown key", err)
 	}
 }
 

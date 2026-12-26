@@ -298,7 +298,7 @@ func TestCountLimits(t *testing.T) {
 
 func TestParseForgejoNameWithoutPrefix(t *testing.T) {
 	for _, name := range []string{"0123456789abcdef-5", "aaaaaaaaaaaaaaaa-1", "symbolon-broker0123456789abcdef-1"} {
-		if _, ok := parseBrokerName(name); ok {
+		if _, ok := parseNamed(name, brokerPrefix); ok {
 			t.Errorf("%q accepted", name)
 		}
 	}

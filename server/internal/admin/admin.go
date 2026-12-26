@@ -37,7 +37,9 @@ commands:
                                   deleted
   delete-account <handle> [--yes] show what deleting the account removes; with --yes delete it irreversibly
                                   (spec/05 §15.1 AD-7)
-  audit-retention [<days>]        print or set the retention of the access log (1 to 3650 days, AU-3)
+  audit-retention [access|trail <days>]
+                                  print the retention of the access log (every fetch, spec/05 AU-3) and of the audit
+                                  trail (every change, AU-7), or set one of them (1 to 3650 days)
   idp-clear <org id>              drop the IdP mirror of an org with its logins (spec/24 IP-15: the escape when the
                                   org's IdP is gone for good; the org's quorum still has to drop the policy)
   tlog [resume]                   print size and root of the transparency log; with resume confirm this tree, so that
@@ -98,7 +100,7 @@ var commands = map[string]command{
 	"status":          {args: []int{0}, run: status},
 	"account":         {args: []int{2, 3}, run: account},
 	"delete-account":  {args: []int{1, 2}, run: deleteAccount},
-	"audit-retention": {args: []int{0, 1}, run: auditRetention},
+	"audit-retention": {args: []int{0, 2}, run: auditRetention},
 	"idp-clear":       {args: []int{1}, run: idpClear},
 	"tlog":            {args: []int{0, 1}, run: treeHead},
 }
@@ -225,22 +227,30 @@ func deleteAccount(ctx context.Context, a *store.Admin, args []string, _ string,
 	return err
 }
 
-// auditRetention prints or sets the retention of the access log (AU-3).
+// auditRetention prints the retention of both logs, after it set the one named (AU-3, AU-7).
 func auditRetention(ctx context.Context, a *store.Admin, args []string, _ string, _ bool, out io.Writer) error {
-	if len(args) == 1 {
-		days, err := strconv.ParseInt(args[0], 10, 64)
-		if err != nil {
-			return ErrUsage
-		}
-		if err := a.SetAccessLogRetention(ctx, days); err != nil {
-			return err
-		}
-	}
-	days, err := a.AccessLogRetention(ctx)
+	r, err := a.Retention(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "access log retention: %d days\n", days)
+	if len(args) == 2 {
+		days, err := strconv.ParseInt(args[1], 10, 64)
+		if err != nil {
+			return ErrUsage
+		}
+		switch args[0] {
+		case "access":
+			r.AccessLog = days
+		case "trail":
+			r.AuditLog = days
+		default:
+			return ErrUsage
+		}
+		if err := a.SetRetention(ctx, r); err != nil {
+			return err
+		}
+	}
+	_, err = fmt.Fprintf(out, "access log (every fetch): %d days\naudit trail (every change): %d days\n", r.AccessLog, r.AuditLog)
 	return err
 }
 

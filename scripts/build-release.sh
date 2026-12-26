@@ -72,9 +72,14 @@ export GOTOOLCHAIN="$toolchain" CGO_ENABLED=0 GOFLAGS="-mod=readonly${RELEASE_GO
 # Everything else the go command takes from the environment or the user's settings and that changes the binaries
 # is fixed too, so that a rebuilder's shell cannot make a release differ (AP 5.2): GOENV=off ignores the settings
 # of `go env -w`, GOWORK=off a go.work in a parent directory (it would replace module versions), GOAMD64 and
-# GOARM64 are the baselines the releases target, GOFIPS140=off, no GOEXPERIMENT and no GOROOT of another Go.
+# GOARM64 are the baselines the releases target, GOFIPS140=off, no GOROOT of another Go and exactly one experiment.
 unset GOEXPERIMENT GOROOT
 export GOENV=off GOWORK=off GOAMD64=v1 GOARM64=v8.0 GOFIPS140=off
+# runtimesecret erases what the key operations leave in registers, stack and heap (spec/01 §14 MH-4); `go version
+# <binary>` names it. An older go command crashes when it switches the toolchain with an experiment it does not know,
+# so the pinned toolchain is called itself.
+PATH="$(go env GOROOT)/bin:$PATH"
+export PATH GOTOOLCHAIN=local GOEXPERIMENT=runtimesecret
 mkdir -p "$out"
 # The label prefix of the test generation (core/crypto TestGenerationMarker): every binary built with the tag
 # symbolon_testgen contains it, a release binary never (spec/28 CM-17).

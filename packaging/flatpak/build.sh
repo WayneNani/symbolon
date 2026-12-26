@@ -64,11 +64,11 @@ bundle() {
   done
   rm -rf /out/build /out/state
   flatpak-builder --disable-rofiles-fuse --disable-cache --force-clean --state-dir=/out/state \
-    --override-source-date-epoch="$SOURCE_DATE_EPOCH" --repo=/out/repo /out/build "$manifest"
-  flatpak build-bundle /out/repo "/out/$name.flatpak" "$app"
+    --override-source-date-epoch="$SOURCE_DATE_EPOCH" --default-branch=stable --repo=/out/repo /out/build "$manifest"
+  flatpak build-bundle /out/repo "/out/$name.flatpak" "$app" stable
   # build-bundle stamps the bundle with the clock; the OSTree commit already carries SOURCE_DATE_EPOCH.
   python3 -P /src/packaging/flatpak/bundle-timestamp.py "/out/$name.flatpak"
-  ref="app/$app/$arch/master"
+  ref="app/$app/$arch/stable"
   ostree --repo=/out/repo ls -R -C "$ref" > "/out/$name.flatpak.files"
   ostree --repo=/out/repo show "$ref"
 }

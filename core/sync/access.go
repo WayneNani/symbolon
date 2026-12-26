@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/access"
 	"github.com/WayneNani/symbolon/core/account"
@@ -102,11 +103,15 @@ func (e *Engine) ExpireGrants(ctx context.Context, d *account.Device, vault ID) 
 	err := repeat(func(c *contest) error {
 		return e.run(ctx, func(w *ClientState) error {
 			ids, err := e.expireGrants(ctx, w, d, vault, c)
-			out = append(out, ids...)
+			for _, id := range ids {
+				if !slices.Contains(out, id) { // an attempt before lost the race for its entries
+					out = append(out, id)
+				}
+			}
 			return err
 		})
 	})
-	return once(out), err
+	return out, err
 }
 
 func (e *Engine) expireGrants(ctx context.Context, w *ClientState, d *account.Device, vault ID, c *contest) ([]ID, error) {

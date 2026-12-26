@@ -1,11 +1,11 @@
 // Builds the extension for each browser into dist/<browser>/ (spec/14 §7, docs/extension.md): three bundles without
 // runtime dependencies (background as an ES module, the popup as an ES module, the content script as one classic
-// script for scripting.executeScript), the popup page and the manifest from manifest.base.json plus the browser's
-// part of manifest.browsers.json. With --zip it also writes dist/symbolon-<browser>.zip with fixed file times and
-// modes.
+// script for scripting.executeScript), the popup page, the icon and the manifest from manifest.base.json plus
+// the browser's part of manifest.browsers.json. With --zip it also writes dist/symbolon-<browser>.zip with fixed file
+// times and modes.
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { build } from 'vite';
 
 const root = new URL('..', import.meta.url).pathname;
@@ -46,11 +46,11 @@ for (const [browser, extra] of Object.entries(browsers)) {
   for (const f of ['background.js', 'popup.js', 'content.js']) {
     copyFileSync(join(stage, f), join(dir, f));
   }
-  for (const f of ['popup.html', 'popup.css']) {
-    copyFileSync(join(root, 'src/popup', f), join(dir, f));
+  for (const f of ['src/popup/popup.html', 'src/popup/popup.css', 'icon.png']) {
+    copyFileSync(join(root, f), join(dir, basename(f)));
   }
   if (zip) {
-    const files = ['manifest.json', 'background.js', 'content.js', 'popup.js', 'popup.html', 'popup.css'];
+    const files = ['manifest.json', 'background.js', 'content.js', 'popup.js', 'popup.html', 'popup.css', 'icon.png'];
     // zip stores each file's mode: copyFileSync keeps the mode of the checkout and writeFileSync applies the umask,
     // so both are fixed like the file times (a checkout with umask 002 gave other packages, AP 5.2).
     for (const f of files) {

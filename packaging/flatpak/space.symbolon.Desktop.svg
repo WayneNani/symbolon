@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <!-- Symbolon: two halves of a token that fit together (the symbolon of antiquity). -->
-  <rect x="8" y="8" width="112" height="112" rx="24" fill="#1f3a5f"/>
-  <path d="M40 34h28l-8 14 10 10-10 10 8 14 -8 12H40z" fill="#f2c14e"/>
-  <path d="M88 34H68l-8 14 10 10-10 10 8 14 -8 12h28z" fill="#e8eef5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- An S of two equal halves that fit together: the symbolon of antiquity, a token broken in two. -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#2f5d50"/>
+  <g fill="none" stroke-width="13.5">
+    <path d="M83.8 46A19.8 19.8 0 1 0 60.4 65.5" stroke="#f6f1e6"/>
+    <path d="M44.2 82A19.8 19.8 0 1 0 67.6 62.5" stroke="#e3ab42"/>
+  </g>
 </svg>

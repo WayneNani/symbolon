@@ -285,6 +285,8 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
+      - name: Test the Flatpak repository (packaging/flatpak/repo-test.sh)
+        run: make flatpak-repo-test PODMAN=docker
       - name: Run the smoke test (packaging/flatpak/smoke.sh)
         run: |
           make flatpak-smoke PODMAN=docker FLATPAK_SMOKE_SECURITY="--security-opt systempaths=unconfined \

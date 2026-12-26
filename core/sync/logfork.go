@@ -390,15 +390,14 @@ func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.De
 		return err // a chain that does not validate is judged below, as in disarmedEnd
 	}
 	carry := v.Carry(fk)
-	var cut, all []ID
+	var cut []ID
 	for _, c := range carry.Roles {
-		all = append(all, c.Account)
 		if !canWrite(logs.Role(c.Role)) {
 			cut = append(cut, c.Account)
 		}
 	}
-	mirrors := e.mirrors(v, all, nil)
-	if _, err := e.disarm(ctx, v, cut, mirrors); err != nil {
+	mirror := []Followup{mirrorOf(v, everyAccount)}
+	if _, err := e.disarm(ctx, v, cut, mirror); err != nil {
 		return err
 	}
 	var end chainEnd
@@ -425,7 +424,7 @@ func (e *Engine) resolveVault(ctx context.Context, w *ClientState, d *account.De
 	if err != nil {
 		return err
 	}
-	c.follow = append(c.follow, mirrors...)
+	c.follow = append(c.follow, mirror...)
 	res, err := scratch.Resolve(fk)
 	if err != nil {
 		return classify(err)

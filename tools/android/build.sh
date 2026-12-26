@@ -5,6 +5,7 @@
 #                       -> android/app/build/outputs
 #   make android-check  its first half: release APK, unit tests, Android Lint (CI job android)
 #   make android-apk    its second half: debug APK and instrumentation test APK (CI job android-emulator)
+#   make android-reproducible  the library and the release APK built twice and compared (step release, nightly.yml)
 #   make android-verify regenerate gradle/verification-metadata.xml and app/gradle.lockfile (after a dependency
 #                       change; review the diff)
 # Gradle runs without a daemon, with two workers and 2 GiB heap (android/gradle.properties).
@@ -51,6 +52,8 @@ gradle_build() { # task...
   check_wrapper
   test -f /src/android/app/libs/symbolon-core.aar || aar
   cd /src/android
+  # Fetches the plugins. Once more after a pause: in CI a repository fails now and then.
+  ./gradlew "${GRADLE_ARGS[@]}" -q help > /dev/null || { sleep 20; ./gradlew "${GRADLE_ARGS[@]}" -q help > /dev/null; }
   nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" "$@"
   find app/build/outputs/apk -name '*.apk' -exec sha256sum {} +
 }
@@ -78,7 +81,8 @@ case "${1:-}" in
   app) gradle_build "${CHECK[@]}" "${APK[@]}" ;;
   check) gradle_build "${CHECK[@]}" ;;
   apk) gradle_build "${APK[@]}" ;;
+  release) aar; gradle_build assembleRelease ;;
   verify) verify ;;
   wrapper) wrapper ;;
-  *) echo "usage: $0 aar|app|check|apk|verify|wrapper"; exit 2 ;;
+  *) echo "usage: $0 aar|app|check|apk|release|verify|wrapper"; exit 2 ;;
 esac

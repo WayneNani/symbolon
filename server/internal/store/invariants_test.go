@@ -57,9 +57,9 @@ var invariants = []struct{ name, sql string }{
 		          'open_request_link', 'submit_request_link', 'request_access', 'purge_request_links',
 		          'request_links_forget', 'request_submission_push',
 		          -- account deletion, export and audit per fetch (spec/05 §15): the diversion of fetch rows into
-		          -- the access log, its bounded purge, the vault admins' view, the caller's export, the deletion
+		          -- the access log, the bounded purge of both logs and its record, the vault admins' view, the caller's export, the deletion
 		          -- blockers and the erasure (the runtime role reaches it only for its own account)
-		          'divert_fetch', 'purge_access_log', 'vault_audit', 'export_account', 'my_deletion_blockers',
+		          'divert_fetch', 'purge_logs', 'record_audit_purge', 'vault_audit', 'export_account', 'my_deletion_blockers',
 		          'erase_account', 'delete_own_account',
 		          -- passkey credentials (spec/05 SK-4): the trigger that refuses a second one for an authority
 		          'check_credential_authority',
@@ -149,11 +149,11 @@ var invariants = []struct{ name, sql string }{
 		   and coalesce((select bit_or(t.tgtype & 28) from pg_trigger t
 		                  where t.tgrelid = c.oid and not t.tgisinternal and t.tgenabled in ('O', 'A')
 		                    and t.tgfoid = 'app.audit'::regproc and (t.tgtype & 1) = 1), 0) <> 28`},
-	{"audit log rejects update, delete and truncate", `
+	{"audit log rejects update, delete and truncate except through its guard", `
 		select op from (values ('update', 16), ('delete', 8), ('truncate', 32)) v (op, bit)
 		 where not exists (select 1 from pg_trigger t
 		                    where t.tgrelid = 'app.audit_log'::regclass and t.tgenabled in ('O', 'A')
-		                      and t.tgfoid = 'app.deny_change'::regproc and (t.tgtype & v.bit) <> 0)`},
+		                      and t.tgfoid = 'app.guard_audit_log'::regproc and (t.tgtype & v.bit) <> 0)`},
 	{"access log rejects update, delete and truncate except through its guard", `
 		select op from (values ('update', 16), ('delete', 8), ('truncate', 32)) v (op, bit)
 		 where not exists (select 1 from pg_trigger t
@@ -294,6 +294,18 @@ func TestDatabaseInvariants(t *testing.T) {
 		if _, err := db.Admin.Exec(ctx, stmt); err == nil {
 			t.Errorf("%s succeeded on the append-only audit log", stmt)
 		}
+	}
+	// Rows past the retention may go, and the deletion leaves its record, by hand as well (AU-7).
+	if _, err := db.Admin.Exec(ctx, `insert into app.audit_log (at, table_name, op)
+	                                 select now() - interval '366 days', 'test', 'OLD' from generate_series(1, 2)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Admin.Exec(ctx, "delete from app.audit_log where op = 'OLD'"); err != nil {
+		t.Errorf("audit rows past the retention: %v", err)
+	}
+	var gone int
+	if err := db.Admin.QueryRow(ctx, "select (detail ->> 'rows')::int from app.audit_log where op = 'PURGE'").Scan(&gone); err != nil || gone != 2 {
+		t.Errorf("record of the deletion: %d rows, %v", gone, err)
 	}
 	// The access log as well, except for records past the retention.
 	if _, err := db.Admin.Exec(ctx, `insert into app.access_log (at, kind) values (now() - interval '91 days', 'old'),

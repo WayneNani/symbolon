@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- packaging/flatpak/space.symbolon.Desktop.svg, scaled into the 66dp safe zone of an adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="160"
+    android:viewportHeight="160">
+    <group
+        android:translateX="16"
+        android:translateY="16">
+        <path
+            android:pathData="M83.8 46A19.8 19.8 0 1 0 60.4 65.5"
+            android:strokeWidth="13.5"
+            android:strokeColor="#f6f1e6" />
+        <path
+            android:pathData="M44.2 82A19.8 19.8 0 1 0 67.6 62.5"
+            android:strokeWidth="13.5"
+            android:strokeColor="#e3ab42" />
+    </group>
+</vector>

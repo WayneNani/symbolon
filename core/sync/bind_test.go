@@ -273,9 +273,8 @@ func TestRule_RV9_Starve(t *testing.T) {
 	}
 }
 
-// TestRule_RV9_AdminLeaves: a removal that takes the role admin from an account settles the mirror of every account, the
-// own one last: what the former admin left there is corrected although nobody knows of it. The admin that an earlier run
-// removed counts as well.
+// TestRule_RV9_AdminLeaves: the removal of an admin settles the mirror of every account, the own one last: what the former
+// admin left there is corrected although nobody knows of it.
 func TestRule_RV9_AdminLeaves(t *testing.T) {
 	f := newFam(t)
 	w, a, b, c, d := f.w, f.a, f.join(t, "bob"), f.join(t, "carol"), f.join(t, "dave")
@@ -311,14 +310,6 @@ func TestRule_RV9_AdminLeaves(t *testing.T) {
 	// Bob's client drops what it cannot do any more.
 	b.reopen()
 	_, _ = b.e.Resume(w.ctx) // the server refuses him the log
-
-	// The removal of a reader settles that account alone.
-	n.roles = nil
-	_, err = a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(d)})
-	ok(t, err)
-	if got := order(); !slices.Equal(got, []logs.ID{acct(d)}) {
-		t.Fatalf("roles set for %v", got)
-	}
 }
 
 // TestRule_RV9_Strays (OI-342): dave has a role at the server that no entry gives him, because a grant of bob broke off or
@@ -419,38 +410,31 @@ func TestMirrorListLies(t *testing.T) {
 	}
 }
 
-// TestMirrorOfRemovedAdmins (RV-9): the mirror of every account is settled if one of several accounts that are removed was
-// an admin, wherever it is named, or if an interrupted run removed one.
-func TestMirrorOfRemovedAdmins(t *testing.T) {
+// TestRule_RV9_RemovedDevice: a device began to remove bob, an admin, and a grant to carol, broke off both and is removed
+// from its account, so that nobody has its follow-ups. The rotation of the vault that follows gives bob back the role that
+// the log says, so that he can anchor the vault after a rotation of his own, and takes the one that carol never got.
+func TestRule_RV9_RemovedDevice(t *testing.T) {
 	f := newFam(t)
-	w, a, b, c, d := f.w, f.a, f.join(t, "bob"), f.join(t, "carol"), f.join(t, "dave")
+	w, a, b, c := f.w, f.a, f.join(t, "bob"), f.join(t, "carol")
 	v := a.sharedVault(t)
-	a.grant(t, v, logs.RoleRead, d)
-	n := a.withNotes()
-	settled := func(name string, op func() error) {
-		t.Helper()
-		n.roles = nil
-		ok(t, op())
-		if !slices.ContainsFunc(n.roles, func(r statedRole) bool { return r.account == acct(d) }) {
-			t.Fatalf("%s: dave's role is not settled: %+v", name, n.roles)
-		}
-	}
-	remove := func(ids ...logs.ID) func() error {
-		return func() error { _, err := a.e.Revoke(w.ctx, a.d, v, ids); return err }
-	}
 	a.grant(t, v, logs.RoleAdmin, b)
-	a.grant(t, v, logs.RoleWrite, c)
+	phone := a.pair("phone")
+	a.withFaults(failOn("AppendLog"))
 	a.mustRead(t, v, 1)
-	settled("an admin and a writer", remove(acct(b), acct(c)))
-	a.grant(t, v, logs.RoleAdmin, b, c)
-	settled("two admins", remove(acct(b), acct(c)))
-	a.grant(t, v, logs.RoleAdmin, b)
-	a.withFaults(failNth("AppendLog", 2))
-	a.mustRead(t, v, 1)
-	want(t, remove(acct(b))(), errBoom)
-	a.reopen()
-	a.mustRead(t, v, 1)
-	settled("an interrupted removal", func() error { _, err := a.e.CompleteVaultRotation(w.ctx, a.d, v); return err })
+	_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(b)})
+	want(t, err, errBoom)
+	want(t, a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(c), Role: logs.RoleRead}}), errBoom)
+	if bob, carol := w.srv.Role(v, acct(b)), w.srv.Role(v, acct(c)); bob != "read" || carol != "read" {
+		t.Fatalf("roles at the server: bob %q, carol %q", bob, carol)
+	}
+
+	phone.mustRead(t, v, 1)
+	rotate(t, phone)
+	ok(t, phone.e.RotateVault(w.ctx, phone.d, v))
+	phone.agrees(t, v, phone, b, c)
+	ok(t, b.e.SyncVaultLog(w.ctx, v))
+	rotate(t, b)
+	ok(t, b.e.RotateVault(w.ctx, b.d, v))
 }
 
 // TestResumeMirrorFormerAdmin (RV-9): an account that is no admin any more drops its follow-ups for the mirror; while it
@@ -687,10 +671,7 @@ func TestRule_RV9_Crash(t *testing.T) {
 				a.mustRead(t, v, n+1)
 			}, b, c)
 			want := []string{"save", "SetVaultMember", "PutEnvelope", "save", "AppendLog", "AppendLog", "PutVaultEnvelope",
-				"SetVaultMember", "save"}
-			if role == logs.RoleAdmin {
-				want = slices.Insert(want, 8, "SetVaultMember", "SetVaultMember")
-			}
+				"SetVaultMember", "SetVaultMember", "SetVaultMember", "save"}
 			if !slices.Equal(steps, want) {
 				t.Fatalf("steps %q, want %q", steps, want)
 			}
@@ -1758,26 +1739,32 @@ func secondAppend(hook func(string, logs.ID) error) func(string, logs.ID) error 
 	}
 }
 
-// TestRule_RV9_ExpiryRace: the removal of an expired grant loses the race for its rotate after its revoke was stored: the
-// next attempt finds no expired grant, but the rotation that is owed.
+// TestRule_RV9_ExpiryRace: the removal of an expired grant loses the race for its revoke, or for its rotate after the
+// revoke was stored: then the next attempt finds no expired grant, but the rotation that is owed. The account is reported
+// once.
 func TestRule_RV9_ExpiryRace(t *testing.T) {
-	o := newOffice(t)
-	w, a, b, c, v := o.w, o.a, o.bob, o.carol, o.vault
-	until := w.clock + 100
-	ok(t, a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(b), Role: logs.RoleWrite, Until: until},
-		{Account: acct(c), Role: logs.RoleWrite}}))
-	c.mustRead(t, v, 1)
-	fl := a.withFaults(nil)
-	a.mustRead(t, v, 1)
-	w.clock = until
-	took := 0
-	fl.hook = secondAppend(writesBefore(t, c, v, "AppendLog", 2, &took)) // the second attempt loses as well
-	ids, err := a.e.ExpireGrants(w.ctx, a.d, v)
-	ok(t, err)
-	if !slices.Equal(ids, []logs.ID{acct(b)}) || took != 2 || a.e.VaultLog(v).RotationPending() {
-		t.Fatalf("expired %v after %d heads, pending %v", ids, took, a.e.VaultLog(v).RotationPending())
+	type hook = func(string, logs.ID) error
+	for name, at := range map[string]func(hook) hook{"revoke": func(h hook) hook { return h }, "rotate": secondAppend} {
+		t.Run(name, func(t *testing.T) {
+			o := newOffice(t)
+			w, a, b, c, v := o.w, o.a, o.bob, o.carol, o.vault
+			until := w.clock + 100
+			ok(t, a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(b), Role: logs.RoleWrite, Until: until},
+				{Account: acct(c), Role: logs.RoleWrite}}))
+			c.mustRead(t, v, 1)
+			fl := a.withFaults(nil)
+			a.mustRead(t, v, 1)
+			w.clock = until
+			took := 0
+			fl.hook = at(writesBefore(t, c, v, "AppendLog", 2, &took)) // the second attempt loses as well
+			ids, err := a.e.ExpireGrants(w.ctx, a.d, v)
+			ok(t, err)
+			if !slices.Equal(ids, []logs.ID{acct(b)}) || took != 2 || a.e.VaultLog(v).RotationPending() {
+				t.Fatalf("expired %v after %d heads, pending %v", ids, took, a.e.VaultLog(v).RotationPending())
+			}
+			a.agrees(t, v, a, b, c)
+		})
 	}
-	a.agrees(t, v, a, b, c)
 }
 
 // TestExpiryByAnotherAdmin (RV-9, 15 TG-6): the removal of an expired grant loses the race to another admin that does the

@@ -16,8 +16,8 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 | `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli-1`…`race-cli-4`, `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `rebuild-release` | nichts |
-| `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**`, von Hand | `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
+| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
+| `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**` und `release/flatpak/**`, von Hand | `flatpak`, `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
 ### ci.yml
@@ -48,7 +48,7 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 - **runtimesecret:** `make runtimesecret`: alles baut mit `GOEXPERIMENT=runtimesecret`, und die Pakete, deren
   Geheimnisse durch `crypto.Erase` laufen (`core/crypto`, Konto, Einträge, Logs, Sync, Notfallzugang, Maschinen,
   Agenten, `internal/vaultapp`), bestehen ihre Tests damit, einschließlich `internal/erasetest` (der Stack ist nach
-  `Erase` gelöscht; spec/01 §14, MH-4). Release-Builds setzen das Experiment noch nicht.
+  `Erase` gelöscht; spec/01 §14, MH-4). Release-Builds für Linux setzen das Experiment auch.
 - **gates, gates-rest:** Bedingungsabdeckung und MC/DC mit mutonce, je Paket: in `gates` die strengen Pakete 100 %
   (`make mcdc`), in `gates-rest` die übrigen ≥ 90 % (`make mcdc-rest`, braucht swtpm: die Tests von `internal/tpm2`, `internal/keystore/tpmstore` und dem TPM-Teil von
   `cmd/symbolon` laufen gegen einen Software-TPM), Entscheidungen mit `&&`/`||` überall vollständig; `gates` prüft dazu die
@@ -126,8 +126,8 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
 - **changed:** Der Rest läuft nur, wenn `main` seit dem letzten erfolgreichen Nachtlauf weitergegangen ist; auf
   demselben Code brächte der Mutationstest dasselbe Ergebnis. Sonntags (03:47 UTC) und von Hand läuft immer alles.
 - **full-ci:** ruft `ci.yml` auf (`workflow_call`), also jeden Job einschließlich Android und `extension-e2e`.
-- **mutation** (Matrix, vier Shards): Mutationstests aller strengen Pakete mit mutonce, `make mutonce-shard SHARD=n
-  SHARDS=4` (`scripts/mutonce-shard.sh`): Paket für Paket, jedes für sich ≥ 90 %, Berichte als Artefakt
+- **mutation** (Matrix, neun Shards): Mutationstests aller strengen Pakete mit mutonce, `make mutonce-shard SHARD=n
+  SHARDS=9` (`scripts/mutonce-shard.sh`): Paket für Paket, jedes für sich ≥ 90 %, Berichte als Artefakt
   `mutation-reports-<n>`. Verteilt wird nach der gemessenen Dauer (`MUTONCE_MINUTES` im Makefile), das längste zuerst,
   immer an den Shard mit der wenigsten Arbeit. `core/sync` braucht länger als alle übrigen zusammen und ist in
   gleich große Teile geteilt (`MUTONCE_SPLIT`, `mutonce -shard`), jeder Teil mit derselben Schwelle. Ein neues Paket ist ohne Eintrag dabei.
@@ -173,6 +173,8 @@ Ablauf und Prüfungen stehen in `release.md` und `betrieb.md` „Release“. Fü
   Link-Seiten und Erweiterungs-Pakete zweimal in frischen Containern, die sich in Pfad, Benutzer, umask,
   Dateizeiten, Zeitzone, Locale und Parallelität unterscheiden, byte-genau verglichen; bei einer Abweichung beide
   Builds als Artefakt `rebuild-twice` für `diffoscope` (`release.md` „Selbst nachbauen“).
+- **android-reproducible:** `make android-reproducible` baut Android-Bibliothek und Release-APK zweimal in frischen
+  Containern (Kopie der eingecheckten Dateien, andere Zeitzone, ohne Go-Caches) und vergleicht sie Byte für Byte.
 - **rebuild-release** (sonntags und von Hand): der neueste veröffentlichte Release, nachgebaut wie von Dritten
   (`scripts/rebuild.sh --release`) und gegen sein signiertes `SHA256SUMS` verglichen. Am Release ändert sich nichts;
   ein Fehlschlag heißt, dass festgenagelte Quellen (Images, Module, npm-Pakete, Debian-Snapshot) fehlen oder

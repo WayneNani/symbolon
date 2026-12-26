@@ -355,7 +355,7 @@ Parsing (CD-1…CD-4):
   client app runs the same Go core (01 §8, OI-1), so the versions agree; a second implementation MUST use Unicode
   17.0.0 NFC data, and a change of the Unicode version follows EN-4a. The share-link and request-link pages (08, 18)
   are the exception: they use the browser's `String.prototype.normalize` (EN-4a).
-- EN-4a (Unicode version, OI-296, 2026-12-21; the transition part awaits the owner's confirmation): the Unicode
+- EN-4a (Unicode version, OI-296; confirmed by the owner 2026-12-25, built with the first change): the Unicode
   version of the NFC check is part of the format (`core/text.UnicodeVersion`). `TestUnicodeVersion` fails when an
   update of `golang.org/x/text` or of the Go toolchain (x/text selects its tables by Go version) changes `norm.Version`;
   CI runs it in every module that builds a shipped binary (`make unicode-version`: root, `desktop`, `android/gobind`).
@@ -537,10 +537,12 @@ as `crypto.Erase(f)`: with the experiment `secret.Do(f)`, without it `f()`; `cry
 - MH-4 (builds): the CI builds everything with the experiment and runs the tests of the packages whose secrets go
   through `Erase`, among them a test that a stack buffer written inside `Erase` is gone afterwards and that the same
   buffer written outside is not (`make runtimesecret`, job `runtimesecret`, `internal/erasetest`). Release builds
-  do not set the experiment (2026-12-21): it carries no compatibility promise, it may change or be withdrawn with a
-  Go release, and a defect in its erasure would sit in the garbage collector of every client; what it adds is
-  forward secrecy against a later read of the process memory (a kernel exploit, a memory image of a suspended
-  machine, swap without encryption), which SA-21 (09) already narrows. OI-284 decides when releases set it.
+  for Linux set it (owner, 2026-12-25, OI-284): `scripts/build-release.sh`, the desktop app and both Flatpaks, on
+  amd64 and arm64; `go version <binary>` names it. It adds forward secrecy against a later read of the process memory
+  (a kernel exploit, a memory image of a suspended machine, swap without encryption), beyond SA-21 (09). The price:
+  the experiment carries no compatibility promise, and a defect in its erasure would sit in the garbage collector of
+  every client. If a Go release changes or withdraws it, the job `runtimesecret` fails with the toolchain update.
+  The Android app is built without it.
 - MH-5 (limits): `Erase` does not shorten the life of the secrets the unlocked app keeps on purpose (07 KS-5); it
   removes the copies an operation leaves behind. Copies made outside `Erase` (a caller's own buffers, a key the
   standard library expands into an object created before) and pointers are not covered. Every client process is

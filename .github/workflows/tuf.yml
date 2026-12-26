@@ -6,6 +6,9 @@
 # a row (GitHub delays and drops them under load) still leave clients with valid metadata
 # (internal/tufrepo TestTimestampOutlivesCron keeps the schedule and the lifetime in step).
 #
+# The site also carries the Flatpak repository (/flatpak, OI-161), put together by scripts/flatpak-repo.sh from the
+# bundles of the release named in release/flatpak/tag and the owner's offline signatures next to it.
+#
 # The online key can only re-sign what the offline targets role signed: a compromised CI cannot ship a version
 # (spec/16 UP-0). Before the root ceremony (no release/tuf/1.root.json) the job does nothing.
 #
@@ -18,7 +21,7 @@ name: tuf
 on:
   push:
     branches: [main]
-    paths: ["release/tuf/**"]
+    paths: ["release/tuf/**", "release/flatpak/**"]
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
@@ -30,8 +33,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A job of its own: nothing that is installed or downloaded here comes near the online key.
+  flatpak:
+    name: Flatpak repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout
+    outputs:
+      ready: ${{ steps.build.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bundles of the signed release, checked against the owner's signatures
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f release/flatpak/tag ]; then
+            echo "::notice::no signed Flatpak repository yet (docs/release.md, Flatpak)"
+            exit 0
+          fi
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends ostree
+          gh release download "$(cat release/flatpak/tag)" --repo "$GITHUB_REPOSITORY" --pattern '*.flatpak' --dir bundles
+          scripts/flatpak-repo.sh site bundles flatpak
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.ready == 'true'
+        with:
+          name: flatpak
+          path: flatpak
+          retention-days: 1
+
   publish:
     name: Sign snapshot and timestamp, verify the site
+    needs: flatpak
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: tuf-online
@@ -84,7 +122,13 @@ jobs:
             -release-signers release/allowed_signers
           printf 'updates.symbolon.space\n' > site/CNAME
           touch site/.nojekyll
-          chmod -R a+rX site
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.ready.outputs.ready == 'true' && needs.flatpak.outputs.ready == 'true'
+        with:
+          name: flatpak
+          path: site/flatpak
+      - run: chmod -R a+rX site
+        if: steps.ready.outputs.ready == 'true'
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: steps.ready.outputs.ready == 'true'
         with:

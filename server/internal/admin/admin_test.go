@@ -108,7 +108,7 @@ func TestRun(t *testing.T) {
 	if err := admin.Run(ctx, []string{"nope"}, e, &out); !errors.Is(err, admin.ErrUsage) {
 		t.Errorf("unknown command: %v", err)
 	}
-	// The owner role cannot rewrite the audit log either: RLS gives it no delete policy, the trigger backs it up.
+	// The owner role cannot rewrite the audit log either: it deletes only after the retention (05 AU-7).
 	var before, after int
 	if err := db.Admin.QueryRow(ctx, "select count(*) from app.audit_log").Scan(&before); err != nil || before == 0 {
 		t.Fatalf("audit rows: %v %d", err, before)

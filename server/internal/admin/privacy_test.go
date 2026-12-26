@@ -44,7 +44,8 @@ func TestDeleteAccountCommand(t *testing.T) {
 		t.Fatalf("blocked preview to a broken output: %v", err)
 	}
 	for _, args := range [][]string{{"delete-account"}, {"delete-account", "alice", "--no"}, {"delete-account", "a", "b", "c"},
-		{"audit-retention", "ten"}, {"audit-retention", "1", "2"}, {"status", "x"}} {
+		{"audit-retention", "30"}, {"audit-retention", "trail", "ten"},
+		{"audit-retention", "log", "30"}, {"status", "x"}} {
 		if _, err := run(args...); !errors.Is(err, admin.ErrUsage) {
 			t.Errorf("%v: %v", args, err)
 		}
@@ -74,13 +75,19 @@ func TestDeleteAccountCommand(t *testing.T) {
 		t.Fatalf("tombstone: %q %v", handle, err)
 	}
 
-	if out, err := run("audit-retention"); err != nil || out != "access log retention: 90 days\n" {
-		t.Errorf("retention: %v %q", err, out)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "access log (every fetch): 90 days\naudit trail (every change): 365 days\n"},
+		{[]string{"access", "30"}, "access log (every fetch): 30 days\naudit trail (every change): 365 days\n"},
+		{[]string{"trail", "730"}, "access log (every fetch): 30 days\naudit trail (every change): 730 days\n"},
+	} {
+		if out, err := run(append([]string{"audit-retention"}, c.args...)...); err != nil || out != c.want {
+			t.Errorf("audit-retention %v: %v %q", c.args, err, out)
+		}
 	}
-	if out, err := run("audit-retention", "30"); err != nil || out != "access log retention: 30 days\n" {
-		t.Errorf("set retention: %v %q", err, out)
-	}
-	if _, err := run("audit-retention", "0"); err == nil {
+	if _, err := run("audit-retention", "trail", "0"); err == nil {
 		t.Error("retention 0 accepted")
 	}
 	// An unmigrated database: the commands fail without partial output.

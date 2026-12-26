@@ -105,7 +105,7 @@ func TestResumeRevoke(t *testing.T) {
 	_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{acct(bob)})
 	want(t, err, errBoom)
 	out := a.e.Outbox()
-	if len(out) != 2 || out[0].Target != acct(carol) || out[1].Kind != sync.FollowVaultMirror || out[1].Target != acct(bob) {
+	if len(out) != 2 || out[0].Target != acct(carol) || out[1].Kind != sync.FollowVaultMirror || out[1].Target != (logs.ID{}) {
 		t.Fatalf("outbox %+v", out)
 	}
 	ok(t, bob.e.SyncVaultLog(w.ctx, v)) // still a mirror member
@@ -260,12 +260,12 @@ func TestResumeSuperseded(t *testing.T) {
 		a.withFaults(nil)
 		a.mustRead(t, v, 1)
 		a.grant(t, v, logs.RoleRead, bob)   // granted again before the removal's follow-up was made up for
-		if n := len(a.e.Outbox()); n != 1 { // carol's envelope; the grant settled bob's role
+		if n := len(a.e.Outbox()); n != 2 { // carol's envelope and the mirror
 			t.Fatalf("%d follow-ups", n)
 		}
 		n, err := a.e.Resume(w.ctx)
 		ok(t, err)
-		if n != 1 || len(a.e.Outbox()) != 0 {
+		if n != 2 || len(a.e.Outbox()) != 0 {
 			t.Fatalf("resumed %d, left %+v", n, a.e.Outbox())
 		}
 		bob.mustRead(t, v, 1)

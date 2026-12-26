@@ -3,6 +3,9 @@
   "name": "Symbolon",
   "version": "0.1.0",
   "description": "Füllt Anmeldungen aus der Symbolon-Desktop-App aus. Ohne Schlüssel in der Erweiterung, ohne Netzwerkzugriff.",
+  "icons": {
+    "128": "icon.png"
+  },
   "permissions": [
     "activeTab",
     "scripting",

@@ -210,7 +210,7 @@ func TestResumeWaiting(t *testing.T) {
 	want(t, err, logs.ErrAnchorPending)
 	fl.hook = failOn("PutVaultEnvelope")
 	want(t, a.e.RotateVault(w.ctx, a.d, v), errBoom)
-	if n := len(a.e.Outbox()); n != 2 {
+	if n := len(a.e.Outbox()); n != 3 { // two envelopes and the mirror
 		t.Fatalf("%d follow-ups", n)
 	}
 	keyed := func() error {
@@ -222,7 +222,7 @@ func TestResumeWaiting(t *testing.T) {
 	want(t, keyed(), sync.ErrNoKey)
 	n, err := a.e.Resume(w.ctx)
 	want(t, err, errBoom)
-	if n != 0 {
+	if n != 1 { // the mirror
 		t.Fatalf("resumed %d", n)
 	}
 	fl.hook = nil

@@ -104,10 +104,11 @@ func (s *Store) VaultAudit(ctx context.Context, id Identity, vault ID, before in
 	return out, false, nil
 }
 
-// PurgeAccessLog deletes one bounded batch of access records older than the retention (AU-3) and returns how many.
-func (s *Store) PurgeAccessLog(ctx context.Context) (n int, err error) {
+// PurgeLogs deletes one bounded batch each of the access log and the audit log past their retention (AU-3, AU-7) and
+// returns the larger of the two counts.
+func (s *Store) PurgeLogs(ctx context.Context) (n int, err error) {
 	err = s.tx(ctx, nil, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.purge_access_log()").Scan(&n)
+		return tx.QueryRow(ctx, "select app.purge_logs()").Scan(&n)
 	})
 	return n, err
 }
@@ -171,14 +172,20 @@ func (a *Admin) DeleteAccount(ctx context.Context, handle string) error {
 	return mapErr(err)
 }
 
-// AccessLogRetention returns the retention of the access log in days (AU-3).
-func (a *Admin) AccessLogRetention(ctx context.Context) (days int64, err error) {
-	err = a.conn.QueryRow(ctx, "select access_log_days from app.retention").Scan(&days)
-	return days, mapErr(err)
+// Retention is how long the server keeps its two logs, in days.
+type Retention struct {
+	AccessLog int64 // every fetch (AU-3)
+	AuditLog  int64 // the operator's audit trail (AU-7)
 }
 
-// SetAccessLogRetention sets the retention of the access log (1 to 3650 days, ErrInvalid otherwise).
-func (a *Admin) SetAccessLogRetention(ctx context.Context, days int64) error {
-	_, err := a.conn.Exec(ctx, "update app.retention set access_log_days = $1", days)
+// Retention returns the retention of the logs.
+func (a *Admin) Retention(ctx context.Context) (r Retention, err error) {
+	err = a.conn.QueryRow(ctx, "select access_log_days, audit_log_days from app.retention").Scan(&r.AccessLog, &r.AuditLog)
+	return r, mapErr(err)
+}
+
+// SetRetention sets the retention of the logs (1 to 3650 days each, ErrInvalid otherwise).
+func (a *Admin) SetRetention(ctx context.Context, r Retention) error {
+	_, err := a.conn.Exec(ctx, "update app.retention set access_log_days = $1, audit_log_days = $2", r.AccessLog, r.AuditLog)
 	return mapErr(err)
 }

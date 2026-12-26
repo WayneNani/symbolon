@@ -143,9 +143,8 @@ seine Schlüssel. **Neue** Daten sind dann für den Entfernten unlesbar (G7). De
   anderen an (HD-12).
 - **Grenze:** Für einen angehaltenen Tresor gibt es keine Reparatur, nur einen neuen Tresor (OI-335).
 - **Grenze:** Ein Admin kann am Server ein Konto berechtigen, das im Tresor-Log nie stand, mit Absicht oder durch eine abgebrochene
-  Freigabe. Entschlüsseln kann das Konto nichts, aber den Tresor beim Server lesen und mit ungültigen Einträgen stören. Wird der
-  Admin entzogen, nimmt der Client des Entziehenden auch diese Serverrolle weg (05 RV-9). Stuft er
-  sich vorher selbst herab, bleibt sie bis zu seinem Entzug.
+  Freigabe. Entschlüsseln kann das Konto nichts, aber den Tresor beim Server lesen und mit ungültigen Einträgen stören. Die nächste
+  Rotation des Tresors nimmt diese Serverrolle weg, spätestens die nach dem Entzug des Admins (05 RV-9).
 - **Grenze:** Solange kein Admin eines Tresors online war, um eine abgebrochene Rotation nachzuholen, schreiben
   Mitglieder ohne Admin-Recht mit dem alten Schlüssel weiter. Ihr Client zeigt das bei jedem Lauf.
 - **Was belegt ist:** M20 beweist für Logs und Ketten begrenzter Form, dass alle, die den Eintrag kennen, bis zum genannten Kopf
@@ -182,8 +181,8 @@ Bestätigungsdialoge der CLI (Askpass) und unter X11 auch die der App fernsteuer
 - jedes Client-Programm (CLI, App, Agenten, Broker) ab dem Start nicht debugbar (`PR_SET_DUMPABLE` 0), keine
   Core-Dateien (spec/09 SA-21),
 - Zwischenwerte der Schlüsseloperationen (abgeleitete Schlüssel, Signier-Nonces, Klartexte entpackter Schlüssel)
-  werden gelöscht, wenn mit `GOEXPERIMENT=runtimesecret` gebaut (`crypto.Erase`, spec/01 §14); Release-Builds setzen
-  das Experiment noch nicht (OI-284),
+  werden in den Release-Builds für Linux aus Registern, Stack und Heap gelöscht (`crypto.Erase`, spec/01 §14, gebaut mit
+  `GOEXPERIMENT=runtimesecret`); die Android-App hat das nicht,
 - SSH-Schlüssel verlassen den Agenten nie, nur Signaturen; Bestätigung pro Nutzung,
 - Ratenbegrenzung beim Aufdecken und Kopieren in der Desktop-App (60 pro Minute),
 - der Import-Parser läuft isoliert ohne Netz, Dateisystem und Schlüssel ([spec/11](../spec/11-import-export.md),

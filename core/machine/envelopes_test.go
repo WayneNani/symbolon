@@ -242,7 +242,7 @@ func TestInterruptedRotation(t *testing.T) {
 	r.undelivered = nil
 	n, err := r.e.Resume(r.ctx)
 	ok(t, err)
-	if n != 1 {
+	if n != 2 { // the envelope and the mirror (05 RV-9)
 		t.Fatalf("%d follow-ups", n)
 	}
 	r.reads(r.m, "old", "newer")

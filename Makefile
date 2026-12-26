@@ -79,14 +79,14 @@ cover:
 
 # runtime/secret (spec/01 §14, MH-4): build everything and test the packages whose secrets go through crypto.Erase
 # with GOEXPERIMENT=runtimesecret, among them internal/erasetest (the stack is erased) and core/crypto's check of
-# secret mode. Release builds do not set the experiment yet (MH-4). Locally the go command must not switch
-# toolchains while the experiment is set (GOTOOLCHAIN=local with the go.mod toolchain first in PATH).
+# secret mode. Release builds for Linux set it too (scripts/build-release.sh). The toolchain of go.mod is called
+# itself: an older go command crashes when it switches toolchains with an experiment it does not know.
 RUNTIMESECRET_PKGS := ./core/crypto/... ./core/account ./core/items ./core/logs ./core/sync ./core/emergency \
   ./core/machine ./core/agent ./core/tufpq ./internal/erasetest ./internal/vaultapp
 .PHONY: runtimesecret
 runtimesecret:
-	GOEXPERIMENT=runtimesecret go build ./...
-	GOEXPERIMENT=runtimesecret nice -n 10 go test $(GOFLAGS_LOCAL) -count=1 $(RUNTIMESECRET_PKGS)
+	export PATH="$$(go env GOROOT)/bin:$$PATH" GOTOOLCHAIN=local GOEXPERIMENT=runtimesecret; \
+	  go build ./... && nice -n 10 go test $(GOFLAGS_LOCAL) -timeout $(TEST_TIMEOUT) -count=1 $(RUNTIMESECRET_PKGS)
 
 # Short fuzz run of every Fuzz target (30 s each, 2 workers).
 fuzz:
@@ -119,14 +119,15 @@ cover-server:
 	nice -n 10 scripts/servercov.sh 85
 
 # The checks of the CI jobs server-db and server-gates on this machine, on a throwaway container of the very Postgres
-# the CI uses (read from ci.yml): another major version plans queries differently and hides failures.
+# the CI uses (read from ci.yml): another major version plans queries differently and hides failures. Builds the image
+# too: its context leaves out files that a Go build here finds.
 PG_IMAGE ?= docker.io/library/$(shell awk '$$1 == "image:" && $$2 ~ /^postgres:/ {print $$2; exit}' .github/workflows/ci.yml)
 
 .PHONY: race-server server-checks
 race-server:
 	nice -n 10 go test $(GOFLAGS_LOCAL) -race -count=1 -timeout 30m ./server/...
 
-server-checks: generate-api
+server-checks: generate-api image
 	git diff --exit-code -- api/gen
 	@db="symbolon-server-checks-$$$$"; \
 	trap '$(PODMAN) rm -f "'"$$db"'" >/dev/null 2>&1 || true' EXIT; \
@@ -156,11 +157,12 @@ mutonce:
 
 # The nightly run in SHARDS parallel jobs (scripts/mutonce-shard.sh): shard SHARD runs its units one after the other,
 # each with the gate MUTONCE_MIN of its own. A unit is a strict package; core/sync, which takes longer than all others
-# together, is split into MUTONCE_SPLIT equal parts (mutonce -shard). MUTONCE_MINUTES holds the duration of the slow units, measured on a sample on 2026-12-23, for the balance
-# only. TestMutonceShards: the shards of the nightly run hold every strict package.
-MUTONCE_SPLIT   := core/sync:1/3 core/sync:2/3 core/sync:3/3
-MUTONCE_MINUTES := core/sync:1/3=35 core/sync:2/3=35 core/sync:3/3=35 core/importer=29 core/logs=21 \
-  core/sshagent=9 core/crypto=9 core/tuf=7 core/account=2
+# together, is split into MUTONCE_SPLIT equal parts (mutonce -shard). MUTONCE_MINUTES holds the duration of the slow units, for
+# the balance only (nightly run of 2026-12-25; core/sync from a third of it that took 95 minutes, core/sshagent and
+# core/crypto from a sample). TestMutonceShards: the shards of the nightly run hold every strict package.
+MUTONCE_SPLIT   := $(foreach n,1 2 3 4 5 6 7 8,core/sync:$(n)/8)
+MUTONCE_MINUTES := $(addsuffix =50,$(MUTONCE_SPLIT)) core/logs=30 core/importer=16 \
+  core/sshagent=9 core/crypto=9 core/tuf=4 core/account=3
 MUTONCE_SPLIT_DIRS := $(sort $(foreach u,$(MUTONCE_SPLIT),$(firstword $(subst :, ,$(u)))))
 MUTONCE_UNITS := $(filter-out $(MUTONCE_SPLIT_DIRS),$(STRICT_DIRS)) \
   $(foreach u,$(MUTONCE_SPLIT),$(if $(filter $(firstword $(subst :, ,$(u))),$(STRICT_DIRS)),$(u)))
@@ -426,7 +428,7 @@ ANDROID_RUN_WITH = nice -n 10 $(PODMAN) run --rm --security-opt label=disable -v
                  -v $(1):/cache/gradle -v symbolon-android-go:/cache/go $(ANDROID_IMAGE)
 ANDROID_RUN    = $(call ANDROID_RUN_WITH,symbolon-android-gradle)
 
-.PHONY: android-image android-aar android-app android-check android-apk android-verify
+.PHONY: android-image android-aar android-app android-check android-apk android-reproducible android-verify
 android-image:
 	nice -n 10 $(PODMAN) build --jobs 1 -f tools/android/Containerfile -t $(ANDROID_IMAGE) tools/android
 
@@ -435,6 +437,21 @@ android-aar:
 
 android-app android-check android-apk:
 	$(ANDROID_RUN) tools/android/build.sh $(@:android-%=%)
+
+# Builds the library and the release APK twice and compares them byte for byte: in this tree, then from a copy of its
+# tracked files in a fresh container without the Go caches, in another time zone. Both see the sources as /src: Go
+# records the path of the core module in the library, so the path is part of the build environment.
+ANDROID_COPY ?= out/android-copy
+android-reproducible:
+	rm -rf android/app/build $(ANDROID_COPY)
+	$(ANDROID_RUN) tools/android/build.sh release
+	mkdir -p $(ANDROID_COPY) && git ls-files -z | tar --null -T - -c | tar -x -C $(ANDROID_COPY)
+	nice -n 10 $(PODMAN) run --rm --security-opt label=disable -e TZ=Pacific/Kiritimati -v $(CURDIR)/$(ANDROID_COPY):/src \
+	  -v symbolon-android-gradle:/cache/gradle $(ANDROID_IMAGE) tools/android/build.sh release
+	cmp android/app/libs/symbolon-core.aar $(ANDROID_COPY)/android/app/libs/symbolon-core.aar
+	cd android/app/build/outputs/apk/release && cmp app-release-unsigned.apk $(CURDIR)/$(ANDROID_COPY)/android/app/build/outputs/apk/release/app-release-unsigned.apk
+	rm -rf $(ANDROID_COPY)
+	@echo "android-reproducible: the library and the release APK are byte-identical in both builds"
 
 android-verify:
 	-$(PODMAN) volume rm symbolon-android-gradle-verify >/dev/null 2>&1
@@ -509,6 +526,12 @@ flatpak-smoke:
 	  -v $(CURDIR)/packaging/flatpak/smoke.sh:/smoke.sh:ro \
 	  -e "SYMBOLON_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable" \
 	  $(FLATPAK_IMAGE) /bin/sh /smoke.sh
+
+# Test of the Flatpak repository (scripts/flatpak-repo.sh): signing, installing and updating with the flatpak client.
+.PHONY: flatpak-repo-test
+flatpak-repo-test:
+	nice -n 10 $(PODMAN) run --rm --privileged --network none --security-opt label=disable -v $(CURDIR):/src:ro \
+	  $(FLATPAK_IMAGE) /src/packaging/flatpak/repo-test.sh
 
 # Distribution packages (OI-76, docs/release.md "Pakete"): deb and rpm of symbolon, symbolon-server and
 # symbolon-desktop from out/release (make release-binaries) and out/desktop (make desktop) into $(PACKAGES_OUT), packed

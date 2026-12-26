@@ -44,7 +44,7 @@ RUN curl -fsSLo /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.g
  && mkdir /usr/local/node && tar -C /usr/local/node --strip-components=1 -xJf /tmp/node.txz && rm /tmp/node.txz
 
 ENV PATH=/usr/local/go/bin:/usr/local/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    GOTOOLCHAIN=local GOFLAGS=-p=4 CGO_ENABLED=1 SYMBOLON_REQUIRE_DBUS=1
+    GOTOOLCHAIN=local GOEXPERIMENT=runtimesecret GOFLAGS=-p=4 CGO_ENABLED=1 SYMBOLON_REQUIRE_DBUS=1
 WORKDIR /src
 
 # Dependencies first (cached layers): Go modules of both modules, npm packages from the lockfile.

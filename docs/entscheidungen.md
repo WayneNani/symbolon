@@ -2,6 +2,16 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-25 (Offene Fragen für 1.0)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Protokoll der Änderungen | **Ein Jahr**, vom Betreiber einstellbar; jede Löschung hinterlässt eine Zeile (spec/05 AU-7) | Konto-IDs gelöschter Konten sollen nicht für immer bleiben; die Zeile zeigt, was fehlt und warum | OI-56 |
+| `runtime/secret` | **Release-Builds für Linux setzen das Experiment jetzt** (revidiert 2026-12-21) | Vorwärtssicherheit gegen späteres Auslesen des Speichers schon in 1.0; das Risiko eines Experiments im Garbage Collector ist bewusst in Kauf genommen, der Job `runtimesecret` testet jede Go-Version damit | OI-284 |
+| Unicode-Wechsel | **EN-4a bestätigt**: alte Signaturen bleiben dauerhaft gültig; gebaut mit der ersten Änderung | Einträge in den Logs müssen auch auf neuen Geräten prüfbar bleiben | OI-296 |
+| Android-Signatur | **Play App Signing** im Play Store, **eigener Schlüssel** auf einem Hardware-Token für GitHub und F-Droid | Neue Einträge im Play Store verlangen Play App Signing; ohne eigenen Schlüssel hinge jede Verteilung an Google | OI-90 |
+| CXF | **Ausliefern**, parallel bei der FIDO Alliance nachfragen | So halten es andere offene Passwortmanager; ohne CXF fehlte der Umzug zu und von anderen | OI-101 |
+
 ## 2026-12-24 (Umfang von 1.0)
 
 | Thema | Entscheidung | Begründung | Konzept |
@@ -391,5 +401,4 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 - Budget für externe Reviews: Spec-Review an G0, Core-Review an G1 (deine Entscheidung; empfohlen)
 - Mac-Runner bzw. Mac für den iOS-Teil des RP-ID-Spikes
 - TMview-Suche für „Symbolon“ (EU, DE, US, Klassen 9 und 42) vor der öffentlichen Ankündigung
-- Übergangsregel für einen Wechsel der Unicode-Version der NFC-Prüfung bestätigen (spec/01 EN-4a, OI-296; empfohlen: A)
 - Rückmeldung zu den UI-Mockups ([design/mockups.html](design/mockups.html))

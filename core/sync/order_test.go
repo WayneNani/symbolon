@@ -164,16 +164,16 @@ func TestUploadOrder(t *testing.T) {
 			"PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "save"}, []int{4}, shared(func(v logs.ID) error {
 			return a.e.Grant(w.ctx, a.d, v, []sync.Share{{Account: bob, Role: logs.RoleRead}, {Account: carol, Role: logs.RoleRead}})
 		})},
-		{"rotate", []string{"PutEnvelope", "save", "AppendLog", "GetLog", "PutVaultEnvelope", "save"}, []int{1},
+		{"rotate", []string{"PutEnvelope", "save", "AppendLog", "GetLog", "PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "save"}, []int{2},
 			shared(func(v logs.ID) error { return a.e.RotateVault(w.ctx, a.d, v) }, o.bob)},
-		{"revoke", []string{"PutEnvelope", "save", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope", "SetVaultMember", "save"},
-			[]int{2}, shared(func(v logs.ID) error {
-				_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{bob})
-				return err
-			}, o.bob, o.carol)},
+		{"revoke", []string{"PutEnvelope", "save", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope", "SetVaultMember",
+			"SetVaultMember", "SetVaultMember", "save"}, []int{2}, shared(func(v logs.ID) error {
+			_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{bob})
+			return err
+		}, o.bob, o.carol)},
 		// Somebody who may write loses that right at the server first (RV-9).
 		{"revoke a writer", []string{"save", "SetVaultMember", "PutEnvelope", "save", "AppendLog", "AppendLog", "GetLog",
-			"PutVaultEnvelope", "SetVaultMember", "save"}, []int{1, 2}, writers(func(v logs.ID) error {
+			"PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "SetVaultMember", "save"}, []int{1, 2}, writers(func(v logs.ID) error {
 			_, err := a.e.Revoke(w.ctx, a.d, v, []logs.ID{bob})
 			return err
 		})},
@@ -258,7 +258,7 @@ func TestUploadOrderRepairs(t *testing.T) {
 		_, err := f.a.e.ResolveLogFork(f.w.ctx, f.a.d, vaultID(v), yesFork)
 		return err
 	}, "save", "SetVaultMember", "PutEnvelope", "save", "AppendLog", "AppendLog", "AppendLog", "GetLog", "PutVaultEnvelope",
-		"PutVaultEnvelope", "SetVaultMember", "save")
+		"PutVaultEnvelope", "SetVaultMember", "SetVaultMember", "SetVaultMember", "SetVaultMember", "save")
 
 	f = newFam(t)
 	bob := f.join(t, "bob")
@@ -269,7 +269,8 @@ func TestUploadOrderRepairs(t *testing.T) {
 	rotate(t, bob) // his entry waits for his anchor
 	s, _ = f.a.withSteps()
 	check("waiting log", f.a, s, v, logs.ErrAnchorPending, func() error { return f.a.e.RotateVault(f.w.ctx, f.a.d, v) },
-		"PutEnvelope", "save", "AppendLog", "GetLog", "GetLog", "PutVaultEnvelope")
+		"PutEnvelope", "save", "AppendLog", "GetLog", "GetLog",
+		"PutVaultEnvelope", "SetVaultMember", "SetVaultMember")
 }
 
 // TestLostRaceAttempts (05 RV-9): the operations whose entries name the end of the head chain start over at most five

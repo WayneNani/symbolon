@@ -121,31 +121,42 @@ func TestExportAndAudit(t *testing.T) {
 	_, _, err = w.st.VaultAudit(w.ctx, bob.full, v, 0, 10)
 	is(t, "audit by a reader", err, store.ErrForbidden)
 
-	// Retention: records older than the retention are purged, nothing else.
-	if _, err := w.db.Admin.Exec(w.ctx, "insert into app.access_log (at, kind) values (now() - interval '100 days', 'old')"); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := w.st.PurgeAccessLog(w.ctx); err != nil || n != 1 {
-		t.Errorf("purge: %d %v", n, err)
-	}
+	// Retention: rows older than the retention are purged, nothing else (AU-3, AU-7).
 	a, err := store.OpenAdmin(w.ctx, w.db.OwnerURL, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close(w.ctx) }()
-	if d, err := a.AccessLogRetention(w.ctx); err != nil || d != 90 {
-		t.Errorf("retention %d %v", d, err)
+	if r, err := a.Retention(w.ctx); err != nil || r != (store.Retention{AccessLog: 90, AuditLog: 365}) {
+		t.Errorf("retention %+v %v", r, err)
 	}
-	is(t, "retention 0", a.SetAccessLogRetention(w.ctx, 0), store.ErrInvalid)
-	is(t, "retention 1", a.SetAccessLogRetention(w.ctx, 1), nil)
-	if _, err := w.db.Admin.Exec(w.ctx, "insert into app.access_log (at, kind) values (now() - interval '2 days', 'old')"); err != nil {
-		t.Fatal(err)
+	is(t, "retention 0", a.SetRetention(w.ctx, store.Retention{AccessLog: 0, AuditLog: 1}), store.ErrInvalid)
+	is(t, "retention 3651", a.SetRetention(w.ctx, store.Retention{AccessLog: 1, AuditLog: 3651}), store.ErrInvalid)
+	purge := func(what string, access, audit int, want int) {
+		t.Helper()
+		if _, err := w.db.Admin.Exec(w.ctx, `with a as (insert into app.access_log (at, kind)
+		       select now() - make_interval(days => $1), 'old')
+		     insert into app.audit_log (at, table_name, op) select now() - make_interval(days => $2), 'test', 'OLD'
+		       from generate_series(1, 2)`, access, audit); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := w.st.PurgeLogs(w.ctx); err != nil || n != want {
+			t.Errorf("%s: purged %d, want %d, %v", what, n, want, err)
+		}
 	}
-	if n, err := w.st.PurgeAccessLog(w.ctx); err != nil || n != 1 {
-		t.Errorf("purge after the retention change: %d %v", n, err)
+	purge("audit rows", 100, 367, 2)
+	purge("access record only", 100, 364, 1)
+	is(t, "retention 1", a.SetRetention(w.ctx, store.Retention{AccessLog: 1, AuditLog: 3}), nil)
+	purge("after the change", 2, 5, 4) // with the two of 364 days
+	if n := w.count("select sum((detail ->> 'rows')::int) from app.audit_log where op = 'PURGE'"); n != 6 {
+		t.Errorf("recorded deletions: %d rows, want 6", n)
+	}
+	purge("nothing but the access record", 2, 0, 1)
+	if n := w.count("select count(*) from app.audit_log where op = 'PURGE'"); n != 2 {
+		t.Errorf("%d records of deletions, want 2: a purge that deletes nothing leaves none", n)
 	}
 	st := w.closed()
-	_, err = st.PurgeAccessLog(w.ctx)
+	_, err = st.PurgeLogs(w.ctx)
 	fails(t, "purge on a closed store", err)
 	_, _, err = st.VaultAudit(w.ctx, alice.full, v, 0, 1)
 	fails(t, "audit on a closed store", err)

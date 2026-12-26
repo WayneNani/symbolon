@@ -85,7 +85,7 @@ func TestRule_RV9_StatedPositions(t *testing.T) {
 	}
 	_, err = a.e.Resume(f.w.ctx)
 	ok(t, err)
-	stated = []statedRole{{acct(b), "read", before + 1}, {acct(b), "", end}, {acct(b), "", end}}
+	stated = []statedRole{{acct(b), "read", before + 1}, {acct(b), "", end}, {acct(b), "", end}, {acct(a), "admin", end}}
 	if !slices.Equal(n.roles, stated) {
 		t.Fatalf("removal states %v, want %v", n.roles, stated)
 	}

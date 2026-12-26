@@ -364,9 +364,9 @@ func (w *sim) settle() {
 }
 
 // mirror checks that the server's access mirror gives every account the role of the log at the end (05 RV-9), unless
-// something still waits: a follow-up at a device that does not sync the vault (it was removed, or its account is no
-// admin now), a role change of the simulation that broke off, a role from an older log that a lying server
-// showed, or an unfinished grant of a demoted admin (abandoned).
+// something still waits: a follow-up at a device that does not sync the vault, or whose account is no admin now, a role
+// change of the simulation that broke off, a role from an older log that a lying server showed, or an unfinished operation
+// of a demoted admin (abandoned). What a removed device left is settled by the other devices of its account.
 func (w *sim) mirror(syncs func(*simDevice, logs.ID) bool) {
 	if w.lasting {
 		return
@@ -374,7 +374,10 @@ func (w *sim) mirror(syncs func(*simDevice, logs.ID) bool) {
 	h := w.past[0]
 	for _, v := range w.vaults {
 		if slices.ContainsFunc(w.devices, func(x *simDevice) bool {
-			return (!syncs(x, v) || h.now(v, x.account) != logs.RoleAdmin) &&
+			settles := syncs(x, v) || x.removed() && slices.ContainsFunc(w.devices, func(y *simDevice) bool {
+				return y.account == x.account && syncs(y, v)
+			})
+			return (!settles || h.now(v, x.account) != logs.RoleAdmin) &&
 				slices.ContainsFunc(x.stored().Outbox, func(f sync.Followup) bool { return f.Log.ID == v })
 		}) {
 			w.stats["mirror waits"]++
@@ -385,7 +388,7 @@ func (w *sim) mirror(syncs func(*simDevice, logs.ID) bool) {
 				continue
 			}
 			if w.abandoned(v, x.account) {
-				w.stats["role of an unfinished grant"]++
+				w.stats["role of an unfinished operation"]++
 				continue
 			}
 			if got, want := w.back.Role(v, x.account), string(h.now(v, x.account)); got != want {
@@ -395,15 +398,15 @@ func (w *sim) mirror(syncs func(*simDevice, logs.ID) bool) {
 	}
 }
 
-// abandoned reports whether an account may have a role at the server that the log does not give, because a grant broke off
-// before its entry and a set-role of the simulation, which settles only its target, then took admin from the one who granted.
+// abandoned reports whether an account may have a role at the server that the log does not give, because a grant or a removal
+// broke off before its entry and a set-role of the simulation, which settles only its target, then took admin from its author.
 func (w *sim) abandoned(v, account logs.ID) bool {
 	return slices.ContainsFunc(w.past[0].log(logs.KindVault, v), func(e *logs.Entry) bool {
 		if e.Type != logs.TypeSetRole {
 			return false
 		}
 		b := simBody[logs.VaultSetRoleBody](e)
-		return b.Role != logs.RoleAdmin && slices.Contains(w.raised[[2]logs.ID{v, account}], b.Principal)
+		return b.Role != logs.RoleAdmin && slices.Contains(w.brokeOff[[2]logs.ID{v, account}], b.Principal)
 	})
 }
 

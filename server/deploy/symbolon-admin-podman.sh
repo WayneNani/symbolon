@@ -4,7 +4,7 @@
 # database URL and host mapping of symbolon-migrate.container, so it always matches the deployed build and the
 # database host name. Install as root:
 #   install -m 0755 server/deploy/symbolon-admin-podman.sh /usr/local/sbin/symbolon-admin
-# Then: symbolon-admin status | invite | delete-account <handle> [--yes] | audit-retention [<days>] | idp-clear <org>
+# Then: symbolon-admin status | invite | delete-account <handle> [--yes] | audit-retention [access|trail <days>] | idp-clear <org>
 # migrate runs as symbolon-migrate.
 #
 # The owner credentials come from the Podman secret symbolon-pgpass-owner and never appear on the command line, in

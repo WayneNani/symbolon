@@ -981,10 +981,10 @@ Phase-2 details:
 
   The follow-up (`vault-mirror`, 07 §2) names no role: it sets the one after the last entry of the validated log, and the
   log position that every call names (below) keeps it from replacing a newer one. A grant stages it as well, since it
-  raises the role before its entry. If a removal concerns an account that is or ever was an admin of the vault, the client
-  aligns the whole mirror with one follow-up, because the former admin can no longer perform its own: every account the log
-  names, then the accounts that only the server names (`ListVaultMembers`, answered to admins alone), the own last. The
-  latter lose their role, whatever the server says about them, at most 256 in one run; so a false list can take access
+  raises the role before its entry. Every `rotate` and every fork resolution aligns the whole mirror with one follow-up,
+  because a former admin and a device that was removed from its account (§6 step 5 rotates the vaults then) can no longer
+  perform theirs: every account the log names, then the accounts that only the server names (`ListVaultMembers`, answered
+  to admins alone), the own last. Those that only the server names lose their role, whatever the server says about them, at most 256 in one run; so a false list can take access
   but never give it (OI-342). If a grant of another admin was between
   its two steps, the follow-up of that grant sets the role again after its entry. A follow-up
   the server refuses is kept while the validated log shows the own account as admin, and dropped otherwise; one for an
@@ -998,8 +998,7 @@ Phase-2 details:
   reads the log again. Not covered: an admin removes itself and another admin lowers it at the server before its client has
   aligned the others; an account it had lowered in step 2 then stays at `read` although the log grants `write`. That is less
   access, not more, and any admin repairs it by setting the role again. Also not covered, and more access: a role without an
-  entry whose admin demotes itself, which no client offers, until it or another account that ever was an admin is removed.
-  If it removes itself, the client that completes the rotation (RV-7) aligns the mirror.
+  entry whose admin demotes itself, which no client offers, until the next `rotate` of the vault.
   A call without a position is refused.
   - A release (RV-2b) names the last head shown; if the chain moved on, the server refuses it and the client shows the
     list again. Before a removal the client shows the waiting heads of the removed account as well, since the entry
@@ -1236,8 +1235,8 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   keeps the account log while one of those vaults or orgs exists. The members of those vaults and orgs keep read
   access to the deleted account's log (SH-2 is extended by this history for deleted accounts; live former
   co-members and the members of their former vaults read a prefix, SH-2a, SH-2b). Access records of its fetches in retained vaults stay until the retention ends (AU-4):
-  they are the vault's accountability record and name only the (now handle-less) account id. The operator's audit
-  trail (row keys, never values) is append-only and keeps its rows (follow-up OI-56).
+  they are the vault's accountability record and name only the (now handle-less) account id. Rows of the operator's
+  audit trail (row keys, never values) stay until its retention ends (AU-7).
 - AD-6 (remaining members): a deleted account stays a principal of retained vault logs until an admin revokes it and
   rotates (§9); the account's devices delete their keys (the CLI removes its data directory after the deletion), so
   envelopes sealed to its last identity are not opened by an honest client. Showing "account deleted" next to a
@@ -1331,7 +1330,7 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   a record is deleted only after the retention (AU-3) or with the account it belongs to for objects deleted with it
   (AD-3). Every audited fetch row of the operator's audit trail is diverted into this table by a trigger, so later
   fetch functions are covered without change.
-- AU-3 (retention): 90 days by default; the operator sets 1 to 3650 days (`symbolon-admin audit-retention`). The
+- AU-3 (retention): 90 days by default; the operator sets 1 to 3650 days (`symbolon-admin audit-retention access`). The
   runtime role cannot change it. The server deletes expired records every hour in bounded batches.
 - AU-4 (visibility): the admins of a vault (server mirror role `admin`, which follows a vault-log grant with role
   admin that every member can see: the visible setting of konzept 7.6) read the records of their vault with
@@ -1341,6 +1340,13 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   so it could recompute any chain; retention purges would break it.
 - AU-6 (malicious server): audit records are server assertions. A malicious server can omit, invent or alter them;
   clients do not verify them and the harness relies on none of them.
+- AU-7 (the operator's audit trail): `app.audit_log` records every change of the server's tables (table, operation, row
+  keys, names of the changed columns, the acting account; never values). It keeps its rows for one year by default; the
+  operator sets 1 to 3650 days (`symbolon-admin audit-retention trail`), and the change of the retention is itself
+  recorded. Updates, truncation and deletions within the retention are refused even for the owner role. Every
+  deletion, also one by hand, leaves a row `PURGE` with the number of rows, the last id and the last time that went,
+  so a shortened trail says so (as far as AU-6 allows: who controls the database can switch the triggers off). The server
+  deletes whole days, in the hourly run of AU-3.
 
 ## 16. Formal models and gates
 

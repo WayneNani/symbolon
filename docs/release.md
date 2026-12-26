@@ -13,6 +13,7 @@ beschreibt die Abläufe für den Owner. Der Server-Teil des Releases (Image, Bet
 | snapshot, timestamp | ein Ed25519-Datei-Schlüssel („Online-Schlüssel“) | 1 | Secret `TUF_ONLINE_KEY` im Environment `tuf-online` | Version und Hash von targets bzw. snapshot | 7 Tage bzw. 1 Tag |
 | release | die Schlüssel aus `release/allowed_signers` (`ssh:symbolon-release`, YubiKey A und B) | 1 | offline beim Owner | `SHA256SUMS` jedes Releases (wie bisher) | – |
 | cosign | keyless (GitHub OIDC) | – | CI | `SHA256SUMS`, Image | – |
+| Flatpak | zwei OpenPGP-Schlüssel (Ed25519), je einer auf YubiKey A und B; öffentlich in `release/flatpak/keys.asc` | 1 | offline beim Owner | Übersicht und Commits des Flatpak-Repositorys | bis zum Tausch |
 | Pakete (optional) | ein OpenPGP-Schlüssel ohne Passphrase | 1 | Secret `PACKAGE_SIGNING_KEY` im Environment `release-packages` | native Signatur der deb- und rpm-Pakete | bis zum Tausch |
 
 Ein Client installiert ein Binary nur, wenn (1) die TUF-Kette root → timestamp → snapshot → targets gültig,
@@ -314,7 +315,7 @@ das Flatpak):
 | Flatpak-Bundles | ja | nein: `make flatpak` (privilegierter Container) | `release.yml` baut zweimal, `release-verify.sh` baut nach |
 | Server-Image | Digest in `symbolon-server-image.txt` | nein | der Digest hängt am Builder (BuildKit); den Inhalt prüft `scripts/image-verify.sh` nach `make release-binaries` (`betrieb.md` „Release prüfen“) |
 | SBOMs `*.spdx.json` | ja | nein | syft schreibt Erstellungszeit und einen zufälligen Namensraum hinein; sie beschreiben, sie werden nicht ausgeführt |
-| Android `.aar`, APK | nein | nein | nicht geprüft (OI-90): Go-Teil ohne Pfade und Build-ID, Archiv mit `strip-nondeterminism`, APK ohne VCS-Stempel, aber nie zweimal gebaut und verglichen |
+| Android `.aar`, APK (unsigniert) | nein | nein: `make android-reproducible` | zwei Builds byte-gleich (2026-12-25; nachts in der CI), beide mit den Quellen unter `/src` (`android.md`) |
 
 **Gefunden und behoben (2026-12-21):**
 
@@ -326,7 +327,8 @@ das Flatpak):
   andere Einstellungen der Umgebung: `GOAMD64=v3`, `GOARM64=v9.0` oder `GOFIPS140=latest` in der Shell oder in
   `go env -w` ergaben andere Binaries (nachgeprüft), ebenso wirken `GOEXPERIMENT` und ein `go.work` in einem
   übergeordneten Verzeichnis (andere Modulversionen). Jetzt: `GOENV=off`, `GOWORK=off`, `GOAMD64=v1`,
-  `GOARM64=v8.0`, `GOFIPS140=off`, ohne `GOEXPERIMENT` und `GOROOT`. Die Releases ändern sich dadurch nicht (die
+  `GOARM64=v8.0`, `GOFIPS140=off`, ohne `GOROOT` und mit genau einem `GOEXPERIMENT` (`runtimesecret` seit
+  2026-12-25, spec/01 MH-4; damals keins). Die Releases ändern sich dadurch nicht (die
   CI hatte diese Werte schon). `make verify-reproducible` baut jetzt alle Release-Binaries für beide Architekturen
   zweimal auf dem eigenen Rechner, das zweite Mal mit umask 077, anderer Zeitzone und gesetzten `GOAMD64`,
   `GOARM64`, `GOFIPS140`, `GOFLAGS` (mit dem alten Skript wichen die amd64-Binaries ab, jetzt sind alle gleich).
@@ -428,9 +430,8 @@ dass die D-Bus-Service-Datei exportiert ist (Start bei Bedarf). Den Weg App → 
 Im Release (OI-162) baut `release.yml` das Bundle auf zwei Runnern und vergleicht beide byte-genau (dazu die
 Dateiliste mit den OSTree-Prüfsummen, `symbolon-desktop.flatpak.files`, damit ein Unterschied zeigt, welche Datei
 abweicht), ebenso das Bundle des Vermittlers; `scripts/release-verify.sh` baut beide noch einmal. Die Bundles stehen
-als `symbolon-desktop.flatpak` und `symbolon-hid.flatpak` im Release und damit in `SHA256SUMS`. Wie es zu den
-Nutzern kommt (eigenes Repository mit GPG-Schlüssel, nur Bundle,
-Flathub), entscheidet der Owner (OI-161); bis dahin: Bundle laden, gegen `SHA256SUMS` prüfen, `flatpak install`.
+als `symbolon-desktop.flatpak` und `symbolon-hid.flatpak` im Release und damit in `SHA256SUMS`. Updates
+bringt nur das eigene Repository (nächster Abschnitt); ein von Hand installiertes Bundle bleibt, wie es ist.
 
 Sandbox: Fenster (Wayland, X11 nur als Rückfall), GPU, Netz, `org.freedesktop.secrets` (eigene Sammlung im
 Schlüsselbund, spec/07 KS-1) und logind auf dem System-Bus (Sperren bei Bildschirmsperre). **Kein Zugriff auf das
@@ -438,8 +439,57 @@ Home-Verzeichnis.** Der SSH-Agent-Socket liegt in `$XDG_RUNTIME_DIR/app/space.sy
 (für den Host unter demselben Pfad sichtbar; `IdentityAgent` entsprechend setzen). Grenzen: Die Dateidialoge von
 Wails v2 sind keine Portale und sehen nur die Sandbox (Anhänge, Import, Export; OI-161); die Bestätigung des
 SSH-Agenten kann das anfragende Programm nicht nennen (eigener PID-Namensraum). In der Sandbox aktualisiert sich die
-App nicht selbst; das macht `flatpak update` aus dem eigenen Repository (OI-161: Repository mit GPG-Schlüssel, später
-Flathub).
+App nicht selbst; das macht `flatpak update` aus dem eigenen Repository.
+
+### Eigenes Repository
+
+Adresse: `https://updates.symbolon.space/flatpak`, neben den TUF-Metadaten. Nutzer installieren daraus und bekommen
+neue Versionen mit `flatpak update` oder über den Software-Store:
+
+```sh
+flatpak install https://updates.symbolon.space/flatpak/symbolon-desktop.flatpakref
+flatpak install symbolon space.symbolon.Desktop.Hid      # nur für Security-Keys (Geräte-Vermittler)
+```
+
+Der Client nimmt nur, was der Owner offline signiert hat: die Übersicht (`summary`), die den Commit jeder App nennt, und
+die Commits selbst. Diese kleinen Dateien liegen in `release/flatpak/`. Den Inhalt nimmt `tuf.yml` aus den Bundles des
+Releases (`scripts/flatpak-repo.sh site`), und jede Datei muss zu ihrem signierten Hash passen. **Die CI allein kann also
+auch hier keine Version ausliefern.** Schwächer als bei TUF: Die Übersicht läuft nicht ab. Wer den Server beherrscht,
+kann neue Versionen verschweigen, aber keine ältere unterschieben, denn `flatpak update` nimmt nur neuere Commits.
+
+**Einmalig die Schlüssel** (OpenPGP-Fach der YubiKeys, unabhängig von den FIDO2-Schlüsseln). Nacheinander für A und B,
+jeweils nur einen stecken. Zeigt `gpg --card-status` schon einen „Signature key“, abbrechen: `generate` überschreibt ihn.
+Sonst `gpg --card-edit` und darin:
+
+```
+admin
+passwd        # PIN und Admin-PIN ändern (Vorgabe: 123456 und 12345678)
+key-attr      # dreimal ECC, Curve 25519
+generate
+uif 1 on      # Berührung bei jeder Signatur
+```
+
+Beim `generate` keine Sicherung außerhalb der Karte anlegen, kein Ablaufdatum setzen und als Namen „Symbolon Flatpak A“
+bzw. „B“ mit `release@symbolon.space` nehmen. Dann beide öffentlichen Schlüssel per Pull Request einchecken:
+
+```sh
+mkdir -p release/flatpak && gpg --armor --export <Fingerabdruck A> <Fingerabdruck B> > release/flatpak/keys.asc
+```
+
+Beide müssen **vor** der ersten Veröffentlichung drin sein: Clients merken sich die Schlüssel bei der Installation. Fällt
+einer aus, signiert der andere weiter. Kommt später ein neuer dazu, müssen die Nutzer die Quelle neu einrichten.
+
+**Bei jedem Release**, nachdem es veröffentlicht ist und `scripts/release-verify.sh` die Bundles nachgebaut hat (braucht
+`flatpak`, `ostree`, `gpg`; drei Signaturen, je eine Berührung):
+
+```sh
+gh release download vX.Y.Z --pattern '*.flatpak' --dir /tmp/bundles
+scripts/flatpak-repo.sh sign vX.Y.Z /tmp/bundles <Fingerabdruck>
+```
+
+Das Skript prüft das Ergebnis wie ein Client und schreibt `release/flatpak/`. Als Pull Request einreichen; nach dem Merge
+veröffentlicht `tuf` das Repository. `make flatpak-repo-test` prüft den ganzen Weg mit einer kleinen Test-App:
+installieren, aktualisieren, falsche Signatur und fremde Bundles ablehnen.
 
 ### Rauchtest in der Sandbox
 
@@ -544,7 +594,7 @@ ar p symbolon_X.Y.Z_amd64.deb debian-binary control.tar.gz data.tar.gz | gpg --v
 ```
 
 Eine signierte Paketquelle (apt-Repository mit `InRelease`, dnf-Repository mit `repomd.xml.asc`) gibt es noch
-nicht; sie hängt an derselben Entscheidung wie das Flatpak-Repository (OI-161).
+nicht.
 
 ## Plattform-Signaturen und Stores (offen, Konten fehlen)
 
@@ -555,4 +605,5 @@ die als Secrets in das passende Environment kommen (`release-apple`, `release-wi
 - **Apple** (OI-166): Developer ID Application, Notarisierung mit `notarytool`, Stapling.
 - **Windows** (OI-167): Authenticode mit einem Zertifikat auf einem HSM bzw. Azure Trusted Signing.
 - **Browser-Stores** (OI-168): Chrome Web Store, AMO, Edge Add-ons mit festen Erweiterungs-IDs.
-- **Android** (OI-90): F-Droid bzw. eigenes F-Droid-Repository, später Play.
+- **Android** (OI-90): GitHub und F-Droid mit einem eigenen Schlüssel auf einem Hardware-Token, Google Play mit Play
+  App Signing. Das sind zwei Unterzeichner: Wer die Quelle wechselt, installiert die App neu.

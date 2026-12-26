@@ -231,9 +231,9 @@ func (w *sim) run(x *simDevice, op *simOp, f *simFault) {
 		w.t.Logf("  %s: %v", x.name, err)
 	}
 	w.stats[map[bool]string{true: "done", false: "failed"}[err == nil]]++
-	if err != nil && strings.HasPrefix(op.what, "grant") {
+	if err != nil && (strings.HasPrefix(op.what, "grant") || strings.HasPrefix(op.what, "remove from")) {
 		k := [2]logs.ID{op.vault, op.target}
-		w.raised[k] = append(w.raised[k], x.account)
+		w.brokeOff[k] = append(w.brokeOff[k], x.account)
 	}
 	w.check(x)
 	w.judge(x, op, was, err)

@@ -311,7 +311,8 @@ only which parser the worker runs; the parser checks the format again.
   stable: export and import through the platform credential exchange (iOS, Android), files included.
 - OI-101: CXF is "Copyright FIDO Alliance, all rights reserved" with an IPR policy for members; implementing the
   published format is common practice (Apple, Google, Bitwarden, 1Password), but the licence position for an open
-  source implementation is not written down by FIDO. Check before 1.0.
+  source implementation is not written down by FIDO. 1.0 ships it (owner, 2026-12-25); the FIDO Alliance is asked for
+  a statement in parallel.
 - OI-273: exports above the import limits (128 MiB of file, 384 MiB of attachments) need a streaming import or a
   selection (`--from-vault`); until then such an export stays readable with `account export --open`, but
   `symbolon import` refuses it as too large.

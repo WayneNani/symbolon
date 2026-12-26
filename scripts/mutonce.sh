@@ -18,7 +18,7 @@ if [ -n "${MUTONCE_JSON:-}" ]; then args+=(-json "$MUTONCE_JSON"); fi
 extra=(${MUTONCE_FLAGS:-})
 out="$(nice -n 10 "${cmd[@]}" "${args[@]}" "${extra[@]}" "$@" 2>&1)" || { echo "$out" | tail -40; exit 1; }
 echo "$out"
-if echo "$out" | grep -q '^No mutants to check'; then
+if grep -q '^No mutants to check' <<< "$out"; then
   echo "mutonce: no mutants in $*"; exit 0
 fi
 line="$(echo "$out" | grep -E '^[[:space:]]+Total[[:space:]]' | head -1 || true)"

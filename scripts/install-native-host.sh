@@ -68,7 +68,7 @@ if [ ! -x "$host" ]; then
   echo "$host is not an executable" >&2; exit 1
 fi
 case "$host" in
-  *'"'*|*'\'*|*'&'*|*'|'*) echo "the path must not contain quotes, backslashes, & or |" >&2; exit 1 ;;
+  *'"'*|*\\*|*'&'*|*'|'*) echo "the path must not contain quotes, backslashes, & or |" >&2; exit 1 ;;
 esac
 for id in ${ids[@]+"${ids[@]}"}; do # bash 3.2 of macOS: an empty array counts as unset
   if ! [[ "$id" =~ ^[a-p]{32}$ ]]; then

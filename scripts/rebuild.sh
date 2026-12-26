@@ -318,7 +318,7 @@ build_desktop() {
   rm -rf "$ctx"
   mkdir -p "$work/in/pkg"
   rm -rf "$work/in/pkg/bin"
-  cp -r "$work/$env/out/bin" "$work/in/pkg/bin"
+  cp -R "$work/$env/out/bin" "$work/in/pkg/bin"
   cp "$work/$env/out/desktop/symbolon-desktop" "$work/in/pkg/symbolon-desktop"
   chmod -R a+rX "$work/in"
   run_stage packages "$go_image" "$env" pkg.sh "$(user_of "$env")"
@@ -326,7 +326,7 @@ build_desktop() {
 
 if [ -n "$parts" ]; then
   mkdir -p "$work/in/pkg/bin"
-  cp -r out/release/linux_* "$work/in/pkg/bin/"
+  cp -R out/release/linux_* "$work/in/pkg/bin/"
   cp out/desktop/symbolon-desktop "$work/in/pkg/"
   chmod -R a+rX "$work/in"
   run_stage node "$node_image" a node.sh 0:0

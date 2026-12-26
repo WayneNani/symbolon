@@ -94,8 +94,8 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 - **runtime** (nur Pull Requests): nennt die Dauer jedes Jobs. Über 8 Minuten gibt es eine Warnung, über 12 Minuten ist der
   Job rot (docs/engineering.md, „Testing standard“ 12).
 - **desktop-cross:** Cross-Compile der plattformunabhängigen Pakete für darwin und windows.
-- **repo-hygiene:** gitleaks über die ganze Historie, actionlint (mit dem shellcheck des Runners), zizmor
-  (offline, über `pipx`).
+- **repo-hygiene:** gitleaks über die ganze Historie, actionlint (mit dem shellcheck des Runners), shellcheck
+  über alle Skripte (`make lint-shell`, Version gepinnt), zizmor (offline; beide über `pipx`).
 
 ### server-checks.yml
 
@@ -294,8 +294,8 @@ Nur auf GitHub prüfbar und daher beim ersten Lauf am ehesten rot:
   übereinstimmen (gleiche Go-Version aus `go.mod` und Image).
 - **formal:** Laufzeit aller Modelle gegen das 60-Minuten-Limit.
 - **nightly:** Laufzeit des vollen mutonce-Laufs (4 Prozesse) und der Fuzz-Matrix.
-- **repo-hygiene:** `pipx` und shellcheck kommen aus dem Runner-Image; eine neuere shellcheck-Version kann neue
-  Befunde bringen.
+- **repo-hygiene:** `pipx` und das shellcheck, mit dem actionlint die Skriptblöcke der Workflows prüft, kommen aus dem
+  Runner-Image; eine neuere Version kann dort neue Befunde bringen.
 - **ui, share, extension:** `npm audit` hängt von der Advisory-Datenbank am Tag des Laufs ab.
 - **extension-e2e:** rootless Podman des Runners liest den Checkout als Benutzer `pwuser` des Images; lokal unter
   Podman (Fedora) geprüft, auf dem Runner nicht.
@@ -311,6 +311,8 @@ podman run --rm -v "$PWD:/repo:ro" -w /repo --security-opt label=disable docker.
 # zizmor wie in repo-hygiene
 podman run --rm -v "$PWD:/repo:ro" -w /repo --security-opt label=disable ghcr.io/zizmorcore/zizmor:1.32.0 \
   --format plain .github/workflows
+# shellcheck wie in repo-hygiene
+make lint-shell SHELLCHECK="pipx run --spec shellcheck-py==0.12.0.1 shellcheck"
 # squawk: Binary wie in server-checks.yml laden, SHA-256 prüfen, dann
 make lint-migrations SQUAWK=/pfad/zu/squawk
 # golangci-lint: Release-Binary v2.15.0 (Prüfsummen-Datei des Releases), dann

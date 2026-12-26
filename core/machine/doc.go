@@ -9,7 +9,7 @@
 // server is unreachable (an error that matches ErrUnreachable) and the entry has not expired by its own clock;
 // otherwise it fails closed (MS-3). A live response older than the cached head is a rollback (MS-4).
 //
-// The server is an adversary. Every decoder in this package (Local, State, Request, Grant, cache files) is strict:
+// The server is an adversary. Every decoder in this package (Local, State, Request, cache files) is strict:
 // canonical CBOR without unknown keys, size limits before decoding, sorted lists, and it never panics.
 //
 // ParseRef and Select are the references of the machine services (21 KE-7, KE-9; 22 BR-2).

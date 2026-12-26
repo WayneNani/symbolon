@@ -258,13 +258,6 @@ func TestPrevChain(t *testing.T) { // HI-1
 	if *k.prev != (Hash{2}) || k.Rev() != 1 || k.Item() != item {
 		t.Fatal("prev not copied")
 	}
-	// DecodeHeader checks the prev shape.
-	s := f.seal(t, item, 0, login("x"))
-	w := decodeWire(t, s.Bytes)
-	w.Header.Rev = 1
-	if _, err := DecodeHeader(encode(t, w.Header)); !errors.Is(err, ErrIntegrity) {
-		t.Fatalf("header rev 1 without prev: %v", err)
-	}
 }
 
 func TestNextRevisionKey(t *testing.T) { // HI-1 (writer side)

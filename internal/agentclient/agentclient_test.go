@@ -48,7 +48,7 @@ func newScene(t *testing.T) *scene {
 func TestAskApproved(t *testing.T) { // AG-7, AG-12
 	s := newScene(t)
 	s.onSleep = func() { s.w.DecideAll(true) }
-	r, d, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute)
+	r, d, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestAskApproved(t *testing.T) { // AG-7, AG-12
 func TestAskDenied(t *testing.T) {
 	s := newScene(t)
 	s.onSleep = func() { s.w.DecideAll(false) }
-	_, d, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute)
+	_, d, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute, nil)
 	if !errors.Is(err, agent.ErrDenied) || d == nil {
 		t.Fatalf("denied: %v", err)
 	}
@@ -69,13 +69,13 @@ func TestAskDenied(t *testing.T) {
 
 func TestAskTimeout(t *testing.T) {
 	s := newScene(t)
-	_, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), 5*time.Second)
+	_, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), 5*time.Second, nil)
 	if !errors.Is(err, agentclient.ErrTimeout) || s.sleeps != 3 {
 		t.Fatalf("timeout: %v after %d polls", err, s.sleeps)
 	}
 	// The wait is capped at the server's lifetime of a request.
 	s2 := newScene(t)
-	_, _, err = s2.asker.Ask(s2.w.Ctx, s2.a.Session(), params(), time.Hour)
+	_, _, err = s2.asker.Ask(s2.w.Ctx, s2.a.Session(), params(), time.Hour, nil)
 	if !errors.Is(err, agentclient.ErrTimeout) || s2.sleeps != int(agentclient.MaxTimeout/(2*time.Second)) {
 		t.Fatalf("capped timeout: %v after %d polls", err, s2.sleeps)
 	}
@@ -122,33 +122,33 @@ func TestAskFailures(t *testing.T) {
 	s := newScene(t)
 	boom := errors.New("boom")
 	if _, _, err := s.asker.Ask(s.w.Ctx, forging{Transport: s.a.Session(), env: []byte("garbage")}, params(),
-		time.Minute); err == nil {
+		time.Minute, nil); err == nil {
 		t.Fatal("garbage decision accepted")
 	}
-	if _, _, err := s.asker.Ask(s.w.Ctx, failing{Transport: s.a.Session(), create: boom}, params(), time.Minute); !errors.Is(err, boom) {
+	if _, _, err := s.asker.Ask(s.w.Ctx, failing{Transport: s.a.Session(), create: boom}, params(), time.Minute, nil); !errors.Is(err, boom) {
 		t.Fatalf("create: %v", err)
 	}
-	if _, _, err := s.asker.Ask(s.w.Ctx, failing{Transport: s.a.Session(), get: boom}, params(), time.Minute); !errors.Is(err, boom) {
+	if _, _, err := s.asker.Ask(s.w.Ctx, failing{Transport: s.a.Session(), get: boom}, params(), time.Minute, nil); !errors.Is(err, boom) {
 		t.Fatalf("get: %v", err)
 	}
-	if _, _, err := s.asker.Ask(s.w.Ctx, down{s.a.Session()}, params(), time.Minute); !errors.Is(err, machine.ErrUnreachable) {
+	if _, _, err := s.asker.Ask(s.w.Ctx, down{s.a.Session()}, params(), time.Minute, nil); !errors.Is(err, machine.ErrUnreachable) {
 		t.Fatalf("down: %v", err)
 	}
 	p := params()
 	p.Handle = "Bad"
-	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), p, time.Minute); !errors.Is(err, agent.ErrInvalid) {
+	if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), p, time.Minute, nil); !errors.Is(err, agent.ErrInvalid) {
 		t.Fatalf("params: %v", err)
 	}
 	// The owner log is synced again before the decision is opened; a failure there is returned.
 	flaky := &flakyLog{Transport: s.a.Session()}
 	s.onSleep = func() { s.w.DecideAll(true); flaky.fail = true }
-	if _, _, err := s.asker.Ask(s.w.Ctx, flaky, params(), time.Minute); !errors.Is(err, machine.ErrUnreachable) {
+	if _, _, err := s.asker.Ask(s.w.Ctx, flaky, params(), time.Minute, nil); !errors.Is(err, machine.ErrUnreachable) {
 		t.Fatalf("second owner sync: %v", err)
 	}
 	// An interrupted wait ends the ask.
 	s.onSleep = nil
 	stop := agentclient.New(s.a.Machine, nil, func(context.Context, time.Duration) error { return context.Canceled }, 0)
-	if _, _, err := stop.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute); !errors.Is(err, context.Canceled) {
+	if _, _, err := stop.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("interrupted: %v", err)
 	}
 }
@@ -173,12 +173,12 @@ func TestDefaultWait(t *testing.T) {
 	ctx, cancel := context.WithCancel(w.Ctx)
 	cancel()
 	// The request is refused by no device (no record); the wait ends with the context.
-	if _, _, err := asker.Ask(ctx, a.Session(), params(), time.Minute); !errors.Is(err, context.Canceled) {
+	if _, _, err := asker.Ask(ctx, a.Session(), params(), time.Minute, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled wait: %v", err)
 	}
 	ctx2, cancel2 := context.WithTimeout(w.Ctx, time.Second)
 	defer cancel2()
-	if _, _, err := asker.Ask(ctx2, a.Session(), params(), 5*time.Millisecond); !errors.Is(err, agentclient.ErrTimeout) {
+	if _, _, err := asker.Ask(ctx2, a.Session(), params(), 5*time.Millisecond, nil); !errors.Is(err, agentclient.ErrTimeout) {
 		t.Fatalf("real timer: %v", err)
 	}
 }
@@ -192,7 +192,7 @@ func TestAskWithCreated(t *testing.T) { // AG-27: the code is known once the req
 		sleepsAtCall = s.sleeps
 	}
 	s.onSleep = func() { s.w.DecideAll(true) }
-	r, _, err := s.asker.AskWith(s.w.Ctx, s.a.Session(), params(), time.Minute, created)
+	r, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute, created)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestAskWithCreated(t *testing.T) { // AG-27: the code is known once the req
 	}
 	// A request the server did not store is never announced.
 	boom := errors.New("boom")
-	if _, _, err := s.asker.AskWith(s.w.Ctx, failing{Transport: s.a.Session(), create: boom}, params(), time.Minute,
+	if _, _, err := s.asker.Ask(s.w.Ctx, failing{Transport: s.a.Session(), create: boom}, params(), time.Minute,
 		created); !errors.Is(err, boom) || len(seen) != 1 {
 		t.Fatalf("create failed: %v, %d calls", err, len(seen))
 	}

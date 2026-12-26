@@ -57,7 +57,7 @@ func TestRule_AG_TOTPKeyStaysOnDevice(t *testing.T) {
 	ask := func(mode string, window uint64, timeout time.Duration) (*agent.Decision, error) {
 		decided, refused = false, nil
 		_, d, err := asker.Ask(w.Ctx, a.Session(), agent.Params{Handle: "otp", Host: "pypi.org", Mode: mode,
-			Window: window}, timeout)
+			Window: window}, timeout, nil)
 		return d, err
 	}
 

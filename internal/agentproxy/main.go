@@ -200,7 +200,7 @@ func run(ctx context.Context, args []string, env Env) error {
 	}
 	cfg.Ask = func(ctx context.Context, p agent.Params, timeout time.Duration, created func(*agent.Request)) (
 		*agent.Request, *agent.Decision, error) {
-		return asker.AskWith(ctx, t, p, timeout, created)
+		return asker.Ask(ctx, t, p, timeout, created)
 	}
 	logger := slog.New(slog.NewJSONHandler(env.Stderr, nil))
 	cfg.Logger = logger

@@ -187,7 +187,7 @@ func TestRule_BR_ForgedTokens(t *testing.T) {
 		"expired":          ci.token(at-400, nil, nil),
 		"before the fence": ci.token(at-3600, nil, func(c map[string]any) { c["exp"] = at + 60 }),
 	} {
-		if _, err := v.Verify(context.Background(), raw); !broker.IsTokenError(err) {
+		if _, err := v.Verify(context.Background(), raw); !errors.Is(err, broker.ErrToken) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -208,7 +208,7 @@ func TestRule_BR_ForgedTokens(t *testing.T) {
 	}
 	c := &broker.ReplayCache{}
 	noErr(t, c.Insert(honest.Replay, honest.Exp, now()))
-	if err := c.Insert(honest.Replay, honest.Exp, now()); !broker.IsTokenError(err) {
+	if err := c.Insert(honest.Replay, honest.Exp, now()); !errors.Is(err, broker.ErrToken) {
 		t.Fatalf("replay: %v", err)
 	}
 }

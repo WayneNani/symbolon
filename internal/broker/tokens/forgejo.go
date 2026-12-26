@@ -213,13 +213,6 @@ func parseForgejoList(b []byte) ([]forgejoEntry, error) {
 	return out, nil
 }
 
-// parseBrokerName returns the expiry encoded in a token name: brokerPrefix, 16 lowercase hex digits, "-" and the
-// expiry in Unix seconds as a canonical decimal (no sign, no leading zeros, fits int64). ok is false for every
-// other name.
-func parseBrokerName(name string) (expiry int64, ok bool) {
-	return parseNamed(name, brokerPrefix)
-}
-
 // parseNamed returns the expiry of a name of prefix, 16 lowercase hex digits, "-" and the expiry in Unix seconds as
 // a canonical decimal; ok is false for every other name.
 func parseNamed(name, prefix string) (expiry int64, ok bool) {

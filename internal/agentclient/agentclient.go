@@ -90,15 +90,10 @@ func (a *Asker) owner(ctx context.Context, t Transport) (*logs.AccountLog, error
 
 // Ask sends a request with the parameters (Account and Agent are filled in) and waits up to timeout (at most
 // MaxTimeout) for the decision. It returns the request and an approval; a signed denial is agent.ErrDenied (with
-// the decision), no decision in time ErrTimeout, and a decision that fails AG-12 the check's error.
-func (a *Asker) Ask(ctx context.Context, t Transport, p agent.Params, timeout time.Duration) (*agent.Request,
-	*agent.Decision, error) {
-	return a.AskWith(ctx, t, p, timeout, nil)
-}
-
-// AskWith is Ask with a function called once the server stored the request, before the wait: the agent side shows
-// the request's confirmation code there (23 AG-27, PX-19). created may be nil.
-func (a *Asker) AskWith(ctx context.Context, t Transport, p agent.Params, timeout time.Duration,
+// the decision), no decision in time ErrTimeout, and a decision that fails AG-12 the check's error. created, if not nil, is called
+// once the server stored the request, before the wait: the agent side shows the request's confirmation code there
+// (23 AG-27, PX-19).
+func (a *Asker) Ask(ctx context.Context, t Transport, p agent.Params, timeout time.Duration,
 	created func(*agent.Request)) (*agent.Request, *agent.Decision, error) {
 	owner, err := a.owner(ctx, t)
 	if err != nil {

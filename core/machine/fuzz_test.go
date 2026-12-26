@@ -40,21 +40,6 @@ func FuzzDecodeRequest(f *testing.F) {
 	})
 }
 
-func FuzzDecodeGrant(f *testing.F) {
-	g := &Grant{Name: "prod", Vault: logs.ID{2}, Entry: logs.Hash{3}, Envelope: []byte{4}}
-	f.Add(g.Encode())
-	f.Add(GrantPrefix)
-	f.Fuzz(func(t *testing.T, line string) {
-		g, err := DecodeGrant(line)
-		if err != nil {
-			return
-		}
-		if _, err := DecodeGrant(g.Encode()); err != nil {
-			t.Fatalf("accepted grant does not round-trip: %v", err)
-		}
-	})
-}
-
 func FuzzDecodeLocal(f *testing.F) {
 	f.Add(encodeLocal(&local{V: 1, Machine: logs.ID{1}, Seed: []byte{1}, StateKey: []byte{2}}))
 	f.Fuzz(func(t *testing.T, b []byte) {

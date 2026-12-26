@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/internal/importworker"
 	"github.com/WayneNani/symbolon/internal/sandbox"
 )
@@ -20,8 +19,6 @@ const envWorker = importworker.EnvWorker
 
 // workerRequest is what the parent sends on stdin (strict CBOR).
 type workerRequest = importworker.Request
-
-func kdfOf(l importer.KDFLimits) importworker.KDF { return importworker.KDFOf(l) }
 
 // applyFunc confines the worker and returns the isolation level it reached.
 type applyFunc = importworker.ApplyFunc
@@ -59,6 +56,3 @@ var errWorkerRequest = importworker.ErrRequest
 func runWorker(stdin io.Reader, input, keyFile *os.File, out io.Writer, apply applyFunc) error {
 	return importworker.Serve(stdin, input, keyFile, out, apply)
 }
-
-// readBounded reads at most limit bytes; a longer input is importer.ErrTooLarge.
-func readBounded(f *os.File, limit int64) ([]byte, error) { return importworker.ReadBounded(f, limit) }

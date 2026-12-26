@@ -225,9 +225,6 @@ func loadState(h *home, sk crypto.Secret, holder logs.ID) (*sync.ClientState, er
 	return sync.OpenState(sk, holder, raw)
 }
 
-// classify maps the freshness errors of core/logs to those of core/sync (both stay in the chain).
-func classify(err error) error { return devicelayer.Classify(err) }
-
 // errRemoved: the account log lists this device as removed.
 const errRemoved cliError = "this device was removed from the account"
 

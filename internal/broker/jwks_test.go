@@ -153,7 +153,7 @@ func TestKeySetRefreshLimit(t *testing.T) {
 	}
 	// A flood of unknown kids costs one fetch per minute.
 	for i := 0; i < 50; i++ {
-		if _, err := k.Key(ctx, fj, "nope"); !IsTokenError(err) {
+		if _, err := k.Key(ctx, fj, "nope"); !errors.Is(err, ErrToken) {
 			t.Fatal(err)
 		}
 	}
@@ -212,7 +212,7 @@ func TestKeySetRefreshLimit(t *testing.T) {
 	if _, err := k.Key(ctx, p.Issuers[0], "r1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Key(ctx, p.Issuers[0], "zz"); !IsTokenError(err) {
+	if _, err := k.Key(ctx, p.Issuers[0], "zz"); !errors.Is(err, ErrToken) {
 		t.Fatal(err)
 	}
 	if f.n != n {
@@ -283,7 +283,7 @@ func TestKeySetPerIssuer(t *testing.T) {
 		t.Fatalf("known key during a fetch: %v", err)
 	}
 	close(g.open)
-	if err := <-errs; !IsTokenError(err) {
+	if err := <-errs; !errors.Is(err, ErrToken) {
 		t.Fatal(err)
 	}
 }

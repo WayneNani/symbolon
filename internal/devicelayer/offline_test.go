@@ -50,7 +50,7 @@ func (broken) GetHeads(context.Context, logs.ID, uint64) (sync.HeadPage, error) 
 	return sync.HeadPage{}, errInjected
 }
 func (broken) PutHead(context.Context, logs.ID, sync.HeadAppend) error    { return errInjected }
-func (broken) PutBlob(context.Context, logs.ID, sync.BlobData) error      { return errInjected }
+func (broken) PutBlobs(context.Context, logs.ID, ...sync.BlobData) error  { return errInjected }
 func (broken) PutEnvelope(context.Context, sync.Envelope) (uint64, error) { return 0, errInjected }
 func (broken) ListVaults(context.Context) ([]sync.Membership, error)      { return nil, errInjected }
 func (broken) GetBlobs(context.Context, logs.ID, []sync.BlobRef) ([]sync.BlobData, error) {
@@ -206,7 +206,7 @@ func TestOfflineCopy(t *testing.T) {
 	id, ctx := logs.NewID(), w.ctx
 	refused := []error{
 		r.AppendLog(ctx, logs.LogID{}, sync.Append{}), r.CreateVault(ctx, id), r.PutHead(ctx, id, sync.HeadAppend{}),
-		r.PutBlob(ctx, id, sync.BlobData{}), r.CompletePairing(ctx, id, nil), r.CompleteConfirmation(ctx, id, nil),
+		r.PutBlobs(ctx, id, sync.BlobData{}), r.CompletePairing(ctx, id, nil), r.CompleteConfirmation(ctx, id, nil),
 		r.PutGossip(ctx, nil), r.SetVaultMember(ctx, id, id, "", 0), r.CreateOrg(ctx, id), r.SetOrgMember(ctx, id, id, ""),
 		r.CreateOrgInvite(ctx, id, id, sync.Hash{}), r.RedeemOrgInvite(ctx, id, nil),
 		r.PutOrgProposal(ctx, id, id, nil, 0), r.PutOrgApproval(ctx, id, id, nil), r.DeleteOrgProposal(ctx, id, id),
@@ -489,7 +489,7 @@ func TestRecorder(t *testing.T) {
 	r := c.Transport(broken{})
 	ctx, id := context.Background(), logs.NewID()
 	errs := []error{r.AppendLog(ctx, logs.LogID{}, sync.Append{}), r.PutHead(ctx, id, sync.HeadAppend{}),
-		r.PutBlob(ctx, id, sync.BlobData{})}
+		r.PutBlobs(ctx, id, sync.BlobData{})}
 	_, err := r.GetLog(ctx, logs.LogID{}, 0)
 	errs = append(errs, err)
 	_, err = r.GetHeads(ctx, id, 0)

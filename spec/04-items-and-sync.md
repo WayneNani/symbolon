@@ -364,7 +364,8 @@ revision. An empty vault hashes `CBOR([])`.
   `blob_hash = H(blob)` is computed by the server from the uploaded bytes (SHA-256, the `blob_hash` of §1); it never
   trusts a hash a client names. It accepts one write per `(item, rev, blob_hash)` (the same bytes again are
   `ErrConflict`), requires a stored blob at `(item, rev − 1)` for `rev > 0` (any of them) and never changes or
-  replaces a stored blob. Several blobs may therefore share `(item, rev)`: the revision a head references and race
+  replaces a stored blob. One request may carry several blobs, which are stored all or none. A response to a fetch may
+  end early (4 MiB); the client asks again for what it lacks, and what a response with nothing new leaves is missing. Several blobs may therefore share `(item, rev)`: the revision a head references and race
   losers (SY-3) or blobs of writers that never wrote their head. Readers fetch only by the full triple: the hash comes
   from a triple of an accepted or offered head (SY-1, HD-5, HD-7) or from `prev` of an accepted revision (HI-2), so a
   blob no head references is never fetched by an honest client. Unreferenced blobs stay until the item is purged
@@ -372,7 +373,7 @@ revision. An empty vault hashes `CBOR([])`.
 - SY-7 (alternatives rejected, OI-77): the server cannot tell a referenced blob from a race loser (heads are
   opaque, the change list of SY-5 is unsigned, and the server parses no content, konzept "dummer Server"). A rule
   that lets any writer replace an "unreferenced" blob at `(item, rev)` would let a malicious co-writer replace the
-  blob an accepted head names, or one an honest writer is about to name (between its `PutBlob` and its `PutHead`):
+  blob an accepted head names, or one an honest writer is about to name (between its `PutBlobs` and its `PutHead`):
   readers would see a missing revision and the server would hold two histories under one address. Letting only the
   uploader replace its own blob does not help when the uploader never comes back (an abandoned upload blocks every
   other writer). Chaining onto the served orphan is impossible (HD-5 binds a new blob to the author and vault-log

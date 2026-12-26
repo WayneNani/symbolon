@@ -172,7 +172,7 @@ func (n *net) writesBy(client string, since int) []harness.Op {
 			continue
 		}
 		switch c.Op {
-		case harness.OpAppendLog, harness.OpPutHead, harness.OpPutBlob, harness.OpPutEnvelope, harness.OpCreateVault,
+		case harness.OpAppendLog, harness.OpPutHead, harness.OpPutBlobs, harness.OpPutEnvelope, harness.OpCreateVault,
 			harness.OpCompletePairing, harness.OpCompleteConfirmation, harness.OpPutGossip:
 			out = append(out, c.Op)
 		}

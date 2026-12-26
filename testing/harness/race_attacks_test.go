@@ -68,9 +68,9 @@ func TestRule_SY6_RaceLosers(t *testing.T) {
 	planted := sealSecret(t, mallory, vault, item, "planted")
 	for i, b := range []sync.BlobData{{Item: item, Rev: 1, Bytes: planted.Bytes}, {Item: item, Rev: 0, Bytes: []byte{1}},
 		{Item: item, Rev: 1, Bytes: []byte{2}}, {Item: item, Rev: 2, Bytes: []byte{3}}} {
-		noErr(t, tr.PutBlob(n.ctx, vault, b))
+		noErr(t, tr.PutBlobs(n.ctx, vault, b))
 		if i == 0 {
-			wantAny(t, "same bytes again", tr.PutBlob(n.ctx, vault, b), sync.ErrConflict)
+			wantAny(t, "same bytes again", tr.PutBlobs(n.ctx, vault, b), sync.ErrConflict)
 		}
 	}
 	if b, ok := n.back.Blob(vault, sync.BlobRef{Item: item, Rev: 1, Hash: logs.Hash(lost.Triple().Blob)}); !ok ||

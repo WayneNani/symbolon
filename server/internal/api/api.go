@@ -84,8 +84,8 @@ type server struct {
 	rpID        string // the WebAuthn RP ID (RI-5), reported by GetRelyingParty (RI-8)
 }
 
-// Limits of the transport. A request body is at most auth.MaxBody (an item blob plus framing); a response at most
-// 16 MiB (8 item blobs, or a log page of 8 MiB plus one entry).
+// Limits of the transport. A request body is at most auth.MaxBody (item blobs plus framing); a response at most 16 MiB
+// (a log page of 8 MiB plus one entry; item blobs end at 4 MiB).
 const (
 	readMaxBytes = auth.MaxBody
 	sendMaxBytes = 16 << 20

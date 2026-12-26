@@ -152,7 +152,7 @@ func (w *sim) lie(rt *rapid.T) {
 		w.srv.Add(harness.Fork(sel.Clients, w.past[len(w.past)-1].back))
 	case "writes dropped":
 		w.lasting = true // later entries and heads can build on what the server has, not on what the device wrote
-		sel.Op = rapid.SampledFrom([]harness.Op{harness.OpPutHead, harness.OpAppendLog, harness.OpPutBlob,
+		sel.Op = rapid.SampledFrom([]harness.Op{harness.OpPutHead, harness.OpAppendLog, harness.OpPutBlobs,
 			harness.OpPutVaultEnvelope, harness.OpPutEnvelope}).Draw(rt, "op")
 		w.srv.Add(harness.DropAll(sel))
 	default:

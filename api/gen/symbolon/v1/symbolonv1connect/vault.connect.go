@@ -46,9 +46,9 @@ const (
 	VaultServicePutHeadProcedure = "/symbolon.v1.VaultService/PutHead"
 	// VaultServiceGetHeadsProcedure is the fully-qualified name of the VaultService's GetHeads RPC.
 	VaultServiceGetHeadsProcedure = "/symbolon.v1.VaultService/GetHeads"
-	// VaultServicePutItemBlobProcedure is the fully-qualified name of the VaultService's PutItemBlob
+	// VaultServicePutItemBlobsProcedure is the fully-qualified name of the VaultService's PutItemBlobs
 	// RPC.
-	VaultServicePutItemBlobProcedure = "/symbolon.v1.VaultService/PutItemBlob"
+	VaultServicePutItemBlobsProcedure = "/symbolon.v1.VaultService/PutItemBlobs"
 	// VaultServiceGetItemBlobsProcedure is the fully-qualified name of the VaultService's GetItemBlobs
 	// RPC.
 	VaultServiceGetItemBlobsProcedure = "/symbolon.v1.VaultService/GetItemBlobs"
@@ -72,13 +72,13 @@ type VaultServiceClient interface {
 	PutHead(context.Context, *connect.Request[v1.PutHeadRequest]) (*connect.Response[v1.PutHeadResponse], error)
 	// GetHeads returns heads from from_seq on.
 	GetHeads(context.Context, *connect.Request[v1.GetHeadsRequest]) (*connect.Response[v1.GetHeadsResponse], error)
-	// PutItemBlob stores one item revision under (item, rev, SHA-256(blob)). rev 0 starts an item; rev n needs a blob at
-	// rev n - 1. Other blobs at the same (item, rev) (race losers, SY-3) do not block it; the same bytes again answer
-	// ALREADY_EXISTS.
-	PutItemBlob(context.Context, *connect.Request[v1.PutItemBlobRequest]) (*connect.Response[v1.PutItemBlobResponse], error)
-	// GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash; a missing one
-	// is simply absent (the client reports a selective deletion, HD-7). Every returned blob is recorded in the audit
-	// log.
+	// PutItemBlobs stores item revisions, all or none, each under (item, rev, SHA-256(blob)). rev 0 starts an item; rev n
+	// needs a blob at rev n - 1, stored or earlier in the request. Other blobs at the same (item, rev) (race losers, SY-3)
+	// do not block it; the same bytes again answer ABORTED.
+	PutItemBlobs(context.Context, *connect.Request[v1.PutItemBlobsRequest]) (*connect.Response[v1.PutItemBlobsResponse], error)
+	// GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash, up to 4 MiB in
+	// one response, at least one: the client asks again for what is absent until a response is empty. What is absent then
+	// does not exist (the client reports a selective deletion, HD-7). Every returned blob is recorded in the audit log.
 	GetItemBlobs(context.Context, *connect.Request[v1.GetItemBlobsRequest]) (*connect.Response[v1.GetItemBlobsResponse], error)
 	// PurgeItem drops the revisions of an item below `rev` and the attachments uploaded for it (spec/04 TR-5), after
 	// the client wrote the tombstone `rev` through a head. `rev` must be the item's newest stored revision and at
@@ -127,10 +127,10 @@ func NewVaultServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(vaultServiceMethods.ByName("GetHeads")),
 			connect.WithClientOptions(opts...),
 		),
-		putItemBlob: connect.NewClient[v1.PutItemBlobRequest, v1.PutItemBlobResponse](
+		putItemBlobs: connect.NewClient[v1.PutItemBlobsRequest, v1.PutItemBlobsResponse](
 			httpClient,
-			baseURL+VaultServicePutItemBlobProcedure,
-			connect.WithSchema(vaultServiceMethods.ByName("PutItemBlob")),
+			baseURL+VaultServicePutItemBlobsProcedure,
+			connect.WithSchema(vaultServiceMethods.ByName("PutItemBlobs")),
 			connect.WithClientOptions(opts...),
 		),
 		getItemBlobs: connect.NewClient[v1.GetItemBlobsRequest, v1.GetItemBlobsResponse](
@@ -155,7 +155,7 @@ type vaultServiceClient struct {
 	getVaultLog         *connect.Client[v1.GetVaultLogRequest, v1.GetVaultLogResponse]
 	putHead             *connect.Client[v1.PutHeadRequest, v1.PutHeadResponse]
 	getHeads            *connect.Client[v1.GetHeadsRequest, v1.GetHeadsResponse]
-	putItemBlob         *connect.Client[v1.PutItemBlobRequest, v1.PutItemBlobResponse]
+	putItemBlobs        *connect.Client[v1.PutItemBlobsRequest, v1.PutItemBlobsResponse]
 	getItemBlobs        *connect.Client[v1.GetItemBlobsRequest, v1.GetItemBlobsResponse]
 	purgeItem           *connect.Client[v1.PurgeItemRequest, v1.PurgeItemResponse]
 }
@@ -185,9 +185,9 @@ func (c *vaultServiceClient) GetHeads(ctx context.Context, req *connect.Request[
 	return c.getHeads.CallUnary(ctx, req)
 }
 
-// PutItemBlob calls symbolon.v1.VaultService.PutItemBlob.
-func (c *vaultServiceClient) PutItemBlob(ctx context.Context, req *connect.Request[v1.PutItemBlobRequest]) (*connect.Response[v1.PutItemBlobResponse], error) {
-	return c.putItemBlob.CallUnary(ctx, req)
+// PutItemBlobs calls symbolon.v1.VaultService.PutItemBlobs.
+func (c *vaultServiceClient) PutItemBlobs(ctx context.Context, req *connect.Request[v1.PutItemBlobsRequest]) (*connect.Response[v1.PutItemBlobsResponse], error) {
+	return c.putItemBlobs.CallUnary(ctx, req)
 }
 
 // GetItemBlobs calls symbolon.v1.VaultService.GetItemBlobs.
@@ -216,13 +216,13 @@ type VaultServiceHandler interface {
 	PutHead(context.Context, *connect.Request[v1.PutHeadRequest]) (*connect.Response[v1.PutHeadResponse], error)
 	// GetHeads returns heads from from_seq on.
 	GetHeads(context.Context, *connect.Request[v1.GetHeadsRequest]) (*connect.Response[v1.GetHeadsResponse], error)
-	// PutItemBlob stores one item revision under (item, rev, SHA-256(blob)). rev 0 starts an item; rev n needs a blob at
-	// rev n - 1. Other blobs at the same (item, rev) (race losers, SY-3) do not block it; the same bytes again answer
-	// ALREADY_EXISTS.
-	PutItemBlob(context.Context, *connect.Request[v1.PutItemBlobRequest]) (*connect.Response[v1.PutItemBlobResponse], error)
-	// GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash; a missing one
-	// is simply absent (the client reports a selective deletion, HD-7). Every returned blob is recorded in the audit
-	// log.
+	// PutItemBlobs stores item revisions, all or none, each under (item, rev, SHA-256(blob)). rev 0 starts an item; rev n
+	// needs a blob at rev n - 1, stored or earlier in the request. Other blobs at the same (item, rev) (race losers, SY-3)
+	// do not block it; the same bytes again answer ABORTED.
+	PutItemBlobs(context.Context, *connect.Request[v1.PutItemBlobsRequest]) (*connect.Response[v1.PutItemBlobsResponse], error)
+	// GetItemBlobs returns the requested revisions that exist, each matched by item, rev and blob hash, up to 4 MiB in
+	// one response, at least one: the client asks again for what is absent until a response is empty. What is absent then
+	// does not exist (the client reports a selective deletion, HD-7). Every returned blob is recorded in the audit log.
 	GetItemBlobs(context.Context, *connect.Request[v1.GetItemBlobsRequest]) (*connect.Response[v1.GetItemBlobsResponse], error)
 	// PurgeItem drops the revisions of an item below `rev` and the attachments uploaded for it (spec/04 TR-5), after
 	// the client wrote the tombstone `rev` through a head. `rev` must be the item's newest stored revision and at
@@ -267,10 +267,10 @@ func NewVaultServiceHandler(svc VaultServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(vaultServiceMethods.ByName("GetHeads")),
 		connect.WithHandlerOptions(opts...),
 	)
-	vaultServicePutItemBlobHandler := connect.NewUnaryHandler(
-		VaultServicePutItemBlobProcedure,
-		svc.PutItemBlob,
-		connect.WithSchema(vaultServiceMethods.ByName("PutItemBlob")),
+	vaultServicePutItemBlobsHandler := connect.NewUnaryHandler(
+		VaultServicePutItemBlobsProcedure,
+		svc.PutItemBlobs,
+		connect.WithSchema(vaultServiceMethods.ByName("PutItemBlobs")),
 		connect.WithHandlerOptions(opts...),
 	)
 	vaultServiceGetItemBlobsHandler := connect.NewUnaryHandler(
@@ -297,8 +297,8 @@ func NewVaultServiceHandler(svc VaultServiceHandler, opts ...connect.HandlerOpti
 			vaultServicePutHeadHandler.ServeHTTP(w, r)
 		case VaultServiceGetHeadsProcedure:
 			vaultServiceGetHeadsHandler.ServeHTTP(w, r)
-		case VaultServicePutItemBlobProcedure:
-			vaultServicePutItemBlobHandler.ServeHTTP(w, r)
+		case VaultServicePutItemBlobsProcedure:
+			vaultServicePutItemBlobsHandler.ServeHTTP(w, r)
 		case VaultServiceGetItemBlobsProcedure:
 			vaultServiceGetItemBlobsHandler.ServeHTTP(w, r)
 		case VaultServicePurgeItemProcedure:
@@ -332,8 +332,8 @@ func (UnimplementedVaultServiceHandler) GetHeads(context.Context, *connect.Reque
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.VaultService.GetHeads is not implemented"))
 }
 
-func (UnimplementedVaultServiceHandler) PutItemBlob(context.Context, *connect.Request[v1.PutItemBlobRequest]) (*connect.Response[v1.PutItemBlobResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.VaultService.PutItemBlob is not implemented"))
+func (UnimplementedVaultServiceHandler) PutItemBlobs(context.Context, *connect.Request[v1.PutItemBlobsRequest]) (*connect.Response[v1.PutItemBlobsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.VaultService.PutItemBlobs is not implemented"))
 }
 
 func (UnimplementedVaultServiceHandler) GetItemBlobs(context.Context, *connect.Request[v1.GetItemBlobsRequest]) (*connect.Response[v1.GetItemBlobsResponse], error) {

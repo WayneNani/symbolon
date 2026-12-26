@@ -20,7 +20,7 @@ import (
 	"github.com/WayneNani/symbolon/server/internal/store"
 )
 
-// MaxBody bounds request bodies before they are hashed for the proof (largest RPC: an item blob of 1 MiB + 64 KiB).
+// MaxBody bounds request bodies before they are hashed for the proof (largest RPC: item blobs, one of them up to 1 MiB + 64 KiB).
 const MaxBody = 2 << 20
 
 // Sessions is what the middleware needs from the store.

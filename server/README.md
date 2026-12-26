@@ -202,7 +202,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | AccountService | AppendAccountLogEntry, PutEnvelope, PutGossip | account.write |
 | | GetAccountLog, GetEnvelopes, GetGossip | account.read |
 | | FetchRecoveryMaterial | public (rate limited) |
-| VaultService | CreateVault, AppendVaultLogEntry, PutHead, PutItemBlob, PurgeItem | vault.write |
+| VaultService | CreateVault, AppendVaultLogEntry, PutHead, PutItemBlobs, PurgeItem | vault.write |
 | | GetVaultLog, GetHeads, GetItemBlobs | vault.read |
 | AttachmentService | PutAttachmentChunk, CommitAttachment | vault.write |
 | | GetAttachmentChunk | vault.read |
@@ -282,7 +282,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | GetVaultLog of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
 | PutHead to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
 | GetHeads of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
-| PutItemBlob to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
+| PutItemBlobs to the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
 | GetItemBlobs of the owner's vault | sign-in | allow | allow | allow | allow | deny | deny |
 | PurgeItem of an item of the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |
 | PutAttachmentChunk of a new attachment in the owner's vault | sign-in | allow | deny | deny | allow | deny | deny |

@@ -427,12 +427,14 @@ func (e *Engine) WriteHead(ctx context.Context, vault ID, step *items.Step, seal
 		return nil, err
 	}
 	t := e.cfg.Transport
+	blobs := make([]BlobData, 0, len(sealed))
 	changes := make([]items.Triple, 0, len(sealed))
 	for _, s := range sealed {
-		if err := t.PutBlob(ctx, vault, BlobData{Item: ID(s.Header.Item), Rev: s.Header.Rev, Bytes: s.Bytes}); err != nil {
-			return nil, err
-		}
+		blobs = append(blobs, BlobData{Item: ID(s.Header.Item), Rev: s.Header.Rev, Bytes: s.Bytes})
 		changes = append(changes, s.Triple())
+	}
+	if err := t.PutBlobs(ctx, vault, blobs...); err != nil {
+		return nil, err
 	}
 	rec := HeadRecord{Head: step.Head, Changes: changes}
 	h := HeadAppend{Seq: sh.Head.Seq, LogSeq: sh.Head.VaultLog.Seq, Prev: (*Hash)(sh.Head.Prev), Hash: Hash(sh.HeadHash),

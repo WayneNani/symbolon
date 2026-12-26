@@ -109,7 +109,8 @@ service MachineService {
     option (symbolon.authz.v1.privilege) = "machine.read";
   }
 
-  // GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine (audited per blob).
+  // GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine, as GetItemBlobs (audited
+  // per blob).
   rpc GetGrantedItemBlobs(GetGrantedItemBlobsRequest) returns (GetGrantedItemBlobsResponse) {
     option (symbolon.authz.v1.privilege) = "machine.read";
   }
@@ -339,7 +340,7 @@ message GetGrantedItemBlobsRequest {
   bytes vault_id = 1 [(buf.validate.field).bytes.len = 16];
   repeated ItemRef refs = 2 [(buf.validate.field).repeated = {
     min_items: 1
-    max_items: 8
+    max_items: 256
   }];
 }
 

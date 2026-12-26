@@ -138,8 +138,8 @@ func (l *simLink) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) 
 	return out, err
 }
 
-func (l *simLink) PutBlob(ctx context.Context, v logs.ID, b sync.BlobData) error {
-	return l.call(harness.OpPutBlob, func() error { return l.Transport.PutBlob(ctx, v, b) })
+func (l *simLink) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) error {
+	return l.call(harness.OpPutBlobs, func() error { return l.Transport.PutBlobs(ctx, v, b...) })
 }
 
 func (l *simLink) PutEnvelope(ctx context.Context, e sync.Envelope) (n uint64, err error) {

@@ -7,6 +7,7 @@ import (
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/cbor"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
 )
@@ -24,7 +25,8 @@ const (
 	logPage        = 256 // entries and heads per page
 	envelopePage   = 64
 	gossipPage     = 64
-	blobBatch      = 8 // revisions per GetItemBlobs
+	blobBatch      = 256     // revisions per request
+	blobBatchBytes = 3 << 19 // bytes of the revisions in one PutItemBlobs, below maxRequest and above maxBlob
 	recoveryPage   = 256
 )
 
@@ -281,7 +283,7 @@ func (s *Session) PutHead(ctx context.Context, vault sync.ID, h sync.HeadAppend)
 	return err
 }
 
-// GetBlobs implements sync.Transport, eight revisions per request.
+// GetBlobs implements sync.Transport.
 func (s *Session) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
 	return s.collectBlobs(refs, func(batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
 		res, err := unary(ctx, s, s.svc.vault.GetItemBlobs, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: batch})
@@ -289,19 +291,22 @@ func (s *Session) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobR
 	})
 }
 
-// collectBlobs fetches the revisions in batches of blobBatch.
+// collectBlobs fetches the revisions in requests of at most blobBatch. A response may end early (the server's limit in
+// bytes): what it lacks is asked for again, until a response brings none of the revisions. Those left then are absent.
 func (s *Session) collectBlobs(refs []sync.BlobRef, fetch func([]*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error)) ([]sync.BlobData, error) {
 	p := s.pager()
 	var out []sync.BlobData
-	for start := 0; start < len(refs); start += blobBatch {
+	for len(refs) > 0 {
+		n := min(blobBatch, len(refs))
 		var batch []*symbolonv1.ItemRef
-		for _, r := range refs[start:min(start+blobBatch, len(refs))] {
+		for _, r := range refs[:n] {
 			batch = append(batch, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev, BlobHash: r.Hash[:]})
 		}
 		blobs, err := fetch(batch)
 		if err != nil {
 			return nil, err
 		}
+		got := map[sync.BlobRef]bool{}
 		for _, b := range blobs {
 			item, err := toID(b.GetItemId())
 			if err != nil {
@@ -310,20 +315,46 @@ func (s *Session) collectBlobs(refs []sync.BlobRef, fetch func([]*symbolonv1.Ite
 			if err := p.add(len(b.GetBlob())); err != nil {
 				return nil, err
 			}
+			got[sync.BlobRef{Item: item, Rev: b.GetRev(), Hash: crypto.Hash(b.GetBlob())}] = true
 			out = append(out, sync.BlobData{Item: item, Rev: b.GetRev(), Bytes: b.GetBlob()})
 		}
+		var missing []sync.BlobRef
+		for _, r := range refs[:n] {
+			if !got[r] {
+				missing = append(missing, r)
+			}
+		}
+		if len(missing) == n {
+			missing = nil
+		}
+		refs = append(missing, refs[n:]...)
 	}
 	return out, nil
 }
 
-// PutBlob implements sync.Transport.
-func (s *Session) PutBlob(ctx context.Context, vault sync.ID, b sync.BlobData) error {
-	if err := checkSize(b.Bytes, maxBlob); err != nil {
-		return err
+// PutBlobs implements sync.Transport: as many revisions per request as blobBatch and blobBatchBytes allow. The server
+// stores those of one request together or not at all.
+func (s *Session) PutBlobs(ctx context.Context, vault sync.ID, blobs ...sync.BlobData) error {
+	for _, b := range blobs {
+		if err := checkSize(b.Bytes, maxBlob); err != nil {
+			return err
+		}
 	}
-	_, err := unary(ctx, s, s.svc.vault.PutItemBlob, &symbolonv1.PutItemBlobRequest{VaultId: vault[:],
-		ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
-	return err
+	for len(blobs) > 0 {
+		req := &symbolonv1.PutItemBlobsRequest{VaultId: vault[:]}
+		size := 0
+		for _, b := range blobs[:min(blobBatch, len(blobs))] {
+			if size += len(b.Bytes); size > blobBatchBytes {
+				break
+			}
+			req.Blobs = append(req.Blobs, &symbolonv1.ItemBlob{ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
+		}
+		if _, err := unary(ctx, s, s.svc.vault.PutItemBlobs, req); err != nil {
+			return err
+		}
+		blobs = blobs[len(req.Blobs):]
+	}
+	return nil
 }
 
 // PutEnvelope implements sync.Transport.

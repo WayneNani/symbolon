@@ -190,7 +190,7 @@ func (w *sim) fault(rt *rapid.T, race func()) *simFault {
 	if kind == "" {
 		return nil
 	}
-	op := rapid.SampledFrom([]harness.Op{"", harness.OpPutHead, harness.OpAppendLog, harness.OpPutBlob,
+	op := rapid.SampledFrom([]harness.Op{"", harness.OpPutHead, harness.OpAppendLog, harness.OpPutBlobs,
 		harness.OpPutVaultEnvelope, harness.OpPutEnvelope, harness.OpSetVaultMember, harness.OpGetHeads,
 		harness.OpGetLog}).Draw(rt, "at")
 	limit := 2

@@ -153,7 +153,7 @@ func TestHandlersWithoutSession(t *testing.T) {
 		"GetVaultLog":        func() error { _, err := vault.GetVaultLog(ctx, rq(&v1.GetVaultLogRequest{})); return err },
 		"PutHead":            func() error { _, err := vault.PutHead(ctx, rq(&v1.PutHeadRequest{})); return err },
 		"GetHeads":           func() error { _, err := vault.GetHeads(ctx, rq(&v1.GetHeadsRequest{})); return err },
-		"PutItemBlob":        func() error { _, err := vault.PutItemBlob(ctx, rq(&v1.PutItemBlobRequest{})); return err },
+		"PutItemBlobs":       func() error { _, err := vault.PutItemBlobs(ctx, rq(&v1.PutItemBlobsRequest{})); return err },
 		"GetItemBlobs":       func() error { _, err := vault.GetItemBlobs(ctx, rq(&v1.GetItemBlobsRequest{})); return err },
 		"GetPairingRequest":  func() error { _, err := pair.GetPairingRequest(ctx, rq(&v1.GetPairingRequestRequest{})); return err },
 		"CompletePairing":    func() error { _, err := pair.CompletePairing(ctx, rq(&v1.CompletePairingRequest{})); return err },

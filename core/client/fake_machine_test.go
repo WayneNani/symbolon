@@ -384,9 +384,5 @@ func (f *fake) GetGrantedItemBlobs(ctx context.Context, req *connect.Request[sym
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	res := &symbolonv1.GetGrantedItemBlobsResponse{}
-	for _, b := range got {
-		res.Blobs = append(res.Blobs, &symbolonv1.ItemBlob{ItemId: b.Item[:], Rev: b.Rev, Blob: b.Bytes})
-	}
-	return connect.NewResponse(res), nil
+	return connect.NewResponse(&symbolonv1.GetGrantedItemBlobsResponse{Blobs: f.itemBlobs(got)}), nil
 }

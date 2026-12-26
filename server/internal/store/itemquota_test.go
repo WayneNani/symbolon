@@ -16,7 +16,7 @@ func (w *world) putBlob(m *member, vault, item store.ID, rev int64, n int, q sto
 	w.t.Helper()
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
-	return w.st.PutItemBlob(w.ctx, m.full, vault, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev}, Blob: b}, q)
+	return w.st.PutItemBlobs(w.ctx, m.full, vault, q, store.ItemBlob{ItemRef: store.ItemRef{Item: item, Rev: rev}, Blob: b})
 }
 
 // emptyShared creates a vault of owner in which member writes, without the item of the fixture.
@@ -71,16 +71,16 @@ func TestRule_IQ1_Quota(t *testing.T) {
 
 	blob := store.ItemBlob{ItemRef: store.ItemRef{Item: rid()}, Blob: rnd(n)}
 	big := store.Quota{Vault: 1 << 30, Account: 1 << 30}
-	is(t, "stored", w.st.PutItemBlob(w.ctx, alice.full, shared, blob, big), nil)
-	is(t, "same bytes", w.st.PutItemBlob(w.ctx, alice.full, shared, blob, big), store.ErrConflict)
-	is(t, "same bytes, full", w.st.PutItemBlob(w.ctx, alice.full, shared, blob, store.Quota{}), store.ErrConflict)
+	is(t, "stored", w.st.PutItemBlobs(w.ctx, alice.full, shared, big, blob), nil)
+	is(t, "same bytes", w.st.PutItemBlobs(w.ctx, alice.full, shared, big, blob), store.ErrConflict)
+	is(t, "same bytes, full", w.st.PutItemBlobs(w.ctx, alice.full, shared, store.Quota{}, blob), store.ErrConflict)
 	is(t, "gap", w.putBlob(alice, shared, item, 9, n, big), store.ErrSequence)
 	w.wantUsage("after refusals", shared, alice, 4*charge(n), 3*charge(n))
 
 	carol := w.signUp("carol")
 	is(t, "stranger", w.putBlob(carol, shared, item, 3, n, big), store.ErrForbidden)
-	is(t, "stranger, stored bytes", w.st.PutItemBlob(w.ctx, carol.full, shared, blob, big), store.ErrForbidden)
-	is(t, "no vault.write", w.st.PutItemBlob(w.ctx, alice.with(store.VaultRead), shared, blob, big), store.ErrForbidden)
+	is(t, "stranger, stored bytes", w.st.PutItemBlobs(w.ctx, carol.full, shared, big, blob), store.ErrForbidden)
+	is(t, "no vault.write", w.st.PutItemBlobs(w.ctx, alice.with(store.VaultRead), shared, big, blob), store.ErrForbidden)
 	if w.count("select has_any_column_privilege('app_rw', 'app.item_blobs', 'insert')::int") != 0 {
 		t.Error("the runtime role can store a revision past the quota function")
 	}

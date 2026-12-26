@@ -69,7 +69,7 @@ func TestAttachments(t *testing.T) {
 
 	// Purge.
 	for rev := range uint64(2) {
-		ok(t, a.s.PutBlob(ctx, vault, sync.BlobData{Item: item, Rev: rev, Bytes: []byte{byte(rev)}}))
+		ok(t, a.s.PutBlobs(ctx, vault, sync.BlobData{Item: item, Rev: rev, Bytes: []byte{byte(rev)}}))
 	}
 	is(t, "purge an older revision", a.s.PurgeItem(ctx, vault, item, 0), sync.ErrSequence)
 	ok(t, a.s.PurgeItem(ctx, vault, item, 1))

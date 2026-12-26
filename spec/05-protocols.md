@@ -1508,7 +1508,7 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
   its head; a lost race for the head position (`ErrConflict` from `PutHead`) leaves the blobs at the server as
   revisions no head references. The client syncs, seals the revision again on top of the new head (new `prev`, new
   IK, so a new `blob_hash`) and writes it; the server stores it next to the loser (content addressing). A writer
-  never deletes or reuses the loser, and no other writer can be blocked by it. `ErrConflict` from `PutBlob` means
+  never deletes or reuses the loser, and no other writer can be blocked by it. `ErrConflict` from `PutBlobs` means
   the same bytes are already stored (a repeated upload).
 
 ## 19. Notifications without content (phase 3, AP 3.8)

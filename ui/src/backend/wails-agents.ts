@@ -1,4 +1,4 @@
-import type { AgentApproval, AgentBackend, AgentDecision } from './agent-types';
+import type { AgentApproval, AgentBackend, AgentDecision, AgentInfo } from './agent-types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 
@@ -6,6 +6,12 @@ type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 export class WailsAgents implements AgentBackend {
   constructor(private readonly call: Call) {}
 
+  list(): Promise<AgentInfo[]> {
+    return this.call('GetAgents');
+  }
+  revoke(id: string): Promise<void> {
+    return this.call('RevokeAgent', id);
+  }
   getRequests(): Promise<AgentApproval[]> {
     return this.call('GetAgentRequests');
   }

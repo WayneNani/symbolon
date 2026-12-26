@@ -49,6 +49,7 @@ FinishRecovery(string) (error)
 GeneratePassword() (string, error)
 GetAccount() (AccountInfo, error)
 GetAgentRequests() ([]AgentApproval, error)
+GetAgents() ([]AgentView, error)
 GetAlerts() ([]SecurityAlert, error)
 GetAppInfo() (AppInfo, error)
 GetAutoType() (AutoTypeStatus, error)
@@ -113,6 +114,7 @@ RestoreVersion(string, uint64) (error)
 RevealDiffValue(string, uint64, uint64, string) (DiffValues, error)
 RevealField(string, string) (string, error)
 RevealSubmissionValue(string, int, int) (string, error)
+RevokeAgent(string) (error)
 RevokeRequestLink(string) (error)
 RevokeShareLink(string) (error)
 SaveAttachment(string, string) (bool, error)
@@ -146,6 +148,8 @@ AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
 AgentApproval {id: string, hash: string, confirm: string, agent: string, agentFingerprint: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, allow: []AgentRule, broker: string, sshKey: string, totp: bool, purpose: string, requestedAt: string}
 AgentRule {methods: []string, path: string}
+AgentSecretView {handle: string, secret: string, destination: string, plain: bool, windowSeconds: number}
+AgentView {id: string, name: string, fingerprint: string, vault: string, state: string, expiresAt: string, secrets: []AgentSecretView}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
 ApprovalResult {appended: bool, approvals: number, threshold: number}
 AttachmentView {id: string, name: string, mediaType: string, size: number}

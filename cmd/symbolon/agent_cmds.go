@@ -11,14 +11,15 @@ import (
 
 	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/agentclient"
 	"github.com/WayneNani/symbolon/internal/broker/job"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // AI agents (spec/23, docs/agents.md): the human registers an agent identity (a machine) with the secrets it may
@@ -519,7 +520,7 @@ func (x *device) agentRecordItem(v, m logs.ID) (logs.ID, error) {
 	if err != nil {
 		return logs.ID{}, err
 	}
-	cands, err := x.agentCandidates(vaults)
+	cands, err := x.eng.AgentCandidates(vaults)
 	if err != nil {
 		return logs.ID{}, err
 	}
@@ -535,21 +536,6 @@ func (x *device) agentRecordItem(v, m logs.ID) (logs.ID, error) {
 			"--vault, or run 'symbolon agent revoke' first", f.Name, x.vaultName(f.Vault)))
 	}
 	return f.Item, nil
-}
-
-// agentCandidates returns the items of vaults with their authors as candidates of a record lookup.
-func (x *device) agentCandidates(vaults []logs.ID) ([]agent.Candidate, error) {
-	var out []agent.Candidate
-	for _, v := range vaults {
-		es, err := x.entries(v)
-		if err != nil {
-			return nil, err
-		}
-		for _, en := range es {
-			out = append(out, agent.Candidate{Vault: v, Item: en.id, Author: en.author, Plain: en.plain})
-		}
-	}
-	return out, nil
 }
 
 // readVaults returns the vaults this device reads, in which it looks for agent records (AG-6 a): the personal vault,
@@ -583,7 +569,7 @@ func (x *device) agentViews(ctx context.Context) ([]logs.ID, []sync.AgentRequest
 	return vaults, vs, err
 }
 
-// agentList prints the open agent requests (AG-10); refused ones with the reason.
+// agentList prints the open agent requests (AG-10), refused ones with the reason, and the account's agents.
 func agentList(ctx context.Context, e *env, args []string) error {
 	if _, err := parse(flags(e, "agent list", ""), args); err != nil {
 		return err
@@ -592,16 +578,23 @@ func agentList(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, vs, err := x.agentViews(ctx)
+	vaults, vs, err := x.agentViews(ctx)
 	if err != nil {
 		return err
 	}
 	if len(vs) == 0 {
 		fmt.Fprintln(e.stdout, "No open agent requests.")
-		return nil
 	}
 	for _, v := range vs {
 		printAgentView(e, v)
+	}
+	agents, err := x.layer().Agents(ctx, x.conn, vaults)
+	if err != nil {
+		return err
+	}
+	for _, a := range agents {
+		fmt.Fprintf(e.stdout, "Agent %s  machine %s  vault %s  %s\n", text.Display(a.Name), shortID(logs.ID(a.Record.ID)),
+			text.Display(x.vaultName(a.Vault)), a.State(e.clock()))
 	}
 	return nil
 }
@@ -738,7 +731,7 @@ func agentDecide(ctx context.Context, e *env, args []string, approve bool) error
 	return nil
 }
 
-// agentRevoke revokes an agent (AG-5): its record goes to the trash and the machine is revoked at the server.
+// agentRevoke revokes an agent (AG-5): its machine is revoked at the server and its record goes to the trash.
 func agentRevoke(ctx context.Context, e *env, args []string) error {
 	pos, err := parse(flags(e, "agent revoke", "<agent name | machine id prefix>"), args)
 	if err != nil {
@@ -758,54 +751,24 @@ func agentRevoke(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	cands, err := x.agentCandidates(vaults)
+	agents, err := x.layer().Agents(ctx, x.conn, vaults)
 	if err != nil {
 		return err
 	}
-	machines, err := x.conn.ListMachines(ctx)
-	if err != nil {
-		return err
-	}
-	var hits []agent.Candidate
-	for _, c := range cands {
-		if !agentNamed(c.Plain, pos[0]) {
-			continue
-		}
-		// In a shared vault others have agents, too: an own one was written by this account or runs on its machine.
-		own := slices.ContainsFunc(machines, func(m client.RegisteredMachine) bool {
-			return m.Machine == logs.ID(c.Plain.Agent.ID)
-		})
-		if own || c.Author == x.d.Log().Account() {
-			hits = append(hits, c)
-		}
-	}
+	hits := slices.DeleteFunc(agents, func(a devicelayer.Agent) bool {
+		return a.Name != pos[0] && !prefixOf(logs.ID(a.Record.ID), pos[0])
+	})
 	if len(hits) != 1 {
 		return usageErr("%d agents match %q", len(hits), pos[0])
 	}
-	c := hits[0]
-	if err := x.trashItem(ctx, c.Vault, c.Item, c.Plain); err != nil {
+	a := hits[0]
+	if err := x.layer().RevokeAgent(ctx, x.conn, a.Plain, func() error {
+		return x.trashItem(ctx, a.Vault, a.Item, a.Plain)
+	}); err != nil {
 		return err
 	}
-	m := logs.ID(c.Plain.Agent.ID)
-	if err := x.conn.RevokeMachine(ctx, m); err != nil {
-		return err
-	}
-	fmt.Fprintf(e.stdout, "Revoked agent %q (machine %s).\n", c.Plain.Title, shortID(m))
+	fmt.Fprintf(e.stdout, "Revoked agent %q (machine %s).\n", a.Name, shortID(logs.ID(a.Record.ID)))
 	return nil
-}
-
-// agentNamed reports whether p is a live agent record with the title or a machine id prefix name.
-func agentNamed(p *items.Plain, name string) bool {
-	if !listed(p) {
-		return false
-	}
-	if p.Type != items.TypeAgent {
-		return false
-	}
-	if p.Title == name {
-		return true
-	}
-	return prefixOf(logs.ID(p.Agent.ID), name)
 }
 
 // agentRequest asks for one secret in plain mode (AG-15) from the agent's host and prints the value; with --ssh it

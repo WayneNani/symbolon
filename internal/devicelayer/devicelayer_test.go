@@ -246,13 +246,18 @@ func (w *world) put(vault logs.ID, title string) {
 // putWith writes an item into a vault with the given engine and device.
 func (w *world) putWith(e *sync.Engine, d *account.Device, vault logs.ID, title string) {
 	w.t.Helper()
+	w.putPlain(e, d, vault, &items.Plain{Type: items.TypeNote, Title: title})
+}
+
+// putPlain writes a plaintext as a new item into a vault with the given engine and device.
+func (w *world) putPlain(e *sync.Engine, d *account.Device, vault logs.ID, p *items.Plain) {
+	w.t.Helper()
 	item := logs.NewID()
 	k := e.VaultState(vault).NextRevisionKey(items.ID(item))
 	pos, epoch := e.Position(vault)
 	tk, err := e.Keys().TK(items.ID(vault), epoch)
 	must(w.t, err)
-	s, err := items.Seal(k, tk, d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: e.Author()},
-		&items.Plain{Type: items.TypeNote, Title: title})
+	s, err := items.Seal(k, tk, d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: e.Author()}, p)
 	must(w.t, err)
 	step, err := e.NextHead(vault, d.Identity(), []*items.Sealed{s})
 	must(w.t, err)

@@ -4,7 +4,7 @@ import { FakeAutoType } from './fake-autotype';
 import { FakeIcons } from './fake-icons';
 import type { AutoTypeReason } from './autotype-types';
 import { FakeSsh } from './fake-ssh';
-import { FakeAgents } from './fake-agents';
+import { FakeAgents, sampleAgents } from './fake-agents';
 import type { AgentApproval } from './agent-types';
 import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { FakeLinks } from './fake-links';
@@ -217,7 +217,7 @@ export class FakeBackend implements VaultBackend {
             () => this.live().map((item) => item.detail),
             typeof options.icons === 'object' ? options.icons : undefined,
           );
-    this.agents = options.agents === false ? undefined : new FakeAgents([...(options.agents ?? [])], () => this.state === 'locked');
+    this.agents = options.agents === false ? undefined : new FakeAgents([...(options.agents ?? [])], () => this.state === 'locked', sampleAgents(this.now()));
     this.securityKey =
       options.securityKey === undefined
         ? undefined

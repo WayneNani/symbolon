@@ -123,7 +123,17 @@ func TestAgentFlow(t *testing.T) {
 
 	// Revocation: the record goes to the trash, the machine cannot ask any more.
 	w.onSleep = nil
+	hasAll(t, "agent list", a.must("", "agent", "list"), "Agent claude-ci  machine ", "active")
+	a.fail("0 agents match", "", "agent", "revoke", "claude")
 	a.must("", "agent", "revoke", "claude-ci")
+	if out := a.must("", "agent", "list"); strings.Contains(out, "claude-ci") {
+		t.Fatalf("revoked agent listed: %q", out)
+	}
+	a.must("", "trash", "restore", "claude-ci")
+	restored := a.must("", "agent", "list")
+	hasAll(t, "restored", restored, "revoked")
+	_, id, _ := strings.Cut(restored, "Agent claude-ci  machine ")
+	a.must("", "agent", "revoke", id[:8]) // the machine is gone already: only the record goes
 	m.fail("", "", "agent", "request", "--host", "api.example.org", "forgejo")
 	a.fail("0 agents match", "", "agent", "revoke", "claude-ci")
 }

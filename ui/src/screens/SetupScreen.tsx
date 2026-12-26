@@ -163,7 +163,6 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
         onFailure={setFailure}
         onCode={setCode}
       />
-      {account === undefined && <p className="m-0 text-xs text-muted">{t('setup.noAccount')}</p>}
       {initial.keyStore === 'file' && <p className="m-0 text-xs text-warn">{t('setup.fileKey')}</p>}
     </Frame>
   );

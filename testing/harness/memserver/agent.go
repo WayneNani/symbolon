@@ -53,6 +53,30 @@ func (s *Server) RevokeAgent(machine logs.ID) {
 	s.agentReqs = slices.DeleteFunc(s.agentReqs, func(r *agentReq) bool { return r.listing.Machine == machine })
 }
 
+// Machines returns the machines of the calling account; a revoked one is gone (server/ marks it).
+func (c *Session) Machines() map[logs.ID]*crypto.Bundle {
+	defer c.lock()()
+	out := map[logs.ID]*crypto.Bundle{}
+	for id, owner := range c.s.owners {
+		if owner == c.account {
+			out[id] = c.s.agentBundles[id]
+		}
+	}
+	return out
+}
+
+// RevokeMachine revokes a machine of the calling account.
+func (c *Session) RevokeMachine(_ context.Context, machine logs.ID) error {
+	unlock := c.lock()
+	own := c.s.owners[machine] == c.account
+	unlock()
+	if !own {
+		return sync.ErrNotFound
+	}
+	c.s.RevokeAgent(machine)
+	return nil
+}
+
 // liveAgentRequests drops expired requests and returns the rest.
 func (s *Server) liveAgentRequests() []*agentReq {
 	now := s.now()

@@ -3,8 +3,10 @@ package space.symbolon.android.ui
 import kotlinx.coroutines.flow.MutableStateFlow
 import space.symbolon.android.core.AccountChange
 import space.symbolon.android.core.AgentHint
+import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.AgentRule
+import space.symbolon.android.core.AgentSecretInfo
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.AttachmentInfo
@@ -587,6 +589,24 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         agents = agents - r
     }
 
+    /** The account's agents; [revokeAgent] takes one away. */
+    var agentList: List<AgentInfo> = emptyList()
+
+    /** What [revokeAgent] fails with. */
+    var revokeError: ErrorCode? = null
+
+    override fun revokeAgent(agentId: String) {
+        locked()
+        calls += "revoke $agentId"
+        revokeError?.let { throw BackendException(it) }
+        agentList = agentList.filter { it.id != agentId }
+    }
+
+    override fun agents(): List<AgentInfo> {
+        locked()
+        return agentList
+    }
+
     /** The table the unlocked core hands out; [openAgentHint] opens any slot but zeros with it. */
     val hintTable = byteArrayOf(1)
     var hint = AgentHint("claude-ci", "forgejo", "api.forgejo.example.org", "Release-Tag v1.4.0 pushen")
@@ -610,6 +630,14 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     companion object {
         /** A vault of an account the user does not know. */
         val strangersVault = WaitingVault("aaaaaaaa01", "account", "b81e6f0201", "", "12345 67890", "read", "")
+
+        val agentInfo = AgentInfo(
+            id = "v:agent", name = "claude-ci", fingerprint = "B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", vault = "Privat",
+            state = "active", expiresAt = "", secrets = listOf(
+                AgentSecretInfo("forgejo", "Forgejo token", "api.forgejo.example.org", false, 43_200),
+                AgentSecretInfo("db", "Datenbank", "db.example.org", true, 300),
+            ),
+        )
 
         /** A token for symbolon-proxy with two allow rules (the desktop's sample request). */
         val proxyRequest = AgentRequest(

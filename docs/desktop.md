@@ -475,6 +475,12 @@ Server, merkt sich die Anmeldung und synchronisiert; danach öffnen sich die Tre
 Sperren bricht ab. Ein neues Gerät eines Mitglieds lässt sich auch unter der Richtlinie koppeln: Die Übergabe
 überspringt die Org-Tresore, bis sich das neue Gerät selbst angemeldet hat (spec/24 IP-18).
 
+## KI-Agenten (spec/23 AG-5)
+
+Die Ansicht „KI-Agenten“ zeigt jeden Agenten des Kontos mit Zustand, Fingerabdruck und dem, wonach er fragen darf, und
+widerruft ihn: zuerst die Maschine am Server, dann den Eintrag. In der Eintragsliste stehen Agenten nicht. Ein Agent, dessen
+Eintrag im Papierkorb liegt, bleibt in der Ansicht, solange der Server ihn annimmt.
+
 ## Organisation verwalten (OI-111)
 
 Ist das Konto Owner oder Admin einer Organisation, zeigt die Seitenleiste „Organisation verwalten“ (spec/13 §4):

@@ -299,6 +299,24 @@ func (c *memConn) hit() error {
 	return nil
 }
 
+func (c *memConn) ListMachines(context.Context) ([]client.RegisteredMachine, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	var out []client.RegisteredMachine
+	for id, b := range c.Machines() {
+		out = append(out, client.RegisteredMachine{Machine: id, Bundle: b})
+	}
+	return out, nil
+}
+
+func (c *memConn) RevokeMachine(ctx context.Context, id logs.ID) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.RevokeMachine(ctx, id)
+}
+
 func (c *memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
 	if err := c.hit(); err != nil {
 		return nil, err

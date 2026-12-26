@@ -103,9 +103,15 @@ AgentBroker = { machine: id,                     # the symbolon-broker's machine
   `agent` (required), `notes`, `tags` and `trashed`, and no fields. `agent` is allowed only in type `agent`. A client
   older than this type shows the item as unsupported (IT-9) and never uses it. The record is display and policy
   data only: nothing in it drives a request of the client (IT-8).
-- AG-5 (revocation): trashing or deleting the record item revokes the agent for every device; the CLI also revokes
-  the machine at the server (`agent revoke`). `expires` limits the record (konzept §11: "kurze Gültigkeit"); the
-  device compares it with its own clock.
+- AG-5 (revocation): trashing or deleting the record item revokes the agent for every device: none approves its requests
+  any more. A client that trashes or deletes a record of its account first revokes the machine at the server, unless the
+  server lists it as revoked, and leaves the record as it is if that fails: only the end of the machine reaches an
+  approval that is still open (PX-21), and while the record is live the user sees the agent and can repeat what broke
+  off. A record restored from the trash does not bring the machine back. The other members of a shared vault write there
+  too: so the list of agents also shows a record in the trash while the server accepts its machine, prefers a live record
+  of the own account to any other for the same machine, and deleting a record from the trash leaves the machine alone if
+  such a live record names it. `expires` limits the record (konzept §11: "kurze Gültigkeit"); the device compares it with
+  its own clock.
 - AG-6 (lookup): a device uses a record only if (a) the item is live (not trashed, not a tombstone) in a vault the
   device reads, (b) its revision's author account is the device's own account (IT-3), (c) its `id` equals the
   machine id under which the server lists the request and (d) it is the only such live record of that machine id in

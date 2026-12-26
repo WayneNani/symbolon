@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BackendException
@@ -75,6 +76,9 @@ sealed interface Screen {
     /** The approval of the open agent requests, one at a time (spec/23 AG-10). */
     data object Agents : Screen
 
+    /** The account's agents and their revocation (spec/23 AG-5). */
+    data object AgentList : Screen
+
     /** Vaults whose owner the user did not accept (spec/05 SH-11), and the acceptance of the owner of one. */
     data object Waiting : Screen
     data class AcceptOwner(val vaultId: String) : Screen
@@ -93,6 +97,7 @@ sealed interface Confirm {
     data class RestoreVersion(val itemId: String, val rev: Long) : Confirm
     data class RemoveAttachment(val itemId: String, val attachmentId: String, val name: String) : Confirm
     data class RevokeLink(val id: String) : Confirm
+    data class RevokeAgent(val agent: AgentInfo) : Confirm
 
     /** A decision of the notification area that changes something at the server: "end" or "veto". */
     data class Decide(val alert: Alert) : Confirm
@@ -158,6 +163,8 @@ data class UiState(
     val idpOrgs: List<IdpOrg> = emptyList(),
     /** The open agent requests this device checked (spec/23 AG-9), oldest first. */
     val agents: List<AgentRequest> = emptyList(),
+    val agentList: List<AgentInfo> = emptyList(),
+
     /** The agent request on the approval screen; the screen is keyed by its hash (AG-10). */
     val agentShown: AgentRequest? = null,
     /** "Freigeben" works only a moment after the request shown appeared, so a tap meant elsewhere never approves. */
@@ -414,7 +421,7 @@ class AppViewModel(
             is Screen.AcceptAlarm -> show {
                 it.copy(screen = Screen.Alerts, acceptChecked = false, acceptAgain = false, transparency = null)
             }
-            Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
+            Screen.AgentList, Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
             Screen.IdP -> toVault()
             // Back decides nothing (AG-10): the request stays open and comes back after the next check.
             Screen.Agents -> {
@@ -441,7 +448,7 @@ class AppViewModel(
         val shown = goTo(Screen.Vault) {
             it.copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(), transparency = null,
                 confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
-                agentArmed = false, waiting = emptyList(), waitingNext = "", acceptProblem = null)
+                agentArmed = false, agentList = emptyList(), waiting = emptyList(), waitingNext = "", acceptProblem = null)
         }
         if (!shown) return
         launch {
@@ -620,6 +627,10 @@ class AppViewModel(
                 call { backend.revokeShareLink(c.id) } ?: return@launch
                 say("Link widerrufen.")
                 reloadLinks()
+            }
+            is Confirm.RevokeAgent -> {
+                if (call { backend.revokeAgent(c.agent.id) } != null) tell(Texts.agentRevoked(c.agent))
+                reloadAgentList() // also after a failure: the server may refuse the agent already
             }
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
@@ -1237,6 +1248,21 @@ class AppViewModel(
         }
         val list = call { backend.agentRequests() } ?: return@launch
         showAgents(list)
+    }
+
+    fun openAgentList() = launch {
+        val l = call { backend.agents() } ?: return@launch
+        goTo(Screen.AgentList) { it.copy(agentList = l) }
+    }
+
+    private suspend fun Action.reloadAgentList() {
+        val l = call { backend.agents() } ?: return
+        show { it.copy(agentList = l) }
+    }
+
+    fun askRevokeAgent(id: String) {
+        val a = state.value.agentList.firstOrNull { it.id == id } ?: return
+        action().show { it.copy(confirm = Confirm.RevokeAgent(a)) }
     }
 
     private fun Action.startTotp(itemId: String) {

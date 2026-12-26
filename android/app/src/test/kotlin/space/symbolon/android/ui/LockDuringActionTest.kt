@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import space.symbolon.android.ui.FakeBackend.Companion.agentInfo
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.ErrorCode
@@ -175,6 +176,10 @@ class LockDuringActionTest {
         Case("confirm", { go { openLinks() }; vm.askRevokeLink("l1") }) { vm.confirm() },
         Case("confirm", { alerts(); vm.askDecide("x") }, { extraAlerts = listOf(end) }) { vm.confirm() },
         Case("confirmDevice", backend = { confirmed = false }) { vm.confirmDevice() },
+        Case("openAgentList", backend = { agentList = listOf(agentInfo) }) { vm.openAgentList() },
+        Case("confirm", { go { openAgentList() }; vm.askRevokeAgent(agentInfo.id) }, { agentList = listOf(agentInfo) }) {
+            vm.confirm()
+        },
         Case("openWaiting", backend = { waiting = strangers }) { vm.openWaiting() },
         Case("moreWaiting", { waiting() }, { waiting = strangers }) { vm.moreWaiting() },
         Case("acceptOwner", { waiting(); vm.askAcceptOwner("aaaaaaaa01") }, { waiting = strangers }) {

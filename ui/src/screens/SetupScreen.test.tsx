@@ -22,7 +22,6 @@ describe('SetupScreen', () => {
     render(<App backend={backend} />);
     expect(await screen.findByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Koppeln', pressed: true })).toBeTruthy();
-    expect(screen.queryByText(/symbolon init/)).toBeNull();
     // The key store's pairing takes the RP ID from the other device.
     expect(screen.queryByLabelText('Passkey-RP-ID (optional)')).toBeNull();
     await expectAccessible();

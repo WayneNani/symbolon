@@ -327,6 +327,11 @@ func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
 	if e.plain.InTrash() == trash {
 		return CodeNotFound
 	}
+	if trash {
+		if err := devicelayer.EndAgent(ctx, s.conn, e.plain); err != nil {
+			return err
+		}
+	}
 	now := max(s.app.now(), 1)
 	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		q, err := nextOf(k, cur, noAttachment)
@@ -350,6 +355,9 @@ func (s *session) purge(ctx context.Context, id string) error {
 	}
 	if !e.plain.InTrash() {
 		return CodeNotFound // only items in the trash are purged
+	}
+	if err := s.layer().EndPurged(ctx, s.conn, s.recordVaults(), e.plain); err != nil {
+		return err
 	}
 	var rev uint64
 	err = s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {

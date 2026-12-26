@@ -72,7 +72,7 @@ func (e *Engine) AgentRequests(ctx context.Context, at AgentTransport, d *accoun
 	if err != nil {
 		return nil, err
 	}
-	cands, err := e.agentCandidates(vaults)
+	cands, err := e.AgentCandidates(vaults)
 	if err != nil {
 		return nil, err
 	}
@@ -89,9 +89,9 @@ func (e *Engine) AgentRequests(ctx context.Context, at AgentTransport, d *accoun
 	return out, nil
 }
 
-// agentCandidates reads every accepted item of the vaults with its author account; plaintexts outside the schema
+// AgentCandidates reads every accepted item of the vaults with its author account; plaintexts outside the schema
 // are left out.
-func (e *Engine) agentCandidates(vaults []ID) ([]agent.Candidate, error) {
+func (e *Engine) AgentCandidates(vaults []ID) ([]agent.Candidate, error) {
 	var out []agent.Candidate
 	for _, v := range vaults {
 		for _, t := range e.vault(v).state.Triples() {
@@ -114,7 +114,7 @@ func (e *Engine) AgentHints(ctx context.Context, d *account.Device, vaults []ID)
 	if err != nil {
 		return nil, err
 	}
-	cands, err := e.agentCandidates(vaults)
+	cands, err := e.AgentCandidates(vaults)
 	if err != nil {
 		return nil, err
 	}

@@ -87,6 +87,9 @@ func (x *device) findTrashed(vault logs.ID, name string) (entry, error) {
 
 // trashItem moves an item to the trash (TR-1): the same plaintext with the trash time, attachments carried over.
 func (x *device) trashItem(ctx context.Context, vault, item logs.ID, p *items.Plain) error {
+	if err := devicelayer.EndAgent(ctx, x.conn, p); err != nil {
+		return err
+	}
 	now := x.e.clock()
 	err := x.writeItemWith(ctx, vault, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		cp, err := currentPlain(cur)
@@ -108,15 +111,22 @@ func (x *device) trashItem(ctx context.Context, vault, item logs.ID, p *items.Pl
 // purgeItem deletes an item for good (TR-4): a tombstone through a head, then the server drops the older
 // revisions and the attachments (TR-5).
 // Another device's change since the item was shown (it may have been restored) keeps it: a purge cannot be undone.
-func (x *device) purgeItem(ctx context.Context, vault, item logs.ID, title string, ok bool) error {
+func (x *device) purgeItem(ctx context.Context, vault, item logs.ID, p *items.Plain, ok bool) error {
 	seen, _ := x.eng.VaultState(vault).Lookup(items.ID(item)) // the caller read the item
 	if !ok {
-		if !yes(x.e, fmt.Sprintf("Delete %q for good? This cannot be undone. [y/N] ", title)) {
+		if !yes(x.e, fmt.Sprintf("Delete %q for good? This cannot be undone. [y/N] ", p.Title)) {
 			return cliError("not deleted")
 		}
 	}
+	vaults, err := x.readVaults()
+	if err != nil {
+		return err
+	}
+	if err := x.layer().EndPurged(ctx, x.conn, vaults, p); err != nil {
+		return err
+	}
 	var rev uint64
-	err := x.writeItemWith(ctx, vault, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
+	err = x.writeItemWith(ctx, vault, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		if _, err := seenOnly(cur, seen); err != nil {
 			return nil, err
 		}
@@ -133,7 +143,7 @@ func (x *device) purgeItem(ctx context.Context, vault, item logs.ID, title strin
 	if err := x.conn.PurgeItem(ctx, vault, item, rev); err != nil {
 		return fmt.Errorf("the item is deleted, but the server did not drop its older revisions: %w", err)
 	}
-	fmt.Fprintf(x.e.stdout, "Deleted %q for good (%s).\n", title, shortID(item))
+	fmt.Fprintf(x.e.stdout, "Deleted %q for good (%s).\n", p.Title, shortID(item))
 	return nil
 }
 
@@ -241,7 +251,7 @@ func trashPurge(ctx context.Context, e *env, args []string) error {
 		if err != nil {
 			return err
 		}
-		return x.purgeItem(ctx, vault, en.id, en.plain.Title, *ok)
+		return x.purgeItem(ctx, vault, en.id, en.plain, *ok)
 	}
 	es, err := x.trashed(vault)
 	if err != nil {
@@ -252,7 +262,7 @@ func trashPurge(ctx context.Context, e *env, args []string) error {
 		if !en.plain.TrashExpired(e.clock()) {
 			continue
 		}
-		if err := x.purgeItem(ctx, vault, en.id, en.plain.Title, true); err != nil {
+		if err := x.purgeItem(ctx, vault, en.id, en.plain, true); err != nil {
 			return err
 		}
 		n++

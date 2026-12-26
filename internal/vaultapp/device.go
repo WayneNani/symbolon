@@ -174,6 +174,8 @@ type Conn interface {
 	sync.EmergencyTransport
 	// AgentService (spec/23 §3.1): the account side of agent requests.
 	sync.AgentTransport
+	// MachineService (05 §10): the machines of the account's agents (23 AG-5).
+	devicelayer.Machines
 	// AccessService (spec/15 §4): the access follow-ups of a vault admin (TG-6, BG-5, OI-151).
 	sync.AccessTransport
 	// TransparencyService (spec/20): tree head, leaves and consistency proofs.

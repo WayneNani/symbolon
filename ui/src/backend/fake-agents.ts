@@ -1,4 +1,4 @@
-import type { AgentApproval, AgentBackend, AgentDecision } from './agent-types';
+import type { AgentApproval, AgentBackend, AgentDecision, AgentInfo } from './agent-types';
 import { BackendError } from './types';
 
 /** A sample request for the preview and the tests. */
@@ -27,6 +27,34 @@ export function sampleAgentRequest(now: number): AgentApproval {
   };
 }
 
+/** The sample agents of the preview and the tests. */
+export function sampleAgents(now: number): AgentInfo[] {
+  const day = 86_400_000;
+  return [
+    {
+      id: 'agent-ci',
+      name: 'claude-ci',
+      fingerprint: 'B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV',
+      vault: 'Persönlich',
+      state: 'active',
+      expiresAt: new Date(now + 30 * day).toISOString(),
+      secrets: [
+        { handle: 'db', secret: 'Datenbank', destination: 'db.example.org', plain: true, windowSeconds: 3600 },
+        { handle: 'forgejo', secret: 'Forgejo token', destination: 'api.forgejo.example.org', plain: false, windowSeconds: 43_200 },
+      ],
+    },
+    {
+      id: 'agent-old',
+      name: 'alter-laptop',
+      fingerprint: 'M2PD-Q8VT-4KXR-J7WN-3CZG-9FHB-5YAE',
+      vault: 'Persönlich',
+      state: 'revoked',
+      expiresAt: '',
+      secrets: [{ handle: 'npm', secret: '', destination: 'npm.example.org', plain: false, windowSeconds: 300 }],
+    },
+  ];
+}
+
 /** AgentBackend with a queue of open requests; answers are recorded, nothing is released. */
 export class FakeAgents implements AgentBackend {
   /** Every answer given. */
@@ -35,7 +63,17 @@ export class FakeAgents implements AgentBackend {
   constructor(
     private readonly queue: AgentApproval[],
     private readonly locked: () => boolean,
+    private agents: AgentInfo[] = [],
   ) {}
+
+  list(): Promise<AgentInfo[]> {
+    return this.locked() ? Promise.reject(new BackendError('locked')) : Promise.resolve([...this.agents]);
+  }
+
+  revoke(id: string): Promise<void> {
+    this.agents = this.agents.filter((agent) => agent.id !== id);
+    return Promise.resolve();
+  }
 
   /** Test hook: a new request arrives. */
   push(request: AgentApproval): void {

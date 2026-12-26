@@ -387,6 +387,20 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun decideAgent(id: String, hash: String, approve: Boolean) = call { app.decideAgent(id, hash, approve) }
 
+    override fun revokeAgent(agentId: String) = call { app.revokeAgent(agentId) }
+
+    override fun agents(): List<AgentInfo> = call {
+        val l = app.agents()
+        (0 until l.len().toInt()).map { i ->
+            val a = l.get(i.toLong())
+            val secrets = a.secrets
+            AgentInfo(a.id, a.name, a.fingerprint, a.vault, a.state, a.expiresAt, (0 until secrets.len().toInt()).map { j ->
+                val s = secrets.get(j.toLong())
+                AgentSecretInfo(s.handle, s.secret, s.destination, s.plain, s.windowSeconds.toInt())
+            })
+        }
+    }
+
     override fun agentHints(): ByteArray = call { app.agentHints() }
 
     override fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint? = try {

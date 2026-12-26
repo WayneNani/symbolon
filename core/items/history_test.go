@@ -95,6 +95,13 @@ func TestHistoryEndsAtTombstone(t *testing.T) { // HI-2, IT-7
 	if got, err := h.reader.History(got[0], HistoryDepth, h.blobs); err != nil || len(got) != 0 {
 		t.Fatalf("tombstone: %d revisions, %v", len(got), err)
 	}
+	first, err := openBlob(h.reader, h.vault, h.seal(t, ID{0x35}, 0, &Plain{Type: TypeTombstone}).Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := first.Predecessor(); ok {
+		t.Fatal("a tombstone at revision 0 has a predecessor")
+	}
 }
 
 func TestOpenNamedRevision(t *testing.T) { // a reader opens only what a head or a successor names

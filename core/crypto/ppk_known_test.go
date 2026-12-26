@@ -245,6 +245,11 @@ func TestPPKWriteBlob(t *testing.T) {
 				t.Fatalf("%d bytes: line %d has %d characters, want %d", c.n, i, len(l), c.want[i])
 			}
 		}
+		// Read back, the blob may end at the last line.
+		r := &ppkLines{lines: lines}
+		if got := r.blob("X"); r.bad || !bytes.Equal(got, bytes.Repeat([]byte{7}, c.n)) {
+			t.Fatalf("%d bytes read back: %x", c.n, got)
+		}
 	}
 }
 

@@ -231,8 +231,8 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
   (BX-21). The content script resolves the `action` of each of these forms and the `formaction`
   of every button and input whose form owner is that form, wherever it is in the tree: this includes submitters
   associated through the `form` attribute from outside the form and image buttons (which `form.elements` omits),
-  and excludes elements inside the form that name another one. A
-  `javascript:` target is never filled. A target of another origin than the page is shown in the popup ("sendet an
+  and excludes elements inside the form that name another one. A target that is not https or http (`javascript:`,
+  `data:`, `mailto:`, an app) is never filled. A target of another origin than the page is shown in the popup ("sendet an
   …") and filled only after the user confirms exactly that origin; when the targets name more than one other origin
   nothing is filled (the popup shows one origin, and a confirmed one must not cover another); an http target
   of an https page is never filled. The targets of a login and of a one-time code are determined, shown and confirmed

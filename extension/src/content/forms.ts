@@ -142,7 +142,7 @@ function formTargets(doc: Document, fields: (HTMLInputElement | null)[]): FormTa
     } catch {
       return { target: null, blocked: true };
     }
-    if (u.protocol === 'javascript' + ':') { // a script target (written split: the lint rule against such URLs)
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') { // javascript:, data:, mailto:, an app
       return { target: null, blocked: true };
     }
     if (page.protocol === 'https:' && u.protocol === 'http:') {

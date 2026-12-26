@@ -50,13 +50,13 @@ const (
 // AccessServiceClient is a client for the symbolon.v1.AccessService service.
 type AccessServiceClient interface {
 	// PutAccessRequest stores a request of the caller for a vault under its id (the request's nonce).
-	PutAccessRequest(context.Context, *connect.Request[v1.PutAccessRequestRequest]) (*connect.Response[v1.PutAccessRequestResponse], error)
+	PutAccessRequest(context.Context, *v1.PutAccessRequestRequest) (*v1.PutAccessRequestResponse, error)
 	// ListAccessRequests returns the live requests of a vault the caller administers, oldest first.
-	ListAccessRequests(context.Context, *connect.Request[v1.ListAccessRequestsRequest]) (*connect.Response[v1.ListAccessRequestsResponse], error)
+	ListAccessRequests(context.Context, *v1.ListAccessRequestsRequest) (*v1.ListAccessRequestsResponse, error)
 	// ListOwnAccessRequests returns the caller's own live requests, oldest first.
-	ListOwnAccessRequests(context.Context, *connect.Request[v1.ListOwnAccessRequestsRequest]) (*connect.Response[v1.ListOwnAccessRequestsResponse], error)
+	ListOwnAccessRequests(context.Context, *v1.ListOwnAccessRequestsRequest) (*v1.ListOwnAccessRequestsResponse, error)
 	// DeleteAccessRequest deletes a request (approved, denied, or withdrawn by its requester).
-	DeleteAccessRequest(context.Context, *connect.Request[v1.DeleteAccessRequestRequest]) (*connect.Response[v1.DeleteAccessRequestResponse], error)
+	DeleteAccessRequest(context.Context, *v1.DeleteAccessRequestRequest) (*v1.DeleteAccessRequestResponse, error)
 }
 
 // NewAccessServiceClient constructs a client for the symbolon.v1.AccessService service. By default,
@@ -106,35 +106,51 @@ type accessServiceClient struct {
 }
 
 // PutAccessRequest calls symbolon.v1.AccessService.PutAccessRequest.
-func (c *accessServiceClient) PutAccessRequest(ctx context.Context, req *connect.Request[v1.PutAccessRequestRequest]) (*connect.Response[v1.PutAccessRequestResponse], error) {
-	return c.putAccessRequest.CallUnary(ctx, req)
+func (c *accessServiceClient) PutAccessRequest(ctx context.Context, req *v1.PutAccessRequestRequest) (*v1.PutAccessRequestResponse, error) {
+	response, err := c.putAccessRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListAccessRequests calls symbolon.v1.AccessService.ListAccessRequests.
-func (c *accessServiceClient) ListAccessRequests(ctx context.Context, req *connect.Request[v1.ListAccessRequestsRequest]) (*connect.Response[v1.ListAccessRequestsResponse], error) {
-	return c.listAccessRequests.CallUnary(ctx, req)
+func (c *accessServiceClient) ListAccessRequests(ctx context.Context, req *v1.ListAccessRequestsRequest) (*v1.ListAccessRequestsResponse, error) {
+	response, err := c.listAccessRequests.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListOwnAccessRequests calls symbolon.v1.AccessService.ListOwnAccessRequests.
-func (c *accessServiceClient) ListOwnAccessRequests(ctx context.Context, req *connect.Request[v1.ListOwnAccessRequestsRequest]) (*connect.Response[v1.ListOwnAccessRequestsResponse], error) {
-	return c.listOwnAccessRequests.CallUnary(ctx, req)
+func (c *accessServiceClient) ListOwnAccessRequests(ctx context.Context, req *v1.ListOwnAccessRequestsRequest) (*v1.ListOwnAccessRequestsResponse, error) {
+	response, err := c.listOwnAccessRequests.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // DeleteAccessRequest calls symbolon.v1.AccessService.DeleteAccessRequest.
-func (c *accessServiceClient) DeleteAccessRequest(ctx context.Context, req *connect.Request[v1.DeleteAccessRequestRequest]) (*connect.Response[v1.DeleteAccessRequestResponse], error) {
-	return c.deleteAccessRequest.CallUnary(ctx, req)
+func (c *accessServiceClient) DeleteAccessRequest(ctx context.Context, req *v1.DeleteAccessRequestRequest) (*v1.DeleteAccessRequestResponse, error) {
+	response, err := c.deleteAccessRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // AccessServiceHandler is an implementation of the symbolon.v1.AccessService service.
 type AccessServiceHandler interface {
 	// PutAccessRequest stores a request of the caller for a vault under its id (the request's nonce).
-	PutAccessRequest(context.Context, *connect.Request[v1.PutAccessRequestRequest]) (*connect.Response[v1.PutAccessRequestResponse], error)
+	PutAccessRequest(context.Context, *v1.PutAccessRequestRequest) (*v1.PutAccessRequestResponse, error)
 	// ListAccessRequests returns the live requests of a vault the caller administers, oldest first.
-	ListAccessRequests(context.Context, *connect.Request[v1.ListAccessRequestsRequest]) (*connect.Response[v1.ListAccessRequestsResponse], error)
+	ListAccessRequests(context.Context, *v1.ListAccessRequestsRequest) (*v1.ListAccessRequestsResponse, error)
 	// ListOwnAccessRequests returns the caller's own live requests, oldest first.
-	ListOwnAccessRequests(context.Context, *connect.Request[v1.ListOwnAccessRequestsRequest]) (*connect.Response[v1.ListOwnAccessRequestsResponse], error)
+	ListOwnAccessRequests(context.Context, *v1.ListOwnAccessRequestsRequest) (*v1.ListOwnAccessRequestsResponse, error)
 	// DeleteAccessRequest deletes a request (approved, denied, or withdrawn by its requester).
-	DeleteAccessRequest(context.Context, *connect.Request[v1.DeleteAccessRequestRequest]) (*connect.Response[v1.DeleteAccessRequestResponse], error)
+	DeleteAccessRequest(context.Context, *v1.DeleteAccessRequestRequest) (*v1.DeleteAccessRequestResponse, error)
 }
 
 // NewAccessServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -144,25 +160,25 @@ type AccessServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewAccessServiceHandler(svc AccessServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	accessServiceMethods := v1.File_symbolon_v1_access_proto.Services().ByName("AccessService").Methods()
-	accessServicePutAccessRequestHandler := connect.NewUnaryHandler(
+	accessServicePutAccessRequestHandler := connect.NewUnaryHandlerSimple(
 		AccessServicePutAccessRequestProcedure,
 		svc.PutAccessRequest,
 		connect.WithSchema(accessServiceMethods.ByName("PutAccessRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accessServiceListAccessRequestsHandler := connect.NewUnaryHandler(
+	accessServiceListAccessRequestsHandler := connect.NewUnaryHandlerSimple(
 		AccessServiceListAccessRequestsProcedure,
 		svc.ListAccessRequests,
 		connect.WithSchema(accessServiceMethods.ByName("ListAccessRequests")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accessServiceListOwnAccessRequestsHandler := connect.NewUnaryHandler(
+	accessServiceListOwnAccessRequestsHandler := connect.NewUnaryHandlerSimple(
 		AccessServiceListOwnAccessRequestsProcedure,
 		svc.ListOwnAccessRequests,
 		connect.WithSchema(accessServiceMethods.ByName("ListOwnAccessRequests")),
 		connect.WithHandlerOptions(opts...),
 	)
-	accessServiceDeleteAccessRequestHandler := connect.NewUnaryHandler(
+	accessServiceDeleteAccessRequestHandler := connect.NewUnaryHandlerSimple(
 		AccessServiceDeleteAccessRequestProcedure,
 		svc.DeleteAccessRequest,
 		connect.WithSchema(accessServiceMethods.ByName("DeleteAccessRequest")),
@@ -187,18 +203,18 @@ func NewAccessServiceHandler(svc AccessServiceHandler, opts ...connect.HandlerOp
 // UnimplementedAccessServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAccessServiceHandler struct{}
 
-func (UnimplementedAccessServiceHandler) PutAccessRequest(context.Context, *connect.Request[v1.PutAccessRequestRequest]) (*connect.Response[v1.PutAccessRequestResponse], error) {
+func (UnimplementedAccessServiceHandler) PutAccessRequest(context.Context, *v1.PutAccessRequestRequest) (*v1.PutAccessRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccessService.PutAccessRequest is not implemented"))
 }
 
-func (UnimplementedAccessServiceHandler) ListAccessRequests(context.Context, *connect.Request[v1.ListAccessRequestsRequest]) (*connect.Response[v1.ListAccessRequestsResponse], error) {
+func (UnimplementedAccessServiceHandler) ListAccessRequests(context.Context, *v1.ListAccessRequestsRequest) (*v1.ListAccessRequestsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccessService.ListAccessRequests is not implemented"))
 }
 
-func (UnimplementedAccessServiceHandler) ListOwnAccessRequests(context.Context, *connect.Request[v1.ListOwnAccessRequestsRequest]) (*connect.Response[v1.ListOwnAccessRequestsResponse], error) {
+func (UnimplementedAccessServiceHandler) ListOwnAccessRequests(context.Context, *v1.ListOwnAccessRequestsRequest) (*v1.ListOwnAccessRequestsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccessService.ListOwnAccessRequests is not implemented"))
 }
 
-func (UnimplementedAccessServiceHandler) DeleteAccessRequest(context.Context, *connect.Request[v1.DeleteAccessRequestRequest]) (*connect.Response[v1.DeleteAccessRequestResponse], error) {
+func (UnimplementedAccessServiceHandler) DeleteAccessRequest(context.Context, *v1.DeleteAccessRequestRequest) (*v1.DeleteAccessRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AccessService.DeleteAccessRequest is not implemented"))
 }

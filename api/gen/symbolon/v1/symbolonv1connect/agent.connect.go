@@ -50,14 +50,14 @@ const (
 // AgentServiceClient is a client for the symbolon.v1.AgentService service.
 type AgentServiceClient interface {
 	// CreateAgentRequest stores an open request of the calling machine.
-	CreateAgentRequest(context.Context, *connect.Request[v1.CreateAgentRequestRequest]) (*connect.Response[v1.CreateAgentRequestResponse], error)
+	CreateAgentRequest(context.Context, *v1.CreateAgentRequestRequest) (*v1.CreateAgentRequestResponse, error)
 	// GetAgentDecision returns the decision of one of the calling machine's own requests once it is stored.
-	GetAgentDecision(context.Context, *connect.Request[v1.GetAgentDecisionRequest]) (*connect.Response[v1.GetAgentDecisionResponse], error)
+	GetAgentDecision(context.Context, *v1.GetAgentDecisionRequest) (*v1.GetAgentDecisionResponse, error)
 	// ListAgentRequests returns the open, undecided requests of the caller's account (active machines only), oldest
 	// first.
-	ListAgentRequests(context.Context, *connect.Request[v1.ListAgentRequestsRequest]) (*connect.Response[v1.ListAgentRequestsResponse], error)
+	ListAgentRequests(context.Context, *v1.ListAgentRequestsRequest) (*v1.ListAgentRequestsResponse, error)
 	// PutAgentDecision stores the decision of an open request of the caller's account, once.
-	PutAgentDecision(context.Context, *connect.Request[v1.PutAgentDecisionRequest]) (*connect.Response[v1.PutAgentDecisionResponse], error)
+	PutAgentDecision(context.Context, *v1.PutAgentDecisionRequest) (*v1.PutAgentDecisionResponse, error)
 }
 
 // NewAgentServiceClient constructs a client for the symbolon.v1.AgentService service. By default,
@@ -107,36 +107,52 @@ type agentServiceClient struct {
 }
 
 // CreateAgentRequest calls symbolon.v1.AgentService.CreateAgentRequest.
-func (c *agentServiceClient) CreateAgentRequest(ctx context.Context, req *connect.Request[v1.CreateAgentRequestRequest]) (*connect.Response[v1.CreateAgentRequestResponse], error) {
-	return c.createAgentRequest.CallUnary(ctx, req)
+func (c *agentServiceClient) CreateAgentRequest(ctx context.Context, req *v1.CreateAgentRequestRequest) (*v1.CreateAgentRequestResponse, error) {
+	response, err := c.createAgentRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetAgentDecision calls symbolon.v1.AgentService.GetAgentDecision.
-func (c *agentServiceClient) GetAgentDecision(ctx context.Context, req *connect.Request[v1.GetAgentDecisionRequest]) (*connect.Response[v1.GetAgentDecisionResponse], error) {
-	return c.getAgentDecision.CallUnary(ctx, req)
+func (c *agentServiceClient) GetAgentDecision(ctx context.Context, req *v1.GetAgentDecisionRequest) (*v1.GetAgentDecisionResponse, error) {
+	response, err := c.getAgentDecision.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListAgentRequests calls symbolon.v1.AgentService.ListAgentRequests.
-func (c *agentServiceClient) ListAgentRequests(ctx context.Context, req *connect.Request[v1.ListAgentRequestsRequest]) (*connect.Response[v1.ListAgentRequestsResponse], error) {
-	return c.listAgentRequests.CallUnary(ctx, req)
+func (c *agentServiceClient) ListAgentRequests(ctx context.Context, req *v1.ListAgentRequestsRequest) (*v1.ListAgentRequestsResponse, error) {
+	response, err := c.listAgentRequests.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PutAgentDecision calls symbolon.v1.AgentService.PutAgentDecision.
-func (c *agentServiceClient) PutAgentDecision(ctx context.Context, req *connect.Request[v1.PutAgentDecisionRequest]) (*connect.Response[v1.PutAgentDecisionResponse], error) {
-	return c.putAgentDecision.CallUnary(ctx, req)
+func (c *agentServiceClient) PutAgentDecision(ctx context.Context, req *v1.PutAgentDecisionRequest) (*v1.PutAgentDecisionResponse, error) {
+	response, err := c.putAgentDecision.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // AgentServiceHandler is an implementation of the symbolon.v1.AgentService service.
 type AgentServiceHandler interface {
 	// CreateAgentRequest stores an open request of the calling machine.
-	CreateAgentRequest(context.Context, *connect.Request[v1.CreateAgentRequestRequest]) (*connect.Response[v1.CreateAgentRequestResponse], error)
+	CreateAgentRequest(context.Context, *v1.CreateAgentRequestRequest) (*v1.CreateAgentRequestResponse, error)
 	// GetAgentDecision returns the decision of one of the calling machine's own requests once it is stored.
-	GetAgentDecision(context.Context, *connect.Request[v1.GetAgentDecisionRequest]) (*connect.Response[v1.GetAgentDecisionResponse], error)
+	GetAgentDecision(context.Context, *v1.GetAgentDecisionRequest) (*v1.GetAgentDecisionResponse, error)
 	// ListAgentRequests returns the open, undecided requests of the caller's account (active machines only), oldest
 	// first.
-	ListAgentRequests(context.Context, *connect.Request[v1.ListAgentRequestsRequest]) (*connect.Response[v1.ListAgentRequestsResponse], error)
+	ListAgentRequests(context.Context, *v1.ListAgentRequestsRequest) (*v1.ListAgentRequestsResponse, error)
 	// PutAgentDecision stores the decision of an open request of the caller's account, once.
-	PutAgentDecision(context.Context, *connect.Request[v1.PutAgentDecisionRequest]) (*connect.Response[v1.PutAgentDecisionResponse], error)
+	PutAgentDecision(context.Context, *v1.PutAgentDecisionRequest) (*v1.PutAgentDecisionResponse, error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -146,25 +162,25 @@ type AgentServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	agentServiceMethods := v1.File_symbolon_v1_agent_proto.Services().ByName("AgentService").Methods()
-	agentServiceCreateAgentRequestHandler := connect.NewUnaryHandler(
+	agentServiceCreateAgentRequestHandler := connect.NewUnaryHandlerSimple(
 		AgentServiceCreateAgentRequestProcedure,
 		svc.CreateAgentRequest,
 		connect.WithSchema(agentServiceMethods.ByName("CreateAgentRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	agentServiceGetAgentDecisionHandler := connect.NewUnaryHandler(
+	agentServiceGetAgentDecisionHandler := connect.NewUnaryHandlerSimple(
 		AgentServiceGetAgentDecisionProcedure,
 		svc.GetAgentDecision,
 		connect.WithSchema(agentServiceMethods.ByName("GetAgentDecision")),
 		connect.WithHandlerOptions(opts...),
 	)
-	agentServiceListAgentRequestsHandler := connect.NewUnaryHandler(
+	agentServiceListAgentRequestsHandler := connect.NewUnaryHandlerSimple(
 		AgentServiceListAgentRequestsProcedure,
 		svc.ListAgentRequests,
 		connect.WithSchema(agentServiceMethods.ByName("ListAgentRequests")),
 		connect.WithHandlerOptions(opts...),
 	)
-	agentServicePutAgentDecisionHandler := connect.NewUnaryHandler(
+	agentServicePutAgentDecisionHandler := connect.NewUnaryHandlerSimple(
 		AgentServicePutAgentDecisionProcedure,
 		svc.PutAgentDecision,
 		connect.WithSchema(agentServiceMethods.ByName("PutAgentDecision")),
@@ -189,18 +205,18 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 // UnimplementedAgentServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAgentServiceHandler struct{}
 
-func (UnimplementedAgentServiceHandler) CreateAgentRequest(context.Context, *connect.Request[v1.CreateAgentRequestRequest]) (*connect.Response[v1.CreateAgentRequestResponse], error) {
+func (UnimplementedAgentServiceHandler) CreateAgentRequest(context.Context, *v1.CreateAgentRequestRequest) (*v1.CreateAgentRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AgentService.CreateAgentRequest is not implemented"))
 }
 
-func (UnimplementedAgentServiceHandler) GetAgentDecision(context.Context, *connect.Request[v1.GetAgentDecisionRequest]) (*connect.Response[v1.GetAgentDecisionResponse], error) {
+func (UnimplementedAgentServiceHandler) GetAgentDecision(context.Context, *v1.GetAgentDecisionRequest) (*v1.GetAgentDecisionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AgentService.GetAgentDecision is not implemented"))
 }
 
-func (UnimplementedAgentServiceHandler) ListAgentRequests(context.Context, *connect.Request[v1.ListAgentRequestsRequest]) (*connect.Response[v1.ListAgentRequestsResponse], error) {
+func (UnimplementedAgentServiceHandler) ListAgentRequests(context.Context, *v1.ListAgentRequestsRequest) (*v1.ListAgentRequestsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AgentService.ListAgentRequests is not implemented"))
 }
 
-func (UnimplementedAgentServiceHandler) PutAgentDecision(context.Context, *connect.Request[v1.PutAgentDecisionRequest]) (*connect.Response[v1.PutAgentDecisionResponse], error) {
+func (UnimplementedAgentServiceHandler) PutAgentDecision(context.Context, *v1.PutAgentDecisionRequest) (*v1.PutAgentDecisionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AgentService.PutAgentDecision is not implemented"))
 }

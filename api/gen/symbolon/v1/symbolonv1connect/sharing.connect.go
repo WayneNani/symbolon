@@ -84,42 +84,42 @@ type SharingServiceClient interface {
 	// stopped sharing (truncated, spec/05 SH-2a); a member of a vault the account has left reads the prefix that
 	// existed when its membership of that vault ended (SH-2b); where both apply, the longer one. Otherwise the account
 	// is invisible (NotFound) and the caller cannot tell whether it exists.
-	GetPeerAccountLog(context.Context, *connect.Request[v1.GetPeerAccountLogRequest]) (*connect.Response[v1.GetPeerAccountLogResponse], error)
+	GetPeerAccountLog(context.Context, *v1.GetPeerAccountLogRequest) (*v1.GetPeerAccountLogResponse, error)
 	// ListVaults returns the vaults in which the server lists the caller as member, with the server-side role.
-	ListVaults(context.Context, *connect.Request[v1.ListVaultsRequest]) (*connect.Response[v1.ListVaultsResponse], error)
+	ListVaults(context.Context, *v1.ListVaultsRequest) (*v1.ListVaultsResponse, error)
 	// SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). The
 	// client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that. A role
 	// from an older log position than the account's last accepted change, or from one the stored log does not reach,
 	// answers ABORTED (spec/05 RV-9).
-	SetVaultMember(context.Context, *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error)
+	SetVaultMember(context.Context, *v1.SetVaultMemberRequest) (*v1.SetVaultMemberResponse, error)
 	// ListVaultMembers returns the server-side roles in a vault the caller administers, so that its client can take away
 	// the ones that the vault log does not give (spec/05 RV-9). Anybody else is refused as by SetVaultMember.
-	ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error)
+	ListVaultMembers(context.Context, *v1.ListVaultMembersRequest) (*v1.ListVaultMembersResponse, error)
 	// PutVaultEnvelope stores a TK envelope (spec/02 §10 op "tk") addressed to a member account of a vault the caller
 	// administers.
-	PutVaultEnvelope(context.Context, *connect.Request[v1.PutVaultEnvelopeRequest]) (*connect.Response[v1.PutVaultEnvelopeResponse], error)
+	PutVaultEnvelope(context.Context, *v1.PutVaultEnvelopeRequest) (*v1.PutVaultEnvelopeResponse, error)
 	// GetVaultEnvelopes returns the TK envelopes addressed to the caller in a vault after a cursor. Every returned
 	// envelope is recorded in the audit log.
-	GetVaultEnvelopes(context.Context, *connect.Request[v1.GetVaultEnvelopesRequest]) (*connect.Response[v1.GetVaultEnvelopesResponse], error)
+	GetVaultEnvelopes(context.Context, *v1.GetVaultEnvelopesRequest) (*v1.GetVaultEnvelopesResponse, error)
 	// CreateOrg registers an org id with the caller as owner; the caller then appends the org genesis.
-	CreateOrg(context.Context, *connect.Request[v1.CreateOrgRequest]) (*connect.Response[v1.CreateOrgResponse], error)
+	CreateOrg(context.Context, *v1.CreateOrgRequest) (*v1.CreateOrgResponse, error)
 	// AppendOrgLogEntry appends to an org log; only server-side owners and admins of the org may.
-	AppendOrgLogEntry(context.Context, *connect.Request[v1.AppendOrgLogEntryRequest]) (*connect.Response[v1.AppendOrgLogEntryResponse], error)
+	AppendOrgLogEntry(context.Context, *v1.AppendOrgLogEntryRequest) (*v1.AppendOrgLogEntryResponse, error)
 	// GetOrgLog returns an org log from from_seq on (members only).
-	GetOrgLog(context.Context, *connect.Request[v1.GetOrgLogRequest]) (*connect.Response[v1.GetOrgLogResponse], error)
+	GetOrgLog(context.Context, *v1.GetOrgLogRequest) (*v1.GetOrgLogResponse, error)
 	// ListOrgs returns the orgs in which the server lists the caller as member, with the server-side role.
-	ListOrgs(context.Context, *connect.Request[v1.ListOrgsRequest]) (*connect.Response[v1.ListOrgsResponse], error)
+	ListOrgs(context.Context, *v1.ListOrgsRequest) (*v1.ListOrgsResponse, error)
 	// SetOrgMember changes the server-side role of a current member of an org the caller owns or administers (""
 	// removes it), mirroring an org-log set-role or remove-member. New members arrive only through invitations.
-	SetOrgMember(context.Context, *connect.Request[v1.SetOrgMemberRequest]) (*connect.Response[v1.SetOrgMemberResponse], error)
+	SetOrgMember(context.Context, *v1.SetOrgMemberRequest) (*v1.SetOrgMemberResponse, error)
 	// CreateOrgInvite stores an invitation to an org the caller owns or administers: the hash of a secret the
 	// client generated and hands to the invitee out of band (at most 32 open per org, valid 7 days).
-	CreateOrgInvite(context.Context, *connect.Request[v1.CreateOrgInviteRequest]) (*connect.Response[v1.CreateOrgInviteResponse], error)
+	CreateOrgInvite(context.Context, *v1.CreateOrgInviteRequest) (*v1.CreateOrgInviteResponse, error)
 	// RedeemOrgInvite redeems an invitation with its secret, once: the caller becomes a server-side member of the
 	// org, so that it can read the org log and the admins can read its account log and admit it (add-member).
-	RedeemOrgInvite(context.Context, *connect.Request[v1.RedeemOrgInviteRequest]) (*connect.Response[v1.RedeemOrgInviteResponse], error)
+	RedeemOrgInvite(context.Context, *v1.RedeemOrgInviteRequest) (*v1.RedeemOrgInviteResponse, error)
 	// ListOrgInvites returns the open and redeemed invitations of an org the caller owns or administers.
-	ListOrgInvites(context.Context, *connect.Request[v1.ListOrgInvitesRequest]) (*connect.Response[v1.ListOrgInvitesResponse], error)
+	ListOrgInvites(context.Context, *v1.ListOrgInvitesRequest) (*v1.ListOrgInvitesResponse, error)
 }
 
 // NewSharingServiceClient constructs a client for the symbolon.v1.SharingService service. By
@@ -239,73 +239,129 @@ type sharingServiceClient struct {
 }
 
 // GetPeerAccountLog calls symbolon.v1.SharingService.GetPeerAccountLog.
-func (c *sharingServiceClient) GetPeerAccountLog(ctx context.Context, req *connect.Request[v1.GetPeerAccountLogRequest]) (*connect.Response[v1.GetPeerAccountLogResponse], error) {
-	return c.getPeerAccountLog.CallUnary(ctx, req)
+func (c *sharingServiceClient) GetPeerAccountLog(ctx context.Context, req *v1.GetPeerAccountLogRequest) (*v1.GetPeerAccountLogResponse, error) {
+	response, err := c.getPeerAccountLog.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListVaults calls symbolon.v1.SharingService.ListVaults.
-func (c *sharingServiceClient) ListVaults(ctx context.Context, req *connect.Request[v1.ListVaultsRequest]) (*connect.Response[v1.ListVaultsResponse], error) {
-	return c.listVaults.CallUnary(ctx, req)
+func (c *sharingServiceClient) ListVaults(ctx context.Context, req *v1.ListVaultsRequest) (*v1.ListVaultsResponse, error) {
+	response, err := c.listVaults.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // SetVaultMember calls symbolon.v1.SharingService.SetVaultMember.
-func (c *sharingServiceClient) SetVaultMember(ctx context.Context, req *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error) {
-	return c.setVaultMember.CallUnary(ctx, req)
+func (c *sharingServiceClient) SetVaultMember(ctx context.Context, req *v1.SetVaultMemberRequest) (*v1.SetVaultMemberResponse, error) {
+	response, err := c.setVaultMember.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListVaultMembers calls symbolon.v1.SharingService.ListVaultMembers.
-func (c *sharingServiceClient) ListVaultMembers(ctx context.Context, req *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error) {
-	return c.listVaultMembers.CallUnary(ctx, req)
+func (c *sharingServiceClient) ListVaultMembers(ctx context.Context, req *v1.ListVaultMembersRequest) (*v1.ListVaultMembersResponse, error) {
+	response, err := c.listVaultMembers.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PutVaultEnvelope calls symbolon.v1.SharingService.PutVaultEnvelope.
-func (c *sharingServiceClient) PutVaultEnvelope(ctx context.Context, req *connect.Request[v1.PutVaultEnvelopeRequest]) (*connect.Response[v1.PutVaultEnvelopeResponse], error) {
-	return c.putVaultEnvelope.CallUnary(ctx, req)
+func (c *sharingServiceClient) PutVaultEnvelope(ctx context.Context, req *v1.PutVaultEnvelopeRequest) (*v1.PutVaultEnvelopeResponse, error) {
+	response, err := c.putVaultEnvelope.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetVaultEnvelopes calls symbolon.v1.SharingService.GetVaultEnvelopes.
-func (c *sharingServiceClient) GetVaultEnvelopes(ctx context.Context, req *connect.Request[v1.GetVaultEnvelopesRequest]) (*connect.Response[v1.GetVaultEnvelopesResponse], error) {
-	return c.getVaultEnvelopes.CallUnary(ctx, req)
+func (c *sharingServiceClient) GetVaultEnvelopes(ctx context.Context, req *v1.GetVaultEnvelopesRequest) (*v1.GetVaultEnvelopesResponse, error) {
+	response, err := c.getVaultEnvelopes.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CreateOrg calls symbolon.v1.SharingService.CreateOrg.
-func (c *sharingServiceClient) CreateOrg(ctx context.Context, req *connect.Request[v1.CreateOrgRequest]) (*connect.Response[v1.CreateOrgResponse], error) {
-	return c.createOrg.CallUnary(ctx, req)
+func (c *sharingServiceClient) CreateOrg(ctx context.Context, req *v1.CreateOrgRequest) (*v1.CreateOrgResponse, error) {
+	response, err := c.createOrg.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // AppendOrgLogEntry calls symbolon.v1.SharingService.AppendOrgLogEntry.
-func (c *sharingServiceClient) AppendOrgLogEntry(ctx context.Context, req *connect.Request[v1.AppendOrgLogEntryRequest]) (*connect.Response[v1.AppendOrgLogEntryResponse], error) {
-	return c.appendOrgLogEntry.CallUnary(ctx, req)
+func (c *sharingServiceClient) AppendOrgLogEntry(ctx context.Context, req *v1.AppendOrgLogEntryRequest) (*v1.AppendOrgLogEntryResponse, error) {
+	response, err := c.appendOrgLogEntry.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetOrgLog calls symbolon.v1.SharingService.GetOrgLog.
-func (c *sharingServiceClient) GetOrgLog(ctx context.Context, req *connect.Request[v1.GetOrgLogRequest]) (*connect.Response[v1.GetOrgLogResponse], error) {
-	return c.getOrgLog.CallUnary(ctx, req)
+func (c *sharingServiceClient) GetOrgLog(ctx context.Context, req *v1.GetOrgLogRequest) (*v1.GetOrgLogResponse, error) {
+	response, err := c.getOrgLog.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListOrgs calls symbolon.v1.SharingService.ListOrgs.
-func (c *sharingServiceClient) ListOrgs(ctx context.Context, req *connect.Request[v1.ListOrgsRequest]) (*connect.Response[v1.ListOrgsResponse], error) {
-	return c.listOrgs.CallUnary(ctx, req)
+func (c *sharingServiceClient) ListOrgs(ctx context.Context, req *v1.ListOrgsRequest) (*v1.ListOrgsResponse, error) {
+	response, err := c.listOrgs.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // SetOrgMember calls symbolon.v1.SharingService.SetOrgMember.
-func (c *sharingServiceClient) SetOrgMember(ctx context.Context, req *connect.Request[v1.SetOrgMemberRequest]) (*connect.Response[v1.SetOrgMemberResponse], error) {
-	return c.setOrgMember.CallUnary(ctx, req)
+func (c *sharingServiceClient) SetOrgMember(ctx context.Context, req *v1.SetOrgMemberRequest) (*v1.SetOrgMemberResponse, error) {
+	response, err := c.setOrgMember.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CreateOrgInvite calls symbolon.v1.SharingService.CreateOrgInvite.
-func (c *sharingServiceClient) CreateOrgInvite(ctx context.Context, req *connect.Request[v1.CreateOrgInviteRequest]) (*connect.Response[v1.CreateOrgInviteResponse], error) {
-	return c.createOrgInvite.CallUnary(ctx, req)
+func (c *sharingServiceClient) CreateOrgInvite(ctx context.Context, req *v1.CreateOrgInviteRequest) (*v1.CreateOrgInviteResponse, error) {
+	response, err := c.createOrgInvite.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RedeemOrgInvite calls symbolon.v1.SharingService.RedeemOrgInvite.
-func (c *sharingServiceClient) RedeemOrgInvite(ctx context.Context, req *connect.Request[v1.RedeemOrgInviteRequest]) (*connect.Response[v1.RedeemOrgInviteResponse], error) {
-	return c.redeemOrgInvite.CallUnary(ctx, req)
+func (c *sharingServiceClient) RedeemOrgInvite(ctx context.Context, req *v1.RedeemOrgInviteRequest) (*v1.RedeemOrgInviteResponse, error) {
+	response, err := c.redeemOrgInvite.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListOrgInvites calls symbolon.v1.SharingService.ListOrgInvites.
-func (c *sharingServiceClient) ListOrgInvites(ctx context.Context, req *connect.Request[v1.ListOrgInvitesRequest]) (*connect.Response[v1.ListOrgInvitesResponse], error) {
-	return c.listOrgInvites.CallUnary(ctx, req)
+func (c *sharingServiceClient) ListOrgInvites(ctx context.Context, req *v1.ListOrgInvitesRequest) (*v1.ListOrgInvitesResponse, error) {
+	response, err := c.listOrgInvites.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // SharingServiceHandler is an implementation of the symbolon.v1.SharingService service.
@@ -316,42 +372,42 @@ type SharingServiceHandler interface {
 	// stopped sharing (truncated, spec/05 SH-2a); a member of a vault the account has left reads the prefix that
 	// existed when its membership of that vault ended (SH-2b); where both apply, the longer one. Otherwise the account
 	// is invisible (NotFound) and the caller cannot tell whether it exists.
-	GetPeerAccountLog(context.Context, *connect.Request[v1.GetPeerAccountLogRequest]) (*connect.Response[v1.GetPeerAccountLogResponse], error)
+	GetPeerAccountLog(context.Context, *v1.GetPeerAccountLogRequest) (*v1.GetPeerAccountLogResponse, error)
 	// ListVaults returns the vaults in which the server lists the caller as member, with the server-side role.
-	ListVaults(context.Context, *connect.Request[v1.ListVaultsRequest]) (*connect.Response[v1.ListVaultsResponse], error)
+	ListVaults(context.Context, *v1.ListVaultsRequest) (*v1.ListVaultsResponse, error)
 	// SetVaultMember sets an account's server-side role in a vault the caller administers ("" removes it). The
 	// client derives it from the vault-log grant, set-role or revoke it appends; the server cannot check that. A role
 	// from an older log position than the account's last accepted change, or from one the stored log does not reach,
 	// answers ABORTED (spec/05 RV-9).
-	SetVaultMember(context.Context, *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error)
+	SetVaultMember(context.Context, *v1.SetVaultMemberRequest) (*v1.SetVaultMemberResponse, error)
 	// ListVaultMembers returns the server-side roles in a vault the caller administers, so that its client can take away
 	// the ones that the vault log does not give (spec/05 RV-9). Anybody else is refused as by SetVaultMember.
-	ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error)
+	ListVaultMembers(context.Context, *v1.ListVaultMembersRequest) (*v1.ListVaultMembersResponse, error)
 	// PutVaultEnvelope stores a TK envelope (spec/02 §10 op "tk") addressed to a member account of a vault the caller
 	// administers.
-	PutVaultEnvelope(context.Context, *connect.Request[v1.PutVaultEnvelopeRequest]) (*connect.Response[v1.PutVaultEnvelopeResponse], error)
+	PutVaultEnvelope(context.Context, *v1.PutVaultEnvelopeRequest) (*v1.PutVaultEnvelopeResponse, error)
 	// GetVaultEnvelopes returns the TK envelopes addressed to the caller in a vault after a cursor. Every returned
 	// envelope is recorded in the audit log.
-	GetVaultEnvelopes(context.Context, *connect.Request[v1.GetVaultEnvelopesRequest]) (*connect.Response[v1.GetVaultEnvelopesResponse], error)
+	GetVaultEnvelopes(context.Context, *v1.GetVaultEnvelopesRequest) (*v1.GetVaultEnvelopesResponse, error)
 	// CreateOrg registers an org id with the caller as owner; the caller then appends the org genesis.
-	CreateOrg(context.Context, *connect.Request[v1.CreateOrgRequest]) (*connect.Response[v1.CreateOrgResponse], error)
+	CreateOrg(context.Context, *v1.CreateOrgRequest) (*v1.CreateOrgResponse, error)
 	// AppendOrgLogEntry appends to an org log; only server-side owners and admins of the org may.
-	AppendOrgLogEntry(context.Context, *connect.Request[v1.AppendOrgLogEntryRequest]) (*connect.Response[v1.AppendOrgLogEntryResponse], error)
+	AppendOrgLogEntry(context.Context, *v1.AppendOrgLogEntryRequest) (*v1.AppendOrgLogEntryResponse, error)
 	// GetOrgLog returns an org log from from_seq on (members only).
-	GetOrgLog(context.Context, *connect.Request[v1.GetOrgLogRequest]) (*connect.Response[v1.GetOrgLogResponse], error)
+	GetOrgLog(context.Context, *v1.GetOrgLogRequest) (*v1.GetOrgLogResponse, error)
 	// ListOrgs returns the orgs in which the server lists the caller as member, with the server-side role.
-	ListOrgs(context.Context, *connect.Request[v1.ListOrgsRequest]) (*connect.Response[v1.ListOrgsResponse], error)
+	ListOrgs(context.Context, *v1.ListOrgsRequest) (*v1.ListOrgsResponse, error)
 	// SetOrgMember changes the server-side role of a current member of an org the caller owns or administers (""
 	// removes it), mirroring an org-log set-role or remove-member. New members arrive only through invitations.
-	SetOrgMember(context.Context, *connect.Request[v1.SetOrgMemberRequest]) (*connect.Response[v1.SetOrgMemberResponse], error)
+	SetOrgMember(context.Context, *v1.SetOrgMemberRequest) (*v1.SetOrgMemberResponse, error)
 	// CreateOrgInvite stores an invitation to an org the caller owns or administers: the hash of a secret the
 	// client generated and hands to the invitee out of band (at most 32 open per org, valid 7 days).
-	CreateOrgInvite(context.Context, *connect.Request[v1.CreateOrgInviteRequest]) (*connect.Response[v1.CreateOrgInviteResponse], error)
+	CreateOrgInvite(context.Context, *v1.CreateOrgInviteRequest) (*v1.CreateOrgInviteResponse, error)
 	// RedeemOrgInvite redeems an invitation with its secret, once: the caller becomes a server-side member of the
 	// org, so that it can read the org log and the admins can read its account log and admit it (add-member).
-	RedeemOrgInvite(context.Context, *connect.Request[v1.RedeemOrgInviteRequest]) (*connect.Response[v1.RedeemOrgInviteResponse], error)
+	RedeemOrgInvite(context.Context, *v1.RedeemOrgInviteRequest) (*v1.RedeemOrgInviteResponse, error)
 	// ListOrgInvites returns the open and redeemed invitations of an org the caller owns or administers.
-	ListOrgInvites(context.Context, *connect.Request[v1.ListOrgInvitesRequest]) (*connect.Response[v1.ListOrgInvitesResponse], error)
+	ListOrgInvites(context.Context, *v1.ListOrgInvitesRequest) (*v1.ListOrgInvitesResponse, error)
 }
 
 // NewSharingServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -361,85 +417,85 @@ type SharingServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewSharingServiceHandler(svc SharingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	sharingServiceMethods := v1.File_symbolon_v1_sharing_proto.Services().ByName("SharingService").Methods()
-	sharingServiceGetPeerAccountLogHandler := connect.NewUnaryHandler(
+	sharingServiceGetPeerAccountLogHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceGetPeerAccountLogProcedure,
 		svc.GetPeerAccountLog,
 		connect.WithSchema(sharingServiceMethods.ByName("GetPeerAccountLog")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceListVaultsHandler := connect.NewUnaryHandler(
+	sharingServiceListVaultsHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceListVaultsProcedure,
 		svc.ListVaults,
 		connect.WithSchema(sharingServiceMethods.ByName("ListVaults")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceSetVaultMemberHandler := connect.NewUnaryHandler(
+	sharingServiceSetVaultMemberHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceSetVaultMemberProcedure,
 		svc.SetVaultMember,
 		connect.WithSchema(sharingServiceMethods.ByName("SetVaultMember")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceListVaultMembersHandler := connect.NewUnaryHandler(
+	sharingServiceListVaultMembersHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceListVaultMembersProcedure,
 		svc.ListVaultMembers,
 		connect.WithSchema(sharingServiceMethods.ByName("ListVaultMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServicePutVaultEnvelopeHandler := connect.NewUnaryHandler(
+	sharingServicePutVaultEnvelopeHandler := connect.NewUnaryHandlerSimple(
 		SharingServicePutVaultEnvelopeProcedure,
 		svc.PutVaultEnvelope,
 		connect.WithSchema(sharingServiceMethods.ByName("PutVaultEnvelope")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceGetVaultEnvelopesHandler := connect.NewUnaryHandler(
+	sharingServiceGetVaultEnvelopesHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceGetVaultEnvelopesProcedure,
 		svc.GetVaultEnvelopes,
 		connect.WithSchema(sharingServiceMethods.ByName("GetVaultEnvelopes")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceCreateOrgHandler := connect.NewUnaryHandler(
+	sharingServiceCreateOrgHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceCreateOrgProcedure,
 		svc.CreateOrg,
 		connect.WithSchema(sharingServiceMethods.ByName("CreateOrg")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceAppendOrgLogEntryHandler := connect.NewUnaryHandler(
+	sharingServiceAppendOrgLogEntryHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceAppendOrgLogEntryProcedure,
 		svc.AppendOrgLogEntry,
 		connect.WithSchema(sharingServiceMethods.ByName("AppendOrgLogEntry")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceGetOrgLogHandler := connect.NewUnaryHandler(
+	sharingServiceGetOrgLogHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceGetOrgLogProcedure,
 		svc.GetOrgLog,
 		connect.WithSchema(sharingServiceMethods.ByName("GetOrgLog")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceListOrgsHandler := connect.NewUnaryHandler(
+	sharingServiceListOrgsHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceListOrgsProcedure,
 		svc.ListOrgs,
 		connect.WithSchema(sharingServiceMethods.ByName("ListOrgs")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceSetOrgMemberHandler := connect.NewUnaryHandler(
+	sharingServiceSetOrgMemberHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceSetOrgMemberProcedure,
 		svc.SetOrgMember,
 		connect.WithSchema(sharingServiceMethods.ByName("SetOrgMember")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceCreateOrgInviteHandler := connect.NewUnaryHandler(
+	sharingServiceCreateOrgInviteHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceCreateOrgInviteProcedure,
 		svc.CreateOrgInvite,
 		connect.WithSchema(sharingServiceMethods.ByName("CreateOrgInvite")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceRedeemOrgInviteHandler := connect.NewUnaryHandler(
+	sharingServiceRedeemOrgInviteHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceRedeemOrgInviteProcedure,
 		svc.RedeemOrgInvite,
 		connect.WithSchema(sharingServiceMethods.ByName("RedeemOrgInvite")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sharingServiceListOrgInvitesHandler := connect.NewUnaryHandler(
+	sharingServiceListOrgInvitesHandler := connect.NewUnaryHandlerSimple(
 		SharingServiceListOrgInvitesProcedure,
 		svc.ListOrgInvites,
 		connect.WithSchema(sharingServiceMethods.ByName("ListOrgInvites")),
@@ -484,58 +540,58 @@ func NewSharingServiceHandler(svc SharingServiceHandler, opts ...connect.Handler
 // UnimplementedSharingServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedSharingServiceHandler struct{}
 
-func (UnimplementedSharingServiceHandler) GetPeerAccountLog(context.Context, *connect.Request[v1.GetPeerAccountLogRequest]) (*connect.Response[v1.GetPeerAccountLogResponse], error) {
+func (UnimplementedSharingServiceHandler) GetPeerAccountLog(context.Context, *v1.GetPeerAccountLogRequest) (*v1.GetPeerAccountLogResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.GetPeerAccountLog is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) ListVaults(context.Context, *connect.Request[v1.ListVaultsRequest]) (*connect.Response[v1.ListVaultsResponse], error) {
+func (UnimplementedSharingServiceHandler) ListVaults(context.Context, *v1.ListVaultsRequest) (*v1.ListVaultsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.ListVaults is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) SetVaultMember(context.Context, *connect.Request[v1.SetVaultMemberRequest]) (*connect.Response[v1.SetVaultMemberResponse], error) {
+func (UnimplementedSharingServiceHandler) SetVaultMember(context.Context, *v1.SetVaultMemberRequest) (*v1.SetVaultMemberResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.SetVaultMember is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) ListVaultMembers(context.Context, *connect.Request[v1.ListVaultMembersRequest]) (*connect.Response[v1.ListVaultMembersResponse], error) {
+func (UnimplementedSharingServiceHandler) ListVaultMembers(context.Context, *v1.ListVaultMembersRequest) (*v1.ListVaultMembersResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.ListVaultMembers is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) PutVaultEnvelope(context.Context, *connect.Request[v1.PutVaultEnvelopeRequest]) (*connect.Response[v1.PutVaultEnvelopeResponse], error) {
+func (UnimplementedSharingServiceHandler) PutVaultEnvelope(context.Context, *v1.PutVaultEnvelopeRequest) (*v1.PutVaultEnvelopeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.PutVaultEnvelope is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) GetVaultEnvelopes(context.Context, *connect.Request[v1.GetVaultEnvelopesRequest]) (*connect.Response[v1.GetVaultEnvelopesResponse], error) {
+func (UnimplementedSharingServiceHandler) GetVaultEnvelopes(context.Context, *v1.GetVaultEnvelopesRequest) (*v1.GetVaultEnvelopesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.GetVaultEnvelopes is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) CreateOrg(context.Context, *connect.Request[v1.CreateOrgRequest]) (*connect.Response[v1.CreateOrgResponse], error) {
+func (UnimplementedSharingServiceHandler) CreateOrg(context.Context, *v1.CreateOrgRequest) (*v1.CreateOrgResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.CreateOrg is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) AppendOrgLogEntry(context.Context, *connect.Request[v1.AppendOrgLogEntryRequest]) (*connect.Response[v1.AppendOrgLogEntryResponse], error) {
+func (UnimplementedSharingServiceHandler) AppendOrgLogEntry(context.Context, *v1.AppendOrgLogEntryRequest) (*v1.AppendOrgLogEntryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.AppendOrgLogEntry is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) GetOrgLog(context.Context, *connect.Request[v1.GetOrgLogRequest]) (*connect.Response[v1.GetOrgLogResponse], error) {
+func (UnimplementedSharingServiceHandler) GetOrgLog(context.Context, *v1.GetOrgLogRequest) (*v1.GetOrgLogResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.GetOrgLog is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) ListOrgs(context.Context, *connect.Request[v1.ListOrgsRequest]) (*connect.Response[v1.ListOrgsResponse], error) {
+func (UnimplementedSharingServiceHandler) ListOrgs(context.Context, *v1.ListOrgsRequest) (*v1.ListOrgsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.ListOrgs is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) SetOrgMember(context.Context, *connect.Request[v1.SetOrgMemberRequest]) (*connect.Response[v1.SetOrgMemberResponse], error) {
+func (UnimplementedSharingServiceHandler) SetOrgMember(context.Context, *v1.SetOrgMemberRequest) (*v1.SetOrgMemberResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.SetOrgMember is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) CreateOrgInvite(context.Context, *connect.Request[v1.CreateOrgInviteRequest]) (*connect.Response[v1.CreateOrgInviteResponse], error) {
+func (UnimplementedSharingServiceHandler) CreateOrgInvite(context.Context, *v1.CreateOrgInviteRequest) (*v1.CreateOrgInviteResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.CreateOrgInvite is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) RedeemOrgInvite(context.Context, *connect.Request[v1.RedeemOrgInviteRequest]) (*connect.Response[v1.RedeemOrgInviteResponse], error) {
+func (UnimplementedSharingServiceHandler) RedeemOrgInvite(context.Context, *v1.RedeemOrgInviteRequest) (*v1.RedeemOrgInviteResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.RedeemOrgInvite is not implemented"))
 }
 
-func (UnimplementedSharingServiceHandler) ListOrgInvites(context.Context, *connect.Request[v1.ListOrgInvitesRequest]) (*connect.Response[v1.ListOrgInvitesResponse], error) {
+func (UnimplementedSharingServiceHandler) ListOrgInvites(context.Context, *v1.ListOrgInvitesRequest) (*v1.ListOrgInvitesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.SharingService.ListOrgInvites is not implemented"))
 }

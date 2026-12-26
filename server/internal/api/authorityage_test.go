@@ -44,14 +44,14 @@ func allowedFrom(t *testing.T, err error) time.Time {
 func TestRule_AD1_AuthorityAge(t *testing.T) {
 	const day = 24 * time.Hour
 	begin := func(c *client, a store.ID) (*symbolonv1.BeginAccountDeletionResponse, error) {
-		res, err := c.privacy.BeginAccountDeletion(context.Background(), req(&symbolonv1.BeginAccountDeletionRequest{AuthorityId: a[:]}))
+		res, err := c.privacy.BeginAccountDeletion(context.Background(), &symbolonv1.BeginAccountDeletionRequest{AuthorityId: a[:]})
 		if err != nil {
 			return nil, err
 		}
-		return res.Msg, nil
+		return res, nil
 	}
 	remove := func(c *client, b *symbolonv1.BeginAccountDeletionResponse, a store.ID, keys *crypto.AuthorityKeys) error {
-		_, err := c.privacy.DeleteAccount(context.Background(), req(c.deletion(b, a, keys, c.handle)))
+		_, err := c.privacy.DeleteAccount(context.Background(), c.deletion(b, a, keys, c.handle))
 		return err
 	}
 	for kind, want := range map[symbolonv1.AuthorityKind]bool{
@@ -100,7 +100,7 @@ func TestRule_AD1_AuthorityAge(t *testing.T) {
 			}
 			e.age(t, added, 7*day+time.Minute)
 			b = must(begin(&holder, added))
-			must(alice.auth.RevokeAuthority(context.Background(), req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: added[:]})))
+			must(alice.auth.RevokeAuthority(context.Background(), &symbolonv1.RevokeAuthorityRequest{AuthorityId: added[:]}))
 			expect(t, "revoked since the challenge", remove(&holder, b, added, keys), connect.CodePermissionDenied)
 			other, okeys := holder.registerAuthority(kind)
 			e.age(t, other, 7*day+time.Minute)
@@ -136,7 +136,7 @@ func TestListAuthorities(t *testing.T) {
 		kinds[string(id[:])] = k
 	}
 	gone, _ := alice.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE)
-	must(alice.auth.RevokeAuthority(ctx, req(&symbolonv1.RevokeAuthorityRequest{AuthorityId: gone[:]})))
+	must(alice.auth.RevokeAuthority(ctx, &symbolonv1.RevokeAuthorityRequest{AuthorityId: gone[:]}))
 	bob.registerAuthority(symbolonv1.AuthorityKind_AUTHORITY_KIND_DEVICE)
 	bound := randID()
 	creds := map[string][]byte{}
@@ -151,13 +151,13 @@ func TestListAuthorities(t *testing.T) {
 		}
 		creds[string(id)] = authority
 	}
-	must(alice.auth.RevokeCredential(ctx, req(&symbolonv1.RevokeCredentialRequest{CredentialId: []byte{3}})))
+	must(alice.auth.RevokeCredential(ctx, &symbolonv1.RevokeCredentialRequest{CredentialId: []byte{3}}))
 	delete(creds, "\x03")
 
 	r := &symbolonv1.ListAuthoritiesRequest{PageSize: 2}
 	gotA, gotC := map[string]symbolonv1.AuthorityKind{}, map[string][]byte{}
 	for page := 1; ; page++ {
-		res := must(alice.auth.ListAuthorities(ctx, req(r))).Msg
+		res := must(alice.auth.ListAuthorities(ctx, r))
 		if len(res.GetAuthorities()) > 2 || len(res.GetCredentials()) > 2 {
 			t.Fatalf("page %d is larger than asked for", page)
 		}
@@ -197,7 +197,7 @@ func TestListAuthorities(t *testing.T) {
 	}
 	for name, bad := range map[string]*symbolonv1.ListAuthoritiesRequest{"short id": {AfterAuthorityId: []byte("x")},
 		"page size": {PageSize: 257}} {
-		_, err := alice.auth.ListAuthorities(ctx, req(bad))
+		_, err := alice.auth.ListAuthorities(ctx, bad)
 		expect(t, name, err, connect.CodeInvalidArgument)
 	}
 }

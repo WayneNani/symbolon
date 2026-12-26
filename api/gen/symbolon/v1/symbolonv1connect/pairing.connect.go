@@ -67,24 +67,24 @@ type PairingServiceClient interface {
 	// OpenPairingWindow opens (or renews) the pairing window of the caller's account for 10 minutes (spec/05 PR-11):
 	// only while it is open does CreatePairing accept requests for the account, at most 8 per window. An existing
 	// device opens it when the user starts "add device"; completing a pairing closes it.
-	OpenPairingWindow(context.Context, *connect.Request[v1.OpenPairingWindowRequest]) (*connect.Response[v1.OpenPairingWindowResponse], error)
+	OpenPairingWindow(context.Context, *v1.OpenPairingWindowRequest) (*v1.OpenPairingWindowResponse, error)
 	// CreatePairing stores U and mac_u (opaque) from a new device that has no session yet, only while the account's
 	// pairing window is open (PermissionDenied otherwise; NotFound for an unknown account).
-	CreatePairing(context.Context, *connect.Request[v1.CreatePairingRequest]) (*connect.Response[v1.CreatePairingResponse], error)
+	CreatePairing(context.Context, *v1.CreatePairingRequest) (*v1.CreatePairingResponse, error)
 	// GetPairingRequest returns U to an existing device of the same account (step 3).
-	GetPairingRequest(context.Context, *connect.Request[v1.GetPairingRequestRequest]) (*connect.Response[v1.GetPairingRequestResponse], error)
+	GetPairingRequest(context.Context, *v1.GetPairingRequestRequest) (*v1.GetPairingRequestResponse, error)
 	// CompletePairing stores the response {env, mac_c, head} (step 4). Only once.
-	CompletePairing(context.Context, *connect.Request[v1.CompletePairingRequest]) (*connect.Response[v1.CompletePairingResponse], error)
+	CompletePairing(context.Context, *v1.CompletePairingRequest) (*v1.CompletePairingResponse, error)
 	// TakePairingResponse returns the response to the new device once it exists and then deletes the session.
-	TakePairingResponse(context.Context, *connect.Request[v1.TakePairingResponseRequest]) (*connect.Response[v1.TakePairingResponseResponse], error)
+	TakePairingResponse(context.Context, *v1.TakePairingResponseRequest) (*v1.TakePairingResponseResponse, error)
 	// CreateConfirmation stores Q and mac_q from an unconfirmed device (§3.1 step 1).
-	CreateConfirmation(context.Context, *connect.Request[v1.CreateConfirmationRequest]) (*connect.Response[v1.CreateConfirmationResponse], error)
+	CreateConfirmation(context.Context, *v1.CreateConfirmationRequest) (*v1.CreateConfirmationResponse, error)
 	// GetConfirmationRequest returns Q to the confirming device of the same account.
-	GetConfirmationRequest(context.Context, *connect.Request[v1.GetConfirmationRequestRequest]) (*connect.Response[v1.GetConfirmationRequestResponse], error)
+	GetConfirmationRequest(context.Context, *v1.GetConfirmationRequestRequest) (*v1.GetConfirmationRequestResponse, error)
 	// CompleteConfirmation stores {env, mac_r}. Only once.
-	CompleteConfirmation(context.Context, *connect.Request[v1.CompleteConfirmationRequest]) (*connect.Response[v1.CompleteConfirmationResponse], error)
+	CompleteConfirmation(context.Context, *v1.CompleteConfirmationRequest) (*v1.CompleteConfirmationResponse, error)
 	// TakeConfirmationResponse returns the response to the unconfirmed device and deletes the session.
-	TakeConfirmationResponse(context.Context, *connect.Request[v1.TakeConfirmationResponseRequest]) (*connect.Response[v1.TakeConfirmationResponseResponse], error)
+	TakeConfirmationResponse(context.Context, *v1.TakeConfirmationResponseRequest) (*v1.TakeConfirmationResponseResponse, error)
 }
 
 // NewPairingServiceClient constructs a client for the symbolon.v1.PairingService service. By
@@ -169,48 +169,84 @@ type pairingServiceClient struct {
 }
 
 // OpenPairingWindow calls symbolon.v1.PairingService.OpenPairingWindow.
-func (c *pairingServiceClient) OpenPairingWindow(ctx context.Context, req *connect.Request[v1.OpenPairingWindowRequest]) (*connect.Response[v1.OpenPairingWindowResponse], error) {
-	return c.openPairingWindow.CallUnary(ctx, req)
+func (c *pairingServiceClient) OpenPairingWindow(ctx context.Context, req *v1.OpenPairingWindowRequest) (*v1.OpenPairingWindowResponse, error) {
+	response, err := c.openPairingWindow.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CreatePairing calls symbolon.v1.PairingService.CreatePairing.
-func (c *pairingServiceClient) CreatePairing(ctx context.Context, req *connect.Request[v1.CreatePairingRequest]) (*connect.Response[v1.CreatePairingResponse], error) {
-	return c.createPairing.CallUnary(ctx, req)
+func (c *pairingServiceClient) CreatePairing(ctx context.Context, req *v1.CreatePairingRequest) (*v1.CreatePairingResponse, error) {
+	response, err := c.createPairing.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetPairingRequest calls symbolon.v1.PairingService.GetPairingRequest.
-func (c *pairingServiceClient) GetPairingRequest(ctx context.Context, req *connect.Request[v1.GetPairingRequestRequest]) (*connect.Response[v1.GetPairingRequestResponse], error) {
-	return c.getPairingRequest.CallUnary(ctx, req)
+func (c *pairingServiceClient) GetPairingRequest(ctx context.Context, req *v1.GetPairingRequestRequest) (*v1.GetPairingRequestResponse, error) {
+	response, err := c.getPairingRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CompletePairing calls symbolon.v1.PairingService.CompletePairing.
-func (c *pairingServiceClient) CompletePairing(ctx context.Context, req *connect.Request[v1.CompletePairingRequest]) (*connect.Response[v1.CompletePairingResponse], error) {
-	return c.completePairing.CallUnary(ctx, req)
+func (c *pairingServiceClient) CompletePairing(ctx context.Context, req *v1.CompletePairingRequest) (*v1.CompletePairingResponse, error) {
+	response, err := c.completePairing.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // TakePairingResponse calls symbolon.v1.PairingService.TakePairingResponse.
-func (c *pairingServiceClient) TakePairingResponse(ctx context.Context, req *connect.Request[v1.TakePairingResponseRequest]) (*connect.Response[v1.TakePairingResponseResponse], error) {
-	return c.takePairingResponse.CallUnary(ctx, req)
+func (c *pairingServiceClient) TakePairingResponse(ctx context.Context, req *v1.TakePairingResponseRequest) (*v1.TakePairingResponseResponse, error) {
+	response, err := c.takePairingResponse.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CreateConfirmation calls symbolon.v1.PairingService.CreateConfirmation.
-func (c *pairingServiceClient) CreateConfirmation(ctx context.Context, req *connect.Request[v1.CreateConfirmationRequest]) (*connect.Response[v1.CreateConfirmationResponse], error) {
-	return c.createConfirmation.CallUnary(ctx, req)
+func (c *pairingServiceClient) CreateConfirmation(ctx context.Context, req *v1.CreateConfirmationRequest) (*v1.CreateConfirmationResponse, error) {
+	response, err := c.createConfirmation.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetConfirmationRequest calls symbolon.v1.PairingService.GetConfirmationRequest.
-func (c *pairingServiceClient) GetConfirmationRequest(ctx context.Context, req *connect.Request[v1.GetConfirmationRequestRequest]) (*connect.Response[v1.GetConfirmationRequestResponse], error) {
-	return c.getConfirmationRequest.CallUnary(ctx, req)
+func (c *pairingServiceClient) GetConfirmationRequest(ctx context.Context, req *v1.GetConfirmationRequestRequest) (*v1.GetConfirmationRequestResponse, error) {
+	response, err := c.getConfirmationRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CompleteConfirmation calls symbolon.v1.PairingService.CompleteConfirmation.
-func (c *pairingServiceClient) CompleteConfirmation(ctx context.Context, req *connect.Request[v1.CompleteConfirmationRequest]) (*connect.Response[v1.CompleteConfirmationResponse], error) {
-	return c.completeConfirmation.CallUnary(ctx, req)
+func (c *pairingServiceClient) CompleteConfirmation(ctx context.Context, req *v1.CompleteConfirmationRequest) (*v1.CompleteConfirmationResponse, error) {
+	response, err := c.completeConfirmation.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // TakeConfirmationResponse calls symbolon.v1.PairingService.TakeConfirmationResponse.
-func (c *pairingServiceClient) TakeConfirmationResponse(ctx context.Context, req *connect.Request[v1.TakeConfirmationResponseRequest]) (*connect.Response[v1.TakeConfirmationResponseResponse], error) {
-	return c.takeConfirmationResponse.CallUnary(ctx, req)
+func (c *pairingServiceClient) TakeConfirmationResponse(ctx context.Context, req *v1.TakeConfirmationResponseRequest) (*v1.TakeConfirmationResponseResponse, error) {
+	response, err := c.takeConfirmationResponse.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PairingServiceHandler is an implementation of the symbolon.v1.PairingService service.
@@ -218,24 +254,24 @@ type PairingServiceHandler interface {
 	// OpenPairingWindow opens (or renews) the pairing window of the caller's account for 10 minutes (spec/05 PR-11):
 	// only while it is open does CreatePairing accept requests for the account, at most 8 per window. An existing
 	// device opens it when the user starts "add device"; completing a pairing closes it.
-	OpenPairingWindow(context.Context, *connect.Request[v1.OpenPairingWindowRequest]) (*connect.Response[v1.OpenPairingWindowResponse], error)
+	OpenPairingWindow(context.Context, *v1.OpenPairingWindowRequest) (*v1.OpenPairingWindowResponse, error)
 	// CreatePairing stores U and mac_u (opaque) from a new device that has no session yet, only while the account's
 	// pairing window is open (PermissionDenied otherwise; NotFound for an unknown account).
-	CreatePairing(context.Context, *connect.Request[v1.CreatePairingRequest]) (*connect.Response[v1.CreatePairingResponse], error)
+	CreatePairing(context.Context, *v1.CreatePairingRequest) (*v1.CreatePairingResponse, error)
 	// GetPairingRequest returns U to an existing device of the same account (step 3).
-	GetPairingRequest(context.Context, *connect.Request[v1.GetPairingRequestRequest]) (*connect.Response[v1.GetPairingRequestResponse], error)
+	GetPairingRequest(context.Context, *v1.GetPairingRequestRequest) (*v1.GetPairingRequestResponse, error)
 	// CompletePairing stores the response {env, mac_c, head} (step 4). Only once.
-	CompletePairing(context.Context, *connect.Request[v1.CompletePairingRequest]) (*connect.Response[v1.CompletePairingResponse], error)
+	CompletePairing(context.Context, *v1.CompletePairingRequest) (*v1.CompletePairingResponse, error)
 	// TakePairingResponse returns the response to the new device once it exists and then deletes the session.
-	TakePairingResponse(context.Context, *connect.Request[v1.TakePairingResponseRequest]) (*connect.Response[v1.TakePairingResponseResponse], error)
+	TakePairingResponse(context.Context, *v1.TakePairingResponseRequest) (*v1.TakePairingResponseResponse, error)
 	// CreateConfirmation stores Q and mac_q from an unconfirmed device (§3.1 step 1).
-	CreateConfirmation(context.Context, *connect.Request[v1.CreateConfirmationRequest]) (*connect.Response[v1.CreateConfirmationResponse], error)
+	CreateConfirmation(context.Context, *v1.CreateConfirmationRequest) (*v1.CreateConfirmationResponse, error)
 	// GetConfirmationRequest returns Q to the confirming device of the same account.
-	GetConfirmationRequest(context.Context, *connect.Request[v1.GetConfirmationRequestRequest]) (*connect.Response[v1.GetConfirmationRequestResponse], error)
+	GetConfirmationRequest(context.Context, *v1.GetConfirmationRequestRequest) (*v1.GetConfirmationRequestResponse, error)
 	// CompleteConfirmation stores {env, mac_r}. Only once.
-	CompleteConfirmation(context.Context, *connect.Request[v1.CompleteConfirmationRequest]) (*connect.Response[v1.CompleteConfirmationResponse], error)
+	CompleteConfirmation(context.Context, *v1.CompleteConfirmationRequest) (*v1.CompleteConfirmationResponse, error)
 	// TakeConfirmationResponse returns the response to the unconfirmed device and deletes the session.
-	TakeConfirmationResponse(context.Context, *connect.Request[v1.TakeConfirmationResponseRequest]) (*connect.Response[v1.TakeConfirmationResponseResponse], error)
+	TakeConfirmationResponse(context.Context, *v1.TakeConfirmationResponseRequest) (*v1.TakeConfirmationResponseResponse, error)
 }
 
 // NewPairingServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -245,55 +281,55 @@ type PairingServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewPairingServiceHandler(svc PairingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	pairingServiceMethods := v1.File_symbolon_v1_pairing_proto.Services().ByName("PairingService").Methods()
-	pairingServiceOpenPairingWindowHandler := connect.NewUnaryHandler(
+	pairingServiceOpenPairingWindowHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceOpenPairingWindowProcedure,
 		svc.OpenPairingWindow,
 		connect.WithSchema(pairingServiceMethods.ByName("OpenPairingWindow")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pairingServiceCreatePairingHandler := connect.NewUnaryHandler(
+	pairingServiceCreatePairingHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceCreatePairingProcedure,
 		svc.CreatePairing,
 		connect.WithSchema(pairingServiceMethods.ByName("CreatePairing")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pairingServiceGetPairingRequestHandler := connect.NewUnaryHandler(
+	pairingServiceGetPairingRequestHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceGetPairingRequestProcedure,
 		svc.GetPairingRequest,
 		connect.WithSchema(pairingServiceMethods.ByName("GetPairingRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pairingServiceCompletePairingHandler := connect.NewUnaryHandler(
+	pairingServiceCompletePairingHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceCompletePairingProcedure,
 		svc.CompletePairing,
 		connect.WithSchema(pairingServiceMethods.ByName("CompletePairing")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pairingServiceTakePairingResponseHandler := connect.NewUnaryHandler(
+	pairingServiceTakePairingResponseHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceTakePairingResponseProcedure,
 		svc.TakePairingResponse,
 		connect.WithSchema(pairingServiceMethods.ByName("TakePairingResponse")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pairingServiceCreateConfirmationHandler := connect.NewUnaryHandler(
+	pairingServiceCreateConfirmationHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceCreateConfirmationProcedure,
 		svc.CreateConfirmation,
 		connect.WithSchema(pairingServiceMethods.ByName("CreateConfirmation")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pairingServiceGetConfirmationRequestHandler := connect.NewUnaryHandler(
+	pairingServiceGetConfirmationRequestHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceGetConfirmationRequestProcedure,
 		svc.GetConfirmationRequest,
 		connect.WithSchema(pairingServiceMethods.ByName("GetConfirmationRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pairingServiceCompleteConfirmationHandler := connect.NewUnaryHandler(
+	pairingServiceCompleteConfirmationHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceCompleteConfirmationProcedure,
 		svc.CompleteConfirmation,
 		connect.WithSchema(pairingServiceMethods.ByName("CompleteConfirmation")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pairingServiceTakeConfirmationResponseHandler := connect.NewUnaryHandler(
+	pairingServiceTakeConfirmationResponseHandler := connect.NewUnaryHandlerSimple(
 		PairingServiceTakeConfirmationResponseProcedure,
 		svc.TakeConfirmationResponse,
 		connect.WithSchema(pairingServiceMethods.ByName("TakeConfirmationResponse")),
@@ -328,38 +364,38 @@ func NewPairingServiceHandler(svc PairingServiceHandler, opts ...connect.Handler
 // UnimplementedPairingServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedPairingServiceHandler struct{}
 
-func (UnimplementedPairingServiceHandler) OpenPairingWindow(context.Context, *connect.Request[v1.OpenPairingWindowRequest]) (*connect.Response[v1.OpenPairingWindowResponse], error) {
+func (UnimplementedPairingServiceHandler) OpenPairingWindow(context.Context, *v1.OpenPairingWindowRequest) (*v1.OpenPairingWindowResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.OpenPairingWindow is not implemented"))
 }
 
-func (UnimplementedPairingServiceHandler) CreatePairing(context.Context, *connect.Request[v1.CreatePairingRequest]) (*connect.Response[v1.CreatePairingResponse], error) {
+func (UnimplementedPairingServiceHandler) CreatePairing(context.Context, *v1.CreatePairingRequest) (*v1.CreatePairingResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.CreatePairing is not implemented"))
 }
 
-func (UnimplementedPairingServiceHandler) GetPairingRequest(context.Context, *connect.Request[v1.GetPairingRequestRequest]) (*connect.Response[v1.GetPairingRequestResponse], error) {
+func (UnimplementedPairingServiceHandler) GetPairingRequest(context.Context, *v1.GetPairingRequestRequest) (*v1.GetPairingRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.GetPairingRequest is not implemented"))
 }
 
-func (UnimplementedPairingServiceHandler) CompletePairing(context.Context, *connect.Request[v1.CompletePairingRequest]) (*connect.Response[v1.CompletePairingResponse], error) {
+func (UnimplementedPairingServiceHandler) CompletePairing(context.Context, *v1.CompletePairingRequest) (*v1.CompletePairingResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.CompletePairing is not implemented"))
 }
 
-func (UnimplementedPairingServiceHandler) TakePairingResponse(context.Context, *connect.Request[v1.TakePairingResponseRequest]) (*connect.Response[v1.TakePairingResponseResponse], error) {
+func (UnimplementedPairingServiceHandler) TakePairingResponse(context.Context, *v1.TakePairingResponseRequest) (*v1.TakePairingResponseResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.TakePairingResponse is not implemented"))
 }
 
-func (UnimplementedPairingServiceHandler) CreateConfirmation(context.Context, *connect.Request[v1.CreateConfirmationRequest]) (*connect.Response[v1.CreateConfirmationResponse], error) {
+func (UnimplementedPairingServiceHandler) CreateConfirmation(context.Context, *v1.CreateConfirmationRequest) (*v1.CreateConfirmationResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.CreateConfirmation is not implemented"))
 }
 
-func (UnimplementedPairingServiceHandler) GetConfirmationRequest(context.Context, *connect.Request[v1.GetConfirmationRequestRequest]) (*connect.Response[v1.GetConfirmationRequestResponse], error) {
+func (UnimplementedPairingServiceHandler) GetConfirmationRequest(context.Context, *v1.GetConfirmationRequestRequest) (*v1.GetConfirmationRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.GetConfirmationRequest is not implemented"))
 }
 
-func (UnimplementedPairingServiceHandler) CompleteConfirmation(context.Context, *connect.Request[v1.CompleteConfirmationRequest]) (*connect.Response[v1.CompleteConfirmationResponse], error) {
+func (UnimplementedPairingServiceHandler) CompleteConfirmation(context.Context, *v1.CompleteConfirmationRequest) (*v1.CompleteConfirmationResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.CompleteConfirmation is not implemented"))
 }
 
-func (UnimplementedPairingServiceHandler) TakeConfirmationResponse(context.Context, *connect.Request[v1.TakeConfirmationResponseRequest]) (*connect.Response[v1.TakeConfirmationResponseResponse], error) {
+func (UnimplementedPairingServiceHandler) TakeConfirmationResponse(context.Context, *v1.TakeConfirmationResponseRequest) (*v1.TakeConfirmationResponseResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PairingService.TakeConfirmationResponse is not implemented"))
 }

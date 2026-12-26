@@ -152,8 +152,8 @@ func (c *client) connect() {
 func (c *client) registerMachine() (store.ID, *crypto.AuthorityKeys) {
 	c.e.t.Helper()
 	id, keys := randID(), crypto.GenerateAuthorityKeys()
-	_, err := c.machine.RegisterMachine(context.Background(), connect.NewRequest(&symbolonv1.RegisterMachineRequest{
-		MachineId: id[:], Bundle: keys.Bundle().Bytes()}))
+	_, err := c.machine.RegisterMachine(context.Background(), &symbolonv1.RegisterMachineRequest{
+		MachineId: id[:], Bundle: keys.Bundle().Bytes()})
 	if err != nil {
 		c.e.t.Fatal(err)
 	}
@@ -165,24 +165,24 @@ func (c *client) registerMachine() (store.ID, *crypto.AuthorityKeys) {
 func (c *client) machineSignIn(machine store.ID, keys *crypto.AuthorityKeys) (*client, error) {
 	ctx := context.Background()
 	anon := c.e.anonymous()
-	begin, err := anon.machine.BeginMachineSignIn(ctx, connect.NewRequest(&symbolonv1.BeginMachineSignInRequest{
-		AccountId: c.account[:], MachineId: machine[:]}))
+	begin, err := anon.machine.BeginMachineSignIn(ctx, &symbolonv1.BeginMachineSignInRequest{
+		AccountId: c.account[:], MachineId: machine[:]})
 	if err != nil {
 		return nil, err
 	}
 	session := crypto.GenerateSessionKey()
-	msg := auth.SignInMessage(origin, c.account[:], machine[:], begin.Msg.GetChallenge(), session.Public().Bytes())
+	msg := auth.SignInMessage(origin, c.account[:], machine[:], begin.GetChallenge(), session.Public().Bytes())
 	sig, err := keys.Sign(auth.LabelSignIn, msg)
 	if err != nil {
 		return nil, err
 	}
-	res, err := anon.machine.FinishMachineSignIn(ctx, connect.NewRequest(&symbolonv1.FinishMachineSignInRequest{
-		ChallengeId: begin.Msg.GetChallengeId(), Signature: sig.Bytes(), SessionKey: session.Public().Bytes()}))
+	res, err := anon.machine.FinishMachineSignIn(ctx, &symbolonv1.FinishMachineSignInRequest{
+		ChallengeId: begin.GetChallengeId(), Signature: sig.Bytes(), SessionKey: session.Public().Bytes()})
 	if err != nil {
 		return nil, err
 	}
 	n := &client{e: c.e, account: c.account, authority: machine, handle: c.handle, keys: keys, session: session,
-		token: res.Msg.GetSessionToken(), genesisHash: c.genesisHash}
+		token: res.GetSessionToken(), genesisHash: c.genesisHash}
 	n.connect()
 	return n, nil
 }
@@ -223,15 +223,15 @@ func (e *env) signUp(handle string) *client {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	res, err := c.auth.CreateAccount(context.Background(), connect.NewRequest(&symbolonv1.CreateAccountRequest{
+	res, err := c.auth.CreateAccount(context.Background(), &symbolonv1.CreateAccountRequest{
 		InviteToken: inv, AccountId: c.account[:], Handle: handle, AuthorityId: c.authority[:],
 		Bundle: c.keys.Bundle().Bytes(), Signature: sig.Bytes(), SessionKey: c.session.Public().Bytes(),
 		Genesis: &symbolonv1.LogAppend{Seq: 0, EntryHash: c.genesisHash, Entry: []byte("genesis of " + handle)},
-	}))
+	})
 	if err != nil {
 		e.t.Fatalf("CreateAccount %s: %v", handle, err)
 	}
-	c.token = res.Msg.GetSessionToken()
+	c.token = res.GetSessionToken()
 	return c
 }
 
@@ -240,24 +240,24 @@ func (e *env) signUp(handle string) *client {
 func (c *client) signIn(authority store.ID, keys *crypto.AuthorityKeys) (*client, error) {
 	ctx := context.Background()
 	anon := c.e.anonymous()
-	begin, err := anon.auth.BeginAuthoritySignIn(ctx, connect.NewRequest(&symbolonv1.BeginAuthoritySignInRequest{
-		AccountId: c.account[:], AuthorityId: authority[:]}))
+	begin, err := anon.auth.BeginAuthoritySignIn(ctx, &symbolonv1.BeginAuthoritySignInRequest{
+		AccountId: c.account[:], AuthorityId: authority[:]})
 	if err != nil {
 		return nil, err
 	}
 	session := crypto.GenerateSessionKey()
-	msg := auth.SignInMessage(origin, c.account[:], authority[:], begin.Msg.GetChallenge(), session.Public().Bytes())
+	msg := auth.SignInMessage(origin, c.account[:], authority[:], begin.GetChallenge(), session.Public().Bytes())
 	asig, err := keys.Sign(auth.LabelSignIn, msg)
 	if err != nil {
 		return nil, err
 	}
-	res, err := anon.auth.FinishAuthoritySignIn(ctx, connect.NewRequest(&symbolonv1.FinishAuthoritySignInRequest{
-		ChallengeId: begin.Msg.GetChallengeId(), AuthoritySignature: asig.Bytes(), SessionKey: session.Public().Bytes()}))
+	res, err := anon.auth.FinishAuthoritySignIn(ctx, &symbolonv1.FinishAuthoritySignInRequest{
+		ChallengeId: begin.GetChallengeId(), AuthoritySignature: asig.Bytes(), SessionKey: session.Public().Bytes()})
 	if err != nil {
 		return nil, err
 	}
 	n := &client{e: c.e, account: c.account, authority: authority, handle: c.handle, keys: keys, session: session,
-		token: res.Msg.GetSessionToken(), genesisHash: c.genesisHash}
+		token: res.GetSessionToken(), genesisHash: c.genesisHash}
 	n.connect()
 	return n, nil
 }
@@ -281,8 +281,8 @@ func (c *client) withPrivileges(privs ...string) *client {
 func (c *client) registerAuthority(kind symbolonv1.AuthorityKind) (store.ID, *crypto.AuthorityKeys) {
 	c.e.t.Helper()
 	id, keys := randID(), crypto.GenerateAuthorityKeys()
-	_, err := c.auth.RegisterAuthority(context.Background(), connect.NewRequest(&symbolonv1.RegisterAuthorityRequest{
-		AuthorityId: id[:], Kind: kind, Bundle: keys.Bundle().Bytes()}))
+	_, err := c.auth.RegisterAuthority(context.Background(), &symbolonv1.RegisterAuthorityRequest{
+		AuthorityId: id[:], Kind: kind, Bundle: keys.Bundle().Bytes()})
 	if err != nil {
 		c.e.t.Fatal(err)
 	}
@@ -314,8 +314,6 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
-
-func req[T any](m *T) *connect.Request[T] { return connect.NewRequest(m) }
 
 // blobHash is the hash an item ref names (spec/04 SY-6).
 func blobHash(blob string) []byte {

@@ -94,47 +94,47 @@ type MachineServiceClient interface {
 	// OpenMachineWindow opens (or renews) the machine window of the caller's account for 10 minutes (spec/05 MA-7):
 	// only while it is open does CreateMachineRequest accept requests for the account, at most 8 per window. A device
 	// of the account opens it when the user starts approving a machine; completing a machine request closes it.
-	OpenMachineWindow(context.Context, *connect.Request[v1.OpenMachineWindowRequest]) (*connect.Response[v1.OpenMachineWindowResponse], error)
+	OpenMachineWindow(context.Context, *v1.OpenMachineWindowRequest) (*v1.OpenMachineWindowResponse, error)
 	// CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session,
 	// only while the account's machine window is open (PermissionDenied otherwise; NotFound for an unknown account),
 	// at most 8 per window, and returns a poll token.
-	CreateMachineRequest(context.Context, *connect.Request[v1.CreateMachineRequestRequest]) (*connect.Response[v1.CreateMachineRequestResponse], error)
+	CreateMachineRequest(context.Context, *v1.CreateMachineRequestRequest) (*v1.CreateMachineRequestResponse, error)
 	// ListMachineRequests returns the newest open machine requests of the caller's account, newest first.
-	ListMachineRequests(context.Context, *connect.Request[v1.ListMachineRequestsRequest]) (*connect.Response[v1.ListMachineRequestsResponse], error)
+	ListMachineRequests(context.Context, *v1.ListMachineRequestsRequest) (*v1.ListMachineRequestsResponse, error)
 	// CompleteMachineRequest stores the response to a machine request of the caller's account, once.
-	CompleteMachineRequest(context.Context, *connect.Request[v1.CompleteMachineRequestRequest]) (*connect.Response[v1.CompleteMachineRequestResponse], error)
+	CompleteMachineRequest(context.Context, *v1.CompleteMachineRequestRequest) (*v1.CompleteMachineRequestResponse, error)
 	// TakeMachineResponse returns the response once it exists and deletes the request (needs the poll token).
-	TakeMachineResponse(context.Context, *connect.Request[v1.TakeMachineResponseRequest]) (*connect.Response[v1.TakeMachineResponseResponse], error)
+	TakeMachineResponse(context.Context, *v1.TakeMachineResponseRequest) (*v1.TakeMachineResponseResponse, error)
 	// RegisterMachine records a machine bundle for the caller's account after the fingerprint comparison (MA-1), so
 	// that the machine can sign in. Registering the same machine with the same bundle again succeeds.
-	RegisterMachine(context.Context, *connect.Request[v1.RegisterMachineRequest]) (*connect.Response[v1.RegisterMachineResponse], error)
+	RegisterMachine(context.Context, *v1.RegisterMachineRequest) (*v1.RegisterMachineResponse, error)
 	// ListMachines returns the machines registered for the caller's account (id and bundle).
-	ListMachines(context.Context, *connect.Request[v1.ListMachinesRequest]) (*connect.Response[v1.ListMachinesResponse], error)
+	ListMachines(context.Context, *v1.ListMachinesRequest) (*v1.ListMachinesResponse, error)
 	// RevokeMachine marks a machine of the caller's account revoked and ends its sessions.
-	RevokeMachine(context.Context, *connect.Request[v1.RevokeMachineRequest]) (*connect.Response[v1.RevokeMachineResponse], error)
+	RevokeMachine(context.Context, *v1.RevokeMachineRequest) (*v1.RevokeMachineResponse, error)
 	// GrantMachine gives a machine of the caller's account server-side read access to a vault the caller
 	// administers (MA-5).
-	GrantMachine(context.Context, *connect.Request[v1.GrantMachineRequest]) (*connect.Response[v1.GrantMachineResponse], error)
+	GrantMachine(context.Context, *v1.GrantMachineRequest) (*v1.GrantMachineResponse, error)
 	// PutMachineEnvelope stores a TK envelope for a machine granted the vault (vault admins).
-	PutMachineEnvelope(context.Context, *connect.Request[v1.PutMachineEnvelopeRequest]) (*connect.Response[v1.PutMachineEnvelopeResponse], error)
+	PutMachineEnvelope(context.Context, *v1.PutMachineEnvelopeRequest) (*v1.PutMachineEnvelopeResponse, error)
 	// BeginMachineSignIn returns a challenge for a machine of an account without revealing whether it exists.
-	BeginMachineSignIn(context.Context, *connect.Request[v1.BeginMachineSignInRequest]) (*connect.Response[v1.BeginMachineSignInResponse], error)
+	BeginMachineSignIn(context.Context, *v1.BeginMachineSignInRequest) (*v1.BeginMachineSignInResponse, error)
 	// FinishMachineSignIn checks the machine's signature over the sign-in message (spec/05 §17 SV-9) and returns a
 	// session with the privilege machine.read bound to session_key.
-	FinishMachineSignIn(context.Context, *connect.Request[v1.FinishMachineSignInRequest]) (*connect.Response[v1.FinishMachineSignInResponse], error)
+	FinishMachineSignIn(context.Context, *v1.FinishMachineSignInRequest) (*v1.FinishMachineSignInResponse, error)
 	// ListMachineGrants returns the vaults granted to the calling machine.
-	ListMachineGrants(context.Context, *connect.Request[v1.ListMachineGrantsRequest]) (*connect.Response[v1.ListMachineGrantsResponse], error)
+	ListMachineGrants(context.Context, *v1.ListMachineGrantsRequest) (*v1.ListMachineGrantsResponse, error)
 	// GetMachineEnvelopes returns the calling machine's TK envelopes of a granted vault after a cursor (audited).
-	GetMachineEnvelopes(context.Context, *connect.Request[v1.GetMachineEnvelopesRequest]) (*connect.Response[v1.GetMachineEnvelopesResponse], error)
+	GetMachineEnvelopes(context.Context, *v1.GetMachineEnvelopesRequest) (*v1.GetMachineEnvelopesResponse, error)
 	// GetOwnerLog returns the account log of the machine's owner account from from_seq on.
-	GetOwnerLog(context.Context, *connect.Request[v1.GetOwnerLogRequest]) (*connect.Response[v1.GetOwnerLogResponse], error)
+	GetOwnerLog(context.Context, *v1.GetOwnerLogRequest) (*v1.GetOwnerLogResponse, error)
 	// GetGrantedVaultLog returns the log of a vault granted to the calling machine.
-	GetGrantedVaultLog(context.Context, *connect.Request[v1.GetGrantedVaultLogRequest]) (*connect.Response[v1.GetGrantedVaultLogResponse], error)
+	GetGrantedVaultLog(context.Context, *v1.GetGrantedVaultLogRequest) (*v1.GetGrantedVaultLogResponse, error)
 	// GetGrantedHeads returns the head records of a vault granted to the calling machine.
-	GetGrantedHeads(context.Context, *connect.Request[v1.GetGrantedHeadsRequest]) (*connect.Response[v1.GetGrantedHeadsResponse], error)
+	GetGrantedHeads(context.Context, *v1.GetGrantedHeadsRequest) (*v1.GetGrantedHeadsResponse, error)
 	// GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine, as GetItemBlobs (audited
 	// per blob).
-	GetGrantedItemBlobs(context.Context, *connect.Request[v1.GetGrantedItemBlobsRequest]) (*connect.Response[v1.GetGrantedItemBlobsResponse], error)
+	GetGrantedItemBlobs(context.Context, *v1.GetGrantedItemBlobsRequest) (*v1.GetGrantedItemBlobsResponse, error)
 }
 
 // NewMachineServiceClient constructs a client for the symbolon.v1.MachineService service. By
@@ -282,93 +282,165 @@ type machineServiceClient struct {
 }
 
 // OpenMachineWindow calls symbolon.v1.MachineService.OpenMachineWindow.
-func (c *machineServiceClient) OpenMachineWindow(ctx context.Context, req *connect.Request[v1.OpenMachineWindowRequest]) (*connect.Response[v1.OpenMachineWindowResponse], error) {
-	return c.openMachineWindow.CallUnary(ctx, req)
+func (c *machineServiceClient) OpenMachineWindow(ctx context.Context, req *v1.OpenMachineWindowRequest) (*v1.OpenMachineWindowResponse, error) {
+	response, err := c.openMachineWindow.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CreateMachineRequest calls symbolon.v1.MachineService.CreateMachineRequest.
-func (c *machineServiceClient) CreateMachineRequest(ctx context.Context, req *connect.Request[v1.CreateMachineRequestRequest]) (*connect.Response[v1.CreateMachineRequestResponse], error) {
-	return c.createMachineRequest.CallUnary(ctx, req)
+func (c *machineServiceClient) CreateMachineRequest(ctx context.Context, req *v1.CreateMachineRequestRequest) (*v1.CreateMachineRequestResponse, error) {
+	response, err := c.createMachineRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListMachineRequests calls symbolon.v1.MachineService.ListMachineRequests.
-func (c *machineServiceClient) ListMachineRequests(ctx context.Context, req *connect.Request[v1.ListMachineRequestsRequest]) (*connect.Response[v1.ListMachineRequestsResponse], error) {
-	return c.listMachineRequests.CallUnary(ctx, req)
+func (c *machineServiceClient) ListMachineRequests(ctx context.Context, req *v1.ListMachineRequestsRequest) (*v1.ListMachineRequestsResponse, error) {
+	response, err := c.listMachineRequests.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // CompleteMachineRequest calls symbolon.v1.MachineService.CompleteMachineRequest.
-func (c *machineServiceClient) CompleteMachineRequest(ctx context.Context, req *connect.Request[v1.CompleteMachineRequestRequest]) (*connect.Response[v1.CompleteMachineRequestResponse], error) {
-	return c.completeMachineRequest.CallUnary(ctx, req)
+func (c *machineServiceClient) CompleteMachineRequest(ctx context.Context, req *v1.CompleteMachineRequestRequest) (*v1.CompleteMachineRequestResponse, error) {
+	response, err := c.completeMachineRequest.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // TakeMachineResponse calls symbolon.v1.MachineService.TakeMachineResponse.
-func (c *machineServiceClient) TakeMachineResponse(ctx context.Context, req *connect.Request[v1.TakeMachineResponseRequest]) (*connect.Response[v1.TakeMachineResponseResponse], error) {
-	return c.takeMachineResponse.CallUnary(ctx, req)
+func (c *machineServiceClient) TakeMachineResponse(ctx context.Context, req *v1.TakeMachineResponseRequest) (*v1.TakeMachineResponseResponse, error) {
+	response, err := c.takeMachineResponse.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RegisterMachine calls symbolon.v1.MachineService.RegisterMachine.
-func (c *machineServiceClient) RegisterMachine(ctx context.Context, req *connect.Request[v1.RegisterMachineRequest]) (*connect.Response[v1.RegisterMachineResponse], error) {
-	return c.registerMachine.CallUnary(ctx, req)
+func (c *machineServiceClient) RegisterMachine(ctx context.Context, req *v1.RegisterMachineRequest) (*v1.RegisterMachineResponse, error) {
+	response, err := c.registerMachine.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListMachines calls symbolon.v1.MachineService.ListMachines.
-func (c *machineServiceClient) ListMachines(ctx context.Context, req *connect.Request[v1.ListMachinesRequest]) (*connect.Response[v1.ListMachinesResponse], error) {
-	return c.listMachines.CallUnary(ctx, req)
+func (c *machineServiceClient) ListMachines(ctx context.Context, req *v1.ListMachinesRequest) (*v1.ListMachinesResponse, error) {
+	response, err := c.listMachines.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RevokeMachine calls symbolon.v1.MachineService.RevokeMachine.
-func (c *machineServiceClient) RevokeMachine(ctx context.Context, req *connect.Request[v1.RevokeMachineRequest]) (*connect.Response[v1.RevokeMachineResponse], error) {
-	return c.revokeMachine.CallUnary(ctx, req)
+func (c *machineServiceClient) RevokeMachine(ctx context.Context, req *v1.RevokeMachineRequest) (*v1.RevokeMachineResponse, error) {
+	response, err := c.revokeMachine.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GrantMachine calls symbolon.v1.MachineService.GrantMachine.
-func (c *machineServiceClient) GrantMachine(ctx context.Context, req *connect.Request[v1.GrantMachineRequest]) (*connect.Response[v1.GrantMachineResponse], error) {
-	return c.grantMachine.CallUnary(ctx, req)
+func (c *machineServiceClient) GrantMachine(ctx context.Context, req *v1.GrantMachineRequest) (*v1.GrantMachineResponse, error) {
+	response, err := c.grantMachine.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PutMachineEnvelope calls symbolon.v1.MachineService.PutMachineEnvelope.
-func (c *machineServiceClient) PutMachineEnvelope(ctx context.Context, req *connect.Request[v1.PutMachineEnvelopeRequest]) (*connect.Response[v1.PutMachineEnvelopeResponse], error) {
-	return c.putMachineEnvelope.CallUnary(ctx, req)
+func (c *machineServiceClient) PutMachineEnvelope(ctx context.Context, req *v1.PutMachineEnvelopeRequest) (*v1.PutMachineEnvelopeResponse, error) {
+	response, err := c.putMachineEnvelope.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // BeginMachineSignIn calls symbolon.v1.MachineService.BeginMachineSignIn.
-func (c *machineServiceClient) BeginMachineSignIn(ctx context.Context, req *connect.Request[v1.BeginMachineSignInRequest]) (*connect.Response[v1.BeginMachineSignInResponse], error) {
-	return c.beginMachineSignIn.CallUnary(ctx, req)
+func (c *machineServiceClient) BeginMachineSignIn(ctx context.Context, req *v1.BeginMachineSignInRequest) (*v1.BeginMachineSignInResponse, error) {
+	response, err := c.beginMachineSignIn.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // FinishMachineSignIn calls symbolon.v1.MachineService.FinishMachineSignIn.
-func (c *machineServiceClient) FinishMachineSignIn(ctx context.Context, req *connect.Request[v1.FinishMachineSignInRequest]) (*connect.Response[v1.FinishMachineSignInResponse], error) {
-	return c.finishMachineSignIn.CallUnary(ctx, req)
+func (c *machineServiceClient) FinishMachineSignIn(ctx context.Context, req *v1.FinishMachineSignInRequest) (*v1.FinishMachineSignInResponse, error) {
+	response, err := c.finishMachineSignIn.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListMachineGrants calls symbolon.v1.MachineService.ListMachineGrants.
-func (c *machineServiceClient) ListMachineGrants(ctx context.Context, req *connect.Request[v1.ListMachineGrantsRequest]) (*connect.Response[v1.ListMachineGrantsResponse], error) {
-	return c.listMachineGrants.CallUnary(ctx, req)
+func (c *machineServiceClient) ListMachineGrants(ctx context.Context, req *v1.ListMachineGrantsRequest) (*v1.ListMachineGrantsResponse, error) {
+	response, err := c.listMachineGrants.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetMachineEnvelopes calls symbolon.v1.MachineService.GetMachineEnvelopes.
-func (c *machineServiceClient) GetMachineEnvelopes(ctx context.Context, req *connect.Request[v1.GetMachineEnvelopesRequest]) (*connect.Response[v1.GetMachineEnvelopesResponse], error) {
-	return c.getMachineEnvelopes.CallUnary(ctx, req)
+func (c *machineServiceClient) GetMachineEnvelopes(ctx context.Context, req *v1.GetMachineEnvelopesRequest) (*v1.GetMachineEnvelopesResponse, error) {
+	response, err := c.getMachineEnvelopes.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetOwnerLog calls symbolon.v1.MachineService.GetOwnerLog.
-func (c *machineServiceClient) GetOwnerLog(ctx context.Context, req *connect.Request[v1.GetOwnerLogRequest]) (*connect.Response[v1.GetOwnerLogResponse], error) {
-	return c.getOwnerLog.CallUnary(ctx, req)
+func (c *machineServiceClient) GetOwnerLog(ctx context.Context, req *v1.GetOwnerLogRequest) (*v1.GetOwnerLogResponse, error) {
+	response, err := c.getOwnerLog.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetGrantedVaultLog calls symbolon.v1.MachineService.GetGrantedVaultLog.
-func (c *machineServiceClient) GetGrantedVaultLog(ctx context.Context, req *connect.Request[v1.GetGrantedVaultLogRequest]) (*connect.Response[v1.GetGrantedVaultLogResponse], error) {
-	return c.getGrantedVaultLog.CallUnary(ctx, req)
+func (c *machineServiceClient) GetGrantedVaultLog(ctx context.Context, req *v1.GetGrantedVaultLogRequest) (*v1.GetGrantedVaultLogResponse, error) {
+	response, err := c.getGrantedVaultLog.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetGrantedHeads calls symbolon.v1.MachineService.GetGrantedHeads.
-func (c *machineServiceClient) GetGrantedHeads(ctx context.Context, req *connect.Request[v1.GetGrantedHeadsRequest]) (*connect.Response[v1.GetGrantedHeadsResponse], error) {
-	return c.getGrantedHeads.CallUnary(ctx, req)
+func (c *machineServiceClient) GetGrantedHeads(ctx context.Context, req *v1.GetGrantedHeadsRequest) (*v1.GetGrantedHeadsResponse, error) {
+	response, err := c.getGrantedHeads.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetGrantedItemBlobs calls symbolon.v1.MachineService.GetGrantedItemBlobs.
-func (c *machineServiceClient) GetGrantedItemBlobs(ctx context.Context, req *connect.Request[v1.GetGrantedItemBlobsRequest]) (*connect.Response[v1.GetGrantedItemBlobsResponse], error) {
-	return c.getGrantedItemBlobs.CallUnary(ctx, req)
+func (c *machineServiceClient) GetGrantedItemBlobs(ctx context.Context, req *v1.GetGrantedItemBlobsRequest) (*v1.GetGrantedItemBlobsResponse, error) {
+	response, err := c.getGrantedItemBlobs.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // MachineServiceHandler is an implementation of the symbolon.v1.MachineService service.
@@ -376,47 +448,47 @@ type MachineServiceHandler interface {
 	// OpenMachineWindow opens (or renews) the machine window of the caller's account for 10 minutes (spec/05 MA-7):
 	// only while it is open does CreateMachineRequest accept requests for the account, at most 8 per window. A device
 	// of the account opens it when the user starts approving a machine; completing a machine request closes it.
-	OpenMachineWindow(context.Context, *connect.Request[v1.OpenMachineWindowRequest]) (*connect.Response[v1.OpenMachineWindowResponse], error)
+	OpenMachineWindow(context.Context, *v1.OpenMachineWindowRequest) (*v1.OpenMachineWindowResponse, error)
 	// CreateMachineRequest stores the request CBOR{v, machine, name, bundle} of a new machine that has no session,
 	// only while the account's machine window is open (PermissionDenied otherwise; NotFound for an unknown account),
 	// at most 8 per window, and returns a poll token.
-	CreateMachineRequest(context.Context, *connect.Request[v1.CreateMachineRequestRequest]) (*connect.Response[v1.CreateMachineRequestResponse], error)
+	CreateMachineRequest(context.Context, *v1.CreateMachineRequestRequest) (*v1.CreateMachineRequestResponse, error)
 	// ListMachineRequests returns the newest open machine requests of the caller's account, newest first.
-	ListMachineRequests(context.Context, *connect.Request[v1.ListMachineRequestsRequest]) (*connect.Response[v1.ListMachineRequestsResponse], error)
+	ListMachineRequests(context.Context, *v1.ListMachineRequestsRequest) (*v1.ListMachineRequestsResponse, error)
 	// CompleteMachineRequest stores the response to a machine request of the caller's account, once.
-	CompleteMachineRequest(context.Context, *connect.Request[v1.CompleteMachineRequestRequest]) (*connect.Response[v1.CompleteMachineRequestResponse], error)
+	CompleteMachineRequest(context.Context, *v1.CompleteMachineRequestRequest) (*v1.CompleteMachineRequestResponse, error)
 	// TakeMachineResponse returns the response once it exists and deletes the request (needs the poll token).
-	TakeMachineResponse(context.Context, *connect.Request[v1.TakeMachineResponseRequest]) (*connect.Response[v1.TakeMachineResponseResponse], error)
+	TakeMachineResponse(context.Context, *v1.TakeMachineResponseRequest) (*v1.TakeMachineResponseResponse, error)
 	// RegisterMachine records a machine bundle for the caller's account after the fingerprint comparison (MA-1), so
 	// that the machine can sign in. Registering the same machine with the same bundle again succeeds.
-	RegisterMachine(context.Context, *connect.Request[v1.RegisterMachineRequest]) (*connect.Response[v1.RegisterMachineResponse], error)
+	RegisterMachine(context.Context, *v1.RegisterMachineRequest) (*v1.RegisterMachineResponse, error)
 	// ListMachines returns the machines registered for the caller's account (id and bundle).
-	ListMachines(context.Context, *connect.Request[v1.ListMachinesRequest]) (*connect.Response[v1.ListMachinesResponse], error)
+	ListMachines(context.Context, *v1.ListMachinesRequest) (*v1.ListMachinesResponse, error)
 	// RevokeMachine marks a machine of the caller's account revoked and ends its sessions.
-	RevokeMachine(context.Context, *connect.Request[v1.RevokeMachineRequest]) (*connect.Response[v1.RevokeMachineResponse], error)
+	RevokeMachine(context.Context, *v1.RevokeMachineRequest) (*v1.RevokeMachineResponse, error)
 	// GrantMachine gives a machine of the caller's account server-side read access to a vault the caller
 	// administers (MA-5).
-	GrantMachine(context.Context, *connect.Request[v1.GrantMachineRequest]) (*connect.Response[v1.GrantMachineResponse], error)
+	GrantMachine(context.Context, *v1.GrantMachineRequest) (*v1.GrantMachineResponse, error)
 	// PutMachineEnvelope stores a TK envelope for a machine granted the vault (vault admins).
-	PutMachineEnvelope(context.Context, *connect.Request[v1.PutMachineEnvelopeRequest]) (*connect.Response[v1.PutMachineEnvelopeResponse], error)
+	PutMachineEnvelope(context.Context, *v1.PutMachineEnvelopeRequest) (*v1.PutMachineEnvelopeResponse, error)
 	// BeginMachineSignIn returns a challenge for a machine of an account without revealing whether it exists.
-	BeginMachineSignIn(context.Context, *connect.Request[v1.BeginMachineSignInRequest]) (*connect.Response[v1.BeginMachineSignInResponse], error)
+	BeginMachineSignIn(context.Context, *v1.BeginMachineSignInRequest) (*v1.BeginMachineSignInResponse, error)
 	// FinishMachineSignIn checks the machine's signature over the sign-in message (spec/05 §17 SV-9) and returns a
 	// session with the privilege machine.read bound to session_key.
-	FinishMachineSignIn(context.Context, *connect.Request[v1.FinishMachineSignInRequest]) (*connect.Response[v1.FinishMachineSignInResponse], error)
+	FinishMachineSignIn(context.Context, *v1.FinishMachineSignInRequest) (*v1.FinishMachineSignInResponse, error)
 	// ListMachineGrants returns the vaults granted to the calling machine.
-	ListMachineGrants(context.Context, *connect.Request[v1.ListMachineGrantsRequest]) (*connect.Response[v1.ListMachineGrantsResponse], error)
+	ListMachineGrants(context.Context, *v1.ListMachineGrantsRequest) (*v1.ListMachineGrantsResponse, error)
 	// GetMachineEnvelopes returns the calling machine's TK envelopes of a granted vault after a cursor (audited).
-	GetMachineEnvelopes(context.Context, *connect.Request[v1.GetMachineEnvelopesRequest]) (*connect.Response[v1.GetMachineEnvelopesResponse], error)
+	GetMachineEnvelopes(context.Context, *v1.GetMachineEnvelopesRequest) (*v1.GetMachineEnvelopesResponse, error)
 	// GetOwnerLog returns the account log of the machine's owner account from from_seq on.
-	GetOwnerLog(context.Context, *connect.Request[v1.GetOwnerLogRequest]) (*connect.Response[v1.GetOwnerLogResponse], error)
+	GetOwnerLog(context.Context, *v1.GetOwnerLogRequest) (*v1.GetOwnerLogResponse, error)
 	// GetGrantedVaultLog returns the log of a vault granted to the calling machine.
-	GetGrantedVaultLog(context.Context, *connect.Request[v1.GetGrantedVaultLogRequest]) (*connect.Response[v1.GetGrantedVaultLogResponse], error)
+	GetGrantedVaultLog(context.Context, *v1.GetGrantedVaultLogRequest) (*v1.GetGrantedVaultLogResponse, error)
 	// GetGrantedHeads returns the head records of a vault granted to the calling machine.
-	GetGrantedHeads(context.Context, *connect.Request[v1.GetGrantedHeadsRequest]) (*connect.Response[v1.GetGrantedHeadsResponse], error)
+	GetGrantedHeads(context.Context, *v1.GetGrantedHeadsRequest) (*v1.GetGrantedHeadsResponse, error)
 	// GetGrantedItemBlobs returns item revisions of a vault granted to the calling machine, as GetItemBlobs (audited
 	// per blob).
-	GetGrantedItemBlobs(context.Context, *connect.Request[v1.GetGrantedItemBlobsRequest]) (*connect.Response[v1.GetGrantedItemBlobsResponse], error)
+	GetGrantedItemBlobs(context.Context, *v1.GetGrantedItemBlobsRequest) (*v1.GetGrantedItemBlobsResponse, error)
 }
 
 // NewMachineServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -426,109 +498,109 @@ type MachineServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	machineServiceMethods := v1.File_symbolon_v1_machine_proto.Services().ByName("MachineService").Methods()
-	machineServiceOpenMachineWindowHandler := connect.NewUnaryHandler(
+	machineServiceOpenMachineWindowHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceOpenMachineWindowProcedure,
 		svc.OpenMachineWindow,
 		connect.WithSchema(machineServiceMethods.ByName("OpenMachineWindow")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceCreateMachineRequestHandler := connect.NewUnaryHandler(
+	machineServiceCreateMachineRequestHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceCreateMachineRequestProcedure,
 		svc.CreateMachineRequest,
 		connect.WithSchema(machineServiceMethods.ByName("CreateMachineRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceListMachineRequestsHandler := connect.NewUnaryHandler(
+	machineServiceListMachineRequestsHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceListMachineRequestsProcedure,
 		svc.ListMachineRequests,
 		connect.WithSchema(machineServiceMethods.ByName("ListMachineRequests")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceCompleteMachineRequestHandler := connect.NewUnaryHandler(
+	machineServiceCompleteMachineRequestHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceCompleteMachineRequestProcedure,
 		svc.CompleteMachineRequest,
 		connect.WithSchema(machineServiceMethods.ByName("CompleteMachineRequest")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceTakeMachineResponseHandler := connect.NewUnaryHandler(
+	machineServiceTakeMachineResponseHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceTakeMachineResponseProcedure,
 		svc.TakeMachineResponse,
 		connect.WithSchema(machineServiceMethods.ByName("TakeMachineResponse")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceRegisterMachineHandler := connect.NewUnaryHandler(
+	machineServiceRegisterMachineHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceRegisterMachineProcedure,
 		svc.RegisterMachine,
 		connect.WithSchema(machineServiceMethods.ByName("RegisterMachine")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceListMachinesHandler := connect.NewUnaryHandler(
+	machineServiceListMachinesHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceListMachinesProcedure,
 		svc.ListMachines,
 		connect.WithSchema(machineServiceMethods.ByName("ListMachines")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceRevokeMachineHandler := connect.NewUnaryHandler(
+	machineServiceRevokeMachineHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceRevokeMachineProcedure,
 		svc.RevokeMachine,
 		connect.WithSchema(machineServiceMethods.ByName("RevokeMachine")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceGrantMachineHandler := connect.NewUnaryHandler(
+	machineServiceGrantMachineHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceGrantMachineProcedure,
 		svc.GrantMachine,
 		connect.WithSchema(machineServiceMethods.ByName("GrantMachine")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServicePutMachineEnvelopeHandler := connect.NewUnaryHandler(
+	machineServicePutMachineEnvelopeHandler := connect.NewUnaryHandlerSimple(
 		MachineServicePutMachineEnvelopeProcedure,
 		svc.PutMachineEnvelope,
 		connect.WithSchema(machineServiceMethods.ByName("PutMachineEnvelope")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceBeginMachineSignInHandler := connect.NewUnaryHandler(
+	machineServiceBeginMachineSignInHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceBeginMachineSignInProcedure,
 		svc.BeginMachineSignIn,
 		connect.WithSchema(machineServiceMethods.ByName("BeginMachineSignIn")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceFinishMachineSignInHandler := connect.NewUnaryHandler(
+	machineServiceFinishMachineSignInHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceFinishMachineSignInProcedure,
 		svc.FinishMachineSignIn,
 		connect.WithSchema(machineServiceMethods.ByName("FinishMachineSignIn")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceListMachineGrantsHandler := connect.NewUnaryHandler(
+	machineServiceListMachineGrantsHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceListMachineGrantsProcedure,
 		svc.ListMachineGrants,
 		connect.WithSchema(machineServiceMethods.ByName("ListMachineGrants")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceGetMachineEnvelopesHandler := connect.NewUnaryHandler(
+	machineServiceGetMachineEnvelopesHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceGetMachineEnvelopesProcedure,
 		svc.GetMachineEnvelopes,
 		connect.WithSchema(machineServiceMethods.ByName("GetMachineEnvelopes")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceGetOwnerLogHandler := connect.NewUnaryHandler(
+	machineServiceGetOwnerLogHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceGetOwnerLogProcedure,
 		svc.GetOwnerLog,
 		connect.WithSchema(machineServiceMethods.ByName("GetOwnerLog")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceGetGrantedVaultLogHandler := connect.NewUnaryHandler(
+	machineServiceGetGrantedVaultLogHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceGetGrantedVaultLogProcedure,
 		svc.GetGrantedVaultLog,
 		connect.WithSchema(machineServiceMethods.ByName("GetGrantedVaultLog")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceGetGrantedHeadsHandler := connect.NewUnaryHandler(
+	machineServiceGetGrantedHeadsHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceGetGrantedHeadsProcedure,
 		svc.GetGrantedHeads,
 		connect.WithSchema(machineServiceMethods.ByName("GetGrantedHeads")),
 		connect.WithHandlerOptions(opts...),
 	)
-	machineServiceGetGrantedItemBlobsHandler := connect.NewUnaryHandler(
+	machineServiceGetGrantedItemBlobsHandler := connect.NewUnaryHandlerSimple(
 		MachineServiceGetGrantedItemBlobsProcedure,
 		svc.GetGrantedItemBlobs,
 		connect.WithSchema(machineServiceMethods.ByName("GetGrantedItemBlobs")),
@@ -581,74 +653,74 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 // UnimplementedMachineServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedMachineServiceHandler struct{}
 
-func (UnimplementedMachineServiceHandler) OpenMachineWindow(context.Context, *connect.Request[v1.OpenMachineWindowRequest]) (*connect.Response[v1.OpenMachineWindowResponse], error) {
+func (UnimplementedMachineServiceHandler) OpenMachineWindow(context.Context, *v1.OpenMachineWindowRequest) (*v1.OpenMachineWindowResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.OpenMachineWindow is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) CreateMachineRequest(context.Context, *connect.Request[v1.CreateMachineRequestRequest]) (*connect.Response[v1.CreateMachineRequestResponse], error) {
+func (UnimplementedMachineServiceHandler) CreateMachineRequest(context.Context, *v1.CreateMachineRequestRequest) (*v1.CreateMachineRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.CreateMachineRequest is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) ListMachineRequests(context.Context, *connect.Request[v1.ListMachineRequestsRequest]) (*connect.Response[v1.ListMachineRequestsResponse], error) {
+func (UnimplementedMachineServiceHandler) ListMachineRequests(context.Context, *v1.ListMachineRequestsRequest) (*v1.ListMachineRequestsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.ListMachineRequests is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) CompleteMachineRequest(context.Context, *connect.Request[v1.CompleteMachineRequestRequest]) (*connect.Response[v1.CompleteMachineRequestResponse], error) {
+func (UnimplementedMachineServiceHandler) CompleteMachineRequest(context.Context, *v1.CompleteMachineRequestRequest) (*v1.CompleteMachineRequestResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.CompleteMachineRequest is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) TakeMachineResponse(context.Context, *connect.Request[v1.TakeMachineResponseRequest]) (*connect.Response[v1.TakeMachineResponseResponse], error) {
+func (UnimplementedMachineServiceHandler) TakeMachineResponse(context.Context, *v1.TakeMachineResponseRequest) (*v1.TakeMachineResponseResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.TakeMachineResponse is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) RegisterMachine(context.Context, *connect.Request[v1.RegisterMachineRequest]) (*connect.Response[v1.RegisterMachineResponse], error) {
+func (UnimplementedMachineServiceHandler) RegisterMachine(context.Context, *v1.RegisterMachineRequest) (*v1.RegisterMachineResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.RegisterMachine is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) ListMachines(context.Context, *connect.Request[v1.ListMachinesRequest]) (*connect.Response[v1.ListMachinesResponse], error) {
+func (UnimplementedMachineServiceHandler) ListMachines(context.Context, *v1.ListMachinesRequest) (*v1.ListMachinesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.ListMachines is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) RevokeMachine(context.Context, *connect.Request[v1.RevokeMachineRequest]) (*connect.Response[v1.RevokeMachineResponse], error) {
+func (UnimplementedMachineServiceHandler) RevokeMachine(context.Context, *v1.RevokeMachineRequest) (*v1.RevokeMachineResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.RevokeMachine is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) GrantMachine(context.Context, *connect.Request[v1.GrantMachineRequest]) (*connect.Response[v1.GrantMachineResponse], error) {
+func (UnimplementedMachineServiceHandler) GrantMachine(context.Context, *v1.GrantMachineRequest) (*v1.GrantMachineResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GrantMachine is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) PutMachineEnvelope(context.Context, *connect.Request[v1.PutMachineEnvelopeRequest]) (*connect.Response[v1.PutMachineEnvelopeResponse], error) {
+func (UnimplementedMachineServiceHandler) PutMachineEnvelope(context.Context, *v1.PutMachineEnvelopeRequest) (*v1.PutMachineEnvelopeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.PutMachineEnvelope is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) BeginMachineSignIn(context.Context, *connect.Request[v1.BeginMachineSignInRequest]) (*connect.Response[v1.BeginMachineSignInResponse], error) {
+func (UnimplementedMachineServiceHandler) BeginMachineSignIn(context.Context, *v1.BeginMachineSignInRequest) (*v1.BeginMachineSignInResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.BeginMachineSignIn is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) FinishMachineSignIn(context.Context, *connect.Request[v1.FinishMachineSignInRequest]) (*connect.Response[v1.FinishMachineSignInResponse], error) {
+func (UnimplementedMachineServiceHandler) FinishMachineSignIn(context.Context, *v1.FinishMachineSignInRequest) (*v1.FinishMachineSignInResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.FinishMachineSignIn is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) ListMachineGrants(context.Context, *connect.Request[v1.ListMachineGrantsRequest]) (*connect.Response[v1.ListMachineGrantsResponse], error) {
+func (UnimplementedMachineServiceHandler) ListMachineGrants(context.Context, *v1.ListMachineGrantsRequest) (*v1.ListMachineGrantsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.ListMachineGrants is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) GetMachineEnvelopes(context.Context, *connect.Request[v1.GetMachineEnvelopesRequest]) (*connect.Response[v1.GetMachineEnvelopesResponse], error) {
+func (UnimplementedMachineServiceHandler) GetMachineEnvelopes(context.Context, *v1.GetMachineEnvelopesRequest) (*v1.GetMachineEnvelopesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetMachineEnvelopes is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) GetOwnerLog(context.Context, *connect.Request[v1.GetOwnerLogRequest]) (*connect.Response[v1.GetOwnerLogResponse], error) {
+func (UnimplementedMachineServiceHandler) GetOwnerLog(context.Context, *v1.GetOwnerLogRequest) (*v1.GetOwnerLogResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetOwnerLog is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) GetGrantedVaultLog(context.Context, *connect.Request[v1.GetGrantedVaultLogRequest]) (*connect.Response[v1.GetGrantedVaultLogResponse], error) {
+func (UnimplementedMachineServiceHandler) GetGrantedVaultLog(context.Context, *v1.GetGrantedVaultLogRequest) (*v1.GetGrantedVaultLogResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetGrantedVaultLog is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) GetGrantedHeads(context.Context, *connect.Request[v1.GetGrantedHeadsRequest]) (*connect.Response[v1.GetGrantedHeadsResponse], error) {
+func (UnimplementedMachineServiceHandler) GetGrantedHeads(context.Context, *v1.GetGrantedHeadsRequest) (*v1.GetGrantedHeadsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetGrantedHeads is not implemented"))
 }
 
-func (UnimplementedMachineServiceHandler) GetGrantedItemBlobs(context.Context, *connect.Request[v1.GetGrantedItemBlobsRequest]) (*connect.Response[v1.GetGrantedItemBlobsResponse], error) {
+func (UnimplementedMachineServiceHandler) GetGrantedItemBlobs(context.Context, *v1.GetGrantedItemBlobsRequest) (*v1.GetGrantedItemBlobsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.MachineService.GetGrantedItemBlobs is not implemented"))
 }

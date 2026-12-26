@@ -31,12 +31,11 @@ const (
 
 var errRequestTerms = connect.NewError(connect.CodeInvalidArgument, errors.New("invalid request terms"))
 
-func (s requestLinkServer) CreateRequestLink(ctx context.Context, req *connect.Request[symbolonv1.CreateRequestLinkRequest]) (*connect.Response[symbolonv1.CreateRequestLinkResponse], error) {
+func (s requestLinkServer) CreateRequestLink(ctx context.Context, m *symbolonv1.CreateRequestLinkRequest) (*symbolonv1.CreateRequestLinkResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	m := req.Msg
 	terms, err := requestlink.ParseTerms(m.GetTerms())
 	if err != nil {
 		return nil, errRequestTerms
@@ -55,10 +54,7 @@ func (s requestLinkServer) CreateRequestLink(ctx context.Context, req *connect.R
 	err = s.st.CreateRequestLink(ctx, id, store.NewRequestLink{ID: id16(m.GetId()), Terms: m.GetTerms(),
 		Blob: m.GetBlob(), Verifier: m.GetVerifier(), State: m.GetState(),
 		Expires: time.Unix(int64(terms.Expires), 0), MaxSubmissions: int(terms.MaxSubmissions), Mail: mail}) //nolint:gosec // G115: bounded above
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.CreateRequestLinkResponse{}), nil
+	return &symbolonv1.CreateRequestLinkResponse{}, err
 }
 
 var requestStates = map[string]symbolonv1.RequestLinkState{
@@ -69,14 +65,14 @@ var requestStates = map[string]symbolonv1.RequestLinkState{
 	store.RequestLocked:  symbolonv1.RequestLinkState_REQUEST_LINK_STATE_LOCKED,
 }
 
-func (s requestLinkServer) ListRequestLinks(ctx context.Context, req *connect.Request[symbolonv1.ListRequestLinksRequest]) (*connect.Response[symbolonv1.ListRequestLinksResponse], error) {
+func (s requestLinkServer) ListRequestLinks(ctx context.Context, req *symbolonv1.ListRequestLinksRequest) (*symbolonv1.ListRequestLinksResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	links, more, err := s.st.ListRequestLinks(ctx, id, id16(req.Msg.GetAfterId()), pageSize(req.Msg.GetPageSize(), 64))
+	links, more, err := s.st.ListRequestLinks(ctx, id, id16(req.GetAfterId()), pageSize(req.GetPageSize(), 64))
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res := &symbolonv1.ListRequestLinksResponse{HasMore: more}
 	for _, l := range links {
@@ -85,78 +81,65 @@ func (s requestLinkServer) ListRequestLinks(ctx context.Context, req *connect.Re
 			Pending: uint32(l.Pending), FailedAttempts: uint32(l.Failed), State: requestStates[l.State], //nolint:gosec // G115: 0…10 (database check)
 			Email: l.Email, CodesSent: uint32(l.CodesSent), CodeFailures: uint32(l.CodeFailures)}) //nolint:gosec // G115: 0…10 (database check)
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (s requestLinkServer) GetRequestInbox(ctx context.Context, req *connect.Request[symbolonv1.GetRequestInboxRequest]) (*connect.Response[symbolonv1.GetRequestInboxResponse], error) {
+func (s requestLinkServer) GetRequestInbox(ctx context.Context, req *symbolonv1.GetRequestInboxRequest) (*symbolonv1.GetRequestInboxResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	state, subs, err := s.st.RequestInbox(ctx, id, id16(req.Msg.GetId()))
+	state, subs, err := s.st.RequestInbox(ctx, id, id16(req.GetId()))
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res := &symbolonv1.GetRequestInboxResponse{State: state}
 	for _, x := range subs {
 		res.Submissions = append(res.Submissions, &symbolonv1.RequestSubmission{Seq: uint32(x.Seq), //nolint:gosec // G115: 1…10 (database check)
 			ReceivedAt: ts(x.Received), Enc: x.Enc, Ct: x.Ct})
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (s requestLinkServer) DeleteRequestSubmission(ctx context.Context, req *connect.Request[symbolonv1.DeleteRequestSubmissionRequest]) (*connect.Response[symbolonv1.DeleteRequestSubmissionResponse], error) {
+func (s requestLinkServer) DeleteRequestSubmission(ctx context.Context, req *symbolonv1.DeleteRequestSubmissionRequest) (*symbolonv1.DeleteRequestSubmissionResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	if err := s.st.DeleteRequestSubmission(ctx, id, id16(req.Msg.GetId()), int(req.Msg.GetSeq())); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.DeleteRequestSubmissionResponse{}), nil
+	return &symbolonv1.DeleteRequestSubmissionResponse{}, s.st.DeleteRequestSubmission(ctx, id, id16(req.GetId()), int(req.GetSeq()))
 }
 
-func (s requestLinkServer) RevokeRequestLink(ctx context.Context, req *connect.Request[symbolonv1.RevokeRequestLinkRequest]) (*connect.Response[symbolonv1.RevokeRequestLinkResponse], error) {
+func (s requestLinkServer) RevokeRequestLink(ctx context.Context, req *symbolonv1.RevokeRequestLinkRequest) (*symbolonv1.RevokeRequestLinkResponse, error) {
 	id, err := identity(ctx)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	if err := s.st.RevokeRequestLink(ctx, id, id16(req.Msg.GetId())); err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.RevokeRequestLinkResponse{}), nil
+	return &symbolonv1.RevokeRequestLinkResponse{}, s.st.RevokeRequestLink(ctx, id, id16(req.GetId()))
 }
 
-func (s requestLinkServer) OpenRequestLink(ctx context.Context, req *connect.Request[symbolonv1.OpenRequestLinkRequest]) (*connect.Response[symbolonv1.OpenRequestLinkResponse], error) {
-	v := requestlink.Verifier(req.Msg.GetAccess())
-	link := id16(req.Msg.GetId())
-	terms, blob, err := s.st.OpenRequestLink(ctx, link, v[:], codeHash(link, req.Msg.GetCode()))
+func (s requestLinkServer) OpenRequestLink(ctx context.Context, req *symbolonv1.OpenRequestLinkRequest) (*symbolonv1.OpenRequestLinkResponse, error) {
+	v := requestlink.Verifier(req.GetAccess())
+	link := id16(req.GetId())
+	terms, blob, err := s.st.OpenRequestLink(ctx, link, v[:], codeHash(link, req.GetCode()))
 	if err != nil {
-		return nil, publicLinkError(ctx, err)
+		return nil, publicLinkError(err)
 	}
-	return connect.NewResponse(&symbolonv1.OpenRequestLinkResponse{Terms: terms, Blob: blob}), nil
+	return &symbolonv1.OpenRequestLinkResponse{Terms: terms, Blob: blob}, nil
 }
 
-func (s requestLinkServer) SubmitRequestLink(ctx context.Context, req *connect.Request[symbolonv1.SubmitRequestLinkRequest]) (*connect.Response[symbolonv1.SubmitRequestLinkResponse], error) {
-	m := req.Msg
+func (s requestLinkServer) SubmitRequestLink(ctx context.Context, m *symbolonv1.SubmitRequestLinkRequest) (*symbolonv1.SubmitRequestLinkResponse, error) {
 	v := requestlink.Verifier(m.GetAccess())
 	link := id16(m.GetId())
-	if err := s.st.SubmitRequestLink(ctx, link, v[:], codeHash(link, m.GetCode()), m.GetEnc(), m.GetCt()); err != nil {
-		return nil, publicLinkError(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.SubmitRequestLinkResponse{}), nil
+	return &symbolonv1.SubmitRequestLinkResponse{}, publicLinkError(s.st.SubmitRequestLink(ctx, link, v[:], codeHash(link, m.GetCode()), m.GetEnc(), m.GetCt()))
 }
 
-func (s requestLinkServer) SendRequestLinkCode(ctx context.Context, req *connect.Request[symbolonv1.SendRequestLinkCodeRequest]) (*connect.Response[symbolonv1.SendRequestLinkCodeResponse], error) {
+func (s requestLinkServer) SendRequestLinkCode(ctx context.Context, req *symbolonv1.SendRequestLinkCodeRequest) (*symbolonv1.SendRequestLinkCodeResponse, error) {
 	if !s.mail {
 		return nil, errNoMailConfirm
 	}
-	v := requestlink.Verifier(req.Msg.GetAccess())
-	link := id16(req.Msg.GetId())
+	v := requestlink.Verifier(req.GetAccess())
+	link := id16(req.GetId())
 	code := mailconfirm.NewCode()
 	h := mailconfirm.CodeHash(link, code)
-	if err := s.st.SendRequestLinkCode(ctx, link, v[:], req.Msg.GetMailKey(), code, h[:]); err != nil {
-		return nil, publicLinkError(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.SendRequestLinkCodeResponse{}), nil
+	return &symbolonv1.SendRequestLinkCodeResponse{}, publicLinkError(s.st.SendRequestLinkCode(ctx, link, v[:], req.GetMailKey(), code, h[:]))
 }

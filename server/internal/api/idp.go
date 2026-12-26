@@ -109,14 +109,14 @@ type idpServer struct{ *server }
 
 var _ symbolonv1connect.IdPServiceHandler = idpServer{}
 
-func (s idpServer) GetOrgIdP(ctx context.Context, req *connect.Request[symbolonv1.GetOrgIdPRequest]) (*connect.Response[symbolonv1.GetOrgIdPResponse], error) {
+func (s idpServer) GetOrgIdP(ctx context.Context, req *symbolonv1.GetOrgIdPRequest) (*symbolonv1.GetOrgIdPResponse, error) {
 	id, err := identity(ctx)
 	var v *store.OrgIdPView
 	if err == nil {
-		v, err = s.st.GetOrgIdP(ctx, id, id16(req.Msg.GetOrgId()))
+		v, err = s.st.GetOrgIdP(ctx, id, id16(req.GetOrgId()))
 	}
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	res := &symbolonv1.GetOrgIdPResponse{SubjectBound: v.SubjectBound}
 	if v.IdP != nil {
@@ -133,24 +133,21 @@ func (s idpServer) GetOrgIdP(ctx context.Context, req *connect.Request[symbolonv
 	for _, m := range v.Members {
 		res.Members = append(res.Members, &symbolonv1.IdPMemberLogin{AccountId: m.Account[:], ValidUntil: ts(m.ValidUntil)})
 	}
-	return connect.NewResponse(res), nil
+	return res, nil
 }
 
-func (s idpServer) SetOrgIdP(ctx context.Context, req *connect.Request[symbolonv1.SetOrgIdPRequest]) (*connect.Response[symbolonv1.SetOrgIdPResponse], error) {
-	m := req.Msg.GetIdp()
+func (s idpServer) SetOrgIdP(ctx context.Context, req *symbolonv1.SetOrgIdPRequest) (*symbolonv1.SetOrgIdPResponse, error) {
+	m := req.GetIdp()
 	if err := s.checkMirror(m); err != nil {
 		return nil, err
 	}
 	id, err := identity(ctx)
 	if err == nil {
-		err = s.st.SetOrgIdP(ctx, id, id16(req.Msg.GetOrgId()), store.OrgIdP{Issuer: m.GetIssuer(),
+		err = s.st.SetOrgIdP(ctx, id, id16(req.GetOrgId()), store.OrgIdP{Issuer: m.GetIssuer(),
 			ClientID: m.GetClientId(), MaxAge: int(m.GetMaxAge()), Group: m.GetGroup(),
-			PolicySeq: int64(req.Msg.GetPolicySeq())}) //nolint:gosec // G115: at most 2^63-1 (validation)
+			PolicySeq: int64(req.GetPolicySeq())}) //nolint:gosec // G115: at most 2^63-1 (validation)
 	}
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.SetOrgIdPResponse{}), nil
+	return &symbolonv1.SetOrgIdPResponse{}, err
 }
 
 // checkMirror checks a mirror against IP-4 and the operator's issuers (FailedPrecondition for an issuer the
@@ -167,59 +164,50 @@ func (s idpServer) checkMirror(m *symbolonv1.OrgIdP) error {
 	return nil
 }
 
-func (s idpServer) ClearOrgIdP(ctx context.Context, req *connect.Request[symbolonv1.ClearOrgIdPRequest]) (*connect.Response[symbolonv1.ClearOrgIdPResponse], error) {
+func (s idpServer) ClearOrgIdP(ctx context.Context, req *symbolonv1.ClearOrgIdPRequest) (*symbolonv1.ClearOrgIdPResponse, error) {
 	id, err := identity(ctx)
 	if err == nil {
-		err = s.st.ClearOrgIdP(ctx, id, id16(req.Msg.GetOrgId()))
+		err = s.st.ClearOrgIdP(ctx, id, id16(req.GetOrgId()))
 	}
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.ClearOrgIdPResponse{}), nil
+	return &symbolonv1.ClearOrgIdPResponse{}, err
 }
 
-func (s idpServer) LinkVaultOrg(ctx context.Context, req *connect.Request[symbolonv1.LinkVaultOrgRequest]) (*connect.Response[symbolonv1.LinkVaultOrgResponse], error) {
+func (s idpServer) LinkVaultOrg(ctx context.Context, req *symbolonv1.LinkVaultOrgRequest) (*symbolonv1.LinkVaultOrgResponse, error) {
 	id, err := identity(ctx)
 	if err == nil {
-		err = s.st.LinkVaultOrg(ctx, id, id16(req.Msg.GetVaultId()), id16(req.Msg.GetOrgId()))
+		err = s.st.LinkVaultOrg(ctx, id, id16(req.GetVaultId()), id16(req.GetOrgId()))
 	}
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.LinkVaultOrgResponse{}), nil
+	return &symbolonv1.LinkVaultOrgResponse{}, err
 }
 
-func (s idpServer) ResetIdPSubject(ctx context.Context, req *connect.Request[symbolonv1.ResetIdPSubjectRequest]) (*connect.Response[symbolonv1.ResetIdPSubjectResponse], error) {
+func (s idpServer) ResetIdPSubject(ctx context.Context, req *symbolonv1.ResetIdPSubjectRequest) (*symbolonv1.ResetIdPSubjectResponse, error) {
 	id, err := identity(ctx)
 	if err == nil {
-		err = s.st.ResetIdPSubject(ctx, id, id16(req.Msg.GetOrgId()), id16(req.Msg.GetAccountId()))
+		err = s.st.ResetIdPSubject(ctx, id, id16(req.GetOrgId()), id16(req.GetAccountId()))
 	}
-	if err != nil {
-		return nil, toConnect(ctx, err)
-	}
-	return connect.NewResponse(&symbolonv1.ResetIdPSubjectResponse{}), nil
+	return &symbolonv1.ResetIdPSubjectResponse{}, err
 }
 
 // errNoDeviceSession refuses a presentation from a session not created by a device authority (IP-9).
 var errNoDeviceSession = connect.NewError(connect.CodePermissionDenied, errors.New("device sessions only"))
 
-func (s idpServer) PresentIdPAssertion(ctx context.Context, req *connect.Request[symbolonv1.PresentIdPAssertionRequest]) (*connect.Response[symbolonv1.PresentIdPAssertionResponse], error) {
+func (s idpServer) PresentIdPAssertion(ctx context.Context, req *symbolonv1.PresentIdPAssertionRequest) (*symbolonv1.PresentIdPAssertionResponse, error) {
 	sess, _ := auth.SessionFrom(ctx) // the privilege interceptor admitted only sessions with vault.read
 	if sess.AuthorityID == (store.ID{}) {
 		return nil, errNoDeviceSession
 	}
 	id, _ := identity(ctx)
-	org := id16(req.Msg.GetOrgId())
+	org := id16(req.GetOrgId())
 	m, err := s.st.IdPMirror(ctx, id, org)
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
 	keys, ok := s.idp[m.Issuer]
 	if !ok {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("issuer not configured on this server"))
 	}
 	now := s.now()
-	c, err := oidc.Verify(req.Msg.GetIdToken(), keys, oidc.Expect{Issuer: m.Issuer, ClientID: m.ClientID,
+	c, err := oidc.Verify(req.GetIdToken(), keys, oidc.Expect{Issuer: m.Issuer, ClientID: m.ClientID,
 		Group: m.Group, Nonce: oidc.Nonce(sess.SessionKey), Now: uint64(now.Unix())}) //nolint:gosec // G115: after 1970
 	if errors.Is(err, oidc.ErrUnknownKey) {
 		slog.WarnContext(ctx, "IdP token signed with a key that is not configured; refresh the key set (IP-13)",
@@ -236,9 +224,9 @@ func (s idpServer) PresentIdPAssertion(ctx context.Context, req *connect.Request
 	until, err := s.st.PutIdPLogin(ctx, id, org, store.IdPLogin{Mirror: m, Subject: subjectOf(m.Issuer, c.Subject),
 		ValidUntil: time.Unix(int64(from)+int64(m.MaxAge), 0)}) //nolint:gosec // G115: Unix seconds
 	if err != nil {
-		return nil, toConnect(ctx, err)
+		return nil, err
 	}
-	return connect.NewResponse(&symbolonv1.PresentIdPAssertionResponse{ValidUntil: ts(until)}), nil
+	return &symbolonv1.PresentIdPAssertionResponse{ValidUntil: ts(until)}, nil
 }
 
 func subjectOf(issuer, sub string) []byte {
@@ -289,7 +277,7 @@ func (s *server) checkGate(ctx context.Context, req connect.AnyRequest) error {
 	id, _ := identity(ctx)
 	gated, refused, err := s.st.IdPGate(ctx, id, org, vault)
 	if err != nil {
-		return toConnect(ctx, err)
+		return err
 	}
 	if !refused {
 		return nil

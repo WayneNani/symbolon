@@ -48,13 +48,13 @@ const (
 type PushServiceClient interface {
 	// GetPushConfig reports whether this server sends pings and which push origins it accepts (NT-19), so that the
 	// app can tell the user before it subscribes.
-	GetPushConfig(context.Context, *connect.Request[v1.GetPushConfigRequest]) (*connect.Response[v1.GetPushConfigResponse], error)
+	GetPushConfig(context.Context, *v1.GetPushConfigRequest) (*v1.GetPushConfigResponse, error)
 	// RegisterPush stores or replaces the calling device's subscription (NT-7, NT-10). The endpoint must belong to an
 	// origin the operator allows (NT-8): otherwise INVALID_ARGUMENT; a server without push answers
 	// FAILED_PRECONDITION, as does a session without a device authority.
-	RegisterPush(context.Context, *connect.Request[v1.RegisterPushRequest]) (*connect.Response[v1.RegisterPushResponse], error)
+	RegisterPush(context.Context, *v1.RegisterPushRequest) (*v1.RegisterPushResponse, error)
 	// UnregisterPush deletes the calling device's subscription (NT-6). Without one it succeeds as well.
-	UnregisterPush(context.Context, *connect.Request[v1.UnregisterPushRequest]) (*connect.Response[v1.UnregisterPushResponse], error)
+	UnregisterPush(context.Context, *v1.UnregisterPushRequest) (*v1.UnregisterPushResponse, error)
 }
 
 // NewPushServiceClient constructs a client for the symbolon.v1.PushService service. By default, it
@@ -97,31 +97,43 @@ type pushServiceClient struct {
 }
 
 // GetPushConfig calls symbolon.v1.PushService.GetPushConfig.
-func (c *pushServiceClient) GetPushConfig(ctx context.Context, req *connect.Request[v1.GetPushConfigRequest]) (*connect.Response[v1.GetPushConfigResponse], error) {
-	return c.getPushConfig.CallUnary(ctx, req)
+func (c *pushServiceClient) GetPushConfig(ctx context.Context, req *v1.GetPushConfigRequest) (*v1.GetPushConfigResponse, error) {
+	response, err := c.getPushConfig.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RegisterPush calls symbolon.v1.PushService.RegisterPush.
-func (c *pushServiceClient) RegisterPush(ctx context.Context, req *connect.Request[v1.RegisterPushRequest]) (*connect.Response[v1.RegisterPushResponse], error) {
-	return c.registerPush.CallUnary(ctx, req)
+func (c *pushServiceClient) RegisterPush(ctx context.Context, req *v1.RegisterPushRequest) (*v1.RegisterPushResponse, error) {
+	response, err := c.registerPush.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // UnregisterPush calls symbolon.v1.PushService.UnregisterPush.
-func (c *pushServiceClient) UnregisterPush(ctx context.Context, req *connect.Request[v1.UnregisterPushRequest]) (*connect.Response[v1.UnregisterPushResponse], error) {
-	return c.unregisterPush.CallUnary(ctx, req)
+func (c *pushServiceClient) UnregisterPush(ctx context.Context, req *v1.UnregisterPushRequest) (*v1.UnregisterPushResponse, error) {
+	response, err := c.unregisterPush.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // PushServiceHandler is an implementation of the symbolon.v1.PushService service.
 type PushServiceHandler interface {
 	// GetPushConfig reports whether this server sends pings and which push origins it accepts (NT-19), so that the
 	// app can tell the user before it subscribes.
-	GetPushConfig(context.Context, *connect.Request[v1.GetPushConfigRequest]) (*connect.Response[v1.GetPushConfigResponse], error)
+	GetPushConfig(context.Context, *v1.GetPushConfigRequest) (*v1.GetPushConfigResponse, error)
 	// RegisterPush stores or replaces the calling device's subscription (NT-7, NT-10). The endpoint must belong to an
 	// origin the operator allows (NT-8): otherwise INVALID_ARGUMENT; a server without push answers
 	// FAILED_PRECONDITION, as does a session without a device authority.
-	RegisterPush(context.Context, *connect.Request[v1.RegisterPushRequest]) (*connect.Response[v1.RegisterPushResponse], error)
+	RegisterPush(context.Context, *v1.RegisterPushRequest) (*v1.RegisterPushResponse, error)
 	// UnregisterPush deletes the calling device's subscription (NT-6). Without one it succeeds as well.
-	UnregisterPush(context.Context, *connect.Request[v1.UnregisterPushRequest]) (*connect.Response[v1.UnregisterPushResponse], error)
+	UnregisterPush(context.Context, *v1.UnregisterPushRequest) (*v1.UnregisterPushResponse, error)
 }
 
 // NewPushServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -131,19 +143,19 @@ type PushServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewPushServiceHandler(svc PushServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	pushServiceMethods := v1.File_symbolon_v1_push_proto.Services().ByName("PushService").Methods()
-	pushServiceGetPushConfigHandler := connect.NewUnaryHandler(
+	pushServiceGetPushConfigHandler := connect.NewUnaryHandlerSimple(
 		PushServiceGetPushConfigProcedure,
 		svc.GetPushConfig,
 		connect.WithSchema(pushServiceMethods.ByName("GetPushConfig")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pushServiceRegisterPushHandler := connect.NewUnaryHandler(
+	pushServiceRegisterPushHandler := connect.NewUnaryHandlerSimple(
 		PushServiceRegisterPushProcedure,
 		svc.RegisterPush,
 		connect.WithSchema(pushServiceMethods.ByName("RegisterPush")),
 		connect.WithHandlerOptions(opts...),
 	)
-	pushServiceUnregisterPushHandler := connect.NewUnaryHandler(
+	pushServiceUnregisterPushHandler := connect.NewUnaryHandlerSimple(
 		PushServiceUnregisterPushProcedure,
 		svc.UnregisterPush,
 		connect.WithSchema(pushServiceMethods.ByName("UnregisterPush")),
@@ -166,14 +178,14 @@ func NewPushServiceHandler(svc PushServiceHandler, opts ...connect.HandlerOption
 // UnimplementedPushServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedPushServiceHandler struct{}
 
-func (UnimplementedPushServiceHandler) GetPushConfig(context.Context, *connect.Request[v1.GetPushConfigRequest]) (*connect.Response[v1.GetPushConfigResponse], error) {
+func (UnimplementedPushServiceHandler) GetPushConfig(context.Context, *v1.GetPushConfigRequest) (*v1.GetPushConfigResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PushService.GetPushConfig is not implemented"))
 }
 
-func (UnimplementedPushServiceHandler) RegisterPush(context.Context, *connect.Request[v1.RegisterPushRequest]) (*connect.Response[v1.RegisterPushResponse], error) {
+func (UnimplementedPushServiceHandler) RegisterPush(context.Context, *v1.RegisterPushRequest) (*v1.RegisterPushResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PushService.RegisterPush is not implemented"))
 }
 
-func (UnimplementedPushServiceHandler) UnregisterPush(context.Context, *connect.Request[v1.UnregisterPushRequest]) (*connect.Response[v1.UnregisterPushResponse], error) {
+func (UnimplementedPushServiceHandler) UnregisterPush(context.Context, *v1.UnregisterPushRequest) (*v1.UnregisterPushResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.PushService.UnregisterPush is not implemented"))
 }

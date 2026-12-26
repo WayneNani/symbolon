@@ -80,45 +80,45 @@ const (
 type AuthServiceClient interface {
 	// CreateAccount consumes a single-use invite (symbolon-admin invite), creates the account with its first device
 	// authority and the account-log genesis entry (spec/05 §1 steps 1-2) and returns a session bound to that device.
-	CreateAccount(context.Context, *connect.Request[v1.CreateAccountRequest]) (*connect.Response[v1.CreateAccountResponse], error)
+	CreateAccount(context.Context, *v1.CreateAccountRequest) (*v1.CreateAccountResponse, error)
 	// GetRelyingParty returns the RP ID the server is configured with (SYMBOLON_RP_ID, spec/02 RI-5, RI-8) and
 	// nothing else. Clients compare it with the RP ID the user gave before they create or join an account, so that a
 	// typo stops before it is pinned; they never adopt it (RI-2).
-	GetRelyingParty(context.Context, *connect.Request[v1.GetRelyingPartyRequest]) (*connect.Response[v1.GetRelyingPartyResponse], error)
+	GetRelyingParty(context.Context, *v1.GetRelyingPartyRequest) (*v1.GetRelyingPartyResponse, error)
 	// ResolveAccount maps an account handle to the account id (pairing, recovery and unlock on a new device).
-	ResolveAccount(context.Context, *connect.Request[v1.ResolveAccountRequest]) (*connect.Response[v1.ResolveAccountResponse], error)
+	ResolveAccount(context.Context, *v1.ResolveAccountRequest) (*v1.ResolveAccountResponse, error)
 	// BeginAuthoritySignIn returns a challenge for an authority (device, recovery or passkey bundle) of an account.
 	// It never reveals whether the authority exists; FinishAuthoritySignIn fails instead.
-	BeginAuthoritySignIn(context.Context, *connect.Request[v1.BeginAuthoritySignInRequest]) (*connect.Response[v1.BeginAuthoritySignInResponse], error)
+	BeginAuthoritySignIn(context.Context, *v1.BeginAuthoritySignInRequest) (*v1.BeginAuthoritySignInResponse, error)
 	// FinishAuthoritySignIn checks the authority's signature over the challenge and session_key and returns a
 	// session bound to session_key (spec/05 §3 step 6, §4 step 7, §17).
-	FinishAuthoritySignIn(context.Context, *connect.Request[v1.FinishAuthoritySignInRequest]) (*connect.Response[v1.FinishAuthoritySignInResponse], error)
+	FinishAuthoritySignIn(context.Context, *v1.FinishAuthoritySignInRequest) (*v1.FinishAuthoritySignInResponse, error)
 	// BeginWebAuthnLogin returns assertion options for the account's credentials (the deployment's RP ID, default
 	// symbolon.space) and the credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
 	// and session_key, so the assertion itself certifies the session key.
-	BeginWebAuthnLogin(context.Context, *connect.Request[v1.BeginWebAuthnLoginRequest]) (*connect.Response[v1.BeginWebAuthnLoginResponse], error)
+	BeginWebAuthnLogin(context.Context, *v1.BeginWebAuthnLoginRequest) (*v1.BeginWebAuthnLoginResponse, error)
 	// FinishWebAuthnLogin verifies the assertion and returns a session bound to the session key named at begin.
-	FinishWebAuthnLogin(context.Context, *connect.Request[v1.FinishWebAuthnLoginRequest]) (*connect.Response[v1.FinishWebAuthnLoginResponse], error)
+	FinishWebAuthnLogin(context.Context, *v1.FinishWebAuthnLoginRequest) (*v1.FinishWebAuthnLoginResponse, error)
 	// BeginWebAuthnRegistration returns creation options for a new passkey of the signed-in account.
-	BeginWebAuthnRegistration(context.Context, *connect.Request[v1.BeginWebAuthnRegistrationRequest]) (*connect.Response[v1.BeginWebAuthnRegistrationResponse], error)
+	BeginWebAuthnRegistration(context.Context, *v1.BeginWebAuthnRegistrationRequest) (*v1.BeginWebAuthnRegistrationResponse, error)
 	// FinishWebAuthnRegistration verifies the attestation and stores the credential (public key only).
-	FinishWebAuthnRegistration(context.Context, *connect.Request[v1.FinishWebAuthnRegistrationRequest]) (*connect.Response[v1.FinishWebAuthnRegistrationResponse], error)
+	FinishWebAuthnRegistration(context.Context, *v1.FinishWebAuthnRegistrationRequest) (*v1.FinishWebAuthnRegistrationResponse, error)
 	// RegisterAuthority records an authority the client listed in the account log, so it can sign in. The server
 	// cannot check the log entry; clients do (spec/03 §4).
-	RegisterAuthority(context.Context, *connect.Request[v1.RegisterAuthorityRequest]) (*connect.Response[v1.RegisterAuthorityResponse], error)
+	RegisterAuthority(context.Context, *v1.RegisterAuthorityRequest) (*v1.RegisterAuthorityResponse, error)
 	// RevokeAuthority marks an authority removed, removes its passkey credentials and ends every session it created.
-	RevokeAuthority(context.Context, *connect.Request[v1.RevokeAuthorityRequest]) (*connect.Response[v1.RevokeAuthorityResponse], error)
+	RevokeAuthority(context.Context, *v1.RevokeAuthorityRequest) (*v1.RevokeAuthorityResponse, error)
 	// RevokeCredential removes a login-only passkey credential of the account (spec/02 §3.5) and ends every session it
 	// signed in (spec/05 §7 "Remove a login-only credential", RV-6). The credential of a passkey authority is removed
 	// only with its authority (RevokeAuthority); for it, as for an unknown or removed credential, the answer is
 	// NotFound.
-	RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error)
+	RevokeCredential(context.Context, *v1.RevokeCredentialRequest) (*v1.RevokeCredentialResponse, error)
 	// ListAuthorities returns the authorities and the WebAuthn credentials registered for the caller's account that are
 	// not revoked, with the time of their registration. Clients compare them with the validated account log and warn
 	// about every one it does not list (spec/02 LC-2, spec/05 RV-8).
-	ListAuthorities(context.Context, *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error)
+	ListAuthorities(context.Context, *v1.ListAuthoritiesRequest) (*v1.ListAuthoritiesResponse, error)
 	// SignOut ends the calling session.
-	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
+	SignOut(context.Context, *v1.SignOutRequest) (*v1.SignOutResponse, error)
 }
 
 // NewAuthServiceClient constructs a client for the symbolon.v1.AuthService service. By default, it
@@ -238,118 +238,174 @@ type authServiceClient struct {
 }
 
 // CreateAccount calls symbolon.v1.AuthService.CreateAccount.
-func (c *authServiceClient) CreateAccount(ctx context.Context, req *connect.Request[v1.CreateAccountRequest]) (*connect.Response[v1.CreateAccountResponse], error) {
-	return c.createAccount.CallUnary(ctx, req)
+func (c *authServiceClient) CreateAccount(ctx context.Context, req *v1.CreateAccountRequest) (*v1.CreateAccountResponse, error) {
+	response, err := c.createAccount.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // GetRelyingParty calls symbolon.v1.AuthService.GetRelyingParty.
-func (c *authServiceClient) GetRelyingParty(ctx context.Context, req *connect.Request[v1.GetRelyingPartyRequest]) (*connect.Response[v1.GetRelyingPartyResponse], error) {
-	return c.getRelyingParty.CallUnary(ctx, req)
+func (c *authServiceClient) GetRelyingParty(ctx context.Context, req *v1.GetRelyingPartyRequest) (*v1.GetRelyingPartyResponse, error) {
+	response, err := c.getRelyingParty.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ResolveAccount calls symbolon.v1.AuthService.ResolveAccount.
-func (c *authServiceClient) ResolveAccount(ctx context.Context, req *connect.Request[v1.ResolveAccountRequest]) (*connect.Response[v1.ResolveAccountResponse], error) {
-	return c.resolveAccount.CallUnary(ctx, req)
+func (c *authServiceClient) ResolveAccount(ctx context.Context, req *v1.ResolveAccountRequest) (*v1.ResolveAccountResponse, error) {
+	response, err := c.resolveAccount.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // BeginAuthoritySignIn calls symbolon.v1.AuthService.BeginAuthoritySignIn.
-func (c *authServiceClient) BeginAuthoritySignIn(ctx context.Context, req *connect.Request[v1.BeginAuthoritySignInRequest]) (*connect.Response[v1.BeginAuthoritySignInResponse], error) {
-	return c.beginAuthoritySignIn.CallUnary(ctx, req)
+func (c *authServiceClient) BeginAuthoritySignIn(ctx context.Context, req *v1.BeginAuthoritySignInRequest) (*v1.BeginAuthoritySignInResponse, error) {
+	response, err := c.beginAuthoritySignIn.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // FinishAuthoritySignIn calls symbolon.v1.AuthService.FinishAuthoritySignIn.
-func (c *authServiceClient) FinishAuthoritySignIn(ctx context.Context, req *connect.Request[v1.FinishAuthoritySignInRequest]) (*connect.Response[v1.FinishAuthoritySignInResponse], error) {
-	return c.finishAuthoritySignIn.CallUnary(ctx, req)
+func (c *authServiceClient) FinishAuthoritySignIn(ctx context.Context, req *v1.FinishAuthoritySignInRequest) (*v1.FinishAuthoritySignInResponse, error) {
+	response, err := c.finishAuthoritySignIn.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // BeginWebAuthnLogin calls symbolon.v1.AuthService.BeginWebAuthnLogin.
-func (c *authServiceClient) BeginWebAuthnLogin(ctx context.Context, req *connect.Request[v1.BeginWebAuthnLoginRequest]) (*connect.Response[v1.BeginWebAuthnLoginResponse], error) {
-	return c.beginWebAuthnLogin.CallUnary(ctx, req)
+func (c *authServiceClient) BeginWebAuthnLogin(ctx context.Context, req *v1.BeginWebAuthnLoginRequest) (*v1.BeginWebAuthnLoginResponse, error) {
+	response, err := c.beginWebAuthnLogin.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // FinishWebAuthnLogin calls symbolon.v1.AuthService.FinishWebAuthnLogin.
-func (c *authServiceClient) FinishWebAuthnLogin(ctx context.Context, req *connect.Request[v1.FinishWebAuthnLoginRequest]) (*connect.Response[v1.FinishWebAuthnLoginResponse], error) {
-	return c.finishWebAuthnLogin.CallUnary(ctx, req)
+func (c *authServiceClient) FinishWebAuthnLogin(ctx context.Context, req *v1.FinishWebAuthnLoginRequest) (*v1.FinishWebAuthnLoginResponse, error) {
+	response, err := c.finishWebAuthnLogin.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // BeginWebAuthnRegistration calls symbolon.v1.AuthService.BeginWebAuthnRegistration.
-func (c *authServiceClient) BeginWebAuthnRegistration(ctx context.Context, req *connect.Request[v1.BeginWebAuthnRegistrationRequest]) (*connect.Response[v1.BeginWebAuthnRegistrationResponse], error) {
-	return c.beginWebAuthnRegistration.CallUnary(ctx, req)
+func (c *authServiceClient) BeginWebAuthnRegistration(ctx context.Context, req *v1.BeginWebAuthnRegistrationRequest) (*v1.BeginWebAuthnRegistrationResponse, error) {
+	response, err := c.beginWebAuthnRegistration.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // FinishWebAuthnRegistration calls symbolon.v1.AuthService.FinishWebAuthnRegistration.
-func (c *authServiceClient) FinishWebAuthnRegistration(ctx context.Context, req *connect.Request[v1.FinishWebAuthnRegistrationRequest]) (*connect.Response[v1.FinishWebAuthnRegistrationResponse], error) {
-	return c.finishWebAuthnRegistration.CallUnary(ctx, req)
+func (c *authServiceClient) FinishWebAuthnRegistration(ctx context.Context, req *v1.FinishWebAuthnRegistrationRequest) (*v1.FinishWebAuthnRegistrationResponse, error) {
+	response, err := c.finishWebAuthnRegistration.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RegisterAuthority calls symbolon.v1.AuthService.RegisterAuthority.
-func (c *authServiceClient) RegisterAuthority(ctx context.Context, req *connect.Request[v1.RegisterAuthorityRequest]) (*connect.Response[v1.RegisterAuthorityResponse], error) {
-	return c.registerAuthority.CallUnary(ctx, req)
+func (c *authServiceClient) RegisterAuthority(ctx context.Context, req *v1.RegisterAuthorityRequest) (*v1.RegisterAuthorityResponse, error) {
+	response, err := c.registerAuthority.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RevokeAuthority calls symbolon.v1.AuthService.RevokeAuthority.
-func (c *authServiceClient) RevokeAuthority(ctx context.Context, req *connect.Request[v1.RevokeAuthorityRequest]) (*connect.Response[v1.RevokeAuthorityResponse], error) {
-	return c.revokeAuthority.CallUnary(ctx, req)
+func (c *authServiceClient) RevokeAuthority(ctx context.Context, req *v1.RevokeAuthorityRequest) (*v1.RevokeAuthorityResponse, error) {
+	response, err := c.revokeAuthority.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // RevokeCredential calls symbolon.v1.AuthService.RevokeCredential.
-func (c *authServiceClient) RevokeCredential(ctx context.Context, req *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error) {
-	return c.revokeCredential.CallUnary(ctx, req)
+func (c *authServiceClient) RevokeCredential(ctx context.Context, req *v1.RevokeCredentialRequest) (*v1.RevokeCredentialResponse, error) {
+	response, err := c.revokeCredential.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // ListAuthorities calls symbolon.v1.AuthService.ListAuthorities.
-func (c *authServiceClient) ListAuthorities(ctx context.Context, req *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error) {
-	return c.listAuthorities.CallUnary(ctx, req)
+func (c *authServiceClient) ListAuthorities(ctx context.Context, req *v1.ListAuthoritiesRequest) (*v1.ListAuthoritiesResponse, error) {
+	response, err := c.listAuthorities.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // SignOut calls symbolon.v1.AuthService.SignOut.
-func (c *authServiceClient) SignOut(ctx context.Context, req *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error) {
-	return c.signOut.CallUnary(ctx, req)
+func (c *authServiceClient) SignOut(ctx context.Context, req *v1.SignOutRequest) (*v1.SignOutResponse, error) {
+	response, err := c.signOut.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
 }
 
 // AuthServiceHandler is an implementation of the symbolon.v1.AuthService service.
 type AuthServiceHandler interface {
 	// CreateAccount consumes a single-use invite (symbolon-admin invite), creates the account with its first device
 	// authority and the account-log genesis entry (spec/05 §1 steps 1-2) and returns a session bound to that device.
-	CreateAccount(context.Context, *connect.Request[v1.CreateAccountRequest]) (*connect.Response[v1.CreateAccountResponse], error)
+	CreateAccount(context.Context, *v1.CreateAccountRequest) (*v1.CreateAccountResponse, error)
 	// GetRelyingParty returns the RP ID the server is configured with (SYMBOLON_RP_ID, spec/02 RI-5, RI-8) and
 	// nothing else. Clients compare it with the RP ID the user gave before they create or join an account, so that a
 	// typo stops before it is pinned; they never adopt it (RI-2).
-	GetRelyingParty(context.Context, *connect.Request[v1.GetRelyingPartyRequest]) (*connect.Response[v1.GetRelyingPartyResponse], error)
+	GetRelyingParty(context.Context, *v1.GetRelyingPartyRequest) (*v1.GetRelyingPartyResponse, error)
 	// ResolveAccount maps an account handle to the account id (pairing, recovery and unlock on a new device).
-	ResolveAccount(context.Context, *connect.Request[v1.ResolveAccountRequest]) (*connect.Response[v1.ResolveAccountResponse], error)
+	ResolveAccount(context.Context, *v1.ResolveAccountRequest) (*v1.ResolveAccountResponse, error)
 	// BeginAuthoritySignIn returns a challenge for an authority (device, recovery or passkey bundle) of an account.
 	// It never reveals whether the authority exists; FinishAuthoritySignIn fails instead.
-	BeginAuthoritySignIn(context.Context, *connect.Request[v1.BeginAuthoritySignInRequest]) (*connect.Response[v1.BeginAuthoritySignInResponse], error)
+	BeginAuthoritySignIn(context.Context, *v1.BeginAuthoritySignInRequest) (*v1.BeginAuthoritySignInResponse, error)
 	// FinishAuthoritySignIn checks the authority's signature over the challenge and session_key and returns a
 	// session bound to session_key (spec/05 §3 step 6, §4 step 7, §17).
-	FinishAuthoritySignIn(context.Context, *connect.Request[v1.FinishAuthoritySignInRequest]) (*connect.Response[v1.FinishAuthoritySignInResponse], error)
+	FinishAuthoritySignIn(context.Context, *v1.FinishAuthoritySignInRequest) (*v1.FinishAuthoritySignInResponse, error)
 	// BeginWebAuthnLogin returns assertion options for the account's credentials (the deployment's RP ID, default
 	// symbolon.space) and the credential id to authority id mapping clients need for PRF (PK-1). The challenge is derived from a server nonce
 	// and session_key, so the assertion itself certifies the session key.
-	BeginWebAuthnLogin(context.Context, *connect.Request[v1.BeginWebAuthnLoginRequest]) (*connect.Response[v1.BeginWebAuthnLoginResponse], error)
+	BeginWebAuthnLogin(context.Context, *v1.BeginWebAuthnLoginRequest) (*v1.BeginWebAuthnLoginResponse, error)
 	// FinishWebAuthnLogin verifies the assertion and returns a session bound to the session key named at begin.
-	FinishWebAuthnLogin(context.Context, *connect.Request[v1.FinishWebAuthnLoginRequest]) (*connect.Response[v1.FinishWebAuthnLoginResponse], error)
+	FinishWebAuthnLogin(context.Context, *v1.FinishWebAuthnLoginRequest) (*v1.FinishWebAuthnLoginResponse, error)
 	// BeginWebAuthnRegistration returns creation options for a new passkey of the signed-in account.
-	BeginWebAuthnRegistration(context.Context, *connect.Request[v1.BeginWebAuthnRegistrationRequest]) (*connect.Response[v1.BeginWebAuthnRegistrationResponse], error)
+	BeginWebAuthnRegistration(context.Context, *v1.BeginWebAuthnRegistrationRequest) (*v1.BeginWebAuthnRegistrationResponse, error)
 	// FinishWebAuthnRegistration verifies the attestation and stores the credential (public key only).
-	FinishWebAuthnRegistration(context.Context, *connect.Request[v1.FinishWebAuthnRegistrationRequest]) (*connect.Response[v1.FinishWebAuthnRegistrationResponse], error)
+	FinishWebAuthnRegistration(context.Context, *v1.FinishWebAuthnRegistrationRequest) (*v1.FinishWebAuthnRegistrationResponse, error)
 	// RegisterAuthority records an authority the client listed in the account log, so it can sign in. The server
 	// cannot check the log entry; clients do (spec/03 §4).
-	RegisterAuthority(context.Context, *connect.Request[v1.RegisterAuthorityRequest]) (*connect.Response[v1.RegisterAuthorityResponse], error)
+	RegisterAuthority(context.Context, *v1.RegisterAuthorityRequest) (*v1.RegisterAuthorityResponse, error)
 	// RevokeAuthority marks an authority removed, removes its passkey credentials and ends every session it created.
-	RevokeAuthority(context.Context, *connect.Request[v1.RevokeAuthorityRequest]) (*connect.Response[v1.RevokeAuthorityResponse], error)
+	RevokeAuthority(context.Context, *v1.RevokeAuthorityRequest) (*v1.RevokeAuthorityResponse, error)
 	// RevokeCredential removes a login-only passkey credential of the account (spec/02 §3.5) and ends every session it
 	// signed in (spec/05 §7 "Remove a login-only credential", RV-6). The credential of a passkey authority is removed
 	// only with its authority (RevokeAuthority); for it, as for an unknown or removed credential, the answer is
 	// NotFound.
-	RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error)
+	RevokeCredential(context.Context, *v1.RevokeCredentialRequest) (*v1.RevokeCredentialResponse, error)
 	// ListAuthorities returns the authorities and the WebAuthn credentials registered for the caller's account that are
 	// not revoked, with the time of their registration. Clients compare them with the validated account log and warn
 	// about every one it does not list (spec/02 LC-2, spec/05 RV-8).
-	ListAuthorities(context.Context, *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error)
+	ListAuthorities(context.Context, *v1.ListAuthoritiesRequest) (*v1.ListAuthoritiesResponse, error)
 	// SignOut ends the calling session.
-	SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error)
+	SignOut(context.Context, *v1.SignOutRequest) (*v1.SignOutResponse, error)
 }
 
 // NewAuthServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -359,85 +415,85 @@ type AuthServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	authServiceMethods := v1.File_symbolon_v1_auth_proto.Services().ByName("AuthService").Methods()
-	authServiceCreateAccountHandler := connect.NewUnaryHandler(
+	authServiceCreateAccountHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceCreateAccountProcedure,
 		svc.CreateAccount,
 		connect.WithSchema(authServiceMethods.ByName("CreateAccount")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceGetRelyingPartyHandler := connect.NewUnaryHandler(
+	authServiceGetRelyingPartyHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceGetRelyingPartyProcedure,
 		svc.GetRelyingParty,
 		connect.WithSchema(authServiceMethods.ByName("GetRelyingParty")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceResolveAccountHandler := connect.NewUnaryHandler(
+	authServiceResolveAccountHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceResolveAccountProcedure,
 		svc.ResolveAccount,
 		connect.WithSchema(authServiceMethods.ByName("ResolveAccount")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceBeginAuthoritySignInHandler := connect.NewUnaryHandler(
+	authServiceBeginAuthoritySignInHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceBeginAuthoritySignInProcedure,
 		svc.BeginAuthoritySignIn,
 		connect.WithSchema(authServiceMethods.ByName("BeginAuthoritySignIn")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceFinishAuthoritySignInHandler := connect.NewUnaryHandler(
+	authServiceFinishAuthoritySignInHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceFinishAuthoritySignInProcedure,
 		svc.FinishAuthoritySignIn,
 		connect.WithSchema(authServiceMethods.ByName("FinishAuthoritySignIn")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceBeginWebAuthnLoginHandler := connect.NewUnaryHandler(
+	authServiceBeginWebAuthnLoginHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceBeginWebAuthnLoginProcedure,
 		svc.BeginWebAuthnLogin,
 		connect.WithSchema(authServiceMethods.ByName("BeginWebAuthnLogin")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceFinishWebAuthnLoginHandler := connect.NewUnaryHandler(
+	authServiceFinishWebAuthnLoginHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceFinishWebAuthnLoginProcedure,
 		svc.FinishWebAuthnLogin,
 		connect.WithSchema(authServiceMethods.ByName("FinishWebAuthnLogin")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceBeginWebAuthnRegistrationHandler := connect.NewUnaryHandler(
+	authServiceBeginWebAuthnRegistrationHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceBeginWebAuthnRegistrationProcedure,
 		svc.BeginWebAuthnRegistration,
 		connect.WithSchema(authServiceMethods.ByName("BeginWebAuthnRegistration")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceFinishWebAuthnRegistrationHandler := connect.NewUnaryHandler(
+	authServiceFinishWebAuthnRegistrationHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceFinishWebAuthnRegistrationProcedure,
 		svc.FinishWebAuthnRegistration,
 		connect.WithSchema(authServiceMethods.ByName("FinishWebAuthnRegistration")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceRegisterAuthorityHandler := connect.NewUnaryHandler(
+	authServiceRegisterAuthorityHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceRegisterAuthorityProcedure,
 		svc.RegisterAuthority,
 		connect.WithSchema(authServiceMethods.ByName("RegisterAuthority")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceRevokeAuthorityHandler := connect.NewUnaryHandler(
+	authServiceRevokeAuthorityHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceRevokeAuthorityProcedure,
 		svc.RevokeAuthority,
 		connect.WithSchema(authServiceMethods.ByName("RevokeAuthority")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceRevokeCredentialHandler := connect.NewUnaryHandler(
+	authServiceRevokeCredentialHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceRevokeCredentialProcedure,
 		svc.RevokeCredential,
 		connect.WithSchema(authServiceMethods.ByName("RevokeCredential")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceListAuthoritiesHandler := connect.NewUnaryHandler(
+	authServiceListAuthoritiesHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceListAuthoritiesProcedure,
 		svc.ListAuthorities,
 		connect.WithSchema(authServiceMethods.ByName("ListAuthorities")),
 		connect.WithHandlerOptions(opts...),
 	)
-	authServiceSignOutHandler := connect.NewUnaryHandler(
+	authServiceSignOutHandler := connect.NewUnaryHandlerSimple(
 		AuthServiceSignOutProcedure,
 		svc.SignOut,
 		connect.WithSchema(authServiceMethods.ByName("SignOut")),
@@ -482,58 +538,58 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 // UnimplementedAuthServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAuthServiceHandler struct{}
 
-func (UnimplementedAuthServiceHandler) CreateAccount(context.Context, *connect.Request[v1.CreateAccountRequest]) (*connect.Response[v1.CreateAccountResponse], error) {
+func (UnimplementedAuthServiceHandler) CreateAccount(context.Context, *v1.CreateAccountRequest) (*v1.CreateAccountResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.CreateAccount is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) GetRelyingParty(context.Context, *connect.Request[v1.GetRelyingPartyRequest]) (*connect.Response[v1.GetRelyingPartyResponse], error) {
+func (UnimplementedAuthServiceHandler) GetRelyingParty(context.Context, *v1.GetRelyingPartyRequest) (*v1.GetRelyingPartyResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.GetRelyingParty is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) ResolveAccount(context.Context, *connect.Request[v1.ResolveAccountRequest]) (*connect.Response[v1.ResolveAccountResponse], error) {
+func (UnimplementedAuthServiceHandler) ResolveAccount(context.Context, *v1.ResolveAccountRequest) (*v1.ResolveAccountResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.ResolveAccount is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) BeginAuthoritySignIn(context.Context, *connect.Request[v1.BeginAuthoritySignInRequest]) (*connect.Response[v1.BeginAuthoritySignInResponse], error) {
+func (UnimplementedAuthServiceHandler) BeginAuthoritySignIn(context.Context, *v1.BeginAuthoritySignInRequest) (*v1.BeginAuthoritySignInResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.BeginAuthoritySignIn is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) FinishAuthoritySignIn(context.Context, *connect.Request[v1.FinishAuthoritySignInRequest]) (*connect.Response[v1.FinishAuthoritySignInResponse], error) {
+func (UnimplementedAuthServiceHandler) FinishAuthoritySignIn(context.Context, *v1.FinishAuthoritySignInRequest) (*v1.FinishAuthoritySignInResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.FinishAuthoritySignIn is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) BeginWebAuthnLogin(context.Context, *connect.Request[v1.BeginWebAuthnLoginRequest]) (*connect.Response[v1.BeginWebAuthnLoginResponse], error) {
+func (UnimplementedAuthServiceHandler) BeginWebAuthnLogin(context.Context, *v1.BeginWebAuthnLoginRequest) (*v1.BeginWebAuthnLoginResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.BeginWebAuthnLogin is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) FinishWebAuthnLogin(context.Context, *connect.Request[v1.FinishWebAuthnLoginRequest]) (*connect.Response[v1.FinishWebAuthnLoginResponse], error) {
+func (UnimplementedAuthServiceHandler) FinishWebAuthnLogin(context.Context, *v1.FinishWebAuthnLoginRequest) (*v1.FinishWebAuthnLoginResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.FinishWebAuthnLogin is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) BeginWebAuthnRegistration(context.Context, *connect.Request[v1.BeginWebAuthnRegistrationRequest]) (*connect.Response[v1.BeginWebAuthnRegistrationResponse], error) {
+func (UnimplementedAuthServiceHandler) BeginWebAuthnRegistration(context.Context, *v1.BeginWebAuthnRegistrationRequest) (*v1.BeginWebAuthnRegistrationResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.BeginWebAuthnRegistration is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) FinishWebAuthnRegistration(context.Context, *connect.Request[v1.FinishWebAuthnRegistrationRequest]) (*connect.Response[v1.FinishWebAuthnRegistrationResponse], error) {
+func (UnimplementedAuthServiceHandler) FinishWebAuthnRegistration(context.Context, *v1.FinishWebAuthnRegistrationRequest) (*v1.FinishWebAuthnRegistrationResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.FinishWebAuthnRegistration is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) RegisterAuthority(context.Context, *connect.Request[v1.RegisterAuthorityRequest]) (*connect.Response[v1.RegisterAuthorityResponse], error) {
+func (UnimplementedAuthServiceHandler) RegisterAuthority(context.Context, *v1.RegisterAuthorityRequest) (*v1.RegisterAuthorityResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.RegisterAuthority is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) RevokeAuthority(context.Context, *connect.Request[v1.RevokeAuthorityRequest]) (*connect.Response[v1.RevokeAuthorityResponse], error) {
+func (UnimplementedAuthServiceHandler) RevokeAuthority(context.Context, *v1.RevokeAuthorityRequest) (*v1.RevokeAuthorityResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.RevokeAuthority is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) RevokeCredential(context.Context, *connect.Request[v1.RevokeCredentialRequest]) (*connect.Response[v1.RevokeCredentialResponse], error) {
+func (UnimplementedAuthServiceHandler) RevokeCredential(context.Context, *v1.RevokeCredentialRequest) (*v1.RevokeCredentialResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.RevokeCredential is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) ListAuthorities(context.Context, *connect.Request[v1.ListAuthoritiesRequest]) (*connect.Response[v1.ListAuthoritiesResponse], error) {
+func (UnimplementedAuthServiceHandler) ListAuthorities(context.Context, *v1.ListAuthoritiesRequest) (*v1.ListAuthoritiesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.ListAuthorities is not implemented"))
 }
 
-func (UnimplementedAuthServiceHandler) SignOut(context.Context, *connect.Request[v1.SignOutRequest]) (*connect.Response[v1.SignOutResponse], error) {
+func (UnimplementedAuthServiceHandler) SignOut(context.Context, *v1.SignOutRequest) (*v1.SignOutResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("symbolon.v1.AuthService.SignOut is not implemented"))
 }

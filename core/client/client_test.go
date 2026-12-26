@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -307,6 +308,15 @@ func TestTransport(t *testing.T) {
 		before := f.count("/symbolon.v1.VaultService/PutItemBlobs")
 		_, blobs := revs(tc.n, tc.size)
 		ok(t, s.PutBlobs(ctx, vault, blobs...))
+		refs := []sync.BlobRef{{Item: logs.NewID()}} // absent
+		for _, b := range blobs {
+			refs = append(refs, sync.BlobRef{Item: b.Item, Rev: b.Rev, Hash: crypto.Hash(b.Bytes)})
+		}
+		back, err := s.GetBlobs(ctx, vault, refs)
+		ok(t, err)
+		if !reflect.DeepEqual(back, blobs) && len(back)+len(blobs) > 0 {
+			t.Errorf("%s: %d of %d revisions read back in order", tc.name, len(back), len(blobs))
+		}
 		if got := f.count("/symbolon.v1.VaultService/PutItemBlobs") - before; got != tc.requests {
 			t.Errorf("%s: %d requests, want %d", tc.name, got, tc.requests)
 		}

@@ -335,7 +335,7 @@ func (m *MachineSession) GetHeads(ctx context.Context, vault sync.ID, from uint6
 // GetBlobs implements sync.Transport for a granted vault.
 func (m *MachineSession) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
 	s := m.s
-	return s.collectBlobs(refs, func(batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
+	return s.collectBlobs(ctx, refs, func(ctx context.Context, batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
 		r, err := unary(ctx, s, s.svc.machine.GetGrantedItemBlobs, &symbolonv1.GetGrantedItemBlobsRequest{
 			VaultId: vault[:], Refs: batch})
 		return r.GetBlobs(), err

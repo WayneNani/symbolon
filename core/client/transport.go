@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
+	"sync/atomic"
+
+	"golang.org/x/sync/errgroup"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -26,6 +30,7 @@ const (
 	envelopePage   = 64
 	gossipPage     = 64
 	blobBatch      = 256     // revisions per request
+	blobParallel   = 4       // requests for revisions at a time
 	blobBatchBytes = 3 << 19 // bytes of the revisions in one PutItemBlobs, below maxRequest and above maxBlob
 	recoveryPage   = 256
 )
@@ -41,21 +46,21 @@ func checkSize(b []byte, limit int) error {
 	return nil
 }
 
-// pager tracks the bytes and the cursor of a list operation that follows server pages.
+// pager tracks the bytes of a list operation that follows server pages, also of several at a time.
 type pager struct {
-	total, max int
+	total atomic.Int64
+	max   int64
 }
 
 // add counts n bytes against the limit of the operation.
 func (p *pager) add(n int) error {
-	p.total += n
-	if p.total > p.max {
+	if p.total.Add(int64(n)) > p.max {
 		return ErrLimit
 	}
 	return nil
 }
 
-func (s *Session) pager() *pager { return &pager{max: s.c.maxTotal} }
+func (s *Session) pager() *pager { return &pager{max: int64(s.c.maxTotal)} }
 
 // more checks a page boundary: a page that announces more must advance the cursor (next > cur) and not be empty.
 func more(hasMore bool, n int, advanced bool) (bool, error) {
@@ -285,24 +290,43 @@ func (s *Session) PutHead(ctx context.Context, vault sync.ID, h sync.HeadAppend)
 
 // GetBlobs implements sync.Transport.
 func (s *Session) GetBlobs(ctx context.Context, vault sync.ID, refs []sync.BlobRef) ([]sync.BlobData, error) {
-	return s.collectBlobs(refs, func(batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
+	return s.collectBlobs(ctx, refs, func(ctx context.Context, batch []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error) {
 		res, err := unary(ctx, s, s.svc.vault.GetItemBlobs, &symbolonv1.GetItemBlobsRequest{VaultId: vault[:], Refs: batch})
 		return res.GetBlobs(), err
 	})
 }
 
-// collectBlobs fetches the revisions in requests of at most blobBatch. A response may end early (the server's limit in
-// bytes): what it lacks is asked for again, until a response brings none of the revisions. Those left then are absent.
-func (s *Session) collectBlobs(refs []sync.BlobRef, fetch func([]*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error)) ([]sync.BlobData, error) {
+// collectBlobs fetches the revisions in requests of at most blobBatch, blobParallel at a time.
+func (s *Session) collectBlobs(ctx context.Context, refs []sync.BlobRef, fetch fetchBlobs) ([]sync.BlobData, error) {
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(blobParallel)
+	batches := slices.Collect(slices.Chunk(refs, blobBatch))
+	parts := make([][]sync.BlobData, len(batches))
 	p := s.pager()
+	for i, batch := range batches {
+		g.Go(func() (err error) {
+			parts[i], err = collectBatch(ctx, p, batch, fetch)
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.Concat(parts...), nil
+}
+
+type fetchBlobs func(context.Context, []*symbolonv1.ItemRef) ([]*symbolonv1.ItemBlob, error)
+
+// collectBatch fetches at most blobBatch revisions. A response may end early (the server's limit in bytes): what it lacks
+// is asked for again, until a response brings none of the revisions. Those left then are absent.
+func collectBatch(ctx context.Context, p *pager, refs []sync.BlobRef, fetch fetchBlobs) ([]sync.BlobData, error) {
 	var out []sync.BlobData
 	for len(refs) > 0 {
-		n := min(blobBatch, len(refs))
-		var batch []*symbolonv1.ItemRef
-		for _, r := range refs[:n] {
-			batch = append(batch, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev, BlobHash: r.Hash[:]})
+		req := make([]*symbolonv1.ItemRef, 0, len(refs))
+		for _, r := range refs {
+			req = append(req, &symbolonv1.ItemRef{ItemId: r.Item[:], Rev: r.Rev, BlobHash: r.Hash[:]})
 		}
-		blobs, err := fetch(batch)
+		blobs, err := fetch(ctx, req)
 		if err != nil {
 			return nil, err
 		}
@@ -318,16 +342,11 @@ func (s *Session) collectBlobs(refs []sync.BlobRef, fetch func([]*symbolonv1.Ite
 			got[sync.BlobRef{Item: item, Rev: b.GetRev(), Hash: crypto.Hash(b.GetBlob())}] = true
 			out = append(out, sync.BlobData{Item: item, Rev: b.GetRev(), Bytes: b.GetBlob()})
 		}
-		var missing []sync.BlobRef
-		for _, r := range refs[:n] {
-			if !got[r] {
-				missing = append(missing, r)
-			}
+		missing := slices.DeleteFunc(slices.Clone(refs), func(r sync.BlobRef) bool { return got[r] })
+		if len(missing) == len(refs) {
+			break
 		}
-		if len(missing) == n {
-			missing = nil
-		}
-		refs = append(missing, refs[n:]...)
+		refs = missing
 	}
 	return out, nil
 }

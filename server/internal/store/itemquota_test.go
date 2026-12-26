@@ -77,6 +77,11 @@ func TestRule_IQ1_Quota(t *testing.T) {
 	is(t, "gap", w.putBlob(alice, shared, item, 9, n, big), store.ErrSequence)
 	w.wantUsage("after refusals", shared, alice, 4*charge(n), 3*charge(n))
 
+	// Revisions of one call count together: two that fit alone are refused, and none is stored.
+	pair := []store.ItemBlob{{ItemRef: store.ItemRef{Item: rid()}, Blob: rnd(n)}, {ItemRef: store.ItemRef{Item: rid()}, Blob: rnd(n)}}
+	is(t, "two together", w.st.PutItemBlobs(w.ctx, alice.full, shared, store.Quota{Vault: 5 * charge(n), Account: 1 << 30}, pair...), store.ErrVaultFull)
+	w.wantUsage("after two together", shared, alice, 4*charge(n), 3*charge(n))
+
 	carol := w.signUp("carol")
 	is(t, "stranger", w.putBlob(carol, shared, item, 3, n, big), store.ErrForbidden)
 	is(t, "stranger, stored bytes", w.st.PutItemBlobs(w.ctx, carol.full, shared, big, blob), store.ErrForbidden)

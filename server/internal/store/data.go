@@ -171,13 +171,14 @@ type ItemBlob struct {
 // without a blob at rev - 1 is ErrSequence. A revision beyond the quota of the vault or of the writing account is
 // ErrVaultFull or ErrAccountFull (IQ-1).
 func (s *Store) PutItemBlobs(ctx context.Context, id Identity, vault ID, q Quota, blobs ...ItemBlob) error {
+	items, revs, bytes := make([]pgtype.UUID, len(blobs)), make([]int64, len(blobs)), make([][]byte, len(blobs))
+	for i, b := range blobs {
+		items[i], revs[i], bytes[i] = uid(b.Item), b.Rev, b.Blob
+	}
 	return s.tx(ctx, &id, func(tx pgx.Tx) error {
-		batch := &pgx.Batch{}
-		for _, b := range blobs {
-			batch.Queue("select app.put_item_blob($1, $2, $3, $4, $5, $6)", uid(vault), uid(b.Item), b.Rev, b.Blob, q.Vault,
-				q.Account)
-		}
-		return tx.SendBatch(ctx, batch).Close() // Close reads every result and returns the first error
+		_, err := tx.Exec(ctx, "select app.put_item_blobs($1, $2, $3, $4, $5, $6)", uid(vault), items, revs, bytes, q.Vault,
+			q.Account)
+		return err
 	})
 }
 

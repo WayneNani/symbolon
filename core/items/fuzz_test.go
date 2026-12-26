@@ -95,7 +95,7 @@ func FuzzDecodeSignedHead(f *testing.F) {
 		if (sh.Head.Seq == 0) != (sh.Head.Prev == nil) {
 			t.Fatal("HD-1 shape violated")
 		}
-		if _, err := sh.verify(c.auth); err == nil {
+		if err := sh.Verify(c.auth); err == nil {
 			_, _ = NewVaultState(c.vault).AcceptChain(c.reader, []Step{{Head: b}}, c.blobs)
 		}
 	})

@@ -1184,11 +1184,11 @@ Rate verdoppelt sich alle 10 Sekunden, bis eine Art von Vorgang ihre Grenze rei�
 Anfragen im Server in der letzten Stufe davor.
 
 Gemessen am 2026-12-26 (Desktop-Prozessor mit 8 Kernen, alles auf einem Rechner): Bis 320 Vorgänge je Sekunde dauern 95 % der
-Syncs ohne Neues unter 50 ms, der gespeicherten Einträge unter 100 ms und der ersten Syncs mit 200 Einträgen unter
-0,25 s; bei 640 je Sekunde staut es sich. Server, Datenbank und Geräte teilen sich dabei den Rechner. Nicht enthalten
+Syncs ohne Neues unter 0,15 s, der gespeicherten Einträge unter 0,2 s und der ersten Syncs mit 200 Einträgen unter
+0,3 s; bei 640 je Sekunde staut es sich. Server, Datenbank und Geräte teilen sich dabei den Rechner. Nicht enthalten
 sind das Netz, der Reverse Proxy und die Rate Limits je Client-Adresse (200 Anfragen sofort, dann 20 je Sekunde; der
 Client wartet so lange). Große Arbeiten eines Geräts bleiben darunter: Ein erster Sync mit 4000 Einträgen braucht 23
-Anfragen und 3 s, ein Import von 1000 Einträgen in Schritten zu 100 braucht 50 Anfragen und 5 s.
+Anfragen und 0,5 s, ein Import von 1000 Einträgen in Schritten zu 100 braucht 50 Anfragen und 2 s.
 
 ## Release
 

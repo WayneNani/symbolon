@@ -1835,7 +1835,7 @@ grant execute on function app.fetch_vault_envelopes(uuid, bigint, integer), app.
 --
 -- Both triggers take one lock per vault ("vault-chain:<id>") and read after they hold it: in a volatile function under
 -- read committed every statement sees what was committed when it starts, so the second of two concurrent writers sees
--- the first. The account row comes first, as in the erasure and in app.put_item_blob: the foreign key of the author
+-- the first. The account row comes first, as in the erasure and in app.put_item_blobs: the foreign key of the author
 -- would take it after the lock, while the erasure holds it and waits for the vault's rows. No transaction takes the
 -- lock of the chains together with the one of the memberships or the rows of the quotas.
 --
@@ -2229,8 +2229,8 @@ grant execute on function app.former_peer_upto(uuid) to app_rw;
 --
 -- Every stored revision counts against its vault and its author, with its length and 1 KiB for the rows around it
 -- (index, audit), so that tiny blobs are not free. Two counter tables hold the sums, so no write sums up a vault.
--- app.put_item_blob is the only way to store a revision: it takes the two counter rows, vault before account, compares
--- them with the limits of the server's configuration and stores the blob. Writes to one vault, or by one account, thus
+-- app.put_item_blobs is the only way to store revisions: it takes the two counter rows, vault before account, compares
+-- them with the limits of the server's configuration and stores the blobs. Writes to one vault, or by one account, thus
 -- wait for each other for the length of one insert. Blobs of at most 1 KiB may use a reserve of 1/16 above each limit:
 -- deleting an item writes a small revision first (04 TR-4), and a full vault must stay cleanable.
 ----------------------------------------------------------------------------------------------------------------------
@@ -2296,7 +2296,7 @@ language sql immutable set search_path = app, pg_temp
 as $$ select p_length::bigint + 1024 $$;
 
 -- Keeps the counters: adds what an insert stores and takes off what a purge or an erasure deletes. Locks the vaults'
--- rows before the accounts' rows and each kind by id, like app.put_item_blob.
+-- rows before the accounts' rows and each kind by id, like app.put_item_blobs.
 create function app.count_item_blobs() returns trigger
 language plpgsql security definer set search_path = app, pg_temp
 as $$
@@ -2330,18 +2330,18 @@ create trigger item_blobs_count_insert after insert on app.item_blobs
   referencing new table as changed for each statement execute function app.count_item_blobs();
 create trigger item_blobs_count_delete after delete on app.item_blobs
   referencing old table as changed for each statement execute function app.count_item_blobs();
--- Stores one revision of an item as the current account (04 SY-6, IQ-1). Errors: 42501 no write access; 23505 these
--- bytes are stored already (also when the quota is full: a repeated upload has succeeded); SY001 the revision does not
--- continue the item; SY013 the vault's and SY014 the account's quota is full. The account row is locked first, as the
--- erasure does.
-create function app.put_item_blob(p_vault uuid, p_item uuid, p_rev bigint, p_blob bytea, p_vault_quota bigint,
-                                  p_account_quota bigint) returns void
+-- Stores revisions as the current account, all or none, in the order given: p_items[i] at p_revs[i] with p_blobs[i] (04
+-- SY-6, IQ-1). Errors: 42501 no write access; 23505 the bytes of one are stored already (also when the quota is full: a
+-- repeated upload has succeeded); SY001 a revision does not continue its item; SY013 the vault's and SY014 the account's
+-- quota is full. The account row is locked first, as the erasure does.
+create function app.put_item_blobs(p_vault uuid, p_items uuid[], p_revs bigint[], p_blobs bytea[], p_vault_quota bigint,
+                                   p_account_quota bigint) returns void
 language plpgsql security definer set search_path = app, pg_temp
 as $$
 declare
   v_me uuid := app.current_account_id();
-  v_charge bigint := app.item_charge(octet_length(p_blob));
-  v_reserve integer := case when octet_length(p_blob) <= 1024 then 16 end;
+  v_charge bigint;
+  v_reserve integer;
   v_vault bigint;
   v_account bigint;
 begin
@@ -2352,10 +2352,13 @@ begin
   if not found then
     raise exception using errcode = '42501', message = 'no write access to the vault';
   end if;
-  if exists (select 1 from app.item_blobs b
-              where b.vault_id = p_vault and b.item_id = p_item and b.rev = p_rev and b.blob_hash = sha256(p_blob)) then
+  if exists (select 1 from unnest(p_items, p_revs, p_blobs) as r (item, rev, blob)
+               join app.item_blobs b on b.vault_id = p_vault and b.item_id = r.item and b.rev = r.rev
+                                    and b.blob_hash = sha256(r.blob)) then
     raise exception using errcode = '23505', message = 'revision already stored';
   end if;
+  select sum(app.item_charge(octet_length(r.blob))), case when max(octet_length(r.blob)) <= 1024 then 16 end
+    into v_charge, v_reserve from unnest(p_blobs) as r (blob);
   insert into app.item_usage_vaults (vault_id, bytes) values (p_vault, 0) on conflict do nothing;
   select u.bytes into v_vault from app.item_usage_vaults u where u.vault_id = p_vault for update;
   insert into app.item_usage_accounts (account_id, bytes) values (v_me, 0) on conflict do nothing;
@@ -2366,7 +2369,9 @@ begin
   if v_account + v_charge - coalesce(p_account_quota / v_reserve, 0) > p_account_quota then
     raise exception using errcode = 'SY014', message = 'item quota of the account exceeded';
   end if;
-  insert into app.item_blobs (vault_id, item_id, rev, blob, author_account) values (p_vault, p_item, p_rev, p_blob, v_me);
+  insert into app.item_blobs (vault_id, item_id, rev, blob, author_account)
+  select p_vault, r.item, r.rev, r.blob, v_me
+    from unnest(p_items, p_revs, p_blobs) with ordinality as r (item, rev, blob, n) order by r.n;
 end
 $$;
 
@@ -2403,7 +2408,7 @@ begin
 end
 $$;
 
-grant execute on function app.put_item_blob(uuid, uuid, bigint, bytea, bigint, bigint),
+grant execute on function app.put_item_blobs(uuid, uuid[], bigint[], bytea[], bigint, bigint),
   app.fetch_item_blobs(uuid, uuid[], bigint[], bytea[]) to app_rw;
 
 ----------------------------------------------------------------------------------------------------------------------

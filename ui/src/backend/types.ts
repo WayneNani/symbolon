@@ -32,7 +32,7 @@ import type { LinksBackend } from './links-types';
 import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AgentBackend } from './agent-types';
-import type { SharingBackend } from './sharing-types';
+import type { AccessRequest, SharingBackend } from './sharing-types';
 import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
@@ -461,6 +461,7 @@ export const ALERT_KINDS = [
   'org-invited',
   'vault-contradiction',
   'broken-chain',
+  'vault-waits',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
@@ -508,6 +509,8 @@ export interface SecurityAlert {
   named: string | null;
   /** The titles of the items in doubt. */
   entries: string[];
+  /** The open request of an access alert, which SharingBackend answers; null for others and an emergency that was objected to. */
+  request: AccessRequest | null;
   /** The decision that resolves it; null for a condition that ends only with its cause. */
   decision: AlertDecision | null;
 }

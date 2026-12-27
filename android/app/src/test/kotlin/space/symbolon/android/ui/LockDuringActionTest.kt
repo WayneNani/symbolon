@@ -31,6 +31,7 @@ import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.HolderKey.Group
 import space.symbolon.android.core.HolderKey.Person
 import space.symbolon.android.core.LockState
+import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.RequestDraft
 import space.symbolon.android.push.FakeDistributor
 import space.symbolon.android.push.MemoryPushStore
@@ -174,11 +175,18 @@ class LockDuringActionTest {
     private val end = Alert("x", "registration-unknown", "warning", "abcd", "", "device", emptyList(), "", "", "end")
     private val owed = Alert("x", "broken-chain", "alarm", "", "Haushalt", "invalid", emptyList(), "", "", "complete")
 
+    private val requests: FakeBackend.() -> Unit = {
+        extraAlerts = listOf(FakeBackend.wish, FakeBackend.urgent, FakeBackend.waits)
+    }
+
     private val shared: FakeBackend.() -> Unit = { vaults = vaults + FakeBackend.householdVault }
 
     private val unconfirmed: FakeBackend.() -> Unit = { confirmed = false }
 
-    private val inFamily: FakeBackend.() -> Unit = { orgs = listOf(FakeBackend.familyOrg) }
+    private val inFamily: FakeBackend.() -> Unit = {
+        orgs = listOf(FakeBackend.familyOrg)
+        ownRequests = listOf(OwnAccessRequest("p", false, "read", "", "Umzug"))
+    }
 
     private val emergency: FakeBackend.() -> Unit = { emergency = FakeBackend.emergencyAccess }
 
@@ -239,6 +247,19 @@ class LockDuringActionTest {
         Case("confirm", { addKey(); go { addKey("YubiKey", FakeBackend.KEY_PIN) } }, { keyUnconfirmed = true }) { vm.confirm() },
         Case("openMenu") { vm.openMenu() },
         Case("confirm", { alerts(); vm.askDecide("x") }, { extraAlerts = listOf(end) }) { vm.confirm() },
+        Case("confirm", { alerts(); vm.askRefuse(FakeBackend.wish) }, requests) { vm.confirm() },
+        Case("confirm", { alerts(); vm.askRefuse(FakeBackend.urgent) }, requests) { vm.confirm() },
+        Case("confirm", { alerts(); vm.askRefuse(FakeBackend.urgent) }, { requests(); seenInEmergency = exposed }) { vm.confirm() },
+        Case("grant", { alerts(); vm.openGrant(FakeBackend.wish) }, requests) { vm.grant("read", End.Days(1)) },
+        Case("grant", { alerts(); vm.openGrant(FakeBackend.wish) }, { requests(); requestAnswerError = ErrorCode.UNAVAILABLE }) {
+            vm.grant("read", End.Days(1))
+        },
+        Case("openRelease", { alerts() }, requests) { vm.openRelease(FakeBackend.waits) },
+        Case("release", { alerts(); go { openRelease(FakeBackend.waits) } }, requests) { vm.release() },
+        Case("openRequestAccess", { family() }, inFamily) { vm.openRequestAccess() },
+        Case("requestAccess", { family(); go { openRequestAccess() } }, inFamily) {
+            vm.requestAccess("p", "read", End.Days(7), "Rechnung", false)
+        },
         Case("confirmDevice", backend = { confirmed = false }) { vm.confirmDevice() },
         Case("openAgentList", backend = { agentList = listOf(agentInfo) }) { vm.openAgentList() },
         Case("confirm", { go { openAgentList() }; vm.askRevokeAgent(agentInfo.id) }, { agentList = listOf(agentInfo) }) {
@@ -393,7 +414,7 @@ class LockDuringActionTest {
         assertEquals(what, s.locked(), s)
         assertFalse(what, s.busy)
         for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "mara", "Eltern", "Familie", "Verein", FakeBackend.BACKUP_CODE, "Laptop",
-            "alice", "Werkstatt", FakeBackend.ANSWER_SECRET, FakeBackend.sheet.codes[0], "Zwischenablage")) {
+            "alice", "Werkstatt", "Projekt", "tom", "kim", FakeBackend.ANSWER_SECRET, FakeBackend.sheet.codes[0], "Zwischenablage")) {
             assertFalse("$what: ${s.message}", s.message.orEmpty().contains(name))
         }
         assertFalse(what, s.toString().contains("Mail"))
@@ -414,7 +435,7 @@ class LockDuringActionTest {
     fun everyActionIsInTheTable() {
         val own = setOf("unlock", "lock", "startPairing", "cancelPairing", "startAccount", "confirmAccount", "startRecovery",
             "finishRecovery", "cancelSetup", "startKeySignIn", "signInWithKey") // tested below
-        val files = listOf("Family", "Emergency", "Account", "Request", "Setup", "Key").map { Class.forName("space.symbolon.android.ui.${it}ActionsKt") }
+        val files = listOf("Family", "Emergency", "Account", "Request", "Setup", "Key", "Access").map { Class.forName("space.symbolon.android.ui.${it}ActionsKt") }
         val actions = (files + AppViewModel::class.java).flatMap { it.declaredMethods.toList() }
             .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.returnType == Job::class.java }
             .filter { '$' !in it.name } // an internal function
@@ -527,7 +548,8 @@ class LockDuringActionTest {
             { askApproveEmergency(FakeBackend.readyRequest) }, { saveBackup({ 9 }, {}) },
             { edit { it.addField("text") } }, { chooseSetup(SetupStep.Create) }, { cancelSetup() }, { openNewRequest() },
             { askAccept(FakeBackend.answer) }, { askDiscard(FakeBackend.answer) }, { askEndRequest(FakeBackend.request) },
-            { setRecognised(true) }, { openAddKey() }, { cancelKey() }, { askDeleteAccount() }, { confirm("alice") })
+            { setRecognised(true) }, { openAddKey() }, { cancelKey() }, { askRefuse(FakeBackend.wish) }, { openGrant(FakeBackend.wish) },
+            { openRelease(FakeBackend.waits) }, { openRequestAccess() }, { chooseEnd(End.Days(1)) }, { askDeleteAccount() }, { confirm("alice") })
         events.forEachIndexed { i, event ->
             go(event)
             val s = vm.state.value

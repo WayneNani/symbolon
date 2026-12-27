@@ -64,10 +64,12 @@ func (*App).CreateVault(string, string) (string, error)
 func (*App).DecideAgent(string, string, bool) (error)
 func (*App).DeclinePairing() (error)
 func (*App).DeleteAccount(string) (*Deletion, error)
+func (*App).DenyRequest(string, string) (error)
 func (*App).Diff(string, int64, int64) (*DiffList, error)
 func (*App).DiscardRecoveryCodes() (error)
 func (*App).DiscardSubmission(string, int) (error)
 func (*App).Emergency() (*EmergencyView, error)
+func (*App).EndBreakGlass(string, string) (*ExposedItemList, error)
 func (*App).ExpectPairing() (error)
 func (*App).FinishEmergency() (error)
 func (*App).FinishIdPLogin(string) (*IdPLoginResult, error)
@@ -75,6 +77,7 @@ func (*App).FinishKeySignIn(string) (error)
 func (*App).FinishRecovery(string) (error)
 func (*App).GeneratePassword() (string, error)
 func (*App).GenerateSSHKey(string, string, string, string) (string, error)
+func (*App).GrantRequest(string, string, string, string, string) (error)
 func (*App).History(string) (*History, error)
 func (*App).IdPOrgs() (*IdPOrgList, error)
 func (*App).InviteMember(string) (string, error)
@@ -91,6 +94,7 @@ func (*App).OpenURL(string, int) (error)
 func (*App).OrgDetails(string) (*OrgView, error)
 func (*App).Orgs() (*OrgList, error)
 func (*App).Overview() (*Overview, error)
+func (*App).OwnAccessRequests() (*OwnAccessRequestList, error)
 func (*App).PreviewDeviceRemoval(string) (*DeviceRemoval, error)
 func (*App).PreviewUnshare(string, string) (*RemovalPreview, error)
 func (*App).PurgeItem(string) (error)
@@ -100,9 +104,11 @@ func (*App).ReceivePairing(string) (*PairingRequest, error)
 func (*App).ReceivePairingQR(string) (*PairingRequest, error)
 func (*App).RegisterPush(string, []byte, []byte) (error)
 func (*App).ReleaseOrg(string) (error)
+func (*App).ReleaseVault(string) (error)
 func (*App).RemoveAttachment(string, string) (error)
 func (*App).RemoveDevice(string) (error)
 func (*App).RemoveMember(string, string) (*Approval, error)
+func (*App).RequestAccess(string, string, string, string, bool) (error)
 func (*App).RequestEmergency(string) (error)
 func (*App).RequestInbox() (*SubmissionList, error)
 func (*App).RequestLinks() (*RequestLinkList, error)
@@ -129,7 +135,7 @@ func (*App).Settings() (*Settings, error)
 func (*App).Setup() (*Setup, error)
 func (*App).SetupEmergency(string, int, int) (error)
 func (*App).ShareLinks() (*ShareLinkList, error)
-func (*App).ShareVault(string, string, string) (error)
+func (*App).ShareVault(string, string, string, string) (error)
 func (*App).ShareVaultWithGroup(string, string, string, string, string) (error)
 func (*App).StartAccount(string, string, string, string, string) (*RecoverySheet, error)
 func (*App).StartConfirmation() (string, error)
@@ -148,6 +154,7 @@ func (*App).UnshareVault(string, string) (*ExposedItemList, error)
 func (*App).UpdateItem(string, *ItemDraft) (error)
 func (*App).VaultAccess(string) (*VaultAccess, error)
 func (*App).VaultReads(string) (*VaultReadList, error)
+func (*App).VaultRelease(string) (*VaultRelease, error)
 func (*App).VerifyContact(string, string) (error)
 func (*App).WaitingVaults(string) (*WaitingVaultList, error)
 func (*App).WithdrawProposal(string, string, bool) (error)
@@ -188,6 +195,8 @@ func (*OrgList).Get(int) (*Org)
 func (*OrgList).Len() (int)
 func (*OrgMemberList).Get(int) (*OrgMember)
 func (*OrgMemberList).Len() (int)
+func (*OwnAccessRequestList).Get(int) (*OwnAccessRequest)
+func (*OwnAccessRequestList).Len() (int)
 func (*PolicyChangeList).Get(int) (*PolicyChange)
 func (*PolicyChangeList).Len() (int)
 func (*ProposalList).Get(int) (*Proposal)
@@ -248,6 +257,7 @@ interface SecurityKey.Write([]byte) (error)
 interface SecurityKeys.Count() (int)
 interface SecurityKeys.Open(int) (SecurityKey, error)
 interface URLOpener.OpenURL(string) (error)
+type AccessRequest struct {VaultID string; RequestID string; Hash string; AccountID string; Role string; Until string; Unmatched bool}
 type Account struct {Handle string; Server string; Device string}
 type AccountHistory struct {Head string; Own string}
 type Agent struct {ID string; Name string; Fingerprint string; Vault string; State string; ExpiresAt string; Secrets *AgentSecretList}
@@ -259,7 +269,7 @@ type AgentRule struct {Methods *StringList; Path string}
 type AgentRuleList struct {}
 type AgentSecret struct {Handle string; Secret string; Destination string; Plain bool; WindowSeconds int}
 type AgentSecretList struct {}
-type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; Own string; Named string; Entries *StringList; At string; Until string; Decision string}
+type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; Own string; Named string; Entries *StringList; At string; Until string; Decision string; Request *AccessRequest}
 type AlertList struct {}
 type App struct {}
 type Approval struct {Done bool; Approvals int; Needed int64}
@@ -312,6 +322,8 @@ type OrgMember struct {ID string; Name string; Role string; Pin string; Devices 
 type OrgMemberList struct {}
 type OrgView struct {ID string; Name string; Role string; Threshold int64; Admins int; Members *OrgMemberList; Groups *OrgGroupList; Applicants *OrgMemberList; Invited int; Proposals *ProposalList; Stuck *StringList}
 type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool; Waiting int; MoreWaiting bool}
+type OwnAccessRequest struct {VaultID string; Emergency bool; Role string; Until string; Reason string; At string}
+type OwnAccessRequestList struct {}
 type PairingRequest struct {AuthorityID string; Name string; Storage string}
 type PastAuthority struct {Name string; Kind string; Count int; AddedAt string; AddedBy string; RemovedAt string; Current bool}
 type PolicyChange struct {Key string; Old string; New string}
@@ -340,7 +352,7 @@ type Transparency struct {On bool; Generation int64; PQLow bool; Size int64; Wit
 type TrashList struct {}
 type TrashedItem struct {ID string; VaultID string; Type string; Title string; TrashedAt string; PurgeAt string; Writable bool}
 type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
-type VaultAccess struct {Name string; Owner string; Manage bool; Role string; Machines int; Members *VaultMemberList; Candidates *VaultMemberList; Groups *VaultGroupList}
+type VaultAccess struct {Name string; Owner string; Manage bool; Role string; Machines int; Members *VaultMemberList; Candidates *VaultMemberList; Groups *VaultGroupList; OfOrg bool}
 type VaultGroup struct {OrgID string; GroupID string; Name string; Org string; People *VaultMemberList; Holding *StringList}
 type VaultGroupList struct {}
 type VaultList struct {}
@@ -348,9 +360,10 @@ type VaultMember struct {ID string; Name string; Pin string; Role string; Until 
 type VaultMemberList struct {}
 type VaultRead struct {At string; Who string; Machine bool; Kind string; Title string}
 type VaultReadList struct {}
+type VaultRelease struct {Accounts *StringList; Entries *WaitingChangeList; Changes *WaitingChangeList; New int64; Allowed bool}
 type Version struct {Rev int64; By string; Change string; ChangedPaths *StringList; Current bool}
 type VersionList struct {}
-type WaitingChange struct {Seq int64; Account string}
+type WaitingChange struct {Seq int64; Account string; Type string}
 type WaitingChangeList struct {}
 type WaitingVault struct {ID string; Kind string; OwnerID string; OwnerName string; SafetyNumber string; Role string; Problem string}
 type WaitingVaultList struct {Next string}

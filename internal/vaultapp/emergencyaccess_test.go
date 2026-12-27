@@ -171,7 +171,7 @@ func TestEmergencyApprove(t *testing.T) {
 	hash := logs.Hash{}.String()
 	for _, c := range [][2]string{{id, "zz"}, {id, hash[2:]}, {id, hash + "00"}, {id, hash + "zz"}, {"zz", hash},
 		{"zz", hash + "zz"}, {"zz", "00"}} {
-		wantCode(t, x.b.ApproveEmergency(c[0], c[1]), CodeNotFound)
+		wantCode(t, x.app.s.approveEmergency(w.ctx, c[0], c[1]), CodeNotFound)
 	}
 	if w.net.calls != calls {
 		t.Fatal("the server was asked for something that names no request")

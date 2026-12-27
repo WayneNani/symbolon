@@ -99,6 +99,28 @@ interface VaultBackend {
      */
     fun resolveAlert(id: String, decision: String)
 
+    /**
+     * Answers the request of an alert with an access: [role] "read" or "write", [until] an RFC 3339 time or "" for no end.
+     * [ErrorCode.CHANGED] if the request is not the one with [hash] any more.
+     */
+    fun grantRequest(vaultId: String, requestId: String, hash: String, role: String, until: String)
+    fun denyRequest(vaultId: String, requestId: String)
+
+    /** Objects to an emergency request, for good; returns the items the account could read if it had the access already. */
+    fun endBreakGlass(vaultId: String, accountId: String): List<ExposedItem>
+
+    /** Asks for access to a vault of an org; in an [emergency] as somebody whom its admins named for that. */
+    fun requestAccess(vaultId: String, role: String, until: String, reason: String, emergency: Boolean)
+
+    /** The own requests that are open, as the server states them. */
+    fun ownAccessRequests(): List<OwnAccessRequest>
+
+    /** What the release of the vault of an alert "vault-waits" accepts. */
+    fun vaultRelease(alertId: String): VaultRelease
+
+    /** Releases what [vaultRelease] returned last; [ErrorCode.CHANGED] if something came after that. */
+    fun releaseVault(alertId: String)
+
     /** The question a running operation waits for (spec/04 HD-12); null without one. */
     fun brokenChain(): BrokenChain?
 
@@ -302,7 +324,7 @@ interface VaultBackend {
     fun vaultAccess(vaultId: String): VaultAccess
 
     /** [ErrorCode.CHANGED]: the account holds the vault already. */
-    fun shareVault(vaultId: String, accountId: String, role: String)
+    fun shareVault(vaultId: String, accountId: String, role: String, until: String)
 
     /**
      * Grants the vault to the members of a group who do not hold it yet. [shown] are the ids of all members the user saw;
@@ -636,6 +658,8 @@ data class VaultAccess(
     val members: List<VaultMember>,
     val candidates: List<VaultMember>,
     val groups: List<VaultGroup>,
+    /** An org owns the vault: its members ask for access with the id. */
+    val ofOrg: Boolean = false,
 ) {
     val canAdd: Boolean get() = manage && machines == 0
 
@@ -658,7 +682,40 @@ data class ExposedItem(
     val line: String = "",
 )
 
-data class WaitingChange(val seq: Long, val account: String)
+/** A change of [account] number [seq]; [type] is the kind of a change to who holds the vault, "" for one to its items. */
+data class WaitingChange(val seq: Long, val account: String, val type: String = "")
+
+/** What the release of a waiting vault accepts: [new] of the [changes] were never seen here. Not [allowed]: another admin must. */
+data class VaultRelease(
+    val accounts: List<String>,
+    val entries: List<WaitingChange>,
+    val changes: List<WaitingChange>,
+    val new: Long,
+    val allowed: Boolean,
+)
+
+/**
+ * The open request of an alert; [hash] names exactly what the alert showed. [until] is the end that was asked for, or that a
+ * yes to an emergency request gives. [unmatched]: an emergency request without a setup, by which nobody gets in.
+ */
+data class AccessRequest(
+    val vaultId: String,
+    val requestId: String,
+    val hash: String,
+    val accountId: String,
+    val role: String,
+    val until: String,
+    val unmatched: Boolean = false,
+)
+
+/** An open request of the own account. */
+data class OwnAccessRequest(
+    val vaultId: String,
+    val emergency: Boolean,
+    val role: String,
+    val until: String,
+    val reason: String,
+)
 
 /** An access record of the server; [who] is an account, or a machine by its short id. */
 data class VaultRead(val at: String, val who: String, val machine: Boolean, val kind: String, val title: String)
@@ -867,6 +924,7 @@ data class Alert(
     val named: String = "",
     /** The titles of the items in doubt. */
     val entries: List<String> = emptyList(),
+    val request: AccessRequest? = null,
 )
 
 /** A co-signer (spec/20 CO-1): [keys] one per line; [invalid]: its relayed co-signature does not count (CO-4). */

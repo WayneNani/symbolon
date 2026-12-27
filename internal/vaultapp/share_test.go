@@ -88,7 +88,7 @@ func TestCreateAndShareVault(t *testing.T) {
 		t.Fatalf("candidates %v", got)
 	}
 
-	must(t, b.ShareVault(v, bob, "write"))
+	must(t, b.ShareVault(v, bob, "write", ""))
 	a = x.access(v)
 	if got := rolesOf(a.Members); !slices.Equal(got, []string{"Bob write"}) || a.Members[0].Until != nil {
 		t.Fatalf("members %v", got)
@@ -96,7 +96,7 @@ func TestCreateAndShareVault(t *testing.T) {
 	if got := personsOf(a.Candidates); slices.Contains(got, "Bob verified") {
 		t.Fatalf("a member is a candidate: %v", got)
 	}
-	wantCode(t, b.ShareVault(v, bob, "read"), CodeChanged)
+	wantCode(t, b.ShareVault(v, bob, "read", ""), CodeChanged)
 
 	// Carol got the vault from another admin since the last sync.
 	carol := w.net.handles["carol"]
@@ -106,7 +106,7 @@ func TestCreateAndShareVault(t *testing.T) {
 	_, err = w.phone.eng.SyncVault(w.ctx, id)
 	must(t, err)
 	must(t, w.phone.eng.Grant(w.ctx, w.phone.d, id, []sync.Share{{Account: carol, Role: logs.RoleRead}}))
-	wantCode(t, b.ShareVault(v, carol.String(), "read"), CodeChanged)
+	wantCode(t, b.ShareVault(v, carol.String(), "read", ""), CodeChanged)
 	_, err = b.UnshareVault(v, []string{carol.String()})
 	must(t, err)
 
@@ -152,7 +152,7 @@ func TestCreateAndShareVault(t *testing.T) {
 	wantCode(t, err, CodeNotFound)
 	_, err = b.PreviewUnshare(v, nil)
 	wantCode(t, err, CodeNotFound)
-	must(t, b.ShareVault(v, bob, "read")) // back again
+	must(t, b.ShareVault(v, bob, "read", "")) // back again
 }
 
 func TestCreateVaultNames(t *testing.T) {
@@ -295,11 +295,11 @@ func TestVaultAccessOfOthers(t *testing.T) {
 	bob := f.bob.acct().String()
 	_, err := x.b.GetVaultReads(f.shared.String())
 	wantCode(t, err, CodeInvalid)
-	if x.b.ShareVault(f.shared.String(), bob, "read") == nil {
+	if x.b.ShareVault(f.shared.String(), bob, "read", "") == nil {
 		t.Fatal("shared a vault of others")
 	}
 	for _, id := range []string{f.phone.personal().String(), "zz", logs.NewID().String()} {
-		wantCode(t, x.b.ShareVault(id, bob, "read"), CodeNotFound)
+		wantCode(t, x.b.ShareVault(id, bob, "read", ""), CodeNotFound)
 		_, err := x.b.UnshareVault(id, []string{bob})
 		wantCode(t, err, CodeNotFound)
 	}
@@ -311,14 +311,14 @@ func TestVaultAccessOfOthers(t *testing.T) {
 		_, err = x.b.GetVaultReads(id)
 		wantCode(t, err, CodeNotFound)
 	}
-	wantCode(t, x.b.ShareVault(f.secrets.String(), bob, "owner"), CodeInvalid)
-	if x.b.ShareVault(f.secrets.String(), "zz", "read") == nil {
+	wantCode(t, x.b.ShareVault(f.secrets.String(), bob, "owner", ""), CodeInvalid)
+	if x.b.ShareVault(f.secrets.String(), "zz", "read", "") == nil {
 		t.Fatal("shared with nobody")
 	}
 
 	unconfirm(t, x)
 	calls := f.net.calls
-	wantCode(t, x.b.ShareVault(f.secrets.String(), bob, "read"), CodeInvalid)
+	wantCode(t, x.b.ShareVault(f.secrets.String(), bob, "read", ""), CodeInvalid)
 	_, err = x.b.UnshareVault(f.secrets.String(), []string{bob})
 	wantCode(t, err, CodeInvalid)
 	_, err = x.b.AddContact("bob")
@@ -340,7 +340,7 @@ func TestVaultReads(t *testing.T) {
 	v, err := tm.x.b.CreateVault("Haus", "shared", "")
 	must(t, err)
 	id, _ := parseID(v)
-	must(t, tm.x.b.ShareVault(v, tm.bob.acct().String(), "read"))
+	must(t, tm.x.b.ShareVault(v, tm.bob.acct().String(), "read", ""))
 	_, err = tm.x.b.CreateItem(v, ItemDraft{Type: items.TypeNote, Title: "wlan"})
 	must(t, err)
 	_, err = tm.bob.eng.LoadVaultKeys(tm.w.ctx, tm.bob.d, id)
@@ -541,7 +541,7 @@ func TestShareWithMachines(t *testing.T) {
 	if a := tm.x.access(v); a.Machines != 1 || len(a.Members) != 0 || !a.Manage {
 		t.Fatalf("access %+v", a)
 	}
-	wantCode(t, b.ShareVault(v, tm.bob.acct().String(), "read"), CodeInvalid)
+	wantCode(t, b.ShareVault(v, tm.bob.acct().String(), "read", ""), CodeInvalid)
 }
 
 // TestShareFailures: whatever call fails while a vault is created, shared or taken away, the view follows the log.
@@ -582,12 +582,12 @@ func TestShareFailures(t *testing.T) {
 			}
 		}
 	}
-	each(func() error { return b.ShareVault(v, bob, "write") }, func(a VaultAccess) bool { return len(a.Members) == 1 })
+	each(func() error { return b.ShareVault(v, bob, "write", "") }, func(a VaultAccess) bool { return len(a.Members) == 1 })
 	each(func() error { _, err := b.UnshareVault(v, []string{bob}); return err }, func(a VaultAccess) bool { return len(a.Members) == 0 })
 
 	// Locked: nothing of it is left to change.
 	tm.x.app.Lock()
-	wantCode(t, b.ShareVault(v, bob, "read"), CodeLocked)
+	wantCode(t, b.ShareVault(v, bob, "read", ""), CodeLocked)
 	_, err = b.UnshareVault(v, []string{bob})
 	wantCode(t, err, CodeLocked)
 }

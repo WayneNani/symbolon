@@ -1,6 +1,17 @@
 import type { ContactView } from './contacts-types';
-import type { ExposedItem, RemovalPreview, SharingBackend, VaultAccess, VaultMember, VaultRead, VaultRole } from './sharing-types';
-import { BackendError, type BackendErrorCode, type ItemSummary, type VaultSummary } from './types';
+import type {
+  ExposedItem,
+  OwnAccessRequest,
+  RemovalPreview,
+  Responder,
+  SharingBackend,
+  VaultAccess,
+  VaultMember,
+  VaultRead,
+  VaultRelease,
+  VaultRole,
+} from './sharing-types';
+import { BackendError, type BackendErrorCode, type ItemSummary, type SecurityAlert, type VaultSummary } from './types';
 
 /** What the sample sharing needs from the FakeBackend. */
 export interface SharingHost {
@@ -10,9 +21,16 @@ export interface SharingHost {
   vaults: () => VaultSummary[];
   contacts: () => ContactView[];
   items: (vaultId: string) => ItemSummary[];
+  alerts: () => SecurityAlert[];
+  /** Takes the alerts away that a decision ended. */
+  settle: (of: (alert: SecurityAlert) => boolean) => void;
 }
 
-type Shape = Pick<VaultAccess, 'owner' | 'manage' | 'role' | 'machines'> & { members: Record<string, VaultRole> };
+type Shape = Pick<VaultAccess, 'owner' | 'manage' | 'role' | 'machines'> & {
+  members: Record<string, VaultRole>;
+  until?: Record<string, string>;
+  responders?: Responder[];
+};
 
 const OWN: Shape = { owner: '', manage: true, role: 'admin', machines: 0, members: {} };
 
@@ -26,6 +44,16 @@ export class FakeSharing implements SharingBackend {
   fail: BackendErrorCode | null = null;
   /** Test hook: what previewRemoval shows. */
   preview: RemovalPreview = { changes: [], unknown: false };
+  /** Test hook: the open requests of the own account. */
+  own: OwnAccessRequest[] = [];
+  /** Test hook: what the release of a waiting vault accepts. */
+  release: VaultRelease = {
+    accounts: ['Kim'],
+    entries: [{ seq: 6, type: 'set-role', account: 'Kim' }],
+    changes: [{ seq: 41, account: 'Kim' }],
+    new: 1,
+    allowed: true,
+  };
 
   private readonly shapes: Record<string, Shape> = {
     household: { ...OWN, members: { a2: 'write', a3: 'read' } },
@@ -78,16 +106,18 @@ export class FakeSharing implements SharingBackend {
   getAccess(vaultId: string): Promise<VaultAccess> {
     return this.call(() => {
       const { name, shape } = this.vault(vaultId);
-      const { members: roles, ...rest } = shape;
+      const { members: roles, until = {}, responders = [], ...rest } = shape;
       const contacts = this.host.contacts();
       const members: VaultMember[] = contacts
         .filter((c) => c.accountId in roles)
-        .map((c) => ({ ...person(c), role: roles[c.accountId] as VaultRole, until: null }));
+        .map((c) => ({ ...person(c), role: roles[c.accountId] as VaultRole, until: until[c.accountId] ?? null }));
       const { members: parents, ...group } = PARENTS;
       return {
         ...rest,
         name,
         members,
+        ofOrg: shape.owner.startsWith('Team'),
+        responders,
         candidates: shape.manage ? contacts.filter((c) => !(c.accountId in roles)).map(person) : [],
         groups: shape.manage
           ? [{ ...group, people: contacts.filter((c) => parents.includes(c.accountId)).map(person), holding: parents.filter((id) => id in roles) }]
@@ -96,13 +126,76 @@ export class FakeSharing implements SharingBackend {
     });
   }
 
-  share(vaultId: string, accountId: string, role: VaultRole): Promise<void> {
+  share(vaultId: string, accountId: string, role: VaultRole, until: string): Promise<void> {
+    return this.call(() => {
+      this.grant(vaultId, accountId, role, until);
+    });
+  }
+
+  private grant(vaultId: string, accountId: string, role: VaultRole, until: string): void {
+    const { shape } = this.vault(vaultId);
+    if (accountId in shape.members) {
+      throw new BackendError('changed');
+    }
+    shape.members[accountId] = role;
+    if (until !== '') {
+      shape.until = { ...shape.until, [accountId]: until };
+    }
+  }
+
+  setUpEmergencyAccess(vaultId: string, accountId: string, role: VaultRole, wait: number, duration: number): Promise<void> {
     return this.call(() => {
       const { shape } = this.vault(vaultId);
-      if (accountId in shape.members) {
+      const named = this.host.contacts().filter((c) => c.accountId === accountId);
+      shape.responders = [...(shape.responders ?? []), ...named.map((c) => ({ ...person(c), role, wait, duration }))];
+    });
+  }
+
+  endEmergencyAccess(vaultId: string, accountId: string): Promise<ExposedItem[]> {
+    return this.call(() => {
+      const { shape } = this.vault(vaultId);
+      const runs = shape.until?.[accountId] !== undefined; // an access for a time ends with it
+      shape.responders = (shape.responders ?? []).filter((r) => r.accountId !== accountId);
+      this.host.settle((a) => a.kind === 'breakglass-request' && a.request?.accountId === accountId);
+      return runs ? this.take(vaultId, [accountId]) : [];
+    });
+  }
+
+  requestAccess(vaultId: string, role: VaultRole, until: string, reason: string, emergency: boolean): Promise<void> {
+    return this.call(() => {
+      const at = new Date(this.host.now()).toISOString();
+      this.own.push({ vaultId, emergency, role, until: until === '' ? null : until, reason, at });
+    });
+  }
+
+  getOwnRequests(): Promise<OwnAccessRequest[]> {
+    return this.call(() => structuredClone(this.own));
+  }
+
+  grantRequest(vaultId: string, requestId: string, hash: string, role: VaultRole, until: string): Promise<void> {
+    return this.call(() => {
+      const shown = this.host.alerts().find((a) => a.request?.requestId === requestId && a.request.hash === hash);
+      if (shown?.request == null) {
         throw new BackendError('changed');
       }
-      shape.members[accountId] = role;
+      this.grant(vaultId, shown.request.accountId, role, until);
+      this.host.settle((a) => a === shown);
+    });
+  }
+
+  denyRequest(_vaultId: string, requestId: string): Promise<void> {
+    return this.call(() => {
+      this.host.settle((a) => a.request?.requestId === requestId);
+    });
+  }
+
+  getVaultRelease(): Promise<VaultRelease> {
+    return this.call(() => structuredClone(this.release));
+  }
+
+  releaseVault(alertId: string): Promise<void> {
+    return this.call(() => {
+      this.host.settle((a) => a.id === alertId);
     });
   }
 
@@ -123,11 +216,13 @@ export class FakeSharing implements SharingBackend {
   }
 
   remove(vaultId: string, accountIds: string[]): Promise<ExposedItem[]> {
-    return this.call(() => {
-      const { shape } = this.vault(vaultId);
-      shape.members = Object.fromEntries(Object.entries(shape.members).filter(([id]) => !accountIds.includes(id)));
-      return this.host.items(vaultId).map(({ title, type }) => ({ title, type: type ?? '', keyType: '', fingerprint: '', line: '' }));
-    });
+    return this.call(() => this.take(vaultId, accountIds));
+  }
+
+  private take(vaultId: string, accountIds: string[]): ExposedItem[] {
+    const { shape } = this.vault(vaultId);
+    shape.members = Object.fromEntries(Object.entries(shape.members).filter(([id]) => !accountIds.includes(id)));
+    return this.host.items(vaultId).map(({ title, type }) => ({ title, type: type ?? '', keyType: '', fingerprint: '', line: '' }));
   }
 
   getReads(vaultId: string): Promise<VaultRead[]> {

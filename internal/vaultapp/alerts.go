@@ -111,6 +111,8 @@ type SecurityAlert struct {
 	Own     *string  `json:"own"`
 	Named   *string  `json:"named"`
 	Entries []string `json:"entries"`
+	// Request is the open request of an access alert (GrantRequest, DenyRequest, EndBreakGlass); null otherwise.
+	Request *AccessRequest `json:"request"`
 	// Decision is the decision that resolves the alert ("accept", "acknowledge", "end", "veto" or "complete"); null for a
 	// condition that ends only with its cause.
 	Decision *string `json:"decision"`
@@ -457,10 +459,10 @@ func (s *session) accessAlerts() []SecurityAlert {
 			out = append(out, SecurityAlert{ID: fmt.Sprintf("followup:%s:%d", r.Vault, k), Kind: alertFollowupError,
 				Severity: severityWarning, Vault: vault, Detail: string(codeOf(err))})
 		}
-		for _, v := range r.Open {
+		for _, v := range slices.Concat(r.Open, r.Unmatched) {
 			a := SecurityAlert{ID: fmt.Sprintf("request:%s:%s", r.Vault, v.Server.ID), Kind: alertAccessRequest,
 				Severity: severityInfo, Name: s.personName(v.Request.Requester.Account), Vault: vault,
-				Detail: text.Display(v.Request.Reason), At: unixISO(v.Server.Created)}
+				Detail: text.Display(v.Request.Reason), At: unixISO(v.Server.Created), Request: s.accessRequest(r.Vault, v)}
 			if v.Request.Mode == access.ModeBreakGlass {
 				a.Kind, a.Severity, a.At, a.Until = alertBreakGlass, severityAlarm, unixISO(v.Seen), unixISO(v.ReleaseAt)
 			}
@@ -478,6 +480,10 @@ func (s *session) settleAlerts() []SecurityAlert {
 	for _, f := range s.alerts.settle {
 		owed, key := s.layer().OwesAnchor(f.vault)
 		pending, own := s.eng.OwesRotation(f.vault)
+		if errors.Is(f.err, devicelayer.ErrWaitsForRelease) {
+			out = append(out, s.waitsAlert(f.vault))
+			continue
+		}
 		if devicelayer.Damaged(f.err) {
 			// After a restart the log cannot be read before the own anchor: only the error tells that a step is owed.
 			failed := errors.Is(f.err, sync.ErrBrokenHeads)

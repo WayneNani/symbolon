@@ -12,6 +12,7 @@ import {
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
 import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
 import { Icon } from '../components/icons';
+import { RemovedDialog, type Removed } from '../components/removal';
 import { useFailure, useToast } from '../components/toast';
 import { Badge, type Tone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -20,6 +21,7 @@ import { useI18n, type I18n, type MessageKey } from '../i18n';
 import { cn } from '../lib/cn';
 import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
+import { ReleaseAction, RequestActions } from './AccessRequests';
 
 const severityTone: Record<AlertSeverity, Tone> = { alarm: 'bad', warning: 'warn', info: 'neutral' };
 
@@ -35,6 +37,7 @@ export function AlertsView({ onChanged }: { onChanged: () => void }) {
   const backend = useBackend();
   const load = useCallback(() => backend.getAlerts(), [backend]);
   const { state, reload } = useAsync(load);
+  const [removed, setRemoved] = useState<Removed | null>(null); // here, for the alert itself is gone by then
   const changed = () => {
     reload();
     onChanged();
@@ -53,10 +56,16 @@ export function AlertsView({ onChanged }: { onChanged: () => void }) {
       {state.status === 'ok' && state.data.length > 0 && (
         <ul aria-label={t('alerts.title')} className="m-0 flex list-none flex-col gap-2.5 p-0">
           {state.data.map((alert) => (
-            <AlertCard key={alert.id} alert={alert} onResolved={changed} />
+            <AlertCard key={alert.id} alert={alert} onResolved={changed} onRemoved={setRemoved} />
           ))}
         </ul>
       )}
+      <RemovedDialog
+        removed={removed}
+        onClose={() => {
+          setRemoved(null);
+        }}
+      />
     </section>
   );
 }
@@ -83,8 +92,10 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
     case 'breakglass-request':
       return {
         title: t('alerts.breakglass-request.title', params),
-        body: [t(alert.until === null ? 'alerts.breakglass-request.vetoed' : 'alerts.breakglass-request.body', params)],
+        body: [wish(alert, i18n), t(alert.request?.unmatched === true ? 'alerts.breakglass-request.unmatched' : 'alerts.breakglass-request.body', params)],
       };
+    case 'access-request':
+      return { title: t('alerts.access-request.title', params), body: [wish(alert, i18n)] };
     case 'registration-recent':
     case 'registration-unknown':
     case 'registration-removed':
@@ -138,6 +149,16 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
     default:
       return { title: t(`alerts.${alert.kind}.title`, params), body: [t(`alerts.${alert.kind}.body`, params)] };
   }
+}
+
+/** What a request asks for, and why. */
+function wish({ request, detail }: SecurityAlert, { t, dateTime }: I18n): string {
+  const reason = detail === '' ? t('access.reason.none') : t('access.reason', { reason: detail });
+  if (request === null) {
+    return reason;
+  }
+  const until = request.until === null ? t('access.end.none') : t('sharing.until', { date: dateTime(request.until) });
+  return `${t(`sharing.role.${request.role}`)}${request.unmatched ? '' : `, ${until}`}. ${reason}`;
 }
 
 /** What contradicts what in a stopped vault, which items are in doubt and the way out (04 HD-11). */
@@ -194,7 +215,13 @@ function changeLines(changes: AccountChange[], { t }: I18n): string[] {
   return lines.map((l) => (l.count === 1 ? l.text : t('alerts.change.count', { count: l.count, text: l.text })));
 }
 
-function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: () => void }) {
+interface CardProps {
+  alert: SecurityAlert;
+  onResolved: () => void;
+  onRemoved: (removed: Removed) => void;
+}
+
+function AlertCard({ alert, onResolved, onRemoved }: CardProps) {
   const i18n = useI18n();
   const { t, relative } = i18n;
   const backend = useBackend();
@@ -225,6 +252,7 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
         onResolved(); // also after a failure: a veto that the server refused has removed the emergency access all the same
       });
   };
+  const sharing = backend.sharing;
   const serverDecision = alert.decision === 'end' || alert.decision === 'veto' ? alert.decision : null;
   return (
     <li
@@ -237,7 +265,7 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
         <h3 id={headingId} className="m-0 min-w-0 flex-1 text-sm font-semibold break-words">
           {title}
         </h3>
-        {alert.at !== null && <span className="text-xs whitespace-nowrap text-faint">{relative(alert.at, now)}</span>}
+        {alert.at !== null && <span className="text-xs whitespace-nowrap text-faint">{alert.kind === 'access-request' ? t('alerts.byServer', { when: relative(alert.at, now) }) : relative(alert.at, now)}</span>}
       </div>
       {body.map((line) => (
         <p key={line} className="m-0 text-[13px] break-words">
@@ -286,7 +314,11 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
             {t('alerts.complete')}
           </Button>
         )}
-        {alert.decision === null && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}
+        {sharing !== undefined && alert.request !== null && (
+          <RequestActions sharing={sharing} alert={alert} request={alert.request} title={title} onDone={onResolved} onRemoved={onRemoved} />
+        )}
+        {sharing !== undefined && alert.kind === 'vault-waits' && <ReleaseAction sharing={sharing} alert={alert} title={title} onDone={onResolved} />}
+        {alert.decision === null && alert.request === null && alert.kind !== 'vault-waits' && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}
       </div>
       <ConfirmDialog
         request={

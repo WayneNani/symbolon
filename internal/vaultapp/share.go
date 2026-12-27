@@ -33,6 +33,9 @@ type VaultAccess struct {
 	Candidates []VaultPerson `json:"candidates"`
 	// Groups are the groups of the account's orgs whose members can be added or removed together.
 	Groups []VaultGroup `json:"groups"`
+	// OfOrg: an org owns the vault, so that its members can ask for access. Responders may get in in an emergency.
+	OfOrg      bool        `json:"ofOrg"`
+	Responders []Responder `json:"responders"`
 }
 
 // VaultPerson is another account.
@@ -144,7 +147,8 @@ func (s *session) vaultAccess(ctx context.Context, vaultID string) (VaultAccess,
 	vl, own := s.eng.VaultLog(id), s.d.Log().Account()
 	role, _ := vl.RoleAt(own, vl.Head())
 	out := VaultAccess{Name: info.name, Role: string(role), Manage: role == logs.RoleAdmin && s.writable() == nil,
-		Members: []VaultMember{}, Candidates: []VaultPerson{}, Groups: []VaultGroup{}}
+		Members: []VaultMember{}, Candidates: []VaultPerson{}, Groups: []VaultGroup{},
+		OfOrg: vl.Owner().Org != nil, Responders: s.responders(id)}
 	owner := vl.Owner()
 	switch {
 	case owner.Org != nil:
@@ -244,9 +248,13 @@ func (s *session) vaultGroups(ctx context.Context, vault logs.ID, owner *logs.Or
 	return out
 }
 
-// share grants a vault to a contact (05 §8). CodeChanged: the account holds it already, given by another admin or device.
-func (s *session) share(ctx context.Context, vaultID, accountID, role string) error {
+// share grants a vault to a contact (05 §8), until an RFC 3339 time or "" for no end. CodeChanged: the account holds it already, given by another admin or device.
+func (s *session) share(ctx context.Context, vaultID, accountID, role, until string) error {
 	v, r, err := s.shareTarget(vaultID, role)
+	if err != nil {
+		return err
+	}
+	end, err := s.parseUntil(until)
 	if err != nil {
 		return err
 	}
@@ -257,7 +265,7 @@ func (s *session) share(ctx context.Context, vaultID, accountID, role string) er
 	if len(s.layer().Members(v, []logs.ID{id})) > 0 {
 		return CodeChanged
 	}
-	return s.eng.Grant(ctx, s.d, v, []sync.Share{{Account: id, Role: r}})
+	return s.eng.Grant(ctx, s.d, v, []sync.Share{{Account: id, Role: r, Until: end}})
 }
 
 // shareGroup grants a vault to the members of a group who do not hold it yet. shown are the ids of the members the user saw:
@@ -414,8 +422,8 @@ func changing[T any](b *Bindings, fn func(ctx context.Context, s *session) (T, e
 			return none, err
 		}
 		v, err := fn(ctx, s)
-		if refused := Code(""); errors.As(err, &refused) {
-			return v, err // refused before anything was sent
+		if refused := Code(""); errors.As(err, &refused) && refused != CodeChanged && refused != CodeNotFound {
+			return v, err // refused before anything was sent, and not because what the user saw is old
 		}
 		b.app.syncLocked(ctx) // it loads the keys of the SSH agent, too
 		if errors.Is(err, devicelayer.ErrSavedUnread) || errors.Is(err, sync.ErrMirror) {
@@ -441,9 +449,10 @@ func (b *Bindings) GetVaultAccess(vaultID string) (VaultAccess, error) {
 	return on(b, func(ctx context.Context, s *session) (VaultAccess, error) { return s.vaultAccess(ctx, vaultID) })
 }
 
-// ShareVault grants a vault to a contact: role "read", "write" or "admin". "changed" if the contact holds it already.
-func (b *Bindings) ShareVault(vaultID, accountID, role string) error {
-	return follow(b, func(ctx context.Context, s *session) error { return s.share(ctx, vaultID, accountID, role) })
+// ShareVault grants a vault to a contact: role "read", "write" or "admin" (never for a time), until an RFC 3339 time or ""
+// for no end. "changed" if the contact holds it already.
+func (b *Bindings) ShareVault(vaultID, accountID, role, until string) error {
+	return follow(b, func(ctx context.Context, s *session) error { return s.share(ctx, vaultID, accountID, role, until) })
 }
 
 // ShareVaultWithGroup grants a vault to the members of a group who do not hold it yet; accountIDs are the members the user

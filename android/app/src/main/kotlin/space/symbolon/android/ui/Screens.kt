@@ -105,6 +105,7 @@ fun SymbolonScreens(
                     is OrgScreen -> OrgScreens(screen, state, vm)
                     is EmergencyScreen -> EmergencyScreens(screen, state, vm)
                     is AccountScreen -> AccountScreens(screen, state, vm)
+                    is AlertScreen -> AlertScreens(screen, state, vm)
                 }
             }
             state.removed?.let { RemovedDialog(it, vm::closeRemoved) }
@@ -177,6 +178,7 @@ private fun ConfirmDialog(c: Confirm, confirm: (String) -> Unit, dismiss: () -> 
         is EmergencyConfirm -> EmergencyTexts.question(c)
         is AccountConfirm -> AccountTexts.question(c)
         is RequestConfirm -> AccountTexts.question(c)
+        is RefuseRequest -> AccessTexts.refuseQuestion(c)
         is Confirm.Decide -> Texts.decideQuestion(c.alert)
         Confirm.NewState -> Triple(
             "Mit dem Stand des Servers neu beginnen?",

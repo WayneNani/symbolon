@@ -155,6 +155,34 @@ class SharingViewModelTest {
         assertEquals(SharingState(), sharing)
     }
 
+    /** An end counts only for one person who reads or writes; for anybody else the access stays (spec/15 TG-1). */
+    @Test
+    fun sharesForATime() = test {
+        fun shares() = b.calls.filter { it.startsWith("share") }
+        access()
+        go { openAddMember() }
+        go { chooseMember(Person("c2"), "write") }
+        go { chooseEnd(End.At("1969-12-31T23:59:59Z")) }
+        go { share() }
+        assertEquals(AccessTexts.END_OVER, sharing.problem)
+        assertTrue(shares().isEmpty())
+        go { chooseEnd(End.Days(7)) }
+        assertNull(sharing.problem)
+        go { share() }
+        assertEquals(listOf("share h c2 write 1970-01-08T00:00:00Z"), shares())
+        assertEquals("1970-01-08T00:00:00Z", sharing.access!!.members.last().until)
+        go { openAddMember() }
+        assertEquals(End.Never, sharing.end)
+        go { chooseEnd(End.Days(7)) }
+        go { chooseMember(Group("o1", "g1"), "read") }
+        go { share() }
+        go { openAddMember() }
+        go { chooseEnd(End.Days(7)) }
+        go { chooseMember(Person("c4"), "admin") }
+        go { share() }
+        assertEquals(listOf("share-group h o1 g1 c1,c3,c4 read", "share h c4 admin"), shares().drop(1))
+    }
+
     /** An org's admins choose the id of a group: it stands for neither an account nor a group of another org. */
     @Test
     fun aGroupIsNeverTakenForSomebodyElse() = test {

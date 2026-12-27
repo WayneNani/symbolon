@@ -462,6 +462,7 @@ export function sampleData(now: number): FakeData {
           own: null,
           named: null,
           entries: [],
+          request: null,
           decision: 'acknowledge',
         },
       ],

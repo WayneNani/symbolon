@@ -79,6 +79,10 @@ import space.symbolon.android.core.Version
 import space.symbolon.android.core.WaitingPage
 import space.symbolon.android.core.WaitingVault
 import space.symbolon.android.core.Witness
+import space.symbolon.android.core.WaitingChange
+import space.symbolon.android.core.VaultRelease
+import space.symbolon.android.core.OwnAccessRequest
+import space.symbolon.android.core.AccessRequest
 
 /**
  * A backend in memory for the view-model and screen tests: one login with a password and a TOTP (unless
@@ -381,6 +385,51 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         }
         return out
     }
+
+    // Requests for access and a waiting vault (spec/15, spec/03 AN-4): each is one of [extraAlerts], and its answer ends it.
+
+    var requestAnswerError: ErrorCode? = null
+    var release = VaultRelease(listOf("kim"), listOf(WaitingChange(7, "kim", "set-role")), listOf(WaitingChange(12, "kim")), 1, true)
+
+    /** What an emergency access showed before its end. */
+    var seenInEmergency: List<ExposedItem> = emptyList()
+    var ownRequests = emptyList<OwnAccessRequest>()
+
+    private fun answer(call: String, gone: ErrorCode = ErrorCode.NOT_FOUND, ends: (Alert) -> Boolean) {
+        locked()
+        calls += call
+        requestAnswerError?.let { throw BackendException(it) }
+        if (extraAlerts.none(ends)) throw BackendException(gone)
+        extraAlerts = extraAlerts.filterNot(ends)
+    }
+
+    override fun grantRequest(vaultId: String, requestId: String, hash: String, role: String, until: String) =
+        answer("grant $vaultId $requestId $hash $role $until".trimEnd(), ErrorCode.CHANGED) {
+            it.request?.requestId == requestId && it.request.hash == hash
+        }
+
+    override fun denyRequest(vaultId: String, requestId: String) =
+        answer("deny $vaultId $requestId") { it.request?.requestId == requestId }
+
+    override fun endBreakGlass(vaultId: String, accountId: String): List<ExposedItem> {
+        answer("object $vaultId $accountId") { it.request?.accountId == accountId }
+        return seenInEmergency
+    }
+
+    override fun requestAccess(vaultId: String, role: String, until: String, reason: String, emergency: Boolean) =
+        change("request $vaultId $role '$until' '$reason' $emergency")
+
+    override fun ownAccessRequests(): List<OwnAccessRequest> {
+        locked()
+        return ownRequests
+    }
+
+    override fun vaultRelease(alertId: String): VaultRelease {
+        locked()
+        return release
+    }
+
+    override fun releaseVault(alertId: String) = answer("release $alertId") { it.id == alertId }
 
     /** Opens a question as a running operation does; null closes it. */
     fun ask(q: BrokenChain?) {
@@ -1001,10 +1050,10 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
             "admin", 0, emptyList(), access.members + access.candidates, emptyList())
     }
 
-    override fun shareVault(vaultId: String, accountId: String, role: String) {
-        change("share $vaultId $accountId $role")
+    override fun shareVault(vaultId: String, accountId: String, role: String, until: String) {
+        change("share $vaultId $accountId $role $until".trimEnd())
         val (added, rest) = access.candidates.partition { it.id == accountId }
-        access = access.copy(members = access.members + added.map { it.copy(role = role) }, candidates = rest)
+        access = access.copy(members = access.members + added.map { it.copy(role = role, until = until) }, candidates = rest)
     }
 
     override fun shareVaultWithGroup(vaultId: String, orgId: String, groupId: String, shown: List<String>, role: String) =
@@ -1209,6 +1258,15 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
             groups = listOf(VaultGroup("o1", "g1", "Eltern", "Familie", listOf(VaultMember("c1", "mara", "tofu"),
                 VaultMember("c3", "kim", "verified"), VaultMember("c4", "luca", "seen")), listOf("c1", "c3"))),
         )
+
+        /** tom asks for "Projekt" until a day long after today, kim comes in by an emergency, ida asked for one without a setup. */
+        val wish = Alert("request:p:r1", "access-request", "info", "tom", "Projekt", "Umzug", emptyList(), "2026-11-23T10:00:00Z", "",
+            "", request = AccessRequest("p", "r1", "hash1", "c2", "write", "2099-01-03T14:00:00Z"))
+        val urgent = Alert("request:p:r2", "breakglass-request", "alarm", "kim", "Projekt", "Server steht", emptyList(),
+            "2026-11-23T10:00:00Z", "2026-11-23T11:00:00Z", "", request = AccessRequest("p", "r2", "hash2", "c3", "read", "2099-01-03T14:00:00Z"))
+        val vain = urgent.copy(id = "request:p:r3", name = "ida", detail = "", until = "",
+            request = AccessRequest("p", "r3", "hash3", "c5", "write", "", unmatched = true))
+        val waits = Alert("waits:h", "vault-waits", "warning", "", "Haushalt", "", emptyList(), "", "", "")
 
         const val INVITATION = "symbolon-org:7Q2MXW3C"
         const val FINGERPRINT = "4F2A-91C0-77DE-K3XZ"

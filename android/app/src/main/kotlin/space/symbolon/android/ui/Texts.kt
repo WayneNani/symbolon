@@ -138,6 +138,7 @@ object Texts {
         "device-unseen" -> "„${a.name}“ seit 7 Tagen nicht gesehen"
         "breakglass-request" -> "Notfallzugriff angefragt: ${a.name} für „${a.vault}“"
         "access-request" -> "Zugriffsanfrage von ${a.name} für „${a.vault}“"
+        "vault-waits" -> "„${a.vault}“ wartet auf eine Freigabe"
         "access-check-failed" -> "Zugriffe in „${a.vault}“ nicht geprüft"
         "breakglass-released" -> "Notfallzugriff freigegeben: ${a.name} in „${a.vault}“"
         "grant-expired" -> "Befristeter Zugriff von ${a.name} auf „${a.vault}“ beendet"
@@ -201,15 +202,19 @@ object Texts {
                 "entferne das Gerät.",
         )
         "breakglass-request" -> listOf(
-            if (a.until.isEmpty()) {
-                "Grund: ${a.detail}. Die Einrichtung wurde inzwischen beendet; es wird nichts freigegeben."
+            AccessTexts.wish(a.request, a.detail),
+            if (a.request?.unmatched == true) {
+                AccessTexts.unmatched(a.name)
             } else {
-                "Grund: ${a.detail}. Die Freigabe erfolgt automatisch nach der Wartezeit, frühestens " +
-                    "${time(a.until)}. Widersprechen: symbolon breakglass veto."
+                "Widerspricht niemand, kommt der Zugriff nach der Wartezeit, frühestens ${time(a.until)}, sobald danach das " +
+                    "Gerät eines Verwalters synchronisiert."
             },
         )
-        "access-request" ->
-            listOf("Grund: ${a.detail}. Entscheiden: symbolon vault approve oder symbolon vault deny.")
+        "access-request" -> listOf(AccessTexts.wish(a.request, a.detail))
+        "vault-waits" -> listOf(
+            "Jemand hat hier etwas geändert und verwaltet den Tresor nicht mehr. Bis ein Verwalter das freigibt, bleibt der " +
+                "Tresor für alle stehen.",
+        )
         "access-check-failed" -> listOf(
             "Abgelaufene Freigaben oder Notfallanfragen konnten nicht bearbeitet werden: ${errorText(a.detail)} " +
                 "Der nächste Abgleich versucht es erneut.",

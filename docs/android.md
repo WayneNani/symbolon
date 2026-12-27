@@ -29,7 +29,7 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Gruppe | Methoden |
 |---|---|
 | Einrichten | `setup()`, `startPairing(server, handle, deviceName)` → Code (130 Bit), `awaitPairing()`, `cancelPairing()`; neues Konto `startAccount(…)` → Wiederherstellungsblatt, `confirmAccount(code)`; `startRecovery(…)`, `finishRecovery(code)`; mit Sicherheitsschlüssel `startKeySignIn(…)`, `finishKeySignIn(pin)`; `cancelSetup()` |
-| Konto und Geräte | `account()`, `previewDeviceRemoval(id)`, `removeDevice(id)`, `newRecoveryCodes()`, `confirmRecoveryCodes(code)`, `discardRecoveryCodes()`, `addSecurityKey(pin, name)`, `deleteAccount(handle)` |
+| Konto und Geräte | `account()`, `previewDeviceRemoval(id)`, `removeDevice(id)`, `newRecoveryCodes()`, `confirmRecoveryCodes(code)`, `discardRecoveryCodes()`, `addSecurityKey(pin, name, anyway)`, `cancelSecurityKey()`, `deleteAccount(handle)` |
 | Bestätigen ohne anderes Gerät (spec/05 CF-5) | `accountHistory()` → alles, was das Konto je hatte, mit dem Stand, den `confirmByHistory(…)` bestätigt |
 | Anfrage-Links (spec/18) | `requestLinks()`, `createRequestLink(draft)`, `revokeRequestLink(id)`, `requestInbox()`, `revealSubmissionValue(…)` (**ein** Wert), `acceptSubmission(…)`, `discardSubmission(…)` |
 | Sperre | `lockState()`, `unlock()`, `lock()` |
@@ -41,6 +41,7 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Papierkorb, Verlauf | `moveToTrash`, `restoreItem`, `purgeItem`, `listTrash()`, `history(itemId)`, `diff(itemId, from, to)` (ohne geheime Werte), `revealDiffValue(itemId, from, to, entryId, newer)` (**ein** Wert je Aufruf), `restoreVersion(itemId, rev)` |
 | Einstellungen, Bericht | `settings()`, `setSettings(idleMinutes, clipboardSeconds)`, `securityReport()` (Zahlen, Befunde, Geräte, Recovery-Codes; ohne Leak-Prüfung) |
 | Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(keys, threshold)`, `confirmGeneration(n)`, `overview().alerts`/`alarm` |
+| Zugriffsanfragen, Freigabe (spec/15, spec/03 AN-4) | `alerts()` nennt die Anfrage mit Hash; `grantRequest(…, hash, role, until)`, `denyRequest(…)`, `endBreakGlass(vaultId, accountId)` → was schon lesbar war; `requestAccess(…)`, `ownAccessRequests()`; `vaultRelease(alertId)`, `releaseVault(alertId)`; `shareVault(…, until)` für Zugriff auf Zeit |
 | Beschädigter Tresor (spec/04 HD-12) | `setQuestionListener(l)` → `questionChanged(open)`, `brokenChain()` → die offene Frage oder `null` (wartet nicht auf den Vorgang, der fragt), `answerBrokenChain(id, confirmed)`; Sperren schließt die Frage mit Nein |
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: der normale Sync, zählt nicht als Aktivität für die Sperre) |
@@ -308,7 +309,7 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
 - **Einstellungen**: Sperre nach Leerlauf (1–60 min) und Zwischenablage (10–120 s), unter K_state versiegelt wie in
   der Desktop-App; wirken sofort. Die Sperre beim Ausschalten des Bildschirms bleibt.
 - **Meldungen** (OI-203, wie die Desktop-App): Zustände (Transparenz-Alarm, Konflikte, Zeugen ohne Gegenzeichnung,
-  unbezeugter eigener Eintrag, nicht gesehene Geräte, offene Anfragen, fehlgeschlagene Nacharbeiten) haben keinen
+  unbezeugter eigener Eintrag, nicht gesehene Geräte, fehlgeschlagene Nacharbeiten) haben keinen
   Knopf und verschwinden erst mit ihrer Ursache; Ereignisse (Änderungen am Konto, Freigaben und abgelaufene Zugriffe
   dieses Geräts) haben „Zur Kenntnis genommen“. Das ViewModel schickt `acknowledge` nur für Meldungen mit dieser
   Entscheidung. Unbekannte Anmeldungen beim Server (05 RV-8) haben „Anmeldung beenden …“, Notfallanfragen gegen das
@@ -317,6 +318,11 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   der Kern, während der Vorgang läuft; der Dialog liegt über jedem Bildschirm ([desktop.md](desktop.md) „Beschädigte und
   angehaltene Tresore“). Beim Entsperren fragt er hier nie: Ein Konto wiederherstellen kann die Android-App nicht.
   Aus einem angehaltenen Tresor kommen weder Autofill noch Passkeys, Agenten-Anfragen oder Teilen-Links (`vault-stopped`).
+  Zugriffsanfragen (spec/15) haben „Ablehnen …“ und „Zulassen …“ (Recht und Ende änderbar), Notfallanfragen im Team
+  „Widersprechen …“ und „Sofort zulassen …“; passt zu einer keine Einrichtung, geht nur „Ablehnen …“. Zugelassen wird nur
+  die Anfrage mit dem gezeigten Hash. Ein Tresor, der auf eine Freigabe wartet (spec/03 AN-4), hat „Freigeben …“: Die
+  Ansicht zeigt zuerst, was angenommen wird, und die App vergleicht es vor der Freigabe noch einmal. Nach jeder Antwort,
+  auch einer gescheiterten, lädt die App die Meldungen neu.
 - **Wartende Tresore** (spec/05 SH-11): Tresore von Konten, die kein Kontakt sind, fehlen überall, auch im Autofill, und
   stehen nur hier, mit Konto und Sicherheitsnummer. „Annehmen …“ zeigt die Nummer groß und fragt nach einem Namen.
 - **Fehlender Zustand** (spec/07 CS-23): Der Sperrbildschirm bietet „Neu beginnen …“ mit Rückfrage an. Danach ist das
@@ -384,12 +390,22 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
 - **Tresore, Kontakte, Teilen** (spec/05 §8, §9): „Neuer Tresor“, „Kontakte“ (hinzufügen, Sicherheitsnummer vergleichen,
   beim Server prüfen) und „Zugriff“ in der Liste eines Tresors, wie in der Desktop-App
   ([desktop.md](desktop.md) „Kontakte“, „Tresore anlegen und teilen“); ein Tresor einer Organisation lässt sich nur dort
-  anlegen.
+  anlegen. Der Zugriff einer einzelnen Person, die liest oder schreibt, kann enden (1, 7 oder 30 Tage oder an einem Tag in
+  den nächsten 365 Tagen, spec/15 TG-1). Bei einem Tresor einer Organisation steht seine Kennung zum Kopieren.
 
 - **Familie & Organisation** (spec/05 §8, 13 §4): gründen, einladen, beitreten, aufnehmen, Rollen, Gruppen, Mitglieder
   entfernen und Vorschlägen zustimmen, wie in der Desktop-App ([desktop.md](desktop.md) „Familie & Organisation“). Das
   Handy entfernt nur aus der Organisation; ganz ausscheiden lassen, Regeln ändern und der Abgleich mit einem Verzeichnis
-  gehen am Computer.
+  gehen am Computer. „Zugriff anfragen …“ fragt mit der Kennung eines Tresors die Verwalter oder im Notfall als jemand,
+  den sie dafür benannt haben (spec/15), und zeigt die eigenen offenen Anfragen. Den Notfallzugriff richtet man am
+  Computer ein.
+- **Security Keys** (spec/05 §2.1), nur per USB: „Ich habe einen Security Key“ beim Einrichten meldet das Handy an,
+  „Geräte und Konto“ → „Security Key hinzufügen …“ trägt einen neuen ein (zwei Berührungen). `platform/AndroidUsb`
+  reicht nur 64-Byte-Berichte weiter und öffnet nur HID-Interfaces mit Unterklasse und Protokoll 0, nie Tastaturen oder
+  Mäuse. Android fragt je Gerät um Erlaubnis, erst nach „Weiter“; Einstecken startet nichts. Die PIN erscheint, wenn der
+  Schlüssel sie verlangt, und wird nach jedem Versuch geleert. Ist die Herkunft nicht bestätigt (SK-4a,
+  `security-key-unconfirmed`), wird nichts eingetragen; erst „Trotzdem hinzufügen“ in der Rückfrage versucht es noch
+  einmal, mit neuer PIN-Eingabe und zwei Berührungen. NFC gibt es noch nicht.
 - **Notfallzugang** (spec/12): einrichten, abschließen, aufheben, für jemand anderen anfragen, ablehnen und freigeben, wie
   in der Desktop-App ([desktop.md](desktop.md) „Notfallzugang“). Freigegeben wird genau die gezeigte Anfrage, nach eigenem
   Häkchen; das Konto des anderen öffnet sich nur am Computer.
@@ -490,6 +506,8 @@ Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohn
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Stand des Abgleichs, Zeiten, unbekannte Codes, Entwurf mit `keepField`, Unverändertes bleibt wie gespeichert), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: wartende Tresore, fehlender Zustand, Beenden und Widerspruch | `ConsentViewModelTest` (Annahme nur nach der Sicherheitsnummer und mit Name, geänderter Schlüssel wird neu gezeigt, Seiten, Abgeben und Neubeginn erst nach Rückfrage, Bestätigung des Geräts, Texte aller neuen Meldungsarten) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
+| Kotlin: Zugriff auf Zeit, Zugriffsanfragen, Freigabe | `AccessViewModelTest` (nur die gezeigte Anfrage mit ihrem Hash, Ende in der Vergangenheit, Meldungen nach jeder Antwort neu, Notfall ohne Einrichtung nur ablehnen, Freigabe nur des Gezeigten, nach einer Sperre nichts mehr da), `SharingViewModelTest` (Ende nur für eine Person, die liest oder schreibt) | `make android-app` |
+| Kotlin: Security Keys | `UsbKeysTest` (nur passende Interfaces, Erlaubnis, Timeout, Kurzlesen, Ausstecken), `KeyViewModelTest` (PIN erst auf Nachfrage und nie im Zustand, Abbrechen in jeder Phase, unbestätigte Herkunft nur nach Rückfrage, Sperre) | `make android-app` |
 | Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Texte der Meldung mit und ohne Inhalt), `PushSyncTest` (gesperrt nur die Anfrage aus dem Ping oder die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), `PushFailureTest` (Fehler des Verteilers nach NT-22: Fehlschlag nach Endpunkt behält ihn, neues Token, Backoff, Gründe, Abmeldung ohne Wechsel, fremde Tokens), Schalter, Auswahl und Neuwahl im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
@@ -638,6 +656,14 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
     Systemeinstellungen verborgenen Inhalten nur „Ein Agent fragt nach einem Geheimnis“; nach dem Entsperren erscheint
     die Anfrage von selbst. Bildschirmfoto der Ansicht wird
     verweigert.
+
+19. Security Key per USB (USB-C, und USB-A mit Adapter): in „Geräte und Konto“ hinzufügen, dann ein zweites Handy damit
+    anmelden. Dabei prüfen: Die Frage von Android erscheint erst nach „Weiter“, Ablehnen wird gesagt; falsche PIN;
+    „Abbrechen“ während des Blinkens (es hört auf); Ausstecken während des Blinkens; die App sperren; ein Schlüssel, der auch
+    Tastatur ist (YubiKey), tippt danach wieder.
+20. Zugriff auf Zeit (Testserver, Tresor einer Organisation, zwei Konten): mit der Kennung anfragen, auf dem anderen Handy
+    mit weniger Recht und Ende zulassen; nach dem Ende fehlt der Tresor. Einen Notfallzugriff am Computer einrichten,
+    anfragen und widersprechen, vor und nach der Wartezeit.
 
 ## Offene Punkte
 

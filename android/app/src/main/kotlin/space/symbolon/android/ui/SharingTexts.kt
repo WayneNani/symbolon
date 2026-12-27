@@ -33,6 +33,9 @@ object SharingTexts {
         Option("admin", "Verwalten", "Kann außerdem anderen Zugriff geben und entziehen, auch dir."),
     )
 
+    /** The rights that can end by themselves. */
+    val TIMED_ROLES = ROLES.filter { it.value != "admin" }
+
     fun role(role: String): String = ROLES.firstOrNull { it.value == role }?.title ?: role
 
     // Who holds a vault.
@@ -87,6 +90,8 @@ object SharingTexts {
         "wähle dort „Beim Server prüfen“."
 
     const val ACCESS_CHANGED = "Währenddessen hat sich etwas geändert. Es wurde nichts geteilt. Prüfe die Auswahl noch einmal."
+
+    fun added(name: String, vault: String): String = "$name hat jetzt Zugriff auf „$vault“."
 
     /** The warning about those of [h] who would get access without a compared safety number; null if there are none. */
     fun unverified(h: Holder): String? {

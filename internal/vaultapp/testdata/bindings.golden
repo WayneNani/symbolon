@@ -48,8 +48,10 @@ DeclineKeyAuthority(string) (error)
 DeclinePairing() (error)
 DeleteAccount(string) (DeletionResult, error)
 DenyBrowserPairing(string) (error)
+DenyRequest(string, string) (error)
 DiscardRecoveryCodes() (error)
 DiscardSubmission(string, int) (error)
+EndBreakGlass(string, string) ([]ExposedItem, error)
 EnrollSecurityKey(string) (error)
 EnrollSetupKey(string) (KeySetup, error)
 ExpectPairing() (error)
@@ -81,6 +83,7 @@ GetItemIcons([]string) (ItemIcons, error)
 GetLockState() (string, error)
 GetOrgAdmin(string) (OrgAdminView, error)
 GetOverview() (Overview, error)
+GetOwnAccessRequests() ([]OwnAccessRequest, error)
 GetRemovalPlan(string) (RemovalPlan, error)
 GetRequestInbox() ([]RequestInboxView, error)
 GetSecurityKey() (SecurityKeyUnlock, error)
@@ -96,9 +99,11 @@ GetTotpCode(string) (TotpCode, error)
 GetTransparency() (TransparencyView, error)
 GetVaultAccess(string) (VaultAccess, error)
 GetVaultReads(string) ([]VaultRead, error)
+GetVaultRelease(string) (VaultReleaseView, error)
 GetVersionAttachments(string, uint64) ([]AttachmentView, error)
 GetWaitingMachines() ([]WaitingMachine, error)
 GetWaitingVaults(string) (WaitingVaults, error)
+GrantRequest(string, string, string, string, string) (error)
 GrantVaultAdmins(string) ([]VaultGrant, error)
 IdPLogin(string) (IdPLoginResult, error)
 ImportCommit() (ImportResult, error)
@@ -132,6 +137,7 @@ RecoverWithKeys(bool) (KeySetup, error)
 RefreshIcons() (int, error)
 RegisterKeyAuthority(string, string) (error)
 ReleaseOrg(string) (ReleaseResult, error)
+ReleaseVault(string) (error)
 RemoveAccount(string) (error)
 RemoveAttachment(string, string) (error)
 RemoveBrowserExtension(string) (error)
@@ -140,6 +146,7 @@ RemoveKeyStoreCopy(string) (error)
 RemoveMember(string, string) (ApprovalResult, error)
 RemoveSecurityKey(string) (error)
 RemoveSetupKey(string) (KeySetup, error)
+RequestAccess(string, string, string, string, bool) (error)
 RequestEmergency(string) (error)
 ResetIdPAccount(string, string) (error)
 ResolveAlert(string, string) (error)
@@ -167,10 +174,11 @@ SetOrgThreshold(string, int) (ApprovalResult, error)
 SetSettings(Settings) (error)
 SetSshAgentEnabled(bool) (error)
 SetSshKey(string, SSHKeySettings) (error)
+SetUpBreakGlass(string, string, string, uint64, uint64) (error)
 SetUpSshGitSigning(string, string) (CopyResult, error)
 SetWitnesses([]string, int) (error)
 SetupEmergency([]string, int, int) (error)
-ShareVault(string, string, string) (error)
+ShareVault(string, string, string, string) (error)
 ShareVaultWithGroup(string, string, string, []string, string) (error)
 StartAccount(AccountRequest) (RecoverySheet, error)
 StartConfirmation() (PairingCode, error)
@@ -189,6 +197,7 @@ WithdrawProposal(string, string, bool) (error)
 
 # shapes (JSON field: type; * = null allowed)
 AccessPrincipal {name: string, role: string, orgMember: bool}
+AccessRequest {vaultId: string, requestId: string, hash: string, accountId: string, role: string, until: *string, unmatched: bool}
 AccountChange {seq: number, type: string, subject: string, kind: string}
 AccountChoice {id: string, handle: string, current: bool}
 AccountHistory {head: string, own: string, authorities: []PastAuthority}
@@ -270,6 +279,7 @@ OrgMemberView {accountId: string, name: string, role: string, pin: string, hardw
 OrgPolicyView {threshold: number, admins: number, settings: []PolicySettingView, supported: bool, unknownKeys: []string}
 OrgSummary {id: string, name: string, myRole: string}
 Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool}
+OwnAccessRequest {vaultId: string, emergency: bool, role: string, until: *string, reason: string, at: *string}
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
 PairingRequestView {authorityId: string, name: string, storage: string}
@@ -291,12 +301,13 @@ RequestFieldDraft {name: string, concealed: bool}
 RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName: *string, writable: bool, submissions: []SubmissionView}
 RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string, expiresHours: number, maxSubmissions: number, password: *string}
 RequestLinkView {id: string, state: string, purpose: *string, vaultId: *string, vaultName: *string, createdAt: string, expiresAt: string, maxSubmissions: number, submissions: number, pending: number, failed: number}
+Responder {: VaultPerson, role: string, wait: number, duration: number}
 SSHAgentStatus {available: bool, enabled: bool, running: bool, socket: *string, problem: *string, loadedKeys: number}
 SSHConfirmation {id: string, title: string, comment: string, fingerprint: string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, unbound: bool, program: string, expiresAt: string}
 SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool, gitSigning: bool, gitSetup: string}
 SSHKeySettings {load: string, lifetimeMinutes: number, onDemand: bool}
 SSHLogEntry {at: string, fingerprint: string, title: *string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, program: string, allowed: bool, reason: string}
-SecurityAlert {id: string, kind: string, severity: string, name: string, vault: *string, detail: string, changes: []AccountChange, at: *string, until: *string, own: *string, named: *string, entries: []string, decision: *string}
+SecurityAlert {id: string, kind: string, severity: string, name: string, vault: *string, detail: string, changes: []AccountChange, at: *string, until: *string, own: *string, named: *string, entries: []string, request: *AccessRequest, decision: *string}
 SecurityEvent {id: string, kind: string, authorityKind: string, subject: string, at: string, isNew: bool}
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
 SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, keyStoreCopy: bool, max: number, setupPending: bool, setupRefused: bool, authorityPending: bool}
@@ -316,13 +327,14 @@ TotpView {issuer: *string, account: *string}
 TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string}
 TransparencyView {on: bool, generation: number, size: number, witnessed: number, threshold: number, pqLow: bool, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
-VaultAccess {name: string, owner: string, manage: bool, role: string, members: []VaultMember, machines: number, candidates: []VaultPerson, groups: []VaultGroup}
+VaultAccess {name: string, owner: string, manage: bool, role: string, members: []VaultMember, machines: number, candidates: []VaultPerson, groups: []VaultGroup, ofOrg: bool, responders: []Responder}
 VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
 VaultGrant {vault: string, account: string}
 VaultGroup {orgId: string, groupId: string, name: string, org: string, people: []VaultPerson, holding: []string}
 VaultMember {: VaultPerson, role: string, until: *string}
 VaultPerson {accountId: string, name: string, pin: string}
 VaultRead {at: string, who: string, machine: bool, kind: string, title: string}
+VaultReleaseView {accounts: []string, entries: []WaitingEntryView, changes: []WaitingChange, new: number, allowed: bool}
 VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}
 WaitingChange {seq: number, account: string}

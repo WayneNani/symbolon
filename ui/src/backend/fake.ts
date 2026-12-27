@@ -322,6 +322,10 @@ export class FakeBackend implements VaultBackend {
             vaults: () => this.data.vaults,
             contacts: () => this.contacts?.peek() ?? [],
             items: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map(summary),
+            alerts: () => this.data.security.alerts,
+            settle: (of) => {
+              this.data.security.alerts = this.data.security.alerts.filter((a) => !of(a));
+            },
           });
     const waiting = options.consent === true ? sampleWaiting() : options.consent;
     this.consent = waiting === false ? undefined : new FakeConsent(waiting ?? [], () => this.state === 'locked');
@@ -849,6 +853,7 @@ export class FakeBackend implements VaultBackend {
       own: null,
       named: null,
       entries: [],
+      request: null,
       decision: 'accept',
     });
   }

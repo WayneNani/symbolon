@@ -374,9 +374,11 @@ private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
         shape = MaterialTheme.shapes.medium,
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Small(Texts.severity(a.severity) + if (a.at.isEmpty()) "" else " · " + Texts.time(a.at))
+            Small(Texts.severity(a.severity) + (if (a.at.isEmpty()) "" else " · " + Texts.time(a.at)) +
+                if (a.kind == "access-request") ", laut Server" else "")
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
             for (line in Texts.alertBody(a) { AppViewModel.messageOf(it) }) Text(line)
+            if (a.request != null) return@Column RequestButtons(a, title, busy, vm)
             when (a.decision) {
                 "acknowledge" -> Button(onClick = { vm.acknowledge(a.id) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "„$title“ zur Kenntnis nehmen" },
@@ -390,7 +392,13 @@ private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
                 "complete" -> Button(onClick = { vm.complete(a.id) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "$title: Schlüssel erneuern …" },
                 ) { Text("Schlüssel erneuern …") }
-                else -> Small("Verschwindet, sobald die Ursache behoben ist.")
+                else -> if (a.kind == "vault-waits") {
+                    Button(onClick = { vm.openRelease(a) }, enabled = !busy,
+                        modifier = Modifier.semantics { contentDescription = "$title: Freigeben …" },
+                    ) { Text("Freigeben …") }
+                } else {
+                    Small("Verschwindet, sobald die Ursache behoben ist.")
+                }
             }
         }
     }

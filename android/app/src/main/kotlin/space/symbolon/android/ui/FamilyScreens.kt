@@ -46,6 +46,7 @@ fun OrgScreens(screen: OrgScreen, state: UiState, vm: AppViewModel) {
         is OrgScreen.Page -> state.sharing.orgs.firstOrNull { it.id == screen.orgId }?.let { OrgPage(it, org, state.busy, vm) }
         is OrgScreen.Create -> CreateOrg(state, vm)
         is OrgScreen.Join -> JoinOrg(state, vm)
+        is OrgScreen.Request -> RequestAccessForm(state, vm)
         is OrgScreen.Invitation -> Invitation(screen.code, state.busy, vm)
         is OrgScreen.Admit -> Admit(screen.contact, state, vm)
         is OrgScreen.Group -> org?.let { GroupEditor(screen.groupId, it, state, vm) }
@@ -67,13 +68,14 @@ private fun AllOrgs(orgs: List<Org>, busy: Boolean, vm: AppViewModel) {
             }
             HorizontalDivider()
         }
-        item { StartButtons(busy, vm) }
+        item { StartButtons(orgs.any { it.role != WAITING }, busy, vm) }
     }
 }
 
 @Composable
-private fun StartButtons(busy: Boolean, vm: AppViewModel) {
+private fun StartButtons(member: Boolean, busy: Boolean, vm: AppViewModel) {
     Column(Modifier.padding(top = 16.dp)) {
+        if (member) OutlinedButton(onClick = { vm.openRequestAccess() }, enabled = !busy) { Text("${AccessTexts.REQUEST} …") }
         OutlinedButton(onClick = vm::openCreateOrg, enabled = !busy) { Text(FamilyTexts.CREATE) }
         OutlinedButton(onClick = vm::openJoinOrg, enabled = !busy) { Text(FamilyTexts.JOIN) }
     }
@@ -87,7 +89,7 @@ private fun OrgPage(org: Org, view: OrgView?, busy: Boolean, vm: AppViewModel) {
         item { Text(view?.let(FamilyTexts::summary) ?: FamilyTexts.me(org.role)) }
         item { TextButton(onClick = { vm.openOrg(org.id) }, enabled = !busy) { Text("Aktualisieren") } }
         if (view == null) item { Text(FamilyTexts.PENDING) } else orgParts(view, busy, vm)
-        item { StartButtons(busy, vm) }
+        item { StartButtons(view != null, busy, vm) }
     }
 }
 

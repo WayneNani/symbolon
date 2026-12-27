@@ -25,6 +25,9 @@ sealed interface OrgScreen : Screen {
     data class Create(val from: Screen) : OrgScreen
     data class Join(val from: Screen) : OrgScreen
 
+    /** Asking for access to a vault of an org. */
+    data class Request(val from: Screen) : OrgScreen
+
     /** A new invitation, shown this once: only the invited person should have it. */
     data class Invitation(val orgId: String, val code: String) : OrgScreen {
         override fun toString(): String = "Invitation($orgId)"
@@ -50,7 +53,7 @@ sealed interface OrgConfirm : Confirm {
     data class Release(override val orgId: String, val stuck: List<String>) : OrgConfirm
 }
 
-private const val WAITING = "waiting"
+internal const val WAITING = "waiting"
 
 /** The org on its page if this account may change it now. */
 private fun AppViewModel.managed(): OrgView? =
@@ -77,6 +80,7 @@ internal fun AppViewModel.backFromOrg(a: AppViewModel.Action, s: OrgScreen): Uni
     val to = when (s) {
         is OrgScreen.Create -> s.from
         is OrgScreen.Join -> s.from
+        is OrgScreen.Request -> s.from
         is OrgScreen.Invitation -> OrgScreen.Page(s.orgId)
         is OrgScreen.Admit -> OrgScreen.Page(s.orgId)
         is OrgScreen.Group -> OrgScreen.Page(s.orgId)
@@ -243,7 +247,7 @@ private fun AppViewModel.outcome(a: AppViewModel.Action, r: Approval, done: Stri
 }
 
 /** Says that a change is done; if the core locked meanwhile, in words that name nothing. */
-private fun finished(a: AppViewModel.Action, text: String) {
+internal fun finished(a: AppViewModel.Action, text: String) {
     if (!a.tell(text)) a.say(FamilyTexts.DONE)
 }
 

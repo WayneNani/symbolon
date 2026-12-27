@@ -31,6 +31,7 @@ import space.symbolon.android.core.LockState
 import space.symbolon.android.core.Org
 import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.Overview
+import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.PairingRequestInfo
 import space.symbolon.android.core.RemovalPreview
 import space.symbolon.android.core.SecurityReport
@@ -173,13 +174,19 @@ data class SharingState(
     /** The choices on the add screen. */
     val who: HolderKey? = null,
     val role: String = "read",
+    val end: End = End.Never,
     /** Why the last step on this screen was refused. */
     val problem: String? = null,
     /** The account's orgs, and the one on screen unless it still waits for its admission. */
     val orgs: List<Org> = emptyList(),
     val org: OrgView? = null,
     val emergency: EmergencyView? = null,
-)
+    /** The own requests for access that are open. */
+    val requests: List<OwnAccessRequest> = emptyList(),
+) {
+    /** Only one person who reads or writes can get access for a time (spec/15 TG-1). */
+    val timed: Boolean get() = who is HolderKey.Person && role != "admin"
+}
 
 /** The items that [name] could read before the removal. */
 data class Removed(val name: String, val items: List<ExposedItem>)
@@ -297,7 +304,7 @@ data class UiState(
 class AppViewModel(
     internal val backend: VaultBackend,
     internal val io: CoroutineDispatcher,
-    private val now: () -> Long = System::currentTimeMillis,
+    internal val now: () -> Long = System::currentTimeMillis,
     private val push: PushController? = null,
     private val onUnlocked: () -> Unit = {},
     /** The approval screen shows a request (the agent notification is no longer needed). */
@@ -533,6 +540,7 @@ class AppViewModel(
             Screen.NewRequest -> leaveTo(Screen.Links)
             is SetupStep.Key, is AccountScreen.AddKey -> cancelKey()
             is AccountScreen -> backFromAccount(this, s)
+            is AlertScreen -> leaveTo(Screen.Alerts)
             is SetupStep -> if (!state.value.busy) cancelSetup()
             // Back decides nothing (AG-10): the request stays open and comes back after the next check.
             Screen.Agents -> {
@@ -787,6 +795,7 @@ class AppViewModel(
             is EmergencyConfirm -> changeEmergency(this, c)
             is AccountConfirm -> changeAccount(this, c, typed)
             is RequestConfirm -> changeRequest(this, c, typed)
+            is RefuseRequest -> refuse(this, c.alert)
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
                 if (done) say(Texts.decided(c.alert))
@@ -929,7 +938,7 @@ class AppViewModel(
         refreshOverview()
     }
 
-    private suspend fun Action.reloadAlerts() {
+    internal suspend fun Action.reloadAlerts() {
         val a = call { backend.alerts() } ?: return
         show { it.copy(alerts = a) }
         refreshOverview()
@@ -1473,11 +1482,16 @@ class AppViewModel(
         action().sharing { it.copy(who = who, role = role, problem = null) }
     }
 
+    fun chooseEnd(end: End) {
+        action().sharing { it.copy(end = end, problem = null) }
+    }
+
     fun share() = launch {
         val s = state.value.screen as? Screen.AddMember ?: return@launch
         val sh = state.value.sharing
         val a = sh.access ?: return@launch
         val who = a.addable.firstOrNull { it.key == sh.who } ?: return@launch
+        val until = if (sh.timed) untilOf(this, sh.end) ?: return@launch else ""
         val done = callOn(s, {
             when (it) {
                 ErrorCode.INVALID -> SharingTexts.ADD_REFUSED
@@ -1487,13 +1501,13 @@ class AppViewModel(
             }
         }) {
             when (who) {
-                is VaultMember -> backend.shareVault(s.vaultId, who.id, sh.role)
+                is VaultMember -> backend.shareVault(s.vaultId, who.id, sh.role, until)
                 is VaultGroup ->
                     backend.shareVaultWithGroup(s.vaultId, who.orgId, who.id, who.people.map { it.id }, sh.role)
             }
         }
         if (done != null) {
-            tell("${SharingTexts.name(who)} hat jetzt Zugriff auf „${a.name}“.")
+            tell(SharingTexts.added(SharingTexts.name(who), a.name))
             if (state.value.screen == s) leaveTo(Screen.Access(s.vaultId))
         }
         reloadSharing() // also after a failure: somebody else may have changed the access

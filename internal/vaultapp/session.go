@@ -106,6 +106,8 @@ type session struct {
 	pairRequest *account.PairingRequest
 	// released holds, per org, the waiting entries that the last admin view showed (release.go).
 	released map[logs.ID]sync.Release
+	// vaultReleases holds, per vault, what GetVaultRelease showed last.
+	vaultReleases map[logs.ID]sync.VaultRelease
 	// viewed holds, per org, the head of the log that the last admin view showed: roles, groups and the threshold are changed on
 	// that state only (03 QU-4a).
 	viewed map[logs.ID]logs.LogRef

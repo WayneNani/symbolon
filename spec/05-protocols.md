@@ -576,8 +576,8 @@ stopped; the device's user resolves it as in steps 2–4 if the account is an ad
    of org-owned vaults reference org-log positions, VL-7, which wait for that anchor, AN-1); then, in every vault
    where it is admin, append a vault `rotate` (new epoch and envelopes; a rotation by the new identity is also the
    anchor); in every vault where it has write but not admin, and in the personal vault (whose log step 4 anchored),
-   write an empty head (HD-8). Before each, compare with `P`; on a difference signed by the old identity, stop for
-   that log and show it (`logs.ErrStaleIdentity`). In the personal vault the device then writes no empty head,
+   write an empty head (HD-8). Before each, compare with `P`; on a difference signed by the old identity that no
+   other own device has anchored since, stop for that log and show it (`logs.ErrStaleIdentity`). In the personal vault the device then writes no empty head,
    shows it and goes on with the other logs; those heads wait until the device that signed them, or one that accepted
    them before it learned of the rotation, has adopted the rotation and anchors them on its next sync (AN-1, RV-2a, 07
    CS-13b). `P` is the device's persisted high-water mark per vault log and head chain (for a head chain
@@ -838,7 +838,8 @@ Phase-2 details:
 - RV-1: the rotation's envelopes go to every principal active after the revokes except the own account: accounts
   at their current identity, machines at the bundle of their grant (`PutMachineEnvelope`). Before signing, the client
   replays the served vault log, checks it against its high-water mark and applies AN-2 (no entry or head signed with
-  a superseded identity of the own account after the positions validated before; `logs.ErrStaleIdentity`). Order of
+  a superseded identity of the own account after the positions validated before, unless another own device anchored it;
+  `logs.ErrStaleIdentity`). Order of
   upload: keyring wrap of the new TK, entries, envelopes, then the mirror memberships of removed accounts are
   dropped (the last two as follow-ups, SH-9). The list "should be changed" is every item of the accepted head.
 - RV-2 (re-anchoring, §6 step 5): in every org log where it is owner or admin the rotating client appends `anchor`

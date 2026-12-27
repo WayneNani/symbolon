@@ -701,7 +701,7 @@ func compareIDs(a, b ID) int { return strings.Compare(string(a[:]), string(b[:])
 
 // AnchorOrg appends an anchor to an org log after the own account rotated (AN-2), unless entries signed with one of
 // the account's superseded identities appeared after the position validated before the rotation (the org
-// high-water mark): those may be forgeries by the removed authority and are reported (logs.ErrStaleIdentity).
+// high-water mark) and none with the current one after them: those may be forgeries by the removed authority and are reported (logs.ErrStaleIdentity).
 func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error {
 	return e.run(ctx, func(w *ClientState) error {
 		var scratch *logs.OrgLog
@@ -719,7 +719,7 @@ func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error
 
 // servedOrg fetches a pinned org log from its genesis and replays it for an anchor that may follow objects waiting
 // for one (AnchorOrg, ReleaseOrg): the genesis of the pin (PN-4), no entry signed with a superseded identity of the
-// own account after the high-water mark (AN-2, logs.ErrStaleIdentity), every served entry valid (a pending anchor is
+// own account after the high-water mark that waits for its anchor (AN-2, logs.ErrStaleIdentity), every served entry valid (a pending anchor is
 // the log's own state), the mark contained (rollback, fork) and at least the genesis.
 func (e *Engine) servedOrg(ctx context.Context, w *ClientState, org ID) (*logs.OrgLog, error) {
 	pin, ok := lookup(w.Orgs, org[:], orgKey)
@@ -736,7 +736,7 @@ func (e *Engine) servedOrg(ctx context.Context, w *ClientState, org ID) (*logs.O
 	}
 	var scratch *logs.OrgLog
 	if err := e.recheck(ctx, w, func() (err error) { // as in servedVault
-		if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
+		if err := e.staleSince(served, hwm.HWM.Seq); err != nil {
 			return err
 		}
 		scratch, err = logs.ReplayOrg(org, resolver{e}, served)
@@ -766,15 +766,12 @@ func anchorPendingOnly(replayed interface{ Len() uint64 }, served []*logs.Entry,
 	return nil
 }
 
-// superseded returns the identity kids of the own account's epochs before the current one.
-func (e *Engine) superseded() []crypto.Kid {
+// staleSince applies logs.StaleSince with the identities of the own account.
+func (e *Engine) staleSince(entries []*logs.Entry, since uint64) error {
 	l := e.cfg.Account.Log()
-	cur := l.Epoch().Epoch
-	var out []crypto.Kid
+	var all []crypto.Kid
 	for _, ep := range l.Epochs() {
-		if ep.Epoch < cur {
-			out = append(out, ep.Identity.Kid())
-		}
+		all = append(all, ep.Identity.Kid())
 	}
-	return out
+	return logs.StaleSince(entries, since, l.Epoch().Identity.Kid(), all...)
 }

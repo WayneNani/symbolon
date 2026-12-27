@@ -129,7 +129,7 @@ func (e *Engine) branch(ctx context.Context, w *ClientState, id logs.LogID) (bra
 		Ended: fk.Ended, Threshold: fk.Threshold, Policy: fk.Policy, Groups: fk.Groups, Underquorum: fk.Underquorum,
 		Carry: b.Carry(fk)}
 	for _, en := range b.Entries()[fk.Seq:] {
-		if logs.StaleSince([]*logs.Entry{en}, fk.Seq-1, e.superseded()...) != nil {
+		if e.staleSince([]*logs.Entry{en}, fk.Seq-1) != nil {
 			view.Stale = append(view.Stale, en.Ref())
 		}
 	}

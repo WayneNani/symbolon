@@ -52,8 +52,8 @@ gradle_build() { # task...
   check_wrapper
   test -f /src/android/app/libs/symbolon-core.aar || aar
   cd /src/android
-  # Fetches the plugins. Once more after a pause: in CI a repository fails now and then.
-  ./gradlew "${GRADLE_ARGS[@]}" -q help > /dev/null || { sleep 20; ./gradlew "${GRADLE_ARGS[@]}" -q help > /dev/null; }
+  # Fetches the plugins. Again after a pause: in CI a repository fails now and then, for a minute or longer.
+  for pause in 20 60 120; do ./gradlew "${GRADLE_ARGS[@]}" -q help > /dev/null && break; sleep "$pause"; done
   nice -n 10 ./gradlew "${GRADLE_ARGS[@]}" "$@"
   find app/build/outputs/apk -name '*.apk' -exec sha256sum {} +
 }

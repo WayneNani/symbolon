@@ -9,6 +9,7 @@ import type {
   SecurityEvent,
   DeviceView,
   SharingState,
+  SignInWay,
   VaultSummary,
 } from './types';
 import type { FakeVersion, Snapshot } from './fake-history';
@@ -73,6 +74,7 @@ interface Content {
   tags?: string[];
   totp?: string | null;
   passkey?: string | null;
+  signIn?: SignInWay[];
   attachments?: AttachmentSpec[];
 }
 
@@ -147,6 +149,7 @@ export function fakeItem(spec: Spec, now: number): FakeItem {
       fields,
       notes: spec.notes ?? null,
       tags: spec.tags ?? [],
+      signIn: spec.signIn ?? [],
       totp: totp === null ? null : { issuer: spec.title, account: null },
       passkey:
         passkey === null ? null : { rpId: passkey, userName: null, lastUsed: new Date(now - DAY / 4).toISOString() },
@@ -173,6 +176,7 @@ function snapshotOf(spec: Spec, content: Content): Snapshot {
     fields: (merged.fields ?? []).map(([kind, value, label]) => ({ kind, label: label ?? null, value })),
     notes: merged.notes ?? null,
     tags: merged.tags ?? [],
+    signIn: merged.signIn ?? [],
     totp: merged.totp ?? null,
     passkey: merged.passkey ?? null,
     attachments: attachments(spec.id, merged.attachments),
@@ -192,6 +196,10 @@ export function sampleData(now: number): FakeData {
       fields: [
         ['username', 'alex'],
         ['password', 'Tanne-Fluss-Kompass-81'], // gitleaks:allow (example data)
+      ],
+      signIn: [
+        { kind: 'security-key', where: 'YubiKey A' },
+        { kind: 'security-key', where: 'YubiKey B' },
       ],
       urls: ['https://git.example.org'],
       totp: 'JBSWY3DPEHPK3PXP',
@@ -284,6 +292,10 @@ export function sampleData(now: number): FakeData {
         ['password', 'Anker-Wolke-Zitrone-63'], // gitleaks:allow (example data)
         ['pin', '4711', 'Telefon-PIN'],
       ],
+      signIn: [
+        { kind: 'passkey', where: 'YubiKey A' },
+        { kind: 'phone', where: 'Handy' },
+      ],
       urls: ['https://online-banking.example'],
       totp: 'MFRGGZDFMZTWQ2LK',
       passkey: 'online-banking.example',
@@ -302,6 +314,7 @@ export function sampleData(now: number): FakeData {
         ['email', 'alex@example.org'],
         ['password', 'sommer2019'],
       ],
+      signIn: [{ kind: 'email', where: 'Postfach' }],
       urls: ['https://shop.example'],
       badges: ['exposed', 'reused', 'weak'],
       health: { exposed: 41_220, reused: 2, weakBits: 19, totpAvailable: true },
@@ -316,6 +329,7 @@ export function sampleData(now: number): FakeData {
         ['username', 'alex'],
         ['password', 'sommer2019'],
       ],
+      signIn: [{ kind: 'passkey', where: 'YubiKey A' }],
       urls: ['https://mail.example.org'],
       badges: ['exposed', 'reused', 'weak'],
       health: { exposed: 41_220, reused: 2, weakBits: 19 },

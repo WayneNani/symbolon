@@ -104,5 +104,15 @@
     "ssh-public-key",
     "text",
     "username"
+  ],
+  "signInKinds": [
+    "codes",
+    "email",
+    "other",
+    "passkey",
+    "phone",
+    "push",
+    "security-key",
+    "totp"
   ]
 }

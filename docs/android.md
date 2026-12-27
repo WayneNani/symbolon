@@ -296,7 +296,7 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
 
 - **Editor**: Typ und Tresor (bei neuen Einträgen), Titel, Webseiten (eine pro Zeile), die Felder des Typs (wie
   `ui/src/backend/schema.ts`), Feld hinzufügen und entfernen, „Generieren“ für Passwörter (20 Zeichen aus dem Kern),
-  TOTP-Schlüssel, Notizen, Tags. Verdeckte Werte lädt der Editor nie: ein leeres Feld eines vorhandenen Eintrags
+  TOTP-Schlüssel, Anmeldewege eines Logins (spec/04 IT-16), Notizen, Tags; vorhandene Orte und Tags stehen zur Auswahl. Verdeckte Werte lädt der Editor nie: ein leeres Feld eines vorhandenen Eintrags
   geht als `keepField` an den Kern, der den gespeicherten Wert behält. Hat ein anderes Gerät den Eintrag inzwischen
   geändert, lehnt der Kern ab („inzwischen geändert“). Was der Nutzer nicht geändert hat (Titel, Webseiten, Tags),
   geht genau so zurück, wie es gespeichert ist. Tags trennt ein Komma; ein gespeicherter Tag, der selbst eines enthält,
@@ -306,7 +306,8 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   „Wiederherstellen“ nach Rückfrage.
 - **Papierkorb**: Wiederherstellen, endgültig löschen nach Rückfrage; Einträge in nur lesbaren Tresoren ohne Knöpfe.
 - **Sicherheit**: der Bericht von spec/10 ohne Leak-Prüfung (die Android-App hat keinen Client dafür); ein Befund
-  öffnet den Eintrag.
+  öffnet den Eintrag. Darunter steht, wo die Anmeldewege liegen und welche Logins an einem Ort hängen. Einen Security Key liest nur die
+  Desktop-App aus.
 - **Einstellungen**: Sperre nach Leerlauf (1–60 min) und Zwischenablage (10–120 s), unter K_state versiegelt wie in
   der Desktop-App; wirken sofort. Die Sperre beim Ausschalten des Bildschirms bleibt.
 - **Meldungen** (OI-203, wie die Desktop-App): Zustände (Transparenz-Alarm, Konflikte, Zeugen ohne Gegenzeichnung,

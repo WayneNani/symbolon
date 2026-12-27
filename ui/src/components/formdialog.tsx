@@ -16,6 +16,8 @@ interface FormDialogProps {
   danger?: boolean;
   /** Label of the button that closes the dialog; "Abbrechen" without one, null for no such button. */
   cancel?: string | null;
+  /** Shown while a security key works; without one it asks for the touch. */
+  waiting?: string;
   /** False while the form cannot be sent. */
   ready?: boolean;
   /**
@@ -30,7 +32,7 @@ interface FormDialogProps {
 }
 
 /** A dialog with a form that is sent once at a time. What was wrong with the last attempt goes away with the next change. */
-export function FormDialog({ title, description, submit, danger = false, cancel, ready = true, send, explain, onClose, children }: FormDialogProps) {
+export function FormDialog({ title, description, submit, danger = false, cancel, waiting, ready = true, send, explain, onClose, children }: FormDialogProps) {
   const { t } = useI18n();
   const fail = useFailure();
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,7 @@ export function FormDialog({ title, description, submit, danger = false, cancel,
               </DialogClose>
             )}
             <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={busy || !ready || pin === ''}>
-              {busy && pin !== null ? t('securityKey.touch') : submit}
+              {busy && pin !== null ? (waiting ?? t('securityKey.touch')) : submit}
             </Button>
           </div>
         </form>

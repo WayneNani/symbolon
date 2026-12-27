@@ -40,7 +40,8 @@ const (
 	// CodeSecurityKey: no key, the wrong key, a blocked PIN, no touch in time, or a key that does not fit.
 	CodeSecurityKey Code = "security-key"
 	// CodeKeyUnsuitable: the key failed 07 KS-14c 1 or 2 (no hmac-secret, no PIN and no built-in verification, the
-	// same output with and without verification, or an output that is not stable); it is refused.
+	// same output with and without verification, or an output that is not stable), or it cannot list its passkeys (05 SK-6a); it is
+	// refused.
 	CodeKeyUnsuitable Code = "security-key-unsuitable"
 	// CodeKeyUnconfirmed: the key failed 07 KS-14c 3 (its origin is not confirmed); a device registered with storage
 	// "hardware" refuses it (KS-14d, 02 DV-4).
@@ -836,6 +837,7 @@ var securityKeyCodes = []struct {
 	{devicelayer.ErrOtherCredential, CodeSecurityKey},
 	{ctap.ErrNoCredential, CodeSecurityKey},
 	{ctap.ErrNoHMACSecret, CodeKeyUnsuitable},
+	{ctap.ErrNoCredMgmt, CodeKeyUnsuitable},
 	{ctap.ErrNoUV, CodeSecurityKey},
 	{ctap.ErrPINBlocked, CodeSecurityKey},
 	{ctap.ErrPINAuthBlocked, CodeSecurityKey},

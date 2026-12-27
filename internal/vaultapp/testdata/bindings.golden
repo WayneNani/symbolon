@@ -94,6 +94,7 @@ GetSecurityKey() (SecurityKeyUnlock, error)
 GetSecurityReport() (SecurityReport, error)
 GetSettings() (Settings, error)
 GetSetup() (Setup, error)
+GetSignInPlaces() ([]SignInPlace, error)
 GetSshAgent() (SSHAgentStatus, error)
 GetSshConfirmation() (*SSHConfirmation, error)
 GetSshKey(string) (SSHKeyInfo, error)
@@ -136,6 +137,7 @@ PreviewOrgPolicy(string, ) ([]PolicySettingView, error)
 PreviewUnshare(string, []string) (RemovalPreview, error)
 ProposeOrgPolicy(string) (ApprovalResult, error)
 PurgeItem(string) (error)
+ReadKeyPasskeys(string, string) (KeyPasskeys, error)
 ReceivePairing(string) (PairingRequestView, error)
 RecoverWithKeys(bool) (KeySetup, error)
 RefreshIcons() (int, error)
@@ -176,6 +178,7 @@ SetAutoTypeEnabled(bool) (error)
 SetFavorite(string, bool) (error)
 SetIconSettings(IconSettings) (error)
 SetItemAutoType(string, string) (error)
+SetKeyPasskey(string, string, bool) (error)
 SetMemberRole(string, string, string) (ApprovalResult, error)
 SetOrgGroup(string, string, string, []string, []string) (error)
 SetOrgThreshold(string, int) (ApprovalResult, error)
@@ -270,14 +273,16 @@ ImportResult {imported: number, duplicates: number}
 ImportTypeCount {type: string, count: number}
 InvitationView {id: string, state: string, account: *string, accountId: *string}
 ItemAutoType {sequence: string, custom: bool}
-ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []string, fields: []FieldView, notes: *string, tags: []string, totp: *TotpView, passkey: *PasskeyView, attachments: []AttachmentView, favorite: bool, sharing: SharingState, versions: number, lastModified: Modification}
-ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, totpSecret: *string}
+ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []string, fields: []FieldView, notes: *string, tags: []string, totp: *TotpView, passkey: *PasskeyView, signIn: []SignInWay, attachments: []AttachmentView, favorite: bool, sharing: SharingState, versions: number, lastModified: Modification}
+ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, signIn: []SignInWay, totpSecret: *string}
 ItemHistory {versions: []VersionSummary, withheld: bool}
 ItemSummary {id: string, vaultId: string, type: *string, title: string, subtitle: string, badges: []string, favorite: bool, copyFieldId: *string}
+KeyPasskey {rpId: string, user: string, items: []ItemSummary, itemId: string, known: bool}
+KeyPasskeys {passkeys: []KeyPasskey, missing: []ItemSummary}
 KeySetup {keys: []SetupKey, max: number, storage: string}
 LeftMember {accountId: string, name: string}
 ListQuery {scope: ListScope, text: string, filter: string}
-ListScope {kind: string, vaultId,omitempty: string}
+ListScope {kind: string, vaultId,omitempty: string, tag,omitempty: string}
 LogChange {seq: number, type: string, subject: string, signers: string, at: *string}
 LogForkView {kind: string, name: string, ownHead: string, servedHead: string, own: []LogChange, served: *LogChange, lost: []ForkFact, carried: []ForkFact, readmitted: []WaitingChange, forged: []LogChange, suspect: []WaitingChange, incomplete: bool, resolved: bool, resolvedBy: string, resolvable: bool, threshold: number}
 LogPosition {seq: number, hash: string}
@@ -292,13 +297,14 @@ OrgJoined {orgId: string, name: string, owner: *ContactView}
 OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number, emergencyAccess: number}
 OrgPolicyView {threshold: number, admins: number, settings: []PolicySettingView, supported: bool, unknownKeys: []string}
 OrgSummary {id: string, name: string, myRole: string}
-Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool}
+Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool, tags: []TagCount, places: []string}
 OwnAccessRequest {vaultId: string, emergency: bool, role: string, until: *string, reason: string, at: *string}
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
 PairingRequestView {authorityId: string, name: string, storage: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
 PastAuthority {name: string, kind: string, count: number, addedAt: *string, addedBy: string, removedAt: *string, current: bool}
+PlacedLogin {itemId: string, title: string, kinds: []string, only: bool}
 PlannedVault {name: string, action: string}
 PolicySettingView {key: string, known: bool, old: *string, new: *string, changed: bool}
 ProposalChange {kind: string, member,omitempty: *string, accountId,omitempty: *string, key,omitempty: *string, keyState,omitempty: *string, oldRole,omitempty: *string, role,omitempty: *string, oldThreshold,omitempty: *number, threshold,omitempty: *number, settings,omitempty: []PolicySettingView, seq,omitempty: *number, hash,omitempty: *string, type,omitempty: *string}
@@ -328,16 +334,19 @@ SecurityEvent {id: string, kind: string, authorityKind: string, subject: string,
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
 SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, keyStoreCopy: bool, max: number, setupPending: bool, setupRefused: bool, authorityPending: bool}
 SecurityKeyView {id: string, aaguid: string, authority: bool, model: string, canRegister: bool, deviceOnly: bool}
-SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
+SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, oneWay: number, weakWay: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
 Setup {kind: string, keyStore: *string, code: *string, accounts: []AccountChoice}
 SetupKey {id: string, confirmed: bool, model: string}
 ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, allowPrivateKey: bool}
 ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, maxViews: number, views: number, lastViewAt: *string, failed: number}
 SharingState {kind: string, members,omitempty: *number}
+SignInPlace {name: string, items: []PlacedLogin}
+SignInWay {kind: string, where: string}
 SubmissionField {name: string, concealed: bool, value: *string}
 SubmissionView {seq: number, receivedAt: string, duplicateOf: *number, damaged: bool, fields: []SubmissionField}
 SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool, localCopy: bool}
+TagCount {name: string, count: number}
 TotpCode {code: string, period: number, validUntil: number}
 TotpView {issuer: *string, account: *string}
 TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string, evidence: bool}

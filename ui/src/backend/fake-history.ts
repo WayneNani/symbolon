@@ -1,7 +1,7 @@
 // Versions and diffs of the FakeBackend. A snapshot holds the whole plaintext of a version, secret values included;
 // snapshots never leave the fake. The diff follows spec 04 HI-6 (items.Diff) closely enough for tests and the preview.
 import { isConcealedKind } from './schema';
-import { OPAQUE_PATHS, type AttachmentView, type DiffKind, type DiffPath, type FieldKind, type ItemType, type VersionChange } from './types';
+import { OPAQUE_PATHS, type AttachmentView, type DiffKind, type DiffPath, type FieldKind, type ItemType, type SignInKind, type SignInWay, type VersionChange } from './types';
 
 export interface SnapshotField {
   kind: FieldKind;
@@ -17,6 +17,7 @@ export interface Snapshot {
   fields: SnapshotField[];
   notes: string | null;
   tags: string[];
+  signIn: SignInWay[];
   /** TOTP secret or null. */
   totp: string | null;
   /** Relying party of the stored passkey or null. */
@@ -36,7 +37,7 @@ export interface FakeVersion {
 export interface FullDiffEntry {
   id: string;
   path: DiffPath;
-  fieldKind: FieldKind | null;
+  fieldKind: FieldKind | SignInKind | null;
   label: string | null;
   kind: DiffKind;
   secret: boolean;
@@ -53,7 +54,7 @@ const VALUELESS_PATHS: ReadonlySet<DiffPath> = new Set<DiffPath>([...OPAQUE_PATH
 /** Computes the changes from `a` to `b`. Entry ids are stable for the same pair of snapshots. */
 export function diffSnapshots(a: Snapshot, b: Snapshot): FullDiffEntry[] {
   const entries: FullDiffEntry[] = [];
-  const add = (path: DiffPath, old: string | null, next: string | null, field?: SnapshotField) => {
+  const add = (path: DiffPath, old: string | null, next: string | null, field?: SnapshotField, way?: SignInKind) => {
     if (old === next) {
       return;
     }
@@ -61,7 +62,7 @@ export function diffSnapshots(a: Snapshot, b: Snapshot): FullDiffEntry[] {
     entries.push({
       id: `${path}-${entries.length}`,
       path,
-      fieldKind: field?.kind ?? null,
+      fieldKind: field?.kind ?? way ?? null,
       label: field?.label ?? null,
       kind,
       secret: field === undefined ? SECRET_PATHS.has(path) : isConcealedKind(field.kind),
@@ -85,6 +86,13 @@ export function diffSnapshots(a: Snapshot, b: Snapshot): FullDiffEntry[] {
   hiddenChange(a.passkey, b.passkey, (old, next) => {
     add('passkey', old, next);
   });
+  const same = (x: SignInWay) => (y: SignInWay) => x.kind === y.kind && x.where === y.where;
+  for (const way of a.signIn.filter((w) => !b.signIn.some(same(w)))) {
+    add('signin', way.where, null, undefined, way.kind);
+  }
+  for (const way of b.signIn.filter((w) => !a.signIn.some(same(w)))) {
+    add('signin', null, way.where, undefined, way.kind);
+  }
   diffSets(a.tags, b.tags, (old, next) => {
     add('tag', old, next);
   });

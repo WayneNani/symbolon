@@ -297,6 +297,7 @@ class LockDuringActionTest {
             ownerError = ErrorCode.KEY_CHANGED
         }) { vm.acceptOwner("mara") },
         Case("showVault", backend = shared) { vm.showVault("h") },
+        Case("showTag", { go { open("v:1") } }) { vm.showTag("Arbeit") },
         Case("createVault", { vm.openNewVault() }) { vm.createVault("Haushalt", "shared") },
         Case("openAccess", { go { showVault("h") } }, shared) { vm.openAccess() },
         Case("loadReads", { access() }, shared) { vm.loadReads() },

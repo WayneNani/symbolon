@@ -18,6 +18,8 @@ func (s *session) securityReport() SecurityReport {
 		Old:            r.Count(func(f *health.Finding) bool { return f.Old }),
 		TotpCapable:    r.Count(func(f *health.Finding) bool { return f.TOTP }),
 		PasskeyCapable: r.Count(func(f *health.Finding) bool { return f.Passkey }),
+		OneWay:         r.Count(func(f *health.Finding) bool { return f.OneWay }),
+		WeakWay:        r.Count(func(f *health.Finding) bool { return f.WeakWay }),
 		BreachCheck:    BreachCheck{Status: breachStatus(s.settings, r), Checked: r.Checked, Total: r.Passwords},
 		Findings:       []SecurityFinding{},
 		Devices:        []DeviceView{},
@@ -69,6 +71,12 @@ func categories(f *health.Finding) []category {
 	}
 	if f.Passkey {
 		out = append(out, category{"passkey-available", 0})
+	}
+	if f.OneWay {
+		out = append(out, category{"one-way", 0})
+	}
+	if f.WeakWay {
+		out = append(out, category{"weak-way", 0})
 	}
 	return out
 }

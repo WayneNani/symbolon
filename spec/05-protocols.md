@@ -229,6 +229,16 @@ and hybrid transports are not supported (OI-231).
   KS-14e. It is never stored, logged or sent to the server. The
   client shows the remaining retries (`getPINRetries`); after `PIN_INVALID` it asks again; `PIN_BLOCKED` and
   `PIN_AUTH_BLOCKED` stop with a message. The client never sets, changes or resets a PIN or the key.
+- SK-6a (reading a key): the desktop app reads which passkeys are on the one connected key, to document them in the
+  logins (04 IT-16). It uses `authenticatorCredentialManagement` (or its preview 0x41, CTAP 2.1 §6.8), only the
+  subcommands that list (27 HB-7), with a token of the permission `cm` that serves this one reading, and needs the PIN
+  but no touch. A key that says in `getInfo` that it cannot list is refused before the PIN is used. What the key says is
+  untrusted: a key that reports more than 1024 passkeys is refused and names are made safe to show. A passkey is matched
+  to a login if the hash of its RP ID is that of the host or a parent domain of one of the login's URLs, and the user
+  name decides between several; a match is preselected, what stays open the user decides. Nothing is written on the key,
+  and nothing into an item before the user confirms the list; an item whose passkey was not found on the key is never
+  ticked by the app: the passkey can belong to a website of another name. What cannot be read: credentials that are not
+  discoverable (a key that is only the second factor) and one-time codes on the key (another application of it, OI-346).
 - SK-7 (sign-in and unlock on a new device, `symbolon unlock --key [--rp-id RPID]`; in the desktop app the setup
   screen's way "sign in with a security key", which anchors the device's keys first as in §1.1; in the Android app
   without anchors: a phone unlocks with its key store, and `passkey add` there makes the key a passkey only, no lock of

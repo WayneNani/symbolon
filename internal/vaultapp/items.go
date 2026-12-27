@@ -119,7 +119,7 @@ func (s *session) touchRecent(k key) {
 
 // overview counts vaults, favourites, live items, trash and problems.
 func (s *session) overview() Overview {
-	o := Overview{Vaults: []VaultSummary{}, Waiting: s.waiting, MoreWaiting: s.moreWaiting}
+	o := Overview{Vaults: []VaultSummary{}, Waiting: s.waiting, MoreWaiting: s.moreWaiting, Tags: s.tags(), Places: s.placeNames()}
 	counts := map[logs.ID]int{}
 	for _, e := range s.entries {
 		if inTrash(e) {
@@ -198,6 +198,8 @@ func (s *session) scope(sc ListScope) ([]*entry, error) {
 			return nil, CodeNotFound
 		}
 		return slices.DeleteFunc(s.sorted(), func(e *entry) bool { return e.vault != id }), nil
+	case "tag":
+		return slices.DeleteFunc(s.sorted(), func(e *entry) bool { return !slices.Contains(e.plain.Tags, sc.Tag) }), nil
 	}
 	return nil, CodeInvalid
 }
@@ -213,13 +215,16 @@ func filterMatches(p *items.Plain, filter string) bool {
 	return p.Type == filter
 }
 
-// textMatches searches title, subtitle, URLs and tags (the server never sees queries).
+// textMatches searches title, subtitle, URLs, tags and the places of the ways to sign in (the server never sees queries).
 func textMatches(p *items.Plain, subtitle, text string) bool {
 	if text == "" {
 		return true
 	}
 	hay := append([]string{p.Title, subtitle}, p.URLs...)
 	hay = append(hay, p.Tags...)
+	for _, w := range p.SignIn {
+		hay = append(hay, w.Where)
+	}
 	return slices.ContainsFunc(hay, func(h string) bool { return strings.Contains(strings.ToLower(h), text) })
 }
 
@@ -300,7 +305,7 @@ func (s *session) detail(e *entry) ItemDetail {
 	rev := e.rev.Header.Rev
 	d := ItemDetail{ID: itemID(e.key), VaultID: e.vault.String(), Type: typeOf(p), Title: p.Title,
 		URLs: append([]string{}, p.URLs...), Fields: []FieldView{}, Tags: append([]string{}, p.Tags...),
-		Attachments: []AttachmentView{}, Favorite: s.favorites[e.key], Sharing: SharingState{Kind: "private"},
+		SignIn: waysView(p), Attachments: []AttachmentView{}, Favorite: s.favorites[e.key], Sharing: SharingState{Kind: "private"},
 		Versions: rev + 1, LastModified: s.modification(e.rev)}
 	for i, f := range p.Fields {
 		fv := FieldView{ID: fieldID(rev, i), Kind: f.Kind, Concealed: items.SecretKind(f.Kind)}

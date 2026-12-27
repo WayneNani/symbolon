@@ -59,6 +59,8 @@ import space.symbolon.android.core.Overview
 import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.PairingRequestInfo
 import space.symbolon.android.core.PastAuthority
+import space.symbolon.android.core.Place
+import space.symbolon.android.core.PlacedLogin
 import space.symbolon.android.core.PolicyChange
 import space.symbolon.android.core.Proposal
 import space.symbolon.android.core.PushConfig
@@ -72,6 +74,7 @@ import space.symbolon.android.core.Settings
 import space.symbolon.android.core.Setup
 import space.symbolon.android.core.ShareDraft
 import space.symbolon.android.core.ShareLinkInfo
+import space.symbolon.android.core.SignInWay
 import space.symbolon.android.core.Submission
 import space.symbolon.android.core.SubmissionField
 import space.symbolon.android.core.SyncStatus
@@ -113,7 +116,8 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
             FieldView("0.0", "username", "", false, "alice"),
             FieldView("0.1", "password", "", true, ""),
         ),
-        notes = "", tags = emptyList(), hasTotp = withTotp, passkeyRpId = "", vaultId = "v",
+        notes = "", tags = listOf("Arbeit"), hasTotp = withTotp, passkeyRpId = "", vaultId = "v",
+        signIn = listOf(SignInWay("passkey", "YubiKey A"), SignInWay("codes", "")),
     )
     private var mailTrashed = false
 
@@ -293,10 +297,10 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     /** The vaults of the account; the only item is in "v". */
     var vaults = listOf(Vault("v", "Persönlich", "personal", true))
 
-    override fun listItems(text: String, vaultId: String): List<ItemSummary> {
+    override fun listItems(text: String, vaultId: String, tag: String): List<ItemSummary> {
         locked()
         if (vaultId.isNotEmpty() && vaults.none { it.id == vaultId }) throw BackendException(ErrorCode.NOT_FOUND)
-        if (mailTrashed || vaultId !in setOf("", mail.vaultId)) return emptyList()
+        if (mailTrashed || vaultId !in setOf("", mail.vaultId) || tag !in mail.tags + "") return emptyList()
         val all = listOf(ItemSummary("v:1", mail.title, "alice", "login", emptyList(), "0.1"))
         return all.filter { it.title.contains(text, ignoreCase = true) }
     }
@@ -371,7 +375,8 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     override fun overview(): Overview {
         locked()
         return Overview(if (mailTrashed) 0 else 1, if (mailTrashed) 1 else 0, 0,
-            vaults, alerts().size, alarm, waiting.size, false)
+            vaults, alerts().size, alarm, waiting.size, false,
+            listOf("Arbeit" to 1, "leer" to 0), listOf("Handy", "YubiKey A"))
     }
 
     /** Further entries of the notification area (sign-ins, emergency requests); "end" and "veto" remove one. */
@@ -790,7 +795,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         locked()
         return SecurityReport(0, 2, 1, 0, 1, 0, recoveryLeft, 10,
             listOf(Finding("v:1", "Mail", "reused", 2), Finding("v:1", "Mail", "weak", 30)),
-            devices)
+            devices, 1, 0, listOf(Place("YubiKey A", listOf(PlacedLogin("v:1", "Mail", listOf("passkey"), true)))))
     }
 
     var saved: Triple<String, AutofillTarget, String>? = null

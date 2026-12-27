@@ -47,7 +47,7 @@ describe('ItemEditor', () => {
     expect(await screen.findByRole('heading', { name: 'Router' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('https://admin.router.example')).toBeTruthy();
-    expect(screen.getByText('keller')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Einträge mit dem Tag „keller“ zeigen' })).toBeTruthy();
     expect(screen.getByText('im Keller')).toBeTruthy();
     const created = (await backend.listItems({ scope: { kind: 'all' }, text: 'router', filter: 'all' }))[0];
     expect(created?.vaultId).toBe('private');
@@ -249,6 +249,7 @@ describe('ItemEditor', () => {
         fields: [],
         notes: '',
         tags: [],
+        signIn: [],
         totpSecret: 'ABC',
       });
     });
@@ -260,7 +261,7 @@ describe('ItemEditor', () => {
 
   it('keeps a tag with a comma while the tags are not edited', async () => {
     const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
-      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], totpSecret: undefined });
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], signIn: [], totpSecret: undefined });
     });
     const update = vi.spyOn(backend, 'updateItem');
     await user.type(input(form, 'Titel'), ' 2');
@@ -273,7 +274,7 @@ describe('ItemEditor', () => {
 
   it('keeps a tag with a comma when another tag is added', async () => {
     const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
-      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], totpSecret: undefined });
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], signIn: [], totpSecret: undefined });
     });
     const update = vi.spyOn(backend, 'updateItem');
     await user.type(input(form, 'Tags (durch Komma getrennt)'), ', neu');
@@ -287,7 +288,7 @@ describe('ItemEditor', () => {
   it('keeps title, URLs and notes while they are not edited, and trims them when they are', async () => {
     const stored = { title: 'Router', urls: [' https://a.example ', 'https://b.example\nzweite Zeile'], notes: '  eingerückt\r\n\tTab \n\n' };
     const { user, form, backend } = await openEdit(/Router/, (b) => {
-      void b.createItem('private', { type: 'login', fields: [], tags: ['alt'], totpSecret: undefined, ...stored });
+      void b.createItem('private', { type: 'login', fields: [], tags: ['alt'], signIn: [], totpSecret: undefined, ...stored });
     });
     const update = vi.spyOn(backend, 'updateItem').mockRejectedValue(new Error('invalid')); // the dialog stays open
     const saved = async () => {
@@ -312,7 +313,7 @@ describe('ItemEditor', () => {
 
   it('keeps the URLs of an item whose type shows none', async () => {
     const { user, form, backend } = await openEdit(/^Merkzettel/, (b) => {
-      void b.createItem('private', { type: 'note', title: 'Merkzettel', urls: ['https://a.example'], fields: [], notes: '', tags: [], totpSecret: undefined });
+      void b.createItem('private', { type: 'note', title: 'Merkzettel', urls: ['https://a.example'], fields: [], notes: '', tags: [], signIn: [], totpSecret: undefined });
     });
     const update = vi.spyOn(backend, 'updateItem');
     await user.click(form.getByRole('button', { name: 'Speichern' }));
@@ -325,7 +326,7 @@ describe('ItemEditor', () => {
   it('saves edited tags and changes only the field that was typed in', async () => {
     const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
       const text = (label: string, value: string) => ({ id: null, kind: 'text' as const, label, value });
-      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [text('Eins', 'a'), text('Zwei', 'b')], notes: '', tags: ['alt', 'büro'], totpSecret: undefined });
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [text('Eins', 'a'), text('Zwei', 'b')], notes: '', tags: ['alt', 'büro'], signIn: [], totpSecret: undefined });
     });
     expect(form.queryByRole('button', { name: /erzeugen/ })).toBeNull(); // only passwords are generated
     const update = vi.spyOn(backend, 'updateItem');

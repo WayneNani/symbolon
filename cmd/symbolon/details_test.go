@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,6 +122,48 @@ func TestItemDetails(t *testing.T) {
 	if r := a.run("", "totp", "otp60"); r.code != 0 || !strings.Contains(r.err, "more seconds") {
 		t.Errorf("totp with a 60 s period: %+v", r)
 	}
+
+	// Ways to sign in and tags: shown, replaced as a whole and filtered by.
+	a.must("", "item", "add", "--title", "ways", "--tag", "work", "--signin", "security-key=YubiKey A", "--signin", "phone")
+	a.must("", "item", "add", "--vault", "prod", "--title", "in prod", "--tag", "work", "--signin", "passkey=Schl\u00fcssel", "--signin", "codes")
+	a.must("", "item", "add", "--title", "other", "--tag", "home")
+	writeRaw(t, a, "", &items.Plain{Type: "x-future", Title: "future"})
+	if out := a.must("", "item", "get", "ways"); !strings.Contains(out, "Sign-in:  security-key, YubiKey A\nSign-in:  phone\n") {
+		t.Errorf("ways: %q", out)
+	}
+	for _, f := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"--tag", "work"}, []string{"ways  (personal)", "in prod  (prod)"}}, // every vault
+		{[]string{"--tag", "work", "--vault", "prod"}, []string{"in prod"}},
+		{[]string{"--place", "yubikey a"}, []string{"ways  (personal)"}},
+		{[]string{"--place", "Schlu\u0308ssel"}, []string{"in prod  (prod)"}},
+		{[]string{"--tag", "home", "--place", "YubiKey A"}, nil},
+	} {
+		var got []string
+		for line := range strings.Lines(a.must("", append([]string{"item", "list"}, f.args...)...)) {
+			got = append(got, strings.Join(strings.Fields(line)[2:], " "))
+		}
+		for i := range f.want {
+			f.want[i] = strings.Join(strings.Fields(f.want[i]), " ")
+		}
+		if !slices.Equal(got, f.want) {
+			t.Errorf("list %v: %q", f.args, got)
+		}
+	}
+	if r := a.run("", "health", "--no-network"); !strings.Contains(r.out, "WEAK WAY") || strings.Contains(r.out, "ONE WAY") {
+		t.Errorf("health: %+v", r)
+	}
+	a.must("", "item", "edit", "ways", "--signin", "codes=Safe")
+	if out := a.must("", "item", "get", "ways"); !strings.Contains(out, "Sign-in:  codes, Safe\n") || strings.Contains(out, "phone") {
+		t.Errorf("ways after the edit: %q", out)
+	}
+	if r := a.run("", "health", "--no-network", "--json"); !strings.Contains(r.out, `"one_way": 1`) || !strings.Contains(r.out, `"one_way": true`) {
+		t.Errorf("health: %+v", r)
+	}
+	a.fail("unknown way to sign in", "", "item", "edit", "ways", "--signin", "sms")
+	a.fail("--signin is for logins", "", "item", "add", "--type", "note", "--title", "n", "--signin", "totp")
 
 	// Ambiguous titles need the id.
 	a.must("one\n", "item", "add", "--title", "twin", "--password")

@@ -16,7 +16,8 @@ func TestMergeEditParts(t *testing.T) {
 	field := func(kind, v string) items.Field { return items.Field{Kind: kind, Value: v} }
 	content := func(v string) *items.Plain {
 		return &items.Plain{Type: items.TypeLogin, Title: v, URLs: []string{v}, Tags: []string{v}, Notes: v,
-			TOTP: &items.TOTP{Secret: []byte(v)}, Fields: []items.Field{field(items.KindUsername, v),
+			SignIn: []items.SignIn{{Kind: items.SignInPush, Where: v}},
+			TOTP:   &items.TOTP{Secret: []byte(v)}, Fields: []items.Field{field(items.KindUsername, v),
 				field(items.KindPassword, v), field(items.KindAPIKey, v), field(items.KindAPISecret, v),
 				field(items.KindSSHPrivateKey, v), field(items.KindSSHPublicKey, v), field(items.KindPassphrase, v),
 				field(items.KindText, v)}}
@@ -30,6 +31,7 @@ func TestMergeEditParts(t *testing.T) {
 		{"title", itemFlags{title: "x"}, nil, func(p *items.Plain) any { return p.Title }},
 		{"URLs", itemFlags{urls: multi{"x"}}, nil, func(p *items.Plain) any { return p.URLs }},
 		{"tags", itemFlags{tags: multi{"x"}}, nil, func(p *items.Plain) any { return p.Tags }},
+		{"ways to sign in", itemFlags{signIn: []items.SignIn{{Kind: items.SignInPush, Where: "x"}}}, nil, func(p *items.Plain) any { return p.SignIn }},
 		{"notes", itemFlags{notes: true}, nil, func(p *items.Plain) any { return p.Notes }},
 		{"TOTP configuration", itemFlags{totp: true}, nil, func(p *items.Plain) any { return p.TOTP }},
 		{"user name", itemFlags{username: "x"}, []string{items.KindUsername}, nil},

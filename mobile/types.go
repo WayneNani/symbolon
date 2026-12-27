@@ -73,6 +73,10 @@ type Overview struct {
 	// are more.
 	Waiting     int
 	MoreWaiting bool
+	// Tags are the tags in use, the most used first.
+	Tags *TagList
+	// Places are the places of the ways to sign in, by name.
+	Places *StringList
 }
 
 func overview(o vaultapp.Overview) *Overview {
@@ -83,7 +87,7 @@ func overview(o vaultapp.Overview) *Overview {
 	}
 	return &Overview{AllCount: o.AllCount, FavoriteCount: o.FavoriteCount, TrashCount: o.TrashCount,
 		SecurityAttention: o.SecurityAttention, Vaults: &VaultList{v: vs}, Alerts: o.Alerts, Alarm: o.Alarm,
-		Waiting: o.Waiting, MoreWaiting: o.MoreWaiting}
+		Waiting: o.Waiting, MoreWaiting: o.MoreWaiting, Tags: tagList(o.Tags), Places: stringList(o.Places)}
 }
 
 // StringList is a list of strings.
@@ -170,8 +174,10 @@ type Item struct {
 	TotpAccount string
 	// PasskeyRPID is the relying party of a stored passkey, "" without one.
 	PasskeyRPID string
-	Favorite    bool
-	Versions    int64
+	// SignIn are the ways to sign in outside the item.
+	SignIn   *SignInList
+	Favorite bool
+	Versions int64
 	// ModifiedBy names the author of the current revision.
 	ModifiedBy string
 	// Attachments are the item's attachments (files.go).
@@ -185,7 +191,7 @@ func item(d vaultapp.ItemDetail) *Item {
 			Value: deref(f.Value)})
 	}
 	it := &Item{ID: d.ID, VaultID: d.VaultID, Type: deref(d.Type), Title: d.Title, URLs: stringList(d.URLs),
-		Fields: &FieldList{v: fs}, Notes: deref(d.Notes), Tags: stringList(d.Tags), Favorite: d.Favorite,
+		Fields: &FieldList{v: fs}, Notes: deref(d.Notes), Tags: stringList(d.Tags), SignIn: signInList(d.SignIn), Favorite: d.Favorite,
 		Versions: int64(d.Versions), ModifiedBy: d.LastModified.By, //nolint:gosec // G115: a revision count
 		Attachments: attachmentList(d.Attachments)}
 	if d.TOTP != nil {

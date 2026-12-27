@@ -16,6 +16,8 @@ const (
 	ErrNoCredential Error = "ctap: no connected security key holds a credential of this account" //nolint:gosec // G101: an error message
 	// ErrNoHMACSecret: the key does not support the hmac-secret extension (SK-4 step 4).
 	ErrNoHMACSecret Error = "ctap: the security key does not support hmac-secret" //nolint:gosec // G101: an error message
+	// ErrNoCredMgmt: the key does not list its passkeys (SK-6a).
+	ErrNoCredMgmt Error = "ctap: the security key cannot list its passkeys" //nolint:gosec // G101: an error message
 	// ErrNoUV: the key has neither a PIN nor built-in user verification (SK-5).
 	ErrNoUV Error = "ctap: the security key has no PIN and no built-in user verification; set a PIN first"
 	// ErrPINBlocked: the PIN is blocked; only a reset of the key helps (SK-6).

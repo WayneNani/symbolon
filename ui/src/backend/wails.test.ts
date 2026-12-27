@@ -78,6 +78,7 @@ const cases: [keyof VaultBackend, string, unknown[]][] = [
   ['getVersionAttachments', 'GetVersionAttachments', ['i', 1]],
   ['saveVersionAttachment', 'SaveVersionAttachment', ['i', 1, 'a']],
   ['getSecurityReport', 'GetSecurityReport', []],
+  ['getSignInPlaces', 'GetSignInPlaces', []],
   ['getAlerts', 'GetAlerts', []],
   ['resolveAlert', 'ResolveAlert', ['a', 'acknowledge']],
   ['getBrokenChain', 'GetBrokenChain', []],
@@ -178,6 +179,8 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
   ['removeKeyStoreCopy', 'RemoveKeyStoreCopy', ['1234']],
   ['registerKeyAuthority', 'RegisterKeyAuthority', ['1234', 'YubiKey 5 Series']],
   ['declineKeyAuthority', 'DeclineKeyAuthority', ['id']],
+  ['readKeyPasskeys', 'ReadKeyPasskeys', ['1234', 'YubiKey A']],
+  ['setKeyPasskey', 'SetKeyPasskey', ['item', 'YubiKey A', true]],
 ];
 
 /** The AgentBackend methods (spec/23 §5). */

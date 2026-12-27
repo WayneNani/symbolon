@@ -218,7 +218,8 @@ func (s *session) copyOf(id string, d ItemDraft) (*items.Plain, error) {
 // plainFromDraft builds a plaintext from a draft; old is the current plaintext of an update (nil for a new item).
 // Text is normalised to NFC (EN-4); the schema is checked when sealing (items.ErrInvalid).
 func plainFromDraft(d ItemDraft, old *items.Plain, rev uint64) (*items.Plain, error) {
-	p := &items.Plain{Type: d.Type, Title: norm.NFC.String(strings.TrimSpace(d.Title)), Notes: norm.NFC.String(d.Notes)}
+	p := &items.Plain{Type: d.Type, Title: norm.NFC.String(strings.TrimSpace(d.Title)), Notes: norm.NFC.String(d.Notes),
+		SignIn: draftWays(d.SignIn)}
 	if !p.Supported() {
 		return nil, CodeInvalid // the UI writes only the known types (IT-9)
 	}

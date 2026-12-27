@@ -48,6 +48,8 @@ export function MainView() {
   const notify = useToast();
   const { platform } = useAppInfo();
   const [view, setView] = useState<View>(ALL);
+  /** The place of ways to sign in that an item led to. */
+  const [place, setPlace] = useState<string | null>(null);
   const [filter, setFilter] = useState<ListFilter>('all');
   const [searchText, setSearchText] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -72,6 +74,8 @@ export function MainView() {
   const itemIcons = useItemIcons(backend.icons, items.state);
 
   const vaults: VaultSummary[] = overview.state.status === 'ok' ? overview.state.data.vaults : [];
+  const tags = overview.state.status === 'ok' ? overview.state.data.tags.map(({ name }) => name) : [];
+  const places = overview.state.status === 'ok' ? overview.state.data.places : [];
   // A transparency alarm or an open break-glass request: a banner on every view until it is resolved.
   const alarm = overview.state.status === 'ok' && overview.state.data.alarm;
   // The settings show the keys themselves; leaving them mounts the offer anew, which reloads it.
@@ -83,6 +87,7 @@ export function MainView() {
     favorites: t('nav.favorites'),
     recent: t('nav.recent'),
     vault: scopedVault?.name ?? '',
+    tag: scope.kind === 'tag' ? `# ${scope.tag}` : '',
   };
 
   const lock = useCallback(() => {
@@ -152,7 +157,10 @@ export function MainView() {
           setSearchText(text);
           setView((current) => (current.kind === 'items' ? current : ALL));
         }}
-        onView={setView}
+        onView={(next) => {
+          setPlace(null);
+          setView(next);
+        }}
         onPalette={() => {
           setPalette(true);
         }}
@@ -211,7 +219,7 @@ export function MainView() {
           </div>
         )}
         {view.kind === 'alerts' && <AlertsView onChanged={overview.reload} />}
-        {view.kind === 'security' && <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />}
+        {view.kind === 'security' && <SecurityCenter place={place} onOpenItem={openItem} onChanged={overview.reload} />}
         {view.kind === 'admin' && <AdminView admin={backend.admin as AdminBackend} />}
         {view.kind === 'access' && (
           <AccessView
@@ -272,6 +280,15 @@ export function MainView() {
                     setEditor({ kind: 'edit', item });
                   }}
                   onChanged={refresh}
+                  onTag={(tag) => {
+                    setSearchText('');
+                    setFilter('all');
+                    setView({ kind: 'items', scope: { kind: 'tag', tag } });
+                  }}
+                  onPlace={(name) => {
+                    setPlace(name);
+                    setView({ kind: 'security' });
+                  }}
                   onTrashed={() => {
                     setSelected(null);
                     refresh();
@@ -312,6 +329,8 @@ export function MainView() {
       <ItemEditor
         mode={editor}
         vaults={vaults}
+        tags={tags}
+        places={places}
         onClose={() => {
           setEditor(null);
         }}

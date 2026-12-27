@@ -3,6 +3,7 @@ package space.symbolon.android.ui
 import space.symbolon.android.core.DraftField
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
+import space.symbolon.android.core.SignInWay
 
 /** What the editor offers per item type; mirrors ui/src/backend/schema.ts (and typeSpecs in core/items). */
 data class ItemSchema(val kinds: List<String>, val defaults: List<String>, val urls: Boolean, val totp: Totp) {
@@ -79,6 +80,8 @@ data class EditorState(
     val urls: String = "",
     val notes: String = "",
     val tags: String = "",
+    /** The ways to sign in of a login; a note or another type has none. */
+    val signIn: List<SignInWay> = emptyList(),
     val fields: List<EditField> = emptyList(),
     val totp: String = "",
     val totpStored: Boolean = false,
@@ -109,6 +112,14 @@ data class EditorState(
     fun setField(key: Int, value: String) = copy(fields = fields.map { if (it.key == key) it.withValue(value) else it })
     fun setLabel(key: Int, label: String) = copy(fields = fields.map { if (it.key == key) it.withLabel(label) else it })
 
+    fun addWay() = copy(signIn = signIn + SignInWay("security-key", ""))
+    fun removeWay(i: Int) = copy(signIn = signIn.filterIndexed { j, _ -> j != i })
+    fun setWay(i: Int, way: SignInWay) = copy(signIn = signIn.mapIndexed { j, w -> if (j == i) way else w })
+
+    /** The tags of [known] that the field does not name; one with a comma would become two in it. */
+    fun unusedTags(known: List<String>) = known.filter { ',' !in it } - parseTags(tags, emptyList()).toSet()
+    fun addTag(tag: String) = copy(tags = (parseTags(tags, emptyList()) + tag).joinToString(", "))
+
     /** The draft to write, or the reason it cannot be written (German, shown in the editor). */
     fun draft(): Result {
         if (title.isBlank()) return Result.Problem("Bitte einen Titel eingeben.")
@@ -131,7 +142,7 @@ data class EditorState(
         }
         val name = if (title == stored?.title) title else title.trim()
         return Result.Ok(ItemDraft(type, name, notes, urlList, parseTags(tags, stored?.tags.orEmpty()), draftFields,
-            secret))
+            secret, if (type == "login") signIn else emptyList()))
     }
 
     sealed interface Result {
@@ -151,6 +162,7 @@ data class EditorState(
         fun edit(item: ItemDetail) = EditorState(
             itemId = item.id, type = item.type, vaultId = item.vaultId, title = item.title,
             urls = urlText(item.urls), notes = item.notes, tags = tagText(item.tags),
+            signIn = item.signIn,
             fields = item.fields.mapIndexed { i, f ->
                 EditField(i, f.id, f.kind, f.label, f.concealed, true, if (f.concealed) "" else f.value)
             },

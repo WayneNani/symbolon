@@ -54,6 +54,7 @@ import space.symbolon.android.core.OrgGroup
 import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.ReuploadFailure
 import space.symbolon.android.core.Reuploaded
+import space.symbolon.android.core.SignInWay
 
 /**
  * The screens on a device with the in-memory backend (no core, no Keystore): setup, pairing code, unlock, the
@@ -439,6 +440,45 @@ class ScreensTest {
     }
 
     /** Trash and settings from the menu. */
+    /** The ways to sign in and the tags of an item, their editor, and the places in the report. */
+    @Test
+    fun waysAndTags() {
+        val b = FakeBackend()
+        val vm = show(b)
+        waitFor("Symbolon ist gesperrt")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor("Mail")
+        compose.onNodeWithText("Mail").performClick()
+        waitFor("Bearbeiten")
+        scrollTo(hasText("Passkey, ohne Passwort · YubiKey A"))
+        scrollTo(hasText("# Arbeit"))
+        screen("60-ways")
+        compose.onNodeWithText("Bearbeiten").performClick()
+        waitFor("Speichern")
+        scrollTo(hasText("Anmeldeweg hinzufügen")).performClick()
+        scrollTo(hasSetTextAction() and hasText("Wo liegt Anmeldeweg 3?")).performTextReplacement("Handy")
+        scrollTo(hasText("Anmeldeweg hinzufügen")).performClick()
+        scrollTo(hasContentDescription("Vorhandenen Ort für Anmeldeweg 4 wählen")).performClick()
+        screen("61-ways-edit")
+        compose.onNode(hasText("YubiKey A") and hasClickAction() and !hasSetTextAction()).performClick()
+        scrollTo(hasContentDescription("Vorhandenen Tag hinzufügen")).performClick()
+        compose.onNodeWithText("leer").performClick()
+        scrollTo(hasContentDescription("Anmeldeweg 1 entfernen")).performClick()
+        compose.onNodeWithText("Speichern").performClick()
+        compose.waitUntil(TIMEOUT) { b.drafts.isNotEmpty() }
+        assertEquals(listOf(SignInWay("codes", ""), SignInWay("security-key", "Handy"),
+            SignInWay("security-key", "YubiKey A")), b.drafts.single().signIn)
+        assertEquals(listOf("Arbeit", "leer"), b.drafts.single().tags)
+        waitFor("Bearbeiten")
+        scrollTo(hasText("# Arbeit")).performClick()
+        waitFor("Tresor: # Arbeit")
+        screen("62-tag")
+        vm.openReport()
+        waitFor("Sicherheitsbericht")
+        scrollTo(hasText("Passkey, ohne Passwort · einziger Weg"))
+        screen("63-places")
+    }
+
     @Test
     fun trashAndSettings() {
         val b = FakeBackend().apply { unlock() }

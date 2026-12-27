@@ -67,8 +67,11 @@ interface VaultBackend {
     fun syncStatus(): SyncStatus
     fun syncNow(): SyncStatus
 
-    /** The items that match [text], of all vaults or of [vaultId]; [ErrorCode.NOT_FOUND]: the account does not hold it. */
-    fun listItems(text: String, vaultId: String = ""): List<ItemSummary>
+    /**
+     * The items that match [text], all or only those of [vaultId] or with [tag]; [ErrorCode.NOT_FOUND]: the account does not hold
+     * the vault.
+     */
+    fun listItems(text: String, vaultId: String = "", tag: String = ""): List<ItemSummary>
     fun item(id: String): ItemDetail
     fun revealField(itemId: String, fieldId: String): String
     fun copyField(itemId: String, fieldId: String): Int
@@ -982,6 +985,10 @@ data class Overview(
     /** Vaults that wait for the acceptance of their owner; [moreWaiting]: there are more. */
     val waiting: Int = 0,
     val moreWaiting: Boolean = false,
+    /** The tags in use with the number of their items, the most used first. */
+    val tags: List<Pair<String, Int>> = emptyList(),
+    /** The places of the ways to sign in, by name. */
+    val places: List<String> = emptyList(),
 )
 
 /** An entry of an account change: type, the kind of authority it adds or removes, and its name. */
@@ -1065,6 +1072,7 @@ class ItemDraft(
     val tags: List<String>,
     val fields: List<DraftField>,
     val totpSecret: String?,
+    val signIn: List<SignInWay> = emptyList(),
 ) {
     override fun toString(): String = "ItemDraft($type, redacted)"
 }
@@ -1111,6 +1119,10 @@ data class SecurityReport(
     val recoveryTotal: Int,
     val findings: List<Finding>,
     val devices: List<DeviceInfo>,
+    val oneWay: Int = 0,
+    val weakWay: Int = 0,
+    /** Where the documented ways to sign in are, by name. */
+    val places: List<Place> = emptyList(),
 )
 
 /** What the server reports about notifications (a claim, shown only). */
@@ -1266,6 +1278,15 @@ data class FieldView(
     val value: String,
 )
 
+/** A way to sign in outside the item (spec/04 IT-16); [where] is the user's name of the place, "" without one. */
+data class SignInWay(val kind: String, val where: String)
+
+/** A place of ways to sign in, such as a security key, with the logins that have one there. */
+data class Place(val name: String, val logins: List<PlacedLogin>)
+
+/** [only]: the login has no way elsewhere. */
+data class PlacedLogin(val itemId: String, val title: String, val kinds: List<String>, val only: Boolean)
+
 data class ItemDetail(
     val id: String,
     val title: String,
@@ -1278,6 +1299,7 @@ data class ItemDetail(
     val passkeyRpId: String,
     val vaultId: String = "",
     val attachments: List<AttachmentInfo> = emptyList(),
+    val signIn: List<SignInWay> = emptyList(),
 )
 
 data class TotpCode(val code: String, val period: Long, val validUntilMillis: Long)

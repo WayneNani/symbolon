@@ -39,6 +39,7 @@ import {
   type PairingRequest,
   type SecurityAlert,
   type SecurityReport,
+  type SignInPlace,
   type SetupState,
   type SyncStatus,
   type TotpCode,
@@ -275,6 +276,9 @@ export class WailsBackend implements VaultBackend {
   }
   getSecurityReport(): Promise<SecurityReport> {
     return this.call('GetSecurityReport');
+  }
+  getSignInPlaces(): Promise<SignInPlace[]> {
+    return this.call('GetSignInPlaces');
   }
   getAlerts(): Promise<SecurityAlert[]> {
     return this.call('GetAlerts');

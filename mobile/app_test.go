@@ -209,6 +209,7 @@ func TestLocked(t *testing.T) {
 		"SyncStatus":   func() error { _, err := p.app.SyncStatus(); return err },
 		"SyncNow":      func() error { _, err := p.app.SyncNow(); return err },
 		"Overview":     func() error { _, err := p.app.Overview(); return err },
+		"SignInPlaces": func() error { _, err := p.app.SignInPlaces(); return err },
 		"ListItems":    func() error { _, err := p.app.ListItems("all", "", "", ""); return err },
 		"Item":         func() error { _, err := p.app.Item(id); return err },
 		"RevealField":  func() error { _, err := p.app.RevealField(id, "0.1"); return err },

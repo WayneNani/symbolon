@@ -76,6 +76,8 @@ const (
 	MaxUserHandle   = 64
 	MaxUserName     = 256
 	MaxPasskeyKey   = 512
+	MaxSignIn       = 32
+	MaxSignInWhere  = 128
 )
 
 // Plain is the item plaintext (spec 04 §1). Optional values are absent when empty: an encoded empty text or list is
@@ -101,6 +103,8 @@ type Plain struct {
 	SSH       *SSHRules `cbor:"ssh,omitempty"` // agent rules of an ssh-key item (spec/09 SA-6), sshkey.go
 	// Agent is the record of an agent item (spec/23 AG-2), agent.go.
 	Agent *AgentRecord `cbor:"agent,omitempty"`
+	// SignIn are the ways to sign in that are outside this login item (IT-16), signin.go.
+	SignIn []SignIn `cbor:"signin,omitempty"`
 }
 
 // Field is a typed item field. Its value is display data only.
@@ -150,6 +154,7 @@ const (
 	keyPwChanged
 	keySSH
 	keyAgent
+	keySignIn
 )
 
 // typeSpec states which optional keys and field kinds a known type allows and which keys it requires.
@@ -164,7 +169,7 @@ var commonKinds = []string{KindText, KindHidden, KindEmail, KindPhone, KindDate}
 const docKeys = keyTitle | keyFields | keyNotes | keyTags | keyAttachments | keyTrashed
 
 var typeSpecs = map[string]typeSpec{
-	TypeLogin: {allowed: docKeys | keyURLs | keyTOTP | keyPasskey | keyPwChanged,
+	TypeLogin: {allowed: docKeys | keyURLs | keyTOTP | keyPasskey | keyPwChanged | keySignIn,
 		kinds: append([]string{KindUsername, KindPassword, KindPIN}, commonKinds...)},
 	TypeNote: {allowed: docKeys, kinds: commonKinds},
 	TypeTOTP: {allowed: keyTitle | keyURLs | keyNotes | keyTags | keyTOTP | keyTrashed, required: keyTOTP},
@@ -249,6 +254,7 @@ func (p *Plain) present() keySet {
 	s |= flag(p.PwChanged != 0, keyPwChanged)
 	s |= flag(p.SSH != nil, keySSH)
 	s |= flag(p.Agent != nil, keyAgent)
+	s |= flag(len(p.SignIn) > 0, keySignIn)
 	return s
 }
 
@@ -364,6 +370,9 @@ func (p *Plain) genericOK() bool {
 		return false
 	}
 	if !p.Agent.ok() {
+		return false
+	}
+	if !signInOK(p.SignIn) {
 		return false
 	}
 	return attachmentsOK(p.Attachments)

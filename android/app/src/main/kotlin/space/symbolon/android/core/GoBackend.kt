@@ -85,8 +85,9 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     private fun sync(s: space.symbolon.mobile.SyncStatus) =
         SyncStatus(s.state, s.lastSync, s.problem, s.device, s.failedVaults.toInt(), s.maintenancePending, s.localCopy)
 
-    override fun listItems(text: String, vaultId: String): List<ItemSummary> = call {
-        val l = app.listItems(if (vaultId.isEmpty()) "all" else "vault", vaultId, text, "")
+    override fun listItems(text: String, vaultId: String, tag: String): List<ItemSummary> = call {
+        val scope = if (tag.isNotEmpty()) "tag" else if (vaultId.isNotEmpty()) "vault" else "all"
+        val l = app.listItems(scope, tag.ifEmpty { vaultId }, text, "")
         (0 until l.len().toInt()).map { i ->
             val s = l.get(i.toLong())
             ItemSummary(s.id, s.title, s.subtitle, s.type, strings(s.badges), s.copyFieldID)
@@ -105,6 +106,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             notes = d.notes, tags = strings(d.tags), hasTotp = d.hasTotp, passkeyRpId = d.passkeyRPID,
             vaultId = d.vaultID,
             attachments = (0 until d.attachments.len().toInt()).map { i -> attachment(d.attachments.get(i.toLong())) },
+            signIn = (0 until d.signIn.len().toInt()).map { i -> d.signIn.get(i.toLong()).let { SignInWay(it.kind, it.where) } },
         )
     }
 
@@ -159,6 +161,8 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
                 Vault(v.id, v.name, v.section, v.writable)
             },
             alerts = o.alerts.toInt(), alarm = o.alarm, waiting = o.waiting.toInt(), moreWaiting = o.moreWaiting,
+            tags = (0 until o.tags.len().toInt()).map { i -> o.tags.get(i.toLong()).let { it.name to it.count.toInt() } },
+            places = strings(o.places),
         )
     }
 
@@ -324,6 +328,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             if (v != null) b.addField(f.kind, f.label, v) else f.id?.let { b.keepField(it, f.kind, f.label) }
         }
         d.totpSecret?.let { b.setTotpSecret(it) }
+        d.signIn.forEach { b.addSignIn(it.kind, it.where) }
         return b
     }
 
@@ -378,6 +383,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         val r = app.securityReport()
         val fs = r.findings
         val ds = r.devices
+        val ps = app.signInPlaces()
         SecurityReport(
             exposed = r.exposed.toInt(), reused = r.reused.toInt(), weak = r.weak.toInt(), old = r.old.toInt(),
             totpCapable = r.totpCapable.toInt(), passkeyCapable = r.passkeyCapable.toInt(),
@@ -389,6 +395,13 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             devices = (0 until ds.len().toInt()).map { i ->
                 val d = ds.get(i.toLong())
                 DeviceInfo(d.id, d.name, d.kind, d.keyStorage, d.current)
+            },
+            oneWay = r.oneWay.toInt(), weakWay = r.weakWay.toInt(),
+            places = (0 until ps.len().toInt()).map { i ->
+                val p = ps.get(i.toLong())
+                Place(p.name, (0 until p.len().toInt()).map { j ->
+                    p.get(j.toLong()).let { PlacedLogin(it.itemID, it.title, strings(it.kinds), it.only) }
+                })
             },
         )
     }

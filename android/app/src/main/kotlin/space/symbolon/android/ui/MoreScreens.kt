@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +48,7 @@ import space.symbolon.android.core.Backup
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.Settings
+import space.symbolon.android.core.SignInWay
 
 /*
  * The screens of OI-89 and OI-203 (German like the desktop UI). Every button that repeats on a screen says what it
@@ -81,12 +83,14 @@ internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, s
 
 /** A button that opens a menu of choices; [label] names what is chosen, [current] the choice. */
 @Composable
-internal fun <T> Choice(label: String, current: String, options: List<Pair<T, String>>, pick: (T) -> Unit) {
+internal fun <T> Choice(label: String, current: String, options: List<Pair<T, String>>, pick: (T) -> Unit) =
+    Menu("$label: $current", "$label: $current, ändern", options, pick)
+
+@Composable
+private fun <T> Menu(name: String, description: String, options: List<Pair<T, String>>, pick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
-        OutlinedButton(onClick = { open = true }, Modifier.semantics { contentDescription = "$label: $current, ändern" }) {
-            Text("$label: $current")
-        }
+        OutlinedButton(onClick = { open = true }, Modifier.semantics { contentDescription = description }) { Text(name) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for ((value, text) in options) {
                 DropdownMenuItem(text = { Text(text) }, onClick = {
@@ -193,6 +197,16 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
                 }
             }
         }
+        if (e.type == "login") {
+            item { SubHeading("Anmeldewege") }
+            item { Small(Texts.SIGN_IN_HINT) }
+            itemsIndexed(e.signIn) { i, way ->
+                // A new place of another row can be chosen here.
+                val others = e.signIn.filterIndexed { j, w -> j != i && w.where.isNotEmpty() }.map { it.where }
+                WayRow(i, way, (state.overview?.places.orEmpty() + others).distinct(), vm)
+            }
+            item { OutlinedButton(onClick = { vm.edit { it.addWay() } }) { Text("Anmeldeweg hinzufügen") } }
+        }
         item {
             OutlinedTextField(e.notes, { n -> vm.edit { it.copy(notes = n) } }, label = { Text("Notizen") },
                 minLines = 2, modifier = Modifier.fillMaxWidth())
@@ -200,6 +214,30 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
         item {
             OutlinedTextField(e.tags, { t -> vm.edit { it.copy(tags = t) } },
                 label = { Text("Tags (durch Komma getrennt)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            val unused = e.unusedTags(state.overview?.tags.orEmpty().map { it.first })
+            if (unused.isNotEmpty()) {
+                Menu("Vorhandene Tags", "Vorhandenen Tag hinzufügen", unused.map { it to it }) { t -> vm.edit { it.addTag(t) } }
+            }
+        }
+    }
+}
+
+/** A way to sign in: what it is and where it is, one of [places] or a new one. */
+@Composable
+private fun WayRow(i: Int, way: SignInWay, places: List<String>, vm: AppViewModel) {
+    val n = i + 1
+    val setPlace = { w: String -> vm.edit { it.setWay(i, way.copy(where = w)) } }
+    Column(Modifier.fillMaxWidth()) {
+        Choice("Anmeldeweg $n", Texts.signIn(way.kind), Texts.SIGN_IN) { k -> vm.edit { it.setWay(i, way.copy(kind = k)) } }
+        OutlinedTextField(way.where, setPlace,
+            label = { Text("Wo liegt Anmeldeweg $n?") }, placeholder = { Text("Zum Beispiel YubiKey A") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        Row {
+            if (places.isNotEmpty()) {
+                Menu("Vorhandene Orte", "Vorhandenen Ort für Anmeldeweg $n wählen", places.map { it to it }, setPlace)
+            }
+            TextButton(onClick = { vm.edit { it.removeWay(i) } },
+                modifier = Modifier.semantics { contentDescription = "Anmeldeweg $n entfernen" }) { Text("Entfernen") }
         }
     }
 }
@@ -534,6 +572,7 @@ fun ReportScreen(state: UiState, vm: AppViewModel) {
             Column {
                 Text("${r.reused} mehrfach verwendet · ${r.weak} schwache Passwörter · ${r.old} alte Passwörter")
                 Text("${r.totpCapable} Seiten können 2FA · ${r.passkeyCapable} Seiten können Passkeys")
+                Text("${r.oneWay} mit nur einem Anmeldeweg · ${r.weakWay} mit SMS oder E-Mail")
                 Small("Leak-Prüfung: in der Android-App nicht verfügbar.")
             }
         }
@@ -542,18 +581,32 @@ fun ReportScreen(state: UiState, vm: AppViewModel) {
             item { Text("Keine mehrfach verwendeten, schwachen oder alten Passwörter.") }
         }
         items(r.findings) { f ->
-            val title = f.title.ifEmpty { "(ohne Titel)" }
-            Column(
-                Modifier.fillMaxWidth()
-                    .clickable(onClickLabel = "„$title“ öffnen") { vm.open(f.itemId) }
-                    .padding(vertical = 8.dp),
-            ) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Small(Texts.finding(f))
+            LoginRow(f.itemId, f.title, Texts.finding(f), vm)
+        }
+        if (r.places.isNotEmpty()) item { SubHeading("Wo deine Anmeldewege liegen") }
+        for (p in r.places) {
+            item {
+                Text(p.name, style = MaterialTheme.typography.titleMedium)
+                Small(Texts.place(p))
             }
-            HorizontalDivider()
+            items(p.logins) { l -> LoginRow(l.itemId, l.title, Texts.placed(l), vm) }
         }
     }
+}
+
+/** A login with what is to say about it; a tap opens it. */
+@Composable
+private fun LoginRow(itemId: String, name: String, text: String, vm: AppViewModel) {
+    val title = name.ifEmpty { "(ohne Titel)" }
+    Column(
+        Modifier.fillMaxWidth()
+            .clickable(onClickLabel = "„$title“ öffnen") { vm.open(itemId) }
+            .padding(vertical = 8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Small(text)
+    }
+    HorizontalDivider()
 }
 
 // Settings (device-local, sealed under K_state).

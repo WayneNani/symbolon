@@ -14,19 +14,26 @@ import {
   type VaultSummary,
 } from '../backend/types';
 import { Icon } from '../components/icons';
+import { Suggestions } from '../components/suggestions';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { Input, Label, Select, Textarea } from '../components/ui/input';
 import { useI18n, type MessageKey } from '../i18n';
 import { cn } from '../lib/cn';
+import { pickTag, suggestTags } from '../lib/suggest';
 import { parseTags, tagText } from '../lib/tags';
 import { NEW_SSH_KEY, SshKeyFields, type NewSshKey } from './SshKeyFields';
+import { SignInFields } from './SignInFields';
 
 export type EditorMode = { kind: 'create'; vaultId: string | null } | { kind: 'edit'; item: ItemDetail };
 
 export interface ItemEditorProps {
   mode: EditorMode | null;
   vaults: VaultSummary[];
+  /** The tags in use, the most used first. */
+  tags: readonly string[];
+  /** The places of the ways to sign in, by name. */
+  places: readonly string[];
   onClose: () => void;
   onSaved: (itemId: string) => void;
   /** The change is saved, but not read back yet ("saved-unread"): there is nothing to show or to save again. */
@@ -89,7 +96,7 @@ function newField(kind: FieldKind, key: number): FieldState {
   return { key, id: null, kind, label: null, concealed: isConcealedKind(kind), existing: false, value: '' };
 }
 
-function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, 'mode' | 'onClose'> & { mode: EditorMode }) {
+function EditorForm({ mode, vaults, tags: tagNames, places, onSaved, onUnread }: Omit<ItemEditorProps, 'mode' | 'onClose'> & { mode: EditorMode }) {
   const { t } = useI18n();
   const backend = useBackend();
   const id = useId();
@@ -107,6 +114,7 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
   const [notes, setNotes] = useState(editing?.notes ?? '');
   const storedTags = editing?.tags ?? [];
   const [tags, setTags] = useState(tagText(storedTags));
+  const [signIn, setSignIn] = useState(editing?.signIn ?? []);
   const [fields, setFields] = useState(() => initialFields(mode, type));
   const [nextKey, setNextKey] = useState(100);
   const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set());
@@ -191,6 +199,7 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
       fields: draftFields,
       notes: notes === editing?.notes ? notes : notes.trim(),
       tags: parseTags(tags, storedTags),
+      signIn: type === 'login' ? signIn : [],
       totpSecret,
     };
   };
@@ -430,6 +439,10 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
               </div>
             )}
 
+            {type === 'login' && (
+              <SignInFields ways={signIn} places={places} onChange={setSignIn} />
+            )}
+
             {schema.urls && (
               <div className="grid gap-1">
                 <Label htmlFor={`${id}-urls`}>{t('editor.url')}</Label>
@@ -462,6 +475,13 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
                 value={tags}
                 onChange={(event) => {
                   setTags(event.target.value);
+                }}
+              />
+              <Suggestions
+                label="tags.suggestions"
+                names={suggestTags(tagNames, tags)}
+                onPick={(tag) => {
+                  setTags(pickTag(tags, tag));
                 }}
               />
             </div>

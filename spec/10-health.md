@@ -147,7 +147,12 @@ dictionaries. It returns an estimate in bits (log2 of the guesses an attacker wh
 
 - HE-28 (hint): for a login item whose `urls` (and only those, IT-8) name a site in the site list, the report hints
   "site offers TOTP" if the list says `totp` and the item has no `totp`, and "site offers passkeys" if the list says
-  `passkey` and the item has no `passkey`. Hints are local; no URL is fetched or sent.
+  `passkey` and the item has no `passkey`. A documented way (04 IT-16) counts as well: `security-key`, `passkey`, `totp` or
+  `push` silences the first hint, `passkey` the second. Hints are local; no URL is fetched or sent.
+- HE-28a (documented ways, 04 IT-16): the report hints "only one place" if every documented way of a login item is in the same
+  place (`where`, or the kind if that is absent) and the item holds neither `totp` nor `passkey`: who loses that place is
+  locked out. It hints "weak way" if a way is `phone` or `email`: others can intercept those codes or have them sent to
+  themselves, whatever else protects the account. Items without documented ways get neither: nothing is known about them.
 - HE-29 (matching): the host of a URL is the part after `scheme://` (if any) up to the first `/`, `?` or `#`,
   without user info (up to the last `@`) and port, lower-cased, without a trailing dot. The host and each parent
   domain with at least two labels are looked up, longest first; the first entry found applies. IP literals and
@@ -182,7 +187,7 @@ dictionaries. It returns an estimate in bits (log2 of the guesses an attacker wh
 ## 8. Report and front ends
 
 - HE-33 (report): per item the categories `exposed` (count), `reused` (group size), `weak` (bits), `old` (days),
-  `totp` and `passkey` hints; totals per category; the leak-check status `checked`, `incomplete`, `skipped` (no
+  `totp` and `passkey` hints, `one-way` and `weak-way` (HE-28a); totals per category; the leak-check status `checked`, `incomplete`, `skipped` (no
   network) or `off`, and the number of passwords analysed.
 - HE-34 (CLI exit codes): 0 no problem; 3 at least one item is exposed, reused or weak; 4 no problem found but the
   leak check is incomplete or a vault that the device cannot use now is left out (05 EX-2); 1 error (nothing reported); 2 usage. Old passwords and hints never change the exit code.
@@ -199,7 +204,7 @@ dictionaries. It returns an estimate in bits (log2 of the guesses an attacker wh
 | H4 | HIBP operator (malicious response) | Claim any count for any suffix, return garbage, huge, empty or slow responses | Crash or exhaust the client (size and line limits before allocation, HE-18–HE-20, timeout HE-17, fuzzed parser); make a password look safe beyond the count it returns (an invalid or empty response is an error, never "not exposed", HE-23); inject content (only a number is shown) |
 | H5 | DNS or routing attacker | Redirect the connection | Impersonate the host without a certificate for it (TLS with system roots); make the client talk to another host (allow-list in the dialer, no redirects, HE-17) |
 | H6 | Local attacker with the user's files | Read the health cache | Read it without `K_state` (CS-2); with `K_state` it learns only MAC tags, counts and times (HE-22) |
-| H7 | Malicious vault member | Write items with misleading `pw_changed` | More than a wrong "old" hint on items it can write anyway |
+| H7 | Malicious vault member | Write items with misleading `pw_changed` or `signin` | More than a wrong hint on items it can write anyway |
 
 ## 10. Open points
 

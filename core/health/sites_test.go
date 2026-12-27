@@ -90,8 +90,8 @@ func TestHostOf(t *testing.T) {
 		{"?q", ""},
 	}
 	for _, tc := range tests {
-		if got := hostOf(tc.in); got != tc.want {
-			t.Errorf("hostOf(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := HostOf(tc.in); got != tc.want {
+			t.Errorf("HostOf(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }

@@ -323,9 +323,12 @@ private fun VaultChoice(state: UiState, vm: AppViewModel) {
     val vault = vaults.firstOrNull { it.id == state.vaultId }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Box(Modifier.weight(1f)) {
-            Choice("Tresor", vault?.name ?: SharingTexts.ALL_ITEMS,
-                listOf("" to SharingTexts.ALL_ITEMS) + vaults.map { it.id to it.name } + (null to "Neuer Tresor …"),
-            ) { if (it == null) vm.openNewVault() else vm.showVault(it) }
+            val lists = listOf<Pair<() -> Unit, String>>({ vm.showVault("") } to SharingTexts.ALL_ITEMS) +
+                vaults.map { v -> { vm.showVault(v.id) } to v.name } +
+                state.overview?.tags.orEmpty().map { (tag, count) -> { vm.showTag(tag); Unit } to "# $tag ($count)" } +
+                ({ vm.openNewVault(); Unit } to "Neuer Tresor …")
+            val tag = state.tag.ifEmpty { null }?.let { "# $it" }
+            Choice("Tresor", tag ?: vault?.name ?: SharingTexts.ALL_ITEMS, lists) { it() }
         }
         if (vault != null && vault.section != "personal") {
             TextButton(onClick = vm::openAccess, enabled = !state.busy,
@@ -413,7 +416,19 @@ private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platf
         }
         if (item.passkeyRpId.isNotEmpty()) item { Text("Passkey für ${item.passkeyRpId}") }
         if (item.notes.isNotEmpty()) item { Text(item.notes) }
-        if (item.tags.isNotEmpty()) item { Text(item.tags.joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
+        if (item.signIn.isNotEmpty()) {
+            item {
+                Column {
+                    Text("Anmeldewege", style = MaterialTheme.typography.labelMedium)
+                    for (w in item.signIn) Text(listOf(Texts.signIn(w.kind), w.where).filter { it.isNotEmpty() }.joinToString(" · "))
+                }
+            }
+        }
+        items(item.tags) { tag ->
+            TextButton(onClick = { vm.showTag(tag) }, enabled = !state.busy,
+                modifier = Modifier.semantics { contentDescription = "Einträge mit dem Tag „$tag“ zeigen" },
+            ) { Text("# $tag") }
+        }
         item { AttachmentRows(item, writable, state.busy, vm, platform) }
     }
 }

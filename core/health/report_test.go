@@ -320,6 +320,53 @@ func TestCheckLeakFailures(t *testing.T) {
 	}
 }
 
+// TestCheckWays (HE-28a): the hints about the ways to sign in that the user documented.
+func TestCheckWays(t *testing.T) {
+	sites, err := ParseSites([]byte("both.example.org passkey,totp\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key, passkey, push, phone = items.SignInSecurityKey, items.SignInPasskey, items.SignInPush, items.SignInPhone
+	way := func(kind, where string) items.SignIn { return items.SignIn{Kind: kind, Where: where} }
+	for _, c := range []struct {
+		name          string
+		totp, passkey bool // in the item
+		ways          []items.SignIn
+		want          Finding
+		only          string
+	}{
+		{"none", false, false, nil, Finding{TOTP: true, Passkey: true}, ""},
+		{"one key", false, false, []items.SignIn{way(key, "A")}, Finding{Passkey: true, OneWay: true}, "A"},
+		{"two ways on one key", false, false, []items.SignIn{way(key, "A"), way(passkey, "A")}, Finding{OneWay: true}, "A"},
+		{"one key spelled twice", false, false, []items.SignIn{way(key, "Key A"), way(passkey, "key a")}, Finding{OneWay: true}, "Key A"},
+		{"two keys", false, false, []items.SignIn{way(passkey, "A"), way(passkey, "B")}, Finding{}, ""},
+		{"back to the first", false, false, []items.SignIn{way(passkey, "A"), way(key, "B"), way(key, "A")}, Finding{}, ""},
+		{"no places", false, false, []items.SignIn{way(push, ""), way(key, "")}, Finding{Passkey: true}, ""},
+		{"no place", false, false, []items.SignIn{way(push, "")}, Finding{Passkey: true, OneWay: true}, "push"},
+		{"codes in the item", true, false, []items.SignIn{way(passkey, "A")}, Finding{}, ""},
+		{"passkey in the item", false, true, []items.SignIn{way(items.SignInTOTP, "A")}, Finding{}, ""},
+		{"passkey in the item and on a key", false, true, []items.SignIn{way(passkey, "A")}, Finding{}, ""},
+		{"both in the item", true, true, []items.SignIn{way(passkey, "A")}, Finding{}, ""},
+		{"text messages", false, false, []items.SignIn{way(phone, "phone"), way(key, "A")}, Finding{Passkey: true, WeakWay: true}, ""},
+		{"mail", false, false, []items.SignIn{way(items.SignInEmail, ""), way(items.SignInCodes, "")},
+			Finding{TOTP: true, Passkey: true, WeakWay: true}, ""},
+	} {
+		x := login(1, c.name)
+		x.Plain.URLs, x.Plain.SignIn = []string{"https://both.example.org"}, c.ways
+		if c.totp {
+			x.Plain.TOTP = &items.TOTP{Secret: []byte{1}}
+		}
+		if c.passkey {
+			x.Plain.Passkey = &items.Passkey{CredentialID: []byte{1}, RPID: "both.example.org", UserHandle: []byte{1}, PrivateKey: []byte{1}}
+		}
+		got := findings(Check(context.Background(), []Input{x}, Options{Now: now, Sites: sites}))[c.name]
+		got.Ref = Ref{}
+		if got != c.want || OnlyPlace(x.Plain) != c.only {
+			t.Errorf("%s: %+v, only %q", c.name, got, OnlyPlace(x.Plain))
+		}
+	}
+}
+
 func TestFindingKinds(t *testing.T) {
 	for _, tc := range []struct {
 		f             Finding
@@ -334,6 +381,8 @@ func TestFindingKinds(t *testing.T) {
 		{Finding{Old: true}, false, true},
 		{Finding{TOTP: true}, false, true},
 		{Finding{Passkey: true}, false, true},
+		{Finding{OneWay: true}, false, true},
+		{Finding{WeakWay: true}, false, true},
 	} {
 		if tc.f.Problem() != tc.problem || hint(&tc.f) != tc.hint {
 			t.Errorf("%+v", tc.f)

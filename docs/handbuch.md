@@ -209,6 +209,11 @@ In der **Desktop-App** legst du Einträge an, bearbeitest sie, deckst Felder auf
 sie legt Einträge an und bearbeitet sie („Menü“ → „Neuer Eintrag“, im Eintrag „Bearbeiten“). Verdeckte Werte lädt
 der Editor nie: ein leeres Feld behält den gespeicherten Wert, nur was du neu eingibst, ersetzt ihn.
 
+- **Tags** ordnen Einträge über Tresore hinweg: in den Apps im Eintrag und in der Liste, in der CLI `--tag`.
+- **Anmeldewege** halten fest, wie du dich bei einem Konto anmeldest, soweit es nicht im Eintrag liegt: welcher Security Key, ob
+  dort ein Passkey liegt, Push-App, SMS, Wiederherstellungscodes, auch mehrere. Schreib nur auf, was und wo es ist, nie den Code selbst.
+  Einen Ort, den es schon gibt, wählst du aus; die Suche nach „YubiKey A“ zeigt alle Logins, die ihn nennen.
+  Die Desktop-App zeigt im Sicherheitscenter je Ort, welche Konten daran hängen, und liest auf Wunsch die Passkeys eines Security Keys aus.
 - **Keine Secrets auf der Kommandozeile:** Die CLI fragt Werte verdeckt ab; Flags wie `--password` schalten nur die
   Abfrage ein. Werte erscheinen auf stdout nur mit `--reveal` oder bei `read`, `totp`.
 - Die CLI hat keine Zwischenablage.
@@ -376,7 +381,8 @@ In der Desktop-App unter „Anfragen und Links“ (Eingang, Übernehmen, Verwerf
 
 ## 9. Gesundheitscheck
 
-Findet geleakte, mehrfach genutzte, schwache und alte Passwörter und Seiten, die TOTP oder Passkeys anbieten.
+Findet geleakte, mehrfach genutzte, schwache und alte Passwörter und Seiten, die TOTP oder Passkeys anbieten. Hast du
+Anmeldewege eingetragen (Abschnitt 2), weist er auch auf Konten mit nur einem Weg und auf Codes per SMS oder E-Mail hin.
 
 ```sh
 symbolon health                  # Exit 3 bei Problemen

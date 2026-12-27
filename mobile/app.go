@@ -136,11 +136,12 @@ func (x *App) Overview() (*Overview, error) {
 	return overview(o), nil
 }
 
-// ListItems lists the live items of a scope ("all", "favorites", "recent" or "vault" with vaultID) whose title,
+// ListItems lists the live items of a scope ("all", "favorites", "recent", "vault" or "tag"; of is the vault's id or the tag)
+// whose title,
 // user name, URLs or tags contain text (case-insensitive), filtered by type ("" or "all" for every type,
 // "passkey" for items with a passkey).
-func (x *App) ListItems(scope, vaultID, text, filter string) (*ItemList, error) {
-	l, err := x.b.ListItems(vaultapp.ListQuery{Scope: vaultapp.ListScope{Kind: scope, VaultID: vaultID},
+func (x *App) ListItems(scope, of, text, filter string) (*ItemList, error) {
+	l, err := x.b.ListItems(vaultapp.ListQuery{Scope: vaultapp.ListScope{Kind: scope, VaultID: of, Tag: of},
 		Text: text, Filter: filter})
 	if err != nil {
 		return nil, err

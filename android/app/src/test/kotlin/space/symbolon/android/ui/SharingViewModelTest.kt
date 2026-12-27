@@ -90,6 +90,29 @@ class SharingViewModelTest {
         assertNull(vm.state.value.message)
     }
 
+    @Test
+    fun theItemsWithATag() = test {
+        go { showVault("h") }
+        go { showTag("Arbeit") }
+        assertEquals("" to "Arbeit", vm.state.value.vaultId to vm.state.value.tag)
+        assertEquals(1, vm.state.value.items.size)
+        go { showTag("leer") }
+        assertTrue(vm.state.value.items.isEmpty())
+        // From an item to the others with its tag, and back to a vault.
+        go { showVault("v") }
+        assertEquals("", vm.state.value.tag)
+        go { search("Mai") }
+        go { open("v:1") }
+        go { showTag("Arbeit") }
+        assertScreen(Screen.Vault)
+        assertEquals("", vm.state.value.query)
+        assertEquals(1, vm.state.value.items.size)
+        meanwhile { showTag("leer") } // the late list of the first choice is dropped
+        go { showTag("Arbeit") }
+        assertEquals("leer", vm.state.value.tag)
+        assertTrue(vm.state.value.items.isEmpty())
+    }
+
     /** Two choices in a row: the items of the first never stand under the second. */
     @Test
     fun aLateListOfAnotherVaultIsDropped() = test {

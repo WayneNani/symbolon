@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, type Ref } from 'react';
+import { Fragment, useState, type ReactNode, type Ref } from 'react';
 import { useAppInfo, useBackend } from '../backend/context';
 import type { ListScope, Overview, VaultSection } from '../backend/types';
 import { VaultDot } from '../components/common';
@@ -8,6 +8,9 @@ import { useI18n } from '../i18n';
 import { cn } from '../lib/cn';
 import { shortcutLabel } from '../lib/keys';
 import type { AsyncState } from '../lib/useAsync';
+
+/** The number of tags shown without a click. */
+const TAGS = 6;
 
 const SECTIONS: readonly VaultSection[] = ['personal', 'family', 'team', 'secrets'];
 
@@ -50,7 +53,9 @@ function sameView(a: View, b: View): boolean {
 export function Sidebar({ overview, view, searchText, searchRef, onSearch, onView, onPalette, onLock, onNewVault, footer }: SidebarProps) {
   const { t, tp } = useI18n();
   const { platform } = useAppInfo();
+  const [allTags, setAllTags] = useState(false);
   const data = overview.status === 'ok' ? overview.data : null;
+  const tags = data?.tags ?? [];
   const attention = data?.securityAttention ?? 0;
   const alerts = data?.alerts ?? 0;
   const hasSsh = useBackend().ssh !== undefined;
@@ -163,6 +168,31 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
             {t('vault.new')}
           </button>
         )}
+        {tags.length > 0 && (
+          <div>
+            <h2 id="section-tags" className="mx-2 mt-3 mb-1 text-[11px] font-normal tracking-[.06em] text-faint uppercase">
+              {t('nav.tags')}
+            </h2>
+            <ul aria-labelledby="section-tags" className="m-0 list-none p-0">
+              {tags.slice(0, allTags ? tags.length : TAGS).map((tag) => (
+                <Fragment key={tag.name}>
+                  {nav({ kind: 'items', scope: { kind: 'tag', tag: tag.name } }, <Hash />, tag.name, count(tag.count))}
+                </Fragment>
+              ))}
+            </ul>
+            {tags.length > TAGS && (
+              <button
+                type="button"
+                className="px-2 py-1 text-xs text-accent"
+                onClick={() => {
+                  setAllTags(!allTags);
+                }}
+              >
+                {allTags ? t('nav.tags.less') : t('nav.tags.all', { count: tags.length })}
+              </button>
+            )}
+          </div>
+        )}
         {hasWaiting && (
           <ul className="m-0 mt-3 list-none p-0">
             {nav(
@@ -218,5 +248,13 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
         {footer}
       </nav>
     </aside>
+  );
+}
+
+function Hash() {
+  return (
+    <span aria-hidden="true" className="w-4 text-center text-muted">
+      #
+    </span>
   );
 }

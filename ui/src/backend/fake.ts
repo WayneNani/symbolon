@@ -18,6 +18,7 @@ import { FakeConsent, sampleWaiting } from './fake-consent';
 import { FakeContacts, sampleContacts } from './fake-contacts';
 import { FakeExport } from './fake-export';
 import { FakeEmergency } from './fake-emergency';
+import { samePlace } from '../lib/suggest';
 import { FakeForks } from './fake-forks';
 import { FakeIdP } from './fake-idp';
 import { changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
@@ -52,6 +53,7 @@ import {
   type SecurityCategory,
   type SecurityFinding,
   type SecurityReport,
+  type SignInPlace,
   type TotpCode,
   type TrashedItem,
   type VaultBackend,
@@ -224,7 +226,7 @@ export class FakeBackend implements VaultBackend {
             item: (itemId) => this.live().find((item) => item.detail.id === itemId)?.detail,
             add: (vaultId, title, value) => {
               const fields = [{ id: null, kind: 'ssh-public-key', label: null, value } as const];
-              return this.addItem(vaultId, { type: 'ssh-key', title, urls: [], fields, notes: '', tags: [], totpSecret: undefined });
+              return this.addItem(vaultId, { type: 'ssh-key', title, urls: [], fields, notes: '', tags: [], signIn: [], totpSecret: undefined });
             },
             onLockChange: (listener) => this.onLockChange(listener),
             now: this.now,
@@ -250,6 +252,18 @@ export class FakeBackend implements VaultBackend {
             () => this.state === 'locked',
             () => {
               this.setState('unlocked');
+            },
+            {
+              logins: () =>
+                this.live()
+                  .filter((i) => i.detail.type === 'login' && this.vaultWritable(i.detail.vaultId))
+                  .map((i) => ({ detail: i.detail, summary: summary(i) })),
+              set: (itemId, way, present) => {
+                const item = this.writable(itemId);
+                const rest = item.detail.signIn.filter((w) => w.kind !== way.kind || w.where !== way.where);
+                item.detail = { ...item.detail, signIn: present ? [...rest, way] : rest };
+                this.record(item, 'changed');
+              },
             },
           );
     this.autoType =
@@ -366,7 +380,7 @@ export class FakeBackend implements VaultBackend {
             titles: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map((i) => i.detail.title),
             add: (vaultId, titles) => {
               for (const title of titles) {
-                this.addItem(vaultId, { type: 'note', title, urls: [], fields: [], notes: '', tags: [], totpSecret: undefined });
+                this.addItem(vaultId, { type: 'note', title, urls: [], fields: [], notes: '', tags: [], signIn: [], totpSecret: undefined });
               }
             },
           });
@@ -513,6 +527,8 @@ export class FakeBackend implements VaultBackend {
         alerts: this.data.security.alerts.length,
         alarm: this.data.security.alerts.some((alert) => alert.severity === 'alarm'),
         ...(this.consent?.counts() ?? { waiting: 0, moreWaiting: false }),
+        tags: countTags(live),
+        places: signInPlaces(live).map(({ name }) => name),
       };
     });
   }
@@ -618,6 +634,7 @@ export class FakeBackend implements VaultBackend {
           fields: [],
           notes: null,
           tags: [],
+          signIn: [],
           totp: null,
           passkey: null,
           attachments: [],
@@ -789,6 +806,7 @@ export class FakeBackend implements VaultBackend {
         fields: old.fields.map((f) => ({ id: null, kind: f.kind, label: f.label, value: f.value })),
         notes: old.notes ?? '',
         tags: [...old.tags],
+        signIn: [...old.signIn],
         totpSecret: old.totp ?? undefined,
       });
       item.detail.attachments = old.attachments.map((a) => ({ ...a }));
@@ -829,6 +847,8 @@ export class FakeBackend implements VaultBackend {
         if (h.oldDays !== undefined) add('old', h.oldDays);
         if (h.totpAvailable === true) add('totp-available', 0);
         if (h.passkeyAvailable === true) add('passkey-available', 0);
+        if (onlyPlace(item.detail) !== null) add('one-way', 0);
+        if (item.detail.signIn.some((way) => way.kind === 'phone' || way.kind === 'email')) add('weak-way', 0);
       }
       const count = (category: SecurityCategory) => findings.filter((f) => f.category === category).length;
       return structuredClone({
@@ -838,12 +858,20 @@ export class FakeBackend implements VaultBackend {
         old: count('old'),
         totpCapable: count('totp-available'),
         passkeyCapable: count('passkey-available'),
+        oneWay: count('one-way'),
+        weakWay: count('weak-way'),
         breachCheck: { ...this.data.security.breachCheck, total },
         recoveryCodes: this.data.security.recoveryCodes,
         findings,
         devices: this.data.security.devices,
         events: this.data.security.events,
       });
+    });
+  }
+
+  getSignInPlaces(): Promise<SignInPlace[]> {
+    return this.call('getSignInPlaces', true, () => {
+      return signInPlaces(this.live());
     });
   }
 
@@ -1001,6 +1029,7 @@ export class FakeBackend implements VaultBackend {
       })),
       notes: detail.notes,
       tags: [...detail.tags],
+      signIn: [...detail.signIn],
       totp: item.totpSecret,
       passkey: detail.passkey?.rpId ?? null,
       attachments: detail.attachments.map((a) => ({ ...a })),
@@ -1075,9 +1104,45 @@ export class FakeBackend implements VaultBackend {
       fields,
       notes: draft.notes === '' ? null : draft.notes,
       tags: draft.tags,
+      signIn: draft.signIn,
       totp: item.totpSecret === null ? null : { issuer: draft.title.trim(), account: null },
     };
   }
+}
+
+function countTags(items: FakeItem[]): Overview['tags'] {
+  const counts = new Map<string, number>();
+  for (const tag of items.flatMap((item) => item.detail.tags)) {
+    counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'de'));
+}
+
+/** The place that holds every way to sign in of an item (spec/10 HE-28a), else null. */
+function onlyPlace({ signIn, totp, passkey }: ItemDetail): string | null {
+  const [first, ...rest] = [...new Set(signIn.map((way) => way.where || way.kind))];
+  return first === undefined || rest.length > 0 || totp !== null || passkey !== null ? null : first;
+}
+
+/** The places with their logins; names that differ only in case are one place, as the first login spells it. */
+function signInPlaces(live: FakeItem[]): SignInPlace[] {
+  const places: SignInPlace[] = [];
+  for (const { detail } of [...live].sort((a, b) => a.detail.title.localeCompare(b.detail.title, 'de'))) {
+    for (const { kind, where } of detail.signIn.filter((way) => way.where !== '')) {
+      let place = places.find(({ name }) => samePlace(name, where));
+      if (place === undefined) {
+        place = { name: where, items: [] };
+        places.push(place);
+      }
+      const entry = place.items.find(({ itemId }) => itemId === detail.id);
+      if (entry === undefined) {
+        place.items.push({ itemId: detail.id, title: detail.title, kinds: [kind], only: onlyPlace(detail) === where });
+      } else {
+        entry.kinds.push(kind);
+      }
+    }
+  }
+  return places.sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
 function pick(n: number): string {
@@ -1104,6 +1169,8 @@ function inScope(item: FakeItem, query: ListQuery): boolean {
       return item.lastUsed > 0;
     case 'vault':
       return item.detail.vaultId === query.scope.vaultId;
+    case 'tag':
+      return item.detail.tags.includes(query.scope.tag);
   }
 }
 
@@ -1119,7 +1186,7 @@ function matchesFilter(item: FakeItem, query: ListQuery): boolean {
 }
 
 function matches(item: FakeItem, text: string): boolean {
-  const haystack = [item.detail.title, item.subtitle, ...item.detail.urls, ...item.detail.tags].join('\n');
+  const haystack = [item.detail.title, item.subtitle, ...item.detail.urls, ...item.detail.tags, ...item.detail.signIn.map((way) => way.where)].join('\n');
   return haystack.toLocaleLowerCase('de').includes(text);
 }
 

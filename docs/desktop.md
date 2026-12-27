@@ -433,6 +433,15 @@ leer und 0 schaltet Zeugen ab, wie `symbolon transparency witness`). Führt der 
 man sie dort mit der Nummer, die der Betreiber angekündigt hat (CL-1). Jedes Öffnen prüft den Baum; sonst prüft der Abgleich höchstens stündlich
 (TL-3b). Mit der lokalen Kopie zeigt die Karte die gespeicherte Sicht und prüft nichts.
 
+Die Karte „Wo deine Anmeldewege liegen“ zeigt je Ort (ein Security Key, das Handy, das Postfach) die Logins, die ihn als
+Anmeldeweg nennen (spec/04 IT-16), und bei welchen es der einzige ist. Wege und Tags pflegt man im Eintrag, vorhandene Orte stehen dort
+zur Auswahl, und die Suche findet Logins auch über den Ort; ein Klick auf einen Ort
+führt hierher, einer auf einen Tag zur Liste seiner Einträge (auch in der Seitenleiste). „Security Key auslesen …“ (spec/05
+SK-6a) liest mit der PIN, welche Passkeys auf dem gerade einzigen angeschlossenen Schlüssel liegen, und ordnet sie über Webseite und
+Benutzername zu. Den Namen des Schlüssels gibt man selbst an, er steht nicht auf ihm. Gespeichert wird nur, was ausgewählt ist, und auf dem
+Schlüssel ändert sich nichts. Nicht lesbar sind Konten, bei denen der Schlüssel nur zweiter Faktor ist, und Einmalcodes auf dem
+Schlüssel (OI-346).
+
 Bei jedem Abgleich eines bestätigten Geräts laufen außerdem die Zugriffs-Nacharbeiten der CLI
 (`devicelayer.AccessFollowups`, spec/15 TG-6, BG-5): In Tresoren, die das Konto verwaltet, widerruft die App
 abgelaufene befristete Zugriffe und erneuert den Schlüssel, gibt Break-Glass-Anfragen nach der Wartezeit (gezählt ab

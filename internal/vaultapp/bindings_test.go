@@ -210,8 +210,9 @@ func TestValuesFile(t *testing.T) {
 			id, ok := typ.(*ast.Ident)
 			return ok && id.Name == "Code"
 		}),
-		"alertKinds": constants(t, ".", prefix("alert")),
-		"fieldKinds": constants(t, "../../core/items", prefix("Kind")),
+		"alertKinds":  constants(t, ".", prefix("alert")),
+		"fieldKinds":  constants(t, "../../core/items", prefix("Kind")),
+		"signInKinds": constants(t, "../../core/items", prefix("SignIn")),
 	}, "", "  ")
 	must(t, err)
 	want = append(want, '\n')

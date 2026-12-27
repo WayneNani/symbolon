@@ -205,6 +205,8 @@ data class UiState(
     val query: String = "",
     /** The vault whose items the list shows, "" for all. */
     val vaultId: String = "",
+    /** The tag whose items are listed instead of those of a vault, "" for none. */
+    val tag: String = "",
     val items: List<ItemSummary> = emptyList(),
     val item: ItemDetail? = null,
     val revealed: Map<String, String> = emptyMap(),
@@ -472,15 +474,23 @@ class AppViewModel(
 
     /** Lists the items of one vault, or of all for "". */
     fun showVault(id: String) {
-        action().show { it.copy(vaultId = id, items = emptyList()) }
+        action().show { it.copy(vaultId = id, tag = "", items = emptyList()) }
         launch { refreshList() }
+    }
+
+    /** Lists all items with a tag, also from the screen of an item. */
+    fun showTag(tag: String) = launch {
+        if (!goTo(Screen.Vault) { it.left().copy(fromMenu = false, query = "", tag = tag, vaultId = "", items = emptyList()) }) return@launch
+        refreshList()
+        refreshOverview()
     }
 
     private suspend fun Action.refreshList() {
         val q = state.value.query
         val vault = state.value.vaultId
+        val tag = state.value.tag
         val items = try {
-            withContext(io) { backend.listItems(q, vault) }
+            withContext(io) { backend.listItems(q, vault, tag) }
         } catch (e: BackendException) {
             if (vault.isEmpty() || e.code != ErrorCode.NOT_FOUND) return failed(e)
             show { if (it.vaultId == vault) it.copy(vaultId = "") else it } // the account lost the vault
@@ -488,7 +498,7 @@ class AppViewModel(
         }
         val sync = call { backend.syncStatus() }
         // Not the items of another vault or search than the one chosen by now, whose own call follows.
-        show { it.copy(items = if (it.vaultId == vault && it.query == q) items else it.items, sync = sync) }
+        show { it.copy(items = if (it.vaultId == vault && it.tag == tag && it.query == q) items else it.items, sync = sync) }
     }
 
     /** Counts, vaults and the alarm of the notification area (the banner on every screen). */
@@ -1457,7 +1467,7 @@ class AppViewModel(
         } ?: return@launch
         tell("Tresor „$title“ ist angelegt.")
         if (state.value.screen == Screen.NewVault) {
-            show { it.copy(vaultId = id, items = emptyList()) }
+            show { it.copy(vaultId = id, tag = "", items = emptyList()) }
             toVault()
         } else {
             refreshOverview()

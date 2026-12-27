@@ -17,7 +17,7 @@ function renderKey(prepare: (backend: FakeBackend, ssh: FakeSsh) => void = () =>
   }
   const result = renderWithBackend(
     <main>
-      <ItemDetailView itemId={KEY} vaults={[]} onEdit={() => undefined} onChanged={() => undefined} onTrashed={() => undefined} />
+      <ItemDetailView itemId={KEY} vaults={[]} onEdit={() => undefined} onChanged={() => undefined} onTrashed={() => undefined} onTag={() => undefined} onPlace={() => undefined} />
     </main>,
     backend,
   );

@@ -16,6 +16,8 @@ import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.Overview
+import space.symbolon.android.core.Place
+import space.symbolon.android.core.PlacedLogin
 import space.symbolon.android.core.ShareLinkInfo
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.Transparency
@@ -570,6 +572,7 @@ object Texts {
         "passkey" -> "Passkey"
         "ssh" -> "Regeln für den SSH-Agenten"
         "agent" -> "Rechte des Agenten"
+        "signin" -> "Anmeldeweg"
         "tag" -> "Tag"
         "attachment" -> "Anhang"
         "trashed" -> "Papierkorb"
@@ -578,7 +581,11 @@ object Texts {
 
     /** The name of a change: its path, for a field its label or kind, and what happened. */
     fun diffName(d: DiffEntry): String {
-        val what = if (d.path == "field") d.label.ifEmpty { kind(d.fieldKind) } else diffPath(d.path)
+        val what = when (d.path) {
+            "field" -> d.label.ifEmpty { kind(d.fieldKind) }
+            "signin" -> signIn(d.fieldKind)
+            else -> diffPath(d.path)
+        }
         val how = when (d.kind) {
             "added" -> "hinzugefügt"
             "removed" -> "entfernt"
@@ -595,8 +602,37 @@ object Texts {
         "old" -> "Lange nicht geändert: seit ${f.detail} ${if (f.detail == 1L) "Tag" else "Tagen"}"
         "totp-available" -> "2FA mit TOTP möglich: Die Seite bietet TOTP, der Eintrag hat keins."
         "passkey-available" -> "Passkey möglich: Die Seite bietet Passkeys, der Eintrag hat keinen."
+        "one-way" -> "Nur ein Anmeldeweg: Geht er verloren, kommst du nicht mehr hinein."
+        "weak-way" -> "SMS oder E-Mail möglich: Solche Codes lassen sich abfangen oder umleiten."
         else -> f.category
     }
+
+    // Ways to sign in outside the item (spec/04 IT-16; ui/src/i18n/de-signin.ts).
+
+    val SIGN_IN = listOf(
+        "security-key" to "Security Key, zweiter Faktor",
+        "passkey" to "Passkey, ohne Passwort",
+        "totp" to "Einmalcode (TOTP)",
+        "push" to "Push-App",
+        "phone" to "SMS oder Anruf",
+        "email" to "E-Mail",
+        "codes" to "Wiederherstellungscodes",
+        "other" to "Anderer Weg",
+    )
+    const val SIGN_IN_HINT = "Was außerhalb von Symbolon liegt. Trage nur ein, was und wo es ist, keine Codes und keine " +
+        "ganzen Telefonnummern. In einem geteilten Tresor sehen es alle Mitglieder."
+
+    fun signIn(kind: String): String = SIGN_IN.firstOrNull { it.first == kind }?.second ?: kind
+
+    /** A place of ways with the number of its logins, and of those that have no way elsewhere. */
+    fun place(p: Place): String {
+        val only = p.logins.count { it.only }
+        val count = "${p.logins.size} ${if (p.logins.size == 1) "Konto" else "Konten"}"
+        return count + if (only > 0) ", bei $only der einzige Weg" else ""
+    }
+
+    fun placed(l: PlacedLogin): String =
+        l.kinds.joinToString(" · ") { signIn(it) } + if (l.only) " · einziger Weg" else ""
 
     // The approval of an agent's request (spec/23 AG-10; ui/src/i18n/de-agents.ts).
 

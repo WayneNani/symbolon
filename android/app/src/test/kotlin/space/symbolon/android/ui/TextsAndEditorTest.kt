@@ -18,7 +18,10 @@ import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.ItemDetail
+import space.symbolon.android.core.Place
+import space.symbolon.android.core.PlacedLogin
 import space.symbolon.android.core.ShareLinkInfo
+import space.symbolon.android.core.SignInWay
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.goValues
@@ -141,7 +144,8 @@ class TextsAndEditorTest {
         assertEquals("PIN Bank hinzugefügt",
             Texts.diffName(DiffEntry("0", "field", "text", "PIN Bank", "added", false, "", "1")))
         assertEquals("Webseite entfernt", Texts.diffName(DiffEntry("0", "url", "", "", "removed", false, "x", "")))
-        for (p in listOf("type", "title", "url", "field", "notes", "totp", "passkey", "tag", "attachment", "trashed")) {
+        assertEquals("Push-App hinzugefügt", Texts.diffName(DiffEntry("0", "signin", "push", "", "added", false, "", "Handy")))
+        for (p in listOf("type", "title", "url", "field", "notes", "totp", "passkey", "signin", "tag", "attachment", "trashed")) {
             assertTrue(p, Texts.diffPath(p) != p)
         }
         for (c in listOf("created", "changed", "trashed", "restored")) assertTrue(Texts.versionChange(c).isNotEmpty())
@@ -149,11 +153,22 @@ class TextsAndEditorTest {
         val kinds = goValues("fieldKinds")
         for (k in kinds) assertTrue(k, Texts.kind(k) != k)
         for (s in Schemas.types.values) assertTrue(kinds.containsAll(s.kinds + s.defaults))
-        for (c in listOf("exposed", "reused", "weak", "old", "totp-available", "passkey-available")) {
+        assertEquals(goValues("signInKinds").toSet(), Texts.SIGN_IN.map { it.first }.toSet())
+        assertEquals("neu", Texts.signIn("neu"))
+        for (c in listOf("exposed", "reused", "weak", "old", "totp-available", "passkey-available", "one-way", "weak-way")) {
             assertTrue(c, Texts.finding(Finding("i", "T", c, 1)) != c)
         }
         assertTrue(Texts.finding(Finding("i", "T", "reused", 3)).contains("3 Einträgen"))
         assertTrue(Texts.finding(Finding("i", "T", "old", 400)).contains("400 Tagen"))
+    }
+
+    @Test
+    fun places() {
+        val only = PlacedLogin("a", "A", listOf("passkey", "security-key"), true)
+        assertEquals("Passkey, ohne Passwort · Security Key, zweiter Faktor · einziger Weg", Texts.placed(only))
+        assertEquals("Push-App", Texts.placed(PlacedLogin("b", "B", listOf("push"), false)))
+        assertEquals("1 Konto, bei 1 der einzige Weg", Texts.place(Place("YubiKey A", listOf(only))))
+        assertEquals("2 Konten", Texts.place(Place("Handy", listOf(only.copy(only = false), only.copy(only = false)))))
     }
 
     /** The sync state as on the desktop: skipped vaults and an open rotation are named, a problem has a text. */
@@ -292,6 +307,19 @@ class TextsAndEditorTest {
         assertEquals("new", d.fields[1].value)
         assertNull(d.fields[1].id)
         assertEquals("", d.totpSecret)
+        // The ways to sign in go back as they are, and only a login has any.
+        val phone = SignInWay("phone", "Handy")
+        val ways = EditorState.edit(item.copy(signIn = listOf(phone)))
+        fun signIn(s: EditorState) = (s.draft() as EditorState.Result.Ok).draft.signIn
+        assertEquals(listOf(phone), signIn(ways))
+        val key = SignInWay("passkey", "YubiKey A")
+        assertEquals(listOf(phone, key), signIn(ways.addWay().setWay(1, key)))
+        assertEquals(listOf(SignInWay("security-key", "")), signIn(ways.addWay().removeWay(0)))
+        assertEquals(emptyList<SignInWay>(), signIn(ways.copy(type = "note")))
+        val tagged = ways.copy(tags = "Arbeit, ")
+        assertEquals(listOf("Server"), tagged.unusedTags(listOf("Arbeit", "a, b", "Server")))
+        assertEquals("Arbeit, Server", tagged.addTag("Server").tags)
+        assertEquals("Server", ways.copy(tags = "").addTag("Server").tags)
         // An unknown type keeps its fields as text fields but is never offered for editing.
         assertEquals(ItemSchema.Totp.NONE, e.copy(type = "file").schema.totp)
         assertTrue(Schemas.multiline("address"))

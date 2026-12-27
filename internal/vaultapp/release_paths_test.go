@@ -134,6 +134,7 @@ func TestReleasePaths(t *testing.T) {
 		"agentsetup.go", /* the titles and fields an agent may be allowed to ask for */
 		"attachments.go", "autotype.go" /* the sequence of an item; the run uses releasableItem */, "bindings.go", "devices.go",
 		"history.go", "imports.go", "items.go", "restore.go", "session.go", "settings.go",
+		"signin.go",   /* the logins of a place and those of a passkey's website */
 		"sshagent.go", /* settings of a key */
 		"stopped.go", "write.go",
 	}

@@ -144,6 +144,7 @@ func (*App).SetupEmergency(string, int, int) (error)
 func (*App).ShareLinks() (*ShareLinkList, error)
 func (*App).ShareVault(string, string, string, string) (error)
 func (*App).ShareVaultWithGroup(string, string, string, string, string) (error)
+func (*App).SignInPlaces() (*PlaceList, error)
 func (*App).StartAccount(string, string, string, string, string) (*RecoverySheet, error)
 func (*App).StartConfirmation() (string, error)
 func (*App).StartIdPLogin(string, string) (string, error)
@@ -196,6 +197,7 @@ func (*ForkSignerList).Len() (int)
 func (*IdPOrgList).Get(int) (*IdPOrg)
 func (*IdPOrgList).Len() (int)
 func (*ItemDraft).AddField(string, string, string) ()
+func (*ItemDraft).AddSignIn(string, string) ()
 func (*ItemDraft).AddTag(string) ()
 func (*ItemDraft).AddURL(string) ()
 func (*ItemDraft).KeepField(string, string, string) ()
@@ -212,6 +214,10 @@ func (*OrgMemberList).Get(int) (*OrgMember)
 func (*OrgMemberList).Len() (int)
 func (*OwnAccessRequestList).Get(int) (*OwnAccessRequest)
 func (*OwnAccessRequestList).Len() (int)
+func (*Place).Get(int) (*PlacedLogin)
+func (*Place).Len() (int)
+func (*PlaceList).Get(int) (*Place)
+func (*PlaceList).Len() (int)
 func (*PolicyChangeList).Get(int) (*PolicyChange)
 func (*PolicyChangeList).Len() (int)
 func (*ProposalList).Get(int) (*Proposal)
@@ -228,12 +234,16 @@ func (*ShareLinkDraft).SetPassword(string) ()
 func (*ShareLinkDraft).SetTitle(string) ()
 func (*ShareLinkList).Get(int) (*ShareLink)
 func (*ShareLinkList).Len() (int)
+func (*SignInList).Get(int) (*SignIn)
+func (*SignInList).Len() (int)
 func (*StringList).Get(int) (string)
 func (*StringList).Len() (int)
 func (*Submission).Get(int) (*SubmissionField)
 func (*Submission).Len() (int)
 func (*SubmissionList).Get(int) (*Submission)
 func (*SubmissionList).Len() (int)
+func (*TagList).Get(int) (*Tag)
+func (*TagList).Len() (int)
 func (*TrashList).Get(int) (*TrashedItem)
 func (*TrashList).Len() (int)
 func (*VaultGroupList).Get(int) (*VaultGroup)
@@ -332,7 +342,7 @@ type History struct {Versions *VersionList; Withheld bool}
 type IdPLoginResult struct {ValidUntil string; Enforced bool; SubjectChanged bool}
 type IdPOrg struct {OrgID string; Name string; Issuer string; ValidUntil string; Valid bool}
 type IdPOrgList struct {}
-type Item struct {ID string; VaultID string; Type string; Title string; URLs *StringList; Fields *FieldList; Notes string; Tags *StringList; HasTotp bool; TotpIssuer string; TotpAccount string; PasskeyRPID string; Favorite bool; Versions int64; ModifiedBy string; Attachments *AttachmentList}
+type Item struct {ID string; VaultID string; Type string; Title string; URLs *StringList; Fields *FieldList; Notes string; Tags *StringList; HasTotp bool; TotpIssuer string; TotpAccount string; PasskeyRPID string; SignIn *SignInList; Favorite bool; Versions int64; ModifiedBy string; Attachments *AttachmentList}
 type ItemDraft struct {}
 type ItemList struct {}
 type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
@@ -348,11 +358,14 @@ type OrgList struct {}
 type OrgMember struct {ID string; Name string; Role string; Pin string; Devices int}
 type OrgMemberList struct {}
 type OrgView struct {ID string; Name string; Role string; Threshold int64; Admins int; Members *OrgMemberList; Groups *OrgGroupList; Applicants *OrgMemberList; Invited int; Proposals *ProposalList; Stuck *StringList}
-type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool; Waiting int; MoreWaiting bool}
+type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool; Waiting int; MoreWaiting bool; Tags *TagList; Places *StringList}
 type OwnAccessRequest struct {VaultID string; Emergency bool; Role string; Until string; Reason string; At string}
 type OwnAccessRequestList struct {}
 type PairingRequest struct {AuthorityID string; Name string; Storage string}
 type PastAuthority struct {Name string; Kind string; Count int; AddedAt string; AddedBy string; RemovedAt string; Current bool}
+type Place struct {Name string}
+type PlaceList struct {}
+type PlacedLogin struct {ItemID string; Title string; Kinds *StringList; Only bool}
 type PolicyChange struct {Key string; Old string; New string}
 type PolicyChangeList struct {}
 type Proposal struct {ID string; Status string; Kind string; Member string; AccountID string; Key string; KeyState string; OldRole string; Role string; OldThreshold int64; Threshold int64; Settings *PolicyChangeList; Seq int64; Hash string; Type string; Approvers *StringList; Needed int64; Forged int; ExpiresAt string; ApprovedByMe bool}
@@ -366,17 +379,21 @@ type RequestLinkList struct {}
 type ReuploadFailure struct {Name string; Code string}
 type ReuploadFailureList struct {}
 type ReuploadResult struct {Uploaded int; Failed *ReuploadFailureList; Problem string}
-type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
+type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; OneWay int; WeakWay int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
 type Settings struct {IdleLockMinutes int; ClipboardSeconds int}
 type Setup struct {Kind string; KeyStore string; Code string}
 type ShareLink struct {ID string; State string; CreatedAt string; ExpiresAt string; MaxViews int; Views int; LastViewAt string; Failed int}
 type ShareLinkDraft struct {}
 type ShareLinkList struct {}
+type SignIn struct {Kind string; Where string}
+type SignInList struct {}
 type StringList struct {}
 type Submission struct {RequestID string; Seq int; Purpose string; VaultName string; Writable bool; ReceivedAt string; Repeated bool; Damaged bool}
 type SubmissionField struct {Name string; Concealed bool; Value string}
 type SubmissionList struct {}
 type SyncStatus struct {State string; LastSync string; Problem string; Device string; FailedVaults int; MaintenancePending bool; LocalCopy bool}
+type Tag struct {Name string; Count int}
+type TagList struct {}
 type TotpCode struct {Code string; Period int64; ValidUntil int64}
 type Transparency struct {On bool; Generation int64; PQLow bool; Size int64; Witnessed int64; Threshold int; Witnesses *WitnessList; Stale int; Alarm string; AlarmAccount string; AlarmSize int64; AlarmOther int64; Conflicts int; AllConflicts int; OwnStale bool; Own string; Problem string}
 type TrashList struct {}

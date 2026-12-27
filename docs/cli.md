@@ -563,6 +563,8 @@ symbolon item get mail                         # Secrets maskiert
 symbolon item get mail --reveal
 symbolon item get mail --field password --reveal
 symbolon item edit mail --generate 32 --totp   # neue Revision, TOTP-Secret (Base32) verdeckt eingeben
+symbolon item edit mail --signin "security-key=YubiKey A" --signin totp   # wie man sich anmeldet, soweit es nicht im Eintrag liegt
+symbolon item list --place "YubiKey A"         # was an diesem Schlüssel hängt, in allen Tresoren; --tag T für einen Tag
 symbolon item rm mail                          # in den Papierkorb (30 Tage)
 symbolon totp mail
 ```

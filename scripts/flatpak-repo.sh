@@ -24,7 +24,9 @@ sign() {
   while read -r app name; do
     flatpak build-import-bundle --no-update-summary --gpg-sign="$key" "$repo" "$dir/$name.flatpak"
   done < <(apps)
-  flatpak build-update-repo --no-update-appstream --no-summary-index --title=Symbolon --gpg-sign="$key" "$repo"
+  # The signed summary carries every key: a client takes over one that was added after its installation.
+  flatpak build-update-repo --no-update-appstream --no-summary-index --title=Symbolon --gpg-import="$keys" \
+    --gpg-sign="$key" "$repo"
   rm -rf "$signed/repo"
   mkdir -p "$signed/repo"
   (cd "$repo" && { find summary summary.sig refs -type f; find objects -name '*.commitmeta'; } | tar -c -T -) |
@@ -35,8 +37,7 @@ sign() {
 }
 
 site() {
-  local dir="$1" out="$2" app name keys="$work/keys.gpg"
-  gpg --batch --yes --dearmor -o "$keys" "$signed/keys.asc"
+  local dir="$1" out="$2" app name
   ostree init --repo="$out" --mode=archive
   while read -r app name; do
     ostree static-delta apply-offline --repo="$out" "$dir/$name.flatpak"
@@ -63,6 +64,8 @@ EOF
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+keys="$work/keys.gpg"
+if [ $# -gt 2 ]; then gpg --batch --dearmor -o "$keys" "$signed/keys.asc"; fi
 case "${1:-}:$#" in
   sign:4) sign "$2" "$3" "$4" ;;
   site:3) site "$2" "$3" ;;

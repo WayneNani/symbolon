@@ -35,9 +35,9 @@ $app.Hid symbolon-hid
 EOF
 }
 
-# release VERSION KEY signs the release with that version and publishes it with that key.
+# release VERSION KEY [KEY...] signs the release with that version with the first key and publishes it with all of them.
 release() {
-  gpg --armor --export "$2" > "$FLATPAK_DIR/keys.asc"
+  gpg --armor --export "${@:2}" > "$FLATPAK_DIR/keys.asc"
   /src/scripts/flatpak-repo.sh sign "v$1" "$work/v$1" "$2"
   rm -rf "$work/www/repo"
   /src/scripts/flatpak-repo.sh site "$work/v$1" "$work/www/repo"
@@ -49,6 +49,8 @@ other="$(key other)"
 bundles 1
 sleep 1 # flatpak takes a commit only if it is newer
 bundles 2
+sleep 1
+bundles 3
 python3 -m http.server -b 127.0.0.1 -d "$work/www" 8099 2> /dev/null &
 web=$!
 
@@ -64,11 +66,14 @@ release 2 "$other"
 flatpak --user update --noninteractive "$app" || true
 installed 1
 
-release 2 "$owner"
+release 2 "$owner" "$other" # adds a key
 flatpak --user update --noninteractive "$app"
 installed 2
+release 3 "$other" "$owner"
+flatpak --user update --noninteractive "$app"
+installed 3
 
 release 1 "$owner" # signed, but older
 flatpak --user update --noninteractive "$app" || true
-installed 2
+installed 3
 echo "flatpak-repo-test: ok"

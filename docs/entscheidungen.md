@@ -24,7 +24,7 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Thema | Entscheidung | Begründung | Konzept |
 |---|---|---|---|
 | Webview-Schutz | **Eigenes Objekt anstelle des Wails-Objekts** als Navigations-Delegate und einziger Nachrichtenempfänger, nur Erlaubtes geht weiter | Wails hat unter macOS keine Navigationssperre und keine Stelle für einen Filter. Was eine neue Wails-Version zusätzlich annimmt, kommt so nicht an ihm vorbei; findet die App das Objekt nicht, beendet sie sich | 9.3 |
-| Sandbox des Imports | **`sandbox_init`** im Import-Prozess mit einem Profil, das alles verbietet; scheitert es, gibt es keinen Import | Als veraltet markiert, aber der einzige Weg, auf dem sich ein Prozess selbst einsperrt; die App Sandbox gälte für die ganze App. Braucht cgo: Die Release-CLI meldet auf dem Mac weiter „reduced“ | 12.4 |
+| Sandbox des Imports | **`sandbox_init`** im Import-Prozess mit einem Profil, das alles verbietet; scheitert es, gibt es keinen Import | Als veraltet markiert, aber der einzige Weg, auf dem sich ein Prozess selbst einsperrt; die App Sandbox gälte für die ganze App. Braucht cgo, die CLI kommt deshalb mit dem App-Bundle | 12.4 |
 
 ## 2026-12-24 (Schlüsselspeicher unter macOS, spec/07 §2.4b, OI-71)
 
@@ -32,14 +32,14 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 |---|---|---|---|
 | Zugang zur Secure Enclave | **CryptoKit** über eine kleine Swift-Brücke in `desktop/`; der Schlüssel liegt als nur dort lesbarer Block in einer Datei | Ein Eintrag im Schlüsselbund verlangt eine signierte App mit Entitlement (ohne: Fehler -34018), CryptoKit nicht. CryptoKit gibt es nur in Swift; der Block ließe sich aus C nur über ein nicht dokumentiertes Attribut laden | 12.4 |
 | Entsperren | **Touch ID oder Anmeldepasswort** (`userPresence`), nicht nur Touch ID | Wie unter Android (KA-5): Ein neuer Fingerabdruck soll den Besitzer nicht aussperren | 12.4 |
-| CLI | **Vorerst ohne** diesen Speicher | Sie wird ohne cgo gebaut | 12.4 |
+| CLI | **Vorerst ohne** diesen Speicher | Die Swift-Brücke liegt in `desktop/` | 12.4 |
 
 ## 2026-12-24 (Security-Keys unter macOS, spec/05 §2.1, OI-230)
 
 | Thema | Entscheidung | Begründung | Konzept |
 |---|---|---|---|
 | Zugang zum Key | **USB-HID über IOKit** (cgo, nur `internal/ctap/hidraw`) unter dem vorhandenen CTAP2-Client, statt AuthenticationServices | Geht ohne signierte App und Entitlement (mit zwei YubiKeys geprüft), mit denselben Regeln und Prüfungen wie unter Linux. Apples API gibt den PRF-Wert eines Security-Keys erst ab macOS 26.4 heraus und kennt keine stille Suche; sie bleibt der Weg für Plattform-Passkeys | 12.4 |
-| Bau ohne cgo | **„Nicht unterstützt“**, auch in den Release-Binaries der CLI | Releases entstehen mit `CGO_ENABLED=0` auf Linux; IOKit braucht einen Mac | – |
+| CLI auf dem Mac | **Im App-Bundle**, auf einem Mac mit cgo gebaut; ein Bau ohne cgo meldet „nicht unterstützt“ | Kein zweiter Weg zu IOKit und `sandbox_init`; dieselbe Signatur und Notarisierung wie die App (OI-166) | – |
 
 ## 2026-12-23 (Eigenschafts- und Mutationstests für TypeScript)
 

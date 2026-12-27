@@ -75,8 +75,8 @@ only which parser the worker runs; the parser checks the format again.
   Landlock and seccomp steps are best effort and reported in the stream's first record (`isolation`), which the CLI
   prints ("Parser isolation: …"); no-new-privs, not-dumpable and the resource limits are mandatory: if one fails,
   the worker stops.
-- IE-2a (macOS, binaries with cgo): the worker confines its whole process with `sandbox_init` and a profile that denies
-  everything (files, every socket, Mach services, new programs, information about and signals to other processes); if
+- IE-2a (macOS, binaries with cgo: the desktop app and the CLI in its bundle): the worker confines its whole process
+  with `sandbox_init` and a profile that denies everything (files, every socket, Mach services, new programs, information about and signals to other processes); if
   that fails, the worker stops. The limits of IE-6 apply except `RLIMIT_DATA`, which macOS refuses: the worker checks its
   memory every 10 ms and ends itself above the limit. Tested like IE-3, with the same probe without the sandbox.
 - IE-3 (what isolation means): the level is full only if the worker is cut off from all three of
@@ -93,8 +93,8 @@ only which parser the worker runs; the parser checks the format again.
   not full; with the seccomp filter it is. Namespaces whose mount or `chroot` failed count as no empty root.
   Landlock and the seccomp filter are the only barriers where unprivileged user namespaces are disabled (Debian/
   Ubuntu sysctls, AppArmor's userns restriction, hardened kernels, some containers). Without any of them (old
-  kernels, other architectures, Windows, a macOS binary without cgo: OI-104) the worker runs with resource limits and a minimal
-  environment only. The seccomp filter is a deny list of the calls above, not an allow list: Go's runtime needs a
+  kernels, other architectures, Windows (OI-104), a macOS binary built without cgo) the worker runs with
+  resource limits and a minimal environment only. The seccomp filter is a deny list of the calls above, not an allow list: Go's runtime needs a
   broad system-call set that changes between Go versions; it needs none of the denied calls in the worker. Tested
   by starting a probe under the sandbox that tries to open and create files next to the data directory, to connect
   to a TCP and a Unix socket of the parent, to send UDP to the parent and to a public address, to open a netlink
@@ -317,5 +317,5 @@ only which parser the worker runs; the parser checks the format again.
   selection (`--from-vault`); until then such an export stays readable with `account export --open`, but
   `symbolon import` refuses it as too large.
 - OI-104: Windows worker isolation (AppContainer or a restricted token); until then the worker runs with "reduced
-  isolation" there, as on macOS in a binary without cgo (the CLI of the releases).
+  isolation" there.
 - OI-105: KeeAgent destination constraints and key files outside the database are reported, not imported.

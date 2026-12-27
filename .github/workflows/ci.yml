@@ -635,7 +635,7 @@ jobs:
           cp -R ui/dist-desktop/assets desktop/frontend/dist/
           cp ui/dist-desktop/desktop.html desktop/frontend/dist/index.html
       - name: App bundle
-        run: tools/desktop/macos.sh
+        run: tools/desktop/macos.sh && out/desktop/Symbolon.app/Contents/MacOS/symbolon version
       - name: Vet and tests of the packages with code for macOS
         run: |
           pkgs="./internal/agentsock/... ./internal/ctap/... ./internal/sandbox/... ./internal/importworker/... ./internal/keystore/..."

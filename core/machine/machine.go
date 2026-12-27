@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"time"
@@ -242,6 +243,21 @@ func (m *Machine) SetTTL(ttl uint64) error {
 	return m.locked(context.Background(), func() error {
 		st := m.st.clone()
 		st.TTL = ttl
+		return m.save(st)
+	})
+}
+
+// HintKey returns the K_hint of the last decision (23 AG-28), nil before one.
+func (m *Machine) HintKey() crypto.Secret { return m.st.HintKey }
+
+// SetHintKey keeps the K_hint of a decision; an unchanged one is not written again.
+func (m *Machine) SetHintKey(ctx context.Context, k crypto.Secret) error {
+	if bytes.Equal(k, m.st.HintKey) {
+		return nil
+	}
+	return m.locked(ctx, func() error {
+		st := m.st.clone()
+		st.HintKey = k
 		return m.save(st)
 	})
 }

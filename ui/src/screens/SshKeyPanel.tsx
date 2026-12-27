@@ -1,7 +1,8 @@
-import { useCallback, useId } from 'react';
+import { useCallback, useId, useState } from 'react';
 import { useBackend } from '../backend/context';
 import { SSH_LOADS, type SshAgentBackend, type SshKeyInfo, type SshKeySettings, type SshLoad } from '../backend/ssh-types';
 import { ErrorState, LoadingState } from '../components/common';
+import { FormDialog } from '../components/formdialog';
 import { Icon } from '../components/icons';
 import { useFailure, useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
@@ -57,6 +58,8 @@ function KeyBody({ ssh, itemId, info, agentOn, onSaved }: BodyProps) {
   const fail = useFailure();
   const loadId = useId();
   const lifetimeId = useId();
+  const [signing, setSigning] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   if (info.problem === 'invalid') {
     return <p className="m-0 text-sm text-warn">{t('ssh.key.invalid')}</p>;
@@ -88,11 +91,70 @@ function KeyBody({ ssh, itemId, info, agentOn, onSaved }: BodyProps) {
         <dt className="text-muted">{t('ssh.key.type')}</dt>
         <dd className="m-0">{info.keyType}</dd>
       </dl>
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={copy}>
           {t('ssh.key.copyPublic')}
         </Button>
+        {info.available && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setSigning(true);
+            }}
+          >
+            {t('ssh.git.open')}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          onClick={() => {
+            setExporting(true);
+          }}
+        >
+          {t('ssh.key.export')}
+        </Button>
       </div>
+      {info.gitSigning && <p className="m-0 text-muted">{t('ssh.git.on')}</p>}
+      {exporting && (
+        <FormDialog
+          danger
+          title={t('ssh.key.export.title')}
+          description={t('ssh.key.export.body')}
+          submit={t('ssh.key.export.confirm')}
+          send={async (pin) => {
+            const saved = await ssh.saveKey(itemId, pin);
+            setExporting(false);
+            if (saved) {
+              notify(t('ssh.key.exported'));
+            }
+          }}
+          onClose={() => {
+            setExporting(false);
+          }}
+        />
+      )}
+      {signing && (
+        <FormDialog
+          title={t('ssh.git.title')}
+          description={t('ssh.git.body')}
+          submit={t('ssh.git.submit')}
+          send={async () => {
+            const result = await ssh.setUpGitSigning(itemId, info.fingerprint).catch((error: unknown) => {
+              onSaved(); // the item may have another key by now: show that one
+              throw error;
+            });
+            notify(t('ssh.git.copied', { seconds: result.clearsAfterSeconds }));
+            setSigning(false);
+            onSaved();
+          }}
+          onClose={() => {
+            setSigning(false);
+          }}
+        >
+          <pre className="m-0 rounded-lg border border-line bg-side px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap">{info.gitSetup}</pre>
+          <p className="m-0 text-muted">{t('ssh.git.host')}</p>
+        </FormDialog>
+      )}
       {info.problem === 'key-changed' && <p className="m-0 text-warn">{t('ssh.key.changed')}</p>}
       {info.available ? (
         <>

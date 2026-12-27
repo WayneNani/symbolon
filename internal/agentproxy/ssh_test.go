@@ -60,7 +60,7 @@ func newSSHFixture(t *testing.T) (*fixture, *sshCA) {
 		logs: &bytes.Buffer{}}
 	ca := newSSHCA(t)
 	f.ask.token = ca.token
-	p, err := New(Config{Token: proxyPass, Ask: f.ask.ask, Upstream: f.up, Purpose: "default purpose",
+	p, err := New(Config{Token: proxyPass, Ask: f.ask.ask, Confirm: f.ask.confirm, Upstream: f.up, Purpose: "default purpose",
 		Logger: slog.New(slog.NewTextHandler(f.logs, nil)), Now: func() time.Time { return f.now },
 		Secrets: []Secret{{Handle: "forgejo", Hosts: []string{"api.example.org"}, Headers: []string{"Authorization"}}},
 		SSH: []SSHSecret{{Handle: "web", Hosts: []string{"web-01.example.org", "web-02.example.org:2222",
@@ -152,7 +152,7 @@ func TestSSHEndpoint(t *testing.T) {
 		t.Fatalf("answer %s: %v", w.Body, err)
 	}
 	p := f.ask.params[0]
-	if p.Handle != "web" || p.Host != "web-01.example.org" || p.Mode != agent.ModeProxy || p.Purpose != "deploy" {
+	if p.Handle != "web" || p.Hosts[0] != "web-01.example.org" || p.Mode != agent.ModeProxy || p.Purpose != "deploy" {
 		t.Fatalf("asked %+v", p)
 	}
 	typ, err := crypto.SSHPublicKeyType(p.SSHKey)
@@ -299,7 +299,7 @@ func (r *recorder) WriteHeader(code int)        { r.code = code }
 // TestSSHConfig: SSH secrets need a valid handle and hosts, never the reserved host, and handles are unique among
 // all secrets; a proxy of SSH secrets only is fine and has an agent, one without has none (PX-14).
 func TestSSHConfig(t *testing.T) {
-	ok := Config{Token: "t", Ask: (&asker{}).ask, SSH: []SSHSecret{{Handle: "web", Hosts: []string{"a.org"}}}}
+	ok := Config{Token: "t", Ask: (&asker{}).ask, Confirm: (&asker{}).confirm, SSH: []SSHSecret{{Handle: "web", Hosts: []string{"a.org"}}}}
 	p, err := New(ok)
 	if err != nil || p.SSHAgent() == nil {
 		t.Fatalf("ssh only: %v", err)
@@ -354,7 +354,7 @@ func TestSSHReloadSkips(t *testing.T) {
 	if w := f.do(http.MethodPost, sshURL("handle=web&host=web-01.example.org"), nil); w.Code != 200 {
 		t.Fatal(w.Code)
 	}
-	value := f.p.grants[grantKey{"forgejo", "api.example.org"}].value
+	value := f.p.grants[grantKey{handle: "forgejo"}].value
 	f.now = f.now.Add(61 * time.Second)
 	if w := f.do(http.MethodPost, sshURL("handle=web&host=web-02.example.org:2222"), nil); w.Code != 200 {
 		t.Fatal(w.Code)

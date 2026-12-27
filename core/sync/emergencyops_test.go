@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/emergency"
@@ -591,7 +592,11 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	}}
 	v, err := t2.e.EmergencyRequests(w.ctx, garbled)
 	ok(t, err)
-	if len(v.Requests) != 3 || v.Requests[0].Err == nil || v.Requests[1].Err == nil || v.Requests[2].Err != nil {
+	if len(v.Requests) != 3 || v.Requests[0].Err == nil || v.Requests[1].Err == nil {
+		t.Fatalf("garbled views %+v", v)
+	}
+	if v.Requests[2].Err != emergency.ErrRequest {
+
 		t.Fatalf("garbled views %+v", v)
 	}
 	if v.Requests[0].Unchecked() || v.Requests[2].Unchecked() {
@@ -613,34 +618,34 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	t2.reopen()
 
 	// approve: errors, then the release
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), logs.NewID()), sync.ErrNotFound)
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"requests": true}}, id), errBoom)
-	want(t, s.owner.e.ApproveEmergency(w.ctx, s.owner.d, s.owner.em(), id), emergency.ErrNotTrustee)
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, garbled, id), emergency.ErrRequest)
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), emergency.ErrWaiting)
+	want(t, approve(w.ctx, t2.e, t2.d, t2.em(), logs.NewID()), sync.ErrNotFound)
+	want(t, approve(w.ctx, t2.e, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"requests": true}}, id), errBoom)
+	want(t, approve(w.ctx, s.owner.e, s.owner.d, s.owner.em(), id), emergency.ErrNotTrustee)
+	want(t, approve(w.ctx, t2.e, t2.d, garbled, id), emergency.ErrRequest)
+	want(t, approve(w.ctx, t2.e, t2.d, t2.em(), id), emergency.ErrWaiting)
 	w.clock += emWait
 	e, err = t3.open(func(c *sync.Config) { c.Store = failingStore{Store: t3.store, save: errBoom} })
 	ok(t, err)
-	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom) // the owner's log cannot be persisted
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"shares": true}}, id), errBoom)
+	want(t, approve(w.ctx, e, t3.d, t3.em(), id), errBoom) // the owner's log cannot be persisted
+	want(t, approve(w.ctx, t2.e, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"shares": true}}, id), errBoom)
 	noShare := &emFail{EmergencyTransport: t2.em(), shares: func(l []sync.EmergencyShare) []sync.EmergencyShare {
 		a, b := l[0], l[0]
 		a.Owner = logs.NewID()
 		b.Authority = logs.NewID()
 		return []sync.EmergencyShare{a, b}
 	}}
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, noShare, id), sync.ErrNotFound)
+	want(t, approve(w.ctx, t2.e, t2.d, noShare, id), sync.ErrNotFound)
 	rotate(t, t2) // so that Identities fetches the identity wraps
 	sp2 = t2.withSpy()
 	sp2.getEnvs = func([]byte) error { return errBoom }
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), errBoom)
+	want(t, approve(w.ctx, t2.e, t2.d, t2.em(), id), errBoom)
 	t2.reopen()
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"release": true}}, id), errBoom)
+	want(t, approve(w.ctx, t2.e, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"release": true}}, id), errBoom)
 	// the record of the first sight cannot be persisted: nothing is released
 	e, err = t3.open(func(c *sync.Config) { c.Store = failingIn{Store: t3.store, fn: ".(*Engine).SeeEmergency"} })
 	ok(t, err)
 	spy := &emFail{EmergencyTransport: t3.em()}
-	want(t, e.ApproveEmergency(w.ctx, t3.d, spy, id), errBoom)
+	want(t, approve(w.ctx, e, t3.d, spy, id), errBoom)
 	if spy.puts != 0 {
 		t.Fatal("released although the first sight was not persisted")
 	}
@@ -648,16 +653,27 @@ func TestEmergencyFlowEngine(t *testing.T) {
 	// released, but the mark failed to persist: the failure is reported (the next attempt releases again)
 	e, err = t3.open(func(c *sync.Config) { c.Store = failingIn{Store: t3.store, fn: ".(*Engine).EmergencyReleased"} })
 	ok(t, err)
-	want(t, e.ApproveEmergency(w.ctx, t3.d, t3.em(), id), errBoom)
+	want(t, approve(w.ctx, e, t3.d, t3.em(), id), errBoom)
 	t3.reopen()
-	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id))                          // share sealed to t2's superseded identity
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), emergency.ErrReleased) // EA-18, before the server
+	ok(t, approve(w.ctx, t2.e, t2.d, t2.em(), id))                          // share sealed to t2's superseded identity
+	want(t, approve(w.ctx, t2.e, t2.d, t2.em(), id), emergency.ErrReleased) // EA-18, before the server
 
 	// shares listing
 	sh, err := t2.e.EmergencyShares(w.ctx, t2.d, t2.em())
 	ok(t, err)
 	if len(sh.Shares) != 1 {
 		t.Fatalf("%d shares", len(sh.Shares))
+	}
+	truth := sh.Shares[0]
+	sh, err = t2.e.EmergencyShares(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), // the terms are the owner's log's (EA-8)
+		shares: func(l []sync.EmergencyShare) []sync.EmergencyShare {
+			a := l[0]
+			a.Threshold, a.Wait = 1, 90*24*3600
+			return []sync.EmergencyShare{a}
+		}})
+	ok(t, err)
+	if s := sh.Shares[0]; s.Threshold != truth.Threshold || s.Threshold < logs.MinEmergencyThreshold || s.Wait != emWait {
+		t.Fatalf("the server's terms are taken over: %+v", s)
 	}
 	_, err = t2.e.EmergencyShares(w.ctx, t2.d, &emFail{EmergencyTransport: t2.em(), fail: map[string]bool{"shares": true}})
 	want(t, err, errBoom)
@@ -774,7 +790,7 @@ func TestEmergencyMutationGuards(t *testing.T) {
 	}
 	w.clock += emWait
 	for _, x := range []*dev{r2, r3} {
-		ok(t, x.e.ApproveEmergency(w.ctx, x.d, x.em(), id))
+		ok(t, approve(w.ctx, x.e, x.d, x.em(), id))
 	}
 	rels, err := req.em().ListEmergencyReleases(w.ctx, id)
 	ok(t, err)
@@ -853,7 +869,7 @@ func TestEmergencyMutationGuards(t *testing.T) {
 	ok(t, err)
 	want(t, v.Requests[0].Err, sync.ErrTrustee)
 	// the requester's own request is not found among the others' and vice versa
-	want(t, req.e.ApproveEmergency(w.ctx, req.d, req.em(), id), sync.ErrNotFound)
+	want(t, approve(w.ctx, req.e, req.d, req.em(), id), sync.ErrNotFound)
 	_, err = r2.e.CombineEmergency(w.ctx, r2.d, r2.em(), id)
 	want(t, err, sync.ErrNotFound)
 }
@@ -884,8 +900,8 @@ func TestEmergencyRotation(t *testing.T) {
 		ok(t, err)
 	}
 	w.clock += emWait
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), old), emergency.ErrSuperseded)
-	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id))
+	want(t, approve(w.ctx, t2.e, t2.d, t2.em(), old), emergency.ErrSuperseded)
+	ok(t, approve(w.ctx, t2.e, t2.d, t2.em(), id))
 	// t2 and t1 rotate after the release
 	rotate(t, t2)
 	rotate(t, t1)
@@ -959,7 +975,7 @@ func TestRule_EA32_IncompleteListing(t *testing.T) {
 	}
 	w.clock += emWait
 	crowded := &emFail{EmergencyTransport: byOwner{t2.em()}}
-	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, crowded, id))
+	ok(t, approve(w.ctx, t2.e, t2.d, crowded, id))
 }
 
 // byOwner lists no share unless one owner's is asked for (the holder's own ones are beyond the pages it reads).
@@ -970,4 +986,46 @@ func (b byOwner) ListEmergencyShares(ctx context.Context, owner logs.ID) (sync.E
 		return sync.EmergencyShareList{Truncated: true}, nil
 	}
 	return b.EmergencyTransport.ListEmergencyShares(ctx, owner)
+}
+
+// TestRule_EA17_ShownRequest: a trustee releases for the request it was shown. The server can neither name another
+// requester for it nor put another genuine request under its id.
+func TestRule_EA17_ShownRequest(t *testing.T) {
+	s := newEmWorld(t, "t1", "t2", "t3")
+	w, t1, t2 := s.w, s.trustees[0], s.trustees[1]
+	s.setup(t, 2)
+	kim, other := s.request(t, 0), s.request(t, 2)
+	v, err := t2.e.EmergencyRequests(w.ctx, t2.em())
+	ok(t, err)
+	i := slices.IndexFunc(v.Requests, func(r sync.EmergencyRequestView) bool { return r.Server.ID == kim })
+	shown := v.Requests[i].Request.Hash()
+	w.clock += emWait
+	swapped := &emFail{EmergencyTransport: t2.em(), requests: func(l []sync.EmergencyRequest) []sync.EmergencyRequest {
+		r := l[slices.IndexFunc(l, func(r sync.EmergencyRequest) bool { return r.ID == other })]
+		r.ID = kim
+		return []sync.EmergencyRequest{r}
+	}}
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, swapped, kim, shown), emergency.ErrRequest)
+	named := &emFail{EmergencyTransport: t2.em(), requests: func(l []sync.EmergencyRequest) []sync.EmergencyRequest {
+		r := l[slices.IndexFunc(l, func(r sync.EmergencyRequest) bool { return r.ID == other })]
+		r.Requester = acct(t1)
+		return []sync.EmergencyRequest{r}
+	}}
+	v, err = t2.e.EmergencyRequests(w.ctx, named)
+	ok(t, err)
+	want(t, v.Requests[0].Err, emergency.ErrRequest)
+	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), kim, logs.Hash{}), emergency.ErrRequest)
+	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), kim, shown))
+}
+
+// approve releases the share of e for the request that the server lists under id, as a client that showed it.
+func approve(ctx context.Context, e *sync.Engine, d *account.Device, et sync.EmergencyTransport, id logs.ID) error {
+	var shown logs.Hash
+	list, _ := et.ListEmergencyRequests(ctx)
+	for _, l := range list.Requests {
+		if r, err := emergency.ParseRequest(l.Request); err == nil && l.ID == id {
+			shown = r.Hash()
+		}
+	}
+	return e.ApproveEmergency(ctx, d, et, id, shown)
 }

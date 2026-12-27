@@ -138,7 +138,7 @@ func TestRule_CS19_OfflineReadOnly(t *testing.T) {
 	n.srv.Add(harness.Rollback(harness.Sel{Clients: []string{"phone"}, Op: harness.OpGetLog, Kind: logs.KindAccount},
 		n.back, n.back.Writes()))
 	st := e.State()
-	_, _, err = devicelayer.AccountLog(n.ctx, y.transport(), n.acct(y.d), st, false)
+	_, _, err = devicelayer.AccountLog(n.ctx, y.transport(), n.acct(y.d), st, false, nil)
 	wantAny(t, "older account log after offline", err, sync.ErrRollback)
 	// Every save bumps the state counter (the account sync before the rejected vault); nothing else moved.
 	before, after := opened(t, y, state), opened(t, y, nil)

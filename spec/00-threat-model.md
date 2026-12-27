@@ -12,9 +12,9 @@ Draft 1.
   secrets vaults.
 - **Server**: API server plus Postgres. Stores ciphertext and metadata, relays messages.
 - **`symbolon-share`** (optional): static recipient pages for share links (phase 2) and request links (phase 3).
-- **Push service** (optional, phase 3): a UnifiedPush server such as ntfy, or an APNs relay, that forwards
-  content-free pings from the server to devices that opted in (17). Treated like the server: it may drop, delay,
-  replay or observe pings, and learns their timing.
+- **Push service** (optional, phase 3): a UnifiedPush server such as ntfy, or an APNs relay, that forwards pings of one
+  size without readable content from the server to devices that opted in (17). Treated like the server: it may drop,
+  delay, replay or observe pings, and learns their timing.
 - **Icon service** (optional, phase 3): `symbolon-icons` fetches website icons for the host names that devices which
   opted in send it, without accounts or keys (19). It is not on any path of the Symbolon protocols; it learns those
   host names and the devices' addresses and may answer anything, so clients re-validate its images.

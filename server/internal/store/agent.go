@@ -23,11 +23,13 @@ type AgentRequest struct {
 const AgentRequestPrivilege = "agent.request"
 
 // CreateAgentRequest stores an open request of the calling machine and returns its expiry. A taken id is
-// ErrConflict, too many open requests ErrRateLimited, a caller that is no machine session ErrForbidden.
-func (s *Store) CreateAgentRequest(ctx context.Context, id Identity, request ID, envelope []byte) (expires time.Time,
-	err error) {
+// ErrConflict, too many open requests ErrRateLimited, a caller that is no machine session ErrForbidden. hint (empty:
+// none) goes into the push pings of the account while the request is its newest open one (spec/17 NT-4).
+func (s *Store) CreateAgentRequest(ctx context.Context, id Identity, request ID, envelope, hint []byte) (
+	expires time.Time, err error) {
 	err = s.tx(ctx, &id, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "select app.create_agent_request($1, $2)", uid(request), envelope).Scan(&expires)
+		return tx.QueryRow(ctx, "select app.create_agent_request($1, $2, nullif($3, ''::bytea))", uid(request),
+			envelope, hint).Scan(&expires)
 	})
 	return expires, err
 }

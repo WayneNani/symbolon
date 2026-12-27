@@ -26,13 +26,13 @@ type App struct {
 }
 
 // Open returns the App of the data directory dir (an absolute path in the app's private storage, excluded from
-// backups). keys and clip are required; urls and listener may be nil.
-func Open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener LockListener) (*App, error) {
-	return open(dir, keys, clip, urls, listener, vaultapp.NewClientConnector(nil), nil)
+// backups). keys and clip are required; urls, listener and usb may be nil.
+func Open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener LockListener, usb SecurityKeys) (*App, error) {
+	return open(dir, keys, clip, urls, listener, usb, vaultapp.NewClientConnector(nil), nil)
 }
 
 // open is Open with the connector and clock of the tests.
-func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener LockListener,
+func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener LockListener, usb SecurityKeys,
 	net vaultapp.Connector, clock vaultapp.Clock) (*App, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, vaultapp.CodeInvalid
@@ -47,6 +47,9 @@ func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener Lo
 		Desktop: opener{urls}, Platform: "android", Storage: logs.StorageSoftware, IdP: idpConfig}
 	if keys.Hardware() {
 		cfg.Storage = logs.StorageHardware
+	}
+	if usb != nil {
+		cfg.SecurityKeys = keyOpener(usb)
 	}
 	if listener != nil {
 		cfg.OnLock = listener.LockChanged
@@ -133,11 +136,12 @@ func (x *App) Overview() (*Overview, error) {
 	return overview(o), nil
 }
 
-// ListItems lists the live items of a scope ("all", "favorites", "recent" or "vault" with vaultID) whose title,
+// ListItems lists the live items of a scope ("all", "favorites", "recent", "vault" or "tag"; of is the vault's id or the tag)
+// whose title,
 // user name, URLs or tags contain text (case-insensitive), filtered by type ("" or "all" for every type,
 // "passkey" for items with a passkey).
-func (x *App) ListItems(scope, vaultID, text, filter string) (*ItemList, error) {
-	l, err := x.b.ListItems(vaultapp.ListQuery{Scope: vaultapp.ListScope{Kind: scope, VaultID: vaultID},
+func (x *App) ListItems(scope, of, text, filter string) (*ItemList, error) {
+	l, err := x.b.ListItems(vaultapp.ListQuery{Scope: vaultapp.ListScope{Kind: scope, VaultID: of, Tag: of},
 		Text: text, Filter: filter})
 	if err != nil {
 		return nil, err

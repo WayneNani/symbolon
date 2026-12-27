@@ -26,7 +26,7 @@ type (
 func (x *device) layer() *devicelayer.Session {
 	return &devicelayer.Session{Eng: x.eng, D: x.d, Conn: x.conn, Files: x.h.files(),
 		Seal:     func(saved []byte) []byte { return devicelayer.SealSaved(x.kek, x.f.Authority, saved) },
-		Save:     x.save,
+		SaveAs:   x.saveAs,
 		Writable: x.writable,
 		Notice:   func(msg string) { fmtNotice(x.e, msg) },
 		Describe: x.explain,

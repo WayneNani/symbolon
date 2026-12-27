@@ -1,5 +1,5 @@
 import type { EnrolledKey, SecurityKeyBackend, SecurityKeyStatus } from './securitykey-types';
-import { BackendError } from './types';
+import { BackendError, type ItemDetail, type ItemSummary, type KeyPasskeys, type SignInWay } from './types';
 
 /** The PIN of every fake security key. */
 export const FAKE_KEY_PIN = '1234';
@@ -11,6 +11,13 @@ export const FAKE_MAX_KEYS = 4;
 const FAKE_AAGUIDS = ['cb69481e8ff7403993ec0a2729a154a8', '00000000000000000000000000000000'];
 /** The confirmed models of the fake keys (05 SK-4a): the first AAGUID passes the attestation check. */
 const FAKE_MODELS: Record<string, string> = { cb69481e8ff7403993ec0a2729a154a8: 'YubiKey 5 Series' };
+
+/** The passkeys on the connected key: of two sample logins, one of them documented already, and one that matches none. */
+const FAKE_RESIDENTS = [
+  { rpId: 'git.example.org', user: 'alex' },
+  { rpId: 'mail.example.org', user: 'alex' },
+  { rpId: 'login.microsoft.com', user: 'alex@example.org' },
+];
 
 /** The codes the test hook `fail` can inject into the next ceremony. */
 export type FakeKeyFailure =
@@ -48,6 +55,12 @@ export interface FakeSecurityKeyState {
   authorities?: number;
 }
 
+/** The items of the fake, for reading a key. */
+interface FakeLogins {
+  logins: () => { detail: ItemDetail; summary: ItemSummary }[];
+  set: (itemId: string, way: SignInWay, present: boolean) => void;
+}
+
 /** A key of the device in the fake. */
 interface FakeKey {
   id: string;
@@ -76,6 +89,8 @@ export class FakeSecurityKey implements SecurityKeyBackend {
   connected: string | null = null;
   /** Every registration that succeeded: the key and the passkey's name in the account (test hook). */
   readonly registered: { id: string; name: string }[] = [];
+  /** The passkeys on the connected key (test hook). */
+  residents: { rpId: string; user: string }[] = FAKE_RESIDENTS;
 
   private keys: FakeKey[] = [];
   private keyStoreCopy: boolean;
@@ -86,6 +101,7 @@ export class FakeSecurityKey implements SecurityKeyBackend {
     initial: FakeSecurityKeyState,
     private readonly locked: () => boolean,
     private readonly unlocked: () => void,
+    private readonly items: FakeLogins,
   ) {
     this.keyStoreCopy = initial.keyStoreCopy;
     for (let i = 0; i < initial.keys; i++) {
@@ -279,6 +295,37 @@ export class FakeSecurityKey implements SecurityKeyBackend {
         throw new BackendError('not-found');
       }
       key.deviceOnly = true;
+      resolve();
+    });
+  }
+
+  /** Matches by website and user name as App.ReadKeyPasskeys, without its cases for shortened names. */
+  readKeyPasskeys(pin: string, name: string): Promise<KeyPasskeys> {
+    return new Promise((resolve) => {
+      this.unlockedOnly();
+      this.check(pin);
+      const logins = this.items.logins();
+      const names = (detail: ItemDetail) => detail.signIn.some((way) => way.kind === 'passkey' && way.where === name);
+      const found = new Set<string>();
+      const passkeys = this.residents.map(({ rpId, user }) => {
+        const site = logins.filter(({ detail }) => detail.urls.some((url) => `.${new URL(url).hostname}`.endsWith(`.${rpId}`)));
+        const own = site.filter(({ detail }) => detail.fields.some((field) => field.value === user));
+        const [match] = own.length === 1 ? own : [];
+        if (match !== undefined) {
+          found.add(match.detail.id);
+        }
+        const known = match !== undefined && names(match.detail);
+        return { rpId, user, items: site.map(({ summary }) => summary), itemId: match?.detail.id ?? '', known };
+      });
+      const missing = logins.filter(({ detail }) => names(detail) && !found.has(detail.id)).map(({ summary }) => summary);
+      resolve({ passkeys, missing });
+    });
+  }
+
+  setKeyPasskey(itemId: string, name: string, present: boolean): Promise<void> {
+    return new Promise((resolve) => {
+      this.unlockedOnly();
+      this.items.set(itemId, { kind: 'passkey', where: name }, present);
       resolve();
     });
   }

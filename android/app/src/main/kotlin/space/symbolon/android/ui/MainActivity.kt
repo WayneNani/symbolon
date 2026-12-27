@@ -73,6 +73,10 @@ class MainActivity : ComponentActivity() {
         if (uri != null && id != null) vm.saveAttachment(id, { docs.open(uri, "wt") }, { docs.delete(uri) })
     }
 
+    private val createBackup = registerForActivityResult(CreateDocument()) { uri ->
+        if (uri != null) vm.saveBackup({ docs.open(uri, "wt") }, { docs.delete(uri) })
+    }
+
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         vm.openScan(granted)
     }
@@ -81,6 +85,7 @@ class MainActivity : ComponentActivity() {
         PlatformActions(
             pickAttachment = { pickDocument.launch(arrayOf("*/*")) },
             saveAttachment = ::save,
+            saveBackup = { createBackup.launch(Texts.BACKUP_FILE to "application/octet-stream") },
             scan = ::scan,
             browse = { url -> LoginBrowser.open(this, url) },
             scanner = { found, failed -> Scanner(found, failed) },
@@ -172,7 +177,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** ACTION_CREATE_DOCUMENT with the attachment's name and media type. */
+    /** ACTION_CREATE_DOCUMENT with a name and a media type. */
     private class CreateDocument : ActivityResultContract<Pair<String, String>, Uri?>() {
         override fun createIntent(context: Context, input: Pair<String, String>): Intent =
             Intent(Intent.ACTION_CREATE_DOCUMENT)

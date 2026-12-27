@@ -56,6 +56,8 @@ func (f *itemFlags) parts() []itemPart {
 			func(dst, src *items.Plain) { dst.URLs = src.URLs }}},
 		{len(f.tags) > 0, itemPart{"tags", func(a, b *items.Plain) bool { return slices.Equal(a.Tags, b.Tags) },
 			func(dst, src *items.Plain) { dst.Tags = src.Tags }}},
+		{len(f.signIn) > 0, itemPart{"ways to sign in", func(a, b *items.Plain) bool { return slices.Equal(a.SignIn, b.SignIn) },
+			func(dst, src *items.Plain) { dst.SignIn = src.SignIn }}},
 		{f.username != "", fieldsPart("user name", items.KindUsername)},
 		{f.password || f.generate > 0, fieldsPart("password", items.KindPassword)},
 		{f.key, fieldsPart("API key", items.KindAPIKey)},

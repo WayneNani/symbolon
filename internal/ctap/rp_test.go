@@ -54,7 +54,7 @@ func TestOwnRPCeremonies(t *testing.T) {
 		t.Fatal(err)
 	}
 	salt := crypto.PRFSalt([]byte("own"))
-	r, prf, err := ctap.Enroll(ctx, auths, rp, o, salt[:], &prompt{pins: []string{"1234"}})
+	r, as, err := ctap.Enroll(ctx, auths[0], rp, o, [][]byte{salt[:]}, &prompt{pins: []string{"1234"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestOwnRPCeremonies(t *testing.T) {
 	}
 	salts := map[string][]byte{string(r.CredentialID): salt[:]}
 	a, err := ctap.SignIn(ctx, auths, rp, seq(7), salts, &prompt{pins: []string{"1234"}})
-	if err != nil || !bytes.Equal(a.PRF, prf) {
+	if err != nil || !bytes.Equal(a.PRF, as.PRF) {
 		t.Fatalf("sign-in: %v", err)
 	}
 	if _, err := ctap.SignIn(ctx, auths, ctap.DefaultRP, seq(7), salts, &prompt{}); !errors.Is(err,

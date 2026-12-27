@@ -88,14 +88,9 @@ fun AcceptOwnerScreen(vaultId: String, state: UiState, vm: AppViewModel) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name für diesen Kontakt") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
             }
-            item { Small("Ohne Leerzeichen, „/“ und „@“, höchstens 64 Zeichen. Nur du siehst ihn.") }
+            item { Small("Ohne „/“ und „@“, höchstens 64 Zeichen. Nur du siehst ihn.") }
         }
-        state.acceptProblem?.let { p ->
-            item {
-                Text(p, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-            }
-        }
+        state.acceptProblem?.let { item { Problem(it) } }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = vm::back) { Text("Abbrechen") }
@@ -109,11 +104,13 @@ fun AcceptOwnerScreen(vaultId: String, state: UiState, vm: AppViewModel) {
 @Composable
 fun ConfirmDeviceScreen(state: UiState, vm: AppViewModel) {
     Heading("Dieses Gerät bestätigen")
+    Text(AccountTexts.READS_ONLY)
     Text("Tippe diesen Code auf einem bestätigten Gerät deines Kontos ein: in der Desktop-App unter Einstellungen → " +
         "Gerätebestätigung oder mit „symbolon confirm --accept“.")
     state.confirmCode?.let {
         Text(it, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
         Text("Warte auf das andere Gerät …", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
-    OutlinedButton(onClick = vm::back) { Text("Abbrechen") }
+    OutlinedButton(onClick = { vm.openAlone() }) { Text(AccountTexts.ALONE) }
+    OutlinedButton(onClick = vm::back) { Text("Später") }
 }

@@ -1,46 +1,97 @@
 package space.symbolon.android.ui
 
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.MutableStateFlow
+import space.symbolon.android.core.AccessRequest
+import space.symbolon.android.core.Account
 import space.symbolon.android.core.AccountChange
+import space.symbolon.android.core.AccountFork
+import space.symbolon.android.core.AccountHistory
+import space.symbolon.android.core.AgentHint
+import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.AgentRule
+import space.symbolon.android.core.AgentSecretInfo
 import space.symbolon.android.core.Alert
-import space.symbolon.android.core.BrokenChain
+import space.symbolon.android.core.Approval
 import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.core.AutofillTarget
 import space.symbolon.android.core.BackendException
+import space.symbolon.android.core.Backup
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.Candidate
+import space.symbolon.android.core.CodeCheck
+import space.symbolon.android.core.Contact
+import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.CreatedLink
+import space.symbolon.android.core.Deletion
 import space.symbolon.android.core.DeviceInfo
+import space.symbolon.android.core.DeviceRemoval
 import space.symbolon.android.core.DiffEntry
+import space.symbolon.android.core.EmergencyRequest
+import space.symbolon.android.core.EmergencySetup
+import space.symbolon.android.core.EmergencyTrust
+import space.symbolon.android.core.EmergencyView
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.ExposedItem
 import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.Finding
+import space.symbolon.android.core.ForkChange
+import space.symbolon.android.core.ForkFact
+import space.symbolon.android.core.ForkSigner
 import space.symbolon.android.core.History
 import space.symbolon.android.core.IdpLoginResult
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
+import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.LockState
+import space.symbolon.android.core.LogChange
+import space.symbolon.android.core.LogFork
 import space.symbolon.android.core.Login
+import space.symbolon.android.core.Org
+import space.symbolon.android.core.OrgGroup
+import space.symbolon.android.core.OrgJoined
+import space.symbolon.android.core.OrgMember
+import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.Overview
+import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.PairingRequestInfo
+import space.symbolon.android.core.PastAuthority
+import space.symbolon.android.core.Place
+import space.symbolon.android.core.PlacedLogin
+import space.symbolon.android.core.PolicyChange
+import space.symbolon.android.core.Proposal
 import space.symbolon.android.core.PushConfig
+import space.symbolon.android.core.RecoverySheet
+import space.symbolon.android.core.RemovalPreview
+import space.symbolon.android.core.RequestDraft
+import space.symbolon.android.core.RequestLinkInfo
+import space.symbolon.android.core.Reuploaded
 import space.symbolon.android.core.SecurityReport
 import space.symbolon.android.core.Settings
 import space.symbolon.android.core.Setup
 import space.symbolon.android.core.ShareDraft
 import space.symbolon.android.core.ShareLinkInfo
+import space.symbolon.android.core.SignInWay
+import space.symbolon.android.core.Submission
+import space.symbolon.android.core.SubmissionField
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.TotpCode
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.TrashedItem
 import space.symbolon.android.core.Vault
+import space.symbolon.android.core.VaultAccess
 import space.symbolon.android.core.VaultBackend
+import space.symbolon.android.core.VaultGroup
+import space.symbolon.android.core.VaultMember
+import space.symbolon.android.core.VaultRead
+import space.symbolon.android.core.VaultRelease
+import space.symbolon.android.core.Version
+import space.symbolon.android.core.WaitingChange
 import space.symbolon.android.core.WaitingPage
 import space.symbolon.android.core.WaitingVault
-import space.symbolon.android.core.Version
 import space.symbolon.android.core.Witness
 
 /**
@@ -65,7 +116,8 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
             FieldView("0.0", "username", "", false, "alice"),
             FieldView("0.1", "password", "", true, ""),
         ),
-        notes = "", tags = emptyList(), hasTotp = withTotp, passkeyRpId = "", vaultId = "v",
+        notes = "", tags = listOf("Arbeit"), hasTotp = withTotp, passkeyRpId = "", vaultId = "v",
+        signIn = listOf(SignInWay("passkey", "YubiKey A"), SignInWay("codes", "")),
     )
     private var mailTrashed = false
 
@@ -103,6 +155,132 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         calls += "cancel"
     }
 
+    // The account on this phone alone (spec/05 §1, §4): the codes shown count, the third wrong one drops them.
+
+    private var onboarding = ""
+    private var attempts = 0
+    var setupError: ErrorCode? = null
+
+    /** [finishRecovery] fails after the join: the device is there. */
+    var failsLate = false
+
+    private fun check(code: String): CodeCheck {
+        if (code in sheet.codes) return CodeCheck(true, 0)
+        attempts++
+        return CodeCheck(false, 3 - attempts)
+    }
+
+    private fun failSetup() {
+        duringCall()
+        setupError?.let { throw BackendException(it) }
+    }
+
+    override fun startAccount(server: String, handle: String, deviceName: String, rpId: String, invite: String): RecoverySheet {
+        calls += "account $server $handle $deviceName '$rpId' $invite"
+        failSetup()
+        onboarding = "account"
+        attempts = 0
+        return sheet.copy(replaces = 0)
+    }
+
+    override fun confirmAccount(code: String): CodeCheck {
+        if (onboarding != "account") throw BackendException(ErrorCode.NOT_FOUND)
+        val c = check(code)
+        if (c.stored || c.attemptsLeft == 0) onboarding = ""
+        if (!c.stored) return c
+        failSetup()
+        setupKind = "ready"
+        lockState.value = LockState.UNLOCKED
+        duringCall()
+        return c
+    }
+
+    override fun startRecovery(server: String, handle: String, deviceName: String, rpId: String): String {
+        calls += "recover $server $handle $deviceName '$rpId'"
+        failSetup()
+        onboarding = "recovery"
+        return FINGERPRINT
+    }
+
+    override fun finishRecovery(code: String) {
+        if (onboarding != "recovery") throw BackendException(ErrorCode.NOT_FOUND)
+        if (code !in sheet.codes) throw BackendException(ErrorCode.INVALID)
+        if (setupError != ErrorCode.CANCELLED) onboarding = "" // the user closed the system's prompt: nothing happened yet
+        if (failsLate) setupKind = "ready"
+        failSetup()
+        finish()
+    }
+
+    override fun startKeySignIn(server: String, handle: String, deviceName: String, rpId: String) {
+        calls += "key-sign-in $server $handle $deviceName '$rpId'"
+        failSetup()
+        onboarding = "key"
+    }
+
+    override fun finishKeySignIn(pin: String) {
+        duringCall()
+        if (onboarding != "key") throw BackendException(ErrorCode.NOT_FOUND)
+        if (failsLate) setupKind = "ready"
+        useKey(pin)
+        finish()
+    }
+
+    /** The phone joined and is open. */
+    private fun finish() {
+        onboarding = ""
+        setupKind = "ready"
+        confirmed = false
+        if (!alone) confirmError = ErrorCode.UNAVAILABLE
+        lockState.value = LockState.UNLOCKED
+        duringCall()
+    }
+
+    override fun cancelSetup() {
+        calls += "cancel-setup"
+        onboarding = ""
+        keyWait?.countDown()
+    }
+
+    // The security key on the USB port: it wants [KEY_PIN].
+
+    var keyAccess = KeyAccess.READY
+    var keyError: ErrorCode? = null
+
+    /** Nobody touches the key: it waits until the work is cancelled. */
+    var keyWait: CountDownLatch? = null
+
+    override fun prepareSecurityKey(): KeyAccess {
+        duringCall()
+        return keyAccess
+    }
+
+    private fun useKey(pin: String) {
+        calls += "key"
+        keyWait?.let {
+            it.await()
+            throw BackendException(ErrorCode.CANCELLED)
+        }
+        keyError?.let { throw BackendException(it) }
+        if (pin.isEmpty()) throw BackendException(ErrorCode.PIN_REQUIRED)
+        if (pin != KEY_PIN) throw BackendException(ErrorCode.PIN_INVALID)
+    }
+
+    /** Nobody vouches for the key. */
+    var keyUnconfirmed = false
+
+    override fun addSecurityKey(pin: String, name: String, anyway: Boolean) {
+        locked()
+        useKey(pin)
+        if (keyUnconfirmed && !anyway) throw BackendException(ErrorCode.KEY_UNCONFIRMED)
+        calls += "add-key '$name' $anyway"
+        devices = devices + DeviceInfo("d3", name, "security-key", "prf-device-bound", false)
+    }
+
+    override fun cancelSecurityKey() {
+        calls += "cancel-key"
+        keyWait?.countDown()
+    }
+
     private var lastSync = "2026-11-23T10:00:00Z"
 
     /** What the last sync left open: vaults that failed, and a rotation this device cannot do. */
@@ -116,9 +294,13 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         return syncStatus()
     }
 
-    override fun listItems(text: String): List<ItemSummary> {
+    /** The vaults of the account; the only item is in "v". */
+    var vaults = listOf(Vault("v", "Persönlich", "personal", true))
+
+    override fun listItems(text: String, vaultId: String, tag: String): List<ItemSummary> {
         locked()
-        if (mailTrashed) return emptyList()
+        if (vaultId.isNotEmpty() && vaults.none { it.id == vaultId }) throw BackendException(ErrorCode.NOT_FOUND)
+        if (mailTrashed || vaultId !in setOf("", mail.vaultId) || tag !in mail.tags + "") return emptyList()
         val all = listOf(ItemSummary("v:1", mail.title, "alice", "login", emptyList(), "0.1"))
         return all.filter { it.title.contains(text, ignoreCase = true) }
     }
@@ -193,7 +375,8 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     override fun overview(): Overview {
         locked()
         return Overview(if (mailTrashed) 0 else 1, if (mailTrashed) 1 else 0, 0,
-            listOf(Vault("v", "Persönlich", "personal", true)), alerts().size, alarm, waiting.size, false)
+            vaults, alerts().size, alarm, waiting.size, false,
+            listOf("Arbeit" to 1, "leer" to 0), listOf("Handy", "YubiKey A"))
     }
 
     /** Further entries of the notification area (sign-ins, emergency requests); "end" and "veto" remove one. */
@@ -213,6 +396,99 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
                 List(8) { AccountChange("add-authority", "recovery", "") }, "2026-11-23T10:00:00Z", "", "acknowledge")
         }
         return out
+    }
+
+    // Requests for access and a waiting vault (spec/15, spec/03 AN-4): each is one of [extraAlerts], and its answer ends it.
+
+    var requestAnswerError: ErrorCode? = null
+    var release = VaultRelease(listOf("kim"), listOf(WaitingChange(7, "kim", "set-role")), listOf(WaitingChange(12, "kim")), 1, true)
+
+    /** What an emergency access showed before its end. */
+    var seenInEmergency: List<ExposedItem> = emptyList()
+    var ownRequests = emptyList<OwnAccessRequest>()
+
+    private fun answer(call: String, gone: ErrorCode = ErrorCode.NOT_FOUND, ends: (Alert) -> Boolean) {
+        locked()
+        calls += call
+        requestAnswerError?.let { throw BackendException(it) }
+        if (extraAlerts.none(ends)) throw BackendException(gone)
+        extraAlerts = extraAlerts.filterNot(ends)
+    }
+
+    override fun grantRequest(vaultId: String, requestId: String, hash: String, role: String, until: String) =
+        answer("grant $vaultId $requestId $hash $role $until".trimEnd(), ErrorCode.CHANGED) {
+            it.request?.requestId == requestId && it.request.hash == hash
+        }
+
+    override fun denyRequest(vaultId: String, requestId: String) =
+        answer("deny $vaultId $requestId") { it.request?.requestId == requestId }
+
+    override fun endBreakGlass(vaultId: String, accountId: String): List<ExposedItem> {
+        answer("object $vaultId $accountId") { it.request?.accountId == accountId }
+        return seenInEmergency
+    }
+
+    override fun requestAccess(vaultId: String, role: String, until: String, reason: String, emergency: Boolean) =
+        change("request $vaultId $role '$until' '$reason' $emergency")
+
+    override fun ownAccessRequests(): List<OwnAccessRequest> {
+        locked()
+        return ownRequests
+    }
+
+    override fun vaultRelease(alertId: String): VaultRelease {
+        locked()
+        return release
+    }
+
+    override fun releaseVault(alertId: String) = answer("release $alertId") { it.id == alertId }
+
+    // A server that shows something else (spec/03 FR-4…FR-8, spec/28 W-B): each is one of [extraAlerts] too. As in the core a decision
+    // counts for what was compared last; requestAnswerError fails it.
+
+    var account = AccountFork("2026-11-20T10:00:00Z",
+        listOf(ForkChange(AccountChange("remove-authority", "device", "Altes Handy (d7730b4e)"), "Laptop (5c20e9f1)")),
+        listOf(ForkChange(AccountChange("add-authority", "device", "Tablet (09ab6e35)"), "Altes Handy (d7730b4e)")),
+        resolved = false, resolvable = true, signers = listOf(ForkSigner("d1", "Laptop (5c20e9f1)", "device"), ForkSigner("d2", "Tablet (09ab6e35)", "device")))
+    var log = LogFork(false, "9 (3f6a1c02)", "9 (b81d44e7)", listOf(LogChange("revoke", "robin", "dir", "2026-11-21T10:00:00Z")),
+        LogChange("grant", "tom", "kim", "2026-11-22T10:00:00Z"), listOf(ForkFact("role", "robin", ""), ForkFact("only-own", "ida", "")),
+        listOf(ForkFact("role", "robin", "")), List(3) { WaitingChange(30L + it, "robin") }, forged = 1, suspect = 0,
+        incomplete = false, resolved = false, resolvedBy = "", resolvable = true, threshold = 1)
+    var compareError: ErrorCode? = null
+    var afterCompare: () -> Unit = {}
+    var reuploaded = Reuploaded(8, emptyList(), "")
+    private var compared: Any? = null
+
+    private fun <T : Any> compare(now: T): T {
+        locked()
+        compareError?.let { throw BackendException(it) }
+        compared = now
+        afterCompare()
+        return now
+    }
+
+    private fun decide(call: String, now: Any, id: String) =
+        answer(call, ErrorCode.CHANGED) { it.id == id && compared == now }
+
+    override fun accountFork(): AccountFork = compare(account)
+
+    override fun acceptAccountFork() = decide("accept-fork", account, parted.id)
+
+    override fun resolveAccountFork(code: String, signerIds: List<String>) =
+        decide("resolve-fork $code $signerIds", account, parted.id)
+
+    override fun logFork(alertId: String): LogFork = compare(log)
+
+    override fun acceptLogFork(alertId: String) = decide("accept-log $alertId", log, alertId)
+
+    override fun resolveLogFork(alertId: String): Approval {
+        if (approval.done) decide("resolve-log $alertId", log, alertId) else change("propose-log $alertId")
+        return approval
+    }
+
+    override fun reupload(): Reuploaded {
+        answer("reupload") { it.id == lost.id }
+        return reuploaded
     }
 
     /** Opens a question as a running operation does; null closes it. */
@@ -292,13 +568,100 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         return "WXYZ-1234"
     }
 
+    /** No other device answers: the call ends only when it is cancelled or the core locks. */
+    var alone = false
+    private val ended = CountDownLatch(1)
+
     override fun awaitConfirmation() {
+        if (alone) {
+            ended.await()
+            throw BackendException(ErrorCode.CANCELLED)
+        }
         confirmError?.let { throw BackendException(it) }
         confirmed = true
     }
 
     override fun cancelConfirmation() {
         calls += "cancel-confirm"
+        ended.countDown()
+    }
+
+    // The own account: its history, its codes, its devices and its end.
+
+    var past = FakeBackend.pastAccess
+
+    override fun accountHistory(): AccountHistory {
+        locked()
+        if (confirmed) throw BackendException(ErrorCode.INVALID)
+        return past
+    }
+
+    override fun confirmByHistory(head: String, own: String) {
+        locked()
+        calls += "alone $head $own"
+        if (head != past.head || own != past.own) throw BackendException(ErrorCode.CHANGED)
+        confirmed = true
+    }
+
+    override fun account(): Account {
+        locked()
+        return Account("alice", "https://symbolon.example", "Emulator")
+    }
+
+    private var pending = false
+    var codesError: ErrorCode? = null
+    private var recoveryLeft = 7
+
+    override fun newRecoveryCodes(): RecoverySheet {
+        locked()
+        pending = true
+        attempts = 0
+        return sheet
+    }
+
+    override fun confirmRecoveryCodes(code: String): CodeCheck {
+        locked()
+        if (!pending) throw BackendException(ErrorCode.NOT_FOUND)
+        val c = check(code)
+        if (c.stored || c.attemptsLeft == 0) pending = false
+        if (c.stored) {
+            codesError?.let { throw BackendException(it) }
+            calls += "codes"
+            recoveryLeft = 10
+        }
+        return c
+    }
+
+    override fun discardRecoveryCodes() {
+        calls += "discard-codes"
+        pending = false
+    }
+
+    private var devices = listOf(DeviceInfo("d1", "Emulator", "device", "tpm", true), DeviceInfo("d2", "Laptop", "device", "software", false))
+    var removeError: ErrorCode? = null
+
+    override fun previewDeviceRemoval(deviceId: String): DeviceRemoval {
+        locked()
+        return DeviceRemoval(listOf("Persönlich", "Haushalt"), 212)
+    }
+
+    override fun removeDevice(deviceId: String) {
+        locked()
+        calls += "remove-device $deviceId"
+        removeError?.let { throw BackendException(it) }
+        devices = devices.filter { it.id != deviceId }
+    }
+
+    /** What keeps the account from being deleted. */
+    var refusal: Deletion? = null
+
+    override fun deleteAccount(handle: String): Deletion {
+        locked()
+        calls += "delete $handle"
+        refusal?.let { return it }
+        lock()
+        setupKind = "new"
+        return Deletion(true, emptyList(), "", true)
     }
 
     override fun transparency(): Transparency {
@@ -341,6 +704,13 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     /** The error of the next writes of items, and of the copy into the personal vault. */
     var writeError: ErrorCode? = null
     var copyError: ErrorCode? = null
+
+    override fun generateSshKey(vaultId: String, title: String, comment: String, kind: String): String {
+        locked()
+        calls += "ssh-key $vaultId $title '$comment' $kind"
+        writeError?.let { throw BackendException(it) }
+        return mail.id
+    }
 
     override fun saveToPersonal(itemId: String, draft: ItemDraft): String {
         locked()
@@ -423,9 +793,9 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun securityReport(): SecurityReport {
         locked()
-        return SecurityReport(0, 2, 1, 0, 1, 0, 9, 10,
+        return SecurityReport(0, 2, 1, 0, 1, 0, recoveryLeft, 10,
             listOf(Finding("v:1", "Mail", "reused", 2), Finding("v:1", "Mail", "weak", 30)),
-            listOf(DeviceInfo("Emulator", "desktop", "tpm", true), DeviceInfo("Laptop", "desktop", "software", false)))
+            devices, 1, 0, listOf(Place("YubiKey A", listOf(PlacedLogin("v:1", "Mail", listOf("passkey"), true)))))
     }
 
     var saved: Triple<String, AutofillTarget, String>? = null
@@ -487,6 +857,68 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         locked()
         calls += "revoke $id"
         links = links.map { if (it.id == id) it.copy(state = "revoked") else it }
+    }
+
+    // Requests (spec/18): one answer waits.
+
+    var inbox = listOf(answer)
+    var requests = listOf(request)
+    var requestError: ErrorCode? = null
+    val requestDrafts = mutableListOf<RequestDraft>()
+
+    private fun requested() {
+        locked()
+        requestError?.let { throw BackendException(it) }
+    }
+
+    override fun createRequestLink(draft: RequestDraft): CreatedLink {
+        requested()
+        requestDrafts += draft
+        requests = requests + request.copy(id = "r2", purpose = draft.purpose, submissions = 0)
+        return CreatedLink("r2", "2026-11-30T10:00:00Z", 30)
+    }
+
+    override fun requestLinks(): List<RequestLinkInfo> {
+        requested()
+        return requests
+    }
+
+    override fun revokeRequestLink(id: String) {
+        requested()
+        calls += "end $id"
+        requests = requests.map { if (it.id == id) it.copy(state = "revoked") else it }
+    }
+
+    override fun requestInbox(): List<Submission> {
+        requested()
+        return inbox
+    }
+
+    /** The server shows another answer under the same number. */
+    var answerChanged = false
+
+    private fun sameAnswer() {
+        if (answerChanged) throw BackendException(ErrorCode.CHANGED)
+    }
+
+    override fun revealSubmissionValue(requestId: String, seq: Int, index: Int): String {
+        requested()
+        sameAnswer()
+        return ANSWER_SECRET
+    }
+
+    override fun acceptSubmission(requestId: String, seq: Int, title: String): String {
+        requested()
+        sameAnswer()
+        calls += "accept-answer $requestId $seq '$title'"
+        inbox = inbox.filter { it.requestId != requestId || it.seq != seq }
+        return "v:9"
+    }
+
+    override fun discardSubmission(requestId: String, seq: Int) {
+        requested()
+        calls += "discard-answer $requestId $seq"
+        inbox = inbox.filter { it.requestId != requestId || it.seq != seq }
     }
 
     override fun pairingQr(code: String): String {
@@ -586,6 +1018,284 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         agents = agents - r
     }
 
+    /** The account's agents; [revokeAgent] takes one away. */
+    var agentList: List<AgentInfo> = emptyList()
+
+    /** What [revokeAgent] fails with. */
+    var revokeError: ErrorCode? = null
+
+    override fun revokeAgent(agentId: String) {
+        locked()
+        calls += "revoke $agentId"
+        revokeError?.let { throw BackendException(it) }
+        agentList = agentList.filter { it.id != agentId }
+    }
+
+    override fun agents(): List<AgentInfo> {
+        locked()
+        return agentList
+    }
+
+    // Vaults, contacts and sharing (spec/05 §8, §9).
+
+    var contacts = listOf(mara, tom)
+
+    /** Who holds the vault "h"; sharing and removing change it. */
+    var access = household
+
+    /** What the next changes of vaults and contacts fail with. */
+    var sharingError: ErrorCode? = null
+    var check = ContactCheck("current")
+    var preview = RemovalPreview(emptyList(), false)
+    var reads: List<VaultRead> = emptyList()
+    var exposed = listOf(ExposedItem("Router", "login"),
+        ExposedItem("Server", "ssh-key", "ssh-ed25519", "SHA256:abc", "ssh-ed25519 AAAA server"))
+    var accessError: ErrorCode? = null
+
+    private fun change(call: String) {
+        locked()
+        calls += call
+        sharingError?.let { throw BackendException(it) }
+    }
+
+    override fun contacts(): List<Contact> {
+        locked()
+        return contacts
+    }
+
+    override fun addContact(handle: String): Contact {
+        change("contact $handle")
+        val c = Contact("c-$handle", handle, "tofu", "", mara.safetyNumber)
+        contacts = contacts + c
+        access = access.copy(candidates = access.candidates + VaultMember(c.id, c.name, c.pin))
+        return c
+    }
+
+    override fun verifyContact(accountId: String, number: String) {
+        change("verify $accountId")
+        if (number != contacts.first { it.id == accountId }.safetyNumber) throw BackendException(ErrorCode.INVALID)
+        verified(accountId)
+    }
+
+    private fun verified(accountId: String) {
+        fun List<VaultMember>.verified() = map { if (it.id == accountId) it.copy(pin = "verified") else it }
+        contacts = contacts.map { if (it.id == accountId) it.copy(pin = "verified") else it }
+        access = access.copy(members = access.members.verified(), candidates = access.candidates.verified())
+    }
+
+    override fun checkContact(accountId: String): ContactCheck {
+        change("check $accountId")
+        return check
+    }
+
+    override fun acceptKeyChange(accountId: String, number: String) {
+        change("accept-key $accountId")
+        if (number != check.servedNumber) throw BackendException(ErrorCode.INVALID)
+        verified(accountId)
+    }
+
+    override fun acceptContactResolution(accountId: String, resolution: String) = change("resolution $accountId $resolution")
+
+    override fun createVault(name: String, kind: String): String {
+        change("vault $kind $name")
+        vaults = vaults + Vault("new", name, if (kind == "secrets") "secrets" else "family", true)
+        return "new"
+    }
+
+    override fun vaultAccess(vaultId: String): VaultAccess {
+        locked()
+        accessError?.let { throw BackendException(it) }
+        if (vaults.none { it.id == vaultId }) throw BackendException(ErrorCode.NOT_FOUND)
+        return if (vaultId == access.id) access else VaultAccess(vaultId, vaults.first { it.id == vaultId }.name, "", true,
+            "admin", 0, emptyList(), access.members + access.candidates, emptyList())
+    }
+
+    override fun shareVault(vaultId: String, accountId: String, role: String, until: String) {
+        change("share $vaultId $accountId $role $until".trimEnd())
+        val (added, rest) = access.candidates.partition { it.id == accountId }
+        access = access.copy(members = access.members + added.map { it.copy(role = role, until = until) }, candidates = rest)
+    }
+
+    override fun shareVaultWithGroup(vaultId: String, orgId: String, groupId: String, shown: List<String>, role: String) =
+        change("share-group $vaultId $orgId $groupId ${shown.joinToString(",")} $role")
+
+    override fun previewUnshare(vaultId: String, accountIds: List<String>): RemovalPreview {
+        locked()
+        return preview
+    }
+
+    override fun unshareVault(vaultId: String, accountIds: List<String>): List<ExposedItem> {
+        change("unshare $vaultId ${accountIds.joinToString(" ")}")
+        access = access.copy(members = access.members.filter { it.id !in accountIds })
+        return exposed
+    }
+
+    override fun vaultReads(vaultId: String): List<VaultRead> {
+        locked()
+        return reads
+    }
+
+    // Families and organisations (spec/05 §8, spec/13 §4).
+
+    var orgs: List<Org> = emptyList()
+
+    /** The org "o1"; its changes apply to it. */
+    var org = family
+    var orgError: ErrorCode? = null
+
+    /** What changes that may need several signatures answer. */
+    var approval = Approval(true, 1, 1)
+    var joined = OrgJoined("o2", "Verein", tom)
+
+    override fun orgs(): List<Org> {
+        locked()
+        return orgs
+    }
+
+    override fun org(id: String): OrgView {
+        locked()
+        orgError?.let { throw BackendException(it) }
+        val o = orgs.firstOrNull { it.id == id && it.role != "waiting" } ?: throw BackendException(ErrorCode.NOT_FOUND)
+        return (if (id == org.id) org else OrgView(id, o.name, o.role, org.members.take(1))).also { viewed = it }
+    }
+
+    /** The org as it was loaded last; a role or a group is changed on it only, and once. */
+    private var viewed: OrgView? = null
+
+    private fun changeViewed(call: String) {
+        change(call)
+        val v = viewed
+        if (v == null || v.members != org.members || v.groups != org.groups) throw BackendException(ErrorCode.CHANGED)
+        viewed = null
+    }
+
+    override fun createOrg(name: String): String {
+        change("org $name")
+        orgs = orgs + Org("new", name, "owner")
+        return "new"
+    }
+
+    override fun joinOrg(invitation: String, name: String): OrgJoined {
+        change("join $invitation $name")
+        orgs = orgs + Org(joined.orgId, joined.name, "waiting")
+        return joined
+    }
+
+    override fun inviteMember(orgId: String): String {
+        change("invite $orgId")
+        org = org.copy(invited = org.invited + 1)
+        return INVITATION
+    }
+
+    override fun copyInvitation(invitation: String): Int {
+        change("copy $invitation")
+        return 30
+    }
+
+    /** What the core knows about the applicant. */
+    var applicant = Contact("a1b2c3d4e5", "a1b2c3d4", "tofu", "", NUMBER)
+
+    override fun meetApplicant(orgId: String, accountId: String): Contact {
+        change("meet $orgId $accountId")
+        return applicant
+    }
+
+    override fun admitMember(orgId: String, accountId: String, name: String, number: String) {
+        change("admit $orgId $accountId $name $number")
+        if (applicant.pin != "verified" && number != NUMBER) throw BackendException(ErrorCode.INVALID)
+        org = org.copy(applicants = emptyList(), members = org.members + OrgMember(accountId, name, "member", "verified", 1))
+    }
+
+    override fun setMemberRole(orgId: String, accountId: String, role: String): Approval {
+        changeViewed("role $orgId $accountId $role")
+        if (approval.done) org = org.copy(members = org.members.map { if (it.id == accountId) it.copy(role = role) else it })
+        return approval
+    }
+
+    override fun removeMember(orgId: String, accountId: String): Approval {
+        change("remove $orgId $accountId")
+        if (approval.done) org = org.copy(members = org.members.filter { it.id != accountId })
+        return approval
+    }
+
+    override fun setOrgGroup(orgId: String, groupId: String, name: String, members: List<String>, managers: List<String>) =
+        changeViewed("group $orgId '$groupId' $name ${members.joinToString(",")} ${managers.joinToString(",")}")
+
+    override fun approveProposal(orgId: String, proposalId: String): Approval {
+        change("sign $orgId $proposalId")
+        return approval
+    }
+
+    override fun withdrawProposal(orgId: String, proposalId: String, cancel: Boolean) {
+        change("withdraw $orgId $proposalId $cancel")
+        org = org.copy(proposals = org.proposals.filter { it.id != proposalId })
+    }
+
+    override fun releaseOrg(orgId: String) {
+        change("release $orgId")
+        org = org.copy(stuck = emptyList())
+    }
+
+    // Emergency access (spec/12) and the backup (spec/05 EX-3).
+
+    var emergency = EmergencyView()
+
+    /** What the next changes of the emergency access and the next backups end with. */
+    var emergencyError: ErrorCode? = null
+    var backupError: ErrorCode? = null
+
+    private fun changeEmergency(call: String, change: (EmergencyView) -> EmergencyView) {
+        locked()
+        calls += call
+        emergencyError?.let { throw BackendException(it) }
+        emergency = change(emergency)
+    }
+
+    override fun emergency(): EmergencyView {
+        locked()
+        return emergency
+    }
+
+    override fun setupEmergency(accountIds: List<String>, threshold: Int, days: Int) =
+        changeEmergency("emergency-setup ${accountIds.joinToString(",")} $threshold $days") {
+            it.copy(setup = EmergencySetup(contacts.filter { c -> c.id in accountIds }.map { c -> c.name }, threshold, days, true))
+        }
+
+    override fun finishEmergency() = changeEmergency("emergency-finish") { it.copy(setup = it.setup?.copy(ready = true)) }
+
+    override fun revokeEmergency() = changeEmergency("emergency-revoke") {
+        it.copy(setup = null, requests = it.requests.filter { r -> r.state != "own" })
+    }
+
+    override fun requestEmergency(ownerId: String) = changeEmergency("emergency-request $ownerId") {
+        val t = it.trusts.first { t -> t.id == ownerId }
+        it.copy(requests = it.requests + EmergencyRequest("mine", "h", "mine", t.id, t.name, "alice", shares = 1, needed = t.threshold))
+    }
+
+    override fun approveEmergency(requestId: String, hash: String) = changeEmergency("emergency-approve $requestId") {
+        if (it.requests.none { r -> r.id == requestId && r.hash == hash }) throw BackendException(ErrorCode.CHANGED)
+        it.copy(requests = it.requests.map { r -> if (r.id == requestId) r.copy(state = "released") else r })
+    }
+
+    override fun backup(fd: Int): Backup {
+        locked()
+        calls += "backup $fd"
+        backupError?.let { throw BackendException(it) }
+        return Backup(BACKUP_CODE, listOf("Verein"))
+    }
+
+    /** The table the unlocked core hands out; [openAgentHint] opens any slot but zeros with it. */
+    val hintTable = byteArrayOf(1)
+    var hint = AgentHint("claude-ci", "forgejo", "api.forgejo.example.org", "Release-Tag v1.4.0 pushen")
+
+    override fun agentHints(): ByteArray {
+        locked()
+        return hintTable
+    }
+
+    override fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint? =
+        if (table.contentEquals(hintTable) && slot.any { it != 0.toByte() }) hint else null
+
     private fun locked() {
         if (lockState.value == LockState.LOCKED) throw BackendException(ErrorCode.LOCKED)
         duringCall()
@@ -595,8 +1305,83 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     var duringCall: () -> Unit = {}
 
     companion object {
+        private const val NUMBER = "12345 67890 11111 22222 33333 44444 55555 66666 77777 88888 99999 00000"
+        val mara = Contact("c1", "mara", "tofu", "", NUMBER)
+        val tom = Contact("c2", "tom", "verified", "2026-11-23T10:00:00Z", NUMBER.reversed())
+
+        /** A shared vault to add to [vaults]: mara holds it with a group of two, tom can be added. */
+        val householdVault = Vault("h", "Haushalt", "family", true)
+        val household = VaultAccess(
+            id = "h", name = "Haushalt", owner = "", manage = true, role = "admin", machines = 0,
+            members = listOf(VaultMember("c1", "mara", "tofu", "write"), VaultMember("c3", "kim", "verified", "admin")),
+            candidates = listOf(VaultMember("c2", "tom", "verified"), VaultMember("c4", "luca", "seen")),
+            groups = listOf(VaultGroup("o1", "g1", "Eltern", "Familie", listOf(VaultMember("c1", "mara", "tofu"),
+                VaultMember("c3", "kim", "verified"), VaultMember("c4", "luca", "seen")), listOf("c1", "c3"))),
+        )
+
+        /** tom asks for "Projekt" until a day long after today, kim comes in by an emergency, ida asked for one without a setup. */
+        val wish = Alert("request:p:r1", "access-request", "info", "tom", "Projekt", "Umzug", emptyList(), "2026-11-23T10:00:00Z", "",
+            "", request = AccessRequest("p", "r1", "hash1", "c2", "write", "2099-01-03T14:00:00Z"))
+        val urgent = Alert("request:p:r2", "breakglass-request", "alarm", "kim", "Projekt", "Server steht", emptyList(),
+            "2026-11-23T10:00:00Z", "2026-11-23T11:00:00Z", "", request = AccessRequest("p", "r2", "hash2", "c3", "read", "2099-01-03T14:00:00Z"))
+        val vain = urgent.copy(id = "request:p:r3", name = "ida", detail = "", until = "",
+            request = AccessRequest("p", "r3", "hash3", "c5", "write", "", unmatched = true))
+        val parted = Alert("account-fork", "account-fork", "alarm", "", "", "", emptyList(), "", "", "")
+        val partedVault = Alert("fork:vault:h", "log-fork", "alarm", "", "Haushalt", "", emptyList(), "", "", "")
+        val lost = Alert("server-behind", "server-behind", "alarm", "", "", "", emptyList(), "", "", "")
+        val waits = Alert("waits:h", "vault-waits", "warning", "", "Haushalt", "", emptyList(), "", "", "")
+
+        const val INVITATION = "symbolon-org:7Q2MXW3C"
+        const val FINGERPRINT = "4F2A-91C0-77DE-K3XZ"
+        const val KEY_PIN = "2468"
+        const val ANSWER_SECRET = "gast-1234"
+
+        /** The sheet of new codes; they replace seven. */
+        val sheet = RecoverySheet(List(10) { "K7QF-92MD-${1000 + it}-P3XA" }, "https://symbolon.example", "alice", FINGERPRINT,
+            "symbolon.space", 7)
+
+        /** A laptop that was removed, the codes, and this phone, which one of them brought in. */
+        val pastAccess = AccountHistory("h1", "exact", listOf(
+            PastAuthority("Laptop", "device", 1, "2026-05-03T10:00:00Z", "", "2026-11-20T10:00:00Z", false),
+            PastAuthority("Wiederherstellungscode", "recovery", 9, "2026-05-03T10:00:00Z", "Laptop", "", false),
+            PastAuthority("Emulator", "device", 1, "2026-11-23T10:00:00Z", "Wiederherstellungscode", "", true),
+        ))
+
+        val answer = Submission("r1", 1, "WLAN der Werkstatt", "Persönlich", true, "2026-11-23T10:00:00Z", false, false,
+            listOf(SubmissionField("Name", false, "Werkstatt-Gast"), SubmissionField("Passwort", true, "")))
+        val request = RequestLinkInfo("r1", "active", "WLAN der Werkstatt", "Persönlich", "2026-11-30T10:00:00Z", 2, 1)
+
+        const val BACKUP_CODE = "7Q2M-XW3C-9KTR-4HVD"
+
+        /** Kim and mara are trustees, but their shares are missing; this account is a trustee of tom and ida. */
+        val readyRequest = EmergencyRequest("r2", "h2", "ready", "c2", "tom", "ida", "2026-11-01T10:00:00Z", "2026-11-15T10:00:00Z")
+        val emergencyAccess = EmergencyView(EmergencySetup(listOf("kim", "mara"), 2, 14, false),
+            trusts = listOf(EmergencyTrust("c2", "tom", 2, 7), EmergencyTrust("c5", "ida", 0, 0)),
+            requests = listOf(EmergencyRequest("r1", "h1", "own", "me", "alice", "mara"), readyRequest))
+
+        /** An org of the account to add to [orgs]: somebody waits, two changes need signatures, mara may edit the group. */
+        val familyOrg = Org("o1", "Familie", "owner")
+        val policyProposal = Proposal("p1", "open", "set-policy", approvers = listOf("kim"), needed = 2,
+            expiresAt = "2026-11-30T10:00:00Z",
+            settings = listOf(PolicyChange("export", "true", "false"), PolicyChange("new_rule", "", "7")))
+        val keyProposal = Proposal("p2", "open", "add-member", member = "ida", accountId = "ffee0011", key = "5f5f", keyState = "differs",
+            role = "member", approvers = listOf("kim"), needed = 2, forged = 1, expiresAt = "2026-11-30T10:00:00Z")
+        val family = OrgView("o1", "Familie", "owner",
+            members = listOf(OrgMember("me", "alice", "owner", "me", 2), OrgMember("c1", "mara", "member", "tofu", 1),
+                OrgMember("c3", "kim", "admin", "verified", 3)),
+            groups = listOf(OrgGroup("g1", "Eltern", listOf("me", "c3"), listOf("c1"))),
+            applicants = listOf(OrgMember("a1b2c3d4e5", "a1b2c3d4")), proposals = listOf(policyProposal, keyProposal))
+
         /** A vault of an account the user does not know. */
         val strangersVault = WaitingVault("aaaaaaaa01", "account", "b81e6f0201", "", "12345 67890", "read", "")
+
+        val agentInfo = AgentInfo(
+            id = "v:agent", name = "claude-ci", fingerprint = "B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", vault = "Privat",
+            state = "active", expiresAt = "", secrets = listOf(
+                AgentSecretInfo("forgejo", "Forgejo token", "api.forgejo.example.org", false, 43_200),
+                AgentSecretInfo("db", "Datenbank", "db.example.org", true, 300),
+            ),
+        )
 
         /** A token for symbolon-proxy with two allow rules (the desktop's sample request). */
         val proxyRequest = AgentRequest(

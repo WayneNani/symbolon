@@ -14,9 +14,9 @@ import (
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/importer"
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Account deletion, data export and the audit view (spec/05 §15, AP 2.9).
@@ -134,6 +134,11 @@ func accountExport(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	ids, err := x.everyVault("export")
+	if err != nil {
+		return err
+	}
+	doc := x.export(ids)
 	if *plaintext {
 		fmt.Fprintln(e.stderr, "WARNING: the plaintext export contains every password, key and note in clear. Anyone "+
 			"who reads the file has them.")
@@ -144,31 +149,24 @@ func accountExport(ctx context.Context, e *env, args []string) error {
 		if typed != "plaintext" {
 			return cliError("not confirmed; nothing was written")
 		}
-		if err := writeNewWith(*out, func(w io.Writer) error { return x.writeExport(ctx, w) }); err != nil {
+		if err := writeNewWith(*out, func(w io.Writer) error { return doc.WriteJSON(ctx, w) }); err != nil {
 			return err
 		}
 		fmt.Fprintf(e.stdout, "Wrote the plaintext export to %s.\n", *out)
 		return x.complete()
 	}
-	code := crypto.GenerateCode()
-	text, err := crypto.FormatCode(code)
-	invariant(err) // a generated code always formats
+	var code string
 	err = writeNewWith(*out, func(w io.Writer) error {
-		ew, err := importer.NewExportWriter(w, code, e.clock())
-		if err != nil {
-			return err
-		}
-		if err := x.writeExport(ctx, ew); err != nil {
-			return err
-		}
-		return ew.Close()
+		var err error
+		code, err = doc.WriteEncrypted(ctx, w)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Wrote the encrypted export to %s.\nExport code (shown only once; without it the file "+
 		"cannot be opened):\n  %s\nOpen it with: symbolon account export --open %s --out FILE\nImport it with: "+
-		"symbolon import %s\n", *out, text, *out, *out)
+		"symbolon import %s\n", *out, code, *out, *out)
 	return x.complete()
 }
 
@@ -237,89 +235,20 @@ func writeNewWith(path string, write func(io.Writer) error) error {
 	return nil
 }
 
-// writeExport streams every vault the device can open and the server's metadata export (EX-1, EX-2) as JSON.
-func (x *device) writeExport(ctx context.Context, w io.Writer) error {
-	server, err := x.conn.ExportServerData(ctx)
-	if err != nil {
-		return err
+// export prepares the export of the vaults and names those that no export may contain (13 PO-6).
+func (x *device) export(vaults []logs.ID) *devicelayer.Export {
+	named := make([]devicelayer.Vault, 0, len(vaults))
+	for _, v := range vaults {
+		named = append(named, devicelayer.Vault{ID: v, Name: x.storedVaultName(v)})
 	}
-	l := x.d.Log()
-	sw := importer.NewSymWriter(w, importer.SymHeader{Created: x.e.now().UTC().Format(time.RFC3339), Server: x.f.Server,
-		Account: importer.SymAccount{ID: l.Account().String(), Handle: x.f.Handle,
-			Fingerprint: crypto.Fingerprint(l.GenesisKid())}})
-	ids, err := x.everyVault("export")
-	if err != nil {
-		return err
-	}
-	for _, v := range ids {
-		if why := x.exportBlocked(v); why != "" {
-			fmtNotice(x.e, fmt.Sprintf("vault %s is left out of the export: %s (13 PO-6)", x.vaultName(v), why))
-			continue
-		}
-		es, err := x.entries(v)
-		if err != nil {
-			return err
-		}
-		sw.Vault(v.String(), string(x.eng.VaultLog(v).Kind()), x.storedVaultName(v))
-		for _, en := range es {
-			if en.plain != nil && en.plain.IsTombstone() {
-				continue
-			}
-			it, err := x.exportItem(ctx, v, en.id)
-			if err != nil {
-				return err
-			}
-			sw.Item(it)
+	ok, left := devicelayer.Exportable(x.eng, named)
+	for _, v := range vaults {
+		if err := left[v]; err != nil {
+			fmtNotice(x.e, fmt.Sprintf("vault %s is left out of the export: %s (13 PO-6)", x.vaultName(v), describe(err)))
 		}
 	}
-	return sw.Close(server)
-}
-
-// exportHistoryDepth is the history window of the export (HI-3: the CLI's maximum); a test lowers it.
-var exportHistoryDepth = maxHistoryDepth
-
-// exportItem returns an item with its history (the window of HI-3) and the content of its attachments, each at its
-// newest occurrence (EX-2). A history that ends early says why; any other failure stops the export.
-func (x *device) exportItem(ctx context.Context, v, id logs.ID) (*importer.SymItem, error) {
-	cur, hist, err := x.eng.History(ctx, v, id, exportHistoryDepth)
-	end := ""
-	switch {
-	case errors.Is(err, sync.ErrMissing):
-		end = importer.HistoryWithheld
-	case errors.Is(err, sync.ErrNoKey):
-		end = importer.HistoryNoKey
-	case err != nil:
-		return nil, err
-	case len(hist) == exportHistoryDepth:
-		if _, more := hist[len(hist)-1].Predecessor(); more {
-			end = importer.HistoryWindow
-		}
-	}
-	seen := map[items.ID]bool{}
-	revs := make([]importer.SymRevision, 0, 1+len(hist))
-	for _, r := range append([]*items.Revision{cur}, hist...) {
-		revs = append(revs, x.exportRevision(ctx, v, r, seen))
-	}
-	return &importer.SymItem{ID: id.String(), SymRevision: revs[0], History: revs[1:], HistoryEnd: end}, nil
-}
-
-// exportRevision converts one revision; the content of an attachment not seen in a newer revision is downloaded
-// through this revision while the document is written (AT-10, HI-9).
-func (x *device) exportRevision(ctx context.Context, v logs.ID, r *items.Revision, seen map[items.ID]bool) importer.SymRevision {
-	p, err := r.Plain()
-	if err != nil {
-		p = nil // outside the schema (IT-13): exported as unsupported
-	}
-	sr := importer.SymRevisionOf(r.Header.Rev, p)
-	for i := range sr.Attachments {
-		ref := &p.Attachments[i]
-		if seen[ref.ID] {
-			continue
-		}
-		seen[ref.ID] = true
-		sr.Attachments[i].Content = func(w io.Writer) error { return sync.DownloadAttachment(ctx, x.conn, v, r, ref, w) }
-	}
-	return sr
+	return &devicelayer.Export{Eng: x.eng, Conn: x.conn, Account: x.d.Log(), Server: x.f.Server, Handle: x.f.Handle,
+		Now: x.e.now(), Vaults: ok}
 }
 
 // Audit view (05 §15.3 AU-4).

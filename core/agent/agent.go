@@ -11,6 +11,7 @@ package agent
 
 import (
 	"bytes"
+	"strings"
 	"unicode"
 
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -58,6 +59,8 @@ const (
 	MaxPurpose = 200
 	// MaxValue bounds a released value in bytes (items.MaxFieldValue).
 	MaxValue = items.MaxFieldValue
+	// MaxHostBytes bounds the destinations of one request in bytes, so that the largest request fits RequestPayload.
+	MaxHostBytes = 512
 	// RequestPayload is the size of every signcrypted request payload: the request's CBOR padded (04 IT-2 format) to
 	// exactly this size, so that the server learns nothing from the lengths of handle, host and purpose (OI-242).
 	RequestPayload = 1 << 10
@@ -93,11 +96,12 @@ type Request struct {
 	Agent   logs.ID `cbor:"agent"`
 	Request logs.ID `cbor:"request"`
 	Handle  string  `cbor:"handle"`
-	Host    string  `cbor:"host"`
-	Mode    string  `cbor:"mode"`
-	Window  uint64  `cbor:"window"`
-	Purpose string  `cbor:"purpose,omitempty"`
-	Created uint64  `cbor:"created"`
+	// Hosts are the destinations the approval is for (AG-3), sorted; exactly one with an SSH key (AG-20).
+	Hosts   []string `cbor:"hosts"`
+	Mode    string   `cbor:"mode"`
+	Window  uint64   `cbor:"window"`
+	Purpose string   `cbor:"purpose,omitempty"`
+	Created uint64   `cbor:"created"`
 	// SSHKey is the wire encoding of a fresh Ed25519 public key the agent side generated for this request (AG-20);
 	// present exactly for a secret that is an SSH certificate of a broker.
 	SSHKey []byte `cbor:"ssh_key,omitempty"`
@@ -113,9 +117,11 @@ type Decision struct {
 	Window   uint64            `cbor:"window,omitempty"`
 	Allow    []items.AgentRule `cbor:"allow,omitempty"`
 	// TOTP marks an approval whose value is a one-time code of a TOTP secret (AG-25).
-	TOTP     bool    `cbor:"totp,omitempty"`
-	Approver logs.ID `cbor:"approver"`
-	At       uint64  `cbor:"at"`
+	TOTP bool `cbor:"totp,omitempty"`
+	// HintKey is K_hint of the agent (AG-28): it encrypts the hints of its later requests.
+	HintKey  crypto.Secret `cbor:"hint_key"`
+	Approver logs.ID       `cbor:"approver"`
+	At       uint64        `cbor:"at"`
 }
 
 // String returns crypto.Redacted: a decision may hold a value.
@@ -154,7 +160,7 @@ type Params struct {
 	Account logs.ID // the owner account (the trust anchor's account)
 	Agent   logs.ID // the agent's machine id
 	Handle  string
-	Host    string
+	Hosts   []string
 	Mode    string
 	Window  uint64
 	Purpose string
@@ -164,7 +170,7 @@ type Params struct {
 // NewRequest builds a request with a fresh id and the agent's clock (AG-7). Parameters out of range are ErrInvalid.
 func NewRequest(p Params, now uint64) (*Request, error) {
 	r := &Request{V: Version, Account: p.Account, Agent: p.Agent, Request: logs.NewID(), Handle: p.Handle,
-		Host: p.Host, Mode: p.Mode, Window: p.Window, Purpose: p.Purpose, Created: now, SSHKey: p.SSHKey}
+		Hosts: p.Hosts, Mode: p.Mode, Window: p.Window, Purpose: p.Purpose, Created: now, SSHKey: p.SSHKey}
 	if !r.valid() {
 		return nil, ErrInvalid
 	}
@@ -179,7 +185,7 @@ func (r *Request) valid() bool {
 	if !items.ValidAgentHandle(r.Handle) {
 		return false
 	}
-	if !items.ValidAgentHost(r.Host) {
+	if !ValidHosts(r.Hosts) {
 		return false
 	}
 	if !validMode(r.Mode) {
@@ -197,8 +203,25 @@ func (r *Request) valid() bool {
 	if !validSSHKey(r.SSHKey) {
 		return false
 	}
+	if r.SSHKey != nil {
+		if len(r.Hosts) > 1 {
+			return false
+		}
+	}
 	return r.Created != 0
 }
+
+// ValidHosts reports whether hosts can be the destinations of one request: a valid list (items.ValidAgentHosts) of at
+// most MaxHostBytes bytes in all.
+func ValidHosts(hosts []string) bool {
+	if !items.ValidAgentHosts(hosts) {
+		return false
+	}
+	return len(strings.Join(hosts, "")) <= MaxHostBytes
+}
+
+// Destination returns the destinations as the human sees them (AG-10).
+func (r *Request) Destination() string { return strings.Join(r.Hosts, ", ") }
 
 // validSSHKey reports whether k is absent or the strictly parsed wire encoding of an Ed25519 public key (AG-20).
 func validSSHKey(k []byte) bool {
@@ -337,15 +360,14 @@ func Check(rec *items.AgentRecord, r *Request, now uint64) (items.AgentSecret, e
 	if rec.Expired(now) {
 		return items.AgentSecret{}, ErrRecordExpired
 	}
-	if r.Created > now+MaxAhead {
-		return items.AgentSecret{}, ErrStale
-	}
-	if r.Created+MaxAge < now {
+	if !r.fresh(now) {
 		return items.AgentSecret{}, ErrStale
 	}
 	s, _ := rec.Secret(r.Handle) // an unknown handle is the zero secret, which allows no host
-	if !s.AllowsHost(r.Host) {
-		return items.AgentSecret{}, ErrNotAllowed
+	for _, h := range r.Hosts {
+		if !s.AllowsHost(h) {
+			return items.AgentSecret{}, ErrNotAllowed
+		}
 	}
 	if r.Mode == ModePlain {
 		if !s.Plain {
@@ -361,6 +383,14 @@ func Check(rec *items.AgentRecord, r *Request, now uint64) (items.AgentSecret, e
 		}
 	}
 	return s, nil
+}
+
+// fresh reports whether the request was created at most MaxAge before and MaxAhead after the device's clock (AG-9).
+func (r *Request) fresh(now uint64) bool {
+	if r.Created > now+MaxAhead {
+		return false
+	}
+	return r.Created+MaxAge >= now
 }
 
 // sshFits reports whether the request carries an SSH key exactly when the secret is an SSH certificate (AG-20).
@@ -410,7 +440,13 @@ func Decide(identity *crypto.AuthorityKeys, agent *crypto.Bundle, r *Request, s 
 		}
 		d.Decision, d.Value, d.Window, d.Allow = Approve, value, Granted(r, s), s.Allow
 	}
-	return must(crypto.SCSeal(identity, agent, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload))), nil
+	return d.seal(identity, agent, r), nil
+}
+
+// seal adds the agent's hint key (AG-28) and signcrypts the decision to the agent bundle.
+func (d Decision) seal(identity *crypto.AuthorityKeys, agent *crypto.Bundle, r *Request) []byte {
+	d.HintKey = HintKey(identity, r.Agent)
+	return must(crypto.SCSeal(identity, agent, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload)))
 }
 
 // OpenDecision opens a decision for the agent's own pending request (AG-12): with the agent's keys, against the
@@ -429,13 +465,22 @@ func OpenDecision(agent *crypto.AuthorityKeys, owner *logs.AccountLog, r *Reques
 	if err := d.check(r); err != nil {
 		return nil, err
 	}
-	if !deviceOK(owner.Authority(d.Approver)) {
-		return nil, ErrApprover
+	if err := CheckApprover(owner, d.Approver); err != nil {
+		return nil, err
 	}
 	if d.Decision == Deny {
 		return d, ErrDenied
 	}
 	return d, nil
+}
+
+// CheckApprover checks that the device that decided is an active device authority of the owner's account (AG-12), also
+// again while a long window is open (PX-21): ErrApprover otherwise.
+func CheckApprover(owner *logs.AccountLog, approver logs.ID) error {
+	if !deviceOK(owner.Authority(approver)) {
+		return ErrApprover
+	}
+	return nil
 }
 
 // decodeDecision decodes a decision payload strictly (exactly DecisionPayload bytes of padding format, canonical
@@ -455,6 +500,9 @@ func decodeDecision(raw []byte) (*Decision, error) {
 // check checks a decoded decision against the request it answers.
 func (d *Decision) check(r *Request) error {
 	if d.V != Version {
+		return ErrMalformed
+	}
+	if len(d.HintKey) != crypto.KeySize {
 		return ErrMalformed
 	}
 	switch d.Decision {

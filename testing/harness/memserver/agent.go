@@ -27,6 +27,7 @@ const (
 type agentReq struct {
 	listing  sync.AgentListing
 	account  logs.ID
+	hint     []byte
 	expires  uint64
 	decision []byte
 }
@@ -52,6 +53,30 @@ func (s *Server) RevokeAgent(machine logs.ID) {
 	s.agentReqs = slices.DeleteFunc(s.agentReqs, func(r *agentReq) bool { return r.listing.Machine == machine })
 }
 
+// Machines returns the machines of the calling account; a revoked one is gone (server/ marks it).
+func (c *Session) Machines() map[logs.ID]*crypto.Bundle {
+	defer c.lock()()
+	out := map[logs.ID]*crypto.Bundle{}
+	for id, owner := range c.s.owners {
+		if owner == c.account {
+			out[id] = c.s.agentBundles[id]
+		}
+	}
+	return out
+}
+
+// RevokeMachine revokes a machine of the calling account.
+func (c *Session) RevokeMachine(_ context.Context, machine logs.ID) error {
+	unlock := c.lock()
+	own := c.s.owners[machine] == c.account
+	unlock()
+	if !own {
+		return sync.ErrNotFound
+	}
+	c.s.RevokeAgent(machine)
+	return nil
+}
+
 // liveAgentRequests drops expired requests and returns the rest.
 func (s *Server) liveAgentRequests() []*agentReq {
 	now := s.now()
@@ -60,7 +85,7 @@ func (s *Server) liveAgentRequests() []*agentReq {
 }
 
 // CreateAgentRequest stores an open request of the calling machine (a session of a registered machine id).
-func (c *Session) CreateAgentRequest(_ context.Context, id logs.ID, env []byte) error {
+func (c *Session) CreateAgentRequest(_ context.Context, id logs.ID, env, hint []byte) error {
 	defer c.lock()()
 	owner, ok := c.s.owners[c.account]
 	if !ok {
@@ -87,8 +112,25 @@ func (c *Session) CreateAgentRequest(_ context.Context, id logs.ID, env []byte) 
 	}
 	now := c.s.now()
 	c.s.agentReqs = append(c.s.agentReqs, &agentReq{listing: sync.AgentListing{ID: id, Machine: c.account,
-		Envelope: bytes.Clone(env), Created: now}, account: owner, expires: now + AgentLifetime})
+		Envelope: bytes.Clone(env), Created: now}, account: owner, hint: bytes.Clone(hint), expires: now + AgentLifetime})
 	c.s.write()
+	return nil
+}
+
+// AgentSlot returns the slot of a ping to the account's devices (server/: app.claim_push): the machine id and the
+// hint of the newest open request, nil without one or without its hint.
+func (s *Server) AgentSlot(account logs.ID) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range slices.Backward(s.liveAgentRequests()) {
+		if r.account != account || r.decision != nil {
+			continue
+		}
+		if r.hint == nil {
+			return nil
+		}
+		return append(bytes.Clone(r.listing.Machine[:]), r.hint...)
+	}
 	return nil
 }
 

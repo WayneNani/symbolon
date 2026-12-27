@@ -26,14 +26,24 @@ export function ContactsView({ contacts }: { contacts: ContactsBackend }) {
   const load = useCallback(() => contacts.listContacts(), [contacts]);
   const { state, reload } = useAsync(load);
   const [checking, setChecking] = useState<ContactView | null>(null);
+  const [adding, setAdding] = useState(false);
 
   return (
     <section aria-labelledby="contacts-heading" className="flex min-h-0 flex-col gap-3.5 overflow-y-auto bg-page px-[22px] py-[18px]">
-      <div>
-        <h2 id="contacts-heading" className="m-0 text-xl font-semibold">
-          {t('contacts.title')}
-        </h2>
-        <p className="m-0 text-sm text-muted">{t('contacts.hint')}</p>
+      <div className="flex items-start gap-3">
+        <div className="flex-1">
+          <h2 id="contacts-heading" className="m-0 text-xl font-semibold">
+            {t('contacts.title')}
+          </h2>
+          <p className="m-0 text-sm text-muted">{t('contacts.hint')}</p>
+        </div>
+        <Button
+          onClick={() => {
+            setAdding(true);
+          }}
+        >
+          {t('contacts.add')}
+        </Button>
       </div>
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
@@ -70,7 +80,97 @@ export function ContactsView({ contacts }: { contacts: ContactsBackend }) {
         }}
         onVerified={reload}
       />
+      <AddContactDialog
+        contacts={contacts}
+        open={adding}
+        onClose={() => {
+          setAdding(false);
+        }}
+        onAdded={(contact) => {
+          setAdding(false);
+          setChecking(contact);
+          reload();
+        }}
+      />
     </section>
+  );
+}
+
+/** Makes an account at the own server a contact (02 PN-1); the caller shows the safety number next. */
+export function AddContactDialog({ contacts, open, onClose, onAdded }: {
+  contacts: ContactsBackend;
+  open: boolean;
+  onClose: () => void;
+  onAdded: (contact: ContactView) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Dialog open={open} onOpenChange={onClose}>
+      {open && (
+        <DialogContent title={t('contacts.add')} description={t('contacts.add.body')} className="w-[min(460px,calc(100vw-32px))]">
+          <AddContactForm contacts={contacts} onAdded={onAdded} />
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+function AddContactForm({ contacts, onAdded }: { contacts: ContactsBackend; onAdded: (contact: ContactView) => void }) {
+  const { t } = useI18n();
+  const fail = useFailure();
+  const inputId = useId();
+  const [handle, setHandle] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const name = handle.trim();
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-3 px-[18px] py-4 text-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setBusy(true);
+        contacts.addContact(name).then(onAdded, (error: unknown) => {
+          setBusy(false);
+          const code = errorCode(error);
+          if (code === 'key-changed' || code === 'name-taken') {
+            setProblem(t(code === 'key-changed' ? 'error.key-changed' : 'contacts.add.other', { name }));
+          } else if (code === 'not-found' || code === 'invalid') {
+            setProblem(t('contacts.add.failed', { name }));
+          } else {
+            fail(error);
+          }
+        });
+      }}
+    >
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={inputId}>{t('contacts.add.handle')}</Label>
+        <Input
+          id={inputId}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={handle}
+          onChange={(event) => {
+            setHandle(event.target.value);
+            setProblem(null);
+          }}
+        />
+      </div>
+      {problem !== null && (
+        <p role="alert" className="m-0 text-bad">
+          {problem}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <DialogClose asChild>
+          <Button>{t('confirm.cancel')}</Button>
+        </DialogClose>
+        <Button type="submit" variant="primary" disabled={busy || name === ''}>
+          {t('contacts.add.submit')}
+        </Button>
+      </div>
+    </form>
   );
 }
 

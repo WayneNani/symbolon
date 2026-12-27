@@ -10,7 +10,7 @@ import (
 )
 
 // WebPush message encryption (RFC 8291) with the content coding aes128gcm (RFC 8188), as UnifiedPush and WebPush
-// push services expect it. The server seals the constant ping of spec 17 NT-4 to a subscription; the apps open it
+// push services expect it. The server seals the ping of spec 17 NT-4 to a subscription; the apps open it
 // (NT-12). One record, no padding.
 const (
 	// WebPushPublicKeySize is the size of an uncompressed P-256 point (0x04 ‖ X ‖ Y): the subscription key p256dh

@@ -21,7 +21,8 @@ Header = {
   author:    { account: id, ref: LogRef }   # author's account-log position (H1, author_account_seq)
 }
 Plain  = CBOR({ type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: map,
-                ?passkey: map, ?tags: [text], ?attachments: [AttachmentRef], ?trashed: uint, ?pw_changed: uint })
+                ?passkey: map, ?tags: [text], ?attachments: [AttachmentRef], ?trashed: uint, ?pw_changed: uint,
+                ?signin: [map] })
 Blob   = {
   header:     Header,
   wrapped_ik: bytes,                        # Wrap(TK_epoch, "ik", {vault, item, rev, epoch, ik_kid}, IK)
@@ -37,8 +38,10 @@ blob_hash = H(CBOR(Blob))
 Plain         = { type: text, ?title: text, ?urls: [text], ?fields: [Field], ?notes: text, ?totp: TOTP,
                   ?passkey: Passkey, ?tags: [text], ?attachments: [AttachmentRef], ?ssh: SSHRules, ?agent: AgentRecord,
                   ?trashed: uint,                                 # Unix seconds when moved to the trash (§5)
-                  ?pw_changed: uint }                             # Unix seconds of the last password change (IT-14)
+                  ?pw_changed: uint,                              # Unix seconds of the last password change (IT-14)
+                  ?signin: [SignIn] }                             # ways to sign in outside the item (IT-16)
 Field         = { kind: text, ?label: text, value: text }
+SignIn        = { kind: "security-key" | "passkey" | "totp" | "push" | "phone" | "email" | "codes" | "other", ?where: text }
 TOTP          = { secret: bytes, ?algorithm: "SHA1" | "SHA256" | "SHA512", ?digits: 6 | 7 | 8, ?period: uint,
                   ?issuer: text, ?account: text }                 # defaults SHA1, 6 digits, 30 s
 Passkey       = { credential_id: bytes, rp_id: text, user_handle: bytes, ?user_name: text, private_key: bytes,
@@ -58,7 +61,7 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
 
 | `type` | Allowed optional keys | Required | Field kinds |
 |---|---|---|---|
-| `login` | title, urls, fields, notes, totp, passkey, tags, attachments, trashed, pw_changed | – | `username`, `password`, `pin`, common |
+| `login` | title, urls, fields, notes, totp, passkey, tags, attachments, trashed, pw_changed, signin | – | `username`, `password`, `pin`, common |
 | `note` | title, fields, notes, tags, attachments, trashed | – | common |
 | `totp` | title, urls, notes, tags, totp, trashed | totp | – |
 | `card` | title, fields, notes, tags, attachments, trashed | – | `card-holder`, `card-number`, `card-expiry`, `card-cvv`, `pin`, common |
@@ -73,7 +76,7 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   `fields` ≤ 256 (`label` ≤ 256, `value` ≤ 64 KiB), `notes` bounded by the plaintext limit (IT-2), `tags` ≤ 64 of
   ≤ 128, `attachments` ≤ 64 with unique ids; TOTP `secret` 1…128, `period` ≤ 300, `issuer`/`account` ≤ 256; passkey
   `credential_id` 1…1023, `rp_id` 1…253, `user_handle` 1…64, `user_name` ≤ 256, `private_key` 1…512;
-  attachment `name`/`media_type` 1…255. URLs, list entries and `rp_id` are non-empty. `ssh` (09 SA-6): at least one
+  attachment `name`/`media_type` 1…255; `signin` ≤ 32, no two equal, `where` ≤ 128. URLs, list entries and `rp_id` are non-empty. `ssh` (09 SA-6): at least one
   rule; `hosts` ≤ 64, each `key` an SSH public key of a 09 SA-2 type; `namespaces` ≤ 16, each 1…64 bytes of
   `a-z A-Z 0-9 @ . _ -`. Key data, passphrase and public key field of an ssh-key item are checked only when the key
   is used (09 SA-3, SA-5), not by the schema. A client older than the `ssh` key shows such an item as unsupported
@@ -92,6 +95,12 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
 - IT-15 (reserved tags): tags that begin with `symbolon:` mark the clients' own records (directory of vaults, vault
   names, orgs, groups, contacts, offboarding). Lists and exports hide such items, and clients read them as records. No
   input of a user sets such a tag: the CLI (`--tag`), the app and the import (11 IE-9) refuse it.
+- IT-16 (ways to sign in): `signin` documents how the user signs in to the account beyond what the item holds: the kind of
+  the way and `where`, the user's name for the place ("YubiKey A", "phone"). A TOTP secret or passkey in the item itself is
+  not repeated there. It is display data and holds nothing that signs in: clients say so where the user types, never fill
+  or send it, and never treat it as proof. What depends on a key is the set of items that name its place, there is no
+  second list: clients offer the places in use where the user enters one, compare names without case, and find items by them. The server learns nothing of it (it is inside the ciphertext); the members
+  of a shared vault read it like the rest of the item, and clients say so where the user types.
 - Still missing (OI-21 remainder): the pin item type (PN-1) and `state-checkpoint` (07 CS-7, MAY, after 1.0, OI-3);
   until they are added they are unsupported items.
 
@@ -588,7 +597,7 @@ GetAttachmentChunk(vault, attachment, index) -> chunk         # readers; committ
 - HI-5 (keys): a revision under an older epoch needs the TK of that epoch; a member that only holds later epochs sees
   it as unavailable (`sync.ErrNoKey`), not as withheld.
 - HI-6 (diff): `items.Diff(a, b)` compares two plaintexts client-side: title, type, URLs, fields (matched by kind and
-  label, in order), notes, TOTP, passkey, SSH agent rules (09 SA-6), agent record (23 AG-2), tags, attachments (by id)
+  label, in order), notes, TOTP, passkey, ways to sign in (IT-16), SSH agent rules (09 SA-6), agent record (23 AG-2), tags, attachments (by id)
   and the trash marker; only `pw_changed` is left out (IT-14). Every change names the path, the kind (added, removed, changed) and whether it is secret. Secret are: field kinds `hidden`, `password`,
   `pin`, `card-number`, `card-cvv`, `ssh-private-key`, `passphrase`, `api-key`, `api-secret` (`items.SecretKind`),
   notes, the TOTP configuration, the passkey, the SSH agent rules and the agent record. The last four are compared as

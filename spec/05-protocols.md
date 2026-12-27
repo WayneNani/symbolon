@@ -109,8 +109,8 @@ confirmation (§3.1, CF-5), because only a confirmed device registers passkeys (
 
 ### 2.1 Security keys over CTAP2 (native clients without a browser, AP 2.3)
 
-Clients that have no platform passkey API with PRF (the CLI and the desktop app on Linux and macOS) talk to a FIDO2
-security key directly: CTAP 2.0/2.1 over USB HID (CTAPHID). The client takes the role that a browser plays for a web
+Clients that have no platform passkey API with PRF (the CLI, the desktop app on Linux and macOS) and the Android app, which
+needs no Google services for it, talk to a FIDO2 security key directly: CTAP 2.0/2.1 over USB HID (CTAPHID). The client takes the role that a browser plays for a web
 page: it builds the client data, chooses the RP ID, runs user verification and evaluates `hmac-secret`. macOS
 allows this without a signed app or an entitlement. Its AuthenticationServices needs both, offers the PRF of a
 security key only from macOS 26.4 on and shows a system dialog for every request, which rules out the silent probe of
@@ -136,7 +136,9 @@ and hybrid transports are not supported (OI-231).
   traffic, so a uhid device or a node on another bus is refused (`ctap.ErrDevice`) in the CLI as well. On macOS the
   client reads the same descriptor from IOKit (`IOHIDDevice`, `ReportDescriptor`) and refuses a device that has no
   `IOUSBHostInterface` above it in the kernel's device tree (a software device, whatever transport it claims) or whose
-  input reports are not 64 bytes; a build without cgo has no transport there (`ctap.ErrUnsupported`). It allocates a
+  input reports are not 64 bytes; a build without cgo has no transport there (`ctap.ErrUnsupported`). On Android the app
+  opens the HID interface of a USB device that the user allowed (`UsbManager`), alone and with 64-byte endpoints, and
+  passes its report descriptor and reports to the same Go code (`mobile/securitykeys.go`). It allocates a
   channel with `CTAPHID_INIT` and a random 8-byte nonce (a response with another nonce is ignored), sends CTAP2
   commands with `CTAPHID_CBOR`, follows `KEEPALIVE` (status `UPNEEDED` → the UI asks for a touch), sends
   `CTAPHID_CANCEL` when the user aborts and gives up after 60 s without an answer. The authenticator is not trusted to
@@ -227,8 +229,20 @@ and hybrid transports are not supported (OI-231).
   KS-14e. It is never stored, logged or sent to the server. The
   client shows the remaining retries (`getPINRetries`); after `PIN_INVALID` it asks again; `PIN_BLOCKED` and
   `PIN_AUTH_BLOCKED` stop with a message. The client never sets, changes or resets a PIN or the key.
+- SK-6a (reading a key): the desktop app reads which passkeys are on the one connected key, to document them in the
+  logins (04 IT-16). It uses `authenticatorCredentialManagement` (or its preview 0x41, CTAP 2.1 §6.8), only the
+  subcommands that list (27 HB-7), with a token of the permission `cm` that serves this one reading, and needs the PIN
+  but no touch. A key that says in `getInfo` that it cannot list is refused before the PIN is used. What the key says is
+  untrusted: a key that reports more than 1024 passkeys is refused and names are made safe to show. A passkey is matched
+  to a login if the hash of its RP ID is that of the host or a parent domain of one of the login's URLs, and the user
+  name decides between several; a match is preselected, what stays open the user decides. Nothing is written on the key,
+  and nothing into an item before the user confirms the list; an item whose passkey was not found on the key is never
+  ticked by the app: the passkey can belong to a website of another name. What cannot be read: credentials that are not
+  discoverable (a key that is only the second factor) and one-time codes on the key (another application of it, OI-346).
 - SK-7 (sign-in and unlock on a new device, `symbolon unlock --key [--rp-id RPID]`; in the desktop app the setup
-  screen's way "sign in with a security key", which anchors the device's keys first as in §1.1): with an empty data
+  screen's way "sign in with a security key", which anchors the device's keys first as in §1.1; in the Android app
+  without anchors: a phone unlocks with its key store, and `passkey add` there makes the key a passkey only, no lock of
+  the phone): with an empty data
   directory and the RP ID the user gives (default `symbolon.space`, 02 RI-3), which the new device pins (07 RI-7):
   1. `ResolveAccount(handle)`; generate the session key (SV-1); `BeginWebAuthnLogin(account, session_key)` returns
      the options, the credential list (credential id → authority id) and the server nonce;
@@ -717,7 +731,8 @@ held the member's TKs. Grants and rotations always use the member's current iden
   hands over out of band is the text `symbolon-org:` ‖ lowercase unpadded base32(org id ‖ genesis entry hash ‖
   secret). The invitee pins the `OrgRef` from the invitation (PN-4: a server-made org or another genesis is
   refused), redeems the secret (it becomes a mirror member and can read the org log) and pins the owner named by the
-  genesis (`tofu`); its mirror role is `invited` (SH-2). An admin lists the accounts that redeemed (a hint), compares
+  genesis (`tofu`); its mirror role is `invited` (SH-2). Redeeming again is refused, but a client whose first answer was
+  lost joins when the server lists it as invited. An admin lists the accounts that redeemed and are `invited` (a hint), compares
   their safety numbers and appends `add-member` (role member), then moves the mirror role to `member` (a follow-up,
   SH-9). Admins are made with `set-role` in the quorum format (OL-6, SH-10).
   **Joining again.** A device that knows the org's log from an earlier membership gets less than its high-water mark until
@@ -897,7 +912,8 @@ Phase-2 details:
   re-anchoring counts as done once only the release by another admin is left. The empty head, which cannot be
   written while the log waits, follows on the account's first sync after the release: a writable device writes it
   into every vault it writes whose accepted head chain ends, for the own account, with a head of a superseded
-  identity (`devicelayer.Session.AnchorOwed`). The desktop app has no vault admin view and offers no vault release.
+  identity (`devicelayer.Session.AnchorOwed`). The apps offer the release in the notification of the waiting
+  vault, with the same lists.
 - RV-4 (no invalid upload): every vault-log entry a client uploads is first validated on a scratch copy of the
   served log that holds the high-water mark (`Engine.AppendVault`, and the grant, revoke and rotate operations); an
   entry the rules reject (for example a second grant of an active principal, VL-3) never reaches the server, where
@@ -1317,7 +1333,9 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   `SymWriter`); vectors `spec/test-vectors/export.json`. `symbolon import` reads both forms (11 IE-23).
 - EX-4 (plaintext only on request): `--plaintext` writes the JSON directly, only after the user typed `plaintext`
   at a warning that the file contains every secret in clear; files are created with mode 0600 and never
-  overwritten.
+  overwritten. An app asks again for what opens the device before every export (the key store's prompt; without a copy
+  there, one of the device's security keys with verification, 07 KS-10), says that a file is in clear, and names the
+  vaults that are not in it; the Android app writes only the encrypted export.
 
 ### 15.3 Audit per fetch
 
@@ -1514,7 +1532,8 @@ acknowledges them they are **pending**. A failed upload must never wedge the dev
 
 ## 19. Notifications without content (phase 3, AP 3.8)
 
-Devices that opted in receive a content-free ping when an object they can read is written; the ping only triggers
-the normal sync. Triggers, payload, subscriptions (`PushService`: register and unregister per device authority),
-delivery with coalescing, rate limits and SSRF protection, and the analysis of what the server and the push service
-learn are specified in [17-notifications.md](17-notifications.md) (NT-1…NT-21).
+Devices that opted in receive a ping when an object they can read is written; the ping only triggers the normal sync and
+carries nothing but the encrypted hint of an open agent request (23 AG-29). Triggers, payload, subscriptions
+(`PushService`: register and unregister per device authority), delivery with coalescing, rate limits and SSRF
+protection, and the analysis of what the server and the push service learn are specified in
+[17-notifications.md](17-notifications.md) (NT-1…NT-24).

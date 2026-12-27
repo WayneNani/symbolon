@@ -104,7 +104,7 @@ describe('ImportView', () => {
     await user.click(await view().findByRole('button', { name: 'Fortfahren' }));
     await view().findByText(/2 Einträge werden importiert/);
     const personal = (await backend.getOverview()).vaults[0]!.id;
-    await backend.createItem(personal, { type: 'note', title: 'Zwei', urls: [], fields: [], notes: '', tags: [], totpSecret: undefined });
+    await backend.createItem(personal, { type: 'note', title: 'Zwei', urls: [], fields: [], notes: '', tags: [], signIn: [], totpSecret: undefined });
     await user.click(view().getByRole('button', { name: 'Importieren' }));
     expect(await view().findByText(/1 Eintrag kam inzwischen von einem anderen Gerät/)).toBeTruthy();
     expect(importer.next).not.toBeNull();

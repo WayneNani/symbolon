@@ -73,9 +73,9 @@ func TestResolveUploadFailures(t *testing.T) {
 		{"stage", func(w *world, _ *Session) { w.estore.failSave = errInjected }},
 		{"journal", func(w *world, _ *Session) { w.files.failSave = errInjected }},
 		{"upload", func(w *world, _ *Session) { w.tr.fail["AppendLog"] = errInjected }},
-		{"save", func(_ *world, s *Session) { s.Save = func() error { return errInjected } }},
+		{"save", func(_ *world, s *Session) { s.SaveAs = func(*account.Saved) error { return errInjected } }},
 		{"clear", func(w *world, s *Session) {
-			s.Save = func() error { w.files.failSave = errInjected; return nil }
+			s.SaveAs = func(*account.Saved) error { w.files.failSave = errInjected; return nil }
 		}},
 		{"revoke", func(w *world, _ *Session) { w.tr.fail["RevokeAuthority"] = errInjected }},
 	}
@@ -92,16 +92,22 @@ func TestResolveUploadFailures(t *testing.T) {
 	}
 }
 
-// switchWorld (05 §5, OI-271): the device synced an entry on a branch the server acknowledged and then lost (the
-// server is replaced by its snapshot from before), and a copy of the device appended another entry there: the
-// device stands on the abandoned branch. It prepares and signs a resolution that keeps the served branch.
-func (w *world) switchWorld() (sync.Resolution, *account.Output, *account.Saved) {
+// forkWorld: the device synced own on a branch the server acknowledged and then lost (the server is replaced by its snapshot
+// from before), and another device of the account, which it returns, appended an entry there: the device stands on the abandoned
+// branch.
+func (w *world) forkWorld(own func() (*account.Output, error)) (*account.Device, *sync.Engine) {
 	w.t.Helper()
 	acct := w.d.Log().Account()
-	ghost, err := account.Restore(w.d.Log(), w.d.Saved(), w.opts())
+	n, err := account.StartPairing(acct, w.opts())
+	must(w.t, err)
+	must(w.t, w.eng.OpenPairingWindow(w.ctx))
+	poll, err := sync.StartPairing(w.ctx, w.srv.Session(acct), n, acct)
+	must(w.t, err)
+	must(w.t, w.eng.ApprovePairing(w.ctx, w.d, n.Code(), func(*account.PairingRequest) bool { return true }))
+	ghost, _, err := sync.FinishPairing(w.ctx, w.srv.Session(acct), n, acct, poll)
 	must(w.t, err)
 	snap := w.srv.Clone()
-	out, err := w.d.AddCredential([]byte("lost"), "lost")
+	out, err := own()
 	must(w.t, err)
 	must(w.t, w.eng.Publish(w.ctx, out))
 	w.srv = snap
@@ -109,18 +115,25 @@ func (w *world) switchWorld() (sync.Resolution, *account.Output, *account.Saved)
 	w.reopen()
 	ge, err := sync.Open(sync.Config{Transport: snap.Session(acct), Store: sync.NewMemStore(),
 		StateKey: bytes.Repeat([]byte{0x19}, 32), Account: ghost, Holder: ghost.Authority(),
-		Server: "https://vault.example.org", Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.clock})
+		Server: "https://vault.example.org", Joined: sync.JoinedPairing, Status: sync.StatusConfirmed, Now: w.clock})
 	must(w.t, err)
 	out, err = ghost.AddCredential([]byte("served"), "served")
 	must(w.t, err)
 	must(w.t, ge.Publish(w.ctx, out))
+	return ghost, ge
+}
+
+// switchWorld (05 §5, OI-271): forkWorld, and the device prepares and signs a resolution that keeps the served branch.
+func (w *world) switchWorld() (sync.Resolution, *account.Output, *account.Saved) {
+	w.t.Helper()
+	w.forkWorld(func() (*account.Output, error) { return w.d.AddCredential([]byte("lost"), "lost") })
 	r, err := w.eng.PrepareResolution(w.ctx, w.d, nil)
 	must(w.t, err)
 	if !r.Switch {
 		w.t.Fatal("the device does not stand on the abandoned branch")
 	}
 	saved := w.d.Saved()
-	out, err = w.d.ResolveFork(r.Params(w.codes[0], nil))
+	out, err := w.d.ResolveFork(r.Params(w.codes[0], nil))
 	must(w.t, err)
 	return r, out, saved
 }
@@ -161,6 +174,9 @@ func TestResolutionCrash(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("resolution log: %v %v", ok, err)
 	}
+	if got, onCopy, err := AccountLog(w.ctx, w.tr, acct, st, true, j); err != nil || onCopy || got.Head() != l.Head() {
+		t.Fatalf("not the served log: on the copy %v, %v", onCopy, err)
+	}
 	open := func(sealed []byte) (*account.Saved, error) {
 		return account.DecodeSaved(bytes.TrimPrefix(sealed, []byte("sealed:")))
 	}
@@ -197,6 +213,9 @@ func TestResolutionLogNone(t *testing.T) {
 	}
 	if _, _, err := ResolutionLog(w.ctx, w.tr, acct, st, &Journal{Account: [][]byte{{0xff}}}); err == nil {
 		t.Fatal("entries that do not decode")
+	}
+	if _, _, err := AccountLog(w.ctx, w.tr, acct, st, true, &Journal{Account: [][]byte{{0xff}}}); err == nil {
+		t.Fatal("a journal that does not decode is ignored")
 	}
 	s := w.session()
 	if err := s.recoverResolution(w.ctx, &Journal{Account: [][]byte{{0xff}}}); err == nil {

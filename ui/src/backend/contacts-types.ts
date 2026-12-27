@@ -47,6 +47,11 @@ export interface ContactCheck {
 export interface ContactsBackend {
   listContacts(): Promise<ContactView[]>;
   /**
+   * Makes the account with this name at the own server a contact. Rejects "not-found" or "invalid" when there is none
+   * that the server shows to this account, "integrity" when its key changed.
+   */
+  addContact(handle: string): Promise<ContactView>;
+  /**
    * Marks a contact verified when the number the contact read out equals the safety number (whitespace ignored).
    * Rejects "invalid" when the numbers differ (nothing changes), "not-found" for an account that is not pinned.
    */

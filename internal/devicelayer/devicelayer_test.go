@@ -246,13 +246,18 @@ func (w *world) put(vault logs.ID, title string) {
 // putWith writes an item into a vault with the given engine and device.
 func (w *world) putWith(e *sync.Engine, d *account.Device, vault logs.ID, title string) {
 	w.t.Helper()
+	w.putPlain(e, d, vault, &items.Plain{Type: items.TypeNote, Title: title})
+}
+
+// putPlain writes a plaintext as a new item into a vault with the given engine and device.
+func (w *world) putPlain(e *sync.Engine, d *account.Device, vault logs.ID, p *items.Plain) {
+	w.t.Helper()
 	item := logs.NewID()
 	k := e.VaultState(vault).NextRevisionKey(items.ID(item))
 	pos, epoch := e.Position(vault)
 	tk, err := e.Keys().TK(items.ID(vault), epoch)
 	must(w.t, err)
-	s, err := items.Seal(k, tk, d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: e.Author()},
-		&items.Plain{Type: items.TypeNote, Title: title})
+	s, err := items.Seal(k, tk, d.Identity(), items.SealParams{Epoch: epoch, VaultLog: pos, Author: e.Author()}, p)
 	must(w.t, err)
 	step, err := e.NextHead(vault, d.Identity(), []*items.Sealed{s})
 	must(w.t, err)
@@ -263,7 +268,7 @@ func (w *world) putWith(e *sync.Engine, d *account.Device, vault logs.ID, title 
 func (w *world) session() *Session {
 	return &Session{Eng: w.eng, D: w.d, Conn: w.tr, Files: w.files,
 		Seal:     func(b []byte) []byte { return append([]byte("sealed:"), b...) },
-		Save:     func() error { w.saves++; return nil },
+		SaveAs:   func(*account.Saved) error { w.saves++; return nil },
 		Writable: func() error { return nil },
 		Notice:   func(m string) { w.notices = append(w.notices, m) },
 		Describe: func(err error) string { return "described " + err.Error() },
@@ -342,10 +347,10 @@ func TestRotateFailures(t *testing.T) {
 		{"stage", func(w *world, _ *Session) { w.estore.failSave = errInjected }},
 		{"journal", func(w *world, _ *Session) { w.files.failSave = errInjected }},
 		{"clear", func(w *world, s *Session) {
-			s.Save = func() error { w.files.failSave = errInjected; return nil } // after the upload
+			s.SaveAs = func(*account.Saved) error { w.files.failSave = errInjected; return nil } // after the upload
 		}},
 		{"upload", func(w *world, _ *Session) { w.tr.fail["AppendLog"] = errInjected }},
-		{"save", func(_ *world, s *Session) { s.Save = func() error { return errInjected } }},
+		{"save", func(_ *world, s *Session) { s.SaveAs = func(*account.Saved) error { return errInjected } }},
 		{"revoke", func(w *world, _ *Session) { w.tr.fail["RevokeAuthority"] = errInjected }},
 		{"vaults", func(_ *world, s *Session) { s.Vaults = func() ([]Vault, error) { return nil, errInjected } }},
 		{"orgs", func(_ *world, s *Session) { s.Orgs = func() ([]Org, error) { return nil, errInjected } }},
@@ -642,7 +647,7 @@ func TestJournalFailures(t *testing.T) {
 		t.Fatalf("upload: %v", err)
 	}
 	delete(w.tr.fail, "AppendLog")
-	s.Save = func() error { return errInjected }
+	s.SaveAs = func(*account.Saved) error { return errInjected }
 	if err := s.SettleJournal(w.ctx, j, true); !errors.Is(err, errInjected) {
 		t.Fatalf("save: %v", err)
 	}

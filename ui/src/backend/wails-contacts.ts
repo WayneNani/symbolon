@@ -9,6 +9,9 @@ export class WailsContacts implements ContactsBackend {
   listContacts(): Promise<ContactView[]> {
     return this.call('ListContacts');
   }
+  addContact(handle: string): Promise<ContactView> {
+    return this.call('AddContact', handle);
+  }
   verifyContact(accountId: string, safetyNumber: string): Promise<void> {
     return this.call('VerifyContact', accountId, safetyNumber);
   }

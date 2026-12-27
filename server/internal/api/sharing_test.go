@@ -155,6 +155,9 @@ func TestSharingConsent(t *testing.T) {
 	must(alice.share.SetOrgMember(ctx, &symbolonv1.SetOrgMemberRequest{OrgId: org[:], AccountId: bob.account[:],
 		Role: "member"}))
 	expect(t, "alice reads bob after he joined", peerLog(alice, bob.account), 0)
+	if got := must(alice.share.ListOrgInvites(ctx, &symbolonv1.ListOrgInvitesRequest{OrgId: org[:]})).GetInvites(); len(got) != 0 {
+		t.Fatalf("an invitation that is used up: %v", got)
+	}
 	expect(t, "bob reads alice", peerLog(bob, alice.account), 0)
 	expect(t, "bob reads dave", peerLog(bob, dave.account), 0)
 	if n, err := orgLog(bob); err != nil || n != 2 {

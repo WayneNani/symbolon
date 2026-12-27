@@ -17,7 +17,7 @@ function renderKey(prepare: (backend: FakeBackend, ssh: FakeSsh) => void = () =>
   }
   const result = renderWithBackend(
     <main>
-      <ItemDetailView itemId={KEY} vaults={[]} onEdit={() => undefined} onChanged={() => undefined} onTrashed={() => undefined} />
+      <ItemDetailView itemId={KEY} vaults={[]} onEdit={() => undefined} onChanged={() => undefined} onTrashed={() => undefined} onTag={() => undefined} onPlace={() => undefined} />
     </main>,
     backend,
   );
@@ -90,6 +90,45 @@ describe('SshKeyPanel', () => {
     });
     expect(await screen.findByText(/keinen ladbaren Schlüssel/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Öffentlichen Schlüssel kopieren' })).toBeNull();
+  });
+
+  it('sets up signed Git commits', async () => {
+    const { ssh, user } = renderKey();
+    await user.click(await screen.findByRole('button', { name: 'Git-Commits signieren …' }));
+    let dialog = within(await screen.findByRole('dialog', { name: 'Git-Commits signieren' }));
+    expect(dialog.getByText(/user\.signingKey "key::ssh-ed25519 /)).toBeTruthy();
+    await expectAccessible();
+    await user.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+    expect(ssh.copied).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Git-Commits signieren …' }));
+    dialog = within(await screen.findByRole('dialog', { name: 'Git-Commits signieren' }));
+    ssh.setFailure('setUpGitSigning', 'changed'); // another key by now: the panel loads it
+    await user.click(dialog.getByRole('button', { name: 'Erlauben und kopieren' }));
+    expect(await screen.findByText(/^Währenddessen hat sich etwas geändert/)).toBeTruthy();
+    ssh.setFailure('setUpGitSigning', null);
+    dialog = within(await screen.findByRole('dialog', { name: 'Git-Commits signieren' }));
+    await user.click(dialog.getByRole('button', { name: 'Erlauben und kopieren' }));
+    expect(await section().findByText('Darf auf diesem Computer Git-Commits signieren.')).toBeTruthy();
+    expect(ssh.copied).toEqual([(await ssh.getKey(KEY)).gitSetup]);
+  });
+
+  it('saves the private key after a question', async () => {
+    const { ssh, user } = renderKey();
+    const save = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Als Datei speichern …' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Privaten Schlüssel speichern?' }));
+      await expectAccessible();
+      await user.click(dialog.getByRole('button', { name: 'Speichern unter …' }));
+    };
+    ssh.saves = false;
+    await save();
+    expect(screen.queryByText('Der private Schlüssel ist gespeichert.')).toBeNull();
+    ssh.saves = true;
+    await user.click(await screen.findByRole('button', { name: 'Als Datei speichern …' }));
+    await user.click(await screen.findByRole('button', { name: 'Abbrechen' }));
+    await save();
+    expect(await screen.findByText('Der private Schlüssel ist gespeichert.')).toBeTruthy();
+    expect(ssh.savedKeys).toEqual([KEY]);
   });
 
   it('says when the app runs no agent and shows an error with retry', async () => {

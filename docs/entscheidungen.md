@@ -115,7 +115,7 @@ wichtigsten:
 | Hinweis bei jedem Befehl | **Nein**, nur in `vault list` und `status` | Jeder Server könnte ihn sonst nach Belieben auslösen | 05 SH-11 |
 | Wartende Tresore in den Apps | **Eigener Bereich, keine Meldung** und kein Alarm; angenommen werden nur Besitzer, die der Bereich gezeigt hat, mit Name und Sicherheitsnummer | Aus demselben Grund wie in der CLI; der Kern lehnt ab, wenn der Server inzwischen einen anderen Schlüssel zeigt | 05 SH-11 |
 | Fehlender Zustand in den Apps | **Dieselbe Wahl wie in der CLI** auf dem Sperrbildschirm; danach ist das Gerät unbestätigt | Ein leerer Zustand nähme jeden älteren Stand des Servers an | 07 CS-23 |
-| Notfallanfragen und unbekannte Anmeldungen in den Apps | Bei jedem Abgleich im Bereich „Meldungen“; Widerspruch und Beenden dort, nach einer Rückfrage. Freigeben bleibt in der CLI | Der Besitzer muss sie sehen, ohne die CLI zu benutzen; eine Freigabe verlangt mehr Nachfragen | 12 EA-22, 05 RV-8 |
+| Notfallanfragen und unbekannte Anmeldungen in den Apps | Bei jedem Abgleich im Bereich „Meldungen“; Widerspruch und Beenden dort, nach einer Rückfrage. Freigeben unter „Notfallzugang“, mit eigener Rückfrage (seit 2026-12-27) | Der Besitzer muss sie sehen, ohne die CLI zu benutzen; eine Freigabe verlangt mehr Nachfragen | 12 EA-22, 05 RV-8 |
 | Break-Glass-Freigabe | Macht den Empfänger **nicht mehr zum Kontakt** | Sie läuft ohne Zutun des Nutzers; den Empfänger hat ein anderer Admin benannt | 15 BG-5 |
 
 ## 2026-12-22 (Maschinenfenster, OI-301)

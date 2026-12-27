@@ -28,8 +28,9 @@ const (
 
 // State is the persistent machine state (07 §6 MachineState). Trust is set once by Init (MS-1) and never changed by
 // the server. Logs and Heads are the high-water marks of the last successful live fetch, Cache indexes the cache
-// entries (MS-2). Two local extensions: Grants holds the grants the admin handed over (phase 1 has no server-side
-// delivery of machine envelopes), TTL the locally configured cache lifetime (MS-3).
+// entries (MS-2). Three local extensions: Grants holds the grants the admin handed over (phase 1 has no server-side
+// delivery of machine envelopes), TTL the locally configured cache lifetime (MS-3). HintKey is the K_hint of an agent
+// identity's last decision (23 AG-28), absent before one.
 type State struct {
 	V          uint64         `cbor:"v"`
 	Holder     logs.ID        `cbor:"holder"`
@@ -41,6 +42,7 @@ type State struct {
 	Cache      []CacheRef     `cbor:"cache"`
 	Grants     []Grant        `cbor:"grants"`
 	TTL        uint64         `cbor:"ttl"`
+	HintKey    crypto.Secret  `cbor:"hint_key,omitempty"`
 	Counter    uint64         `cbor:"counter"`
 }
 

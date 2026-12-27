@@ -8,6 +8,7 @@ import { Button } from "../components/ui/button";
 import { useI18n } from "../i18n";
 import { useRestart } from "../lib/restart";
 import { useAsync } from "../lib/useAsync";
+import { AccountSwitch } from "./AccountSwitch";
 import { KeyCeremony } from "./KeyCeremony";
 
 /**
@@ -15,7 +16,8 @@ import { KeyCeremony } from "./KeyCeremony";
  * never sees a key. A device whose key store copy is gone (spec/07 KS-11, KS-14) offers only its security keys. A
  * device set up with keys whose account is not at the server yet says so (spec/05 §1.1 step 6): the key unlock
  * completes it; after a refusal the setup can be discarded (CancelSetup), and the setup shows again. A device whose
- * client state is gone (07 CS-23) says so and starts a new one only after a question.
+ * client state is gone (07 CS-23) says so and starts a new one only after a question. An installation with the account of
+ * somebody in need (spec/12 EA-24) lets the user choose which one to unlock.
  */
 export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const { t } = useI18n();
@@ -117,6 +119,7 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           {t("lock.title")}
         </h1>
         <p className="m-0 text-sm text-muted">{t("lock.hint")}</p>
+        <AccountSwitch />
         {loading && <LoadingState />}
         {system && (
           <>

@@ -7,12 +7,16 @@ import { WailsIcons } from './wails-icons';
 import { WailsLinks } from './wails-links';
 import { WailsSecurityKey } from './wails-securitykey';
 import { WailsSettings } from './wails-settings';
+import { WailsSharing } from './wails-sharing';
 import { WailsSsh } from './wails-ssh';
 import { WailsAgents } from './wails-agents';
 import { WailsTransparency } from './wails-transparency';
 import { WailsImport } from './wails-import';
 import { WailsContacts } from './wails-contacts';
 import { WailsConsent } from './wails-consent';
+import type { ExportBackend } from './export-types';
+import { WailsEmergency } from './wails-emergency';
+import { WailsForks } from './wails-forks';
 import { WailsIdP } from './wails-idp';
 import {
   BackendError,
@@ -35,6 +39,7 @@ import {
   type PairingRequest,
   type SecurityAlert,
   type SecurityReport,
+  type SignInPlace,
   type SetupState,
   type SyncStatus,
   type TotpCode,
@@ -95,12 +100,20 @@ export class WailsBackend implements VaultBackend {
   readonly transparency: WailsTransparency;
   /** The import dialog (spec/11 IE-24, OI-103). */
   readonly importer: WailsImport;
+  /** Exports (spec/05 §15.2). */
+  readonly exporter: ExportBackend;
   /** Contacts and their safety numbers (spec/13 AV-7a, OI-8). */
   readonly contacts: WailsContacts;
+  /** Vaults and sharing (spec/05 §8). */
+  readonly sharing: WailsSharing;
   /** Vaults of accounts the user did not accept (spec/05 SH-11, OI-327). */
   readonly consent: WailsConsent;
   /** The IdP login (spec/24 IP-8a, OI-250). */
   readonly idp: WailsIdP;
+  /** Emergency access (spec/12). */
+  readonly emergency: WailsEmergency;
+  /** A server that shows something else than this device knows (spec/03 FR-4). */
+  readonly forks: WailsForks;
 
   constructor(
     private readonly bound: Bound,
@@ -122,9 +135,13 @@ export class WailsBackend implements VaultBackend {
     this.account = new WailsAccount((method, ...args) => this.call(method, ...args));
     this.transparency = new WailsTransparency((method, ...args) => this.call(method, ...args));
     this.importer = new WailsImport((method, ...args) => this.call(method, ...args));
+    this.exporter = { exportData: (format, vaultIds, pin) => this.call('ExportData', format, vaultIds, pin) };
     this.contacts = new WailsContacts((method, ...args) => this.call(method, ...args));
+    this.sharing = new WailsSharing((method, ...args) => this.call(method, ...args));
     this.consent = new WailsConsent((method, ...args) => this.call(method, ...args));
     this.idp = new WailsIdP((method, ...args) => this.call(method, ...args));
+    this.emergency = new WailsEmergency((method, ...args) => this.call(method, ...args));
+    this.forks = new WailsForks((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {
@@ -259,6 +276,9 @@ export class WailsBackend implements VaultBackend {
   }
   getSecurityReport(): Promise<SecurityReport> {
     return this.call('GetSecurityReport');
+  }
+  getSignInPlaces(): Promise<SignInPlace[]> {
+    return this.call('GetSignInPlaces');
   }
   getAlerts(): Promise<SecurityAlert[]> {
     return this.call('GetAlerts');

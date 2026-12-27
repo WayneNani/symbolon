@@ -29,9 +29,49 @@ interface VaultBackend {
     fun startPairing(server: String, handle: String, deviceName: String): String
     fun awaitPairing()
     fun cancelPairing()
+
+    // The account on this phone alone (spec/05 §1, §4): one step at a time, and none is kept on disk.
+
+    /** Prepares a new account and returns its codes; [rpId] "" is the default domain of the passkeys. */
+    fun startAccount(server: String, handle: String, deviceName: String, rpId: String, invite: String): RecoverySheet
+
+    /** Creates the account after one code was typed back, and unlocks. Any failure drops what was prepared. */
+    fun confirmAccount(code: String): CodeCheck
+
+    /** Looks the account up and returns its fingerprint, which the user compares with the sheet. */
+    fun startRecovery(server: String, handle: String, deviceName: String, rpId: String): String
+
+    /** Joins with a recovery code and unlocks; [ErrorCode.INVALID] for a code that does not fit, which can be tried again. */
+    fun finishRecovery(code: String)
+
+    /** Looks the account up for a sign-in with a security key, which [finishKeySignIn] does. */
+    fun startKeySignIn(server: String, handle: String, deviceName: String, rpId: String)
+
+    /** Joins with the connected key (one touch) and unlocks; [pin] is "" until it fails with [ErrorCode.PIN_REQUIRED]. */
+    fun finishKeySignIn(pin: String)
+
+    /** Drops what was started, also while [finishKeySignIn] waits for the key. */
+    fun cancelSetup()
+
+    /** Looks for a security key on the USB port; blocks while the system asks the user for it. Before each use of a key. */
+    fun prepareSecurityKey(): KeyAccess
+
+    /**
+     * Registers the connected key as a passkey of the account (two touches); [pin] as in [finishKeySignIn]. Only with [anyway]
+     * also one that fails with [ErrorCode.KEY_UNCONFIRMED] otherwise.
+     */
+    fun addSecurityKey(pin: String, name: String, anyway: Boolean)
+
+    /** Ends [prepareSecurityKey] and [addSecurityKey]. */
+    fun cancelSecurityKey()
     fun syncStatus(): SyncStatus
     fun syncNow(): SyncStatus
-    fun listItems(text: String): List<ItemSummary>
+
+    /**
+     * The items that match [text], all or only those of [vaultId] or with [tag]; [ErrorCode.NOT_FOUND]: the account does not hold
+     * the vault.
+     */
+    fun listItems(text: String, vaultId: String = "", tag: String = ""): List<ItemSummary>
     fun item(id: String): ItemDetail
     fun revealField(itemId: String, fieldId: String): String
     fun copyField(itemId: String, fieldId: String): Int
@@ -62,6 +102,52 @@ interface VaultBackend {
      */
     fun resolveAlert(id: String, decision: String)
 
+    /**
+     * Answers the request of an alert with an access: [role] "read" or "write", [until] an RFC 3339 time or "" for no end.
+     * [ErrorCode.CHANGED] if the request is not the one with [hash] any more.
+     */
+    fun grantRequest(vaultId: String, requestId: String, hash: String, role: String, until: String)
+    fun denyRequest(vaultId: String, requestId: String)
+
+    /** Objects to an emergency request, for good; returns the items the account could read if it had the access already. */
+    fun endBreakGlass(vaultId: String, accountId: String): List<ExposedItem>
+
+    /** Asks for access to a vault of an org; in an [emergency] as somebody whom its admins named for that. */
+    fun requestAccess(vaultId: String, role: String, until: String, reason: String, emergency: Boolean)
+
+    /** The own requests that are open, as the server states them. */
+    fun ownAccessRequests(): List<OwnAccessRequest>
+
+    /** What the release of the vault of an alert "vault-waits" accepts. */
+    fun vaultRelease(alertId: String): VaultRelease
+
+    /** Releases what [vaultRelease] returned last; [ErrorCode.CHANGED] if something came after that. */
+    fun releaseVault(alertId: String)
+
+    // The server shows something else than this device knows (spec/03 FR-4…FR-8, spec/28 W-B). A decision counts for what the
+    // comparison returned last; CHANGED if the server shows something else by now.
+
+    /** Compares both versions of the account; NOT_FOUND if they are the same again, [ErrorCode.NO_COPY] if this device cannot. */
+    fun accountFork(): AccountFork
+
+    /** Follows the server's version, which another device resolved. */
+    fun acceptAccountFork()
+
+    /** Cleans the server's version up with a recovery code and removes [signerIds]; [ErrorCode.INVALID] for a wrong code. */
+    fun resolveAccountFork(code: String, signerIds: List<String>)
+
+    /** Compares both versions of the vault or org of an alert "log-fork"; fails like [accountFork]. */
+    fun logFork(alertId: String): LogFork
+
+    /** Follows the server's version, which an admin resolved. */
+    fun acceptLogFork(alertId: String)
+
+    /** Keeps the server's version with the restrictions of this device's; an org may need more approvals. */
+    fun resolveLogFork(alertId: String): Approval
+
+    /** Uploads what the server lost with an older backup, and syncs. */
+    fun reupload(): Reuploaded
+
     /** The question a running operation waits for (spec/04 HD-12); null without one. */
     fun brokenChain(): BrokenChain?
 
@@ -84,7 +170,7 @@ interface VaultBackend {
 
     /**
      * Accepts the owner of a listed vault as a contact under [name] (unused for a contact); all its vaults are used from
-     * then on. [ErrorCode.INVALID]: the name; [ErrorCode.INTEGRITY]: the server shows another key now.
+     * then on. [ErrorCode.INVALID]: the name; [ErrorCode.KEY_CHANGED]: the server shows another key now.
      */
     fun acceptVaultOwner(vaultId: String, name: String)
 
@@ -100,8 +186,34 @@ interface VaultBackend {
     fun awaitConfirmation()
     fun cancelConfirmation()
 
+    /** Everything that ever had access to the account, for the confirmation without another device (spec/05 CF-5). */
+    fun accountHistory(): AccountHistory
+
+    /** Confirms this device; [ErrorCode.CHANGED] if the history is not the one with this head and verdict any more. */
+    fun confirmByHistory(head: String, own: String)
+
+    /** The account of this device. */
+    fun account(): Account
+
+    /** The codes of a new set; nothing changes before [confirmRecoveryCodes], and a lock drops them. */
+    fun newRecoveryCodes(): RecoverySheet
+
+    /** Replaces the old codes after one of the new ones was typed back. */
+    fun confirmRecoveryCodes(code: String): CodeCheck
+    fun discardRecoveryCodes()
+
+    /** What [removeDevice] does to [deviceId], a device or passkey of [SecurityReport.devices]. */
+    fun previewDeviceRemoval(deviceId: String): DeviceRemoval
+    fun removeDevice(deviceId: String)
+
+    /** Deletes the account for good, with its name typed by the user. Afterwards the core is locked and has no account. */
+    fun deleteAccount(handle: String): Deletion
+
     fun generatePassword(): String
     fun createItem(vaultId: String, draft: ItemDraft): String
+
+    /** Creates an item with a new key of [kind] and returns its id; [ErrorCode.INVALID]: the comment does not work. */
+    fun generateSshKey(vaultId: String, title: String, comment: String, kind: String): String
     fun updateItem(itemId: String, draft: ItemDraft)
 
     /**
@@ -145,6 +257,21 @@ interface VaultBackend {
     fun shareLinks(): List<ShareLinkInfo>
     fun revokeShareLink(id: String)
 
+    // Request links (spec/18): somebody without an account sends values, which wait in the inbox.
+
+    /** Creates a request and puts its link on the clipboard. */
+    fun createRequestLink(draft: RequestDraft): CreatedLink
+    fun requestLinks(): List<RequestLinkInfo>
+
+    /** Ends a request; what waits in the inbox stays there (spec/18 RL-14). */
+    fun revokeRequestLink(id: String)
+    fun requestInbox(): List<Submission>
+    fun revealSubmissionValue(requestId: String, seq: Int, index: Int): String
+
+    /** Saves an answer as a login in the vault of its request, titled [title] or "" for its purpose. */
+    fun acceptSubmission(requestId: String, seq: Int, title: String): String
+    fun discardSubmission(requestId: String, seq: Int)
+
     // Pairing a new device from this one (spec/05 PR-9, PR-10).
 
     /** The QR payload of this device's pairing code (shown while it waits to be added). */
@@ -186,7 +313,173 @@ interface VaultBackend {
      * id (nothing decided; show it anew); [ErrorCode.NOT_FOUND]: no longer open.
      */
     fun decideAgent(id: String, hash: String, approve: Boolean)
+
+    /** The account's agents by name (spec/23 AG-5). */
+    fun agents(): List<AgentInfo>
+
+    /** Revokes an agent of [agents] at the server and moves its record to the trash. */
+    fun revokeAgent(agentId: String)
+
+    // Vaults, contacts and sharing (spec/05 §8, §9).
+
+    /** The accounts this device pinned, by name. */
+    fun contacts(): List<Contact>
+
+    /**
+     * Makes the account with this name at the own server a contact. [ErrorCode.NOT_FOUND] or [ErrorCode.INVALID]: the
+     * server shows no such account to this one; [ErrorCode.NAME_TAKEN]: the server names another account for the name of
+     * a contact; [ErrorCode.KEY_CHANGED]: the account has another key.
+     */
+    fun addContact(handle: String): Contact
+
+    /** Marks a contact compared; [ErrorCode.INVALID] if [number], as the contact read it out, is another one. */
+    fun verifyContact(accountId: String, number: String)
+
+    /** Asks the server for the contact's log and compares it with the pin (spec/13 AV-7b). */
+    fun checkContact(accountId: String): ContactCheck
+
+    /** Pins the key the server shows, as [verifyContact] with [ContactCheck.servedNumber] (spec/02 PN-3). */
+    fun acceptKeyChange(accountId: String, number: String)
+
+    /** Moves the pin to the [ContactCheck.resolution] that was shown (spec/03 FR-12). */
+    fun acceptContactResolution(accountId: String, resolution: String)
+
+    /** Creates a vault, [kind] "shared" or "secrets", and returns its id; [ErrorCode.NAME_TAKEN]: the name does not work. */
+    fun createVault(name: String, kind: String): String
+
+    /** Who holds a vault and who can be added. */
+    fun vaultAccess(vaultId: String): VaultAccess
+
+    /** [ErrorCode.CHANGED]: the account holds the vault already. */
+    fun shareVault(vaultId: String, accountId: String, role: String, until: String)
+
+    /**
+     * Grants the vault to the members of a group who do not hold it yet. [shown] are the ids of all members the user saw;
+     * [ErrorCode.CHANGED]: the group has another one by now.
+     */
+    fun shareVaultWithGroup(vaultId: String, orgId: String, groupId: String, shown: List<String>, role: String)
+
+    /** What the removal of these accounts accepts beside it (spec/05 RV-9). */
+    fun previewUnshare(vaultId: String, accountIds: List<String>): RemovalPreview
+
+    /** Removes accounts from a vault, changes its key and returns the items they could read. */
+    fun unshareVault(vaultId: String, accountIds: List<String>): List<ExposedItem>
+
+    /** The server's newest access records of a vault, newest first; only for its admins. */
+    fun vaultReads(vaultId: String): List<VaultRead>
+
+    // Families and organisations (spec/05 §8, spec/13 §4).
+
+    /** The orgs of the account, also those that did not admit it yet. */
+    fun orgs(): List<Org>
+
+    /**
+     * An org that admitted the account. Changes of the org, [approveProposal] and [releaseOrg] apply to what the last answer
+     * of this call held; [ErrorCode.CHANGED]: the org is another one by now.
+     */
+    fun org(id: String): OrgView
+
+    /** Founds an org and returns its id; [ErrorCode.NAME_TAKEN]: the name does not work. */
+    fun createOrg(name: String): String
+
+    /**
+     * Redeems an invitation; [name] is the local name of the org. [ErrorCode.INVALID]: no invitation;
+     * [ErrorCode.NOT_FOUND]: used or over; [ErrorCode.NAME_TAKEN]: the name does not work.
+     */
+    fun joinOrg(invitation: String, name: String): OrgJoined
+
+    /** Creates an invitation, valid once and for 7 days. */
+    fun inviteMember(orgId: String): String
+
+    /** Copies an invitation (marked sensitive) and returns the seconds after which it is cleared. */
+    fun copyInvitation(invitation: String): Int
+
+    /** Pins an applicant, so that the safety number can be compared; [ErrorCode.KEY_CHANGED]: known with another key. */
+    fun meetApplicant(orgId: String, accountId: String): Contact
+
+    /**
+     * Admits an applicant with the [number] this person read out ([ErrorCode.INVALID] if it differs), "" for a verified
+     * contact; [name] is the contact name of an account that has none.
+     */
+    fun admitMember(orgId: String, accountId: String, name: String, number: String)
+
+    /** Gives a member the role "owner", "admin" or "member"; [ErrorCode.TOO_FEW_ADMINS] if too few would be left. */
+    fun setMemberRole(orgId: String, accountId: String, role: String): Approval
+
+    /** Removes a member from the org alone: the vaults this account holds stay with it (spec/05 OL-5). */
+    fun removeMember(orgId: String, accountId: String): Approval
+
+    /**
+     * Sets the members and managers (account ids) of a group; [groupId] is "" for a new one. [name] counts for a group that
+     * has none on this account's devices.
+     */
+    fun setOrgGroup(orgId: String, groupId: String, name: String, members: List<String>, managers: List<String>)
+
+    /** Signs a proposal (spec/13 QR-5). */
+    fun approveProposal(orgId: String, proposalId: String): Approval
+
+    /** Deletes a proposal at the server; with [cancel] no signature for it can be used later (spec/13 QR-7). */
+    fun withdrawProposal(orgId: String, proposalId: String, cancel: Boolean)
+
+    /** Releases the accounts that [OrgView.stuck] named (spec/03 AN-4). */
+    fun releaseOrg(orgId: String)
+
+    // Emergency access (spec/12).
+
+    /** The emergency access of the account and the requests; only a request of the last answer can be approved. */
+    fun emergency(): EmergencyView
+
+    /** Gives the accounts, compared contacts, a share each: [threshold] of them open this account after [days]. */
+    fun setupEmergency(accountIds: List<String>, threshold: Int, days: Int)
+
+    /** Uploads the shares of a setup that broke off. */
+    fun finishEmergency()
+
+    /** Ends the own emergency access and refuses the open requests; the account keys change. */
+    fun revokeEmergency()
+    fun requestEmergency(ownerId: String)
+
+    /** Releases the own share; [ErrorCode.CHANGED]: another request under this id by now. */
+    fun approveEmergency(requestId: String, hash: String)
+
+    /**
+     * Writes the encrypted backup of all vaults into the document open as [fd] (write) after asking for the user (spec/05
+     * EX-3). On an error the document may hold a part.
+     */
+    fun backup(fd: Int): Backup
+
+    /** The table that opens the hints of pings while the app is locked (AG-30). It holds keys: stored encrypted only. */
+    fun agentHints(): ByteArray
+
+    /** The agent request in the [slot] of a checked ping, null for any other slot. Works while the app is locked. */
+    fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint?
 }
+
+/**
+ * What a notification says about an agent request (spec/23 AG-30): from a hint, [secret] is the handle and all but
+ * [agent] is the agent's own statement; from a request the unlocked app checked, only [purpose] is.
+ */
+data class AgentHint(val agent: String, val secret: String, val destination: String, val purpose: String)
+
+/** An agent of the account: [state] is "active", "expired" or "revoked" (the server refuses it), [expiresAt] "" without an end. */
+data class AgentInfo(
+    val id: String,
+    val name: String,
+    val fingerprint: String,
+    val vault: String,
+    val state: String,
+    val expiresAt: String,
+    val secrets: List<AgentSecretInfo>,
+)
+
+/** A secret an agent may ask for: [secret] is "" for an item that is gone; [plain]: the agent may get the value itself. */
+data class AgentSecretInfo(
+    val handle: String,
+    val secret: String,
+    val destination: String,
+    val plain: Boolean,
+    val windowSeconds: Int,
+)
 
 /** An allow rule of an agent's secret (spec/23 AG-16): methods and a path pattern. */
 data class AgentRule(val methods: List<String>, val path: String)
@@ -248,6 +541,48 @@ data class ShareLinkInfo(
     val lastViewAt: String,
 )
 
+/** A new request: what for ([purpose], which the sender sees), the fields by name (true: concealed) and the limits. */
+class RequestDraft(
+    val vaultId: String,
+    val purpose: String,
+    val fields: List<Pair<String, Boolean>>,
+    val expiresHours: Int,
+    val maxSubmissions: Int,
+    val password: String,
+) {
+    override fun toString(): String = "RequestDraft(${fields.size} fields, redacted)"
+}
+
+/** A request of the account; [purpose] and [vaultName] are "" when this device cannot read them. */
+data class RequestLinkInfo(
+    val id: String,
+    val state: String,
+    val purpose: String,
+    val vaultName: String,
+    val expiresAt: String,
+    val maxSubmissions: Int,
+    val submissions: Int,
+)
+
+/**
+ * An answer that waits; nobody confirmed who sent it (spec/18 RL-3). [writable]: this device may take it. [repeated] marks
+ * a copy of an earlier answer, [damaged] one that does not open.
+ */
+data class Submission(
+    val requestId: String,
+    val seq: Int,
+    val purpose: String,
+    val vaultName: String,
+    val writable: Boolean,
+    val receivedAt: String,
+    val repeated: Boolean,
+    val damaged: Boolean,
+    val fields: List<SubmissionField>,
+)
+
+/** A field of an answer; [value] is "" for a concealed one. */
+data class SubmissionField(val name: String, val concealed: Boolean, val value: String)
+
 /** A verified pairing request: the new device's name, key storage and authority id. */
 data class PairingRequestInfo(val authorityId: String, val name: String, val storage: String)
 
@@ -281,6 +616,364 @@ data class WaitingVault(
 /** A page of waiting vaults; [next] "" at the end. */
 data class WaitingPage(val vaults: List<WaitingVault>, val next: String)
 
+/**
+ * An account this device pinned (spec/02 PN-1): [pin] is "verified", "tofu" or "seen", [verifiedAt] "" without a
+ * comparison; [safetyNumber] has 12 groups of 5 digits.
+ */
+data class Contact(val id: String, val name: String, val pin: String, val verifiedAt: String, val safetyNumber: String)
+
+/**
+ * What the server shows for a contact: [status] is "current", "key-changed", "forked" or "uncomparable". [servedNumber]
+ * is the safety number of another key, "" without one; [resolution] the hash of the entry that resolves a fork, "" without.
+ */
+data class ContactCheck(
+    val status: String,
+    val servedNumber: String = "",
+    val forkSeq: Long = 0,
+    val resolution: String = "",
+    val resolutionSeq: Long = 0,
+)
+
+/**
+ * Names an account or a group. A bare id must not: an org's admins choose the id of a group, so it can equal that of an
+ * account or of a group in another org.
+ */
+sealed interface HolderKey {
+    data class Person(val accountId: String) : HolderKey
+    data class Group(val orgId: String, val groupId: String) : HolderKey
+}
+
+/** Who can get or lose a vault. */
+sealed interface Holder {
+    val key: HolderKey
+}
+
+/** Another account that holds a vault, or one that can be added ([role] "" then); [until] "" for a permanent grant. */
+data class VaultMember(
+    val id: String,
+    val name: String,
+    val pin: String,
+    val role: String = "",
+    val until: String = "",
+) : Holder {
+    override val key get() = HolderKey.Person(id)
+}
+
+/** A group of an org: [people] are its accounts without the own one, [holding] the ids of those with access. */
+data class VaultGroup(
+    val orgId: String,
+    val id: String,
+    val name: String,
+    val org: String,
+    val people: List<VaultMember>,
+    val holding: List<String>,
+) : Holder {
+    override val key get() = HolderKey.Group(orgId, id)
+}
+
+/**
+ * Who holds the vault [id]. [owner] is "" for a vault of the own account; [manage]: this account may change the access;
+ * while [machines] read the vault no account can be added.
+ */
+data class VaultAccess(
+    val id: String,
+    val name: String,
+    val owner: String,
+    val manage: Boolean,
+    val role: String,
+    val machines: Int,
+    val members: List<VaultMember>,
+    val candidates: List<VaultMember>,
+    val groups: List<VaultGroup>,
+    /** An org owns the vault: its members ask for access with the id. */
+    val ofOrg: Boolean = false,
+) {
+    val canAdd: Boolean get() = manage && machines == 0
+
+    /** The accounts that can be added, and the groups with members who do not hold the vault yet. */
+    val addable: List<Holder> get() = candidates + groups.filter { it.holding.size < it.people.size }
+}
+
+/** Changes of removed accounts that wait for a confirmation; [unknown]: whether there are any could not be checked. */
+data class RemovalPreview(val changes: List<WaitingChange>, val unknown: Boolean)
+
+/**
+ * An item that a removed account could read; for an SSH key [line] is what to remove from every authorized_keys, and
+ * [keyType] "" if the key could not be read.
+ */
+data class ExposedItem(
+    val title: String,
+    val type: String,
+    val keyType: String = "",
+    val fingerprint: String = "",
+    val line: String = "",
+)
+
+/** A change of [account] number [seq]; [type] is the kind of a change to who holds the vault, "" for one to its items. */
+data class WaitingChange(val seq: Long, val account: String, val type: String = "")
+
+/** What the release of a waiting vault accepts: [new] of the [changes] were never seen here. Not [allowed]: another admin must. */
+data class VaultRelease(
+    val accounts: List<String>,
+    val entries: List<WaitingChange>,
+    val changes: List<WaitingChange>,
+    val new: Long,
+    val allowed: Boolean,
+)
+
+/** A change of one version of the account with the names of who signed it. */
+data class ForkChange(val change: AccountChange, val signers: String)
+
+/** An authority that a resolution can remove; [kind] is "device", "passkey", "recovery" or "emergency". */
+data class ForkSigner(val id: String, val name: String, val kind: String)
+
+/**
+ * The two versions of the account since they part. [resolved]: another device cleaned the server's up. [resolvable]: this one can,
+ * and remove [signers].
+ */
+data class AccountFork(
+    val since: String,
+    val own: List<ForkChange>,
+    val served: List<ForkChange>,
+    val resolved: Boolean,
+    val resolvable: Boolean,
+    val signers: List<ForkSigner>,
+)
+
+/** An entry of the log of a vault or an org; [subject] is whose access it changes, "" for other entries. */
+data class LogChange(val type: String, val subject: String, val signers: String, val at: String)
+
+/**
+ * A difference in rights: "role", "emergency", "only-own", "group", "manager", "threshold", "policy" or "underquorum"; for a group
+ * [detail] is its name, for a policy the setting, whose new value is [name] in [LogFork.carried].
+ */
+data class ForkFact(val kind: String, val name: String, val detail: String)
+
+/**
+ * The two versions of a vault or an org; [served] is null if the server's ends before. [forged] entries count with the server's
+ * version although a removed device may have made them, [suspect] changes of items do not. [incomplete]: more may be missing here.
+ */
+data class LogFork(
+    val org: Boolean,
+    /** The last entry of both versions, to compare with other members. */
+    val ownHead: String,
+    val servedHead: String,
+    val own: List<LogChange>,
+    val served: LogChange?,
+    val lost: List<ForkFact>,
+    val carried: List<ForkFact>,
+    val readmitted: List<WaitingChange>,
+    val forged: Int,
+    val suspect: Int,
+    val incomplete: Boolean,
+    /** An admin resolved it: [resolvedBy]. */
+    val resolved: Boolean,
+    val resolvedBy: String,
+    /** The own account may resolve it, also after somebody did. */
+    val resolvable: Boolean,
+    val threshold: Long,
+) {
+    /** This device is to resolve it. */
+    val open: Boolean get() = resolvable && !resolved
+
+    /** Others have to approve: this device only proposes it and takes over nothing. */
+    val proposes: Boolean get() = open && threshold > 1
+}
+
+/** What came of an upload; [problem] is the code of the sync after it. */
+data class Reuploaded(val uploaded: Int, val failed: List<ReuploadFailure>, val problem: String)
+
+/** What the server did not take: a vault or org, "" for the account, and why. */
+data class ReuploadFailure(val name: String, val code: String)
+
+/**
+ * The open request of an alert; [hash] names exactly what the alert showed. [until] is the end that was asked for, or that a
+ * yes to an emergency request gives. [unmatched]: an emergency request without a setup, by which nobody gets in.
+ */
+data class AccessRequest(
+    val vaultId: String,
+    val requestId: String,
+    val hash: String,
+    val accountId: String,
+    val role: String,
+    val until: String,
+    val unmatched: Boolean = false,
+)
+
+/** An open request of the own account. */
+data class OwnAccessRequest(
+    val vaultId: String,
+    val emergency: Boolean,
+    val role: String,
+    val until: String,
+    val reason: String,
+)
+
+/** An access record of the server; [who] is an account, or a machine by its short id. */
+data class VaultRead(val at: String, val who: String, val machine: Boolean, val kind: String, val title: String)
+
+/** An org of the account; [role] is "owner", "admin", "member" or "waiting" (for the admission). */
+data class Org(val id: String, val name: String, val role: String)
+
+/** A member of an org, or an applicant ([role] and [pin] "" then). [pin] is "me" for the own account. */
+data class OrgMember(val id: String, val name: String, val role: String = "", val pin: String = "", val devices: Int = 0)
+
+/** A group of an org; [members] and [managers] are account ids. */
+data class OrgGroup(val id: String, val name: String, val members: List<String>, val managers: List<String>) {
+    /** False for a group that another admin made: the start of its id stands for a name here. */
+    val named: Boolean get() = !id.startsWith(name)
+}
+
+/** A setting of the policy that a proposal changes; a value is "" where it is not set. */
+data class PolicyChange(val key: String, val old: String, val new: String)
+
+/**
+ * A change of an org that needs more signatures (spec/13 QR-4). [status] is "open", "stale", "expired" or "invalid"; [kind]
+ * names the change, whose fields are set, "other" one that the core cannot show and "" an unreadable one. [keyState] is
+ * "pinned", "differs" or "unpinned"; [forged] counts the signatures that do not hold.
+ */
+data class Proposal(
+    val id: String,
+    val status: String,
+    val kind: String,
+    val member: String = "",
+    val accountId: String = "",
+    val key: String = "",
+    val keyState: String = "",
+    val oldRole: String = "",
+    val role: String = "",
+    val oldThreshold: Long = 0,
+    val threshold: Long = 0,
+    val settings: List<PolicyChange> = emptyList(),
+    val seq: Long = 0,
+    val hash: String = "",
+    val type: String = "",
+    val approvers: List<String> = emptyList(),
+    val needed: Long = 0,
+    val forged: Int = 0,
+    val expiresAt: String = "",
+    val approvedByMe: Boolean = false,
+) {
+    /** Only a change that this app shows in full may be signed (spec/03 QU-4). */
+    val approvable: Boolean get() = status == "open" && !approvedByMe && kind in SHOWN
+
+    private companion object {
+        val SHOWN = setOf("set-role", "remove-member", "add-member", "set-threshold", "set-policy", "resolve-fork")
+    }
+}
+
+/**
+ * An org that admitted the account. [applicants] redeemed an invitation and wait, [invited] counts the invitations nobody
+ * used. While [stuck] names accounts whose changes nobody can confirm (spec/03 AN-4), the org cannot be changed.
+ */
+data class OrgView(
+    val id: String,
+    val name: String,
+    val role: String,
+    val members: List<OrgMember>,
+    val groups: List<OrgGroup> = emptyList(),
+    val applicants: List<OrgMember> = emptyList(),
+    val invited: Int = 0,
+    val proposals: List<Proposal> = emptyList(),
+    val stuck: List<String> = emptyList(),
+) {
+    /** This account may change the org now. */
+    val manage: Boolean get() = role in setOf("owner", "admin") && stuck.isEmpty()
+
+    fun mayEdit(g: OrgGroup): Boolean =
+        manage || (stuck.isEmpty() && members.any { it.pin == "me" && it.id in g.managers })
+}
+
+/** The outcome of a change that may need several signatures: [done], or [approvals] of [needed] (spec/13 QR-6). */
+data class Approval(val done: Boolean, val approvals: Int, val needed: Long)
+
+/** An org after its invitation was redeemed; [owner] is the account to compare, null for an org known from before. */
+data class OrgJoined(val orgId: String, val name: String, val owner: Contact?)
+
+/**
+ * The emergency access (spec/12): the own one, null without; the accounts that chose this one as a trustee; and the open
+ * requests. [incomplete]: the server lists more than the core reads.
+ */
+data class EmergencyView(
+    val setup: EmergencySetup? = null,
+    val trusts: List<EmergencyTrust> = emptyList(),
+    val requests: List<EmergencyRequest> = emptyList(),
+    val incomplete: Boolean = false,
+)
+
+/** [threshold] of the [trustees] (names) open the account together after [waitDays], once they hold their shares ([ready]). */
+data class EmergencySetup(val trustees: List<String>, val threshold: Int, val waitDays: Int, val ready: Boolean)
+
+/** An account whose trustee this one is; [threshold] is 0 if its terms could not be checked. */
+data class EmergencyTrust(val id: String, val name: String, val threshold: Int, val waitDays: Int)
+
+/**
+ * A request; [state] is "own" (against this account), "mine" (made by it), "waiting" (until [releaseAt]), "ready" (to
+ * approve), "released", "unchecked" or "invalid". [shares] of the [needed] ones are there for "mine", [needed] is 0 if
+ * unknown.
+ */
+data class EmergencyRequest(
+    val id: String,
+    /** Names the request behind the id for [Backend.approveEmergency]. */
+    val hash: String,
+    val state: String,
+    val ownerId: String,
+    val owner: String,
+    val requester: String,
+    val seen: String = "",
+    val releaseAt: String = "",
+    val shares: Int = 0,
+    val needed: Int = 0,
+)
+
+/** A written backup: the [code] that opens it, stored nowhere, and the names of the vaults [left] out. */
+data class Backup(val code: String, val left: List<String>) {
+    override fun toString(): String = "Backup(redacted)"
+}
+
+/** The sheet of a new set of recovery codes, shown once; [replaces] is the number of codes that stop working. */
+data class RecoverySheet(
+    val codes: List<String>,
+    val server: String,
+    val handle: String,
+    val fingerprint: String,
+    val rpId: String,
+    val replaces: Int,
+) {
+    override fun toString(): String = "RecoverySheet(redacted)"
+}
+
+/** The answer to a code typed back: [stored], or the tries left (0: the set was dropped). */
+data class CodeCheck(val stored: Boolean, val attemptsLeft: Int)
+
+/** [head] and [own] name the history shown; own is "exact", "unwitnessed", "contradicted" or "unknown". */
+data class AccountHistory(val head: String, val own: String, val entries: List<PastAuthority>)
+
+/**
+ * A device, passkey or set of [count] recovery codes that has access, or had it until [removedAt] ("" if it still has).
+ * [kind] is "device", "passkey", "recovery" or "emergency"; [addedBy] is "" for the first device.
+ */
+data class PastAuthority(
+    val name: String,
+    val kind: String,
+    val count: Int,
+    val addedAt: String,
+    val addedBy: String,
+    val removedAt: String,
+    val current: Boolean,
+)
+
+/** What removing a device does: the vaults [rotated] get new keys, and it could read [items]. */
+data class DeviceRemoval(val rotated: List<String>, val items: Int)
+
+data class Account(val handle: String, val server: String, val device: String)
+
+/**
+ * The answer to a deletion. Not [deleted]: [blockers] name the vaults and orgs to hand over first, [allowedFrom] the time from
+ * which this device may ("" if that is not the reason). [localRemoved] is false if data stayed on the phone.
+ */
+data class Deletion(val deleted: Boolean, val blockers: List<String>, val allowedFrom: String, val localRemoved: Boolean)
+
 data class Overview(
     val allCount: Int,
     val trashCount: Int,
@@ -292,6 +985,10 @@ data class Overview(
     /** Vaults that wait for the acceptance of their owner; [moreWaiting]: there are more. */
     val waiting: Int = 0,
     val moreWaiting: Boolean = false,
+    /** The tags in use with the number of their items, the most used first. */
+    val tags: List<Pair<String, Int>> = emptyList(),
+    /** The places of the ways to sign in, by name. */
+    val places: List<String> = emptyList(),
 )
 
 /** An entry of an account change: type, the kind of authority it adds or removes, and its name. */
@@ -323,6 +1020,7 @@ data class Alert(
     val named: String = "",
     /** The titles of the items in doubt. */
     val entries: List<String> = emptyList(),
+    val request: AccessRequest? = null,
 )
 
 /** A co-signer (spec/20 CO-1): [keys] one per line; [invalid]: its relayed co-signature does not count (CO-4). */
@@ -374,6 +1072,7 @@ class ItemDraft(
     val tags: List<String>,
     val fields: List<DraftField>,
     val totpSecret: String?,
+    val signIn: List<SignInWay> = emptyList(),
 ) {
     override fun toString(): String = "ItemDraft($type, redacted)"
 }
@@ -407,7 +1106,7 @@ data class Settings(val idleLockMinutes: Int, val clipboardSeconds: Int)
 
 data class Finding(val itemId: String, val title: String, val category: String, val detail: Long)
 
-data class DeviceInfo(val name: String, val kind: String, val keyStorage: String, val current: Boolean)
+data class DeviceInfo(val id: String, val name: String, val kind: String, val keyStorage: String, val current: Boolean)
 
 data class SecurityReport(
     val exposed: Int,
@@ -420,12 +1119,19 @@ data class SecurityReport(
     val recoveryTotal: Int,
     val findings: List<Finding>,
     val devices: List<DeviceInfo>,
+    val oneWay: Int = 0,
+    val weakWay: Int = 0,
+    /** Where the documented ways to sign in are, by name. */
+    val places: List<Place> = emptyList(),
 )
 
 /** What the server reports about notifications (a claim, shown only). */
 data class PushConfig(val enabled: Boolean, val origins: List<String>, val subscribed: Boolean)
 
 enum class LockState { LOCKED, UNLOCKED }
+
+/** What [VaultBackend.prepareSecurityKey] found: a key to use, none, or only ones the user did not allow. */
+enum class KeyAccess { READY, MISSING, DENIED }
 
 /** The error codes of the surface (vaultapp.Code); the message of a core error never reaches the app. */
 enum class ErrorCode(val code: String) {
@@ -440,7 +1146,7 @@ enum class ErrorCode(val code: String) {
     QUOTA("quota"),
     UPDATE("update"),
 
-    /** The agent request under the id is not the one shown; nothing was decided (spec/23 AG-10). */
+    /** Not what was shown any more: an agent request (spec/23 AG-10), who holds a vault, or an org; nothing was done. */
     CHANGED("changed"),
 
     /** No device of the account opened a pairing window; start "Gerät hinzufügen" there first (spec/05 PR-11). */
@@ -467,6 +1173,9 @@ enum class ErrorCode(val code: String) {
     /** The item changes that the server serves for the vault do not validate (spec/04 HD-12). */
     BROKEN_HEADS("broken-heads"),
 
+    /** The own copy does not reach back far enough to compare it with the server (spec/03 FR-4). */
+    NO_COPY("no-copy"),
+
     /** The account may not write in the vault any more; nothing was saved. The editor offers [Backend.saveToPersonal]. */
     WRITE_LOST("write-lost"),
 
@@ -484,6 +1193,39 @@ enum class ErrorCode(val code: String) {
 
     /** The vault contradicts its log, so nothing is released from it (spec/04 HD-11). */
     VAULT_STOPPED("vault-stopped"),
+
+    /** A new vault or contact cannot have this name: another one has it, or it is not allowed. */
+    NAME_TAKEN("name-taken"),
+
+    /** The server shows another key for a contact than the pinned one; nothing was done (spec/02 PN-3). */
+    KEY_CHANGED("key-changed"),
+
+    /** Too few owners and admins would be left to change the org later; nothing was changed (spec/03 OL-2). */
+    TOO_FEW_ADMINS("too-few-admins"),
+
+    /** The server uses another domain for passkeys than the one given (spec/02 RI-8). */
+    RP_MISMATCH("rp-mismatch"),
+
+    /** The security key wants its PIN; the call works again with it. */
+    PIN_REQUIRED("pin-required"),
+    PIN_INVALID("pin-invalid"),
+
+    /** No key, several, no touch, or a key that refused or is blocked. */
+    SECURITY_KEY("security-key"),
+    KEY_UNSUITABLE("security-key-unsuitable"),
+
+    /** Nobody vouches for the origin of the key (spec/05 SK-4a); nothing was added. */
+    KEY_UNCONFIRMED("security-key-unconfirmed"),
+
+    /** The key is a passkey of the account already. */
+    KEY_ENROLLED("security-key-enrolled"),
+
+    /** The key is no passkey of the account. */
+    KEY_UNKNOWN("security-key-unknown"),
+    KEY_BUSY("security-key-busy"),
+
+    /** The org wants a login at its identity provider first (spec/24 IP-8b). */
+    IDP_LOGIN("idp-login"),
     UNKNOWN("unknown");
 
     companion object {
@@ -536,6 +1278,15 @@ data class FieldView(
     val value: String,
 )
 
+/** A way to sign in outside the item (spec/04 IT-16); [where] is the user's name of the place, "" without one. */
+data class SignInWay(val kind: String, val where: String)
+
+/** A place of ways to sign in, such as a security key, with the logins that have one there. */
+data class Place(val name: String, val logins: List<PlacedLogin>)
+
+/** [only]: the login has no way elsewhere. */
+data class PlacedLogin(val itemId: String, val title: String, val kinds: List<String>, val only: Boolean)
+
 data class ItemDetail(
     val id: String,
     val title: String,
@@ -548,6 +1299,7 @@ data class ItemDetail(
     val passkeyRpId: String,
     val vaultId: String = "",
     val attachments: List<AttachmentInfo> = emptyList(),
+    val signIn: List<SignInWay> = emptyList(),
 )
 
 data class TotpCode(val code: String, val period: Long, val validUntilMillis: Long)

@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -100,7 +99,7 @@ func DecideTOTP(identity *crypto.AuthorityKeys, agentBundle *crypto.Bundle, r *R
 	}
 	d := Decision{V: Version, Decision: Approve, Value: []byte(code), Window: min(Granted(r, s), rest), TOTP: true,
 		Approver: approver, At: now}
-	return must(crypto.SCSeal(identity, agentBundle, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload))), nil
+	return d.seal(identity, agentBundle, r), nil
 }
 
 // code checks the release of an approval with totp (AG-25): it answers a request in mode plain (else ErrTOTPMode)

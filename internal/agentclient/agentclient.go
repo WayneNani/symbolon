@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -29,8 +30,9 @@ const DefaultPoll = 2 * time.Second
 // Transport is a machine session with the agent calls of AgentService (*client.MachineSession).
 type Transport interface {
 	sync.Transport
-	// CreateAgentRequest stores a request envelope under its id.
-	CreateAgentRequest(ctx context.Context, request logs.ID, envelope []byte) error
+	// CreateAgentRequest stores a request envelope under its id, with its hint for the devices' notification (23
+	// AG-29), nil without one.
+	CreateAgentRequest(ctx context.Context, request logs.ID, envelope, hint []byte) error
 	// GetAgentDecision returns the decision envelope once a device stored it.
 	GetAgentDecision(ctx context.Context, request logs.ID) (bool, []byte, error)
 }
@@ -81,11 +83,21 @@ func wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// owner syncs the owner's account log under the lock.
-func (a *Asker) owner(ctx context.Context, t Transport) (*logs.AccountLog, error) {
+// owner syncs the owner's account log under the lock and returns it with the agent's hint key (23 AG-28), nil before
+// the first decision.
+func (a *Asker) owner(ctx context.Context, t Transport) (*logs.AccountLog, crypto.Secret, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.machine.Owner(ctx, t)
+	l, err := a.machine.Owner(ctx, t)
+	return l, a.machine.HintKey(), err
+}
+
+// keepHint keeps the hint key of a decision for the next requests. A directory that takes no writes keeps none: its
+// requests have no hint, which only makes the devices' notification say less.
+func (a *Asker) keepHint(ctx context.Context, k crypto.Secret) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_ = a.machine.SetHintKey(ctx, k)
 }
 
 // Ask sends a request with the parameters (Account and Agent are filled in) and waits up to timeout (at most
@@ -95,7 +107,7 @@ func (a *Asker) owner(ctx context.Context, t Transport) (*logs.AccountLog, error
 // (23 AG-27, PX-19).
 func (a *Asker) Ask(ctx context.Context, t Transport, p agent.Params, timeout time.Duration,
 	created func(*agent.Request)) (*agent.Request, *agent.Decision, error) {
-	owner, err := a.owner(ctx, t)
+	owner, hint, err := a.owner(ctx, t)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -106,7 +118,8 @@ func (a *Asker) Ask(ctx context.Context, t Transport, p agent.Params, timeout ti
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := t.CreateAgentRequest(ctx, r.Request, r.Seal(id.Keys(), owner.Epoch().Identity)); err != nil {
+	env := r.Seal(id.Keys(), owner.Epoch().Identity)
+	if err := t.CreateAgentRequest(ctx, r.Request, env, r.SealHint(hint)); err != nil {
 		return r, nil, err
 	}
 	if created != nil {
@@ -134,11 +147,14 @@ func (a *Asker) Ask(ctx context.Context, t Transport, p agent.Params, timeout ti
 // grant of an approval for a broker token (AG-19).
 func (a *Asker) open(ctx context.Context, t Transport, r *agent.Request, env []byte) (*agent.Request,
 	*agent.Decision, error) {
-	owner, err := a.owner(ctx, t)
+	owner, _, err := a.owner(ctx, t)
 	if err != nil {
 		return r, nil, err
 	}
 	d, err := agent.OpenDecision(a.machine.Identity().Keys(), owner, r, env)
+	if d != nil {
+		a.keepHint(ctx, d.HintKey)
+	}
 	if err != nil {
 		return r, d, err
 	}
@@ -147,6 +163,17 @@ func (a *Asker) open(ctx context.Context, t Transport, r *agent.Request, env []b
 	}
 	d, err = a.redeem(ctx, owner, r, d)
 	return r, d, err
+}
+
+// Confirm checks with the server that an approval still stands (23 PX-21): the machine session is still accepted (a
+// revoked agent's is not) and the approving device is still an active device of the owner's account, by a freshly synced
+// log. machine.ErrUnreachable means that the server did not answer; every other error ends the approval.
+func (a *Asker) Confirm(ctx context.Context, t Transport, approver logs.ID) error {
+	owner, _, err := a.owner(ctx, t)
+	if err != nil {
+		return err
+	}
+	return agent.CheckApprover(owner, approver)
 }
 
 // unix returns t in Unix seconds (clocks before 1970 are 0).

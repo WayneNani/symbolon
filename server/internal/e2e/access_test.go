@@ -58,7 +58,7 @@ func TestTemporaryAccessEndToEnd(t *testing.T) {
 	if len(vs) != 1 || vs[0].Err != nil || vs[0].Status != access.StatusOpen {
 		t.Fatalf("views %+v", vs)
 	}
-	ok(t, a.e.ApproveAccess(ctx, a.d, a.s, vault, id, logs.RoleRead, 0))
+	ok(t, a.e.ApproveAccess(ctx, a.d, a.s, vault, id, vs[0].Request.Hash(), logs.RoleRead, 0))
 	if titles, err := c.titles(vault); err != nil || len(titles) != 1 {
 		t.Fatalf("carol after the approval: %v %v", titles, err)
 	}

@@ -2,6 +2,7 @@ package space.symbolon.android.push
 
 import java.io.File
 import java.security.SecureRandom
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -22,6 +23,8 @@ class MemoryPushStore : PushStore {
     override var problem: PushProblem? = null
     override var attempts = 0
     override var retryAt = 0L
+    override var slot: ByteArray? = null
+    override var hints: ByteArray? = null
 }
 
 class FakeDistributor(var installed: List<String> = listOf("io.heckel.ntfy")) : Distributor {
@@ -60,6 +63,7 @@ class PushHandlerTest {
         assertTrue(handler.onMessage("t0k3n", ping.body))
         assertTrue(handler.onMessage("t0k3n", ping.body)) // a replay is one more sync, nothing else
         assertEquals(2, scheduled)
+        assertArrayEquals(ByteArray(WebPush.SLOT_SIZE), store.slot) // no agent asks
         assertNull(store.endpoint)
     }
 
@@ -73,7 +77,7 @@ class PushHandlerTest {
             .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         val cases = listOf(
             "t0k3n" to flipped, // modified tag
-            "t0k3n" to ByteArray(124), // zeros
+            "t0k3n" to ByteArray(ping.body.size), // zeros
             "t0k3n" to "sync".toByteArray(), // plaintext
             "t0k3n" to rfcBody, // a valid WebPush message for other keys
             "other" to ping.body, // another token
@@ -92,6 +96,7 @@ class PushHandlerTest {
         store.token = null
         assertFalse(handler.onMessage(null, ping.body))
         assertEquals(0, scheduled)
+        assertNull(store.slot)
     }
 
     @Test
@@ -296,10 +301,12 @@ class PushControllerTest {
         store.endpoint = "https://push.example.org/up"
         assertEquals(PushStatus.ACTIVE, controller.status())
         assertEquals(PushStatus.WAITING, controller.refresh()) // locked: at the next unlock
+        assertNull(store.hints)
         backend.lockState.value = LockState.UNLOCKED
         assertEquals(PushStatus.ACTIVE, controller.refresh())
         assertEquals("https://push.example.org/up", backend.registered!!.first)
         assertEquals(store.keys!!.public.toList(), backend.registered!!.second.toList())
+        assertArrayEquals(backend.hintTable, store.hints) // for the hints of agent requests (spec/23 AG-30)
 
         backend.registerError = ErrorCode.INVALID
         assertEquals(PushStatus.REFUSED, controller.refresh())
@@ -334,6 +341,7 @@ class PushControllerTest {
         assertFalse(store.enabled)
         assertNull(store.token)
         assertNull(store.keys)
+        assertNull(store.hints)
         assertEquals(PushStatus.OFF, controller.disable()) // again: nothing to unregister at the distributor
         backend.lockState.value = LockState.LOCKED
         assertEquals(PushStatus.OFF, controller.disable()) // locked: the server keeps it until the next refresh

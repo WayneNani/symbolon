@@ -234,4 +234,12 @@ func TestTeamViewsAcrossOrgs(t *testing.T) {
 	raw, err := os.ReadFile(file)
 	noErr(t, err)
 	hasAll(t, "exported", string(raw), "db", "sidekey")
+
+	a.must("", "ssh-key", "generate", "--vault", "side", "--title", "deploy")
+	a.must("", "ssh-key", "export", "deploy", "--vault", "side", "--yes")
+	a.must("y\n", "org", "propose", "other", "policy", "export=false")
+	if r := a.run("", "ssh-key", "export", "deploy", "--vault", "side", "--yes"); r.code == 0 || strings.Contains(r.out, "PRIVATE KEY") {
+		t.Fatalf("a key against the policy: %+v", r)
+	}
+	a.must("", "ssh-key", "public", "deploy", "--vault", "side")
 }

@@ -714,9 +714,9 @@ func TestTransparencyGateEmergency(t *testing.T) {
 	w.clock += emWait
 	tt2 := t2.transparent()
 	tt2.errHead = errBoom
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), errBoom)
+	want(t, approve(w.ctx, t2.e, t2.d, t2.em(), id), errBoom)
 	tt2.errHead = nil
-	ok(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id))
+	ok(t, approve(w.ctx, t2.e, t2.d, t2.em(), id))
 }
 
 func TestTransparencyGossip(t *testing.T) {

@@ -15,4 +15,7 @@ export class WailsTransparency implements TransparencyBackend {
   confirmGeneration(generation: number): Promise<void> {
     return this.call('ConfirmGeneration', generation);
   }
+  saveEvidence(): Promise<boolean> {
+    return this.call('SaveTransparencyEvidence');
+  }
 }

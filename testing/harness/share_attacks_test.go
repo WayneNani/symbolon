@@ -447,7 +447,7 @@ func engineOrgAnchoring(t *testing.T) {
 	vault, err := bob.e.CreateVault(n.ctx, bob.d, logs.VaultShared, nil)
 	noErr(t, err)
 	since := len(n.srv.Calls())
-	_, err = bob.e.GrantGroup(n.ctx, bob.d, vault, f.org.Org, group, logs.RoleRead)
+	_, err = bob.e.GrantGroup(n.ctx, bob.d, vault, f.org.Org, group, logs.RoleRead, nil)
 	if !errors.Is(err, logs.ErrUnauthorised) {
 		t.Fatalf("group set by an unaccepted admin: %v", err)
 	}
@@ -456,7 +456,7 @@ func engineOrgAnchoring(t *testing.T) {
 	}
 	_, err = bob.e.Contact(n.ctx, acctOf(dave))
 	noErr(t, err)
-	granted, err := bob.e.GrantGroup(n.ctx, bob.d, vault, f.org.Org, group, logs.RoleRead)
+	granted, err := bob.e.GrantGroup(n.ctx, bob.d, vault, f.org.Org, group, logs.RoleRead, nil)
 	noErr(t, err)
 	if len(granted) != 1 || granted[0] != acctOf(eve) {
 		t.Fatalf("granted %v", granted)

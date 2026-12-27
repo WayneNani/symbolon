@@ -214,6 +214,8 @@ func (x *device) printHealth(r *health.Report) {
 			{f.Old, "OLD", fmt.Sprintf("unchanged for %d days", f.AgeDays)},
 			{f.TOTP, "TOTP", "the site offers TOTP; this item has none"},
 			{f.Passkey, "PASSKEY", "the site offers passkeys; this item has none"},
+			{f.OneWay, "ONE WAY", "every documented way to sign in is in one place"},
+			{f.WeakWay, "WEAK WAY", "codes come by text message, call or email"},
 		}
 		for _, l := range lines {
 			if l.on {
@@ -262,6 +264,8 @@ type healthItem struct {
 	AgeDays uint64 `json:"age_days"`
 	TOTP    bool   `json:"totp_available"`
 	Passkey bool   `json:"passkey_available"`
+	OneWay  bool   `json:"one_way"`
+	WeakWay bool   `json:"weak_way"`
 }
 
 func (x *device) refJSON(ref health.Ref) healthRefJS {
@@ -273,19 +277,22 @@ func (x *device) printHealthJSON(r *health.Report) {
 	out := healthJSON{Items: r.Items, Passwords: r.Passwords, Findings: []healthItem{}, Groups: [][]healthRefJS{},
 		Leak: healthLeakJSON{Status: string(r.Leak), Checked: r.Checked},
 		Counts: map[string]int{
-			"exposed": r.Count(func(f *health.Finding) bool { return f.Exposed > 0 }),
-			"reused":  r.Count(func(f *health.Finding) bool { return f.Reused > 0 }),
-			"weak":    r.Count(func(f *health.Finding) bool { return f.Weak }),
-			"old":     r.Count(func(f *health.Finding) bool { return f.Old }),
-			"totp":    r.Count(func(f *health.Finding) bool { return f.TOTP }),
-			"passkey": r.Count(func(f *health.Finding) bool { return f.Passkey }),
+			"exposed":  r.Count(func(f *health.Finding) bool { return f.Exposed > 0 }),
+			"reused":   r.Count(func(f *health.Finding) bool { return f.Reused > 0 }),
+			"weak":     r.Count(func(f *health.Finding) bool { return f.Weak }),
+			"old":      r.Count(func(f *health.Finding) bool { return f.Old }),
+			"totp":     r.Count(func(f *health.Finding) bool { return f.TOTP }),
+			"passkey":  r.Count(func(f *health.Finding) bool { return f.Passkey }),
+			"one_way":  r.Count(func(f *health.Finding) bool { return f.OneWay }),
+			"weak_way": r.Count(func(f *health.Finding) bool { return f.WeakWay }),
 		}}
 	if r.LeakErr != nil {
 		out.Leak.Error = describe(r.LeakErr)
 	}
 	for _, f := range r.Findings {
 		out.Findings = append(out.Findings, healthItem{healthRefJS: x.refJSON(f.Ref), Exposed: f.Exposed, Reused: f.Reused,
-			Weak: f.Weak, Bits: f.Bits, Old: f.Old, AgeDays: f.AgeDays, TOTP: f.TOTP, Passkey: f.Passkey})
+			Weak: f.Weak, Bits: f.Bits, Old: f.Old, AgeDays: f.AgeDays, TOTP: f.TOTP, Passkey: f.Passkey,
+			OneWay: f.OneWay, WeakWay: f.WeakWay})
 	}
 	for _, g := range r.Groups {
 		refs := make([]healthRefJS, 0, len(g))

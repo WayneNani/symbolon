@@ -148,7 +148,7 @@ set-policy body = { policy: { * text => any }, optional: [ text ] }    # optiona
   keys of an org vault (`sync.Engine.LoadVaultKeys`, `SyncVault`). The SSH agents (the CLI's and the desktop app's,
   `internal/sshlocal.Key`) load keys of org vaults with confirmation forced when `ssh_confirm`. The breach check leaves out org vaults when `breach_check` is false. Icons leave out org vaults when `icons`
   is `forbid` (19 IC-4). `idp` is checked with the other keys whenever the client loads the keys of an org vault (24 IP-17). Export
-  leaves out org vaults when `export` is false. `admin_access` see PO-7.
+  leaves out org vaults when `export` is false; a single SSH key of one is not saved either (09 SA-17). `admin_access` see PO-7.
 - PO-7 (admin access, the "visible setting" of konzept 7.6): admins of an org manage people and groups but read no
   vault in which they are not principals (05 AU-4). With `admin_access = true` the org decides, by quorum and visibly
   for every member, that its owners and admins may read and manage every org vault: the client of a vault admin

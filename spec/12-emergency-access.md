@@ -94,7 +94,8 @@ request_hash     = H(LABEL("emergency-request-id") ‖ CBOR(EmergencyRequest))
   with hash `entry`; `requester` is one of the record's trustees (account **and** genesis kid); the requester's
   account log, validated from that genesis kid, contains `ref` (SR-2) and the identity in force there verifies
   `sig`; that identity is **not superseded** in the verifier's copy (EA-30). Otherwise the request is ignored
-  (owner's client: shown as "forged request", or as "superseded" for EA-30).
+  (owner's client: shown as "forged request", or as "superseded" for EA-30). So is one that the server lists under
+  another requester than the one who signed it: clients show the listed one (EA-17).
 - EA-30 (superseded requester identity; review of AP 3.6): a request is valid only while the identity in force at
   `ref` is the requester's **current** identity in the verifier's freshly synced copy of the requester's log (like
   AN-1 staleness for org and vault logs, but without an anchor: a request is never re-validated by a later object).
@@ -129,7 +130,8 @@ server's `created_at` and the request's `time` never shorten it.
   share of that authority again and drops it.
 - EA-17 (human approval): the user approves explicitly after the client showed the owner, the requester, the time of
   first sight, the end of the waiting period and the instruction to **contact the owner on another channel** (in
-  person, by phone) before approving. A trustee who reaches the owner refuses (no release) and tells the owner.
+  person, by phone) before approving. The release is bound to the hash of the shown request: another one that the server
+  lists under its id meanwhile is refused. A trustee who reaches the owner refuses (no release) and tells the owner.
 - EA-18: a trustee never releases to itself, never for a request it has not validated, at most once per request:
   its client refuses a request whose `request_hash` its own record (07 §2 `emergency`, EA-14) marks as released
   (`emergency.ErrReleased`), also when the server lists the same request again under another id, and says so before
@@ -186,6 +188,8 @@ server's `created_at` and the request's `time` never shorten it.
   entry, AL-14) and registers the device. The new device is **unconfirmed** (AL-12) and reads only; it is confirmed
   by a device of the owner (05 §3.1) or by the history check CF-5. Completing it removes the emergency authority and
   rotates (05 §4 step 9), like a used recovery code (RC-K4).
+  In the app the account opens beside the own one, which is locked first; a lock before the new device exists ends the
+  opening (07 KS-5a). The new device uses the key store, and the app says so before.
 - EA-26: `S`, shares and opened releases are wiped after the combination and never stored.
 
 ## 8. Server (05)

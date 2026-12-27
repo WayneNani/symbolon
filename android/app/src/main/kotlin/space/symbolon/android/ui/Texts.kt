@@ -11,6 +11,7 @@ import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.AgentSecretInfo
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
+import space.symbolon.android.core.CreatedLink
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
@@ -69,6 +70,10 @@ object Texts {
     fun link(l: ShareLinkInfo, zone: ZoneId = ZoneId.systemDefault()): String =
         "${linkState(l.state)} · ${l.views} von ${l.maxViews} Aufrufen · gültig bis ${time(l.expiresAt, zone)}" +
             if (l.lastViewAt.isEmpty()) "" else " · zuletzt ${time(l.lastViewAt, zone)}"
+
+    /** A new link: it is on the clipboard and nowhere else. */
+    fun linkCopied(c: CreatedLink, zone: ZoneId = ZoneId.systemDefault()): String =
+        "Link kopiert. Die Zwischenablage wird nach ${c.clearsAfterSeconds} s geleert. Gültig bis ${time(c.expiresAt, zone)}."
 
     fun severity(s: String): String = when (s) {
         "alarm" -> "Alarm"

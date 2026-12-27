@@ -148,7 +148,9 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   welches Gerät fragt und wer es hinzugefügt hat, und bestätigt nach Rückfrage genau dieses. Danach schließt das
   wiederhergestellte Gerät die Wiederherstellung ab: der benutzte Code wird entfernt und beim Server gesperrt, das
   Konto bekommt neue Schlüssel. Bricht dieser Upload ab, sperrt sich die App; das nächste Entsperren macht weiter.
-  Die Bestätigung über die Verlaufsliste (`symbolon confirm --history`, CF-5) bleibt in der CLI.
+  Gibt es kein anderes Gerät mehr, zeigt „Kein anderes Gerät mehr …“ stattdessen alle Geräte und Codes, die das Konto je
+  hatte, die entfernten hervorgehoben; erst wer sie als die eigenen erkennt, bestätigt damit (CF-5, wie `symbolon confirm
+  --history`). Ein Alarm der Transparenz sperrt diesen Weg (CF-7).
 
 ### Entsperren und Sperren
 
@@ -750,9 +752,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 OI-70 (Wails v3), OI-71 (Windows: Schlüsselspeicher, Build; macOS: Signatur), OI-72 (TPM2 unter Linux: in der CLI seit
 2026-12-21; in der App erst mit einem TPM-Relay neben dem Geräte-Vermittler, weil ein roher `/dev/tpmrm0`-Deskriptor
-der Sandbox das ganze TPM gäbe, spec/07 KS-25), OI-203
-(Meldungen und Transparenz in der Android-App; die Bestätigung über die Historie, CF-5, bleibt bei der CLI),
-OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
+der Sandbox das ganze TPM gäbe, spec/07 KS-25), OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux und
 macOS; Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
 OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124

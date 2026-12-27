@@ -226,6 +226,8 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['startConfirmation', 'StartConfirmation', []],
   ['awaitConfirmation', 'AwaitConfirmation', []],
   ['cancelConfirmation', 'CancelConfirmation', []],
+  ['getAccountHistory', 'GetAccountHistory', []],
+  ['confirmByHistory', 'ConfirmByHistory', ['h', 'exact']],
   ['getConfirmationRequest', 'GetConfirmationRequest', ['c']],
   ['approveConfirmation', 'ApproveConfirmation', ['c', 'd']],
   ['getAccount', 'GetAccount', []],

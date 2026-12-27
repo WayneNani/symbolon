@@ -103,8 +103,8 @@ fun AttachmentRows(item: ItemDetail, writable: Boolean, busy: Boolean, vm: AppVi
     }
 }
 
-private val shareHours = listOf(1 to "1 Stunde", 24 to "1 Tag", 168 to "7 Tage", 720 to "30 Tage")
-private val shareViews = listOf(1, 2, 5, 10)
+internal val shareHours = listOf(1 to "1 Stunde", 24 to "1 Tag", 168 to "7 Tage", 720 to "30 Tage")
+internal val shareViews = listOf(1, 2, 5, 10)
 
 @Composable
 fun ShareScreen(state: UiState, vm: AppViewModel) {
@@ -150,31 +150,6 @@ fun ShareScreen(state: UiState, vm: AppViewModel) {
         item {
             OutlinedTextField(password, { password = it }, label = { Text("Passwort (optional)") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
-@Composable
-fun LinksScreen(state: UiState, vm: AppViewModel) {
-    TopBar(vm)
-    Heading("Geteilte Links")
-    if (state.links.isEmpty()) Text("Keine Links.")
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(state.links, key = { it.id }) { l ->
-            val created = Texts.time(l.createdAt)
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text("Erstellt $created")
-                    Small(Texts.link(l))
-                }
-                if (l.state == "active") {
-                    TextButton(
-                        onClick = { vm.askRevokeLink(l.id) }, enabled = !state.busy,
-                        modifier = Modifier.semantics { contentDescription = "Link vom $created widerrufen" },
-                    ) { Text("Widerrufen") }
-                }
-            }
-            HorizontalDivider()
         }
     }
 }

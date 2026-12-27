@@ -83,7 +83,7 @@ internal fun AppViewModel.backFromOrg(a: AppViewModel.Action, s: OrgScreen): Uni
         is OrgScreen.Page -> OrgScreen.All.takeIf { state.value.sharing.orgs.size > 1 }
         OrgScreen.All -> null
     }
-    if (to == null) return toVault()
+    if (to == null) return leave()
     leaveTo(to)
     if (to == OrgScreen.All) sharing { SharingState(orgs = it.orgs) }
 }

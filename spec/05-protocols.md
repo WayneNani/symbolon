@@ -109,8 +109,8 @@ confirmation (§3.1, CF-5), because only a confirmed device registers passkeys (
 
 ### 2.1 Security keys over CTAP2 (native clients without a browser, AP 2.3)
 
-Clients that have no platform passkey API with PRF (the CLI and the desktop app on Linux and macOS) talk to a FIDO2
-security key directly: CTAP 2.0/2.1 over USB HID (CTAPHID). The client takes the role that a browser plays for a web
+Clients that have no platform passkey API with PRF (the CLI, the desktop app on Linux and macOS) and the Android app, which
+needs no Google services for it, talk to a FIDO2 security key directly: CTAP 2.0/2.1 over USB HID (CTAPHID). The client takes the role that a browser plays for a web
 page: it builds the client data, chooses the RP ID, runs user verification and evaluates `hmac-secret`. macOS
 allows this without a signed app or an entitlement. Its AuthenticationServices needs both, offers the PRF of a
 security key only from macOS 26.4 on and shows a system dialog for every request, which rules out the silent probe of
@@ -136,7 +136,9 @@ and hybrid transports are not supported (OI-231).
   traffic, so a uhid device or a node on another bus is refused (`ctap.ErrDevice`) in the CLI as well. On macOS the
   client reads the same descriptor from IOKit (`IOHIDDevice`, `ReportDescriptor`) and refuses a device that has no
   `IOUSBHostInterface` above it in the kernel's device tree (a software device, whatever transport it claims) or whose
-  input reports are not 64 bytes; a build without cgo has no transport there (`ctap.ErrUnsupported`). It allocates a
+  input reports are not 64 bytes; a build without cgo has no transport there (`ctap.ErrUnsupported`). On Android the app
+  opens the HID interface of a USB device that the user allowed (`UsbManager`), alone and with 64-byte endpoints, and
+  passes its report descriptor and reports to the same Go code (`mobile/securitykeys.go`). It allocates a
   channel with `CTAPHID_INIT` and a random 8-byte nonce (a response with another nonce is ignored), sends CTAP2
   commands with `CTAPHID_CBOR`, follows `KEEPALIVE` (status `UPNEEDED` → the UI asks for a touch), sends
   `CTAPHID_CANCEL` when the user aborts and gives up after 60 s without an answer. The authenticator is not trusted to
@@ -228,7 +230,9 @@ and hybrid transports are not supported (OI-231).
   client shows the remaining retries (`getPINRetries`); after `PIN_INVALID` it asks again; `PIN_BLOCKED` and
   `PIN_AUTH_BLOCKED` stop with a message. The client never sets, changes or resets a PIN or the key.
 - SK-7 (sign-in and unlock on a new device, `symbolon unlock --key [--rp-id RPID]`; in the desktop app the setup
-  screen's way "sign in with a security key", which anchors the device's keys first as in §1.1): with an empty data
+  screen's way "sign in with a security key", which anchors the device's keys first as in §1.1; in the Android app
+  without anchors: a phone unlocks with its key store, and `passkey add` there makes the key a passkey only, no lock of
+  the phone): with an empty data
   directory and the RP ID the user gives (default `symbolon.space`, 02 RI-3), which the new device pins (07 RI-7):
   1. `ResolveAccount(handle)`; generate the session key (SV-1); `BeginWebAuthnLogin(account, session_key)` returns
      the options, the credential list (credential id → authority id) and the server nonce;

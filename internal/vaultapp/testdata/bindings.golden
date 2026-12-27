@@ -31,6 +31,7 @@ ChooseImportFile() (*ImportFile, error)
 CompareAgentMachine(string, string) (error)
 CompareDirectory(string, DirectorySource) ([]DirectorySuggestion, error)
 ConfirmAccount(string) (RecoveryCodesResult, error)
+ConfirmByHistory(string, string) (error)
 ConfirmGeneration(int) (error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
 CopyAgentCommand() (CopyResult, error)
@@ -60,6 +61,7 @@ FinishRecovery(string) (error)
 GeneratePassword() (string, error)
 GenerateSshKey(string, string, string, string) (string, error)
 GetAccount() (AccountInfo, error)
+GetAccountHistory() (AccountHistory, error)
 GetAgentChoices(string) ([]AgentChoice, error)
 GetAgentRequests() ([]AgentApproval, error)
 GetAgents() ([]AgentView, error)
@@ -189,6 +191,7 @@ WithdrawProposal(string, string, bool) (error)
 AccessPrincipal {name: string, role: string, orgMember: bool}
 AccountChange {seq: number, type: string, subject: string, kind: string}
 AccountChoice {id: string, handle: string, current: bool}
+AccountHistory {head: string, own: string, authorities: []PastAuthority}
 AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
 AgentApproval {id: string, hash: string, confirm: string, agent: string, agentFingerprint: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, allow: []AgentRule, broker: string, sshKey: string, totp: bool, purpose: string, requestedAt: string}
@@ -271,6 +274,7 @@ PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
 PairingRequestView {authorityId: string, name: string, storage: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
+PastAuthority {name: string, kind: string, count: number, addedAt: *string, addedBy: string, removedAt: *string, current: bool}
 PlannedVault {name: string, action: string}
 PolicySettingView {key: string, known: bool, old: *string, new: *string, changed: bool}
 ProposalChange {kind: string, member,omitempty: *string, accountId,omitempty: *string, key,omitempty: *string, keyState,omitempty: *string, oldRole,omitempty: *string, role,omitempty: *string, oldThreshold,omitempty: *number, threshold,omitempty: *number, settings,omitempty: []PolicySettingView, seq,omitempty: *number, hash,omitempty: *string, type,omitempty: *string}

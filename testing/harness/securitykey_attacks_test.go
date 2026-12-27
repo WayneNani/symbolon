@@ -54,9 +54,9 @@ func TestRule_SK_SecurityKeySignIn(t *testing.T) {
 			"pubKeyCredParams": []map[string]any{{"type": "public-key", "alg": -7}}}), ctap.DefaultRP)
 		logsOK(t, err)
 		salt := crypto.PRFSalt(account.PRFInput(s.account, authority))
-		reg, prf, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, co, salt[:], pinPrompt{})
+		reg, secrets, err := ctap.Enroll(ctx, auths[0], ctap.DefaultRP, co, [][]byte{salt[:]}, pinPrompt{})
 		logsOK(t, err)
-		out, err := d.AddPasskey(prf, authority, reg.CredentialID, reg.BackupEligible, "key")
+		out, err := d.AddPasskey(secrets.PRF, authority, reg.CredentialID, reg.BackupEligible, "key")
 		logsOK(t, err)
 		s.store(out)
 		return authority, reg.CredentialID
@@ -122,9 +122,9 @@ func TestRule_KS13_SubstitutedLockCredential(t *testing.T) {
 			"pubKeyCredParams": []map[string]any{{"type": "public-key", "alg": -7}}}), ctap.DefaultRP)
 		logsOK(t, err)
 		salt := crypto.PRFSalt(account.PRFInput(s.account, authority))
-		reg, prf, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, co, salt[:], pinPrompt{})
+		reg, secrets, err := ctap.Enroll(ctx, auths[0], ctap.DefaultRP, co, [][]byte{salt[:]}, pinPrompt{})
 		logsOK(t, err)
-		return reg.CredentialID, prf
+		return reg.CredentialID, secrets.PRF
 	}
 	genuine, other, unlisted := logs.NewID(), logs.NewID(), logs.NewID()
 	for _, id := range []logs.ID{genuine, other} {

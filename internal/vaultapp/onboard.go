@@ -365,9 +365,17 @@ func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
 	})
 }
 
-// recoverWith joins this installation by join with a new platform secret in the key store.
-func (a *App) recoverWith(ctx context.Context, o *onboarding,
-	join func(account.Options) (*account.Device, *account.Output, error)) error {
+// joinFunc makes the device of this installation with the options.
+type joinFunc func(account.Options) (*account.Device, *account.Output, error)
+
+// recoverWith is joinStored for a device that a recovery authority adds.
+func (a *App) recoverWith(ctx context.Context, o *onboarding, join joinFunc) error {
+	return a.joinStored(ctx, o, join, func(d *account.Device, out *account.Output) error { return a.joinRecovered(ctx, o, d, out) })
+}
+
+// joinStored joins this installation by join with a new platform secret in the key store, and publishes the device.
+func (a *App) joinStored(ctx context.Context, o *onboarding, join joinFunc,
+	publish func(*account.Device, *account.Output) error) error {
 	if a.cfg.Store == nil {
 		return keystore.ErrUnavailable
 	}
@@ -387,7 +395,7 @@ func (a *App) recoverWith(ctx context.Context, o *onboarding,
 		}
 		return err
 	}
-	if err := a.joinRecovered(ctx, o, d, out); err != nil {
+	if err := publish(d, out); err != nil {
 		a.dropOnboarding(ctx)
 		return err
 	}

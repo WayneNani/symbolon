@@ -193,8 +193,8 @@ class TextsAndEditorTest {
         fun text(message: String?) =
             AppViewModel.messageOf(BackendException(ErrorCode.of(message), ErrorCode.raw(message)))
         assertEquals("Symbolon ist gesperrt.", text("go.Universe\$proxyerror: locked"))
-        assertEquals("Etwas ist schiefgegangen (Code „rp-mismatch“).", text("rp-mismatch"))
-        assertEquals("Etwas ist schiefgegangen (Code „rp-mismatch“).", text("go.Universe\$proxyerror: rp-mismatch"))
+        assertEquals("Etwas ist schiefgegangen (Code „setup-refused“).", text("setup-refused"))
+        assertEquals("Etwas ist schiefgegangen (Code „setup-refused“).", text("go.Universe\$proxyerror: setup-refused"))
         for (m in listOf(null, "", "unknown", "open /data/x: No such file", "Mail von Alice", "a".repeat(41), "x: ")) {
             assertEquals(m, "Etwas ist schiefgegangen.", text(m))
         }

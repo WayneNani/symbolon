@@ -41,6 +41,7 @@ import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.TotpCode
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.TrashedItem
+import space.symbolon.android.core.Vault
 import space.symbolon.android.core.VaultAccess
 import space.symbolon.android.core.VaultBackend
 import space.symbolon.android.core.VaultGroup
@@ -77,8 +78,12 @@ sealed interface Screen {
     /** The share-link dialog of an item (spec/08). */
     data class Share(val itemId: String) : Screen
 
-    /** The account's share links. */
+    /** The other screens of the unlocked app, in groups. */
+    data object Menu : Screen
+
+    /** What came in for the account's requests, the requests and the share links; and the form of a new request. */
     data object Links : Screen
+    data object NewRequest : Screen
 
     /** Adding a new device of the account from this one (spec/05 PR-9, PR-10): code, scan, confirmation. */
     data object AddDevice : Screen
@@ -112,13 +117,19 @@ sealed interface Screen {
 
     /** Screens that show vault data: only while the core is unlocked. */
     val unlocked: Boolean
-        get() = this !is Loading && this !is Setup && this !is Pairing && this !is Locked
+        get() = this !is Loading && this !is Setup && this !is SetupStep && this !is Pairing && this !is Locked
 }
 
 /** A destructive step that waits for the user's confirmation in a dialog. */
 sealed interface Confirm {
     /** What the user has to tick before the yes, null without. */
     val check: String? get() = null
+
+    /** What the user has to type before the yes, null without. */
+    val input: Input? get() = null
+
+    /** A field that starts with [text]; with [expected] nothing else counts. */
+    data class Input(val label: String, val text: String = "", val expected: String? = null)
 
     data class Purge(val itemId: String, val title: String) : Confirm
     data class RestoreVersion(val itemId: String, val rev: Long) : Confirm
@@ -223,6 +234,11 @@ data class UiState(
     val agents: List<AgentRequest> = emptyList(),
     val agentList: List<AgentInfo> = emptyList(),
 
+    /** The user came through the menu: back goes there. */
+    val fromMenu: Boolean = false,
+    /** How many answers to requests the menu found waiting. */
+    val answers: Int = 0,
+    val account: AccountState = AccountState(),
     val sharing: SharingState = SharingState(),
     /** Stays until the user closes it, also when the access screen was left meanwhile. */
     val removed: Removed? = null,
@@ -248,6 +264,8 @@ data class UiState(
     /** The confirmation code of this device while it waits for the other one. */
     val confirmCode: String? = null,
 ) {
+    val writableVaults: List<Vault> get() = overview?.vaults.orEmpty().filter { it.writable }
+
     /** With [text] as the message; [ofVault] as in [messageOfVault]. */
     fun says(text: String?, ofVault: Boolean = false) = copy(message = text, messageOfVault = ofVault)
 
@@ -255,7 +273,11 @@ data class UiState(
     fun locked() = UiState(
         screen = if (screen.unlocked) Screen.Locked else screen,
         busy = busy,
-        message = if (backup != null) Texts.BACKUP_LOCKED else message.takeIf { !messageOfVault },
+        message = when {
+            backup != null -> Texts.BACKUP_LOCKED
+            account.codes != null -> AccountTexts.CODES_LOCKED
+            else -> message.takeIf { !messageOfVault }
+        },
         push = push,
         pushApp = pushApp,
         confirm = confirm.takeIf { it == Confirm.NewState },
@@ -274,7 +296,7 @@ data class UiState(
  */
 class AppViewModel(
     internal val backend: VaultBackend,
-    private val io: CoroutineDispatcher,
+    internal val io: CoroutineDispatcher,
     private val now: () -> Long = System::currentTimeMillis,
     private val push: PushController? = null,
     private val onUnlocked: () -> Unit = {},
@@ -291,22 +313,33 @@ class AppViewModel(
     init {
         viewModelScope.launch { backend.locks.collect { onLocked() } }
         viewModelScope.launch { backend.questions.collect { showBroken() } }
-        viewModelScope.launch {
-            action().run {
-                val setup = call { backend.setup() } ?: return@launch
-                val screen = when {
-                    setup.kind == "pairing" -> Screen.Pairing(setup.code, qrOf(setup.code))
-                    setup.kind == "new" -> Screen.Setup
-                    backend.lockState.value == LockState.UNLOCKED -> Screen.Vault
-                    else -> Screen.Locked
-                }
-                store.update { it.copy(screen = screen) }
-                if (screen == Screen.Vault) {
-                    refreshList()
-                    refreshOverview()
-                }
-            }
+        viewModelScope.launch { action().begin() }
+    }
+
+    /** Shows where this phone stands: without an account, pairing, locked or open. */
+    internal suspend fun Action.begin() {
+        val setup = call { backend.setup() } ?: return
+        val screen = when {
+            setup.kind == "pairing" -> Screen.Pairing(setup.code, qrOf(setup.code))
+            setup.kind == "new" -> Screen.Setup
+            backend.lockState.value == LockState.UNLOCKED -> Screen.Vault
+            else -> Screen.Locked
         }
+        store.update { it.copy(screen = screen) }
+        if (screen == Screen.Vault) {
+            refreshList()
+            refreshOverview()
+        }
+    }
+
+    /** Shows [screen] of the setup. */
+    internal fun showSetup(screen: Screen) = store.update { it.says(null).copy(screen = screen) }
+
+    /** This phone has an account now and is unlocked: shows the list, or the lock screen if it locked again meanwhile. */
+    internal suspend fun Action.enter() {
+        if (!show { it.says(null).copy(screen = Screen.Vault) }) return store.update { it.copy(screen = Screen.Locked) }
+        refreshList()
+        unlocked()
     }
 
     /** What the user or the app does, with the session it began in. */
@@ -317,8 +350,8 @@ class AppViewModel(
         /** The only way to vault data and to the screens of the unlocked app; false when the session is over. */
         fun show(change: (UiState) -> UiState): Boolean = store.show(session, change)
 
-        /** A message that says nothing about the vault; it also stands on the lock screen. */
-        fun say(text: String) = store.update { it.says(text) }
+        /** A message that says nothing about the vault; it also stands on the lock screen. [change] goes with it. */
+        fun say(text: String, change: (UiState) -> UiState = { it }) = store.update { change(it).says(text) }
 
         /** A message that names something of the vault or the clipboard: gone with the lock. */
         fun tell(text: String) = show { it.says(text, ofVault = true) }
@@ -391,12 +424,7 @@ class AppViewModel(
             store.update { it.copy(screen = Screen.Setup) }
             return@launch
         }
-        if (!show { it.copy(screen = Screen.Vault) }) {
-            store.update { it.copy(screen = Screen.Locked) } // paired, and locked again before the list came up
-            return@launch
-        }
-        refreshList()
-        unlocked()
+        enter()
     }
 
     /** The QR payload of a code; "" when the core refuses it (the code stays readable). */
@@ -500,19 +528,24 @@ class AppViewModel(
                 it.copy(screen = Screen.Alerts, acceptChecked = false, acceptAgain = false, transparency = null)
             }
             Screen.AgentList, Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
-            Screen.IdP, EmergencyScreen.Overview -> toVault()
+            Screen.IdP, Screen.Waiting, Screen.Contacts, EmergencyScreen.Overview -> leave()
+            Screen.Menu -> toVault()
+            Screen.NewRequest -> leaveTo(Screen.Links)
+            is SetupStep.Key, is AccountScreen.AddKey -> cancelKey()
+            is AccountScreen -> backFromAccount(this, s)
+            is SetupStep -> if (!state.value.busy) cancelSetup()
             // Back decides nothing (AG-10): the request stays open and comes back after the next check.
             Screen.Agents -> {
                 stopAgents()
-                toVault()
+                leave()
             }
             is Screen.Share -> open(s.itemId)
             Screen.AddDevice -> {
                 declinePairing()
-                toVault()
+                leaveTo(AccountScreen.Devices)
             }
             Screen.Scan -> show { it.copy(screen = Screen.AddDevice) }
-            Screen.Waiting, Screen.NewVault, Screen.Contacts, is Screen.Access -> toVault()
+            Screen.NewVault, is Screen.Access -> toVault()
             is Screen.AddMember -> leaveTo(Screen.Access(s.vaultId))
             is Screen.NewContact -> leaveTo(s.from)
             is Screen.Contact -> leaveTo(s.from)
@@ -527,19 +560,37 @@ class AppViewModel(
         }
     }
 
+    /** Leaves a page and everything on it: back to the menu if the user came from there. */
+    internal fun Action.leave() = if (state.value.fromMenu) openMenu() else toVault()
+
     internal fun Action.toVault() {
-        val shown = goTo(Screen.Vault) {
-            it.copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(), transparency = null,
-                confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
-                agentArmed = false, agentList = emptyList(), waiting = emptyList(), waitingNext = "", acceptProblem = null,
-                sharing = SharingState())
-        }
-        if (!shown) return
+        if (!goTo(Screen.Vault) { it.left().copy(fromMenu = false) }) return
         launch {
             refreshList()
             refreshOverview()
         }
     }
+
+    /** Opens the menu; its counts follow without holding up a tap. */
+    fun openMenu() {
+        val a = action()
+        if (!a.goTo(Screen.Menu) { it.left().copy(fromMenu = true) }) return
+        viewModelScope.launch {
+            a.refreshOverview()
+            val inbox = try {
+                withContext(io) { backend.requestInbox() }
+            } catch (_: BackendException) {
+                return@launch // the page of the links says why
+            }
+            a.show { it.copy(answers = inbox.size) }
+        }
+    }
+
+    /** Without what the pages show. */
+    private fun UiState.left() = copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(),
+        transparency = null, confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
+        agentArmed = false, agentList = emptyList(), waiting = emptyList(), waitingNext = "", acceptProblem = null,
+        account = AccountState(), sharing = SharingState())
 
     fun toggleReveal(fieldId: String) = launch {
         val item = state.value.item ?: return@launch
@@ -570,10 +621,10 @@ class AppViewModel(
     /** A new item in the vault listed, or in the first writable one. */
     fun newItem() = launch {
         if (state.value.overview == null) refreshOverview()
-        val writable = state.value.overview?.vaults.orEmpty().filter { it.writable }
+        val writable = state.value.writableVaults
         val vault = writable.firstOrNull { it.id == state.value.vaultId } ?: writable.firstOrNull()
         if (vault == null) {
-            tell("Es gibt keinen Tresor, in den du schreiben darfst.")
+            tell(NO_VAULT)
             return@launch
         }
         goTo(Screen.Edit(null)) { it.copy(editor = EditorState.create(vault.id)) }
@@ -695,9 +746,10 @@ class AppViewModel(
 
     fun dismissConfirm() = store.update { it.copy(confirm = null) }
 
-    /** Runs the step the user confirmed. */
-    fun confirm() = launch {
+    /** Runs the step the user confirmed, with what was [typed] for it. */
+    fun confirm(typed: String = "") = launch {
         val c = state.value.confirm ?: return@launch
+        if (typed != (c.input?.expected ?: typed)) return@launch
         store.update { it.copy(confirm = null) }
         when (c) {
             is Confirm.Purge -> {
@@ -718,7 +770,7 @@ class AppViewModel(
             is Confirm.RevokeLink -> {
                 call { backend.revokeShareLink(c.id) } ?: return@launch
                 say("Link widerrufen.")
-                reloadLinks()
+                reloadLinks(this)
             }
             is Confirm.RevokeAgent -> {
                 if (call { backend.revokeAgent(c.agent.id) } != null) tell(Texts.agentRevoked(c.agent))
@@ -733,6 +785,8 @@ class AppViewModel(
             }
             is OrgConfirm -> changeOrg(this, c)
             is EmergencyConfirm -> changeEmergency(this, c)
+            is AccountConfirm -> changeAccount(this, c, typed)
+            is RequestConfirm -> changeRequest(this, c, typed)
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
                 if (done) say(Texts.decided(c.alert))
@@ -769,11 +823,11 @@ class AppViewModel(
         }
         val here = onScreen()
         show { it.copy(confirmCode = null) }
-        if (done) say("Dieses Gerät ist bestätigt.")
+        if (done) say(AccountTexts.CONFIRMED)
         if (here) toVault()
     }
 
-    private fun Action.cancelConfirmation() {
+    internal fun Action.cancelConfirmation() {
         if (state.value.confirmCode == null) return
         show { it.copy(confirmCode = null) }
         launch { call { backend.cancelConfirmation() } }
@@ -1120,19 +1174,8 @@ class AppViewModel(
             sh.hours, sh.views, password, key && sh.allowKey)
         val c = call { backend.createShareLink(item.id, draft) } ?: return@launch
         show { it.copy(share = null) }
-        tell("Link kopiert. Die Zwischenablage wird nach ${c.clearsAfterSeconds} s geleert. Gültig bis " +
-            "${Texts.time(c.expiresAt)}.")
+        tell(Texts.linkCopied(c))
         showItem(item.id)
-    }
-
-    fun openLinks() = launch {
-        val l = call { backend.shareLinks() } ?: return@launch
-        goTo(Screen.Links) { it.copy(links = l) }
-    }
-
-    private suspend fun Action.reloadLinks() {
-        val l = call { backend.shareLinks() } ?: return
-        show { it.copy(links = l) }
     }
 
     fun askRevokeLink(id: String) {
@@ -1184,7 +1227,8 @@ class AppViewModel(
         show { it.copy(pairRequest = null) }
         callPairing { backend.approvePairing(r.authorityId) } ?: return@launch
         tell("„${r.name}“ ist jetzt ein Gerät deines Kontos.")
-        toVault()
+        if (state.value.screen == Screen.AddDevice) leaveTo(AccountScreen.Devices)
+        reloadDevices(this)
     }
 
     /** Drops the request shown (at once, so that a following navigation sees none) and tells the core. */
@@ -1279,7 +1323,7 @@ class AppViewModel(
      */
     fun agentsRequested() {
         when (state.value.screen) {
-            Screen.Vault, Screen.Agents -> openAgents()
+            Screen.Vault, Screen.Menu, Screen.Agents -> openAgents()
             else -> if (state.value.screen.unlocked) {
                 action().say("Ein Agent wartet auf eine Entscheidung: Menü → „$AGENTS_MENU“.")
             }
@@ -1639,6 +1683,8 @@ class AppViewModel(
 
         const val MIN_TOTP_WAIT = 250L
 
+        const val NO_VAULT = "Es gibt keinen Tresor, in den du schreiben darfst."
+
         /** The menu entry of the approval screen. */
         const val AGENTS_MENU = "Anfragen von Agenten"
 
@@ -1726,6 +1772,22 @@ class AppViewModel(
                     "„Kontakte“ und wähle dort „Beim Server prüfen“."
             ErrorCode.TOO_FEW_ADMINS ->
                 "So blieben zu wenige Besitzer und Admins übrig, um später noch etwas zu ändern. Es wurde nichts geändert."
+            ErrorCode.RP_MISMATCH ->
+                "Der Server nutzt für Passkeys eine andere Domain als angegeben. Prüfe sie unter „Erweitert“."
+            ErrorCode.PIN_REQUIRED -> "Der Security Key braucht seine PIN."
+            ErrorCode.PIN_INVALID ->
+                "Diese PIN stimmt nicht. Nach zu vielen falschen Versuchen sperrt sich der Security Key."
+            ErrorCode.SECURITY_KEY ->
+                "Das hat mit dem Security Key nicht geklappt. Steck genau einen ein und berühre ihn, wenn er blinkt. Nach zu " +
+                    "vielen falschen PINs ist er gesperrt."
+            ErrorCode.KEY_UNSUITABLE ->
+                "Dieser Security Key geht nicht: Er braucht eine PIN oder einen Fingerabdruck und die Funktion „hmac-secret“."
+            ErrorCode.KEY_UNCONFIRMED ->
+                "Es wurde nichts hinzugefügt: Die Herkunft dieses Security Keys ist nicht bestätigt."
+            ErrorCode.KEY_ENROLLED -> "Dieser Security Key ist schon in deinem Konto eingetragen."
+            ErrorCode.KEY_UNKNOWN ->
+                "Dieser Security Key ist nicht in diesem Konto eingetragen. Nimm einen anderen oder geh einen anderen Weg."
+            ErrorCode.KEY_BUSY -> "Der Security Key arbeitet noch. Warte kurz und versuche es noch einmal."
             ErrorCode.IDP_LOGIN ->
                 "Diese Organisation verlangt erst eine Anmeldung bei ihrem Identitätsanbieter: Menü → „Anmeldung bei " +
                     "Organisationen“."

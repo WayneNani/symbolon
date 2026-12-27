@@ -109,6 +109,8 @@ type session struct {
 	// viewed holds, per org, the head of the log that the last admin view showed: roles, groups and the threshold are changed on
 	// that state only (03 QU-4a).
 	viewed map[logs.ID]logs.LogRef
+	// answers holds the submissions that the last inbox showed (links.go): only those are read out and imported.
+	answers map[answerID]*answer
 	// drafts holds, per org, the policy that previewPolicy showed last (family.go).
 	drafts map[logs.ID]policyDraft
 	// pending are the shared vaults that wait for the acceptance of their owner, as the last sync found them; waiting

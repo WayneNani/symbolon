@@ -203,12 +203,8 @@ func (s *session) copyOf(id string, d ItemDraft) (*items.Plain, error) {
 			return nil, err
 		}
 	}
-	policy, err := s.eng.HeldPolicy(e.vault)
-	if err != nil {
+	if err := devicelayer.MayExport(s.eng, e.vault); err != nil {
 		return nil, err
-	}
-	if policy != nil && !policy.Export {
-		return nil, CodeNoCopies
 	}
 	p, err := plainFromDraft(d, e.plain, e.rev.Header.Rev)
 	if err != nil {

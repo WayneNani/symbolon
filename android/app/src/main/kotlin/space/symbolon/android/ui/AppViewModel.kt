@@ -12,10 +12,12 @@ import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BackendException
+import space.symbolon.android.core.Backup
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.Contact
 import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.DiffEntry
+import space.symbolon.android.core.EmergencyView
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.ExposedItem
 import space.symbolon.android.core.History
@@ -115,6 +117,9 @@ sealed interface Screen {
 
 /** A destructive step that waits for the user's confirmation in a dialog. */
 sealed interface Confirm {
+    /** What the user has to tick before the yes, null without. */
+    val check: String? get() = null
+
     data class Purge(val itemId: String, val title: String) : Confirm
     data class RestoreVersion(val itemId: String, val rev: Long) : Confirm
     data class RemoveAttachment(val itemId: String, val attachmentId: String, val name: String) : Confirm
@@ -147,7 +152,7 @@ data class ShareState(
     val allowKey: Boolean = false,
 )
 
-/** What the screens of the contacts, of one vault's access and of the orgs show; leaving them drops all of it at once. */
+/** What the screens of the contacts, one vault's access, the orgs and the emergency access show; leaving them drops it all. */
 data class SharingState(
     val contacts: List<Contact> = emptyList(),
     /** What the server shows for the contact on screen. */
@@ -162,6 +167,7 @@ data class SharingState(
     /** The account's orgs, and the one on screen unless it still waits for its admission. */
     val orgs: List<Org> = emptyList(),
     val org: OrgView? = null,
+    val emergency: EmergencyView? = null,
 )
 
 /** The items that [name] could read before the removal. */
@@ -220,6 +226,8 @@ data class UiState(
     val sharing: SharingState = SharingState(),
     /** Stays until the user closes it, also when the access screen was left meanwhile. */
     val removed: Removed? = null,
+    /** The backup just written; its code is shown until the user wrote it down. */
+    val backup: Backup? = null,
 
     /** The agent request on the approval screen; the screen is keyed by its hash (AG-10). */
     val agentShown: AgentRequest? = null,
@@ -247,7 +255,7 @@ data class UiState(
     fun locked() = UiState(
         screen = if (screen.unlocked) Screen.Locked else screen,
         busy = busy,
-        message = if (messageOfVault) null else message,
+        message = if (backup != null) Texts.BACKUP_LOCKED else message.takeIf { !messageOfVault },
         push = push,
         pushApp = pushApp,
         confirm = confirm.takeIf { it == Confirm.NewState },
@@ -445,7 +453,7 @@ class AppViewModel(
     }
 
     /** Counts, vaults and the alarm of the notification area (the banner on every screen). */
-    private suspend fun Action.refreshOverview() {
+    internal suspend fun Action.refreshOverview() {
         val o = call { backend.overview() } ?: return
         show { it.copy(overview = o) }
     }
@@ -492,7 +500,7 @@ class AppViewModel(
                 it.copy(screen = Screen.Alerts, acceptChecked = false, acceptAgain = false, transparency = null)
             }
             Screen.AgentList, Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
-            Screen.IdP -> toVault()
+            Screen.IdP, EmergencyScreen.Overview -> toVault()
             // Back decides nothing (AG-10): the request stays open and comes back after the next check.
             Screen.Agents -> {
                 stopAgents()
@@ -514,6 +522,7 @@ class AppViewModel(
                 toVault()
             }
             is OrgScreen -> backFromOrg(this, s)
+            EmergencyScreen.Setup -> leaveTo(EmergencyScreen.Overview)
             else -> Unit
         }
     }
@@ -592,7 +601,9 @@ class AppViewModel(
 
     fun saveEditor() = launch {
         save { e, draft ->
-            if (e.itemId == null) {
+            if (e.newKey != null) {
+                backend.generateSshKey(e.vaultId, draft.title, e.newKey.comment, e.newKey.kind)
+            } else if (e.itemId == null) {
                 backend.createItem(e.vaultId, draft)
             } else {
                 backend.updateItem(e.itemId, draft)
@@ -624,8 +635,13 @@ class AppViewModel(
         // The lock drops the typed values and may cut the call off: whether it was stored is then open.
         val failure = { x: BackendException ->
             unread = x.code == ErrorCode.SAVED_UNREAD
-            lost = x.code == ErrorCode.WRITE_LOST || (lost && x.code != ErrorCode.NO_COPIES)
-            if (store.current(session)) messageOf(x) else SAVE_CUT_OFF
+            // A key that was never made has nothing to save elsewhere.
+            lost = e.newKey == null && (x.code == ErrorCode.WRITE_LOST || (lost && x.code != ErrorCode.NO_COPIES))
+            when {
+                !store.current(session) -> SAVE_CUT_OFF
+                e.newKey != null && x.code == ErrorCode.INVALID -> Texts.SSH_COMMENT_INVALID
+                else -> messageOf(x)
+            }
         }
         val id = call(failure) { write(e, draft) }
         if (unread) { // stored: the input is not kept, so that it is not saved twice
@@ -716,6 +732,7 @@ class AppViewModel(
                 reloadSharing() // also after a failure: the server may refuse the account already
             }
             is OrgConfirm -> changeOrg(this, c)
+            is EmergencyConfirm -> changeEmergency(this, c)
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
                 if (done) say(Texts.decided(c.alert))
@@ -1045,6 +1062,23 @@ class AppViewModel(
             return@launch
         }
         tell("„$name“ gespeichert.")
+    }
+
+    /** Writes the encrypted backup into the created document. One whose code nobody saw is of no use: it goes ([discard]). */
+    fun saveBackup(open: () -> Int, discard: () -> Unit) = launch {
+        val b = call({ if (live) messageOf(it) else Texts.BACKUP_CUT_OFF }) {
+            val fd = open()
+            if (fd < 0) throw BackendException(ErrorCode.UNAVAILABLE)
+            backend.backup(fd)
+        }
+        if (b != null && show { it.copy(backup = b) }) return@launch
+        withContext(io) { discard() }
+        if (b != null) say(Texts.BACKUP_CUT_OFF)
+    }
+
+    /** The user wrote the code down. */
+    fun closeBackup() {
+        action().show { it.copy(backup = null) }
     }
 
     fun askRemoveAttachment(attachmentId: String) {
@@ -1527,16 +1561,20 @@ class AppViewModel(
     internal fun Action.leaveTo(screen: Screen) =
         show { it.copy(screen = screen, sharing = it.sharing.copy(check = null, problem = null)) }
 
-    /** Loads the access or the org shown anew, or the contacts; nothing if their screens were left meanwhile. */
+    /** Loads the access, org, emergency access or contacts shown anew; nothing if their screens were left meanwhile. */
     internal suspend fun Action.reloadSharing() {
         val vault = state.value.sharing.access?.id
         val org = state.value.sharing.org?.id
+        val emergency = state.value.sharing.emergency
         if (vault != null) {
             val a = call { backend.vaultAccess(vault) } ?: return
             sharing { if (it.access?.id == vault) it.copy(access = a) else it }
         } else if (org != null) {
             val v = call { backend.org(org) } ?: return
             sharing { if (it.org?.id == org) it.copy(org = v) else it }
+        } else if (emergency != null) {
+            val v = call { backend.emergency() } ?: return
+            sharing { if (it.emergency != null) it.copy(emergency = v) else it }
         } else if (state.value.sharing.contacts.isNotEmpty()) {
             val l = call { backend.contacts() } ?: return
             sharing { if (it.contacts.isEmpty()) it else it.copy(contacts = l) }

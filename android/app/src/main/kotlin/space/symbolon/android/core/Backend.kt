@@ -104,6 +104,9 @@ interface VaultBackend {
 
     fun generatePassword(): String
     fun createItem(vaultId: String, draft: ItemDraft): String
+
+    /** Creates an item with a new key of [kind] and returns its id; [ErrorCode.INVALID]: the comment does not work. */
+    fun generateSshKey(vaultId: String, title: String, comment: String, kind: String): String
     fun updateItem(itemId: String, draft: ItemDraft)
 
     /**
@@ -298,6 +301,30 @@ interface VaultBackend {
 
     /** Releases the accounts that [OrgView.stuck] named (spec/03 AN-4). */
     fun releaseOrg(orgId: String)
+
+    // Emergency access (spec/12).
+
+    /** The emergency access of the account and the requests; only a request of the last answer can be approved. */
+    fun emergency(): EmergencyView
+
+    /** Gives the accounts, compared contacts, a share each: [threshold] of them open this account after [days]. */
+    fun setupEmergency(accountIds: List<String>, threshold: Int, days: Int)
+
+    /** Uploads the shares of a setup that broke off. */
+    fun finishEmergency()
+
+    /** Ends the own emergency access and refuses the open requests; the account keys change. */
+    fun revokeEmergency()
+    fun requestEmergency(ownerId: String)
+
+    /** Releases the own share; [ErrorCode.CHANGED]: another request under this id by now. */
+    fun approveEmergency(requestId: String, hash: String)
+
+    /**
+     * Writes the encrypted backup of all vaults into the document open as [fd] (write) after asking for the user (spec/05
+     * EX-3). On an error the document may hold a part.
+     */
+    fun backup(fd: Int): Backup
 
     /** The table that opens the hints of pings while the app is locked (AG-30). It holds keys: stored encrypted only. */
     fun agentHints(): ByteArray
@@ -598,6 +625,47 @@ data class Approval(val done: Boolean, val approvals: Int, val needed: Long)
 
 /** An org after its invitation was redeemed; [owner] is the account to compare, null for an org known from before. */
 data class OrgJoined(val orgId: String, val name: String, val owner: Contact?)
+
+/**
+ * The emergency access (spec/12): the own one, null without; the accounts that chose this one as a trustee; and the open
+ * requests. [incomplete]: the server lists more than the core reads.
+ */
+data class EmergencyView(
+    val setup: EmergencySetup? = null,
+    val trusts: List<EmergencyTrust> = emptyList(),
+    val requests: List<EmergencyRequest> = emptyList(),
+    val incomplete: Boolean = false,
+)
+
+/** [threshold] of the [trustees] (names) open the account together after [waitDays], once they hold their shares ([ready]). */
+data class EmergencySetup(val trustees: List<String>, val threshold: Int, val waitDays: Int, val ready: Boolean)
+
+/** An account whose trustee this one is; [threshold] is 0 if its terms could not be checked. */
+data class EmergencyTrust(val id: String, val name: String, val threshold: Int, val waitDays: Int)
+
+/**
+ * A request; [state] is "own" (against this account), "mine" (made by it), "waiting" (until [releaseAt]), "ready" (to
+ * approve), "released", "unchecked" or "invalid". [shares] of the [needed] ones are there for "mine", [needed] is 0 if
+ * unknown.
+ */
+data class EmergencyRequest(
+    val id: String,
+    /** Names the request behind the id for [Backend.approveEmergency]. */
+    val hash: String,
+    val state: String,
+    val ownerId: String,
+    val owner: String,
+    val requester: String,
+    val seen: String = "",
+    val releaseAt: String = "",
+    val shares: Int = 0,
+    val needed: Int = 0,
+)
+
+/** A written backup: the [code] that opens it, stored nowhere, and the names of the vaults [left] out. */
+data class Backup(val code: String, val left: List<String>) {
+    override fun toString(): String = "Backup(redacted)"
+}
 
 data class Overview(
     val allCount: Int,

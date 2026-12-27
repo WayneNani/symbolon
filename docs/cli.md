@@ -1139,8 +1139,7 @@ symbolon emergency approve 3fa2c1d4       # erst nach der Wartezeit auf diesem G
 - Vor dem Freigeben fragt die CLI, ob du die Inhaberin persönlich oder telefonisch erreicht hast. Ist sie wohlauf,
   gib nicht frei und sag ihr Bescheid.
 - Alice sieht jede offene Anfrage bei jedem Lauf der CLI als Warnung, auch eine, die sich nicht prüfen lässt
-  (`INVALID`, `NOT CHECKED`), und einen Hinweis, wenn der Server mehr Anfragen hat, als die CLI liest (EA-22, EA-32). Die Desktop- und
-  die Android-App zeigen Notfallanfragen noch nicht. Ihr Widerspruch entfernt die Notfall-Autorität und
+  (`INVALID`, `NOT CHECKED`), und einen Hinweis, wenn der Server mehr Anfragen hat, als die CLI liest (EA-22, EA-32). Ihr Widerspruch entfernt die Notfall-Autorität und
   rotiert die Kontoschlüssel: Anteile, die die Vertrauenspersonen halten, sind danach wertlos.
 - `combine` setzt die Anteile nur auf Bobs Gerät zusammen und legt in einem leeren Verzeichnis ein **unbestätigtes**
   Gerät für Alices Konto an (wie `recover`). Alices Geräte melden das bei jedem Lauf.

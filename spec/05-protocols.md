@@ -1317,7 +1317,9 @@ signature = Sign(authority, "account-delete", DeleteAccount)
   `SymWriter`); vectors `spec/test-vectors/export.json`. `symbolon import` reads both forms (11 IE-23).
 - EX-4 (plaintext only on request): `--plaintext` writes the JSON directly, only after the user typed `plaintext`
   at a warning that the file contains every secret in clear; files are created with mode 0600 and never
-  overwritten.
+  overwritten. An app asks again for what opens the device before every export (the key store's prompt; without a copy
+  there, one of the device's security keys with verification, 07 KS-10), says that a file is in clear, and names the
+  vaults that are not in it; the Android app writes only the encrypted export.
 
 ### 15.3 Audit per fetch
 

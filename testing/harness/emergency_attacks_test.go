@@ -165,7 +165,7 @@ func TestAttack_EA_KMinusOne(t *testing.T) {
 	id := s.request(t, 0)
 	s.see(t, 1)
 	n.clock += emWait
-	noErr(t, t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), id))
+	noErr(t, approve(n.ctx, t2.e, t2.d, t2.em(), id))
 	before := s.owner.d.Log().Len()
 	_, err := t1.e.CombineEmergency(n.ctx, t1.d, t1.em(), id)
 	wantAny(t, "k-1 shares", err, emergency.ErrShares)
@@ -206,16 +206,16 @@ func TestAttack_EA_EarlyActivation(t *testing.T) {
 		t.Fatalf("view %+v", v)
 	}
 	first := n.clock
-	wantAny(t, "at first sight", t2.e.ApproveEmergency(n.ctx, t2.d, old, id), emergency.ErrWaiting)
+	wantAny(t, "at first sight", approve(n.ctx, t2.e, t2.d, old, id), emergency.ErrWaiting)
 	n.clock = first + emWait - 1
 	t2.reopen()
 	_, _ = t2.e.EmergencyRequests(n.ctx, old) // served again: the first sight stays
-	wantAny(t, "one second early, after a restart", t2.e.ApproveEmergency(n.ctx, t2.d, old, id), emergency.ErrWaiting)
+	wantAny(t, "one second early, after a restart", approve(n.ctx, t2.e, t2.d, old, id), emergency.ErrWaiting)
 	if r, _ := n.back.Session(n.acct(s.trustees[0].d)).ListEmergencyReleases(n.ctx, id); len(r) != 0 {
 		t.Fatal("released early")
 	}
 	n.clock = first + emWait
-	noErr(t, t2.e.ApproveEmergency(n.ctx, t2.d, old, id))
+	noErr(t, approve(n.ctx, t2.e, t2.d, old, id))
 	act, err := s.trustees[0].e.CombineEmergency(n.ctx, s.trustees[0].d, s.trustees[0].em(), id)
 	noErr(t, err)
 	act.Secret.Wipe()
@@ -240,11 +240,11 @@ func TestAttack_EA_SuppressedVeto(t *testing.T) {
 	noErr(t, err)
 	n.clock += emWait
 	t2.e = openWith(t, t2, &staleLog{Transport: t2.transport(), account: ownerID, n: preVeto})
-	err = t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), id)
+	err = approve(n.ctx, t2.e, t2.d, t2.em(), id)
 	wantAny(t, "trustee that saw the veto", err, logs.ErrRollback, sync.ErrRollback)
 	// t3 never synced after the veto: the suppression works against it
 	t3.e = openWith(t, t3, &staleLog{Transport: t3.transport(), account: ownerID, n: preVeto})
-	noErr(t, t3.e.ApproveEmergency(n.ctx, t3.d, t3.em(), id))
+	noErr(t, approve(n.ctx, t3.e, t3.d, t3.em(), id))
 	t1.e = openWith(t, t1, &staleLog{Transport: t1.transport(), account: ownerID, n: preVeto})
 	act, err := t1.e.CombineEmergency(n.ctx, t1.d, t1.em(), id)
 	noErr(t, err)
@@ -321,7 +321,7 @@ func TestAttack_EA_ForgedTrustee(t *testing.T) {
 		t.Fatalf("forged request shown as %+v", v)
 	}
 	n.clock += emWait
-	wantAny(t, "approve the forged request", t2.e.ApproveEmergency(n.ctx, t2.d, evil, fid), emergency.ErrNotTrustee)
+	wantAny(t, "approve the forged request", approve(n.ctx, t2.e, t2.d, evil, fid), emergency.ErrNotTrustee)
 
 	// a genuine request of t1 re-labelled for another authority
 	id := s.request(t, 0)
@@ -331,7 +331,7 @@ func TestAttack_EA_ForgedTrustee(t *testing.T) {
 		}
 		return l
 	}}
-	wantAny(t, "re-labelled request", t2.e.ApproveEmergency(n.ctx, t2.d, relabel, id), emergency.ErrRequest)
+	wantAny(t, "re-labelled request", approve(n.ctx, t2.e, t2.d, relabel, id), emergency.ErrRequest)
 
 	// a share envelope sealed by mallory instead of the owner's identity
 	forgedShare := &evilEmergency{EmergencyTransport: t2.em(), shares: func(l []sync.EmergencyShare) []sync.EmergencyShare {
@@ -342,7 +342,7 @@ func TestAttack_EA_ForgedTrustee(t *testing.T) {
 	}}
 	s.see(t, 1)
 	n.clock += emWait
-	wantAny(t, "forged share", t2.e.ApproveEmergency(n.ctx, t2.d, forgedShare, id), emergency.ErrEnvelope)
+	wantAny(t, "forged share", approve(n.ctx, t2.e, t2.d, forgedShare, id), emergency.ErrEnvelope)
 	if sh, err := t2.e.EmergencyShares(n.ctx, t2.d, forgedShare); err != nil || len(sh.Shares) != 0 {
 		t.Fatalf("forged share listed: %v %v", sh, err)
 	}
@@ -389,7 +389,7 @@ func TestAttack_EA_SupersededRequester(t *testing.T) {
 	}
 	wantAny(t, "view of the superseded request", v[0].Err, emergency.ErrSuperseded)
 	n.clock += emWait
-	wantAny(t, "approve the superseded request", t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), id), emergency.ErrSuperseded)
+	wantAny(t, "approve the superseded request", approve(n.ctx, t2.e, t2.d, t2.em(), id), emergency.ErrSuperseded)
 	if r, _ := n.back.Session(n.acct(t1.d)).ListEmergencyReleases(n.ctx, id); len(r) != 0 {
 		t.Fatal("released to the superseded identity")
 	}
@@ -415,7 +415,7 @@ func TestAttack_EA_WrongRelease(t *testing.T) {
 	noErr(t, t2.em().PutEmergencyRelease(n.ctx, id, bad))
 	_, err = t1.e.CombineEmergency(n.ctx, t1.d, t1.em(), id)
 	wantAny(t, "own share and a wrong release", err, emergency.ErrShares)
-	noErr(t, t3.e.ApproveEmergency(n.ctx, t3.d, t3.em(), id))
+	noErr(t, approve(n.ctx, t3.e, t3.d, t3.em(), id))
 	wrongFirst := &evilEmergency{EmergencyTransport: t1.em(), releases: func(l []sync.EmergencyRelease) []sync.EmergencyRelease {
 		var out, good []sync.EmergencyRelease
 		for _, r := range l {
@@ -442,14 +442,14 @@ func TestAttack_EA_SecondRelease(t *testing.T) {
 	id := s.request(t, 0)
 	s.see(t, 1)
 	n.clock += emWait
-	noErr(t, t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), id))
+	noErr(t, approve(n.ctx, t2.e, t2.d, t2.em(), id))
 	again := logs.NewID()
 	r, _ := emergency.ParseRequest(requestBytes(t, t1, id))
 	_, err := n.back.Session(n.acct(t1.d)).CreateEmergencyRequest(n.ctx, again, n.acct(s.owner.d), r.Authority,
 		requestBytes(t, t1, id))
 	noErr(t, err)
 	n.back.SetEmergencyCreated(again, 1) // the server's waiting period is over at once
-	wantAny(t, "release for the same request again", t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), again),
+	wantAny(t, "release for the same request again", approve(n.ctx, t2.e, t2.d, t2.em(), again),
 		emergency.ErrReleased)
 	if rel, _ := n.back.Session(n.acct(t1.d)).ListEmergencyReleases(n.ctx, again); len(rel) != 0 {
 		t.Fatal("released twice")
@@ -482,7 +482,7 @@ func TestAttack_EA_RequestFlood(t *testing.T) {
 	}
 	s.request(t, 0)                                // the expired requests no longer count
 	n.back.SetEmergencyCreated(id, n.clock-emWait) // the server revives t2's request, the waiting period "over"
-	wantAny(t, "release after the window", t3.e.ApproveEmergency(n.ctx, t3.d, t3.em(), id), emergency.ErrExpired)
+	wantAny(t, "release after the window", approve(n.ctx, t3.e, t3.d, t3.em(), id), emergency.ErrExpired)
 	if r, _ := n.back.Session(n.acct(s.trustees[1].d)).ListEmergencyReleases(n.ctx, id); len(r) != 0 {
 		t.Fatal("released for an expired request")
 	}
@@ -572,7 +572,7 @@ func TestRule_AL14_EmergencySigner(t *testing.T) {
 	id := s.request(t, 0)
 	s.see(t, 1)
 	n.clock += emWait
-	noErr(t, t2.e.ApproveEmergency(n.ctx, t2.d, t2.em(), id))
+	noErr(t, approve(n.ctx, t2.e, t2.d, t2.em(), id))
 	act, err := t1.e.CombineEmergency(n.ctx, t1.d, t1.em(), id)
 	noErr(t, err)
 	defer act.Secret.Wipe()
@@ -606,4 +606,16 @@ func TestRule_AL14_EmergencySigner(t *testing.T) {
 		sync.Append{Seq: bad.Seq, Prev: bad.Prev, Hash: h, Bytes: bad.Encode()}))
 	_, err = s.owner.e.SyncAccount(n.ctx)
 	wantAny(t, "entry signed by the emergency authority", err, logs.ErrUnauthorised)
+}
+
+// approve releases the share of e for the request that the server lists under id, as a client that showed it.
+func approve(ctx context.Context, e *sync.Engine, d *account.Device, et sync.EmergencyTransport, id logs.ID) error {
+	var shown logs.Hash
+	list, _ := et.ListEmergencyRequests(ctx)
+	for _, l := range list.Requests {
+		if r, err := emergency.ParseRequest(l.Request); err == nil && l.ID == id {
+			shown = r.Hash()
+		}
+	}
+	return e.ApproveEmergency(ctx, d, et, id, shown)
 }

@@ -139,10 +139,14 @@ func derefName(name *string, id logs.ID) string {
 // removeData removes the device record and every file of the data directory this app writes (AD-8); the directory
 // itself stays.
 func (a *App) removeData() error {
-	errs := []error{os.RemoveAll(filepath.Join(a.cfg.Dir, fileDevice))}
+	errs := []error{os.RemoveAll(filepath.Join(a.dir, fileDevice))}
 	for _, name := range dataFiles() {
-		errs = append(errs, os.RemoveAll(filepath.Join(a.cfg.Dir, name)))
+		errs = append(errs, os.RemoveAll(filepath.Join(a.dir, name)))
 	}
+	if a.dir != a.cfg.Dir {
+		errs = append(errs, os.RemoveAll(a.dir))
+	}
+	a.enter(a.cfg.Dir) // back to the own account
 	return errors.Join(errs...)
 }
 

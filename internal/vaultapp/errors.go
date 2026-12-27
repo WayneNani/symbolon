@@ -5,11 +5,14 @@ import (
 	"errors"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/autotype"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/emergency"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sharelink"
@@ -44,6 +47,8 @@ const (
 	// nothing was decided. Only the mobile surface returns it (Mobile.DecideAgent): its screen shows the request
 	// anew, while the desktop dialog simply shows what the next poll finds (CodeIntegrity there).
 	CodeChanged Code = "changed"
+	// CodeAccountOpen: this installation has the account already (12 EA-24).
+	CodeAccountOpen Code = "account-open"
 	// CodeNoPairingWindow: the server refused the new device's pairing request because no device of the account
 	// opened a pairing window (05 PR-11): start "add device" on an existing device first.
 	CodeNoPairingWindow Code = "no-pairing-window"
@@ -127,6 +132,13 @@ var codeMap = []struct {
 	{devicelayer.ErrSavedUnread, CodeSavedUnread}, // before the errors that they explain
 	{devicelayer.ErrWriteLost, CodeWriteLost},
 	{devicelayer.ErrKeyPending, CodeKeyPending},
+	{devicelayer.ErrExportForbidden, CodeNoCopies},
+	{devicelayer.ErrItemChanged, CodeChanged},
+	{devicelayer.ErrSecretAuthor, CodeInvalid},
+	{devicelayer.ErrSecretShort, CodeInvalid},
+	{agent.ErrSecretItem, CodeInvalid},
+	{machine.ErrTrust, CodeInvalid},
+	{machine.ErrFingerprint, CodeInvalid},
 	{devicelayer.ErrNotSaved, CodeVaultBusy},
 	{sync.ErrNotStored, CodeNotStored},
 	{sync.ErrGeneration, CodeGeneration},
@@ -151,6 +163,15 @@ var codeMap = []struct {
 	{sync.ErrStale, CodeChanged},
 	{sync.ErrIdPLogin, CodeIdPLogin},
 	{sync.ErrMachines, CodeInvalid},
+	{sync.ErrTrustee, CodeInvalid},
+	{emergency.ErrShares, CodeInvalid},
+	{emergency.ErrWaiting, CodeInvalid},
+	{emergency.ErrRequest, CodeChanged}, // the view is out of date: it reloads
+	{emergency.ErrSetup, CodeChanged},
+	{emergency.ErrVetoed, CodeChanged},
+	{emergency.ErrReleased, CodeChanged},
+	{emergency.ErrSuperseded, CodeChanged},
+	{emergency.ErrExpired, CodeChanged},
 	{sync.ErrExpired, CodeInvalid},
 	{logs.ErrUnsupportedPolicy, CodeInvalid},
 	{devicelayer.ErrPolicyValue, CodeInvalid},

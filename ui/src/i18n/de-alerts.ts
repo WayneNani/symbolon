@@ -117,19 +117,19 @@ export const deAlerts = {
     'Dieses Gerät kam über den Notfallzugang in dein Konto. Entferne es unter Einstellungen, wenn der Notfall vorbei ist oder du nichts davon weißt.',
   'alerts.emergency-trustee.title': 'Notfallanfrage von {name} für {owner}',
   'alerts.emergency-trustee.body':
-    'Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du {until}: symbolon emergency approve.',
+    'Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du {until}, in den Einstellungen unter „Notfallzugang“.',
   'alerts.emergency-more.title.own.one': '{count} weitere Notfallanfrage gegen dein Konto',
   'alerts.emergency-more.title.own.other': '{count} weitere Notfallanfragen gegen dein Konto',
   'alerts.emergency-more.title.trustee.one': '{count} weitere Notfallanfrage deiner Kontakte',
   'alerts.emergency-more.title.trustee.other': '{count} weitere Notfallanfragen deiner Kontakte',
-  'alerts.emergency-more.body': 'Alle Anfragen zeigt: symbolon emergency status.',
+  'alerts.emergency-more.body': 'Alle Anfragen stehen in den Einstellungen unter „Notfallzugang“.',
   'alerts.emergency-unverified.title.one': '{count} Notfallanfrage für ein anderes Konto nicht prüfbar',
   'alerts.emergency-unverified.title.other': '{count} Notfallanfragen für andere Konten nicht prüfbar',
   'alerts.emergency-unverified.body':
-    'Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei. Einzelheiten: symbolon emergency status.',
+    'Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei.',
   'alerts.emergency-truncated-own.title': 'Notfallanfragen gegen dein Konto unvollständig',
   'alerts.emergency-truncated-own.body':
-    'Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Beende den Notfallzugang im Zweifel (symbolon emergency revoke) und frag den Betreiber des Servers.',
+    'Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Hebe den Notfallzugang im Zweifel in den Einstellungen auf und frag den Betreiber des Servers.',
   'alerts.emergency-truncated.title': 'Notfallanfragen für andere Konten unvollständig',
   'alerts.emergency-truncated.body': 'Der Server meldet mehr Anfragen, als Symbolon liest.',
   'alerts.emergency-check-failed.title': 'Notfallanfragen nicht geprüft',
@@ -166,7 +166,7 @@ export const deAlerts = {
   'alerts.veto': 'Widersprechen …',
   'alerts.veto.title': 'Notfallzugriff ablehnen?',
   'alerts.veto.body':
-    'Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden damit. Einen neuen Notfallzugang richtest du danach mit „symbolon emergency setup“ ein.',
+    'Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden damit. Einen neuen Notfallzugang richtest du danach in den Einstellungen ein.',
   'alerts.veto.confirm': 'Widersprechen',
   'alerts.veto.done': 'Widersprochen: Der Notfallzugang ist entfernt.',
 

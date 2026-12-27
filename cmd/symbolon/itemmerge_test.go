@@ -98,8 +98,7 @@ func TestMergeEditParts(t *testing.T) {
 	}
 }
 
-// TestWritesOnlyWhatWasSeen (04 SY-3a): writeItem never replaces an existing item, and an agent record is replaced
-// only as it was read; the record's other content stays.
+// TestWritesOnlyWhatWasSeen (04 SY-3a): writeItem never replaces an existing item.
 func TestWritesOnlyWhatWasSeen(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -121,26 +120,5 @@ func TestWritesOnlyWhatWasSeen(t *testing.T) {
 	}
 	if p, err := seenOnly(rev, rev.Triple()); err != nil || p.Title != "one" {
 		t.Fatalf("the seen revision: %+v %v", p, err)
-	}
-
-	record := func(n byte) *items.AgentRecord {
-		return &items.AgentRecord{ID: items.ID{9}, Kid: make([]byte, 32), Secrets: []items.AgentSecret{{Handle: "h",
-			Item: items.ID{n}, Hosts: []string{"api.example.org"}}}}
-	}
-	agent := logs.NewID()
-	noErr(t, x.writeAgentRecord(ctx, v, agent, "bot", record(1)))
-	noErr(t, x.writeItemWith(ctx, v, agent, func(_ *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
-		p, err := cur.Plain()
-		noErr(t, err)
-		p.Notes = "keep"
-		return p, nil
-	}))
-	noErr(t, x.writeAgentRecord(ctx, v, agent, "bot2", record(2)))
-	rev, err = x.eng.Open(v, agent)
-	noErr(t, err)
-	p, err := rev.Plain()
-	noErr(t, err)
-	if p.Title != "bot2" || p.Notes != "keep" || p.Agent.Secrets[0].Item != (items.ID{2}) {
-		t.Fatalf("replaced record: %+v", p)
 	}
 }

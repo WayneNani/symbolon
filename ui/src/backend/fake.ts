@@ -16,6 +16,8 @@ import { FakeImport } from './fake-import';
 import type { WaitingVault } from './consent-types';
 import { FakeConsent, sampleWaiting } from './fake-consent';
 import { FakeContacts, sampleContacts } from './fake-contacts';
+import { FakeExport } from './fake-export';
+import { FakeEmergency } from './fake-emergency';
 import { FakeIdP } from './fake-idp';
 import { changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
@@ -110,6 +112,10 @@ export interface FakeOptions {
   consent?: boolean | WaitingVault[];
   /** The IdP login (IdPBackend); false leaves it out. Default true with one org that requires a login. */
   idp?: boolean;
+  /** Exports (ExportBackend); false leaves them out. Default true. */
+  exporter?: boolean;
+  /** Emergency access (EmergencyBackend); false leaves it out. Default true with samples. */
+  emergency?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -173,6 +179,8 @@ export class FakeBackend implements VaultBackend {
   readonly consent: FakeConsent | undefined;
   /** The IdP login, unless the options leave it out. */
   readonly idp: FakeIdP | undefined;
+  readonly emergency: FakeEmergency | undefined;
+  readonly exporter: FakeExport | undefined;
 
   /** Test hook: the client state of the locked device is gone (spec/07 CS-23). */
   stateMissing = false;
@@ -209,6 +217,10 @@ export class FakeBackend implements VaultBackend {
         : new FakeSsh({
             locked: () => this.state === 'locked',
             item: (itemId) => this.live().find((item) => item.detail.id === itemId)?.detail,
+            add: (vaultId, title, value) => {
+              const fields = [{ id: null, kind: 'ssh-public-key', label: null, value } as const];
+              return this.addItem(vaultId, { type: 'ssh-key', title, urls: [], fields, notes: '', tags: [], totpSecret: undefined });
+            },
             onLockChange: (listener) => this.onLockChange(listener),
             now: this.now,
             clipboardSeconds: this.clipboardSeconds,
@@ -314,6 +326,18 @@ export class FakeBackend implements VaultBackend {
     const waiting = options.consent === true ? sampleWaiting() : options.consent;
     this.consent = waiting === false ? undefined : new FakeConsent(waiting ?? [], () => this.state === 'locked');
     this.idp = options.idp === false ? undefined : new FakeIdP(() => this.state === 'locked', this.now);
+    this.exporter = options.exporter === false ? undefined : new FakeExport();
+    this.emergency =
+      options.emergency === false
+        ? undefined
+        : new FakeEmergency({
+            locked: () => this.state === 'locked',
+            lock: () => {
+              this.setState('locked');
+            },
+            now: this.now,
+            contacts: () => this.contacts?.peek() ?? [],
+          });
     this.importer =
       options.importer === false
         ? undefined
@@ -365,6 +389,7 @@ export class FakeBackend implements VaultBackend {
       kind: this.setupKind,
       keyStore: this.keyStore,
       code: this.setupKind === 'pairing' ? FAKE_PAIRING_CODE : null,
+      accounts: this.emergency?.accounts ?? [],
     }));
   }
 

@@ -115,6 +115,31 @@ describe('ItemEditor', () => {
     expect(form.getAllByLabelText('Telefon')).toHaveLength(2);
   });
 
+  it('makes a new SSH key, or takes an existing one', async () => {
+    const { user, form, backend } = await openCreate();
+    await user.click(form.getByRole('radio', { name: 'SSH-Schlüssel' }));
+    expect(form.getByRole('radio', { name: /^Neuen Schlüssel erzeugen/ })).toHaveProperty('checked', true);
+    expect(form.queryByLabelText('Notizen')).toBeNull();
+    await expectAccessible();
+    await user.click(form.getByRole('radio', { name: /^Vorhandenen einfügen/ }));
+    expect(form.getByLabelText('Privater Schlüssel')).toBeTruthy();
+    expect(form.getByLabelText('Notizen')).toBeTruthy();
+    await user.click(form.getByRole('radio', { name: /^Neuen Schlüssel erzeugen/ }));
+    await user.selectOptions(form.getByRole('combobox', { name: 'Typ' }), 'RSA 4096, für alte Server');
+    await user.type(form.getByRole('textbox', { name: 'Kommentar (freiwillig, ohne Umlaute)' }), 'laptop');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    expect(form.getByText('Bitte einen Titel eingeben.')).toBeTruthy();
+    await user.type(input(form, 'Titel'), 'GitHub');
+    backend.ssh?.setFailure('generateKey', 'write-lost');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    expect(await form.findByRole('alert')).toBeTruthy();
+    expect(form.queryByRole('button', { name: /persönlichen/i })).toBeNull(); // there is no key yet to save elsewhere
+    backend.ssh?.setFailure('generateKey', null);
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByRole('heading', { name: 'GitHub' })).toBeTruthy();
+    expect(await screen.findByText('ssh-rsa')).toBeTruthy();
+  });
+
   it('creates a note without URLs or TOTP', async () => {
     const { user, form } = await openCreate();
     await user.click(form.getByRole('radio', { name: 'Notiz' }));
@@ -130,6 +155,7 @@ describe('ItemEditor', () => {
   it('masks concealed multi-line values', async () => {
     const { user, form } = await openCreate();
     await user.click(form.getByRole('radio', { name: 'SSH-Schlüssel' }));
+    await user.click(form.getByRole('radio', { name: /^Vorhandenen einfügen/ }));
     const key = form.getByLabelText('Privater Schlüssel');
     expect(key.tagName).toBe('TEXTAREA');
     expect(key.className).toContain('[-webkit-text-security:disc]');

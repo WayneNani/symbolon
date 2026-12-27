@@ -222,7 +222,7 @@ describe('AlertsView', () => {
     expect(list.getByRole('heading', { name: '3 weitere Notfallanfragen gegen dein Konto' })).toBeTruthy();
     expect(list.getByRole('heading', { name: '1 weitere Notfallanfrage deiner Kontakte' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Notfallanfrage von Carol für Dave' })).toBeTruthy();
-    expect(list.getByText(/Freigeben kannst du in (29|30) Minuten: symbolon emergency approve\./)).toBeTruthy();
+    expect(list.getByText(/Freigeben kannst du in (29|30) Minuten, in den Einstellungen/)).toBeTruthy();
     expect(list.getByRole('heading', { name: '2 Notfallanfragen für andere Konten nicht prüfbar' })).toBeTruthy();
     await expectAccessible();
     const title = 'Notfallzugriff auf dein Konto angefragt: Bob';

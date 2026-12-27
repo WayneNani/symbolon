@@ -282,6 +282,7 @@ class ConsentViewModelTest {
         }
         assertEquals("Unbekannte Anmeldung beim Server: Passkey-Anmeldung abcd0102…",
             Texts.alertTitle(alert("registration-unknown", "end", detail = "credential")))
+        for (kind in kinds) assertFalse(kind, Texts.alertBody(alert(kind, "")) { it }.any { "symbolon emergency" in it })
         assertEquals(2, Texts.alertBody(alert("emergency-request", "", detail = "unverified")) { it }.size)
         assertEquals(1, Texts.alertBody(alert("emergency-request", "veto")) { it }.size)
         assertEquals("1 weitere Notfallanfrage gegen dein Konto",

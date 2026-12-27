@@ -53,7 +53,15 @@ export interface SshKeyInfo {
   loaded: boolean;
   /** Every signature asks first. */
   confirm: boolean;
+  /** This device signs Git commits with the key. */
+  gitSigning: boolean;
+  /** The commands that make Git sign with the key; empty when problem is "invalid". */
+  gitSetup: string;
 }
+
+/** The kinds of keys the app makes, the recommended one first. */
+export type SshKind = 'ed25519' | 'ecdsa' | 'rsa';
+export const SSH_KINDS: readonly SshKind[] = ['ed25519', 'ecdsa', 'rsa'];
 
 export interface SshKeySettings {
   load: SshLoad;
@@ -111,6 +119,12 @@ export interface SshAgentBackend {
   /** Rejects "invalid" for a lifetime outside 0…10080 minutes or an item without a loadable key. */
   setKey(itemId: string, settings: SshKeySettings): Promise<void>;
   copyPublicKey(itemId: string): Promise<CopyResult>;
+  /** Makes a new key as an item of a vault and returns the item's id. */
+  generateKey(vaultId: string, title: string, comment: string, kind: SshKind): Promise<string>;
+  /** Writes the private key into a file the user chooses, after asking for the user; false when cancelled. */
+  saveKey(itemId: string, pin: string): Promise<boolean>;
+  /** Lets this device sign Git commits with the key shown and copies SshKeyInfo.gitSetup; "changed" if it is another key now. */
+  setUpGitSigning(itemId: string, fingerprint: string): Promise<CopyResult>;
   getLog(): Promise<SshLogEntry[]>;
   /** The open dialog, or null. */
   getConfirmation(): Promise<SshConfirmation | null>;

@@ -64,6 +64,9 @@ class EditField(
     override fun hashCode(): Int = key
 }
 
+/** A key that the core makes for a new ssh-key item. */
+data class NewSshKey(val kind: String = "ed25519", val comment: String = "")
+
 /**
  * The state of the item editor: create (no [itemId]) or edit. Lists are typed as text (one URL per line, tags with
  * commas). [totp] is a new secret; for an item with a stored one, "" keeps it and [removeTotp] removes it.
@@ -81,6 +84,8 @@ data class EditorState(
     val totpStored: Boolean = false,
     val removeTotp: Boolean = false,
     val nextKey: Int = 100,
+    /** The key to make; the item then has no fields of the user. Null for a pasted key and every other type. */
+    val newKey: NewSshKey? = null,
     /** Why the draft cannot be saved yet, null when it can. */
     val problem: String? = null,
     /** The vault takes no changes from this account any more: the screen offers the personal vault. */
@@ -96,7 +101,7 @@ data class EditorState(
         if (itemId != null || t !in Schemas.types) return this
         val defaults = Schemas.types.getValue(t).defaults
         return copy(type = t, fields = defaults.mapIndexed { i, k -> newField(k, nextKey + i) },
-            nextKey = nextKey + defaults.size, problem = null)
+            nextKey = nextKey + defaults.size, newKey = if (t == "ssh-key") NewSshKey() else null, problem = null)
     }
 
     fun addField(kind: String) = copy(fields = fields + newField(kind, nextKey), nextKey = nextKey + 1)

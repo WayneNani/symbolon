@@ -95,9 +95,18 @@ func TestStoppedVaultReleasesNothing(t *testing.T) {
 		wantCode(t, err, CodeVaultStopped)
 		wantCode(t, x.b.SetSshKey(keys[0], SSHKeySettings{Load: loadAlways}), CodeVaultStopped)
 		wantCode(t, x.b.SetSshKey(keys[1], SSHKeySettings{Load: loadOnce}), CodeVaultStopped)
+		_, err = x.b.SetUpSshGitSigning(keys[1], "")
+		wantCode(t, err, CodeVaultStopped)
+		_, err = x.b.SaveSshKey(keys[1], "")
+		wantCode(t, err, CodeVaultStopped)
+		if out, left := x.app.s.exporting([]string{f.shared.String()}); len(out.Vaults) != 0 || len(left) != 1 {
+			t.Errorf("%s: exported %v, left %v", when, out.Vaults, left)
+		}
 		if slices.Contains(x.app.s.agentVaults(), f.shared) {
 			t.Errorf("%s: agents are served", when)
 		}
+		_, err = x.b.GetAgentChoices(f.shared.String())
+		wantCode(t, err, CodeNotFound)
 		// The user still reads and copies in the app.
 		if _, err := x.b.CopyField(login, x.detail(login).Fields[1].ID); err != nil || x.clip.get() != "geheim" {
 			t.Errorf("%s: copy %v", when, err)
@@ -121,7 +130,8 @@ func TestStoppedVaultReleasesNothing(t *testing.T) {
 // it gives items to something outside the app: then it uses releasable, releasableItem or releasableKey (stopped.go).
 func TestReleasePaths(t *testing.T) {
 	inApp := []string{ // shows, edits or copies items inside the app
-		"agents.go", /* the titles in the list of agents */
+		"agents.go",     /* the titles in the list of agents */
+		"agentsetup.go", /* the titles and fields an agent may be allowed to ask for */
 		"attachments.go", "autotype.go" /* the sequence of an item; the run uses releasableItem */, "bindings.go", "devices.go",
 		"history.go", "imports.go", "items.go", "restore.go", "session.go", "settings.go",
 		"sshagent.go", /* settings of a key */

@@ -11,6 +11,7 @@ AnswerBrokenChain(string, bool) (error)
 AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
 AnswerSshConfirmation(string, string) (error)
 ApproveConfirmation(string, string) (error)
+ApproveEmergency(string, string) (error)
 ApprovePairing(string) (error)
 ApproveProposal(string, string) (ApprovalResult, error)
 AutoType(string) (AutoTypeResult, error)
@@ -27,10 +28,12 @@ CancelPairing() (error)
 CancelSetup() (error)
 CheckContact(string) (ContactCheck, error)
 ChooseImportFile() (*ImportFile, error)
+CompareAgentMachine(string, string) (error)
 CompareDirectory(string, DirectorySource) ([]DirectorySuggestion, error)
 ConfirmAccount(string) (RecoveryCodesResult, error)
 ConfirmGeneration(int) (error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
+CopyAgentCommand() (CopyResult, error)
 CopyField(string, string) (CopyResult, error)
 CopyInvitation(string) (CopyResult, error)
 CopySshPublicKey(string) (CopyResult, error)
@@ -49,11 +52,15 @@ DiscardSubmission(string, int) (error)
 EnrollSecurityKey(string) (error)
 EnrollSetupKey(string) (KeySetup, error)
 ExpectPairing() (error)
+ExportData(string, []string, string) (ExportResult, error)
+FinishEmergency() (error)
 FinishKeySetup() (RecoverySheet, error)
 FinishKeySignIn(string) (error)
 FinishRecovery(string) (error)
 GeneratePassword() (string, error)
+GenerateSshKey(string, string, string, string) (string, error)
 GetAccount() (AccountInfo, error)
+GetAgentChoices(string) ([]AgentChoice, error)
 GetAgentRequests() ([]AgentApproval, error)
 GetAgents() ([]AgentView, error)
 GetAlerts() ([]SecurityAlert, error)
@@ -63,6 +70,7 @@ GetBrokenChain() (*BrokenChain, error)
 GetBrowserPairing() (*BrowserPairingRequest, error)
 GetConfirmationRequest(string) (ConfirmRequestView, error)
 GetDiff(string, uint64, uint64) ([]DiffEntry, error)
+GetEmergency() (EmergencyView, error)
 GetHistory(string) (ItemHistory, error)
 GetIconSettings() (IconSettings, error)
 GetItem(string) (ItemDetail, error)
@@ -87,6 +95,7 @@ GetTransparency() (TransparencyView, error)
 GetVaultAccess(string) (VaultAccess, error)
 GetVaultReads(string) ([]VaultRead, error)
 GetVersionAttachments(string, uint64) ([]AttachmentView, error)
+GetWaitingMachines() ([]WaitingMachine, error)
 GetWaitingVaults(string) (WaitingVaults, error)
 GrantVaultAdmins(string) ([]VaultGrant, error)
 IdPLogin(string) (IdPLoginResult, error)
@@ -108,6 +117,8 @@ MeetApplicant(string, string) (ContactView, error)
 MoveToTrash(string) (error)
 NewRecoveryCodes() (RecoverySheet, error)
 OffboardMember(string, string) (OffboardResult, error)
+OpenAgentWindow() (string, error)
+OpenEmergency(string, string) (error)
 OpenUrl(string, int) (error)
 PreviewOffboard(string, string) (OffboardPreview, error)
 PreviewOrgPolicy(string, ) ([]PolicySettingView, error)
@@ -119,6 +130,7 @@ RecoverWithKeys(bool) (KeySetup, error)
 RefreshIcons() (int, error)
 RegisterKeyAuthority(string, string) (error)
 ReleaseOrg(string) (ReleaseResult, error)
+RemoveAccount(string) (error)
 RemoveAttachment(string, string) (error)
 RemoveBrowserExtension(string) (error)
 RemoveDevice(string) (error)
@@ -126,6 +138,7 @@ RemoveKeyStoreCopy(string) (error)
 RemoveMember(string, string) (ApprovalResult, error)
 RemoveSecurityKey(string) (error)
 RemoveSetupKey(string) (KeySetup, error)
+RequestEmergency(string) (error)
 ResetIdPAccount(string, string) (error)
 ResolveAlert(string, string) (error)
 RestoreItem(string) (error)
@@ -134,9 +147,12 @@ RevealDiffValue(string, uint64, uint64, string) (DiffValues, error)
 RevealField(string, string) (string, error)
 RevealSubmissionValue(string, int, int) (string, error)
 RevokeAgent(string) (error)
+RevokeEmergency() (error)
 RevokeRequestLink(string) (error)
 RevokeShareLink(string) (error)
+SaveAgent(AgentDraft) (error)
 SaveAttachment(string, string) (bool, error)
+SaveSshKey(string, string) (bool, error)
 SaveToPersonal(string, ItemDraft) (string, error)
 SaveVersionAttachment(string, uint64, string) (bool, error)
 SetAutoTypeEnabled(bool) (error)
@@ -149,7 +165,9 @@ SetOrgThreshold(string, int) (ApprovalResult, error)
 SetSettings(Settings) (error)
 SetSshAgentEnabled(bool) (error)
 SetSshKey(string, SSHKeySettings) (error)
+SetUpSshGitSigning(string, string) (CopyResult, error)
 SetWitnesses([]string, int) (error)
+SetupEmergency([]string, int, int) (error)
 ShareVault(string, string, string) (error)
 ShareVaultWithGroup(string, string, string, []string, string) (error)
 StartAccount(AccountRequest) (RecoverySheet, error)
@@ -158,6 +176,7 @@ StartKeyPairing() (PairingCode, error)
 StartNewState() (error)
 StartPairing(PairingRequest) (PairingCode, error)
 StartRecovery(RecoveryRequest) (RecoveryCheck, error)
+SwitchAccount(string) (error)
 SyncNow() (SyncStatus, error)
 Unlock() (error)
 UnlockWithSecurityKey(string) (error)
@@ -169,12 +188,17 @@ WithdrawProposal(string, string, bool) (error)
 # shapes (JSON field: type; * = null allowed)
 AccessPrincipal {name: string, role: string, orgMember: bool}
 AccountChange {seq: number, type: string, subject: string, kind: string}
+AccountChoice {id: string, handle: string, current: bool}
 AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
 AgentApproval {id: string, hash: string, confirm: string, agent: string, agentFingerprint: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, allow: []AgentRule, broker: string, sshKey: string, totp: bool, purpose: string, requestedAt: string}
+AgentChoice {itemId: string, title: string, fields: []AgentField, totp: bool, foreign: bool}
+AgentDraft {agentId: string, revision: string, name: string, vaultId: string, expiresDays: number, secrets: []AgentSecretDraft}
+AgentField {name: string, short: bool}
 AgentRule {methods: []string, path: string}
-AgentSecretView {handle: string, secret: string, destination: string, plain: bool, windowSeconds: number}
-AgentView {id: string, name: string, fingerprint: string, vault: string, state: string, expiresAt: string, secrets: []AgentSecretView}
+AgentSecretDraft {handle: string, itemId: string, field: string, totp: bool, hosts: []string, plain: bool, windowSeconds: number, allow: []AgentRule, broker: bool}
+AgentSecretView {handle: string, secret: string, destination: string, plain: bool, windowSeconds: number, itemId: string, field: string, totp: bool, broker: bool, allow: []AgentRule}
+AgentView {id: string, name: string, fingerprint: string, vault: string, vaultId: string, state: string, expiresAt: string, secrets: []AgentSecretView, revision: string}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
 ApprovalResult {appended: bool, approvals: number, threshold: number}
 AttachmentView {id: string, name: string, mediaType: string, size: number}
@@ -202,6 +226,12 @@ DiffValues {old: *string, new: *string}
 DirectorySource {names: string, url: string, group: string, token: string}
 DirectorySuggestion {kind: string, name: string, accountId: string}
 DraftField {id: *string, kind: string, label: *string, value: *string}
+EmergencyRequest {id: string, hash: string, state: string, ownerId: string, owner: string, requester: string, seen: *string, releaseAt: *string, shares: number, needed: number}
+EmergencySetup {trustees: []string, threshold: number, waitDays: number, ready: bool}
+EmergencyTrust {accountId: string, name: string, threshold: number, waitDays: number}
+EmergencyView {setup: *EmergencySetup, trusts: []EmergencyTrust, requests: []EmergencyRequest, incomplete: bool}
+ExportNote {title: string, code: string}
+ExportResult {saved: bool, code: string, items: number, left: []string, notes: []ExportNote}
 ExposedItem {title: string, type: string, keyType: string, fingerprint: string, line: string}
 FieldView {id: string, kind: string, label: *string, concealed: bool, value: *string}
 IconSettings {enabled: bool, service: string}
@@ -259,7 +289,7 @@ RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string,
 RequestLinkView {id: string, state: string, purpose: *string, vaultId: *string, vaultName: *string, createdAt: string, expiresAt: string, maxSubmissions: number, submissions: number, pending: number, failed: number}
 SSHAgentStatus {available: bool, enabled: bool, running: bool, socket: *string, problem: *string, loadedKeys: number}
 SSHConfirmation {id: string, title: string, comment: string, fingerprint: string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, unbound: bool, program: string, expiresAt: string}
-SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool}
+SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool, gitSigning: bool, gitSetup: string}
 SSHKeySettings {load: string, lifetimeMinutes: number, onDemand: bool}
 SSHLogEntry {at: string, fingerprint: string, title: *string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, program: string, allowed: bool, reason: string}
 SecurityAlert {id: string, kind: string, severity: string, name: string, vault: *string, detail: string, changes: []AccountChange, at: *string, until: *string, own: *string, named: *string, entries: []string, decision: *string}
@@ -269,7 +299,7 @@ SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, key
 SecurityKeyView {id: string, aaguid: string, authority: bool, model: string, canRegister: bool, deviceOnly: bool}
 SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
-Setup {kind: string, keyStore: *string, code: *string}
+Setup {kind: string, keyStore: *string, code: *string, accounts: []AccountChoice}
 SetupKey {id: string, confirmed: bool, model: string}
 ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, allowPrivateKey: bool}
 ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, maxViews: number, views: number, lastViewAt: *string, failed: number}
@@ -293,6 +323,7 @@ VaultSummary {id: string, name: string, section: string, color: string, itemCoun
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}
 WaitingChange {seq: number, account: string}
 WaitingEntryView {seq: number, type: string, account: string}
+WaitingMachine {id: string, name: string}
 WaitingVault {id: string, kind: string, ownerId: string, ownerName: string, safetyNumber: string, role: string, problem: *string}
 WaitingVaults {vaults: []WaitingVault, next: *string}
 WitnessView {name: string, keys: []string, postQuantum: bool, invalid: bool, size: number, at: *string, stale: bool}

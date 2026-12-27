@@ -132,7 +132,7 @@ private fun LazyListScope.orgParts(v: OrgView, busy: Boolean, vm: AppViewModel) 
 }
 
 @Composable
-private fun Section(title: String) = Column(Modifier.padding(top = 16.dp)) { SubHeading(title) }
+internal fun Section(title: String) = Column(Modifier.padding(top = 16.dp)) { SubHeading(title) }
 
 @Composable
 private fun MemberRow(m: OrgMember, manage: Boolean, busy: Boolean, vm: AppViewModel) {
@@ -265,9 +265,10 @@ private fun GroupEditor(id: String, org: OrgView, state: UiState, vm: AppViewMod
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text(FamilyTexts.GROUP_BODY) }
         if (group?.named != true) item { Name("Name", name) { name = it } }
-        people(FamilyTexts.GROUP_MEMBERS, org.members, members) { members = it }
+        val all = org.members.map { it.id to it.name }
+        people(FamilyTexts.GROUP_MEMBERS, all, members) { members = it }
         // Owners and admins always may.
-        val others = org.members.filter { it.role == "member" || it.id in managers }
+        val others = org.members.filter { it.role == "member" || it.id in managers }.map { it.id to it.name }
         if (org.manage && others.isNotEmpty()) people(FamilyTexts.GROUP_MANAGERS, others, managers) { managers = it }
         state.sharing.problem?.let { item { Problem(it) } }
         item {
@@ -278,10 +279,16 @@ private fun GroupEditor(id: String, org: OrgView, state: UiState, vm: AppViewMod
     }
 }
 
-private fun LazyListScope.people(title: String, from: List<OrgMember>, chosen: List<String>, change: (List<String>) -> Unit) {
+/** The choice of some of the accounts [from] (id and name) under a heading. */
+internal fun LazyListScope.people(
+    title: String,
+    from: List<Pair<String, String>>,
+    chosen: List<String>,
+    change: (List<String>) -> Unit,
+) {
     item { SubHeading(title) }
-    items(from) { m ->
-        // The same person can be in both lists: the spoken name says which one.
-        CheckRow(m.name, m.id in chosen, spoken = "${m.name}: $title") { change(if (it) chosen + m.id else chosen - m.id) }
+    items(from) { (id, name) ->
+        // The same person can be in two lists of a screen: the spoken name says which one.
+        CheckRow(name, id in chosen, spoken = "$name: $title") { change(if (it) chosen + id else chosen - id) }
     }
 }

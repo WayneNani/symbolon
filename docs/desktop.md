@@ -234,6 +234,11 @@ Was anders ist als unter Linux:
 Die App bringt einen eigenen SSH-Agenten mit (spec/09 §7, SA-23). Er läuft im Prozess der App; Schlüssel verlassen ihn
 nie, nur Signaturen.
 
+- **Neuer Schlüssel:** „Neuer Eintrag“ → „SSH-Schlüssel“ erzeugt einen Schlüssel (Ed25519, ECDSA P-256 oder RSA 4096) oder
+  nimmt einen vorhandenen. Im Eintrag speichert „Als Datei speichern …“ den privaten Schlüssel nach einer Rückfrage und
+  einer neuen Entsperrung (nicht, wenn die Org des Tresors Exporte verbietet).
+- **Git-Commits signieren:** „Git-Commits signieren …“ im Eintrag erlaubt dem Schlüssel auf diesem Gerät den Namensraum
+  `git` und kopiert die drei `git config`-Befehle. Wird der Schlüssel im Eintrag ein anderer, endet die Erlaubnis.
 - **Einschalten:** In einem SSH-Schlüssel-Eintrag unter „SSH-Agent“ wählen: „Bei jedem Entsperren laden“ oder „Einmal
   laden (bis zum Sperren)“, dazu optional eine Lebensdauer und „Bei Bedarf entsperren“. Diese Einstellungen gelten nur
   für dieses Gerät (die App ist ein eigenes Gerät, sie liest nie die Einstellungen der CLI). In der Seitenleiste unter
@@ -263,7 +268,7 @@ nie, nur Signaturen.
 - **Grenzen:** Gegen andere Nutzer schützen Socket-Rechte und Peer-Prüfung, gegen Inhalte der Webview die CSP und der
   IPC-Filter. Unter **X11** kann ein Programm desselben Nutzers den Dialog lesen und fernsteuern; dort schützt die
   Bestätigung nicht gegen Schadcode des Nutzers (Wayland trennt die Fenster). Bestätigung mit Polkit, Touch ID oder
-  Windows Hello: OI-122. Windows (Named Pipe): OI-120. Git-Signatur und Ziel-Regeln lassen sich in
+  Windows Hello: OI-122. Windows (Named Pipe): OI-120. Ziel-Regeln lassen sich in
   der App noch nicht einstellen (OI-123); dafür `symbolon ssh-agent`.
 
 ## Browser-Erweiterung (AP 2.4)
@@ -350,8 +355,29 @@ Autorität (AD-1); der Server verlangt, dass sie seit mindestens 7 Tagen registr
 war; sonst nennt die App den Zeitpunkt, ab dem es geht. Ist das Konto einziger Admin eines geteilten Tresors oder einziger Owner einer Organisation mit
 weiteren Mitgliedern, lehnt der Server ab und die App nennt sie (AD-4); gelöscht wird dann nichts. Nach der Löschung
 sperrt sich die App, entfernt ihre Dateien und das Geheimnis im Schlüsselbund (AD-8) und zeigt die Einrichtung. Klappt
-das Aufräumen nicht ganz, sagt sie es dort. Ein unbestätigtes Gerät kann nicht löschen; vorher exportieren geht nur
-mit der CLI (`symbolon account export`).
+das Aufräumen nicht ganz, sagt sie es dort. Ein unbestätigtes Gerät kann nicht löschen. Sichere deine
+Daten vorher mit „Daten exportieren“.
+
+### Daten exportieren (spec/05 §15.2, spec/11 IE-20)
+
+„Exportieren …“ schreibt eine Datei an einen Ort, den du wählst. Vorher fragt der Schlüsselbund noch einmal nach dir, auf
+einem Gerät, das nur mit Sicherheitsschlüsseln entsperrt, einer davon (PIN und Berührung).
+
+- **Verschlüsselte Sicherung:** alles, was das Gerät lesen kann, samt Anhängen und Verlauf (wie `symbolon account export`).
+  Der Code, der sie öffnet, steht einmal da und wird nirgends gespeichert.
+- **Für einen anderen Passwortmanager:** CXF oder CSV, unverschlüsselt, alle Tresore oder einer (wie `symbolon export`).
+
+Die App nennt Tresore, die nicht in der Datei sind (gerade nicht lesbar, oder ihre Org verbietet Exporte), und was das Format
+nicht aufnimmt. Die Datei erscheint erst, wenn sie vollständig ist; Sperren bricht den Export ab.
+
+### Notfallzugang (spec/12)
+
+Die Karte „Notfallzugang“ macht alles, was `symbolon emergency` kann: Vertrauenspersonen, Schwelle und Wartezeit festlegen
+(nur Kontakte mit geprüfter Sicherheitsnummer), aufheben, als Vertrauensperson anfragen und freigeben. Freigeben geht erst
+nach der Wartezeit auf diesem Gerät und nur für die Anfrage, die gerade angezeigt war. Sind genug Anteile da, öffnet „Konto
+öffnen …“ das andere Konto neben dem eigenen: als unbestätigtes Gerät, in einem eigenen Verzeichnis. Der Zugang
+dazu liegt im Schlüsselbund. Auf dem Sperrbildschirm wechselst du zwischen den Konten und entfernst das andere wieder von
+diesem Gerät; im anderen Konto bleibt das Gerät gelistet, bis dessen Besitzer es entfernt.
 
 ## Meldungen und Transparenzprotokoll (OI-75, OI-203, OI-151)
 
@@ -497,7 +523,11 @@ Sperren bricht ab. Ein neues Gerät eines Mitglieds lässt sich auch unter der R
 ## KI-Agenten (spec/23 AG-5)
 
 Die Ansicht „KI-Agenten“ zeigt jeden Agenten des Kontos mit Zustand, Fingerabdruck und dem, wonach er fragen darf, und
-widerruft ihn: zuerst die Maschine am Server, dann den Eintrag. In der Eintragsliste stehen Agenten nicht. Ein Agent, dessen
+widerruft ihn: zuerst die Maschine am Server, dann den Eintrag. „Neuer Agent …“ richtet einen ein (AG-1): Die App öffnet das
+Maschinenfenster, zeigt den Befehl `symbolon machine init` und nimmt nur den Rechner, dessen Fingerabdruck du abtippst. Dann
+wählst du die Einträge eines Tresors, ihre Adressen, die Dauer einer Freigabe und ob der Agent den Wert selbst bekommt.
+„Bearbeiten …“ ändert das später. Secrets eines symbolon-broker richtest du mit `symbolon agent register` ein; die App
+behält sie. In der Eintragsliste stehen Agenten nicht. Ein Agent, dessen
 Eintrag im Papierkorb liegt, bleibt in der Ansicht, solange der Server ihn annimmt.
 
 ## Familie & Organisation (OI-111, OI-344)

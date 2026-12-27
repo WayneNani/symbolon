@@ -149,7 +149,8 @@ func (x *App) Agents() (*AgentList, error) {
 	for _, v := range vs {
 		secrets := make([]AgentSecret, 0, len(v.Secrets))
 		for _, s := range v.Secrets {
-			secrets = append(secrets, AgentSecret(s))
+			secrets = append(secrets, AgentSecret{Handle: s.Handle, Secret: s.Secret, Destination: s.Destination, Plain: s.Plain,
+				WindowSeconds: s.WindowSeconds})
 		}
 		out = append(out, Agent{ID: v.ID, Name: v.Name, Fingerprint: v.Fingerprint, Vault: v.Vault, State: v.State,
 			ExpiresAt: v.ExpiresAt, Secrets: &AgentSecretList{v: secrets}})

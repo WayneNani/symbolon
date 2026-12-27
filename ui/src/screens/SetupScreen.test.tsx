@@ -29,7 +29,7 @@ describe('SetupScreen', () => {
     expect(start).toHaveBeenCalledWith({ server: 'https://vault.example.org', handle: 'alice', deviceName: 'Laptop', rpId: '' });
     expect(await screen.findByRole('heading', { name: 'Kopplungscode' })).toBeTruthy();
     expect(screen.getByText(FAKE_PAIRING_CODE)).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe('Warte auf das andere Gerät …');
+    expect(screen.getAllByRole('status')[0]?.textContent).toBe('Warte auf das andere Gerät …');
     await expectAccessible();
     await waitFor(() => {
       expect(() => {

@@ -396,6 +396,30 @@ func (b *Bindings) CopySshPublicKey(itemID string) (CopyResult, error) {
 	})
 }
 
+// GenerateSshKey makes a new key of a kind ("ed25519", "ecdsa" or "rsa"), writes it as an item into a vault and returns the
+// item's id. The private key stays in the vault.
+func (b *Bindings) GenerateSshKey(vaultID, title, comment, kind string) (string, error) {
+	return run(b, func(ctx context.Context) (string, error) { return b.generateSSHKey(ctx, vaultID, title, comment, kind) })
+}
+
+// SaveSshKey writes the private key of an item into a file the user chooses, after the app asked for the user (present), with
+// pin for a security key; false when the user cancelled. CodeNoCopies when the org of its vault forbids exports.
+func (b *Bindings) SaveSshKey(itemID, pin string) (bool, error) {
+	return run(b, func(ctx context.Context) (bool, error) { return b.app.saveSSHKey(ctx, itemID, pin) })
+}
+
+// SetUpSshGitSigning lets the key of an item sign Git commits on this device and copies the commands that set Git up for it.
+// fingerprint is that of the key the user saw; CodeChanged if the item has another one by now.
+func (b *Bindings) SetUpSshGitSigning(itemID, fingerprint string) (CopyResult, error) {
+	return run(b, func(context.Context) (CopyResult, error) {
+		setup, err := b.app.setUpGitSigning(itemID, fingerprint)
+		if err != nil {
+			return CopyResult{}, err
+		}
+		return b.copy(setup)
+	})
+}
+
 // GetSshLog returns the local signature log, newest first (SA-20).
 func (b *Bindings) GetSshLog() ([]SSHLogEntry, error) {
 	return run(b, func(context.Context) ([]SSHLogEntry, error) { return b.app.sshLog() })

@@ -74,6 +74,20 @@ func (s *Settings) Put(ks KeySetting) {
 	s.Keys = append(s.Keys, ks)
 }
 
+// AllowNamespace lets the key of an item sign in a namespace on this device (SA-14 b) and loads it at every unlock.
+func (s *Settings) AllowNamespace(vault, item logs.ID, fingerprint, namespace string) {
+	i := s.Index(vault, item)
+	if i < 0 {
+		i = len(s.Keys)
+		s.Keys = append(s.Keys, KeySetting{Vault: vault, Item: item})
+	}
+	ks := &s.Keys[i]
+	ks.Fingerprint = fingerprint
+	if !slices.Contains(ks.Namespaces, namespace) {
+		ks.Namespaces = append(ks.Namespaces, namespace)
+	}
+}
+
 // Remove drops the setting of an item and reports whether there was one.
 func (s *Settings) Remove(vault, item logs.ID) bool {
 	i := s.Index(vault, item)

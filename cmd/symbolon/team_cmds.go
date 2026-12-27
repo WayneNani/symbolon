@@ -599,21 +599,6 @@ func (x *device) shareLinkPolicy(vault logs.ID, password bool, lifetime, views u
 	return nil
 }
 
-// exportBlocked returns why a vault is left out of an export, or "" (PO-6).
-func (x *device) exportBlocked(vault logs.ID) string {
-	p, err := x.eng.HeldPolicy(vault)
-	if err != nil {
-		return describe(err)
-	}
-	if p == nil {
-		return ""
-	}
-	if !p.Export {
-		return "the org's policy forbids exporting it"
-	}
-	return ""
-}
-
 // policyNote is the note on the org policy of a vault in vault list (PO-7, PO-9).
 func (x *device) policyNote(vault logs.ID) string {
 	p, err := x.eng.HeldPolicy(vault)

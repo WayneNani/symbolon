@@ -100,6 +100,52 @@ class DeviceFeaturesTest {
         assertTrue(vm.state.value.item!!.attachments.isEmpty())
     }
 
+    /** The code of a backup is shown until it is written down; a file without a code the user saw is deleted (05 EX-3). */
+    @Test
+    fun backup() = test {
+        val b = FakeBackend(withTotp = false)
+        val vm = unlocked(b)
+        var discarded = 0
+        fun save(fd: Int = 9) {
+            vm.saveBackup({ fd }, { discarded++ })
+            advanceUntilIdle()
+        }
+        save(-1)
+        assertFalse(b.calls.any { it.startsWith("backup") })
+        b.backupError = ErrorCode.CANCELLED
+        save()
+        assertEquals(2, discarded)
+        assertNull(vm.state.value.backup)
+        assertEquals(AppViewModel.messageOf(ErrorCode.CANCELLED), vm.state.value.message)
+        b.backupError = null
+        save()
+        assertEquals(2, discarded)
+        assertEquals(FakeBackend.BACKUP_CODE, vm.state.value.backup!!.code)
+        assertFalse(FakeBackend.BACKUP_CODE in vm.state.value.toString() + vm.state.value.backup)
+        vm.closeBackup()
+        assertNull(vm.state.value.backup)
+        // Locked while the code stands: it goes, and the lock screen says what to do with the file.
+        save()
+        b.lock()
+        advanceUntilIdle()
+        assertNull(vm.state.value.backup)
+        assertEquals(Texts.BACKUP_LOCKED, vm.state.value.message)
+        assertEquals(2, discarded)
+        // Locked before the code could be shown, and before the backup began.
+        vm.unlock()
+        advanceUntilIdle()
+        b.duringCall = {
+            b.duringCall = {}
+            b.lock()
+        }
+        save()
+        assertEquals(3, discarded)
+        assertEquals(Texts.BACKUP_CUT_OFF, vm.state.value.message)
+        save()
+        assertEquals(4, discarded)
+        assertEquals(Texts.BACKUP_CUT_OFF, vm.state.value.message)
+    }
+
     /** The share dialog starts like the desktop's, refuses an empty selection and passes the choices on. */
     @Test
     fun shareLinks() = test {

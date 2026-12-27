@@ -14,12 +14,15 @@ interface FormDialogProps {
   submit: string;
   /** The button takes something away. */
   danger?: boolean;
-  /** Label of the button that closes the dialog; "Abbrechen" without one. */
-  cancel?: string;
+  /** Label of the button that closes the dialog; "Abbrechen" without one, null for no such button. */
+  cancel?: string | null;
   /** False while the form cannot be sent. */
   ready?: boolean;
-  /** Sends the form; on success the caller closes the dialog or shows the next step. */
-  send: () => Promise<void>;
+  /**
+   * Sends the form; on success the caller closes the dialog or shows the next step. pin is "" until the backend asks for that
+   * of a security key ("pin-required"): the dialog then has a field for it, which every attempt clears.
+   */
+  send: (pin: string) => Promise<void>;
   /** The text for an error the user can correct in the form; null shows it as a toast. */
   explain?: (code: BackendErrorCode) => string | null;
   onClose: () => void;
@@ -32,6 +35,7 @@ export function FormDialog({ title, description, submit, danger = false, cancel,
   const fail = useFailure();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [pin, setPin] = useState<string | null>(null);
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent title={title} description={description} className="w-[min(480px,calc(100vw-32px))]">
@@ -44,9 +48,15 @@ export function FormDialog({ title, description, submit, danger = false, cancel,
           onSubmit={(event) => {
             event.preventDefault();
             setBusy(true);
-            send()
+            send(pin ?? '')
               .catch((error: unknown) => {
-                const text = explain?.(errorCode(error)) ?? null;
+                const code = errorCode(error);
+                const asked = code === 'pin-required' || code === 'pin-invalid';
+                setPin(asked || pin !== null ? '' : null);
+                if (code === 'pin-required') {
+                  return;
+                }
+                const text = asked ? t('error.pin-invalid') : (explain?.(code) ?? null);
                 if (text === null) {
                   fail(error);
                 }
@@ -58,17 +68,20 @@ export function FormDialog({ title, description, submit, danger = false, cancel,
           }}
         >
           {children}
+          {pin !== null && <TextField label={t('securityKey.pin')} type="password" value={pin} onChange={setPin} />}
           {problem !== null && (
             <p role="alert" className="m-0 text-bad">
               {problem}
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <DialogClose asChild>
-              <Button>{cancel ?? t('confirm.cancel')}</Button>
-            </DialogClose>
-            <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={busy || !ready}>
-              {submit}
+            {cancel !== null && (
+              <DialogClose asChild>
+                <Button>{cancel ?? t('confirm.cancel')}</Button>
+              </DialogClose>
+            )}
+            <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={busy || !ready || pin === ''}>
+              {busy && pin !== null ? t('securityKey.touch') : submit}
             </Button>
           </div>
         </form>

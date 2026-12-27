@@ -209,15 +209,6 @@ func (x *device) allowNamespace(vault, item logs.ID, k *items.SSHItemKey, ns str
 	if err != nil {
 		return err
 	}
-	i := s.Index(vault, item)
-	if i < 0 {
-		s.Keys = append(s.Keys, keySetting{Vault: vault, Item: item})
-		i = len(s.Keys) - 1
-	}
-	ks := &s.Keys[i]
-	ks.Fingerprint = k.Key.Fingerprint()
-	if !slices.Contains(ks.Namespaces, ns) {
-		ks.Namespaces = append(ks.Namespaces, ns)
-	}
+	s.AllowNamespace(vault, item, k.Key.Fingerprint(), ns)
 	return x.saveSettings(s)
 }

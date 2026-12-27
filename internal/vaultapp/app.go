@@ -107,6 +107,8 @@ type Config struct {
 // operations are serialised by one mutex; dialogs and the waits for another device or a security key run outside it,
 // and the server calls inside it end when the app locks (lockGate).
 type App struct {
+	// dir is the data directory of the account in use: cfg.Dir or one beside it (accounts.go).
+	dir  string
 	cfg  Config
 	clip *clipper
 
@@ -114,7 +116,7 @@ type App struct {
 	s       *session // nil while locked; set by setSession
 	pairing *pairing
 	onboard *onboarding // an account creation or a recovery that waits for the user (onboard.go)
-	// lockSeq counts the locks of an open session: a dialog that ran without mu belongs to the current session only
+	// lockSeq counts the locks: a dialog that ran without mu belongs to the current session only
 	// if it did not change meanwhile.
 	lockSeq  uint64
 	gate     *lockGate   // lets Lock through (interrupt.go)
@@ -194,7 +196,7 @@ func New(cfg Config) *App {
 	if cfg.Storage == "" {
 		cfg.Storage = logs.StorageSoftware
 	}
-	a := &App{cfg: cfg, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout},
+	a := &App{cfg: cfg, dir: cfg.Dir, clip: &clipper{cb: cfg.Clipboard, clock: cfg.Clock, after: cfg.ClipboardTimeout},
 		secrets: browserext.NewLimiter(secretWindows...), decidedAgents: map[logs.ID]bool{}, gate: newLockGate()}
 	a.idle = &idleTimer{clock: cfg.Clock, lock: a.Lock}
 	a.agent = newAgentHost(a)
@@ -236,10 +238,10 @@ func (a *App) lockLocked() {
 		a.keyCancel() // the ceremony's platform secret and PIN hash go with the session (07 KS-14e)
 	}
 	a.idpPending = nil
+	a.lockSeq++
 	if a.s == nil {
 		return
 	}
-	a.lockSeq++
 	a.agentLockLocked()
 	a.browserLockLocked()
 	a.stopAutoTypeLocked(autotype.ReasonLocked)
@@ -557,16 +559,16 @@ func (a *App) Setup() (Setup, error) {
 		ks = ptr(a.cfg.Store.Kind())
 	}
 	if a.pairing != nil {
-		return Setup{Kind: "pairing", KeyStore: ks, Code: ptr(a.pairing.code)}, nil
+		return Setup{Kind: "pairing", KeyStore: ks, Code: ptr(a.pairing.code), Accounts: []AccountChoice{}}, nil
 	}
 	rec, err := a.loadRecord()
 	if errors.Is(err, errNoDevice) {
-		return Setup{Kind: "new", KeyStore: ks}, nil
+		return Setup{Kind: "new", KeyStore: ks, Accounts: a.accounts()}, nil
 	}
 	if err != nil {
 		return Setup{}, err
 	}
-	return Setup{Kind: "ready", KeyStore: ptr(rec.KeyStore)}, nil
+	return Setup{Kind: "ready", KeyStore: ptr(rec.KeyStore), Accounts: a.accounts()}, nil
 }
 
 // session returns the unlocked session or CodeLocked; a.mu must be held.

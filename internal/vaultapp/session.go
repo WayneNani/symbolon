@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/icons"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
@@ -71,6 +72,8 @@ type session struct {
 	// opened holds the opened entries by blob hash (nil for a tombstone), so that a save or a sync decrypts and decodes
 	// only what changed (OI-85). Each rebuild keeps those of the accepted revisions, so no old one outlives the next index.
 	opened map[items.Hash]*entry
+	// machine is the machine whose fingerprint the user compared last, to register as an agent (agentsetup.go).
+	machine *machine.Request
 	// report and findings are the health check of the index without network, computed on first use after a rebuild
 	// (healthReport, OI-85): an unlock that only serves autofill never runs it.
 	report   *health.Report

@@ -125,9 +125,9 @@ func TestEmergencyWithoutIdentity(t *testing.T) {
 		id, err = t1.e.RequestEmergency(w.ctx, d, t1.em(), acct(o))
 		return err
 	})
-	want(t, t2.e.ApproveEmergency(w.ctx, t2.d, t2.em(), id), emergency.ErrWaiting) // first sight
+	want(t, approve(w.ctx, t2.e, t2.d, t2.em(), id), emergency.ErrWaiting) // first sight
 	w.clock += emWait
-	step(t2, "t2", func(d *account.Device) error { return t2.e.ApproveEmergency(w.ctx, d, t2.em(), id) })
+	step(t2, "t2", func(d *account.Device) error { return approve(w.ctx, t2.e, d, t2.em(), id) })
 }
 
 // TestOvertakenEntry (04 SY-3): an entry for a position that another writer took meanwhile is a conflict.

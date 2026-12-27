@@ -290,7 +290,7 @@ func TestStorageFaults(t *testing.T) {
 	x := w.desk()
 	blocker := filepath.Join(t.TempDir(), "file")
 	must(t, os.WriteFile(blocker, nil, 0o600))
-	x.app.cfg.Dir = filepath.Join(blocker, "sub")
+	x.app.dir = filepath.Join(blocker, "sub")
 	_, err := x.b.StartPairing(PairingRequest{Server: origin, Handle: handle, DeviceName: "d"})
 	wantCode(t, err, CodeInvalid) // the record cannot be read (not a directory): never overwrite
 

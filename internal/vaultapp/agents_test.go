@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -252,13 +253,17 @@ func TestAgentList(t *testing.T) {
 	}
 	a, old := got[0], got[1]
 	if a.Name != "claude-ci" || a.State != "active" || a.Fingerprint != m.Identity().Fingerprint() || a.ExpiresAt != "" ||
-		a.Vault == "" || !slices.Equal(a.Secrets, []AgentSecretView{{Handle: "forgejo", Secret: "forgejo token",
-		Destination: "api.example.org", WindowSeconds: items.DefaultAgentWindow}}) {
+		a.Vault == "" || a.VaultID != w.phone.personal().String() || x.detail(a.Secrets[0].ItemID).Title != "forgejo token" ||
+		!reflect.DeepEqual(a.Secrets, []AgentSecretView{{Handle: "forgejo", Secret: "forgejo token",
+			Destination: "api.example.org", WindowSeconds: items.DefaultAgentWindow, ItemID: a.Secrets[0].ItemID,
+			Allow: []AgentRule{{Methods: []string{"GET", "HEAD"}, Path: "/api/v1/repos/**"}}}}) {
 		t.Fatalf("agent %+v", a)
 	}
-	if old.State != "revoked" || old.ExpiresAt != "1970-01-01T00:00:01Z" || !slices.Equal(old.Secrets, []AgentSecretView{
-		{Handle: "gone", Destination: "a.example.org, b.example.org", Plain: true, WindowSeconds: 120},
-		{Handle: "web", Secret: "deploy", Destination: "web.example.org", WindowSeconds: items.DefaultAgentWindow}}) {
+	if old.State != "revoked" || old.ExpiresAt != "1970-01-01T00:00:01Z" || !reflect.DeepEqual(old.Secrets, []AgentSecretView{
+		{Handle: "gone", Destination: "a.example.org, b.example.org", Plain: true, WindowSeconds: 120,
+			ItemID: itemID(key{vault: w.phone.personal(), item: logs.ID{9}}), Allow: []AgentRule{}},
+		{Handle: "web", Secret: "deploy", Destination: "web.example.org", WindowSeconds: items.DefaultAgentWindow, Broker: true,
+			Allow: []AgentRule{}}}) {
 		t.Fatalf("old agent %+v", old)
 	}
 	// A machine the server still lists and whose record has ended.
@@ -345,11 +350,14 @@ func TestAgentList(t *testing.T) {
 	}
 }
 
-// TestOfflineAgents: without the server an agent is neither listed nor revoked.
+// TestOfflineAgents: without the server an agent is neither listed nor registered nor revoked, and nothing is exported.
 func TestOfflineAgents(t *testing.T) {
 	var c offlineConn
 	_, list := c.ListMachines(t.Context())
-	for _, err := range []error{list, c.RevokeMachine(t.Context(), logs.ID{1})} {
+	_, asking := c.ListMachineRequests(t.Context())
+	_, export := c.ExportServerData(t.Context())
+	for _, err := range []error{list, asking, export, c.RevokeMachine(t.Context(), logs.ID{1}), c.OpenMachineWindow(t.Context()),
+		c.RegisterMachine(t.Context(), logs.ID{1}, nil), c.CompleteMachineRequest(t.Context(), logs.ID{1}, nil)} {
 		if !errors.Is(err, devicelayer.ErrOffline) {
 			t.Fatal(err)
 		}

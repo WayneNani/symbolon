@@ -69,11 +69,14 @@ type AgentView struct {
 	Name        string `json:"name"`
 	Fingerprint string `json:"fingerprint"`
 	Vault       string `json:"vault"`
+	VaultID     string `json:"vaultId"`
 	// State is "active", "expired" (the record's end has passed) or "revoked" (the server refuses the agent).
 	State string `json:"state"`
 	// ExpiresAt is the end of the record; empty without one.
 	ExpiresAt string            `json:"expiresAt"`
 	Secrets   []AgentSecretView `json:"secrets"`
+	// Revision is the revision of the record that this shows.
+	Revision string `json:"revision"`
 }
 
 // AgentSecretView is a secret an agent may ask for.
@@ -85,6 +88,13 @@ type AgentSecretView struct {
 	// Plain: the agent process may get the value itself (AG-15).
 	Plain         bool `json:"plain"`
 	WindowSeconds int  `json:"windowSeconds"`
+	// ItemID, Field and TOTP say what of which item is released, as in AgentSecretDraft; Broker marks a secret of a
+	// symbolon-broker, which has none of them.
+	ItemID string      `json:"itemId"`
+	Field  string      `json:"field"`
+	TOTP   bool        `json:"totp"`
+	Broker bool        `json:"broker"`
+	Allow  []AgentRule `json:"allow"`
 }
 
 // recordVaults returns the ids of all vaults, also of a stopped one: an agent can be revoked at any time.
@@ -105,7 +115,9 @@ func (s *session) agents(ctx context.Context) ([]AgentView, error) {
 	out := make([]AgentView, 0, len(list))
 	for _, a := range list {
 		v := AgentView{ID: itemID(key{vault: a.Vault, item: a.Item}), Name: a.Name, Fingerprint: a.Fingerprint(),
-			State: a.State(s.app.now()), Secrets: make([]AgentSecretView, 0, len(a.Record.Secrets))}
+			VaultID: a.Vault.String(), State: a.State(s.app.now()), Secrets: make([]AgentSecretView, 0, len(a.Record.Secrets))}
+		seen, _ := s.eng.VaultState(a.Vault).Lookup(items.ID(a.Item))
+		v.Revision = logs.Hash(seen.Blob).String()
 		if info, ok := s.vault(a.Vault); ok {
 			v.Vault = info.name
 		}
@@ -113,8 +125,14 @@ func (s *session) agents(ctx context.Context) ([]AgentView, error) {
 			v.ExpiresAt = iso(time.Unix(int64(a.Record.Expires), 0)) //nolint:gosec // G115: clock seconds
 		}
 		for _, sec := range a.Record.Secrets {
+			item := ""
+			if sec.Broker == nil {
+				item = itemID(key{vault: a.Vault, item: logs.ID(sec.Item)})
+			}
 			v.Secrets = append(v.Secrets, AgentSecretView{Handle: sec.Handle, Secret: s.secretTitle(a.Vault, sec),
-				Destination: strings.Join(sec.Hosts, ", "), Plain: sec.Plain, WindowSeconds: int(sec.MaxWindow())}) //nolint:gosec // G115: ≤ items.MaxAgentWindow
+				Destination: strings.Join(sec.Hosts, ", "), Plain: sec.Plain, WindowSeconds: int(sec.MaxWindow()), //nolint:gosec // G115: ≤ items.MaxAgentWindow
+				ItemID: item, Field: sec.Field, TOTP: sec.TOTP,
+				Broker: sec.Broker != nil, Allow: rulesOf(sec.Allow)})
 		}
 		out = append(out, v)
 	}

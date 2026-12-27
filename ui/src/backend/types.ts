@@ -38,6 +38,8 @@ import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
 import type { ConsentBackend } from './consent-types';
+import type { EmergencyBackend } from './emergency-types';
+import type { ExportBackend } from './export-types';
 import type { IdPBackend } from './idp-types';
 import type { FamilyBackend, OrgGroupView } from './family-types';
 
@@ -94,6 +96,15 @@ export interface SetupState {
   keyStore: KeyStoreKind | null;
   /** The pairing code while kind is "pairing", else null. */
   code: string | null;
+  /** The accounts of this installation if there are several (EmergencyBackend.openEmergency), else empty. */
+  accounts: AccountChoice[];
+}
+
+/** An account of this installation; id is "" for its own one. */
+export interface AccountChoice {
+  id: string;
+  handle: string;
+  current: boolean;
 }
 
 export interface PairingRequest {
@@ -691,6 +702,8 @@ export interface VaultBackend {
   readonly transparency?: TransparencyBackend | undefined;
   /** The import dialog of the desktop app (import-types.ts, spec/11 IE-24). Optional like `ssh`. */
   readonly importer?: ImportBackend | undefined;
+  /** Exports and the encrypted backup (export-types.ts, spec/05 §15.2). Optional like `ssh`. */
+  readonly exporter?: ExportBackend | undefined;
   /** Contacts and their safety numbers (contacts-types.ts, spec/13 AV-7a). Optional like `ssh`. */
   readonly contacts?: ContactsBackend | undefined;
   /** Vaults and sharing (sharing-types.ts, spec/05 §8). Optional like `ssh`. */
@@ -699,6 +712,8 @@ export interface VaultBackend {
   readonly consent?: ConsentBackend | undefined;
   /** The IdP login for orgs that require one (idp-types.ts, spec/24 IP-8a). Optional like `ssh`. */
   readonly idp?: IdPBackend | undefined;
+  /** Emergency access (emergency-types.ts, spec/12). Optional like `ssh`. */
+  readonly emergency?: EmergencyBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */
@@ -907,6 +922,7 @@ export const ERROR_CODES = [
    * The server refused the pairing request: no device of the account opened a pairing window (spec/05 PR-11). Start
    * "add device" on an existing device first.
    */
+  'account-open',
   'no-pairing-window',
   /**
    * The client state of this device is gone (spec/07 CS-23): the unlock changed nothing. A restored copy counts as

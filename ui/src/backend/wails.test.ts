@@ -10,11 +10,13 @@ import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AdminBackend } from './types';
 import type { SharingBackend } from './sharing-types';
+import type { ExportBackend } from './export-types';
 import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
 import type { ConsentBackend } from './consent-types';
+import type { EmergencyBackend } from './emergency-types';
 import type { IdPBackend } from './idp-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { BROKEN_EVENT, codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
@@ -88,6 +90,9 @@ const sshCases: [keyof SshAgentBackend, string, unknown[]][] = [
   ['getKey', 'GetSshKey', ['i']],
   ['setKey', 'SetSshKey', ['i', { load: 'always', lifetimeMinutes: 60, onDemand: true }]],
   ['copyPublicKey', 'CopySshPublicKey', ['i']],
+  ['generateKey', 'GenerateSshKey', ['v', 'GitHub', 'laptop', 'ed25519']],
+  ['saveKey', 'SaveSshKey', ['i', '1234']],
+  ['setUpGitSigning', 'SetUpSshGitSigning', ['i', 'SHA256:x']],
   ['getLog', 'GetSshLog', []],
   ['getConfirmation', 'GetSshConfirmation', []],
   ['answerConfirmation', 'AnswerSshConfirmation', ['1', 'deny']],
@@ -177,6 +182,12 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
 /** The AgentBackend methods (spec/23 §5). */
 const agentCases: [keyof AgentBackend, string, unknown[]][] = [
   ['list', 'GetAgents', []],
+  ['openWindow', 'OpenAgentWindow', []],
+  ['copyCommand', 'CopyAgentCommand', []],
+  ['waiting', 'GetWaitingMachines', []],
+  ['compare', 'CompareAgentMachine', ['m', 'ABCD']],
+  ['choices', 'GetAgentChoices', ['v']],
+  ['save', 'SaveAgent', [{ agentId: '', name: 'build', vaultId: 'v', expiresDays: 30, secrets: [] }]],
   ['revoke', 'RevokeAgent', ['i1']],
   ['getRequests', 'GetAgentRequests', []],
   ['answer', 'AnswerAgentRequest', ['r', 'h', 'approve']],
@@ -269,8 +280,24 @@ const idpCases: [keyof IdPBackend, string, unknown[]][] = [
   ['cancelIdPLogin', 'CancelIdPLogin', []],
 ];
 
+/** The EmergencyBackend methods (spec/12). */
+const exportCases: [keyof ExportBackend, string, unknown[]][] = [['exportData', 'ExportData', ['csv', ['v'], '1234']]];
+
+/** The EmergencyBackend methods (spec/12). */
+const emergencyCases: [keyof EmergencyBackend, string, unknown[]][] = [
+  ['getEmergency', 'GetEmergency', []],
+  ['setupEmergency', 'SetupEmergency', [['a', 'b'], 2, 14]],
+  ['finishEmergency', 'FinishEmergency', []],
+  ['revokeEmergency', 'RevokeEmergency', []],
+  ['requestEmergency', 'RequestEmergency', ['a']],
+  ['approveEmergency', 'ApproveEmergency', ['r', 'h']],
+  ['openEmergency', 'OpenEmergency', ['r', 'robin']],
+  ['switchAccount', 'SwitchAccount', ['a']],
+  ['removeAccount', 'RemoveAccount', ['a']],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, sharingCases, consentCases, idpCases].flatMap((list) =>
+const surface = [exportCases, cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, sharingCases, consentCases, idpCases, emergencyCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -290,6 +317,20 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const tr = new WailsBackend(bound, noEvents).transparency as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(tr[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(exportCases)('exporter.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const exporter = new WailsBackend(bound, noEvents).exporter as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(exporter[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(emergencyCases)('emergency.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const emergency = new WailsBackend(bound, noEvents).emergency as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(emergency[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

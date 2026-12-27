@@ -12,6 +12,7 @@ import space.symbolon.android.core.Approval
 import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.core.AutofillTarget
 import space.symbolon.android.core.BackendException
+import space.symbolon.android.core.Backup
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.Candidate
 import space.symbolon.android.core.Contact
@@ -19,6 +20,10 @@ import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.CreatedLink
 import space.symbolon.android.core.DeviceInfo
 import space.symbolon.android.core.DiffEntry
+import space.symbolon.android.core.EmergencyRequest
+import space.symbolon.android.core.EmergencySetup
+import space.symbolon.android.core.EmergencyTrust
+import space.symbolon.android.core.EmergencyView
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.ExposedItem
 import space.symbolon.android.core.FieldView
@@ -364,6 +369,13 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     /** The error of the next writes of items, and of the copy into the personal vault. */
     var writeError: ErrorCode? = null
     var copyError: ErrorCode? = null
+
+    override fun generateSshKey(vaultId: String, title: String, comment: String, kind: String): String {
+        locked()
+        calls += "ssh-key $vaultId $title '$comment' $kind"
+        writeError?.let { throw BackendException(it) }
+        return mail.id
+    }
 
     override fun saveToPersonal(itemId: String, draft: ItemDraft): String {
         locked()
@@ -827,6 +839,54 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         org = org.copy(stuck = emptyList())
     }
 
+    // Emergency access (spec/12) and the backup (spec/05 EX-3).
+
+    var emergency = EmergencyView()
+
+    /** What the next changes of the emergency access and the next backups end with. */
+    var emergencyError: ErrorCode? = null
+    var backupError: ErrorCode? = null
+
+    private fun changeEmergency(call: String, change: (EmergencyView) -> EmergencyView) {
+        locked()
+        calls += call
+        emergencyError?.let { throw BackendException(it) }
+        emergency = change(emergency)
+    }
+
+    override fun emergency(): EmergencyView {
+        locked()
+        return emergency
+    }
+
+    override fun setupEmergency(accountIds: List<String>, threshold: Int, days: Int) =
+        changeEmergency("emergency-setup ${accountIds.joinToString(",")} $threshold $days") {
+            it.copy(setup = EmergencySetup(contacts.filter { c -> c.id in accountIds }.map { c -> c.name }, threshold, days, true))
+        }
+
+    override fun finishEmergency() = changeEmergency("emergency-finish") { it.copy(setup = it.setup?.copy(ready = true)) }
+
+    override fun revokeEmergency() = changeEmergency("emergency-revoke") {
+        it.copy(setup = null, requests = it.requests.filter { r -> r.state != "own" })
+    }
+
+    override fun requestEmergency(ownerId: String) = changeEmergency("emergency-request $ownerId") {
+        val t = it.trusts.first { t -> t.id == ownerId }
+        it.copy(requests = it.requests + EmergencyRequest("mine", "h", "mine", t.id, t.name, "alice", shares = 1, needed = t.threshold))
+    }
+
+    override fun approveEmergency(requestId: String, hash: String) = changeEmergency("emergency-approve $requestId") {
+        if (it.requests.none { r -> r.id == requestId && r.hash == hash }) throw BackendException(ErrorCode.CHANGED)
+        it.copy(requests = it.requests.map { r -> if (r.id == requestId) r.copy(state = "released") else r })
+    }
+
+    override fun backup(fd: Int): Backup {
+        locked()
+        calls += "backup $fd"
+        backupError?.let { throw BackendException(it) }
+        return Backup(BACKUP_CODE, listOf("Verein"))
+    }
+
     /** The table the unlocked core hands out; [openAgentHint] opens any slot but zeros with it. */
     val hintTable = byteArrayOf(1)
     var hint = AgentHint("claude-ci", "forgejo", "api.forgejo.example.org", "Release-Tag v1.4.0 pushen")
@@ -863,6 +923,13 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         )
 
         const val INVITATION = "symbolon-org:7Q2MXW3C"
+        const val BACKUP_CODE = "7Q2M-XW3C-9KTR-4HVD"
+
+        /** Kim and mara are trustees, but their shares are missing; this account is a trustee of tom and ida. */
+        val readyRequest = EmergencyRequest("r2", "h2", "ready", "c2", "tom", "ida", "2026-11-01T10:00:00Z", "2026-11-15T10:00:00Z")
+        val emergencyAccess = EmergencyView(EmergencySetup(listOf("kim", "mara"), 2, 14, false),
+            trusts = listOf(EmergencyTrust("c2", "tom", 2, 7), EmergencyTrust("c5", "ida", 0, 0)),
+            requests = listOf(EmergencyRequest("r1", "h1", "own", "me", "alice", "mara"), readyRequest))
 
         /** An org of the account to add to [orgs]: somebody waits, two changes need signatures, mara may edit the group. */
         val familyOrg = Org("o1", "Familie", "owner")

@@ -88,6 +88,8 @@ func TestOfflineUnlock(t *testing.T) {
 	}
 	_, err = x.b.ListShareLinks()
 	wantCode(t, err, CodeUnavailable)
+	_, err = x.app.s.conn.VaultAudit(w.ctx, x.app.s.personal(), 1)
+	wantCode(t, codeOf(err), CodeUnavailable)
 	if err := x.app.s.writable(); !errors.Is(err, devicelayer.ErrOffline) {
 		t.Fatalf("writable offline: %v", err)
 	}

@@ -54,8 +54,8 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     private fun sync(s: space.symbolon.mobile.SyncStatus) =
         SyncStatus(s.state, s.lastSync, s.problem, s.device, s.failedVaults.toInt(), s.maintenancePending, s.localCopy)
 
-    override fun listItems(text: String): List<ItemSummary> = call {
-        val l = app.listItems("all", "", text, "")
+    override fun listItems(text: String, vaultId: String): List<ItemSummary> = call {
+        val l = app.listItems(if (vaultId.isEmpty()) "all" else "vault", vaultId, text, "")
         (0 until l.len().toInt()).map { i ->
             val s = l.get(i.toLong())
             ItemSummary(s.id, s.title, s.subtitle, s.type, strings(s.badges), s.copyFieldID)
@@ -398,6 +398,78 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
                 val s = secrets.get(j.toLong())
                 AgentSecretInfo(s.handle, s.secret, s.destination, s.plain, s.windowSeconds.toInt())
             })
+        }
+    }
+
+    override fun contacts(): List<Contact> = call {
+        val l = app.contacts()
+        (0 until l.len().toInt()).map { i -> contact(l.get(i.toLong())) }
+    }
+
+    override fun addContact(handle: String): Contact = call { contact(app.addContact(handle)) }
+
+    private fun contact(c: space.symbolon.mobile.Contact) = Contact(c.id, c.name, c.pin, c.verified, c.safetyNumber)
+
+    override fun verifyContact(accountId: String, number: String) = call { app.verifyContact(accountId, number) }
+
+    override fun checkContact(accountId: String): ContactCheck = call {
+        val c = app.checkContact(accountId)
+        ContactCheck(c.status, c.servedSafetyNumber, c.forkSeq, c.resolution, c.resolutionSeq)
+    }
+
+    override fun acceptKeyChange(accountId: String, number: String) = call { app.acceptKeyChange(accountId, number) }
+
+    override fun acceptContactResolution(accountId: String, resolution: String) =
+        call { app.acceptContactResolution(accountId, resolution) }
+
+    override fun createVault(name: String, kind: String): String = call { app.createVault(name, kind) }
+
+    override fun vaultAccess(vaultId: String): VaultAccess = call {
+        val a = app.vaultAccess(vaultId)
+        val gs = a.groups
+        VaultAccess(
+            id = vaultId, name = a.name, owner = a.owner, manage = a.manage, role = a.role, machines = a.machines.toInt(),
+            members = members(a.members), candidates = members(a.candidates),
+            groups = (0 until gs.len().toInt()).map { i ->
+                val g = gs.get(i.toLong())
+                VaultGroup(g.orgID, g.groupID, g.name, g.org, members(g.people), strings(g.holding))
+            },
+        )
+    }
+
+    private fun members(l: space.symbolon.mobile.VaultMemberList) = (0 until l.len().toInt()).map { i ->
+        val m = l.get(i.toLong())
+        VaultMember(m.id, m.name, m.pin, m.role, m.until)
+    }
+
+    override fun shareVault(vaultId: String, accountId: String, role: String) =
+        call { app.shareVault(vaultId, accountId, role) }
+
+    override fun shareVaultWithGroup(vaultId: String, orgId: String, groupId: String, shown: List<String>, role: String) =
+        call { app.shareVaultWithGroup(vaultId, orgId, groupId, shown.joinToString(" "), role) }
+
+    override fun previewUnshare(vaultId: String, accountIds: List<String>): RemovalPreview = call {
+        val p = app.previewUnshare(vaultId, accountIds.joinToString(" "))
+        val cs = p.changes
+        RemovalPreview((0 until cs.len().toInt()).map { i ->
+            val c = cs.get(i.toLong())
+            WaitingChange(c.seq, c.account)
+        }, p.unknown)
+    }
+
+    override fun unshareVault(vaultId: String, accountIds: List<String>): List<ExposedItem> = call {
+        val l = app.unshareVault(vaultId, accountIds.joinToString(" "))
+        (0 until l.len().toInt()).map { i ->
+            val e = l.get(i.toLong())
+            ExposedItem(e.title, e.type, e.keyType, e.fingerprint, e.line)
+        }
+    }
+
+    override fun vaultReads(vaultId: String): List<VaultRead> = call {
+        val l = app.vaultReads(vaultId)
+        (0 until l.len().toInt()).map { i ->
+            val r = l.get(i.toLong())
+            VaultRead(r.at, r.who, r.machine, r.kind, r.title)
         }
     }
 

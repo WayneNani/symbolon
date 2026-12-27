@@ -7,6 +7,7 @@ import { WailsIcons } from './wails-icons';
 import { WailsLinks } from './wails-links';
 import { WailsSecurityKey } from './wails-securitykey';
 import { WailsSettings } from './wails-settings';
+import { WailsSharing } from './wails-sharing';
 import { WailsSsh } from './wails-ssh';
 import { WailsAgents } from './wails-agents';
 import { WailsTransparency } from './wails-transparency';
@@ -97,6 +98,8 @@ export class WailsBackend implements VaultBackend {
   readonly importer: WailsImport;
   /** Contacts and their safety numbers (spec/13 AV-7a, OI-8). */
   readonly contacts: WailsContacts;
+  /** Vaults and sharing (spec/05 §8). */
+  readonly sharing: WailsSharing;
   /** Vaults of accounts the user did not accept (spec/05 SH-11, OI-327). */
   readonly consent: WailsConsent;
   /** The IdP login (spec/24 IP-8a, OI-250). */
@@ -123,6 +126,7 @@ export class WailsBackend implements VaultBackend {
     this.transparency = new WailsTransparency((method, ...args) => this.call(method, ...args));
     this.importer = new WailsImport((method, ...args) => this.call(method, ...args));
     this.contacts = new WailsContacts((method, ...args) => this.call(method, ...args));
+    this.sharing = new WailsSharing((method, ...args) => this.call(method, ...args));
     this.consent = new WailsConsent((method, ...args) => this.call(method, ...args));
     this.idp = new WailsIdP((method, ...args) => this.call(method, ...args));
   }

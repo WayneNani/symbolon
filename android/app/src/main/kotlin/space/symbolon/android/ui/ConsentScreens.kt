@@ -90,12 +90,7 @@ fun AcceptOwnerScreen(vaultId: String, state: UiState, vm: AppViewModel) {
             }
             item { Small("Ohne Leerzeichen, „/“ und „@“, höchstens 64 Zeichen. Nur du siehst ihn.") }
         }
-        state.acceptProblem?.let { p ->
-            item {
-                Text(p, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-            }
-        }
+        state.acceptProblem?.let { item { Problem(it) } }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = vm::back) { Text("Abbrechen") }

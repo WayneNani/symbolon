@@ -4,6 +4,7 @@ AcceptKeyChange(string, string) (error)
 AcceptSubmission(string, int, *string) (string, error)
 AcceptVaultOwner(string, string) (error)
 AddAttachment(string) (*AttachmentView, error)
+AddContact(string) (ContactView, error)
 AnswerAgentRequest(string, string, string) (error)
 AnswerBrokenChain(string, bool) (error)
 AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
@@ -34,6 +35,7 @@ CopyTotpCode(string) (CopyResult, error)
 CreateItem(string, ItemDraft) (string, error)
 CreateRequestLink(RequestLinkDraft) (CreatedLink, error)
 CreateShareLink(string, ShareLinkDraft) (CreatedLink, error)
+CreateVault(string, string, string) (string, error)
 DeclineKeyAuthority(string) (error)
 DeclinePairing() (error)
 DeleteAccount(string) (DeletionResult, error)
@@ -78,6 +80,8 @@ GetSshLog() ([]SSHLogEntry, error)
 GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
 GetTransparency() (TransparencyView, error)
+GetVaultAccess(string) (VaultAccess, error)
+GetVaultReads(string) ([]VaultRead, error)
 GetVersionAttachments(string, uint64) ([]AttachmentView, error)
 GetWaitingVaults(string) (WaitingVaults, error)
 IdPLogin(string) (IdPLoginResult, error)
@@ -96,6 +100,7 @@ Lock() (error)
 MoveToTrash(string) (error)
 NewRecoveryCodes() (RecoverySheet, error)
 OpenUrl(string, int) (error)
+PreviewUnshare(string, []string) (RemovalPreview, error)
 PurgeItem(string) (error)
 ReceivePairing(string) (PairingRequestView, error)
 RecoverWithKeys(bool) (KeySetup, error)
@@ -128,6 +133,8 @@ SetSettings(Settings) (error)
 SetSshAgentEnabled(bool) (error)
 SetSshKey(string, SSHKeySettings) (error)
 SetWitnesses([]string, int) (error)
+ShareVault(string, string, string) (error)
+ShareVaultWithGroup(string, string, string, []string, string) (error)
 StartAccount(AccountRequest) (RecoverySheet, error)
 StartConfirmation() (PairingCode, error)
 StartKeyPairing() (PairingCode, error)
@@ -137,6 +144,7 @@ StartRecovery(RecoveryRequest) (RecoveryCheck, error)
 SyncNow() (SyncStatus, error)
 Unlock() (error)
 UnlockWithSecurityKey(string) (error)
+UnshareVault(string, []string) ([]ExposedItem, error)
 UpdateItem(string, ItemDraft) (error)
 VerifyContact(string, string) (error)
 WithdrawProposal(string, string, bool) (error)
@@ -175,6 +183,7 @@ DeviceView {id: string, name: string, kind: string, keyStorage: string, current:
 DiffEntry {id: string, path: string, fieldKind: *string, label: *string, kind: string, secret: bool, old: *string, new: *string}
 DiffValues {old: *string, new: *string}
 DraftField {id: *string, kind: string, label: *string, value: *string}
+ExposedItem {title: string, type: string, keyType: string, fingerprint: string, line: string}
 FieldView {id: string, kind: string, label: *string, concealed: bool, value: *string}
 IconSettings {enabled: bool, service: string}
 IdPLoginResult {validUntil: string, enforced: bool, subjectChanged: bool}
@@ -217,6 +226,7 @@ RecoveryRequest {server: string, handle: string, deviceName: string, rpId: strin
 RecoverySheet {codes: []string, server: string, handle: string, fingerprint: string, rpId: string, replaces: number}
 ReleaseResult {released: []string, stillWaiting: bool}
 RemovalPlan {deviceId: string, name: string, kind: string, vaults: []PlannedVault, orgs: number, items: number}
+RemovalPreview {changes: []WaitingChange, unknown: bool}
 RequestFieldDraft {name: string, concealed: bool}
 RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName: *string, writable: bool, submissions: []SubmissionView}
 RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string, expiresHours: number, maxSubmissions: number, password: *string}
@@ -246,9 +256,15 @@ TotpView {issuer: *string, account: *string}
 TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string}
 TransparencyView {on: bool, generation: number, size: number, witnessed: number, threshold: number, pqLow: bool, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
+VaultAccess {name: string, owner: string, manage: bool, role: string, members: []VaultMember, machines: number, candidates: []VaultPerson, groups: []VaultGroup}
 VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
+VaultGroup {orgId: string, groupId: string, name: string, org: string, people: []VaultPerson, holding: []string}
+VaultMember {: VaultPerson, role: string, until: *string}
+VaultPerson {accountId: string, name: string, pin: string}
+VaultRead {at: string, who: string, machine: bool, kind: string, title: string}
 VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}
+WaitingChange {seq: number, account: string}
 WaitingEntryView {seq: number, type: string, account: string}
 WaitingVault {id: string, kind: string, ownerId: string, ownerName: string, safetyNumber: string, role: string, problem: *string}
 WaitingVaults {vaults: []WaitingVault, next: *string}

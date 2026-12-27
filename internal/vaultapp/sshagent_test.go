@@ -468,6 +468,7 @@ func TestSSHAgentItemChanges(t *testing.T) {
 	}
 	x.app.mu.Lock()
 	x.app.agentSyncedLocked(sync.ErrRollback)
+	x.app.agentReloadLocked() // a write after the attack
 	x.app.mu.Unlock()
 	if st, _ := x.b.GetSshAgent(); st.Problem == nil || *st.Problem != agentIntegrity || c.identities() != 0 {
 		t.Fatalf("after a rollback %+v", st)

@@ -106,6 +106,14 @@ describe('sample data', () => {
 });
 
 describe('FakeBackend', () => {
+  it('answers nothing about sharing while locked, and nothing about a vault that is not there', async () => {
+    await expect(backend(true).sharing?.getAccess('household')).rejects.toMatchObject({ code: 'locked' });
+    await expect(backend().sharing?.getAccess('x')).rejects.toMatchObject({ code: 'not-found' });
+    expect((await new FakeBackend({ locked: false, contacts: false }).sharing?.getAccess('household'))?.members).toEqual([]);
+    await expect(backend().sharing?.share('household', 'a2', 'read')).rejects.toMatchObject({ code: 'changed' });
+    await expect(backend().sharing?.shareWithGroup('household', 'family', 'g-parents', ['a3'], 'read')).rejects.toMatchObject({ code: 'changed' });
+  });
+
   it('starts locked by default and reports app info', async () => {
     const fake = new FakeBackend();
     expect(await fake.getLockState()).toBe('locked');

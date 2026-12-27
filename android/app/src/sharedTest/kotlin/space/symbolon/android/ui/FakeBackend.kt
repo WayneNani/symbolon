@@ -13,10 +13,13 @@ import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.core.AutofillTarget
 import space.symbolon.android.core.BackendException
 import space.symbolon.android.core.Candidate
+import space.symbolon.android.core.Contact
+import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.CreatedLink
 import space.symbolon.android.core.DeviceInfo
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.ExposedItem
 import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.History
@@ -30,6 +33,7 @@ import space.symbolon.android.core.Login
 import space.symbolon.android.core.Overview
 import space.symbolon.android.core.PairingRequestInfo
 import space.symbolon.android.core.PushConfig
+import space.symbolon.android.core.RemovalPreview
 import space.symbolon.android.core.SecurityReport
 import space.symbolon.android.core.Settings
 import space.symbolon.android.core.Setup
@@ -40,7 +44,11 @@ import space.symbolon.android.core.TotpCode
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.TrashedItem
 import space.symbolon.android.core.Vault
+import space.symbolon.android.core.VaultAccess
 import space.symbolon.android.core.VaultBackend
+import space.symbolon.android.core.VaultGroup
+import space.symbolon.android.core.VaultMember
+import space.symbolon.android.core.VaultRead
 import space.symbolon.android.core.WaitingPage
 import space.symbolon.android.core.WaitingVault
 import space.symbolon.android.core.Version
@@ -119,9 +127,13 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         return syncStatus()
     }
 
-    override fun listItems(text: String): List<ItemSummary> {
+    /** The vaults of the account; the only item is in "v". */
+    var vaults = listOf(Vault("v", "Persönlich", "personal", true))
+
+    override fun listItems(text: String, vaultId: String): List<ItemSummary> {
         locked()
-        if (mailTrashed) return emptyList()
+        if (vaultId.isNotEmpty() && vaults.none { it.id == vaultId }) throw BackendException(ErrorCode.NOT_FOUND)
+        if (mailTrashed || vaultId !in setOf("", mail.vaultId)) return emptyList()
         val all = listOf(ItemSummary("v:1", mail.title, "alice", "login", emptyList(), "0.1"))
         return all.filter { it.title.contains(text, ignoreCase = true) }
     }
@@ -196,7 +208,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     override fun overview(): Overview {
         locked()
         return Overview(if (mailTrashed) 0 else 1, if (mailTrashed) 1 else 0, 0,
-            listOf(Vault("v", "Persönlich", "personal", true)), alerts().size, alarm, waiting.size, false)
+            vaults, alerts().size, alarm, waiting.size, false)
     }
 
     /** Further entries of the notification area (sign-ins, emergency requests); "end" and "veto" remove one. */
@@ -607,6 +619,105 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         return agentList
     }
 
+    // Vaults, contacts and sharing (spec/05 §8, §9).
+
+    var contacts = listOf(mara, tom)
+
+    /** Who holds the vault "h"; sharing and removing change it. */
+    var access = household
+
+    /** What the next changes of vaults and contacts fail with. */
+    var sharingError: ErrorCode? = null
+    var check = ContactCheck("current")
+    var preview = RemovalPreview(emptyList(), false)
+    var reads: List<VaultRead> = emptyList()
+    var exposed = listOf(ExposedItem("Router", "login"),
+        ExposedItem("Server", "ssh-key", "ssh-ed25519", "SHA256:abc", "ssh-ed25519 AAAA server"))
+    var accessError: ErrorCode? = null
+
+    private fun change(call: String) {
+        locked()
+        calls += call
+        sharingError?.let { throw BackendException(it) }
+    }
+
+    override fun contacts(): List<Contact> {
+        locked()
+        return contacts
+    }
+
+    override fun addContact(handle: String): Contact {
+        change("contact $handle")
+        val c = Contact("c-$handle", handle, "tofu", "", mara.safetyNumber)
+        contacts = contacts + c
+        access = access.copy(candidates = access.candidates + VaultMember(c.id, c.name, c.pin))
+        return c
+    }
+
+    override fun verifyContact(accountId: String, number: String) {
+        change("verify $accountId")
+        if (number != contacts.first { it.id == accountId }.safetyNumber) throw BackendException(ErrorCode.INVALID)
+        verified(accountId)
+    }
+
+    private fun verified(accountId: String) {
+        fun List<VaultMember>.verified() = map { if (it.id == accountId) it.copy(pin = "verified") else it }
+        contacts = contacts.map { if (it.id == accountId) it.copy(pin = "verified") else it }
+        access = access.copy(members = access.members.verified(), candidates = access.candidates.verified())
+    }
+
+    override fun checkContact(accountId: String): ContactCheck {
+        change("check $accountId")
+        return check
+    }
+
+    override fun acceptKeyChange(accountId: String, number: String) {
+        change("accept-key $accountId")
+        if (number != check.servedNumber) throw BackendException(ErrorCode.INVALID)
+        verified(accountId)
+    }
+
+    override fun acceptContactResolution(accountId: String, resolution: String) = change("resolution $accountId $resolution")
+
+    override fun createVault(name: String, kind: String): String {
+        change("vault $kind $name")
+        vaults = vaults + Vault("new", name, if (kind == "secrets") "secrets" else "family", true)
+        return "new"
+    }
+
+    override fun vaultAccess(vaultId: String): VaultAccess {
+        locked()
+        accessError?.let { throw BackendException(it) }
+        if (vaults.none { it.id == vaultId }) throw BackendException(ErrorCode.NOT_FOUND)
+        return if (vaultId == access.id) access else VaultAccess(vaultId, vaults.first { it.id == vaultId }.name, "", true,
+            "admin", 0, emptyList(), access.members + access.candidates, emptyList())
+    }
+
+    override fun shareVault(vaultId: String, accountId: String, role: String) {
+        change("share $vaultId $accountId $role")
+        val (added, rest) = access.candidates.partition { it.id == accountId }
+        access = access.copy(members = access.members + added.map { it.copy(role = role) }, candidates = rest)
+    }
+
+    override fun shareVaultWithGroup(vaultId: String, orgId: String, groupId: String, shown: List<String>, role: String) =
+        change("share-group $vaultId $orgId $groupId ${shown.joinToString(",")} $role")
+
+    override fun previewUnshare(vaultId: String, accountIds: List<String>): RemovalPreview {
+        locked()
+        return preview
+    }
+
+    override fun unshareVault(vaultId: String, accountIds: List<String>): List<ExposedItem> {
+        change("unshare $vaultId ${accountIds.joinToString(" ")}")
+        access = access.copy(members = access.members.filter { it.id !in accountIds })
+        return exposed
+    }
+
+    override fun vaultReads(vaultId: String): List<VaultRead> {
+        locked()
+        return reads
+    }
+
     /** The table the unlocked core hands out; [openAgentHint] opens any slot but zeros with it. */
     val hintTable = byteArrayOf(1)
     var hint = AgentHint("claude-ci", "forgejo", "api.forgejo.example.org", "Release-Tag v1.4.0 pushen")
@@ -628,6 +739,20 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     var duringCall: () -> Unit = {}
 
     companion object {
+        private const val NUMBER = "12345 67890 11111 22222 33333 44444 55555 66666 77777 88888 99999 00000"
+        val mara = Contact("c1", "mara", "tofu", "", NUMBER)
+        val tom = Contact("c2", "tom", "verified", "2026-11-23T10:00:00Z", NUMBER.reversed())
+
+        /** A shared vault to add to [vaults]: mara holds it with a group of two, tom can be added. */
+        val householdVault = Vault("h", "Haushalt", "family", true)
+        val household = VaultAccess(
+            id = "h", name = "Haushalt", owner = "", manage = true, role = "admin", machines = 0,
+            members = listOf(VaultMember("c1", "mara", "tofu", "write"), VaultMember("c3", "kim", "verified", "admin")),
+            candidates = listOf(VaultMember("c2", "tom", "verified"), VaultMember("c4", "luca", "seen")),
+            groups = listOf(VaultGroup("o1", "g1", "Eltern", "Familie", listOf(VaultMember("c1", "mara", "tofu"),
+                VaultMember("c3", "kim", "verified"), VaultMember("c4", "luca", "seen")), listOf("c1", "c3"))),
+        )
+
         /** A vault of an account the user does not know. */
         val strangersVault = WaitingVault("aaaaaaaa01", "account", "b81e6f0201", "", "12345 67890", "read", "")
 

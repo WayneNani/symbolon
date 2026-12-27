@@ -13,6 +13,7 @@ const SECTIONS: readonly VaultSection[] = ['personal', 'family', 'team', 'secret
 
 export type View =
   | { kind: 'items'; scope: ListScope }
+  | { kind: 'access'; vaultId: string }
   | { kind: 'trash' }
   | { kind: 'security' }
   | { kind: 'ssh' }
@@ -36,6 +37,8 @@ export interface SidebarProps {
   onView: (view: View) => void;
   onPalette: () => void;
   onLock: () => void;
+  /** Creates a vault; left out where the host cannot. */
+  onNewVault?: (() => void) | undefined;
   /** Shown below the navigation (the sync state). */
   footer?: ReactNode;
 }
@@ -44,7 +47,7 @@ function sameView(a: View, b: View): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export function Sidebar({ overview, view, searchText, searchRef, onSearch, onView, onPalette, onLock, footer }: SidebarProps) {
+export function Sidebar({ overview, view, searchText, searchRef, onSearch, onView, onPalette, onLock, onNewVault, footer }: SidebarProps) {
   const { t, tp } = useI18n();
   const { platform } = useAppInfo();
   const data = overview.status === 'ok' ? overview.data : null;
@@ -150,6 +153,16 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
             </div>
           );
         })}
+        {onNewVault !== undefined && (
+          <button
+            type="button"
+            onClick={onNewVault}
+            className="mt-2 flex items-center gap-[9px] rounded-[7px] px-2 py-1.5 text-left text-accent hover:bg-panel"
+          >
+            <Icon name="plus" />
+            {t('vault.new')}
+          </button>
+        )}
         {hasWaiting && (
           <ul className="m-0 mt-3 list-none p-0">
             {nav(

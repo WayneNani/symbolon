@@ -277,7 +277,7 @@ Geräts („23.11.2026 10:00“). Fehlercodes des Kerns haben einen Text; einen 
 einer allgemeinen Meldung.
 
 Die Tresorliste hat oben „Menü“ (Neuer Eintrag, Anfragen von Agenten, Meldungen, Sicherheit, Transparenzprotokoll,
-Papierkorb, Wartende Tresore, Einstellungen, mit den Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die
+Papierkorb, Kontakte, Neuer Tresor, Wartende Tresore, Einstellungen, mit den Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die
 Zurück-Geste geht eine Ebene hoch. Der Eintrag hat „Bearbeiten“ (nur in schreibbaren Tresoren und für die Typen der
 Desktop-App außer Dateien), „Verlauf“ und „In den Papierkorb“. Alles ist Text (keine Symbole); Knöpfe, die sich auf
 einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„Mail“ endgültig löschen“).
@@ -370,6 +370,11 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   Fingerabdruck und allem, wonach sie fragen dürfen (`agents()`). „Widerrufen …“ sperrt nach einer Rückfrage die Maschine
   am Server und legt den Eintrag in den Papierkorb (`moveToTrash`); die Rückfrage nennt die Werte, die der Agent im
   Klartext bekommen haben kann.
+
+- **Tresore, Kontakte, Teilen** (spec/05 §8, §9): „Neuer Tresor“, „Kontakte“ (hinzufügen, Sicherheitsnummer vergleichen,
+  beim Server prüfen) und „Zugriff“ in der Liste eines Tresors, wie in der Desktop-App
+  ([desktop.md](desktop.md) „Kontakte“, „Tresore anlegen und teilen“); ein Tresor einer Organisation lässt sich nur dort
+  anlegen.
 
 Beim Sperren verwirft das ViewModel den ganzen Zustand aller Ansichten (Editor mit getippten Werten, aufgedeckte
 Verlaufswerte, Bericht, Meldungen, Teilen-Auswahl, angezeigte Kopplungsanfrage, Anfragen von Agenten) bis auf den

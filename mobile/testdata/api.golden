@@ -14,8 +14,11 @@ func (*AgentSecretList).Get(int) (*AgentSecret)
 func (*AgentSecretList).Len() (int)
 func (*AlertList).Get(int) (*Alert)
 func (*AlertList).Len() (int)
+func (*App).AcceptContactResolution(string, string) (error)
+func (*App).AcceptKeyChange(string, string) (error)
 func (*App).AcceptVaultOwner(string, string) (error)
 func (*App).AddAttachment(string, int, string) (*Attachment, error)
+func (*App).AddContact(string) (*Contact, error)
 func (*App).AgentHints() ([]byte, error)
 func (*App).AgentRequests() (*AgentRequestList, error)
 func (*App).Agents() (*AgentList, error)
@@ -32,11 +35,14 @@ func (*App).BrokenChain() (*BrokenChain, error)
 func (*App).CancelConfirmation() (error)
 func (*App).CancelIdPLogin() (error)
 func (*App).CancelPairing() (error)
+func (*App).CheckContact(string) (*ContactCheck, error)
 func (*App).ConfirmGeneration(int) (error)
+func (*App).Contacts() (*ContactList, error)
 func (*App).CopyField(string, string) (int, error)
 func (*App).CopyTotpCode(string) (int, error)
 func (*App).CreateItem(string, *ItemDraft) (string, error)
 func (*App).CreateShareLink(string, *ShareLinkDraft) (*CreatedLink, error)
+func (*App).CreateVault(string, string) (string, error)
 func (*App).DecideAgent(string, string, bool) (error)
 func (*App).DeclinePairing() (error)
 func (*App).Diff(string, int64, int64) (*DiffList, error)
@@ -53,6 +59,7 @@ func (*App).LockState() (string)
 func (*App).MoveToTrash(string) (error)
 func (*App).OpenURL(string, int) (error)
 func (*App).Overview() (*Overview, error)
+func (*App).PreviewUnshare(string, string) (*RemovalPreview, error)
 func (*App).PurgeItem(string) (error)
 func (*App).PushConfig() (*PushConfig, error)
 func (*App).PushReceived() (error)
@@ -77,6 +84,8 @@ func (*App).SetWitnesses(string, int) (error)
 func (*App).Settings() (*Settings, error)
 func (*App).Setup() (*Setup, error)
 func (*App).ShareLinks() (*ShareLinkList, error)
+func (*App).ShareVault(string, string, string) (error)
+func (*App).ShareVaultWithGroup(string, string, string, string, string) (error)
 func (*App).StartConfirmation() (string, error)
 func (*App).StartIdPLogin(string, string) (string, error)
 func (*App).StartNewState() (error)
@@ -87,7 +96,11 @@ func (*App).TotpCode(string) (*TotpCode, error)
 func (*App).Transparency() (*Transparency, error)
 func (*App).Unlock() (error)
 func (*App).UnregisterPush() (error)
+func (*App).UnshareVault(string, string) (*ExposedItemList, error)
 func (*App).UpdateItem(string, *ItemDraft) (error)
+func (*App).VaultAccess(string) (*VaultAccess, error)
+func (*App).VaultReads(string) (*VaultReadList, error)
+func (*App).VerifyContact(string, string) (error)
 func (*App).WaitingVaults(string) (*WaitingVaultList, error)
 func (*AttachmentList).Get(int) (*Attachment)
 func (*AttachmentList).Len() (int)
@@ -95,10 +108,14 @@ func (*CandidateList).Get(int) (*Candidate)
 func (*CandidateList).Len() (int)
 func (*ChangeList).Get(int) (*Change)
 func (*ChangeList).Len() (int)
+func (*ContactList).Get(int) (*Contact)
+func (*ContactList).Len() (int)
 func (*DeviceList).Get(int) (*Device)
 func (*DeviceList).Len() (int)
 func (*DiffList).Get(int) (*DiffEntry)
 func (*DiffList).Len() (int)
+func (*ExposedItemList).Get(int) (*ExposedItem)
+func (*ExposedItemList).Len() (int)
 func (*FieldList).Get(int) (*Field)
 func (*FieldList).Len() (int)
 func (*FindingList).Get(int) (*Finding)
@@ -122,10 +139,18 @@ func (*StringList).Get(int) (string)
 func (*StringList).Len() (int)
 func (*TrashList).Get(int) (*TrashedItem)
 func (*TrashList).Len() (int)
+func (*VaultGroupList).Get(int) (*VaultGroup)
+func (*VaultGroupList).Len() (int)
 func (*VaultList).Get(int) (*Vault)
 func (*VaultList).Len() (int)
+func (*VaultMemberList).Get(int) (*VaultMember)
+func (*VaultMemberList).Len() (int)
+func (*VaultReadList).Get(int) (*VaultRead)
+func (*VaultReadList).Len() (int)
 func (*VersionList).Get(int) (*Version)
 func (*VersionList).Len() (int)
+func (*WaitingChangeList).Get(int) (*WaitingChange)
+func (*WaitingChangeList).Len() (int)
 func (*WaitingVaultList).Get(int) (*WaitingVault)
 func (*WaitingVaultList).Len() (int)
 func (*WitnessList).Get(int) (*Witness)
@@ -164,11 +189,16 @@ type Candidate struct {ItemID string; Title string; Username string}
 type CandidateList struct {}
 type Change struct {Type string; Kind string; Subject string}
 type ChangeList struct {}
+type Contact struct {ID string; Name string; Pin string; Verified string; SafetyNumber string}
+type ContactCheck struct {Status string; ServedSafetyNumber string; ForkSeq int64; Resolution string; ResolutionSeq int64}
+type ContactList struct {}
 type CreatedLink struct {ID string; ExpiresAt string; ClearsAfterSeconds int}
 type Device struct {ID string; Name string; Kind string; KeyStorage string; Current bool}
 type DeviceList struct {}
 type DiffEntry struct {ID string; Path string; FieldKind string; Label string; Kind string; Secret bool; Old string; New string}
 type DiffList struct {}
+type ExposedItem struct {Title string; Type string; KeyType string; Fingerprint string; Line string}
+type ExposedItemList struct {}
 type Field struct {ID string; Kind string; Label string; Concealed bool; Value string}
 type FieldList struct {}
 type Finding struct {ItemID string; VaultID string; Title string; Category string; Detail int64}
@@ -185,6 +215,7 @@ type Login struct {Username string; Password string}
 type Overview struct {AllCount int; FavoriteCount int; TrashCount int; SecurityAttention int; Vaults *VaultList; Alerts int; Alarm bool; Waiting int; MoreWaiting bool}
 type PairingRequest struct {AuthorityID string; Name string; Storage string}
 type PushConfig struct {Enabled bool; Origins string; Subscribed bool}
+type RemovalPreview struct {Changes *WaitingChangeList; Unknown bool}
 type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
 type Settings struct {IdleLockMinutes int; ClipboardSeconds int}
 type Setup struct {Kind string; KeyStore string; Code string}
@@ -198,9 +229,18 @@ type Transparency struct {On bool; Generation int64; PQLow bool; Size int64; Wit
 type TrashList struct {}
 type TrashedItem struct {ID string; VaultID string; Type string; Title string; TrashedAt string; PurgeAt string; Writable bool}
 type Vault struct {ID string; Name string; Section string; ItemCount int; Writable bool}
+type VaultAccess struct {Name string; Owner string; Manage bool; Role string; Machines int; Members *VaultMemberList; Candidates *VaultMemberList; Groups *VaultGroupList}
+type VaultGroup struct {OrgID string; GroupID string; Name string; Org string; People *VaultMemberList; Holding *StringList}
+type VaultGroupList struct {}
 type VaultList struct {}
+type VaultMember struct {ID string; Name string; Pin string; Role string; Until string}
+type VaultMemberList struct {}
+type VaultRead struct {At string; Who string; Machine bool; Kind string; Title string}
+type VaultReadList struct {}
 type Version struct {Rev int64; By string; Change string; ChangedPaths *StringList; Current bool}
 type VersionList struct {}
+type WaitingChange struct {Seq int64; Account string}
+type WaitingChangeList struct {}
 type WaitingVault struct {ID string; Kind string; OwnerID string; OwnerName string; SafetyNumber string; Role string; Problem string}
 type WaitingVaultList struct {Next string}
 type Witness struct {Name string; Keys string; PostQuantum bool; Invalid bool; Size int64; At string; Stale bool}

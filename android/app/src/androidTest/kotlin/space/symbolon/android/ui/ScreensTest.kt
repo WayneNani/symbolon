@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
@@ -35,6 +37,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.ErrorCode
 
 /**
@@ -242,7 +245,7 @@ class ScreensTest {
         compose.onNodeWithText("Zurück").performClick()
         waitFor("Tresor")
         compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText("Einstellungen").performClick()
+        compose.onNodeWithText("Einstellungen").performScrollTo().performClick()
         waitFor("Diese Einstellungen gelten nur für dieses Gerät.")
         screen("12-settings")
     }
@@ -284,6 +287,103 @@ class ScreensTest {
         compose.onNodeWithText("Widerrufen").performClick()
         waitFor(Texts.AGENT_LIST_EMPTY)
         assertTrue(b.calls.toString(), "revoke v:agent" in b.calls)
+    }
+
+    /** A new vault from the menu; its name is explained when it does not work. */
+    @Test
+    fun newVault() {
+        val b = FakeBackend().apply { sharingError = ErrorCode.NAME_TAKEN; unlock() }
+        show(b)
+        waitFor("Tresor")
+        compose.onNodeWithText("Menü").performClick()
+        compose.onNodeWithText("Neuer Tresor").performClick()
+        waitFor(SharingTexts.VAULT_BODY)
+        compose.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("ops/1")
+        compose.onNodeWithText("Für Programme").performClick()
+        scrollTo(hasText("Anlegen")).performClick()
+        waitFor(SharingTexts.VAULT_NAME)
+        screen("19-new-vault")
+        b.sharingError = null
+        compose.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("ops")
+        scrollTo(hasText("Anlegen")).performClick()
+        waitFor("Tresor: ops")
+        compose.onNodeWithContentDescription(SharingTexts.accessTitle("ops")).assertIsDisplayed()
+        assertTrue(b.calls.toString(), "vault secrets ops" in b.calls)
+    }
+
+    /** Who holds a vault: adding a contact after the comparison of the number, and removing a member (spec/05 §8, §9). */
+    @Test
+    fun accessAddAndRemove() {
+        val b = FakeBackend().apply { vaults = vaults + FakeBackend.householdVault; unlock() }
+        show(b)
+        waitFor("Tresor")
+        waitFor("Tresor: ${SharingTexts.ALL_ITEMS}")
+        compose.onNodeWithText("Tresor: ${SharingTexts.ALL_ITEMS}").performClick()
+        compose.onNodeWithText("Haushalt").performClick()
+        waitFor("Tresor: Haushalt")
+        screen("20-one-vault")
+        compose.onNodeWithText("Zugriff").performClick()
+        waitFor("mara · nicht geprüft")
+        screen("21-access")
+
+        compose.onNodeWithText(SharingTexts.ADD).performClick()
+        waitFor("Person oder Gruppe: Bitte wählen")
+        compose.onNodeWithText("Person oder Gruppe: Bitte wählen").performClick()
+        compose.onNodeWithText("Gruppe Eltern (Familie, 3)").performClick()
+        waitFor("mara · nicht geprüft · hat schon Zugriff")
+        screen("22-add-group")
+        compose.onNodeWithText("Person oder Gruppe: Gruppe Eltern (Familie, 3)").performClick()
+        compose.onNodeWithText("luca").performClick()
+        waitFor(SharingTexts.unverified(FakeBackend.household.candidates[1])!!)
+        scrollTo(hasText("Lesen und schreiben")).performClick()
+        screen("22-add-member")
+        scrollTo(hasText("Hinzufügen")).performClick()
+        waitFor("luca hat jetzt Zugriff auf „Haushalt“.")
+        assertTrue(b.calls.toString(), "share h c4 write" in b.calls)
+
+        scrollTo(hasContentDescription("mara den Zugriff entziehen")).performClick()
+        waitFor("mara den Zugriff entziehen?")
+        screen("23-remove")
+        compose.onNodeWithText(SharingTexts.REMOVE).performClick()
+        waitFor("mara hat keinen Zugriff mehr")
+        compose.onNodeWithText("• Router").assertIsDisplayed()
+        compose.onNodeWithText("ssh-ed25519 AAAA server").assertIsDisplayed()
+        screen("24-removed")
+        compose.onNodeWithText("Fertig").performClick()
+        compose.waitUntilDoesNotExist(hasText("mara · nicht geprüft"), TIMEOUT)
+    }
+
+    /** The contacts: comparing the number that was read out, then the check at the server with another key. */
+    @Test
+    fun contactsAndSafetyNumber() {
+        val b = FakeBackend().apply { check = ContactCheck("key-changed", FakeBackend.tom.safetyNumber); unlock() }
+        show(b)
+        waitFor("Tresor")
+        compose.onNodeWithText("Menü").performClick()
+        compose.onNodeWithText(SharingTexts.CONTACTS).performClick()
+        waitFor(SharingTexts.CONTACTS_HINT)
+        screen("25-contacts")
+        compose.onNodeWithContentDescription("mara: Prüfen").performClick()
+        waitFor("Sicherheitsnummer mit mara")
+        compose.onNodeWithText(SharingTexts.numberRows(FakeBackend.mara.safetyNumber)).assertIsDisplayed()
+        screen("26-safety-number")
+        val field = hasSetTextAction() and hasText("Nummer, die mara dir vorliest")
+        scrollTo(field).performTextReplacement("1")
+        scrollTo(hasText("Bestätigen")).performClick()
+        waitFor(SharingTexts.mismatch("mara"))
+        scrollTo(hasText("Beim Server prüfen")).performClick()
+        waitFor(SharingTexts.check(b.check, "mara").first())
+        scrollTo(field).performTextReplacement(FakeBackend.tom.safetyNumber)
+        scrollTo(hasText("Neu anpinnen"))
+        screen("27-key-changed")
+        compose.onNodeWithText("Neu anpinnen").performClick()
+        waitFor("mara ist neu angepinnt und geprüft.")
+        waitFor("mara · geprüft")
+    }
+
+    private fun scrollTo(m: SemanticsMatcher): SemanticsNodeInteraction {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(m)
+        return compose.onNode(m)
     }
 
     /** Without its client state the locked device offers to start anew, after a question (spec/07 CS-23). */

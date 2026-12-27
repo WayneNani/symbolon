@@ -10,6 +10,7 @@ import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { FakeLinks } from './fake-links';
 import { FakeSecurityKey } from './fake-securitykey';
 import { FakeSettings } from './fake-settings';
+import { FakeSharing } from './fake-sharing';
 import { FakeTransparency } from './fake-transparency';
 import { FakeImport } from './fake-import';
 import type { WaitingVault } from './consent-types';
@@ -103,6 +104,8 @@ export interface FakeOptions {
   importer?: boolean;
   /** Contacts and their safety numbers (ContactsBackend); false leaves them out. Default true with samples. */
   contacts?: boolean;
+  /** Vaults and sharing (SharingBackend); false leaves it out. Default true with samples. */
+  sharing?: boolean;
   /** Vaults that wait for the acceptance of their owner (ConsentBackend); false leaves them out. Default none; the preview shows one. */
   consent?: boolean | WaitingVault[];
   /** The IdP login (IdPBackend); false leaves it out. Default true with one org that requires a login. */
@@ -164,6 +167,8 @@ export class FakeBackend implements VaultBackend {
   readonly importer: FakeImport | undefined;
   /** Contacts with sample safety numbers, unless the options leave them out. */
   readonly contacts: FakeContacts | undefined;
+  /** Vaults and sharing with samples, unless the options leave it out. */
+  readonly sharing: FakeSharing | undefined;
   /** Vaults that wait for the acceptance of their owner, unless the options leave them out. */
   readonly consent: FakeConsent | undefined;
   /** The IdP login, unless the options leave it out. */
@@ -296,6 +301,16 @@ export class FakeBackend implements VaultBackend {
     this.transparency = options.transparency === false ? undefined : new FakeTransparency(() => this.state === 'locked', this.now());
     this.contacts =
       options.contacts === false ? undefined : new FakeContacts(sampleContacts(this.now()), () => this.state === 'locked', this.now);
+    this.sharing =
+      options.sharing === false
+        ? undefined
+        : new FakeSharing({
+            locked: () => this.state === 'locked',
+            now: this.now,
+            vaults: () => this.data.vaults,
+            contacts: () => this.contacts?.peek() ?? [],
+            items: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map(summary),
+          });
     const waiting = options.consent === true ? sampleWaiting() : options.consent;
     this.consent = waiting === false ? undefined : new FakeConsent(waiting ?? [], () => this.state === 'locked');
     this.idp = options.idp === false ? undefined : new FakeIdP(() => this.state === 'locked', this.now);

@@ -3,6 +3,7 @@ package space.symbolon.android.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -95,8 +96,15 @@ fun SymbolonScreens(
                     Screen.Waiting -> WaitingScreen(state, vm)
                     is Screen.AcceptOwner -> AcceptOwnerScreen(screen.vaultId, state, vm)
                     Screen.ConfirmDevice -> ConfirmDeviceScreen(state, vm)
+                    Screen.NewVault -> NewVaultScreen(state, vm)
+                    is Screen.Access -> AccessScreen(state, vm)
+                    is Screen.AddMember -> AddMemberScreen(state, vm)
+                    Screen.Contacts -> ContactsScreen(state, vm)
+                    is Screen.NewContact -> NewContactScreen(state, vm)
+                    is Screen.Contact -> ContactScreen(screen.id, state, vm)
                 }
             }
+            state.removed?.let { RemovedDialog(it, vm::closeRemoved) }
             state.confirm?.let { ConfirmDialog(it, vm::confirm, vm::dismissConfirm) }
             state.broken?.let { BrokenChainDialog(it, state.brokenArmed, vm::answerBroken) }
         }
@@ -160,6 +168,7 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
             "Widerrufen",
         )
         is Confirm.RevokeAgent -> Texts.revokeAgentQuestion(c.agent)
+        is Confirm.Unshare -> SharingTexts.unshareQuestion(c)
         is Confirm.Decide -> Texts.decideQuestion(c.alert)
         Confirm.NewState -> Triple(
             "Mit dem Stand des Servers neu beginnen?",
@@ -171,7 +180,7 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
-        text = { Text(body) },
+        text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = confirm) { Text(action) } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Abbrechen") } },
     )
@@ -286,10 +295,29 @@ private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit
             TextButton(onClick = { vm.setPush(true, app.pkg) }, enabled = !state.busy) { Text(appName(app)) }
         }
     }
+    VaultChoice(state, vm)
     OutlinedTextField(state.query, vm::search, label = { Text("Suchen") }, singleLine = true,
         modifier = Modifier.fillMaxWidth())
     LazyColumn(Modifier.fillMaxSize()) {
         items(state.items, key = { it.id }) { ItemRow(it, vm) }
+    }
+}
+
+/** The vault whose items are listed, and for one that others can hold the way to its access. */
+@Composable
+private fun VaultChoice(state: UiState, vm: AppViewModel) {
+    val vaults = state.overview?.vaults.orEmpty()
+    val vault = vaults.firstOrNull { it.id == state.vaultId }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Box(Modifier.weight(1f)) {
+            Choice("Tresor", vault?.name ?: SharingTexts.ALL_ITEMS,
+                listOf("" to SharingTexts.ALL_ITEMS) + vaults.map { it.id to it.name }, vm::showVault)
+        }
+        if (vault != null && vault.section != "personal") {
+            TextButton(onClick = vm::openAccess, enabled = !state.busy,
+                modifier = Modifier.semantics { contentDescription = SharingTexts.accessTitle(vault.name) },
+            ) { Text("Zugriff") }
+        }
     }
 }
 
@@ -301,6 +329,8 @@ private fun VaultMenu(state: UiState, vm: AppViewModel) {
     TextButton(onClick = { open = true }, enabled = !state.busy) { Text("Menü") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         DropdownMenuItem(text = { Text("Neuer Eintrag") }, onClick = { open = false; vm.newItem() })
+        DropdownMenuItem(text = { Text("Neuer Tresor") }, onClick = { open = false; vm.openNewVault() })
+        DropdownMenuItem(text = { Text(SharingTexts.CONTACTS) }, onClick = { open = false; vm.openContacts() })
         DropdownMenuItem(
             text = {
                 val n = state.agents.size

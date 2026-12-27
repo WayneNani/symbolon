@@ -10,6 +10,7 @@ import { deIdP } from './de-idp';
 import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
 import { deSettings } from './de-settings';
+import { deSharing } from './de-sharing';
 import { deSsh } from './de-ssh';
 
 /**
@@ -27,6 +28,7 @@ export const de = {
   ...deIcons,
   ...deLinks,
   ...deSettings,
+  ...deSharing,
   ...deAgents,
   ...deAutoType,
   ...deAccount,
@@ -124,6 +126,9 @@ export const de = {
   'error.security-key-unknown': 'Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.',
   'error.security-key-busy': 'Gerade läuft schon eine Aktion mit dem Sicherheitsschlüssel. Warte, bis sie fertig ist, und versuche es dann erneut.',
   'error.changed': 'Währenddessen hat sich etwas geändert. Bitte erneut versuchen.',
+  'error.name-taken': 'Dieser Name ist schon vergeben oder nicht erlaubt.',
+  'error.key-changed':
+    'Der Server zeigt jetzt einen anderen Schlüssel für diesen Kontakt. Es wurde nichts geändert. Öffne „Kontakte“ und wähle dort „Beim Server prüfen“.',
   'error.rp-mismatch':
     'Der Server nutzt eine andere Passkey-RP-ID als angegeben. Prüfe die RP-ID; sie gilt für das Konto auf Dauer.',
   'error.update':
@@ -167,9 +172,9 @@ export const de = {
   'nav.admin': 'Organisation',
   'nav.lock': 'Sperren',
   'section.personal': 'Persönlich',
-  'section.family': 'Familie',
+  'section.family': 'Tresore',
   'section.team': 'Team · Gruppen',
-  'section.secrets': 'Secrets',
+  'section.secrets': 'Für Programme',
 
   'search.label': 'Einträge durchsuchen',
   'search.placeholder': 'Suchen',

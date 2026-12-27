@@ -12,9 +12,9 @@ Alle Befehle im Detail stehen in [cli.md](cli.md); dieses Dokument verweist dort
 | Programm | Plattform | Wofür | Anleitung |
 |---|---|---|---|
 | `symbolon` (CLI) | Linux (amd64, arm64) | alles: Konto anlegen, Einträge, Teilen, Team, Secrets für Dienste | [cli.md](cli.md) |
-| Desktop-App | Linux (Wayland oder X11) | täglicher Gebrauch: Einträge, Verlauf, Links, SSH-Agent, Auto-Type, Freigaben für KI-Agenten | [desktop.md](desktop.md) |
+| Desktop-App | Linux (Wayland oder X11) | täglicher Gebrauch: Einträge, Tresore teilen, Verlauf, Links, SSH-Agent, Auto-Type, Freigaben für KI-Agenten | [desktop.md](desktop.md) |
 | Browser-Erweiterung | Chrome, Edge, Chromium, Brave, Firefox unter Linux | Ausfüllen und Speichern von Anmeldungen, braucht die Desktop-App | [extension.md](extension.md) |
-| Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
+| Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Tresore teilen, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
 
 Die Desktop-App für macOS kommt mit Version 1.0, Windows und iOS folgen später. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
 Die Releases vor 1.0 sind Vorabversionen: Eine spätere Version kann verlangen, dass du neu anfängst.
@@ -259,8 +259,9 @@ und der Android-App unter „Wartende Tresore“, in der CLI in `symbolon vault 
 Vergleiche vorher die Sicherheitsnummer mit der Person. Erwartest du keinen Tresor, musst du nichts tun; Symbolon
 benutzt ihn nicht.
 
-Teilen, Aufnehmen und Entziehen gehen bisher nur in der CLI; die Desktop-App zeigt geteilte Tresore und hat eine
-Verwaltungsansicht für Owner und Admins ([desktop.md](desktop.md) „Organisation verwalten“).
+Tresore anlegen, Kontakte hinzufügen, teilen und entziehen gehen auch in beiden Apps: „Zugriff“ in der Liste eines Tresors
+([desktop.md](desktop.md) „Tresore anlegen und teilen“). Eine Organisation gründen, einladen und aufnehmen geht bisher
+nur in der CLI; die Desktop-App hat eine Verwaltungsansicht für Owner und Admins („Organisation verwalten“).
 
 - **Sicherheitsnummer vergleichen, nicht überspringen.** Nur so weißt du, dass der Server dir nicht seinen eigenen
   Schlüssel als „Bob“ zeigt. Vergleichen persönlich oder per Anruf, nicht per Nachricht über denselben Server. In der
@@ -484,7 +485,7 @@ Schlüsselbund (Secret Service, eigene Sammlung „Symbolon“) oder einen Secur
   geprüfte. Das gilt auch für die Android-App. Wer ein verlorenes Gerät entfernt, sollte die Geheimnisse ändern, die es
   kannte: Die Kopie auf dem Gerät lässt sich mit der Anwesenheitsprüfung des Geräts weiter lesen.
 - Konto anlegen, wiederherstellen, ein Gerät bestätigen und das Konto löschen gehen auch in der App (Einrichtung,
-  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Teilen und das Einrichten des Notfallzugriffs gehen
+  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Das Einrichten des Notfallzugriffs geht
   nur in der CLI, ebenso die Bestätigung eines Geräts über die Historie (CF-5).
 - „Meldungen“ zeigt Transparenz-Alarme, Änderungen am Konto durch andere Geräte, Geräte, die sich seit 7 Tagen nicht
   gemeldet haben, unbekannte Anmeldungen beim Server, Notfallanfragen und Zugriffsanfragen. Änderungen nimmst du einzeln zur Kenntnis; Warnungen verschwinden erst mit

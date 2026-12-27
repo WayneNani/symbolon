@@ -599,4 +599,10 @@ func invariant(err error) {
 	}
 }
 
-func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+func iso(t time.Time) string {
+	t = t.UTC()
+	if t.Year() > 9999 { // a time the server made up; no UI reads more digits
+		t = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	}
+	return t.Format(time.RFC3339)
+}

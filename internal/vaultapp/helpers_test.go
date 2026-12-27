@@ -134,6 +134,7 @@ func (o *other) approve(code string) error {
 
 // memNet is the Connector over the memserver; its fields inject failures.
 type memNet struct {
+	reads                          []client.AuditRecord // what VaultAudit answers; nil: what the server recorded
 	w                              *world
 	handles                        map[string]logs.ID
 	resolveErr, anonErr, signInErr error
@@ -308,6 +309,22 @@ func (c *memConn) ListMachines(context.Context) ([]client.RegisteredMachine, err
 		out = append(out, client.RegisteredMachine{Machine: id, Bundle: b})
 	}
 	return out, nil
+}
+
+func (c *memConn) VaultAudit(ctx context.Context, v logs.ID, limit int) ([]client.AuditRecord, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	if c.n.reads != nil {
+		return c.n.reads, nil
+	}
+	recs, _, err := c.Session.VaultAudit(ctx, v, 0, limit)
+	out := make([]client.AuditRecord, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, client.AuditRecord{Cursor: r.Cursor, At: time.Unix(int64(r.At), 0), Account: r.Account,
+			Machine: r.Machine, Kind: r.Kind, Object: r.Object, Number: &r.Number})
+	}
+	return out, err
 }
 
 func (c *memConn) RevokeMachine(ctx context.Context, id logs.ID) error {

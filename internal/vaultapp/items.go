@@ -271,7 +271,7 @@ func (s *session) badges(e *entry) []string {
 	if e.plain.TOTP != nil {
 		b = append(b, "2fa")
 	}
-	if s.vaultOf(e).shared {
+	if s.vaultOf(e).members > 1 {
 		b = append(b, "shared")
 	}
 	s.healthReport()
@@ -325,7 +325,7 @@ func (s *session) detail(e *entry) ItemDetail {
 		d.Attachments = append(d.Attachments, AttachmentView{ID: logs.ID(a.ID).String(), Name: a.Name,
 			MediaType: a.MediaType, Size: a.Length})
 	}
-	if v := s.vaultOf(e); v.shared {
+	if v := s.vaultOf(e); v.members > 1 {
 		d.Sharing = SharingState{Kind: "vault", Members: ptr(v.members)}
 	}
 	return d

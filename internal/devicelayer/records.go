@@ -147,8 +147,8 @@ func Orgs(personal []*items.Plain) []Org {
 	var out []Org
 	for _, r := range tagged(personal, TagOrg) {
 		id, ok := r.ID(LabelOrg)
-		if !ok {
-			continue
+		if !ok || slices.ContainsFunc(out, func(o Org) bool { return o.ID == id }) {
+			continue // a second record of an org: the first name wins
 		}
 		if b := r.bytes(LabelGenesis, logs.HashSize); b != nil {
 			out = append(out, Org{ID: id, Name: r.Name, Genesis: logs.Hash(b)})

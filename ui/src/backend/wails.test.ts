@@ -9,6 +9,7 @@ import type { LinksBackend } from './links-types';
 import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AdminBackend } from './types';
+import type { SharingBackend } from './sharing-types';
 import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
@@ -226,10 +227,22 @@ const consentCases: [keyof ConsentBackend, string, unknown[]][] = [
 
 const contactCases: [keyof ContactsBackend, string, unknown[]][] = [
   ['listContacts', 'ListContacts', []],
+  ['addContact', 'AddContact', ['bob']],
   ['verifyContact', 'VerifyContact', ['a', '1 2']],
   ['checkContact', 'CheckContact', ['a']],
   ['acceptKeyChange', 'AcceptKeyChange', ['a', '1 2']],
   ['acceptContactResolution', 'AcceptContactResolution', ['a', 'h']],
+];
+
+/** The SharingBackend methods (spec/05 §8). */
+const sharingCases: [keyof SharingBackend, string, unknown[]][] = [
+  ['createVault', 'CreateVault', ['Haus', 'shared', '']],
+  ['getAccess', 'GetVaultAccess', ['v']],
+  ['share', 'ShareVault', ['v', 'a', 'read']],
+  ['shareWithGroup', 'ShareVaultWithGroup', ['v', 'o', 'g', ['a'], 'write']],
+  ['previewRemoval', 'PreviewUnshare', ['v', ['a']]],
+  ['remove', 'UnshareVault', ['v', ['a']]],
+  ['getReads', 'GetVaultReads', ['v']],
 ];
 
 /** The IdPBackend methods (spec/24 IP-8a, OI-250). */
@@ -240,7 +253,7 @@ const idpCases: [keyof IdPBackend, string, unknown[]][] = [
 ];
 
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, consentCases, idpCases].flatMap((list) =>
+const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, sharingCases, consentCases, idpCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -281,6 +294,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const contacts = new WailsBackend(bound, noEvents).contacts as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(contacts[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(sharingCases)('sharing.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const sharing = new WailsBackend(bound, noEvents).sharing as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(sharing[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

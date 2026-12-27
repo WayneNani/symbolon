@@ -436,7 +436,7 @@ CSV-Spaltenzuordnung (`--map`) gibt es nur in der CLI.
 ## Kontakte (OI-8, OI-189, spec/13 AV-7a, AV-7b)
 
 Die Seitenleiste „Kontakte“ listet die Konten, die dieses Konto angepinnt hat (geprüft, nicht geprüft, nur gesehen),
-mit dem Namen aus den Kontakt-Einträgen der CLI. „Prüfen“ zeigt eure Sicherheitsnummer (12 Gruppen à 5 Ziffern, für
+mit dem Namen aus den Kontakt-Einträgen im persönlichen Tresor. „Prüfen“ zeigt eure Sicherheitsnummer (12 Gruppen à 5 Ziffern, für
 beide Seiten gleich) und nimmt die Nummer entgegen, die der Kontakt dir persönlich oder am Telefon vorliest. Stimmt
 sie, ist der Kontakt geprüft (wie `symbolon contact verify`); stimmt sie nicht, ändert sich nichts und die App rät,
 nichts mit ihm zu teilen. Dieselbe Prüfung bietet die Mitgliederliste in „Organisation verwalten“ für Mitglieder, die
@@ -453,7 +453,26 @@ noch nicht geprüft sind.
   Transparenz-Log quittiert. Kann das Gerät den Fork nicht vergleichen (seine Kopie reicht nicht so weit), bleibt nur
   das Neu-Anpinnen mit der Sicherheitsnummer.
 
-Kontakte per Handle hinzufügen geht nur in der CLI.
+„Neuer Kontakt“ pinnt ein Konto über seinen Namen beim Server (wie `symbolon contact add`) und bietet gleich den
+Vergleich der Sicherheitsnummer an. Der Server zeigt ein Konto nur, wenn ihr eine Organisation oder einen Tresor teilt
+(spec/05 SH-2).
+
+## Tresore anlegen und teilen (spec/05 §8, §9)
+
+Das Plus neben „Tresore“ legt einen Tresor an (wie `symbolon vault create`): für Einträge oder für Programme, dir oder
+einer Organisation gehörend. „Zugriff“ in der Liste eines Tresors zeigt, wem er gehört, wer ihn mit welcher Rolle und
+welchem Pin-Zustand lesen kann und welche Gruppen. Ein Admin des Tresors
+- **gibt Zugriff** an Kontakte und Gruppen gemeinsamer Organisationen (`symbolon share`). Bei einer Gruppe zeigt der
+  Dialog alle Mitglieder; kommt bis zum Teilen eines dazu, wird nichts geteilt (`changed`). Fehlt der Vergleich einer
+  Sicherheitsnummer, warnt der Dialog und bietet ihn an;
+- **entzieht ihn** einer Person oder einer Gruppe (`symbolon unshare`): Die Rückfrage nennt Änderungen der Person, die
+  noch warten und mit dem Entziehen als angenommen gelten (spec/05 RV-9); frag vorher nach, ob sie von ihr stammen.
+  Danach zeigt die App die Einträge, die die Person lesen konnte, bei SSH-Schlüsseln mit Fingerabdruck und
+  `authorized_keys`-Zeile (spec/09 SA-17). Eine andere Rolle bekommt, wer entfernt und neu hinzugefügt wird;
+- sieht unter **„Wer hat was abgerufen?“** die Abrufe, die der Server aufgezeichnet hat (`symbolon vault audit`). Der
+  Server kann sie weglassen oder erfinden.
+
+Einen Tresor, den Maschinen lesen, teilt die App wie die CLI mit niemandem (`invalid`).
 
 ### Wartende Tresore (spec/05 SH-11)
 
@@ -531,8 +550,8 @@ Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freig
   „(nicht verglichen, 1a2b3c4d)“ hinter dem Namen.
 - **Schreibrecht verloren, während du bearbeitest:** Nichts wird gespeichert, die Eingabe bleibt stehen. Du kannst sie als neuen
   Eintrag im persönlichen Tresor speichern (Anhänge werden nicht kopiert).
-- Vor `vault release`, dem Auflösen eines Tresor-Forks und dem Entzug eines Mitglieds zeigt nur die CLI wartende Änderungen,
-  weil die App diese Vorgänge nicht hat.
+- Vor `vault release` und dem Auflösen eines Tresor-Forks zeigt nur die CLI wartende Änderungen, weil die App diese Vorgänge
+  nicht hat.
 
 ## Sicherheitsmodell
 

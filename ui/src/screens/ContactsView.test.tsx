@@ -51,6 +51,42 @@ describe('ContactsView', () => {
     });
   });
 
+  it('adds a contact and shows its number', async () => {
+    const { user, contacts } = await openView();
+    await user.click(view().getByRole('button', { name: 'Neuer Kontakt' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Neuer Kontakt' }));
+    const input = dialog.getByLabelText('Kontoname auf deinem Server');
+    const submit = dialog.getByRole('button', { name: 'Hinzufügen' });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    await expectAccessible();
+    await user.type(input, 'niemand');
+    await user.click(submit);
+    expect((await dialog.findByRole('alert')).textContent).toMatch(/^„niemand“ lässt sich nicht hinzufügen/);
+    contacts.fail = 'key-changed';
+    await user.click(submit);
+    await waitFor(() => {
+      expect(dialog.getByRole('alert').textContent).toMatch(/anderen Schlüssel/);
+    });
+    contacts.fail = 'name-taken';
+    await user.click(submit);
+    await waitFor(() => {
+      expect(dialog.getByRole('alert').textContent).toMatch(/Kontakt „niemand“, aber der Server nennt .* ein anderes Konto/);
+    });
+    await user.clear(input);
+    expect(dialog.queryByRole('alert')).toBeNull();
+    await user.type(input, ' robin ');
+    contacts.fail = 'unavailable';
+    await user.click(submit);
+    expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    await user.click(submit);
+    await screen.findByRole('dialog', { name: 'Sicherheitsnummer mit robin' });
+    await user.keyboard('{Escape}');
+    expect(await view().findByText('robin')).toBeTruthy();
+    await user.click(view().getByRole('button', { name: 'Neuer Kontakt' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('shows the number of a verified contact and closes', async () => {
     const { user } = await openView();
     const mara = (await view().findByText('Mara')).closest('li')!;

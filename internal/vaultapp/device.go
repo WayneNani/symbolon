@@ -176,6 +176,8 @@ type Conn interface {
 	sync.AgentTransport
 	// MachineService (05 §10): the machines of the account's agents (23 AG-5).
 	devicelayer.Machines
+	// VaultAudit returns the newest access records of a vault, for its admins.
+	VaultAudit(ctx context.Context, vault logs.ID, limit int) ([]client.AuditRecord, error)
 	// AccessService (spec/15 §4): the access follow-ups of a vault admin (TG-6, BG-5, OI-151).
 	sync.AccessTransport
 	// TransparencyService (spec/20): tree head, leaves and consistency proofs.

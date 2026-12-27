@@ -100,6 +100,12 @@ func TestIdPLogin(t *testing.T) {
 	if !tm.hasRunbook() {
 		t.Fatal("org vault still refused after the login")
 	}
+	created, err := x.b.CreateVault("Neu", "shared", tm.org.String())
+	must(t, err)
+	id, _ := parseID(created)
+	if org, ok := tm.w.srv.IdPVaultOrg(id); !ok || org != tm.org {
+		t.Fatal("a new org vault is not linked")
+	}
 	orgs, err = x.b.ListIdPOrgs()
 	must(t, err)
 	if !orgs[0].Valid || orgs[0].ValidUntil == nil {

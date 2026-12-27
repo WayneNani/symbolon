@@ -56,6 +56,11 @@ internal fun SubHeading(text: String) {
 @Composable
 internal fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodySmall)
 
+/** Why a step was refused, or a warning before it; TalkBack reads it at once. */
+@Composable
+internal fun Problem(text: String) = Text(text, color = MaterialTheme.colorScheme.error,
+    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+
 /** A check box with its label as one touch target (TalkBack reads label and state together). */
 @Composable
 internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
@@ -71,7 +76,7 @@ internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, o
 
 /** A button that opens a menu of choices; [label] names what is chosen, [current] the choice. */
 @Composable
-internal fun Choice(label: String, current: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
+internal fun <T> Choice(label: String, current: String, options: List<Pair<T, String>>, pick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
         OutlinedButton(onClick = { open = true }, Modifier.semantics { contentDescription = "$label: $current, ändern" }) {
@@ -101,12 +106,7 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
     val s = e.schema
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Small("Alles wird auf diesem Gerät verschlüsselt, bevor es gespeichert wird.") }
-        e.problem?.let { p ->
-            item {
-                Text(p, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-            }
-        }
+        e.problem?.let { item { Problem(it) } }
         if (e.lost) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -394,13 +394,7 @@ fun AcceptAlarmScreen(state: UiState, vm: AppViewModel) {
         } else {
             items(Texts.evidence(t)) { Text(it) }
         }
-        if (state.acceptAgain) {
-            item {
-                Text("Die neue Prüfung fand wieder einen Widerspruch. Der Alarm bleibt.",
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-            }
-        }
+        if (state.acceptAgain) item { Problem("Die neue Prüfung fand wieder einen Widerspruch. Der Alarm bleibt.") }
         item {
             CheckRow("Ich kenne die Ursache und habe sie geprüft.", state.acceptChecked, enabled = t != null,
                 onChange = vm::setAcceptChecked)

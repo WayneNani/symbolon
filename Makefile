@@ -283,7 +283,7 @@ notediff:
 	done
 
 # Release builds (scripts/build-release.sh holds the flags). The CLI joins once cmd/symbolon exists.
-RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon) $(wildcard cmd/symbolon-nm) $(wildcard cmd/symbolon-witness)
+RELEASE_PKGS  := server/cmd/symbolon-server server/cmd/symbolon-admin $(wildcard cmd/symbolon) $(wildcard cmd/symbolon-nm) $(wildcard cmd/symbolon-witness) $(wildcard cmd/symbolon-proxy) $(wildcard cmd/symbolon-broker)
 RELEASE_ARCHS := amd64 arm64
 
 .PHONY: release-binaries verify-reproducible image lint-migrations lint-shell

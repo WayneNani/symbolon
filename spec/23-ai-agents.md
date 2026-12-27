@@ -413,7 +413,8 @@ Two designs were weighed:
    traffic of the agent is untouched (the agent's `HTTPS_PROXY` stays unset or points elsewhere).
 
 The cost of (2) is that the tool must accept an `http://` base URL (most API clients and `git` do; the hop from the
-agent to the proxy is loopback). TLS interception stays an open option for tools that cannot be configured (OI-241).
+agent to the proxy is loopback). A tool that insists on `https://` but can dial a unix socket, as `gh` does, uses the
+HTTP socket (PX-20). TLS interception stays an open option for tools that can do neither (OI-241).
 
 ### 6.2 Rules
 
@@ -484,7 +485,7 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 - PX-14 (SSH secrets): `--ssh HANDLE@HOST[,HOST…]` (repeatable) names a secret of an SSH broker role (AG-20) and the
   hosts the proxy will even ask for (deny by default, as PX-1); hosts are AG-3 hosts, a handle is used once among
   `--secret` and `--ssh`. `--ssh-socket PATH` (required with `--ssh`, refused without it) is the socket of the
-  proxy's SSH agent, `--ssh-uid UID` (repeatable) a further user that may use it (PX-18). The name
+  proxy's SSH agent, `--agent-uid UID` (repeatable) a further user that may use the proxy's sockets (PX-18, PX-20). The name
   `ssh.symbolon.invalid` is reserved for the endpoint of PX-15: it is not configurable and no `--secret` or `--ssh`
   may name it (`.invalid` never resolves, RFC 6761).
 - PX-15 (SSH endpoint): the agent asks for a certificate with `POST http://ssh.symbolon.invalid/v1/ssh?handle=H&host=X`
@@ -507,7 +508,7 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
 - PX-17 (SSH window): when the window of an SSH grant ends, the proxy drops the grant and reloads the agent without
   its key (a timer, and before every sign request the expired keys are dropped first); a later POST asks again with
   a new key. The certificate itself ends at most at the end of the window (22 BR-42, AG-19).
-- PX-18 (SSH socket): without `--ssh-uid` the socket is that of the CLI's agent (09 SA-10: directory 0700, socket
+- PX-18 (SSH socket): without `--agent-uid` the socket is that of the CLI's agent (09 SA-10: directory 0700, socket
   0600, the proxy's own user only). With it (09 SA-27) the directory is 0711 and not writable by group or others, the
   socket 0666, and a connection whose peer UID is neither the proxy's nor a listed one is closed without an answer
   and logged with its UID. Logs (PX-9): the endpoint's request line (outcome `ssh`); one line per certificate with
@@ -528,6 +529,12 @@ agent to the proxy is loopback). TLS interception stays an open option for tools
   its output) afterwards which request an answer rests on. No new endpoint. The code is not request content in the
   sense of AGG5: it is 40 bits of a hash over a request with a random 128-bit id, and the same line names handle
   and host anyway.
+- PX-20 (HTTP socket): `--http-socket PATH` (optional) is a unix socket with the access rules of PX-18 (`--agent-uid`),
+  for tools that take no `http://` base URL but can talk to a unix socket in place of the host: `gh`
+  (`http_unix_socket`), curl (`--unix-socket`). They write plain HTTP/1.1 in origin form to it; the proxy serves such
+  a request as the PX-3 request for the host of its `Host` header, with every rule of this section. The peer check
+  stands for the proxy token. `CONNECT` is answered 405, a target that is not a path 400. No TLS is terminated, so
+  the proxy needs no CA and can impersonate no host to the agent (§6.1); the hop never leaves the machine.
 - PX-12 (no guessable values, OI-244): a value released in mode `proxy` is at least 16 bytes long
   (`agent.MinProxyValue`). The device refuses a proxy request for a shorter value before the human is asked (AG-9),
   the agent identity refuses an approval of one (AG-12), and `agent register` refuses a secret without `+plain`

@@ -1,5 +1,5 @@
-# Package "symbolon" (deb, rpm): the CLI and the native-messaging host of the browser extension (OI-76,
-# docs/release.md "Pakete"). Built by scripts/packages.sh from the release binaries (it sets the variables);
+# Package "symbolon" (deb, rpm): the CLI, the native-messaging host of the browser extension and the
+# proxy for AI agents (OI-76, docs/release.md "Pakete"). Built by scripts/packages.sh from the release binaries (it sets the variables);
 # reproducible with SOURCE_DATE_EPOCH. No maintainer scripts. The updater leaves binaries in /usr/bin alone
 # (spec/16 §6): the package manager updates them.
 name: symbolon
@@ -17,7 +17,8 @@ description: |-
   Self-hosted, end-to-end encrypted password manager: command-line client
   Logins, notes, TOTP codes and SSH keys in personal and shared vaults; the
   server only stores ciphertext. Includes symbolon-nm, the native-messaging
-  host of the browser extension.
+  host of the browser extension, and symbolon-proxy, which keeps credentials
+  away from AI agents.
 contents:
   - src: ${BIN_DIR}/symbolon
     dst: /usr/bin/symbolon
@@ -25,6 +26,10 @@ contents:
     file_info: {mode: 0755, owner: root, group: root}
   - src: ${BIN_DIR}/symbolon-nm
     dst: /usr/bin/symbolon-nm
+    expand: true
+    file_info: {mode: 0755, owner: root, group: root}
+  - src: ${BIN_DIR}/symbolon-proxy
+    dst: /usr/bin/symbolon-proxy
     expand: true
     file_info: {mode: 0755, owner: root, group: root}
   - src: LICENSE

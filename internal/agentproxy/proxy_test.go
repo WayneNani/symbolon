@@ -1,6 +1,7 @@
 package agentproxy
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -190,6 +191,32 @@ func TestRefusals(t *testing.T) { // PX-2, PX-3, PX-4
 	// The log has no path, query, header values or placeholders.
 	if l := f.logs.String(); strings.Contains(l, "symbolon://") || strings.Contains(l, "path") || strings.Contains(l, proxyPass) {
 		t.Fatalf("log leaks: %s", l)
+	}
+}
+
+func TestSocket(t *testing.T) { // PX-20
+	f := newFixture(t)
+	for _, tc := range []struct {
+		line string
+		code int
+	}{
+		{"GET /x HTTP/1.1\r\nHost: other.example.net", 403},
+		{"GET /x HTTP/1.1\r\nHost: not a host", 400},
+		{"OPTIONS * HTTP/1.1\r\nHost: other.example.net", 400},
+		{"CONNECT other.example.net:443 HTTP/1.1\r\nHost: other.example.net:443", 405},
+	} {
+		r, err := http.ReadRequest(bufio.NewReader(strings.NewReader(tc.line + "\r\n\r\n")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		f.p.Socket().ServeHTTP(w, r)
+		if w.Code != tc.code {
+			t.Errorf("%q: %d %s", tc.line, w.Code, w.Body)
+		}
+	}
+	if f.ask.count() != 0 {
+		t.Error("asked for a refused request")
 	}
 }
 

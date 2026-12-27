@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/machinehost"
 )
 
@@ -27,9 +28,22 @@ func Listen(addr string) (net.Listener, error) {
 	return net.Listen("tcp", addr)
 }
 
+// socketListener is an agentsock.Listener as the net.Listener of an http.Server (PX-20).
+type socketListener struct{ *agentsock.Listener }
+
+func (l socketListener) Accept() (net.Conn, error) {
+	c, _, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (l socketListener) Addr() net.Addr { return &net.UnixAddr{Net: "unix"} }
+
 // Serve serves the proxy on l until ctx ends (PX-10: header limit, timeouts; the 15-minute write timeout covers the
 // wait for a decision).
-func Serve(ctx context.Context, l net.Listener, p *Proxy, logger *slog.Logger) error {
+func Serve(ctx context.Context, l net.Listener, p http.Handler, logger *slog.Logger) error {
 	srv := &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute,
 		WriteTimeout: 15 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: MaxHeaderBytes,
 		ErrorLog: log.New(quiet{logger}, "", 0)}

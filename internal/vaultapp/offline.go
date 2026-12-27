@@ -198,6 +198,10 @@ func (offlineConn) ListMachines(context.Context) ([]client.RegisteredMachine, er
 
 func (offlineConn) RevokeMachine(context.Context, logs.ID) error { return devicelayer.ErrOffline }
 
+func (offlineConn) VaultAudit(context.Context, logs.ID, int) ([]client.AuditRecord, error) {
+	return nil, devicelayer.ErrOffline
+}
+
 func (offlineConn) PutAgentDecision(context.Context, logs.ID, []byte) error {
 	return devicelayer.ErrOffline
 }

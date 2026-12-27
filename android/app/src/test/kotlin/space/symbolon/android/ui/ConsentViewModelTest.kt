@@ -95,7 +95,7 @@ class ConsentViewModelTest {
     fun aChangedKeyIsShownAnew() = test {
         val b = FakeBackend(withTotp = false).apply {
             waiting = listOf(stranger)
-            ownerError = ErrorCode.INTEGRITY
+            ownerError = ErrorCode.KEY_CHANGED
             servedKey = "99999 00000"
         }
         val vm = unlocked(b)

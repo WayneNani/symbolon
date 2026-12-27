@@ -656,9 +656,10 @@ func (a *App) answerSSH(id, decision string) error {
 	return nil
 }
 
-// agentReloadLocked loads the keys again after a write (a changed, trashed or purged item); a.mu is held.
+// agentReloadLocked loads the keys again after a write (a changed, trashed or purged item); a.mu is held. An agent that a
+// sync locked (09 SA-19) stays locked until a sync succeeds.
 func (a *App) agentReloadLocked() {
-	if a.agent == nil {
+	if a.agent == nil || a.agent.problem == agentIntegrity {
 		return
 	}
 	a.agentLoadLocked()

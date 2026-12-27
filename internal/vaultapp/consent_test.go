@@ -239,7 +239,7 @@ func TestAcceptVaultRefusals(t *testing.T) {
 	}
 	w.net.hideLog = logs.ID{}
 	x.app.s.offered[f.vault] = logs.AccountRef{Account: f.mallory.acct(), Genesis: crypto.Kid{1}}
-	wantCode(t, x.b.AcceptVaultOwner(v, "m"), CodeIntegrity)
+	wantCode(t, x.b.AcceptVaultOwner(v, "m"), CodeKeyChanged)
 	if ov, _ := x.b.GetOverview(); ov.Waiting != 2 {
 		t.Fatalf("overview %+v", ov)
 	}

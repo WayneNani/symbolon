@@ -684,26 +684,28 @@ func TestGrantGroup(t *testing.T) {
 	group := logs.NewID()
 	ok(t, a.e.SetGroup(w.ctx, a.d, f.org.Org, group, []logs.ID{acct(a), acct(b), acct(c)}, nil))
 	v := b.sharedVault(t)
-	_, err := b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, logs.NewID(), logs.RoleRead)
+	_, err := b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, logs.NewID(), logs.RoleRead, nil)
 	want(t, err, logs.ErrUnauthorised)
 	// carol was added by alice, whom bob accepted when he joined; the group was set by alice as well.
 	b.grant(t, v, logs.RoleRead, c) // carol already a principal: skipped by the expansion
-	granted, err := b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead)
+	_, err = b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead, []logs.ID{acct(b), acct(c)})
+	want(t, err, sync.ErrStale) // the user did not see that alice is in the group
+	granted, err := b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead, []logs.ID{acct(a)})
 	ok(t, err)
 	if len(granted) != 1 || granted[0] != acct(a) {
 		t.Fatalf("granted %v", granted)
 	}
 	a.mustRead(t, v, 1)
-	granted, err = b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead) // nothing left to grant
+	granted, err = b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead, nil) // nothing left to grant
 	ok(t, err)
 	if len(granted) != 0 {
 		t.Fatalf("granted again %v", granted)
 	}
 	b.withFaults(failOn("GetLog", f.org.Org))
-	_, err = b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead)
+	_, err = b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead, nil)
 	want(t, err, errBoom)
 	b.withFaults(failOn("GetLog", v))
-	_, err = b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead)
+	_, err = b.e.GrantGroup(w.ctx, b.d, v, f.org.Org, group, logs.RoleRead, nil)
 	want(t, err, errBoom)
 }
 
@@ -932,7 +934,7 @@ func TestShareOrgRefs(t *testing.T) {
 	group := logs.NewID()
 	ok(t, a.e.SetGroup(w.ctx, a.d, org, group, []logs.ID{acct(b)}, nil))
 	a.withFaults(failOn("GetLog", acct(b)))
-	_, err = a.e.GrantGroup(w.ctx, a.d, v, org, group, logs.RoleRead)
+	_, err = a.e.GrantGroup(w.ctx, a.d, v, org, group, logs.RoleRead, nil)
 	want(t, err, errBoom)
 
 	// A vault whose genesis names the org with another genesis hash.

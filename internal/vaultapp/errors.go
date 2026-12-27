@@ -81,7 +81,12 @@ const (
 	// CodeVaultStopped: the item is in a vault whose changes contradict its log (04 HD-11): the app shows it, but gives it to
 	// nothing else (session.releasable).
 	CodeVaultStopped Code = "vault-stopped"
-	CodeUnknown      Code = "unknown"
+	// CodeNameTaken: a new vault or contact cannot have this name: another one has it, or it is not allowed.
+	CodeNameTaken Code = "name-taken"
+	// CodeKeyChanged: the server shows another key for a contact than the one this device pinned (02 PN-3, crypto.ErrKeyChanged).
+	// Nothing was done; the user compares the safety number again.
+	CodeKeyChanged Code = "key-changed"
+	CodeUnknown    Code = "unknown"
 	// CodeGeneration: the server runs another generation of the transparency log, which the user confirms after the
 	// operator announced it (20 CL-1, ConfirmGeneration).
 	CodeGeneration Code = "tree-generation"
@@ -138,6 +143,7 @@ var codeMap = []struct {
 	{sync.ErrRateLimited, CodeQuota},
 	{sync.ErrNoPairingWindow, CodeNoPairingWindow}, // before ErrForbidden, which it matches
 	{sync.ErrStale, CodeInvalid},
+	{sync.ErrMachines, CodeInvalid},
 	{sync.ErrExpired, CodeInvalid},
 	{logs.ErrUnsupportedPolicy, CodeInvalid},
 	{logs.ErrPolicy, CodeInvalid},
@@ -147,7 +153,7 @@ var codeMap = []struct {
 	{sync.ErrInvited, CodeWithheld}, // the notification area says more (alertOrgInvited)
 	{sync.ErrRollback, CodeIntegrity},
 	{sync.ErrFork, CodeIntegrity},
-	{crypto.ErrKeyChanged, CodeIntegrity},
+	{crypto.ErrKeyChanged, CodeKeyChanged},
 	{sync.ErrNotAccepted, CodeNotFound}, // 05 SH-11: the app lists the vault apart
 	{logs.ErrFork, CodeIntegrity},
 	{logs.ErrRollback, CodeIntegrity},

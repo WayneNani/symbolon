@@ -123,7 +123,8 @@ func TestReleasePaths(t *testing.T) {
 	inApp := []string{ // shows, edits or copies items inside the app
 		"agents.go", /* the titles in the list of agents */
 		"attachments.go", "autotype.go" /* the sequence of an item; the run uses releasableItem */, "bindings.go", "devices.go",
-		"history.go", "imports.go", "items.go", "restore.go", "session.go", "settings.go", "sshagent.go", /* settings of a key */
+		"history.go", "imports.go", "items.go", "restore.go", "session.go", "settings.go",
+		"sshagent.go", /* settings of a key */
 		"stopped.go", "write.go",
 	}
 	reads := regexp.MustCompile(`\bs\.entries\b|\bs\.(item|anyItem|sorted)\(`)

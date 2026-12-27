@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
@@ -198,7 +199,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if err != nil {
 			failed = append(failed, v.ID)
 			if s.stops(ctx, v.ID, err) {
-				vaults = append(vaults, s.info(v.ID, v.Name, "secrets"))
+				vaults = append(vaults, s.info(v.ID, v.Name, s.section(v.ID)))
 				continue
 			}
 			s.owes(v.ID, err)
@@ -208,7 +209,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if anchor {
 			s.settle(ctx, l, v.ID) // 05 RV-7; only a writable device
 		}
-		vaults = append(vaults, s.info(v.ID, v.Name, "secrets"))
+		vaults = append(vaults, s.info(v.ID, v.Name, s.section(v.ID)))
 	}
 	var pending []logs.ID
 	shared, err := s.guard.ListVaults(ctx)
@@ -304,29 +305,38 @@ func (s *session) save() error {
 	return s.app.saveRecord(s.rec)
 }
 
-// info describes a vault of the account itself.
+// info describes a vault: how many accounts hold it, and whether this device may write.
 func (s *session) info(v logs.ID, name, section string) *vaultInfo {
-	return &vaultInfo{id: v, name: name, section: section, writable: s.canWrite(v)}
-}
-
-// sharedInfo describes a vault shared with the account: its name record, owner kind and members.
-func (s *session) sharedInfo(v logs.ID) *vaultInfo {
-	vl := s.eng.VaultLog(v)
-	section := "family"
-	if vl.Owner().Org != nil {
-		section = "team"
-	}
 	members := 0
-	for _, p := range vl.Active() {
+	for _, p := range s.eng.VaultLog(v).Active() {
 		if p.Principal.Machine == nil {
 			members++
 		}
 	}
+	return &vaultInfo{id: v, name: name, section: section, members: members, writable: s.canWrite(v)}
+}
+
+// section returns where the apps list a vault that is not the personal one.
+func (s *session) section(v logs.ID) string {
+	vl := s.eng.VaultLog(v)
+	switch {
+	case vl.Owner().Org != nil:
+		return "team"
+	case vl.Kind() == logs.VaultShared:
+		return "family"
+	}
+	return "secrets"
+}
+
+// sharedInfo describes a vault that is not in the own directory, with the name from inside it, which others wrote.
+func (s *session) sharedInfo(v logs.ID) *vaultInfo {
 	name, named := devicelayer.VaultTitle(plains(s.read(v)))
 	if !named {
 		name = shortID(v)
 	}
-	return &vaultInfo{id: v, name: name, section: section, shared: true, members: members, writable: s.canWrite(v)}
+	info := s.info(v, text.Display(name), s.section(v))
+	info.shared = true
+	return info
 }
 
 // canWrite reports whether this device may write items of a vault: confirmed (UC-2), not forked (FR-4) and a

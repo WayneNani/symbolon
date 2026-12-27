@@ -68,6 +68,30 @@ export class FakeContacts implements ContactsBackend {
     });
   }
 
+  /** The contacts now, for the sample sharing. */
+  peek(): ContactView[] {
+    return this.contacts;
+  }
+
+  /** Only "robin" is an account that the server shows. */
+  addContact(handle: string): Promise<ContactView> {
+    return new Promise((resolve) => {
+      this.guard();
+      if (handle !== 'robin') {
+        throw new BackendError('not-found');
+      }
+      const contact: ContactView = {
+        accountId: 'a9',
+        name: handle,
+        pin: 'tofu',
+        verified: null,
+        safetyNumber: '11111 22222 33333 44444 55555 66666 77777 88888 99999 00000 12121 34343',
+      };
+      this.contacts = [...this.contacts, contact];
+      resolve(structuredClone(contact));
+    });
+  }
+
   verifyContact(accountId: string, safetyNumber: string): Promise<void> {
     return new Promise((resolve) => {
       this.guard();

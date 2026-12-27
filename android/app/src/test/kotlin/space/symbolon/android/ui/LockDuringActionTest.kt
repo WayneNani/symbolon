@@ -25,7 +25,10 @@ import org.junit.Test
 import space.symbolon.android.ui.FakeBackend.Companion.agentInfo
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
+import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.HolderKey.Group
+import space.symbolon.android.core.HolderKey.Person
 import space.symbolon.android.core.LockState
 import space.symbolon.android.push.FakeDistributor
 import space.symbolon.android.push.MemoryPushStore
@@ -123,6 +126,14 @@ class LockDuringActionTest {
         fun item() = go { open("v:1") }
         fun alerts() = go { openAlerts() }
         fun waiting() = go { openWaiting() }
+        fun access() {
+            go { showVault("h") }
+            go { openAccess() }
+        }
+        fun contact() {
+            go { openContacts() }
+            go { openContact("c1") }
+        }
         fun go(f: AppViewModel.() -> Unit) {
             vm.f()
             settle()
@@ -148,6 +159,8 @@ class LockDuringActionTest {
         FakeBackend.strangersVault.copy(id = "c", ownerId = "c"))
     private val end = Alert("x", "registration-unknown", "warning", "abcd", "", "device", emptyList(), "", "", "end")
     private val owed = Alert("x", "broken-chain", "alarm", "", "Haushalt", "invalid", emptyList(), "", "", "complete")
+
+    private val shared: FakeBackend.() -> Unit = { vaults = vaults + FakeBackend.householdVault }
 
     private val cases = listOf(
         Case("open") { vm.open("v:1") },
@@ -187,8 +200,30 @@ class LockDuringActionTest {
         },
         Case("acceptOwner", { waiting(); vm.askAcceptOwner("aaaaaaaa01") }, {
             waiting = strangers
-            ownerError = ErrorCode.INTEGRITY
+            ownerError = ErrorCode.KEY_CHANGED
         }) { vm.acceptOwner("mara") },
+        Case("showVault", backend = shared) { vm.showVault("h") },
+        Case("createVault", { vm.openNewVault() }) { vm.createVault("Haushalt", "shared") },
+        Case("openAccess", { go { showVault("h") } }, shared) { vm.openAccess() },
+        Case("loadReads", { access() }, shared) { vm.loadReads() },
+        Case("share", { access(); vm.openAddMember(); vm.chooseMember(Person("c2"), "write") }, shared) { vm.share() },
+        Case("share", { access(); vm.openAddMember(); vm.chooseMember(Group("o1", "g1"), "read") }, {
+            shared()
+            sharingError = ErrorCode.INVALID
+        }) { vm.share() },
+        Case("askUnshare", { access() }, shared) { vm.askUnshare(Person("c1")) },
+        Case("confirm", { access(); go { askUnshare(Group("o1", "g1")) } }, shared) { vm.confirm() },
+        Case("openContacts") { vm.openContacts() },
+        Case("addContact", { access(); vm.openAddMember(); vm.openNewContact() }, shared) { vm.addContact("mara") },
+        Case("openContact", { access() }, shared) { vm.openContact("c1") },
+        Case("verifyContact", { contact() }) { vm.verifyContact(FakeBackend.mara.safetyNumber) },
+        Case("checkContact", { contact() }) { vm.checkContact() },
+        Case("acceptKeyChange", { contact(); go { checkContact() } }, { check = ContactCheck("key-changed", "1 2") }) {
+            vm.acceptKeyChange("1 2")
+        },
+        Case("acceptResolution", { contact(); go { checkContact() } }, { check = ContactCheck("forked", "", 3, "ab", 5) }) {
+            vm.acceptResolution()
+        },
         Case("openHistory", { item() }) { vm.openHistory() },
         Case("compare", { item(); go { openHistory() } }) { vm.compare(0) },
         Case("toggleDiffValue", { item(); go { openHistory() }; go { compare(0) } }) { vm.toggleDiffValue("0") },
@@ -282,7 +317,7 @@ class LockDuringActionTest {
         assertEquals(what, Screen.Locked, s.screen)
         assertEquals(what, s.locked(), s)
         assertFalse(what, s.busy)
-        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "Zwischenablage")) {
+        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "mara", "Eltern", "Zwischenablage")) {
             assertFalse("$what: ${s.message}", s.message.orEmpty().contains(name))
         }
         assertFalse(what, s.toString().contains("Mail"))
@@ -350,7 +385,8 @@ class LockDuringActionTest {
         val events = listOf<AppViewModel.() -> Unit>({ openScan(true) }, { scanFailed() }, { openAddDevice() },
             { scanned("SYMBOLON:PAIR:GOOD-CODE") }, { back() }, { editItem() }, { openShare() }, { newItem() },
             { search("m") }, { open("v:1") }, { openAlerts() }, { openAgents() }, { agentsRequested() }, { resumed() },
-            { askPurge("v:1") }, { askRevokeLink("l1") }, { setAcceptChecked(true) }, { edit { it.addField("text") } })
+            { askPurge("v:1") }, { askRevokeLink("l1") }, { setAcceptChecked(true) }, { showVault("v") }, { openNewVault() },
+            { openAddMember() }, { chooseMember(Person("c2"), "read") }, { askUnshare(Person("c1")) }, { openNewContact() }, { edit { it.addField("text") } })
         events.forEachIndexed { i, event ->
             go(event)
             val s = vm.state.value

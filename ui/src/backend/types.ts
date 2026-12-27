@@ -32,6 +32,7 @@ import type { LinksBackend } from './links-types';
 import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AgentBackend } from './agent-types';
+import type { SharingBackend } from './sharing-types';
 import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
@@ -691,6 +692,8 @@ export interface VaultBackend {
   readonly importer?: ImportBackend | undefined;
   /** Contacts and their safety numbers (contacts-types.ts, spec/13 AV-7a). Optional like `ssh`. */
   readonly contacts?: ContactsBackend | undefined;
+  /** Vaults and sharing (sharing-types.ts, spec/05 §8). Optional like `ssh`. */
+  readonly sharing?: SharingBackend | undefined;
   /** Vaults of accounts the user did not accept (consent-types.ts, spec/05 SH-11). Optional like `ssh`. */
   readonly consent?: ConsentBackend | undefined;
   /** The IdP login for orgs that require one (idp-types.ts, spec/24 IP-8a). Optional like `ssh`. */
@@ -877,6 +880,10 @@ export const ERROR_CODES = [
    * mobile surface (spec/23 AG-10). Nothing was done; trying again works on the current state.
    */
   'changed',
+  /** A new vault or contact cannot have this name: another one has it, or it is not allowed. */
+  'name-taken',
+  /** The server shows another key for a contact than the pinned one (spec/02 PN-3). Nothing was done. */
+  'key-changed',
   /** The server uses another passkey RP ID than the one given for the account (spec/02 RI-8). */
   'rp-mismatch',
   /** A log entry uses a format version this build does not know (spec/03 EV-2): only an update reads it. */

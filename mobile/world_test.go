@@ -126,6 +126,7 @@ type memNet struct {
 	down     bool
 	relay    func([]sync.AgentListing) []sync.AgentListing
 	noWindow bool
+	handles  map[string]logs.ID // other accounts at the server, by name
 }
 
 var errDown = errors.New("server down")
@@ -179,6 +180,16 @@ func (l linkless) ListMachines(context.Context) ([]client.RegisteredMachine, err
 	return out, nil
 }
 
+func (l linkless) VaultAudit(ctx context.Context, v logs.ID, limit int) ([]client.AuditRecord, error) {
+	recs, _, err := l.Session.VaultAudit(ctx, v, 0, limit)
+	out := make([]client.AuditRecord, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, client.AuditRecord{At: time.Unix(int64(r.At), 0), Account: r.Account, Machine: r.Machine,
+			Kind: r.Kind, Object: r.Object})
+	}
+	return out, err
+}
+
 func (l linkless) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, error) {
 	list, err := l.Session.ListShareLinks(ctx)
 	var out []client.ShareLinkInfo
@@ -208,7 +219,10 @@ func (linkless) DeleteAccount(context.Context, string) ([]client.DeletionBlocker
 	return nil, errDown
 }
 
-func (n *memNet) Resolve(context.Context, string, string) (logs.ID, error) {
+func (n *memNet) Resolve(_ context.Context, _, handle string) (logs.ID, error) {
+	if id, ok := n.handles[handle]; ok {
+		return id, nil
+	}
 	return n.w.laptop.d.Log().Account(), nil
 }
 

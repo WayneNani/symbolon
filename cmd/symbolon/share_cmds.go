@@ -25,7 +25,7 @@ func (x *device) records(tag string) ([]devicelayer.Record, error) {
 
 // addRecord writes a record into the personal vault.
 func (x *device) addRecord(ctx context.Context, tag, name string, fields map[string]string) error {
-	return x.writeItem(ctx, x.personal(), logs.NewID(), devicelayer.NewRecord(tag, name, fields))
+	return x.layer().AddRecord(ctx, x.personal(), tag, name, fields)
 }
 
 // orgFields are the fields of an org record: the id and the genesis hash, so that a device that joins without a
@@ -832,7 +832,7 @@ func shareCmd(ctx context.Context, e *env, name string, args []string) error {
 		if until != 0 {
 			return usageErr("--until grants to one contact, not to a group")
 		}
-		granted, err := x.eng.GrantGroup(ctx, x.d, v, tg.org, tg.group, role)
+		granted, err := x.eng.GrantGroup(ctx, x.d, v, tg.org, tg.group, role, nil)
 		if err != nil {
 			return err
 		}
@@ -935,43 +935,22 @@ func rotationLine(p *items.Plain) string {
 	if p.Type != items.TypeSSHKey {
 		return p.Title
 	}
-	key, fp, line := sshIdentity(p)
+	k := devicelayer.SSHExposed(p)
+	switch {
+	case k.Type == "":
+		k = devicelayer.SSHExposure{Type: "(unreadable)", Fingerprint: "(fingerprint unknown)",
+			Line: "(no public key; look for the key on your hosts)"}
+	case !k.Checked:
+		k.Fingerprint += " (from the public key field, not checked against the private key)"
+	}
 	return fmt.Sprintf("%s: SSH key %s %s; replace it (symbolon ssh-key generate) and remove this line from "+
-		"authorized_keys on every host and account that accepts it:\n      %s", p.Title, key, fp, line)
-}
-
-// sshIdentity returns key type, fingerprint and authorized_keys line of an ssh-key item. The key is derived from
-// the private key (SA-5) also for an item in the trash; for a key whose passphrase is not stored it comes from the
-// public key field, which is then marked as not checked. An item without a readable key yields placeholders.
-func sshIdentity(p *items.Plain) (string, string, string) {
-	q := *p
-	q.Trashed = 0
-	if k, err := q.SSHKey(); err == nil {
-		return k.Key.Type(), k.Key.Fingerprint(), k.Key.AuthorizedKey(k.Comment)
-	}
-	pub := fieldValueOf(p, items.KindSSHPublicKey)
-	blob, _, err := crypto.ParseSSHAuthorizedKey(pub)
-	if err != nil {
-		return "(unreadable)", "(fingerprint unknown)", "(no public key; look for the key on your hosts)"
-	}
-	fp, err := crypto.SSHFingerprint(blob)
-	invariant(err) // ParseSSHAuthorizedKey accepted the same blob
-	typ, _, _ := strings.Cut(pub, " ")
-	return typ, fp + " (from the public key field, not checked against the private key)", pub
+		"authorized_keys on every host and account that accepts it:\n      %s", p.Title, k.Type, k.Fingerprint, k.Line)
 }
 
 // revokeTargets returns the active principals of a vault that a target names.
 func (x *device) revokeTargets(ctx context.Context, v logs.ID, tg target) ([]logs.ID, error) {
 	if _, err := x.eng.LoadVaultKeys(ctx, x.d, v); err != nil {
 		return nil, err
-	}
-	vl := x.eng.VaultLog(v)
-	active := func(id logs.ID) bool {
-		r, err := vl.RoleAt(id, vl.Head())
-		if err != nil {
-			return false
-		}
-		return r != logs.RoleNone
 	}
 	ids := []logs.ID{tg.account}
 	if tg.isGroup {
@@ -985,12 +964,7 @@ func (x *device) revokeTargets(ctx context.Context, v logs.ID, tg target) ([]log
 		}
 		ids = g.Members
 	}
-	var out []logs.ID
-	for _, id := range ids {
-		if id != x.d.Log().Account() && active(id) {
-			out = append(out, id)
-		}
-	}
+	out := x.layer().Members(v, ids)
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%w: %s has no access to this vault", sync.ErrNotFound, tg.description)
 	}

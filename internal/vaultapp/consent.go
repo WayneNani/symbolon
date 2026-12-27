@@ -108,15 +108,10 @@ func (s *session) contactName(id logs.ID) string {
 }
 
 // acceptVault accepts the owner of a vault as getWaitingVaults showed it: the account becomes a contact (pin tofu, 02
-// PN-1) with the name the user gave, unless it has one. The caller syncs then.
+// PN-1) with the name the user gave, unless it has one. The caller (changing) checks that
+// this device may write and syncs then.
 func (s *session) acceptVault(ctx context.Context, vaultID, name string) error {
-	if err := s.writable(); err != nil {
-		return err
-	}
-	id, ok := parseID(vaultID)
-	if !ok {
-		return CodeNotFound
-	}
+	id, _ := parseID(vaultID)
 	owner, ok := s.offered[id]
 	if !ok {
 		return CodeNotFound
@@ -143,15 +138,9 @@ func (b *Bindings) GetWaitingVaults(after string) (WaitingVaults, error) {
 
 // AcceptVaultOwner makes the owner of a vault that getWaitingVaults showed a contact named name (ignored for an account
 // that has a name) and syncs: every vault that account shares is used from now on. "invalid" for a name that is not
-// allowed or taken, "integrity" when the server now shows another owner.
+// allowed or taken, "key-changed" when the server now shows another owner.
 func (b *Bindings) AcceptVaultOwner(vaultID, name string) error {
-	return b.write(func(ctx context.Context, s *session) error {
-		if err := s.acceptVault(ctx, vaultID, name); err != nil {
-			return err
-		}
-		b.app.syncLocked(ctx) // every surface follows; a failure shows in the sync status, the decision stands
-		return nil
-	})
+	return follow(b, func(ctx context.Context, s *session) error { return s.acceptVault(ctx, vaultID, name) })
 }
 
 // waits reports whether a vault is left out because its owner is not accepted.

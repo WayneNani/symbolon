@@ -31,7 +31,9 @@ interface VaultBackend {
     fun cancelPairing()
     fun syncStatus(): SyncStatus
     fun syncNow(): SyncStatus
-    fun listItems(text: String): List<ItemSummary>
+
+    /** The items that match [text], of all vaults or of [vaultId]; [ErrorCode.NOT_FOUND]: the account does not hold it. */
+    fun listItems(text: String, vaultId: String = ""): List<ItemSummary>
     fun item(id: String): ItemDetail
     fun revealField(itemId: String, fieldId: String): String
     fun copyField(itemId: String, fieldId: String): Int
@@ -84,7 +86,7 @@ interface VaultBackend {
 
     /**
      * Accepts the owner of a listed vault as a contact under [name] (unused for a contact); all its vaults are used from
-     * then on. [ErrorCode.INVALID]: the name; [ErrorCode.INTEGRITY]: the server shows another key now.
+     * then on. [ErrorCode.INVALID]: the name; [ErrorCode.KEY_CHANGED]: the server shows another key now.
      */
     fun acceptVaultOwner(vaultId: String, name: String)
 
@@ -192,6 +194,54 @@ interface VaultBackend {
 
     /** Revokes an agent of [agents] at the server and moves its record to the trash. */
     fun revokeAgent(agentId: String)
+
+    // Vaults, contacts and sharing (spec/05 §8, §9).
+
+    /** The accounts this device pinned, by name. */
+    fun contacts(): List<Contact>
+
+    /**
+     * Makes the account with this name at the own server a contact. [ErrorCode.NOT_FOUND] or [ErrorCode.INVALID]: the
+     * server shows no such account to this one; [ErrorCode.NAME_TAKEN]: the server names another account for the name of
+     * a contact; [ErrorCode.KEY_CHANGED]: the account has another key.
+     */
+    fun addContact(handle: String): Contact
+
+    /** Marks a contact compared; [ErrorCode.INVALID] if [number], as the contact read it out, is another one. */
+    fun verifyContact(accountId: String, number: String)
+
+    /** Asks the server for the contact's log and compares it with the pin (spec/13 AV-7b). */
+    fun checkContact(accountId: String): ContactCheck
+
+    /** Pins the key the server shows, as [verifyContact] with [ContactCheck.servedNumber] (spec/02 PN-3). */
+    fun acceptKeyChange(accountId: String, number: String)
+
+    /** Moves the pin to the [ContactCheck.resolution] that was shown (spec/03 FR-12). */
+    fun acceptContactResolution(accountId: String, resolution: String)
+
+    /** Creates a vault, [kind] "shared" or "secrets", and returns its id; [ErrorCode.NAME_TAKEN]: the name does not work. */
+    fun createVault(name: String, kind: String): String
+
+    /** Who holds a vault and who can be added. */
+    fun vaultAccess(vaultId: String): VaultAccess
+
+    /** [ErrorCode.CHANGED]: the account holds the vault already. */
+    fun shareVault(vaultId: String, accountId: String, role: String)
+
+    /**
+     * Grants the vault to the members of a group who do not hold it yet. [shown] are the ids of all members the user saw;
+     * [ErrorCode.CHANGED]: the group has another one by now.
+     */
+    fun shareVaultWithGroup(vaultId: String, orgId: String, groupId: String, shown: List<String>, role: String)
+
+    /** What the removal of these accounts accepts beside it (spec/05 RV-9). */
+    fun previewUnshare(vaultId: String, accountIds: List<String>): RemovalPreview
+
+    /** Removes accounts from a vault, changes its key and returns the items they could read. */
+    fun unshareVault(vaultId: String, accountIds: List<String>): List<ExposedItem>
+
+    /** The server's newest access records of a vault, newest first; only for its admins. */
+    fun vaultReads(vaultId: String): List<VaultRead>
 
     /** The table that opens the hints of pings while the app is locked (AG-30). It holds keys: stored encrypted only. */
     fun agentHints(): ByteArray
@@ -318,6 +368,102 @@ data class WaitingVault(
 
 /** A page of waiting vaults; [next] "" at the end. */
 data class WaitingPage(val vaults: List<WaitingVault>, val next: String)
+
+/**
+ * An account this device pinned (spec/02 PN-1): [pin] is "verified", "tofu" or "seen", [verifiedAt] "" without a
+ * comparison; [safetyNumber] has 12 groups of 5 digits.
+ */
+data class Contact(val id: String, val name: String, val pin: String, val verifiedAt: String, val safetyNumber: String)
+
+/**
+ * What the server shows for a contact: [status] is "current", "key-changed", "forked" or "uncomparable". [servedNumber]
+ * is the safety number of another key, "" without one; [resolution] the hash of the entry that resolves a fork, "" without.
+ */
+data class ContactCheck(
+    val status: String,
+    val servedNumber: String = "",
+    val forkSeq: Long = 0,
+    val resolution: String = "",
+    val resolutionSeq: Long = 0,
+)
+
+/**
+ * Names an account or a group. A bare id must not: an org's admins choose the id of a group, so it can equal that of an
+ * account or of a group in another org.
+ */
+sealed interface HolderKey {
+    data class Person(val accountId: String) : HolderKey
+    data class Group(val orgId: String, val groupId: String) : HolderKey
+}
+
+/** Who can get or lose a vault. */
+sealed interface Holder {
+    val key: HolderKey
+}
+
+/** Another account that holds a vault, or one that can be added ([role] "" then); [until] "" for a permanent grant. */
+data class VaultMember(
+    val id: String,
+    val name: String,
+    val pin: String,
+    val role: String = "",
+    val until: String = "",
+) : Holder {
+    override val key get() = HolderKey.Person(id)
+}
+
+/** A group of an org: [people] are its accounts without the own one, [holding] the ids of those with access. */
+data class VaultGroup(
+    val orgId: String,
+    val id: String,
+    val name: String,
+    val org: String,
+    val people: List<VaultMember>,
+    val holding: List<String>,
+) : Holder {
+    override val key get() = HolderKey.Group(orgId, id)
+}
+
+/**
+ * Who holds the vault [id]. [owner] is "" for a vault of the own account; [manage]: this account may change the access;
+ * while [machines] read the vault no account can be added.
+ */
+data class VaultAccess(
+    val id: String,
+    val name: String,
+    val owner: String,
+    val manage: Boolean,
+    val role: String,
+    val machines: Int,
+    val members: List<VaultMember>,
+    val candidates: List<VaultMember>,
+    val groups: List<VaultGroup>,
+) {
+    val canAdd: Boolean get() = manage && machines == 0
+
+    /** The accounts that can be added, and the groups with members who do not hold the vault yet. */
+    val addable: List<Holder> get() = candidates + groups.filter { it.holding.size < it.people.size }
+}
+
+/** Changes of removed accounts that wait for a confirmation; [unknown]: whether there are any could not be checked. */
+data class RemovalPreview(val changes: List<WaitingChange>, val unknown: Boolean)
+
+/**
+ * An item that a removed account could read; for an SSH key [line] is what to remove from every authorized_keys, and
+ * [keyType] "" if the key could not be read.
+ */
+data class ExposedItem(
+    val title: String,
+    val type: String,
+    val keyType: String = "",
+    val fingerprint: String = "",
+    val line: String = "",
+)
+
+data class WaitingChange(val seq: Long, val account: String)
+
+/** An access record of the server; [who] is an account, or a machine by its short id. */
+data class VaultRead(val at: String, val who: String, val machine: Boolean, val kind: String, val title: String)
 
 data class Overview(
     val allCount: Int,
@@ -478,7 +624,7 @@ enum class ErrorCode(val code: String) {
     QUOTA("quota"),
     UPDATE("update"),
 
-    /** The agent request under the id is not the one shown; nothing was decided (spec/23 AG-10). */
+    /** Not what was shown any more: an agent request (spec/23 AG-10) or who holds a vault; nothing was done. */
     CHANGED("changed"),
 
     /** No device of the account opened a pairing window; start "Gerät hinzufügen" there first (spec/05 PR-11). */
@@ -522,6 +668,12 @@ enum class ErrorCode(val code: String) {
 
     /** The vault contradicts its log, so nothing is released from it (spec/04 HD-11). */
     VAULT_STOPPED("vault-stopped"),
+
+    /** A new vault or contact cannot have this name: another one has it, or it is not allowed. */
+    NAME_TAKEN("name-taken"),
+
+    /** The server shows another key for a contact than the pinned one; nothing was done (spec/02 PN-3). */
+    KEY_CHANGED("key-changed"),
     UNKNOWN("unknown");
 
     companion object {

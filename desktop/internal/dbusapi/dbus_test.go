@@ -320,7 +320,8 @@ func TestWatchLockConnectionLost(t *testing.T) {
 	pong := make(chan *dbus.Call, 1)
 	l.hold <- true
 	pipe := recv(t, "descriptor", l.pipes)
-	client.BusObject().Go("org.freedesktop.DBus.Peer.Ping", 0, pong) // answered after the descriptor
+	// The service answers after the descriptor, on the same connection; the bus itself could overtake it.
+	client.Object(logindName, logindPath).Go("org.freedesktop.DBus.Peer.Ping", 0, pong)
 	must(t, recv(t, "answer", pong).Err)
 	must(t, client.Close())
 	if !ended(t, pipe, 10*time.Second) {

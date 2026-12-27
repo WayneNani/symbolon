@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"strings"
@@ -297,6 +298,38 @@ func TestPushClaim(t *testing.T) {
 	if len(claim(0, time.Minute, 64)) != 1 {
 		t.Error("not claimed after the deferral")
 	}
+
+	// The slot of the newest open agent request of the account: machine id and hint (NT-4, spec/23 AG-29).
+	ag, bob := w.agentOf(alice), w.agentOf(w.signUp("bob"))
+	hint := func(b byte) []byte { return bytes.Repeat([]byte{b}, 1097) }
+	slot := func(name string, want []byte) {
+		t.Helper()
+		w.exec("update app.push_delivery set queued_at = now(), sent_at = null")
+		got := claim(0, 0, 64)
+		if len(got) != 1 || !bytes.Equal(got[0].Slot, want) {
+			t.Errorf("%s: %d claims, slot of %d bytes", name, len(got), len(got[0].Slot))
+		}
+	}
+	slot("without a request", nil)
+	ask := func(m store.Identity, h []byte, want error) store.ID {
+		t.Helper()
+		id := rid()
+		_, err := w.st.CreateAgentRequest(w.ctx, m, id, []byte("E"), h)
+		is(t, "request", err, want)
+		return id
+	}
+	ask(bob, hint(9), nil)
+	ask(ag, hint(1)[1:], store.ErrInvalid)
+	slot("another account's", nil)
+	old, last := ask(ag, hint(1), nil), ask(ag, hint(2), nil)
+	slot("the newest", append(bytes.Clone(ag.Machine[:]), hint(2)...))
+	is(t, "decide", w.st.PutAgentDecision(w.ctx, alice.full, last, []byte("D")), nil)
+	slot("the newest open", append(bytes.Clone(ag.Machine[:]), hint(1)...))
+	w.exec("update app.agent_requests set expires_at = now() - interval '1 second' where id = $1", old)
+	slot("expired", nil)
+	ask(ag, hint(3), nil)
+	ask(ag, nil, nil)
+	slot("the newest has none", nil)
 
 	for range 15 {
 		is(t, "failed", w.st.PushResult(w.ctx, sub, store.PushFailed, 0), nil)

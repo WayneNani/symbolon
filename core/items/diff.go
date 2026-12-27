@@ -17,7 +17,7 @@ const (
 )
 
 // Change is one difference between two plaintexts. Path names the value: "type", "title", "url", "field:<label or
-// kind>", "notes", "totp", "passkey", "ssh", "agent", "tag", "attachment" or "trashed". Old and New are display strings
+// kind>", "notes", "totp", "passkey", "signin:<kind>", "ssh", "agent", "tag", "attachment" or "trashed". Old and New are display strings
 // (empty when absent; always empty for "totp", "passkey", "ssh" and "agent", which are compared as a whole). Secret marks values that a front end
 // shows only after an explicit reveal (HI-7). A Change holds secrets and prints as crypto.Redacted.
 type Change struct {
@@ -40,9 +40,9 @@ func SecretKind(kind string) bool {
 	return false
 }
 
-// Diff returns the changes from a to b in the order type, title, URLs, fields, notes, TOTP, passkey, SSH
+// Diff returns the changes from a to b in the order type, title, URLs, fields, notes, TOTP, passkey, ways to sign in, SSH
 // agent rules, agent record, tags, attachments, trash marker. Everything a user can change is in it: TestDiffComplete
-// finds a part of Plain that is missing here. Lists of URLs and tags are compared as sets; fields are matched by kind, label and
+// finds a part of Plain that is missing here. Lists of URLs, ways and tags are compared as sets; fields are matched by kind, label and
 // occurrence; attachments by id (AT-4: an id never changes its content).
 func Diff(a, b *Plain) []Change {
 	var out []Change
@@ -53,6 +53,7 @@ func Diff(a, b *Plain) []Change {
 	out = append(out, scalar("notes", true, a.Notes, b.Notes)...)
 	out = append(out, opaque("totp", encodeTOTP(a.TOTP), encodeTOTP(b.TOTP))...)
 	out = append(out, opaque("passkey", encodePasskey(a.Passkey), encodePasskey(b.Passkey))...)
+	out = append(out, signInChanges(a.SignIn, b.SignIn)...)
 	out = append(out, opaque("ssh", encodeSSH(a.SSH), encodeSSH(b.SSH))...)
 	out = append(out, opaque("agent", encodeAgent(a.Agent), encodeAgent(b.Agent))...)
 	out = append(out, list("tag", a.Tags, b.Tags)...)

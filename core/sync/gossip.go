@@ -284,8 +284,7 @@ func vaultWaits(err error) bool {
 	if errors.Is(err, ErrNoKey) {
 		return true
 	}
-	var stop peerStop
-	return errors.As(err, &stop)
+	return PeerStopped(err)
 }
 
 func (e *Engine) reachAccount(ctx context.Context, w *ClientState, target LogRef) error {

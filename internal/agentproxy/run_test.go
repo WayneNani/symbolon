@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"slices"
 	"testing"
 )
 
@@ -45,6 +46,9 @@ func TestParseSecret(t *testing.T) {
 	s, err := ParseSecret("forgejo@API.example.org,git.example.org:8443/private-token,authorization")
 	if err != nil || s.Hosts[0] != "api.example.org" || s.Headers[0] != "Private-Token" || s.Headers[1] != "Authorization" {
 		t.Fatalf("%+v %v", s, err)
+	}
+	if s, err := ParseSecret("a@b.org,a.org,b.org"); err != nil || !slices.Equal(s.Hosts, []string{"a.org", "b.org"}) {
+		t.Fatalf("hosts: %+v %v", s, err)
 	}
 	if s, err := ParseSecret("a@a.org"); err != nil || s.Headers[0] != "Authorization" {
 		t.Fatalf("default header: %+v %v", s, err)

@@ -194,8 +194,8 @@ type OrgInvite struct {
 	RedeemedBy ID // zero while open
 }
 
-// ListOrgInvites returns at most limit open or recently (7 days) redeemed invitations of an org the caller owns or
-// administers, oldest first.
+// ListOrgInvites returns at most limit invitations of an org the caller owns or administers, oldest first: the open ones, and
+// those redeemed in the last 7 days by an account that waits for its admission.
 func (s *Store) ListOrgInvites(ctx context.Context, id Identity, org ID, limit int) ([]OrgInvite, error) {
 	var out []OrgInvite
 	err := s.tx(ctx, &id, func(tx pgx.Tx) error {
@@ -203,7 +203,10 @@ func (s *Store) ListOrgInvites(ctx context.Context, id Identity, org ID, limit i
 		rows, _ := tx.Query(ctx, `select id, expires_at, redeemed_by from app.org_invites
 		                             where org_id = $1 and app.may('vault.read')
 		                               and ((redeemed_at is null and expires_at > now())
-		                                    or redeemed_at > now() - interval '7 days')
+		                                    or redeemed_at > now() - interval '7 days'
+		                                       and exists (select 1 from app.org_members m
+		                                                     where m.org_id = $1 and m.account_id = redeemed_by
+		                                                       and m.role = 'invited'))
 		                             order by created_at, id limit $2`, uid(org), limit)
 		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (OrgInvite, error) {

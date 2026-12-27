@@ -1,5 +1,6 @@
 import type {
   AccountBackend,
+  AccountHistory,
   AccountInfo,
   DeletionResult,
   AccountRequest,
@@ -86,6 +87,12 @@ export class WailsAccount implements AccountBackend {
   }
   cancelConfirmation(): Promise<void> {
     return this.call('CancelConfirmation');
+  }
+  getAccountHistory(): Promise<AccountHistory> {
+    return this.call('GetAccountHistory');
+  }
+  confirmByHistory(head: string, own: AccountHistory['own']): Promise<void> {
+    return this.call('ConfirmByHistory', head, own);
   }
   getConfirmationRequest(code: string): Promise<ConfirmRequestView> {
     return this.call('GetConfirmationRequest', code);

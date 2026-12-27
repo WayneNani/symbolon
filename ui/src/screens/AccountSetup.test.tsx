@@ -98,7 +98,7 @@ describe('CreateAccountFlow', () => {
 
   it('offers only pairing without account maintenance', async () => {
     setup({ account: false });
-    expect(await screen.findByText(/symbolon init/)).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
     expect(
       screen.queryByRole('group', {
         name: 'Wie richtest du dieses Gerät ein?',

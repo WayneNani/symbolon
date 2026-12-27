@@ -354,6 +354,20 @@ func TestWriteImport(t *testing.T) {
 
 func headSeq(w *world, v logs.ID) uint64 { h, _ := w.eng.VaultState(v).Head(); return h.Seq }
 
+// TestSSHKeyItem (09 SA-1): the passphrase is a field of its own, only if there is one; the title is in NFC.
+func TestSSHKeyItem(t *testing.T) {
+	for pass, want := range map[string][]string{"": {"private", "public"}, "geheim": {"private", "public", "geheim"}} {
+		p := SSHKeyItem("Schlu\u0308ssel", "private", "public", pass)
+		var got []string
+		for _, f := range p.Fields {
+			got = append(got, f.Value)
+		}
+		if !p.Valid() || p.Type != items.TypeSSHKey || p.Title != "Schlüssel" || !slices.Equal(got, want) {
+			t.Errorf("%q: %+v", pass, p)
+		}
+	}
+}
+
 // TestSubmissionItem (18 §5): the item of a submission; empty values give no field.
 func TestSubmissionItem(t *testing.T) {
 	form := requestlink.Form{Purpose: "WLAN", Fields: []requestlink.Field{{Name: "ssid"}, {Name: "none"},

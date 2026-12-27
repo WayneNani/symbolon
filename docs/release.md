@@ -13,7 +13,7 @@ beschreibt die Abläufe für den Owner. Der Server-Teil des Releases (Image, Bet
 | snapshot, timestamp | ein Ed25519-Datei-Schlüssel („Online-Schlüssel“) | 1 | Secret `TUF_ONLINE_KEY` im Environment `tuf-online` | Version und Hash von targets bzw. snapshot | 7 Tage bzw. 1 Tag |
 | release | die Schlüssel aus `release/allowed_signers` (`ssh:symbolon-release`, YubiKey A und B) | 1 | offline beim Owner | `SHA256SUMS` jedes Releases (wie bisher) | – |
 | cosign | keyless (GitHub OIDC) | – | CI | `SHA256SUMS`, Image | – |
-| Flatpak | zwei OpenPGP-Schlüssel (Ed25519), je einer auf YubiKey A und B; öffentlich in `release/flatpak/keys.asc` | 1 | offline beim Owner | Übersicht und Commits des Flatpak-Repositorys | bis zum Tausch |
+| Flatpak | drei OpenPGP-Schlüssel (Ed25519), je einer auf YubiKey A, B und C; öffentlich in `release/flatpak/keys.asc` | 1 | offline beim Owner | Übersicht und Commits des Flatpak-Repositorys | bis zum Tausch |
 | Pakete (optional) | ein OpenPGP-Schlüssel ohne Passphrase | 1 | Secret `PACKAGE_SIGNING_KEY` im Environment `release-packages` | native Signatur der deb- und rpm-Pakete | bis zum Tausch |
 
 Ein Client installiert ein Binary nur, wenn (1) die TUF-Kette root → timestamp → snapshot → targets gültig,
@@ -457,8 +457,8 @@ Releases (`scripts/flatpak-repo.sh site`), und jede Datei muss zu ihrem signiert
 auch hier keine Version ausliefern.** Schwächer als bei TUF: Die Übersicht läuft nicht ab. Wer den Server beherrscht,
 kann neue Versionen verschweigen, aber keine ältere unterschieben, denn `flatpak update` nimmt nur neuere Commits.
 
-**Einmalig die Schlüssel** (OpenPGP-Fach der YubiKeys, unabhängig von den FIDO2-Schlüsseln). Nacheinander für A und B,
-jeweils nur einen stecken. Zeigt `gpg --card-status` schon einen „Signature key“, abbrechen: `generate` überschreibt ihn.
+**Einmalig die Schlüssel** (OpenPGP-Fach der YubiKeys, unabhängig von den FIDO2-Schlüsseln). Nacheinander für jeden
+YubiKey, immer nur einen stecken. Zeigt `gpg --card-status` schon einen „Signature key“, abbrechen: `generate` überschreibt ihn.
 Sonst `gpg --card-edit` und darin:
 
 ```
@@ -469,15 +469,21 @@ generate
 uif 1 on      # Berührung bei jeder Signatur
 ```
 
-Beim `generate` keine Sicherung außerhalb der Karte anlegen, kein Ablaufdatum setzen und als Namen „Symbolon Flatpak A“
-bzw. „B“ mit `release@symbolon.space` nehmen. Dann beide öffentlichen Schlüssel per Pull Request einchecken:
+Findet `gpg` die Karte nicht, belegt sie ein anderes Programm: `disable-ccid` in `~/.gnupg/scdaemon.conf` eintragen,
+dann `gpgconf --kill scdaemon` und `sudo systemctl restart pcscd`.
+
+Beim `generate` keine Sicherung außerhalb der Karte anlegen, kein Ablaufdatum setzen und als Namen „Symbolon Flatpak“
+mit dem Anschluss des YubiKeys („USB-C“, „USB-A 1“, „USB-A 2“) und `release@symbolon.space` nehmen. Dann die
+öffentlichen Schlüssel per Pull Request einchecken:
 
 ```sh
-mkdir -p release/flatpak && gpg --armor --export <Fingerabdruck A> <Fingerabdruck B> > release/flatpak/keys.asc
+mkdir -p release/flatpak && gpg --armor --export-options export-minimal --export <Fingerabdruck>... > release/flatpak/keys.asc
 ```
 
-Beide müssen **vor** der ersten Veröffentlichung drin sein: Clients merken sich die Schlüssel bei der Installation. Fällt
-einer aus, signiert der andere weiter. Kommt später ein neuer dazu, müssen die Nutzer die Quelle neu einrichten.
+Clients merken sich die Schlüssel bei der Installation. Fällt einer aus, signiert ein anderer weiter. Einen neuen liefert
+die signierte Übersicht mit: Er kommt mit einem Release dazu, das noch ein alter Schlüssel signiert. Wer bis zum ersten
+Release des neuen Schlüssels nicht aktualisiert hat, muss die Quelle neu einrichten. Einen hier entfernten Schlüssel nehmen
+bestehende Installationen weiter an: Kommt einer in fremde Hände, müssen alle Nutzer die Quelle neu einrichten.
 
 **Bei jedem Release**, nachdem es veröffentlicht ist und `scripts/release-verify.sh` die Bundles nachgebaut hat (braucht
 `flatpak`, `ostree`, `gpg`; drei Signaturen, je eine Berührung):

@@ -17,6 +17,8 @@ async function renderDetail(itemId: string, options: { data?: FakeData; prepare?
   const onEdit = vi.fn();
   const onChanged = vi.fn();
   const onTrashed = vi.fn();
+  const onTag = vi.fn();
+  const onPlace = vi.fn();
   const result = renderWithBackend(
     <main>
       <ItemDetailView
@@ -25,12 +27,14 @@ async function renderDetail(itemId: string, options: { data?: FakeData; prepare?
         vaults={vaults}
         onEdit={onEdit}
         onChanged={onChanged}
+        onTag={onTag}
+        onPlace={onPlace}
         onTrashed={onTrashed}
       />
     </main>,
     backend,
   );
-  return { ...result, onEdit, onChanged, onTrashed };
+  return { ...result, onEdit, onChanged, onTag, onPlace, onTrashed };
 }
 
 const toast = () => screen.getAllByRole('status').at(-1)?.textContent;
@@ -412,7 +416,7 @@ describe('ItemDetail', () => {
       unmount();
       await backend.autoType!.setEnabled(true);
       const again = renderWithBackend(
-        <ItemDetailView itemId={itemId} vaults={[]} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} />,
+        <ItemDetailView itemId={itemId} vaults={[]} onEdit={vi.fn()} onChanged={vi.fn()} onTrashed={vi.fn()} onTag={vi.fn()} onPlace={vi.fn()} />,
         backend,
       );
       await screen.findByRole('heading', { level: 2 });

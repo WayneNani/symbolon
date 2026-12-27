@@ -297,6 +297,7 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 | `credential-name` | AK_e | `{account, credential: H(credential_id), epoch: e}` | NFC name | account log |
 | `item` | IK | the item `Header` (04 §1) | padded item plaintext | item blob |
 | `attachment-chunk` | K_att | `{vault, item, attachment, index, last: bool}` | padded chunk | blob store |
+| `agent-hint` | `K_hint` (23 AG-28) | `{account, agent}` | padded `AgentRequest` (23 AG-29) | server (`AgentService`), push pings |
 | `client-state` | `K_state` | `{holder, file: text, counter}` | client state and local caches (07 §3) | device / machine only |
 | `secrets-cache` | `K_state` | `{machine, vault, fetched, ttl}` | cache index (07 §6) | machine only |
 | `state-gossip` | AK_e | `{account, authority, epoch: e, counter}` | high-water marks and heads (07 §7) | server (phase 1) |

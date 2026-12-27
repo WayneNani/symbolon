@@ -107,7 +107,7 @@ func (p *Proxy) expire() {
 	p.mu.Lock()
 	now := p.cfg.Now()
 	for k, g := range p.grants {
-		if !now.Before(g.until) {
+		if !g.open(now) {
 			wipe(g.value)
 			delete(p.grants, k)
 		}
@@ -128,7 +128,7 @@ func (p *Proxy) reload() {
 		if g.ssh == nil {
 			continue
 		}
-		if !now.Before(g.until) {
+		if !g.open(now) {
 			continue
 		}
 		keys = append(keys, sshagent.Key{Blob: g.ssh.cert, Comment: g.ssh.comment, Signer: g.ssh.key,
@@ -159,7 +159,7 @@ func (p *Proxy) serveSSH(w http.ResponseWriter, r *http.Request) outcome {
 	if !slices.Contains(s.Hosts, host) {
 		return refuse(w, http.StatusForbidden, "denied", "host not allowed", []string{handle})
 	}
-	g, err := p.value(r.Context(), handle, host, purposeOf(r, p.cfg.Purpose), true)
+	g, err := p.value(r.Context(), grantKey{handle, host}, []string{host}, purposeOf(r, p.cfg.Purpose))
 	if err != nil {
 		return p.sshFailed(w, err, handle, g.confirm)
 	}

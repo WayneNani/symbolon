@@ -372,7 +372,7 @@ func (s *agentScene) redemption(role string, window uint64) *agent.Redemption {
 	s.t.Helper()
 	owner := s.w.Admin.Log()
 	r, err := agent.NewRequest(agent.Params{Account: owner.Account(), Agent: s.agentID, Handle: "forgejo",
-		Host: "api.example.org", Mode: agent.ModeProxy, Window: window}, s.w.Unix())
+		Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: window}, s.w.Unix())
 	ok(s.t, err)
 	bk := s.w.Machine.Identity().Keys()
 	kid := bk.Kid()
@@ -702,12 +702,15 @@ func TestAgentAudit(t *testing.T) {
 	issued := recs[0]
 	want := map[string]any{"kind": "agent", "outcome": "issued", "status": float64(200),
 		"agent": s.agentID.String(), "request": red.Request.String(), "role": "forgejo-ci", "handle": "forgejo",
-		"host": "api.example.org", "mode": "proxy", "approver": s.w.Admin.Authority().String(),
+		"mode": "proxy", "approver": s.w.Admin.Authority().String(),
 		"token_ref": s.svc.created[0], "expires": time.Unix(t0+10+120, 0).UTC().Format(time.RFC3339)}
 	for k, v := range want {
 		if issued[k] != v {
 			t.Errorf("%s: %v, want %v", k, issued[k], v)
 		}
+	}
+	if hosts := issued["hosts"]; !slices.Equal(hosts.([]any), []any{"api.example.org"}) {
+		t.Errorf("hosts: %v", hosts)
 	}
 	if _, ok := issued["policy"]; !ok {
 		t.Error("policy")

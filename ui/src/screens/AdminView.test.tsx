@@ -12,13 +12,13 @@ const toast = () => screen.getAllByRole('status').at(-1)?.textContent;
 
 async function openAdmin(...args: Parameters<typeof renderApp>) {
   const app = await renderApp(...args);
-  await app.user.click(screen.getByRole('button', { name: 'Organisation' }));
-  await screen.findByRole('heading', { name: 'Organisation verwalten' });
-  await screen.findByRole('heading', { name: 'Quorum und Richtlinie' });
+  await app.user.click(screen.getByRole('button', { name: 'Familie & Organisation' }));
+  await screen.findByRole('heading', { name: 'Familie & Organisation' });
+  await screen.findByRole('heading', { name: 'Regeln' });
   return app;
 }
 
-const card = (title: string) => within(screen.getByRole('heading', { name: title }).parentElement as HTMLElement);
+const card = (title: string) => within(screen.getByRole('heading', { name: title }).closest('section') as HTMLElement);
 
 /** The value of a row of a settings list. */
 const rowOf = (list: ReturnType<typeof card>, name: string) => list.getByText(name).parentElement?.querySelector('dd')?.textContent;
@@ -38,32 +38,28 @@ describe('AdminView', () => {
     const members = card('Mitglieder');
     const jonas = members.getByText('Jonas').closest('li')!;
     const lea = members.getByText('Lea').closest('li')!;
-    expect(within(members.getByText('Mara').closest('li')!).queryByRole('button', { name: 'Prüfen' })).toBeNull();
-    await user.click(within(jonas).getByRole('button', { name: 'Prüfen' }));
+    expect(within(members.getByText('Mara').closest('li')!).queryByRole('button', { name: /vergleichen$/ })).toBeNull();
+    await user.click(within(jonas).getByRole('button', { name: 'Sicherheitsnummer mit Jonas vergleichen' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Sicherheitsnummer mit Jonas' }));
     await user.type(dialog.getByRole('textbox'), '40597 58940 15249 82686 84321 88918 40987 75866 76579 56159 14037 04290');
     await user.click(dialog.getByRole('button', { name: 'Bestätigen' }));
     expect(await screen.findByText('Jonas ist geprüft.')).toBeTruthy();
-    // a member that this device does not pin, and a list that fails
     const contacts = backend.contacts as FakeContacts;
-    contacts.forget('a4');
-    await user.click(within(lea).getByRole('button', { name: 'Prüfen' }));
-    expect(await screen.findByText('Nicht gefunden. Vielleicht wurde der Eintrag gelöscht.')).toBeTruthy();
     contacts.fail = 'unavailable';
-    await user.click(within(lea).getByRole('button', { name: 'Prüfen' }));
+    await user.click(within(lea).getByRole('button', { name: 'Sicherheitsnummer mit Lea vergleichen' }));
     expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
   });
 
   it('offers no check without contacts', async () => {
     await openAdmin({ contacts: false });
-    expect(card('Mitglieder').queryByRole('button', { name: 'Prüfen' })).toBeNull();
+    expect(card('Mitglieder').queryByRole('button', { name: /vergleichen$/ })).toBeNull();
   });
 
-  it('shows quorum, policy, proposals, members, invitations and access and is accessible', async () => {
+  it('shows rules, proposals, members, applicants and access and is accessible', async () => {
     await openAdmin();
-    const policy = card('Quorum und Richtlinie');
-    expect(policy.getByText(/brauchen 2 von 3 Owner- und Admin-Signaturen/)).toBeTruthy();
-    expect(policy.getByText(/können alle ihre Tresore lesen \(admin_access\)/)).toBeTruthy();
+    const policy = card('Regeln');
+    expect(policy.getByText(/Unterschriften von 2 der 3 Besitzer und Admins/)).toBeTruthy();
+    expect(policy.getByText(/können alle ihre Tresore lesen/)).toBeTruthy();
     expect(policy.getByText('nur mit Passwort')).toBeTruthy();
     expect(rowOf(policy, 'Freigabe-Links: höchstens Tage')).toBe('7');
     expect(rowOf(policy, 'Website-Icons')).toBe('erlaubt');
@@ -89,17 +85,14 @@ describe('AdminView', () => {
     )).queryByRole('button', { name: 'Zustimmen' })).toBeNull();
     const members = card('Mitglieder');
     expect(members.getByText('Mara')).toBeTruthy();
-    expect(members.getByText('nur gesehen')).toBeTruthy();
     expect(members.getByText('2 Geräte in Hardware, 1 in Software, 1 Passkeys, 8 Recovery-Codes')).toBeTruthy();
     // An emergency access is named as such and does not count as a recovery code.
     expect(
       members.getByText('1 Geräte in Hardware, 0 in Software, 2 Passkeys, 8 Recovery-Codes, Notfallzugang eingerichtet'),
     ).toBeTruthy();
-    const invitations = card('Einladungen');
-    expect(invitations.getByText('Tom wartet auf Aufnahme')).toBeTruthy();
-    expect(invitations.getByText('offen')).toBeTruthy();
-    expect(invitations.getByText('Lea aufgenommen')).toBeTruthy();
-    const access = card('Zugriff auf Tresore der Organisation');
+    expect(members.getByText('1 Einladung ist noch nicht angenommen.')).toBeTruthy();
+    expect(card('Wartet auf dich').getByText('Tom möchte beitreten')).toBeTruthy();
+    const access = card('Tresore der Organisation');
     expect(access.getByText('Infrastruktur')).toBeTruthy();
     expect(access.getByText('kein Org-Mitglied mehr')).toBeTruthy();
     expect(access.getAllByText('verwalten')).toHaveLength(2);
@@ -220,8 +213,12 @@ describe('AdminView', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Organisation' }), 'Familie');
     await screen.findByRole('alert');
     expect(screen.getByRole('alert').textContent).toContain('kennt die Richtlinie nicht (require_idp)');
-    expect(screen.getByText('Keine offenen Vorschläge.')).toBeTruthy();
-    expect(screen.getByText('Keine Einladungen.')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Vorschläge' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Wartet auf dich' })).toBeNull();
+    expect(screen.getByText(/^Noch keine Gruppen/)).toBeTruthy();
+    // a policy this version does not know is not changed by it (PO-4), and one admin has nothing to count
+    expect(screen.queryByRole('button', { name: 'Regeln ändern' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Unterschriften ändern' })).toBeNull();
     expect(screen.getByText('Keine Tresore der Organisation, die dieses Gerät lesen kann.')).toBeTruthy();
     expect(screen.queryByText(/können alle ihre Tresore lesen/)).toBeNull();
     await expectAccessible();
@@ -240,12 +237,12 @@ describe('AdminView', () => {
     await screen.findByText(/Die Prüfung ist fehlgeschlagen/);
     admin.setFailure('getOrgAdmin', null);
     await user.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
-    await screen.findByRole('heading', { name: 'Quorum und Richtlinie' });
+    await screen.findByRole('heading', { name: 'Regeln' });
   });
 
-  it('says so when the account administers no org, and shows loading', async () => {
+  it('says so when the account belongs to no org, and shows loading', async () => {
     renderWithBackend(<AdminView admin={new FakeAdmin([], () => false)} />);
-    await screen.findByText('Du verwaltest keine Organisation.');
+    await screen.findByText('Noch keine Familie oder Organisation');
     const slow = new FakeAdmin(sampleOrgs(0), () => false);
     slow.getOrgAdmin = () => pending();
     renderWithBackend(<AdminView admin={slow} />);
@@ -264,7 +261,7 @@ describe('AdminView', () => {
     });
     const waiting = card('Wartet auf Verankerung');
     expect(waiting.getByText('Eintrag 7: set-role von Bob')).toBeTruthy();
-    expect(card('Vorschläge').getByText(/keine/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Einladen' })).toBeNull(); // nothing else changes a stuck log
     await expectAccessible();
     await user.click(waiting.getByRole('button', { name: 'Freigeben' }));
     const dialog = await screen.findByRole('dialog', { name: 'Bob freigeben?' });
@@ -294,7 +291,7 @@ describe('AdminView', () => {
     await user.click(card('Wartet auf Verankerung').getByRole('button', { name: 'Freigeben' }));
     await confirmIn(user, 'Freigeben');
     await waitFor(() => {
-      expect(toast()).toBe('Bob freigegeben; die Organisation wartet noch auf die Verankerung eines Owners oder Admins.');
+      expect(toast()).toBe('Bob freigegeben; die Organisation wartet noch auf die Verankerung eines Besitzers oder Admins.');
     });
   });
 
@@ -313,7 +310,7 @@ describe('AdminView', () => {
 
   it('is not offered without an admin backend', async () => {
     await renderApp({ admin: false });
-    expect(screen.queryByRole('button', { name: 'Organisation' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Familie & Organisation' })).toBeNull();
   });
 });
 

@@ -175,8 +175,11 @@ func TestAccessRequest(t *testing.T) {
 		t.Fatalf("views %+v", vs)
 	}
 	stored := vs[0].Server
-	want(t, a.e.ApproveAccess(w.ctx, a.d, at(a), o.vault, logs.NewID(), logs.RoleRead, 0), sync.ErrNotFound)
-	ok(t, a.e.ApproveAccess(w.ctx, a.d, at(a), o.vault, id, logs.RoleWrite, w.clock+3600))
+	want(t, a.e.ApproveAccess(w.ctx, a.d, at(a), o.vault, logs.NewID(), logs.Hash{}, logs.RoleRead, 0), sync.ErrNotFound)
+	// A request other than the one shown under this id: no grant.
+	shown := vs[0].Request.Hash()
+	want(t, a.e.ApproveAccess(w.ctx, a.d, at(a), o.vault, id, logs.Hash{}, logs.RoleWrite, 0), sync.ErrConflict)
+	ok(t, a.e.ApproveAccess(w.ctx, a.d, at(a), o.vault, id, shown, logs.RoleWrite, w.clock+3600))
 	if len(o.views(t)) != 0 {
 		t.Fatal("request kept after the grant")
 	}
@@ -196,7 +199,7 @@ func TestAccessRequest(t *testing.T) {
 	if len(vs) != 1 || vs[0].Status != access.StatusGranted {
 		t.Fatalf("replayed %+v", vs)
 	}
-	want(t, a.e.ApproveAccess(w.ctx, a.d, replay, o.vault, id, logs.RoleRead, 0), access.ErrGranted)
+	want(t, a.e.ApproveAccess(w.ctx, a.d, replay, o.vault, id, logs.Hash{}, logs.RoleRead, 0), access.ErrGranted)
 	// Deny: carol's request is deleted.
 	cid := o.request(t, c, access.ModeRequest, logs.RoleRead, 0)
 	want(t, a.e.DenyAccess(w.ctx, &acFail{AccessTransport: at(a), fail: map[string]bool{"Delete": true}}, o.vault, cid),
@@ -248,8 +251,8 @@ func TestAccessRequestForged(t *testing.T) {
 		t.Fatalf("genuine %+v", vs[3])
 	}
 	want(t, vs[4].Err, access.ErrNotMember)
-	want(t, a.e.ApproveAccess(w.ctx, a.d, edit, o.vault, forged[0].ID, logs.RoleRead, 0), access.ErrRequest)
-	want(t, a.e.ApproveAccess(w.ctx, a.d, edit, o.vault, own.Nonce, logs.RoleRead, 0), access.ErrPrincipal)
+	want(t, a.e.ApproveAccess(w.ctx, a.d, edit, o.vault, forged[0].ID, logs.Hash{}, logs.RoleRead, 0), access.ErrRequest)
+	want(t, a.e.ApproveAccess(w.ctx, a.d, edit, o.vault, own.Nonce, logs.Hash{}, logs.RoleRead, 0), access.ErrPrincipal)
 	// The requester's log cannot be fetched.
 	a.withFaults(failOn("GetLog", acct(b)))
 	vs, err = a.e.AccessRequests(w.ctx, at(a), o.vault)
@@ -276,14 +279,14 @@ func TestAccessRequestFaults(t *testing.T) {
 	_, err = a.e.AccessRequests(w.ctx, &acFail{AccessTransport: at(a), fail: map[string]bool{"List": true}}, o.vault)
 	want(t, err, errBoom)
 	want(t, a.e.ApproveAccess(w.ctx, a.d, &acFail{AccessTransport: at(a), fail: map[string]bool{"List": true}},
-		o.vault, logs.NewID(), logs.RoleRead, 0), errBoom)
+		o.vault, logs.NewID(), logs.Hash{}, logs.RoleRead, 0), errBoom)
 	a.withFaults(failOn("GetLog", o.vault))
 	_, err = a.e.AccessRequests(w.ctx, at(a), o.vault)
 	want(t, err, errBoom)
 	// The grant of an approval fails (the mirror refuses).
 	a.withFaults(failOn("SetVaultMember"))
-	id := o.views(t)[0].Server.ID
-	want(t, a.e.ApproveAccess(w.ctx, a.d, at(a), o.vault, id, logs.RoleRead, 0), errBoom)
+	r := o.views(t)[0].Request
+	want(t, a.e.ApproveAccess(w.ctx, a.d, at(a), o.vault, r.Nonce, r.Hash(), logs.RoleRead, 0), errBoom)
 }
 
 // TestAccessRequestAccountVault: requests are for org-owned vaults only (AR-3).

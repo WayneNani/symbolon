@@ -5,6 +5,7 @@ import type {
   SshDecision,
   SshKeyInfo,
   SshKeySettings,
+  SshKind,
   SshLogEntry,
 } from './ssh-types';
 import type { CopyResult } from './types';
@@ -36,6 +37,15 @@ export class WailsSsh implements SshAgentBackend {
   }
   copyPublicKey(itemId: string): Promise<CopyResult> {
     return this.call('CopySshPublicKey', itemId);
+  }
+  generateKey(vaultId: string, title: string, comment: string, kind: SshKind): Promise<string> {
+    return this.call('GenerateSshKey', vaultId, title, comment, kind);
+  }
+  saveKey(itemId: string, pin: string): Promise<boolean> {
+    return this.call('SaveSshKey', itemId, pin);
+  }
+  setUpGitSigning(itemId: string, fingerprint: string): Promise<CopyResult> {
+    return this.call('SetUpSshGitSigning', itemId, fingerprint);
   }
   getLog(): Promise<SshLogEntry[]> {
     return this.call('GetSshLog');

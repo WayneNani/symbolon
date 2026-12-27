@@ -25,6 +25,9 @@ export class FakeTransparency implements TransparencyBackend {
   lying = false;
   /** Test hook: the generation that the server runs. */
   serverGeneration = 1;
+  /** Test hooks: the save dialog is cancelled; the evidence was written. */
+  cancelDialogs = false;
+  evidenceSaved = false;
   private view: TransparencyView;
 
   constructor(
@@ -96,6 +99,14 @@ export class FakeTransparency implements TransparencyBackend {
       }
       this.view = { ...this.view, generation, problem: null };
       resolve();
+    });
+  }
+
+  saveEvidence(): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.guard();
+      this.evidenceSaved = !this.cancelDialogs;
+      resolve(this.evidenceSaved);
     });
   }
 

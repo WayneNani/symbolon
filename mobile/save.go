@@ -69,7 +69,7 @@ func (x *App) AutofillUpdate(itemID, webOrigin, appID, password string) error {
 // stored values (they are not in it).
 func passwordDraft(it vaultapp.ItemDetail, password string) vaultapp.ItemDraft {
 	d := NewItemDraft(deref(it.Type), it.Title, deref(it.Notes))
-	d.d.URLs, d.d.Tags = append(d.d.URLs, it.URLs...), append(d.d.Tags, it.Tags...)
+	d.d.URLs, d.d.Tags, d.d.SignIn = append(d.d.URLs, it.URLs...), append(d.d.Tags, it.Tags...), it.SignIn
 	set := false
 	for _, f := range it.Fields {
 		switch {

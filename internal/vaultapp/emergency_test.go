@@ -45,6 +45,15 @@ func trustees(t *testing.T, owner *other, of ...*other) logs.ID {
 	return id
 }
 
+// approveEmergency releases the share of o for the only request the server lists.
+func (o *other) approveEmergency(t *testing.T, id logs.ID) {
+	t.Helper()
+	conn := o.w.srv.Session(o.acct())
+	v, err := o.eng.EmergencyRequests(o.w.ctx, conn)
+	must(t, err)
+	must(t, o.eng.ApproveEmergency(o.w.ctx, o.d, conn, id, v.Requests[0].Request.Hash()))
+}
+
 func (o *other) requestEmergency(t *testing.T, owner logs.ID) logs.ID {
 	t.Helper()
 	id, err := o.eng.RequestEmergency(o.w.ctx, o.d, o.w.srv.Session(o.acct()), owner)
@@ -240,8 +249,11 @@ func TestEmergencyTrustee(t *testing.T) {
 	if x.app.LockState() == Locked {
 		must(t, x.b.Unlock())
 	}
-	s := x.app.s
-	must(t, s.eng.ApproveEmergency(w.ctx, s.d, s.conn, request))
+	for _, r := range x.emergency().Requests {
+		if r.ID == request.String() {
+			must(t, x.b.ApproveEmergency(r.ID, r.Hash))
+		}
+	}
 	over("released")
 }
 
@@ -255,7 +267,7 @@ func TestEmergencyUsed(t *testing.T) {
 	_, err := carol.eng.EmergencyRequests(w.ctx, w.srv.Session(carol.acct())) // the first sight
 	must(t, err)
 	w.clock.advance((emergencyWait + 1) * time.Second)
-	must(t, carol.eng.ApproveEmergency(w.ctx, carol.d, w.srv.Session(carol.acct()), id))
+	carol.approveEmergency(t, id)
 	act, err := bob.eng.CombineEmergency(w.ctx, bob.d, w.srv.Session(bob.acct()), id)
 	must(t, err)
 	tr := w.srv.Session(me)

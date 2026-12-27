@@ -257,7 +257,7 @@ only which parser the worker runs; the parser checks the format again.
   bytes make the file malformed and nothing is imported. The document is decoded strictly (unknown keys, another
   `format` or another version are refused). Every vault's items go into the target vault: those of the personal
   vault unchanged, those of other vaults with the vault's name as one more tag (IE-10). Of each item the accepted
-  revision is imported with the content of its attachments; type, title, URLs, fields, notes, TOTP, passkey, tags,
+  revision is imported with the content of its attachments; type, title, URLs, fields, notes, TOTP, passkey, ways to sign in, tags,
   SSH rules and attachments (name, media type, content) equal the exported ones. Not imported: the item's id and
   revision (a new item is written), `pw_changed` (the writer sets it, IT-14) and the history (it stays in the
   file); items in the trash, unsupported items, agent records and `symbolon:` records are skipped with the reason
@@ -296,11 +296,11 @@ only which parser the worker runs; the parser checks the format again.
   identity → `person-name` (given, surname) and `address` (streetAddress), ssh-key → `ssh-key` (PKCS#8; an encrypted key
   is decrypted with the item's passphrase, the comment comes from the public key field, a key that does not load is
   reported and left out), api-key → `api-key`, totp → `totp`, notes → `note`, remaining fields → one `custom-fields`
-  credential (secret kinds as `concealed-string`). Attachments are not part of a CXF file (they travel with CXP) and are
-  listed as omitted.
+  credential (secret kinds as `concealed-string`). Attachments are not part of a CXF file (they travel with CXP), and CXF has
+  no place for ways to sign in (04 IT-16): both are listed as omitted.
 - IE-21 (CSV export): columns `vault,type,title,username,password,url,totp,notes,tags` (totp as `otpauth://` URI,
   several URLs and tags joined with a newline); items of other types put their fields into notes as `label: value`
-  lines. Lossy by design (stated in the warning).
+  lines. Lossy by design (stated in the warning); ways to sign in are listed as omitted.
 - IE-22 (plaintext): both formats are plaintext. The rules of 05 EX-4 apply: the CLI writes only after the user typed
   `plaintext` at a warning naming the format and that every secret is in clear; files are created with mode 0600 and
   never overwritten. The encrypted `symbolon-export` (EX-2, EX-3) stays the recommended backup.

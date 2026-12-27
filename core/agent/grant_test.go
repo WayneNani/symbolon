@@ -61,7 +61,7 @@ func TestBrokerFlow(t *testing.T) { // AG-17, AG-18, AG-19, BR-40, BR-42
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Role != "forgejo-ci" || g.Handle != "forgejo" || g.Host != "api.example.org" || g.Mode != ModeProxy ||
+	if g.Role != "forgejo-ci" || g.Handle != "forgejo" || g.Hosts[0] != "api.example.org" || g.Mode != ModeProxy ||
 		g.Until != t0+125 || g.At != t0+5 || g.Approver != b.d.Authority() || ab.Kid() != b.agent.Kid() ||
 		len(g.Allow) != 1 {
 		t.Fatalf("grant: %+v", g)
@@ -112,9 +112,8 @@ func TestLargestGrantFits(t *testing.T) { // AG-18
 			Path: fmt.Sprintf("/%02d", i) + strings.Repeat("a", items.MaxAgentPath-3)})
 	}
 	p := b.params()
-	p.Handle, p.Host = strings.Repeat("h", items.MaxAgentHandle), strings.Repeat("a", 63)+"."+strings.Repeat("b", 63)+
-		"."+strings.Repeat("c", 63)+"."+strings.Repeat("d", 57)+":65535"
-	b.secret.Handle, b.secret.Hosts = p.Handle, []string{p.Host}
+	p.Handle, p.Hosts = strings.Repeat("h", items.MaxAgentHandle), longHosts(MaxHostBytes)
+	b.secret.Handle, b.secret.Hosts = p.Handle, p.Hosts
 	b.secret.Broker.Role = strings.Repeat("r", items.MaxAgentHandle)
 	r, err := NewRequest(p, t0)
 	if err != nil {
@@ -146,7 +145,7 @@ func TestOpenGrantRejects(t *testing.T) { // BR-40
 	b := newBrokerWorld(t)
 	r := b.request(t)
 	ok := Grant{V: Version, Account: r.Account, Agent: r.Agent, Request: r.Request, Broker: b.brokerID,
-		Bundle: b.agent.Bundle().Bytes(), Role: "forgejo-ci", Handle: "forgejo", Host: "api.example.org", Mode: ModeProxy,
+		Bundle: b.agent.Bundle().Bytes(), Role: "forgejo-ci", Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: ModeProxy,
 		Approver: b.d.Authority(), At: t0, Until: t0 + 300}
 	mod := func(f func(*Grant)) []byte {
 		g := ok
@@ -161,14 +160,14 @@ func TestOpenGrantRejects(t *testing.T) { // BR-40
 		t.Fatalf("valid: %v", err)
 	}
 	// Window edges: issued up to MaxAhead before the device's time, until one second before Until; a window of
-	// exactly MaxAgentWindow.
+	// exactly MaxAgentWindowShort.
 	if err := open(b.sealGrant(r, mod(func(*Grant) {})), t0-MaxAhead); err != nil {
 		t.Fatalf("device ahead by MaxAhead: %v", err)
 	}
 	if err := open(b.sealGrant(r, mod(func(*Grant) {})), t0+299); err != nil {
 		t.Fatalf("last second: %v", err)
 	}
-	if err := open(b.sealGrant(r, mod(func(g *Grant) { g.Until = t0 + items.MaxAgentWindow })), t0); err != nil {
+	if err := open(b.sealGrant(r, mod(func(g *Grant) { g.Until = t0 + items.MaxAgentWindowShort })), t0); err != nil {
 		t.Fatalf("longest window: %v", err)
 	}
 	cases := map[string]struct {
@@ -186,12 +185,12 @@ func TestOpenGrantRejects(t *testing.T) { // BR-40
 		"bundle":           {mod(func(g *Grant) { g.Bundle = []byte{1} }), t0, ErrMalformed},
 		"role":             {mod(func(g *Grant) { g.Role = "Bad" }), t0, ErrMalformed},
 		"handle":           {mod(func(g *Grant) { g.Handle = "" }), t0, ErrMalformed},
-		"host":             {mod(func(g *Grant) { g.Host = "api.example.org:443" }), t0, ErrMalformed},
+		"host":             {mod(func(g *Grant) { g.Hosts = []string{"api.example.org:443"} }), t0, ErrMalformed},
 		"mode":             {mod(func(g *Grant) { g.Mode = "x" }), t0, ErrMalformed},
 		"rules":            {mod(func(g *Grant) { g.Allow = []items.AgentRule{{Path: "/"}} }), t0, ErrMalformed},
 		"empty window":     {mod(func(g *Grant) { g.Until = t0 }), t0, ErrMalformed},
 		"negative window":  {mod(func(g *Grant) { g.Until = t0 - 1 }), t0 - 2, ErrMalformed},
-		"window too long":  {mod(func(g *Grant) { g.Until = t0 + items.MaxAgentWindow + 1 }), t0, ErrMalformed},
+		"window too long":  {mod(func(g *Grant) { g.Until = t0 + items.MaxAgentWindowShort + 1 }), t0, ErrMalformed},
 		"from the future":  {mod(func(*Grant) {}), t0 - MaxAhead - 1, ErrStale},
 		"over":             {mod(func(*Grant) {}), t0 + 300, ErrStale},
 		"unknown approver": {mod(func(g *Grant) { g.Approver = logs.ID{9} }), t0, ErrApprover},
@@ -320,7 +319,7 @@ func TestOpenTokenRejects(t *testing.T) { // AG-19
 func TestDecisionWithGrant(t *testing.T) { // AG-12, AG-17
 	b := newBrokerWorld(t)
 	r := b.request(t)
-	ok := Decision{V: Version, Decision: Approve, Grant: []byte("g"), Window: 300, Approver: b.d.Authority(), At: t0}
+	ok := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Grant: []byte("g"), Window: 300, Approver: b.d.Authority(), At: t0}
 	mod := func(f func(*Decision)) []byte {
 		d := ok
 		f(&d)

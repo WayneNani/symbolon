@@ -30,7 +30,7 @@ func TestSharingCommands(t *testing.T) {
 	c.initAccount("carol")
 
 	a.fail("invalid usage", "", "org")
-	a.fail("invalid name", "", "org", "create", "a b")
+	a.fail("invalid name", "", "org", "create", "a\nb")
 	a.must("", "org", "create", "family")
 	a.fail("exists", "", "org", "create", "family")
 	a.fail("no org named", "", "org", "invite", "nope")
@@ -135,7 +135,7 @@ func TestSharingCommands(t *testing.T) {
 	for _, tc := range [][]string{
 		{"no org named", "org", "remove", "nope", "bob"},
 		{"not found", "org", "remove", "family", "nobody"},
-		{"invalid name", "group", "set", "family", "a b", "bob"},
+		{"invalid name", "group", "set", "family", "a\nb", "bob"},
 		{"no org named", "group", "set", "nope", "g", "bob"},
 		{"not found", "group", "set", "family", "g", "nobody"},
 		{"no org named", "share", "home", "--with", "nope/g"},
@@ -145,7 +145,7 @@ func TestSharingCommands(t *testing.T) {
 		{"cannot be shared", "unshare", "personal", "--with", "bob"},
 		{"no org named", "org", "members", "nope"},
 		{"no org named", "org", "admit", "nope"},
-		{"invalid name", "org", "join", inv, "--name", "a b"},
+		{"invalid name", "org", "join", inv, "--name", "a\nb"},
 		{"not found", "contact", "verify", "nobody", "1"},
 		{"invalid usage", "vault", "create", "--org", "nope"},
 		{"no org named", "vault", "create", "--org", "nope", "v"},
@@ -589,9 +589,8 @@ func TestRecoverOrgEdges(t *testing.T) {
 		}
 		noErr(t, x.addRecord(ctx, devicelayer.TagOrg, name, f))
 	}
-	gone, err := x.eng.CreateOrg(ctx, x.d)
+	gone, err := x.layer().CreateOrg(ctx, "gone")
 	noErr(t, err)
-	noErr(t, x.addRecord(ctx, devicelayer.TagOrg, "gone", orgFields(gone)))
 	// dave's rotation stops before his anchor: club waits for it
 	var rc string
 	for _, l := range strings.Split(d.must("", "devices"), "\n") {

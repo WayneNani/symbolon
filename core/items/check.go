@@ -132,7 +132,7 @@ func (c *headCheck) verify() {
 	if c.formErr != nil || c.err != nil {
 		return
 	}
-	c.err = c.head.checkSignature(c.identity)
+	c.err = c.head.CheckSignature(c.identity)
 }
 
 // chainChecks are the checks of the heads of a chain, in order, and of the blobs of its changes that are present.

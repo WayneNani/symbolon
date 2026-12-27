@@ -29,6 +29,20 @@ func TestAllowedCBOR(t *testing.T) {
 		invariant(err)
 		return append([]byte{cmdClientPIN}, b...)
 	}
+	mgmt := func(cmd, sub byte) []byte {
+		b, err := encMode.Marshal(credMgmtReq{SubCommand: sub})
+		invariant(err)
+		return append([]byte{cmd}, b...)
+	}
+	// Credential management: listing only; metadata, delete, update and what later versions add stay out (05 SK-6a).
+	for _, cmd := range []byte{cmdCredMgmt, cmdCredMgmtPrototype} {
+		for sub := range byte(255) {
+			err := allowedCBOR(mgmt(cmd, sub))
+			if lists := sub >= 2 && sub <= 5; lists != (err == nil) || !lists && !errors.Is(err, ErrCommand) {
+				t.Errorf("credential management 0x%02x, subcommand %d: %v", cmd, sub, err)
+			}
+		}
+	}
 	for name, c := range map[string]struct {
 		msg []byte
 		ok  bool
@@ -58,6 +72,8 @@ func TestAllowedCBOR(t *testing.T) {
 		"config":                 {[]byte{0x0d, 0xa0}, false},
 		"vendor":                 {[]byte{0x40}, false},
 		"prototype credMgmt":     {[]byte{0x41, 0xa0}, false},
+		"credMgmt malformed":     {[]byte{0x0a, 0xff}, false},
+		"credMgmt twice":         {[]byte{0x0a, 0xa2, 0x01, 0x02, 0x01, 0x06}, false},
 		"getInfo as 2nd byte ok": {[]byte{0x00, cmdGetInfo}, false},
 	} {
 		err := allowedCBOR(c.msg)

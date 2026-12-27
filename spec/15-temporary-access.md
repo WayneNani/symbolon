@@ -90,7 +90,9 @@ request_hash  = H(LABEL("access-request-id") ‖ CBOR(AccessRequest))
   expiry, reason and the server's time of the request (labelled as a server claim). The approval **is** the grant:
   the admin's client appends `grant` with `request = request_hash`, the role and `until` of the request unless the
   admin chose others (a temporary grant may also be given to a request without `until`), and deletes the request at
-  the server. OL-4 applies as for every grant (the requester becomes a contact, `tofu`).
+  the server. OL-4 applies as for every grant (the requester becomes a contact, `tofu`). The client approves exactly the
+  request it showed, by `request_hash`: the id is the requester's choice, so the server could serve another member's
+  request under it (else `sync.ErrConflict`, nothing is granted).
 - AR-5 (denying): `deny` deletes the request at the server. A denial is not signed: the server can always drop a
   request (denial of service), so a signed denial would protect nothing. The requester's client shows a request
   that disappeared without a grant as "denied, expired or dropped (the server's word)".
@@ -207,4 +209,5 @@ vault-log types (03 §5):
 request format, verification, statuses, the release decision; no I/O), `core/sync` (temporary grants, the grantee's
 check, expiry follow-up, requests, approvals, break-glass setup, veto, first sight and release; client state
 `breakglass`), `core/client` and server (`AccessService`), CLI `share --until`, `vault grant`,
-`vault request|requests|approve|deny`, `breakglass setup|request|status|veto` (docs/cli.md).
+`vault request|requests|approve|deny`, `breakglass setup|request|status|veto` (docs/cli.md); the apps have
+the same in the access view and the notifications (`internal/vaultapp/access.go`; only the desktop app names a responder).

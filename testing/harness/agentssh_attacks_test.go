@@ -69,7 +69,7 @@ func TestRule_AG_SSHKeySubstitution(t *testing.T) {
 			w.DecideAll(true)
 			return nil
 		}, 0).WithBroker(b)
-		return asker.Ask(w.Ctx, ag.Session(), agent.Params{Handle: "web", Host: "web-01.example.org",
+		return asker.Ask(w.Ctx, ag.Session(), agent.Params{Handle: "web", Hosts: []string{"web-01.example.org"},
 			Mode: agent.ModeProxy, Window: 120, SSHKey: key.PublicBlob()}, time.Minute, nil)
 	}
 

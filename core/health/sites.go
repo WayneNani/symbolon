@@ -172,7 +172,7 @@ func (s *Sites) Len() int { return len(s.m) }
 
 // Lookup returns the flags of the site a URL names (HE-29): the host and its parent domains, longest first.
 func (s *Sites) Lookup(url string) Flags {
-	host := hostOf(url)
+	host := HostOf(url)
 	for {
 		if f, ok := s.m[host]; ok {
 			return f
@@ -185,8 +185,8 @@ func (s *Sites) Lookup(url string) Flags {
 	}
 }
 
-// hostOf extracts the lower-cased host of a URL or a bare host name (HE-29).
-func hostOf(url string) string {
+// HostOf extracts the lower-cased host of a URL or a bare host name (HE-29).
+func HostOf(url string) string {
 	if _, rest, ok := strings.Cut(url, "://"); ok {
 		url = rest
 	}

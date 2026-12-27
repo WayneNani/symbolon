@@ -66,28 +66,32 @@ func (c clientLogin) Finish(ctx context.Context, assertion []byte) (Conn, []byte
 // as for a recovery (RI-8), the account of the handle, then the platform secret and the authority id in memory for the
 // anchors. deviceOnly keeps the anchors locks of this device only.
 func (a *App) BeginKeySignIn(ctx context.Context, req RecoveryRequest, deviceOnly bool) (KeySetup, error) {
-	return setUp(a, ctx, func(ctx context.Context) (KeySetup, error) { return a.beginKeySignInLocked(ctx, req, deviceOnly) })
+	return setUp(a, ctx, func(ctx context.Context) (KeySetup, error) {
+		if err := a.beginKeySignInLocked(ctx, req); err != nil {
+			return KeySetup{}, err
+		}
+		a.onboard.useKeys(deviceOnly)
+		return a.keySetup(a.onboard), nil
+	})
 }
 
-func (a *App) beginKeySignInLocked(ctx context.Context, req RecoveryRequest, deviceOnly bool) (KeySetup, error) {
+func (a *App) beginKeySignInLocked(ctx context.Context, req RecoveryRequest) error {
 	if a.cfg.SecurityKeys == nil {
-		return KeySetup{}, CodeUnavailable
+		return CodeUnavailable
 	}
 	if _, ok := a.cfg.Net.(webauthnConnector); !ok {
-		return KeySetup{}, CodeUnavailable
+		return CodeUnavailable
 	}
 	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
 	if err != nil {
-		return KeySetup{}, err
+		return err
 	}
-	acct, err := a.cfg.Net.Resolve(ctx, o.server, o.handle)
-	if err != nil {
-		return KeySetup{}, err
+	o.mode = modeSignIn
+	o.acct, err = a.cfg.Net.Resolve(ctx, o.server, o.handle)
+	if err == nil {
+		a.onboard = o
 	}
-	o.mode, o.acct = modeSignIn, acct
-	o.useKeys(deviceOnly)
-	a.onboard = o
-	return a.keySetup(o), nil
+	return err
 }
 
 // signedIn is what SK-7 steps 1–6 bring before the device joins.
@@ -102,14 +106,15 @@ type signedIn struct {
 // FinishKeySignIn signs in with the one connected key that is a passkey of the account (one touch, the PIN once) and
 // joins as an unconfirmed device; the app is unlocked afterwards. A key that is no passkey of the account, a dismissed
 // touch or an unreachable server keep the anchored keys for another try; a server that lies about the credential
-// (LC-2, PK-4, AB-2) or a join that fails drops them.
+// (LC-2, PK-4, AB-2) or a join that fails drops them. A phone has no anchors (Mobile.StartKeySignIn): it joins with a new
+// platform secret in its key store.
 func (a *App) FinishKeySignIn(ctx context.Context, pin string) error {
 	a.mu.Lock()
-	o, err := a.keyOnboarding()
-	if err == nil && o.mode != modeSignIn {
+	var err error
+	o := a.onboard
+	if o == nil || o.mode != modeSignIn {
 		err = CodeNotFound
-	}
-	if err == nil && len(o.keys) == 0 {
+	} else if o.byKey && len(o.keys) == 0 {
 		err = CodeInvalid
 	}
 	var end func()
@@ -147,8 +152,16 @@ func (a *App) finishKeySignInLocked(ctx context.Context, o *onboarding, in *sign
 	if err != nil {
 		return err
 	}
-	d, out, err := account.UnlockWithPasskey(o.acct, account.PasskeyUnlock{Served: in.served, Envelopes: in.envs,
-		Authority: in.authority, PRF: in.prf}, a.joinOptions(o))
+	join := func(opts account.Options) (*account.Device, *account.Output, error) {
+		return account.UnlockWithPasskey(o.acct, account.PasskeyUnlock{Served: in.served, Envelopes: in.envs,
+			Authority: in.authority, PRF: in.prf}, opts)
+	}
+	if !o.byKey {
+		return a.joinStored(ctx, o, join, func(d *account.Device, out *account.Output) error {
+			return a.joinWith(ctx, o, d, out, in.conn)
+		})
+	}
+	d, out, err := join(a.joinOptions(o))
 	if err == nil {
 		err = a.joinWith(ctx, o, d, out, in.conn)
 	}
@@ -265,6 +278,16 @@ func listsCredential(a *logs.Authority, credential []byte) bool {
 // BeginKeySignIn is App.BeginKeySignIn.
 func (b *Bindings) BeginKeySignIn(req RecoveryRequest, deviceOnly bool) (KeySetup, error) {
 	return run(b, func(ctx context.Context) (KeySetup, error) { return b.app.BeginKeySignIn(ctx, req, deviceOnly) })
+}
+
+// StartKeySignIn starts a sign-in on a phone, which its own key store opens: no key becomes its lock. FinishKeySignIn joins.
+func (m *Mobile) StartKeySignIn(req RecoveryRequest) error {
+	return do(m.b, func(ctx context.Context) error {
+		_, err := setUp(m.b.app, ctx, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, m.b.app.beginKeySignInLocked(ctx, req)
+		})
+		return err
+	})
 }
 
 // FinishKeySignIn is App.FinishKeySignIn.

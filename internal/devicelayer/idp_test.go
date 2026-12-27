@@ -16,6 +16,7 @@ type idpServer struct {
 	seq                uint64
 	presented          int
 	failGet, failSet   bool
+	clearErr           error
 	failPresent, until uint64 // the presentation that fails; the answer
 }
 

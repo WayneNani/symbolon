@@ -12,7 +12,7 @@ import (
 
 // Emergency requests in the app (12 EA-20, EA-22, EA-32; OI-316), as the CLI's notices: every online sync asks for them.
 // A request against the own account is an alarm until it is over, also one that does not verify, and the user can veto
-// it here (EA-21). Setting up, requesting and approving stay with the CLI.
+// it here (EA-21). The rest is in emergencyaccess.go.
 
 const (
 	alertEmergencyRequest    = "emergency-request"

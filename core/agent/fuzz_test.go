@@ -11,7 +11,7 @@ import (
 // same bytes (canonical form).
 func FuzzDecodeRequest(f *testing.F) {
 	r := &Request{V: Version, Account: logs.ID{1}, Agent: logs.ID{2}, Request: logs.ID{3}, Handle: "forgejo",
-		Host: "api.example.org", Mode: ModeProxy, Window: 300, Purpose: "deploy", Created: 1}
+		Hosts: []string{"api.example.org"}, Mode: ModeProxy, Window: 300, Purpose: "deploy", Created: 1}
 	f.Add(r.Encode())
 	f.Add([]byte{0xa0})
 	f.Add([]byte{})
@@ -34,11 +34,11 @@ func FuzzDecodeRequest(f *testing.F) {
 
 // FuzzDecodeDecision: the decision decoder never panics and accepts only canonical encodings.
 func FuzzDecodeDecision(f *testing.F) {
-	d := Decision{V: Version, Decision: Approve, Value: []byte("v"), Window: 60, Approver: logs.ID{1}, At: 1}
+	d := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte("v"), Window: 60, Approver: logs.ID{1}, At: 1}
 	f.Add(must(cbor.Marshal(d)))
-	d = Decision{V: Version, Decision: Deny, Approver: logs.ID{1}, At: 1}
+	d = Decision{V: Version, HintKey: testHintKey, Decision: Deny, Approver: logs.ID{1}, At: 1}
 	f.Add(must(cbor.Marshal(d)))
-	d = Decision{V: Version, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true, Approver: logs.ID{1},
+	d = Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true, Approver: logs.ID{1},
 		At: 1}
 	f.Add(must(cbor.Marshal(d)))
 	f.Add([]byte{0xa0})

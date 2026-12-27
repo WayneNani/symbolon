@@ -330,8 +330,8 @@ func (e *Engine) viewRequest(ctx context.Context, r EmergencyRequest) (Emergency
 
 // verifyRequest validates a listed request against the owner's log (the own one for the owner) and the requester's
 // freshly synced log (EA-12): another account's request must be signed by its current identity (EA-30), the
-// holder's own request by any of its identities (VerifyOwnRequest). The request must name the owner and authority
-// the server listed it under.
+// holder's own request by any of its identities (VerifyOwnRequest). The request must name the owner, the authority
+// and the requester the server listed it under.
 func (e *Engine) verifyRequest(ctx context.Context, r EmergencyRequest) (*emergency.Request, error) {
 	ol := e.cfg.Account.Log()
 	if r.Owner != e.ownAccount() {
@@ -346,6 +346,9 @@ func (e *Engine) verifyRequest(ctx context.Context, r EmergencyRequest) (*emerge
 		return nil, err
 	}
 	if parsed.Authority != r.Authority {
+		return nil, emergency.ErrRequest
+	}
+	if parsed.Requester.Account != r.Requester { // the client shows the listed requester (EA-17)
 		return nil, emergency.ErrRequest
 	}
 	if parsed.Requester.Account == e.ownAccount() {
@@ -381,8 +384,9 @@ func (e *Engine) findRequest(ctx context.Context, et EmergencyTransport, id ID, 
 // released for this request_hash before (EA-18, its own record, whatever the server lists); the request verifies
 // against freshly synced owner and requester logs; the emergency authority is still active (no veto); the holder's
 // own clock passed its first sight plus the waiting period; the share opens; the release is sealed to the
-// requester's current identity, which signed the request (EA-30). The caller has shown the request and asked the user (EA-17).
-func (e *Engine) ApproveEmergency(ctx context.Context, d *account.Device, et EmergencyTransport, id ID) error {
+// requester's current identity, which signed the request (EA-30). The caller has shown the request with the hash shown and
+// asked the user (EA-17): another request that the server lists under the id meanwhile is refused.
+func (e *Engine) ApproveEmergency(ctx context.Context, d *account.Device, et EmergencyTransport, id ID, shown Hash) error {
 	r, err := e.findRequest(ctx, et, id, false)
 	if err != nil {
 		return err
@@ -394,7 +398,10 @@ func (e *Engine) ApproveEmergency(ctx context.Context, d *account.Device, et Eme
 	if err != nil {
 		return err
 	}
-	rec, err := e.SeeEmergency(ctx, req.Hash(), r.Owner, r.Authority)
+	if req.Hash() != shown {
+		return emergency.ErrRequest
+	}
+	rec, err := e.SeeEmergency(ctx, shown, r.Owner, r.Authority)
 	if err != nil {
 		return err
 	}
@@ -457,7 +464,7 @@ type EmergencyShareViews struct {
 }
 
 // EmergencyShares returns the owners whose emergency authority the holder holds a valid share of (EA-8), checked
-// against the owners' logs; invalid or revoked shares are left out.
+// against the owners' logs, with the terms from there; invalid or revoked shares are left out.
 func (e *Engine) EmergencyShares(ctx context.Context, d *account.Device, et EmergencyTransport) (EmergencyShareViews,
 	error) {
 	list, err := et.ListEmergencyShares(ctx, ID{})
@@ -482,6 +489,8 @@ func (e *Engine) EmergencyShares(ctx context.Context, d *account.Device, et Emer
 		if _, err := emergency.OpenShare(ids, ol, s.Authority, me, s.Envelope); err != nil {
 			continue
 		}
+		a, _ := ol.Authority(s.Authority) // OpenShare checked that it is there
+		s.Threshold, s.Wait = a.Emergency.Threshold, a.Emergency.Wait
 		out.Shares = append(out.Shares, s)
 	}
 	return out, nil

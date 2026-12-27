@@ -15,6 +15,7 @@ import (
 	"net/textproto"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	stdsync "sync"
@@ -46,6 +47,8 @@ type Env struct {
 	Started func(addr string)
 	// Poll is the interval between two polls for a decision (0: agentclient.DefaultPoll).
 	Poll time.Duration
+	// ConfirmEvery is the interval of the checks of an open approval (0: DefaultConfirm).
+	ConfirmEvery time.Duration
 }
 
 const usage = `symbolon-proxy --home DIR --token-file FILE --secret HANDLE@HOST[,HOST…][/HEADER[,HEADER…]]…
@@ -93,7 +96,7 @@ func (u *uids) Set(v string) error {
 	return nil
 }
 
-// ParseSecret parses one --secret: HANDLE@HOST[,HOST…][/HEADER[,HEADER…]] (PX-1); hosts are lowercased.
+// ParseSecret parses one --secret: HANDLE@HOST[,HOST…][/HEADER[,HEADER…]] (PX-1); hosts are lowercased and sorted.
 func ParseSecret(s string) (Secret, error) {
 	handle, rest, ok := strings.Cut(s, "@")
 	if !ok {
@@ -110,6 +113,8 @@ func ParseSecret(s string) (Secret, error) {
 			sec.Headers = append(sec.Headers, textproto.CanonicalMIMEHeaderKey(h))
 		}
 	}
+	slices.Sort(sec.Hosts)
+	sec.Hosts = slices.Compact(sec.Hosts)
 	return sec, checkSecret(sec)
 }
 
@@ -139,7 +144,7 @@ func run(ctx context.Context, args []string, env Env) error {
 	httpSocket := fs.String("http-socket", "", "path of a unix socket that takes HTTP requests for the hosts of the secrets")
 	home := fs.String("home", env.Getenv("SYMBOLON_HOME"), "data directory with the agent identity")
 	listen := fs.String("listen", "127.0.0.1:8411", "loopback address of the proxy")
-	window := fs.Duration("window", DefaultWindow, "window to ask for per approval (1s…1h)")
+	window := fs.Duration("window", DefaultWindow, "window to ask for per approval (1s…12h; the agent record sets the limit)")
 	timeout := fs.Duration("timeout", DefaultTimeout, "wait for a decision (at most 9m)")
 	purpose := fs.String("purpose", "", "purpose shown to the human when a request has no X-Symbolon-Purpose")
 	serverCA := fs.String("server-ca", "", "PEM file with the roots of the Symbolon server (default: system roots)")
@@ -155,7 +160,8 @@ func run(ctx context.Context, args []string, env Env) error {
 	if *tokenFile == "" {
 		return fmt.Errorf("%w: --token-file is required (the token never goes to stdout or a log, PX-2)", ErrConfig)
 	}
-	cfg := Config{Window: *window, Timeout: *timeout, Purpose: *purpose, Token: newToken(), SSHSocket: *sshSocket}
+	cfg := Config{Window: *window, Timeout: *timeout, Purpose: *purpose, Token: newToken(), SSHSocket: *sshSocket,
+		ConfirmEvery: env.ConfirmEvery}
 	for _, s := range secrets {
 		sec, err := ParseSecret(s)
 		if err != nil {
@@ -201,6 +207,7 @@ func run(ctx context.Context, args []string, env Env) error {
 		}
 		asker.WithBroker(bc)
 	}
+	cfg.Confirm = func(ctx context.Context, approver logs.ID) error { return asker.Confirm(ctx, t, approver) }
 	cfg.Ask = func(ctx context.Context, p agent.Params, timeout time.Duration, created func(*agent.Request)) (
 		*agent.Request, *agent.Decision, error) {
 		return asker.Ask(ctx, t, p, timeout, created)

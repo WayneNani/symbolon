@@ -5,13 +5,19 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import space.symbolon.android.core.AccountChange
+import space.symbolon.android.core.AgentHint
+import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
+import space.symbolon.android.core.AgentSecretInfo
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
+import space.symbolon.android.core.CreatedLink
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.Overview
+import space.symbolon.android.core.Place
+import space.symbolon.android.core.PlacedLogin
 import space.symbolon.android.core.ShareLinkInfo
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.Transparency
@@ -66,6 +72,10 @@ object Texts {
     fun link(l: ShareLinkInfo, zone: ZoneId = ZoneId.systemDefault()): String =
         "${linkState(l.state)} · ${l.views} von ${l.maxViews} Aufrufen · gültig bis ${time(l.expiresAt, zone)}" +
             if (l.lastViewAt.isEmpty()) "" else " · zuletzt ${time(l.lastViewAt, zone)}"
+
+    /** A new link: it is on the clipboard and nowhere else. */
+    fun linkCopied(c: CreatedLink, zone: ZoneId = ZoneId.systemDefault()): String =
+        "Link kopiert. Die Zwischenablage wird nach ${c.clearsAfterSeconds} s geleert. Gültig bis ${time(c.expiresAt, zone)}."
 
     fun severity(s: String): String = when (s) {
         "alarm" -> "Alarm"
@@ -130,6 +140,10 @@ object Texts {
         "device-unseen" -> "„${a.name}“ seit 7 Tagen nicht gesehen"
         "breakglass-request" -> "Notfallzugriff angefragt: ${a.name} für „${a.vault}“"
         "access-request" -> "Zugriffsanfrage von ${a.name} für „${a.vault}“"
+        "vault-waits" -> "„${a.vault}“ wartet auf eine Freigabe"
+        "account-fork" -> "Der Server zeigt eine andere Fassung deines Kontos"
+        "log-fork" -> "Der Server zeigt eine andere Fassung von „${a.vault.ifEmpty { a.name }}“"
+        "server-behind" -> "Dem Server fehlt etwas, das dieses Gerät kennt"
         "access-check-failed" -> "Zugriffe in „${a.vault}“ nicht geprüft"
         "breakglass-released" -> "Notfallzugriff freigegeben: ${a.name} in „${a.vault}“"
         "grant-expired" -> "Befristeter Zugriff von ${a.name} auf „${a.vault}“ beendet"
@@ -193,15 +207,25 @@ object Texts {
                 "entferne das Gerät.",
         )
         "breakglass-request" -> listOf(
-            if (a.until.isEmpty()) {
-                "Grund: ${a.detail}. Die Einrichtung wurde inzwischen beendet; es wird nichts freigegeben."
+            AccessTexts.wish(a.request, a.detail),
+            if (a.request?.unmatched == true) {
+                AccessTexts.unmatched(a.name)
             } else {
-                "Grund: ${a.detail}. Die Freigabe erfolgt automatisch nach der Wartezeit, frühestens " +
-                    "${time(a.until)}. Widersprechen: symbolon breakglass veto."
+                "Widerspricht niemand, kommt der Zugriff nach der Wartezeit, frühestens ${time(a.until)}, sobald danach das " +
+                    "Gerät eines Verwalters synchronisiert."
             },
         )
-        "access-request" ->
-            listOf("Grund: ${a.detail}. Entscheiden: symbolon vault approve oder symbolon vault deny.")
+        "access-request" -> listOf(AccessTexts.wish(a.request, a.detail))
+        "vault-waits" -> listOf(
+            "Jemand hat hier etwas geändert und verwaltet den Tresor nicht mehr. Bis ein Verwalter das freigibt, bleibt der " +
+                "Tresor für alle stehen.",
+        )
+        "account-fork" -> listOf("Dieses Gerät ändert nichts mehr, bis du entscheidest.")
+        "log-fork" -> listOf("Dieses Gerät übernimmt hier nichts mehr vom Server, bis du entscheidest.")
+        "server-behind" -> listOf(
+            "Hat dein Betreiber eine Sicherung zurückgespielt? Dann lade hoch, was dort fehlt. Wenn nicht, frag ihn zuerst: " +
+                "Dann hält der Server etwas zurück.",
+        )
         "access-check-failed" -> listOf(
             "Abgelaufene Freigaben oder Notfallanfragen konnten nicht bearbeitet werden: ${errorText(a.detail)} " +
                 "Der nächste Abgleich versucht es erneut.",
@@ -284,16 +308,15 @@ object Texts {
         )
         "emergency-trustee" -> listOf(
             "Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du ab " +
-                "${time(a.until)}: symbolon emergency approve.",
+                "${time(a.until)} im Menü unter „Notfallzugang“.",
         )
-        "emergency-more" -> listOf("Alle Anfragen zeigt: symbolon emergency status.")
+        "emergency-more" -> listOf("Alle Anfragen stehen im Menü unter „Notfallzugang“.")
         "emergency-unverified" -> listOf(
-            "Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei. Einzelheiten: " +
-                "symbolon emergency status.",
+            "Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei.",
         )
         "emergency-truncated-own" -> listOf(
-            "Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Beende den Notfallzugang " +
-                "im Zweifel (symbolon emergency revoke) und frag den Betreiber des Servers.",
+            "Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Hebe den Notfallzugang " +
+                "im Zweifel im Menü unter „Notfallzugang“ auf und frag den Betreiber des Servers.",
         )
         "emergency-truncated" -> listOf("Der Server meldet mehr Anfragen, als Symbolon liest.")
         "emergency-check-failed" -> listOf(
@@ -342,7 +365,7 @@ object Texts {
         Triple(
             "Notfallzugriff ablehnen?",
             "Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden " +
-                "damit. Einen neuen Notfallzugang richtest du danach mit „symbolon emergency setup“ ein.",
+                "damit. Einen neuen Notfallzugang richtest du danach im Menü unter „Notfallzugang“ ein.",
             "Widersprechen",
         )
     } else {
@@ -357,12 +380,35 @@ object Texts {
     fun decided(a: Alert): String =
         if (a.decision == "veto") "Widersprochen: Der Notfallzugang ist entfernt." else "Anmeldung beendet."
 
+    // The encrypted backup (spec/05 EX-3; ui/src/i18n/de-export.ts) and a new SSH key (de-ssh.ts).
+
+    const val BACKUP_FILE = "symbolon-sicherung.symbolon"
+    const val BACKUP = "Verschlüsselte Sicherung"
+    const val BACKUP_HINT = "Alles samt Anhängen und Verlauf. Öffnen lässt sie sich nur mit einem Code, den du gleich " +
+        "siehst. Symbolon fragt vor dem Speichern noch einmal nach deiner Entsperrung."
+    const val BACKUP_BODY = "Schreib diesen Code auf. Ohne ihn lässt sich die Datei nie wieder öffnen. Symbolon zeigt ihn " +
+        "nur jetzt."
+    const val BACKUP_CUT_OFF = "Symbolon wurde beim Sichern gesperrt. Es gibt keine neue Sicherung; bitte noch einmal sichern."
+    const val BACKUP_LOCKED = "Symbolon hat den Code der Sicherung beim Sperren verworfen. Hast du ihn nicht aufgeschrieben, " +
+        "lösche die Datei und sichere noch einmal."
+
+    fun backupLeft(vaults: List<String>): String = "Nicht in der Datei: ${vaults.joinToString(", ")}. Diese Tresore sind " +
+        "gerade nicht lesbar, oder ihre Organisation verbietet Exporte."
+
+    val SSH_MODES = listOf(
+        SharingTexts.Option("generate", "Neuen Schlüssel erzeugen", "Der private Schlüssel entsteht im Tresor und bleibt dort."),
+        SharingTexts.Option("paste", "Vorhandenen einfügen", "Den privaten Schlüssel und, wenn es eine gibt, die Passphrase."),
+    )
+    val SSH_KINDS = listOf("ed25519" to "Ed25519 (empfohlen)", "ecdsa" to "ECDSA P-256", "rsa" to "RSA 4096, für alte Server")
+    const val SSH_COMMENT_INVALID = "Dieser Kommentar geht nicht. Nimm höchstens 128 Zeichen, ohne Umlaute und andere " +
+        "Sonderzeichen."
+
     // Vaults whose owner the user did not accept (spec/05 SH-11; ui/src/i18n/de-consent.ts).
 
     const val WAITING_HINT = "Diese Tresore teilt jemand mit dir, den du noch nicht angenommen hast. Symbolon benutzt " +
         "nichts daraus: Sie fehlen in Listen, Suche, Ausfüllen und Prüfungen. Erwartest du einen Tresor nicht, musst du " +
         "nichts tun."
-    const val OWNER_NAME_INVALID = "Dieser Name geht nicht: Er ist leer, enthält ein Leerzeichen, „/“ oder „@“ oder " +
+    const val OWNER_NAME_INVALID = "Dieser Name geht nicht: Er ist leer, enthält „/“ oder „@“ oder " +
         "gehört schon einem Kontakt."
     const val OWNER_CHANGED = "Der Server zeigt für dieses Konto jetzt einen anderen Schlüssel. Es wurde nichts " +
         "angenommen. Vergleiche die Nummer neu, bevor du es noch einmal versuchst."
@@ -400,10 +446,11 @@ object Texts {
     }
 
     /** The entries of an account change, equal neighbours counted ("8× Wiederherstellungscode hinzugefügt"). */
-    fun changeLines(changes: List<AccountChange>): List<String> {
+    fun changeLines(changes: List<AccountChange>): List<String> = counted(changes.map(::change))
+
+    fun counted(texts: List<String>): List<String> {
         val lines = mutableListOf<Pair<String, Int>>()
-        for (c in changes) {
-            val text = change(c)
+        for (text in texts) {
             val last = lines.lastOrNull()
             if (last?.first == text) {
                 lines[lines.size - 1] = text to last.second + 1
@@ -414,7 +461,7 @@ object Texts {
         return lines.map { (text, n) -> if (n == 1) text else "$n× $text" }
     }
 
-    private fun change(c: AccountChange): String = when (c.type) {
+    fun change(c: AccountChange): String = when (c.type) {
         "add-authority" -> when (c.kind) {
             "device" -> "Gerät „${c.subject}“ hinzugefügt"
             "passkey" -> "Passkey „${c.subject}“ hinzugefügt"
@@ -425,6 +472,7 @@ object Texts {
         "remove-authority" -> "„${c.subject}“ entfernt"
         "rotate" -> "Kontoschlüssel erneuert"
         "add-credential" -> "Anmeldedaten hinzugefügt"
+        "remove-credential" -> "Anmeldedaten entfernt"
         "set-min-version" -> "Mindestversion festgelegt"
         "resolve-fork" -> "Abspaltung des Konto-Logs aufgelöst"
         else -> "Eintrag „${c.type}“"
@@ -524,6 +572,7 @@ object Texts {
         "passkey" -> "Passkey"
         "ssh" -> "Regeln für den SSH-Agenten"
         "agent" -> "Rechte des Agenten"
+        "signin" -> "Anmeldeweg"
         "tag" -> "Tag"
         "attachment" -> "Anhang"
         "trashed" -> "Papierkorb"
@@ -532,7 +581,11 @@ object Texts {
 
     /** The name of a change: its path, for a field its label or kind, and what happened. */
     fun diffName(d: DiffEntry): String {
-        val what = if (d.path == "field") d.label.ifEmpty { kind(d.fieldKind) } else diffPath(d.path)
+        val what = when (d.path) {
+            "field" -> d.label.ifEmpty { kind(d.fieldKind) }
+            "signin" -> signIn(d.fieldKind)
+            else -> diffPath(d.path)
+        }
         val how = when (d.kind) {
             "added" -> "hinzugefügt"
             "removed" -> "entfernt"
@@ -549,8 +602,37 @@ object Texts {
         "old" -> "Lange nicht geändert: seit ${f.detail} ${if (f.detail == 1L) "Tag" else "Tagen"}"
         "totp-available" -> "2FA mit TOTP möglich: Die Seite bietet TOTP, der Eintrag hat keins."
         "passkey-available" -> "Passkey möglich: Die Seite bietet Passkeys, der Eintrag hat keinen."
+        "one-way" -> "Nur ein Anmeldeweg: Geht er verloren, kommst du nicht mehr hinein."
+        "weak-way" -> "SMS oder E-Mail möglich: Solche Codes lassen sich abfangen oder umleiten."
         else -> f.category
     }
+
+    // Ways to sign in outside the item (spec/04 IT-16; ui/src/i18n/de-signin.ts).
+
+    val SIGN_IN = listOf(
+        "security-key" to "Security Key, zweiter Faktor",
+        "passkey" to "Passkey, ohne Passwort",
+        "totp" to "Einmalcode (TOTP)",
+        "push" to "Push-App",
+        "phone" to "SMS oder Anruf",
+        "email" to "E-Mail",
+        "codes" to "Wiederherstellungscodes",
+        "other" to "Anderer Weg",
+    )
+    const val SIGN_IN_HINT = "Was außerhalb von Symbolon liegt. Trage nur ein, was und wo es ist, keine Codes und keine " +
+        "ganzen Telefonnummern. In einem geteilten Tresor sehen es alle Mitglieder."
+
+    fun signIn(kind: String): String = SIGN_IN.firstOrNull { it.first == kind }?.second ?: kind
+
+    /** A place of ways with the number of its logins, and of those that have no way elsewhere. */
+    fun place(p: Place): String {
+        val only = p.logins.count { it.only }
+        val count = "${p.logins.size} ${if (p.logins.size == 1) "Konto" else "Konten"}"
+        return count + if (only > 0) ", bei $only der einzige Weg" else ""
+    }
+
+    fun placed(l: PlacedLogin): String =
+        l.kinds.joinToString(" · ") { signIn(it) } + if (l.only) " · einziger Weg" else ""
 
     // The approval of an agent's request (spec/23 AG-10; ui/src/i18n/de-agents.ts).
 
@@ -562,15 +644,22 @@ object Texts {
     const val AGENT_SSH_KEY_NOTE = "für diese Anfrage auf der Agentenseite erzeugt"
     const val AGENT_PURPOSE_NOTE = "Vom Agenten angegeben, nicht geprüft."
 
-    /** The text of the notification after a sync found an open request: nothing about agent or secret (lock screen). */
+    /** The agent notification on a lock screen that hides sensitive content: nothing about agent or secret. */
     const val AGENT_NOTIFICATION = "Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden."
+
+    fun agentNotificationTitle(r: AgentHint): String = "${r.agent} möchte „${r.secret}“"
+
+    /** The purpose is the agent's own claim and marked as such (AG-10). */
+    fun agentNotificationText(r: AgentHint): String = "Für ${r.destination}." +
+        (if (r.purpose.isEmpty()) "" else " Begründung des Agenten (ungeprüft): „${r.purpose}“.") +
+        " Zum Entscheiden entsperren."
 
     /** After a decision was refused because another request was listed under the id (AG-10). */
     const val AGENT_CHANGED = "Die Anfrage hat sich geändert; es wurde nichts entschieden. Sie wird neu angezeigt – " +
         "prüfe sie noch einmal."
     const val AGENT_GONE = "Die Anfrage ist nicht mehr offen: abgelaufen oder auf einem anderen Gerät entschieden."
 
-    fun agentFingerprint(r: AgentRequest): String = "Fingerabdruck ${r.agentFingerprint}"
+    fun agentFingerprint(fingerprint: String): String = "Fingerabdruck $fingerprint"
 
     /**
      * The secret as shown: the item (and field); for a broker the role and the broker's short id (AG-17), for an SSH
@@ -605,7 +694,7 @@ object Texts {
     fun agentAllowed(r: AgentRequest): List<String> = when {
         r.totp -> listOf("den Code für das Ziel (nur ein Hinweis)")
         r.sshKey.isNotEmpty() -> listOf("SSH-Anmeldungen als Principals der Broker-Rolle")
-        r.allow.isEmpty() -> listOf("alle Anfragen an das Ziel")
+        r.allow.isEmpty() -> listOf("alle Anfragen an jedes genannte Ziel")
         else -> r.allow.map { "${it.methods.joinToString(", ")} ${it.path}" }
     }
 
@@ -622,11 +711,63 @@ object Texts {
 
     private const val AGENT_ADVISORY = "nur ein Hinweis: im Klartext-Modus kann der Agent den Wert beliebig verwenden"
 
-    /** The window in whole minutes (at least 1); for a TOTP code it ends with the code's period at the latest. */
+    /** The window: whole hours as such, else minutes (at least 1); for a TOTP code it ends with the code's period at the latest. */
     fun agentWindow(r: AgentRequest): String {
-        val minutes = maxOf(1, Math.round(r.windowSeconds / 60.0).toInt())
-        return if (r.totp) "bis zum Ende der Code-Periode, höchstens $minutes min" else "$minutes min"
+        return if (r.totp) {
+            "bis zum Ende der Code-Periode, höchstens ${wholeMinutes(r.windowSeconds)} min"
+        } else {
+            window(r.windowSeconds)
+        }
     }
+
+    private fun wholeMinutes(seconds: Int): Int = maxOf(1, Math.round(seconds / 60.0).toInt())
+
+    private fun window(seconds: Int): String {
+        val minutes = wholeMinutes(seconds)
+        return if (minutes % 60 == 0) "${minutes / 60} h" else "$minutes min"
+    }
+
+    // The account's agents (spec/23 AG-5; ui/src/i18n/de-agents.ts).
+
+    const val AGENT_LIST_TITLE = "KI-Agenten"
+    const val AGENT_LIST_HINT = "Agenten fragen dich, bevor sie ein Geheimnis benutzen. Hier siehst du, wonach sie fragen " +
+        "dürfen, und nimmst ihnen den Zugang."
+    const val AGENT_LIST_EMPTY = "Kein Agent eingerichtet."
+    const val AGENT_SEES = "Agent sieht den Wert"
+
+    fun agentState(a: AgentInfo): String = when (a.state) {
+        "revoked" -> "Widerrufen"
+        "expired" -> "Abgelaufen"
+        else -> "Aktiv"
+    }
+
+    fun agentPlace(a: AgentInfo): String =
+        "Tresor ${a.vault}" + (if (a.expiresAt.isEmpty()) "" else " · gültig bis ${time(a.expiresAt)}")
+
+    fun agentMayAsk(s: AgentSecretInfo): String =
+        s.secret.ifEmpty { "Eintrag für „${s.handle}“ fehlt" } + " → ${s.destination}, höchstens " +
+            "${window(s.windowSeconds)} je Freigabe"
+
+    fun agentRevoke(a: AgentInfo): String = if (a.state == "revoked") "Eintrag entfernen" else "Widerrufen"
+
+    fun revokeAgentQuestion(a: AgentInfo): Triple<String, String, String> {
+        if (a.state == "revoked") {
+            return Triple("Eintrag von „${a.name}“ entfernen?", "Er kommt in den Papierkorb.", agentRevoke(a))
+        }
+        val seen = a.secrets.filter { it.plain }.joinToString(", ") { it.secret.ifEmpty { it.handle } }
+        return Triple(
+            "„${a.name}“ widerrufen?",
+            "Der Agent kann nichts mehr anfragen. Eine Freigabe, die noch läuft, endet in der Regel innerhalb von 5 " +
+                "Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. " +
+                "Der Eintrag des Agenten kommt in den Papierkorb." +
+                (if (seen.isEmpty()) "" else "\n\nWerte, die der Agent selbst bekommen hat, kennt er weiter. Ändere sie " +
+                    "dort, wo sie gelten: $seen"),
+            agentRevoke(a),
+        )
+    }
+
+    fun agentRevoked(a: AgentInfo): String =
+        if (a.state == "revoked") "Eintrag von „${a.name}“ ist im Papierkorb." else "„${a.name}“ ist widerrufen."
 
     /** The purpose, quoted: it is the agent's claim (shown with [AGENT_PURPOSE_NOTE]). */
     fun agentPurpose(r: AgentRequest): String = if (r.purpose.isEmpty()) "keine" else "„${r.purpose}“"

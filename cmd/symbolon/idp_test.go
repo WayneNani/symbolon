@@ -55,11 +55,11 @@ func TestIdPCommands(t *testing.T) {
 	}
 	a.fail("does not require an IdP login", "", "org", "idp", "status", "team")
 	for _, tc := range [][]string{
-		{"invalid idp value", "idp=http://idp.example.org,symbolon"},
+		{"invalid policy value", "idp=http://idp.example.org,symbolon"},
 		{"idp takes none or", "idp=" + p.Issuer()},
 		{"max_age is a number", "idp=" + p.Issuer() + ",symbolon,soon"},
 		{"max_age is a number", "idp=" + p.Issuer() + ",symbolon,-1h"},
-		{"invalid idp value", "idp=" + p.Issuer() + ",symbolon,30m"},
+		{"invalid policy value", "idp=" + p.Issuer() + ",symbolon,30m"},
 	} {
 		a.fail(tc[0], "y\n", "org", "propose", "team", "policy", tc[1])
 	}

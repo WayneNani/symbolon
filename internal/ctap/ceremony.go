@@ -41,24 +41,21 @@ func CloseAll(auths []*Authenticator) {
 	}
 }
 
-// Enroll registers a credential for rp on the first authenticator (the caller asks the user to connect only one) and
-// evaluates hmac-secret for salt with one assertion right after (SK-4 steps 2–4, PK-3). The PIN is asked once.
-func Enroll(ctx context.Context, auths []*Authenticator, rp RP, o *CreationOptions, salt []byte, p Prompt) (
-	*Registration, crypto.Secret, error) {
-	if len(auths) == 0 {
-		return nil, nil, ErrNoDevice
-	}
-	s := NewSession(auths[0], rp, p)
+// Enroll registers a credential for rp on a and evaluates hmac-secret for one or two salts with one assertion right after
+// (SK-4 steps 2–4, PK-3, SK-8). The PIN is asked once.
+func Enroll(ctx context.Context, a *Authenticator, rp RP, o *CreationOptions, salts [][]byte, p Prompt) (
+	*Registration, *Assertion, error) {
+	s := NewSession(a, rp, p)
 	defer s.Close()
 	r, err := s.Register(ctx, o)
 	if err != nil {
 		return nil, nil, err
 	}
-	a, err := s.Assert(ctx, randomBytes(32), r.CredentialID, salt)
+	as, err := s.assert(ctx, randomBytes(32), r.CredentialID, salts, true)
 	if err != nil {
 		return nil, nil, err
 	}
-	return r, a.PRF, nil
+	return r, as, nil
 }
 
 // SignIn finds the authenticator that holds one of the credentials of rp in salts (credential id → hmac-secret salt)

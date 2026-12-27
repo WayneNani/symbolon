@@ -161,7 +161,7 @@ func TestPairingLeftoversAndTimeout(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "ro")
 	must(t, os.Mkdir(parent, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
-	z.app.cfg.Dir = filepath.Join(parent, "data")
+	z.app.dir = filepath.Join(parent, "data")
 	code, err = z.b.StartPairing(PairingRequest{Server: origin, Handle: handle, DeviceName: "laptop 3"})
 	must(t, err)
 	w.clock.onSleep = func() {
@@ -177,7 +177,7 @@ func TestRestartWithoutSync(t *testing.T) {
 	y := w.desk()
 	y.dir = x.dir
 	y.store = x.store
-	y.app.cfg.Dir, y.app.cfg.Store = x.dir, x.store
+	y.app.dir, y.app.cfg.Store = x.dir, x.store
 	w.net.listErr = errInjected
 	must(t, y.b.Unlock())
 	st, err := y.b.GetSyncStatus()

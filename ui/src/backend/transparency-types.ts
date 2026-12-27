@@ -25,6 +25,8 @@ export interface TransparencyAlarm {
   other: number;
   /** The account it concerns, "" for an alarm about the tree. */
   account: string;
+  /** This device holds the signed statements of the server that prove it (saveEvidence). */
+  evidence: boolean;
 }
 
 /** A conflict kept as evidence (TL-3a). */
@@ -71,6 +73,8 @@ export interface TransparencyBackend {
    * it is higher than the current one, "tree-generation" if the server does not run it.
    */
   confirmGeneration(generation: number): Promise<void>;
+  /** Shows the save dialog and writes the evidence of the alarm, for others to check. Resolves false when the user cancelled. */
+  saveEvidence(): Promise<boolean>;
 }
 
 /** At most this many witnesses (spec/20 TL-5). */

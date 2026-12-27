@@ -22,7 +22,6 @@ describe('SetupScreen', () => {
     render(<App backend={backend} />);
     expect(await screen.findByRole('heading', { name: 'Dieses Gerät einrichten' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Koppeln', pressed: true })).toBeTruthy();
-    expect(screen.queryByText(/symbolon init/)).toBeNull();
     // The key store's pairing takes the RP ID from the other device.
     expect(screen.queryByLabelText('Passkey-RP-ID (optional)')).toBeNull();
     await expectAccessible();
@@ -30,7 +29,7 @@ describe('SetupScreen', () => {
     expect(start).toHaveBeenCalledWith({ server: 'https://vault.example.org', handle: 'alice', deviceName: 'Laptop', rpId: '' });
     expect(await screen.findByRole('heading', { name: 'Kopplungscode' })).toBeTruthy();
     expect(screen.getByText(FAKE_PAIRING_CODE)).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe('Warte auf das andere Gerät …');
+    expect(screen.getAllByRole('status')[0]?.textContent).toBe('Warte auf das andere Gerät …');
     await expectAccessible();
     await waitFor(() => {
       expect(() => {

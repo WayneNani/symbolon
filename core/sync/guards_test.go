@@ -849,7 +849,7 @@ func TestGrantDelivery(t *testing.T) {
 		}
 		return nil
 	}
-	_, err = a.e.GrantGroup(w.ctx, a.d, v, f.org.Org, group, logs.RoleRead)
+	_, err = a.e.GrantGroup(w.ctx, a.d, v, f.org.Org, group, logs.RoleRead, nil)
 	want(t, err, errBoom)
 }
 
@@ -1123,7 +1123,7 @@ func TestGroupExpansionSynced(t *testing.T) {
 	other, err := sync.Open(cfg)
 	ok(t, err)
 	ok(t, other.Grant(w.ctx, a.d, v, []sync.Share{{Account: acct(c), Role: logs.RoleRead}}))
-	granted, err := a.e.GrantGroup(w.ctx, a.d, v, f.org.Org, group, logs.RoleRead)
+	granted, err := a.e.GrantGroup(w.ctx, a.d, v, f.org.Org, group, logs.RoleRead, nil)
 	ok(t, err)
 	if len(granted) != 1 || granted[0] != acct(b) {
 		t.Fatalf("granted %v", granted)

@@ -14,7 +14,9 @@ import (
 	"github.com/WayneNani/symbolon/core/icons"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
@@ -70,6 +72,8 @@ type session struct {
 	// opened holds the opened entries by blob hash (nil for a tombstone), so that a save or a sync decrypts and decodes
 	// only what changed (OI-85). Each rebuild keeps those of the accepted revisions, so no old one outlives the next index.
 	opened map[items.Hash]*entry
+	// machine is the machine whose fingerprint the user compared last, to register as an agent (agentsetup.go).
+	machine *machine.Request
 	// report and findings are the health check of the index without network, computed on first use after a rebuild
 	// (healthReport, OI-85): an unlock that only serves autofill never runs it.
 	report   *health.Report
@@ -102,6 +106,15 @@ type session struct {
 	pairRequest *account.PairingRequest
 	// released holds, per org, the waiting entries that the last admin view showed (release.go).
 	released map[logs.ID]sync.Release
+	// vaultReleases holds, per vault, what GetVaultRelease showed last.
+	vaultReleases map[logs.ID]sync.VaultRelease
+	// viewed holds, per org, the head of the log that the last admin view showed: roles, groups and the threshold are changed on
+	// that state only (03 QU-4a).
+	viewed map[logs.ID]logs.LogRef
+	// answers holds the submissions that the last inbox showed (links.go): only those are read out and imported.
+	answers map[answerID]*answer
+	// drafts holds, per org, the policy that previewPolicy showed last (family.go).
+	drafts map[logs.ID]policyDraft
 	// pending are the shared vaults that wait for the acceptance of their owner, as the last sync found them; waiting
 	// counts those with a real offer, up to a page (moreWaiting: there may be more). offered are the owners that
 	// getWaitingVaults showed: only those are accepted (consent.go, 05 SH-11).
@@ -111,6 +124,9 @@ type session struct {
 	offered     map[logs.ID]logs.AccountRef
 	// alerts is the notification area's state (alerts.go).
 	alerts alertState
+	// fork and logForks are the forks as the user saw them last (fork.go, logfork.go): only those are accepted or resolved.
+	fork     *sync.Fork
+	logForks map[logs.LogID]sync.LogFork
 }
 
 // wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the
@@ -146,6 +162,7 @@ func (s *session) personal() logs.ID {
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	online := s.local == nil
 	if _, err := s.eng.SyncAccount(ctx); err != nil {
+		s.alerts.behind = s.alerts.behind || errors.Is(err, sync.ErrRollback) // a fork: Forked
 		return nil, err
 	}
 	l := s.layer()
@@ -162,8 +179,14 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		return nil, err
 	}
 	l.ResumeSharing(ctx) // SH-9; only a writable device
-	if _, err := s.eng.SyncVault(ctx, s.personal()); err != nil {
-		return nil, err
+	s.alerts.forks, s.alerts.behind = nil, false
+	_, err = s.eng.SyncVault(ctx, s.personal())
+	if s.reanchor && errors.Is(err, logs.ErrAnchorPending) {
+		err = nil // the re-anchoring shows what waits (05 §6 step 5)
+	}
+	if err != nil {
+		s.noteFault(ctx, s.personal(), err)
+		return nil, personalFault{err}
 	}
 	personal := plains(s.read(s.personal())) // read once: the directory and the org records
 	orgs := devicelayer.Orgs(personal)
@@ -182,7 +205,13 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	anchor := !s.reanchor
 	if anchor {
 		l.ResumePersonalAnchor(ctx)
-		s.alerts.invited = l.ResumeOrgAnchors(ctx)
+		s.alerts.invited = nil
+		for _, o := range l.ResumeOrgAnchors(ctx) {
+			if errors.Is(o.Err, sync.ErrInvited) {
+				s.alerts.invited = append(s.alerts.invited, o.Org)
+			}
+			s.noteFault(ctx, o.ID, o.Err)
+		}
 	}
 	s.alerts.settle = nil
 	if pending, _ := s.eng.OwesRotation(s.personal()); pending { // LoadKeyring could not complete it
@@ -198,7 +227,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if err != nil {
 			failed = append(failed, v.ID)
 			if s.stops(ctx, v.ID, err) {
-				vaults = append(vaults, s.info(v.ID, v.Name, "secrets"))
+				vaults = append(vaults, s.info(v.ID, v.Name, s.section(v.ID)))
 				continue
 			}
 			s.owes(v.ID, err)
@@ -208,7 +237,7 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		if anchor {
 			s.settle(ctx, l, v.ID) // 05 RV-7; only a writable device
 		}
-		vaults = append(vaults, s.info(v.ID, v.Name, "secrets"))
+		vaults = append(vaults, s.info(v.ID, v.Name, s.section(v.ID)))
 	}
 	var pending []logs.ID
 	shared, err := s.guard.ListVaults(ctx)
@@ -296,37 +325,48 @@ func (s *session) gossip(ctx context.Context) error {
 
 // save writes the device record with the current saved device state (fresh wraps every time), unless another process
 // changed the client state it belongs to (07 CS-4a).
-func (s *session) save() error {
+func (s *session) save() error { return s.saveAs(s.d.Saved()) }
+
+func (s *session) saveAs(saved *account.Saved) error {
 	if err := s.eng.CheckStored(); err != nil {
 		return err
 	}
-	s.rec.Saved = devicelayer.SealSaved(s.kek, s.rec.Authority, s.d.Saved().Encode())
+	s.rec.Saved = devicelayer.SealSaved(s.kek, s.rec.Authority, saved.Encode())
 	return s.app.saveRecord(s.rec)
 }
 
-// info describes a vault of the account itself.
+// info describes a vault: how many accounts hold it, and whether this device may write.
 func (s *session) info(v logs.ID, name, section string) *vaultInfo {
-	return &vaultInfo{id: v, name: name, section: section, writable: s.canWrite(v)}
-}
-
-// sharedInfo describes a vault shared with the account: its name record, owner kind and members.
-func (s *session) sharedInfo(v logs.ID) *vaultInfo {
-	vl := s.eng.VaultLog(v)
-	section := "family"
-	if vl.Owner().Org != nil {
-		section = "team"
-	}
 	members := 0
-	for _, p := range vl.Active() {
+	for _, p := range s.eng.VaultLog(v).Active() {
 		if p.Principal.Machine == nil {
 			members++
 		}
 	}
+	return &vaultInfo{id: v, name: name, section: section, members: members, writable: s.canWrite(v)}
+}
+
+// section returns where the apps list a vault that is not the personal one.
+func (s *session) section(v logs.ID) string {
+	vl := s.eng.VaultLog(v)
+	switch {
+	case vl.Owner().Org != nil:
+		return "team"
+	case vl.Kind() == logs.VaultShared:
+		return "family"
+	}
+	return "secrets"
+}
+
+// sharedInfo describes a vault that is not in the own directory, with the name from inside it, which others wrote.
+func (s *session) sharedInfo(v logs.ID) *vaultInfo {
 	name, named := devicelayer.VaultTitle(plains(s.read(v)))
 	if !named {
 		name = shortID(v)
 	}
-	return &vaultInfo{id: v, name: name, section: section, shared: true, members: members, writable: s.canWrite(v)}
+	info := s.info(v, text.Display(name), s.section(v))
+	info.shared = true
+	return info
 }
 
 // canWrite reports whether this device may write items of a vault: confirmed (UC-2), not forked (FR-4) and a

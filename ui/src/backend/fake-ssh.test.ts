@@ -69,6 +69,7 @@ describe('FakeSsh', () => {
       fields: [{ id: null, kind: 'ssh-private-key', label: null, value: 'x' }],
       notes: '',
       tags: [],
+      signIn: [],
       totpSecret: undefined,
     });
     expect(await code(ssh.getKey(bare))).toBe('invalid');

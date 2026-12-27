@@ -2,15 +2,12 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/oidc"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -175,23 +172,14 @@ func (x *device) idpFollowup(ctx context.Context, org logs.ID) {
 	if err != nil {
 		return
 	}
-	v := o.Policy().IdP
-	if v != nil {
-		x.linkIdPVaults(ctx, org)
-		err = devicelayer.SetIdPMirror(ctx, x.conn, o, *v)
-	} else {
-		err = x.conn.ClearOrgIdP(ctx, org)
-		if errors.Is(err, sync.ErrNotFound) {
-			return
-		}
-	}
+	err = devicelayer.FollowIdPPolicy(ctx, x.conn, o, func() { x.linkIdPVaults(ctx, org) })
 	if err != nil {
 		fmtNotice(x.e, fmt.Sprintf("the server's mirror of the IdP policy was not updated (%s); run 'symbolon org idp "+
 			"login %s' (or, when the IdP is gone, ask the operator for 'symbolon-admin idp-clear %s')", describe(err),
 			x.orgName(org), org))
 		return
 	}
-	if v != nil {
+	if o.Policy().IdP != nil {
 		fmt.Fprintln(x.e.stdout, "The server's mirror of the IdP policy is set; members run 'symbolon org idp login "+
 			x.orgName(org)+"'.")
 	}
@@ -297,48 +285,6 @@ func (x *device) idpReset(ctx context.Context, name, who string) error {
 	}
 	fmt.Fprintf(x.e.stdout, "The IdP account binding of %s in %s is reset; its next login binds again.\n", who, name)
 	return nil
-}
-
-// idpPolicyValue encodes the command-line value of the policy key idp: none (absent: nil), or
-// <issuer>,<client_id>[,<max_age>[,<group>]] with max_age in seconds or as a duration (12h), default 12 hours.
-func idpPolicyValue(value string) ([]byte, error) {
-	if value == "none" {
-		return nil, nil
-	}
-	parts := strings.SplitN(value, ",", 4)
-	if len(parts) < 2 {
-		return nil, usageErr("idp takes none or <issuer>,<client_id>[,<max_age>[,<group>]]")
-	}
-	v := logs.IdPPolicy{Issuer: parts[0], ClientID: parts[1], MaxAge: 12 * 3600}
-	if len(parts) > 2 {
-		age, err := parseAge(parts[2])
-		if err != nil {
-			return nil, err
-		}
-		v.MaxAge = age
-	}
-	if len(parts) > 3 {
-		v.Group = parts[3]
-	}
-	if err := v.Check(); err != nil {
-		return nil, usageErr("invalid idp value (spec/24 IP-4: https issuer, client id, max_age 1h…168h, group)")
-	}
-	return cbor.Marshal(v)
-}
-
-// parseAge parses a max_age in seconds or as a Go duration.
-func parseAge(s string) (uint64, error) {
-	if n, err := strconv.ParseUint(s, 10, 64); err == nil {
-		return n, nil
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil {
-		return 0, usageErr("max_age is a number of seconds or a duration such as 12h")
-	}
-	if d < 0 {
-		return 0, usageErr("max_age is a number of seconds or a duration such as 12h")
-	}
-	return uint64(d / time.Second), nil
 }
 
 // oidcConfig returns the IdP login configuration (tests set e.oidc), with the browser opened by the platform's

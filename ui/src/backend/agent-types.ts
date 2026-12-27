@@ -9,6 +9,8 @@
  * - Values never reach the UI: the backend releases them itself after "approve".
  */
 
+import type { CopyResult } from './types';
+
 /** How the value is used: injected by symbolon-proxy, or handed to the agent process (plain). */
 export type AgentMode = 'proxy' | 'plain';
 
@@ -70,7 +72,99 @@ export interface AgentApproval {
   requestedAt: string;
 }
 
+/** An agent of the account (spec/23 AG-5). */
+export interface AgentInfo {
+  /** Item id of the agent's record. */
+  id: string;
+  name: string;
+  fingerprint: string;
+  /** Name of the vault with the record. */
+  vault: string;
+  vaultId: string;
+  /** "expired": the record's end has passed; "revoked": the server refuses the agent, only the record is left. */
+  state: 'active' | 'expired' | 'revoked';
+  /** ISO time of the record's end; empty without one. */
+  expiresAt: string;
+  secrets: AgentSecretInfo[];
+  /** The revision of the record shown. */
+  revision: string;
+}
+
+/** A secret an agent may ask for. */
+export interface AgentSecretInfo {
+  handle: string;
+  /** Title of the item or the broker role; empty if the item is gone. */
+  secret: string;
+  destination: string;
+  /** The agent process may get the value itself. */
+  plain: boolean;
+  windowSeconds: number;
+  /** The item; empty for the secret of a symbolon-broker. */
+  itemId: string;
+  field: string;
+  totp: boolean;
+  /** A symbolon-broker mints it: set up in the CLI, only kept or removed here. */
+  broker: boolean;
+  allow: AgentRule[];
+}
+
+/** A machine that asks this account; the name is its own claim. */
+export interface WaitingMachine {
+  id: string;
+  name: string;
+}
+
+/** An item an agent may be allowed to ask for; never a value. */
+export interface AgentChoice {
+  itemId: string;
+  title: string;
+  /** What can be released: the name is the label or the kind, empty for the item's main value. short: only in plain mode. */
+  fields: { name: string; short: boolean }[];
+  /** The item can give one-time codes. */
+  totp: boolean;
+  /** Another account wrote the item last: an agent gets it only after this account saved it again (AG-9). */
+  foreign: boolean;
+}
+
+export interface AgentSecretDraft {
+  handle: string;
+  itemId: string;
+  field: string;
+  totp: boolean;
+  hosts: string[];
+  plain: boolean;
+  windowSeconds: number;
+  allow: AgentRule[];
+  /** Keeps the broker secret with this handle; the other fields do not count then. */
+  broker: boolean;
+}
+
+export interface AgentDraft {
+  /** The agent to change; empty registers the machine compared last. */
+  agentId: string;
+  /** AgentInfo.revision; "changed" if there is another one by now. */
+  revision: string;
+  name: string;
+  vaultId: string;
+  /** 0: never, -1: keeps the end of an existing agent. */
+  expiresDays: number;
+  secrets: AgentSecretDraft[];
+}
+
 export interface AgentBackend {
+  /** Lets machines ask this account for 10 minutes and returns the command to run on the agent's. */
+  openWindow(): Promise<string>;
+  copyCommand(): Promise<CopyResult>;
+  waiting(): Promise<WaitingMachine[]>;
+  /** Checks the fingerprint read on a waiting machine; "invalid" if it is another one. save then registers that machine. */
+  compare(machineId: string, fingerprint: string): Promise<void>;
+  /** The items of a vault with a value for an agent, by title. */
+  choices(vaultId: string): Promise<AgentChoice[]>;
+  save(draft: AgentDraft): Promise<void>;
+  /** The account's agents, by name. */
+  list(): Promise<AgentInfo[]>;
+  /** Revokes an agent: the server refuses its machine, then its record goes to the trash. */
+  revoke(id: string): Promise<void>;
   /** The open requests that passed the device's checks, oldest first; empty if there is none. Polled by the UI. */
   getRequests(): Promise<AgentApproval[]>;
   /** Decides the request shown: its id and hash (spec/23 AG-10, AG-11). */

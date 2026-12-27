@@ -64,7 +64,7 @@ func TestRequestConfirmCode(t *testing.T) { // AG-27: the code of the request's 
 	for name, change := range map[string]func(*Request){
 		"request": func(x *Request) { x.Request[0] ^= 1 },
 		"handle":  func(x *Request) { x.Handle = "pypi" },
-		"host":    func(x *Request) { x.Host = "upload.example.org" },
+		"host":    func(x *Request) { x.Hosts = []string{"upload.example.org"} },
 		"mode":    func(x *Request) { x.Mode = ModePlain },
 		"window":  func(x *Request) { x.Window++ },
 		"purpose": func(x *Request) { x.Purpose = "routine check" },

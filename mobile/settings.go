@@ -37,7 +37,7 @@ type Finding struct {
 	ItemID  string
 	VaultID string
 	Title   string
-	// Category is "exposed", "reused", "weak", "old", "totp-available" or "passkey-available".
+	// Category is "exposed", "reused", "weak", "old", "totp-available", "passkey-available", "one-way" or "weak-way".
 	Category string
 	// Detail is the count of the category: leaks seen, items sharing the password, estimated bits or days unchanged.
 	Detail int64
@@ -82,6 +82,8 @@ type SecurityReport struct {
 	Old            int
 	TotpCapable    int
 	PasskeyCapable int
+	OneWay         int
+	WeakWay        int
 	// BreachStatus is the state of the breach check ("off" on this app); BreachChecked of BreachTotal passwords.
 	BreachStatus  string
 	BreachChecked int
@@ -113,7 +115,7 @@ func report(r vaultapp.SecurityReport) *SecurityReport {
 		ds = append(ds, Device{ID: d.ID, Name: d.Name, Kind: d.Kind, KeyStorage: d.KeyStorage, Current: d.Current})
 	}
 	return &SecurityReport{Exposed: r.Exposed, Reused: r.Reused, Weak: r.Weak, Old: r.Old, TotpCapable: r.TotpCapable,
-		PasskeyCapable: r.PasskeyCapable, BreachStatus: r.BreachCheck.Status, BreachChecked: r.BreachCheck.Checked,
+		PasskeyCapable: r.PasskeyCapable, OneWay: r.OneWay, WeakWay: r.WeakWay, BreachStatus: r.BreachCheck.Status, BreachChecked: r.BreachCheck.Checked,
 		BreachTotal: r.BreachCheck.Total, RecoveryRemaining: r.RecoveryCodes.Remaining,
 		RecoveryTotal: r.RecoveryCodes.Total, Findings: &FindingList{v: fs}, Devices: &DeviceList{v: ds}}
 }

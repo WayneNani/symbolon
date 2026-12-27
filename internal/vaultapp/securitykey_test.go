@@ -3,20 +3,11 @@ package vaultapp
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/asn1"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
@@ -985,7 +976,7 @@ func TestKeyChecksMissing(t *testing.T) {
 // passes check 3 and shows its model; a key with self attestation is enrolled with passed false and no model.
 func TestSecurityKeyAttestation(t *testing.T) {
 	_, x := paired(t)
-	leafKey, chain, list := testAttestation(t, x.app.cfg.Clock.Now())
+	leafKey, chain, list := ctaptest.Attestation(x.app.cfg.Clock.Now())
 	x.app.cfg.Attestation = list
 	x.app.cfg.SecurityKeys = ctaptest.New(ctaptest.Config{BuiltInUV: true, AttestationKey: leafKey,
 		AttestationChain: chain}).Opener()
@@ -1013,47 +1004,12 @@ func TestSecurityKeyAttestation(t *testing.T) {
 	}
 }
 
-// testAttestation makes a root, a leaf for the AAGUID of ctaptest (0xaa…) and a list with the root for that AAGUID,
-// valid around now (the app's clock).
-func testAttestation(t *testing.T, now time.Time) (*ecdsa.PrivateKey, [][]byte, *attestation.List) {
-	t.Helper()
-	rootKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	must(t, err)
-	rootTmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Test Attestation Root"},
-		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true,
-		KeyUsage: x509.KeyUsageCertSign}
-	rootDER, err := x509.CreateCertificate(rand.Reader, rootTmpl, rootTmpl, &rootKey.PublicKey, rootKey)
-	must(t, err)
-	root, err := x509.ParseCertificate(rootDER)
-	must(t, err)
-	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	must(t, err)
-	aaguid, err := asn1.Marshal(bytes.Repeat([]byte{0xaa}, 16))
-	must(t, err)
-	leafTmpl := &x509.Certificate{SerialNumber: big.NewInt(2),
-		Subject:   pkix.Name{CommonName: "Test Key", OrganizationalUnit: []string{"Authenticator Attestation"}},
-		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour), BasicConstraintsValid: true,
-		ExtraExtensions: []pkix.Extension{{Id: asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 45724, 1, 1, 4}, Value: aaguid}}}
-	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, root, &leafKey.PublicKey, rootKey)
-	must(t, err)
-	h := sha256.Sum256(rootDER)
-	id := hex.EncodeToString(h[:])
-	doc, err := json.Marshal(map[string]any{"version": 1,
-		"sources": []map[string]string{{"url": "https://example.org/roots", "sha256": id}},
-		"roots":   map[string]string{id: base64.StdEncoding.EncodeToString(rootDER)},
-		"entries": []map[string]any{{"aaguid": strings.Repeat("aa", 16), "model": "Test Key", "roots": []string{id}}}})
-	must(t, err)
-	list, err := attestation.Parse(doc)
-	must(t, err)
-	return leafKey, [][]byte{leafDER}, list
-}
-
 // TestAttestationDefault: without a list New takes the one compiled into the binary; a given list stays.
 func TestAttestationDefault(t *testing.T) {
 	if New(Config{}).cfg.Attestation != attestation.Embedded() {
 		t.Fatal("no default list")
 	}
-	_, _, list := testAttestation(t, time.Now())
+	_, _, list := ctaptest.Attestation(time.Now())
 	if New(Config{Attestation: list}).cfg.Attestation != list {
 		t.Fatal("the given list was replaced")
 	}

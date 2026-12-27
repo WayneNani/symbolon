@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base32"
@@ -440,7 +441,6 @@ type orgChange struct {
 	body     any
 	quorum   bool
 	accounts []ID
-	base     *logs.LogRef // the head the change was made for; another head is ErrStale (nil: any)
 }
 
 // orgEntry builds the next entry of an org-log copy for a change, in the quorum format if it needs one.
@@ -454,9 +454,10 @@ func (e *Engine) orgEntry(o *logs.OrgLog, c orgChange, identity *crypto.Authorit
 // orgOp makes one org-log change signed by the device's identity on top of the synced org log. A quorum change
 // above threshold 1 becomes a relay proposal with the own approval (13 QR-3); every other change is appended at once
 // after validating it on a scratch copy (LV, OL-1…OL-7, QU-1…QU-3, appendOrg). change builds the change from the
-// synced copy.
+// synced copy. shown is empty or the head of the log that the user saw: with another head nothing is signed (ErrStale), so that
+// the change of another admin is not replaced unseen (03 QU-4a, 13 QR-3).
 func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.Device,
-	change func(o *logs.OrgLog) orgChange) (QuorumOutcome, error) {
+	change func(o *logs.OrgLog) orgChange, shown ...LogRef) (QuorumOutcome, error) {
 	identity, err := writerOf(d)
 	if err != nil {
 		return QuorumOutcome{}, err
@@ -465,10 +466,10 @@ func (e *Engine) orgOp(ctx context.Context, w *ClientState, org ID, d *account.D
 	if err != nil {
 		return QuorumOutcome{}, err
 	}
-	c := change(o)
-	if c.base != nil && *c.base != o.Head() {
+	if len(shown) > 0 && shown[0] != o.Head() {
 		return QuorumOutcome{}, ErrStale
 	}
+	c := change(o)
 	if c.quorum {
 		if o.Threshold() > 1 {
 			return e.propose(ctx, o, c, identity) // writerOf checked what quorumIdentity checks (13 QR-5)
@@ -562,30 +563,29 @@ func (e *Engine) Invite(ctx context.Context, org ID) (Invitation, error) {
 // JoinOrg joins an org with an invitation: it pins the OrgRef that came out of band (PN-4; a different pin for the
 // same org is crypto.ErrKeyChanged), redeems the invitation at the server, syncs the org log and makes the owner
 // named by the pinned genesis a contact (tofu). An admin then admits the account (AddMember). On a device that knows the
-// org's log from an earlier membership, log and contacts stay as they are until then (ErrInvited).
+// org's log from an earlier membership, log and contacts stay as they are until then (ErrInvited). An invitation that this
+// account redeemed before joins again: the answer to the first try may have been lost. So a failed redemption counts only
+// if the server does not serve the log.
 func (e *Engine) JoinOrg(ctx context.Context, inv Invitation) error {
 	return e.run(ctx, func(w *ClientState) error {
 		if err := e.pinOrg(w, inv.Org, PinTOFU); err != nil {
 			return err
 		}
-		if err := e.cfg.Transport.RedeemOrgInvite(ctx, inv.Org.Org, inv.Secret[:]); err != nil {
-			return err
-		}
+		redeemed := e.cfg.Transport.RedeemOrgInvite(ctx, inv.Org.Org, inv.Secret[:])
 		o, err := e.syncOrg(ctx, w, inv.Org.Org)
 		if errors.Is(err, ErrInvited) {
 			return nil
 		}
 		if err != nil {
-			return err
+			return cmp.Or(redeemed, err)
 		}
 		_, err = e.contact(w, o.Owner().Account)
 		return err
 	})
 }
 
-// Waiting returns the accounts that redeemed invitations of an org (a server hint) and are not members in the
-// validated org log, in the server's order, without duplicates. An admin compares their safety numbers before
-// AddMember. The org log must have been synced (ErrNotFound otherwise).
+// Waiting returns the applicants of an org (Applicants) after asking the server for its invitations. An admin compares
+// their safety numbers before AddMember. The org log must have been synced (ErrNotFound otherwise).
 func (e *Engine) Waiting(ctx context.Context, org ID) ([]ID, error) {
 	o, ok := e.orgs[org]
 	if !ok {
@@ -595,20 +595,21 @@ func (e *Engine) Waiting(ctx context.Context, org ID) ([]ID, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Applicants(o, invs), nil
+}
+
+// Applicants returns the accounts that redeemed an invitation (a server hint) and are no members of the validated log, in the
+// server's order, without duplicates.
+func Applicants(o *logs.OrgLog, invs []OrgInvite) []ID {
 	var out []ID
 	for _, inv := range invs {
-		if inv.RedeemedBy == (ID{}) {
+		id := inv.RedeemedBy
+		if id == (ID{}) || member(o, id) || slices.Contains(out, id) {
 			continue
 		}
-		if member(o, inv.RedeemedBy) {
-			continue
-		}
-		if slices.Contains(out, inv.RedeemedBy) {
-			continue
-		}
-		out = append(out, inv.RedeemedBy)
+		out = append(out, id)
 	}
-	return out, nil
+	return out
 }
 
 // member reports whether account is a member of the org at its head.
@@ -651,20 +652,20 @@ func (e *Engine) RemoveMember(ctx context.Context, d *account.Device, org, membe
 
 // SetOrgRole changes the org role of a member (set-role, OL-2, always in the quorum format, OL-6): owner, admin or
 // member. The member's server-side role follows (a follow-up): owners and admins may append to the org log and
-// change the mirror. Above threshold 1 the change becomes a relay proposal (13 QR-3).
-func (e *Engine) SetOrgRole(ctx context.Context, d *account.Device, org, member ID, role logs.OrgRole) (QuorumOutcome, error) {
+// change the mirror. Above threshold 1 the change becomes a relay proposal (13 QR-3). shown is as in orgOp.
+func (e *Engine) SetOrgRole(ctx context.Context, d *account.Device, org, member ID, role logs.OrgRole, shown ...LogRef) (QuorumOutcome, error) {
 	return e.orgChange(ctx, d, org, func(*logs.OrgLog) orgChange {
 		return orgChange{typ: logs.TypeSetRole, body: logs.OrgSetRoleBody{Member: member, Role: role}, quorum: true,
 			accounts: []ID{member}}
-	})
+	}, shown...)
 }
 
 // orgChange runs orgOp as one operation.
 func (e *Engine) orgChange(ctx context.Context, d *account.Device, org ID,
-	change func(o *logs.OrgLog) orgChange) (QuorumOutcome, error) {
+	change func(o *logs.OrgLog) orgChange, shown ...LogRef) (QuorumOutcome, error) {
 	var out QuorumOutcome
 	err := e.run(ctx, func(w *ClientState) error {
-		q, err := e.orgOp(ctx, w, org, d, change)
+		q, err := e.orgOp(ctx, w, org, d, change, shown...)
 		out = q
 		return err
 	})
@@ -674,10 +675,10 @@ func (e *Engine) orgChange(ctx context.Context, d *account.Device, org ID,
 // SetGroup sets the members and managers of a group of an org (set-group, OL-3). The lists are sorted here; they
 // must be current members. An owner or admin may set any group; a manager of an existing group may change its
 // members if managers is unchanged. Members that become or stop being managers get their server-side role
-// "manager" or "member" (follow-ups; managers may append to the org log).
-func (e *Engine) SetGroup(ctx context.Context, d *account.Device, org, group ID, members, managers []ID) error {
+// "manager" or "member" (follow-ups; managers may append to the org log). shown is as in orgOp.
+func (e *Engine) SetGroup(ctx context.Context, d *account.Device, org, group ID, members, managers []ID, shown ...LogRef) error {
 	body := logs.SetGroupBody{Group: group, Members: sortedIDs(members), Managers: sortedIDs(managers)}
-	_, err := e.orgChange(ctx, d, org, func(o *logs.OrgLog) orgChange { return groupChange(o, body) })
+	_, err := e.orgChange(ctx, d, org, func(o *logs.OrgLog) orgChange { return groupChange(o, body) }, shown...)
 	return err
 }
 
@@ -701,7 +702,7 @@ func compareIDs(a, b ID) int { return strings.Compare(string(a[:]), string(b[:])
 
 // AnchorOrg appends an anchor to an org log after the own account rotated (AN-2), unless entries signed with one of
 // the account's superseded identities appeared after the position validated before the rotation (the org
-// high-water mark): those may be forgeries by the removed authority and are reported (logs.ErrStaleIdentity).
+// high-water mark) and none with the current one after them: those may be forgeries by the removed authority and are reported (logs.ErrStaleIdentity).
 func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error {
 	return e.run(ctx, func(w *ClientState) error {
 		var scratch *logs.OrgLog
@@ -719,7 +720,7 @@ func (e *Engine) AnchorOrg(ctx context.Context, d *account.Device, org ID) error
 
 // servedOrg fetches a pinned org log from its genesis and replays it for an anchor that may follow objects waiting
 // for one (AnchorOrg, ReleaseOrg): the genesis of the pin (PN-4), no entry signed with a superseded identity of the
-// own account after the high-water mark (AN-2, logs.ErrStaleIdentity), every served entry valid (a pending anchor is
+// own account after the high-water mark that waits for its anchor (AN-2, logs.ErrStaleIdentity), every served entry valid (a pending anchor is
 // the log's own state), the mark contained (rollback, fork) and at least the genesis.
 func (e *Engine) servedOrg(ctx context.Context, w *ClientState, org ID) (*logs.OrgLog, error) {
 	pin, ok := lookup(w.Orgs, org[:], orgKey)
@@ -736,7 +737,7 @@ func (e *Engine) servedOrg(ctx context.Context, w *ClientState, org ID) (*logs.O
 	}
 	var scratch *logs.OrgLog
 	if err := e.recheck(ctx, w, func() (err error) { // as in servedVault
-		if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
+		if err := e.staleSince(served, hwm.HWM.Seq); err != nil {
 			return err
 		}
 		scratch, err = logs.ReplayOrg(org, resolver{e}, served)
@@ -766,15 +767,12 @@ func anchorPendingOnly(replayed interface{ Len() uint64 }, served []*logs.Entry,
 	return nil
 }
 
-// superseded returns the identity kids of the own account's epochs before the current one.
-func (e *Engine) superseded() []crypto.Kid {
+// staleSince applies logs.StaleSince with the identities of the own account.
+func (e *Engine) staleSince(entries []*logs.Entry, since uint64) error {
 	l := e.cfg.Account.Log()
-	cur := l.Epoch().Epoch
-	var out []crypto.Kid
+	var all []crypto.Kid
 	for _, ep := range l.Epochs() {
-		if ep.Epoch < cur {
-			out = append(out, ep.Identity.Kid())
-		}
+		all = append(all, ep.Identity.Kid())
 	}
-	return out
+	return logs.StaleSince(entries, since, l.Epoch().Identity.Kid(), all...)
 }

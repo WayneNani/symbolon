@@ -3,6 +3,7 @@ package space.symbolon.android.ui
 import space.symbolon.android.core.DraftField
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
+import space.symbolon.android.core.SignInWay
 
 /** What the editor offers per item type; mirrors ui/src/backend/schema.ts (and typeSpecs in core/items). */
 data class ItemSchema(val kinds: List<String>, val defaults: List<String>, val urls: Boolean, val totp: Totp) {
@@ -64,6 +65,9 @@ class EditField(
     override fun hashCode(): Int = key
 }
 
+/** A key that the core makes for a new ssh-key item. */
+data class NewSshKey(val kind: String = "ed25519", val comment: String = "")
+
 /**
  * The state of the item editor: create (no [itemId]) or edit. Lists are typed as text (one URL per line, tags with
  * commas). [totp] is a new secret; for an item with a stored one, "" keeps it and [removeTotp] removes it.
@@ -76,11 +80,15 @@ data class EditorState(
     val urls: String = "",
     val notes: String = "",
     val tags: String = "",
+    /** The ways to sign in of a login; a note or another type has none. */
+    val signIn: List<SignInWay> = emptyList(),
     val fields: List<EditField> = emptyList(),
     val totp: String = "",
     val totpStored: Boolean = false,
     val removeTotp: Boolean = false,
     val nextKey: Int = 100,
+    /** The key to make; the item then has no fields of the user. Null for a pasted key and every other type. */
+    val newKey: NewSshKey? = null,
     /** Why the draft cannot be saved yet, null when it can. */
     val problem: String? = null,
     /** The vault takes no changes from this account any more: the screen offers the personal vault. */
@@ -96,13 +104,21 @@ data class EditorState(
         if (itemId != null || t !in Schemas.types) return this
         val defaults = Schemas.types.getValue(t).defaults
         return copy(type = t, fields = defaults.mapIndexed { i, k -> newField(k, nextKey + i) },
-            nextKey = nextKey + defaults.size, problem = null)
+            nextKey = nextKey + defaults.size, newKey = if (t == "ssh-key") NewSshKey() else null, problem = null)
     }
 
     fun addField(kind: String) = copy(fields = fields + newField(kind, nextKey), nextKey = nextKey + 1)
     fun removeField(key: Int) = copy(fields = fields.filter { it.key != key })
     fun setField(key: Int, value: String) = copy(fields = fields.map { if (it.key == key) it.withValue(value) else it })
     fun setLabel(key: Int, label: String) = copy(fields = fields.map { if (it.key == key) it.withLabel(label) else it })
+
+    fun addWay() = copy(signIn = signIn + SignInWay("security-key", ""))
+    fun removeWay(i: Int) = copy(signIn = signIn.filterIndexed { j, _ -> j != i })
+    fun setWay(i: Int, way: SignInWay) = copy(signIn = signIn.mapIndexed { j, w -> if (j == i) way else w })
+
+    /** The tags of [known] that the field does not name; one with a comma would become two in it. */
+    fun unusedTags(known: List<String>) = known.filter { ',' !in it } - parseTags(tags, emptyList()).toSet()
+    fun addTag(tag: String) = copy(tags = (parseTags(tags, emptyList()) + tag).joinToString(", "))
 
     /** The draft to write, or the reason it cannot be written (German, shown in the editor). */
     fun draft(): Result {
@@ -126,7 +142,7 @@ data class EditorState(
         }
         val name = if (title == stored?.title) title else title.trim()
         return Result.Ok(ItemDraft(type, name, notes, urlList, parseTags(tags, stored?.tags.orEmpty()), draftFields,
-            secret))
+            secret, if (type == "login") signIn else emptyList()))
     }
 
     sealed interface Result {
@@ -146,6 +162,7 @@ data class EditorState(
         fun edit(item: ItemDetail) = EditorState(
             itemId = item.id, type = item.type, vaultId = item.vaultId, title = item.title,
             urls = urlText(item.urls), notes = item.notes, tags = tagText(item.tags),
+            signIn = item.signIn,
             fields = item.fields.mapIndexed { i, f ->
                 EditField(i, f.id, f.kind, f.label, f.concealed, true, if (f.concealed) "" else f.value)
             },

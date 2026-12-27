@@ -216,10 +216,19 @@ func (s *session) inbox(ctx context.Context) ([]RequestInboxView, error) {
 			Submissions: []SubmissionView{}}
 		for _, sub := range r.subs {
 			v.Submissions = append(v.Submissions, submissionView(r, sub))
+			s.show(answerID{r.id, sub.Seq}, sub)
 		}
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// show records a submission that the inbox shows; one that was imported keeps its item.
+func (s *session) show(id answerID, sub client.RequestSubmission) {
+	if a := s.answers[id]; a != nil && bytes.Equal(a.enc, sub.Enc) && bytes.Equal(a.ct, sub.Ct) {
+		return
+	}
+	s.answers[id] = &answer{enc: sub.Enc, ct: sub.Ct}
 }
 
 // writableVault reports whether this device reads a vault and may write it.
@@ -258,7 +267,20 @@ func submissionView(r *openedRequest, sub client.RequestSubmission) SubmissionVi
 	return v
 }
 
-// submission opens a request and returns it with the values of one pending submission.
+// answerID names a submission: its request and its number there, which the server gives.
+type answerID struct {
+	request logs.ID
+	seq     uint32
+}
+
+// answer is a submission as the inbox showed it, and the item that it was imported as.
+type answer struct {
+	enc, ct []byte
+	item    string
+}
+
+// submission opens a request and returns it with the values of one pending submission. CodeChanged: the inbox did not show
+// it, or the server delivers another one under its number by now.
 func (s *session) submission(ctx context.Context, requestID string, seq int) (*openedRequest, client.RequestSubmission,
 	[]string, error) {
 	id, ok := parseID(requestID)
@@ -276,6 +298,10 @@ func (s *session) submission(ctx context.Context, requestID string, seq int) (*o
 		values, err := r.in.Open(sub.Enc, sub.Ct)
 		if err != nil {
 			return nil, client.RequestSubmission{}, nil, CodeIntegrity // damaged: it can only be discarded
+		}
+		shown := s.answers[answerID{r.id, sub.Seq}]
+		if shown == nil || !bytes.Equal(shown.enc, sub.Enc) || !bytes.Equal(shown.ct, sub.Ct) {
+			return nil, client.RequestSubmission{}, nil, CodeChanged
 		}
 		return r, sub, values, nil
 	}
@@ -299,17 +325,22 @@ func (s *session) revealSubmission(ctx context.Context, requestID string, seq, i
 
 // acceptSubmission imports a submission as a new login in the request's target vault (titled after the purpose
 // unless a title is given), then deletes it at the server, also if this device has not read the item back yet: a second
-// import would double it. It returns the new item's id.
+// import would double it. After a deletion that failed, the next attempt only deletes. It returns the new item's id.
 func (s *session) acceptSubmission(ctx context.Context, requestID string, seq int, title *string) (string, error) {
 	r, sub, values, err := s.submission(ctx, requestID, seq)
 	if err != nil {
 		return "", err
+	}
+	shown := s.answers[answerID{r.id, sub.Seq}]
+	if shown.item != "" {
+		return shown.item, s.conn.DeleteRequestSubmission(ctx, r.id, sub.Seq)
 	}
 	id, err := s.add(ctx, logs.ID(r.in.Vault()), devicelayer.SubmissionItem(r.id, r.in.Form(), sub.Received, values,
 		strings.TrimSpace(password(title))))
 	if stored(err) != nil {
 		return "", err
 	}
+	shown.item = id
 	return id, errors.Join(err, s.conn.DeleteRequestSubmission(ctx, r.id, sub.Seq))
 }
 

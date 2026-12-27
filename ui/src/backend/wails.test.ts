@@ -9,11 +9,15 @@ import type { LinksBackend } from './links-types';
 import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AdminBackend } from './types';
+import type { SharingBackend } from './sharing-types';
+import type { ExportBackend } from './export-types';
 import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
 import type { ConsentBackend } from './consent-types';
+import type { EmergencyBackend } from './emergency-types';
+import type { ForksBackend } from './forks-types';
 import type { IdPBackend } from './idp-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { BROKEN_EVENT, codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
@@ -74,6 +78,7 @@ const cases: [keyof VaultBackend, string, unknown[]][] = [
   ['getVersionAttachments', 'GetVersionAttachments', ['i', 1]],
   ['saveVersionAttachment', 'SaveVersionAttachment', ['i', 1, 'a']],
   ['getSecurityReport', 'GetSecurityReport', []],
+  ['getSignInPlaces', 'GetSignInPlaces', []],
   ['getAlerts', 'GetAlerts', []],
   ['resolveAlert', 'ResolveAlert', ['a', 'acknowledge']],
   ['getBrokenChain', 'GetBrokenChain', []],
@@ -87,6 +92,9 @@ const sshCases: [keyof SshAgentBackend, string, unknown[]][] = [
   ['getKey', 'GetSshKey', ['i']],
   ['setKey', 'SetSshKey', ['i', { load: 'always', lifetimeMinutes: 60, onDemand: true }]],
   ['copyPublicKey', 'CopySshPublicKey', ['i']],
+  ['generateKey', 'GenerateSshKey', ['v', 'GitHub', 'laptop', 'ed25519']],
+  ['saveKey', 'SaveSshKey', ['i', '1234']],
+  ['setUpGitSigning', 'SetUpSshGitSigning', ['i', 'SHA256:x']],
   ['getLog', 'GetSshLog', []],
   ['getConfirmation', 'GetSshConfirmation', []],
   ['answerConfirmation', 'AnswerSshConfirmation', ['1', 'deny']],
@@ -117,6 +125,23 @@ const adminCases: [keyof AdminBackend, string, unknown[]][] = [
   ['approveProposal', 'ApproveProposal', ['o', 'p']],
   ['withdrawProposal', 'WithdrawProposal', ['o', 'p', true]],
   ['releaseOrg', 'ReleaseOrg', ['o']],
+  ['createOrg', 'CreateOrg', ['Familie']],
+  ['joinOrg', 'JoinOrg', ['symbolon-org:a', 'Familie']],
+  ['invite', 'InviteMember', ['o']],
+  ['copyInvitation', 'CopyInvitation', ['symbolon-org:a']],
+  ['meetApplicant', 'MeetApplicant', ['o', 'a']],
+  ['admit', 'AdmitMember', ['o', 'a', 'Familie', '1 2']],
+  ['setRole', 'SetMemberRole', ['o', 'a', 'admin']],
+  ['removeMember', 'RemoveMember', ['o', 'a']],
+  ['previewOffboard', 'PreviewOffboard', ['o', 'a']],
+  ['offboard', 'OffboardMember', ['o', 'a']],
+  ['setGroup', 'SetOrgGroup', ['o', '', 'Familie', ['a'], []]],
+  ['previewPolicy', 'PreviewOrgPolicy', ['o', { export: 'false' }]],
+  ['proposePolicy', 'ProposeOrgPolicy', ['o']],
+  ['setThreshold', 'SetOrgThreshold', ['o', 2]],
+  ['grantVaultAdmins', 'GrantVaultAdmins', ['o']],
+  ['compareDirectory', 'CompareDirectory', ['o', { names: 'mia', url: '', group: '', token: '' }]],
+  ['resetIdP', 'ResetIdPAccount', ['o', 'a']],
 ];
 
 /** The LinksBackend methods (OI-170) and the arguments each one passes through. */
@@ -154,10 +179,20 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
   ['removeKeyStoreCopy', 'RemoveKeyStoreCopy', ['1234']],
   ['registerKeyAuthority', 'RegisterKeyAuthority', ['1234', 'YubiKey 5 Series']],
   ['declineKeyAuthority', 'DeclineKeyAuthority', ['id']],
+  ['readKeyPasskeys', 'ReadKeyPasskeys', ['1234', 'YubiKey A']],
+  ['setKeyPasskey', 'SetKeyPasskey', ['item', 'YubiKey A', true]],
 ];
 
 /** The AgentBackend methods (spec/23 §5). */
 const agentCases: [keyof AgentBackend, string, unknown[]][] = [
+  ['list', 'GetAgents', []],
+  ['openWindow', 'OpenAgentWindow', []],
+  ['copyCommand', 'CopyAgentCommand', []],
+  ['waiting', 'GetWaitingMachines', []],
+  ['compare', 'CompareAgentMachine', ['m', 'ABCD']],
+  ['choices', 'GetAgentChoices', ['v']],
+  ['save', 'SaveAgent', [{ agentId: '', name: 'build', vaultId: 'v', expiresDays: 30, secrets: [] }]],
+  ['revoke', 'RevokeAgent', ['i1']],
   ['getRequests', 'GetAgentRequests', []],
   ['answer', 'AnswerAgentRequest', ['r', 'h', 'approve']],
 ];
@@ -195,6 +230,8 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['startConfirmation', 'StartConfirmation', []],
   ['awaitConfirmation', 'AwaitConfirmation', []],
   ['cancelConfirmation', 'CancelConfirmation', []],
+  ['getAccountHistory', 'GetAccountHistory', []],
+  ['confirmByHistory', 'ConfirmByHistory', ['h', 'exact']],
   ['getConfirmationRequest', 'GetConfirmationRequest', ['c']],
   ['approveConfirmation', 'ApproveConfirmation', ['c', 'd']],
   ['getAccount', 'GetAccount', []],
@@ -206,6 +243,18 @@ const transparencyCases: [keyof TransparencyBackend, string, unknown[]][] = [
   ['getTransparency', 'GetTransparency', []],
   ['setWitnesses', 'SetWitnesses', [['ab'], 1]],
   ['confirmGeneration', 'ConfirmGeneration', [2]],
+  ['saveEvidence', 'SaveTransparencyEvidence', []],
+];
+
+/** The ForksBackend methods (spec/03 FR-4…FR-8). */
+const forkCases: [keyof ForksBackend, string, unknown[]][] = [
+  ['getAccountFork', 'GetAccountFork', []],
+  ['acceptAccountFork', 'AcceptAccountFork', []],
+  ['resolveAccountFork', 'ResolveAccountFork', ['code', ['a']]],
+  ['reupload', 'Reupload', []],
+  ['getLogFork', 'GetLogFork', ['fork:vault:v']],
+  ['acceptLogFork', 'AcceptLogFork', ['fork:vault:v']],
+  ['resolveLogFork', 'ResolveLogFork', ['fork:vault:v']],
 ];
 
 /** The ImportBackend methods (spec/11 IE-24, OI-103). */
@@ -224,10 +273,30 @@ const consentCases: [keyof ConsentBackend, string, unknown[]][] = [
 
 const contactCases: [keyof ContactsBackend, string, unknown[]][] = [
   ['listContacts', 'ListContacts', []],
+  ['addContact', 'AddContact', ['bob']],
   ['verifyContact', 'VerifyContact', ['a', '1 2']],
   ['checkContact', 'CheckContact', ['a']],
   ['acceptKeyChange', 'AcceptKeyChange', ['a', '1 2']],
   ['acceptContactResolution', 'AcceptContactResolution', ['a', 'h']],
+];
+
+/** The SharingBackend methods (spec/05 §8). */
+const sharingCases: [keyof SharingBackend, string, unknown[]][] = [
+  ['createVault', 'CreateVault', ['Haus', 'shared', '']],
+  ['getAccess', 'GetVaultAccess', ['v']],
+  ['share', 'ShareVault', ['v', 'a', 'read', '']],
+  ['shareWithGroup', 'ShareVaultWithGroup', ['v', 'o', 'g', ['a'], 'write']],
+  ['previewRemoval', 'PreviewUnshare', ['v', ['a']]],
+  ['remove', 'UnshareVault', ['v', ['a']]],
+  ['getReads', 'GetVaultReads', ['v']],
+  ['setUpEmergencyAccess', 'SetUpBreakGlass', ['v', 'a', 'read', 3600, 14_400]],
+  ['endEmergencyAccess', 'EndBreakGlass', ['v', 'a']],
+  ['requestAccess', 'RequestAccess', ['v', 'read', '', 'Umzug', false]],
+  ['getOwnRequests', 'GetOwnAccessRequests', []],
+  ['grantRequest', 'GrantRequest', ['v', 'r', 'h', 'read', '']],
+  ['denyRequest', 'DenyRequest', ['v', 'r']],
+  ['getVaultRelease', 'GetVaultRelease', ['waits:v']],
+  ['releaseVault', 'ReleaseVault', ['waits:v']],
 ];
 
 /** The IdPBackend methods (spec/24 IP-8a, OI-250). */
@@ -237,8 +306,24 @@ const idpCases: [keyof IdPBackend, string, unknown[]][] = [
   ['cancelIdPLogin', 'CancelIdPLogin', []],
 ];
 
+/** The EmergencyBackend methods (spec/12). */
+const exportCases: [keyof ExportBackend, string, unknown[]][] = [['exportData', 'ExportData', ['csv', ['v'], '1234']]];
+
+/** The EmergencyBackend methods (spec/12). */
+const emergencyCases: [keyof EmergencyBackend, string, unknown[]][] = [
+  ['getEmergency', 'GetEmergency', []],
+  ['setupEmergency', 'SetupEmergency', [['a', 'b'], 2, 14]],
+  ['finishEmergency', 'FinishEmergency', []],
+  ['revokeEmergency', 'RevokeEmergency', []],
+  ['requestEmergency', 'RequestEmergency', ['a']],
+  ['approveEmergency', 'ApproveEmergency', ['r', 'h']],
+  ['openEmergency', 'OpenEmergency', ['r', 'robin']],
+  ['switchAccount', 'SwitchAccount', ['a']],
+  ['removeAccount', 'RemoveAccount', ['a']],
+];
+
 /** Every Go method the sub-backends call. */
-const surface = [cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, consentCases, idpCases].flatMap((list) =>
+const surface = [exportCases, cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, sharingCases, consentCases, idpCases, emergencyCases, forkCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -261,6 +346,27 @@ describe('WailsBackend', () => {
     expect(calls).toEqual([[goName, args]]);
   });
 
+  it.each(exportCases)('exporter.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const exporter = new WailsBackend(bound, noEvents).exporter as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(exporter[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(forkCases)('forks.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const forks = new WailsBackend(bound, noEvents).forks as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(forks[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(emergencyCases)('emergency.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const emergency = new WailsBackend(bound, noEvents).emergency as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(emergency[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
   it.each(idpCases)('idp.%s calls %s with its arguments', async (method, goName, args) => {
     const { bound, calls } = fakeBound();
     const idp = new WailsBackend(bound, noEvents).idp as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
@@ -279,6 +385,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const contacts = new WailsBackend(bound, noEvents).contacts as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(contacts[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(sharingCases)('sharing.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const sharing = new WailsBackend(bound, noEvents).sharing as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(sharing[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

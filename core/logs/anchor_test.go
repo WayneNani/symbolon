@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -32,11 +33,16 @@ func TestRule_AN_StaleIdentity(t *testing.T) {
 	_, err = v.OpenTK(alice.identity(), alice.id, stale.Hash(), nil)
 	wantRule(t, err, ErrAnchorPending, "AN-1")
 	// The rotating client sees the stale object relative to its pre-rotation position (AN-2).
-	wantRule(t, StaleSince(w.entries, uint64(len(w.entries)-2), alice.idents[0].Kid()), ErrStaleIdentity, "AN-2")
-	ok0(t, StaleSince(w.entries, stale.Seq, alice.idents[0].Kid()))
-	ok0(t, StaleSince(w.entries, 0, alice.idents[1].Kid()))
+	cur, old := alice.idents[1].Kid(), alice.idents[0].Kid()
+	wantRule(t, StaleSince(w.entries, stale.Seq-1, cur, old), ErrStaleIdentity, "AN-2")
+	ok0(t, StaleSince(w.entries, stale.Seq, cur, old))
+	ok0(t, StaleSince(w.entries, 0, cur))
+	byBob := w.draftAt(TypeAnchor, AnchorBody{}, "bob", 0, LogRef{}) // anchors nothing of alice
+	wantRule(t, StaleSince(append(slices.Clone(w.entries), byBob), stale.Seq-1, cur, old), ErrStaleIdentity, "AN-2")
 	// Alice re-anchors with her new identity: the obligation is cleared.
 	w.add(TypeAnchor, AnchorBody{}, "alice")
+	ok0(t, StaleSince(w.entries, stale.Seq-1, cur, old)) // also for a device that has not validated the stale object
+	wantRule(t, StaleSince(append(slices.Clone(w.entries), stale), stale.Seq-1, cur, old), ErrStaleIdentity, "AN-2")
 	v, err = ReplayVault(w.log.ID, w.dir, w.entries)
 	ok0(t, err)
 	if v.Head() != w.entries[len(w.entries)-1].Ref() {

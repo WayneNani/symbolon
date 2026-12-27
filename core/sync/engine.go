@@ -417,6 +417,13 @@ type Fork struct {
 	Own, Served   *logs.Entry
 	OwnSigners    []ID // authorities of the own copy that signed Own
 	ServedSigners []ID // authorities of the own copy that signed Served (the served branch replayed before)
+	// Keep is the served branch from genesis, validated.
+	Keep []*logs.Entry
+}
+
+// Same reports whether f is the fork o with the same end of the served branch: what the user saw as o.
+func (f Fork) Same(o Fork) bool {
+	return f.Own.Hash() == o.Own.Hash() && f.Keep[len(f.Keep)-1].Hash() == o.Keep[len(o.Keep)-1].Hash()
 }
 
 // AcceptResolution lets the user of this device move its account log to the branch the server serves when that
@@ -450,7 +457,7 @@ func (e *Engine) AcceptResolution(ctx context.Context, d *account.Device, confir
 		}
 		mine, _ := own.Entry(f)
 		if !confirm(Fork{Seq: f, Own: mine, Served: served[f], OwnSigners: signers(own, mine),
-			ServedSigners: signers(own, served[f])}) {
+			ServedSigners: signers(own, served[f]), Keep: served}) {
 			return ErrDeclined
 		}
 		res, err := d.AcceptResolution(served)

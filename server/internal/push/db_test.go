@@ -77,7 +77,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("round: %d %v", sent, err)
 	}
 	pt, err := crypto.WebPushOpen(sl.priv, sl.auth, p.bodies["/ok"])
-	if err != nil || string(pt) != string(Ping) {
+	if err != nil || string(pt) != string(ping(nil)) {
 		t.Fatalf("laptop got %q %v", pt, err)
 	}
 	if _, err := crypto.WebPushOpen(sp.priv, sp.auth, p.bodies["/ok"]); err == nil {

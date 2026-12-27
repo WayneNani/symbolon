@@ -1,9 +1,11 @@
 // Package push sends the content-free pings of spec/17 (AP 3.8): the validation of subscription endpoints against
 // the operator's push origins (NT-8), an HTTP client that reaches only public addresses (NT-17), and the notifier
-// that claims pending subscriptions from the database and sends one constant, encrypted ping to each (NT-15, NT-16).
+// that claims pending subscriptions from the database and sends one encrypted ping of constant size to each (NT-15,
+// NT-16).
 //
-// The server sends nothing unless the operator lists push origins (NT-19). A ping carries no information: its
-// plaintext is LABEL("push-sync") for every subscription, encrypted to the subscription's keys (NT-4).
+// The server sends nothing unless the operator lists push origins (NT-19). A ping carries no information in clear: its
+// plaintext is LABEL("push-sync") and a slot that holds zeros or the hint of an open agent request, which only the
+// account's devices can open, encrypted to the subscription's keys (NT-4).
 package push
 
 import (

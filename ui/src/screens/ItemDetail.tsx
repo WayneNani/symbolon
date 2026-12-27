@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
 import {
+  SIGN_IN_KINDS,
   errorCode,
   type AttachmentView,
   type FieldView,
@@ -30,6 +31,9 @@ export interface ItemDetailProps {
   vaults: VaultSummary[];
   onEdit: (item: ItemDetail) => void;
   onChanged: () => void;
+  onTag: (tag: string) => void;
+  /** Shows every login with a way to sign in at the place. */
+  onPlace: (place: string) => void;
   /** Called after the item was moved to the trash (the item view closes). */
   onTrashed: () => void;
 }
@@ -53,6 +57,8 @@ function Detail({
   vaults,
   onEdit,
   onChanged,
+  onTag,
+  onPlace,
   onTrashed,
   onReload,
 }: Omit<ItemDetailProps, 'itemId'> & { item: ItemDetail; onReload: () => void }) {
@@ -120,7 +126,7 @@ function Detail({
 
       {supported ? (
         <>
-          <Fields item={item} />
+          <Fields item={item} onTag={onTag} onPlace={onPlace} />
           {item.type === 'ssh-key' && <SshKeySection itemId={item.id} />}
           {item.type === 'login' && <AutoTypeSection itemId={item.id} />}
           <Attachments item={item} editable={editable} onReload={onReload} />
@@ -201,7 +207,7 @@ function Pill({ icon, children }: { icon: 'users' | 'history'; children: ReactNo
   );
 }
 
-function Fields({ item }: { item: ItemDetail }) {
+function Fields({ item, onTag, onPlace }: { item: ItemDetail } & Pick<ItemDetailProps, 'onTag' | 'onPlace'>) {
   const { t, relative } = useI18n();
   const backend = useBackend();
   const fail = useFailure();
@@ -226,6 +232,7 @@ function Fields({ item }: { item: ItemDetail }) {
             <dd className="m-0" />
           </Row>
         )}
+        {item.signIn.length > 0 && <SignInRow item={item} onPlace={onPlace} />}
         {item.urls.map((url, index) => (
           <Row key={url} label={t('detail.url')}>
             <dd className="m-0 truncate text-accent">{url}</dd>
@@ -252,13 +259,64 @@ function Fields({ item }: { item: ItemDetail }) {
           <Row label={t('detail.tags')}>
             <dd className="col-span-2 m-0 flex flex-wrap gap-1">
               {item.tags.map((tag) => (
-                <Badge key={tag}>{tag}</Badge>
+                <button
+                  key={tag}
+                  type="button"
+                  aria-label={t('detail.tagLabel', { tag })}
+                  onClick={() => {
+                    onTag(tag);
+                  }}
+                >
+                  <Badge>{tag}</Badge>
+                </button>
               ))}
             </dd>
           </Row>
         )}
       </dl>
     </>
+  );
+}
+
+/** The ways to sign in (spec/04 IT-16): those in the item, then the documented ones, each kind once with its places. */
+function SignInRow({ item, onPlace }: { item: ItemDetail } & Pick<ItemDetailProps, 'onPlace'>) {
+  const { t } = useI18n();
+  const kinds = SIGN_IN_KINDS.filter((kind) => item.signIn.some((way) => way.kind === kind));
+  return (
+    <Row label={t('signin.title')}>
+      <dd className="col-span-2 m-0">
+        <ul className="m-0 grid list-none gap-1 p-0">
+          {(['totp', 'passkey'] as const).map(
+            (own) =>
+              item[own] !== null && (
+                <li key={`own-${own}`}>
+                  {t(`signin.own.${own}`)} <span className="text-muted">{t('signin.own')}</span>
+                </li>
+              ),
+          )}
+          {kinds.map((kind) => (
+            <li key={kind} className="flex flex-wrap items-center gap-1.5">
+              {t(`signin.kind.${kind}`)}
+              {item.signIn
+                .filter((way) => way.kind === kind && way.where !== '')
+                .map(({ where }) => (
+                  <button
+                    key={where}
+                    type="button"
+                    aria-label={t('signin.placeLabel', { place: where })}
+                    onClick={() => {
+                      onPlace(where);
+                    }}
+                  >
+                    <Badge tone="accent">{where}</Badge>
+                  </button>
+                ))}
+              {(kind === 'phone' || kind === 'email') && <Badge tone="warn">{t('signin.weak')}</Badge>}
+            </li>
+          ))}
+        </ul>
+      </dd>
+    </Row>
   );
 }
 

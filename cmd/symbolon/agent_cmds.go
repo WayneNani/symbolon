@@ -10,15 +10,15 @@ import (
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
-	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/agentclient"
 	"github.com/WayneNani/symbolon/internal/broker/job"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // AI agents (spec/23, docs/agents.md): the human registers an agent identity (a machine) with the secrets it may
@@ -47,11 +47,6 @@ func cmdAgent(ctx context.Context, e *env, args []string) error {
 		return agentRequest(ctx, e, args[1:])
 	}
 	return usageErr(agentUsage)
-}
-
-// agentAnswer is the answer to the machine request of a registered agent: a hint that it is an agent (no vault).
-type agentAnswer struct {
-	Agent bool `cbor:"agent"`
 }
 
 // secretSpec is one --secret of 'agent register': HANDLE=ITEM[#FIELD|#totp]@HOST[,HOST…][+plain][/WINDOW].
@@ -110,8 +105,12 @@ func addBrokers(specs []secretSpec, brokers, sshBrokers []string) error {
 	return nil
 }
 
-// itemOrBroker checks that a secret names either an item or a broker.
+// itemOrBroker checks that a secret names either an item or a broker, and a window its kind may have (AG-2).
 func (sp secretSpec) itemOrBroker() error {
+	if sp.window > items.MaxAgentWindowShort && (sp.plain || sp.broker != "") {
+		return usageErr("--secret %s: more than 1h is possible only for a value that symbolon-proxy injects "+
+			"(no +plain, no broker)", sp.handle)
+	}
 	if sp.broker == "" {
 		if sp.item == "" {
 			return usageErr("--secret %s names no item (only a secret with --broker has none)", sp.handle)
@@ -203,7 +202,7 @@ func addRules(specs []secretSpec, allows []string) error {
 const totpField = "totp"
 
 // parseSecretSpec parses a --secret value. Hosts are lowercased, sorted and deduplicated; the window is a duration
-// of at most one hour.
+// of at most twelve hours.
 func parseSecretSpec(s string) (secretSpec, error) {
 	bad := usageErr("invalid --secret %q (HANDLE=ITEM[#FIELD|#totp]@HOST[,HOST…][+plain][/WINDOW])", s)
 	handle, rest, _ := strings.Cut(s, "=") // without "=" the handle is the whole value and rest is empty
@@ -325,13 +324,7 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	if err := x.compareMachine(req); err != nil {
 		return err
 	}
-	if err := x.conn.RegisterMachine(ctx, req.Machine, req.Bundle); err != nil {
-		return err
-	}
 	kid := req.Bundle.Kid()
-	if err := x.eng.PinMachine(req.Machine, kid); err != nil {
-		return err
-	}
 	title := *name
 	if title == "" {
 		title = req.Name
@@ -340,60 +333,37 @@ func agentRegister(ctx context.Context, e *env, args []string) error {
 	if ttl > 0 {
 		rec.Expires = e.clock() + ttl
 	}
-	item, err := x.agentRecordItem(v, req.Machine)
-	if err != nil {
-		return err
-	}
-	if err := x.writeAgentRecord(ctx, v, item, title, rec); err != nil {
-		return err
-	}
-	if pending {
-		answer, _ := cbor.Marshal(agentAnswer{Agent: true}) // fixed types always encode
-		if err := x.conn.CompleteMachineRequest(ctx, req.Machine, answer); err != nil {
+	err = x.layer().RegisterAgent(ctx, x.conn, req, pending, func() error {
+		item, err := x.agentRecordItem(v, req.Machine)
+		if err != nil {
 			return err
 		}
+		seen, _ := x.eng.VaultState(v).Lookup(items.ID(item)) // zero for a new item
+		return x.writeItemWith(ctx, v, item, devicelayer.AgentBuild(title, rec, seen))
+	})
+	if errors.Is(err, devicelayer.ErrItemChanged) {
+		return errChanged
+	}
+	if err != nil {
+		return err
 	}
 	fmt.Fprintf(e.stdout, "Registered agent %q (%s) with %d secrets in %s.\n", title, shortID(req.Machine),
 		len(secrets), *vaultName)
 	return nil
 }
 
-// writeAgentRecord writes the record of an agent as a new item or into the item of its live record, which keeps its
-// other content (notes, tags). A record that another device changed since it was read is not replaced.
-func (x *device) writeAgentRecord(ctx context.Context, v, item logs.ID, title string, rec *items.AgentRecord) error {
-	seen, _ := x.eng.VaultState(v).Lookup(items.ID(item)) // zero for a new item
-	return x.writeItemWith(ctx, v, item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
-		if cur == nil {
-			return &items.Plain{Type: items.TypeAgent, Title: title, Agent: rec}, nil
-		}
-		cp, err := seenOnly(cur, seen)
-		if err != nil {
-			return nil, err
-		}
-		q := *cp
-		q.Title, q.Agent = title, rec
-		return carryAttachments(k, cur, &q)
-	})
-}
-
 // compareMachine makes the user type the fingerprint of a machine compared for the first time (MK-2, AG-1); a
 // pinned machine must present the pinned key.
 func (x *device) compareMachine(req *machine.Request) error {
-	kid := req.Bundle.Kid()
-	pin, pinned := x.eng.MachinePin(req.Machine)
-	if pinned {
-		if pin.Kid != kid {
-			return fmt.Errorf("%w: machine %s presents another key than the one compared before", crypto.ErrKeyChanged,
-				shortID(req.Machine))
-		}
-		return nil
+	if known, err := x.layer().Compared(req.Machine, req.Bundle); known || err != nil {
+		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Machine %q (%s) asks to become an agent of this account.\n", req.Name, shortID(req.Machine))
 	typed, err := x.e.line("Type the fingerprint that 'symbolon machine init' printed on the agent's host: ")
 	if err != nil {
 		return err
 	}
-	return machine.MatchFingerprint(typed, kid)
+	return machine.MatchFingerprint(typed, req.Bundle.Kid())
 }
 
 // agentSecrets resolves the items of the --secret values in the vault (each must exist and hold the field) and the
@@ -414,26 +384,17 @@ func (x *device) agentSecrets(ctx context.Context, v logs.ID, specs []secretSpec
 		if err != nil {
 			return nil, err
 		}
-		if err := x.ownSecret(v, id, p); err != nil {
-			return nil, err
-		}
-		if sp.totp {
-			if _, err := agent.TOTPOf(p); err != nil {
-				return nil, cliError(fmt.Sprintf("item %q has no TOTP configuration for --secret %s", p.Title, sp.handle))
-			}
-			out = append(out, items.AgentSecret{Handle: sp.handle, Item: items.ID(id), Hosts: sp.hosts, Plain: true,
-				Window: sp.window, TOTP: true})
-			continue
-		}
-		val, err := agent.Value(p, sp.field)
+		sec := items.AgentSecret{Handle: sp.handle, Item: items.ID(id), Field: sp.field, Hosts: sp.hosts, Plain: sp.plain,
+			Window: sp.window, Allow: sp.allow, TOTP: sp.totp}
+		short, err := x.layer().CheckAgentSecret(v, sec)
 		if err != nil {
-			return nil, cliError(fmt.Sprintf("item %q has no value for --secret %s", p.Title, sp.handle))
+			return nil, secretRefused(err, p.Title, sp)
 		}
-		if err := x.shortValue(sp, len(val)); err != nil {
-			return nil, err
+		if short {
+			fmt.Fprintf(x.e.stderr, "Note: the value for --secret %s is shorter than %d bytes; only plain mode can use it, "+
+				"requests through symbolon-proxy will be refused.\n", sp.handle, agent.MinProxyValue)
 		}
-		out = append(out, items.AgentSecret{Handle: sp.handle, Item: items.ID(id), Field: sp.field, Hosts: sp.hosts,
-			Plain: sp.plain, Window: sp.window, Allow: sp.allow})
+		out = append(out, sec)
 	}
 	slices.SortFunc(out, func(a, b items.AgentSecret) int { return strings.Compare(a.Handle, b.Handle) })
 	for i := 1; i < len(out); i++ {
@@ -444,18 +405,20 @@ func (x *device) agentSecrets(ctx context.Context, v logs.ID, specs []secretSpec
 	return out, nil
 }
 
-// ownSecret refuses an item of a shared vault whose current revision another account wrote: every request for it would
-// be refused (AG-9).
-func (x *device) ownSecret(v, item logs.ID, p *items.Plain) error {
-	rev, err := x.eng.Open(v, item)
-	if err != nil {
-		return err
-	}
-	if logs.ID(rev.Header.Author.Account) != x.d.Log().Account() {
+// secretRefused says why an agent cannot use an item for a --secret and what to do about it.
+func secretRefused(err error, title string, sp secretSpec) error {
+	switch {
+	case errors.Is(err, devicelayer.ErrSecretAuthor):
 		return cliError(fmt.Sprintf("item %q was last written by another account; check it and save it again with "+
-			"'symbolon item edit' before an agent can use it (23 AG-9)", p.Title))
+			"'symbolon item edit' before an agent can use it (23 AG-9)", title))
+	case errors.Is(err, devicelayer.ErrSecretShort):
+		return cliError(fmt.Sprintf("the value for --secret %s is shorter than %d bytes: symbolon-proxy cannot "+
+			"protect it (an API that echoes text would reveal it); use a longer token or add +plain to release it to "+
+			"the agent process", sp.handle, agent.MinProxyValue))
+	case sp.totp:
+		return cliError(fmt.Sprintf("item %q has no TOTP configuration for --secret %s", title, sp.handle))
 	}
-	return nil
+	return cliError(fmt.Sprintf("item %q has no value for --secret %s", title, sp.handle))
 }
 
 // brokerOf resolves the broker of a secret (AG-17): a machine of the account that is not revoked, whose id starts
@@ -492,22 +455,6 @@ func (x *device) brokerOf(ctx context.Context, sp secretSpec) (*items.AgentBroke
 	return found[0], nil
 }
 
-// shortValue handles a value shorter than agent.MinProxyValue (23 PX-12): symbolon-proxy cannot protect it, so a
-// secret without +plain is refused and one with +plain gets a note that requests in proxy mode will be refused.
-func (x *device) shortValue(sp secretSpec, n int) error {
-	if n >= agent.MinProxyValue {
-		return nil
-	}
-	if !sp.plain {
-		return cliError(fmt.Sprintf("the value for --secret %s is shorter than %d bytes: symbolon-proxy cannot "+
-			"protect it (an API that echoes text would reveal it); use a longer token or add +plain to release it to "+
-			"the agent process", sp.handle, agent.MinProxyValue))
-	}
-	fmt.Fprintf(x.e.stderr, "Note: the value for --secret %s is shorter than %d bytes; only plain mode can use it, "+
-		"requests through symbolon-proxy will be refused.\n", sp.handle, agent.MinProxyValue)
-	return nil
-}
-
 // agentRecordItem returns the item of the live record of a machine in the vault, or a new id. A record in another vault
 // is an error: with two records every request of the machine would be refused as ambiguous (AG-6 d).
 func (x *device) agentRecordItem(v, m logs.ID) (logs.ID, error) {
@@ -515,37 +462,18 @@ func (x *device) agentRecordItem(v, m logs.ID) (logs.ID, error) {
 	if err != nil {
 		return logs.ID{}, err
 	}
-	cands, err := x.agentCandidates(vaults)
+	f, ok, err := x.layer().AgentOf(vaults, m)
 	if err != nil {
 		return logs.ID{}, err
 	}
-	f, err := agent.FindRecord(cands, x.d.Log().Account(), m)
-	if errors.Is(err, agent.ErrNoRecord) {
+	if !ok {
 		return logs.NewID(), nil
-	}
-	if err != nil {
-		return logs.ID{}, err
 	}
 	if f.Vault != v {
 		return logs.ID{}, cliError(fmt.Sprintf("this machine is already the agent %q in vault %s; name that vault with "+
 			"--vault, or run 'symbolon agent revoke' first", f.Name, x.vaultName(f.Vault)))
 	}
 	return f.Item, nil
-}
-
-// agentCandidates returns the items of vaults with their authors as candidates of a record lookup.
-func (x *device) agentCandidates(vaults []logs.ID) ([]agent.Candidate, error) {
-	var out []agent.Candidate
-	for _, v := range vaults {
-		es, err := x.entries(v)
-		if err != nil {
-			return nil, err
-		}
-		for _, en := range es {
-			out = append(out, agent.Candidate{Vault: v, Item: en.id, Author: en.author, Plain: en.plain})
-		}
-	}
-	return out, nil
 }
 
 // readVaults returns the vaults this device reads, in which it looks for agent records (AG-6 a): the personal vault,
@@ -579,7 +507,7 @@ func (x *device) agentViews(ctx context.Context) ([]logs.ID, []sync.AgentRequest
 	return vaults, vs, err
 }
 
-// agentList prints the open agent requests (AG-10); refused ones with the reason.
+// agentList prints the open agent requests (AG-10), refused ones with the reason, and the account's agents.
 func agentList(ctx context.Context, e *env, args []string) error {
 	if _, err := parse(flags(e, "agent list", ""), args); err != nil {
 		return err
@@ -588,16 +516,23 @@ func agentList(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, vs, err := x.agentViews(ctx)
+	vaults, vs, err := x.agentViews(ctx)
 	if err != nil {
 		return err
 	}
 	if len(vs) == 0 {
 		fmt.Fprintln(e.stdout, "No open agent requests.")
-		return nil
 	}
 	for _, v := range vs {
 		printAgentView(e, v)
+	}
+	agents, err := x.layer().Agents(ctx, x.conn, vaults)
+	if err != nil {
+		return err
+	}
+	for _, a := range agents {
+		fmt.Fprintf(e.stdout, "Agent %s  machine %s  vault %s  %s\n", text.Display(a.Name), shortID(logs.ID(a.Record.ID)),
+			text.Display(x.vaultName(a.Vault)), a.State(e.clock()))
 	}
 	return nil
 }
@@ -622,7 +557,7 @@ func printAgentView(e *env, v sync.AgentRequestView) {
 		mode = "plaintext to the agent process"
 	}
 	allowed := describeRules(v.Secret.Allow, r.Mode)
-	window := (time.Duration(v.Granted) * time.Second).String() //nolint:gosec // G115: ≤ 3600
+	window := (time.Duration(v.Granted) * time.Second).String() //nolint:gosec // G115: ≤ items.MaxAgentWindow
 	title := oneLine(v.Title)
 	if v.Secret.TOTP {
 		title = "one-time code (TOTP) from " + title
@@ -631,14 +566,14 @@ func printAgentView(e *env, v sync.AgentRequestView) {
 		window = "until the code's period ends, at most " + window
 	}
 	if v.Secret.SSH() {
-		field = "SSH certificate of symbolon-broker " + shortID(logs.ID(v.Secret.Broker.Machine)) + " for host " + r.Host
+		field = "SSH certificate of symbolon-broker " + shortID(logs.ID(v.Secret.Broker.Machine)) + " for host " + r.Destination()
 		mode, allowed = sshMode(r.Mode)
 	}
 	fmt.Fprintf(e.stdout, "  agent:       %s (fingerprint %s)\n", oneLine(v.Agent.Name), v.Agent.Fingerprint())
 	fmt.Fprintf(e.stdout, "  code:        %s (confirmation code: compare it with the agent's output)\n",
 		r.ConfirmCode())
 	fmt.Fprintf(e.stdout, "  secret:      %s (%s, handle %s)\n", title, oneLine(field), oneLine(r.Handle))
-	fmt.Fprintf(e.stdout, "  destination: %s\n", oneLine(r.Host))
+	fmt.Fprintf(e.stdout, "  destination: %s\n", oneLine(r.Destination()))
 	if v.Secret.SSH() {
 		fmt.Fprintf(e.stdout, "  ssh key:     %s (generated by the agent side for this request)\n", r.SSHFingerprint())
 	}
@@ -734,7 +669,7 @@ func agentDecide(ctx context.Context, e *env, args []string, approve bool) error
 	return nil
 }
 
-// agentRevoke revokes an agent (AG-5): its record goes to the trash and the machine is revoked at the server.
+// agentRevoke revokes an agent (AG-5): its machine is revoked at the server and its record goes to the trash.
 func agentRevoke(ctx context.Context, e *env, args []string) error {
 	pos, err := parse(flags(e, "agent revoke", "<agent name | machine id prefix>"), args)
 	if err != nil {
@@ -754,54 +689,24 @@ func agentRevoke(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	cands, err := x.agentCandidates(vaults)
+	agents, err := x.layer().Agents(ctx, x.conn, vaults)
 	if err != nil {
 		return err
 	}
-	machines, err := x.conn.ListMachines(ctx)
-	if err != nil {
-		return err
-	}
-	var hits []agent.Candidate
-	for _, c := range cands {
-		if !agentNamed(c.Plain, pos[0]) {
-			continue
-		}
-		// In a shared vault others have agents, too: an own one was written by this account or runs on its machine.
-		own := slices.ContainsFunc(machines, func(m client.RegisteredMachine) bool {
-			return m.Machine == logs.ID(c.Plain.Agent.ID)
-		})
-		if own || c.Author == x.d.Log().Account() {
-			hits = append(hits, c)
-		}
-	}
+	hits := slices.DeleteFunc(agents, func(a devicelayer.Agent) bool {
+		return a.Name != pos[0] && !prefixOf(logs.ID(a.Record.ID), pos[0])
+	})
 	if len(hits) != 1 {
 		return usageErr("%d agents match %q", len(hits), pos[0])
 	}
-	c := hits[0]
-	if err := x.trashItem(ctx, c.Vault, c.Item, c.Plain); err != nil {
+	a := hits[0]
+	if err := x.layer().RevokeAgent(ctx, x.conn, a.Plain, func() error {
+		return x.trashItem(ctx, a.Vault, a.Item, a.Plain)
+	}); err != nil {
 		return err
 	}
-	m := logs.ID(c.Plain.Agent.ID)
-	if err := x.conn.RevokeMachine(ctx, m); err != nil {
-		return err
-	}
-	fmt.Fprintf(e.stdout, "Revoked agent %q (machine %s).\n", c.Plain.Title, shortID(m))
+	fmt.Fprintf(e.stdout, "Revoked agent %q (machine %s).\n", a.Name, shortID(logs.ID(a.Record.ID)))
 	return nil
-}
-
-// agentNamed reports whether p is a live agent record with the title or a machine id prefix name.
-func agentNamed(p *items.Plain, name string) bool {
-	if !listed(p) {
-		return false
-	}
-	if p.Type != items.TypeAgent {
-		return false
-	}
-	if p.Title == name {
-		return true
-	}
-	return prefixOf(logs.ID(p.Agent.ID), name)
 }
 
 // agentRequest asks for one secret in plain mode (AG-15) from the agent's host and prints the value; with --ssh it
@@ -844,7 +749,7 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 	if bc != nil {
 		asker.WithBroker(bc)
 	}
-	p := agent.Params{Handle: pos[0], Host: strings.ToLower(*host), Mode: agent.ModePlain,
+	p := agent.Params{Handle: pos[0], Hosts: []string{strings.ToLower(*host)}, Mode: agent.ModePlain,
 		Window: uint64(max(*window/time.Second, 0)), Purpose: *purpose}
 	var key *crypto.SSHKey
 	if *sshDir != "" {
@@ -855,7 +760,7 @@ func agentRequest(ctx context.Context, e *env, args []string) error {
 		printConfirm(e, r, m.Identity().Fingerprint())
 	})
 	if errors.Is(err, agent.ErrInvalid) {
-		return usageErr("invalid handle, host, window (1s…1h) or purpose (≤ 200 bytes, no control characters)")
+		return usageErr("invalid handle, host, window (1s…12h) or purpose (≤ 200 bytes, no control characters)")
 	}
 	if err != nil {
 		return err

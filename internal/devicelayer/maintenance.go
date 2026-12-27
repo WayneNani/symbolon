@@ -61,9 +61,9 @@ func (s *Session) PinOrgs(ctx context.Context) error {
 // of the superseded identity after the position validated before, ErrStaleIdentity). Logs that wait for another
 // account's anchor are left alone, a member that is no admin cannot anchor, and failures are reported, not fatal.
 // Org logs come before vaults: an org-owned vault validates only against an org log that does not wait for the own
-// anchor (VL-7, AN-1). It returns the orgs that the account waits to be admitted to again (sync.ErrInvited), which the
-// client shows on every run.
-func (s *Session) ResumeOrgAnchors(ctx context.Context) (invited []Org) {
+// anchor (VL-7, AN-1). It returns the orgs whose log did not sync, for the client to show: one that the account waits to be
+// admitted to again (sync.ErrInvited), or a log that forks.
+func (s *Session) ResumeOrgAnchors(ctx context.Context) (failed []OrgFailure) {
 	if s.Writable() != nil {
 		return nil
 	}
@@ -73,10 +73,10 @@ func (s *Session) ResumeOrgAnchors(ctx context.Context) (invited []Org) {
 	}
 	for _, o := range orgs {
 		_, err := s.Eng.SyncOrg(ctx, o.ID)
-		if errors.Is(err, sync.ErrInvited) {
-			invited = append(invited, o)
-		}
 		if !errors.Is(err, logs.ErrAnchorPending) {
+			if err != nil {
+				failed = append(failed, OrgFailure{Org: o, Err: err})
+			}
 			continue
 		}
 		if !s.ownAnchorPending(ctx, logs.LogID{Kind: logs.KindOrg, ID: o.ID}) {
@@ -87,7 +87,13 @@ func (s *Session) ResumeOrgAnchors(ctx context.Context) (invited []Org) {
 			s.Notice(fmt.Sprintf("org %s: re-anchoring failed: %s", o.Name, s.Describe(err)))
 		}
 	}
-	return invited
+	return failed
+}
+
+// OrgFailure is an org whose log did not sync.
+type OrgFailure struct {
+	Org
+	Err error
 }
 
 // ownAnchorPending reports whether a served log has an entry signed by a superseded identity of the own account
@@ -247,15 +253,21 @@ func FetchAccountLog(ctx context.Context, t sync.Transport, acct logs.ID) (*logs
 
 // CheckMark compares a freshly validated account log with the high-water mark of the persisted client state (FR-2,
 // CS-10): a log that does not contain it is a rollback or a fork (sync.ErrRollback, sync.ErrFork), found before
-// anything is restored. A state without a mark accepts any log.
+// anything is restored; a log that ends before it is a fork, too, if it parts from the copy of the device's own branch
+// (07 CS-13). A state without a mark accepts any log.
 func CheckMark(st *sync.ClientState, l *logs.AccountLog) error {
 	if st.Logs.Account.Hash == (logs.Hash{}) {
 		return nil
 	}
-	if err := l.Contains(st.Logs.Account); err != nil {
-		return Classify(err)
+	err := l.Contains(st.Logs.Account)
+	if errors.Is(err, logs.ErrRollback) {
+		if own, _ := st.AccountCopy(); own != nil {
+			if _, forked := own.ForkPoint(l.Entries()); forked {
+				return fmt.Errorf("%w: %w", sync.ErrFork, err)
+			}
+		}
 	}
-	return nil
+	return Classify(err)
 }
 
 // Classify maps the freshness errors of core/logs to those of core/sync (both stay in the chain); other errors pass
@@ -270,12 +282,16 @@ func Classify(err error) error {
 	return err
 }
 
-// AccountLog returns the account log to restore a device from: with own and a copy in the state, the copy of the
+// AccountLog returns the account log to restore a device from: the served log if the journal j holds this device's fork
+// resolution and the server holds it (ResolutionLog); else with own and a copy in the state, the copy of the
 // device's own branch (07 CS-13, validated by ClientState.AccountCopy), reported by onCopy; otherwise the served log,
 // which must hold the persisted high-water mark (CheckMark: sync.ErrRollback or sync.ErrFork otherwise). A state
 // without a copy (sync.MaxAccountCopy) falls back to the served log.
-func AccountLog(ctx context.Context, t sync.Transport, acct logs.ID, st *sync.ClientState, own bool) (
+func AccountLog(ctx context.Context, t sync.Transport, acct logs.ID, st *sync.ClientState, own bool, j *Journal) (
 	l *logs.AccountLog, onCopy bool, err error) {
+	if l, ok, err := ResolutionLog(ctx, t, acct, st, j); ok || err != nil {
+		return l, false, err
+	}
 	if own {
 		l, err := st.AccountCopy()
 		if err != nil {

@@ -32,12 +32,17 @@ import type { LinksBackend } from './links-types';
 import type { SecurityKeyBackend } from './securitykey-types';
 import type { SettingsBackend } from './settings-types';
 import type { AgentBackend } from './agent-types';
+import type { AccessRequest, SharingBackend } from './sharing-types';
 import type { SshAgentBackend } from './ssh-types';
 import type { TransparencyBackend } from './transparency-types';
 import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
 import type { ConsentBackend } from './consent-types';
+import type { EmergencyBackend } from './emergency-types';
+import type { ForksBackend } from './forks-types';
+import type { ExportBackend } from './export-types';
 import type { IdPBackend } from './idp-types';
+import type { FamilyBackend, OrgGroupView } from './family-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
 export const ITEM_TYPES = ['login', 'note', 'totp', 'card', 'identity', 'ssh-key', 'api-key', 'file'] as const;
@@ -92,6 +97,15 @@ export interface SetupState {
   keyStore: KeyStoreKind | null;
   /** The pairing code while kind is "pairing", else null. */
   code: string | null;
+  /** The accounts of this installation if there are several (EmergencyBackend.openEmergency), else empty. */
+  accounts: AccountChoice[];
+}
+
+/** An account of this installation; id is "" for its own one. */
+export interface AccountChoice {
+  id: string;
+  handle: string;
+  current: boolean;
 }
 
 export interface PairingRequest {
@@ -161,6 +175,10 @@ export interface Overview {
   /** Vaults that wait for the acceptance of their owner (consent-types.ts); moreWaiting: there are more. */
   waiting: number;
   moreWaiting: boolean;
+  /** The tags in use with the number of their items, the most used first. */
+  tags: { name: string; count: number }[];
+  /** The places of the ways to sign in, by name. */
+  places: string[];
 }
 
 export type ItemBadge = 'passkey' | '2fa' | 'shared' | 'exposed' | 'reused' | 'weak' | 'old';
@@ -182,7 +200,8 @@ export type ListScope =
   | { kind: 'all' }
   | { kind: 'favorites' }
   | { kind: 'recent' }
-  | { kind: 'vault'; vaultId: string };
+  | { kind: 'vault'; vaultId: string }
+  | { kind: 'tag'; tag: string };
 
 /** Filter chips of the item list. "passkey" means items with a stored passkey. */
 export const LIST_FILTERS = ['all', 'login', 'passkey', 'card', 'note', 'ssh-key', 'api-key'] as const;
@@ -215,6 +234,41 @@ export interface PasskeyView {
   userName: string | null;
   /** ISO 8601 timestamp or null. */
   lastUsed: string | null;
+}
+
+/** Ways to sign in that are outside the item (spec/04 IT-16), in the order the editor offers them. */
+export const SIGN_IN_KINDS = ['security-key', 'passkey', 'totp', 'push', 'phone', 'email', 'codes', 'other'] as const;
+export type SignInKind = (typeof SIGN_IN_KINDS)[number];
+
+export interface SignInWay {
+  kind: SignInKind;
+  /** The user's name of the place ("YubiKey A"), "" if they gave none. */
+  where: string;
+}
+
+/** A place with the logins that have a way there. */
+export interface SignInPlace {
+  name: string;
+  /** only: the login has no way elsewhere, so that without the place the user is locked out. */
+  items: { itemId: string; title: string; kinds: SignInKind[]; only: boolean }[];
+}
+
+/** The passkeys on a security key, and the logins that name the key for one that was not found on it. */
+export interface KeyPasskeys {
+  passkeys: KeyPasskey[];
+  missing: ItemSummary[];
+}
+
+export interface KeyPasskey {
+  /** What the key says; long names may be shortened. */
+  rpId: string;
+  user: string;
+  /** The writable logins of the website. */
+  items: ItemSummary[];
+  /** The login that the passkey belongs to, "" when the user has to say. */
+  itemId: string;
+  /** That login names the passkey already. */
+  known: boolean;
 }
 
 export interface AttachmentView {
@@ -253,6 +307,7 @@ export interface ItemDetail {
   tags: string[];
   totp: TotpView | null;
   passkey: PasskeyView | null;
+  signIn: SignInWay[];
   attachments: AttachmentView[];
   favorite: boolean;
   sharing: SharingState;
@@ -287,6 +342,7 @@ export type DiffPath =
   | 'notes'
   | 'totp'
   | 'passkey'
+  | 'signin'
   | 'ssh'
   | 'agent'
   | 'tag'
@@ -325,8 +381,8 @@ export interface DiffEntry {
   /** Stable for the same pair of versions; used for `revealDiffValue`. */
   id: string;
   path: DiffPath;
-  /** Kind of the field for path "field", otherwise null. */
-  fieldKind: FieldKind | null;
+  /** Kind of the field for path "field", of the way for "signin", otherwise null. */
+  fieldKind: FieldKind | SignInKind | null;
   /** User-defined field label; null means the default label of the kind (or no label for other paths). */
   label: string | null;
   kind: DiffKind;
@@ -369,14 +425,15 @@ export interface ItemDraft {
   fields: DraftField[];
   notes: string;
   tags: string[];
+  signIn: SignInWay[];
   /** Base32 TOTP secret. undefined keeps the stored secret (or none). */
   totpSecret: string | undefined;
 }
 
 /** Problems of a password (spec/10 §3–§5): they count towards the exit code of `symbolon health` as well. */
 export type SecurityProblem = 'exposed' | 'reused' | 'weak';
-/** Hints that are no problem (spec/10 §6, §7). */
-export type SecurityHint = 'old' | 'totp-available' | 'passkey-available';
+/** Hints that are no problem (spec/10 §6, §7, HE-28a). */
+export type SecurityHint = 'old' | 'totp-available' | 'passkey-available' | 'one-way' | 'weak-way';
 export type SecurityCategory = SecurityProblem | SecurityHint;
 
 export interface SecurityFinding {
@@ -386,7 +443,7 @@ export interface SecurityFinding {
   category: SecurityCategory;
   /**
    * exposed: times seen in breaches; reused: items sharing the password (this one included); weak: estimated bits;
-   * old: days since the last password change; 0 for the hints totp-available and passkey-available.
+   * old: days since the last password change; 0 for the other hints.
    */
   detail: number;
 }
@@ -414,7 +471,8 @@ export interface BreachCheck {
  * devices of the accounts in `name` kept changing the vault, so that a step of this device did not finish (05 RV-9).
  * "vault-contradiction": the changes of the vault contradict its log (04 HD-11); it is read-only on this device.
  * "broken-chain": the changes that the server serves for the vault do not validate (04 HD-12); this device does not use
- * it. "complete" changes the key that it still owes.
+ * it. "complete" changes the key that it still owes. "account-fork", "log-fork" and "server-behind": the server shows another
+ * version of the account, of the vault or the org in `name`, or an older state (ForksBackend).
  */
 export const ALERT_KINDS = [
   'transparency-alarm',
@@ -448,13 +506,17 @@ export const ALERT_KINDS = [
   'org-invited',
   'vault-contradiction',
   'broken-chain',
+  'vault-waits',
+  'account-fork',
+  'log-fork',
+  'server-behind',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export type AlertSeverity = 'alarm' | 'warning' | 'info';
 
 /** The account-log entry types the notification area and the history show (AL-11). */
-export type AccountChangeType = 'add-authority' | 'remove-authority' | 'rotate' | 'add-credential' | 'set-min-version' | 'resolve-fork';
+export type AccountChangeType = 'add-authority' | 'remove-authority' | 'rotate' | 'add-credential' | 'remove-credential' | 'set-min-version' | 'resolve-fork';
 
 /** One entry of an account change. */
 export interface AccountChange {
@@ -495,6 +557,8 @@ export interface SecurityAlert {
   named: string | null;
   /** The titles of the items in doubt. */
   entries: string[];
+  /** The open request of an access alert, which SharingBackend answers; null for others and an emergency that was objected to. */
+  request: AccessRequest | null;
   /** The decision that resolves it; null for a condition that ends only with its cause. */
   decision: AlertDecision | null;
 }
@@ -536,6 +600,9 @@ export interface SecurityReport {
   totpCapable: number;
   /** Items whose site offers passkeys and that have none (spec/10 HE-28). */
   passkeyCapable: number;
+  /** Logins whose documented ways to sign in are all in one place, and those with codes by text message or mail (HE-28a). */
+  oneWay: number;
+  weakWay: number;
   breachCheck: BreachCheck;
   recoveryCodes: { remaining: number; total: number };
   findings: SecurityFinding[];
@@ -647,6 +714,8 @@ export interface VaultBackend {
   saveVersionAttachment(itemId: string, rev: number, attachmentId: string): Promise<boolean>;
 
   getSecurityReport(): Promise<SecurityReport>;
+  /** Where the documented ways to sign in are, by name. */
+  getSignInPlaces(): Promise<SignInPlace[]>;
   /** The notification area: alarms first, then warnings and notes. */
   getAlerts(): Promise<SecurityAlert[]>;
   /**
@@ -689,22 +758,30 @@ export interface VaultBackend {
   readonly transparency?: TransparencyBackend | undefined;
   /** The import dialog of the desktop app (import-types.ts, spec/11 IE-24). Optional like `ssh`. */
   readonly importer?: ImportBackend | undefined;
+  /** Exports and the encrypted backup (export-types.ts, spec/05 §15.2). Optional like `ssh`. */
+  readonly exporter?: ExportBackend | undefined;
   /** Contacts and their safety numbers (contacts-types.ts, spec/13 AV-7a). Optional like `ssh`. */
   readonly contacts?: ContactsBackend | undefined;
+  /** Vaults and sharing (sharing-types.ts, spec/05 §8). Optional like `ssh`. */
+  readonly sharing?: SharingBackend | undefined;
   /** Vaults of accounts the user did not accept (consent-types.ts, spec/05 SH-11). Optional like `ssh`. */
   readonly consent?: ConsentBackend | undefined;
   /** The IdP login for orgs that require one (idp-types.ts, spec/24 IP-8a). Optional like `ssh`. */
   readonly idp?: IdPBackend | undefined;
+  /** Emergency access (emergency-types.ts, spec/12). Optional like `ssh`. */
+  readonly emergency?: EmergencyBackend | undefined;
+  /** A server that shows something else than this device knows (forks-types.ts, spec/03 FR-4). Optional like `ssh`. */
+  readonly forks?: ForksBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */
 export type OrgRole = 'owner' | 'admin' | 'member';
 
-/** An org the account belongs to, with its own role. */
+/** An org this device knows, with the role of the account; "waiting": it is not admitted yet, or no member any more. */
 export interface OrgSummary {
   id: string;
   name: string;
-  myRole: OrgRole;
+  myRole: OrgRole | 'waiting';
 }
 
 /**
@@ -748,9 +825,10 @@ export interface OrgMemberView {
 /** An invitation as the server lists it (a hint, AV-2). */
 export interface InvitationView {
   id: string;
-  state: 'open' | 'waiting' | 'admitted';
+  state: 'open' | 'waiting';
   /** The account that redeemed it, null while open. */
   account: string | null;
+  accountId: string | null;
 }
 
 /**
@@ -792,14 +870,22 @@ export interface OrgAdminView {
   org: OrgSummary;
   policy: OrgPolicyView;
   members: OrgMemberView[];
+  groups: OrgGroupView[];
   invitations: InvitationView[];
   proposals: ProposalView[];
   access: VaultAccessView[];
+  /** Accounts that left and are not done with (spec/13 OB-2): offboarding them again goes on and lists the items. */
+  left: LeftMember[];
   /**
    * Entries the org log waits for, signed by accounts that replaced their identity and are no longer owner or admin
    * (spec/03 AN-4): the log is stuck for every member until releaseOrg. Proposals and invitations are empty then.
    */
   waiting: WaitingEntryView[];
+}
+
+export interface LeftMember {
+  accountId: string;
+  name: string;
 }
 
 /** An entry of a stuck org log; account is a name (display data). */
@@ -826,7 +912,7 @@ export interface ApprovalResult {
  * Org administration (spec/13 §4). Everything comes from validated logs except invitations (a server hint). Approving
  * shows the decoded change first (the UI confirms); the backend signs, and appends when the quorum is complete.
  */
-export interface AdminBackend {
+export interface AdminBackend extends FamilyBackend {
   listOrgs(): Promise<OrgSummary[]>;
   getOrgAdmin(orgId: string): Promise<OrgAdminView>;
   approveProposal(orgId: string, proposalId: string): Promise<ApprovalResult>;
@@ -877,6 +963,10 @@ export const ERROR_CODES = [
    * mobile surface (spec/23 AG-10). Nothing was done; trying again works on the current state.
    */
   'changed',
+  /** A new vault or contact cannot have this name: another one has it, or it is not allowed. */
+  'name-taken',
+  /** The server shows another key for a contact than the pinned one (spec/02 PN-3). Nothing was done. */
+  'key-changed',
   /** The server uses another passkey RP ID than the one given for the account (spec/02 RI-8). */
   'rp-mismatch',
   /** A log entry uses a format version this build does not know (spec/03 EV-2): only an update reads it. */
@@ -890,6 +980,7 @@ export const ERROR_CODES = [
    * The server refused the pairing request: no device of the account opened a pairing window (spec/05 PR-11). Start
    * "add device" on an existing device first.
    */
+  'account-open',
   'no-pairing-window',
   /**
    * The client state of this device is gone (spec/07 CS-23): the unlock changed nothing. A restored copy counts as
@@ -929,6 +1020,12 @@ export const ERROR_CODES = [
   'saved-unread',
   /** The changes of the vault contradict its log (spec/04 HD-11): the app shows its items, but gives them to nothing else. */
   'vault-stopped',
+  /** After the change an org had fewer owners and admins than have to approve one, or no owner (spec/03 OL-2). */
+  'too-few-admins',
+  /** The org requires a login at its identity provider first (spec/24 IP-8a). */
+  'idp-login',
+  /** This device holds no copy of its version that reaches back to where the server's parts from it (ForksBackend). */
+  'no-copy',
   'unknown',
 ] as const;
 export type BackendErrorCode = (typeof ERROR_CODES)[number];

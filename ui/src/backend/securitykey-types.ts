@@ -1,3 +1,5 @@
+import type { KeyPasskeys } from './types';
+
 /**
  * Unlocking the desktop app with FIDO2 security keys instead of the key store's prompt (spec/07 KS-9…KS-11, KS-14).
  * Each key derives a secret with hmac-secret that unwraps the device's platform secret; the PIN goes to the key only
@@ -108,4 +110,12 @@ export interface SecurityKeyBackend {
    * registration. Rejects "not-found" for an unknown id.
    */
   declineKeyAuthority(id: string): Promise<void>;
+  /**
+   * Reads the passkeys of the one connected key and matches them to the logins (unlocked only; 05 SK-6a); no touch, the PIN
+   * as for enrollSecurityKey. name is the user's name of the key, which it does not tell itself. Nothing is written, neither
+   * on the key nor in an item. Rejects "security-key-unsuitable" for a key that cannot list them.
+   */
+  readKeyPasskeys(pin: string, name: string): Promise<KeyPasskeys>;
+  /** Records in a login that it has a passkey on the key called name, or that it has none there any more. */
+  setKeyPasskey(itemId: string, name: string, present: boolean): Promise<void>;
 }

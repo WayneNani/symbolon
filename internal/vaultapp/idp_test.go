@@ -21,7 +21,8 @@ type idpTeam struct {
 	x        *desk
 	p        *idptest.Provider
 	org, two logs.ID
-	vault    logs.ID
+	vault    logs.ID // of org
+	plain    logs.ID // of two
 }
 
 func newIdPTeam(t *testing.T) *idpTeam {
@@ -63,7 +64,7 @@ func newIdPTeam(t *testing.T) *idpTeam {
 	}
 	_, err = x.b.SyncNow()
 	must(t, err)
-	return &idpTeam{w: w, x: x, p: p, org: ref.Org, two: two.Org, vault: v}
+	return &idpTeam{w: w, x: x, p: p, org: ref.Org, two: two.Org, vault: v, plain: v2}
 }
 
 func (tm *idpTeam) hasRunbook() bool {
@@ -97,8 +98,17 @@ func TestIdPLogin(t *testing.T) {
 	if org, ok := tm.w.srv.IdPVaultOrg(tm.vault); !ok || org != tm.org {
 		t.Fatal("org vault not linked")
 	}
+	if org, ok := tm.w.srv.IdPVaultOrg(tm.plain); ok {
+		t.Fatalf("the vault of another org is linked to %s", org)
+	}
 	if !tm.hasRunbook() {
 		t.Fatal("org vault still refused after the login")
+	}
+	created, err := x.b.CreateVault("Neu", "shared", tm.org.String())
+	must(t, err)
+	id, _ := parseID(created)
+	if org, ok := tm.w.srv.IdPVaultOrg(id); !ok || org != tm.org {
+		t.Fatal("a new org vault is not linked")
 	}
 	orgs, err = x.b.ListIdPOrgs()
 	must(t, err)

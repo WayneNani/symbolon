@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Transparency log (spec/20): every run brings the view up to date after the account and vault sync (TL-3…TL-6);
@@ -278,20 +277,7 @@ func transparencyEvidence(ctx context.Context, e *env) error {
 	if a == nil || a.Evidence == nil {
 		return errors.New("no evidence: there is no alarm about two checkpoints that the server signed")
 	}
-	v := a.Evidence
-	proof := [][]byte{}
-	for _, h := range v.Proof {
-		proof = append(proof, slices.Clone(h[:]))
-	}
-	enc := json.NewEncoder(e.stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(struct {
-		LogKey string   `json:"log_key"`       // the verifier key of both checkpoints
-		Small  string   `json:"small"`         // the smaller checkpoint
-		Large  string   `json:"large"`         // the larger one (or of the same size)
-		Root   []byte   `json:"root_in_large"` // what the larger tree has at the smaller size, unlike the smaller one
-		Proof  [][]byte `json:"consistency_proof"`
-	}{v.LogKey, string(v.Small), string(v.Large), v.Root[:], proof})
+	return devicelayer.WriteEvidence(e.stdout, a.Evidence)
 }
 
 // transparencyVerdict shows the transparency verdict of the presented own log before a confirmation by history

@@ -154,7 +154,7 @@ function AcceptForm({
   const hintId = useId();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<'invalid' | 'integrity' | null>(null);
+  const [problem, setProblem] = useState<'invalid' | 'key-changed' | null>(null);
   const known = vault.ownerName !== '';
   const submit = () => {
     setBusy(true);
@@ -162,7 +162,7 @@ function AcceptForm({
     consent.acceptVaultOwner(vault.id, name).then(onAccepted, (error: unknown) => {
       setBusy(false);
       const code = errorCode(error);
-      if (code === 'invalid' || code === 'integrity') {
+      if (code === 'invalid' || code === 'key-changed') {
         setProblem(code);
       } else {
         fail(error);

@@ -132,7 +132,8 @@ func genItem() (*File, error) {
 	}
 	changed := &items.Plain{Type: "login", Title: "Example (Grüße)", URLs: []string{"https://example.org"},
 		Fields:    []items.Field{{Kind: "username", Value: "alice"}, {Kind: "password", Value: "battery staple"}},
-		PwChanged: 1_800_000_000}
+		PwChanged: 1_800_000_000,
+		SignIn:    []items.SignIn{{Kind: items.SignInSecurityKey, Where: "Schlüssel A"}, {Kind: items.SignInCodes}}}
 	prev := rev0.Hash
 	rev1, err := items.Seal(items.NewRevisionKey(vault, item, 1, &prev), tk, author, params, changed)
 	if err != nil {

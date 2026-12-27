@@ -40,12 +40,15 @@ func TestSharing(t *testing.T) {
 	}
 	_, err = w.st.CreateOrgInvite(w.ctx, bob.full, org, rid(), rnd(32))
 	is(t, "invited account invites", err, store.ErrForbidden)
-	is(t, "admit bob", w.st.SetOrgMember(w.ctx, alice.full, org, bob.id, "member"), nil)
-	_, err = w.st.CreateOrgInvite(w.ctx, bob.full, org, rid(), rnd(32))
-	is(t, "plain member invites", err, store.ErrForbidden)
 	invites, err := w.st.ListOrgInvites(w.ctx, alice.full, org, 9)
 	if err != nil || len(invites) != 1 || invites[0].RedeemedBy != bob.id {
 		t.Errorf("ListOrgInvites: %+v %v", invites, err)
+	}
+	is(t, "admit bob", w.st.SetOrgMember(w.ctx, alice.full, org, bob.id, "member"), nil)
+	_, err = w.st.CreateOrgInvite(w.ctx, bob.full, org, rid(), rnd(32))
+	is(t, "plain member invites", err, store.ErrForbidden)
+	if used, err := w.st.ListOrgInvites(w.ctx, alice.full, org, 9); err != nil || len(used) != 0 {
+		t.Errorf("ListOrgInvites after the admission: %+v %v", used, err)
 	}
 	if seen, err := w.st.ListOrgInvites(w.ctx, carol.full, org, 9); err != nil || len(seen) != 0 {
 		t.Errorf("outsider lists invitations: %+v %v", seen, err)

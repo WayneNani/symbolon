@@ -312,26 +312,34 @@ func (a *App) startRecoveryLocked(ctx context.Context, req RecoveryRequest) (Rec
 	if err != nil {
 		return RecoveryCheck{}, err
 	}
-	o.mode = modeRecover
-	anon, err := a.cfg.Net.Anonymous(ctx, o.server)
+	l, err := a.fetchRecovery(ctx, o)
 	if err != nil {
 		return RecoveryCheck{}, err
+	}
+	a.onboard = o
+	return RecoveryCheck{Fingerprint: crypto.Fingerprint(l.GenesisKid())}, nil
+}
+
+// fetchRecovery makes o a recovery of the account that the server names for its handle (05 §4 step 2).
+func (a *App) fetchRecovery(ctx context.Context, o *onboarding) (*logs.AccountLog, error) {
+	anon, err := a.cfg.Net.Anonymous(ctx, o.server)
+	if err != nil {
+		return nil, err
 	}
 	mat, err := anon.FetchRecovery(ctx, o.handle)
 	if err != nil {
-		return RecoveryCheck{}, err
+		return nil, err
 	}
 	entries, err := logs.DecodeEntries(mat.Entries)
 	if err != nil {
-		return RecoveryCheck{}, err
+		return nil, err
 	}
 	l, err := logs.ReplayAccount(mat.Account, entries)
 	if err != nil {
-		return RecoveryCheck{}, err
+		return nil, err
 	}
-	o.acct, o.entries, o.envs = mat.Account, entries, devicelayer.RecoveryEnvelopes(l, mat.Envelopes)
-	a.onboard = o
-	return RecoveryCheck{Fingerprint: crypto.Fingerprint(l.GenesisKid())}, nil
+	o.mode, o.acct, o.entries, o.envs = modeRecover, mat.Account, entries, devicelayer.RecoveryEnvelopes(l, mat.Envelopes)
+	return l, nil
 }
 
 // FinishRecovery joins this installation with a recovery code (05 §4 steps 3–7): the recovery authority adds the
@@ -352,6 +360,22 @@ func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
 	if o.byKey {
 		return a.recoverWithKeys(ctx, o, code)
 	}
+	return a.recoverWith(ctx, o, func(opts account.Options) (*account.Device, *account.Output, error) {
+		return account.Recover(o.acct, account.RecoveryParams{Served: o.entries, Envelopes: o.envs, Code: code}, opts)
+	})
+}
+
+// joinFunc makes the device of this installation with the options.
+type joinFunc func(account.Options) (*account.Device, *account.Output, error)
+
+// recoverWith is joinStored for a device that a recovery authority adds.
+func (a *App) recoverWith(ctx context.Context, o *onboarding, join joinFunc) error {
+	return a.joinStored(ctx, o, join, func(d *account.Device, out *account.Output) error { return a.joinRecovered(ctx, o, d, out) })
+}
+
+// joinStored joins this installation by join with a new platform secret in the key store, and publishes the device.
+func (a *App) joinStored(ctx context.Context, o *onboarding, join joinFunc,
+	publish func(*account.Device, *account.Output) error) error {
 	if a.cfg.Store == nil {
 		return keystore.ErrUnavailable
 	}
@@ -361,8 +385,7 @@ func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
 		return err
 	}
 	o.storeID, o.ps = storeID, ps
-	d, out, err := account.Recover(o.acct, account.RecoveryParams{Served: o.entries, Envelopes: o.envs, Code: code},
-		a.options(ps, o.name))
+	d, out, err := join(a.options(ps, o.name))
 	if err != nil {
 		o.ps = nil
 		ps.Wipe()
@@ -372,7 +395,7 @@ func (a *App) finishRecoveryLocked(ctx context.Context, code string) error {
 		}
 		return err
 	}
-	if err := a.joinRecovered(ctx, o, d, out); err != nil {
+	if err := publish(d, out); err != nil {
 		a.dropOnboarding(ctx)
 		return err
 	}

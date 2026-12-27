@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, type Ref } from 'react';
+import { Fragment, useState, type ReactNode, type Ref } from 'react';
 import { useAppInfo, useBackend } from '../backend/context';
 import type { ListScope, Overview, VaultSection } from '../backend/types';
 import { VaultDot } from '../components/common';
@@ -9,14 +9,19 @@ import { cn } from '../lib/cn';
 import { shortcutLabel } from '../lib/keys';
 import type { AsyncState } from '../lib/useAsync';
 
+/** The number of tags shown without a click. */
+const TAGS = 6;
+
 const SECTIONS: readonly VaultSection[] = ['personal', 'family', 'team', 'secrets'];
 
 export type View =
   | { kind: 'items'; scope: ListScope }
+  | { kind: 'access'; vaultId: string }
   | { kind: 'trash' }
   | { kind: 'security' }
   | { kind: 'ssh' }
   | { kind: 'admin' }
+  | { kind: 'agents' }
   | { kind: 'browser' }
   | { kind: 'icons' }
   | { kind: 'links' }
@@ -35,6 +40,8 @@ export interface SidebarProps {
   onView: (view: View) => void;
   onPalette: () => void;
   onLock: () => void;
+  /** Creates a vault; left out where the host cannot. */
+  onNewVault?: (() => void) | undefined;
   /** Shown below the navigation (the sync state). */
   footer?: ReactNode;
 }
@@ -43,14 +50,17 @@ function sameView(a: View, b: View): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-export function Sidebar({ overview, view, searchText, searchRef, onSearch, onView, onPalette, onLock, footer }: SidebarProps) {
+export function Sidebar({ overview, view, searchText, searchRef, onSearch, onView, onPalette, onLock, onNewVault, footer }: SidebarProps) {
   const { t, tp } = useI18n();
   const { platform } = useAppInfo();
+  const [allTags, setAllTags] = useState(false);
   const data = overview.status === 'ok' ? overview.data : null;
+  const tags = data?.tags ?? [];
   const attention = data?.securityAttention ?? 0;
   const alerts = data?.alerts ?? 0;
   const hasSsh = useBackend().ssh !== undefined;
   const hasAdmin = useBackend().admin !== undefined; // org administration (spec/13 §4)
+  const hasAgents = useBackend().agents !== undefined; // AI agents (spec/23)
   const hasBrowser = useBackend().browser !== undefined;
   const hasIcons = useBackend().icons !== undefined; // website icons (spec/19)
   const hasLinks = useBackend().links !== undefined; // request and share links (OI-170)
@@ -148,6 +158,41 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
             </div>
           );
         })}
+        {onNewVault !== undefined && (
+          <button
+            type="button"
+            onClick={onNewVault}
+            className="mt-2 flex items-center gap-[9px] rounded-[7px] px-2 py-1.5 text-left text-accent hover:bg-panel"
+          >
+            <Icon name="plus" />
+            {t('vault.new')}
+          </button>
+        )}
+        {tags.length > 0 && (
+          <div>
+            <h2 id="section-tags" className="mx-2 mt-3 mb-1 text-[11px] font-normal tracking-[.06em] text-faint uppercase">
+              {t('nav.tags')}
+            </h2>
+            <ul aria-labelledby="section-tags" className="m-0 list-none p-0">
+              {tags.slice(0, allTags ? tags.length : TAGS).map((tag) => (
+                <Fragment key={tag.name}>
+                  {nav({ kind: 'items', scope: { kind: 'tag', tag: tag.name } }, <Hash />, tag.name, count(tag.count))}
+                </Fragment>
+              ))}
+            </ul>
+            {tags.length > TAGS && (
+              <button
+                type="button"
+                className="px-2 py-1 text-xs text-accent"
+                onClick={() => {
+                  setAllTags(!allTags);
+                }}
+              >
+                {allTags ? t('nav.tags.less') : t('nav.tags.all', { count: tags.length })}
+              </button>
+            )}
+          </div>
+        )}
         {hasWaiting && (
           <ul className="m-0 mt-3 list-none p-0">
             {nav(
@@ -171,6 +216,7 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
           {hasLinks && nav({ kind: 'links' }, icon('external'), t('nav.links'))}
           {hasImport && nav({ kind: 'import' }, icon('download'), t('nav.import'))}
           {hasSsh && nav({ kind: 'ssh' }, icon('key'), t('nav.ssh'))}
+          {hasAgents && nav({ kind: 'agents' }, icon('code'), t('nav.agents'))}
           {hasContacts && nav({ kind: 'contacts' }, icon('users'), t('nav.contacts'))}
           {hasAdmin && nav({ kind: 'admin' }, icon('users'), t('nav.admin'))}
           {hasBrowser && nav({ kind: 'browser' }, icon('external'), t('nav.browser'))}
@@ -202,5 +248,13 @@ export function Sidebar({ overview, view, searchText, searchRef, onSearch, onVie
         {footer}
       </nav>
     </aside>
+  );
+}
+
+function Hash() {
+  return (
+    <span aria-hidden="true" className="w-4 text-center text-muted">
+      #
+    </span>
   );
 }

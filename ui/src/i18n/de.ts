@@ -1,4 +1,5 @@
 import { deAccount } from './de-account';
+import { deAccess } from './de-access';
 import { deAlerts } from './de-alerts';
 import { deAgents } from './de-agents';
 import { deAutoType } from './de-autotype';
@@ -6,10 +7,16 @@ import { deBrowser } from './de-browser';
 import { deImport } from './de-import';
 import { deConsent } from './de-consent';
 import { deContacts } from './de-contacts';
+import { deFamily } from './de-family';
+import { deEmergency } from './de-emergency';
+import { deExport } from './de-export';
+import { deForks } from './de-forks';
 import { deIdP } from './de-idp';
 import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
 import { deSettings } from './de-settings';
+import { deSharing } from './de-sharing';
+import { deSignIn } from './de-signin';
 import { deSsh } from './de-ssh';
 
 /**
@@ -23,10 +30,17 @@ export const de = {
   ...deImport,
   ...deConsent,
   ...deContacts,
+  ...deFamily,
+  ...deEmergency,
+  ...deExport,
+  ...deForks,
   ...deIdP,
   ...deIcons,
   ...deLinks,
   ...deSettings,
+  ...deSharing,
+  ...deSignIn,
+  ...deAccess,
   ...deAgents,
   ...deAutoType,
   ...deAccount,
@@ -50,7 +64,6 @@ export const de = {
   'setup.device.default': 'Desktop',
   'setup.pair': 'Kopplung starten',
   'setup.starting': 'Wird vorbereitet …',
-  'setup.noAccount': 'Noch kein Konto? Lege es mit der CLI an (symbolon init); wiederherstellen geht dort mit symbolon recover.',
   'setup.fileKey':
     'Der Schlüssel dieses Geräts liegt in einer Datei (SYMBOLON_KEY_STORE=file): Entsperren fragt dann nicht nach.',
   'setup.noKeyStore':
@@ -125,11 +138,17 @@ export const de = {
   'error.security-key-unknown': 'Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.',
   'error.security-key-busy': 'Gerade läuft schon eine Aktion mit dem Sicherheitsschlüssel. Warte, bis sie fertig ist, und versuche es dann erneut.',
   'error.changed': 'Währenddessen hat sich etwas geändert. Bitte erneut versuchen.',
+  'error.too-few-admins': 'So blieben zu wenige Besitzer und Admins übrig, um später noch etwas zu ändern. Es wurde nichts geändert.',
+  'error.idp-login': 'Diese Organisation verlangt erst eine Anmeldung bei ihrem Identitätsanbieter. Sie steht unter „Einstellungen“.',
+  'error.name-taken': 'Dieser Name ist schon vergeben oder nicht erlaubt.',
+  'error.key-changed':
+    'Der Server zeigt jetzt einen anderen Schlüssel für diesen Kontakt. Es wurde nichts geändert. Öffne „Kontakte“ und wähle dort „Beim Server prüfen“.',
   'error.rp-mismatch':
     'Der Server nutzt eine andere Passkey-RP-ID als angegeben. Prüfe die RP-ID; sie gilt für das Konto auf Dauer.',
   'error.update':
     'Daten auf dem Server nutzen ein neueres Format, als diese Version von Symbolon kennt. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen.',
   'error.setup-refused': 'Der Server hat die Einrichtung abgelehnt.',
+  'error.account-open': 'Dieses Konto ist hier schon geöffnet. Wechsle am Sperrbildschirm dorthin.',
   'error.no-pairing-window':
     'Kein Gerät deines Kontos erwartet gerade eine Kopplung. Starte zuerst auf einem Gerät, das schon zu deinem Konto gehört, „Gerät hinzufügen“ (in der CLI: symbolon pair --accept) und dann hier die Kopplung innerhalb von 10 Minuten.',
   'error.state-missing':
@@ -165,12 +184,12 @@ export const de = {
   'nav.attention.one': '{count} offene Warnung',
   'nav.attention.other': '{count} offene Warnungen',
   'nav.trash': 'Papierkorb',
-  'nav.admin': 'Organisation',
+  'nav.admin': 'Familie & Organisation',
   'nav.lock': 'Sperren',
   'section.personal': 'Persönlich',
-  'section.family': 'Familie',
+  'section.family': 'Tresore',
   'section.team': 'Team · Gruppen',
-  'section.secrets': 'Secrets',
+  'section.secrets': 'Für Programme',
 
   'search.label': 'Einträge durchsuchen',
   'search.placeholder': 'Suchen',
@@ -337,6 +356,7 @@ export const de = {
   'diff.path.notes': 'Notizen',
   'diff.path.totp': 'Einmalcode',
   'diff.path.passkey': 'Passkey',
+  'diff.path.signin': 'Anmeldeweg',
   'diff.path.ssh': 'Regeln für den SSH-Agenten',
   'diff.path.agent': 'Rechte des Agenten',
   'diff.path.tag': 'Tag',
@@ -467,15 +487,13 @@ export const de = {
   'security.event.resolve-fork': 'Abspaltung aufgelöst durch {subject}',
   'security.events.empty': 'Noch keine Ereignisse.',
 
-  'admin.title': 'Organisation verwalten',
+  'admin.title': 'Familie & Organisation',
   'admin.org': 'Organisation',
-  'admin.none': 'Du verwaltest keine Organisation.',
-  'admin.role.owner': 'Owner',
+  'admin.role.owner': 'Besitzer',
   'admin.role.admin': 'Admin',
   'admin.role.member': 'Mitglied',
-  'admin.policy': 'Quorum und Richtlinie',
-  'admin.quorum': 'Änderungen an Ownern, Admins, Schwellwert und Richtlinie brauchen {threshold} von {admins} Owner- und Admin-Signaturen.',
-  'admin.adminAccess': 'Die Owner und Admins dieser Organisation können alle ihre Tresore lesen (admin_access). Alle Mitglieder sehen diese Einstellung.',
+  'admin.quorum': 'Änderungen an Besitzern, Admins und Regeln brauchen Unterschriften von {threshold} der {admins} Besitzer und Admins.',
+  'admin.adminAccess': 'Die Besitzer und Admins dieser Organisation können alle ihre Tresore lesen. Alle Mitglieder sehen diese Regel.',
   'admin.unsupported': 'Diese Version kennt die Richtlinie nicht ({keys}). Die Tresore der Organisation werden nicht benutzt, bis Symbolon aktualisiert ist.',
   'admin.setting.share_links': 'Freigabe-Links',
   'admin.setting.share_links.allow': 'erlaubt',
@@ -505,7 +523,6 @@ export const de = {
   'admin.yes': 'ja',
   'admin.no': 'nein',
   'admin.proposals': 'Vorschläge',
-  'admin.proposals.empty': 'Keine offenen Vorschläge.',
   'admin.proposal.status.open': 'offen',
   'admin.proposal.status.stale': 'veraltet',
   'admin.proposal.status.expired': 'abgelaufen',
@@ -547,27 +564,19 @@ export const de = {
   'admin.cancel.body': 'Ein neuer Eintrag im Org-Log macht alle Zustimmungen zu diesem Vorschlag wirkungslos.',
   'admin.cancel.done': 'Vorschlag abgebrochen.',
   'admin.members': 'Mitglieder',
-  'admin.member.pin.verified': 'geprüft',
-  'admin.member.pin.tofu': 'angenommen',
-  'admin.member.pin.seen': 'nur gesehen',
   'admin.member.pin.me': 'du',
   'admin.member.devices': '{hardware} Geräte in Hardware, {software} in Software, {passkeys} Passkeys, {codes} Recovery-Codes',
   'admin.member.emergency': ', Notfallzugang eingerichtet',
-  'admin.invitations': 'Einladungen',
-  'admin.invitations.empty': 'Keine Einladungen.',
-  'admin.invitation.open': 'offen',
-  'admin.invitation.waiting': '{account} wartet auf Aufnahme',
-  'admin.invitation.admitted': '{account} aufgenommen',
   'admin.waiting': 'Wartet auf Verankerung',
   'admin.waiting.hint':
-    'Diese Einträge wurden mit einer Identität signiert, die ihr Konto inzwischen ersetzt hat, und dieses Konto ist kein Owner oder Admin mehr. Bis zur Freigabe ist die Organisation für alle blockiert.',
+    'Diese Einträge wurden mit einer Identität signiert, die ihr Konto inzwischen ersetzt hat, und dieses Konto ist kein Besitzer oder Admin mehr. Bis zur Freigabe ist die Organisation für alle blockiert.',
   'admin.waiting.entry': 'Eintrag {seq}: {type} von {account}',
   'admin.release': 'Freigeben',
   'admin.release.title': '{names} freigeben?',
   'admin.release.body': 'Die Einträge werden übernommen und {names} freigegeben. Frag vorher nach, ob sie diese Änderungen selbst gemacht haben.',
   'admin.release.done': '{names} freigegeben.',
-  'admin.release.pending': '{names} freigegeben; die Organisation wartet noch auf die Verankerung eines Owners oder Admins.',
-  'admin.access': 'Zugriff auf Tresore der Organisation',
+  'admin.release.pending': '{names} freigegeben; die Organisation wartet noch auf die Verankerung eines Besitzers oder Admins.',
+  'admin.access': 'Tresore der Organisation',
   'admin.access.empty': 'Keine Tresore der Organisation, die dieses Gerät lesen kann.',
   'admin.access.hint': 'Tresore, die dieses Gerät nicht lesen kann, fehlen hier: Der Server gibt ein Tresor-Log nur seinen Mitgliedern.',
   'admin.access.vaultRole.read': 'lesen',

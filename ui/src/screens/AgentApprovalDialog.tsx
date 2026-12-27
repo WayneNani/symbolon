@@ -24,7 +24,7 @@ export function AgentApprovalMount() {
  * (spec/23 §5); that request (that hash: another request under its id is shown anew) stays hidden until the app is
  * locked, which unmounts the host. The backend releases the value itself after "Freigeben"; the UI never sees it.
  */
-export function AgentApprovalHost({ agents }: { agents: AgentBackend }) {
+export function AgentApprovalHost({ agents }: { agents: Pick<AgentBackend, 'getRequests' | 'answer'> }) {
   const [requests, setRequests] = useState<AgentApproval[]>([]);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
 
@@ -88,6 +88,24 @@ interface DialogProps {
   onAnswer: (decision: AgentDecision) => void;
   /** Escape or a click outside: the dialog closes, nothing is decided (spec/23 §5). */
   onClose: () => void;
+}
+
+/** The window: whole hours as such, else minutes (at least 1); a TOTP code ends with its period at the latest. */
+function Window({ r, t }: { r: AgentApproval; t: I18n['t'] }) {
+  if (r.totp) {
+    return <>{t('agents.window.totp', { minutes: wholeMinutes(r.windowSeconds) })}</>;
+  }
+  return <>{windowText(r.windowSeconds, t)}</>;
+}
+
+function wholeMinutes(seconds: number): number {
+  return Math.max(1, Math.round(seconds / 60));
+}
+
+/** How long an approval holds: whole hours as such, else minutes. */
+export function windowText(seconds: number, t: I18n['t']): string {
+  const minutes = wholeMinutes(seconds);
+  return minutes % 60 === 0 ? t('agents.window.hours', { n: minutes / 60 }) : t('agents.window.minutes', { n: minutes });
 }
 
 /**
@@ -191,9 +209,7 @@ export function AgentApprovalDialog({ request: r, onAnswer, onClose }: DialogPro
           </dd>
           <dt className="text-muted">{t('agents.window')}</dt>
           <dd className="m-0">
-            {t(r.totp ? 'agents.window.totp' : 'agents.window.value', {
-              minutes: Math.max(1, Math.round(r.windowSeconds / 60)),
-            })}
+            <Window r={r} t={t} />
           </dd>
           <dt className="text-muted">{t('agents.requested')}</dt>
           <dd className="m-0">{relative(r.requestedAt, now)}</dd>

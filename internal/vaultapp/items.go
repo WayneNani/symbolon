@@ -106,6 +106,9 @@ func (s *session) anyItem(id string) (*entry, error) {
 // inTrash reports whether an entry is in the trash.
 func inTrash(e *entry) bool { return e.plain.InTrash() }
 
+// isAgent reports whether e is an agent record: the list of agents shows it (GetAgents), the list of items does not.
+func isAgent(e *entry) bool { return e.plain.Type == items.TypeAgent }
+
 func (s *session) touchRecent(k key) {
 	s.recent = slices.DeleteFunc(s.recent, func(r key) bool { return r == k })
 	s.recent = append([]key{k}, s.recent...)
@@ -116,11 +119,14 @@ func (s *session) touchRecent(k key) {
 
 // overview counts vaults, favourites, live items, trash and problems.
 func (s *session) overview() Overview {
-	o := Overview{Vaults: []VaultSummary{}, Waiting: s.waiting, MoreWaiting: s.moreWaiting}
+	o := Overview{Vaults: []VaultSummary{}, Waiting: s.waiting, MoreWaiting: s.moreWaiting, Tags: s.tags(), Places: s.placeNames()}
 	counts := map[logs.ID]int{}
 	for _, e := range s.entries {
 		if inTrash(e) {
 			o.TrashCount++
+			continue
+		}
+		if isAgent(e) {
 			continue
 		}
 		counts[e.vault]++
@@ -153,7 +159,7 @@ func (s *session) list(q ListQuery) ([]ItemSummary, error) {
 	text := strings.ToLower(strings.TrimSpace(q.Text))
 	out := []ItemSummary{}
 	for _, e := range in {
-		if inTrash(e) {
+		if inTrash(e) || isAgent(e) {
 			continue
 		}
 		if !filterMatches(e.plain, q.Filter) {
@@ -192,6 +198,8 @@ func (s *session) scope(sc ListScope) ([]*entry, error) {
 			return nil, CodeNotFound
 		}
 		return slices.DeleteFunc(s.sorted(), func(e *entry) bool { return e.vault != id }), nil
+	case "tag":
+		return slices.DeleteFunc(s.sorted(), func(e *entry) bool { return !slices.Contains(e.plain.Tags, sc.Tag) }), nil
 	}
 	return nil, CodeInvalid
 }
@@ -207,13 +215,16 @@ func filterMatches(p *items.Plain, filter string) bool {
 	return p.Type == filter
 }
 
-// textMatches searches title, subtitle, URLs and tags (the server never sees queries).
+// textMatches searches title, subtitle, URLs, tags and the places of the ways to sign in (the server never sees queries).
 func textMatches(p *items.Plain, subtitle, text string) bool {
 	if text == "" {
 		return true
 	}
 	hay := append([]string{p.Title, subtitle}, p.URLs...)
 	hay = append(hay, p.Tags...)
+	for _, w := range p.SignIn {
+		hay = append(hay, w.Where)
+	}
 	return slices.ContainsFunc(hay, func(h string) bool { return strings.Contains(strings.ToLower(h), text) })
 }
 
@@ -265,7 +276,7 @@ func (s *session) badges(e *entry) []string {
 	if e.plain.TOTP != nil {
 		b = append(b, "2fa")
 	}
-	if s.vaultOf(e).shared {
+	if s.vaultOf(e).members > 1 {
 		b = append(b, "shared")
 	}
 	s.healthReport()
@@ -294,7 +305,7 @@ func (s *session) detail(e *entry) ItemDetail {
 	rev := e.rev.Header.Rev
 	d := ItemDetail{ID: itemID(e.key), VaultID: e.vault.String(), Type: typeOf(p), Title: p.Title,
 		URLs: append([]string{}, p.URLs...), Fields: []FieldView{}, Tags: append([]string{}, p.Tags...),
-		Attachments: []AttachmentView{}, Favorite: s.favorites[e.key], Sharing: SharingState{Kind: "private"},
+		SignIn: waysView(p), Attachments: []AttachmentView{}, Favorite: s.favorites[e.key], Sharing: SharingState{Kind: "private"},
 		Versions: rev + 1, LastModified: s.modification(e.rev)}
 	for i, f := range p.Fields {
 		fv := FieldView{ID: fieldID(rev, i), Kind: f.Kind, Concealed: items.SecretKind(f.Kind)}
@@ -319,7 +330,7 @@ func (s *session) detail(e *entry) ItemDetail {
 		d.Attachments = append(d.Attachments, AttachmentView{ID: logs.ID(a.ID).String(), Name: a.Name,
 			MediaType: a.MediaType, Size: a.Length})
 	}
-	if v := s.vaultOf(e); v.shared {
+	if v := s.vaultOf(e); v.members > 1 {
 		d.Sharing = SharingState{Kind: "vault", Members: ptr(v.members)}
 	}
 	return d

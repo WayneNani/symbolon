@@ -15,7 +15,7 @@ import (
 )
 
 func params() agent.Params {
-	return agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 300, Purpose: "tag"}
+	return agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 300, Purpose: "tag"}
 }
 
 // scene: an agent registered for one secret; sleep runs onSleep (the human) and advances the clock.
@@ -58,6 +58,40 @@ func TestAskApproved(t *testing.T) { // AG-7, AG-12
 	}
 }
 
+// TestAskHint (AG-28, AG-29): the first request has no hint; every decision, a denial as well, brings the key for the
+// next one, also for another process of the same machine; a machine that cannot keep it still gets its decisions.
+func TestAskHint(t *testing.T) {
+	s := newScene(t)
+	var slots [][]byte
+	s.onSleep = func() {
+		slots = append(slots, s.w.Srv.AgentSlot(s.w.Account()))
+		s.w.DecideAll(len(slots) == 2)
+	}
+	ask := func(want error) {
+		t.Helper()
+		if _, _, err := s.asker.Ask(s.w.Ctx, s.a.Session(), params(), time.Minute, nil); !errors.Is(err, want) {
+			t.Fatalf("ask: %v", err)
+		}
+	}
+	ask(agent.ErrDenied)
+	counter := s.a.Machine.State().Counter
+	ask(nil)
+	if slots[0] != nil || len(slots[1]) != agent.HintSlot {
+		t.Fatalf("slots of %d and %d bytes", len(slots[0]), len(slots[1]))
+	}
+	if s.a.Machine.State().Counter != counter {
+		t.Fatal("an unchanged key was written again")
+	}
+	tab, err := s.w.Eng.AgentHints(s.w.Ctx, s.w.Device, []logs.ID{s.w.Vault})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, r, err := agent.OpenHint(tab.Encode(), slots[1], s.w.Clock)
+	if err != nil || name != "claude-ci" || r.Handle != "forgejo" || r.Destination() != "api.example.org" {
+		t.Fatalf("%q %v", name, err)
+	}
+}
+
 func TestAskDenied(t *testing.T) {
 	s := newScene(t)
 	s.onSleep = func() { s.w.DecideAll(false) }
@@ -97,11 +131,11 @@ type failing struct {
 	create, get error
 }
 
-func (f failing) CreateAgentRequest(ctx context.Context, id logs.ID, env []byte) error {
+func (f failing) CreateAgentRequest(ctx context.Context, id logs.ID, env, hint []byte) error {
 	if f.create != nil {
 		return f.create
 	}
-	return f.Transport.CreateAgentRequest(ctx, id, env)
+	return f.Transport.CreateAgentRequest(ctx, id, env, hint)
 }
 
 func (f failing) GetAgentDecision(ctx context.Context, id logs.ID) (bool, []byte, error) {
@@ -204,5 +238,24 @@ func TestAskWithCreated(t *testing.T) { // AG-27: the code is known once the req
 	if _, _, err := s.asker.Ask(s.w.Ctx, failing{Transport: s.a.Session(), create: boom}, params(), time.Minute,
 		created); !errors.Is(err, boom) || len(seen) != 1 {
 		t.Fatalf("create failed: %v, %d calls", err, len(seen))
+	}
+}
+
+func TestConfirm(t *testing.T) { // PX-21
+	s := newScene(t)
+	approver := s.w.Device.Authority()
+	if err := s.asker.Confirm(s.w.Ctx, s.a.Session(), approver); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.asker.Confirm(s.w.Ctx, s.a.Session(), logs.ID{9}); !errors.Is(err, agent.ErrApprover) {
+		t.Fatalf("unknown device: %v", err)
+	}
+	flaky := &flakyLog{Transport: s.a.Session(), fail: true}
+	if err := s.asker.Confirm(s.w.Ctx, flaky, approver); !errors.Is(err, machine.ErrUnreachable) {
+		t.Fatalf("no answer: %v", err)
+	}
+	s.w.Srv.RevokeAgent(s.a.ID())
+	if err := s.asker.Confirm(s.w.Ctx, s.a.Session(), approver); err == nil || errors.Is(err, machine.ErrUnreachable) {
+		t.Fatalf("revoked agent: %v", err)
 	}
 }

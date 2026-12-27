@@ -115,7 +115,7 @@ func FuzzParsePlain(f *testing.F) {
 			}
 			return
 		}
-		if !p.validate() {
+		if !p.Valid() {
 			t.Fatal("accepted plaintext fails the schema")
 		}
 		if !p.Supported() && (p.Title != "" || p.NetworkURLs() != nil) {

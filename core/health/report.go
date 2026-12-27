@@ -1,6 +1,7 @@
 package health
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"math"
@@ -76,6 +77,9 @@ type Finding struct {
 	// TOTP and Passkey are the hints of HE-28.
 	TOTP    bool
 	Passkey bool
+	// OneWay and WeakWay are the hints of HE-28a about the documented ways to sign in.
+	OneWay  bool
+	WeakWay bool
 }
 
 // Problem reports whether the finding is a problem (exposed, reused or weak), not only a hint (HE-34).
@@ -155,7 +159,7 @@ func Check(ctx context.Context, in []Input, opt Options) *Report {
 	return r
 }
 
-// hint reports whether a finding carries a hint (old, TOTP, passkey).
+// hint reports whether a finding carries a hint (old, TOTP, passkey, ways to sign in).
 func hint(f *Finding) bool {
 	if f.Old {
 		return true
@@ -163,7 +167,13 @@ func hint(f *Finding) bool {
 	if f.TOTP {
 		return true
 	}
-	return f.Passkey
+	if f.Passkey {
+		return true
+	}
+	if f.OneWay {
+		return true
+	}
+	return f.WeakWay
 }
 
 // analysed reports whether an item takes part in the check (HE-4).
@@ -200,6 +210,7 @@ func newSubject(x Input, opt Options) *subject {
 	s.strength()
 	s.age(opt.Now)
 	s.hints(opt.Sites)
+	s.ways()
 	return s
 }
 
@@ -243,12 +254,40 @@ func (s *subject) hints(sites *Sites) {
 	for _, u := range p.NetworkURLs() {
 		flags |= sites.Lookup(u)
 	}
-	if p.TOTP == nil {
+	if p.TOTP == nil && !documents(p, items.SignInSecurityKey, items.SignInPasskey, items.SignInTOTP, items.SignInPush) {
 		s.f.TOTP = flags&FlagTOTP != 0
 	}
-	if p.Passkey == nil {
+	if p.Passkey == nil && !documents(p, items.SignInPasskey) {
 		s.f.Passkey = flags&FlagPasskey != 0
 	}
+}
+
+// documents reports whether the item names a way to sign in of one of the kinds.
+func documents(p *items.Plain, kinds ...string) bool {
+	return slices.ContainsFunc(p.SignIn, func(w items.SignIn) bool { return slices.Contains(kinds, w.Kind) })
+}
+
+// ways sets the hints about the documented ways to sign in (HE-28a).
+func (s *subject) ways() {
+	s.f.OneWay = OnlyPlace(s.in.Plain) != ""
+	s.f.WeakWay = documents(s.in.Plain, items.SignInPhone, items.SignInEmail)
+}
+
+// OnlyPlace returns the place that holds every documented way to sign in, "" if they are in several places or one of them is in
+// the item itself: without that place the user is locked out. A way without a place stands for itself.
+func OnlyPlace(p *items.Plain) string {
+	if p.TOTP != nil || p.Passkey != nil {
+		return ""
+	}
+	if len(p.SignIn) == 0 {
+		return ""
+	}
+	place := func(w items.SignIn) string { return cmp.Or(w.Where, w.Kind) }
+	only := place(p.SignIn[0])
+	if slices.ContainsFunc(p.SignIn, func(w items.SignIn) bool { return !items.SamePlace(place(w), only) }) {
+		return ""
+	}
+	return only
 }
 
 // reuse groups the subjects by keyed hashes of their passwords under a fresh per-run key (HE-13, HE-14) and sets

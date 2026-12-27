@@ -44,6 +44,12 @@ message CreateAgentRequestRequest {
     min_len: 1
     max_len: 16384
   }];
+  // The request once more for the notification of a locked device (spec/23 AG-29), opaque to the server, which puts
+  // the one of the newest open request into the account's push pings (spec/17 NT-4); empty before the first decision.
+  bytes hint = 3 [
+    (buf.validate.field).bytes.len = 1097,
+    (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE
+  ];
 }
 
 message CreateAgentRequestResponse {

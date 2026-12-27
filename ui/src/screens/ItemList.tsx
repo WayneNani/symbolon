@@ -31,6 +31,8 @@ export interface ItemListProps {
   onFilter: (filter: ListFilter) => void;
   onSelect: (itemId: string) => void;
   onNew: () => void;
+  /** Opens who holds the vault; left out for lists of several vaults. */
+  onAccess?: (() => void) | undefined;
   onRetry: () => void;
   /** Website icons (base64 PNG) by item id (spec/19 IC-12); items without one show the letter avatar. */
   icons?: Readonly<Record<string, string>>;
@@ -48,10 +50,16 @@ export function ItemList(props: ItemListProps) {
         {items.status === 'ok' && (
           <span className="rounded-full border border-line bg-side px-2 text-xs text-muted">{items.data.length}</span>
         )}
+        {props.onAccess !== undefined && (
+          <Button size="sm" className="ml-auto" aria-label={t('sharing.open.label', { vault: props.heading })} onClick={props.onAccess}>
+            <Icon name="users" className="size-3" />
+            {t('sharing.open')}
+          </Button>
+        )}
         <Button
           variant="primary"
           size="sm"
-          className="ml-auto"
+          className={props.onAccess === undefined ? 'ml-auto' : ''}
           aria-label={t('list.newLabel')}
           disabled={!props.canCreate}
           onClick={props.onNew}

@@ -2,6 +2,8 @@ package vaultapp
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -286,9 +288,11 @@ func TestTransparencyAlarm(t *testing.T) {
 	w.net.treeTamper = func(h tlog.Served) tlog.Served { h.Size = 1; return h } // the server shows a smaller tree
 	v, err := x.b.GetTransparency()
 	must(t, err)
-	if v.Alarm == nil || v.Alarm.Kind != sync.AlarmRollback || v.Problem != nil || v.Own != "contradicted" {
+	if v.Alarm == nil || v.Alarm.Kind != sync.AlarmRollback || v.Alarm.Evidence || v.Problem != nil || v.Own != "contradicted" {
 		t.Fatalf("view %+v", v)
 	}
+	_, err = x.b.SaveTransparencyEvidence() // it proves nothing to others
+	wantCode(t, err, CodeNotFound)
 	a := alertsOf(t, x, alertTlogAlarm)
 	if len(a) != 1 || a[0].Severity != severityAlarm || a[0].Detail != sync.AlarmRollback || a[0].Decision == nil {
 		t.Fatalf("alerts %+v", a)
@@ -512,5 +516,72 @@ func TestAlertOrgInvited(t *testing.T) {
 	must(t, err)
 	if a := alertsOf(t, x, alertOrgInvited); len(a) != 0 {
 		t.Fatalf("after the admission: %+v", a)
+	}
+}
+
+// TestSaveTransparencyEvidence (20 CL-5): the proof of a split goes into a file of the user's choice; without one there is
+// nothing to save.
+func TestSaveTransparencyEvidence(t *testing.T) {
+	w, x := paired(t)
+	x.dt.savePath = filepath.Join(t.TempDir(), "beweis.json")
+	_, err := x.b.SaveTransparencyEvidence()
+	wantCode(t, err, CodeNotFound)
+	w.net.treeTamper = func(h tlog.Served) tlog.Served {
+		h.Root = tlog.Hash{1}
+		h.Checkpoint = w.srv.LogNote(h.Size, h.Root).Encode()
+		return h
+	}
+	v, err := x.b.GetTransparency()
+	must(t, err)
+	if v.Alarm == nil || v.Alarm.Kind != sync.AlarmSplit || !v.Alarm.Evidence {
+		t.Fatalf("alarm %+v", v.Alarm)
+	}
+	saved, err := x.b.SaveTransparencyEvidence()
+	must(t, err)
+	data, err := os.ReadFile(x.dt.savePath)
+	must(t, err)
+	var got struct {
+		Small, Large string
+		Key          string `json:"log_key"`
+	}
+	must(t, json.Unmarshal(data, &got))
+	if !saved || got.Key == "" || got.Small == "" || got.Small == got.Large {
+		t.Fatalf("evidence %+v", got)
+	}
+	path := x.dt.savePath
+	x.dt.savePath = ""
+	if saved, err := x.b.SaveTransparencyEvidence(); saved || err != nil {
+		t.Fatalf("cancelled: %v %v", saved, err)
+	}
+	// Accepted while the dialog is open: there is nothing to prove any more, and no empty file says otherwise.
+	must(t, os.Remove(path))
+	x.dt.savePath, w.net.treeTamper = path, nil
+	x.dt.onSave = func() { must(t, x.b.ResolveAlert(alertTlogAlarm, decisionAccept)) }
+	_, err = x.b.SaveTransparencyEvidence()
+	wantCode(t, err, CodeNotFound)
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a file without a proof: %v", err)
+	}
+	x.app.Lock()
+	_, err = x.b.SaveTransparencyEvidence()
+	wantCode(t, err, CodeLocked)
+}
+
+// TestSecurityHistory (17 AL-11): the history holds what is worth knowing, and names who did what has no subject of its own.
+func TestSecurityHistory(t *testing.T) {
+	w, x := paired(t)
+	must(t, second(w.phone.eng.SyncAccount(w.ctx)))
+	out, err := w.phone.d.Rotate(logs.ReasonScheduled, w.phone.eng.VaultLog(w.phone.personal()))
+	must(t, err)
+	must(t, w.phone.eng.Publish(w.ctx, out))
+	must(t, second(x.b.SyncNow()))
+	s := x.app.s
+	h := s.securityHistory()
+	if len(h) == 0 || h[0].Kind != logs.TypeRotate || h[0].Subject != "phone" {
+		t.Fatalf("history %+v", h)
+	}
+	l := s.d.Log()
+	if all, some := logChanges(l, 0), logChanges(l, 0, logs.TypeRotate); uint64(len(all)) != l.Len() || len(some) != 1 {
+		t.Fatalf("%d of %d entries, %d rotations", len(all), l.Len(), len(some))
 	}
 }

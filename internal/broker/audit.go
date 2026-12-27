@@ -38,15 +38,15 @@ type Record struct {
 	PGUntil string            `json:"pg_until,omitempty"`
 	SSH     *SSHAudit         `json:"ssh,omitempty"`
 	// The members of an agent request (BR-44): the posted agent machine id and request id, the grant's role (Role),
-	// handle, host, mode and approving device, and for an issuance the token's non-secret reference and its end.
-	Agent    string `json:"agent,omitempty"`
-	Request  string `json:"request,omitempty"`
-	Handle   string `json:"handle,omitempty"`
-	Host     string `json:"host,omitempty"`
-	Mode     string `json:"mode,omitempty"`
-	Approver string `json:"approver,omitempty"`
-	TokenRef string `json:"token_ref,omitempty"`
-	Expires  string `json:"expires,omitempty"`
+	// handle, hosts, mode and approving device, and for an issuance the token's non-secret reference and its end.
+	Agent    string   `json:"agent,omitempty"`
+	Request  string   `json:"request,omitempty"`
+	Handle   string   `json:"handle,omitempty"`
+	Hosts    []string `json:"hosts,omitempty"`
+	Mode     string   `json:"mode,omitempty"`
+	Approver string   `json:"approver,omitempty"`
+	TokenRef string   `json:"token_ref,omitempty"`
+	Expires  string   `json:"expires,omitempty"`
 	// Rotated marks an OAuth 2.0 refresh token grant whose answer carried another refresh token, which the broker
 	// dropped (BR-42, OI-225).
 	Rotated bool   `json:"rotated,omitempty"`
@@ -74,9 +74,9 @@ func (r *Record) setClaims(t *Token) {
 }
 
 // setGrant copies the audited members of an opened grant (BR-44). OpenGrant checked their grammars (role and
-// handle [a-z0-9-], the host of AG-3, the mode), so they are short printable ASCII.
+// handle [a-z0-9-], the hosts of AG-3, the mode), so they are short printable ASCII.
 func (r *Record) setGrant(g *agent.Grant) {
-	r.Role, r.Handle, r.Host, r.Mode, r.Approver = g.Role, g.Handle, g.Host, g.Mode, g.Approver.String()
+	r.Role, r.Handle, r.Hosts, r.Mode, r.Approver = g.Role, g.Handle, g.Hosts, g.Mode, g.Approver.String()
 }
 
 // clean bounds v to maxAuditValue bytes and replaces control characters and non-ASCII bytes with '?'.

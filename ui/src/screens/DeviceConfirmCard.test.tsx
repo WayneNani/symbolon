@@ -53,6 +53,52 @@ describe('DeviceConfirmCard', () => {
     }).toThrow();
   });
 
+  it('confirms this device without another one after the history was recognised', async () => {
+    const { user, account } = await openCard('unconfirmed');
+    await user.click(await card().findByRole('button', { name: 'Kein anderes Gerät mehr …' }));
+    const ask = within(await screen.findByRole('dialog', { name: 'Ohne anderes Gerät bestätigen' }));
+    const rows = await ask.findAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/^LaptopGerät · seit \S+$/),
+      expect.stringMatching(/^recovery code \(8 Stück\)Wiederherstellungscode · seit .*hinzugefügt von „Laptop“$/),
+      expect.stringMatching(/^TabletGerät · .*Entfernt am /),
+      expect.stringMatching(/^Neuer PCGerät · .*hinzugefügt von „recovery code“Dieses Gerät$/),
+    ]);
+    const send = ask.getByRole<HTMLButtonElement>('button', { name: 'Dieses Gerät bestätigen' });
+    expect(send.disabled).toBe(true);
+    await expectAccessible();
+    // Another state than the one shown is not confirmed: the list comes anew and wants a new yes.
+    account.history = { ...account.history, head: 'h2', own: 'unwitnessed', authorities: [{ ...account.history.authorities[0]!, addedAt: null }] };
+    await user.click(ask.getByRole('checkbox'));
+    await user.click(send);
+    expect((await ask.findByRole('alert')).textContent).toMatch(/^Inzwischen gibt es einen neuen Stand/);
+    expect(await ask.findByText(/noch kein Zeuge/)).toBeTruthy();
+    expect(ask.getAllByRole('listitem').map((r) => r.textContent)).toEqual(['LaptopGerät · seit –']);
+    expect(send.disabled).toBe(true);
+    account.fail = 'unavailable';
+    await user.click(ask.getByRole('checkbox'));
+    await user.click(send);
+    expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    await user.click(send);
+    expect(await screen.findByText('Dieses Gerät ist bestätigt.')).toBeTruthy();
+    expect(await card().findByLabelText('Bestätigungscode des anderen Geräts')).toBeTruthy();
+  });
+
+  it.each([
+    ['unknown', /nicht prüfbar/],
+    ['contradicted', /widerspricht dem Server/],
+  ] as const)('does not confirm a history that is %s', async (own, text) => {
+    const { user, account } = await openCard('unconfirmed');
+    account.history = { ...account.history, own };
+    await user.click(await card().findByRole('button', { name: 'Kein anderes Gerät mehr …' }));
+    const ask = within(await screen.findByRole('dialog'));
+    expect(await ask.findByText(text)).toBeTruthy();
+    expect(ask.queryByRole('checkbox')).toBeNull();
+    expect(ask.getByRole<HTMLButtonElement>('button', { name: 'Dieses Gerät bestätigen' }).disabled).toBe(true);
+    await user.click(ask.getByRole('button', { name: 'Abbrechen' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('confirms another device after showing who asks', async () => {
     const { user, account } = await openCard('confirmed');
     const field = card().getByLabelText('Bestätigungscode des anderen Geräts');

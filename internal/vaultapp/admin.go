@@ -1,7 +1,10 @@
 package vaultapp
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -19,7 +22,10 @@ import (
 // maxExpiry caps an untrusted proposal expiry for display (as the CLI).
 const maxExpiry = 1 << 40
 
-// OrgSummary is an org the account administers (OrgSummary in types.ts).
+// roleWaiting is the role in an org that did not admit the account yet.
+const roleWaiting = "waiting"
+
+// OrgSummary is an org of the account; MyRole is "owner", "admin", "member" or "waiting" (for the admission).
 type OrgSummary struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -62,9 +68,10 @@ type OrgMemberView struct {
 
 // InvitationView is an invitation as the server lists it (a hint, AV-2).
 type InvitationView struct {
-	ID      string  `json:"id"`
-	State   string  `json:"state"`
-	Account *string `json:"account"`
+	ID        string  `json:"id"`
+	State     string  `json:"state"`
+	Account   *string `json:"account"`
+	AccountID *string `json:"accountId"`
 }
 
 // kindOther is a change this client cannot show in full; it is never approved (QU-4).
@@ -121,17 +128,27 @@ type VaultAccessView struct {
 	Principals []AccessPrincipal `json:"principals"`
 }
 
-// OrgAdminView is the admin view of one org.
+// OrgAdminView is the view of one org. A plain member sees no invitations, proposals and waiting entries.
 type OrgAdminView struct {
 	Org         OrgSummary        `json:"org"`
 	Policy      OrgPolicyView     `json:"policy"`
 	Members     []OrgMemberView   `json:"members"`
+	Groups      []OrgGroupView    `json:"groups"`
 	Invitations []InvitationView  `json:"invitations"`
 	Proposals   []ProposalView    `json:"proposals"`
 	Access      []VaultAccessView `json:"access"`
+	// Left are accounts that are no members any more and still hold a vault of the org, or whose items are listed from their
+	// offboarding (13 OB-2): offboarding them again goes on.
+	Left []LeftMember `json:"left"`
 	// Waiting are the entries the org log waits for, of accounts that can no longer anchor them (03 AN-4): while
 	// there are any, the log is stuck for every member until an owner or admin releases them (ReleaseOrg).
 	Waiting []WaitingEntryView `json:"waiting"`
+}
+
+// LeftMember is an account that left an org.
+type LeftMember struct {
+	AccountID string `json:"accountId"`
+	Name      string `json:"name"`
 }
 
 // ApprovalResult is the outcome of an approval (QR-6).
@@ -159,7 +176,8 @@ func (s *session) accountName(id logs.ID) string {
 
 func shortID(id logs.ID) string { return id.String()[:8] }
 
-// adminOrg is an org the account administers, with its synced log.
+// adminOrg is an org of the account with its synced log (nil while the account waits for its admission to an org it knows
+// from an earlier membership).
 type adminOrg struct {
 	id   logs.ID
 	name string
@@ -169,9 +187,8 @@ type adminOrg struct {
 	waiting *sync.Release
 }
 
-// orgs returns the orgs of the directory in which the own account is owner or admin at the validated head. An org
-// that is not pinned, that the server no longer serves or that does not validate is left out (13 AV-7: the screen
-// lists what this client validated).
+// orgs returns the orgs of the directory with the own role at the validated head. An org that is not pinned, that the
+// server no longer serves or that does not validate is left out (13 AV-7: the screen lists what this client validated).
 func (s *session) orgs(ctx context.Context) []adminOrg {
 	var out []adminOrg
 	own := s.d.Log().Account()
@@ -186,53 +203,70 @@ func (s *session) orgs(ctx context.Context) []adminOrg {
 		}
 		seen[id] = true
 		o, waiting, err := s.syncAdminOrg(ctx, id)
+		if errors.Is(err, sync.ErrInvited) {
+			out = append(out, adminOrg{id: id, name: r.Name})
+			continue
+		}
 		if err != nil {
 			continue
 		}
 		role, _ := o.RoleAt(own, o.Head()) // the head of a synced or replayed log is usable
-		if !role.Admin() {
-			continue
-		}
 		out = append(out, adminOrg{id: id, name: r.Name, log: o, role: role, waiting: waiting})
 	}
 	return out
 }
 
-// listOrgs lists the orgs the account administers.
+// listOrgs lists the orgs of the account.
 func (s *session) listOrgs(ctx context.Context) []OrgSummary {
 	out := []OrgSummary{}
 	for _, o := range s.orgs(ctx) {
-		out = append(out, OrgSummary{ID: o.id.String(), Name: o.name, MyRole: string(o.role)})
+		out = append(out, o.summary())
 	}
 	return out
 }
 
-// org returns an administered org by its id.
-func (s *session) org(ctx context.Context, orgID string) (adminOrg, error) {
-	id, ok := parseID(orgID)
-	if !ok {
-		return adminOrg{}, CodeNotFound
-	}
+func (o adminOrg) summary() OrgSummary {
+	return OrgSummary{ID: o.id.String(), Name: o.name, MyRole: cmp.Or(string(o.role), roleWaiting)}
+}
+
+// memberOrg returns an org in which the account is a member by its id.
+func (s *session) memberOrg(ctx context.Context, orgID string) (adminOrg, error) {
+	id, _ := parseID(orgID)
 	for _, o := range s.orgs(ctx) {
-		if o.id == id {
+		if o.id == id && o.role != logs.OrgNone {
 			return o, nil
 		}
 	}
 	return adminOrg{}, CodeNotFound
 }
 
+// org returns an org that the account owns or administers by its id.
+func (s *session) org(ctx context.Context, orgID string) (adminOrg, error) {
+	o, err := s.memberOrg(ctx, orgID)
+	if err != nil {
+		return adminOrg{}, err
+	}
+	if !o.role.Admin() {
+		return adminOrg{}, CodeNotFound
+	}
+	return o, nil
+}
+
 // orgAdmin builds the admin view of an org and records the proposals it shows (approve checks against them).
 func (s *session) orgAdmin(ctx context.Context, orgID string) (OrgAdminView, error) {
-	o, err := s.org(ctx, orgID)
+	o, err := s.memberOrg(ctx, orgID)
 	if err != nil {
 		return OrgAdminView{}, err
 	}
-	v := OrgAdminView{Org: OrgSummary{ID: o.id.String(), Name: o.name, MyRole: string(o.role)},
-		Policy: policyView(o.log), Members: s.members(ctx, o.log), Access: s.access(o), Waiting: s.waitingView(o)}
-	if o.waiting != nil {
-		// A stuck log: proposals and invitations wait too; the view offers the release.
-		v.Invitations, v.Proposals = []InvitationView{}, []ProposalView{}
+	s.viewed[o.id] = o.log.Head()
+	v := OrgAdminView{Org: o.summary(), Policy: policyView(o.log), Members: s.members(ctx, o.log), Groups: s.orgGroups(o),
+		Access: s.access(o), Left: s.left(o), Invitations: []InvitationView{}, Proposals: []ProposalView{}, Waiting: []WaitingEntryView{}}
+	if !o.role.Admin() {
 		return v, nil
+	}
+	v.Waiting = s.waitingView(o)
+	if o.waiting != nil {
+		return v, nil // a stuck log: proposals and invitations wait too; the view offers the release
 	}
 	if v.Invitations, err = s.invitations(ctx, o); err != nil {
 		return OrgAdminView{}, err
@@ -250,8 +284,8 @@ func (s *session) orgAdmin(ctx context.Context, orgID string) (OrgAdminView, err
 	if err != nil {
 		return OrgAdminView{}, err
 	}
+	maps.Copy(shown, s.shown[o.id]) // an id keeps the content it was shown with first, also while the user reads it
 	s.shown[o.id] = shown
-	v.Proposals = []ProposalView{}
 	for _, p := range vs {
 		pv := s.proposalView(log, p)
 		if !pv.shown() {
@@ -345,21 +379,22 @@ func countAuthorities(as []*logs.Authority, v *OrgMemberView) {
 	}
 }
 
-// invitations lists the invitations the server reports (AV-2): open, redeemed and waiting for admission, or admitted.
+// invitations lists the invitations the server reports (AV-2): open, or redeemed and waiting for admission.
 func (s *session) invitations(ctx context.Context, o adminOrg) ([]InvitationView, error) {
 	invs, err := s.conn.ListOrgInvites(ctx, o.id)
 	if err != nil {
 		return nil, err
 	}
+	waiting := sync.Applicants(o.log, invs)
 	out := []InvitationView{}
 	for _, inv := range invs {
 		v := InvitationView{ID: inv.ID.String(), State: "open"}
 		if inv.RedeemedBy != (logs.ID{}) {
-			v.Account = ptr(s.accountName(inv.RedeemedBy))
-			v.State = "waiting"
-			if r, _ := o.log.RoleAt(inv.RedeemedBy, o.log.Head()); r != logs.OrgNone {
-				v.State = "admitted"
+			v.Account, v.AccountID = ptr(s.accountName(inv.RedeemedBy)), ptr(inv.RedeemedBy.String())
+			if !slices.Contains(waiting, inv.RedeemedBy) {
+				continue // admitted meanwhile
 			}
+			v.State = "waiting"
 		}
 		out = append(out, v)
 	}
@@ -452,6 +487,31 @@ func (s *session) access(o adminOrg) []VaultAccessView {
 	return out
 }
 
+// left lists the accounts that left an org and are not done with (LeftMember).
+func (s *session) left(o adminOrg) []LeftMember {
+	out := []LeftMember{}
+	add := func(id logs.ID) {
+		m := LeftMember{AccountID: id.String(), Name: s.accountName(id)}
+		if !o.has(id) && !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	for _, v := range s.orgVaults(o.id) {
+		for _, p := range s.eng.VaultLog(v.ID).Active() {
+			if p.Principal.Account != nil {
+				add(p.ID)
+			}
+		}
+	}
+	for _, r := range s.records(devicelayer.TagOffboarding) {
+		id, _ := r.ID(devicelayer.LabelMember)
+		if org, _ := r.ID(devicelayer.LabelOrg); org == o.id {
+			add(id)
+		}
+	}
+	return out
+}
+
 // approve approves a proposal the admin view showed (QU-4, QR-5): the relay must still serve exactly the proposal
 // shown, else nothing is signed.
 func (s *session) approve(ctx context.Context, orgID, proposalID string) (ApprovalResult, error) {
@@ -475,7 +535,12 @@ func (s *session) approve(ctx context.Context, orgID, proposalID string) (Approv
 	if err != nil {
 		return ApprovalResult{}, err
 	}
-	return ApprovalResult{Appended: q.Appended, Approvals: q.Approvals, Threshold: q.Threshold}, nil
+	p, err := logs.DecodeProposal(payload)
+	invariant(err) // Approve decoded the same payload
+	if q.Appended && p.Type == logs.TypeSetPolicy {
+		s.followPolicy(ctx, o.id)
+	}
+	return outcome(q, nil)
 }
 
 // withdraw deletes a proposal from the relay; with cancel it also appends an anchor to the org log (QR-7).
@@ -500,12 +565,12 @@ func (s *session) proposalOf(ctx context.Context, orgID, proposalID string) (adm
 	return o, pid, err
 }
 
-// ListOrgs lists the orgs the account owns or administers.
+// ListOrgs lists the orgs of the account, also those that did not admit it yet.
 func (b *Bindings) ListOrgs() ([]OrgSummary, error) {
 	return on(b, func(ctx context.Context, s *session) ([]OrgSummary, error) { return s.listOrgs(ctx), nil })
 }
 
-// GetOrgAdmin returns the admin view of an org.
+// GetOrgAdmin returns the view of an org in which the account is a member.
 func (b *Bindings) GetOrgAdmin(orgID string) (OrgAdminView, error) {
 	return on(b, func(ctx context.Context, s *session) (OrgAdminView, error) { return s.orgAdmin(ctx, orgID) })
 }

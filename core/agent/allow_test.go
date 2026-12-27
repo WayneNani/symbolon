@@ -111,7 +111,7 @@ func TestDecisionCarriesRules(t *testing.T) { // AG-11, AG-16
 	if d, err := OpenDecision(w.agent, w.owner, r, deny); !errors.Is(err, ErrDenied) || d.Allow != nil {
 		t.Fatalf("deny: %v", err)
 	}
-	ok := Decision{V: Version, Decision: Approve, Value: []byte(testValue), Window: 300, Approver: w.d.Authority(),
+	ok := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte(testValue), Window: 300, Approver: w.d.Authority(),
 		At: t0}
 	for name, f := range map[string]func(d *Decision){
 		"invalid rule":    func(d *Decision) { d.Allow = []items.AgentRule{{Methods: []string{"GET"}, Path: "x"}} },
@@ -136,7 +136,7 @@ func TestLargestDecisionFits(t *testing.T) {
 	if !items.ValidAgentRules(rules) {
 		t.Fatal("test rules invalid")
 	}
-	d := Decision{V: Version, Decision: Approve, Value: make([]byte, MaxValue), Window: items.MaxAgentWindow,
+	d := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: make([]byte, MaxValue), Window: items.MaxAgentWindow,
 		Allow: rules, Approver: [16]byte{1}, At: 1 << 62}
 	if n := len(must(cbor.Marshal(&d))); n >= DecisionPayload {
 		t.Fatalf("largest decision is %d bytes, payload %d", n, DecisionPayload)

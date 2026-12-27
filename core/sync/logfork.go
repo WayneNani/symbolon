@@ -53,8 +53,21 @@ type LogFork struct {
 	// Signed by the own account, it makes the entries usable; the heads keep waiting for an anchor (AN-1).
 	Stale      []logs.LogRef
 	StaleHeads []ForkHead
+	// Resolution is the entry of the served branch that resolves the fork so that this device accepts it (AcceptLogResolution,
+	// FR-8), nil without one. Resolvable: the own account holds the rights on both branches to append one (ResolveLogFork);
+	// Quorum is how many owners or admins must sign it (1 in a vault log).
+	Resolution *logs.Entry
+	Resolvable bool
+	Quorum     uint64
 	// HeadsErr says why the served head chain does not validate (vault logs): Readmitted and StaleHeads may be incomplete.
 	HeadsErr error
+}
+
+// Same reports whether o shows the same fork: the answer to one is then the answer to the other. The heads of both logs name
+// everything that the logs say, but not which entries a rotation of the own account since then made doubtful.
+func (f LogFork) Same(o LogFork) bool {
+	return f.Log == o.Log && f.OwnHead == o.OwnHead && f.ServedHead == o.ServedHead && slices.Equal(f.Readmitted, o.Readmitted) &&
+		slices.Equal(f.Stale, o.Stale) && slices.Equal(f.StaleHeads, o.StaleHeads) && (f.HeadsErr == nil) == (o.HeadsErr == nil)
 }
 
 // ForkHead is a head of the served chain that the choice of the served branch makes usable: its author, seq and hash.
@@ -127,13 +140,25 @@ func (e *Engine) branch(ctx context.Context, w *ClientState, id logs.LogID) (bra
 	view := LogFork{Log: id, Seq: fk.Seq, Own: fk.Own[0], Served: fk.Served, Abandoned: fk.Own,
 		OwnHead: copied[len(copied)-1].Ref(), ServedHead: last.Ref(), Reduced: fk.Reduced, OnlyOwn: fk.OnlyOwn,
 		Ended: fk.Ended, Threshold: fk.Threshold, Policy: fk.Policy, Groups: fk.Groups, Underquorum: fk.Underquorum,
-		Carry: b.Carry(fk)}
+		Carry: b.Carry(fk), Resolvable: b.CanResolve(fk, e.ownAccount()) == nil, Quorum: quorumOf(b, fk)}
+	if res, err := b.Resolve(fk); err == nil {
+		view.Resolution, _ = b.Entry(res.Resolve.Seq)
+	}
 	for _, en := range b.Entries()[fk.Seq:] {
-		if logs.StaleSince([]*logs.Entry{en}, fk.Seq-1, e.superseded()...) != nil {
+		if e.staleSince([]*logs.Entry{en}, fk.Seq-1) != nil {
 			view.Stale = append(view.Stale, en.Ref())
 		}
 	}
 	return b, fk, view, nil
+}
+
+// quorumOf returns how many owners or admins must sign the resolution of fk on the served branch b: the higher threshold of both
+// branches (FR-8 (ii)).
+func quorumOf(b branchLog, fk *logs.LogFork) uint64 {
+	if o, ok := b.(*logs.OrgLog); ok {
+		return max(o.Threshold(), fk.Quorum())
+	}
+	return 1
 }
 
 // shownBranch is branch with what the served branch does to the heads of a vault (showHeads). It takes a server that does
@@ -458,7 +483,7 @@ func carryVault(c logs.Carried, end logs.HeadBinding) (string, any) {
 func (e *Engine) resolveOrg(ctx context.Context, w *ClientState, o *logs.OrgLog, fk *logs.LogFork,
 	identity *crypto.AuthorityKeys) (QuorumOutcome, error) {
 	body := logs.ResolveForkBody{Abandoned: fk.Own[0].Ref()}
-	if need := max(o.Threshold(), fk.Quorum()); need > 1 {
+	if need := quorumOf(o, fk); need > 1 {
 		out, err := e.propose(ctx, o, orgChange{typ: logs.TypeResolveFork, body: body, quorum: true}, identity)
 		out.Threshold = need
 		return out, err

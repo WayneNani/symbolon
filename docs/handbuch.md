@@ -12,11 +12,11 @@ Alle Befehle im Detail stehen in [cli.md](cli.md); dieses Dokument verweist dort
 | Programm | Plattform | Wofür | Anleitung |
 |---|---|---|---|
 | `symbolon` (CLI) | Linux (amd64, arm64) | alles: Konto anlegen, Einträge, Teilen, Team, Secrets für Dienste | [cli.md](cli.md) |
-| Desktop-App | Linux (Wayland oder X11) | täglicher Gebrauch: Einträge, Verlauf, Links, SSH-Agent, Auto-Type, Freigaben für KI-Agenten | [desktop.md](desktop.md) |
+| Desktop-App | Linux (Wayland oder X11) | täglicher Gebrauch: Einträge, Tresore teilen, Verlauf, Links, SSH-Agent, Auto-Type, Freigaben für KI-Agenten | [desktop.md](desktop.md) |
 | Browser-Erweiterung | Chrome, Edge, Chromium, Brave, Firefox unter Linux | Ausfüllen und Speichern von Anmeldungen, braucht die Desktop-App | [extension.md](extension.md) |
-| Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
+| Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Tresore teilen, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
 
-macOS, Windows und iOS gibt es noch nicht. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
+Die Desktop-App für macOS kommt mit Version 1.0, Windows und iOS folgen später. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
 Die Releases vor 1.0 sind Vorabversionen: Eine spätere Version kann verlangen, dass du neu anfängst.
 
 ## Begriffe
@@ -49,7 +49,7 @@ unter „Meldungen“; ein Alarm zeigt zusätzlich ein rotes Band über jeder An
 
 ### 1.1 Konto anlegen
 
-Ein Konto legst du in der CLI an. Du brauchst die Adresse des Servers und ein **Einladungs-Token** vom Betreiber
+Ein Konto legst du in der CLI oder in der Desktop-App an. Du brauchst die Adresse des Servers und ein **Einladungs-Token** vom Betreiber
 (gültig 24 Stunden, einmal benutzbar).
 
 ```sh
@@ -209,6 +209,11 @@ In der **Desktop-App** legst du Einträge an, bearbeitest sie, deckst Felder auf
 sie legt Einträge an und bearbeitet sie („Menü“ → „Neuer Eintrag“, im Eintrag „Bearbeiten“). Verdeckte Werte lädt
 der Editor nie: ein leeres Feld behält den gespeicherten Wert, nur was du neu eingibst, ersetzt ihn.
 
+- **Tags** ordnen Einträge über Tresore hinweg: in den Apps im Eintrag und in der Liste, in der CLI `--tag`.
+- **Anmeldewege** halten fest, wie du dich bei einem Konto anmeldest, soweit es nicht im Eintrag liegt: welcher Security Key, ob
+  dort ein Passkey liegt, Push-App, SMS, Wiederherstellungscodes, auch mehrere. Schreib nur auf, was und wo es ist, nie den Code selbst.
+  Einen Ort, den es schon gibt, wählst du aus; die Suche nach „YubiKey A“ zeigt alle Logins, die ihn nennen.
+  Die Desktop-App zeigt im Sicherheitscenter je Ort, welche Konten daran hängen, und liest auf Wunsch die Passkeys eines Security Keys aus.
 - **Keine Secrets auf der Kommandozeile:** Die CLI fragt Werte verdeckt ab; Flags wie `--password` schalten nur die
   Abfrage ein. Werte erscheinen auf stdout nur mit `--reveal` oder bei `read`, `totp`.
 - Die CLI hat keine Zwischenablage.
@@ -259,12 +264,13 @@ und der Android-App unter „Wartende Tresore“, in der CLI in `symbolon vault 
 Vergleiche vorher die Sicherheitsnummer mit der Person. Erwartest du keinen Tresor, musst du nichts tun; Symbolon
 benutzt ihn nicht.
 
-Teilen, Aufnehmen und Entziehen gehen bisher nur in der CLI; die Desktop-App zeigt geteilte Tresore und hat eine
-Verwaltungsansicht für Owner und Admins ([desktop.md](desktop.md) „Organisation verwalten“).
+Tresore anlegen, Kontakte hinzufügen, teilen und entziehen gehen auch in beiden Apps: „Zugriff“ in der Liste eines Tresors
+([desktop.md](desktop.md) „Tresore anlegen und teilen“). Eine Organisation gründen, einladen und aufnehmen geht dort unter
+„Familie & Organisation“ ([desktop.md](desktop.md)).
 
 - **Sicherheitsnummer vergleichen, nicht überspringen.** Nur so weißt du, dass der Server dir nicht seinen eigenen
   Schlüssel als „Bob“ zeigt. Vergleichen persönlich oder per Anruf, nicht per Nachricht über denselben Server. In der
-  Desktop-App: „Kontakte“ in der Seitenleiste (oder „Prüfen“ bei einem Mitglied in „Organisation verwalten“), dort
+  Desktop-App: „Kontakte“ in der Seitenleiste (oder „Vergleichen“ bei einem Mitglied in „Familie & Organisation“), dort
   die Nummer eintippen, die Bob dir vorliest.
 - **Schlüsselwechsel:** Zeigt der Server für einen Kontakt plötzlich einen anderen Schlüssel, bricht jedes Teilen ab
   (`SECURITY: a pinned account presents a different key`). Erst nach erneutem Vergleich mit Bob:
@@ -313,6 +319,9 @@ symbolon breakglass setup ops --responder dave --wait 1h --duration 4h
 symbolon breakglass request <tresor-id> --reason "Ausfall DB"                     # im Notfall
 symbolon breakglass veto ops dave
 ```
+
+In den Apps: „Zugriff“ am Tresor (Frist, Notfallzugriff, Kennung), „Zugriff anfragen“ bei der Organisation und die Antworten in
+den „Meldungen“.
 
 - **Befristet** heißt: Der Client des Empfängers hört nach Ablauf auf, und der nächste Lauf eines Admin-Clients
   entzieht und erneuert den Schlüssel. Bis dahin hält ein bösartiger Empfänger die alten Schlüssel, und was er gelesen
@@ -372,7 +381,8 @@ In der Desktop-App unter „Anfragen und Links“ (Eingang, Übernehmen, Verwerf
 
 ## 9. Gesundheitscheck
 
-Findet geleakte, mehrfach genutzte, schwache und alte Passwörter und Seiten, die TOTP oder Passkeys anbieten.
+Findet geleakte, mehrfach genutzte, schwache und alte Passwörter und Seiten, die TOTP oder Passkeys anbieten. Hast du
+Anmeldewege eingetragen (Abschnitt 2), weist er auch auf Konten mit nur einem Weg und auf Codes per SMS oder E-Mail hin.
 
 ```sh
 symbolon health                  # Exit 3 bei Problemen
@@ -444,7 +454,8 @@ symbolon emergency approve 3fa2c1d4            # Vertrauensperson, erst nach der
   einmal ausführen.
 - Als Vertrauensperson geht nur ein Konto, mit dem du verbunden bist (gemeinsamer Tresor oder gemeinsame Organisation).
 - Das übernommene Gerät ist unbestätigt; deine Geräte melden es.
-- Einrichten, anfragen und freigeben gehen nur in der CLI. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).
+- In der Desktop-App geht das alles unter „Einstellungen → Notfallzugang“, in der Android-App alles außer dem Öffnen des
+  anderen Kontos. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).
 
 ## 12. SSH-Schlüssel und SSH-Agent
 
@@ -484,8 +495,8 @@ Schlüsselbund (Secret Service, eigene Sammlung „Symbolon“) oder einen Secur
   geprüfte. Das gilt auch für die Android-App. Wer ein verlorenes Gerät entfernt, sollte die Geheimnisse ändern, die es
   kannte: Die Kopie auf dem Gerät lässt sich mit der Anwesenheitsprüfung des Geräts weiter lesen.
 - Konto anlegen, wiederherstellen, ein Gerät bestätigen und das Konto löschen gehen auch in der App (Einrichtung,
-  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Teilen und das Einrichten des Notfallzugriffs gehen
-  nur in der CLI, ebenso die Bestätigung eines Geräts über die Historie (CF-5).
+  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Nur in der CLI geht die Bestätigung eines Geräts
+  über die Historie (CF-5).
 - „Meldungen“ zeigt Transparenz-Alarme, Änderungen am Konto durch andere Geräte, Geräte, die sich seit 7 Tagen nicht
   gemeldet haben, unbekannte Anmeldungen beim Server, Notfallanfragen und Zugriffsanfragen. Änderungen nimmst du einzeln zur Kenntnis; Warnungen verschwinden erst mit
   ihrer Ursache. Das Transparenzprotokoll mit den Zeugen steht im Sicherheitscenter.
@@ -531,8 +542,8 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   neuer Login angelegt oder das Passwort eines Logins mit derselben Adresse und demselben Benutzernamen ersetzt
   werden soll. Die Adresse des neuen Logins ist genau das Ziel der Anfrage (`https://host` oder
   `androidapp://<paket>`), so dass er später nur dort angeboten wird.
-- **Menü** der Tresorliste: Neuer Eintrag, Anfragen von Agenten, Meldungen, Sicherheit (Bericht mit mehrfach verwendeten, schwachen und
-  alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
+- **Menü** der Tresorliste: Neuer Eintrag, Anfragen von Agenten, KI-Agenten (ansehen und widerrufen), Meldungen,
+  Sicherheit (Bericht mit mehrfach verwendeten, schwachen und alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
   Links, Gerät hinzufügen (Code eintippen oder den QR-Code des neuen Geräts mit der Kamera scannen), Anmeldung bei
   Organisationen (IdP im Browser, wenn die Richtlinie einer Organisation es verlangt), Einstellungen (Sperre nach
   Leerlauf 1–60 min, Zwischenablage 10–120 s, nur für dieses Gerät). Im Eintrag: Bearbeiten, Verlauf (Versionen
@@ -589,7 +600,8 @@ Kurz, mit Verweis auf die Anleitungen:
 ### Rollback, fehlende Einträge, Fork
 
 Zeigt der Server einen älteren Stand, lässt er Einträge weg oder zeigt er ein Log, das von deinem abweicht, stoppt
-die CLI mit `SECURITY: …`. Schreiben ist dann gesperrt. Was du tust:
+die CLI mit `SECURITY: …`; die Apps zeigen einen Alarm unter „Meldungen“. Schreiben ist dann gesperrt. Was du tust (in den
+Apps über „Vergleichen …“ in der Meldung):
 
 1. **Nichts überstürzen.** Lesen geht weiter.
 2. Beim Betreiber nachfragen, ob der Server aus einem Backup zurückgespielt wurde. Das sieht für Clients genauso aus
@@ -626,7 +638,7 @@ Details: [cli.md](cli.md), „Beschädigte Änderungen“, und [desktop.md](desk
 Hat der Betreiber den Server aus einem älteren Backup zurückgespielt **und dir das mitgeteilt** (mit dem Zeitpunkt
 des Backups), meldet dein Gerät einen Rollback, weil es neuere Einträge kennt als der Server. Diese Einträge hält dein
 Gerät noch (eine geprüfte Kopie des eigenen Konto-Logs und die letzten Einträge jedes Tresor- und Org-Logs) und kann
-sie wieder hochladen:
+sie wieder hochladen: in den Apps mit „Fehlendes hochladen …“ in der Meldung, in der CLI mit
 
 ```sh
 symbolon reupload
@@ -684,17 +696,16 @@ Android-App dasselbe über „Menü“ → „Meldungen“ (oder „Meldungen ö
 
 ## Benachrichtigungen
 
-Nur die Android-App. Eingeschaltet bekommt das Handy einen **leeren** Ping, wenn es auf dem Server etwas Neues gibt;
+Nur die Android-App. Eingeschaltet bekommt das Handy einen Ping, wenn es auf dem Server etwas Neues gibt;
 der Ping löst nur einen normalen, geprüften Abgleich aus. Zustellung über UnifiedPush (z. B. die App ntfy), ohne
 Google-Dienste. Der Betreiber muss einen Push-Dienst erlauben.
 
 - Der Push-Dienst lernt, **wann** auf deinem Konto etwas passiert, nicht was.
 - Ein Server, der Pings unterdrückt, verzögert nur; beim Öffnen der App wird immer abgeglichen.
-- Fragt ein KI-Agent, während die App entsperrt ist, meldet sie „Ein Agent fragt nach einem Geheimnis. Entsperren, um
-  zu entscheiden.“ (ohne Agent, Secret oder Ziel). Ist sie gesperrt, kommt nur „Es gibt Neues“: Was neu ist, weiß
-  die App erst nach dem Abgleich.
+- Fragt ein KI-Agent, nennt die Meldung Agent, Secret, Ziel und seine Begründung. Lesen können das nur deine Geräte.
+  Bei allem anderen sagt eine gesperrte App nur „Es gibt Neues“.
 - CLI und Desktop-App synchronisieren bei jeder Benutzung und brauchen keine Pings.
-- Details: [android.md „Benachrichtigungen“](android.md#benachrichtigungen-ohne-inhalt-ap-38-spec17).
+- Details: [android.md „Benachrichtigungen“](android.md#benachrichtigungen-ap-38-spec17).
 
 ## Updates
 

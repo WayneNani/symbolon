@@ -3,6 +3,7 @@ package vaultapp
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/client"
@@ -23,8 +24,23 @@ import (
 // detected exactly as at an online unlock and the validated local view stays.
 
 // unreachable reports whether an unlock failed because the server could not be reached; only then, or on a fork,
-// does the app open locally. A refused sign-in (a removed device, client.ErrUnauthenticated) or a rollback is not.
+// or if the served log misses what this device knows, does the app open locally. A refused sign-in (a removed device,
+// client.ErrUnauthenticated) is neither.
 func unreachable(err error) bool { return errors.Is(err, client.ErrUnavailable) }
+
+// misses reports whether the server does not hold what this device validated there (03 FR-2): it shows another version, or an
+// older one (a backup, or a server that withholds). The log of another account is that contact's matter.
+func misses(err error) bool {
+	if sync.PeerStopped(err) {
+		return false
+	}
+	return slices.ContainsFunc([]error{sync.ErrFork, sync.ErrRollback, sync.ErrMissing}, func(e error) bool { return errors.Is(err, e) })
+}
+
+// personalFault is why the sync of the personal vault failed, as opposed to that of the account log.
+type personalFault struct{ error }
+
+func (f personalFault) Unwrap() error { return f.error }
 
 // state opens the state key and the persisted client state; a missing one is lost (07 CS-23, sync.ErrStateMissing), and
 // the key is returned with it.
@@ -103,24 +119,48 @@ func (a *App) readLocal(ctx context.Context, s *session) error {
 	return nil
 }
 
+// showOwnLocked replaces a session that synced nothing, because the server misses something of the personal vault, by a local
+// one with the cause of that; it stays if this device has no copy either. a.mu is held.
+func (a *App) showOwnLocked(ctx context.Context) {
+	old := a.s
+	k, _ := account.DeviceKEK(old.ps, old.rec.Authority) // as at the unlock just before
+	s, err := a.openLocal(old.rec, old.ps, k, old.d.Saved(), a.status.problem)
+	if err != nil || a.readLocal(ctx, s) != nil {
+		return
+	}
+	s.ps, old.ps = old.ps, nil
+	old.wipe()
+	a.setSession(s)
+}
+
 // reconnectLocked replaces a local session by an online one once the server answers and the account log holds the
 // persisted mark again; a.mu is held. The new session syncs before it replaces the local one: while the server stays
 // unreachable, keeps the fork, or serves anything the sync rejects (a rollback), the local session and its view stay
 // and the status names the problem.
 func (a *App) reconnectLocked(ctx context.Context) {
-	old := a.s
-	s, err := a.open(ctx, old.rec, old.ps)
-	if err == nil && s.local != nil {
-		err = s.local
-		s.wipe()
-	}
-	if err == nil {
-		err = a.replaceLocked(ctx, s)
-	}
+	err := a.renewLocked(ctx)
 	if err != nil {
-		a.status.problem = err
+		if unreachable(err) && misses(a.s.local) {
+			err = a.s.local // what the server showed still counts: the SSH agent stays locked (17 SA-19)
+		}
+		a.s.local, a.status.problem = err, err
 	}
 	a.agentSyncedLocked(err)
+}
+
+// renewLocked opens the device again on the served account log and puts it in the place of the open session, which stays
+// if that fails; a.mu is held.
+func (a *App) renewLocked(ctx context.Context) error {
+	s, err := a.open(ctx, a.s.rec, a.s.ps, false)
+	if err != nil {
+		return err
+	}
+	if s.local != nil {
+		s.wipe()
+		return s.local
+	}
+	s.reanchor = s.reanchor || a.s.reanchor
+	return a.replaceLocked(ctx, s)
 }
 
 // flush writes the offline copy of an online session (devicelayer.OfflineCopy.Flush); a local session has none.
@@ -189,6 +229,34 @@ func (offlineConn) DeleteRequestSubmission(context.Context, logs.ID, uint32) err
 func (offlineConn) RevokeRequestLink(context.Context, logs.ID) error { return devicelayer.ErrOffline }
 
 func (offlineConn) ListAgentRequests(context.Context) ([]sync.AgentListing, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) ListMachines(context.Context) ([]client.RegisteredMachine, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) OpenMachineWindow(context.Context) error { return devicelayer.ErrOffline }
+
+func (offlineConn) ListMachineRequests(context.Context) ([]client.MachineRequest, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) RegisterMachine(context.Context, logs.ID, *crypto.Bundle) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) CompleteMachineRequest(context.Context, logs.ID, []byte) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) RevokeMachine(context.Context, logs.ID) error { return devicelayer.ErrOffline }
+
+func (offlineConn) ExportServerData(context.Context) ([]byte, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) VaultAudit(context.Context, logs.ID, int) ([]client.AuditRecord, error) {
 	return nil, devicelayer.ErrOffline
 }
 

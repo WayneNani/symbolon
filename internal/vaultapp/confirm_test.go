@@ -119,7 +119,7 @@ func TestConfirmationFails(t *testing.T) {
 	must(t, err)
 	must(t, x.b.ApproveConfirmation(code.Code, v.DeviceID))
 	w.net.appends, w.net.appendFailAt = 0, 3 // the removal and the rotate reach the server, the personal vault's not
-	wantCode(t, y.b.AwaitConfirmation(), CodeUnavailable)
+	must(t, y.b.AwaitConfirmation())         // the device is confirmed all the same
 	if y.app.LockState() != Locked || y.lockEvents()[len(y.lockEvents())-1] != Locked {
 		t.Fatal("not locked after a broken upload")
 	}

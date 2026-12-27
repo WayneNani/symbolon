@@ -28,6 +28,7 @@ type fakeWebAuthn struct {
 	creds      []fakeStored
 	beginErr   error
 	finishErr  error
+	lost       error  // FinishWebAuthnRegistration stores the credential, but its answer is lost
 	storeOther bool   // FinishWebAuthnRegistration reports another credential id
 	onFinish   func() // runs after the credential was stored
 }
@@ -126,6 +127,9 @@ func (c *memConn) FinishWebAuthnRegistration(_ context.Context, challengeID, att
 		return nil, errors.New("fake webauthn: bad id")
 	}
 	f.creds = append(f.creds, fakeStored{r.authority, id})
+	if f.lost != nil {
+		return nil, f.lost
+	}
 	if f.onFinish != nil {
 		f.onFinish()
 	}
@@ -211,8 +215,10 @@ func TestKeyAuthority(t *testing.T) {
 		st.Keys[0].Model != "Test Key" {
 		t.Fatalf("after %+v", st)
 	}
-	err = x.b.RegisterKeyAuthority("", "again")
-	wantCode(t, err, CodeInvalid) // no anchor without an authority entry left
+	online := x.app.s.conn
+	for _, x.app.s.conn = range []Conn{offlineConn{}, online} {
+		wantCode(t, x.b.RegisterKeyAuthority("", "again"), CodeInvalid) // no anchor without an authority entry left
+	}
 	// The paired anchor survives a lock; the first unlock with the authority entry removes it.
 	must(t, x.b.Lock())
 	must(t, x.b.UnlockWithSecurityKey(""))

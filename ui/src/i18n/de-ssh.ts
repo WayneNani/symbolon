@@ -29,6 +29,31 @@ export const deSsh = {
   'ssh.key.unavailable': 'Diese App betreibt auf diesem System keinen SSH-Agenten.',
   'ssh.key.agentOff': 'Der SSH-Agent ist ausgeschaltet. Schalte ihn unter „SSH-Agent“ ein.',
 
+  'ssh.key.export': 'Als Datei speichern …',
+  'ssh.key.export.title': 'Privaten Schlüssel speichern?',
+  'ssh.key.export.body':
+    'Der private Schlüssel verlässt den Tresor. Die Datei ist mit der Passphrase des Eintrags geschützt, ohne Passphrase ist sie offen lesbar.',
+  'ssh.key.export.confirm': 'Speichern unter …',
+  'ssh.key.exported': 'Der private Schlüssel ist gespeichert.',
+  'ssh.git.open': 'Git-Commits signieren …',
+  'ssh.git.on': 'Darf auf diesem Computer Git-Commits signieren.',
+  'ssh.git.title': 'Git-Commits signieren',
+  'ssh.git.body': 'Symbolon erlaubt diesem Schlüssel auf diesem Computer Git-Signaturen. Danach fügst du das einmal im Terminal ein:',
+  'ssh.git.host': 'Für „Verified“ hinterlegst du den öffentlichen Schlüssel bei GitHub oder deinem Git-Server als Signing Key.',
+  'ssh.git.submit': 'Erlauben und kopieren',
+  'ssh.git.copied': 'Erlaubt und kopiert · wird in {seconds} s aus der Zwischenablage gelöscht',
+
+  'ssh.new.mode': 'Schlüssel',
+  'ssh.new.generate': 'Neuen Schlüssel erzeugen',
+  'ssh.new.generate.hint': 'Der private Schlüssel entsteht im Tresor und bleibt dort.',
+  'ssh.new.paste': 'Vorhandenen einfügen',
+  'ssh.new.paste.hint': 'Den privaten Schlüssel und, wenn es eine gibt, die Passphrase.',
+  'ssh.new.kind': 'Typ',
+  'ssh.new.kind.ed25519': 'Ed25519 (empfohlen)',
+  'ssh.new.kind.ecdsa': 'ECDSA P-256',
+  'ssh.new.kind.rsa': 'RSA 4096, für alte Server',
+  'ssh.new.comment': 'Kommentar (freiwillig, ohne Umlaute)',
+
   'ssh.agent.title': 'SSH-Agent',
   'ssh.agent.hint':
     'Der Agent gibt nur Signaturen heraus, nie Schlüssel. Welche Schlüssel er lädt, legst du im jeweiligen Eintrag fest.',

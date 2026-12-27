@@ -223,6 +223,42 @@ class FeaturesViewModelTest {
         assertEquals(Screen.Vault, vm.state.value.screen)
     }
 
+    /** A new ssh-key item gets a key of the core, unless the user pastes one (spec/09 SA-17). */
+    @Test
+    fun makesAnSshKey() = test {
+        val b = FakeBackend(withTotp = false)
+        val vm = unlocked(b)
+        vm.newItem()
+        advanceUntilIdle()
+        assertNull(vm.state.value.editor!!.newKey)
+        vm.edit { it.withType("ssh-key") }
+        assertEquals(NewSshKey("ed25519", ""), vm.state.value.editor!!.newKey)
+        vm.saveEditor()
+        advanceUntilIdle()
+        assertEquals("Bitte einen Titel eingeben.", vm.state.value.editor!!.problem)
+        vm.edit { it.copy(title = " Server ", newKey = NewSshKey("rsa", "ä")) }
+        b.writeError = ErrorCode.INVALID
+        vm.saveEditor()
+        advanceUntilIdle()
+        assertEquals(Texts.SSH_COMMENT_INVALID, vm.state.value.message)
+        b.writeError = ErrorCode.WRITE_LOST // there is no input to save in the personal vault instead
+        vm.saveEditor()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.editor!!.lost)
+        b.writeError = null
+        vm.saveEditor()
+        advanceUntilIdle()
+        assertEquals("ssh-key v Server 'ä' rsa", b.calls.last { it.startsWith("ssh-key") })
+        assertTrue(b.drafts.isEmpty())
+        assertNull(vm.state.value.editor)
+        vm.newItem()
+        advanceUntilIdle()
+        vm.edit { it.withType("ssh-key").copy(title = "Alt", newKey = null) }
+        vm.saveEditor()
+        advanceUntilIdle()
+        assertEquals("create ssh-key Alt", b.calls.last { it.startsWith("create") })
+    }
+
     /** A vault that takes no changes any more: the input stays, and only an explicit choice puts it elsewhere. */
     @Test
     fun aLostVaultKeepsTheInput() = test {

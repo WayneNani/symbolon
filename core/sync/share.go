@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -192,8 +193,10 @@ func (e *Engine) grantContacts(ctx context.Context, w *ClientState, d *account.D
 // GrantGroup grants a vault to every member of a group of a pinned org who is not a principal yet (05 §8 "to a
 // group", OL-3), each grant with via = [group]. OL-4 must hold for the group: the org's owner, the accounts that set
 // the group and those that added each member are accepted pins (tofu or verified, PN-4); accounts the client only
-// saw while validating signatures do not count (logs.ErrUnauthorised, M2). It returns the accounts granted.
-func (e *Engine) GrantGroup(ctx context.Context, d *account.Device, vault, org, group ID, role logs.Role) ([]ID, error) {
+// saw while validating signatures do not count (logs.ErrUnauthorised, M2). shown are the members the user saw: a member who
+// would be granted and is not among them is ErrStale, and nothing is granted; nil accepts the group as it is. It returns the
+// accounts granted.
+func (e *Engine) GrantGroup(ctx context.Context, d *account.Device, vault, org, group ID, role logs.Role, shown []ID) ([]ID, error) {
 	var granted []ID
 	err := e.run(ctx, func(w *ClientState) error {
 		o, err := e.syncOrg(ctx, w, org)
@@ -214,6 +217,11 @@ func (e *Engine) GrantGroup(ctx context.Context, d *account.Device, vault, org, 
 			}
 			if r, _ := e.vault(vault).log.RoleAt(m, e.vault(vault).log.Head()); r != logs.RoleNone {
 				continue
+			}
+			if !slices.Contains(shown, m) {
+				if shown != nil {
+					return ErrStale
+				}
 			}
 			shares = append(shares, Share{Account: m, Role: role, Via: []ID{group}})
 			granted = append(granted, m)
@@ -366,7 +374,7 @@ func (e *Engine) allTKs(vault ID, epoch uint64) ([][]byte, error) {
 
 // servedVault fetches a vault log from its genesis and replays it for an entry that may follow objects waiting for an
 // anchor (RotateVault, ReleaseVault): no entry signed with a superseded identity of the own account after the
-// high-water mark and no such head after the head mark (AN-2, logs.ErrStaleIdentity), every served entry valid (a
+// high-water mark and no such head after the head mark that waits for the own anchor (AN-2, logs.ErrStaleIdentity), every served entry valid (a
 // pending anchor is the log's own state) and the mark contained (rollback, fork).
 func (e *Engine) servedVault(ctx context.Context, w *ClientState, vault ID) (*logs.VaultLog, error) {
 	hwm, _ := lookup(w.Logs.Vaults, vault[:], hwmKey)
@@ -381,7 +389,7 @@ func (e *Engine) servedVault(ctx context.Context, w *ClientState, vault ID) (*lo
 	// An entry may name a position of an account log beyond the copy (SY-8). The checks of AN-2 run again with it: the
 	// own account may have been rotated.
 	if err := e.recheck(ctx, w, func() (err error) {
-		if err := logs.StaleSince(served, hwm.HWM.Seq, e.superseded()...); err != nil {
+		if err := e.staleSince(served, hwm.HWM.Seq); err != nil {
 			return err
 		}
 		broken, err := e.staleHeads(ctx, w, vault)
@@ -417,7 +425,8 @@ func (e *Engine) StaleHeads(ctx context.Context, vault ID) error {
 // staleHeads applies AN-2 to the head chain: a head after the persisted head mark (or after a later head mark of the
 // device's own fork resolution, 05 §5) whose author is the own account at an account-log position of a superseded
 // epoch may be a forgery by the removed authority (logs.ErrStaleIdentity). A vault without either is not checked. The
-// chain up to a head that this device signed itself before it learned of the rotation is no forgery (written.go). The
+// chain up to a head that this device signed itself before it learned of the rotation is no forgery (written.go), nor is
+// the one up to a head that the current identity signed: another own device anchored it for every verifier (AN-1). The
 // check ends at a record that does not decode, which it returns as broken: no client accepts a head after it.
 func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) (broken, err error) {
 	hs, ok := lookup(w.Heads, vault[:], headKey)
@@ -432,14 +441,24 @@ func (e *Engine) staleHeads(ctx context.Context, w *ClientState, vault ID) (brok
 		return nil, err
 	}
 	var stale error
+	var last items.Hash
 	for _, b := range page.Records {
 		sh, err := decodeHead(b)
 		if err != nil {
 			return err, stale
 		}
-		if e.staleHead(w, vault, sh) {
+		switch {
+		case stale == nil:
+			if !e.staleHead(w, vault, sh) {
+				continue
+			}
 			stale = fmt.Errorf("%w: head %d (AN-2)", logs.ErrStaleIdentity, sh.Head.Seq)
+		case ID(sh.Head.Vault) != vault || sh.Head.Prev == nil || *sh.Head.Prev != last:
+			return nil, stale // no successor of the stale head in this vault: it anchors nothing
+		case sh.CheckSignature(items.Identity{Bundle: e.cfg.Account.Log().Epoch().Identity}) == nil:
+			stale = nil
 		}
+		last = sh.HeadHash
 	}
 	return nil, stale
 }

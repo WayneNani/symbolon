@@ -48,6 +48,7 @@ type other struct {
 	d     *account.Device
 	eng   *sync.Engine
 	codes []string // the recovery codes of the account's first set
+	store *sync.MemStore
 }
 
 func newWorld(t *testing.T) *world {
@@ -83,7 +84,15 @@ func (o *other) acct() logs.ID { return o.d.Log().Account() }
 func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) }
 
 func (o *other) open() {
-	e, err := sync.Open(sync.Config{Transport: o.w.srv.Session(o.d.Log().Account()), Store: sync.NewMemStore(),
+	o.w.t.Helper()
+	o.store = sync.NewMemStore()
+	o.connect()
+}
+
+// connect opens the device's engine on its state and the server of now.
+func (o *other) connect() {
+	o.w.t.Helper()
+	e, err := sync.Open(sync.Config{Transport: o.w.srv.Session(o.d.Log().Account()), Store: o.store,
 		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: o.d, Holder: o.d.Authority(), Server: origin,
 		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: o.w.now, RPID: o.w.rpid})
 	must(o.w.t, err)
@@ -134,6 +143,9 @@ func (o *other) approve(code string) error {
 
 // memNet is the Connector over the memserver; its fields inject failures.
 type memNet struct {
+	window                         bool                    // the machine window was opened
+	asking                         []client.MachineRequest // the machines that wait
+	reads                          []client.AuditRecord    // what VaultAudit answers; nil: what the server recorded
 	w                              *world
 	handles                        map[string]logs.ID
 	resolveErr, anonErr, signInErr error
@@ -156,7 +168,7 @@ type memNet struct {
 	noWindow bool
 	// relayTamper rewrites the proposals the relay lists (a lying server, 13 QR-8).
 	relayTamper func([]sync.RelayedProposal) []sync.RelayedProposal
-	// relayErr and inviteErr fail the relay listing and the invitation listing.
+	// relayErr fails the relay listing, inviteErr creating and listing invitations.
 	relayErr, inviteErr error
 	// stateTamper and subsTamper rewrite a request's state and its submissions (a lying server, 18 §6).
 	stateTamper func([]byte) []byte
@@ -168,11 +180,15 @@ type memNet struct {
 	// request and emergencyErr the listing.
 	registrations         func(sync.Registrations) (sync.Registrations, error)
 	vetoErr, emergencyErr error
+	setupErr              error // fails the upload of an emergency setup
+	sharesCut             bool  // the list of emergency shares is incomplete
 	emergencies           func(sync.EmergencyRequestList) sync.EmergencyRequestList
 	// deletionErr refuses the deletion of the account.
 	deletionErr error
 	// onRevoke runs after an authority was revoked (the server goes down right after, say).
 	onRevoke func()
+	// onAnonymous runs before the server answers without a session.
+	onAnonymous func()
 	// createErr fails CreateAccount; rpID is the RP ID the server reports ("" the default), rpErr fails asking for it.
 	createErr, rpErr error
 	rpID             string
@@ -184,12 +200,22 @@ type memNet struct {
 	recoveryTamper func(*sync.RecoveryMaterial)
 	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).
 	appendFailAt, appends int
+	// onAppend runs once before a log append (another device is faster, say).
+	onAppend func()
 	// dropAppends: log appends are acknowledged and not kept (04 SY-9).
 	dropAppends bool
 	// hideLog makes the server refuse the account log of this account.
 	hideLog logs.ID
-	// noLogs are vaults whose log cannot be fetched.
-	noLogs []logs.ID
+	// noLogs are vaults whose log cannot be fetched; noHeads is a vault that takes no head.
+	noLogs  []logs.ID
+	noHeads logs.ID
+	// orgRoleErr fails every change of a server-side role in an org, after the entry it follows (05 SH-9); vaultRoleErr
+	// fails those in a vault from the next log append on.
+	orgRoleErr, vaultRoleErr error
+	roleErrFrom              int
+	// idpCalls are the changes of the IdP mirror: "link <vault>", "set" and "clear" (24 IP-15). resetErr fails ResetIdPSubject.
+	idpCalls []string
+	resetErr error
 	// accessErr fails the listing of access requests; treeTamper rewrites the tree head (a lying server, spec/20).
 	accessErr  error
 	treeTamper func(tlog.Served) tlog.Served
@@ -197,6 +223,9 @@ type memNet struct {
 }
 
 func (n *memNet) Anonymous(context.Context, string) (sync.Transport, error) {
+	if n.onAnonymous != nil {
+		n.onAnonymous()
+	}
 	if n.anonErr != nil {
 		return nil, n.anonErr
 	}
@@ -299,6 +328,76 @@ func (c *memConn) hit() error {
 	return nil
 }
 
+func (c *memConn) ListMachines(context.Context) ([]client.RegisteredMachine, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	var out []client.RegisteredMachine
+	for id, b := range c.Machines() {
+		out = append(out, client.RegisteredMachine{Machine: id, Bundle: b})
+	}
+	return out, nil
+}
+
+func (c *memConn) OpenMachineWindow(context.Context) error {
+	err := c.hit()
+	c.n.window = c.n.window || err == nil
+	return err
+}
+
+func (c *memConn) ListMachineRequests(context.Context) ([]client.MachineRequest, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.n.asking, nil
+}
+
+func (c *memConn) RegisterMachine(_ context.Context, m logs.ID, b *crypto.Bundle) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	c.n.w.srv.RegisterAgent(m, c.Account(), b)
+	return nil
+}
+
+func (c *memConn) CompleteMachineRequest(_ context.Context, m logs.ID, _ []byte) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	c.n.asking = slices.DeleteFunc(c.n.asking, func(r client.MachineRequest) bool { return r.Machine == m })
+	return nil
+}
+
+func (c *memConn) ExportServerData(context.Context) ([]byte, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return []byte(`{"format":"symbolon-server-export"}`), nil
+}
+
+func (c *memConn) VaultAudit(ctx context.Context, v logs.ID, limit int) ([]client.AuditRecord, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	if c.n.reads != nil {
+		return c.n.reads, nil
+	}
+	recs, _, err := c.Session.VaultAudit(ctx, v, 0, limit)
+	out := make([]client.AuditRecord, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, client.AuditRecord{Cursor: r.Cursor, At: time.Unix(int64(r.At), 0), Account: r.Account,
+			Machine: r.Machine, Kind: r.Kind, Object: r.Object, Number: &r.Number})
+	}
+	return out, err
+}
+
+func (c *memConn) RevokeMachine(ctx context.Context, id logs.ID) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.RevokeMachine(ctx, id)
+}
+
 func (c *memConn) GetLog(ctx context.Context, id logs.LogID, from uint64) ([][]byte, error) {
 	if err := c.hit(); err != nil {
 		return nil, err
@@ -362,6 +461,9 @@ func (c *memConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) err
 	if err := c.hit(); err != nil {
 		return err
 	}
+	if v == c.n.noHeads {
+		return errInjected
+	}
 	if c.n.onPutHead != nil {
 		c.n.onPutHead()
 	}
@@ -378,6 +480,10 @@ func (c *memConn) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) e
 func (c *memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
 	if err := c.hit(); err != nil {
 		return err
+	}
+	if f := c.n.onAppend; f != nil {
+		c.n.onAppend = nil
+		f()
 	}
 	c.n.appends++
 	if c.n.appends == c.n.appendFailAt {
@@ -579,6 +685,7 @@ type fakeDesktop struct {
 	openPath string
 	savePath string
 	dlgErr   error
+	onSave   func() // runs while the dialog for a file to save is open
 }
 
 func (d *fakeDesktop) OpenURL(u string) error {
@@ -586,8 +693,13 @@ func (d *fakeDesktop) OpenURL(u string) error {
 	return d.openErr
 }
 
-func (d *fakeDesktop) OpenFile(string) (string, error)         { return d.openPath, d.dlgErr }
-func (d *fakeDesktop) SaveFile(string, string) (string, error) { return d.savePath, d.dlgErr }
+func (d *fakeDesktop) OpenFile(string) (string, error) { return d.openPath, d.dlgErr }
+func (d *fakeDesktop) SaveFile(string, string) (string, error) {
+	if d.onSave != nil {
+		d.onSave()
+	}
+	return d.savePath, d.dlgErr
+}
 
 // memStore is a key store in memory that records prompts (Load) and can refuse them.
 type memStore struct {
@@ -735,6 +847,49 @@ func (c *memConn) ListOrgInvites(ctx context.Context, org logs.ID) ([]sync.OrgIn
 		return nil, c.n.inviteErr
 	}
 	return c.Session.ListOrgInvites(ctx, org)
+}
+
+func (c *memConn) CreateOrgInvite(ctx context.Context, org, invite logs.ID, hash logs.Hash) error {
+	if c.n.inviteErr != nil {
+		return c.n.inviteErr
+	}
+	return c.Session.CreateOrgInvite(ctx, org, invite, hash)
+}
+
+func (c *memConn) SetOrgMember(ctx context.Context, org, account logs.ID, role string) error {
+	if c.n.orgRoleErr != nil {
+		return c.n.orgRoleErr
+	}
+	return c.Session.SetOrgMember(ctx, org, account, role)
+}
+
+func (c *memConn) SetVaultMember(ctx context.Context, vault, account logs.ID, role string, seq uint64) error {
+	if c.n.vaultRoleErr != nil && c.n.appends > c.n.roleErrFrom {
+		return c.n.vaultRoleErr
+	}
+	return c.Session.SetVaultMember(ctx, vault, account, role, seq)
+}
+
+func (c *memConn) LinkVaultOrg(ctx context.Context, vault, org logs.ID) error {
+	c.n.idpCalls = append(c.n.idpCalls, "link "+vault.String())
+	return c.Session.LinkVaultOrg(ctx, vault, org)
+}
+
+func (c *memConn) SetOrgIdP(ctx context.Context, org logs.ID, v logs.IdPPolicy, seq uint64) error {
+	c.n.idpCalls = append(c.n.idpCalls, "set")
+	return c.Session.SetOrgIdP(ctx, org, v, seq)
+}
+
+func (c *memConn) ClearOrgIdP(ctx context.Context, org logs.ID) error {
+	c.n.idpCalls = append(c.n.idpCalls, "clear")
+	return c.Session.ClearOrgIdP(ctx, org)
+}
+
+func (c *memConn) ResetIdPSubject(ctx context.Context, org, account logs.ID) error {
+	if c.n.resetErr != nil {
+		return c.n.resetErr
+	}
+	return c.Session.ResetIdPSubject(ctx, org, account)
 }
 
 // Share and request links (spec/08, spec/18) in the types of core/client, as the CLI's harness adapts them.
@@ -902,6 +1057,29 @@ func (c *memConn) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequ
 	return l, err
 }
 
+func (c *memConn) CreateEmergencySetup(ctx context.Context, s sync.EmergencySetup) error {
+	if err := errors.Join(c.hit(), c.n.setupErr); err != nil {
+		return err
+	}
+	return c.Session.CreateEmergencySetup(ctx, s)
+}
+
+func (c *memConn) ListEmergencyShares(ctx context.Context, owner logs.ID) (sync.EmergencyShareList, error) {
+	if err := c.hit(); err != nil {
+		return sync.EmergencyShareList{}, err
+	}
+	l, err := c.Session.ListEmergencyShares(ctx, owner)
+	l.Truncated = l.Truncated || c.n.sharesCut
+	return l, err
+}
+
+func (c *memConn) ListEmergencyReleases(ctx context.Context, id logs.ID) ([]sync.EmergencyRelease, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.ListEmergencyReleases(ctx, id)
+}
+
 func (c *memConn) VetoEmergencyRequest(ctx context.Context, id logs.ID) error {
 	if err := c.hit(); err != nil {
 		return err
@@ -929,6 +1107,20 @@ func (c *memConn) DeleteAccount(ctx context.Context, handle string) ([]client.De
 		return out, client.ErrBlocked
 	}
 	return out, err
+}
+
+func (c *memConn) PutAccessRequest(ctx context.Context, vault, id logs.ID, request []byte, expires uint64) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.PutAccessRequest(ctx, vault, id, request, expires)
+}
+
+func (c *memConn) ListOwnAccessRequests(ctx context.Context) ([]sync.AccessRecord, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.ListOwnAccessRequests(ctx)
 }
 
 func (c *memConn) ListAccessRequests(ctx context.Context, v logs.ID) ([]sync.AccessRecord, error) {

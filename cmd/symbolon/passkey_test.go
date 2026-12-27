@@ -16,6 +16,7 @@ import (
 	"strings"
 	stdsync "sync"
 	"testing"
+	"time"
 
 	"github.com/fxamacker/cbor/v2"
 
@@ -354,7 +355,8 @@ func TestPasskeyAddAndUnlock(t *testing.T) {
 	if out := a.must("", "passkey", "keys"); !strings.Contains(out, "user verification: PIN  usable") {
 		t.Fatalf("keys: %s", out)
 	}
-	r := a.run("1234\n", "passkey", "add", "--name", "yubi")
+	a.fail("is not confirmed", "1234\nn\n", "passkey", "add") // the origin of this key is not confirmed (05 SK-4a)
+	r := a.run("1234\ny\n", "passkey", "add", "--name", "yubi")
 	if r.code != 0 || !strings.Contains(r.out, `("yubi") added`) {
 		t.Fatalf("passkey add: %d %s %s", r.code, r.out, r.err)
 	}
@@ -365,6 +367,14 @@ func TestPasskeyAddAndUnlock(t *testing.T) {
 		t.Fatalf("devices: %s", out)
 	}
 	a.fail("already registered", "1234\n", "passkey", "add")
+	// Nothing is asked about a key that its manufacturer attests (05 SK-4a).
+	leaf, chain, list := ctaptest.Attestation(time.Unix(w.clock, 0))
+	w.attested = list
+	plug(w, ctaptest.New(ctaptest.Config{PIN: "1234", AttestationKey: leaf, AttestationChain: chain}))
+	if r := a.run("1234\n", "passkey", "add", "--name", "attested"); r.code != 0 || strings.Contains(r.err, "is not confirmed") {
+		t.Fatalf("passkey add: %d %s %s", r.code, r.out, r.err)
+	}
+	plug(w, key)
 
 	n := w.cli()
 	out := n.must("1234\n", "unlock", "--key", "--server", origin, "--account", "alice", "--name", "laptop")
@@ -434,7 +444,7 @@ func TestPasskeyRefusals(t *testing.T) {
 	if key.Retries() != 7 {
 		t.Fatalf("retries %d", key.Retries())
 	}
-	a.must("0000\n1234\n", "passkey", "add") // a wrong PIN, then the right one
+	a.must("0000\n1234\ny\n", "passkey", "add") // a wrong PIN, then the right one
 	if out := e.must("", "help"); !strings.Contains(out, "unlock") || !strings.Contains(out, "passkey") {
 		t.Fatalf("help: %s", out)
 	}
@@ -454,7 +464,7 @@ func TestUnlockRefusals(t *testing.T) {
 	key := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	plug(w, key)
 	n.fail("not found", "", unlock...) // the account has no WebAuthn credential
-	a.must("1234\n", "passkey", "add")
+	a.must("1234\ny\n", "passkey", "add")
 	other := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	plug(w, other)
 	n.fail("no connected security key holds", "", unlock...)
@@ -473,9 +483,9 @@ func TestUnlockMaliciousServer(t *testing.T) {
 	a.initAccount("alice")
 	key, key2 := ctaptest.New(ctaptest.Config{PIN: "1234"}), ctaptest.New(ctaptest.Config{PIN: "1234"})
 	plug(w, key)
-	a.must("1234\n", "passkey", "add", "--name", "first")
+	a.must("1234\ny\n", "passkey", "add", "--name", "first")
 	plug(w, key2)
-	a.must("1234\n", "passkey", "add", "--name", "second")
+	a.must("1234\ny\n", "passkey", "add", "--name", "second")
 	plug(w, key, key2)
 	f := wa(w)
 	unlock := []string{"unlock", "--key", "--server", origin, "--account", "alice"}
@@ -528,7 +538,7 @@ func TestUnlockMaliciousServer(t *testing.T) {
 	a.fail("another relying party", "", "passkey", "add")
 	f.rpID = rpid.Default
 	f.storeOther = true
-	a.fail("stored another credential", "1234\n", "passkey", "add")
+	a.fail("stored another credential", "1234\ny\n", "passkey", "add")
 	f.storeOther = false
 	if len(w.revoked) != 1 {
 		t.Fatalf("revoked %v, want the authority of the refused registration", w.revoked)
@@ -564,7 +574,7 @@ func TestPasskeyOwnRPID(t *testing.T) {
 	}
 	key := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	plug(w, key)
-	r = a.run("1234\n", "passkey", "add", "--name", "yubi")
+	r = a.run("1234\ny\n", "passkey", "add", "--name", "yubi")
 	if r.code != 0 || !strings.Contains(r.out, "added for RP ID "+own) || !strings.Contains(r.err, "for "+own) {
 		t.Fatalf("passkey add: %d %s %s", r.code, r.out, r.err)
 	}
@@ -576,7 +586,7 @@ func TestPasskeyOwnRPID(t *testing.T) {
 
 	// A server that advertises another RP ID is refused before the key is touched; the pin stays.
 	f.rpID = rpid.Default
-	r = a.run("1234\n", "passkey", "add")
+	r = a.run("1234\ny\n", "passkey", "add")
 	if r.code == 0 || !strings.Contains(r.err, "the server uses symbolon.space, this account "+own) {
 		t.Fatalf("mismatch: %d %s", r.code, r.err)
 	}
@@ -605,7 +615,7 @@ func TestPasskeyOwnRPID(t *testing.T) {
 		t.Fatalf("pair: %s", out)
 	}
 	plug(w, ctaptest.New(ctaptest.Config{PIN: "1234"}))
-	p.must("1234\n", "passkey", "add", "--name", "second")
+	p.must("1234\ny\n", "passkey", "add", "--name", "second")
 
 	// A recovered device starts with what the user typed. The RP ID that the server reports stops a typo before the
 	// code is used (02 RI-8). With a server that reports the typed one the device starts with it, and takes the

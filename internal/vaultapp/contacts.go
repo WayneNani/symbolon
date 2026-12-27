@@ -15,8 +15,7 @@ import (
 // Contacts of the desktop app (spec/13 AV-7a, 02 PN-1, 01 §11, OI-8): the accounts this device pinned, with the
 // safety number to compare, and their verification as `symbolon contact verify` does it; the check of a contact
 // against what the server shows (AV-7b): a changed key accepted after comparing the new safety number (PN-3) and a
-// fork of the contact's log whose resolution the user accepts (03 FR-12, OI-189). Adding contacts by handle stays
-// with the CLI.
+// fork of the contact's log whose resolution the user accepts (03 FR-12, OI-189).
 
 // ContactView is a pinned account.
 type ContactView struct {

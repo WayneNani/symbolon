@@ -22,6 +22,7 @@ import (
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/tlog"
+	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/keystore/tpmstore"
 	"github.com/WayneNani/symbolon/internal/tpm2"
@@ -58,6 +59,7 @@ type world struct {
 	emergencyCut    bool
 	// setupErr refuses the shares of an emergency setup
 	setupErr      error
+	attested      *attestation.List                                    // instead of the manufacturers' list of the program
 	deleteErr     error                                                // DeleteAccount fails with this error
 	registrations func(sync.Registrations) (sync.Registrations, error) // rewrites what the server lists as registered
 	revokeErr     error                                                // RevokeAuthority fails with this error (after counting the call)
@@ -440,11 +442,11 @@ func (m memMachine) Grants(context.Context) ([]logs.ID, error) {
 }
 
 // The agent side of AgentService counts as transport calls (fault sweeps).
-func (m memMachine) CreateAgentRequest(ctx context.Context, id logs.ID, env []byte) error {
+func (m memMachine) CreateAgentRequest(ctx context.Context, id logs.ID, env, hint []byte) error {
 	if err := m.w.hit(); err != nil {
 		return err
 	}
-	return m.Session.CreateAgentRequest(ctx, id, env)
+	return m.Session.CreateAgentRequest(ctx, id, env, hint)
 }
 
 func (m memMachine) GetAgentDecision(ctx context.Context, id logs.ID) (bool, []byte, error) {
@@ -585,8 +587,14 @@ func (c *cli) env(stdin string, out, errb *bytes.Buffer) *env {
 			}
 			return nil
 		},
-		net:    memConnector{c.w},
-		fido:   keysOf(c.w),
+		net:  memConnector{c.w},
+		fido: keysOf(c.w),
+		attested: func() *attestation.List {
+			if c.w.attested != nil {
+				return c.w.attested
+			}
+			return attestation.Embedded()
+		},
 		hidden: func(e *env, prompt string) (string, error) { return readLine(e.reader()) },
 		exec: func(_ context.Context, _ *env, name string, args, environ []string) (int, error) {
 			c.w.execs = append(c.w.execs, execCall{name, args, environ})

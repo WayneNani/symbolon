@@ -44,6 +44,8 @@ func TestWriteTrashHistory(t *testing.T) {
 	d.AddURL("https://mail.example.org")
 	d.AddURL(" ")
 	d.AddTag("work")
+	d.AddSignIn("security-key", "YubiKey A")
+	d.AddSignIn("phone", "")
 	d.AddField("username", "", "alice")
 	d.AddField("password", "", "old-secret")
 	d.AddField("text", "Empty", "")
@@ -52,8 +54,29 @@ func TestWriteTrashHistory(t *testing.T) {
 	must(t, err)
 	it, err := p.app.Item(id)
 	must(t, err)
-	if it.Title != "Mail" || it.URLs.Len() != 1 || it.Tags.Get(0) != "work" || it.Fields.Len() != 2 || !it.HasTotp {
+	if it.Title != "Mail" || it.URLs.Len() != 1 || it.Tags.Get(0) != "work" || it.SignIn.Len() != 2 ||
+		*it.SignIn.Get(0) != (SignIn{Kind: "security-key", Where: "YubiKey A"}) || it.Fields.Len() != 2 || !it.HasTotp {
 		t.Fatalf("created %+v", it)
+	}
+
+	// The tag and the place lead to the item.
+	o, err := p.app.Overview()
+	must(t, err)
+	l, err := p.app.ListItems("tag", "work", "", "")
+	must(t, err)
+	if o.Tags.Len() != 1 || *o.Tags.Get(0) != (Tag{Name: "work", Count: 1}) || l.Len() != 1 || l.Get(0).ID != id {
+		t.Fatalf("tags %+v, items %+v", o.Tags, l)
+	}
+	if o.Places.Len() != 1 || o.Places.Get(0) != "YubiKey A" {
+		t.Fatalf("places %+v", o.Places)
+	}
+	ps, err := p.app.SignInPlaces()
+	must(t, err)
+	if ps.Len() != 1 || ps.Get(0).Name != "YubiKey A" || ps.Get(0).Len() != 1 {
+		t.Fatalf("places %+v", ps)
+	}
+	if g := ps.Get(0).Get(0); g.ItemID != id || g.Title != "Mail" || g.Kinds.Get(0) != "security-key" || g.Only {
+		t.Fatalf("login of the place %+v", g)
 	}
 
 	// Edit: the password is kept without the app ever seeing it, the user name changes, the TOTP goes.
@@ -233,6 +256,7 @@ func TestSettingsAndReport(t *testing.T) {
 func TestAutofillSave(t *testing.T) {
 	w := newWorld(t)
 	w.laptop.put(&items.Plain{Type: items.TypeLogin, Title: "Shop", URLs: []string{"https://shop.example.org"},
+		SignIn: []items.SignIn{{Kind: items.SignInPush}},
 		Fields: []items.Field{{Kind: items.KindUsername, Value: "alice"}, {Kind: items.KindHidden, Label: "PIN", Value: "1234"},
 			{Kind: items.KindPassword, Value: "one"}, {Kind: items.KindPassword, Label: "Old", Value: "two"}}},
 		&items.Plain{Type: items.TypeLogin, Title: "No password", URLs: []string{"androidapp://org.example.app"},
@@ -267,9 +291,17 @@ func TestAutofillSave(t *testing.T) {
 	shop, err := p.app.AutofillCandidates("https://shop.example.org", "")
 	must(t, err)
 	sid := shop.Get(0).ItemID
-	must(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "", "three"))
 	it, err := p.app.Item(sid)
 	must(t, err)
+	if it.SignIn.Len() != 1 {
+		t.Fatalf("ways before %+v", it.SignIn)
+	}
+	must(t, p.app.AutofillUpdate(sid, "https://shop.example.org", "", "three"))
+	it, err = p.app.Item(sid)
+	must(t, err)
+	if it.SignIn.Len() != 1 || it.SignIn.Get(0).Kind != "push" {
+		t.Fatalf("ways after %+v", it.SignIn)
+	}
 	vals := []string{}
 	for i := range it.Fields.Len() {
 		f := it.Fields.Get(i)

@@ -79,7 +79,7 @@ func active(l *logs.VaultLog, p ID) bool {
 // RotateVault rotates a vault the own account administers without removing anyone: the re-anchoring of 05 §6 step 5
 // (AN-2) after the own account rotated, or a scheduled rotation. The served vault log is checked against the
 // high-water mark validated before (rollback, fork) and must not contain entries signed with a superseded identity of
-// the own account after it (logs.ErrStaleIdentity: possible forgeries by a removed authority are shown, not anchored).
+// the own account after it that wait for its anchor (logs.ErrStaleIdentity: possible forgeries by a removed authority are shown, not anchored).
 // The rotate names the end of the head chain as in Revoke.
 func (e *Engine) RotateVault(ctx context.Context, d *account.Device, vault ID) error {
 	return repeat(func(c *contest) error {

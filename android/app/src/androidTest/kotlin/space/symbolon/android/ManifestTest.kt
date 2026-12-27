@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -20,7 +19,6 @@ import org.junit.runner.RunWith
  * the five permissions.
  */
 @RunWith(AndroidJUnit4::class)
-@Suppress("DEPRECATION") // the int-flag PackageManager calls: the tests also run on Android 11 and 12
 class ManifestTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val pm = ctx.packageManager
@@ -41,7 +39,6 @@ class ManifestTest {
 
     @Test
     fun credentialProviderIsDeclared() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val services = pm.queryIntentServices(
             Intent("android.service.credentials.CredentialProviderService").setPackage(pkg),
             PackageManager.GET_META_DATA,

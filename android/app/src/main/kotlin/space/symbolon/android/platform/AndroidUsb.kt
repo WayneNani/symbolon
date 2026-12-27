@@ -1,6 +1,5 @@
 package space.symbolon.android.platform
 
-import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,7 +11,6 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
-import android.os.Build
 import space.symbolon.android.core.UsbInterfaceInfo
 import space.symbolon.android.core.UsbPort
 import space.symbolon.android.core.UsbSystem
@@ -51,19 +49,9 @@ class AndroidUsb(private val context: Context) : UsbSystem {
                 closed()
             }
         }
-        register(receiver)
+        context.registerReceiver(receiver, IntentFilter(ACTION_CLOSED), Context.RECEIVER_NOT_EXPORTED)
         val intent = Intent(ACTION_CLOSED).setPackage(context.packageName)
         manager?.requestPermission(d, PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE))
-    }
-
-    @SuppressLint("UnspecifiedRegisterReceiverFlag") // the flag exists since Android 13
-    private fun register(receiver: BroadcastReceiver) {
-        val filter = IntentFilter(ACTION_CLOSED)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            context.registerReceiver(receiver, filter)
-        }
     }
 
     override fun open(i: UsbInterfaceInfo): UsbPort? {

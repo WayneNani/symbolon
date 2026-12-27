@@ -4,12 +4,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.CancellationSignal
-import android.service.autofill.InlinePresentation
 import android.service.autofill.AutofillService
 import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
+import android.service.autofill.InlinePresentation
+import android.service.autofill.Presentations
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
@@ -102,7 +103,6 @@ class SymbolonAutofillService : AutofillService() {
          * too if it asked for inline suggestions. The keyboard's request travels to [AutofillAuthActivity], whose
          * list of candidates follows it as well.
          */
-        @Suppress("DEPRECATION") // setAuthentication(ids, sender, RemoteViews, InlinePresentation): Android 11 and 12
         fun unlockResponse(
             ctx: Context,
             target: AutofillTarget,
@@ -113,9 +113,7 @@ class SymbolonAutofillService : AutofillService() {
             val intent =
                 AutofillAuthActivity.intent(ctx, AutofillAuthActivity.MODE_UNLOCK, target, fields, null, inline)
             return FillResponse.Builder()
-                .setAuthentication(
-                    fields.ids(), sender(ctx, intent), presentation(ctx, e.label), inlinePresentation(ctx, e, inline),
-                )
+                .setAuthentication(fields.ids(), sender(ctx, intent), presentations(ctx, e, inline))
                 .setSaveInfo(saveInfo(fields))
                 .build()
         }
@@ -137,7 +135,6 @@ class SymbolonAutofillService : AutofillService() {
          * (also without a candidate). With the keyboard's inline request each dataset also gets an inline
          * presentation, unless [FillPlan] keeps them all in the dropdown (AF-9).
          */
-        @Suppress("DEPRECATION") // Dataset.Builder(RemoteViews), setValue, setInlinePresentation: Android 11 and 12
         fun candidatesResponse(
             ctx: Context,
             target: AutofillTarget,
@@ -147,12 +144,10 @@ class SymbolonAutofillService : AutofillService() {
         ): FillResponse {
             val b = FillResponse.Builder().setSaveInfo(saveInfo(fields))
             for (e in FillPlan.candidates(candidates, inline?.offer())) {
-                val p = presentation(ctx, e.label)
                 val intent =
                     AutofillAuthActivity.intent(ctx, AutofillAuthActivity.MODE_PICK, target, fields, e.itemId, null)
-                val ds = Dataset.Builder(p)
-                inlinePresentation(ctx, e, inline)?.let { ds.setInlinePresentation(it) }
-                fields.ids().forEach { ds.setValue(it, null, p) }
+                val ds = Dataset.Builder(presentations(ctx, e, inline))
+                fields.ids().forEach { ds.setField(it, null) } // the values come after the pick
                 ds.setAuthentication(sender(ctx, intent))
                 b.addDataset(ds.build())
             }
@@ -189,10 +184,14 @@ class SymbolonAutofillService : AutofillService() {
             PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         ).intentSender
 
-        fun presentation(ctx: Context, text: String): RemoteViews =
-            RemoteViews(ctx.packageName, android.R.layout.simple_list_item_1).apply {
-                setTextViewText(android.R.id.text1, text)
-            }
+        /** How [entry] looks in the dropdown and, if the keyboard asked for it, in the keyboard. */
+        private fun presentations(ctx: Context, entry: FillEntry, inline: InlineRequest?): Presentations {
+            val menu = RemoteViews(ctx.packageName, android.R.layout.simple_list_item_1)
+            menu.setTextViewText(android.R.id.text1, entry.label)
+            val b = Presentations.Builder().setMenuPresentation(menu)
+            inlinePresentation(ctx, entry, inline)?.let { b.setInlinePresentation(it) }
+            return b.build()
+        }
     }
 }
 

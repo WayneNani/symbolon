@@ -3,7 +3,7 @@ package space.symbolon.android.autofill
 import space.symbolon.android.core.Candidate
 
 /**
- * What a keyboard offers for inline suggestions (Android 11+, `FillRequest.getInlineSuggestionsRequest`): it shows
+ * What a keyboard offers for inline suggestions (`FillRequest.getInlineSuggestionsRequest`): it shows
  * at most [maxCount] suggestions, the i-th suggestion takes the i-th presentation spec and every further one the last
  * spec; [usable] says per spec, in the request's order, whether its style supports the inline UI version the app
  * draws with.

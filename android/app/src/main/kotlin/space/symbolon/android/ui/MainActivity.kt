@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
+        setRecentsScreenshotEnabled(false)
         setContent { SymbolonScreens(vm, Build.MODEL ?: "Android", ::enablePush, platform) }
         if (savedInstanceState == null) redirect(intent)
     }
@@ -124,11 +124,9 @@ class MainActivity : ComponentActivity() {
         if (IdpRedirect.isCallback(data)) vm.idpRedirect(data)
     }
 
-    /** Switching notifications on asks for the notification permission first (Android 13+, NT-13). */
+    /** Switching notifications on asks for the notification permission first (NT-13). */
     private fun enablePush() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATIONS)
         }
         vm.setPush(true)

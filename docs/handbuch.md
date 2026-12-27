@@ -14,7 +14,7 @@ Alle Befehle im Detail stehen in [cli.md](cli.md); dieses Dokument verweist dort
 | `symbolon` (CLI) | Linux (amd64, arm64) | alles: Konto anlegen, Einträge, Teilen, Team, Secrets für Dienste | [cli.md](cli.md) |
 | Desktop-App | Linux (Wayland oder X11) | täglicher Gebrauch: Einträge, Tresore teilen, Verlauf, Links, SSH-Agent, Auto-Type, Freigaben für KI-Agenten | [desktop.md](desktop.md) |
 | Browser-Erweiterung | Chrome, Edge, Chromium, Brave, Firefox unter Linux | Ausfüllen und Speichern von Anmeldungen, braucht die Desktop-App | [extension.md](extension.md) |
-| Android-App | Android 11+ | Einträge lesen, anlegen, bearbeiten, Tresore teilen, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
+| Android-App | Android 14+ | Einträge lesen, anlegen, bearbeiten, Tresore teilen, Papierkorb, Verlauf, TOTP, Autofill mit Speichern, Meldungen, Benachrichtigungen, Freigaben für KI-Agenten | [android.md](android.md) |
 
 Die Desktop-App für macOS kommt mit Version 1.0, Windows und iOS folgen später. Einige Funktionen gibt es bisher nur in der CLI; das steht jeweils dabei.
 Die Releases vor 1.0 sind Vorabversionen: Eine spätere Version kann verlangen, dass du neu anfängst.
@@ -532,10 +532,10 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   du einen Eintrag auswählst. Webseiten füllt die App nur in bekannten Browsern (Chrome, Firefox, Brave, Edge,
   Vivaldi, DuckDuckGo, Samsung Internet und einige Varianten), und nur, wenn der Browser mit dem erwarteten
   Zertifikat signiert ist; eine App, die sich nur als Browser ausgibt, bekommt nichts. Unterstützt die Tastatur
-  Vorschläge (Android 11+, z. B. Gboard), stehen die Einträge auch über der Tastatur, mit demselben Text wie in der
+  Vorschläge (z. B. Gboard), stehen die Einträge auch über der Tastatur, mit demselben Text wie in der
   Liste: Ist Symbolon gesperrt, nur „Symbolon entsperren“, ohne Titel und Benutzernamen. Passen mehr Einträge, als
   die Tastatur zeigt, erscheinen alle in der Liste.
-- **Credential Manager** (Android 14+): nur Passwörter; für Apps über ihr Paket, für Webseiten nur aus denselben
+- **Credential Manager**: nur Passwörter; für Apps über ihr Paket, für Webseiten nur aus denselben
   Browsern mit geprüfter Signatur. Passkeys bietet die App noch nicht an (OI-86).
 - **Speichern aus Autofill:** Meldest du dich in einer App oder auf einer Webseite mit einem Passwort an, das Symbolon
   nicht ausgefüllt hat, bietet Android „In Symbolon speichern?“ an. Symbolon fragt dann (nach dem Entsperren), ob ein

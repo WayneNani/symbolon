@@ -2,7 +2,6 @@ package space.symbolon.android.platform
 
 import android.content.pm.PackageManager
 import android.content.pm.SigningInfo
-import android.os.Build
 import java.security.MessageDigest
 import space.symbolon.android.autofill.BrowserAllowlist
 import space.symbolon.android.autofill.CallerSigners
@@ -15,13 +14,7 @@ import space.symbolon.android.autofill.CallerSigners
  */
 object PackageSigners {
     fun of(pm: PackageManager, pkg: String): CallerSigners? = try {
-        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
-        } else {
-            @Suppress("DEPRECATION") // the flags-as-int overload: the API of Android 11 and 12
-            pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
-        }
-        of(info.signingInfo)
+        of(pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo)
     } catch (e: PackageManager.NameNotFoundException) {
         null
     }

@@ -113,7 +113,7 @@ make android-emulator-test                           # Instrumentation- und Smok
 
 - `android-aar`: prüft, dass `android/gobind` dieselbe x/mobile-Version wie das Image nutzt und jedes einkompilierte
   Modul dieselbe Version wie im Hauptmodul hat, dann `gomobile bind -target=android/arm,android/arm64,android/amd64
-  -androidapi 30 -javapkg space.symbolon -trimpath -ldflags "-s -w -buildid="`, danach `strip-nondeterminism`
+  -androidapi 34 -javapkg space.symbolon -trimpath -ldflags "-s -w -buildid="`, danach `strip-nondeterminism`
   (Zeitstempel im Archiv). Ausgabe mit SHA-256.
 - `android-app`: prüft `gradle-wrapper.jar` (SHA-256 des von Gradle veröffentlichten Jars) und die festgenagelte
   Prüfsumme der Gradle-Distribution, dann `./gradlew --no-daemon --max-workers=2 testDebugUnitTest lintDebug
@@ -175,7 +175,7 @@ Komponenten mit Plugins, Lint und R8), Versionen mindestens zwei Wochen alt, Loc
 | Instrumentation-Test: Compose `ui-test-junit4` und `ui-test-junit4-accessibility` (aus dem BOM, bringt das Accessibility Test Framework 4.1.1 mit), `androidx.test:runner` 1.7.0, `androidx.test.ext:junit` 1.3.0, `espresso-core` 3.7.0 (Compose bringt 3.5.0 mit, das auf Android 17 an `InputManager.getInstance` scheitert); `ui-test-manifest` nur im Debug-APK | Compose-Tests auf dem Emulator mit den Barrierefreiheitsprüfungen (Gate G3). Nur im Test-APK; das ATF zieht dort AppCompat 1.1, Material 1.2 und Guava herein, die App bleibt ohne |
 
 Nicht verwendet: AppCompat, Fragment, `androidx.biometric` (die App nutzt `android.hardware.biometrics.BiometricPrompt`
-des Systems, ab API 30 mit Gerätesperre und CryptoObject), WebView, Firebase, Play Services, Analytics, Crash-Reporter,
+des Systems, mit Gerätesperre und CryptoObject), WebView, Firebase, Play Services, Analytics, Crash-Reporter,
 Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
 
 ## Sicherheitsmodell
@@ -189,13 +189,13 @@ Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
 - **Sperren**: nach 5 Minuten ohne Aufruf (im Kern), beim Ausschalten des Bildschirms, auf Wunsch. Der Kern verwirft
   Schlüssel und entschlüsselte Einträge, die App alle angezeigten Werte (ViewModel), die Zwischenablage wird geleert.
 - **Bildschirm**: `FLAG_SECURE` auf allen Fenstern (Hauptfenster, Autofill- und Credential-Aktivitäten): keine
-  Screenshots, keine Aufnahme, leeres Vorschaubild in den letzten Apps (ab Android 13 zusätzlich
+  Screenshots, keine Aufnahme, leeres Vorschaubild in den letzten Apps (zusätzlich
   `setRecentsScreenshotEnabled(false)`).
-- **Zwischenablage**: als sensibel markiert (`android.content.extra.IS_SENSITIVE`, keine Vorschau ab Android 13), nach
+- **Zwischenablage**: als sensibel markiert (`android.content.extra.IS_SENSITIVE`, keine Vorschau), nach
   30 s und beim Sperren geleert, solange noch der kopierte Wert darin steht. Seit Android 10 darf eine App im
   Hintergrund die Zwischenablage nicht lesen; dann leert die App ihren eigenen Wert ohne Prüfung (etwas inzwischen
   anders Kopiertes kann dabei verloren gehen, wenn der Zeitstempel nicht lesbar ist).
-- **Keine Sicherung**: `allowBackup="false"`, `fullBackupContent="false"`, `dataExtractionRules` schließen alles von
+- **Keine Sicherung**: `allowBackup="false"` und `dataExtractionRules` schließen alles von
   Cloud-Sicherung und Geräteübertragung aus; das Datenverzeichnis liegt in `noBackupFilesDir`. Der Gerätedatensatz
   ist ohnehin an den Keystore-Schlüssel dieses Geräts gebunden.
 - **Netz**: Der Kern verbindet sich mit Go's eigenem TLS (nur TLS, `core/client`), das nur das System-CA-Verzeichnis
@@ -203,7 +203,7 @@ Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
   `network_security_config` Klartext und Nutzer-CAs.
 - **Berechtigungen**: `INTERNET`, `USE_BIOMETRIC` (ohne sie kann die App `BiometricPrompt` nicht zeigen),
   `POST_NOTIFICATIONS` (erst wenn der Nutzer Benachrichtigungen einschaltet, siehe unten), `ACCESS_NETWORK_STATE`
-  (ohne Rückfrage erteilt; der Job eines Pings wartet auf ein Netz, spec/17 NT-14, und ab Android 14 lehnt das System
+  (ohne Rückfrage erteilt; der Job eines Pings wartet auf ein Netz, spec/17 NT-14, und Android lehnt
   einen solchen Job sonst mit einer Ausnahme ab) und `CAMERA` (erst wenn der Nutzer den QR-Code eines neuen Geräts
   scannt; ohne sie tippt er den Code), sonst keine. Anhänge laufen über den Dokumenten-Dialog des Systems, ohne
   Speicher-Berechtigung. Keine WebView, keine exportierten Komponenten außer der
@@ -226,7 +226,7 @@ Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
 
 Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1.2):
 
-**Autofill-Dienst** (`SymbolonAutofillService`, ab Android 11):
+**Autofill-Dienst** (`SymbolonAutofillService`):
 
 1. Das System schickt die Struktur des Bildschirms. `FieldClassifier` sucht das Passwortfeld (Autofill-Hinweise,
    HTML-`autocomplete`/`type`, Eingabetyp, dann Id/Hinweistext) und das Benutzerfeld davor. Gehören die Felder zu
@@ -253,7 +253,7 @@ Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1
    `AutofillAuthActivity`. Erst wenn der Nutzer einen wählt, holt sie Benutzername und Passwort dieses einen Eintrags
    (`autofillLogin`, der Kern prüft das Ziel erneut). Ist die App gesperrt, gibt es nur den Eintrag „Symbolon
    entsperren“ (Keystore-Abfrage, danach die Liste).
-   **Inline-Vorschläge** (AF-9, ab Android 11): Fragt die Tastatur nach Inline-Vorschlägen, bekommt jeder Datensatz
+   **Inline-Vorschläge** (AF-9): Fragt die Tastatur nach Inline-Vorschlägen, bekommt jeder Datensatz
    zusätzlich eine Inline-Darstellung mit genau dem Text der Liste (gesperrt nur „Symbolon entsperren“, entsperrt Titel
    und Benutzername) hinter derselben Auswahl. `FillPlan` entscheidet: Eintrag i nimmt die i-te Darstellungsvorgabe der
    Tastatur, jeder weitere die letzte; gibt es mehr Treffer, als die Tastatur zeigt, oder unterstützt eine nötige
@@ -273,7 +273,7 @@ Zwei Wege, beide mit derselben zweistufigen Schnittstelle des Kerns (spec/04 §1
    Benutzernamen ersetzen (`autofillUpdate`, der Kern prüft das Ziel erneut) oder einen neuen Login anlegen
    (`autofillSave`, Titel und Tresor wählbar). Erst diese Bestätigung schreibt; Abbrechen verwirft die Werte.
 
-**Credential Manager** (`SymbolonCredentialService`, ab Android 14), nur Passwörter: Ziel ist das Paket der
+**Credential Manager** (`SymbolonCredentialService`), nur Passwörter: Ziel ist das Paket der
 aufrufenden App (`CallingAppInfo.packageName`); für einen Browser aus `BrowserAllowlist` mit festgenageltem Zertifikat
 die Herkunft aus `CallingAppInfo.getOrigin` mit derselben Liste (im JSON-Format von Google). Eine Attrappe mit dem
 Paketnamen eines Browsers bekommt nichts; `CredentialActivity` leitet das Ziel aus der Anfrage neu ab und bricht ab,
@@ -462,8 +462,8 @@ Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohn
   selbst aus); vorher meldet die App nirgends an. Ist genau einer installiert, nimmt sie ihn. Solange
   Benachrichtigungen an sind, steht der Verteiler mit Namen und Paket neben dem Status (spec/17 NT-6a).
 - **Ablauf:** Einschalten erzeugt ein zufälliges Token (128 Bit), ein P-256-Schlüsselpaar und ein `auth`-Geheimnis
-  und meldet die App beim Verteiler an (`REGISTER`, auf Android 14+ mit geteilter Identität, sonst mit einem
-  unveränderlichen `PendingIntent`; ohne `message`, ohne VAPID). Der Verteiler schickt den Endpunkt
+  und meldet die App beim Verteiler an (`REGISTER`, mit geteilter Identität;
+  ohne `message`, ohne VAPID). Der Verteiler schickt den Endpunkt
   (`NEW_ENDPOINT`); die App meldet ihn beim nächsten Entsperren und nach jedem Entsperren erneut beim Server an
   (`registerPush`). Alle 30 Tage erneuert sie Token, Endpunkt und Schlüssel. Ausschalten meldet bei Verteiler und
   Server ab und vergisst alles.
@@ -511,7 +511,7 @@ Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohn
 | Go: `mobile` | Memserver-Welt ohne Netz: Kopplung, Lesen, Sperre, Fehlercodes des Keystore, Autofill, Speicher; Golden-Test der Exporte; Bedingungen ≥ 90 % (mutonce) | `make test`, `make mcdc-rest` |
 | Kotlin: ViewModel, Autofill-Felder und -Ziel, Fehlercodes | JUnit-Tests auf der JVM mit einem Fake-Backend (ohne native Bibliothek) | `make android-app` |
 | Kotlin: Sperre während eines Vorgangs | `LockDuringActionTest` (jeder Vorgang des ViewModels, Sperre in und nach jedem seiner Aufrufe, auch mit sofortigem Entsperren: Sperrbildschirm mit Knopf, nichts aus dem Tresor; ein neuer Vorgang ohne Zeile in der Tabelle lässt den Test scheitern), `SaveFlowTest` | `make android-app` |
-| Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst und `minSdk` 30) | `make android-app` |
+| Kotlin: Einträge der Autofill-Antwort, Inline-Vorschläge | `FillPlanTest` (ein Eintrag je Treffer mit eigener Auswahl, gesperrt ohne Eintragsdaten, kein Geheimnis, Grenze und Vorgaben der Tastatur, ohne Inline-Anfrage nur die Liste, Inline-Unterstützung im Dienst) | `make android-app` |
 | Kotlin: Meldungen, Alarm, Editor, Papierkorb, Verlauf, Bericht, Einstellungen, Speichern über Autofill | `FeaturesViewModelTest` (Zustände ohne Knopf, Bestätigen nur nach Befund und Häkchen, erneuter Widerspruch, Sperren verwirft alles), `TextsAndEditorTest` (Texte aller Meldungsarten, Stand des Abgleichs, Zeiten, unbekannte Codes, Entwurf mit `keepField`, Unverändertes bleibt wie gespeichert), `SaveFlowTest` (Token einmal und befristet, Entsperren vor dem Schreiben, Aktualisieren nur passender Logins) | `make android-app` |
 | Kotlin: wartende Tresore, fehlender Zustand, Beenden und Widerspruch | `ConsentViewModelTest` (Annahme nur nach der Sicherheitsnummer und mit Name, geänderter Schlüssel wird neu gezeigt, Seiten, Abgeben und Neubeginn erst nach Rückfrage, Bestätigung des Geräts, Texte aller neuen Meldungsarten) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
@@ -613,12 +613,12 @@ unter 10.0.2.2 bräuchte also ein Zertifikat, dem das Systemabbild vertraut; Uni
 
 ## Manuelle Prüfung
 
-Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/build/outputs/apk/debug/app-debug.apk`):
+Auf einem Gerät mit Android 14 oder neuer (Debug-APK: `adb install android/app/build/outputs/apk/debug/app-debug.apk`):
 
 1. App starten: Einrichtungsbildschirm. Server (`https://…`), Konto und Gerätename eingeben, „Kopplung starten“: Die
    Systemabfrage (Fingerabdruck oder Geräte-PIN) erscheint, danach der Kopplungscode.
 2. Auf einem Gerät des Kontos `symbolon pair --accept` ausführen und den Code eintippen: Die App zeigt den Tresor.
-3. Eintrag öffnen, Passwort anzeigen und verbergen, kopieren: Die Zwischenablage zeigt keine Vorschau (Android 13+)
+3. Eintrag öffnen, Passwort anzeigen und verbergen, kopieren: Die Zwischenablage zeigt keine Vorschau
    und ist nach 30 s leer. TOTP-Code wechselt mit der Periode.
 4. Screenshot versuchen: wird verweigert; die App in den letzten Apps zeigt kein Bild.
 5. Bildschirm aus und wieder an: Die App ist gesperrt; „Entsperren“ fragt erneut.
@@ -627,7 +627,7 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
    gesperrter App nach der Entsperrung und füllt beide Felder. Auf einer anderen Domain erscheint nichts.
 7. In einer App mit einem Login, dessen Eintrag `androidapp://<paket>` nennt, das Passwortfeld antippen: Der Eintrag
    erscheint und füllt; in einer anderen App nicht (`AutofillTest` prüft das nur mit einem Fake statt des Kerns).
-8. Android 14+: Symbolon als Anbieter im Credential Manager einschalten; eine App, die Passwörter über Credential
+8. Symbolon als Anbieter im Credential Manager einschalten; eine App, die Passwörter über Credential
    Manager anfragt, bekommt den Eintrag ihres Pakets.
 9. In Chrome auf einer Seite ohne Eintrag anmelden: Android fragt „In Symbolon speichern?“; danach Entsperren, Titel
    prüfen, „Speichern“. Beim nächsten Besuch bietet Autofill den Login an, auf einer anderen Domain nicht. Mit

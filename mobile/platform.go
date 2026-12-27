@@ -36,7 +36,7 @@ const (
 	KeyStoreUnavailable = "keystore-unavailable"
 )
 
-// Clipboard is the system clipboard. SetSensitiveText marks the value as sensitive (Android 13+: no preview);
+// Clipboard is the system clipboard. SetSensitiveText marks the value as sensitive (no preview);
 // SetSensitiveText("") clears the clipboard. GetText returns the current text, or the text this app set last if
 // the platform does not let the app read the clipboard while it is in the background (it then clears its own
 // value without checking, docs/android.md).

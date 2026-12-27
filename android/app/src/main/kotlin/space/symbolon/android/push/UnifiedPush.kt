@@ -1,13 +1,11 @@
 package space.symbolon.android.push
 
 import android.app.BroadcastOptions
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -65,20 +63,12 @@ class AndroidDistributor(private val context: Context) : Distributor {
 
     /**
      * REGISTER and UNREGISTER carry the token and, so that the distributor learns which app asks, the app's
-     * identity: on Android 14 and newer as a shared broadcast identity, before that as an immutable PendingIntent
-     * whose creator the distributor reads. No `message` (it would describe the app to the distributor, NT-9) and no
+     * identity as a shared broadcast identity. No `message` (it would describe the app to the distributor, NT-9) and no
      * VAPID key (OI-181).
      */
     private fun send(distributor: String, action: String, token: String) {
         val intent = Intent(action).setPackage(distributor).putExtra("token", token)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val options = BroadcastOptions.makeBasic().setShareIdentityEnabled(true)
-            context.sendBroadcast(intent, null, options.toBundle())
-            return
-        }
-        val pi = PendingIntent.getBroadcast(context, 0, Intent("org.unifiedpush.dummy_app").setPackage(context.packageName),
-            PendingIntent.FLAG_IMMUTABLE)
-        context.sendBroadcast(intent.putExtra("pi", pi))
+        context.sendBroadcast(intent, null, BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle())
     }
 }
 

@@ -3,10 +3,8 @@ package space.symbolon.android.credentials
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.annotation.RequiresApi
 import androidx.credentials.GetCredentialResponse
 import androidx.credentials.PasswordCredential
 import androidx.credentials.exceptions.GetCredentialUnknownException
@@ -23,7 +21,6 @@ import space.symbolon.android.core.LockState
  * request (spec/04 AF-2) must be the one the entry was made for; the core checks the item against it again (AF-6).
  * Not exported.
  */
-@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class CredentialActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

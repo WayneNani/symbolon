@@ -178,7 +178,7 @@ credential that is offered to the wrong origin is a phishing loss, a credential 
   matches the same target (checked again in the core like AF-6) and keeps every other field. The typed values stay in
   the app's memory behind a random token (at most 10 minutes, taken once); the platform's intent carries the token
   only.
-- AF-9 (inline suggestions, OI-89): when the keyboard asks for inline suggestions (Android 11+), the entries of a
+- AF-9 (inline suggestions, OI-89): when the keyboard asks for inline suggestions, the entries of a
   fill response may also be shown there, each with exactly the text of its dropdown entry and nothing else: before
   the unlock the single unlock entry (AF-7), after it per match the title and the user name (AF-6). Every inline
   entry is behind the same pick as in the dropdown; the secret is released only after it. The presentation carries

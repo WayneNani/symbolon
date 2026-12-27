@@ -80,11 +80,11 @@ func mustCreation(t *testing.T, b []byte) *ctap.CreationOptions {
 func register(t *testing.T, auths []*ctap.Authenticator, p ctap.Prompt, salt []byte) (*ctap.Registration,
 	crypto.Secret) {
 	t.Helper()
-	r, prf, err := ctap.Enroll(context.Background(), auths, ctap.DefaultRP, mustCreation(t, creationJSON(seq(1))), salt, p)
+	r, a, err := ctap.Enroll(context.Background(), auths[0], ctap.DefaultRP, mustCreation(t, creationJSON(seq(1))), [][]byte{salt}, p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r, prf
+	return r, a.PRF
 }
 
 func seq(start byte) []byte {
@@ -126,7 +126,7 @@ func TestRegisterAndSignIn(t *testing.T) {
 			// A second credential on the same key (another account: the exclusion list names the first credential of
 			// another RP user only in the server's eyes): the probe finds the right one.
 			o2 := mustCreation(t, creationJSON(seq(2), []byte("unknown credential")))
-			other, _, err := ctap.Enroll(context.Background(), auths, ctap.DefaultRP, o2, salt[:], &prompt{pins: c.pins})
+			other, _, err := ctap.Enroll(context.Background(), auths[0], ctap.DefaultRP, o2, [][]byte{salt[:]}, &prompt{pins: c.pins})
 			if err != nil {
 				t.Fatal(err)
 			}

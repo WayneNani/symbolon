@@ -217,7 +217,7 @@ class DeviceFeaturesTest {
         vm.approvePairing()
         advanceUntilIdle()
         assertTrue("approve auth-1" in b.calls)
-        assertEquals(Screen.Vault, vm.state.value.screen)
+        assertEquals(AccountScreen.Devices, vm.state.value.screen)
         assertEquals("„Tablet“ ist jetzt ein Gerät deines Kontos.", vm.state.value.message)
         // Scanned; leaving declines the kept request.
         vm.openAddDevice()
@@ -233,7 +233,7 @@ class DeviceFeaturesTest {
         vm.back()
         advanceUntilIdle()
         assertTrue("decline" in b.calls)
-        assertEquals(Screen.Vault, vm.state.value.screen)
+        assertEquals(AccountScreen.Devices, vm.state.value.screen)
         // The camera fails: back to typing.
         vm.openAddDevice()
         vm.openScan(true)

@@ -36,7 +36,7 @@ type keyDesk struct {
 func newKeyDesk(t *testing.T, w *world) *keyDesk {
 	t.Helper()
 	x := w.desk()
-	leaf, chain, list := testAttestation(t, x.app.cfg.Clock.Now())
+	leaf, chain, list := ctaptest.Attestation(x.app.cfg.Clock.Now())
 	x.app.cfg.Attestation = list
 	attested := func(tamper func(cmd byte, resp []byte) []byte) *ctaptest.Authenticator {
 		return ctaptest.New(ctaptest.Config{BuiltInUV: true, AttestationKey: leaf, AttestationChain: chain, Tamper: tamper})

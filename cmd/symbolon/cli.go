@@ -21,6 +21,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/keystore"
@@ -66,6 +67,8 @@ type env struct {
 	executable func() (string, error)
 	// fido opens the connected FIDO2 security keys (nil: hidraw.System); tests use software authenticators.
 	fido ctap.Opener
+	// attested returns the list of manufacturers whose security keys count as confirmed (05 SK-4a).
+	attested func() *attestation.List
 	// oidc configures the IdP login (spec/24 IP-5…IP-8; nil: the system browser and the default HTTP client);
 	// tests use a fake provider.
 	oidc *idpflow.Config
@@ -84,7 +87,8 @@ type env struct {
 func systemEnv() *env {
 	return &env{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, now: time.Now,
 		sleep: sleepCtx, net: defaultConnector(), hidden: hiddenTerminal, exec: execChild, environ: os.Environ,
-		pwned: pwned.New(nil, nil), fido: hidraw.System, secrets: sessionSecrets}
+		pwned: pwned.New(nil, nil), fido: hidraw.System, attested: attestation.Embedded,
+		secrets: sessionSecrets}
 }
 
 // sessionSecrets connects to the Secret Service on the session bus (keystore.ErrUnavailable without one).

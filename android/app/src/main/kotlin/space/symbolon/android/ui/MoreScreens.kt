@@ -515,14 +515,13 @@ private fun GenerationForm(current: Long, busy: Boolean, vm: AppViewModel) {
 @Composable
 fun ReportScreen(state: UiState, vm: AppViewModel) {
     TopBar(vm)
-    Heading("Sicherheit")
+    Heading("Sicherheitsbericht")
     val r = state.report ?: return
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item {
             Column {
                 Text("${r.reused} mehrfach verwendet · ${r.weak} schwache Passwörter · ${r.old} alte Passwörter")
                 Text("${r.totpCapable} Seiten können 2FA · ${r.passkeyCapable} Seiten können Passkeys")
-                Text("Recovery-Codes übrig: ${r.recoveryRemaining} / ${r.recoveryTotal}")
                 Small("Leak-Prüfung: in der Android-App nicht verfügbar.")
             }
         }
@@ -541,15 +540,6 @@ fun ReportScreen(state: UiState, vm: AppViewModel) {
                 Small(Texts.finding(f))
             }
             HorizontalDivider()
-        }
-        item { SubHeading("Geräte und Passkeys") }
-        items(r.devices) { d ->
-            val kind = when (d.kind) {
-                "security-key" -> "Sicherheitsschlüssel"
-                "synced-passkey" -> "synchronisierter Passkey"
-                else -> "Gerät"
-            }
-            Small(d.name + " · " + kind + if (d.current) " · dieses Gerät" else "")
         }
     }
 }

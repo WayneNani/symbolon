@@ -24,6 +24,29 @@ export interface RecoverySheet {
   replaces: number;
 }
 
+/** What the user has to recognise to confirm this device without another one (spec/05 CF-5). */
+export interface AccountHistory {
+  /** Names the state shown; confirmByHistory confirms exactly it. */
+  head: string;
+  /** The transparency log's verdict on it; "contradicted" and "unknown" (not checked) block the confirmation. */
+  own: 'exact' | 'unwitnessed' | 'contradicted' | 'unknown';
+  authorities: PastAuthority[];
+}
+
+/** A device, passkey or recovery code that has or had access. */
+export interface PastAuthority {
+  name: string;
+  kind: 'device' | 'passkey' | 'recovery' | 'emergency';
+  /** The recovery codes of one set, else 1. */
+  count: number;
+  addedAt: string | null;
+  /** "" for the first one. */
+  addedBy: string;
+  removedAt: string | null;
+  /** This device. */
+  current: boolean;
+}
+
 export interface RecoveryCodesResult {
   /** The typed code was one of the set and the set is stored. */
   stored: boolean;
@@ -192,6 +215,13 @@ export interface AccountBackend {
    */
   awaitConfirmation(): Promise<void>;
   cancelConfirmation(): Promise<void>;
+  /** Everything that ever had access to the account; "invalid" on a confirmed device. */
+  getAccountHistory(): Promise<AccountHistory>;
+  /**
+   * Confirms this device without another one after the user recognised the history with this head and verdict, and
+   * completes its recovery; "changed" when it is another one now, "integrity" when the transparency log contradicts it.
+   */
+  confirmByHistory(head: string, own: AccountHistory['own']): Promise<void>;
   /** On a confirmed device: which device asks for the code typed here (nothing is answered yet). */
   getConfirmationRequest(code: string): Promise<ConfirmRequestView>;
   /** Confirms the device the request named; "integrity" when the request changed. */

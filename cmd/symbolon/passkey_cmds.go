@@ -18,6 +18,7 @@ import (
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
@@ -27,12 +28,6 @@ import (
 // CTAP2 client is internal/ctap (hidraw on Linux, IOKit on macOS).
 
 const passkeyUsage = "passkey add [--name NAME] | keys" //nolint:gosec // G101: a usage text
-
-// passkeyConn registers passkeys through a session (*client.Session implements it, SK-4).
-type passkeyConn interface {
-	BeginWebAuthnRegistration(ctx context.Context, authority logs.ID) ([]byte, []byte, error)
-	FinishWebAuthnRegistration(ctx context.Context, challengeID, attestation []byte) ([]byte, error)
-}
 
 // webauthnLogin is an open WebAuthn sign-in (SK-7, SV-3).
 type webauthnLogin interface {
@@ -180,7 +175,7 @@ func passkeyAdd(ctx context.Context, e *env, args []string) error {
 	if err := x.writable(); err != nil {
 		return err
 	}
-	pc, ok := x.conn.(passkeyConn)
+	pc, ok := x.conn.(devicelayer.PasskeyConn)
 	if !ok {
 		return cliError("this server connection cannot register passkeys")
 	}
@@ -194,40 +189,30 @@ func passkeyAdd(ctx context.Context, e *env, args []string) error {
 	}
 	rp, err := ctap.NewRP(x.eng.RPID())
 	invariant(err) // checked when the state was decoded or created
-	authority := logs.NewID()
-	cid, opts, err := pc.BeginWebAuthnRegistration(ctx, authority)
-	if err != nil {
-		return err
-	}
-	co, err := ctap.ParseCreationOptions(opts, rp)
-	if err != nil {
-		return err
-	}
-	salt := crypto.PRFSalt(account.PRFInput(x.d.Log().Account(), authority))
 	fmt.Fprintf(e.stderr, "Registering a passkey for %s on the security key: you will touch it twice.\n", rp.ID())
-	reg, prf, err := ctap.Enroll(ctx, auths, rp, co, salt[:], keyPrompt{e})
-	if err != nil {
+	p, err := devicelayer.CreatePasskey(ctx, pc, auths[0], rp, x.d.Log().Account(), nil, func(att ctap.Attestation) bool {
+		r := e.attested().Check(attestation.Statement{Fmt: att.Fmt, AttStmt: att.Statement, AuthData: att.AuthData,
+			ClientDataHash: att.ClientDataHash}, e.now())
+		return r.Confirmed || yes(e, "The origin of this security key is not confirmed (software authenticator or unknown "+
+			"model). Use it only if you trust it: a forged key could open the account. Add it? [y/N] ")
+	}, keyPrompt{e})
+	if p == nil {
 		return err
 	}
-	defer prf.Wipe()
-	stored, err := pc.FinishWebAuthnRegistration(ctx, cid, reg.Response)
-	if err != nil {
-		return err
+	defer p.Wipe()
+	var out *account.Output
+	if err == nil {
+		out, err = x.d.AddPasskey(p.Outputs.PRF, p.Authority, p.Registration.CredentialID, p.Registration.BackupEligible, n)
 	}
-	if !bytes.Equal(stored, reg.CredentialID) {
-		return errors.Join(cliError("the server stored another credential than the security key created"),
-			x.conn.RevokeAuthority(ctx, authority))
-	}
-	out, err := x.d.AddPasskey(prf, authority, reg.CredentialID, reg.BackupEligible, n)
 	if err != nil {
 		// Nothing was appended: remove the credential at the server again (SK-4 step 5).
-		return errors.Join(err, x.conn.RevokeAuthority(ctx, authority))
+		return errors.Join(err, x.conn.RevokeAuthority(ctx, p.Authority))
 	}
 	if err := x.publish(ctx, out); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Passkey %s (%q) added for RP ID %s. A new device unlocks with 'symbolon unlock --key'.\n",
-		shortID(authority), n, rp.ID())
+		shortID(p.Authority), n, rp.ID())
 	return nil
 }
 

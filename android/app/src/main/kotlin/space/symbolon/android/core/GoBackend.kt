@@ -12,7 +12,7 @@ import space.symbolon.mobile.Mobile
 import space.symbolon.mobile.URLOpener
 
 /** [VaultBackend] over the gomobile bindings of the core (`make android-aar`). */
-class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpener) : VaultBackend {
+class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpener, private val usb: UsbKeys) : VaultBackend {
     private val state = MutableStateFlow(LockState.LOCKED)
     override val lockState: StateFlow<LockState> = state.asStateFlow()
     private val lockCount = MutableStateFlow(0L)
@@ -28,7 +28,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
                 state.value = LockState.LOCKED // before the count: who sees the new count finds the core locked
                 lockCount.update { it + 1 }
             }
-        }).also { a -> a.setQuestionListener { questionCount.update { n -> n + 1 } } }
+        }, usb).also { a -> a.setQuestionListener { questionCount.update { n -> n + 1 } } }
     }
 
     override fun setup(): Setup = call {
@@ -46,6 +46,37 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override fun awaitPairing() = call { app.awaitPairing() }
 
     override fun cancelPairing() = call { app.cancelPairing() }
+
+    override fun startAccount(server: String, handle: String, deviceName: String, rpId: String, invite: String) =
+        call { sheet(app.startAccount(server, handle, deviceName, rpId, invite)) }
+
+    override fun confirmAccount(code: String): CodeCheck = call { check(app.confirmAccount(code)) }
+
+    override fun startRecovery(server: String, handle: String, deviceName: String, rpId: String): String =
+        call { app.startRecovery(server, handle, deviceName, rpId) }
+
+    override fun finishRecovery(code: String) = call { app.finishRecovery(code) }
+
+    override fun startKeySignIn(server: String, handle: String, deviceName: String, rpId: String) =
+        call { app.startKeySignIn(server, handle, deviceName, rpId) }
+
+    override fun finishKeySignIn(pin: String) = call { app.finishKeySignIn(pin) }
+
+    override fun prepareSecurityKey(): KeyAccess = usb.prepare()
+
+    override fun addSecurityKey(pin: String, name: String, anyway: Boolean) = call { app.addSecurityKey(pin, name, anyway) }
+
+    override fun cancelSecurityKey() {
+        usb.stopAsking()
+        app.cancelSecurityKey()
+    }
+
+    override fun cancelSetup() = call { app.cancelSetup() }
+
+    private fun sheet(s: space.symbolon.mobile.RecoverySheet) =
+        RecoverySheet(s.codes.lines(), s.server, s.handle, s.fingerprint, s.rpid, s.replaces.toInt())
+
+    private fun check(c: space.symbolon.mobile.CodeCheck) = CodeCheck(c.stored, c.attemptsLeft.toInt())
 
     override fun syncStatus(): SyncStatus = call { sync(app.syncStatus()) }
 
@@ -286,7 +317,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             },
             devices = (0 until ds.len().toInt()).map { i ->
                 val d = ds.get(i.toLong())
-                DeviceInfo(d.name, d.kind, d.keyStorage, d.current)
+                DeviceInfo(d.id, d.name, d.kind, d.keyStorage, d.current)
             },
         )
     }
@@ -336,6 +367,42 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     }
 
     override fun revokeShareLink(id: String) = call { app.revokeShareLink(id) }
+
+    override fun createRequestLink(draft: RequestDraft): CreatedLink = call {
+        val d = Mobile.newRequestLinkDraft(draft.vaultId, draft.purpose, draft.expiresHours.toLong(), draft.maxSubmissions.toLong())
+        for ((name, concealed) in draft.fields) d.addField(name, concealed)
+        if (draft.password.isNotEmpty()) d.setPassword(draft.password)
+        val c = app.createRequestLink(d)
+        CreatedLink(c.id, c.expiresAt, c.clearsAfterSeconds.toInt())
+    }
+
+    override fun requestLinks(): List<RequestLinkInfo> = call {
+        val l = app.requestLinks()
+        each(l.len()) { i ->
+            l.get(i).let {
+                RequestLinkInfo(it.id, it.state, it.purpose, it.vaultName, it.expiresAt, it.maxSubmissions.toInt(), it.submissions.toInt())
+            }
+        }
+    }
+
+    override fun revokeRequestLink(id: String) = call { app.revokeRequestLink(id) }
+
+    override fun requestInbox(): List<Submission> = call {
+        val l = app.requestInbox()
+        each(l.len()) { i ->
+            val s = l.get(i)
+            Submission(s.requestID, s.seq.toInt(), s.purpose, s.vaultName, s.writable, s.receivedAt, s.repeated, s.damaged,
+                each(s.len()) { f -> s.get(f).let { SubmissionField(it.name, it.concealed, it.value) } })
+        }
+    }
+
+    override fun revealSubmissionValue(requestId: String, seq: Int, index: Int): String =
+        call { app.revealSubmissionValue(requestId, seq.toLong(), index.toLong()) }
+
+    override fun acceptSubmission(requestId: String, seq: Int, title: String): String =
+        call { app.acceptSubmission(requestId, seq.toLong(), title) }
+
+    override fun discardSubmission(requestId: String, seq: Int) = call { app.discardSubmission(requestId, seq.toLong()) }
 
     override fun pairingQr(code: String): String = call { Mobile.pairingQR(code) }
 
@@ -570,6 +637,31 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override fun requestEmergency(ownerId: String) = call { app.requestEmergency(ownerId) }
 
     override fun approveEmergency(requestId: String, hash: String) = call { app.approveEmergency(requestId, hash) }
+
+    override fun accountHistory(): AccountHistory = call {
+        val h = app.accountHistory()
+        AccountHistory(h.head, h.own, each(h.len()) { i ->
+            h.get(i).let { PastAuthority(it.name, it.kind, it.count.toInt(), it.addedAt, it.addedBy, it.removedAt, it.current) }
+        })
+    }
+
+    override fun confirmByHistory(head: String, own: String) = call { app.confirmByHistory(head, own) }
+
+    override fun account(): Account = call { app.account().let { Account(it.handle, it.server, it.device) } }
+
+    override fun newRecoveryCodes(): RecoverySheet = call { sheet(app.newRecoveryCodes()) }
+
+    override fun confirmRecoveryCodes(code: String): CodeCheck = call { check(app.confirmRecoveryCodes(code)) }
+
+    override fun discardRecoveryCodes() = call { app.discardRecoveryCodes() }
+
+    override fun previewDeviceRemoval(deviceId: String): DeviceRemoval =
+        call { app.previewDeviceRemoval(deviceId).let { DeviceRemoval(strings(it.rotated), it.items.toInt()) } }
+
+    override fun removeDevice(deviceId: String) = call { app.removeDevice(deviceId) }
+
+    override fun deleteAccount(handle: String): Deletion =
+        call { app.deleteAccount(handle).let { Deletion(it.deleted, strings(it.blockers), it.allowedFrom, it.localRemoved) } }
 
     override fun backup(fd: Int): Backup = call { app.backup(fd.toLong()).let { Backup(it.code, strings(it.left)) } }
 

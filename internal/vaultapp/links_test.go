@@ -220,13 +220,87 @@ func TestRequestLinkServer(t *testing.T) {
 		wantCode(t, f(), CodeUnknown)
 		w.net.down = nil
 	}
+	items := func() int {
+		list, err := x.b.ListItems(ListQuery{Scope: ListScope{Kind: "all"}})
+		must(t, err)
+		return len(list)
+	}
+	before := items()
 	w.net.deleteErr = errInjected // after the write, deleting the submission fails
-	_, err = x.b.AcceptSubmission(in[0].RequestID, 1, nil)
-	wantCode(t, err, CodeUnknown)
+	for range 2 {
+		_, err = x.b.AcceptSubmission(in[0].RequestID, 1, nil)
+		wantCode(t, err, CodeUnknown)
+	}
 	w.net.deleteErr = nil
+	if in, err := x.b.GetRequestInbox(); err != nil || len(in) != 1 {
+		t.Fatalf("inbox %+v, %v", in, err)
+	}
+	id, err := x.b.AcceptSubmission(in[0].RequestID, 1, nil) // only deletes
+	must(t, err)
+	if _, err := x.b.GetItem(id); err != nil || items() != before+1 {
+		t.Fatalf("%d items after %d: %v", items(), before, err)
+	}
+	if in, err := x.b.GetRequestInbox(); err != nil || len(in) != 0 {
+		t.Fatalf("inbox %+v, %v", in, err)
+	}
 	if x.app.s.vaultName(logs.NewID()) != nil {
 		t.Fatal("a vault this device does not read has a name")
 	}
+}
+
+// TestSwappedSubmission (18 RL-3): the server delivers another answer under the number of the one that was shown.
+func TestSwappedSubmission(t *testing.T) {
+	w, x := paired(t)
+	_, err := x.b.CreateRequestLink(wlan(x.personalID()))
+	must(t, err)
+	url := x.clip.get()
+	must(t, w.submit(url, "", "netz", "geheim"))
+	must(t, w.submit(url, "", "netz", "von wem anders"))
+	links, err := x.b.ListRequestLinks()
+	must(t, err)
+	req := links[0].ID
+	_, err = x.b.AcceptSubmission(req, 1, nil)
+	wantCode(t, err, CodeChanged) // not shown yet
+	_, err = x.b.GetRequestInbox()
+	must(t, err)
+	for _, swap := range []func(a, b *client.RequestSubmission){
+		func(a, b *client.RequestSubmission) { a.Enc, a.Ct = b.Enc, b.Ct },
+		func(a, b *client.RequestSubmission) { a.Seq, b.Seq = b.Seq, a.Seq },
+	} {
+		w.net.subsTamper = func(subs []client.RequestSubmission) []client.RequestSubmission {
+			swap(&subs[0], &subs[1])
+			return subs
+		}
+		_, err = x.b.AcceptSubmission(req, 1, nil)
+		wantCode(t, err, CodeChanged)
+		_, err = x.b.RevealSubmissionValue(req, 1, 1)
+		wantCode(t, err, CodeChanged)
+	}
+	if _, err = x.b.GetRequestInbox(); err != nil {
+		t.Fatal(err)
+	}
+	v, err := x.b.RevealSubmissionValue(req, 1, 1) // shown again as it is now
+	if err != nil || v != "von wem anders" {
+		t.Fatalf("%q %v", v, err)
+	}
+	// Each part alone counts: a sender can use an encapsulated key twice.
+	s := x.app.s
+	rid, _ := parseID(req)
+	id := answerID{rid, 1}
+	seen := *s.answers[id]
+	for _, other := range []client.RequestSubmission{{Enc: seen.enc, Ct: []byte("x")}, {Enc: []byte("x"), Ct: seen.ct}} {
+		s.answers[id] = &answer{enc: other.Enc, ct: other.Ct}
+		_, err = x.b.AcceptSubmission(req, 1, nil)
+		wantCode(t, err, CodeChanged)
+		s.answers[id] = &answer{enc: seen.enc, ct: seen.ct, item: "imported"}
+		s.show(id, other)
+		if s.answers[id].item != "" {
+			t.Fatal("another answer counts as imported")
+		}
+	}
+	s.answers[id] = &seen
+	_, err = x.b.AcceptSubmission(req, 1, nil)
+	must(t, err)
 }
 
 // TestRequestLinkReadOnly (UC-2): an unconfirmed device creates no request and imports nothing; a request into a

@@ -13,14 +13,13 @@ internal fun goValues(list: String): Set<String> {
 }
 
 class ErrorCodeTest {
-    /** The codes of what only the desktop app does: security keys, more than one account, another RP ID. */
-    private fun desktopOnly(code: String) =
-        code.startsWith("security-key") || code.startsWith("pin-") || code in setOf("setup-refused", "rp-mismatch",
-            "account-open")
+    /** The codes of what only the desktop app does: security keys that unlock it, and more than one account. */
+    private val desktopOnly = setOf("security-key-last", "security-key-broker", "setup-refused",
+        "account-open")
 
     @Test
     fun knowsTheCodesOfTheCore() {
-        assertEquals(goValues("errorCodes").filterNot(::desktopOnly).toSet(), ErrorCode.entries.map { it.code }.toSet())
+        assertEquals(goValues("errorCodes") - desktopOnly, ErrorCode.entries.map { it.code }.toSet())
     }
 
     @Test

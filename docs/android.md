@@ -6,7 +6,8 @@ gomobile-Schnittstelle.
 
 Die App ist der Go-Kern als Android-Bibliothek (gomobile) mit nativen Bildschirmen in Kotlin/Jetpack Compose, einem
 Autofill-Dienst und einem Credential-Manager-Anbieter für Passwörter. Wie die Desktop-App ist sie ein **eigenes
-Gerät** des Kontos und wird per Kopplungscode mit einem vorhandenen Gerät verbunden.
+Gerät** des Kontos: per Kopplungscode mit einem vorhandenen verbunden, mit einem Wiederherstellungscode oder
+Sicherheitsschlüssel angemeldet, oder das erste Gerät eines neuen Kontos.
 
 ## Aufbau
 
@@ -22,12 +23,15 @@ Gerät** des Kontos und wird per Kopplungscode mit einem vorhandenen Gerät verb
 ## Schnittstelle des Kerns (AP 3.1)
 
 Ein Objekt `mobile.App` (Java/Kotlin: `space.symbolon.mobile.App`, erzeugt mit `Mobile.open(dir, keys, clipboard,
-urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und dieselbe Logik nutzt
+urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings spiegelt und dieselbe Logik nutzt
 (`internal/vaultapp`, kein zweiter Kern):
 
 | Gruppe | Methoden |
 |---|---|
-| Einrichten | `setup()`, `startPairing(server, handle, deviceName)` → Code (130 Bit), `awaitPairing()`, `cancelPairing()` |
+| Einrichten | `setup()`, `startPairing(server, handle, deviceName)` → Code (130 Bit), `awaitPairing()`, `cancelPairing()`; neues Konto `startAccount(…)` → Wiederherstellungsblatt, `confirmAccount(code)`; `startRecovery(…)`, `finishRecovery(code)`; mit Sicherheitsschlüssel `startKeySignIn(…)`, `finishKeySignIn(pin)`; `cancelSetup()` |
+| Konto und Geräte | `account()`, `previewDeviceRemoval(id)`, `removeDevice(id)`, `newRecoveryCodes()`, `confirmRecoveryCodes(code)`, `discardRecoveryCodes()`, `addSecurityKey(pin, name)`, `deleteAccount(handle)` |
+| Bestätigen ohne anderes Gerät (spec/05 CF-5) | `accountHistory()` → alles, was das Konto je hatte, mit dem Stand, den `confirmByHistory(…)` bestätigt |
+| Anfrage-Links (spec/18) | `requestLinks()`, `createRequestLink(draft)`, `revokeRequestLink(id)`, `requestInbox()`, `revealSubmissionValue(…)` (**ein** Wert), `acceptSubmission(…)`, `discardSubmission(…)` |
 | Sperre | `lockState()`, `unlock()`, `lock()` |
 | Fehlender Zustand, Bestätigung (spec/07 CS-23) | `startNewState()` nach dem Code `state-missing` und der Zustimmung des Nutzers; `startConfirmation()` → Code, `awaitConfirmation()`, `cancelConfirmation()` |
 | Wartende Tresore (spec/05 SH-11) | `waitingVaults(after)` seitenweise mit Besitzer, Sicherheitsnummer und Rolle, `acceptVaultOwner(vaultId, name)`; `overview().waiting`/`moreWaiting` |
@@ -48,9 +52,11 @@ urls, listener)`), das die schmalen Methoden der Desktop-Bindings spiegelt und d
 
 Regeln: Fehler verlassen Go nur als fester Code (`locked`, `not-found`, `unlock-failed`, `update`, …; die Meldung der
 Java-Exception ist der Code). Listen sind Typen mit `len()`/`get(i)`, weil gobind keine Slices außer `[]byte`
-übersetzt. Keine Methode gibt mehr als einen geheimen Wert heraus; Listen und Details enthalten keine verborgenen
-Werte, TOTP-Seeds und Passkey-Schlüssel nie. Die App implementiert vier Schnittstellen für Go: `KeyStore`
-(Plattform-Secret), `Clipboard`, `URLOpener`, `LockListener`.
+übersetzt. Keine Methode gibt mehr als einen geheimen Wert heraus (Ausnahme: das Wiederherstellungsblatt, das der Nutzer
+aufschreibt); Listen und Details enthalten keine verborgenen
+Werte, TOTP-Seeds und Passkey-Schlüssel nie. Die App implementiert fünf Schnittstellen für Go: `KeyStore`
+(Plattform-Secret), `Clipboard`, `URLOpener`, `LockListener`, `SecurityKeys` (HID-Berichte eines Sicherheitsschlüssels am
+USB-Anschluss; CTAP2 und PIN macht derselbe Go-Code wie auf dem Desktop, spec/05 §2.1).
 
 Offline und Wartung: Die App nutzt dieselbe Logik wie die Desktop-App. Ist der Server beim Entsperren nicht
 erreichbar (oder liefert er eine Gabelung des Konto-Logs), öffnet sie nur lesend die eigene, bereits geprüfte Kopie
@@ -201,6 +207,10 @@ Netzwerkbibliotheken (das Netz macht der Go-Kern), Bild-Lader.
   Speicher-Berechtigung. Keine WebView, keine exportierten Komponenten außer der
   Start-Aktivität (sie nimmt auch die Rückleitung der IdP-Anmeldung an, siehe unten), den beiden Diensten, die nur
   das System binden kann (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`), und dem UnifiedPush-Empfänger.
+- **Sicherheitsschlüssel** (spec/05 SK-2, SK-4, SK-7): am USB-Anschluss, nach der Nachfrage des Systems für dieses Gerät;
+  das braucht keine Berechtigung im Manifest. Der Schlüssel meldet ein neues Handy an und wird ein Passkey des Kontos.
+  Entsperren tut das Handy weiter mit dem Keystore: Ein zweiter Weg hinein würde es nur schwächen (spec/07 KS-14d). NFC
+  fehlt noch (OI-231).
 - **Komponenten**: Das zusammengeführte Manifest enthält außer der Start-Aktivität und den beiden Diensten nichts
   Exportiertes; der Empfänger von `androidx.profileinstaller` (für adb) und die Berechtigung
   `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` von `androidx.core` werden entfernt (`tools:node="remove"`).

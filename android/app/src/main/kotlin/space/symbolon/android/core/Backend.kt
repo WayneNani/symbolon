@@ -29,6 +29,41 @@ interface VaultBackend {
     fun startPairing(server: String, handle: String, deviceName: String): String
     fun awaitPairing()
     fun cancelPairing()
+
+    // The account on this phone alone (spec/05 §1, §4): one step at a time, and none is kept on disk.
+
+    /** Prepares a new account and returns its codes; [rpId] "" is the default domain of the passkeys. */
+    fun startAccount(server: String, handle: String, deviceName: String, rpId: String, invite: String): RecoverySheet
+
+    /** Creates the account after one code was typed back, and unlocks. Any failure drops what was prepared. */
+    fun confirmAccount(code: String): CodeCheck
+
+    /** Looks the account up and returns its fingerprint, which the user compares with the sheet. */
+    fun startRecovery(server: String, handle: String, deviceName: String, rpId: String): String
+
+    /** Joins with a recovery code and unlocks; [ErrorCode.INVALID] for a code that does not fit, which can be tried again. */
+    fun finishRecovery(code: String)
+
+    /** Looks the account up for a sign-in with a security key, which [finishKeySignIn] does. */
+    fun startKeySignIn(server: String, handle: String, deviceName: String, rpId: String)
+
+    /** Joins with the connected key (one touch) and unlocks; [pin] is "" until it fails with [ErrorCode.PIN_REQUIRED]. */
+    fun finishKeySignIn(pin: String)
+
+    /** Drops what was started, also while [finishKeySignIn] waits for the key. */
+    fun cancelSetup()
+
+    /** Looks for a security key on the USB port; blocks while the system asks the user for it. Before each use of a key. */
+    fun prepareSecurityKey(): KeyAccess
+
+    /**
+     * Registers the connected key as a passkey of the account (two touches); [pin] as in [finishKeySignIn]. Only with [anyway]
+     * also one that fails with [ErrorCode.KEY_UNCONFIRMED] otherwise.
+     */
+    fun addSecurityKey(pin: String, name: String, anyway: Boolean)
+
+    /** Ends [prepareSecurityKey] and [addSecurityKey]. */
+    fun cancelSecurityKey()
     fun syncStatus(): SyncStatus
     fun syncNow(): SyncStatus
 
@@ -102,6 +137,29 @@ interface VaultBackend {
     fun awaitConfirmation()
     fun cancelConfirmation()
 
+    /** Everything that ever had access to the account, for the confirmation without another device (spec/05 CF-5). */
+    fun accountHistory(): AccountHistory
+
+    /** Confirms this device; [ErrorCode.CHANGED] if the history is not the one with this head and verdict any more. */
+    fun confirmByHistory(head: String, own: String)
+
+    /** The account of this device. */
+    fun account(): Account
+
+    /** The codes of a new set; nothing changes before [confirmRecoveryCodes], and a lock drops them. */
+    fun newRecoveryCodes(): RecoverySheet
+
+    /** Replaces the old codes after one of the new ones was typed back. */
+    fun confirmRecoveryCodes(code: String): CodeCheck
+    fun discardRecoveryCodes()
+
+    /** What [removeDevice] does to [deviceId], a device or passkey of [SecurityReport.devices]. */
+    fun previewDeviceRemoval(deviceId: String): DeviceRemoval
+    fun removeDevice(deviceId: String)
+
+    /** Deletes the account for good, with its name typed by the user. Afterwards the core is locked and has no account. */
+    fun deleteAccount(handle: String): Deletion
+
     fun generatePassword(): String
     fun createItem(vaultId: String, draft: ItemDraft): String
 
@@ -149,6 +207,21 @@ interface VaultBackend {
     fun createShareLink(itemId: String, draft: ShareDraft): CreatedLink
     fun shareLinks(): List<ShareLinkInfo>
     fun revokeShareLink(id: String)
+
+    // Request links (spec/18): somebody without an account sends values, which wait in the inbox.
+
+    /** Creates a request and puts its link on the clipboard. */
+    fun createRequestLink(draft: RequestDraft): CreatedLink
+    fun requestLinks(): List<RequestLinkInfo>
+
+    /** Ends a request; what waits in the inbox stays there (spec/18 RL-14). */
+    fun revokeRequestLink(id: String)
+    fun requestInbox(): List<Submission>
+    fun revealSubmissionValue(requestId: String, seq: Int, index: Int): String
+
+    /** Saves an answer as a login in the vault of its request, titled [title] or "" for its purpose. */
+    fun acceptSubmission(requestId: String, seq: Int, title: String): String
+    fun discardSubmission(requestId: String, seq: Int)
 
     // Pairing a new device from this one (spec/05 PR-9, PR-10).
 
@@ -419,6 +492,48 @@ data class ShareLinkInfo(
     val lastViewAt: String,
 )
 
+/** A new request: what for ([purpose], which the sender sees), the fields by name (true: concealed) and the limits. */
+class RequestDraft(
+    val vaultId: String,
+    val purpose: String,
+    val fields: List<Pair<String, Boolean>>,
+    val expiresHours: Int,
+    val maxSubmissions: Int,
+    val password: String,
+) {
+    override fun toString(): String = "RequestDraft(${fields.size} fields, redacted)"
+}
+
+/** A request of the account; [purpose] and [vaultName] are "" when this device cannot read them. */
+data class RequestLinkInfo(
+    val id: String,
+    val state: String,
+    val purpose: String,
+    val vaultName: String,
+    val expiresAt: String,
+    val maxSubmissions: Int,
+    val submissions: Int,
+)
+
+/**
+ * An answer that waits; nobody confirmed who sent it (spec/18 RL-3). [writable]: this device may take it. [repeated] marks
+ * a copy of an earlier answer, [damaged] one that does not open.
+ */
+data class Submission(
+    val requestId: String,
+    val seq: Int,
+    val purpose: String,
+    val vaultName: String,
+    val writable: Boolean,
+    val receivedAt: String,
+    val repeated: Boolean,
+    val damaged: Boolean,
+    val fields: List<SubmissionField>,
+)
+
+/** A field of an answer; [value] is "" for a concealed one. */
+data class SubmissionField(val name: String, val concealed: Boolean, val value: String)
+
 /** A verified pairing request: the new device's name, key storage and authority id. */
 data class PairingRequestInfo(val authorityId: String, val name: String, val storage: String)
 
@@ -667,6 +782,49 @@ data class Backup(val code: String, val left: List<String>) {
     override fun toString(): String = "Backup(redacted)"
 }
 
+/** The sheet of a new set of recovery codes, shown once; [replaces] is the number of codes that stop working. */
+data class RecoverySheet(
+    val codes: List<String>,
+    val server: String,
+    val handle: String,
+    val fingerprint: String,
+    val rpId: String,
+    val replaces: Int,
+) {
+    override fun toString(): String = "RecoverySheet(redacted)"
+}
+
+/** The answer to a code typed back: [stored], or the tries left (0: the set was dropped). */
+data class CodeCheck(val stored: Boolean, val attemptsLeft: Int)
+
+/** [head] and [own] name the history shown; own is "exact", "unwitnessed", "contradicted" or "unknown". */
+data class AccountHistory(val head: String, val own: String, val entries: List<PastAuthority>)
+
+/**
+ * A device, passkey or set of [count] recovery codes that has access, or had it until [removedAt] ("" if it still has).
+ * [kind] is "device", "passkey", "recovery" or "emergency"; [addedBy] is "" for the first device.
+ */
+data class PastAuthority(
+    val name: String,
+    val kind: String,
+    val count: Int,
+    val addedAt: String,
+    val addedBy: String,
+    val removedAt: String,
+    val current: Boolean,
+)
+
+/** What removing a device does: the vaults [rotated] get new keys, and it could read [items]. */
+data class DeviceRemoval(val rotated: List<String>, val items: Int)
+
+data class Account(val handle: String, val server: String, val device: String)
+
+/**
+ * The answer to a deletion. Not [deleted]: [blockers] name the vaults and orgs to hand over first, [allowedFrom] the time from
+ * which this device may ("" if that is not the reason). [localRemoved] is false if data stayed on the phone.
+ */
+data class Deletion(val deleted: Boolean, val blockers: List<String>, val allowedFrom: String, val localRemoved: Boolean)
+
 data class Overview(
     val allCount: Int,
     val trashCount: Int,
@@ -793,7 +951,7 @@ data class Settings(val idleLockMinutes: Int, val clipboardSeconds: Int)
 
 data class Finding(val itemId: String, val title: String, val category: String, val detail: Long)
 
-data class DeviceInfo(val name: String, val kind: String, val keyStorage: String, val current: Boolean)
+data class DeviceInfo(val id: String, val name: String, val kind: String, val keyStorage: String, val current: Boolean)
 
 data class SecurityReport(
     val exposed: Int,
@@ -812,6 +970,9 @@ data class SecurityReport(
 data class PushConfig(val enabled: Boolean, val origins: List<String>, val subscribed: Boolean)
 
 enum class LockState { LOCKED, UNLOCKED }
+
+/** What [VaultBackend.prepareSecurityKey] found: a key to use, none, or only ones the user did not allow. */
+enum class KeyAccess { READY, MISSING, DENIED }
 
 /** The error codes of the surface (vaultapp.Code); the message of a core error never reaches the app. */
 enum class ErrorCode(val code: String) {
@@ -879,6 +1040,27 @@ enum class ErrorCode(val code: String) {
 
     /** Too few owners and admins would be left to change the org later; nothing was changed (spec/03 OL-2). */
     TOO_FEW_ADMINS("too-few-admins"),
+
+    /** The server uses another domain for passkeys than the one given (spec/02 RI-8). */
+    RP_MISMATCH("rp-mismatch"),
+
+    /** The security key wants its PIN; the call works again with it. */
+    PIN_REQUIRED("pin-required"),
+    PIN_INVALID("pin-invalid"),
+
+    /** No key, several, no touch, or a key that refused or is blocked. */
+    SECURITY_KEY("security-key"),
+    KEY_UNSUITABLE("security-key-unsuitable"),
+
+    /** Nobody vouches for the origin of the key (spec/05 SK-4a); nothing was added. */
+    KEY_UNCONFIRMED("security-key-unconfirmed"),
+
+    /** The key is a passkey of the account already. */
+    KEY_ENROLLED("security-key-enrolled"),
+
+    /** The key is no passkey of the account. */
+    KEY_UNKNOWN("security-key-unknown"),
+    KEY_BUSY("security-key-busy"),
 
     /** The org wants a login at its identity provider first (spec/24 IP-8b). */
     IDP_LOGIN("idp-login"),

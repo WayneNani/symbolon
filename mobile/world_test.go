@@ -14,6 +14,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
@@ -127,6 +128,8 @@ type memNet struct {
 	relay    func([]sync.AgentListing) []sync.AgentListing
 	noWindow bool
 	handles  map[string]logs.ID // other accounts at the server, by name
+	// deletionErr is the server's answer to the deletion of the account.
+	deletionErr error
 }
 
 var errDown = errors.New("server down")
@@ -157,8 +160,8 @@ func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ 
 	return linkless{Session: n.w.srv.DeviceSession(acct, authority), n: n}, nil
 }
 
-// linkless is a device session without request links (the mobile surface has none); share links as the server
-// reports them, agent requests through the net's relay.
+// linkless is a device session with share and request links as the server reports them, and agent requests through the
+// net's relay.
 type linkless struct {
 	*memserver.Session
 	n *memNet
@@ -205,14 +208,31 @@ func (l linkless) ListShareLinks(ctx context.Context) ([]client.ShareLinkInfo, e
 	}
 	return out, err
 }
-func (linkless) ListRequestLinks(context.Context) ([]client.RequestLinkInfo, error) {
-	return nil, errDown
+
+func (l linkless) ListRequestLinks(ctx context.Context) ([]client.RequestLinkInfo, error) {
+	list, err := l.Session.ListRequestLinks(ctx)
+	var out []client.RequestLinkInfo
+	for _, r := range list {
+		out = append(out, client.RequestLinkInfo{ID: r.ID, Expires: time.Unix(int64(r.Expires), 0),
+			MaxSubmissions: uint32(r.MaxSubmissions), Submissions: uint32(r.Submissions), Pending: uint32(r.Pending), State: r.State})
+	}
+	return out, err
 }
-func (linkless) RequestInbox(context.Context, logs.ID) ([]byte, []client.RequestSubmission, error) {
-	return nil, nil, errDown
+
+func (l linkless) RequestInbox(ctx context.Context, id logs.ID) ([]byte, []client.RequestSubmission, error) {
+	state, subs, err := l.Session.RequestInbox(ctx, id)
+	var out []client.RequestSubmission
+	for _, s := range subs {
+		out = append(out, client.RequestSubmission{Seq: uint32(s.Seq), Received: time.Unix(int64(s.Received), 0), Enc: s.Enc, Ct: s.Ct})
+	}
+	return state, out, err
 }
-func (linkless) DeleteRequestSubmission(context.Context, logs.ID, uint32) error { return errDown }
-func (linkless) RevokeCredential(context.Context, []byte) error                 { return errDown }
+
+func (l linkless) DeleteRequestSubmission(ctx context.Context, id logs.ID, seq uint32) error {
+	return l.Session.DeleteRequestSubmission(ctx, id, int(seq))
+}
+
+func (linkless) RevokeCredential(context.Context, []byte) error { return errDown }
 func (linkless) ListAuthorities(context.Context) (sync.Registrations, error) {
 	return sync.Registrations{}, errDown
 }
@@ -223,8 +243,19 @@ func (linkless) ListMachineRequests(context.Context) ([]client.MachineRequest, e
 func (linkless) RegisterMachine(context.Context, logs.ID, *crypto.Bundle) error { return errDown }
 func (linkless) CompleteMachineRequest(context.Context, logs.ID, []byte) error  { return errDown }
 func (linkless) RevokeAuthority(context.Context, logs.ID) error                 { return nil }
-func (linkless) DeleteAccount(context.Context, string) ([]client.DeletionBlocker, error) {
-	return nil, errDown
+func (l linkless) DeleteAccount(ctx context.Context, handle string) ([]client.DeletionBlocker, error) {
+	if l.n.deletionErr != nil {
+		return nil, l.n.deletionErr
+	}
+	bs, err := l.Session.DeleteAccount(ctx, handle)
+	var out []client.DeletionBlocker
+	for _, b := range bs {
+		out = append(out, client.DeletionBlocker{Org: b.Org, ID: b.ID, Members: uint32(b.Members)})
+	}
+	if errors.Is(err, memserver.ErrBlocked) {
+		err = client.ErrBlocked
+	}
+	return out, err
 }
 
 func (n *memNet) Resolve(_ context.Context, _, handle string) (logs.ID, error) {
@@ -234,13 +265,15 @@ func (n *memNet) Resolve(_ context.Context, _, handle string) (logs.ID, error) {
 	return n.w.laptop.d.Log().Account(), nil
 }
 
-// CreateAccount and RelyingParty: the mobile surface creates no account (it pairs).
-func (n *memNet) CreateAccount(context.Context, string, string, string, *logs.Entry,
-	*crypto.AuthorityKeys) (vaultapp.Conn, error) {
-	return nil, errDown
+func (n *memNet) CreateAccount(_ context.Context, _, _, handle string, genesis *logs.Entry,
+	_ *crypto.AuthorityKeys) (vaultapp.Conn, error) {
+	id := genesis.Log.ID
+	n.handles = map[string]logs.ID{handle: id}
+	n.w.srv.SetHandle(id, handle)
+	return linkless{Session: n.w.srv.DeviceSession(id, logs.ID{}), n: n}, nil
 }
 
-func (n *memNet) RelyingParty(context.Context, string) (string, error) { return "", errDown }
+func (n *memNet) RelyingParty(context.Context, string) (string, error) { return rpid.Default, nil }
 
 // fakeClock fires timers when the test advances it; Sleep advances it and runs onSleep once.
 type fakeClock struct {
@@ -416,7 +449,7 @@ type phone struct {
 func (w *world) phone() *phone {
 	p := &phone{w: w, dir: filepath.Join(w.t.TempDir(), "files", "symbolon"), keys: newKeys(), clip: &fakeClip{},
 		urls: &fakeOpener{}, lock: &fakeListener{}, net: &memNet{w: w}}
-	app, err := open(p.dir, p.keys, p.clip, p.urls, p.lock, p.net, w.clock)
+	app, err := open(p.dir, p.keys, p.clip, p.urls, p.lock, nil, p.net, w.clock)
 	must(w.t, err)
 	p.app = app
 	return p

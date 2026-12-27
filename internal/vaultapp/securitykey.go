@@ -833,6 +833,7 @@ var securityKeyCodes = []struct {
 }{
 	{ctap.ErrPINPolicy, CodePINInvalid},
 	{ctap.ErrNoDevice, CodeSecurityKey},
+	{devicelayer.ErrOtherCredential, CodeSecurityKey},
 	{ctap.ErrNoCredential, CodeSecurityKey},
 	{ctap.ErrNoHMACSecret, CodeKeyUnsuitable},
 	{ctap.ErrNoUV, CodeSecurityKey},

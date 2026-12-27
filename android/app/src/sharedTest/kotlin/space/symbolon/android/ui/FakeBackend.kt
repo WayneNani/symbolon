@@ -1,7 +1,10 @@
 package space.symbolon.android.ui
 
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.MutableStateFlow
+import space.symbolon.android.core.Account
 import space.symbolon.android.core.AccountChange
+import space.symbolon.android.core.AccountHistory
 import space.symbolon.android.core.AgentHint
 import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
@@ -15,10 +18,13 @@ import space.symbolon.android.core.BackendException
 import space.symbolon.android.core.Backup
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.Candidate
+import space.symbolon.android.core.CodeCheck
 import space.symbolon.android.core.Contact
 import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.CreatedLink
+import space.symbolon.android.core.Deletion
 import space.symbolon.android.core.DeviceInfo
+import space.symbolon.android.core.DeviceRemoval
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.EmergencyRequest
 import space.symbolon.android.core.EmergencySetup
@@ -34,6 +40,7 @@ import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
+import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.Login
 import space.symbolon.android.core.Org
@@ -43,15 +50,21 @@ import space.symbolon.android.core.OrgMember
 import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.Overview
 import space.symbolon.android.core.PairingRequestInfo
+import space.symbolon.android.core.PastAuthority
 import space.symbolon.android.core.PolicyChange
 import space.symbolon.android.core.Proposal
 import space.symbolon.android.core.PushConfig
+import space.symbolon.android.core.RecoverySheet
 import space.symbolon.android.core.RemovalPreview
+import space.symbolon.android.core.RequestDraft
+import space.symbolon.android.core.RequestLinkInfo
 import space.symbolon.android.core.SecurityReport
 import space.symbolon.android.core.Settings
 import space.symbolon.android.core.Setup
 import space.symbolon.android.core.ShareDraft
 import space.symbolon.android.core.ShareLinkInfo
+import space.symbolon.android.core.Submission
+import space.symbolon.android.core.SubmissionField
 import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.TotpCode
 import space.symbolon.android.core.Transparency
@@ -125,6 +138,132 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun cancelPairing() {
         calls += "cancel"
+    }
+
+    // The account on this phone alone (spec/05 §1, §4): the codes shown count, the third wrong one drops them.
+
+    private var onboarding = ""
+    private var attempts = 0
+    var setupError: ErrorCode? = null
+
+    /** [finishRecovery] fails after the join: the device is there. */
+    var failsLate = false
+
+    private fun check(code: String): CodeCheck {
+        if (code in sheet.codes) return CodeCheck(true, 0)
+        attempts++
+        return CodeCheck(false, 3 - attempts)
+    }
+
+    private fun failSetup() {
+        duringCall()
+        setupError?.let { throw BackendException(it) }
+    }
+
+    override fun startAccount(server: String, handle: String, deviceName: String, rpId: String, invite: String): RecoverySheet {
+        calls += "account $server $handle $deviceName '$rpId' $invite"
+        failSetup()
+        onboarding = "account"
+        attempts = 0
+        return sheet.copy(replaces = 0)
+    }
+
+    override fun confirmAccount(code: String): CodeCheck {
+        if (onboarding != "account") throw BackendException(ErrorCode.NOT_FOUND)
+        val c = check(code)
+        if (c.stored || c.attemptsLeft == 0) onboarding = ""
+        if (!c.stored) return c
+        failSetup()
+        setupKind = "ready"
+        lockState.value = LockState.UNLOCKED
+        duringCall()
+        return c
+    }
+
+    override fun startRecovery(server: String, handle: String, deviceName: String, rpId: String): String {
+        calls += "recover $server $handle $deviceName '$rpId'"
+        failSetup()
+        onboarding = "recovery"
+        return FINGERPRINT
+    }
+
+    override fun finishRecovery(code: String) {
+        if (onboarding != "recovery") throw BackendException(ErrorCode.NOT_FOUND)
+        if (code !in sheet.codes) throw BackendException(ErrorCode.INVALID)
+        if (setupError != ErrorCode.CANCELLED) onboarding = "" // the user closed the system's prompt: nothing happened yet
+        if (failsLate) setupKind = "ready"
+        failSetup()
+        finish()
+    }
+
+    override fun startKeySignIn(server: String, handle: String, deviceName: String, rpId: String) {
+        calls += "key-sign-in $server $handle $deviceName '$rpId'"
+        failSetup()
+        onboarding = "key"
+    }
+
+    override fun finishKeySignIn(pin: String) {
+        duringCall()
+        if (onboarding != "key") throw BackendException(ErrorCode.NOT_FOUND)
+        if (failsLate) setupKind = "ready"
+        useKey(pin)
+        finish()
+    }
+
+    /** The phone joined and is open. */
+    private fun finish() {
+        onboarding = ""
+        setupKind = "ready"
+        confirmed = false
+        if (!alone) confirmError = ErrorCode.UNAVAILABLE
+        lockState.value = LockState.UNLOCKED
+        duringCall()
+    }
+
+    override fun cancelSetup() {
+        calls += "cancel-setup"
+        onboarding = ""
+        keyWait?.countDown()
+    }
+
+    // The security key on the USB port: it wants [KEY_PIN].
+
+    var keyAccess = KeyAccess.READY
+    var keyError: ErrorCode? = null
+
+    /** Nobody touches the key: it waits until the work is cancelled. */
+    var keyWait: CountDownLatch? = null
+
+    override fun prepareSecurityKey(): KeyAccess {
+        duringCall()
+        return keyAccess
+    }
+
+    private fun useKey(pin: String) {
+        calls += "key"
+        keyWait?.let {
+            it.await()
+            throw BackendException(ErrorCode.CANCELLED)
+        }
+        keyError?.let { throw BackendException(it) }
+        if (pin.isEmpty()) throw BackendException(ErrorCode.PIN_REQUIRED)
+        if (pin != KEY_PIN) throw BackendException(ErrorCode.PIN_INVALID)
+    }
+
+    /** Nobody vouches for the key. */
+    var keyUnconfirmed = false
+
+    override fun addSecurityKey(pin: String, name: String, anyway: Boolean) {
+        locked()
+        useKey(pin)
+        if (keyUnconfirmed && !anyway) throw BackendException(ErrorCode.KEY_UNCONFIRMED)
+        calls += "add-key '$name' $anyway"
+        devices = devices + DeviceInfo("d3", name, "security-key", "prf-device-bound", false)
+    }
+
+    override fun cancelSecurityKey() {
+        calls += "cancel-key"
+        keyWait?.countDown()
     }
 
     private var lastSync = "2026-11-23T10:00:00Z"
@@ -320,13 +459,100 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         return "WXYZ-1234"
     }
 
+    /** No other device answers: the call ends only when it is cancelled or the core locks. */
+    var alone = false
+    private val ended = CountDownLatch(1)
+
     override fun awaitConfirmation() {
+        if (alone) {
+            ended.await()
+            throw BackendException(ErrorCode.CANCELLED)
+        }
         confirmError?.let { throw BackendException(it) }
         confirmed = true
     }
 
     override fun cancelConfirmation() {
         calls += "cancel-confirm"
+        ended.countDown()
+    }
+
+    // The own account: its history, its codes, its devices and its end.
+
+    var past = FakeBackend.pastAccess
+
+    override fun accountHistory(): AccountHistory {
+        locked()
+        if (confirmed) throw BackendException(ErrorCode.INVALID)
+        return past
+    }
+
+    override fun confirmByHistory(head: String, own: String) {
+        locked()
+        calls += "alone $head $own"
+        if (head != past.head || own != past.own) throw BackendException(ErrorCode.CHANGED)
+        confirmed = true
+    }
+
+    override fun account(): Account {
+        locked()
+        return Account("alice", "https://symbolon.example", "Emulator")
+    }
+
+    private var pending = false
+    var codesError: ErrorCode? = null
+    private var recoveryLeft = 7
+
+    override fun newRecoveryCodes(): RecoverySheet {
+        locked()
+        pending = true
+        attempts = 0
+        return sheet
+    }
+
+    override fun confirmRecoveryCodes(code: String): CodeCheck {
+        locked()
+        if (!pending) throw BackendException(ErrorCode.NOT_FOUND)
+        val c = check(code)
+        if (c.stored || c.attemptsLeft == 0) pending = false
+        if (c.stored) {
+            codesError?.let { throw BackendException(it) }
+            calls += "codes"
+            recoveryLeft = 10
+        }
+        return c
+    }
+
+    override fun discardRecoveryCodes() {
+        calls += "discard-codes"
+        pending = false
+    }
+
+    private var devices = listOf(DeviceInfo("d1", "Emulator", "device", "tpm", true), DeviceInfo("d2", "Laptop", "device", "software", false))
+    var removeError: ErrorCode? = null
+
+    override fun previewDeviceRemoval(deviceId: String): DeviceRemoval {
+        locked()
+        return DeviceRemoval(listOf("Persönlich", "Haushalt"), 212)
+    }
+
+    override fun removeDevice(deviceId: String) {
+        locked()
+        calls += "remove-device $deviceId"
+        removeError?.let { throw BackendException(it) }
+        devices = devices.filter { it.id != deviceId }
+    }
+
+    /** What keeps the account from being deleted. */
+    var refusal: Deletion? = null
+
+    override fun deleteAccount(handle: String): Deletion {
+        locked()
+        calls += "delete $handle"
+        refusal?.let { return it }
+        lock()
+        setupKind = "new"
+        return Deletion(true, emptyList(), "", true)
     }
 
     override fun transparency(): Transparency {
@@ -458,9 +684,9 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun securityReport(): SecurityReport {
         locked()
-        return SecurityReport(0, 2, 1, 0, 1, 0, 9, 10,
+        return SecurityReport(0, 2, 1, 0, 1, 0, recoveryLeft, 10,
             listOf(Finding("v:1", "Mail", "reused", 2), Finding("v:1", "Mail", "weak", 30)),
-            listOf(DeviceInfo("Emulator", "desktop", "tpm", true), DeviceInfo("Laptop", "desktop", "software", false)))
+            devices)
     }
 
     var saved: Triple<String, AutofillTarget, String>? = null
@@ -522,6 +748,68 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         locked()
         calls += "revoke $id"
         links = links.map { if (it.id == id) it.copy(state = "revoked") else it }
+    }
+
+    // Requests (spec/18): one answer waits.
+
+    var inbox = listOf(answer)
+    var requests = listOf(request)
+    var requestError: ErrorCode? = null
+    val requestDrafts = mutableListOf<RequestDraft>()
+
+    private fun requested() {
+        locked()
+        requestError?.let { throw BackendException(it) }
+    }
+
+    override fun createRequestLink(draft: RequestDraft): CreatedLink {
+        requested()
+        requestDrafts += draft
+        requests = requests + request.copy(id = "r2", purpose = draft.purpose, submissions = 0)
+        return CreatedLink("r2", "2026-11-30T10:00:00Z", 30)
+    }
+
+    override fun requestLinks(): List<RequestLinkInfo> {
+        requested()
+        return requests
+    }
+
+    override fun revokeRequestLink(id: String) {
+        requested()
+        calls += "end $id"
+        requests = requests.map { if (it.id == id) it.copy(state = "revoked") else it }
+    }
+
+    override fun requestInbox(): List<Submission> {
+        requested()
+        return inbox
+    }
+
+    /** The server shows another answer under the same number. */
+    var answerChanged = false
+
+    private fun sameAnswer() {
+        if (answerChanged) throw BackendException(ErrorCode.CHANGED)
+    }
+
+    override fun revealSubmissionValue(requestId: String, seq: Int, index: Int): String {
+        requested()
+        sameAnswer()
+        return ANSWER_SECRET
+    }
+
+    override fun acceptSubmission(requestId: String, seq: Int, title: String): String {
+        requested()
+        sameAnswer()
+        calls += "accept-answer $requestId $seq '$title'"
+        inbox = inbox.filter { it.requestId != requestId || it.seq != seq }
+        return "v:9"
+    }
+
+    override fun discardSubmission(requestId: String, seq: Int) {
+        requested()
+        calls += "discard-answer $requestId $seq"
+        inbox = inbox.filter { it.requestId != requestId || it.seq != seq }
     }
 
     override fun pairingQr(code: String): String {
@@ -923,6 +1211,25 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         )
 
         const val INVITATION = "symbolon-org:7Q2MXW3C"
+        const val FINGERPRINT = "4F2A-91C0-77DE-K3XZ"
+        const val KEY_PIN = "2468"
+        const val ANSWER_SECRET = "gast-1234"
+
+        /** The sheet of new codes; they replace seven. */
+        val sheet = RecoverySheet(List(10) { "K7QF-92MD-${1000 + it}-P3XA" }, "https://symbolon.example", "alice", FINGERPRINT,
+            "symbolon.space", 7)
+
+        /** A laptop that was removed, the codes, and this phone, which one of them brought in. */
+        val pastAccess = AccountHistory("h1", "exact", listOf(
+            PastAuthority("Laptop", "device", 1, "2026-05-03T10:00:00Z", "", "2026-11-20T10:00:00Z", false),
+            PastAuthority("Wiederherstellungscode", "recovery", 9, "2026-05-03T10:00:00Z", "Laptop", "", false),
+            PastAuthority("Emulator", "device", 1, "2026-11-23T10:00:00Z", "Wiederherstellungscode", "", true),
+        ))
+
+        val answer = Submission("r1", 1, "WLAN der Werkstatt", "Persönlich", true, "2026-11-23T10:00:00Z", false, false,
+            listOf(SubmissionField("Name", false, "Werkstatt-Gast"), SubmissionField("Passwort", true, "")))
+        val request = RequestLinkInfo("r1", "active", "WLAN der Werkstatt", "Persönlich", "2026-11-30T10:00:00Z", 2, 1)
+
         const val BACKUP_CODE = "7Q2M-XW3C-9KTR-4HVD"
 
         /** Kim and mara are trustees, but their shares are missing; this account is a trustee of tom and ida. */

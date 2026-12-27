@@ -26,13 +26,13 @@ type App struct {
 }
 
 // Open returns the App of the data directory dir (an absolute path in the app's private storage, excluded from
-// backups). keys and clip are required; urls and listener may be nil.
-func Open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener LockListener) (*App, error) {
-	return open(dir, keys, clip, urls, listener, vaultapp.NewClientConnector(nil), nil)
+// backups). keys and clip are required; urls, listener and usb may be nil.
+func Open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener LockListener, usb SecurityKeys) (*App, error) {
+	return open(dir, keys, clip, urls, listener, usb, vaultapp.NewClientConnector(nil), nil)
 }
 
 // open is Open with the connector and clock of the tests.
-func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener LockListener,
+func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener LockListener, usb SecurityKeys,
 	net vaultapp.Connector, clock vaultapp.Clock) (*App, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, vaultapp.CodeInvalid
@@ -47,6 +47,9 @@ func open(dir string, keys KeyStore, clip Clipboard, urls URLOpener, listener Lo
 		Desktop: opener{urls}, Platform: "android", Storage: logs.StorageSoftware, IdP: idpConfig}
 	if keys.Hardware() {
 		cfg.Storage = logs.StorageHardware
+	}
+	if usb != nil {
+		cfg.SecurityKeys = keyOpener(usb)
 	}
 	if listener != nil {
 		cfg.OnLock = listener.LockChanged

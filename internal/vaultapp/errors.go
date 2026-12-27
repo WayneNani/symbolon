@@ -132,6 +132,7 @@ var codeMap = []struct {
 	{devicelayer.ErrSavedUnread, CodeSavedUnread}, // before the errors that they explain
 	{devicelayer.ErrWriteLost, CodeWriteLost},
 	{devicelayer.ErrKeyPending, CodeKeyPending},
+	{devicelayer.ErrOriginUnconfirmed, CodeKeyUnconfirmed},
 	{devicelayer.ErrExportForbidden, CodeNoCopies},
 	{devicelayer.ErrItemChanged, CodeChanged},
 	{devicelayer.ErrSecretAuthor, CodeInvalid},

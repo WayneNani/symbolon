@@ -2,6 +2,7 @@ package space.symbolon.android.ui
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -27,11 +28,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import org.junit.After
@@ -42,6 +43,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.OrgGroup
 
 /**
@@ -93,11 +95,212 @@ class ScreensTest {
         show(b)
         waitFor("Symbolon einrichten")
         screen("01-setup")
-        compose.onNode(hasSetTextAction() and hasText("Server")).performTextReplacement("https://symbolon.example")
-        compose.onNode(hasSetTextAction() and hasText("Konto")).performTextReplacement("alice")
-        compose.onNodeWithText("Kopplung starten").performClick()
+        compose.onNodeWithText(AccountTexts.PAIR).performClick()
+        waitFor("Dieses Handy dazunehmen")
+        fillAccount()
+        screen("48-setup-pair")
+        scrollTo(hasText("Kopplung starten")).performClick()
         waitFor("Tresor")
         assertTrue(b.calls.toString(), "pair https://symbolon.example alice Emulator" in b.calls)
+    }
+
+    private fun fillAccount() {
+        scrollTo(hasSetTextAction() and hasText("Server")).performTextReplacement("https://symbolon.example")
+        scrollTo(hasSetTextAction() and hasText("Kontoname")).performTextReplacement("alice")
+    }
+
+    /** A new account: the form, the sheet with the codes, one of them typed back (spec/05 §1). */
+    @Test
+    fun newAccount() {
+        val b = FakeBackend(setupKind = "new")
+        val vm = show(b)
+        waitFor("Symbolon einrichten")
+        compose.onNodeWithText(AccountTexts.CREATE).performClick()
+        waitFor("Neues Konto")
+        fillAccount()
+        scrollTo(hasText("Weiter")).assertIsNotEnabled()
+        scrollTo(hasSetTextAction() and hasText("Einladung des Servers")).performTextReplacement("token")
+        scrollTo(hasText("Erweitert: ${AccountTexts.RPID}")).performClick()
+        scrollTo(hasSetTextAction() and hasText(AccountTexts.RPID))
+        screen("49-new-account")
+        scrollTo(hasText("Weiter")).performClick()
+        waitFor(AccountTexts.CODES)
+        screen("50-codes")
+        vm.back()
+        waitFor("Symbolon einrichten")
+        compose.onNodeWithText(AccountTexts.CREATE).performClick()
+        waitFor("Neues Konto")
+        fillAccount()
+        scrollTo(hasSetTextAction() and hasText("Einladung des Servers")).performTextReplacement("token")
+        scrollTo(hasText("Weiter")).performClick()
+        waitFor(AccountTexts.CODES)
+        val field = hasSetTextAction() and hasText(AccountTexts.CODES_TRY)
+        scrollTo(field).performTextReplacement("falsch")
+        scrollTo(hasText("Konto anlegen")).performClick()
+        waitFor(AccountTexts.wrongCode(2))
+        scrollTo(field).performTextReplacement(FakeBackend.sheet.codes[4])
+        scrollTo(hasText("Konto anlegen"))
+        screen("51-code-back")
+        compose.onNodeWithText("Konto anlegen").performClick()
+        waitFor(AccountTexts.CREATED)
+        waitFor("Mail")
+    }
+
+    /** A recovery: the fingerprint first, then the code, then the confirmation without another device (spec/05 §4, CF-5). */
+    @Test
+    fun recoverAndConfirmAlone() {
+        val b = FakeBackend(setupKind = "new").apply { alone = true }
+        show(b)
+        waitFor("Symbolon einrichten")
+        compose.onNodeWithText(AccountTexts.RECOVER).performClick()
+        waitFor("Konto wiederherstellen")
+        fillAccount()
+        scrollTo(hasText("Weiter")).performClick()
+        waitFor(FakeBackend.FINGERPRINT)
+        scrollTo(hasSetTextAction() and hasText("Ein Wiederherstellungscode")).performTextReplacement(FakeBackend.sheet.codes[0])
+        scrollTo(hasText("Wiederherstellen")).assertIsNotEnabled()
+        scrollTo(hasText(AccountTexts.MATCHES)).performClick()
+        screen("52-recover")
+        scrollTo(hasText("Wiederherstellen")).performClick()
+        waitFor("Dieses Gerät bestätigen")
+        waitFor("WXYZ-1234")
+        screen("53-confirm")
+        compose.onNodeWithText(AccountTexts.ALONE).performClick()
+        waitFor(AccountTexts.ALONE_TITLE)
+        compose.waitUntil(TIMEOUT) { "cancel-confirm" in b.calls }
+        scrollTo(hasText("Entfernt am", substring = true)).assertIsDisplayed()
+        screen("54-history")
+        val confirm = hasText("Dieses Gerät bestätigen") and hasClickAction()
+        scrollTo(confirm).assertIsNotEnabled()
+        b.past = b.past.copy(head = "h2", own = "contradicted")
+        scrollTo(hasText(AccountTexts.RECOGNISED)).performClick()
+        scrollTo(confirm).performClick()
+        waitForNode(AccountTexts.verdict(b.past)!!)
+        waitForNode(AccountTexts.HISTORY_CHANGED)
+        scrollTo(hasText(AccountTexts.RECOGNISED)).assertIsOff().assertIsNotEnabled()
+        scrollTo(confirm).assertIsNotEnabled()
+        screen("55-contradicted")
+        assertTrue("one call, with what was shown: ${b.calls}", b.calls.filter { it.startsWith("alone") } == listOf("alone h1 exact"))
+    }
+
+    /** The devices: a removal with its preview, new codes, and the deletion with the typed name. */
+    @Test
+    fun devicesCodesAndDeletion() {
+        val b = FakeBackend().apply { unlock() }
+        openMenu(b, AccountTexts.DEVICES, "Emulator")
+        screen("56-devices")
+        scrollTo(hasContentDescription("Laptop: Entfernen …")).performClick()
+        waitFor("„Laptop“ entfernen?")
+        screen("57-remove-device")
+        compose.onNodeWithText("Entfernen").performClick()
+        waitFor(AccountTexts.REMOVED)
+        compose.waitUntilDoesNotExist(hasText("Laptop"), TIMEOUT)
+        scrollTo(hasText("Neue Codes …")).performClick()
+        waitFor(AccountTexts.replaces(7))
+        scrollTo(hasSetTextAction() and hasText(AccountTexts.CODES_TRY)).performTextReplacement(FakeBackend.sheet.codes[0])
+        scrollTo(hasText("Codes speichern")).performClick()
+        waitFor(AccountTexts.CODES_STORED)
+        scrollTo(hasText("10 von 10 Codes gelten")).assertIsDisplayed()
+        scrollTo(hasText("Konto löschen …")).performClick()
+        waitFor("Konto „alice“ endgültig löschen?")
+        compose.onNodeWithText("Endgültig löschen").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction() and hasText("Zur Bestätigung", substring = true)).performTextReplacement("alice")
+        screen("58-delete-account")
+        compose.onNodeWithText("Endgültig löschen").performClick()
+        waitFor(AccountTexts.DELETED)
+        waitFor("Symbolon einrichten")
+    }
+
+    /** A sign-in with a security key: none there, no permission, then the touch, which is cancelled. */
+    @Test
+    fun signInWithSecurityKey() {
+        val b = FakeBackend(setupKind = "new").apply { keyAccess = KeyAccess.MISSING }
+        show(b)
+        waitFor("Symbolon einrichten")
+        scrollTo(hasText(AccountTexts.KEY)).performClick()
+        waitFor(AccountTexts.KEY_SIGN_IN)
+        fillAccount()
+        scrollTo(hasText("Weiter")).performClick()
+        waitFor(AccountTexts.KEY_PLUG)
+        compose.onNodeWithText("Weiter").performClick()
+        waitFor(AccountTexts.KEY_MISSING)
+        screen("64-key-missing")
+        b.keyAccess = KeyAccess.DENIED
+        compose.onNodeWithText("Weiter").performClick()
+        waitFor(AccountTexts.KEY_DENIED)
+        b.keyAccess = KeyAccess.READY
+        b.keyWait = CountDownLatch(1)
+        compose.onNodeWithText("Weiter").performClick()
+        waitFor(AccountTexts.KEY_TOUCH)
+        screen("65-key-touch")
+        compose.onNodeWithText("Abbrechen").performClick()
+        waitFor("Symbolon einrichten")
+    }
+
+    /** A new key of the account; the PIN field shows only when the key asks, and is empty after each try. */
+    @Test
+    fun addSecurityKey() {
+        val b = FakeBackend().apply { unlock() }
+        b.keyUnconfirmed = true
+        openMenu(b, AccountTexts.DEVICES, "Emulator")
+        scrollTo(hasText("${AccountTexts.KEY_ADD} …")).performClick()
+        waitFor(AccountTexts.KEY_PLUG)
+        val pin = hasSetTextAction() and hasText(AccountTexts.KEY_PIN)
+        compose.onNode(pin).assertDoesNotExist()
+        compose.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("YubiKey blau")
+        screen("66-add-key")
+        compose.onNodeWithText("Weiter").performClick()
+        compose.waitUntil(TIMEOUT) { compose.onAllNodes(pin).fetchSemanticsNodes().size == 1 }
+        compose.onNode(pin).performTextReplacement("1111")
+        compose.onNodeWithText("Weiter").performClick()
+        waitFor(AppViewModel.messageOf(ErrorCode.PIN_INVALID))
+        compose.onNodeWithText("Weiter").assertIsNotEnabled() // the field is empty again
+        compose.onNode(pin).performTextReplacement(FakeBackend.KEY_PIN)
+        screen("67-key-pin")
+        compose.onNodeWithText("Weiter").performClick()
+        waitFor("Diesem Security Key vertrauen?")
+        screen("69-key-unconfirmed")
+        compose.onNodeWithText("Trotzdem hinzufügen").performClick()
+        compose.waitUntil(TIMEOUT) { compose.onAllNodes(pin).fetchSemanticsNodes().size == 1 }
+        compose.onNode(pin).performTextReplacement(FakeBackend.KEY_PIN)
+        compose.onNodeWithText("Weiter").performClick()
+        waitFor(AccountTexts.KEY_ADDED)
+        waitForNode("YubiKey blau")
+        screen("68-key-added")
+    }
+
+    /** What came in for a request, taken with a title; a new request; the shared links below (spec/18). */
+    @Test
+    fun linksAndRequests() {
+        val b = FakeBackend().apply { unlock() }
+        openMenu(b, "${AccountTexts.LINKS} (1)", AccountTexts.UNCONFIRMED)
+        screen("59-links")
+        scrollTo(hasContentDescription("WLAN der Werkstatt, Nr. 1: Passwort anzeigen")).performClick()
+        waitForNode(FakeBackend.ANSWER_SECRET)
+        scrollTo(hasContentDescription("WLAN der Werkstatt, Nr. 1: Übernehmen …")).performClick()
+        waitFor("Als neuen Eintrag übernehmen?")
+        screen("60-accept-answer")
+        compose.onNode(hasSetTextAction() and hasText("Titel des neuen Eintrags")).performTextReplacement("Gast-WLAN")
+        compose.onNodeWithText("Übernehmen").performClick()
+        waitFor("Nichts eingegangen.")
+        assertTrue(b.calls.toString(), "accept-answer r1 1 'Gast-WLAN'" in b.calls)
+        scrollTo(hasText("Neue Anfrage …")).performClick()
+        waitFor(AccountTexts.REQUEST_BODY)
+        scrollTo(hasSetTextAction() and hasText("Wofür? Das sieht der Absender")).performTextReplacement("Zugang zur Kamera")
+        scrollTo(hasText("Feld hinzufügen")).performClick()
+        scrollTo(hasSetTextAction() and hasText("Feld 2")).performTextReplacement("Benutzername")
+        screen("61-new-request")
+        scrollTo(hasText("Link erstellen")).performClick()
+        waitForNode("Zugang zur Kamera")
+        val d = b.requestDrafts.single()
+        assertTrue(d.fields.toString(), d.fields == listOf("Passwort" to true, "Benutzername" to false))
+        scrollTo(hasText("Geteilte Links"))
+        screen("62-requests")
+    }
+
+    /** Waits until a list has [text], also below the fold. */
+    private fun waitForNode(text: String) = compose.waitUntil(TIMEOUT) {
+        runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text)) }.isSuccess
     }
 
     @Test
@@ -210,14 +413,13 @@ class ScreensTest {
         assertTrue(b.calls.toString(), "resolve tl accept" in b.calls)
     }
 
-    /** A new login from the menu: type, title, generated password, save. */
+    /** A new login from the vault list: type, title, generated password, save. */
     @Test
     fun createLogin() {
         val b = FakeBackend().apply { unlock() }
         show(b)
         waitFor("Tresor")
-        compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText("Neuer Eintrag").performClick()
+        compose.onNodeWithContentDescription("Neuer Eintrag").performClick()
         waitFor("Neuer Eintrag")
         compose.onNode(hasSetTextAction() and hasText("Titel")).performTextReplacement("Bank")
         compose.onNodeWithContentDescription("Passwort generieren").performClick()
@@ -237,8 +439,7 @@ class ScreensTest {
         waitFor("In den Papierkorb")
         compose.onNodeWithText("In den Papierkorb").performClick()
         waitFor("Tresor")
-        compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText("Papierkorb (1)").performClick()
+        fromMenu("Papierkorb (1)")
         waitFor("Wiederherstellen")
         screen("11-trash")
         compose.onNodeWithContentDescription("„Mail“ endgültig löschen").performClick()
@@ -247,9 +448,9 @@ class ScreensTest {
         compose.onNodeWithContentDescription("„Mail“ wiederherstellen").performClick()
         waitFor("Der Papierkorb ist leer.")
         compose.onNodeWithText("Zurück").performClick()
-        waitFor("Tresor")
-        compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText("Einstellungen").performScrollTo().performClick()
+        waitFor("Teilen")
+        screen("63-menu")
+        scrollTo(hasText("Einstellungen")).performClick()
         waitFor("Diese Einstellungen gelten nur für dieses Gerät.")
         screen("12-settings")
     }
@@ -355,8 +556,7 @@ class ScreensTest {
         val b = FakeBackend().apply { waiting = listOf(FakeBackend.strangersVault); unlock() }
         show(b)
         waitFor("Tresor")
-        compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText("Wartende Tresore (1)").performClick()
+        fromMenu("Wartende Tresore (1)")
         waitFor(Texts.WAITING_HINT)
         screen("14-waiting")
         compose.onNodeWithText("Annehmen …").performClick()
@@ -376,8 +576,7 @@ class ScreensTest {
         val b = FakeBackend().apply { agentList = listOf(FakeBackend.agentInfo); unlock() }
         show(b)
         waitFor("Tresor")
-        compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText(Texts.AGENT_LIST_TITLE).performClick()
+        fromMenu(Texts.AGENT_LIST_TITLE)
         waitFor(Texts.AGENT_LIST_HINT)
         compose.onNodeWithText(Texts.AGENT_SEES).assertIsDisplayed()
         screen("18-agents")
@@ -388,14 +587,14 @@ class ScreensTest {
         assertTrue(b.calls.toString(), "revoke v:agent" in b.calls)
     }
 
-    /** A new vault from the menu; its name is explained when it does not work. */
+    /** A new vault from the list of vaults; its name is explained when it does not work. */
     @Test
     fun newVault() {
         val b = FakeBackend().apply { sharingError = ErrorCode.NAME_TAKEN; unlock() }
         show(b)
         waitFor("Tresor")
-        compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText("Neuer Tresor").performClick()
+        compose.onNodeWithText("Tresor: ${SharingTexts.ALL_ITEMS}").performClick()
+        compose.onNodeWithText("Neuer Tresor …").performClick()
         waitFor(SharingTexts.VAULT_BODY)
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("ops/1")
         compose.onNodeWithText("Für Programme").performClick()
@@ -458,8 +657,7 @@ class ScreensTest {
         val b = FakeBackend().apply { check = ContactCheck("key-changed", FakeBackend.tom.safetyNumber); unlock() }
         show(b)
         waitFor("Tresor")
-        compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText(SharingTexts.CONTACTS).performClick()
+        fromMenu(SharingTexts.CONTACTS)
         waitFor(SharingTexts.CONTACTS_HINT)
         screen("25-contacts")
         compose.onNodeWithContentDescription("mara: Prüfen").performClick()
@@ -612,10 +810,16 @@ class ScreensTest {
     private fun openMenu(b: FakeBackend, entry: String, first: String): AppViewModel {
         val vm = show(b)
         waitFor("Tresor")
-        compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText(entry).performScrollTo().performClick()
+        fromMenu(entry)
         waitFor(first)
         return vm
+    }
+
+    private fun fromMenu(entry: String) {
+        compose.onNodeWithText("Menü").performClick()
+        waitFor("Teilen")
+        waitForNode(entry) // the counts can follow later
+        compose.onNodeWithText(entry).performClick()
     }
 
     private fun scrollTo(m: SemanticsMatcher): SemanticsNodeInteraction {

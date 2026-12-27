@@ -453,7 +453,7 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 	}
 	s = &session{app: a, rec: rec, kek: k, sk: sk, d: d, eng: eng, conn: conn, guard: g, favorites: map[key]bool{},
 		former: map[key]*entry{}, stopped: map[logs.ID]sync.Contradiction{}, shown: map[logs.ID]map[logs.ID][]byte{},
-		released: map[logs.ID]sync.Release{}, viewed: map[logs.ID]logs.LogRef{}, drafts: map[logs.ID]policyDraft{},
+		released: map[logs.ID]sync.Release{}, viewed: map[logs.ID]logs.LogRef{}, answers: map[answerID]*answer{}, drafts: map[logs.ID]policyDraft{},
 		opened:  map[items.Hash]*entry{},
 		offered: map[logs.ID]logs.AccountRef{}}
 	if err := s.loadFavorites(); err != nil {

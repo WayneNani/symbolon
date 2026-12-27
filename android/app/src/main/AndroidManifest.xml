@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- The scanner is optional: devices without a camera install the app and type the code. -->
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Security keys on the USB port (spec/05 SK-2): no permission, the system asks for each device when the user wants to
+         use it. No USB_DEVICE_ATTACHED filter: plugging something in never starts the app. -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <!-- UnifiedPush distributors (spec/17): the app finds them by their REGISTER receiver (package visibility).
          The browsers of autofill/BrowserAllowlist.kt (spec/04 AF-2): autofill reads their signing certificates

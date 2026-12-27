@@ -30,6 +30,7 @@
     "transparency-alarm",
     "transparency-conflicts",
     "vault-contradiction",
+    "vault-waits",
     "witness-stale"
   ],
   "errorCodes": [

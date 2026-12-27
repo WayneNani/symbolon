@@ -502,6 +502,15 @@ welchem Pin-Zustand lesen kann und welche Gruppen. Ein Admin des Tresors
 
 Einen Tresor, den Maschinen lesen, teilt die App wie die CLI mit niemandem (`invalid`).
 
+**Auf Zeit und auf Anfrage (spec/15):** Einer einzelnen Person gibst du den Zugriff auch befristet („Zugriff gilt“); danach
+entzieht ihn der nächste Abgleich eines Verwalters. Bei einem Tresor einer Organisation zeigt „Zugriff“ außerdem
+- den **Notfallzugriff im Team**: wer nach einer Wartezeit von selbst für eine feste Dauer hineinkommt, wenn niemand widerspricht;
+- die **Kennung des Tresors**. Damit fragt ein Mitglied unter „Familie & Organisation“ mit „Zugriff anfragen“ an, bei einem
+  Verwalter oder als Notfall.
+
+Verwalter beantworten Anfragen in den „Meldungen“: zulassen (auch weniger, als gefragt war), ablehnen oder dem Notfall
+widersprechen. Zugelassen wird nur genau die Anfrage, die die Meldung gezeigt hat (`changed`).
+
 ### Wartende Tresore (spec/05 SH-11)
 
 Teilt ein Konto, das kein Kontakt ist, einen Tresor mit dir, benutzt die App ihn nicht: Er fehlt in Listen, Suche,
@@ -573,10 +582,9 @@ Wartet das Org-Log auf die Verankerung eines Kontos, das nicht mehr Owner oder A
 die Organisation für alle blockiert. Die Ansicht zeigt sie trotzdem, mit dem Abschnitt „Wartet auf Verankerung“: die
 wartenden Einträge (Position, Typ, Konto) und „Freigeben“ mit derselben Rückfrage wie `symbolon org release`. Die App
 signiert die Freigabe nur auf der Position, die die Ansicht gezeigt hat; hat sich das Log inzwischen geändert, lehnt
-sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleiben bis zur Freigabe leer. Einen Tresor,
-der auf ein solches Konto wartet (OI-297), gibt die App nicht frei, weil sie keine Verwaltung geteilter Tresore hat:
-Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freigabe macht ein Admin mit
-`symbolon vault release`.
+sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleiben bis zur Freigabe leer. Wartet ein
+Tresor auf ein solches Konto (OI-297), steht das in den „Meldungen“; „Freigeben …“ zeigt die wartenden Änderungen am Zugriff
+und an den Einträgen und gibt nur diese frei.
 
 ## Beschädigte und angehaltene Tresore (spec/04 HD-11, HD-12)
 
@@ -600,8 +608,7 @@ Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freig
   „(nicht verglichen, 1a2b3c4d)“ hinter dem Namen.
 - **Schreibrecht verloren, während du bearbeitest:** Nichts wird gespeichert, die Eingabe bleibt stehen. Du kannst sie als neuen
   Eintrag im persönlichen Tresor speichern (Anhänge werden nicht kopiert).
-- Vor `vault release` und dem Auflösen eines Tresor-Forks zeigt nur die CLI wartende Änderungen, weil die App diese Vorgänge
-  nicht hat.
+- Vor dem Auflösen eines Tresor-Forks zeigt nur die CLI wartende Änderungen, weil die App das nicht anbietet.
 
 ## Sicherheitsmodell
 

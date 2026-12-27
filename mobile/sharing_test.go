@@ -86,7 +86,7 @@ func TestSharing(t *testing.T) {
 	must(t, err)
 	_, err = p.app.CreateItem(v, NewItemDraft("note", "wlan", ""))
 	must(t, err)
-	must(t, p.app.ShareVault(v, c.ID, "read"))
+	must(t, p.app.ShareVault(v, c.ID, "read", ""))
 	a, err = p.app.VaultAccess(v)
 	must(t, err)
 	if m := a.Members.Get(0); !a.Manage || a.Name != "Haus" || a.Machines != 0 || a.Groups.Len() != 0 ||

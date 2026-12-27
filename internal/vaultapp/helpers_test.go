@@ -1094,6 +1094,20 @@ func (c *memConn) DeleteAccount(ctx context.Context, handle string) ([]client.De
 	return out, err
 }
 
+func (c *memConn) PutAccessRequest(ctx context.Context, vault, id logs.ID, request []byte, expires uint64) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	return c.Session.PutAccessRequest(ctx, vault, id, request, expires)
+}
+
+func (c *memConn) ListOwnAccessRequests(ctx context.Context) ([]sync.AccessRecord, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.ListOwnAccessRequests(ctx)
+}
+
 func (c *memConn) ListAccessRequests(ctx context.Context, v logs.ID) ([]sync.AccessRecord, error) {
 	if c.n.accessErr != nil {
 		return nil, c.n.accessErr

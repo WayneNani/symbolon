@@ -94,7 +94,7 @@ interface TextFieldProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  type?: 'text' | 'password';
+  type?: 'text' | 'password' | 'datetime-local';
   mono?: boolean;
 }
 

@@ -17,11 +17,11 @@ import (
 // both, the org and contact records in the personal vault, and the app paired after that (the handover carries the
 // org pin).
 type team struct {
-	w     *world
-	x     *desk
-	bob   *other
-	org   logs.ID
-	vault logs.ID
+	w          *world
+	x          *desk
+	bob, carol *other
+	org        logs.ID
+	vault      logs.ID
 }
 
 // record writes a directory record of the CLI into the personal vault of the phone.
@@ -94,7 +94,7 @@ func newTeam(t *testing.T) *team {
 	ph.record(devicelayer.TagContact, "Bob", devicelayer.LabelAccount, bob.acct().String())
 	x := w.desk()
 	x.pair()
-	return &team{w: w, x: x, bob: bob, org: org, vault: v}
+	return &team{w: w, x: x, bob: bob, carol: carol, org: org, vault: v}
 }
 
 // propose makes bob propose a policy that forbids share links; it returns the proposal id.

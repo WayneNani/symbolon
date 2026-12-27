@@ -175,11 +175,40 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
                 },
                 at = a.at, until = a.until, decision = a.decision, own = a.own, named = a.named,
                 entries = strings(a.entries),
+                request = a.request?.let {
+                    AccessRequest(it.vaultID, it.requestID, it.hash, it.accountID, it.role, it.until, it.unmatched)
+                },
             )
         }
     }
 
     override fun resolveAlert(id: String, decision: String) = call { app.resolveAlert(id, decision) }
+
+    override fun grantRequest(vaultId: String, requestId: String, hash: String, role: String, until: String) =
+        call { app.grantRequest(vaultId, requestId, hash, role, until) }
+
+    override fun denyRequest(vaultId: String, requestId: String) = call { app.denyRequest(vaultId, requestId) }
+
+    override fun endBreakGlass(vaultId: String, accountId: String): List<ExposedItem> =
+        call { exposed(app.endBreakGlass(vaultId, accountId)) }
+
+    override fun requestAccess(vaultId: String, role: String, until: String, reason: String, emergency: Boolean) =
+        call { app.requestAccess(vaultId, role, until, reason, emergency) }
+
+    override fun ownAccessRequests(): List<OwnAccessRequest> = call {
+        val l = app.ownAccessRequests()
+        (0 until l.len().toInt()).map { i ->
+            val r = l.get(i.toLong())
+            OwnAccessRequest(r.vaultID, r.emergency, r.role, r.until, r.reason)
+        }
+    }
+
+    override fun vaultRelease(alertId: String): VaultRelease = call {
+        val r = app.vaultRelease(alertId)
+        VaultRelease(strings(r.accounts), waiting(r.entries), waiting(r.changes), r.new, r.allowed)
+    }
+
+    override fun releaseVault(alertId: String) = call { app.releaseVault(alertId) }
 
     override fun transparency(): Transparency = call {
         val t = app.transparency()
@@ -504,6 +533,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
                 val g = gs.get(i.toLong())
                 VaultGroup(g.orgID, g.groupID, g.name, g.org, members(g.people), strings(g.holding))
             },
+            ofOrg = a.ofOrg,
         )
     }
 
@@ -512,27 +542,28 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         VaultMember(m.id, m.name, m.pin, m.role, m.until)
     }
 
-    override fun shareVault(vaultId: String, accountId: String, role: String) =
-        call { app.shareVault(vaultId, accountId, role) }
+    override fun shareVault(vaultId: String, accountId: String, role: String, until: String) =
+        call { app.shareVault(vaultId, accountId, role, until) }
 
     override fun shareVaultWithGroup(vaultId: String, orgId: String, groupId: String, shown: List<String>, role: String) =
         call { app.shareVaultWithGroup(vaultId, orgId, groupId, shown.joinToString(" "), role) }
 
     override fun previewUnshare(vaultId: String, accountIds: List<String>): RemovalPreview = call {
         val p = app.previewUnshare(vaultId, accountIds.joinToString(" "))
-        val cs = p.changes
-        RemovalPreview((0 until cs.len().toInt()).map { i ->
-            val c = cs.get(i.toLong())
-            WaitingChange(c.seq, c.account)
-        }, p.unknown)
+        RemovalPreview(waiting(p.changes), p.unknown)
     }
 
-    override fun unshareVault(vaultId: String, accountIds: List<String>): List<ExposedItem> = call {
-        val l = app.unshareVault(vaultId, accountIds.joinToString(" "))
-        (0 until l.len().toInt()).map { i ->
-            val e = l.get(i.toLong())
-            ExposedItem(e.title, e.type, e.keyType, e.fingerprint, e.line)
-        }
+    private fun waiting(l: space.symbolon.mobile.WaitingChangeList) = (0 until l.len().toInt()).map { i ->
+        val c = l.get(i.toLong())
+        WaitingChange(c.seq, c.account, c.type)
+    }
+
+    override fun unshareVault(vaultId: String, accountIds: List<String>): List<ExposedItem> =
+        call { exposed(app.unshareVault(vaultId, accountIds.joinToString(" "))) }
+
+    private fun exposed(l: space.symbolon.mobile.ExposedItemList) = (0 until l.len().toInt()).map { i ->
+        val e = l.get(i.toLong())
+        ExposedItem(e.title, e.type, e.keyType, e.fingerprint, e.line)
     }
 
     override fun vaultReads(vaultId: String): List<VaultRead> = call {

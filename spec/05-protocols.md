@@ -901,7 +901,8 @@ Phase-2 details:
   re-anchoring counts as done once only the release by another admin is left. The empty head, which cannot be
   written while the log waits, follows on the account's first sync after the release: a writable device writes it
   into every vault it writes whose accepted head chain ends, for the own account, with a head of a superseded
-  identity (`devicelayer.Session.AnchorOwed`). The desktop app has no vault admin view and offers no vault release.
+  identity (`devicelayer.Session.AnchorOwed`). The apps offer the release in the notification of the waiting
+  vault, with the same lists.
 - RV-4 (no invalid upload): every vault-log entry a client uploads is first validated on a scratch copy of the
   served log that holds the high-water mark (`Engine.AppendVault`, and the grant, revoke and rotate operations); an
   entry the rules reject (for example a second grant of an active principal, VL-3) never reaches the server, where

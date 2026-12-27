@@ -1,10 +1,11 @@
 import { useCallback, useId, useState } from 'react';
 import type { ContactView, ContactsBackend } from '../backend/contacts-types';
-import type { ExposedItem, SharingBackend, VaultAccess, VaultGroup, VaultMember, VaultPerson, VaultRead, VaultRole } from '../backend/sharing-types';
+import type { SharingBackend, VaultAccess, VaultGroup, VaultMember, VaultPerson, VaultRead, VaultRole } from '../backend/sharing-types';
 import { errorCode } from '../backend/types';
+import { EndField, endTime, NO_END, RoleField } from '../components/accessfields';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
-import { ExposedList, RemovalWarnings } from '../components/removal';
+import { RemovalWarnings, RemovedDialog, type Removed } from '../components/removal';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -12,7 +13,9 @@ import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { Label, Select } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
+import { useNow } from '../lib/useNow';
 import { AddContactDialog, VerifyContactDialog } from './ContactsView';
+import { EmergencyAccess } from './EmergencyAccess';
 
 const ROLES: readonly VaultRole[] = ['read', 'write', 'admin'];
 
@@ -35,7 +38,7 @@ export function AccessView({ sharing, contacts, vaultId, onBack, onChanged }: Ac
   const [comparing, setComparing] = useState<ContactView | null>(null);
   // A new contact is compared before the add dialog opens again: two dialogs that open at once hide each other.
   const [back, setBack] = useState(false);
-  const [removed, setRemoved] = useState<{ name: string; items: ExposedItem[] } | null>(null);
+  const [removed, setRemoved] = useState<Removed | null>(null);
   const { ask, dialog: question } = useConfirm();
 
   // What the removed could read is shown even if the view cannot load again: nothing else names it later.
@@ -175,6 +178,7 @@ export function AccessView({ sharing, contacts, vaultId, onBack, onChanged }: Ac
           ))}
       </ul>
       {access.role === 'admin' && <Reads key={vaultId} sharing={sharing} vaultId={vaultId} />}
+      {access.ofOrg && <EmergencyAccess sharing={sharing} vaultId={vaultId} access={access} onChanged={refresh} onRemoved={setRemoved} />}
       <p className="m-0 text-xs text-muted">{t(access.manage ? 'sharing.role.change' : 'sharing.readonly')}</p>
       <Dialog
         open={dialog === 'add'}
@@ -293,6 +297,8 @@ function AddForm({ sharing, vaultId, access, onCompare, onContact, onStale, onDo
   // "p:<account>" or "g:<org>/<group>": whoever founds a group chooses its id, which may equal an account's.
   const [who, setWho] = useState('');
   const [role, setRole] = useState<VaultRole>('read');
+  const now = useNow();
+  const [end, setEnd] = useState(NO_END);
   const [problem, setProblem] = useState<'sharing.add.refused' | 'error.key-changed' | null>(null);
   const [busy, setBusy] = useState(false);
   const groups = access.groups.filter((g) => g.holding.length < g.people.length);
@@ -300,6 +306,8 @@ function AddForm({ sharing, vaultId, access, onCompare, onContact, onStale, onDo
   const group = groups.find((g) => groupKey(g) === who);
   const adding = person === undefined ? (group?.people.filter((p) => !group.holding.includes(p.accountId)) ?? []) : [person];
   const unverified = adding.filter((p) => p.pin !== 'verified');
+  const timed = person !== undefined && role !== 'admin'; // spec/15 TG-2; for a group there is no end to set
+  const until = timed ? endTime(end, null, now) : '';
   const name = person?.name ?? (group === undefined ? '' : t('sharing.group', { group: group.name }));
 
   if (access.candidates.length === 0 && groups.length === 0) {
@@ -322,7 +330,7 @@ function AddForm({ sharing, vaultId, access, onCompare, onContact, onStale, onDo
         event.preventDefault();
         const run =
           group === undefined
-            ? person && sharing.share(vaultId, person.accountId, role)
+            ? person && sharing.share(vaultId, person.accountId, role, until ?? '')
             : sharing.shareWithGroup(vaultId, group.orgId, group.groupId, group.people.map((p) => p.accountId), role);
         setBusy(run !== undefined);
         run?.then(
@@ -376,26 +384,8 @@ function AddForm({ sharing, vaultId, access, onCompare, onContact, onStale, onDo
           )}
         </Select>
       </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${id}-role`}>{t('sharing.add.role')}</Label>
-        <Select
-          id={`${id}-role`}
-          value={role}
-          aria-describedby={`${id}-role-hint`}
-          onChange={(event) => {
-            setRole(event.target.value as VaultRole);
-          }}
-        >
-          {ROLES.map((r) => (
-            <option key={r} value={r}>
-              {t(`sharing.role.${r}`)}
-            </option>
-          ))}
-        </Select>
-        <p id={`${id}-role-hint`} className="m-0 text-xs text-muted">
-          {t(`sharing.role.${role}.hint`)}
-        </p>
-      </div>
+      <RoleField roles={ROLES} value={role} onChange={setRole} />
+      {timed && <EndField value={end} onChange={setEnd} />}
       {group !== undefined && (
         <ul aria-label={name} className="m-0 flex max-h-44 list-none flex-col gap-1 overflow-y-auto rounded-lg border border-line px-3 py-2">
           {group.people.map((p) => (
@@ -434,36 +424,11 @@ function AddForm({ sharing, vaultId, access, onCompare, onContact, onStale, onDo
         <DialogClose asChild>
           <Button>{t('confirm.cancel')}</Button>
         </DialogClose>
-        <Button type="submit" variant="primary" disabled={busy || name === ''}>
+        <Button type="submit" variant="primary" disabled={busy || name === '' || until === null}>
           {t('sharing.add.submit')}
         </Button>
       </div>
     </form>
-  );
-}
-
-/** The items a removed account could read: what it saw stays known (spec/05 §9). */
-function RemovedDialog({ removed, onClose }: { removed: { name: string; items: ExposedItem[] } | null; onClose: () => void }) {
-  const { t, tp } = useI18n();
-  const name = { name: removed?.name ?? '' };
-  const count = removed?.items.length ?? 0;
-  return (
-    <Dialog open={removed !== null} onOpenChange={onClose}>
-      {removed !== null && (
-        <DialogContent
-          title={t('sharing.removed.title', name)}
-          description={count === 0 ? t('sharing.removed.none', name) : tp('sharing.removed.body', count, name)}
-          className="w-[min(460px,calc(100vw-32px))]"
-        >
-          <ExposedList items={removed.items} />
-          <div className="flex justify-end px-[18px] py-3">
-            <DialogClose asChild>
-              <Button variant="primary">{t('sharing.removed.close')}</Button>
-            </DialogClose>
-          </div>
-        </DialogContent>
-      )}
-    </Dialog>
   );
 }
 

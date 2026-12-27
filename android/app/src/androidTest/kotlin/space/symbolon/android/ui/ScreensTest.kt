@@ -32,6 +32,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -41,10 +42,12 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import space.symbolon.android.core.Alert
 import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.OrgGroup
+import space.symbolon.android.core.OwnAccessRequest
 
 /**
  * The screens on a device with the in-memory backend (no core, no Keystore): setup, pairing code, unlock, the
@@ -613,6 +616,7 @@ class ScreensTest {
     @Test
     fun accessAddAndRemove() {
         val b = FakeBackend().apply { vaults = vaults + FakeBackend.householdVault; unlock() }
+        b.access = b.access.copy(ofOrg = true)
         show(b)
         waitFor("Tresor")
         waitFor("Tresor: ${SharingTexts.ALL_ITEMS}")
@@ -635,9 +639,16 @@ class ScreensTest {
         waitFor(SharingTexts.unverified(FakeBackend.household.candidates[1])!!)
         scrollTo(hasText("Lesen und schreiben")).performClick()
         screen("22-add-member")
+        scrollTo(hasText("${AccessTexts.END}: unbefristet")).performClick()
+        compose.onNodeWithText("7 Tage").performClick()
+        scrollTo(hasText("${AccessTexts.END}: 7 Tage"))
+        screen("70-add-for-a-time")
         scrollTo(hasText("Hinzufügen")).performClick()
         waitFor("luca hat jetzt Zugriff auf „Haushalt“.")
-        assertTrue(b.calls.toString(), "share h c4 write" in b.calls)
+        assertTrue(b.calls.toString(), b.calls.any { it.startsWith("share h c4 write 20") })
+        scrollTo(hasText("Lesen und schreiben bis", substring = true)).assertIsDisplayed()
+        scrollTo(hasText(AccessTexts.ID_HINT))
+        screen("71-vault-id")
 
         scrollTo(hasContentDescription("mara den Zugriff entziehen")).performClick()
         waitFor("mara den Zugriff entziehen?")
@@ -649,6 +660,84 @@ class ScreensTest {
         screen("24-removed")
         compose.onNodeWithText("Fertig").performClick()
         compose.waitUntilDoesNotExist(hasText("mara · nicht geprüft"), TIMEOUT)
+    }
+
+    /** The answers to requests for access: less than asked, an objection after the access began, and a release (spec/15). */
+    @Test
+    fun requestsAndRelease() {
+        val b = FakeBackend().apply {
+            extraAlerts = listOf(FakeBackend.urgent, FakeBackend.vain, FakeBackend.wish, FakeBackend.waits)
+            seenInEmergency = exposed
+            unlock()
+        }
+        val vm = show(b)
+        waitFor("Tresor")
+        vm.openAlerts()
+        waitFor(Texts.alertTitle(FakeBackend.urgent))
+        screen("72-emergency-request")
+        fun button(a: Alert, text: String) = hasContentDescription("${Texts.alertTitle(a)}: $text")
+        scrollTo(button(FakeBackend.vain, "Ablehnen …")).assertIsDisplayed()
+        compose.onNode(button(FakeBackend.vain, "Zulassen …")).assertDoesNotExist()
+        scrollTo(button(FakeBackend.wish, "Zulassen …"))
+        screen("73-requests")
+        scrollTo(button(FakeBackend.wish, "Zulassen …")).performClick()
+        waitFor(AccessTexts.grantTitle("tom"))
+        scrollTo(hasText("Nur lesen")).performClick()
+        scrollTo(hasText("${AccessTexts.END}: bis", substring = true)).assertIsDisplayed()
+        screen("74-grant")
+        scrollTo(hasText("${AccessTexts.END}: bis", substring = true)).performClick()
+        compose.onNodeWithText("bis Datum …").performClick()
+        waitFor("Übernehmen")
+        compose.onNodeWithText("Übernehmen").assertIsNotEnabled()
+        screen("75-day")
+        compose.onNodeWithText("Today", substring = true).performClick() // the emulator speaks English
+        compose.onNodeWithText("Übernehmen").performClick()
+        scrollTo(hasText("${AccessTexts.END}: ${AccessTexts.end(End.of(LocalDate.now()))}")).performClick()
+        compose.onNodeWithText(AccessTexts.end(End.At("2099-01-03T14:00:00Z"))).performClick()
+        scrollTo(hasText("Zulassen")).performClick()
+        waitFor(SharingTexts.added("tom", "Projekt"))
+        assertTrue(b.calls.toString(), "grant p r1 hash1 read 2099-01-03T14:00:00Z" in b.calls)
+
+        scrollTo(button(FakeBackend.urgent, "Widersprechen …")).performClick()
+        waitFor("kim widersprechen?")
+        screen("76-object")
+        compose.onNodeWithText("Widersprechen").performClick()
+        waitFor("kim hat keinen Zugriff mehr")
+        compose.onNodeWithText("Fertig").performClick()
+
+        scrollTo(button(FakeBackend.waits, "Freigeben …")).performClick()
+        waitFor(AccessTexts.releaseTitle("Haushalt"))
+        screen("77-release")
+        scrollTo(hasText("Freigeben")).performClick()
+        waitFor(AccessTexts.RELEASED)
+        assertTrue(b.calls.toString(), "release waits:h" in b.calls)
+    }
+
+    /** Asking for access with the id of the vault; the own open requests stand below (spec/15 AR-2). */
+    @Test
+    fun requestAccess() {
+        val b = FakeBackend().apply {
+            orgs = listOf(FakeBackend.familyOrg)
+            ownRequests = listOf(OwnAccessRequest("0c8bbe4c30345815", false, "read", "2099-01-03T14:00:00Z", "Umzug"))
+            unlock()
+        }
+        openFamily(b, "Aktualisieren")
+        scrollTo(hasText("${AccessTexts.REQUEST} …")).performClick()
+        waitFor(AccessTexts.REQUEST_BODY)
+        screen("78-request")
+        scrollTo(hasText("Anfragen")).assertIsNotEnabled()
+        scrollTo(hasSetTextAction() and hasText(AccessTexts.ID)).performTextReplacement(" 0c8bbe4c ")
+        scrollTo(hasSetTextAction() and hasText(AccessTexts.REASON)).performTextReplacement("ü".repeat(129))
+        scrollTo(hasText(AccessTexts.REASON_LONG)).assertIsDisplayed()
+        scrollTo(hasText("Anfragen")).assertIsNotEnabled()
+        scrollTo(hasSetTextAction() and hasText(AccessTexts.REASON)).performTextReplacement("Server steht")
+        scrollTo(hasText(AccessTexts.EMERGENCY)).performClick()
+        compose.onNodeWithText("${AccessTexts.END}: 7 Tage").assertDoesNotExist()
+        scrollTo(hasText("Kennung 0c8bbe4c …"))
+        screen("79-request-emergency")
+        scrollTo(hasText("Anfragen")).performClick()
+        waitFor(AccessTexts.EMERGENCY_REQUESTED)
+        assertTrue(b.calls.toString(), "request 0c8bbe4c read '' 'Server steht' true" in b.calls)
     }
 
     /** The contacts: comparing the number that was read out, then the check at the server with another key. */

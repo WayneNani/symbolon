@@ -647,7 +647,7 @@ func TestPreviewOffboardUnknown(t *testing.T) {
 	w, x, org, bob := tm.w, tm.x, tm.org.String(), tm.bob.acct().String()
 	two, err := x.b.CreateVault("Zwei", "shared", org)
 	must(t, err)
-	must(t, x.b.ShareVault(two, bob, "read"))
+	must(t, x.b.ShareVault(two, bob, "read", ""))
 	id, _ := parseID(two)
 	for _, silent := range [][]logs.ID{nil, {tm.vault}, {id}, {tm.vault, id}} {
 		w.net.onGossip = func() error { w.net.noLogs = silent; return nil } // after the vaults were synced

@@ -268,11 +268,19 @@ const contactCases: [keyof ContactsBackend, string, unknown[]][] = [
 const sharingCases: [keyof SharingBackend, string, unknown[]][] = [
   ['createVault', 'CreateVault', ['Haus', 'shared', '']],
   ['getAccess', 'GetVaultAccess', ['v']],
-  ['share', 'ShareVault', ['v', 'a', 'read']],
+  ['share', 'ShareVault', ['v', 'a', 'read', '']],
   ['shareWithGroup', 'ShareVaultWithGroup', ['v', 'o', 'g', ['a'], 'write']],
   ['previewRemoval', 'PreviewUnshare', ['v', ['a']]],
   ['remove', 'UnshareVault', ['v', ['a']]],
   ['getReads', 'GetVaultReads', ['v']],
+  ['setUpEmergencyAccess', 'SetUpBreakGlass', ['v', 'a', 'read', 3600, 14_400]],
+  ['endEmergencyAccess', 'EndBreakGlass', ['v', 'a']],
+  ['requestAccess', 'RequestAccess', ['v', 'read', '', 'Umzug', false]],
+  ['getOwnRequests', 'GetOwnAccessRequests', []],
+  ['grantRequest', 'GrantRequest', ['v', 'r', 'h', 'read', '']],
+  ['denyRequest', 'DenyRequest', ['v', 'r']],
+  ['getVaultRelease', 'GetVaultRelease', ['waits:v']],
+  ['releaseVault', 'ReleaseVault', ['waits:v']],
 ];
 
 /** The IdPBackend methods (spec/24 IP-8a, OI-250). */

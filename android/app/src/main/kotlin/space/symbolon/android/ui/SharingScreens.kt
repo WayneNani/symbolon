@@ -99,6 +99,7 @@ fun AccessScreen(state: UiState, vm: AppViewModel) {
             }
         }
         item { Small(if (a.manage) SharingTexts.ROLE_CHANGE else SharingTexts.READONLY) }
+        if (a.ofOrg) item { VaultId(a.id) }
         if (a.role == "admin") item { Reads(state, vm) }
     }
 }
@@ -138,6 +139,16 @@ private fun RemoveButton(who: Holder, busy: Boolean, vm: AppViewModel) {
     TextButton(onClick = { vm.askUnshare(who.key) }, enabled = !busy,
         modifier = Modifier.semantics { contentDescription = "${SharingTexts.name(who)} den Zugriff entziehen" },
     ) { Text("${SharingTexts.REMOVE} …") }
+}
+
+/** The id of a vault of an org, to copy for somebody who wants to ask for access. */
+@Composable
+private fun VaultId(id: String) {
+    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SubHeading(AccessTexts.ID)
+        SelectionContainer { Text(id, fontFamily = FontFamily.Monospace) }
+        Small(AccessTexts.ID_HINT)
+    }
 }
 
 /** The server's access records, loaded when the user asks for them. */
@@ -186,8 +197,9 @@ fun AddMemberScreen(state: UiState, vm: AppViewModel) {
                     OutlinedButton(onClick = { vm.openContact(who.id) }, enabled = !state.busy) { Text("Jetzt vergleichen") }
                 }
             }
-            item { SubHeading("Recht") }
-            items(SharingTexts.ROLES) { o -> OptionRow(o, o.value == sh.role) { vm.chooseMember(sh.who, it) } }
+            item { RoleField(SharingTexts.ROLES, sh.role) { vm.chooseMember(sh.who, it) } }
+            // The end is gone with a group or an admin: that the access stays is said, not only left out.
+            if (sh.timed) item { EndField(sh.end, pick = vm::chooseEnd) } else if (who != null) item { Small(AccessTexts.NO_END) }
         }
         sh.problem?.let { item { Problem(it) } }
         if (a.addable.isNotEmpty()) {

@@ -11,6 +11,7 @@ import { Select } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { VerifyContactDialog } from './ContactsView';
+import { RequestAccessDialog } from './AccessRequests';
 import { DirectoryDialog, Suggestions } from './OrgDirectory';
 import { AdmitDialog, CreateOrgDialog, InvitationDialog, JoinOrgDialog } from './OrgJoin';
 import { GroupDialog, LeftDialog, Members, RemoveMemberDialog } from './OrgMembers';
@@ -24,11 +25,11 @@ import { Rules, RulesDialog, ThresholdDialog } from './OrgRules';
  */
 export function AdminView({ admin }: { admin: AdminBackend }) {
   const { t } = useI18n();
-  const contacts = useBackend().contacts;
+  const { contacts, sharing } = useBackend();
   const loadOrgs = useCallback(() => admin.listOrgs(), [admin]);
   const { state, reload } = useAsync(loadOrgs);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'create' | 'join' | null>(null);
+  const [dialog, setDialog] = useState<'create' | 'join' | 'access' | null>(null);
   const [owner, setOwner] = useState<ContactView | null>(null);
   const orgs = state.status === 'ok' ? state.data : [];
   const org = orgs.find((o) => o.id === chosen) ?? orgs[0];
@@ -65,6 +66,15 @@ export function AdminView({ admin }: { admin: AdminBackend }) {
           {t('admin.title')}
         </h2>
         {org !== undefined && start}
+        {sharing !== undefined && org !== undefined && (
+          <Button
+            onClick={() => {
+              setDialog('access');
+            }}
+          >
+            {t('access.request')}
+          </Button>
+        )}
       </div>
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
@@ -91,6 +101,7 @@ export function AdminView({ admin }: { admin: AdminBackend }) {
       )}
       {org?.myRole === 'waiting' && <Pending org={org} />}
       {org !== undefined && org.myRole !== 'waiting' && <Org key={org.id} admin={admin} orgId={org.id} />}
+      {sharing !== undefined && dialog === 'access' && <RequestAccessDialog sharing={sharing} onClose={close} />}
       {dialog === 'create' && <CreateOrgDialog admin={admin} onClose={close} onCreated={open} />}
       {dialog === 'join' && (
         <JoinOrgDialog

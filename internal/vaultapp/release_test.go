@@ -34,12 +34,18 @@ func stuckOrg(t *testing.T) (*world, *desk, *other, logs.ID) {
 	must(t, err)
 	_, err = bob.eng.SetOrgRole(ctx, bob.d, org, bob.acct(), logs.OrgMember)
 	must(t, err)
-	_, err = bob.eng.SyncVault(ctx, bob.personal())
-	must(t, err)
-	out, err := bob.d.Rotate(logs.ReasonScheduled, bob.eng.VaultLog(bob.personal()))
-	must(t, err)
-	must(t, bob.eng.Publish(ctx, out))
+	bob.rotates(t)
 	return w, x, bob, org
+}
+
+// rotates replaces the identity of the account and anchors nothing.
+func (o *other) rotates(t *testing.T) {
+	t.Helper()
+	_, err := o.eng.SyncVault(o.w.ctx, o.personal())
+	must(t, err)
+	out, err := o.d.Rotate(logs.ReasonScheduled, o.eng.VaultLog(o.personal()))
+	must(t, err)
+	must(t, o.eng.Publish(o.w.ctx, out))
 }
 
 // TestReleaseOrg (03 AN-4, OI-272): the admin view lists a stuck org with the entries it waits for; the release

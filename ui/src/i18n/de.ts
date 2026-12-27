@@ -1,4 +1,5 @@
 import { deAccount } from './de-account';
+import { deAccess } from './de-access';
 import { deAlerts } from './de-alerts';
 import { deAgents } from './de-agents';
 import { deAutoType } from './de-autotype';
@@ -35,6 +36,7 @@ export const de = {
   ...deLinks,
   ...deSettings,
   ...deSharing,
+  ...deAccess,
   ...deAgents,
   ...deAutoType,
   ...deAccount,

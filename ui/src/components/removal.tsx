@@ -1,5 +1,13 @@
 import type { ExposedItem, RemovalPreview } from '../backend/sharing-types';
 import { useI18n } from '../i18n';
+import { Button } from './ui/button';
+import { Dialog, DialogClose, DialogContent } from './ui/dialog';
+
+/** Who lost an access, and the items it gave. */
+export interface Removed {
+  name: string;
+  items: ExposedItem[];
+}
 
 /** What a removal accepts beside it (spec/05 RV-9), shown before the user decides. */
 export function RemovalWarnings({ preview }: { preview: RemovalPreview }) {
@@ -42,5 +50,30 @@ export function ExposedList({ items }: { items: readonly (ExposedItem & { vault?
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The items a removed account could read: what it saw stays known (spec/05 §9). */
+export function RemovedDialog({ removed, onClose }: { removed: Removed | null; onClose: () => void }) {
+  const { t, tp } = useI18n();
+  const name = { name: removed?.name ?? '' };
+  const count = removed?.items.length ?? 0;
+  return (
+    <Dialog open={removed !== null} onOpenChange={onClose}>
+      {removed !== null && (
+        <DialogContent
+          title={t('sharing.removed.title', name)}
+          description={count === 0 ? t('sharing.removed.none', name) : tp('sharing.removed.body', count, name)}
+          className="w-[min(460px,calc(100vw-32px))]"
+        >
+          <ExposedList items={removed.items} />
+          <div className="flex justify-end px-[18px] py-3">
+            <DialogClose asChild>
+              <Button variant="primary">{t('sharing.removed.close')}</Button>
+            </DialogClose>
+          </div>
+        </DialogContent>
+      )}
+    </Dialog>
   );
 }

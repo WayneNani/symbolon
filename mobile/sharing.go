@@ -146,7 +146,8 @@ func (l *VaultGroupList) Len() int { return len(l.v) }
 func (l *VaultGroupList) Get(i int) *VaultGroup { return get(l.v, i) }
 
 // VaultAccess is who holds a vault. Owner is "" for a vault of the own account; Manage allows changes; Machines counts the
-// machines that read it (while there are any, no account can be added); Candidates can be added.
+// machines that read it (while there are any, no account can be added); Candidates can be added. OfOrg: an org owns it, so
+// that its members can ask for access with the vault's id.
 type VaultAccess struct {
 	Name       string
 	Owner      string
@@ -156,6 +157,7 @@ type VaultAccess struct {
 	Members    *VaultMemberList
 	Candidates *VaultMemberList
 	Groups     *VaultGroupList
+	OfOrg      bool
 }
 
 // VaultAccess describes who holds a vault.
@@ -175,7 +177,7 @@ func (x *App) VaultAccess(vaultID string) (*VaultAccess, error) {
 	}
 	return &VaultAccess{Name: v.Name, Owner: v.Owner, Manage: v.Manage, Role: v.Role,
 		Machines: v.Machines, Members: &VaultMemberList{v: members}, Candidates: persons(v.Candidates),
-		Groups: &VaultGroupList{v: groups}}, nil
+		Groups: &VaultGroupList{v: groups}, OfOrg: v.OfOrg}, nil
 }
 
 func persons(ps []vaultapp.VaultPerson) *VaultMemberList {
@@ -186,9 +188,10 @@ func persons(ps []vaultapp.VaultPerson) *VaultMemberList {
 	return &VaultMemberList{v: out}
 }
 
-// ShareVault grants a vault to a contact: role "read", "write" or "admin". CodeChanged if the contact holds it already.
-func (x *App) ShareVault(vaultID, accountID, role string) error {
-	return x.b.ShareVault(vaultID, accountID, role)
+// ShareVault grants a vault to a contact: role "read", "write" or "admin", until an RFC 3339 time or "" for no end
+// ("admin" has none). CodeChanged if the contact holds it already.
+func (x *App) ShareVault(vaultID, accountID, role, until string) error {
+	return x.b.ShareVault(vaultID, accountID, role, until)
 }
 
 // ShareVaultWithGroup grants a vault to the members of a group who do not hold it yet; accountIDs are the ids of the members
@@ -208,6 +211,8 @@ type RemovalPreview struct {
 type WaitingChange struct {
 	Seq     int64
 	Account string
+	// Type is the kind of an entry about who holds the vault, for example "set-role"; "" for a change to its items.
+	Type string
 }
 
 // WaitingChangeList is a list of waiting changes.
@@ -225,11 +230,15 @@ func (x *App) PreviewUnshare(vaultID string, accountIDs string) (*RemovalPreview
 	if err != nil {
 		return nil, err
 	}
-	out := make([]WaitingChange, 0, len(v.Changes))
-	for _, c := range v.Changes {
+	return &RemovalPreview{Changes: waitingChanges(v.Changes), Unknown: v.Unknown}, nil
+}
+
+func waitingChanges(cs []vaultapp.WaitingChange) *WaitingChangeList {
+	out := make([]WaitingChange, 0, len(cs))
+	for _, c := range cs {
 		out = append(out, WaitingChange{Seq: int64(c.Seq), Account: c.Account}) //nolint:gosec // G115: the length of a log
 	}
-	return &RemovalPreview{Changes: &WaitingChangeList{v: out}, Unknown: v.Unknown}, nil
+	return &WaitingChangeList{v: out}
 }
 
 // ExposedItem is an item that a removed account could read; KeyType, Fingerprint and Line (of authorized_keys) describe the
@@ -257,11 +266,15 @@ func (x *App) UnshareVault(vaultID string, accountIDs string) (*ExposedItemList,
 	if err != nil {
 		return nil, err
 	}
+	return exposedItems(vs), nil
+}
+
+func exposedItems(vs []vaultapp.ExposedItem) *ExposedItemList {
 	out := make([]ExposedItem, 0, len(vs))
 	for _, v := range vs {
 		out = append(out, ExposedItem(v))
 	}
-	return &ExposedItemList{v: out}, nil
+	return &ExposedItemList{v: out}
 }
 
 // VaultRead is an access record of the server, which nobody can check. Who names the account, or a machine by its short id;

@@ -315,6 +315,9 @@ symbolon breakglass request <tresor-id> --reason "Ausfall DB"                   
 symbolon breakglass veto ops dave
 ```
 
+In den Apps: „Zugriff“ am Tresor (Frist, Notfallzugriff, Kennung), „Zugriff anfragen“ bei der Organisation und die Antworten in
+den „Meldungen“.
+
 - **Befristet** heißt: Der Client des Empfängers hört nach Ablauf auf, und der nächste Lauf eines Admin-Clients
   entzieht und erneuert den Schlüssel. Bis dahin hält ein bösartiger Empfänger die alten Schlüssel, und was er gelesen
   hat, behält er.

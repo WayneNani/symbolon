@@ -42,9 +42,12 @@ class TextsAndEditorTest {
         assertEquals(2, Texts.alertBody(alert("transparency-alarm", detail = "rollback")) { "E" }.size)
         assertTrue(Texts.alertBody(alert("transparency-conflicts", detail = "1")) { "E" }[0].contains("1 Mal"))
         assertTrue(Texts.alertBody(alert("transparency-conflicts", detail = "3")) { "E" }[0].contains("3 Mal"))
-        assertTrue(Texts.alertBody(alert("breakglass-request", detail = "Urlaub")) { "E" }[0].contains("beendet"))
-        assertTrue(Texts.alertBody(alert("breakglass-request", until = "2026-11-23T10:00:00Z")) { "E" }[0]
-            .contains("frühestens"))
+        val urgent = Texts.alertBody(FakeBackend.urgent) { "E" }
+        assertTrue(urgent[0], urgent[0].startsWith("Nur lesen, bis ") && urgent[0].endsWith(" Grund: „Server steht“"))
+        assertTrue(urgent[1], urgent[1].contains("frühestens"))
+        val vain = Texts.alertBody(FakeBackend.vain) { "E" }
+        assertEquals("Lesen und schreiben. Ohne Angabe eines Grundes.", vain[0])
+        assertTrue(vain[1], vain[1].contains("ida kommt so nicht hinein"))
         assertTrue(Texts.alertBody(alert("access-check-failed", detail = "unavailable")) { "<$it>" }[0]
             .contains("<unavailable>"))
     }

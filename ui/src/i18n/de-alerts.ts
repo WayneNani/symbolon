@@ -39,10 +39,14 @@ export const deAlerts = {
     'Der Server hält die Meldungen dieses Geräts vielleicht zurück. Öffne Symbolon dort einmal oder entferne das Gerät.',
   'alerts.breakglass-request.title': 'Notfallzugriff angefragt: {name} für „{vault}“',
   'alerts.breakglass-request.body':
-    'Grund: {reason}. Die Freigabe erfolgt automatisch nach der Wartezeit, frühestens {until}. Widersprechen: symbolon breakglass veto.',
-  'alerts.breakglass-request.vetoed': 'Grund: {reason}. Die Einrichtung wurde inzwischen beendet; es wird nichts freigegeben.',
+    'Widerspricht niemand, kommt der Zugriff {until}, sobald danach das Gerät eines Verwalters synchronisiert.',
+  'alerts.breakglass-request.unmatched':
+    'Dafür ist kein Notfallzugriff eingerichtet, oder einer mit einem anderen Recht. {name} kommt so nicht hinein. Gib den Zugriff selbst, oder sag {name}, welches Recht eingerichtet ist.',
+  'alerts.byServer': '{when}, laut Server',
   'alerts.access-request.title': 'Zugriffsanfrage von {name} für „{vault}“',
-  'alerts.access-request.body': 'Grund: {reason}. Entscheiden: symbolon vault approve oder symbolon vault deny.',
+  'alerts.vault-waits.title': '„{vault}“ wartet auf eine Freigabe',
+  'alerts.vault-waits.body':
+    'Jemand hat hier etwas geändert und verwaltet den Tresor nicht mehr. Bis ein Verwalter das freigibt, bleibt der Tresor für alle stehen.',
   'alerts.access-check-failed.title': 'Zugriffe in „{vault}“ nicht geprüft',
   'alerts.access-check-failed.body':
     'Abgelaufene Freigaben oder Notfallanfragen konnten nicht bearbeitet werden: {error} Der nächste Abgleich versucht es erneut.',

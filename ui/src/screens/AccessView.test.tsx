@@ -154,7 +154,7 @@ describe('AccessView (spec/05 §8, §9)', () => {
     await user.selectOptions(form.getByLabelText('Person oder Gruppe'), 'Lea');
     await user.click(form.getByRole('button', { name: 'Hinzufügen' }));
     expect(await screen.findByText('Lea hat jetzt Zugriff auf „Haushalt“.')).toBeTruthy();
-    expect(share).toHaveBeenCalledWith('household', 'a4', 'read');
+    expect(share).toHaveBeenCalledWith('household', 'a4', 'read', '');
   });
 
   it('adds a contact on the way and shows the number to compare', async () => {

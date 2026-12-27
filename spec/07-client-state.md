@@ -687,24 +687,31 @@ OfflineCopy = { v: 1,
 - CS-19 (local session): an app opens a local session only at unlock and only when (a) the server cannot be
   reached at sign-in or when fetching the account log (`client.ErrUnavailable`), or (b) the served account log
   does not hold the persisted mark at its hash (FR-2 fork: FR-4 stops writes, the device's own branch stays
-  readable, CS-13). A refused sign-in (a removed device), a rollback, a damaged state and every other failure fail
-  the unlock as before; so does a device without the CS-13 copy or the offline copy. The account is restored from
+  readable, CS-13), or (c) it ends before the mark (FR-2 rollback; 28 RU-5), or (d) the first sync finds that the server
+  lacks changes of the personal vault that this device knows (28 RU-6), or shows others in their place. A refused sign-in (a removed device), a damaged state
+  and every other failure fail the unlock as before; so does a device without the CS-13 copy or the offline copy. The account is restored from
   the CS-13 copy (`ClientState.AccountCopy`; with the journal's saved state if the copy holds the journalled
   rotation, RB-4), the vaults from the offline copy by an engine over the persisted state that validates every
   object again against the same marks (LV, AL, VL, HD, FR-2; `devicelayer.Replay`). A copy that does not even
-  yield the keyring and the personal vault fails the unlock with the cause of (a) or (b).
+  yield the keyring and the personal vault fails the unlock with the cause of (a), (b) or (c); under (d) the online session stays.
   - Read-only: the replay answers only reads of the copy and refuses everything else (`ErrOffline`, code
     `unavailable`); the engine's state writes are dropped; the device record, the copy and the journal are not
     written; no maintenance step (05 RV-5, AL-5, SH-9, PN-4, AN-2) and no gossip runs; every vault is read-only.
     Device-local preferences (favourites, settings) stay writable. Attachments, older versions, links and
     everything else the copy does not hold need the server.
   - Status: the bindings report `localCopy: true`, with `state: "offline"` and problem `unavailable` for (a) and
-    `state: "error"` and problem `integrity` for (b).
+    `state: "error"` and problem `integrity` or `withheld` for (b) to (d). A server that falls silent after it
+    showed something else does not change that: the alert stays, and so does the SSH agent's lock (17 SA-19). An alert names the way out: compare and decide (03 FR-4, FR-5) or
+    upload again (28 RU-5).
   - Return: every sync of a local session (also on a push ping or an agent poll) tries the server: a new session
     runs the unlock's checks (sign-in, account log, FR-2 against the persisted mark, journal) and a full sync, and
     replaces the local session only if both succeed. A server that comes back with an older or forked state is
     detected as at an online unlock (`sync.ErrRollback`, `sync.ErrFork`, `items.ErrRollback`) and the local view
     stays.
+  - Other vaults: a secrets or shared vault of which the server shows another version, or lacks something this device
+    knows, stays readable in an online session as a vault that contradicts its log does (04 HD-11): read-only, from what
+    the device accepted, if the held logs still let the account use it. The fork of a contact's log (03 FR-12) stops the
+    vault without that: the user decides about the contact.
   - No downgrade: an online session never switches to its local copy; a sync that fails for want of a server keeps
     the session and its validated in-memory state (CS-10). The local view is never older than the device's marks
     (the copy is checked against them) and never holds anything the device did not validate.

@@ -179,6 +179,7 @@ private fun ConfirmDialog(c: Confirm, confirm: (String) -> Unit, dismiss: () -> 
         is AccountConfirm -> AccountTexts.question(c)
         is RequestConfirm -> AccountTexts.question(c)
         is RefuseRequest -> AccessTexts.refuseQuestion(c)
+        ReuploadLost -> Triple(ForkTexts.UPLOAD_TITLE, ForkTexts.UPLOAD_BODY, ForkTexts.UPLOAD)
         is Confirm.Decide -> Texts.decideQuestion(c.alert)
         Confirm.NewState -> Triple(
             "Mit dem Stand des Servers neu beginnen?",

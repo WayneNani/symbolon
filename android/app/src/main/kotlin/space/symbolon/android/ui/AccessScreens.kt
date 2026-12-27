@@ -101,6 +101,7 @@ fun AlertScreens(screen: AlertScreen, state: UiState, vm: AppViewModel) {
     when (screen) {
         is AlertScreen.Grant -> GrantForm(screen, state, vm)
         is AlertScreen.Release -> ReleaseForm(screen, state.busy, vm)
+        is ForkScreen -> ForkScreens(screen, state, vm)
     }
 }
 

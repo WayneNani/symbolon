@@ -210,6 +210,48 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun releaseVault(alertId: String) = call { app.releaseVault(alertId) }
 
+    override fun accountFork(): AccountFork = call {
+        val f = app.accountFork()
+        AccountFork(f.since, forkChanges(f.own), forkChanges(f.served), f.resolved, f.resolvable,
+            (0 until f.signers.len()).map { i -> f.signers.get(i).let { ForkSigner(it.id, it.name, it.kind) } })
+    }
+
+    private fun forkChanges(l: space.symbolon.mobile.ForkChangeList) = (0 until l.len()).map { i ->
+        val c = l.get(i)
+        ForkChange(AccountChange(c.change.type, c.change.kind, c.change.subject), c.signers)
+    }
+
+    override fun acceptAccountFork() = call { app.acceptAccountFork() }
+
+    override fun resolveAccountFork(code: String, signerIds: List<String>) =
+        call { app.resolveAccountFork(code, signerIds.joinToString(" ")) }
+
+    override fun logFork(alertId: String): LogFork = call {
+        val f = app.logFork(alertId)
+        LogFork(
+            org = f.kind == "org", ownHead = f.ownHead, servedHead = f.servedHead,
+            own = (0 until f.own.len()).map { logChange(f.own.get(it)) }, served = f.served?.let(::logChange),
+            lost = forkFacts(f.lost), carried = forkFacts(f.carried), readmitted = waiting(f.readmitted),
+            forged = f.forged.len().toInt(), suspect = f.suspect.len().toInt(), incomplete = f.incomplete,
+            resolved = f.resolved, resolvedBy = f.resolvedBy, resolvable = f.resolvable, threshold = f.threshold,
+        )
+    }
+
+    private fun logChange(c: space.symbolon.mobile.LogChange) = LogChange(c.type, c.subject, c.signers, c.at)
+
+    private fun forkFacts(l: space.symbolon.mobile.ForkFactList) =
+        (0 until l.len()).map { i -> l.get(i).let { ForkFact(it.kind, it.name, it.detail) } }
+
+    override fun acceptLogFork(alertId: String) = call { app.acceptLogFork(alertId) }
+
+    override fun resolveLogFork(alertId: String): Approval = call { approval(app.resolveLogFork(alertId)) }
+
+    override fun reupload(): Reuploaded = call {
+        val r = app.reupload()
+        Reuploaded(r.uploaded.toInt(),
+            (0 until r.failed.len()).map { i -> r.failed.get(i).let { ReuploadFailure(it.name, it.code) } }, r.problem)
+    }
+
     override fun transparency(): Transparency = call {
         val t = app.transparency()
         val ws = t.witnesses

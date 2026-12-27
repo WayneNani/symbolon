@@ -139,6 +139,9 @@ object Texts {
         "breakglass-request" -> "Notfallzugriff angefragt: ${a.name} für „${a.vault}“"
         "access-request" -> "Zugriffsanfrage von ${a.name} für „${a.vault}“"
         "vault-waits" -> "„${a.vault}“ wartet auf eine Freigabe"
+        "account-fork" -> "Der Server zeigt eine andere Fassung deines Kontos"
+        "log-fork" -> "Der Server zeigt eine andere Fassung von „${a.vault.ifEmpty { a.name }}“"
+        "server-behind" -> "Dem Server fehlt etwas, das dieses Gerät kennt"
         "access-check-failed" -> "Zugriffe in „${a.vault}“ nicht geprüft"
         "breakglass-released" -> "Notfallzugriff freigegeben: ${a.name} in „${a.vault}“"
         "grant-expired" -> "Befristeter Zugriff von ${a.name} auf „${a.vault}“ beendet"
@@ -214,6 +217,12 @@ object Texts {
         "vault-waits" -> listOf(
             "Jemand hat hier etwas geändert und verwaltet den Tresor nicht mehr. Bis ein Verwalter das freigibt, bleibt der " +
                 "Tresor für alle stehen.",
+        )
+        "account-fork" -> listOf("Dieses Gerät ändert nichts mehr, bis du entscheidest.")
+        "log-fork" -> listOf("Dieses Gerät übernimmt hier nichts mehr vom Server, bis du entscheidest.")
+        "server-behind" -> listOf(
+            "Hat dein Betreiber eine Sicherung zurückgespielt? Dann lade hoch, was dort fehlt. Wenn nicht, frag ihn zuerst: " +
+                "Dann hält der Server etwas zurück.",
         )
         "access-check-failed" -> listOf(
             "Abgelaufene Freigaben oder Notfallanfragen konnten nicht bearbeitet werden: ${errorText(a.detail)} " +
@@ -435,10 +444,11 @@ object Texts {
     }
 
     /** The entries of an account change, equal neighbours counted ("8× Wiederherstellungscode hinzugefügt"). */
-    fun changeLines(changes: List<AccountChange>): List<String> {
+    fun changeLines(changes: List<AccountChange>): List<String> = counted(changes.map(::change))
+
+    fun counted(texts: List<String>): List<String> {
         val lines = mutableListOf<Pair<String, Int>>()
-        for (c in changes) {
-            val text = change(c)
+        for (text in texts) {
             val last = lines.lastOrNull()
             if (last?.first == text) {
                 lines[lines.size - 1] = text to last.second + 1
@@ -449,7 +459,7 @@ object Texts {
         return lines.map { (text, n) -> if (n == 1) text else "$n× $text" }
     }
 
-    private fun change(c: AccountChange): String = when (c.type) {
+    fun change(c: AccountChange): String = when (c.type) {
         "add-authority" -> when (c.kind) {
             "device" -> "Gerät „${c.subject}“ hinzugefügt"
             "passkey" -> "Passkey „${c.subject}“ hinzugefügt"
@@ -460,6 +470,7 @@ object Texts {
         "remove-authority" -> "„${c.subject}“ entfernt"
         "rotate" -> "Kontoschlüssel erneuert"
         "add-credential" -> "Anmeldedaten hinzugefügt"
+        "remove-credential" -> "Anmeldedaten entfernt"
         "set-min-version" -> "Mindestversion festgelegt"
         "resolve-fork" -> "Abspaltung des Konto-Logs aufgelöst"
         else -> "Eintrag „${c.type}“"

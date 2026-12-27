@@ -38,7 +38,7 @@ type PlannedVault struct {
 func (s *session) layer() *devicelayer.Session {
 	return &devicelayer.Session{Eng: s.eng, D: s.d, Conn: s.conn, Files: s.app.files(),
 		Seal:     func(saved []byte) []byte { return devicelayer.SealSaved(s.kek, s.rec.Authority, saved) },
-		Save:     s.save,
+		SaveAs:   s.saveAs,
 		Writable: s.writable,
 		Notice:   func(string) {}, // the outcome shows in the sync status
 		Describe: func(err error) string { return string(codeOf(err)) },

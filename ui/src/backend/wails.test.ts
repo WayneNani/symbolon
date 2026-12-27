@@ -17,6 +17,7 @@ import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
 import type { ConsentBackend } from './consent-types';
 import type { EmergencyBackend } from './emergency-types';
+import type { ForksBackend } from './forks-types';
 import type { IdPBackend } from './idp-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { BROKEN_EVENT, codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
@@ -239,6 +240,18 @@ const transparencyCases: [keyof TransparencyBackend, string, unknown[]][] = [
   ['getTransparency', 'GetTransparency', []],
   ['setWitnesses', 'SetWitnesses', [['ab'], 1]],
   ['confirmGeneration', 'ConfirmGeneration', [2]],
+  ['saveEvidence', 'SaveTransparencyEvidence', []],
+];
+
+/** The ForksBackend methods (spec/03 FR-4…FR-8). */
+const forkCases: [keyof ForksBackend, string, unknown[]][] = [
+  ['getAccountFork', 'GetAccountFork', []],
+  ['acceptAccountFork', 'AcceptAccountFork', []],
+  ['resolveAccountFork', 'ResolveAccountFork', ['code', ['a']]],
+  ['reupload', 'Reupload', []],
+  ['getLogFork', 'GetLogFork', ['fork:vault:v']],
+  ['acceptLogFork', 'AcceptLogFork', ['fork:vault:v']],
+  ['resolveLogFork', 'ResolveLogFork', ['fork:vault:v']],
 ];
 
 /** The ImportBackend methods (spec/11 IE-24, OI-103). */
@@ -307,7 +320,7 @@ const emergencyCases: [keyof EmergencyBackend, string, unknown[]][] = [
 ];
 
 /** Every Go method the sub-backends call. */
-const surface = [exportCases, cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, sharingCases, consentCases, idpCases, emergencyCases].flatMap((list) =>
+const surface = [exportCases, cases, sshCases, browserCases, iconCases, adminCases, linksCases, settingsCases, securityKeyCases, agentCases, autoTypeCases, accountCases, transparencyCases, importCases, contactCases, sharingCases, consentCases, idpCases, emergencyCases, forkCases].flatMap((list) =>
   list.map((c) => c[1]),
 );
 
@@ -334,6 +347,13 @@ describe('WailsBackend', () => {
     const { bound, calls } = fakeBound();
     const exporter = new WailsBackend(bound, noEvents).exporter as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(exporter[method]?.(...args)).resolves.toBe(goName);
+    expect(calls).toEqual([[goName, args]]);
+  });
+
+  it.each(forkCases)('forks.%s calls %s with its arguments', async (method, goName, args) => {
+    const { bound, calls } = fakeBound();
+    const forks = new WailsBackend(bound, noEvents).forks as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(forks[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
   });
 

@@ -62,7 +62,7 @@ data class RefuseRequest(val alert: Alert) : Confirm
 /** An emergency request that comes through by itself: the no ends the setup behind it. */
 internal val Alert.comesBySelf: Boolean get() = kind == "breakglass-request" && request?.unmatched == false
 
-private fun AppViewModel.shows(a: Alert) = state.value.screen == Screen.Alerts && a in state.value.alerts
+internal fun AppViewModel.shows(a: Alert) = state.value.screen == Screen.Alerts && a in state.value.alerts
 
 fun AppViewModel.askRefuse(a: Alert) {
     if (shows(a) && a.request != null) action().show { it.copy(confirm = RefuseRequest(a)) }
@@ -98,17 +98,27 @@ fun AppViewModel.grant(role: String, end: End): Job = launch {
     val s = state.value.screen as? AlertScreen.Grant ?: return@launch
     val r = s.alert.request ?: return@launch
     val until = untilOf(this, end) ?: return@launch
-    val gone = setOf(ErrorCode.CHANGED, ErrorCode.NOT_FOUND)
+    answer(this, s, AccessTexts.GRANT_CHANGED, { backend.grantRequest(r.vaultId, r.requestId, r.hash, role, until) }) {
+        finished(this, SharingTexts.added(s.alert.name, s.alert.vault))
+    }
+}
+
+/**
+ * Runs the decision [f] about what [s] shows, says with [done] what came of it and loads the alerts again. If that is gone,
+ * [changed] says so over the alerts. After any other failure the form stays for another try; [explain] tells it there.
+ */
+internal suspend fun <T> AppViewModel.answer(a: AppViewModel.Action, s: AlertScreen, changed: String, f: () -> T,
+    explain: (ErrorCode) -> String? = { null }, done: (T) -> Unit): Unit = with(a) {
     var over = true
-    val done = call({ if (it.code in gone) AccessTexts.GRANT_CHANGED else AppViewModel.messageOf(it) }) {
+    val r = callOn(s, explain) {
         try {
-            backend.grantRequest(r.vaultId, r.requestId, r.hash, role, until)
+            f()
         } catch (e: BackendException) {
-            over = e.code in gone // after any other failure the form stays for another try
+            over = e.code == ErrorCode.CHANGED || e.code == ErrorCode.NOT_FOUND
             throw e
         }
     }
-    if (done != null) finished(this, SharingTexts.added(s.alert.name, s.alert.vault))
+    if (r != null) done(r) else if (over) say(changed)
     if (over && state.value.screen == s) leaveTo(Screen.Alerts)
     reloadAlerts()
 }

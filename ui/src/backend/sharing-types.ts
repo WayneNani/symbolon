@@ -72,7 +72,7 @@ export interface VaultRelease {
   /** Changes to who holds the vault. */
   entries: { seq: number; type: string; account: string }[];
   /** Changes to its items; `new` of them this device sees for the first time. */
-  changes: { seq: number; account: string }[];
+  changes: WaitingChange[];
   new: number;
   /** The own account may release it. */
   allowed: boolean;
@@ -96,10 +96,16 @@ export interface VaultAccess {
   responders: Responder[];
 }
 
+/** A change of items by an account. */
+export interface WaitingChange {
+  seq: number;
+  account: string;
+}
+
 /** What a removal accepts beside it (spec/05 RV-9). */
 export interface RemovalPreview {
   /** Changes of the removed accounts that wait for a confirmation only they could give. */
-  changes: { seq: number; account: string }[];
+  changes: WaitingChange[];
   /** Whether there are any could not be determined. */
   unknown: boolean;
 }

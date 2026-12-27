@@ -96,8 +96,12 @@ func TestVaultLogFork(t *testing.T) {
 	fk, err := a.e.LogForkOf(ctx, id)
 	ok(t, err)
 	if fk.Log != id || fk.Own.Type != logs.TypeRevoke || fk.Served.Type != logs.TypeRotate || len(fk.Reduced) != 1 ||
-		fk.Reduced[0] != acct(c) || len(fk.Carry.Roles) != 1 || fk.Carry.Roles[0].Role != "" || fk.OwnHead == fk.ServedHead {
+		fk.Reduced[0] != acct(c) || len(fk.Carry.Roles) != 1 || fk.Carry.Roles[0].Role != "" || fk.OwnHead == fk.ServedHead ||
+		!fk.Resolvable || fk.Resolution != nil || fk.Quorum != 1 {
 		t.Fatalf("fork %+v", fk)
+	}
+	if df, err := d.e.LogForkOf(ctx, id); err != nil || df.Resolvable {
+		t.Fatalf("a reader resolves: %v", err)
 	}
 	want(t, d.e.AcceptLogResolution(ctx, id, yesFork), logs.ErrFork)
 	want(t, a.e.AcceptLogResolution(ctx, id, noFork), sync.ErrDeclined)
@@ -141,7 +145,8 @@ func TestVaultLogFork(t *testing.T) {
 
 	var shown sync.LogFork
 	want(t, d.e.AcceptLogResolution(ctx, id, func(f sync.LogFork) bool { shown = f; return false }), sync.ErrDeclined)
-	if shown.Seq != fk.Seq || shown.Own.Hash() != fk.Own.Hash() {
+	if shown.Seq != fk.Seq || shown.Own.Hash() != fk.Own.Hash() || shown.Resolution == nil ||
+		shown.Resolution.Type != logs.TypeResolveFork {
 		t.Fatalf("dave was shown %+v", shown)
 	}
 	epoch := d.e.VaultLog(v).LastEpoch()

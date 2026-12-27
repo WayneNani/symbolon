@@ -11,11 +11,11 @@ import (
 
 // Why a command has no way in an app.
 const (
-	missing    = "OI-344"
 	forScripts = "for scripts and services"
 	onMachine  = "runs on the machine that asks"
 	ownWay     = "each client has its own"
 	noPhone    = "work for a computer"
+	ownDevice  = "in an app the device that stopped resolves the fork itself"
 )
 
 // parity names the way of every CLI command in the desktop app (the method of its bindings) and in the Android app (the
@@ -34,15 +34,15 @@ var parity = map[string][2]string{
 	"devices revoke":          {"ResolveAlert", "ResolveAlert"},
 	"recovery-codes":          {"NewRecoveryCodes", "NewRecoveryCodes"},
 	"status":                  {"SyncNow", "SyncNow"},
-	"fork show":               {missing, missing},
-	"fork accept":             {missing, missing},
-	"fork resolve":            {missing, noPhone},
-	"fork export":             {missing, noPhone},
-	"reupload":                {missing, noPhone},
+	"fork show":               {"GetAccountFork", "AccountFork"},
+	"fork accept":             {"AcceptAccountFork", "AcceptAccountFork"},
+	"fork resolve":            {"ResolveAccountFork", "ResolveAccountFork"},
+	"fork export":             {ownDevice, ownDevice},
+	"reupload":                {"Reupload", "Reupload"},
 	"transparency status":     {"GetTransparency", "Transparency"},
 	"transparency verify":     {"SyncNow", "SyncNow"},
 	"transparency accept":     {"ResolveAlert", "ResolveAlert"},
-	"transparency evidence":   {missing, noPhone},
+	"transparency evidence":   {"SaveTransparencyEvidence", noPhone},
 	"transparency generation": {"ConfirmGeneration", "ConfirmGeneration"},
 	"transparency witness":    {"SetWitnesses", "SetWitnesses"},
 	"emergency setup":         {"SetupEmergency", "SetupEmergency"},
@@ -84,7 +84,7 @@ var parity = map[string][2]string{
 	"vault deny":              {"DenyRequest", "DenyRequest"},
 	"vault release":           {"ReleaseVault", "ReleaseVault"},
 	"vault rekey":             {"SyncNow", "SyncNow"}, // a sync finishes a rotation that is owed
-	"vault fork":              {missing, noPhone},
+	"vault fork":              {"GetLogFork", "LogFork"},
 	"contact add":             {"AddContact", "AddContact"},
 	"contact verify":          {"VerifyContact", "VerifyContact"},
 	"contact list":            {"ListContacts", "Contacts"},
@@ -108,7 +108,7 @@ var parity = map[string][2]string{
 	"org reconcile":           {"GrantVaultAdmins", noPhone},
 	"org offboard":            {"OffboardMember", noPhone},
 	"org release":             {"ReleaseOrg", "ReleaseOrg"},
-	"org fork":                {missing, noPhone},
+	"org fork":                {"GetLogFork", "LogFork"},
 	"org idp":                 {"IdPLogin", "StartIdPLogin"},
 	"org directory":           {"CompareDirectory", noPhone},
 	"group":                   {"SetOrgGroup", "SetOrgGroup"},
@@ -191,7 +191,7 @@ func TestParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reasons := []string{missing, forScripts, onMachine, ownWay, noPhone}
+	reasons := []string{forScripts, onMachine, ownWay, noPhone, ownDevice}
 	known := map[string]bool{}
 	for _, c := range commands() {
 		names := []string{c.name}

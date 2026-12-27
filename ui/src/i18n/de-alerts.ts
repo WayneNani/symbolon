@@ -181,6 +181,7 @@ export const deAlerts = {
   'alerts.change.remove-authority': '„{subject}“ entfernt',
   'alerts.change.rotate': 'Kontoschlüssel erneuert',
   'alerts.change.add-credential': 'Anmeldedaten hinzugefügt',
+  'alerts.change.remove-credential': 'Anmeldedaten entfernt',
   'alerts.change.set-min-version': 'Mindestversion festgelegt',
   'alerts.change.resolve-fork': 'Abspaltung des Konto-Logs aufgelöst',
   'alerts.change.count': '{count}× {text}',
@@ -226,6 +227,8 @@ export const deAlerts = {
   'transparency.accept.body':
     'Bestätige erst, wenn du die Ursache kennst: ein Server, der aus einer Sicherung zurückgespielt wurde, eine Abspaltung, die du aufgelöst hast, oder Sicherheitsnummern, die du neu verglichen hast. Das Gerät verwirft dann seine Sicht und prüft den Baum von vorn. Findet es wieder einen Widerspruch, bleibt der Alarm.',
   'transparency.accept.evidence': 'Befund',
+  'transparency.evidence.save': 'Beweis speichern …',
+  'transparency.evidence.saved': 'Der Beweis ist gespeichert. Andere können damit prüfen, was der Server unterschrieben hat.',
   'transparency.accept.check': 'Ich kenne die Ursache und habe sie geprüft.',
   'transparency.accept.confirm': 'Alarm bestätigen',
   'transparency.accept.done': 'Bestätigt; die neue Prüfung fand keinen Widerspruch.',

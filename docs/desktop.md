@@ -170,7 +170,8 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   Konto-Log die gespeicherte Marke enthält und der ganze Sync gelingt, ersetzt die Online-Sitzung die lokale. Ein
   Server, der mit älterem Stand zurückkommt, fällt wie beim normalen Entsperren auf (Rollback), die lokale Ansicht
   bleibt. Liefert der Server beim Entsperren eine Gabelung des Konto-Logs, öffnet die App ebenso nur lesend auf dem
-  eigenen Zweig (FR-4); auflösen lässt sie sich mit `symbolon fork`. Eine entsperrte App, die den Server verliert,
+  eigenen Zweig (FR-4). Dasselbe gilt, wenn der Server einen älteren Stand zeigt oder ihm Änderungen des persönlichen
+  Tresors fehlen. Was dann zu tun ist, steht unter „Meldungen“ („Störungen“ unten). Eine entsperrte App, die den Server verliert,
   wechselt nie auf die Kopie. Die Kopie hält nur, wofür der gespeicherte Zustand bürgt, und wird nach jedem Sync und
   beim Sperren geschrieben. Grenze: Wer das Gerät stiehlt und die Anwesenheitsprüfung des Schlüsselbunds besteht,
   liest die Kopie ohne Server; das Entfernen des Geräts sperrt sie nicht (deshalb nennt der Entfernen-Dialog die
@@ -399,7 +400,7 @@ Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zu
 - **Notfallanfragen** (12 EA-22): Eine Anfrage gegen das eigene Konto ist ein Alarm, auch wenn sie sich nicht prüfen
   lässt; „Widersprechen …“ entfernt nach einer Rückfrage den Notfallzugang und erneuert die Schlüssel (wie `symbolon
   emergency veto`). Eine unvollständige Liste und eine fehlgeschlagene Prüfung stehen als Warnung da. Anfragen, bei
-  denen du Vertrauensperson bist, sind ein Hinweis; freigeben geht nur in der CLI. Die App prüft nur entsperrt.
+  denen du Vertrauensperson bist, sind ein Hinweis; freigeben kannst du sie in den Einstellungen unter „Notfallzugang“. Die App prüft nur entsperrt.
 - **Ereignisse** verschwinden erst nach „Zur Kenntnis genommen“: Änderungen am Konto-Log durch ein anderes Gerät
   (AL-11: Gerät, Passkey oder Wiederherstellungscode hinzugefügt oder entfernt, Kontoschlüssel erneuert, Abspaltung
   aufgelöst; aufeinanderfolgende Änderungen desselben Geräts als eine Meldung), eine Break-Glass-Freigabe und ein
@@ -409,7 +410,21 @@ Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zu
 - **Transparenz-Alarm bestätigen:** „Prüfen und bestätigen …“ zeigt zuerst den Befund (Art, Baumgrößen, betroffenes
   Konto, Konflikte, Urteil über das eigene Log) und verlangt ein Häkchen „Ich kenne die Ursache“. Dann verwirft das
   Gerät seine Sicht und prüft den Baum von vorn (`symbolon transparency accept`). Findet es wieder einen Widerspruch,
-  bleibt der Alarm und der Dialog sagt das. Ohne Server (lokale Kopie) lässt sich nichts bestätigen.
+  bleibt der Alarm und der Dialog sagt das. Ohne Server (lokale Kopie) lässt sich nichts bestätigen. „Beweis speichern …“
+  schreibt vorher die Aussagen des Servers, die sich widersprechen, in eine Datei (`symbolon transparency evidence`).
+- **Störungen:** Zeigt der Server etwas anderes, als dieses Gerät kennt, steht ein Alarm da. Die App wechselt nie von selbst.
+  - „Der Server zeigt eine andere Fassung deines Kontos“ (03 FR-4, FR-5, wie `symbolon fork`): „Vergleichen …“ zeigt alle
+    Änderungen beider Fassungen mit Unterzeichnern; hinter jedem Namen steht der Anfang der Kennung, denn zwei Geräte können
+    gleich heißen. „Klären …“ bereinigt die Fassung des Servers mit einem
+    Wiederherstellungscode; hat das ein anderes Gerät getan, fragt „Ja, mitgehen“. Den Zweig eines anderen Geräts aus einer
+    Datei nimmt nur die CLI (`symbolon fork resolve --abandoned`).
+  - „Der Server zeigt eine andere Fassung von …“ (FR-6 bis FR-8, wie `symbolon vault fork` und `symbolon org fork`): Der
+    Vergleich nennt, was du auf den Server übernimmst, was dort nicht gilt und welche Änderungen an Einträgen wieder gelten.
+    Verlangt eine Organisation mehrere Zustimmungen, wird die Klärung nur vorgeschlagen; was dieses Gerät eingeschränkt
+    hatte, müssen andere Verwalter dann auf dem Server wiederholen, bevor du mitgehen kannst.
+  - „Dem Server fehlt etwas, das dieses Gerät kennt“ (28 RU-5, wie `symbolon reupload`): „Fehlendes hochladen …“, nur wenn der Betreiber
+    eine Sicherung zurückgespielt hat. Einträge, die danach dazukamen, kann kein Gerät wieder hochladen (RU-6).
+  - Ein Tresor, von dem der Server etwas anderes oder zu wenig zeigt, bleibt in der Liste und lässt sich nur lesen.
 
 Das Sicherheitscenter hat die Karte „Transparenzprotokoll“: Baumgröße, bezeugte Größe, die Zeugen mit ihrer letzten
 Gegenzeichnung, Alarm und Konflikte, das Urteil über das eigene Konto-Log (spec/20 TL-10) und „Zeugen festlegen“
@@ -608,7 +623,6 @@ und an den Einträgen und gibt nur diese frei.
   „(nicht verglichen, 1a2b3c4d)“ hinter dem Namen.
 - **Schreibrecht verloren, während du bearbeitest:** Nichts wird gespeichert, die Eingabe bleibt stehen. Du kannst sie als neuen
   Eintrag im persönlichen Tresor speichern (Anhänge werden nicht kopiert).
-- Vor dem Auflösen eines Tresor-Forks zeigt nur die CLI wartende Änderungen, weil die App das nicht anbietet.
 
 ## Sicherheitsmodell
 

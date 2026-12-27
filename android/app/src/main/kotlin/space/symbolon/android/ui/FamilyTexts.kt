@@ -214,9 +214,11 @@ object FamilyTexts {
         "icons" to mapOf("allow" to "erlaubt", "forbid" to "verboten"),
     ) + listOf("ssh_confirm", "breach_check", "export", "admin_access").associateWith { mapOf("true" to "ja", "false" to "nein") }
 
+    fun settingName(key: String): String = SETTINGS[key] ?: "$key (dieser Version unbekannt)"
+
+    fun settingValue(key: String, v: String): String = if (v.isEmpty()) "keine" else VALUES[key]?.get(v) ?: v
+
     /** A changed setting with its value before and after; one this version does not know by its key. */
-    fun setting(c: PolicyChange): String {
-        fun value(v: String) = if (v.isEmpty()) "keine" else VALUES[c.key]?.get(v) ?: v
-        return "${SETTINGS[c.key] ?: "${c.key} (dieser Version unbekannt)"}: ${value(c.old)} → ${value(c.new)}"
-    }
+    fun setting(c: PolicyChange): String =
+        "${settingName(c.key)}: ${settingValue(c.key, c.old)} → ${settingValue(c.key, c.new)}"
 }

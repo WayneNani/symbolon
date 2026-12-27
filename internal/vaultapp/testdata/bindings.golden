@@ -1,6 +1,8 @@
 # methods
+AcceptAccountFork() (error)
 AcceptContactResolution(string, string) (error)
 AcceptKeyChange(string, string) (error)
+AcceptLogFork(string) (error)
 AcceptSubmission(string, int, *string) (string, error)
 AcceptVaultOwner(string, string) (error)
 AddAttachment(string) (*AttachmentView, error)
@@ -63,6 +65,7 @@ FinishRecovery(string) (error)
 GeneratePassword() (string, error)
 GenerateSshKey(string, string, string, string) (string, error)
 GetAccount() (AccountInfo, error)
+GetAccountFork() (AccountForkView, error)
 GetAccountHistory() (AccountHistory, error)
 GetAgentChoices(string) ([]AgentChoice, error)
 GetAgentRequests() ([]AgentApproval, error)
@@ -81,6 +84,7 @@ GetItem(string) (ItemDetail, error)
 GetItemAutoType(string) (ItemAutoType, error)
 GetItemIcons([]string) (ItemIcons, error)
 GetLockState() (string, error)
+GetLogFork(string) (LogForkView, error)
 GetOrgAdmin(string) (OrgAdminView, error)
 GetOverview() (Overview, error)
 GetOwnAccessRequests() ([]OwnAccessRequest, error)
@@ -149,9 +153,12 @@ RemoveSetupKey(string) (KeySetup, error)
 RequestAccess(string, string, string, string, bool) (error)
 RequestEmergency(string) (error)
 ResetIdPAccount(string, string) (error)
+ResolveAccountFork(string, []string) (error)
 ResolveAlert(string, string) (error)
+ResolveLogFork(string) (ApprovalResult, error)
 RestoreItem(string) (error)
 RestoreVersion(string, uint64) (error)
+Reupload() (ReuploadResult, error)
 RevealDiffValue(string, uint64, uint64, string) (DiffValues, error)
 RevealField(string, string) (string, error)
 RevealSubmissionValue(string, int, int) (string, error)
@@ -163,6 +170,7 @@ SaveAgent(AgentDraft) (error)
 SaveAttachment(string, string) (bool, error)
 SaveSshKey(string, string) (bool, error)
 SaveToPersonal(string, ItemDraft) (string, error)
+SaveTransparencyEvidence() (bool, error)
 SaveVersionAttachment(string, uint64, string) (bool, error)
 SetAutoTypeEnabled(bool) (error)
 SetFavorite(string, bool) (error)
@@ -200,6 +208,7 @@ AccessPrincipal {name: string, role: string, orgMember: bool}
 AccessRequest {vaultId: string, requestId: string, hash: string, accountId: string, role: string, until: *string, unmatched: bool}
 AccountChange {seq: number, type: string, subject: string, kind: string}
 AccountChoice {id: string, handle: string, current: bool}
+AccountForkView {since: *string, own: []ForkChange, served: []ForkChange, resolved: bool, resolvable: bool, signers: []ForkSigner}
 AccountHistory {head: string, own: string, authorities: []PastAuthority}
 AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
@@ -246,6 +255,9 @@ ExportNote {title: string, code: string}
 ExportResult {saved: bool, code: string, items: number, left: []string, notes: []ExportNote}
 ExposedItem {title: string, type: string, keyType: string, fingerprint: string, line: string}
 FieldView {id: string, kind: string, label: *string, concealed: bool, value: *string}
+ForkChange {: AccountChange, signers: string, at: *string}
+ForkFact {kind: string, name: string, detail: string}
+ForkSigner {id: string, name: string, kind: string}
 IconSettings {enabled: bool, service: string}
 IdPLoginResult {validUntil: string, enforced: bool, subjectChanged: bool}
 IdPOrgView {orgId: string, name: string, issuer: string, validUntil: *string, valid: bool}
@@ -266,6 +278,8 @@ KeySetup {keys: []SetupKey, max: number, storage: string}
 LeftMember {accountId: string, name: string}
 ListQuery {scope: ListScope, text: string, filter: string}
 ListScope {kind: string, vaultId,omitempty: string}
+LogChange {seq: number, type: string, subject: string, signers: string, at: *string}
+LogForkView {kind: string, name: string, ownHead: string, servedHead: string, own: []LogChange, served: *LogChange, lost: []ForkFact, carried: []ForkFact, readmitted: []WaitingChange, forged: []LogChange, suspect: []WaitingChange, incomplete: bool, resolved: bool, resolvedBy: string, resolvable: bool, threshold: number}
 LogPosition {seq: number, hash: string}
 Modification {by: string, device: string, at: *string}
 OffboardItem {vault: string, : ExposedItem}
@@ -302,6 +316,8 @@ RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName
 RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string, expiresHours: number, maxSubmissions: number, password: *string}
 RequestLinkView {id: string, state: string, purpose: *string, vaultId: *string, vaultName: *string, createdAt: string, expiresAt: string, maxSubmissions: number, submissions: number, pending: number, failed: number}
 Responder {: VaultPerson, role: string, wait: number, duration: number}
+ReuploadFailure {kind: string, name: string, code: string}
+ReuploadResult {uploaded: number, failed: []ReuploadFailure, problem: *string}
 SSHAgentStatus {available: bool, enabled: bool, running: bool, socket: *string, problem: *string, loadedKeys: number}
 SSHConfirmation {id: string, title: string, comment: string, fingerprint: string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, unbound: bool, program: string, expiresAt: string}
 SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool, gitSigning: bool, gitSetup: string}
@@ -324,7 +340,7 @@ SubmissionView {seq: number, receivedAt: string, duplicateOf: *number, damaged: 
 SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool, localCopy: bool}
 TotpCode {code: string, period: number, validUntil: number}
 TotpView {issuer: *string, account: *string}
-TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string}
+TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string, evidence: bool}
 TransparencyView {on: bool, generation: number, size: number, witnessed: number, threshold: number, pqLow: bool, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
 VaultAccess {name: string, owner: string, manage: bool, role: string, members: []VaultMember, machines: number, candidates: []VaultPerson, groups: []VaultGroup, ofOrg: bool, responders: []Responder}

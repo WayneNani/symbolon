@@ -1,9 +1,8 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
-import type { TransparencyView } from '../backend/transparency-types';
+import type { TransparencyBackend, TransparencyView } from '../backend/transparency-types';
 import {
   errorCode,
-  type AccountChange,
   type AlertSeverity,
   type BackendErrorCode,
   type BrokenReason,
@@ -18,10 +17,12 @@ import { Badge, type Tone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { useI18n, type I18n, type MessageKey } from '../i18n';
+import { changeText, counted } from '../lib/changes';
 import { cn } from '../lib/cn';
 import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 import { ReleaseAction, RequestActions } from './AccessRequests';
+import { ForkAction, forkKind } from './Forks';
 
 const severityTone: Record<AlertSeverity, Tone> = { alarm: 'bad', warning: 'warn', info: 'neutral' };
 
@@ -88,7 +89,7 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
     case 'transparency-conflicts':
       return { title: t('alerts.transparency-conflicts.title'), body: [tp('alerts.transparency-conflicts.body', Number(alert.detail))] };
     case 'account-change':
-      return { title: t('alerts.account-change.title', params), body: [...changeLines(alert.changes, i18n), t('alerts.account-change.body')] };
+      return { title: t('alerts.account-change.title', params), body: [...counted(alert.changes.map((c) => changeText(c, i18n)), i18n), t('alerts.account-change.body')] };
     case 'breakglass-request':
       return {
         title: t('alerts.breakglass-request.title', params),
@@ -135,6 +136,8 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
         title: t('alerts.access-check-failed.title', params),
         body: [t('alerts.access-check-failed.body', { error: t(`error.${alert.detail as BackendErrorCode}`) })],
       };
+    case 'log-fork':
+      return { title: t('alerts.log-fork.title', { name: alert.vault ?? alert.name }), body: [t('alerts.log-fork.body')] };
     case 'vault-contradiction':
       return { title: t('alerts.vault-contradiction.title', params), body: contradiction(alert, i18n) };
     case 'broken-chain':
@@ -199,22 +202,6 @@ function question(alert: SecurityAlert, i18n: I18n): Omit<ConfirmRequest, 'onCon
   return { title: t('alerts.end.title', params), body: t('alerts.end.body'), confirm: t('alerts.end.confirm') };
 }
 
-/** The entries of an account change, equal neighbours counted ("8× Wiederherstellungscode hinzugefügt"). */
-function changeLines(changes: AccountChange[], { t }: I18n): string[] {
-  const lines: { text: string; count: number }[] = [];
-  for (const c of changes) {
-    const key = c.type === 'add-authority' ? `alerts.change.add-authority.${c.kind}` : `alerts.change.${c.type}`;
-    const text = t(key as MessageKey, { subject: c.subject });
-    const last = lines.at(-1);
-    if (last?.text === text) {
-      last.count++;
-      continue;
-    }
-    lines.push({ text, count: 1 });
-  }
-  return lines.map((l) => (l.count === 1 ? l.text : t('alerts.change.count', { count: l.count, text: l.text })));
-}
-
 interface CardProps {
   alert: SecurityAlert;
   onResolved: () => void;
@@ -252,7 +239,8 @@ function AlertCard({ alert, onResolved, onRemoved }: CardProps) {
         onResolved(); // also after a failure: a veto that the server refused has removed the emergency access all the same
       });
   };
-  const sharing = backend.sharing;
+  const { sharing, forks } = backend;
+  const fork = forkKind(alert);
   const serverDecision = alert.decision === 'end' || alert.decision === 'veto' ? alert.decision : null;
   return (
     <li
@@ -318,7 +306,8 @@ function AlertCard({ alert, onResolved, onRemoved }: CardProps) {
           <RequestActions sharing={sharing} alert={alert} request={alert.request} title={title} onDone={onResolved} onRemoved={onRemoved} />
         )}
         {sharing !== undefined && alert.kind === 'vault-waits' && <ReleaseAction sharing={sharing} alert={alert} title={title} onDone={onResolved} />}
-        {alert.decision === null && alert.request === null && alert.kind !== 'vault-waits' && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}
+        {forks !== undefined && fork !== null && <ForkAction forks={forks} alert={alert} kind={fork} title={title} onDone={onResolved} />}
+        {alert.decision === null && alert.request === null && alert.kind !== 'vault-waits' && fork === null && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}
       </div>
       <ConfirmDialog
         request={
@@ -433,14 +422,31 @@ function AcceptBody({ alertId, onClose, onDone }: { alertId: string; onClose: ()
 /** The evidence of the transparency view inside the acceptance dialog. */
 function Evidence() {
   const { t } = useI18n();
-  const transparency = useBackend().transparency;
-  const load = useCallback(() => (transparency as NonNullable<typeof transparency>).getTransparency(), [transparency]);
+  const transparency = useBackend().transparency as TransparencyBackend;
+  const notify = useToast();
+  const fail = useFailure();
+  const load = useCallback(() => transparency.getTransparency(), [transparency]);
   const { state, reload } = useAsync(load);
   return (
     <section aria-label={t('transparency.accept.evidence')} className="rounded-lg border border-line px-3 py-2 text-[13px]">
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
       {state.status === 'ok' && <TransparencyFacts view={state.data} />}
+      {state.status === 'ok' && state.data.alarm?.evidence === true && (
+        <Button
+          size="sm"
+          className="mt-2"
+          onClick={() => {
+            transparency.saveEvidence().then((saved) => {
+              if (saved) {
+                notify(t('transparency.evidence.saved'));
+              }
+            }, fail);
+          }}
+        >
+          {t('transparency.evidence.save')}
+        </Button>
+      )}
     </section>
   );
 }

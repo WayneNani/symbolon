@@ -41,6 +41,8 @@ type device struct {
 	w   *world
 	d   *account.Device
 	eng *sync.Engine
+	// codes are the recovery codes of the account's first set.
+	codes []string
 }
 
 func newWorld(t testing.TB) *world {
@@ -50,7 +52,7 @@ func newWorld(t testing.TB) *world {
 	d, out, err := account.Create(account.Options{Platform: bytes.Repeat([]byte{7}, 32),
 		Storage: logs.StorageSoftware, Name: "laptop", Now: w.now})
 	must(t, err)
-	_, codes, err := d.AddRecoveryCodes()
+	texts, codes, err := d.AddRecoveryCodes()
 	must(t, err)
 	eng, err := sync.Open(sync.Config{Transport: w.srv.Session(d.Log().Account()), Store: sync.NewMemStore(),
 		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: d, Holder: d.Authority(), Server: origin,
@@ -61,7 +63,7 @@ func newWorld(t testing.TB) *world {
 	_, err = eng.LoadKeyring(w.ctx, d)
 	must(t, err)
 	w.srv.SetHandle(d.Log().Account(), handle)
-	w.laptop = &device{w: w, d: d, eng: eng}
+	w.laptop = &device{w: w, d: d, eng: eng, codes: texts}
 	return w
 }
 
@@ -130,6 +132,8 @@ type memNet struct {
 	handles  map[string]logs.ID // other accounts at the server, by name
 	// deletionErr is the server's answer to the deletion of the account.
 	deletionErr error
+	// appendErr is the server's answer to every new log entry.
+	appendErr error
 }
 
 var errDown = errors.New("server down")
@@ -165,6 +169,13 @@ func (n *memNet) SignIn(_ context.Context, _ string, acct, authority logs.ID, _ 
 type linkless struct {
 	*memserver.Session
 	n *memNet
+}
+
+func (l linkless) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
+	if l.n.appendErr != nil {
+		return l.n.appendErr
+	}
+	return l.Session.AppendLog(ctx, id, e)
 }
 
 func (l linkless) ListAgentRequests(ctx context.Context) ([]sync.AgentListing, error) {

@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -37,17 +38,22 @@ import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.Approval
 import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.ForkFact
 import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.OrgGroup
 import space.symbolon.android.core.OwnAccessRequest
+import space.symbolon.android.core.ReuploadFailure
+import space.symbolon.android.core.Reuploaded
 
 /**
  * The screens on a device with the in-memory backend (no core, no Keystore): setup, pairing code, unlock, the
@@ -711,6 +717,106 @@ class ScreensTest {
         scrollTo(hasText("Freigeben")).performClick()
         waitFor(AccessTexts.RELEASED)
         assertTrue(b.calls.toString(), "release waits:h" in b.calls)
+    }
+
+    /** The server shows another version of the account and of a vault, then an older backup (spec/03 FR-4…FR-8, spec/28 W-B). */
+    @Test
+    fun forksAndReupload() {
+        val b = FakeBackend().apply {
+            extraAlerts = listOf(FakeBackend.parted, FakeBackend.partedVault, FakeBackend.lost)
+            log = log.copy(suspect = 2, incomplete = true)
+            reuploaded = Reuploaded(8, listOf(ReuploadFailure("Haushalt", "write-lost")), "integrity")
+            unlock()
+        }
+        val vm = show(b)
+        waitFor("Tresor")
+        vm.openAlerts()
+        fun button(a: Alert, text: String) = hasContentDescription("${Texts.alertTitle(a)}: $text")
+        waitFor(Texts.alertTitle(FakeBackend.parted))
+        screen("80-fork-alerts")
+        scrollTo(button(FakeBackend.parted, ForkTexts.COMPARE)).performClick()
+        waitFor(ForkTexts.ACCOUNT)
+        screen("81-account-fork")
+        scrollTo(hasText(ForkTexts.RESOLVE_MORE)).performClick()
+        waitFor(ForkTexts.RESOLVE)
+        scrollTo(hasText(ForkTexts.RESOLVE_NOW)).assertIsNotEnabled()
+        scrollTo(hasText(ForkTexts.remove(b.account.signers[1]))).assertIsOn().performClick().assertIsOff()
+        b.requestAnswerError = ErrorCode.INVALID
+        scrollTo(hasSetTextAction() and hasText(ForkTexts.CODE)).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+            .performTextReplacement(" abcd ")
+        scrollTo(hasText(ForkTexts.RESOLVE_NOW)).performClick()
+        waitForNode(ForkTexts.WRONG_CODE)
+        scrollTo(hasText(ForkTexts.RESOLVE_NOW))
+        screen("82-resolve")
+        b.requestAnswerError = null
+        scrollTo(hasText(ForkTexts.RESOLVE_NOW)).performClick()
+        waitFor(ForkTexts.RESOLVED)
+        assertEquals("resolve-fork abcd [d1]", b.calls.last { it.startsWith("resolve-fork") })
+
+        scrollTo(button(FakeBackend.partedVault, ForkTexts.COMPARE)).performClick()
+        waitFor(ForkTexts.logTitle("Haushalt"))
+        screen("83-vault-fork")
+        scrollTo(hasText(ForkTexts.LOG_RESOLVE))
+        screen("84-vault-fork-end")
+        compose.onNodeWithText(ForkTexts.LOG_RESOLVE).performClick()
+        waitFor(ForkTexts.LOG_RESOLVED)
+
+        scrollTo(button(FakeBackend.lost, "${ForkTexts.UPLOAD_LOST} …")).performClick()
+        waitFor(ForkTexts.UPLOAD_TITLE)
+        screen("85-reupload")
+        compose.onNodeWithText(ForkTexts.UPLOAD).performClick()
+        waitFor(ForkTexts.UPLOADED)
+        screen("86-reuploaded")
+        compose.onNodeWithText("Schließen").performClick()
+        waitFor("Meldungen")
+    }
+
+    /** What somebody else resolved is only followed. */
+    @Test
+    fun followsAResolution() {
+        val b = FakeBackend().apply {
+            extraAlerts = listOf(FakeBackend.parted, FakeBackend.partedVault)
+            account = account.copy(resolved = true, resolvable = false)
+            log = log.copy(resolved = true, resolvedBy = "kim")
+            unlock()
+        }
+        val vm = show(b)
+        waitFor("Tresor")
+        vm.openAlerts()
+        for ((a, yes, shot) in listOf(Triple(FakeBackend.parted, ForkTexts.ACCEPT, "87-account-accept"),
+            Triple(FakeBackend.partedVault, ForkTexts.LOG_ACCEPT, "88-vault-accept"))) {
+            waitFor(Texts.alertTitle(a))
+            scrollTo(hasContentDescription("${Texts.alertTitle(a)}: ${ForkTexts.COMPARE}")).performClick()
+            waitForNode(if (a == FakeBackend.parted) ForkTexts.SERVED else ForkTexts.KEPT)
+            screen("$shot-top")
+            scrollTo(hasText(yes))
+            screen(shot)
+            compose.onNodeWithText(yes).performClick()
+            waitFor(ForkTexts.ACCEPTED)
+        }
+        assertTrue(b.calls.toString(), b.calls.containsAll(listOf("accept-fork", "accept-log fork:vault:h")))
+    }
+
+    /** An org that needs more approvals gets a proposal: nothing is taken over yet. */
+    @Test
+    fun proposesAResolution() {
+        val b = FakeBackend().apply {
+            extraAlerts = listOf(FakeBackend.partedVault.copy(name = "Familie", vault = ""))
+            log = log.copy(org = true, threshold = 2, served = null, forged = 0, readmitted = emptyList(), carried = listOf(
+                ForkFact("group", "ida, tom", "Eltern"), ForkFact("manager", "", "Eltern"), ForkFact("policy", "false", "export")))
+            approval = Approval(false, 1, 2)
+            unlock()
+        }
+        val vm = show(b)
+        waitFor("Tresor")
+        vm.openAlerts()
+        waitFor(Texts.alertTitle(b.extraAlerts[0]))
+        scrollTo(hasContentDescription("${Texts.alertTitle(b.extraAlerts[0])}: ${ForkTexts.COMPARE}")).performClick()
+        waitForNode(ForkTexts.REPEAT)
+        scrollTo(hasText(ForkTexts.LOG_PROPOSE))
+        screen("89-org-propose")
+        compose.onNodeWithText(ForkTexts.LOG_PROPOSE).performClick()
+        waitFor(ForkTexts.proposed(b.approval))
     }
 
     /** Asking for access with the id of the vault; the own open requests stand below (spec/15 AR-2). */

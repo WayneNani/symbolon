@@ -183,7 +183,7 @@ function Release({ sharing, alertId, onDone }: { sharing: SharingBackend; alertI
           <li key={`e${String(e.seq)}`}>{t('access.release.entry', e)}</li>
         ))}
         {changes.map((c) => (
-          <li key={`c${String(c.seq)}`}>{t('access.release.change', c)}</li>
+          <li key={`c${String(c.seq)}`}>{t('access.release.change', { ...c })}</li>
         ))}
       </ul>
       {unseen > 0 && <p className="m-0">{tp('access.release.new', unseen)}</p>}

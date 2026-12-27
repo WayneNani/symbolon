@@ -305,9 +305,10 @@ func (a *App) unlockLocked(ctx context.Context) error {
 
 // finishUnlock opens the device of rec with the platform secret ps (from the key store or the security key, 07
 // KS-10), keeps ps in the session until the lock (KS-5) and syncs; a.mu is held. A local session (the server is
-// unreachable or forks, 07 CS-18) reads its offline copy instead of syncing.
+// unreachable or forks, 07 CS-18) reads its offline copy instead of syncing, and so does a session whose first sync finds
+// that the server misses something of the personal vault.
 func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) error {
-	s, err := a.open(ctx, rec, ps)
+	s, err := a.open(ctx, rec, ps, false)
 	if err == nil && s.local != nil {
 		err = a.readLocal(ctx, s)
 	}
@@ -325,14 +326,19 @@ func (a *App) finishUnlock(ctx context.Context, rec *record, ps crypto.Secret) e
 		if a.s == nil {
 			return CodeUnavailable // completing a recovery broke off and locked again (RB-4)
 		}
+		if misses(a.status.problem) {
+			a.showOwnLocked(ctx)
+		}
 	}
 	return nil
 }
 
 // open restores the device of rec with the platform secret ps and opens its engine (no sync yet): on the served
 // account log after the check against the persisted mark (FR-2), or, when the server is unreachable or the served
-// log forks from this device's branch, read-only on the device's own copies (openLocal, 07 CS-18).
-func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session, error) {
+// log does not hold the mark (a fork, a rollback), read-only on the device's own copies (openLocal, 07 CS-18). With own it is
+// online on the copy of the device's own branch, as `symbolon fork` and `symbolon reupload` (03 FR-4, 28 RU-1): for the
+// operations that compare it with the served log, not for a sync.
+func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret, own bool) (*session, error) {
 	k, err := account.DeviceKEK(ps, rec.Authority)
 	invariant(err) // the key store returns 32 bytes (unlockLocked)
 	saved, err := devicelayer.OpenSaved(k, rec.Authority, rec.Saved)
@@ -357,11 +363,7 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 		return nil, err
 	}
 	conn, err := a.cfg.Net.SignIn(ctx, rec.Server, rec.Account, rec.Authority, keys)
-	var l *logs.AccountLog
-	if err == nil {
-		l, err = devicelayer.FetchAccountLog(ctx, conn, rec.Account)
-	}
-	if unreachable(err) {
+	if unreachable(err) && !own {
 		return a.openLocal(rec, ps, k, saved, err)
 	}
 	if err != nil {
@@ -376,14 +378,15 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 	if err != nil {
 		return nil, err
 	}
-	if err := devicelayer.CheckMark(st, l); err != nil {
-		if errors.Is(err, sync.ErrFork) {
-			return a.openLocal(rec, ps, k, saved, err) // FR-4: no writes; the own branch stays readable
-		}
-		return nil, err
-	}
 	// A rotation this device journalled (removing a device) whose upload broke off is resumed (05 §18 RB-4).
 	j, err := devicelayer.LoadJournal(a.files())
+	if err != nil {
+		return nil, err
+	}
+	l, onCopy, err := devicelayer.AccountLog(ctx, conn, rec.Account, st, own, j)
+	if !own && (unreachable(err) || misses(err)) {
+		return a.openLocal(rec, ps, k, saved, err) // FR-4: no writes; the own branch stays readable
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -402,8 +405,17 @@ func (a *App) open(ctx context.Context, rec *record, ps crypto.Secret) (*session
 		}
 		a.newState = false
 	}
-	s.reanchor = applied
-	return s, s.layer().SettleJournal(ctx, j, applied)
+	if onCopy { // a journal stays until the device runs on the served log again
+		err = s.eng.LoadAKChain(ctx, d) // the names of authorities added under older epochs
+	} else {
+		s.reanchor = applied
+		err = s.layer().SettleJournal(ctx, j, applied)
+	}
+	if err != nil {
+		s.wipe()
+		return nil, err
+	}
+	return s, nil
 }
 
 // restoreOptions are the options of a device restored on l: storage is the value its authority registered (02 DV-4),
@@ -455,8 +467,9 @@ func (a *App) sessionOver(rec *record, k, sk crypto.Secret, d *account.Device, c
 		former: map[key]*entry{}, stopped: map[logs.ID]sync.Contradiction{}, shown: map[logs.ID]map[logs.ID][]byte{},
 		released: map[logs.ID]sync.Release{}, vaultReleases: map[logs.ID]sync.VaultRelease{}, viewed: map[logs.ID]logs.LogRef{},
 		answers: map[answerID]*answer{}, drafts: map[logs.ID]policyDraft{},
-		opened:  map[items.Hash]*entry{},
-		offered: map[logs.ID]logs.AccountRef{}}
+		opened:   map[items.Hash]*entry{},
+		offered:  map[logs.ID]logs.AccountRef{},
+		logForks: map[logs.LogID]sync.LogFork{}}
 	if err := s.loadFavorites(); err != nil {
 		return nil, err
 	}

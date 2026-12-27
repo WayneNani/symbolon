@@ -97,7 +97,8 @@ Any failure stops processing of this log with a typed error (`logs.ErrMalformed`
   phase 1 (07 §7); a device that joined without pairing must have its head confirmed (07 §4).
 - FR-4 (account log fork): the client stops all writes for the account, shows both entries at the first differing
   `seq` with the names of their signing authorities, and requires a recovery code to resolve (05 §5). Resolution is the
-  entry `resolve-fork` (§4.2).
+  entry `resolve-fork` (§4.2). The CLI (`symbolon fork`) and the apps (an alert, „Vergleichen …“) show every entry of both
+  branches from there on.
 - FR-5 (security review of phase 1): a client never switches branches on its own; a fork stays a hard stop (FR-4)
   even when the served branch carries a `resolve-fork`. Only the user, on this device, after the client showed both
   entries at the first differing seq `f` with their signers, can accept a served branch B (`logs.AccountLog.Resolve`,

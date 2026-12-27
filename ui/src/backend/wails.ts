@@ -16,6 +16,7 @@ import { WailsContacts } from './wails-contacts';
 import { WailsConsent } from './wails-consent';
 import type { ExportBackend } from './export-types';
 import { WailsEmergency } from './wails-emergency';
+import { WailsForks } from './wails-forks';
 import { WailsIdP } from './wails-idp';
 import {
   BackendError,
@@ -110,6 +111,8 @@ export class WailsBackend implements VaultBackend {
   readonly idp: WailsIdP;
   /** Emergency access (spec/12). */
   readonly emergency: WailsEmergency;
+  /** A server that shows something else than this device knows (spec/03 FR-4). */
+  readonly forks: WailsForks;
 
   constructor(
     private readonly bound: Bound,
@@ -137,6 +140,7 @@ export class WailsBackend implements VaultBackend {
     this.consent = new WailsConsent((method, ...args) => this.call(method, ...args));
     this.idp = new WailsIdP((method, ...args) => this.call(method, ...args));
     this.emergency = new WailsEmergency((method, ...args) => this.call(method, ...args));
+    this.forks = new WailsForks((method, ...args) => this.call(method, ...args));
   }
 
   private call<T>(method: string, ...args: unknown[]): Promise<T> {

@@ -75,9 +75,9 @@ type Contradiction struct {
 
 // Contradicted explains the failed sync err of a vault: false if no entry of the vault log stopped its heads. A server that
 // serves no head at all for a contradicted chain is recognised as well, by the accepted head alone. A vault that this
-// client may not use (mayUse) is never explained like this: the caller keeps a contradicted vault readable.
+// client may not use (MayUse) is never explained like this: the caller keeps a contradicted vault readable.
 func (e *Engine) Contradicted(ctx context.Context, vault ID, err error) (Contradiction, bool) {
-	if !e.mayUse(vault) {
+	if !e.MayUse(vault) {
 		return Contradiction{}, false
 	}
 	v := e.vault(vault)
@@ -114,9 +114,9 @@ func (e *Engine) Contradicted(ctx context.Context, vault ID, err error) (Contrad
 	return c, true
 }
 
-// mayUse reports whether the held copies of the logs let this client use a vault, whatever stopped its last sync: the
+// MayUse reports whether the held copies of the logs let this client use a vault, whatever stopped its last sync: the
 // org's policy (13 PO-4…PO-6, 24 IP-17), the own temporary grant (15 TG-5) and the own role.
-func (e *Engine) mayUse(vault ID) bool {
+func (e *Engine) MayUse(vault ID) bool {
 	if _, err := e.HeldPolicy(vault); err != nil {
 		return false
 	}

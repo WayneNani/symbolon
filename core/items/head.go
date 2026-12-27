@@ -91,8 +91,8 @@ func (h *SignedHead) author(auth WriteAuthority) (Identity, error) {
 	return identity, nil
 }
 
-// checkSignature checks the head signature by identity.
-func (h *SignedHead) checkSignature(identity Identity) error {
+// CheckSignature checks the head signature by identity.
+func (h *SignedHead) CheckSignature(identity Identity) error {
 	if err := crypto.Verify(identity.Bundle, labelHead, must(cbor.Marshal(h.Head)), h.sig); err != nil {
 		return integrity(err)
 	}
@@ -106,7 +106,7 @@ func (h *SignedHead) Verify(auth WriteAuthority) error {
 	if err != nil {
 		return err
 	}
-	return h.checkSignature(identity)
+	return h.CheckSignature(identity)
 }
 
 // ItemsHash returns the flat hash H(LABEL("vault-items") ‖ CBOR([[item, rev, blob_hash], …])) over the triples

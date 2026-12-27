@@ -597,7 +597,9 @@ account-log position, so that every verifier evaluates the same identity.
   (AN-1, VL-7). Before anchoring a log, the client compares it with the position it validated
   **before** the rotation (05 §6 step 1). If objects signed with A's superseded identity were added after that
   position, it does not anchor that log and shows them as possible forgeries by the removed authority
-  (`logs.ErrStaleIdentity`). A device that joined with a recovery code or the emergency secret holds no older
+  (`logs.ErrStaleIdentity`). Objects before a valid one signed with A's current identity in the same log or head chain
+  do not count: only another own device that adopted the rotation can have signed that one, and every verifier accepts
+  what it anchors (AN-1), also a forgery that this device had accepted before it learned of the rotation (AN-3). For heads the client checks its signature and that the chain links it to them. A device that joined with a recovery code or the emergency secret holds no older
   position: its position is the one its pre-rotation sync validated after the confirmation (05 §4 step 9, OI-83);
   objects the removed authority signed before that sync are the residual of AN-3. A log for which the client holds
   no position at all is not anchored: every object of the superseded identity after the genesis counts as stale.

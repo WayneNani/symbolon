@@ -258,17 +258,22 @@ func pendingErr(a *anchors) error {
 }
 
 // StaleSince returns ErrStaleIdentity if an entry after position since (the position validated before the
-// account's rotation, AN-2) was signed with one of the given superseded identity kids.
-func StaleSince(entries []*Entry, since uint64, superseded ...crypto.Kid) error {
+// account's rotation, AN-2) was signed with an identity of the account (all) before the current one and no later entry
+// with current: that one is the anchor of another own device, which every verifier accepts (AN-1). The caller validates
+// the entries.
+func StaleSince(entries []*Entry, since uint64, current crypto.Kid, all ...crypto.Kid) error {
+	var stale error
 	for _, e := range entries {
 		if e.Seq <= since {
 			continue
 		}
-		if signedByAny(e, superseded) {
-			return fail("AN-2", e.Seq, ErrStaleIdentity)
+		if signedByAny(e, []crypto.Kid{current}) {
+			stale = nil
+		} else if signedByAny(e, all) {
+			stale = fail("AN-2", e.Seq, ErrStaleIdentity)
 		}
 	}
-	return nil
+	return stale
 }
 
 func signedByAny(e *Entry, kids []crypto.Kid) bool {

@@ -145,7 +145,7 @@ func (e *Engine) branch(ctx context.Context, w *ClientState, id logs.LogID) (bra
 		view.Resolution, _ = b.Entry(res.Resolve.Seq)
 	}
 	for _, en := range b.Entries()[fk.Seq:] {
-		if logs.StaleSince([]*logs.Entry{en}, fk.Seq-1, e.superseded()...) != nil {
+		if e.staleSince([]*logs.Entry{en}, fk.Seq-1) != nil {
 			view.Stale = append(view.Stale, en.Ref())
 		}
 	}

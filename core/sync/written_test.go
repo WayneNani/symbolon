@@ -1,6 +1,7 @@
 package sync_test
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -130,6 +131,71 @@ func TestWrittenHeadDuring(t *testing.T) {
 	if len(revs) != 1 {
 		t.Fatalf("%d revisions", len(revs))
 	}
+}
+
+// TestAnchoredByOther (03 AN-1, AN-2): entries and heads by the superseded identity that this device never validated are
+// no reason to stop once another own device anchored them with the current identity. A chain that only claims it is.
+func TestAnchoredByOther(t *testing.T) {
+	f := newFam(t)
+	w, a := f.w, f.a
+	b := f.join(t, "bob")
+	v := a.sharedVault(t)
+	a.grant(t, v, logs.RoleWrite, b)
+	y := a.pair("phone")
+	y.mustRead(t, v, 1)
+	a.mustRead(t, v, 1)
+	first := len(w.srv.Heads(v))
+
+	ok(t, y.e.RotateVault(w.ctx, y.d, v))
+	y.writeIn(v, logs.NewID(), login("by the old identity"))
+	y.write(logs.NewID(), login("in the personal vault"))
+	b.mustRead(t, v, 2)
+	b.writeIn(v, logs.NewID(), login("by bob"))
+	y.mustRead(t, v, 3)
+	rotate(t, y)
+	_, err := a.e.SyncAccount(w.ctx)
+	ok(t, err)
+	ok(t, a.e.LoadIdentity(w.ctx, a.d))
+	_, err = a.e.LoadKeyring(w.ctx, a.d)
+	ok(t, err)
+	want(t, a.e.RotateVault(w.ctx, a.d, v), logs.ErrStaleIdentity) // not anchored yet
+	ok(t, y.e.RotateVault(w.ctx, y.d, v))
+	want(t, a.e.StaleHeads(w.ctx, v), logs.ErrStaleIdentity) // the entries are, the heads are not
+	ok(t, y.anchors(v))
+	ok(t, y.anchors(v))
+	ok(t, y.anchors(y.vault))
+
+	heads, other := w.srv.Heads(v), w.srv.Heads(y.vault)
+	late := heads[first:]
+	if len(late) != 4 {
+		t.Fatalf("%d heads", len(late))
+	}
+	rec, err := sync.DecodeHeadRecord(late[2])
+	ok(t, err)
+	rec.Head[len(rec.Head)-1] ^= 1
+	for name, served := range map[string][][]byte{
+		"without the anchor":   late[:2],
+		"signature":            {late[0], late[1], rec.Encode()},
+		"without a successor":  {late[0], late[2], late[3]},
+		"the first head again": {late[0], heads[0]},
+		"a stale head after":   {late[0], late[1], late[2], late[0]},
+		"another vault":        other[len(other)-2:],
+		"its first head":       {late[0], other[0]},
+	} {
+		a.withRewriter(&rewriter{heads: func([][]byte) [][]byte { return served }})
+		if err := a.e.StaleHeads(w.ctx, v); !errors.Is(err, logs.ErrStaleIdentity) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	a.reopen()
+	ok(t, a.e.LoadIdentity(w.ctx, a.d))
+	_, err = a.e.LoadKeyring(w.ctx, a.d)
+	ok(t, err)
+	ok(t, a.e.StaleHeads(w.ctx, v))
+	ok(t, a.e.RotateVault(w.ctx, a.d, v))
+	a.mustRead(t, v, 3)
+	ok(t, a.anchors(v))
+	b.mustRead(t, v, 3)
 }
 
 // TestWrittenHeadOnly: only the recorded head and the chain before it count. A later head by the superseded identity

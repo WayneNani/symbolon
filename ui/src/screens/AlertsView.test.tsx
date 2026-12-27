@@ -14,7 +14,7 @@ async function openAlerts(...args: Parameters<typeof renderApp>) {
 }
 
 const at = new Date(Date.now() - 3_600_000).toISOString();
-const until = new Date(Date.now() + 1_800_000).toISOString();
+const until = new Date(Date.now() + 1_850_000).toISOString(); // "in 30 Minuten" on a slow machine too
 
 function alert(partial: Partial<SecurityAlert> & Pick<SecurityAlert, 'id' | 'kind'>): SecurityAlert {
   return { severity: 'warning', name: '', vault: null, detail: '', changes: [], at: null, until: null, own: null, named: null, entries: [], request: null, decision: null, ...partial };

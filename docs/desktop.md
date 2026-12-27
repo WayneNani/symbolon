@@ -76,6 +76,9 @@ und nach `desktop/frontend/dist` kopieren, dann
 tools/desktop/macos.sh                           # Ergebnis: out/desktop/Symbolon.app
 ```
 
+Im Bundle liegt auch die CLI (`Symbolon.app/Contents/MacOS/symbolon`), mit Security-Keys und abgeschottetem Import. Sie
+ist wie unter Linux ein eigenes Gerät. Für den Aufruf im Terminal genügt ein Link in einem Verzeichnis aus `$PATH`.
+
 Die App ist nur für diesen Mac signiert (ad hoc, mit gehärteter Laufzeit); fertige Pakete brauchen eine Developer ID
 und kommen später. Die Tests: `(cd desktop && go generate ./internal/enclave && go test -tags desktop,production ./...)`.
 Die CI baut und testet die Mac-Fassung im Job `macos` ([ci.md](ci.md)), ohne Touch ID und Secure Enclave.

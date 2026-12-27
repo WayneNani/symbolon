@@ -59,7 +59,7 @@ decides anything).
 
 - AG-1 (identity): an agent identity is a machine identity (02 MK-1, 05 §10): a seed and bundle created by
   `symbolon machine init` in the proxy's (or the agent host's) data directory, with the owner's account fingerprint
-  as trust anchor (MS-1). The human registers it with `symbolon agent register` (§5): the device lists the open
+  as trust anchor (MS-1). The human registers it with `symbolon agent register` or in the desktop app (§5): the device lists the open
   machine requests, the user types the fingerprint the agent printed (MK-2, MA-1), the device registers the bundle
   at the server (`RegisterMachine`, so the agent can sign in, MA-3) and writes the agent record (§2.2). An agent
   needs no vault grant: it never reads a vault (MK-3 is unchanged).

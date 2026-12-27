@@ -445,7 +445,8 @@ symbolon emergency approve 3fa2c1d4            # Vertrauensperson, erst nach der
   einmal ausführen.
 - Als Vertrauensperson geht nur ein Konto, mit dem du verbunden bist (gemeinsamer Tresor oder gemeinsame Organisation).
 - Das übernommene Gerät ist unbestätigt; deine Geräte melden es.
-- Einrichten, anfragen und freigeben gehen nur in der CLI. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).
+- In der Desktop-App geht das alles unter „Einstellungen → Notfallzugang“, in der Android-App alles außer dem Öffnen des
+  anderen Kontos. Details: [cli.md „Notfallzugriff“](cli.md#notfallzugriff-k-von-n-vertrauenspersonen-spec12).
 
 ## 12. SSH-Schlüssel und SSH-Agent
 
@@ -485,8 +486,8 @@ Schlüsselbund (Secret Service, eigene Sammlung „Symbolon“) oder einen Secur
   geprüfte. Das gilt auch für die Android-App. Wer ein verlorenes Gerät entfernt, sollte die Geheimnisse ändern, die es
   kannte: Die Kopie auf dem Gerät lässt sich mit der Anwesenheitsprüfung des Geräts weiter lesen.
 - Konto anlegen, wiederherstellen, ein Gerät bestätigen und das Konto löschen gehen auch in der App (Einrichtung,
-  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Das Einrichten des Notfallzugriffs geht
-  nur in der CLI, ebenso die Bestätigung eines Geräts über die Historie (CF-5).
+  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Nur in der CLI geht die Bestätigung eines Geräts
+  über die Historie (CF-5).
 - „Meldungen“ zeigt Transparenz-Alarme, Änderungen am Konto durch andere Geräte, Geräte, die sich seit 7 Tagen nicht
   gemeldet haben, unbekannte Anmeldungen beim Server, Notfallanfragen und Zugriffsanfragen. Änderungen nimmst du einzeln zur Kenntnis; Warnungen verschwinden erst mit
   ihrer Ursache. Das Transparenzprotokoll mit den Zeugen steht im Sicherheitscenter.

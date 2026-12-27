@@ -180,6 +180,8 @@ func (l linkless) ListMachines(context.Context) ([]client.RegisteredMachine, err
 	return out, nil
 }
 
+func (linkless) ExportServerData(context.Context) ([]byte, error) { return []byte("{}"), nil }
+
 func (l linkless) VaultAudit(ctx context.Context, v logs.ID, limit int) ([]client.AuditRecord, error) {
 	recs, _, err := l.Session.VaultAudit(ctx, v, 0, limit)
 	out := make([]client.AuditRecord, 0, len(recs))
@@ -214,7 +216,13 @@ func (linkless) RevokeCredential(context.Context, []byte) error                 
 func (linkless) ListAuthorities(context.Context) (sync.Registrations, error) {
 	return sync.Registrations{}, errDown
 }
-func (linkless) RevokeAuthority(context.Context, logs.ID) error { return errDown }
+func (linkless) OpenMachineWindow(context.Context) error { return errDown }
+func (linkless) ListMachineRequests(context.Context) ([]client.MachineRequest, error) {
+	return nil, errDown
+}
+func (linkless) RegisterMachine(context.Context, logs.ID, *crypto.Bundle) error { return errDown }
+func (linkless) CompleteMachineRequest(context.Context, logs.ID, []byte) error  { return errDown }
+func (linkless) RevokeAuthority(context.Context, logs.ID) error                 { return nil }
 func (linkless) DeleteAccount(context.Context, string) ([]client.DeletionBlocker, error) {
 	return nil, errDown
 }

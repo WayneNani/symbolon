@@ -393,7 +393,7 @@ func (x *device) emergencyApprove(ctx context.Context, prefix string) error {
 	if !yes(x.e, "Did you check, and do you approve? [y/N] ") {
 		return sync.ErrDeclined
 	}
-	if err := x.eng.ApproveEmergency(ctx, x.d, x.conn, r.ID); err != nil {
+	if err := x.eng.ApproveEmergency(ctx, x.d, x.conn, r.ID, v.Request.Hash()); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "Your share was released to the requester.")

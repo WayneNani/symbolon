@@ -196,7 +196,25 @@ func (offlineConn) ListMachines(context.Context) ([]client.RegisteredMachine, er
 	return nil, devicelayer.ErrOffline
 }
 
+func (offlineConn) OpenMachineWindow(context.Context) error { return devicelayer.ErrOffline }
+
+func (offlineConn) ListMachineRequests(context.Context) ([]client.MachineRequest, error) {
+	return nil, devicelayer.ErrOffline
+}
+
+func (offlineConn) RegisterMachine(context.Context, logs.ID, *crypto.Bundle) error {
+	return devicelayer.ErrOffline
+}
+
+func (offlineConn) CompleteMachineRequest(context.Context, logs.ID, []byte) error {
+	return devicelayer.ErrOffline
+}
+
 func (offlineConn) RevokeMachine(context.Context, logs.ID) error { return devicelayer.ErrOffline }
+
+func (offlineConn) ExportServerData(context.Context) ([]byte, error) {
+	return nil, devicelayer.ErrOffline
+}
 
 func (offlineConn) VaultAudit(context.Context, logs.ID, int) ([]client.AuditRecord, error) {
 	return nil, devicelayer.ErrOffline

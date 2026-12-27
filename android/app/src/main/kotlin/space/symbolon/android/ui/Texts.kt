@@ -287,16 +287,15 @@ object Texts {
         )
         "emergency-trustee" -> listOf(
             "Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du ab " +
-                "${time(a.until)}: symbolon emergency approve.",
+                "${time(a.until)} im Menü unter „Notfallzugang“.",
         )
-        "emergency-more" -> listOf("Alle Anfragen zeigt: symbolon emergency status.")
+        "emergency-more" -> listOf("Alle Anfragen stehen im Menü unter „Notfallzugang“.")
         "emergency-unverified" -> listOf(
-            "Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei. Einzelheiten: " +
-                "symbolon emergency status.",
+            "Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei.",
         )
         "emergency-truncated-own" -> listOf(
-            "Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Beende den Notfallzugang " +
-                "im Zweifel (symbolon emergency revoke) und frag den Betreiber des Servers.",
+            "Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Hebe den Notfallzugang " +
+                "im Zweifel im Menü unter „Notfallzugang“ auf und frag den Betreiber des Servers.",
         )
         "emergency-truncated" -> listOf("Der Server meldet mehr Anfragen, als Symbolon liest.")
         "emergency-check-failed" -> listOf(
@@ -345,7 +344,7 @@ object Texts {
         Triple(
             "Notfallzugriff ablehnen?",
             "Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden " +
-                "damit. Einen neuen Notfallzugang richtest du danach mit „symbolon emergency setup“ ein.",
+                "damit. Einen neuen Notfallzugang richtest du danach im Menü unter „Notfallzugang“ ein.",
             "Widersprechen",
         )
     } else {
@@ -359,6 +358,29 @@ object Texts {
 
     fun decided(a: Alert): String =
         if (a.decision == "veto") "Widersprochen: Der Notfallzugang ist entfernt." else "Anmeldung beendet."
+
+    // The encrypted backup (spec/05 EX-3; ui/src/i18n/de-export.ts) and a new SSH key (de-ssh.ts).
+
+    const val BACKUP_FILE = "symbolon-sicherung.symbolon"
+    const val BACKUP = "Verschlüsselte Sicherung"
+    const val BACKUP_HINT = "Alles samt Anhängen und Verlauf. Öffnen lässt sie sich nur mit einem Code, den du gleich " +
+        "siehst. Symbolon fragt vor dem Speichern noch einmal nach deiner Entsperrung."
+    const val BACKUP_BODY = "Schreib diesen Code auf. Ohne ihn lässt sich die Datei nie wieder öffnen. Symbolon zeigt ihn " +
+        "nur jetzt."
+    const val BACKUP_CUT_OFF = "Symbolon wurde beim Sichern gesperrt. Es gibt keine neue Sicherung; bitte noch einmal sichern."
+    const val BACKUP_LOCKED = "Symbolon hat den Code der Sicherung beim Sperren verworfen. Hast du ihn nicht aufgeschrieben, " +
+        "lösche die Datei und sichere noch einmal."
+
+    fun backupLeft(vaults: List<String>): String = "Nicht in der Datei: ${vaults.joinToString(", ")}. Diese Tresore sind " +
+        "gerade nicht lesbar, oder ihre Organisation verbietet Exporte."
+
+    val SSH_MODES = listOf(
+        SharingTexts.Option("generate", "Neuen Schlüssel erzeugen", "Der private Schlüssel entsteht im Tresor und bleibt dort."),
+        SharingTexts.Option("paste", "Vorhandenen einfügen", "Den privaten Schlüssel und, wenn es eine gibt, die Passphrase."),
+    )
+    val SSH_KINDS = listOf("ed25519" to "Ed25519 (empfohlen)", "ecdsa" to "ECDSA P-256", "rsa" to "RSA 4096, für alte Server")
+    const val SSH_COMMENT_INVALID = "Dieser Kommentar geht nicht. Nimm höchstens 128 Zeichen, ohne Umlaute und andere " +
+        "Sonderzeichen."
 
     // Vaults whose owner the user did not accept (spec/05 SH-11; ui/src/i18n/de-consent.ts).
 

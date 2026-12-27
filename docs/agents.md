@@ -91,6 +91,9 @@ Das gibt den Fingerabdruck der Maschine aus und wartet. Der Server nimmt die Anf
 Kontos sein Maschinenfenster offen hält (spec/05 MA-7): Starte zuerst Schritt 3, `agent register` öffnet das Fenster
 und wartet bis zu 10 Minuten auf die Maschine; ohne Fenster bricht `machine init` mit einem Hinweis ab.
 
+In der Desktop-App geht das ohne CLI: „KI-Agenten“ → „Neuer Agent …“ zeigt den Befehl, wartet auf die Maschine und fragt
+danach, was der Agent darf.
+
 ### 3. Registrieren (auf deinem Gerät)
 
 ```

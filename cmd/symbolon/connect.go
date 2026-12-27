@@ -9,6 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Conn is a transport bound to a session of one account, plus the account-management and machine calls that are
@@ -31,19 +32,8 @@ type Conn interface {
 	RevokeAuthority(ctx context.Context, authority logs.ID) error
 	// RevokeCredential removes a login-only passkey credential at the server and ends its sessions (05 RV-6).
 	RevokeCredential(ctx context.Context, credential []byte) error
-	// OpenMachineWindow opens the account's machine window for 10 minutes (05 MA-7): only while it is open does the
-	// server take machine requests for the account.
-	OpenMachineWindow(ctx context.Context) error
-	// ListMachineRequests returns the open machine requests of the account (05 §10 step 2).
-	ListMachineRequests(ctx context.Context) ([]client.MachineRequest, error)
-	// CompleteMachineRequest answers a machine request (a hint for the machine, MA-2).
-	CompleteMachineRequest(ctx context.Context, machine logs.ID, response []byte) error
-	// RegisterMachine registers a machine bundle after the fingerprint comparison (MA-1).
-	RegisterMachine(ctx context.Context, machine logs.ID, bundle *crypto.Bundle) error
-	// ListMachines returns the machines registered for the account.
-	ListMachines(ctx context.Context) ([]client.RegisteredMachine, error)
-	// RevokeMachine revokes a machine of the account at the server; its sessions end.
-	RevokeMachine(ctx context.Context, machine logs.ID) error
+	// MachineService (05 §10): the machine window, requests and registrations.
+	devicelayer.MachineDesk
 	// AgentService (spec/23 §3.1): the account side of agent requests.
 	sync.AgentTransport
 	// GrantMachine gives a machine server-side read access to a vault (MA-5). The grant in the vault log is what

@@ -47,7 +47,7 @@ func TestPlainSchema(t *testing.T) {
 		{Type: "future-type", Title: "t"},
 	}
 	for i, p := range ok {
-		if !p.validate() {
+		if !p.Valid() {
 			t.Errorf("valid plain %d (%s) rejected", i, p.Type)
 		}
 	}
@@ -105,7 +105,7 @@ func TestPlainSchema(t *testing.T) {
 		"AT-K1/key-size":        ref(func(r *AttachmentRef) { r.Key = r.Key[1:] }),
 	}
 	for name, p := range invalid {
-		if p.validate() {
+		if p.Valid() {
 			t.Errorf("%s: accepted", name)
 		}
 		if _, err := p.encode(); !errors.Is(err, ErrInvalid) {

@@ -3,15 +3,18 @@ package vaultapp
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/sshagent"
 	"github.com/WayneNani/symbolon/internal/agentsock"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/sshlocal"
 )
 
@@ -466,7 +469,7 @@ func (a *App) sshKeyInfo(itemID string) (SSHKeyInfo, error) {
 		return out, nil
 	}
 	out.KeyType, out.Fingerprint, out.Comment = k.Key.Type(), k.Key.Fingerprint(), k.Comment
-	out.PublicKey = k.Key.AuthorizedKey(k.Comment)
+	out.PublicKey, out.GitSetup = k.Key.AuthorizedKey(k.Comment), gitSetup(k.Key)
 	out.Confirm = sshagent.Effective(sshagent.Local{}, k.Rules).Confirm
 	h := a.agent
 	if h == nil {
@@ -490,9 +493,12 @@ func (a *App) describeSetting(out *SSHKeyInfo, k key, rules items.SSHRules, st *
 	if i := st.Index(k.vault, k.item); i >= 0 {
 		ks := st.Keys[i]
 		out.Load, out.LifetimeMinutes, out.OnDemand = loadAlways, int(ks.Lifetime/60), ks.OnDemand //nolint:gosec // G115: bounded
-		out.Confirm = sshagent.Effective(ks.Local(), rules).Confirm
+		p := sshagent.Effective(ks.Local(), rules)
+		out.Confirm = p.Confirm
 		if ks.Fingerprint != out.Fingerprint {
 			out.Problem = ptr("key-changed")
+		} else {
+			out.GitSigning = slices.Contains(p.Namespaces, gitNamespace)
 		}
 	}
 	_, out.Loaded = h.titles[out.Fingerprint]
@@ -528,16 +534,106 @@ func (a *App) setSSHKey(itemID string, req SSHKeySettings) error {
 			fp = sk.Fingerprint()
 		}
 		a.forgetKeyLocked(k)
+		var namespaces []string
+		if i := st.Index(k.vault, k.item); i >= 0 && st.Keys[i].Fingerprint == fp {
+			namespaces = st.Keys[i].Namespaces // what setUpGitSigning allowed, for the same key only
+		}
 		st.Remove(k.vault, k.item)
 		life := time.Duration(req.LifetimeMinutes) * time.Minute
 		switch req.Load {
 		case loadOnce:
 			a.agent.once[k] = onceKey{fingerprint: fp, lifetime: life}
 		case loadAlways:
-			st.Put(sshlocal.KeySetting{Vault: k.vault, Item: k.item, Fingerprint: fp,
+			st.Put(sshlocal.KeySetting{Vault: k.vault, Item: k.item, Fingerprint: fp, Namespaces: namespaces,
 				Lifetime: uint64(life / time.Second), OnDemand: req.OnDemand}) //nolint:gosec // G115: bounded above
 		}
 		return nil
+	})
+}
+
+// gitNamespace is the namespace of Git's signatures (SA-14 b).
+const gitNamespace = "git"
+
+// gitSetup returns the commands that make Git sign with k through the agent. The comment of the key, which anybody with write
+// access chooses, is not part of them.
+func gitSetup(k *crypto.SSHKey) string {
+	return "git config --global gpg.format ssh\ngit config --global user.signingKey 'key::" + k.AuthorizedKey("") +
+		"'\ngit config --global commit.gpgSign true\n"
+}
+
+// setUpGitSigning lets the key of an item sign Git commits on this device, loading it at every unlock (SA-22), and returns
+// the commands for Git. CodeChanged if the item has another key by now than the one with fingerprint, which the user saw.
+func (a *App) setUpGitSigning(itemID, fingerprint string) (string, error) {
+	var setup string
+	err := a.withAgent(func(s *session, st *sshlocal.Settings) error {
+		e, err := s.releasableItem(itemID)
+		if err != nil {
+			return err
+		}
+		k, _, err := s.sshKeyOf(itemID)
+		if err != nil {
+			return err
+		}
+		if k.Fingerprint() != fingerprint {
+			return CodeChanged
+		}
+		a.forgetKeyLocked(e.key)
+		st.AllowNamespace(e.vault, e.item, k.Fingerprint(), gitNamespace)
+		setup = gitSetup(k)
+		return nil
+	})
+	return setup, err
+}
+
+// generateSSHKey writes a new key as an item into a vault. Making an RSA key takes seconds, so the app is not locked for it.
+func (b *Bindings) generateSSHKey(ctx context.Context, vaultID, title, comment, kind string) (string, error) {
+	title = strings.TrimSpace(title)
+	if title == "" || !sshagent.CommentOK(comment) {
+		return "", CodeInvalid
+	}
+	k, err := crypto.GenerateSSHKey(kind)
+	if err != nil {
+		return "", CodeInvalid
+	}
+	return online(b.app, ctx, func(ctx context.Context, s *session) (string, error) {
+		vault, _ := parseID(vaultID) // no vault has the zero id
+		return s.add(ctx, vault, devicelayer.SSHKeyItem(title, k.MarshalOpenSSH(comment, nil), k.AuthorizedKey(comment), ""))
+	})
+}
+
+// saveSSHKey asks for a file and writes the private key of an item into it, with the item's passphrase if it has one. It
+// reports whether the user chose a file.
+func (a *App) saveSSHKey(ctx context.Context, itemID, pin string) (bool, error) {
+	key := func(s *session) (string, error) {
+		e, err := s.releasableItem(itemID)
+		if err != nil {
+			return "", err
+		}
+		if err := devicelayer.MayExport(s.eng, e.vault); err != nil {
+			return "", err
+		}
+		k, err := e.plain.SSHKey()
+		if err != nil {
+			return "", CodeInvalid
+		}
+		pass := ""
+		for _, f := range e.plain.Fields {
+			if f.Kind == items.KindPassphrase { // at most one: SSHKey
+				pass = f.Value
+			}
+		}
+		return k.Key.MarshalOpenSSH(k.Comment, []byte(pass)), nil
+	}
+	if _, err := with(a, key); err != nil {
+		return false, err
+	}
+	return a.saveSecret(ctx, pin, "SSH-Schlüssel exportieren", "id_symbolon", func(_ context.Context, s *session, w io.Writer) error {
+		text, err := key(s)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, text)
+		return err
 	})
 }
 

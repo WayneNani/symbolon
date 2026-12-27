@@ -135,6 +135,7 @@ class LockDuringActionTest {
             go { openContact("c1") }
         }
         fun family() = go { openOrgs() }
+        fun emergency() = go { openEmergency() }
         fun go(f: AppViewModel.() -> Unit) {
             vm.f()
             settle()
@@ -164,6 +165,8 @@ class LockDuringActionTest {
     private val shared: FakeBackend.() -> Unit = { vaults = vaults + FakeBackend.householdVault }
 
     private val inFamily: FakeBackend.() -> Unit = { orgs = listOf(FakeBackend.familyOrg) }
+
+    private val emergency: FakeBackend.() -> Unit = { emergency = FakeBackend.emergencyAccess }
 
     private val cases = listOf(
         Case("open") { vm.open("v:1") },
@@ -242,6 +245,15 @@ class LockDuringActionTest {
         Case("confirm", { family(); vm.askWithdraw(FakeBackend.policyProposal, true) }, inFamily) { vm.confirm() },
         Case("confirm", { family(); vm.askRelease() }, { inFamily(); org = org.copy(stuck = listOf("mara")) }) { vm.confirm() },
         Case("saveGroup", { family(); vm.openGroup("g1") }, inFamily) { vm.saveGroup("Eltern", listOf("c1"), emptyList()) },
+        Case("openEmergency", backend = emergency) { vm.openEmergency() },
+        Case("openEmergencySetup", { emergency() }) { vm.openEmergencySetup() },
+        Case("setupEmergency", { emergency(); go { openEmergencySetup() } }) { vm.setupEmergency(listOf("c1", "c2"), 2, 14) },
+        Case("finishEmergency", { emergency() }, emergency) { vm.finishEmergency() },
+        Case("confirm", { emergency(); vm.askRevokeEmergency() }, emergency) { vm.confirm() },
+        Case("confirm", { emergency(); vm.askRequestEmergency(FakeBackend.emergencyAccess.trusts[0]) }, emergency) { vm.confirm() },
+        Case("confirm", { emergency(); vm.askApproveEmergency(FakeBackend.readyRequest) }, emergency) { vm.confirm() },
+        Case("saveEditor", { go { newItem() }; vm.edit { it.withType("ssh-key").copy(title = "Bank") } }) { vm.saveEditor() },
+        Case("saveBackup") { vm.saveBackup({ 9 }, {}) },
         Case("openHistory", { item() }) { vm.openHistory() },
         Case("compare", { item(); go { openHistory() } }) { vm.compare(0) },
         Case("toggleDiffValue", { item(); go { openHistory() }; go { compare(0) } }) { vm.toggleDiffValue("0") },
@@ -335,7 +347,7 @@ class LockDuringActionTest {
         assertEquals(what, Screen.Locked, s.screen)
         assertEquals(what, s.locked(), s)
         assertFalse(what, s.busy)
-        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "mara", "Eltern", "Familie", "Verein", "Zwischenablage")) {
+        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "mara", "Eltern", "Familie", "Verein", FakeBackend.BACKUP_CODE, "Zwischenablage")) {
             assertFalse("$what: ${s.message}", s.message.orEmpty().contains(name))
         }
         assertFalse(what, s.toString().contains("Mail"))
@@ -355,8 +367,8 @@ class LockDuringActionTest {
     @Test
     fun everyActionIsInTheTable() {
         val own = setOf("unlock", "lock", "startPairing", "cancelPairing") // tested below
-        val family = Class.forName("space.symbolon.android.ui.FamilyActionsKt")
-        val actions = (AppViewModel::class.java.declaredMethods + family.declaredMethods)
+        val files = listOf("Family", "Emergency").map { Class.forName("space.symbolon.android.ui.${it}ActionsKt") }
+        val actions = (files + AppViewModel::class.java).flatMap { it.declaredMethods.toList() }
             .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.returnType == Job::class.java }
             .filter { '$' !in it.name } // an internal function
             .map { it.name }.toSet()
@@ -409,6 +421,8 @@ class LockDuringActionTest {
             { openAddMember() }, { chooseMember(Person("c2"), "read") }, { askUnshare(Person("c1")) }, { openNewContact() },
             { openCreateOrg() }, { openJoinOrg() }, { openGroup("g1") }, { askRole("c1", "admin") }, { askRemoveMember("c1") },
             { askApprove(FakeBackend.policyProposal) }, { askWithdraw(FakeBackend.policyProposal, false) }, { askRelease() },
+            { askRevokeEmergency() }, { askRequestEmergency(FakeBackend.emergencyAccess.trusts[0]) },
+            { askApproveEmergency(FakeBackend.readyRequest) }, { saveBackup({ 9 }, {}) },
             { edit { it.addField("text") } })
         events.forEachIndexed { i, event ->
             go(event)

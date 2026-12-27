@@ -46,6 +46,7 @@ import space.symbolon.android.qr.QrCodes
 class PlatformActions(
     val pickAttachment: () -> Unit = {},
     val saveAttachment: (AttachmentInfo) -> Unit = {},
+    val saveBackup: () -> Unit = {},
     val scan: () -> Unit = {},
     val browse: (String) -> Boolean = { false },
     val scanner: @Composable (found: (String) -> Unit, failed: () -> Unit) -> Unit = { _, _ -> },

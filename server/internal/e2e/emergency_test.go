@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"testing"
 
@@ -90,16 +91,16 @@ func TestEmergencyAccess(t *testing.T) {
 	if len(views.Requests) != 1 || views.Requests[0].Seen != now {
 		t.Fatalf("carol's view %+v", views)
 	}
-	if err := c.e.ApproveEmergency(ctx, c.d, c.s, rid); !errors.Is(err, emergency.ErrWaiting) {
+	if err := approve(ctx, c.e, c.d, c.s, rid); !errors.Is(err, emergency.ErrWaiting) {
 		t.Fatalf("approve at first sight: %v", err)
 	}
 	now += logs.MinEmergencyWait // carol's clock passed the period, the server's has not
-	if err := c.e.ApproveEmergency(ctx, c.d, c.s, rid); !errors.Is(err, sync.ErrInvalid) {
+	if err := approve(ctx, c.e, c.d, c.s, rid); !errors.Is(err, sync.ErrInvalid) {
 		t.Fatalf("approve before the server's waiting period: %v", err)
 	}
 	_, err = w.db.Admin.Exec(ctx, "update app.emergency_requests set created_at = created_at - interval '3 days 1 minute'")
 	ok(t, err)
-	ok(t, c.e.ApproveEmergency(ctx, c.d, c.s, rid))
+	ok(t, approve(ctx, c.e, c.d, c.s, rid))
 
 	act, err := b.e.CombineEmergency(ctx, b.d, b.s, rid)
 	ok(t, err)
@@ -155,4 +156,16 @@ func TestEmergencyAccess(t *testing.T) {
 	if _, err := w.cl.SignIn(ctx, mat.Account, auth, heir.RecoverySigner()); !errors.Is(err, client.ErrUnauthenticated) {
 		t.Fatalf("emergency sign-in after the veto: %v", err)
 	}
+}
+
+// approve releases the share of e for the request that the server lists under id, as a client that showed it.
+func approve(ctx context.Context, e *sync.Engine, d *account.Device, et sync.EmergencyTransport, id logs.ID) error {
+	var shown logs.Hash
+	list, _ := et.ListEmergencyRequests(ctx)
+	for _, l := range list.Requests {
+		if r, err := emergency.ParseRequest(l.Request); err == nil && l.ID == id {
+			shown = r.Hash()
+		}
+	}
+	return e.ApproveEmergency(ctx, d, et, id, shown)
 }

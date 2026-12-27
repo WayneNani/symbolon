@@ -67,7 +67,8 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   load the key without its rules nor show it. A rule key added later (or an explicit default such as
   `confirm: false`, or an empty map) has the same effect on this version. This fail-closed behaviour is the per-item
   minimum version: no `min_version` field is needed and the account's `set-min-version` is not raised.
-- SA-17 (export and revocation, S19): the CLI exports a private key only after a confirmation (or `--yes`). Every
+- SA-17 (export and revocation, S19): the CLI exports a private key only after a confirmation (or `--yes`), the desktop app
+  after one and the question of 05 EX-4; neither does for a vault whose org forbids exports (13 PO-6). Every
   other path that prints or hands out the value of an `ssh-private-key` field asks the same way first: `item get
   --reveal` (the whole item or `--field`), `item diff --reveal` when a shown change is the key, `read`, `inject` and
   `run` when a resolved value is the key (one confirmation per command), `share-link create` when the link carries
@@ -217,7 +218,9 @@ no operating-system code), `internal/agentsock` (sockets, peer check, process ha
   existing different value; sets `gpg.format=ssh`, `user.signingKey` (path of a `.pub` file it writes),
   `gpg.ssh.allowedSignersFile` (a file with the line `<user.email> namespaces="git" <key>`), and adds `git` to the
   key's local namespaces (loading the key on this device if needed). `git commit -S` and `git verify-commit` then
-  work with the agent.
+  work with the agent. The desktop app changes no Git setting: it adds the namespace and copies `git config` commands with
+  the public key itself (`user.signingKey "key::…"`), without the comment of the key, which every writer of the item
+  chooses. The namespace ends when the item gets another key.
 
 ## 7. The agent in the desktop app (AP 2.12)
 

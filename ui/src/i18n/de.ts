@@ -7,6 +7,8 @@ import { deImport } from './de-import';
 import { deConsent } from './de-consent';
 import { deContacts } from './de-contacts';
 import { deFamily } from './de-family';
+import { deEmergency } from './de-emergency';
+import { deExport } from './de-export';
 import { deIdP } from './de-idp';
 import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
@@ -26,6 +28,8 @@ export const de = {
   ...deConsent,
   ...deContacts,
   ...deFamily,
+  ...deEmergency,
+  ...deExport,
   ...deIdP,
   ...deIcons,
   ...deLinks,
@@ -138,6 +142,7 @@ export const de = {
   'error.update':
     'Daten auf dem Server nutzen ein neueres Format, als diese Version von Symbolon kennt. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen.',
   'error.setup-refused': 'Der Server hat die Einrichtung abgelehnt.',
+  'error.account-open': 'Dieses Konto ist hier schon geöffnet. Wechsle am Sperrbildschirm dorthin.',
   'error.no-pairing-window':
     'Kein Gerät deines Kontos erwartet gerade eine Kopplung. Starte zuerst auf einem Gerät, das schon zu deinem Konto gehört, „Gerät hinzufügen“ (in der CLI: symbolon pair --accept) und dann hier die Kopplung innerhalb von 10 Minuten.',
   'error.state-missing':

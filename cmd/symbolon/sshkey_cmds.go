@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sshagent"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // SSH keys in the vault (spec/09, AP 2.11a): symbolon ssh-key generate|import|export|public|list.
@@ -64,7 +65,7 @@ func sshKeyGenerate(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	p := sshPlain(*title, k.MarshalOpenSSH(*comment, []byte(pass)), k.AuthorizedKey(*comment), pass)
+	p := devicelayer.SSHKeyItem(*title, k.MarshalOpenSSH(*comment, []byte(pass)), k.AuthorizedKey(*comment), pass)
 	return storeSSHKey(ctx, e, *vaultName, p, k, "Generated")
 }
 
@@ -100,7 +101,7 @@ func sshKeyImport(ctx context.Context, e *env, args []string) error {
 		c = pubFileComment(pos[0], k)
 	}
 	warnRSA(e, k.RSABits())
-	p := sshPlain(*title, norm.NFC.String(strings.TrimRight(string(data), "\n")), k.AuthorizedKey(c), pass)
+	p := devicelayer.SSHKeyItem(*title, norm.NFC.String(strings.TrimRight(string(data), "\n")), k.AuthorizedKey(c), pass)
 	return storeSSHKey(ctx, e, *vaultName, p, k, "Imported")
 }
 
@@ -193,16 +194,6 @@ func parseWithPrompt(e *env, data []byte, pass string) (*crypto.SSHKey, string, 
 	}
 	k, err = crypto.ParseSSHPrivateKey(data, []byte(pass))
 	return k, pass, err
-}
-
-// sshPlain builds an ssh-key item.
-func sshPlain(title, private, public, pass string) *items.Plain {
-	p := &items.Plain{Type: items.TypeSSHKey, Title: norm.NFC.String(title), Fields: []items.Field{
-		{Kind: items.KindSSHPrivateKey, Value: private}, {Kind: items.KindSSHPublicKey, Value: public}}}
-	if pass != "" {
-		p.Fields = append(p.Fields, items.Field{Kind: items.KindPassphrase, Value: pass})
-	}
-	return p
 }
 
 // storeSSHKey writes a new ssh-key item unless the vault has an item of that title or a key with that fingerprint.
@@ -310,12 +301,18 @@ func sshKeyList(ctx context.Context, e *env, args []string) error {
 }
 
 // openSSHItem opens the device and loads the key of a named ssh-key item, asking for a passphrase the item does not
-// store. It returns the item, the key and the passphrase that opened it ("" for an unencrypted key).
-func openSSHItem(ctx context.Context, e *env, vaultName string, pos []string) (*items.Plain, *items.SSHItemKey,
+// store. It returns the item, the key and the passphrase that opened it ("" for an unencrypted key). With private the caller
+// hands out the private key, which the org of the vault may forbid (13 PO-6).
+func openSSHItem(ctx context.Context, e *env, vaultName string, pos []string, private bool) (*items.Plain, *items.SSHItemKey,
 	string, error) {
-	_, _, _, p, err := openItem(ctx, e, vaultName, pos)
+	x, vault, _, p, err := openItem(ctx, e, vaultName, pos)
 	if err != nil {
 		return nil, nil, "", err
+	}
+	if private {
+		if err := devicelayer.MayExport(x.eng, vault); err != nil {
+			return nil, nil, "", err
+		}
 	}
 	k, err := p.SSHKey()
 	if !errors.Is(err, crypto.ErrSSHPassphraseNeeded) {
@@ -341,7 +338,7 @@ func sshKeyPublic(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, k, _, err := openSSHItem(ctx, e, *vaultName, pos)
+	_, k, _, err := openSSHItem(ctx, e, *vaultName, pos, false)
 	if err != nil {
 		return err
 	}
@@ -367,7 +364,7 @@ func sshKeyExport(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	p, k, pass, err := openSSHItem(ctx, e, *vaultName, pos)
+	p, k, pass, err := openSSHItem(ctx, e, *vaultName, pos, true)
 	if err != nil {
 		return err
 	}

@@ -13,9 +13,10 @@ internal fun goValues(list: String): Set<String> {
 }
 
 class ErrorCodeTest {
-    /** The codes of what only the desktop app does: security keys, an account set up with keys or with another RP ID. */
+    /** The codes of what only the desktop app does: security keys, more than one account, another RP ID. */
     private fun desktopOnly(code: String) =
-        code.startsWith("security-key") || code.startsWith("pin-") || code == "setup-refused" || code == "rp-mismatch"
+        code.startsWith("security-key") || code.startsWith("pin-") || code in setOf("setup-refused", "rp-mismatch",
+            "account-open")
 
     @Test
     fun knowsTheCodesOfTheCore() {

@@ -50,7 +50,7 @@ func (m *Mobile) SaveAttachmentFile(itemID, attachmentID string, f *os.File) err
 		if err != nil {
 			return struct{}{}, err
 		}
-		tmp, err := os.CreateTemp(s.app.cfg.Dir, ".symbolon-download-*")
+		tmp, err := os.CreateTemp(s.app.dir, ".symbolon-download-*")
 		if err != nil {
 			return struct{}{}, err
 		}

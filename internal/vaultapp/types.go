@@ -21,6 +21,8 @@ type Setup struct {
 	KeyStore *string `json:"keyStore"`
 	// Code is the pairing code while Kind is "pairing", else null.
 	Code *string `json:"code"`
+	// Accounts are the accounts of this installation if there are several (OpenEmergency), else empty.
+	Accounts []AccountChoice `json:"accounts"`
 }
 
 // PairingRequest is the input of startPairing.
@@ -353,6 +355,10 @@ type SSHKeyInfo struct {
 	Loaded bool `json:"loaded"`
 	// Confirm reports whether every signature asks first (always in the app; the item can require it too).
 	Confirm bool `json:"confirm"`
+	// GitSigning reports whether this device lets the key sign Git commits.
+	GitSigning bool `json:"gitSigning"`
+	// GitSetup are the commands that make Git sign with the key.
+	GitSetup string `json:"gitSetup"`
 }
 
 // SSHKeySettings is the input of setSshKey.

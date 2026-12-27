@@ -307,8 +307,8 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// validate checks p against the item schema. Unsupported types are only checked for the generic limits.
-func (p *Plain) validate() bool {
+// Valid checks p against the item schema, as Seal does. Unsupported types are only checked for the generic limits.
+func (p *Plain) Valid() bool {
 	if !textOK(p.Type, MaxName) {
 		return false
 	}
@@ -469,7 +469,7 @@ func (k *Passkey) ok() bool {
 
 // encode validates p and returns its canonical CBOR encoding (writer side).
 func (p *Plain) encode() ([]byte, error) {
-	if !p.validate() {
+	if !p.Valid() {
 		return nil, ErrInvalid
 	}
 	return must(cbor.Marshal(p)), nil
@@ -486,7 +486,7 @@ func ParsePlain(b []byte) (*Plain, error) {
 	if err := cbor.Unmarshal(b, &p); err != nil {
 		return nil, ErrUnknownFormat
 	}
-	if !p.validate() {
+	if !p.Valid() {
 		return nil, ErrUnknownFormat
 	}
 	if !p.Supported() {

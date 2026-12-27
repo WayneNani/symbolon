@@ -85,7 +85,7 @@ fun SymbolonScreens(
                     is Screen.AcceptAlarm -> AcceptAlarmScreen(state, vm)
                     Screen.Transparency -> TransparencyScreen(state, vm)
                     Screen.Report -> ReportScreen(state, vm)
-                    Screen.Settings -> SettingsScreen(state, vm)
+                    Screen.Settings -> SettingsScreen(state, vm, platform)
                     is Screen.Share -> ShareScreen(state, vm)
                     Screen.Links -> LinksScreen(state, vm)
                     Screen.AddDevice -> AddDeviceScreen(state, vm, platform)
@@ -103,9 +103,11 @@ fun SymbolonScreens(
                     is Screen.NewContact -> NewContactScreen(state, vm)
                     is Screen.Contact -> ContactScreen(screen.id, state, vm)
                     is OrgScreen -> OrgScreens(screen, state, vm)
+                    is EmergencyScreen -> EmergencyScreens(screen, state, vm)
                 }
             }
             state.removed?.let { RemovedDialog(it, vm::closeRemoved) }
+            state.backup?.let { BackupDialog(it, vm::closeBackup) }
             state.confirm?.let { ConfirmDialog(it, vm::confirm, vm::dismissConfirm) }
             state.broken?.let { BrokenChainDialog(it, state.brokenArmed, vm::answerBroken) }
         }
@@ -171,6 +173,7 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
         is Confirm.RevokeAgent -> Texts.revokeAgentQuestion(c.agent)
         is Confirm.Unshare -> SharingTexts.unshareQuestion(c)
         is OrgConfirm -> FamilyTexts.question(c)
+        is EmergencyConfirm -> EmergencyTexts.question(c)
         is Confirm.Decide -> Texts.decideQuestion(c.alert)
         Confirm.NewState -> Triple(
             "Mit dem Stand des Servers neu beginnen?",
@@ -179,11 +182,17 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
             "Neu beginnen",
         )
     }
+    var checked by remember(c) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(title) },
-        text = { Text(body, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = { TextButton(onClick = confirm) { Text(action) } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(body)
+                c.check?.let { CheckRow(it, checked) { on -> checked = on } }
+            }
+        },
+        confirmButton = { TextButton(onClick = confirm, enabled = checked || c.check == null) { Text(action) } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Abbrechen") } },
     )
 }
@@ -334,6 +343,7 @@ private fun VaultMenu(state: UiState, vm: AppViewModel) {
         DropdownMenuItem(text = { Text("Neuer Tresor") }, onClick = { open = false; vm.openNewVault() })
         DropdownMenuItem(text = { Text(SharingTexts.CONTACTS) }, onClick = { open = false; vm.openContacts() })
         DropdownMenuItem(text = { Text(FamilyTexts.TITLE) }, onClick = { open = false; vm.openOrgs() })
+        DropdownMenuItem(text = { Text(EmergencyTexts.TITLE) }, onClick = { open = false; vm.openEmergency() })
         DropdownMenuItem(
             text = {
                 val n = state.agents.size

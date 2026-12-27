@@ -198,6 +198,9 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
 
     override fun createItem(vaultId: String, draft: ItemDraft): String = call { app.createItem(vaultId, bind(draft)) }
 
+    override fun generateSshKey(vaultId: String, title: String, comment: String, kind: String): String =
+        call { app.generateSSHKey(vaultId, title, comment, kind) }
+
     override fun updateItem(itemId: String, draft: ItemDraft) = call { app.updateItem(itemId, bind(draft)) }
 
     override fun brokenChain(): BrokenChain? = call {
@@ -537,6 +540,38 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         call { app.withdrawProposal(orgId, proposalId, cancel) }
 
     override fun releaseOrg(orgId: String) = call { app.releaseOrg(orgId) }
+
+    override fun emergency(): EmergencyView = call {
+        val v = app.emergency()
+        val ts = v.trusts
+        val rs = v.requests
+        EmergencyView(
+            setup = v.setup?.let { EmergencySetup(strings(it.trustees), it.threshold.toInt(), it.waitDays.toInt(), it.ready) },
+            trusts = each(ts.len()) { i ->
+                ts.get(i).let { EmergencyTrust(it.accountID, it.name, it.threshold.toInt(), it.waitDays.toInt()) }
+            },
+            requests = each(rs.len()) { i ->
+                rs.get(i).let {
+                    EmergencyRequest(it.id, it.hash, it.state, it.ownerID, it.owner, it.requester, it.seen,
+                        it.releaseAt, it.shares.toInt(), it.needed.toInt())
+                }
+            },
+            incomplete = v.incomplete,
+        )
+    }
+
+    override fun setupEmergency(accountIds: List<String>, threshold: Int, days: Int) =
+        call { app.setupEmergency(accountIds.joinToString(" "), threshold.toLong(), days.toLong()) }
+
+    override fun finishEmergency() = call { app.finishEmergency() }
+
+    override fun revokeEmergency() = call { app.revokeEmergency() }
+
+    override fun requestEmergency(ownerId: String) = call { app.requestEmergency(ownerId) }
+
+    override fun approveEmergency(requestId: String, hash: String) = call { app.approveEmergency(requestId, hash) }
+
+    override fun backup(fd: Int): Backup = call { app.backup(fd.toLong()).let { Backup(it.code, strings(it.left)) } }
 
     override fun agentHints(): ByteArray = call { app.agentHints() }
 

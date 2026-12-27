@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { AgentBackend, AgentInfo, AgentSecretInfo } from '../backend/agent-types';
 import { useBackend } from '../backend/context';
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
@@ -9,6 +9,7 @@ import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { windowText } from './AgentApprovalDialog';
+import { AgentDialog, NewAgentDialog } from './AgentEditor';
 
 /** The "KI-Agenten" view of the sidebar, shown where the backend has agents (spec/23). */
 export function AgentsSection({ onChanged }: { onChanged: () => void }) {
@@ -24,6 +25,15 @@ export function AgentsView({ agents, onChanged }: { agents: AgentBackend; onChan
   const { t } = useI18n();
   const load = useCallback(() => agents.list(), [agents]);
   const { state, reload } = useAsync(load);
+  const [open, setOpen] = useState<AgentInfo | 'new' | null>(null);
+  const close = () => {
+    setOpen(null);
+  };
+  const done = () => {
+    close();
+    reload();
+    onChanged();
+  };
   return (
     <section aria-labelledby="agents-heading" className="flex min-h-0 flex-col gap-3.5 overflow-y-auto bg-page px-[22px] py-[18px]">
       <div>
@@ -32,6 +42,18 @@ export function AgentsView({ agents, onChanged }: { agents: AgentBackend; onChan
         </h2>
         <p className="m-0 text-sm text-muted">{t('agents.list.hint')}</p>
       </div>
+      <div>
+        <Button
+          variant="primary"
+          onClick={() => {
+            setOpen('new');
+          }}
+        >
+          {t('agents.new')}
+        </Button>
+      </div>
+      {open === 'new' && <NewAgentDialog agents={agents} onClose={close} onDone={done} />}
+      {open !== null && open !== 'new' && <AgentDialog agents={agents} agent={open} onClose={close} onDone={done} />}
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
       {state.status === 'ok' && state.data.length === 0 && (
@@ -44,6 +66,9 @@ export function AgentsView({ agents, onChanged }: { agents: AgentBackend; onChan
               key={agent.id}
               agent={agent}
               revoke={() => agents.revoke(agent.id)}
+              onEdit={() => {
+                setOpen(agent);
+              }}
               onChanged={() => {
                 reload();
                 onChanged();
@@ -58,7 +83,14 @@ export function AgentsView({ agents, onChanged }: { agents: AgentBackend; onChan
 
 const TONES = { active: 'ok', expired: 'warn', revoked: 'neutral' } as const;
 
-function AgentCard({ agent, revoke, onChanged }: { agent: AgentInfo; revoke: () => Promise<void>; onChanged: () => void }) {
+interface CardProps {
+  agent: AgentInfo;
+  revoke: () => Promise<void>;
+  onEdit: () => void;
+  onChanged: () => void;
+}
+
+function AgentCard({ agent, revoke, onEdit, onChanged }: CardProps) {
   const { t, date } = useI18n();
   const notify = useToast();
   const fail = useFailure();
@@ -94,6 +126,11 @@ function AgentCard({ agent, revoke, onChanged }: { agent: AgentInfo; revoke: () 
           </div>
           <div className="font-mono text-xs break-all text-muted">{t('agents.fingerprint', { fingerprint: agent.fingerprint })}</div>
         </div>
+        {!revoked && (
+          <Button aria-label={t('agents.edit.label', name)} onClick={onEdit}>
+            {t('agents.edit')}
+          </Button>
+        )}
         {revoked ? (
           <Button aria-label={t('agents.remove.label', name)} onClick={run}>
             {t('agents.remove')}

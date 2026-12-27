@@ -167,6 +167,9 @@ func TestAgentRegisterAgain(t *testing.T) {
 		!strings.Contains(out, "(secret)") || strings.Contains(out, "api.example.org") {
 		t.Fatalf("diff: %s", out)
 	}
+	// The server lists another bundle for the pinned machine: a key change, refused.
+	w.mbundles[machine] = crypto.GenerateAuthorityKeys().Bundle()
+	a.fail("another key", "", "agent", "register", "--secret", "forgejo=forgejo token@api.example.org", shortID(machine))
 }
 
 func TestAgentUsage(t *testing.T) {

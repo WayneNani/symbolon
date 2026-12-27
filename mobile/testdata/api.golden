@@ -25,6 +25,7 @@ func (*App).AgentRequests() (*AgentRequestList, error)
 func (*App).Agents() (*AgentList, error)
 func (*App).Alerts() (*AlertList, error)
 func (*App).AnswerBrokenChain(string, bool) (error)
+func (*App).ApproveEmergency(string, string) (error)
 func (*App).ApprovePairing(string) (error)
 func (*App).ApproveProposal(string, string) (*Approval, error)
 func (*App).AutofillCandidates(string, string) (*CandidateList, error)
@@ -33,6 +34,7 @@ func (*App).AutofillSave(string, string, string, string, string, string) (string
 func (*App).AutofillUpdate(string, string, string, string) (error)
 func (*App).AwaitConfirmation() (error)
 func (*App).AwaitPairing() (error)
+func (*App).Backup(int) (*Backup, error)
 func (*App).BrokenChain() (*BrokenChain, error)
 func (*App).CancelConfirmation() (error)
 func (*App).CancelIdPLogin() (error)
@@ -50,9 +52,12 @@ func (*App).CreateVault(string, string) (string, error)
 func (*App).DecideAgent(string, string, bool) (error)
 func (*App).DeclinePairing() (error)
 func (*App).Diff(string, int64, int64) (*DiffList, error)
+func (*App).Emergency() (*EmergencyView, error)
 func (*App).ExpectPairing() (error)
+func (*App).FinishEmergency() (error)
 func (*App).FinishIdPLogin(string) (*IdPLoginResult, error)
 func (*App).GeneratePassword() (string, error)
+func (*App).GenerateSSHKey(string, string, string, string) (string, error)
 func (*App).History(string) (*History, error)
 func (*App).IdPOrgs() (*IdPOrgList, error)
 func (*App).InviteMember(string) (string, error)
@@ -78,12 +83,14 @@ func (*App).RegisterPush(string, []byte, []byte) (error)
 func (*App).ReleaseOrg(string) (error)
 func (*App).RemoveAttachment(string, string) (error)
 func (*App).RemoveMember(string, string) (*Approval, error)
+func (*App).RequestEmergency(string) (error)
 func (*App).ResolveAlert(string, string) (error)
 func (*App).RestoreItem(string) (error)
 func (*App).RestoreVersion(string, int64) (error)
 func (*App).RevealDiffValue(string, int64, int64, string, bool) (string, error)
 func (*App).RevealField(string, string) (string, error)
 func (*App).RevokeAgent(string) (error)
+func (*App).RevokeEmergency() (error)
 func (*App).RevokeShareLink(string) (error)
 func (*App).SaveAttachment(string, string, int) (error)
 func (*App).SaveToPersonal(string, *ItemDraft) (string, error)
@@ -96,6 +103,7 @@ func (*App).SetSettings(int, int) (error)
 func (*App).SetWitnesses(string, int) (error)
 func (*App).Settings() (*Settings, error)
 func (*App).Setup() (*Setup, error)
+func (*App).SetupEmergency(string, int, int) (error)
 func (*App).ShareLinks() (*ShareLinkList, error)
 func (*App).ShareVault(string, string, string) (error)
 func (*App).ShareVaultWithGroup(string, string, string, string, string) (error)
@@ -128,6 +136,10 @@ func (*DeviceList).Get(int) (*Device)
 func (*DeviceList).Len() (int)
 func (*DiffList).Get(int) (*DiffEntry)
 func (*DiffList).Len() (int)
+func (*EmergencyRequestList).Get(int) (*EmergencyRequest)
+func (*EmergencyRequestList).Len() (int)
+func (*EmergencyTrustList).Get(int) (*EmergencyTrust)
+func (*EmergencyTrustList).Len() (int)
 func (*ExposedItemList).Get(int) (*ExposedItem)
 func (*ExposedItemList).Len() (int)
 func (*FieldList).Get(int) (*Field)
@@ -209,6 +221,7 @@ type App struct {}
 type Approval struct {Done bool; Approvals int; Needed int64}
 type Attachment struct {ID string; Name string; MediaType string; Size int64}
 type AttachmentList struct {}
+type Backup struct {Code string; Left *StringList}
 type BrokenChain struct {ID string; Vault string; Change int64; Hash string; Reason string}
 type Candidate struct {ItemID string; Title string; Username string}
 type CandidateList struct {}
@@ -222,6 +235,12 @@ type Device struct {ID string; Name string; Kind string; KeyStorage string; Curr
 type DeviceList struct {}
 type DiffEntry struct {ID string; Path string; FieldKind string; Label string; Kind string; Secret bool; Old string; New string}
 type DiffList struct {}
+type EmergencyRequest struct {ID string; Hash string; State string; OwnerID string; Owner string; Requester string; Seen string; ReleaseAt string; Shares int; Needed int}
+type EmergencyRequestList struct {}
+type EmergencySetup struct {Trustees *StringList; Threshold int; WaitDays int; Ready bool}
+type EmergencyTrust struct {AccountID string; Name string; Threshold int; WaitDays int}
+type EmergencyTrustList struct {}
+type EmergencyView struct {Setup *EmergencySetup; Trusts *EmergencyTrustList; Requests *EmergencyRequestList; Incomplete bool}
 type ExposedItem struct {Title string; Type string; KeyType string; Fingerprint string; Line string}
 type ExposedItemList struct {}
 type Field struct {ID string; Kind string; Label string; Concealed bool; Value string}

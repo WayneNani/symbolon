@@ -46,7 +46,7 @@ import space.symbolon.android.core.VaultMember
 
 /** One of several choices with its explanation, as one touch target. */
 @Composable
-private fun OptionRow(o: SharingTexts.Option, selected: Boolean, pick: (String) -> Unit) {
+internal fun OptionRow(o: SharingTexts.Option, selected: Boolean, pick: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) { pick(o.value) }.padding(vertical = 8.dp)) {
         RadioButton(selected, onClick = null)
         Column(Modifier.padding(start = 8.dp)) {

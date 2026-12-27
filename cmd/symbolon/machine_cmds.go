@@ -13,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // cmdMachine dispatches machine init|approve|accept|status (05 §10).
@@ -321,13 +322,8 @@ func (x *device) findMachine(ctx context.Context, which string) (*machine.Reques
 	if name == "" {
 		name = "<name>"
 	}
-	acct := x.f.Handle
-	if acct == "" {
-		acct = x.d.Log().Account().String()
-	}
 	fmt.Fprintln(x.e.stdout, "Machine window open for 10 minutes. On the machine run:")
-	fmt.Fprintf(x.e.stdout, "  symbolon machine init --server %s --account %s --trust %s --name %s\n", x.f.Server, acct,
-		crypto.Fingerprint(x.d.Log().GenesisKid()), name)
+	fmt.Fprintf(x.e.stdout, "  %s\n", x.layer().MachineInit(x.f.Server, x.f.Handle, name))
 	fmt.Fprintln(x.e.stdout, "Waiting for the machine's request...")
 	err = waitFor(ctx, x.e, func() (bool, error) {
 		req, err = x.waitingMachine(ctx, which)
@@ -339,19 +335,12 @@ func (x *device) findMachine(ctx context.Context, which string) (*machine.Reques
 // waitingMachine returns the open request whose name or id prefix matches (any one if which is empty), nil if there
 // is none, and a usage error if several match.
 func (x *device) waitingMachine(ctx context.Context, which string) (*machine.Request, error) {
-	reqs, err := x.conn.ListMachineRequests(ctx)
+	reqs, err := devicelayer.WaitingMachines(ctx, x.conn)
 	if err != nil {
 		return nil, err
 	}
 	var found []*machine.Request
-	for _, r := range reqs {
-		req, err := machine.DecodeRequest(string(r.Request))
-		if err != nil {
-			continue
-		}
-		if req.Machine != r.Machine { // the server filed the request under another machine id
-			continue
-		}
+	for _, req := range reqs {
 		if which == "" || which == req.Name || prefixOf(req.Machine, which) {
 			found = append(found, req)
 		}

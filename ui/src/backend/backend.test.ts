@@ -695,7 +695,7 @@ describe('FakeBackend attachments', () => {
 describe('FakeBackend setup and sync', () => {
   it('pairs only a new installation with complete input', async () => {
     const fake = new FakeBackend({ setup: 'new', now: () => NOW });
-    expect(await fake.getSetup()).toEqual({ kind: 'new', keyStore: 'secret-service', code: null });
+    expect(await fake.getSetup()).toEqual({ kind: 'new', keyStore: 'secret-service', code: null, accounts: [] });
     for (const request of [
       { server: 'http://x', handle: 'a', deviceName: 'd', rpId: '' },
       { server: 'https://x', handle: ' ', deviceName: 'd', rpId: '' },

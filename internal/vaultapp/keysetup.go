@@ -385,7 +385,7 @@ func (a *App) discardSetup() error {
 	}
 	// The record first: once it is gone the device is new, and a journal or a mark left by a failure after it is
 	// ignored (the next setup overwrites both); a failure before it keeps the setup discardable.
-	if err := os.Remove(filepath.Join(a.cfg.Dir, fileDevice)); err != nil {
+	if err := os.Remove(filepath.Join(a.dir, fileDevice)); err != nil {
 		return err
 	}
 	if err := a.files().Save(fileSetup, []byte{}); err != nil {
@@ -400,7 +400,7 @@ func (a *App) markRefused(refused bool) error {
 	if refused {
 		return a.files().Save(fileSetupRefused, []byte{1})
 	}
-	if err := os.Remove(filepath.Join(a.cfg.Dir, fileSetupRefused)); !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(filepath.Join(a.dir, fileSetupRefused)); !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

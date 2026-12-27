@@ -134,7 +134,9 @@ func (o *other) approve(code string) error {
 
 // memNet is the Connector over the memserver; its fields inject failures.
 type memNet struct {
-	reads                          []client.AuditRecord // what VaultAudit answers; nil: what the server recorded
+	window                         bool                    // the machine window was opened
+	asking                         []client.MachineRequest // the machines that wait
+	reads                          []client.AuditRecord    // what VaultAudit answers; nil: what the server recorded
 	w                              *world
 	handles                        map[string]logs.ID
 	resolveErr, anonErr, signInErr error
@@ -169,11 +171,15 @@ type memNet struct {
 	// request and emergencyErr the listing.
 	registrations         func(sync.Registrations) (sync.Registrations, error)
 	vetoErr, emergencyErr error
+	setupErr              error // fails the upload of an emergency setup
+	sharesCut             bool  // the list of emergency shares is incomplete
 	emergencies           func(sync.EmergencyRequestList) sync.EmergencyRequestList
 	// deletionErr refuses the deletion of the account.
 	deletionErr error
 	// onRevoke runs after an authority was revoked (the server goes down right after, say).
 	onRevoke func()
+	// onAnonymous runs before the server answers without a session.
+	onAnonymous func()
 	// createErr fails CreateAccount; rpID is the RP ID the server reports ("" the default), rpErr fails asking for it.
 	createErr, rpErr error
 	rpID             string
@@ -206,6 +212,9 @@ type memNet struct {
 }
 
 func (n *memNet) Anonymous(context.Context, string) (sync.Transport, error) {
+	if n.onAnonymous != nil {
+		n.onAnonymous()
+	}
 	if n.anonErr != nil {
 		return nil, n.anonErr
 	}
@@ -317,6 +326,42 @@ func (c *memConn) ListMachines(context.Context) ([]client.RegisteredMachine, err
 		out = append(out, client.RegisteredMachine{Machine: id, Bundle: b})
 	}
 	return out, nil
+}
+
+func (c *memConn) OpenMachineWindow(context.Context) error {
+	err := c.hit()
+	c.n.window = c.n.window || err == nil
+	return err
+}
+
+func (c *memConn) ListMachineRequests(context.Context) ([]client.MachineRequest, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.n.asking, nil
+}
+
+func (c *memConn) RegisterMachine(_ context.Context, m logs.ID, b *crypto.Bundle) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	c.n.w.srv.RegisterAgent(m, c.Account(), b)
+	return nil
+}
+
+func (c *memConn) CompleteMachineRequest(_ context.Context, m logs.ID, _ []byte) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	c.n.asking = slices.DeleteFunc(c.n.asking, func(r client.MachineRequest) bool { return r.Machine == m })
+	return nil
+}
+
+func (c *memConn) ExportServerData(context.Context) ([]byte, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return []byte(`{"format":"symbolon-server-export"}`), nil
 }
 
 func (c *memConn) VaultAudit(ctx context.Context, v logs.ID, limit int) ([]client.AuditRecord, error) {
@@ -625,6 +670,7 @@ type fakeDesktop struct {
 	openPath string
 	savePath string
 	dlgErr   error
+	onSave   func() // runs while the dialog for a file to save is open
 }
 
 func (d *fakeDesktop) OpenURL(u string) error {
@@ -632,8 +678,13 @@ func (d *fakeDesktop) OpenURL(u string) error {
 	return d.openErr
 }
 
-func (d *fakeDesktop) OpenFile(string) (string, error)         { return d.openPath, d.dlgErr }
-func (d *fakeDesktop) SaveFile(string, string) (string, error) { return d.savePath, d.dlgErr }
+func (d *fakeDesktop) OpenFile(string) (string, error) { return d.openPath, d.dlgErr }
+func (d *fakeDesktop) SaveFile(string, string) (string, error) {
+	if d.onSave != nil {
+		d.onSave()
+	}
+	return d.savePath, d.dlgErr
+}
 
 // memStore is a key store in memory that records prompts (Load) and can refuse them.
 type memStore struct {
@@ -989,6 +1040,29 @@ func (c *memConn) ListEmergencyRequests(ctx context.Context) (sync.EmergencyRequ
 		l = c.n.emergencies(l)
 	}
 	return l, err
+}
+
+func (c *memConn) CreateEmergencySetup(ctx context.Context, s sync.EmergencySetup) error {
+	if err := errors.Join(c.hit(), c.n.setupErr); err != nil {
+		return err
+	}
+	return c.Session.CreateEmergencySetup(ctx, s)
+}
+
+func (c *memConn) ListEmergencyShares(ctx context.Context, owner logs.ID) (sync.EmergencyShareList, error) {
+	if err := c.hit(); err != nil {
+		return sync.EmergencyShareList{}, err
+	}
+	l, err := c.Session.ListEmergencyShares(ctx, owner)
+	l.Truncated = l.Truncated || c.n.sharesCut
+	return l, err
+}
+
+func (c *memConn) ListEmergencyReleases(ctx context.Context, id logs.ID) ([]sync.EmergencyRelease, error) {
+	if err := c.hit(); err != nil {
+		return nil, err
+	}
+	return c.Session.ListEmergencyReleases(ctx, id)
 }
 
 func (c *memConn) VetoEmergencyRequest(ctx context.Context, id logs.ID) error {

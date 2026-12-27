@@ -1,3 +1,4 @@
+import { AccountSwitch } from './AccountSwitch';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
 import { errorCode, type BackendErrorCode, type SetupState } from '../backend/types';
@@ -182,6 +183,7 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
           {title}
         </h1>
         {children}
+        <AccountSwitch />
       </section>
     </main>
   );

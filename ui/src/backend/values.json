@@ -33,6 +33,7 @@
     "witness-stale"
   ],
   "errorCodes": [
+    "account-open",
     "broken-heads",
     "cancelled",
     "changed",

@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -40,8 +43,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.Backup
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.Settings
 
 /*
  * The screens of OI-89 and OI-203 (German like the desktop UI). Every button that repeats on a screen says what it
@@ -135,6 +140,25 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
         item {
             OutlinedTextField(e.title, { t -> vm.edit { it.copy(title = t) } }, label = { Text("Titel") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        if (e.itemId == null && e.type == "ssh-key") {
+            items(Texts.SSH_MODES) { o ->
+                OptionRow(o, o.value == if (e.newKey == null) "paste" else "generate") { mode ->
+                    vm.edit { it.copy(newKey = if (mode == "generate") NewSshKey() else null, lost = false) }
+                }
+            }
+        }
+        if (e.newKey != null) {
+            item {
+                Choice("Schlüsseltyp", Texts.SSH_KINDS.first { it.first == e.newKey.kind }.second, Texts.SSH_KINDS) { k ->
+                    vm.edit { it.copy(newKey = it.newKey?.copy(kind = k)) }
+                }
+            }
+            item {
+                OutlinedTextField(e.newKey.comment, { c -> vm.edit { it.copy(newKey = it.newKey?.copy(comment = c)) } },
+                    label = { Text("Kommentar (freiwillig)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            return@LazyColumn // the core makes everything else
         }
         if (s.urls) {
             item {
@@ -533,22 +557,52 @@ fun ReportScreen(state: UiState, vm: AppViewModel) {
 // Settings (device-local, sealed under K_state).
 
 @Composable
-fun SettingsScreen(state: UiState, vm: AppViewModel) {
+fun SettingsScreen(state: UiState, vm: AppViewModel, platform: PlatformActions) {
     TopBar(vm)
     Heading("Einstellungen")
-    val s = state.settings ?: return
-    var idle by remember(s) { mutableStateOf(s.idleLockMinutes.toString()) }
-    var clip by remember(s) { mutableStateOf(s.clipboardSeconds.toString()) }
-    val idleN = idle.trim().toIntOrNull()?.takeIf { it in AppViewModel.IDLE_MINUTES }
-    val clipN = clip.trim().toIntOrNull()?.takeIf { it in AppViewModel.CLIPBOARD_SECONDS }
-    Small("Diese Einstellungen gelten nur für dieses Gerät.")
-    OutlinedTextField(idle, { idle = it }, label = { Text("Sperren nach Leerlauf (Minuten, 1 bis 60)") },
-        singleLine = true, isError = idleN == null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(clip, { clip = it }, label = { Text("Zwischenablage leeren nach (Sekunden, 10 bis 120)") },
-        singleLine = true, isError = clipN == null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-    Small("Die App sperrt außerdem, sobald der Bildschirm ausgeht.")
-    Button(onClick = { vm.saveSettings(idleN ?: return@Button, clipN ?: return@Button) },
-        enabled = idleN != null && clipN != null && !state.busy) { Text("Speichern") }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        state.settings?.let { item { DeviceSettings(it, state.busy, vm) } }
+        item { SubHeading(Texts.BACKUP) }
+        item { Text(Texts.BACKUP_HINT) }
+        item { OutlinedButton(onClick = platform.saveBackup, enabled = !state.busy) { Text("Sicherung speichern …") } }
+    }
+}
+
+/** The code of a new backup (spec/05 EX-3). It cannot be copied, and only the user who has it goes on. */
+@Composable
+fun BackupDialog(b: Backup, close: () -> Unit) {
+    var noted by remember(b) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (noted) close() },
+        title = { Text("Sicherung gespeichert") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(Texts.BACKUP_BODY)
+                Text(b.code, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                if (b.left.isNotEmpty()) Problem(Texts.backupLeft(b.left))
+                CheckRow("Ich habe den Code aufgeschrieben", noted) { noted = it }
+            }
+        },
+        confirmButton = { TextButton(onClick = close, enabled = noted) { Text("Fertig") } },
+    )
+}
+
+@Composable
+private fun DeviceSettings(s: Settings, busy: Boolean, vm: AppViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        var idle by remember(s) { mutableStateOf(s.idleLockMinutes.toString()) }
+        var clip by remember(s) { mutableStateOf(s.clipboardSeconds.toString()) }
+        val idleN = idle.trim().toIntOrNull()?.takeIf { it in AppViewModel.IDLE_MINUTES }
+        val clipN = clip.trim().toIntOrNull()?.takeIf { it in AppViewModel.CLIPBOARD_SECONDS }
+        Small("Diese Einstellungen gelten nur für dieses Gerät.")
+        OutlinedTextField(idle, { idle = it }, label = { Text("Sperren nach Leerlauf (Minuten, 1 bis 60)") },
+            singleLine = true, isError = idleN == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(clip, { clip = it }, label = { Text("Zwischenablage leeren nach (Sekunden, 10 bis 120)") },
+            singleLine = true, isError = clipN == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        Small("Die App sperrt außerdem, sobald der Bildschirm ausgeht.")
+        Button(onClick = { vm.saveSettings(idleN ?: return@Button, clipN ?: return@Button) },
+            enabled = idleN != null && clipN != null && !busy) { Text("Speichern") }
+    }
 }

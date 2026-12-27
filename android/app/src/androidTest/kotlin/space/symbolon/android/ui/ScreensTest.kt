@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -251,6 +252,101 @@ class ScreensTest {
         compose.onNodeWithText("Einstellungen").performScrollTo().performClick()
         waitFor("Diese Einstellungen gelten nur für dieses Gerät.")
         screen("12-settings")
+    }
+
+    /** The code of a new backup stands until the user wrote it down (spec/05 EX-3). */
+    @Test
+    fun backup() {
+        val vm = show(FakeBackend().apply { unlock() })
+        waitFor("Mail")
+        vm.openSettings()
+        waitFor(Texts.BACKUP)
+        compose.onNodeWithText("Sicherung speichern …").performScrollTo().assertIsDisplayed()
+        vm.saveBackup({ 9 }, {})
+        waitFor(FakeBackend.BACKUP_CODE)
+        compose.onNodeWithText(Texts.backupLeft(listOf("Verein"))).assertIsDisplayed()
+        compose.onNodeWithText("Fertig").assertIsNotEnabled()
+        screen("42-backup")
+        compose.onNodeWithText("Ich habe den Code aufgeschrieben").performClick()
+        compose.onNodeWithText("Fertig").performClick()
+        compose.waitUntilDoesNotExist(hasText(FakeBackend.BACKUP_CODE), TIMEOUT)
+    }
+
+    /** A new SSH key needs a title only; a pasted one has the fields of the type (spec/09 SA-17). */
+    @Test
+    fun newSshKey() {
+        val b = FakeBackend().apply { unlock() }
+        val vm = show(b)
+        waitFor("Mail")
+        vm.newItem()
+        waitFor("Neuer Eintrag")
+        compose.onNodeWithText("Typ: Login").performClick()
+        compose.onNodeWithText("SSH-Schlüssel").performClick()
+        waitFor("Neuen Schlüssel erzeugen")
+        compose.onNodeWithText("Notizen").assertDoesNotExist()
+        compose.onNodeWithText("Vorhandenen einfügen").performClick()
+        scrollTo(hasSetTextAction() and hasText("Notizen"))
+        scrollTo(hasText("Neuen Schlüssel erzeugen")).performClick()
+        compose.onNodeWithText("Schlüsseltyp: Ed25519 (empfohlen)").performClick()
+        compose.onNodeWithText("ECDSA P-256").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Titel")).performTextReplacement("Server")
+        scrollTo(hasSetTextAction() and hasText("Kommentar (freiwillig)")).performTextReplacement("handy")
+        screen("43-ssh-key")
+        compose.onNodeWithText("Speichern").performClick()
+        waitFor("Gespeichert.")
+        assertTrue(b.calls.toString(), "ssh-key v Server 'handy' ecdsa" in b.calls)
+    }
+
+    /** The requests, an approval that needs a tick, a request of the own account and the end of the own access (spec/12). */
+    @Test
+    fun emergencyAccess() {
+        val b = FakeBackend().apply { emergency = FakeBackend.emergencyAccess; unlock() }
+        openMenu(b, EmergencyTexts.TITLE, EmergencyTexts.UNFINISHED)
+        screen("44-emergency")
+        compose.onNodeWithText(EmergencyTexts.FINISH).performClick()
+        waitFor("Bereit")
+        scrollTo(hasContentDescription("ida möchte an das Konto von tom: Freigeben …")).performClick()
+        waitFor("Anteil für ida freigeben?")
+        compose.onNodeWithText("Freigeben").assertIsNotEnabled()
+        screen("45-approve")
+        compose.onNodeWithText("Ich habe versucht, tom zu erreichen").performScrollTo().performClick()
+        compose.onNodeWithText("Freigeben").performClick()
+        waitFor(EmergencyTexts.APPROVED)
+        assertTrue(b.calls.toString(), "emergency-approve r2" in b.calls)
+        scrollTo(hasContentDescription("tom: ${EmergencyTexts.REQUEST}")).performClick()
+        waitFor("Zugang zum Konto von tom anfragen?")
+        compose.onNode(hasText("Anfragen") and hasClickAction()).performClick() // the heading has the same text
+        waitFor(EmergencyTexts.REQUESTED)
+        scrollTo(hasText("1 von 2 Anteilen da"))
+        screen("46-requests")
+        scrollTo(hasContentDescription("mara möchte an dein Konto: Ablehnen …")).performClick()
+        waitFor("Notfallzugang aufheben?")
+        compose.onNodeWithText("Aufheben").performClick()
+        waitFor(EmergencyTexts.REVOKED)
+        scrollTo(hasText("Einrichten …")).assertIsDisplayed()
+    }
+
+    /** Only compared contacts can become trustees, at least two of them (spec/12 EA-2). */
+    @Test
+    fun emergencySetup() {
+        val b = FakeBackend().apply { unlock() }
+        val vm = openMenu(b, EmergencyTexts.TITLE, "Einrichten …")
+        compose.onNodeWithText("Einrichten …").performClick()
+        waitFor(EmergencyTexts.TOO_FEW)
+        vm.back()
+        waitFor("Einrichten …")
+        b.contacts = b.contacts.map { it.copy(pin = "verified") }
+        compose.onNodeWithText("Einrichten …").performClick()
+        waitFor(EmergencyTexts.PEOPLE)
+        scrollTo(hasText("mara")).performClick()
+        scrollTo(hasText("Einrichten")).assertIsNotEnabled()
+        scrollTo(hasText("tom")).performClick()
+        scrollTo(hasText("Wartezeit: 14 Tage")).performClick()
+        compose.onNodeWithText("30 Tage").performClick()
+        screen("47-emergency-setup")
+        scrollTo(hasText("Einrichten")).performClick()
+        waitFor("2 von 2 müssen zustimmen · 30 Tage Wartezeit")
+        assertTrue(b.calls.toString(), b.calls.any { it.startsWith("emergency-setup c1,c2 2 30") })
     }
 
     /** A waiting vault: who shares it, the safety number, a name, then the acceptance (spec/05 SH-11). */
@@ -510,12 +606,16 @@ class ScreensTest {
         compose.waitUntilDoesNotExist(hasText(FamilyTexts.STUCK), TIMEOUT)
     }
 
-    private fun openFamily(b: FakeBackend, first: String) {
-        show(b)
+    private fun openFamily(b: FakeBackend, first: String) = openMenu(b, FamilyTexts.TITLE, first)
+
+    /** Opens [entry] of the menu and waits for [first] on its screen. */
+    private fun openMenu(b: FakeBackend, entry: String, first: String): AppViewModel {
+        val vm = show(b)
         waitFor("Tresor")
         compose.onNodeWithText("Menü").performClick()
-        compose.onNodeWithText(FamilyTexts.TITLE).performClick()
+        compose.onNodeWithText(entry).performScrollTo().performClick()
         waitFor(first)
+        return vm
     }
 
     private fun scrollTo(m: SemanticsMatcher): SemanticsNodeInteraction {

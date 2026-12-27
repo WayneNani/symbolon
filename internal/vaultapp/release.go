@@ -33,6 +33,7 @@ type ReleaseResult struct {
 // head names the roles, the release the waiting entries).
 func (s *session) syncAdminOrg(ctx context.Context, id logs.ID) (*logs.OrgLog, *sync.Release, error) {
 	o, err := s.eng.SyncOrg(ctx, id)
+	s.noteFault(ctx, id, err)
 	if !errors.Is(err, logs.ErrAnchorPending) {
 		return o, nil, err
 	}

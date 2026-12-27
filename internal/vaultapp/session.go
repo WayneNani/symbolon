@@ -124,6 +124,9 @@ type session struct {
 	offered     map[logs.ID]logs.AccountRef
 	// alerts is the notification area's state (alerts.go).
 	alerts alertState
+	// fork and logForks are the forks as the user saw them last (fork.go, logfork.go): only those are accepted or resolved.
+	fork     *sync.Fork
+	logForks map[logs.LogID]sync.LogFork
 }
 
 // wipe drops the key material that this package holds itself (07 KS-5); the rest becomes unreachable with the
@@ -159,6 +162,7 @@ func (s *session) personal() logs.ID {
 func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	online := s.local == nil
 	if _, err := s.eng.SyncAccount(ctx); err != nil {
+		s.alerts.behind = s.alerts.behind || errors.Is(err, sync.ErrRollback) // a fork: Forked
 		return nil, err
 	}
 	l := s.layer()
@@ -175,8 +179,14 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 		return nil, err
 	}
 	l.ResumeSharing(ctx) // SH-9; only a writable device
-	if _, err := s.eng.SyncVault(ctx, s.personal()); err != nil {
-		return nil, err
+	s.alerts.forks, s.alerts.behind = nil, false
+	_, err = s.eng.SyncVault(ctx, s.personal())
+	if s.reanchor && errors.Is(err, logs.ErrAnchorPending) {
+		err = nil // the re-anchoring shows what waits (05 §6 step 5)
+	}
+	if err != nil {
+		s.noteFault(ctx, s.personal(), err)
+		return nil, personalFault{err}
 	}
 	personal := plains(s.read(s.personal())) // read once: the directory and the org records
 	orgs := devicelayer.Orgs(personal)
@@ -195,7 +205,13 @@ func (s *session) refresh(ctx context.Context) (failed []logs.ID, err error) {
 	anchor := !s.reanchor
 	if anchor {
 		l.ResumePersonalAnchor(ctx)
-		s.alerts.invited = l.ResumeOrgAnchors(ctx)
+		s.alerts.invited = nil
+		for _, o := range l.ResumeOrgAnchors(ctx) {
+			if errors.Is(o.Err, sync.ErrInvited) {
+				s.alerts.invited = append(s.alerts.invited, o.Org)
+			}
+			s.noteFault(ctx, o.ID, o.Err)
+		}
 	}
 	s.alerts.settle = nil
 	if pending, _ := s.eng.OwesRotation(s.personal()); pending { // LoadKeyring could not complete it
@@ -309,11 +325,13 @@ func (s *session) gossip(ctx context.Context) error {
 
 // save writes the device record with the current saved device state (fresh wraps every time), unless another process
 // changed the client state it belongs to (07 CS-4a).
-func (s *session) save() error {
+func (s *session) save() error { return s.saveAs(s.d.Saved()) }
+
+func (s *session) saveAs(saved *account.Saved) error {
 	if err := s.eng.CheckStored(); err != nil {
 		return err
 	}
-	s.rec.Saved = devicelayer.SealSaved(s.kek, s.rec.Authority, s.d.Saved().Encode())
+	s.rec.Saved = devicelayer.SealSaved(s.kek, s.rec.Authority, saved.Encode())
 	return s.app.saveRecord(s.rec)
 }
 

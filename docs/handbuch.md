@@ -594,7 +594,8 @@ Kurz, mit Verweis auf die Anleitungen:
 ### Rollback, fehlende Einträge, Fork
 
 Zeigt der Server einen älteren Stand, lässt er Einträge weg oder zeigt er ein Log, das von deinem abweicht, stoppt
-die CLI mit `SECURITY: …`. Schreiben ist dann gesperrt. Was du tust:
+die CLI mit `SECURITY: …`; die Apps zeigen einen Alarm unter „Meldungen“. Schreiben ist dann gesperrt. Was du tust (in den
+Apps über „Vergleichen …“ in der Meldung):
 
 1. **Nichts überstürzen.** Lesen geht weiter.
 2. Beim Betreiber nachfragen, ob der Server aus einem Backup zurückgespielt wurde. Das sieht für Clients genauso aus
@@ -631,7 +632,7 @@ Details: [cli.md](cli.md), „Beschädigte Änderungen“, und [desktop.md](desk
 Hat der Betreiber den Server aus einem älteren Backup zurückgespielt **und dir das mitgeteilt** (mit dem Zeitpunkt
 des Backups), meldet dein Gerät einen Rollback, weil es neuere Einträge kennt als der Server. Diese Einträge hält dein
 Gerät noch (eine geprüfte Kopie des eigenen Konto-Logs und die letzten Einträge jedes Tresor- und Org-Logs) und kann
-sie wieder hochladen:
+sie wieder hochladen: in den Apps mit „Fehlendes hochladen …“ in der Meldung, in der CLI mit
 
 ```sh
 symbolon reupload

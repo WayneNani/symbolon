@@ -16,11 +16,14 @@ func (*AgentSecretList).Get(int) (*AgentSecret)
 func (*AgentSecretList).Len() (int)
 func (*AlertList).Get(int) (*Alert)
 func (*AlertList).Len() (int)
+func (*App).AcceptAccountFork() (error)
 func (*App).AcceptContactResolution(string, string) (error)
 func (*App).AcceptKeyChange(string, string) (error)
+func (*App).AcceptLogFork(string) (error)
 func (*App).AcceptSubmission(string, int, string) (string, error)
 func (*App).AcceptVaultOwner(string, string) (error)
 func (*App).Account() (*Account, error)
+func (*App).AccountFork() (*AccountFork, error)
 func (*App).AccountHistory() (*AccountHistory, error)
 func (*App).AddAttachment(string, int, string) (*Attachment, error)
 func (*App).AddContact(string) (*Contact, error)
@@ -87,6 +90,7 @@ func (*App).ListItems(string, string, string, string) (*ItemList, error)
 func (*App).ListTrash() (*TrashList, error)
 func (*App).Lock() ()
 func (*App).LockState() (string)
+func (*App).LogFork(string) (*LogFork, error)
 func (*App).MeetApplicant(string, string) (*Contact, error)
 func (*App).MoveToTrash(string) (error)
 func (*App).NewRecoveryCodes() (*RecoverySheet, error)
@@ -112,9 +116,12 @@ func (*App).RequestAccess(string, string, string, string, bool) (error)
 func (*App).RequestEmergency(string) (error)
 func (*App).RequestInbox() (*SubmissionList, error)
 func (*App).RequestLinks() (*RequestLinkList, error)
+func (*App).ResolveAccountFork(string, string) (error)
 func (*App).ResolveAlert(string, string) (error)
+func (*App).ResolveLogFork(string) (*Approval, error)
 func (*App).RestoreItem(string) (error)
 func (*App).RestoreVersion(string, int64) (error)
+func (*App).Reupload() (*ReuploadResult, error)
 func (*App).RevealDiffValue(string, int64, int64, string, bool) (string, error)
 func (*App).RevealField(string, string) (string, error)
 func (*App).RevealSubmissionValue(string, int, int) (string, error)
@@ -180,6 +187,12 @@ func (*FieldList).Get(int) (*Field)
 func (*FieldList).Len() (int)
 func (*FindingList).Get(int) (*Finding)
 func (*FindingList).Len() (int)
+func (*ForkChangeList).Get(int) (*ForkChange)
+func (*ForkChangeList).Len() (int)
+func (*ForkFactList).Get(int) (*ForkFact)
+func (*ForkFactList).Len() (int)
+func (*ForkSignerList).Get(int) (*ForkSigner)
+func (*ForkSignerList).Len() (int)
 func (*IdPOrgList).Get(int) (*IdPOrg)
 func (*IdPOrgList).Len() (int)
 func (*ItemDraft).AddField(string, string, string) ()
@@ -189,6 +202,8 @@ func (*ItemDraft).KeepField(string, string, string) ()
 func (*ItemDraft).SetTotpSecret(string) ()
 func (*ItemList).Get(int) (*ItemSummary)
 func (*ItemList).Len() (int)
+func (*LogChangeList).Get(int) (*LogChange)
+func (*LogChangeList).Len() (int)
 func (*OrgGroupList).Get(int) (*OrgGroup)
 func (*OrgGroupList).Len() (int)
 func (*OrgList).Get(int) (*Org)
@@ -205,6 +220,8 @@ func (*RequestLinkDraft).AddField(string, bool) ()
 func (*RequestLinkDraft).SetPassword(string) ()
 func (*RequestLinkList).Get(int) (*RequestLink)
 func (*RequestLinkList).Len() (int)
+func (*ReuploadFailureList).Get(int) (*ReuploadFailure)
+func (*ReuploadFailureList).Len() (int)
 func (*ShareLinkDraft).AddField(string) ()
 func (*ShareLinkDraft).AllowPrivateKey() ()
 func (*ShareLinkDraft).SetPassword(string) ()
@@ -259,6 +276,7 @@ interface SecurityKeys.Open(int) (SecurityKey, error)
 interface URLOpener.OpenURL(string) (error)
 type AccessRequest struct {VaultID string; RequestID string; Hash string; AccountID string; Role string; Until string; Unmatched bool}
 type Account struct {Handle string; Server string; Device string}
+type AccountFork struct {Since string; Own *ForkChangeList; Served *ForkChangeList; Resolved bool; Resolvable bool; Signers *ForkSignerList}
 type AccountHistory struct {Head string; Own string}
 type Agent struct {ID string; Name string; Fingerprint string; Vault string; State string; ExpiresAt string; Secrets *AgentSecretList}
 type AgentHint struct {Agent string; Handle string; Destination string; Purpose string}
@@ -304,6 +322,12 @@ type Field struct {ID string; Kind string; Label string; Concealed bool; Value s
 type FieldList struct {}
 type Finding struct {ItemID string; VaultID string; Title string; Category string; Detail int64}
 type FindingList struct {}
+type ForkChange struct {Change *Change; Signers string; At string}
+type ForkChangeList struct {}
+type ForkFact struct {Kind string; Name string; Detail string}
+type ForkFactList struct {}
+type ForkSigner struct {ID string; Name string; Kind string}
+type ForkSignerList struct {}
 type History struct {Versions *VersionList; Withheld bool}
 type IdPLoginResult struct {ValidUntil string; Enforced bool; SubjectChanged bool}
 type IdPOrg struct {OrgID string; Name string; Issuer string; ValidUntil string; Valid bool}
@@ -312,6 +336,9 @@ type Item struct {ID string; VaultID string; Type string; Title string; URLs *St
 type ItemDraft struct {}
 type ItemList struct {}
 type ItemSummary struct {ID string; VaultID string; Type string; Title string; Subtitle string; Badges *StringList; Favorite bool; CopyFieldID string}
+type LogChange struct {Type string; Subject string; Signers string; At string}
+type LogChangeList struct {}
+type LogFork struct {Kind string; Name string; OwnHead string; ServedHead string; Own *LogChangeList; Served *LogChange; Lost *ForkFactList; Carried *ForkFactList; Readmitted *WaitingChangeList; Forged *LogChangeList; Suspect *WaitingChangeList; Incomplete bool; Resolved bool; ResolvedBy string; Resolvable bool; Threshold int64}
 type Login struct {Username string; Password string}
 type Org struct {ID string; Name string; Role string}
 type OrgGroup struct {ID string; Name string; Members *StringList; Managers *StringList}
@@ -336,6 +363,9 @@ type RemovalPreview struct {Changes *WaitingChangeList; Unknown bool}
 type RequestLink struct {ID string; State string; Purpose string; VaultName string; ExpiresAt string; MaxSubmissions int; Submissions int}
 type RequestLinkDraft struct {}
 type RequestLinkList struct {}
+type ReuploadFailure struct {Name string; Code string}
+type ReuploadFailureList struct {}
+type ReuploadResult struct {Uploaded int; Failed *ReuploadFailureList; Problem string}
 type SecurityReport struct {Exposed int; Reused int; Weak int; Old int; TotpCapable int; PasskeyCapable int; BreachStatus string; BreachChecked int; BreachTotal int; RecoveryRemaining int; RecoveryTotal int; Findings *FindingList; Devices *DeviceList}
 type Settings struct {IdleLockMinutes int; ClipboardSeconds int}
 type Setup struct {Kind string; KeyStore string; Code string}

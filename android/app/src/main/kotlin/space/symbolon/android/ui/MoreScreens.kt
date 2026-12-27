@@ -392,12 +392,16 @@ private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
                 "complete" -> Button(onClick = { vm.complete(a.id) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "$title: Schlüssel erneuern …" },
                 ) { Text("Schlüssel erneuern …") }
-                else -> if (a.kind == "vault-waits") {
-                    Button(onClick = { vm.openRelease(a) }, enabled = !busy,
-                        modifier = Modifier.semantics { contentDescription = "$title: Freigeben …" },
-                    ) { Text("Freigeben …") }
-                } else {
-                    Small("Verschwindet, sobald die Ursache behoben ist.")
+                else -> {
+                    val (label, act) = when (a.kind) {
+                        "vault-waits" -> "Freigeben …" to { vm.openRelease(a) }
+                        "account-fork", "log-fork" -> ForkTexts.COMPARE to { vm.openFork(a) }
+                        "server-behind" -> "${ForkTexts.UPLOAD_LOST} …" to { vm.askReupload(a) }
+                        else -> return@Column Small("Verschwindet, sobald die Ursache behoben ist.")
+                    }
+                    Button(onClick = { act() }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "$title: $label" }) {
+                        Text(label)
+                    }
                 }
             }
         }

@@ -16,9 +16,7 @@ import (
 // branch to keep is always the one the server serves: the server appends only to its own head, so a resolution of
 // another branch could not be uploaded.
 type Resolution struct {
-	Fork // the first differing seq, both entries there with their signers (Own: the abandoned branch's entry)
-	// Keep is the served branch from genesis, validated.
-	Keep []*logs.Entry
+	Fork // the first differing seq, both entries there with their signers (Own: the abandoned branch's entry), and Keep
 	// Abandoned is the abandoned branch from genesis when it is not this device's copy (a fork another device
 	// reported, given by the caller); nil when this device leaves its own branch.
 	Abandoned []*logs.Entry
@@ -86,8 +84,7 @@ func (e *Engine) PrepareResolution(ctx context.Context, d *account.Device, aband
 		}
 		mine, _ := left.Entry(f)
 		r.Fork = Fork{Seq: f, Own: mine, Served: served[f], OwnSigners: signers(left, mine),
-			ServedSigners: signers(left, served[f])}
-		r.Keep = served
+			ServedSigners: signers(left, served[f]), Keep: served}
 		r.Remove = preselect(left, keep, f, d.Authority())
 		if r.Personal, err = e.personalOf(ctx, keep); err != nil {
 			return err

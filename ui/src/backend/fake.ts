@@ -18,6 +18,7 @@ import { FakeConsent, sampleWaiting } from './fake-consent';
 import { FakeContacts, sampleContacts } from './fake-contacts';
 import { FakeExport } from './fake-export';
 import { FakeEmergency } from './fake-emergency';
+import { FakeForks } from './fake-forks';
 import { FakeIdP } from './fake-idp';
 import { changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
@@ -116,6 +117,8 @@ export interface FakeOptions {
   exporter?: boolean;
   /** Emergency access (EmergencyBackend); false leaves it out. Default true with samples. */
   emergency?: boolean;
+  /** A server that shows another version (ForksBackend); false leaves it out. Default true. */
+  forks?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -180,6 +183,8 @@ export class FakeBackend implements VaultBackend {
   /** The IdP login, unless the options leave it out. */
   readonly idp: FakeIdP | undefined;
   readonly emergency: FakeEmergency | undefined;
+  /** A server that shows another version, with samples, unless the options leave it out. */
+  readonly forks: FakeForks | undefined;
   readonly exporter: FakeExport | undefined;
 
   /** Test hook: the client state of the locked device is gone (spec/07 CS-23). */
@@ -331,6 +336,16 @@ export class FakeBackend implements VaultBackend {
     this.consent = waiting === false ? undefined : new FakeConsent(waiting ?? [], () => this.state === 'locked');
     this.idp = options.idp === false ? undefined : new FakeIdP(() => this.state === 'locked', this.now);
     this.exporter = options.exporter === false ? undefined : new FakeExport();
+    this.forks =
+      options.forks === false
+        ? undefined
+        : new FakeForks(
+            () => this.state === 'locked',
+            (alertId) => {
+              this.data.security.alerts = this.data.security.alerts.filter((a) => a.id !== alertId);
+            },
+            this.now(),
+          );
     this.emergency =
       options.emergency === false
         ? undefined
@@ -839,7 +854,7 @@ export class FakeBackend implements VaultBackend {
   /** Test hook: the transparency log finds an alarm (spec/20 TL-7); it stands in the view and the notification area. */
   raiseTransparencyAlarm(kind: 'rollback' | 'split' | 'conflict' | 'unlogged' | 'mismatch'): void {
     const at = new Date(this.now()).toISOString();
-    this.transparency?.set({ alarm: { kind, at, size: 1042, other: 1000, account: '' }, own: 'contradicted' });
+    this.transparency?.set({ alarm: { kind, at, size: 1042, other: 1000, account: '', evidence: true }, own: 'contradicted' });
     this.data.security.alerts.unshift({
       id: 'transparency-alarm',
       kind: 'transparency-alarm',

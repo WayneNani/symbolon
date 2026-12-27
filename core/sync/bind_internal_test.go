@@ -139,3 +139,52 @@ func TestAgreed(t *testing.T) {
 		}
 	}
 }
+
+// TestLogForkSame (03 FR-8): the answer to a question counts for the fork that was shown and for no other.
+func TestLogForkSame(t *testing.T) {
+	h := []ForkHead{{Account: ID{1}, Seq: 1}}
+	shown := LogFork{Log: vaultLog(ID{1}), OwnHead: LogRef{Seq: 3}, ServedHead: LogRef{Seq: 4}}
+	changes := map[string]func(f *LogFork){
+		"another log":           func(f *LogFork) { f.Log = vaultLog(ID{2}) },
+		"the own version":       func(f *LogFork) { f.OwnHead.Seq++ },
+		"the server's version":  func(f *LogFork) { f.ServedHead.Hash = Hash{1} },
+		"a head counts again":   func(f *LogFork) { f.Readmitted = h },
+		"a head that is forged": func(f *LogFork) { f.StaleHeads = h },
+		"a doubtful entry":      func(f *LogFork) { f.Stale = []logs.LogRef{{Seq: 4}} },
+		"a damaged chain":       func(f *LogFork) { f.HeadsErr = ErrInvalid },
+	}
+	for name, change := range changes {
+		now := shown
+		if !shown.Same(now) {
+			t.Fatal("not the same as itself")
+		}
+		if change(&now); shown.Same(now) || now.Same(shown) {
+			t.Errorf("%s: the same", name)
+		}
+		for second, also := range changes {
+			both := now
+			if also(&both); second != name && shown.Same(both) {
+				t.Errorf("%s and %s: the same", name, second)
+			}
+		}
+	}
+}
+
+// TestForkSame (03 FR-5): the answer to a question counts for these two versions of the account log only.
+func TestForkSame(t *testing.T) {
+	entry := func(seq uint64) *logs.Entry { return &logs.Entry{V: 1, Seq: seq, Type: logs.TypeRotate} }
+	shown := Fork{Own: entry(3), Keep: []*logs.Entry{entry(1), entry(4)}}
+	for name, tc := range map[string]struct {
+		now  Fork
+		want bool
+	}{
+		"the same":             {Fork{Own: entry(3), Keep: []*logs.Entry{entry(1), entry(4)}}, true},
+		"the own version":      {Fork{Own: entry(5), Keep: shown.Keep}, false},
+		"the server's version": {Fork{Own: shown.Own, Keep: append(shown.Keep, entry(5))}, false},
+		"both":                 {Fork{Own: entry(5), Keep: append(shown.Keep, entry(5))}, false},
+	} {
+		if shown.Same(tc.now) != tc.want {
+			t.Errorf("%s: %v", name, !tc.want)
+		}
+	}
+}

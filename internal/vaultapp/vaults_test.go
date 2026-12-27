@@ -132,7 +132,7 @@ func TestFailingVaultsAreSkipped(t *testing.T) {
 	x := f.desk()
 	x.pair()
 	// The server withholds the blobs of the shared vault and of the secrets vault after a new write: the sync
-	// reports them and keeps the rest usable.
+	// reports them, shows what it held before and keeps the rest usable.
 	f.bob.put(f.shared, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "neu"})
 	f.phone.put(f.secrets, logs.NewID(), &items.Plain{Type: items.TypeNote, Title: "neu"})
 	f.net.hide = []logs.ID{f.shared, f.secrets}
@@ -144,8 +144,18 @@ func TestFailingVaultsAreSkipped(t *testing.T) {
 	}
 	ov, err := x.b.GetOverview()
 	must(t, err)
-	if len(ov.Vaults) != 2 {
+	writable := map[string]bool{}
+	for _, v := range ov.Vaults {
+		if v.ItemCount != 1 && v.Section != "personal" {
+			t.Errorf("%s has %d items", v.Name, v.ItemCount)
+		}
+		writable[v.ID] = v.Writable
+	}
+	if w, listed := writable[f.shared.String()]; len(writable) != 4 || !listed || w || writable[f.secrets.String()] {
 		t.Fatalf("vaults %+v", ov.Vaults)
+	}
+	if len(alertsOf(t, x, alertServerBehind)) != 1 || len(alertsOf(t, x, alertContradiction)) != 0 {
+		t.Fatal("no alert says what the server lacks")
 	}
 	f.net.hide = nil
 	f.net.listErr = errInjected

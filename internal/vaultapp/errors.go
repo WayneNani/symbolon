@@ -101,6 +101,9 @@ const (
 	// CodeGeneration: the server runs another generation of the transparency log, which the user confirms after the
 	// operator announced it (20 CL-1, ConfirmGeneration).
 	CodeGeneration Code = "tree-generation"
+	// CodeNoCopy: this device cannot compare two versions of a log, because its copy does not reach back to where they part
+	// (07 CS-16, sync.ErrNoCopy).
+	CodeNoCopy Code = "no-copy"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -183,6 +186,7 @@ var codeMap = []struct {
 	{logs.ErrPolicy, CodeInvalid},
 	{sync.ErrForbidden, CodeInvalid},
 	{sync.ErrMissing, CodeWithheld},
+	{sync.ErrNoCopy, CodeNoCopy},
 	{sync.ErrNotFound, CodeNotFound},
 	{sync.ErrInvited, CodeWithheld}, // the notification area says more (alertOrgInvited)
 	{sync.ErrRollback, CodeIntegrity},

@@ -117,16 +117,16 @@ object AccountTexts {
 
     fun past(a: PastAuthority): String = if (a.count > 1) "${a.name} (${a.count} Stück)" else a.name
 
-    fun added(a: PastAuthority, zone: ZoneId = ZoneId.systemDefault()): String {
-        val kind = when (a.kind) {
-            "device" -> "Gerät"
-            "passkey" -> "Passkey"
-            "recovery" -> "Wiederherstellungscode"
-            "emergency" -> "Notfallzugang"
-            else -> a.kind
-        }
-        return "$kind · seit ${Texts.time(a.addedAt, zone)}" + if (a.addedBy.isEmpty()) "" else ", hinzugefügt von „${a.addedBy}“"
+    fun kind(kind: String): String = when (kind) {
+        "device" -> "Gerät"
+        "passkey" -> "Passkey"
+        "recovery" -> "Wiederherstellungscode"
+        "emergency" -> "Notfallzugang"
+        else -> kind
     }
+
+    fun added(a: PastAuthority, zone: ZoneId = ZoneId.systemDefault()): String =
+        "${kind(a.kind)} · seit ${Texts.time(a.addedAt, zone)}" + if (a.addedBy.isEmpty()) "" else ", hinzugefügt von „${a.addedBy}“"
 
     // Devices and account.
 

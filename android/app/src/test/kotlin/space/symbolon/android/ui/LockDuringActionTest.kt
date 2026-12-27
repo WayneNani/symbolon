@@ -22,7 +22,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import space.symbolon.android.ui.FakeBackend.Companion.agentInfo
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.ContactCheck
@@ -33,9 +32,12 @@ import space.symbolon.android.core.HolderKey.Person
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.RequestDraft
+import space.symbolon.android.core.ReuploadFailure
+import space.symbolon.android.core.Reuploaded
 import space.symbolon.android.push.FakeDistributor
 import space.symbolon.android.push.MemoryPushStore
 import space.symbolon.android.push.PushController
+import space.symbolon.android.ui.FakeBackend.Companion.agentInfo
 
 /**
  * The core locks while an action runs (idle, screen off, "Sperren"): whatever the action does afterwards, the lock
@@ -128,6 +130,10 @@ class LockDuringActionTest {
 
         fun item() = go { open("v:1") }
         fun alerts() = go { openAlerts() }
+        fun compare(a: Alert) {
+            alerts()
+            go { openFork(a) }
+        }
         fun waiting() = go { openWaiting() }
         fun access() {
             go { showVault("h") }
@@ -174,6 +180,11 @@ class LockDuringActionTest {
         FakeBackend.strangersVault.copy(id = "c", ownerId = "c"))
     private val end = Alert("x", "registration-unknown", "warning", "abcd", "", "device", emptyList(), "", "", "end")
     private val owed = Alert("x", "broken-chain", "alarm", "", "Haushalt", "invalid", emptyList(), "", "", "complete")
+
+    private val forks: FakeBackend.() -> Unit = {
+        extraAlerts = listOf(FakeBackend.parted, FakeBackend.partedVault, FakeBackend.lost)
+        reuploaded = Reuploaded(1, listOf(ReuploadFailure("Haushalt", "write-lost")), "integrity")
+    }
 
     private val requests: FakeBackend.() -> Unit = {
         extraAlerts = listOf(FakeBackend.wish, FakeBackend.urgent, FakeBackend.waits)
@@ -256,6 +267,17 @@ class LockDuringActionTest {
         },
         Case("openRelease", { alerts() }, requests) { vm.openRelease(FakeBackend.waits) },
         Case("release", { alerts(); go { openRelease(FakeBackend.waits) } }, requests) { vm.release() },
+        Case("openFork", { alerts() }, forks) { vm.openFork(FakeBackend.parted) },
+        Case("openFork", { alerts() }, forks) { vm.openFork(FakeBackend.partedVault) },
+        Case("openFork", { alerts() }, { forks(); compareError = ErrorCode.NO_COPY }) { vm.openFork(FakeBackend.parted) },
+        Case("acceptFork", { compare(FakeBackend.parted) }, { forks(); account = account.copy(resolved = true) }) { vm.acceptFork() },
+        Case("acceptFork", { compare(FakeBackend.partedVault) }, { forks(); log = log.copy(resolved = true) }) { vm.acceptFork() },
+        Case("resolveAccount", { compare(FakeBackend.parted); vm.openResolve() }, forks) { vm.resolveAccount("code7", setOf("d1")) },
+        Case("resolveAccount", { compare(FakeBackend.parted); vm.openResolve() }, { forks(); requestAnswerError = ErrorCode.INVALID }) {
+            vm.resolveAccount("code7", setOf("d1"))
+        },
+        Case("resolveLog", { compare(FakeBackend.partedVault) }, forks) { vm.resolveLog() },
+        Case("confirm", { alerts(); vm.askReupload(FakeBackend.lost) }, forks) { vm.confirm() },
         Case("openRequestAccess", { family() }, inFamily) { vm.openRequestAccess() },
         Case("requestAccess", { family(); go { openRequestAccess() } }, inFamily) {
             vm.requestAccess("p", "read", End.Days(7), "Rechnung", false)
@@ -414,7 +436,7 @@ class LockDuringActionTest {
         assertEquals(what, s.locked(), s)
         assertFalse(what, s.busy)
         for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "mara", "Eltern", "Familie", "Verein", FakeBackend.BACKUP_CODE, "Laptop",
-            "alice", "Werkstatt", "Projekt", "tom", "kim", FakeBackend.ANSWER_SECRET, FakeBackend.sheet.codes[0], "Zwischenablage")) {
+            "alice", "Werkstatt", "Projekt", "tom", "kim", "robin", "code7", FakeBackend.ANSWER_SECRET, FakeBackend.sheet.codes[0], "Zwischenablage")) {
             assertFalse("$what: ${s.message}", s.message.orEmpty().contains(name))
         }
         assertFalse(what, s.toString().contains("Mail"))
@@ -435,7 +457,7 @@ class LockDuringActionTest {
     fun everyActionIsInTheTable() {
         val own = setOf("unlock", "lock", "startPairing", "cancelPairing", "startAccount", "confirmAccount", "startRecovery",
             "finishRecovery", "cancelSetup", "startKeySignIn", "signInWithKey") // tested below
-        val files = listOf("Family", "Emergency", "Account", "Request", "Setup", "Key", "Access").map { Class.forName("space.symbolon.android.ui.${it}ActionsKt") }
+        val files = listOf("Family", "Emergency", "Account", "Request", "Setup", "Key", "Access", "Fork").map { Class.forName("space.symbolon.android.ui.${it}ActionsKt") }
         val actions = (files + AppViewModel::class.java).flatMap { it.declaredMethods.toList() }
             .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.returnType == Job::class.java }
             .filter { '$' !in it.name } // an internal function
@@ -549,7 +571,8 @@ class LockDuringActionTest {
             { edit { it.addField("text") } }, { chooseSetup(SetupStep.Create) }, { cancelSetup() }, { openNewRequest() },
             { askAccept(FakeBackend.answer) }, { askDiscard(FakeBackend.answer) }, { askEndRequest(FakeBackend.request) },
             { setRecognised(true) }, { openAddKey() }, { cancelKey() }, { askRefuse(FakeBackend.wish) }, { openGrant(FakeBackend.wish) },
-            { openRelease(FakeBackend.waits) }, { openRequestAccess() }, { chooseEnd(End.Days(1)) }, { askDeleteAccount() }, { confirm("alice") })
+            { openRelease(FakeBackend.waits) }, { openRequestAccess() }, { chooseEnd(End.Days(1)) },
+            { openFork(FakeBackend.parted) }, { openResolve() }, { askReupload(FakeBackend.lost) }, { askDeleteAccount() }, { confirm("alice") })
         events.forEachIndexed { i, event ->
             go(event)
             val s = vm.state.value

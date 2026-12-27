@@ -7,6 +7,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
@@ -369,6 +370,9 @@ class AppViewModel(
         }
     }
 
+    /** One comparison after the other, so that the core did the one on screen last (openFork). */
+    internal val comparing = Mutex()
+
     /** An action that begins now. */
     internal fun action() = Action(store.session())
 
@@ -540,6 +544,7 @@ class AppViewModel(
             Screen.NewRequest -> leaveTo(Screen.Links)
             is SetupStep.Key, is AccountScreen.AddKey -> cancelKey()
             is AccountScreen -> backFromAccount(this, s)
+            is ForkScreen.Resolve -> show { it.copy(screen = s.from, sharing = SharingState()) }
             is AlertScreen -> leaveTo(Screen.Alerts)
             is SetupStep -> if (!state.value.busy) cancelSetup()
             // Back decides nothing (AG-10): the request stays open and comes back after the next check.
@@ -796,6 +801,7 @@ class AppViewModel(
             is AccountConfirm -> changeAccount(this, c, typed)
             is RequestConfirm -> changeRequest(this, c, typed)
             is RefuseRequest -> refuse(this, c.alert)
+            ReuploadLost -> reupload(this)
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
                 if (done) say(Texts.decided(c.alert))
@@ -1765,6 +1771,9 @@ class AppViewModel(
                 "Der Server liefert für diesen Tresor Änderungen, die der Prüfung nicht standhalten. Der Vorgang wurde " +
                     "nicht abgeschlossen. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am " +
                     "Server nicht mehr, lesen aber noch. Was offen ist, steht bei den Meldungen."
+            ErrorCode.NO_COPY ->
+                "Dieses Gerät kann nicht vergleichen, weil seine eigene Kopie dafür nicht weit genug zurückreicht. Nimm ein " +
+                    "anderes Gerät. Hat keins eine Kopie, hilft nur, das Gerät neu zu koppeln oder einen neuen Tresor anzulegen."
             ErrorCode.WRITE_LOST ->
                 "Dieser Tresor nimmt keine Änderungen von dir mehr an. Es wurde nichts gespeichert."
             ErrorCode.KEY_PENDING ->

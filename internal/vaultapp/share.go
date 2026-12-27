@@ -214,7 +214,6 @@ func (s *session) candidates(members []VaultMember, owner *logs.OrgRef) []VaultP
 
 // vaultGroups lists the named groups of the orgs the account recorded; for an org vault only those of its org.
 func (s *session) vaultGroups(ctx context.Context, vault logs.ID, owner *logs.OrgRef) []VaultGroup {
-	names := s.records(devicelayer.TagGroup)
 	out := []VaultGroup{}
 	for _, org := range s.anchorOrgs() {
 		if owner != nil && owner.Org != org.ID {
@@ -227,11 +226,7 @@ func (s *session) vaultGroups(ctx context.Context, vault logs.ID, owner *logs.Or
 			}
 		}
 		for _, g := range o.Groups() {
-			name, ok := devicelayer.NameOf(names, devicelayer.LabelGroup, g.ID)
-			if !ok {
-				name = shortID(g.ID)
-			}
-			v := VaultGroup{OrgID: org.ID.String(), GroupID: g.ID.String(), Name: name, Org: org.Name, Holding: []string{},
+			v := VaultGroup{OrgID: org.ID.String(), GroupID: g.ID.String(), Name: s.groupName(g.ID), Org: org.Name, Holding: []string{},
 				People: []VaultPerson{}}
 			for _, id := range g.Members {
 				if id != s.d.Log().Account() {

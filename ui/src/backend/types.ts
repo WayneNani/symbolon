@@ -39,6 +39,7 @@ import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
 import type { ConsentBackend } from './consent-types';
 import type { EmergencyBackend } from './emergency-types';
+import type { ForksBackend } from './forks-types';
 import type { ExportBackend } from './export-types';
 import type { IdPBackend } from './idp-types';
 import type { FamilyBackend, OrgGroupView } from './family-types';
@@ -427,7 +428,8 @@ export interface BreachCheck {
  * devices of the accounts in `name` kept changing the vault, so that a step of this device did not finish (05 RV-9).
  * "vault-contradiction": the changes of the vault contradict its log (04 HD-11); it is read-only on this device.
  * "broken-chain": the changes that the server serves for the vault do not validate (04 HD-12); this device does not use
- * it. "complete" changes the key that it still owes.
+ * it. "complete" changes the key that it still owes. "account-fork", "log-fork" and "server-behind": the server shows another
+ * version of the account, of the vault or the org in `name`, or an older state (ForksBackend).
  */
 export const ALERT_KINDS = [
   'transparency-alarm',
@@ -462,13 +464,16 @@ export const ALERT_KINDS = [
   'vault-contradiction',
   'broken-chain',
   'vault-waits',
+  'account-fork',
+  'log-fork',
+  'server-behind',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export type AlertSeverity = 'alarm' | 'warning' | 'info';
 
 /** The account-log entry types the notification area and the history show (AL-11). */
-export type AccountChangeType = 'add-authority' | 'remove-authority' | 'rotate' | 'add-credential' | 'set-min-version' | 'resolve-fork';
+export type AccountChangeType = 'add-authority' | 'remove-authority' | 'rotate' | 'add-credential' | 'remove-credential' | 'set-min-version' | 'resolve-fork';
 
 /** One entry of an account change. */
 export interface AccountChange {
@@ -717,6 +722,8 @@ export interface VaultBackend {
   readonly idp?: IdPBackend | undefined;
   /** Emergency access (emergency-types.ts, spec/12). Optional like `ssh`. */
   readonly emergency?: EmergencyBackend | undefined;
+  /** A server that shows something else than this device knows (forks-types.ts, spec/03 FR-4). Optional like `ssh`. */
+  readonly forks?: ForksBackend | undefined;
 }
 
 /** Org roles (spec 03 §6). */
@@ -969,6 +976,8 @@ export const ERROR_CODES = [
   'too-few-admins',
   /** The org requires a login at its identity provider first (spec/24 IP-8a). */
   'idp-login',
+  /** This device holds no copy of its version that reaches back to where the server's parts from it (ForksBackend). */
+  'no-copy',
   'unknown',
 ] as const;
 export type BackendErrorCode = (typeof ERROR_CODES)[number];

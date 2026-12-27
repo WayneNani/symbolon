@@ -48,6 +48,7 @@ type other struct {
 	d     *account.Device
 	eng   *sync.Engine
 	codes []string // the recovery codes of the account's first set
+	store *sync.MemStore
 }
 
 func newWorld(t *testing.T) *world {
@@ -83,7 +84,15 @@ func (o *other) acct() logs.ID { return o.d.Log().Account() }
 func (w *world) now() uint64 { return uint64(w.clock.Now().Unix()) }
 
 func (o *other) open() {
-	e, err := sync.Open(sync.Config{Transport: o.w.srv.Session(o.d.Log().Account()), Store: sync.NewMemStore(),
+	o.w.t.Helper()
+	o.store = sync.NewMemStore()
+	o.connect()
+}
+
+// connect opens the device's engine on its state and the server of now.
+func (o *other) connect() {
+	o.w.t.Helper()
+	e, err := sync.Open(sync.Config{Transport: o.w.srv.Session(o.d.Log().Account()), Store: o.store,
 		StateKey: bytes.Repeat([]byte{0x17}, 32), Account: o.d, Holder: o.d.Authority(), Server: origin,
 		Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: o.w.now, RPID: o.w.rpid})
 	must(o.w.t, err)
@@ -191,6 +200,8 @@ type memNet struct {
 	recoveryTamper func(*sync.RecoveryMaterial)
 	// appendFailAt > 0 fails the appendFailAt-th log append from now on (appends counts them).
 	appendFailAt, appends int
+	// onAppend runs once before a log append (another device is faster, say).
+	onAppend func()
 	// dropAppends: log appends are acknowledged and not kept (04 SY-9).
 	dropAppends bool
 	// hideLog makes the server refuse the account log of this account.
@@ -469,6 +480,10 @@ func (c *memConn) PutBlobs(ctx context.Context, v logs.ID, b ...sync.BlobData) e
 func (c *memConn) AppendLog(ctx context.Context, id logs.LogID, e sync.Append) error {
 	if err := c.hit(); err != nil {
 		return err
+	}
+	if f := c.n.onAppend; f != nil {
+		c.n.onAppend = nil
+		f()
 	}
 	c.n.appends++
 	if c.n.appends == c.n.appendFailAt {

@@ -240,7 +240,7 @@ func (x *simDevice) load() (*devicelayer.Journal, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	l, _, err := devicelayer.AccountLog(w.ctx, x.link, x.account, st, false)
+	l, _, err := devicelayer.AccountLog(w.ctx, x.link, x.account, st, false, j)
 	if err != nil {
 		return nil, false, err
 	}
@@ -286,8 +286,8 @@ func (x *simDevice) save() error {
 // layer is the maintenance of the real clients over this device.
 func (x *simDevice) layer() *devicelayer.Session {
 	return &devicelayer.Session{Eng: x.e, D: x.d, Conn: x.link, Files: x.files,
-		Seal: func(saved []byte) []byte { return saved },
-		Save: x.save,
+		Seal:   func(saved []byte) []byte { return saved },
+		SaveAs: func(saved *account.Saved) error { x.saved = saved.Encode(); return nil },
 		Writable: func() error {
 			if x.d.Forked() {
 				return logs.ErrFork

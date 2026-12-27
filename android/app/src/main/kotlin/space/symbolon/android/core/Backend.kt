@@ -121,6 +121,30 @@ interface VaultBackend {
     /** Releases what [vaultRelease] returned last; [ErrorCode.CHANGED] if something came after that. */
     fun releaseVault(alertId: String)
 
+    // The server shows something else than this device knows (spec/03 FR-4…FR-8, spec/28 W-B). A decision counts for what the
+    // comparison returned last; CHANGED if the server shows something else by now.
+
+    /** Compares both versions of the account; NOT_FOUND if they are the same again, [ErrorCode.NO_COPY] if this device cannot. */
+    fun accountFork(): AccountFork
+
+    /** Follows the server's version, which another device resolved. */
+    fun acceptAccountFork()
+
+    /** Cleans the server's version up with a recovery code and removes [signerIds]; [ErrorCode.INVALID] for a wrong code. */
+    fun resolveAccountFork(code: String, signerIds: List<String>)
+
+    /** Compares both versions of the vault or org of an alert "log-fork"; fails like [accountFork]. */
+    fun logFork(alertId: String): LogFork
+
+    /** Follows the server's version, which an admin resolved. */
+    fun acceptLogFork(alertId: String)
+
+    /** Keeps the server's version with the restrictions of this device's; an org may need more approvals. */
+    fun resolveLogFork(alertId: String): Approval
+
+    /** Uploads what the server lost with an older backup, and syncs. */
+    fun reupload(): Reuploaded
+
     /** The question a running operation waits for (spec/04 HD-12); null without one. */
     fun brokenChain(): BrokenChain?
 
@@ -694,6 +718,71 @@ data class VaultRelease(
     val allowed: Boolean,
 )
 
+/** A change of one version of the account with the names of who signed it. */
+data class ForkChange(val change: AccountChange, val signers: String)
+
+/** An authority that a resolution can remove; [kind] is "device", "passkey", "recovery" or "emergency". */
+data class ForkSigner(val id: String, val name: String, val kind: String)
+
+/**
+ * The two versions of the account since they part. [resolved]: another device cleaned the server's up. [resolvable]: this one can,
+ * and remove [signers].
+ */
+data class AccountFork(
+    val since: String,
+    val own: List<ForkChange>,
+    val served: List<ForkChange>,
+    val resolved: Boolean,
+    val resolvable: Boolean,
+    val signers: List<ForkSigner>,
+)
+
+/** An entry of the log of a vault or an org; [subject] is whose access it changes, "" for other entries. */
+data class LogChange(val type: String, val subject: String, val signers: String, val at: String)
+
+/**
+ * A difference in rights: "role", "emergency", "only-own", "group", "manager", "threshold", "policy" or "underquorum"; for a group
+ * [detail] is its name, for a policy the setting, whose new value is [name] in [LogFork.carried].
+ */
+data class ForkFact(val kind: String, val name: String, val detail: String)
+
+/**
+ * The two versions of a vault or an org; [served] is null if the server's ends before. [forged] entries count with the server's
+ * version although a removed device may have made them, [suspect] changes of items do not. [incomplete]: more may be missing here.
+ */
+data class LogFork(
+    val org: Boolean,
+    /** The last entry of both versions, to compare with other members. */
+    val ownHead: String,
+    val servedHead: String,
+    val own: List<LogChange>,
+    val served: LogChange?,
+    val lost: List<ForkFact>,
+    val carried: List<ForkFact>,
+    val readmitted: List<WaitingChange>,
+    val forged: Int,
+    val suspect: Int,
+    val incomplete: Boolean,
+    /** An admin resolved it: [resolvedBy]. */
+    val resolved: Boolean,
+    val resolvedBy: String,
+    /** The own account may resolve it, also after somebody did. */
+    val resolvable: Boolean,
+    val threshold: Long,
+) {
+    /** This device is to resolve it. */
+    val open: Boolean get() = resolvable && !resolved
+
+    /** Others have to approve: this device only proposes it and takes over nothing. */
+    val proposes: Boolean get() = open && threshold > 1
+}
+
+/** What came of an upload; [problem] is the code of the sync after it. */
+data class Reuploaded(val uploaded: Int, val failed: List<ReuploadFailure>, val problem: String)
+
+/** What the server did not take: a vault or org, "" for the account, and why. */
+data class ReuploadFailure(val name: String, val code: String)
+
 /**
  * The open request of an alert; [hash] names exactly what the alert showed. [until] is the end that was asked for, or that a
  * yes to an emergency request gives. [unmatched]: an emergency request without a setup, by which nobody gets in.
@@ -1071,6 +1160,9 @@ enum class ErrorCode(val code: String) {
 
     /** The item changes that the server serves for the vault do not validate (spec/04 HD-12). */
     BROKEN_HEADS("broken-heads"),
+
+    /** The own copy does not reach back far enough to compare it with the server (spec/03 FR-4). */
+    NO_COPY("no-copy"),
 
     /** The account may not write in the vault any more; nothing was saved. The editor offers [Backend.saveToPersonal]. */
     WRITE_LOST("write-lost"),

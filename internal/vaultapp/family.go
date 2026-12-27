@@ -265,15 +265,18 @@ func (s *session) dismiss(ctx context.Context, o adminOrg, id logs.ID) (Approval
 // orgGroups lists the groups of an org with their local names.
 func (s *session) orgGroups(o adminOrg) []OrgGroupView {
 	out := []OrgGroupView{}
-	names := s.records(devicelayer.TagGroup)
 	for _, g := range o.log.Groups() {
-		name, ok := devicelayer.NameOf(names, devicelayer.LabelGroup, g.ID)
-		if !ok {
-			name = shortID(g.ID)
-		}
-		out = append(out, OrgGroupView{GroupID: g.ID.String(), Name: name, Members: idTexts(g.Members), Managers: idTexts(g.Managers)})
+		out = append(out, OrgGroupView{GroupID: g.ID.String(), Name: s.groupName(g.ID), Members: idTexts(g.Members), Managers: idTexts(g.Managers)})
 	}
 	return out
+}
+
+// groupName is the local name of a group, or its short id.
+func (s *session) groupName(id logs.ID) string {
+	if name, ok := devicelayer.NameOf(s.records(devicelayer.TagGroup), devicelayer.LabelGroup, id); ok {
+		return name
+	}
+	return shortID(id)
 }
 
 func idTexts(ids []logs.ID) []string {

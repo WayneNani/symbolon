@@ -120,9 +120,15 @@ func (s *session) writeExport(ctx context.Context, w io.Writer, format string, v
 // saveSecret asks for the user (present) and the user for a file, and fills the file with write. As for an attachment, the
 // file appears when it is complete, and a lock meanwhile ends it without one. It reports whether the user chose a file.
 func (a *App) saveSecret(ctx context.Context, pin, title, name string, write func(context.Context, *session, io.Writer) error) (bool, error) {
+	return a.saveFile(ctx, func() error { return a.present(ctx, pin) }, title, name, write)
+}
+
+// saveFile runs ask and then asks the user for a file, which it fills with write (saveSecret).
+func (a *App) saveFile(ctx context.Context, ask func() error, title, name string,
+	write func(context.Context, *session, io.Writer) error) (bool, error) {
 	var path string
 	return stillOpen(a, ctx, func() error {
-		err := a.present(ctx, pin)
+		err := ask()
 		if err == nil {
 			path, err = a.cfg.Dialogs.SaveFile(title, name)
 		}

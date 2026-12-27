@@ -304,6 +304,34 @@ describe('AlertsView', () => {
     expect(screen.getByRole('heading', { name: 'Transparenz-Alarm' })).toBeTruthy();
   });
 
+  it('saves the evidence for others, if this device holds any', async () => {
+    const { user, backend } = await openAlerts({}, (b) => {
+      b.raiseTransparencyAlarm('split');
+    });
+    const transparency = backend.transparency as NonNullable<typeof backend.transparency>;
+    await user.click(screen.getByRole('button', { name: 'Prüfen und bestätigen …' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const save = await dialog.findByRole('button', { name: 'Beweis speichern …' });
+    transparency.cancelDialogs = true;
+    await user.click(save);
+    expect(transparency.evidenceSaved).toBe(false);
+    transparency.fail = 'unavailable';
+    await user.click(save);
+    transparency.cancelDialogs = false;
+    await user.click(save);
+    await waitFor(() => {
+      expect(screen.getAllByRole('status').at(-1)?.textContent).toMatch(/^Der Beweis ist gespeichert\./);
+    });
+    expect(transparency.evidenceSaved).toBe(true);
+    await user.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+    const view = await transparency.getTransparency();
+    transparency.set({ alarm: { ...(view.alarm as NonNullable<typeof view.alarm>), evidence: false } });
+    await user.click(screen.getByRole('button', { name: 'Prüfen und bestätigen …' }));
+    const again = within(await screen.findByRole('dialog'));
+    expect(await again.findByText(/^Alarm „split“/)).toBeTruthy();
+    expect(again.queryByRole('button', { name: 'Beweis speichern …' })).toBeNull();
+  });
+
   it('shows the evidence loading and failing', async () => {
     const { user, backend } = await openAlerts({}, (b) => {
       b.raiseTransparencyAlarm('rollback');

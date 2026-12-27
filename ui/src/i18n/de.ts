@@ -10,6 +10,7 @@ import { deContacts } from './de-contacts';
 import { deFamily } from './de-family';
 import { deEmergency } from './de-emergency';
 import { deExport } from './de-export';
+import { deForks } from './de-forks';
 import { deIdP } from './de-idp';
 import { deIcons } from './de-icons';
 import { deLinks } from './de-links';
@@ -31,6 +32,7 @@ export const de = {
   ...deFamily,
   ...deEmergency,
   ...deExport,
+  ...deForks,
   ...deIdP,
   ...deIcons,
   ...deLinks,

@@ -2,8 +2,10 @@ package space.symbolon.android.ui
 
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.MutableStateFlow
+import space.symbolon.android.core.AccessRequest
 import space.symbolon.android.core.Account
 import space.symbolon.android.core.AccountChange
+import space.symbolon.android.core.AccountFork
 import space.symbolon.android.core.AccountHistory
 import space.symbolon.android.core.AgentHint
 import space.symbolon.android.core.AgentInfo
@@ -34,6 +36,9 @@ import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.ExposedItem
 import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.Finding
+import space.symbolon.android.core.ForkChange
+import space.symbolon.android.core.ForkFact
+import space.symbolon.android.core.ForkSigner
 import space.symbolon.android.core.History
 import space.symbolon.android.core.IdpLoginResult
 import space.symbolon.android.core.IdpOrg
@@ -42,6 +47,8 @@ import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.KeyAccess
 import space.symbolon.android.core.LockState
+import space.symbolon.android.core.LogChange
+import space.symbolon.android.core.LogFork
 import space.symbolon.android.core.Login
 import space.symbolon.android.core.Org
 import space.symbolon.android.core.OrgGroup
@@ -49,6 +56,7 @@ import space.symbolon.android.core.OrgJoined
 import space.symbolon.android.core.OrgMember
 import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.Overview
+import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.PairingRequestInfo
 import space.symbolon.android.core.PastAuthority
 import space.symbolon.android.core.PolicyChange
@@ -58,6 +66,7 @@ import space.symbolon.android.core.RecoverySheet
 import space.symbolon.android.core.RemovalPreview
 import space.symbolon.android.core.RequestDraft
 import space.symbolon.android.core.RequestLinkInfo
+import space.symbolon.android.core.Reuploaded
 import space.symbolon.android.core.SecurityReport
 import space.symbolon.android.core.Settings
 import space.symbolon.android.core.Setup
@@ -75,14 +84,12 @@ import space.symbolon.android.core.VaultBackend
 import space.symbolon.android.core.VaultGroup
 import space.symbolon.android.core.VaultMember
 import space.symbolon.android.core.VaultRead
+import space.symbolon.android.core.VaultRelease
 import space.symbolon.android.core.Version
+import space.symbolon.android.core.WaitingChange
 import space.symbolon.android.core.WaitingPage
 import space.symbolon.android.core.WaitingVault
 import space.symbolon.android.core.Witness
-import space.symbolon.android.core.WaitingChange
-import space.symbolon.android.core.VaultRelease
-import space.symbolon.android.core.OwnAccessRequest
-import space.symbolon.android.core.AccessRequest
 
 /**
  * A backend in memory for the view-model and screen tests: one login with a password and a TOTP (unless
@@ -430,6 +437,54 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     }
 
     override fun releaseVault(alertId: String) = answer("release $alertId") { it.id == alertId }
+
+    // A server that shows something else (spec/03 FR-4…FR-8, spec/28 W-B): each is one of [extraAlerts] too. As in the core a decision
+    // counts for what was compared last; requestAnswerError fails it.
+
+    var account = AccountFork("2026-11-20T10:00:00Z",
+        listOf(ForkChange(AccountChange("remove-authority", "device", "Altes Handy (d7730b4e)"), "Laptop (5c20e9f1)")),
+        listOf(ForkChange(AccountChange("add-authority", "device", "Tablet (09ab6e35)"), "Altes Handy (d7730b4e)")),
+        resolved = false, resolvable = true, signers = listOf(ForkSigner("d1", "Laptop (5c20e9f1)", "device"), ForkSigner("d2", "Tablet (09ab6e35)", "device")))
+    var log = LogFork(false, "9 (3f6a1c02)", "9 (b81d44e7)", listOf(LogChange("revoke", "robin", "dir", "2026-11-21T10:00:00Z")),
+        LogChange("grant", "tom", "kim", "2026-11-22T10:00:00Z"), listOf(ForkFact("role", "robin", ""), ForkFact("only-own", "ida", "")),
+        listOf(ForkFact("role", "robin", "")), List(3) { WaitingChange(30L + it, "robin") }, forged = 1, suspect = 0,
+        incomplete = false, resolved = false, resolvedBy = "", resolvable = true, threshold = 1)
+    var compareError: ErrorCode? = null
+    var afterCompare: () -> Unit = {}
+    var reuploaded = Reuploaded(8, emptyList(), "")
+    private var compared: Any? = null
+
+    private fun <T : Any> compare(now: T): T {
+        locked()
+        compareError?.let { throw BackendException(it) }
+        compared = now
+        afterCompare()
+        return now
+    }
+
+    private fun decide(call: String, now: Any, id: String) =
+        answer(call, ErrorCode.CHANGED) { it.id == id && compared == now }
+
+    override fun accountFork(): AccountFork = compare(account)
+
+    override fun acceptAccountFork() = decide("accept-fork", account, parted.id)
+
+    override fun resolveAccountFork(code: String, signerIds: List<String>) =
+        decide("resolve-fork $code $signerIds", account, parted.id)
+
+    override fun logFork(alertId: String): LogFork = compare(log)
+
+    override fun acceptLogFork(alertId: String) = decide("accept-log $alertId", log, alertId)
+
+    override fun resolveLogFork(alertId: String): Approval {
+        if (approval.done) decide("resolve-log $alertId", log, alertId) else change("propose-log $alertId")
+        return approval
+    }
+
+    override fun reupload(): Reuploaded {
+        answer("reupload") { it.id == lost.id }
+        return reuploaded
+    }
 
     /** Opens a question as a running operation does; null closes it. */
     fun ask(q: BrokenChain?) {
@@ -1266,6 +1321,9 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
             "2026-11-23T10:00:00Z", "2026-11-23T11:00:00Z", "", request = AccessRequest("p", "r2", "hash2", "c3", "read", "2099-01-03T14:00:00Z"))
         val vain = urgent.copy(id = "request:p:r3", name = "ida", detail = "", until = "",
             request = AccessRequest("p", "r3", "hash3", "c5", "write", "", unmatched = true))
+        val parted = Alert("account-fork", "account-fork", "alarm", "", "", "", emptyList(), "", "", "")
+        val partedVault = Alert("fork:vault:h", "log-fork", "alarm", "", "Haushalt", "", emptyList(), "", "", "")
+        val lost = Alert("server-behind", "server-behind", "alarm", "", "", "", emptyList(), "", "", "")
         val waits = Alert("waits:h", "vault-waits", "warning", "", "Haushalt", "", emptyList(), "", "", "")
 
         const val INVITATION = "symbolon-org:7Q2MXW3C"

@@ -42,6 +42,7 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Einstellungen, Bericht | `settings()`, `setSettings(idleMinutes, clipboardSeconds)`, `securityReport()` (Zahlen, Befunde, Geräte, Recovery-Codes; ohne Leak-Prüfung) |
 | Meldungen, Transparenz | `alerts()`, `resolveAlert(id, decision)`, `transparency()` (prüft den Baum), `setWitnesses(keys, threshold)`, `confirmGeneration(n)`, `overview().alerts`/`alarm` |
 | Zugriffsanfragen, Freigabe (spec/15, spec/03 AN-4) | `alerts()` nennt die Anfrage mit Hash; `grantRequest(…, hash, role, until)`, `denyRequest(…)`, `endBreakGlass(vaultId, accountId)` → was schon lesbar war; `requestAccess(…)`, `ownAccessRequests()`; `vaultRelease(alertId)`, `releaseVault(alertId)`; `shareVault(…, until)` für Zugriff auf Zeit |
+| Störungen (spec/03 FR-4 bis FR-8, spec/28 W-B) | `accountFork()`, `acceptAccountFork()`, `resolveAccountFork(code, signerIds)`; `logFork(alertId)`, `acceptLogFork(alertId)`, `resolveLogFork(alertId)`; `reupload()`. Eine Entscheidung gilt nur für das zuletzt Verglichene, sonst `changed`; `no-copy`: Dieses Gerät kann nicht vergleichen |
 | Beschädigter Tresor (spec/04 HD-12) | `setQuestionListener(l)` → `questionChanged(open)`, `brokenChain()` → die offene Frage oder `null` (wartet nicht auf den Vorgang, der fragt), `answerBrokenChain(id, confirmed)`; Sperren schließt die Frage mit Nein |
 | Autofill | `autofillCandidates(webOrigin, appId)` → nur Id, Titel, Benutzername; `autofillLogin(itemId, webOrigin, appId)` → Benutzername und Passwort des **einen** gewählten Eintrags, nach erneuter Prüfung des Ziels; `autofillSave(vaultId, webOrigin, appId, title, user, password)` (die URL des Logins bildet der Kern aus dem geprüften Ziel), `autofillUpdate(itemId, webOrigin, appId, password)` (nur für einen Login, der zum Ziel passt) |
 | Benachrichtigungen | `pushConfig()`, `registerPush(endpoint, p256dh, auth)`, `unregisterPush()`, `pushReceived()` (ohne Argument: der normale Sync, zählt nicht als Aktivität für die Sperre) |
@@ -323,6 +324,11 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   die Anfrage mit dem gezeigten Hash. Ein Tresor, der auf eine Freigabe wartet (spec/03 AN-4), hat „Freigeben …“: Die
   Ansicht zeigt zuerst, was angenommen wird, und die App vergleicht es vor der Freigabe noch einmal. Nach jeder Antwort,
   auch einer gescheiterten, lädt die App die Meldungen neu.
+  Zeigt der Server etwas anderes, als das Handy kennt, hat die Meldung „Vergleichen …“ oder „Fehlendes hochladen …“, wie in
+  der Desktop-App ([desktop.md](desktop.md) „Störungen“). Entschieden wird nur auf der Seite mit dem Vergleich. Bis
+  dahin bleibt ein betroffener Tresor lesbar, aber nicht beschreibbar. Die App vergleicht immer nur einmal zugleich, damit
+  der Kern zuletzt das verglichen hat, was auf dem Bildschirm steht. Der Wiederherstellungscode bleibt im Eingabefeld
+  und geht nur an den Kern; verlässt man die App, ist das Feld leer.
 - **Wartende Tresore** (spec/05 SH-11): Tresore von Konten, die kein Kontakt sind, fehlen überall, auch im Autofill, und
   stehen nur hier, mit Konto und Sicherheitsnummer. „Annehmen …“ zeigt die Nummer groß und fragt nach einem Namen.
 - **Fehlender Zustand** (spec/07 CS-23): Der Sperrbildschirm bietet „Neu beginnen …“ mit Rückfrage an. Danach ist das
@@ -507,6 +513,7 @@ Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohn
 | Kotlin: wartende Tresore, fehlender Zustand, Beenden und Widerspruch | `ConsentViewModelTest` (Annahme nur nach der Sicherheitsnummer und mit Name, geänderter Schlüssel wird neu gezeigt, Seiten, Abgeben und Neubeginn erst nach Rückfrage, Bestätigung des Geräts, Texte aller neuen Meldungsarten) | `make android-app` |
 | Kotlin: Anhänge, Teilen, Gerät hinzufügen, IdP-Anmeldung | `DeviceFeaturesTest` (Deskriptor erst beim Aufruf geöffnet, gescheitertes Speichern löscht das Dokument, Teilen-Auswahl wie am Desktop, Kopplungsanfrage genau die gezeigte, Sperren verwirft sie, Rückleitung an den Kern), `QrCodesTest` (Zeichnen und Lesen mit ZXing, Rauschen und fremde QR-Codes), `IdpRedirectTest` (App-Link im Manifest = Rückleitung) | `make android-app` |
 | Kotlin: Zugriff auf Zeit, Zugriffsanfragen, Freigabe | `AccessViewModelTest` (nur die gezeigte Anfrage mit ihrem Hash, Ende in der Vergangenheit, Meldungen nach jeder Antwort neu, Notfall ohne Einrichtung nur ablehnen, Freigabe nur des Gezeigten, nach einer Sperre nichts mehr da), `SharingViewModelTest` (Ende nur für eine Person, die liest oder schreibt) | `make android-app` |
+| Kotlin: Störungen | `ForkViewModelTest` (Entscheidung nur über das Gezeigte, falscher Code lässt das Formular stehen, inzwischen etwas anderes, zwei Tipper vergleichen einmal, Hochladen erst nach Rückfrage, Texte für Übernommenes, Vorgeschlagenes und Verlorenes, nach einer Sperre nichts mehr da) | `make android-app` |
 | Kotlin: Security Keys | `UsbKeysTest` (nur passende Interfaces, Erlaubnis, Timeout, Kurzlesen, Ausstecken), `KeyViewModelTest` (PIN erst auf Nachfrage und nie im Zustand, Abbrechen in jeder Phase, unbestätigte Herkunft nur nach Rückfrage, Sperre) | `make android-app` |
 | Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Texte der Meldung mit und ohne Inhalt), `PushSyncTest` (gesperrt nur die Anfrage aus dem Ping oder die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), `PushFailureTest` (Fehler des Verteilers nach NT-22: Fehlschlag nach Endpunkt behält ihn, neues Token, Backoff, Gründe, Abmeldung ohne Wechsel, fremde Tokens), Schalter, Auswahl und Neuwahl im ViewModel | `make android-app` |
@@ -664,6 +671,9 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 20. Zugriff auf Zeit (Testserver, Tresor einer Organisation, zwei Konten): mit der Kennung anfragen, auf dem anderen Handy
     mit weniger Recht und Ende zulassen; nach dem Ende fehlt der Tresor. Einen Notfallzugriff am Computer einrichten,
     anfragen und widersprechen, vor und nach der Wartezeit.
+21. Störungen (Testserver): die Datenbank sichern, am Handy ein Gerät entfernen, die Sicherung zurückspielen. „Fehlendes
+    hochladen …“ bringt beide wieder auf denselben Stand. Noch einmal, aber vor dem Hochladen auf einem anderen Gerät etwas am
+    Konto ändern: „Vergleichen …“ zeigt beide Fassungen; erst ein falscher, dann ein richtiger Wiederherstellungscode.
 
 ## Offene Punkte
 

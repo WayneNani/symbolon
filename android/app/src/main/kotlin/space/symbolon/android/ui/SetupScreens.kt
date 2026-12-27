@@ -128,6 +128,13 @@ private fun Line(label: String, text: String, keyboard: KeyboardType = KeyboardT
 @Composable
 private fun CodeField(label: String, code: String, change: (String) -> Unit) = Line(label, code, KeyboardType.Password, change)
 
+/** A field whose text never shows. */
+@Composable
+internal fun SecretField(label: String, text: String, change: (String) -> Unit) =
+    OutlinedTextField(text, change, label = { Text(label) }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
+
 /** The account to recover: first the comparison with the sheet, then the code. */
 @Composable
 private fun CompareScreen(fingerprint: String, busy: Boolean, vm: AppViewModel) {
@@ -195,9 +202,7 @@ fun KeyView(step: KeyStep, touch: String, ready: Boolean, cancel: () -> Unit, go
             var pin by remember { mutableStateOf("") }
             LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pin = "" }
             step.problem?.let { Problem(it) }
-            OutlinedTextField(pin, { pin = it }, label = { Text(AccountTexts.KEY_PIN) }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password))
+            SecretField(AccountTexts.KEY_PIN, pin) { pin = it }
             // Emptied here: a key that answers at once leads back to this field before it ever left the screen.
             Button(onClick = { go(pin.also { pin = "" }) }, enabled = ready && pin.isNotEmpty()) { Text("Weiter") }
         }

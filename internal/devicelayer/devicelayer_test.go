@@ -268,7 +268,7 @@ func (w *world) putPlain(e *sync.Engine, d *account.Device, vault logs.ID, p *it
 func (w *world) session() *Session {
 	return &Session{Eng: w.eng, D: w.d, Conn: w.tr, Files: w.files,
 		Seal:     func(b []byte) []byte { return append([]byte("sealed:"), b...) },
-		Save:     func() error { w.saves++; return nil },
+		SaveAs:   func(*account.Saved) error { w.saves++; return nil },
 		Writable: func() error { return nil },
 		Notice:   func(m string) { w.notices = append(w.notices, m) },
 		Describe: func(err error) string { return "described " + err.Error() },
@@ -347,10 +347,10 @@ func TestRotateFailures(t *testing.T) {
 		{"stage", func(w *world, _ *Session) { w.estore.failSave = errInjected }},
 		{"journal", func(w *world, _ *Session) { w.files.failSave = errInjected }},
 		{"clear", func(w *world, s *Session) {
-			s.Save = func() error { w.files.failSave = errInjected; return nil } // after the upload
+			s.SaveAs = func(*account.Saved) error { w.files.failSave = errInjected; return nil } // after the upload
 		}},
 		{"upload", func(w *world, _ *Session) { w.tr.fail["AppendLog"] = errInjected }},
-		{"save", func(_ *world, s *Session) { s.Save = func() error { return errInjected } }},
+		{"save", func(_ *world, s *Session) { s.SaveAs = func(*account.Saved) error { return errInjected } }},
 		{"revoke", func(w *world, _ *Session) { w.tr.fail["RevokeAuthority"] = errInjected }},
 		{"vaults", func(_ *world, s *Session) { s.Vaults = func() ([]Vault, error) { return nil, errInjected } }},
 		{"orgs", func(_ *world, s *Session) { s.Orgs = func() ([]Org, error) { return nil, errInjected } }},
@@ -647,7 +647,7 @@ func TestJournalFailures(t *testing.T) {
 		t.Fatalf("upload: %v", err)
 	}
 	delete(w.tr.fail, "AppendLog")
-	s.Save = func() error { return errInjected }
+	s.SaveAs = func(*account.Saved) error { return errInjected }
 	if err := s.SettleJournal(w.ctx, j, true); !errors.Is(err, errInjected) {
 		t.Fatalf("save: %v", err)
 	}

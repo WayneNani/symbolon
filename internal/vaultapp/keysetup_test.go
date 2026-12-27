@@ -728,7 +728,7 @@ func TestKeySetupResumeSteps(t *testing.T) {
 			must(t, err)
 			w.net.calls, w.net.failAt = 0, at
 			x.app.mu.Lock()
-			sess, err := x.app.open(t.Context(), rec, bytes.Clone(s.ps))
+			sess, err := x.app.open(t.Context(), rec, bytes.Clone(s.ps), false)
 			x.app.mu.Unlock()
 			calls := w.net.calls
 			w.net.failAt = 0

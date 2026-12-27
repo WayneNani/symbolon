@@ -236,7 +236,7 @@ func TestResumeOrgAnchorsInvited(t *testing.T) {
 	out, id := w.removal()
 	must(t, s.RotateUpload(w.ctx, out, id))
 	must(t, s.Reanchor(w.ctx))
-	if got := s.ResumeOrgAnchors(w.ctx); len(got) != 1 || got[0].ID != w.bobOrg {
+	if got := s.ResumeOrgAnchors(w.ctx); len(got) != 1 || got[0].ID != w.bobOrg || !errors.Is(got[0].Err, sync.ErrInvited) {
 		t.Fatalf("invited: %v", got)
 	}
 	must(t, w.bobEng.AddMember(w.ctx, w.bobD, w.bobOrg, me))
@@ -304,24 +304,24 @@ func TestAccountLog(t *testing.T) {
 	if len(st.AccountLog) == 0 {
 		t.Fatal("no copy of the own branch")
 	}
-	l, onCopy, err := AccountLog(w.ctx, w.tr, acct, st, true)
+	l, onCopy, err := AccountLog(w.ctx, w.tr, acct, st, true, nil)
 	must(t, err)
 	if !onCopy || l.Head() != w.d.Log().Head() {
 		t.Fatal("not the copy")
 	}
 	bad := w.eng.State()
 	bad.AccountLog = [][]byte{{0xff}}
-	if _, _, err := AccountLog(w.ctx, w.tr, acct, bad, true); !errors.Is(err, sync.ErrState) {
+	if _, _, err := AccountLog(w.ctx, w.tr, acct, bad, true, nil); !errors.Is(err, sync.ErrState) {
 		t.Fatalf("a copy that does not replay: %v", err)
 	}
 	none := w.eng.State()
 	none.AccountLog = nil
-	l, onCopy, err = AccountLog(w.ctx, w.tr, acct, none, true)
+	l, onCopy, err = AccountLog(w.ctx, w.tr, acct, none, true, nil)
 	must(t, err)
 	if onCopy || l.Head() != w.d.Log().Head() {
 		t.Fatal("not the served log")
 	}
-	if _, _, err := AccountLog(w.ctx, &served{err: errInjected}, acct, st, false); !errors.Is(err, errInjected) {
+	if _, _, err := AccountLog(w.ctx, &served{err: errInjected}, acct, st, false, nil); !errors.Is(err, errInjected) {
 		t.Fatalf("fetch: %v", err)
 	}
 	if _, err := FetchAccountLog(w.ctx, &served{raw: [][]byte{{0xff}}}, acct); err == nil {
@@ -329,12 +329,12 @@ func TestAccountLog(t *testing.T) {
 	}
 	ahead := w.eng.State()
 	ahead.Logs.Account.Seq += 5
-	if _, _, err := AccountLog(w.ctx, w.tr, acct, ahead, false); !errors.Is(err, sync.ErrRollback) {
+	if _, _, err := AccountLog(w.ctx, w.tr, acct, ahead, false, nil); !errors.Is(err, sync.ErrRollback) {
 		t.Fatalf("rollback: %v", err)
 	}
 	other := w.eng.State()
 	other.Logs.Account.Hash[0] ^= 1
-	if _, _, err := AccountLog(w.ctx, w.tr, acct, other, false); !errors.Is(err, sync.ErrFork) {
+	if _, _, err := AccountLog(w.ctx, w.tr, acct, other, false, nil); !errors.Is(err, sync.ErrFork) {
 		t.Fatalf("fork: %v", err)
 	}
 	if err := CheckMark(&sync.ClientState{}, l); err != nil {

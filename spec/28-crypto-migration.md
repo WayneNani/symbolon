@@ -373,7 +373,8 @@ fully validated sync afterwards.
   a re-upload it provokes by a pretended loss: it receives entries it held, and the client stays stopped until the
   served logs again reach its marks.
 - RU-5 (started by the user): the client never re-uploads on its own when it meets a rollback. The user starts it
-  (`symbolon reupload`) after the operator announced the restore; until then the rollback stays an alarm (G9). The
+  (`symbolon reupload`; in the apps the alert „Dem Server fehlt etwas, das dieses Gerät kennt“) after the operator
+  announced the restore; until then the rollback stays an alarm (G9). The
   rollback message names the command.
 - RU-6 (limits): not re-uploaded are head records, item blobs, envelopes and wraps (AK envelopes of a rotation,
   identity and keyring wraps, TK envelopes of grants and rotations), the server's access mirror, WebAuthn

@@ -117,7 +117,7 @@ describe('answering requests for access (spec/15 AR-4)', () => {
 
   it('lets somebody in at once in an emergency, or objects', async () => {
     const emergency = (id: string, accountId: string, name: string) =>
-      alert({ id, kind: 'breakglass-request', severity: 'alarm', name, detail: 'Server steht', until: inHours(1), request: asked({ requestId: id, accountId, role: 'read', until: inHours(4) }) });
+      alert({ id, kind: 'breakglass-request', severity: 'alarm', name, detail: 'Server steht', until: inHours(1.5), request: asked({ requestId: id, accountId, role: 'read', until: inHours(4) }) });
     const app = await openAlerts(emergency('e1', 'a3', 'Jonas'), emergency('e2', 'a4', 'Lea'));
     expect(screen.getAllByText(/^Widerspricht niemand, kommt der Zugriff in 1 Stunde, sobald danach das Gerät eines Verwalters synchronisiert\.$/)).toHaveLength(2);
     await press(app, /^Sofort zulassen … .*Lea/);

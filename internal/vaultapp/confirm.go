@@ -14,8 +14,8 @@ import (
 // unconfirmed device (joined with a recovery code) StartConfirmation shows a code and AwaitConfirmation waits for a
 // confirmed device of the account; then the recovery is completed (05 §4 step 9: the used code is removed, the
 // account rotates, the code is revoked at the server, RV-5). On a confirmed device GetConfirmationRequest shows who
-// asks for the code typed there, and ApproveConfirmation answers exactly that request. The confirmation by history
-// (CF-5) stays with the CLI.
+// asks for the code typed there, and ApproveConfirmation answers exactly that request. confirmhistory.go has the
+// confirmation without another device (CF-5).
 
 // ConfirmRequestView is the device that asks for a confirmation and the authority that added it, as the confirming
 // device's validated log names them.
@@ -125,8 +125,8 @@ func (a *App) pollConfirmation(ctx context.Context, s *session, w *confirmWait) 
 	if err := s.save(); err != nil {
 		return true, err
 	}
-	a.syncLocked(ctx) // syncs as a confirmed device and completes the recovery
-	return true, a.status.problem
+	a.syncLocked(ctx) // syncs as a confirmed device and completes the recovery; its failure shows in the sync status
+	return true, nil
 }
 
 // endConfirmation forgets the confirmation w if it is still the session's.

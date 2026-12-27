@@ -34,7 +34,7 @@ func TestOpen(t *testing.T) {
 		{"complete", t.TempDir(), keys, clip, true},
 	}
 	for _, c := range cases {
-		app, err := open(c.dir, c.keys, c.clip, nil, nil, &memNet{w: w}, w.clock)
+		app, err := open(c.dir, c.keys, c.clip, nil, nil, nil, &memNet{w: w}, w.clock)
 		if !c.ok {
 			wantCode(t, err, vaultapp.CodeInvalid)
 			continue
@@ -45,7 +45,7 @@ func TestOpen(t *testing.T) {
 		}
 	}
 	// The production constructor wires the real client; nothing connects before a call.
-	app, err := Open(t.TempDir(), keys, clip, nil, nil)
+	app, err := Open(t.TempDir(), keys, clip, nil, nil, nil)
 	must(t, err)
 	s, err := app.Setup()
 	must(t, err)
@@ -209,6 +209,7 @@ func TestLocked(t *testing.T) {
 		"SyncStatus":   func() error { _, err := p.app.SyncStatus(); return err },
 		"SyncNow":      func() error { _, err := p.app.SyncNow(); return err },
 		"Overview":     func() error { _, err := p.app.Overview(); return err },
+		"SignInPlaces": func() error { _, err := p.app.SignInPlaces(); return err },
 		"ListItems":    func() error { _, err := p.app.ListItems("all", "", "", ""); return err },
 		"Item":         func() error { _, err := p.app.Item(id); return err },
 		"RevealField":  func() error { _, err := p.app.RevealField(id, "0.1"); return err },
@@ -282,7 +283,7 @@ func TestPairingErrors(t *testing.T) {
 	wantCode(t, err, vaultapp.CodeInvalid)
 	// A key store that returns a short secret never reaches core/account.
 	short := &shortCreate{fakeKeys: newKeys()}
-	app, err := open(t.TempDir(), short, &fakeClip{}, nil, nil, &memNet{w: w}, w.clock)
+	app, err := open(t.TempDir(), short, &fakeClip{}, nil, nil, nil, &memNet{w: w}, w.clock)
 	must(t, err)
 	_, err = app.StartPairing(origin, handle, "Pixel")
 	wantCode(t, err, vaultapp.CodeUnlockFailed)
@@ -319,7 +320,7 @@ func TestStorage(t *testing.T) {
 		w := newWorld(t)
 		p := w.phone()
 		p.keys.hardware = hw
-		app, err := open(p.dir, p.keys, p.clip, nil, nil, p.net, w.clock)
+		app, err := open(p.dir, p.keys, p.clip, nil, nil, nil, p.net, w.clock)
 		must(t, err)
 		p.app = app
 		p.pair()
@@ -345,7 +346,7 @@ func TestOpenURLWithoutOpener(t *testing.T) {
 	w := newWorld(t)
 	w.laptop.put(login("Mail", "https://mail.example.org", "alice", "pw"))
 	p := w.phone()
-	app, err := open(p.dir, p.keys, p.clip, nil, nil, p.net, w.clock)
+	app, err := open(p.dir, p.keys, p.clip, nil, nil, nil, p.net, w.clock)
 	must(t, err)
 	p.app = app
 	p.pair()

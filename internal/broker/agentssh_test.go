@@ -24,7 +24,7 @@ import (
 func (s *agentScene) sshRedemption(role, host string, key []byte, window uint64) *agent.Redemption {
 	s.t.Helper()
 	owner := s.w.Admin.Log()
-	r, err := agent.NewRequest(agent.Params{Account: owner.Account(), Agent: s.agentID, Handle: "web", Host: host,
+	r, err := agent.NewRequest(agent.Params{Account: owner.Account(), Agent: s.agentID, Handle: "web", Hosts: []string{host},
 		Mode: agent.ModeProxy, Window: window, SSHKey: key}, s.w.Unix())
 	ok(s.t, err)
 	bk := s.w.Machine.Identity().Keys()
@@ -76,7 +76,7 @@ func TestAgentSSH(t *testing.T) {
 	audit := line["ssh"].(map[string]any)
 	if line["token_ref"] != info.KeyID || audit["serial"] != float64(info.Serial) || audit["key"] != key.Fingerprint() ||
 		audit["valid_before"] != time.Unix(int64(info.ValidBefore), 0).UTC().Format(time.RFC3339) ||
-		line["expires"] != audit["valid_before"] || line["host"] != "web-01.example.org" {
+		line["expires"] != audit["valid_before"] || line["hosts"].([]any)[0] != "web-01.example.org" {
 		t.Fatalf("audit: %v", line)
 	}
 	if strings.Contains(s.audit.String()+s.log.String(), strings.Fields(info.Line())[1][:40]) {

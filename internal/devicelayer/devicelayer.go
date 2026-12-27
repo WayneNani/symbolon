@@ -54,8 +54,8 @@ type Session struct {
 	Files sync.Store
 	// Seal seals an encoded account.Saved under KEK_dev for the journal (07 CS-12), as the device record.
 	Seal func(saved []byte) []byte
-	// Save writes the device record with D.Saved().
-	Save func() error
+	// SaveAs writes the device record with a saved device state.
+	SaveAs func(*account.Saved) error
 	// Writable refuses writes on an unconfirmed or forked device (UC-2, FR-4).
 	Writable func() error
 	// Notice reports a step that is done or pending; it does not fail the operation.
@@ -75,6 +75,9 @@ func (s *Session) Personal() logs.ID {
 	pv, _ := s.D.Log().PersonalVault()
 	return pv
 }
+
+// Save writes the device record with the current state of the device.
+func (s *Session) Save() error { return s.SaveAs(s.D.Saved()) }
 
 // publish stores an account operation's output and records the new device state.
 func (s *Session) publish(ctx context.Context, out *account.Output) error {

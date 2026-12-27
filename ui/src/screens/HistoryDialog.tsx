@@ -1,6 +1,16 @@
 import { useCallback, useState } from 'react';
 import { useBackend } from '../backend/context';
-import { ITEM_TYPES, OPAQUE_PATHS, type DiffEntry, type DiffKind, type ItemDetail, type ItemHistory, type ItemType } from '../backend/types';
+import {
+  ITEM_TYPES,
+  OPAQUE_PATHS,
+  type DiffEntry,
+  type DiffKind,
+  type FieldKind,
+  type ItemDetail,
+  type ItemHistory,
+  type ItemType,
+  type SignInKind,
+} from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { Icon } from '../components/icons';
 import { useFailure } from '../components/toast';
@@ -196,7 +206,10 @@ function pathLabel(entry: DiffEntry, t: I18n['t']): string {
   if (entry.label !== null) {
     return entry.label;
   }
-  return entry.fieldKind === null ? t(`diff.path.${entry.path}`) : t(`kind.${entry.fieldKind}`);
+  if (entry.path === 'signin') {
+    return t(`signin.kind.${entry.fieldKind as SignInKind}`);
+  }
+  return entry.fieldKind === null ? t(`diff.path.${entry.path}`) : t(`kind.${entry.fieldKind as FieldKind}`);
 }
 
 function isItemType(value: string): value is ItemType {

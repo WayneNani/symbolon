@@ -261,6 +261,7 @@ func TestLockDuringDialog(t *testing.T) {
 		"import": {src, func() error { _, err := x.b.ChooseImportFile(); return err }},
 		"add":    {src, func() error { _, err := x.b.AddAttachment(d.ID); return err }},
 		"save":   {target, func() error { _, err := x.b.SaveAttachment(d.ID, att.ID); return err }},
+		"export": {target, func() error { _, err := x.b.ExportData("backup", nil, ""); return err }},
 		"save version": {target, func() error {
 			_, err := x.b.SaveVersionAttachment(d.ID, x.app.s.entries[mustKey(t, d.ID)].rev.Header.Rev, att.ID)
 			return err

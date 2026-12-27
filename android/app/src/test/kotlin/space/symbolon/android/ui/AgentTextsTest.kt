@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import space.symbolon.android.core.AgentHint
+import space.symbolon.android.ui.FakeBackend.Companion.agentInfo
 import space.symbolon.android.ui.FakeBackend.Companion.proxyRequest
 import space.symbolon.android.ui.FakeBackend.Companion.sshRequest
 import space.symbolon.android.ui.FakeBackend.Companion.totpRequest
@@ -21,10 +23,12 @@ class AgentTextsTest {
             Texts.agentAllowed(r))
         assertNull(Texts.agentAllowedNote(r))
         assertEquals("5 min", Texts.agentWindow(r))
+        assertEquals("90 min", Texts.agentWindow(r.copy(windowSeconds = 5400)))
+        assertEquals("12 h", Texts.agentWindow(r.copy(windowSeconds = 43200)))
         assertEquals("„Release-Tag v1.4.0 pushen“", Texts.agentPurpose(r))
-        assertEquals("Fingerabdruck B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", Texts.agentFingerprint(r))
+        assertEquals("Fingerabdruck B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", Texts.agentFingerprint(r.agentFingerprint))
         assertEquals("Forgejo token (Feld token)", Texts.agentSecret(r.copy(field = "token")))
-        assertEquals("alle Anfragen an das Ziel", Texts.agentAllowed(r.copy(allow = emptyList())).single())
+        assertEquals("alle Anfragen an jedes genannte Ziel", Texts.agentAllowed(r.copy(allow = emptyList())).single())
     }
 
     @Test
@@ -73,7 +77,13 @@ class AgentTextsTest {
     @Test
     fun confirmationCodeAndNotification() {
         assertTrue(Texts.AGENT_CONFIRM_NOTE.startsWith("Vergleiche ihn mit der Ausgabe des Agenten"))
-        // The notification may show on the lock screen: a fixed text without agent, secret, host or code.
+        val hint = AgentHint("claude-ci", "forgejo", "api.example.org", "Tag pushen")
+        assertEquals("claude-ci möchte „forgejo“", Texts.agentNotificationTitle(hint))
+        assertEquals("Für api.example.org. Begründung des Agenten (ungeprüft): „Tag pushen“. Zum Entscheiden entsperren.",
+            Texts.agentNotificationText(hint))
+        assertEquals("Für api.example.org. Zum Entscheiden entsperren.",
+            Texts.agentNotificationText(hint.copy(purpose = "")))
+        // Where the lock screen hides sensitive content: a fixed text without agent, secret, host or code.
         assertEquals("Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden.", Texts.AGENT_NOTIFICATION)
         for (r in listOf(proxyRequest, totpRequest, sshRequest)) {
             for (secret in listOf(r.agent, r.secret, r.destination, r.confirm)) {
@@ -83,5 +93,27 @@ class AgentTextsTest {
         assertNull(Texts.agentMore(0))
         assertEquals("Danach wartet noch 1 weitere Anfrage.", Texts.agentMore(1))
         assertEquals("Danach warten noch 3 weitere Anfragen.", Texts.agentMore(3))
+    }
+
+    @Test
+    fun listOfAgents() {
+        val a = agentInfo
+        assertEquals("Aktiv", Texts.agentState(a))
+        assertEquals("Abgelaufen", Texts.agentState(a.copy(state = "expired")))
+        assertEquals("Widerrufen", Texts.agentState(a.copy(state = "revoked")))
+        assertEquals("Tresor Privat", Texts.agentPlace(a))
+        assertEquals("Tresor Privat · gültig bis bald", Texts.agentPlace(a.copy(expiresAt = "bald")))
+        assertEquals("Forgejo token → api.forgejo.example.org, höchstens 12 h je Freigabe", Texts.agentMayAsk(a.secrets[0]))
+        assertEquals("Eintrag für „db“ fehlt → db.example.org, höchstens 5 min je Freigabe",
+            Texts.agentMayAsk(a.secrets[1].copy(secret = "")))
+        val (title, body, action) = Texts.revokeAgentQuestion(a)
+        assertEquals("„claude-ci“ widerrufen?", title)
+        assertTrue(body.endsWith("Ändere sie dort, wo sie gelten: Datenbank"))
+        assertEquals("Widerrufen", action)
+        assertTrue(Texts.revokeAgentQuestion(a.copy(secrets = listOf(a.secrets[1].copy(secret = "")))).second.endsWith(": db"))
+        assertFalse(Texts.revokeAgentQuestion(a.copy(secrets = a.secrets.take(1))).second.contains("kennt er weiter"))
+        assertEquals("Eintrag entfernen", Texts.revokeAgentQuestion(a.copy(state = "revoked")).third)
+        assertEquals("„claude-ci“ ist widerrufen.", Texts.agentRevoked(a))
+        assertEquals("Eintrag von „claude-ci“ ist im Papierkorb.", Texts.agentRevoked(a.copy(state = "revoked")))
     }
 }

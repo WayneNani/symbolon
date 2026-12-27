@@ -23,7 +23,8 @@ type Alert struct {
 	// of this device did not finish (05 RV-9). "org-invited" means that the account waits for its admission to the org Name
 	// again (05 SH-3). "vault-contradiction" means that the vault's changes contradict its log (04
 	// HD-11): it is read-only here; Name is who signed the log entry. "broken-chain" means that the vault's changes do not
-	// validate (04 HD-12): this device does not use it.
+	// validate (04 HD-12): this device does not use it. "vault-waits" means that the vault stands still until an admin
+	// releases it (VaultRelease).
 	Kind string
 	// Severity is "alarm", "warning" or "info".
 	Severity string
@@ -50,6 +51,8 @@ type Alert struct {
 	// request, "complete" to change the key that a damaged vault still owes); "" for a condition that ends with its cause.
 	// The app asks before "end" and "veto"; "complete" asks itself (BrokenChain).
 	Decision string
+	// Request is the open request of an access alert, nil otherwise.
+	Request *AccessRequest
 }
 
 // Change is an entry of an account change.
@@ -93,9 +96,15 @@ func (x *App) Alerts() (*AlertList, error) {
 		for _, c := range a.Changes {
 			changes = append(changes, Change{Type: c.Type, Kind: c.Kind, Subject: c.Subject})
 		}
+		var request *AccessRequest
+		if r := a.Request; r != nil {
+			request = &AccessRequest{VaultID: r.VaultID, RequestID: r.RequestID, Hash: r.Hash, AccountID: r.AccountID, Role: r.Role,
+				Until: deref(r.Until), Unmatched: r.Unmatched}
+		}
 		out = append(out, Alert{ID: a.ID, Kind: a.Kind, Severity: a.Severity, Name: a.Name, Vault: deref(a.Vault),
 			Detail: a.Detail, Changes: &ChangeList{v: changes}, At: deref(a.At), Until: deref(a.Until),
-			Own: deref(a.Own), Named: deref(a.Named), Entries: &StringList{v: a.Entries}, Decision: deref(a.Decision)})
+			Own: deref(a.Own), Named: deref(a.Named), Entries: &StringList{v: a.Entries}, Decision: deref(a.Decision),
+			Request: request})
 	}
 	return &AlertList{v: out}, nil
 }

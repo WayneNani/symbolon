@@ -289,8 +289,8 @@ func (w *combWorld) rotateAccount(t *testing.T, x *device) {
 // layer is the maintenance of the real clients over the device.
 func (x *device) layer(tr sync.Transport) *devicelayer.Session {
 	return &devicelayer.Session{Eng: x.e, D: x.d, Conn: combConn{tr}, Files: x.store,
-		Seal: func(saved []byte) []byte { return saved },
-		Save: func() error { return nil },
+		Seal:   func(saved []byte) []byte { return saved },
+		SaveAs: func(*account.Saved) error { return nil },
 		Writable: func() error {
 			if x.d.Status() != account.StatusConfirmed {
 				return logs.ErrUnconfirmed

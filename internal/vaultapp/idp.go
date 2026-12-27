@@ -166,7 +166,7 @@ func idpCode(err error) Code {
 func (a *App) finishIdP(ctx context.Context, run *idpRun, res *idpflow.Result) (IdPLoginResult, error) {
 	s := run.s
 	if run.admin {
-		s.linkIdPVaults(ctx, run)
+		s.linkIdPVaults(ctx, run.conn, run.org)
 	}
 	o, _ := s.eng.Org(run.org) // synced by startIdP
 	_, enforced, _, err := devicelayer.PresentIdP(ctx, run.conn, o, run.policy, res.IDToken, run.admin)
@@ -181,7 +181,7 @@ func (a *App) finishIdP(ctx context.Context, run *idpRun, res *idpflow.Result) (
 	// The org's vaults, refused before the login, and their links at the server (IP-15).
 	a.syncLocked(ctx)
 	if a.s == s { // else the sync locked the app or opened the state again; the next login links them
-		s.linkIdPVaults(ctx, run)
+		s.linkIdPVaults(ctx, run.conn, run.org)
 	}
 	until := iso(time.Unix(int64(a.now()+run.policy.MaxAge), 0)) //nolint:gosec // G115: clock seconds
 	return IdPLoginResult{ValidUntil: until, Enforced: enforced, SubjectChanged: changed}, nil
@@ -189,7 +189,7 @@ func (a *App) finishIdP(ctx context.Context, run *idpRun, res *idpflow.Result) (
 
 // linkIdPVaults links the org vaults this device administers to the org at the server (IP-15); refusals are left
 // for the next login.
-func (s *session) linkIdPVaults(ctx context.Context, run *idpRun) {
+func (s *session) linkIdPVaults(ctx context.Context, conn sync.IdPTransport, org logs.ID) {
 	own := s.d.Log().Account()
 	for _, v := range s.vaults {
 		vl := s.eng.VaultLog(v.id)
@@ -197,13 +197,13 @@ func (s *session) linkIdPVaults(ctx context.Context, run *idpRun) {
 		if ref == nil {
 			continue
 		}
-		if ref.Org != run.org {
+		if ref.Org != org {
 			continue
 		}
 		if r, _ := vl.RoleAt(own, vl.Head()); r != logs.RoleAdmin {
 			continue
 		}
-		_ = run.conn.LinkVaultOrg(ctx, v.id, run.org)
+		_ = conn.LinkVaultOrg(ctx, v.id, org)
 	}
 }
 

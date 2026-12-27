@@ -1,9 +1,8 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
-import type { TransparencyView } from '../backend/transparency-types';
+import type { TransparencyBackend, TransparencyView } from '../backend/transparency-types';
 import {
   errorCode,
-  type AccountChange,
   type AlertSeverity,
   type BackendErrorCode,
   type BrokenReason,
@@ -12,14 +11,18 @@ import {
 import { EmptyState, ErrorState, LoadingState } from '../components/common';
 import { ConfirmDialog, type ConfirmRequest } from '../components/confirm';
 import { Icon } from '../components/icons';
+import { RemovedDialog, type Removed } from '../components/removal';
 import { useFailure, useToast } from '../components/toast';
 import { Badge, type Tone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { useI18n, type I18n, type MessageKey } from '../i18n';
+import { changeText, counted } from '../lib/changes';
 import { cn } from '../lib/cn';
 import { useAsync } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
+import { ReleaseAction, RequestActions } from './AccessRequests';
+import { ForkAction, forkKind } from './Forks';
 
 const severityTone: Record<AlertSeverity, Tone> = { alarm: 'bad', warning: 'warn', info: 'neutral' };
 
@@ -35,6 +38,7 @@ export function AlertsView({ onChanged }: { onChanged: () => void }) {
   const backend = useBackend();
   const load = useCallback(() => backend.getAlerts(), [backend]);
   const { state, reload } = useAsync(load);
+  const [removed, setRemoved] = useState<Removed | null>(null); // here, for the alert itself is gone by then
   const changed = () => {
     reload();
     onChanged();
@@ -53,10 +57,16 @@ export function AlertsView({ onChanged }: { onChanged: () => void }) {
       {state.status === 'ok' && state.data.length > 0 && (
         <ul aria-label={t('alerts.title')} className="m-0 flex list-none flex-col gap-2.5 p-0">
           {state.data.map((alert) => (
-            <AlertCard key={alert.id} alert={alert} onResolved={changed} />
+            <AlertCard key={alert.id} alert={alert} onResolved={changed} onRemoved={setRemoved} />
           ))}
         </ul>
       )}
+      <RemovedDialog
+        removed={removed}
+        onClose={() => {
+          setRemoved(null);
+        }}
+      />
     </section>
   );
 }
@@ -79,12 +89,14 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
     case 'transparency-conflicts':
       return { title: t('alerts.transparency-conflicts.title'), body: [tp('alerts.transparency-conflicts.body', Number(alert.detail))] };
     case 'account-change':
-      return { title: t('alerts.account-change.title', params), body: [...changeLines(alert.changes, i18n), t('alerts.account-change.body')] };
+      return { title: t('alerts.account-change.title', params), body: [...counted(alert.changes.map((c) => changeText(c, i18n)), i18n), t('alerts.account-change.body')] };
     case 'breakglass-request':
       return {
         title: t('alerts.breakglass-request.title', params),
-        body: [t(alert.until === null ? 'alerts.breakglass-request.vetoed' : 'alerts.breakglass-request.body', params)],
+        body: [wish(alert, i18n), t(alert.request?.unmatched === true ? 'alerts.breakglass-request.unmatched' : 'alerts.breakglass-request.body', params)],
       };
+    case 'access-request':
+      return { title: t('alerts.access-request.title', params), body: [wish(alert, i18n)] };
     case 'registration-recent':
     case 'registration-unknown':
     case 'registration-removed':
@@ -124,6 +136,8 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
         title: t('alerts.access-check-failed.title', params),
         body: [t('alerts.access-check-failed.body', { error: t(`error.${alert.detail as BackendErrorCode}`) })],
       };
+    case 'log-fork':
+      return { title: t('alerts.log-fork.title', { name: alert.vault ?? alert.name }), body: [t('alerts.log-fork.body')] };
     case 'vault-contradiction':
       return { title: t('alerts.vault-contradiction.title', params), body: contradiction(alert, i18n) };
     case 'broken-chain':
@@ -138,6 +152,16 @@ function describe(alert: SecurityAlert, i18n: I18n, now: number): { title: strin
     default:
       return { title: t(`alerts.${alert.kind}.title`, params), body: [t(`alerts.${alert.kind}.body`, params)] };
   }
+}
+
+/** What a request asks for, and why. */
+function wish({ request, detail }: SecurityAlert, { t, dateTime }: I18n): string {
+  const reason = detail === '' ? t('access.reason.none') : t('access.reason', { reason: detail });
+  if (request === null) {
+    return reason;
+  }
+  const until = request.until === null ? t('access.end.none') : t('sharing.until', { date: dateTime(request.until) });
+  return `${t(`sharing.role.${request.role}`)}${request.unmatched ? '' : `, ${until}`}. ${reason}`;
 }
 
 /** What contradicts what in a stopped vault, which items are in doubt and the way out (04 HD-11). */
@@ -178,23 +202,13 @@ function question(alert: SecurityAlert, i18n: I18n): Omit<ConfirmRequest, 'onCon
   return { title: t('alerts.end.title', params), body: t('alerts.end.body'), confirm: t('alerts.end.confirm') };
 }
 
-/** The entries of an account change, equal neighbours counted ("8× Wiederherstellungscode hinzugefügt"). */
-function changeLines(changes: AccountChange[], { t }: I18n): string[] {
-  const lines: { text: string; count: number }[] = [];
-  for (const c of changes) {
-    const key = c.type === 'add-authority' ? `alerts.change.add-authority.${c.kind}` : `alerts.change.${c.type}`;
-    const text = t(key as MessageKey, { subject: c.subject });
-    const last = lines.at(-1);
-    if (last?.text === text) {
-      last.count++;
-      continue;
-    }
-    lines.push({ text, count: 1 });
-  }
-  return lines.map((l) => (l.count === 1 ? l.text : t('alerts.change.count', { count: l.count, text: l.text })));
+interface CardProps {
+  alert: SecurityAlert;
+  onResolved: () => void;
+  onRemoved: (removed: Removed) => void;
 }
 
-function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: () => void }) {
+function AlertCard({ alert, onResolved, onRemoved }: CardProps) {
   const i18n = useI18n();
   const { t, relative } = i18n;
   const backend = useBackend();
@@ -225,6 +239,8 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
         onResolved(); // also after a failure: a veto that the server refused has removed the emergency access all the same
       });
   };
+  const { sharing, forks } = backend;
+  const fork = forkKind(alert);
   const serverDecision = alert.decision === 'end' || alert.decision === 'veto' ? alert.decision : null;
   return (
     <li
@@ -237,7 +253,7 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
         <h3 id={headingId} className="m-0 min-w-0 flex-1 text-sm font-semibold break-words">
           {title}
         </h3>
-        {alert.at !== null && <span className="text-xs whitespace-nowrap text-faint">{relative(alert.at, now)}</span>}
+        {alert.at !== null && <span className="text-xs whitespace-nowrap text-faint">{alert.kind === 'access-request' ? t('alerts.byServer', { when: relative(alert.at, now) }) : relative(alert.at, now)}</span>}
       </div>
       {body.map((line) => (
         <p key={line} className="m-0 text-[13px] break-words">
@@ -286,7 +302,12 @@ function AlertCard({ alert, onResolved }: { alert: SecurityAlert; onResolved: ()
             {t('alerts.complete')}
           </Button>
         )}
-        {alert.decision === null && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}
+        {sharing !== undefined && alert.request !== null && (
+          <RequestActions sharing={sharing} alert={alert} request={alert.request} title={title} onDone={onResolved} onRemoved={onRemoved} />
+        )}
+        {sharing !== undefined && alert.kind === 'vault-waits' && <ReleaseAction sharing={sharing} alert={alert} title={title} onDone={onResolved} />}
+        {forks !== undefined && fork !== null && <ForkAction forks={forks} alert={alert} kind={fork} title={title} onDone={onResolved} />}
+        {alert.decision === null && alert.request === null && alert.kind !== 'vault-waits' && fork === null && <p className="m-0 text-xs text-muted">{t('alerts.condition')}</p>}
       </div>
       <ConfirmDialog
         request={
@@ -401,14 +422,31 @@ function AcceptBody({ alertId, onClose, onDone }: { alertId: string; onClose: ()
 /** The evidence of the transparency view inside the acceptance dialog. */
 function Evidence() {
   const { t } = useI18n();
-  const transparency = useBackend().transparency;
-  const load = useCallback(() => (transparency as NonNullable<typeof transparency>).getTransparency(), [transparency]);
+  const transparency = useBackend().transparency as TransparencyBackend;
+  const notify = useToast();
+  const fail = useFailure();
+  const load = useCallback(() => transparency.getTransparency(), [transparency]);
   const { state, reload } = useAsync(load);
   return (
     <section aria-label={t('transparency.accept.evidence')} className="rounded-lg border border-line px-3 py-2 text-[13px]">
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
       {state.status === 'ok' && <TransparencyFacts view={state.data} />}
+      {state.status === 'ok' && state.data.alarm?.evidence === true && (
+        <Button
+          size="sm"
+          className="mt-2"
+          onClick={() => {
+            transparency.saveEvidence().then((saved) => {
+              if (saved) {
+                notify(t('transparency.evidence.saved'));
+              }
+            }, fail);
+          }}
+        >
+          {t('transparency.evidence.save')}
+        </Button>
+      )}
     </section>
   );
 }

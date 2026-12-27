@@ -8,10 +8,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.os.StrictMode
+import android.os.SystemClock
 import java.io.File
 import space.symbolon.android.core.GoBackend
+import space.symbolon.android.core.UsbKeys
 import space.symbolon.android.core.VaultBackend
 import space.symbolon.android.platform.AndroidKeyStore
+import space.symbolon.android.platform.AndroidUsb
 import space.symbolon.android.platform.BiometricAuthenticator
 import space.symbolon.android.platform.BrowserOpener
 import space.symbolon.android.platform.SensitiveClipboard
@@ -58,7 +61,8 @@ class SymbolonApp : Application() {
             val keys = AndroidKeyStore(auth, AndroidKeyStore.strongBoxAvailable(packageManager))
             val clipboard = SensitiveClipboard(getSystemService(ClipboardManager::class.java))
             val dir = File(noBackupFilesDir, "symbolon").absolutePath
-            backend = GoBackend(dir, keys, clipboard, BrowserOpener(this))
+            val usb = UsbKeys(AndroidUsb(this), SystemClock::elapsedRealtime)
+            backend = GoBackend(dir, keys, clipboard, BrowserOpener(this), usb)
             pushStore = PrefsPushStore(getSharedPreferences("push", MODE_PRIVATE))
             distributor = AndroidDistributor(this)
             pushHandler = PushHandler(pushStore, schedule = { PushSyncService.schedule(this) },

@@ -2,7 +2,9 @@
 
 Draft 1. A device that opted in receives a **ping** when something it can read changed on the server: "there is
 something new, sync". The ping carries nothing: no account, vault, item, event type or count. It only wakes the app,
-which then runs the **normal sync** with every check of 03, 04 and 07. Android receives pings through UnifiedPush
+which then runs the **normal sync** with every check of 03, 04 and 07. The one exception is the **hint** of an open
+agent request (NT-24): ciphertext that only the account's devices can open, in a slot that every ping has, so that the
+notification of a locked phone can say which agent asks for what. Android receives pings through UnifiedPush
 (a distributor app such as ntfy, no Google services); iOS through APNs (§9, specified only). CLI, desktop app and
 browser extension get no pings (§10).
 
@@ -54,15 +56,18 @@ therefore never cause another ping by itself (`TestRule_NT_PingOnlySyncs`).
 
 ## 3. The ping
 
-- NT-4 (payload): the plaintext of every ping is the constant `LABEL("push-sync")` (21 bytes). It is encrypted per
+- NT-4 (payload): the plaintext of every ping is `LABEL("push-sync") ‖ slot` (21 + 1113 bytes). The slot holds the
+  machine id (16 bytes) and the hint (1097 bytes, 23 AG-29) of the account's newest open, undecided agent request at the
+  time of sending, or 1113 zero bytes when there is none or it came without a hint. It is encrypted per
   subscription as a WebPush message (RFC 8291) with content coding `aes128gcm` (RFC 8188): a fresh P-256 key pair
   and a fresh 16-byte salt per message, record size 4096, one record, padding delimiter `0x02`, no padding. The body
-  is always 124 bytes (86 bytes header, 21 + 1 + 16 bytes record). Implementation: `crypto.WebPushSeal`,
+  is always 1237 bytes (86 bytes header, 1134 + 1 + 16 bytes record). Implementation: `crypto.WebPushSeal`,
   `crypto.WebPushOpen` (`core/crypto/webpush.go`, test vector of RFC 8291 Appendix A).
 - NT-5 (no category): there is no event type, vault, count or priority in the ping. A category would be a server
-  claim the client cannot check before it syncs, and the client syncs everything anyway. The encryption is not for
-  confidentiality (the plaintext is public) but so that only the holder of the subscription's `auth` secret (the
-  Symbolon server) can produce a message the app accepts: the push service and other local apps cannot (NT-12).
+  claim the client cannot check before it syncs, and the client syncs everything anyway. A filled slot is the statement
+  of an agent, not of the server (23 AG-29). The encryption lets only the holder of the subscription's `auth` secret
+  (the Symbolon server) produce a message the app accepts: the push service and other local apps cannot (NT-12). It
+  also hides from them whether the slot is filled, as the size of every ping is the same.
 - Headers: `Content-Encoding: aes128gcm`, `Content-Type: application/octet-stream`, `TTL: 86400`, `Urgency: normal`,
   `Topic: symbolon-sync` (RFC 8030 §5.4: a push service that supports topics keeps only the newest undelivered ping
   per subscription). No VAPID (RFC 8292) in this version (OI-181).
@@ -125,15 +130,20 @@ therefore never cause another ping by itself (`TestRule_NT_PingOnlySyncs`).
 
 ## 5. Client rules
 
-- NT-12 (pings are untrusted): a ping MUST only lead to a normal sync (or, while the app is locked, to the generic
-  notification of NT-13). The app ignores a message whose token is not its current UnifiedPush token, that does not
-  decrypt under its subscription keys, or whose plaintext is not `LABEL("push-sync")`; it never parses, stores or
-  shows anything else of a message. Nothing in the client state (07) depends on pings; freshness (G6) is checked by
-  the sync it triggers, exactly as for a sync the user started.
+- NT-12 (pings are untrusted): a ping MUST only lead to a normal sync (or, while the app is locked, to a notification of
+  NT-13 or NT-24). The app ignores a message whose token is not its current UnifiedPush token, that does not decrypt
+  under its subscription keys, or whose plaintext is not `LABEL("push-sync")` and a slot of 1113 bytes. It keeps the
+  slot of the last ping for its job (NT-14) and shows nothing of it except through NT-24. Nothing in the client state
+  (07) depends on pings; freshness (G6) is checked by the sync it triggers, exactly as for a sync the user started.
 - NT-13 (locked app): the app can sync only while unlocked (the device keys are behind the platform's user
   authentication, 07 §2.5). A ping that arrives while the app is locked posts one notification with a fixed text
   ("There is something new. Unlock to sync.") and a fixed id, so any number of pings shows one notification; it
   disappears when the app is unlocked. No content, no count, no sound beyond the platform default for the channel.
+- NT-24 (agent request, locked app): if the slot of the ping opens with the app's hint table to a fresh request of a
+  known agent (23 AG-30), the locked app posts, in place of the text of NT-13, the agent notification with the agent's
+  name, the handle, the destination and the purpose, the last marked as stated by the agent. On a lock screen that hides
+  sensitive content the system shows the fixed text of 23 §5 instead. Whatever does not open leads to NT-13. The
+  notification has no action but opening the app: a decision needs the unlocked app and the checks of 23 AG-9.
 - NT-14 (local coalescing): the app schedules the sync as one job with a fixed id (a pending job absorbs further
   pings) that needs network; the job syncs once. A ping while it runs may have come too late for it and is followed by
   one more job.
@@ -166,8 +176,8 @@ therefore never cause another ping by itself (`TestRule_NT_PingOnlySyncs`).
 
 | Party | Learns | Can do | Cannot do |
 |---|---|---|---|
-| Symbolon server (adversary of 00) | which devices subscribed, the push origin they use, and when it sends pings (it knew the timing of writes already) | send pings at will (spam), suppress them, send them to the wrong device | make the app accept anything: a ping only starts the normal sync (NT-12); suppressing pings delays updates until the next sync on use, as without push (availability, 00) |
-| Push service (ntfy server, APNs relay, APNs) | the Symbolon server's address, the subscription's topic, the phone's address and the timing and count of pings (one per coalescing window) | drop, delay or replay pings | read anything (the payload is a constant, encrypted to the app); forge a ping (needs `auth`, NT-5); link the topic to an account (NT-9) except by the timing correlation of a server that serves one known account |
+| Symbolon server (adversary of 00) | which devices subscribed, the push origin they use, and when it sends pings (it knew the timing of writes already) | send pings at will (spam), suppress them, send them to the wrong device; put the hint of an agent request into pings again until it is 10 minutes old (23 AG-30) | read or make up a hint (23 AG-28); make the app accept anything: a ping only starts the normal sync (NT-12); suppressing pings delays updates until the next sync on use, as without push (availability, 00) |
+| Push service (ntfy server, APNs relay, APNs) | the Symbolon server's address, the subscription's topic, the phone's address and the timing and count of pings (one per coalescing window) | drop, delay or replay pings | read anything (the payload has one size and is encrypted to the app); forge a ping (needs `auth`, NT-5); link the topic to an account (NT-9) except by the timing correlation of a server that serves one known account |
 | Distributor app (or an app that declares itself one) | the timing and count of pings for this device, the endpoint | drop or delay pings | read or forge one (the keys stay in the app, NT-5, NT-12); be used without the user's choice while another distributor is installed (NT-6a) |
 | Other apps on the phone | nothing (the token is private to app and distributor) | send broadcasts with a guessed token, which the app drops | trigger more than a sync: a forged broadcast would need the token and the keys |
 | Network observer | that the Symbolon server talks to a push service at certain times | nothing beyond that | – |
@@ -190,7 +200,7 @@ timing pattern of the subscribed devices. Topic rotation (NT-10) limits linking 
   push client uses the system roots (NT-17). Nothing else changes: the origin list, the address check of NT-17 and
   the other outbound rules apply unchanged, and no other connection of the server (Postgres has its own
   `sslrootcert`) uses the bundle. Trusting a CA is the operator's decision about the operator's own outbound
-  traffic; a CA that misissues can at worst read or drop pings, which are constant and encrypted to the device
+  traffic; a CA that misissues can at worst read or drop pings, which have one size and are encrypted to the device
   (NT-4, §7: the same as a malicious push service).
 - The operator's ntfy should require authentication for subscribing to topics other than UnifiedPush topics, and
   allow anonymous publishing only to `up*` topics (ntfy's UnifiedPush setup); a self-hosted ntfy keeps the timing
@@ -224,9 +234,11 @@ and a dependency for little gain.
 |---|---|
 | WebPush encryption: RFC 8291 vector, round trip, every rejection | `core/crypto/webpush_test.go` |
 | Endpoint validation and SSRF: schemes, origins, user info, lengths, address classes at dial time, redirects | `server/internal/push` |
-| Queue, coalescing, own-device exclusion, rate limit, outcomes (2xx, 404/410, 429, failures), no content in payload (decrypts to the constant, fixed length) | `server/internal/push`, `server/internal/store` |
+| Queue, coalescing, own-device exclusion, rate limit, outcomes (2xx, 404/410, 429, failures), one size, label and slot | `server/internal/push`, `server/internal/store` |
 | RLS, sensitive columns, definer allowlist, triggers of NT-1/NT-2 | `server/internal/store` |
 | A ping only syncs; a sync without changes writes nothing that pings | `testing/harness` (`TestRule_NT_PingOnlySyncs`), `internal/vaultapp` |
+| Slot of the newest open agent request (NT-4) | `server/internal/store` (`TestPushClaim`) |
+| Hint: who can open and make one, staleness (NT-24, 23 AG-28…AG-30) | `core/agent` (`TestHint`), `testing/harness` (`TestRule_AG_HintForDevicesOnly`), `mobile` (`TestAgentHint`) |
 | Android: token, decryption and plaintext checks, forged and replayed messages, locked/unlocked handling | `android/app/src/test` (`PushHandlerTest`, `WebPushTest`) |
 | Android: distributor failures of NT-22 (failure after an endpoint ignored, new token, backoff, reasons, unregistration without automatic switch, foreign tokens) | `android/app/src/test` (`PushFailureTest`, `AppViewModelTest.pushReselect`) |
 | Android: interop with real distributors (a fake distributor app and ntfy on the emulator) | open: OI-305 |

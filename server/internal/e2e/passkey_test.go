@@ -46,14 +46,14 @@ func TestSecurityKeyEndToEnd(t *testing.T) {
 	co, err := ctap.ParseCreationOptions(copts, ctap.DefaultRP)
 	ok(t, err)
 	salt := crypto.PRFSalt(account.PRFInput(acct, authority))
-	reg, prf, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, co, salt[:], p)
+	reg, secrets, err := ctap.Enroll(ctx, auths[0], ctap.DefaultRP, co, [][]byte{salt[:]}, p)
 	ok(t, err)
 	stored, err := a.s.FinishWebAuthnRegistration(ctx, cid, reg.Response)
 	ok(t, err)
 	if !bytes.Equal(stored, reg.CredentialID) {
 		t.Fatal("the server stored another credential id")
 	}
-	out, err := a.d.AddPasskey(prf, authority, stored, reg.BackupEligible, "security key")
+	out, err := a.d.AddPasskey(secrets.PRF, authority, stored, reg.BackupEligible, "security key")
 	ok(t, err)
 	ok(t, a.e.Publish(ctx, out))
 
@@ -63,7 +63,7 @@ func TestSecurityKeyEndToEnd(t *testing.T) {
 	_ = cid2
 	co2, err := ctap.ParseCreationOptions(opts2, ctap.DefaultRP)
 	ok(t, err)
-	if _, _, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, co2, salt[:], p); !errors.Is(err, ctap.ErrExcluded) {
+	if _, _, err := ctap.Enroll(ctx, auths[0], ctap.DefaultRP, co2, [][]byte{salt[:]}, p); !errors.Is(err, ctap.ErrExcluded) {
 		t.Fatalf("second registration: %v", err)
 	}
 
@@ -89,7 +89,7 @@ func TestSecurityKeyEndToEnd(t *testing.T) {
 	as = assert(t, auths, login, p)
 	s, used, err := login.Finish(ctx, as.Response)
 	ok(t, err)
-	if !bytes.Equal(used, reg.CredentialID) || !bytes.Equal(as.PRF, prf) {
+	if !bytes.Equal(used, reg.CredentialID) || !bytes.Equal(as.PRF, secrets.PRF) {
 		t.Fatal("sign-in used another credential or PRF output")
 	}
 	raw, err := s.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, 0)

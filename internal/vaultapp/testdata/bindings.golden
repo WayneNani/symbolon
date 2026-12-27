@@ -1,14 +1,19 @@
 # methods
+AcceptAccountFork() (error)
 AcceptContactResolution(string, string) (error)
 AcceptKeyChange(string, string) (error)
+AcceptLogFork(string) (error)
 AcceptSubmission(string, int, *string) (string, error)
 AcceptVaultOwner(string, string) (error)
 AddAttachment(string) (*AttachmentView, error)
+AddContact(string) (ContactView, error)
+AdmitMember(string, string, string, string) (error)
 AnswerAgentRequest(string, string, string) (error)
 AnswerBrokenChain(string, bool) (error)
 AnswerBrowserPairing(string, string) (BrowserPairingAnswer, error)
 AnswerSshConfirmation(string, string) (error)
 ApproveConfirmation(string, string) (error)
+ApproveEmergency(string, string) (error)
 ApprovePairing(string) (error)
 ApproveProposal(string, string) (ApprovalResult, error)
 AutoType(string) (AutoTypeResult, error)
@@ -25,30 +30,46 @@ CancelPairing() (error)
 CancelSetup() (error)
 CheckContact(string) (ContactCheck, error)
 ChooseImportFile() (*ImportFile, error)
+CompareAgentMachine(string, string) (error)
+CompareDirectory(string, DirectorySource) ([]DirectorySuggestion, error)
 ConfirmAccount(string) (RecoveryCodesResult, error)
+ConfirmByHistory(string, string) (error)
 ConfirmGeneration(int) (error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
+CopyAgentCommand() (CopyResult, error)
 CopyField(string, string) (CopyResult, error)
+CopyInvitation(string) (CopyResult, error)
 CopySshPublicKey(string) (CopyResult, error)
 CopyTotpCode(string) (CopyResult, error)
 CreateItem(string, ItemDraft) (string, error)
+CreateOrg(string) (string, error)
 CreateRequestLink(RequestLinkDraft) (CreatedLink, error)
 CreateShareLink(string, ShareLinkDraft) (CreatedLink, error)
+CreateVault(string, string, string) (string, error)
 DeclineKeyAuthority(string) (error)
 DeclinePairing() (error)
 DeleteAccount(string) (DeletionResult, error)
 DenyBrowserPairing(string) (error)
+DenyRequest(string, string) (error)
 DiscardRecoveryCodes() (error)
 DiscardSubmission(string, int) (error)
+EndBreakGlass(string, string) ([]ExposedItem, error)
 EnrollSecurityKey(string) (error)
 EnrollSetupKey(string) (KeySetup, error)
 ExpectPairing() (error)
+ExportData(string, []string, string) (ExportResult, error)
+FinishEmergency() (error)
 FinishKeySetup() (RecoverySheet, error)
 FinishKeySignIn(string) (error)
 FinishRecovery(string) (error)
 GeneratePassword() (string, error)
+GenerateSshKey(string, string, string, string) (string, error)
 GetAccount() (AccountInfo, error)
+GetAccountFork() (AccountForkView, error)
+GetAccountHistory() (AccountHistory, error)
+GetAgentChoices(string) ([]AgentChoice, error)
 GetAgentRequests() ([]AgentApproval, error)
+GetAgents() ([]AgentView, error)
 GetAlerts() ([]SecurityAlert, error)
 GetAppInfo() (AppInfo, error)
 GetAutoType() (AutoTypeStatus, error)
@@ -56,20 +77,24 @@ GetBrokenChain() (*BrokenChain, error)
 GetBrowserPairing() (*BrowserPairingRequest, error)
 GetConfirmationRequest(string) (ConfirmRequestView, error)
 GetDiff(string, uint64, uint64) ([]DiffEntry, error)
+GetEmergency() (EmergencyView, error)
 GetHistory(string) (ItemHistory, error)
 GetIconSettings() (IconSettings, error)
 GetItem(string) (ItemDetail, error)
 GetItemAutoType(string) (ItemAutoType, error)
 GetItemIcons([]string) (ItemIcons, error)
 GetLockState() (string, error)
+GetLogFork(string) (LogForkView, error)
 GetOrgAdmin(string) (OrgAdminView, error)
 GetOverview() (Overview, error)
+GetOwnAccessRequests() ([]OwnAccessRequest, error)
 GetRemovalPlan(string) (RemovalPlan, error)
 GetRequestInbox() ([]RequestInboxView, error)
 GetSecurityKey() (SecurityKeyUnlock, error)
 GetSecurityReport() (SecurityReport, error)
 GetSettings() (Settings, error)
 GetSetup() (Setup, error)
+GetSignInPlaces() ([]SignInPlace, error)
 GetSshAgent() (SSHAgentStatus, error)
 GetSshConfirmation() (*SSHConfirmation, error)
 GetSshKey(string) (SSHKeyInfo, error)
@@ -77,11 +102,19 @@ GetSshLog() ([]SSHLogEntry, error)
 GetSyncStatus() (SyncStatus, error)
 GetTotpCode(string) (TotpCode, error)
 GetTransparency() (TransparencyView, error)
+GetVaultAccess(string) (VaultAccess, error)
+GetVaultReads(string) ([]VaultRead, error)
+GetVaultRelease(string) (VaultReleaseView, error)
 GetVersionAttachments(string, uint64) ([]AttachmentView, error)
+GetWaitingMachines() ([]WaitingMachine, error)
 GetWaitingVaults(string) (WaitingVaults, error)
+GrantRequest(string, string, string, string, string) (error)
+GrantVaultAdmins(string) ([]VaultGrant, error)
 IdPLogin(string) (IdPLoginResult, error)
 ImportCommit() (ImportResult, error)
 ImportPreview(ImportRequest) (ImportPreview, error)
+InviteMember(string) (string, error)
+JoinOrg(string, string) (OrgJoined, error)
 ListBrowserExtensions() ([]BrowserExtension, error)
 ListBrowserReleases(string) (BrowserReleaseLog, error)
 ListContacts() ([]ContactView, error)
@@ -92,60 +125,104 @@ ListRequestLinks() ([]RequestLinkView, error)
 ListShareLinks() ([]ShareLinkView, error)
 ListTrash() ([]TrashedItem, error)
 Lock() (error)
+MeetApplicant(string, string) (ContactView, error)
 MoveToTrash(string) (error)
 NewRecoveryCodes() (RecoverySheet, error)
+OffboardMember(string, string) (OffboardResult, error)
+OpenAgentWindow() (string, error)
+OpenEmergency(string, string) (error)
 OpenUrl(string, int) (error)
+PreviewOffboard(string, string) (OffboardPreview, error)
+PreviewOrgPolicy(string, ) ([]PolicySettingView, error)
+PreviewUnshare(string, []string) (RemovalPreview, error)
+ProposeOrgPolicy(string) (ApprovalResult, error)
 PurgeItem(string) (error)
+ReadKeyPasskeys(string, string) (KeyPasskeys, error)
 ReceivePairing(string) (PairingRequestView, error)
 RecoverWithKeys(bool) (KeySetup, error)
 RefreshIcons() (int, error)
 RegisterKeyAuthority(string, string) (error)
 ReleaseOrg(string) (ReleaseResult, error)
+ReleaseVault(string) (error)
+RemoveAccount(string) (error)
 RemoveAttachment(string, string) (error)
 RemoveBrowserExtension(string) (error)
 RemoveDevice(string) (error)
 RemoveKeyStoreCopy(string) (error)
+RemoveMember(string, string) (ApprovalResult, error)
 RemoveSecurityKey(string) (error)
 RemoveSetupKey(string) (KeySetup, error)
+RequestAccess(string, string, string, string, bool) (error)
+RequestEmergency(string) (error)
+ResetIdPAccount(string, string) (error)
+ResolveAccountFork(string, []string) (error)
 ResolveAlert(string, string) (error)
+ResolveLogFork(string) (ApprovalResult, error)
 RestoreItem(string) (error)
 RestoreVersion(string, uint64) (error)
+Reupload() (ReuploadResult, error)
 RevealDiffValue(string, uint64, uint64, string) (DiffValues, error)
 RevealField(string, string) (string, error)
 RevealSubmissionValue(string, int, int) (string, error)
+RevokeAgent(string) (error)
+RevokeEmergency() (error)
 RevokeRequestLink(string) (error)
 RevokeShareLink(string) (error)
+SaveAgent(AgentDraft) (error)
 SaveAttachment(string, string) (bool, error)
+SaveSshKey(string, string) (bool, error)
 SaveToPersonal(string, ItemDraft) (string, error)
+SaveTransparencyEvidence() (bool, error)
 SaveVersionAttachment(string, uint64, string) (bool, error)
 SetAutoTypeEnabled(bool) (error)
 SetFavorite(string, bool) (error)
 SetIconSettings(IconSettings) (error)
 SetItemAutoType(string, string) (error)
+SetKeyPasskey(string, string, bool) (error)
+SetMemberRole(string, string, string) (ApprovalResult, error)
+SetOrgGroup(string, string, string, []string, []string) (error)
+SetOrgThreshold(string, int) (ApprovalResult, error)
 SetSettings(Settings) (error)
 SetSshAgentEnabled(bool) (error)
 SetSshKey(string, SSHKeySettings) (error)
+SetUpBreakGlass(string, string, string, uint64, uint64) (error)
+SetUpSshGitSigning(string, string) (CopyResult, error)
 SetWitnesses([]string, int) (error)
+SetupEmergency([]string, int, int) (error)
+ShareVault(string, string, string, string) (error)
+ShareVaultWithGroup(string, string, string, []string, string) (error)
 StartAccount(AccountRequest) (RecoverySheet, error)
 StartConfirmation() (PairingCode, error)
 StartKeyPairing() (PairingCode, error)
 StartNewState() (error)
 StartPairing(PairingRequest) (PairingCode, error)
 StartRecovery(RecoveryRequest) (RecoveryCheck, error)
+SwitchAccount(string) (error)
 SyncNow() (SyncStatus, error)
 Unlock() (error)
 UnlockWithSecurityKey(string) (error)
+UnshareVault(string, []string) ([]ExposedItem, error)
 UpdateItem(string, ItemDraft) (error)
 VerifyContact(string, string) (error)
 WithdrawProposal(string, string, bool) (error)
 
 # shapes (JSON field: type; * = null allowed)
 AccessPrincipal {name: string, role: string, orgMember: bool}
+AccessRequest {vaultId: string, requestId: string, hash: string, accountId: string, role: string, until: *string, unmatched: bool}
 AccountChange {seq: number, type: string, subject: string, kind: string}
+AccountChoice {id: string, handle: string, current: bool}
+AccountForkView {since: *string, own: []ForkChange, served: []ForkChange, resolved: bool, resolvable: bool, signers: []ForkSigner}
+AccountHistory {head: string, own: string, authorities: []PastAuthority}
 AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
 AgentApproval {id: string, hash: string, confirm: string, agent: string, agentFingerprint: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, allow: []AgentRule, broker: string, sshKey: string, totp: bool, purpose: string, requestedAt: string}
+AgentChoice {itemId: string, title: string, fields: []AgentField, totp: bool, foreign: bool}
+AgentDraft {agentId: string, revision: string, name: string, vaultId: string, expiresDays: number, secrets: []AgentSecretDraft}
+AgentField {name: string, short: bool}
 AgentRule {methods: []string, path: string}
+AgentSecretDraft {handle: string, itemId: string, field: string, totp: bool, hosts: []string, plain: bool, windowSeconds: number, allow: []AgentRule, broker: bool}
+AgentSecretView {handle: string, secret: string, destination: string, plain: bool, windowSeconds: number, itemId: string, field: string, totp: bool, broker: bool, allow: []AgentRule}
+AgentView {id: string, name: string, fingerprint: string, vault: string, vaultId: string, state: string, expiresAt: string, secrets: []AgentSecretView, revision: string}
 AppInfo {platform: string, unlockMethod: string, preview: bool}
 ApprovalResult {appended: bool, approvals: number, threshold: number}
 AttachmentView {id: string, name: string, mediaType: string, size: number}
@@ -170,8 +247,20 @@ DeletionResult {deleted: bool, blockers: []DeletionBlocker, allowedFrom: *string
 DeviceView {id: string, name: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
 DiffEntry {id: string, path: string, fieldKind: *string, label: *string, kind: string, secret: bool, old: *string, new: *string}
 DiffValues {old: *string, new: *string}
+DirectorySource {names: string, url: string, group: string, token: string}
+DirectorySuggestion {kind: string, name: string, accountId: string}
 DraftField {id: *string, kind: string, label: *string, value: *string}
+EmergencyRequest {id: string, hash: string, state: string, ownerId: string, owner: string, requester: string, seen: *string, releaseAt: *string, shares: number, needed: number}
+EmergencySetup {trustees: []string, threshold: number, waitDays: number, ready: bool}
+EmergencyTrust {accountId: string, name: string, threshold: number, waitDays: number}
+EmergencyView {setup: *EmergencySetup, trusts: []EmergencyTrust, requests: []EmergencyRequest, incomplete: bool}
+ExportNote {title: string, code: string}
+ExportResult {saved: bool, code: string, items: number, left: []string, notes: []ExportNote}
+ExposedItem {title: string, type: string, keyType: string, fingerprint: string, line: string}
 FieldView {id: string, kind: string, label: *string, concealed: bool, value: *string}
+ForkChange {: AccountChange, signers: string, at: *string}
+ForkFact {kind: string, name: string, detail: string}
+ForkSigner {id: string, name: string, kind: string}
 IconSettings {enabled: bool, service: string}
 IdPLoginResult {validUntil: string, enforced: bool, subjectChanged: bool}
 IdPOrgView {orgId: string, name: string, issuer: string, validUntil: *string, valid: bool}
@@ -182,26 +271,40 @@ ImportPreview {state: string, format: string, wrongPassword: bool, kdf: *ImportK
 ImportRequest {format: string, vaultId: string, password: *string, allowDuplicates: bool, confirmKdf: bool}
 ImportResult {imported: number, duplicates: number}
 ImportTypeCount {type: string, count: number}
-InvitationView {id: string, state: string, account: *string}
+InvitationView {id: string, state: string, account: *string, accountId: *string}
 ItemAutoType {sequence: string, custom: bool}
-ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []string, fields: []FieldView, notes: *string, tags: []string, totp: *TotpView, passkey: *PasskeyView, attachments: []AttachmentView, favorite: bool, sharing: SharingState, versions: number, lastModified: Modification}
-ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, totpSecret: *string}
+ItemDetail {id: string, vaultId: string, type: *string, title: string, urls: []string, fields: []FieldView, notes: *string, tags: []string, totp: *TotpView, passkey: *PasskeyView, signIn: []SignInWay, attachments: []AttachmentView, favorite: bool, sharing: SharingState, versions: number, lastModified: Modification}
+ItemDraft {type: string, title: string, urls: []string, fields: []DraftField, notes: string, tags: []string, signIn: []SignInWay, totpSecret: *string}
 ItemHistory {versions: []VersionSummary, withheld: bool}
 ItemSummary {id: string, vaultId: string, type: *string, title: string, subtitle: string, badges: []string, favorite: bool, copyFieldId: *string}
+KeyPasskey {rpId: string, user: string, items: []ItemSummary, itemId: string, known: bool}
+KeyPasskeys {passkeys: []KeyPasskey, missing: []ItemSummary}
 KeySetup {keys: []SetupKey, max: number, storage: string}
+LeftMember {accountId: string, name: string}
 ListQuery {scope: ListScope, text: string, filter: string}
-ListScope {kind: string, vaultId,omitempty: string}
+ListScope {kind: string, vaultId,omitempty: string, tag,omitempty: string}
+LogChange {seq: number, type: string, subject: string, signers: string, at: *string}
+LogForkView {kind: string, name: string, ownHead: string, servedHead: string, own: []LogChange, served: *LogChange, lost: []ForkFact, carried: []ForkFact, readmitted: []WaitingChange, forged: []LogChange, suspect: []WaitingChange, incomplete: bool, resolved: bool, resolvedBy: string, resolvable: bool, threshold: number}
 LogPosition {seq: number, hash: string}
 Modification {by: string, device: string, at: *string}
-OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, invitations: []InvitationView, proposals: []ProposalView, access: []VaultAccessView, waiting: []WaitingEntryView}
+OffboardItem {vault: string, : ExposedItem}
+OffboardPreview {vaults: []OffboardVault, : RemovalPreview}
+OffboardResult {approval: *ApprovalResult, vaults: []OffboardVault, items: []OffboardItem}
+OffboardVault {name: string, kept: bool, admins: []string, error: *string}
+OrgAdminView {org: OrgSummary, policy: OrgPolicyView, members: []OrgMemberView, groups: []OrgGroupView, invitations: []InvitationView, proposals: []ProposalView, access: []VaultAccessView, left: []LeftMember, waiting: []WaitingEntryView}
+OrgGroupView {groupId: string, name: string, members: []string, managers: []string}
+OrgJoined {orgId: string, name: string, owner: *ContactView}
 OrgMemberView {accountId: string, name: string, role: string, pin: string, hardwareDevices: number, softwareDevices: number, passkeys: number, recoveryCodes: number, emergencyAccess: number}
 OrgPolicyView {threshold: number, admins: number, settings: []PolicySettingView, supported: bool, unknownKeys: []string}
 OrgSummary {id: string, name: string, myRole: string}
-Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool}
+Overview {vaults: []VaultSummary, allCount: number, favoriteCount: number, securityAttention: number, trashCount: number, alerts: number, alarm: bool, waiting: number, moreWaiting: bool, tags: []TagCount, places: []string}
+OwnAccessRequest {vaultId: string, emergency: bool, role: string, until: *string, reason: string, at: *string}
 PairingCode {code: string}
 PairingRequest {server: string, handle: string, deviceName: string, rpId: string}
 PairingRequestView {authorityId: string, name: string, storage: string}
 PasskeyView {rpId: string, userName: *string, lastUsed: *string}
+PastAuthority {name: string, kind: string, count: number, addedAt: *string, addedBy: string, removedAt: *string, current: bool}
+PlacedLogin {itemId: string, title: string, kinds: []string, only: bool}
 PlannedVault {name: string, action: string}
 PolicySettingView {key: string, known: bool, old: *string, new: *string, changed: bool}
 ProposalChange {kind: string, member,omitempty: *string, accountId,omitempty: *string, key,omitempty: *string, keyState,omitempty: *string, oldRole,omitempty: *string, role,omitempty: *string, oldThreshold,omitempty: *number, threshold,omitempty: *number, settings,omitempty: []PolicySettingView, seq,omitempty: *number, hash,omitempty: *string, type,omitempty: *string}
@@ -213,39 +316,55 @@ RecoveryRequest {server: string, handle: string, deviceName: string, rpId: strin
 RecoverySheet {codes: []string, server: string, handle: string, fingerprint: string, rpId: string, replaces: number}
 ReleaseResult {released: []string, stillWaiting: bool}
 RemovalPlan {deviceId: string, name: string, kind: string, vaults: []PlannedVault, orgs: number, items: number}
+RemovalPreview {changes: []WaitingChange, unknown: bool}
 RequestFieldDraft {name: string, concealed: bool}
 RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName: *string, writable: bool, submissions: []SubmissionView}
 RequestLinkDraft {purpose: string, fields: []RequestFieldDraft, vaultId: string, expiresHours: number, maxSubmissions: number, password: *string}
 RequestLinkView {id: string, state: string, purpose: *string, vaultId: *string, vaultName: *string, createdAt: string, expiresAt: string, maxSubmissions: number, submissions: number, pending: number, failed: number}
+Responder {: VaultPerson, role: string, wait: number, duration: number}
+ReuploadFailure {kind: string, name: string, code: string}
+ReuploadResult {uploaded: number, failed: []ReuploadFailure, problem: *string}
 SSHAgentStatus {available: bool, enabled: bool, running: bool, socket: *string, problem: *string, loadedKeys: number}
 SSHConfirmation {id: string, title: string, comment: string, fingerprint: string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, unbound: bool, program: string, expiresAt: string}
-SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool}
+SSHKeyInfo {keyType: string, fingerprint: string, publicKey: string, comment: string, problem: *string, available: bool, load: string, lifetimeMinutes: number, onDemand: bool, loaded: bool, confirm: bool, gitSigning: bool, gitSetup: string}
 SSHKeySettings {load: string, lifetimeMinutes: number, onDemand: bool}
 SSHLogEntry {at: string, fingerprint: string, title: *string, kind: string, user: string, namespace: string, destination: string, forwarded: bool, program: string, allowed: bool, reason: string}
-SecurityAlert {id: string, kind: string, severity: string, name: string, vault: *string, detail: string, changes: []AccountChange, at: *string, until: *string, own: *string, named: *string, entries: []string, decision: *string}
+SecurityAlert {id: string, kind: string, severity: string, name: string, vault: *string, detail: string, changes: []AccountChange, at: *string, until: *string, own: *string, named: *string, entries: []string, request: *AccessRequest, decision: *string}
 SecurityEvent {id: string, kind: string, authorityKind: string, subject: string, at: string, isNew: bool}
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
 SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, keyStoreCopy: bool, max: number, setupPending: bool, setupRefused: bool, authorityPending: bool}
 SecurityKeyView {id: string, aaguid: string, authority: bool, model: string, canRegister: bool, deviceOnly: bool}
-SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
+SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, oneWay: number, weakWay: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
-Setup {kind: string, keyStore: *string, code: *string}
+Setup {kind: string, keyStore: *string, code: *string, accounts: []AccountChoice}
 SetupKey {id: string, confirmed: bool, model: string}
 ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, allowPrivateKey: bool}
 ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, maxViews: number, views: number, lastViewAt: *string, failed: number}
 SharingState {kind: string, members,omitempty: *number}
+SignInPlace {name: string, items: []PlacedLogin}
+SignInWay {kind: string, where: string}
 SubmissionField {name: string, concealed: bool, value: *string}
 SubmissionView {seq: number, receivedAt: string, duplicateOf: *number, damaged: bool, fields: []SubmissionField}
 SyncStatus {state: string, lastSync: *string, problem: *string, device: string, failedVaults: []string, maintenancePending: bool, localCopy: bool}
+TagCount {name: string, count: number}
 TotpCode {code: string, period: number, validUntil: number}
 TotpView {issuer: *string, account: *string}
-TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string}
+TransparencyAlarm {kind: string, at: *string, size: number, other: number, account: string, evidence: bool}
 TransparencyView {on: bool, generation: number, size: number, witnessed: number, threshold: number, pqLow: bool, witnesses: []WitnessView, alarm: *TransparencyAlarm, conflicts: []ConflictView, ownStale: bool, own: string, problem: *string}
 TrashedItem {id: string, vaultId: string, type: *string, title: string, trashedAt: string, purgeAt: string, writable: bool}
+VaultAccess {name: string, owner: string, manage: bool, role: string, members: []VaultMember, machines: number, candidates: []VaultPerson, groups: []VaultGroup, ofOrg: bool, responders: []Responder}
 VaultAccessView {vaultId: string, vaultName: string, principals: []AccessPrincipal}
+VaultGrant {vault: string, account: string}
+VaultGroup {orgId: string, groupId: string, name: string, org: string, people: []VaultPerson, holding: []string}
+VaultMember {: VaultPerson, role: string, until: *string}
+VaultPerson {accountId: string, name: string, pin: string}
+VaultRead {at: string, who: string, machine: bool, kind: string, title: string}
+VaultReleaseView {accounts: []string, entries: []WaitingEntryView, changes: []WaitingChange, new: number, allowed: bool}
 VaultSummary {id: string, name: string, section: string, color: string, itemCount: number, writable: bool}
 VersionSummary {rev: number, by: string, change: string, changedPaths: []string, current: bool}
+WaitingChange {seq: number, account: string}
 WaitingEntryView {seq: number, type: string, account: string}
+WaitingMachine {id: string, name: string}
 WaitingVault {id: string, kind: string, ownerId: string, ownerName: string, safetyNumber: string, role: string, problem: *string}
 WaitingVaults {vaults: []WaitingVault, next: *string}
 WitnessView {name: string, keys: []string, postQuantum: bool, invalid: bool, size: number, at: *string, stale: bool}

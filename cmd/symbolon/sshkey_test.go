@@ -389,7 +389,7 @@ func TestUnshareRotationListSSHKeys(t *testing.T) {
 		"  old: SSH key ssh-ed25519 SHA256:", "      " + oldLine + "\n",
 		"  locked: SSH key ssh-ed25519 " + locked.Fingerprint() + " (from the public key field, not checked",
 		"      " + locked.AuthorizedKey("locked@example.org") + "\n",
-		"  broken: SSH key (unreadable) (fingerprint unknown)", "(no public key; look for the key on your hosts)",
+		"  broken: SSH key (unreadable); replace it", "look for the old one on your hosts",
 		"  mail\n",
 	} {
 		if !strings.Contains(out, want) {

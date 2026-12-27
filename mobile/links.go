@@ -28,7 +28,7 @@ func (d *ShareLinkDraft) SetPassword(password string) { d.d.Password = &password
 // AllowPrivateKey confirms that a private SSH key may be shared.
 func (d *ShareLinkDraft) AllowPrivateKey() { d.d.AllowPrivateKey = true }
 
-// CreatedLink is a new share link: its id, expiry and the seconds after which the clipboard is cleared.
+// CreatedLink is a new share or request link: its id, expiry and the seconds after which the clipboard is cleared.
 type CreatedLink struct {
 	ID                 string
 	ExpiresAt          string
@@ -44,7 +44,10 @@ func (x *App) CreateShareLink(itemID string, draft *ShareLinkDraft) (*CreatedLin
 	if d.Title != nil && *d.Title == "" {
 		d.Title = nil
 	}
-	c, err := x.b.CreateShareLink(itemID, d)
+	return createdLink(x.b.CreateShareLink(itemID, d))
+}
+
+func createdLink(c vaultapp.CreatedLink, err error) (*CreatedLink, error) {
 	if err != nil {
 		return nil, err
 	}

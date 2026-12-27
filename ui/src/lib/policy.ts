@@ -49,8 +49,13 @@ export function settingName(t: Translate, s: PolicySetting): string {
   return s.known ? s.key : t('admin.setting.unknown', { key: s.key });
 }
 
+/** The fixed values of a setting; none for one that takes a number or a text. */
+export function settingOptions(key: string): string[] {
+  return [...valueLabels.keys()].filter((k) => k.startsWith(`${key}=`)).map((k) => k.slice(key.length + 1));
+}
+
 /** A value of a setting; a value without a label is shown as the backend gives it. */
-function settingValue(t: Translate, key: string, value: string | null): string {
+export function settingValue(t: Translate, key: string, value: string | null): string {
   if (value === null) {
     return t('admin.setting.none');
   }

@@ -181,16 +181,21 @@ func (a *App) saveAttachment(ctx context.Context, find func(ctx context.Context,
 	})
 }
 
-// saveRef downloads an attachment to path. A lock ends the download and removes the temporary file.
+// saveRef downloads an attachment to path.
 func (s *session) saveRef(ctx context.Context, r savedRef, path string) error {
+	return replaceFile(ctx, path, func(w io.Writer) error { return s.download(ctx, r.vault, r.rev, r.ref, w) })
+}
+
+// replaceFile fills a temporary file next to path with write and renames it to path when all is written. A lock ends the write
+// and removes the temporary file.
+func replaceFile(ctx context.Context, path string, write func(io.Writer) error) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".symbolon-download-*")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	derr := s.download(ctx, r.vault, r.rev, r.ref, tmp)
-	cerr := tmp.Close()
-	if err := errors.Join(derr, cerr, ctx.Err()); err != nil {
+	werr := write(tmp)
+	if err := errors.Join(werr, tmp.Close(), ctx.Err()); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)

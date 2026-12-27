@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
@@ -192,8 +193,10 @@ func (e *Engine) grantContacts(ctx context.Context, w *ClientState, d *account.D
 // GrantGroup grants a vault to every member of a group of a pinned org who is not a principal yet (05 §8 "to a
 // group", OL-3), each grant with via = [group]. OL-4 must hold for the group: the org's owner, the accounts that set
 // the group and those that added each member are accepted pins (tofu or verified, PN-4); accounts the client only
-// saw while validating signatures do not count (logs.ErrUnauthorised, M2). It returns the accounts granted.
-func (e *Engine) GrantGroup(ctx context.Context, d *account.Device, vault, org, group ID, role logs.Role) ([]ID, error) {
+// saw while validating signatures do not count (logs.ErrUnauthorised, M2). shown are the members the user saw: a member who
+// would be granted and is not among them is ErrStale, and nothing is granted; nil accepts the group as it is. It returns the
+// accounts granted.
+func (e *Engine) GrantGroup(ctx context.Context, d *account.Device, vault, org, group ID, role logs.Role, shown []ID) ([]ID, error) {
 	var granted []ID
 	err := e.run(ctx, func(w *ClientState) error {
 		o, err := e.syncOrg(ctx, w, org)
@@ -214,6 +217,11 @@ func (e *Engine) GrantGroup(ctx context.Context, d *account.Device, vault, org, 
 			}
 			if r, _ := e.vault(vault).log.RoleAt(m, e.vault(vault).log.Head()); r != logs.RoleNone {
 				continue
+			}
+			if !slices.Contains(shown, m) {
+				if shown != nil {
+					return ErrStale
+				}
 			}
 			shares = append(shares, Share{Account: m, Role: role, Via: []ID{group}})
 			granted = append(granted, m)

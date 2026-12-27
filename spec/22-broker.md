@@ -337,7 +337,7 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
 - BR-40 (grant): the broker syncs the owner's account log through its machine (live; unreachable is 503), opens the
   grant with its machine keys against the identity of the current epoch and exactly `ctx_grant` with its own machine
   id and the posted agent and request ids, decodes it strictly (exactly 8192 padded bytes), requires the same ids, a
-  valid agent bundle, an active device authority as `approver`, valid handle, host, mode, role and rules, and
+  valid agent bundle, an active device authority as `approver`, valid handle, hosts, mode, role and rules, and
   `at ≤ now + 120 s`, `now < until ≤ at + 3600 s` at its own clock. Any failure is 401.
 - BR-41 (role, limit, replay): the grant's role must be an agent role of the current policy (BR-6; otherwise 403)
   of the grant's kind: a role `ssh` exactly for a grant with `ssh_key` (23 AG-18, AG-20; otherwise 400, a request
@@ -386,7 +386,7 @@ owner's account log through its pinned trust anchor (05 MS-1…MS-5), as every m
   enforces `expire` itself. A Proxmox or Cloudflare token whose answer is lost is deleted by the next run after its
   end. GitHub App and OAuth 2.0 tokens are not revoked: they end at the service's expiry (23 L7).
 - BR-44 (audit): every request to `/v1/agent` writes one audit line (BR-33) with kind `agent`, the outcome and reason,
-  the agent's machine id, the request id, the role, handle, host and mode, the approving device and, for an
+  the agent's machine id, the request id, the role, handle, hosts and mode, the approving device and, for an
   issuance, the token's non-secret reference (Forgejo: its name; GitHub: the installation; OAuth 2.0: the client id;
   Proxmox VE: the full token id `{user}!{id}`; Cloudflare: `{name}/{id}`; SSH: the key id) and its end, for a
   refresh token grant whose answer rotated the refresh token `rotated: true`, for SSH also `ssh` with the serial, the principals, the SHA256 fingerprint of the

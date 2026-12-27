@@ -21,12 +21,14 @@ const (
 	PushFailed   = "failed"
 )
 
-// PushTarget is a claimed subscription: where and to which keys the notifier sends one ping.
+// PushTarget is a claimed subscription: where and to which keys the notifier sends one ping, and the slot of the
+// account's newest open agent request (its machine id ‖ hint), nil without one or without its hint (NT-4).
 type PushTarget struct {
 	ID       ID
 	Endpoint string
 	P256dh   []byte
 	Auth     []byte
+	Slot     []byte
 }
 
 // RegisterPush stores or replaces the subscription of the session's device authority (NT-7). A session without a
@@ -52,13 +54,13 @@ func (s *Store) ClaimPush(ctx context.Context, delay, interval time.Duration, li
 	var out []PushTarget
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
 		// A failed query surfaces as the error of CollectRows.
-		rows, _ := tx.Query(ctx, "select id, endpoint, p256dh, auth from app.claim_push($1, $2, $3)",
+		rows, _ := tx.Query(ctx, "select id, endpoint, p256dh, auth, slot from app.claim_push($1, $2, $3)",
 			delay, interval, int32(min(limit, math.MaxInt32))) //nolint:gosec // G115: bounded above
 		var err error
 		out, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (PushTarget, error) {
 			var t PushTarget
 			var id pgtype.UUID
-			err := r.Scan(&id, &t.Endpoint, &t.P256dh, &t.Auth)
+			err := r.Scan(&id, &t.Endpoint, &t.P256dh, &t.Auth, &t.Slot)
 			t.ID = id.Bytes
 			return t, err
 		})

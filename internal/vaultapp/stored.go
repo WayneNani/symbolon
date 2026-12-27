@@ -46,7 +46,7 @@ func (a *App) reopenLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s, err := a.open(ctx, rec, old.ps)
+	s, err := a.open(ctx, rec, old.ps, false)
 	if err != nil {
 		return err
 	}

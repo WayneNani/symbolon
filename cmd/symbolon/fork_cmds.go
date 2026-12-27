@@ -1,20 +1,16 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/cbor"
-	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
-	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // Fork inspection and acceptance of a resolution (03 FR-4, FR-5, 05 §5, OI-40): 'symbolon fork' compares the
@@ -62,12 +58,11 @@ func forkShow(ctx context.Context, e *env) error {
 	if err != nil {
 		return err
 	}
-	var shown sync.Fork
-	err = x.eng.AcceptResolution(ctx, x.d, func(f sync.Fork) bool { shown = f; return false })
+	shown, _, err := x.layer().AccountFork(ctx)
 	if errors.Is(err, sync.ErrInvalid) {
 		return x.noFork(ctx)
 	}
-	if !errors.Is(err, sync.ErrDeclined) {
+	if err != nil {
 		return err
 	}
 	x.printFork(shown)
@@ -103,19 +98,11 @@ func forkAccept(ctx context.Context, e *env) error {
 	if err != nil {
 		return err
 	}
-	var serr error
-	err = x.eng.AcceptResolution(ctx, x.d, func(f sync.Fork) bool {
+	err = x.layer().AcceptFork(ctx, func(f sync.Fork) bool {
 		x.printFork(f)
-		if !yes(e, "Switch this device to the server's branch? Entries of this device's branch after the fork are "+
-			"dropped; the switch is checked against this device's branch (03 FR-5). [y/N] ") {
-			return false
-		}
-		serr = x.saveDistrust()
-		return serr == nil
+		return yes(e, "Switch this device to the server's branch? Entries of this device's branch after the fork are "+
+			"dropped; the switch is checked against this device's branch (03 FR-5). [y/N] ")
 	})
-	if serr != nil {
-		return serr
-	}
 	if errors.Is(err, sync.ErrInvalid) {
 		return cliError("no fork: the server's account log does not diverge from this device's branch")
 	}
@@ -125,13 +112,6 @@ func forkAccept(ctx context.Context, e *env) error {
 	}
 	if err != nil {
 		return err
-	}
-	if err := x.save(); err != nil {
-		return err
-	}
-	if err := x.eng.AcknowledgeSwitch(ctx); err != nil {
-		// TL-7a: only an alarm the fork explains is reset; anything else stays for 'symbolon transparency'.
-		fmtNotice(e, "transparency log after the switch: "+describe(err))
 	}
 	sw := x.eng.State().Switches
 	last := sw[len(sw)-1]
@@ -173,24 +153,6 @@ func (x *device) signerNames(ids []logs.ID) string {
 		names = append(names, fmt.Sprintf("%s %q (%s)", a.Kind, x.authorityName(a), shortID(id)))
 	}
 	return strings.Join(names, ", ")
-}
-
-// saveDistrust stores, before the switch, that every authority removed on this device's branch stays distrusted
-// (FR-5, 07 CS-11): Device.AcceptResolution adds exactly these kids, and a crash after the engine stored the switch
-// but before the device record must not lose them. Should the switch fail afterwards, the device keeps them
-// distrusted on its own branch, where they are removed anyway.
-func (x *device) saveDistrust() error {
-	s := x.d.Saved()
-	s.Distrust = mergeKids(s.Distrust, x.d.Log().RemovedKids())
-	x.f.Saved = devicelayer.SealSaved(x.kek, x.f.Authority, s.Encode())
-	return x.h.saveDevice(x.f)
-}
-
-// mergeKids returns the union of two kid lists, sorted and without duplicates (07 CS-11).
-func mergeKids(a, b []crypto.Kid) []crypto.Kid {
-	out := slices.Concat(a, b)
-	slices.SortFunc(out, func(p, q crypto.Kid) int { return bytes.Compare(p[:], q[:]) })
-	return slices.Compact(out)
 }
 
 // plural returns "n word" with the singular for n = 1.
@@ -290,22 +252,8 @@ func forkResolve(ctx context.Context, e *env, file string) error {
 	if err != nil {
 		return err
 	}
-	if r.Switch {
-		if err := x.saveDistrust(); err != nil {
-			return err
-		}
-	}
-	out, err := x.d.ResolveFork(r.Params(code, remove))
+	removed, err := x.layer().ResolveFork(ctx, r, code, remove)
 	if err != nil {
-		return err
-	}
-	var removed []logs.ID
-	for _, a := range x.d.Log().Authorities() {
-		if a.Removed && a.RemovedAt >= uint64(len(r.Keep)) {
-			removed = append(removed, a.ID)
-		}
-	}
-	if err := x.layer().ResolveUpload(ctx, r, out, removed...); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Resolved the fork at entry %d: kept the server's branch, removed %s and rotated the "+

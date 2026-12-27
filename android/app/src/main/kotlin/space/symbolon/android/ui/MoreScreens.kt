@@ -9,8 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -40,8 +44,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import space.symbolon.android.core.Alert
+import space.symbolon.android.core.Backup
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.Settings
+import space.symbolon.android.core.SignInWay
 
 /*
  * The screens of OI-89 and OI-203 (German like the desktop UI). Every button that repeats on a screen says what it
@@ -56,27 +63,34 @@ internal fun SubHeading(text: String) {
 @Composable
 internal fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodySmall)
 
+/** Why a step was refused, or a warning before it; TalkBack reads it at once. */
+@Composable
+internal fun Problem(text: String) = Text(text, color = MaterialTheme.colorScheme.error,
+    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+
 /** A check box with its label as one touch target (TalkBack reads label and state together). */
 @Composable
-internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, spoken: String = text, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
             .padding(vertical = 8.dp),
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-        Text(text, Modifier.padding(start = 8.dp))
+        Text(text, Modifier.padding(start = 8.dp).semantics { contentDescription = spoken })
     }
 }
 
 /** A button that opens a menu of choices; [label] names what is chosen, [current] the choice. */
 @Composable
-internal fun Choice(label: String, current: String, options: List<Pair<String, String>>, pick: (String) -> Unit) {
+internal fun <T> Choice(label: String, current: String, options: List<Pair<T, String>>, pick: (T) -> Unit) =
+    Menu("$label: $current", "$label: $current, ändern", options, pick)
+
+@Composable
+private fun <T> Menu(name: String, description: String, options: List<Pair<T, String>>, pick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
-        OutlinedButton(onClick = { open = true }, Modifier.semantics { contentDescription = "$label: $current, ändern" }) {
-            Text("$label: $current")
-        }
+        OutlinedButton(onClick = { open = true }, Modifier.semantics { contentDescription = description }) { Text(name) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for ((value, text) in options) {
                 DropdownMenuItem(text = { Text(text) }, onClick = {
@@ -101,12 +115,7 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
     val s = e.schema
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Small("Alles wird auf diesem Gerät verschlüsselt, bevor es gespeichert wird.") }
-        e.problem?.let { p ->
-            item {
-                Text(p, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-            }
-        }
+        e.problem?.let { item { Problem(it) } }
         if (e.lost) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -135,6 +144,25 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
         item {
             OutlinedTextField(e.title, { t -> vm.edit { it.copy(title = t) } }, label = { Text("Titel") },
                 singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        if (e.itemId == null && e.type == "ssh-key") {
+            items(Texts.SSH_MODES) { o ->
+                OptionRow(o, o.value == if (e.newKey == null) "paste" else "generate") { mode ->
+                    vm.edit { it.copy(newKey = if (mode == "generate") NewSshKey() else null, lost = false) }
+                }
+            }
+        }
+        if (e.newKey != null) {
+            item {
+                Choice("Schlüsseltyp", Texts.SSH_KINDS.first { it.first == e.newKey.kind }.second, Texts.SSH_KINDS) { k ->
+                    vm.edit { it.copy(newKey = it.newKey?.copy(kind = k)) }
+                }
+            }
+            item {
+                OutlinedTextField(e.newKey.comment, { c -> vm.edit { it.copy(newKey = it.newKey?.copy(comment = c)) } },
+                    label = { Text("Kommentar (freiwillig)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            return@LazyColumn // the core makes everything else
         }
         if (s.urls) {
             item {
@@ -169,6 +197,16 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
                 }
             }
         }
+        if (e.type == "login") {
+            item { SubHeading("Anmeldewege") }
+            item { Small(Texts.SIGN_IN_HINT) }
+            itemsIndexed(e.signIn) { i, way ->
+                // A new place of another row can be chosen here.
+                val others = e.signIn.filterIndexed { j, w -> j != i && w.where.isNotEmpty() }.map { it.where }
+                WayRow(i, way, (state.overview?.places.orEmpty() + others).distinct(), vm)
+            }
+            item { OutlinedButton(onClick = { vm.edit { it.addWay() } }) { Text("Anmeldeweg hinzufügen") } }
+        }
         item {
             OutlinedTextField(e.notes, { n -> vm.edit { it.copy(notes = n) } }, label = { Text("Notizen") },
                 minLines = 2, modifier = Modifier.fillMaxWidth())
@@ -176,6 +214,30 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
         item {
             OutlinedTextField(e.tags, { t -> vm.edit { it.copy(tags = t) } },
                 label = { Text("Tags (durch Komma getrennt)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            val unused = e.unusedTags(state.overview?.tags.orEmpty().map { it.first })
+            if (unused.isNotEmpty()) {
+                Menu("Vorhandene Tags", "Vorhandenen Tag hinzufügen", unused.map { it to it }) { t -> vm.edit { it.addTag(t) } }
+            }
+        }
+    }
+}
+
+/** A way to sign in: what it is and where it is, one of [places] or a new one. */
+@Composable
+private fun WayRow(i: Int, way: SignInWay, places: List<String>, vm: AppViewModel) {
+    val n = i + 1
+    val setPlace = { w: String -> vm.edit { it.setWay(i, way.copy(where = w)) } }
+    Column(Modifier.fillMaxWidth()) {
+        Choice("Anmeldeweg $n", Texts.signIn(way.kind), Texts.SIGN_IN) { k -> vm.edit { it.setWay(i, way.copy(kind = k)) } }
+        OutlinedTextField(way.where, setPlace,
+            label = { Text("Wo liegt Anmeldeweg $n?") }, placeholder = { Text("Zum Beispiel YubiKey A") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        Row {
+            if (places.isNotEmpty()) {
+                Menu("Vorhandene Orte", "Vorhandenen Ort für Anmeldeweg $n wählen", places.map { it to it }, setPlace)
+            }
+            TextButton(onClick = { vm.edit { it.removeWay(i) } },
+                modifier = Modifier.semantics { contentDescription = "Anmeldeweg $n entfernen" }) { Text("Entfernen") }
         }
     }
 }
@@ -350,9 +412,11 @@ private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
         shape = MaterialTheme.shapes.medium,
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Small(Texts.severity(a.severity) + if (a.at.isEmpty()) "" else " · " + Texts.time(a.at))
+            Small(Texts.severity(a.severity) + (if (a.at.isEmpty()) "" else " · " + Texts.time(a.at)) +
+                if (a.kind == "access-request") ", laut Server" else "")
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
             for (line in Texts.alertBody(a) { AppViewModel.messageOf(it) }) Text(line)
+            if (a.request != null) return@Column RequestButtons(a, title, busy, vm)
             when (a.decision) {
                 "acknowledge" -> Button(onClick = { vm.acknowledge(a.id) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "„$title“ zur Kenntnis nehmen" },
@@ -366,7 +430,17 @@ private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
                 "complete" -> Button(onClick = { vm.complete(a.id) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "$title: Schlüssel erneuern …" },
                 ) { Text("Schlüssel erneuern …") }
-                else -> Small("Verschwindet, sobald die Ursache behoben ist.")
+                else -> {
+                    val (label, act) = when (a.kind) {
+                        "vault-waits" -> "Freigeben …" to { vm.openRelease(a) }
+                        "account-fork", "log-fork" -> ForkTexts.COMPARE to { vm.openFork(a) }
+                        "server-behind" -> "${ForkTexts.UPLOAD_LOST} …" to { vm.askReupload(a) }
+                        else -> return@Column Small("Verschwindet, sobald die Ursache behoben ist.")
+                    }
+                    Button(onClick = { act() }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "$title: $label" }) {
+                        Text(label)
+                    }
+                }
             }
         }
     }
@@ -394,13 +468,7 @@ fun AcceptAlarmScreen(state: UiState, vm: AppViewModel) {
         } else {
             items(Texts.evidence(t)) { Text(it) }
         }
-        if (state.acceptAgain) {
-            item {
-                Text("Die neue Prüfung fand wieder einen Widerspruch. Der Alarm bleibt.",
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-            }
-        }
+        if (state.acceptAgain) item { Problem("Die neue Prüfung fand wieder einen Widerspruch. Der Alarm bleibt.") }
         item {
             CheckRow("Ich kenne die Ursache und habe sie geprüft.", state.acceptChecked, enabled = t != null,
                 onChange = vm::setAcceptChecked)
@@ -497,14 +565,14 @@ private fun GenerationForm(current: Long, busy: Boolean, vm: AppViewModel) {
 @Composable
 fun ReportScreen(state: UiState, vm: AppViewModel) {
     TopBar(vm)
-    Heading("Sicherheit")
+    Heading("Sicherheitsbericht")
     val r = state.report ?: return
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item {
             Column {
                 Text("${r.reused} mehrfach verwendet · ${r.weak} schwache Passwörter · ${r.old} alte Passwörter")
                 Text("${r.totpCapable} Seiten können 2FA · ${r.passkeyCapable} Seiten können Passkeys")
-                Text("Recovery-Codes übrig: ${r.recoveryRemaining} / ${r.recoveryTotal}")
+                Text("${r.oneWay} mit nur einem Anmeldeweg · ${r.weakWay} mit SMS oder E-Mail")
                 Small("Leak-Prüfung: in der Android-App nicht verfügbar.")
             }
         }
@@ -513,48 +581,83 @@ fun ReportScreen(state: UiState, vm: AppViewModel) {
             item { Text("Keine mehrfach verwendeten, schwachen oder alten Passwörter.") }
         }
         items(r.findings) { f ->
-            val title = f.title.ifEmpty { "(ohne Titel)" }
-            Column(
-                Modifier.fillMaxWidth()
-                    .clickable(onClickLabel = "„$title“ öffnen") { vm.open(f.itemId) }
-                    .padding(vertical = 8.dp),
-            ) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Small(Texts.finding(f))
-            }
-            HorizontalDivider()
+            LoginRow(f.itemId, f.title, Texts.finding(f), vm)
         }
-        item { SubHeading("Geräte und Passkeys") }
-        items(r.devices) { d ->
-            val kind = when (d.kind) {
-                "security-key" -> "Sicherheitsschlüssel"
-                "synced-passkey" -> "synchronisierter Passkey"
-                else -> "Gerät"
+        if (r.places.isNotEmpty()) item { SubHeading("Wo deine Anmeldewege liegen") }
+        for (p in r.places) {
+            item {
+                Text(p.name, style = MaterialTheme.typography.titleMedium)
+                Small(Texts.place(p))
             }
-            Small(d.name + " · " + kind + if (d.current) " · dieses Gerät" else "")
+            items(p.logins) { l -> LoginRow(l.itemId, l.title, Texts.placed(l), vm) }
         }
     }
+}
+
+/** A login with what is to say about it; a tap opens it. */
+@Composable
+private fun LoginRow(itemId: String, name: String, text: String, vm: AppViewModel) {
+    val title = name.ifEmpty { "(ohne Titel)" }
+    Column(
+        Modifier.fillMaxWidth()
+            .clickable(onClickLabel = "„$title“ öffnen") { vm.open(itemId) }
+            .padding(vertical = 8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Small(text)
+    }
+    HorizontalDivider()
 }
 
 // Settings (device-local, sealed under K_state).
 
 @Composable
-fun SettingsScreen(state: UiState, vm: AppViewModel) {
+fun SettingsScreen(state: UiState, vm: AppViewModel, platform: PlatformActions) {
     TopBar(vm)
     Heading("Einstellungen")
-    val s = state.settings ?: return
-    var idle by remember(s) { mutableStateOf(s.idleLockMinutes.toString()) }
-    var clip by remember(s) { mutableStateOf(s.clipboardSeconds.toString()) }
-    val idleN = idle.trim().toIntOrNull()?.takeIf { it in AppViewModel.IDLE_MINUTES }
-    val clipN = clip.trim().toIntOrNull()?.takeIf { it in AppViewModel.CLIPBOARD_SECONDS }
-    Small("Diese Einstellungen gelten nur für dieses Gerät.")
-    OutlinedTextField(idle, { idle = it }, label = { Text("Sperren nach Leerlauf (Minuten, 1 bis 60)") },
-        singleLine = true, isError = idleN == null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(clip, { clip = it }, label = { Text("Zwischenablage leeren nach (Sekunden, 10 bis 120)") },
-        singleLine = true, isError = clipN == null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-    Small("Die App sperrt außerdem, sobald der Bildschirm ausgeht.")
-    Button(onClick = { vm.saveSettings(idleN ?: return@Button, clipN ?: return@Button) },
-        enabled = idleN != null && clipN != null && !state.busy) { Text("Speichern") }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        state.settings?.let { item { DeviceSettings(it, state.busy, vm) } }
+        item { SubHeading(Texts.BACKUP) }
+        item { Text(Texts.BACKUP_HINT) }
+        item { OutlinedButton(onClick = platform.saveBackup, enabled = !state.busy) { Text("Sicherung speichern …") } }
+    }
+}
+
+/** The code of a new backup (spec/05 EX-3). It cannot be copied, and only the user who has it goes on. */
+@Composable
+fun BackupDialog(b: Backup, close: () -> Unit) {
+    var noted by remember(b) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (noted) close() },
+        title = { Text("Sicherung gespeichert") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(Texts.BACKUP_BODY)
+                Text(b.code, style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Monospace)
+                if (b.left.isNotEmpty()) Problem(Texts.backupLeft(b.left))
+                CheckRow("Ich habe den Code aufgeschrieben", noted) { noted = it }
+            }
+        },
+        confirmButton = { TextButton(onClick = close, enabled = noted) { Text("Fertig") } },
+    )
+}
+
+@Composable
+private fun DeviceSettings(s: Settings, busy: Boolean, vm: AppViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        var idle by remember(s) { mutableStateOf(s.idleLockMinutes.toString()) }
+        var clip by remember(s) { mutableStateOf(s.clipboardSeconds.toString()) }
+        val idleN = idle.trim().toIntOrNull()?.takeIf { it in AppViewModel.IDLE_MINUTES }
+        val clipN = clip.trim().toIntOrNull()?.takeIf { it in AppViewModel.CLIPBOARD_SECONDS }
+        Small("Diese Einstellungen gelten nur für dieses Gerät.")
+        OutlinedTextField(idle, { idle = it }, label = { Text("Sperren nach Leerlauf (Minuten, 1 bis 60)") },
+            singleLine = true, isError = idleN == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(clip, { clip = it }, label = { Text("Zwischenablage leeren nach (Sekunden, 10 bis 120)") },
+            singleLine = true, isError = clipN == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        Small("Die App sperrt außerdem, sobald der Bildschirm ausgeht.")
+        Button(onClick = { vm.saveSettings(idleN ?: return@Button, clipN ?: return@Button) },
+            enabled = idleN != null && clipN != null && !busy) { Text("Speichern") }
+    }
 }

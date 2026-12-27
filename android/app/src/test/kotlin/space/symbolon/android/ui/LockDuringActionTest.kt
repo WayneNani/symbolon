@@ -24,11 +24,20 @@ import org.junit.Before
 import org.junit.Test
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
+import space.symbolon.android.core.ContactCheck
+import space.symbolon.android.core.Deletion
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.HolderKey.Group
+import space.symbolon.android.core.HolderKey.Person
 import space.symbolon.android.core.LockState
+import space.symbolon.android.core.OwnAccessRequest
+import space.symbolon.android.core.RequestDraft
+import space.symbolon.android.core.ReuploadFailure
+import space.symbolon.android.core.Reuploaded
 import space.symbolon.android.push.FakeDistributor
 import space.symbolon.android.push.MemoryPushStore
 import space.symbolon.android.push.PushController
+import space.symbolon.android.ui.FakeBackend.Companion.agentInfo
 
 /**
  * The core locks while an action runs (idle, screen off, "Sperren"): whatever the action does afterwards, the lock
@@ -121,7 +130,31 @@ class LockDuringActionTest {
 
         fun item() = go { open("v:1") }
         fun alerts() = go { openAlerts() }
+        fun compare(a: Alert) {
+            alerts()
+            go { openFork(a) }
+        }
         fun waiting() = go { openWaiting() }
+        fun access() {
+            go { showVault("h") }
+            go { openAccess() }
+        }
+        fun contact() {
+            go { openContacts() }
+            go { openContact("c1") }
+        }
+        fun family() = go { openOrgs() }
+        fun emergency() = go { openEmergency() }
+        fun links() = go { openLinks() }
+        fun devices() = go { openDevices() }
+        fun addKey() {
+            devices()
+            vm.openAddKey()
+        }
+        fun alone() {
+            go { openAlone() }
+            vm.setRecognised(true)
+        }
         fun go(f: AppViewModel.() -> Unit) {
             vm.f()
             settle()
@@ -148,6 +181,26 @@ class LockDuringActionTest {
     private val end = Alert("x", "registration-unknown", "warning", "abcd", "", "device", emptyList(), "", "", "end")
     private val owed = Alert("x", "broken-chain", "alarm", "", "Haushalt", "invalid", emptyList(), "", "", "complete")
 
+    private val forks: FakeBackend.() -> Unit = {
+        extraAlerts = listOf(FakeBackend.parted, FakeBackend.partedVault, FakeBackend.lost)
+        reuploaded = Reuploaded(1, listOf(ReuploadFailure("Haushalt", "write-lost")), "integrity")
+    }
+
+    private val requests: FakeBackend.() -> Unit = {
+        extraAlerts = listOf(FakeBackend.wish, FakeBackend.urgent, FakeBackend.waits)
+    }
+
+    private val shared: FakeBackend.() -> Unit = { vaults = vaults + FakeBackend.householdVault }
+
+    private val unconfirmed: FakeBackend.() -> Unit = { confirmed = false }
+
+    private val inFamily: FakeBackend.() -> Unit = {
+        orgs = listOf(FakeBackend.familyOrg)
+        ownRequests = listOf(OwnAccessRequest("p", false, "read", "", "Umzug"))
+    }
+
+    private val emergency: FakeBackend.() -> Unit = { emergency = FakeBackend.emergencyAccess }
+
     private val cases = listOf(
         Case("open") { vm.open("v:1") },
         Case("back", { item() }) { vm.back() },
@@ -173,8 +226,67 @@ class LockDuringActionTest {
             vm.confirm()
         },
         Case("confirm", { go { openLinks() }; vm.askRevokeLink("l1") }) { vm.confirm() },
+        Case("openLinks") { vm.openLinks() },
+        Case("toggleAnswer", { links() }) { vm.toggleAnswer(FakeBackend.answer, 1) },
+        Case("createRequest", { links(); vm.openNewRequest() }) {
+            vm.createRequest(RequestDraft("v", "WLAN", listOf("Passwort" to true), 168, 1, ""))
+        },
+        Case("confirm", { links(); go { toggleAnswer(FakeBackend.answer, 1) }; vm.askAccept(FakeBackend.answer) }) {
+            vm.confirm("Rechnung")
+        },
+        Case("confirm", { links(); vm.askDiscard(FakeBackend.answer) }) { vm.confirm() },
+        Case("confirm", { links(); vm.askEndRequest(FakeBackend.request) }) { vm.confirm() },
+        Case("openDevices") { vm.openDevices() },
+        Case("askRemoveDevice", { devices() }) { vm.askRemoveDevice(vm.state.value.report!!.devices[1]) },
+        Case("confirm", { devices(); go { askRemoveDevice(vm.state.value.report!!.devices[1]) } }) { vm.confirm() },
+        Case("confirm", { devices(); vm.askDeleteAccount() }, { refusal = Deletion(false, listOf("Haushalt"), "", false) }) {
+            vm.confirm("alice")
+        },
+        Case("newCodes", { devices() }) { vm.newCodes() },
+        Case("confirmCodes", { devices(); go { newCodes() } }) { vm.confirmCodes(FakeBackend.sheet.codes[0]) },
+        Case("confirmCodes", { devices(); go { newCodes() } }) { vm.confirmCodes("falsch") },
+        Case("confirmCodes", { devices(); go { newCodes() } }, { codesError = ErrorCode.UNAVAILABLE }) {
+            vm.confirmCodes(FakeBackend.sheet.codes[0])
+        },
+        Case("back", { devices(); go { newCodes() } }) { vm.back() },
+        Case("openAlone", backend = unconfirmed) { vm.openAlone() },
+        Case("confirmAlone", { alone() }, unconfirmed) { vm.confirmAlone() },
+        Case("confirmAlone", { alone(); b.past = b.past.copy(head = "h2") }, unconfirmed) { vm.confirmAlone() },
+        Case("addKey", { addKey() }) { vm.addKey("YubiKey", "") },
+        Case("addKey", { addKey(); go { addKey("YubiKey", "") } }) { vm.addKey("YubiKey", FakeBackend.KEY_PIN) },
+        Case("cancelKey", { addKey() }) { vm.cancelKey() },
+        Case("confirm", { addKey(); go { addKey("YubiKey", FakeBackend.KEY_PIN) } }, { keyUnconfirmed = true }) { vm.confirm() },
+        Case("openMenu") { vm.openMenu() },
         Case("confirm", { alerts(); vm.askDecide("x") }, { extraAlerts = listOf(end) }) { vm.confirm() },
+        Case("confirm", { alerts(); vm.askRefuse(FakeBackend.wish) }, requests) { vm.confirm() },
+        Case("confirm", { alerts(); vm.askRefuse(FakeBackend.urgent) }, requests) { vm.confirm() },
+        Case("confirm", { alerts(); vm.askRefuse(FakeBackend.urgent) }, { requests(); seenInEmergency = exposed }) { vm.confirm() },
+        Case("grant", { alerts(); vm.openGrant(FakeBackend.wish) }, requests) { vm.grant("read", End.Days(1)) },
+        Case("grant", { alerts(); vm.openGrant(FakeBackend.wish) }, { requests(); requestAnswerError = ErrorCode.UNAVAILABLE }) {
+            vm.grant("read", End.Days(1))
+        },
+        Case("openRelease", { alerts() }, requests) { vm.openRelease(FakeBackend.waits) },
+        Case("release", { alerts(); go { openRelease(FakeBackend.waits) } }, requests) { vm.release() },
+        Case("openFork", { alerts() }, forks) { vm.openFork(FakeBackend.parted) },
+        Case("openFork", { alerts() }, forks) { vm.openFork(FakeBackend.partedVault) },
+        Case("openFork", { alerts() }, { forks(); compareError = ErrorCode.NO_COPY }) { vm.openFork(FakeBackend.parted) },
+        Case("acceptFork", { compare(FakeBackend.parted) }, { forks(); account = account.copy(resolved = true) }) { vm.acceptFork() },
+        Case("acceptFork", { compare(FakeBackend.partedVault) }, { forks(); log = log.copy(resolved = true) }) { vm.acceptFork() },
+        Case("resolveAccount", { compare(FakeBackend.parted); vm.openResolve() }, forks) { vm.resolveAccount("code7", setOf("d1")) },
+        Case("resolveAccount", { compare(FakeBackend.parted); vm.openResolve() }, { forks(); requestAnswerError = ErrorCode.INVALID }) {
+            vm.resolveAccount("code7", setOf("d1"))
+        },
+        Case("resolveLog", { compare(FakeBackend.partedVault) }, forks) { vm.resolveLog() },
+        Case("confirm", { alerts(); vm.askReupload(FakeBackend.lost) }, forks) { vm.confirm() },
+        Case("openRequestAccess", { family() }, inFamily) { vm.openRequestAccess() },
+        Case("requestAccess", { family(); go { openRequestAccess() } }, inFamily) {
+            vm.requestAccess("p", "read", End.Days(7), "Rechnung", false)
+        },
         Case("confirmDevice", backend = { confirmed = false }) { vm.confirmDevice() },
+        Case("openAgentList", backend = { agentList = listOf(agentInfo) }) { vm.openAgentList() },
+        Case("confirm", { go { openAgentList() }; vm.askRevokeAgent(agentInfo.id) }, { agentList = listOf(agentInfo) }) {
+            vm.confirm()
+        },
         Case("openWaiting", backend = { waiting = strangers }) { vm.openWaiting() },
         Case("moreWaiting", { waiting() }, { waiting = strangers }) { vm.moreWaiting() },
         Case("acceptOwner", { waiting(); vm.askAcceptOwner("aaaaaaaa01") }, { waiting = strangers }) {
@@ -182,8 +294,55 @@ class LockDuringActionTest {
         },
         Case("acceptOwner", { waiting(); vm.askAcceptOwner("aaaaaaaa01") }, {
             waiting = strangers
-            ownerError = ErrorCode.INTEGRITY
+            ownerError = ErrorCode.KEY_CHANGED
         }) { vm.acceptOwner("mara") },
+        Case("showVault", backend = shared) { vm.showVault("h") },
+        Case("showTag", { go { open("v:1") } }) { vm.showTag("Arbeit") },
+        Case("createVault", { vm.openNewVault() }) { vm.createVault("Haushalt", "shared") },
+        Case("openAccess", { go { showVault("h") } }, shared) { vm.openAccess() },
+        Case("loadReads", { access() }, shared) { vm.loadReads() },
+        Case("share", { access(); vm.openAddMember(); vm.chooseMember(Person("c2"), "write") }, shared) { vm.share() },
+        Case("share", { access(); vm.openAddMember(); vm.chooseMember(Group("o1", "g1"), "read") }, {
+            shared()
+            sharingError = ErrorCode.INVALID
+        }) { vm.share() },
+        Case("askUnshare", { access() }, shared) { vm.askUnshare(Person("c1")) },
+        Case("confirm", { access(); go { askUnshare(Group("o1", "g1")) } }, shared) { vm.confirm() },
+        Case("openContacts") { vm.openContacts() },
+        Case("addContact", { access(); vm.openAddMember(); vm.openNewContact() }, shared) { vm.addContact("mara") },
+        Case("openContact", { access() }, shared) { vm.openContact("c1") },
+        Case("verifyContact", { contact() }) { vm.verifyContact(FakeBackend.mara.safetyNumber) },
+        Case("checkContact", { contact() }) { vm.checkContact() },
+        Case("acceptKeyChange", { contact(); go { checkContact() } }, { check = ContactCheck("key-changed", "1 2") }) {
+            vm.acceptKeyChange("1 2")
+        },
+        Case("acceptResolution", { contact(); go { checkContact() } }, { check = ContactCheck("forked", "", 3, "ab", 5) }) {
+            vm.acceptResolution()
+        },
+        Case("openOrgs", backend = inFamily) { vm.openOrgs() },
+        Case("openOrg", { family() }, inFamily) { vm.openOrg("o1") },
+        Case("createOrg", { family(); vm.openCreateOrg() }, inFamily) { vm.createOrg("Verein") },
+        Case("joinOrg", { family(); vm.openJoinOrg() }, inFamily) { vm.joinOrg(FakeBackend.INVITATION, "Verein") },
+        Case("invite", { family() }, inFamily) { vm.invite() },
+        Case("copyInvitation", { family(); go { invite() } }, inFamily) { vm.copyInvitation() },
+        Case("meetApplicant", { family() }, inFamily) { vm.meetApplicant("a1b2c3d4e5") },
+        Case("admit", { family(); go { meetApplicant("a1b2c3d4e5") } }, inFamily) { vm.admit("mara", FakeBackend.mara.safetyNumber) },
+        Case("admit", { family(); go { meetApplicant("a1b2c3d4e5") } }, inFamily) { vm.admit("mara", "1") },
+        Case("confirm", { family(); vm.askRole("c1", "admin") }, inFamily) { vm.confirm() },
+        Case("confirm", { family(); vm.askRemoveMember("c1") }, inFamily) { vm.confirm() },
+        Case("confirm", { family(); vm.askApprove(FakeBackend.policyProposal) }, inFamily) { vm.confirm() },
+        Case("confirm", { family(); vm.askWithdraw(FakeBackend.policyProposal, true) }, inFamily) { vm.confirm() },
+        Case("confirm", { family(); vm.askRelease() }, { inFamily(); org = org.copy(stuck = listOf("mara")) }) { vm.confirm() },
+        Case("saveGroup", { family(); vm.openGroup("g1") }, inFamily) { vm.saveGroup("Eltern", listOf("c1"), emptyList()) },
+        Case("openEmergency", backend = emergency) { vm.openEmergency() },
+        Case("openEmergencySetup", { emergency() }) { vm.openEmergencySetup() },
+        Case("setupEmergency", { emergency(); go { openEmergencySetup() } }) { vm.setupEmergency(listOf("c1", "c2"), 2, 14) },
+        Case("finishEmergency", { emergency() }, emergency) { vm.finishEmergency() },
+        Case("confirm", { emergency(); vm.askRevokeEmergency() }, emergency) { vm.confirm() },
+        Case("confirm", { emergency(); vm.askRequestEmergency(FakeBackend.emergencyAccess.trusts[0]) }, emergency) { vm.confirm() },
+        Case("confirm", { emergency(); vm.askApproveEmergency(FakeBackend.readyRequest) }, emergency) { vm.confirm() },
+        Case("saveEditor", { go { newItem() }; vm.edit { it.withType("ssh-key").copy(title = "Bank") } }) { vm.saveEditor() },
+        Case("saveBackup") { vm.saveBackup({ 9 }, {}) },
         Case("openHistory", { item() }) { vm.openHistory() },
         Case("compare", { item(); go { openHistory() } }) { vm.compare(0) },
         Case("toggleDiffValue", { item(); go { openHistory() }; go { compare(0) } }) { vm.toggleDiffValue("0") },
@@ -211,7 +370,6 @@ class LockDuringActionTest {
             vm.saveAttachment("a1", { 9 }, {})
         },
         Case("createShareLink", { item(); vm.openShare() }) { vm.createShareLink("") },
-        Case("openLinks") { vm.openLinks() },
         Case("openAddDevice") { vm.openAddDevice() },
         Case("receivePairing", { go { openAddDevice() } }) { vm.receivePairing("GOOD-CODE") },
         Case("scanned", { go { openAddDevice() }; vm.openScan(true) }) { vm.scanned("SYMBOLON:PAIR:GOOD-CODE") },
@@ -267,8 +425,9 @@ class LockDuringActionTest {
                 if (moment == Moment.AFTER_CALL && n == 1) withoutCall += c.name
             }
         }
-        // A new item asks for the vaults only before the overview is there; every other action was locked in a call.
-        assertEquals(setOf("newItem"), withoutCall)
+        // A new item asks for the vaults only before the overview is there, and a key is only cancelled while it works
+        // (KeyViewModelTest); every other action was locked in a call.
+        assertEquals(setOf("newItem", "cancelKey"), withoutCall)
     }
 
     /** The lock screen with a working button and nothing of the vault; the next unlock shows the list alone. */
@@ -277,7 +436,8 @@ class LockDuringActionTest {
         assertEquals(what, Screen.Locked, s.screen)
         assertEquals(what, s.locked(), s)
         assertFalse(what, s.busy)
-        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "Zwischenablage")) {
+        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "mara", "Eltern", "Familie", "Verein", FakeBackend.BACKUP_CODE, "Laptop",
+            "alice", "Werkstatt", "Projekt", "tom", "kim", "robin", "code7", FakeBackend.ANSWER_SECRET, FakeBackend.sheet.codes[0], "Zwischenablage")) {
             assertFalse("$what: ${s.message}", s.message.orEmpty().contains(name))
         }
         assertFalse(what, s.toString().contains("Mail"))
@@ -296,9 +456,12 @@ class LockDuringActionTest {
     /** The table above has every action of the view model that waits for the core. */
     @Test
     fun everyActionIsInTheTable() {
-        val own = setOf("unlock", "lock", "startPairing", "cancelPairing") // tested below
-        val actions = AppViewModel::class.java.declaredMethods
+        val own = setOf("unlock", "lock", "startPairing", "cancelPairing", "startAccount", "confirmAccount", "startRecovery",
+            "finishRecovery", "cancelSetup", "startKeySignIn", "signInWithKey") // tested below
+        val files = listOf("Family", "Emergency", "Account", "Request", "Setup", "Key", "Access", "Fork").map { Class.forName("space.symbolon.android.ui.${it}ActionsKt") }
+        val actions = (files + AppViewModel::class.java).flatMap { it.declaredMethods.toList() }
             .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.returnType == Job::class.java }
+            .filter { '$' !in it.name } // an internal function
             .map { it.name }.toSet()
         assertTrue(actions.size > 30)
         assertEquals(emptySet<String>(), actions - own - cases.map { it.name }.toSet())
@@ -331,6 +494,61 @@ class LockDuringActionTest {
         }
     }
 
+    /** The phone gets its account and locks at once: the lock screen, never the setup and never a code of the sheet. */
+    @Test
+    fun aLockDuringTheSetup() {
+        val ways = mapOf<String, World.() -> Unit>(
+            "confirmAccount" to {
+                go { chooseSetup(SetupStep.Create) }
+                go { startAccount("https://symbolon.example", "alice", "Pixel", "", "token") }
+            },
+            "finishRecovery" to {
+                go { chooseSetup(SetupStep.Recover) }
+                go { startRecovery("https://symbolon.example", "alice", "Pixel", "") }
+            },
+            "signInWithKey" to {
+                go { chooseSetup(SetupStep.KeyForm) }
+                go { startKeySignIn("https://symbolon.example", "alice", "Pixel", "") }
+                go { signInWithKey("") }
+            },
+        )
+        for ((name, start) in ways) for (moment in listOf(Moment.IN_CALL, Moment.AFTER_CALL)) for (n in 0..14) {
+            world(kind = "new") {
+                settle()
+                start()
+                assertEquals(vm.state.value.locked(), vm.state.value)
+                lockAt(n, moment)
+                when (name) {
+                    "confirmAccount" -> vm.confirmAccount(FakeBackend.sheet.codes[0])
+                    "finishRecovery" -> vm.finishRecovery(FakeBackend.sheet.codes[0])
+                    else -> vm.signInWithKey(FakeBackend.KEY_PIN)
+                }
+                settle()
+                assertFalse("$name, $moment $n", vm.state.value.screen is SetupStep)
+                b.lock()
+                settle()
+                check("$name, $moment $n")
+            }
+        }
+    }
+
+    /** The deleted account leaves the setup, not a lock screen that nothing opens. */
+    @Test
+    fun theDeletionEndsInTheSetup() {
+        for (moment in listOf(Moment.IN_CALL, Moment.AFTER_CALL)) world {
+            unlocked()
+            devices()
+            vm.askDeleteAccount()
+            lockAt(0, moment)
+            vm.confirm("alice")
+            settle()
+            assertEquals(Screen.Setup, vm.state.value.screen)
+            assertEquals(AccountTexts.DELETED, vm.state.value.message)
+            assertEquals(vm.state.value.locked(), vm.state.value)
+            assertFalse(vm.state.value.busy)
+        }
+    }
+
     /** What came before the lock and only then reaches the app (a tap, the answer to the camera question). */
     @Test
     fun lateEventsDoNotLeaveTheLockScreen() = world {
@@ -345,7 +563,17 @@ class LockDuringActionTest {
         val events = listOf<AppViewModel.() -> Unit>({ openScan(true) }, { scanFailed() }, { openAddDevice() },
             { scanned("SYMBOLON:PAIR:GOOD-CODE") }, { back() }, { editItem() }, { openShare() }, { newItem() },
             { search("m") }, { open("v:1") }, { openAlerts() }, { openAgents() }, { agentsRequested() }, { resumed() },
-            { askPurge("v:1") }, { askRevokeLink("l1") }, { setAcceptChecked(true) }, { edit { it.addField("text") } })
+            { askPurge("v:1") }, { askRevokeLink("l1") }, { setAcceptChecked(true) }, { showVault("v") }, { openNewVault() },
+            { openAddMember() }, { chooseMember(Person("c2"), "read") }, { askUnshare(Person("c1")) }, { openNewContact() },
+            { openCreateOrg() }, { openJoinOrg() }, { openGroup("g1") }, { askRole("c1", "admin") }, { askRemoveMember("c1") },
+            { askApprove(FakeBackend.policyProposal) }, { askWithdraw(FakeBackend.policyProposal, false) }, { askRelease() },
+            { askRevokeEmergency() }, { askRequestEmergency(FakeBackend.emergencyAccess.trusts[0]) },
+            { askApproveEmergency(FakeBackend.readyRequest) }, { saveBackup({ 9 }, {}) },
+            { edit { it.addField("text") } }, { chooseSetup(SetupStep.Create) }, { cancelSetup() }, { openNewRequest() },
+            { askAccept(FakeBackend.answer) }, { askDiscard(FakeBackend.answer) }, { askEndRequest(FakeBackend.request) },
+            { setRecognised(true) }, { openAddKey() }, { cancelKey() }, { askRefuse(FakeBackend.wish) }, { openGrant(FakeBackend.wish) },
+            { openRelease(FakeBackend.waits) }, { openRequestAccess() }, { chooseEnd(End.Days(1)) },
+            { openFork(FakeBackend.parted) }, { openResolve() }, { askReupload(FakeBackend.lost) }, { askDeleteAccount() }, { confirm("alice") })
         events.forEachIndexed { i, event ->
             go(event)
             val s = vm.state.value

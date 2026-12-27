@@ -4,6 +4,7 @@ import (
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/text"
 )
 
 // securityReport is the security report of spec/10, with the breach check when the device's setting switches it on
@@ -17,6 +18,8 @@ func (s *session) securityReport() SecurityReport {
 		Old:            r.Count(func(f *health.Finding) bool { return f.Old }),
 		TotpCapable:    r.Count(func(f *health.Finding) bool { return f.TOTP }),
 		PasskeyCapable: r.Count(func(f *health.Finding) bool { return f.Passkey }),
+		OneWay:         r.Count(func(f *health.Finding) bool { return f.OneWay }),
+		WeakWay:        r.Count(func(f *health.Finding) bool { return f.WeakWay }),
 		BreachCheck:    BreachCheck{Status: breachStatus(s.settings, r), Checked: r.Checked, Total: r.Passwords},
 		Findings:       []SecurityFinding{},
 		Devices:        []DeviceView{},
@@ -69,6 +72,12 @@ func categories(f *health.Finding) []category {
 	if f.Passkey {
 		out = append(out, category{"passkey-available", 0})
 	}
+	if f.OneWay {
+		out = append(out, category{"one-way", 0})
+	}
+	if f.WeakWay {
+		out = append(out, category{"weak-way", 0})
+	}
 	return out
 }
 
@@ -91,9 +100,12 @@ func (s *session) deviceView(a *logs.Authority) DeviceView {
 	return v
 }
 
-// authorityName decrypts the name of an own authority under the AK epoch it was added in.
-func (s *session) authorityName(au *logs.Authority) string {
-	l := s.d.Log()
+// authorityName decrypts the name of an own authority.
+func (s *session) authorityName(au *logs.Authority) string { return s.nameIn(s.d.Log(), au) }
+
+// nameIn decrypts the name of an authority of a version l of the account log under the AK epoch it was added in, safe to show: a
+// device that was removed may have chosen it.
+func (s *session) nameIn(l *logs.AccountLog, au *logs.Authority) string {
 	epoch := uint64(0)
 	for _, ep := range l.Epochs() {
 		if ep.Since <= au.Added {
@@ -108,7 +120,7 @@ func (s *session) authorityName(au *logs.Authority) string {
 	if err != nil {
 		return au.ID.String()[:8]
 	}
-	return n
+	return text.Display(n)
 }
 
 // breachStatus is the state of the breach check: "off" when the device's setting is off, else the report's.

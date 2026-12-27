@@ -5,6 +5,7 @@ import type {
   SshDecision,
   SshKeyInfo,
   SshKeySettings,
+  SshKind,
   SshLogEntry,
 } from './ssh-types';
 import { BackendError, type BackendErrorCode, type CopyResult, type ItemDetail, type LockState } from './types';
@@ -14,6 +15,8 @@ export interface FakeSshHost {
   locked: () => boolean;
   /** A live item, or undefined. */
   item: (itemId: string) => ItemDetail | undefined;
+  /** Adds an ssh-key item with a public key line and returns its id. */
+  add: (vaultId: string, title: string, publicKey: string) => string;
   onLockChange: (listener: (state: LockState) => void) => () => void;
   now: () => number;
   clipboardSeconds: number;
@@ -38,10 +41,21 @@ export function fakeFingerprint(publicKey: string): string {
   return `SHA256:${out}`;
 }
 
+/** The commands of SshKeyInfo.gitSetup. */
+function gitSetup(publicKey: string): string {
+  const key = publicKey.split(' ').slice(0, 2).join(' ');
+  return `git config --global gpg.format ssh\ngit config --global user.signingKey "key::${key}"\ngit config --global commit.gpgSign true`;
+}
+
 /** In-memory SshAgentBackend for tests and the preview: settings, a log and one dialog at a time. */
 export class FakeSsh implements SshAgentBackend {
   /** Every copyPublicKey request. */
   readonly copied: string[] = [];
+  /** Every item saveKey wrote into a file. */
+  readonly savedKeys: string[] = [];
+  /** Test hook: what saveKey returns; false stands for a cancelled dialog. */
+  saves = true;
+  private readonly signing = new Set<string>();
   private enabled = true;
   private readonly settings = new Map<string, SshKeySettings>();
   /** Keys loaded once, with their lifetime in minutes. */
@@ -116,6 +130,8 @@ export class FakeSsh implements SshAgentBackend {
         onDemand: settings?.onDemand ?? false,
         loaded: this.enabled && load !== 'off',
         confirm: true,
+        gitSigning: this.signing.has(itemId),
+        gitSetup: invalid ? '' : gitSetup(publicKey),
       };
     });
   }
@@ -140,6 +156,28 @@ export class FakeSsh implements SshAgentBackend {
   copyPublicKey(itemId: string): Promise<CopyResult> {
     return this.call('copyPublicKey', () => {
       this.copied.push(this.publicKey(itemId));
+      return { clearsAfterSeconds: this.host.clipboardSeconds };
+    });
+  }
+
+  generateKey(vaultId: string, title: string, comment: string, kind: SshKind): Promise<string> {
+    const type = { ed25519: 'ssh-ed25519', ecdsa: 'ecdsa-sha2-nistp256', rsa: 'ssh-rsa' }[kind];
+    return this.call('generateKey', () => this.host.add(vaultId, title, `${type} AAAAexample${title} ${comment}`.trim()));
+  }
+
+  saveKey(itemId: string): Promise<boolean> {
+    return this.call('saveKey', () => {
+      if (this.saves) {
+        this.savedKeys.push(itemId);
+      }
+      return this.saves;
+    });
+  }
+
+  setUpGitSigning(itemId: string): Promise<CopyResult> {
+    return this.call('setUpGitSigning', () => {
+      this.copied.push(gitSetup(this.publicKey(itemId)));
+      this.signing.add(itemId);
       return { clearsAfterSeconds: this.host.clipboardSeconds };
     });
   }

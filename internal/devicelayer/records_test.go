@@ -64,6 +64,11 @@ func TestRecords(t *testing.T) {
 	if got := Orgs(vault); !reflect.DeepEqual(got, []Org{{ID: a, Name: "Team", Genesis: hash}}) {
 		t.Errorf("orgs %+v", got)
 	}
+	two := append(vault, NewRecord(TagOrg, "Team again", map[string]string{LabelOrg: a.String(), LabelGenesis: hash.String()}),
+		NewRecord(TagOrg, "Zwei", map[string]string{LabelOrg: b.String(), LabelGenesis: hash.String()}))
+	if got := Orgs(two); !reflect.DeepEqual(got, []Org{{ID: a, Name: "Team", Genesis: hash}, {ID: b, Name: "Zwei", Genesis: hash}}) {
+		t.Errorf("orgs %+v", got)
+	}
 	if _, ok := VaultTitle(vault); ok {
 		t.Error("a vault without a name record has a name")
 	}

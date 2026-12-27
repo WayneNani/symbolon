@@ -34,7 +34,11 @@ describe('SecurityCenter', () => {
     expect(todo.getAllByText('in 2 Einträgen')).toHaveLength(2);
     expect(todo.getAllByText('geschätzt 19 Bit')).toHaveLength(2);
     const hints = card('Hinweise');
-    expect(hints.getAllByRole('listitem')).toHaveLength(3);
+    expect(hints.getAllByRole('listitem')).toHaveLength(7);
+    expect(hints.getByRole('heading', { name: 'Nur ein Anmeldeweg · 2' })).toBeTruthy();
+    expect(hints.getByRole('heading', { name: 'SMS oder E-Mail möglich · 2' })).toBeTruthy();
+    expect(kpi('nur ein Anmeldeweg')).toBe('2');
+    expect(kpi('SMS oder E-Mail möglich')).toBe('2');
     expect(hints.getByText('seit 412 Tagen unverändert')).toBeTruthy();
     expect(hints.getByText('Die Seite bietet TOTP, der Eintrag hat keins.')).toBeTruthy();
     expect(hints.getByText('Die Seite bietet Passkeys, der Eintrag hat keinen.')).toBeTruthy();
@@ -67,7 +71,7 @@ describe('SecurityCenter', () => {
 
   it('shows empty findings, hints and events', async () => {
     const data = sampleData(Date.now());
-    data.items = data.items.map((item) => ({ ...item, badges: [], health: {} }));
+    data.items = data.items.map((item) => ({ ...item, badges: [], health: {}, detail: { ...item.detail, signIn: [] } }));
     data.security.events = [];
     data.security.alerts = [];
     await openSecurity({ data });
@@ -102,7 +106,8 @@ describe('SecurityCenter', () => {
 
   it('opens a hint in the item view', async () => {
     const { user } = await openSecurity();
-    await user.click(await screen.findByRole('button', { name: '„Bank“ öffnen' }));
+    await screen.findByText('YubiKey A');
+    await user.click(card('Hinweise').getAllByRole('button', { name: '„Bank“ öffnen' })[0] as HTMLElement);
     expect(await screen.findByRole('heading', { name: 'Bank' })).toBeTruthy();
   });
 

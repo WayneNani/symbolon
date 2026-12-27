@@ -83,8 +83,18 @@ type Config struct {
 	CredProtectReport int
 	// OneOutput answers two hmac-secret salts with the output of the first only.
 	OneOutput bool
+	// CredMgmt is the command byte with which the key lists its Residents: 0x0a, 0x41 (before CTAP 2.1) or 0 (it cannot).
+	CredMgmt  byte
+	Residents []Resident
 	// UnstableUV: a faulty key whose output with UV changes from one evaluation to the next.
 	UnstableUV bool
+}
+
+// Resident is a passkey stored on the key.
+type Resident struct {
+	RPID, User, DisplayName string
+	// ShownRPID is what the key stored of a long RPID ("": all of it).
+	ShownRPID string
 }
 
 // Call records one CTAP2 command the authenticator received.
@@ -118,6 +128,8 @@ type Authenticator struct {
 	calls    []Call
 	aaguid   []byte
 	unstable byte
+	next     []map[int]any // the rest of a running enumeration
+	nextSub  byte
 }
 
 type credential struct {
@@ -361,6 +373,7 @@ const (
 	errDenied          = 0x27
 	errNoCredentials   = 0x2e
 	errInvalidOption   = 0x2c
+	errNotAllowed      = 0x30
 	errPINInvalid      = 0x31
 	errPINBlocked      = 0x32
 	errPINAuthInvalid  = 0x33
@@ -386,6 +399,8 @@ func (c *Conn) cbor(cid uint32, data []byte) {
 		resp, up = c.a.getAssertion(data[1:])
 	case 0x06:
 		resp = c.a.clientPIN(data[1:])
+	case 0x0a, 0x41:
+		resp = c.a.credMgmt(cmd, data[1:])
 	default:
 		resp = []byte{errInvalidCommand}
 	}
@@ -417,6 +432,12 @@ func (a *Authenticator) getInfo() []byte {
 	}
 	if a.cfg.BuiltInUV {
 		opts["uv"] = true
+	}
+	switch a.cfg.CredMgmt {
+	case 0x0a:
+		opts["credMgmt"] = true
+	case 0x41:
+		opts["credentialMgmtPreview"] = true
 	}
 	info := map[int]any{1: a.cfg.Versions, 3: a.aaguid, 4: opts, 5: 1200, 8: 128}
 	if a.cfg.AlwaysUV {
@@ -838,4 +859,107 @@ func (a *Authenticator) pinToken(r pinReq, perms int, rp string) []byte {
 	}
 	a.token, a.perms, a.tokenRP = random(size), perms, rp
 	return reply(map[int]any{2: must(crypto.CTAPEncrypt(r.Protocol, shared, a.token))})
+}
+
+type mgmtReq struct {
+	SubCommand byte            `cbor:"1,keyasint"`
+	Params     cbor.RawMessage `cbor:"2,keyasint"`
+	Protocol   int             `cbor:"3,keyasint"`
+	Param      []byte          `cbor:"4,keyasint"`
+}
+
+// credMgmt lists the residents (CTAP 2.1 §6.8.3, §6.8.4). Another command than the next one ends an enumeration.
+func (a *Authenticator) credMgmt(cmd byte, data []byte) []byte {
+	var r mgmtReq
+	if err := dec.Unmarshal(data, &r); err != nil {
+		return status(errInvalidCBOR)
+	}
+	a.calls = append(a.calls, Call{Cmd: cmd, SubCommand: int(r.SubCommand), PinUvParam: r.Param != nil})
+	if cmd != a.cfg.CredMgmt {
+		return status(errInvalidCommand)
+	}
+	var list []map[int]any
+	switch r.SubCommand {
+	case 0x03, 0x05:
+		if r.SubCommand != a.nextSub || len(a.next) == 0 {
+			return status(errNotAllowed)
+		}
+		first := a.next[0]
+		a.next = a.next[1:]
+		return reply(first)
+	case 0x02:
+		if r.Params != nil {
+			return status(errInvalidCBOR)
+		}
+		list = a.residentRPs()
+	case 0x04:
+		var p struct {
+			RPIDHash []byte `cbor:"1,keyasint"`
+		}
+		if err := dec.Unmarshal(r.Params, &p); err != nil {
+			return status(errInvalidCBOR)
+		}
+		list = a.residentCreds(p.RPIDHash)
+	default:
+		return status(errInvalidSubcmd)
+	}
+	a.next, a.nextSub = nil, r.SubCommand+1
+	if r.Param == nil {
+		return status(errPUATRequired)
+	}
+	if st, _ := a.verify(r.Param, r.Protocol, nil, append([]byte{r.SubCommand}, r.Params...), a.mgmtPerm(), ""); st != ok {
+		return status(st)
+	}
+	if len(list) == 0 {
+		return status(errNoCredentials)
+	}
+	list[0][map[byte]int{0x02: 5, 0x04: 9}[r.SubCommand]] = len(list)
+	a.next = list[1:]
+	return reply(list[0])
+}
+
+// mgmtPerm is the permission that a token needs: a token of getPinToken has none for credential management, but the keys before
+// CTAP 2.1 that only know it accept it.
+func (a *Authenticator) mgmtPerm() int {
+	if a.cfg.NoPermissions {
+		return 0x03
+	}
+	return 0x04
+}
+
+func (a *Authenticator) residentRPs() []map[int]any {
+	var out []map[int]any
+	seen := map[string]bool{}
+	for _, r := range a.cfg.Residents {
+		if seen[r.RPID] {
+			continue
+		}
+		seen[r.RPID] = true
+		id := r.RPID
+		if r.ShownRPID != "" {
+			id = r.ShownRPID
+		}
+		h := sha256.Sum256([]byte(r.RPID))
+		out = append(out, map[int]any{3: map[string]any{"id": id}, 4: h[:]})
+	}
+	return out
+}
+
+func (a *Authenticator) residentCreds(rpIDHash []byte) []map[int]any {
+	var out []map[int]any
+	for _, r := range a.cfg.Residents {
+		if h := sha256.Sum256([]byte(r.RPID)); !bytes.Equal(h[:], rpIDHash) {
+			continue
+		}
+		user := map[string]any{"id": random(16)}
+		if r.User != "" {
+			user["name"] = r.User
+		}
+		if r.DisplayName != "" {
+			user["displayName"] = r.DisplayName
+		}
+		out = append(out, map[int]any{6: user, 7: descriptor{ID: random(32), Type: "public-key"},
+			8: cose{Kty: 2, Alg: -7, Crv: 1, X: random(32), Y: random(32)}, 10: 1})
+	}
+	return out
 }

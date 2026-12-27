@@ -58,12 +58,12 @@ type record struct {
 // errNoDevice: the data directory holds no device record.
 var errNoDevice = errors.New("vaultapp: no device in this data directory")
 
-func (a *App) files() sync.Store     { return sync.FileStore{Dir: a.cfg.Dir} }
-func (a *App) syncStore() sync.Store { return sync.FileStore{Dir: filepath.Join(a.cfg.Dir, dirSync)} }
+func (a *App) files() sync.Store     { return sync.FileStore{Dir: a.dir} }
+func (a *App) syncStore() sync.Store { return sync.FileStore{Dir: filepath.Join(a.dir, dirSync)} }
 
 // createDirs makes the data directory tree with mode 0700.
 func (a *App) createDirs() error {
-	for _, d := range []string{a.cfg.Dir, filepath.Join(a.cfg.Dir, dirSync)} {
+	for _, d := range []string{a.dir, filepath.Join(a.dir, dirSync)} {
 		if err := errors.Join(os.MkdirAll(d, 0o700), os.Chmod(d, 0o700)); err != nil { //nolint:gosec // G302: a directory needs its search bit
 			return err
 		}
@@ -82,13 +82,15 @@ func dataFiles() []string {
 func (a *App) resetDirs() error {
 	var errs []error
 	for _, name := range dataFiles() {
-		errs = append(errs, os.RemoveAll(filepath.Join(a.cfg.Dir, name)))
+		errs = append(errs, os.RemoveAll(filepath.Join(a.dir, name)))
 	}
 	return errors.Join(append(errs, a.createDirs())...)
 }
 
-func (a *App) loadRecord() (*record, error) {
-	b, err := a.files().Load(fileDevice)
+func (a *App) loadRecord() (*record, error) { return loadRecord(a.dir) }
+
+func loadRecord(dir string) (*record, error) {
+	b, err := sync.FileStore{Dir: dir}.Load(fileDevice)
 	if errors.Is(err, sync.ErrNotFound) {
 		return nil, errNoDevice
 	}
@@ -174,6 +176,12 @@ type Conn interface {
 	sync.EmergencyTransport
 	// AgentService (spec/23 §3.1): the account side of agent requests.
 	sync.AgentTransport
+	// MachineService (05 §10): the machines of the account's agents (23 AG-1, AG-5).
+	devicelayer.MachineDesk
+	// ExportServerData returns the account's server-side metadata as JSON (05 §15.2 EX-1).
+	ExportServerData(ctx context.Context) ([]byte, error)
+	// VaultAudit returns the newest access records of a vault, for its admins.
+	VaultAudit(ctx context.Context, vault logs.ID, limit int) ([]client.AuditRecord, error)
 	// AccessService (spec/15 §4): the access follow-ups of a vault admin (TG-6, BG-5, OI-151).
 	sync.AccessTransport
 	// TransparencyService (spec/20): tree head, leaves and consistency proofs.

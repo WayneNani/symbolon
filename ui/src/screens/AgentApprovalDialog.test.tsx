@@ -65,9 +65,19 @@ describe('AgentApprovalDialog', () => {
     expect(screen.getByText(/nur ein Hinweis/)).toBeTruthy();
   });
 
+  it.each([
+    [3600, '1 h'],
+    [5400, '90 min'],
+    [43200, '12 h'],
+  ])('shows a window of %i seconds as %s, with every destination', (windowSeconds, shown) => {
+    renderDialog({ windowSeconds, destination: 'api.github.com, github.com' });
+    expect(screen.getByText(shown)).toBeTruthy();
+    expect(screen.getByText('api.github.com, github.com')).toBeTruthy();
+  });
+
   it('says that a secret without rules allows every request, without a note in plain mode', () => {
     renderDialog({ mode: 'plain', allow: [] });
-    expect(screen.getByText('alle Anfragen an das Ziel')).toBeTruthy();
+    expect(screen.getByText('alle Anfragen an jedes genannte Ziel')).toBeTruthy();
     expect(screen.queryByText(/nur ein Hinweis/)).toBeNull();
   });
 
@@ -92,7 +102,7 @@ describe('AgentApprovalDialog', () => {
     expect(screen.getByText(/bleibt im SSH-Agenten des Symbolon-Proxy/)).toBeTruthy();
     expect(screen.getByText('SSH-Anmeldungen als Principals der Broker-Rolle')).toBeTruthy();
     expect(screen.getByText('nur an Hosts mit den Host-Schlüsseln der Rolle')).toBeTruthy();
-    expect(screen.queryByText('alle Anfragen an das Ziel')).toBeNull();
+    expect(screen.queryByText('alle Anfragen an jedes genannte Ziel')).toBeNull();
     await expectAccessible();
   });
 
@@ -110,7 +120,7 @@ describe('AgentApprovalDialog', () => {
     expect(screen.getByText(/den Code bis zum Ende seiner Periode/)).toBeTruthy();
     expect(screen.getByText('den Code für das Ziel (nur ein Hinweis)')).toBeTruthy();
     expect(screen.getByText('bis zum Ende der Code-Periode, höchstens 2 min')).toBeTruthy();
-    expect(screen.queryByText('alle Anfragen an das Ziel')).toBeNull();
+    expect(screen.queryByText('alle Anfragen an jedes genannte Ziel')).toBeNull();
     expect(screen.queryByText('2 min')).toBeNull();
     await expectAccessible();
   });

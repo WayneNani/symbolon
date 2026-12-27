@@ -5,16 +5,20 @@ import (
 	"errors"
 
 	"github.com/WayneNani/symbolon/core/account"
+	"github.com/WayneNani/symbolon/core/agent"
 	"github.com/WayneNani/symbolon/core/autotype"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/emergency"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/requestlink"
 	"github.com/WayneNani/symbolon/core/rpid"
 	"github.com/WayneNani/symbolon/core/sharelink"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
+	"github.com/WayneNani/symbolon/internal/directory"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -43,6 +47,8 @@ const (
 	// nothing was decided. Only the mobile surface returns it (Mobile.DecideAgent): its screen shows the request
 	// anew, while the desktop dialog simply shows what the next poll finds (CodeIntegrity there).
 	CodeChanged Code = "changed"
+	// CodeAccountOpen: this installation has the account already (12 EA-24).
+	CodeAccountOpen Code = "account-open"
 	// CodeNoPairingWindow: the server refused the new device's pairing request because no device of the account
 	// opened a pairing window (05 PR-11): start "add device" on an existing device first.
 	CodeNoPairingWindow Code = "no-pairing-window"
@@ -81,10 +87,23 @@ const (
 	// CodeVaultStopped: the item is in a vault whose changes contradict its log (04 HD-11): the app shows it, but gives it to
 	// nothing else (session.releasable).
 	CodeVaultStopped Code = "vault-stopped"
-	CodeUnknown      Code = "unknown"
+	// CodeNameTaken: a new vault or contact cannot have this name: another one has it, or it is not allowed.
+	CodeNameTaken Code = "name-taken"
+	// CodeTooFewAdmins: after the change of an org fewer owners and admins were left than have to approve one, or no owner (03
+	// OL-2).
+	CodeTooFewAdmins Code = "too-few-admins"
+	// CodeIdPLogin: the org wants a recent login at its IdP before (24 IP-14, IP-17).
+	CodeIdPLogin Code = "idp-login"
+	// CodeKeyChanged: the server shows another key for a contact than the one this device pinned (02 PN-3, crypto.ErrKeyChanged).
+	// Nothing was done; the user compares the safety number again.
+	CodeKeyChanged Code = "key-changed"
+	CodeUnknown    Code = "unknown"
 	// CodeGeneration: the server runs another generation of the transparency log, which the user confirms after the
 	// operator announced it (20 CL-1, ConfirmGeneration).
 	CodeGeneration Code = "tree-generation"
+	// CodeNoCopy: this device cannot compare two versions of a log, because its copy does not reach back to where they part
+	// (07 CS-16, sync.ErrNoCopy).
+	CodeNoCopy Code = "no-copy"
 )
 
 func (c Code) Error() string { return string(c) }
@@ -116,6 +135,14 @@ var codeMap = []struct {
 	{devicelayer.ErrSavedUnread, CodeSavedUnread}, // before the errors that they explain
 	{devicelayer.ErrWriteLost, CodeWriteLost},
 	{devicelayer.ErrKeyPending, CodeKeyPending},
+	{devicelayer.ErrOriginUnconfirmed, CodeKeyUnconfirmed},
+	{devicelayer.ErrExportForbidden, CodeNoCopies},
+	{devicelayer.ErrItemChanged, CodeChanged},
+	{devicelayer.ErrSecretAuthor, CodeInvalid},
+	{devicelayer.ErrSecretShort, CodeInvalid},
+	{agent.ErrSecretItem, CodeInvalid},
+	{machine.ErrTrust, CodeInvalid},
+	{machine.ErrFingerprint, CodeInvalid},
 	{devicelayer.ErrNotSaved, CodeVaultBusy},
 	{sync.ErrNotStored, CodeNotStored},
 	{sync.ErrGeneration, CodeGeneration},
@@ -137,17 +164,34 @@ var codeMap = []struct {
 	{client.ErrStorageFull, CodeStorageFull}, // before ErrRateLimited, which it matches
 	{sync.ErrRateLimited, CodeQuota},
 	{sync.ErrNoPairingWindow, CodeNoPairingWindow}, // before ErrForbidden, which it matches
-	{sync.ErrStale, CodeInvalid},
+	{sync.ErrStale, CodeChanged},
+	{sync.ErrIdPLogin, CodeIdPLogin},
+	{sync.ErrMachines, CodeInvalid},
+	{sync.ErrTrustee, CodeInvalid},
+	{emergency.ErrShares, CodeInvalid},
+	{emergency.ErrWaiting, CodeInvalid},
+	{emergency.ErrRequest, CodeChanged}, // the view is out of date: it reloads
+	{emergency.ErrSetup, CodeChanged},
+	{emergency.ErrVetoed, CodeChanged},
+	{emergency.ErrReleased, CodeChanged},
+	{emergency.ErrSuperseded, CodeChanged},
+	{emergency.ErrExpired, CodeChanged},
 	{sync.ErrExpired, CodeInvalid},
 	{logs.ErrUnsupportedPolicy, CodeInvalid},
+	{devicelayer.ErrPolicyValue, CodeInvalid},
+	{directory.ErrConfig, CodeInvalid},
+	{directory.ErrFormat, CodeInvalid},
+	{directory.ErrGroup, CodeNotFound},
+	{directory.ErrHTTP, CodeUnavailable},
 	{logs.ErrPolicy, CodeInvalid},
 	{sync.ErrForbidden, CodeInvalid},
 	{sync.ErrMissing, CodeWithheld},
+	{sync.ErrNoCopy, CodeNoCopy},
 	{sync.ErrNotFound, CodeNotFound},
 	{sync.ErrInvited, CodeWithheld}, // the notification area says more (alertOrgInvited)
 	{sync.ErrRollback, CodeIntegrity},
 	{sync.ErrFork, CodeIntegrity},
-	{crypto.ErrKeyChanged, CodeIntegrity},
+	{crypto.ErrKeyChanged, CodeKeyChanged},
 	{sync.ErrNotAccepted, CodeNotFound}, // 05 SH-11: the app lists the vault apart
 	{logs.ErrFork, CodeIntegrity},
 	{logs.ErrRollback, CodeIntegrity},

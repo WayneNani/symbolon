@@ -14,6 +14,7 @@ import { Icon, type IconName } from '../components/icons';
 import { Badge, type Tone } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { useI18n, type I18n, type MessageKey } from '../i18n';
+import { SignInPlaces } from './SignInPlaces';
 import { TransparencySection } from './TransparencyCard';
 import { cn } from '../lib/cn';
 import { useAsync } from '../lib/useAsync';
@@ -32,12 +33,16 @@ const categoryTone: Record<SecurityCategory, Tone> = {
   old: 'neutral',
   'totp-available': 'accent',
   'passkey-available': 'accent',
+  'one-way': 'warn',
+  'weak-way': 'warn',
 };
 
 const PROBLEMS: readonly SecurityProblem[] = ['exposed', 'reused', 'weak'];
-const HINTS: readonly SecurityHint[] = ['old', 'totp-available', 'passkey-available'];
+const HINTS: readonly SecurityHint[] = ['one-way', 'weak-way', 'old', 'totp-available', 'passkey-available'];
 
 export interface SecurityCenterProps {
+  /** The place of ways to sign in to show open. */
+  place: string | null;
   onOpenItem: (itemId: string) => void;
   /** Called after an alert was resolved (the sidebar badge changes). */
   onChanged: () => void;
@@ -47,7 +52,7 @@ export interface SecurityCenterProps {
  * Devices, passkeys, recovery codes, warnings and the password health of spec/10 (problems and hints with links to
  * the items). All numbers come from the backend, which computes them on the client; the UI computes nothing.
  */
-export function SecurityCenter({ onOpenItem, onChanged }: SecurityCenterProps) {
+export function SecurityCenter({ place, onOpenItem, onChanged }: SecurityCenterProps) {
   const { t } = useI18n();
   const backend = useBackend();
   const load = useCallback(() => backend.getSecurityReport(), [backend]);
@@ -62,6 +67,7 @@ export function SecurityCenter({ onOpenItem, onChanged }: SecurityCenterProps) {
       {state.status === 'ok' && (
         <Report
           report={state.data}
+          place={place}
           onOpenItem={onOpenItem}
           onResolved={() => {
             reload();
@@ -73,7 +79,17 @@ export function SecurityCenter({ onOpenItem, onChanged }: SecurityCenterProps) {
   );
 }
 
-function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; onOpenItem: (id: string) => void; onResolved: () => void }) {
+function Report({
+  report,
+  place,
+  onOpenItem,
+  onResolved,
+}: {
+  report: SecurityReport;
+  place: string | null;
+  onOpenItem: (id: string) => void;
+  onResolved: () => void;
+}) {
   const { t, relative } = useI18n();
   const now = useNow();
   return (
@@ -83,6 +99,8 @@ function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; on
         <Kpi value={report.reused} label={t('security.kpi.reused')} tone="text-warn" />
         <Kpi value={report.weak} label={t('security.kpi.weak')} tone="text-warn" />
         <Kpi value={report.old} label={t('security.kpi.old')} tone="text-ink" />
+        <Kpi value={report.oneWay} label={t('security.kpi.oneWay')} tone="text-warn" />
+        <Kpi value={report.weakWay} label={t('security.kpi.weakWay')} tone="text-warn" />
         <Kpi value={report.passkeyCapable} label={t('security.kpi.passkeys')} tone="text-accent" />
         <Kpi value={report.totpCapable} label={t('security.kpi.totp')} tone="text-accent" />
         <Kpi
@@ -107,6 +125,9 @@ function Report({ report, onOpenItem, onResolved }: { report: SecurityReport; on
       </Card>
       <Card title={t('security.hints')}>
         <FindingGroups categories={HINTS} findings={report.findings} empty={t('security.hints.empty')} onOpenItem={onOpenItem} />
+      </Card>
+      <Card title={t('places.title')}>
+        <SignInPlaces place={place} onOpenItem={onOpenItem} onChanged={onResolved} />
       </Card>
       <TransparencySection onChanged={onResolved} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-[22px]">
@@ -198,9 +219,9 @@ function FindingGroups({
 function FindingRow({ finding, onOpenItem }: { finding: SecurityFinding; onOpenItem: (id: string) => void }) {
   const { t, tp } = useI18n();
   const detail =
-    finding.category === 'totp-available' || finding.category === 'passkey-available'
-      ? t(`security.detail.${finding.category}`)
-      : tp(`security.detail.${finding.category}`, finding.detail);
+    finding.category === 'exposed' || finding.category === 'reused' || finding.category === 'weak' || finding.category === 'old'
+      ? tp(`security.detail.${finding.category}`, finding.detail)
+      : t(`security.detail.${finding.category}`);
   return (
     <SmallRow>
       <Badge tone={categoryTone[finding.category]}>{t(`security.problem.${finding.category}`)}</Badge>

@@ -21,6 +21,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/core/text"
 	"github.com/WayneNani/symbolon/internal/ctap"
+	"github.com/WayneNani/symbolon/internal/ctap/attestation"
 	"github.com/WayneNani/symbolon/internal/ctap/hidraw"
 	"github.com/WayneNani/symbolon/internal/idpflow"
 	"github.com/WayneNani/symbolon/internal/keystore"
@@ -66,6 +67,8 @@ type env struct {
 	executable func() (string, error)
 	// fido opens the connected FIDO2 security keys (nil: hidraw.System); tests use software authenticators.
 	fido ctap.Opener
+	// attested returns the list of manufacturers whose security keys count as confirmed (05 SK-4a).
+	attested func() *attestation.List
 	// oidc configures the IdP login (spec/24 IP-5…IP-8; nil: the system browser and the default HTTP client);
 	// tests use a fake provider.
 	oidc *idpflow.Config
@@ -84,7 +87,8 @@ type env struct {
 func systemEnv() *env {
 	return &env{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, getenv: os.Getenv, now: time.Now,
 		sleep: sleepCtx, net: defaultConnector(), hidden: hiddenTerminal, exec: execChild, environ: os.Environ,
-		pwned: pwned.New(nil, nil), fido: hidraw.System, secrets: sessionSecrets}
+		pwned: pwned.New(nil, nil), fido: hidraw.System, attested: attestation.Embedded,
+		secrets: sessionSecrets}
 }
 
 // sessionSecrets connects to the Secret Service on the session bus (keystore.ErrUnavailable without one).
@@ -197,7 +201,7 @@ func commands() []command {
 		{name: "recover", run: cmdRecover, brief: "join this device with a recovery code"},
 		{name: "unlock", run: cmdUnlock, brief: "unlock --key: join this device with a FIDO2 security key (passkey with PRF)"},
 		{name: "passkey", run: cmdPasskey, brief: passkeyUsage + ": passkeys on FIDO2 security keys (spec/05 §2.1)"},
-		{name: "devices", run: cmdDevices, brief: "list the account's authorities; devices rm <id> removes one and rotates; devices revoke <id> ends an unknown sign-in at the server"},
+		{name: "devices", run: cmdDevices, brief: "devices list|rm|revoke: the account's authorities; rm <id> removes one and rotates, revoke <id> ends an unknown sign-in at the server"},
 		{name: "recovery-codes", run: cmdRecoveryCodes, brief: "recovery-codes new: a new set of recovery codes replaces the active one"},
 		{name: "status", run: cmdStatus, brief: "sync and show the state of this device"},
 		{name: "fork", run: cmdFork, brief: "fork [show | accept | resolve | export]: compare, accept or resolve a forked account log"},

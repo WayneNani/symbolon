@@ -39,7 +39,7 @@ describe('TransparencyCard', () => {
         pqLow: true,
         ownStale: true,
         problem: 'unavailable',
-        alarm: { kind: 'mismatch', at: null, size: 9, other: 7, account: 'bob' },
+        alarm: { kind: 'mismatch', evidence: false, at: null, size: 9, other: 7, account: 'bob' },
       });
     });
     expect(card.getByText(/^Dieses Gerät liest seine eigene Kopie/)).toBeTruthy();

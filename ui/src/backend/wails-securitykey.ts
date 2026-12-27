@@ -1,4 +1,5 @@
 import type { SecurityKeyBackend, SecurityKeyStatus } from './securitykey-types';
+import type { KeyPasskeys } from './types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
 
@@ -26,5 +27,11 @@ export class WailsSecurityKey implements SecurityKeyBackend {
   }
   declineKeyAuthority(id: string): Promise<void> {
     return this.call('DeclineKeyAuthority', id);
+  }
+  readKeyPasskeys(pin: string, name: string): Promise<KeyPasskeys> {
+    return this.call('ReadKeyPasskeys', pin, name);
+  }
+  setKeyPasskey(itemId: string, name: string, present: boolean): Promise<void> {
+    return this.call('SetKeyPasskey', itemId, name, present);
   }
 }

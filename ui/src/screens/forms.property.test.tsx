@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BackendProvider } from '../backend/context';
 import { FakeBackend } from '../backend/fake';
 import { ITEM_SCHEMAS } from '../backend/schema';
-import { ITEM_TYPES, type FieldView, type ItemDetail, type ItemDraft } from '../backend/types';
+import { ITEM_TYPES, SIGN_IN_KINDS, type FieldView, type ItemDetail, type ItemDraft } from '../backend/types';
 import { createI18n, de } from '../i18n';
 import { findInDom, unlockedInfo } from '../test/helpers';
 import { fc, scaled, text } from '../test/property';
@@ -21,6 +21,7 @@ const item: fc.Arbitrary<ItemDetail> = fc.constantFrom(...ITEM_TYPES.filter((t) 
     urls: fc.array(text(20), { maxLength: 3 }),
     tags: fc.array(fc.oneof(text(10), fc.constantFrom('a, b', ',', 'netz')), { maxLength: 4 }),
     notes: fc.option(fc.oneof(text(20), fc.constantFrom('  eingerückt', 'Zeile\r\n', ' \n'))),
+    signIn: fc.array(fc.record({ kind: fc.constantFrom(...SIGN_IN_KINDS), where: text(10) }), { maxLength: type === 'login' ? 3 : 0 }),
     fields: fc.array(field, { maxLength: kinds.length > 0 ? 4 : 0 }),
   }).map((x) => ({
     id: 'item-1', vaultId: 'private', type, ...x,
@@ -37,7 +38,7 @@ async function save(detail: ItemDetail, change: (form: HTMLFormElement) => void)
   const saved = vi.fn();
   render(
     <BackendProvider backend={backend} info={unlockedInfo}>
-      <ItemEditor mode={{ kind: 'edit', item: detail }} vaults={[]} onClose={() => undefined} onSaved={saved} onUnread={() => undefined} />
+      <ItemEditor mode={{ kind: 'edit', item: detail }} vaults={[]} tags={[]} places={[]} onClose={() => undefined} onSaved={saved} onUnread={() => undefined} />
     </BackendProvider>,
   );
   try {
@@ -58,7 +59,7 @@ describe('ItemEditor (properties)', () => {
     await fc.assert(
       fc.asyncProperty(item, async (detail) => {
         expect(await save(detail, () => undefined)).toEqual({
-          type: detail.type, title: detail.title, urls: detail.urls, tags: detail.tags, notes: detail.notes ?? '', totpSecret: undefined,
+          type: detail.type, title: detail.title, urls: detail.urls, tags: detail.tags, signIn: detail.signIn, notes: detail.notes ?? '', totpSecret: undefined,
           fields: detail.fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, value: f.concealed ? undefined : f.value })),
         });
       }),

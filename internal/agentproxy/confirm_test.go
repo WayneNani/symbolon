@@ -29,7 +29,7 @@ func TestConfirmHeader(t *testing.T) {
 	if got := w.Header().Values(ConfirmHeader); !reflect.DeepEqual(got, []string{"forgejo=" + code}) || w.Code != 201 {
 		t.Fatalf("header %q, status %d", got, w.Code)
 	}
-	if l := f.logs.String(); !strings.Contains(l, "msg=\"approval requested\" handle=forgejo host=api.example.org confirm="+code) {
+	if l := f.logs.String(); !strings.Contains(l, "msg=\"approval requested\" handle=forgejo hosts=\"[api.example.org git.example.org:8443]\" confirm="+code) {
 		t.Fatalf("log: %s", l)
 	}
 	// Within the window the answer names the code of the approval it uses, without asking again.
@@ -54,7 +54,7 @@ func TestConfirmHeader(t *testing.T) {
 
 func TestConfirmTwoHandles(t *testing.T) { // PX-19: one "handle=code" per approval used
 	f := newFixture(t)
-	p, err := New(Config{Token: proxyPass, Ask: f.ask.ask, Upstream: f.up, Now: func() time.Time { return f.now },
+	p, err := New(Config{Token: proxyPass, Ask: f.ask.ask, Confirm: f.ask.confirm, Upstream: f.up, Now: func() time.Time { return f.now },
 		Secrets: []Secret{
 			{Handle: "b", Hosts: []string{"api.example.org"}, Headers: []string{"Authorization"}},
 			{Handle: "a", Hosts: []string{"api.example.org"}, Headers: []string{"Private-Token"}},

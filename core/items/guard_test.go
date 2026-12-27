@@ -357,11 +357,11 @@ func TestIKWrapAD(t *testing.T) {
 func TestPlainKeyGuards(t *testing.T) {
 	pk := &Passkey{CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, PrivateKey: []byte{3}}
 	note := &Plain{Type: TypeNote, Notes: "n"}
-	if !note.validate() {
+	if !note.Valid() {
 		t.Fatal("test bug: base note invalid")
 	}
 	withPasskey := &Plain{Type: TypeLogin, Passkey: pk}
-	if !withPasskey.validate() {
+	if !withPasskey.Valid() {
 		t.Fatal("test bug: passkey invalid")
 	}
 	for name, p := range map[string]*Plain{
@@ -371,7 +371,7 @@ func TestPlainKeyGuards(t *testing.T) {
 		"unknown, empty kind":  {Type: "x-future", Fields: []Field{{Kind: "", Value: "v"}}},
 		"unknown, long kind":   {Type: "x-future", Fields: []Field{{Kind: strings.Repeat("k", MaxName+1), Value: "v"}}},
 	} {
-		if p.validate() {
+		if p.Valid() {
 			t.Errorf("%s: accepted", name)
 		}
 	}

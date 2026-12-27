@@ -111,6 +111,8 @@ type SecurityAlert struct {
 	Own     *string  `json:"own"`
 	Named   *string  `json:"named"`
 	Entries []string `json:"entries"`
+	// Request is the open request of an access alert (GrantRequest, DenyRequest, EndBreakGlass); null otherwise.
+	Request *AccessRequest `json:"request"`
 	// Decision is the decision that resolves the alert ("accept", "acknowledge", "end", "veto" or "complete"); null for a
 	// condition that ends only with its cause.
 	Decision *string `json:"decision"`
@@ -158,6 +160,10 @@ type alertState struct {
 	tlogErr error
 	// settle holds, per vault of the last sync, why a removal is not complete (devicelayer.SettleVault).
 	settle []settleFailure
+	// forks are the logs of vaults and orgs whose fork the last sync met (logfork.go).
+	forks []logs.LogID
+	// behind: in a vault the server ends before what this device validated there (fork.go).
+	behind bool
 	// invited are the orgs that wait for the admission of the account (devicelayer.ResumeOrgAnchors).
 	invited []devicelayer.Org
 	// registrations and emergency are the outcomes of the last comparisons (registrations.go, emergency.go).
@@ -239,13 +245,12 @@ type logChange struct {
 	signers []logs.ID
 }
 
-// logChanges returns the AL-11 entries of the account log from position from on.
-func (s *session) logChanges(from uint64) []logChange {
-	l := s.d.Log()
+// logChanges returns the entries of a version l of the account log from position from on, those of the given types or all.
+func logChanges(l *logs.AccountLog, from uint64, types ...string) []logChange {
 	var out []logChange
 	for seq := from; seq < l.Len(); seq++ {
 		en, _ := l.Entry(seq)
-		if !slices.Contains(notifyTypes, en.Type) {
+		if len(types) > 0 && !slices.Contains(types, en.Type) {
 			continue
 		}
 		c := logChange{seq: seq, at: en.Time, typ: en.Type}
@@ -271,7 +276,7 @@ func (s *session) own(c logChange) bool {
 // consecutive changes with the same signers.
 func (s *session) pendingChanges() [][]logChange {
 	var groups [][]logChange
-	for _, c := range s.logChanges(s.alerts.w.Mark) {
+	for _, c := range logChanges(s.d.Log(), s.alerts.w.Mark, notifyTypes...) {
 		if s.own(c) {
 			continue
 		}
@@ -294,9 +299,9 @@ func changeID(g []logChange) string {
 	return fmt.Sprintf("account:%d:%d", g[0].seq, g[len(g)-1].seq)
 }
 
-// subject returns the authority an add-authority or remove-authority entry names.
-func (s *session) subject(c logChange) (*logs.Authority, bool) {
-	for _, a := range s.d.Log().Authorities() {
+// subject returns the authority an add-authority or remove-authority entry of l names.
+func subject(l *logs.AccountLog, c logChange) (*logs.Authority, bool) {
+	for _, a := range l.Authorities() {
 		switch c.typ {
 		case logs.TypeAddAuthority:
 			if a.Added == c.seq {
@@ -311,21 +316,21 @@ func (s *session) subject(c logChange) (*logs.Authority, bool) {
 	return nil, false
 }
 
-// changeView describes one change.
+// changeView describes one change of the account log.
 func (s *session) changeView(c logChange) AccountChange {
 	v := AccountChange{Seq: c.seq, Type: c.typ}
-	if a, ok := s.subject(c); ok {
+	if a, ok := subject(s.d.Log(), c); ok {
 		v.Subject, v.Kind = s.authorityName(a), string(a.Kind)
 	}
 	return v
 }
 
-// signerNames names the signers of a change.
-func (s *session) signerNames(ids []logs.ID) string {
+// signerNames names the signers of a change of l.
+func signerNames(l *logs.AccountLog, ids []logs.ID, name func(*logs.Authority) string) string {
 	names := make([]string, 0, len(ids))
 	for _, id := range ids {
-		a, _ := s.d.Log().Authority(id) // signers are authorities of the log (ActiveAt)
-		names = append(names, s.authorityName(a))
+		a, _ := l.Authority(id) // signers are authorities of the log (ActiveAt)
+		names = append(names, name(a))
 	}
 	return strings.Join(names, ", ")
 }
@@ -334,9 +339,10 @@ func (s *session) signerNames(ids []logs.ID) string {
 func (s *session) alertList() []SecurityAlert {
 	var out []SecurityAlert
 	out = append(out, s.transparencyAlerts()...)
+	out = append(out, s.faultAlerts()...)
 	for _, g := range s.pendingChanges() {
 		a := SecurityAlert{ID: changeID(g), Kind: alertAccountChange, Severity: severityWarning,
-			Name: s.signerNames(g[0].signers), At: unixISO(g[len(g)-1].at), Decision: ptr(decisionAcknowledge)}
+			Name: signerNames(s.d.Log(), g[0].signers, s.authorityName), At: unixISO(g[len(g)-1].at), Decision: ptr(decisionAcknowledge)}
 		for _, c := range g {
 			a.Changes = append(a.Changes, s.changeView(c))
 		}
@@ -457,10 +463,10 @@ func (s *session) accessAlerts() []SecurityAlert {
 			out = append(out, SecurityAlert{ID: fmt.Sprintf("followup:%s:%d", r.Vault, k), Kind: alertFollowupError,
 				Severity: severityWarning, Vault: vault, Detail: string(codeOf(err))})
 		}
-		for _, v := range r.Open {
+		for _, v := range slices.Concat(r.Open, r.Unmatched) {
 			a := SecurityAlert{ID: fmt.Sprintf("request:%s:%s", r.Vault, v.Server.ID), Kind: alertAccessRequest,
 				Severity: severityInfo, Name: s.personName(v.Request.Requester.Account), Vault: vault,
-				Detail: text.Display(v.Request.Reason), At: unixISO(v.Server.Created)}
+				Detail: text.Display(v.Request.Reason), At: unixISO(v.Server.Created), Request: s.accessRequest(r.Vault, v)}
 			if v.Request.Mode == access.ModeBreakGlass {
 				a.Kind, a.Severity, a.At, a.Until = alertBreakGlass, severityAlarm, unixISO(v.Seen), unixISO(v.ReleaseAt)
 			}
@@ -478,6 +484,10 @@ func (s *session) settleAlerts() []SecurityAlert {
 	for _, f := range s.alerts.settle {
 		owed, key := s.layer().OwesAnchor(f.vault)
 		pending, own := s.eng.OwesRotation(f.vault)
+		if errors.Is(f.err, devicelayer.ErrWaitsForRelease) {
+			out = append(out, s.waitsAlert(f.vault))
+			continue
+		}
 		if devicelayer.Damaged(f.err) {
 			// After a restart the log cannot be read before the own anchor: only the error tells that a step is owed.
 			failed := errors.Is(f.err, sync.ErrBrokenHeads)
@@ -649,7 +659,7 @@ func (s *session) securityHistory() []SecurityEvent {
 			pending[c.seq] = true
 		}
 	}
-	all := s.logChanges(s.joined())
+	all := logChanges(s.d.Log(), s.joined(), notifyTypes...)
 	out := []SecurityEvent{}
 	for i := len(all) - 1; i >= 0; i-- {
 		if len(out) == maxHistory {
@@ -659,7 +669,7 @@ func (s *session) securityHistory() []SecurityEvent {
 		v := s.changeView(c)
 		subject := v.Subject
 		if subject == "" {
-			subject = s.signerNames(c.signers)
+			subject = signerNames(s.d.Log(), c.signers, s.authorityName)
 		}
 		out = append(out, SecurityEvent{ID: strconv.FormatUint(c.seq, 10), Kind: c.typ, AuthorityKind: v.Kind,
 			Subject: subject, At: derefISO(unixISO(c.at)), IsNew: pending[c.seq]})

@@ -64,20 +64,7 @@ function Root({ backend }: { backend: VaultBackend }) {
   }
   const [info, initialLock, setup] = state.data;
   const locked = (lockEvent ?? initialLock) === 'locked';
-  if (setup.kind !== 'ready') {
-    return (
-      <BackendProvider backend={backend} info={info}>
-        <div className="flex h-full flex-col">
-          {notice !== null && (
-            <p role="status" className="m-0 bg-warn-soft px-4 py-2 text-center text-[13px] text-warn">
-              {notice}
-            </p>
-          )}
-          <SetupScreen initial={setup} onPaired={reload} />
-        </div>
-      </BackendProvider>
-    );
-  }
+  const account = setup.accounts.find((a) => a.current)?.id;
   return (
     <BackendProvider backend={backend} info={info}>
       <RestartContext value={restart}>
@@ -86,8 +73,18 @@ function Root({ backend }: { backend: VaultBackend }) {
             {info.preview && (
               <header className="bg-warn-soft px-4 py-1 text-center text-xs text-warn">{t('app.preview')}</header>
             )}
-            {locked ? (
+            {setup.kind !== 'ready' ? (
+              <>
+                {notice !== null && (
+                  <p role="status" className="m-0 bg-warn-soft px-4 py-2 text-center text-[13px] text-warn">
+                    {notice}
+                  </p>
+                )}
+                <SetupScreen initial={setup} onPaired={reload} />
+              </>
+            ) : locked ? (
               <LockScreen
+                key={account}
                 onUnlocked={() => {
                   setLockEvent('unlocked');
                 }}

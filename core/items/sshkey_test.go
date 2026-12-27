@@ -87,11 +87,11 @@ func TestSSHRulesSchema(t *testing.T) {
 		"unknown type, bad":   {Type: "future-type", SSH: &SSHRules{}},
 	}
 	for name, p := range bad {
-		if p.validate() {
+		if p.Valid() {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if !(&Plain{Type: "future-type", SSH: &SSHRules{Confirm: true}}).validate() {
+	if !(&Plain{Type: "future-type", SSH: &SSHRules{Confirm: true}}).Valid() {
 		t.Error("unknown type with valid rules rejected")
 	}
 }

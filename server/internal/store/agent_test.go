@@ -35,19 +35,19 @@ func TestAgentRequests(t *testing.T) {
 	}
 
 	r1 := rid()
-	exp, err := w.st.CreateAgentRequest(w.ctx, a1, r1, []byte("env1"))
+	exp, err := w.st.CreateAgentRequest(w.ctx, a1, r1, []byte("env1"), nil)
 	if err != nil || exp.Before(time.Now().Add(9*time.Minute)) || exp.After(time.Now().Add(11*time.Minute)) {
 		t.Fatalf("create: %v %v", exp, err)
 	}
 	w.wantPending("a request pings the account", sub)
-	_, err = w.st.CreateAgentRequest(w.ctx, a1, r1, []byte("again"))
+	_, err = w.st.CreateAgentRequest(w.ctx, a1, r1, []byte("again"), nil)
 	is(t, "taken id", err, store.ErrConflict)
 	_, err = w.st.CreateAgentRequest(w.ctx, store.Identity{Account: alice.id, Machine: a1.Machine,
-		Privileges: []string{store.MachineRead}}, rid(), []byte("x"))
+		Privileges: []string{store.MachineRead}}, rid(), []byte("x"), nil)
 	is(t, "without agent.request", err, store.ErrForbidden)
-	_, err = w.st.CreateAgentRequest(w.ctx, alice.full, rid(), []byte("x"))
+	_, err = w.st.CreateAgentRequest(w.ctx, alice.full, rid(), []byte("x"), nil)
 	is(t, "an account session", err, store.ErrForbidden)
-	_, err = w.st.CreateAgentRequest(w.ctx, a1, rid(), nil)
+	_, err = w.st.CreateAgentRequest(w.ctx, a1, rid(), nil, nil)
 	is(t, "empty envelope", err, store.ErrInvalid)
 
 	// Listing: the account's own open requests only.
@@ -93,23 +93,23 @@ func TestAgentRequests(t *testing.T) {
 
 	// Limits: 4 open per machine, 32 per account.
 	for i := 1; i < 4; i++ {
-		if _, err := w.st.CreateAgentRequest(w.ctx, a1, rid(), []byte("x")); err != nil {
+		if _, err := w.st.CreateAgentRequest(w.ctx, a1, rid(), []byte("x"), nil); err != nil {
 			t.Fatalf("request %d: %v", i, err)
 		}
 	}
-	_, err = w.st.CreateAgentRequest(w.ctx, a1, rid(), []byte("x"))
+	_, err = w.st.CreateAgentRequest(w.ctx, a1, rid(), []byte("x"), nil)
 	is(t, "5th open request of a machine", err, store.ErrRateLimited)
 	for n := 4; n < 32; n += 4 {
 		m := w.agentOf(alice)
 		for range 4 {
-			if _, err := w.st.CreateAgentRequest(w.ctx, m, rid(), []byte("x")); err != nil {
+			if _, err := w.st.CreateAgentRequest(w.ctx, m, rid(), []byte("x"), nil); err != nil {
 				t.Fatalf("request %d: %v", n, err)
 			}
 		}
 	}
-	_, err = w.st.CreateAgentRequest(w.ctx, a2, rid(), []byte("x"))
+	_, err = w.st.CreateAgentRequest(w.ctx, a2, rid(), []byte("x"), nil)
 	is(t, "33rd open request of the account", err, store.ErrRateLimited)
-	if _, err := w.st.CreateAgentRequest(w.ctx, b1, rid(), []byte("x")); err != nil {
+	if _, err := w.st.CreateAgentRequest(w.ctx, b1, rid(), []byte("x"), nil); err != nil {
 		t.Fatalf("bob's agent is not limited by alice's: %v", err)
 	}
 
@@ -122,7 +122,7 @@ func TestAgentRequests(t *testing.T) {
 	}
 	r2 := rid()
 	w.exec("delete from app.agent_requests where machine_id = $1", a1.Machine)
-	if _, err := w.st.CreateAgentRequest(w.ctx, a1, r2, []byte("x")); err != nil {
+	if _, err := w.st.CreateAgentRequest(w.ctx, a1, r2, []byte("x"), nil); err != nil {
 		t.Fatal(err)
 	}
 	w.exec("update app.agent_requests set expires_at = now() - interval '1 second' where id = $1", r2)

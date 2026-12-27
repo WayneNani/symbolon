@@ -15,7 +15,8 @@ import (
 
 // A vault whose item changes contradict its log (04 HD-11) stops, but stays readable: the app shows what it accepted
 // before, writes nothing there and explains in the notification area what contradicts what (OI-308). It discards nothing
-// by itself. The way out is a new vault (OI-335).
+// by itself. The way out is a new vault (OI-335). A vault of which the server shows another version, or lost something
+// (misses), stays readable in the same way until the user decides (fork.go, logfork.go).
 
 const alertContradiction = "vault-contradiction"
 
@@ -27,12 +28,15 @@ const (
 	doubtShort   = "short"   // the server withholds newer changes that the log names
 )
 
-// stops reports whether the failed sync err of a vault is a contradiction, and if so makes the vault readable as far as
-// this device holds or gets its contents: from the server, else from the offline copy (07 CS-18).
+// stops reports whether a vault stops with the failed sync err, and if so makes it readable as far as this device holds or
+// gets its contents: from the server, else from the offline copy (07 CS-18).
 func (s *session) stops(ctx context.Context, vault logs.ID, err error) bool {
 	c, ok := s.eng.Contradicted(ctx, vault, err)
 	if !ok {
-		return false // if it stopped before, it still does until it leaves the index (rebuild)
+		s.noteFault(ctx, vault, err)
+		if !misses(err) || !s.eng.MayUse(vault) {
+			return false // if it stopped before, it still does until it leaves the index (rebuild)
+		}
 	}
 	if s.eng.FetchAccepted(ctx, vault) > 0 {
 		if r, _ := devicelayer.LoadOffline(s.app.syncStore(), s.sk, s.rec.Authority); r != nil {
@@ -48,7 +52,7 @@ func (s *session) contradictionAlerts() []SecurityAlert {
 	var out []SecurityAlert
 	for _, v := range s.vaults {
 		c, stopped := s.stopped[v.id]
-		if !stopped {
+		if !stopped || c.Entry == 0 { // 0: the alert names the fault (noteFault)
 			continue
 		}
 		a := SecurityAlert{ID: fmt.Sprintf("contradiction:%s:%d", v.id, c.Entry), Kind: alertContradiction,
@@ -92,7 +96,12 @@ func headLabel(h logs.HeadBinding) string {
 	if !some {
 		return ""
 	}
-	return fmt.Sprintf("%d (%s)", r.Seq, r.Hash.String()[:8])
+	return refLabel(r.Seq, r.Hash)
+}
+
+// refLabel names a position by its number and the start of its hash.
+func refLabel(seq uint64, hash fmt.Stringer) string {
+	return fmt.Sprintf("%d (%s)", seq, hash.String()[:8])
 }
 
 // notCompared marks an account in a name that is shown. It is the only text of the user interface in this package: the

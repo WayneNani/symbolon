@@ -182,6 +182,11 @@ func TestMachineRevoked(t *testing.T) {
 	if _, err := ms.Grants(ctx); !errors.Is(err, client.ErrUnauthenticated) {
 		t.Fatalf("session of a revoked machine: %v", err)
 	}
+	// symbolon-proxy drops an open approval on this answer (23 PX-21): it is not "unreachable".
+	if _, err := ms.GetLog(ctx, logs.LogID{Kind: logs.KindAccount, ID: acct}, 0); !errors.Is(err, client.ErrUnauthenticated) ||
+		errors.Is(err, machine.ErrUnreachable) {
+		t.Fatalf("account log for a revoked machine: %v", err)
+	}
 	if _, err := w.cl.SignInMachine(ctx, acct, mid, mk); !errors.Is(err, client.ErrUnauthenticated) {
 		t.Fatalf("sign-in of a revoked machine: %v", err)
 	}

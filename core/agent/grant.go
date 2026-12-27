@@ -40,7 +40,7 @@ const (
 )
 
 // Grant is what a device grants a broker for one approved request (AG-18): the ids, the agent bundle the token is
-// for, the broker role, the request's handle, destination and mode, the allow rules of the secret, the approving
+// for, the broker role, the request's handle, destinations and mode, the allow rules of the secret, the approving
 // device, the device's clock and the end of the window.
 type Grant struct {
 	V        uint64            `cbor:"v"`
@@ -51,7 +51,7 @@ type Grant struct {
 	Bundle   []byte            `cbor:"bundle"`
 	Role     string            `cbor:"role"`
 	Handle   string            `cbor:"handle"`
-	Host     string            `cbor:"host"`
+	Hosts    []string          `cbor:"hosts"`
 	Mode     string            `cbor:"mode"`
 	Allow    []items.AgentRule `cbor:"allow,omitempty"`
 	Approver logs.ID           `cbor:"approver"`
@@ -110,12 +110,12 @@ func DecideBroker(identity *crypto.AuthorityKeys, agentBundle, broker *crypto.Bu
 	}
 	w := Granted(r, s)
 	g := Grant{V: Version, Account: r.Account, Agent: r.Agent, Request: r.Request, Broker: logs.ID(s.Broker.Machine),
-		Bundle: agentBundle.Bytes(), Role: s.Broker.Role, Handle: r.Handle, Host: r.Host, Mode: r.Mode, Allow: s.Allow,
+		Bundle: agentBundle.Bytes(), Role: s.Broker.Role, Handle: r.Handle, Hosts: r.Hosts, Mode: r.Mode, Allow: s.Allow,
 		Approver: approver, At: now, Until: now + w, SSHKey: r.SSHKey}
 	ctx := brokerCtxBytes(opGrant, g.Account, g.Agent, g.Request, g.Broker)
 	genv := must(crypto.SCSeal(identity, broker, ctx, pad(must(cbor.Marshal(g)), GrantPayload)))
 	d := Decision{V: Version, Decision: Approve, Grant: genv, Window: w, Allow: s.Allow, Approver: approver, At: now}
-	return must(crypto.SCSeal(identity, agentBundle, decisionCtxBytes(r), pad(must(cbor.Marshal(d)), DecisionPayload))), nil
+	return d.seal(identity, agentBundle, r), nil
 }
 
 // BrokerOf returns the broker's machine id and kid that an approval's grant is addressed to (AG-19). The grant's
@@ -142,7 +142,7 @@ func BrokerOf(owner *logs.AccountLog, r *Request, d *Decision) (logs.ID, crypto.
 // OpenGrant opens a grant on the broker (BR-40): with the broker's machine keys, against the identity of the current
 // epoch of the validated owner account log and exactly ctx_grant of the ids the request names, at the broker's clock
 // now. The grant must decode strictly, name the same ids and a valid agent bundle, come from an active device
-// authority of the account, and be inside its window (At ≤ now + MaxAhead, now < Until ≤ At + MaxAgentWindow). It
+// authority of the account, and be inside its window (At ≤ now + MaxAhead, now < Until ≤ At + MaxAgentWindowShort). It
 // returns the grant and the agent bundle.
 func OpenGrant(broker *crypto.AuthorityKeys, brokerID logs.ID, owner *logs.AccountLog, agentID, request logs.ID,
 	env []byte, now uint64) (*Grant, *crypto.Bundle, error) {
@@ -166,8 +166,8 @@ func OpenGrant(broker *crypto.AuthorityKeys, brokerID logs.ID, owner *logs.Accou
 	if err := g.valid(now); err != nil {
 		return nil, nil, err
 	}
-	if !deviceOK(owner.Authority(g.Approver)) {
-		return nil, nil, ErrApprover
+	if err := CheckApprover(owner, g.Approver); err != nil {
+		return nil, nil, err
 	}
 	ab, err := crypto.ParseBundle(g.Bundle)
 	if err != nil {
@@ -198,7 +198,7 @@ func (g *Grant) valid(now uint64) error {
 	if g.V != Version {
 		return ErrMalformed
 	}
-	r := Request{V: Version, Handle: g.Handle, Host: g.Host, Mode: g.Mode, Window: 1, Created: 1, SSHKey: g.SSHKey}
+	r := Request{V: Version, Handle: g.Handle, Hosts: g.Hosts, Mode: g.Mode, Window: 1, Created: 1, SSHKey: g.SSHKey}
 	if !r.valid() {
 		return ErrMalformed
 	}
@@ -211,7 +211,7 @@ func (g *Grant) valid(now uint64) error {
 	if g.Until <= g.At {
 		return fmt.Errorf("%w: empty window", ErrMalformed)
 	}
-	if g.Until-g.At > items.MaxAgentWindow {
+	if g.Until-g.At > items.MaxAgentWindowShort {
 		return fmt.Errorf("%w: window too long", ErrMalformed)
 	}
 	if g.At > now+MaxAhead {

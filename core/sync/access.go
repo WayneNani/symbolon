@@ -294,10 +294,11 @@ func findAccess(vs []AccessRequestView, id ID) (AccessRequestView, error) {
 
 // ApproveAccess approves an open stored request of a vault the own account administers (15 AR-4): it appends a
 // grant to the requester with the given role and until (0: permanent) that names the request, and deletes the
-// request at the server. The caller has shown the request (requester, role, requested expiry, reason). This is also
-// the fast path of break-glass (BG-7). A request the server does not list is ErrNotFound; a forged one its
-// verification error; one that is not open the error of its status (access.ErrGranted, ErrExpired, …).
-func (e *Engine) ApproveAccess(ctx context.Context, d *account.Device, at AccessTransport, vault, id ID,
+// request at the server. shown is the hash of the request that the user saw (requester, role, requested expiry, reason):
+// another one under the same id is ErrConflict. This is also the fast path of break-glass (BG-7). A request the server does
+// not list is ErrNotFound; a forged one its verification error; one that is not open the error of its status
+// (access.ErrGranted, ErrExpired, …).
+func (e *Engine) ApproveAccess(ctx context.Context, d *account.Device, at AccessTransport, vault, id ID, shown Hash,
 	role logs.Role, until uint64) error {
 	return e.run(ctx, func(w *ClientState) error {
 		vs, err := e.accessViews(ctx, w, at, vault)
@@ -316,6 +317,10 @@ func (e *Engine) ApproveAccess(ctx context.Context, d *account.Device, at Access
 			return err
 		}
 		h := r.Hash()
+		if h != shown {
+			// The requester chose the id and the server serves the request: only the hash names what was shown.
+			return fmt.Errorf("%w: another request than the one shown", ErrConflict)
+		}
 		share := Share{Account: r.Requester.Account, Role: role, Until: until, Request: &h}
 		if err := e.grantContacts(ctx, w, d, vault, []Share{share}); err != nil {
 			return err

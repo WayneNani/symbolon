@@ -28,6 +28,9 @@ type AccessResult struct {
 	ReleaseErr error
 	// Open are the verified requests whose status is open (BG-6, AR-5); invalid ones are left out.
 	Open []sync.AccessRequestView
+	// Unmatched are the verified break-glass requests that no setup in force fits, for example with another role: nobody gets
+	// in by them, and only an admin who sees them can tell the requester.
+	Unmatched []sync.AccessRequestView
 	// ListErr is why the requests were not listed.
 	ListErr error
 }
@@ -55,6 +58,21 @@ func (s *Session) AccessFollowups(ctx context.Context, at sync.AccessTransport, 
 	return out
 }
 
+// EndBreakGlass ends the break-glass setup of a responder in a vault that the own account administers (15 BG-2). ended:
+// there was one. holds: the responder has an access for a time, which the caller revokes (BG-8).
+func (s *Session) EndBreakGlass(ctx context.Context, vault, responder logs.ID) (ended, holds bool, err error) {
+	if err := s.Eng.SyncVaultLog(ctx, vault); err != nil {
+		return false, false, err
+	}
+	if _, ended = s.Eng.VaultLog(vault).BreakGlass(responder); ended {
+		if err := s.Eng.EndBreakGlass(ctx, s.D, vault, responder); err != nil {
+			return false, false, err
+		}
+	}
+	p, _ := s.Eng.VaultLog(vault).Principal(responder)
+	return ended, len(s.Members(vault, []logs.ID{responder})) > 0 && p.Until != 0, nil
+}
+
 // breakGlass releases due break-glass requests of an org vault and lists its open requests.
 func (s *Session) breakGlass(ctx context.Context, at sync.AccessTransport, res *AccessResult) {
 	res.Released, res.ReleaseErr = s.Eng.ReleaseBreakGlass(ctx, s.D, at, res.Vault)
@@ -67,8 +85,11 @@ func (s *Session) breakGlass(ctx context.Context, at sync.AccessTransport, res *
 		return
 	}
 	for _, v := range views {
-		if v.Status == access.StatusOpen {
+		switch v.Status {
+		case access.StatusOpen:
 			res.Open = append(res.Open, v)
+		case access.StatusNoSetup:
+			res.Unmatched = append(res.Unmatched, v)
 		}
 	}
 }

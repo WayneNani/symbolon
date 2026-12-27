@@ -125,7 +125,7 @@ func grantFits(role *AgentRole, g *agent.Grant) error {
 	if len(g.SSHKey) == 0 {
 		return fmt.Errorf("%w: the agent role issues a certificate, the grant carries no ssh key", ErrRequest)
 	}
-	if role.SSH.Hosts[g.Host] == nil {
+	if role.SSH.Hosts[g.Hosts[0]] == nil { // a grant with a key has exactly one host (agent.OpenGrant)
 		return fmt.Errorf("%w: the host is not one of the agent role", ErrForbidden)
 	}
 	return nil
@@ -167,7 +167,7 @@ func (b *Broker) sshToken(ctx context.Context, role *AgentRole, g *agent.Grant, 
 		return tokens.Issued{}, err
 	}
 	info, _ := crypto.ParseSSHCertificate(line) // a certificate the broker signed with an allowed CA parses
-	value := (&agent.SSHToken{V: agent.Version, Cert: info.Blob, Hosts: role.SSH.Hosts[g.Host]}).Encode()
+	value := (&agent.SSHToken{V: agent.Version, Cert: info.Blob, Hosts: role.SSH.Hosts[g.Hosts[0]]}).Encode()
 	if len(value) > agent.MaxToken {
 		return tokens.Issued{}, errUpstream("agent role %s: the certificate and the host keys exceed %d bytes",
 			role.Name, agent.MaxToken)

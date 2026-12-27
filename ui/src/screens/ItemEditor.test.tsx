@@ -47,7 +47,7 @@ describe('ItemEditor', () => {
     expect(await screen.findByRole('heading', { name: 'Router' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('https://admin.router.example')).toBeTruthy();
-    expect(screen.getByText('keller')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Einträge mit dem Tag „keller“ zeigen' })).toBeTruthy();
     expect(screen.getByText('im Keller')).toBeTruthy();
     const created = (await backend.listItems({ scope: { kind: 'all' }, text: 'router', filter: 'all' }))[0];
     expect(created?.vaultId).toBe('private');
@@ -115,6 +115,31 @@ describe('ItemEditor', () => {
     expect(form.getAllByLabelText('Telefon')).toHaveLength(2);
   });
 
+  it('makes a new SSH key, or takes an existing one', async () => {
+    const { user, form, backend } = await openCreate();
+    await user.click(form.getByRole('radio', { name: 'SSH-Schlüssel' }));
+    expect(form.getByRole('radio', { name: /^Neuen Schlüssel erzeugen/ })).toHaveProperty('checked', true);
+    expect(form.queryByLabelText('Notizen')).toBeNull();
+    await expectAccessible();
+    await user.click(form.getByRole('radio', { name: /^Vorhandenen einfügen/ }));
+    expect(form.getByLabelText('Privater Schlüssel')).toBeTruthy();
+    expect(form.getByLabelText('Notizen')).toBeTruthy();
+    await user.click(form.getByRole('radio', { name: /^Neuen Schlüssel erzeugen/ }));
+    await user.selectOptions(form.getByRole('combobox', { name: 'Typ' }), 'RSA 4096, für alte Server');
+    await user.type(form.getByRole('textbox', { name: 'Kommentar (freiwillig, ohne Umlaute)' }), 'laptop');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    expect(form.getByText('Bitte einen Titel eingeben.')).toBeTruthy();
+    await user.type(input(form, 'Titel'), 'GitHub');
+    backend.ssh?.setFailure('generateKey', 'write-lost');
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    expect(await form.findByRole('alert')).toBeTruthy();
+    expect(form.queryByRole('button', { name: /persönlichen/i })).toBeNull(); // there is no key yet to save elsewhere
+    backend.ssh?.setFailure('generateKey', null);
+    await user.click(form.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByRole('heading', { name: 'GitHub' })).toBeTruthy();
+    expect(await screen.findByText('ssh-rsa')).toBeTruthy();
+  });
+
   it('creates a note without URLs or TOTP', async () => {
     const { user, form } = await openCreate();
     await user.click(form.getByRole('radio', { name: 'Notiz' }));
@@ -130,6 +155,7 @@ describe('ItemEditor', () => {
   it('masks concealed multi-line values', async () => {
     const { user, form } = await openCreate();
     await user.click(form.getByRole('radio', { name: 'SSH-Schlüssel' }));
+    await user.click(form.getByRole('radio', { name: /^Vorhandenen einfügen/ }));
     const key = form.getByLabelText('Privater Schlüssel');
     expect(key.tagName).toBe('TEXTAREA');
     expect(key.className).toContain('[-webkit-text-security:disc]');
@@ -223,6 +249,7 @@ describe('ItemEditor', () => {
         fields: [],
         notes: '',
         tags: [],
+        signIn: [],
         totpSecret: 'ABC',
       });
     });
@@ -234,7 +261,7 @@ describe('ItemEditor', () => {
 
   it('keeps a tag with a comma while the tags are not edited', async () => {
     const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
-      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], totpSecret: undefined });
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], signIn: [], totpSecret: undefined });
     });
     const update = vi.spyOn(backend, 'updateItem');
     await user.type(input(form, 'Titel'), ' 2');
@@ -247,7 +274,7 @@ describe('ItemEditor', () => {
 
   it('keeps a tag with a comma when another tag is added', async () => {
     const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
-      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], totpSecret: undefined });
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [], notes: '', tags: ['Kunden, alt', 'büro'], signIn: [], totpSecret: undefined });
     });
     const update = vi.spyOn(backend, 'updateItem');
     await user.type(input(form, 'Tags (durch Komma getrennt)'), ', neu');
@@ -261,7 +288,7 @@ describe('ItemEditor', () => {
   it('keeps title, URLs and notes while they are not edited, and trims them when they are', async () => {
     const stored = { title: 'Router', urls: [' https://a.example ', 'https://b.example\nzweite Zeile'], notes: '  eingerückt\r\n\tTab \n\n' };
     const { user, form, backend } = await openEdit(/Router/, (b) => {
-      void b.createItem('private', { type: 'login', fields: [], tags: ['alt'], totpSecret: undefined, ...stored });
+      void b.createItem('private', { type: 'login', fields: [], tags: ['alt'], signIn: [], totpSecret: undefined, ...stored });
     });
     const update = vi.spyOn(backend, 'updateItem').mockRejectedValue(new Error('invalid')); // the dialog stays open
     const saved = async () => {
@@ -286,7 +313,7 @@ describe('ItemEditor', () => {
 
   it('keeps the URLs of an item whose type shows none', async () => {
     const { user, form, backend } = await openEdit(/^Merkzettel/, (b) => {
-      void b.createItem('private', { type: 'note', title: 'Merkzettel', urls: ['https://a.example'], fields: [], notes: '', tags: [], totpSecret: undefined });
+      void b.createItem('private', { type: 'note', title: 'Merkzettel', urls: ['https://a.example'], fields: [], notes: '', tags: [], signIn: [], totpSecret: undefined });
     });
     const update = vi.spyOn(backend, 'updateItem');
     await user.click(form.getByRole('button', { name: 'Speichern' }));
@@ -299,7 +326,7 @@ describe('ItemEditor', () => {
   it('saves edited tags and changes only the field that was typed in', async () => {
     const { user, form, backend } = await openEdit(/^Aktenplan/, (b) => {
       const text = (label: string, value: string) => ({ id: null, kind: 'text' as const, label, value });
-      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [text('Eins', 'a'), text('Zwei', 'b')], notes: '', tags: ['alt', 'büro'], totpSecret: undefined });
+      void b.createItem('private', { type: 'note', title: 'Aktenplan', urls: [], fields: [text('Eins', 'a'), text('Zwei', 'b')], notes: '', tags: ['alt', 'büro'], signIn: [], totpSecret: undefined });
     });
     expect(form.queryByRole('button', { name: /erzeugen/ })).toBeNull(); // only passwords are generated
     const update = vi.spyOn(backend, 'updateItem');

@@ -99,12 +99,12 @@ func TestMobileAttachments(t *testing.T) {
 	_ = h.Close()
 	wantCode(t, m.SaveAttachmentFile(id, a.ID, h), CodeUnknown)
 	// The temporary file cannot be created.
-	saved := x.app.cfg.Dir
-	x.app.cfg.Dir = filepath.Join(dir, "missing")
+	saved := x.app.dir
+	x.app.dir = filepath.Join(dir, "missing")
 	g, err = os.Create(filepath.Join(dir, "fifth.pdf"))
 	must(t, err)
 	wantCode(t, m.SaveAttachmentFile(id, a.ID, g), CodeUnknown)
-	x.app.cfg.Dir = saved
+	x.app.dir = saved
 	// TOTP items take no attachments; locked, nothing is read.
 	totp, err := x.b.CreateItem(list[0].VaultID, ItemDraft{Type: "totp", Title: "2FA", TotpSecret: ptr("JBSWY3DPEHPK3PXP")})
 	must(t, err)

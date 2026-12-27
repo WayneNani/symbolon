@@ -200,7 +200,7 @@ func TestForeignVaultAgents(t *testing.T) {
 		return len(c.Items)
 	}
 	ask := func() *AgentApproval {
-		w.askFor(t, m, agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 300,
+		w.askFor(t, m, agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 300,
 			Purpose: "x"})
 		w.clock.advance(agentSyncEvery)
 		r, err := firstAgentRequest(b.b)
@@ -218,7 +218,7 @@ func TestForeignVaultAgents(t *testing.T) {
 	}
 }
 
-// TestAcceptVaultRefusals (05 SH-11): the name is one the CLI takes too and names nobody else; the account accepted is
+// TestAcceptVaultRefusals (05 SH-11): the name is one line and names nobody else; the account accepted is
 // the one shown; only a confirmed device accepts.
 func TestAcceptVaultRefusals(t *testing.T) {
 	w, x := paired(t)
@@ -228,7 +228,7 @@ func TestAcceptVaultRefusals(t *testing.T) {
 	v := f.vault.String()
 	waitingOf(t, x, f.vault)
 	waitingOf(t, x, g.vault)
-	for _, name := range []string{"", "two words", handle} {
+	for _, name := range []string{"", "two\nlines", handle} {
 		wantCode(t, x.b.AcceptVaultOwner(v, name), CodeInvalid)
 	}
 	wantCode(t, x.b.AcceptVaultOwner("zz", "m"), CodeNotFound)
@@ -239,7 +239,7 @@ func TestAcceptVaultRefusals(t *testing.T) {
 	}
 	w.net.hideLog = logs.ID{}
 	x.app.s.offered[f.vault] = logs.AccountRef{Account: f.mallory.acct(), Genesis: crypto.Kid{1}}
-	wantCode(t, x.b.AcceptVaultOwner(v, "m"), CodeIntegrity)
+	wantCode(t, x.b.AcceptVaultOwner(v, "m"), CodeKeyChanged)
 	if ov, _ := x.b.GetOverview(); ov.Waiting != 2 {
 		t.Fatalf("overview %+v", ov)
 	}

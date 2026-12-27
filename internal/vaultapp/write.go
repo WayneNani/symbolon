@@ -203,12 +203,8 @@ func (s *session) copyOf(id string, d ItemDraft) (*items.Plain, error) {
 			return nil, err
 		}
 	}
-	policy, err := s.eng.HeldPolicy(e.vault)
-	if err != nil {
+	if err := devicelayer.MayExport(s.eng, e.vault); err != nil {
 		return nil, err
-	}
-	if policy != nil && !policy.Export {
-		return nil, CodeNoCopies
 	}
 	p, err := plainFromDraft(d, e.plain, e.rev.Header.Rev)
 	if err != nil {
@@ -222,7 +218,8 @@ func (s *session) copyOf(id string, d ItemDraft) (*items.Plain, error) {
 // plainFromDraft builds a plaintext from a draft; old is the current plaintext of an update (nil for a new item).
 // Text is normalised to NFC (EN-4); the schema is checked when sealing (items.ErrInvalid).
 func plainFromDraft(d ItemDraft, old *items.Plain, rev uint64) (*items.Plain, error) {
-	p := &items.Plain{Type: d.Type, Title: norm.NFC.String(strings.TrimSpace(d.Title)), Notes: norm.NFC.String(d.Notes)}
+	p := &items.Plain{Type: d.Type, Title: norm.NFC.String(strings.TrimSpace(d.Title)), Notes: norm.NFC.String(d.Notes),
+		SignIn: draftWays(d.SignIn)}
 	if !p.Supported() {
 		return nil, CodeInvalid // the UI writes only the known types (IT-9)
 	}
@@ -327,6 +324,11 @@ func (s *session) setTrashed(ctx context.Context, id string, trash bool) error {
 	if e.plain.InTrash() == trash {
 		return CodeNotFound
 	}
+	if trash {
+		if err := devicelayer.EndAgent(ctx, s.conn, e.plain); err != nil {
+			return err
+		}
+	}
 	now := max(s.app.now(), 1)
 	return s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, cur *items.Revision) (*items.Plain, error) {
 		q, err := nextOf(k, cur, noAttachment)
@@ -350,6 +352,9 @@ func (s *session) purge(ctx context.Context, id string) error {
 	}
 	if !e.plain.InTrash() {
 		return CodeNotFound // only items in the trash are purged
+	}
+	if err := s.layer().EndPurged(ctx, s.conn, s.recordVaults(), e.plain); err != nil {
+		return err
 	}
 	var rev uint64
 	err = s.write(ctx, e.vault, e.item, func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {

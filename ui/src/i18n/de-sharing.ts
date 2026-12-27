@@ -88,6 +88,7 @@ export const deSharing = {
   'sharing.removed.none': '{name} hat keinen Zugriff mehr. Im Tresor war kein Eintrag.',
   'sharing.removed.ssh': 'Ersetze den SSH-Schlüssel ({type}, {fingerprint}) durch einen neuen und entferne diese Zeile aus jeder authorized_keys:',
   'sharing.removed.ssh.unreadable': 'Ersetze den SSH-Schlüssel durch einen neuen. Er ließ sich nicht lesen; suche den alten in jeder authorized_keys.',
+  'sharing.removed.unreadable': 'Ein Eintrag, den diese Version nicht lesen kann',
   'sharing.removed.close': 'Fertig',
 
   'sharing.reads': 'Wer hat was abgerufen?',

@@ -26,6 +26,8 @@ import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.LockState
+import space.symbolon.android.core.Org
+import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.Overview
 import space.symbolon.android.core.PairingRequestInfo
 import space.symbolon.android.core.RemovalPreview
@@ -145,7 +147,7 @@ data class ShareState(
     val allowKey: Boolean = false,
 )
 
-/** What the screens of the contacts and of one vault's access show; leaving them drops all of it at once. */
+/** What the screens of the contacts, of one vault's access and of the orgs show; leaving them drops all of it at once. */
 data class SharingState(
     val contacts: List<Contact> = emptyList(),
     /** What the server shows for the contact on screen. */
@@ -157,6 +159,9 @@ data class SharingState(
     val role: String = "read",
     /** Why the last step on this screen was refused. */
     val problem: String? = null,
+    /** The account's orgs, and the one on screen unless it still waits for its admission. */
+    val orgs: List<Org> = emptyList(),
+    val org: OrgView? = null,
 )
 
 /** The items that [name] could read before the removal. */
@@ -260,7 +265,7 @@ data class UiState(
  * changes the state is an [Action]; [UiStore] keeps what it shows out of the lock screen.
  */
 class AppViewModel(
-    private val backend: VaultBackend,
+    internal val backend: VaultBackend,
     private val io: CoroutineDispatcher,
     private val now: () -> Long = System::currentTimeMillis,
     private val push: PushController? = null,
@@ -297,7 +302,7 @@ class AppViewModel(
     }
 
     /** What the user or the app does, with the session it began in. */
-    private inner class Action(val session: Long) {
+    internal inner class Action(val session: Long) {
         /** The session is still open. */
         val live: Boolean get() = store.live(session)
 
@@ -317,7 +322,7 @@ class AppViewModel(
     }
 
     /** An action that begins now. */
-    private fun action() = Action(store.session())
+    internal fun action() = Action(store.session())
 
     /** After every unlock: drop the locked-app notification and bring the subscription up to date (NT-10, NT-13). */
     private suspend fun Action.unlocked() {
@@ -464,7 +469,7 @@ class AppViewModel(
     }
 
     /** Opens [screen]. Everything of the item shown until now is gone; [change] adds what the new screen shows. */
-    private fun Action.goTo(screen: Screen, change: (UiState) -> UiState = { it }): Boolean {
+    internal fun Action.goTo(screen: Screen, change: (UiState) -> UiState = { it }): Boolean {
         val shown = show {
             change(it.copy(screen = screen, item = null, revealed = emptyMap(), totp = null, editor = null,
                 history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), share = null))
@@ -508,11 +513,12 @@ class AppViewModel(
                 cancelConfirmation()
                 toVault()
             }
+            is OrgScreen -> backFromOrg(this, s)
             else -> Unit
         }
     }
 
-    private fun Action.toVault() {
+    internal fun Action.toVault() {
         val shown = goTo(Screen.Vault) {
             it.copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(), transparency = null,
                 confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
@@ -709,6 +715,7 @@ class AppViewModel(
                 }
                 reloadSharing() // also after a failure: the server may refuse the account already
             }
+            is OrgConfirm -> changeOrg(this, c)
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
                 if (done) say(Texts.decided(c.alert))
@@ -1185,7 +1192,7 @@ class AppViewModel(
     fun idpRedirect(callback: String) = launch {
         val r = callIdp { backend.finishIdpLogin(callback) } ?: return@launch
         say("Angemeldet bis ${Texts.time(r.validUntil)}." +
-            (if (r.enforced) "" else " Der Server setzt die Richtlinie noch nicht durch; ein Owner oder Admin der " +
+            (if (r.enforced) "" else " Der Server setzt die Richtlinie noch nicht durch; ein Besitzer oder Admin der " +
                 "Organisation richtet das ein.") +
             if (r.subjectChanged) " Achtung: ein anderes IdP-Konto als bei der letzten Anmeldung." else "")
         refreshList()
@@ -1515,17 +1522,21 @@ class AppViewModel(
         reloadSharing()
     }
 
-    private fun Action.sharing(change: (SharingState) -> SharingState) = show { it.copy(sharing = change(it.sharing)) }
+    internal fun Action.sharing(change: (SharingState) -> SharingState) = show { it.copy(sharing = change(it.sharing)) }
 
-    private fun Action.leaveTo(screen: Screen) =
+    internal fun Action.leaveTo(screen: Screen) =
         show { it.copy(screen = screen, sharing = it.sharing.copy(check = null, problem = null)) }
 
-    /** Loads the access shown anew, or the contacts; nothing if their screens were left meanwhile. */
-    private suspend fun Action.reloadSharing() {
+    /** Loads the access or the org shown anew, or the contacts; nothing if their screens were left meanwhile. */
+    internal suspend fun Action.reloadSharing() {
         val vault = state.value.sharing.access?.id
+        val org = state.value.sharing.org?.id
         if (vault != null) {
             val a = call { backend.vaultAccess(vault) } ?: return
             sharing { if (it.access?.id == vault) it.copy(access = a) else it }
+        } else if (org != null) {
+            val v = call { backend.org(org) } ?: return
+            sharing { if (it.org?.id == org) it.copy(org = v) else it }
         } else if (state.value.sharing.contacts.isNotEmpty()) {
             val l = call { backend.contacts() } ?: return
             sharing { if (it.contacts.isEmpty()) it else it.copy(contacts = l) }
@@ -1533,7 +1544,7 @@ class AppViewModel(
     }
 
     /** A call from [screen]: a failure that [explain] knows stands there, any other (or after leaving) is a message. */
-    private suspend fun <T> Action.callOn(screen: Screen, explain: (ErrorCode) -> String?, f: () -> T): T? {
+    internal suspend fun <T> Action.callOn(screen: Screen, explain: (ErrorCode) -> String?, f: () -> T): T? {
         sharing { it.copy(problem = null) }
         return try {
             withContext(io) { f() }
@@ -1560,7 +1571,7 @@ class AppViewModel(
     }
 
     /** Runs [f] as an action of the session open now; one whose session ended before it began does nothing. */
-    private fun launch(f: suspend Action.() -> Unit): Job {
+    internal fun launch(f: suspend Action.() -> Unit): Job {
         val a = action()
         return viewModelScope.launch {
             if (!store.current(a.session)) return@launch
@@ -1575,14 +1586,14 @@ class AppViewModel(
     }
 
     /** Runs a backend call on [io]; a failure becomes the message ([text]) of the state and null. */
-    private suspend fun <T> Action.call(text: (BackendException) -> String, f: () -> T): T? = try {
+    internal suspend fun <T> Action.call(text: (BackendException) -> String, f: () -> T): T? = try {
         withContext(io) { f() }
     } catch (e: BackendException) {
         failed(e, text(e))
         null
     }
 
-    private suspend fun <T> Action.call(f: () -> T): T? = call({ messageOf(it) }, f)
+    internal suspend fun <T> Action.call(f: () -> T): T? = call({ messageOf(it) }, f)
 
     companion object {
         private const val SAVE_CUT_OFF =
@@ -1629,7 +1640,7 @@ class AppViewModel(
             ErrorCode.QUOTA -> "Zu viele Anfragen, bitte später erneut versuchen."
             ErrorCode.UPDATE ->
                 "Daten auf dem Server nutzen ein neueres Format. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen."
-            ErrorCode.CHANGED -> Texts.AGENT_CHANGED
+            ErrorCode.CHANGED -> "Währenddessen hat sich etwas geändert. Prüfe es noch einmal und versuche es erneut."
             ErrorCode.NO_PAIRING_WINDOW ->
                 "Kein Gerät deines Kontos erwartet gerade eine Kopplung. Öffne zuerst auf einem Gerät, das schon zu " +
                     "deinem Konto gehört, „Gerät hinzufügen“ und starte die Kopplung hier danach innerhalb von 10 Minuten."
@@ -1672,7 +1683,14 @@ class AppViewModel(
                 "Dieser Tresor ist angehalten. Du kannst seine Einträge hier lesen und kopieren; Teilen-Links bekommen " +
                     "nichts daraus. Mehr dazu steht bei den Meldungen."
             ErrorCode.NAME_TAKEN -> "Dieser Name geht nicht oder ist schon vergeben. Wähle einen anderen."
-            ErrorCode.KEY_CHANGED -> SharingTexts.KEY_CHANGED
+            ErrorCode.KEY_CHANGED ->
+                "Der Server zeigt jetzt einen anderen Schlüssel für diesen Kontakt. Es wurde nichts geändert. Öffne " +
+                    "„Kontakte“ und wähle dort „Beim Server prüfen“."
+            ErrorCode.TOO_FEW_ADMINS ->
+                "So blieben zu wenige Besitzer und Admins übrig, um später noch etwas zu ändern. Es wurde nichts geändert."
+            ErrorCode.IDP_LOGIN ->
+                "Diese Organisation verlangt erst eine Anmeldung bei ihrem Identitätsanbieter: Menü → „Anmeldung bei " +
+                    "Organisationen“."
             ErrorCode.UNKNOWN ->
                 if (raw.isEmpty() || raw == code.code) "Etwas ist schiefgegangen." else "Etwas ist schiefgegangen (Code „$raw“)."
         }

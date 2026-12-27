@@ -103,6 +103,11 @@ type session struct {
 	pairRequest *account.PairingRequest
 	// released holds, per org, the waiting entries that the last admin view showed (release.go).
 	released map[logs.ID]sync.Release
+	// viewed holds, per org, the head of the log that the last admin view showed: roles, groups and the threshold are changed on
+	// that state only (03 QU-4a).
+	viewed map[logs.ID]logs.LogRef
+	// drafts holds, per org, the policy that previewPolicy showed last (family.go).
+	drafts map[logs.ID]policyDraft
 	// pending are the shared vaults that wait for the acceptance of their owner, as the last sync found them; waiting
 	// counts those with a real offer, up to a page (moreWaiting: there may be more). offered are the owners that
 	// getWaitingVaults showed: only those are accepted (consent.go, 05 SH-11).

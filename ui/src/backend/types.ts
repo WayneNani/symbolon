@@ -39,6 +39,7 @@ import type { ImportBackend } from './import-types';
 import type { ContactsBackend } from './contacts-types';
 import type { ConsentBackend } from './consent-types';
 import type { IdPBackend } from './idp-types';
+import type { FamilyBackend, OrgGroupView } from './family-types';
 
 /** Item types of core/items (spec 04 §1). "tombstone" never reaches the UI. */
 export const ITEM_TYPES = ['login', 'note', 'totp', 'card', 'identity', 'ssh-key', 'api-key', 'file'] as const;
@@ -703,11 +704,11 @@ export interface VaultBackend {
 /** Org roles (spec 03 §6). */
 export type OrgRole = 'owner' | 'admin' | 'member';
 
-/** An org the account belongs to, with its own role. */
+/** An org this device knows, with the role of the account; "waiting": it is not admitted yet, or no member any more. */
 export interface OrgSummary {
   id: string;
   name: string;
-  myRole: OrgRole;
+  myRole: OrgRole | 'waiting';
 }
 
 /**
@@ -751,9 +752,10 @@ export interface OrgMemberView {
 /** An invitation as the server lists it (a hint, AV-2). */
 export interface InvitationView {
   id: string;
-  state: 'open' | 'waiting' | 'admitted';
+  state: 'open' | 'waiting';
   /** The account that redeemed it, null while open. */
   account: string | null;
+  accountId: string | null;
 }
 
 /**
@@ -795,14 +797,22 @@ export interface OrgAdminView {
   org: OrgSummary;
   policy: OrgPolicyView;
   members: OrgMemberView[];
+  groups: OrgGroupView[];
   invitations: InvitationView[];
   proposals: ProposalView[];
   access: VaultAccessView[];
+  /** Accounts that left and are not done with (spec/13 OB-2): offboarding them again goes on and lists the items. */
+  left: LeftMember[];
   /**
    * Entries the org log waits for, signed by accounts that replaced their identity and are no longer owner or admin
    * (spec/03 AN-4): the log is stuck for every member until releaseOrg. Proposals and invitations are empty then.
    */
   waiting: WaitingEntryView[];
+}
+
+export interface LeftMember {
+  accountId: string;
+  name: string;
 }
 
 /** An entry of a stuck org log; account is a name (display data). */
@@ -829,7 +839,7 @@ export interface ApprovalResult {
  * Org administration (spec/13 §4). Everything comes from validated logs except invitations (a server hint). Approving
  * shows the decoded change first (the UI confirms); the backend signs, and appends when the quorum is complete.
  */
-export interface AdminBackend {
+export interface AdminBackend extends FamilyBackend {
   listOrgs(): Promise<OrgSummary[]>;
   getOrgAdmin(orgId: string): Promise<OrgAdminView>;
   approveProposal(orgId: string, proposalId: string): Promise<ApprovalResult>;
@@ -936,6 +946,10 @@ export const ERROR_CODES = [
   'saved-unread',
   /** The changes of the vault contradict its log (spec/04 HD-11): the app shows its items, but gives them to nothing else. */
   'vault-stopped',
+  /** After the change an org had fewer owners and admins than have to approve one, or no owner (spec/03 OL-2). */
+  'too-few-admins',
+  /** The org requires a login at its identity provider first (spec/24 IP-8a). */
+  'idp-login',
   'unknown',
 ] as const;
 export type BackendErrorCode = (typeof ERROR_CODES)[number];

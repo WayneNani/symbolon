@@ -8,10 +8,11 @@ import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.AgentRule
 import space.symbolon.android.core.AgentSecretInfo
 import space.symbolon.android.core.Alert
-import space.symbolon.android.core.BrokenChain
+import space.symbolon.android.core.Approval
 import space.symbolon.android.core.AttachmentInfo
 import space.symbolon.android.core.AutofillTarget
 import space.symbolon.android.core.BackendException
+import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.Candidate
 import space.symbolon.android.core.Contact
 import space.symbolon.android.core.ContactCheck
@@ -30,8 +31,15 @@ import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.LockState
 import space.symbolon.android.core.Login
+import space.symbolon.android.core.Org
+import space.symbolon.android.core.OrgGroup
+import space.symbolon.android.core.OrgJoined
+import space.symbolon.android.core.OrgMember
+import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.Overview
 import space.symbolon.android.core.PairingRequestInfo
+import space.symbolon.android.core.PolicyChange
+import space.symbolon.android.core.Proposal
 import space.symbolon.android.core.PushConfig
 import space.symbolon.android.core.RemovalPreview
 import space.symbolon.android.core.SecurityReport
@@ -49,9 +57,9 @@ import space.symbolon.android.core.VaultBackend
 import space.symbolon.android.core.VaultGroup
 import space.symbolon.android.core.VaultMember
 import space.symbolon.android.core.VaultRead
+import space.symbolon.android.core.Version
 import space.symbolon.android.core.WaitingPage
 import space.symbolon.android.core.WaitingVault
-import space.symbolon.android.core.Version
 import space.symbolon.android.core.Witness
 
 /**
@@ -718,6 +726,107 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
         return reads
     }
 
+    // Families and organisations (spec/05 §8, spec/13 §4).
+
+    var orgs: List<Org> = emptyList()
+
+    /** The org "o1"; its changes apply to it. */
+    var org = family
+    var orgError: ErrorCode? = null
+
+    /** What changes that may need several signatures answer. */
+    var approval = Approval(true, 1, 1)
+    var joined = OrgJoined("o2", "Verein", tom)
+
+    override fun orgs(): List<Org> {
+        locked()
+        return orgs
+    }
+
+    override fun org(id: String): OrgView {
+        locked()
+        orgError?.let { throw BackendException(it) }
+        val o = orgs.firstOrNull { it.id == id && it.role != "waiting" } ?: throw BackendException(ErrorCode.NOT_FOUND)
+        return (if (id == org.id) org else OrgView(id, o.name, o.role, org.members.take(1))).also { viewed = it }
+    }
+
+    /** The org as it was loaded last; a role or a group is changed on it only, and once. */
+    private var viewed: OrgView? = null
+
+    private fun changeViewed(call: String) {
+        change(call)
+        val v = viewed
+        if (v == null || v.members != org.members || v.groups != org.groups) throw BackendException(ErrorCode.CHANGED)
+        viewed = null
+    }
+
+    override fun createOrg(name: String): String {
+        change("org $name")
+        orgs = orgs + Org("new", name, "owner")
+        return "new"
+    }
+
+    override fun joinOrg(invitation: String, name: String): OrgJoined {
+        change("join $invitation $name")
+        orgs = orgs + Org(joined.orgId, joined.name, "waiting")
+        return joined
+    }
+
+    override fun inviteMember(orgId: String): String {
+        change("invite $orgId")
+        org = org.copy(invited = org.invited + 1)
+        return INVITATION
+    }
+
+    override fun copyInvitation(invitation: String): Int {
+        change("copy $invitation")
+        return 30
+    }
+
+    /** What the core knows about the applicant. */
+    var applicant = Contact("a1b2c3d4e5", "a1b2c3d4", "tofu", "", NUMBER)
+
+    override fun meetApplicant(orgId: String, accountId: String): Contact {
+        change("meet $orgId $accountId")
+        return applicant
+    }
+
+    override fun admitMember(orgId: String, accountId: String, name: String, number: String) {
+        change("admit $orgId $accountId $name $number")
+        if (applicant.pin != "verified" && number != NUMBER) throw BackendException(ErrorCode.INVALID)
+        org = org.copy(applicants = emptyList(), members = org.members + OrgMember(accountId, name, "member", "verified", 1))
+    }
+
+    override fun setMemberRole(orgId: String, accountId: String, role: String): Approval {
+        changeViewed("role $orgId $accountId $role")
+        if (approval.done) org = org.copy(members = org.members.map { if (it.id == accountId) it.copy(role = role) else it })
+        return approval
+    }
+
+    override fun removeMember(orgId: String, accountId: String): Approval {
+        change("remove $orgId $accountId")
+        if (approval.done) org = org.copy(members = org.members.filter { it.id != accountId })
+        return approval
+    }
+
+    override fun setOrgGroup(orgId: String, groupId: String, name: String, members: List<String>, managers: List<String>) =
+        changeViewed("group $orgId '$groupId' $name ${members.joinToString(",")} ${managers.joinToString(",")}")
+
+    override fun approveProposal(orgId: String, proposalId: String): Approval {
+        change("sign $orgId $proposalId")
+        return approval
+    }
+
+    override fun withdrawProposal(orgId: String, proposalId: String, cancel: Boolean) {
+        change("withdraw $orgId $proposalId $cancel")
+        org = org.copy(proposals = org.proposals.filter { it.id != proposalId })
+    }
+
+    override fun releaseOrg(orgId: String) {
+        change("release $orgId")
+        org = org.copy(stuck = emptyList())
+    }
+
     /** The table the unlocked core hands out; [openAgentHint] opens any slot but zeros with it. */
     val hintTable = byteArrayOf(1)
     var hint = AgentHint("claude-ci", "forgejo", "api.forgejo.example.org", "Release-Tag v1.4.0 pushen")
@@ -752,6 +861,21 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
             groups = listOf(VaultGroup("o1", "g1", "Eltern", "Familie", listOf(VaultMember("c1", "mara", "tofu"),
                 VaultMember("c3", "kim", "verified"), VaultMember("c4", "luca", "seen")), listOf("c1", "c3"))),
         )
+
+        const val INVITATION = "symbolon-org:7Q2MXW3C"
+
+        /** An org of the account to add to [orgs]: somebody waits, two changes need signatures, mara may edit the group. */
+        val familyOrg = Org("o1", "Familie", "owner")
+        val policyProposal = Proposal("p1", "open", "set-policy", approvers = listOf("kim"), needed = 2,
+            expiresAt = "2026-11-30T10:00:00Z",
+            settings = listOf(PolicyChange("export", "true", "false"), PolicyChange("new_rule", "", "7")))
+        val keyProposal = Proposal("p2", "open", "add-member", member = "ida", accountId = "ffee0011", key = "5f5f", keyState = "differs",
+            role = "member", approvers = listOf("kim"), needed = 2, forged = 1, expiresAt = "2026-11-30T10:00:00Z")
+        val family = OrgView("o1", "Familie", "owner",
+            members = listOf(OrgMember("me", "alice", "owner", "me", 2), OrgMember("c1", "mara", "member", "tofu", 1),
+                OrgMember("c3", "kim", "admin", "verified", 3)),
+            groups = listOf(OrgGroup("g1", "Eltern", listOf("me", "c3"), listOf("c1"))),
+            applicants = listOf(OrgMember("a1b2c3d4e5", "a1b2c3d4")), proposals = listOf(policyProposal, keyProposal))
 
         /** A vault of an account the user does not know. */
         val strangersVault = WaitingVault("aaaaaaaa01", "account", "b81e6f0201", "", "12345 67890", "read", "")

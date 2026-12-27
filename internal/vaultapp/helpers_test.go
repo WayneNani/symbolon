@@ -157,7 +157,7 @@ type memNet struct {
 	noWindow bool
 	// relayTamper rewrites the proposals the relay lists (a lying server, 13 QR-8).
 	relayTamper func([]sync.RelayedProposal) []sync.RelayedProposal
-	// relayErr and inviteErr fail the relay listing and the invitation listing.
+	// relayErr fails the relay listing, inviteErr creating and listing invitations.
 	relayErr, inviteErr error
 	// stateTamper and subsTamper rewrite a request's state and its submissions (a lying server, 18 §6).
 	stateTamper func([]byte) []byte
@@ -189,8 +189,16 @@ type memNet struct {
 	dropAppends bool
 	// hideLog makes the server refuse the account log of this account.
 	hideLog logs.ID
-	// noLogs are vaults whose log cannot be fetched.
-	noLogs []logs.ID
+	// noLogs are vaults whose log cannot be fetched; noHeads is a vault that takes no head.
+	noLogs  []logs.ID
+	noHeads logs.ID
+	// orgRoleErr fails every change of a server-side role in an org, after the entry it follows (05 SH-9); vaultRoleErr
+	// fails those in a vault from the next log append on.
+	orgRoleErr, vaultRoleErr error
+	roleErrFrom              int
+	// idpCalls are the changes of the IdP mirror: "link <vault>", "set" and "clear" (24 IP-15). resetErr fails ResetIdPSubject.
+	idpCalls []string
+	resetErr error
 	// accessErr fails the listing of access requests; treeTamper rewrites the tree head (a lying server, spec/20).
 	accessErr  error
 	treeTamper func(tlog.Served) tlog.Served
@@ -396,6 +404,9 @@ func (c *memConn) GetBlobs(ctx context.Context, v logs.ID, refs []sync.BlobRef) 
 func (c *memConn) PutHead(ctx context.Context, v logs.ID, h sync.HeadAppend) error {
 	if err := c.hit(); err != nil {
 		return err
+	}
+	if v == c.n.noHeads {
+		return errInjected
 	}
 	if c.n.onPutHead != nil {
 		c.n.onPutHead()
@@ -770,6 +781,49 @@ func (c *memConn) ListOrgInvites(ctx context.Context, org logs.ID) ([]sync.OrgIn
 		return nil, c.n.inviteErr
 	}
 	return c.Session.ListOrgInvites(ctx, org)
+}
+
+func (c *memConn) CreateOrgInvite(ctx context.Context, org, invite logs.ID, hash logs.Hash) error {
+	if c.n.inviteErr != nil {
+		return c.n.inviteErr
+	}
+	return c.Session.CreateOrgInvite(ctx, org, invite, hash)
+}
+
+func (c *memConn) SetOrgMember(ctx context.Context, org, account logs.ID, role string) error {
+	if c.n.orgRoleErr != nil {
+		return c.n.orgRoleErr
+	}
+	return c.Session.SetOrgMember(ctx, org, account, role)
+}
+
+func (c *memConn) SetVaultMember(ctx context.Context, vault, account logs.ID, role string, seq uint64) error {
+	if c.n.vaultRoleErr != nil && c.n.appends > c.n.roleErrFrom {
+		return c.n.vaultRoleErr
+	}
+	return c.Session.SetVaultMember(ctx, vault, account, role, seq)
+}
+
+func (c *memConn) LinkVaultOrg(ctx context.Context, vault, org logs.ID) error {
+	c.n.idpCalls = append(c.n.idpCalls, "link "+vault.String())
+	return c.Session.LinkVaultOrg(ctx, vault, org)
+}
+
+func (c *memConn) SetOrgIdP(ctx context.Context, org logs.ID, v logs.IdPPolicy, seq uint64) error {
+	c.n.idpCalls = append(c.n.idpCalls, "set")
+	return c.Session.SetOrgIdP(ctx, org, v, seq)
+}
+
+func (c *memConn) ClearOrgIdP(ctx context.Context, org logs.ID) error {
+	c.n.idpCalls = append(c.n.idpCalls, "clear")
+	return c.Session.ClearOrgIdP(ctx, org)
+}
+
+func (c *memConn) ResetIdPSubject(ctx context.Context, org, account logs.ID) error {
+	if c.n.resetErr != nil {
+		return c.n.resetErr
+	}
+	return c.Session.ResetIdPSubject(ctx, org, account)
 }
 
 // Share and request links (spec/08, spec/18) in the types of core/client, as the CLI's harness adapts them.

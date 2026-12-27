@@ -207,7 +207,6 @@ class AgentsViewModelTest {
         // Still listed by the core: shown again, armed anew.
         assertEquals("h1", vm.state.value.agentShown?.hash)
         assertFalse(vm.state.value.agentArmed)
-        assertEquals(Texts.AGENT_CHANGED, AppViewModel.messageOf(ErrorCode.CHANGED))
     }
 
     @Test

@@ -808,6 +808,8 @@ symbolon org members familie
 symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresorschlüssel, listet zu ändernde Einträge
 ```
 
+- **Wer wartet:** Jede Aufnahme verbraucht eine Einladung. Ein entferntes Mitglied wartet deshalb erst mit einer neuen
+  Einladung wieder auf seine Aufnahme.
 - **Wieder beitreten:** Kennt das Gerät die Organisation von früher, sagt die CLI bei jedem Lauf, dass du auf die Aufnahme
   wartest; bis dahin benutzt es die Organisation nicht (SH-3). Bleibt der Hinweis, obwohl dich ein Admin aufgenommen hat,
   hält der Server das Log zurück: Vertraue ihm nicht.

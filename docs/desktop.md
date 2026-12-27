@@ -439,7 +439,7 @@ Die Seitenleiste „Kontakte“ listet die Konten, die dieses Konto angepinnt ha
 mit dem Namen aus den Kontakt-Einträgen im persönlichen Tresor. „Prüfen“ zeigt eure Sicherheitsnummer (12 Gruppen à 5 Ziffern, für
 beide Seiten gleich) und nimmt die Nummer entgegen, die der Kontakt dir persönlich oder am Telefon vorliest. Stimmt
 sie, ist der Kontakt geprüft (wie `symbolon contact verify`); stimmt sie nicht, ändert sich nichts und die App rät,
-nichts mit ihm zu teilen. Dieselbe Prüfung bietet die Mitgliederliste in „Organisation verwalten“ für Mitglieder, die
+nichts mit ihm zu teilen. Dieselbe Prüfung bietet die Mitgliederliste in „Familie & Organisation“ für Mitglieder, die
 noch nicht geprüft sind.
 
 „Beim Server prüfen“ im selben Dialog vergleicht, was der Server für den Kontakt zeigt, mit dem Pin:
@@ -500,13 +500,31 @@ Die Ansicht „KI-Agenten“ zeigt jeden Agenten des Kontos mit Zustand, Fingera
 widerruft ihn: zuerst die Maschine am Server, dann den Eintrag. In der Eintragsliste stehen Agenten nicht. Ein Agent, dessen
 Eintrag im Papierkorb liegt, bleibt in der Ansicht, solange der Server ihn annimmt.
 
-## Organisation verwalten (OI-111)
+## Familie & Organisation (OI-111, OI-344)
 
-Ist das Konto Owner oder Admin einer Organisation, zeigt die Seitenleiste „Organisation verwalten“ (spec/13 §4):
-Quorum und Richtlinie mit allen Einstellungen, Vorschläge mit Zustimmen, Zurückziehen und „Im Log abbrechen“ (jeweils
-erst nach einem Bestätigungsdialog), Mitglieder mit Pin-Zustand und Geräten aus ihren geprüften
-Konto-Logs, Einladungen (Hinweis des Servers) und die Zugriffsmatrix der Org-Tresore, die die App synchronisiert. Die
-Namen der Organisationen und Kontakte kommen aus den Verzeichniseinträgen der CLI im persönlichen Tresor.
+Die Ansicht „Familie & Organisation“ (spec/05 §8, 13 §4) macht, was `symbolon org …` und `symbolon group` machen. Oben steht,
+was auf dich wartet, darunter Mitglieder, Gruppen, Regeln und Tresore. Einfache Mitglieder sehen dieselbe Seite ohne die
+Knöpfe; nur Gruppen, die sie pflegen dürfen, können sie bearbeiten.
+
+- **Gründen und beitreten:** „Neu gründen“ legt eine Organisation an. „Einladung annehmen“ nimmt den Code
+  (`symbolon-org:…`) und einen Namen, den nur du siehst, und zeigt danach die Sicherheitsnummer des Besitzers. Bis zur
+  Aufnahme steht dort „noch nicht aufgenommen“.
+- **Einladen und aufnehmen:** Der Code gilt einmal und 7 Tage. „Kopieren“ legt ihn in die Zwischenablage, die sich wieder
+  leert. „Prüfen und aufnehmen“ verlangt die Sicherheitsnummer, die die Person vorliest; die App zeigt sie dort nicht an,
+  damit niemand sie abschreibt. Nur ein schon geprüfter Kontakt braucht keine.
+- **Rollen, Gruppen, Unterschriften:** Braucht eine Änderung mehr Unterschriften, wird sie zum Vorschlag, und die App nennt den
+  Stand. Eine Änderung, nach der zu wenige Besitzer und Admins übrig wären, lehnt sie ab (`too-few-admins`). Hat jemand die
+  Organisation geändert, seit die Seite sie zeigte, wird nichts unterschrieben (`changed`).
+- **Entfernen:** „Ganz ausscheiden“ (wie `org offboard`) entfernt aus der Organisation und aus jedem ihrer Tresore, den du
+  verwaltest. Vorher nennt die App diese Tresore und die, die nur andere Admins öffnen können, danach die Einträge, die zu
+  ändern sind. Was fehlschlug, lässt sich gleich wiederholen, später unter „Ausgeschieden“. „Nur aus der Organisation“ lässt den Zugriff auf Tresore stehen.
+- **Regeln:** „Regeln ändern“ zeigt vor der Unterschrift jeden Wert vorher und nachher; unterschrieben wird genau das. Hat
+  inzwischen jemand anderes etwas geändert, wird nichts unterschrieben (`changed`). Verlangen die Regeln, dass Admins alle
+  Tresore sehen, gibt „Admins Zugriff geben“ ihnen den Zugriff (wie `org reconcile`).
+- **Verzeichnis:** „Mit Verzeichnis abgleichen“ vergleicht die Mitglieder mit einer Liste oder einem SCIM-Dienst (spec/24
+  §7) und schlägt nur vor. Das Zugangstoken wird nicht gespeichert.
+
+Die Namen der Organisationen, Gruppen und Kontakte sind Einträge im persönlichen Tresor, die CLI und Apps gemeinsam benutzen.
 Ein Vorschlag zeigt in der Liste und im Bestätigungsdialog alles, was er ändert (spec/03 QU-4a): bei der Richtlinie
 jede geänderte Einstellung mit altem und neuem Wert (auch Schlüssel, die diese Version nicht kennt) und die
 unveränderten darunter, bei Rollen und Schwellwert den bisherigen Wert, bei Mitgliedern die ganze Konto-ID und beim
@@ -517,7 +535,7 @@ und ein UI-Test verlangt für jede eine Beschriftung.
 
 Zugestimmt wird nur einem Vorschlag, den die letzte Ansicht gezeigt hat, und nur solange das Relay genau diesen
 Vorschlag ausliefert: Tauscht der Server die Änderung unter derselben Id aus, unterschreibt die App nichts
-(`integrity`). Vorschlagen, Aufnehmen, Entfernen und Offboarding bleiben bei der CLI (`symbolon org …`).
+(`integrity`).
 
 Wartet das Org-Log auf die Verankerung eines Kontos, das nicht mehr Owner oder Admin ist (spec/03 AN-4, OI-272), ist
 die Organisation für alle blockiert. Die Ansicht zeigt sie trotzdem, mit dem Abschnitt „Wartet auf Verankerung“: die

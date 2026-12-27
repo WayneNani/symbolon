@@ -339,10 +339,13 @@ func TestOrgLifecycle(t *testing.T) {
 	if len(g.Members) != 2 || len(g.Managers) != 0 {
 		t.Fatalf("group %+v", g)
 	}
+	if l := sync.Applicants(o, []sync.OrgInvite{{RedeemedBy: acct(c)}}); len(l) != 0 {
+		t.Fatalf("a member still waits: %v", l)
+	}
 	ok(t, qerr(a.e.RemoveMember(w.ctx, a.d, f.org.Org, acct(c))))
-	waiting, err = a.e.Waiting(w.ctx, f.org.Org) // a removed member redeemed earlier: waiting again
+	waiting, err = a.e.Waiting(w.ctx, f.org.Org)
 	ok(t, err)
-	if len(waiting) != 1 || waiting[0] != acct(c) {
+	if len(waiting) != 0 {
 		t.Fatalf("waiting after removal %v", waiting)
 	}
 	orgs, err := c.tr.ListOrgs(w.ctx)
@@ -366,6 +369,20 @@ func TestOrgLifecycle(t *testing.T) {
 	want(t, err, logs.ErrUnauthorised)
 	_, err = c.e.Waiting(w.ctx, logs.NewID())
 	want(t, err, sync.ErrNotFound)
+
+	// Carol joins again long after: only the new invitation is listed, and the answer to her first try was lost.
+	w.clock += memserver.InviteTTL + 1
+	again, err := a.e.Invite(w.ctx, f.org.Org)
+	ok(t, err)
+	ok(t, c.tr.RedeemOrgInvite(w.ctx, f.org.Org, again.Secret[:]))
+	ok(t, c.e.JoinOrg(w.ctx, again))
+	waiting, err = a.e.Waiting(w.ctx, f.org.Org)
+	ok(t, err)
+	if len(waiting) != 1 || waiting[0] != acct(c) {
+		t.Fatalf("waiting again: %v", waiting)
+	}
+	stranger := w.create("dave")
+	want(t, stranger.e.JoinOrg(w.ctx, again), sync.ErrNotFound) // redeemed by somebody else
 }
 
 func TestOrgFailures(t *testing.T) {

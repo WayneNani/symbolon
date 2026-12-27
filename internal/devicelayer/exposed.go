@@ -12,9 +12,9 @@ import (
 // Exposed is an item that somebody who lost access to its vault could read (05 §9 step 3). Title and Type are empty for an
 // item outside the schema of this client (04 IT-13).
 type Exposed struct {
-	Title string
-	Type  string
-	SSH   SSHExposure
+	Title string      `json:"t,omitempty"`
+	Type  string      `json:"y,omitempty"`
+	SSH   SSHExposure `json:"s,omitzero"`
 }
 
 // Exposed names the items of a vault that somebody who lost access could read, sorted by title: those in the trash, too, but
@@ -46,13 +46,13 @@ func exposed(p *items.Plain) (Exposed, bool) {
 // copy of the key: only a new key does, and removing Line from every authorized_keys. All fields are empty if the item has
 // no readable key.
 type SSHExposure struct {
-	Type        string
-	Fingerprint string
+	Type        string `json:"y,omitempty"`
+	Fingerprint string `json:"f,omitempty"`
 	// Line is the authorized_keys line to remove.
-	Line string
+	Line string `json:"l,omitempty"`
 	// Checked: the values come from the private key (SA-5), not from the public key field beside a key whose passphrase is
 	// not stored.
-	Checked bool
+	Checked bool `json:"c,omitempty"`
 }
 
 // SSHExposed describes the key of an ssh-key item, also of one in the trash.

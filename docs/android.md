@@ -376,6 +376,11 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   ([desktop.md](desktop.md) „Kontakte“, „Tresore anlegen und teilen“); ein Tresor einer Organisation lässt sich nur dort
   anlegen.
 
+- **Familie & Organisation** (spec/05 §8, 13 §4): gründen, einladen, beitreten, aufnehmen, Rollen, Gruppen, Mitglieder
+  entfernen und Vorschlägen zustimmen, wie in der Desktop-App ([desktop.md](desktop.md) „Familie & Organisation“). Das
+  Handy entfernt nur aus der Organisation; ganz ausscheiden lassen, Regeln ändern und der Abgleich mit einem Verzeichnis
+  gehen am Computer.
+
 Beim Sperren verwirft das ViewModel den ganzen Zustand aller Ansichten (Editor mit getippten Werten, aufgedeckte
 Verlaufswerte, Bericht, Meldungen, Teilen-Auswahl, angezeigte Kopplungsanfrage, Anfragen von Agenten) bis auf den
 Push-Status; der Kern

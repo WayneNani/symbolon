@@ -82,27 +82,19 @@ func (e *Engine) propose(ctx context.Context, o *logs.OrgLog, c orgChange, ident
 	return QuorumOutcome{Proposal: p.Proposal, Approvals: 1, Threshold: o.Threshold()}, nil
 }
 
-// SetThreshold changes the quorum threshold of an org (set-threshold, quorum, OL-2, 13 QR-1).
-func (e *Engine) SetThreshold(ctx context.Context, d *account.Device, org ID, threshold uint64) (QuorumOutcome, error) {
+// SetThreshold changes the quorum threshold of an org (set-threshold, quorum, OL-2, 13 QR-1). shown is as in orgOp.
+func (e *Engine) SetThreshold(ctx context.Context, d *account.Device, org ID, threshold uint64, shown ...LogRef) (QuorumOutcome, error) {
 	return e.orgChange(ctx, d, org, func(*logs.OrgLog) orgChange {
 		return orgChange{typ: logs.TypeSetThreshold, body: logs.SetThresholdBody{Threshold: threshold}, quorum: true}
-	})
+	}, shown...)
 }
 
-// SetPolicy replaces the policy of an org (set-policy, quorum, OL-7, 13 PO-1): every key of v1 with its value in p.
-func (e *Engine) SetPolicy(ctx context.Context, d *account.Device, org ID, p *logs.Policy) (QuorumOutcome, error) {
+// SetPolicy replaces the policy of an org (set-policy, quorum, OL-7, 13 PO-1): every key of v1 with its value in p. shown is as
+// in orgOp.
+func (e *Engine) SetPolicy(ctx context.Context, d *account.Device, org ID, p *logs.Policy, shown ...LogRef) (QuorumOutcome, error) {
 	return e.orgChange(ctx, d, org, func(*logs.OrgLog) orgChange {
 		return orgChange{typ: logs.TypeSetPolicy, body: p.Body(), quorum: true}
-	})
-}
-
-// SetPolicyAt is SetPolicy for a policy that was compared with the one at base (13 QR-3): when the synced org log has
-// another head, nothing is signed and the error is ErrStale, so that the change of another admin is not replaced
-// unseen.
-func (e *Engine) SetPolicyAt(ctx context.Context, d *account.Device, org ID, base LogRef, p *logs.Policy) (QuorumOutcome, error) {
-	return e.orgChange(ctx, d, org, func(*logs.OrgLog) orgChange {
-		return orgChange{typ: logs.TypeSetPolicy, body: p.Body(), quorum: true, base: &base}
-	})
+	}, shown...)
 }
 
 // Proposals returns the relayed proposals of an org as this client checks them against its validated org log (13

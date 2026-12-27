@@ -123,7 +123,8 @@ func TestAdminView(t *testing.T) {
 	tm := newTeam(t)
 	orgs, err := tm.x.b.ListOrgs()
 	must(t, err)
-	if len(orgs) != 1 || orgs[0].Name != "Team" || orgs[0].MyRole != "owner" || orgs[0].ID != tm.org.String() {
+	i := slices.IndexFunc(orgs, func(o OrgSummary) bool { return o.Name == "Team" })
+	if len(orgs) != 2 || orgs[i].MyRole != "owner" || orgs[i].ID != tm.org.String() || orgs[1-i].MyRole != "member" {
 		t.Fatalf("orgs %+v", orgs)
 	}
 	pid := tm.propose()
@@ -154,7 +155,7 @@ func TestAdminView(t *testing.T) {
 	for _, inv := range v.Invitations {
 		states[inv.State]++
 	}
-	if len(v.Invitations) != 5 || states["admitted"] != 2 || states["waiting"] != 2 || states["open"] != 1 {
+	if len(v.Invitations) != 2 || states["waiting"] != 1 || states["open"] != 1 {
 		t.Fatalf("invitations %+v", v.Invitations)
 	}
 	if len(v.Proposals) != 1 {
@@ -177,6 +178,9 @@ func TestAdminView(t *testing.T) {
 	}
 	if former != 1 {
 		t.Fatalf("former members with access %+v", v.Access[0].Principals)
+	}
+	if l := leftIn(v); !slices.Equal(l, tm.w.net.ids("dave")) {
+		t.Fatalf("left %v", l)
 	}
 	// An own proposal shows as approved by the account.
 	q, err := tm.w.phone.eng.SetThreshold(tm.w.ctx, tm.w.phone.d, tm.org, 1)
@@ -225,8 +229,11 @@ func TestAdminApproveShown(t *testing.T) {
 		}
 		return list
 	}
-	_, err = tm.x.b.ApproveProposal(tm.org.String(), pid.String())
-	wantCode(t, err, CodeIntegrity)
+	for range 2 {
+		_, err = tm.x.b.ApproveProposal(tm.org.String(), pid.String())
+		wantCode(t, err, CodeIntegrity)
+		tm.view() // the page loads again while the question about the first content is open
+	}
 	tm.w.net.relayTamper = nil
 	ps, err := tm.bob.eng.Proposals(tm.w.ctx, tm.org)
 	must(t, err)
@@ -291,7 +298,7 @@ func TestAdminFailures(t *testing.T) {
 	if _, err := x.b.ApproveProposal(tm.org.String(), pid.String()); err != nil {
 		t.Fatalf("the guard kept the expectation of a failed approval: %v", err)
 	}
-	if orgs, err := x.b.ListOrgs(); err != nil || len(orgs) != 1 {
+	if orgs, err := x.b.ListOrgs(); err != nil || len(orgs) != 2 {
 		t.Fatalf("orgs %v %v", orgs, err)
 	}
 	if err := x.b.Lock(); err != nil {

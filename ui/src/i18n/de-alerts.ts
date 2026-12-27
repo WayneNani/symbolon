@@ -236,7 +236,7 @@ export const deAlerts = {
   'deletion.dialog.handle': 'Zur Bestätigung den Kontonamen „{handle}“ eingeben',
   'deletion.dialog.confirm': 'Endgültig löschen',
   'deletion.blocked':
-    'Nichts wurde gelöscht. Das Konto ist einziger Admin oder Owner dieser Tresore und Organisationen. Übergib sie zuerst oder entferne die anderen Mitglieder:',
+    'Nichts wurde gelöscht. Das Konto ist einziger Admin oder Besitzer dieser Tresore und Organisationen. Übergib sie zuerst oder entferne die anderen Mitglieder:',
   'deletion.blocker.vault': 'Tresor „{name}“, {members} weitere Mitglieder',
   'deletion.blocker.org': 'Organisation „{name}“, {members} weitere Mitglieder',
   'deletion.tooEarly':

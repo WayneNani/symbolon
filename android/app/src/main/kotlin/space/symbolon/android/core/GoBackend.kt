@@ -473,6 +473,71 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         }
     }
 
+    override fun orgs(): List<Org> = call {
+        val l = app.orgs()
+        each(l.len()) { i -> l.get(i).let { Org(it.id, it.name, it.role) } }
+    }
+
+    override fun org(id: String): OrgView = call {
+        val v = app.orgDetails(id)
+        val gs = v.groups
+        val ps = v.proposals
+        OrgView(
+            id = v.id, name = v.name, role = v.role, members = orgMembers(v.members),
+            groups = each(gs.len()) { i -> gs.get(i).let { OrgGroup(it.id, it.name, strings(it.members), strings(it.managers)) } },
+            applicants = orgMembers(v.applicants), invited = v.invited.toInt(),
+            proposals = each(ps.len()) { proposal(ps.get(it)) }, stuck = strings(v.stuck),
+        )
+    }
+
+    private fun orgMembers(l: space.symbolon.mobile.OrgMemberList) =
+        each(l.len()) { i -> l.get(i).let { OrgMember(it.id, it.name, it.role, it.pin, it.devices.toInt()) } }
+
+    private fun proposal(p: space.symbolon.mobile.Proposal): Proposal {
+        val ss = p.settings
+        return Proposal(
+            id = p.id, status = p.status, kind = p.kind, member = p.member, accountId = p.accountID, key = p.key,
+            keyState = p.keyState, oldRole = p.oldRole, role = p.role, oldThreshold = p.oldThreshold,
+            threshold = p.threshold, settings = each(ss.len()) { i -> ss.get(i).let { PolicyChange(it.key, it.old, it.new) } },
+            seq = p.seq, hash = p.hash, type = p.type, approvers = strings(p.approvers), needed = p.needed,
+            forged = p.forged.toInt(), expiresAt = p.expiresAt, approvedByMe = p.approvedByMe,
+        )
+    }
+
+    override fun createOrg(name: String): String = call { app.createOrg(name) }
+
+    override fun joinOrg(invitation: String, name: String): OrgJoined = call {
+        val j = app.joinOrg(invitation, name)
+        OrgJoined(j.orgID, j.name, j.owner?.let(::contact))
+    }
+
+    override fun inviteMember(orgId: String): String = call { app.inviteMember(orgId) }
+
+    override fun copyInvitation(invitation: String): Int = call { app.copyInvitation(invitation).toInt() }
+
+    override fun meetApplicant(orgId: String, accountId: String): Contact = call { contact(app.meetApplicant(orgId, accountId)) }
+
+    override fun admitMember(orgId: String, accountId: String, name: String, number: String) =
+        call { app.admitMember(orgId, accountId, name, number) }
+
+    override fun setMemberRole(orgId: String, accountId: String, role: String): Approval =
+        call { approval(app.setMemberRole(orgId, accountId, role)) }
+
+    override fun removeMember(orgId: String, accountId: String): Approval = call { approval(app.removeMember(orgId, accountId)) }
+
+    private fun approval(a: space.symbolon.mobile.Approval) = Approval(a.done, a.approvals.toInt(), a.needed)
+
+    override fun setOrgGroup(orgId: String, groupId: String, name: String, members: List<String>, managers: List<String>) =
+        call { app.setOrgGroup(orgId, groupId, name, members.joinToString(" "), managers.joinToString(" ")) }
+
+    override fun approveProposal(orgId: String, proposalId: String): Approval =
+        call { approval(app.approveProposal(orgId, proposalId)) }
+
+    override fun withdrawProposal(orgId: String, proposalId: String, cancel: Boolean) =
+        call { app.withdrawProposal(orgId, proposalId, cancel) }
+
+    override fun releaseOrg(orgId: String) = call { app.releaseOrg(orgId) }
+
     override fun agentHints(): ByteArray = call { app.agentHints() }
 
     override fun openAgentHint(table: ByteArray, slot: ByteArray): AgentHint? = try {
@@ -485,6 +550,8 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
         is AutofillTarget.Web -> Pair(t.origin, "")
         is AutofillTarget.App -> Pair("", t.packageName)
     }
+
+    private inline fun <T> each(n: Long, f: (Long) -> T): List<T> = (0 until n).map(f)
 
     private fun strings(l: space.symbolon.mobile.StringList): List<String> =
         (0 until l.len().toInt()).map { l.get(it.toLong()) }

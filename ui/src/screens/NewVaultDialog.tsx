@@ -2,12 +2,12 @@ import { useCallback, useId, useState } from 'react';
 import { useBackend } from '../backend/context';
 import type { SharingBackend } from '../backend/sharing-types';
 import { errorCode } from '../backend/types';
+import { Choice } from '../components/formdialog';
 import { useFailure, useToast } from '../components/toast';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { Input, Label, Select } from '../components/ui/input';
 import { useI18n } from '../i18n';
-import { cn } from '../lib/cn';
 import { useAsync } from '../lib/useAsync';
 
 const KINDS = ['shared', 'secrets'] as const;
@@ -43,7 +43,7 @@ function NewVaultForm({ sharing, onCreated }: { sharing: SharingBackend; onCreat
   const [org, setOrg] = useState('');
   const [problem, setProblem] = useState<'vault.new.invalid' | 'vault.new.refused' | null>(null);
   const [busy, setBusy] = useState(false);
-  const owners = kind === 'shared' && orgs.status === 'ok' ? orgs.data : [];
+  const owners = kind === 'shared' && orgs.status === 'ok' ? orgs.data.filter((o) => o.myRole === 'owner' || o.myRole === 'admin') : [];
 
   return (
     <form
@@ -93,24 +93,17 @@ function NewVaultForm({ sharing, onCreated }: { sharing: SharingBackend; onCreat
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
         <legend className="mb-1 p-0 text-xs font-medium text-muted">{t('vault.new.kind')}</legend>
         {KINDS.map((k) => (
-          <label key={k} className={cn('flex gap-2.5 rounded-xl border px-3 py-2', kind === k ? 'border-accent bg-accent-soft' : 'border-line')}>
-            <input
-              type="radio"
-              name={`${id}-kind`}
-              checked={kind === k}
-              aria-describedby={`${id}-${k}`}
-              onChange={() => {
-                setKind(k);
-                setProblem(null);
-              }}
-            />
-            <span>
-              <b>{t(`vault.new.${k}`)}</b>
-              <span id={`${id}-${k}`} className="block text-xs text-muted">
-                {t(`vault.new.${k}.hint`)}
-              </span>
-            </span>
-          </label>
+          <Choice
+            key={k}
+            name={`${id}-kind`}
+            checked={kind === k}
+            title={t(`vault.new.${k}`)}
+            hint={t(`vault.new.${k}.hint`)}
+            onChoose={() => {
+              setKind(k);
+              setProblem(null);
+            }}
+          />
         ))}
       </fieldset>
       {owners.length > 0 && (

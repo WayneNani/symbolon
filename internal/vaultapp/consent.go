@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
@@ -122,10 +121,10 @@ func (s *session) acceptVault(ctx context.Context, vaultID, name string) error {
 	return s.layer().AcceptOwner(ctx, id, owner, name)
 }
 
-// freeName reports whether a name is one the CLI can take as well and names neither another contact nor the own
-// account: otherwise one account would pass for the other.
+// freeName reports whether a contact may have a name: one that names neither another contact nor the own account, because
+// one account would pass for the other.
 func (s *session) freeName(name string) bool {
-	if machine.CheckName(name) != nil || name == s.rec.Handle {
+	if devicelayer.CheckLocalName(name) != nil || name == s.rec.Handle {
 		return false
 	}
 	return !slices.ContainsFunc(s.records(devicelayer.TagContact), func(r devicelayer.Record) bool { return r.Name == name })

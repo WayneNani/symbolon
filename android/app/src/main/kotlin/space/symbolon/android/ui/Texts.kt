@@ -365,7 +365,7 @@ object Texts {
     const val WAITING_HINT = "Diese Tresore teilt jemand mit dir, den du noch nicht angenommen hast. Symbolon benutzt " +
         "nichts daraus: Sie fehlen in Listen, Suche, Ausfüllen und Prüfungen. Erwartest du einen Tresor nicht, musst du " +
         "nichts tun."
-    const val OWNER_NAME_INVALID = "Dieser Name geht nicht: Er ist leer, enthält ein Leerzeichen, „/“ oder „@“ oder " +
+    const val OWNER_NAME_INVALID = "Dieser Name geht nicht: Er ist leer, enthält „/“ oder „@“ oder " +
         "gehört schon einem Kontakt."
     const val OWNER_CHANGED = "Der Server zeigt für dieses Konto jetzt einen anderen Schlüssel. Es wurde nichts " +
         "angenommen. Vergleiche die Nummer neu, bevor du es noch einmal versuchst."

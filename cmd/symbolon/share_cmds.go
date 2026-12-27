@@ -10,7 +10,6 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
@@ -26,12 +25,6 @@ func (x *device) records(tag string) ([]devicelayer.Record, error) {
 // addRecord writes a record into the personal vault.
 func (x *device) addRecord(ctx context.Context, tag, name string, fields map[string]string) error {
 	return x.layer().AddRecord(ctx, x.personal(), tag, name, fields)
-}
-
-// orgFields are the fields of an org record: the id and the genesis hash, so that a device that joins without a
-// handover can pin the org from the personal vault (PN-4, 07 §2; OI-83).
-func orgFields(ref logs.OrgRef) map[string]string {
-	return map[string]string{devicelayer.LabelOrg: ref.Org.String(), devicelayer.LabelGenesis: ref.Genesis.String()}
 }
 
 // resolveOrg returns the id of an org by its local name.
@@ -450,8 +443,8 @@ func (x *device) releaseTarget(ctx context.Context, name string) (logs.ID, error
 }
 
 func checkLocalName(name string) error {
-	if err := machine.CheckName(name); err != nil {
-		return usageErr("invalid name %q (1–64 characters, no spaces, '/' or '@')", name)
+	if err := devicelayer.CheckLocalName(name); err != nil {
+		return usageErr("invalid name %q (1–64 characters, no '/' or '@')", name)
 	}
 	return nil
 }
@@ -466,11 +459,8 @@ func (x *device) orgCreate(ctx context.Context, name string) error {
 	if _, err := x.resolveOrg(name); err == nil {
 		return cliError("an org named " + name + " exists")
 	}
-	ref, err := x.eng.CreateOrg(ctx, x.d)
+	ref, err := x.layer().CreateOrg(ctx, name)
 	if err != nil {
-		return err
-	}
-	if err := x.addRecord(ctx, devicelayer.TagOrg, name, orgFields(ref)); err != nil {
 		return err
 	}
 	fmt.Fprintf(x.e.stdout, "Created org %s (%s). Invite members with: symbolon org invite %s\n", name, shortID(ref.Org), name)
@@ -505,13 +495,13 @@ func (x *device) orgJoin(ctx context.Context, token, name string) error {
 	if err := checkLocalName(name); err != nil {
 		return err
 	}
-	if err := x.eng.JoinOrg(ctx, inv); err != nil {
-		return err
-	}
-	o, known := x.eng.Org(inv.Org.Org)
-	if old := x.orgName(inv.Org.Org); old != shortID(inv.Org.Org) {
+	old := x.orgName(inv.Org.Org)
+	recorded := old != shortID(inv.Org.Org)
+	if recorded {
 		name = old // it joined before: one record per org
-	} else if err := x.addRecord(ctx, devicelayer.TagOrg, name, orgFields(inv.Org)); err != nil {
+	}
+	known, err := x.layer().JoinOrg(ctx, inv, name, recorded)
+	if err != nil {
 		return err
 	}
 	if !known { // sync.ErrInvited: the device knows the org from an earlier membership
@@ -519,6 +509,7 @@ func (x *device) orgJoin(ctx context.Context, token, name string) error {
 			"use the org.\n", name)
 		return nil
 	}
+	o, _ := x.eng.Org(inv.Org.Org)
 	pin, _ := x.eng.Pin(o.Owner().Account)
 	fmt.Fprintf(x.e.stdout, "Joined org %s. An admin still has to admit you. The owner:\n", name)
 	x.printSafety(shortID(o.Owner().Account), pin)
@@ -666,14 +657,8 @@ func cmdGroup(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := x.eng.SetGroup(ctx, x.d, org, group, members, managers); err != nil {
+	if err := x.layer().SetGroup(ctx, org, group, pos[2], known, members, managers); err != nil {
 		return err
-	}
-	if !known {
-		if err := x.addRecord(ctx, devicelayer.TagGroup, pos[2], map[string]string{devicelayer.LabelOrg: org.String(),
-			devicelayer.LabelGroup: group.String()}); err != nil {
-			return err
-		}
 	}
 	fmt.Fprintf(x.e.stdout, "Group %s of %s has %d member(s).\n", pos[2], pos[1], len(members))
 	return nil
@@ -903,48 +888,32 @@ func cmdUnshare(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(x.e.stdout, "Removed %s from %s; the vault key was rotated. New items are out of their reach.\n",
 		tg.description, pos[0])
-	var lines []string
-	for _, id := range changed {
-		rev, err := x.eng.Open(v, logs.ID(id))
-		if err != nil {
-			continue
-		}
-		p, err := rev.Plain()
-		if err != nil {
-			continue // outside the schema (IT-13, another client's item): nothing to name
-		}
-		if p.IsTombstone() || devicelayer.IsRecord(p) {
-			continue
-		}
-		lines = append(lines, rotationLine(p))
-	}
-	if len(lines) > 0 {
-		slices.Sort(lines)
+	if exposed := x.layer().Exposed(v, changed); len(exposed) > 0 {
 		fmt.Fprintln(x.e.stdout, "They could read these items; change the secrets in them:")
-		for _, l := range lines {
-			fmt.Fprintf(x.e.stdout, "  %s\n", l)
+		for _, e := range exposed {
+			fmt.Fprintf(x.e.stdout, "  %s\n", rotationLine(e))
 		}
 	}
 	return nil
 }
 
-// rotationLine is the entry of an item in the rotation list after a revocation (konzept 7.4). An SSH key is named
-// with its type and fingerprint and the authorized_keys line to remove (spec/09 SA-17): a revocation does not
-// invalidate a copy of the key, only a new key and removing the old one from every authorized_keys does.
-func rotationLine(p *items.Plain) string {
-	if p.Type != items.TypeSSHKey {
-		return p.Title
-	}
-	k := devicelayer.SSHExposed(p)
+// rotationLine is the entry of an item in the rotation list after a revocation (konzept 7.4); an SSH key is named with its
+// type and fingerprint and the authorized_keys line to remove (spec/09 SA-17).
+func rotationLine(e devicelayer.Exposed) string {
 	switch {
-	case k.Type == "":
-		k = devicelayer.SSHExposure{Type: "(unreadable)", Fingerprint: "(fingerprint unknown)",
-			Line: "(no public key; look for the key on your hosts)"}
-	case !k.Checked:
-		k.Fingerprint += " (from the public key field, not checked against the private key)"
+	case e.Type == "":
+		return "(an item this version cannot read)"
+	case e.Type != items.TypeSSHKey:
+		return e.Title
+	case e.SSH.Line == "":
+		return e.Title + ": SSH key (unreadable); replace it (symbolon ssh-key generate) and look for the old one on your hosts"
 	}
-	return fmt.Sprintf("%s: SSH key %s %s; replace it (symbolon ssh-key generate) and remove this line from "+
-		"authorized_keys on every host and account that accepts it:\n      %s", p.Title, k.Type, k.Fingerprint, k.Line)
+	unchecked := ""
+	if !e.SSH.Checked {
+		unchecked = " (from the public key field, not checked against the private key)"
+	}
+	return fmt.Sprintf("%s: SSH key %s %s%s; replace it (symbolon ssh-key generate) and remove this line from "+
+		"authorized_keys on every host and account that accepts it:\n      %s", e.Title, e.SSH.Type, e.SSH.Fingerprint, unchecked, e.SSH.Line)
 }
 
 // revokeTargets returns the active principals of a vault that a target names.

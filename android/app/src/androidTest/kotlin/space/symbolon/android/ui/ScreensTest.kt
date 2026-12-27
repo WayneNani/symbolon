@@ -8,6 +8,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -39,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.OrgGroup
 
 /**
  * The screens on a device with the in-memory backend (no core, no Keystore): setup, pairing code, unlock, the
@@ -379,6 +382,140 @@ class ScreensTest {
         compose.onNodeWithText("Neu anpinnen").performClick()
         waitFor("mara ist neu angepinnt und geprüft.")
         waitFor("mara · geprüft")
+    }
+
+    /** A family: the admission without the number on screen, a proposal, a role, a group and an invitation (spec/05 §8). */
+    @Test
+    fun familyAdmitApproveInvite() {
+        val b = FakeBackend().apply { orgs = listOf(FakeBackend.familyOrg); unlock() }
+        openFamily(b, "Du bist Besitzer · 3 Mitglieder")
+        screen("28-family")
+        compose.onNodeWithText(FamilyTexts.ADMIT).performClick()
+        waitFor("a1b2c3d4 aufnehmen")
+        val number = FakeBackend.mara.safetyNumber
+        for (shown in listOf(number, SharingTexts.numberRows(number))) compose.onNodeWithText(shown).assertDoesNotExist()
+        compose.onNodeWithContentDescription(SharingTexts.spokenNumber(number)).assertDoesNotExist()
+        val field = hasSetTextAction() and hasText("Nummer, die dir vorgelesen wird")
+        scrollTo(field).performTextReplacement("1")
+        scrollTo(hasSetTextAction() and hasText("Name für deine Kontakte")).performTextReplacement("nora")
+        scrollTo(hasText("Vergleichen und aufnehmen")).performClick()
+        waitFor(FamilyTexts.MISMATCH)
+        screen("29-admit")
+        scrollTo(field).performTextReplacement(number)
+        scrollTo(hasText("Vergleichen und aufnehmen")).performClick()
+        waitFor("nora gehört jetzt zu „Familie“.")
+
+        scrollTo(hasText("Export erlaubt: ja → nein"))
+        screen("30-proposal")
+        scrollTo(hasContentDescription("Zustimmen: ${FamilyTexts.change(FakeBackend.keyProposal)}")).performClick()
+        waitFor("Diesem Vorschlag zustimmen?")
+        screen("31-approve")
+        compose.onNodeWithText("Zustimmen").performClick()
+        waitFor("Genug Unterschriften: Die Änderung gilt jetzt.")
+        assertTrue(b.calls.toString(), "sign o1 p2" in b.calls)
+
+        scrollTo(hasText("Rolle von mara: Mitglied")).performClick()
+        compose.onNodeWithText("Admin").performClick()
+        waitFor("mara: Rolle „Admin“ geben?")
+        compose.onNodeWithText("Rolle geben").performClick()
+        waitFor("mara hat jetzt die Rolle „Admin“.")
+        scrollTo(hasContentDescription("mara: Entfernen …"))
+        screen("32-members")
+        compose.onNodeWithContentDescription("mara: Entfernen …").performClick()
+        waitFor("mara entfernen?")
+        screen("33-remove-member")
+        compose.onNodeWithText("Abbrechen").performClick()
+
+        scrollTo(hasContentDescription("Gruppe Eltern: Bearbeiten")).performClick()
+        waitFor(FamilyTexts.GROUP_MEMBERS)
+        screen("34-group")
+        // Somebody else took kim out meanwhile: saving again must not bring kim back.
+        val kim = hasText("kim") and SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState)
+        compose.onNode(kim).assertIsOn()
+        b.org = b.org.copy(groups = b.org.groups.map { it.copy(members = listOf("me")) })
+        scrollTo(hasText("Speichern")).performClick()
+        waitFor(AppViewModel.messageOf(ErrorCode.CHANGED))
+        scrollTo(kim).assertIsOff()
+        compose.onNodeWithText("Zurück").performClick()
+        waitFor("Familie")
+        scrollTo(hasText("Einladen")).performClick()
+        waitFor(FakeBackend.INVITATION)
+        screen("35-invitation")
+        compose.onNodeWithText("Kopieren").performClick()
+        waitFor("Einladungscode kopiert. Die Zwischenablage wird nach 30 s geleert.")
+    }
+
+    /** Without an org: the empty state, an invitation, the owner's number, then the wait for the admission. */
+    @Test
+    fun familyJoin() {
+        openFamily(FakeBackend().apply { unlock() }, FamilyTexts.NONE)
+        screen("36-no-family")
+        compose.onNodeWithText(FamilyTexts.JOIN).performClick()
+        waitFor(FamilyTexts.JOIN_BODY)
+        compose.onNode(hasSetTextAction() and hasText("Einladungscode")).performTextReplacement(FakeBackend.INVITATION)
+        compose.onNode(hasSetTextAction() and hasText("Name, unter dem du sie hier siehst")).performTextReplacement("Verein")
+        screen("37-join")
+        scrollTo(hasText("Annehmen")).performClick()
+        waitFor("Sicherheitsnummer mit tom")
+        compose.onNodeWithText("Zurück").performClick()
+        waitFor(FamilyTexts.PENDING)
+        screen("38-pending")
+    }
+
+    /** A verified applicant and a group of another admin have no name here: both screens ask for one. */
+    @Test
+    fun familyAsksForMissingNames() {
+        val b = FakeBackend().apply {
+            orgs = listOf(FakeBackend.familyOrg)
+            applicant = applicant.copy(pin = "verified")
+            org = org.copy(proposals = emptyList(), groups = listOf(OrgGroup("77aa88bb99", "77aa88bb", listOf("me"), emptyList())))
+            unlock()
+        }
+        openFamily(b, FamilyTexts.APPLICANTS)
+        compose.onNodeWithText(FamilyTexts.ADMIT).performClick()
+        waitFor("Aufnehmen")
+        compose.onNodeWithText("Aufnehmen").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction() and hasText("Nummer, die dir vorgelesen wird")).assertDoesNotExist()
+        compose.onNode(hasSetTextAction() and hasText("Name für deine Kontakte")).performTextReplacement("nora meier")
+        screen("40-admit-verified")
+        compose.onNodeWithText("Aufnehmen").performClick()
+        waitFor("nora meier gehört jetzt zu „Familie“.")
+        assertTrue(b.calls.toString(), "admit o1 a1b2c3d4e5 nora meier " in b.calls)
+
+        scrollTo(hasContentDescription("Gruppe 77aa88bb: Bearbeiten")).performClick()
+        waitFor(FamilyTexts.GROUP_MEMBERS)
+        scrollTo(hasText("Speichern")).assertIsNotEnabled()
+        scrollTo(hasSetTextAction() and hasText("Name")).performTextReplacement("Kinder")
+        screen("41-group-without-name")
+        scrollTo(hasText("Speichern")).performClick()
+        waitFor("Gruppe „Kinder“ gespeichert.")
+        assertTrue(b.calls.toString(), "group o1 '77aa88bb99' Kinder me " in b.calls)
+    }
+
+    /** A stuck org offers its release and nothing else. */
+    @Test
+    fun familyRelease() {
+        val b = FakeBackend().apply {
+            orgs = listOf(FakeBackend.familyOrg)
+            org = org.copy(stuck = listOf("mara"), applicants = emptyList(), proposals = emptyList())
+            unlock()
+        }
+        openFamily(b, FamilyTexts.STUCK)
+        compose.onNodeWithText("Einladen").assertDoesNotExist()
+        screen("39-stuck")
+        compose.onNodeWithText("Freigeben …").performClick()
+        waitFor("mara freigeben?")
+        compose.onNodeWithText("Freigeben").performClick()
+        waitFor("mara freigegeben.")
+        compose.waitUntilDoesNotExist(hasText(FamilyTexts.STUCK), TIMEOUT)
+    }
+
+    private fun openFamily(b: FakeBackend, first: String) {
+        show(b)
+        waitFor("Tresor")
+        compose.onNodeWithText("Menü").performClick()
+        compose.onNodeWithText(FamilyTexts.TITLE).performClick()
+        waitFor(first)
     }
 
     private fun scrollTo(m: SemanticsMatcher): SemanticsNodeInteraction {

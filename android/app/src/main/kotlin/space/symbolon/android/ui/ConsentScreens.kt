@@ -88,7 +88,7 @@ fun AcceptOwnerScreen(vaultId: String, state: UiState, vm: AppViewModel) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name für diesen Kontakt") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
             }
-            item { Small("Ohne Leerzeichen, „/“ und „@“, höchstens 64 Zeichen. Nur du siehst ihn.") }
+            item { Small("Ohne „/“ und „@“, höchstens 64 Zeichen. Nur du siehst ihn.") }
         }
         state.acceptProblem?.let { item { Problem(it) } }
         item {

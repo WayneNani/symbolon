@@ -15,6 +15,7 @@ import (
 	"github.com/WayneNani/symbolon/core/sharelink"
 	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
+	"github.com/WayneNani/symbolon/internal/directory"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -83,6 +84,11 @@ const (
 	CodeVaultStopped Code = "vault-stopped"
 	// CodeNameTaken: a new vault or contact cannot have this name: another one has it, or it is not allowed.
 	CodeNameTaken Code = "name-taken"
+	// CodeTooFewAdmins: after the change of an org fewer owners and admins were left than have to approve one, or no owner (03
+	// OL-2).
+	CodeTooFewAdmins Code = "too-few-admins"
+	// CodeIdPLogin: the org wants a recent login at its IdP before (24 IP-14, IP-17).
+	CodeIdPLogin Code = "idp-login"
 	// CodeKeyChanged: the server shows another key for a contact than the one this device pinned (02 PN-3, crypto.ErrKeyChanged).
 	// Nothing was done; the user compares the safety number again.
 	CodeKeyChanged Code = "key-changed"
@@ -142,10 +148,16 @@ var codeMap = []struct {
 	{client.ErrStorageFull, CodeStorageFull}, // before ErrRateLimited, which it matches
 	{sync.ErrRateLimited, CodeQuota},
 	{sync.ErrNoPairingWindow, CodeNoPairingWindow}, // before ErrForbidden, which it matches
-	{sync.ErrStale, CodeInvalid},
+	{sync.ErrStale, CodeChanged},
+	{sync.ErrIdPLogin, CodeIdPLogin},
 	{sync.ErrMachines, CodeInvalid},
 	{sync.ErrExpired, CodeInvalid},
 	{logs.ErrUnsupportedPolicy, CodeInvalid},
+	{devicelayer.ErrPolicyValue, CodeInvalid},
+	{directory.ErrConfig, CodeInvalid},
+	{directory.ErrFormat, CodeInvalid},
+	{directory.ErrGroup, CodeNotFound},
+	{directory.ErrHTTP, CodeUnavailable},
 	{logs.ErrPolicy, CodeInvalid},
 	{sync.ErrForbidden, CodeInvalid},
 	{sync.ErrMissing, CodeWithheld},

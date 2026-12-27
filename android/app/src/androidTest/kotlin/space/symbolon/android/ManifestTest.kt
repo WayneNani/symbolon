@@ -1,7 +1,9 @@
 package space.symbolon.android
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -66,6 +68,14 @@ class ManifestTest {
             ),
             exported,
         )
+    }
+
+    /** A security key that is a keyboard as well must not start the activity anew (docs/android.md, "Security Keys"). */
+    @Test
+    fun aKeyboardLeavesTheActivityAlone() {
+        val a = pm.getActivityInfo(ComponentName(pkg, "space.symbolon.android.ui.MainActivity"), 0)
+        val keyboard = ActivityInfo.CONFIG_KEYBOARD or ActivityInfo.CONFIG_KEYBOARD_HIDDEN or ActivityInfo.CONFIG_NAVIGATION
+        assertEquals(keyboard, a.configChanges and keyboard)
     }
 
     @Test

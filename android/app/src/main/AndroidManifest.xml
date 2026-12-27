@@ -63,8 +63,11 @@
         android:theme="@style/Theme.Symbolon"
         tools:ignore="GoogleAppIndexingWarning">
 
+        <!-- configChanges: many security keys are a keyboard as well. Before Android 17 plugging one in would start the
+             activity anew and lose what the user has typed. -->
         <activity
             android:name=".ui.MainActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:launchMode="singleTask"
             android:excludeFromRecents="false"

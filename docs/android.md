@@ -410,8 +410,10 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   „Geräte und Konto“ → „Security Key hinzufügen …“ trägt einen neuen ein (zwei Berührungen). `platform/AndroidUsb`
   reicht nur 64-Byte-Berichte weiter und öffnet nur HID-Interfaces mit Unterklasse und Protokoll 0, nie Tastaturen oder
   Mäuse. Android fragt je Gerät um Erlaubnis, erst nach „Weiter“; Einstecken startet nichts. Die PIN erscheint, wenn der
-  Schlüssel sie verlangt, und wird nach jedem Versuch geleert. Ist die Herkunft nicht bestätigt (SK-4a,
-  `security-key-unconfirmed`), wird nichts eingetragen; erst „Trotzdem hinzufügen“ in der Rückfrage versucht es noch
+  Schlüssel sie verlangt, und wird nach jedem Versuch geleert. Viele Schlüssel sind auch eine Tastatur: Android blendet dann
+  womöglich die Bildschirmtastatur aus (geprüft mit Android 17; den YubiKey mit allen Funktionen, `1050:0407`, nimmt es aus).
+  Die PIN tippt man deshalb auch bei abgezogenem Schlüssel; `configChanges` im Manifest erhält dabei die
+  Eingaben. Ist die Herkunft nicht bestätigt (SK-4a, `security-key-unconfirmed`), wird nichts eingetragen; erst „Trotzdem hinzufügen“ in der Rückfrage versucht es noch
   einmal, mit neuer PIN-Eingabe und zwei Berührungen. NFC gibt es noch nicht.
 - **Notfallzugang** (spec/12): einrichten, abschließen, aufheben, für jemand anderen anfragen, ablehnen und freigeben, wie
   in der Desktop-App ([desktop.md](desktop.md) „Notfallzugang“). Freigegeben wird genau die gezeigte Anfrage, nach eigenem
@@ -668,7 +670,7 @@ Auf einem Gerät mit Android 11 oder neuer (Debug-APK: `adb install android/app/
 19. Security Key per USB (USB-C, und USB-A mit Adapter): in „Geräte und Konto“ hinzufügen, dann ein zweites Handy damit
     anmelden. Dabei prüfen: Die Frage von Android erscheint erst nach „Weiter“, Ablehnen wird gesagt; falsche PIN;
     „Abbrechen“ während des Blinkens (es hört auf); Ausstecken während des Blinkens; die App sperren; ein Schlüssel, der auch
-    Tastatur ist (YubiKey), tippt danach wieder.
+    Tastatur ist (YubiKey), tippt danach wieder. Die PIN bei abgezogenem Schlüssel tippen: Name und PIN bleiben stehen.
 20. Zugriff auf Zeit (Testserver, Tresor einer Organisation, zwei Konten): mit der Kennung anfragen, auf dem anderen Handy
     mit weniger Recht und Ende zulassen; nach dem Ende fehlt der Tresor. Einen Notfallzugriff am Computer einrichten,
     anfragen und widersprechen, vor und nach der Wartezeit.

@@ -108,8 +108,9 @@ class UsbKeysTest {
         val k = keys.open(0)
         assertArrayEquals(byteArrayOf(6, 7, 8), k.descriptor())
         k.write(ByteArray(64))
-        port.reads += listOf(null, 64)
+        port.reads += listOf(null, 0, 64)
         assertEquals(0, k.read(200).size) // the timeout: the core asks again
+        assertEquals(0, k.read(200).size) // an empty transfer as well
         assertArrayEquals(ByteArray(64) { 9 }, k.read(200))
         k.close()
         assertEquals(1, port.closed)
@@ -119,8 +120,8 @@ class UsbKeysTest {
     fun aShortReportOrAnUnpluggedKeyIsAnError() {
         keys.prepare()
         val k = keys.open(0)
-        port.reads += listOf(63, 0, -1)
-        repeat(3) { assertThrows(Exception::class.java) { k.read(200) } }
+        port.reads += listOf(63, -1)
+        repeat(2) { assertThrows(Exception::class.java) { k.read(200) } }
         assertTrue(port.reads.isEmpty())
         for (n in listOf(-1, 63)) {
             port.written = n

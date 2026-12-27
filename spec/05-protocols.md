@@ -717,7 +717,8 @@ held the member's TKs. Grants and rotations always use the member's current iden
   hands over out of band is the text `symbolon-org:` ‖ lowercase unpadded base32(org id ‖ genesis entry hash ‖
   secret). The invitee pins the `OrgRef` from the invitation (PN-4: a server-made org or another genesis is
   refused), redeems the secret (it becomes a mirror member and can read the org log) and pins the owner named by the
-  genesis (`tofu`); its mirror role is `invited` (SH-2). An admin lists the accounts that redeemed (a hint), compares
+  genesis (`tofu`); its mirror role is `invited` (SH-2). Redeeming again is refused, but a client whose first answer was
+  lost joins when the server lists it as invited. An admin lists the accounts that redeemed and are `invited` (a hint), compares
   their safety numbers and appends `add-member` (role member), then moves the mirror role to `member` (a follow-up,
   SH-9). Admins are made with `set-role` in the quorum format (OL-6, SH-10).
   **Joining again.** A device that knows the org's log from an earlier membership gets less than its high-water mark until

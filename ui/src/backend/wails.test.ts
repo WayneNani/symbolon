@@ -118,6 +118,23 @@ const adminCases: [keyof AdminBackend, string, unknown[]][] = [
   ['approveProposal', 'ApproveProposal', ['o', 'p']],
   ['withdrawProposal', 'WithdrawProposal', ['o', 'p', true]],
   ['releaseOrg', 'ReleaseOrg', ['o']],
+  ['createOrg', 'CreateOrg', ['Familie']],
+  ['joinOrg', 'JoinOrg', ['symbolon-org:a', 'Familie']],
+  ['invite', 'InviteMember', ['o']],
+  ['copyInvitation', 'CopyInvitation', ['symbolon-org:a']],
+  ['meetApplicant', 'MeetApplicant', ['o', 'a']],
+  ['admit', 'AdmitMember', ['o', 'a', 'Familie', '1 2']],
+  ['setRole', 'SetMemberRole', ['o', 'a', 'admin']],
+  ['removeMember', 'RemoveMember', ['o', 'a']],
+  ['previewOffboard', 'PreviewOffboard', ['o', 'a']],
+  ['offboard', 'OffboardMember', ['o', 'a']],
+  ['setGroup', 'SetOrgGroup', ['o', '', 'Familie', ['a'], []]],
+  ['previewPolicy', 'PreviewOrgPolicy', ['o', { export: 'false' }]],
+  ['proposePolicy', 'ProposeOrgPolicy', ['o']],
+  ['setThreshold', 'SetOrgThreshold', ['o', 2]],
+  ['grantVaultAdmins', 'GrantVaultAdmins', ['o']],
+  ['compareDirectory', 'CompareDirectory', ['o', { names: 'mia', url: '', group: '', token: '' }]],
+  ['resetIdP', 'ResetIdPAccount', ['o', 'a']],
 ];
 
 /** The LinksBackend methods (OI-170) and the arguments each one passes through. */

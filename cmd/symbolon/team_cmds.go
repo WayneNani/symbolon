@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -103,68 +101,25 @@ func (x *device) proposeThreshold(ctx context.Context, name string, o *logs.OrgL
 	return nil
 }
 
-// policyKinds are the value kinds of the policy keys of v1 (13 PO-2).
-var policyKinds = map[string]string{
-	logs.PolicyShareLinks: "text", logs.PolicyShareLinkMaxDays: "uint", logs.PolicyShareLinkMaxViews: "uint",
-	logs.PolicyMinClient: "uint", logs.PolicyDeviceStorage: "text", logs.PolicySSHConfirm: "bool",
-	logs.PolicyBreachCheck: "bool", logs.PolicyExport: "bool", logs.PolicyAdminAccess: "bool",
-	logs.PolicyIcons: "text",
-}
-
-// policyValue encodes the value of a policy key given on the command line.
-func policyValue(key, value string) ([]byte, error) {
-	var v any
-	switch policyKinds[key] {
-	case "text":
-		v = value
-	case "uint":
-		n, err := strconv.ParseUint(value, 10, 64)
-		if err != nil {
-			return nil, usageErr("%s takes a number", key)
-		}
-		v = n
-	case "bool":
-		b, err := strconv.ParseBool(value)
-		if err != nil {
-			return nil, usageErr("%s takes true or false", key)
-		}
-		v = b
-	default:
-		return nil, usageErr("unknown policy key %q", key)
-	}
-	return cbor.Marshal(v)
-}
-
 // proposePolicy builds the new policy from the current one and the changes, shows every setting that changes with its
 // value before and after, and proposes it on the position it was compared with: a policy that another admin changed
 // meanwhile is not replaced unseen (13 QR-3).
 func (x *device) proposePolicy(ctx context.Context, name string, o *logs.OrgLog, args []string) error {
 	org, base, cur := o.ID().ID, o.Head(), o.Policy()
-	if err := cur.Supported(); err != nil {
-		return err // a policy this client does not fully know is not rewritten by it (PO-4)
-	}
-	body := cur.Body()
+	values := map[string]string{}
 	for _, kv := range args {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok {
 			return usageErr("policy changes are key=value")
 		}
-		b, err := policyValue(k, v)
-		if k == logs.PolicyIdP {
-			b, err = idpPolicyValue(v) // spec/24 IP-4 (idp_cmds.go)
-		}
-		if err != nil {
-			return err
-		}
-		body.Policy[k] = b
-		if b == nil {
-			delete(body.Policy, k) // idp=none: no IdP requirement
-		}
+		values[k] = v
 	}
-	raw, _ := cbor.Marshal(body) // a map of encoded values
-	p, err := logs.DecodePolicy(raw)
+	p, err := devicelayer.PolicyWith(cur, values)
+	if errors.Is(err, devicelayer.ErrPolicyValue) {
+		return usageErr("%s", describe(err))
+	}
 	if err != nil {
-		return usageErr("invalid policy value (13 PO-2): %s", describe(err))
+		return err
 	}
 	settings, err := o.PolicyChange(p)
 	if err != nil {
@@ -175,7 +130,7 @@ func (x *device) proposePolicy(ctx context.Context, name string, o *logs.OrgLog,
 	if !yes(x.e, "Propose this policy (quorum change)? [y/N] ") {
 		return sync.ErrDeclined
 	}
-	q, err := x.eng.SetPolicyAt(ctx, x.d, org, base, p)
+	q, err := x.eng.SetPolicy(ctx, x.d, org, p, base)
 	if errors.Is(err, sync.ErrStale) {
 		return fmt.Errorf("%w while you were deciding, nothing was signed; run the command again and compare the "+
 			"settings", err)
@@ -383,7 +338,7 @@ func (x *device) orgWithdraw(ctx context.Context, name, prefix string, cancel bo
 
 // orgInvitations lists open and redeemed invitations (a server hint, 13 AV-2).
 func (x *device) orgInvitations(ctx context.Context, name string) error {
-	org, o, err := x.syncedOrg(ctx, name)
+	org, _, err := x.syncedOrg(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -397,11 +352,7 @@ func (x *device) orgInvitations(ctx context.Context, name string) error {
 	}
 	for _, inv := range invs {
 		state := "open"
-		switch {
-		case inv.RedeemedBy == (logs.ID{}):
-		case member(o, inv.RedeemedBy):
-			state = "redeemed by " + x.accountName(inv.RedeemedBy) + ", admitted"
-		default:
+		if inv.RedeemedBy != (logs.ID{}) {
 			state = "redeemed by " + x.accountName(inv.RedeemedBy) + ", waiting: symbolon org admit " + name
 		}
 		fmt.Fprintf(x.e.stdout, "%s  %s\n", shortID(inv.ID), state)
@@ -557,106 +508,6 @@ func (x *device) orgOffboard(ctx context.Context, name, who string) error {
 	return x.printOffboarding(org, id, who)
 }
 
-// offboardVaults revokes the member from every org vault this device administers and records the rotation list. A
-// vault from which the member is already revoked gets its list recorded if no record holds it yet (OB-2: a run that
-// broke off between the revoke and the record), so the list does not depend on which run revoked.
-func (x *device) offboardVaults(ctx context.Context, org, id logs.ID) error {
-	vaults, err := x.orgVaults(org)
-	if err != nil {
-		return err
-	}
-	vaults = append(vaults, x.ownedBy(org, x.held)...) // also one that does not validate (04 HD-12)
-	done, err := x.offboarded(org, id)
-	if err != nil {
-		return err
-	}
-	own := x.d.Log().Account()
-	for _, v := range vaults {
-		vl := x.eng.VaultLog(v)
-		if r, _ := vl.RoleAt(id, vl.Head()); r == logs.RoleNone {
-			if err := x.recordRevoked(ctx, org, id, v, done); err != nil {
-				return err
-			}
-			continue
-		}
-		if r, _ := vl.RoleAt(own, vl.Head()); r != logs.RoleAdmin {
-			fmt.Fprintf(x.e.stdout, "%s keeps access to %s until one of its admins (%s) offboards it.\n",
-				x.accountName(id), x.vaultName(v), strings.Join(x.vaultAdmins(vl), ", "))
-			continue
-		}
-		changed, err := x.revoke(ctx, v, []logs.ID{id})
-		if err != nil {
-			return fmt.Errorf("vault %s: %w", x.vaultName(v), err)
-		}
-		fmt.Fprintf(x.e.stdout, "Revoked %s from %s; the vault key was rotated.\n", x.accountName(id), x.vaultName(v))
-		if err := x.recordRotation(ctx, org, id, v, changed); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// recordRevoked records the rotation list of a vault from which the own account revoked the member when no
-// offboarding record of this member holds that vault yet (done): the list is derived from the validated log and the
-// accepted head, not from whether this run revoked (OB-2; a run that broke off between the revoke and the record).
-// It names every item of the accepted head (05 RV-1), as the revoke would have, also items added after the
-// revocation (a superset is safe). A vault from which another admin revoked the member is that admin's record.
-func (x *device) recordRevoked(ctx context.Context, org, id, v logs.ID, done map[logs.ID]bool) error {
-	if done[v] {
-		return nil
-	}
-	if !revokedBy(x.eng.VaultLog(v), id, x.d.Log().Account()) {
-		return nil
-	}
-	var all []items.ID
-	for _, t := range x.eng.VaultState(v).Triples() {
-		all = append(all, t.Item)
-	}
-	return x.recordRotation(ctx, org, id, v, all)
-}
-
-// revokedBy reports whether the last revoke of principal in a validated vault log was signed by account (vault-log
-// entries carry one signer).
-func revokedBy(vl *logs.VaultLog, principal, account logs.ID) bool {
-	by := false
-	for _, e := range vl.Entries() {
-		if e.Type != logs.TypeRevoke {
-			continue
-		}
-		var b logs.RevokeBody
-		_ = cbor.Unmarshal(e.Body, &b) // validated by the replay (VL-3)
-		if b.Principal != principal {
-			continue
-		}
-		by = e.Signers[0].Account == account
-	}
-	return by
-}
-
-// recordRotation stores the rotation list of a vault for an offboarded member in the personal vault (OB-2).
-func (x *device) recordRotation(ctx context.Context, org, id, v logs.ID, changed []items.ID) error {
-	lines := x.rotationLines(v, changed)
-	return x.addRecord(ctx, devicelayer.TagOffboarding, x.storedVaultName(v), map[string]string{devicelayer.LabelOrg: org.String(),
-		devicelayer.LabelMember: id.String(), devicelayer.LabelVault: v.String(), devicelayer.LabelRotation: strings.Join(lines, "\n")})
-}
-
-// offboarded returns the vaults that the offboarding records of the member already hold.
-func (x *device) offboarded(org, id logs.ID) (map[logs.ID]bool, error) {
-	rs, err := x.records(devicelayer.TagOffboarding)
-	if err != nil {
-		return nil, err
-	}
-	out := map[logs.ID]bool{}
-	for _, r := range rs {
-		if !x.offboardingOf(r, org, id) {
-			continue
-		}
-		v, _ := r.ID(devicelayer.LabelVault) // own records carry the field
-		out[v] = true
-	}
-	return out, nil
-}
-
 // vaultAdmins names the admins of a vault.
 func (x *device) vaultAdmins(vl *logs.VaultLog) []string {
 	var out []string
@@ -668,25 +519,32 @@ func (x *device) vaultAdmins(vl *logs.VaultLog) []string {
 	return out
 }
 
-// rotationLines are the lines of the rotation list for the items of a vault (05 §9 step 3, SSH keys: 09 SA-17).
-func (x *device) rotationLines(v logs.ID, changed []items.ID) []string {
-	var lines []string
-	for _, id := range changed {
-		rev, err := x.eng.Open(v, logs.ID(id))
-		if err != nil {
-			continue
-		}
-		p, err := rev.Plain()
-		if err != nil {
-			continue
-		}
-		if devicelayer.IsRecord(p) {
-			continue
-		}
-		lines = append(lines, rotationLine(p))
+// offboardVaults removes the member from every org vault this device administers (devicelayer.Session.OffboardVault).
+func (x *device) offboardVaults(ctx context.Context, org, id logs.ID) error {
+	vaults, err := x.orgVaults(org)
+	if err != nil {
+		return err
 	}
-	slices.Sort(lines)
-	return lines
+	vaults = append(vaults, x.ownedBy(org, x.held)...) // also one that does not validate (04 HD-12)
+	records, err := x.records(devicelayer.TagOffboarding)
+	if err != nil {
+		return err
+	}
+	for _, v := range vaults {
+		r, err := x.layer().OffboardVault(ctx, org, id, devicelayer.Vault{ID: v, Name: x.storedVaultName(v)}, records,
+			func() ([]items.ID, error) { return x.revoke(ctx, v, []logs.ID{id}) })
+		if r.Kept {
+			fmt.Fprintf(x.e.stdout, "%s keeps access to %s until one of its admins (%s) offboards it.\n",
+				x.accountName(id), x.vaultName(v), strings.Join(x.vaultAdmins(x.eng.VaultLog(v)), ", "))
+		}
+		if r.Revoked {
+			fmt.Fprintf(x.e.stdout, "Revoked %s from %s; the vault key was rotated.\n", x.accountName(id), x.vaultName(v))
+		}
+		if err != nil {
+			return fmt.Errorf("vault %s: %w", x.vaultName(v), err)
+		}
+	}
+	return nil
 }
 
 // printOffboarding prints the rotation list of every vault revoked for the member so far (13 OB-2).
@@ -696,16 +554,9 @@ func (x *device) printOffboarding(org, id logs.ID, who string) error {
 		return err
 	}
 	var lines []string
-	for _, r := range rs {
-		if !x.offboardingOf(r, org, id) {
-			continue
-		}
-		for _, f := range r.Fields {
-			if f.Label == devicelayer.LabelRotation && f.Value != "" {
-				for l := range strings.SplitSeq(f.Value, "\n") {
-					lines = append(lines, r.Name+": "+l)
-				}
-			}
+	for _, r := range devicelayer.Offboardings(rs, org, id) {
+		for _, e := range devicelayer.Rotation(r) {
+			lines = append(lines, r.Name+": "+rotationLine(e))
 		}
 	}
 	if len(lines) == 0 {
@@ -717,14 +568,6 @@ func (x *device) printOffboarding(org, id logs.ID, who string) error {
 		fmt.Fprintf(x.e.stdout, "  %s\n", l)
 	}
 	return nil
-}
-
-// offboardingOf reports whether an offboarding record belongs to the org and member (records are the own, so their
-// fields are well-formed).
-func (x *device) offboardingOf(r devicelayer.Record, org, id logs.ID) bool {
-	o, _ := r.ID(devicelayer.LabelOrg)
-	m, _ := r.ID(devicelayer.LabelMember)
-	return o == org && m == id
 }
 
 // ---- Policy enforcement in the commands (13 PO-6) ----

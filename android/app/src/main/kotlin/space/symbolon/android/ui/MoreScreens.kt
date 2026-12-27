@@ -63,14 +63,14 @@ internal fun Problem(text: String) = Text(text, color = MaterialTheme.colorSchem
 
 /** A check box with its label as one touch target (TalkBack reads label and state together). */
 @Composable
-internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, spoken: String = text, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
             .padding(vertical = 8.dp),
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-        Text(text, Modifier.padding(start = 8.dp))
+        Text(text, Modifier.padding(start = 8.dp).semantics { contentDescription = spoken })
     }
 }
 

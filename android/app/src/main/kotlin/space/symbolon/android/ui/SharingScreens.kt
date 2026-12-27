@@ -104,7 +104,7 @@ fun AccessScreen(state: UiState, vm: AppViewModel) {
 }
 
 @Composable
-private fun HolderRow(title: String, content: @Composable () -> Unit) {
+internal fun HolderRow(title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
         content()
@@ -118,7 +118,7 @@ private fun MemberRow(m: VaultMember, a: VaultAccess, busy: Boolean, vm: AppView
         Small(SharingTexts.memberRole(m))
         SharingTexts.via(m, a.groups)?.let { Small(it) }
         Row {
-            CompareButton(m, busy, vm)
+            CompareButton(m.id, m.name, m.pin, busy, vm)
             if (a.manage) RemoveButton(m, busy, vm)
         }
     }
@@ -126,10 +126,10 @@ private fun MemberRow(m: VaultMember, a: VaultAccess, busy: Boolean, vm: AppView
 
 /** Opens the safety number of an account that nobody compared yet. */
 @Composable
-private fun CompareButton(m: VaultMember, busy: Boolean, vm: AppViewModel) {
-    if (m.pin == "verified") return
-    TextButton(onClick = { vm.openContact(m.id) }, enabled = !busy,
-        modifier = Modifier.semantics { contentDescription = "Sicherheitsnummer mit ${m.name} vergleichen" },
+internal fun CompareButton(id: String, name: String, pin: String, busy: Boolean, vm: AppViewModel) {
+    if (pin == "verified") return
+    TextButton(onClick = { vm.openContact(id) }, enabled = !busy,
+        modifier = Modifier.semantics { contentDescription = "Sicherheitsnummer mit $name vergleichen" },
     ) { Text("Vergleichen") }
 }
 
@@ -176,7 +176,7 @@ fun AddMemberScreen(state: UiState, vm: AppViewModel) {
                 items(who.people) { m ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(SharingTexts.groupMember(m, who), Modifier.weight(1f))
-                        CompareButton(m, state.busy, vm)
+                        CompareButton(m.id, m.name, m.pin, state.busy, vm)
                     }
                 }
             }

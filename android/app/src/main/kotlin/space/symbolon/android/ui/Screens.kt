@@ -102,6 +102,7 @@ fun SymbolonScreens(
                     Screen.Contacts -> ContactsScreen(state, vm)
                     is Screen.NewContact -> NewContactScreen(state, vm)
                     is Screen.Contact -> ContactScreen(screen.id, state, vm)
+                    is OrgScreen -> OrgScreens(screen, state, vm)
                 }
             }
             state.removed?.let { RemovedDialog(it, vm::closeRemoved) }
@@ -169,6 +170,7 @@ private fun ConfirmDialog(c: Confirm, confirm: () -> Unit, dismiss: () -> Unit) 
         )
         is Confirm.RevokeAgent -> Texts.revokeAgentQuestion(c.agent)
         is Confirm.Unshare -> SharingTexts.unshareQuestion(c)
+        is OrgConfirm -> FamilyTexts.question(c)
         is Confirm.Decide -> Texts.decideQuestion(c.alert)
         Confirm.NewState -> Triple(
             "Mit dem Stand des Servers neu beginnen?",
@@ -331,6 +333,7 @@ private fun VaultMenu(state: UiState, vm: AppViewModel) {
         DropdownMenuItem(text = { Text("Neuer Eintrag") }, onClick = { open = false; vm.newItem() })
         DropdownMenuItem(text = { Text("Neuer Tresor") }, onClick = { open = false; vm.openNewVault() })
         DropdownMenuItem(text = { Text(SharingTexts.CONTACTS) }, onClick = { open = false; vm.openContacts() })
+        DropdownMenuItem(text = { Text(FamilyTexts.TITLE) }, onClick = { open = false; vm.openOrgs() })
         DropdownMenuItem(
             text = {
                 val n = state.agents.size

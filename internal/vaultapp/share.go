@@ -269,10 +269,7 @@ func (s *session) shareGroup(ctx context.Context, vaultID, orgID, groupID string
 	}
 	org, _ := parseID(orgID)
 	group, _ := parseID(groupID)
-	_, err = s.eng.GrantGroup(ctx, s.d, v, org, group, r, ids(shown))
-	if errors.Is(err, sync.ErrStale) {
-		return CodeChanged
-	}
+	_, err = s.eng.GrantGroup(ctx, s.d, v, org, group, r, ids(shown)) // sync.ErrStale is CodeChanged
 	return err
 }
 

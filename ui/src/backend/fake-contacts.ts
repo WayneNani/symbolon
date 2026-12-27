@@ -45,11 +45,6 @@ export class FakeContacts implements ContactsBackend {
   /** What checkContact reports per account (default: current); test hook and preview. */
   checks = new Map<string, ContactCheck>();
 
-  /** Test hook: the device no longer pins an account. */
-  forget(accountId: string): void {
-    this.contacts = this.contacts.filter((c) => c.accountId !== accountId);
-  }
-
   private guard(): void {
     if (this.locked()) {
       throw new BackendError('locked');

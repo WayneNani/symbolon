@@ -134,6 +134,7 @@ class LockDuringActionTest {
             go { openContacts() }
             go { openContact("c1") }
         }
+        fun family() = go { openOrgs() }
         fun go(f: AppViewModel.() -> Unit) {
             vm.f()
             settle()
@@ -161,6 +162,8 @@ class LockDuringActionTest {
     private val owed = Alert("x", "broken-chain", "alarm", "", "Haushalt", "invalid", emptyList(), "", "", "complete")
 
     private val shared: FakeBackend.() -> Unit = { vaults = vaults + FakeBackend.householdVault }
+
+    private val inFamily: FakeBackend.() -> Unit = { orgs = listOf(FakeBackend.familyOrg) }
 
     private val cases = listOf(
         Case("open") { vm.open("v:1") },
@@ -224,6 +227,21 @@ class LockDuringActionTest {
         Case("acceptResolution", { contact(); go { checkContact() } }, { check = ContactCheck("forked", "", 3, "ab", 5) }) {
             vm.acceptResolution()
         },
+        Case("openOrgs", backend = inFamily) { vm.openOrgs() },
+        Case("openOrg", { family() }, inFamily) { vm.openOrg("o1") },
+        Case("createOrg", { family(); vm.openCreateOrg() }, inFamily) { vm.createOrg("Verein") },
+        Case("joinOrg", { family(); vm.openJoinOrg() }, inFamily) { vm.joinOrg(FakeBackend.INVITATION, "Verein") },
+        Case("invite", { family() }, inFamily) { vm.invite() },
+        Case("copyInvitation", { family(); go { invite() } }, inFamily) { vm.copyInvitation() },
+        Case("meetApplicant", { family() }, inFamily) { vm.meetApplicant("a1b2c3d4e5") },
+        Case("admit", { family(); go { meetApplicant("a1b2c3d4e5") } }, inFamily) { vm.admit("mara", FakeBackend.mara.safetyNumber) },
+        Case("admit", { family(); go { meetApplicant("a1b2c3d4e5") } }, inFamily) { vm.admit("mara", "1") },
+        Case("confirm", { family(); vm.askRole("c1", "admin") }, inFamily) { vm.confirm() },
+        Case("confirm", { family(); vm.askRemoveMember("c1") }, inFamily) { vm.confirm() },
+        Case("confirm", { family(); vm.askApprove(FakeBackend.policyProposal) }, inFamily) { vm.confirm() },
+        Case("confirm", { family(); vm.askWithdraw(FakeBackend.policyProposal, true) }, inFamily) { vm.confirm() },
+        Case("confirm", { family(); vm.askRelease() }, { inFamily(); org = org.copy(stuck = listOf("mara")) }) { vm.confirm() },
+        Case("saveGroup", { family(); vm.openGroup("g1") }, inFamily) { vm.saveGroup("Eltern", listOf("c1"), emptyList()) },
         Case("openHistory", { item() }) { vm.openHistory() },
         Case("compare", { item(); go { openHistory() } }) { vm.compare(0) },
         Case("toggleDiffValue", { item(); go { openHistory() }; go { compare(0) } }) { vm.toggleDiffValue("0") },
@@ -317,7 +335,7 @@ class LockDuringActionTest {
         assertEquals(what, Screen.Locked, s.screen)
         assertEquals(what, s.locked(), s)
         assertFalse(what, s.busy)
-        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "mara", "Eltern", "Zwischenablage")) {
+        for (name in listOf("Mail", "s3cret", "Rechnung", "Tablet", "claude-ci", "Haushalt", "mara", "Eltern", "Familie", "Verein", "Zwischenablage")) {
             assertFalse("$what: ${s.message}", s.message.orEmpty().contains(name))
         }
         assertFalse(what, s.toString().contains("Mail"))
@@ -337,8 +355,10 @@ class LockDuringActionTest {
     @Test
     fun everyActionIsInTheTable() {
         val own = setOf("unlock", "lock", "startPairing", "cancelPairing") // tested below
-        val actions = AppViewModel::class.java.declaredMethods
+        val family = Class.forName("space.symbolon.android.ui.FamilyActionsKt")
+        val actions = (AppViewModel::class.java.declaredMethods + family.declaredMethods)
             .filter { Modifier.isPublic(it.modifiers) && !it.isSynthetic && it.returnType == Job::class.java }
+            .filter { '$' !in it.name } // an internal function
             .map { it.name }.toSet()
         assertTrue(actions.size > 30)
         assertEquals(emptySet<String>(), actions - own - cases.map { it.name }.toSet())
@@ -386,7 +406,10 @@ class LockDuringActionTest {
             { scanned("SYMBOLON:PAIR:GOOD-CODE") }, { back() }, { editItem() }, { openShare() }, { newItem() },
             { search("m") }, { open("v:1") }, { openAlerts() }, { openAgents() }, { agentsRequested() }, { resumed() },
             { askPurge("v:1") }, { askRevokeLink("l1") }, { setAcceptChecked(true) }, { showVault("v") }, { openNewVault() },
-            { openAddMember() }, { chooseMember(Person("c2"), "read") }, { askUnshare(Person("c1")) }, { openNewContact() }, { edit { it.addField("text") } })
+            { openAddMember() }, { chooseMember(Person("c2"), "read") }, { askUnshare(Person("c1")) }, { openNewContact() },
+            { openCreateOrg() }, { openJoinOrg() }, { openGroup("g1") }, { askRole("c1", "admin") }, { askRemoveMember("c1") },
+            { askApprove(FakeBackend.policyProposal) }, { askWithdraw(FakeBackend.policyProposal, false) }, { askRelease() },
+            { edit { it.addField("text") } })
         events.forEachIndexed { i, event ->
             go(event)
             val s = vm.state.value

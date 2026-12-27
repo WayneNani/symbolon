@@ -243,6 +243,62 @@ interface VaultBackend {
     /** The server's newest access records of a vault, newest first; only for its admins. */
     fun vaultReads(vaultId: String): List<VaultRead>
 
+    // Families and organisations (spec/05 §8, spec/13 §4).
+
+    /** The orgs of the account, also those that did not admit it yet. */
+    fun orgs(): List<Org>
+
+    /**
+     * An org that admitted the account. Changes of the org, [approveProposal] and [releaseOrg] apply to what the last answer
+     * of this call held; [ErrorCode.CHANGED]: the org is another one by now.
+     */
+    fun org(id: String): OrgView
+
+    /** Founds an org and returns its id; [ErrorCode.NAME_TAKEN]: the name does not work. */
+    fun createOrg(name: String): String
+
+    /**
+     * Redeems an invitation; [name] is the local name of the org. [ErrorCode.INVALID]: no invitation;
+     * [ErrorCode.NOT_FOUND]: used or over; [ErrorCode.NAME_TAKEN]: the name does not work.
+     */
+    fun joinOrg(invitation: String, name: String): OrgJoined
+
+    /** Creates an invitation, valid once and for 7 days. */
+    fun inviteMember(orgId: String): String
+
+    /** Copies an invitation (marked sensitive) and returns the seconds after which it is cleared. */
+    fun copyInvitation(invitation: String): Int
+
+    /** Pins an applicant, so that the safety number can be compared; [ErrorCode.KEY_CHANGED]: known with another key. */
+    fun meetApplicant(orgId: String, accountId: String): Contact
+
+    /**
+     * Admits an applicant with the [number] this person read out ([ErrorCode.INVALID] if it differs), "" for a verified
+     * contact; [name] is the contact name of an account that has none.
+     */
+    fun admitMember(orgId: String, accountId: String, name: String, number: String)
+
+    /** Gives a member the role "owner", "admin" or "member"; [ErrorCode.TOO_FEW_ADMINS] if too few would be left. */
+    fun setMemberRole(orgId: String, accountId: String, role: String): Approval
+
+    /** Removes a member from the org alone: the vaults this account holds stay with it (spec/05 OL-5). */
+    fun removeMember(orgId: String, accountId: String): Approval
+
+    /**
+     * Sets the members and managers (account ids) of a group; [groupId] is "" for a new one. [name] counts for a group that
+     * has none on this account's devices.
+     */
+    fun setOrgGroup(orgId: String, groupId: String, name: String, members: List<String>, managers: List<String>)
+
+    /** Signs a proposal (spec/13 QR-5). */
+    fun approveProposal(orgId: String, proposalId: String): Approval
+
+    /** Deletes a proposal at the server; with [cancel] no signature for it can be used later (spec/13 QR-7). */
+    fun withdrawProposal(orgId: String, proposalId: String, cancel: Boolean)
+
+    /** Releases the accounts that [OrgView.stuck] named (spec/03 AN-4). */
+    fun releaseOrg(orgId: String)
+
     /** The table that opens the hints of pings while the app is locked (AG-30). It holds keys: stored encrypted only. */
     fun agentHints(): ByteArray
 
@@ -465,6 +521,84 @@ data class WaitingChange(val seq: Long, val account: String)
 /** An access record of the server; [who] is an account, or a machine by its short id. */
 data class VaultRead(val at: String, val who: String, val machine: Boolean, val kind: String, val title: String)
 
+/** An org of the account; [role] is "owner", "admin", "member" or "waiting" (for the admission). */
+data class Org(val id: String, val name: String, val role: String)
+
+/** A member of an org, or an applicant ([role] and [pin] "" then). [pin] is "me" for the own account. */
+data class OrgMember(val id: String, val name: String, val role: String = "", val pin: String = "", val devices: Int = 0)
+
+/** A group of an org; [members] and [managers] are account ids. */
+data class OrgGroup(val id: String, val name: String, val members: List<String>, val managers: List<String>) {
+    /** False for a group that another admin made: the start of its id stands for a name here. */
+    val named: Boolean get() = !id.startsWith(name)
+}
+
+/** A setting of the policy that a proposal changes; a value is "" where it is not set. */
+data class PolicyChange(val key: String, val old: String, val new: String)
+
+/**
+ * A change of an org that needs more signatures (spec/13 QR-4). [status] is "open", "stale", "expired" or "invalid"; [kind]
+ * names the change, whose fields are set, "other" one that the core cannot show and "" an unreadable one. [keyState] is
+ * "pinned", "differs" or "unpinned"; [forged] counts the signatures that do not hold.
+ */
+data class Proposal(
+    val id: String,
+    val status: String,
+    val kind: String,
+    val member: String = "",
+    val accountId: String = "",
+    val key: String = "",
+    val keyState: String = "",
+    val oldRole: String = "",
+    val role: String = "",
+    val oldThreshold: Long = 0,
+    val threshold: Long = 0,
+    val settings: List<PolicyChange> = emptyList(),
+    val seq: Long = 0,
+    val hash: String = "",
+    val type: String = "",
+    val approvers: List<String> = emptyList(),
+    val needed: Long = 0,
+    val forged: Int = 0,
+    val expiresAt: String = "",
+    val approvedByMe: Boolean = false,
+) {
+    /** Only a change that this app shows in full may be signed (spec/03 QU-4). */
+    val approvable: Boolean get() = status == "open" && !approvedByMe && kind in SHOWN
+
+    private companion object {
+        val SHOWN = setOf("set-role", "remove-member", "add-member", "set-threshold", "set-policy", "resolve-fork")
+    }
+}
+
+/**
+ * An org that admitted the account. [applicants] redeemed an invitation and wait, [invited] counts the invitations nobody
+ * used. While [stuck] names accounts whose changes nobody can confirm (spec/03 AN-4), the org cannot be changed.
+ */
+data class OrgView(
+    val id: String,
+    val name: String,
+    val role: String,
+    val members: List<OrgMember>,
+    val groups: List<OrgGroup> = emptyList(),
+    val applicants: List<OrgMember> = emptyList(),
+    val invited: Int = 0,
+    val proposals: List<Proposal> = emptyList(),
+    val stuck: List<String> = emptyList(),
+) {
+    /** This account may change the org now. */
+    val manage: Boolean get() = role in setOf("owner", "admin") && stuck.isEmpty()
+
+    fun mayEdit(g: OrgGroup): Boolean =
+        manage || (stuck.isEmpty() && members.any { it.pin == "me" && it.id in g.managers })
+}
+
+/** The outcome of a change that may need several signatures: [done], or [approvals] of [needed] (spec/13 QR-6). */
+data class Approval(val done: Boolean, val approvals: Int, val needed: Long)
+
+/** An org after its invitation was redeemed; [owner] is the account to compare, null for an org known from before. */
+data class OrgJoined(val orgId: String, val name: String, val owner: Contact?)
+
 data class Overview(
     val allCount: Int,
     val trashCount: Int,
@@ -624,7 +758,7 @@ enum class ErrorCode(val code: String) {
     QUOTA("quota"),
     UPDATE("update"),
 
-    /** Not what was shown any more: an agent request (spec/23 AG-10) or who holds a vault; nothing was done. */
+    /** Not what was shown any more: an agent request (spec/23 AG-10), who holds a vault, or an org; nothing was done. */
     CHANGED("changed"),
 
     /** No device of the account opened a pairing window; start "Gerät hinzufügen" there first (spec/05 PR-11). */
@@ -674,6 +808,12 @@ enum class ErrorCode(val code: String) {
 
     /** The server shows another key for a contact than the pinned one; nothing was done (spec/02 PN-3). */
     KEY_CHANGED("key-changed"),
+
+    /** Too few owners and admins would be left to change the org later; nothing was changed (spec/03 OL-2). */
+    TOO_FEW_ADMINS("too-few-admins"),
+
+    /** The org wants a login at its identity provider first (spec/24 IP-8b). */
+    IDP_LOGIN("idp-login"),
     UNKNOWN("unknown");
 
     companion object {

@@ -145,7 +145,7 @@ func TestTeamViews(t *testing.T) {
 	tm := newTeamCLI(t)
 	a, b, c, d := tm.a, tm.b, tm.c, tm.d
 	hasAll(t, "members", a.must("", "org", "members", "team"), "1 device(s) (hardware", "recovery code(s)")
-	hasAll(t, "invitations", a.must("", "org", "invitations", "team"), "admitted")
+	hasAll(t, "used invitations", a.must("", "org", "invitations", "team"), "No invitations.")
 	a.must("", "org", "invite", "team")
 	e := tm.w.cli()
 	e.initAccount("erin")

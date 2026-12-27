@@ -4,6 +4,7 @@ import type { ExposedItem, SharingBackend, VaultAccess, VaultGroup, VaultMember,
 import { errorCode } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
+import { ExposedList, RemovalWarnings } from '../components/removal';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -82,17 +83,7 @@ export function AccessView({ sharing, contacts, vaultId, onBack, onChanged }: Ac
                   {t('sharing.remove.admin', { name: p.name })}
                 </p>
               ))}
-            {preview.unknown && <p className="m-0 text-warn">{t('sharing.remove.unknown')}</p>}
-            {preview.changes.length > 0 && (
-              <>
-                <p className="m-0 text-warn">{t('sharing.remove.waiting')}</p>
-                <ul className="m-0 list-disc pl-5">
-                  {preview.changes.map((c) => (
-                    <li key={c.seq}>{t('sharing.remove.change', { seq: c.seq, account: c.account })}</li>
-                  ))}
-                </ul>
-              </>
-            )}
+            <RemovalWarnings preview={preview} />
           </div>
         ),
         confirm: t('sharing.remove'),
@@ -464,21 +455,7 @@ function RemovedDialog({ removed, onClose }: { removed: { name: string; items: E
           description={count === 0 ? t('sharing.removed.none', name) : tp('sharing.removed.body', count, name)}
           className="w-[min(460px,calc(100vw-32px))]"
         >
-          {count > 0 && (
-            <ul className="m-0 flex list-disc flex-col gap-1 overflow-y-auto py-3 pr-[18px] pl-9 text-sm">
-              {removed.items.map((item, i) => (
-                <li key={i}>
-                  {item.title}
-                  {item.type === 'ssh-key' && (
-                    <span className="block text-xs text-muted">
-                      {item.line === '' ? t('sharing.removed.ssh.unreadable') : t('sharing.removed.ssh', { type: item.keyType, fingerprint: item.fingerprint })}
-                    </span>
-                  )}
-                  {item.line !== '' && <code className="block break-all text-xs select-all">{item.line}</code>}
-                </li>
-              ))}
-            </ul>
-          )}
+          <ExposedList items={removed.items} />
           <div className="flex justify-end px-[18px] py-3">
             <DialogClose asChild>
               <Button variant="primary">{t('sharing.removed.close')}</Button>

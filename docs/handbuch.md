@@ -260,12 +260,12 @@ Vergleiche vorher die Sicherheitsnummer mit der Person. Erwartest du keinen Tres
 benutzt ihn nicht.
 
 Tresore anlegen, Kontakte hinzufügen, teilen und entziehen gehen auch in beiden Apps: „Zugriff“ in der Liste eines Tresors
-([desktop.md](desktop.md) „Tresore anlegen und teilen“). Eine Organisation gründen, einladen und aufnehmen geht bisher
-nur in der CLI; die Desktop-App hat eine Verwaltungsansicht für Owner und Admins („Organisation verwalten“).
+([desktop.md](desktop.md) „Tresore anlegen und teilen“). Eine Organisation gründen, einladen und aufnehmen geht dort unter
+„Familie & Organisation“ ([desktop.md](desktop.md)).
 
 - **Sicherheitsnummer vergleichen, nicht überspringen.** Nur so weißt du, dass der Server dir nicht seinen eigenen
   Schlüssel als „Bob“ zeigt. Vergleichen persönlich oder per Anruf, nicht per Nachricht über denselben Server. In der
-  Desktop-App: „Kontakte“ in der Seitenleiste (oder „Prüfen“ bei einem Mitglied in „Organisation verwalten“), dort
+  Desktop-App: „Kontakte“ in der Seitenleiste (oder „Vergleichen“ bei einem Mitglied in „Familie & Organisation“), dort
   die Nummer eintippen, die Bob dir vorliest.
 - **Schlüsselwechsel:** Zeigt der Server für einen Kontakt plötzlich einen anderen Schlüssel, bricht jedes Teilen ab
   (`SECURITY: a pinned account presents a different key`). Erst nach erneutem Vergleich mit Bob:

@@ -428,8 +428,8 @@ func (c *Session) RedeemOrgInvite(_ context.Context, id logs.ID, secret []byte) 
 	return sync.ErrNotFound
 }
 
-// ListOrgInvites implements sync.Transport: open and recently (7 days) redeemed invitations, for org admins; other
-// members see none, non-members are refused.
+// ListOrgInvites implements sync.Transport, for org admins: open invitations, and those redeemed in the last 7 days by an
+// account that waits for its admission; other members see none, non-members are refused.
 func (c *Session) ListOrgInvites(_ context.Context, id logs.ID) ([]sync.OrgInvite, error) {
 	defer c.lock()()
 	o, ok := c.s.orgs[id]
@@ -447,7 +447,7 @@ func (c *Session) ListOrgInvites(_ context.Context, id logs.ID) ([]sync.OrgInvit
 	var out []sync.OrgInvite
 	for _, x := range o.invites {
 		open := x.redeemed == (logs.ID{}) && x.expires > now
-		recent := x.redeemed != (logs.ID{}) && x.at+InviteTTL > now
+		recent := x.redeemed != (logs.ID{}) && x.at+InviteTTL > now && o.roles[x.redeemed] == OrgInvited
 		if open || recent {
 			out = append(out, sync.OrgInvite{ID: x.id, RedeemedBy: x.redeemed})
 		}

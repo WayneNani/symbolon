@@ -218,7 +218,7 @@ func TestForeignVaultAgents(t *testing.T) {
 	}
 }
 
-// TestAcceptVaultRefusals (05 SH-11): the name is one the CLI takes too and names nobody else; the account accepted is
+// TestAcceptVaultRefusals (05 SH-11): the name is one line and names nobody else; the account accepted is
 // the one shown; only a confirmed device accepts.
 func TestAcceptVaultRefusals(t *testing.T) {
 	w, x := paired(t)
@@ -228,7 +228,7 @@ func TestAcceptVaultRefusals(t *testing.T) {
 	v := f.vault.String()
 	waitingOf(t, x, f.vault)
 	waitingOf(t, x, g.vault)
-	for _, name := range []string{"", "two words", handle} {
+	for _, name := range []string{"", "two\nlines", handle} {
 		wantCode(t, x.b.AcceptVaultOwner(v, name), CodeInvalid)
 	}
 	wantCode(t, x.b.AcceptVaultOwner("zz", "m"), CodeNotFound)

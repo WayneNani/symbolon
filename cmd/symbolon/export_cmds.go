@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/WayneNani/symbolon/core/importer"
 	"github.com/WayneNani/symbolon/core/logs"
 )
 
@@ -50,21 +49,12 @@ func cmdExport(ctx context.Context, e *env, args []string) error {
 	if typed != "plaintext" {
 		return cliError("not confirmed; nothing was written")
 	}
-	var doc []byte
-	var notes []importer.Note
-	if *format == "cxf" {
-		l := x.d.Log()
-		id := l.Account()
-		doc, notes = importer.ExportCXF(importer.ExportAccount{ID: id[:], Handle: x.f.Handle}, vaults, x.e.clock())
-	} else {
-		doc, notes = importer.ExportCSV(vaults)
+	doc, n, notes, err := x.export(vaults).Plain(*format)
+	if err != nil {
+		return err
 	}
 	if err := writeNew(*out, doc); err != nil {
 		return err
-	}
-	n := 0
-	for _, v := range vaults {
-		n += len(v.Items)
 	}
 	fmt.Fprintf(e.stdout, "Wrote %d items to %s.\n", n, *out)
 	for _, note := range notes {
@@ -73,42 +63,17 @@ func cmdExport(ctx context.Context, e *env, args []string) error {
 	return x.complete()
 }
 
-// exportVaults collects the live, supported items of every vault the device can open (or of one vault).
-func (x *device) exportVaults(name string) ([]importer.ExportVault, error) {
-	var ids []logs.ID
-	if name != "" {
-		v, err := x.resolveVault(name)
-		if err != nil {
-			return nil, err
-		}
-		ids = []logs.ID{v}
-	} else {
-		var err error
-		if ids, err = x.everyVault("export"); err != nil {
-			return nil, err
-		}
+// exportVaults names the vaults to export: every one the device can open, or only this one.
+func (x *device) exportVaults(name string) ([]logs.ID, error) {
+	if name == "" {
+		return x.everyVault("export")
 	}
-	var out []importer.ExportVault
-	for _, v := range ids {
-		if why := x.exportBlocked(v); why != "" {
-			fmtNotice(x.e, fmt.Sprintf("vault %s is left out of the export: %s (13 PO-6)", x.vaultName(v), why))
-			continue
-		}
-		es, err := x.entries(v)
-		if err != nil {
-			return nil, err
-		}
-		ev := importer.ExportVault{ID: v[:], Name: x.storedVaultName(v)}
-		for _, en := range es {
-			if !listed(en.plain) {
-				continue
-			}
-			if !en.plain.Supported() {
-				continue
-			}
-			ev.Items = append(ev.Items, importer.ExportItem{ID: en.id[:], Plain: en.plain})
-		}
-		out = append(out, ev)
+	v, err := x.resolveVault(name)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	if err, ok := x.waiting[v]; ok {
+		return nil, err // not synced in this run: it waits for a release (03 AN-4) or stops (04 HD-11)
+	}
+	return []logs.ID{v}, nil
 }

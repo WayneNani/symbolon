@@ -5,7 +5,7 @@ export const deContacts = {
   'contacts.title': 'Kontakte',
   'contacts.hint':
     'Konten, mit denen du Tresore oder eine Organisation teilst. Prüfe die Sicherheitsnummer, bevor du etwas Wichtiges teilst: Nur so merkst du, wenn ein Server dir einen fremden Schlüssel unterschiebt.',
-  'contacts.empty': 'Noch keine Kontakte. Kontakte entstehen, wenn du mit jemandem teilst (symbolon contact add).',
+  'contacts.empty': 'Noch keine Kontakte. Sie entstehen, wenn du jemanden hinzufügst, etwas teilst oder einer Organisation beitrittst.',
   'contacts.pin.verified': 'geprüft',
   'contacts.pin.tofu': 'nicht geprüft',
   'contacts.pin.seen': 'nur gesehen',

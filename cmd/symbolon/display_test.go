@@ -74,8 +74,8 @@ func TestForeignNames(t *testing.T) {
 	}
 	vs, err := x.exportVaults(evilName)
 	noErr(t, err)
-	if len(vs) != 1 || vs[0].Name != evilName {
-		t.Fatalf("exported %+v", vs)
+	if d := x.export(vs); len(d.Vaults) != 1 || d.Vaults[0].Name != evilName {
+		t.Fatalf("exported %+v", d.Vaults)
 	}
 	y.spoil(t, w, v)
 	errb := &bytes.Buffer{}

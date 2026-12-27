@@ -25,7 +25,7 @@ func exportVaults(t *testing.T) ([]ExportVault, *crypto.SSHKey, []byte) {
 					f(items.KindEmail, "Mail", "a@example.org"), f(items.KindDate, "", "2024-01-01")},
 				TOTP:    &items.TOTP{Secret: []byte("12345678901234567890"), Algorithm: items.TOTPSHA256, Digits: 8, Period: 60, Issuer: "Ex", Account: "u"},
 				Passkey: &items.Passkey{CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, UserName: "u", PrivateKey: pk.PKCS8()},
-				Notes:   "notes", Tags: []string{"t"}}},
+				Notes:   "notes", Tags: []string{"t"}, SignIn: []items.SignIn{{Kind: items.SignInPush}}}},
 			{ID: []byte{1, 2}, Plain: &items.Plain{Type: items.TypeLogin, Title: "Counter",
 				Passkey:     &items.Passkey{CredentialID: []byte{1}, RPID: "x", UserHandle: []byte{2}, PrivateKey: pk.PKCS8(), Counter: 4},
 				Attachments: []items.AttachmentRef{{Name: "a"}}}},
@@ -98,7 +98,7 @@ func TestExportCXFRoundTrip(t *testing.T) {
 func TestExportCSVRoundTrip(t *testing.T) {
 	vaults, _, _ := exportVaults(t)
 	doc, notes := ExportCSV(vaults)
-	if !hasNote(notes, "Card", OmitFields) || !hasNote(notes, "Counter", OmitAttachments) {
+	if !hasNote(notes, "Card", OmitFields) || !hasNote(notes, "Counter", OmitAttachments) || !hasNote(notes, "Login", OmitSignIn) {
 		t.Fatalf("%+v", notes)
 	}
 	r := mustParse(t, FormatAuto, doc, opts(""))

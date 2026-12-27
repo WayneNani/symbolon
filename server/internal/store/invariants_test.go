@@ -233,7 +233,8 @@ var invariants = []struct{ name, sql string }{
 		                                   ('share_links', 'mail'), ('share_links', 'code_hash'),
 		                                   ('request_links', 'mail'), ('request_links', 'code_hash'),
 		                                   ('mail_jobs', 'sealed'), ('mail_jobs', 'mail_key'), ('mail_jobs', 'code'),
-		                                   ('agent_requests', 'envelope'), ('agent_requests', 'decision')) v (t, c)
+		                                   ('agent_requests', 'envelope'), ('agent_requests', 'hint'),
+		                                   ('agent_requests', 'decision')) v (t, c)
 		 where not exists (select 1 from pg_attribute a
 		                    where a.attrelid = ('app.' || v.t)::regclass and a.attname = v.c
 		                      and col_description(a.attrelid, a.attnum) like 'sensitive:%')`},

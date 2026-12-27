@@ -400,7 +400,7 @@ func TestSymRevisionOf(t *testing.T) {
 	}
 	ssh, _ := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
 	p := &items.Plain{Type: items.TypeSSHKey, Title: "t", URLs: []string{"u"}, Notes: "n", Tags: []string{"g"},
-		Trashed: 7, PwChanged: 8, Fields: []items.Field{{Kind: items.KindText, Label: "l", Value: "v"}},
+		Trashed: 7, PwChanged: 8, SignIn: []items.SignIn{{Kind: items.SignInPush, Where: "p"}, {Kind: items.SignInCodes}}, Fields: []items.Field{{Kind: items.KindText, Label: "l", Value: "v"}},
 		TOTP:        &items.TOTP{Secret: []byte("12345678901234567890"), Algorithm: "SHA256", Digits: 8, Period: 60, Issuer: "i", Account: "a"},
 		Passkey:     &items.Passkey{CredentialID: []byte{1}, RPID: "example.org", UserHandle: []byte{2}, UserName: "u", PrivateKey: []byte{0xff}, Counter: 3},
 		Attachments: []items.AttachmentRef{{ID: items.ID{0xab}, Name: "a.txt", MediaType: "text/plain", Length: 5, Key: []byte("secret")}},
@@ -409,7 +409,7 @@ func TestSymRevisionOf(t *testing.T) {
 			Item: items.ID{0xef}, Field: "f", Hosts: []string{"example.org"}, Plain: true, Window: 60}}}}
 	r := SymRevisionOf(5, p)
 	want := SymRevision{Rev: 5, Type: items.TypeSSHKey, Title: "t", URLs: []string{"u"}, Notes: "n", Tags: []string{"g"},
-		Trashed: 7, PwChanged: 8, Fields: []SymField{{Kind: items.KindText, Label: "l", Value: "v"}},
+		Trashed: 7, PwChanged: 8, SignIn: []SymSignIn{{Kind: "push", Where: "p"}, {Kind: "codes"}}, Fields: []SymField{{Kind: items.KindText, Label: "l", Value: "v"}},
 		TOTP:        &SymTOTP{Secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", Algorithm: "SHA256", Digits: 8, Period: 60, Issuer: "i", Account: "a"}, // gitleaks:allow (base32 of the RFC 6238 test secret)
 		Passkey:     &SymPasskey{CredentialID: "AQ", RPID: "example.org", UserHandle: "Ag", UserName: "u", PrivateKey: "_w", Counter: 3},
 		Attachments: []SymAttachment{{ID: "ab000000000000000000000000000000", Name: "a.txt", MediaType: "text/plain", Length: 5}},
@@ -425,7 +425,7 @@ func TestSymRevisionOf(t *testing.T) {
 	}
 	back, ok := r.plain()
 	if !ok || !reflect.DeepEqual(back.SSH, p.SSH) || !reflect.DeepEqual(back.TOTP, p.TOTP) ||
-		!reflect.DeepEqual(back.Passkey, p.Passkey) || back.Trashed != 0 || back.PwChanged != 0 || back.Agent != nil {
+		!reflect.DeepEqual(back.Passkey, p.Passkey) || !reflect.DeepEqual(back.SignIn, p.SignIn) || back.Trashed != 0 || back.PwChanged != 0 || back.Agent != nil {
 		t.Fatalf("%+v", back)
 	}
 	if r := SymRevisionOf(1, &items.Plain{Type: items.TypeNote}); !reflect.DeepEqual(r, SymRevision{Rev: 1, Type: items.TypeNote}) {

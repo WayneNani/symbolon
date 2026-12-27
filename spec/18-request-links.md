@@ -166,7 +166,8 @@ enc, ct  = HPKE.SealBase(pk, info = LABEL("request") ‖ id, aad = pin, pt = CBO
   content and can only be discarded.
 - RL-3 (unauthenticated): base-mode HPKE authenticates nobody. The requester's client labels every submission
   "unconfirmed: anyone with the link could have sent this" and imports it only on the user's explicit confirmation
-  as a normal revision authored by the requester (04). Duplicates (the same `enc` in the inbox) are flagged; a
+  as a normal revision authored by the requester (04), and in the apps only the submission that was shown, whatever the
+  server delivers under its number later. Duplicates (the same `enc` in the inbox) are flagged; a
   server that replays a submission the requester already imported and deleted is not detected (server-enforced
   limit, M7 L2).
 
@@ -502,6 +503,6 @@ transport · MC-15 creator and operator duties · MC-16 off by default.
 ## 13. Follow-ups
 
 OI-11 (X-Wing on the page once WebCrypto ships it), OI-176 (email confirmation in the desktop and mobile apps),
-OI-170 (desktop and mobile inbox),
+OI-170 (inbox in the apps),
 OI-171 (org policy key for request links: forbid, require a password, caps; until then team policies do not cover
 them), OI-172 (files in submissions, with OI-50), OI-173 (native submitting without the page, like OI-51).

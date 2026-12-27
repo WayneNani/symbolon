@@ -64,7 +64,7 @@ func TestRule_AG_ConfirmCodeMatches(t *testing.T) {
 		t.Fatal("concurrent sessions are not told apart")
 	}
 	// A request swapped in under the shown id (AG-10) has another code than the one the agent printed.
-	swapped, e3 := seal(agent.Params{Handle: "forgejo", Host: "api.example.org", Mode: agent.ModeProxy, Window: 60},
+	swapped, e3 := seal(agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"}, Mode: agent.ModeProxy, Window: 60},
 		mine.Request)
 	relay.list = []sync.AgentListing{e3}
 	vs, err = s.w.Eng.AgentRequests(s.w.Ctx, relay, s.w.Device, []logs.ID{s.w.Vault})
@@ -85,7 +85,7 @@ func TestRule_AG_ConfirmCodeMatches(t *testing.T) {
 		p.w.DecideAll(true)
 	}
 	logbuf := &bytes.Buffer{}
-	px := proxyScene(t, p, &echoAPI{}, logbuf)
+	px := proxyScene(t, p, &echoAPI{}, logbuf, 0)
 	w := proxyGet(px, "http://api.example.org/", "token "+agentproxy.Placeholder("forgejo"))
 	if len(deviceSide) != 1 || w.Header().Get(agentproxy.ConfirmHeader) != "forgejo="+deviceSide[0] ||
 		!bytes.Contains(logbuf.Bytes(), []byte(`"confirm":"`+deviceSide[0]+`"`)) {

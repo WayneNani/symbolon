@@ -116,14 +116,11 @@ func TestRegistrationFaults(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			key := ctaptest.New(c.cfg)
-			_, _, err := ctap.Enroll(ctx, open(t, key), ctap.DefaultRP, co(t), salt[:], &prompt{pins: c.pins})
+			_, _, err := ctap.Enroll(ctx, open(t, key)[0], ctap.DefaultRP, co(t), [][]byte{salt[:]}, &prompt{pins: c.pins})
 			if !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
 			}
 		})
-	}
-	if _, _, err := ctap.Enroll(ctx, nil, ctap.DefaultRP, co(t), salt[:], &prompt{}); !errors.Is(err, ctap.ErrNoDevice) {
-		t.Fatalf("no key: %v", err)
 	}
 }
 
@@ -135,7 +132,7 @@ func TestPINFaults(t *testing.T) {
 	co := mustCreation(t, creationJSON(seq(1)))
 	key := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	p := &prompt{pins: []string{"0000", "1111", "2222"}}
-	if _, _, err := ctap.Enroll(ctx, open(t, key), ctap.DefaultRP, co, salt[:], p); !errors.Is(err, ctap.ErrPINAuthBlocked) {
+	if _, _, err := ctap.Enroll(ctx, open(t, key)[0], ctap.DefaultRP, co, [][]byte{salt[:]}, p); !errors.Is(err, ctap.ErrPINAuthBlocked) {
 		t.Fatalf("three wrong PINs: %v", err)
 	}
 	if len(p.asked) != 3 || p.asked[0] != 8 || p.asked[1] != 7 || p.asked[2] != 6 {
@@ -143,23 +140,23 @@ func TestPINFaults(t *testing.T) {
 	}
 	blocked := ctaptest.New(ctaptest.Config{PIN: "1234"})
 	for range 2 {
-		_, _, _ = ctap.Enroll(ctx, open(t, blocked), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"0000", "0000", "0000"}})
+		_, _, _ = ctap.Enroll(ctx, open(t, blocked)[0], ctap.DefaultRP, co, [][]byte{salt[:]}, &prompt{pins: []string{"0000", "0000", "0000"}})
 		blocked.Replug()
 	}
-	_, _, err := ctap.Enroll(ctx, open(t, blocked), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"0000", "0000"}})
+	_, _, err := ctap.Enroll(ctx, open(t, blocked)[0], ctap.DefaultRP, co, [][]byte{salt[:]}, &prompt{pins: []string{"0000", "0000"}})
 	if !errors.Is(err, ctap.ErrPINBlocked) {
 		t.Fatalf("eight wrong PINs: %v", err)
 	}
-	if _, _, err := ctap.Enroll(ctx, open(t, blocked), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"1234"}}); !errors.Is(err,
+	if _, _, err := ctap.Enroll(ctx, open(t, blocked)[0], ctap.DefaultRP, co, [][]byte{salt[:]}, &prompt{pins: []string{"1234"}}); !errors.Is(err,
 		ctap.ErrPINBlocked) {
 		t.Fatalf("blocked key: %v", err)
 	}
 	abort := errors.New("aborted")
-	if _, _, err := ctap.Enroll(ctx, open(t, ctaptest.New(ctaptest.Config{PIN: "1234"})), ctap.DefaultRP, co, salt[:],
+	if _, _, err := ctap.Enroll(ctx, open(t, ctaptest.New(ctaptest.Config{PIN: "1234"}))[0], ctap.DefaultRP, co, [][]byte{salt[:]},
 		&prompt{err: abort}); !errors.Is(err, abort) {
 		t.Fatalf("aborted prompt: %v", err)
 	}
-	if _, _, err := ctap.Enroll(ctx, open(t, ctaptest.New(ctaptest.Config{PIN: "1234"})), ctap.DefaultRP, co, salt[:],
+	if _, _, err := ctap.Enroll(ctx, open(t, ctaptest.New(ctaptest.Config{PIN: "1234"}))[0], ctap.DefaultRP, co, [][]byte{salt[:]},
 		&prompt{pins: []string{"12"}}); !errors.Is(err, ctap.ErrPINPolicy) {
 		t.Fatalf("short PIN: %v", err)
 	}
@@ -179,7 +176,7 @@ func TestPINFaults(t *testing.T) {
 	for range 9 {
 		many.pins = append(many.pins, "1234")
 	}
-	if _, _, err := ctap.Enroll(ctx, open(t, liar), ctap.DefaultRP, co, salt[:], many); !errors.Is(err, ctap.StatusError(0x31)) {
+	if _, _, err := ctap.Enroll(ctx, open(t, liar)[0], ctap.DefaultRP, co, [][]byte{salt[:]}, many); !errors.Is(err, ctap.StatusError(0x31)) {
 		t.Fatalf("endless wrong PIN: %v", err)
 	}
 	if len(many.asked) != 8 {
@@ -187,7 +184,7 @@ func TestPINFaults(t *testing.T) {
 	}
 	isToken, isKA, isRetries := has(2), has(1), has(3)
 	short := ctaptest.New(ctaptest.Config{PIN: "1234", TokenSize: 48})
-	if _, _, err := ctap.Enroll(ctx, open(t, short), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"1234"}}); !errors.Is(err,
+	if _, _, err := ctap.Enroll(ctx, open(t, short)[0], ctap.DefaultRP, co, [][]byte{salt[:]}, &prompt{pins: []string{"1234"}}); !errors.Is(err,
 		ctap.ErrResponse) {
 		t.Fatalf("token of 48 bytes: %v", err)
 	}
@@ -220,7 +217,7 @@ func TestPINFaults(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			key := ctaptest.New(ctaptest.Config{PIN: "1234", Tamper: c.tamper})
-			_, _, err := ctap.Enroll(ctx, open(t, key), ctap.DefaultRP, co, salt[:], &prompt{pins: []string{"1234", "1234"}})
+			_, _, err := ctap.Enroll(ctx, open(t, key)[0], ctap.DefaultRP, co, [][]byte{salt[:]}, &prompt{pins: []string{"1234", "1234"}})
 			if !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
 			}
@@ -412,7 +409,7 @@ func TestCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &touchCancel{prompt: prompt{pins: []string{"1234"}}, cancel: cancel}
 	salt := crypto.PRFSalt([]byte("x"))
-	_, _, err := ctap.Enroll(ctx, auths, ctap.DefaultRP, mustCreation(t, creationJSON(seq(1))), salt[:], p)
+	_, _, err := ctap.Enroll(ctx, auths[0], ctap.DefaultRP, mustCreation(t, creationJSON(seq(1))), [][]byte{salt[:]}, p)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}

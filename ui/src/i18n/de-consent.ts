@@ -28,8 +28,8 @@ export const deConsent = {
     'Danach benutzt Symbolon alle Tresore dieses Kontos: Ihre Einträge erscheinen in Listen, Suche und Ausfüllen. Frag die Person, von der du den Tresor erwartest, und vergleicht die Sicherheitsnummer persönlich oder in einem Anruf.',
   'waiting.dialog.number': 'Eure Sicherheitsnummer',
   'waiting.dialog.name': 'Name für diesen Kontakt',
-  'waiting.dialog.name.hint': 'Ohne Leerzeichen, „/“ und „@“, höchstens 64 Zeichen. Nur du siehst ihn.',
-  'waiting.dialog.name.invalid': 'Dieser Name geht nicht: Er ist leer, enthält ein Leerzeichen, „/“ oder „@“ oder gehört schon einem Kontakt.',
+  'waiting.dialog.name.hint': 'Ohne „/“ und „@“, höchstens 64 Zeichen. Nur du siehst ihn.',
+  'waiting.dialog.name.invalid': 'Dieser Name geht nicht: Er ist leer, enthält „/“ oder „@“ oder gehört schon einem Kontakt.',
   'waiting.dialog.changed':
     'Der Server zeigt für dieses Konto jetzt einen anderen Schlüssel. Es wurde nichts angenommen. Vergleiche die Nummer neu, bevor du es noch einmal versuchst.',
   'waiting.dialog.confirm': 'Annehmen',

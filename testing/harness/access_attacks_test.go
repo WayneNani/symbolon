@@ -160,23 +160,13 @@ func TestAttack_AR_ForgedRequest(t *testing.T) {
 	stored, err := a.ac().ListAccessRequests(n.ctx, tm.vault)
 	noErr(t, err)
 	good := stored[0]
-	sign := func(x *device, r *access.Request) []byte {
-		enc, _ := cbor.Marshal(r)
-		sig, err := x.d.Identity().Sign("access-request", enc)
-		noErr(t, err)
-		w, _ := cbor.Marshal(struct {
-			Request []byte `cbor:"request"`
-			Sig     []byte `cbor:"sig"`
-		}{enc, sig.Bytes()})
-		return w
-	}
 	parsed, err := access.ParseRequest(good.Request)
 	noErr(t, err)
 	mk := func(mut func(r *access.Request), signer *device) sync.AccessRecord {
 		r := *parsed
 		r.Nonce = logs.NewID()
 		mut(&r)
-		return sync.AccessRecord{ID: r.Nonce, Vault: tm.vault, Requester: acctOf(b), Request: sign(signer, &r)}
+		return sync.AccessRecord{ID: r.Nonce, Vault: tm.vault, Requester: acctOf(b), Request: signRequest(t, signer, &r)}
 	}
 	evePos := eve.d.Log()
 	cases := map[string]struct {
@@ -211,7 +201,7 @@ func TestAttack_AR_ForgedRequest(t *testing.T) {
 			vs, err := a.e.AccessRequests(n.ctx, srv, tm.vault)
 			noErr(t, err)
 			wantAny(t, name, vs[0].Err, c.want)
-			wantAny(t, name, a.e.ApproveAccess(n.ctx, a.d, srv, tm.vault, c.rec.ID, logs.RoleRead, 0), c.want)
+			wantAny(t, name, a.e.ApproveAccess(n.ctx, a.d, srv, tm.vault, c.rec.ID, logs.Hash{}, logs.RoleRead, 0), c.want)
 		})
 	}
 	// The server "approves" by listing bob as a member: without a grant in the log bob has no key and no role.
@@ -223,6 +213,42 @@ func TestAttack_AR_ForgedRequest(t *testing.T) {
 	}
 }
 
+// TestAttack_AR_SwappedRequest (15 AR-4): after the admin saw bob's request, the server serves one that carol signed under
+// the same id. The approval of the first one grants nothing to carol.
+func TestAttack_AR_SwappedRequest(t *testing.T) {
+	tm := newTeam(t)
+	n, a, c := tm.n, tm.alice, tm.carol
+	id := tm.request(t, tm.bob, access.ModeRequest, logs.RoleRead)
+	vs, err := a.e.AccessRequests(n.ctx, a.ac(), tm.vault)
+	noErr(t, err)
+	shown := vs[0].Request
+	swapped := *shown
+	swapped.Requester, swapped.Ref = c.d.Log().Ref(), c.d.Log().Head()
+	srv := &accessServer{AccessTransport: a.ac(), edit: func([]sync.AccessRecord) []sync.AccessRecord {
+		return []sync.AccessRecord{{ID: id, Vault: tm.vault, Request: signRequest(t, c, &swapped)}}
+	}}
+	if vs, err := a.e.AccessRequests(n.ctx, srv, tm.vault); err != nil || vs[0].Status != access.StatusOpen {
+		t.Fatalf("carol's request is genuine: %+v %v", vs, err)
+	}
+	wantAny(t, "swapped", a.e.ApproveAccess(n.ctx, a.d, srv, tm.vault, id, shown.Hash(), shown.Role, 0), sync.ErrConflict)
+	if r, _ := a.e.VaultLog(tm.vault).RoleAt(acctOf(c), a.e.VaultLog(tm.vault).Head()); r != logs.RoleNone {
+		t.Fatal("carol got", r)
+	}
+}
+
+// signRequest encodes and signs a request as x (AR-1).
+func signRequest(t *testing.T, x *device, r *access.Request) []byte {
+	t.Helper()
+	enc, _ := cbor.Marshal(r)
+	sig, err := x.d.Identity().Sign("access-request", enc)
+	noErr(t, err)
+	w, _ := cbor.Marshal(struct {
+		Request []byte `cbor:"request"`
+		Sig     []byte `cbor:"sig"`
+	}{enc, sig.Bytes()})
+	return w
+}
+
 // TestAttack_AR_ReplayedRequest (15 AR-7): a granted request the server serves again yields no second grant, also
 // for break-glass after the temporary grant expired.
 func TestAttack_AR_ReplayedRequest(t *testing.T) {
@@ -231,7 +257,9 @@ func TestAttack_AR_ReplayedRequest(t *testing.T) {
 	id := tm.request(t, b, access.ModeRequest, logs.RoleRead)
 	stored, err := a.ac().ListAccessRequests(n.ctx, tm.vault)
 	noErr(t, err)
-	noErr(t, a.e.ApproveAccess(n.ctx, a.d, a.ac(), tm.vault, id, logs.RoleRead, 0))
+	shown, err := access.ParseRequest(stored[0].Request)
+	noErr(t, err)
+	noErr(t, a.e.ApproveAccess(n.ctx, a.d, a.ac(), tm.vault, id, shown.Hash(), logs.RoleRead, 0))
 	_, err = a.e.Revoke(n.ctx, a.d, tm.vault, []logs.ID{acctOf(b)})
 	noErr(t, err)
 	// Break-glass for carol: released at once (wait 0), expired, revoked.
@@ -257,7 +285,7 @@ func TestAttack_AR_ReplayedRequest(t *testing.T) {
 			t.Fatalf("replayed request %+v", v)
 		}
 	}
-	wantAny(t, "replayed approval", a.e.ApproveAccess(n.ctx, a.d, replay, tm.vault, id, logs.RoleRead, 0),
+	wantAny(t, "replayed approval", a.e.ApproveAccess(n.ctx, a.d, replay, tm.vault, id, logs.Hash{}, logs.RoleRead, 0),
 		access.ErrGranted)
 	again, err := a.e.ReleaseBreakGlass(n.ctx, a.d, replay, tm.vault)
 	noErr(t, err)

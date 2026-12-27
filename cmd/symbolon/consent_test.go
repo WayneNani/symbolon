@@ -92,7 +92,7 @@ func TestForeignVaultWaits(t *testing.T) {
 	other.fail("not accepted on this device", "", "item", "list", "--vault", id[:8])
 	a.fail("usage", "", "vault", "accept")
 	a.fail("say who owns", "", "vault", "accept", id)
-	a.fail("invalid name", "", "vault", "accept", id, "--name", "a b")
+	a.fail("invalid name", "", "vault", "accept", id, "--name", "a\nb")
 	a.fail("already the name of another contact", "", "vault", "accept", id, "--name", "bob")
 	a.fail("no vault named", "", "vault", "accept", "nowhere")
 	a.fail("cancelled", "n\n", "vault", "accept", id, "--name", "mal")

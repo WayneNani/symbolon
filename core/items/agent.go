@@ -17,8 +17,12 @@ const (
 	MaxAgentHandle  = 63
 	MaxAgentHost    = 253
 	MaxAgentLabel   = 63
-	// MaxAgentWindow is the longest window of an approval in seconds (one hour).
-	MaxAgentWindow = 3600
+	// MaxAgentWindow is the longest window of an approval in seconds (twelve hours), for a value that only
+	// symbolon-proxy holds: the proxy drops it when the agent or the approving device is revoked (PX-21).
+	MaxAgentWindow = 12 * 3600
+	// MaxAgentWindowShort is the longest window of every other secret (one hour): one the agent process may hold (plain)
+	// and one a broker mints.
+	MaxAgentWindowShort = 3600
 	// DefaultAgentWindow is the window of a secret without its own (five minutes).
 	DefaultAgentWindow = 300
 	// MaxAgentRules bounds the allow rules of a secret and MaxAgentPath the bytes of a rule's path pattern (AG-16).
@@ -140,7 +144,7 @@ func (s *AgentSecret) ok() bool {
 	if !textOK(s.Field, MaxFieldLabel) {
 		return false
 	}
-	if s.Window > MaxAgentWindow {
+	if s.Window > s.windowLimit() {
 		return false
 	}
 	if !ValidAgentRules(s.Allow) {
@@ -152,7 +156,18 @@ func (s *AgentSecret) ok() bool {
 	if !s.totpOK() {
 		return false
 	}
-	return hostsOK(s.Hosts)
+	return ValidAgentHosts(s.Hosts)
+}
+
+// windowLimit returns the longest window the secret may have (AG-2).
+func (s *AgentSecret) windowLimit() uint64 {
+	if s.Plain {
+		return MaxAgentWindowShort
+	}
+	if s.Broker != nil {
+		return MaxAgentWindowShort
+	}
+	return MaxAgentWindow
 }
 
 // brokerOK checks the broker of a secret (AG-17): absent, or a 32-byte kid, a role name and no item or field; an SSH
@@ -330,8 +345,8 @@ func upperAlpha(c byte) bool {
 	return c <= 'Z'
 }
 
-// hostsOK checks a list of destinations: 1…MaxAgentHosts hosts in strictly ascending order.
-func hostsOK(hosts []string) bool {
+// ValidAgentHosts reports whether hosts are 1…MaxAgentHosts destinations (AG-3) in strictly ascending order.
+func ValidAgentHosts(hosts []string) bool {
 	if len(hosts) == 0 {
 		return false
 	}

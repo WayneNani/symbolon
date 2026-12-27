@@ -493,7 +493,7 @@ label used by two constructions below is listed with both.
 | `ext-response` | CAEAD-GCM | app → extension answer (14 BX-14) |
 | `access-request` | Sign | access request and break-glass request (15 §2, AR-2) |
 | `access-request-id` | hash | `request_hash` of an access request (15 §2) |
-| `push-sync` | constant plaintext | the only plaintext of a push ping, WebPush-encrypted per subscription (17 NT-4) |
+| `push-sync` | constant plaintext | the start of every push ping, WebPush-encrypted per subscription (17 NT-4) |
 | `tlog-leaf` | prefix | `leaf_input` of a transparency-log leaf (20 §2.1) |
 | `tlog-account` | hash | account tag of a transparency-log leaf (20 TL-1a) |
 | `tlog-cosign` | Sign | witness co-signature of a tree head before the C2SP checkpoints; retired, never reused |
@@ -501,6 +501,8 @@ label used by two constructions below is listed with both.
 | `tlog-witness-ml-dsa-44` | HKDF info | ML-DSA-44 key-generation seed of the witness (20 WI-1) |
 | `idp-nonce` | hash | OIDC `nonce` binding an ID token to a server session key (24 IP-6) |
 | `idp-subject` | hash | the IdP subject binding stored by the server (24 IP-12) |
+| `agent-hint-key` | HKDF info | `K_hint` of an AI agent from the account identity's seed (23 AG-28) |
+| `agent-hint` | CAEAD | an AI agent's request for the notification of a locked device (23 AG-29) |
 | `agent-confirm-code` | hash | confirmation code of an AI agent's request, over its `request_hash` (23 AG-27) |
 | `tuf-pq-salt` | hash | `hmac-secret` salt of a hybrid update-channel key (16 PQ-1) |
 | `tuf-pq-key` | HKDF info | SLH-DSA seeds of a hybrid update-channel key (16 PQ-1) |

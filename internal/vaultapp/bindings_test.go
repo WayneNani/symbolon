@@ -143,8 +143,12 @@ func TestBindingSurfaceGolden(t *testing.T) {
 	if !bytes.Equal(ui, methods) {
 		t.Fatalf("%s is out of date; run go test -update", methodsFile)
 	}
-	// No method of the surface hands out more than one secret value: nothing returns all items with values.
+	// No method of the surface hands out more than one secret value: nothing returns all items with values. ExportData writes
+	// them into a file, after the key store asked for the user, and returns none (TestExportData).
 	for _, n := range names {
+		if n == "ExportData" {
+			continue
+		}
 		if strings.Contains(strings.ToLower(n), "export") || strings.Contains(strings.ToLower(n), "all") {
 			t.Fatalf("method %s looks like a bulk export", n)
 		}
@@ -206,8 +210,9 @@ func TestValuesFile(t *testing.T) {
 			id, ok := typ.(*ast.Ident)
 			return ok && id.Name == "Code"
 		}),
-		"alertKinds": constants(t, ".", prefix("alert")),
-		"fieldKinds": constants(t, "../../core/items", prefix("Kind")),
+		"alertKinds":  constants(t, ".", prefix("alert")),
+		"fieldKinds":  constants(t, "../../core/items", prefix("Kind")),
+		"signInKinds": constants(t, "../../core/items", prefix("SignIn")),
 	}, "", "  ")
 	must(t, err)
 	want = append(want, '\n')

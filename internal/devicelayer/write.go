@@ -234,6 +234,16 @@ func passing(err error) error {
 	return nil
 }
 
+// SSHKeyItem returns the ssh-key item of a private key in OpenSSH form, its authorized_keys line and its passphrase, if any.
+func SSHKeyItem(title, private, public, pass string) *items.Plain {
+	p := &items.Plain{Type: items.TypeSSHKey, Title: norm.NFC.String(title), Fields: []items.Field{
+		{Kind: items.KindSSHPrivateKey, Value: private}, {Kind: items.KindSSHPublicKey, Value: public}}}
+	if pass != "" {
+		p.Fields = append(p.Fields, items.Field{Kind: items.KindPassphrase, Value: pass})
+	}
+	return p
+}
+
 // SubmissionItem returns the item of an accepted submission of a request link (18 §5): a login titled title (else the
 // request's purpose) with a field per non-empty value and a note on where it came from.
 func SubmissionItem(request logs.ID, form requestlink.Form, received time.Time, values []string, title string) *items.Plain {

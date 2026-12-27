@@ -1,7 +1,7 @@
 # KI-Agenten: Zugangsdaten pro Nutzung freigeben (`symbolon agent`, `symbolon-proxy`)
 
-Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-27,
-PX-1…PX-19, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
+Stand: Phase 4, AP 4.6. Normativ ist [spec/23-ai-agents.md](../spec/23-ai-agents.md) (Regeln AG-1…AG-30,
+PX-1…PX-21, Modelle M16, M18 und M18b). Bei Widersprüchen gilt `spec/`.
 
 Ein Coding-Agent (Claude Code, ein MCP-Server, ein Skript in der CI) braucht ab und zu ein Token, etwa um ein Tag zu
 pushen oder eine Release-Seite anzulegen. Er soll es nie dauerhaft bekommen und am besten gar nicht sehen. Symbolon
@@ -91,6 +91,9 @@ Das gibt den Fingerabdruck der Maschine aus und wartet. Der Server nimmt die Anf
 Kontos sein Maschinenfenster offen hält (spec/05 MA-7): Starte zuerst Schritt 3, `agent register` öffnet das Fenster
 und wartet bis zu 10 Minuten auf die Maschine; ohne Fenster bricht `machine init` mit einem Hinweis ab.
 
+In der Desktop-App geht das ohne CLI: „KI-Agenten“ → „Neuer Agent …“ zeigt den Befehl, wartet auf die Maschine und fragt
+danach, was der Agent darf.
+
 ### 3. Registrieren (auf deinem Gerät)
 
 ```
@@ -104,11 +107,17 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
 - `HANDLE`: der Name, unter dem der Agent fragt (`a-z 0-9 _ -`).
 - `EINTRAG`, `FELD`: Titel oder Id-Präfix des Eintrags im Tresor; ohne Feld der „Wert“ des Eintrags (das Feld
   `value`, sonst der erste API-Key, das Passwort …).
-- `HOST`: erlaubte Ziele, kleingeschrieben, optional mit `:port` (443 weglassen).
+- `HOST`: erlaubte Ziele, kleingeschrieben, optional mit `:port` (443 weglassen). Über den Proxy gilt eine Freigabe für
+  alle Ziele, die sein `--secret` nennt; der Dialog zeigt sie. Sollst du einzeln gefragt werden, nimm je Ziel ein eigenes
+  Handle.
 - `+plain`: auch der Klartext-Modus ist erlaubt (Standard: nur über den Proxy). Ein Wert unter 16 Byte geht nur
   mit `+plain`; ohne lehnt `agent register` ihn ab, mit weist es darauf hin, dass Anfragen über den Proxy abgelehnt
   werden.
-- `/FENSTER`: längstes Zeitfenster einer Freigabe, höchstens `1h` (Standard 5 Minuten).
+- `/FENSTER`: längstes Zeitfenster einer Freigabe, höchstens `12h`, mit `+plain` oder Broker höchstens `1h` (Standard
+  5 Minuten). So lange kann auch ein fehlgeleiteter Agent das Token über den Proxy benutzen, wenn auch nicht auslesen:
+  lange Fenster nur für eng begrenzte Tokens. Der Proxy prüft alle 5 Minuten, ob die Freigabe noch gilt. Nach
+  `symbolon agent revoke` oder wenn du das Gerät entfernst, das freigegeben hat, vergisst er den Wert vorzeitig; ist der
+  Server nicht erreichbar, spätestens nach einer Stunde.
 - `--expires 30d` begrenzt den ganzen Eintrag.
 - `--allow 'HANDLE=METHODE[,METHODE…]:PFAD'` (mehrfach) erlaubt dem Secret nur Anfragen mit diesen Methoden
   (`GET HEAD POST PUT PATCH DELETE OPTIONS`) auf Pfade, die zum Muster passen. Im Muster steht `*` für genau ein
@@ -177,8 +186,15 @@ Einträge musst du selbst zuletzt gespeichert haben (spec/23 AG-9): Hat ein ande
 ihn und speichere ihn mit `item edit` noch einmal; vorher lehnt `agent register` ihn ab.
 
 Erneutes `agent register` für dieselbe Maschine und denselben Tresor ersetzt den Eintrag; ein zweiter Eintrag in einem
-anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a). `symbolon agent revoke claude-ci` legt ihn in
-den Papierkorb und sperrt die Maschine am Server.
+anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a).
+
+**Widerrufen:** in der Desktop-App unter „KI-Agenten“, in der Android-App im Menü „KI-Agenten“ oder mit
+`symbolon agent revoke claude-ci`. Beide Apps und `symbolon agent list` zeigen alle Agenten mit ihrem Zustand und die Apps
+auch, wonach jeder fragen darf. Widerrufen sperrt zuerst die Maschine am Server und legt dann den Eintrag in den
+Papierkorb; dasselbe geschieht, wenn du den Eintrag in der CLI löschst. Eine Freigabe, die noch läuft, beendet der Proxy
+in der Regel innerhalb von 5 Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. Aus dem Papierkorb
+zurückgeholt bleibt der Agent widerrufen: neu einrichten. Werte, die ein Agent im Klartext bekommen hat, kennt er weiter:
+ändern.
 
 ### 4. Den Proxy starten
 
@@ -243,24 +259,63 @@ Beispiele für Werkzeuge:
   (`http://user:symbolon%3A%2F%2Fagent%2Fforgejo@…`) funktioniert, der Proxy ersetzt den Platzhalter in den
   dekodierten Anmeldedaten.
 - `HTTPS_PROXY` bleibt leer: Der Proxy macht kein CONNECT und bricht kein TLS auf (spec/23 §6.1). Werkzeuge, die
-  nur `https://` können, brauchen den Klartext-Modus oder warten auf OI-241.
+  nur `https://` können, nehmen den HTTP-Socket (`gh`, nächster Abschnitt), sonst den Klartext-Modus (OI-241).
 
 Bei der ersten Anfrage mit einem Platzhalter erscheint auf deinem Desktop der Dialog „Zugangsdaten für einen
-KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`, oder in
-der Android-App, siehe unten). Bis du entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`,
-Standard 2 Minuten). Danach nutzt er den Wert für dieses Handle und diesen Host bis zum Ende des Zeitfensters und
-vergisst ihn dann. Escape (oder ein Klick neben den Dialog) schließt ihn, ohne zu entscheiden: Die Anfrage bleibt
-offen, bis sie abläuft, und erscheint erst nach dem nächsten Entsperren wieder; zum Ablehnen gibt es „Ablehnen“.
+KI-Agenten freigeben?“ (oder du entscheidest mit `symbolon agent list` und `symbolon agent approve <id>`, oder in der
+Android-App, siehe unten). Bis du entscheidest, hält der Proxy die HTTP-Anfrage fest (höchstens `--timeout`, Standard
+9 Minuten; bricht das Werkzeug vorher ab, gilt die Freigabe beim nächsten Versuch). Danach nutzt er den Wert für die
+freigegebenen Ziele bis zum Ende des Zeitfensters und vergisst ihn dann. Escape (oder ein Klick neben den Dialog)
+schließt ihn, ohne zu entscheiden: Die Anfrage bleibt offen, bis sie abläuft, und erscheint erst nach dem nächsten
+Entsperren wieder; zum Ablehnen gibt es „Ablehnen“.
+
+### GitHub: `git` und `gh`
+
+Ein Fine-grained Token für genau die Repositories, an denen der Agent arbeiten soll, kommt als Eintrag in den
+Agenten-Tresor (`Contents` und `Pull requests` schreibend reichen für Branches und PRs; ohne `Workflows` und ohne
+`Administration`). Kurzlebige Tokens stellt der Broker mit einer GitHub App aus ([broker.md](broker.md)).
+
+```
+symbolon agent register --vault agent-ci --name claude-ci \
+  --secret 'github=github agent@github.com,api.github.com/12h' ci-runner
+sudo -u symbolon-proxy symbolon-proxy --home /var/lib/symbolon-proxy --token-file /run/symbolon-proxy/http_proxy \
+  --secret 'github@github.com,api.github.com' --window 12h \
+  --http-socket /run/symbolon-proxy/http/api.sock --agent-uid 1001
+```
+
+Als Benutzer des Agenten (UID 1001), einmal:
+
+```
+git config --global url.http://github.com/.insteadOf https://github.com/
+git config --global credential.http://github.com.helper \
+  '!f() { echo username=x-access-token; echo password=symbolon://agent/github; }; f'
+gh config set http_unix_socket /run/symbolon-proxy/http/api.sock
+```
+
+und in seiner Umgebung `http_proxy` (aus der Token-Datei) sowie `GH_TOKEN=symbolon://agent/github`. Danach gehen
+`git clone`, `git push` und `gh` wie gewohnt mit `https://github.com/…`-Adressen. Eine Freigabe gilt für beide Ziele und
+hier für höchstens 12 Stunden, also etwa einmal am Tag.
+
+- `gh` spricht über den Socket (`--http-socket`) unverschlüsselt mit dem Proxy, der die Anfrage per HTTPS weitergibt.
+  Der Proxy bricht also kein TLS auf und braucht keine eigene CA (spec/23 PX-20). Der Zugriff hängt an der UID wie
+  beim SSH-Socket.
+- `gh` schickt dann **alle** Anfragen dorthin. Was `gh` von anderen Hosts lädt (Release-Dateien, Logs von Actions),
+  lehnt der Proxy mit 403 ab, solange der Host nicht bei `--secret` steht.
+- SSH-Adressen (`git@github.com:…`) gehen nicht: GitHub nimmt SSH-Zertifikate einer eigenen CA nur bei Enterprise
+  Cloud. Nimm `https://`.
+- Liegt beim Benutzer des Agenten noch ein eigener Zugang (`~/.ssh`, `gh auth login`, ein Credential-Helper), nützt
+  der Platzhalter nichts. Der Agent braucht einen eigenen Benutzer, besser eine eigene VM.
 
 ### Auf dem Handy entscheiden (Android)
 
 Die Android-App zeigt dieselbe Frage wie der Desktop-Dialog, mit derselben Prüfung auf dem Gerät (spec/23 §5):
 
-- Mit eingeschalteten Benachrichtigungen bekommt das Handy einen leeren Ping. Ist die App gerade entsperrt, gleicht
-  sie ab und meldet „Ein Agent fragt nach einem Geheimnis. Entsperren, um zu entscheiden.“ – ohne Agent, Secret, Ziel
-  oder Code, die Meldung kann also auf dem Sperrbildschirm stehen. Ist sie gesperrt (sie sperrt sich beim
-  Ausschalten des Bildschirms), kommt nur die allgemeine Meldung „Es gibt Neues. Zum Abgleichen entsperren.“: Der
-  Ping sagt nicht, was neu ist.
+- Mit eingeschalteten Benachrichtigungen meldet das Handy zum Beispiel „claude-ci möchte „github-token““ mit Ziel und
+  Begründung, auch bei gesperrter App. Die Begründung (`--purpose`) schreibt der Agent selbst, Symbolon prüft sie nicht.
+  Bei der **ersten** Anfrage eines neuen Agenten steht bei gesperrter App nur „Es gibt Neues“: Den Schlüssel für die
+  Meldung bekommt er mit der ersten Entscheidung. Blendet dein Sperrbildschirm vertrauliche Inhalte aus, steht dort nur
+  „Ein Agent fragt nach einem Geheimnis“. Server und Push-Dienst können die Meldung nicht lesen.
+- Freigeben geht nur in der entsperrten App; erst sie prüft, ob der Agent das Secret überhaupt anfragen darf.
 - Nach dem Entsperren (und nach jedem Abgleich, wenn du auf der Tresorliste bist) öffnet die App „Zugangsdaten für
   einen KI-Agenten freigeben?“ von selbst, sobald eine geprüfte Anfrage offen ist; sonst über „Menü“ → „Anfragen von
   Agenten“.
@@ -305,13 +360,13 @@ Mit `--ssh` bekommt der Proxy zusätzlich einen SSH-Agenten. Der Agent fragt üb
 ```
 sudo -u symbolon-proxy symbolon-proxy --home /var/lib/symbolon-proxy --listen 127.0.0.1:8411 \
   --token-file /run/symbolon-proxy/http_proxy --broker https://broker.example.internal \
-  --ssh 'web@web-01.example.internal' --ssh-socket /run/symbolon-proxy/ssh/agent.sock --ssh-uid 1001
+  --ssh 'web@web-01.example.internal' --ssh-socket /run/symbolon-proxy/ssh/agent.sock --agent-uid 1001
 ```
 
 - `--ssh HANDLE@HOST[,HOST…]` nennt die Hosts, für die der Proxy überhaupt fragt (alles andere: 403 ohne Frage).
-- `--ssh-socket` ist der Socket des Agenten. Ohne `--ssh-uid` darf nur der Nutzer des Proxys hinein
+- `--ssh-socket` ist der Socket des Agenten. Ohne `--agent-uid` darf nur der Nutzer des Proxys hinein
   (Verzeichnis 0700, Socket 0600). Läuft der Agent unter einem anderen Nutzer (empfohlen, spec/23 PX-11), nennt
-  `--ssh-uid` dessen UID: Das Verzeichnis wird 0711, der Socket 0666, und der Proxy prüft bei jeder Verbindung die
+  `--agent-uid` dessen UID: Das Verzeichnis wird 0711, der Socket 0666, und der Proxy prüft bei jeder Verbindung die
   UID des Gegenübers (SO_PEERCRED); andere Nutzer werden ohne Antwort getrennt und protokolliert.
 
 Im Agenten (der Name `ssh.symbolon.invalid` ist reserviert und verlässt den Proxy nie):
@@ -395,7 +450,7 @@ Proxy-Token.
   Im Klartext-Modus hält der Agent Schlüssel und Zertifikat bis zu deren Ende (spec/23 L8).
 
 - Kein CONNECT und kein TLS-Aufbrechen (OI-241).
-- Android: Während die App gesperrt ist, sagt die Meldung nur „Es gibt Neues“; dass ein Agent fragt, zeigt die App
-  erst nach dem Entsperren (der Ping trägt keinen Inhalt, spec/17 NT-5).
+- Android: Je Gerät kommt höchstens eine Meldung pro Minute; bei mehreren offenen Anfragen nennt die gesperrte App nur
+  die neueste (spec/17 NT-4, NT-15).
 - Die gemerkten entschiedenen Anfragen gelten je Gerät: Ein zweites Gerät deines Kontos kann eine vom Server erneut
   vorgelegte Anfrage einmal zeigen; der Server nimmt aber nur eine Entscheidung pro Anfrage an.

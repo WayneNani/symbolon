@@ -307,7 +307,7 @@ das Flatpak):
 
 | Artefakt | Im Release | `rebuild.sh` | Ergebnis |
 |---|---|---|---|
-| Go-Binaries `symbolon`, `symbolon-nm`, `symbolon-server`, `symbolon-admin`, `symbolon-witness` (linux amd64, arm64) | ja | ja | v0.1.1: alle 10 byte-gleich mit `SHA256SUMS`; zwei Builds byte-gleich |
+| Go-Binaries `symbolon`, `symbolon-nm`, `symbolon-server`, `symbolon-admin`, `symbolon-witness`, seit 2026-12-26 auch `symbolon-proxy`, `symbolon-broker` (linux amd64, arm64) | ja | ja | v0.1.1: alle 10 byte-gleich mit `SHA256SUMS`; zwei Builds byte-gleich |
 | Link-Seiten (`share/`, sechs Dateien) | im Image, Hashes in den Notizen | ja, gegen `share/SHA256SUMS` | byte-gleich in beiden Umgebungen |
 | Browser-Erweiterung `symbolon-{chromium,firefox}.zip` | ja | ja | v0.1.1: byte-gleich in der Umgebung des Runners (umask 022, UTC). v0.1.1 hängt aber von Zeitzone und Dateirechten ab, Build b weicht ab; seit 2026-12-21 behoben (unten) |
 | Desktop-App `symbolon-desktop_linux_amd64` | ja | mit `--desktop` | v0.1.1: byte-gleich; `release.yml` baut sie zusätzlich auf zwei Runnern und vergleicht |
@@ -564,8 +564,8 @@ sie gegen die Prüfsummen-Datenbank der Go-Module) aus genau den Binaries des Re
 
 | Paket | Inhalt | Architekturen | Abhängigkeiten |
 |---|---|---|---|
-| `symbolon` | `/usr/bin/symbolon`, `/usr/bin/symbolon-nm` | amd64, arm64 | keine (statisch) |
-| `symbolon-server` | `/usr/bin/symbolon-server`, `symbolon-admin`, `symbolon-witness` | amd64, arm64 | keine (statisch) |
+| `symbolon` | `/usr/bin/symbolon`, `/usr/bin/symbolon-nm`, `/usr/bin/symbolon-proxy` | amd64, arm64 | keine (statisch) |
+| `symbolon-server` | `/usr/bin/symbolon-server`, `symbolon-admin`, `symbolon-witness`, `symbolon-broker` | amd64, arm64 | keine (statisch) |
 | `symbolon-desktop` | `/usr/bin/symbolon-desktop`, Desktop-Datei, AppStream, Icon | amd64 | glibc ab der höchsten Symbolversion des Binaries (2.34), GTK 3, WebKitGTK 4.1 |
 
 Dateinamen: `<paket>_<version>_<arch>.deb` und `<paket>-<version>.<arch>.rpm` (`x86_64`, `aarch64`). Keine

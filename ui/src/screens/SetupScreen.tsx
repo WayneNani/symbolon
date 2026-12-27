@@ -1,3 +1,4 @@
+import { AccountSwitch } from './AccountSwitch';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useBackend } from '../backend/context';
 import { errorCode, type BackendErrorCode, type SetupState } from '../backend/types';
@@ -163,7 +164,6 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
         onFailure={setFailure}
         onCode={setCode}
       />
-      {account === undefined && <p className="m-0 text-xs text-muted">{t('setup.noAccount')}</p>}
       {initial.keyStore === 'file' && <p className="m-0 text-xs text-warn">{t('setup.fileKey')}</p>}
     </Frame>
   );
@@ -183,6 +183,7 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
           {title}
         </h1>
         {children}
+        <AccountSwitch />
       </section>
     </main>
   );

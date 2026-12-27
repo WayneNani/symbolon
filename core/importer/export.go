@@ -39,6 +39,7 @@ const (
 	OmitAttachments = "attachments are not part of the file"
 	OmitPasskey     = "passkey with a signature counter (CXF forbids exporting it)"
 	OmitSSHKey      = "SSH key that does not load"
+	OmitSignIn      = "ways to sign in outside the item"
 	OmitFields      = "fields that the format has no column for (in the notes)"
 )
 
@@ -123,9 +124,7 @@ func cxfExportItem(it ExportItem) (cxfItemOut, []Note) {
 		x.creds = append(x.creds, cxfOut{"type": "note", "content": editable("string", p.Notes, "")})
 	}
 	x.custom()
-	if len(p.Attachments) > 0 {
-		x.notes = append(x.notes, Note{Title: p.Title, Code: OmitAttachments, Partial: true})
-	}
+	x.notes = append(x.notes, omitted(p)...)
 	ci.Credentials = append(ci.Credentials, x.creds...)
 	return ci, x.notes
 }
@@ -373,11 +372,21 @@ func csvExportRow(vault string, p *items.Plain) ([]string, []Note) {
 		notes = strings.TrimSpace(notes + "\n\n" + strings.Join(lines, "\n"))
 		out = append(out, Note{Title: p.Title, Code: OmitFields, Partial: true})
 	}
+	out = append(out, omitted(p)...)
+	return []string{vault, p.Type, p.Title, username, password, strings.Join(p.URLs, "\n"), totp, notes,
+		strings.Join(p.Tags, "\n")}, out
+}
+
+// omitted names what neither CXF nor CSV can hold.
+func omitted(p *items.Plain) []Note {
+	var out []Note
 	if len(p.Attachments) > 0 {
 		out = append(out, Note{Title: p.Title, Code: OmitAttachments, Partial: true})
 	}
-	return []string{vault, p.Type, p.Title, username, password, strings.Join(p.URLs, "\n"), totp, notes,
-		strings.Join(p.Tags, "\n")}, out
+	if len(p.SignIn) > 0 {
+		out = append(out, Note{Title: p.Title, Code: OmitSignIn, Partial: true})
+	}
+	return out
 }
 
 // OTPAuthURI formats a TOTP configuration as an otpauth://totp URI.

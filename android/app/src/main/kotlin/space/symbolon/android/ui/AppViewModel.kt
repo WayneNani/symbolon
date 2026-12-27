@@ -7,21 +7,34 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BackendException
+import space.symbolon.android.core.Backup
 import space.symbolon.android.core.BrokenChain
+import space.symbolon.android.core.Contact
+import space.symbolon.android.core.ContactCheck
 import space.symbolon.android.core.DiffEntry
+import space.symbolon.android.core.EmergencyView
 import space.symbolon.android.core.ErrorCode
+import space.symbolon.android.core.ExposedItem
 import space.symbolon.android.core.History
+import space.symbolon.android.core.Holder
+import space.symbolon.android.core.HolderKey
 import space.symbolon.android.core.IdpOrg
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemDraft
 import space.symbolon.android.core.ItemSummary
 import space.symbolon.android.core.LockState
+import space.symbolon.android.core.Org
+import space.symbolon.android.core.OrgView
 import space.symbolon.android.core.Overview
+import space.symbolon.android.core.OwnAccessRequest
 import space.symbolon.android.core.PairingRequestInfo
+import space.symbolon.android.core.RemovalPreview
 import space.symbolon.android.core.SecurityReport
 import space.symbolon.android.core.Settings
 import space.symbolon.android.core.ShareDraft
@@ -30,7 +43,12 @@ import space.symbolon.android.core.SyncStatus
 import space.symbolon.android.core.TotpCode
 import space.symbolon.android.core.Transparency
 import space.symbolon.android.core.TrashedItem
+import space.symbolon.android.core.Vault
+import space.symbolon.android.core.VaultAccess
 import space.symbolon.android.core.VaultBackend
+import space.symbolon.android.core.VaultGroup
+import space.symbolon.android.core.VaultMember
+import space.symbolon.android.core.VaultRead
 import space.symbolon.android.core.WaitingVault
 import space.symbolon.android.push.DistributorApp
 import space.symbolon.android.push.PushController
@@ -62,8 +80,12 @@ sealed interface Screen {
     /** The share-link dialog of an item (spec/08). */
     data class Share(val itemId: String) : Screen
 
-    /** The account's share links. */
+    /** The other screens of the unlocked app, in groups. */
+    data object Menu : Screen
+
+    /** What came in for the account's requests, the requests and the share links; and the form of a new request. */
     data object Links : Screen
+    data object NewRequest : Screen
 
     /** Adding a new device of the account from this one (spec/05 PR-9, PR-10): code, scan, confirmation. */
     data object AddDevice : Screen
@@ -75,24 +97,55 @@ sealed interface Screen {
     /** The approval of the open agent requests, one at a time (spec/23 AG-10). */
     data object Agents : Screen
 
+    /** The account's agents and their revocation (spec/23 AG-5). */
+    data object AgentList : Screen
+
     /** Vaults whose owner the user did not accept (spec/05 SH-11), and the acceptance of the owner of one. */
     data object Waiting : Screen
     data class AcceptOwner(val vaultId: String) : Screen
+
+    /** Creating a vault, who holds one, and adding a person or a group to it (spec/05 §8, §9). */
+    data object NewVault : Screen
+    data class Access(val vaultId: String) : Screen
+    data class AddMember(val vaultId: String) : Screen
+
+    /** The accounts this device pinned; adding one and comparing its safety number (spec/02 PN-1) go back to [from]. */
+    data object Contacts : Screen
+    data class NewContact(val from: Screen) : Screen
+    data class Contact(val id: String, val from: Screen) : Screen
 
     /** This unconfirmed device shows the code to type on another device (spec/05 §3.1). */
     data object ConfirmDevice : Screen
 
     /** Screens that show vault data: only while the core is unlocked. */
     val unlocked: Boolean
-        get() = this !is Loading && this !is Setup && this !is Pairing && this !is Locked
+        get() = this !is Loading && this !is Setup && this !is SetupStep && this !is Pairing && this !is Locked
 }
 
 /** A destructive step that waits for the user's confirmation in a dialog. */
 sealed interface Confirm {
+    /** What the user has to tick before the yes, null without. */
+    val check: String? get() = null
+
+    /** What the user has to type before the yes, null without. */
+    val input: Input? get() = null
+
+    /** A field that starts with [text]; with [expected] nothing else counts. */
+    data class Input(val label: String, val text: String = "", val expected: String? = null)
+
     data class Purge(val itemId: String, val title: String) : Confirm
     data class RestoreVersion(val itemId: String, val rev: Long) : Confirm
     data class RemoveAttachment(val itemId: String, val attachmentId: String, val name: String) : Confirm
     data class RevokeLink(val id: String) : Confirm
+    data class RevokeAgent(val agent: AgentInfo) : Confirm
+
+    /** Removing [who] from a vault: [people] lose it, [preview] is what else the removal accepts. */
+    data class Unshare(
+        val vaultId: String,
+        val who: Holder,
+        val people: List<VaultMember>,
+        val preview: RemovalPreview,
+    ) : Confirm
 
     /** A decision of the notification area that changes something at the server: "end" or "veto". */
     data class Decide(val alert: Alert) : Confirm
@@ -112,6 +165,33 @@ data class ShareState(
     val allowKey: Boolean = false,
 )
 
+/** What the screens of the contacts, one vault's access, the orgs and the emergency access show; leaving them drops it all. */
+data class SharingState(
+    val contacts: List<Contact> = emptyList(),
+    /** What the server shows for the contact on screen. */
+    val check: ContactCheck? = null,
+    val access: VaultAccess? = null,
+    val reads: List<VaultRead>? = null,
+    /** The choices on the add screen. */
+    val who: HolderKey? = null,
+    val role: String = "read",
+    val end: End = End.Never,
+    /** Why the last step on this screen was refused. */
+    val problem: String? = null,
+    /** The account's orgs, and the one on screen unless it still waits for its admission. */
+    val orgs: List<Org> = emptyList(),
+    val org: OrgView? = null,
+    val emergency: EmergencyView? = null,
+    /** The own requests for access that are open. */
+    val requests: List<OwnAccessRequest> = emptyList(),
+) {
+    /** Only one person who reads or writes can get access for a time (spec/15 TG-1). */
+    val timed: Boolean get() = who is HolderKey.Person && role != "admin"
+}
+
+/** The items that [name] could read before the removal. */
+data class Removed(val name: String, val items: List<ExposedItem>)
+
 /**
  * Everything the screens show. Decrypted values ([items], [item], [revealed], [totp], [editor], [diffRevealed], …)
  * are dropped as soon as the core locks, so that nothing outlives the core's own keys (spec/07 KS-5).
@@ -123,6 +203,10 @@ data class UiState(
     /** [message] belongs to the unlocked app: it names something of the vault or the clipboard. A lock drops it. */
     val messageOfVault: Boolean = false,
     val query: String = "",
+    /** The vault whose items the list shows, "" for all. */
+    val vaultId: String = "",
+    /** The tag whose items are listed instead of those of a vault, "" for none. */
+    val tag: String = "",
     val items: List<ItemSummary> = emptyList(),
     val item: ItemDetail? = null,
     val revealed: Map<String, String> = emptyMap(),
@@ -158,6 +242,19 @@ data class UiState(
     val idpOrgs: List<IdpOrg> = emptyList(),
     /** The open agent requests this device checked (spec/23 AG-9), oldest first. */
     val agents: List<AgentRequest> = emptyList(),
+    val agentList: List<AgentInfo> = emptyList(),
+
+    /** The user came through the menu: back goes there. */
+    val fromMenu: Boolean = false,
+    /** How many answers to requests the menu found waiting. */
+    val answers: Int = 0,
+    val account: AccountState = AccountState(),
+    val sharing: SharingState = SharingState(),
+    /** Stays until the user closes it, also when the access screen was left meanwhile. */
+    val removed: Removed? = null,
+    /** The backup just written; its code is shown until the user wrote it down. */
+    val backup: Backup? = null,
+
     /** The agent request on the approval screen; the screen is keyed by its hash (AG-10). */
     val agentShown: AgentRequest? = null,
     /** "Freigeben" works only a moment after the request shown appeared, so a tap meant elsewhere never approves. */
@@ -177,6 +274,8 @@ data class UiState(
     /** The confirmation code of this device while it waits for the other one. */
     val confirmCode: String? = null,
 ) {
+    val writableVaults: List<Vault> get() = overview?.vaults.orEmpty().filter { it.writable }
+
     /** With [text] as the message; [ofVault] as in [messageOfVault]. */
     fun says(text: String?, ofVault: Boolean = false) = copy(message = text, messageOfVault = ofVault)
 
@@ -184,7 +283,11 @@ data class UiState(
     fun locked() = UiState(
         screen = if (screen.unlocked) Screen.Locked else screen,
         busy = busy,
-        message = if (messageOfVault) null else message,
+        message = when {
+            backup != null -> Texts.BACKUP_LOCKED
+            account.codes != null -> AccountTexts.CODES_LOCKED
+            else -> message.takeIf { !messageOfVault }
+        },
         push = push,
         pushApp = pushApp,
         confirm = confirm.takeIf { it == Confirm.NewState },
@@ -202,9 +305,9 @@ data class UiState(
  * changes the state is an [Action]; [UiStore] keeps what it shows out of the lock screen.
  */
 class AppViewModel(
-    private val backend: VaultBackend,
-    private val io: CoroutineDispatcher,
-    private val now: () -> Long = System::currentTimeMillis,
+    internal val backend: VaultBackend,
+    internal val io: CoroutineDispatcher,
+    internal val now: () -> Long = System::currentTimeMillis,
     private val push: PushController? = null,
     private val onUnlocked: () -> Unit = {},
     /** The approval screen shows a request (the agent notification is no longer needed). */
@@ -220,34 +323,45 @@ class AppViewModel(
     init {
         viewModelScope.launch { backend.locks.collect { onLocked() } }
         viewModelScope.launch { backend.questions.collect { showBroken() } }
-        viewModelScope.launch {
-            action().run {
-                val setup = call { backend.setup() } ?: return@launch
-                val screen = when {
-                    setup.kind == "pairing" -> Screen.Pairing(setup.code, qrOf(setup.code))
-                    setup.kind == "new" -> Screen.Setup
-                    backend.lockState.value == LockState.UNLOCKED -> Screen.Vault
-                    else -> Screen.Locked
-                }
-                store.update { it.copy(screen = screen) }
-                if (screen == Screen.Vault) {
-                    refreshList()
-                    refreshOverview()
-                }
-            }
+        viewModelScope.launch { action().begin() }
+    }
+
+    /** Shows where this phone stands: without an account, pairing, locked or open. */
+    internal suspend fun Action.begin() {
+        val setup = call { backend.setup() } ?: return
+        val screen = when {
+            setup.kind == "pairing" -> Screen.Pairing(setup.code, qrOf(setup.code))
+            setup.kind == "new" -> Screen.Setup
+            backend.lockState.value == LockState.UNLOCKED -> Screen.Vault
+            else -> Screen.Locked
+        }
+        store.update { it.copy(screen = screen) }
+        if (screen == Screen.Vault) {
+            refreshList()
+            refreshOverview()
         }
     }
 
+    /** Shows [screen] of the setup. */
+    internal fun showSetup(screen: Screen) = store.update { it.says(null).copy(screen = screen) }
+
+    /** This phone has an account now and is unlocked: shows the list, or the lock screen if it locked again meanwhile. */
+    internal suspend fun Action.enter() {
+        if (!show { it.says(null).copy(screen = Screen.Vault) }) return store.update { it.copy(screen = Screen.Locked) }
+        refreshList()
+        unlocked()
+    }
+
     /** What the user or the app does, with the session it began in. */
-    private inner class Action(val session: Long) {
+    internal inner class Action(val session: Long) {
         /** The session is still open. */
         val live: Boolean get() = store.live(session)
 
         /** The only way to vault data and to the screens of the unlocked app; false when the session is over. */
         fun show(change: (UiState) -> UiState): Boolean = store.show(session, change)
 
-        /** A message that says nothing about the vault; it also stands on the lock screen. */
-        fun say(text: String) = store.update { it.says(text) }
+        /** A message that says nothing about the vault; it also stands on the lock screen. [change] goes with it. */
+        fun say(text: String, change: (UiState) -> UiState = { it }) = store.update { change(it).says(text) }
 
         /** A message that names something of the vault or the clipboard: gone with the lock. */
         fun tell(text: String) = show { it.says(text, ofVault = true) }
@@ -258,8 +372,11 @@ class AppViewModel(
         }
     }
 
+    /** One comparison after the other, so that the core did the one on screen last (openFork). */
+    internal val comparing = Mutex()
+
     /** An action that begins now. */
-    private fun action() = Action(store.session())
+    internal fun action() = Action(store.session())
 
     /** After every unlock: drop the locked-app notification and bring the subscription up to date (NT-10, NT-13). */
     private suspend fun Action.unlocked() {
@@ -320,12 +437,7 @@ class AppViewModel(
             store.update { it.copy(screen = Screen.Setup) }
             return@launch
         }
-        if (!show { it.copy(screen = Screen.Vault) }) {
-            store.update { it.copy(screen = Screen.Locked) } // paired, and locked again before the list came up
-            return@launch
-        }
-        refreshList()
-        unlocked()
+        enter()
     }
 
     /** The QR payload of a code; "" when the core refuses it (the code stays readable). */
@@ -360,15 +472,37 @@ class AppViewModel(
         launch { refreshList() }
     }
 
+    /** Lists the items of one vault, or of all for "". */
+    fun showVault(id: String) {
+        action().show { it.copy(vaultId = id, tag = "", items = emptyList()) }
+        launch { refreshList() }
+    }
+
+    /** Lists all items with a tag, also from the screen of an item. */
+    fun showTag(tag: String) = launch {
+        if (!goTo(Screen.Vault) { it.left().copy(fromMenu = false, query = "", tag = tag, vaultId = "", items = emptyList()) }) return@launch
+        refreshList()
+        refreshOverview()
+    }
+
     private suspend fun Action.refreshList() {
         val q = state.value.query
-        val items = call { backend.listItems(q) } ?: return
+        val vault = state.value.vaultId
+        val tag = state.value.tag
+        val items = try {
+            withContext(io) { backend.listItems(q, vault, tag) }
+        } catch (e: BackendException) {
+            if (vault.isEmpty() || e.code != ErrorCode.NOT_FOUND) return failed(e)
+            show { if (it.vaultId == vault) it.copy(vaultId = "") else it } // the account lost the vault
+            return refreshList()
+        }
         val sync = call { backend.syncStatus() }
-        show { it.copy(items = items, sync = sync) }
+        // Not the items of another vault or search than the one chosen by now, whose own call follows.
+        show { it.copy(items = if (it.vaultId == vault && it.tag == tag && it.query == q) items else it.items, sync = sync) }
     }
 
     /** Counts, vaults and the alarm of the notification area (the banner on every screen). */
-    private suspend fun Action.refreshOverview() {
+    internal suspend fun Action.refreshOverview() {
         val o = call { backend.overview() } ?: return
         show { it.copy(overview = o) }
     }
@@ -392,7 +526,7 @@ class AppViewModel(
     }
 
     /** Opens [screen]. Everything of the item shown until now is gone; [change] adds what the new screen shows. */
-    private fun Action.goTo(screen: Screen, change: (UiState) -> UiState = { it }): Boolean {
+    internal fun Action.goTo(screen: Screen, change: (UiState) -> UiState = { it }): Boolean {
         val shown = show {
             change(it.copy(screen = screen, item = null, revealed = emptyMap(), totp = null, editor = null,
                 history = null, diff = null, diffFrom = null, diffRevealed = emptyMap(), share = null))
@@ -414,41 +548,72 @@ class AppViewModel(
             is Screen.AcceptAlarm -> show {
                 it.copy(screen = Screen.Alerts, acceptChecked = false, acceptAgain = false, transparency = null)
             }
-            Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
-            Screen.IdP -> toVault()
+            Screen.AgentList, Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
+            Screen.IdP, Screen.Waiting, Screen.Contacts, EmergencyScreen.Overview -> leave()
+            Screen.Menu -> toVault()
+            Screen.NewRequest -> leaveTo(Screen.Links)
+            is SetupStep.Key, is AccountScreen.AddKey -> cancelKey()
+            is AccountScreen -> backFromAccount(this, s)
+            is ForkScreen.Resolve -> show { it.copy(screen = s.from, sharing = SharingState()) }
+            is AlertScreen -> leaveTo(Screen.Alerts)
+            is SetupStep -> if (!state.value.busy) cancelSetup()
             // Back decides nothing (AG-10): the request stays open and comes back after the next check.
             Screen.Agents -> {
                 stopAgents()
-                toVault()
+                leave()
             }
             is Screen.Share -> open(s.itemId)
             Screen.AddDevice -> {
                 declinePairing()
-                toVault()
+                leaveTo(AccountScreen.Devices)
             }
             Screen.Scan -> show { it.copy(screen = Screen.AddDevice) }
-            Screen.Waiting -> toVault()
+            Screen.NewVault, is Screen.Access -> toVault()
+            is Screen.AddMember -> leaveTo(Screen.Access(s.vaultId))
+            is Screen.NewContact -> leaveTo(s.from)
+            is Screen.Contact -> leaveTo(s.from)
             is Screen.AcceptOwner -> show { it.copy(screen = Screen.Waiting, acceptProblem = null) }
             Screen.ConfirmDevice -> {
                 cancelConfirmation()
                 toVault()
             }
+            is OrgScreen -> backFromOrg(this, s)
+            EmergencyScreen.Setup -> leaveTo(EmergencyScreen.Overview)
             else -> Unit
         }
     }
 
-    private fun Action.toVault() {
-        val shown = goTo(Screen.Vault) {
-            it.copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(), transparency = null,
-                confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
-                agentArmed = false, waiting = emptyList(), waitingNext = "", acceptProblem = null)
-        }
-        if (!shown) return
+    /** Leaves a page and everything on it: back to the menu if the user came from there. */
+    internal fun Action.leave() = if (state.value.fromMenu) openMenu() else toVault()
+
+    internal fun Action.toVault() {
+        if (!goTo(Screen.Vault) { it.left().copy(fromMenu = false) }) return
         launch {
             refreshList()
             refreshOverview()
         }
     }
+
+    /** Opens the menu; its counts follow without holding up a tap. */
+    fun openMenu() {
+        val a = action()
+        if (!a.goTo(Screen.Menu) { it.left().copy(fromMenu = true) }) return
+        viewModelScope.launch {
+            a.refreshOverview()
+            val inbox = try {
+                withContext(io) { backend.requestInbox() }
+            } catch (_: BackendException) {
+                return@launch // the page of the links says why
+            }
+            a.show { it.copy(answers = inbox.size) }
+        }
+    }
+
+    /** Without what the pages show. */
+    private fun UiState.left() = copy(trash = emptyList(), report = null, settings = null, alerts = emptyList(),
+        transparency = null, confirm = null, links = emptyList(), pairRequest = null, idpOrgs = emptyList(), agentShown = null,
+        agentArmed = false, agentList = emptyList(), waiting = emptyList(), waitingNext = "", acceptProblem = null,
+        account = AccountState(), sharing = SharingState())
 
     fun toggleReveal(fieldId: String) = launch {
         val item = state.value.item ?: return@launch
@@ -476,12 +641,13 @@ class AppViewModel(
 
     // The editor (OI-89).
 
-    /** A new item in the first writable vault. */
+    /** A new item in the vault listed, or in the first writable one. */
     fun newItem() = launch {
         if (state.value.overview == null) refreshOverview()
-        val vault = state.value.overview?.vaults?.firstOrNull { it.writable }
+        val writable = state.value.writableVaults
+        val vault = writable.firstOrNull { it.id == state.value.vaultId } ?: writable.firstOrNull()
         if (vault == null) {
-            tell("Es gibt keinen Tresor, in den du schreiben darfst.")
+            tell(NO_VAULT)
             return@launch
         }
         goTo(Screen.Edit(null)) { it.copy(editor = EditorState.create(vault.id)) }
@@ -509,7 +675,9 @@ class AppViewModel(
 
     fun saveEditor() = launch {
         save { e, draft ->
-            if (e.itemId == null) {
+            if (e.newKey != null) {
+                backend.generateSshKey(e.vaultId, draft.title, e.newKey.comment, e.newKey.kind)
+            } else if (e.itemId == null) {
                 backend.createItem(e.vaultId, draft)
             } else {
                 backend.updateItem(e.itemId, draft)
@@ -541,8 +709,13 @@ class AppViewModel(
         // The lock drops the typed values and may cut the call off: whether it was stored is then open.
         val failure = { x: BackendException ->
             unread = x.code == ErrorCode.SAVED_UNREAD
-            lost = x.code == ErrorCode.WRITE_LOST || (lost && x.code != ErrorCode.NO_COPIES)
-            if (store.current(session)) messageOf(x) else SAVE_CUT_OFF
+            // A key that was never made has nothing to save elsewhere.
+            lost = e.newKey == null && (x.code == ErrorCode.WRITE_LOST || (lost && x.code != ErrorCode.NO_COPIES))
+            when {
+                !store.current(session) -> SAVE_CUT_OFF
+                e.newKey != null && x.code == ErrorCode.INVALID -> Texts.SSH_COMMENT_INVALID
+                else -> messageOf(x)
+            }
         }
         val id = call(failure) { write(e, draft) }
         if (unread) { // stored: the input is not kept, so that it is not saved twice
@@ -596,9 +769,10 @@ class AppViewModel(
 
     fun dismissConfirm() = store.update { it.copy(confirm = null) }
 
-    /** Runs the step the user confirmed. */
-    fun confirm() = launch {
+    /** Runs the step the user confirmed, with what was [typed] for it. */
+    fun confirm(typed: String = "") = launch {
         val c = state.value.confirm ?: return@launch
+        if (typed != (c.input?.expected ?: typed)) return@launch
         store.update { it.copy(confirm = null) }
         when (c) {
             is Confirm.Purge -> {
@@ -619,8 +793,25 @@ class AppViewModel(
             is Confirm.RevokeLink -> {
                 call { backend.revokeShareLink(c.id) } ?: return@launch
                 say("Link widerrufen.")
-                reloadLinks()
+                reloadLinks(this)
             }
+            is Confirm.RevokeAgent -> {
+                if (call { backend.revokeAgent(c.agent.id) } != null) tell(Texts.agentRevoked(c.agent))
+                reloadAgentList() // also after a failure: the server may refuse the agent already
+            }
+            is Confirm.Unshare -> {
+                val items = call { backend.unshareVault(c.vaultId, c.people.map { it.id }) }
+                if (items != null && !show { it.copy(removed = Removed(SharingTexts.name(c.who), items)) }) {
+                    say(SharingTexts.REMOVED) // locked meanwhile: that it is done stands on the lock screen
+                }
+                reloadSharing() // also after a failure: the server may refuse the account already
+            }
+            is OrgConfirm -> changeOrg(this, c)
+            is EmergencyConfirm -> changeEmergency(this, c)
+            is AccountConfirm -> changeAccount(this, c, typed)
+            is RequestConfirm -> changeRequest(this, c, typed)
+            is RefuseRequest -> refuse(this, c.alert)
+            ReuploadLost -> reupload(this)
             is Confirm.Decide -> {
                 val done = call { backend.resolveAlert(c.alert.id, c.alert.decision) } != null
                 if (done) say(Texts.decided(c.alert))
@@ -657,11 +848,11 @@ class AppViewModel(
         }
         val here = onScreen()
         show { it.copy(confirmCode = null) }
-        if (done) say("Dieses Gerät ist bestätigt.")
+        if (done) say(AccountTexts.CONFIRMED)
         if (here) toVault()
     }
 
-    private fun Action.cancelConfirmation() {
+    internal fun Action.cancelConfirmation() {
         if (state.value.confirmCode == null) return
         show { it.copy(confirmCode = null) }
         launch { call { backend.cancelConfirmation() } }
@@ -706,7 +897,7 @@ class AppViewModel(
             show {
                 it.copy(acceptProblem = when (e.code) {
                     ErrorCode.INVALID -> Texts.OWNER_NAME_INVALID
-                    ErrorCode.INTEGRITY -> Texts.OWNER_CHANGED
+                    ErrorCode.KEY_CHANGED -> Texts.OWNER_CHANGED
                     else -> messageOf(e)
                 })
             }
@@ -763,7 +954,7 @@ class AppViewModel(
         refreshOverview()
     }
 
-    private suspend fun Action.reloadAlerts() {
+    internal suspend fun Action.reloadAlerts() {
         val a = call { backend.alerts() } ?: return
         show { it.copy(alerts = a) }
         refreshOverview()
@@ -952,6 +1143,23 @@ class AppViewModel(
         tell("„$name“ gespeichert.")
     }
 
+    /** Writes the encrypted backup into the created document. One whose code nobody saw is of no use: it goes ([discard]). */
+    fun saveBackup(open: () -> Int, discard: () -> Unit) = launch {
+        val b = call({ if (live) messageOf(it) else Texts.BACKUP_CUT_OFF }) {
+            val fd = open()
+            if (fd < 0) throw BackendException(ErrorCode.UNAVAILABLE)
+            backend.backup(fd)
+        }
+        if (b != null && show { it.copy(backup = b) }) return@launch
+        withContext(io) { discard() }
+        if (b != null) say(Texts.BACKUP_CUT_OFF)
+    }
+
+    /** The user wrote the code down. */
+    fun closeBackup() {
+        action().show { it.copy(backup = null) }
+    }
+
     fun askRemoveAttachment(attachmentId: String) {
         val item = state.value.item ?: return
         val a = item.attachments.firstOrNull { it.id == attachmentId } ?: return
@@ -991,19 +1199,8 @@ class AppViewModel(
             sh.hours, sh.views, password, key && sh.allowKey)
         val c = call { backend.createShareLink(item.id, draft) } ?: return@launch
         show { it.copy(share = null) }
-        tell("Link kopiert. Die Zwischenablage wird nach ${c.clearsAfterSeconds} s geleert. Gültig bis " +
-            "${Texts.time(c.expiresAt)}.")
+        tell(Texts.linkCopied(c))
         showItem(item.id)
-    }
-
-    fun openLinks() = launch {
-        val l = call { backend.shareLinks() } ?: return@launch
-        goTo(Screen.Links) { it.copy(links = l) }
-    }
-
-    private suspend fun Action.reloadLinks() {
-        val l = call { backend.shareLinks() } ?: return
-        show { it.copy(links = l) }
     }
 
     fun askRevokeLink(id: String) {
@@ -1055,7 +1252,8 @@ class AppViewModel(
         show { it.copy(pairRequest = null) }
         callPairing { backend.approvePairing(r.authorityId) } ?: return@launch
         tell("„${r.name}“ ist jetzt ein Gerät deines Kontos.")
-        toVault()
+        if (state.value.screen == Screen.AddDevice) leaveTo(AccountScreen.Devices)
+        reloadDevices(this)
     }
 
     /** Drops the request shown (at once, so that a following navigation sees none) and tells the core. */
@@ -1097,7 +1295,7 @@ class AppViewModel(
     fun idpRedirect(callback: String) = launch {
         val r = callIdp { backend.finishIdpLogin(callback) } ?: return@launch
         say("Angemeldet bis ${Texts.time(r.validUntil)}." +
-            (if (r.enforced) "" else " Der Server setzt die Richtlinie noch nicht durch; ein Owner oder Admin der " +
+            (if (r.enforced) "" else " Der Server setzt die Richtlinie noch nicht durch; ein Besitzer oder Admin der " +
                 "Organisation richtet das ein.") +
             if (r.subjectChanged) " Achtung: ein anderes IdP-Konto als bei der letzten Anmeldung." else "")
         refreshList()
@@ -1150,7 +1348,7 @@ class AppViewModel(
      */
     fun agentsRequested() {
         when (state.value.screen) {
-            Screen.Vault, Screen.Agents -> openAgents()
+            Screen.Vault, Screen.Menu, Screen.Agents -> openAgents()
             else -> if (state.value.screen.unlocked) {
                 action().say("Ein Agent wartet auf eine Entscheidung: Menü → „$AGENTS_MENU“.")
             }
@@ -1239,6 +1437,240 @@ class AppViewModel(
         showAgents(list)
     }
 
+    fun openAgentList() = launch {
+        val l = call { backend.agents() } ?: return@launch
+        goTo(Screen.AgentList) { it.copy(agentList = l) }
+    }
+
+    private suspend fun Action.reloadAgentList() {
+        val l = call { backend.agents() } ?: return
+        show { it.copy(agentList = l) }
+    }
+
+    fun askRevokeAgent(id: String) {
+        val a = state.value.agentList.firstOrNull { it.id == id } ?: return
+        action().show { it.copy(confirm = Confirm.RevokeAgent(a)) }
+    }
+
+    // Vaults, contacts and sharing (spec/05 §8, §9), as the desktop app. A result counts only for the vault or the
+    // contact it was asked for: the user may have gone on meanwhile.
+
+    fun openNewVault() {
+        action().goTo(Screen.NewVault)
+    }
+
+    /** Creates a vault, [kind] "shared" or "secrets", and lists it. */
+    fun createVault(name: String, kind: String) = launch {
+        val title = name.trim()
+        val id = callOn(Screen.NewVault, { if (it == ErrorCode.NAME_TAKEN) SharingTexts.VAULT_NAME else null }) {
+            backend.createVault(title, kind)
+        } ?: return@launch
+        tell("Tresor „$title“ ist angelegt.")
+        if (state.value.screen == Screen.NewVault) {
+            show { it.copy(vaultId = id, tag = "", items = emptyList()) }
+            toVault()
+        } else {
+            refreshOverview()
+        }
+    }
+
+    /** Shows who holds the vault listed. */
+    fun openAccess() = launch {
+        val id = state.value.vaultId
+        val a = call { backend.vaultAccess(id) } ?: return@launch
+        goTo(Screen.Access(id)) { it.copy(sharing = SharingState(access = a)) }
+    }
+
+    fun loadReads() = launch {
+        val vault = state.value.sharing.access?.id ?: return@launch
+        val r = call { backend.vaultReads(vault) } ?: return@launch
+        sharing { if (it.access?.id == vault) it.copy(reads = r) else it }
+    }
+
+    fun openAddMember() {
+        val a = state.value.sharing.access ?: return
+        if (!a.canAdd) return
+        action().show { it.copy(screen = Screen.AddMember(a.id), sharing = SharingState(access = a, reads = it.sharing.reads)) }
+    }
+
+    /** The choices of the add screen. */
+    fun chooseMember(who: HolderKey?, role: String) {
+        action().sharing { it.copy(who = who, role = role, problem = null) }
+    }
+
+    fun chooseEnd(end: End) {
+        action().sharing { it.copy(end = end, problem = null) }
+    }
+
+    fun share() = launch {
+        val s = state.value.screen as? Screen.AddMember ?: return@launch
+        val sh = state.value.sharing
+        val a = sh.access ?: return@launch
+        val who = a.addable.firstOrNull { it.key == sh.who } ?: return@launch
+        val until = if (sh.timed) untilOf(this, sh.end) ?: return@launch else ""
+        val done = callOn(s, {
+            when (it) {
+                ErrorCode.INVALID -> SharingTexts.ADD_REFUSED
+                ErrorCode.KEY_CHANGED -> SharingTexts.KEY_CHANGED
+                ErrorCode.CHANGED -> SharingTexts.ACCESS_CHANGED
+                else -> null
+            }
+        }) {
+            when (who) {
+                is VaultMember -> backend.shareVault(s.vaultId, who.id, sh.role, until)
+                is VaultGroup ->
+                    backend.shareVaultWithGroup(s.vaultId, who.orgId, who.id, who.people.map { it.id }, sh.role)
+            }
+        }
+        if (done != null) {
+            tell(SharingTexts.added(SharingTexts.name(who), a.name))
+            if (state.value.screen == s) leaveTo(Screen.Access(s.vaultId))
+        }
+        reloadSharing() // also after a failure: somebody else may have changed the access
+    }
+
+    /** Asks before a person or a group loses the vault; what the removal accepts beside it is loaded first. */
+    fun askUnshare(key: HolderKey) = launch {
+        val s = state.value.screen
+        val a = state.value.sharing.access?.takeIf { it.manage } ?: return@launch
+        val who = (a.members + a.groups).firstOrNull { it.key == key } ?: return@launch
+        val people = when (who) {
+            is VaultMember -> listOf(who)
+            is VaultGroup -> a.members.filter { it.id in who.holding }
+        }
+        if (people.isEmpty()) return@launch
+        val p = call { backend.previewUnshare(a.id, people.map { it.id }) } ?: return@launch
+        show { if (it.screen == s) it.copy(confirm = Confirm.Unshare(a.id, who, people, p)) else it }
+    }
+
+    /** Closes the list of what a removed account could read. */
+    fun closeRemoved() {
+        action().show { it.copy(removed = null) }
+    }
+
+    fun openContacts() = launch {
+        val l = call { backend.contacts() } ?: return@launch
+        goTo(Screen.Contacts) { it.copy(sharing = SharingState(contacts = l)) }
+    }
+
+    fun openNewContact() {
+        action().show { it.copy(screen = Screen.NewContact(it.screen), sharing = it.sharing.copy(problem = null)) }
+    }
+
+    /** Adds the account [handle] as a contact and shows its safety number. */
+    fun addContact(handle: String) = launch {
+        val s = state.value.screen as? Screen.NewContact ?: return@launch
+        val name = handle.trim()
+        val c = callOn(s, {
+            when (it) {
+                ErrorCode.KEY_CHANGED -> SharingTexts.KEY_CHANGED
+                ErrorCode.NAME_TAKEN -> SharingTexts.otherAccount(name)
+                ErrorCode.NOT_FOUND, ErrorCode.INVALID -> SharingTexts.contactFailed(name)
+                else -> null
+            }
+        }) { backend.addContact(name) } ?: return@launch
+        show {
+            if (it.screen != s) return@show it
+            val others = it.sharing.contacts.filter { o -> o.id != c.id }
+            it.copy(screen = Screen.Contact(c.id, s.from), sharing = it.sharing.copy(contacts = others + c, who = HolderKey.Person(c.id)))
+        }
+        reloadSharing()
+    }
+
+    /** Shows the safety number of an account: a contact, or somebody who holds the vault or can be added to it. */
+    fun openContact(id: String) = launch {
+        val from = state.value.screen
+        val l = call { backend.contacts() } ?: return@launch
+        if (l.none { it.id == id }) return@launch say(messageOf(ErrorCode.NOT_FOUND))
+        show {
+            if (it.screen != from) return@show it
+            it.copy(screen = Screen.Contact(id, from), sharing = it.sharing.copy(contacts = l, problem = null))
+        }
+    }
+
+    /** Marks the contact on screen compared if [typed], which the contact read out, is the number shown. */
+    fun verifyContact(typed: String) = launch {
+        changePin({ "$it ist geprüft." }) { backend.verifyContact(it, typed) }
+    }
+
+    /** Compares what the server shows for the contact on screen with the pin (spec/13 AV-7b). */
+    fun checkContact() = launch {
+        val s = state.value.screen as? Screen.Contact ?: return@launch
+        val c = call { backend.checkContact(s.id) } ?: return@launch
+        show { if (it.screen == s) it.copy(sharing = it.sharing.copy(check = c, problem = null)) else it }
+    }
+
+    /** Pins the key the server shows if [typed] is its number (spec/02 PN-3). */
+    fun acceptKeyChange(typed: String) = launch {
+        changePin({ "$it ist neu angepinnt und geprüft." }) { backend.acceptKeyChange(it, typed) }
+    }
+
+    /** Moves the pin to the resolution of the fork on screen (spec/03 FR-12); refused, it needs a new check. */
+    fun acceptResolution() = launch {
+        val s = state.value.screen
+        val hash = state.value.sharing.check?.resolution.orEmpty()
+        if (hash.isEmpty()) return@launch
+        changePin({ "Der Pin von $it steht auf der Auflösung." }, mismatch = { null }) {
+            backend.acceptContactResolution(it, hash)
+        }
+        show { if (it.screen == s) it.copy(sharing = it.sharing.copy(check = null)) else it }
+    }
+
+    /** Changes the pin of the contact on screen, then goes back; [done] and [mismatch] get the contact's name. */
+    private suspend fun Action.changePin(
+        done: (String) -> String,
+        mismatch: (String) -> String? = SharingTexts::mismatch,
+        change: (String) -> Unit,
+    ) {
+        val s = state.value.screen as? Screen.Contact ?: return
+        val name = state.value.sharing.contacts.firstOrNull { it.id == s.id }?.name ?: return
+        callOn(s, { if (it == ErrorCode.INVALID) mismatch(name) else null }) { change(s.id) } ?: return
+        tell(done(name))
+        if (state.value.screen == s) leaveTo(s.from)
+        reloadSharing()
+    }
+
+    internal fun Action.sharing(change: (SharingState) -> SharingState) = show { it.copy(sharing = change(it.sharing)) }
+
+    internal fun Action.leaveTo(screen: Screen) =
+        show { it.copy(screen = screen, sharing = it.sharing.copy(check = null, problem = null)) }
+
+    /** Loads the access, org, emergency access or contacts shown anew; nothing if their screens were left meanwhile. */
+    internal suspend fun Action.reloadSharing() {
+        val vault = state.value.sharing.access?.id
+        val org = state.value.sharing.org?.id
+        val emergency = state.value.sharing.emergency
+        if (vault != null) {
+            val a = call { backend.vaultAccess(vault) } ?: return
+            sharing { if (it.access?.id == vault) it.copy(access = a) else it }
+        } else if (org != null) {
+            val v = call { backend.org(org) } ?: return
+            sharing { if (it.org?.id == org) it.copy(org = v) else it }
+        } else if (emergency != null) {
+            val v = call { backend.emergency() } ?: return
+            sharing { if (it.emergency != null) it.copy(emergency = v) else it }
+        } else if (state.value.sharing.contacts.isNotEmpty()) {
+            val l = call { backend.contacts() } ?: return
+            sharing { if (it.contacts.isEmpty()) it else it.copy(contacts = l) }
+        }
+    }
+
+    /** A call from [screen]: a failure that [explain] knows stands there, any other (or after leaving) is a message. */
+    internal suspend fun <T> Action.callOn(screen: Screen, explain: (ErrorCode) -> String?, f: () -> T): T? {
+        sharing { it.copy(problem = null) }
+        return try {
+            withContext(io) { f() }
+        } catch (e: BackendException) {
+            val text = explain(e.code)
+            when {
+                text == null -> failed(e)
+                state.value.screen == screen -> sharing { it.copy(problem = text) }
+                else -> tell(text)
+            }
+            null
+        }
+    }
+
     private fun Action.startTotp(itemId: String) {
         totpJob = viewModelScope.launch {
             // Only while the item is shown: the loop ends by itself after back or lock, even before a cancel.
@@ -1251,7 +1683,7 @@ class AppViewModel(
     }
 
     /** Runs [f] as an action of the session open now; one whose session ended before it began does nothing. */
-    private fun launch(f: suspend Action.() -> Unit): Job {
+    internal fun launch(f: suspend Action.() -> Unit): Job {
         val a = action()
         return viewModelScope.launch {
             if (!store.current(a.session)) return@launch
@@ -1266,20 +1698,22 @@ class AppViewModel(
     }
 
     /** Runs a backend call on [io]; a failure becomes the message ([text]) of the state and null. */
-    private suspend fun <T> Action.call(text: (BackendException) -> String, f: () -> T): T? = try {
+    internal suspend fun <T> Action.call(text: (BackendException) -> String, f: () -> T): T? = try {
         withContext(io) { f() }
     } catch (e: BackendException) {
         failed(e, text(e))
         null
     }
 
-    private suspend fun <T> Action.call(f: () -> T): T? = call({ messageOf(it) }, f)
+    internal suspend fun <T> Action.call(f: () -> T): T? = call({ messageOf(it) }, f)
 
     companion object {
         private const val SAVE_CUT_OFF =
             "Symbolon wurde beim Speichern gesperrt. Prüfe nach dem Entsperren, ob die Änderung da ist."
 
         const val MIN_TOTP_WAIT = 250L
+
+        const val NO_VAULT = "Es gibt keinen Tresor, in den du schreiben darfst."
 
         /** The menu entry of the approval screen. */
         const val AGENTS_MENU = "Anfragen von Agenten"
@@ -1320,7 +1754,7 @@ class AppViewModel(
             ErrorCode.QUOTA -> "Zu viele Anfragen, bitte später erneut versuchen."
             ErrorCode.UPDATE ->
                 "Daten auf dem Server nutzen ein neueres Format. Bitte Symbolon aktualisieren; bis dahin wird nichts davon übernommen."
-            ErrorCode.CHANGED -> Texts.AGENT_CHANGED
+            ErrorCode.CHANGED -> "Währenddessen hat sich etwas geändert. Prüfe es noch einmal und versuche es erneut."
             ErrorCode.NO_PAIRING_WINDOW ->
                 "Kein Gerät deines Kontos erwartet gerade eine Kopplung. Öffne zuerst auf einem Gerät, das schon zu " +
                     "deinem Konto gehört, „Gerät hinzufügen“ und starte die Kopplung hier danach innerhalb von 10 Minuten."
@@ -1347,6 +1781,9 @@ class AppViewModel(
                 "Der Server liefert für diesen Tresor Änderungen, die der Prüfung nicht standhalten. Der Vorgang wurde " +
                     "nicht abgeschlossen. Wolltest du jemandem den Zugriff entziehen: Schreiben kann die Person am " +
                     "Server nicht mehr, lesen aber noch. Was offen ist, steht bei den Meldungen."
+            ErrorCode.NO_COPY ->
+                "Dieses Gerät kann nicht vergleichen, weil seine eigene Kopie dafür nicht weit genug zurückreicht. Nimm ein " +
+                    "anderes Gerät. Hat keins eine Kopie, hilft nur, das Gerät neu zu koppeln oder einen neuen Tresor anzulegen."
             ErrorCode.WRITE_LOST ->
                 "Dieser Tresor nimmt keine Änderungen von dir mehr an. Es wurde nichts gespeichert."
             ErrorCode.KEY_PENDING ->
@@ -1362,6 +1799,31 @@ class AppViewModel(
             ErrorCode.VAULT_STOPPED ->
                 "Dieser Tresor ist angehalten. Du kannst seine Einträge hier lesen und kopieren; Teilen-Links bekommen " +
                     "nichts daraus. Mehr dazu steht bei den Meldungen."
+            ErrorCode.NAME_TAKEN -> "Dieser Name geht nicht oder ist schon vergeben. Wähle einen anderen."
+            ErrorCode.KEY_CHANGED ->
+                "Der Server zeigt jetzt einen anderen Schlüssel für diesen Kontakt. Es wurde nichts geändert. Öffne " +
+                    "„Kontakte“ und wähle dort „Beim Server prüfen“."
+            ErrorCode.TOO_FEW_ADMINS ->
+                "So blieben zu wenige Besitzer und Admins übrig, um später noch etwas zu ändern. Es wurde nichts geändert."
+            ErrorCode.RP_MISMATCH ->
+                "Der Server nutzt für Passkeys eine andere Domain als angegeben. Prüfe sie unter „Erweitert“."
+            ErrorCode.PIN_REQUIRED -> "Der Security Key braucht seine PIN."
+            ErrorCode.PIN_INVALID ->
+                "Diese PIN stimmt nicht. Nach zu vielen falschen Versuchen sperrt sich der Security Key."
+            ErrorCode.SECURITY_KEY ->
+                "Das hat mit dem Security Key nicht geklappt. Steck genau einen ein und berühre ihn, wenn er blinkt. Nach zu " +
+                    "vielen falschen PINs ist er gesperrt."
+            ErrorCode.KEY_UNSUITABLE ->
+                "Dieser Security Key geht nicht: Er braucht eine PIN oder einen Fingerabdruck und die Funktion „hmac-secret“."
+            ErrorCode.KEY_UNCONFIRMED ->
+                "Es wurde nichts hinzugefügt: Die Herkunft dieses Security Keys ist nicht bestätigt."
+            ErrorCode.KEY_ENROLLED -> "Dieser Security Key ist schon in deinem Konto eingetragen."
+            ErrorCode.KEY_UNKNOWN ->
+                "Dieser Security Key ist nicht in diesem Konto eingetragen. Nimm einen anderen oder geh einen anderen Weg."
+            ErrorCode.KEY_BUSY -> "Der Security Key arbeitet noch. Warte kurz und versuche es noch einmal."
+            ErrorCode.IDP_LOGIN ->
+                "Diese Organisation verlangt erst eine Anmeldung bei ihrem Identitätsanbieter: Menü → „Anmeldung bei " +
+                    "Organisationen“."
             ErrorCode.UNKNOWN ->
                 if (raw.isEmpty() || raw == code.code) "Etwas ist schiefgegangen." else "Etwas ist schiefgegangen (Code „$raw“)."
         }

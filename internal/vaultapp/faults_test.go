@@ -16,6 +16,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/keystore"
 )
 
@@ -223,10 +224,15 @@ func TestPairingRefusals(t *testing.T) {
 func TestUnlockRefusals(t *testing.T) {
 	w, x := paired(t)
 	x.app.Lock()
-	// The server rolls the account log back behind the persisted mark (FR-2, CS-10).
+	// The server rolls the account log back behind the persisted mark (FR-2, CS-10) and the device has no copy (CS-19).
+	offline := x.syncFile(devicelayer.FileOffline)
+	copied, err := os.ReadFile(offline)
+	must(t, err)
+	must(t, os.Remove(offline))
 	w.net.asOf = 1
 	wantCode(t, x.b.Unlock(), CodeIntegrity)
 	w.net.asOf = 0
+	must(t, os.WriteFile(offline, copied, 0o600))
 	w.net.signInErr = errInjected
 	wantCode(t, x.b.Unlock(), CodeUnknown)
 	w.net.signInErr = nil
@@ -290,7 +296,7 @@ func TestStorageFaults(t *testing.T) {
 	x := w.desk()
 	blocker := filepath.Join(t.TempDir(), "file")
 	must(t, os.WriteFile(blocker, nil, 0o600))
-	x.app.cfg.Dir = filepath.Join(blocker, "sub")
+	x.app.dir = filepath.Join(blocker, "sub")
 	_, err := x.b.StartPairing(PairingRequest{Server: origin, Handle: handle, DeviceName: "d"})
 	wantCode(t, err, CodeInvalid) // the record cannot be read (not a directory): never overwrite
 

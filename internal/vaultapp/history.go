@@ -71,12 +71,11 @@ func change(older, newer *items.Revision) (string, []string) {
 	return "restored", paths
 }
 
-// diffPath maps a path of items.Diff to the DiffPath of the contract ("field:<label or kind>" is "field").
+// diffPath maps a path of items.Diff to the DiffPath of the contract ("field:<label or kind>" is "field", "signin:<kind>" is
+// "signin").
 func diffPath(p string) string {
-	if strings.HasPrefix(p, "field:") {
-		return "field"
-	}
-	return p
+	path, _, _ := strings.Cut(p, ":")
+	return path
 }
 
 // changes returns the diff from version from to version to of an item, computed here from two verified
@@ -123,6 +122,9 @@ func (s *session) diff(ctx context.Context, id string, from, to uint64) ([]DiffE
 		d := DiffEntry{ID: strconv.Itoa(i), Path: diffPath(c.Path), Kind: c.Kind, Secret: c.Secret}
 		if d.Path == "field" {
 			d.FieldKind, d.Label = fieldOf(strings.TrimPrefix(c.Path, "field:"), a, b)
+		}
+		if way, ok := strings.CutPrefix(c.Path, "signin:"); ok {
+			d.FieldKind = &way
 		}
 		if !hidden(c) {
 			d.Old, d.New = values(c)

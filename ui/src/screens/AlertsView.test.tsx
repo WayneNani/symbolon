@@ -17,7 +17,7 @@ const at = new Date(Date.now() - 3_600_000).toISOString();
 const until = new Date(Date.now() + 1_800_000).toISOString();
 
 function alert(partial: Partial<SecurityAlert> & Pick<SecurityAlert, 'id' | 'kind'>): SecurityAlert {
-  return { severity: 'warning', name: '', vault: null, detail: '', changes: [], at: null, until: null, own: null, named: null, entries: [], decision: null, ...partial };
+  return { severity: 'warning', name: '', vault: null, detail: '', changes: [], at: null, until: null, own: null, named: null, entries: [], request: null, decision: null, ...partial };
 }
 
 /** One alert of every kind, as the Go side produces them. */
@@ -25,7 +25,8 @@ function everyKind(): SecurityAlert[] {
   return [
     alert({ id: 'transparency-alarm', kind: 'transparency-alarm', severity: 'alarm', name: 'bob', detail: 'conflict', at, decision: 'accept' }),
     alert({ id: 'request:1', kind: 'breakglass-request', severity: 'alarm', name: 'Bob', vault: 'Ops', detail: 'pager', at, until }),
-    alert({ id: 'request:2', kind: 'breakglass-request', severity: 'alarm', name: 'Carol', vault: 'Ops', detail: 'wiki', at }),
+    alert({ id: 'request:2', kind: 'breakglass-request', severity: 'alarm', name: 'Carol', vault: 'Ops', detail: 'wiki', at,
+      request: { vaultId: 'v', requestId: 'r', hash: 'h', accountId: 'c', role: 'read', until: null, unmatched: true } }),
     alert({ id: 'transparency-conflicts', kind: 'transparency-conflicts', detail: '2', decision: 'accept' }),
     alert({ id: 'witness:w1.example', kind: 'witness-stale', name: 'w1.example', at }),
     alert({ id: 'own-unwitnessed', kind: 'own-unwitnessed' }),
@@ -74,8 +75,8 @@ describe('AlertsView', () => {
     expect(list.getByRole('heading', { name: 'Transparenz-Alarm' })).toBeTruthy();
     expect(list.getByText('Für ein Konto stehen zwei verschiedene Einträge an derselben Stelle.')).toBeTruthy();
     expect(list.getByText('Betrifft das Konto bob.')).toBeTruthy();
-    expect(list.getByText(/^Grund: pager\. Die Freigabe erfolgt automatisch nach der Wartezeit, frühestens in 30 Minuten\./)).toBeTruthy();
-    expect(list.getByText(/^Grund: wiki\. Die Einrichtung wurde inzwischen beendet/)).toBeTruthy();
+    expect(list.getByText('Widerspricht niemand, kommt der Zugriff in 30 Minuten, sobald danach das Gerät eines Verwalters synchronisiert.')).toBeTruthy();
+    expect(list.getByText(/^Dafür ist kein Notfallzugriff eingerichtet/)).toBeTruthy();
     expect(list.getByText('Der Server hat für Konten 2 Mal zwei verschiedene Einträge an derselben Stelle protokolliert.')).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Zeuge w1.example ohne aktuelle Gegenzeichnung' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Neuester Konto-Eintrag nicht bezeugt' })).toBeTruthy();
@@ -90,7 +91,7 @@ describe('AlertsView', () => {
     expect(list.getByRole('heading', { name: 'Notfallzugriff freigegeben: Bob in „Ops“' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Zugriffsanfrage von Dave für „Ops“' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Befristeter Zugriff von Bob auf „Ops“ beendet' })).toBeTruthy();
-    expect(list.getAllByText('Verschwindet, sobald die Ursache behoben ist.')).toHaveLength(8);
+    expect(list.getAllByText('Verschwindet, sobald die Ursache behoben ist.')).toHaveLength(7);
     // The alarm shows as a banner and on the sidebar entry.
     expect(screen.getByRole('alert').textContent).toContain('Sicherheitsalarm');
     expect(nav().getByRole('button', { name: 'Meldungen 13 offene Meldungen' })).toBeTruthy();
@@ -222,7 +223,7 @@ describe('AlertsView', () => {
     expect(list.getByRole('heading', { name: '3 weitere Notfallanfragen gegen dein Konto' })).toBeTruthy();
     expect(list.getByRole('heading', { name: '1 weitere Notfallanfrage deiner Kontakte' })).toBeTruthy();
     expect(list.getByRole('heading', { name: 'Notfallanfrage von Carol für Dave' })).toBeTruthy();
-    expect(list.getByText(/Freigeben kannst du in (29|30) Minuten: symbolon emergency approve\./)).toBeTruthy();
+    expect(list.getByText(/Freigeben kannst du in (29|30) Minuten, in den Einstellungen/)).toBeTruthy();
     expect(list.getByRole('heading', { name: '2 Notfallanfragen für andere Konten nicht prüfbar' })).toBeTruthy();
     await expectAccessible();
     const title = 'Notfallzugriff auf dein Konto angefragt: Bob';
@@ -301,6 +302,34 @@ describe('AlertsView', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     expect(screen.getByRole('heading', { name: 'Transparenz-Alarm' })).toBeTruthy();
+  });
+
+  it('saves the evidence for others, if this device holds any', async () => {
+    const { user, backend } = await openAlerts({}, (b) => {
+      b.raiseTransparencyAlarm('split');
+    });
+    const transparency = backend.transparency as NonNullable<typeof backend.transparency>;
+    await user.click(screen.getByRole('button', { name: 'Prüfen und bestätigen …' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const save = await dialog.findByRole('button', { name: 'Beweis speichern …' });
+    transparency.cancelDialogs = true;
+    await user.click(save);
+    expect(transparency.evidenceSaved).toBe(false);
+    transparency.fail = 'unavailable';
+    await user.click(save);
+    transparency.cancelDialogs = false;
+    await user.click(save);
+    await waitFor(() => {
+      expect(screen.getAllByRole('status').at(-1)?.textContent).toMatch(/^Der Beweis ist gespeichert\./);
+    });
+    expect(transparency.evidenceSaved).toBe(true);
+    await user.click(dialog.getByRole('button', { name: 'Abbrechen' }));
+    const view = await transparency.getTransparency();
+    transparency.set({ alarm: { ...(view.alarm as NonNullable<typeof view.alarm>), evidence: false } });
+    await user.click(screen.getByRole('button', { name: 'Prüfen und bestätigen …' }));
+    const again = within(await screen.findByRole('dialog'));
+    expect(await again.findByText(/^Alarm „split“/)).toBeTruthy();
+    expect(again.queryByRole('button', { name: 'Beweis speichern …' })).toBeNull();
   });
 
   it('shows the evidence loading and failing', async () => {

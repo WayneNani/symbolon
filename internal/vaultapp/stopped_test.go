@@ -227,7 +227,7 @@ func TestStoppedUntilIndexed(t *testing.T) {
 }
 
 // TestStoppedVaultRecovers: the server withheld the changes that the log names and serves them again. The vault is used
-// again only when its contents are there as well; until then it is left out, which is no crash either.
+// again only when its contents are there as well; until then it stays stopped, which is no crash either.
 func TestStoppedVaultRecovers(t *testing.T) {
 	f := newFamily(t)
 	x := f.desk()
@@ -247,7 +247,7 @@ func TestStoppedVaultRecovers(t *testing.T) {
 	_, err = x.b.SyncNow()
 	must(t, err)
 	s := x.app.s
-	if _, listed := s.vault(f.shared); listed || s.halted(f.shared) || !slices.Contains(status(t, x).FailedVaults, f.shared.String()) {
+	if !s.halted(f.shared) || len(f.sharedItems(x)) != 0 || !slices.Contains(status(t, x).FailedVaults, f.shared.String()) {
 		t.Fatal("a vault without its contents is used")
 	}
 	s.rebuild(s.vaults)

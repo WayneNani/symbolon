@@ -31,6 +31,7 @@ type itemFlags struct {
 	urls, tags                                     multi
 	password, key, secret, passphrase, totp, notes bool
 	generate                                       int
+	signIn                                         []items.SignIn
 }
 
 func (f *itemFlags) register(fs *flag.FlagSet) {
@@ -46,6 +47,8 @@ func (f *itemFlags) register(fs *flag.FlagSet) {
 		}
 		return f.tags.Set(s)
 	})
+	fs.Func("signin", "way to sign in outside the item, KIND or KIND=PLACE, e.g. security-key=\"YubiKey A\" (repeatable; edit replaces "+
+		"all; kinds: "+strings.Join(items.SignInKinds, ", ")+")", f.addSignIn)
 	fs.BoolVar(&f.password, "password", false, "ask for a password at a hidden prompt")
 	fs.BoolVar(&f.key, "key", false, "ask for the API key at a hidden prompt (api-key)")
 	fs.BoolVar(&f.secret, "secret", false, "ask for the API secret at a hidden prompt (api-key)")
@@ -53,6 +56,16 @@ func (f *itemFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.totp, "totp", false, "ask for a TOTP secret (base32) at a hidden prompt")
 	fs.BoolVar(&f.notes, "notes", false, "read the notes from stdin until end of input")
 	fs.IntVar(&f.generate, "generate", 0, "generate a random password of this length instead of asking")
+}
+
+// addSignIn reads a --signin flag.
+func (f *itemFlags) addSignIn(s string) error {
+	kind, where, _ := strings.Cut(s, "=")
+	if !slices.Contains(items.SignInKinds, kind) {
+		return usageErr("unknown way to sign in %q (%s)", kind, strings.Join(items.SignInKinds, ", "))
+	}
+	f.signIn = append(f.signIn, items.SignIn{Kind: kind, Where: norm.NFC.String(strings.TrimSpace(where))})
+	return nil
 }
 
 // errRecordTag refuses a tag that would turn an item into a directory record: lists and the export would hide it, and
@@ -145,6 +158,12 @@ func (f *itemFlags) apply(e *env, p *items.Plain) error {
 	}
 	if len(f.tags) > 0 {
 		p.Tags = nfcAll(f.tags)
+	}
+	if len(f.signIn) > 0 {
+		if p.Type != items.TypeLogin {
+			return usageErr("--signin is for logins")
+		}
+		p.SignIn = f.signIn
 	}
 	if f.username != "" {
 		setField(p, items.KindUsername, norm.NFC.String(f.username))
@@ -422,6 +441,9 @@ func printItem(w io.Writer, id logs.ID, p *items.Plain, reveal bool) {
 	if p.TOTP != nil {
 		fmt.Fprintln(w, "TOTP:     configured (symbolon totp)")
 	}
+	for _, s := range p.SignIn {
+		fmt.Fprintf(w, "Sign-in:  %s\n", oneLine(strings.TrimSuffix(s.Kind+", "+s.Where, ", ")))
+	}
 	if len(p.Tags) > 0 {
 		fmt.Fprintf(w, "Tags:     %s\n", oneLine(strings.Join(p.Tags, ", ")))
 	}
@@ -438,14 +460,20 @@ func printItem(w io.Writer, id logs.ID, p *items.Plain, reveal bool) {
 }
 
 func itemList(ctx context.Context, e *env, args []string) error {
-	fs := flags(e, "item list", "[--vault V]")
+	fs := flags(e, "item list", "[--vault V] [--tag T] [--place P]")
 	vaultName := fs.String("vault", "", "vault name (default: the personal vault)")
+	tag := fs.String("tag", "", "only items with this tag; without --vault of every vault")
+	place := fs.String("place", "", "only logins with a way to sign in at this place, e.g. a security key; without --vault of every vault")
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
 	x, err := openDevice(ctx, e)
 	if err != nil {
 		return err
+	}
+	*tag, *place = norm.NFC.String(*tag), norm.NFC.String(*place)
+	if *vaultName == "" && *tag+*place != "" {
+		return x.findItems(*tag, *place)
 	}
 	vault, err := x.resolveVault(*vaultName)
 	if err != nil {
@@ -455,18 +483,59 @@ func itemList(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	x.printItems(es, *tag, *place, "")
+	return nil
+}
+
+// findItems lists the items of every vault with a tag or a place, each with the name of its vault.
+func (x *device) findItems(tag, place string) error {
+	ids, err := x.everyVault("list")
+	if err != nil {
+		return err
+	}
+	for _, v := range ids {
+		es, err := x.entries(v)
+		if policyRefused(err) {
+			continue // as in the health report
+		}
+		if err != nil {
+			return err
+		}
+		x.printItems(es, tag, place, "  ("+x.vaultName(v)+")")
+	}
+	return x.complete()
+}
+
+// printItems lists the items that have the tag and the place, if any; vault ends each line.
+func (x *device) printItems(es []entry, tag, place, vault string) {
+	line := func(en entry, typ, title string) {
+		fmt.Fprintf(x.e.stdout, "%s  %-10s  %s%s\n", shortID(en.id), oneLine(typ), oneLine(title), vault)
+	}
 	for _, en := range es {
 		switch {
+		case !hasTagAndPlace(en.plain, tag, place):
 		case en.plain == nil:
-			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), "?")
+			line(en, "?", "(unsupported item)")
 		case en.plain.IsTombstone(), devicelayer.IsRecord(en.plain), en.plain.InTrash():
 		case !en.plain.Supported():
-			fmt.Fprintf(e.stdout, "%s  %-10s  (unsupported item)\n", shortID(en.id), oneLine(en.plain.Type))
+			line(en, en.plain.Type, "(unsupported item)")
 		default:
-			fmt.Fprintf(e.stdout, "%s  %-10s  %s\n", shortID(en.id), en.plain.Type, oneLine(en.plain.Title))
+			line(en, en.plain.Type, en.plain.Title)
 		}
 	}
-	return nil
+}
+
+func hasTagAndPlace(p *items.Plain, tag, place string) bool {
+	if tag+place == "" {
+		return true
+	}
+	if p == nil {
+		return false
+	}
+	if tag != "" && !slices.Contains(p.Tags, tag) {
+		return false
+	}
+	return place == "" || slices.ContainsFunc(p.SignIn, func(w items.SignIn) bool { return items.SamePlace(w.Where, place) })
 }
 
 func itemEdit(ctx context.Context, e *env, args []string) error {
@@ -522,7 +591,7 @@ func itemRm(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	if *purge {
-		return x.purgeItem(ctx, v, id, p.Title, *ok)
+		return x.purgeItem(ctx, v, id, p, *ok)
 	}
 	return x.trashItem(ctx, v, id, p)
 }

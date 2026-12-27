@@ -3,6 +3,8 @@ package items
 import (
 	"errors"
 	"fmt"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -26,6 +28,43 @@ func fullLogin() *Plain {
 			PrivateKey: []byte{3}, Counter: 4},
 		Tags:        []string{"work"},
 		Attachments: []AttachmentRef{validRef()},
+		SignIn:      []SignIn{{Kind: SignInSecurityKey, Where: "key A"}},
+	}
+}
+
+// ways returns n different ways to sign in.
+func ways(n int) []SignIn {
+	out := make([]SignIn, n)
+	for i := range out {
+		out[i] = SignIn{Kind: SignInSecurityKey, Where: strconv.Itoa(i)}
+	}
+	return out
+}
+
+// TestSignInDiff (HI-6): the diff names the kind of a way and shows its place.
+func TestSignInDiff(t *testing.T) {
+	a := &Plain{Type: TypeLogin, SignIn: []SignIn{{Kind: SignInPush, Where: "A"}, {Kind: SignInTOTP}}}
+	b := &Plain{Type: TypeLogin, SignIn: []SignIn{{Kind: SignInTOTP}, {Kind: SignInPush, Where: "B"}, {Kind: SignInCodes}}}
+	want := []Change{ch("signin:push", Removed, false, "A", ""), ch("signin:push", Added, false, "", "B"),
+		ch("signin:codes", Added, false, "", "")}
+	if got := Diff(a, b); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%d changes", len(got))
+	}
+}
+
+// TestSameWay (IT-16): the case of a place does not count, its kind does.
+func TestSameWay(t *testing.T) {
+	w := SignIn{Kind: SignInPasskey, Where: "Schlüssel A"}
+	for o, want := range map[*SignIn]bool{
+		{Kind: SignInPasskey, Where: "SCHLÜSSEL a"}:     true,
+		{Kind: SignInSecurityKey, Where: "Schlüssel A"}: false,
+		{Kind: SignInPasskey, Where: "Schlüssel B"}:     false,
+		{Kind: SignInCodes, Where: "Schlüssel A"}:       false,
+		{Kind: SignInTOTP, Where: "Schlüssel B"}:        false,
+	} {
+		if w.Same(*o) != want {
+			t.Errorf("%s in %q: %v", o.Kind, o.Where, !want)
+		}
 	}
 }
 
@@ -45,9 +84,13 @@ func TestPlainSchema(t *testing.T) {
 		{Type: TypeFile, Attachments: []AttachmentRef{validRef()}},
 		{Type: TypeTombstone},
 		{Type: "future-type", Title: "t"},
+		{Type: TypeLogin, SignIn: []SignIn{{Kind: SignInSecurityKey, Where: "A"}, {Kind: SignInSecurityKey, Where: "B"},
+			{Kind: SignInPasskey, Where: "A"}, {Kind: SignInTOTP}, {Kind: SignInPush}, {Kind: SignInPhone}, {Kind: SignInEmail},
+			{Kind: SignInCodes, Where: long(MaxSignInWhere)}, {Kind: SignInOther}}},
+		{Type: TypeLogin, SignIn: ways(MaxSignIn)},
 	}
 	for i, p := range ok {
-		if !p.validate() {
+		if !p.Valid() {
 			t.Errorf("valid plain %d (%s) rejected", i, p.Type)
 		}
 	}
@@ -95,6 +138,14 @@ func TestPlainSchema(t *testing.T) {
 		"passkey-private-key":   mut(func(p *Plain) { p.Passkey.PrivateKey = nil }),
 		"tags-too-many":         mut(func(p *Plain) { p.Tags = make([]string, MaxTags+1) }),
 		"tag-too-long":          mut(func(p *Plain) { p.Tags = []string{long(MaxTag + 1)} }),
+		"signin-too-many":       {Type: TypeLogin, SignIn: ways(MaxSignIn + 1)},
+		"signin-no-kind":        {Type: TypeLogin, SignIn: []SignIn{{Where: "A"}}},
+		"signin-unknown-kind":   {Type: TypeLogin, SignIn: []SignIn{{Kind: "sms"}}},
+		"signin-where-too-long": {Type: TypeLogin, SignIn: []SignIn{{Kind: SignInPush, Where: long(MaxSignInWhere + 1)}}},
+		"signin-where-not-nfc":  {Type: TypeLogin, SignIn: []SignIn{{Kind: SignInPush, Where: "e\u0301"}}},
+		"signin-twice":          {Type: TypeLogin, SignIn: []SignIn{{Kind: SignInPush}, {Kind: SignInTOTP}, {Kind: SignInPush}}},
+		"signin-on-a-note":      {Type: TypeNote, SignIn: ways(1)},
+		"signin-unknown-type":   {Type: "future-type", SignIn: []SignIn{{}}},
 		"attachments-too-many":  mut(func(p *Plain) { p.Attachments = make([]AttachmentRef, MaxAttachments+1) }),
 		"attachment-duplicate":  mut(func(p *Plain) { p.Attachments = []AttachmentRef{validRef(), validRef()} }),
 		"AT-3/name-empty":       ref(func(r *AttachmentRef) { r.Name = "" }),
@@ -105,7 +156,7 @@ func TestPlainSchema(t *testing.T) {
 		"AT-K1/key-size":        ref(func(r *AttachmentRef) { r.Key = r.Key[1:] }),
 	}
 	for name, p := range invalid {
-		if p.validate() {
+		if p.Valid() {
 			t.Errorf("%s: accepted", name)
 		}
 		if _, err := p.encode(); !errors.Is(err, ErrInvalid) {

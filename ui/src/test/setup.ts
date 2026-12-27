@@ -20,6 +20,9 @@ vi.mock('../i18n/de', async (original) => {
 // jsdom has no canvas; axe-core probes it. Report "no canvas" instead of logging "not implemented".
 HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;
 
+// jsdom has no layout, so nothing to scroll to.
+Element.prototype.scrollIntoView = () => undefined;
+
 beforeEach(() => {
   // As in index.html (axe checks the whole document).
   document.title = 'Symbolon';

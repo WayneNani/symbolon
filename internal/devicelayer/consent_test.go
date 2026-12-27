@@ -163,17 +163,27 @@ func TestOfferPages(t *testing.T) {
 // contacts are the contact records of the personal vault as the server's copy has them.
 func (w *world) contacts() map[string]logs.AccountRef {
 	w.t.Helper()
-	_, err := w.eng.SyncVault(w.ctx, w.personal())
-	must(w.t, err)
 	out := map[string]logs.AccountRef{}
-	for _, tr := range w.eng.VaultState(w.personal()).Triples() {
-		rev, err := w.eng.Open(w.personal(), logs.ID(tr.Item))
-		must(w.t, err)
-		p, err := rev.Plain()
-		must(w.t, err)
+	for _, p := range w.plains(w.personal()) {
 		for _, c := range Contacts([]*items.Plain{p}) {
 			out[p.Title] = c
 		}
+	}
+	return out
+}
+
+// plains are the items of a vault as the server's copy has them.
+func (w *world) plains(v logs.ID) []*items.Plain {
+	w.t.Helper()
+	_, err := w.eng.SyncVault(w.ctx, v)
+	must(w.t, err)
+	var out []*items.Plain
+	for _, tr := range w.eng.VaultState(v).Triples() {
+		rev, err := w.eng.Open(v, logs.ID(tr.Item))
+		must(w.t, err)
+		p, err := rev.Plain()
+		must(w.t, err)
+		out = append(out, p)
 	}
 	return out
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -216,7 +217,7 @@ func (x *device) describeAccess(vault string, v sync.AccessRequestView) string {
 	case access.StatusExpired:
 		return head + ": expired"
 	default: // access.StatusNoSetup
-		return head + ": no break-glass setup in force (ended or vetoed)"
+		return head + ": no break-glass setup in force fits (ended, vetoed or for another role)"
 	}
 	if r.Mode != access.ModeBreakGlass {
 		return head + fmt.Sprintf(": open; 'symbolon vault approve %s %s' or 'vault deny'", vault, shortID(v.Server.ID))
@@ -303,7 +304,7 @@ func vaultDecide(ctx context.Context, e *env, sub string, args []string) error {
 	if !yes(x.e, fmt.Sprintf("Grant %s role %s%s in %s? [y/N] ", who, role, untilNote(until), pos[0])) {
 		return sync.ErrDeclined
 	}
-	err = x.eng.ApproveAccess(ctx, x.d, x.conn, v, view.Server.ID, role, until)
+	err = x.eng.ApproveAccess(ctx, x.d, x.conn, v, view.Server.ID, view.Request.Hash(), role, until)
 	if err != nil {
 		return x.keyChange(ctx, view.Request.Requester.Account, err)
 	}
@@ -462,14 +463,14 @@ func breakGlassVeto(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
-	vl := x.eng.VaultLog(v)
-	if _, ok := vl.BreakGlass(id); ok {
-		if err := x.eng.EndBreakGlass(ctx, x.d, v, id); err != nil {
-			return err
-		}
+	ended, holds, err := x.layer().EndBreakGlass(ctx, v, id)
+	if err != nil {
+		return err
+	}
+	if ended {
 		fmt.Fprintf(x.e.stdout, "Ended the break-glass setup of %s in %s: no admin client releases it.\n", args[1], args[0])
 	}
-	if until, _ := x.principalUntil(v, id); until == 0 {
+	if !holds {
 		return x.save()
 	}
 	if _, err := x.revoke(ctx, v, []logs.ID{id}); err != nil {
@@ -477,20 +478,6 @@ func breakGlassVeto(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(x.e.stdout, "Revoked the temporary access of %s to %s and rotated the vault key.\n", args[1], args[0])
 	return x.save()
-}
-
-// principalUntil returns the until of an active principal of a vault (0 for a permanent grant or none) and whether
-// it is a principal.
-func (x *device) principalUntil(v, id logs.ID) (uint64, bool) {
-	vl := x.eng.VaultLog(v)
-	p, ok := vl.Principal(id)
-	if !ok {
-		return 0, false
-	}
-	if p.RoleAt(vl.Head().Seq) == logs.RoleNone {
-		return 0, false
-	}
-	return p.Until, true
 }
 
 // administered returns the vaults of the directory and those shared with the account in which the own account is
@@ -540,7 +527,7 @@ func (x *device) breakGlassFollowups(r devicelayer.AccessResult, name string) {
 		fmtNotice(x.e, fmt.Sprintf("vault %s: requests not checked: %s", name, describe(r.ListErr)))
 		return
 	}
-	for _, view := range r.Open {
+	for _, view := range slices.Concat(r.Open, r.Unmatched) {
 		fmtNotice(x.e, fmt.Sprintf("vault %s: %s", name, x.describeAccess(name, view)))
 	}
 }

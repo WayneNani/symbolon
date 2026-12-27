@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
 import { useBackend } from '../backend/context';
+import type { SshAgentBackend } from '../backend/ssh-types';
 import { ITEM_SCHEMAS, isConcealedKind, isMultilineKind } from '../backend/schema';
 import {
   ITEM_TYPES,
@@ -13,18 +14,26 @@ import {
   type VaultSummary,
 } from '../backend/types';
 import { Icon } from '../components/icons';
+import { Suggestions } from '../components/suggestions';
 import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { Input, Label, Select, Textarea } from '../components/ui/input';
 import { useI18n, type MessageKey } from '../i18n';
 import { cn } from '../lib/cn';
+import { pickTag, suggestTags } from '../lib/suggest';
 import { parseTags, tagText } from '../lib/tags';
+import { NEW_SSH_KEY, SshKeyFields, type NewSshKey } from './SshKeyFields';
+import { SignInFields } from './SignInFields';
 
 export type EditorMode = { kind: 'create'; vaultId: string | null } | { kind: 'edit'; item: ItemDetail };
 
 export interface ItemEditorProps {
   mode: EditorMode | null;
   vaults: VaultSummary[];
+  /** The tags in use, the most used first. */
+  tags: readonly string[];
+  /** The places of the ways to sign in, by name. */
+  places: readonly string[];
   onClose: () => void;
   onSaved: (itemId: string) => void;
   /** The change is saved, but not read back yet ("saved-unread"): there is nothing to show or to save again. */
@@ -87,7 +96,7 @@ function newField(kind: FieldKind, key: number): FieldState {
   return { key, id: null, kind, label: null, concealed: isConcealedKind(kind), existing: false, value: '' };
 }
 
-function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, 'mode' | 'onClose'> & { mode: EditorMode }) {
+function EditorForm({ mode, vaults, tags: tagNames, places, onSaved, onUnread }: Omit<ItemEditorProps, 'mode' | 'onClose'> & { mode: EditorMode }) {
   const { t } = useI18n();
   const backend = useBackend();
   const id = useId();
@@ -105,6 +114,7 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
   const [notes, setNotes] = useState(editing?.notes ?? '');
   const storedTags = editing?.tags ?? [];
   const [tags, setTags] = useState(tagText(storedTags));
+  const [signIn, setSignIn] = useState(editing?.signIn ?? []);
   const [fields, setFields] = useState(() => initialFields(mode, type));
   const [nextKey, setNextKey] = useState(100);
   const [shown, setShown] = useState<ReadonlySet<number>>(() => new Set());
@@ -113,10 +123,14 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
   /** The vault takes no changes from this account any more: offer the personal one. */
   const [lost, setLost] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [newKey, setNewKey] = useState<NewSshKey | null>(NEW_SSH_KEY);
   const secretInputs = useRef(new Map<number, ValueElement>());
   const totpInput = useRef<HTMLInputElement>(null);
 
   const schema = ITEM_SCHEMAS[type];
+  const { ssh } = backend;
+  const offersKey = editing === null && type === 'ssh-key' && ssh !== undefined;
+  const generated = offersKey ? newKey : null;
   const [addKind, setAddKind] = useState<FieldKind | ''>('');
   const kindToAdd = addKind === '' ? schema.kinds[0] : addKind;
   const storedTotp = (editing?.totp ?? null) !== null;
@@ -170,7 +184,7 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
       return null;
     }
     setProblem(null);
-    const draftFields: DraftField[] = fields.map((field) => ({
+    const draftFields: DraftField[] = (generated === null ? fields : []).map((field) => ({
       id: field.id,
       kind: field.kind,
       label: field.label,
@@ -185,6 +199,7 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
       fields: draftFields,
       notes: notes === editing?.notes ? notes : notes.trim(),
       tags: parseTags(tags, storedTags),
+      signIn: type === 'login' ? signIn : [],
       totpSecret,
     };
   };
@@ -204,12 +219,16 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
       }
       setSaving(false);
       setFailure(code);
-      setLost(code === 'write-lost' || (lost && code !== 'no-copies'));
+      setLost((code === 'write-lost' && generated === null) || (lost && code !== 'no-copies'));
     });
   };
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
+    if (generated !== null) {
+      save((draft) => (ssh as SshAgentBackend).generateKey(vaultId, draft.title, generated.comment, generated.kind));
+      return;
+    }
     save((draft) => (editing === null ? backend.createItem(vaultId, draft) : backend.updateItem(editing.id, draft).then(() => editing.id)));
   };
 
@@ -291,167 +310,183 @@ function EditorForm({ mode, vaults, onSaved, onUnread }: Omit<ItemEditorProps, '
           {titleProblem && <Problem id={`${id}-problem`} message={t('editor.titleRequired')} />}
         </div>
 
-        {fields.map((field) => {
-          const label = field.label ?? t(`kind.${field.kind}`);
-          const inputId = `${id}-f${field.key}`;
-          const visible = shown.has(field.key);
-          return (
-            <div key={field.key} className="grid gap-1">
-              <Label htmlFor={inputId}>{label}</Label>
-              <div className="flex items-start gap-1.5">
-                {field.concealed ? (
-                  <SecretInput
-                    id={inputId}
-                    multiline={isMultilineKind(field.kind)}
-                    visible={visible}
-                    placeholder={field.existing ? t('editor.keep') : ''}
-                    register={(element) => {
-                      secretInputs.current.set(field.key, element as ValueElement);
-                      return () => {
-                        secretInputs.current.delete(field.key);
-                      };
-                    }}
-                  />
-                ) : isMultilineKind(field.kind) ? (
-                  <Textarea
-                    id={inputId}
-                    value={field.value}
+        {offersKey && <SshKeyFields value={newKey} onChange={setNewKey} />}
+        {generated === null && (
+          <>
+            {fields.map((field) => {
+              const label = field.label ?? t(`kind.${field.kind}`);
+              const inputId = `${id}-f${field.key}`;
+              const visible = shown.has(field.key);
+              return (
+                <div key={field.key} className="grid gap-1">
+                  <Label htmlFor={inputId}>{label}</Label>
+                  <div className="flex items-start gap-1.5">
+                    {field.concealed ? (
+                      <SecretInput
+                        id={inputId}
+                        multiline={isMultilineKind(field.kind)}
+                        visible={visible}
+                        placeholder={field.existing ? t('editor.keep') : ''}
+                        register={(element) => {
+                          secretInputs.current.set(field.key, element as ValueElement);
+                          return () => {
+                            secretInputs.current.delete(field.key);
+                          };
+                        }}
+                      />
+                    ) : isMultilineKind(field.kind) ? (
+                      <Textarea
+                        id={inputId}
+                        value={field.value}
+                        onChange={(event) => {
+                          updateField(field.key, event.target.value);
+                        }}
+                      />
+                    ) : (
+                      <Input
+                        id={inputId}
+                        type={inputTypes[field.kind] ?? 'text'}
+                        value={field.value}
+                        onChange={(event) => {
+                          updateField(field.key, event.target.value);
+                        }}
+                      />
+                    )}
+                    {field.concealed && (
+                      <Button
+                        size="sm"
+                        className="mt-1"
+                        aria-pressed={visible}
+                        aria-label={visible ? t('detail.hideLabel', { label }) : t('detail.showLabel', { label })}
+                        onClick={() => {
+                          toggleShown(field.key);
+                        }}
+                      >
+                        {visible ? t('detail.hide') : t('detail.show')}
+                      </Button>
+                    )}
+                    {field.kind === 'password' && (
+                      <Button
+                        size="sm"
+                        className="mt-1"
+                        aria-label={t('editor.generateLabel', { label })}
+                        onClick={() => {
+                          generate(field.key);
+                        }}
+                      >
+                        {t('editor.generate')}
+                      </Button>
+                    )}
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={t('editor.removeLabel', { label })}
+                      onClick={() => {
+                        setFields(fields.filter((other) => other.key !== field.key));
+                      }}
+                    >
+                      <Icon name="trash" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+
+            {kindToAdd !== undefined && (
+              <div className="flex items-end gap-1.5">
+                <div className="grid flex-1 gap-1">
+                  <Label htmlFor={`${id}-add`}>{t('editor.addKind')}</Label>
+                  <Select
+                    id={`${id}-add`}
+                    value={kindToAdd}
                     onChange={(event) => {
-                      updateField(field.key, event.target.value);
-                    }}
-                  />
-                ) : (
-                  <Input
-                    id={inputId}
-                    type={inputTypes[field.kind] ?? 'text'}
-                    value={field.value}
-                    onChange={(event) => {
-                      updateField(field.key, event.target.value);
-                    }}
-                  />
-                )}
-                {field.concealed && (
-                  <Button
-                    size="sm"
-                    className="mt-1"
-                    aria-pressed={visible}
-                    aria-label={visible ? t('detail.hideLabel', { label }) : t('detail.showLabel', { label })}
-                    onClick={() => {
-                      toggleShown(field.key);
+                      setAddKind(event.target.value as FieldKind);
                     }}
                   >
-                    {visible ? t('detail.hide') : t('detail.show')}
-                  </Button>
-                )}
-                {field.kind === 'password' && (
-                  <Button
-                    size="sm"
-                    className="mt-1"
-                    aria-label={t('editor.generateLabel', { label })}
-                    onClick={() => {
-                      generate(field.key);
-                    }}
-                  >
-                    {t('editor.generate')}
-                  </Button>
-                )}
+                    {schema.kinds.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {t(`kind.${kind}`)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
                 <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={t('editor.removeLabel', { label })}
                   onClick={() => {
-                    setFields(fields.filter((other) => other.key !== field.key));
+                    setFields([...fields, newField(kindToAdd, nextKey)]);
+                    setNextKey(nextKey + 1);
                   }}
                 >
-                  <Icon name="trash" />
+                  <Icon name="plus" />
+                  {t('editor.addField')}
                 </Button>
               </div>
-            </div>
-          );
-        })}
+            )}
 
-        {kindToAdd !== undefined && (
-          <div className="flex items-end gap-1.5">
-            <div className="grid flex-1 gap-1">
-              <Label htmlFor={`${id}-add`}>{t('editor.addKind')}</Label>
-              <Select
-                id={`${id}-add`}
-                value={kindToAdd}
+            {schema.totp !== 'none' && (
+              <div className="grid gap-1">
+                <Label htmlFor={`${id}-totp`}>{t('editor.totp')}</Label>
+                <Input
+                  id={`${id}-totp`}
+                  ref={totpInput}
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={storedTotp ? t('editor.keep') : ''}
+                  aria-invalid={totpProblem}
+                  aria-describedby={totpProblem ? `${id}-problem` : undefined}
+                />
+                {totpProblem && <Problem id={`${id}-problem`} message={t('editor.totpRequired')} />}
+              </div>
+            )}
+
+            {type === 'login' && (
+              <SignInFields ways={signIn} places={places} onChange={setSignIn} />
+            )}
+
+            {schema.urls && (
+              <div className="grid gap-1">
+                <Label htmlFor={`${id}-urls`}>{t('editor.url')}</Label>
+                <Textarea
+                  id={`${id}-urls`}
+                  value={urls}
+                  spellCheck={false}
+                  onChange={(event) => {
+                    setUrls(event.target.value);
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="grid gap-1">
+              <Label htmlFor={`${id}-notes`}>{t('editor.notes')}</Label>
+              <Textarea
+                id={`${id}-notes`}
+                value={notes}
                 onChange={(event) => {
-                  setAddKind(event.target.value as FieldKind);
+                  setNotes(event.target.value);
                 }}
-              >
-                {schema.kinds.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {t(`kind.${kind}`)}
-                  </option>
-                ))}
-              </Select>
+              />
             </div>
-            <Button
-              onClick={() => {
-                setFields([...fields, newField(kindToAdd, nextKey)]);
-                setNextKey(nextKey + 1);
-              }}
-            >
-              <Icon name="plus" />
-              {t('editor.addField')}
-            </Button>
-          </div>
+
+            <div className="grid gap-1">
+              <Label htmlFor={`${id}-tags`}>{t('editor.tags')}</Label>
+              <Input
+                id={`${id}-tags`}
+                value={tags}
+                onChange={(event) => {
+                  setTags(event.target.value);
+                }}
+              />
+              <Suggestions
+                label="tags.suggestions"
+                names={suggestTags(tagNames, tags)}
+                onPick={(tag) => {
+                  setTags(pickTag(tags, tag));
+                }}
+              />
+            </div>
+          </>
         )}
-
-        {schema.totp !== 'none' && (
-          <div className="grid gap-1">
-            <Label htmlFor={`${id}-totp`}>{t('editor.totp')}</Label>
-            <Input
-              id={`${id}-totp`}
-              ref={totpInput}
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={storedTotp ? t('editor.keep') : ''}
-              aria-invalid={totpProblem}
-              aria-describedby={totpProblem ? `${id}-problem` : undefined}
-            />
-            {totpProblem && <Problem id={`${id}-problem`} message={t('editor.totpRequired')} />}
-          </div>
-        )}
-
-        {schema.urls && (
-          <div className="grid gap-1">
-            <Label htmlFor={`${id}-urls`}>{t('editor.url')}</Label>
-            <Textarea
-              id={`${id}-urls`}
-              value={urls}
-              spellCheck={false}
-              onChange={(event) => {
-                setUrls(event.target.value);
-              }}
-            />
-          </div>
-        )}
-
-        <div className="grid gap-1">
-          <Label htmlFor={`${id}-notes`}>{t('editor.notes')}</Label>
-          <Textarea
-            id={`${id}-notes`}
-            value={notes}
-            onChange={(event) => {
-              setNotes(event.target.value);
-            }}
-          />
-        </div>
-
-        <div className="grid gap-1">
-          <Label htmlFor={`${id}-tags`}>{t('editor.tags')}</Label>
-          <Input
-            id={`${id}-tags`}
-            value={tags}
-            onChange={(event) => {
-              setTags(event.target.value);
-            }}
-          />
-        </div>
 
         {failure !== null && (
           <p role="alert" className="m-0 rounded-[10px] bg-bad-soft px-3 py-2.5 text-[13px] text-bad">

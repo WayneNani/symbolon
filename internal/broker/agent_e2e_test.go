@@ -84,7 +84,7 @@ func TestAgentExchange(t *testing.T) {
 		w.DecideAll(true)
 		return nil
 	}, 0).WithBroker(rec)
-	r, d, err := asker.Ask(w.Ctx, ag.Session(), agent.Params{Handle: "forgejo", Host: "api.example.org",
+	r, d, err := asker.Ask(w.Ctx, ag.Session(), agent.Params{Handle: "forgejo", Hosts: []string{"api.example.org"},
 		Mode: agent.ModeProxy, Window: 300}, time.Minute, nil)
 	ok(t, err)
 	if string(d.Value) != forgejoValue(1) || len(d.Grant) != 0 || d.Window > 120 || len(rec.seen) != 1 {

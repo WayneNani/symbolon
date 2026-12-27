@@ -39,10 +39,14 @@ export const deAlerts = {
     'Der Server hält die Meldungen dieses Geräts vielleicht zurück. Öffne Symbolon dort einmal oder entferne das Gerät.',
   'alerts.breakglass-request.title': 'Notfallzugriff angefragt: {name} für „{vault}“',
   'alerts.breakglass-request.body':
-    'Grund: {reason}. Die Freigabe erfolgt automatisch nach der Wartezeit, frühestens {until}. Widersprechen: symbolon breakglass veto.',
-  'alerts.breakglass-request.vetoed': 'Grund: {reason}. Die Einrichtung wurde inzwischen beendet; es wird nichts freigegeben.',
+    'Widerspricht niemand, kommt der Zugriff {until}, sobald danach das Gerät eines Verwalters synchronisiert.',
+  'alerts.breakglass-request.unmatched':
+    'Dafür ist kein Notfallzugriff eingerichtet, oder einer mit einem anderen Recht. {name} kommt so nicht hinein. Gib den Zugriff selbst, oder sag {name}, welches Recht eingerichtet ist.',
+  'alerts.byServer': '{when}, laut Server',
   'alerts.access-request.title': 'Zugriffsanfrage von {name} für „{vault}“',
-  'alerts.access-request.body': 'Grund: {reason}. Entscheiden: symbolon vault approve oder symbolon vault deny.',
+  'alerts.vault-waits.title': '„{vault}“ wartet auf eine Freigabe',
+  'alerts.vault-waits.body':
+    'Jemand hat hier etwas geändert und verwaltet den Tresor nicht mehr. Bis ein Verwalter das freigibt, bleibt der Tresor für alle stehen.',
   'alerts.access-check-failed.title': 'Zugriffe in „{vault}“ nicht geprüft',
   'alerts.access-check-failed.body':
     'Abgelaufene Freigaben oder Notfallanfragen konnten nicht bearbeitet werden: {error} Der nächste Abgleich versucht es erneut.',
@@ -117,19 +121,19 @@ export const deAlerts = {
     'Dieses Gerät kam über den Notfallzugang in dein Konto. Entferne es unter Einstellungen, wenn der Notfall vorbei ist oder du nichts davon weißt.',
   'alerts.emergency-trustee.title': 'Notfallanfrage von {name} für {owner}',
   'alerts.emergency-trustee.body':
-    'Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du {until}: symbolon emergency approve.',
+    'Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du {until}, in den Einstellungen unter „Notfallzugang“.',
   'alerts.emergency-more.title.own.one': '{count} weitere Notfallanfrage gegen dein Konto',
   'alerts.emergency-more.title.own.other': '{count} weitere Notfallanfragen gegen dein Konto',
   'alerts.emergency-more.title.trustee.one': '{count} weitere Notfallanfrage deiner Kontakte',
   'alerts.emergency-more.title.trustee.other': '{count} weitere Notfallanfragen deiner Kontakte',
-  'alerts.emergency-more.body': 'Alle Anfragen zeigt: symbolon emergency status.',
+  'alerts.emergency-more.body': 'Alle Anfragen stehen in den Einstellungen unter „Notfallzugang“.',
   'alerts.emergency-unverified.title.one': '{count} Notfallanfrage für ein anderes Konto nicht prüfbar',
   'alerts.emergency-unverified.title.other': '{count} Notfallanfragen für andere Konten nicht prüfbar',
   'alerts.emergency-unverified.body':
-    'Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei. Einzelheiten: symbolon emergency status.',
+    'Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei.',
   'alerts.emergency-truncated-own.title': 'Notfallanfragen gegen dein Konto unvollständig',
   'alerts.emergency-truncated-own.body':
-    'Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Beende den Notfallzugang im Zweifel (symbolon emergency revoke) und frag den Betreiber des Servers.',
+    'Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Hebe den Notfallzugang im Zweifel in den Einstellungen auf und frag den Betreiber des Servers.',
   'alerts.emergency-truncated.title': 'Notfallanfragen für andere Konten unvollständig',
   'alerts.emergency-truncated.body': 'Der Server meldet mehr Anfragen, als Symbolon liest.',
   'alerts.emergency-check-failed.title': 'Notfallanfragen nicht geprüft',
@@ -166,7 +170,7 @@ export const deAlerts = {
   'alerts.veto': 'Widersprechen …',
   'alerts.veto.title': 'Notfallzugriff ablehnen?',
   'alerts.veto.body':
-    'Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden damit. Einen neuen Notfallzugang richtest du danach mit „symbolon emergency setup“ ein.',
+    'Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden damit. Einen neuen Notfallzugang richtest du danach in den Einstellungen ein.',
   'alerts.veto.confirm': 'Widersprechen',
   'alerts.veto.done': 'Widersprochen: Der Notfallzugang ist entfernt.',
 
@@ -177,6 +181,7 @@ export const deAlerts = {
   'alerts.change.remove-authority': '„{subject}“ entfernt',
   'alerts.change.rotate': 'Kontoschlüssel erneuert',
   'alerts.change.add-credential': 'Anmeldedaten hinzugefügt',
+  'alerts.change.remove-credential': 'Anmeldedaten entfernt',
   'alerts.change.set-min-version': 'Mindestversion festgelegt',
   'alerts.change.resolve-fork': 'Abspaltung des Konto-Logs aufgelöst',
   'alerts.change.count': '{count}× {text}',
@@ -222,6 +227,8 @@ export const deAlerts = {
   'transparency.accept.body':
     'Bestätige erst, wenn du die Ursache kennst: ein Server, der aus einer Sicherung zurückgespielt wurde, eine Abspaltung, die du aufgelöst hast, oder Sicherheitsnummern, die du neu verglichen hast. Das Gerät verwirft dann seine Sicht und prüft den Baum von vorn. Findet es wieder einen Widerspruch, bleibt der Alarm.',
   'transparency.accept.evidence': 'Befund',
+  'transparency.evidence.save': 'Beweis speichern …',
+  'transparency.evidence.saved': 'Der Beweis ist gespeichert. Andere können damit prüfen, was der Server unterschrieben hat.',
   'transparency.accept.check': 'Ich kenne die Ursache und habe sie geprüft.',
   'transparency.accept.confirm': 'Alarm bestätigen',
   'transparency.accept.done': 'Bestätigt; die neue Prüfung fand keinen Widerspruch.',
@@ -236,7 +243,7 @@ export const deAlerts = {
   'deletion.dialog.handle': 'Zur Bestätigung den Kontonamen „{handle}“ eingeben',
   'deletion.dialog.confirm': 'Endgültig löschen',
   'deletion.blocked':
-    'Nichts wurde gelöscht. Das Konto ist einziger Admin oder Owner dieser Tresore und Organisationen. Übergib sie zuerst oder entferne die anderen Mitglieder:',
+    'Nichts wurde gelöscht. Das Konto ist einziger Admin oder Besitzer dieser Tresore und Organisationen. Übergib sie zuerst oder entferne die anderen Mitglieder:',
   'deletion.blocker.vault': 'Tresor „{name}“, {members} weitere Mitglieder',
   'deletion.blocker.org': 'Organisation „{name}“, {members} weitere Mitglieder',
   'deletion.tooEarly':

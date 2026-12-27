@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -15,11 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
 
 /*
@@ -29,6 +34,37 @@ import space.symbolon.android.core.AgentRequest
  * buttons; nothing is preselected, "Freigeben" works only a moment after the request appeared, back decides nothing.
  * The window carries FLAG_SECURE like every screen of the app (MainActivity).
  */
+
+/** The account's agents, what each may ask for, and their revocation (spec/23 AG-5). */
+@Composable
+fun AgentListScreen(state: UiState, vm: AppViewModel) {
+    TopBar(vm)
+    Heading(Texts.AGENT_LIST_TITLE)
+    Small(Texts.AGENT_LIST_HINT)
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (state.agentList.isEmpty()) item { Text(Texts.AGENT_LIST_EMPTY) }
+        items(state.agentList, key = { it.id }) { AgentRow(it, state.busy, vm) }
+    }
+}
+
+@Composable
+private fun AgentRow(a: AgentInfo, busy: Boolean, vm: AppViewModel) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("${a.name} · ${Texts.agentState(a)}", style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() })
+        Small(Texts.agentPlace(a))
+        for (s in a.secrets) {
+            Text(Texts.agentMayAsk(s))
+            if (s.plain) Text(Texts.AGENT_SEES, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Text(Texts.agentFingerprint(a.fingerprint), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { vm.askRevokeAgent(a.id) }, enabled = !busy,
+            modifier = Modifier.semantics { contentDescription = "${a.name}: ${Texts.agentRevoke(a)}" }) {
+            Text("${Texts.agentRevoke(a)} …")
+        }
+    }
+    HorizontalDivider()
+}
 
 @Composable
 fun AgentsScreen(state: UiState, vm: AppViewModel) {
@@ -51,7 +87,7 @@ private fun AgentRequestView(r: AgentRequest, state: UiState, vm: AppViewModel) 
         item {
             Fact("Agent") {
                 Text(r.agent, fontWeight = FontWeight.SemiBold)
-                Text(Texts.agentFingerprint(r), fontFamily = FontFamily.Monospace,
+                Text(Texts.agentFingerprint(r.agentFingerprint), fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.bodySmall)
             }
         }

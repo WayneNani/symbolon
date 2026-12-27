@@ -123,7 +123,17 @@ func TestAgentFlow(t *testing.T) {
 
 	// Revocation: the record goes to the trash, the machine cannot ask any more.
 	w.onSleep = nil
+	hasAll(t, "agent list", a.must("", "agent", "list"), "Agent claude-ci  machine ", "active")
+	a.fail("0 agents match", "", "agent", "revoke", "claude")
 	a.must("", "agent", "revoke", "claude-ci")
+	if out := a.must("", "agent", "list"); strings.Contains(out, "claude-ci") {
+		t.Fatalf("revoked agent listed: %q", out)
+	}
+	a.must("", "trash", "restore", "claude-ci")
+	restored := a.must("", "agent", "list")
+	hasAll(t, "restored", restored, "revoked")
+	_, id, _ := strings.Cut(restored, "Agent claude-ci  machine ")
+	a.must("", "agent", "revoke", id[:8]) // the machine is gone already: only the record goes
 	m.fail("", "", "agent", "request", "--host", "api.example.org", "forgejo")
 	a.fail("0 agents match", "", "agent", "revoke", "claude-ci")
 }
@@ -157,6 +167,9 @@ func TestAgentRegisterAgain(t *testing.T) {
 		!strings.Contains(out, "(secret)") || strings.Contains(out, "api.example.org") {
 		t.Fatalf("diff: %s", out)
 	}
+	// The server lists another bundle for the pinned machine: a key change, refused.
+	w.mbundles[machine] = crypto.GenerateAuthorityKeys().Bundle()
+	a.fail("another key", "", "agent", "register", "--secret", "forgejo=forgejo token@api.example.org", shortID(machine))
 }
 
 func TestAgentUsage(t *testing.T) {
@@ -190,7 +203,11 @@ func TestAgentUsage(t *testing.T) {
 		{"0 machines compared", []string{"agent", "register", "--secret", "a=@a.org", "--broker", "a=abcd:r"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/x"}},
 		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/0s"}},
-		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/2h"}},
+		{"invalid --secret", []string{"agent", "register", "--secret", "a=tok@a.org/12h1s"}},
+		{"more than 1h", []string{"agent", "register", "--secret", "a=tok@a.org+plain/1h1s"}},
+		{"more than 1h", []string{"agent", "register", "--secret", "a=@a.org/2h", "--broker", "a=abcd:r"}},
+		{"0 machines compared", []string{"agent", "register", "--secret", "a=@a.org/1h", "--broker", "a=abcd:r"}},
+		{"no item nope", []string{"agent", "register", "--secret", "a=nope@a.org/12h"}},
 		{"invalid host", []string{"agent", "register", "--secret", "a=tok@localhost"}},
 		{"invalid --ttl", []string{"agent", "register", "--secret", "a=tok@a.org", "--expires", "x"}},
 		{"no item nope", []string{"agent", "register", "--secret", "a=nope@a.org"}},
@@ -259,7 +276,7 @@ func TestAgentUsage(t *testing.T) {
 		t.Errorf("unreachable server: %q", r.err)
 	}
 	wc.down = false
-	mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "--window", "2h", "forgejo")
+	mc.fail("invalid handle", "", "agent", "request", "--host", "a.org", "--window", "13h", "forgejo")
 	mc.fail("flag provided", "", "agent", "request", "--nope")
 }
 

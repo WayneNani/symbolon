@@ -148,7 +148,9 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   welches Gerät fragt und wer es hinzugefügt hat, und bestätigt nach Rückfrage genau dieses. Danach schließt das
   wiederhergestellte Gerät die Wiederherstellung ab: der benutzte Code wird entfernt und beim Server gesperrt, das
   Konto bekommt neue Schlüssel. Bricht dieser Upload ab, sperrt sich die App; das nächste Entsperren macht weiter.
-  Die Bestätigung über die Verlaufsliste (`symbolon confirm --history`, CF-5) bleibt in der CLI.
+  Gibt es kein anderes Gerät mehr, zeigt „Kein anderes Gerät mehr …“ stattdessen alle Geräte und Codes, die das Konto je
+  hatte, die entfernten hervorgehoben; erst wer sie als die eigenen erkennt, bestätigt damit (CF-5, wie `symbolon confirm
+  --history`). Ein Alarm der Transparenz sperrt diesen Weg (CF-7).
 
 ### Entsperren und Sperren
 
@@ -168,7 +170,8 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   Konto-Log die gespeicherte Marke enthält und der ganze Sync gelingt, ersetzt die Online-Sitzung die lokale. Ein
   Server, der mit älterem Stand zurückkommt, fällt wie beim normalen Entsperren auf (Rollback), die lokale Ansicht
   bleibt. Liefert der Server beim Entsperren eine Gabelung des Konto-Logs, öffnet die App ebenso nur lesend auf dem
-  eigenen Zweig (FR-4); auflösen lässt sie sich mit `symbolon fork`. Eine entsperrte App, die den Server verliert,
+  eigenen Zweig (FR-4). Dasselbe gilt, wenn der Server einen älteren Stand zeigt oder ihm Änderungen des persönlichen
+  Tresors fehlen. Was dann zu tun ist, steht unter „Meldungen“ („Störungen“ unten). Eine entsperrte App, die den Server verliert,
   wechselt nie auf die Kopie. Die Kopie hält nur, wofür der gespeicherte Zustand bürgt, und wird nach jedem Sync und
   beim Sperren geschrieben. Grenze: Wer das Gerät stiehlt und die Anwesenheitsprüfung des Schlüsselbunds besteht,
   liest die Kopie ohne Server; das Entfernen des Geräts sperrt sie nicht (deshalb nennt der Entfernen-Dialog die
@@ -234,6 +237,11 @@ Was anders ist als unter Linux:
 Die App bringt einen eigenen SSH-Agenten mit (spec/09 §7, SA-23). Er läuft im Prozess der App; Schlüssel verlassen ihn
 nie, nur Signaturen.
 
+- **Neuer Schlüssel:** „Neuer Eintrag“ → „SSH-Schlüssel“ erzeugt einen Schlüssel (Ed25519, ECDSA P-256 oder RSA 4096) oder
+  nimmt einen vorhandenen. Im Eintrag speichert „Als Datei speichern …“ den privaten Schlüssel nach einer Rückfrage und
+  einer neuen Entsperrung (nicht, wenn die Org des Tresors Exporte verbietet).
+- **Git-Commits signieren:** „Git-Commits signieren …“ im Eintrag erlaubt dem Schlüssel auf diesem Gerät den Namensraum
+  `git` und kopiert die drei `git config`-Befehle. Wird der Schlüssel im Eintrag ein anderer, endet die Erlaubnis.
 - **Einschalten:** In einem SSH-Schlüssel-Eintrag unter „SSH-Agent“ wählen: „Bei jedem Entsperren laden“ oder „Einmal
   laden (bis zum Sperren)“, dazu optional eine Lebensdauer und „Bei Bedarf entsperren“. Diese Einstellungen gelten nur
   für dieses Gerät (die App ist ein eigenes Gerät, sie liest nie die Einstellungen der CLI). In der Seitenleiste unter
@@ -263,7 +271,7 @@ nie, nur Signaturen.
 - **Grenzen:** Gegen andere Nutzer schützen Socket-Rechte und Peer-Prüfung, gegen Inhalte der Webview die CSP und der
   IPC-Filter. Unter **X11** kann ein Programm desselben Nutzers den Dialog lesen und fernsteuern; dort schützt die
   Bestätigung nicht gegen Schadcode des Nutzers (Wayland trennt die Fenster). Bestätigung mit Polkit, Touch ID oder
-  Windows Hello: OI-122. Windows (Named Pipe): OI-120. Git-Signatur und Ziel-Regeln lassen sich in
+  Windows Hello: OI-122. Windows (Named Pipe): OI-120. Ziel-Regeln lassen sich in
   der App noch nicht einstellen (OI-123); dafür `symbolon ssh-agent`.
 
 ## Browser-Erweiterung (AP 2.4)
@@ -350,8 +358,29 @@ Autorität (AD-1); der Server verlangt, dass sie seit mindestens 7 Tagen registr
 war; sonst nennt die App den Zeitpunkt, ab dem es geht. Ist das Konto einziger Admin eines geteilten Tresors oder einziger Owner einer Organisation mit
 weiteren Mitgliedern, lehnt der Server ab und die App nennt sie (AD-4); gelöscht wird dann nichts. Nach der Löschung
 sperrt sich die App, entfernt ihre Dateien und das Geheimnis im Schlüsselbund (AD-8) und zeigt die Einrichtung. Klappt
-das Aufräumen nicht ganz, sagt sie es dort. Ein unbestätigtes Gerät kann nicht löschen; vorher exportieren geht nur
-mit der CLI (`symbolon account export`).
+das Aufräumen nicht ganz, sagt sie es dort. Ein unbestätigtes Gerät kann nicht löschen. Sichere deine
+Daten vorher mit „Daten exportieren“.
+
+### Daten exportieren (spec/05 §15.2, spec/11 IE-20)
+
+„Exportieren …“ schreibt eine Datei an einen Ort, den du wählst. Vorher fragt der Schlüsselbund noch einmal nach dir, auf
+einem Gerät, das nur mit Sicherheitsschlüsseln entsperrt, einer davon (PIN und Berührung).
+
+- **Verschlüsselte Sicherung:** alles, was das Gerät lesen kann, samt Anhängen und Verlauf (wie `symbolon account export`).
+  Der Code, der sie öffnet, steht einmal da und wird nirgends gespeichert.
+- **Für einen anderen Passwortmanager:** CXF oder CSV, unverschlüsselt, alle Tresore oder einer (wie `symbolon export`).
+
+Die App nennt Tresore, die nicht in der Datei sind (gerade nicht lesbar, oder ihre Org verbietet Exporte), und was das Format
+nicht aufnimmt. Die Datei erscheint erst, wenn sie vollständig ist; Sperren bricht den Export ab.
+
+### Notfallzugang (spec/12)
+
+Die Karte „Notfallzugang“ macht alles, was `symbolon emergency` kann: Vertrauenspersonen, Schwelle und Wartezeit festlegen
+(nur Kontakte mit geprüfter Sicherheitsnummer), aufheben, als Vertrauensperson anfragen und freigeben. Freigeben geht erst
+nach der Wartezeit auf diesem Gerät und nur für die Anfrage, die gerade angezeigt war. Sind genug Anteile da, öffnet „Konto
+öffnen …“ das andere Konto neben dem eigenen: als unbestätigtes Gerät, in einem eigenen Verzeichnis. Der Zugang
+dazu liegt im Schlüsselbund. Auf dem Sperrbildschirm wechselst du zwischen den Konten und entfernst das andere wieder von
+diesem Gerät; im anderen Konto bleibt das Gerät gelistet, bis dessen Besitzer es entfernt.
 
 ## Meldungen und Transparenzprotokoll (OI-75, OI-203, OI-151)
 
@@ -371,7 +400,7 @@ Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zu
 - **Notfallanfragen** (12 EA-22): Eine Anfrage gegen das eigene Konto ist ein Alarm, auch wenn sie sich nicht prüfen
   lässt; „Widersprechen …“ entfernt nach einer Rückfrage den Notfallzugang und erneuert die Schlüssel (wie `symbolon
   emergency veto`). Eine unvollständige Liste und eine fehlgeschlagene Prüfung stehen als Warnung da. Anfragen, bei
-  denen du Vertrauensperson bist, sind ein Hinweis; freigeben geht nur in der CLI. Die App prüft nur entsperrt.
+  denen du Vertrauensperson bist, sind ein Hinweis; freigeben kannst du sie in den Einstellungen unter „Notfallzugang“. Die App prüft nur entsperrt.
 - **Ereignisse** verschwinden erst nach „Zur Kenntnis genommen“: Änderungen am Konto-Log durch ein anderes Gerät
   (AL-11: Gerät, Passkey oder Wiederherstellungscode hinzugefügt oder entfernt, Kontoschlüssel erneuert, Abspaltung
   aufgelöst; aufeinanderfolgende Änderungen desselben Geräts als eine Meldung), eine Break-Glass-Freigabe und ein
@@ -381,7 +410,21 @@ Die Zahl am Eintrag ist rot, solange ein Alarm steht; dann zeigt jede Ansicht zu
 - **Transparenz-Alarm bestätigen:** „Prüfen und bestätigen …“ zeigt zuerst den Befund (Art, Baumgrößen, betroffenes
   Konto, Konflikte, Urteil über das eigene Log) und verlangt ein Häkchen „Ich kenne die Ursache“. Dann verwirft das
   Gerät seine Sicht und prüft den Baum von vorn (`symbolon transparency accept`). Findet es wieder einen Widerspruch,
-  bleibt der Alarm und der Dialog sagt das. Ohne Server (lokale Kopie) lässt sich nichts bestätigen.
+  bleibt der Alarm und der Dialog sagt das. Ohne Server (lokale Kopie) lässt sich nichts bestätigen. „Beweis speichern …“
+  schreibt vorher die Aussagen des Servers, die sich widersprechen, in eine Datei (`symbolon transparency evidence`).
+- **Störungen:** Zeigt der Server etwas anderes, als dieses Gerät kennt, steht ein Alarm da. Die App wechselt nie von selbst.
+  - „Der Server zeigt eine andere Fassung deines Kontos“ (03 FR-4, FR-5, wie `symbolon fork`): „Vergleichen …“ zeigt alle
+    Änderungen beider Fassungen mit Unterzeichnern; hinter jedem Namen steht der Anfang der Kennung, denn zwei Geräte können
+    gleich heißen. „Klären …“ bereinigt die Fassung des Servers mit einem
+    Wiederherstellungscode; hat das ein anderes Gerät getan, fragt „Ja, mitgehen“. Den Zweig eines anderen Geräts aus einer
+    Datei nimmt nur die CLI (`symbolon fork resolve --abandoned`).
+  - „Der Server zeigt eine andere Fassung von …“ (FR-6 bis FR-8, wie `symbolon vault fork` und `symbolon org fork`): Der
+    Vergleich nennt, was du auf den Server übernimmst, was dort nicht gilt und welche Änderungen an Einträgen wieder gelten.
+    Verlangt eine Organisation mehrere Zustimmungen, wird die Klärung nur vorgeschlagen; was dieses Gerät eingeschränkt
+    hatte, müssen andere Verwalter dann auf dem Server wiederholen, bevor du mitgehen kannst.
+  - „Dem Server fehlt etwas, das dieses Gerät kennt“ (28 RU-5, wie `symbolon reupload`): „Fehlendes hochladen …“, nur wenn der Betreiber
+    eine Sicherung zurückgespielt hat. Einträge, die danach dazukamen, kann kein Gerät wieder hochladen (RU-6).
+  - Ein Tresor, von dem der Server etwas anderes oder zu wenig zeigt, bleibt in der Liste und lässt sich nur lesen.
 
 Das Sicherheitscenter hat die Karte „Transparenzprotokoll“: Baumgröße, bezeugte Größe, die Zeugen mit ihrer letzten
 Gegenzeichnung, Alarm und Konflikte, das Urteil über das eigene Konto-Log (spec/20 TL-10) und „Zeugen festlegen“
@@ -389,6 +432,15 @@ Gegenzeichnung, Alarm und Konflikte, das Urteil über das eigene Konto-Log (spec
 leer und 0 schaltet Zeugen ab, wie `symbolon transparency witness`). Führt der Server eine andere Generation, bestätigt
 man sie dort mit der Nummer, die der Betreiber angekündigt hat (CL-1). Jedes Öffnen prüft den Baum; sonst prüft der Abgleich höchstens stündlich
 (TL-3b). Mit der lokalen Kopie zeigt die Karte die gespeicherte Sicht und prüft nichts.
+
+Die Karte „Wo deine Anmeldewege liegen“ zeigt je Ort (ein Security Key, das Handy, das Postfach) die Logins, die ihn als
+Anmeldeweg nennen (spec/04 IT-16), und bei welchen es der einzige ist. Wege und Tags pflegt man im Eintrag, vorhandene Orte stehen dort
+zur Auswahl, und die Suche findet Logins auch über den Ort; ein Klick auf einen Ort
+führt hierher, einer auf einen Tag zur Liste seiner Einträge (auch in der Seitenleiste). „Security Key auslesen …“ (spec/05
+SK-6a) liest mit der PIN, welche Passkeys auf dem gerade einzigen angeschlossenen Schlüssel liegen, und ordnet sie über Webseite und
+Benutzername zu. Den Namen des Schlüssels gibt man selbst an, er steht nicht auf ihm. Gespeichert wird nur, was ausgewählt ist, und auf dem
+Schlüssel ändert sich nichts. Nicht lesbar sind Konten, bei denen der Schlüssel nur zweiter Faktor ist, und Einmalcodes auf dem
+Schlüssel (OI-346).
 
 Bei jedem Abgleich eines bestätigten Geräts laufen außerdem die Zugriffs-Nacharbeiten der CLI
 (`devicelayer.AccessFollowups`, spec/15 TG-6, BG-5): In Tresoren, die das Konto verwaltet, widerruft die App
@@ -436,10 +488,10 @@ CSV-Spaltenzuordnung (`--map`) gibt es nur in der CLI.
 ## Kontakte (OI-8, OI-189, spec/13 AV-7a, AV-7b)
 
 Die Seitenleiste „Kontakte“ listet die Konten, die dieses Konto angepinnt hat (geprüft, nicht geprüft, nur gesehen),
-mit dem Namen aus den Kontakt-Einträgen der CLI. „Prüfen“ zeigt eure Sicherheitsnummer (12 Gruppen à 5 Ziffern, für
+mit dem Namen aus den Kontakt-Einträgen im persönlichen Tresor. „Prüfen“ zeigt eure Sicherheitsnummer (12 Gruppen à 5 Ziffern, für
 beide Seiten gleich) und nimmt die Nummer entgegen, die der Kontakt dir persönlich oder am Telefon vorliest. Stimmt
 sie, ist der Kontakt geprüft (wie `symbolon contact verify`); stimmt sie nicht, ändert sich nichts und die App rät,
-nichts mit ihm zu teilen. Dieselbe Prüfung bietet die Mitgliederliste in „Organisation verwalten“ für Mitglieder, die
+nichts mit ihm zu teilen. Dieselbe Prüfung bietet die Mitgliederliste in „Familie & Organisation“ für Mitglieder, die
 noch nicht geprüft sind.
 
 „Beim Server prüfen“ im selben Dialog vergleicht, was der Server für den Kontakt zeigt, mit dem Pin:
@@ -453,7 +505,35 @@ noch nicht geprüft sind.
   Transparenz-Log quittiert. Kann das Gerät den Fork nicht vergleichen (seine Kopie reicht nicht so weit), bleibt nur
   das Neu-Anpinnen mit der Sicherheitsnummer.
 
-Kontakte per Handle hinzufügen geht nur in der CLI.
+„Neuer Kontakt“ pinnt ein Konto über seinen Namen beim Server (wie `symbolon contact add`) und bietet gleich den
+Vergleich der Sicherheitsnummer an. Der Server zeigt ein Konto nur, wenn ihr eine Organisation oder einen Tresor teilt
+(spec/05 SH-2).
+
+## Tresore anlegen und teilen (spec/05 §8, §9)
+
+Das Plus neben „Tresore“ legt einen Tresor an (wie `symbolon vault create`): für Einträge oder für Programme, dir oder
+einer Organisation gehörend. „Zugriff“ in der Liste eines Tresors zeigt, wem er gehört, wer ihn mit welcher Rolle und
+welchem Pin-Zustand lesen kann und welche Gruppen. Ein Admin des Tresors
+- **gibt Zugriff** an Kontakte und Gruppen gemeinsamer Organisationen (`symbolon share`). Bei einer Gruppe zeigt der
+  Dialog alle Mitglieder; kommt bis zum Teilen eines dazu, wird nichts geteilt (`changed`). Fehlt der Vergleich einer
+  Sicherheitsnummer, warnt der Dialog und bietet ihn an;
+- **entzieht ihn** einer Person oder einer Gruppe (`symbolon unshare`): Die Rückfrage nennt Änderungen der Person, die
+  noch warten und mit dem Entziehen als angenommen gelten (spec/05 RV-9); frag vorher nach, ob sie von ihr stammen.
+  Danach zeigt die App die Einträge, die die Person lesen konnte, bei SSH-Schlüsseln mit Fingerabdruck und
+  `authorized_keys`-Zeile (spec/09 SA-17). Eine andere Rolle bekommt, wer entfernt und neu hinzugefügt wird;
+- sieht unter **„Wer hat was abgerufen?“** die Abrufe, die der Server aufgezeichnet hat (`symbolon vault audit`). Der
+  Server kann sie weglassen oder erfinden.
+
+Einen Tresor, den Maschinen lesen, teilt die App wie die CLI mit niemandem (`invalid`).
+
+**Auf Zeit und auf Anfrage (spec/15):** Einer einzelnen Person gibst du den Zugriff auch befristet („Zugriff gilt“); danach
+entzieht ihn der nächste Abgleich eines Verwalters. Bei einem Tresor einer Organisation zeigt „Zugriff“ außerdem
+- den **Notfallzugriff im Team**: wer nach einer Wartezeit von selbst für eine feste Dauer hineinkommt, wenn niemand widerspricht;
+- die **Kennung des Tresors**. Damit fragt ein Mitglied unter „Familie & Organisation“ mit „Zugriff anfragen“ an, bei einem
+  Verwalter oder als Notfall.
+
+Verwalter beantworten Anfragen in den „Meldungen“: zulassen (auch weniger, als gefragt war), ablehnen oder dem Notfall
+widersprechen. Zugelassen wird nur genau die Anfrage, die die Meldung gezeigt hat (`changed`).
 
 ### Wartende Tresore (spec/05 SH-11)
 
@@ -475,13 +555,41 @@ Server, merkt sich die Anmeldung und synchronisiert; danach öffnen sich die Tre
 Sperren bricht ab. Ein neues Gerät eines Mitglieds lässt sich auch unter der Richtlinie koppeln: Die Übergabe
 überspringt die Org-Tresore, bis sich das neue Gerät selbst angemeldet hat (spec/24 IP-18).
 
-## Organisation verwalten (OI-111)
+## KI-Agenten (spec/23 AG-5)
 
-Ist das Konto Owner oder Admin einer Organisation, zeigt die Seitenleiste „Organisation verwalten“ (spec/13 §4):
-Quorum und Richtlinie mit allen Einstellungen, Vorschläge mit Zustimmen, Zurückziehen und „Im Log abbrechen“ (jeweils
-erst nach einem Bestätigungsdialog), Mitglieder mit Pin-Zustand und Geräten aus ihren geprüften
-Konto-Logs, Einladungen (Hinweis des Servers) und die Zugriffsmatrix der Org-Tresore, die die App synchronisiert. Die
-Namen der Organisationen und Kontakte kommen aus den Verzeichniseinträgen der CLI im persönlichen Tresor.
+Die Ansicht „KI-Agenten“ zeigt jeden Agenten des Kontos mit Zustand, Fingerabdruck und dem, wonach er fragen darf, und
+widerruft ihn: zuerst die Maschine am Server, dann den Eintrag. „Neuer Agent …“ richtet einen ein (AG-1): Die App öffnet das
+Maschinenfenster, zeigt den Befehl `symbolon machine init` und nimmt nur den Rechner, dessen Fingerabdruck du abtippst. Dann
+wählst du die Einträge eines Tresors, ihre Adressen, die Dauer einer Freigabe und ob der Agent den Wert selbst bekommt.
+„Bearbeiten …“ ändert das später. Secrets eines symbolon-broker richtest du mit `symbolon agent register` ein; die App
+behält sie. In der Eintragsliste stehen Agenten nicht. Ein Agent, dessen
+Eintrag im Papierkorb liegt, bleibt in der Ansicht, solange der Server ihn annimmt.
+
+## Familie & Organisation (OI-111, OI-344)
+
+Die Ansicht „Familie & Organisation“ (spec/05 §8, 13 §4) macht, was `symbolon org …` und `symbolon group` machen. Oben steht,
+was auf dich wartet, darunter Mitglieder, Gruppen, Regeln und Tresore. Einfache Mitglieder sehen dieselbe Seite ohne die
+Knöpfe; nur Gruppen, die sie pflegen dürfen, können sie bearbeiten.
+
+- **Gründen und beitreten:** „Neu gründen“ legt eine Organisation an. „Einladung annehmen“ nimmt den Code
+  (`symbolon-org:…`) und einen Namen, den nur du siehst, und zeigt danach die Sicherheitsnummer des Besitzers. Bis zur
+  Aufnahme steht dort „noch nicht aufgenommen“.
+- **Einladen und aufnehmen:** Der Code gilt einmal und 7 Tage. „Kopieren“ legt ihn in die Zwischenablage, die sich wieder
+  leert. „Prüfen und aufnehmen“ verlangt die Sicherheitsnummer, die die Person vorliest; die App zeigt sie dort nicht an,
+  damit niemand sie abschreibt. Nur ein schon geprüfter Kontakt braucht keine.
+- **Rollen, Gruppen, Unterschriften:** Braucht eine Änderung mehr Unterschriften, wird sie zum Vorschlag, und die App nennt den
+  Stand. Eine Änderung, nach der zu wenige Besitzer und Admins übrig wären, lehnt sie ab (`too-few-admins`). Hat jemand die
+  Organisation geändert, seit die Seite sie zeigte, wird nichts unterschrieben (`changed`).
+- **Entfernen:** „Ganz ausscheiden“ (wie `org offboard`) entfernt aus der Organisation und aus jedem ihrer Tresore, den du
+  verwaltest. Vorher nennt die App diese Tresore und die, die nur andere Admins öffnen können, danach die Einträge, die zu
+  ändern sind. Was fehlschlug, lässt sich gleich wiederholen, später unter „Ausgeschieden“. „Nur aus der Organisation“ lässt den Zugriff auf Tresore stehen.
+- **Regeln:** „Regeln ändern“ zeigt vor der Unterschrift jeden Wert vorher und nachher; unterschrieben wird genau das. Hat
+  inzwischen jemand anderes etwas geändert, wird nichts unterschrieben (`changed`). Verlangen die Regeln, dass Admins alle
+  Tresore sehen, gibt „Admins Zugriff geben“ ihnen den Zugriff (wie `org reconcile`).
+- **Verzeichnis:** „Mit Verzeichnis abgleichen“ vergleicht die Mitglieder mit einer Liste oder einem SCIM-Dienst (spec/24
+  §7) und schlägt nur vor. Das Zugangstoken wird nicht gespeichert.
+
+Die Namen der Organisationen, Gruppen und Kontakte sind Einträge im persönlichen Tresor, die CLI und Apps gemeinsam benutzen.
 Ein Vorschlag zeigt in der Liste und im Bestätigungsdialog alles, was er ändert (spec/03 QU-4a): bei der Richtlinie
 jede geänderte Einstellung mit altem und neuem Wert (auch Schlüssel, die diese Version nicht kennt) und die
 unveränderten darunter, bei Rollen und Schwellwert den bisherigen Wert, bei Mitgliedern die ganze Konto-ID und beim
@@ -492,16 +600,15 @@ und ein UI-Test verlangt für jede eine Beschriftung.
 
 Zugestimmt wird nur einem Vorschlag, den die letzte Ansicht gezeigt hat, und nur solange das Relay genau diesen
 Vorschlag ausliefert: Tauscht der Server die Änderung unter derselben Id aus, unterschreibt die App nichts
-(`integrity`). Vorschlagen, Aufnehmen, Entfernen und Offboarding bleiben bei der CLI (`symbolon org …`).
+(`integrity`).
 
 Wartet das Org-Log auf die Verankerung eines Kontos, das nicht mehr Owner oder Admin ist (spec/03 AN-4, OI-272), ist
 die Organisation für alle blockiert. Die Ansicht zeigt sie trotzdem, mit dem Abschnitt „Wartet auf Verankerung“: die
 wartenden Einträge (Position, Typ, Konto) und „Freigeben“ mit derselben Rückfrage wie `symbolon org release`. Die App
 signiert die Freigabe nur auf der Position, die die Ansicht gezeigt hat; hat sich das Log inzwischen geändert, lehnt
-sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleiben bis zur Freigabe leer. Einen Tresor,
-der auf ein solches Konto wartet (OI-297), gibt die App nicht frei, weil sie keine Verwaltung geteilter Tresore hat:
-Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freigabe macht ein Admin mit
-`symbolon vault release`.
+sie ab (`invalid`) und lädt die Ansicht neu. Vorschläge und Einladungen bleiben bis zur Freigabe leer. Wartet ein
+Tresor auf ein solches Konto (OI-297), steht das in den „Meldungen“; „Freigeben …“ zeigt die wartenden Änderungen am Zugriff
+und an den Einträgen und gibt nur diese frei.
 
 ## Beschädigte und angehaltene Tresore (spec/04 HD-11, HD-12)
 
@@ -525,8 +632,6 @@ Er erscheint im Sync-Status unter den nicht synchronisierten Tresoren; die Freig
   „(nicht verglichen, 1a2b3c4d)“ hinter dem Namen.
 - **Schreibrecht verloren, während du bearbeitest:** Nichts wird gespeichert, die Eingabe bleibt stehen. Du kannst sie als neuen
   Eintrag im persönlichen Tresor speichern (Anhänge werden nicht kopiert).
-- Vor `vault release`, dem Auflösen eines Tresor-Forks und dem Entzug eines Mitglieds zeigt nur die CLI wartende Änderungen,
-  weil die App diese Vorgänge nicht hat.
 
 ## Sicherheitsmodell
 
@@ -677,9 +782,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
 
 OI-70 (Wails v3), OI-71 (Windows: Schlüsselspeicher, Build; macOS: Signatur), OI-72 (TPM2 unter Linux: in der CLI seit
 2026-12-21; in der App erst mit einem TPM-Relay neben dem Geräte-Vermittler, weil ein roher `/dev/tpmrm0`-Deskriptor
-der Sandbox das ganze TPM gäbe, spec/07 KS-25), OI-203
-(Meldungen und Transparenz in der Android-App; die Bestätigung über die Historie, CF-5, bleibt bei der CLI),
-OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
+der Sandbox das ganze TPM gäbe, spec/07 KS-25), OI-161 (Flatpak-Verteilung), OI-78 (Filter für die
 Nachrichten der Wails-Runtime). Passkey-Anmeldung (AP 2.3): Entsperren mit Sicherheitsschlüssel unter Linux und
 macOS; Windows OI-230, OI-233. Brücke zur Browser-Erweiterung (AP 2.4) baut auf dieser App auf. SSH-Agent (AP 2.12): OI-120 (Windows),
 OI-122 (Bestätigung mit Plattform-Anwesenheit), OI-123 (Namensräume, Ziele in der App), OI-124

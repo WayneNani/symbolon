@@ -86,8 +86,9 @@ OI-72); HB-1 is unchanged.
   commands `INIT`, `CBOR`, `CANCEL` and, inside `CBOR`, only `authenticatorGetInfo`, `authenticatorMakeCredential`,
   `authenticatorGetAssertion` and the `authenticatorClientPIN` subcommands `getPINRetries`, `getKeyAgreement`,
   `getPinToken` and `getPinUvAuthTokenUsingPinWithPermissions` (built-in verification runs through the `uv` option
-  of the command, 05 SK-5). `CTAPHID_KEEPALIVE` and `CTAPHID_ERROR` are only received. Every other command
-  (`authenticatorReset`, `setPIN`, `changePIN`, credential management, bio enrollment, authenticator config, large
+  of the command, 05 SK-5), and of `authenticatorCredentialManagement` (0x0a, preview 0x41) the subcommands that list: 2 to 5
+  (05 SK-6a). `CTAPHID_KEEPALIVE` and `CTAPHID_ERROR` are only received. Every other command
+  (`authenticatorReset`, `setPIN`, `changePIN`, changing or deleting a credential, bio enrollment, authenticator config, large
   blobs, vendor commands, `CTAPHID_WINK`, `LOCK`, `MSG`) is refused in `internal/ctap` before it is framed
   (`ctap.ErrCommand`). This is 05 SK-6 ("the client never sets, changes or resets a PIN or the key"), now enforced.
 - HB-8 (limits, known): a descriptor gives the holder the whole CTAP surface of that key, not only `hmac-secret`.

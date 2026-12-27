@@ -4,7 +4,7 @@ import { fakeKey } from './fake-transparency';
 import { diffSnapshots, type Snapshot } from './fake-history';
 import { fakeItem, sampleData } from './sample';
 import { ITEM_SCHEMAS, isConcealedKind, isMultilineKind } from './schema';
-import { ALERT_KINDS, BackendError, ERROR_CODES, FIELD_KINDS, ITEM_TYPES, errorCode, type ItemDraft, type ListQuery } from './types';
+import { ALERT_KINDS, BackendError, ERROR_CODES, FIELD_KINDS, ITEM_TYPES, SIGN_IN_KINDS, errorCode, type ItemDraft, type ListQuery } from './types';
 import values from './values.json';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
@@ -25,13 +25,14 @@ const draft = (partial: Partial<ItemDraft> = {}): ItemDraft => ({
   fields: [],
   notes: '',
   tags: [],
+  signIn: [],
   totpSecret: undefined,
   ...partial,
 });
 
 it('knows exactly the values of the Go core (TestValuesFile)', () => {
   const sorted = (list: readonly string[]) => [...list].sort();
-  expect({ alertKinds: sorted(ALERT_KINDS), errorCodes: sorted(ERROR_CODES), fieldKinds: sorted(FIELD_KINDS) }).toEqual(values);
+  expect({ alertKinds: sorted(ALERT_KINDS), errorCodes: sorted(ERROR_CODES), fieldKinds: sorted(FIELD_KINDS), signInKinds: sorted(SIGN_IN_KINDS) }).toEqual(values);
 });
 
 describe('BackendError and errorCode', () => {
@@ -106,6 +107,14 @@ describe('sample data', () => {
 });
 
 describe('FakeBackend', () => {
+  it('answers nothing about sharing while locked, and nothing about a vault that is not there', async () => {
+    await expect(backend(true).sharing?.getAccess('household')).rejects.toMatchObject({ code: 'locked' });
+    await expect(backend().sharing?.getAccess('x')).rejects.toMatchObject({ code: 'not-found' });
+    expect((await new FakeBackend({ locked: false, contacts: false }).sharing?.getAccess('household'))?.members).toEqual([]);
+    await expect(backend().sharing?.share('household', 'a2', 'read', '')).rejects.toMatchObject({ code: 'changed' });
+    await expect(backend().sharing?.shareWithGroup('household', 'family', 'g-parents', ['a3'], 'read')).rejects.toMatchObject({ code: 'changed' });
+  });
+
   it('starts locked by default and reports app info', async () => {
     const fake = new FakeBackend();
     expect(await fake.getLockState()).toBe('locked');
@@ -248,6 +257,7 @@ describe('FakeBackend', () => {
       urls: [],
       notes: '',
       tags: ['git'],
+      signIn: [],
       totpSecret: undefined,
       fields: before.fields.map((field) => ({ id: field.id, kind: field.kind, label: field.label, value: field.value ?? undefined })),
     });
@@ -281,19 +291,23 @@ describe('FakeBackend', () => {
 
   it('computes the security report from the health of the live items', async () => {
     const report = await backend().getSecurityReport();
-    expect(report).toMatchObject({ exposed: 2, reused: 2, weak: 2, old: 1, totpCapable: 1, passkeyCapable: 1 });
+    expect(report).toMatchObject({ exposed: 2, reused: 2, weak: 2, old: 1, totpCapable: 1, passkeyCapable: 1, oneWay: 2, weakWay: 2 });
     expect(report.breachCheck).toMatchObject({ status: 'checked', checked: 6 });
     expect(report.breachCheck.total).toBeGreaterThan(0);
     expect(report.findings.map((f) => `${f.itemId}:${f.category}:${String(f.detail)}`)).toEqual([
       'netflix:passkey-available:0',
       'bank:old:412',
+      'bank:weak-way:0',
       'shop:exposed:41220',
       'shop:reused:2',
       'shop:weak:19',
       'shop:totp-available:0',
+      'shop:one-way:0',
+      'shop:weak-way:0',
       'mail:exposed:41220',
       'mail:reused:2',
       'mail:weak:19',
+      'mail:one-way:0',
     ]);
     expect(report.findings.find((f) => f.itemId === 'bank')?.vaultId).toBe('private');
   });
@@ -410,6 +424,7 @@ const snapshot = (partial: Partial<Snapshot> = {}): Snapshot => ({
   fields: [],
   notes: null,
   tags: [],
+  signIn: [],
   totp: null,
   passkey: null,
   attachments: [],
@@ -436,6 +451,7 @@ describe('fake diff', () => {
       ],
       notes: 'alt',
       tags: ['x'],
+      signIn: [],
       totp: 'AAA',
       passkey: null,
       attachments: [file('f1', 'a.txt'), file('f2', 'b.txt')],
@@ -453,6 +469,7 @@ describe('fake diff', () => {
       ],
       notes: null,
       tags: ['y'],
+      signIn: [],
       totp: 'BBB',
       passkey: 'example.org',
       attachments: [file('f1', 'a2.txt'), file('f3', 'c.txt')],
@@ -606,6 +623,7 @@ describe('FakeBackend history', () => {
       urls: [],
       notes: '',
       tags: [],
+      signIn: [],
       totpSecret: undefined,
       fields: before.fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label, value: f.value ?? 'Neu-1' })),
     });
@@ -687,7 +705,7 @@ describe('FakeBackend attachments', () => {
 describe('FakeBackend setup and sync', () => {
   it('pairs only a new installation with complete input', async () => {
     const fake = new FakeBackend({ setup: 'new', now: () => NOW });
-    expect(await fake.getSetup()).toEqual({ kind: 'new', keyStore: 'secret-service', code: null });
+    expect(await fake.getSetup()).toEqual({ kind: 'new', keyStore: 'secret-service', code: null, accounts: [] });
     for (const request of [
       { server: 'http://x', handle: 'a', deviceName: 'd', rpId: '' },
       { server: 'https://x', handle: ' ', deviceName: 'd', rpId: '' },

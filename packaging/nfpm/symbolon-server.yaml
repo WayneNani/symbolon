@@ -31,6 +31,10 @@ contents:
     dst: /usr/bin/symbolon-witness
     expand: true
     file_info: {mode: 0755, owner: root, group: root}
+  - src: ${BIN_DIR}/symbolon-broker
+    dst: /usr/bin/symbolon-broker
+    expand: true
+    file_info: {mode: 0755, owner: root, group: root}
   - src: LICENSE
     dst: /usr/share/doc/symbolon-server/copyright
     file_info: {mode: 0644, owner: root, group: root}

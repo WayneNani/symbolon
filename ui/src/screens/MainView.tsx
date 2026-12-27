@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppInfo, useBackend } from '../backend/context';
+import type { ContactsBackend } from '../backend/contacts-types';
+import type { SharingBackend } from '../backend/sharing-types';
 import type { AdminBackend, ListFilter, ListScope, VaultSummary } from '../backend/types';
 import { EmptyState } from '../components/common';
 import { Icon } from '../components/icons';
@@ -9,12 +11,15 @@ import { useI18n } from '../i18n';
 import { cn } from '../lib/cn';
 import { hasMod, shortcutLabel } from '../lib/keys';
 import { useAsync } from '../lib/useAsync';
+import { AccessView } from './AccessView';
 import { AdminView } from './AdminView';
 import { CommandPalette, type PaletteAction } from './CommandPalette';
 import { ItemDetailView } from './ItemDetail';
 import { ItemEditor, type EditorMode } from './ItemEditor';
 import { ItemList } from './ItemList';
+import { NewVaultDialog } from './NewVaultDialog';
 import { SecurityCenter } from './SecurityCenter';
+import { AgentsSection } from './AgentsView';
 import { AlertsView } from './AlertsView';
 import { BrowserExtensionsSection } from './BrowserExtensionsView';
 import { LinksSection } from './LinksView';
@@ -43,6 +48,8 @@ export function MainView() {
   const notify = useToast();
   const { platform } = useAppInfo();
   const [view, setView] = useState<View>(ALL);
+  /** The place of ways to sign in that an item led to. */
+  const [place, setPlace] = useState<string | null>(null);
   const [filter, setFilter] = useState<ListFilter>('all');
   const [searchText, setSearchText] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -50,6 +57,7 @@ export function MainView() {
   const [palette, setPalette] = useState(false);
   const [editor, setEditor] = useState<EditorMode | null>(null);
   // 05 §1.1 step 7: "later" hides the offer until the next unlock (MainView mounts anew).
+  const [newVault, setNewVault] = useState(false);
   const [offerLater, setOfferLater] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -66,6 +74,8 @@ export function MainView() {
   const itemIcons = useItemIcons(backend.icons, items.state);
 
   const vaults: VaultSummary[] = overview.state.status === 'ok' ? overview.state.data.vaults : [];
+  const tags = overview.state.status === 'ok' ? overview.state.data.tags.map(({ name }) => name) : [];
+  const places = overview.state.status === 'ok' ? overview.state.data.places : [];
   // A transparency alarm or an open break-glass request: a banner on every view until it is resolved.
   const alarm = overview.state.status === 'ok' && overview.state.data.alarm;
   // The settings show the keys themselves; leaving them mounts the offer anew, which reloads it.
@@ -77,6 +87,7 @@ export function MainView() {
     favorites: t('nav.favorites'),
     recent: t('nav.recent'),
     vault: scopedVault?.name ?? '',
+    tag: scope.kind === 'tag' ? `# ${scope.tag}` : '',
   };
 
   const lock = useCallback(() => {
@@ -146,11 +157,21 @@ export function MainView() {
           setSearchText(text);
           setView((current) => (current.kind === 'items' ? current : ALL));
         }}
-        onView={setView}
+        onView={(next) => {
+          setPlace(null);
+          setView(next);
+        }}
         onPalette={() => {
           setPalette(true);
         }}
         onLock={lock}
+        onNewVault={
+          backend.sharing === undefined
+            ? undefined
+            : () => {
+                setNewVault(true);
+              }
+        }
         footer={
           <SyncStatusLine
             onSynced={() => {
@@ -198,10 +219,22 @@ export function MainView() {
           </div>
         )}
         {view.kind === 'alerts' && <AlertsView onChanged={overview.reload} />}
-        {view.kind === 'security' && <SecurityCenter onOpenItem={openItem} onChanged={overview.reload} />}
+        {view.kind === 'security' && <SecurityCenter place={place} onOpenItem={openItem} onChanged={overview.reload} />}
         {view.kind === 'admin' && <AdminView admin={backend.admin as AdminBackend} />}
+        {view.kind === 'access' && (
+          <AccessView
+            sharing={backend.sharing as SharingBackend}
+            contacts={backend.contacts as ContactsBackend}
+            vaultId={view.vaultId}
+            onBack={() => {
+              setView({ kind: 'items', scope: { kind: 'vault', vaultId: view.vaultId } });
+            }}
+            onChanged={refresh}
+          />
+        )}
         {view.kind === 'trash' && <TrashView vaults={vaults} onChanged={refresh} />}
         {view.kind === 'ssh' && <SshAgentSection />}
+        {view.kind === 'agents' && <AgentsSection onChanged={refresh} />}
         {view.kind === 'browser' && <BrowserExtensionsSection />}
         {view.kind === 'icons' && <IconSettingsSection onChanged={itemIcons.refresh} />}
         {view.kind === 'links' && <LinksSection vaults={vaults} onChanged={refresh} />}
@@ -222,6 +255,13 @@ export function MainView() {
               onFilter={setFilter}
               onSelect={setSelected}
               onNew={create}
+              onAccess={
+                scopedVault === undefined || scopedVault.section === 'personal' || backend.sharing === undefined
+                  ? undefined
+                  : () => {
+                      setView({ kind: 'access', vaultId: scopedVault.id });
+                    }
+              }
               onRetry={items.reload}
             />
             <section aria-label={t('detail.label')} className="flex min-h-0 flex-col bg-page">
@@ -240,6 +280,15 @@ export function MainView() {
                     setEditor({ kind: 'edit', item });
                   }}
                   onChanged={refresh}
+                  onTag={(tag) => {
+                    setSearchText('');
+                    setFilter('all');
+                    setView({ kind: 'items', scope: { kind: 'tag', tag } });
+                  }}
+                  onPlace={(name) => {
+                    setPlace(name);
+                    setView({ kind: 'security' });
+                  }}
                   onTrashed={() => {
                     setSelected(null);
                     refresh();
@@ -260,12 +309,28 @@ export function MainView() {
           setView({ kind: 'items', scope: { kind: 'vault', vaultId } });
         }}
       />
+      {backend.sharing !== undefined && (
+        <NewVaultDialog
+          sharing={backend.sharing}
+          open={newVault}
+          onClose={() => {
+            setNewVault(false);
+          }}
+          onCreated={(vaultId) => {
+            setNewVault(false);
+            setView({ kind: 'items', scope: { kind: 'vault', vaultId } });
+            refresh();
+          }}
+        />
+      )}
       <SshConfirmMount />
       <AgentApprovalMount />
       <BrowserPairMount />
       <ItemEditor
         mode={editor}
         vaults={vaults}
+        tags={tags}
+        places={places}
         onClose={() => {
           setEditor(null);
         }}

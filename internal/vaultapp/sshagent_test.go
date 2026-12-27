@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -468,6 +469,7 @@ func TestSSHAgentItemChanges(t *testing.T) {
 	}
 	x.app.mu.Lock()
 	x.app.agentSyncedLocked(sync.ErrRollback)
+	x.app.agentReloadLocked() // a write after the attack
 	x.app.mu.Unlock()
 	if st, _ := x.b.GetSshAgent(); st.Problem == nil || *st.Problem != agentIntegrity || c.identities() != 0 {
 		t.Fatalf("after a rollback %+v", st)
@@ -628,5 +630,212 @@ func TestSSHConfirmationIsNoActivity(t *testing.T) {
 	w.clock.advance(time.Second)
 	if x.app.LockState() != Locked {
 		t.Fatal("fetching the dialog restarted the idle timer")
+	}
+}
+
+// login returns the id of a login in the personal vault.
+func (x *desk) login() string {
+	x.w.t.Helper()
+	id, err := x.b.CreateItem(x.app.s.personal().String(), ItemDraft{Type: "login", Title: "Bank"})
+	must(x.w.t, err)
+	return id
+}
+
+// gitData is what Git asks the agent to sign (an SSHSIG of the namespace "git").
+func gitData() []byte {
+	b := sshStr([]byte("SSHSIG"), []byte("git"))
+	b = sshStr(sshStr(b, nil), []byte("sha512"))
+	return sshStr(b, make([]byte, 64))
+}
+
+// TestGitSigning (09 SA-14 b, SA-22): only a key the user allowed signs commits, still after a confirmation, and only as long
+// as the item holds the same key; the commands for Git name the key without its comment.
+func TestGitSigning(t *testing.T) {
+	w, x := paired(t)
+	first, firstKey := x.sshKeyItem("first")
+	_, err := x.b.SetUpSshGitSigning(first, firstKey.Fingerprint())
+	must(t, err)
+	must(t, x.b.SetSshKey(first, SSHKeySettings{Load: loadAlways}))
+	if info, _ := x.b.GetSshKey(first); !info.GitSigning {
+		t.Fatalf("a new setting took the permission: %+v", info)
+	}
+	id, k := x.sshKeyItem("deploy")
+	must(t, x.b.SetSshKey(id, SSHKeySettings{Load: loadOnce}))
+	c := x.dial()
+	const refused, signed = 5, 14
+	if typ := <-c.signData(k, gitData()); typ != refused {
+		t.Fatalf("signed without the setting: %d", typ)
+	}
+	r, err := x.b.SetUpSshGitSigning(id, k.Fingerprint())
+	must(t, err)
+	info, err := x.b.GetSshKey(id)
+	must(t, err)
+	if r.ClearsAfterSeconds == 0 || x.clip.get() != info.GitSetup || !info.GitSigning || info.Load != loadAlways {
+		t.Fatalf("allowed %+v, copied %q", info, x.clip.get())
+	}
+	if want := "git config --global user.signingKey 'key::" + k.AuthorizedKey("") + "'\n"; !strings.Contains(info.GitSetup, want) ||
+		strings.Contains(info.GitSetup, info.Comment) {
+		t.Fatalf("commands\n%s", info.GitSetup)
+	}
+	signs := func(k *crypto.SSHKey) {
+		t.Helper()
+		answer := x.dial().signData(k, gitData())
+		d := x.dialog()
+		if d.Kind != "signature" || d.Namespace != "git" {
+			t.Fatalf("dialog %+v", d)
+		}
+		must(t, x.b.AnswerSshConfirmation(d.ID, "once"))
+		if typ := <-answer; typ != signed {
+			t.Fatalf("answer %d", typ)
+		}
+	}
+	signs(k)
+	must(t, x.b.SetSshKey(id, SSHKeySettings{Load: loadAlways, LifetimeMinutes: 1}))
+	signs(k)
+	w.clock.advance(time.Minute)
+	if n := x.dial().identities(); n != 1 {
+		t.Fatalf("after its lifetime: %d keys", n)
+	}
+	_, err = x.b.SetUpSshGitSigning(id, k.Fingerprint()) // again: once is enough, and it is loaded again
+	must(t, err)
+	if info, _ := x.b.GetSshKey(id); info.LifetimeMinutes != 1 || !info.GitSigning || !info.Loaded {
+		t.Fatalf("again %+v", info)
+	}
+
+	ref, _ := parseItemID(id)
+	k2, err := crypto.GenerateSSHKey(crypto.SSHKindEd25519)
+	must(t, err)
+	w.phone.put(ref.vault, ref.item, sshPlain("deploy", k2))
+	_, err = x.b.SyncNow()
+	must(t, err)
+	for _, fp := range []string{k.Fingerprint(), "", "~"} { // the key the user saw is gone
+		_, err = x.b.SetUpSshGitSigning(id, fp)
+		wantCode(t, err, CodeChanged)
+	}
+	if info, _ := x.b.GetSshKey(id); info.GitSigning || info.Problem == nil {
+		t.Fatalf("the permission outlived its key: %+v", info)
+	}
+	must(t, x.b.SetSshKey(id, SSHKeySettings{Load: loadAlways}))
+	if info, _ := x.b.GetSshKey(id); info.GitSigning || info.Problem != nil {
+		t.Fatalf("another key took over the permission: %+v", info)
+	}
+	if typ := <-x.dial().signData(k2, gitData()); typ != refused {
+		t.Fatalf("another key signed: %d", typ)
+	}
+
+	_, err = x.b.SetUpSshGitSigning(x.login(), "")
+	wantCode(t, err, CodeInvalid)
+	_, err = x.b.SetUpSshGitSigning("bogus", "")
+	wantCode(t, err, CodeNotFound)
+	x.app.agent = nil
+	_, err = x.b.SetUpSshGitSigning(id, "")
+	wantCode(t, err, CodeUnavailable)
+}
+
+// TestGenerateSSHKey: the app makes a key of each kind as an item, which the agent can load.
+func TestGenerateSSHKey(t *testing.T) {
+	_, x := paired(t)
+	vault := x.app.s.personal().String()
+	for kind, typ := range map[string]string{crypto.SSHKindEd25519: crypto.SSHTypeEd25519, crypto.SSHKindECDSA: "ecdsa-sha2-nistp256"} {
+		id, err := x.b.GenerateSshKey(vault, "  GitHub ", "laptop", kind)
+		must(t, err)
+		info, err := x.b.GetSshKey(id)
+		must(t, err)
+		if info.KeyType != typ || info.Comment != "laptop" || info.Problem != nil || x.detail(id).Title != "GitHub" {
+			t.Fatalf("%s: %+v", kind, info)
+		}
+		must(t, x.b.SetSshKey(id, SSHKeySettings{Load: loadAlways}))
+	}
+	if n := x.dial().identities(); n != 2 {
+		t.Fatalf("%d keys in the agent", n)
+	}
+	for _, c := range []struct {
+		vault, title, comment, kind string
+		want                        Code
+	}{
+		{vault, " ", "", "ed25519", CodeInvalid}, {vault, "", "ä", "ed25519", CodeInvalid}, {vault, "t", "ä", "ed25519", CodeInvalid}, {vault, "t", "", "dsa", CodeInvalid},
+		{"bogus", "t", "", "ed25519", CodeNotFound}, {logs.NewID().String(), "t", "", "ed25519", CodeNotFound},
+	} {
+		_, err := x.b.GenerateSshKey(c.vault, c.title, c.comment, c.kind)
+		wantCode(t, err, c.want)
+	}
+}
+
+// TestSaveSSHKey (09 SA-17): the private key leaves the vault only after the key store's prompt, into a file of the user, with
+// the passphrase of the item, and not against the org's policy.
+func TestSaveSSHKey(t *testing.T) {
+	f := newFamily(t)
+	x := f.desk()
+	x.pair()
+	id, k := x.sshKeyItem("deploy")
+	file := filepath.Join(t.TempDir(), "id")
+	saved := func(id string) bool {
+		t.Helper()
+		ok, err := x.b.SaveSshKey(id, "")
+		must(t, err)
+		return ok
+	}
+	if saved(id) {
+		t.Fatal("saved without a file")
+	}
+	x.dt.savePath = file
+	loads := x.store.loads
+	if !saved(id) || x.store.loads != loads+1 {
+		t.Fatal("not saved after the prompt")
+	}
+	stored := func(pass string) *crypto.SSHKey {
+		t.Helper()
+		raw, err := os.ReadFile(file)
+		must(t, err)
+		k, err := crypto.ParseSSHPrivateKey(raw, []byte(pass))
+		must(t, err)
+		return k
+	}
+	if stored("").Fingerprint() != k.Fingerprint() {
+		t.Fatal("another key")
+	}
+	p := sshPlain("locked", k)
+	p.Fields[0].Value = k.MarshalOpenSSH("", []byte("geheim"))
+	p.Fields = append([]items.Field{{Kind: items.KindPassphrase, Value: "geheim"}, {Kind: items.KindHidden, Label: "PUK", Value: "1"}}, p.Fields...)
+	locked, team := logs.NewID(), logs.NewID()
+	f.phone.put(f.phone.personal(), locked, p)
+	f.bob.put(f.teamVlt, team, sshPlain("team", k))
+	_, err := x.b.SyncNow()
+	must(t, err)
+	if !saved(itemID(key{vault: x.w.phone.personal(), item: locked})) || stored("geheim").Fingerprint() != k.Fingerprint() {
+		t.Fatal("not saved with its passphrase")
+	}
+	raw, err := os.ReadFile(file)
+	must(t, err)
+	if _, err := crypto.ParseSSHPrivateKey(raw, nil); !errors.Is(err, crypto.ErrSSHPassphraseNeeded) {
+		t.Fatalf("the file opens without the passphrase: %v", err)
+	}
+	if !saved(itemID(key{vault: f.teamVlt, item: team})) {
+		t.Fatal("an org that allows exports")
+	}
+	pol := logs.DefaultPolicy()
+	pol.Export = false
+	_, err = f.bob.eng.SetPolicy(f.ctx, f.bob.d, f.bob.eng.State().Orgs[0].Org.Org, pol)
+	must(t, err)
+	_, err = x.b.SyncNow()
+	must(t, err)
+	loads = x.store.loads
+	for id, want := range map[string]Code{itemID(key{vault: f.teamVlt, item: team}): CodeNoCopies, x.login(): CodeInvalid, "bogus": CodeNotFound} {
+		_, err := x.b.SaveSshKey(id, "")
+		wantCode(t, err, want)
+	}
+	if x.store.loads != loads {
+		t.Fatal("asked for a key that is not handed out")
+	}
+	x.store.cancel = true
+	_, err = x.b.SaveSshKey(id, "")
+	wantCode(t, err, CodeCancelled)
+	x.store.cancel = false
+	must(t, os.Remove(file))
+	x.dt.onSave = func() { must(t, x.b.MoveToTrash(id)) }
+	_, err = x.b.SaveSshKey(id, "")
+	wantCode(t, err, CodeNotFound)
+	if fileExists(file) {
+		t.Fatal("saved a key that is in the trash by now")
 	}
 }

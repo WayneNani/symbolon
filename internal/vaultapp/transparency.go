@@ -3,6 +3,7 @@ package vaultapp
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 
 	"github.com/WayneNani/symbolon/core/sync"
@@ -66,6 +67,8 @@ type TransparencyAlarm struct {
 	Other uint64 `json:"other"`
 	// Account names the account it concerns, "" for an alarm about the tree.
 	Account string `json:"account"`
+	// Evidence: two checkpoints that the server signed contradict each other (SaveTransparencyEvidence).
+	Evidence bool `json:"evidence"`
 }
 
 // ConflictView is a conflict kept as evidence (TL-3a).
@@ -97,7 +100,7 @@ func (s *session) transparency(ctx context.Context) TransparencyView {
 	}
 	if a := st.Alarm; a != nil {
 		v.Alarm = &TransparencyAlarm{Kind: a.Kind, At: unixISO(a.At), Size: a.Size, Other: a.Other,
-			Account: s.tagName(a.Tag)}
+			Account: s.tagName(a.Tag), Evidence: a.Evidence != nil}
 	}
 	for _, c := range st.Conflicts {
 		v.Conflicts = append(v.Conflicts, ConflictView{Index: c.Index, Seq: c.Seq, Account: s.tagName(&c.Tag),
@@ -203,4 +206,29 @@ func (b *Bindings) SetWitnesses(keys []string, threshold int) error {
 		return struct{}{}, s.setWitnesses(keys, threshold)
 	})
 	return err
+}
+
+// SaveTransparencyEvidence asks for a file and writes into it what proves to third parties that the server's transparency log
+// contradicts itself (20 CL-5). It reports whether the user chose a file. "not-found" if the alarm has no such proof.
+func (b *Bindings) SaveTransparencyEvidence() (bool, error) {
+	return run(b, func(ctx context.Context) (bool, error) {
+		evidence := func(s *session) (*sync.Evidence, error) {
+			if a := s.eng.Transparency().Alarm; a != nil && a.Evidence != nil {
+				return a.Evidence, nil
+			}
+			return nil, CodeNotFound
+		}
+		there := func() error {
+			_, err := with(b.app, evidence)
+			return err
+		}
+		return b.app.saveFile(ctx, there, "Beweis speichern", "symbolon-beweis.json",
+			func(_ context.Context, s *session, w io.Writer) error {
+				v, err := evidence(s)
+				if err != nil {
+					return err
+				}
+				return devicelayer.WriteEvidence(w, v)
+			})
+	})
 }

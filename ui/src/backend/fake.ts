@@ -4,17 +4,22 @@ import { FakeAutoType } from './fake-autotype';
 import { FakeIcons } from './fake-icons';
 import type { AutoTypeReason } from './autotype-types';
 import { FakeSsh } from './fake-ssh';
-import { FakeAgents } from './fake-agents';
+import { FakeAgents, sampleAgents } from './fake-agents';
 import type { AgentApproval } from './agent-types';
 import { FakeAdmin, sampleOrgs } from './fake-admin';
 import { FakeLinks } from './fake-links';
 import { FakeSecurityKey } from './fake-securitykey';
 import { FakeSettings } from './fake-settings';
+import { FakeSharing } from './fake-sharing';
 import { FakeTransparency } from './fake-transparency';
 import { FakeImport } from './fake-import';
 import type { WaitingVault } from './consent-types';
 import { FakeConsent, sampleWaiting } from './fake-consent';
 import { FakeContacts, sampleContacts } from './fake-contacts';
+import { FakeExport } from './fake-export';
+import { FakeEmergency } from './fake-emergency';
+import { samePlace } from '../lib/suggest';
+import { FakeForks } from './fake-forks';
 import { FakeIdP } from './fake-idp';
 import { changedPaths, diffSnapshots, type FullDiffEntry, type Snapshot } from './fake-history';
 import { isConcealedKind } from './schema';
@@ -48,6 +53,7 @@ import {
   type SecurityCategory,
   type SecurityFinding,
   type SecurityReport,
+  type SignInPlace,
   type TotpCode,
   type TrashedItem,
   type VaultBackend,
@@ -103,10 +109,18 @@ export interface FakeOptions {
   importer?: boolean;
   /** Contacts and their safety numbers (ContactsBackend); false leaves them out. Default true with samples. */
   contacts?: boolean;
+  /** Vaults and sharing (SharingBackend); false leaves it out. Default true with samples. */
+  sharing?: boolean;
   /** Vaults that wait for the acceptance of their owner (ConsentBackend); false leaves them out. Default none; the preview shows one. */
   consent?: boolean | WaitingVault[];
   /** The IdP login (IdPBackend); false leaves it out. Default true with one org that requires a login. */
   idp?: boolean;
+  /** Exports (ExportBackend); false leaves them out. Default true. */
+  exporter?: boolean;
+  /** Emergency access (EmergencyBackend); false leaves it out. Default true with samples. */
+  emergency?: boolean;
+  /** A server that shows another version (ForksBackend); false leaves it out. Default true. */
+  forks?: boolean;
 }
 
 /** The pairing code the fake hands out (the format of spec 05 §3, no real code). */
@@ -164,10 +178,16 @@ export class FakeBackend implements VaultBackend {
   readonly importer: FakeImport | undefined;
   /** Contacts with sample safety numbers, unless the options leave them out. */
   readonly contacts: FakeContacts | undefined;
+  /** Vaults and sharing with samples, unless the options leave it out. */
+  readonly sharing: FakeSharing | undefined;
   /** Vaults that wait for the acceptance of their owner, unless the options leave them out. */
   readonly consent: FakeConsent | undefined;
   /** The IdP login, unless the options leave it out. */
   readonly idp: FakeIdP | undefined;
+  readonly emergency: FakeEmergency | undefined;
+  /** A server that shows another version, with samples, unless the options leave it out. */
+  readonly forks: FakeForks | undefined;
+  readonly exporter: FakeExport | undefined;
 
   /** Test hook: the client state of the locked device is gone (spec/07 CS-23). */
   stateMissing = false;
@@ -204,6 +224,10 @@ export class FakeBackend implements VaultBackend {
         : new FakeSsh({
             locked: () => this.state === 'locked',
             item: (itemId) => this.live().find((item) => item.detail.id === itemId)?.detail,
+            add: (vaultId, title, value) => {
+              const fields = [{ id: null, kind: 'ssh-public-key', label: null, value } as const];
+              return this.addItem(vaultId, { type: 'ssh-key', title, urls: [], fields, notes: '', tags: [], signIn: [], totpSecret: undefined });
+            },
             onLockChange: (listener) => this.onLockChange(listener),
             now: this.now,
             clipboardSeconds: this.clipboardSeconds,
@@ -217,7 +241,7 @@ export class FakeBackend implements VaultBackend {
             () => this.live().map((item) => item.detail),
             typeof options.icons === 'object' ? options.icons : undefined,
           );
-    this.agents = options.agents === false ? undefined : new FakeAgents([...(options.agents ?? [])], () => this.state === 'locked');
+    this.agents = options.agents === false ? undefined : new FakeAgents([...(options.agents ?? [])], () => this.state === 'locked', sampleAgents(this.now()));
     this.securityKey =
       options.securityKey === undefined
         ? undefined
@@ -228,6 +252,18 @@ export class FakeBackend implements VaultBackend {
             () => this.state === 'locked',
             () => {
               this.setState('unlocked');
+            },
+            {
+              logins: () =>
+                this.live()
+                  .filter((i) => i.detail.type === 'login' && this.vaultWritable(i.detail.vaultId))
+                  .map((i) => ({ detail: i.detail, summary: summary(i) })),
+              set: (itemId, way, present) => {
+                const item = this.writable(itemId);
+                const rest = item.detail.signIn.filter((w) => w.kind !== way.kind || w.where !== way.where);
+                item.detail = { ...item.detail, signIn: present ? [...rest, way] : rest };
+                this.record(item, 'changed');
+              },
             },
           );
     this.autoType =
@@ -296,9 +332,45 @@ export class FakeBackend implements VaultBackend {
     this.transparency = options.transparency === false ? undefined : new FakeTransparency(() => this.state === 'locked', this.now());
     this.contacts =
       options.contacts === false ? undefined : new FakeContacts(sampleContacts(this.now()), () => this.state === 'locked', this.now);
+    this.sharing =
+      options.sharing === false
+        ? undefined
+        : new FakeSharing({
+            locked: () => this.state === 'locked',
+            now: this.now,
+            vaults: () => this.data.vaults,
+            contacts: () => this.contacts?.peek() ?? [],
+            items: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map(summary),
+            alerts: () => this.data.security.alerts,
+            settle: (of) => {
+              this.data.security.alerts = this.data.security.alerts.filter((a) => !of(a));
+            },
+          });
     const waiting = options.consent === true ? sampleWaiting() : options.consent;
     this.consent = waiting === false ? undefined : new FakeConsent(waiting ?? [], () => this.state === 'locked');
     this.idp = options.idp === false ? undefined : new FakeIdP(() => this.state === 'locked', this.now);
+    this.exporter = options.exporter === false ? undefined : new FakeExport();
+    this.forks =
+      options.forks === false
+        ? undefined
+        : new FakeForks(
+            () => this.state === 'locked',
+            (alertId) => {
+              this.data.security.alerts = this.data.security.alerts.filter((a) => a.id !== alertId);
+            },
+            this.now(),
+          );
+    this.emergency =
+      options.emergency === false
+        ? undefined
+        : new FakeEmergency({
+            locked: () => this.state === 'locked',
+            lock: () => {
+              this.setState('locked');
+            },
+            now: this.now,
+            contacts: () => this.contacts?.peek() ?? [],
+          });
     this.importer =
       options.importer === false
         ? undefined
@@ -308,7 +380,7 @@ export class FakeBackend implements VaultBackend {
             titles: (vaultId) => this.live().filter((i) => i.detail.vaultId === vaultId).map((i) => i.detail.title),
             add: (vaultId, titles) => {
               for (const title of titles) {
-                this.addItem(vaultId, { type: 'note', title, urls: [], fields: [], notes: '', tags: [], totpSecret: undefined });
+                this.addItem(vaultId, { type: 'note', title, urls: [], fields: [], notes: '', tags: [], signIn: [], totpSecret: undefined });
               }
             },
           });
@@ -350,6 +422,7 @@ export class FakeBackend implements VaultBackend {
       kind: this.setupKind,
       keyStore: this.keyStore,
       code: this.setupKind === 'pairing' ? FAKE_PAIRING_CODE : null,
+      accounts: this.emergency?.accounts ?? [],
     }));
   }
 
@@ -454,6 +527,8 @@ export class FakeBackend implements VaultBackend {
         alerts: this.data.security.alerts.length,
         alarm: this.data.security.alerts.some((alert) => alert.severity === 'alarm'),
         ...(this.consent?.counts() ?? { waiting: 0, moreWaiting: false }),
+        tags: countTags(live),
+        places: signInPlaces(live).map(({ name }) => name),
       };
     });
   }
@@ -559,6 +634,7 @@ export class FakeBackend implements VaultBackend {
           fields: [],
           notes: null,
           tags: [],
+          signIn: [],
           totp: null,
           passkey: null,
           attachments: [],
@@ -730,6 +806,7 @@ export class FakeBackend implements VaultBackend {
         fields: old.fields.map((f) => ({ id: null, kind: f.kind, label: f.label, value: f.value })),
         notes: old.notes ?? '',
         tags: [...old.tags],
+        signIn: [...old.signIn],
         totpSecret: old.totp ?? undefined,
       });
       item.detail.attachments = old.attachments.map((a) => ({ ...a }));
@@ -770,6 +847,8 @@ export class FakeBackend implements VaultBackend {
         if (h.oldDays !== undefined) add('old', h.oldDays);
         if (h.totpAvailable === true) add('totp-available', 0);
         if (h.passkeyAvailable === true) add('passkey-available', 0);
+        if (onlyPlace(item.detail) !== null) add('one-way', 0);
+        if (item.detail.signIn.some((way) => way.kind === 'phone' || way.kind === 'email')) add('weak-way', 0);
       }
       const count = (category: SecurityCategory) => findings.filter((f) => f.category === category).length;
       return structuredClone({
@@ -779,12 +858,20 @@ export class FakeBackend implements VaultBackend {
         old: count('old'),
         totpCapable: count('totp-available'),
         passkeyCapable: count('passkey-available'),
+        oneWay: count('one-way'),
+        weakWay: count('weak-way'),
         breachCheck: { ...this.data.security.breachCheck, total },
         recoveryCodes: this.data.security.recoveryCodes,
         findings,
         devices: this.data.security.devices,
         events: this.data.security.events,
       });
+    });
+  }
+
+  getSignInPlaces(): Promise<SignInPlace[]> {
+    return this.call('getSignInPlaces', true, () => {
+      return signInPlaces(this.live());
     });
   }
 
@@ -795,7 +882,7 @@ export class FakeBackend implements VaultBackend {
   /** Test hook: the transparency log finds an alarm (spec/20 TL-7); it stands in the view and the notification area. */
   raiseTransparencyAlarm(kind: 'rollback' | 'split' | 'conflict' | 'unlogged' | 'mismatch'): void {
     const at = new Date(this.now()).toISOString();
-    this.transparency?.set({ alarm: { kind, at, size: 1042, other: 1000, account: '' }, own: 'contradicted' });
+    this.transparency?.set({ alarm: { kind, at, size: 1042, other: 1000, account: '', evidence: true }, own: 'contradicted' });
     this.data.security.alerts.unshift({
       id: 'transparency-alarm',
       kind: 'transparency-alarm',
@@ -809,6 +896,7 @@ export class FakeBackend implements VaultBackend {
       own: null,
       named: null,
       entries: [],
+      request: null,
       decision: 'accept',
     });
   }
@@ -941,6 +1029,7 @@ export class FakeBackend implements VaultBackend {
       })),
       notes: detail.notes,
       tags: [...detail.tags],
+      signIn: [...detail.signIn],
       totp: item.totpSecret,
       passkey: detail.passkey?.rpId ?? null,
       attachments: detail.attachments.map((a) => ({ ...a })),
@@ -1015,9 +1104,45 @@ export class FakeBackend implements VaultBackend {
       fields,
       notes: draft.notes === '' ? null : draft.notes,
       tags: draft.tags,
+      signIn: draft.signIn,
       totp: item.totpSecret === null ? null : { issuer: draft.title.trim(), account: null },
     };
   }
+}
+
+function countTags(items: FakeItem[]): Overview['tags'] {
+  const counts = new Map<string, number>();
+  for (const tag of items.flatMap((item) => item.detail.tags)) {
+    counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'de'));
+}
+
+/** The place that holds every way to sign in of an item (spec/10 HE-28a), else null. */
+function onlyPlace({ signIn, totp, passkey }: ItemDetail): string | null {
+  const [first, ...rest] = [...new Set(signIn.map((way) => way.where || way.kind))];
+  return first === undefined || rest.length > 0 || totp !== null || passkey !== null ? null : first;
+}
+
+/** The places with their logins; names that differ only in case are one place, as the first login spells it. */
+function signInPlaces(live: FakeItem[]): SignInPlace[] {
+  const places: SignInPlace[] = [];
+  for (const { detail } of [...live].sort((a, b) => a.detail.title.localeCompare(b.detail.title, 'de'))) {
+    for (const { kind, where } of detail.signIn.filter((way) => way.where !== '')) {
+      let place = places.find(({ name }) => samePlace(name, where));
+      if (place === undefined) {
+        place = { name: where, items: [] };
+        places.push(place);
+      }
+      const entry = place.items.find(({ itemId }) => itemId === detail.id);
+      if (entry === undefined) {
+        place.items.push({ itemId: detail.id, title: detail.title, kinds: [kind], only: onlyPlace(detail) === where });
+      } else {
+        entry.kinds.push(kind);
+      }
+    }
+  }
+  return places.sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
 function pick(n: number): string {
@@ -1044,6 +1169,8 @@ function inScope(item: FakeItem, query: ListQuery): boolean {
       return item.lastUsed > 0;
     case 'vault':
       return item.detail.vaultId === query.scope.vaultId;
+    case 'tag':
+      return item.detail.tags.includes(query.scope.tag);
   }
 }
 
@@ -1059,7 +1186,7 @@ function matchesFilter(item: FakeItem, query: ListQuery): boolean {
 }
 
 function matches(item: FakeItem, text: string): boolean {
-  const haystack = [item.detail.title, item.subtitle, ...item.detail.urls, ...item.detail.tags].join('\n');
+  const haystack = [item.detail.title, item.subtitle, ...item.detail.urls, ...item.detail.tags, ...item.detail.signIn.map((way) => way.where)].join('\n');
   return haystack.toLocaleLowerCase('de').includes(text);
 }
 

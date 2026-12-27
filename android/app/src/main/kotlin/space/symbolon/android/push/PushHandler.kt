@@ -7,7 +7,7 @@ import space.symbolon.android.core.VaultBackend
 
 /**
  * Notifications without content (spec/17 §5): the app's state of its push subscription. Kept in private,
- * no-backup storage; nothing in it protects vault data (the keys only authenticate pings).
+ * no-backup storage; nothing in it protects vault data (the keys only authenticate pings and open their hints).
  */
 interface PushStore {
     /** The user switched notifications on for this device (NT-6). */
@@ -28,6 +28,10 @@ interface PushStore {
     var attempts: Int
     /** When the next automatic registration attempt is due (milliseconds), 0 for none. */
     var retryAt: Long
+    /** The slot of the last ping, for its job (NT-14): ciphertext or zeros. */
+    var slot: ByteArray?
+    /** The table that opens a slot while the app is locked (spec/23 AG-30); it holds keys and is kept encrypted. */
+    var hints: ByteArray?
 }
 
 /**
@@ -68,8 +72,7 @@ interface Distributor {
 /**
  * What arrives from the distributor. Every broadcast is untrusted: any app can send one to the exported receiver,
  * so everything is checked against the stored token and, for messages, the subscription's keys (NT-12). A message
- * that passes only schedules the normal sync; its content is never shown, stored or parsed beyond the comparison
- * with the constant ping.
+ * that passes only schedules the normal sync and leaves its slot for that job; nothing else of it is kept or shown.
  */
 class PushHandler(
     private val store: PushStore,
@@ -88,7 +91,7 @@ class PushHandler(
         if (!ours(token) || message == null) return false
         val keys = store.keys ?: return false
         val plain = WebPush.open(keys, message) ?: return false
-        if (!plain.contentEquals(WebPush.PING)) return false
+        store.slot = WebPush.slot(plain) ?: return false
         schedule()
         return true
     }
@@ -222,6 +225,8 @@ class PushController(
         store.problem = null
         store.attempts = 0
         store.retryAt = 0
+        store.slot = null
+        store.hints = null
         return try {
             backend.unregisterPush()
             PushStatus.OFF
@@ -232,7 +237,8 @@ class PushController(
 
     /**
      * Brings the server's copy up to date (after an unlock and in the sync job): rotates when due, else registers
-     * the current endpoint. Needs the unlocked core; a locked one leaves it for the next unlock.
+     * the current endpoint and renews the table for the hints of agent requests (spec/23 AG-30). Needs the unlocked
+     * core; a locked one leaves it for the next unlock.
      */
     fun refresh(): PushStatus {
         if (!store.enabled) return PushStatus.OFF
@@ -248,6 +254,7 @@ class PushController(
         return try {
             if (!backend.pushConfig().enabled) return PushStatus.SERVER_OFF
             backend.registerPush(endpoint, keys.public, keys.auth)
+            store.hints = backend.agentHints()
             PushStatus.ACTIVE
         } catch (e: BackendException) {
             when (e.code) {

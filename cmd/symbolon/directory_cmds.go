@@ -1,15 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"slices"
 
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 	"github.com/WayneNani/symbolon/internal/directory"
 )
 
@@ -72,44 +69,26 @@ func (x *device) suggestMembers(ctx context.Context, name string, names []string
 	if err != nil {
 		return err
 	}
-	redeemed := map[logs.ID]bool{}
-	if invites, err := x.conn.ListOrgInvites(ctx, org); err == nil {
-		for _, i := range invites {
-			redeemed[i.RedeemedBy] = true
-		}
+	invites, _ := x.conn.ListOrgInvites(ctx, org) // without the list everybody who is no member is to be invited
+	list, err := devicelayer.CompareDirectory(o, x.d.Log().Account(), names, invites,
+		func(handle string) (logs.ID, error) { return x.e.net.Resolve(ctx, x.f.Server, handle) })
+	if err != nil {
+		return err
 	}
-	seen := map[logs.ID]bool{}
 	w := x.e.stdout
-	for _, handle := range names {
-		id, err := x.e.net.Resolve(ctx, x.f.Server, handle)
-		n := oneLine(handle)
-		if errors.Is(err, sync.ErrNotFound) {
+	for _, s := range list {
+		n := oneLine(s.Handle)
+		switch s.Kind {
+		case devicelayer.SuggestNoAccount:
 			fmt.Fprintf(w, "%s: no Symbolon account with this handle (an operator invite creates one)\n", n)
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		seen[id] = true
-		switch {
-		case roleOf(o, id) != logs.OrgNone:
-		case redeemed[id]:
+		case devicelayer.SuggestAdmit:
 			fmt.Fprintf(w, "%s: redeemed an invitation; admit after comparing the safety number: symbolon org admit %s\n", n, name)
-		default:
+		case devicelayer.SuggestInvite:
 			fmt.Fprintf(w, "%s: not a member; invite: symbolon org invite %s\n", n, name)
+		case devicelayer.SuggestOffboard:
+			fmt.Fprintf(w, "%s: member of %s but not in the directory; if the person left: symbolon org offboard %s %s\n",
+				x.accountName(s.Account), name, name, x.accountName(s.Account))
 		}
-	}
-	members := o.Members()
-	slices.SortFunc(members, func(a, b *logs.OrgMemberState) int { return bytes.Compare(a.Ref.Account[:], b.Ref.Account[:]) })
-	for _, m := range members {
-		if m.RoleAt(o.Head().Seq) == logs.OrgNone {
-			continue
-		}
-		if seen[m.Ref.Account] {
-			continue
-		}
-		fmt.Fprintf(w, "%s: member of %s but not in the directory; if the person left: symbolon org offboard %s %s\n",
-			x.accountName(m.Ref.Account), name, name, x.accountName(m.Ref.Account))
 	}
 	fmt.Fprintln(w, "Suggestions only: nothing was changed (spec/24 DS-1).")
 	return nil

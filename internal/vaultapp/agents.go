@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/WayneNani/symbolon/core/agent"
@@ -36,9 +37,10 @@ type AgentApproval struct {
 	Secret           string `json:"secret"`
 	Field            string `json:"field"`
 	Handle           string `json:"handle"`
-	Destination      string `json:"destination"`
-	Mode             string `json:"mode"`
-	WindowSeconds    int    `json:"windowSeconds"`
+	// Destination names the hosts the secret may go to, separated by ", ".
+	Destination   string `json:"destination"`
+	Mode          string `json:"mode"`
+	WindowSeconds int    `json:"windowSeconds"`
 	// Allow are the secret's allow rules (AG-16); empty: every request to the destination.
 	Allow []AgentRule `json:"allow"`
 	// Broker is the id of the symbolon-broker that mints a short-lived token for the secret (AG-17; Secret is then
@@ -58,6 +60,117 @@ type AgentApproval struct {
 type AgentRule struct {
 	Methods []string `json:"methods"`
 	Path    string   `json:"path"`
+}
+
+// AgentView is an agent of the account for the list of agents (23 AG-5).
+type AgentView struct {
+	// ID is the item id of the agent's record.
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Fingerprint string `json:"fingerprint"`
+	Vault       string `json:"vault"`
+	VaultID     string `json:"vaultId"`
+	// State is "active", "expired" (the record's end has passed) or "revoked" (the server refuses the agent).
+	State string `json:"state"`
+	// ExpiresAt is the end of the record; empty without one.
+	ExpiresAt string            `json:"expiresAt"`
+	Secrets   []AgentSecretView `json:"secrets"`
+	// Revision is the revision of the record that this shows.
+	Revision string `json:"revision"`
+}
+
+// AgentSecretView is a secret an agent may ask for.
+type AgentSecretView struct {
+	Handle string `json:"handle"`
+	// Secret is the title of the item or the broker role; empty for an item that is gone.
+	Secret      string `json:"secret"`
+	Destination string `json:"destination"`
+	// Plain: the agent process may get the value itself (AG-15).
+	Plain         bool `json:"plain"`
+	WindowSeconds int  `json:"windowSeconds"`
+	// ItemID, Field and TOTP say what of which item is released, as in AgentSecretDraft; Broker marks a secret of a
+	// symbolon-broker, which has none of them.
+	ItemID string      `json:"itemId"`
+	Field  string      `json:"field"`
+	TOTP   bool        `json:"totp"`
+	Broker bool        `json:"broker"`
+	Allow  []AgentRule `json:"allow"`
+}
+
+// recordVaults returns the ids of all vaults, also of a stopped one: an agent can be revoked at any time.
+func (s *session) recordVaults() []logs.ID {
+	out := make([]logs.ID, 0, len(s.vaults))
+	for _, v := range s.vaults {
+		out = append(out, v.id)
+	}
+	return out
+}
+
+// agents lists the account's agents.
+func (s *session) agents(ctx context.Context) ([]AgentView, error) {
+	list, err := s.layer().Agents(ctx, s.conn, s.recordVaults())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AgentView, 0, len(list))
+	for _, a := range list {
+		v := AgentView{ID: itemID(key{vault: a.Vault, item: a.Item}), Name: a.Name, Fingerprint: a.Fingerprint(),
+			VaultID: a.Vault.String(), State: a.State(s.app.now()), Secrets: make([]AgentSecretView, 0, len(a.Record.Secrets))}
+		seen, _ := s.eng.VaultState(a.Vault).Lookup(items.ID(a.Item))
+		v.Revision = logs.Hash(seen.Blob).String()
+		if info, ok := s.vault(a.Vault); ok {
+			v.Vault = info.name
+		}
+		if a.Record.Expires != 0 {
+			v.ExpiresAt = iso(time.Unix(int64(a.Record.Expires), 0)) //nolint:gosec // G115: clock seconds
+		}
+		for _, sec := range a.Record.Secrets {
+			item := ""
+			if sec.Broker == nil {
+				item = itemID(key{vault: a.Vault, item: logs.ID(sec.Item)})
+			}
+			v.Secrets = append(v.Secrets, AgentSecretView{Handle: sec.Handle, Secret: s.secretTitle(a.Vault, sec),
+				Destination: strings.Join(sec.Hosts, ", "), Plain: sec.Plain, WindowSeconds: int(sec.MaxWindow()), //nolint:gosec // G115: ≤ items.MaxAgentWindow
+				ItemID: item, Field: sec.Field, TOTP: sec.TOTP,
+				Broker: sec.Broker != nil, Allow: rulesOf(sec.Allow)})
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// secretTitle names what a secret releases: the broker role or its live item, empty without one.
+func (s *session) secretTitle(vault logs.ID, sec items.AgentSecret) string {
+	if sec.Broker != nil {
+		return sec.Broker.Role
+	}
+	k := key{vault: vault, item: logs.ID(sec.Item)}
+	if e, ok := s.entries[k]; !ok || e.plain.InTrash() {
+		return ""
+	}
+	return s.titleOf(k)
+}
+
+// revokeAgent revokes the agent of a record (devicelayer.Session.RevokeAgent).
+func (s *session) revokeAgent(ctx context.Context, id string) error {
+	e, err := s.anyItem(id)
+	if err != nil {
+		return err
+	}
+	if !isAgent(e) {
+		return CodeInvalid
+	}
+	return s.layer().RevokeAgent(ctx, s.conn, e.plain, func() error { return s.setTrashed(ctx, id, true) })
+}
+
+// GetAgents lists the account's agents (23 AG-5), by name.
+func (b *Bindings) GetAgents() ([]AgentView, error) {
+	return on(b, func(ctx context.Context, s *session) ([]AgentView, error) { return s.agents(ctx) })
+}
+
+// RevokeAgent revokes an agent of GetAgents at the server and moves its record to the trash (23 AG-5).
+func (b *Bindings) RevokeAgent(agentID string) error {
+	return b.write(func(ctx context.Context, s *session) error { return s.revokeAgent(ctx, agentID) })
 }
 
 // agentVaults returns the ids of the vaults the session synced. Nothing is released from a stopped one (04 HD-11).
@@ -114,7 +227,7 @@ func approvalOf(v sync.AgentRequestView) *AgentApproval {
 	h := r.Hash()
 	return &AgentApproval{ID: hex.EncodeToString(r.Request[:]), Hash: hex.EncodeToString(h[:]), Confirm: agent.ConfirmCode(h),
 		Agent: v.Agent.Name, AgentFingerprint: v.Agent.Fingerprint(), Secret: v.Title,
-		Field: v.Secret.Field, Handle: r.Handle, Destination: r.Host, Mode: r.Mode, WindowSeconds: int(v.Granted), //nolint:gosec // G115: ≤ 3600
+		Field: v.Secret.Field, Handle: r.Handle, Destination: r.Destination(), Mode: r.Mode, WindowSeconds: int(v.Granted), //nolint:gosec // G115: ≤ items.MaxAgentWindow
 		Allow: rulesOf(v.Secret.Allow), Broker: brokerOf(v.Secret), SSHKey: sshKeyOf(v), TOTP: v.Secret.TOTP, Purpose: r.Purpose, RequestedAt: iso(time.Unix(int64(r.Created), 0))} //nolint:gosec // G115: clock seconds
 }
 
@@ -196,6 +309,19 @@ func (m *Mobile) AgentRequests() ([]AgentApproval, error) {
 		return nil, codeOf(err)
 	}
 	return vs, nil
+}
+
+// AgentHints returns the encoded table that opens the hints of push pings while the app is locked (23 AG-30). It holds
+// keys: the platform stores it encrypted. Like AgentRequests it does not count as user activity.
+func (m *Mobile) AgentHints() ([]byte, error) {
+	a := m.b.app
+	t, err := online(a, context.Background(), func(ctx context.Context, s *session) (*agent.HintTable, error) {
+		return s.eng.AgentHints(ctx, s.d, s.agentVaults())
+	})
+	if err != nil {
+		return nil, codeOf(err)
+	}
+	return t.Encode(), nil
 }
 
 // DecideAgent approves (approve) or denies the agent request the screen showed, named by its id and its request hash

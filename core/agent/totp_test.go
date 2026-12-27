@@ -143,7 +143,7 @@ func totpWorld(t *testing.T) (*world, items.AgentSecret, *Request) {
 	w.record.Secrets[1].TOTP = true
 	s, _ := w.record.Secret("pypi")
 	p := w.params()
-	p.Handle, p.Host, p.Mode, p.Window = "pypi", "upload.example.org", ModePlain, 300
+	p.Handle, p.Hosts, p.Mode, p.Window = "pypi", []string{"upload.example.org"}, ModePlain, 300
 	r, err := NewRequest(p, t0)
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +233,7 @@ func TestTOTPRejects(t *testing.T) { // AG-23, AG-24
 
 func TestOpenDecisionTOTP(t *testing.T) { // AG-25
 	w, _, r := totpWorld(t)
-	ok := Decision{V: Version, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true,
+	ok := Decision{V: Version, HintKey: testHintKey, Decision: Approve, Value: []byte("123456"), Window: 30, TOTP: true,
 		Approver: w.d.Authority(), At: t0}
 	mod := func(f func(*Decision)) []byte {
 		d := ok

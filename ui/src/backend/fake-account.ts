@@ -1,5 +1,6 @@
 import type {
   AccountBackend,
+  AccountHistory,
   AccountInfo,
   AccountRequest,
   DeletionBlocker,
@@ -40,6 +41,20 @@ export const FAKE_CONFIRM_REQUEST: ConfirmRequestView = {
   addedById: 'r-1',
   addedByName: 'recovery code',
   addedByKind: 'recovery',
+};
+
+const once = { count: 1, addedAt: '2026-03-01T10:00:00Z', addedBy: '', removedAt: null, current: false };
+
+/** The history of an account that was recovered with a code after the laptop was lost. */
+export const FAKE_HISTORY: AccountHistory = {
+  head: 'h1',
+  own: 'exact',
+  authorities: [
+    { ...once, name: 'Laptop', kind: 'device' },
+    { ...once, name: 'recovery code', kind: 'recovery', count: 8, addedBy: 'Laptop' },
+    { ...once, name: 'Tablet', kind: 'device', addedAt: '2026-04-02T10:00:00Z', addedBy: 'Laptop', removedAt: '2026-05-01T10:00:00Z' },
+    { ...once, name: 'Neuer PC', kind: 'device', addedAt: '2026-12-01T10:00:00Z', addedBy: 'recovery code', current: true },
+  ],
 };
 
 /** The most keys of one device (spec/07 KS-9), as FAKE_MAX_KEYS. */
@@ -620,6 +635,27 @@ export class FakeAccount implements AccountBackend {
     this.wait = null;
     w?.reject(new BackendError('cancelled'));
     return Promise.resolve();
+  }
+
+  /** What getAccountHistory shows. */
+  history: AccountHistory = structuredClone(FAKE_HISTORY);
+
+  getAccountHistory(): Promise<AccountHistory> {
+    return new Promise((resolve) => {
+      this.guard();
+      resolve(structuredClone(this.history));
+    });
+  }
+
+  confirmByHistory(head: string, own: AccountHistory['own']): Promise<void> {
+    return new Promise((resolve) => {
+      this.guard();
+      if (head !== this.history.head || own !== this.history.own) {
+        throw new BackendError('changed');
+      }
+      this.host.confirmed();
+      resolve();
+    });
   }
 
   getConfirmationRequest(code: string): Promise<ConfirmRequestView> {

@@ -89,6 +89,13 @@ type peerStop struct{ error }
 
 func (e peerStop) Unwrap() error { return e.error }
 
+// PeerStopped reports whether an operation stopped at the log of another account (03 FR-12, 02 PN-3): the user decides about that
+// contact, the log that was being read is not at fault.
+func PeerStopped(err error) bool {
+	var stop peerStop
+	return errors.As(err, &stop)
+}
+
 // surface names a failed fetch of another account's log in front of the error of the operation that needed it:
 // a log replay wraps the failure of its resolver into "unauthorised signer (SR-2)" and prints only that. The error
 // still matches everything it matched before (the operation stays refused).

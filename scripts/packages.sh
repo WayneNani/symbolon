@@ -1,6 +1,6 @@
 #!/bin/sh
-# Distribution packages of a release (OI-76, docs/release.md "Pakete"): deb and rpm of "symbolon" (CLI and
-# symbolon-nm) and "symbolon-server" (server, symbolon-admin, symbolon-witness) for amd64 and arm64, and of
+# Distribution packages of a release (OI-76, docs/release.md "Pakete"): deb and rpm of "symbolon" (CLI,
+# symbolon-nm, symbolon-proxy) and "symbolon-server" (server, symbolon-admin, symbolon-witness, symbolon-broker) for amd64 and arm64, and of
 # "symbolon-desktop" for amd64, packed by nfpm (packaging/nfpm/*.yaml) from the release binaries. Used by
 # release.yml (job packages) and scripts/release-verify.sh; run from the repository root.
 #

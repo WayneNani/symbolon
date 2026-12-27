@@ -55,7 +55,7 @@ describe('WaitingVaultsView', () => {
     await user.click(await view().findByRole('button', { name: `${TITLE} annehmen` }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.type(dialog.getByRole('textbox'), 'mara');
-    consent.fail = 'integrity';
+    consent.fail = 'key-changed';
     consent.vaults = [{ ...unknown, safetyNumber: '11111 22222' }];
     await user.click(dialog.getByRole('button', { name: 'Annehmen' }));
     expect((await dialog.findByRole('alert')).textContent).toMatch(/einen anderen Schlüssel/);

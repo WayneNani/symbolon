@@ -1,19 +1,17 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strings"
 
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
-	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // personalArg names the personal vault.
-const personalArg = "personal"
+const personalArg = devicelayer.PersonalName
 
 // entry is one item of a vault as the CLI shows it: id, revision, the account that wrote the revision (IT-3) and
 // plaintext (nil for an unsupported plaintext).
@@ -307,72 +305,33 @@ func (x *device) vaultLine(name string, id logs.ID) string {
 	return line
 }
 
-// createVault creates a vault owned by the account or an org (VL-1, VL-2; core/sync Engine.CreateVault: genesis
-// signed by the identity, TK in the keyring), a name record inside the vault (members read it) and a directory
-// record in the personal vault.
+// createVault creates a vault owned by the account or an org (devicelayer.Session.CreateVault).
 func (x *device) createVault(ctx context.Context, name string, shared bool, orgName string) error {
-	if err := x.writable(); err != nil {
-		return err
+	kind := logs.VaultSecrets
+	if shared || orgName != "" {
+		kind = logs.VaultShared
 	}
-	if err := machine.CheckName(name); err != nil {
-		return usageErr("invalid vault name %q (1–64 characters, no spaces, '/' or '@')", name)
-	}
-	if name == personalArg {
-		return usageErr("%q is reserved", name)
+	if err := devicelayer.CheckVaultName(kind, name); err != nil {
+		return usageErr("invalid vault name %q (1–64 characters, no '/' or '@', spaces only with --shared, not %q)", name, personalArg)
 	}
 	if _, err := x.resolveVault(name); err == nil {
 		return cliError("a vault named " + name + " exists")
 	}
-	kind := logs.VaultSecrets
 	var org *logs.ID
-	if shared {
-		kind = logs.VaultShared
-	}
 	if orgName != "" {
 		id, err := x.resolveOrg(orgName)
 		if err != nil {
 			return err
 		}
-		kind, org = logs.VaultShared, &id
+		org = &id
 	}
-	v, err := x.eng.CreateVault(ctx, x.d, kind, org)
-	if err != nil {
+	v, err := x.layer().CreateVault(ctx, name, kind, org, func(v logs.ID) { x.linkIdPVault(ctx, *org, v) })
+	if v.ID == (logs.ID{}) {
 		return err
 	}
-	if _, err := x.eng.SyncVault(ctx, v); err != nil {
-		return err
-	}
-	// A record that is saved but not read back must not leave a vault without the others. Each vault has a chain of its own.
-	var named, listed devicelayer.Unread
-	if kind == logs.VaultShared {
-		if err := named.Next(x.writeItem(ctx, v, logs.NewID(),
-			devicelayer.NewRecord(devicelayer.TagVaultName, name, nil))); err != nil {
-			return err
-		}
-	}
-	if err := listed.Next(x.addRecord(ctx, devicelayer.TagVault, name,
-		map[string]string{devicelayer.LabelVault: v.String()})); err != nil {
-		return err
-	}
-	fmt.Fprintf(x.e.stdout, "Created %s vault %s (%s).\n", kind, name, v)
-	if org == nil {
-		return cmp.Or(named.Err, listed.Err)
-	}
-	// The policy check passed for CreateVault and the writes above moments ago; it fails here only if the IdP login
-	// ran out in between, and GrantAdmins would then fail with the same refusal.
-	p, err := x.eng.HeldPolicy(v)
-	if err != nil {
-		return err
-	}
-	if p.IdP != nil {
-		x.linkIdPVault(ctx, *org, v) // spec/24 IP-15
-	}
-	granted, err := x.eng.GrantAdmins(ctx, x.d, v) // 13 PO-7: admin_access
-	if err != nil {
-		return err
-	}
-	for _, a := range granted {
+	fmt.Fprintf(x.e.stdout, "Created %s vault %s (%s).\n", kind, name, v.ID)
+	for _, a := range v.Admins {
 		fmt.Fprintf(x.e.stdout, "Granted %s admin (the org's policy sets admin_access).\n", x.accountName(a))
 	}
-	return cmp.Or(named.Err, listed.Err)
+	return err
 }

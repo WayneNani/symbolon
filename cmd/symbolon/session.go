@@ -190,17 +190,11 @@ func (x *device) reload(ctx context.Context) error {
 	return nil
 }
 
-// accountLogOf returns the account log to restore the device from: the served log if the journal holds this
-// device's fork resolution and the server holds it (05 §5, OI-271: the switch is recorded when the journal is
-// settled); else with own and a copy in the state, the copy of the device's own branch (07 CS-13, validated by
-// AccountCopy), reported by onCopy; otherwise the served log, which must hold the persisted high-water mark (FR-2: a
-// log that does not is a rollback or fork, checked before anything is restored).
+// accountLogOf returns the account log to restore the device from (devicelayer.AccountLog) and names the way out of a
+// fork.
 func accountLogOf(ctx context.Context, conn Conn, acct logs.ID, st *sync.ClientState, own bool, j *journalFile) (
 	*logs.AccountLog, bool, error) {
-	if l, ok, err := devicelayer.ResolutionLog(ctx, conn, acct, st, j); ok || err != nil {
-		return l, false, err
-	}
-	l, onCopy, err := devicelayer.AccountLog(ctx, conn, acct, st, own)
+	l, onCopy, err := devicelayer.AccountLog(ctx, conn, acct, st, own, j)
 	if !errors.Is(err, sync.ErrFork) {
 		return l, onCopy, err
 	}
@@ -377,7 +371,9 @@ func (x *device) resumeSharing(ctx context.Context) { x.layer().ResumeSharing(ct
 // devicelayer), and names the orgs that wait for the admission of this account.
 func (x *device) resumeOrgAnchors(ctx context.Context) {
 	for _, o := range x.layer().ResumeOrgAnchors(ctx) {
-		fmtNotice(x.e, fmt.Sprintf("org %s: %s", oneLine(o.Name), x.explain(sync.ErrInvited)))
+		if errors.Is(o.Err, sync.ErrInvited) {
+			fmtNotice(x.e, fmt.Sprintf("org %s: %s", oneLine(o.Name), x.explain(sync.ErrInvited)))
+		}
 	}
 }
 
@@ -439,11 +435,13 @@ func (x *device) personal() logs.ID {
 // save writes the device record with the current saved device state. It always writes: Saved carries fresh wraps
 // of the device keys (random nonces), so two encodings never compare equal. The record belongs to the client state: if
 // another process changed that one, neither is overwritten (07 CS-4a).
-func (x *device) save() error {
+func (x *device) save() error { return x.saveAs(x.d.Saved()) }
+
+func (x *device) saveAs(saved *account.Saved) error {
 	if err := x.eng.CheckStored(); err != nil {
 		return err
 	}
-	x.f.Saved = devicelayer.SealSaved(x.kek, x.f.Authority, x.d.Saved().Encode())
+	x.f.Saved = devicelayer.SealSaved(x.kek, x.f.Authority, saved.Encode())
 	return x.h.saveDevice(x.f)
 }
 

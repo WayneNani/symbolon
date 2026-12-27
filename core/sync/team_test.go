@@ -172,11 +172,11 @@ func TestTeamQuorum(t *testing.T) {
 	}
 	// A policy compared with an older position is not proposed (QR-3); at the head it is.
 	old, _ := o.Entry(o.Len() - 2)
-	want(t, qerr(a.e.SetPolicyAt(w.ctx, a.d, org, old.Ref(), logs.DefaultPolicy())), sync.ErrStale)
+	want(t, qerr(a.e.SetPolicy(w.ctx, a.d, org, logs.DefaultPolicy(), old.Ref())), sync.ErrStale)
 	if vs := tm.proposals(t, a); len(vs) != 0 {
 		t.Fatalf("relayed a policy for another state: %+v", vs)
 	}
-	q, err = a.e.SetPolicyAt(w.ctx, a.d, org, o.Head(), logs.DefaultPolicy())
+	q, err = a.e.SetPolicy(w.ctx, a.d, org, logs.DefaultPolicy(), o.Head())
 	ok(t, err)
 	ok(t, a.e.Withdraw(w.ctx, a.d, org, q.Proposal, false))
 	// A change the state rejects is refused before anything reaches the relay (QR-3).

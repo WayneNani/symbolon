@@ -82,6 +82,13 @@ type SymRevision struct {
 	Agent       *SymAgent       `json:"agent,omitempty"`
 	Trashed     uint64          `json:"trashed,omitempty"`
 	PwChanged   uint64          `json:"pw_changed,omitempty"`
+	SignIn      []SymSignIn     `json:"signin,omitempty"`
+}
+
+// SymSignIn is a way to sign in.
+type SymSignIn struct {
+	Kind  string `json:"kind"`
+	Where string `json:"where,omitempty"`
 }
 
 // SymField is a field.
@@ -167,6 +174,9 @@ func SymRevisionOf(rev uint64, p *items.Plain) SymRevision {
 		p.Trashed, p.PwChanged
 	for _, f := range p.Fields {
 		r.Fields = append(r.Fields, SymField{Kind: f.Kind, Label: f.Label, Value: f.Value})
+	}
+	for _, w := range p.SignIn {
+		r.SignIn = append(r.SignIn, SymSignIn{Kind: w.Kind, Where: w.Where})
 	}
 	if t := p.TOTP; t != nil {
 		r.TOTP = &SymTOTP{Secret: base32NoPad.EncodeToString(t.Secret), Algorithm: t.Algorithm, Digits: t.Digits,
@@ -486,6 +496,9 @@ func (s *SymRevision) plain() (*items.Plain, bool) {
 	p := &items.Plain{Type: s.Type, Title: s.Title, URLs: s.URLs, Notes: s.Notes, Tags: s.Tags}
 	for _, f := range s.Fields {
 		p.Fields = append(p.Fields, items.Field{Kind: f.Kind, Label: f.Label, Value: f.Value})
+	}
+	for _, w := range s.SignIn {
+		p.SignIn = append(p.SignIn, items.SignIn{Kind: w.Kind, Where: w.Where})
 	}
 	var errs decodeErrs
 	if t := s.TOTP; t != nil {

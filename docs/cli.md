@@ -563,6 +563,8 @@ symbolon item get mail                         # Secrets maskiert
 symbolon item get mail --reveal
 symbolon item get mail --field password --reveal
 symbolon item edit mail --generate 32 --totp   # neue Revision, TOTP-Secret (Base32) verdeckt eingeben
+symbolon item edit mail --signin "security-key=YubiKey A" --signin totp   # wie man sich anmeldet, soweit es nicht im Eintrag liegt
+symbolon item list --place "YubiKey A"         # was an diesem Schlüssel hängt, in allen Tresoren; --tag T für einen Tag
 symbolon item rm mail                          # in den Papierkorb (30 Tage)
 symbolon totp mail
 ```
@@ -808,6 +810,8 @@ symbolon org members familie
 symbolon unshare zuhause --with bob               # entzieht, rotiert den Tresorschlüssel, listet zu ändernde Einträge
 ```
 
+- **Wer wartet:** Jede Aufnahme verbraucht eine Einladung. Ein entferntes Mitglied wartet deshalb erst mit einer neuen
+  Einladung wieder auf seine Aufnahme.
 - **Wieder beitreten:** Kennt das Gerät die Organisation von früher, sagt die CLI bei jedem Lauf, dass du auf die Aufnahme
   wartest; bis dahin benutzt es die Organisation nicht (SH-3). Bleibt der Hinweis, obwohl dich ein Admin aufgenommen hat,
   hält der Server das Log zurück: Vertraue ihm nicht.
@@ -1137,8 +1141,7 @@ symbolon emergency approve 3fa2c1d4       # erst nach der Wartezeit auf diesem G
 - Vor dem Freigeben fragt die CLI, ob du die Inhaberin persönlich oder telefonisch erreicht hast. Ist sie wohlauf,
   gib nicht frei und sag ihr Bescheid.
 - Alice sieht jede offene Anfrage bei jedem Lauf der CLI als Warnung, auch eine, die sich nicht prüfen lässt
-  (`INVALID`, `NOT CHECKED`), und einen Hinweis, wenn der Server mehr Anfragen hat, als die CLI liest (EA-22, EA-32). Die Desktop- und
-  die Android-App zeigen Notfallanfragen noch nicht. Ihr Widerspruch entfernt die Notfall-Autorität und
+  (`INVALID`, `NOT CHECKED`), und einen Hinweis, wenn der Server mehr Anfragen hat, als die CLI liest (EA-22, EA-32). Ihr Widerspruch entfernt die Notfall-Autorität und
   rotiert die Kontoschlüssel: Anteile, die die Vertrauenspersonen halten, sind danach wertlos.
 - `combine` setzt die Anteile nur auf Bobs Gerät zusammen und legt in einem leeren Verzeichnis ein **unbestätigtes**
   Gerät für Alices Konto an (wie `recover`). Alices Geräte melden das bei jedem Lauf.
@@ -1273,18 +1276,15 @@ Neues“ brächte ihr nichts. Benachrichtigungen ohne Inhalt gibt es nur in den 
 
 - **Netz:** Die Befehle sind gegen den In-Memory-Server der Tests durchgehend geprüft; Kopplung und Maschinen laufen
   auch gegen den echten Server (`core/client`, Ende-zu-Ende-Tests in `server/internal/e2e`, auch fürs Teilen).
-- **Recovery-Codes:** Nach `init` lässt sich kein neuer Satz anlegen (OI-75); einen verlorenen Code entfernt
-  `devices rm`.
 - **Teilen:** Maschinen nur in Tresoren, in die allein der Eigentümer schreibt (OI-42).
 - **Schlüsselspeicher:** siehe oben. Security-Keys melden ein Gerät an (`unlock --key`), schützen aber nicht das
   Plattformgeheimnis der CLI; Security-Keys nur über USB unter Linux (NFC, BLE, hybrid: OI-231).
-- **Fork des Konto-Logs:** siehe [Fork des Konto-Logs](#fork-des-konto-logs-03-fr-4-fr-5). Eine Auflösung mit
-  einem Recovery-Code schreiben (05 §5) kann die CLI noch nicht (OI-66).
+- **Fork des Konto-Logs:** siehe [Fork des Konto-Logs](#fork-des-konto-logs-03-fr-4-fr-5).
 - **Fork eines Tresor- oder Org-Logs:** auflösen kann nur ein Admin, dessen Gerät den verlassenen Zweig hält; ein
   Admin auf dem Zweig des Servers kann die Einträge eines Mitglieds noch nicht übernehmen (OI-190).
 - **Nach einer Rotation** verankert das rotierende Gerät seine Tresore neu (Tresor-Rotation, siehe oben), außer seit
   der letzten geprüften Position sind Objekte mit der alten Identität aufgetaucht (03 AN-2): dann bleibt der Tresor
   unverankert und die Meldung nennt ihn (mögliche Fälschung durch die entfernte Autorität). Maschinen erhalten den
-  neuen Schlüssel ebenfalls; Maschinen entziehen (`revoke` im Tresor-Log, `RevokeMachine`) bietet die CLI noch nicht
-  an.
+  neuen Schlüssel ebenfalls; einer Maschine den Zugriff auf einen Secrets-Tresor zu entziehen bietet die CLI noch nicht an
+  (einen KI-Agenten widerruft `agent revoke`).
 - Keine Zwischenablage (die Desktop-App hat eine mit Ablauf).

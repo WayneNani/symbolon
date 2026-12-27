@@ -21,6 +21,8 @@ type Setup struct {
 	KeyStore *string `json:"keyStore"`
 	// Code is the pairing code while Kind is "pairing", else null.
 	Code *string `json:"code"`
+	// Accounts are the accounts of this installation if there are several (OpenEmergency), else empty.
+	Accounts []AccountChoice `json:"accounts"`
 }
 
 // PairingRequest is the input of startPairing.
@@ -83,6 +85,10 @@ type Overview struct {
 	// sync found them; MoreWaiting is true when there may be more than counted.
 	Waiting     int  `json:"waiting"`
 	MoreWaiting bool `json:"moreWaiting"`
+	// Tags are the tags in use, the most used first.
+	Tags []TagCount `json:"tags"`
+	// Places are the places of the ways to sign in, by name.
+	Places []string `json:"places"`
 }
 
 // ItemSummary is one row of listItems.
@@ -97,10 +103,11 @@ type ItemSummary struct {
 	CopyFieldID *string  `json:"copyFieldId"`
 }
 
-// ListScope is the scope of a ListQuery.
+// ListScope is the scope of a ListQuery: "all", "favorites", "recent", "vault" or "tag".
 type ListScope struct {
 	Kind    string `json:"kind"`
 	VaultID string `json:"vaultId,omitempty"`
+	Tag     string `json:"tag,omitempty"`
 }
 
 // ListQuery is the input of listItems.
@@ -165,6 +172,7 @@ type ItemDetail struct {
 	Tags         []string         `json:"tags"`
 	TOTP         *TotpView        `json:"totp"`
 	Passkey      *PasskeyView     `json:"passkey"`
+	SignIn       []SignInWay      `json:"signIn"`
 	Attachments  []AttachmentView `json:"attachments"`
 	Favorite     bool             `json:"favorite"`
 	Sharing      SharingState     `json:"sharing"`
@@ -244,6 +252,7 @@ type ItemDraft struct {
 	Fields     []DraftField `json:"fields"`
 	Notes      string       `json:"notes"`
 	Tags       []string     `json:"tags"`
+	SignIn     []SignInWay  `json:"signIn"`
 	TotpSecret *string      `json:"totpSecret"`
 }
 
@@ -306,6 +315,8 @@ type SecurityReport struct {
 	Old            int               `json:"old"`
 	TotpCapable    int               `json:"totpCapable"`
 	PasskeyCapable int               `json:"passkeyCapable"`
+	OneWay         int               `json:"oneWay"`
+	WeakWay        int               `json:"weakWay"`
 	BreachCheck    BreachCheck       `json:"breachCheck"`
 	RecoveryCodes  RecoveryCodes     `json:"recoveryCodes"`
 	Findings       []SecurityFinding `json:"findings"`
@@ -353,6 +364,10 @@ type SSHKeyInfo struct {
 	Loaded bool `json:"loaded"`
 	// Confirm reports whether every signature asks first (always in the app; the item can require it too).
 	Confirm bool `json:"confirm"`
+	// GitSigning reports whether this device lets the key sign Git commits.
+	GitSigning bool `json:"gitSigning"`
+	// GitSetup are the commands that make Git sign with the key.
+	GitSetup string `json:"gitSetup"`
 }
 
 // SSHKeySettings is the input of setSshKey.

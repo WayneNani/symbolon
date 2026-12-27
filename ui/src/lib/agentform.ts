@@ -1,0 +1,106 @@
+import type { AgentChoice, AgentInfo, AgentRule, AgentSecretDraft } from '../backend/agent-types';
+
+/** A secret in the agent form: what the user types stays text until it is sent. */
+export interface SecretForm extends Omit<AgentSecretDraft, 'hosts' | 'allow'> {
+  /** Stays the same while the handle changes. */
+  key: string;
+  /** Title of the item or role of the broker; empty if the item is gone. */
+  title: string;
+  hosts: string;
+  allow: string;
+}
+
+/** The windows offered, in seconds; a value the agent gets itself has at most an hour (spec/23 AG-2). */
+export const WINDOWS = [300, 900, 3600, 14_400, 43_200];
+const LONGEST_PLAIN = 3600;
+
+export function windowsOf(secret: SecretForm): number[] {
+  const all = WINDOWS.includes(secret.windowSeconds) ? WINDOWS : [...WINDOWS, secret.windowSeconds].sort((a, b) => a - b);
+  return secret.plain ? all.filter((w) => w <= LONGEST_PLAIN) : all;
+}
+
+/** The secrets of an existing agent. */
+export function formOf(agent: AgentInfo): SecretForm[] {
+  return agent.secrets.map((s) => ({
+    key: s.handle,
+    title: s.secret,
+    handle: s.handle,
+    itemId: s.itemId,
+    field: s.field,
+    totp: s.totp,
+    hosts: s.destination,
+    plain: s.plain,
+    windowSeconds: s.windowSeconds,
+    allow: s.allow.map((rule) => `${rule.methods.join(', ')} ${rule.path}`).join('\n'),
+    broker: s.broker,
+  }));
+}
+
+/** A new secret of an item with the safest settings that work for it. */
+export function secretOf(choice: AgentChoice, taken: SecretForm[]): SecretForm {
+  const field = choice.fields.find((f) => !f.short) ?? choice.fields[0];
+  const handle = freeHandle(choice.title, taken);
+  return withField(
+    { key: handle, title: choice.title, handle, itemId: choice.itemId, field: '', totp: false, hosts: '', plain: false, windowSeconds: 3600, allow: '', broker: false },
+    choice,
+    field?.name ?? null,
+  );
+}
+
+/** The field of a secret, null for the one-time code. Short values only work when the agent gets them itself. */
+export function withField(secret: SecretForm, choice: AgentChoice, field: string | null): SecretForm {
+  const plain = onlyPlain(choice, field);
+  return withMode({ ...secret, field: field ?? '', totp: field === null, allow: field === null ? '' : secret.allow }, plain);
+}
+
+export function onlyPlain(choice: AgentChoice | undefined, field: string | null): boolean {
+  return field === null || choice?.fields.find((f) => f.name === field)?.short === true;
+}
+
+export function withMode(secret: SecretForm, plain: boolean): SecretForm {
+  return { ...secret, plain, windowSeconds: plain ? Math.min(secret.windowSeconds, LONGEST_PLAIN) : secret.windowSeconds };
+}
+
+/** What the user typed as a draft. */
+export function draftOf(form: SecretForm): AgentSecretDraft {
+  const { handle, itemId, field, totp, plain, windowSeconds, broker } = form;
+  return { handle, itemId, field, totp, hosts: words(form.hosts).map(hostOf), plain, windowSeconds, allow: rulesOf(form.allow), broker };
+}
+
+/** A pasted address as its host: "https://api.github.com/repos" is api.github.com. */
+export function hostOf(text: string): string {
+  return text.includes('://') && URL.canParse(text) ? new URL(text).host : text;
+}
+
+/** One rule per line: methods, then the path. */
+function rulesOf(text: string): AgentRule[] {
+  return text
+    .split('\n')
+    .map(words)
+    .filter((line) => line.length > 0)
+    .map((line) => ({ methods: line.slice(0, -1).map((m) => m.toUpperCase()), path: line.at(-1) as string }));
+}
+
+function words(text: string): string[] {
+  return text.split(/[\s,]+/).filter((word) => word !== '');
+}
+
+/** The title as a handle (a-z 0-9 - _) that no other secret has. */
+function freeHandle(title: string, taken: SecretForm[]): string {
+  const base =
+    title
+      .toLowerCase()
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+/, '')
+      .slice(0, 40)
+      .replace(/-+$/, '') || 'secret';
+  let handle = base;
+  for (let n = 2; taken.some((s) => s.handle === handle || s.key === handle); n++) {
+    handle = `${base}-${n}`;
+  }
+  return handle;
+}

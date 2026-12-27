@@ -12,6 +12,8 @@ import { DeviceConfirmSection } from './DeviceConfirmCard';
 import { SecurityKeySection } from './SecurityKeyCard';
 import { AutoTypeSettingsSection } from './AutoTypePanel';
 import { AccountDeletionSection } from './AccountDeletionCard';
+import { EmergencySection } from './EmergencyCard';
+import { ExportSection } from './ExportCard';
 import { IdPLoginSection } from './IdPLoginCard';
 
 /** The "Einstellungen" view of the sidebar, shown where the backend has settings. */
@@ -42,6 +44,8 @@ export function SettingsView({ settings }: { settings: SettingsBackend }) {
       <IdPLoginSection />
       <DevicesCard settings={settings} />
       <RecoveryCodesSection />
+      <EmergencySection />
+      <ExportSection />
       <DeviceConfirmSection />
       <SecurityKeySection />
       <AutoTypeSettingsSection />

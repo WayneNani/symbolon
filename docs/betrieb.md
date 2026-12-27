@@ -513,14 +513,15 @@ Empfängers. Der Mailer und der Mail-Provider sehen Adresse und Code, nie den In
 Zähler, keine Adressen, Codes oder IDs. Ob der Mailer läuft, sieht der Server nicht (OI-177): Wer
 `SYMBOLON_MAIL_CONFIRM=on` setzt, muss den Mailer mitbetreiben.
 
-**Benachrichtigungen ohne Inhalt (optional, spec/17).** Standardmäßig aus; es gibt keinen voreingestellten
-Push-Dienst. Handys mit eingeschalteten Benachrichtigungen bekommen bei neuen Log-Einträgen, Köpfen, Umschlägen,
-Notfall- und Zugriffsanfragen einen Ping ohne Inhalt (immer dieselben 124 Bytes, verschlüsselt an das Gerät), der
-nur einen normalen Sync auslöst. Android nutzt UnifiedPush (z. B. die App ntfy) statt Google-Diensten.
-Einschalten: `SYMBOLON_PUSH_ORIGINS` auf die Herkunft(en) des Push-Servers setzen, z. B.
-`https://ntfy.example.org` (kommagetrennt, nur `https`, ohne Pfad). Der Server nimmt dann nur Endpunkte unter
-diesen Herkünften an und sendet nur dorthin: kein Proxy, keine Weiterleitungen, 10 s Zeitlimit, und beim
-Verbindungsaufbau keine privaten, Loopback- oder Link-Local-Adressen (Schutz vor SSRF und DNS-Tricks).
+**Benachrichtigungen (optional, spec/17).** Standardmäßig aus; es gibt keinen voreingestellten Push-Dienst. Handys mit
+eingeschalteten Benachrichtigungen bekommen bei neuen Log-Einträgen, Köpfen, Umschlägen, Notfall- und Zugriffsanfragen
+einen Ping (immer 1237 Bytes, verschlüsselt an das Gerät), der nur einen normalen Sync auslöst. Inhalt hat er nur,
+solange ein KI-Agent auf eine Freigabe wartet: dessen Anfrage, lesbar nur für die Geräte des Kontos, nicht für Server
+oder Push-Dienst. Android nutzt UnifiedPush (z. B. die App ntfy) statt Google-Diensten. Einschalten:
+`SYMBOLON_PUSH_ORIGINS` auf die Herkunft(en) des Push-Servers setzen, z. B. `https://ntfy.example.org` (kommagetrennt,
+nur `https`, ohne Pfad). Der Server nimmt dann nur Endpunkte unter diesen Herkünften an und sendet nur dorthin: kein
+Proxy, keine Weiterleitungen, 10 s Zeitlimit, und beim Verbindungsaufbau keine privaten, Loopback- oder
+Link-Local-Adressen (Schutz vor SSRF und DNS-Tricks).
 
 Empfohlen ist ein eigener ntfy hinter demselben Caddy. Dann braucht der Server weiterhin keinen Weg ins Internet:
 im Quadlet des Servers `AddHost=ntfy.example.org:10.89.250.1` (Caddy im internen Netz) und

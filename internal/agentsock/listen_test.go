@@ -23,10 +23,10 @@ func noErr(t *testing.T, err error) {
 	}
 }
 
-// shortDir returns a fresh directory with a short path (sockaddr_un limit).
+// shortDir returns a fresh directory with a short path (sockaddr_un limit: 104 bytes on macOS, whose TMPDIR alone has 49).
 func shortDir(t *testing.T) string {
 	t.Helper()
-	d, err := os.MkdirTemp("", "as")
+	d, err := os.MkdirTemp("/tmp", "as")
 	noErr(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(d) })
 	return d

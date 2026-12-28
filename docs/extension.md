@@ -105,6 +105,7 @@ Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (ö
   (dauerhaft erst signiert über AMO, OI-131). Ab Firefox 140: Er zeigt bei der Installation, welche Daten die Erweiterung
   verlassen (`data_collection_permissions`, für AMO Pflicht). Für Mozilla zählt dazu auch die App auf demselben Gerät:
   Anmeldedaten und die Adresse der Seite.
+- Die Desktop-App darf ein Flatpak sein, der Host findet sie dort. Nur er selbst liegt außerhalb der Sandbox.
 - Browser aus Flatpak oder Snap können den Host außerhalb ihrer Sandbox nicht starten (OI-135).
 
 ## Benutzung

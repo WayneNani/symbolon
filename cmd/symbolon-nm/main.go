@@ -1,6 +1,6 @@
 // Command symbolon-nm is the native-messaging host of the Symbolon browser extension (spec/14 §2): the browser
 // starts it for the extension and it relays between the extension (stdin, stdout) and the running desktop app
-// (its socket, agentsock.BrowserPath). It holds no key; the messages are encrypted end to end between extension and
+// (its socket, agentsock.DialBrowser). It holds no key; the messages are encrypted end to end between extension and
 // app. Installed by scripts/install-native-host.sh (docs/extension.md).
 package main
 
@@ -23,15 +23,11 @@ func main() {
 		return
 	}
 	_ = agentsock.Harden() // not dumpable (09 SA-21): the host relays ciphertext only, but costs nothing
-	path, err := agentsock.BrowserPath(os.Getenv, runtime.GOOS)
 	// The parent process is the browser; the app's pairing dialog shows its program.
 	h := nmhost.Host{Args: os.Args[1:], Browser: sysdep.Executable(os.Getppid()), In: os.Stdin, Out: os.Stdout,
 		Order: binary.NativeEndian,
 		Dial: func() (io.ReadWriteCloser, error) {
-			if err != nil {
-				return nil, err
-			}
-			return agentsock.Dial(path)
+			return agentsock.DialBrowser(os.Getenv, runtime.GOOS)
 		}}
 	os.Exit(h.Run())
 }

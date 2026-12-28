@@ -6,6 +6,7 @@ package harness_test
 
 import (
 	"bytes"
+	"crypto/mlkem"
 	"errors"
 	"go/parser"
 	"go/token"
@@ -602,33 +603,34 @@ func TestRule_A5_StrictEd25519(t *testing.T) {
 	unchanged(t, "non-canonical S", before, y.e.State())
 }
 
-// TestRule_BV4_NonCanonicalX25519: a bundle in a served entry whose X25519 key has bit 255 set (the same key under a
-// second encoding, so a second kid) is rejected at decoding like the small-order Ed25519 key of
+// TestRule_BV4_NonCanonicalPoint: a bundle in a served entry whose curve point is in the X9.62 hybrid form (the same
+// key under a second encoding, so a second kid) is rejected at decoding like the small-order Ed25519 key of
 // TestRule_A5_StrictEd25519 (logs.ErrMalformed), and the state does not change.
-func TestRule_BV4_NonCanonicalX25519(t *testing.T) {
-	if testGen() != crypto.Generation {
-		t.Skip("BV-4 X25519 belongs to generation 1; the test generation's KEM has no X25519 part (28 CM-17)")
-	}
+func TestRule_BV4_NonCanonicalPoint(t *testing.T) {
 	n := newNet(t)
 	x := n.create("laptop")
 	y := x.pair("phone")
 	prf, id := bytes.Repeat([]byte{4}, 32), logs.NewID()
-	pk, err := crypto.DeriveAuthorityKeys(prf, id[:])
+	pk, err := crypto.DeriveAuthorityKeysOf(testGen(), prf, id[:])
 	noErr(t, err)
 	out, err := x.d.AddPasskey(prf, id, []byte("cred"), true, "key")
 	noErr(t, err)
 	noErr(t, x.e.Publish(n.ctx, out))
 	kem := pk.Bundle().KEMPublicKey()
 	twin := bytes.Clone(kem)
-	twin[len(twin)-1] |= 0x80
+	point := mlkem.EncapsulationKeySize1024
+	if testGen() != crypto.Generation {
+		point = mlkem.EncapsulationKeySize768
+	}
+	twin[point] = 0x06 | twin[len(twin)-1]&1 // 0x04 ‖ x ‖ y otherwise
 	if _, err := crypto.ParseBundle(bytes.ReplaceAll(pk.Bundle().Bytes(), kem, twin)); !errors.Is(err, crypto.ErrPublicKey) {
 		t.Fatalf("non-canonical bundle: %v", err)
 	}
 	n.srv.Add(harness.SubstituteKey(accountSel(y.d), kem, twin))
 	before := y.e.State()
 	_, err = y.e.SyncAccount(n.ctx)
-	wantAny(t, "non-canonical x25519", err, logs.ErrMalformed)
-	unchanged(t, "non-canonical x25519", before, y.e.State())
+	wantAny(t, "non-canonical point", err, logs.ErrMalformed)
+	unchanged(t, "non-canonical point", before, y.e.State())
 }
 
 // TestRule_A12_NonNFC: signed text is never normalised. An entry whose type the server rewrites to a non-NFC string

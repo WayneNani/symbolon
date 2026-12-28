@@ -168,7 +168,7 @@ func TestVectorsSC(t *testing.T) {
 	})
 }
 
-// TestVectorsHPKE checks hpke.json (01 §8): the X-Wing key of the A9 seed opens every positive vector to its
+// TestVectorsHPKE checks hpke.json (01 §8): the KEM key of the A9 seed opens every positive vector to its
 // plaintext, and every modified input fails with ErrAuth.
 func TestVectorsHPKE(t *testing.T) {
 	runVectors(t, "hpke.json", func(t *testing.T, in, out map[string]string) error {
@@ -208,12 +208,12 @@ func TestVectorsAuthoritySeed(t *testing.T) {
 		b := k.Bundle()
 		// Recompute the public keys from the okm slices with the primitives directly (A9 layout).
 		eqHex(t, "sig_ed", ed25519.NewKeyFromSeed(okm[:32]).Public().(ed25519.PublicKey), out["sig_ed"])
-		x, err := ecdh.X25519().NewPrivateKey(okm[128:160])
+		p, err := ecdh.P384().NewPrivateKey(okm[128:176])
 		if err != nil {
 			t.Fatal(err)
 		}
 		kem := unhex(t, out["kem"])
-		eqHex(t, "x25519 part of kem", x.PublicKey().Bytes(), out["kem"][2*(KEMPublicKeySize-32):])
+		eqHex(t, "P-384 part of kem", p.PublicKey().Bytes(), out["kem"][2*(KEMPublicKeySize-97):])
 		eqHex(t, "sig_ed", b.Ed25519PublicKey(), out["sig_ed"])
 		eqHex(t, "sig_ml", b.MLDSAPublicKey(), out["sig_ml"])
 		eqHex(t, "kem", b.KEMPublicKey(), out["kem"])

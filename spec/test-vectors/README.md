@@ -17,7 +17,7 @@ implementation of them would need the file first.
 | `session-sig.json` | Session signatures (01 §6.1, 05 §17) | label confusion, modified message, wrong key, modified, non-canonical S or truncated signature, small-order key | 1 |
 | `kid.json` | Bundle encoding `{g, sig_ed, sig_ml, kem}`, kid and bundle validation (01 §7) | small-order Ed25519 key, non-canonical encoding, truncated keys, invalid ML-KEM key, low-order X25519 key, non-canonical X25519 encoding, unknown or missing generation field | 0 |
 | `authority-seed.json` | A9 seed derivation and resulting bundles (01 §7) | – | 0 |
-| `hpke.json` | HPKE suite (01 §8): X-Wing key from the A9 seed, sealed under fixed test randomness and checked by opening (`core/crypto` TestVectorsHPKE) | wrong info, wrong aad, modified or truncated enc (ML-KEM and X25519 part), modified or truncated ct, other recipient | 0 |
+| `hpke.json` | HPKE suite (01 §8): KEM key from the A9 seed, sealed under fixed test randomness and checked by opening (`core/crypto` TestVectorsHPKE) | wrong info, wrong aad, modified or truncated enc (ML-KEM and P-384 part), modified or truncated ct, other recipient | 0 |
 | `sc.json` | Signcryption (01 §9), envelope with field `g` and `g` in the HPKE info | wrong sender, wrong recipient, forwarded envelope, ctx mismatch, missing signature, unknown envelope generation, HPKE info of another generation | 0 |
 | `mac.json` | MAC helper (01 §2) | label confusion | 0 |
 | `code.json` | Recovery and pairing codes (01 §10) | typos, wrong checksum, `U`, wrong length, normalisation cases | 0 |

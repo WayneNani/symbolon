@@ -8,10 +8,10 @@ import (
 
 func genHPKE() (*File, error) {
 	f := &File{Construction: "hpke", Spec: "01 §8 (A7); RFC 9180 base mode",
-		Notes: "Suite: KEM X-Wing (MLKEM768-X25519, 0x647a), KDF HKDF-SHA256, AEAD ChaCha20-Poly1305, base mode, " +
+		Notes: "Suite: KEM MLKEM1024-P384 (0x0051), KDF HKDF-SHA256, AEAD ChaCha20-Poly1305, base mode, " +
 			"single shot: enc, ctx = SetupBaseS(pk, info); ct = ctx.Seal(aad, pt). recipient_seed is the recipient's " +
-			"160-byte authority seed (A9 layout, authority-seed.json); its X-Wing key is ML-KEM-768 from seed[64:128] " +
-			"and X25519 from seed[128:160]. The vectors were sealed under fixed test randomness by an implementation " +
+			"176-byte authority seed (A9 layout, authority-seed.json); its KEM key is ML-KEM-1024 from seed[64:128] " +
+			"and P-384 from seed[128:176]. The vectors were sealed under fixed test randomness by an implementation " +
 			"independent of core/crypto (core/crypto/forge); HPKE sealing is randomised, so implementations check " +
 			"them by opening. Every failure is error auth (one error class, as CA-5)."}
 	recipient, other := authority("hpke-recipient"), authority("hpke-other")
@@ -43,7 +43,7 @@ func genHPKE() (*File, error) {
 		{"wrong info", seed, enc, append(append([]byte{}, info...), 'x'), aad, ct},
 		{"wrong aad", seed, enc, info, []byte("aae"), ct},
 		{"modified enc (ML-KEM part)", seed, flip(enc, 0), info, aad, ct},
-		{"modified enc (X25519 part)", seed, flip(enc, -1), info, aad, ct},
+		{"modified enc (P-384 part)", seed, flip(enc, -1), info, aad, ct},
 		{"truncated enc", seed, enc[:len(enc)-1], info, aad, ct},
 		{"modified ct", seed, enc, info, aad, flip(ct, 0)},
 		{"modified tag", seed, enc, info, aad, flip(ct, -1)},

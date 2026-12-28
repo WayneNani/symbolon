@@ -41,7 +41,7 @@
 
    Abstractions (see README)
      - HPKE (A7) = probabilistic PKE; decryption requires the same info and aad. Base-mode HPKE with an
-       IND-CCA2 KEM (X-Wing) binds info into the key schedule and aad into the AEAD, so this is the
+       IND-CCA2 KEM (ML-KEM-1024 + P-384) binds info into the key schedule and aad into the AEAD, so this is the
        standard symbolic abstraction. HPKE gives no sender authentication (the attacker can encrypt
        to anyone), which is exactly what the model allows.
      - Hybrid signature (A4) = one ideal signature (both must verify; secure if either is).

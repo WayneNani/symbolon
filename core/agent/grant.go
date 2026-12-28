@@ -25,7 +25,7 @@ const (
 )
 
 const (
-	// GrantPayload is the size of every signcrypted grant payload: the agent bundle (about 3.2 KiB), the largest
+	// GrantPayload is the size of every signcrypted grant payload: the agent bundle (about 4.2 KiB), the largest
 	// rule set (about 3 KiB) and the ids fit below.
 	GrantPayload = 8 << 10
 	// MaxToken bounds a minted token in bytes.

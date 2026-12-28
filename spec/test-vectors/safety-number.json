@@ -6,33 +6,33 @@
     {
       "name": "alice bob",
       "input": {
-        "kid_a": "58bc54c84c357f7c7cddbaf546a0f5c58b6c36cc57b6c88a60d7359079462434",
-        "kid_b": "bcc66481845dc0e576f9cd5270871c06ac8027c7a8604e40ea88c52977fd8b3a"
+        "kid_a": "4bf5cc6e1f7d6f7210e1a2b7501a9ff98236d7eca50594d21c198ad5fa034120",
+        "kid_b": "d3ec31191ea9c2851e7838282ed5ed37e6a05454ffa4d507f785c47ba1cb9221"
       },
       "output": {
-        "digits": "56125 68669 52756 39640 69303 36718 37545 00697 49885 79141 29756 47077"
+        "digits": "32813 50674 51380 64732 92498 21242 00684 46017 07411 34577 72530 66409"
       },
       "valid": true
     },
     {
       "name": "bob alice (order independence)",
       "input": {
-        "kid_a": "bcc66481845dc0e576f9cd5270871c06ac8027c7a8604e40ea88c52977fd8b3a",
-        "kid_b": "58bc54c84c357f7c7cddbaf546a0f5c58b6c36cc57b6c88a60d7359079462434"
+        "kid_a": "d3ec31191ea9c2851e7838282ed5ed37e6a05454ffa4d507f785c47ba1cb9221",
+        "kid_b": "4bf5cc6e1f7d6f7210e1a2b7501a9ff98236d7eca50594d21c198ad5fa034120"
       },
       "output": {
-        "digits": "56125 68669 52756 39640 69303 36718 37545 00697 49885 79141 29756 47077"
+        "digits": "32813 50674 51380 64732 92498 21242 00684 46017 07411 34577 72530 66409"
       },
       "valid": true
     },
     {
       "name": "alice carol",
       "input": {
-        "kid_a": "58bc54c84c357f7c7cddbaf546a0f5c58b6c36cc57b6c88a60d7359079462434",
-        "kid_b": "c7750d6bf74be44dfd752edbf9db4f4a19820dd128747c1cf34f41462dc1ed76"
+        "kid_a": "4bf5cc6e1f7d6f7210e1a2b7501a9ff98236d7eca50594d21c198ad5fa034120",
+        "kid_b": "8934627e64bad04d8ff46c60b97248cfdfc78375e76c0ff2d9dca549f6b136fc"
       },
       "output": {
-        "digits": "73770 24617 56688 15159 81060 25838 49879 42894 10088 80582 04031 30175"
+        "digits": "34031 12710 64077 48332 02487 00135 51493 03714 13943 02728 17743 09563"
       },
       "valid": true
     },
@@ -50,11 +50,11 @@
     {
       "name": "same kid twice",
       "input": {
-        "kid_a": "58bc54c84c357f7c7cddbaf546a0f5c58b6c36cc57b6c88a60d7359079462434",
-        "kid_b": "58bc54c84c357f7c7cddbaf546a0f5c58b6c36cc57b6c88a60d7359079462434"
+        "kid_a": "4bf5cc6e1f7d6f7210e1a2b7501a9ff98236d7eca50594d21c198ad5fa034120",
+        "kid_b": "4bf5cc6e1f7d6f7210e1a2b7501a9ff98236d7eca50594d21c198ad5fa034120"
       },
       "output": {
-        "digits": "37262 03866 86728 04605 87733 71886 92182 18542 41037 44289 64517 08982"
+        "digits": "71115 02171 69526 41842 06000 33820 39096 36613 63341 79971 00217 26354"
       },
       "valid": true
     }

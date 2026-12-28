@@ -57,7 +57,7 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
   AppArmor-Profil für swtpm `/dev/shm` (`TMPDIR`) womöglich nicht erlaubt. Bis 2026-12-20 lief die Bedingungsabdeckung mit gobco in den Jobs `condcov` und `condcov-heavy`.
 - **testgen:** `make test-testgen`: die Tests von `core/crypto`, `core/account`, `core/sync`, `core/emergency`,
   `core/access` und des Angriffs-Harness mit dem Build-Tag `symbolon_testgen`, also auf Konten der
-  Test-Generation (spec/28 CM-17: ML-DSA-87, ML-KEM-1024 + P-384, andere Labels und Längen). Danach
+  Test-Generation (spec/28 CM-17: ML-DSA-65, ML-KEM-768 + P-256, andere Labels und Längen). Danach
   `scripts/testgen-guard.sh`: `build-release.sh` lehnt Build-Tags ab, ein Release-Binary enthält die Test-Generation
   nicht (Marker `symbolon/testgen-`), und `symbolon_testgen` kompiliert nicht zusammen mit `production`.
 - **mutation-diff-part, mutation-diff** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete in vier

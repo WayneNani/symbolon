@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"bytes"
+	"crypto/mlkem"
 	"testing"
 )
 
@@ -174,8 +175,8 @@ func TestSCOpenRejects(t *testing.T) {
 		{"modified ctx, caller expects it", b, a.Bundle(), ctx2, reenc(func(x *envelopeWire) { x.Ctx = ctx2 }), ErrAuth},
 		{"ctx too large", b, a.Bundle(), ctx, reenc(func(x *envelopeWire) { x.Ctx = make([]byte, MaxSCContext+1) }), ErrMalformed},
 		{"modified enc", b, a.Bundle(), ctx, reenc(func(x *envelopeWire) { x.Enc = flip(x.Enc, 5) }), ErrAuth},
-		{"enc low-order x25519", b, a.Bundle(), ctx, reenc(func(x *envelopeWire) {
-			x.Enc = append(bytes.Clone(x.Enc[:EncSize-32]), make([]byte, 32)...)
+		{"enc point zero", b, a.Bundle(), ctx, reenc(func(x *envelopeWire) {
+			x.Enc = append(bytes.Clone(x.Enc[:mlkem.CiphertextSize1024]), make([]byte, 97)...)
 		}), ErrAuth},
 		{"truncated enc", b, a.Bundle(), ctx, reenc(func(x *envelopeWire) { x.Enc = x.Enc[:EncSize-1] }), ErrAuth},
 		{"modified ct", b, a.Bundle(), ctx, reenc(func(x *envelopeWire) { x.Ct = flip(x.Ct, 3) }), ErrAuth},

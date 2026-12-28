@@ -11,21 +11,21 @@ import (
 const (
 	// Ed25519SignatureSize is the size of the ed field.
 	Ed25519SignatureSize = 64
-	// MLDSASignatureSize is the size of the ml field in generation 1 (ML-DSA-65).
-	MLDSASignatureSize = mldsa.MLDSA65SignatureSize
-	// MaxSignatureSize bounds the CBOR encoding of a signature container before it is decoded. Like MaxBundleSize it
-	// leaves room for a later generation (28 CM-17: a test generation signature with ML-DSA-87 is about 4.7 KiB).
+	// MLDSASignatureSize is the size of the ml field in generation 1 (ML-DSA-87).
+	MLDSASignatureSize = mldsa.MLDSA87SignatureSize
+	// MaxSignatureSize bounds the CBOR encoding of a signature container before it is decoded (generation 1:
+	// about 4.6 KiB). Like MaxBundleSize it leaves room for a later generation.
 	MaxSignatureSize = 8192
 )
 
-// sigWire is the CBOR form of a hybrid signature: {g, ed: 64 B, ml} (ml: 3309 B in generation 1).
+// sigWire is the CBOR form of a hybrid signature: {g, ed: 64 B, ml} (ml: 4627 B in generation 1).
 type sigWire struct {
 	G  uint64 `cbor:"g"`
 	Ed []byte `cbor:"ed"`
 	ML []byte `cbor:"ml"`
 }
 
-// Signature is a hybrid Ed25519 + ML-DSA signature (A4) of one generation (GN-3; ML-DSA-65 in generation 1). Both
+// Signature is a hybrid Ed25519 + ML-DSA signature (A4) of one generation (GN-3; ML-DSA-87 in generation 1). Both
 // parts must verify.
 type Signature struct {
 	s  *suite

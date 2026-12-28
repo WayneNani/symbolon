@@ -159,7 +159,7 @@ func ctapNegatives(p *crypto.CTAPKey, shared map[int]crypto.Secret, token, msg [
 func genPRF() (*File, error) {
 	f := &File{Construction: "prf", Spec: "02 §3.2, §3.4, PK-2; 07 KS-9",
 		Notes: "op passkey: prf_input = LABEL(\"prf\") || account || authority; salt = SHA-256(\"WebAuthn PRF\" || 0x00 || " +
-			"prf_input); seed = HKDF(prf_out, authority, LABEL(\"authority-seed\"), 160) and kid of its bundle; K_bind = " +
+			"prf_input); seed = HKDF(prf_out, authority, LABEL(\"authority-seed\"), 176) and kid of its bundle; K_bind = " +
 			"HKDF(prf_out, authority, LABEL(\"authority-bind\"), 32); bind = MAC(K_bind, \"authority-bind\", {account, " +
 			"genesis, authority, kind: \"passkey\", at: {seq: at_seq, hash: at_hash}}), at the position the " +
 			"add-authority entry extends (its seq - 1 and prev). op unlock: unlock_input = LABEL(\"unlock\") || authority (the device " +

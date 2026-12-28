@@ -68,7 +68,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as in RFC 211
   envelopes bound to log entries; compromise rotation of AK, identity and personal TK; fork handling; authority binding
   for fresh clients; unconfirmed devices (F1).
 - Pairing by typed code with MACs in both directions (no number comparison).
-- Hybrid signatures (Ed25519 + ML-DSA-65) from v1; context-committing CAEAD; strict Ed25519; 32-byte kids; NFC rule.
+- Hybrid signatures (Ed25519 + ML-DSA-87) from v1; context-committing CAEAD; strict Ed25519; 32-byte kids; NFC rule.
 - Recovery delegates and group keys removed; groups expanded client-side; quorum and request links in phase 3.
 - Items and heads ordered against the vault log; flat hash replaces the Merkle tree; IK per revision; `tk_commit`;
   entry hash without signatures.

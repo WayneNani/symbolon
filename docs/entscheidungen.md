@@ -2,6 +2,14 @@
 
 Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins Konzept.
 
+## 2026-12-28 (Größere Schlüssel, spec/01)
+
+| Thema | Entscheidung | Begründung | Konzept |
+|---|---|---|---|
+| Parameter der Generation 1 | **ML-DSA-87 und ML-KEM-1024** (höchste Stufe, NIST 5) statt ML-DSA-65 und ML-KEM-768 | Mehr Reserve gegen Fortschritte bei Gitterverfahren; vor 1.0 kostet der Wechsel keine Migration. Signatur 4,7 statt 3,4 KB, Bündel 4,3 statt 3,2 KB | 4.1 |
+| Klassische Hälfte des Schlüsselaustauschs | **P-384** statt X25519 (HPKE-KEM MLKEM1024-P384) | Das genormte Paar zu ML-KEM-1024 und in Gos Standardbibliothek; X-Wing gibt es nur mit ML-KEM-768 | 4.1 |
+| Unverändert | Ed25519 als klassische Hälfte der Signaturen, SHA-256, SLH-DSA-SHAKE-128s im Update-Kanal, ML-DSA-44 der Zeugen | Nicht Teil dieser Entscheidung; ML-DSA-44 gibt das Zeugen-Format vor | 4.1 |
+
 ## 2026-12-25 (Offene Fragen für 1.0)
 
 | Thema | Entscheidung | Begründung | Konzept |

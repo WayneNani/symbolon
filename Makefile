@@ -86,7 +86,7 @@ slow-tests:
 	  sed -nE 's/^--- [A-Z]+: ([^ ]+) \(([0-9.]+)s\)/\2 \1/p' | LC_ALL=C sort -rn | head -20
 
 # Test generation (spec/28 CM-17): the tag symbolon_testgen adds a generation with other labels and other lengths
-# (ML-DSA-87, ML-KEM-1024 + P-384, a 176-byte seed) to core/crypto, and the packages of TESTGEN_PKGS run every test on
+# (ML-DSA-65, ML-KEM-768 + P-256, a 160-byte seed) to core/crypto, and the packages of TESTGEN_PKGS run every test on
 # accounts of that generation, so that anything that hard-wires generation 1 fails. scripts/testgen-guard.sh checks
 # that no release can contain it. test-testgen-server runs the server's end-to-end tests the same way (needs
 # SYMBOLON_TEST_DATABASE_URL, CI job server-db).

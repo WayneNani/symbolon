@@ -304,7 +304,7 @@ New device N                                             Existing device E (unlo
                                                           0  user starts "add device"; E opens the account's
                                                              pairing window (PR-11)   ──server──►
  1  user enters server and account handle; N resolves the account id via the server
-    authority id a = random(16), seed = random(160), bundle B_N
+    authority id a = random(16), seed = random(176), bundle B_N
     p   = code (A10, 01 §10)
     K_p = HKDF(ikm = p, salt = empty, info = LABEL("pairing"),    L = 32)
     pid = HKDF(ikm = p, salt = empty, info = LABEL("pairing-id"), L = 16)
@@ -1178,7 +1178,7 @@ submitter: OpenRequestLink(id, A) → (terms, blob); checks id, mode, opens, com
   (it knows neither `pk` nor the pin); the client shows submissions as unconfirmed and imports them only on
   confirmation. RL-4: the server deletes the state 30 days after the request ended.
 - Draft-1 changes: `pk` moved from a server column into the sealed form; the whole link secret including the id is
-  in the fragment (as SL-5); access secret and password as for share links; X25519 instead of X-Wing on the page
+  in the fragment (as SL-5); access secret and password as for share links; X25519 instead of the hybrid KEM on the page
   (RL-20, OI-11); limits, server rules and the page in 18 §7, §8.
 
 ## 14. Emergency access (phase 3)

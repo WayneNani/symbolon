@@ -45,8 +45,8 @@ Die zehn Sicherheitsziele G1–G10 stehen in [spec/00](../spec/00-threat-model.m
   kein Normalzustand.
 - **Sicherheitsnummern.** Wer teilt, vergleicht einmal eine Sicherheitsnummer (12 Gruppen à 5 Ziffern) über einen
   zweiten Weg. Danach ist der Schlüssel des anderen festgenagelt; ein Wechsel wird angezeigt.
-- **Post-Quanten.** Signaturen sind hybrid (Ed25519 **und** ML-DSA-65, beide müssen stimmen), Schlüsselaustausch über
-  HPKE mit X-Wing (ML-KEM-768 + X25519). Ausnahme: die Seite der Anfrage-Links (siehe Restrisiken).
+- **Post-Quanten.** Signaturen sind hybrid (Ed25519 **und** ML-DSA-87, beide müssen stimmen), Schlüsselaustausch über
+  HPKE mit ML-KEM-1024 + P-384. Ausnahme: die Seite der Anfrage-Links (siehe Restrisiken).
 
 ## Angreifer und was Symbolon gegen sie garantiert
 
@@ -274,7 +274,7 @@ Code gelöst:
 | **Unterdrückter Widerspruch** (Notfallzugriff, Break-Glass; M9 L1, M11 L1) | Jede Nachricht läuft über den Server. Er kann einen Widerspruch vor Vertrauenspersonen oder vor dem freigebenden Admin verstecken | Vertrauenspersonen prüfen vor der Freigabe auf einem anderen Weg, ob du wohlauf bist; die Schwelle `k` |
 | **Befristete Freigaben** | Nach Ablauf hält ein bösartiger Empfänger die bisherigen Schlüssel, bis ein Admin-Client rotiert, und behält, was er gelesen hat | Einträge ändern; kurze Fristen |
 | **Seite der Freigabe- und Anfrage-Links** | Der Server liefert die Seite aus und könnte den Schlüssel **dieses einen** Links abgreifen (R10) | Seite mit `share/SHA256SUMS` des Releases vergleichen; Links mit Passwort |
-| **Anfrage-Links ohne Post-Quanten-Schutz** | Die Seite verschlüsselt mit X25519, nicht X-Wing (OI-11, RL-20). Ein späterer Quantenrechner bräuchte zusätzlich den Link | Langfristig wichtige Werte nach der Übernahme wechseln |
+| **Anfrage-Links ohne Post-Quanten-Schutz** | Die Seite verschlüsselt mit X25519, nicht hybrid (OI-11, RL-20). Ein späterer Quantenrechner bräuchte zusätzlich den Link | Langfristig wichtige Werte nach der Übernahme wechseln |
 | **Serverseitige Datenschutzfunktionen** | Löschen, Server-Export und Abruf-Audit sind Aussagen des Servers. Ein bösartiger Server behält, was er löschen soll | – (kein Schlüsselmaterial betroffen) |
 | **Push-Zeitpunkte** | Der Push-Dienst lernt, wann auf einem Konto etwas passiert | Push aus lassen oder eigenen ntfy betreiben |
 | **`symbolon.space`** | Standard-RP-ID der Passkeys. Wer die Domain kontrolliert, könnte eine Seite bauen, die PRF-Werte abfragt | Die Domain liefert kein HTML, DNSSEC und CAA, Zugang nur mit Hardware-Key; der Betreiber deines Servers kontrolliert sie nicht |

@@ -140,7 +140,7 @@ func genVaultLog() (*File, error) {
 	}
 	f := &File{Construction: "vault-log", Spec: "03 §5.1 (VL-11), 03 §9 (EV-2), 04 §2 (HD-11)",
 		Notes: "Entries that name the last head which counts. common.account_log is the account log of the vault's only " +
-			"admin (a CBOR array of encoded entries as byte strings), common.signer_seed the 160-byte A9 seed of its " +
+			"admin (a CBOR array of encoded entries as byte strings), common.signer_seed the 176-byte A9 seed of its " +
 			"identity, common.vault the vault id, common.genesis the encoded first entry of the vault log. Vectors with an input entry: decode the entry strictly, verify its " +
 			"signature under log/vault; the output has its version, type, entry hash and the encoded field head (f6 " +
 			"for null). They stand alone and follow no log. Vectors with an input vault_log: replay the log (genesis, " +

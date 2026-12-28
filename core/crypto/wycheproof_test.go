@@ -2,13 +2,14 @@ package crypto
 
 // Wycheproof vectors for the primitives this package wraps. The JSON files in testdata/wycheproof are vendored
 // unchanged from https://github.com/C2SP/wycheproof (directory testvectors_v1, commit
-// 65ca494727a52944c204441c860b039e6786b99b, Apache License 2.0):
+// 65ca494727a52944c204441c860b039e6786b99b, for mldsa_87_verify_test.json
+// cb2308fa39a7451e03405ef4796d62dc9924d82d, Apache License 2.0):
 //
 //	ed25519_test.json            strict Ed25519 (parseEd25519 + verifyEd25519)
 //	xchacha20_poly1305_test.json XChaCha20-Poly1305 inside CAEAD (xSeal, xOpen)
-//	x25519_test.json             X25519 as used inside X-Wing, and the low-order check of ParseBundle
+//	x25519_test.json             X25519 of request links and the extension pairing, and the low-order check
 //	hkdf_sha256_test.json        HKDF
-//	mldsa_65_verify_test.json    ML-DSA-65 public key parsing (as in ParseBundle) and verification
+//	mldsa_87_verify_test.json    ML-DSA-87 public key parsing (as in ParseBundle) and verification
 //
 // Expected deviations are listed per test case below.
 
@@ -190,7 +191,7 @@ func TestWycheproofX25519(t *testing.T) {
 			shared, err := priv.ECDH(pub)
 			zero := bytes.Equal(hx(t, tc.Shared), make([]byte, 32))
 			if zero {
-				// crypto/ecdh rejects the all-zero output; ParseBundle rejects such keys up front.
+				// crypto/ecdh rejects the all-zero output; x25519LowOrder finds such keys up front.
 				low++
 				if err == nil {
 					t.Errorf("tc %d: zero shared secret accepted", tc.TcID)
@@ -257,7 +258,7 @@ func TestWycheproofHKDF(t *testing.T) {
 	}
 }
 
-func TestWycheproofMLDSA65(t *testing.T) {
+func TestWycheproofMLDSA87(t *testing.T) {
 	type group struct {
 		PublicKey string `json:"publicKey"`
 		Tests     []struct {
@@ -267,10 +268,10 @@ func TestWycheproofMLDSA65(t *testing.T) {
 			Ctx string `json:"ctx"`
 		} `json:"tests"`
 	}
-	f := loadWycheproof[group](t, "mldsa_65_verify_test.json")
+	f := loadWycheproof[group](t, "mldsa_87_verify_test.json")
 	n := 0
 	for _, g := range f.TestGroups {
-		pk, keyErr := mldsa.NewPublicKey(mldsa.MLDSA65(), hx(t, g.PublicKey))
+		pk, keyErr := mldsa.NewPublicKey(mldsa.MLDSA87(), hx(t, g.PublicKey))
 		for _, tc := range g.Tests {
 			n++
 			ok := false

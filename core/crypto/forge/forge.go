@@ -20,7 +20,7 @@ import (
 type Fields struct {
 	// Sender and Recipient are the kids in the envelope header and in the HPKE info.
 	Sender, Recipient crypto.Kid
-	// EncryptTo is the bundle whose X-Wing key the HPKE ciphertext is encrypted to.
+	// EncryptTo is the bundle whose KEM key the HPKE ciphertext is encrypted to.
 	EncryptTo *crypto.Bundle
 	// Ctx and Payload are the context (canonical CBOR) and the payload.
 	Ctx, Payload []byte
@@ -88,7 +88,7 @@ func Envelope(f Fields) []byte {
 	}
 	ih := crypto.Hash(must(cbor.Marshal(info{Ctx: f.Ctx, Sender: f.Sender[:], Recipient: f.Recipient[:]})))
 	aad := crypto.Hash(f.Ctx)
-	pk := must(hpke.MLKEM768X25519().NewPublicKey(f.EncryptTo.KEMPublicKey()))
+	pk := must(hpke.MLKEM1024P384().NewPublicKey(f.EncryptTo.KEMPublicKey()))
 	g := f.Generation
 	if g == 0 {
 		g = crypto.Generation
@@ -105,20 +105,20 @@ func Envelope(f Fields) []byte {
 		Enc: enc, Ct: ct}))
 }
 
-// HPKESeal seals pt to the X-Wing key of to with the HPKE suite of 01 §8 (base mode, single shot: X-Wing,
+// HPKESeal seals pt to the KEM key of to with the HPKE suite of 01 §8 (base mode, single shot: MLKEM1024-P384,
 // HKDF-SHA256, ChaCha20-Poly1305), independently of package crypto.
 func HPKESeal(to *crypto.Bundle, info, aad, pt []byte) (enc, ct []byte) {
-	pk := must(hpke.MLKEM768X25519().NewPublicKey(to.KEMPublicKey()))
+	pk := must(hpke.MLKEM1024P384().NewPublicKey(to.KEMPublicKey()))
 	enc, s, err := hpke.NewSender(pk, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), info)
 	return enc, must(must(s, err).Seal(aad, pt))
 }
 
-// HPKEOpen opens a single-shot HPKE ciphertext of the suite of HPKESeal with the X-Wing key of a 160-byte A9 seed
-// (01 §7: ML-KEM-768 from seed[64:128], X25519 from seed[128:160]), independently of package crypto.
+// HPKEOpen opens a single-shot HPKE ciphertext of the suite of HPKESeal with the KEM key of a 176-byte A9 seed
+// (01 §7: ML-KEM-1024 from seed[64:128], P-384 from seed[128:176]), independently of package crypto.
 func HPKEOpen(seed, enc, info, aad, ct []byte) ([]byte, error) {
-	dk := must(mlkem.NewDecapsulationKey768(seed[64:128]))
-	x := must(ecdh.X25519().NewPrivateKey(seed[128:160]))
-	sk := must(hpke.NewHybridPrivateKey(dk, x))
+	dk := must(mlkem.NewDecapsulationKey1024(seed[64:128]))
+	p := must(ecdh.P384().NewPrivateKey(seed[128:176]))
+	sk := must(hpke.NewHybridPrivateKey(dk, p))
 	r, err := hpke.NewRecipient(enc, sk, hpke.HKDFSHA256(), hpke.ChaCha20Poly1305(), info)
 	if err != nil {
 		return nil, err

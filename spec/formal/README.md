@@ -56,8 +56,8 @@ ProVerif process at a time. The models follow spec draft 1.
 
 | Real construction | Symbolic model | Justification |
 |---|---|---|
-| HPKE base mode, X-Wing, HKDF-SHA-256, ChaCha20-Poly1305 (A7) | `hpke(ek, info, aad, pt, coins)`; `hpke_open` succeeds only with the matching private key **and** the same `info` and `aad` | HPKE base mode is IND-CCA2 for an IND-CCA2 KEM; `info` enters the key schedule and `aad` the AEAD, so a ciphertext opens only under the same `info`/`aad`. Base mode authenticates nobody: the attacker can encrypt anything to anyone, which the model allows. |
-| Hybrid signature Ed25519 + ML-DSA-65, both must verify (A4) | one ideal signature `sign/verify`; `getmsg` lets the attacker read the signed message | Requiring both signatures is at least as strong as either one; we assume one is EUF-CMA. Letting signatures reveal the message is conservative. Strict verification (A5) is an implementation property tested with Wycheproof. |
+| HPKE base mode, MLKEM1024-P384, HKDF-SHA-256, ChaCha20-Poly1305 (A7) | `hpke(ek, info, aad, pt, coins)`; `hpke_open` succeeds only with the matching private key **and** the same `info` and `aad` | HPKE base mode is IND-CCA2 for an IND-CCA2 KEM; `info` enters the key schedule and `aad` the AEAD, so a ciphertext opens only under the same `info`/`aad`. Base mode authenticates nobody: the attacker can encrypt anything to anyone, which the model allows. |
+| Hybrid signature Ed25519 + ML-DSA-87, both must verify (A4) | one ideal signature `sign/verify`; `getmsg` lets the attacker read the signed message | Requiring both signatures is at least as strong as either one; we assume one is EUF-CMA. Letting signatures reveal the message is conservative. Strict verification (A5) is an implementation property tested with Wycheproof. |
 | `kid = H(LABEL("kid") ‖ CBOR(bundle))` (A6), `H` = SHA-256 | free constructors `kid(spk, ek)`, `H(x)` | collision resistance and one-wayness; a bundle cannot be substituted for a given kid. |
 | HKDF, HMAC (A1, C2) | free constructors `kdf_pair(p)`, `mac(k, m)` | PRF / unforgeable MAC. |
 | Codes with 130 random bits (A10) | fresh names | 130 bits are out of reach of offline guessing; the symbolic model has no guessing attacks (none are needed at this entropy; low-entropy secrets would need `weaksecret`). |
@@ -913,7 +913,7 @@ Which heads such a release makes usable is M20.
 
 ## M19 — recovery after both signature schemes broke (`m19-crypto-recovery.pv`)
 
-OI-283 (7). Worst case 28 W-S: Ed25519 and ML-DSA-65 are both broken, KEM, AEAD, HKDF and HMAC hold, and the
+OI-283 (7). Worst case 28 W-S: Ed25519 and ML-DSA-87 are both broken, KEM, AEAD, HKDF and HMAC hold, and the
 signature of generation g+1 holds. At the break the attacker receives every generation-g **signing** key: device
 keys, identity keys and the signing halves derived from the passkey and recovery secrets (universal forgery), but
 no KEM key, no secret and no `K_bind`. Setting: an account log genesis → `g0` (adds D2, passkey P, recovery set R,

@@ -41,16 +41,13 @@ func TestTestGenerationKeys(t *testing.T) {
 	if bytes.Equal(k.Bundle().Ed25519PublicKey(), a.Bundle().Ed25519PublicKey()) {
 		t.Fatal("same Ed25519 key from one secret in two generations (GN-7)")
 	}
-	if len(k.Bundle().MLDSAPublicKey()) != mldsa.MLDSA87PublicKeySize {
-		t.Fatal("ML-DSA-87 public key size")
+	if len(k.Bundle().MLDSAPublicKey()) != mldsa.MLDSA65PublicKeySize {
+		t.Fatal("ML-DSA-65 public key size")
 	}
 	if len(k.Bundle().KEMPublicKey()) == KEMPublicKeySize {
 		t.Fatal("KEM key of generation 1's size")
 	}
 	enc := k.Bundle().Bytes()
-	if len(enc) <= 4096 || len(enc) > MaxBundleSize {
-		t.Fatalf("bundle of %d bytes: the old 4 KiB limit would hard-wire generation 1", len(enc))
-	}
 	b, err := ParseBundle(enc)
 	if err != nil || b.Kid() != k.Kid() || b.Generation() != GenerationTest {
 		t.Fatal("ParseBundle", err)
@@ -102,13 +99,10 @@ func TestTestGenerationSignatures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sig.Generation() != GenerationTest || len(sig.ml) != mldsa.MLDSA87SignatureSize {
+	if sig.Generation() != GenerationTest || len(sig.ml) != mldsa.MLDSA65SignatureSize {
 		t.Fatal("signature generation or size")
 	}
 	enc := sig.Bytes()
-	if len(enc) <= 4096 || len(enc) > MaxSignatureSize {
-		t.Fatalf("signature of %d bytes: the old 4 KiB limit would hard-wire generation 1", len(enc))
-	}
 	parsed, err := ParseSignature(enc)
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +115,7 @@ func TestTestGenerationSignatures(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantErr(t, Verify(k.Bundle(), "x", []byte("m"), sig1), ErrSignature)
-	// The sizes follow the container's g: ML-DSA-65 under g = test, ML-DSA-87 under g = 1.
+	// The sizes follow the container's g: ML-DSA-87 under g = test, ML-DSA-65 under g = 1.
 	if _, err := ParseSignature(mustCBOR(t, sigWire{G: GenerationTest, Ed: sig1.ed, ML: sig1.ml})); err != ErrSignature {
 		t.Fatal(err)
 	}

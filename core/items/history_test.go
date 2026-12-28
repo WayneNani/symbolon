@@ -338,6 +338,9 @@ func TestPurgedChain(t *testing.T) { // HD-5a
 	if tr, _ := c.state.Lookup(c.item); tr != tomb.Triple() {
 		t.Fatal("tombstone not accepted")
 	}
+	if len(tomb.Bytes) > 8<<10 { // IQ-2: the reserve of app.put_item_blobs
+		t.Fatalf("a full vault cannot be cleaned: tombstone of %d bytes", len(tomb.Bytes))
+	}
 }
 
 func TestPurgedChainRules(t *testing.T) { // HD-5a: every other missing blob stays ErrMissing

@@ -91,25 +91,22 @@ func TestRule_IQ1_Quota(t *testing.T) {
 	}
 }
 
-// TestRule_IQ2_FullVaultStaysCleanable: blobs of at most 1 KiB may use a reserve above the limits, so that an item of a
+// TestRule_IQ2_FullVaultStaysCleanable: further revisions of at most 8 KiB may use a reserve above the limits, so that an item of a
 // full vault can still be deleted; the purge and an erasure give the bytes back, to each author what they stored.
 func TestRule_IQ2_FullVaultStaysCleanable(t *testing.T) {
 	w := newWorld(t)
 	alice, bob := w.signUp("alice"), w.signUp("bob")
 	vault := w.emptyShared(alice, bob)
 	item := rid()
-	const n = 64 << 10
+	const n, small = 128 << 10, 8 << 10
 	q := store.Quota{Vault: 2 * charge(n), Account: 2 * charge(n)}
 	is(t, "rev 0", w.putBlob(alice, vault, item, 0, n, q), nil)
 	is(t, "rev 1", w.putBlob(bob, vault, item, 1, n, q), nil)
-	is(t, "full", w.putBlob(alice, vault, item, 2, 1025, q), store.ErrVaultFull)
-	is(t, "tombstone", w.putBlob(alice, vault, item, 2, 1024, q), nil)
-	reserve, used := q.Vault/16, charge(1024)
-	for used+charge(1024) <= reserve {
-		is(t, "within the reserve", w.putBlob(alice, vault, rid(), 0, 1024, q), nil)
-		used += charge(1024)
-	}
-	is(t, "reserve used up", w.putBlob(alice, vault, rid(), 0, 1024, q), store.ErrVaultFull)
+	is(t, "full", w.putBlob(alice, vault, item, 2, small+1, q), store.ErrVaultFull)
+	is(t, "full for a new item", w.putBlob(alice, vault, rid(), 0, small, q), store.ErrVaultFull)
+	is(t, "tombstone", w.putBlob(alice, vault, item, 2, small, q), nil)
+	is(t, "reserve used up", w.putBlob(alice, vault, item, 2, small, q), store.ErrVaultFull)
+	used := charge(small)
 	is(t, "purge", w.st.PurgeItem(w.ctx, alice.full, vault, item, 2), nil)
 	w.wantUsage("alice after the purge", vault, alice, used, used)
 	w.wantUsage("bob after the purge", vault, bob, used, 0)

@@ -2231,8 +2231,8 @@ grant execute on function app.former_peer_upto(uuid) to app_rw;
 -- (index, audit), so that tiny blobs are not free. Two counter tables hold the sums, so no write sums up a vault.
 -- app.put_item_blobs is the only way to store revisions: it takes the two counter rows, vault before account, compares
 -- them with the limits of the server's configuration and stores the blobs. Writes to one vault, or by one account, thus
--- wait for each other for the length of one insert. Blobs of at most 1 KiB may use a reserve of 1/16 above each limit:
--- deleting an item writes a small revision first (04 TR-4), and a full vault must stay cleanable.
+-- wait for each other for the length of one insert. Further revisions of at most 8 KiB may use a reserve of 1/16 above
+-- each limit: deleting an item writes a small revision first (04 TR-4), and a full vault must stay cleanable.
 ----------------------------------------------------------------------------------------------------------------------
 
 create table app.item_blobs (
@@ -2357,8 +2357,9 @@ begin
                                     and b.blob_hash = sha256(r.blob)) then
     raise exception using errcode = '23505', message = 'revision already stored';
   end if;
-  select sum(app.item_charge(octet_length(r.blob))), case when max(octet_length(r.blob)) <= 1024 then 16 end
-    into v_charge, v_reserve from unnest(p_blobs) as r (blob);
+  select sum(app.item_charge(octet_length(r.blob))),
+         case when max(octet_length(r.blob)) <= 8192 and min(r.rev) > 0 then 16 end
+    into v_charge, v_reserve from unnest(p_revs, p_blobs) as r (rev, blob);
   insert into app.item_usage_vaults (vault_id, bytes) values (p_vault, 0) on conflict do nothing;
   select u.bytes into v_vault from app.item_usage_vaults u where u.vault_id = p_vault for update;
   insert into app.item_usage_accounts (account_id, bytes) values (v_me, 0) on conflict do nothing;

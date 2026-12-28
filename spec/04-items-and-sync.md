@@ -464,8 +464,9 @@ revision. An empty vault hashes `CBOR([])`.
   stores the revision, so concurrent writers cannot exceed a limit together. The defaults are 1 GiB per vault and 4 GiB
   per account (server configuration `SYMBOLON_ITEM_VAULT_QUOTA`, `SYMBOLON_ITEM_ACCOUNT_QUOTA`, in bytes), separate from
   the attachment quotas (AT-8).
-- IQ-2 (a full vault stays cleanable): blobs of at most 1 KiB may use a reserve of 1/16 above each limit, so that the
-  tombstone a purge needs (TR-4) still fits. `PurgeItem` (TR-5) and the erasure of an account give the bytes of the
+- IQ-2 (a full vault stays cleanable): further revisions (`rev` > 0) of at most 8 KiB may use a reserve of 1/16 above
+  each limit, so that the tombstone a purge needs (TR-4) still fits: it has the size of the smallest item, mostly its
+  signature. New items may not. `PurgeItem` (TR-5) and the erasure of an account give the bytes of the
   deleted revisions back to the vault and to their authors. Data stored before the quota existed counts, and stays
   readable above a limit.
 - IQ-3 (limits of the rule): the quota bounds what one vault and one account store, not the instance: the operator

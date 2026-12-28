@@ -1,6 +1,6 @@
 # Handbuch für Nutzer
 
-Stand: Phasen 0–4 umgesetzt und getestet, **nicht extern geprüft und noch nicht veröffentlicht**. Nicht für echte
+Stand: Phasen 0–4 umgesetzt und getestet, **nicht extern geprüft**. Nicht für echte
 Geheimnisse, bis das Audit (AP 5.1) erledigt ist. Wie Symbolon dich schützt und wo die Grenzen liegen:
 [bedrohungsmodell.md](bedrohungsmodell.md). Bei Widersprüchen gilt `spec/`.
 
@@ -49,7 +49,7 @@ unter „Meldungen“; ein Alarm zeigt zusätzlich ein rotes Band über jeder An
 
 ### 1.1 Konto anlegen
 
-Ein Konto legst du in der CLI oder in der Desktop-App an. Du brauchst die Adresse des Servers und ein **Einladungs-Token** vom Betreiber
+Ein Konto legst du in der CLI, in der Desktop-App oder auf dem Handy an. Du brauchst die Adresse des Servers und ein **Einladungs-Token** vom Betreiber
 (gültig 24 Stunden, einmal benutzbar).
 
 ```sh
@@ -65,8 +65,8 @@ gib sie beim Anlegen an: `symbolon init … --rp-id passkey.example.org`. Sie gi
 dem Recovery-Blatt. Ohne Angabe gilt `symbolon.space`. Passt sie nicht zum Server, bricht `init` gleich ab und
 nennt beide Werte; so bleibt ein Tippfehler nicht hängen. Die CLI stellt nie still auf den Wert des Servers um.
 
-Die Desktop-App legt ein Konto genauso an (Einrichtung → „Neues Konto“, mit Blatt zum Drucken). Die Android-App
-kann noch kein Konto anlegen (OI-75); sie wird danach gekoppelt.
+Die Desktop-App legt ein Konto genauso an (Einrichtung → „Neues Konto“, mit Blatt zum Drucken). Die
+Android-App ebenso.
 
 ### 1.2 Recovery-Kit
 
@@ -128,7 +128,8 @@ symbolon unlock --key --server https://vault.example.org --account alice --name 
 - Die CLI zeigt, für welche Domain (RP-ID) der Passkey gilt. Bei einer eigenen RP-ID gibst du sie auf dem neuen Gerät
   mit an: `unlock --key … --rp-id passkey.example.org`.
 - Ein so beigetretenes Gerät ist **unbestätigt** (siehe 1.5).
-- Bisher nur über USB unter Linux (NFC, Bluetooth, Handy als Authenticator: OI-231).
+- In den Apps: „Security Key“ beim Einrichten und bei den Geräten. Überall nur über USB, auch am Handy (NFC, Bluetooth,
+  Handy als Authenticator: OI-231).
 - In der Desktop-App kann ein Security-Key zusätzlich das **Entsperren** übernehmen (Einstellungen →
   Sicherheitsschlüssel); das ist keine Autorität des Kontos, sondern nur ein Schloss für dieses eine Gerät.
 - **Synchronisierte Passkeys** (iCloud, Google) sind bequemer, aber dann kann auch das Plattformkonto deinen Tresor
@@ -152,7 +153,7 @@ symbolon confirm --history   # nur wenn es kein anderes Gerät mehr gibt
   eine gefälschte Historie zeigen. Mit Transparenz-Zeugen zeigt die CLI vorher, ob die Historie gedeckt ist.
 - Nach der Bestätigung entfernt das Gerät den benutzten Code und erneuert die Kontoschlüssel.
 - In der Desktop-App: Einrichtung → „Wiederherstellen“ (Fingerabdruck vergleichen, dann den Code), danach
-  Einstellungen → Gerätebestätigung auf beiden Geräten. Die Bestätigung über die Verlaufsliste gibt es nur in der CLI.
+  Einstellungen → Gerätebestätigung auf beiden Geräten. Beide Apps zeigen auch die Verlaufsliste.
 
 **Neue Recovery-Codes:** Sind nur noch wenige Codes übrig oder ist das Blatt weg, erzeugt
 `symbolon recovery-codes new` einen neuen Satz. Das Blatt erscheint wie bei der Kontoanlage, einen Code tippst du
@@ -232,7 +233,7 @@ symbolon item restore mail --rev 3            # alte Version als neue Revision
 ```
 
 Die Desktop-App hat dieselben Funktionen (Anhänge, Papierkorb, Verlauf mit Vergleich und Wiederherstellen), die
-Android-App alle außer Anhängen.
+Android-App auch.
 
 - Der Server sieht weder Namen noch Typ noch genaue Größe eines Anhangs, nur aufgefüllte Stückgrößen.
 - Jeder Anhang und jede alte Revision wird beim Herunterladen geprüft. Ein vertauschter, gekürzter oder fremder Anhang
@@ -303,7 +304,7 @@ symbolon org offboard team dave                  # Austritt: entfernen, entziehe
 - **„IdP erforderlich“:** Eine Organisation kann verlangen, dass Mitglieder sich zusätzlich bei ihrem
   OpenID-Connect-IdP anmelden (`symbolon org idp login team`). Der IdP sieht nie Schlüssel; ein ausgefallener IdP
   sperrt nur die Tresore dieser Organisation. In der Desktop-App: Einstellungen, „Anmeldung bei Organisationen“
-  (öffnet den Browser des Systems). Die Android-App kann sich noch nicht anmelden (OI-250).
+  (öffnet den Browser des Systems). In der Android-App: Menü, „Anmeldung bei Organisationen“.
 - `admin_access=true` heißt: Owner und Admins sehen alle Tresore der Organisation. `vault list` zeigt das bei jedem
   betroffenen Tresor an.
 - Details: [cli.md „Team“](cli.md#team-quorum-richtlinien-verwaltung-austritt-spec13) und
@@ -331,8 +332,7 @@ den „Meldungen“.
   Admins läuft** (CLI: bei jedem Befehl; Desktop- und Android-App: bei jedem Abgleich). Einen Widerspruch, den der
   Server versteckt, bemerkt der widersprechende Admin erst hinterher. Eine Anfrage, der widersprochen wurde, lebt auch
   dann nicht wieder auf, wenn ein Admin dasselbe Mitglied neu benennt; es fragt dann neu an.
-- Einrichten, anfragen, entscheiden und widersprechen geht nur in der CLI. Die Desktop-App zeigt offene Anfragen,
-  Freigaben und beendete Zugriffe unter „Meldungen“. Details: [cli.md „Befristete Freigaben“](cli.md#befristete-freigaben-zugriffsanfragen-break-glass-spec15).
+- Einrichten geht in der CLI und der Desktop-App, anfragen, entscheiden und widersprechen auch am Handy. Details: [cli.md „Befristete Freigaben“](cli.md#befristete-freigaben-zugriffsanfragen-break-glass-spec15).
 
 ## 7. Freigabe-Links
 
@@ -495,8 +495,7 @@ Schlüsselbund (Secret Service, eigene Sammlung „Symbolon“) oder einen Secur
   geprüfte. Das gilt auch für die Android-App. Wer ein verlorenes Gerät entfernt, sollte die Geheimnisse ändern, die es
   kannte: Die Kopie auf dem Gerät lässt sich mit der Anwesenheitsprüfung des Geräts weiter lesen.
 - Konto anlegen, wiederherstellen, ein Gerät bestätigen und das Konto löschen gehen auch in der App (Einrichtung,
-  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen). Nur in der CLI geht die Bestätigung eines Geräts
-  über die Historie (CF-5).
+  Einstellungen → Gerätebestätigung, Einstellungen → Konto löschen).
 - „Meldungen“ zeigt Transparenz-Alarme, Änderungen am Konto durch andere Geräte, Geräte, die sich seit 7 Tagen nicht
   gemeldet haben, unbekannte Anmeldungen beim Server, Notfallanfragen und Zugriffsanfragen. Änderungen nimmst du einzeln zur Kenntnis; Warnungen verschwinden erst mit
   ihrer Ursache. Das Transparenzprotokoll mit den Zeugen steht im Sicherheitscenter.
@@ -734,8 +733,7 @@ symbolon account export --out alice.sym   # vorher sichern
 symbolon account delete                   # fragt nach dem Handle
 ```
 
-In der Desktop-App: Einstellungen → „Konto löschen …“; der Knopf wird erst aktiv, wenn du den Kontonamen eintippst.
-Exportieren geht vorher nur mit der CLI.
+In den Apps: „Konto löschen …“; der Knopf wird erst aktiv, wenn du den Kontonamen eintippst. Exportiere vorher.
 
 Löschen kann nur ein Gerät, das seit mindestens 7 Tagen zum Konto gehört, oder das erste Gerät des Kontos. So kann
 niemand mit einer gestohlenen Sitzung schnell ein eigenes Gerät anmelden und alles löschen. Ein jüngeres Gerät nennt

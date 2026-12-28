@@ -5,8 +5,9 @@ gegen einen **bösartigen Server** ausgelegt. Für Einzelpersonen, Familien und 
 
 **Stand:** Die Phasen 0–4 des [Umsetzungsplans](docs/umsetzungsplan.md) sind umgesetzt und getestet: Server, CLI,
 Desktop-App (Linux), Browser-Erweiterung (Linux), Android-App, Teilen, Team, Notfallzugriff, Links, Broker,
-Kubernetes, Transparenz-Log, KI-Agenten. Es gibt **kein externes Review und kein Audit**; v0.1.1 ist ein
-signiertes Vorab-Release. macOS ist in Arbeit, Windows und iOS folgen nach 1.0. **Nicht für echte Geheimnisse**, bis das Audit (AP 5.1) erledigt ist.
+Kubernetes, Transparenz-Log, KI-Agenten. Es gibt **kein externes Review und kein Audit**; die Releases vor 1.0 sind
+signierte Vorabversionen. Die App für macOS läuft, wird aber noch nicht signiert ausgeliefert; Windows und iOS folgen
+nach 1.0. **Nicht für echte Geheimnisse**, bis das Audit (AP 5.1) erledigt ist.
 
 ## Was es ist
 

@@ -3,9 +3,9 @@ package space.symbolon.android.autofill
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.service.autofill.Dataset
+import android.service.autofill.Field
 import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
@@ -60,14 +60,15 @@ class AutofillAuthActivity : Activity() {
         }.start()
     }
 
-    @Suppress("DEPRECATION") // Dataset.Builder() and setValue: the API of Android 11 and 12
     private fun dataset(target: AutofillTarget, fields: FillFields, itemId: String): Intent {
         val login = (application as SymbolonApp).backend.autofillLogin(itemId, target)
         val ds = Dataset.Builder()
-        fields.username?.let { ds.setValue(it, AutofillValue.forText(login.username)) }
-        ds.setValue(fields.password, AutofillValue.forText(login.password))
+        fields.username?.let { ds.setField(it, field(login.username)) }
+        ds.setField(fields.password, field(login.password))
         return Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, ds.build())
     }
+
+    private fun field(text: String) = Field.Builder().setValue(AutofillValue.forText(text)).build()
 
     private fun finishCancelled() {
         setResult(RESULT_CANCELED)
@@ -110,22 +111,12 @@ class AutofillAuthActivity : Activity() {
             }
 
         private fun inlineOf(i: Intent): InlineRequest? {
-            val specs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                i.getParcelableArrayListExtra(EXTRA_INLINE_SPECS, InlinePresentationSpec::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                i.getParcelableArrayListExtra<InlinePresentationSpec>(EXTRA_INLINE_SPECS)
-            } ?: return null
+            val specs = i.getParcelableArrayListExtra(EXTRA_INLINE_SPECS, InlinePresentationSpec::class.java)
+                ?: return null
             return InlineRequest(i.getIntExtra(EXTRA_INLINE_MAX, 0), specs)
         }
 
-        private fun Intent.autofillId(name: String): AutofillId? =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                getParcelableExtra(name, AutofillId::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                getParcelableExtra(name)
-            }
+        private fun Intent.autofillId(name: String): AutofillId? = getParcelableExtra(name, AutofillId::class.java)
 
         private fun targetOf(i: Intent): AutofillTarget? {
             i.getStringExtra(EXTRA_WEB)?.let { return AutofillTarget.Web(it) }

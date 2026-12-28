@@ -3,10 +3,8 @@ package space.symbolon.android.credentials
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.CancellationSignal
 import android.os.OutcomeReceiver
-import androidx.annotation.RequiresApi
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.CreateCredentialUnsupportedException
@@ -35,14 +33,13 @@ import space.symbolon.android.core.VaultBackend
 import space.symbolon.android.platform.PackageSigners
 
 /**
- * Credential Manager provider for passwords (Android 14+, AP 3.4). The target of a request (spec/04 AF-2) is the
+ * Credential Manager provider for passwords (AP 3.4). The target of a request (spec/04 AF-2) is the
  * web origin for a browser of [BrowserAllowlist] whose signing certificate is pinned there (the origin comes from
  * CallingAppInfo.getOrigin with that allowlist), the calling app's package name for every other app
  * (androidapp://<package>, AF-4); an app with a listed browser's package name but another signature gets nothing.
  * The entries carry user names only; the password of the picked entry comes from [CredentialActivity] after the
  * core checked the match again (AF-6). Passkeys are not offered (OI-86); nothing is created through the provider.
  */
-@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class SymbolonCredentialService : CredentialProviderService() {
     private val worker = Executors.newSingleThreadExecutor()
 

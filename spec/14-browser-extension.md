@@ -45,7 +45,8 @@ messages, session counters, pairing state, rate limits; strict package, no I/O),
   body is read. The first frame from the host is `attach` (§5); everything after it is the relayed traffic of one
   port. The app checks the peer of every connection (SO_PEERCRED, on macOS LOCAL_PEERCRED): another UID is closed
   without an answer. The host checks before it sends anything that the socket directory is a 0700 directory of its own
-  UID and that the peer of the connection has its own UID (BX-31). Windows: OI-132.
+  UID and that the peer of the connection has its own UID (BX-31). On Linux it tries the socket of the app's Flatpak
+  (`FLATPAK_ID` = `space.symbolon.Desktop`), with the same checks, when the first one does not answer. Windows: OI-132.
 - BX-5 (resources): the app serves at most 16 connections at a time (more are closed at once); a connection waits
   at most 10 minutes for its next frame and at most 10 seconds for the rest of a started frame and for writing an
   answer. The host has no timeout of its own: the browser ends it when the extension closes the port.

@@ -14,9 +14,9 @@ android {
 
     defaultConfig {
         applicationId = "space.symbolon.android"
-        // Android 11: BiometricPrompt with device credential and a CryptoObject, per-use Keystore authentication
-        // (setUserAuthenticationParameters), inline autofill suggestions.
-        minSdk = 30
+        // Android 14: Credential Manager providers and one code path for every version; Android 11 and 12 get no
+        // security updates any more.
+        minSdk = 34
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"

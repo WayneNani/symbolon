@@ -1,7 +1,6 @@
 package space.symbolon.android.platform
 
 import android.content.pm.PackageManager
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
@@ -86,10 +85,6 @@ class AndroidKeyStore(
     private fun insideSecureHardware(key: SecretKey): Boolean {
         val info = SecretKeyFactory.getInstance(key.algorithm, PROVIDER).getKeySpec(key, KeyInfo::class.java)
             as KeyInfo
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            @Suppress("DEPRECATION")
-            return info.isInsideSecureHardware
-        }
         return info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX ||
             info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT
     }

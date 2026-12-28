@@ -104,10 +104,7 @@ class FillPlanTest {
     }
 
     @Test
-    fun inlineNeedsNoOlderAndroidPath() {
-        // Inline suggestions came with Android 11 (API 30), the app's minimum: there is no path without the API,
-        // only the one without a keyboard request (the dropdown, above). The service declares the support.
-        assertTrue(Regex("minSdk = (\\d+)").find(File("build.gradle.kts").readText())!!.groupValues[1].toInt() >= 30)
+    fun serviceDeclaresInlineSuggestions() {
         val service = File("src/main/res/xml/autofill_service.xml").readText()
         assertTrue(service.contains("android:supportsInlineSuggestions=\"true\""))
     }

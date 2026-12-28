@@ -3,7 +3,6 @@ package space.symbolon.android
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -70,10 +69,7 @@ class SecureWindowTest {
     fun saveWindowIsSecure() = assertSecureAfterCreate(SaveActivity::class.java)
 
     @Test
-    fun credentialWindowIsSecure() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
-        assertSecureAfterCreate(CredentialActivity::class.java)
-    }
+    fun credentialWindowIsSecure() = assertSecureAfterCreate(CredentialActivity::class.java)
 
     private fun assertSecure(a: Activity) {
         val flags = a.window.attributes.flags

@@ -203,6 +203,7 @@ fun KeyView(step: KeyStep, touch: String, ready: Boolean, cancel: () -> Unit, go
             LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pin = "" }
             step.problem?.let { Problem(it) }
             SecretField(AccountTexts.KEY_PIN, pin) { pin = it }
+            Small(AccountTexts.KEY_KEYBOARD)
             // Emptied here: a key that answers at once leads back to this field before it ever left the screen.
             Button(onClick = { go(pin.also { pin = "" }) }, enabled = ready && pin.isNotEmpty()) { Text("Weiter") }
         }

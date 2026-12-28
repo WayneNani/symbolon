@@ -55,8 +55,13 @@ object AccountTexts {
     const val KEY_TOUCH = "Berühre jetzt den Security Key."
     const val KEY_TOUCH_TWICE = "Berühre jetzt den Security Key. Er blinkt zweimal: einmal zum Eintragen, einmal zur Probe."
     const val KEY_PIN = "PIN des Security Keys"
+
+    /** Android hides its keyboard while a key is plugged in that it takes for one. */
+    const val KEY_KEYBOARD = "Keine Bildschirmtastatur? Zieh den Security Key ab, tippe die PIN und steck ihn wieder ein, bevor du " +
+        "auf „Weiter“ tippst."
     const val KEY_ENDING = "Wird abgebrochen …"
-    const val KEY_MISSING = "Kein Security Key gefunden. Steckt er richtig?"
+    const val KEY_MISSING = "Kein Security Key gefunden. Steckt er richtig? Bei manchen Handys muss man " +
+        "USB-Geräte erst in den Einstellungen unter „OTG“ einschalten."
     const val KEY_DENIED = "Ohne deine Erlaubnis kann Symbolon den Security Key nicht nutzen. Tippe auf „Weiter“, dann fragt " +
         "Android noch einmal."
     const val KEY_ENDED = "Die Anmeldung ist abgebrochen. Beginne neu."

@@ -109,6 +109,7 @@ private class UsbKey(private val port: UsbPort, private val millis: () -> Long) 
         val start = millis()
         val n = port.read(b, timeoutMillis.toInt())
         if (n == REPORT) return b
+        if (n == 0) return ByteArray(0) // an empty transfer is no report; HID drivers skip it as well
         // Android reports a timeout and an unplugged key alike, but only the timeout takes its time.
         if (n < 0 && millis() - start >= timeoutMillis / 2) return ByteArray(0)
         throw Exception("no report")

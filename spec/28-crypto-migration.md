@@ -487,7 +487,8 @@ account. Before a real generation exists, a test generation (§6) exercises the 
   end-to-end tests (real API and Postgres) create their accounts in the test generation (`account.Options.Generation`);
   `core/account` adds accounts that mix both generations (`make test-testgen`, `make test-testgen-server`, CI).
   Until 2026-12-28 the test generation had the larger sets that are generation 1 now (ML-DSA-87, ML-KEM-1024 + P-384);
-  the bounds below were found with them.
+  the bounds below were found with them. The test generation is now the smaller one: a bound cut to generation 1 no
+  longer fails under the tag, so a new bound needs the room of CM-20 by review.
 
   Release guard: `scripts/build-release.sh` refuses build tags and refuses a binary that contains the label prefix
   (`TestGenerationMarker`); the tags `symbolon_testgen` and `production` (the desktop release build) do not compile

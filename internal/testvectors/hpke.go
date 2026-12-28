@@ -1,7 +1,10 @@
 package testvectors
 
 import (
+	"bytes"
+	"crypto/elliptic"
 	"fmt"
+	"math/big"
 
 	"github.com/WayneNani/symbolon/core/crypto/forge"
 )
@@ -44,6 +47,8 @@ func genHPKE() (*File, error) {
 		{"wrong aad", seed, enc, info, []byte("aae"), ct},
 		{"modified enc (ML-KEM part)", seed, flip(enc, 0), info, aad, ct},
 		{"modified enc (P-384 part)", seed, flip(enc, -1), info, aad, ct},
+		// −P has the same x and so the same ECDH secret: only the KEM's combiner, which hashes the point, rejects it.
+		{"modified enc (P-384 point negated)", seed, negatePoint(enc), info, aad, ct},
 		{"truncated enc", seed, enc[:len(enc)-1], info, aad, ct},
 		{"modified ct", seed, enc, info, aad, flip(ct, 0)},
 		{"modified tag", seed, enc, info, aad, flip(ct, -1)},
@@ -59,4 +64,12 @@ func genHPKE() (*File, error) {
 			Valid: false, Error: "auth"})
 	}
 	return f, nil
+}
+
+// negatePoint returns enc with the P-384 point 0x04 ‖ x ‖ y at its end replaced by its negative (x, p − y).
+func negatePoint(enc []byte) []byte {
+	out := bytes.Clone(enc)
+	y := out[len(out)-48:]
+	new(big.Int).Sub(elliptic.P384().Params().P, new(big.Int).SetBytes(y)).FillBytes(y)
+	return out
 }

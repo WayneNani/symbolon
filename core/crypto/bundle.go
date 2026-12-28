@@ -42,7 +42,8 @@ type bundleWire struct {
 }
 
 // Bundle is the validated public key bundle of a principal or authority: Ed25519 and ML-DSA verification keys and
-// an HPKE encapsulation key of one generation (GN-1; ML-DSA-87 and MLKEM1024-P384 in generation 1). A Bundle is immutable.
+// an HPKE encapsulation key of one generation (GN-1; ML-DSA-87 and MLKEM1024-P384 in generation 1). A Bundle is
+// immutable.
 type Bundle struct {
 	s   *suite
 	enc []byte
@@ -55,8 +56,8 @@ type Bundle struct {
 // ParseBundle decodes and validates a key bundle (BV-1 to BV-5) of any generation this build implements, with the
 // key types and sizes of that generation. It rejects oversized input, non-canonical CBOR, unknown fields, wrong key
 // sizes, non-canonical or small-order Ed25519 keys, invalid ML-DSA keys, invalid ML-KEM keys and curve points that
-// are not the uncompressed encoding of a point on the curve with ErrPublicKey, and a generation this build does not implement with ErrGeneration
-// (BV-1, GN-5).
+// are not the uncompressed encoding of a point on the curve with ErrPublicKey, and a generation this build does not
+// implement with ErrGeneration (BV-1, GN-5).
 func ParseBundle(b []byte) (*Bundle, error) {
 	if len(b) > MaxBundleSize {
 		return nil, ErrPublicKey

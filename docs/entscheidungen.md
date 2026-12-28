@@ -7,7 +7,7 @@ Neueste zuerst. Jede Entscheidung mit Datum, kurzer Begründung und Verweis ins 
 | Thema | Entscheidung | Begründung | Konzept |
 |---|---|---|---|
 | Parameter der Generation 1 | **ML-DSA-87 und ML-KEM-1024** (höchste Stufe, NIST 5) statt ML-DSA-65 und ML-KEM-768 | Mehr Reserve gegen Fortschritte bei Gitterverfahren; vor 1.0 kostet der Wechsel keine Migration. Signatur 4,7 statt 3,4 KB, Bündel 4,3 statt 3,2 KB | 4.1 |
-| Klassische Hälfte des Schlüsselaustauschs | **P-384** statt X25519 (HPKE-KEM MLKEM1024-P384) | Das genormte Paar zu ML-KEM-1024 und in Gos Standardbibliothek; X-Wing gibt es nur mit ML-KEM-768 | 4.1 |
+| Klassische Hälfte des Schlüsselaustauschs | **P-384** statt X25519 (HPKE-KEM MLKEM1024-P384) | Das Paar zu ML-KEM-1024 im HPKE-Entwurf (draft-ietf-hpke-pq) und in Gos Standardbibliothek; X-Wing gibt es nur mit ML-KEM-768 | 4.1 |
 | Unverändert | Ed25519 als klassische Hälfte der Signaturen, SHA-256, SLH-DSA-SHAKE-128s im Update-Kanal, ML-DSA-44 der Zeugen | Nicht Teil dieser Entscheidung; ML-DSA-44 gibt das Zeugen-Format vor | 4.1 |
 
 ## 2026-12-25 (Offene Fragen für 1.0)
@@ -362,8 +362,8 @@ Grundlage: [spec/review-draft0.md](../spec/review-draft0.md) und Befund F1 der f
 | Konto-Log | **Sigchain aus Autoritäten:** jedes Gerät, jeder PRF-Passkey und jeder Recovery-Code ist eine Autorität mit eigenem Schlüsselbündel. AK kommt per Signcryption zu jeder Autorität. Entfernen einer Autorität oder Nutzen eines Codes rotiert AK, Identität und persönlichen TK | Ein entferntes Gerät bekommt den neuen AK nicht und kann nichts mehr signieren; kein einzelner langlebiger Kontoschlüssel | 5.1–5.3 |
 | Kopplung | Neues Gerät zeigt einen **Kopplungscode** (130 Bit), der auf dem alten Gerät eingetippt wird; MACs in beide Richtungen, kein Zahlenvergleich. Phase 1 per Tippen, später QR | Beide Richtungen sind gegen den Server authentisiert; funktioniert auch in der CLI | 5.2 |
 | Frische Geräte | Ein Gerät, das per Passkey oder Recovery-Code dazukommt, ist **unbestätigt** und nur lesend, bis ein Gerät, das du in der Hand hast, seinen Log-Stand bestätigt. Kopf-Abgleich der eigenen Geräte in Phase 1 | Befund F1: Ein entferntes Gerät könnte zusammen mit dem Server einem frischen Gerät einen gefälschten Stand zeigen | 5.2, 10 |
-| Signaturen | **Hybrid ab v1:** Ed25519 und ML-DSA-65, beide müssen gelten | Keine spätere Zwangsmigration; Größe ist für Familie und Team tragbar | 4.1, 6.2 |
-| Algorithmen | Kontext-bindendes CAEAD (UtC mit HKDF über XChaCha20-Poly1305), HPKE mit X-Wing, strikte Ed25519-Prüfung, 32-Byte-Kids, Text nur in NFC | Review A1–A15 | 6.2 |
+| Signaturen | **Hybrid ab v1:** Ed25519 und ML-DSA-65 (seit 2026-12-28 ML-DSA-87), beide müssen gelten | Keine spätere Zwangsmigration; Größe ist für Familie und Team tragbar | 4.1, 6.2 |
+| Algorithmen | Kontext-bindendes CAEAD (UtC mit HKDF über XChaCha20-Poly1305), HPKE mit X-Wing (seit 2026-12-28 MLKEM1024-P384), strikte Ed25519-Prüfung, 32-Byte-Kids, Text nur in NFC | Review A1–A15 | 6.2 |
 | RP-ID | Feste RP-ID **`symbolon.space`** für alle Passkeys; die Domain liefert nur die zwei Zuordnungsdateien, kein HTML | Native Apps und Desktop können Passkeys unabhängig von der Domain des eigenen Servers nutzen | 9.2, 9.5 |
 | CLI | Security-Key mit `hmac-secret` oder Kopplung; keine Übergabe an den Browser | Kleinere Angriffsfläche, geht ohne Desktop | 9.4 |
 | Vertrauenspersonen | **Entfernt.** Wiederherstellung in v1 nur mit Recovery-Codes. Notfallzugriff in Phase 3 mit Shamir k-von-n (k ≥ 2), Wartezeit und Widerspruch | Eine einzelne Vertrauensperson ist Key Escrow | 5.3, 7.7 |

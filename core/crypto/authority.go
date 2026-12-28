@@ -148,7 +148,8 @@ func WrapAuthority(kek Secret, label string, ad []byte, keys *AuthorityKeys) ([]
 }
 
 // UnwrapAuthority reverses WrapAuthority: it unwraps the seed and rebuilds the keys in the generation the wrap names.
-// A seed of another size than that generation's is ErrKeySize; every other failure is Unwrap's.
+// A seed of another size than that generation's or with a curve scalar out of range is ErrKeySize; every other failure
+// is Unwrap's.
 func UnwrapAuthority(kek Secret, label string, ad, wrapped []byte) (*AuthorityKeys, error) {
 	seed, err := Unwrap(kek, label, ad, wrapped)
 	if err != nil {

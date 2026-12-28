@@ -18,7 +18,7 @@ const formatVersion = 1
 const (
 	// MaxLocal bounds the identity file.
 	MaxLocal = 4 << 10
-	// MaxRequest bounds a decoded machine request (a bundle is about 3.3 KiB).
+	// MaxRequest bounds a decoded machine request (a bundle is about 4.2 KiB).
 	MaxRequest = 8 << 10
 	// MaxName is the longest machine or vault name in bytes.
 	MaxName = 64

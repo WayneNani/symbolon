@@ -232,7 +232,8 @@ func TestMAC(t *testing.T) {
 }
 
 // bundleOf returns CBOR{g, sig_ed, sig_ml, kem} of the A9 seed layout (01 §7): Ed25519 seed[0:32], ML-DSA-87
-// seed[32:64], ML-KEM-1024 seed[64:128], P-384 seed[128:176], kem = ML-KEM-1024 encapsulation key ‖ uncompressed P-384 public key.
+// seed[32:64], ML-KEM-1024 seed[64:128], P-384 seed[128:176], kem = ML-KEM-1024 encapsulation key ‖ uncompressed P-384
+// public key.
 func bundleOf(t *testing.T, seed []byte) []byte {
 	t.Helper()
 	ed := ed25519.NewKeyFromSeed(seed[:32]).Public().(ed25519.PublicKey)

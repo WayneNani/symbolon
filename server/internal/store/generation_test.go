@@ -7,8 +7,8 @@ import (
 )
 
 // TestGenerationLimits (spec/28 CM-20): bundles of authorities and machines and emergency request
-// wires of up to 8192 bytes are stored, one byte more is refused. A key bundle of a later generation is larger than
-// the 4 KiB that hard-wired generation 1 (the test generation's is about 4.3 KiB).
+// wires of up to 8192 bytes are stored, one byte more is refused. Generation 1 needs up to about 4.9 KiB; the rest is
+// room for a later generation.
 func TestGenerationLimits(t *testing.T) {
 	w := newWorld(t)
 	owner, a, b := w.signUp("owner"), w.signUp("trustee-a"), w.signUp("trustee-b")

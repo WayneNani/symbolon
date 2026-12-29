@@ -181,7 +181,7 @@ Einzelnen, so wie er sie ausführt:
    TUF-Targets.
 2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version und
    demselben Commit nach und vergleicht byte-genau; Desktop-App und Flatpak mit podman, bei einer distrobox
-   `PODMAN="distrobox-host-exec podman"`; etwa 30 Minuten und einige GB für die Images; außerdem jq und GNU tar).
+   `PODMAN="distrobox-host-exec podman"`; beim ersten Mal etwa 30 Minuten und einige GB für die Images, danach etwa 5; außerdem jq und GNU tar).
    Erweiterung und deb-/rpm-Pakete baut es mit `scripts/rebuild.sh --parts` in frischen Containern, die nur Kopien
    bekommen: kein Zugriff auf Home, `~/.ssh`, Arbeitsbaum oder das GitHub-Token.
    Das Skript prüft auch, dass `SHA256SUMS` genau die erwarteten Assets nennt, und den Inhalt des Server-Images

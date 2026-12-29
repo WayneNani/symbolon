@@ -524,12 +524,13 @@ func (f *flow) draft(ctx context.Context) error {
 		if err != nil {
 			return false, err
 		}
-		if rel != nil {
-			return true, nil
-		}
 		r, err := f.releaseRun(ctx)
 		if err != nil {
 			return false, err
+		}
+		// GitHub shows a draft before its files are uploaded: they are complete once the run waits for the approval.
+		if rel != nil && !slices.Contains([]string{"queued", "in_progress"}, state(r)) {
+			return true, nil
 		}
 		if r != nil && r.ok() {
 			return false, fmt.Errorf("%w: the release workflow succeeded without a release %s", ErrState, f.Tag)
@@ -590,7 +591,7 @@ func (f *flow) verify(ctx context.Context) error {
 		return fmt.Errorf("%w: no go version in go.mod", ErrState)
 	}
 	log := filepath.Join(f.Root, "out", "release", f.Tag, "verify.log")
-	f.status("rebuilding %s and comparing (20-40 minutes; log: %s)", f.Tag, log)
+	f.status("rebuilding %s and comparing (5-30 minutes; log: %s)", f.Tag, log)
 	// TZ: the zip files of the extension carry local file times. GOTOOLCHAIN: go run of pinned tools.
 	if _, err := f.Runner.Run(ctx, Cmd{Dir: f.worktree, Name: "scripts/release-verify.sh", Args: []string{f.Tag},
 		Env: []string{"TZ=UTC", "PODMAN=" + f.Podman, "GOTOOLCHAIN=go" + string(m[1])}, Log: log}); err != nil {

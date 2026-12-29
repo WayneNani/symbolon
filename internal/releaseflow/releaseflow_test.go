@@ -790,7 +790,7 @@ func TestFullRelease(t *testing.T) {
 == draft release
    waiting for the release workflow (in_progress)
 == rebuild and compare (scripts/release-verify.sh)
-   rebuilding v0.2.0 and comparing (20-40 minutes; log: ROOT/out/release/v0.2.0/verify.log)
+   rebuilding v0.2.0 and comparing (5-30 minutes; log: ROOT/out/release/v0.2.0/verify.log)
    all assets and the server image match the local build
 == offline signature of SHA256SUMS
    touch YubiKey and enter the PIN (release key key)
@@ -961,6 +961,32 @@ func TestReleaseRunRerun(t *testing.T) {
 	}
 	if !w.called("gh run rerun 70") {
 		t.Error("not rerun")
+	}
+}
+
+// TestDraftUploading: GitHub shows the draft while the workflow still uploads its files (v0.2.0); the check waits.
+func TestDraftUploading(t *testing.T) {
+	w := newWorld(t)
+	w.tagged, w.draftAfter = true, 0
+	w.rel = &release{Tag: tag, Draft: true}
+	w.relRuns = []run{{ID: 70, Event: "push", Status: "in_progress"}}
+	w.onMain()
+	cfg, out := w.config()
+	cfg.Sleep = func(context.Context, time.Duration) error {
+		if w.relRuns[0].Status == "in_progress" {
+			if w.called("scripts/release-verify.sh") {
+				t.Error("checked an unfinished draft")
+			}
+			w.relRuns[0].Status = "waiting"
+		}
+		w.tick()
+		return nil
+	}
+	if err := Run(context.Background(), cfg); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out.String(), "waiting for the release workflow (in_progress)") {
+		t.Error(out)
 	}
 }
 

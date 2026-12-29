@@ -457,7 +457,7 @@ func TestTargetsFiles(t *testing.T) {
 		if err := Run(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), tc.msg) {
 			t.Errorf("%s: %v", name, err)
 		}
-		if w.called("push") {
+		if w.called("push --quiet") {
 			t.Errorf("%s: pushed", name)
 		}
 	}

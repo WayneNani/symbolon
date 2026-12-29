@@ -357,7 +357,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Server and end-to-end tests against Postgres (race detector)
-        run: go test -race -count=1 -timeout 30m ./server/...
+        run: make race-server
       - name: End-to-end test ran (did not skip)
         run: |
           out="$(go test -count=1 -run '^TestEndToEnd$' -v ./server/internal/e2e)"

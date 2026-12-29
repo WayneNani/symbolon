@@ -1208,7 +1208,7 @@ je Eintrag, davon 4,7 KB Signaturen (gemessen am 2026-12-28):
 ### Ablauf
 
 `release.yml` startet bei einem Tag `vX.Y.Z` und nur, wenn der getaggte Commit auf dem Default-Branch liegt und
-`ci` für genau diesen Commit grün war, auch in einem vollen Lauf aller Jobs (`ci` von Hand oder `nightly`).
+für genau diesen Commit ein voller Lauf aller Jobs (`ci` von Hand) und `macos` grün waren, oder `nightly`.
 
 1. **Binaries** linux/amd64 und linux/arm64 (`make release-binaries`: `symbolon-server`, `symbolon-admin`,
    `symbolon`, `symbolon-nm` und `symbolon-witness`; CLI, `symbolon-nm`, Server und `symbolon-admin` bekommen Version

@@ -66,32 +66,29 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"
-      # Every gate of ci.yml ran on exactly this commit (push to the default branch) and passed.
+      # Every job of ci.yml and the build for macOS passed on exactly this commit: ci started by hand and macos (push or
+      # by hand), or a nightly run, which has both. The push run of ci alone does not count: it leaves out Android and
+      # the extension's end-to-end test when their parts did not change.
       # The runs are counted by their conclusion here, not with the API filter status=success: its index missed a
       # successful run for hours (v0.1.0) while the run itself showed conclusion success.
-      - name: Workflow ci passed for the tagged commit
+      - name: Full run of ci and macos passed for the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
-          successful: '[.workflow_runs[] | select(.conclusion == "success")] | length'
         run: |
-          n="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push" --jq "$successful")"
-          if [ "$n" -lt 1 ]; then
-            echo "::error::no successful ci run (push) for $GITHUB_SHA; tag the head of the default branch after ci passed"
-            exit 1
-          fi
-      # A push runs Android and the extension's end-to-end test only when their parts change (ci.yml, changes); a
-      # release needs a run of every job on exactly this commit: ci started by hand, or a nightly run (full-ci).
-      - name: Full run of every ci job for the tagged commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          successful: '[.workflow_runs[] | select(.conclusion == "success")] | length'
-        run: |
-          manual="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch" --jq "$successful")"
-          nightly="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?head_sha=$GITHUB_SHA" --jq "$successful")"
-          if [ "$manual" -lt 1 ] && [ "$nightly" -lt 1 ]; then
-            echo "::error::no full run for $GITHUB_SHA: start ci by hand (Actions → ci → Run workflow) on main or wait for nightly, then tag"
-            exit 1
-          fi
+          passed() { # workflow, event...
+            local file="$1" events
+            shift
+            events="$(printf '"%s",' "$@")"
+            [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file/runs?per_page=100&head_sha=$GITHUB_SHA" --jq \
+              "[.workflow_runs[] | select(.conclusion == \"success\" and IN(.event; ${events%,}))] | length")" -gt 0 ]
+          }
+          if passed nightly.yml schedule workflow_dispatch; then exit 0; fi
+          fail=0
+          passed ci.yml workflow_dispatch ||
+            { echo "::error::no full run of ci for $GITHUB_SHA: start ci by hand (Actions → ci → Run workflow) on main or wait for nightly, then tag"; fail=1; }
+          passed macos.yml push workflow_dispatch ||
+            { echo "::error::no successful run of macos for $GITHUB_SHA: start it by hand on main, then tag"; fail=1; }
+          exit "$fail"
 
   binaries:
     name: Release binaries

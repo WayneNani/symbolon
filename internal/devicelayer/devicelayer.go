@@ -240,9 +240,9 @@ func (s *Session) SyncVault(ctx context.Context, vault logs.ID) error {
 // in every org log the account administers, then an anchor plus empty head in every secrets and shared vault. The
 // org logs come first: the entries of an org-owned vault reference positions of its org log (VL-7), which wait for
 // the org anchor (AN-1); a vault re-anchored before its org would not validate, also when a later run resumes an
-// interrupted re-anchoring (RV-2a). A personal vault whose head chain holds heads of the superseded identity after
+// interrupted re-anchoring (RV-2a). An org log or a personal vault with objects of the superseded identity after
 // the position validated before (logs.ErrStaleIdentity) is not anchored: that is shown, and the other logs are
-// re-anchored (05 §6 step 5: stop for that log); a later write of a device that adopted the rotation anchors it. A vault
+// re-anchored (05 §6 step 5: stop for that log); a device that accepted those objects before anchors them. A vault
 // whose last sync failed is tried and reported, so that it cannot keep the others from their anchors. A failure in any
 // other vault, also a no to the question about its damaged changes (04 HD-12), does not either: the others follow, and the
 // errors are returned together. Only the end of ctx (a lock) ends the row.
@@ -266,6 +266,10 @@ func (s *Session) Reanchor(ctx context.Context) error {
 			continue
 		}
 		if OrgRefused(err) {
+			continue
+		}
+		if errors.Is(err, logs.ErrStaleIdentity) {
+			s.Notice(fmt.Sprintf("org %s: %s", o.Name, s.Describe(err)))
 			continue
 		}
 		if err != nil {

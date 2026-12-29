@@ -138,8 +138,8 @@ Er führt die Schritte 1 bis 5 unten nacheinander aus und wartet dazwischen auf 
 veröffentlicht werden soll (nächster Punkt), und wartet auf die Freigabe. Der Owner berührt den
 YubiKey zweimal (PIN und Berührung): für die Offline-Signatur von `SHA256SUMS` und für die TUF-Targets. Jeder Schritt
 sieht zuerst nach, was auf GitHub schon erledigt ist, und tut nur das Fehlende. Nach einem Abbruch (Fehler, Ctrl-C,
-abgelehnte Rückfrage) setzt derselbe Befehl an der richtigen Stelle fort. Scheitert ein Lauf von `ci` oder `release`,
-fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
+abgelehnte Rückfrage) setzt derselbe Befehl an der richtigen Stelle fort. Scheitert ein Lauf von `ci`, `macos` oder
+`release`, fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
 
 - **Freigabe des Inhalts (UP-18):** Vor dem Tag, bei einem schon vorhandenen Tag vor der ersten Signatur, zeigt der
   Befehl alle Commits und den Diffstat seit dem letzten offline signierten Release. Mit `!` markiert sind Commits, die
@@ -155,7 +155,7 @@ fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
   `PODMAN`), dazu die Werkzeuge von `scripts/release-verify.sh`. Node und nfpm braucht der Rechner nicht: Sie laufen nur
   in frischen Containern ohne eingehängte Verzeichnisse, weil hier auch signiert wird. Die Schlüssel sind die Handles von YubiKey A
   (`~/.ssh/id_ed25519_sk_symbolon_{release,tuf_targets}_yubikey-a`), andere mit `-release-key` und `-targets-key`.
-- **Was er mit dem Login des Owners auf GitHub tut:** einen vollen `ci`-Lauf starten, falls keiner da ist, den Tag
+- **Was er mit dem Login des Owners auf GitHub tut:** einen vollen `ci`-Lauf und `macos` starten, falls sie fehlen, den Tag
   pushen, die signierte `SHA256SUMS.sig` hochladen, den Job `publish` freigeben (erst nach der Offline-Signatur, die
   der Job selbst noch einmal prüft), den Branch `tuf-vX.Y.Z` pushen, den Pull Request öffnen und nach grünen
   Pflicht-Checks mergen (Squash, mit der Review-Umgehung des Owners) und den Branch löschen. Er merged nur den
@@ -169,8 +169,8 @@ fragt er, ob die fehlgeschlagenen Jobs neu starten sollen.
 Die Prüfungen sind dieselben wie von Hand: Der Befehl ersetzt keine davon, er verkettet sie nur. Die Schritte im
 Einzelnen, so wie er sie ausführt:
 
-1. Tag `vX.Y.Z` auf dem Kopf des Default-Branches, nachdem `ci` grün ist und alle Jobs einmal voll gelaufen sind
-   (`ci` von Hand starten: Actions → ci → Run workflow, oder den nächsten grünen `nightly`-Lauf abwarten). `release.yml` baut (mit
+1. Tag `vX.Y.Z` auf dem Kopf des Default-Branches, nachdem ein voller Lauf aller Jobs und `macos` grün sind
+   (beide von Hand starten: Actions → ci und macos → Run workflow, oder den nächsten grünen `nightly`-Lauf abwarten). `release.yml` baut (mit
    `SYMBOLON_VERSION=X.Y.Z` und `SYMBOLON_COMMIT` = Commit des Tags; CLI, `symbolon-nm`, `symbolon-server`,
    `symbolon-admin` und die Desktop-App bekommen beides eingebaut, das Image dieselben Werte als Build-Argumente)
    Binaries, die Desktop-App `symbolon-desktop_linux_amd64`, die Flatpak-Bundles `symbolon-desktop.flatpak` und
@@ -181,7 +181,7 @@ Einzelnen, so wie er sie ausführt:
    TUF-Targets.
 2. Offline: `scripts/release-verify.sh vX.Y.Z` auf einem sauberen Checkout des Tags (baut mit derselben Version und
    demselben Commit nach und vergleicht byte-genau; Desktop-App und Flatpak mit podman, bei einer distrobox
-   `PODMAN="distrobox-host-exec podman"`; etwa 30 Minuten und einige GB für die Images; außerdem jq und GNU tar).
+   `PODMAN="distrobox-host-exec podman"`; beim ersten Mal etwa 30 Minuten und einige GB für die Images, danach etwa 5; außerdem jq und GNU tar).
    Erweiterung und deb-/rpm-Pakete baut es mit `scripts/rebuild.sh --parts` in frischen Containern, die nur Kopien
    bekommen: kein Zugriff auf Home, `~/.ssh`, Arbeitsbaum oder das GitHub-Token.
    Das Skript prüft auch, dass `SHA256SUMS` genau die erwarteten Assets nennt, und den Inhalt des Server-Images

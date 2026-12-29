@@ -33,7 +33,7 @@ func TestClean(t *testing.T) {
 
 // signs reports whether the flow used a key, made the tag or changed something on GitHub.
 func (w *world) signs() bool {
-	return w.called("ssh-keygen -Y sign") || w.called("symbolon-tuf") || w.called("tag -a") || w.called("push") ||
+	return w.called("ssh-keygen -Y sign") || w.called("symbolon-tuf") || w.called("tag -a") || w.called("push --quiet") ||
 		w.called("--method") || w.called("gh workflow run") || w.called("release-verify.sh "+tag)
 }
 

@@ -373,9 +373,9 @@ func (f *flow) runs(ctx context.Context, workflow, ref, query string) ([]run, er
 	return slices.DeleteFunc(rs, func(r run) bool { return r.Branch != ref }), err
 }
 
-func newest(rs []run, event string) *run {
+func newest(rs []run, events ...string) *run {
 	for i := range rs {
-		if rs[i].Event == event {
+		if slices.Contains(events, rs[i].Event) {
 			return &rs[i]
 		}
 	}
@@ -392,44 +392,51 @@ func (f *flow) rerun(ctx context.Context, r *run, what string) error {
 	return err
 }
 
-// ci waits for the gate of the release workflow: a successful push run of ci and a full run (by hand or nightly)
-// of the commit. A missing full run is started.
+// ciRuns are the runs the gate of the release workflow requires for the commit, unless a nightly run, which has both,
+// passed. The push run of ci is not one of them: it leaves out what did not change.
+var ciRuns = []struct {
+	file, what string
+	events     []string
+}{
+	{"ci.yml", "full ci run", []string{"workflow_dispatch"}},
+	{"macos.yml", "macos run", []string{"push", "workflow_dispatch"}},
+}
+
+// ci waits for the gate of the release workflow (ciRuns) and starts the runs that are missing.
 func (f *flow) ci(ctx context.Context) error {
 	if f.tagged {
 		f.status("the tag exists; the release workflow checked ci")
 		return nil
 	}
-	started := false
+	started := map[string]bool{}
 	return f.until(ctx, "ci of "+f.sha, func() (bool, error) {
-		rs, err := f.runs(ctx, "ci.yml", "main", "head_sha="+f.sha)
-		if err != nil {
-			return false, err
-		}
 		nightly, err := f.runs(ctx, "nightly.yml", "main", "head_sha="+f.sha)
-		if err != nil {
-			return false, err
+		if err != nil || slices.ContainsFunc(nightly, func(r run) bool { return r.ok() }) {
+			return err == nil, err
 		}
-		push, full := newest(rs, "push"), newest(rs, "workflow_dispatch")
-		for _, r := range []struct {
-			r    *run
-			what string
-		}{{push, "ci (push)"}, {full, "ci (full run)"}} {
-			if r.r != nil && r.r.failed() {
-				return false, f.rerun(ctx, r.r, r.what)
-			}
-		}
-		fullOK := (full != nil && full.ok()) || slices.ContainsFunc(nightly, func(r run) bool { return r.ok() })
-		if full == nil && !fullOK && !started {
-			if _, err := f.out(ctx, f.Root, "gh", "workflow", "run", "ci.yml", "--ref", "main", "--repo",
-				f.repo); err != nil {
+		done, states := true, []string{}
+		for _, c := range ciRuns {
+			rs, err := f.runs(ctx, c.file, "main", "head_sha="+f.sha)
+			if err != nil {
 				return false, err
 			}
-			started = true
-			f.status("started a full ci run")
+			r := newest(rs, c.events...)
+			if r != nil && r.failed() {
+				return false, f.rerun(ctx, r, c.what)
+			}
+			if r == nil && !started[c.file] {
+				if _, err := f.out(ctx, f.Root, "gh", "workflow", "run", c.file, "--ref", "main", "--repo",
+					f.repo); err != nil {
+					return false, err
+				}
+				started[c.file] = true
+				f.status("started a %s", c.what)
+			}
+			done = done && r != nil && r.ok()
+			states = append(states, c.what+" "+state(r))
 		}
-		done := push != nil && push.ok() && fullOK
 		if !done {
-			f.status("waiting for ci (push %s, full run %s)", state(push), state(full))
+			f.status("waiting for ci (%s)", strings.Join(states, ", "))
 		}
 		return done, nil
 	})
@@ -517,12 +524,13 @@ func (f *flow) draft(ctx context.Context) error {
 		if err != nil {
 			return false, err
 		}
-		if rel != nil {
-			return true, nil
-		}
 		r, err := f.releaseRun(ctx)
 		if err != nil {
 			return false, err
+		}
+		// GitHub shows a draft before its files are uploaded: they are complete once the run waits for the approval.
+		if rel != nil && !slices.Contains([]string{"queued", "in_progress"}, state(r)) {
+			return true, nil
 		}
 		if r != nil && r.ok() {
 			return false, fmt.Errorf("%w: the release workflow succeeded without a release %s", ErrState, f.Tag)
@@ -583,7 +591,7 @@ func (f *flow) verify(ctx context.Context) error {
 		return fmt.Errorf("%w: no go version in go.mod", ErrState)
 	}
 	log := filepath.Join(f.Root, "out", "release", f.Tag, "verify.log")
-	f.status("rebuilding %s and comparing (20-40 minutes; log: %s)", f.Tag, log)
+	f.status("rebuilding %s and comparing (5-30 minutes; log: %s)", f.Tag, log)
 	// TZ: the zip files of the extension carry local file times. GOTOOLCHAIN: go run of pinned tools.
 	if _, err := f.Runner.Run(ctx, Cmd{Dir: f.worktree, Name: "scripts/release-verify.sh", Args: []string{f.Tag},
 		Env: []string{"TZ=UTC", "PODMAN=" + f.Podman, "GOTOOLCHAIN=go" + string(m[1])}, Log: log}); err != nil {

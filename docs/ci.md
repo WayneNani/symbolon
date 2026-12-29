@@ -13,10 +13,11 @@ Alle Actions sind per Commit-SHA gepinnt (Kommentar mit dem Tag), alle Images pe
 
 | Workflow | Auslöser | Jobs | Braucht |
 |---|---|---|---|
-| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli` (vier Teile), `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `macos`, `runtime`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `ci.yml` | jeder Pull Request, Push auf `main`, von Hand, aus `nightly.yml` | `changes`, `go`, `race`, `race-core`, `race-vaultapp`, `race-cli` (vier Teile), `runtimesecret`, `gates`, `gates-rest`, `testgen`, `mutation-diff-part` (vier Teile) und `mutation-diff` (nur Pull Requests), `server-db`, `server-gates`, `ssh-interop`, `lint`, `ui`, `desktop-linux`, `android`, `android-emulator`, `desktop-cross`, `runtime`, `share`, `extension`, `extension-e2e` (die drei letzten optional, siehe `changes`), `repo-hygiene` | nichts |
+| `macos.yml` | PR/Push mit Änderungen an `desktop/`, `ui/`, `internal/`, `cmd/symbolon-nm/`, `tools/desktop/`, den Logos, `go.mod`, `go.sum`, `Makefile` oder dem Workflow, von Hand, aus `nightly.yml` | `macos` | nichts |
 | `server-checks.yml` | PR/Push mit Änderungen an `server/`, `api/`, `core/`, `go.mod`, `go.sum`, `.dockerignore`, `Makefile`, `scripts/build-release.sh` oder dem Workflow | `migrations`, `image` | nichts |
 | `formal.yml` | PR/Push mit Änderungen an `spec/formal/`, `tools/proverif/` oder dem Workflow | `proverif` | nichts |
-| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `codeql` (Matrix), `changed`, `full-ci` (ruft `ci.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
+| `nightly.yml` | täglich 02:17 UTC, sonntags 03:47 UTC, von Hand | `advisories`, `codeql` (Matrix), `changed`, `full-ci` (ruft `ci.yml`), `macos` (ruft `macos.yml`), `mutation`, `typescript` (Matrix), `fuzz-jobs`, `fuzz` (Matrix), `fuzz-corpus`, `cbordiff`, `slhdsa`, `josediff`, `notediff`, `combinations`, `simulation`, `rebuild`, `android-reproducible`, `rebuild-release` | nichts |
 | `tuf.yml` | alle 6 Stunden (Minute 17), Push auf `release/tuf/**` und `release/flatpak/**`, von Hand | `flatpak`, `publish`, `deploy` | Environment `tuf-online` mit Secret `TUF_ONLINE_KEY`, Pages |
 | `release.yml` | Tag `v*.*.*` | `gate`, `binaries`, `extension`, `share`, `image`, `sign`, `draft`, `publish` | GHCR, Environment `release`, Offline-Signatur |
 
@@ -27,7 +28,7 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 `repo-hygiene`, damit die langen nicht auf einen Platz warten. Alle Go-Test-Jobs legen `TMPDIR` auf `/dev/shm` (RAM; die Fehler-Sweeps von
 `cmd/symbolon` schreiben und `fsync`en tausende kleine Dateien).
 
-- **changes:** entscheidet, ob die optionalen Jobs laufen (`macos` siehe unten): `android` und `android-emulator` bei Änderungen in
+- **changes:** entscheidet, ob die optionalen Jobs laufen: `android` und `android-emulator` bei Änderungen in
   `android/`, `mobile/` oder `tools/android/`, `extension-e2e` bei Änderungen in `extension/`, `ui/`,
   `cmd/symbolon-nm/`, `internal/`, `core/`, `api/` oder `server/`; beide auch bei `go.mod`, `go.sum`, `Makefile`
   und `ci.yml`. Verglichen wird im Pull Request mit der Basis, beim Push mit dem vorigen Kopf von `main`. Ein
@@ -92,14 +93,18 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
   Tests, Android Lint und Release-APK (`make android-check`).
 - **android-emulator:** baut die Debug- und die Test-APK selbst (`make android-apk`), statt auf `android` zu warten; Emulator mit KVM in `tools/android/Containerfile.emulator`,
   Instrumentierungs- und Rauchtests.
-- **macos:** auf einem Mac mit Apple-Chip, bei Änderungen in `desktop/`, `ui/`, `internal/` oder `tools/desktop/`: baut das
-  App-Bundle (`tools/desktop/macos.sh`: cgo, Objective-C, Swift) und testet die Pakete mit eigenem Mac-Code. Tests mit Touch
-  ID und Secure Enclave überspringen sich dort; sie laufen von Hand auf einem echten Mac.
 - **runtime** (nur Pull Requests): nennt die Dauer jedes Jobs. Über 8 Minuten gibt es eine Warnung, über 12 Minuten ist der
   Job rot (docs/engineering.md, „Testing standard“ 12).
 - **desktop-cross:** Cross-Compile der plattformunabhängigen Pakete für darwin und windows.
 - **repo-hygiene:** gitleaks über die ganze Historie, actionlint (mit dem shellcheck des Runners), shellcheck
   über alle Skripte (`make lint-shell`, Version gepinnt), zizmor (offline; beide über `pipx`).
+
+### macos.yml
+
+Baut auf einem Mac mit Apple-Chip das App-Bundle (`tools/desktop/macos.sh`: cgo, Objective-C, Swift) und testet die
+Pakete mit eigenem Mac-Code. Tests mit Touch ID und Secure Enclave überspringen sich dort; sie laufen von Hand auf einem
+echten Mac. Ein eigener Workflow, weil GitHub zeitweise keinen Mac frei hat und den Job dann abbricht: So lässt er sich
+sofort allein neu starten und macht `ci` nicht rot. Ein Release verlangt ihn trotzdem.
 
 ### server-checks.yml
 
@@ -207,8 +212,10 @@ Zeremonie schlägt er ohne `TUF_ONLINE_KEY` fehl; das ist Absicht (sonst liefe d
 ### release.yml
 
 Siehe [release.md](release.md) „Einen Release schneiden“: `gate` verlangt für genau den getaggten Commit auf dem
-Default-Branch einen grünen `ci`-Lauf (Push) und einen vollen Lauf aller Jobs (`ci` von Hand gestartet oder ein
-grüner `nightly`-Lauf), dann Binaries, Extension, die Link-Seiten (`share`: reproduzierbarer
+Default-Branch einen grünen vollen Lauf aller Jobs (`ci` von Hand gestartet) und einen grünen Lauf von `macos`, oder
+einen grünen `nightly`-Lauf, der beides enthält. Der volle Lauf bricht einen noch laufenden `ci`-Lauf des Pushs ab: Er
+enthält dessen Jobs, und nebeneinander warteten beide bis zu einer halben Stunde auf die 20 Plätze (29. Dezember
+2026). Dann Binaries, Extension, die Link-Seiten (`share`: reproduzierbarer
 Build, muss `share/SHA256SUMS` ergeben; das Image baut sie ein zweites Mal und trägt sie unter
 `/usr/share/symbolon/share`, OI-52), Image (nur per Digest), SBOMs, cosign, Provenance und ein Draft-Release, dessen
 Notes mit den Hashes der Link-Seiten beginnen. `publish` wartet im Environment `release` auf die Freigabe und **scheitert, solange
@@ -216,7 +223,7 @@ Notes mit den Hashes der Link-Seiten beginnen. `publish` wartet im Environment `
 
 ## Einstellungen vor dem ersten Lauf
 
-Ohne diese Einstellungen laufen `ci.yml`, `server-checks.yml`, `formal.yml` und `nightly.yml` trotzdem; sie
+Ohne diese Einstellungen laufen `ci.yml`, `macos.yml`, `server-checks.yml`, `formal.yml` und `nightly.yml` trotzdem; sie
 brauchen keine Secrets.
 
 1. **Actions erlauben:** Settings → Actions → General → „Allow all actions and reusable workflows“ oder mindestens

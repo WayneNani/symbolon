@@ -1,0 +1,56 @@
+name: macos
+
+# Desktop app for macOS (docs/desktop.md "macOS") on Apple silicon: the code with cgo, Objective-C and Swift, which
+# nothing else builds, its tests and the app bundle, signed ad hoc. The tests that need Touch ID skip.
+#
+# Not a job of ci.yml: GitHub at times has no Mac for a long while and then cancels the job. Here it can be started
+# again at once, without waiting for the rest of ci. release.yml requires it for the tagged commit.
+
+on:
+  pull_request:
+    paths: ["desktop/**", "ui/**", "internal/**", "cmd/symbolon-nm/**", "tools/desktop/**", "packaging/flatpak/**/*.svg",
+      go.mod, go.sum, Makefile, .github/workflows/macos.yml]
+  push:
+    branches: [main]
+    paths: ["desktop/**", "ui/**", "internal/**", "cmd/symbolon-nm/**", "tools/desktop/**", "packaging/flatpak/**/*.svg",
+      go.mod, go.sum, Makefile, .github/workflows/macos.yml]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ui/.nvmrc
+          package-manager-cache: false
+      - name: UI bundle
+        run: |
+          npm --prefix ui ci --ignore-scripts
+          npm --prefix ui run build:desktop
+          cp -R ui/dist-desktop/assets desktop/frontend/dist/
+          cp ui/dist-desktop/desktop.html desktop/frontend/dist/index.html
+      - name: App bundle
+        run: tools/desktop/macos.sh && out/desktop/Symbolon.app/Contents/MacOS/symbolon version
+      - name: Vet and tests of the packages with code for macOS
+        run: |
+          pkgs="./internal/agentsock/... ./internal/ctap/... ./internal/sandbox/... ./internal/importworker/... ./internal/keystore/..."
+          # shellcheck disable=SC2086 # one argument per package
+          go vet $pkgs && go test -count=1 $pkgs
+          cd desktop && go vet -tags desktop,production ./... && go test -count=1 -tags desktop,production ./...

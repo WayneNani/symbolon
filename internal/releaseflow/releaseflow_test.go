@@ -51,7 +51,8 @@ type world struct {
 	tagged      bool
 	otherTags   []string
 	ci, nightly []run
-	dispatchOK  bool // a started full run succeeds
+	mac         []run // runs of macos.yml
+	dispatchOK  bool  // a started full run succeeds
 	rel         *release
 	relRuns     []run
 	draftAfter  int // ticks until the release workflow has made the draft
@@ -218,6 +219,7 @@ func newWorld(t *testing.T) *world {
 		// Oldest first, unlike GitHub: the flow sorts.
 		ci: []run{{ID: 1, Event: "push", Status: "completed", Conclusion: "failure"},
 			{ID: 5, Event: "push", Status: "completed", Conclusion: "success"}},
+		mac:       []run{{ID: 3, Event: "push", Status: "completed", Conclusion: "success"}},
 		localTags: map[string]string{"v0.1.1": baseTag}, remoteBase: baseTag,
 		log:   []string{sha, "Me", "Owner@example.org", "a feature"},
 		names: []string{"docs/a.md"}, stat: " docs/a.md | 2 +-\n 1 file changed\n",
@@ -250,9 +252,11 @@ func (w *world) tick() {
 		w.tufRun = &run{ID: 80, Event: "push", Status: "queued"}
 		return
 	}
-	for i := range w.ci {
-		if w.ci[i].Status != "completed" {
-			w.ci[i].Status, w.ci[i].Conclusion = "completed", yes(w.dispatchOK, "success", "failure")
+	for _, rs := range [][]run{w.ci, w.mac} {
+		for i := range rs {
+			if rs[i].Status != "completed" {
+				rs[i].Status, rs[i].Conclusion = "completed", yes(w.dispatchOK, "success", "failure")
+			}
 		}
 	}
 	if w.draftAfter > 0 && len(w.relRuns) > 0 {
@@ -582,7 +586,7 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 	case api == "repos/o/r/actions/workflows/nightly.yml/runs?per_page=100&branch=main&head_sha="+sha:
 		return runsJSON(w.nightly, "main", sha), nil
 	case strings.HasPrefix(line, "gh run rerun "):
-		for _, rs := range [][]run{w.ci, w.relRuns} {
+		for _, rs := range [][]run{w.ci, w.mac, w.relRuns} {
 			for i := range rs {
 				if strings.HasPrefix(line, fmt.Sprintf("gh run rerun %d ", rs[i].ID)) {
 					rs[i].Status, rs[i].Conclusion = "in_progress", ""
@@ -596,6 +600,11 @@ func (w *world) Run(_ context.Context, c Cmd) ([]byte, error) {
 	case line == "gh workflow run ci.yml --ref main --repo o/r":
 		w.ci = append(w.ci, run{ID: 9, Event: "workflow_dispatch", Status: "queued"})
 		return nil, nil
+	case line == "gh workflow run macos.yml --ref main --repo o/r":
+		w.mac = append(w.mac, run{ID: 10, Event: "workflow_dispatch", Status: "queued"})
+		return nil, nil
+	case api == "repos/o/r/actions/workflows/macos.yml/runs?per_page=100&branch=main&head_sha="+sha:
+		return runsJSON(w.mac, "main", sha), nil
 	case api == "repos/o/r/actions/workflows/ci.yml/runs?per_page=100&branch=main&head_sha="+sha && w.dispatchLag > 0:
 		return runsJSON(slices.DeleteFunc(slices.Clone(w.ci), func(r run) bool { return r.ID == 9 }), "main", sha), nil
 	case api == "repos/o/r/actions/workflows/ci.yml/runs?per_page=100&branch=main&head_sha="+sha:
@@ -775,13 +784,13 @@ func TestFullRelease(t *testing.T) {
    read the changes: git diff 0000000000000000000000000000000000000a11 1111111111111111111111111111111111111111
 == ci of the commit
    started a full ci run
-   waiting for ci (push success, full run missing)
+   waiting for ci (full ci run missing, macos run success)
 == tag
    pushed v0.2.0
 == draft release
    waiting for the release workflow (in_progress)
 == rebuild and compare (scripts/release-verify.sh)
-   rebuilding v0.2.0 and comparing (20-40 minutes; log: ROOT/out/release/v0.2.0/verify.log)
+   rebuilding v0.2.0 and comparing (5-30 minutes; log: ROOT/out/release/v0.2.0/verify.log)
    all assets and the server image match the local build
 == offline signature of SHA256SUMS
    touch YubiKey and enter the PIN (release key key)
@@ -897,25 +906,25 @@ func testResumeLocalSig(t *testing.T, marker, sig string) {
 	}
 }
 
-// TestNightly: a successful nightly run is the full run; ci is not started.
+// TestNightly: a successful nightly run has ci and macos; neither is started.
 func TestNightly(t *testing.T) {
 	w := newWorld(t)
 	w.nightly = []run{{ID: 6, Event: "schedule", Status: "completed", Conclusion: "success"}}
 	w.ci = append(w.ci, run{ID: 4, Event: "workflow_dispatch", Status: "completed", Conclusion: "failure"})
-	w.ci[2].Event = "pull_request"
+	w.mac = nil
 	cfg, out := w.config()
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if w.called("gh workflow run") {
-		t.Error("started ci although nightly passed")
+		t.Error("started a run although nightly passed")
 	}
 }
 
 // TestRerun: a failed ci run, a failed release run and a failed publish are rerun after confirmation.
 func TestRerun(t *testing.T) {
 	w := newWorld(t)
-	w.ci[1].Status, w.ci[1].Conclusion = "completed", "failure"
+	w.mac[0].Conclusion = "cancelled" // GitHub had no Mac
 	w.publishFail = true
 	cfg, out := w.config()
 	if err := Run(context.Background(), cfg); err != nil {
@@ -927,7 +936,7 @@ func TestRerun(t *testing.T) {
 	if n := strings.Count(strings.Join(w.calls, "\n"), "pending_deployments --input"); n != 2 {
 		t.Errorf("%d approvals", n)
 	}
-	if !strings.Contains(out.String(), "rerunning the failed jobs of ci (push)") {
+	if !strings.Contains(out.String(), "rerunning the failed jobs of macos run") {
 		t.Error(out)
 	}
 }
@@ -955,6 +964,32 @@ func TestReleaseRunRerun(t *testing.T) {
 	}
 }
 
+// TestDraftUploading: GitHub shows the draft while the workflow still uploads its files (v0.2.0); the check waits.
+func TestDraftUploading(t *testing.T) {
+	w := newWorld(t)
+	w.tagged, w.draftAfter = true, 0
+	w.rel = &release{Tag: tag, Draft: true}
+	w.relRuns = []run{{ID: 70, Event: "push", Status: "in_progress"}}
+	w.onMain()
+	cfg, out := w.config()
+	cfg.Sleep = func(context.Context, time.Duration) error {
+		if w.relRuns[0].Status == "in_progress" {
+			if w.called("scripts/release-verify.sh") {
+				t.Error("checked an unfinished draft")
+			}
+			w.relRuns[0].Status = "waiting"
+		}
+		w.tick()
+		return nil
+	}
+	if err := Run(context.Background(), cfg); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out.String(), "waiting for the release workflow (in_progress)") {
+		t.Error(out)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	cases := map[string]struct {
 		set  func(*world, *Config)
@@ -966,9 +1001,9 @@ func TestErrors(t *testing.T) {
 		"tool":            {func(_ *world, c *Config) { c.LookPath = func(string) (string, error) { return "", os.ErrNotExist } }, ErrUsage, "git is not installed"},
 		"key":             {func(_ *world, c *Config) { c.TargetsKey = "/nonexistent" }, ErrUsage, "key handle"},
 		"old tag":         {func(w *world, _ *Config) { w.otherTags = append(w.otherTags, "refs/tags/v0.2.0") }, ErrUsage, "not newer"},
-		"ci declined":     {func(w *world, _ *Config) { w.ci[1].Conclusion = "failure"; w.confirm = false }, ErrFailed, "ci (push)"},
-		"full run failed": {func(w *world, _ *Config) { w.dispatchOK = false; w.confirm = false }, ErrFailed, "ci (full run)"},
-		"ci timeout":      {func(w *world, _ *Config) { w.ci = nil }, ErrTimeout, "ci of"},
+		"ci declined":     {func(w *world, _ *Config) { w.mac[0].Conclusion = "failure"; w.confirm = false }, ErrFailed, "macos run"},
+		"full run failed": {func(w *world, _ *Config) { w.dispatchOK = false; w.confirm = false }, ErrFailed, "full ci run"},
+		"ci timeout":      {func(w *world, _ *Config) { w.dispatchLag = 1 << 30 }, ErrTimeout, "ci of"},
 		"no draft":        {func(w *world, _ *Config) { w.draftAfter = 0 }, ErrTimeout, "draft release"},
 		"release ok, no draft": {func(w *world, _ *Config) {
 			w.tagged, w.draftAfter = true, 0
@@ -976,9 +1011,9 @@ func TestErrors(t *testing.T) {
 		}, ErrState, "without a release"},
 		"not reproducible": {func(w *world, _ *Config) { w.verifyOK = false }, ErrFailed, "do not sign"},
 		"bad new sig":      {func(w *world, _ *Config) { w.signOK = false }, ErrFailed, "does not verify"},
-		"push timed out": {func(w *world, _ *Config) {
-			w.ci[1].Conclusion, w.confirm = "timed_out", false
-		}, ErrFailed, "ci (push)"},
+		"macos timed out": {func(w *world, _ *Config) {
+			w.mac[0].Conclusion, w.confirm = "timed_out", false
+		}, ErrFailed, "macos run"},
 		"required check missing": {func(w *world, _ *Config) {
 			w.required = []string{"m"}
 			w.checks = []job{chk("go", "completed", "success"), chk("z", "completed", "success")}
@@ -1036,7 +1071,7 @@ func TestCommandErrors(t *testing.T) {
 		"matching-refs/tags/v0.1.1", "for-each-ref --format=%(objectname) refs/tags/v0.1.1",
 		"rev-parse refs/tags/v0.1.1", "config user.email", view + "log", " --name-only -z " + baseSHA, "--stat",
 		"for-each-ref --format=%(objectname) refs/tags/" + tag,
-		"ci.yml/runs", "nightly.yml/runs", "gh workflow run", "tag -a", "o/r.git refs/tags/" + tag + " ",
+		"ci.yml/runs", "macos.yml/runs", "nightly.yml/runs", "gh workflow run", "tag -a", "o/r.git refs/tags/" + tag + " ",
 		"release.yml/runs", "/src " + sha, "--pattern SHA256SUMS --output -", "gh release upload",
 		"pending_deployments", "actions/runs/70/pending_deployments --input", "/tuf refs/remotes", "/tool " + sha,
 		"--pattern SHA256SUMS.sig --output", "symbolon-tuf release", "symbolon-tuf sign", "git add", "commit --quiet",
@@ -1239,11 +1274,11 @@ func TestSleep(t *testing.T) {
 	}
 }
 
-// TestLags: runs and the approval show up a poll late; the push run of ci is still running.
+// TestLags: runs and the approval show up a poll late; the run of macos is still running.
 func TestLags(t *testing.T) {
 	w := newWorld(t)
 	w.dispatchLag, w.relRunLag, w.approvalLag, w.tufLag = 2, true, 2, true
-	w.ci[1].Status, w.ci[1].Conclusion = "in_progress", ""
+	w.mac[0].Status, w.mac[0].Conclusion = "in_progress", ""
 	w.prChecks = []job{}
 	w.required = nil
 	cfg, out := w.config()
@@ -1347,7 +1382,7 @@ func TestUntil(t *testing.T) {
 // TestDefaults: Poll, Wait and Sleep default to 30 s, 3 h and a real timer that ends with the context.
 func TestDefaults(t *testing.T) {
 	w := newWorld(t)
-	w.ci[1].Status, w.ci[1].Conclusion = "in_progress", ""
+	w.mac[0].Status, w.mac[0].Conclusion = "in_progress", ""
 	cfg, out := w.config()
 	cfg.Poll, cfg.Wait = 0, 0
 	polls := 0
@@ -1363,11 +1398,11 @@ func TestDefaults(t *testing.T) {
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(out.String(), "waiting for ci (push in_progress, full run queued)"); n != 1 {
+	if n := strings.Count(out.String(), "waiting for ci (full ci run queued, macos run in_progress)"); n != 1 {
 		t.Errorf("printed %d times:\n%s", n, out)
 	}
 	w = newWorld(t)
-	w.ci[1].Status, w.ci[1].Conclusion = "in_progress", ""
+	w.mac[0].Status, w.mac[0].Conclusion = "in_progress", ""
 	cfg, _ = w.config()
 	cfg.Sleep = nil
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1381,13 +1416,23 @@ func TestDefaults(t *testing.T) {
 func TestCIStates(t *testing.T) {
 	cases := map[string]struct {
 		set   func(*world)
-		start bool
+		start string
 	}{
-		"action required": {set: func(w *world) { w.ci[1].Status, w.ci[1].Conclusion = "action_required", "" },
-			start: true},
+		"push run only": {start: "ci.yml", set: func(*world) {}},
+		"push run cancelled by the full run": {set: func(w *world) {
+			w.ci[1].Conclusion = "cancelled"
+			w.ci = append(w.ci, run{ID: 7, Event: "workflow_dispatch", Status: "in_progress"})
+		}},
+		"macos missing": {start: "macos.yml", set: func(w *world) {
+			w.ci = append(w.ci, run{ID: 7, Event: "workflow_dispatch", Status: "completed", Conclusion: "success"})
+			w.mac[0].Event = "pull_request"
+		}},
+		"macos action required": {start: "ci.yml", set: func(w *world) {
+			w.mac[0].Status, w.mac[0].Conclusion = "action_required", ""
+		}},
 		"nightly timed out": {set: func(w *world) {
 			w.nightly = []run{{ID: 6, Event: "schedule", Status: "completed", Conclusion: "timed_out"}}
-		}, start: true},
+		}, start: "ci.yml"},
 		"full run and nightly": {set: func(w *world) {
 			w.ci = append(w.ci, run{ID: 7, Event: "workflow_dispatch", Status: "completed", Conclusion: "success"})
 			w.nightly = []run{{ID: 6, Event: "schedule", Status: "completed", Conclusion: "success"}}
@@ -1408,26 +1453,31 @@ func TestCIStates(t *testing.T) {
 			if err := Run(context.Background(), cfg); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
-			if w.called("gh workflow run") != tc.start || w.called("gh run rerun") {
+			for _, file := range []string{"ci.yml", "macos.yml"} {
+				if w.called("gh workflow run "+file) != (tc.start == file) {
+					t.Error(file, w.calls)
+				}
+			}
+			if w.called("gh run rerun") {
 				t.Error(w.calls)
 			}
-			if name == "full run running" && !strings.Contains(out.String(), "full run in_progress)") {
+			if name == "full run running" && !strings.Contains(out.String(), "(full ci run in_progress, macos run success)") {
 				t.Error(out)
 			}
 		})
 	}
 }
 
-// TestPushRunning: a running push run is waited for, also when the full run passed.
-func TestPushRunning(t *testing.T) {
+// TestMacosRunning: a running run of macos is waited for, also when the full run passed.
+func TestMacosRunning(t *testing.T) {
 	w := newWorld(t)
-	w.ci[1].Status, w.ci[1].Conclusion = "in_progress", ""
+	w.mac[0].Status, w.mac[0].Conclusion = "in_progress", ""
 	w.ci = append(w.ci, run{ID: 7, Event: "workflow_dispatch", Status: "completed", Conclusion: "success"})
 	cfg, out := w.config()
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !strings.Contains(out.String(), "waiting for ci (push in_progress, full run success)") {
+	if !strings.Contains(out.String(), "waiting for ci (full ci run success, macos run in_progress)") {
 		t.Error(out)
 	}
 }

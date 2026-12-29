@@ -860,6 +860,19 @@ func TestReanchorPersonalPending(t *testing.T) {
 	}
 }
 
+// ghost is a copy of the device with an engine of its own.
+func (w *world) ghost() (*account.Device, *sync.Engine) {
+	w.t.Helper()
+	ghost, err := account.Restore(w.d.Log(), w.d.Saved(), w.opts())
+	must(w.t, err)
+	ge, err := sync.Open(sync.Config{Transport: w.srv.Session(ghost.Log().Account()), Store: sync.NewMemStore(),
+		StateKey: bytes.Repeat([]byte{0x19}, 32), Account: ghost, Holder: ghost.Authority(),
+		Server: "https://vault.example.org", Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.clock})
+	must(w.t, err)
+	must(w.t, ge.LoadIdentity(w.ctx, ghost))
+	return ghost, ge
+}
+
 // TestReanchorPersonalStale (05 §6 step 5, 03 AN-2): a copy of the device writes in the personal vault after the
 // device's last sync and before its rotation. That head of the superseded identity follows the position validated
 // before the rotation and may be a forgery by the removed authority: the re-anchoring writes no empty head on it (one
@@ -867,14 +880,8 @@ func TestReanchorPersonalPending(t *testing.T) {
 func TestReanchorPersonalStale(t *testing.T) {
 	w := newWorld(t)
 	s := w.session()
-	ghost, err := account.Restore(w.d.Log(), w.d.Saved(), w.opts())
-	must(t, err)
-	ge, err := sync.Open(sync.Config{Transport: w.srv.Session(ghost.Log().Account()), Store: sync.NewMemStore(),
-		StateKey: bytes.Repeat([]byte{0x19}, 32), Account: ghost, Holder: ghost.Authority(),
-		Server: "https://vault.example.org", Joined: sync.JoinedGenesis, Status: sync.StatusConfirmed, Now: w.clock})
-	must(t, err)
-	must(t, ge.LoadIdentity(w.ctx, ghost))
-	_, err = ge.LoadVaultKeys(w.ctx, ghost, w.personal())
+	ghost, ge := w.ghost()
+	_, err := ge.LoadVaultKeys(w.ctx, ghost, w.personal())
 	must(t, err)
 	_, err = ge.SyncVault(w.ctx, w.personal())
 	must(t, err)
@@ -888,6 +895,27 @@ func TestReanchorPersonalStale(t *testing.T) {
 	}
 	if raw, err := w.tr.GetHeads(w.ctx, w.personal(), 0); err != nil || len(raw.Records) != 2 {
 		t.Fatalf("%d heads in the personal vault (%v)", len(raw.Records), err)
+	}
+	if err := w.eng.VaultLog(w.secrets).Pending(); err != nil {
+		t.Fatalf("secrets vault not re-anchored: %v", err)
+	}
+}
+
+// TestReanchorOrgStale (05 §6 step 5, 03 AN-2): a copy of the device appends to the org log after the device's last sync
+// and before its rotation. The re-anchoring does not anchor that log, shows it and re-anchors the vaults.
+func TestReanchorOrgStale(t *testing.T) {
+	w := newWorld(t)
+	s := w.session()
+	ghost, ge := w.ghost()
+	pin, _ := w.eng.OrgPin(w.org)
+	must(t, ge.PinOrg(w.ctx, pin.Org))
+	must(t, ge.AnchorOrg(w.ctx, ghost, w.org))
+	n := len(w.srv.Log(logs.LogID{Kind: logs.KindOrg, ID: w.org}))
+	out, id := w.removal()
+	must(t, s.RotateUpload(w.ctx, out, id))
+	must(t, s.Reanchor(w.ctx))
+	if !w.noted("org team: described") || len(w.srv.Log(logs.LogID{Kind: logs.KindOrg, ID: w.org})) != n {
+		t.Fatalf("notices %v", w.notices)
 	}
 	if err := w.eng.VaultLog(w.secrets).Pending(); err != nil {
 		t.Fatalf("secrets vault not re-anchored: %v", err)

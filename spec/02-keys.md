@@ -70,7 +70,7 @@ the AK history chain (§5). Exactly the optional keys of the record's kind are p
 
 | Kind | Seed | Private keys at rest | Can sign `rotate` |
 |---|---|---|---|
-| device | `random(160)` | `Wrap(KEK_dev, "authority", …)` on the device only (§6, §11) | yes |
+| device | `random(176)` | `Wrap(KEK_dev, "authority", …)` on the device only (§6, §11) | yes |
 | passkey | A9 from the PRF output (§3.2) | nowhere; re-derived at each use | no |
 | recovery | A9 from the 17-byte code secret (§3.3) | nowhere; on paper | no |
 | emergency | A9 from the 32-byte emergency secret `S` (12 EA-3) | nowhere; `S` exists only as Shamir shares held by trustees | no |
@@ -84,7 +84,7 @@ The authority id is chosen before the WebAuthn registration. Registration and ev
 ```
 prf_input = LABEL("prf") ‖ account ‖ authority_id                    # 15 + 16 + 16 = 47 bytes
 prf_out   = WebAuthn PRF(credential, eval.first = prf_input)         # 32 bytes
-seed      = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("authority-seed"), L = 160)    # A9
+seed      = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("authority-seed"), L = 176)    # A9
 ```
 
 - PK-1: WebAuthn clients pass `prf_input` per credential (`evalByCredential`), after fetching the account's passkey
@@ -103,7 +103,7 @@ seed      = HKDF(ikm = prf_out, salt = authority_id, info = LABEL("authority-see
 ### 3.3 Recovery codes
 
 - RC-K1: a set has 8 codes (A10, 01 §10). Each code is an authority: `seed = HKDF(ikm = b, salt = authority_id,
-  info = LABEL("authority-seed"), L = 160)` with `b` the 17-byte code secret.
+  info = LABEL("authority-seed"), L = 176)` with `b` the 17-byte code secret.
 - RC-K2: the printed sheet contains the 8 codes, the server origin, the account handle, the **account fingerprint**
   (fingerprint of the genesis kid, 01 §11) and the account's RP ID (§13 RI-3). It never contains authority ids; the
   client tries every recovery authority of the account (at most 16 key derivations for two overlapping sets).
@@ -168,7 +168,7 @@ no key material.
 
 ## 4. Identity
 
-- ID-K1: identity epoch `e` has a bundle generated from `random(160)`. The seed is stored as
+- ID-K1: identity epoch `e` has a bundle generated from `random(176)`. The seed is stored as
   `Wrap(AK_e, "identity", {account, epoch: e, identity: kid}, seed)` on the server.
 - ID-K2: the identity bundle of epoch 0 is in the genesis entry; its kid is the **genesis kid**. Later epochs are
   introduced only by `rotate` entries and are co-signed by the new identity (03 §4).
@@ -203,7 +203,7 @@ no key material.
 
 ## 6. Device authorities
 
-- DV-1: the device generates `seed = random(160)`, builds its bundle and stores
+- DV-1: the device generates `seed = random(176)`, builds its bundle and stores
   `Wrap(KEK_dev, "authority", {authority}, seed)` locally (review LOW "device key": the signing and KEM private keys
   are random; "hardware-bound" applies to `KEK_dev`).
 - DV-2: `storage = "hardware"` when `KEK_dev` comes from Secure Enclave, StrongBox/Keystore with user authentication, a
@@ -233,7 +233,7 @@ derives `KEK_dev` per authority id itself (`account.DeviceKEK`) once it has chos
 
 ## 8. Machines
 
-- MK-1: a machine generates `seed = random(160)` and its bundle; the seed is stored under `KEK_machine` as
+- MK-1: a machine generates `seed = random(176)` and its bundle; the seed is stored under `KEK_machine` as
   `Wrap(KEK_machine, "authority", CBOR{machine: id}, seed)` (§11). The label is the one of the device authority seed:
   the same purpose (the seed of the holder's own keys) under a KEK of its own (salt = the machine id, `device-kek`),
   and the AD names the holder kind (`machine`, not `authority`), so a wrap of one never opens as the other (documented
@@ -282,11 +282,11 @@ Draft-0 contexts `grant-tk`, `pair`, `recovery-share` are removed.
 | Label | Key | AD | Plaintext | Stored |
 |---|---|---|---|---|
 | `wrap/ak` | `KEK_dev` | `{account, authority, epoch}` | AK_e | device only |
-| `wrap/authority` | `KEK_dev` | `{authority}` | device authority seed (160 B) | device only |
-| `wrap/authority` | `KEK_machine` | `{machine}` | machine seed (160 B, MK-1) | machine only |
+| `wrap/authority` | `KEK_dev` | `{authority}` | device authority seed (176 B) | device only |
+| `wrap/authority` | `KEK_machine` | `{machine}` | machine seed (176 B, MK-1) | machine only |
 | `wrap/state-key` | `KEK_dev` or `KEK_machine` | `{holder: id}` (authority or machine id) | `K_state` (07) | device / machine only |
 | `wrap/ak-prev` | AK_{e+1} | `{account, epoch: e}` | AK_e | server |
-| `wrap/identity` | AK_e | `{account, epoch: e, identity: kid}` | identity seed (160 B) | server |
+| `wrap/identity` | AK_e | `{account, epoch: e, identity: kid}` | identity seed (176 B) | server |
 | `wrap/tk` | AK_e | `{account, ak_epoch: e, vault, epoch}` | TK | server (keyring) |
 | `wrap/ik` | TK_epoch | `{vault, item, rev, epoch, ik_kid}` | IK | in the item blob |
 | `wrap/att` | IK | `{vault, item, attachment}` | K_att | in the item plaintext (`AttachmentRef.key`) |

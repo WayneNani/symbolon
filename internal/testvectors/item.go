@@ -109,7 +109,7 @@ func genItem() (*File, error) {
 	f := &File{Construction: "item", Spec: "04 §1 (IT-1…IT-6), 02 §11 (wrap/ik)",
 		Notes: "blob is an item revision as the server stores it: CBOR {header, wrapped_ik, body, sig}. A reader " +
 			"opens it for vault with the vault key tk, believes that the vault log at header.vault_log has epoch " +
-			"epoch and that author_seed (the 160-byte A9 seed of the author's identity) is the identity of " +
+			"epoch and that author_seed (the 176-byte A9 seed of the author's identity) is the identity of " +
 			"header.author, and that this author holds a write right (authorised). Output plain is the canonical " +
 			"CBOR of the item plaintext (padding removed), hash the blob hash H(blob). Sealing is randomised (fresh " +
 			"IK, ik_kid, nonces, hedged signatures; fixed test randomness here), so blobs are only opened. error: " +

@@ -4,7 +4,7 @@
          ID-1; 03 §4.4 AL-15; open issue OI-283 item 7)
    ======================================================================
 
-   Worst case W-S: Ed25519 and ML-DSA-65 are both broken, so every signature of generation g can be
+   Worst case W-S: Ed25519 and ML-DSA-87 are both broken, so every signature of generation g can be
    forged. KEM, AEAD, HKDF and HMAC hold (W-S only), and so does the generation g+1 signature. The
    attacker is the server, as in every model: it decides what each client sees.
 

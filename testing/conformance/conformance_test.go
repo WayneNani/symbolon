@@ -231,20 +231,21 @@ func TestMAC(t *testing.T) {
 	}
 }
 
-// bundleOf returns CBOR{g, sig_ed, sig_ml, kem} of the A9 seed layout (01 §7): Ed25519 seed[0:32], ML-DSA-65
-// seed[32:64], ML-KEM-768 seed[64:128], X25519 seed[128:160], kem = ML-KEM-768 encapsulation key ‖ X25519 public key.
+// bundleOf returns CBOR{g, sig_ed, sig_ml, kem} of the A9 seed layout (01 §7): Ed25519 seed[0:32], ML-DSA-87
+// seed[32:64], ML-KEM-1024 seed[64:128], P-384 seed[128:176], kem = ML-KEM-1024 encapsulation key ‖ uncompressed P-384
+// public key.
 func bundleOf(t *testing.T, seed []byte) []byte {
 	t.Helper()
 	ed := ed25519.NewKeyFromSeed(seed[:32]).Public().(ed25519.PublicKey)
-	ml, err := mldsa.NewPrivateKey(mldsa.MLDSA65(), seed[32:64])
+	ml, err := mldsa.NewPrivateKey(mldsa.MLDSA87(), seed[32:64])
 	if err != nil {
 		t.Fatal(err)
 	}
-	dk, err := mlkem.NewDecapsulationKey768(seed[64:128])
+	dk, err := mlkem.NewDecapsulationKey1024(seed[64:128])
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, err := ecdh.X25519().NewPrivateKey(seed[128:160])
+	x, err := ecdh.P384().NewPrivateKey(seed[128:176])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +269,7 @@ func TestKid(t *testing.T) {
 
 func TestAuthoritySeed(t *testing.T) {
 	for _, v := range load(t, "authority-seed.json") {
-		okm := kdf(t, uh(t, v.Input["secret"]), uh(t, v.Input["authority_id"]), label("authority-seed"), 160)
+		okm := kdf(t, uh(t, v.Input["secret"]), uh(t, v.Input["authority_id"]), label("authority-seed"), 176)
 		b := bundleOf(t, okm)
 		if !bytes.Equal(okm, uh(t, v.Output["okm"])) || !bytes.Equal(b, uh(t, v.Output["bundle"])) ||
 			!bytes.Equal(kid(b), uh(t, v.Output["kid"])) {
@@ -299,7 +300,7 @@ func verify(bundle []byte, lab string, msg, sig []byte) bool {
 	if !ok1 || !ok2 || !ok3 || !ok4 || len(edPub) != ed25519.PublicKeySize {
 		return false
 	}
-	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), mlPub)
+	pk, err := mldsa.NewPublicKey(mldsa.MLDSA87(), mlPub)
 	if err != nil {
 		return false
 	}
@@ -334,7 +335,7 @@ func TestSign(t *testing.T) {
 	}
 }
 
-// scOpen opens an envelope CBOR{g, sender, recipient, ctx, enc, ct} (01 §9): HPKE X-Wing / HKDF-SHA256 /
+// scOpen opens an envelope CBOR{g, sender, recipient, ctx, enc, ct} (01 §9): HPKE MLKEM1024-P384 / HKDF-SHA256 /
 // ChaCha20-Poly1305 with info = LABEL("sc") ‖ g ‖ H(CBOR{ctx, sender, recipient}) and aad = H(ctx), the inner
 // signature over {ctx, sender, recipient, payload_hash} with label "sc", sender and recipient the kids.
 func scOpen(t *testing.T, seed, envelope, sender, ctx []byte) ([]byte, bool) {
@@ -350,8 +351,8 @@ func scOpen(t *testing.T, seed, envelope, sender, ctx []byte) ([]byte, bool) {
 	if !bytes.Equal(er, kid(bundleOf(t, seed))) || !bytes.Equal(es, kid(sender)) || !bytes.Equal(ec, ctx) {
 		return nil, false
 	}
-	dk, _ := mlkem.NewDecapsulationKey768(seed[64:128])
-	x, _ := ecdh.X25519().NewPrivateKey(seed[128:160])
+	dk, _ := mlkem.NewDecapsulationKey1024(seed[64:128])
+	x, _ := ecdh.P384().NewPrivateKey(seed[128:176])
 	sk, err := hpke.NewHybridPrivateKey(dk, x)
 	if err != nil {
 		t.Fatal(err)
@@ -416,7 +417,7 @@ func TestPRF(t *testing.T) {
 			switch v.Input["op"] {
 			case "passkey":
 				in := cat(label("prf"), uh(t, v.Input["account"]), auth)
-				seed := kdf(t, prf, auth, label("authority-seed"), 160)
+				seed := kdf(t, prf, auth, label("authority-seed"), 176)
 				kb := kdf(t, prf, auth, label("authority-bind"), 32)
 				for name, got := range map[string][]byte{"prf_input": in, "salt": salt(in), "seed": seed,
 					"kid": kid(bundleOf(t, seed)), "k_bind": kb, "bind": bindTag(t, v, kb)} {

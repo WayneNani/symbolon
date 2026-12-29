@@ -13,8 +13,8 @@ by tests and by the attack matrix (06).
 | AEAD (native clients) | XChaCha20-Poly1305 (`golang.org/x/crypto`) inside CAEAD (§3) | draft-irtf-cfrg-xchacha |
 | AEAD (share and request pages only) | AES-256-GCM inside CAEAD-GCM (§4), WebCrypto | NIST SP 800-38D |
 | Password KDF (share links only) | PBKDF2-HMAC-SHA-256, 600 000 iterations, WebCrypto on the page, Go `crypto/pbkdf2` in `core/crypto` (08 §3) | RFC 8018 |
-| Signature | Ed25519 (pure) **and** ML-DSA-65, both required (§6) | RFC 8032, FIPS 204 |
-| Public-key encryption | HPKE base mode, KEM = X-Wing (ML-KEM-768 + X25519, ID `0x647a`), KDF = HKDF-SHA-256 (`0x0001`), AEAD = ChaCha20-Poly1305 (`0x0003`) (§8) | RFC 9180, draft-ietf-hpke-pq, FIPS 203 |
+| Signature | Ed25519 (pure) **and** ML-DSA-87, both required (§6) | RFC 8032, FIPS 204 |
+| Public-key encryption | HPKE base mode, KEM = MLKEM1024-P384 (ML-KEM-1024 + P-384, ID `0x0051`), KDF = HKDF-SHA-256 (`0x0001`), AEAD = ChaCha20-Poly1305 (`0x0003`) (§8) | RFC 9180, draft-ietf-hpke-pq, FIPS 203 |
 | Device-local key protection | platform key store (Secure Enclave, StrongBox/Keystore, TPM, OS keyring), then HKDF | 02 §7 |
 | Randomness | OS CSPRNG (`crypto/rand`, `SecRandomCopyBytes`, `SecureRandom`, `crypto.getRandomValues`) | – |
 
@@ -161,25 +161,25 @@ The page receives `ad` as raw CBOR bytes from the server and hashes exactly thos
 ## 5. Key wrapping `Wrap` (A3)
 
 `Wrap(KEK, label, ad, key) = CAEAD.Seal(KEK, "wrap/" ‖ label, ad, key)`, `Unwrap` accordingly. The wrapped value is a
-32-byte key or a 160-byte seed unless stated otherwise. Every wrap label and its AD schema is listed in 02 §11. The AD
+32-byte key or a 176-byte seed unless stated otherwise. Every wrap label and its AD schema is listed in 02 §11. The AD
 MUST include the identifier of the wrapped key or its owner and its epoch.
 
 ## 6. Signatures `Sign` (A4, A5)
 
 ```
-Signature = { g: 1, ed: bytes(64), ml: bytes(3309) }
+Signature = { g: 1, ed: bytes(64), ml: bytes(4627) }
 
 Sign(keys, label, msg):                        # msg: CBOR value
     m  = LABEL("sig") ‖ g ‖ len16(label) ‖ label ‖ H(CBOR(msg))     # g: one byte, 0x01
     ed = Ed25519.Sign(keys.ed_private, m)
-    ml = ML-DSA-65.Sign(keys.ml_private, m, ctx = "symbolon/v1")       # hedged signing (FIPS 204 default)
+    ml = ML-DSA-87.Sign(keys.ml_private, m, ctx = "symbolon/v1")       # hedged signing (FIPS 204 default)
     return { g, ed, ml }
 
 Verify(bundle, label, msg, sig):
-    SG-1  sig decodes strictly; g = bundle.g (GN-3, an unknown g is crypto.ErrGeneration); |ed| = 64, |ml| = 3309
+    SG-1  sig decodes strictly; g = bundle.g (GN-3, an unknown g is crypto.ErrGeneration); |ed| = 64, |ml| = 4627
     SG-2  Ed25519.Verify(bundle.sig_ed, m, ed) with canonical S (S < L) and canonical R encoding (Go default,
           cofactorless)
-    SG-3  ML-DSA-65.Verify(bundle.sig_ml, m, ml, ctx = "symbolon/v1")
+    SG-3  ML-DSA-87.Verify(bundle.sig_ml, m, ml, ctx = "symbolon/v1")
     SG-4  both verify; otherwise fail with crypto.ErrSignature
 ```
 
@@ -221,7 +221,7 @@ SessionVerify(pk, label, msg, sig):
 ## 7. Key bundles and key identifiers (A6, A9)
 
 ```
-Bundle = { g: 1, sig_ed: bytes(32), sig_ml: bytes(1952), kem: bytes(1216) } # kem = X-Wing public key: ek_ML-KEM ‖ pk_X25519
+Bundle = { g: 1, sig_ed: bytes(32), sig_ml: bytes(2592), kem: bytes(1665) } # kem = ek_ML-KEM (1568) ‖ uncompressed P-384 point (97)
 kid    = H(LABEL("kid") ‖ CBOR(Bundle))                                     # 32 bytes, always the full hash
 ```
 
@@ -231,42 +231,42 @@ Bundle validation (on every bundle taken from the server, a log, a pairing messa
   unknown one is `crypto.ErrGeneration`), exact lengths.
 - BV-2: `sig_ed` is the canonical encoding of a curve point (re-encoding equals the input) and the point is not of
   small order (`[8]A ≠ identity`, checked with `filippo.io/edwards25519`) (A5).
-- BV-3: `sig_ml` is a valid ML-DSA-65 public key encoding (FIPS 204 `pkDecode`).
-- BV-4: the first 1184 bytes of `kem` pass the ML-KEM-768 encapsulation-key check (FIPS 203 §7.2); the last 32 bytes
-  are the canonical encoding of an X25519 u-coordinate (bit 255 clear and u < 2^255 − 19, i.e. re-encoding equals the
-  input, as for BV-2; X25519 itself ignores bit 255 and reduces u, so every other encoding is a second bundle, with
-  another kid, of the same key) and not of low order (an exchange with a cofactor-multiple scalar does not yield
-  zero). Twist points pass (X25519 is twist-secure). Checked against Wycheproof and NIST ACVP in
-  `spec/test-vectors/external/` (OI-302).
+- BV-3: `sig_ml` is a valid ML-DSA-87 public key encoding (FIPS 204 `pkDecode`).
+- BV-4: the first 1568 bytes of `kem` pass the ML-KEM-1024 encapsulation-key check (FIPS 203 §7.2); the last 97 bytes
+  are the uncompressed encoding `0x04 ‖ x ‖ y` of a point on P-384 with x, y < p. No other encoding of the point
+  (compressed, hybrid) passes, so one key has one bundle and one kid; the curve has cofactor 1, so there are no
+  low-order points. Checked against Wycheproof and NIST ACVP in `spec/test-vectors/external/` (OI-302).
 - BV-5: a failing bundle is rejected with `crypto.ErrPublicKey`; nothing derived from it is used.
 
-**Key seeds (A9).** All private keys of a bundle come from a 160-byte seed:
+**Key seeds (A9).** All private keys of a bundle come from a 176-byte seed:
 
 ```
 seed[0:32]    Ed25519 private seed
-seed[32:64]   ML-DSA-65 seed ξ (FIPS 204 KeyGen_internal)
-seed[64:128]  ML-KEM-768 seed d ‖ z (FIPS 203 KeyGen_internal)
-seed[128:160] X25519 private key (clamped as usual by X25519)
+seed[32:64]   ML-DSA-87 seed ξ (FIPS 204 KeyGen_internal)
+seed[64:128]  ML-KEM-1024 seed d ‖ z (FIPS 203 KeyGen_internal)
+seed[128:176] P-384 private key, big-endian, in [1, n − 1]
 ```
 
 - Derived authorities (PRF passkeys, recovery codes, pairing): `seed = HKDF(ikm = secret, salt = authority_id,
-  info = LABEL("authority-seed"), L = 160)`; `secret` is at least 16 bytes.
-- Random key holders (device authorities, identity epochs, machines): `seed = random(160)`. The seed is the stored
+  info = LABEL("authority-seed"), L = 176)`; `secret` is at least 16 bytes.
+- Random key holders (device authorities, identity epochs, machines): `seed = random(176)`. The seed is the stored
   private material (02 §11).
-- The X-Wing private key is assembled from the ML-KEM and X25519 components (A9) with Go's
-  `hpke.NewHybridPrivateKey`, not from a 32-byte X-Wing seed (OI-15, decided).
+- A seed whose P-384 part is out of range is refused with `crypto.ErrKeySize`. A random or derived seed has one with
+  probability about 2^-194, so there is no second try.
+- The KEM private key is assembled from the ML-KEM and P-384 components (A9) with Go's
+  `hpke.NewHybridPrivateKey`, not from the 32-byte seed of the KEM (OI-15, decided).
 
 ## 8. HPKE (A7)
 
 Base mode, single shot: `enc, ctx = SetupBaseS(pk, info)`, `ct = ctx.Seal(aad, pt)` (Go: `hpke.NewSender(pk, KDF,
-AEAD, info)` then `Seal(aad, pt)`). Each context seals exactly one message. `enc` is 1120 bytes. HPKE is never used
+AEAD, info)` then `Seal(aad, pt)`). Each context seals exactly one message. `enc` is 1665 bytes. HPKE is never used
 alone for key material between principals: every use goes through SC (§9) except inbound request-link submissions
 (05 §13, explicit R11 exception).
 
 Request links use a second suite because their submitter page has only WebCrypto (18 §2, RL-20): suite 1 is
 DHKEM(X25519, HKDF-SHA256) (`0x0020`), HKDF-SHA256, AES-256-GCM, base mode, single shot, `enc` 32 bytes (Go:
-`crypto.RequestSeal`/`RequestOpen`; vectors in `request-link.json`). It is used for nothing else. X-Wing replaces it
-on the page when WebCrypto ships the hybrid KEM in every engine (OI-11).
+`crypto.RequestSeal`/`RequestOpen`; vectors in `request-link.json`). It is used for nothing else. A hybrid suite
+replaces it on the page when WebCrypto ships the hybrid KEM in every engine (OI-11).
 
 ## 9. Signcryption `SC` (A8, rule R11)
 
@@ -274,7 +274,7 @@ Public-key encryption does not authenticate the sender (paper §6). The sender s
 names the recipient (no surreptitious forwarding); the HPKE info names the sender.
 
 ```
-Envelope = { g: 1, sender: bytes(32), recipient: bytes(32), ctx: bytes, enc: bytes(1120), ct: bytes }
+Envelope = { g: 1, sender: bytes(32), recipient: bytes(32), ctx: bytes, enc: bytes(1665), ct: bytes }
            # ctx = CBOR(ctx map), embedded as byte string
 
 SC.Seal(sender_keys, recipient_bundle, ctxmap, payload):           # payload: bytes

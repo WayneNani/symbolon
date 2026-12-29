@@ -36,7 +36,7 @@ AuthorityRecord (kind "emergency") = { id, kind: "emergency", bundle, name, bind
   account; `wait` (seconds) in `[259 200, 7 776 000]` (3 to 90 days; clients default to 14 days). Trustee `i`
   (position `0…n−1` in the list) holds the share with index `x = i + 1`.
 - EA-3: `S = random(32)`; the authority keys are `A9(S, id)` like a recovery code (`seed = HKDF(ikm = S, salt = id,
-  info = LABEL("authority-seed"), L = 160)`, 02 §3.3) and the record carries `bind` (02 §3.4, AB-1) with kind
+  info = LABEL("authority-seed"), L = 176)`, 02 §3.3) and the record carries `bind` (02 §3.4, AB-1) with kind
   `emergency`.
 - EA-4: the owner's device appends `add-authority` with the record (any active authority other than an emergency
   authority may sign it, AL-13) and seals the AK envelope to the emergency bundle (AL-3). Rotations then seal every

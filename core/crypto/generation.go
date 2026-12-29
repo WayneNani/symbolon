@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"crypto"
 	"crypto/ecdh"
 	"crypto/hpke"
 	"crypto/mldsa"
@@ -22,11 +23,9 @@ type suite struct {
 	seedSize int
 	// encSize is the size of the KEM's encapsulated key (EncSize in generation 1).
 	encSize int
-	// kemKey builds the KEM private key from the KEM part of a seed (seed[64:seedSize]), which has the right size.
-	kemKey func(seed []byte) hpke.PrivateKey
-	// weakKEM reports a KEM public key that parses but must be refused (BV-4: a non-canonical encoding or a
-	// low-order point of X25519).
-	weakKEM func(pub []byte) bool
+	// kemKey builds the KEM private key from the KEM part of a seed (seed[64:seedSize]), which has the right size. It
+	// fails only for a curve scalar out of range (hybridKEMKey).
+	kemKey func(seed []byte) (hpke.PrivateKey, error)
 }
 
 // label returns this generation's LABEL(x) (A1): the generation's prefix ‖ x.
@@ -35,25 +34,29 @@ func (s *suite) label(x string) []byte { return append([]byte(s.prefix), x...) }
 // mldsaContext returns the ML-DSA context string: the prefix without its trailing "/" ("symbolon/v1").
 func (s *suite) mldsaContext() string { return strings.TrimSuffix(s.prefix, "/") }
 
-// gen1 is generation 1 (01 §1 table): Ed25519 + ML-DSA-65, X-Wing (ML-KEM-768 + X25519) with HKDF-SHA-256 and
-// ChaCha20-Poly1305, labels "symbolon/v1/…", a 160-byte seed.
+// gen1 is generation 1 (01 §1 table): Ed25519 + ML-DSA-87, MLKEM1024-P384 (ML-KEM-1024 + P-384) with HKDF-SHA-256 and
+// ChaCha20-Poly1305, labels "symbolon/v1/…", a 176-byte seed.
 var gen1 = &suite{
 	g:        Generation,
 	prefix:   labelPrefix,
-	mldsa:    mldsa.MLDSA65(),
-	kem:      hpke.MLKEM768X25519(),
+	mldsa:    mldsa.MLDSA87(),
+	kem:      hpke.MLKEM1024P384(),
 	aead:     hpke.ChaCha20Poly1305(),
 	seedSize: AuthoritySeedSize,
 	encSize:  EncSize,
-	kemKey: func(seed []byte) hpke.PrivateKey {
-		dk := must(mlkem.NewDecapsulationKey768(seed[:mlkemSeedEnd-mldsaSeedEnd]))
-		x := must(ecdh.X25519().NewPrivateKey(seed[mlkemSeedEnd-mldsaSeedEnd:]))
-		return must(hpke.NewHybridPrivateKey(dk, x))
+	kemKey: func(seed []byte) (hpke.PrivateKey, error) {
+		return hybridKEMKey(must(mlkem.NewDecapsulationKey1024(seed[:mlkemSeedSize])), ecdh.P384(), seed[mlkemSeedSize:])
 	},
-	weakKEM: func(pub []byte) bool {
-		x := pub[len(pub)-x25519Size:]
-		return !x25519Canonical(x) || x25519LowOrder(x)
-	},
+}
+
+// hybridKEMKey combines an ML-KEM key with the scalar of its NIST curve. A scalar outside [1, n−1] is ErrKeySize: a
+// random or derived seed never has one (probability 2^-194 for P-384), a seed that someone else chose may.
+func hybridKEMKey(pq crypto.Decapsulator, curve ecdh.Curve, scalar []byte) (hpke.PrivateKey, error) {
+	t, err := curve.NewPrivateKey(scalar)
+	if err != nil {
+		return nil, ErrKeySize
+	}
+	return must(hpke.NewHybridPrivateKey(pq, t)), nil
 }
 
 // suites lists the generations this build implements, generation 1 first. A build with the tag symbolon_testgen
@@ -81,7 +84,7 @@ func Generations() []uint64 {
 	return out
 }
 
-// AuthoritySeedSizeOf returns the size of the authority seed of generation g (01 §7: 160 bytes in generation 1),
+// AuthoritySeedSizeOf returns the size of the authority seed of generation g (01 §7: 176 bytes in generation 1),
 // or ErrGeneration for a generation this build does not implement.
 func AuthoritySeedSizeOf(g uint64) (int, error) {
 	s, err := suiteOf(g)

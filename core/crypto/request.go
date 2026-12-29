@@ -8,7 +8,7 @@ import (
 
 // Request links (spec 18 §2, §6, RL-20) use HPKE suite 1: base mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256
 // and AES-256-GCM, because their submitter page has only WebCrypto (no ML-KEM, no ChaCha20-Poly1305). It is used for
-// nothing else; every other HPKE use is X-Wing (A7, hpke.go).
+// nothing else; every other HPKE use is MLKEM1024-P384 (A7, hpke.go).
 
 // Sizes of request-link suite 1.
 const (

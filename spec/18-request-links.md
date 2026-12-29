@@ -33,11 +33,11 @@ meaning they had in 05 §13 of draft 1 (RL-1 and RL-3 are sharpened below). Form
 | Expiry, submission limit, revocation, lock, no replay of a stored submission | link observers, honest server | **server-enforced only** (as SL-3). A malicious server can accept more submissions, accept after expiry or replay a stored submission; it still cannot read or change one |
 | Availability | – | none |
 | The page the submitter runs | a malicious server | **not guaranteed**: the server serves the page and could serve JavaScript that sends the typed secret elsewhere (R10, accepted risk limited to that one submission; mitigations as 08 §7) |
-| Post-quantum confidentiality | a future quantum attacker who stored submissions | **partly** (§2, RL-20): v1 uses X25519 in the browser, not X-Wing. The attacker also needs the link, because the public key travels only inside the sealed form |
+| Post-quantum confidentiality | a future quantum attacker who stored submissions | **partly** (§2, RL-20): v1 uses X25519 in the browser, not the hybrid KEM. The attacker also needs the link, because the public key travels only inside the sealed form |
 
 ## 2. Decision: X25519 in the browser, post-quantum gap documented (RL-20, OI-11)
 
-Everything else in Symbolon uses X-Wing (ML-KEM-768 + X25519, A7). The submitter page runs in an arbitrary browser
+Everything else in Symbolon uses MLKEM1024-P384 (ML-KEM-1024 + P-384, A7). The submitter page runs in an arbitrary browser
 and has no third-party code (SL-1, review A13). State of WebCrypto in November 2026:
 
 | Engine | X25519 (`deriveBits`) | ML-KEM / hybrid KEM (`encapsulateBits`) |

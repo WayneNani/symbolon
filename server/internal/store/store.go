@@ -95,9 +95,10 @@ func Open(ctx context.Context, url string, requireTLS bool) (*Store, error) {
 			return nil, err
 		}
 	}
-	// pgx's default grows with the CPU count; set pool_max_conns in the URL to change it.
+	// pgx's default grows with the CPU count; set pool_max_conns in the URL to change it. A write holds its connection
+	// until the disk confirms: with 10, requests waited for one at 320 operations per second (make load-test).
 	if !strings.Contains(url, "pool_max_conns") {
-		cfg.MaxConns = 10
+		cfg.MaxConns = 20
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

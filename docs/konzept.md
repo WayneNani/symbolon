@@ -22,7 +22,7 @@ Stand 2026-11-22, dritte Fassung: abgeglichen mit dem Review von Entwurf 0 der S
   Client in direkte Freigaben auflöst. Das steht in signierten, verketteten Logs; für kritische Änderungen im Team gibt
   es ab Phase 3 ein Admin-Quorum. Öffentliche Schlüssel werden per Sicherheitsnummer, eigener CA oder Transparenz-Log
   geprüft.
-- **Post-Quanten:** Schlüsselaustausch **und Signaturen** ab v1 hybrid (ML-KEM-768, ML-DSA-65), siehe 4.1.
+- **Post-Quanten:** Schlüsselaustausch **und Signaturen** ab v1 hybrid (ML-KEM-1024, ML-DSA-87), siehe 4.1.
 - **Paper:** Alle Gegenmaßnahmen des ETH-Papers (AE, KS, AD, PKA, SC) sind abgebildet. Was offen bleibt, ist in
   Abschnitt 3 benannt.
 - **Zielgruppe und Plattformen (entschieden):** du selbst, Familie und Team auf einer Instanz. Plattformen: macOS,
@@ -183,7 +183,7 @@ und PBKDF. Hier gibt es kein Passwort, deshalb fällt die ganze Klasse der KDF-A
 ## 4. Schlüsselhierarchie
 
 ```
-Autoritäten (je ein Schlüsselbündel: Ed25519 + ML-DSA-65, X-Wing)
+Autoritäten (je ein Schlüsselbündel: Ed25519 + ML-DSA-87, ML-KEM-1024 + P-384)
   Gerät (Schlüssel zufällig, geschützt durch Hardware-KEK)
   PRF-Passkey (Schlüssel aus dem PRF-Geheimnis abgeleitet)
   Recovery-Code (Schlüssel aus den 130 Bit des Codes abgeleitet)
@@ -218,8 +218,8 @@ Zwei Bedrohungen sind zu unterscheiden:
 | Symmetrisch (AEAD mit 256 Bit, HKDF, HMAC), Recovery-Kit | – | Sicher. Grover halbiert die Stärke nur auf 128 Bit |
 | Passkey-PRF | HMAC im Authenticator | Sicher, liefert ein symmetrisches Geheimnis |
 | Passkey-Anmeldung | ECDSA P-256 | Nicht PQ-sicher, dient aber nur der Anmeldung; später speichern hilft dem Angreifer nichts. Umstellen, sobald FIDO PQ-Passkeys standardisiert |
-| Teilen, Gerätekopplung, Freigabe für Maschinen und Gruppen | HPKE mit X25519 + ML-KEM-768 | **PQ-sicher ab v1** |
-| Signaturen (Logs, Einträge, Köpfe, Signcryption) | Ed25519 **und** ML-DSA-65, beide müssen gelten | **PQ-sicher ab v1.** Größe: eine Signatur etwa 3,4 KB, ein Schlüsselbündel etwa 3,2 KB. Für Familie und Team tragbar |
+| Teilen, Gerätekopplung, Freigabe für Maschinen und Gruppen | HPKE mit P-384 + ML-KEM-1024 | **PQ-sicher ab v1** |
+| Signaturen (Logs, Einträge, Köpfe, Signcryption) | Ed25519 **und** ML-DSA-87, beide müssen gelten | **PQ-sicher ab v1.** Größe: eine Signatur etwa 4,7 KB, ein Schlüsselbündel etwa 4,3 KB. Für Familie und Team tragbar |
 | Geräte-KEK | P-256 in Secure Enclave, StrongBox oder TPM | Schützt nur lokal gespeicherte Schlüssel und verlässt das Gerät nie. Die Schlüssel der Geräte-Autorität selbst sind hybrid |
 | Transport | TLS mit X25519MLKEM768 | Go und aktuelle Browser handeln das standardmäßig aus |
 | Transparenz-Log, Hashketten, Merkle-Bäume | SHA-256 | Sicher |
@@ -381,9 +381,9 @@ nur ohne Admin-Hintertür. OIDC brächte für uns nur noch:
 | Hash, KDF, MAC | SHA-256, HKDF-SHA-256, HMAC-SHA-256. Alle Labels haben die Form `symbolon/v1/<zweck>` |
 | AEAD | **CAEAD:** XChaCha20-Poly1305 mit UtC-Transformation. Aus Schlüssel, Nonce, Label und Hash der AD entstehen per HKDF ein Commitment und der eigentliche Schlüssel. Format `Nonce (24) ‖ Commitment (32) ‖ Chiffrat`. Bindet Schlüssel, Zweck und Kontext |
 | Schlüssel wickeln | CAEAD mit Label `wrap/<zweck>` und einer AD, die ID und Epoche des Schlüssels enthält |
-| Signatur | **Ed25519 und ML-DSA-65**, beide müssen gelten. Ed25519 streng geprüft (kanonisches S, keine Schlüssel kleiner Ordnung) |
-| Schlüsselbündel | Ed25519, ML-DSA-65 und X-Wing; Kennung (`kid`) = voller SHA-256 über das Bündel |
-| Asymmetrisch | HPKE (RFC 9180) im Base-Modus, KEM X-Wing (ML-KEM-768 + X25519), HKDF-SHA-256, ChaCha20-Poly1305 |
+| Signatur | **Ed25519 und ML-DSA-87**, beide müssen gelten. Ed25519 streng geprüft (kanonisches S, keine Schlüssel kleiner Ordnung) |
+| Schlüsselbündel | Ed25519, ML-DSA-87 und ML-KEM-1024 + P-384; Kennung (`kid`) = voller SHA-256 über das Bündel |
+| Asymmetrisch | HPKE (RFC 9180) im Base-Modus, KEM MLKEM1024-P384 (ML-KEM-1024 + P-384), HKDF-SHA-256, ChaCha20-Poly1305 |
 | Signcryption | Absender signiert Kontext, Absender, Empfänger und Hash der Nutzlast; HPKE bindet Absender und Kontext. Der Empfänger prüft die Signatur mit dem erwarteten Absender (R11) |
 | Kodierung | deterministisches CBOR; Text muss schon NFC sein |
 | Zufall | `crypto/rand` |
@@ -624,7 +624,7 @@ Routers.
    **Post-Quanten:** Die Seite verschlüsselt mit X25519 (HPKE), weil WebCrypto im November 2026 ML-KEM nur hinter
    Schaltern in Chrome und Firefox kennt und Safari gar nicht; fremder Gitter-Code auf dieser einzigen Webseite
    wäre die größere Gefahr (Entscheidung 2026-11-24). Wer gespeicherte Einreichungen später mit einem Quantenrechner
-   angreift, braucht zusätzlich den Link. X-Wing kommt, sobald alle Browser es von Haus aus können.
+   angreift, braucht zusätzlich den Link. Ein hybrides Verfahren kommt, sobald alle Browser es von Haus aus können.
 4. Der Externe füllt die Felder aus. Die Seite verschlüsselt im Browser direkt an deinen Anfrage-Schlüssel. Der Server
    sieht nur Chiffrat.
 5. Du bekommst eine Meldung. Die Einreichung landet in einem Posteingang; du prüfst sie und übernimmst sie per Klick

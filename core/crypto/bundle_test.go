@@ -2,11 +2,8 @@ package crypto
 
 import (
 	"bytes"
-	"encoding/hex"
-	"errors"
+	"crypto/mlkem"
 	"testing"
-
-	"github.com/WayneNani/symbolon/core/cbor"
 )
 
 // Ed25519 encodings used by the negative cases.
@@ -39,10 +36,16 @@ func TestParseBundle(t *testing.T) {
 	enc := func(ed, ml, kem []byte) []byte {
 		return mustCBOR(t, bundleWire{G: Generation, SigEd: ed, SigML: ml, KEM: kem})
 	}
-	lowX := bytes.Clone(kem)
-	copy(lowX[KEMPublicKeySize-x25519Size:], make([]byte, x25519Size))
-	highX := bytes.Clone(kem)
-	highX[KEMPublicKeySize-1] |= 0x80
+	point := kem[mlkem.EncapsulationKeySize1024:]
+	withPoint := func(p []byte) []byte {
+		return enc(ed, ml, append(bytes.Clone(kem[:mlkem.EncapsulationKeySize1024]), p...))
+	}
+	offCurve := bytes.Clone(point)
+	offCurve[len(offCurve)-1] ^= 1
+	unreduced := bytes.Clone(point)
+	copy(unreduced[1:49], bytes.Repeat([]byte{0xff}, 48)) // x ≥ p
+	hybrid := bytes.Clone(point)
+	hybrid[0] = 0x06 | point[96]&1 // the X9.62 hybrid form of the same point
 	badML := bytes.Clone(kem)
 	for i := range 8 {
 		badML[i] = 0xff
@@ -71,10 +74,13 @@ func TestParseBundle(t *testing.T) {
 		{"ed non-canonical", enc(unhex(t, edNonCanonical), ml, kem), ErrPublicKey},
 		{"ed not on curve", enc(unhex(t, edNotOnCurve), ml, kem), ErrPublicKey},
 		{"ml short", enc(ed, ml[:100], kem), ErrPublicKey},
-		{"kem short", enc(ed, ml, kem[:1215]), ErrPublicKey},
+		{"kem short", enc(ed, ml, kem[:KEMPublicKeySize-1]), ErrPublicKey},
 		{"kem invalid ml-kem key", enc(ed, ml, badML), ErrPublicKey},
-		{"kem low-order x25519", enc(ed, ml, lowX), ErrPublicKey},
-		{"kem non-canonical x25519", enc(ed, ml, highX), ErrPublicKey},
+		{"kem point off the curve", withPoint(offCurve), ErrPublicKey},
+		{"kem point not reduced", withPoint(unreduced), ErrPublicKey},
+		{"kem point in hybrid form", withPoint(hybrid), ErrPublicKey},
+		{"kem point zero", withPoint(make([]byte, 97)), ErrPublicKey},
+		{"kem point at infinity", withPoint([]byte{0}), ErrPublicKey},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -147,60 +153,8 @@ func TestX25519LowOrder(t *testing.T) {
 			t.Fatalf("%s not detected", h)
 		}
 	}
-	a, _, _, _ := fixtures(t)
-	kem := a.Bundle().KEMPublicKey()
-	if x25519LowOrder(kem[KEMPublicKeySize-x25519Size:]) {
-		t.Fatal("valid point flagged")
-	}
-}
-
-// TestX25519Canonical (01 BV-4): the top bit is clear and u < p = 2^255 − 19, at the boundaries.
-func TestX25519Canonical(t *testing.T) {
-	u := func(s string) []byte {
-		b, err := hex.DecodeString(s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
-	cases := []struct {
-		name string
-		in   string
-		want bool
-	}{
-		{"zero", "0000000000000000000000000000000000000000000000000000000000000000", true},
-		{"base point", "0900000000000000000000000000000000000000000000000000000000000000", true},
-		{"top bit", "0900000000000000000000000000000000000000000000000000000000000080", false},
-		{"0x7e top byte", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7e", true},
-		{"p − 1", "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", true},
-		{"p", "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", false},
-		{"p + 9", "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", false},
-		{"2^255 − 1", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", false},
-		{"below p, byte 1", "fffeffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f", true},
-		{"below p, byte 30", "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffef7f", true},
-	}
-	for _, c := range cases {
-		if got := x25519Canonical(u(c.in)); got != c.want {
-			t.Errorf("%s: %v", c.name, got)
-		}
-	}
-	// The same key with the top bit set parses as the same key under crypto/ecdh, but ParseBundle refuses it.
-	b := GenerateAuthorityKeys().Bundle()
-	kem := b.KEMPublicKey()
-	kem[len(kem)-1] |= 0x80
-	enc := must(cbor.Marshal(bundleWire{G: Generation, SigEd: b.Ed25519PublicKey(), SigML: b.MLDSAPublicKey(), KEM: kem}))
-	if _, err := ParseBundle(enc); !errors.Is(err, ErrPublicKey) {
-		t.Fatalf("top bit: %v", err)
-	}
-	// A non-canonical encoding of a low-order point (u = 0 with the top bit set) fails both checks of BV-4 at once;
-	// ParseBundle refuses it too (the generation's weakKEM is an OR, not an exclusive OR).
-	x := u("0000000000000000000000000000000000000000000000000000000000000080")
-	if x25519Canonical(x) || !x25519LowOrder(x) {
-		t.Fatal("u = 0 with the top bit: expected non-canonical and low order")
-	}
-	copy(kem[len(kem)-x25519Size:], x)
-	enc = must(cbor.Marshal(bundleWire{G: Generation, SigEd: b.Ed25519PublicKey(), SigML: b.MLDSAPublicKey(), KEM: kem}))
-	if _, err := ParseBundle(enc); !errors.Is(err, ErrPublicKey) {
-		t.Fatalf("non-canonical low-order point: %v", err)
+	base := append([]byte{9}, make([]byte, 31)...)
+	if x25519LowOrder(base) {
+		t.Fatal("base point flagged")
 	}
 }

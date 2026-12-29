@@ -36,8 +36,8 @@ can repair. Rules are `CM-`, worst cases `W-`.
 | SHA-256 in the transparency tree (RFC 9162, 20) | tree heads, inclusion and consistency proofs | none | the tree's origin; a new hash needs a new tree |
 | HKDF-SHA-256, HMAC-SHA-256 | every key derivation, CAEAD commitment, `MAC` (`bind`, pairing, gossip) | none | the object that uses the key (GN-6) |
 | XChaCha20-Poly1305 in CAEAD | items, wraps (identity seeds, `ak-prev`), client state, attachments, export | none | CAEAD byte `g` |
-| Ed25519 + ML-DSA-65 | every signature: log entries, items, heads, SC | each other | `Signature.g`, `Bundle.g` |
-| X-Wing (ML-KEM-768 + X25519) as HPKE KEM | every envelope (AK, TK, pairing, shamir shares) | each other | `Envelope.g`, `Bundle.g` |
+| Ed25519 + ML-DSA-87 | every signature: log entries, items, heads, SC | each other | `Signature.g`, `Bundle.g` |
+| MLKEM1024-P384 (ML-KEM-1024 + P-384) as HPKE KEM | every envelope (AK, TK, pairing, shamir shares) | each other | `Envelope.g`, `Bundle.g` |
 | HKDF-SHA-256 and ChaCha20-Poly1305 inside HPKE | the same envelopes | **none** | `Envelope.g` |
 | Shamir over GF(2^8) (12) | emergency shares | information-theoretic | inside envelopes |
 | AES-256-GCM in CAEAD-GCM, PBKDF2 | share links, request forms, extension messages (08, 18, 14) | none | CAEAD-GCM byte `g`; PBKDF2 parameters by the link `mode` |
@@ -65,9 +65,9 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
 
 | Case | Past confidentiality | Future confidentiality | Integrity | Response |
 |---|---|---|---|---|
-| W-Q quantum computer (X25519, Ed25519, P-256, RSA fall) | request submissions | request submissions until suite 2 | holds, except the update channel | planned; update channel out of band until its switch (16 §10) |
-| W-MK ML-KEM-768 broken | holds until W-Q | holds until W-Q | holds | planned, before W-Q |
-| W-MD ML-DSA-65 broken | – | – | holds until W-Q | planned, before W-Q |
+| W-Q quantum computer (X25519, Ed25519, P-256, P-384, RSA fall) | request submissions | request submissions until suite 2 | holds, except the update channel | planned; update channel out of band until its switch (16 §10) |
+| W-MK ML-KEM-1024 broken | holds until W-Q | holds until W-Q | holds | planned, before W-Q |
+| W-MD ML-DSA-87 broken | – | – | holds until W-Q | planned, before W-Q |
 | W-K both KEM components | **lost** | lost until recovery | **lost** (identity keys, emergency access) | emergency |
 | W-S both signature schemes | holds | at risk until freeze | **lost** | emergency, re-confirmation, out-of-band update |
 | W-H SHA-256 collisions | holds | holds | weakened | planned, re-hash |
@@ -90,7 +90,7 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
 ### W-Q A quantum computer
 
 - **Exploits:** anyone with such a machine; against stored data, the holders.
-- **Effect:** the hybrids hold: ML-KEM-768 keeps envelopes confidential, ML-DSA-65 keeps signatures unforgeable (SG-4).
+- **Effect:** the hybrids hold: ML-KEM-1024 keeps envelopes confidential, ML-DSA-87 keeps signatures unforgeable (SG-4).
   Classical-only places break:
   - request-link submissions (suite 1, X25519): every recorded submission is readable, also after the link expired
     or was deleted, if the holder kept it, and new submissions until suite 2 exists;
@@ -117,17 +117,17 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   generation.
 - **Remains:** request submissions recorded before suite 2.
 
-### W-MK ML-KEM-768 broken, X25519 holds
+### W-MK ML-KEM-1024 broken, P-384 holds
 
 - **Exploits:** holders, with classical computers.
-- **Effect:** none today: X-Wing needs both. Everything stored is now protected by X25519 alone and falls at W-Q
+- **Effect:** none today: the KEM needs both. Everything stored is now protected by P-384 alone and falls at W-Q
   (harvest now, decrypt later).
 - **Response:** a planned generation `g+1` with another post-quantum KEM (§4), before W-Q is credible. No freeze.
 - **Remains:** every envelope written before the switch is readable at W-Q by whoever kept it; with it the AK and TK
   epochs it carried and every item those keys reach. Re-encryption (CM-12) helps only against holders that did not
   keep the old blobs.
 
-### W-MD ML-DSA-65 broken, Ed25519 holds
+### W-MD ML-DSA-87 broken, Ed25519 holds
 
 - **Effect:** none today; integrity rests on Ed25519 alone and falls at W-Q.
 - **Response:** a planned `g+1` with another post-quantum signature, before W-Q. Old entries need no re-signing: a
@@ -135,7 +135,7 @@ broken. "Holders" are everyone who holds stored ciphertexts or envelopes: the se
   pairing as in W-S.
 - **Remains:** nothing, if the switch completes before W-Q.
 - **Transparency log:** whether ML-DSA-44 falls with
-  ML-DSA-65 or alone, a co-signer with Ed25519 and ML-DSA-44 (Symbolon's own witness) holds through Ed25519 (AND,
+  ML-DSA-87 or alone, a co-signer with Ed25519 and ML-DSA-44 (Symbolon's own witness) holds through Ed25519 (AND,
   20 CO-1); a co-signer with an ML-DSA-44 key alone can be forged and is configured anew with another key.
 
 ### W-K Both KEM components broken
@@ -473,20 +473,22 @@ account. Before a real generation exists, a test generation (§6) exercises the 
 ## 6. Test generation
 
 - CM-17: a test-only generation (build tag, never in a release) uses different labels and different lengths (for
-  example ML-DSA-87 and ML-KEM-1024) so that every dispatch on `g`, every length check and every step of §4 runs in
+  example ML-DSA-65 and ML-KEM-768) so that every dispatch on `g`, every length check and every step of §4 runs in
   CI before a real generation is needed. Until it exists, the tags of 01 §1.1 are tested only for the rejection of
   unknown values.
 
   **Implemented (2026-12-21) for the underpinning, not for §4.** The tag `symbolon_testgen` adds generation 254 to
-  `core/crypto` (`GenerationTest`): ML-DSA-87 (context `symbolon/testgen-254`), HPKE with ML-KEM-1024 + P-384 and
-  AES-256-GCM, a 176-byte authority seed (Ed25519 32 ‖ ML-DSA 32 ‖ ML-KEM 64 ‖ P-384 48) and the label prefix
+  `core/crypto` (`GenerationTest`): ML-DSA-65 (context `symbolon/testgen-254`), HPKE with ML-KEM-768 + P-256 and
+  AES-256-GCM, a 160-byte authority seed (Ed25519 32 ‖ ML-DSA 32 ‖ ML-KEM 64 ‖ P-256 32) and the label prefix
   `symbolon/testgen-254/` for every label of 01 §1.2 (GN-7). SHA-256, HKDF and XChaCha20 in CAEAD stay; a change of
   hash (CM-13) is not exercised, and CAEAD-GCM (pages, 01 §5) stays generation 1. Every primitive dispatches on the
   generation through one table (`suiteOf`): a release has one entry, a test build two. Under the tag the tests of
   `core/crypto`, `core/account`, `core/sync`, `core/emergency`, `core/access`, the attack harness and the server's
   end-to-end tests (real API and Postgres) create their accounts in the test generation (`account.Options.Generation`);
   `core/account` adds accounts that mix both generations (`make test-testgen`, `make test-testgen-server`, CI).
-  Generation 1 output is unchanged byte for byte (test vectors).
+  Until 2026-12-28 the test generation had the larger sets that are generation 1 now (ML-DSA-87, ML-KEM-1024 + P-384);
+  the bounds below were found with them. The test generation is now the smaller one: a bound cut to generation 1 no
+  longer fails under the tag, so a new bound needs the room of CM-20 by review.
 
   Release guard: `scripts/build-release.sh` refuses build tags and refuses a binary that contains the label prefix
   (`TestGenerationMarker`); the tags `symbolon_testgen` and `production` (the desktop release build) do not compile
@@ -516,7 +518,7 @@ account. Before a real generation exists, a test generation (§6) exercises the 
   any log (sign-in, restore).
 - CM-20 (size bounds): bounds that apply before decoding leave room for every generation a release reads: 8192 bytes
   for a key bundle, a hybrid signature and an emergency request, in the client, the API contract and the schema.
-  Generation 1 needs at most about 3.4 KiB per bundle or signature, the test generation about 4.7 KiB. A new
+  Generation 1 needs at most about 4.9 KiB (an emergency request; a bundle 4.2 KiB, a signature 4.6 KiB). A new
   generation that exceeds them raises them in the release that reads it, together with the API and a migration.
 
 ## 7. Relation to other parts

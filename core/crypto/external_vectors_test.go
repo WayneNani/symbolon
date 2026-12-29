@@ -45,14 +45,14 @@ func parseParts(ed, ml, kem []byte) (*Bundle, error) {
 	return ParseBundle(encodeBundle(Generation, ed, ml, kem))
 }
 
-// TestExternalMLKEMKeyCheck runs the ML-KEM-768 encapsulation keys of Wycheproof (modulus overflow, unreduced
+// TestExternalMLKEMKeyCheck runs the ML-KEM-1024 encapsulation keys of Wycheproof (modulus overflow, unreduced
 // coefficients, wrong lengths, unusual matrices) and of ACVP (encapsulationKeyCheck) through ParseBundle (BV-4).
 func TestExternalMLKEMKeyCheck(t *testing.T) {
 	ed, ml, kem := bundleParts(t)
-	x := kem[KEMPublicKeySize-x25519Size:]
+	p := kem[mlkem.EncapsulationKeySize1024:]
 	check := func(name string, ek []byte, valid bool) {
 		t.Helper()
-		b, err := parseParts(ed, ml, append(bytes.Clone(ek), x...))
+		b, err := parseParts(ed, ml, append(bytes.Clone(ek), p...))
 		if !valid {
 			if !errors.Is(err, ErrPublicKey) {
 				t.Errorf("%s: invalid key: %v", name, err)
@@ -76,7 +76,7 @@ func TestExternalMLKEMKeyCheck(t *testing.T) {
 			}
 		}
 	}
-	loadExternal(t, "wycheproof/mlkem_768_encaps_ek.json", &wp)
+	loadExternal(t, "wycheproof/mlkem_1024_encaps_ek.json", &wp)
 	n, overflow := 0, 0
 	for _, g := range wp.TestGroups {
 		for _, tc := range g.Tests {
@@ -100,7 +100,7 @@ func TestExternalMLKEMKeyCheck(t *testing.T) {
 			TestPassed bool
 		}
 	}
-	loadExternal(t, "acvp/ml-kem-768-ekcheck.json", &acvp)
+	loadExternal(t, "acvp/ml-kem-1024-ekcheck.json", &acvp)
 	valid := 0
 	for _, tc := range acvp.Tests {
 		if tc.TestPassed {
@@ -113,54 +113,41 @@ func TestExternalMLKEMKeyCheck(t *testing.T) {
 	}
 }
 
-// TestExternalX25519InBundle runs every X25519 public key of Wycheproof through ParseBundle as the last 32 bytes of
-// kem (BV-4). Low-order points (shared secret zero) and non-canonical encodings (bit 255 set or u ≥ 2^255−19) are
-// rejected; points on the twist ("acceptable" in Wycheproof) are accepted: X25519 is twist-secure and X-Wing has no
-// further check.
-func TestExternalX25519InBundle(t *testing.T) {
+// TestExternalP384InBundle runs the P-384 points of Wycheproof through ParseBundle as the last 97 bytes of kem (BV-4):
+// points off the curve and other encodings, the compressed one included ("acceptable" in Wycheproof), are rejected.
+func TestExternalP384InBundle(t *testing.T) {
 	ed, ml, kem := bundleParts(t)
-	type group struct {
-		Tests []struct {
-			wpCase
-			Public string `json:"public"`
-			Shared string `json:"shared"`
-		} `json:"tests"`
-	}
-	f := loadWycheproof[group](t, "x25519_test.json")
-	seen := map[string]bool{}
-	low, nonCanonical, twist := 0, 0, 0
-	for _, g := range f.TestGroups {
-		for _, tc := range g.Tests {
-			if seen[tc.Public] {
-				continue
-			}
-			seen[tc.Public] = true
-			pub := hx(t, tc.Public)
-			k := append(bytes.Clone(kem[:KEMPublicKeySize-x25519Size]), pub...)
-			_, err := parseParts(ed, ml, k)
-			zero := tc.Shared == hex.EncodeToString(make([]byte, 32))
-			switch {
-			case zero:
-				low++
-				wantErr(t, err, ErrPublicKey)
-			case slices.Contains(tc.Flags, "NonCanonicalPublic"):
-				nonCanonical++
-				wantErr(t, err, ErrPublicKey)
-			default:
-				if slices.Contains(tc.Flags, "Twist") {
-					twist++
-				}
-				if err != nil {
-					t.Errorf("tc %d (%v): %v", tc.TcID, tc.Flags, err)
-				}
+	var f struct {
+		NumberOfTests int
+		TestGroups    []struct {
+			Tests []struct {
+				wpCase
+				Public string `json:"public"`
 			}
 		}
 	}
-	if low == 0 || nonCanonical == 0 || twist == 0 {
-		t.Fatalf("low order %d, non-canonical %d, twist %d", low, nonCanonical, twist)
+	loadExternal(t, "wycheproof/ecdh_secp384r1_ecpoint_public.json", &f)
+	n, off := 0, 0
+	for _, g := range f.TestGroups {
+		for _, tc := range g.Tests {
+			n++
+			k := append(bytes.Clone(kem[:mlkem.EncapsulationKeySize1024]), hx(t, tc.Public)...)
+			b, err := parseParts(ed, ml, k)
+			if tc.Result != "valid" {
+				wantErr(t, err, ErrPublicKey)
+				if slices.Contains(tc.Flags, "InvalidCurveAttack") {
+					off++
+				}
+				continue
+			}
+			if err != nil || !bytes.Equal(b.KEMPublicKey(), k) {
+				t.Errorf("tc %d (%s): %v", tc.TcID, tc.Comment, err)
+			}
+		}
 	}
-	t.Logf("%d distinct keys: %d low order and %d non-canonical rejected, %d twist points accepted", len(seen), low,
-		nonCanonical, twist)
+	if n != f.NumberOfTests || off == 0 || off == n {
+		t.Fatalf("ran %d of %d, %d off the curve", n, f.NumberOfTests, off)
+	}
 }
 
 // TestExternalEd25519InBundle runs every distinct Ed25519 public key of Wycheproof through ParseBundle (BV-2): it
@@ -195,7 +182,7 @@ func TestExternalEd25519InBundle(t *testing.T) {
 	}
 }
 
-// TestExternalMLDSAInBundle runs the ML-DSA-65 public keys of Wycheproof (wrong lengths, the all-zero key) and the
+// TestExternalMLDSAInBundle runs the ML-DSA-87 public keys of Wycheproof (wrong lengths, the all-zero key) and the
 // ACVP sigVer cases through ParseBundle (BV-3) and verifies the ACVP signatures with the key ParseBundle returns.
 func TestExternalMLDSAInBundle(t *testing.T) {
 	ed, _, kem := bundleParts(t)
@@ -203,7 +190,7 @@ func TestExternalMLDSAInBundle(t *testing.T) {
 		PublicKey string   `json:"publicKey"`
 		Tests     []wpCase `json:"tests"`
 	}
-	f := loadWycheproof[group](t, "mldsa_65_verify_test.json")
+	f := loadWycheproof[group](t, "mldsa_87_verify_test.json")
 	wrongLength, zero := 0, 0
 	for _, g := range f.TestGroups {
 		pk := hx(t, g.PublicKey)
@@ -213,7 +200,7 @@ func TestExternalMLDSAInBundle(t *testing.T) {
 			wrongLength++
 			wantErr(t, err, ErrPublicKey)
 		case err != nil:
-			t.Errorf("valid ML-DSA-65 key rejected: %v", err)
+			t.Errorf("valid ML-DSA-87 key rejected: %v", err)
 		case slices.ContainsFunc(g.Tests, func(c wpCase) bool { return slices.Contains(c.Flags, "ZeroPublicKey") }):
 			// ZeroPublicKey (t1 = 0): a valid encoding, accepted like any other key the holder chose.
 			zero++
@@ -229,7 +216,7 @@ func TestExternalMLDSAInBundle(t *testing.T) {
 			TestPassed                      bool
 		}
 	}
-	loadExternal(t, "acvp/ml-dsa-65-sigver.json", &acvp)
+	loadExternal(t, "acvp/ml-dsa-87-sigver.json", &acvp)
 	passed := 0
 	for _, tc := range acvp.Tests {
 		b, err := parseParts(ed, hx(t, tc.PK), kem)
@@ -250,7 +237,7 @@ func TestExternalMLDSAInBundle(t *testing.T) {
 }
 
 // TestExternalSeedLayout checks the A9 slots of AuthorityKeysFromSeed against ACVP key generation: ξ at seed[32:64]
-// gives the ML-DSA-65 key of ACVP, d ‖ z at seed[64:128] the ML-KEM-768 key of ACVP and Wycheproof.
+// gives the ML-DSA-87 key of ACVP, d ‖ z at seed[64:128] the ML-KEM-1024 key of ACVP and Wycheproof.
 func TestExternalSeedLayout(t *testing.T) {
 	var dsa struct {
 		Tests []struct {
@@ -273,9 +260,9 @@ func TestExternalSeedLayout(t *testing.T) {
 			}
 		}
 	}
-	loadExternal(t, "acvp/ml-dsa-65-keygen.json", &dsa)
-	loadExternal(t, "acvp/ml-kem-768-keygen.json", &kem)
-	loadExternal(t, "wycheproof/mlkem_768_keygen_seed.json", &wp)
+	loadExternal(t, "acvp/ml-dsa-87-keygen.json", &dsa)
+	loadExternal(t, "acvp/ml-kem-1024-keygen.json", &kem)
+	loadExternal(t, "wycheproof/mlkem_1024_keygen_seed.json", &wp)
 	type keyCase struct{ xi, dz, pk, ek []byte }
 	var cases []keyCase
 	for i := range max(len(dsa.Tests), len(kem.Tests)) {
@@ -297,18 +284,18 @@ func TestExternalSeedLayout(t *testing.T) {
 		t.Fatalf("only %d cases", len(cases))
 	}
 	for i, c := range cases {
-		seed := bytes.Repeat([]byte{byte(i)}, AuthoritySeedSize)
+		seed := bytes.Repeat([]byte{byte(i + 1)}, AuthoritySeedSize) // not 0: the P-384 scalar must be in range
 		copy(seed[edSeedEnd:mldsaSeedEnd], c.xi)
-		copy(seed[mldsaSeedEnd:mlkemSeedEnd], c.dz)
+		copy(seed[mldsaSeedEnd:mldsaSeedEnd+mlkemSeedSize], c.dz)
 		k, err := AuthorityKeysFromSeed(seed)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if c.pk != nil && !bytes.Equal(k.Bundle().MLDSAPublicKey(), c.pk) {
-			t.Errorf("case %d: ML-DSA-65 key differs", i)
+			t.Errorf("case %d: ML-DSA-87 key differs", i)
 		}
 		if c.ek != nil && !bytes.Equal(k.Bundle().KEMPublicKey()[:len(c.ek)], c.ek) {
-			t.Errorf("case %d: ML-KEM-768 key differs", i)
+			t.Errorf("case %d: ML-KEM-1024 key differs", i)
 		}
 	}
 }
@@ -319,8 +306,8 @@ func TestExternalSeedLayout(t *testing.T) {
 func TestExternalHybridNonCanonical(t *testing.T) {
 	a, _, _, _ := fixtures(t)
 	msg := []byte("external vectors")
-	// ML-DSA-65 hint section: ω = 55 index bytes, then k = 6 cumulative counts (FIPS 204 HintBitPack).
-	const omega, k = 55, 6
+	// ML-DSA-87 hint section: ω = 75 index bytes, then k = 8 cumulative counts (FIPS 204 HintBitPack).
+	const omega, k = 75, 8
 	// Signing is hedged, so the hint layout differs per signature. Both ML-DSA cases need a free index byte after
 	// the last hint and one polynomial with two hints; sign again until a signature has both (a few tries at most).
 	var sig *Signature
@@ -378,7 +365,7 @@ func TestExternalHybridNonCanonical(t *testing.T) {
 
 // TestExternalHPKEOpen runs Wycheproof's HPKE decryption cases of the suite ML-KEM-768, HKDF-SHA256,
 // ChaCha20Poly1305 through hpkeOpen. The suite differs from A7 in the KEM only; KDF, AEAD and the single-use key
-// schedule are those of X-Wing, so the cases cover the wrapper (info and aad binding, truncated and modified
+// schedule are those of Symbolon, so the cases cover the wrapper (info and aad binding, truncated and modified
 // ciphertexts, wrong enc lengths, implicit rejection) and its error mapping: every failure is ErrAuth.
 func TestExternalHPKEOpen(t *testing.T) {
 	var f struct {

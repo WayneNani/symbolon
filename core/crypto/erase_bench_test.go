@@ -1,6 +1,9 @@
 package crypto
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
 // Benchmarks of the operations that run inside Erase (MH-1), to compare builds with and without
 // GOEXPERIMENT=runtimesecret (spec/01 §14).
@@ -59,9 +62,11 @@ func BenchmarkSCOpen(b *testing.B) {
 }
 
 func BenchmarkAuthorityFromSeed(b *testing.B) {
-	seed := make(Secret, AuthoritySeedSize)
+	seed := Secret(bytes.Repeat([]byte{1}, AuthoritySeedSize))
 	b.ReportAllocs()
 	for b.Loop() {
-		authorityFromSeed(gen1, seed)
+		if _, err := authorityFromSeed(gen1, seed); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

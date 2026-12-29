@@ -112,6 +112,25 @@ func TestGenerationOne(t *testing.T) {
 	}
 }
 
+// TestSeedScalarOutOfRange: a seed whose curve scalar is not in [1, n−1] is an error in every generation, not a panic:
+// a seed someone else chose may have one.
+func TestSeedScalarOutOfRange(t *testing.T) {
+	for _, g := range wantGenerations {
+		n, err := AuthoritySeedSizeOf(g)
+		wantErr(t, err, nil)
+		for _, fill := range []byte{0x00, 0xff} {
+			seed := bytes.Repeat([]byte{fill}, n)
+			if k, err := AuthorityKeysFromSeedOf(g, seed); err != ErrKeySize || k != nil {
+				t.Fatalf("generation %d, scalar %#x…: %v", g, fill, err)
+			}
+			seed[n-1] ^= 1 // 1 is in range, ff…fe is not
+			if _, err := AuthorityKeysFromSeedOf(g, seed); (err == nil) != (fill == 0) {
+				t.Fatalf("generation %d, scalar %#x… ± 1: %v", g, fill, err)
+			}
+		}
+	}
+}
+
 // TestWrapAuthority checks WrapAuthority and UnwrapAuthority (28 CM-19) in every generation of the build: the wrap
 // names the seed's generation, the keys come back with the same kid and generation, a wrong KEK or label fails as
 // Unwrap does, and a wrapped key of another length than the generation's seed is ErrKeySize.
@@ -170,7 +189,8 @@ func TestLabelOf(t *testing.T) {
 // hpkeSeal fills memory allocated outside Erase without growing it (01 MH-2).
 func TestEncSizeOfEverySuite(t *testing.T) {
 	for _, s := range suites {
-		k := authorityFromSeed(s, randomBytes(s.seedSize))
+		k, err := authorityFromSeed(s, randomBytes(s.seedSize))
+		wantErr(t, err, nil)
 		enc, ct := hpkeSeal(s, k.kem.PublicKey(), []byte("info"), nil, []byte("pt"))
 		if len(enc) != s.encSize || cap(enc) != s.encSize || len(ct) != 2+hpkeTagSize || cap(ct) != len(ct) {
 			t.Fatalf("generation %d: enc %d/%d, want %d; ct %d/%d", s.g, len(enc), cap(enc), s.encSize, len(ct), cap(ct))

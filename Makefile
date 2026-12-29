@@ -13,8 +13,13 @@ TEST_TIMEOUT := 30m
 # The tests' files in RAM, with a limit (scripts/ramtest.sh).
 RAMTEST := nice -n 10 scripts/ramtest.sh
 
+# The race detector, for every package but the plain arithmetic of the standard library's cryptography: those share no
+# state with our code, and with them a signature check took six times as long as without the detector (docs/ci.md).
+RACE_ON := -race $(foreach p,mldsa mlkem sha3 nistec/fiat edwards25519 edwards25519/field, \
+  -gcflags=crypto/internal/fips140/$(p)=-race=false)
+
 # Packages whose tests take minutes on one core run in PARTS parallel test runs (part-<n>-<package>), the others as
-# usual (test-rest; core-rest and noncore-rest for the CI). test and race run everything. RACE=-race: race detector.
+# usual (test-rest; core-rest and noncore-rest for the CI). test and race run everything. RACE="$(RACE_ON)": race detector.
 SPLIT_PKGS := core/crypto core/sync internal/vaultapp
 PARTS      := 1 2 3 4
 parts       = $(foreach p,$(1),$(foreach n,$(PARTS),part-$(n)-$(p)))
@@ -42,7 +47,7 @@ run_part  = names="$$($(call test_part,$(1),$(2),$(3)) | paste -sd'|' -)" && tes
 test:
 	@$(RAMTEST) $(MAKE) --no-print-directory -j 5 -Otarget test-parallel
 race:
-	@$(RAMTEST) $(MAKE) --no-print-directory -j 5 -Otarget test-parallel RACE=-race
+	@$(RAMTEST) $(MAKE) --no-print-directory -j 5 -Otarget test-parallel RACE="$(RACE_ON)"
 test-parallel: $(call parts,$(SPLIT_PKGS)) test-rest
 core-parallel: $(call parts,$(filter core/%,$(SPLIT_PKGS))) core-rest
 define part_rule
@@ -68,12 +73,12 @@ SHARDS ?= 4
 SHARD  ?= 1
 .PHONY: race-core race-rest race-cli race-vaultapp test-part-list slow-tests
 race-core:
-	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget core-parallel RACE=-race
+	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget core-parallel RACE="$(RACE_ON)"
 race-vaultapp:
-	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget $(call parts,internal/vaultapp) RACE=-race
+	@$(RAMTEST) $(MAKE) --no-print-directory -j 4 -Otarget $(call parts,internal/vaultapp) RACE="$(RACE_ON)"
 race-rest:
-	@$(RAMTEST) $(MAKE) --no-print-directory noncore-rest RACE=-race
-race-cli: RACE := -race
+	@$(RAMTEST) $(MAKE) --no-print-directory noncore-rest RACE="$(RACE_ON)"
+race-cli: RACE := $(RACE_ON)
 race-cli:
 	@$(call run_part,cmd/symbolon,$(SHARD),$(SHARDS))
 
@@ -86,7 +91,7 @@ slow-tests:
 	  sed -nE 's/^--- [A-Z]+: ([^ ]+) \(([0-9.]+)s\)/\2 \1/p' | LC_ALL=C sort -rn | head -20
 
 # Test generation (spec/28 CM-17): the tag symbolon_testgen adds a generation with other labels and other lengths
-# (ML-DSA-87, ML-KEM-1024 + P-384, a 176-byte seed) to core/crypto, and the packages of TESTGEN_PKGS run every test on
+# (ML-DSA-65, ML-KEM-768 + P-256, a 160-byte seed) to core/crypto, and the packages of TESTGEN_PKGS run every test on
 # accounts of that generation, so that anything that hard-wires generation 1 fails. scripts/testgen-guard.sh checks
 # that no release can contain it. test-testgen-server runs the server's end-to-end tests the same way (needs
 # SYMBOLON_TEST_DATABASE_URL, CI job server-db).
@@ -153,7 +158,7 @@ PG_IMAGE ?= docker.io/library/$(shell awk '$$1 == "image:" && $$2 ~ /^postgres:/
 
 .PHONY: race-server server-checks
 race-server:
-	nice -n 10 go test $(GOFLAGS_LOCAL) -race -count=1 -timeout 30m ./server/...
+	nice -n 10 go test $(GOFLAGS_LOCAL) $(RACE_ON) -count=1 -timeout 30m ./server/...
 
 server-checks: generate-api image
 	git diff --exit-code -- api/gen

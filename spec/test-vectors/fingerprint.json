@@ -6,20 +6,20 @@
     {
       "name": "alice kid",
       "input": {
-        "x": "58bc54c84c357f7c7cddbaf546a0f5c58b6c36cc57b6c88a60d7359079462434"
+        "x": "4bf5cc6e1f7d6f7210e1a2b7501a9ff98236d7eca50594d21c198ad5fa034120"
       },
       "output": {
-        "fingerprint": "B2Y5-9J2C-6NZQ-RZ6X-QBTM-D87N-RP5P"
+        "fingerprint": "9FTW-RVGZ-FNQQ-4471-MAVN-06MZ-Z613"
       },
       "valid": true
     },
     {
       "name": "bob kid",
       "input": {
-        "x": "bcc66481845dc0e576f9cd5270871c06ac8027c7a8604e40ea88c52977fd8b3a"
+        "x": "d3ec31191ea9c2851e7838282ed5ed37e6a05454ffa4d507f785c47ba1cb9221"
       },
       "output": {
-        "fingerprint": "QK36-90C4-BQ0E-AXQS-SN97-11RW-0TP8"
+        "fingerprint": "TFP3-268Y-N718-A7KR-70M2-XNFD-6ZKA"
       },
       "valid": true
     },

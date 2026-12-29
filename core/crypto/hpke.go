@@ -2,20 +2,21 @@ package crypto
 
 import (
 	"crypto/hpke"
+	"crypto/mlkem"
 )
 
 // HPKE (A7): base mode, single shot, KDF = HKDF-SHA-256; the KEM and the AEAD are the generation's (suite): in
-// generation 1 X-Wing (ML-KEM-768 + X25519) and ChaCha20-Poly1305.
+// generation 1 MLKEM1024-P384 (ML-KEM-1024 + P-384) and ChaCha20-Poly1305.
 var hpkeKDF = hpke.HKDFSHA256()
 
-// EncSize is the size of the X-Wing encapsulated key (generation 1).
-const EncSize = 1120
+// EncSize is the size of the encapsulated key in generation 1: ML-KEM-1024 ciphertext ‖ uncompressed P-384 point.
+const EncSize = mlkem.CiphertextSize1024 + 97
 
 // hpkeTagSize is the size of the AEAD tag that Seal appends (16 bytes for ChaCha20-Poly1305 and AES-256-GCM).
 const hpkeTagSize = 16
 
 // hpkeSeal encrypts pt to pk, a KEM key of generation s, in HPKE base mode with a single-use context. It cannot fail
-// for a public key that passed ParseBundle (low-order X25519 points are rejected there). The ephemeral secret, the
+// for a public key that passed ParseBundle (points off the curve are rejected there). The ephemeral secret, the
 // shared secret and the key schedule exist inside Erase only (MH-1); enc and ct are not secret and are copied into
 // memory allocated outside it (MH-2).
 func hpkeSeal(s *suite, pk hpke.PublicKey, info, aad, pt []byte) (enc, ct []byte) {

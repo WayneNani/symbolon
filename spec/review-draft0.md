@@ -6,6 +6,9 @@ this file wins until draft 1 is merged.
 
 ## A. Normative cryptographic decisions (binding for `core/crypto`)
 
+Amended 2026-12-28 (owner, docs/entscheidungen.md): ML-DSA-87 for ML-DSA-65 (A4, A6), MLKEM1024-P384 for X-Wing (A6, A7)
+and a 176-byte seed with a P-384 key at okm[128:176] (A9); 01 is current.
+
 | ID | Decision |
 |---|---|
 | A1 | `H` = SHA-256. `LABEL(x)` = ASCII `symbolon/v1/` ‖ x. `len16` = 2-byte big-endian length. HKDF = HKDF-SHA-256 (RFC 5869). |

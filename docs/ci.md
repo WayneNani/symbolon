@@ -43,6 +43,10 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
 - **race-core, race:** `make race-core`, alles unter `core/` mit `-race` (`core/sync` und `core/crypto` in je vier Teilen), und `make race-rest`, alle übrigen Pakete außer `cmd/symbolon`, `internal/vaultapp` und `server/` (mit swtpm).
 - **race-vaultapp:** `make race-vaultapp`: die Tests von `internal/vaultapp` in vier Teilen gleichzeitig in einem Job,
   denn nacheinander nutzen sie nur einen Kern.
+- Alle Race-Läufe nehmen sechs Pakete der Standardbibliothek vom Detektor aus (`RACE_ON` im Makefile): die reine
+  Rechnung von ML-DSA, ML-KEM, SHA-3, P-384 und Ed25519. Sie teilt keine Daten mit unserem Code, machte das Prüfen einer
+  Signatur aber sechsmal so langsam. Unser Code und alles Übrige bleiben überwacht. Nicht mehr auffallen würde nur, dass
+  jemand einen Puffer ändert, während allein eines dieser Pakete ihn liest.
 - **race-cli-1 … race-cli-4:** `make race-cli SHARD=n SHARDS=4`: die Tests von `cmd/symbolon` in vier etwa gleich langen
   Teilen. `scripts/share-out.sh` verteilt nach der Dauer der langsamen Tests (`SECONDS_…` im Makefile); dass die Teile
   zusammen jeden Test genau einmal enthalten, prüft `TestTestParts`.
@@ -57,7 +61,7 @@ in eigenen Jobs parallel. GitHub lässt 20 Jobs zugleich laufen; die kurzen Jobs
   AppArmor-Profil für swtpm `/dev/shm` (`TMPDIR`) womöglich nicht erlaubt. Bis 2026-12-20 lief die Bedingungsabdeckung mit gobco in den Jobs `condcov` und `condcov-heavy`.
 - **testgen:** `make test-testgen`: die Tests von `core/crypto`, `core/account`, `core/sync`, `core/emergency`,
   `core/access` und des Angriffs-Harness mit dem Build-Tag `symbolon_testgen`, also auf Konten der
-  Test-Generation (spec/28 CM-17: ML-DSA-87, ML-KEM-1024 + P-384, andere Labels und Längen). Danach
+  Test-Generation (spec/28 CM-17: ML-DSA-65, ML-KEM-768 + P-256, andere Labels und Längen). Danach
   `scripts/testgen-guard.sh`: `build-release.sh` lehnt Build-Tags ab, ein Release-Binary enthält die Test-Generation
   nicht (Marker `symbolon/testgen-`), und `symbolon_testgen` kompiliert nicht zusammen mit `production`.
 - **mutation-diff-part, mutation-diff** (nur Pull Requests): mutonce auf den geänderten Zeilen der strengen Pakete in vier

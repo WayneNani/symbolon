@@ -52,9 +52,9 @@ func verifyBytes(bundle []byte, label string, msg, sig []byte) error {
 func genSign() (*File, error) {
 	f := &File{Construction: "sign", Spec: "01 §6 (A4, A5); labels 01 §13",
 		Notes: "sig = {g, ed, ml} with the generation g = 1 (01 §1.1); m = LABEL(\"sig\") || g || len16(label) || " +
-			"label || H(msg) with g as one byte 0x01; Ed25519 and ML-DSA-65 (context \"symbolon/v1\") " +
+			"label || H(msg) with g as one byte 0x01; Ed25519 and ML-DSA-87 (context \"symbolon/v1\") " +
 			"both sign m. ML-DSA signing is hedged, so sig_ml is only verified, never recomputed; sig_ed is " +
-			"deterministic. seed is the 160-byte authority seed (A9 layout)."}
+			"deterministic. seed is the 176-byte authority seed (A9 layout)."}
 	alice, bob := authority("alice"), authority("bob")
 	entry := mustCBOR(map[string]any{"log": seq(0x01, 16), "seq": uint64(1), "type": "add-authority"})
 	head := mustCBOR(map[string]any{"vault": seq(0x02, 16), "seq": uint64(9)})

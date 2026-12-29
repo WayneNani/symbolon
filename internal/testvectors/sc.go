@@ -44,7 +44,7 @@ func genSC() (*File, error) {
 		Notes: "Envelope = CBOR{g, sender, recipient, ctx, enc, ct}; g is the generation of the recipient's bundle " +
 			"(01 §1.1, 1) and enters the HPKE info LABEL(\"sc\") || g || H(CBOR{ctx, sender, recipient}) as one byte; " +
 			"the signature inside is {g, ed, ml} (sign.json). ctx is the canonical CBOR of the context map, carried " +
-			"as a byte string. recipient_seed is the recipient's 160-byte authority seed (A9 layout); expected_sender " +
+			"as a byte string. recipient_seed is the recipient's 176-byte authority seed (A9 layout); expected_sender " +
 			"is the bundle the recipient expects as sender and expected_ctx the ctx it expects (SC-3). HPKE sealing " +
 			"is randomised, so envelopes are only opened."}
 	devE, devN, devX, mallory := authority("device-e"), authority("device-n"), authority("device-x"), authority("mallory")

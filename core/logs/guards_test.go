@@ -110,7 +110,7 @@ func TestAccountGuards(t *testing.T) {
 	wantAt(t, NewAccountLog(a.id).Append(g), ErrMalformed, "LV-3", 0)
 	// A genesis with a third signature.
 	third := key(2199) // a third key that sorts after both expected kids, so the first two pass the kid check
-	for i := 2190; compareKid(third.Kid(), a.idents[0].Kid()) < 0 || compareKid(third.Kid(), a.keys["d0"].Kid()) < 0; i-- {
+	for i := 2190; compareKid(third.Kid(), a.idents[0].Kid()) <= 0 || compareKid(third.Kid(), a.keys["d0"].Kid()) <= 0; i-- {
 		third = key(i)
 	}
 	g3 := a.draft(0, nil, TypeGenesis, a.genesisBody(a.deviceRecord("d0"))).Sign(a.idents[0], a.keys["d0"], third)

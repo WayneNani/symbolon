@@ -44,10 +44,12 @@ func genKid() (*File, error) {
 	b := authority("alice").Bundle()
 	ed, ml, kem := b.Ed25519PublicKey(), b.MLDSAPublicKey(), b.KEMPublicKey()
 	enc := func(ed, ml, kem []byte) []byte { return mustCBOR(bundle{G: 1, SigEd: ed, SigML: ml, KEM: kem}) }
-	lowX := bytes.Clone(kem)
-	copy(lowX[crypto.KEMPublicKeySize-32:], make([]byte, 32))
-	highX := bytes.Clone(kem)
-	highX[crypto.KEMPublicKeySize-1] |= 0x80 // bit 255: the same X25519 key, a second encoding
+	point := len(kem) - 97 // the uncompressed P-384 point (0x04 ‖ x ‖ y) ends kem
+	offCurve := flip(kem, -1)
+	hybrid := bytes.Clone(kem)
+	hybrid[point] = 0x06 | kem[len(kem)-1]&1 // the X9.62 hybrid form: the same point, a second encoding
+	compressed := append(bytes.Clone(kem[:point]), 0x02|kem[len(kem)-1]&1)
+	compressed = append(compressed, kem[point+1:point+49]...)
 	badKEM := bytes.Clone(kem)
 	copy(badKEM, bytes.Repeat([]byte{0xff}, 8))
 	nonCanonical := append([]byte{0xb9, 0x00, 0x04}, b.Bytes()[1:]...)
@@ -62,8 +64,9 @@ func genKid() (*File, error) {
 		{"ed25519 key truncated", enc(ed[:31], ml, kem)},
 		{"ml-dsa key truncated", enc(ed, ml[:len(ml)-1], kem)},
 		{"ml-kem key not reduced", enc(ed, ml, badKEM)},
-		{"x25519 low-order point", enc(ed, ml, lowX)},
-		{"x25519 non-canonical encoding (bit 255 set)", enc(ed, ml, highX)},
+		{"p-384 point not on the curve", enc(ed, ml, offCurve)},
+		{"p-384 point in hybrid form", enc(ed, ml, hybrid)},
+		{"p-384 point compressed", enc(ed, ml, compressed)},
 		{"kem key truncated", enc(ed, ml, kem[:len(kem)-1])},
 		{"unknown field", mustCBOR(bundleExtra{G: 1, SigEd: ed, SigML: ml, KEM: kem, V: 1})},
 		{"bundle of an unknown generation", mustCBOR(bundle{G: 2, SigEd: ed, SigML: ml, KEM: kem})},
@@ -83,9 +86,9 @@ func genKid() (*File, error) {
 
 func genAuthoritySeed() (*File, error) {
 	f := &File{Construction: "authority-seed", Spec: "01 §7 key seeds (A9)",
-		Notes: "okm = HKDF(ikm = secret, salt = authority_id, info = LABEL(\"authority-seed\"), L = 160); Ed25519 seed " +
-			"okm[0:32], ML-DSA-65 seed okm[32:64], ML-KEM-768 seed (d || z) okm[64:128], X25519 private key " +
-			"okm[128:160]; kem = ML-KEM-768 encapsulation key || X25519 public key (X-Wing)."}
+		Notes: "okm = HKDF(ikm = secret, salt = authority_id, info = LABEL(\"authority-seed\"), L = 176); Ed25519 seed " +
+			"okm[0:32], ML-DSA-87 seed okm[32:64], ML-KEM-1024 seed (d || z) okm[64:128], P-384 private key " +
+			"okm[128:176]; kem = ML-KEM-1024 encapsulation key || uncompressed P-384 public key."}
 	cases := []struct {
 		name          string
 		secret, authz []byte

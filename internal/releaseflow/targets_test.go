@@ -268,14 +268,15 @@ func TestForeignRuns(t *testing.T) {
 	fork := &repoName{"mallory/r"}
 	ok := func(r run) run { r.Status, r.Conclusion = "completed", "success"; return r }
 	w := newWorld(t)
-	w.ci[1].Status, w.ci[1].Conclusion = "in_progress", ""
-	w.ci = append(w.ci, ok(run{ID: 20, Event: "push", Repo: fork}), ok(run{ID: 21, Event: "push", Branch: "dev"}))
+	w.mac[0].Status, w.mac[0].Conclusion = "in_progress", ""
+	w.mac = append(w.mac, ok(run{ID: 20, Event: "push", Repo: fork}), ok(run{ID: 21, Event: "push", Branch: "dev"}))
+	w.ci = append(w.ci, ok(run{ID: 23, Event: "workflow_dispatch", Repo: fork}))
 	w.nightly = []run{ok(run{ID: 22, Event: "schedule", Repo: fork})}
 	cfg, out := w.config()
 	if err := Run(context.Background(), cfg); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if !w.called("gh workflow run ci.yml") || !strings.Contains(out.String(), "waiting for ci (push in_progress, full run missing)") {
+	if !w.called("gh workflow run ci.yml") || !strings.Contains(out.String(), "waiting for ci (full ci run missing, macos run in_progress)") {
 		t.Error(out)
 	}
 	// Runs of release.yml in a fork.

@@ -4,7 +4,7 @@ name: ci
 # (race detector of cmd/symbolon in four parts, mutation testing in four parts, server gates apart from the server
 # tests), Android and the extension's end-to-end test only when their parts change. GitHub runs 20 jobs at once: the
 # short jobs start after repo-hygiene, so that the long ones do not wait for a place. A full run of every job (manual
-# start, or nightly.yml after changes on main) is what release.yml requires before a tag.
+# start, or nightly.yml after changes on main) is what release.yml requires before a tag. macOS: macos.yml.
 on:
   pull_request:
   push:
@@ -15,12 +15,14 @@ on:
 permissions:
   contents: read
 
+# One run per ref: a full run started by hand on main replaces the push run, whose jobs it contains, instead of
+# competing with it for places. github.workflow is "nightly" when nightly.yml calls this file: a run of its own.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # Which optional jobs run: android, android-emulator, macos and extension-e2e only when their parts change (pull request:
+  # Which optional jobs run: android, android-emulator and extension-e2e only when their parts change (pull request:
   # against the base; push: against the previous head of main). A manual or nightly run (workflow_dispatch, or
   # workflow_call from nightly.yml) and a push without a usable previous head run everything.
   changes:
@@ -29,7 +31,6 @@ jobs:
     outputs:
       android: ${{ steps.diff.outputs.android }}
       e2e: ${{ steps.diff.outputs.e2e }}
-      macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +43,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         run: |
-          all() { printf 'android=true\ne2e=true\nmacos=true\n' >> "$GITHUB_OUTPUT"; echo "full run ($EVENT)"; }
+          all() { printf 'android=true\ne2e=true\n' >> "$GITHUB_OUTPUT"; echo "full run ($EVENT)"; }
           case "$EVENT" in
             pull_request) range="origin/$BASE_REF...HEAD" ;;
             push)
@@ -57,7 +58,6 @@ jobs:
           {
             echo "android=$(match "^(android|mobile|tools/android)/|^ui/src/backend/values\.json$shared")"
             echo "e2e=$(match "^(extension|ui|cmd/symbolon-nm|internal|core|api|server)/|^scripts/with-postgres\.sh$$shared")"
-            echo "macos=$(match "^(desktop|ui|internal|cmd/symbolon-nm|tools/desktop)/|^packaging/flatpak/.*\.svg$$shared")"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
@@ -609,40 +609,6 @@ jobs:
             done
           done
 
-  # Desktop app for macOS (docs/desktop.md "macOS") on Apple silicon: the code with cgo, Objective-C and Swift, which
-  # nothing else builds, its tests and the app bundle, signed ad hoc. The tests that need Touch ID skip.
-  macos:
-    needs: changes
-    if: needs.changes.outputs.macos == 'true'
-    runs-on: macos-15
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: ui/.nvmrc
-          package-manager-cache: false
-      - name: UI bundle
-        run: |
-          npm --prefix ui ci --ignore-scripts
-          npm --prefix ui run build:desktop
-          cp -R ui/dist-desktop/assets desktop/frontend/dist/
-          cp ui/dist-desktop/desktop.html desktop/frontend/dist/index.html
-      - name: App bundle
-        run: tools/desktop/macos.sh && out/desktop/Symbolon.app/Contents/MacOS/symbolon version
-      - name: Vet and tests of the packages with code for macOS
-        run: |
-          pkgs="./internal/agentsock/... ./internal/ctap/... ./internal/sandbox/... ./internal/importworker/... ./internal/keystore/..."
-          # shellcheck disable=SC2086 # one argument per package
-          go vet $pkgs && go test -count=1 $pkgs
-          cd desktop && go vet -tags desktop,production ./... && go test -count=1 -tags desktop,production ./...
-
   # Recipient page of share links (spec/08 §7): no lifecycle scripts, lint (attack-surface rules), strict typecheck,
   # tests with axe, the Go/WebCrypto vector cross-check and the coverage gate, then the reproducible build compared
   # with the published hashes in share/SHA256SUMS.
@@ -778,7 +744,7 @@ jobs:
   runtime:
     needs: [changes, go, race-core, race, race-vaultapp, race-cli, runtimesecret, gates, gates-rest, testgen,
       mutation-diff-part, mutation-diff, server-db, server-gates, ssh-interop, lint, ui, desktop-linux, android,
-      android-emulator, desktop-cross, macos, share, extension, extension-e2e, repo-hygiene]
+      android-emulator, desktop-cross, share, extension, extension-e2e, repo-hygiene]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

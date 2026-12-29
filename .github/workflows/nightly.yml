@@ -2,8 +2,8 @@ name: nightly
 
 # Long-running test infrastructure (docs/engineering.md, testing standard; spec/review-draft0.md C3, C6, C7):
 # mutation testing of the strict packages, long fuzzing of every Fuzz target and the differential CBOR test against
-# Python cbor2, and a full run of ci.yml (every job, also Android and the extension's end-to-end test). Pull requests
-# run the short versions in ci.yml.
+# Python cbor2, and a full run of ci.yml (every job, also Android and the extension's end-to-end test) and macos.yml.
+# Pull requests run the short versions in ci.yml.
 #
 # Every night: the advisory check (govulncheck, npm audit), whose result changes without a change of code. The rest
 # only when main moved since the last successful nightly run (on the same code mutation testing gives the same
@@ -132,6 +132,13 @@ jobs:
       contents: read
     # The self-repository form ($/...) is not yet known to actionlint 1.7.12; switch when it is.
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+
+  macos:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos.yml # zizmor: ignore[self-repository]
 
   # Mutation testing of every strict package in parallel shards (scripts/mutonce-shard.sh): package by package, each
   # with the minimum score of its own. Together the shards hold every package once (TestMutonceShards, in every pull

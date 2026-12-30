@@ -10,7 +10,7 @@ App nach den Anmeldungen der aktuellen Seite und bekommt ein Passwort erst, nach
 ```
 Popup ─┐                       stdio (Länge + JSON)          Unix-Socket (Länge + JSON)
        ├─ Hintergrund ── Native Messaging ── symbolon-nm ─────────────────────────── Desktop-App
-Seite ─┘   (Kopplung,          (Host: prüft nur das Schema,     $XDG_RUNTIME_DIR/symbolon/browser.sock
+Seite ─┘   (Kopplung,          (Host: prüft nur das Schema,     $XDG_RUNTIME_DIR/symbolon-browser/browser.sock
             Sitzung)            kein Schlüssel)                 (macOS: ~/.symbolon/s/browser.sock;
                                                                 Peer-UID, Kopplungen unter K_state)
            └────────────── Ende-zu-Ende: CAEAD-GCM mit Sitzungsschlüsseln aus K_pair ──────────────┘
@@ -30,7 +30,7 @@ Seite ─┘   (Kopplung,          (Host: prüft nur das Schema,     $XDG_RUNTIM
 | `extension/src/background` | Hintergrund: Kopplung (IndexedDB, Schlüssel nicht extrahierbar), Sitzung, Popup- und Inhaltsnachrichten |
 | `extension/src/content` | Inhaltsskript: Erkennung, Ausfüllen, Absenden beobachten; Korpus `corpus/*.html` |
 | `extension/src/popup` | Popup nach Mockup 7, reines DOM ohne Framework |
-| `extension/native`, `scripts/install-native-host.sh` | Manifeste des Hosts und Installation für den Benutzer |
+| `internal/nminstall` | `symbolon-nm install`: Manifeste des Hosts für die Browser des Benutzers, auch die aus Flatpak |
 
 ## Entscheidungen
 
@@ -89,24 +89,26 @@ Seite ─┘   (Kopplung,          (Host: prüft nur das Schema,     $XDG_RUNTIM
 ```sh
 make extension                      # lint, typecheck, Tests mit Abdeckung, dist/symbolon-{chromium,firefox}.zip
 go build -o ~/.local/bin/symbolon-nm ./cmd/symbolon-nm
-scripts/install-native-host.sh      # Manifeste für Chrome, Chromium, Edge, Brave und Firefox (nur dieser Benutzer)
+~/.local/bin/symbolon-nm install    # verbindet Chrome, Chromium, Edge, Brave und Firefox (nur dieser Benutzer)
 ```
 
-Unter macOS steckt der Host in der App (`Symbolon.app/Contents/MacOS/symbolon-nm`). Liegt sie in `/Applications`, genügt
-`scripts/install-native-host.sh`, sonst nennt `--host` den vollen Pfad; nach einem Umzug der App neu ausführen.
+Der Host liegt neben der App (macOS: `Symbolon.app/Contents/MacOS/symbolon-nm`, Pakete: `/usr/bin`, Flatpak: in den
+Dateien der App). Die App zeigt den passenden Befehl unter „Browser-Erweiterung“ → „Browser verbinden“. Nach einem Umzug der
+App neu ausführen; `symbolon-nm uninstall` nimmt alles zurück.
 
 Entwicklungs-ID der Chromium-Erweiterung: `mpanpliepjglkolancbemoohelmlmlgp` (öffentlicher Schlüssel `key` in
 `extension/manifest.browsers.json`; der private Schlüssel wurde nicht aufbewahrt, er wird nur zum Signieren eines
-`.crx` gebraucht). Firefox-ID: `symbolon@symbolon.space`. Die IDs der Stores kommen mit AP 2.10 dazu (OI-131,
-`install-native-host.sh --chromium-id`).
+`.crx` gebraucht). Firefox-ID: `symbolon@symbolon.space`. Die IDs der Stores kommen mit AP 2.10 dazu (OI-131).
 
 - Chromium/Chrome/Edge: `chrome://extensions` → Entwicklermodus → „Entpackte Erweiterung laden“ → `extension/dist/chromium`.
 - Firefox: `about:debugging#/runtime/this-firefox` → „Temporäres Add-on laden“ → `extension/dist/firefox/manifest.json`
   (dauerhaft erst signiert über AMO, OI-131). Ab Firefox 140: Er zeigt bei der Installation, welche Daten die Erweiterung
   verlassen (`data_collection_permissions`, für AMO Pflicht). Für Mozilla zählt dazu auch die App auf demselben Gerät:
   Anmeldedaten und die Adresse der Seite.
-- Die Desktop-App darf ein Flatpak sein, der Host findet sie dort. Nur er selbst liegt außerhalb der Sandbox.
-- Browser aus Flatpak oder Snap können den Host außerhalb ihrer Sandbox nicht starten (OI-135).
+- **Flatpak:** App und Browser dürfen beide aus Flatpak kommen (spec/14 BX-32). Ein Browser aus Flatpak startet nichts
+  außerhalb seiner Sandbox; er bekommt deshalb eine Kopie des Hosts in sein eigenes Verzeichnis und Zugriff auf den Ordner mit
+  dem Socket der Erweiterung, sonst auf nichts. Die Kopie erneuert sich nicht von selbst: nach einem Update der App den Befehl
+  noch einmal ausführen, wenn die Notizen des Releases es sagen. Browser aus Snap gehen nicht.
 
 ## Benutzung
 
@@ -144,7 +146,7 @@ Der Test (OI-133) prüft in Chromium die echten Teile; nur der Server ist der Me
 fehlt (ihre Dialog-Bindings ruft der Test direkt):
 
 - **Erweiterung:** `extension/dist/chromium`, entpackt geladen, mit der festen Entwicklungs-ID.
-- **Host:** `symbolon-nm`, installiert von `scripts/install-native-host.sh` in ein Wegwerf-Home; das Profil des
+- **Host:** `symbolon-nm`, installiert mit `symbolon-nm install` in ein Wegwerf-Home; das Profil des
   Browsers ist `~/.config/chromium`, Chromium findet das Manifest dort unter `NativeMessagingHosts`.
 - **App:** die Logik von `internal/vaultapp` (gekoppeltes, entsperrtes Gerät auf dem Memserver) im Testbinary des
   Pakets. `TestBrowserE2E` bedient den Socket der Erweiterung und nimmt über stdin Befehle an (Code im
@@ -202,6 +204,5 @@ Firefox, die Oberfläche der Desktop-App mit ihrem Dialog, falsche Codes, https-
 
 ## Offene Punkte
 
-OI-130 (Safari), OI-131 (Store-IDs, Einreichung, AMO-Signatur; AP 2.10), OI-132 (Windows), OI-134 (iframes),
-OI-135 (Flatpak/Snap-Browser).
+OI-130 (Safari), OI-131 (Store-IDs, Einreichung, AMO-Signatur; AP 2.10), OI-132 (Windows), OI-134 (iframes).
 Passkey-Anbieter in der Erweiterung: nach 1.0, nur Linux (Umsetzungsplan).

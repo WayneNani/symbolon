@@ -519,7 +519,7 @@ laufende, entsperrte Desktop-App.
 - **Grenzen:** Schadcode deines Benutzers kann das Browserprofil lesen und Anfragen stellen, solange die App entsperrt
   ist. Andere Erweiterungen mit Zugriff auf die Seite sehen, was ausgefüllt wurde. Ein Mitschreiber eines geteilten
   Tresors kann einen Eintrag für jede Domain anlegen.
-- Noch nicht in den Stores (OI-131, OI-168); Browser aus Flatpak oder Snap gehen nicht (OI-135).
+- Noch nicht in den Stores (OI-131, OI-168); Browser aus Snap gehen nicht.
 - Anleitung: [extension.md](extension.md).
 
 ## 15. Android-App

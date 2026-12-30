@@ -29,6 +29,7 @@ describe('SetupScreen', () => {
     expect(start).toHaveBeenCalledWith({ server: 'https://vault.example.org', handle: 'alice', deviceName: 'Laptop', rpId: '' });
     expect(await screen.findByRole('heading', { name: 'Kopplungscode' })).toBeTruthy();
     expect(screen.getByText(FAKE_PAIRING_CODE)).toBeTruthy();
+    expect(await screen.findByRole('img', { name: 'QR-Code mit dem Kopplungscode' })).toBeTruthy();
     expect(screen.getAllByRole('status')[0]?.textContent).toBe('Warte auf das andere Gerät …');
     await expectAccessible();
     await waitFor(() => {

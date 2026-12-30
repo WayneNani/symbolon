@@ -50,6 +50,8 @@ type Config struct {
 	Net Connector
 	// Clock is the time source; nil means SystemClock.
 	Clock Clock
+	// BrowserSetup is the command that connects the browsers of this computer to the app (spec/14 BX-32), "" for none.
+	BrowserSetup string
 	// Clipboard is the system clipboard.
 	Clipboard Clipboard
 	// Desktop opens URLs (and file dialogs, attachments.go).

@@ -1,4 +1,5 @@
-// Package portal is the client of the XDG RemoteDesktop portal for Auto-Type (spec/25): a keyboard-only session
+// Package portal is the client of the XDG desktop portals: the file dialogs of the Flatpak (filechooser.go) and, for
+// Auto-Type, the RemoteDesktop portal (spec/25): a keyboard-only session
 // that the user grants in the portal's own dialog (TY-10), key events through NotifyKeyboardKeysym, and the end of
 // the session (TY-11). It accepts answers only from the portal's owner and only on the request paths it predicted
 // (TY-21). No restore token is requested or kept; no EIS connection, no uinput, no X11 (TY-22).
@@ -139,7 +140,7 @@ func (c *Client) adopt(session dbus.ObjectPath, owner string, gen uint64) bool {
 // start runs the three requests; on any failure after CreateSession the session is closed again.
 func (c *Client) start(ctx context.Context, owner string) (dbus.ObjectPath, error) {
 	sessionToken := c.token()
-	res, err := c.request(ctx, owner, "CreateSession", map[string]dbus.Variant{
+	res, err := c.request(ctx, owner, ifRemote, "CreateSession", map[string]dbus.Variant{
 		"session_handle_token": dbus.MakeVariant(sessionToken)})
 	if err != nil {
 		return "", err
@@ -161,10 +162,10 @@ func (c *Client) grant(ctx context.Context, owner string, session dbus.ObjectPat
 	if c.version() >= persistVersion {
 		opts["persist_mode"] = dbus.MakeVariant(uint32(0))
 	}
-	if _, err := c.request(ctx, owner, "SelectDevices", opts, session); err != nil {
+	if _, err := c.request(ctx, owner, ifRemote, "SelectDevices", opts, session); err != nil {
 		return err
 	}
-	res, err := c.request(ctx, owner, "Start", map[string]dbus.Variant{}, session, "")
+	res, err := c.request(ctx, owner, ifRemote, "Start", map[string]dbus.Variant{}, session, "")
 	if err != nil {
 		return err
 	}
@@ -204,9 +205,10 @@ func (c *Client) sessionHandle(res map[string]dbus.Variant, token string) (dbus.
 	return got, nil
 }
 
-// request calls a method that answers through a Request object and waits for its Response from owner on the
+// request calls a method of iface that answers through a Request object and waits for its Response from owner on the
 // predicted path (TY-21). Response 0 returns the results; any other is autotype.ErrDenied.
-func (c *Client) request(ctx context.Context, owner, method string, opts map[string]dbus.Variant, args ...any) (map[string]dbus.Variant, error) {
+func (c *Client) request(ctx context.Context, owner, iface, method string, opts map[string]dbus.Variant,
+	args ...any) (map[string]dbus.Variant, error) {
 	token := c.token()
 	opts["handle_token"] = dbus.MakeVariant(token)
 	path := dbus.ObjectPath(requestPrefix + c.sender() + "/" + token)
@@ -221,7 +223,7 @@ func (c *Client) request(ctx context.Context, owner, method string, opts map[str
 	defer func() { _ = c.conn.RemoveMatchSignal(match...) }()
 	c.at("call", method)
 	var handle dbus.ObjectPath
-	if err := c.portal().CallWithContext(ctx, ifRemote+"."+method, 0, append(args, opts)...).Store(&handle); err != nil {
+	if err := c.portal().CallWithContext(ctx, iface+"."+method, 0, append(args, opts)...).Store(&handle); err != nil {
 		if ctx.Err() != nil {
 			c.closeObject(owner, path, ifRequest) // the dialog may be up already
 			return nil, ctx.Err()

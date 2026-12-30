@@ -30,6 +30,16 @@ func Listen(path string) (*Listener, error) {
 	return listen(path, os.Getuid(), nil)
 }
 
+// ListenBrowser is Listen for the socket of BrowserPath. Its directory may be there already with mode 0755: Flatpak makes it
+// when a browser that may see it starts first (BX-32). A directory of this user that nobody else may write gets mode 0700.
+func ListenBrowser(path string) (*Listener, error) {
+	dir := filepath.Dir(path)
+	if fi, err := os.Lstat(dir); err == nil && fi.IsDir() && fi.Mode().Perm()&0o022 == 0 {
+		_ = os.Chmod(dir, 0o700) //nolint:gosec // G302: a directory; a failure shows in the check of Listen
+	}
+	return Listen(path)
+}
+
 // ListenShared creates a socket that the own user and the users uids may use (SA-27, spec/23 PX-18: the SSH agent
 // of symbolon-proxy for an agent sandbox under another user). Without uids it is Listen. Otherwise the directory is
 // created with mode 0711 and must be a directory of this user that neither group nor others may write (not a

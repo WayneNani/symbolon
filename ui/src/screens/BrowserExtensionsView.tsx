@@ -84,8 +84,45 @@ export function BrowserExtensionsView({ browser }: { browser: BrowserBackend }) 
           ))}
         </ul>
       )}
+      {state.status === 'ok' && <Connect browser={browser} first={state.data.length === 0} />}
       {dialog}
     </section>
+  );
+}
+
+/** How to connect a browser (spec/14 BX-32): open while none is paired. Hidden where the app does not know the command. */
+function Connect({ browser, first }: { browser: BrowserBackend; first: boolean }) {
+  const { t } = useI18n();
+  const notify = useToast();
+  const fail = useFailure();
+  const load = useCallback(() => browser.getSetup(), [browser]);
+  const { state } = useAsync(load);
+  if (state.status !== 'ok' || state.data === '') {
+    return null;
+  }
+  return (
+    <details open={first} className="rounded-xl border border-line bg-panel px-4 py-3 text-sm">
+      <summary className="cursor-pointer font-semibold">{t(first ? 'browser.connect' : 'browser.connect.more')}</summary>
+      <ol className="m-0 mt-2 flex list-decimal flex-col gap-2.5 pl-5">
+        <li>
+          {t('browser.connect.command')}
+          <code className="my-1.5 block rounded-lg border border-line bg-page px-3 py-2 font-mono text-xs break-all select-all">
+            {state.data}
+          </code>
+          <Button
+            onClick={() => {
+              browser.copySetup().then(() => {
+                notify(t('browser.connect.copied'));
+              }, fail);
+            }}
+          >
+            {t('browser.connect.copy')}
+          </Button>
+        </li>
+        <li>{t('browser.connect.restart')}</li>
+        <li>{t('browser.connect.pair')}</li>
+      </ol>
+    </details>
   );
 }
 

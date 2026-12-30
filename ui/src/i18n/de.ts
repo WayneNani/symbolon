@@ -69,8 +69,10 @@ export const de = {
   'setup.noKeyStore':
     'Kein Schlüsselspeicher gefunden. Die App braucht unter Linux den Secret Service, zum Beispiel den GNOME-Schlüsselbund, und auf dem Mac die Secure Enclave. Ohne ihn lässt sich dieses Gerät nicht einrichten.',
   'setup.code.title': 'Kopplungscode',
-  'setup.code.hint': 'Tippe diesen Code auf dem Gerät ein, auf dem du „Gerät hinzufügen“ gestartet hast.',
-  'setup.code.warning': 'Tippe nur Codes ein, die dein eigenes Gerät anzeigt: Wer den Code hat, kann ein Gerät koppeln.',
+  'setup.code.hint':
+    'Scanne den QR-Code mit der Symbolon-App auf dem Handy, auf dem du „Gerät hinzufügen“ gestartet hast. Oder tippe diesen Code dort ein.',
+  'setup.code.qr': 'QR-Code mit dem Kopplungscode',
+  'setup.code.warning': 'Nimm nur Codes, die dein eigenes Gerät anzeigt: Wer den Code hat, kann ein Gerät koppeln.',
   'setup.code.waiting': 'Warte auf das andere Gerät …',
   'setup.cancel': 'Abbrechen',
 

@@ -59,6 +59,10 @@ export interface BrowserReleaseLog {
 }
 
 export interface BrowserBackend {
+  /** The command that connects the browsers of this computer to the app (BX-32); "" if it is not known. */
+  getSetup(): Promise<string>;
+  /** Copies the command of getSetup. */
+  copySetup(): Promise<void>;
   /** The open pairing dialog, null if there is none. Not user activity (called on every event). */
   getPairing(): Promise<BrowserPairingRequest | null>;
   answerPairing(id: string, code: string): Promise<BrowserPairingAnswer>;

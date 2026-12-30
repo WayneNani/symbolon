@@ -90,7 +90,7 @@ func (a *App) ServeBrowser(path string, attention func(bool)) error {
 	if a.browser != nil {
 		return nil
 	}
-	l, err := agentsock.Listen(path)
+	l, err := agentsock.ListenBrowser(path)
 	if err != nil {
 		return err
 	}
@@ -804,6 +804,16 @@ func (b *Bindings) AnswerBrowserPairing(id, code string) (BrowserPairingAnswer, 
 // DenyBrowserPairing denies the open pairing dialog.
 func (b *Bindings) DenyBrowserPairing(id string) error {
 	return do(b, func(context.Context) error { return b.app.denyPairing(id) })
+}
+
+// BrowserSetup is the command that connects the browsers of this computer to the app (BX-32), "" if it is not known.
+func (b *Bindings) BrowserSetup() (string, error) {
+	return run(b, func(context.Context) (string, error) { return b.app.cfg.BrowserSetup, nil })
+}
+
+// CopyBrowserSetup copies the command of BrowserSetup.
+func (b *Bindings) CopyBrowserSetup() error {
+	return do(b, func(context.Context) error { return b.app.cfg.Clipboard.SetText(b.app.cfg.BrowserSetup) })
 }
 
 // ListBrowserExtensions lists the paired extensions (BX-13).

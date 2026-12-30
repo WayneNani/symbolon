@@ -37,6 +37,7 @@ import {
   type Overview,
   type PairingCode,
   type PairingRequest,
+  type QRCode,
   type SecurityAlert,
   type SecurityReport,
   type SignInPlace,
@@ -159,6 +160,9 @@ export class WailsBackend implements VaultBackend {
   }
   getSetup(): Promise<SetupState> {
     return this.call('GetSetup');
+  }
+  pairingQR(code: string): Promise<QRCode> {
+    return this.call('PairingQR', code);
   }
   startPairing(request: PairingRequest): Promise<PairingCode> {
     return this.call('StartPairing', request);

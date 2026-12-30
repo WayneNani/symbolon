@@ -13,12 +13,12 @@ mkdir -m 0700 "$XDG_RUNTIME_DIR"
 
 # The host as a user installs it: the manifest names symbolon-nm and allows only the pinned extension id. Chromium
 # looks for user-level manifests in <user data dir>/NativeMessagingHosts; the profile below is ~/.config/chromium.
-"$src/scripts/install-native-host.sh" --host "$out/symbolon-nm" >/dev/null
+"$out/symbolon-nm" install >/dev/null
 
 export E2E_EXTENSION="$src/extension/dist/chromium" \
   E2E_APP="$out/vaultapp.test" \
   E2E_PROFILE="$HOME/.config/chromium" \
-  E2E_SOCKET="$XDG_RUNTIME_DIR/symbolon/browser.sock" \
+  E2E_SOCKET="$XDG_RUNTIME_DIR/symbolon-browser/browser.sock" \
   E2E_PAGE="$src/extension/src/content/corpus/simple.html"
 cd "$work"
 exec node --test --test-reporter=spec "$src/extension/e2e/e2e.test.mjs"

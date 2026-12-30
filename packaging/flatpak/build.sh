@@ -73,15 +73,19 @@ bundle() {
   ostree --repo=/out/repo show "$ref"
 }
 
-# smoke APP NAME COMMAND installs the bundle for a throwaway user and asks COMMAND for the version in the sandbox.
+# smoke APP NAME COMMAND... installs the bundle for a throwaway user and asks each COMMAND for the version in the sandbox.
 smoke() {
+  app="$1"
   flatpak --user install --noninteractive --no-related "/out/$2.flatpak"
-  got="$(flatpak run --command="$3" "$1" --version)"
-  if [ "$got" != "$3 $version" ]; then
-    echo "flatpak: the sandboxed $3 reports '$got', want '$3 $version'" >&2
-    exit 1
-  fi
-  echo "flatpak: $got"
+  shift 2
+  for command; do
+    got="$(flatpak run --command="$command" "$app" --version)"
+    if [ "$got" != "$command $version" ]; then
+      echo "flatpak: the sandboxed $command reports '$got', want '$command $version'" >&2
+      exit 1
+    fi
+    echo "flatpak: $got"
+  done
 }
 
 desktop-file-validate /src/packaging/flatpak/space.symbolon.Desktop.desktop
@@ -90,7 +94,7 @@ appstreamcli validate --no-net /src/packaging/flatpak/space.symbolon.Desktop.met
 rm -rf "$HOME"
 mkdir -p "$HOME"
 bundle space.symbolon.Desktop symbolon-desktop
-smoke space.symbolon.Desktop symbolon-desktop symbolon-desktop
+smoke space.symbolon.Desktop symbolon-desktop symbolon-desktop symbolon-nm
 
 # The FIDO device broker (spec/27 HB-9): its own bundle; its permissions must be exactly those of HB-9 and its D-Bus
 # service file must be exported (activation on demand).

@@ -4,6 +4,7 @@ package agentsock
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -256,4 +257,35 @@ func TestHarden(t *testing.T) {
 	if ok, err := sysdep.Hardened(); err != nil || !ok {
 		t.Fatalf("not hardened: %v", err)
 	}
+}
+
+// TestListenBrowser (BX-32): a directory that Flatpak made for a browser becomes private; one that others may write is refused.
+func TestListenBrowser(t *testing.T) {
+	run := shortDir(t)
+	for mode, ok := range map[os.FileMode]bool{0o755: true, 0o700: true, 0o775: false, 0o757: false} {
+		dir := filepath.Join(run, fmt.Sprintf("d%o", mode))
+		noErr(t, os.Mkdir(dir, 0o700))
+		noErr(t, os.Chmod(dir, mode))
+		path := filepath.Join(dir, "browser.sock")
+		l, err := ListenBrowser(path)
+		if !ok {
+			if !errors.Is(err, ErrUnsafe) {
+				t.Errorf("mode %o: %v", mode, err)
+			}
+			continue
+		}
+		noErr(t, err)
+		c, err := Dial(path)
+		noErr(t, err)
+		_ = c.Close()
+		_ = l.Close()
+	}
+	file := filepath.Join(run, "file")
+	noErr(t, os.WriteFile(file, nil, 0o600))
+	if _, err := ListenBrowser(filepath.Join(file, "browser.sock")); err == nil {
+		t.Error("a file as the directory")
+	}
+	l, err := ListenBrowser(filepath.Join(run, "new", "browser.sock"))
+	noErr(t, err)
+	_ = l.Close()
 }

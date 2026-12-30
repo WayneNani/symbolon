@@ -38,10 +38,10 @@ messages, session counters, pairing state, rate limits; strict package, no I/O),
   (1–80 bytes of `A-Z a-z 0-9 . _ @ - { }`). The caller string is that origin or that id. Other arguments or a
   caller outside these forms end the host. The caller is a claim of whoever started the host; it is bound into the
   pairing (BX-11) and compared at every session (BX-14), never trusted for access on its own.
-- BX-4 (socket, host ↔ app): Linux: `$XDG_RUNTIME_DIR/symbolon/browser.sock` (inside Flatpak
-  `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/symbolon/browser.sock`), macOS: `~/.symbolon/s/browser.sock`, in the private
-  directory of 09 SA-10 with the same rules (directory 0700 of the user, socket 0600, stale sockets replaced, a live
-  one stops the start). Frames are `uint32be length ‖ UTF-8 JSON` with 1 ≤ length ≤ `MaxFrame`, checked before the
+- BX-4 (socket, host ↔ app): Linux: `$XDG_RUNTIME_DIR/symbolon-browser/browser.sock` (inside Flatpak
+  `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/symbolon-browser/browser.sock`), macOS: `~/.symbolon/s/browser.sock`, with the rules
+  of 09 SA-10 (directory 0700 of the user, socket 0600, stale sockets replaced, a live one stops the start). On Linux the
+  directory holds nothing but this socket, in particular not the SSH agent's: a sandboxed browser sees all of it (BX-32). Frames are `uint32be length ‖ UTF-8 JSON` with 1 ≤ length ≤ `MaxFrame`, checked before the
   body is read. The first frame from the host is `attach` (§5); everything after it is the relayed traffic of one
   port. The app checks the peer of every connection (SO_PEERCRED, on macOS LOCAL_PEERCRED): another UID is closed
   without an answer. The host checks before it sends anything that the socket directory is a 0700 directory of its own
@@ -268,10 +268,18 @@ Same strictness as §5. A request names an operation `op`; an answer is `{"ok": 
 - BX-30: the host is registered as `space.symbolon.nm` with `type: stdio` and the absolute path of `symbolon-nm`.
   Chromium-based browsers (Chrome, Chromium, Edge, Brave) list exactly the Symbolon extension origins in
   `allowed_origins`; Firefox lists exactly `symbolon@symbolon.space` in `allowed_extensions`. User-level manifests on
-  Linux and macOS are written by `scripts/install-native-host.sh` with mode 0644 into the browsers' per-user
-  directories. Store ids are added with AP 2.10 (OI-131).
+  Linux and macOS are written by `symbolon-nm install` with mode 0644 into the browsers' per-user directories;
+  `symbolon-nm uninstall` removes them. Store ids are added with AP 2.10 (OI-131).
 - BX-31 (peers): see BX-4. Both sides check that the other side runs as the same user; the content of the channel
   is protected end to end (BX-14), so a hijacked host or manifest gains nothing but the ability to drop messages.
+- BX-32 (browsers from Flatpak, OI-135): such a browser cannot start a program outside its sandbox. `symbolon-nm install`
+  puts a copy of the host and the manifest into the browser's own data directory (`~/.var/app/<id>`) and gives the browser
+  access to the two directories of BX-4 and to nothing else (`flatpak override --user
+  --filesystem=xdg-run/symbolon-browser:create` and the same below `xdg-run/app/space.symbolon.Desktop`). With `:create`
+  Flatpak makes the directory (0755) when the browser starts before the app; the app sets a directory of its own user that
+  nobody else may write to 0700 before it opens the socket and refuses any other. The browser could replace its copy of
+  the host or the socket: that is the hijacked host of BX-31. The app has no right to run the command; it shows it, and the
+  user runs it once, and again after a release that changes the host. Snap is not supported.
 
 ## 9. Storage in the extension
 

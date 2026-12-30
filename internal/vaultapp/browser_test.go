@@ -663,7 +663,7 @@ func TestBrowserEdges(t *testing.T) {
 	dir, err := os.MkdirTemp("", "bx")
 	must(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	must(t, os.Chmod(dir, 0o755))
+	must(t, os.Chmod(dir, 0o777))
 	_, y := paired(t)
 	if err := y.app.ServeBrowser(filepath.Join(dir, "browser.sock"), func(bool) {}); err == nil {
 		t.Fatal("served in an open directory")

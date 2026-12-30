@@ -102,6 +102,8 @@ client; it links no server code).
   and `golang.org/x/crypto/ssh/agent` nowhere (depguard). `github.com/godbus/dbus/v5` (pure Go, already in the desktop
   module through Wails) is a direct dependency of `internal/keystore/secretbus` only: the Secret Service client of the
   desktop app and of the CLI's `--key-store secret-service` (spec/07 KS-1, KS-12; depguard).
+  `rsc.io/qr` (pinned, pure Go, no dependencies of its own) draws the QR code of the desktop app's pairing code in
+  `internal/vaultapp` only (depguard); it gets nothing but our own 48 characters and parses nothing.
   `github.com/google/go-tpm` (pinned; already in the module graph and the server through go-webauthn's TPM
   attestation) is a direct dependency of `internal/tpm2` only, the TPM client of the CLI's `--key-store tpm2`
   (spec/07 §2.4a; depguard: go-tpm only there, `internal/tpm2` and `internal/keystore/tpmstore` only in

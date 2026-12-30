@@ -404,7 +404,7 @@ share-verify:
 
 # Browser extension (spec/14, docs/extension.md): lint, typecheck, tests with the coverage gate and the packages
 # dist/symbolon-{chromium,firefox}.zip. The native-messaging host is cmd/symbolon-nm (a release binary);
-# scripts/install-native-host.sh writes the user-level manifests.
+# "symbolon-nm install" writes the user-level manifests.
 EXTENSION_NPM ?= npm
 
 .PHONY: extension

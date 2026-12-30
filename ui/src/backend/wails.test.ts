@@ -44,6 +44,7 @@ const noEvents: EventsOn = () => () => undefined;
 const cases: [keyof VaultBackend, string, unknown[]][] = [
   ['getAppInfo', 'GetAppInfo', []],
   ['getSetup', 'GetSetup', []],
+  ['pairingQR', 'PairingQR', ['0000-0000']],
   ['startPairing', 'StartPairing', [{ server: 'https://s', handle: 'h', deviceName: 'd', rpId: '' }]],
   ['awaitPairing', 'AwaitPairing', []],
   ['cancelPairing', 'CancelPairing', []],
@@ -107,6 +108,8 @@ const browserCases: [keyof BrowserBackend, string, unknown[]][] = [
   ['answerPairing', 'AnswerBrowserPairing', ['1', '12345678']],
   ['denyPairing', 'DenyBrowserPairing', ['1']],
   ['listExtensions', 'ListBrowserExtensions', []],
+  ['getSetup', 'BrowserSetup', []],
+  ['copySetup', 'CopyBrowserSetup', []],
   ['removeExtension', 'RemoveBrowserExtension', ['ab']],
   ['listReleases', 'ListBrowserReleases', ['ab']],
 ];

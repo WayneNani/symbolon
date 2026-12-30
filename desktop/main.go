@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	goruntime "runtime"
 
 	"github.com/wailsapp/wails/v2"
@@ -21,6 +22,7 @@ import (
 	"github.com/WayneNani/symbolon/internal/agentsock"
 	"github.com/WayneNani/symbolon/internal/hidbroker"
 	"github.com/WayneNani/symbolon/internal/importworker"
+	"github.com/WayneNani/symbolon/internal/nminstall"
 	"github.com/WayneNani/symbolon/internal/pwned"
 	"github.com/WayneNani/symbolon/internal/vaultapp"
 	"github.com/WayneNani/symbolon/internal/version"
@@ -70,7 +72,7 @@ func run() int {
 	cfg := vaultapp.Config{Dir: dir, Store: store, Storage: storage, Net: vaultapp.NewClientConnector(nil),
 		Clipboard: rt, Desktop: rt, Dialogs: rt, OnLock: rt.emitLock, Platform: platform, OnSSH: rt.emitSSH,
 		OnBrokenChain: rt.emitBroken, OnTouch: rt.emitTouch, Breach: pwned.New(nil, nil), SecurityKeys: hidbroker.Desktop(os.Getenv),
-		AutoType: newAutoTyper(rt), AgentSocket: agentSocket(), ImportWorker: importWorker(),
+		AutoType: newAutoTyper(rt), AgentSocket: agentSocket(), BrowserSetup: browserSetup(), ImportWorker: importWorker(),
 		Ready: guardReady}
 	app := vaultapp.New(cfg)
 	serveBrowser(app, rt)
@@ -139,6 +141,26 @@ func agentSocket() string {
 		return ""
 	}
 	return p
+}
+
+// browserSetup is the command that connects the browsers of this computer to the app (spec/14 BX-32): the host beside this
+// program, for the Flatpak at the path where the computer sees it.
+func browserSetup() string {
+	exe, err := executable()
+	if err != nil {
+		return ""
+	}
+	host := filepath.Join(filepath.Dir(exe), "symbolon-nm")
+	if _, err := os.Stat(host); err != nil {
+		return ""
+	}
+	if os.Getenv("FLATPAK_ID") != "" {
+		info, _ := os.ReadFile("/.flatpak-info")
+		if host = nminstall.InFlatpak(string(info)); host == "" {
+			return ""
+		}
+	}
+	return nminstall.Command(host)
 }
 
 // serveBrowser opens the socket of the browser extension (spec/14 BX-4, agentsock.BrowserPath). Without

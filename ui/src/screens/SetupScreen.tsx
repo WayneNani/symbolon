@@ -88,6 +88,7 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
         <p className="m-0 rounded-lg border border-line bg-page px-3 py-2 font-mono text-lg tracking-wider select-all">
           {code}
         </p>
+        <PairingQR code={code} />
         <p className="m-0 text-xs text-muted">{t('setup.code.warning')}</p>
         <p role="status" className="m-0 text-sm">
           {t('setup.code.waiting')}
@@ -193,5 +194,29 @@ function Frame({ title, children }: { title: string; children: ReactNode }) {
         <AccountSwitch />
       </section>
     </main>
+  );
+}
+
+/** The pairing code for the camera of a phone (05 PR-9). Without a picture the typed code remains. */
+function PairingQR({ code }: { code: string }) {
+  const { t } = useI18n();
+  const backend = useBackend();
+  const load = useCallback(() => backend.pairingQR(code), [backend, code]);
+  const { state } = useAsync(load);
+  if (state.status !== 'ok') {
+    return null;
+  }
+  const { size, path } = state.data;
+  // Black on white in both color schemes: scanners expect it.
+  return (
+    <svg
+      role="img"
+      aria-label={t('setup.code.qr')}
+      viewBox={`0 0 ${String(size)} ${String(size)}`}
+      shapeRendering="crispEdges"
+      className="size-56 self-center rounded-lg border border-line bg-white"
+    >
+      <path d={path} fill="black" />
+    </svg>
   );
 }

@@ -39,7 +39,7 @@ func checkUpdates(ctx context.Context, dir string) {
 }
 
 // nmHosts are the places of the browser extension's native-messaging host (spec/14) that are updated with the
-// app: next to the app and where scripts/install-native-host.sh looks first (~/.local/bin).
+// app: next to the app and in ~/.local/bin.
 func nmHosts() []update.Companion {
 	asset := "symbolon-nm_" + goruntime.GOOS + "_" + goruntime.GOARCH
 	out := []update.Companion{{Asset: asset, Program: "symbolon-nm", Path: "symbolon-nm"}}

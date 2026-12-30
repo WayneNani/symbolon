@@ -68,8 +68,10 @@ export const deAccount = {
   'setup.method.chosen': 'Gewählter Weg: {method}',
   'setup.key.submit': 'Weiter zum Schlüssel',
   'setup.key.keys': 'Schlüssel für dieses Gerät',
-  'setup.key.pin': 'PIN des Sicherheitsschlüssels (optional)',
-  'setup.key.pin.hint': 'Leer lassen, wenn der Schlüssel keine PIN hat.',
+  'setup.key.steps.pin': 'Steck den Schlüssel ein. Hat er eine PIN, fragt Symbolon danach.',
+  'setup.key.steps.touches':
+    'Berühre ihn viermal, jedes Mal, wenn er blinkt: Er legt einen Eintrag an, erzeugt das Geheimnis zum Entsperren, zeigt, dass er es ohne PIN nicht herausgibt, und entsperrt einmal zur Probe.',
+  'setup.key.steps.signin': 'Danach meldest du dich mit einem Schlüssel deines Kontos an. Dafür reicht eine Berührung.',
   'setup.key.enroll': 'Schlüssel einrichten',
   'setup.key.second': 'Steck jetzt deinen zweiten Schlüssel ein.',
   'setup.key.enrollSecond': 'Zweiten Schlüssel einrichten',
@@ -81,9 +83,9 @@ export const deAccount = {
   'setup.key.continue.recover': 'Weiter zum Wiederherstellungscode',
   'setup.key.continue.signin': 'Weiter zur Anmeldung',
   'setup.key.unconfirmed.warning':
-    'Die Herkunft von Schlüssel {number} ist nicht bestätigt (Software-Authentifikator oder unbekanntes Modell). Verwende ihn nur, wenn du ihm vertraust; mit ihm wird dieses Gerät nicht als hardwaregeschützt registriert.',
+    'Die Herkunft von „{name}“ ist nicht bestätigt (Software-Authentifikator oder unbekanntes Modell). Verwende ihn nur, wenn du ihm vertraust; mit ihm wird dieses Gerät nicht als hardwaregeschützt registriert.',
   'setup.key.accept': 'Trotzdem verwenden',
-  'setup.key.acceptLabel': 'Schlüssel {number} trotzdem verwenden',
+  'setup.key.acceptLabel': '{name} trotzdem verwenden',
   'setup.key.accepted': 'Trotzdem verwendet',
   'setup.key.storage.hardware': 'Dieses Gerät wird als hardwaregeschützt registriert: Jeder Schlüssel hat die Prüfungen bestanden.',
   'setup.key.storage.software':
@@ -107,9 +109,11 @@ export const deAccount = {
     'Melde dich mit einem Sicherheitsschlüssel an, der schon Passkey deines Kontos ist. Zuerst richtest du die Schlüssel ein, die dieses Gerät entsperren. Danach ist es unbestätigt und kann nur lesen, bis du es auf einem anderen Gerät bestätigst.',
   'setup.signin.touch':
     'Steck einen Schlüssel ein, der schon Passkey deines Kontos ist, und berühre ihn einmal. Danach ist dieses Gerät unbestätigt: Bestätige es auf einem anderen Gerät.',
-  'setup.signin.pin': 'PIN des Anmeldeschlüssels (optional)',
+  'setup.signin.part.protect': 'Schritt 1 von 2: Dieses Gerät schützen',
+  'setup.signin.part.signin': 'Schritt 2 von 2: Anmelden',
+  'setup.signin.pair': 'Stattdessen koppeln',
+  'setup.signin.other': 'Anderes Konto eingeben',
   'setup.signin.submit': 'Anmelden',
-  'setup.signin.touching': 'Berühre den Schlüssel, wenn er blinkt …',
   'setup.signin.back': 'Zurück zu den Schlüsseln',
   'setup.signin.unknown': 'Dieser Schlüssel ist kein Passkey deines Kontos. Steck einen anderen ein und versuche es erneut.',
   'setup.signin.dropped': 'Die eingerichteten Schlüssel wurden verworfen. Beginne die Anmeldung neu.',

@@ -241,7 +241,8 @@ private fun ConfirmDialog(c: Confirm, confirm: (String) -> Unit, dismiss: () -> 
             }
         },
         confirmButton = {
-            val ready = (checked || c.check == null) && typed == (c.input?.expected ?: typed)
+            val ready = (checked || c.check == null) && typed == (c.input?.expected ?: typed) &&
+                (c.input?.optional != false || typed.isNotBlank())
             TextButton(onClick = { confirm(typed) }, enabled = ready) { Text(action) }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("Abbrechen") } },

@@ -1,8 +1,10 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useBackend } from '../backend/context';
 import type { SettingsBackend } from '../backend/settings-types';
+import type { DeviceView } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
+import { RenameDialog } from '../components/rename';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -11,7 +13,8 @@ import { useAsync } from '../lib/useAsync';
 import { AddDevice } from './AddDevice';
 
 /**
- * The account's devices with adding one (05 §3) and their removal (05 §6, OI-73): the backend describes what happens (new account keys,
+ * The account's devices with adding one (05 §3), their names (SH-8a) and their removal (05 §6, OI-73): the backend
+ * describes what happens (new account keys,
  * re-keyed vaults, the items the device could read), the user confirms, the backend rotates and revokes.
  */
 export function DevicesCard({ settings }: { settings: SettingsBackend }) {
@@ -22,17 +25,19 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
   const { ask, dialog } = useConfirm();
   const load = useCallback(() => backend.getSecurityReport().then((r) => r.devices), [backend]);
   const { state, reload } = useAsync(load);
+  const [renaming, setRenaming] = useState<DeviceView | null>(null);
   const remove = (deviceId: string) => {
     settings.getRemovalPlan(deviceId).then((plan) => {
       const rotate = plan.vaults.filter((v) => v.action === 'rotate').length;
       ask({
         title: t('settings.remove.title', { name: plan.name }),
-        body: t('settings.remove.body', {
+        // The device to remove could have named itself or another: the name in the account log is the one to go by.
+        body: `${plan.registered === '' ? '' : `${t('settings.devices.registered', { name: plan.registered })}. `}${t('settings.remove.body', {
           rotate,
           anchor: plan.vaults.length - rotate,
           orgs: plan.orgs,
           items: plan.items,
-        }),
+        })}`,
         confirm: t('settings.devices.remove'),
         onConfirm: () => {
           settings.removeDevice(deviceId).then(() => {
@@ -55,7 +60,21 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {state.data.map((d) => (
             <li key={d.id} className="flex items-center gap-2 text-sm">
-              <span className="min-w-0 flex-1 break-words">{d.name}</span>
+              <span className="min-w-0 flex-1 break-words">
+                {d.name}
+                {d.registered !== '' && (
+                  <span className="block text-xs text-muted">{t('settings.devices.registered', { name: d.registered })}</span>
+                )}
+              </span>
+              <Button
+                size="sm"
+                aria-label={t('rename.label', { name: d.name })}
+                onClick={() => {
+                  setRenaming(d);
+                }}
+              >
+                {t('rename.title')}
+              </Button>
               {d.current ? (
                 <Badge>{t('settings.devices.current')}</Badge>
               ) : (
@@ -74,6 +93,16 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
         </ul>
       )}
       <AddDevice settings={settings} onAdded={reload} />
+      {renaming !== null && (
+        <RenameDialog
+          name={renaming.name}
+          hint={t('rename.hint.account')}
+          rename={(name) => settings.renameDevice(renaming.id, name).then(reload)}
+          onClose={() => {
+            setRenaming(null);
+          }}
+        />
+      )}
       {dialog}
     </section>
   );

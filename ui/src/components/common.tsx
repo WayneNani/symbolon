@@ -64,6 +64,9 @@ export function EmptyState({
 
 export function ErrorState({ code, onRetry }: { code: BackendErrorCode; onRetry: () => void }) {
   const { t } = useI18n();
+  if (code === 'not-offered') {
+    return <p className="m-0 text-sm text-muted">{t('error.not-offered')}</p>; // nothing broke, and trying again changes nothing
+  }
   return (
     <div role="alert" className="m-auto flex max-w-sm flex-col items-center gap-2 p-6 text-center">
       <Icon name="alert" className="size-8 text-bad" />
@@ -74,11 +77,20 @@ export function ErrorState({ code, onRetry }: { code: BackendErrorCode; onRetry:
   );
 }
 
-export function LoadingState() {
-  const { t } = useI18n();
+/** Something runs and the user waits: a turning ring and what it is. */
+export function Working({ text, className }: { text: string; className?: string }) {
   return (
-    <p role="status" className="m-auto p-6 text-sm text-muted">
-      {t('app.loading')}
+    <p role="status" className={cn('m-0 flex flex-col items-center gap-3 text-sm text-muted', className)}>
+      <span
+        aria-hidden="true"
+        className="size-8 rounded-full border-3 border-accent-soft border-t-accent motion-safe:animate-spin"
+      />
+      {text}
     </p>
   );
+}
+
+export function LoadingState() {
+  const { t } = useI18n();
+  return <Working text={t('app.loading')} className="m-auto p-6" />;
 }

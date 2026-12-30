@@ -131,8 +131,8 @@ sealed interface Confirm {
     /** What the user has to type before the yes, null without. */
     val input: Input? get() = null
 
-    /** A field that starts with [text]; with [expected] nothing else counts. */
-    data class Input(val label: String, val text: String = "", val expected: String? = null)
+    /** A field that starts with [text] and may stay empty only if [optional]; with [expected] nothing else counts. */
+    data class Input(val label: String, val text: String = "", val expected: String? = null, val optional: Boolean = true)
 
     data class Purge(val itemId: String, val title: String) : Confirm
     data class RestoreVersion(val itemId: String, val rev: Long) : Confirm
@@ -1840,6 +1840,9 @@ class AppViewModel(
             ErrorCode.KEY_UNKNOWN ->
                 "Dieser Security Key ist nicht in diesem Konto eingetragen. Nimm einen anderen oder geh einen anderen Weg."
             ErrorCode.KEY_BUSY -> "Der Security Key arbeitet noch. Warte kurz und versuche es noch einmal."
+            ErrorCode.NO_ACCOUNT_KEY ->
+                "Dein Konto hat noch keinen Security Key zum Anmelden. Geh zurück und koppele dieses Handy mit einem anderen Gerät."
+            ErrorCode.NOT_OFFERED -> "Dein Server bietet das nicht an. Wer ihn betreibt, kann es einschalten."
             ErrorCode.IDP_LOGIN ->
                 "Diese Organisation verlangt erst eine Anmeldung bei ihrem Identitätsanbieter: Konto → „Anmeldung bei " +
                     "Organisationen“."

@@ -30,6 +30,7 @@ var parity = map[string][2]string{
 	"passkey add":             {"EnrollSecurityKey", "AddSecurityKey"},
 	"passkey keys":            {"GetSecurityKey", "SecurityReport"},
 	"devices list":            {"GetAccount", "SecurityReport"},
+	"devices rename":          {"RenameDevice", "RenameDevice"},
 	"devices rm":              {"RemoveDevice", "RemoveDevice"},
 	"devices revoke":          {"ResolveAlert", "ResolveAlert"},
 	"recovery-codes":          {"NewRecoveryCodes", "NewRecoveryCodes"},

@@ -648,7 +648,13 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun previewDeviceRemoval(deviceId: String): DeviceRemoval {
         locked()
-        return DeviceRemoval(listOf("Persönlich", "Haushalt"), 212)
+        return DeviceRemoval(listOf("Persönlich", "Haushalt"), 212, devices.first { it.id == deviceId }.registered)
+    }
+
+    override fun renameDevice(deviceId: String, name: String) {
+        locked()
+        calls += "rename-device $deviceId $name"
+        devices = devices.map { if (it.id == deviceId) it.copy(name = name, registered = it.name) else it }
     }
 
     override fun removeDevice(deviceId: String) {

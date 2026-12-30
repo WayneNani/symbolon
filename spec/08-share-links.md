@@ -237,6 +237,7 @@ and FORCE.
 - The server serves the page only when `SYMBOLON_SHARE_DIR` names a directory with exactly these three files; it
   reads them once at start, logs their SHA-256 and serves them from memory. Without the setting the server serves no
   HTML (konzept 9.2) and `ShareLinkService` is not mounted (share links off, the default; konzept 1.1).
+  Clients say that the server does not offer them, not that something failed; the same holds for 18 §7.
 - A suspicious recipient compares the served files with `share/SHA256SUMS` of the release (for example
   `curl -s <origin>/share/share.js | sha256sum`). This does not protect against a server that serves a modified page
   to a chosen victim only; native clients that open links themselves (later: universal/app links) avoid the page.

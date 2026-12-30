@@ -164,11 +164,13 @@ erneuert. In der Desktop-App: Einstellungen → Wiederherstellungscodes.
 
 ```sh
 symbolon devices             # alle Autoritäten: Geräte, Passkeys, Recovery-Codes, entfernte
+symbolon devices rename 1a2b3c4d "Altes Notebook"
 symbolon devices rm 1a2b3c4d # entfernen, Schlüssel erneuern, beim Server sperren
 symbolon status              # Synchronisation, Bestätigung, Warnungen
 ```
 
-In der Desktop-App unter „Geräte“. Ein verlorenes oder gestohlenes Gerät **sofort entfernen**. Das erneuert die
+In der Desktop-App unter „Geräte“, am Handy unter „Geräte und Konto“. Einen neuen Namen sehen alle deine Geräte. Daneben
+steht weiter, wie das Gerät eingetragen wurde: Diesen Namen kann niemand mehr ändern, auch kein gestohlenes Gerät. Ein verlorenes oder gestohlenes Gerät **sofort entfernen**. Das erneuert die
 Kontoschlüssel und die Schlüssel der Tresore, die du verwaltest. Was das Gerät schon entschlüsselt hat, bleibt
 dem Finder: Wichtige Passwörter danach ändern.
 

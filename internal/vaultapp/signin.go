@@ -206,7 +206,7 @@ func (a *App) connectedPasskeys(ctx context.Context, pin string) ([]ctap.Residen
 	if len(auths) != 1 {
 		return nil, CodeSecurityKey // connect exactly the key to read
 	}
-	p := &keyPrompt{pin: []byte(pin)}
+	p := a.keyPrompt(pin)
 	defer p.wipe()
 	return ctap.Residents(ctx, auths[0], p)
 }

@@ -206,6 +206,9 @@ interface VaultBackend {
     fun previewDeviceRemoval(deviceId: String): DeviceRemoval
     fun removeDevice(deviceId: String)
 
+    /** Names a device or security key of [SecurityReport.devices] for all own devices (spec/05 SH-8a). */
+    fun renameDevice(deviceId: String, name: String)
+
     /** Deletes the account for good, with its name typed by the user. Afterwards the core is locked and has no account. */
     fun deleteAccount(handle: String): Deletion
 
@@ -964,7 +967,7 @@ data class PastAuthority(
 )
 
 /** What removing a device does: the vaults [rotated] get new keys, and it could read [items]. */
-data class DeviceRemoval(val rotated: List<String>, val items: Int)
+data class DeviceRemoval(val rotated: List<String>, val items: Int, val registered: String = "")
 
 data class Account(val handle: String, val server: String, val device: String)
 
@@ -1106,7 +1109,10 @@ data class Settings(val idleLockMinutes: Int, val clipboardSeconds: Int)
 
 data class Finding(val itemId: String, val title: String, val category: String, val detail: Long)
 
-data class DeviceInfo(val id: String, val name: String, val kind: String, val keyStorage: String, val current: Boolean)
+/** [registered] is the name in the account log when the user gave the device another one since, "" otherwise. */
+data class DeviceInfo(
+    val id: String, val name: String, val kind: String, val keyStorage: String, val current: Boolean, val registered: String = "",
+)
 
 data class SecurityReport(
     val exposed: Int,
@@ -1223,6 +1229,12 @@ enum class ErrorCode(val code: String) {
     /** The key is no passkey of the account. */
     KEY_UNKNOWN("security-key-unknown"),
     KEY_BUSY("security-key-busy"),
+
+    /** The account has no security key to sign in with (spec/05 SK-7). */
+    NO_ACCOUNT_KEY("no-account-key"),
+
+    /** The server does not offer what was asked for, such as links (spec/08 §7, spec/18 §7). */
+    NOT_OFFERED("not-offered"),
 
     /** The org wants a login at its identity provider first (spec/24 IP-8b). */
     IDP_LOGIN("idp-login"),

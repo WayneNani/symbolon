@@ -29,7 +29,7 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Gruppe | Methoden |
 |---|---|
 | Einrichten | `setup()`, `startPairing(server, handle, deviceName)` → Code (130 Bit), `awaitPairing()`, `cancelPairing()`; neues Konto `startAccount(…)` → Wiederherstellungsblatt, `confirmAccount(code)`; `startRecovery(…)`, `finishRecovery(code)`; mit Sicherheitsschlüssel `startKeySignIn(…)`, `finishKeySignIn(pin)`; `cancelSetup()` |
-| Konto und Geräte | `account()`, `previewDeviceRemoval(id)`, `removeDevice(id)`, `newRecoveryCodes()`, `confirmRecoveryCodes(code)`, `discardRecoveryCodes()`, `addSecurityKey(pin, name, anyway)`, `cancelSecurityKey()`, `deleteAccount(handle)` |
+| Konto und Geräte | `account()`, `renameDevice(id, name)`, `previewDeviceRemoval(id)`, `removeDevice(id)`, `newRecoveryCodes()`, `confirmRecoveryCodes(code)`, `discardRecoveryCodes()`, `addSecurityKey(pin, name, anyway)`, `cancelSecurityKey()`, `deleteAccount(handle)` |
 | Bestätigen ohne anderes Gerät (spec/05 CF-5) | `accountHistory()` → alles, was das Konto je hatte, mit dem Stand, den `confirmByHistory(…)` bestätigt |
 | Anfrage-Links (spec/18) | `requestLinks()`, `createRequestLink(draft)`, `revokeRequestLink(id)`, `requestInbox()`, `revealSubmissionValue(…)` (**ein** Wert), `acceptSubmission(…)`, `discardSubmission(…)` |
 | Sperre | `lockState()`, `unlock()`, `lock()` |

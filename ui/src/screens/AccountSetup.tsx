@@ -583,6 +583,7 @@ export function RecoverFlow({
  */
 const SIGN_IN_RETRY: ReadonlySet<BackendErrorCode> = new Set<BackendErrorCode>([
   'security-key-unknown',
+  'no-account-key',
   'pin-required',
   'pin-invalid',
   'security-key',
@@ -604,10 +605,13 @@ export function SignInFlow({
   account,
   securityKey,
   onDone,
+  onPair,
 }: {
   account: AccountBackend;
   securityKey: SecurityKeyBackend | undefined;
   onDone: () => void;
+  /** Goes to the pairing, for an account without a key to sign in with. */
+  onPair: () => void;
 }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
@@ -657,6 +661,8 @@ export function SignInFlow({
     void account.cancelSetup();
   };
 
+  const noKey = failure === 'no-account-key';
+
   return (
     <>
       {keySetup !== null && (
@@ -670,10 +676,10 @@ export function SignInFlow({
           onCancel={cancel}
         />
       )}
-      <p hidden={keySetup !== null} className="m-0 text-sm text-muted">
+      <p hidden={keySetup !== null || noKey} className="m-0 text-sm text-muted">
         {t('setup.signin.hint')}
       </p>
-      <form hidden={keySetup !== null} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
+      <form hidden={keySetup !== null || noKey} className="flex w-full flex-col gap-2 text-left" onSubmit={submit}>
         <JoinFields prefix="signin" />
         <RpIdField prefix="signin" hint={t('setup.rpId.signin')} />
         <MethodChoice keys={keys} system={false} method={method} mode="signin" onChange={setChosen} />
@@ -682,6 +688,16 @@ export function SignInFlow({
         </Button>
       </form>
       <Failure code={failure} />
+      {noKey && (
+        <>
+          <Button variant="primary" className="w-full py-2.5" onClick={onPair}>
+            {t('setup.signin.pair')}
+          </Button>
+          <Button className="w-full py-2.5" onClick={cancel}>
+            {t('setup.signin.other')}
+          </Button>
+        </>
+      )}
       {dropped && (
         <p role="alert" className="m-0 text-sm text-bad">
           {t('setup.signin.dropped')}

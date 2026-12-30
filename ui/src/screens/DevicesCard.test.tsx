@@ -36,6 +36,35 @@ describe('DevicesCard', () => {
     });
   });
 
+  it('renames a device and keeps showing the name in the account log', async () => {
+    const { user, card, settings } = await openDevices();
+    const rename = async (from: string, to: string) => {
+      await user.click(await card.findByRole('button', { name: `${from} umbenennen` }));
+      const dialog = await screen.findByRole('dialog', { name: 'Umbenennen' });
+      await user.clear(within(dialog).getByLabelText('Name'));
+      await user.type(within(dialog).getByLabelText('Name'), to);
+      await user.click(within(dialog).getByRole('button', { name: 'Speichern' }));
+      expect(await card.findByRole('button', { name: `${to} umbenennen` })).toBeTruthy();
+    };
+    // A failure keeps the dialog and the name.
+    await user.click(await card.findByRole('button', { name: 'iPhone umbenennen' }));
+    settings.fail = true;
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByText('Der Dienst ist gerade nicht erreichbar.')).toBeTruthy();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Abbrechen' }));
+    await rename('iPhone', 'Altes Handy');
+    expect(card.getByText('Eingetragen als „iPhone“')).toBeTruthy();
+    await expectAccessible();
+    // The question before a removal names both: any own device could have given the new name.
+    await user.click(card.getByRole('button', { name: 'Altes Handy entfernen' }));
+    const dialog = await screen.findByRole('dialog', { name: '„Altes Handy“ entfernen?' });
+    expect(dialog.textContent).toContain('Eingetragen als „iPhone“. Das Konto bekommt neue Schlüssel');
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await rename('Altes Handy', 'iPhone');
+    expect(card.queryByText(/^Eingetragen als/)).toBeNull();
+    await expect(settings.renameDevice('nope', 'x')).rejects.toThrow('not-found');
+  });
+
   it('reports failures of the plan, the removal and the list', async () => {
     const { user, card, settings, backend } = await openDevices();
     await card.findByText('dieses Gerät');

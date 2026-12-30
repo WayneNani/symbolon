@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
+	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/internal/ctap"
 	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
@@ -79,7 +80,8 @@ func (a *App) beginKeySignInLocked(ctx context.Context, req RecoveryRequest) err
 	if a.cfg.SecurityKeys == nil {
 		return CodeUnavailable
 	}
-	if _, ok := a.cfg.Net.(webauthnConnector); !ok {
+	wc, ok := a.cfg.Net.(webauthnConnector)
+	if !ok {
 		return CodeUnavailable
 	}
 	o, err := a.joinTarget(ctx, req.Server, req.Handle, req.DeviceName, req.RPID)
@@ -87,11 +89,47 @@ func (a *App) beginKeySignInLocked(ctx context.Context, req RecoveryRequest) err
 		return err
 	}
 	o.mode = modeSignIn
-	o.acct, err = a.cfg.Net.Resolve(ctx, o.server, o.handle)
-	if err == nil {
-		a.onboard = o
+	if o.acct, err = a.cfg.Net.Resolve(ctx, o.server, o.handle); err != nil {
+		return err
 	}
-	return err
+	// Before the user touches any key for the anchors: is there a passkey to sign in with? This sign-in is not used further.
+	if _, err := beginPasskeyLogin(ctx, wc, o.server, o.acct, o.rp); err != nil {
+		return err
+	}
+	a.onboard = o
+	return nil
+}
+
+// passkeyLogin is an open sign-in with what the server says about the account's passkeys (only a claim, LC-2).
+type passkeyLogin struct {
+	webauthnLogin
+	rp          ctap.RP
+	challenge   []byte
+	salts       map[string][]byte
+	authorities map[string]logs.ID
+}
+
+// beginPasskeyLogin runs SK-7 steps 1 to 3: the options must bind the session key (core/client) and name the account's RP ID;
+// the candidates are the allowed credentials the server lists with an authority id. CodeNoAccountKey without any.
+func beginPasskeyLogin(ctx context.Context, wc webauthnConnector, server string, acct logs.ID, rpID string) (*passkeyLogin, error) {
+	rp, err := ctap.NewRP(rpID)
+	invariant(err) // joinTarget checked the RP ID
+	login, err := wc.BeginWebAuthnLogin(ctx, server, acct)
+	if errors.Is(err, sync.ErrNotFound) {
+		return nil, CodeNoAccountKey // the server knows the account (Resolve), but no passkey of it
+	}
+	if err != nil {
+		return nil, err
+	}
+	ro, err := ctap.ParseRequestOptions(login.Options(), rp)
+	if err != nil {
+		return nil, err
+	}
+	salts, authorities := passkeySalts(acct, ro.Allow, login.Credentials())
+	if len(salts) == 0 {
+		return nil, CodeNoAccountKey // only login-only credentials
+	}
+	return &passkeyLogin{login, rp, ro.Challenge, salts, authorities}, nil
 }
 
 // signedIn is what SK-7 steps 1–6 bring before the device joins.
@@ -171,41 +209,30 @@ func (a *App) finishKeySignInLocked(ctx context.Context, o *onboarding, in *sign
 	return err
 }
 
-// signInWithKey runs SK-7 steps 1–6 up to the join: the options must bind the session key (core/client) and name the
-// account's RP ID; the candidates are the allowed credentials the server lists with an authority id; the key that
-// holds one signs in with the PRF salt of that authority; the session must be the credential's, and the validated log
-// must list it for that authority (LC-2).
+// signInWithKey runs SK-7 steps 1–6 up to the join (beginPasskeyLogin): the key that holds one of the candidates signs in
+// with the PRF salt of that authority; the session must be the credential's, and the validated log must list it for that
+// authority (LC-2).
 func (a *App) signInWithKey(ctx context.Context, wc webauthnConnector, server string, acct logs.ID, rpID,
 	pin string) (*signedIn, error) {
-	rp, err := ctap.NewRP(rpID)
-	invariant(err) // joinTarget checked the RP ID
-	login, err := wc.BeginWebAuthnLogin(ctx, server, acct)
+	login, err := beginPasskeyLogin(ctx, wc, server, acct, rpID)
 	if err != nil {
 		return nil, err
-	}
-	ro, err := ctap.ParseRequestOptions(login.Options(), rp)
-	if err != nil {
-		return nil, err
-	}
-	salts, authorities := passkeySalts(acct, ro.Allow, login.Credentials())
-	if len(salts) == 0 {
-		return nil, CodeKeyNotEnrolled // the account has no passkey with PRF
 	}
 	auths, err := a.securityKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer ctap.CloseAll(auths)
-	p := &keyPrompt{pin: []byte(pin)}
+	p := a.keyPrompt(pin)
 	defer p.wipe()
-	as, err := ctap.SignIn(ctx, auths, rp, ro.Challenge, salts, p)
+	as, err := ctap.SignIn(ctx, auths, login.rp, login.challenge, login.salts, p)
 	if errors.Is(err, ctap.ErrNoCredential) {
 		return nil, CodeKeyNotEnrolled
 	}
 	if err != nil {
 		return nil, err
 	}
-	in := &signedIn{prf: as.PRF, authority: authorities[string(as.CredentialID)]}
+	in := &signedIn{prf: as.PRF, authority: login.authorities[string(as.CredentialID)]}
 	conn, used, err := login.Finish(ctx, as.Response)
 	if err != nil {
 		return in, err

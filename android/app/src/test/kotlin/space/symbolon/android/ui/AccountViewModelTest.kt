@@ -175,6 +175,25 @@ class AccountViewModelTest {
     }
 
     @Test
+    fun renamesADeviceAndKeepsItsNameInTheLog() = test {
+        go { openDevices() }
+        vm.askRenameDevice(laptop)
+        val c = state.confirm as AccountConfirm
+        assertEquals("Laptop", c.input?.text)
+        assertEquals("Umbenennen", AccountTexts.question(c).first)
+        go { confirm("Altes Notebook") }
+        assertTrue("rename-device d2 Altes Notebook" in b.calls)
+        val renamed = state.report!!.devices[1]
+        assertEquals(laptop.copy(name = "Altes Notebook", registered = "Laptop"), renamed)
+        go { askRemoveDevice(renamed) }
+        assertTrue(AccountTexts.question(state.confirm as AccountConfirm).second.startsWith("Eingetragen als „Laptop“.\n\n"))
+        vm.dismissConfirm()
+        vm.back()
+        vm.askRenameDevice(renamed)
+        assertNull(state.confirm)
+    }
+
+    @Test
     fun aQuestionDoesNotFollowToAnotherScreen() = test {
         go { openDevices() }
         meanwhile { vm.back() }

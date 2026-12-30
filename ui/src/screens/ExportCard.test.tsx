@@ -54,7 +54,7 @@ describe('ExportCard (spec/05 §15.2)', () => {
       e.pin = '1234';
     });
     await user.click(form.getByRole('button', { name: 'Speichern unter …' }));
-    const pin = await form.findByLabelText<HTMLInputElement>('PIN des Sicherheitsschlüssels');
+    const pin = await form.findByLabelText<HTMLInputElement>('PIN deines Sicherheitsschlüssels');
     expect(form.queryByRole('alert')).toBeNull();
     expect(form.getByRole<HTMLButtonElement>('button', { name: 'Speichern unter …' }).disabled).toBe(true);
     await user.type(pin, '99{Enter}');

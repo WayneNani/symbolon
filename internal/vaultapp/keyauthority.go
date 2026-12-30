@@ -7,8 +7,6 @@ import (
 	"maps"
 	"slices"
 
-	"golang.org/x/text/unicode/norm"
-
 	"github.com/WayneNani/symbolon/core/account"
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
@@ -80,8 +78,8 @@ func (a *App) RegisterKeyAuthority(ctx context.Context, pin, name string) error 
 // with, and no lock of this device: that of a phone is its key store (as `symbolon passkey add`, 05 SK-4). anyway: the user
 // accepted a key whose origin is not confirmed (SK-4a); a key that already is an anchor was judged when it was enrolled.
 func (a *App) registerKey(ctx context.Context, pin, name string, lock, anyway bool) error {
-	name = norm.NFC.String(name)
-	if name == "" || len(name) > account.MaxName {
+	name, ok := devicelayer.AuthorityName(name)
+	if !ok {
 		return CodeInvalid
 	}
 	a.mu.Lock()
@@ -311,7 +309,7 @@ func (a *App) registerConnected(ctx context.Context, pc devicelayer.PasskeyConn,
 		}
 		cred, err := auths[0].Find(ctx, rp, creds)
 		if err == nil {
-			return takeConnected(ctx, auths[0], rp, acct, device, known[string(cred)], cred, logs.HashOf(found), pin)
+			return takeConnected(ctx, auths[0], rp, acct, device, known[string(cred)], cred, logs.HashOf(found), a.keyPrompt(pin))
 		}
 		if !errors.Is(err, ctap.ErrNoCredential) {
 			return nil, err
@@ -320,7 +318,7 @@ func (a *App) registerConnected(ctx context.Context, pc devicelayer.PasskeyConn,
 	if pc == nil {
 		return nil, CodeUnavailable // registering needs a connection that registers passkeys
 	}
-	p := &keyPrompt{pin: []byte(pin)}
+	p := a.keyPrompt(pin)
 	defer p.wipe()
 	n, err := devicelayer.CreatePasskey(ctx, pc, auths[0], rp, acct, lock, func(att ctap.Attestation) bool {
 		return found != nil || anyway || a.attestCheck(att) // an anchor was checked, and accepted, when it was enrolled
@@ -355,8 +353,7 @@ func wrapEntry(out crypto.Secret, device logs.ID, credential []byte, ps crypto.S
 // salts (05 SK-8). The result always comes back (taken), so that the caller wipes both outputs; it uses output 2 only
 // after output 1 derived the authority from the validated log (takeAuthority).
 func takeConnected(ctx context.Context, auth *ctap.Authenticator, rp ctap.RP, acct, device logs.ID, id logs.ID,
-	cred []byte, anchor logs.Hash, pin string) (*registered, error) {
-	p := &keyPrompt{pin: []byte(pin)}
+	cred []byte, anchor logs.Hash, p *keyPrompt) (*registered, error) {
 	defer p.wipe()
 	cs := ctap.NewSession(auth, rp, p)
 	defer cs.Close()

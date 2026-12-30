@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
-import type { AccountBackend, KeySetup } from '../backend/account-types';
+import { useState } from 'react';
+import type { AccountBackend, KeySetup, SetupKey } from '../backend/account-types';
 import { errorCode, type BackendErrorCode } from '../backend/types';
+import { RenameDialog } from '../components/rename';
 import { Button } from '../components/ui/button';
-import { Input, Label } from '../components/ui/input';
 import { useI18n, type MessageKey } from '../i18n';
+import { ENROL_TOUCHES, KeyCeremony } from './KeyCeremony';
 
 /** How the new device joins: a new account (spec/05 §1), pairing (§3), recovery (§4) or a sign-in with a key (SK-7). */
 export type JoinMode = 'create' | 'pair' | 'recover' | 'signin';
@@ -34,12 +35,12 @@ const CONTINUE: Record<JoinMode, MessageKey> = {
 
 /**
  * The keys of a new device (spec/05 §1.1 steps 2–4, 07 KS-14b, KS-14c), before it joins: anchors the connected key
- * (the PIN once, four touches), lists the keys with their origin (05 SK-4a), asks for a second key at once and says
+ * (four touches), asks for its name, lists the keys with their origin (05 SK-4a), asks for a second key at once and says
  * what the device will register. A key whose origin is not confirmed waits for the user's choice: use it anyway or
  * remove it. "Continue" runs onFinish: a new account is created locally and shows its recovery sheet, a pairing shows
- * its code, a recovery asks for its code (mode). A sign-in with a key (05 SK-7) asks for the PIN of the key that is a
- * passkey of the account first and passes it to onFinish (one touch); its failures show here, and "back" returns to the
- * keys. deviceOnly: the user chose "protect only this device" (step 1).
+ * its code, a recovery asks for its code (mode). A sign-in with a key (05 SK-7) first takes one touch of a key that is a
+ * passkey of the account; its failures show here, and "back" returns to the keys. deviceOnly: the user chose "protect
+ * only this device" (step 1).
  */
 export function KeySetupStep({
   account,
@@ -60,109 +61,72 @@ export function KeySetupStep({
   onCancel: () => void;
 }) {
   const { t } = useI18n();
-  const [pin, setPin] = useState('');
-  const [busy, setBusy] = useState<'enroll' | 'other' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<BackendErrorCode | null>(null);
-  // The sign-in with a key (mode "signin") asks for the PIN of the key that signs in.
+  // The sign-in with a key (mode "signin") follows the keys of this device.
   const [signing, setSigning] = useState(false);
   // The unconfirmed keys the user chose to use anyway (SK-4a); UI state only, the backend anchored them already.
   const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
-  const pinField = useRef<HTMLInputElement>(null);
-  // Counts the PIN refusals: after each one the field gets the focus once it is enabled again.
-  const [askPin, setAskPin] = useState(0);
-  useEffect(() => {
-    if (askPin > 0) {
-      pinField.current?.focus();
-    }
-  }, [askPin]);
+  const [naming, setNaming] = useState<{ key: SetupKey; added: boolean } | null>(null);
   const { keys, max, storage } = setup;
   const undecided = keys.some((key) => !key.confirmed && !accepted.has(key.id));
+  const label = (key: SetupKey) => key.name || t('settings.securityKey.key', { number: keys.indexOf(key) + 1 });
 
-  const run = <T,>(kind: 'enroll' | 'other', call: () => Promise<T>, done: (value: T) => void) => {
-    setBusy(kind);
+  const run = <T,>(call: () => Promise<T>, done: (value: T) => void) => {
+    setBusy(true);
     setFailure(null);
     call().then(
       (value) => {
-        setBusy(null);
+        setBusy(false);
         done(value);
       },
       (error: unknown) => {
-        const code = errorCode(error);
-        setBusy(null);
-        setFailure(code);
-        if (code === 'pin-required' || code === 'pin-invalid') {
-          setAskPin((n) => n + 1);
-        }
+        setBusy(false);
+        setFailure(errorCode(error));
       },
     );
   };
-  const enroll = (event: SyntheticEvent) => {
-    event.preventDefault();
-    const typed = pin;
-    setPin(''); // the PIN lives only in this field and is cleared after every attempt
-    run('enroll', () => account.enrollSetupKey(typed), onSetup);
-  };
-  const remove = (id: string) => {
-    run('other', () => account.removeSetupKey(id), onSetup);
-  };
+  const enroll = (pin: string) =>
+    account.enrollSetupKey(pin).then((next) => {
+      const key = next.keys.find((k) => keys.every((old) => old.id !== k.id));
+      setNaming(key === undefined ? null : { key, added: true });
+      onSetup(next);
+    });
   const finish = () => {
     if (mode === 'signin') {
       setFailure(null);
       setSigning(true);
       return;
     }
-    run('other', () => onFinish(''), () => undefined);
+    run(() => onFinish(''), () => undefined);
   };
-  const signIn = (event: SyntheticEvent) => {
-    event.preventDefault();
-    const typed = pin;
-    setPin('');
-    run('enroll', () => onFinish(typed), () => undefined);
-  };
+  const part = mode === 'signin' && (
+    <p className="m-0 text-xs font-medium text-muted">{t(signing ? 'setup.signin.part.signin' : 'setup.signin.part.protect')}</p>
+  );
 
   if (signing) {
     return (
       <div className="flex w-full flex-col gap-3 text-left">
+        {part}
         <p className="m-0 text-sm text-muted">{t('setup.signin.touch')}</p>
-        <form className="flex flex-col gap-2" onSubmit={signIn}>
-          <Label htmlFor="setup-signin-pin">{t('setup.signin.pin')}</Label>
-          {/* autoFocus: the field replaces the keys the user just finished */}
-          <Input
-            id="setup-signin-pin"
-            ref={pinField}
-            autoFocus
-            type="password"
-            autoComplete="off"
-            value={pin}
-            disabled={busy !== null}
-            aria-describedby="setup-signin-pin-hint"
-            onChange={(event) => {
-              setPin(event.target.value);
-            }}
-          />
-          <p id="setup-signin-pin-hint" className="m-0 text-xs text-muted">
-            {t('setup.key.pin.hint')}
-          </p>
-          <Button type="submit" variant="primary" className="py-2.5" disabled={busy !== null}>
-            {busy === null ? t('setup.signin.submit') : t('setup.signin.touching')}
-          </Button>
-        </form>
-        {failure !== null && (
-          <p role="alert" className="m-0 text-sm text-bad">
-            {t(failure === 'security-key-unknown' ? 'setup.signin.unknown' : `error.${failure}`)}
-          </p>
-        )}
+        <KeyCeremony
+          label={t('setup.signin.submit')}
+          action={onFinish}
+          onBusy={setBusy}
+          errors={{ 'security-key-unknown': 'setup.signin.unknown' }}
+          autoFocus
+          primary
+        />
         <div className="flex justify-end gap-2">
           <Button
-            disabled={busy !== null}
+            disabled={busy}
             onClick={() => {
-              setFailure(null);
               setSigning(false);
             }}
           >
             {t('setup.signin.back')}
           </Button>
-          <Button disabled={busy !== null} onClick={onCancel}>
+          <Button disabled={busy} onClick={onCancel}>
             {t('setup.cancel')}
           </Button>
         </div>
@@ -174,20 +138,28 @@ export function KeySetupStep({
     keys.length === 0 ? 'setup.key.enroll' : keys.length === 1 ? 'setup.key.enrollSecond' : 'setup.key.enrollMore';
   return (
     <div className="flex w-full flex-col gap-3 text-left">
+      {part}
       <p className="m-0 text-sm font-medium">
         {t('setup.method.chosen', { method: t(deviceOnly ? 'setup.method.device' : 'setup.method.key') })}
       </p>
       <p className="m-0 text-sm text-muted">{t(methodHint(deviceOnly ? 'device' : 'key', mode))}</p>
+      {keys.length === 0 && !busy && (
+        <ol className="m-0 list-decimal space-y-1.5 pl-5 text-sm">
+          <li>{t('setup.key.steps.pin')}</li>
+          <li>{t('setup.key.steps.touches')}</li>
+          {mode === 'signin' && <li>{t('setup.key.steps.signin')}</li>}
+        </ol>
+      )}
       {keys.length > 0 && (
         <ul aria-label={t('setup.key.keys')} className="m-0 flex list-none flex-col gap-2 p-0">
-          {keys.map((key, index) => {
-            const number = index + 1;
+          {keys.map((key) => {
+            const name = label(key);
             const open = !key.confirmed && !accepted.has(key.id);
             return (
               <li key={key.id} className="flex flex-col gap-1.5 text-sm">
                 <span className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
-                    {t('settings.securityKey.key', { number })}
+                    {name}
                     <span className="ml-2 text-xs text-muted">
                       {key.confirmed
                         ? t('settings.securityKey.model', { model: key.model })
@@ -197,10 +169,20 @@ export function KeySetupStep({
                   </span>
                   <Button
                     size="sm"
-                    aria-label={t('settings.securityKey.removeLabel', { number })}
-                    disabled={busy !== null}
+                    aria-label={t('rename.label', { name })}
+                    disabled={busy}
                     onClick={() => {
-                      remove(key.id);
+                      setNaming({ key, added: false });
+                    }}
+                  >
+                    {t('rename.title')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    aria-label={t('settings.securityKey.removeLabel', { name })}
+                    disabled={busy}
+                    onClick={() => {
+                      run(() => account.removeSetupKey(key.id), onSetup);
                     }}
                   >
                     {t('settings.securityKey.remove')}
@@ -208,12 +190,12 @@ export function KeySetupStep({
                 </span>
                 {open && (
                   <span className="flex flex-col gap-1.5 rounded-lg border border-line bg-warn-soft px-3 py-2">
-                    <span className="text-xs text-warn">{t('setup.key.unconfirmed.warning', { number })}</span>
+                    <span className="text-xs text-warn">{t('setup.key.unconfirmed.warning', { name })}</span>
                     <Button
                       size="sm"
                       className="self-start"
-                      aria-label={t('setup.key.acceptLabel', { number })}
-                      disabled={busy !== null}
+                      aria-label={t('setup.key.acceptLabel', { name })}
+                      disabled={busy}
                       onClick={() => {
                         setAccepted((previous) => new Set(previous).add(key.id));
                       }}
@@ -234,33 +216,16 @@ export function KeySetupStep({
       )}
       {!undecided &&
         (keys.length < max ? (
-          <form className="flex flex-col gap-2" onSubmit={enroll}>
+          <div className="flex flex-col gap-2">
             {keys.length === 1 && <p className="m-0 text-sm font-medium">{t('setup.key.second')}</p>}
-            <Label htmlFor="setup-key-pin">{t('setup.key.pin')}</Label>
-            <Input
-              id="setup-key-pin"
-              ref={pinField}
-              type="password"
-              autoComplete="off"
-              value={pin}
-              disabled={busy !== null}
-              aria-describedby="setup-key-pin-hint"
-              onChange={(event) => {
-                setPin(event.target.value);
-              }}
+            <KeyCeremony
+              label={t(enrollLabel)}
+              action={enroll}
+              onBusy={setBusy}
+              touches={ENROL_TOUCHES}
+              primary={keys.length === 0}
             />
-            <p id="setup-key-pin-hint" className="m-0 text-xs text-muted">
-              {t('setup.key.pin.hint')}
-            </p>
-            <Button
-              type="submit"
-              variant={keys.length === 0 ? 'primary' : 'outline'}
-              className="py-2.5"
-              disabled={busy !== null}
-            >
-              {busy === 'enroll' ? t('settings.securityKey.enrollTouch') : t(enrollLabel)}
-            </Button>
-          </form>
+          </div>
         ) : (
           <p className="m-0 text-xs text-muted">{t('settings.securityKey.full', { max })}</p>
         ))}
@@ -271,15 +236,26 @@ export function KeySetupStep({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button disabled={busy === 'enroll'} onClick={onCancel}>
+        <Button disabled={busy} onClick={onCancel}>
           {t('setup.cancel')}
         </Button>
         {keys.length > 0 && !undecided && (
-          <Button variant="primary" disabled={busy !== null} onClick={finish}>
+          <Button variant="primary" disabled={busy} onClick={finish}>
             {t(keys.length === 1 ? 'setup.key.continueSingle' : CONTINUE[mode])}
           </Button>
         )}
       </div>
+      {naming !== null && (
+        <RenameDialog
+          name={naming.key.name || naming.key.model}
+          hint={t('rename.hint.key')}
+          added={naming.added}
+          rename={(name) => account.nameSetupKey(naming.key.id, name).then(onSetup)}
+          onClose={() => {
+            setNaming(null);
+          }}
+        />
+      )}
     </div>
   );
 }

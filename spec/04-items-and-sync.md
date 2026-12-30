@@ -93,7 +93,7 @@ AgentSecret   = { handle: text, item: id, ?field: text, hosts: [text], ?plain: t
   the ciphertext, so the server does not learn when passwords change (G10). Items without it have an unknown age.
   `Diff` (HI-6) does not list it: it changes only together with a password field, which the diff shows.
 - IT-15 (reserved tags): tags that begin with `symbolon:` mark the clients' own records (directory of vaults, vault
-  names, orgs, groups, contacts, offboarding). Lists and exports hide such items, and clients read them as records. No
+  names, orgs, groups, contacts, names of the own devices and keys, offboarding). Lists and exports hide such items, and clients read them as records. No
   input of a user sets such a tag: the CLI (`--tag`), the app and the import (11 IE-9) refuse it.
 - IT-16 (ways to sign in): `signin` documents how the user signs in to the account beyond what the item holds: the kind of
   the way and `where`, the user's name for the place ("YubiKey A", "phone"). A TOTP secret or passkey in the item itself is

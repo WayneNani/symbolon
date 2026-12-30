@@ -46,6 +46,9 @@ export class WailsAccount implements AccountBackend {
   enrollSetupKey(pin: string): Promise<KeySetup> {
     return this.call('EnrollSetupKey', pin);
   }
+  nameSetupKey(id: string, name: string): Promise<KeySetup> {
+    return this.call('NameSetupKey', id, name);
+  }
   removeSetupKey(id: string): Promise<KeySetup> {
     return this.call('RemoveSetupKey', id);
   }

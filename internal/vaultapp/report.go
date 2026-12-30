@@ -5,6 +5,7 @@ import (
 	"github.com/WayneNani/symbolon/core/health"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/text"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // securityReport is the security report of spec/10, with the breach check when the device's setting switches it on
@@ -83,7 +84,8 @@ func categories(f *health.Finding) []category {
 
 // deviceView describes an active device or passkey authority.
 func (s *session) deviceView(a *logs.Authority) DeviceView {
-	v := DeviceView{ID: a.ID.String(), Name: s.authorityName(a), Kind: "device", KeyStorage: "software",
+	name, registered := s.givenName(a)
+	v := DeviceView{ID: a.ID.String(), Name: name, Registered: registered, Kind: "device", KeyStorage: "software",
 		Current: a.ID == s.d.Authority(), Status: "active"}
 	if a.Kind == logs.AuthorityPasskey {
 		v.Kind, v.KeyStorage = "security-key", "prf-device-bound"
@@ -102,6 +104,18 @@ func (s *session) deviceView(a *logs.Authority) DeviceView {
 
 // authorityName decrypts the name of an own authority.
 func (s *session) authorityName(au *logs.Authority) string { return s.nameIn(s.d.Log(), au) }
+
+// givenName is the name the user gave an own authority since it was added, and the name in the log if that is another one
+// (05 SH-8a). Only lists of the own devices use it: warnings show the name in the log, which no device can change.
+func (s *session) givenName(au *logs.Authority) (name, registered string) {
+	registered = s.authorityName(au)
+	name, ok := devicelayer.NameOf(s.records(devicelayer.TagAuthority), devicelayer.LabelAuthority, au.ID)
+	name = text.Display(name)
+	if !ok || name == registered {
+		return registered, ""
+	}
+	return name, registered
+}
 
 // nameIn decrypts the name of an authority of a version l of the account log under the AK epoch it was added in, safe to show: a
 // device that was removed may have chosen it.

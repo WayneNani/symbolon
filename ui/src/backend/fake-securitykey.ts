@@ -1,4 +1,5 @@
 import type { EnrolledKey, SecurityKeyBackend, SecurityKeyStatus } from './securitykey-types';
+import { fakeName } from './fake-settings';
 import { BackendError, type ItemDetail, type ItemSummary, type KeyPasskeys, type SignInWay } from './types';
 
 /** The PIN of every fake security key. */
@@ -40,6 +41,7 @@ export type FakeSetupState = 'done' | 'pending' | 'refused';
 /** A key anchored by an account creation with keys (FakeAccount.enrollSetupKey). */
 export interface FakeAnchoredKey {
   id: string;
+  name: string;
   aaguid: string;
   /** The origin is confirmed (05 SK-4a): the model name of the AAGUID; "" when not confirmed. */
   model: string;
@@ -64,6 +66,7 @@ interface FakeLogins {
 /** A key of the device in the fake. */
 interface FakeKey {
   id: string;
+  name: string;
   aaguid: string;
   /** A passkey authority of the account (KS-13a); its anchor and authority entry count as one key (KS-14f). */
   authority: boolean;
@@ -109,10 +112,26 @@ export class FakeSecurityKey implements SecurityKeyBackend {
     }
   }
 
+  private readonly listeners = new Set<(number: number) => void>();
+
+  onTouch(listener: (number: number) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** The key starts to wait for touch number n (test hook). */
+  touch(n: number): void {
+    this.listeners.forEach((listener) => {
+      listener(n);
+    });
+  }
+
   private add(authority = false): void {
     const aaguid = FAKE_AAGUIDS[this.serial % FAKE_AAGUIDS.length] ?? '';
     this.serial++;
-    this.keys.push({ id: `fake-key-${String(this.serial)}`, aaguid, authority, deviceOnly: false });
+    this.keys.push({ id: `fake-key-${String(this.serial)}`, name: '', aaguid, authority, deviceOnly: false });
   }
 
   private check(pin: string): void {
@@ -140,6 +159,7 @@ export class FakeSecurityKey implements SecurityKeyBackend {
     const hidden = this.locked();
     const keys: EnrolledKey[] = this.keys.map((k) => ({
       id: k.id,
+      name: hidden ? '' : k.name,
       aaguid: hidden ? '' : k.aaguid,
       model: hidden ? '' : (FAKE_MODELS[k.aaguid] ?? ''),
       authority: k.authority,
@@ -188,7 +208,7 @@ export class FakeSecurityKey implements SecurityKeyBackend {
     const confirmed = this.nextConfirmed ?? this.serial % 2 === 1;
     this.nextConfirmed = null;
     const aaguid = FAKE_AAGUIDS[confirmed ? 0 : 1] ?? '';
-    return { id: `fake-key-${String(this.serial)}`, aaguid, model: FAKE_MODELS[aaguid] ?? '' };
+    return { id: `fake-key-${String(this.serial)}`, name: '', aaguid, model: FAKE_MODELS[aaguid] ?? '' };
   }
 
   /**
@@ -204,7 +224,7 @@ export class FakeSecurityKey implements SecurityKeyBackend {
    * "protect only this device" (05 §1.1 step 1).
    */
   storeSetup(keys: readonly FakeAnchoredKey[], setup: FakeSetupState, deviceOnly: boolean): void {
-    this.keys = keys.map((k) => ({ id: k.id, aaguid: k.aaguid, authority: false, deviceOnly }));
+    this.keys = keys.map((k) => ({ id: k.id, name: k.name, aaguid: k.aaguid, authority: false, deviceOnly }));
     this.keyStoreCopy = false;
     this.setup = setup;
   }
@@ -247,6 +267,18 @@ export class FakeSecurityKey implements SecurityKeyBackend {
     });
   }
 
+  renameSecurityKey(id: string, name: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.unlockedOnly();
+      const key = this.keys.find((k) => k.id === id);
+      if (key === undefined) {
+        throw new BackendError('not-found');
+      }
+      key.name = fakeName(name);
+      resolve();
+    });
+  }
+
   /** A key ceremony as unlockWithSecurityKey after the checks of the Go side (KS-11, KS-14d). */
   removeKeyStoreCopy(pin: string): Promise<void> {
     return new Promise((resolve) => {
@@ -282,7 +314,8 @@ export class FakeSecurityKey implements SecurityKeyBackend {
         throw new BackendError('security-key-unknown');
       }
       key.authority = true;
-      this.registered.push({ id: key.id, name: name.trim() });
+      key.name = name.trim();
+      this.registered.push({ id: key.id, name: key.name });
       resolve();
     });
   }

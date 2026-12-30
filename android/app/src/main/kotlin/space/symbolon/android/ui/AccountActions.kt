@@ -45,6 +45,9 @@ data class AccountState(
 /** A step of the account that waits for the user's yes. */
 sealed interface AccountConfirm : Confirm {
     data class Remove(val device: DeviceInfo, val removal: DeviceRemoval) : AccountConfirm
+    data class Rename(val device: DeviceInfo) : AccountConfirm {
+        override val input get() = Confirm.Input("Name", device.name, optional = false)
+    }
     data class Delete(val account: Account) : AccountConfirm {
         override val input get() = Confirm.Input("Zur Bestätigung „${account.handle}“ eingeben", expected = account.handle)
     }
@@ -109,6 +112,11 @@ fun AppViewModel.askRemoveDevice(d: DeviceInfo): Job = launch {
     show { if (it.screen == AccountScreen.Devices) it.copy(confirm = AccountConfirm.Remove(d, p)) else it }
 }
 
+/** Asks for another name of [d]. */
+fun AppViewModel.askRenameDevice(d: DeviceInfo) {
+    action().show { if (it.screen == AccountScreen.Devices) it.copy(confirm = AccountConfirm.Rename(d)) else it }
+}
+
 /** Shows the codes of a new set. The old ones hold until one of the new ones was typed back. */
 fun AppViewModel.newCodes(): Job = launch {
     if (state.value.screen != AccountScreen.Devices) return@launch
@@ -162,6 +170,9 @@ internal suspend fun AppViewModel.changeAccount(a: AppViewModel.Action, c: Accou
             val done = call({ if (live) AppViewModel.messageOf(it) else AccountTexts.REMOVE_CUT_OFF }) { backend.removeDevice(c.device.id) }
             if (done != null) say(AccountTexts.REMOVED)
             reloadDevices(a) // also after a failure: the server may refuse the device already
+        }
+        is AccountConfirm.Rename -> {
+            if (call { backend.renameDevice(c.device.id, typed) } != null) reloadDevices(a)
         }
         is AccountConfirm.Delete -> deleteAccount(a, typed)
         is AccountConfirm.Unconfirmed -> addKeyAnyway(a, c.name)

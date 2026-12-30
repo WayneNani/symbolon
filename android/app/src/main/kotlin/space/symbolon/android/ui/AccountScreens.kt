@@ -67,6 +67,10 @@ private fun DevicesScreen(state: UiState, vm: AppViewModel) {
 private fun DeviceRow(d: DeviceInfo, may: Boolean, vm: AppViewModel) {
     HolderRow(d.name) {
         Small(AccountTexts.device(d))
+        if (d.registered.isNotEmpty()) Small(AccountTexts.registered(d.registered))
+        TextButton(onClick = { vm.askRenameDevice(d) }, enabled = may,
+            modifier = Modifier.semantics { contentDescription = "${d.name}: Umbenennen …" },
+        ) { Text("Umbenennen …") }
         if (d.current) return@HolderRow
         TextButton(onClick = { vm.askRemoveDevice(d) }, enabled = may,
             modifier = Modifier.semantics { contentDescription = "${d.name}: Entfernen …" },

@@ -6,7 +6,7 @@ import { FAKE_RECOVERY_CODE, type FakeAccount } from '../backend/fake-account';
 import { FAKE_PAIRING_CODE, FakeBackend, type FakeOptions } from '../backend/fake';
 import { FAKE_KEY_PIN, type FakeSecurityKey } from '../backend/fake-securitykey';
 import { BackendError } from '../backend/types';
-import { expectAccessible } from '../test/helpers';
+import { enrolKey, expectAccessible } from '../test/helpers';
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -40,12 +40,6 @@ async function keyPreselected() {
   });
 }
 
-/** Anchors the connected key with the fake's PIN. */
-async function enrol(user: User, button = 'Schlüssel einrichten') {
-  await user.type(screen.getByLabelText('PIN des Sicherheitsschlüssels (optional)'), FAKE_KEY_PIN);
-  await user.click(screen.getByRole('button', { name: button }));
-}
-
 const keyItems = () => within(screen.getByRole('list', { name: 'Schlüssel für dieses Gerät' })).getAllByRole('listitem');
 
 describe('pairing with a security key (spec/05 §1.1 last paragraph, §3, OI-282)', () => {
@@ -74,10 +68,10 @@ describe('pairing with a security key (spec/05 §1.1 last paragraph, §3, OI-282
     );
     expect(plain).not.toHaveBeenCalled();
     expect(screen.getAllByText(PAIR_HINT)).toHaveLength(2); // the step and the hidden form
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     key.nextConfirmed = true;
-    await enrol(user, 'Zweiten Schlüssel einrichten');
+    await enrolKey(user, 'Zweiten Schlüssel einrichten');
     await waitFor(() => {
       expect(keyItems()).toHaveLength(2);
     });
@@ -112,7 +106,7 @@ describe('pairing with a security key (spec/05 §1.1 last paragraph, §3, OI-282
     await user.click(screen.getByRole('button', { name: 'Weiter zum Schlüssel' }));
     expect(await screen.findByText('Gewählter Weg: Nur dieses Gerät schützen')).toBeTruthy();
     expect(begin).toHaveBeenCalledWith(expect.objectContaining({ rpId: '' }), true);
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     await user.click(screen.getByRole('button', { name: 'Weiter mit einem Schlüssel' }));
     expect(await screen.findByText(FAKE_PAIRING_CODE)).toBeTruthy();
@@ -133,7 +127,7 @@ describe('pairing with a security key (spec/05 §1.1 last paragraph, §3, OI-282
     await fill(user);
     await user.click(screen.getByRole('button', { name: 'Weiter zum Schlüssel' }));
     await screen.findByText('Gewählter Weg: Nur dieses Gerät schützen');
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     await user.click(screen.getByRole('button', { name: 'Weiter mit einem Schlüssel' }));
     await screen.findByText(FAKE_PAIRING_CODE);
@@ -170,7 +164,7 @@ describe('pairing with a security key (spec/05 §1.1 last paragraph, §3, OI-282
     // The rendezvous fails: the keys stay, the step says why.
     await user.click(screen.getByRole('button', { name: 'Weiter zum Schlüssel' }));
     await screen.findByText('Gewählter Weg: Mit Sicherheitsschlüssel');
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     account.fail = 'unavailable';
     await user.click(screen.getByRole('button', { name: 'Weiter mit einem Schlüssel' }));
@@ -203,10 +197,10 @@ describe('recovery with a security key (spec/05 §1.1 last paragraph, §4, OI-28
     expect(await screen.findByText('Gewählter Weg: Mit Sicherheitsschlüssel')).toBeTruthy();
     expect(withKeys).toHaveBeenCalledWith(false);
     expect(screen.queryByText('HX7Q-2MPA-91KD-F3RT-ZW8C')).toBeNull();
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     key.nextConfirmed = true;
-    await enrol(user, 'Zweiten Schlüssel einrichten');
+    await enrolKey(user, 'Zweiten Schlüssel einrichten');
     await waitFor(() => {
       expect(keyItems()).toHaveLength(2);
     });
@@ -253,7 +247,7 @@ describe('recovery with a security key (spec/05 §1.1 last paragraph, §4, OI-28
     await user.click(screen.getByRole('button', { name: 'Konto suchen' }));
     await user.click(await screen.findByRole('button', { name: 'Ja, er stimmt' }));
     await screen.findByText('Gewählter Weg: Nur dieses Gerät schützen');
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     await user.click(screen.getByRole('button', { name: 'Weiter mit einem Schlüssel' }));
     await user.type(await screen.findByLabelText('Wiederherstellungscode'), FAKE_RECOVERY_CODE);
@@ -292,7 +286,7 @@ describe('setup without a key store (07 KS-14g)', () => {
     await user.click(screen.getByRole('button', { name: 'Weiter zum Schlüssel' }));
     await screen.findByText('Gewählter Weg: Mit Sicherheitsschlüssel');
     expect(begin).toHaveBeenCalledWith(expect.objectContaining({ handle: 'carol' }), false);
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     await user.click(screen.getByRole('button', { name: 'Weiter mit einem Schlüssel' }));
     expect(await screen.findByText(FAKE_PAIRING_CODE)).toBeTruthy();

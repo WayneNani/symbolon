@@ -129,7 +129,7 @@ export class WailsBackend implements VaultBackend {
     this.admin = new WailsAdmin((method, ...args) => this.call(method, ...args));
     this.links = new WailsLinks((method, ...args) => this.call(method, ...args));
     this.settings = new WailsSettings((method, ...args) => this.call(method, ...args));
-    this.securityKey = new WailsSecurityKey((method, ...args) => this.call(method, ...args));
+    this.securityKey = new WailsSecurityKey((method, ...args) => this.call(method, ...args), events);
     this.agents = new WailsAgents((method, ...args) => this.call(method, ...args));
     this.autoType = new WailsAutoType((method, ...args) => this.call(method, ...args));
     this.account = new WailsAccount((method, ...args) => this.call(method, ...args));

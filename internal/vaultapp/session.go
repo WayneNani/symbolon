@@ -64,6 +64,7 @@ type session struct {
 	// lock of this device only (from the sealed copy, 07 KS-14f).
 	anchors    map[logs.Hash]logs.Hash
 	deviceOnly map[logs.Hash]bool
+	keyNames   map[logs.Hash]string // the user's names of the anchors
 	recent     []key
 	// former holds opened entries of vaults that this session does not read any more (keepLost, 05 RV-9).
 	former map[key]*entry

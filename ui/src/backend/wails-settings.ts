@@ -15,6 +15,9 @@ export class WailsSettings implements SettingsBackend {
   getRemovalPlan(deviceId: string): Promise<RemovalPlan> {
     return this.call('GetRemovalPlan', deviceId);
   }
+  renameDevice(deviceId: string, name: string): Promise<void> {
+    return this.call('RenameDevice', deviceId, name);
+  }
   removeDevice(deviceId: string): Promise<void> {
     return this.call('RemoveDevice', deviceId);
   }

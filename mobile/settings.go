@@ -56,6 +56,8 @@ func (l *FindingList) Get(i int) *Finding { return get(l.v, i) }
 type Device struct {
 	ID   string
 	Name string
+	// Registered is the name in the account log when the user gave the device another one since, "" otherwise.
+	Registered string
 	// Kind is "device", "security-key" or "synced-passkey"; KeyStorage is "software", "hardware", "prf-device-bound" or
 	// "prf-synced".
 	Kind       string
@@ -112,7 +114,7 @@ func report(r vaultapp.SecurityReport) *SecurityReport {
 	}
 	ds := make([]Device, 0, len(r.Devices))
 	for _, d := range r.Devices {
-		ds = append(ds, Device{ID: d.ID, Name: d.Name, Kind: d.Kind, KeyStorage: d.KeyStorage, Current: d.Current})
+		ds = append(ds, Device{ID: d.ID, Name: d.Name, Registered: d.Registered, Kind: d.Kind, KeyStorage: d.KeyStorage, Current: d.Current})
 	}
 	return &SecurityReport{Exposed: r.Exposed, Reused: r.Reused, Weak: r.Weak, Old: r.Old, TotpCapable: r.TotpCapable,
 		PasskeyCapable: r.PasskeyCapable, OneWay: r.OneWay, WeakWay: r.WeakWay, BreachStatus: r.BreachCheck.Status, BreachChecked: r.BreachCheck.Checked,

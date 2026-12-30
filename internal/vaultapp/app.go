@@ -74,6 +74,9 @@ type Config struct {
 	// OnBrokenChain is called when a question about a damaged chain of item changes opens (attention true) or closes
 	// (Bindings.GetBrokenChain). It must not call back into the App synchronously.
 	OnBrokenChain func(attention bool)
+	// OnTouch is called each time a security key starts to wait for a touch, with the number of the touch in its ceremony
+	// (from 1), and with 0 when the key is done. It must not call back into the App synchronously.
+	OnTouch func(number int)
 	// IconRoots are the trusted CAs of the icon service (spec/19 IC-6); nil means the system roots.
 	IconRoots *x509.CertPool
 	// Breach is the client of the breach check (spec/10 §5, internal/pwned); nil means the app offers none.

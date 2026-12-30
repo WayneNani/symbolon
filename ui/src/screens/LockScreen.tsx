@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useAppInfo, useBackend } from "../backend/context";
 import { errorCode, type BackendErrorCode } from "../backend/types";
-import { LoadingState } from "../components/common";
+import { LoadingState, Working } from "../components/common";
 import { useConfirm } from "../components/confirm";
 import { Icon } from "../components/icons";
 import { Button } from "../components/ui/button";
@@ -121,17 +121,17 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         <p className="m-0 text-sm text-muted">{t("lock.hint")}</p>
         <AccountSwitch />
         {loading && <LoadingState />}
-        {system && (
+        {system && busy && <Working text={t("lock.unlocking")} className="mt-2" />}
+        {system && !busy && (
           <>
             {/* autoFocus: the main action on this screen */}
             <Button
               variant="primary"
               className="mt-2 w-full py-2.5"
               autoFocus
-              disabled={busy}
               onClick={unlock}
             >
-              {busy ? t("lock.unlocking") : t(`lock.unlock.${unlockMethod}`)}
+              {t(`lock.unlock.${unlockMethod}`)}
             </Button>
             {failure !== null && (
               <p role="alert" className="m-0 text-sm text-bad">
@@ -146,12 +146,13 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         {refused && (
           <p className="m-0 text-sm text-warn">{t("lock.setup.refused")}</p>
         )}
-        {key !== undefined && enrolled && (
+        {key !== undefined && enrolled && !busy && (
           // KS-10: any enrolled key unlocks; without the system prompt it is the main action.
           <KeyCeremony
             label={t("lock.unlock.security-key")}
             action={unlockWithKey}
             onDone={onUnlocked}
+            working="lock.unlocking"
             autoFocus={keysOnly}
             primary={keysOnly}
           />

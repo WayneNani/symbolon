@@ -1,4 +1,4 @@
-import { render, screen, type RenderResult } from '@testing-library/react';
+import { render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import type { ReactNode } from 'react';
@@ -6,6 +6,7 @@ import { expect, vi } from 'vitest';
 import { App } from '../App';
 import { BackendProvider } from '../backend/context';
 import { FakeBackend, type FakeOptions } from '../backend/fake';
+import { FAKE_KEY_PIN } from '../backend/fake-securitykey';
 import type { AppInfo } from '../backend/types';
 import { ToastProvider } from '../components/toast';
 
@@ -59,6 +60,34 @@ export function renderWithBackend(
     </BackendProvider>,
   );
   return { backend, ...result };
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+/** Types the PIN into the dialog a security key asks for it with. */
+export async function enterPin(user: User, pin = FAKE_KEY_PIN): Promise<void> {
+  const dialog = within(await screen.findByRole('dialog', { name: 'PIN deines Sicherheitsschlüssels' }));
+  await user.type(dialog.getByLabelText('PIN'), pin);
+  await user.click(dialog.getByRole('button', { name: 'Weiter' }));
+}
+
+/** Adds the connected key: its PIN, then its name ("" for none). */
+export async function enrolKey(user: User, button = 'Schlüssel einrichten', name = ''): Promise<void> {
+  await user.click(screen.getByRole('button', { name: button }));
+  await enterPin(user);
+  await nameKey(user, name);
+}
+
+/** Answers the question for the name of a key that was just added. */
+export async function nameKey(user: User, name = ''): Promise<void> {
+  const dialog = within(await screen.findByRole('dialog', { name: 'Wie soll der Schlüssel heißen?' }));
+  if (name === '') {
+    await user.click(dialog.getByRole('button', { name: 'Ohne Namen' }));
+    return;
+  }
+  await user.clear(dialog.getByLabelText('Name'));
+  await user.type(dialog.getByLabelText('Name'), name);
+  await user.click(dialog.getByRole('button', { name: 'Speichern' }));
 }
 
 /** A promise that never settles (to observe loading states). */

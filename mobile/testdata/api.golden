@@ -112,6 +112,7 @@ func (*App).ReleaseVault(string) (error)
 func (*App).RemoveAttachment(string, string) (error)
 func (*App).RemoveDevice(string) (error)
 func (*App).RemoveMember(string, string) (*Approval, error)
+func (*App).RenameDevice(string, string) (error)
 func (*App).RequestAccess(string, string, string, string, bool) (error)
 func (*App).RequestEmergency(string) (error)
 func (*App).RequestInbox() (*SubmissionList, error)
@@ -315,9 +316,9 @@ type ContactCheck struct {Status string; ServedSafetyNumber string; ForkSeq int6
 type ContactList struct {}
 type CreatedLink struct {ID string; ExpiresAt string; ClearsAfterSeconds int}
 type Deletion struct {Deleted bool; Blockers *StringList; AllowedFrom string; LocalRemoved bool}
-type Device struct {ID string; Name string; Kind string; KeyStorage string; Current bool}
+type Device struct {ID string; Name string; Registered string; Kind string; KeyStorage string; Current bool}
 type DeviceList struct {}
-type DeviceRemoval struct {Rotated *StringList; Items int}
+type DeviceRemoval struct {Rotated *StringList; Items int; Registered string}
 type DiffEntry struct {ID string; Path string; FieldKind string; Label string; Kind string; Secret bool; Old string; New string}
 type DiffList struct {}
 type EmergencyRequest struct {ID string; Hash string; State string; OwnerID string; Owner string; Requester string; Seen string; ReleaseAt string; Shares int; Needed int}

@@ -369,7 +369,14 @@ func TestMoreDetails(t *testing.T) {
 	a, b := w.cli(), w.cli()
 	codes := a.initAccount("alice")
 	b.initAccount("bob")
-	a.must("", "devices", "list")
+	recovery := recoveryID(a)
+	a.fail("a name has 1 to", "", "devices", "rename", recovery, " ")
+	a.fail("no active", "", "devices", "rename", "zz", "x")
+	hasAll(t, "renamed", a.must("", "devices", "rename", recovery, " Sheet\n1 "), "Named "+recovery)
+	hasAll(t, "both names", a.must("", "devices", "list"), `Sheet`, `(added as "`)
+	if r := a.run("n\n", "devices", "rm", recovery); r.err == "" || !strings.Contains(r.err, "Sheet") || !strings.Contains(r.err, `(added as "`) {
+		t.Errorf("a removal asks without both names: %q", r.err)
+	}
 	a.must("", "vault", "create", "prod")
 	a.must("", "vault", "create", "staging")
 	a.must("v\n", "item", "add", "--vault", "prod", "--type", "api-key", "--title", "K", "--key")

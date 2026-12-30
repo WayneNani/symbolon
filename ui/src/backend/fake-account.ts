@@ -13,6 +13,7 @@ import type {
   RecoverySheet,
 } from './account-types';
 import type { FakeAnchoredKey, FakeSetupState } from './fake-securitykey';
+import { fakeName } from './fake-settings';
 import { BackendError, type PairingCode, type PairingRequest } from './types';
 
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -301,11 +302,14 @@ export class FakeAccount implements AccountBackend {
     });
   }
 
+  /** Whether the account has a security key to sign in with (test hook). */
+  accountKey = true;
+
   private keyState(): KeySetup {
     const keys = this.keySetup?.keys ?? [];
     const hardware = keys.length > 0 && keys.every((k) => k.model !== '');
     return {
-      keys: keys.map((k) => ({ id: k.id, confirmed: k.model !== '', model: k.model })),
+      keys: keys.map((k) => ({ id: k.id, name: k.name, confirmed: k.model !== '', model: k.model })),
       max: MAX_SETUP_KEYS,
       storage: hardware ? 'hardware' : 'software',
     };
@@ -400,6 +404,17 @@ export class FakeAccount implements AccountBackend {
         throw new BackendError('invalid');
       }
       setup.keys.push(this.host.keys.anchor(pin));
+      resolve(this.keyState());
+    });
+  }
+
+  nameSetupKey(id: string, name: string): Promise<KeySetup> {
+    return new Promise((resolve) => {
+      const key = this.openKeySetup().keys.find((k) => k.id === id);
+      if (key === undefined) {
+        throw new BackendError('not-found');
+      }
+      key.name = name.trim() === '' ? '' : fakeName(name);
       resolve(this.keyState());
     });
   }
@@ -541,6 +556,9 @@ export class FakeAccount implements AccountBackend {
       this.pending = null;
       this.onboarding = null;
       this.recovering = null;
+      if (!this.accountKey) {
+        throw new BackendError('no-account-key');
+      }
       this.keySetup = {
         purpose: 'signin',
         keys: [],

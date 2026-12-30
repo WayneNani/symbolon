@@ -646,10 +646,10 @@ func joinInto(ctx context.Context, e *env, h *home, t joinTarget,
 	return nil
 }
 
-const devicesUsage = "[list | rm <id> | revoke <id>]"
+const devicesUsage = "[list | rename <id> <name> | rm <id> | revoke <id>]"
 
-// cmdDevices lists the account's authorities, removes one (05 §6: removal always rotates) or ends a sign-in at the
-// server that the account log does not list (RV-8).
+// cmdDevices lists the account's authorities, renames one (05 SH-8a), removes one (05 §6: removal always rotates) or ends
+// a sign-in at the server that the account log does not list (RV-8).
 func cmdDevices(ctx context.Context, e *env, args []string) error {
 	fs := flags(e, "devices", devicesUsage)
 	pos, err := parse(fs, args)
@@ -657,7 +657,8 @@ func cmdDevices(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	list := len(pos) == 0 || (len(pos) == 1 && pos[0] == "list")
-	if !list && (len(pos) != 2 || (pos[0] != "rm" && pos[0] != "revoke")) {
+	rename := len(pos) == 3 && pos[0] == "rename"
+	if !list && !rename && (len(pos) != 2 || (pos[0] != "rm" && pos[0] != "revoke")) {
 		return usageErr("devices %s", devicesUsage)
 	}
 	x, err := openDevice(ctx, e)
@@ -678,10 +679,13 @@ func cmdDevices(ctx context.Context, e *env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if rename {
+		return x.renameAuthority(ctx, a, pos[2])
+	}
 	if a.ID == x.d.Authority() {
 		return cliError("this device cannot remove itself; remove it from another device")
 	}
-	if !yes(e, fmt.Sprintf("Remove %s %q (%s) and rotate the account keys? [y/N] ", a.Kind, x.authorityName(a),
+	if !yes(e, fmt.Sprintf("Remove %s %s (%s) and rotate the account keys? [y/N] ", a.Kind, x.bothNames(a),
 		shortID(a.ID))) {
 		return sync.ErrDeclined
 	}
@@ -695,6 +699,30 @@ func cmdDevices(ctx context.Context, e *env, args []string) error {
 	}
 	fmt.Fprintf(e.stdout, "Removed %s and rotated the account keys (epoch %d).\n", shortID(a.ID), x.d.AKEpoch())
 	return nil
+}
+
+// renameAuthority names an authority for all own devices. The name in the account log stays and is listed beside it.
+func (x *device) renameAuthority(ctx context.Context, a *logs.Authority, name string) error {
+	name, ok := devicelayer.AuthorityName(name)
+	if !ok {
+		return cliError(fmt.Sprintf("a name has 1 to %d bytes", account.MaxName))
+	}
+	if err := x.layer().RenameAuthority(ctx, a.ID, name); err != nil {
+		return err
+	}
+	fmt.Fprintf(x.e.stdout, "Named %s %s.\n", shortID(a.ID), oneLine(name))
+	return nil
+}
+
+// bothNames is the name an authority was added with, after the one the user gave it since: any own device can write that one
+// (05 SH-8a).
+func (x *device) bothNames(a *logs.Authority) string {
+	name := oneLine(x.authorityName(a))
+	names, _ := x.records(devicelayer.TagAuthority)
+	if given, ok := devicelayer.NameOf(names, devicelayer.LabelAuthority, a.ID); ok {
+		return fmt.Sprintf("%s (added as %q)", oneLine(given), name)
+	}
+	return name
 }
 
 // findAuthority finds an active authority by a unique id prefix.
@@ -751,7 +779,7 @@ func (x *device) printAuthorities(history bool) {
 		if a.Removed {
 			state = fmt.Sprintf("REMOVED at entry %d", a.RemovedAt)
 		}
-		line := fmt.Sprintf("%s  %-8s  %-28s  %s", shortID(a.ID), a.Kind, oneLine(x.authorityName(a)), state)
+		line := fmt.Sprintf("%s  %-8s  %-28s  %s", shortID(a.ID), a.Kind, x.bothNames(a), state)
 		if history {
 			line += fmt.Sprintf(", added at entry %d by %s", a.Added, shortID(a.AddedBy))
 		}

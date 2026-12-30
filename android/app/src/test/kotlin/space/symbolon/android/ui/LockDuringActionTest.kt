@@ -239,6 +239,7 @@ class LockDuringActionTest {
         Case("openDevices") { vm.openDevices() },
         Case("askRemoveDevice", { devices() }) { vm.askRemoveDevice(vm.state.value.report!!.devices[1]) },
         Case("confirm", { devices(); go { askRemoveDevice(vm.state.value.report!!.devices[1]) } }) { vm.confirm() },
+        Case("confirm", { devices(); vm.askRenameDevice(vm.state.value.report!!.devices[1]) }) { vm.confirm("Neu") },
         Case("confirm", { devices(); vm.askDeleteAccount() }, { refusal = Deletion(false, listOf("Haushalt"), "", false) }) {
             vm.confirm("alice")
         },

@@ -48,9 +48,9 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.1.0" date="2026-11-24" type="development">
+    <release version="0.2.0" date="2026-12-30" type="development">
       <description>
-        <p>First Flatpak build: vault, pairing, SSH agent.</p>
+        <p>Larger keys (ML-DSA-87 and ML-KEM-1024) and an own Flatpak source for updates.</p>
       </description>
     </release>
   </releases>

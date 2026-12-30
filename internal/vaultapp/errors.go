@@ -38,6 +38,8 @@ const (
 	CodeUnlockFailed Code = "unlock-failed"
 	CodeWithheld     Code = "withheld"
 	CodeQuota        Code = "quota"
+	// CodeNotOffered: the server does not offer what was asked for, such as links (08 §7, 18 §7).
+	CodeNotOffered Code = "not-offered"
 	// CodeRPMismatch: the server uses another RP ID than the one given for the account (02 RI-8).
 	CodeRPMismatch Code = "rp-mismatch"
 	// CodeUpdate: a log entry uses a format version this build does not know (03 EV-2, LV-1): only an update reads
@@ -161,6 +163,7 @@ var codeMap = []struct {
 	{account.ErrSaved, CodeUnlockFailed},
 	{client.ErrUnavailable, CodeUnavailable},
 	{client.ErrUnauthenticated, CodeUnlockFailed},
+	{client.ErrUnimplemented, CodeNotOffered},
 	{client.ErrStorageFull, CodeStorageFull}, // before ErrRateLimited, which it matches
 	{sync.ErrRateLimited, CodeQuota},
 	{sync.ErrNoPairingWindow, CodeNoPairingWindow}, // before ErrForbidden, which it matches

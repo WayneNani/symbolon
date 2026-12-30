@@ -34,6 +34,7 @@ export const deSettings = {
   'settings.remove.title': '„{name}“ entfernen?',
   'settings.remove.body':
     'Das Konto bekommt neue Schlüssel, das Gerät wird beim Server gesperrt. {rotate} Tresore bekommen einen neuen Schlüssel, {anchor} werden neu verankert, {orgs} Organisationen ebenso. War das Gerät verloren, ändere die Geheimnisse der {items} Einträge, die es lesen konnte.',
+  'settings.devices.registered': 'Eingetragen als „{name}“',
   'settings.saved': 'Gespeichert',
   'settings.securityKey': 'Sicherheitsschlüssel',
   'settings.securityKey.hint':
@@ -45,15 +46,14 @@ export const deSettings = {
   'settings.securityKey.enroll': 'Angeschlossenen Schlüssel einrichten',
   'settings.securityKey.enrollMore': 'Weiteren Schlüssel hinzufügen',
   'settings.securityKey.full': 'Es sind bereits {max} Schlüssel eingetragen, mehr geht nicht.',
-  'settings.securityKey.enrollTouch': 'Berühre den Schlüssel viermal, jedes Mal, wenn er blinkt …',
   'settings.securityKey.single':
     'Wenn du diesen Schlüssel verlierst, richte das Gerät mit dem Wiederherstellungsblatt neu ein. Ein zweiter Schlüssel verhindert das.',
   'settings.securityKey.secondTip': 'Ein zweiter Schlüssel dient als Ersatz, falls du später nur noch mit Schlüsseln entsperrst.',
   'settings.securityKey.remove': 'Entfernen',
-  'settings.securityKey.removeLabel': 'Schlüssel {number} entfernen',
-  'settings.securityKey.remove.title': 'Schlüssel {number} entfernen?',
+  'settings.securityKey.removeLabel': '{name} entfernen',
+  'settings.securityKey.remove.title': '„{name}“ entfernen?',
   'settings.securityKey.remove.body':
-    'Schlüssel {number} entsperrt dieses Gerät danach nicht mehr. Der Eintrag auf dem Schlüssel selbst bleibt; ihn löscht nur das Werkzeug des Herstellers.',
+    '„{name}“ entsperrt dieses Gerät danach nicht mehr. Der Eintrag auf dem Schlüssel selbst bleibt; ihn löscht nur das Werkzeug des Herstellers.',
   'settings.securityKey.remove.authority':
     'Das entfernt ihn nur als Schloss dieses Geräts. Kontoschlüssel bleibt er: Den Passkey entfernst du unter „Geräte“. Ist der Schlüssel verloren, entferne ihn auch auf deinen anderen Geräten.',
   'settings.securityKey.authority': 'Kontoschlüssel',
@@ -61,17 +61,16 @@ export const deSettings = {
   'settings.securityKey.pending':
     'Deine Schlüssel schützen bisher nur dieses Gerät. Als Kontoschlüssel registriert, melden sie dich auch auf einem neuen Gerät an.',
   'settings.securityKey.register': 'Als Kontoschlüssel registrieren',
-  'settings.securityKey.registerLabel': 'Schlüssel {number} als Kontoschlüssel registrieren',
+  'settings.securityKey.registerLabel': '{name} als Kontoschlüssel registrieren',
   'settings.securityKey.register.hint':
-    'Schließe nur Schlüssel {number} an. Zwei Berührungen; danach kann sich der Schlüssel mit seiner PIN auch auf einem neuen Gerät anmelden. Ein solches Gerät bleibt unbestätigt, und alle deine Geräte erfahren davon.',
+    'Schließe nur „{name}“ an. Zwei Berührungen; danach kann sich der Schlüssel mit seiner PIN auch auf einem neuen Gerät anmelden. Ein solches Gerät bleibt unbestätigt, und alle deine Geräte erfahren davon.',
   'settings.securityKey.register.name': 'Name im Konto',
   'settings.securityKey.register.default': 'Sicherheitsschlüssel',
   'settings.securityKey.register.start': 'Registrieren',
-  'settings.securityKey.register.touch': 'Berühre den Schlüssel zweimal, jedes Mal, wenn er blinkt …',
   'settings.securityKey.register.done': 'Der Schlüssel ist jetzt ein Kontoschlüssel',
   'settings.securityKey.decline': 'Nur für dieses Gerät',
-  'settings.securityKey.declineLabel': 'Schlüssel {number} nur für dieses Gerät verwenden',
-  'settings.securityKey.declined': 'Schlüssel {number} schützt nur dieses Gerät',
+  'settings.securityKey.declineLabel': '{name} nur für dieses Gerät verwenden',
+  'settings.securityKey.declined': '„{name}“ schützt nur dieses Gerät',
   'settings.securityKey.added': 'Sicherheitsschlüssel eingerichtet',
   'settings.securityKey.removed': 'Schlüssel entfernt',
   'settings.securityKey.keysOnly': 'Nur noch mit Sicherheitsschlüssel entsperren',
@@ -84,7 +83,19 @@ export const deSettings = {
   'settings.securityKey.keysOnly.done': 'Kopie im Schlüsselspeicher gelöscht',
   'settings.securityKey.keysOnly.active':
     'Nur noch die eingetragenen Schlüssel entsperren dieses Gerät; der letzte lässt sich nicht entfernen.',
-  'securityKey.pin': 'PIN des Sicherheitsschlüssels',
+  'securityKey.pin': 'PIN deines Sicherheitsschlüssels',
+  'securityKey.pin.hint':
+    'Dein Schlüssel verlangt seine PIN. Das ist nicht das Passwort dieses PCs. Die PIN geht nur an den Schlüssel und wird nicht gespeichert.',
+  'securityKey.pin.field': 'PIN',
+  'securityKey.wait': 'Der Schlüssel wird angesprochen …',
+  'securityKey.working': 'Der Schlüssel ist fertig, Symbolon macht weiter …',
+  'securityKey.touch.count': 'Berührung {number} von {of}',
+  'securityKey.enrol.create': 'Eintrag auf dem Schlüssel anlegen',
+  'securityKey.enrol.secret': 'Geheimnis zum Entsperren erzeugen',
+  'securityKey.enrol.measure': 'Schutz durch die PIN prüfen',
+  'securityKey.enrol.probe': 'Einmal zur Probe entsperren',
+  'securityKey.register.create': 'Passkey für dein Konto anlegen',
+  'securityKey.register.secret': 'Geheimnis für die Anmeldung erzeugen',
   'securityKey.continue': 'Weiter',
   'securityKey.touch': 'Berühre den Sicherheitsschlüssel …',
   'securityKey.offer':

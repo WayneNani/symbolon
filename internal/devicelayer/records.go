@@ -12,25 +12,27 @@ import (
 )
 
 // Records of the clients (04 IT-15): the logs carry ids only, so the names of the account's secrets vaults, orgs, groups
-// and contacts and the lists of an offboarding are notes in the personal vault (E2E-encrypted, synced between the own
-// devices), and the name of a shared vault is one inside that vault, which every member reads. The tag says what a record
-// is, the title is the name, and text fields hold ids in hex.
+// and contacts, the names the user gave devices and security keys later, and the lists of an offboarding are notes in the
+// personal vault (E2E-encrypted, synced between the own devices), and the name of a shared vault is one inside that vault,
+// which every member reads. The tag says what a record is, the title is the name, and text fields hold ids in hex.
 const (
 	TagVault       = items.RecordTag + "vault"
 	TagVaultName   = items.RecordTag + "vault-name"
 	TagOrg         = items.RecordTag + "org"
 	TagGroup       = items.RecordTag + "group"
 	TagContact     = items.RecordTag + "contact"
-	TagOffboarding = items.RecordTag + "offboarding" // 13 OB-2
+	TagAuthority   = items.RecordTag + "authority-name" // 05 SH-8a
+	TagOffboarding = items.RecordTag + "offboarding"    // 13 OB-2
 
-	LabelVault    = "vault-id"
-	LabelOrg      = "org-id"
-	LabelGenesis  = "org-genesis" // the record keeps the org pin (02 PN-4, 07 §2)
-	LabelGroup    = "group-id"
-	LabelAccount  = "account-id"
-	LabelIdentity = "account-genesis" // the record keeps the acceptance of a contact (05 SH-11)
-	LabelMember   = "member-id"
-	LabelRotation = "rotation"
+	LabelVault     = "vault-id"
+	LabelOrg       = "org-id"
+	LabelGenesis   = "org-genesis" // the record keeps the org pin (02 PN-4, 07 §2)
+	LabelGroup     = "group-id"
+	LabelAccount   = "account-id"
+	LabelIdentity  = "account-genesis" // the record keeps the acceptance of a contact (05 SH-11)
+	LabelAuthority = "authority-id"
+	LabelMember    = "member-id"
+	LabelRotation  = "rotation"
 )
 
 // Record is a record: its name and its fields.

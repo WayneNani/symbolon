@@ -40,8 +40,10 @@ export interface SecurityKeyStatus {
 
 /** One key that unlocks this device (KS-9). */
 export interface EnrolledKey {
-  /** Hex hash of its credential id; only for removeSecurityKey. */
+  /** Hex hash of its credential id; only for removeSecurityKey and renameSecurityKey. */
   id: string;
+  /** The user's name of the key; "" without one, and always "" while locked. */
+  name: string;
   /**
    * Hex AAGUID of the key model (32 characters) while unlocked; always "" while locked (it comes from the sealed copy
    * of the checks). All zeros for a key that hides its model.
@@ -67,6 +69,11 @@ export interface EnrolledKey {
 }
 
 export interface SecurityKeyBackend {
+  /**
+   * Reports each touch a key starts to wait for, with its number in the ceremony (from 1), and 0 once the key is done and the app
+   * goes on without it. Returns the unsubscribe function.
+   */
+  onTouch(listener: (number: number) => void): () => void;
   getSecurityKey(): Promise<SecurityKeyStatus>;
   /**
    * Unlocks with any enrolled key; the user touches it (KS-10). pin is "" until the key asks for it: then the call
@@ -90,6 +97,11 @@ export interface SecurityKeyBackend {
    * without a key store copy (KS-14b).
    */
   removeSecurityKey(id: string): Promise<void>;
+  /**
+   * Names one key by its id (unlocked only): in the account if it is a key to the account (as SettingsBackend.renameDevice), else
+   * on this device. Rejects "invalid" for a name that is empty or too long.
+   */
+  renameSecurityKey(id: string, name: string): Promise<void>;
   /**
    * Deletes the key store's copy (unlocked only; KS-11, KS-14d) after one of the device's keys opened it: a key
    * ceremony like unlockWithSecurityKey (touch, pin "" until "pin-required", the same rejections). Afterwards only the

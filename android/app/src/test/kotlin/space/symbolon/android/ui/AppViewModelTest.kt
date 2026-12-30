@@ -1,9 +1,11 @@
 package space.symbolon.android.ui
 
 import androidx.lifecycle.viewModelScope
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -14,13 +16,13 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import kotlin.time.Duration.Companion.seconds
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.push.DistributorApp
 import space.symbolon.android.push.FakeDistributor
@@ -282,6 +284,59 @@ class AppViewModelTest {
     }
 
     /** Whatever opens next, no value and no code of the item left stays in the state, and its codes stop. */
+    /** An empty list says that there is nothing only once it was loaded. */
+    @Test
+    fun aListIsEmptyOnlyOnceItWasLoaded() = test {
+        val b = FakeBackend(withTotp = false)
+        val vm = model(b)
+        advanceUntilIdle()
+        val seen = mutableListOf<Pair<Boolean, Int>>()
+        val watch = launch { vm.state.collect { if (it.screen == Screen.Vault) seen += it.listed to it.items.size } }
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(listOf(false to 0, true to 1), seen.distinct())
+        seen.clear()
+        vm.showTag("leer")
+        advanceUntilIdle()
+        assertEquals(listOf(false to 0, true to 0), seen.distinct().drop(if (seen.first().first) 1 else 0))
+        vm.lock()
+        advanceUntilIdle()
+        assertFalse(vm.state.value.listed)
+        watch.cancel()
+    }
+
+    /** What went wrong stays on the screen, so it must not be told like a success; the same message twice is two. */
+    @Test
+    fun messagesHaveAKind() = test {
+        val b = FakeBackend(withTotp = false).apply { unlockError = ErrorCode.UNLOCK_FAILED }
+        val vm = model(b)
+        advanceUntilIdle()
+        val notice = { vm.state.value.notice!! }
+        vm.unlock()
+        advanceUntilIdle()
+        assertEquals(Notice.Kind.ERROR, notice().kind)
+        b.unlockError = null
+        vm.unlock()
+        advanceUntilIdle()
+        assertNull(vm.state.value.notice)
+        vm.copy("v:1", "0.1")
+        advanceUntilIdle()
+        val first = notice()
+        assertEquals(Notice.Kind.HINT, first.kind)
+        vm.copy("v:1", "0.1")
+        advanceUntilIdle()
+        assertEquals(first.text, notice().text)
+        assertNotEquals(first, notice())
+        vm.open("v:1")
+        advanceUntilIdle()
+        vm.trashItem()
+        advanceUntilIdle()
+        assertEquals(Notice.Kind.SUCCESS, notice().kind)
+        vm.lock()
+        advanceUntilIdle()
+        assertNull(vm.state.value.notice) // it named the item
+    }
+
     @Test
     fun leavingAnItemDropsItsValues() = test {
         val b = FakeBackend()

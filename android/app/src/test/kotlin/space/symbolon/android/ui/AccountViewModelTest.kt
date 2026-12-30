@@ -70,22 +70,29 @@ class AccountViewModelTest {
     // The menu.
 
     @Test
-    fun backLeadsToTheMenuWhereItCameFrom() = test {
-        go { openMenu() }
+    fun backLeadsToTheTabWhereItCameFrom() = test {
+        go { openMenu(Screen.Group.SHARING) }
         assertEquals(1, state.answers)
-        for (open in listOf<AppViewModel.() -> Unit>({ openContacts() }, { openOrgs() }, { openEmergency() }, { openLinks() },
-            { openDevices() }, { openTrash() }, { openAlerts() }, { openAgents() })) {
-            vm.open()
-            testScheduler.runCurrent() // the agents' page asks again and again: it never gets idle
-            assertTrue(state.screen != Screen.Menu)
-            go { back() }
-            assertEquals(Screen.Menu, state.screen)
+        val tabs = mapOf<Screen.Group, List<AppViewModel.() -> Unit>>(
+            Screen.Group.SHARING to listOf({ openContacts() }, { openOrgs() }, { openLinks() }),
+            Screen.Group.SECURITY to listOf({ openEmergency() }, { openAlerts() }, { openAgents() }),
+            Screen.Group.ACCOUNT to listOf({ openDevices() }, { openTrash() }),
+        )
+        for ((group, pages) in tabs) {
+            go { openMenu(group) }
+            for (open in pages) {
+                vm.open()
+                testScheduler.runCurrent() // the agents' page asks again and again: it never gets idle
+                assertTrue(state.screen !is Screen.Menu)
+                go { back() }
+                assertEquals(Screen.Menu(group), state.screen)
+            }
         }
         assertEquals(AccountState(), state.account)
         b.requestError = ErrorCode.UNKNOWN // a server without requests
         go { back() }
         assertEquals(Screen.Vault, state.screen)
-        go { openMenu() }
+        go { openMenu(Screen.Group.ACCOUNT) }
         assertNull(state.message)
         go { back() }
         go { openTrash() }
@@ -255,7 +262,7 @@ class AccountViewModelTest {
         assertFalse(called("delete"))
         go { confirm("alice") }
         assertTrue("delete alice" in b.calls)
-        assertEquals(LOCKED_NEW, state.copy(message = null))
+        assertEquals(LOCKED_NEW, state.says(null))
         assertEquals(AccountTexts.DELETED, state.message)
     }
 

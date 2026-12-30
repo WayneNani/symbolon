@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.DarkMode
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -30,6 +33,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.lifecycle.viewModelScope
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
@@ -79,13 +83,21 @@ class ScreensTest {
     @After
     fun tearDown() = models.forEach { it.viewModelScope.cancel() }
 
-    private fun show(b: FakeBackend): AppViewModel {
+    private fun show(b: FakeBackend, dark: Boolean = false): AppViewModel {
         val vm = AppViewModel(b, Dispatchers.IO).also { models += it }
-        compose.setContent { SymbolonScreens(vm, "Emulator") }
+        compose.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.DarkMode(dark)) { SymbolonScreens(vm, "Emulator") } }
         return vm
     }
 
     private fun waitFor(text: String) = compose.waitUntilExactlyOneExists(hasText(text), TIMEOUT)
+
+    /** The name of a tab stands in the bar as well. */
+    private fun waitForHeading(text: String) =
+        compose.waitUntilExactlyOneExists(hasText(text) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading), TIMEOUT)
+
+    private fun waitForAction(description: String) = compose.waitUntilExactlyOneExists(hasContentDescription(description), TIMEOUT)
+
+    private fun waitForChoice(chip: String) = compose.waitUntilExactlyOneExists(hasText(chip) and isSelected() and hasClickAction(), TIMEOUT)
 
     /** Runs the accessibility checks on the whole screen and saves it when asked to. */
     private fun screen(name: String) {
@@ -103,14 +115,14 @@ class ScreensTest {
     fun setupStartsPairing() {
         val b = FakeBackend(setupKind = "new")
         show(b)
-        waitFor("Symbolon einrichten")
+        waitFor("Willkommen bei Symbolon")
         screen("01-setup")
         compose.onNodeWithText(AccountTexts.PAIR).performClick()
         waitFor("Dieses Handy dazunehmen")
         fillAccount()
         screen("48-setup-pair")
         scrollTo(hasText("Kopplung starten")).performClick()
-        waitFor("Tresor")
+        waitForHeading("Tresor")
         assertTrue(b.calls.toString(), "pair https://symbolon.example alice Emulator" in b.calls)
     }
 
@@ -124,7 +136,7 @@ class ScreensTest {
     fun newAccount() {
         val b = FakeBackend(setupKind = "new")
         val vm = show(b)
-        waitFor("Symbolon einrichten")
+        waitFor("Willkommen bei Symbolon")
         compose.onNodeWithText(AccountTexts.CREATE).performClick()
         waitFor("Neues Konto")
         fillAccount()
@@ -137,7 +149,7 @@ class ScreensTest {
         waitFor(AccountTexts.CODES)
         screen("50-codes")
         vm.back()
-        waitFor("Symbolon einrichten")
+        waitFor("Willkommen bei Symbolon")
         compose.onNodeWithText(AccountTexts.CREATE).performClick()
         waitFor("Neues Konto")
         fillAccount()
@@ -161,7 +173,7 @@ class ScreensTest {
     fun recoverAndConfirmAlone() {
         val b = FakeBackend(setupKind = "new").apply { alone = true }
         show(b)
-        waitFor("Symbolon einrichten")
+        waitFor("Willkommen bei Symbolon")
         compose.onNodeWithText(AccountTexts.RECOVER).performClick()
         waitFor("Konto wiederherstellen")
         fillAccount()
@@ -197,7 +209,7 @@ class ScreensTest {
     @Test
     fun devicesCodesAndDeletion() {
         val b = FakeBackend().apply { unlock() }
-        openMenu(b, AccountTexts.DEVICES, "Emulator")
+        openMenu(b, "Konto", AccountTexts.DEVICES, "Emulator")
         screen("56-devices")
         scrollTo(hasContentDescription("Laptop: Entfernen …")).performClick()
         waitFor("„Laptop“ entfernen?")
@@ -218,7 +230,7 @@ class ScreensTest {
         screen("58-delete-account")
         compose.onNodeWithText("Endgültig löschen").performClick()
         waitFor(AccountTexts.DELETED)
-        waitFor("Symbolon einrichten")
+        waitFor("Willkommen bei Symbolon")
     }
 
     /** A sign-in with a security key: none there, no permission, then the touch, which is cancelled. */
@@ -226,7 +238,7 @@ class ScreensTest {
     fun signInWithSecurityKey() {
         val b = FakeBackend(setupKind = "new").apply { keyAccess = KeyAccess.MISSING }
         show(b)
-        waitFor("Symbolon einrichten")
+        waitFor("Willkommen bei Symbolon")
         scrollTo(hasText(AccountTexts.KEY)).performClick()
         waitFor(AccountTexts.KEY_SIGN_IN)
         fillAccount()
@@ -244,7 +256,7 @@ class ScreensTest {
         waitFor(AccountTexts.KEY_TOUCH)
         screen("65-key-touch")
         compose.onNodeWithText("Abbrechen").performClick()
-        waitFor("Symbolon einrichten")
+        waitFor("Willkommen bei Symbolon")
     }
 
     /** A new key of the account; the PIN field shows only when the key asks, and is empty after each try. */
@@ -252,7 +264,7 @@ class ScreensTest {
     fun addSecurityKey() {
         val b = FakeBackend().apply { unlock() }
         b.keyUnconfirmed = true
-        openMenu(b, AccountTexts.DEVICES, "Emulator")
+        openMenu(b, "Konto", AccountTexts.DEVICES, "Emulator")
         scrollTo(hasText("${AccountTexts.KEY_ADD} …")).performClick()
         waitFor(AccountTexts.KEY_PLUG)
         val pin = hasSetTextAction() and hasText(AccountTexts.KEY_PIN)
@@ -283,7 +295,7 @@ class ScreensTest {
     @Test
     fun linksAndRequests() {
         val b = FakeBackend().apply { unlock() }
-        openMenu(b, "${AccountTexts.LINKS} (1)", AccountTexts.UNCONFIRMED)
+        openMenu(b, "Teilen", AccountTexts.LINKS, AccountTexts.UNCONFIRMED)
         screen("59-links")
         scrollTo(hasContentDescription("WLAN der Werkstatt, Nr. 1: Passwort anzeigen")).performClick()
         waitForNode(FakeBackend.ANSWER_SECRET)
@@ -320,7 +332,7 @@ class ScreensTest {
         compose.onNodeWithText("CODE").assertIsDisplayed()
         screen("02-pairing")
         compose.onNodeWithText("Abbrechen").performClick()
-        waitFor("Symbolon einrichten")
+        waitFor("Willkommen bei Symbolon")
     }
 
     @Test
@@ -330,24 +342,94 @@ class ScreensTest {
         waitFor("Symbolon ist gesperrt")
         screen("03-locked")
         compose.onNodeWithText("Entsperren").performClick()
-        waitFor("Tresor")
+        waitForHeading("Tresor")
         waitFor("Mail")
         compose.onNodeWithText("alice").assertIsDisplayed()
         screen("04-vault")
 
         compose.onNodeWithText("Mail").performClick()
-        waitFor("Zurück")
+        waitForAction("Bearbeiten")
         compose.onNodeWithText("••••••••").assertIsDisplayed()
-        compose.onNodeWithText("Anzeigen").performClick()
+        compose.onNodeWithContentDescription("Passwort anzeigen").performClick()
         waitFor("s3cret")
         compose.onNodeWithContentDescription("Passwort kopieren").assertIsDisplayed()
         compose.onNodeWithContentDescription("Benutzername kopieren").assertIsDisplayed()
         screen("05-item")
 
-        compose.onNodeWithText("Sperren").performClick()
+        compose.onNodeWithContentDescription("Sperren").performClick()
         waitFor("Symbolon ist gesperrt")
         compose.onNodeWithText("s3cret").assertDoesNotExist()
         compose.onNodeWithText("Mail").assertDoesNotExist()
+    }
+
+    /** What the user waits for is seen: the unlock, the list and a new account; a success goes by itself, an error stays. */
+    @Test
+    fun waitsAndMessages() {
+        val b = FakeBackend().apply { gate = CountDownLatch(1) }
+        val vm = show(b)
+        waitFor("Symbolon ist gesperrt")
+        compose.onNodeWithText("Entsperren").performClick()
+        waitFor("Wird entsperrt …")
+        compose.onNodeWithText("Bitte warten").assertIsNotEnabled()
+        screen("91-unlocks")
+        val list = CountDownLatch(1)
+        b.gate!!.also { b.gate = list }.countDown()
+        waitForAction("Einträge werden geladen")
+        screen("92-loads")
+        list.countDown()
+        waitFor("Mail")
+        compose.onNodeWithContentDescription("Passwort von Mail kopieren").performClick()
+        waitForAction("Hinweis")
+        screen("93-hint")
+        compose.mainClock.advanceTimeBy(60_000)
+        compose.waitUntilDoesNotExist(hasContentDescription("Hinweis"), TIMEOUT)
+        vm.openScan(false)
+        waitForAction("Fehler")
+        compose.mainClock.advanceTimeBy(60_000)
+        screen("94-error")
+        compose.onNodeWithContentDescription("Meldung schließen").performClick()
+        compose.waitUntilDoesNotExist(hasContentDescription("Fehler"), TIMEOUT)
+    }
+
+    /** The dark colours: the checks of the contrast run on the kinds of cards, buttons and messages. */
+    @Test
+    fun dark() {
+        val b = FakeBackend().apply {
+            alarm = true
+            unlock()
+        }
+        val vm = show(b, dark = true)
+        waitForHeading("Tresor")
+        screen("97-dark-vault")
+        compose.onNodeWithText("Mail").performClick()
+        waitForAction("Bearbeiten")
+        screen("98-dark-item")
+        vm.openAlerts()
+        waitForHeading("Meldungen")
+        vm.openScan(false)
+        waitForAction("Fehler")
+        screen("99-dark-alerts")
+    }
+
+    /** While the account arises, nothing of the page below can be touched, and back does not leave it. */
+    @Test
+    fun accountArises() {
+        val b = FakeBackend(setupKind = "new").apply { gate = CountDownLatch(1) }
+        val vm = show(b)
+        waitFor("Willkommen bei Symbolon")
+        vm.chooseSetup(SetupStep.Create)
+        vm.startAccount("https://symbolon.example", "alice", "Emulator", "", "token")
+        waitFor(AccountTexts.CODES)
+        scrollTo(hasSetTextAction() and hasText(AccountTexts.CODES_TRY)).performTextReplacement(FakeBackend.sheet.codes[4])
+        scrollTo(hasText("Konto anlegen")).performClick()
+        waitFor("Konto wird angelegt …")
+        compose.onNodeWithText("Konto anlegen").assertDoesNotExist()
+        screen("95-account-arises")
+        Espresso.pressBack()
+        compose.onNodeWithText("Konto wird angelegt …").assertIsDisplayed()
+        b.gate!!.countDown()
+        waitFor(AccountTexts.CREATED)
+        screen("96-created")
     }
 
     /** What the last sync left open stands above the list, like on the desktop. */
@@ -389,12 +471,12 @@ class ScreensTest {
         show(b)
         waitFor("Symbolon ist gesperrt")
         compose.onNodeWithText("Entsperren").performClick()
-        waitFor("Meldungen öffnen")
+        waitForAction("Meldungen öffnen")
         screen("07-alarm-banner")
         compose.onNodeWithText("Mail").performClick()
-        waitFor("Bearbeiten")
-        compose.onNodeWithText("Meldungen öffnen").assertIsDisplayed()
-        compose.onNodeWithText("Meldungen öffnen").performClick()
+        waitForAction("Bearbeiten")
+        compose.onNodeWithContentDescription("Meldungen öffnen").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Meldungen öffnen").performClick()
         waitFor("Transparenz-Alarm")
         // A condition has no button; the account change is acknowledged. The list is longer than the emulator's
         // screen (720 × 1280 px at 320 dpi), so each card is scrolled into view first.
@@ -419,7 +501,7 @@ class ScreensTest {
         accept.performScrollToNode(hasText("Alarm bestätigen"))
         compose.onNodeWithText("Alarm bestätigen").assertIsEnabled().performClick()
         waitFor("Bestätigt; die neue Prüfung fand keinen Widerspruch.")
-        compose.onNodeWithText("Meldungen öffnen").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Meldungen öffnen").assertDoesNotExist()
         assertTrue(b.calls.toString(), "resolve tl accept" in b.calls)
     }
 
@@ -428,7 +510,7 @@ class ScreensTest {
     fun createLogin() {
         val b = FakeBackend().apply { unlock() }
         show(b)
-        waitFor("Tresor")
+        waitForHeading("Tresor")
         compose.onNodeWithContentDescription("Neuer Eintrag").performClick()
         waitFor("Neuer Eintrag")
         compose.onNode(hasSetTextAction() and hasText("Titel")).performTextReplacement("Bank")
@@ -439,7 +521,6 @@ class ScreensTest {
         assertTrue(b.drafts.single().fields.any { it.value == "generated-password-20" })
     }
 
-    /** Trash and settings from the menu. */
     /** The ways to sign in and the tags of an item, their editor, and the places in the report. */
     @Test
     fun waysAndTags() {
@@ -449,11 +530,11 @@ class ScreensTest {
         compose.onNodeWithText("Entsperren").performClick()
         waitFor("Mail")
         compose.onNodeWithText("Mail").performClick()
-        waitFor("Bearbeiten")
+        waitForAction("Bearbeiten")
         scrollTo(hasText("Passkey, ohne Passwort · YubiKey A"))
         scrollTo(hasText("# Arbeit"))
         screen("60-ways")
-        compose.onNodeWithText("Bearbeiten").performClick()
+        compose.onNodeWithContentDescription("Bearbeiten").performClick()
         waitFor("Speichern")
         scrollTo(hasText("Anmeldeweg hinzufügen")).performClick()
         scrollTo(hasSetTextAction() and hasText("Wo liegt Anmeldeweg 3?")).performTextReplacement("Handy")
@@ -469,9 +550,9 @@ class ScreensTest {
         assertEquals(listOf(SignInWay("codes", ""), SignInWay("security-key", "Handy"),
             SignInWay("security-key", "YubiKey A")), b.drafts.single().signIn)
         assertEquals(listOf("Arbeit", "leer"), b.drafts.single().tags)
-        waitFor("Bearbeiten")
+        waitForAction("Bearbeiten")
         scrollTo(hasText("# Arbeit")).performClick()
-        waitFor("Tresor: # Arbeit")
+        waitForChoice("# Arbeit")
         screen("62-tag")
         vm.openReport()
         waitFor("Sicherheitsbericht")
@@ -479,16 +560,20 @@ class ScreensTest {
         screen("63-places")
     }
 
+    /** Trash and settings from the tab of the account. */
     @Test
     fun trashAndSettings() {
         val b = FakeBackend().apply { unlock() }
         show(b)
         waitFor("Mail")
         compose.onNodeWithText("Mail").performClick()
-        waitFor("In den Papierkorb")
+        waitForAction("Weitere Aktionen")
+        screen("64-item")
+        compose.onNodeWithContentDescription("Weitere Aktionen").performClick()
         compose.onNodeWithText("In den Papierkorb").performClick()
-        waitFor("Tresor")
-        fromMenu("Papierkorb (1)")
+        waitFor("Noch keine Einträge")
+        screen("90-empty")
+        fromMenu("Konto", "Papierkorb")
         waitFor("Wiederherstellen")
         screen("11-trash")
         compose.onNodeWithContentDescription("„Mail“ endgültig löschen").performClick()
@@ -496,8 +581,8 @@ class ScreensTest {
         compose.onNodeWithText("Abbrechen").performClick()
         compose.onNodeWithContentDescription("„Mail“ wiederherstellen").performClick()
         waitFor("Der Papierkorb ist leer.")
-        compose.onNodeWithText("Zurück").performClick()
-        waitFor("Teilen")
+        compose.onNodeWithContentDescription("Zurück").performClick()
+        waitForHeading("Konto")
         screen("63-menu")
         scrollTo(hasText("Einstellungen")).performClick()
         waitFor("Diese Einstellungen gelten nur für dieses Gerät.")
@@ -511,7 +596,7 @@ class ScreensTest {
         waitFor("Mail")
         vm.openSettings()
         waitFor(Texts.BACKUP)
-        compose.onNodeWithText("Sicherung speichern …").performScrollTo().assertIsDisplayed()
+        scrollTo(hasText("Sicherung speichern …")).assertIsDisplayed()
         vm.saveBackup({ 9 }, {})
         waitFor(FakeBackend.BACKUP_CODE)
         compose.onNodeWithText(Texts.backupLeft(listOf("Verein"))).assertIsDisplayed()
@@ -551,7 +636,7 @@ class ScreensTest {
     @Test
     fun emergencyAccess() {
         val b = FakeBackend().apply { emergency = FakeBackend.emergencyAccess; unlock() }
-        openMenu(b, EmergencyTexts.TITLE, EmergencyTexts.UNFINISHED)
+        openMenu(b, "Sicherheit", EmergencyTexts.TITLE, EmergencyTexts.UNFINISHED)
         screen("44-emergency")
         compose.onNodeWithText(EmergencyTexts.FINISH).performClick()
         waitFor("Bereit")
@@ -580,7 +665,7 @@ class ScreensTest {
     @Test
     fun emergencySetup() {
         val b = FakeBackend().apply { unlock() }
-        val vm = openMenu(b, EmergencyTexts.TITLE, "Einrichten …")
+        val vm = openMenu(b, "Sicherheit", EmergencyTexts.TITLE, "Einrichten …")
         compose.onNodeWithText("Einrichten …").performClick()
         waitFor(EmergencyTexts.TOO_FEW)
         vm.back()
@@ -604,8 +689,8 @@ class ScreensTest {
     fun waitingVaultAndAcceptance() {
         val b = FakeBackend().apply { waiting = listOf(FakeBackend.strangersVault); unlock() }
         show(b)
-        waitFor("Tresor")
-        fromMenu("Wartende Tresore (1)")
+        waitForHeading("Tresor")
+        fromMenu("Teilen", "Wartende Tresore")
         waitFor(Texts.WAITING_HINT)
         screen("14-waiting")
         compose.onNodeWithText("Annehmen …").performClick()
@@ -624,8 +709,8 @@ class ScreensTest {
     fun agentListAndRevocation() {
         val b = FakeBackend().apply { agentList = listOf(FakeBackend.agentInfo); unlock() }
         show(b)
-        waitFor("Tresor")
-        fromMenu(Texts.AGENT_LIST_TITLE)
+        waitForHeading("Tresor")
+        fromMenu("Sicherheit", Texts.AGENT_LIST_TITLE)
         waitFor(Texts.AGENT_LIST_HINT)
         compose.onNodeWithText(Texts.AGENT_SEES).assertIsDisplayed()
         screen("18-agents")
@@ -641,9 +726,8 @@ class ScreensTest {
     fun newVault() {
         val b = FakeBackend().apply { sharingError = ErrorCode.NAME_TAKEN; unlock() }
         show(b)
-        waitFor("Tresor")
-        compose.onNodeWithText("Tresor: ${SharingTexts.ALL_ITEMS}").performClick()
-        compose.onNodeWithText("Neuer Tresor …").performClick()
+        waitForHeading("Tresor")
+        compose.onNodeWithText("Neuer Tresor …").performScrollTo().performClick()
         waitFor(SharingTexts.VAULT_BODY)
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("ops/1")
         compose.onNodeWithText("Für Programme").performClick()
@@ -653,7 +737,7 @@ class ScreensTest {
         b.sharingError = null
         compose.onNode(hasSetTextAction() and hasText("Name")).performTextReplacement("ops")
         scrollTo(hasText("Anlegen")).performClick()
-        waitFor("Tresor: ops")
+        waitForChoice("ops")
         compose.onNodeWithContentDescription(SharingTexts.accessTitle("ops")).assertIsDisplayed()
         assertTrue(b.calls.toString(), "vault secrets ops" in b.calls)
     }
@@ -664,11 +748,11 @@ class ScreensTest {
         val b = FakeBackend().apply { vaults = vaults + FakeBackend.householdVault; unlock() }
         b.access = b.access.copy(ofOrg = true)
         show(b)
-        waitFor("Tresor")
-        waitFor("Tresor: ${SharingTexts.ALL_ITEMS}")
-        compose.onNodeWithText("Tresor: ${SharingTexts.ALL_ITEMS}").performClick()
-        compose.onNodeWithText("Haushalt").performClick()
-        waitFor("Tresor: Haushalt")
+        waitForHeading("Tresor")
+        waitForChoice(SharingTexts.ALL_ITEMS)
+        waitFor("Haushalt")
+        compose.onNodeWithText("Haushalt").performScrollTo().performClick()
+        waitForChoice("Haushalt")
         screen("20-one-vault")
         compose.onNodeWithText("Zugriff").performClick()
         waitFor("mara · nicht geprüft")
@@ -717,7 +801,7 @@ class ScreensTest {
             unlock()
         }
         val vm = show(b)
-        waitFor("Tresor")
+        waitForHeading("Tresor")
         vm.openAlerts()
         waitFor(Texts.alertTitle(FakeBackend.urgent))
         screen("72-emergency-request")
@@ -769,7 +853,7 @@ class ScreensTest {
             unlock()
         }
         val vm = show(b)
-        waitFor("Tresor")
+        waitForHeading("Tresor")
         vm.openAlerts()
         fun button(a: Alert, text: String) = hasContentDescription("${Texts.alertTitle(a)}: $text")
         waitFor(Texts.alertTitle(FakeBackend.parted))
@@ -821,7 +905,7 @@ class ScreensTest {
             unlock()
         }
         val vm = show(b)
-        waitFor("Tresor")
+        waitForHeading("Tresor")
         vm.openAlerts()
         for ((a, yes, shot) in listOf(Triple(FakeBackend.parted, ForkTexts.ACCEPT, "87-account-accept"),
             Triple(FakeBackend.partedVault, ForkTexts.LOG_ACCEPT, "88-vault-accept"))) {
@@ -848,7 +932,7 @@ class ScreensTest {
             unlock()
         }
         val vm = show(b)
-        waitFor("Tresor")
+        waitForHeading("Tresor")
         vm.openAlerts()
         waitFor(Texts.alertTitle(b.extraAlerts[0]))
         scrollTo(hasContentDescription("${Texts.alertTitle(b.extraAlerts[0])}: ${ForkTexts.COMPARE}")).performClick()
@@ -891,8 +975,8 @@ class ScreensTest {
     fun contactsAndSafetyNumber() {
         val b = FakeBackend().apply { check = ContactCheck("key-changed", FakeBackend.tom.safetyNumber); unlock() }
         show(b)
-        waitFor("Tresor")
-        fromMenu(SharingTexts.CONTACTS)
+        waitForHeading("Tresor")
+        fromMenu("Teilen", SharingTexts.CONTACTS)
         waitFor(SharingTexts.CONTACTS_HINT)
         screen("25-contacts")
         compose.onNodeWithContentDescription("mara: Prüfen").performClick()
@@ -965,7 +1049,7 @@ class ScreensTest {
         scrollTo(hasText("Speichern")).performClick()
         waitFor(AppViewModel.messageOf(ErrorCode.CHANGED))
         scrollTo(kim).assertIsOff()
-        compose.onNodeWithText("Zurück").performClick()
+        compose.onNodeWithContentDescription("Zurück").performClick()
         waitFor("Familie")
         scrollTo(hasText("Einladen")).performClick()
         waitFor(FakeBackend.INVITATION)
@@ -986,7 +1070,7 @@ class ScreensTest {
         screen("37-join")
         scrollTo(hasText("Annehmen")).performClick()
         waitFor("Sicherheitsnummer mit tom")
-        compose.onNodeWithText("Zurück").performClick()
+        compose.onNodeWithContentDescription("Zurück").performClick()
         waitFor(FamilyTexts.PENDING)
         screen("38-pending")
     }
@@ -1039,21 +1123,21 @@ class ScreensTest {
         compose.waitUntilDoesNotExist(hasText(FamilyTexts.STUCK), TIMEOUT)
     }
 
-    private fun openFamily(b: FakeBackend, first: String) = openMenu(b, FamilyTexts.TITLE, first)
+    private fun openFamily(b: FakeBackend, first: String) = openMenu(b, "Teilen", FamilyTexts.TITLE, first)
 
-    /** Opens [entry] of the menu and waits for [first] on its screen. */
-    private fun openMenu(b: FakeBackend, entry: String, first: String): AppViewModel {
+    /** Opens [entry] of [tab] and waits for [first] on its screen. */
+    private fun openMenu(b: FakeBackend, tab: String, entry: String, first: String): AppViewModel {
         val vm = show(b)
-        waitFor("Tresor")
-        fromMenu(entry)
+        waitForHeading("Tresor")
+        fromMenu(tab, entry)
         waitFor(first)
         return vm
     }
 
-    private fun fromMenu(entry: String) {
-        compose.onNodeWithText("Menü").performClick()
-        waitFor("Teilen")
-        waitForNode(entry) // the counts can follow later
+    private fun fromMenu(tab: String, entry: String) {
+        compose.onNodeWithText(tab).performClick()
+        waitForHeading(tab)
+        waitForNode(entry) // what waits can follow later
         compose.onNodeWithText(entry).performClick()
     }
 
@@ -1109,8 +1193,8 @@ class ScreensTest {
         waitFor(Texts.agentSecret(FakeBackend.totpRequest))
         compose.onNodeWithText("R2D2-C3P0").assertIsDisplayed()
         screen("14-agent-totp")
-        compose.onNodeWithText("Zurück").performClick()
-        waitFor("Tresor")
+        compose.onNodeWithContentDescription("Zurück").performClick()
+        waitForHeading("Tresor")
         assertTrue(b.calls.toString(), b.calls.none { it.startsWith("agent deny") || it.endsWith("h2") })
     }
 

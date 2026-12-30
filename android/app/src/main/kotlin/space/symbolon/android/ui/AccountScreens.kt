@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,11 +50,11 @@ private fun DevicesScreen(state: UiState, vm: AppViewModel) {
         if (state.sync?.device == "unconfirmed") item { Text(AccountTexts.READS_ONLY) }
         item { Section("Geräte") }
         items(r.devices, key = { it.id }) { DeviceRow(it, may, vm) }
-        item { OutlinedButton(onClick = vm::openAddDevice, enabled = may) { Text("Gerät hinzufügen …") } }
-        item { OutlinedButton(onClick = vm::openAddKey, enabled = may) { Text("${AccountTexts.KEY_ADD} …") } }
+        item { SideButton(onClick = vm::openAddDevice, enabled = may) { Text("Gerät hinzufügen …") } }
+        item { SideButton(onClick = vm::openAddKey, enabled = may) { Text("${AccountTexts.KEY_ADD} …") } }
         item { Section("Wiederherstellungscodes") }
         item { if (r.recoveryRemaining == 0) Problem(AccountTexts.CODES_NONE) else Text(AccountTexts.codes(r)) }
-        item { OutlinedButton(onClick = { vm.newCodes() }, enabled = may) { Text("Neue Codes …") } }
+        item { SideButton(onClick = { vm.newCodes() }, enabled = may) { Text("Neue Codes …") } }
         item { Section("Konto") }
         item { Text(info.handle) }
         item { Small(info.server) }

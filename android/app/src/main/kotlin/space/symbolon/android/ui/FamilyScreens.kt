@@ -1,6 +1,5 @@
 package space.symbolon.android.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,9 +11,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,13 +56,8 @@ private fun AllOrgs(orgs: List<Org>, busy: Boolean, vm: AppViewModel) {
         if (orgs.isEmpty()) {
             item { SubHeading(FamilyTexts.NONE) }
             item { Text(FamilyTexts.NONE_BODY) }
-        }
-        items(orgs, key = { it.id }) { o ->
-            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Öffnen") { vm.openOrg(o.id) }.padding(vertical = 8.dp)) {
-                Text(o.name, style = MaterialTheme.typography.titleMedium)
-                Small(FamilyTexts.me(o.role))
-            }
-            HorizontalDivider()
+        } else {
+            item { Rows { for (o in orgs) Entry(Icons.home, o.name, FamilyTexts.me(o.role)) { vm.openOrg(o.id) } } }
         }
         item { StartButtons(orgs.any { it.role != WAITING }, busy, vm) }
     }
@@ -75,9 +66,9 @@ private fun AllOrgs(orgs: List<Org>, busy: Boolean, vm: AppViewModel) {
 @Composable
 private fun StartButtons(member: Boolean, busy: Boolean, vm: AppViewModel) {
     Column(Modifier.padding(top = 16.dp)) {
-        if (member) OutlinedButton(onClick = { vm.openRequestAccess() }, enabled = !busy) { Text("${AccessTexts.REQUEST} …") }
-        OutlinedButton(onClick = vm::openCreateOrg, enabled = !busy) { Text(FamilyTexts.CREATE) }
-        OutlinedButton(onClick = vm::openJoinOrg, enabled = !busy) { Text(FamilyTexts.JOIN) }
+        if (member) SideButton(onClick = { vm.openRequestAccess() }, enabled = !busy) { Text("${AccessTexts.REQUEST} …") }
+        SideButton(onClick = vm::openCreateOrg, enabled = !busy) { Text(FamilyTexts.CREATE) }
+        SideButton(onClick = vm::openJoinOrg, enabled = !busy) { Text(FamilyTexts.JOIN) }
     }
 }
 
@@ -130,11 +121,8 @@ private fun LazyListScope.orgParts(v: OrgView, busy: Boolean, vm: AppViewModel) 
             }
         }
     }
-    if (v.manage) item { OutlinedButton(onClick = { vm.openGroup("") }, enabled = !busy) { Text(FamilyTexts.GROUP_NEW) } }
+    if (v.manage) item { SideButton(onClick = { vm.openGroup("") }, enabled = !busy) { Text(FamilyTexts.GROUP_NEW) } }
 }
-
-@Composable
-internal fun Section(title: String) = Column(Modifier.padding(top = 16.dp)) { SubHeading(title) }
 
 @Composable
 private fun MemberRow(m: OrgMember, manage: Boolean, busy: Boolean, vm: AppViewModel) {
@@ -220,11 +208,11 @@ private fun Invitation(code: String, busy: Boolean, vm: AppViewModel) {
     Heading("Jemanden einladen")
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text(FamilyTexts.INVITE_BODY) }
-        item { Text(code, fontFamily = FontFamily.Monospace) }
+        item { Panel { Text(code, fontFamily = FontFamily.Monospace) } }
         item { Button(onClick = { vm.copyInvitation() }, enabled = !busy) { Text("Kopieren") } }
         item { SubHeading("Danach") }
         items(FamilyTexts.INVITE_STEPS) { Text(it) }
-        item { OutlinedButton(onClick = vm::back) { Text("Fertig") } }
+        item { SideButton(onClick = vm::back) { Text("Fertig") } }
     }
 }
 

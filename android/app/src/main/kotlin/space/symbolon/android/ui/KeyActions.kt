@@ -107,7 +107,7 @@ fun AppViewModel.openAddKey() {
 fun AppViewModel.addKey(name: String, pin: String): Job = launch {
     val anyway = (state.value.screen as? AccountScreen.AddKey ?: return@launch).step.anyway
     val r = withKey(this) { backend.addSecurityKey(pin, name.trim(), anyway) } ?: return@launch
-    if (r.isFailure && !live) return@launch say(AccountTexts.KEY_CUT_OFF)
+    if (r.isFailure && !live) return@launch say(AccountTexts.KEY_CUT_OFF, Notice.Kind.ERROR)
     if (r.isFailure && keyStep?.phase != KeyPhase.ENDING) {
         val e = r.exceptionOrNull() as BackendException
         if (e.code == ErrorCode.KEY_UNCONFIRMED) show { it.copy(confirm = AccountConfirm.Unconfirmed(name)) }

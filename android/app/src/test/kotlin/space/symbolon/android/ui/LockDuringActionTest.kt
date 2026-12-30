@@ -256,7 +256,7 @@ class LockDuringActionTest {
         Case("addKey", { addKey(); go { addKey("YubiKey", "") } }) { vm.addKey("YubiKey", FakeBackend.KEY_PIN) },
         Case("cancelKey", { addKey() }) { vm.cancelKey() },
         Case("confirm", { addKey(); go { addKey("YubiKey", FakeBackend.KEY_PIN) } }, { keyUnconfirmed = true }) { vm.confirm() },
-        Case("openMenu") { vm.openMenu() },
+        Case("openMenu") { vm.openMenu(Screen.Group.SHARING) },
         Case("confirm", { alerts(); vm.askDecide("x") }, { extraAlerts = listOf(end) }) { vm.confirm() },
         Case("confirm", { alerts(); vm.askRefuse(FakeBackend.wish) }, requests) { vm.confirm() },
         Case("confirm", { alerts(); vm.askRefuse(FakeBackend.urgent) }, requests) { vm.confirm() },
@@ -448,7 +448,7 @@ class LockDuringActionTest {
         settle()
         val open = vm.state.value
         assertEquals(what, Screen.Vault, open.screen)
-        assertEquals(what, UiState(screen = Screen.Vault, items = open.items, sync = open.sync, overview = open.overview,
+        assertEquals(what, UiState(screen = Screen.Vault, items = open.items, listed = true, sync = open.sync, overview = open.overview,
             push = open.push, pushApp = open.pushApp), open)
         assertTrue(what, open.overview != null && open.sync != null)
     }

@@ -126,8 +126,12 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
 
     override fun setup() = Setup(setupKind, "android-keystore", if (setupKind == "pairing") "CODE" else "")
 
+    /** Holds the unlock, the new account and the list until it opens. */
+    var gate: CountDownLatch? = null
+
     override fun unlock() {
         calls += "unlock"
+        gate?.await()
         unlockError?.let { throw BackendException(it) }
         lockState.value = LockState.UNLOCKED
     }
@@ -184,6 +188,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     }
 
     override fun confirmAccount(code: String): CodeCheck {
+        gate?.await()
         if (onboarding != "account") throw BackendException(ErrorCode.NOT_FOUND)
         val c = check(code)
         if (c.stored || c.attemptsLeft == 0) onboarding = ""
@@ -298,6 +303,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     var vaults = listOf(Vault("v", "Persönlich", "personal", true))
 
     override fun listItems(text: String, vaultId: String, tag: String): List<ItemSummary> {
+        gate?.await()
         locked()
         if (vaultId.isNotEmpty() && vaults.none { it.id == vaultId }) throw BackendException(ErrorCode.NOT_FOUND)
         if (mailTrashed || vaultId !in setOf("", mail.vaultId) || tag !in mail.tags + "") return emptyList()

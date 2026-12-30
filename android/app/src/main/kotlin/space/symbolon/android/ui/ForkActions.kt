@@ -77,7 +77,7 @@ fun AppViewModel.resolveAccount(code: String, remove: Set<String>): Job = launch
 fun AppViewModel.resolveLog(): Job = launch {
     val s = (state.value.screen as? ForkScreen.Log)?.takeIf { it.fork.open } ?: return@launch
     answer(this, s, ForkTexts.CHANGED, { backend.resolveLogFork(s.alert.id) }) {
-        say(if (it.done) ForkTexts.LOG_RESOLVED else ForkTexts.proposed(it))
+        if (it.done) say(ForkTexts.LOG_RESOLVED) else say(ForkTexts.proposed(it), Notice.Kind.HINT)
     }
 }
 

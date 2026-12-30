@@ -80,8 +80,9 @@ sealed interface Screen {
     /** The share-link dialog of an item (spec/08). */
     data class Share(val itemId: String) : Screen
 
-    /** The other screens of the unlocked app, in groups. */
-    data object Menu : Screen
+    /** The other screens of the unlocked app, in a tab for each [group]. */
+    data class Menu(val group: Group) : Screen
+    enum class Group { SHARING, SECURITY, ACCOUNT }
 
     /** What came in for the account's requests, the requests and the share links; and the form of a new request. */
     data object Links : Screen
@@ -189,6 +190,15 @@ data class SharingState(
     val timed: Boolean get() = who is HolderKey.Person && role != "admin"
 }
 
+/**
+ * A message. With [ofVault] it belongs to the unlocked app, because it names something of the vault or the clipboard: a
+ * lock drops it. [nr] tells it from the same text said before.
+ */
+data class Notice(val text: String, val kind: Kind, val ofVault: Boolean, val nr: Int) {
+    /** An error stays until the user closes it. */
+    enum class Kind { SUCCESS, HINT, ERROR }
+}
+
 /** The items that [name] could read before the removal. */
 data class Removed(val name: String, val items: List<ExposedItem>)
 
@@ -199,15 +209,15 @@ data class Removed(val name: String, val items: List<ExposedItem>)
 data class UiState(
     val screen: Screen = Screen.Loading,
     val busy: Boolean = false,
-    val message: String? = null,
-    /** [message] belongs to the unlocked app: it names something of the vault or the clipboard. A lock drops it. */
-    val messageOfVault: Boolean = false,
+    val notice: Notice? = null,
     val query: String = "",
     /** The vault whose items the list shows, "" for all. */
     val vaultId: String = "",
     /** The tag whose items are listed instead of those of a vault, "" for none. */
     val tag: String = "",
     val items: List<ItemSummary> = emptyList(),
+    /** [items] are loaded, so that an empty list means that there are none. */
+    val listed: Boolean = false,
     val item: ItemDetail? = null,
     val revealed: Map<String, String> = emptyMap(),
     val totp: TotpCode? = null,
@@ -244,9 +254,9 @@ data class UiState(
     val agents: List<AgentRequest> = emptyList(),
     val agentList: List<AgentInfo> = emptyList(),
 
-    /** The user came through the menu: back goes there. */
-    val fromMenu: Boolean = false,
-    /** How many answers to requests the menu found waiting. */
+    /** The tab the user came from: back goes there. */
+    val fromMenu: Screen.Group? = null,
+    /** How many answers to requests the tabs found waiting. */
     val answers: Int = 0,
     val account: AccountState = AccountState(),
     val sharing: SharingState = SharingState(),
@@ -276,17 +286,20 @@ data class UiState(
 ) {
     val writableVaults: List<Vault> get() = overview?.vaults.orEmpty().filter { it.writable }
 
-    /** With [text] as the message; [ofVault] as in [messageOfVault]. */
-    fun says(text: String?, ofVault: Boolean = false) = copy(message = text, messageOfVault = ofVault)
+    val message: String? get() = notice?.text
+
+    /** With [text] as the message, null for none. */
+    fun says(text: String?, kind: Notice.Kind = Notice.Kind.SUCCESS, ofVault: Boolean = false) =
+        copy(notice = text?.let { Notice(it, kind, ofVault, (notice?.nr ?: 0) + 1) })
 
     /** What remains of this state while the core is locked. */
     fun locked() = UiState(
         screen = if (screen.unlocked) Screen.Locked else screen,
         busy = busy,
-        message = when {
-            backup != null -> Texts.BACKUP_LOCKED
-            account.codes != null -> AccountTexts.CODES_LOCKED
-            else -> message.takeIf { !messageOfVault }
+        notice = when {
+            backup != null -> says(Texts.BACKUP_LOCKED, Notice.Kind.ERROR).notice
+            account.codes != null -> says(AccountTexts.CODES_LOCKED, Notice.Kind.ERROR).notice
+            else -> notice?.takeIf { !it.ofVault }
         },
         push = push,
         pushApp = pushApp,
@@ -361,14 +374,15 @@ class AppViewModel(
         fun show(change: (UiState) -> UiState): Boolean = store.show(session, change)
 
         /** A message that says nothing about the vault; it also stands on the lock screen. [change] goes with it. */
-        fun say(text: String, change: (UiState) -> UiState = { it }) = store.update { change(it).says(text) }
+        fun say(text: String, kind: Notice.Kind = Notice.Kind.SUCCESS, change: (UiState) -> UiState = { it }) =
+            store.update { change(it).says(text, kind) }
 
         /** A message that names something of the vault or the clipboard: gone with the lock. */
-        fun tell(text: String) = show { it.says(text, ofVault = true) }
+        fun tell(text: String, kind: Notice.Kind = Notice.Kind.SUCCESS) = show { it.says(text, kind, ofVault = true) }
 
         /** The message of a failure. That a call found the core locked needs none once the lock screen says it. */
         fun failed(e: BackendException, text: String = messageOf(e)) {
-            if (e.code != ErrorCode.LOCKED || text != messageOf(e) || store.current(session)) say(text)
+            if (e.code != ErrorCode.LOCKED || text != messageOf(e) || store.current(session)) say(text, Notice.Kind.ERROR)
         }
     }
 
@@ -456,7 +470,7 @@ class AppViewModel(
         try {
             withContext(io) { backend.unlock() }
         } catch (e: BackendException) {
-            store.update { it.says(messageOf(e)).copy(stateMissing = e.code == ErrorCode.STATE_MISSING) }
+            store.update { it.says(messageOf(e), Notice.Kind.ERROR).copy(stateMissing = e.code == ErrorCode.STATE_MISSING) }
             return@launch
         }
         // Locked again meanwhile (the screen went off): the lock screen stays.
@@ -474,13 +488,14 @@ class AppViewModel(
 
     /** Lists the items of one vault, or of all for "". */
     fun showVault(id: String) {
-        action().show { it.copy(vaultId = id, tag = "", items = emptyList()) }
+        action().show { it.copy(vaultId = id, tag = "", items = emptyList(), listed = false) }
         launch { refreshList() }
     }
 
     /** Lists all items with a tag, also from the screen of an item. */
     fun showTag(tag: String) = launch {
-        if (!goTo(Screen.Vault) { it.left().copy(fromMenu = false, query = "", tag = tag, vaultId = "", items = emptyList()) }) return@launch
+        val list = { s: UiState -> s.left().copy(fromMenu = null, query = "", tag = tag, vaultId = "", items = emptyList(), listed = false) }
+        if (!goTo(Screen.Vault, list)) return@launch
         refreshList()
         refreshOverview()
     }
@@ -498,7 +513,10 @@ class AppViewModel(
         }
         val sync = call { backend.syncStatus() }
         // Not the items of another vault or search than the one chosen by now, whose own call follows.
-        show { it.copy(items = if (it.vaultId == vault && it.tag == tag && it.query == q) items else it.items, sync = sync) }
+        show {
+            val now = it.copy(sync = sync)
+            if (it.vaultId == vault && it.tag == tag && it.query == q) now.copy(items = items, listed = true) else now
+        }
     }
 
     /** Counts, vaults and the alarm of the notification area (the banner on every screen). */
@@ -550,7 +568,7 @@ class AppViewModel(
             }
             Screen.AgentList, Screen.Trash, Screen.Alerts, Screen.Transparency, Screen.Report, Screen.Settings, Screen.Links,
             Screen.IdP, Screen.Waiting, Screen.Contacts, EmergencyScreen.Overview -> leave()
-            Screen.Menu -> toVault()
+            is Screen.Menu -> toVault()
             Screen.NewRequest -> leaveTo(Screen.Links)
             is SetupStep.Key, is AccountScreen.AddKey -> cancelKey()
             is AccountScreen -> backFromAccount(this, s)
@@ -583,21 +601,21 @@ class AppViewModel(
         }
     }
 
-    /** Leaves a page and everything on it: back to the menu if the user came from there. */
-    internal fun Action.leave() = if (state.value.fromMenu) openMenu() else toVault()
+    /** Leaves a page and everything on it: back to the tab the user came from. */
+    internal fun Action.leave() = state.value.fromMenu?.let { openMenu(it) } ?: toVault()
 
     internal fun Action.toVault() {
-        if (!goTo(Screen.Vault) { it.left().copy(fromMenu = false) }) return
+        if (!goTo(Screen.Vault) { it.left().copy(fromMenu = null) }) return
         launch {
             refreshList()
             refreshOverview()
         }
     }
 
-    /** Opens the menu; its counts follow without holding up a tap. */
-    fun openMenu() {
+    /** Opens the tab of [group]; its counts follow without holding up a tap. */
+    fun openMenu(group: Screen.Group) {
         val a = action()
-        if (!a.goTo(Screen.Menu) { it.left().copy(fromMenu = true) }) return
+        if (!a.goTo(Screen.Menu(group)) { it.left().copy(fromMenu = group) }) return
         viewModelScope.launch {
             a.refreshOverview()
             val inbox = try {
@@ -627,12 +645,12 @@ class AppViewModel(
 
     fun copy(itemId: String, fieldId: String) = launch {
         val secs = call { backend.copyField(itemId, fieldId) } ?: return@launch
-        tell("Kopiert. Die Zwischenablage wird nach $secs s geleert.")
+        tell("Kopiert. Die Zwischenablage wird nach $secs s geleert.", Notice.Kind.HINT)
     }
 
     fun copyTotp(itemId: String) = launch {
         val secs = call { backend.copyTotpCode(itemId) } ?: return@launch
-        tell("Code kopiert. Die Zwischenablage wird nach $secs s geleert.")
+        tell("Code kopiert. Die Zwischenablage wird nach $secs s geleert.", Notice.Kind.HINT)
     }
 
     fun openUrl(itemId: String, index: Int) = launch { call { backend.openUrl(itemId, index) } }
@@ -647,7 +665,7 @@ class AppViewModel(
         val writable = state.value.writableVaults
         val vault = writable.firstOrNull { it.id == state.value.vaultId } ?: writable.firstOrNull()
         if (vault == null) {
-            tell(NO_VAULT)
+            tell(NO_VAULT, Notice.Kind.ERROR)
             return@launch
         }
         goTo(Screen.Edit(null)) { it.copy(editor = EditorState.create(vault.id)) }
@@ -1076,7 +1094,7 @@ class AppViewModel(
     private fun changeTransparency(number: String, done: String, change: (Int) -> Unit) = launch {
         val n = number.trim().toIntOrNull()
         if (n == null) {
-            say(messageOf(ErrorCode.INVALID))
+            say(messageOf(ErrorCode.INVALID), Notice.Kind.ERROR)
             return@launch
         }
         call { change(n) } ?: return@launch
@@ -1152,7 +1170,7 @@ class AppViewModel(
         }
         if (b != null && show { it.copy(backup = b) }) return@launch
         withContext(io) { discard() }
-        if (b != null) say(Texts.BACKUP_CUT_OFF)
+        if (b != null) say(Texts.BACKUP_CUT_OFF, Notice.Kind.ERROR)
     }
 
     /** The user wrote the code down. */
@@ -1188,11 +1206,11 @@ class AppViewModel(
         val ids = item.fields.filter { it.id in sh.fields }
         val key = ids.any { it.kind == "ssh-private-key" }
         if (ids.isEmpty() && !sh.urls && !sh.notes) {
-            say("Wähle mindestens ein Feld, die Webseiten oder die Notizen.")
+            say("Wähle mindestens ein Feld, die Webseiten oder die Notizen.", Notice.Kind.ERROR)
             return@launch
         }
         if (key && !sh.allowKey) {
-            say("Bestätige, dass der private Schlüssel geteilt werden darf.")
+            say("Bestätige, dass der private Schlüssel geteilt werden darf.", Notice.Kind.ERROR)
             return@launch
         }
         val draft = ShareDraft(ids.map { it.id }, sh.urls && item.urls.isNotEmpty(), sh.notes && item.notes.isNotEmpty(),
@@ -1222,7 +1240,7 @@ class AppViewModel(
      */
     fun openScan(permitted: Boolean) {
         if (!permitted) {
-            action().say("Ohne Kamera-Berechtigung bitte den Code eintippen.")
+            action().say("Ohne Kamera-Berechtigung bitte den Code eintippen.", Notice.Kind.ERROR)
             return
         }
         action().show { it.copy(screen = Screen.Scan) }
@@ -1230,7 +1248,7 @@ class AppViewModel(
 
     fun scanFailed() {
         val shown = action().show { it.copy(screen = Screen.AddDevice) }
-        if (shown) action().say("Die Kamera lässt sich nicht öffnen. Bitte den Code eintippen.")
+        if (shown) action().say("Die Kamera lässt sich nicht öffnen. Bitte den Code eintippen.", Notice.Kind.ERROR)
     }
 
     /** A typed code: the core fetches and verifies the request (PR-1) and keeps it. */
@@ -1287,7 +1305,7 @@ class AppViewModel(
         if (!live) return@launch // the lock ended the login in the core: no browser over the lock screen
         if (!browse(url)) {
             call { backend.cancelIdpLogin() }
-            say("Es gibt keinen Browser für die Anmeldung.")
+            say("Es gibt keinen Browser für die Anmeldung.", Notice.Kind.ERROR)
         }
     }
 
@@ -1297,7 +1315,8 @@ class AppViewModel(
         say("Angemeldet bis ${Texts.time(r.validUntil)}." +
             (if (r.enforced) "" else " Der Server setzt die Richtlinie noch nicht durch; ein Besitzer oder Admin der " +
                 "Organisation richtet das ein.") +
-            if (r.subjectChanged) " Achtung: ein anderes IdP-Konto als bei der letzten Anmeldung." else "")
+            if (r.subjectChanged) " Achtung: ein anderes IdP-Konto als bei der letzten Anmeldung." else "",
+            if (r.subjectChanged) Notice.Kind.ERROR else Notice.Kind.SUCCESS)
         refreshList()
         refreshOverview()
         if (state.value.screen == Screen.IdP) {
@@ -1308,7 +1327,7 @@ class AppViewModel(
 
     fun cancelIdp() = launch {
         call { backend.cancelIdpLogin() } ?: return@launch
-        say("Anmeldung abgebrochen.")
+        say("Anmeldung abgebrochen.", Notice.Kind.HINT)
     }
 
     /** An IdP call with the messages of its errors; the org's vaults stay closed on each. */
@@ -1348,9 +1367,9 @@ class AppViewModel(
      */
     fun agentsRequested() {
         when (state.value.screen) {
-            Screen.Vault, Screen.Menu, Screen.Agents -> openAgents()
+            Screen.Vault, is Screen.Menu, Screen.Agents -> openAgents()
             else -> if (state.value.screen.unlocked) {
-                action().say("Ein Agent wartet auf eine Entscheidung: Menü → „$AGENTS_MENU“.")
+                action().say("Ein Agent wartet auf eine Entscheidung: Sicherheit → „$AGENTS_MENU“.", Notice.Kind.HINT)
             }
         }
     }
@@ -1467,7 +1486,7 @@ class AppViewModel(
         } ?: return@launch
         tell("Tresor „$title“ ist angelegt.")
         if (state.value.screen == Screen.NewVault) {
-            show { it.copy(vaultId = id, tag = "", items = emptyList()) }
+            show { it.copy(vaultId = id, tag = "", items = emptyList(), listed = false) }
             toVault()
         } else {
             refreshOverview()
@@ -1581,7 +1600,7 @@ class AppViewModel(
     fun openContact(id: String) = launch {
         val from = state.value.screen
         val l = call { backend.contacts() } ?: return@launch
-        if (l.none { it.id == id }) return@launch say(messageOf(ErrorCode.NOT_FOUND))
+        if (l.none { it.id == id }) return@launch say(messageOf(ErrorCode.NOT_FOUND), Notice.Kind.ERROR)
         show {
             if (it.screen != from) return@show it
             it.copy(screen = Screen.Contact(id, from), sharing = it.sharing.copy(contacts = l, problem = null))
@@ -1665,7 +1684,7 @@ class AppViewModel(
             when {
                 text == null -> failed(e)
                 state.value.screen == screen -> sharing { it.copy(problem = text) }
-                else -> tell(text)
+                else -> tell(text, Notice.Kind.ERROR)
             }
             null
         }
@@ -1822,7 +1841,7 @@ class AppViewModel(
                 "Dieser Security Key ist nicht in diesem Konto eingetragen. Nimm einen anderen oder geh einen anderen Weg."
             ErrorCode.KEY_BUSY -> "Der Security Key arbeitet noch. Warte kurz und versuche es noch einmal."
             ErrorCode.IDP_LOGIN ->
-                "Diese Organisation verlangt erst eine Anmeldung bei ihrem Identitätsanbieter: Menü → „Anmeldung bei " +
+                "Diese Organisation verlangt erst eine Anmeldung bei ihrem Identitätsanbieter: Konto → „Anmeldung bei " +
                     "Organisationen“."
             ErrorCode.UNKNOWN ->
                 if (raw.isEmpty() || raw == code.code) "Etwas ist schiefgegangen." else "Etwas ist schiefgegangen (Code „$raw“)."

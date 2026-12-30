@@ -2,55 +2,83 @@ package space.symbolon.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.FieldView
 import space.symbolon.android.core.ItemDetail
 import space.symbolon.android.core.ItemSummary
+import space.symbolon.android.core.TotpCode
 import space.symbolon.android.push.DistributorApp
 import space.symbolon.android.push.PushStatus
 
 /**
- * The screens (German like the desktop UI). Accessibility: headings, a live region for messages, text buttons, and
- * buttons that repeat on a screen ("Kopieren", "Öffnen") say what they act on. The content keeps clear of the
- * system bars, the display cutout and the keyboard (edge-to-edge is enforced from targetSdk 35).
+ * The screens (German like the desktop UI). Accessibility: headings, a live region for messages, and buttons that are
+ * icons or repeat on a screen say what they act on. The content keeps clear of the system bars, the display cutout and
+ * the keyboard (edge-to-edge is enforced from targetSdk 35).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SymbolonScreens(
     vm: AppViewModel,
@@ -62,50 +90,21 @@ fun SymbolonScreens(
     val screen = state.screen
     // The system back gesture goes up one level in the setup and the unlocked app; on the vault list it leaves the app.
     BackHandler(enabled = screen is SetupStep || (screen.unlocked && screen != Screen.Vault)) { vm.back() }
-    MaterialTheme {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    SymbolonTheme {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                 // The alarm banner stands on every screen while an alarm stands (spec/20 TL-7, like the desktop app).
                 if (screen.unlocked && state.overview?.alarm == true) AlarmBanner(screen, vm::openAlerts)
-                state.message?.let { Message(it, vm::dismissMessage) }
-                when (screen) {
-                    Screen.Loading -> Text("Symbolon wird geladen …")
-                    Screen.Setup -> SetupScreen(vm)
-                    is SetupStep -> SetupSteps(screen, deviceName, state.busy, vm)
-                    is Screen.Pairing -> PairingScreen(screen.code, screen.qr, vm::cancelPairing)
-                    Screen.Locked -> LockedScreen(state, vm)
-                    Screen.Vault -> VaultScreen(state, vm, enablePush)
-                    Screen.Menu -> MenuScreen(state, vm)
-                    is Screen.Item -> state.item?.let { ItemScreen(it, state, vm, platform) }
-                    is Screen.Edit -> state.editor?.let { EditorScreen(it, state, vm) }
-                    is Screen.History -> HistoryScreen(state, vm)
-                    Screen.Trash -> TrashScreen(state, vm)
-                    Screen.Alerts -> AlertsScreen(state, vm)
-                    is Screen.AcceptAlarm -> AcceptAlarmScreen(state, vm)
-                    Screen.Transparency -> TransparencyScreen(state, vm)
-                    Screen.Report -> ReportScreen(state, vm)
-                    Screen.Settings -> SettingsScreen(state, vm, platform)
-                    is Screen.Share -> ShareScreen(state, vm)
-                    Screen.Links -> LinksScreen(state, vm)
-                    Screen.NewRequest -> NewRequestScreen(state, vm)
-                    Screen.AddDevice -> AddDeviceScreen(state, vm, platform)
-                    Screen.Scan -> ScanScreen(vm, platform)
-                    Screen.IdP -> IdpScreen(state, vm, platform)
-                    Screen.Agents -> AgentsScreen(state, vm)
-                    Screen.AgentList -> AgentListScreen(state, vm)
-                    Screen.Waiting -> WaitingScreen(state, vm)
-                    is Screen.AcceptOwner -> AcceptOwnerScreen(screen.vaultId, state, vm)
-                    Screen.ConfirmDevice -> ConfirmDeviceScreen(state, vm)
-                    Screen.NewVault -> NewVaultScreen(state, vm)
-                    is Screen.Access -> AccessScreen(state, vm)
-                    is Screen.AddMember -> AddMemberScreen(state, vm)
-                    Screen.Contacts -> ContactsScreen(state, vm)
-                    is Screen.NewContact -> NewContactScreen(state, vm)
-                    is Screen.Contact -> ContactScreen(screen.id, state, vm)
-                    is OrgScreen -> OrgScreens(screen, state, vm)
-                    is EmergencyScreen -> EmergencyScreens(screen, state, vm)
-                    is AccountScreen -> AccountScreens(screen, state, vm)
-                    is AlertScreen -> AlertScreens(screen, state, vm)
+                BusyLine(state.busy && (screen.unlocked || screen is SetupStep))
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
+                    Page(screen, state, vm, deviceName, enablePush, platform)
+                }
+                // On the lock screen a message waits until somebody looks.
+                NoticeArea(state.notice, leaves = screen.unlocked, vm::dismissMessage)
+                if ((screen == Screen.Vault || screen is Screen.Menu) && !WindowInsets.isImeVisible) {
+                    TabBar(state, vm)
+                } else {
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
                 }
             }
             state.removed?.let { RemovedDialog(it, vm::closeRemoved) }
@@ -117,30 +116,68 @@ fun SymbolonScreens(
 }
 
 @Composable
-internal fun Heading(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-}
-
-/** "Zurück" and "Sperren" at the top of every screen below the vault list. */
-@Composable
-internal fun TopBar(vm: AppViewModel) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = vm::back) { Text("Zurück") }
-        TextButton(onClick = vm::lock) { Text("Sperren") }
+private fun ColumnScope.Page(
+    screen: Screen,
+    state: UiState,
+    vm: AppViewModel,
+    deviceName: String,
+    enablePush: () -> Unit,
+    platform: PlatformActions,
+) {
+    when (screen) {
+        Screen.Loading -> LogoPage("Symbolon wird geladen …", "", waits = true, Modifier.weight(1f))
+        Screen.Setup -> SetupScreen(vm)
+        is SetupStep -> SetupSteps(screen, deviceName, state.busy, vm)
+        is Screen.Pairing -> PairingScreen(screen.code, screen.qr, vm::cancelPairing)
+        Screen.Locked -> LockedScreen(state, vm)
+        Screen.Vault -> VaultScreen(state, vm)
+        is Screen.Menu -> MenuScreen(screen.group, state, vm)
+        is Screen.Item -> state.item?.let { ItemScreen(it, state, vm, platform) }
+        is Screen.Edit -> state.editor?.let { EditorScreen(it, state, vm) }
+        is Screen.History -> HistoryScreen(state, vm)
+        Screen.Trash -> TrashScreen(state, vm)
+        Screen.Alerts -> AlertsScreen(state, vm)
+        is Screen.AcceptAlarm -> AcceptAlarmScreen(state, vm)
+        Screen.Transparency -> TransparencyScreen(state, vm)
+        Screen.Report -> ReportScreen(state, vm)
+        Screen.Settings -> SettingsScreen(state, vm, enablePush, platform)
+        is Screen.Share -> ShareScreen(state, vm)
+        Screen.Links -> LinksScreen(state, vm)
+        Screen.NewRequest -> NewRequestScreen(state, vm)
+        Screen.AddDevice -> AddDeviceScreen(state, vm, platform)
+        Screen.Scan -> ScanScreen(vm, platform)
+        Screen.IdP -> IdpScreen(state, vm, platform)
+        Screen.Agents -> AgentsScreen(state, vm)
+        Screen.AgentList -> AgentListScreen(state, vm)
+        Screen.Waiting -> WaitingScreen(state, vm)
+        is Screen.AcceptOwner -> AcceptOwnerScreen(screen.vaultId, state, vm)
+        Screen.ConfirmDevice -> ConfirmDeviceScreen(state, vm)
+        Screen.NewVault -> NewVaultScreen(state, vm)
+        is Screen.Access -> AccessScreen(state, vm)
+        is Screen.AddMember -> AddMemberScreen(state, vm)
+        Screen.Contacts -> ContactsScreen(state, vm)
+        is Screen.NewContact -> NewContactScreen(state, vm)
+        is Screen.Contact -> ContactScreen(screen.id, state, vm)
+        is OrgScreen -> OrgScreens(screen, state, vm)
+        is EmergencyScreen -> EmergencyScreens(screen, state, vm)
+        is AccountScreen -> AccountScreens(screen, state, vm)
+        is AlertScreen -> AlertScreens(screen, state, vm)
     }
 }
 
 @Composable
 private fun AlarmBanner(screen: Screen, open: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            Text(
-                "Sicherheitsalarm: Bitte prüfe jetzt die Meldungen.",
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive },
-            )
+    val ink = MaterialTheme.colorScheme.onError
+    Surface(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), MaterialTheme.shapes.medium, MaterialTheme.colorScheme.error, ink) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically,
+        ) {
+            Icon(Icons.shield, null)
+            Text("Sicherheitsalarm: Bitte prüfe jetzt die Meldungen.", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Assertive },
+                style = MaterialTheme.typography.titleSmall)
             if (screen != Screen.Alerts && screen !is Screen.AcceptAlarm) {
-                TextButton(onClick = open) { Text("Meldungen öffnen") }
+                TextButton(onClick = open, Modifier.semantics { contentDescription = "Meldungen öffnen" },
+                    colors = ButtonDefaults.textButtonColors(contentColor = ink)) { Text("Öffnen") }
             }
         }
     }
@@ -231,112 +268,135 @@ private fun BrokenChainDialog(q: BrokenChain, armed: Boolean, answer: (Boolean) 
 }
 
 @Composable
-internal fun Message(text: String, dismiss: () -> Unit) {
-    Row(Modifier.fillMaxWidth()) {
-        Text(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
-        TextButton(onClick = dismiss) { Text("OK") }
-    }
-}
-
-@Composable
-private fun PairingScreen(code: String, qr: String, cancel: () -> Unit) {
+private fun PairingScreen(code: String, qr: String, cancel: () -> Unit) = Column(
+    Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp), Arrangement.spacedBy(12.dp),
+) {
     Heading("Kopplungscode")
     Text("Tippe diesen Code auf einem Gerät deines Kontos ein (symbolon pair --accept) oder scanne den QR-Code mit " +
         "Symbolon auf deinem Handy („Gerät hinzufügen“). Zeige ihn niemandem sonst.")
-    Text(code, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
+    Panel { Text(code, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace) }
     if (qr.isNotEmpty()) QrImage(qr, "QR-Code des Kopplungscodes")
-    Text("Warte auf das andere Gerät …")
-    OutlinedButton(onClick = cancel) { Text("Abbrechen") }
+    WaitsForDevice()
+    SideButton(onClick = cancel) { Text("Abbrechen") }
 }
 
 @Composable
-private fun LockedScreen(state: UiState, vm: AppViewModel) {
-    Heading("Symbolon ist gesperrt")
-    if (state.newState) {
-        Text("Entsperre jetzt. Danach bestätigst du dieses Gerät.",
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    }
-    Button(onClick = vm::unlock, enabled = !state.busy) { Text("Entsperren") }
-    if (state.stateMissing) {
-        OutlinedButton(onClick = vm::askNewState, enabled = !state.busy) { Text("Neu beginnen …") }
-    }
+internal fun WaitsForDevice() = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+    Text("Warte auf das andere Gerät …", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 @Composable
-private fun VaultScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Heading("Tresor")
-        Row {
-            TextButton(onClick = vm::openMenu, enabled = !state.busy) { Text("Menü") }
-            TextButton(onClick = vm::lock) { Text("Sperren") }
-        }
+private fun ColumnScope.LockedScreen(state: UiState, vm: AppViewModel) {
+    val unlocks = state.busy
+    LogoPage(
+        if (unlocks) "Wird entsperrt …" else "Symbolon ist gesperrt",
+        when {
+            unlocks -> "Dein Tresor wird geöffnet und geprüft."
+            state.newState -> "Entsperre jetzt. Danach bestätigst du dieses Gerät."
+            else -> "Mit Fingerabdruck oder der Sperre deines Handys öffnen"
+        },
+        unlocks, Modifier.weight(1f),
+    ) {
+        if (state.stateMissing) SideButton(onClick = vm::askNewState, enabled = !unlocks) { Text("Neu beginnen …") }
     }
-    state.sync?.let { s ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) { Texts.syncLines(s).forEach { Small(it) } }
-            TextButton(onClick = vm::syncNow, enabled = !state.busy) { Text("Synchronisieren") }
+    MainButton(if (unlocks) "Bitte warten" else "Entsperren", !unlocks) { vm.unlock() }
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun ColumnScope.VaultScreen(state: UiState, vm: AppViewModel) {
+    val sync = state.sync?.let { it to Texts.syncLines(it) }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Heading("Tresor")
+            if (sync?.first?.state == "ok") Small(sync.second.first())
         }
-        if (s.device == "unconfirmed" && !s.localCopy) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(AccountTexts.READS_ONLY, Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = vm::confirmDevice, enabled = !state.busy) { Text("Gerät bestätigen") }
+        IconAction(Icons.sync, "Synchronisieren", !state.busy) { vm.syncNow() }
+        LockAction(vm)
+    }
+    if (sync != null) {
+        val (s, lines) = sync
+        val open = lines.drop(if (s.state == "ok") 1 else 0)
+        if (open.isNotEmpty()) {
+            Attention(open) {
+                if (s.device == "unconfirmed" && !s.localCopy) {
+                    TextButton(onClick = vm::confirmDevice, enabled = !state.busy) { Text("Gerät bestätigen") }
+                }
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Benachrichtigungen: " + pushText(state.push) + (state.pushApp?.let { " · über " + appName(it) } ?: ""),
-            style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        when (state.push) {
-            PushStatus.OFF, PushStatus.NO_DISTRIBUTOR ->
-                TextButton(onClick = enablePush, enabled = !state.busy) { Text("Einschalten") }
-            PushStatus.CHOOSE -> TextButton(onClick = vm::cancelPushChoice, enabled = !state.busy) { Text("Abbrechen") }
-            else -> TextButton(onClick = { vm.setPush(false) }, enabled = !state.busy) { Text("Ausschalten") }
+    if (state.push in PUSH_TROUBLE) {
+        Attention(listOf("Benachrichtigungen: " + pushText(state.push))) {
+            TextButton(onClick = vm::openSettings, enabled = !state.busy) { Text("Einstellungen öffnen") }
         }
     }
-    if (state.push == PushStatus.UNREGISTERED || state.push == PushStatus.VAPID_REQUIRED) {
-        TextButton(onClick = vm::reselectPush, enabled = !state.busy) { Text("UnifiedPush-App neu wählen") }
-    }
-    if (state.push == PushStatus.CHOOSE) {
-        Text("Welche UnifiedPush-App soll die Benachrichtigungen zustellen? Sie erfährt, wann dieses Gerät eine " +
-            "bekommt, und kann sie zurückhalten.", style = MaterialTheme.typography.bodySmall)
-        state.pushChoices.forEach { app ->
-            TextButton(onClick = { vm.setPush(true, app.pkg) }, enabled = !state.busy) { Text(appName(app)) }
-        }
-    }
+    SearchField(state.query, vm::search)
     VaultChoice(state, vm)
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        OutlinedTextField(state.query, vm::search, label = { Text("Suchen") }, singleLine = true, modifier = Modifier.weight(1f))
-        Button(onClick = { vm.newItem() }, enabled = !state.busy,
-            modifier = Modifier.semantics { contentDescription = "Neuer Eintrag" },
-        ) { Text("Neu") }
-    }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(state.items, key = { it.id }) { ItemRow(it, vm) }
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+        when {
+            state.items.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                items(state.items, key = { it.id }) { ItemRow(it, vm) }
+            }
+            state.listed -> NoItems(state.query.isNotEmpty() || state.tag.isNotEmpty())
+            state.busy -> Skeleton()
+        }
+        ExtendedFloatingActionButton(onClick = { vm.newItem() },
+            Modifier.align(Alignment.BottomEnd).padding(bottom = 16.dp).semantics { contentDescription = "Neuer Eintrag" },
+            containerColor = MaterialTheme.colorScheme.primary,
+        ) {
+            Icon(Icons.plus, null)
+            Text("Neu", Modifier.padding(start = 8.dp))
+        }
     }
 }
 
-/** The vault whose items are listed or a new one, and for one that others can hold the way to its access. */
+@Composable
+private fun SearchField(query: String, search: (String) -> Unit) = TextField(
+    query, search, Modifier.fillMaxWidth(), placeholder = { Text("Suchen") }, leadingIcon = { Icon(Icons.search, null) },
+    trailingIcon = if (query.isEmpty()) null else ({ IconAction(Icons.close, "Suche leeren") { search("") } }),
+    singleLine = true, shape = CircleShape,
+    colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+)
+
+@Composable
+private fun NoItems(filtered: Boolean) = Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 32.dp, bottom = 88.dp),
+    Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
+) {
+    Icon(if (filtered) Icons.search else Icons.key, null, Modifier.size(48.dp), MaterialTheme.colorScheme.primary)
+    SubHeading(if (filtered) "Nichts gefunden" else "Noch keine Einträge")
+    if (!filtered) Text("Lege mit „Neu“ dein erstes Passwort an.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** What the list shows: all items, a vault or a tag. A vault that others can hold has the way to its access. */
 @Composable
 private fun VaultChoice(state: UiState, vm: AppViewModel) {
     val vaults = state.overview?.vaults.orEmpty()
     val vault = vaults.firstOrNull { it.id == state.vaultId }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Box(Modifier.weight(1f)) {
-            val lists = listOf<Pair<() -> Unit, String>>({ vm.showVault("") } to SharingTexts.ALL_ITEMS) +
-                vaults.map { v -> { vm.showVault(v.id) } to v.name } +
-                state.overview?.tags.orEmpty().map { (tag, count) -> { vm.showTag(tag); Unit } to "# $tag ($count)" } +
-                ({ vm.openNewVault(); Unit } to "Neuer Tresor …")
-            val tag = state.tag.ifEmpty { null }?.let { "# $it" }
-            Choice("Tresor", tag ?: vault?.name ?: SharingTexts.ALL_ITEMS, lists) { it() }
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        Chip(SharingTexts.ALL_ITEMS, vault == null && state.tag.isEmpty()) { vm.showVault("") }
+        if (state.tag.isNotEmpty()) Chip("# ${state.tag}", true) { vm.showVault("") } // first, so that it is in sight; a tap lifts the filter
+        for (v in vaults) Chip(v.name, v == vault) { vm.showVault(v.id) }
+        AssistChip(onClick = { vm.openNewVault() }, label = { Text("Neuer Tresor …") }, leadingIcon = { Icon(Icons.plus, null, Modifier.size(18.dp)) })
+        for ((tag, count) in state.overview?.tags.orEmpty()) {
+            if (tag != state.tag) Chip("# $tag ($count)", false) { vm.showTag(tag) }
         }
-        if (vault != null && vault.section != "personal") {
-            TextButton(onClick = vm::openAccess, enabled = !state.busy,
-                modifier = Modifier.semantics { contentDescription = SharingTexts.accessTitle(vault.name) },
-            ) { Text("Zugriff") }
+    }
+    if (vault != null && vault.section != "personal") {
+        SideButton(onClick = vm::openAccess, enabled = !state.busy,
+            modifier = Modifier.semantics { contentDescription = SharingTexts.accessTitle(vault.name) },
+        ) {
+            Icon(Icons.people, null, Modifier.size(18.dp))
+            Text("Zugriff", Modifier.padding(start = 8.dp))
         }
     }
 }
+
+@Composable
+private fun Chip(text: String, selected: Boolean, choose: () -> Unit) = FilterChip(selected, choose, { Text(text) })
+
+/** What the user can do something about. */
+private val PUSH_TROUBLE = setOf(PushStatus.REFUSED, PushStatus.ERROR, PushStatus.ACTION_REQUIRED, PushStatus.VAPID_REQUIRED, PushStatus.UNREGISTERED)
 
 /** A distributor app as the user sees it: its name and, since any app can pick any name, its package. */
 fun appName(app: DistributorApp): String = if (app.label == app.pkg) app.pkg else "${app.label} (${app.pkg})"
@@ -359,101 +419,114 @@ fun pushText(s: PushStatus): String = when (s) {
 
 @Composable
 private fun ItemRow(item: ItemSummary, vm: AppViewModel) {
-    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Öffnen") { vm.open(item.id) }.padding(vertical = 8.dp)) {
+    val title = item.title.ifEmpty { "(ohne Titel)" }
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Öffnen") { vm.open(item.id) }.heightIn(min = 62.dp).padding(vertical = 7.dp),
+        Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
+    ) {
+        Initial(item.title)
         Column(Modifier.weight(1f)) {
-            Text(item.title.ifEmpty { "(ohne Titel)" }, style = MaterialTheme.typography.titleMedium)
-            if (item.subtitle.isNotEmpty()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall)
+            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (item.subtitle.isNotEmpty()) Small(item.subtitle)
         }
-        if (item.copyFieldId.isNotEmpty()) {
-            val title = item.title.ifEmpty { "(ohne Titel)" }
-            TextButton(
-                onClick = { vm.copy(item.id, item.copyFieldId) },
-                modifier = Modifier.semantics { contentDescription = "Passwort von $title kopieren" },
-            ) { Text("Passwort kopieren") }
-        }
+        if (item.copyFieldId.isNotEmpty()) IconAction(Icons.copy, "Passwort von $title kopieren") { vm.copy(item.id, item.copyFieldId) }
     }
-    HorizontalDivider()
 }
 
 @Composable
 private fun ItemScreen(item: ItemDetail, state: UiState, vm: AppViewModel, platform: PlatformActions) {
-    TopBar(vm)
-    Heading(item.title.ifEmpty { "(ohne Titel)" })
     // Writing needs a writable vault and a type this app edits; the core checks both again.
-    val writable = state.overview?.vaults?.firstOrNull { it.id == item.vaultId }?.writable ?: true
-    Row(Modifier.fillMaxWidth()) {
-        if (writable && item.type in Schemas.types) {
-            TextButton(onClick = vm::editItem, enabled = !state.busy) { Text("Bearbeiten") }
-        }
-        TextButton(onClick = vm::openHistory, enabled = !state.busy) { Text("Verlauf") }
-        if (writable) TextButton(onClick = vm::trashItem, enabled = !state.busy) { Text("In den Papierkorb") }
+    val vault = state.overview?.vaults?.firstOrNull { it.id == item.vaultId }
+    val writable = vault?.writable ?: true
+    TopBar(vm) {
+        if (writable && item.type in Schemas.types) IconAction(Icons.edit, "Bearbeiten", !state.busy, vm::editItem)
+        MoreActions(listOfNotNull(
+            "Verlauf" to { vm.openHistory() },
+            ("Per Link teilen" to vm::openShare).takeIf { item.type in Schemas.types || item.urls.isNotEmpty() },
+            ("In den Papierkorb" to { vm.trashItem(); Unit }).takeIf { writable },
+        ), !state.busy)
     }
-    if (item.type in Schemas.types || item.urls.isNotEmpty()) {
-        TextButton(onClick = vm::openShare, enabled = !state.busy) { Text("Per Link teilen") }
-    }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(item.fields, key = { it.id }) { FieldRow(item.id, it, state.revealed[it.id], vm) }
-        if (item.hasTotp) {
-            item {
-                val code = state.totp
-                Row(Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Einmalcode", style = MaterialTheme.typography.labelMedium)
-                        Text(code?.code ?: "…", fontFamily = FontFamily.Monospace)
-                    }
-                    TextButton(onClick = { vm.copyTotp(item.id) }) { Text("Code kopieren") }
-                }
-            }
-        }
-        items(item.urls.size) { i ->
-            Row(Modifier.fillMaxWidth()) {
-                Text(item.urls[i], Modifier.weight(1f))
-                TextButton(
-                    onClick = { vm.openUrl(item.id, i) },
-                    modifier = Modifier.semantics { contentDescription = "${item.urls[i]} öffnen" },
-                ) { Text("Öffnen") }
-            }
-        }
-        if (item.passkeyRpId.isNotEmpty()) item { Text("Passkey für ${item.passkeyRpId}") }
-        if (item.notes.isNotEmpty()) item { Text(item.notes) }
-        if (item.signIn.isNotEmpty()) {
-            item {
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Initial(item.title, 54.dp)
                 Column {
-                    Text("Anmeldewege", style = MaterialTheme.typography.labelMedium)
-                    for (w in item.signIn) Text(listOf(Texts.signIn(w.kind), w.where).filter { it.isNotEmpty() }.joinToString(" · "))
+                    Heading(item.title.ifEmpty { "(ohne Titel)" })
+                    vault?.let { Small(it.name) }
                 }
             }
         }
-        items(item.tags) { tag ->
-            TextButton(onClick = { vm.showTag(tag) }, enabled = !state.busy,
-                modifier = Modifier.semantics { contentDescription = "Einträge mit dem Tag „$tag“ zeigen" },
-            ) { Text("# $tag") }
+        if (item.fields.isNotEmpty() || item.hasTotp) {
+            item {
+                Rows {
+                    for (f in item.fields) FieldRow(item.id, f, state.revealed[f.id], vm)
+                    if (item.hasTotp) TotpRow(state.totp, vm.now) { vm.copyTotp(item.id) }
+                }
+            }
+        }
+        if (item.urls.isNotEmpty() || item.passkeyRpId.isNotEmpty() || item.signIn.isNotEmpty()) {
+            item {
+                Rows {
+                    item.urls.forEachIndexed { i, url ->
+                        ValueRow("Website", url) { IconAction(Icons.open, "$url öffnen") { vm.openUrl(item.id, i) } }
+                    }
+                    if (item.passkeyRpId.isNotEmpty()) ValueRow("Passkey für", item.passkeyRpId)
+                    for (w in item.signIn) {
+                        ValueRow("Anmeldeweg", listOf(Texts.signIn(w.kind), w.where).filter { it.isNotEmpty() }.joinToString(" · "))
+                    }
+                }
+            }
+        }
+        if (item.notes.isNotEmpty()) item { Rows { ValueRow("Notizen", item.notes) } }
+        if (item.tags.isNotEmpty()) {
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (tag in item.tags) {
+                        AssistChip(onClick = { vm.showTag(tag) }, enabled = !state.busy, label = { Text("# $tag") },
+                            modifier = Modifier.semantics { contentDescription = "Einträge mit dem Tag „$tag“ zeigen" })
+                    }
+                }
+            }
         }
         item { AttachmentRows(item, writable, state.busy, vm, platform) }
     }
 }
 
+/** What is done less often with what the screen shows. */
 @Composable
-private fun FieldRow(itemId: String, f: FieldView, revealed: String?, vm: AppViewModel) {
-    val name = f.label.ifEmpty { fieldName(f.kind) }
-    Row(Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.labelMedium)
-            val text = if (f.concealed) revealed ?: "••••••••" else f.value
-            Text(text, fontFamily = if (f.concealed) FontFamily.Monospace else FontFamily.Default)
+private fun MoreActions(actions: List<Pair<String, () -> Unit>>, enabled: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconAction(Icons.more, "Weitere Aktionen", enabled) { open = true }
+        DropdownMenu(open, { open = false }) {
+            for ((name, act) in actions) {
+                DropdownMenuItem({ Text(name) }, onClick = {
+                    open = false
+                    act()
+                })
+            }
         }
-        if (f.concealed) {
-            val action = if (revealed == null) "Anzeigen" else "Verbergen"
-            TextButton(
-                onClick = { vm.toggleReveal(f.id) },
-                modifier = Modifier.semantics { contentDescription = "$name ${action.lowercase()}" },
-            ) { Text(action) }
-        }
-        TextButton(
-            onClick = { vm.copy(itemId, f.id) },
-            modifier = Modifier.semantics { contentDescription = "$name kopieren" },
-        ) { Text("Kopieren") }
     }
 }
 
-private fun fieldName(kind: String) = Texts.kind(kind)
+@Composable
+private fun FieldRow(itemId: String, f: FieldView, revealed: String?, vm: AppViewModel) {
+    val name = f.label.ifEmpty { Texts.kind(f.kind) }
+    ValueRow(name, if (f.concealed) revealed ?: "••••••••" else f.value, mono = f.concealed) {
+        if (f.concealed) ShowAction(name, revealed != null) { vm.toggleReveal(f.id) }
+        IconAction(Icons.copy, "$name kopieren") { vm.copy(itemId, f.id) }
+    }
+}
+
+/** The current code and how long it holds. */
+@Composable
+private fun TotpRow(code: TotpCode?, now: () -> Long, copy: () -> Unit) {
+    val left by produceState(0L, code) {
+        while (code != null) {
+            value = ((code.validUntilMillis - now() + 999) / 1000).coerceAtLeast(0)
+            delay(1000)
+        }
+    }
+    ValueRow(if (left > 0) "Einmalcode, noch $left s" else "Einmalcode", code?.let { Texts.totp(it.code) } ?: "…", mono = true, large = true) {
+        IconAction(Icons.copy, "Code kopieren", act = copy)
+    }
+}

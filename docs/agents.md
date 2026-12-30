@@ -188,7 +188,7 @@ ihn und speichere ihn mit `item edit` noch einmal; vorher lehnt `agent register`
 Erneutes `agent register` für dieselbe Maschine und denselben Tresor ersetzt den Eintrag; ein zweiter Eintrag in einem
 anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a).
 
-**Widerrufen:** in der Desktop-App unter „KI-Agenten“, in der Android-App im Menü „KI-Agenten“ oder mit
+**Widerrufen:** in der Desktop-App unter „KI-Agenten“, in der Android-App unter „Sicherheit“ → „KI-Agenten“ oder mit
 `symbolon agent revoke claude-ci`. Beide Apps und `symbolon agent list` zeigen alle Agenten mit ihrem Zustand und die Apps
 auch, wonach jeder fragen darf. Widerrufen sperrt zuerst die Maschine am Server und legt dann den Eintrag in den
 Papierkorb; dasselbe geschieht, wenn du den Eintrag in der CLI löschst. Eine Freigabe, die noch läuft, beendet der Proxy
@@ -317,8 +317,8 @@ Die Android-App zeigt dieselbe Frage wie der Desktop-Dialog, mit derselben Prüf
   „Ein Agent fragt nach einem Geheimnis“. Server und Push-Dienst können die Meldung nicht lesen.
 - Freigeben geht nur in der entsperrten App; erst sie prüft, ob der Agent das Secret überhaupt anfragen darf.
 - Nach dem Entsperren (und nach jedem Abgleich, wenn du auf der Tresorliste bist) öffnet die App „Zugangsdaten für
-  einen KI-Agenten freigeben?“ von selbst, sobald eine geprüfte Anfrage offen ist; sonst über „Menü“ → „Anfragen von
-  Agenten“.
+  einen KI-Agenten freigeben?“ von selbst, sobald eine geprüfte Anfrage offen ist; sonst über „Sicherheit“ → „Anfragen
+  von Agenten“.
 - Die Ansicht zeigt eine Anfrage nach der anderen: Agent mit Fingerabdruck, den Bestätigungscode groß mit dem
   Hinweis zum Vergleichen, Secret, Ziel, Verwendung, Erlaubtes, Fenster, Zeitpunkt und die Begründung in
   Anführungszeichen als „Vom Agenten angegeben, nicht geprüft.“

@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +18,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -29,16 +28,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.Dispatchers
 import space.symbolon.android.SymbolonApp
+import space.symbolon.android.ui.BusyLine
+import space.symbolon.android.ui.Heading
+import space.symbolon.android.ui.MainButton
+import space.symbolon.android.ui.Problem
+import space.symbolon.android.ui.SideButton
+import space.symbolon.android.ui.SymbolonTheme
 
 /**
  * Saving a login after an autofill save request (OI-89): unlock if needed, then a new login for the request's
@@ -58,6 +59,7 @@ class SaveActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         setContent { SaveScreen(vm, ::finish) }
@@ -82,25 +84,22 @@ fun SaveScreen(vm: SaveViewModel, finish: () -> Unit) {
     LaunchedEffect(s.phase) {
         if (s.phase == SaveState.Phase.GONE || s.phase == SaveState.Phase.DONE) finish()
     }
-    MaterialTheme {
-        Surface(Modifier.fillMaxSize()) {
+    SymbolonTheme {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Login speichern?", style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.semantics { heading() })
+                BusyLine(s.busy)
+                Heading("Login speichern?")
                 Text("Für ${vm.targetText}" + if (vm.username.isEmpty()) "" else ", Benutzername ${vm.username}")
-                s.message?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
+                s.message?.let { Problem(it) }
                 when (s.phase) {
-                    SaveState.Phase.LOCKED -> Button(onClick = vm::unlock, enabled = !s.busy) { Text("Entsperren") }
+                    SaveState.Phase.LOCKED -> MainButton("Entsperren", !s.busy, vm::unlock)
                     SaveState.Phase.READY -> Ready(s, vm)
                     else -> Unit
                 }
-                OutlinedButton(onClick = vm::cancel) { Text("Abbrechen") }
+                SideButton(onClick = vm::cancel) { Text("Abbrechen") }
             }
         }
     }
@@ -110,7 +109,7 @@ fun SaveScreen(vm: SaveViewModel, finish: () -> Unit) {
 private fun Ready(s: SaveState, vm: SaveViewModel) {
     for (m in s.matches) {
         val title = m.title.ifEmpty { "(ohne Titel)" }
-        Button(onClick = { vm.update(m.itemId) }, enabled = !s.busy) { Text("Passwort von „$title“ aktualisieren") }
+        MainButton("Passwort von „$title“ aktualisieren", !s.busy) { vm.update(m.itemId) }
     }
     if (s.vaults.isEmpty()) return
     OutlinedTextField(s.title, vm::setTitle, label = { Text("Titel") }, singleLine = true,
@@ -128,7 +127,5 @@ private fun Ready(s: SaveState, vm: SaveViewModel) {
             }
         }
     }
-    Button(onClick = vm::saveNew, enabled = !s.busy && s.vaultId.isNotEmpty()) {
-        Text(if (s.matches.isEmpty()) "Speichern" else "Als neuen Login speichern")
-    }
+    MainButton(if (s.matches.isEmpty()) "Speichern" else "Als neuen Login speichern", !s.busy && s.vaultId.isNotEmpty(), vm::saveNew)
 }

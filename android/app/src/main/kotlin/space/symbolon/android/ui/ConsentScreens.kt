@@ -1,17 +1,13 @@
 package space.symbolon.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,10 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -44,7 +37,7 @@ fun WaitingScreen(state: UiState, vm: AppViewModel) {
         if (state.waiting.isEmpty()) item { Text("Kein Tresor wartet.") }
         items(state.waiting, key = { it.id }) { WaitingRow(it, state.busy, vm) }
         if (state.waitingNext.isNotEmpty()) {
-            item { OutlinedButton(onClick = vm::moreWaiting, enabled = !state.busy) { Text("Weitere anzeigen") } }
+            item { SideButton(onClick = vm::moreWaiting, enabled = !state.busy) { Text("Weitere anzeigen") } }
         }
     }
 }
@@ -52,15 +45,13 @@ fun WaitingScreen(state: UiState, vm: AppViewModel) {
 @Composable
 private fun WaitingRow(v: WaitingVault, busy: Boolean, vm: AppViewModel) {
     val title = Texts.waitingTitle(v)
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+    HolderRow(title) {
         for (line in Texts.waitingBody(v) { AppViewModel.messageOf(it) }) Small(line)
         if (v.kind == "account") {
             TextButton(onClick = { vm.askAcceptOwner(v.id) }, enabled = !busy,
                 modifier = Modifier.semantics { contentDescription = "$title, Tresor ${v.id.take(8)}, annehmen" }) { Text("Annehmen …") }
         }
     }
-    HorizontalDivider()
 }
 
 /** The acceptance: the safety number to compare over another channel, and a name for an account that is no contact. */
@@ -93,7 +84,7 @@ fun AcceptOwnerScreen(vaultId: String, state: UiState, vm: AppViewModel) {
         state.acceptProblem?.let { item { Problem(it) } }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = vm::back) { Text("Abbrechen") }
+                SideButton(onClick = vm::back) { Text("Abbrechen") }
                 Button(onClick = { vm.acceptOwner(name) },
                     enabled = !state.busy && (v.ownerName.isNotEmpty() || name.isNotBlank())) { Text("Annehmen") }
             }
@@ -108,9 +99,9 @@ fun ConfirmDeviceScreen(state: UiState, vm: AppViewModel) {
     Text("Tippe diesen Code auf einem bestätigten Gerät deines Kontos ein: in der Desktop-App unter Einstellungen → " +
         "Gerätebestätigung oder mit „symbolon confirm --accept“.")
     state.confirmCode?.let {
-        Text(it, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace)
-        Text("Warte auf das andere Gerät …", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Panel { Text(it, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace) }
+        WaitsForDevice()
     }
-    OutlinedButton(onClick = { vm.openAlone() }) { Text(AccountTexts.ALONE) }
-    OutlinedButton(onClick = vm::back) { Text("Später") }
+    SideButton(onClick = { vm.openAlone() }) { Text(AccountTexts.ALONE) }
+    SideButton(onClick = vm::back) { Text("Später") }
 }

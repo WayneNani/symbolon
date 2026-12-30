@@ -177,7 +177,7 @@ smoke() {
   echo "non-black pixels: app ${app}/1000 (without the system bars), home screen ${home}/1000"
   if [ "$app" -ne 0 ]; then echo "FAIL: the app's window can be captured (FLAG_SECURE)"; fail=1; fi
   if [ "$home" -lt 50 ]; then echo "FAIL: the control capture of the home screen is black too"; fail=1; fi
-  if grep -q 'Symbolon einrichten' "$OUT/smoke-app-ui.xml"; then
+  if grep -q 'Willkommen bei Symbolon' "$OUT/smoke-app-ui.xml"; then
     echo "setup screen shown (accessibility tree)"
   else
     echo "FAIL: setup screen not in the accessibility tree"; fail=1

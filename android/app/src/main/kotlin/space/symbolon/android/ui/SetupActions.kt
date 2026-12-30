@@ -61,10 +61,10 @@ fun AppViewModel.confirmAccount(code: String): Job = launch {
             enter()
             say(AccountTexts.CREATED)
         }
-        r.attemptsLeft > 0 -> say(AccountTexts.wrongCode(r.attemptsLeft))
+        r.attemptsLeft > 0 -> say(AccountTexts.wrongCode(r.attemptsLeft), Notice.Kind.ERROR)
         else -> {
             showSetup(Screen.Setup)
-            say(AccountTexts.CREATE_DROPPED)
+            say(AccountTexts.CREATE_DROPPED, Notice.Kind.ERROR)
         }
     }
 }

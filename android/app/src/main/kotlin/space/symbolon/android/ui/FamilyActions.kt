@@ -243,7 +243,7 @@ private suspend fun <T> AppViewModel.signShown(
 
 /** Says whether a change is in effect or waits for more signatures (spec/13 QR-6). */
 private fun AppViewModel.outcome(a: AppViewModel.Action, r: Approval, done: String) {
-    if (r.done) finished(a, done) else a.say(FamilyTexts.proposed(r))
+    if (r.done) finished(a, done) else a.say(FamilyTexts.proposed(r), Notice.Kind.HINT)
 }
 
 /** Says that a change is done; if the core locked meanwhile, in words that name nothing. */

@@ -207,7 +207,7 @@ symbolon vault create api-gateway-prod      # neuer Secrets-Tresor
 
 In der **Desktop-App** legst du Einträge an, bearbeitest sie, deckst Felder auf (30 s sichtbar) und kopierst sie
 (Zwischenablage nach 30 s geleert, einstellbar). Die **Android-App** zeigt, sucht, deckt auf, kopiert und zeigt TOTP;
-sie legt Einträge an und bearbeitet sie („Menü“ → „Neuer Eintrag“, im Eintrag „Bearbeiten“). Verdeckte Werte lädt
+sie legt Einträge an und bearbeitet sie („Neu“ auf der Tresorliste, im Eintrag „Bearbeiten“). Verdeckte Werte lädt
 der Editor nie: ein leeres Feld behält den gespeicherten Wert, nur was du neu eingibst, ersetzt ihn.
 
 - **Tags** ordnen Einträge über Tresore hinweg: in den Apps im Eintrag und in der Liste, in der CLI `--tag`.
@@ -304,7 +304,7 @@ symbolon org offboard team dave                  # Austritt: entfernen, entziehe
 - **„IdP erforderlich“:** Eine Organisation kann verlangen, dass Mitglieder sich zusätzlich bei ihrem
   OpenID-Connect-IdP anmelden (`symbolon org idp login team`). Der IdP sieht nie Schlüssel; ein ausgefallener IdP
   sperrt nur die Tresore dieser Organisation. In der Desktop-App: Einstellungen, „Anmeldung bei Organisationen“
-  (öffnet den Browser des Systems). In der Android-App: Menü, „Anmeldung bei Organisationen“.
+  (öffnet den Browser des Systems). In der Android-App: „Konto“, „Anmeldung bei Organisationen“.
 - `admin_access=true` heißt: Owner und Admins sehen alle Tresore der Organisation. `vault list` zeigt das bei jedem
   betroffenen Tresor an.
 - Details: [cli.md „Team“](cli.md#team-quorum-richtlinien-verwaltung-austritt-spec13) und
@@ -541,8 +541,8 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   neuer Login angelegt oder das Passwort eines Logins mit derselben Adresse und demselben Benutzernamen ersetzt
   werden soll. Die Adresse des neuen Logins ist genau das Ziel der Anfrage (`https://host` oder
   `androidapp://<paket>`), so dass er später nur dort angeboten wird.
-- **Menü** der Tresorliste: Neuer Eintrag, Anfragen von Agenten, KI-Agenten (ansehen und widerrufen), Meldungen,
-  Sicherheit (Bericht mit mehrfach verwendeten, schwachen und alten Passwörtern, Geräten und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
+- **Reiter** unten: „Tresor“, „Teilen“, „Sicherheit“ und „Konto“. Darin: Anfragen von Agenten, KI-Agenten (ansehen und
+  widerrufen), Meldungen, Sicherheitsbericht (mehrfach verwendete, schwache und alte Passwörter, Geräte und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
   Links, Gerät hinzufügen (Code eintippen oder den QR-Code des neuen Geräts mit der Kamera scannen), Anmeldung bei
   Organisationen (IdP im Browser, wenn die Richtlinie einer Organisation es verlangt), Einstellungen (Sperre nach
   Leerlauf 1–60 min, Zwischenablage 10–120 s, nur für dieses Gerät). Im Eintrag: Bearbeiten, Verlauf (Versionen
@@ -690,7 +690,7 @@ oder der Zeuge selbst über einen zweiten Weg gibt, dann `witness require <Anzah
 Generation** des Protokolls, frag den Betreiber auf einem zweiten Weg; erst wenn er sie angekündigt hat:
 `symbolon transparency generation <n>` (in den Apps im „Transparenzprotokoll“). In der Desktop-App: „Meldungen“ → „Prüfen und bestätigen …“ (zeigt den Befund
 und verlangt ein Häkchen) und Sicherheitscenter → „Transparenzprotokoll“ (Status, „Zeugen festlegen“). In der
-Android-App dasselbe über „Menü“ → „Meldungen“ (oder „Meldungen öffnen“ im Alarm-Band) und „Menü“ →
+Android-App dasselbe über „Sicherheit“ → „Meldungen“ (oder „Öffnen“ im Alarm-Band) und „Sicherheit“ →
 „Transparenzprotokoll“.
 
 ## Benachrichtigungen

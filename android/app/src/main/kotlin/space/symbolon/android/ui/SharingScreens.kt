@@ -14,9 +14,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -30,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -105,15 +102,6 @@ fun AccessScreen(state: UiState, vm: AppViewModel) {
 }
 
 @Composable
-internal fun HolderRow(title: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-        content()
-    }
-    HorizontalDivider()
-}
-
-@Composable
 private fun MemberRow(m: VaultMember, a: VaultAccess, busy: Boolean, vm: AppViewModel) {
     HolderRow("${m.name} · ${SharingTexts.pin(m.pin)}") {
         Small(SharingTexts.memberRole(m))
@@ -159,7 +147,7 @@ private fun Reads(state: UiState, vm: AppViewModel) {
         Small(SharingTexts.READS_HINT)
         val reads = state.sharing.reads
         when {
-            reads == null -> OutlinedButton(onClick = vm::loadReads, enabled = !state.busy) { Text("Anzeigen") }
+            reads == null -> SideButton(onClick = vm::loadReads, enabled = !state.busy) { Text("Anzeigen") }
             reads.isEmpty() -> Text(SharingTexts.READS_EMPTY)
             else -> SharingTexts.readLines(reads).forEach { Text(it) }
         }
@@ -194,7 +182,7 @@ fun AddMemberScreen(state: UiState, vm: AppViewModel) {
             who?.let { SharingTexts.unverified(it) }?.let { item { Problem(it) } }
             if (who is VaultMember && who.pin != "verified") {
                 item {
-                    OutlinedButton(onClick = { vm.openContact(who.id) }, enabled = !state.busy) { Text("Jetzt vergleichen") }
+                    SideButton(onClick = { vm.openContact(who.id) }, enabled = !state.busy) { Text("Jetzt vergleichen") }
                 }
             }
             item { RoleField(SharingTexts.ROLES, sh.role) { vm.chooseMember(sh.who, it) } }
@@ -206,7 +194,7 @@ fun AddMemberScreen(state: UiState, vm: AppViewModel) {
             item { Button(onClick = vm::share, enabled = !state.busy && who != null) { Text("Hinzufügen") } }
         }
         item {
-            OutlinedButton(onClick = vm::openNewContact, enabled = !state.busy) { Text(SharingTexts.NEW_CONTACT) }
+            SideButton(onClick = vm::openNewContact, enabled = !state.busy) { Text(SharingTexts.NEW_CONTACT) }
         }
     }
 }

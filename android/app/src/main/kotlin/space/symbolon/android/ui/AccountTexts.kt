@@ -15,6 +15,8 @@ import space.symbolon.android.core.Submission
 object AccountTexts {
     // Setup.
 
+    const val WELCOME = "Wie möchtest du dieses Handy einrichten?"
+    const val KEYS_ARISE = "Deine Schlüssel entstehen auf diesem Handy. Bitte lass die App offen."
     const val PAIR = "Ich habe Symbolon schon auf einem Gerät"
     const val CREATE = "Ich bin neu hier"
     const val RECOVER = "Ich habe nur meine Wiederherstellungscodes"

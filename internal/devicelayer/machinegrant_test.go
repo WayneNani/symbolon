@@ -9,6 +9,7 @@ import (
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/client"
 	"github.com/WayneNani/symbolon/core/crypto"
+	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -104,8 +105,9 @@ func TestGrantVaultRefused(t *testing.T) {
 	s, r := w.session(), asking(t, "broker")
 	desk := &serverDesk{w: w}
 	g := VaultGrant{Request: r, Typed: r.Fingerprint(), Vault: logs.NewID(), Name: "broker", Waits: true, Now: w.now}
-	if s.GrantVault(w.ctx, desk, g) == nil {
-		t.Fatal("an unknown vault")
+	_, want := w.eng.Keys().TK(items.ID(g.Vault), 0)
+	if err := s.GrantVault(w.ctx, desk, g); err == nil || !errors.Is(err, want) {
+		t.Fatalf("an unknown vault: %v", err)
 	}
 	other := asking(t, "other")
 	g.Vault = w.secrets
@@ -119,15 +121,63 @@ func TestGrantVaultRefused(t *testing.T) {
 	}
 }
 
+// TestGrantVaultFaults: whatever call fails, the grant says so, goes no further, and can be repeated while the machine waits.
+func TestGrantVaultFaults(t *testing.T) {
+	w := newWorld(t)
+	s, r := w.session(), asking(t, "broker")
+	desk := &serverDesk{w: w}
+	g := VaultGrant{Request: r, Typed: r.Fingerprint(), Vault: w.secrets, Name: "broker", Waits: true, Now: w.now}
+	for _, call := range []string{"register", "grant", "complete"} {
+		desk.fail, desk.calls = call, nil
+		if err := s.GrantVault(w.ctx, desk, g); err == nil || err.Error() != "no "+call || desk.calls[len(desk.calls)-1] != call {
+			t.Fatalf("%s: %v %v", call, err, desk.calls)
+		}
+	}
+	desk.fail = ""
+	other := g
+	other.Request, other.Waits = asking(t, "other"), false
+	other.Typed = other.Request.Fingerprint()
+	w.tr.fail["PutMachineEnvelope"] = errInjected
+	if err := s.GrantVault(w.ctx, desk, other); !errors.Is(err, errInjected) {
+		t.Fatalf("no envelope for a machine that does not wait: %v", err)
+	}
+	clear(w.tr.fail)
+	n := 1
+	for ; ; n++ {
+		calls := 0
+		w.tr.hook = func(string) error {
+			if calls++; calls == n {
+				return errInjected
+			}
+			return nil
+		}
+		desk.calls = nil
+		err := s.GrantVault(w.ctx, desk, g)
+		if err == nil && calls < n {
+			break
+		}
+		if !errors.Is(err, errInjected) || slices.Contains(desk.calls, "complete") {
+			t.Fatalf("call %d: %v %v", n, err, desk.calls)
+		}
+	}
+	if envs := w.srv.MachineEnvelopes(w.secrets, r.Machine); n < 4 || len(envs) == 0 || !reads(w.eng.VaultLog(w.secrets), r.Machine) {
+		t.Fatalf("%d calls, %d envelopes", n, len(envs))
+	}
+}
+
 // TestRemoveMachine (05 MA-5): the server stops the machine once, and only the vaults that it reads get a new key.
 func TestRemoveMachine(t *testing.T) {
 	w := newWorld(t)
 	s, r := w.session(), asking(t, "broker")
 	desk := &serverDesk{w: w}
-	must(t, s.GrantVault(w.ctx, desk, VaultGrant{Request: r, Typed: r.Fingerprint(), Vault: w.secrets, Name: "broker", Waits: true, Now: w.now}))
+	second, err := w.eng.CreateVault(w.ctx, w.d, logs.VaultSecrets, nil)
+	must(t, err)
+	for _, v := range []logs.ID{w.secrets, second} {
+		must(t, s.GrantVault(w.ctx, desk, VaultGrant{Request: r, Typed: r.Fingerprint(), Vault: v, Name: "broker", Waits: v == w.secrets, Now: w.now}))
+	}
 	log := w.eng.VaultLog(w.secrets)
 	epoch, personal := log.Epoch(), w.eng.VaultLog(w.personal()).Epoch()
-	vaults := []logs.ID{w.personal(), w.secrets}
+	vaults := []logs.ID{w.personal(), w.secrets, second}
 	desk.listErr = errors.New("no list")
 	if s.RemoveMachine(w.ctx, desk, r.Machine, vaults) == nil {
 		t.Fatal("without the list")
@@ -149,7 +199,7 @@ func TestRemoveMachine(t *testing.T) {
 	if len(desk.revoked) != 0 {
 		t.Fatal("revoked twice at the server")
 	}
-	if reads(w.eng.VaultLog(w.secrets), r.Machine) || w.eng.VaultLog(w.secrets).Epoch() != epoch+1 ||
+	if reads(w.eng.VaultLog(w.secrets), r.Machine) || reads(w.eng.VaultLog(second), r.Machine) || w.eng.VaultLog(w.secrets).Epoch() != epoch+1 ||
 		w.eng.VaultLog(w.personal()).Epoch() != personal {
 		t.Fatal("the vaults after the removal")
 	}

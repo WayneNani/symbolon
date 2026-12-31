@@ -359,7 +359,10 @@ func TestMachineApproveTwice(t *testing.T) {
 	if id == nil {
 		t.Fatalf("approve: %s", approved)
 	}
-	a.fail("already reads", "", "machine", "approve", "--vault", "prod", id[1])
+	r := a.run("", "machine", "approve", "--vault", "prod", id[1])
+	if r.code == 0 || !strings.Contains(r.err, "machine "+id[1]+" already reads prod") || strings.Contains(r.out, "Granted") {
+		t.Fatalf("approved twice: %+v", r)
+	}
 	a.must("", "status")
 	if out := a.must("", "vault", "list"); !strings.Contains(out, "prod") {
 		t.Fatalf("vaults: %s", out)

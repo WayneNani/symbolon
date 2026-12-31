@@ -81,16 +81,42 @@ func TestSetUpBroker(t *testing.T) {
 	if n := len(w.srv.Session(w.phone.acct()).Machines()); n != 0 {
 		t.Fatalf("%d machines registered for a refused vault", n)
 	}
-	waits := w.net.asking
+	waits := slices.Clone(w.net.asking)
 	w.net.asking = nil
 	wantCode(t, x.b.SaveBroker(vault), CodeNotFound) // it gave up meanwhile
 	if list, err := x.b.GetBrokers(); err != nil || len(list) != 0 {
 		t.Fatalf("a machine that does not wait: %+v %v", list, err)
 	}
-	w.net.asking = waits
-	must(t, x.b.SaveBroker(vault))
-	wantCode(t, x.b.SaveBroker(vault), CodeNotFound) // the machine counts once
+	w.net.asking = slices.Clone(waits)
+	for i := 1; ; i++ { // whatever breaks off can be repeated, and the app does not call it done
+		w.net.failAt = w.net.calls + i
+		err := x.b.SaveBroker(vault)
+		w.net.failAt = 0
+		if err == nil {
+			break
+		}
+		if len(w.net.asking) == 0 {
+			t.Fatalf("call %d: %v, but the machine has its answer", i, err)
+		}
+	}
 	id, _ := parseID(vault)
+	epoch := x.app.s.eng.VaultLog(id).Epoch()
+	w.net.asking = waits
+	wantCode(t, x.b.SaveBroker(vault), CodeNotFound) // the comparison counts once
+	wantCode(t, x.b.SaveBroker("x"), CodeNotFound)
+	if x.app.s.eng.VaultLog(id).Epoch() != epoch {
+		t.Fatal("granted twice")
+	}
+	w.net.asking = nil
+	w.net.failAt = w.net.calls + 1
+	if list, err := x.b.GetBrokers(); err == nil {
+		t.Fatalf("without the server: %+v", list)
+	}
+	w.net.failAt = w.net.calls + 1
+	if list, err := x.b.GetAgentChoices(vault); err == nil {
+		t.Fatalf("choices without the server: %+v", list)
+	}
+	w.net.failAt = 0
 	if len(w.net.asking) != 0 || len(w.srv.MachineEnvelopes(id, r.Machine)) != 1 {
 		t.Fatal("the machine waits or has no key")
 	}
@@ -107,7 +133,13 @@ func TestSetUpBroker(t *testing.T) {
 		t.Fatalf("ssh role %+v", ro)
 	}
 
-	// The rules: another item with the title makes them ambiguous, one that the broker refuses gives nothing.
+	// The rules: another item with the title makes them ambiguous, one that the broker refuses gives nothing. Other vaults and
+	// other items in the trash do not count.
+	x.rules(w.phone.personal().String(), brokerPolicy, "{}")
+	must(t, x.b.MoveToTrash(x.rules(vault, "alt", "{}")))
+	if b := x.onlyBroker(); !b.Valid {
+		t.Fatalf("not the only policy %+v", b)
+	}
 	second := x.rules(vault, brokerPolicy, "{}")
 	if b := x.onlyBroker(); b.PolicyID != "" || b.Valid || len(b.Roles) != 0 {
 		t.Fatalf("two policies %+v", b)
@@ -157,8 +189,11 @@ func TestAgentWithBroker(t *testing.T) {
 		"no host":          func(s *AgentSecretDraft) { s.Hosts = nil },
 		"another role":     func(s *AgentSecretDraft) { s.Role = "db" },
 		"another machine":  func(s *AgentSecretDraft) { s.BrokerID = a.Machine.String() },
+		"a lower id":       func(s *AgentSecretDraft) { s.BrokerID = strings.Repeat("0", 32) },
+		"a higher id":      func(s *AgentSecretDraft) { s.BrokerID = strings.Repeat("f", 32) },
 		"longer than role": func(s *AgentSecretDraft) { s.WindowSeconds = 1801 },
 		"no window":        func(s *AgentSecretDraft) { s.WindowSeconds = 0 },
+		"negative window":  func(s *AgentSecretDraft) { s.WindowSeconds = -300 },
 		"rules for an SSH": func(s *AgentSecretDraft) { s.Allow = token.Allow },
 	} {
 		s := ssh
@@ -193,11 +228,18 @@ func TestAgentWithBroker(t *testing.T) {
 	} {
 		wantCode(t, x.b.SaveAgent(edit(change)), CodeInvalid)
 	}
+	must(t, x.b.SaveAgent(edit(func(s *AgentSecretDraft) { s.WindowSeconds = 300 })))
+	agents, err = x.b.GetAgents()
+	must(t, err)
+	must(t, x.b.SaveAgent(edit(func(*AgentSecretDraft) {})))
+	agents, err = x.b.GetAgents()
+	must(t, err)
 
 	// The rules are gone: what the record has stays, nothing new.
 	must(t, x.b.MoveToTrash(x.onlyBroker().PolicyID))
 	for _, change := range []func(s *AgentSecretDraft){
-		func(s *AgentSecretDraft) { s.Handle = "web2" }, func(s *AgentSecretDraft) { s.Role = "idp" },
+		func(s *AgentSecretDraft) { s.Handle = "web2" }, func(s *AgentSecretDraft) { s.Handle = "a" },
+		func(s *AgentSecretDraft) { s.Role = "idp" }, func(s *AgentSecretDraft) { s.Role = "zz" }, func(s *AgentSecretDraft) { s.BrokerID = "0" },
 		func(s *AgentSecretDraft) { s.BrokerID = a.Machine.String() }, func(s *AgentSecretDraft) { s.WindowSeconds = 300 },
 		func(s *AgentSecretDraft) { s.Hosts = []string{"web-02.example.org"} },
 	} {
@@ -212,16 +254,32 @@ func TestAgentWithBroker(t *testing.T) {
 // TestRemoveBroker (05 MA-5): the server stops the machine first, the vault gets a new key, and a removal that broke off can be
 // repeated. An agent is no broker.
 func TestRemoveBroker(t *testing.T) {
-	w, x, vault, r := brokerDesk(t)
+	w, x, first, r := brokerDesk(t)
+	_, err := x.b.CreateVault("andere", "secrets", "")
+	must(t, err)
+	vaults, err := x.b.GetBrokerVaults()
+	must(t, err)
+	other, vault := vaults[0].VaultID, vaults[1].VaultID
+	if vault != first {
+		_, k := x.sshKeyItem("host 2")
+		x.rules(vault, brokerPolicy, fmt.Sprintf(brokerRules, k.AuthorizedKey("")))
+	}
 	must(t, x.b.CompareAgentMachine(r.Machine.String(), r.Fingerprint()))
 	must(t, x.b.SaveBroker(vault))
 	id, _ := parseID(vault)
-	other, err := x.b.CreateVault("andere", "secrets", "")
-	must(t, err)
 	otherID, _ := parseID(other)
 	epoch, still := x.app.s.eng.VaultLog(id).Epoch(), x.app.s.eng.VaultLog(otherID).Epoch()
 	for _, m := range []string{"x", logs.NewID().String()} {
 		wantCode(t, x.b.RemoveBroker(m), CodeNotFound)
+	}
+	offered := func() bool {
+		t.Helper()
+		choices, err := x.b.GetAgentChoices(vault)
+		must(t, err)
+		return slices.ContainsFunc(choices, func(c AgentChoice) bool { return c.Role != nil })
+	}
+	if !offered() {
+		t.Fatal("setup: no roles")
 	}
 	w.srv.SetRole(id, w.phone.acct(), memserver.RoleRead) // the server refuses the new key
 	if x.b.RemoveBroker(r.Machine.String()) == nil {
@@ -230,10 +288,8 @@ func TestRemoveBroker(t *testing.T) {
 	if b := x.onlyBroker(); b.Active {
 		t.Fatal("the server still accepts the machine")
 	}
-	choices, err := x.b.GetAgentChoices(vault)
-	must(t, err)
-	if slices.ContainsFunc(choices, func(c AgentChoice) bool { return c.Role != nil }) {
-		t.Fatalf("a removed broker is offered: %+v", choices)
+	if offered() {
+		t.Fatal("a removed broker is offered")
 	}
 	w.srv.SetRole(id, w.phone.acct(), memserver.RoleAdmin)
 	must(t, x.b.RemoveBroker(r.Machine.String()))
@@ -258,10 +314,11 @@ func TestStoppedBroker(t *testing.T) {
 	a := w.waiting(t, "agent")
 	must(t, x.b.CompareAgentMachine(a.Machine.String(), a.Fingerprint()))
 	id, _ := parseID(vault)
-	x.app.s.stopped = map[logs.ID]sync.Contradiction{id: {}}
+	x.app.s.stopped = map[logs.ID]sync.Contradiction{id: {}, w.phone.personal(): {}}
 	if vaults, err := x.b.GetBrokerVaults(); err != nil || len(vaults) != 0 {
 		t.Fatalf("vaults %+v %v", vaults, err)
 	}
+	delete(x.app.s.stopped, w.phone.personal())
 	personal := w.phone.personal().String()
 	choices, err := x.b.GetAgentChoices(personal)
 	must(t, err)

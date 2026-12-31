@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -246,6 +247,30 @@ func TestRemoveBroker(t *testing.T) {
 		t.Fatal("a vault that the machine never read got a new key")
 	}
 	wantCode(t, x.b.RemoveBroker(r.Machine.String()), CodeNotFound)
+}
+
+// TestStoppedBroker (04 HD-11): a vault whose log and items contradict each other takes no broker, and what it says about
+// one gives no agent anything new. The broker stays in the list, so that it can be removed.
+func TestStoppedBroker(t *testing.T) {
+	w, x, vault, r := brokerDesk(t)
+	must(t, x.b.CompareAgentMachine(r.Machine.String(), r.Fingerprint()))
+	must(t, x.b.SaveBroker(vault))
+	a := w.waiting(t, "agent")
+	must(t, x.b.CompareAgentMachine(a.Machine.String(), a.Fingerprint()))
+	id, _ := parseID(vault)
+	x.app.s.stopped = map[logs.ID]sync.Contradiction{id: {}}
+	if vaults, err := x.b.GetBrokerVaults(); err != nil || len(vaults) != 0 {
+		t.Fatalf("vaults %+v %v", vaults, err)
+	}
+	personal := w.phone.personal().String()
+	choices, err := x.b.GetAgentChoices(personal)
+	must(t, err)
+	if slices.ContainsFunc(choices, func(c AgentChoice) bool { return c.Role != nil }) {
+		t.Fatalf("choices %+v", choices)
+	}
+	wantCode(t, x.b.SaveAgent(AgentDraft{Name: "build", VaultID: personal, Secrets: []AgentSecretDraft{{Handle: "web",
+		BrokerID: r.Machine.String(), Role: "web", Hosts: []string{"web-01.example.org"}, WindowSeconds: 300}}}), CodeInvalid)
+	x.onlyBroker()
 }
 
 // TestForeignBroker (05 MA-6, 23 AG-17): a member of a shared vault grants a machine and writes rules there. Nothing of it

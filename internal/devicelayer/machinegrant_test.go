@@ -66,8 +66,14 @@ func TestGrantVault(t *testing.T) {
 	if err := s.GrantVault(w.ctx, desk, g); err == nil || !reads(log(), r.Machine) || len(w.srv.MachineEnvelopes(w.secrets, r.Machine)) != 0 {
 		t.Fatalf("broken off after the entry: %v", err)
 	}
-	epoch := log().Epoch()
 	desk.fail, desk.calls = "", nil
+	w.tr.fail["PutMachineEnvelope"] = errors.New("no envelope")
+	if err := s.GrantVault(w.ctx, desk, g); err == nil || slices.Contains(desk.calls, "complete") {
+		t.Fatalf("answered without the envelope: %v %v", err, desk.calls)
+	}
+	clear(w.tr.fail)
+	epoch := log().Epoch()
+	desk.calls = nil
 	must(t, s.GrantVault(w.ctx, desk, g))
 	if !slices.Equal(desk.calls, []string{"register", "grant", "complete"}) || desk.answer.Vault != w.secrets {
 		t.Fatalf("%v %v", desk.calls, desk.answer)

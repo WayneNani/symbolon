@@ -42,9 +42,9 @@ func (x *desk) token(vault, title string) string {
 func TestRegisterAgent(t *testing.T) {
 	w, x := paired(t)
 	vault := w.phone.personal().String()
-	command, err := x.b.OpenAgentWindow()
+	command, err := x.b.OpenAgentWindow(false)
 	must(t, err)
-	_, err = x.b.CopyAgentCommand()
+	_, err = x.b.CopyAgentCommand(false)
 	must(t, err)
 	if !w.net.window || !strings.HasPrefix(command, "symbolon machine init --server "+origin+" --account "+handle+" --trust ") ||
 		x.clip.get() != command {
@@ -80,7 +80,7 @@ func TestRegisterAgent(t *testing.T) {
 	wantCode(t, x.b.CompareAgentMachine(r.Machine.String(), r.Fingerprint()), CodeUnavailable)
 	_, err = x.b.GetWaitingMachines()
 	wantCode(t, err, CodeUnavailable)
-	_, err = x.b.OpenAgentWindow()
+	_, err = x.b.OpenAgentWindow(false)
 	wantCode(t, err, CodeUnavailable)
 	w.net.down = nil
 
@@ -110,7 +110,7 @@ func TestRegisterAgent(t *testing.T) {
 	bad("no field", func(d *AgentDraft) { d.Secrets[0].Field = "x" }, CodeInvalid)
 	bad("no host", func(d *AgentDraft) { d.Secrets[0].Hosts = nil }, CodeInvalid)
 	bad("twice", func(d *AgentDraft) { d.Secrets[1].Handle = "github" }, CodeInvalid)
-	bad("a broker nobody set up", func(d *AgentDraft) { d.Secrets[0].Broker = true }, CodeInvalid)
+	bad("a broker nobody set up", func(d *AgentDraft) { d.Secrets[0].BrokerID, d.Secrets[0].Role = logs.NewID().String(), "deploy" }, CodeInvalid)
 	if n := len(w.srv.Session(w.phone.acct()).Machines()); n != 0 {
 		t.Fatalf("%d machines registered for a refused draft", n)
 	}
@@ -143,7 +143,7 @@ func TestRegisterAgent(t *testing.T) {
 	wantCode(t, x.b.CompareAgentMachine(r.Machine.String(), other.Fingerprint()), CodeKeyChanged)
 	must(t, x.b.Lock())
 	copied := len(x.clip.history)
-	_, err = x.b.CopyAgentCommand()
+	_, err = x.b.CopyAgentCommand(false)
 	wantCode(t, err, CodeLocked)
 	if len(x.clip.history) != copied {
 		t.Fatal("copied while locked")
@@ -228,8 +228,10 @@ func TestChangeAgent(t *testing.T) {
 	_, err = x.b.SyncNow()
 	must(t, err)
 
+	brokerID := logs.ID{8}.String()
 	draft := AgentDraft{AgentID: a.ID, Revision: a.Revision, Name: "neu", ExpiresDays: -1, Secrets: []AgentSecretDraft{
-		{Handle: "web", Broker: true}, {Handle: "db", Broker: true},
+		{Handle: "web", BrokerID: brokerID, Role: "deploy", Hosts: []string{"web.example.org"}, WindowSeconds: 300},
+		{Handle: "db", BrokerID: brokerID, Role: "read", Hosts: []string{"db.example.org"}, WindowSeconds: 300},
 		{Handle: "forgejo", ItemID: a.Secrets[0].ItemID, Hosts: []string{"git.example.org"}, WindowSeconds: 600}}}
 	wantCode(t, x.b.SaveAgent(draft), CodeChanged) // another device changed the record, and a sync brought it since
 	if p := x.app.s.entries[k].plain; p.Title != "claude-ci" || len(p.Agent.Secrets) != len(old.Secrets) {
@@ -246,13 +248,13 @@ func TestChangeAgent(t *testing.T) {
 	}
 	seen()
 	other := draft
-	other.Secrets = []AgentSecretDraft{{Handle: "forgejo", Broker: true}} // not a secret of a broker
+	other.Secrets = []AgentSecretDraft{{Handle: "forgejo", BrokerID: brokerID, Role: "read", Hosts: []string{"web.example.org"}, WindowSeconds: 300}} // not a secret of a broker
 	wantCode(t, x.b.SaveAgent(other), CodeInvalid)
 	must(t, x.b.SaveAgent(draft))
 	p := x.app.s.entries[k].plain
 	if p.Title != "neu" || p.Notes != "Notiz" || p.Agent.Expires != old.Expires || !bytes.Equal(p.Agent.Kid, kid[:]) ||
 		len(p.Agent.Secrets) != 3 || p.Agent.Secrets[1].Hosts[0] != "git.example.org" || p.Agent.Secrets[1].Window != 600 ||
-		p.Agent.Secrets[0].Broker.Role != "read" || p.Agent.Secrets[2].Broker.Role != "deploy" {
+		p.Agent.Secrets[0].Broker.Role != "read" || p.Agent.Secrets[0].Hosts[0] != "db.example.org" || p.Agent.Secrets[2].Broker.Role != "deploy" {
 		t.Fatalf("record %+v %+v", p, p.Agent)
 	}
 	for days, want := range map[int]uint64{maxExpiresDays: w.now() + maxExpiresDays*24*60*60, 0: 0} {
@@ -326,9 +328,9 @@ func TestAgentChoices(t *testing.T) {
 	}
 	b, _ = json.Marshal(got)
 	want := `[{"itemId":"","title":"bank","fields":[{"name":"","short":true},{"name":"username","short":true},` +
-		`{"name":"password","short":true},{"name":"PUK","short":false},{"name":"16","short":false}],"totp":true,"foreign":false},` +
-		`{"itemId":"","title":"GitHub","fields":[{"name":"","short":false},{"name":"api-key","short":false}],"totp":false,"foreign":false},` +
-		`{"itemId":"","title":"Nur Code","fields":[],"totp":true,"foreign":false}]`
+		`{"name":"password","short":true},{"name":"PUK","short":false},{"name":"16","short":false}],"totp":true,"foreign":false,"brokerId":"","role":null},` +
+		`{"itemId":"","title":"GitHub","fields":[{"name":"","short":false},{"name":"api-key","short":false}],"totp":false,"foreign":false,"brokerId":"","role":null},` +
+		`{"itemId":"","title":"Nur Code","fields":[],"totp":true,"foreign":false,"brokerId":"","role":null}]`
 	if string(b) != want {
 		t.Fatalf("choices\n%s\nwant\n%s", b, want)
 	}
@@ -380,7 +382,7 @@ func TestChangeAgentSecret(t *testing.T) {
 	}
 	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: "github", ItemID: item, WindowSeconds: 900}),
 		CodeInvalid) // no host
-	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: before[0].Handle, Broker: true}), CodeInvalid)
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: before[0].Handle, BrokerID: logs.NewID().String(), Role: "x", WindowSeconds: 900}), CodeInvalid)
 	wantCode(t, m.ChangeAgentSecret("", "", "", d), CodeNotFound)
 	wantCode(t, m.SetAgentExpiry(a.ID, a.Revision, maxExpiresDays+1), CodeInvalid)
 	if now().Revision != a.Revision {

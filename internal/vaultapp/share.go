@@ -148,7 +148,7 @@ func (s *session) vaultAccess(ctx context.Context, vaultID string) (VaultAccess,
 	role, _ := vl.RoleAt(own, vl.Head())
 	out := VaultAccess{Name: info.name, Role: string(role), Manage: role == logs.RoleAdmin && s.writable() == nil,
 		Members: []VaultMember{}, Candidates: []VaultPerson{}, Groups: []VaultGroup{},
-		OfOrg: vl.Owner().Org != nil, Responders: s.responders(id)}
+		OfOrg: vl.Owner().Org != nil, Responders: s.responders(id), Machines: len(devicelayer.Readers(vl))}
 	owner := vl.Owner()
 	switch {
 	case owner.Org != nil:
@@ -157,11 +157,7 @@ func (s *session) vaultAccess(ctx context.Context, vaultID string) (VaultAccess,
 		out.Owner = s.accountName(owner.Account.Account)
 	}
 	for _, p := range vl.Active() {
-		if p.Principal.Machine != nil {
-			out.Machines++
-			continue
-		}
-		if p.ID == own {
+		if p.ID == own || p.Principal.Machine != nil {
 			continue
 		}
 		m := VaultMember{VaultPerson: s.person(p.ID), Role: string(p.RoleAt(vl.Head().Seq))}

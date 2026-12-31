@@ -9,7 +9,6 @@ import (
 
 	"github.com/WayneNani/symbolon/core/cbor"
 	"github.com/WayneNani/symbolon/core/crypto"
-	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
@@ -56,11 +55,6 @@ func parseTTL(s string) (uint64, error) {
 		return 0, usageErr("invalid --ttl %q (e.g. 72h, 30d)", s)
 	}
 	return uint64(dur.Seconds()), nil
-}
-
-// approval is the admin's answer to a machine request: the vault it was granted (a hint only, MA-2).
-type approval struct {
-	Vault logs.ID `cbor:"vault"`
 }
 
 // machineInit creates a machine identity (MK-1) with the vault owner's fingerprint as trust anchor (MS-1): it
@@ -142,7 +136,7 @@ func machineInit(ctx context.Context, e *env, args []string) error {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "Approved. Machine %s pinned the owner's account.\n", shortID(m.Identity().ID()))
-	var hint approval
+	var hint devicelayer.VaultAnswer
 	if cbor.Unmarshal(answer, &hint) == nil {
 		fmt.Fprintf(e.stdout, "Granted vault (as the server says): %s. Accept it with:\n", hint.Vault)
 		fmt.Fprintf(e.stdout, "  symbolon machine accept --name <local name> --vault %s\n", shortID(hint.Vault))
@@ -241,47 +235,13 @@ func machineApprove(ctx context.Context, e *env, args []string) error {
 		return fmt.Errorf("%w: machine %s presents another key than the one compared before; approve it as a new "+
 			"machine", crypto.ErrKeyChanged, shortID(req.Machine))
 	}
-	if err := x.conn.RegisterMachine(ctx, req.Machine, req.Bundle); err != nil {
-		return err
-	}
-	if err := x.eng.PinMachine(req.Machine, kid); err != nil {
-		return err
-	}
-	vl := x.eng.VaultLog(v)
-	if p, ok := vl.Principal(req.Machine); ok && p.RoleAt(vl.Head().Seq) != logs.RoleNone {
+	err = x.layer().GrantVault(ctx, x.conn, devicelayer.VaultGrant{Request: req, Typed: typed, Vault: v, Name: *vault,
+		Waits: pending, Now: x.e.clock()})
+	if errors.Is(err, devicelayer.ErrMachineReads) {
 		return cliError("machine " + shortID(req.Machine) + " already reads " + *vault)
 	}
-	var tks []crypto.Secret
-	for ep := uint64(0); ep <= vl.Epoch(); ep++ {
-		tk, err := x.eng.Keys().TK(items.ID(v), ep)
-		if err != nil {
-			return err
-		}
-		tks = append(tks, tk)
-	}
-	identity, err := x.eng.CurrentIdentity(ctx, x.d)
 	if err != nil {
 		return err
-	}
-	entry, g, err := machine.Approve(machine.ApproveParams{Vault: vl, Name: *vault, Identity: identity,
-		Signer: x.signer(), Request: req, Typed: typed, TKs: tks, Now: x.e.clock()})
-	if err != nil {
-		return err
-	}
-	if err := x.eng.AppendVault(ctx, v, []*logs.Entry{entry}); err != nil {
-		return err
-	}
-	if err := x.conn.GrantMachine(ctx, v, req.Machine); err != nil {
-		return err
-	}
-	if _, err := x.conn.PutMachineEnvelope(ctx, v, req.Machine, entry.Seq, g.Envelope); err != nil {
-		return err
-	}
-	if pending {
-		answer, _ := cbor.Marshal(approval{Vault: v}) // fixed types always encode
-		if err := x.conn.CompleteMachineRequest(ctx, req.Machine, answer); err != nil {
-			return err
-		}
 	}
 	fmt.Fprintf(e.stdout, "Granted %s (%s) to machine %s. On the machine run:\n", *vault, shortID(v), shortID(req.Machine))
 	fmt.Fprintf(e.stdout, "  symbolon machine accept --name %s --vault %s\n", *vault, shortID(v))

@@ -9,6 +9,7 @@
  * - Values never reach the UI: the backend releases them itself after "approve".
  */
 
+import type { ExposedItem } from './sharing-types';
 import type { CopyResult } from './types';
 
 /** How the value is used: injected by symbolon-proxy, or handed to the agent process (plain). */
@@ -103,8 +104,10 @@ export interface AgentSecretInfo {
   itemId: string;
   field: string;
   totp: boolean;
-  /** A symbolon-broker mints it: set up in the CLI, only kept or removed here. */
-  broker: boolean;
+  /** Id (hex) of the symbolon-broker that issues it, secret is then its role; empty: an item. */
+  brokerId: string;
+  /** The broker issues an SSH certificate. */
+  ssh: boolean;
   allow: AgentRule[];
 }
 
@@ -114,7 +117,37 @@ export interface WaitingMachine {
   name: string;
 }
 
-/** An item an agent may be allowed to ask for; never a value. */
+/** A machine that reads a vault of the account without asking, such as a symbolon-broker (spec/22 BR-1). */
+export interface BrokerInfo extends BrokerVault {
+  machineId: string;
+  fingerprint: string;
+  /** The server accepts the machine; without it a removal broke off. */
+  active: boolean;
+  /** The item with the broker's rules, empty without exactly one. */
+  policyId: string;
+  /** The broker takes the rules. */
+  valid: boolean;
+  /** What the rules let it issue to agents. */
+  roles: BrokerRole[];
+}
+
+/** A vault with everything that a machine can read in it. */
+export interface BrokerVault {
+  vaultId: string;
+  vault: string;
+  items: ExposedItem[];
+}
+
+export interface BrokerRole {
+  name: string;
+  /** An SSH certificate for one of hosts; the others issue a token, for which the user names the hosts. */
+  ssh: boolean;
+  hosts: string[];
+  /** The longest time an issued one is valid. */
+  maxSeconds: number;
+}
+
+/** Something an agent may be allowed to ask for, an item or a role of a broker; never a value. */
 export interface AgentChoice {
   itemId: string;
   title: string;
@@ -124,6 +157,9 @@ export interface AgentChoice {
   totp: boolean;
   /** Another account wrote the item last: an agent gets it only after this account saved it again (AG-9). */
   foreign: boolean;
+  /** The broker of role; empty for an item. */
+  brokerId: string;
+  role: BrokerRole | null;
 }
 
 export interface AgentSecretDraft {
@@ -135,8 +171,9 @@ export interface AgentSecretDraft {
   plain: boolean;
   windowSeconds: number;
   allow: AgentRule[];
-  /** Keeps the broker secret with this handle; the other fields do not count then. */
-  broker: boolean;
+  /** A role of a broker instead of an item; both empty for an item. */
+  brokerId: string;
+  role: string;
 }
 
 export interface AgentDraft {
@@ -152,19 +189,26 @@ export interface AgentDraft {
 }
 
 export interface AgentBackend {
-  /** Lets machines ask this account for 10 minutes and returns the command to run on the agent's. */
-  openWindow(): Promise<string>;
-  copyCommand(): Promise<CopyResult>;
+  /** Lets machines ask this account for 10 minutes and returns the command to run on the agent's, or on that of a broker. */
+  openWindow(broker: boolean): Promise<string>;
+  copyCommand(broker: boolean): Promise<CopyResult>;
   waiting(): Promise<WaitingMachine[]>;
-  /** Checks the fingerprint read on a waiting machine; "invalid" if it is another one. save then registers that machine. */
+  /** Checks the fingerprint read on a waiting machine; "invalid" if it is another one. save or saveBroker then registers it. */
   compare(machineId: string, fingerprint: string): Promise<void>;
-  /** The items of a vault with a value for an agent, by title. */
+  /** The items of a vault with a value for an agent, by title, then the roles of brokers. */
   choices(vaultId: string): Promise<AgentChoice[]>;
   save(draft: AgentDraft): Promise<void>;
   /** The account's agents, by name. */
   list(): Promise<AgentInfo[]>;
   /** Revokes an agent: the server refuses its machine, then its record goes to the trash. */
   revoke(id: string): Promise<void>;
+  brokers(): Promise<BrokerInfo[]>;
+  /** The vaults a broker can be given: for programs, of this account, never shared (spec/05 MA-6). */
+  brokerVaults(): Promise<BrokerVault[]>;
+  /** Lets the machine compared last read a vault without asking. */
+  saveBroker(vaultId: string): Promise<void>;
+  /** The server refuses the machine, then the vaults it read get a new key. */
+  removeBroker(machineId: string): Promise<void>;
   /** The open requests that passed the device's checks, oldest first; empty if there is none. Polled by the UI. */
   getRequests(): Promise<AgentApproval[]>;
   /** Decides the request shown: its id and hash (spec/23 AG-10, AG-11). */

@@ -3,6 +3,7 @@ package vaultapp
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -14,8 +15,7 @@ import (
 )
 
 // Registering an AI agent in the app and changing what it may ask for (23 AG-1, AG-2): the agent's machine waits in 'symbolon
-// machine init', the user types its fingerprint, and the app writes the record. Secrets of a symbolon-broker are set up in the
-// CLI; the app keeps them.
+// machine init', the user types its fingerprint, and the app writes the record.
 
 // agentMachineName is the name in the command that the user copies.
 const agentMachineName = "agent"
@@ -26,7 +26,7 @@ type WaitingMachine struct {
 	Name string `json:"name"`
 }
 
-// AgentChoice is an item an agent may be allowed to ask for.
+// AgentChoice is something an agent may be allowed to ask for: an item, or a role of a broker (BrokerID, Role).
 type AgentChoice struct {
 	ItemID string `json:"itemId"`
 	Title  string `json:"title"`
@@ -35,7 +35,9 @@ type AgentChoice struct {
 	// TOTP: the item can give one-time codes.
 	TOTP bool `json:"totp"`
 	// Foreign: another account wrote the item last. An agent gets it only after this account saved it again (AG-9).
-	Foreign bool `json:"foreign"`
+	Foreign  bool        `json:"foreign"`
+	BrokerID string      `json:"brokerId"`
+	Role     *BrokerRole `json:"role"`
 }
 
 // AgentField is a field of an AgentChoice.
@@ -71,14 +73,19 @@ type AgentSecretDraft struct {
 	Plain         bool        `json:"plain"`
 	WindowSeconds int         `json:"windowSeconds"`
 	Allow         []AgentRule `json:"allow"`
-	// Broker keeps the existing secret of a symbolon-broker with this handle; the other fields do not count then.
-	Broker bool `json:"broker"`
+	// BrokerID and Role name a role of a broker instead of an item with its field or one-time code.
+	BrokerID string `json:"brokerId"`
+	Role     string `json:"role"`
 }
 
 // maxExpiresDays bounds the end of a record.
 const maxExpiresDays = 3660
 
-func (s *session) agentCommand() string {
+// machineCommand is what the user runs on the machine of a new agent or broker.
+func (s *session) machineCommand(forBroker bool) string {
+	if forBroker {
+		return fmt.Sprintf(brokerCommand, s.layer().MachineInit(s.rec.Server, s.rec.Handle, "broker"))
+	}
 	return s.layer().MachineInit(s.rec.Server, s.rec.Handle, agentMachineName)
 }
 
@@ -95,7 +102,7 @@ func (s *session) waitingMachine(ctx context.Context, id string) (*machine.Reque
 	return list[i], nil
 }
 
-// compareMachine keeps the machine for SaveAgent if the typed fingerprint is its own (MK-2).
+// compareMachine keeps the machine for SaveAgent or SaveBroker if the typed fingerprint is its own (MK-2).
 func (s *session) compareMachine(ctx context.Context, id, fingerprint string) error {
 	r, err := s.waitingMachine(ctx, id)
 	if err != nil {
@@ -111,7 +118,7 @@ func (s *session) compareMachine(ctx context.Context, id, fingerprint string) er
 	return nil
 }
 
-// agentChoices lists the items of a vault with a value for an agent, by title.
+// agentChoices lists the items of a vault with a value for an agent, by title, and then what brokers issue.
 func (s *session) agentChoices(vaultID string) ([]AgentChoice, error) {
 	vault, _ := parseID(vaultID) // no vault has the zero id
 	if !slices.Contains(s.agentVaults(), vault) {
@@ -145,25 +152,16 @@ func (s *session) agentChoices(vaultID string) ([]AgentChoice, error) {
 	slices.SortFunc(out, func(a, b AgentChoice) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), cmp.Compare(a.ItemID, b.ItemID))
 	})
-	return out, nil
+	return append(out, s.brokerChoices()...), nil
 }
 
 // agentSecret builds a secret of the record from the user's input; old are the secrets of the record that it replaces. The
 // schema is checked when sealing (items.ErrInvalid).
 func (s *session) agentSecret(vault logs.ID, d AgentSecretDraft, old []items.AgentSecret) (items.AgentSecret, error) {
-	if d.Broker {
-		i := slices.IndexFunc(old, func(x items.AgentSecret) bool { return x.Broker != nil && x.Handle == d.Handle })
-		if i < 0 {
-			return items.AgentSecret{}, CodeInvalid
-		}
-		return old[i], nil
-	}
-	k, _ := parseItemID(d.ItemID) // no vault has the zero id
-	if k.vault != vault || d.WindowSeconds <= 0 {
+	if d.WindowSeconds <= 0 {
 		return items.AgentSecret{}, CodeInvalid
 	}
-	out := items.AgentSecret{Handle: d.Handle, Item: items.ID(k.item), Field: d.Field, TOTP: d.TOTP, Plain: d.Plain,
-		Window: uint64(d.WindowSeconds)}
+	out := items.AgentSecret{Handle: d.Handle, Plain: d.Plain, Window: uint64(d.WindowSeconds)}
 	for _, h := range d.Hosts {
 		out.Hosts = append(out.Hosts, strings.ToLower(strings.TrimSpace(h)))
 	}
@@ -174,6 +172,17 @@ func (s *session) agentSecret(vault logs.ID, d AgentSecretDraft, old []items.Age
 		out.Allow = append(out.Allow, items.AgentRule{Methods: slices.Compact(methods), Path: strings.TrimSpace(r.Path)})
 	}
 	slices.SortFunc(out.Allow, func(a, b items.AgentRule) int { return cmp.Compare(a.Path, b.Path) })
+	if d.BrokerID != "" {
+		d.Hosts = out.Hosts
+		broker, err := s.agentBroker(d, old)
+		out.Broker = broker
+		return out, err
+	}
+	k, _ := parseItemID(d.ItemID) // no vault has the zero id
+	if k.vault != vault {
+		return items.AgentSecret{}, CodeInvalid
+	}
+	out.Item, out.Field, out.TOTP = items.ID(k.item), d.Field, d.TOTP
 	_, err := s.layer().CheckAgentSecret(vault, out)
 	return out, err
 }
@@ -295,17 +304,18 @@ func (s *session) changeAgent(ctx context.Context, d AgentDraft, change func(log
 	return unread.Err
 }
 
-// OpenAgentWindow lets machines ask this account for 10 minutes (05 MA-7) and returns the command to run on the agent's.
-func (b *Bindings) OpenAgentWindow() (string, error) {
+// OpenAgentWindow lets machines ask this account for 10 minutes (05 MA-7) and returns the command to run on the agent's, or on
+// that of a broker.
+func (b *Bindings) OpenAgentWindow(forBroker bool) (string, error) {
 	return on(b, func(ctx context.Context, s *session) (string, error) {
-		return s.agentCommand(), s.conn.OpenMachineWindow(ctx)
+		return s.machineCommand(forBroker), s.conn.OpenMachineWindow(ctx)
 	})
 }
 
 // CopyAgentCommand copies the command of OpenAgentWindow.
-func (b *Bindings) CopyAgentCommand() (CopyResult, error) {
+func (b *Bindings) CopyAgentCommand(forBroker bool) (CopyResult, error) {
 	return run(b, func(context.Context) (CopyResult, error) {
-		command, err := with(b.app, func(s *session) (string, error) { return s.agentCommand(), nil })
+		command, err := with(b.app, func(s *session) (string, error) { return s.machineCommand(forBroker), nil })
 		if err != nil {
 			return CopyResult{}, err
 		}
@@ -325,7 +335,7 @@ func (b *Bindings) GetWaitingMachines() ([]WaitingMachine, error) {
 	})
 }
 
-// CompareAgentMachine checks the fingerprint that the user read on a waiting machine; SaveAgent then registers that machine.
+// CompareAgentMachine checks the fingerprint that the user read on a waiting machine; SaveAgent or SaveBroker then registers it.
 // CodeInvalid if it is another fingerprint.
 func (b *Bindings) CompareAgentMachine(machineID, fingerprint string) error {
 	_, err := on(b, func(ctx context.Context, s *session) (struct{}, error) {

@@ -73,7 +73,7 @@ func TestInteropAgentSSHCertificate(t *testing.T) {
 	sock := filepath.Join(dir, "proxy", "ssh.sock")
 	p, err := agentproxy.New(agentproxy.Config{Token: "interop", Ask: ask, Now: clock, SSHSocket: sock,
 		Confirm: func(context.Context, logs.ID) error { return nil },
-		SSH: []agentproxy.SSHSecret{{Handle: "web", Hosts: []string{"web-01.example.org"}}}})
+		SSH:     []agentproxy.SSHSecret{{Handle: "web", Hosts: []string{"web-01.example.org"}}}})
 	noErr(t, err)
 	l, err := agentsock.ListenShared(sock, []int{65534})
 	noErr(t, err)

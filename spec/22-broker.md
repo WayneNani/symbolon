@@ -80,7 +80,8 @@ new Postgres admin password, dropping leftover roles with the prefix (BR-24).
 - BR-1 (identity): `symbolon-broker` is a machine of 05 §10 with every rule of MK-1…MK-4, MA-1…MA-7 and MS-1…MS-5.
   The machine key is generated **on the broker host** (`symbolon machine init` with `SYMBOLON_HOME` set to the
   broker's data directory), approved by a human on a device of the owner with the fingerprint comparison
-  (`symbolon machine approve`, MK-2, MA-1) and accepted under local vault names (`symbolon machine accept --name`).
+  (`symbolon machine approve` or the desktop app, MK-2, MA-1) and accepted under local vault names (`symbolon machine
+  accept --name`).
   The broker opens that directory (`platform-secret` and `machine/`) and never writes Symbolon data; the machine
   state advances on every fetch.
 - BR-2 (vaults): the policy, the SSH CA key, the Postgres admin credentials and the static secrets are items of

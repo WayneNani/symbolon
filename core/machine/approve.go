@@ -18,10 +18,10 @@ type ApproveParams struct {
 	Now      uint64
 }
 
-// ownerOnly enforces 05 MA-6 on the admin side: the vault is owned by an account that is its only account
+// OwnerOnly enforces 05 MA-6 on the admin side: the vault is owned by an account that is its only account
 // principal, ever (ErrShared otherwise). A machine reads only its owner's account log, so it could not validate the
 // grants, entries and heads of other accounts.
-func ownerOnly(v *logs.VaultLog) error {
+func OwnerOnly(v *logs.VaultLog) error {
 	owner := v.Owner().Account
 	if owner == nil {
 		return ErrShared
@@ -51,7 +51,7 @@ func Approve(p ApproveParams) (*logs.Entry, *Grant, error) {
 	if n == 0 {
 		return nil, nil, ErrInvalid
 	}
-	if err := ownerOnly(p.Vault); err != nil {
+	if err := OwnerOnly(p.Vault); err != nil {
 		return nil, nil, err
 	}
 	epoch := p.Vault.Epoch()

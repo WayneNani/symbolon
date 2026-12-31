@@ -28,7 +28,7 @@ async function openForm(prepare?: (agents: FakeAgents) => void) {
   await app.user.type(await first.findByRole('textbox', { name: FINGERPRINT }), ` ${FakeAgents.FINGERPRINT.toLowerCase()}`);
   await app.user.click(first.getByRole('button', { name: 'Weiter' }));
   const form = await dialog(FORM);
-  await form.findByRole('combobox', { name: 'Geheimnis hinzufügen' });
+  await form.findByRole('combobox', { name: 'Zugang hinzufügen' });
   return { ...app, form };
 }
 
@@ -107,7 +107,7 @@ describe('setting up an agent (spec/23 AG-1)', () => {
     const { user, agents, form } = await openForm();
     const submit = form.getByRole<HTMLButtonElement>('button', { name: 'Agent anlegen' });
     expect(submit.disabled).toBe(true);
-    const add = list(form, 'Geheimnis hinzufügen');
+    const add = list(form, 'Zugang hinzufügen');
     const foreign = within(add).getByRole<HTMLOptionElement>('option', { name: 'npm von Kim (von jemand anderem geändert)' });
     expect(foreign.disabled).toBe(true);
     await user.selectOptions(add, 'GitHub');
@@ -143,7 +143,7 @@ describe('setting up an agent (spec/23 AG-1)', () => {
     await user.click(submit);
     expect(await screen.findByText('„build“ ist eingerichtet')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
-    const shared = { itemId: 'choice-github', broker: false };
+    const shared = { itemId: 'choice-github', brokerId: '', role: '' };
     expect(agents.saved).toEqual([
       {
         agentId: '',
@@ -171,16 +171,60 @@ describe('setting up an agent (spec/23 AG-1)', () => {
     ]);
   });
 
+  it('offers what the rules of a broker allow (spec/23 AG-17, AG-20)', async () => {
+    const { user, agents, form } = await openForm((a) => {
+      const role = { name: 'admin', ssh: true, hosts: ['web-01.example.org', 'web-02.example.org'], maxSeconds: 1800 };
+      a.items.push({ itemId: '', title: 'admin', fields: [], totp: false, foreign: false, brokerId: 'b1', role });
+    });
+    const add = list(form, 'Zugang hinzufügen');
+    expect(within(add).getByRole('group', { name: 'Aus dem Tresor Privat' })).toBeTruthy();
+    expect(options(within(add).getByRole('group', { name: 'Über den Broker' }))).toEqual([
+      'diag-web · web-01.example.org',
+      'gh-issues',
+      'admin · web-01.example.org · web-02.example.org',
+    ]);
+    for (const option of ['diag-web · web-01.example.org', 'gh-issues', 'admin · web-01.example.org · web-02.example.org']) {
+      await user.selectOptions(add, option);
+    }
+    await expectAccessible();
+    const [one, token, two] = ['diag-web', 'gh-issues', 'admin'].map((name) => within(form.getByRole('group', { name }))) as [Scope, Scope, Scope];
+    expect(one.getByText('SSH-Zugang über den Broker. Den Schlüssel sieht der Agent nicht.')).toBeTruthy();
+    expect(one.queryByRole('combobox', { name: 'Der Agent' })).toBeNull();
+    expect(one.queryByRole('textbox', { name: 'Erlaubte Anfragen, eine je Zeile' })).toBeNull();
+    expect(box(one, 'Nur für diese Server').value).toBe('web-01.example.org');
+    expect(options(list(one, 'Gilt je Freigabe'))).toEqual(['5 min', '15 min', '1 h']);
+    await user.selectOptions(list(one, 'Gilt je Freigabe'), '5 min');
+
+    // Of several servers the user names those the agent needs.
+    expect(box(two, 'Nur für diese Server').value).toBe('');
+    expect(two.getByText('Der Broker erlaubt: web-01.example.org, web-02.example.org')).toBeTruthy();
+    expect(options(list(two, 'Gilt je Freigabe'))).toEqual(['5 min', '15 min', '30 min']);
+    await user.type(box(two, 'Nur für diese Server'), 'web-02.example.org');
+
+    expect(token.getByText('Kurzlebiges Token vom Broker. Der Agent sieht es nicht.')).toBeTruthy();
+    expect(options(list(token, 'Gilt je Freigabe'))).toEqual(['5 min', '15 min']);
+    await user.type(box(token, 'Nur für diese Adressen'), 'api.github.com');
+    await user.type(box(token, 'Erlaubte Anfragen, eine je Zeile'), 'GET /repos/**');
+    await user.click(form.getByRole('button', { name: 'Agent anlegen' }));
+    await screen.findByText('„build“ ist eingerichtet');
+    const shared = { itemId: '', field: '', totp: false, plain: false, brokerId: 'b1' };
+    expect(agents.saved[0]?.secrets).toEqual([
+      { ...shared, handle: 'diag-web', role: 'diag-web', hosts: ['web-01.example.org'], windowSeconds: 300, allow: [] },
+      { ...shared, handle: 'gh-issues', role: 'gh-issues', hosts: ['api.github.com'], windowSeconds: 900, allow: [{ methods: ['GET'], path: '/repos/**' }] },
+      { ...shared, handle: 'admin', role: 'admin', hosts: ['web-02.example.org'], windowSeconds: 1800, allow: [] },
+    ]);
+  });
+
   it('starts over in another vault and explains what does not fit', async () => {
     const { user, agents, form } = await openForm();
-    await user.selectOptions(list(form, 'Geheimnis hinzufügen'), 'Datenbank');
+    await user.selectOptions(list(form, 'Zugang hinzufügen'), 'Datenbank');
     const db = within(form.getByRole('group', { name: 'Datenbank' }));
     expect(db.getByText(/^Kurze Werte und Einmalcodes/)).toBeTruthy();
     await user.selectOptions(list(form, 'Tresor'), 'homelab');
     await waitFor(() => {
-      expect(form.queryByRole('group')).toBeNull();
+      expect(form.queryByRole('group', { name: 'Datenbank' })).toBeNull();
     });
-    await user.selectOptions(list(form, 'Geheimnis hinzufügen'), 'Forgejo token');
+    await user.selectOptions(list(form, 'Zugang hinzufügen'), 'Forgejo token');
     await user.type(box(form, 'Nur für diese Adressen'), 'kein host');
     const submit = form.getByRole('button', { name: 'Agent anlegen' });
     agents.failure = 'invalid';
@@ -213,14 +257,18 @@ describe('changing an agent (spec/23 AG-2)', () => {
     const { user, agents } = await openView();
     const [ci] = await agents.list();
     ci?.secrets.push(
-      { handle: 'deploy', secret: 'rolle', destination: 'git.example.org', plain: false, windowSeconds: 600, itemId: '', field: '', totp: false, broker: true, allow: [] },
-      { handle: 'weg', secret: '', destination: 'x.example.org', plain: true, windowSeconds: 600, itemId: 'gone', field: '', totp: false, broker: false, allow: [] },
+      { handle: 'deploy', secret: 'rolle', destination: 'git.example.org', plain: true, windowSeconds: 600, itemId: '', field: '', totp: false, brokerId: 'b1', ssh: true, allow: [] },
+      { handle: 'weg', secret: '', destination: 'x.example.org', plain: true, windowSeconds: 600, itemId: 'gone', field: '', totp: false, brokerId: '', ssh: false, allow: [] },
     );
     await user.click(screen.getByRole('button', { name: 'claude-ci bearbeiten …' }));
     const form = await dialog('„claude-ci“ bearbeiten');
     await form.findByText('Eintrag fehlt');
     expect(form.queryByRole('combobox', { name: 'Tresor' })).toBeNull();
-    expect(form.getByText(/^Rolle rolle eines Brokers/)).toBeTruthy();
+    const role = within(form.getByRole('group', { name: 'rolle' }));
+    expect(role.getByText('SSH-Zugang über den Broker.')).toBeTruthy(); // the agent sees the key of a plain one
+    expect(role.getByText(/^Die Regeln des Brokers enthalten diesen Zugang nicht mehr/)).toBeTruthy();
+    expect(role.getByText(/^Dann kann er ihn auch anderswo benutzen/)).toBeTruthy();
+    expect(options(list(role, 'Gilt je Freigabe'))).toEqual(['5 min', '10 min', '15 min', '1 h']);
     const gone = within(form.getByRole('group', { name: 'weg' }));
     expect(options(list(gone, 'Gilt je Freigabe'))).toEqual(['5 min', '10 min', '15 min', '1 h']);
     await expectAccessible();
@@ -236,10 +284,10 @@ describe('changing an agent (spec/23 AG-2)', () => {
     expect(await screen.findByText('„ci“ ist geändert')).toBeTruthy();
     const [draft] = agents.saved;
     expect(draft).toMatchObject({ agentId: 'agent-ci', revision: 'r1', name: 'ci', vaultId: 'private', expiresDays: -1 });
-    expect(draft?.secrets.map((s) => [s.handle, s.hosts, s.broker])).toEqual([
-      ['db', ['db.example.org'], false],
-      ['forgejo', ['api.forgejo.example.org'], false],
-      ['deploy', ['git.example.org'], true],
+    expect(draft?.secrets.map((s) => [s.handle, s.hosts, s.brokerId, s.role])).toEqual([
+      ['db', ['db.example.org'], '', ''],
+      ['forgejo', ['api.forgejo.example.org'], '', ''],
+      ['deploy', ['git.example.org'], 'b1', 'rolle'],
     ]);
     expect(draft?.secrets[1]).toMatchObject({ windowSeconds: 43_200, allow: [{ methods: ['GET', 'HEAD'], path: '/api/v1/repos/**' }] });
   });

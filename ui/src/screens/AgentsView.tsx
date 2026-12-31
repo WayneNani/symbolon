@@ -10,18 +10,24 @@ import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { windowText } from './AgentApprovalDialog';
 import { AgentDialog, NewAgentDialog } from './AgentEditor';
+import { BrokerSection } from './BrokerSection';
+
+interface ViewProps {
+  onOpenItem: (itemId: string) => void;
+  onChanged: () => void;
+}
 
 /** The "KI-Agenten" view of the sidebar, shown where the backend has agents (spec/23). */
-export function AgentsSection({ onChanged }: { onChanged: () => void }) {
+export function AgentsSection(props: ViewProps) {
   const agents = useBackend().agents;
   if (agents === undefined) {
     return null;
   }
-  return <AgentsView agents={agents} onChanged={onChanged} />;
+  return <AgentsView agents={agents} {...props} />;
 }
 
-/** The account's agents, what each may ask for, and their revocation (spec/23 AG-5). */
-export function AgentsView({ agents, onChanged }: { agents: AgentBackend; onChanged: () => void }) {
+/** The account's agents, what each may ask for, and their revocation (spec/23 AG-5); below them the brokers. */
+export function AgentsView({ agents, onOpenItem, onChanged }: ViewProps & { agents: AgentBackend }) {
   const { t } = useI18n();
   const load = useCallback(() => agents.list(), [agents]);
   const { state, reload } = useAsync(load);
@@ -77,6 +83,7 @@ export function AgentsView({ agents, onChanged }: { agents: AgentBackend; onChan
           ))}
         </ul>
       )}
+      <BrokerSection agents={agents} known={state.status === 'ok' ? state.data : []} onOpenItem={onOpenItem} onChanged={onChanged} />
     </section>
   );
 }

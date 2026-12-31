@@ -360,6 +360,14 @@ func (c *memConn) RegisterMachine(_ context.Context, m logs.ID, b *crypto.Bundle
 	return nil
 }
 
+func (c *memConn) GrantMachine(_ context.Context, vault, m logs.ID) error {
+	if err := c.hit(); err != nil {
+		return err
+	}
+	c.n.w.srv.SetRole(vault, m, memserver.RoleRead)
+	return nil
+}
+
 func (c *memConn) CompleteMachineRequest(_ context.Context, m logs.ID, _ []byte) error {
 	if err := c.hit(); err != nil {
 		return err

@@ -192,13 +192,17 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
 /** The AgentBackend methods (spec/23 §5). */
 const agentCases: [keyof AgentBackend, string, unknown[]][] = [
   ['list', 'GetAgents', []],
-  ['openWindow', 'OpenAgentWindow', []],
-  ['copyCommand', 'CopyAgentCommand', []],
+  ['openWindow', 'OpenAgentWindow', [true]],
+  ['copyCommand', 'CopyAgentCommand', [true]],
   ['waiting', 'GetWaitingMachines', []],
   ['compare', 'CompareAgentMachine', ['m', 'ABCD']],
   ['choices', 'GetAgentChoices', ['v']],
   ['save', 'SaveAgent', [{ agentId: '', name: 'build', vaultId: 'v', expiresDays: 30, secrets: [] }]],
   ['revoke', 'RevokeAgent', ['i1']],
+  ['brokers', 'GetBrokers', []],
+  ['brokerVaults', 'GetBrokerVaults', []],
+  ['saveBroker', 'SaveBroker', ['v']],
+  ['removeBroker', 'RemoveBroker', ['m']],
   ['getRequests', 'GetAgentRequests', []],
   ['answer', 'AnswerAgentRequest', ['r', 'h', 'approve']],
 ];

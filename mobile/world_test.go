@@ -194,6 +194,8 @@ func (l linkless) ListMachines(context.Context) ([]client.RegisteredMachine, err
 	return out, nil
 }
 
+func (linkless) GrantMachine(context.Context, logs.ID, logs.ID) error { return errDown }
+
 func (linkless) ExportServerData(context.Context) ([]byte, error) { return []byte("{}"), nil }
 
 func (l linkless) VaultAudit(ctx context.Context, v logs.ID, limit int) ([]client.AuditRecord, error) {

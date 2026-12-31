@@ -110,13 +110,14 @@ type AgentSecretView struct {
 	// Plain: the agent process may get the value itself (AG-15).
 	Plain         bool `json:"plain"`
 	WindowSeconds int  `json:"windowSeconds"`
-	// ItemID, Field and TOTP say what of which item is released, as in AgentSecretDraft; Broker marks a secret of a
-	// symbolon-broker, which has none of them.
-	ItemID string      `json:"itemId"`
-	Field  string      `json:"field"`
-	TOTP   bool        `json:"totp"`
-	Broker bool        `json:"broker"`
-	Allow  []AgentRule `json:"allow"`
+	// ItemID, Field and TOTP say what of which item is released, as in AgentSecretDraft; the secret of a symbolon-broker has
+	// none of them, but BrokerID and, for a certificate, SSH.
+	ItemID   string      `json:"itemId"`
+	Field    string      `json:"field"`
+	TOTP     bool        `json:"totp"`
+	BrokerID string      `json:"brokerId"`
+	SSH      bool        `json:"ssh"`
+	Allow    []AgentRule `json:"allow"`
 }
 
 // recordVaults returns the ids of all vaults, also of a stopped one: an agent can be revoked at any time.
@@ -154,7 +155,7 @@ func (s *session) agents(ctx context.Context) ([]AgentView, error) {
 			v.Secrets = append(v.Secrets, AgentSecretView{Handle: sec.Handle, Secret: s.secretTitle(a.Vault, sec),
 				Destination: strings.Join(sec.Hosts, ", "), Plain: sec.Plain, WindowSeconds: int(sec.MaxWindow()), //nolint:gosec // G115: ≤ items.MaxAgentWindow
 				ItemID: item, Field: sec.Field, TOTP: sec.TOTP,
-				Broker: sec.Broker != nil, Allow: rulesOf(sec.Allow)})
+				BrokerID: brokerOf(sec), SSH: sec.SSH(), Allow: rulesOf(sec.Allow)})
 		}
 		out = append(out, v)
 	}

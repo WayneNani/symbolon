@@ -1089,7 +1089,9 @@ Machine M                                     Server                          Ad
   database enforces this with an RLS identity of its own (`app.machine_id`, no account identity). Fetches of blobs
   and envelopes are audited with the machine id.
 - MA-5 (grants): `GrantMachine` and `PutMachineEnvelope` need vault admin rights for the vault and a machine
-  registered for the caller's account. The vault-log grant is what the machine checks; the server-side grant is
+  registered for the caller's account. A run of step 2 that broke off after the grant's entry is completed while the machine
+  still waits: `GrantMachine`, a `rotate`, which brings the machine its envelope, and the answer
+  (`devicelayer.Session.GrantVault`). The vault-log grant is what the machine checks; the server-side grant is
   access control only, and it counts only while the machine's account is itself a member of the vault (server-side
   mirror, any role): an account that another admin removes from a vault it had created loses its machines' access at
   the same moment, in sessions that exist too (`app.machine_vault`). Every `rotate` of the vault gives

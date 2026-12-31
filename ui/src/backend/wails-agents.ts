@@ -1,4 +1,4 @@
-import type { AgentApproval, AgentBackend, AgentChoice, AgentDecision, AgentDraft, AgentInfo, WaitingMachine } from './agent-types';
+import type { AgentApproval, AgentBackend, AgentChoice, AgentDecision, AgentDraft, AgentInfo, BrokerInfo, BrokerVault, WaitingMachine } from './agent-types';
 import type { CopyResult } from './types';
 
 type Call = <T>(method: string, ...args: unknown[]) => Promise<T>;
@@ -10,11 +10,11 @@ export class WailsAgents implements AgentBackend {
   list(): Promise<AgentInfo[]> {
     return this.call('GetAgents');
   }
-  openWindow(): Promise<string> {
-    return this.call('OpenAgentWindow');
+  openWindow(broker: boolean): Promise<string> {
+    return this.call('OpenAgentWindow', broker);
   }
-  copyCommand(): Promise<CopyResult> {
-    return this.call('CopyAgentCommand');
+  copyCommand(broker: boolean): Promise<CopyResult> {
+    return this.call('CopyAgentCommand', broker);
   }
   waiting(): Promise<WaitingMachine[]> {
     return this.call('GetWaitingMachines');
@@ -30,6 +30,18 @@ export class WailsAgents implements AgentBackend {
   }
   revoke(id: string): Promise<void> {
     return this.call('RevokeAgent', id);
+  }
+  brokers(): Promise<BrokerInfo[]> {
+    return this.call('GetBrokers');
+  }
+  brokerVaults(): Promise<BrokerVault[]> {
+    return this.call('GetBrokerVaults');
+  }
+  saveBroker(vaultId: string): Promise<void> {
+    return this.call('SaveBroker', vaultId);
+  }
+  removeBroker(machineId: string): Promise<void> {
+    return this.call('RemoveBroker', machineId);
   }
   getRequests(): Promise<AgentApproval[]> {
     return this.call('GetAgentRequests');

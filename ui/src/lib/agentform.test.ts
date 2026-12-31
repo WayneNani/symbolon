@@ -12,7 +12,7 @@ describe('the agent form', () => {
   });
 
   it('makes a handle of the title that no other secret has', () => {
-    const choice = (title: string) => ({ itemId: 'i', title, fields: [{ name: '', short: false }], totp: false, foreign: false });
+    const choice = (title: string) => ({ itemId: 'i', title, fields: [{ name: '', short: false }], totp: false, foreign: false, brokerId: '', role: null });
     const first = secretOf(choice('Größe: Übung!'), []);
     const second = secretOf(choice('Größe  Übung'), [first]);
     const third = secretOf(choice('Größe Übung'), [first, { ...second, handle: 'anders' }]);

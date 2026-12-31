@@ -1,4 +1,4 @@
-import type { AgentApproval, AgentBackend, AgentChoice, AgentDecision, AgentDraft, AgentInfo, WaitingMachine } from './agent-types';
+import type { AgentApproval, AgentBackend, AgentChoice, AgentDecision, AgentDraft, AgentInfo, BrokerInfo, BrokerVault, WaitingMachine } from './agent-types';
 import { BackendError, type BackendErrorCode, type CopyResult } from './types';
 
 /** A sample request for the preview and the tests. */
@@ -30,7 +30,7 @@ export function sampleAgentRequest(now: number): AgentApproval {
 /** The sample agents of the preview and the tests. */
 export function sampleAgents(now: number): AgentInfo[] {
   const day = 86_400_000;
-  const secret = { itemId: '', field: '', totp: false, broker: false, plain: false, allow: [] };
+  const secret = { itemId: '', field: '', totp: false, brokerId: '', ssh: false, plain: false, allow: [] };
   return [
     {
       id: 'agent-ci',
@@ -68,6 +68,26 @@ export function sampleAgents(now: number): AgentInfo[] {
   ];
 }
 
+const programs = (title: string) => ({ title, type: 'api-key', keyType: '', fingerprint: '', line: '' }) as const;
+
+/** The sample broker of the preview and the tests. */
+export function sampleBroker(): BrokerInfo {
+  return {
+    machineId: 'b1',
+    fingerprint: 'R7QW-3HXM-Z8KD-5VTN-J2PC-9YFB-4GAE',
+    vaultId: 'broker',
+    vault: 'Broker',
+    items: [programs('policy'), programs('ssh-ca')],
+    active: true,
+    policyId: 'forgejo',
+    valid: true,
+    roles: [
+      { name: 'diag-web', ssh: true, hosts: ['web-01.example.org'], maxSeconds: 3600 },
+      { name: 'gh-issues', ssh: false, hosts: [], maxSeconds: 900 },
+    ],
+  };
+}
+
 /** The command of the fake (example values, no real trust). */
 const FAKE_AGENT_COMMAND = 'symbolon machine init --server https://symbolon.example.org --account ich --trust B4NK-7Q2M-XW3C --name agent';
 
@@ -79,8 +99,8 @@ export class FakeAgents implements AgentBackend {
   static readonly FINGERPRINT = 'H8RT-4MXC-Z2QB-7NJK-W5PD-3VFA-9GYE';
   /** Test hook: what choices returns. */
   items: AgentChoice[] = [
-    { itemId: 'choice-db', title: 'Datenbank', fields: [{ name: '', short: true }], totp: false, foreign: false },
-    { itemId: 'choice-forgejo', title: 'Forgejo token', fields: [{ name: '', short: false }], totp: false, foreign: false },
+    { itemId: 'choice-db', title: 'Datenbank', fields: [{ name: '', short: true }], totp: false, foreign: false, brokerId: '', role: null },
+    { itemId: 'choice-forgejo', title: 'Forgejo token', fields: [{ name: '', short: false }], totp: false, foreign: false, brokerId: '', role: null },
     {
       itemId: 'choice-github',
       title: 'GitHub',
@@ -91,9 +111,18 @@ export class FakeAgents implements AgentBackend {
       ],
       totp: true,
       foreign: false,
+      brokerId: '',
+      role: null,
     },
-    { itemId: 'choice-npm', title: 'npm von Kim', fields: [{ name: '', short: false }], totp: false, foreign: true },
-    { itemId: 'choice-code', title: 'Zweiter Faktor', fields: [], totp: true, foreign: false },
+    { itemId: 'choice-npm', title: 'npm von Kim', fields: [{ name: '', short: false }], totp: false, foreign: true, brokerId: '', role: null },
+    { itemId: 'choice-code', title: 'Zweiter Faktor', fields: [], totp: true, foreign: false, brokerId: '', role: null },
+    ...sampleBroker().roles.map((role) => ({ itemId: '', title: role.name, fields: [], totp: false, foreign: false, brokerId: 'b1', role })),
+  ];
+  /** Test hook: the brokers, and the vaults one can be given. */
+  brokerList: BrokerInfo[] = [sampleBroker()];
+  vaults: BrokerVault[] = [
+    { vaultId: 'broker', vault: 'Broker', items: sampleBroker().items },
+    { vaultId: 'ci', vault: 'CI', items: [] },
   ];
   /** Every draft saved. */
   readonly saved: AgentDraft[] = [];
@@ -122,10 +151,10 @@ export class FakeAgents implements AgentBackend {
     return Promise.resolve(fn());
   }
 
-  openWindow(): Promise<string> {
+  openWindow(broker: boolean): Promise<string> {
     return this.setUp(() => {
       this.windows += 1;
-      return FAKE_AGENT_COMMAND;
+      return broker ? `sudo -u symbolon-broker sh -c '${FAKE_AGENT_COMMAND}'` : FAKE_AGENT_COMMAND;
     });
   }
 
@@ -166,6 +195,27 @@ export class FakeAgents implements AgentBackend {
   revoke(id: string): Promise<void> {
     this.agents = this.agents.filter((agent) => agent.id !== id);
     return Promise.resolve();
+  }
+
+  brokers(): Promise<BrokerInfo[]> {
+    return this.setUp(() => [...this.brokerList]);
+  }
+
+  brokerVaults(): Promise<BrokerVault[]> {
+    return this.setUp(() => [...this.vaults]);
+  }
+
+  saveBroker(vaultId: string): Promise<void> {
+    return this.setUp(() => {
+      this.brokerList = [{ ...sampleBroker(), ...this.vaults.find((v) => v.vaultId === vaultId) }];
+      this.machines = [];
+    });
+  }
+
+  removeBroker(machineId: string): Promise<void> {
+    return this.setUp(() => {
+      this.brokerList = this.brokerList.filter((b) => b.machineId !== machineId);
+    });
   }
 
   /** Test hook: a new request arrives. */

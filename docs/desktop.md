@@ -566,9 +566,16 @@ Die Ansicht „KI-Agenten“ zeigt jeden Agenten des Kontos mit Zustand, Fingera
 widerruft ihn: zuerst die Maschine am Server, dann den Eintrag. „Neuer Agent …“ richtet einen ein (AG-1): Die App öffnet das
 Maschinenfenster, zeigt den Befehl `symbolon machine init` und nimmt nur den Rechner, dessen Fingerabdruck du abtippst. Dann
 wählst du die Einträge eines Tresors, ihre Adressen, die Dauer einer Freigabe und ob der Agent den Wert selbst bekommt.
-„Bearbeiten …“ ändert das später. Secrets eines symbolon-broker richtest du mit `symbolon agent register` ein; die App
-behält sie. In der Eintragsliste stehen Agenten nicht. Ein Agent, dessen
-Eintrag im Papierkorb liegt, bleibt in der Ansicht, solange der Server ihn annimmt.
+„Bearbeiten …“ ändert das später. In der Eintragsliste stehen Agenten nicht. Ein Agent, dessen Eintrag im Papierkorb liegt,
+bleibt in der Ansicht, solange der Server ihn annimmt.
+
+Darunter steht der **Broker** ([broker.md](broker.md)). „Broker einrichten …“ zeigt einen Befehl für den Rechner, auf dem
+symbolon-broker installiert ist, vergleicht den Fingerabdruck wie bei einem Agenten und gibt ihm dann einen Tresor „Für
+Programme“, der nur dir gehört. Der Dialog zeigt, was darin liegt: Der Broker liest alles davon, ohne dich zu fragen, auch was
+später dazukommt. Was er Agenten ausstellen darf, liest die App aus dem Eintrag `policy` des Tresors; ändern kannst du diese
+Regeln nur dort, als Text. Im Dialog eines Agenten stehen die Zugänge unter „Zugang hinzufügen“ → „Über den Broker“; bei SSH
+gelten nur Server der Rolle. „Entfernen“ sperrt den Broker am Server und gibt dem Tresor einen neuen Schlüssel. Was er schon
+gelesen hat, kennt er weiter.
 
 ## Familie & Organisation (OI-111, OI-344)
 

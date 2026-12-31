@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
 	"github.com/WayneNani/symbolon/core/sync"
+	"github.com/WayneNani/symbolon/internal/devicelayer"
 )
 
 // TestMachineOverNetwork (spec/05 §10, OI-34): a machine asks the owner account for access, the owner's device
@@ -71,18 +73,8 @@ func TestMachineOverNetwork(t *testing.T) {
 	}
 	got, err := machine.DecodeRequest(string(reqs[0].Request))
 	ok(t, err)
-	ok(t, sA.RegisterMachine(ctx, got.Machine, got.Bundle))
-	ok(t, a.e.PinMachine(got.Machine, got.Bundle.Kid()))
-	vl := a.e.VaultLog(vault)
-	entry, grant, err := machine.Approve(machine.ApproveParams{Vault: vl, Name: "prod", Identity: dA.Identity(),
-		Signer: logs.Signer{Account: l.Account(), Ref: l.Head()}, Request: got, Typed: prep.Identity().Fingerprint(),
-		TKs: []crypto.Secret{tk}, Now: 1})
-	ok(t, err)
-	ok(t, a.e.AppendVault(ctx, vault, []*logs.Entry{entry}))
-	ok(t, sA.GrantMachine(ctx, vault, got.Machine))
-	_, err = sA.PutMachineEnvelope(ctx, vault, got.Machine, entry.Seq, grant.Envelope)
-	ok(t, err)
-	ok(t, sA.CompleteMachineRequest(ctx, got.Machine, []byte{0xa0}))
+	ok(t, (&devicelayer.Session{Eng: a.e, D: dA, Conn: sA}).GrantVault(ctx, sA, devicelayer.VaultGrant{Request: got,
+		Typed: prep.Identity().Fingerprint(), Vault: vault, Name: "prod", Waits: true, Now: 1}))
 
 	// 3: the machine takes the answer, signs in, pins the owner's account (Init) and accepts the vault (step 4).
 	ready, _, err := anon.TakeMachineResponse(ctx, req.Machine, poll)
@@ -159,6 +151,68 @@ func TestMachineOverNetwork(t *testing.T) {
 	if _, err := m.Secrets(ctx, ms, "prod"); !errors.Is(err, machine.ErrExpired) {
 		t.Fatalf("outage after the TTL: %v", err)
 	}
+}
+
+// cutEnvelope is a connection that breaks off before the machine's envelope.
+type cutEnvelope struct{ devicelayer.Conn }
+
+func (cutEnvelope) PutMachineEnvelope(context.Context, logs.ID, logs.ID, uint64, []byte) (uint64, error) {
+	return 0, client.ErrUnavailable
+}
+
+// TestMachineBrokenOffAndRemoved (05 MA-5): a grant that broke off after its entry is completed by a second run, and a removal
+// ends the machine's access and leaves the owner a vault with a new key.
+func TestMachineBrokenOffAndRemoved(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	a := w.newAccount("alice")
+	l := a.d.Log()
+	vault, err := a.e.CreateVault(ctx, a.d, logs.VaultSecrets, nil)
+	ok(t, err)
+	_, err = a.e.SyncVault(ctx, vault)
+	ok(t, err)
+	a.writeIn(vault, logs.NewID(), &items.Plain{Type: items.TypeAPIKey, Title: "ssh-ca",
+		Fields: []items.Field{{Kind: items.KindAPIKey, Value: "s3cr3t"}}})
+	prep, err := machine.Prepare(bytes.Repeat([]byte{0x25}, 32))
+	ok(t, err)
+	req, err := prep.Request("broker")
+	ok(t, err)
+	ok(t, a.s.OpenMachineWindow(ctx))
+	_, err = w.cl.Anonymous().CreateMachineRequest(ctx, l.Account(), req.Machine, []byte(req.Encode()))
+	ok(t, err)
+	grant := devicelayer.VaultGrant{Request: req, Typed: req.Fingerprint(), Vault: vault, Name: "broker", Waits: true, Now: 1}
+	layer := &devicelayer.Session{Eng: a.e, D: a.d, Conn: cutEnvelope{a.s}}
+	if err := layer.GrantVault(ctx, a.s, grant); !errors.Is(err, client.ErrUnavailable) {
+		t.Fatalf("broken off: %v", err)
+	}
+	layer.Conn = a.s
+	ok(t, layer.GrantVault(ctx, a.s, grant))
+
+	m, err := machine.Init(ctx, machine.InitParams{Store: sync.NewMemStore(), Prepared: prep, Server: w.url, Account: l.Account(),
+		Trust: crypto.Fingerprint(l.GenesisKid()), TTL: 3600, Now: func() uint64 { return 1_900_000_000 },
+		Dial: func(id *machine.Identity) (sync.Transport, error) {
+			return w.cl.SignInMachine(ctx, l.Account(), id.ID(), id.Keys())
+		}})
+	ok(t, err)
+	ms, err := w.cl.SignInMachine(ctx, l.Account(), req.Machine, prep.Identity().Keys())
+	ok(t, err)
+	envs, err := ms.MachineEnvelopes(ctx, vault)
+	ok(t, err)
+	r, err := m.AcceptFrom(ctx, ms, "broker", vault, envs)
+	ok(t, err)
+	if len(r.Entry.Secrets) != 1 || r.Entry.Secrets[0].Name != "ssh-ca" {
+		t.Fatalf("secrets %+v", r.Entry.Secrets)
+	}
+
+	epoch := a.e.VaultLog(vault).Epoch()
+	ok(t, layer.RemoveMachine(ctx, a.s, req.Machine, []logs.ID{vault}))
+	if _, err := ms.GetHeads(ctx, vault, 0); !errors.Is(err, client.ErrUnauthenticated) {
+		t.Fatalf("a removed machine: %v", err)
+	}
+	if got := a.e.VaultLog(vault); got.Epoch() != epoch+1 || len(devicelayer.Readers(got)) != 0 {
+		t.Fatalf("epoch %d after %d, readers %d", got.Epoch(), epoch, len(devicelayer.Readers(got)))
+	}
+	a.writeIn(vault, logs.NewID(), note("after"))
 }
 
 // TestMachineRevoked: a revoked machine cannot sign in and its session ends; a machine of another account is

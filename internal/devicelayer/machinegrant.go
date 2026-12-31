@@ -42,8 +42,8 @@ func reads(vl *logs.VaultLog, id logs.ID) bool {
 }
 
 // GrantVault registers and pins the machine whose fingerprint the user typed (MA-1), appends the grant (VL-3), gives it access
-// at the server (MA-5) and, if it waits, answers its request. If an earlier run broke off after the grant and the machine still
-// waits, a new key of the vault brings it the envelope that it lacks.
+// at the server (MA-5) and, if it waits, answers its request. A machine that reads the vault and still waits lacks the envelope
+// of a run that broke off, which only a new grant brings: the old one is revoked first.
 func (s *Session) GrantVault(ctx context.Context, m MachineDesk, g VaultGrant) error {
 	id, bundle := g.Request.Machine, g.Request.Bundle
 	if err := machine.MatchFingerprint(g.Typed, bundle.Kid()); err != nil {
@@ -55,26 +55,22 @@ func (s *Session) GrantVault(ctx context.Context, m MachineDesk, g VaultGrant) e
 	if err := s.Eng.PinMachine(id, bundle.Kid()); err != nil {
 		return err
 	}
-	var envelope func() error
-	switch {
-	case !reads(s.Eng.VaultLog(g.Vault), id):
-		seq, sealed, err := s.appendGrant(ctx, g)
-		if err != nil {
+	if reads(s.Eng.VaultLog(g.Vault), id) {
+		if !g.Waits {
+			return ErrMachineReads
+		}
+		if _, err := s.RevokeFrom(ctx, g.Vault, []logs.ID{id}); err != nil {
 			return err
 		}
-		envelope = func() error {
-			_, err := s.Conn.PutMachineEnvelope(ctx, g.Vault, id, seq, sealed)
-			return err
-		}
-	case g.Waits:
-		envelope = func() error { return s.Eng.RotateVault(ctx, s.D, g.Vault) }
-	default:
-		return ErrMachineReads
+	}
+	seq, envelope, err := s.appendGrant(ctx, g)
+	if err != nil {
+		return err
 	}
 	if err := m.GrantMachine(ctx, g.Vault, id); err != nil {
 		return err
 	}
-	if err := envelope(); err != nil || !g.Waits {
+	if _, err := s.Conn.PutMachineEnvelope(ctx, g.Vault, id, seq, envelope); err != nil || !g.Waits {
 		return err
 	}
 	answer, _ := cbor.Marshal(VaultAnswer{Vault: g.Vault}) // fixed types always encode

@@ -39,8 +39,8 @@ func (m *serverDesk) CompleteMachineRequest(_ context.Context, _ logs.ID, answer
 	return m.call("complete")
 }
 
-// TestGrantVault (05 MA-5): nothing happens before the fingerprint matches; a grant that broke off is completed while the
-// machine waits, and the machine then has an envelope for the vault's newest key.
+// TestGrantVault (05 MA-5): nothing happens before the fingerprint matches; a grant that broke off is replaced while the
+// machine waits, and only then.
 func TestGrantVault(t *testing.T) {
 	w := newWorld(t)
 	s, r := w.session(), asking(t, "broker")

@@ -185,6 +185,10 @@ Du tippst den Fingerabdruck ab, den Schritt 2 gezeigt hat. Das Format von `--sec
 Einträge musst du selbst zuletzt gespeichert haben (spec/23 AG-9): Hat ein anderes Mitglied einen Eintrag geändert, prüfe
 ihn und speichere ihn mit `item edit` noch einmal; vorher lehnt `agent register` ihn ab.
 
+**Rechte ändern:** in der Desktop-App oder in der Android-App unter „Sicherheit“ → „KI-Agenten“: Zugriffe hinzufügen,
+ändern und entfernen, Ablauf setzen. Fragt ein Agent nach etwas, das er nicht darf, zeigen das die Android-App unter
+„Anfragen von Agenten“ und `symbolon agent list`.
+
 Erneutes `agent register` für dieselbe Maschine und denselben Tresor ersetzt den Eintrag; ein zweiter Eintrag in einem
 anderen Tresor wird abgelehnt, weil Anfragen dann mehrdeutig wären (AG-6a).
 

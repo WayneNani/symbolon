@@ -6,8 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.symbolon.android.core.AgentHint
+import space.symbolon.android.core.AgentRule
 import space.symbolon.android.ui.FakeBackend.Companion.agentInfo
 import space.symbolon.android.ui.FakeBackend.Companion.proxyRequest
+import space.symbolon.android.ui.FakeBackend.Companion.agentRefusal
 import space.symbolon.android.ui.FakeBackend.Companion.sshRequest
 import space.symbolon.android.ui.FakeBackend.Companion.totpRequest
 
@@ -25,7 +27,7 @@ class AgentTextsTest {
         assertEquals("5 min", Texts.agentWindow(r))
         assertEquals("90 min", Texts.agentWindow(r.copy(windowSeconds = 5400)))
         assertEquals("12 h", Texts.agentWindow(r.copy(windowSeconds = 43200)))
-        assertEquals("„Release-Tag v1.4.0 pushen“", Texts.agentPurpose(r))
+        assertEquals("„Release-Tag v1.4.0 pushen“", Texts.agentPurpose(r.purpose))
         assertEquals("Fingerabdruck B4NK-7Q2M-XW3C-9TJD-5ZPF-6HRA-8EGV", Texts.agentFingerprint(r.agentFingerprint))
         assertEquals("Forgejo token (Feld token)", Texts.agentSecret(r.copy(field = "token")))
         assertEquals("alle Anfragen an jedes genannte Ziel", Texts.agentAllowed(r.copy(allow = emptyList())).single())
@@ -38,7 +40,7 @@ class AgentTextsTest {
         assertEquals("Klartext an den Agenten: er kann den Wert auch anderswo verwenden", Texts.agentMode(r))
         assertTrue(Texts.agentAllowedNote(r)!!.startsWith("nur ein Hinweis"))
         assertNull(Texts.agentAllowedNote(r.copy(allow = emptyList())))
-        assertEquals("keine", Texts.agentPurpose(r))
+        assertEquals("keine", Texts.agentPurpose(r.purpose))
         assertEquals("1 min", Texts.agentWindow(r))
     }
 
@@ -98,22 +100,62 @@ class AgentTextsTest {
     @Test
     fun listOfAgents() {
         val a = agentInfo
-        assertEquals("Aktiv", Texts.agentState(a))
-        assertEquals("Abgelaufen", Texts.agentState(a.copy(state = "expired")))
-        assertEquals("Widerrufen", Texts.agentState(a.copy(state = "revoked")))
-        assertEquals("Tresor Privat", Texts.agentPlace(a))
-        assertEquals("Tresor Privat · gültig bis bald", Texts.agentPlace(a.copy(expiresAt = "bald")))
-        assertEquals("Forgejo token → api.forgejo.example.org, höchstens 12 h je Freigabe", Texts.agentMayAsk(a.secrets[0]))
-        assertEquals("Eintrag für „db“ fehlt → db.example.org, höchstens 5 min je Freigabe",
-            Texts.agentMayAsk(a.secrets[1].copy(secret = "")))
-        val (title, body, action) = Texts.revokeAgentQuestion(a)
+        assertEquals("2 Zugriffe · ohne Ablauf", AgentTexts.row(a))
+        assertEquals("1 Zugriff · bis bald", AgentTexts.row(a.copy(secrets = a.secrets.take(1), expiresAt = "bald")))
+        assertEquals("Abgelaufen am bald", AgentTexts.row(a.copy(state = "expired", expiresAt = "bald")))
+        assertEquals("Widerrufen", AgentTexts.row(a.copy(state = "revoked")))
+        assertEquals("nie", AgentTexts.expires(a))
+        assertEquals("api.forgejo.example.org\nhöchstens 12 h", AgentTexts.access(a.secrets[0]))
+        assertEquals("Eintrag für „db“ fehlt", AgentTexts.name(a.secrets[1].copy(secret = "")))
+        assertEquals("Datenbank (Einmalcode)", AgentTexts.name(a.secrets[1].copy(totp = true)))
+        assertEquals("Datenbank (Feld PIN)", AgentTexts.name(a.secrets[1].copy(field = "PIN")))
+        val (title, body, action) = AgentTexts.revokeQuestion(a)
         assertEquals("„claude-ci“ widerrufen?", title)
         assertTrue(body.endsWith("Ändere sie dort, wo sie gelten: Datenbank"))
         assertEquals("Widerrufen", action)
-        assertTrue(Texts.revokeAgentQuestion(a.copy(secrets = listOf(a.secrets[1].copy(secret = "")))).second.endsWith(": db"))
-        assertFalse(Texts.revokeAgentQuestion(a.copy(secrets = a.secrets.take(1))).second.contains("kennt er weiter"))
-        assertEquals("Eintrag entfernen", Texts.revokeAgentQuestion(a.copy(state = "revoked")).third)
-        assertEquals("„claude-ci“ ist widerrufen.", Texts.agentRevoked(a))
-        assertEquals("Eintrag von „claude-ci“ ist im Papierkorb.", Texts.agentRevoked(a.copy(state = "revoked")))
+        assertTrue(AgentTexts.revokeQuestion(a.copy(secrets = listOf(a.secrets[1].copy(secret = "")))).second.endsWith(": db"))
+        assertFalse(AgentTexts.revokeQuestion(a.copy(secrets = a.secrets.take(1))).second.contains("kennt er weiter"))
+        assertEquals("Eintrag entfernen", AgentTexts.revoke(a.copy(state = "revoked")))
+        assertEquals("„claude-ci“ ist widerrufen.", AgentTexts.revoked(a))
+        assertEquals("Eintrag von „claude-ci“ ist im Papierkorb.", AgentTexts.revoked(a.copy(state = "revoked")))
+    }
+
+    /** A question says what the agent gets and what it loses, and nothing that stays the same. */
+    @Test
+    fun changesOfAnAccess() {
+        val (tok, db) = agentInfo.secrets
+        assertEquals(emptyList<String>(), AgentTexts.changes(tok, tok))
+        assertEquals(listOf("+ Neue Adresse: a.example.org", "− Adresse entfällt: api.forgejo.example.org",
+            "− Kürzer: höchstens 15 min statt 12 h", "+ Der Agent bekommt den Wert selbst und kann ihn auch anderswo benutzen."),
+            AgentTexts.changes(tok, tok.copy(hosts = listOf("a.example.org"), windowSeconds = 900, plain = true)))
+        val get = listOf(AgentRule(listOf("GET"), "/a"))
+        assertEquals(listOf("+ Länger: höchstens 1 h statt 5 min", "− Erlaubt sind nur noch: GET /a"),
+            AgentTexts.changes(db, db.copy(windowSeconds = 3_600, allow = get)))
+        assertEquals(listOf("+ Jeder Aufruf ist erlaubt. Bisher nur: GET /a"), AgentTexts.changes(db.copy(allow = get), db))
+        assertEquals(listOf("• Erlaubt sind jetzt: GET, POST /b. Bisher: GET /a"),
+            AgentTexts.changes(db.copy(allow = get), db.copy(allow = listOf(AgentRule(listOf("GET", "POST"), "/b")))))
+        assertEquals(listOf("• Fragt jetzt nach: Datenbank (Einmalcode)", "• Der Agent fragt danach unter „neu“ statt „db“."),
+            AgentTexts.changes(db, db.copy(totp = true, handle = "neu")))
+        assertTrue(AgentTexts.changes(db, db.copy(plain = false)).single().startsWith("− Der Agent bekommt den Wert nicht mehr selbst."))
+
+        val (title, body, yes) = AgentTexts.question(AgentConfirm.Save(agentInfo, null, tok.copy(allow = get)))
+        assertEquals("Zugriff erlauben?" to "Erlauben", title to yes)
+        assertTrue(body, body.contains("+ Darf neu fragen nach: Forgejo token für api.forgejo.example.org, höchstens 12 h. " +
+            "Den Wert sieht er nicht. Erlaubt sind nur: GET /a."))
+        assertTrue(AgentTexts.question(AgentConfirm.Save(agentInfo, null, db)).second.contains("Den Wert bekommt er selbst."))
+        assertTrue(AgentTexts.question(AgentConfirm.Remove(agentInfo, db)).second.contains("kennt er weiter"))
+        assertFalse(AgentTexts.question(AgentConfirm.Remove(agentInfo, tok)).second.contains("kennt er weiter"))
+        assertEquals("„claude-ci“ läuft dann in 30 Tagen ab. Bisher: nie.", AgentTexts.question(AgentConfirm.Expire(agentInfo, 30)).second)
+        assertEquals("„claude-ci“ läuft dann nie ab. Bisher: nie.", AgentTexts.question(AgentConfirm.Expire(agentInfo, 0)).second)
+    }
+
+    @Test
+    fun refusedRequests() {
+        assertEquals("Forgejo token", AgentTexts.wanted(agentRefusal))
+        assertEquals("„x“", AgentTexts.wanted(agentRefusal.copy(handle = "x", secret = "")))
+        val whys = listOf("host", "plain", "secret").map { AgentTexts.why(agentRefusal.copy(reason = it)) }
+        assertEquals(3, whys.toSet().size)
+        assertTrue(whys.all { it.endsWith("Es wurde nichts herausgegeben.") })
+        assertEquals(3, (0..2).map(AgentTexts::requestsHint).toSet().size)
     }
 }

@@ -156,9 +156,14 @@ func TestAgentList(t *testing.T) { // spec/23 AG-5
 		a.ExpiresAt != "" || a.Secrets.Len() != 3 || a.Secrets.Get(3) != nil {
 		t.Fatalf("agent %+v", a)
 	}
-	if got := *a.Secrets.Get(1); got != (AgentSecret{Handle: "otp", Secret: "pypi login", Destination: "pypi.org", Plain: true,
-		WindowSeconds: 120}) {
+	got := *a.Secrets.Get(1)
+	item := got.ItemID
+	got.ItemID, got.Allow = "", nil
+	if got != (AgentSecret{Handle: "otp", Secret: "pypi login", Destination: "pypi.org", Plain: true, WindowSeconds: 120, TOTP: true}) || item == "" {
 		t.Fatalf("secret %+v", got)
+	}
+	if s := a.Secrets.Get(0); s.Allow.Len() != 1 || s.Allow.Get(0).Path != "/api/v1/repos/**" || !a.Secrets.Get(2).Broker {
+		t.Fatalf("secrets %+v", a.Secrets)
 	}
 	must(t, app.MoveToTrash(a.ID))
 	l, err = app.Agents()
@@ -170,6 +175,64 @@ func TestAgentList(t *testing.T) { // spec/23 AG-5
 	if _, err := app.Agents(); err == nil {
 		t.Fatal("agents of a locked app")
 	}
+}
+
+// TestAgentRights: the app chooses an item, lets the agent ask for it, and takes it back.
+func TestAgentRights(t *testing.T) {
+	s := newAgentScene(t)
+	app := s.p.app
+	agentNow := func() *Agent {
+		t.Helper()
+		l, err := app.Agents()
+		must(t, err)
+		return l.Get(0)
+	}
+	a := agentNow()
+	cs, err := app.AgentChoices(a.VaultID)
+	must(t, err)
+	if cs.Len() != 2 || cs.Get(2) != nil {
+		t.Fatalf("%d choices", cs.Len())
+	}
+	tok, otp := cs.Get(0), cs.Get(1)
+	if tok.Title != "forgejo token" || tok.TOTP || tok.Foreign || tok.FieldCount() != 2 || tok.Field(2) != nil ||
+		*tok.Field(0) != (AgentField{}) || !otp.TOTP || !otp.Field(0).Short && len("pw-not-a-secret") < agent.MinProxyValue {
+		t.Fatalf("choices %+v %+v", tok, otp)
+	}
+	d := NewAgentSecretDraft("git", tok.ItemID, "", false, false, 600)
+	d.AddHost("git.example.org")
+	d.AddRule("GET,POST", "/repos/**")
+	must(t, app.SetAgentSecret(a.ID, a.Revision, "", d))
+	wantCode(t, app.SetAgentSecret(a.ID, a.Revision, "git", d), vaultapp.CodeChanged)
+	wantCode(t, app.SetAgentSecret(a.ID, a.Revision, "git", nil), vaultapp.CodeInvalid)
+	a = agentNow()
+	git := a.Secrets.Get(1)
+	if a.Secrets.Len() != 4 || git.Handle != "git" || git.Destination != "git.example.org" || git.WindowSeconds != 600 ||
+		git.Allow.Len() != 1 || git.Allow.Get(0).Methods.Len() != 2 {
+		t.Fatalf("added %+v", git)
+	}
+	s.w.ask(s.m, agent.Params{Handle: "git", Hosts: []string{"git.example.org"}, Mode: agent.ModeProxy, Window: 60})
+	if got := s.requests(); len(got) != 1 || got[0].Secret != "forgejo token" {
+		t.Fatalf("requests %+v", got)
+	}
+	wantCode(t, app.RemoveAgentSecret(a.ID, a.Revision, ""), vaultapp.CodeInvalid)
+	must(t, app.RemoveAgentSecret(a.ID, a.Revision, "git"))
+	if got := s.requests(); len(got) != 0 {
+		t.Fatalf("still allowed: %+v", got)
+	}
+	l, err := app.AgentRequests()
+	must(t, err)
+	if r := l.Refused(); r.Len() != 1 || r.Get(1) != nil || *r.Get(0) != (AgentRefusal{AgentID: a.ID, Agent: "claude-ci", Handle: "git",
+		Destination: "git.example.org", Reason: "secret"}) {
+		t.Fatalf("refused %+v", r)
+	}
+	a = agentNow()
+	must(t, app.SetAgentExpiry(a.ID, a.Revision, 30))
+	if agentNow().ExpiresAt == "" {
+		t.Fatal("no end")
+	}
+	app.Lock()
+	_, err = app.AgentChoices(a.VaultID)
+	wantCode(t, err, vaultapp.CodeLocked)
 }
 
 func TestAgentRequestsAndDecisions(t *testing.T) { // spec/23 §5, AG-9, AG-10, AG-11, AG-16, AG-20, AG-23, AG-24, AG-27

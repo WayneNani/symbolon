@@ -175,14 +175,17 @@ private fun CardRow(modifier: Modifier, content: @Composable RowScope.() -> Unit
     Arrangement.spacedBy(4.dp), Alignment.CenterVertically, content,
 )
 
-/** A row that opens something: what, why, and how much waits there, or [more] than that. */
+/** A row that opens something: what, why, what to mind ([caution]), and how much waits there, or [more] than that. */
 @Composable
-internal fun Entry(icon: ImageVector, title: String, hint: String = "", count: Int = 0, more: Boolean = false, open: () -> Unit) {
+internal fun Entry(
+    icon: ImageVector, title: String, hint: String = "", count: Int = 0, more: Boolean = false, caution: String = "", open: () -> Unit,
+) {
     CardRow(Modifier.clickable(role = Role.Button, onClick = open)) {
         Tile(MaterialTheme.colorScheme.primaryContainer) { Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer) }
         Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (hint.isNotEmpty()) Small(hint)
+            if (caution.isNotEmpty()) Text(caution, color = warn, style = MaterialTheme.typography.bodySmall)
         }
         if (count > 0) Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (more) "$count+" else "$count") }
         Icon(Icons.next, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -199,7 +202,7 @@ internal fun ValueRow(
     content: @Composable RowScope.() -> Unit = {},
 ) = CardRow(Modifier) {
     Column(Modifier.weight(1f)) {
-        Small(label)
+        if (label.isNotEmpty()) Small(label)
         Text(value, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
             color = if (large) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge)

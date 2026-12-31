@@ -543,8 +543,8 @@ Koppeln (1.3), danach mit Fingerabdruck oder Geräte-PIN entsperren. Der Geräte
   neuer Login angelegt oder das Passwort eines Logins mit derselben Adresse und demselben Benutzernamen ersetzt
   werden soll. Die Adresse des neuen Logins ist genau das Ziel der Anfrage (`https://host` oder
   `androidapp://<paket>`), so dass er später nur dort angeboten wird.
-- **Reiter** unten: „Tresor“, „Teilen“, „Sicherheit“ und „Konto“. Darin: Anfragen von Agenten, KI-Agenten (ansehen und
-  widerrufen), Meldungen, Sicherheitsbericht (mehrfach verwendete, schwache und alte Passwörter, Geräte und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
+- **Reiter** unten: „Tresor“, „Teilen“, „Sicherheit“ und „Konto“. Darin: Anfragen von Agenten, KI-Agenten (Rechte
+  ändern, widerrufen), Meldungen, Sicherheitsbericht (mehrfach verwendete, schwache und alte Passwörter, Geräte und Recovery-Codes; keine Leak-Prüfung), Transparenzprotokoll, Papierkorb, Geteilte
   Links, Gerät hinzufügen (Code eintippen oder den QR-Code des neuen Geräts mit der Kamera scannen), Anmeldung bei
   Organisationen (IdP im Browser, wenn die Richtlinie einer Organisation es verlangt), Einstellungen (Sperre nach
   Leerlauf 1–60 min, Zwischenablage 10–120 s, nur für dieses Gerät). Im Eintrag: Bearbeiten, Verlauf (Versionen

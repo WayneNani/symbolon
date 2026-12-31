@@ -447,11 +447,11 @@ func (b *Bindings) GetAgentRequests() ([]AgentApproval, error) {
 	if err := b.ready(); err != nil {
 		return nil, err
 	}
-	vs, err := b.app.agentRequests(context.Background())
+	rs, err := b.app.agentRequests(context.Background())
 	if err != nil {
 		return nil, codeOf(err)
 	}
-	return vs, nil
+	return rs.Open, nil
 }
 
 // AnswerAgentRequest decides the agent request the dialog showed (its id and hash): "approve" or "deny" (spec/23

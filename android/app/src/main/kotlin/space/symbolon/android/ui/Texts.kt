@@ -6,9 +6,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import space.symbolon.android.core.AccountChange
 import space.symbolon.android.core.AgentHint
-import space.symbolon.android.core.AgentInfo
 import space.symbolon.android.core.AgentRequest
-import space.symbolon.android.core.AgentSecretInfo
 import space.symbolon.android.core.Alert
 import space.symbolon.android.core.BrokenChain
 import space.symbolon.android.core.CreatedLink
@@ -717,55 +715,13 @@ object Texts {
 
     private fun wholeMinutes(seconds: Int): Int = maxOf(1, Math.round(seconds / 60.0).toInt())
 
-    private fun window(seconds: Int): String {
+    internal fun window(seconds: Int): String {
         val minutes = wholeMinutes(seconds)
         return if (minutes % 60 == 0) "${minutes / 60} h" else "$minutes min"
     }
 
-    // The account's agents (spec/23 AG-5; ui/src/i18n/de-agents.ts).
-
-    const val AGENT_LIST_TITLE = "KI-Agenten"
-    const val AGENT_LIST_HINT = "Agenten fragen dich, bevor sie ein Geheimnis benutzen. Hier siehst du, wonach sie fragen " +
-        "dürfen, und nimmst ihnen den Zugang."
-    const val AGENT_LIST_EMPTY = "Kein Agent eingerichtet."
-    const val AGENT_SEES = "Agent sieht den Wert"
-
-    fun agentState(a: AgentInfo): String = when (a.state) {
-        "revoked" -> "Widerrufen"
-        "expired" -> "Abgelaufen"
-        else -> "Aktiv"
-    }
-
-    fun agentPlace(a: AgentInfo): String =
-        "Tresor ${a.vault}" + (if (a.expiresAt.isEmpty()) "" else " · gültig bis ${time(a.expiresAt)}")
-
-    fun agentMayAsk(s: AgentSecretInfo): String =
-        s.secret.ifEmpty { "Eintrag für „${s.handle}“ fehlt" } + " → ${s.destination}, höchstens " +
-            "${window(s.windowSeconds)} je Freigabe"
-
-    fun agentRevoke(a: AgentInfo): String = if (a.state == "revoked") "Eintrag entfernen" else "Widerrufen"
-
-    fun revokeAgentQuestion(a: AgentInfo): Triple<String, String, String> {
-        if (a.state == "revoked") {
-            return Triple("Eintrag von „${a.name}“ entfernen?", "Er kommt in den Papierkorb.", agentRevoke(a))
-        }
-        val seen = a.secrets.filter { it.plain }.joinToString(", ") { it.secret.ifEmpty { it.handle } }
-        return Triple(
-            "„${a.name}“ widerrufen?",
-            "Der Agent kann nichts mehr anfragen. Eine Freigabe, die noch läuft, endet in der Regel innerhalb von 5 " +
-                "Minuten, ohne Verbindung zum Server nach höchstens einer Stunde. " +
-                "Der Eintrag des Agenten kommt in den Papierkorb." +
-                (if (seen.isEmpty()) "" else "\n\nWerte, die der Agent selbst bekommen hat, kennt er weiter. Ändere sie " +
-                    "dort, wo sie gelten: $seen"),
-            agentRevoke(a),
-        )
-    }
-
-    fun agentRevoked(a: AgentInfo): String =
-        if (a.state == "revoked") "Eintrag von „${a.name}“ ist im Papierkorb." else "„${a.name}“ ist widerrufen."
-
     /** The purpose, quoted: it is the agent's claim (shown with [AGENT_PURPOSE_NOTE]). */
-    fun agentPurpose(r: AgentRequest): String = if (r.purpose.isEmpty()) "keine" else "„${r.purpose}“"
+    fun agentPurpose(purpose: String): String = if (purpose.isEmpty()) "keine" else "„$purpose“"
 
     /** How many more requests wait after the one shown. */
     fun agentMore(n: Int): String? = when {

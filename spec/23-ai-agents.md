@@ -219,7 +219,7 @@ of this section.
 
 ## 4. Decision
 
-- AG-9 (checks on the device, in order; any failure refuses the request and the human is not asked): the device has not
+- AG-9 (checks on the device, in order; any failure refuses the request and the human is not asked, AG-31): the device has not
   decided a request with the listed id already (07 CS-20; `sync.ErrAgentDecided`); a record of the listed machine id
   exists (AG-6) and is not expired; the bundle the server lists for the machine (`ListMachines`) has the record's `kid`;
   the envelope opens with the device's identity keys of the current epoch against that bundle and exactly `ctx_req` of
@@ -251,6 +251,12 @@ of this section.
   release another (another allowed secret, `plain` mode, the longest window). The hash binds the account, the
   agent's machine id, the request id and every parameter (§3). The desktop dialog is keyed by the hash, so a
   request swapped while the dialog is open is shown as a new dialog (approval armed anew).
+- AG-31 (refused requests): a request that opened under the record's bundle but asks for a handle, a host or a mode the
+  record does not allow (`agent.ErrNotAllowed`) may be shown as refused, so that the human learns why the agent gets
+  nothing. It never raises a dialog or a notification, is not shown beside a request that waits for a decision, and
+  cannot be decided (AG-10). What it asked for is the agent's own statement: a client may lead from it to the agent's
+  record, but takes nothing over from the request into the record, or an agent could write its own rights and leave the
+  human only a "yes". Any other refused request is not shown there: nothing proves that the agent made it.
 - AG-27 (confirmation code): `confirm_code = Base32(H(LABEL("agent-confirm-code") ‖ request_hash)[0:5])`, the 40
   bits as 8 Crockford Base32 symbols (the alphabet of 01 §10) in two groups of 4 joined by `-`, for example
   `K7F3-QX9M` (`agent.ConfirmCode`). The agent side computes it over the request it sealed, once
@@ -415,8 +421,13 @@ request stays open and that request (its `request_hash`) is not shown again unti
 agent's fingerprint under its name and the confirmation code (AG-27) with the note to compare it with the agent's
 output ("Bestätigungscode … vergleiche ihn mit der Ausgabe des Agenten").
 
-The Android app (OI-243) decides with the same logic (`mobile.AgentRequests` lists every request that passed AG-9,
-`mobile.DecideAgent` decides by id and `request_hash` and answers `changed` for another request under the id, nothing
+The Android app changes what an existing agent may ask for as the desktop app does, one secret or the expiry at a time
+(`mobile.SetAgentSecret`, `RemoveAgentSecret`, `SetAgentExpiry`): only the secret named is written anew and checked
+(AG-6a), and only over the revision of the record the human saw (`changed` otherwise). Each change is saved after a question
+that names what the agent gains and loses. A new agent and the secrets of a broker are set up elsewhere.
+
+The Android app (OI-243) decides with the same logic (`mobile.AgentRequests` lists every request that passed AG-9, and
+beside them the refused ones of AG-31; `mobile.DecideAgent` decides by id and `request_hash` and answers `changed` for another request under the id, nothing
 decided). A ping only starts the normal sync (17 NT-12):
 
 - While the app is unlocked, a sync after a ping that finds an open request posts one notification (fixed id) with the

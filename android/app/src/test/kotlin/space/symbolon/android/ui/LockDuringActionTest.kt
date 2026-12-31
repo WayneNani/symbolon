@@ -144,6 +144,10 @@ class LockDuringActionTest {
             go { openContact("c1") }
         }
         fun family() = go { openOrgs() }
+        fun agent() {
+            go { openAgentList() }
+            go { openAgent(agentInfo.id) }
+        }
         fun emergency() = go { openEmergency() }
         fun links() = go { openLinks() }
         fun devices() = go { openDevices() }
@@ -184,6 +188,11 @@ class LockDuringActionTest {
     private val forks: FakeBackend.() -> Unit = {
         extraAlerts = listOf(FakeBackend.parted, FakeBackend.partedVault, FakeBackend.lost)
         reuploaded = Reuploaded(1, listOf(ReuploadFailure("Haushalt", "write-lost")), "integrity")
+    }
+
+    private val agents: FakeBackend.() -> Unit = {
+        agentList = listOf(agentInfo)
+        agentChoices = FakeBackend.agentChoices
     }
 
     private val requests: FakeBackend.() -> Unit = {
@@ -285,9 +294,11 @@ class LockDuringActionTest {
         },
         Case("confirmDevice", backend = { confirmed = false }) { vm.confirmDevice() },
         Case("openAgentList", backend = { agentList = listOf(agentInfo) }) { vm.openAgentList() },
-        Case("confirm", { go { openAgentList() }; vm.askRevokeAgent(agentInfo.id) }, { agentList = listOf(agentInfo) }) {
-            vm.confirm()
-        },
+        Case("openAgent", { go { openAgentList() } }, agents) { vm.openAgent(agentInfo.id) },
+        Case("confirm", { agent(); vm.askRevokeAgent() }, agents) { vm.confirm() },
+        Case("confirm", { agent(); vm.askExpireAgent(30) }, agents) { vm.confirm() },
+        Case("pickAccess", { agent() }, agents) { vm.pickAccess() },
+        Case("openAccess", { agent() }, agents) { vm.openAccess(agentInfo.secrets[0]) },
         Case("openWaiting", backend = { waiting = strangers }) { vm.openWaiting() },
         Case("moreWaiting", { waiting() }, { waiting = strangers }) { vm.moreWaiting() },
         Case("acceptOwner", { waiting(); vm.askAcceptOwner("aaaaaaaa01") }, { waiting = strangers }) {

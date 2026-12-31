@@ -6,12 +6,21 @@ const StateLocked = "locked"
 const StateUnlocked = "unlocked"
 func (*AccountHistory).Get(int) (*PastAuthority)
 func (*AccountHistory).Len() (int)
+func (*AgentChoice).Field(int) (*AgentField)
+func (*AgentChoice).FieldCount() (int)
+func (*AgentChoiceList).Get(int) (*AgentChoice)
+func (*AgentChoiceList).Len() (int)
 func (*AgentList).Get(int) (*Agent)
 func (*AgentList).Len() (int)
+func (*AgentRefusalList).Get(int) (*AgentRefusal)
+func (*AgentRefusalList).Len() (int)
 func (*AgentRequestList).Get(int) (*AgentRequest)
 func (*AgentRequestList).Len() (int)
+func (*AgentRequestList).Refused() (*AgentRefusalList)
 func (*AgentRuleList).Get(int) (*AgentRule)
 func (*AgentRuleList).Len() (int)
+func (*AgentSecretDraft).AddHost(string) ()
+func (*AgentSecretDraft).AddRule(string, string) ()
 func (*AgentSecretList).Get(int) (*AgentSecret)
 func (*AgentSecretList).Len() (int)
 func (*AlertList).Get(int) (*Alert)
@@ -29,6 +38,7 @@ func (*App).AddAttachment(string, int, string) (*Attachment, error)
 func (*App).AddContact(string) (*Contact, error)
 func (*App).AddSecurityKey(string, string, bool) (error)
 func (*App).AdmitMember(string, string, string, string) (error)
+func (*App).AgentChoices(string) (*AgentChoiceList, error)
 func (*App).AgentHints() ([]byte, error)
 func (*App).AgentRequests() (*AgentRequestList, error)
 func (*App).Agents() (*AgentList, error)
@@ -109,6 +119,7 @@ func (*App).ReceivePairingQR(string) (*PairingRequest, error)
 func (*App).RegisterPush(string, []byte, []byte) (error)
 func (*App).ReleaseOrg(string) (error)
 func (*App).ReleaseVault(string) (error)
+func (*App).RemoveAgentSecret(string, string, string) (error)
 func (*App).RemoveAttachment(string, string) (error)
 func (*App).RemoveDevice(string) (error)
 func (*App).RemoveMember(string, string) (*Approval, error)
@@ -133,6 +144,8 @@ func (*App).RevokeShareLink(string) (error)
 func (*App).SaveAttachment(string, string, int) (error)
 func (*App).SaveToPersonal(string, *ItemDraft) (string, error)
 func (*App).SecurityReport() (*SecurityReport, error)
+func (*App).SetAgentExpiry(string, string, int) (error)
+func (*App).SetAgentSecret(string, string, string, *AgentSecretDraft) (error)
 func (*App).SetFavorite(string, bool) (error)
 func (*App).SetMemberRole(string, string, string) (*Approval, error)
 func (*App).SetOrgGroup(string, string, string, string, string) (error)
@@ -263,6 +276,7 @@ func (*WaitingVaultList).Get(int) (*WaitingVault)
 func (*WaitingVaultList).Len() (int)
 func (*WitnessList).Get(int) (*Witness)
 func (*WitnessList).Len() (int)
+func NewAgentSecretDraft(string, string, string, bool, bool, int) (*AgentSecretDraft)
 func NewItemDraft(string, string, string) (*ItemDraft)
 func NewRequestLinkDraft(string, string, int, int) (*RequestLinkDraft)
 func NewShareLinkDraft(int, int, bool, bool) (*ShareLinkDraft)
@@ -289,14 +303,20 @@ type AccessRequest struct {VaultID string; RequestID string; Hash string; Accoun
 type Account struct {Handle string; Server string; Device string}
 type AccountFork struct {Since string; Own *ForkChangeList; Served *ForkChangeList; Resolved bool; Resolvable bool; Signers *ForkSignerList}
 type AccountHistory struct {Head string; Own string}
-type Agent struct {ID string; Name string; Fingerprint string; Vault string; State string; ExpiresAt string; Secrets *AgentSecretList}
+type Agent struct {ID string; Name string; Fingerprint string; Vault string; VaultID string; Revision string; State string; ExpiresAt string; Secrets *AgentSecretList}
+type AgentChoice struct {ItemID string; Title string; TOTP bool; Foreign bool}
+type AgentChoiceList struct {}
+type AgentField struct {Name string; Short bool}
 type AgentHint struct {Agent string; Handle string; Destination string; Purpose string}
 type AgentList struct {}
+type AgentRefusal struct {AgentID string; Agent string; Handle string; Secret string; Destination string; Reason string; Purpose string}
+type AgentRefusalList struct {}
 type AgentRequest struct {ID string; Hash string; Confirm string; Agent string; AgentFingerprint string; Secret string; Field string; Handle string; Destination string; Mode string; WindowSeconds int; Allow *AgentRuleList; Broker string; SSHKey string; TOTP bool; Purpose string; RequestedAt string}
 type AgentRequestList struct {}
 type AgentRule struct {Methods *StringList; Path string}
 type AgentRuleList struct {}
-type AgentSecret struct {Handle string; Secret string; Destination string; Plain bool; WindowSeconds int}
+type AgentSecret struct {Handle string; Secret string; Destination string; Plain bool; WindowSeconds int; ItemID string; Field string; TOTP bool; Broker bool; Allow *AgentRuleList}
+type AgentSecretDraft struct {}
 type AgentSecretList struct {}
 type Alert struct {ID string; Kind string; Severity string; Name string; Vault string; Detail string; Changes *ChangeList; Own string; Named string; Entries *StringList; At string; Until string; Decision string; Request *AccessRequest}
 type AlertList struct {}

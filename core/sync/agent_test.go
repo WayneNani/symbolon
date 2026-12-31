@@ -194,6 +194,9 @@ func TestAgentRefusals(t *testing.T) { // AG-6, AG-9
 		if !errors.Is(vs[i].Err, e) {
 			t.Errorf("view %d: %v, want %v", i, vs[i].Err, e)
 		}
+		if shown := vs[i].Refused != nil; shown != (e == agent.ErrNotAllowed) || shown && (vs[i].Request != nil || vs[i].Refused.Handle != "unknown-handle") {
+			t.Errorf("view %d: refused %v", i, vs[i].Refused)
+		}
 	}
 	// A refused request is not decided.
 	_, err := s.x.e.DecideAgent(s.w.ctx, s.relay, s.x.d, []logs.ID{s.x.vault}, vs[1].Server.ID, logs.Hash{}, true)

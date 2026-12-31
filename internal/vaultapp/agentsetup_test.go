@@ -343,3 +343,67 @@ func TestAgentChoices(t *testing.T) {
 	_, err = x.b.GetAgentChoices(vault.String())
 	wantCode(t, err, CodeNotFound)
 }
+
+// TestChangeAgentSecret: the phone changes one secret at a time and leaves the others as they are, also one whose item is
+// gone. Nothing is written over a record that changed since.
+func TestChangeAgentSecret(t *testing.T) {
+	w, x := paired(t)
+	w.agentOf(t)
+	_, err := x.b.SyncNow()
+	must(t, err)
+	m := NewMobile(x.app)
+	now := func() AgentView {
+		t.Helper()
+		list, err := x.b.GetAgents()
+		must(t, err)
+		return list[0]
+	}
+	a := now()
+	before := a.Secrets
+	item := x.token(a.VaultID, "GitHub")
+	d := &AgentSecretDraft{Handle: "github", ItemID: item, Hosts: []string{"api.github.com"}, WindowSeconds: 900}
+	must(t, m.ChangeAgentSecret(a.ID, a.Revision, "", d))
+	for _, err := range []error{m.ChangeAgentSecret(a.ID, a.Revision, "github", nil), m.SetAgentExpiry(a.ID, a.Revision, 30)} {
+		wantCode(t, err, CodeChanged)
+	}
+	a = now()
+	if len(a.Secrets) != len(before)+1 || a.Name != "claude-ci" || a.ExpiresAt != "" {
+		t.Fatalf("added %+v", a)
+	}
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "", d), CodeInvalid)       // the handle is taken
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "none", nil), CodeInvalid) // no such secret
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: "github", ItemID: item, WindowSeconds: 900}),
+		CodeInvalid) // no host
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: before[0].Handle, Broker: true}), CodeInvalid)
+	wantCode(t, m.ChangeAgentSecret("", "", "", d), CodeNotFound)
+	wantCode(t, m.SetAgentExpiry(a.ID, a.Revision, maxExpiresDays+1), CodeInvalid)
+	if now().Revision != a.Revision {
+		t.Fatal("a refused change was written")
+	}
+
+	must(t, x.b.MoveToTrash(before[0].ItemID)) // does not hold up a change of the other one
+	d.Handle, d.Hosts, d.Plain = "gh", append(d.Hosts, "github.com"), true
+	must(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", d))
+	a = now()
+	i := slices.IndexFunc(a.Secrets, func(s AgentSecretView) bool { return s.Handle == "gh" })
+	if len(a.Secrets) != len(before)+1 || i < 0 || a.Secrets[i].Destination != "api.github.com, github.com" || !a.Secrets[i].Plain ||
+		a.Secrets[i].WindowSeconds != 900 || slices.ContainsFunc(a.Secrets, func(s AgentSecretView) bool { return s.Handle == "github" }) {
+		t.Fatalf("changed %+v", a.Secrets)
+	}
+	must(t, m.SetAgentExpiry(a.ID, a.Revision, 30))
+	if a = now(); a.ExpiresAt == "" {
+		t.Fatal("no end")
+	}
+	for _, s := range before {
+		must(t, m.ChangeAgentSecret(a.ID, a.Revision, s.Handle, nil))
+		a = now()
+	}
+	if len(a.Secrets) != 1 || a.Secrets[0].Handle != "gh" || a.ExpiresAt == "" {
+		t.Fatalf("removed %+v", a)
+	}
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "gh", nil), CodeInvalid) // the last one
+	must(t, m.SetAgentExpiry(a.ID, a.Revision, 0))
+	if now().ExpiresAt != "" {
+		t.Fatal("still an end")
+	}
+}

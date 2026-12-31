@@ -3,6 +3,7 @@ package sync
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/WayneNani/symbolon/core/account"
@@ -40,11 +41,13 @@ type AgentListing struct {
 // AgentRequestView is a listed request as this device checked it (AG-9): the opened request (nil when Err is
 // set), the agent record that allows it, the secret it names, the title of the secret's item and the window a
 // decision grants (for a TOTP secret at most: the decision also ends it with the code's period, AG-24). Only a view
-// without Err may be shown for a decision (AG-10).
+// without Err may be shown for a decision (AG-10). Refused is the opened request of a view whose Err is
+// agent.ErrNotAllowed: the agent sealed it, its record does not allow it. It is for display only (AG-31).
 type AgentRequestView struct {
 	Server  AgentListing
 	Request *agent.Request
 	Err     error
+	Refused *agent.Request
 	Agent   agent.Found
 	Secret  items.AgentSecret
 	Title   string
@@ -146,6 +149,9 @@ func (e *Engine) checkAgent(ctx context.Context, at AgentTransport, d *account.D
 		return err
 	}
 	s, err := agent.Check(f.Record, r, e.now())
+	if errors.Is(err, agent.ErrNotAllowed) {
+		v.Refused = r
+	}
 	if err != nil {
 		return err
 	}

@@ -40,7 +40,7 @@ object PushSync {
             if (e.code == ErrorCode.LOCKED) return PushOutcome(true, hinted(backend, store))
         }
         val open = try {
-            backend.agentRequests().firstOrNull()
+            backend.agentRequests().open.firstOrNull()
         } catch (_: BackendException) {
             null
         }

@@ -309,7 +309,7 @@ interface VaultBackend {
     // (AG-9) and releases value, grant or one-time code itself; the app never sees one.
 
     /** The open agent requests this device checked and did not decide yet, oldest first; not user activity. */
-    fun agentRequests(): List<AgentRequest>
+    fun agentRequests(): AgentRequests
 
     /**
      * Approves or denies the request shown, named by [id] and [hash]. [ErrorCode.CHANGED]: another request under the
@@ -322,6 +322,21 @@ interface VaultBackend {
 
     /** Revokes an agent of [agents] at the server and moves its record to the trash. */
     fun revokeAgent(agentId: String)
+
+    /** What an agent may be allowed to ask for in a vault, by title; never a value. */
+    fun agentChoices(vaultId: String): List<AgentChoice>
+
+    /**
+     * Lets an agent ask for [secret] in place of its secret with the [handle], "" for a new one. Like the next two it
+     * changes the record at [revision], the one shown: [ErrorCode.CHANGED] if there is another one by now.
+     */
+    fun setAgentSecret(agentId: String, revision: String, handle: String, secret: AgentSecretInfo)
+
+    /** Takes a secret from an agent; the last one stays ([ErrorCode.INVALID]). */
+    fun removeAgentSecret(agentId: String, revision: String, handle: String)
+
+    /** Ends an agent after so many days, 0 never. */
+    fun setAgentExpiry(agentId: String, revision: String, days: Int)
 
     // Vaults, contacts and sharing (spec/05 §8, §9).
 
@@ -473,19 +488,52 @@ data class AgentInfo(
     val state: String,
     val expiresAt: String,
     val secrets: List<AgentSecretInfo>,
+    val vaultId: String,
+    val revision: String,
 )
 
-/** A secret an agent may ask for: [secret] is "" for an item that is gone; [plain]: the agent may get the value itself. */
+/**
+ * A secret an agent may ask for: [secret] is "" for an item that is gone; [plain]: the agent may get the value itself. It
+ * is [field] ("" for the value) of [itemId], or its one-time code ([totp]); a secret of a [broker] has no item.
+ */
 data class AgentSecretInfo(
     val handle: String,
     val secret: String,
-    val destination: String,
+    val hosts: List<String>,
     val plain: Boolean,
     val windowSeconds: Int,
+    val itemId: String = "",
+    val field: String = "",
+    val totp: Boolean = false,
+    val broker: Boolean = false,
+    val allow: List<AgentRule> = emptyList(),
 )
+
+/** An item an agent may be allowed to ask for. [foreign]: somebody else changed it last, so no agent gets it (AG-9). */
+data class AgentChoice(val itemId: String, val title: String, val fields: List<AgentField>, val totp: Boolean, val foreign: Boolean)
+
+/** A field of an [AgentChoice], "" for the value of the item. [short]: only the agent itself can get it (PX-12). */
+data class AgentField(val name: String, val short: Boolean)
 
 /** An allow rule of an agent's secret (spec/23 AG-16): methods and a path pattern. */
 data class AgentRule(val methods: List<String>, val path: String)
+
+/** The open agent requests: [open] may be decided, [refused] only shown (spec/23 AG-31). */
+data class AgentRequests(val open: List<AgentRequest>, val refused: List<AgentRefusal> = emptyList())
+
+/**
+ * An open request the agent's record does not allow. [secret] is "" for a [handle] the record does not have. [reason] is what
+ * it lacks: "secret", "host" or "plain". What the agent asked for and its [purpose] are its own statement.
+ */
+data class AgentRefusal(
+    val agentId: String,
+    val agent: String,
+    val handle: String,
+    val secret: String,
+    val destination: String,
+    val reason: String,
+    val purpose: String,
+)
 
 /**
  * An open agent request as this device checked it (spec/23 AG-10). Everything but [purpose] is authenticated by the

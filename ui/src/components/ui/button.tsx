@@ -6,6 +6,7 @@ const variants = {
   primary: 'bg-accent text-accent-ink border-transparent hover:opacity-90',
   outline: 'bg-panel text-ink border-line hover:bg-side',
   ghost: 'bg-transparent text-ink border-transparent hover:bg-side',
+  quiet: 'border-transparent', // the caller sets the colours (IconButton)
   danger: 'bg-bad-soft text-bad border-transparent hover:opacity-90',
 } as const;
 

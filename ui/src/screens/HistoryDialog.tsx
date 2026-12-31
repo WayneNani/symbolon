@@ -12,6 +12,7 @@ import {
   type SignInKind,
 } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
+import { RevealButton } from '../components/iconbutton';
 import { Icon } from '../components/icons';
 import { useFailure } from '../components/toast';
 import { Badge } from '../components/ui/badge';
@@ -279,14 +280,7 @@ function DiffRow({
       </span>
       <span>
         {entry.secret && !hidden && (
-          <Button
-            size="sm"
-            aria-pressed={shown}
-            aria-label={shown ? t('detail.hideLabel', { label }) : t('detail.showLabel', { label })}
-            onClick={toggle}
-          >
-            {shown ? t('detail.hide') : t('detail.show')}
-          </Button>
+          <RevealButton name={label} shown={shown} onClick={toggle} />
         )}
       </span>
     </li>

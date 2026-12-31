@@ -13,6 +13,7 @@ import {
   type ItemType,
   type VaultSummary,
 } from '../backend/types';
+import { IconButton, RevealButton } from '../components/iconbutton';
 import { Icon } from '../components/icons';
 import { Suggestions } from '../components/suggestions';
 import { Button } from '../components/ui/button';
@@ -353,40 +354,31 @@ function EditorForm({ mode, vaults, tags: tagNames, places, onSaved, onUnread }:
                       />
                     )}
                     {field.concealed && (
-                      <Button
-                        size="sm"
-                        className="mt-1"
-                        aria-pressed={visible}
-                        aria-label={visible ? t('detail.hideLabel', { label }) : t('detail.showLabel', { label })}
+                      <RevealButton
+                        name={label}
+                        shown={visible}
                         onClick={() => {
                           toggleShown(field.key);
                         }}
-                      >
-                        {visible ? t('detail.hide') : t('detail.show')}
-                      </Button>
+                      />
                     )}
                     {field.kind === 'password' && (
-                      <Button
-                        size="sm"
-                        className="mt-1"
-                        aria-label={t('editor.generateLabel', { label })}
+                      <IconButton
+                        icon="renew"
+                        label={t('editor.generateLabel', { label })}
                         onClick={() => {
                           generate(field.key);
                         }}
-                      >
-                        {t('editor.generate')}
-                      </Button>
+                      />
                     )}
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={t('editor.removeLabel', { label })}
+                    <IconButton
+                      icon="trash"
+                      tone="bad"
+                      label={t('editor.removeLabel', { label })}
                       onClick={() => {
                         setFields(fields.filter((other) => other.key !== field.key));
                       }}
-                    >
-                      <Icon name="trash" />
-                    </Button>
+                    />
                   </div>
                 </div>
               );

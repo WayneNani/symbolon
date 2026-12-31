@@ -466,7 +466,7 @@ neu.
 
 Die Seitenleiste „Anfragen und Links“ zeigt den **Eingang** der Anfrage-Links (spec/18): Einsendungen sind nicht
 bestätigt (jeder mit dem Link kann etwas schicken), Steuer- und Richtungszeichen erscheinen als `\uXXXX`, verborgene
-Werte nur nach „Zeigen“ (30 s, wie im Eintrag). „Übernehmen“ legt nach Rückfrage einen neuen Eintrag im Zieltresor an
+Werte nur nach einem Klick auf das Auge (30 s, wie im Eintrag). „Übernehmen“ legt nach Rückfrage einen neuen Eintrag im Zieltresor an
 und löscht die Einsendung beim Server, „Verwerfen“ löscht sie ohne Übernahme; doppelte (vom Server wiederholte) und
 beschädigte Einsendungen sind markiert. Darunter: Anfrage-Links anlegen (Zweck, Felder, Zieltresor, Gültigkeit,
 Anzahl, optional Passwort) und widerrufen, Freigabe-Links widerrufen. Einen **Freigabe-Link** legt „Per Link teilen“
@@ -763,7 +763,7 @@ Linux-Desktop mit GNOME-Schlüsselbund:
    lässt die App gesperrt. `systemd-inhibit --list` zeigt „Symbolon“ mit `sleep` und `delay` (auch im Flatpak); nach
    einem Ruhezustand ist die App gesperrt und der Eintrag wieder da.
 5. `seahorse`: Sammlung „Symbolon“ ist nach dem Entsperren der App wieder gesperrt.
-6. Ein Eintrag mit einem Link: „Öffnen“ startet den System-Browser; ein Link im Inhalt (Notiz) navigiert die Webview
+6. Ein Eintrag mit einem Link: Das Symbol neben der Webseite startet den System-Browser; ein Link im Inhalt (Notiz) navigiert die Webview
    nicht.
 7. Zweiter Start: es entsteht kein zweiter Prozess auf demselben Datenverzeichnis (Single-Instance-Sperre von Wails).
 8. SSH-Agent: In einem SSH-Schlüssel „Bei jedem Entsperren laden“ wählen; `SSH_AUTH_SOCK=… ssh-add -L` zeigt den

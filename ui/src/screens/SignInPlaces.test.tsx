@@ -43,9 +43,9 @@ describe('SignInPlaces', () => {
     expect(key.getByText('3 Konten')).toBeTruthy();
     expect(key.getByText('bei 1 der einzige Weg')).toBeTruthy();
     expect(key.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      'BankPasskey, ohne PasswortÖffnen',
-      'ForgejoSecurity Key, zweiter FaktorÖffnen',
-      'MailPasskey, ohne Passworteinziger WegÖffnen',
+      'BankPasskey, ohne Passwort',
+      'ForgejoSecurity Key, zweiter Faktor',
+      'MailPasskey, ohne Passworteinziger Weg',
     ]);
     expect(key.details.open).toBe(false);
     expect(place('YubiKey B').queryByText(/einzige/)).toBeNull();

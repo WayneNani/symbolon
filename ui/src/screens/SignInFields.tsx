@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SIGN_IN_KINDS, type SignInKind, type SignInWay } from '../backend/types';
+import { IconButton } from '../components/iconbutton';
 import { Icon } from '../components/icons';
 import { Button } from '../components/ui/button';
 import { Input, Select } from '../components/ui/input';
@@ -51,17 +52,15 @@ export function SignInFields({ ways, places, onChange }: { ways: SignInWay[]; pl
                   change(index, { where });
                 }}
               />
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={t('signin.editor.remove', { n })}
+              <IconButton
+                icon="trash"
+                tone="bad"
+                label={t('signin.editor.remove', { n })}
                 onClick={() => {
                   setActive(null);
                   onChange(ways.filter((_, i) => i !== index));
                 }}
-              >
-                <Icon name="trash" />
-              </Button>
+              />
             </div>
           </div>
         );

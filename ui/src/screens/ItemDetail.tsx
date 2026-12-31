@@ -12,6 +12,7 @@ import {
 } from '../backend/types';
 import { Avatar, EmptyState, ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
+import { CopyButton, IconButton, RevealButton } from '../components/iconbutton';
 import { Icon } from '../components/icons';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
@@ -102,6 +103,7 @@ function Detail({
             size="icon"
             aria-pressed={item.favorite}
             aria-label={item.favorite ? t('detail.unfavorite') : t('detail.favorite')}
+            data-tip={item.favorite ? t('detail.unfavorite') : t('detail.favorite')}
             onClick={toggleFavorite}
           >
             <Icon name="star" className={cn(item.favorite && 'fill-current text-warn')} />
@@ -116,7 +118,7 @@ function Detail({
                 <Icon name="edit" />
                 {t('detail.edit')}
               </Button>
-              <Button size="icon" aria-label={t('detail.trash')} onClick={moveToTrash}>
+              <Button size="icon" aria-label={t('detail.trash')} data-tip={t('detail.trash')} onClick={moveToTrash}>
                 <Icon name="trash" />
               </Button>
             </>
@@ -236,17 +238,14 @@ function Fields({ item, onTag, onPlace }: { item: ItemDetail } & Pick<ItemDetail
         {item.urls.map((url, index) => (
           <Row key={url} label={t('detail.url')}>
             <dd className="m-0 truncate text-accent">{url}</dd>
-            <dd className="m-0 flex gap-1.5">
-              <Button
-                size="sm"
-                aria-label={t('detail.openLabel', { url })}
+            <dd className="m-0 flex gap-0.5">
+              <IconButton
+                icon="external"
+                label={t('detail.openLabel', { url })}
                 onClick={() => {
                   backend.openUrl(item.id, index).catch(fail);
                 }}
-              >
-                <Icon name="external" className="size-3" />
-                {t('detail.open')}
-              </Button>
+              />
             </dd>
           </Row>
         ))}
@@ -393,26 +392,22 @@ function Attachments({ item, editable, onReload }: { item: ItemDetail; editable:
                   {t('attachment.meta', { mediaType: file.mediaType, size: size(file.size) })}
                 </span>
               </span>
-              <Button
-                size="sm"
-                aria-label={t('attachment.saveLabel', { name: file.name })}
+              <IconButton
+                icon="download"
+                label={t('attachment.saveLabel', { name: file.name })}
                 onClick={() => {
                   save(file);
                 }}
-              >
-                {t('attachment.save')}
-              </Button>
+              />
               {editable && (
-                <Button
-                  size="sm"
-                  variant="danger"
-                  aria-label={t('attachment.removeLabel', { name: file.name })}
+                <IconButton
+                  icon="trash"
+                  tone="bad"
+                  label={t('attachment.removeLabel', { name: file.name })}
                   onClick={() => {
                     remove(file);
                   }}
-                >
-                  {t('attachment.remove')}
-                </Button>
+                />
               )}
             </li>
           ))}
@@ -425,7 +420,7 @@ function Attachments({ item, editable, onReload }: { item: ItemDetail; editable:
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[120px_1fr_auto] items-center gap-2.5 border-b border-line px-3.5 py-[11px] last:border-b-0">
+    <div className="grid grid-cols-[120px_1fr_auto] items-center gap-2.5 border-b border-line min-h-[49px] py-2 pr-2.5 pl-3.5 last:border-b-0">
       <dt className="text-[12.5px] text-muted">{label}</dt>
       {children}
     </div>
@@ -447,7 +442,6 @@ function FieldRow({
 }) {
   const { t } = useI18n();
   const backend = useBackend();
-  const notify = useToast();
   const fail = useFailure();
   const label = field.label ?? t(`kind.${field.kind}`);
   const shown = revealed !== undefined;
@@ -463,31 +457,16 @@ function FieldRow({
     }, fail);
   };
 
-  const copy = () => {
-    backend.copyField(itemId, field.id).then((result) => {
-      notify(t('detail.copied', { label, seconds: result.clearsAfterSeconds }));
-    }, fail);
-  };
-
   return (
     <Row label={label}>
       <dd className={cn('m-0 min-w-0 break-all whitespace-pre-wrap', mono && 'font-mono text-[13.5px]')}>
         {field.concealed ? <Concealed value={revealed} /> : field.value}
       </dd>
-      <dd className="m-0 flex gap-1.5">
+      <dd className="m-0 flex gap-0.5">
         {field.concealed && (
-          <Button
-            size="sm"
-            aria-pressed={shown}
-            aria-label={shown ? t('detail.hideLabel', { label }) : t('detail.showLabel', { label })}
-            onClick={toggle}
-          >
-            {shown ? t('detail.hide') : t('detail.show')}
-          </Button>
+          <RevealButton name={label} shown={shown} onClick={toggle} />
         )}
-        <Button size="sm" aria-label={t('detail.copyLabel', { label })} onClick={copy}>
-          {t('detail.copy')}
-        </Button>
+        <CopyButton name={label} copy={() => backend.copyField(itemId, field.id)} />
       </dd>
     </Row>
   );
@@ -510,7 +489,6 @@ function Concealed({ value }: { value: string | undefined }) {
 function TotpRow({ itemId }: { itemId: string }) {
   const { t } = useI18n();
   const backend = useBackend();
-  const notify = useToast();
   const fail = useFailure();
   const [code, setCode] = useState<TotpCode | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -548,21 +526,13 @@ function TotpRow({ itemId }: { itemId: string }) {
     };
   }, [backend, itemId, expired, fail]);
 
-  const copy = () => {
-    backend.copyTotpCode(itemId).then((result) => {
-      notify(t('detail.copied', { label: t('detail.totp'), seconds: result.clearsAfterSeconds }));
-    }, fail);
-  };
-
   return (
     <Row label={t('detail.totp')}>
       <dd className="m-0 flex items-center gap-2.5 font-mono text-[13.5px]">
         {code === null ? '––– –––' : <TotpValue code={code} now={now} />}
       </dd>
-      <dd className="m-0 flex gap-1.5">
-        <Button size="sm" aria-label={t('detail.copyLabel', { label: t('detail.totp') })} onClick={copy}>
-          {t('detail.copy')}
-        </Button>
+      <dd className="m-0 flex gap-0.5">
+        <CopyButton name={t('detail.totp')} copy={() => backend.copyTotpCode(itemId)} />
       </dd>
     </Row>
   );

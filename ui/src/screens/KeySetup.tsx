@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { AccountBackend, KeySetup, SetupKey } from '../backend/account-types';
 import { errorCode, type BackendErrorCode } from '../backend/types';
+import { IconButton } from '../components/iconbutton';
 import { RenameDialog } from '../components/rename';
 import { Button } from '../components/ui/button';
 import { useI18n, type MessageKey } from '../i18n';
@@ -167,26 +168,23 @@ export function KeySetupStep({
                     </span>
                     {!key.confirmed && !open && <span className="ml-2 text-xs text-warn">{t('setup.key.accepted')}</span>}
                   </span>
-                  <Button
-                    size="sm"
-                    aria-label={t('rename.label', { name })}
+                  <IconButton
+                    icon="edit"
+                    label={t('rename.label', { name })}
                     disabled={busy}
                     onClick={() => {
                       setNaming({ key, added: false });
                     }}
-                  >
-                    {t('rename.title')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    aria-label={t('settings.securityKey.removeLabel', { name })}
+                  />
+                  <IconButton
+                    icon="trash"
+                    tone="bad"
+                    label={t('settings.securityKey.removeLabel', { name })}
                     disabled={busy}
                     onClick={() => {
                       run(() => account.removeSetupKey(key.id), onSetup);
                     }}
-                  >
-                    {t('settings.securityKey.remove')}
-                  </Button>
+                  />
                 </span>
                 {open && (
                   <span className="flex flex-col gap-1.5 rounded-lg border border-line bg-warn-soft px-3 py-2">

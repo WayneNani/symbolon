@@ -97,6 +97,11 @@ func TestRegisterAgent(t *testing.T) {
 	bad("no end to keep but -2", func(d *AgentDraft) { d.ExpiresDays = -2 }, CodeInvalid)
 	bad("too long", func(d *AgentDraft) { d.ExpiresDays = maxExpiresDays + 1 }, CodeInvalid)
 	bad("no vault", func(d *AgentDraft) { d.VaultID = "x" }, CodeNotFound)
+	bad("a second secret that is gone", func(d *AgentDraft) {
+		gone := d.Secrets[0]
+		gone.Handle, gone.ItemID = "gone", itemID(key{vault: x.app.s.vaults[0].id, item: logs.NewID()})
+		d.Secrets = append(d.Secrets[:1:1], gone)
+	}, CodeNotFound)
 	bad("no secrets", func(d *AgentDraft) { d.Secrets = nil }, CodeInvalid)
 	bad("no window", func(d *AgentDraft) { d.Secrets[0].WindowSeconds = 0 }, CodeInvalid)
 	bad("no item", func(d *AgentDraft) { d.Secrets[0].ItemID = "x" }, CodeInvalid)
@@ -188,8 +193,7 @@ func TestRegisterAgentAgain(t *testing.T) {
 	other, err := x.b.CreateVault("Projekt", "shared", "")
 	must(t, err)
 	elsewhere := draft
-	elsewhere.VaultID, elsewhere.Secrets = other, []AgentSecretDraft{draft.Secrets[0]}
-	elsewhere.Secrets[0].ItemID = x.token(other, "GitHub")
+	elsewhere.VaultID = other
 	wantCode(t, x.b.SaveAgent(elsewhere), CodeInvalid)
 	if len(w.net.asking) != 1 {
 		t.Fatal("the machine waits no longer")
@@ -370,8 +374,10 @@ func TestChangeAgentSecret(t *testing.T) {
 	if len(a.Secrets) != len(before)+1 || a.Name != "claude-ci" || a.ExpiresAt != "" {
 		t.Fatalf("added %+v", a)
 	}
-	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "", d), CodeInvalid)       // the handle is taken
-	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "none", nil), CodeInvalid) // no such secret
+	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "", d), CodeInvalid) // the handle is taken
+	for _, h := range []string{"a", "zz"} {                                // no such secret, sorted before and after the others
+		wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, h, nil), CodeInvalid)
+	}
 	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: "github", ItemID: item, WindowSeconds: 900}),
 		CodeInvalid) // no host
 	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", &AgentSecretDraft{Handle: before[0].Handle, Broker: true}), CodeInvalid)
@@ -382,6 +388,10 @@ func TestChangeAgentSecret(t *testing.T) {
 	}
 
 	must(t, x.b.MoveToTrash(before[0].ItemID)) // does not hold up a change of the other one
+	gone := &AgentSecretDraft{Handle: "gone", ItemID: before[0].ItemID, Hosts: []string{"example.org"}, WindowSeconds: 900}
+	if m.ChangeAgentSecret(a.ID, a.Revision, "", gone) == nil || now().Revision != a.Revision {
+		t.Fatal("a new access to an item in the trash")
+	}
 	d.Handle, d.Hosts, d.Plain = "gh", append(d.Hosts, "github.com"), true
 	must(t, m.ChangeAgentSecret(a.ID, a.Revision, "github", d))
 	a = now()

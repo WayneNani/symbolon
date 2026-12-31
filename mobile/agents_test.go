@@ -202,7 +202,10 @@ func TestAgentRights(t *testing.T) {
 	d.AddHost("git.example.org")
 	d.AddRule("GET,POST", "/repos/**")
 	must(t, app.SetAgentSecret(a.ID, a.Revision, "", d))
-	wantCode(t, app.SetAgentSecret(a.ID, a.Revision, "git", d), vaultapp.CodeChanged)
+	for _, err := range []error{app.SetAgentSecret(a.ID, a.Revision, "git", d), app.RemoveAgentSecret(a.ID, a.Revision, "git"),
+		app.SetAgentExpiry(a.ID, a.Revision, 30)} {
+		wantCode(t, err, vaultapp.CodeChanged)
+	}
 	wantCode(t, app.SetAgentSecret(a.ID, a.Revision, "git", nil), vaultapp.CodeInvalid)
 	a = agentNow()
 	git := a.Secrets.Get(1)

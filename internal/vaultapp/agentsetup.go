@@ -264,7 +264,7 @@ func (s *session) changeSecret(vault logs.ID, rec *items.AgentRecord, handle str
 	return err
 }
 
-// changeAgent writes the record that a draft names after change, which gets a copy of it in a vault.
+// changeAgent writes the record that a draft names after change, which gets it with its vault.
 func (s *session) changeAgent(ctx context.Context, d AgentDraft, change func(logs.ID, *items.Plain) error) error {
 	f, err := s.agentRecord(d)
 	if err != nil {
@@ -274,13 +274,11 @@ func (s *session) changeAgent(ctx context.Context, d AgentDraft, change func(log
 	if d.AgentID != "" && logs.Hash(seen.Blob).String() != d.Revision {
 		return CodeChanged
 	}
-	rec := *f.Record
-	rec.Secrets = slices.Clone(rec.Secrets)
-	p := &items.Plain{Type: items.TypeAgent, Title: f.Name, Agent: &rec}
+	p := &items.Plain{Type: items.TypeAgent, Title: f.Name, Agent: f.Record} // decrypted for this call: not shared
 	if err := change(f.Vault, p); err != nil {
 		return err
 	}
-	slices.SortFunc(rec.Secrets, func(a, b items.AgentSecret) int { return cmp.Compare(a.Handle, b.Handle) })
+	slices.SortFunc(p.Agent.Secrets, func(a, b items.AgentSecret) int { return cmp.Compare(a.Handle, b.Handle) })
 	if !p.Valid() {
 		return CodeInvalid // before the machine is registered
 	}
@@ -362,9 +360,7 @@ func (m *Mobile) SetAgentExpiry(agentID, revision string, days int) error {
 }
 
 func (m *Mobile) changeAgent(id, revision string, change func(*session, logs.ID, *items.AgentRecord) error) error {
-	if id == "" {
-		return CodeNotFound // a new agent is set up on a computer
-	}
+	// Without an id it is not found: a new agent is set up on a computer.
 	return m.b.write(func(ctx context.Context, s *session) error {
 		return s.changeAgent(ctx, AgentDraft{AgentID: id, Revision: revision}, func(vault logs.ID, p *items.Plain) error {
 			return change(s, vault, p.Agent)

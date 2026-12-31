@@ -2,15 +2,16 @@ package space.symbolon.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -36,46 +38,53 @@ import space.symbolon.android.core.RecoverySheet
 /** Asks what the user has. */
 @Composable
 fun SetupScreen(vm: AppViewModel) {
-    Heading("Symbolon einrichten")
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Way(AccountTexts.PAIR, "Dieses Handy mit einem Code dazunehmen") { vm.chooseSetup(SetupStep.Pair) } }
-        item { Way(AccountTexts.CREATE, "Ein neues Konto auf einem Server anlegen") { vm.chooseSetup(SetupStep.Create) } }
-        item { Way(AccountTexts.RECOVER, "Zugang ohne ein anderes Gerät") { vm.chooseSetup(SetupStep.Recover) } }
-        item { Way(AccountTexts.KEY, "Per USB anmelden, wenn er schon im Konto steht") { vm.chooseSetup(SetupStep.KeyForm) } }
-    }
-}
-
-@Composable
-private fun Way(title: String, hint: String, choose: () -> Unit) {
-    OutlinedCard(onClick = choose, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Small(hint)
+    LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, contentPadding = PaddingValues(vertical = 24.dp)) {
+        item { Logo() }
+        item { Column(Modifier.padding(top = 18.dp)) { Heading("Willkommen bei Symbolon") } }
+        item { Text(AccountTexts.WELCOME, Modifier.padding(top = 8.dp, bottom = 24.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            Rows {
+                Entry(Icons.plus, AccountTexts.CREATE, "Ein neues Konto auf einem Server anlegen") { vm.chooseSetup(SetupStep.Create) }
+                Entry(Icons.phone, AccountTexts.PAIR, "Dieses Handy mit einem Code dazunehmen") { vm.chooseSetup(SetupStep.Pair) }
+                Entry(Icons.key, AccountTexts.KEY, "Per USB anmelden, wenn er schon im Konto steht") { vm.chooseSetup(SetupStep.KeyForm) }
+                Entry(Icons.paper, AccountTexts.RECOVER, "Zugang ohne ein anderes Gerät") { vm.chooseSetup(SetupStep.Recover) }
+            }
         }
     }
 }
 
 @Composable
 fun SetupSteps(step: SetupStep, deviceName: String, busy: Boolean, vm: AppViewModel) {
-    if (step !is SetupStep.Key) TextButton(onClick = vm::back, enabled = !busy) { Text("Zurück") } // KeyView has its own
-    when (step) {
-        SetupStep.Pair -> AccountForm("Dieses Handy dazunehmen", AccountTexts.PAIR_BODY, "Kopplung starten", null, deviceName, busy) {
-            vm.startPairing(it.server, it.handle, it.device)
-        }
-        SetupStep.Create -> AccountForm("Neues Konto", AccountTexts.CREATE_BODY, "Weiter", AccountTexts.RPID_CREATE, deviceName, busy,
-            invited = true) { vm.startAccount(it.server, it.handle, it.device, it.rpId, it.invite) }
-        SetupStep.Recover -> AccountForm("Konto wiederherstellen", AccountTexts.RECOVER_BODY, "Weiter", AccountTexts.RPID_RECOVER,
-            deviceName, busy) { vm.startRecovery(it.server, it.handle, it.device, it.rpId) }
-        SetupStep.KeyForm -> AccountForm(AccountTexts.KEY_SIGN_IN, AccountTexts.KEY_BODY, "Weiter", AccountTexts.RPID_KEY,
-            deviceName, busy) { vm.startKeySignIn(it.server, it.handle, it.device, it.rpId) }
-        is SetupStep.Key -> {
-            Heading(AccountTexts.KEY_SIGN_IN)
-            KeyView(step.step, AccountTexts.KEY_TOUCH, ready = true, vm::back) { vm.signInWithKey(it) }
-        }
-        is SetupStep.Codes -> CodeSheet(step.sheet, "Konto anlegen", busy) { vm.confirmAccount(it) }
-        is SetupStep.Compare -> CompareScreen(step.fingerprint, busy, vm)
+    val covers = busy && (step is SetupStep.Codes || step is SetupStep.Compare)
+    Covered(covers, if (step is SetupStep.Codes) "Konto wird angelegt …" else "Konto wird wiederhergestellt …", AccountTexts.KEYS_ARISE) {
+        if (step !is SetupStep.Key) BackBar(vm::back, !busy) // KeyView has its own way back
+        SetupPage(step, deviceName, busy, vm)
     }
 }
+
+@Composable
+private fun SetupPage(step: SetupStep, deviceName: String, busy: Boolean, vm: AppViewModel) = when (step) {
+    SetupStep.Pair -> AccountForm("Dieses Handy dazunehmen", AccountTexts.PAIR_BODY, "Kopplung starten", null, deviceName, busy) {
+        vm.startPairing(it.server, it.handle, it.device)
+    }
+    SetupStep.Create -> AccountForm("Neues Konto", AccountTexts.CREATE_BODY, "Weiter", AccountTexts.RPID_CREATE, deviceName, busy,
+        invited = true) { vm.startAccount(it.server, it.handle, it.device, it.rpId, it.invite) }
+    SetupStep.Recover -> AccountForm("Konto wiederherstellen", AccountTexts.RECOVER_BODY, "Weiter", AccountTexts.RPID_RECOVER,
+        deviceName, busy) { vm.startRecovery(it.server, it.handle, it.device, it.rpId) }
+    SetupStep.KeyForm -> AccountForm(AccountTexts.KEY_SIGN_IN, AccountTexts.KEY_BODY, "Weiter", AccountTexts.RPID_KEY,
+        deviceName, busy) { vm.startKeySignIn(it.server, it.handle, it.device, it.rpId) }
+    is SetupStep.Key -> {
+        Heading(AccountTexts.KEY_SIGN_IN)
+        KeyView(step.step, AccountTexts.KEY_TOUCH, ready = true, vm::back) { vm.signInWithKey(it) }
+    }
+    is SetupStep.Codes -> CodeSheet(step.sheet, "Konto anlegen", busy) { vm.confirmAccount(it) }
+    is SetupStep.Compare -> CompareScreen(step.fingerprint, busy, vm)
+}
+
+/** The one thing the screen is for. */
+@Composable
+internal fun MainButton(text: String, enabled: Boolean, act: () -> Unit) =
+    Button(act, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled) { Text(text) }
 
 private data class AccountInput(
     val server: String = "https://",
@@ -112,9 +121,8 @@ private fun AccountForm(
             if (more) item { Small(rpHint) }
         }
         item {
-            Button(onClick = { go(form) },
-                enabled = !busy && form.handle.isNotBlank() && form.device.isNotBlank() && (!invited || form.invite.isNotBlank()),
-            ) { Text(submit) }
+            val filled = form.handle.isNotBlank() && form.device.isNotBlank() && (!invited || form.invite.isNotBlank())
+            MainButton(submit, !busy && filled) { go(form) }
         }
     }
 }
@@ -148,7 +156,7 @@ private fun CompareScreen(fingerprint: String, busy: Boolean, vm: AppViewModel) 
         item { CheckRow(AccountTexts.MATCHES, matches) { matches = it } }
         item { CodeField("Ein Wiederherstellungscode", code) { code = it } }
         item {
-            Button(onClick = { vm.finishRecovery(code) }, enabled = !busy && matches && code.isNotBlank()) { Text("Wiederherstellen") }
+            MainButton("Wiederherstellen", !busy && matches && code.isNotBlank()) { vm.finishRecovery(code) }
         }
         item { Small(AccountTexts.AFTERWARDS) }
     }
@@ -162,20 +170,19 @@ fun CodeSheet(s: RecoverySheet, submit: String, busy: Boolean, confirm: (String)
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text(AccountTexts.CODES_BODY) }
         if (s.replaces > 0) item { Text(AccountTexts.replaces(s.replaces)) }
-        items(s.codes.size) { Text("${it + 1}".padStart(2) + "  ${s.codes[it]}", fontFamily = FontFamily.Monospace) }
+        item {
+            Panel { s.codes.forEachIndexed { i, c -> Text("${i + 1}".padStart(2) + "  $c", fontFamily = FontFamily.Monospace) } }
+        }
         item { Section(AccountTexts.CODES_SHEET) }
-        for ((name, value) in listOf("Server" to s.server, "Konto" to s.handle, "Fingerabdruck" to s.fingerprint,
-            AccountTexts.RPID to s.rpId)) {
-            item {
-                Column {
-                    Small(name)
-                    Text(value, fontFamily = FontFamily.Monospace)
-                }
+        item {
+            Rows {
+                for ((name, value) in listOf("Server" to s.server, "Konto" to s.handle, "Fingerabdruck" to s.fingerprint,
+                    AccountTexts.RPID to s.rpId)) ValueRow(name, value, mono = true)
             }
         }
         item { Small(AccountTexts.CODES_WARNING) }
         item { CodeField(AccountTexts.CODES_TRY, code) { code = it } }
-        item { Button(onClick = { confirm(code) }, enabled = !busy && code.isNotBlank()) { Text(submit) } }
+        item { MainButton(submit, !busy && code.isNotBlank()) { confirm(code) } }
     }
 }
 
@@ -192,7 +199,10 @@ fun KeyView(step: KeyStep, touch: String, ready: Boolean, cancel: () -> Unit, go
         else -> null
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (waiting != null) Text(waiting, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (waiting != null) {
+            CircularProgressIndicator()
+            Text(waiting, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
         if (step.phase == KeyPhase.PLUG) {
             Text(AccountTexts.KEY_PLUG)
             step.problem?.let { Problem(it) }
@@ -207,6 +217,6 @@ fun KeyView(step: KeyStep, touch: String, ready: Boolean, cancel: () -> Unit, go
             // Emptied here: a key that answers at once leads back to this field before it ever left the screen.
             Button(onClick = { go(pin.also { pin = "" }) }, enabled = ready && pin.isNotEmpty()) { Text("Weiter") }
         }
-        OutlinedButton(onClick = cancel) { Text("Abbrechen") }
+        SideButton(onClick = cancel) { Text("Abbrechen") }
     }
 }

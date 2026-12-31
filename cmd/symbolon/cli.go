@@ -201,7 +201,7 @@ func commands() []command {
 		{name: "recover", run: cmdRecover, brief: "join this device with a recovery code"},
 		{name: "unlock", run: cmdUnlock, brief: "unlock --key: join this device with a FIDO2 security key (passkey with PRF)"},
 		{name: "passkey", run: cmdPasskey, brief: passkeyUsage + ": passkeys on FIDO2 security keys (spec/05 §2.1)"},
-		{name: "devices", run: cmdDevices, brief: "devices list|rm|revoke: the account's authorities; rm <id> removes one and rotates, revoke <id> ends an unknown sign-in at the server"},
+		{name: "devices", run: cmdDevices, brief: "devices list|rename|rm|revoke: the account's authorities; rename <id> <name> names one, rm <id> removes one and rotates, revoke <id> ends an unknown sign-in at the server"},
 		{name: "recovery-codes", run: cmdRecoveryCodes, brief: "recovery-codes new: a new set of recovery codes replaces the active one"},
 		{name: "status", run: cmdStatus, brief: "sync and show the state of this device"},
 		{name: "fork", run: cmdFork, brief: "fork [show | accept | resolve | export]: compare, accept or resolve a forked account log"},

@@ -118,7 +118,7 @@ internal suspend fun <T> AppViewModel.answer(a: AppViewModel.Action, s: AlertScr
             throw e
         }
     }
-    if (r != null) done(r) else if (over) say(changed)
+    if (r != null) done(r) else if (over) say(changed, Notice.Kind.ERROR)
     if (over && state.value.screen == s) leaveTo(Screen.Alerts)
     reloadAlerts()
 }

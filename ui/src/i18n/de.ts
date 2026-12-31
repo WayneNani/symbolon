@@ -92,7 +92,7 @@ export const de = {
   'lock.unlock.windows-hello': 'Mit Windows Hello entsperren',
   'lock.unlock.polkit': 'Mit Systemanmeldung entsperren',
   'lock.unlock.security-key': 'Mit Sicherheitsschlüssel entsperren',
-  'lock.unlocking': 'Entsperren …',
+  'lock.unlocking': 'Tresor wird entsperrt …',
   'lock.newState': 'Neu beginnen …',
   'lock.newState.title': 'Mit dem Stand des Servers neu beginnen?',
   'lock.newState.body':
@@ -115,6 +115,9 @@ export const de = {
   'error.retry': 'Erneut versuchen',
   'error.locked': 'Symbolon ist gesperrt.',
   'error.not-found': 'Nicht gefunden. Vielleicht wurde der Eintrag gelöscht.',
+  'error.no-account-key':
+    'Dein Konto hat noch keinen Sicherheitsschlüssel zum Anmelden. Kopple dieses Gerät mit einem anderen Gerät deines Kontos. Danach machst du den Schlüssel unter „Einstellungen“ zum Kontoschlüssel.',
+  'error.not-offered': 'Dein Server bietet das nicht an. Wer ihn betreibt, kann es einschalten.',
   'error.integrity':
     'Die Prüfung ist fehlgeschlagen. Symbolon zeigt diese Daten nicht an, weil sie verändert worden sein könnten.',
   'error.invalid': 'Die Eingaben sind unvollständig oder ungültig.',
@@ -312,6 +315,15 @@ export const de = {
     'Der Anhang wird aus dem Eintrag entfernt. Frühere Versionen im Verlauf enthalten ihn weiterhin, bis der Eintrag endgültig gelöscht wird.',
   'attachment.meta': '{mediaType} · {size}',
 
+  'rename.title': 'Umbenennen',
+  'rename.label': '{name} umbenennen',
+  'rename.added': 'Wie soll der Schlüssel heißen?',
+  'rename.name': 'Name',
+  'rename.save': 'Speichern',
+  'rename.skip': 'Ohne Namen',
+  'rename.invalid': 'Dieser Name ist leer oder zu lang.',
+  'rename.hint.key': 'Zum Beispiel „USB-C am Schlüsselbund“. Der Name steht nur auf diesem Gerät, und du kannst ihn jederzeit ändern.',
+  'rename.hint.account': 'Alle deine Geräte zeigen den neuen Namen. Der Server sieht ihn nicht.',
   'confirm.cancel': 'Abbrechen',
 
   'history.version.files': 'Anhänge von Version {rev}',

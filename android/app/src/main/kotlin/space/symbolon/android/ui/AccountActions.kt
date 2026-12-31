@@ -45,6 +45,9 @@ data class AccountState(
 /** A step of the account that waits for the user's yes. */
 sealed interface AccountConfirm : Confirm {
     data class Remove(val device: DeviceInfo, val removal: DeviceRemoval) : AccountConfirm
+    data class Rename(val device: DeviceInfo) : AccountConfirm {
+        override val input get() = Confirm.Input("Name", device.name, optional = false)
+    }
     data class Delete(val account: Account) : AccountConfirm {
         override val input get() = Confirm.Input("Zur Bestätigung „${account.handle}“ eingeben", expected = account.handle)
     }
@@ -109,6 +112,11 @@ fun AppViewModel.askRemoveDevice(d: DeviceInfo): Job = launch {
     show { if (it.screen == AccountScreen.Devices) it.copy(confirm = AccountConfirm.Remove(d, p)) else it }
 }
 
+/** Asks for another name of [d]. */
+fun AppViewModel.askRenameDevice(d: DeviceInfo) {
+    action().show { if (it.screen == AccountScreen.Devices) it.copy(confirm = AccountConfirm.Rename(d)) else it }
+}
+
 /** Shows the codes of a new set. The old ones hold until one of the new ones was typed back. */
 fun AppViewModel.newCodes(): Job = launch {
     if (state.value.screen != AccountScreen.Devices) return@launch
@@ -130,11 +138,11 @@ fun AppViewModel.confirmCodes(code: String): Job = launch {
         outcome
     }) { backend.confirmRecoveryCodes(code.trim()) }
     if (r != null) {
-        if (!r.stored && r.attemptsLeft > 0) return@launch say(AccountTexts.wrongCode(r.attemptsLeft))
+        if (!r.stored && r.attemptsLeft > 0) return@launch say(AccountTexts.wrongCode(r.attemptsLeft), Notice.Kind.ERROR)
         outcome = if (r.stored) AccountTexts.CODES_STORED else AccountTexts.CODES_KEPT
     }
     // The codes go with the message, so that a lock right now does not call them dropped.
-    say(outcome) { it.copy(account = it.account.copy(codes = null)) }
+    say(outcome, if (r?.stored == true) Notice.Kind.SUCCESS else Notice.Kind.ERROR) { it.copy(account = it.account.copy(codes = null)) }
     show { if (it.screen == AccountScreen.NewCodes) it.copy(screen = AccountScreen.Devices) else it }
     reloadDevices(this)
 }
@@ -145,7 +153,7 @@ internal fun AppViewModel.backFromAccount(a: AppViewModel.Action, s: AccountScre
     if (state.value.busy) return // a code is being checked: its outcome comes first
     account(a) { it.copy(codes = null) }
     leaveTo(AccountScreen.Devices)
-    say(AccountTexts.CODES_KEPT)
+    say(AccountTexts.CODES_KEPT, Notice.Kind.HINT)
     launch { call { backend.discardRecoveryCodes() } }
 }
 
@@ -163,6 +171,9 @@ internal suspend fun AppViewModel.changeAccount(a: AppViewModel.Action, c: Accou
             if (done != null) say(AccountTexts.REMOVED)
             reloadDevices(a) // also after a failure: the server may refuse the device already
         }
+        is AccountConfirm.Rename -> {
+            if (call { backend.renameDevice(c.device.id, typed) } != null) reloadDevices(a)
+        }
         is AccountConfirm.Delete -> deleteAccount(a, typed)
         is AccountConfirm.Unconfirmed -> addKeyAnyway(a, c.name)
     }
@@ -176,6 +187,6 @@ private suspend fun AppViewModel.deleteAccount(a: AppViewModel.Action, typed: St
         return
     }
     showSetup(Screen.Setup)
-    say(if (d.localRemoved) AccountTexts.DELETED else AccountTexts.DELETED_NOT_HERE)
+    if (d.localRemoved) say(AccountTexts.DELETED) else say(AccountTexts.DELETED_NOT_HERE, Notice.Kind.ERROR)
     if (state.value.push != PushStatus.OFF) setPush(false) // its address and keys are for this account
 }

@@ -97,9 +97,18 @@ func TestAccountOnThePhone(t *testing.T) {
 			lost = d.ID
 		}
 	}
+	wantCode(t, q.app.RenameDevice(lost, " "), vaultapp.CodeInvalid)
+	must(t, q.app.RenameDevice(lost, "Verloren"))
+	r, err = q.app.SecurityReport()
+	must(t, err)
+	named := false
+	for i := range r.Devices.Len() {
+		d := r.Devices.Get(i)
+		named = named || d.ID == lost && d.Name == "Verloren" && d.Registered != ""
+	}
 	pre, err := q.app.PreviewDeviceRemoval(lost)
 	must(t, err)
-	if pre.Rotated.Len() != 1 || pre.Rotated.Get(0) != "Haushalt" || pre.Items != 0 {
+	if !named || pre.Registered == "" || pre.Rotated.Len() != 1 || pre.Rotated.Get(0) != "Haushalt" || pre.Items != 0 {
 		t.Fatalf("preview %+v", pre)
 	}
 	_, err = q.app.PreviewDeviceRemoval("zz")

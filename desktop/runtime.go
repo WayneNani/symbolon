@@ -15,6 +15,7 @@ const (
 	lockEvent    = "symbolon:lock"
 	sshEvent     = "symbolon:ssh"
 	browserEvent = "symbolon:browser"
+	touchEvent   = "symbolon:touch"
 	brokenEvent  = "symbolon:broken-chain"
 )
 
@@ -87,6 +88,13 @@ func (r *runtimeShell) emitSSH(attention bool) {
 
 // emitBroken tells the UI that a question about damaged changes of a vault opened or closed (spec/04 HD-12).
 func (r *runtimeShell) emitBroken(attention bool) { r.emitAttention(brokenEvent, attention) }
+
+// emitTouch tells the UI that the security key waits for touch number n of its ceremony; 0: it is done.
+func (r *runtimeShell) emitTouch(n int) {
+	if ctx := r.context(); ctx != nil {
+		runtime.EventsEmit(ctx, touchEvent, n)
+	}
+}
 
 // emitBrowser tells the UI that a browser extension's pairing dialog opened or closed (spec/14 BX-11); the window
 // comes to the front so that the user sees where to type the code.

@@ -73,7 +73,7 @@ func TestUsageTable(t *testing.T) {
 		{"contact"}, {"org", "create"}, {"group", "set", "o"}, {"group", "add", "o", "g", "m"},
 		{"share", "prod"}, {"share", "--with", "bob"}, {"share", "a", "b", "--with", "bob"},
 		{"unshare", "prod"}, {"unshare", "--with", "bob"}, {"unshare", "a", "b", "--with", "bob"},
-		{"vault"}, {"devices", "rm"}, {"devices", "list", "x"}, {"devices", "frob", "x"},
+		{"vault"}, {"devices", "rm"}, {"devices", "rename", "x"}, {"devices", "rm", "x", "y"}, {"devices", "list", "x"}, {"devices", "frob", "x"},
 		{"run", "--env", "prod"}, {"run", "--", "true"}, {"run", "--env", "prod", "--"},
 		{"run", "--env", "prod", "extra", "--", "true"},
 		{"inject", "-o", "x"}, {"inject", "-i", "x"}, {"inject", "-i", "x", "-o", "y", "extra"},

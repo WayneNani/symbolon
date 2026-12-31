@@ -39,7 +39,7 @@ class SecureWindowTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     // A fresh install shows the setup; a paired one (a manual run before) the lock screen.
-    private val firstHeading = hasText("Symbolon einrichten") or hasText("Symbolon ist gesperrt")
+    private val firstHeading = hasText("Willkommen bei Symbolon") or hasText("Symbolon ist gesperrt")
 
     @Test
     fun mainWindowIsSecureAndTheCoreStarts() {

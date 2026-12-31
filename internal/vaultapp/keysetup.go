@@ -46,6 +46,8 @@ const (
 type SetupKey struct {
 	// ID identifies the key for RemoveSetupKey.
 	ID string `json:"id"`
+	// Name is the user's name of the key (NameSetupKey), "" without one.
+	Name string `json:"name"`
 	// Confirmed: the attestation check of 05 SK-4a confirmed the key's origin (KS-14c 3).
 	Confirmed bool `json:"confirmed"`
 	// Model is the model name of a confirmed key, else "".
@@ -91,7 +93,7 @@ func (a *App) keySetup(o *onboarding) KeySetup {
 	out := KeySetup{Keys: []SetupKey{}, Max: maxKeys, Storage: o.storage()}
 	for _, e := range o.keys {
 		c := o.checks[logs.HashOf(e.Credential)]
-		k := SetupKey{ID: e.id(), Confirmed: c.Passed}
+		k := SetupKey{ID: e.id(), Name: o.names[logs.HashOf(e.Credential)], Confirmed: c.Passed}
 		if c.Passed {
 			k.Model = a.cfg.Attestation.Model(c.AAGUID)
 		}
@@ -182,8 +184,30 @@ func (a *App) RemoveSetupKey(id string) (KeySetup, error) {
 	if i < 0 {
 		return KeySetup{}, CodeNotFound
 	}
-	delete(o.checks, logs.HashOf(o.keys[i].Credential))
+	h := logs.HashOf(o.keys[i].Credential)
+	delete(o.checks, h)
+	delete(o.names, h)
 	o.keys = slices.Delete(o.keys, i, i+1)
+	return a.keySetup(o), nil
+}
+
+// NameSetupKey names an anchored key; "" takes the name away.
+func (a *App) NameSetupKey(id, name string) (KeySetup, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	o, err := a.keyOnboarding()
+	if err != nil {
+		return KeySetup{}, err
+	}
+	i := slices.IndexFunc(o.keys, func(e securityKeyRecord) bool { return e.id() == id })
+	if i < 0 {
+		return KeySetup{}, CodeNotFound
+	}
+	name, ok := devicelayer.AuthorityName(name)
+	if !ok && name != "" {
+		return KeySetup{}, CodeInvalid
+	}
+	o.names[logs.HashOf(o.keys[i].Credential)] = name
 	return a.keySetup(o), nil
 }
 
@@ -229,7 +253,7 @@ func (a *App) storeSetup(o *onboarding) (*record, error) {
 	j := setupJournal{V: 1, Invite: o.invite, RPID: o.rp, Storage: o.storage(), Output: devicelayer.JournalOf(o.out),
 		Codes: devicelayer.JournalOf(o.codes), Checks: []keyCheckEntry{}, DeviceOnly: o.deviceOnly}
 	for h, c := range o.checks {
-		j.Checks = append(j.Checks, keyCheckEntry{Credential: h, Check: c})
+		j.Checks = append(j.Checks, keyCheckEntry{Credential: h, Check: c, Name: o.names[h]})
 	}
 	slices.SortFunc(j.Checks, func(x, y keyCheckEntry) int { return bytes.Compare(x.Credential[:], y.Credential[:]) })
 	raw, _ := cbor.Marshal(j) // fixed types always encode
@@ -327,6 +351,7 @@ func (a *App) resumeSetup(ctx context.Context, rec *record, ps, k crypto.Secret,
 	for _, c := range j.Checks {
 		checks[c.Credential] = c.Check
 		marks.deviceOnly[c.Credential] = j.DeviceOnly
+		marks.names[c.Credential] = c.Name
 	}
 	if err := a.resetDirs(); err != nil {
 		return nil, err
@@ -425,6 +450,11 @@ func (b *Bindings) BeginKeySetup(req AccountRequest, deviceOnly bool) (KeySetup,
 // EnrollSetupKey is App.EnrollSetupKey.
 func (b *Bindings) EnrollSetupKey(pin string) (KeySetup, error) {
 	return run(b, func(ctx context.Context) (KeySetup, error) { return b.app.EnrollSetupKey(ctx, pin) })
+}
+
+// NameSetupKey is App.NameSetupKey.
+func (b *Bindings) NameSetupKey(id, name string) (KeySetup, error) {
+	return run(b, func(context.Context) (KeySetup, error) { return b.app.NameSetupKey(id, name) })
 }
 
 // RemoveSetupKey is App.RemoveSetupKey.

@@ -306,9 +306,10 @@ at setup (KS-14g); the app never picks a weaker store on its own;
   authority), the app evaluates `hmac-secret` with the salt of 02 PK-2 over `unlock_input` and derives `K_unlock =
   HKDF(ikm = prf_out, salt = authority_id, info = LABEL("security-key-unlock"), L = 32)`. The sealed copy is the file
   `security-keys` beside the favourites (KS-8), sealed under `K_state`: `[{credential: H(credential_id), check, ?anchor:
-  H(credential_id), ?device_only: true}]`, at most 8 entries; `anchor` is set on an authority entry and names the anchor
+  H(credential_id), ?device_only: true, ?name: text}]`, at most 8 entries; `anchor` is set on an authority entry and names the anchor
   of the same key (KS-14f), `device_only` marks a key the user keeps a lock of this device only (05 §1.1 step 1; the app
-  does not offer step 7 for it). Adding a key writes the copy first and the record second, removing one the record
+  does not offer step 7 for it), `name` is the user's name of a key that is no authority (05 SH-8a), read only while unlocked.
+  The app shows every touch a ceremony waits for and what it is for. Adding a key writes the copy first and the record second, removing one the record
   first; so the copy may hold more entries than the record (a crash between the two writes), never fewer, and the next
   unlock drops the extra ones. A record with entries but without a copy, or with an entry whose check is missing from
   the copy or differs, stops the unlock (`account.ErrSaved`). The AAGUID is shown only while unlocked, from the copy. A

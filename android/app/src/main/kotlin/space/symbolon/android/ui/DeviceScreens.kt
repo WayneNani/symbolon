@@ -7,17 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,26 +74,18 @@ fun AttachmentRows(item: ItemDetail, writable: Boolean, busy: Boolean, vm: AppVi
     if (item.attachments.isEmpty() && (!writable || item.type == "totp")) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SubHeading("Anhänge")
-        for (a in item.attachments) {
-            Row(Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text(a.name)
-                    Small("${a.mediaType} · ${sizeText(a.size)}")
-                }
-                TextButton(
-                    onClick = { platform.saveAttachment(a) }, enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = "„${a.name}“ speichern" },
-                ) { Text("Speichern") }
-                if (writable) {
-                    TextButton(
-                        onClick = { vm.askRemoveAttachment(a.id) }, enabled = !busy,
-                        modifier = Modifier.semantics { contentDescription = "„${a.name}“ entfernen" },
-                    ) { Text("Entfernen") }
+        if (item.attachments.isNotEmpty()) {
+            Rows {
+                for (a in item.attachments) {
+                    ValueRow("${a.mediaType} · ${sizeText(a.size)}", a.name) {
+                        IconAction(Icons.download, "„${a.name}“ speichern", !busy) { platform.saveAttachment(a) }
+                        if (writable) IconAction(Icons.trash, "„${a.name}“ entfernen", !busy) { vm.askRemoveAttachment(a.id) }
+                    }
                 }
             }
         }
         if (writable && item.type != "totp") {
-            OutlinedButton(onClick = platform.pickAttachment, enabled = !busy) { Text("Anhang hinzufügen") }
+            SideButton(onClick = platform.pickAttachment, enabled = !busy) { Text("Anhang hinzufügen") }
         }
     }
 }
@@ -160,16 +147,12 @@ fun AddDeviceScreen(state: UiState, vm: AppViewModel, platform: PlatformActions)
     Heading("Gerät hinzufügen")
     val r = state.pairRequest
     if (r != null) {
-        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Gerät „${r.name}“ zu deinem Konto hinzufügen?")
-                Small("Schlüsselspeicher: ${if (r.storage == "hardware") "Hardware" else "Software"}. Bestätige nur, " +
-                    "wenn du gerade selbst ein Gerät mit diesem Namen einrichtest. Es bekommt Zugriff auf alle deine " +
-                    "Tresore.")
-                Row {
-                    Button(onClick = vm::approvePairing, enabled = !state.busy) { Text("Hinzufügen") }
-                    TextButton(onClick = vm::declinePairing, enabled = !state.busy) { Text("Ablehnen") }
-                }
+        HolderRow("Gerät „${r.name}“ zu deinem Konto hinzufügen?") {
+            Small("Schlüsselspeicher: ${if (r.storage == "hardware") "Hardware" else "Software"}. Bestätige nur, " +
+                "wenn du gerade selbst ein Gerät mit diesem Namen einrichtest. Es bekommt Zugriff auf alle deine Tresore.")
+            Row {
+                Button(onClick = vm::approvePairing, enabled = !state.busy) { Text("Hinzufügen") }
+                TextButton(onClick = vm::declinePairing, enabled = !state.busy) { Text("Ablehnen") }
             }
         }
         return
@@ -183,7 +166,7 @@ fun AddDeviceScreen(state: UiState, vm: AppViewModel, platform: PlatformActions)
         modifier = Modifier.fillMaxWidth())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = { vm.receivePairing(code) }, enabled = !state.busy && code.isNotBlank()) { Text("Weiter") }
-        OutlinedButton(onClick = platform.scan, enabled = !state.busy) { Text("QR-Code scannen") }
+        SideButton(onClick = platform.scan, enabled = !state.busy) { Text("QR-Code scannen") }
     }
 }
 
@@ -204,18 +187,14 @@ fun IdpScreen(state: UiState, vm: AppViewModel, platform: PlatformActions) {
     if (state.idpOrgs.isEmpty()) Text("Keine Organisation verlangt eine Anmeldung.")
     LazyColumn(Modifier.fillMaxSize()) {
         items(state.idpOrgs, key = { it.orgId }) { o ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(o.name)
-                    Small(o.issuer)
-                    Small(Texts.idpLogin(o))
-                }
+            HolderRow(o.name) {
+                Small(o.issuer)
+                Small(Texts.idpLogin(o))
                 TextButton(
                     onClick = { vm.startIdp(o.orgId, platform.browse) }, enabled = !state.busy,
                     modifier = Modifier.semantics { contentDescription = "Für ${o.name} anmelden" },
                 ) { Text("Anmelden") }
             }
-            HorizontalDivider()
         }
         item { TextButton(onClick = vm::cancelIdp, enabled = !state.busy) { Text("Wartende Anmeldung abbrechen") } }
     }

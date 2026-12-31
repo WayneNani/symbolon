@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -19,11 +21,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,12 +32,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,24 +49,12 @@ import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.ErrorCode
 import space.symbolon.android.core.Settings
 import space.symbolon.android.core.SignInWay
+import space.symbolon.android.push.PushStatus
 
 /*
  * The screens of OI-89 and OI-203 (German like the desktop UI). Every button that repeats on a screen says what it
- * acts on (content description), every list entry has a heading or a text that names it, and nothing is an image.
+ * acts on (content description), and every list entry has a heading or a text that names it.
  */
-
-@Composable
-internal fun SubHeading(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-}
-
-@Composable
-internal fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodySmall)
-
-/** Why a step was refused, or a warning before it; TalkBack reads it at once. */
-@Composable
-internal fun Problem(text: String) = Text(text, color = MaterialTheme.colorScheme.error,
-    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
 
 /** A check box with its label as one touch target (TalkBack reads label and state together). */
 @Composable
@@ -81,6 +69,11 @@ internal fun CheckRow(text: String, checked: Boolean, enabled: Boolean = true, s
     }
 }
 
+/** Shows or hides the concealed value [name]. */
+@Composable
+internal fun ShowAction(name: String, shown: Boolean, toggle: () -> Unit) =
+    if (shown) IconAction(Icons.hide, "$name verbergen", act = toggle) else IconAction(Icons.show, "$name anzeigen", act = toggle)
+
 /** A button that opens a menu of choices; [label] names what is chosen, [current] the choice. */
 @Composable
 internal fun <T> Choice(label: String, current: String, options: List<Pair<T, String>>, pick: (T) -> Unit) =
@@ -90,7 +83,10 @@ internal fun <T> Choice(label: String, current: String, options: List<Pair<T, St
 private fun <T> Menu(name: String, description: String, options: List<Pair<T, String>>, pick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
-        OutlinedButton(onClick = { open = true }, Modifier.semantics { contentDescription = description }) { Text(name) }
+        SideButton(onClick = { open = true }, Modifier.semantics { contentDescription = description }) {
+            Text(name, Modifier.weight(1f, fill = false))
+            Icon(Icons.down, null, Modifier.padding(start = 6.dp).size(18.dp))
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for ((value, text) in options) {
                 DropdownMenuItem(text = { Text(text) }, onClick = {
@@ -205,7 +201,7 @@ fun EditorScreen(e: EditorState, state: UiState, vm: AppViewModel) {
                 val others = e.signIn.filterIndexed { j, w -> j != i && w.where.isNotEmpty() }.map { it.where }
                 WayRow(i, way, (state.overview?.places.orEmpty() + others).distinct(), vm)
             }
-            item { OutlinedButton(onClick = { vm.edit { it.addWay() } }) { Text("Anmeldeweg hinzufügen") } }
+            item { SideButton(onClick = { vm.edit { it.addWay() } }) { Text("Anmeldeweg hinzufügen") } }
         }
         item {
             OutlinedTextField(e.notes, { n -> vm.edit { it.copy(notes = n) } }, label = { Text("Notizen") },
@@ -257,14 +253,10 @@ private fun EditFieldRow(f: EditField, shown: Boolean, busy: Boolean, vm: AppVie
             singleLine = !Schemas.multiline(f.kind),
             visualTransformation = if (f.concealed && !shown) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (f.concealed) KeyboardType.Password else KeyboardType.Text),
+            trailingIcon = if (f.concealed) ({ ShowAction(name, shown) { toggle(f.key) } }) else null,
             modifier = Modifier.fillMaxWidth(),
         )
         Row {
-            if (f.concealed) {
-                val action = if (shown) "Verbergen" else "Anzeigen"
-                TextButton(onClick = { toggle(f.key) },
-                    modifier = Modifier.semantics { contentDescription = "$name ${action.lowercase()}" }) { Text(action) }
-            }
             if (f.kind == "password" || f.kind == "passphrase") {
                 TextButton(onClick = { vm.generate(f.key) }, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = "$name generieren" }) { Text("Generieren") }
@@ -298,8 +290,7 @@ fun HistoryScreen(state: UiState, vm: AppViewModel) {
             }
         }
         items(h.versions, key = { it.rev }) { v ->
-            Column(Modifier.fillMaxWidth()) {
-                Text("Version ${v.rev}" + if (v.current) " (aktuell)" else "", style = MaterialTheme.typography.titleSmall)
+            HolderRow("Version ${v.rev}" + if (v.current) " (aktuell)" else "") {
                 Small("${Texts.versionChange(v.change)} von ${v.by}" +
                     if (v.changedPaths.isEmpty()) "" else ": " + v.changedPaths.joinToString(", ") { Texts.diffPath(it) })
                 if (!v.current) {
@@ -314,7 +305,6 @@ fun HistoryScreen(state: UiState, vm: AppViewModel) {
                     }
                 }
             }
-            HorizontalDivider()
         }
         val diff = state.diff
         if (diff != null) {
@@ -328,12 +318,11 @@ fun HistoryScreen(state: UiState, vm: AppViewModel) {
 @Composable
 private fun DiffRow(d: DiffEntry, revealed: Pair<String, String>?, vm: AppViewModel) {
     val name = Texts.diffName(d)
-    Column(Modifier.fillMaxWidth()) {
-        Text(name, style = MaterialTheme.typography.labelLarge)
+    HolderRow(name) {
         if (!d.secret) {
             if (d.old.isNotEmpty()) Text("vorher: ${d.old}")
             if (d.new.isNotEmpty()) Text("nachher: ${d.new}")
-            return@Column
+            return@HolderRow
         }
         if (revealed != null) {
             if (revealed.first.isNotEmpty()) Text("vorher: ${revealed.first}", fontFamily = FontFamily.Monospace)
@@ -365,8 +354,7 @@ fun TrashScreen(state: UiState, vm: AppViewModel) {
     LazyColumn(Modifier.fillMaxSize()) {
         items(state.trash, key = { it.id }) { t ->
             val title = t.title.ifEmpty { "(ohne Titel)" }
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+            HolderRow(title) {
                 Small("gelöscht am ${Texts.time(t.trashedAt)} · endgültig gelöscht am ${Texts.time(t.purgeAt)}")
                 if (!t.writable) {
                     Small("nur lesen")
@@ -381,7 +369,6 @@ fun TrashScreen(state: UiState, vm: AppViewModel) {
                     }
                 }
             }
-            HorizontalDivider()
         }
     }
 }
@@ -407,39 +394,34 @@ fun AlertsScreen(state: UiState, vm: AppViewModel) {
 private fun AlertCard(a: Alert, busy: Boolean, vm: AppViewModel) {
     val title = Texts.alertTitle(a)
     val alarm = a.severity == "alarm"
-    Surface(
-        color = if (alarm) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.medium,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Small(Texts.severity(a.severity) + (if (a.at.isEmpty()) "" else " · " + Texts.time(a.at)) +
-                if (a.kind == "access-request") ", laut Server" else "")
-            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-            for (line in Texts.alertBody(a) { AppViewModel.messageOf(it) }) Text(line)
-            if (a.request != null) return@Column RequestButtons(a, title, busy, vm)
-            when (a.decision) {
-                "acknowledge" -> Button(onClick = { vm.acknowledge(a.id) }, enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = "„$title“ zur Kenntnis nehmen" },
-                ) { Text("Zur Kenntnis genommen") }
-                "accept" -> Button(onClick = { vm.review(a.id) }, enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = "„$title“ prüfen und bestätigen" },
-                ) { Text("Prüfen und bestätigen …") }
-                "end", "veto" -> Button(onClick = { vm.askDecide(a.id) }, enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = "$title: ${Texts.decide(a)}" },
-                ) { Text(Texts.decide(a)) }
-                "complete" -> Button(onClick = { vm.complete(a.id) }, enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = "$title: Schlüssel erneuern …" },
-                ) { Text("Schlüssel erneuern …") }
-                else -> {
-                    val (label, act) = when (a.kind) {
-                        "vault-waits" -> "Freigeben …" to { vm.openRelease(a) }
-                        "account-fork", "log-fork" -> ForkTexts.COMPARE to { vm.openFork(a) }
-                        "server-behind" -> "${ForkTexts.UPLOAD_LOST} …" to { vm.askReupload(a) }
-                        else -> return@Column Small("Verschwindet, sobald die Ursache behoben ist.")
-                    }
-                    Button(onClick = { act() }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "$title: $label" }) {
-                        Text(label)
-                    }
+    Panel(color = if (alarm) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Small(Texts.severity(a.severity) + (if (a.at.isEmpty()) "" else " · " + Texts.time(a.at)) +
+            if (a.kind == "access-request") ", laut Server" else "")
+        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+        for (line in Texts.alertBody(a) { AppViewModel.messageOf(it) }) Text(line)
+        if (a.request != null) return@Panel RequestButtons(a, title, busy, vm)
+        when (a.decision) {
+            "acknowledge" -> Button(onClick = { vm.acknowledge(a.id) }, enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "„$title“ zur Kenntnis nehmen" },
+            ) { Text("Zur Kenntnis genommen") }
+            "accept" -> Button(onClick = { vm.review(a.id) }, enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "„$title“ prüfen und bestätigen" },
+            ) { Text("Prüfen und bestätigen …") }
+            "end", "veto" -> Button(onClick = { vm.askDecide(a.id) }, enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "$title: ${Texts.decide(a)}" },
+            ) { Text(Texts.decide(a)) }
+            "complete" -> Button(onClick = { vm.complete(a.id) }, enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = "$title: Schlüssel erneuern …" },
+            ) { Text("Schlüssel erneuern …") }
+            else -> {
+                val (label, act) = when (a.kind) {
+                    "vault-waits" -> "Freigeben …" to { vm.openRelease(a) }
+                    "account-fork", "log-fork" -> ForkTexts.COMPARE to { vm.openFork(a) }
+                    "server-behind" -> "${ForkTexts.UPLOAD_LOST} …" to { vm.askReupload(a) }
+                    else -> return@Panel Small("Verschwindet, sobald die Ursache behoben ist.")
+                }
+                Button(onClick = { act() }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "$title: $label" }) {
+                    Text(label)
                 }
             }
         }
@@ -475,7 +457,7 @@ fun AcceptAlarmScreen(state: UiState, vm: AppViewModel) {
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = vm::back) { Text("Abbrechen") }
+                SideButton(onClick = vm::back) { Text("Abbrechen") }
                 Button(onClick = vm::accept, enabled = state.acceptChecked && t != null && !state.busy) {
                     Text("Alarm bestätigen")
                 }
@@ -569,7 +551,7 @@ fun ReportScreen(state: UiState, vm: AppViewModel) {
     val r = state.report ?: return
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item {
-            Column {
+            Panel {
                 Text("${r.reused} mehrfach verwendet · ${r.weak} schwache Passwörter · ${r.old} alte Passwörter")
                 Text("${r.totpCapable} Seiten können 2FA · ${r.passkeyCapable} Seiten können Passkeys")
                 Text("${r.oneWay} mit nur einem Anmeldeweg · ${r.weakWay} mit SMS oder E-Mail")
@@ -598,29 +580,61 @@ fun ReportScreen(state: UiState, vm: AppViewModel) {
 @Composable
 private fun LoginRow(itemId: String, name: String, text: String, vm: AppViewModel) {
     val title = name.ifEmpty { "(ohne Titel)" }
-    Column(
-        Modifier.fillMaxWidth()
-            .clickable(onClickLabel = "„$title“ öffnen") { vm.open(itemId) }
-            .padding(vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "„$title“ öffnen") { vm.open(itemId) }.padding(vertical = 8.dp),
+        Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Small(text)
+        Initial(name)
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Small(text)
+        }
     }
-    HorizontalDivider()
 }
 
 // Settings (device-local, sealed under K_state).
 
 @Composable
-fun SettingsScreen(state: UiState, vm: AppViewModel, platform: PlatformActions) {
+fun SettingsScreen(state: UiState, vm: AppViewModel, enablePush: () -> Unit, platform: PlatformActions) {
     TopBar(vm)
     Heading("Einstellungen")
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        state.settings?.let { item { DeviceSettings(it, state.busy, vm) } }
-        item { SubHeading(Texts.BACKUP) }
-        item { Text(Texts.BACKUP_HINT) }
-        item { OutlinedButton(onClick = platform.saveBackup, enabled = !state.busy) { Text("Sicherung speichern …") } }
+        state.settings?.let { item { Panel { DeviceSettings(it, state.busy, vm) } } }
+        item { Panel { PushSettings(state, vm, enablePush) } }
+        item {
+            Panel {
+                SubHeading(Texts.BACKUP)
+                Text(Texts.BACKUP_HINT)
+                SideButton(onClick = platform.saveBackup, enabled = !state.busy) { Text("Sicherung speichern …") }
+            }
+        }
     }
+}
+
+/** The notifications of this device (spec/17): on or off, how they stand, and the app that delivers them. */
+@Composable
+private fun PushSettings(state: UiState, vm: AppViewModel, enable: () -> Unit) {
+    val off = state.push == PushStatus.OFF || state.push == PushStatus.NO_DISTRIBUTOR
+    Row(
+        Modifier.fillMaxWidth().toggleable(!off, enabled = !state.busy, role = Role.Switch) { if (it) enable() else vm.setPush(false) }
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            SubHeading("Benachrichtigungen")
+            Small(pushText(state.push) + (state.pushApp?.let { " · über " + appName(it) } ?: ""))
+        }
+        Switch(!off, onCheckedChange = null, enabled = !state.busy)
+    }
+    if (state.push == PushStatus.UNREGISTERED || state.push == PushStatus.VAPID_REQUIRED) {
+        TextButton(onClick = vm::reselectPush, enabled = !state.busy) { Text("UnifiedPush-App neu wählen") }
+    }
+    if (state.push != PushStatus.CHOOSE) return
+    Text("Welche UnifiedPush-App soll die Benachrichtigungen zustellen? Sie erfährt, wann dieses Gerät eine " +
+        "bekommt, und kann sie zurückhalten.")
+    for (app in state.pushChoices) {
+        SideButton(onClick = { vm.setPush(true, app.pkg) }, enabled = !state.busy) { Text(appName(app)) }
+    }
+    TextButton(onClick = vm::cancelPushChoice, enabled = !state.busy) { Text("Abbrechen") }
 }
 
 /** The code of a new backup (spec/05 EX-3). It cannot be copied, and only the user who has it goes on. */
@@ -653,7 +667,7 @@ private fun DeviceSettings(s: Settings, busy: Boolean, vm: AppViewModel) {
         OutlinedTextField(idle, { idle = it }, label = { Text("Sperren nach Leerlauf (Minuten, 1 bis 60)") },
             singleLine = true, isError = idleN == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(clip, { clip = it }, label = { Text("Zwischenablage leeren nach (Sekunden, 10 bis 120)") },
+        OutlinedTextField(clip, { clip = it }, label = { Text("Zwischenablage leeren (Sekunden, 10 bis 120)") },
             singleLine = true, isError = clipN == null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         Small("Die App sperrt außerdem, sobald der Bildschirm ausgeht.")

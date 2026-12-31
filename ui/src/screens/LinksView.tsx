@@ -17,7 +17,7 @@ import { Button } from '../components/ui/button';
 import { Dialog, DialogClose, DialogContent } from '../components/ui/dialog';
 import { Input, Label, Select, Textarea } from '../components/ui/input';
 import { useI18n, type MessageKey } from '../i18n';
-import { useAsync } from '../lib/useAsync';
+import { useAsync, type AsyncState } from '../lib/useAsync';
 import { useNow } from '../lib/useNow';
 import { useReveal } from '../lib/useReveal';
 
@@ -65,21 +65,14 @@ export function LinksView({ links, vaults, onChanged }: { links: LinksBackend; v
       <Card title={t('links.inbox')}>
         <Inbox key={`inbox-${String(generation)}`} links={links} onChanged={changed} />
       </Card>
-      <Card
-        title={t('links.requests')}
-        action={
-          <Button
-            size="sm"
-            onClick={() => {
-              setCreating(true);
-            }}
-          >
-            {t('links.requests.new')}
-          </Button>
-        }
-      >
-        <RequestLinks key={`requests-${String(generation)}`} links={links} onChanged={changed} />
-      </Card>
+      <RequestLinks
+        key={`requests-${String(generation)}`}
+        links={links}
+        onChanged={changed}
+        onNew={() => {
+          setCreating(true);
+        }}
+      />
       <Card title={t('links.shares')}>
         <ShareLinks key={`shares-${String(generation)}`} links={links} onChanged={changed} />
       </Card>
@@ -361,10 +354,39 @@ function stateLabel(t: (key: MessageKey) => string, state: string): string {
   return t(`links.state.${state}` as MessageKey);
 }
 
-function RequestLinks({ links, onChanged }: { links: LinksBackend; onChanged: () => void }) {
-  const { t, date } = useI18n();
+function RequestLinks({ links, onChanged, onNew }: { links: LinksBackend; onChanged: () => void; onNew: () => void }) {
+  const { t } = useI18n();
   const load = useCallback(() => links.listRequestLinks(), [links]);
   const { state, reload } = useAsync(load);
+  const offered = state.status !== 'error' || state.code !== 'not-offered';
+  return (
+    <Card
+      title={t('links.requests')}
+      action={
+        offered && (
+          <Button size="sm" onClick={onNew}>
+            {t('links.requests.new')}
+          </Button>
+        )
+      }
+    >
+      <RequestLinkList links={links} state={state} reload={reload} onChanged={onChanged} />
+    </Card>
+  );
+}
+
+function RequestLinkList({
+  links,
+  state,
+  reload,
+  onChanged,
+}: {
+  links: LinksBackend;
+  state: AsyncState<RequestLinkView[]>;
+  reload: () => void;
+  onChanged: () => void;
+}) {
+  const { t, date } = useI18n();
   if (state.status === 'loading') {
     return <LoadingState />;
   }

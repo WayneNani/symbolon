@@ -127,6 +127,7 @@ ListTrash() ([]TrashedItem, error)
 Lock() (error)
 MeetApplicant(string, string) (ContactView, error)
 MoveToTrash(string) (error)
+NameSetupKey(string, string) (KeySetup, error)
 NewRecoveryCodes() (RecoverySheet, error)
 OffboardMember(string, string) (OffboardResult, error)
 OpenAgentWindow() (string, error)
@@ -152,6 +153,8 @@ RemoveKeyStoreCopy(string) (error)
 RemoveMember(string, string) (ApprovalResult, error)
 RemoveSecurityKey(string) (error)
 RemoveSetupKey(string) (KeySetup, error)
+RenameDevice(string, string) (error)
+RenameSecurityKey(string, string) (error)
 RequestAccess(string, string, string, string, bool) (error)
 RequestEmergency(string) (error)
 ResetIdPAccount(string, string) (error)
@@ -244,7 +247,7 @@ CopyResult {clearsAfterSeconds: number}
 CreatedLink {id: string, expiresAt: string, clearsAfterSeconds: number}
 DeletionBlocker {kind: string, name: string, members: number}
 DeletionResult {deleted: bool, blockers: []DeletionBlocker, allowedFrom: *string, localRemoved: bool}
-DeviceView {id: string, name: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
+DeviceView {id: string, name: string, registered: string, kind: string, keyStorage: string, current: bool, lastSeen: *string, status: string}
 DiffEntry {id: string, path: string, fieldKind: *string, label: *string, kind: string, secret: bool, old: *string, new: *string}
 DiffValues {old: *string, new: *string}
 DirectorySource {names: string, url: string, group: string, token: string}
@@ -315,7 +318,7 @@ RecoveryCodesResult {stored: bool, attemptsLeft: number, removed: number}
 RecoveryRequest {server: string, handle: string, deviceName: string, rpId: string}
 RecoverySheet {codes: []string, server: string, handle: string, fingerprint: string, rpId: string, replaces: number}
 ReleaseResult {released: []string, stillWaiting: bool}
-RemovalPlan {deviceId: string, name: string, kind: string, vaults: []PlannedVault, orgs: number, items: number}
+RemovalPlan {deviceId: string, name: string, registered: string, kind: string, vaults: []PlannedVault, orgs: number, items: number}
 RemovalPreview {changes: []WaitingChange, unknown: bool}
 RequestFieldDraft {name: string, concealed: bool}
 RequestInboxView {requestId: string, purpose: string, vaultId: string, vaultName: *string, writable: bool, submissions: []SubmissionView}
@@ -333,11 +336,11 @@ SecurityAlert {id: string, kind: string, severity: string, name: string, vault: 
 SecurityEvent {id: string, kind: string, authorityKind: string, subject: string, at: string, isNew: bool}
 SecurityFinding {itemId: string, vaultId: string, title: string, category: string, detail: number}
 SecurityKeyUnlock {available: bool, enrolled: bool, keys: []SecurityKeyView, keyStoreCopy: bool, max: number, setupPending: bool, setupRefused: bool, authorityPending: bool}
-SecurityKeyView {id: string, aaguid: string, authority: bool, model: string, canRegister: bool, deviceOnly: bool}
+SecurityKeyView {id: string, name: string, aaguid: string, authority: bool, model: string, canRegister: bool, deviceOnly: bool}
 SecurityReport {exposed: number, reused: number, weak: number, old: number, totpCapable: number, passkeyCapable: number, oneWay: number, weakWay: number, breachCheck: BreachCheck, recoveryCodes: RecoveryCodes, findings: []SecurityFinding, devices: []DeviceView, events: []SecurityEvent}
 Settings {idleLockMinutes: number, clipboardSeconds: number, breachCheck: bool, breachAvailable: bool}
 Setup {kind: string, keyStore: *string, code: *string, accounts: []AccountChoice}
-SetupKey {id: string, confirmed: bool, model: string}
+SetupKey {id: string, name: string, confirmed: bool, model: string}
 ShareLinkDraft {fieldIds: []string, urls: bool, notes: bool, title: *string, expiresHours: number, maxViews: number, password: *string, allowPrivateKey: bool}
 ShareLinkView {id: string, state: string, createdAt: string, expiresAt: string, maxViews: number, views: number, lastViewAt: *string, failed: number}
 SharingState {kind: string, members,omitempty: *number}

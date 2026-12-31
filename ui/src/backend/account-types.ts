@@ -69,8 +69,10 @@ export interface AccountRequest {
 
 /** A key anchored to the device of a new account (spec/05 §1.1 steps 3 and 4). */
 export interface SetupKey {
-  /** Identifies the key for removeSetupKey. */
+  /** Identifies the key for nameSetupKey and removeSetupKey. */
   id: string;
+  /** The user's name of the key; "" without one. */
+  name: string;
   /** The attestation check of 05 SK-4a confirmed the key's origin (07 KS-14c 3). */
   confirmed: boolean;
   /** The model name of a confirmed key, e.g. "YubiKey 5 Series"; "" otherwise. */
@@ -141,6 +143,8 @@ export interface AccountBackend {
    * origin is not confirmed is anchored too; the UI warns (05 SK-4a).
    */
   enrollSetupKey(pin: string): Promise<KeySetup>;
+  /** Names an anchored key; "" takes the name away. Rejects "invalid" for a name that is too long. */
+  nameSetupKey(id: string, name: string): Promise<KeySetup>;
   /** Drops an anchored key again before the account exists ("not-found" for an unknown id). */
   removeSetupKey(id: string): Promise<KeySetup>;
   /**

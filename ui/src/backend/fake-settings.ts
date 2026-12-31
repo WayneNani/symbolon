@@ -6,6 +6,15 @@ import { BackendError } from './types';
 export const FAKE_PAIRING_CODE = 'M4TX-9KQA-2WPD-7HCB-VN3E-R6';
 export const FAKE_PAIRING_REQUEST: PairingRequestView = { authorityId: 'a-phone', name: 'Handy', storage: 'hardware' };
 
+/** A name of a device or key as the Go side takes it (devicelayer.AuthorityName). */
+export function fakeName(name: string): string {
+  const out = name.trim();
+  if (out === '' || out.length > 100) {
+    throw new BackendError('invalid');
+  }
+  return out;
+}
+
 /** In-memory SettingsBackend for tests and the preview. */
 export class FakeSettings implements SettingsBackend {
   private current: Settings = { idleLockMinutes: 5, clipboardSeconds: 30, breachCheck: false, breachAvailable: true };
@@ -19,11 +28,27 @@ export class FakeSettings implements SettingsBackend {
     private readonly add: (name: string) => void,
   ) {}
 
-  private device(deviceId: string): DeviceView {
+  private listed(deviceId: string): DeviceView {
     const d = this.devices().find((x) => x.id === deviceId);
     if (d === undefined) {
       throw new BackendError('not-found');
     }
+    return d;
+  }
+
+  renameDevice(deviceId: string, name: string): Promise<void> {
+    return new Promise((resolve) => {
+      this.guard();
+      const d = this.listed(deviceId);
+      const inLog = d.registered === '' ? d.name : d.registered;
+      d.name = fakeName(name);
+      d.registered = d.name === inLog ? '' : inLog;
+      resolve();
+    });
+  }
+
+  private device(deviceId: string): DeviceView {
+    const d = this.listed(deviceId);
     if (d.current) {
       throw new BackendError('invalid');
     }
@@ -37,6 +62,7 @@ export class FakeSettings implements SettingsBackend {
       resolve({
         deviceId,
         name: d.name,
+        registered: d.registered,
         kind: 'device',
         vaults: [
           { name: 'Persönlich', action: 'rotate' },

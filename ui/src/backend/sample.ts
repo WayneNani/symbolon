@@ -481,10 +481,11 @@ export function sampleData(now: number): FakeData {
         },
       ],
       devices: [
-        { id: 'laptop', name: 'Laptop', kind: 'device', keyStorage: 'hardware', current: true, lastSeen: null, status: 'active' },
+        { id: 'laptop', name: 'Laptop', registered: '', kind: 'device', keyStorage: 'hardware', current: true, lastSeen: null, status: 'active' },
         {
           id: 'phone',
           name: 'iPhone',
+          registered: '',
           kind: 'device',
           keyStorage: 'hardware',
           current: false,
@@ -494,6 +495,7 @@ export function sampleData(now: number): FakeData {
         {
           id: 'yubikey',
           name: 'YubiKey 5C',
+          registered: '',
           kind: 'security-key',
           keyStorage: 'prf-device-bound',
           current: false,
@@ -503,6 +505,7 @@ export function sampleData(now: number): FakeData {
         {
           id: 'icloud',
           name: 'iCloud-Schlüsselbund',
+          registered: '',
           kind: 'synced-passkey',
           keyStorage: 'prf-synced',
           current: false,

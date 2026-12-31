@@ -22,6 +22,7 @@ import type { IdPBackend } from './idp-types';
 import { BackendError, errorCode, type VaultBackend } from './types';
 import { BROKEN_EVENT, codeOf, DESKTOP_METHODS, LOCK_EVENT, wailsBackend, WailsBackend, type Bound, type EventsOn } from './wails';
 import { BROWSER_EVENT } from './wails-browser';
+import { TOUCH_EVENT } from './wails-securitykey';
 import { SSH_EVENT } from './wails-ssh';
 
 /** A fake of the Wails globals: every bound method records its call and resolves with its name. */
@@ -163,6 +164,7 @@ const settingsCases: [keyof SettingsBackend, string, unknown[]][] = [
   ['getSettings', 'GetSettings', []],
   ['setSettings', 'SetSettings', [{ idleLockMinutes: 5 }]],
   ['getRemovalPlan', 'GetRemovalPlan', ['d']],
+  ['renameDevice', 'RenameDevice', ['d', 'n']],
   ['removeDevice', 'RemoveDevice', ['d']],
   ['expectPairing', 'ExpectPairing', []],
   ['receivePairing', 'ReceivePairing', ['c']],
@@ -176,6 +178,7 @@ const securityKeyCases: [keyof SecurityKeyBackend, string, unknown[]][] = [
   ['unlockWithSecurityKey', 'UnlockWithSecurityKey', ['1234']],
   ['enrollSecurityKey', 'EnrollSecurityKey', ['']],
   ['removeSecurityKey', 'RemoveSecurityKey', ['id']],
+  ['renameSecurityKey', 'RenameSecurityKey', ['id', 'n']],
   ['removeKeyStoreCopy', 'RemoveKeyStoreCopy', ['1234']],
   ['registerKeyAuthority', 'RegisterKeyAuthority', ['1234', 'YubiKey 5 Series']],
   ['declineKeyAuthority', 'DeclineKeyAuthority', ['id']],
@@ -217,6 +220,7 @@ const accountCases: [keyof AccountBackend, string, unknown[]][] = [
   ['confirmAccount', 'ConfirmAccount', ['c']],
   ['beginKeySetup', 'BeginKeySetup', [{ server: 's' }, true]],
   ['enrollSetupKey', 'EnrollSetupKey', ['1234']],
+  ['nameSetupKey', 'NameSetupKey', ['k', 'n']],
   ['removeSetupKey', 'RemoveSetupKey', ['k']],
   ['finishKeySetup', 'FinishKeySetup', []],
   ['beginKeyPairing', 'BeginKeyPairing', [{ server: 's', rpId: 'r' }, false]],
@@ -480,6 +484,24 @@ describe('WailsBackend', () => {
     const ssh = new WailsBackend(bound, noEvents).ssh as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
     await expect(ssh[method]?.(...args)).resolves.toBe(goName);
     expect(calls).toEqual([[goName, args]]);
+  });
+
+  it('follows the touches a security key waits for', () => {
+    const { bound } = fakeBound();
+    let callback: (...data: unknown[]) => void = () => undefined;
+    const off = vi.fn();
+    const events: EventsOn = (name, cb) => {
+      expect(name).toBe(TOUCH_EVENT);
+      callback = cb;
+      return off;
+    };
+    const listener = vi.fn();
+    const unsubscribe = new WailsBackend(bound, events).securityKey.onTouch(listener);
+    callback(2);
+    callback(0);
+    expect(listener.mock.calls).toEqual([[2], [0]]);
+    unsubscribe();
+    expect(off).toHaveBeenCalledOnce();
   });
 
   it('follows SSH events', () => {

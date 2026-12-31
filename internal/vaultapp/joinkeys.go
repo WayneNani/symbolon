@@ -28,6 +28,7 @@ type keyJoin struct {
 	deviceOnly bool
 	keys       []securityKeyRecord
 	checks     map[logs.Hash]keyCheck
+	names      map[logs.Hash]string
 }
 
 // storage is the storage value of the keys (07 KS-14c): "hardware" only if every key passed.
@@ -52,6 +53,7 @@ func (k *keyJoin) apply(rec *record) {
 // sealChecks seals the copy of the keys' checks for the device holder (07 KS-9).
 func (k *keyJoin) sealChecks(sk crypto.Secret, holder logs.ID) []byte {
 	m := newKeyMarks()
+	m.names = k.names
 	for h := range k.checks {
 		m.deviceOnly[h] = k.deviceOnly
 	}
@@ -62,7 +64,7 @@ func (k *keyJoin) sealChecks(sk crypto.Secret, holder logs.ID) []byte {
 // memory; nothing is written and no key is touched yet.
 func (o *onboarding) useKeys(deviceOnly bool) {
 	o.byKey, o.authority = true, logs.NewID()
-	o.keyJoin = keyJoin{deviceOnly: deviceOnly, checks: map[logs.Hash]keyCheck{}}
+	o.keyJoin = keyJoin{deviceOnly: deviceOnly, checks: map[logs.Hash]keyCheck{}, names: map[logs.Hash]string{}}
 	o.ps = make(crypto.Secret, keystore.SecretSize)
 	_, _ = rand.Read(o.ps) // crypto/rand never fails (Go >= 1.24)
 }

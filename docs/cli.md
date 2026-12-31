@@ -274,6 +274,7 @@ symbolon unlock --key --server https://vault.example.org --account alice --rp-id
 
 ```sh
 symbolon devices            # alle Autoritäten: Geräte, Recovery-Codes, entfernte
+symbolon devices rename 1a2b3c4d "Altes Notebook"  # für alle eigenen Geräte (05 SH-8a)
 symbolon devices rm 1a2b3c4d
 symbolon devices revoke 1a2b3c4d  # eine fremde Anmeldung beim Server beenden (siehe unten)
 symbolon status             # Synchronisation, Bestätigungsstatus, Hinweise

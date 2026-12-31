@@ -122,8 +122,9 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   fehl, nachdem der Server das Konto angelegt hat, bleibt das Gerät nicht stehen; das Handle ist dann vergeben (wie
   bei einem abgebrochenen `symbolon init`).
 - **Neues Konto mit Sicherheitsschlüssel** (spec/05 §1.1, `keysetup.go`; vorausgewählt, wenn die App Keys
-  erreicht): dieselben Eingaben, dann wird der angesteckte Key eingerichtet (PIN einmal, viermal berühren) und
-  gleich um einen zweiten gebeten. Die App prüft jeden Key (KS-14c) und zeigt „Herkunft bestätigt“ oder eine
+  erreicht): dieselben Eingaben, dann wird der angesteckte Key eingerichtet (die App fragt nach der PIN, wenn der Key sie
+  verlangt, und zeigt jede der vier Berührungen mit ihrem Zweck), bekommt auf Wunsch einen Namen, und die App bittet
+  gleich um einen zweiten. Die App prüft jeden Key (KS-14c) und zeigt „Herkunft bestätigt“ oder eine
   Warnung; nur wenn alle Keys bestehen, registriert sich das Gerät als hardwaregeschützt. Das Geheimnis existiert
   nur in den Umhüllungen der Keys, ohne Schlüsselbund-Eintrag. Nach dem Blatt und dem eingetippten Code schreibt
   die App zuerst lokal (Gerätedatensatz und ein versiegeltes Einrichtungsjournal) und legt erst dann das Konto beim
@@ -202,7 +203,7 @@ Dieselben Abläufe wie `symbolon init`, `symbolon recover` und `symbolon confirm
   Kontos, Standard `symbolon.space`, die beim Koppeln vom anderen Gerät kommt; keine Autorität, der Server erfährt
   nichts) und legt das Plattform-Secret, umhüllt mit einem aus `hmac-secret`
   abgeleiteten Schlüssel, im Geräte-Datensatz ab. Der Sperrbildschirm zeigt dann zusätzlich „Mit
-  Sicherheitsschlüssel entsperren“: berühren, PIN im Feld der App eingeben (sie geht nur an den Key und wird nicht
+  Sicherheitsschlüssel entsperren“: berühren, PIN im Dialog der App eingeben (sie geht nur an den Key und wird nicht
   gespeichert). Die Systemanmeldung bleibt daneben möglich, bis man „Nur noch mit Sicherheitsschlüssel entsperren“
   wählt: Dann löscht die App die Kopie im Schlüsselbund, und nur die eingetragenen Keys öffnen das Gerät (KS-11); der
   letzte Key lässt sich dann nicht mehr entfernen, deshalb besser zwei Keys eintragen. Vorher muss ein eingetragener
@@ -339,7 +340,8 @@ Ergebnis bis zur nächsten Synchronisation. Abgefragte Präfixe landen wie bei d
 `health` (spec/10 HE-22), sodass eine spätere Prüfung und das nächste Entsperren nur noch neue Präfixe abfragen. Die
 Anfrage an den Dienst läuft ohne die Sperre der App: Andere Aufrufe warten nicht, Sperren bricht die Prüfung ab, und ein
 Ergebnis für einen inzwischen geänderten Stand wird verworfen. Mit der lokalen Kopie schreibt die App die Datei nicht.
-Unter „Geräte“ entfernt die App ein anderes Gerät des Kontos (wie `symbolon devices rm`): Sie zeigt vorher, welche
+Unter „Geräte“ bekommen Geräte und Kontoschlüssel einen anderen Namen (wie `symbolon devices rename`); hat sich der Name
+geändert, steht der aus dem Kontolog daneben. Dort entfernt die App auch ein anderes Gerät des Kontos (wie `symbolon devices rm`): Sie zeigt vorher, welche
 Tresore einen neuen Schlüssel bekommen oder neu verankert werden und wie viele Einträge das Gerät lesen konnte, und
 dreht nach der Bestätigung die Kontoschlüssel, sperrt das Gerät beim Server und verankert alle Tresore und
 Org-Logs neu. Bricht der Upload ab, sperrt sich die App; das nächste Entsperren schließt die Rotation aus dem Journal

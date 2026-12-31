@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="launcher_background">#2f5d50</color>
+    <!-- The background of the screens (ui/Theme.kt), so that the window has it before the first frame. -->
+    <color name="page">#f7f7f5</color>
 </resources>

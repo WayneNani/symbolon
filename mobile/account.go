@@ -124,10 +124,11 @@ func (x *App) AccountHistory() (*AccountHistory, error) {
 func (x *App) ConfirmByHistory(head, own string) error { return x.b.ConfirmByHistory(head, own) }
 
 // DeviceRemoval is what removing a device or passkey does: Rotated vaults get new keys, and Items is the number of items it
-// could read.
+// could read. Registered is as in Device.
 type DeviceRemoval struct {
-	Rotated *StringList
-	Items   int
+	Rotated    *StringList
+	Items      int
+	Registered string
 }
 
 // PreviewDeviceRemoval tells what RemoveDevice does (deviceID from SecurityReport.Devices).
@@ -142,8 +143,11 @@ func (x *App) PreviewDeviceRemoval(deviceID string) (*DeviceRemoval, error) {
 			names = append(names, v.Name)
 		}
 	}
-	return &DeviceRemoval{Rotated: stringList(names), Items: p.Items}, nil
+	return &DeviceRemoval{Rotated: stringList(names), Items: p.Items, Registered: p.Registered}, nil
 }
+
+// RenameDevice names a device or security key of the account for all own devices (deviceID from SecurityReport.Devices).
+func (x *App) RenameDevice(deviceID, name string) error { return x.b.RenameDevice(deviceID, name) }
 
 // RemoveDevice takes the access of a device or passkey and rotates the keys.
 func (x *App) RemoveDevice(deviceID string) error { return x.b.RemoveDevice(deviceID) }

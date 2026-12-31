@@ -15,6 +15,8 @@ import space.symbolon.android.core.Submission
 object AccountTexts {
     // Setup.
 
+    const val WELCOME = "Wie möchtest du dieses Handy einrichten?"
+    const val KEYS_ARISE = "Deine Schlüssel entstehen auf diesem Handy. Bitte lass die App offen."
     const val PAIR = "Ich habe Symbolon schon auf einem Gerät"
     const val CREATE = "Ich bin neu hier"
     const val RECOVER = "Ich habe nur meine Wiederherstellungscodes"
@@ -151,6 +153,9 @@ object AccountTexts {
         else -> "Gerät"
     }
 
+    /** The name in the account log: a name given later can come from any own device, also from a stolen one. */
+    fun registered(name: String) = "Eingetragen als „$name“"
+
     /** Why the account was not deleted. */
     fun notDeleted(d: Deletion, zone: ZoneId = ZoneId.systemDefault()): String = if (d.allowedFrom.isNotEmpty()) {
         "Nichts wurde gelöscht. Dieses Gerät ist erst kurz in deinem Konto; so kann niemand mit einem frisch hinzugefügten " +
@@ -185,12 +190,14 @@ object AccountTexts {
     /** The question before a step: title, text and the button that does it. */
     fun question(c: AccountConfirm): Triple<String, String, String> = when (c) {
         is AccountConfirm.Remove -> Triple("„${c.device.name}“ entfernen?",
-            "${if (c.device.kind == "device") "Das Gerät" else "Der Schlüssel"} kann nichts Neues mehr lesen. Was damit schon " +
+            (if (c.removal.registered.isEmpty()) "" else "${registered(c.removal.registered)}.\n\n") +
+                "${if (c.device.kind == "device") "Das Gerät" else "Der Schlüssel"} kann nichts Neues mehr lesen. Was damit schon " +
                 "gelesen wurde, bleibt bekannt.\n\n" +
                 (if (c.removal.rotated.isEmpty()) "" else "Neue Schlüssel bekommen: ${c.removal.rotated.joinToString(", ")}.\n") +
                 "Lesbar waren ${c.removal.items} ${if (c.removal.items == 1) "Eintrag" else "Einträge"}.\n\n" +
                 "Ist „${c.device.name}“ gestohlen, ändere danach die wichtigsten Passwörter.",
             "Entfernen")
+        is AccountConfirm.Rename -> Triple("Umbenennen", "Alle deine Geräte zeigen den neuen Namen. Der Server sieht ihn nicht.", "Speichern")
         is AccountConfirm.Delete -> Triple("Konto „${c.account.handle}“ endgültig löschen?",
             "Das löscht dein Konto bei ${c.account.server} sofort: alle Geräte, Wiederherstellungscodes und Links und jeden " +
                 "Tresor, den nur du öffnen kannst. Geteilte Tresore behalten, was du für andere geschrieben hast.\n\nWillst du " +

@@ -53,6 +53,8 @@ const (
 	// CodeKeyNotEnrolled: the connected key holds none of this device's credentials ("this security key does not
 	// unlock this device", 07 KS-10).
 	CodeKeyNotEnrolled Code = "security-key-unknown"
+	// CodeNoAccountKey: the account has no security key to sign in with (05 SK-7).
+	CodeNoAccountKey Code = "no-account-key"
 	// CodeKeyBusy: another security-key ceremony of this app is running.
 	CodeKeyBusy Code = "security-key-busy"
 	// CodeBrokerUnavailable: inside the Flatpak the FIDO device broker is not installed or does not answer
@@ -66,6 +68,9 @@ const (
 	maxKeys = 4
 	// maxKeyEntries bounds the entries of the record (an anchor and an authority entry of one key, KS-14f).
 	maxKeyEntries = 8
+	// enrolTouches are the touches of an enrolment (KS-9, KS-14c): the credential, its output, the measurement without the
+	// PIN and the probe unlock. The UI names them.
+	enrolTouches = 4
 	// keyStoreKeys is the key store of a device whose platform secret exists at rest only in the wraps (KS-14a).
 	keyStoreKeys = "security-key"
 	// fileKeyChecks is the sealed copy of the entries' checks (KS-9).
@@ -179,6 +184,9 @@ type SecurityKeyUnlock struct {
 // SecurityKeyView is one key of the device.
 type SecurityKeyView struct {
 	ID string `json:"id"`
+	// Name is the user's name of the key, "" without one: for a key to the account the name it has there, else one that only
+	// this device knows; known only while unlocked.
+	Name string `json:"name"`
 	// AAGUID is the key's model id in hex (zero for keys that hide it).
 	AAGUID string `json:"aaguid"`
 	// Authority: the key is a passkey authority of the account as well (KS-13).
@@ -195,11 +203,17 @@ type SecurityKeyView struct {
 }
 
 // keyPrompt hands the PIN typed in the app's dialog to a ceremony once (SK-6): without a PIN the ceremony stops with
-// CodePINRequired, a second request (the key refused the PIN) with CodePINInvalid. The touch hint is the UI's own
-// while the call runs.
+// CodePINRequired, a second request (the key refused the PIN) with CodePINInvalid. Every wait for a touch goes to the UI
+// with its number, counted from 1 (Config.OnTouch).
 type keyPrompt struct {
-	pin  []byte
-	used bool
+	pin     []byte
+	used    bool
+	touches int
+	onTouch func(number int)
+}
+
+func (a *App) keyPrompt(pin string) *keyPrompt {
+	return &keyPrompt{pin: []byte(pin), onTouch: a.cfg.OnTouch}
 }
 
 func (p *keyPrompt) PIN(int) ([]byte, error) {
@@ -213,9 +227,20 @@ func (p *keyPrompt) PIN(int) ([]byte, error) {
 	return bytes.Clone(p.pin), nil
 }
 
-func (*keyPrompt) Touch() {}
+func (p *keyPrompt) Touch() {
+	p.touches++
+	if p.onTouch != nil {
+		p.onTouch(p.touches)
+	}
+}
 
-func (p *keyPrompt) wipe() { clear(p.pin) }
+// wipe ends the ceremony with the key: the app may still have work to do, and the UI no longer asks for a touch.
+func (p *keyPrompt) wipe() {
+	clear(p.pin)
+	if p.onTouch != nil {
+		p.onTouch(0)
+	}
+}
 
 // unlockSalt is the hmac-secret salt of the unlock credential: PRFSalt(LABEL("unlock") ‖ authority) (07 KS-9).
 func unlockSalt(authority logs.ID) []byte {
@@ -273,6 +298,7 @@ func (a *App) SecurityKeyStatus() (SecurityKeyUnlock, error) {
 			if c.Passed {
 				v.Model = a.cfg.Attestation.Model(c.AAGUID)
 			}
+			v.Name = s.keyName(e)
 			v.DeviceOnly = s.deviceOnly[h]
 			v.CanRegister = s.registrable(e) == nil
 			out.AuthorityPending = out.AuthorityPending || v.CanRegister && !v.DeviceOnly && rec.KeyStore == keyStoreKeys
@@ -362,7 +388,7 @@ func (a *App) enrolConnected(ctx context.Context, rp ctap.RP, authority logs.ID,
 	if len(auths) != 1 {
 		return nil, keyCheck{}, CodeSecurityKey // connect exactly the key to add
 	}
-	return enrolKey(ctx, auths[0], rp, authority, ps, exclude, pin, a.attestCheck)
+	return enrolKey(ctx, auths[0], rp, authority, ps, exclude, a.keyPrompt(pin), a.attestCheck)
 }
 
 // attestCheck is the local attestation check of a new credential (05 SK-4a): true when the origin is confirmed.
@@ -425,13 +451,12 @@ func (s *session) paired(h logs.Hash) bool {
 // credential, its UV output, the measurement without UV, the wrap, and a second UV evaluation that opens the wrap
 // (the output is stable). A key that fails is CodeKeyUnsuitable and leaves nothing in the record.
 func enrolKey(ctx context.Context, auth *ctap.Authenticator, rp ctap.RP, authority logs.ID, ps crypto.Secret,
-	exclude [][]byte, pin string, attest func(ctap.Attestation) bool) (*securityKeyRecord, keyCheck, error) {
+	exclude [][]byte, p *keyPrompt, attest func(ctap.Attestation) bool) (*securityKeyRecord, keyCheck, error) {
+	defer p.wipe()
 	info := auth.Info()
 	if !info.Suitable() {
 		return nil, keyCheck{}, CodeKeyUnsuitable
 	}
-	p := &keyPrompt{pin: []byte(pin)}
-	defer p.wipe()
 	s := ctap.NewSession(auth, rp, p)
 	defer s.Close()
 	reg, err := s.RegisterLocal(ctx, exclude)
@@ -452,7 +477,8 @@ func enrolKey(ctx context.Context, auth *ctap.Authenticator, rp ctap.RP, authori
 	k := unlockKey(first.PRF, authority)
 	wrap, err := crypto.Wrap(k, "platform-secret", ad, ps)
 	k.Wipe()
-	invariant(err) // a 32-byte key and secret
+	invariant(err)               // a 32-byte key and secret
+	p.touches = enrolTouches - 1 // a key that always verifies had no touch for the measurement
 	second, err := s.Assert(ctx, challenge(), reg.CredentialID, salt)
 	if err != nil {
 		return nil, keyCheck{}, err
@@ -675,7 +701,7 @@ func (a *App) unwrapWithKey(ctx context.Context, rec *record, pin string) (crypt
 		return nil, nil, err
 	}
 	defer ctap.CloseAll(auths)
-	p := &keyPrompt{pin: []byte(pin)}
+	p := a.keyPrompt(pin)
 	defer p.wipe()
 	for _, g := range order {
 		rp, err := ctap.NewRP(g.rp)
@@ -734,24 +760,27 @@ type keyCheckEntry struct {
 	Anchor *logs.Hash `cbor:"anchor,omitempty"`
 	// DeviceOnly marks an anchor that the user keeps a lock of this device only (05 §1.1 step 1, KS-14f).
 	DeviceOnly bool `cbor:"device_only,omitempty"`
+	// Name is the user's name of a key that is no passkey authority; one that is has its name in the account.
+	Name string `cbor:"name,omitempty"`
 }
 
 // keyMarks are the marks of the sealed copy besides the checks.
 type keyMarks struct {
 	anchors    map[logs.Hash]logs.Hash // authority entry → its anchor on the same key
 	deviceOnly map[logs.Hash]bool
+	names      map[logs.Hash]string
 }
 
 func newKeyMarks() keyMarks {
-	return keyMarks{map[logs.Hash]logs.Hash{}, map[logs.Hash]bool{}}
+	return keyMarks{map[logs.Hash]logs.Hash{}, map[logs.Hash]bool{}, map[logs.Hash]string{}}
 }
 
-func (s *session) marks() keyMarks { return keyMarks{s.anchors, s.deviceOnly} }
+func (s *session) marks() keyMarks { return keyMarks{s.anchors, s.deviceOnly, s.keyNames} }
 
 // loadKeyChecks reads the sealed copy (empty when the file does not exist).
 func (s *session) loadKeyChecks() (map[logs.Hash]keyCheck, error) {
 	m := newKeyMarks()
-	s.anchors, s.deviceOnly = m.anchors, m.deviceOnly
+	s.anchors, s.deviceOnly, s.keyNames = m.anchors, m.deviceOnly, m.names
 	var list []keyCheckEntry
 	if err := s.loadFile(fileKeyChecks, maxLocalFile, &list); err != nil && !errors.Is(err, sync.ErrNotFound) {
 		return nil, err
@@ -768,6 +797,9 @@ func (s *session) loadKeyChecks() (map[logs.Hash]keyCheck, error) {
 		if e.DeviceOnly {
 			s.deviceOnly[e.Credential] = true
 		}
+		if e.Name != "" {
+			s.keyNames[e.Credential] = e.Name
+		}
 	}
 	return checks, nil
 }
@@ -781,7 +813,7 @@ func (s *session) saveKeyChecks(checks map[logs.Hash]keyCheck) error {
 func sealKeyChecks(sk crypto.Secret, holder logs.ID, checks map[logs.Hash]keyCheck, m keyMarks) []byte {
 	list := make([]keyCheckEntry, 0, len(checks))
 	for h, c := range checks {
-		e := keyCheckEntry{Credential: h, Check: c, DeviceOnly: m.deviceOnly[h]}
+		e := keyCheckEntry{Credential: h, Check: c, DeviceOnly: m.deviceOnly[h], Name: m.names[h]}
 		if a, ok := m.anchors[h]; ok {
 			e.Anchor = &a
 		}
@@ -803,6 +835,7 @@ func (s *session) pruneKeyChecks() error {
 	}
 	gone := func(h logs.Hash) bool { _, ok := keep[h]; return !ok }
 	maps.DeleteFunc(s.deviceOnly, func(h logs.Hash, _ bool) bool { return gone(h) })
+	maps.DeleteFunc(s.keyNames, func(h logs.Hash, _ string) bool { return gone(h) })
 	maps.DeleteFunc(s.anchors, func(h, a logs.Hash) bool { return gone(h) || gone(a) })
 	s.checks = keep
 	return s.saveKeyChecks(keep)

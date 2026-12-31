@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -7,13 +7,12 @@ import type { FakeAccount } from '../backend/fake-account';
 import { FakeBackend, type FakeOptions } from '../backend/fake';
 import { FAKE_KEY_PIN, type FakeSecurityKey } from '../backend/fake-securitykey';
 import { BackendError } from '../backend/types';
-import { expectAccessible } from '../test/helpers';
+import { enterPin, nameKey, enrolKey, expectAccessible } from '../test/helpers';
 
 type User = ReturnType<typeof userEvent.setup>;
 
 const SINGLE = 'Wenn du diesen Schlüssel verlierst, richte dieses Gerät mit dem Wiederherstellungsblatt neu ein.';
 const SECOND = 'Steck jetzt deinen zweiten Schlüssel ein.';
-const TOUCH = 'Berühre den Schlüssel viermal, jedes Mal, wenn er blinkt …';
 const HARDWARE = 'Dieses Gerät wird als hardwaregeschützt registriert: Jeder Schlüssel hat die Prüfungen bestanden.';
 const SOFTWARE = 'Dieses Gerät wird nicht als hardwaregeschützt registriert, weil die Herkunft eines Schlüssels nicht bestätigt ist.';
 const PENDING =
@@ -46,12 +45,6 @@ async function startWithKey(user: User) {
   await fill(user);
   await user.click(await screen.findByRole('button', { name: 'Weiter zum Schlüssel' }));
   await screen.findByText('Gewählter Weg: Mit Sicherheitsschlüssel');
-}
-
-/** Anchors the connected key with the fake's PIN. */
-async function enrol(user: User, button = 'Schlüssel einrichten') {
-  await user.type(screen.getByLabelText('PIN des Sicherheitsschlüssels (optional)'), FAKE_KEY_PIN);
-  await user.click(screen.getByRole('button', { name: button }));
 }
 
 const keyItems = () => within(screen.getByRole('list', { name: 'Schlüssel für dieses Gerät' })).getAllByRole('listitem');
@@ -94,33 +87,46 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
       false,
     );
     expect(start).not.toHaveBeenCalled();
-    expect(screen.getByText('Leer lassen, wenn der Schlüssel keine PIN hat.')).toBeTruthy();
+    expect(screen.getByText(/Berühre ihn viermal/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Weiter mit einem Schlüssel' })).toBeNull();
     await expectAccessible();
 
-    // While the key is touched the button says so.
+    // Every touch shows, and what it is for; the key asks for its PIN first.
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const original = account.enrollSetupKey.bind(account);
-    const enrollSpy = vi.spyOn(account, 'enrollSetupKey').mockImplementationOnce((pin) => gate.then(() => original(pin)));
-    await enrol(user);
-    expect(screen.getByRole('button', { name: TOUCH })).toBeTruthy();
+    const enrollSpy = vi.spyOn(account, 'enrollSetupKey').mockImplementation((pin) => (pin === '' ? original(pin) : gate.then(() => original(pin))));
+    await user.click(screen.getByRole('button', { name: 'Schlüssel einrichten' }));
+    await enterPin(user);
+    expect(screen.getByText('Der Schlüssel wird angesprochen …')).toBeTruthy();
+    act(() => {
+      key.touch(2);
+    });
+    expect(screen.getByText('Berührung 2 von 4')).toBeTruthy();
+    expect(screen.getAllByRole('listitem').map((item) => [item.textContent, item.ariaCurrent])).toEqual([
+      ['✓Eintrag auf dem Schlüssel anlegen', null],
+      ['2Geheimnis zum Entsperren erzeugen', 'step'],
+      ['3Schutz durch die PIN prüfen', null],
+      ['4Einmal zur Probe entsperren', null],
+    ]);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Abbrechen' }).disabled).toBe(true);
+    await expectAccessible();
     release();
+    await nameKey(user);
     await screen.findByText(SECOND);
     expect(enrollSpy).toHaveBeenCalledWith(FAKE_KEY_PIN);
-    expect(keyItems().map((item) => item.textContent)).toEqual(['Schlüssel 1YubiKey 5 Series · Herkunft bestätigtEntfernen']);
+    expect(keyItems().map((item) => item.textContent)).toEqual(['Schlüssel 1YubiKey 5 Series · Herkunft bestätigtUmbenennenEntfernen']);
     expect(screen.getByText(SINGLE)).toBeTruthy();
     expect(screen.getByText(HARDWARE)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Zweiten Schlüssel einrichten' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Weiter mit einem Schlüssel' })).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>('PIN des Sicherheitsschlüssels (optional)').value).toBe('');
     await expectAccessible();
 
     // The second key's origin is not confirmed (05 SK-4a): a warning, and the choice first.
-    await enrol(user, 'Zweiten Schlüssel einrichten');
-    expect(await screen.findByText(/Die Herkunft von Schlüssel 2 ist nicht bestätigt/)).toBeTruthy();
+    await enrolKey(user, 'Zweiten Schlüssel einrichten');
+    expect(await screen.findByText(/Die Herkunft von „Schlüssel 2“ ist nicht bestätigt/)).toBeTruthy();
     expect(keyItems()[1]?.textContent).toContain('Herkunft nicht bestätigt');
     expect(screen.getByText(SOFTWARE)).toBeTruthy();
     expect(screen.queryByText(SINGLE)).toBeNull();
@@ -128,7 +134,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     expect(screen.queryByRole('button', { name: 'Weiteren Schlüssel einrichten' })).toBeNull();
     await expectAccessible();
     await user.click(screen.getByRole('button', { name: 'Schlüssel 2 trotzdem verwenden' }));
-    expect(screen.queryByText(/Die Herkunft von Schlüssel 2 ist nicht bestätigt/)).toBeNull();
+    expect(screen.queryByText(/Die Herkunft von „Schlüssel 2“ ist nicht bestätigt/)).toBeNull();
     expect(keyItems()[1]?.textContent).toContain('Trotzdem verwendet');
     expect(screen.getByRole('button', { name: 'Weiteren Schlüssel einrichten' })).toBeTruthy();
 
@@ -158,7 +164,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     // The step names the choice; the hidden form keeps its own copy of the hint.
     expect(screen.getAllByText(/Als Kontoschlüssel registrieren kannst du ihn später noch/)).toHaveLength(2);
     expect(begin).toHaveBeenCalledWith(expect.objectContaining({ handle: 'carol' }), true);
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     await sheetAndConfirm(user, 'Weiter mit einem Schlüssel');
     expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
@@ -172,8 +178,8 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     const { user, account, key } = setup();
     await startWithKey(user);
     key.nextConfirmed = false;
-    await enrol(user);
-    expect(await screen.findByText(/Die Herkunft von Schlüssel 1 ist nicht bestätigt/)).toBeTruthy();
+    await enrolKey(user);
+    expect(await screen.findByText(/Die Herkunft von „Schlüssel 1“ ist nicht bestätigt/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Schlüssel 1 trotzdem verwenden' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Weiter mit einem Schlüssel' })).toBeNull();
     const remove = vi.spyOn(account, 'removeSetupKey');
@@ -182,9 +188,9 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     expect(remove).toHaveBeenCalledWith('fake-key-1');
     expect(screen.queryByRole('list', { name: 'Schlüssel für dieses Gerät' })).toBeNull();
     key.nextConfirmed = true;
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
-    expect(keyItems().map((item) => item.textContent)).toEqual(['Schlüssel 1YubiKey 5 Series · Herkunft bestätigtEntfernen']);
+    expect(keyItems().map((item) => item.textContent)).toEqual(['Schlüssel 1YubiKey 5 Series · Herkunft bestätigtUmbenennenEntfernen']);
     const finish = vi.spyOn(account, 'finishKeySetup');
     await sheetAndConfirm(user, 'Weiter mit einem Schlüssel');
     expect(finish).toHaveBeenCalledOnce();
@@ -196,38 +202,49 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     const { user, account, key } = setup();
     await startWithKey(user);
     await user.click(screen.getByRole('button', { name: 'Schlüssel einrichten' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('Der Sicherheitsschlüssel braucht seine PIN.');
-    const pin = screen.getByLabelText('PIN des Sicherheitsschlüssels (optional)');
-    expect(document.activeElement).toBe(pin);
-    await user.type(pin, '0000');
-    await user.click(screen.getByRole('button', { name: 'Schlüssel einrichten' }));
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('Die PIN stimmt nicht');
-    });
-    expect((pin as HTMLInputElement).value).toBe('');
+    expect(document.activeElement).toBe(await screen.findByLabelText('PIN'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('dialog').textContent).toContain('Das ist nicht das Passwort dieses PCs.');
     await expectAccessible();
-    await enrol(user);
+    await enterPin(user, '0000');
+    expect((await screen.findByRole('alert')).textContent).toContain('Die PIN stimmt nicht');
+    expect(screen.getByLabelText<HTMLInputElement>('PIN').value).toBe('');
+    await enterPin(user);
+    await nameKey(user, ' Am Bund ');
+    expect(keyItems()[0]?.textContent).toContain('Am Bund');
     await screen.findByText(SECOND);
     expect(screen.queryByRole('alert')).toBeNull();
+    // Another name, and a refused one.
+    await user.click(screen.getByRole('button', { name: 'Am Bund umbenennen' }));
+    const rename = within(await screen.findByRole('dialog', { name: 'Umbenennen' }));
+    await user.clear(rename.getByLabelText('Name'));
+    expect(rename.getByRole<HTMLButtonElement>('button', { name: 'Speichern' }).disabled).toBe(true);
+    await user.type(rename.getByLabelText('Name'), 'x'.repeat(101));
+    await user.click(rename.getByRole('button', { name: 'Speichern' }));
+    expect((await rename.findByRole('alert')).textContent).toBe('Dieser Name ist leer oder zu lang.');
+    await user.clear(rename.getByLabelText('Name'));
+    await user.type(rename.getByLabelText('Name'), 'Zuhause');
+    await user.click(rename.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByRole('button', { name: 'Zuhause entfernen' })).toBeTruthy();
     key.fail = 'security-key-enrolled';
-    await enrol(user, 'Zweiten Schlüssel einrichten');
+    await user.click(screen.getByRole('button', { name: 'Zweiten Schlüssel einrichten' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Dieser Schlüssel entsperrt das Gerät schon. Schließe einen anderen an.');
     expect(keyItems()).toHaveLength(1);
     key.fail = 'security-key-unsuitable';
-    await enrol(user, 'Zweiten Schlüssel einrichten');
+    await user.click(screen.getByRole('button', { name: 'Zweiten Schlüssel einrichten' }));
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('Der Schlüssel ist ungeeignet');
     });
     // Up to four keys (KS-9), then the button goes.
     for (let i = 0; i < 3; i++) {
       key.nextConfirmed = true;
-      await enrol(user, i === 0 ? 'Zweiten Schlüssel einrichten' : 'Weiteren Schlüssel einrichten');
+      await enrolKey(user, i === 0 ? 'Zweiten Schlüssel einrichten' : 'Weiteren Schlüssel einrichten');
       await waitFor(() => {
         expect(keyItems()).toHaveLength(i + 2);
       });
     }
     expect(screen.getByText('Es sind bereits 4 Schlüssel eingetragen, mehr geht nicht.')).toBeTruthy();
-    expect(screen.queryByLabelText('PIN des Sicherheitsschlüssels (optional)')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Weiteren Schlüssel einrichten' })).toBeNull();
     await expect(account.enrollSetupKey(FAKE_KEY_PIN)).rejects.toThrow('invalid');
   });
 
@@ -285,7 +302,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
   it('keeps an unreachable setup for the next key unlock, which completes it', async () => {
     const { user, account, key, backend } = setup();
     await startWithKey(user);
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     account.server = 'unavailable';
     await sheetAndConfirm(user, 'Weiter mit einem Schlüssel');
@@ -302,12 +319,11 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     // Still offline: the hint stays.
     key.server = 'unavailable';
     await user.click(screen.getByRole('button', { name: 'Mit Sicherheitsschlüssel entsperren' }));
-    await user.type(await screen.findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.keyboard('{Enter}');
+    await enterPin(user);
     expect((await screen.findByRole('alert')).textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
     expect(screen.getByText(PENDING)).toBeTruthy();
-    await user.type(screen.getByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Mit Sicherheitsschlüssel entsperren' }));
+    await enterPin(user);
     expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
     expect((await key.getSecurityKey()).setupPending).toBe(false);
   });
@@ -315,7 +331,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
   it('says that the server refused the setup and discards it on the lock screen after a confirmation', async () => {
     const { user, account, backend } = setup();
     await startWithKey(user);
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     account.server = 'setup-refused';
     await sheetAndConfirm(user, 'Weiter mit einem Schlüssel');
@@ -341,7 +357,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
   it('turns a refusal at the key unlock into the refused state', async () => {
     const { user, account, key } = setup();
     await startWithKey(user);
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     account.server = 'unavailable';
     await sheetAndConfirm(user, 'Weiter mit einem Schlüssel');
@@ -349,8 +365,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     await screen.findByText(PENDING);
     key.server = 'setup-refused';
     await user.click(screen.getByRole('button', { name: 'Mit Sicherheitsschlüssel entsperren' }));
-    await user.type(await screen.findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.keyboard('{Enter}');
+    await enterPin(user);
     expect((await screen.findByRole('alert')).textContent).toBe('Der Server hat die Einrichtung abgelehnt.');
     expect(screen.getByText(REFUSED)).toBeTruthy();
     expect(screen.queryByText(PENDING)).toBeNull();
@@ -362,7 +377,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
   it('shows other failures of the confirmation in the form, as without keys', async () => {
     const { user, account } = setup();
     await startWithKey(user);
-    await enrol(user);
+    await enrolKey(user);
     await screen.findByText(SECOND);
     await user.click(screen.getByRole('button', { name: 'Weiter mit einem Schlüssel' }));
     await user.click(await screen.findByRole('button', { name: 'Ich habe sie notiert' }));

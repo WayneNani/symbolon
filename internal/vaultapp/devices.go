@@ -18,7 +18,9 @@ import (
 type RemovalPlan struct {
 	DeviceID string `json:"deviceId"`
 	Name     string `json:"name"`
-	Kind     string `json:"kind"`
+	// Registered is as in DeviceView: a name given later can come from any own device, also from the one to remove.
+	Registered string `json:"registered"`
+	Kind       string `json:"kind"`
 	// Vaults are the vaults the removal re-keys or re-anchors: "rotate" where the account is an admin (new vault key
 	// for every principal), "anchor" where it only writes or reads.
 	Vaults []PlannedVault `json:"vaults"`
@@ -89,6 +91,18 @@ func (s *session) reanchorPending(ctx context.Context) error {
 
 // removable returns an active authority of the account other than this device.
 func (s *session) removable(deviceID string) (*logs.Authority, error) {
+	a, err := s.active(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	if a.ID == s.d.Authority() {
+		return nil, CodeInvalid // a device does not remove itself (another device does)
+	}
+	return a, nil
+}
+
+// active returns an active authority of the account.
+func (s *session) active(deviceID string) (*logs.Authority, error) {
 	id, ok := parseID(deviceID)
 	if !ok {
 		return nil, CodeNotFound
@@ -100,9 +114,6 @@ func (s *session) removable(deviceID string) (*logs.Authority, error) {
 	if a.Removed {
 		return nil, CodeNotFound
 	}
-	if id == s.d.Authority() {
-		return nil, CodeInvalid // a device does not remove itself (another device does)
-	}
 	return a, nil
 }
 
@@ -112,7 +123,8 @@ func (s *session) removalPlan(deviceID string) (RemovalPlan, error) {
 	if err != nil {
 		return RemovalPlan{}, err
 	}
-	p := RemovalPlan{DeviceID: deviceID, Name: s.authorityName(a), Kind: string(a.Kind), Vaults: []PlannedVault{},
+	name, registered := s.givenName(a)
+	p := RemovalPlan{DeviceID: deviceID, Name: name, Registered: registered, Kind: string(a.Kind), Vaults: []PlannedVault{},
 		Orgs: len(s.anchorOrgs()), Items: len(s.entries)}
 	own := s.d.Log().Account()
 	for _, v := range s.anchorVaults() {

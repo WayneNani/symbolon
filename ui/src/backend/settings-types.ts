@@ -14,6 +14,8 @@ export interface Settings {
 export interface RemovalPlan {
   deviceId: string;
   name: string;
+  /** As in DeviceView: a name given later can come from any own device, also from the one to remove. */
+  registered: string;
   /** "device", "passkey" or "recovery". */
   kind: string;
   /** "rotate": the vault gets a new key; "anchor": the account only writes or reads it. */
@@ -35,6 +37,11 @@ export interface SettingsBackend {
   getSettings(): Promise<Settings>;
   /** Rejects "invalid" for values out of bounds. Takes effect at once (idle timer, next copy). */
   setSettings(settings: Settings): Promise<void>;
+  /**
+   * Names a device or security key of the account for all own devices (spec/05 SH-8a). Rejects "invalid" for a name that is
+   * empty or too long.
+   */
+  renameDevice(deviceId: string, name: string): Promise<void>;
   /** The plan of removing a device of the security report's list; "invalid" for this device. */
   getRemovalPlan(deviceId: string): Promise<RemovalPlan>;
   /**

@@ -394,7 +394,7 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
             },
             devices = (0 until ds.len().toInt()).map { i ->
                 val d = ds.get(i.toLong())
-                DeviceInfo(d.id, d.name, d.kind, d.keyStorage, d.current)
+                DeviceInfo(d.id, d.name, d.kind, d.keyStorage, d.current, d.registered)
             },
             oneWay = r.oneWay.toInt(), weakWay = r.weakWay.toInt(),
             places = (0 until ps.len().toInt()).map { i ->
@@ -742,9 +742,11 @@ class GoBackend(dir: String, keys: KeyStore, clipboard: Clipboard, urls: URLOpen
     override fun discardRecoveryCodes() = call { app.discardRecoveryCodes() }
 
     override fun previewDeviceRemoval(deviceId: String): DeviceRemoval =
-        call { app.previewDeviceRemoval(deviceId).let { DeviceRemoval(strings(it.rotated), it.items.toInt()) } }
+        call { app.previewDeviceRemoval(deviceId).let { DeviceRemoval(strings(it.rotated), it.items.toInt(), it.registered) } }
 
     override fun removeDevice(deviceId: String) = call { app.removeDevice(deviceId) }
+
+    override fun renameDevice(deviceId: String, name: String) = call { app.renameDevice(deviceId, name) }
 
     override fun deleteAccount(handle: String): Deletion =
         call { app.deleteAccount(handle).let { Deletion(it.deleted, strings(it.blockers), it.allowedFrom, it.localRemoved) } }

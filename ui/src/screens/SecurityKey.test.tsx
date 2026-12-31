@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -6,7 +6,7 @@ import { FakeBackend, type FakeOptions } from '../backend/fake';
 import type { FakeSecurityKey } from '../backend/fake-securitykey';
 import { FAKE_KEY_PIN, FAKE_MAX_KEYS } from '../backend/fake-securitykey';
 import { BackendError } from '../backend/types';
-import { expectAccessible, renderApp, renderWithBackend } from '../test/helpers';
+import { enterPin, expectAccessible, nameKey, renderApp, renderWithBackend } from '../test/helpers';
 import { SecurityKeyCard, SecurityKeySection } from './SecurityKeyCard';
 
 const nav = () => within(screen.getByRole('navigation', { name: 'Tresore und Bereiche' }));
@@ -35,16 +35,13 @@ describe('LockScreen with a security key (spec/07 KS-10)', () => {
     const button = await screen.findByRole('button', { name: 'Mit Sicherheitsschlüssel entsperren' });
     expect(screen.getByRole('button', { name: 'Mit Systemanmeldung entsperren' })).toBeTruthy();
     await user.click(button);
-    const pin = await screen.findByLabelText('PIN des Sicherheitsschlüssels');
-    expect(document.activeElement).toBe(pin);
+    expect(document.activeElement).toBe(await screen.findByLabelText('PIN'));
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Weiter' }).disabled).toBe(true);
     await expectAccessible();
-    await user.type(pin, '0000');
-    await user.click(screen.getByRole('button', { name: 'Weiter' }));
+    await enterPin(user, '0000');
     expect((await screen.findByRole('alert')).textContent).toContain('Die PIN stimmt nicht');
-    expect(screen.getByLabelText<HTMLInputElement>('PIN des Sicherheitsschlüssels').value).toBe('');
-    await user.type(screen.getByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText<HTMLInputElement>('PIN').value).toBe('');
+    await enterPin(user);
     expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
   });
 
@@ -130,8 +127,7 @@ describe('LockScreen with a security key (spec/07 KS-10)', () => {
     expect(screen.queryByRole('button', { name: 'Mit Systemanmeldung entsperren' })).toBeNull();
     await expectAccessible();
     await user.click(button);
-    await user.type(await screen.findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.keyboard('{Enter}');
+    await enterPin(user);
     expect(await screen.findByRole('heading', { name: 'Alle Einträge' })).toBeTruthy();
   });
 
@@ -157,14 +153,18 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(card().queryByRole('list', { name: 'Eingetragene Schlüssel' })).toBeNull();
     expect(card().queryByRole('button', { name: 'Nur noch mit Sicherheitsschlüssel entsperren' })).toBeNull();
     await user.click(card().getByRole('button', { name: 'Angeschlossenen Schlüssel einrichten' }));
-    await user.type(await card().findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
+    await screen.findByLabelText('PIN');
     await expectAccessible();
     const original = key.enrollSecurityKey.bind(key);
     const gate = deferred();
     key.enrollSecurityKey = (pin) => gate.promise.then(() => original(pin));
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
-    expect(card().getByRole('button', { name: 'Berühre den Schlüssel viermal, jedes Mal, wenn er blinkt …' })).toBeTruthy();
+    await enterPin(user);
+    act(() => {
+      key.touch(1);
+    });
+    expect(card().getByText('Berührung 1 von 4')).toBeTruthy();
     gate.resolve();
+    await nameKey(user);
     expect(await card().findByText('Schlüssel 1')).toBeTruthy();
     expect(card().getByText('YubiKey 5 Series · Herkunft bestätigt')).toBeTruthy();
     // With the key store's copy a lost key costs nothing: only a quiet tip, no warning.
@@ -174,8 +174,8 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect((await key.getSecurityKey()).enrolled).toBe(true);
     await expectAccessible();
     await user.click(card().getByRole('button', { name: 'Schlüssel 1 entfernen' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Schlüssel 1 entfernen?' });
-    expect(dialog.textContent).toContain('Schlüssel 1 entsperrt dieses Gerät danach nicht mehr.');
+    const dialog = await screen.findByRole('dialog', { name: '„Schlüssel 1“ entfernen?' });
+    expect(dialog.textContent).toContain('„Schlüssel 1“ entsperrt dieses Gerät danach nicht mehr.');
     await expectAccessible();
     await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
     expect((await key.getSecurityKey()).enrolled).toBe(true);
@@ -189,8 +189,8 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     const { user, key } = await openSettings({ keys: 2 });
     const items = await waitFor(() => keyList().getAllByRole('listitem'));
     expect(items.map((item) => item.textContent)).toEqual([
-      'Schlüssel 1YubiKey 5 Series · Herkunft bestätigtEntfernenAls Kontoschlüssel registrieren',
-      'Schlüssel 2Herkunft nicht bestätigtEntfernenAls Kontoschlüssel registrieren',
+      'Schlüssel 1YubiKey 5 Series · Herkunft bestätigtUmbenennenEntfernenAls Kontoschlüssel registrieren',
+      'Schlüssel 2Herkunft nicht bestätigtUmbenennenEntfernenAls Kontoschlüssel registrieren',
     ]);
     // With the key store's copy the app offers no step 7, so there is nothing to decline.
     expect(card().queryByRole('button', { name: /nur für dieses Gerät verwenden/ })).toBeNull();
@@ -199,7 +199,7 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(card().queryByText(SECOND_TIP)).toBeNull();
     const [first] = (await key.getSecurityKey()).keys;
     await user.click(card().getByRole('button', { name: 'Schlüssel 1 entfernen' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Schlüssel 1 entfernen?' })).getByRole('button', { name: 'Entfernen' }));
+    await user.click(within(await screen.findByRole('dialog', { name: '„Schlüssel 1“ entfernen?' })).getByRole('button', { name: 'Entfernen' }));
     await waitFor(() => {
       expect(keyList().getAllByRole('listitem')).toHaveLength(1);
     });
@@ -213,12 +213,32 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
   it('adds keys up to the maximum, then offers no more', async () => {
     const { user, key } = await openSettings({ keys: FAKE_MAX_KEYS - 1 });
     await user.click(await card().findByRole('button', { name: 'Weiteren Schlüssel hinzufügen' }));
-    await user.type(await card().findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await enterPin(user);
+    await nameKey(user, 'Ersatz');
+    expect(await card().findByText('Ersatz')).toBeTruthy();
     expect(await card().findByText(`Es sind bereits ${String(FAKE_MAX_KEYS)} Schlüssel eingetragen, mehr geht nicht.`)).toBeTruthy();
     expect(card().queryByRole('button', { name: 'Weiteren Schlüssel hinzufügen' })).toBeNull();
     expect(keyList().getAllByRole('listitem')).toHaveLength(FAKE_MAX_KEYS);
     await expect(key.enrollSecurityKey(FAKE_KEY_PIN)).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it('renames a key, one of this device and one of the account', async () => {
+    const { user, key } = await openSettings({ keys: 2, authorities: 1 });
+    for (const [old, name, hint] of [
+      ['Schlüssel 1', 'Am Bund', 'Alle deine Geräte zeigen den neuen Namen.'],
+      ['Schlüssel 2', 'Zuhause', 'Der Name steht nur auf diesem Gerät'],
+    ] as const) {
+      await user.click(await card().findByRole('button', { name: `${old} umbenennen` }));
+      const dialog = await screen.findByRole('dialog', { name: 'Umbenennen' });
+      expect(dialog.textContent).toContain(hint);
+      await expectAccessible();
+      await user.clear(within(dialog).getByLabelText('Name'));
+      await user.type(within(dialog).getByLabelText('Name'), name);
+      await user.click(within(dialog).getByRole('button', { name: 'Speichern' }));
+      expect(await card().findByText(name)).toBeTruthy();
+    }
+    expect((await key.getSecurityKey()).keys.map((k) => k.name)).toEqual(['Am Bund', 'Zuhause']);
+    await expect(key.renameSecurityKey('missing', 'x')).rejects.toMatchObject({ code: 'not-found' });
   });
 
   it('refuses a key that is enrolled already or unsuitable', async () => {
@@ -246,19 +266,17 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     await expectAccessible();
     await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
     expect((await key.getSecurityKey()).keyStoreCopy).toBe(true);
-    expect(card().queryByLabelText('PIN des Sicherheitsschlüssels')).toBeNull();
+    expect(screen.queryByLabelText('PIN')).toBeNull();
     await user.click(card().getByRole('button', { name: 'Nur noch mit Sicherheitsschlüssel entsperren' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Kopie löschen' }));
     // The first attempt goes without the PIN; the key asks for it.
-    const pin = await card().findByLabelText('PIN des Sicherheitsschlüssels');
+    await screen.findByLabelText('PIN');
     expect((await key.getSecurityKey()).keyStoreCopy).toBe(true);
     await expectAccessible();
-    await user.type(pin, '0000');
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
-    expect((await card().findByRole('alert')).textContent).toContain('Die PIN stimmt nicht');
+    await enterPin(user, '0000');
+    expect((await screen.findByRole('alert')).textContent).toContain('Die PIN stimmt nicht');
     expect((await key.getSecurityKey()).keyStoreCopy).toBe(true);
-    await user.type(card().getByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await enterPin(user);
     expect(
       await card().findByText('Nur noch die eingetragenen Schlüssel entsperren dieses Gerät; der letzte lässt sich nicht entfernen.'),
     ).toBeTruthy();
@@ -284,7 +302,7 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     const { user, key } = await openSettings({ keys: 2, keyStoreCopy: false });
     await expect(key.removeKeyStoreCopy('')).resolves.toBeUndefined(); // nothing left to remove, so no PIN is asked for
     await user.click(await card().findByRole('button', { name: 'Schlüssel 2 entfernen' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Schlüssel 2 entfernen?' })).getByRole('button', { name: 'Entfernen' }));
+    await user.click(within(await screen.findByRole('dialog', { name: '„Schlüssel 2“ entfernen?' })).getByRole('button', { name: 'Entfernen' }));
     const last = await card().findByRole<HTMLButtonElement>('button', { name: 'Schlüssel 1 entfernen' });
     await waitFor(() => {
       expect(last.disabled).toBe(true);
@@ -319,7 +337,7 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(await card().findByText(PENDING)).toBeTruthy();
     expect(card().getByRole('button', { name: 'Schlüssel 1 nur für dieses Gerät verwenden' })).toBeTruthy();
     await user.click(card().getByRole('button', { name: 'Schlüssel 1 als Kontoschlüssel registrieren' }));
-    expect(card().getByText(/Schließe nur Schlüssel 1 an\. Zwei Berührungen/)).toBeTruthy();
+    expect(card().getByText(/Schließe nur „Schlüssel 1“ an\. Zwei Berührungen/)).toBeTruthy();
     expect(card().getByLabelText<HTMLInputElement>('Name im Konto').value).toBe('YubiKey 5 Series');
     // One registration at a time.
     expect(card().getByRole<HTMLButtonElement>('button', { name: 'Schlüssel 2 als Kontoschlüssel registrieren' }).disabled).toBe(true);
@@ -327,30 +345,32 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     await user.clear(card().getByLabelText('Name im Konto'));
     await user.type(card().getByLabelText('Name im Konto'), 'Schlüssel am Bund');
     await user.click(card().getByRole('button', { name: 'Registrieren' }));
-    const pin = await card().findByLabelText('PIN des Sicherheitsschlüssels');
-    await user.type(pin, FAKE_KEY_PIN);
+    await screen.findByLabelText('PIN');
     const original = key.registerKeyAuthority.bind(key);
     const gate = deferred();
     key.registerKeyAuthority = (p, name) => gate.promise.then(() => original(p, name));
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
-    expect(card().getByRole('button', { name: 'Berühre den Schlüssel zweimal, jedes Mal, wenn er blinkt …' })).toBeTruthy();
+    await enterPin(user);
+    act(() => {
+      key.touch(2);
+    });
+    expect(card().getByText('Berührung 2 von 2')).toBeTruthy();
     gate.resolve();
     expect(await card().findByText('Kontoschlüssel')).toBeTruthy();
     expect(key.registered).toEqual([{ id: 'fake-key-1', name: 'Schlüssel am Bund' }]);
     expect(screen.getAllByText('Der Schlüssel ist jetzt ein Kontoschlüssel').length).toBeGreaterThan(0);
     const items = keyList().getAllByRole('listitem');
-    expect(items[0]?.textContent).toBe('Schlüssel 1KontoschlüsselYubiKey 5 Series · Herkunft bestätigtEntfernen');
+    expect(items[0]?.textContent).toBe('Schlüssel am BundKontoschlüsselYubiKey 5 Series · Herkunft bestätigtUmbenennenEntfernen');
     expect(card().getByText(PENDING)).toBeTruthy(); // key 2 is still open
     await expectAccessible();
 
     // Removing a key to the account here takes only this device's lock (KS-13d, KS-14f).
-    await user.click(card().getByRole('button', { name: 'Schlüssel 1 entfernen' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Schlüssel 1 entfernen?' });
+    await user.click(card().getByRole('button', { name: 'Schlüssel am Bund entfernen' }));
+    const dialog = await screen.findByRole('dialog', { name: '„Schlüssel am Bund“ entfernen?' });
     expect(dialog.textContent).toContain('Das entfernt ihn nur als Schloss dieses Geräts.');
     expect(dialog.textContent).toContain('Den Passkey entfernst du unter „Geräte“.');
     await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
     await user.click(card().getByRole('button', { name: 'Schlüssel 2 entfernen' }));
-    const other = await screen.findByRole('dialog', { name: 'Schlüssel 2 entfernen?' });
+    const other = await screen.findByRole('dialog', { name: '„Schlüssel 2“ entfernen?' });
     expect(other.textContent).not.toContain('Passkey');
     await user.click(within(other).getByRole('button', { name: 'Abbrechen' }));
 
@@ -367,7 +387,7 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     await user.click(await card().findByRole('button', { name: 'Schlüssel 1 nur für dieses Gerät verwenden' }));
     expect(await card().findByText('Nur für dieses Gerät')).toBeTruthy();
     expect(decline).toHaveBeenCalledWith('fake-key-1');
-    expect(screen.getAllByText('Schlüssel 1 schützt nur dieses Gerät').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('„Schlüssel 1“ schützt nur dieses Gerät').length).toBeGreaterThan(0);
     expect(card().queryByRole('button', { name: 'Schlüssel 1 nur für dieses Gerät verwenden' })).toBeNull();
     expect(card().queryByText(PENDING)).toBeNull();
     expect(card().getByRole('button', { name: 'Schlüssel 1 als Kontoschlüssel registrieren' })).toBeTruthy();
@@ -390,29 +410,24 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     // A key that does not unlock this device (KS-14f).
     key.connected = 'foreign';
     await user.click(card().getByRole('button', { name: 'Registrieren' }));
-    await user.type(await card().findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await enterPin(user);
     await waitFor(() => {
       expect(card().getByRole('alert').textContent).toBe('Dieser Sicherheitsschlüssel entsperrt dieses Gerät nicht.');
     });
     key.connected = null;
     key.fail = 'security-key';
-    await user.type(card().getByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await user.click(card().getByRole('button', { name: 'Registrieren' }));
     await waitFor(() => {
       expect(card().getByRole('alert').textContent).toContain('Kein passender Sicherheitsschlüssel');
     });
     key.fail = 'unavailable';
-    await user.type(card().getByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await user.click(card().getByRole('button', { name: 'Registrieren' }));
     await waitFor(() => {
       expect(card().getByRole('alert').textContent).toBe('Der Dienst ist gerade nicht erreichbar.');
     });
-    await user.type(card().getByLabelText('PIN des Sicherheitsschlüssels'), '0000');
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
-    await waitFor(() => {
-      expect(card().getByRole('alert').textContent).toContain('Die PIN stimmt nicht');
-    });
+    await user.click(card().getByRole('button', { name: 'Registrieren' }));
+    await enterPin(user, '0000');
+    expect((await screen.findByRole('alert')).textContent).toContain('Die PIN stimmt nicht');
     expect(key.registered).toEqual([]);
     expect((await key.getSecurityKey()).keys.every((k) => !k.authority)).toBe(true);
     // The fake refuses what the backend refuses.
@@ -470,8 +485,7 @@ describe('the offer of 05 §1.1 step 7 in the main view', () => {
     expect(screen.queryByText(OFFER)).toBeNull();
     await user.click(await card().findByRole('button', { name: 'Schlüssel 1 als Kontoschlüssel registrieren' }));
     await user.click(card().getByRole('button', { name: 'Registrieren' }));
-    await user.type(await card().findByLabelText('PIN des Sicherheitsschlüssels'), FAKE_KEY_PIN);
-    await user.click(card().getByRole('button', { name: 'Weiter' }));
+    await enterPin(user);
     expect(await card().findByText('Kontoschlüssel')).toBeTruthy();
     await user.click(nav().getByRole('button', { name: /Alle Einträge/ }));
     await screen.findByRole('heading', { name: 'Alle Einträge' });

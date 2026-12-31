@@ -29,7 +29,7 @@ urls, listener, securityKeys)`), das die schmalen Methoden der Desktop-Bindings 
 | Gruppe | Methoden |
 |---|---|
 | Einrichten | `setup()`, `startPairing(server, handle, deviceName)` → Code (130 Bit), `awaitPairing()`, `cancelPairing()`; neues Konto `startAccount(…)` → Wiederherstellungsblatt, `confirmAccount(code)`; `startRecovery(…)`, `finishRecovery(code)`; mit Sicherheitsschlüssel `startKeySignIn(…)`, `finishKeySignIn(pin)`; `cancelSetup()` |
-| Konto und Geräte | `account()`, `previewDeviceRemoval(id)`, `removeDevice(id)`, `newRecoveryCodes()`, `confirmRecoveryCodes(code)`, `discardRecoveryCodes()`, `addSecurityKey(pin, name, anyway)`, `cancelSecurityKey()`, `deleteAccount(handle)` |
+| Konto und Geräte | `account()`, `renameDevice(id, name)`, `previewDeviceRemoval(id)`, `removeDevice(id)`, `newRecoveryCodes()`, `confirmRecoveryCodes(code)`, `discardRecoveryCodes()`, `addSecurityKey(pin, name, anyway)`, `cancelSecurityKey()`, `deleteAccount(handle)` |
 | Bestätigen ohne anderes Gerät (spec/05 CF-5) | `accountHistory()` → alles, was das Konto je hatte, mit dem Stand, den `confirmByHistory(…)` bestätigt |
 | Anfrage-Links (spec/18) | `requestLinks()`, `createRequestLink(draft)`, `revokeRequestLink(id)`, `requestInbox()`, `revealSubmissionValue(…)` (**ein** Wert), `acceptSubmission(…)`, `discardSubmission(…)` |
 | Sperre | `lockState()`, `unlock()`, `lock()` |
@@ -288,11 +288,20 @@ Rotation ein Gerät braucht, das schreiben darf (`maintenancePending`). Zeiten z
 Geräts („23.11.2026 10:00“). Fehlercodes des Kerns haben einen Text; einen Code, den die App nicht kennt, nennt sie in
 einer allgemeinen Meldung.
 
-Die Tresorliste hat oben „Menü“ (Neuer Eintrag, Anfragen von Agenten, Meldungen, Sicherheit, Transparenzprotokoll,
-Papierkorb, Kontakte, Familie & Organisation, Notfallzugang, Neuer Tresor, Wartende Tresore, Einstellungen, mit den
-Zahlen der Übersicht) und „Sperren“; jede Ansicht darunter „Zurück“ und „Sperren“, die Zurück-Geste geht eine Ebene hoch. Der Eintrag hat „Bearbeiten“ (nur in schreibbaren Tresoren und für die Typen der
-Desktop-App außer Dateien), „Verlauf“ und „In den Papierkorb“. Alles ist Text (keine Symbole); Knöpfe, die sich auf
-einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„Mail“ endgültig löschen“).
+Unten stehen vier Reiter mit der Zahl dessen, was wartet: „Tresor“ (die Liste, „Neu“, Tresore und Tags als Leiste, „Neuer
+Tresor“), „Teilen“ (Kontakte, Familie & Organisation, Links und Anfragen, Wartende Tresore), „Sicherheit“ (Meldungen,
+Sicherheitsbericht, KI-Agenten, Anfragen von Agenten, Notfallzugang, Transparenzprotokoll) und „Konto“ (Geräte und Konto,
+Papierkorb, Anmeldung bei Organisationen, Einstellungen). „Sperren“ steht auf jeder Ansicht, unterhalb der Reiter auch
+„Zurück“; die Zurück-Geste geht eine Ebene hoch. Der Eintrag hat „Bearbeiten“ (nur in schreibbaren Tresoren und für die
+Typen der Desktop-App außer Dateien) und unter „Weitere Aktionen“ den Verlauf, „Per Link teilen“ und „In den Papierkorb“.
+
+Aussehen: die Farben der Desktop-App (`ui/Theme.kt`, hell und dunkel nach der Einstellung des Handys), eigene Symbole
+(`ui/Icons.kt`, keine Symbolbibliothek) und gemeinsame Bausteine (`ui/Parts.kt`). Knöpfe, die nur ein Symbol sind oder sich
+auf einer Ansicht wiederholen, nennen in der Beschreibung, was sie tun und worauf sie wirken („„Mail“ endgültig löschen“).
+Was dauert, ist zu sehen: ein Ring um das Logo beim Entsperren und beim Anlegen des Kontos, Platzhalter, bis die Liste
+geladen ist, sonst eine Linie oben. Meldungen stehen unten mit Symbol und Farbe (`Notice`): Erfolg und Hinweis gehen nach
+einigen Sekunden von selbst, länger, wenn das Handy es so vorgibt; ein Fehler bleibt, bis er geschlossen wird, und auf dem
+Sperrbildschirm bleibt jede Meldung stehen.
 
 - **Editor**: Typ und Tresor (bei neuen Einträgen), Titel, Webseiten (eine pro Zeile), die Felder des Typs (wie
   `ui/src/backend/schema.ts`), Feld hinzufügen und entfernen, „Generieren“ für Passwörter (20 Zeichen aus dem Kern),
@@ -356,7 +365,7 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
 - **Per Link teilen** (spec/08, wie in der Desktop-App): Felder, Webseiten und Notizen wählen (anfangs alle Felder
   und die Webseiten), Gültigkeit (1 Stunde bis 30 Tage, anfangs 7 Tage), Aufrufe (1–10), optional ein Passwort; ein
   privater SSH-Schlüssel nur nach eigenem Häkchen. Der Link mit seinem Schlüssel geht in Go in die Zwischenablage
-  (als sensibel markiert, nach der eingestellten Zeit geleert) und nie in die App. „Menü“ → „Geteilte Links“ zeigt
+  (als sensibel markiert, nach der eingestellten Zeit geleert) und nie in die App. „Teilen“ → „Links und Anfragen“ zeigt
   Zustand, Aufrufe und Ablauf und widerruft nach Rückfrage.
 - **Gerät hinzufügen** (spec/05 PR-9, PR-10): Code eintippen oder „QR-Code scannen“ (fragt erst dann nach der
   Kamera). Der Scanner nutzt Camera2 und ZXing in der App, nie eine fremde Scanner-App; weitergereicht wird nur ein
@@ -387,7 +396,7 @@ einer Ansicht wiederholen, nennen in der Beschreibung, worauf sie wirken („„
   getauschte Anfrage (oder `changed` bei der Entscheidung) erscheint als neue Ansicht, „Freigeben“ wartet wieder.
   Zurück, Sperren und „Später entscheiden“ entscheiden nichts. Die App öffnet die Ansicht von selbst nach dem
   Entsperren, nach einem Abgleich und beim Zurückkehren in die App, wenn die Tresorliste offen ist und eine geprüfte
-  Anfrage wartet, nie aus einer anderen Ansicht heraus (die Meldung verweist dann auf das Menü).
+  Anfrage wartet, nie aus einer anderen Ansicht heraus (die Meldung verweist dann auf „Sicherheit“).
 
 - **KI-Agenten** (spec/23 AG-5): alle Agenten des Kontos mit Zustand (aktiv, abgelaufen, widerrufen), Tresor,
   Fingerabdruck und allem, wonach sie fragen dürfen (`agents()`). „Widerrufen …“ sperrt nach einer Rückfrage die Maschine
@@ -518,7 +527,7 @@ Namen und Hinweis-Schlüssel der Agenten ab, unter einem Keystore-Schlüssel ohn
 | Kotlin: Zugriff auf Zeit, Zugriffsanfragen, Freigabe | `AccessViewModelTest` (nur die gezeigte Anfrage mit ihrem Hash, Ende in der Vergangenheit, Meldungen nach jeder Antwort neu, Notfall ohne Einrichtung nur ablehnen, Freigabe nur des Gezeigten, nach einer Sperre nichts mehr da), `SharingViewModelTest` (Ende nur für eine Person, die liest oder schreibt) | `make android-app` |
 | Kotlin: Störungen | `ForkViewModelTest` (Entscheidung nur über das Gezeigte, falscher Code lässt das Formular stehen, inzwischen etwas anderes, zwei Tipper vergleichen einmal, Hochladen erst nach Rückfrage, Texte für Übernommenes, Vorgeschlagenes und Verlorenes, nach einer Sperre nichts mehr da) | `make android-app` |
 | Kotlin: Security Keys | `UsbKeysTest` (nur passende Interfaces, Erlaubnis, Timeout, Kurzlesen, Ausstecken), `KeyViewModelTest` (PIN erst auf Nachfrage und nie im Zustand, Abbrechen in jeder Phase, unbestätigte Herkunft nur nach Rückfrage, Sperre) | `make android-app` |
-| Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Menü, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Texte der Meldung mit und ohne Inhalt), `PushSyncTest` (gesperrt nur die Anfrage aus dem Ping oder die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
+| Kotlin: Anfragen von Agenten | `AgentsViewModelTest` (nach dem Entsperren die älteste Anfrage, „Freigeben“ erst nach 1 s, danach die nächste neu gewartet, Ablehnen sofort, Zurück und Sperren entscheiden nichts und beenden das Nachfragen, getauschte Anfrage bei der Entscheidung und beim Nachfragen neu gezeigt, nicht mehr offen, Reiter, Meldung und Abgleich), `AgentTextsTest` (Token über den Proxy, Klartext mit Hinweis, Broker, TOTP, SSH, Bestätigungscode, Texte der Meldung mit und ohne Inhalt), `PushSyncTest` (gesperrt nur die Anfrage aus dem Ping oder die allgemeine Meldung, sonst Abgleich und dann die Frage nach Anfragen) | `make android-app` |
 | Kotlin: Benachrichtigungen | WebPush gegen RFC 8291 und `spec/test-vectors/webpush.json` (gemeinsam mit Go), `PushHandlerTest` (gefälschte, verfälschte, fremde und wiederholte Pings lösen nur den Sync aus oder nichts), `PushControllerTest` (Ein, Anmelden nach dem Entsperren, Ablehnung, Rotation nach 30 Tagen, Aus, Wahl des Verteilers unter mehreren), `PushFailureTest` (Fehler des Verteilers nach NT-22: Fehlschlag nach Endpunkt behält ihn, neues Token, Backoff, Gründe, Abmeldung ohne Wechsel, fremde Tokens), Schalter, Auswahl und Neuwahl im ViewModel | `make android-app` |
 | Android Lint | Warnungen als Fehler, Sicherheitsprüfungen `fatal` | `make android-app` |
 
@@ -557,7 +566,7 @@ Was läuft:
 
 | Test | Prüft |
 |---|---|
-| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen; unvollständiger Abgleich über der Liste. Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
+| `ui/ScreensTest` (Compose, Fake-Backend) | Einrichten startet die Kopplung mit den eingegebenen Werten; der Kopplungscode wird gezeigt, Abbrechen führt zurück; Entsperren → Tresorliste → Eintrag (Passwort verdeckt, „Anzeigen“ deckt auf) → Sperren verwirft alle angezeigten Werte; ein fehlgeschlagenes Entsperren erscheint als Live-Region; Überschriften-Semantik; Alarm-Band auf Liste und Eintrag, Meldungen, Bestätigen erst nach dem Häkchen; neuer Login mit generiertem Passwort; Papierkorb und Einstellungen; unvollständiger Abgleich über der Liste; die Anzeigen beim Entsperren, Laden und Anlegen des Kontos, Hinweise gehen, Fehler bleiben. Auf jedem Bildschirm und bei jeder Aktion die Prüfungen des Accessibility Test Framework (`enableAccessibilityChecks`: Zielgröße, Beschriftung, Kontrast, …) |
 | `SecureWindowTest` (echter Kern) | `MainActivity` mit dem Go-Kern (gomobile, x86_64): der Kern öffnet seinen Speicher, der erste Bildschirm erscheint und besteht die Barrierefreiheitsprüfung; `FLAG_SECURE` auf dem Hauptfenster, auf `AutofillAuthActivity` und auf `CredentialActivity` (direkt nach `onCreate` gelesen); die erste Überschrift liegt unter der Statusleiste (Edge-to-Edge) |
 | `ManifestTest` | Autofill-Dienst und Credential-Manager-Anbieter sind deklariert und nur vom System bindbar (`BIND_AUTOFILL_SERVICE`, `BIND_CREDENTIAL_PROVIDER_SERVICE`, Metadaten), exportiert sind genau Start-Aktivität, die beiden Dienste und der UnifiedPush-Empfänger, keine Sicherung, genau fünf Berechtigungen |
 | `KeystoreTest` (Geräte-PIN) | `AndroidKeyStore` und `BiometricAuthenticator` mit dem echten Android Keystore und dem Systemdialog: Die PIN gibt das Geheimnis, bei jedem Laden dasselbe; Abbrechen gibt `keystore-cancelled`; ohne Dialog verweigert der Keystore selbst die Benutzung, auch gleich nach einer PIN-Eingabe; nach dem Entfernen der Bildschirmsperre ist der Schlüssel endgültig weg (`keystore-not-found`, auch mit neuer PIN), und ohne Sperre entsteht keiner |
@@ -620,7 +629,8 @@ Auf einem Gerät mit Android 14 oder neuer (Debug-APK: `adb install android/app/
 2. Auf einem Gerät des Kontos `symbolon pair --accept` ausführen und den Code eintippen: Die App zeigt den Tresor.
 3. Eintrag öffnen, Passwort anzeigen und verbergen, kopieren: Die Zwischenablage zeigt keine Vorschau
    und ist nach 30 s leer. TOTP-Code wechselt mit der Periode.
-4. Screenshot versuchen: wird verweigert; die App in den letzten Apps zeigt kein Bild.
+4. Screenshot versuchen: wird verweigert; die App in den letzten Apps zeigt kein Bild. Das Handy auf das dunkle Design
+   umstellen: Die App folgt, auch die Symbole der Statusleiste bleiben lesbar.
 5. Bildschirm aus und wieder an: Die App ist gesperrt; „Entsperren“ fragt erneut.
 6. Einstellungen → Passwörter und Konten → Autofill-Dienst „Symbolon“ wählen. In Chrome auf einer Seite, für die ein
    Login mit `https://<host>` existiert, das Passwortfeld antippen: „Titel · Benutzer“ erscheint; Auswahl fragt bei
@@ -633,7 +643,7 @@ Auf einem Gerät mit Android 14 oder neuer (Debug-APK: `adb install android/app/
    prüfen, „Speichern“. Beim nächsten Besuch bietet Autofill den Login an, auf einer anderen Domain nicht. Mit
    demselben Benutzernamen und neuem Passwort erneut anmelden: „Passwort von … aktualisieren“ ersetzt nur das
    Passwort.
-10. „Menü“ → „Neuer Eintrag“: Login mit generiertem Passwort anlegen, bearbeiten (Passwortfeld leer lassen, Titel
+10. „Neu“ auf der Tresorliste: Login mit generiertem Passwort anlegen, bearbeiten (Passwortfeld leer lassen, Titel
     ändern), im Verlauf beide Versionen vergleichen und die geheime Änderung anzeigen; in den Papierkorb,
     wiederherstellen, endgültig löschen.
 11. Einstellungen: Leerlauf auf 1 min; nach einer Minute ohne Bedienung ist die App gesperrt.

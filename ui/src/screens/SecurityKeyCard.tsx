@@ -5,13 +5,14 @@ import { BackendError } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
 import { Icon } from '../components/icons';
+import { RenameDialog } from '../components/rename';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Input, Label } from '../components/ui/input';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
-import { KeyCeremony } from './KeyCeremony';
+import { ENROL_TOUCHES, KeyCeremony, REGISTER_TOUCHES } from './KeyCeremony';
 
 /** The security-key unlock of this device in the settings (spec/07 KS-9, KS-11), where the backend has one. */
 export function SecurityKeySection() {
@@ -53,7 +54,7 @@ export function KeyAuthorityOffer({ onOpen, onLater }: { onOpen: () => void; onL
 }
 
 /**
- * The keys that unlock this device (KS-9): adds the connected key up to `max`, removes one after a confirmation, and
+ * The keys that unlock this device (KS-9): adds the connected key up to `max` and asks for its name, renames one, removes one after a confirmation, and
  * deletes the key store's copy on request once a key opened the device (KS-11, KS-14d). Without that copy the last
  * key stays (KS-14b). A key can become a key to the account (a passkey authority, 05 §1.1 step 7, KS-13a) or, on a
  * device that only keys open, stay a lock of this device only (KS-14f).
@@ -93,14 +94,18 @@ function SecurityKeyList({
   const { ask, dialog } = useConfirm();
   // The key whose registration as a key to the account is open (one at a time).
   const [registering, setRegistering] = useState<string | null>(null);
+  const [naming, setNaming] = useState<{ key: EnrolledKey; added: boolean } | null>(null);
   const { keys, keyStoreCopy, max, authorityPending } = status;
   // KS-14b: without the key store's copy the last key is the only way in.
   const lastLocked = keys.length === 1 && !keyStoreCopy;
 
-  const remove = (key: EnrolledKey, number: number) => {
-    const body = t('settings.securityKey.remove.body', { number });
+  const label = (key: EnrolledKey) => key.name || t('settings.securityKey.key', { number: keys.indexOf(key) + 1 });
+
+  const remove = (key: EnrolledKey) => {
+    const name = label(key);
+    const body = t('settings.securityKey.remove.body', { name });
     ask({
-      title: t('settings.securityKey.remove.title', { number }),
+      title: t('settings.securityKey.remove.title', { name }),
       // KS-13d, KS-14f: the passkey of the account stays; it goes under "Geräte", on the other devices there.
       body: key.authority ? `${body} ${t('settings.securityKey.remove.authority')}` : body,
       confirm: t('settings.securityKey.remove'),
@@ -112,9 +117,9 @@ function SecurityKeyList({
       },
     });
   };
-  const decline = (id: string, number: number) => {
-    securityKey.declineKeyAuthority(id).then(() => {
-      notify(t('settings.securityKey.declined', { number }));
+  const decline = (key: EnrolledKey) => {
+    securityKey.declineKeyAuthority(key.id).then(() => {
+      notify(t('settings.securityKey.declined', { name: label(key) }));
       reload();
     }, fail);
   };
@@ -136,15 +141,15 @@ function SecurityKeyList({
       {authorityPending && <p className="m-0 text-xs text-warn">{t('settings.securityKey.pending')}</p>}
       {keys.length > 0 && (
         <ul aria-label={t('settings.securityKey.keys')} className="m-0 flex list-none flex-col gap-1.5 p-0">
-          {keys.map((key, index) => {
-            const number = index + 1;
+          {keys.map((key) => {
+            const name = label(key);
             // The offer of step 7 stops for a key kept for this device; only a device that only keys open gets it.
             const declinable = key.canRegister && !key.deviceOnly && !keyStoreCopy;
             return (
               <li key={key.id} className="flex flex-col gap-1.5 text-sm">
                 <span className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
-                    {t('settings.securityKey.key', { number })}
+                    {name}
                     {key.authority && (
                       <Badge tone="accent" className="ml-2">
                         {t('settings.securityKey.authority')}
@@ -162,10 +167,19 @@ function SecurityKeyList({
                   </span>
                   <Button
                     size="sm"
-                    aria-label={t('settings.securityKey.removeLabel', { number })}
+                    aria-label={t('rename.label', { name })}
+                    onClick={() => {
+                      setNaming({ key, added: false });
+                    }}
+                  >
+                    {t('rename.title')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    aria-label={t('settings.securityKey.removeLabel', { name })}
                     disabled={lastLocked}
                     onClick={() => {
-                      remove(key, number);
+                      remove(key);
                     }}
                   >
                     {t('settings.securityKey.remove')}
@@ -176,7 +190,7 @@ function SecurityKeyList({
                     <Button
                       size="sm"
                       variant={declinable ? 'primary' : 'outline'}
-                      aria-label={t('settings.securityKey.registerLabel', { number })}
+                      aria-label={t('settings.securityKey.registerLabel', { name })}
                       disabled={registering !== null}
                       onClick={() => {
                         setRegistering(key.id);
@@ -188,10 +202,10 @@ function SecurityKeyList({
                       <Button
                         size="sm"
                         variant="ghost"
-                        aria-label={t('settings.securityKey.declineLabel', { number })}
+                        aria-label={t('settings.securityKey.declineLabel', { name })}
                         disabled={registering !== null}
                         onClick={() => {
-                          decline(key.id, number);
+                          decline(key);
                         }}
                       >
                         {t('settings.securityKey.decline')}
@@ -202,8 +216,9 @@ function SecurityKeyList({
                 {registering === key.id && (
                   <RegisterAuthority
                     securityKey={securityKey}
-                    number={number}
-                    proposed={key.model !== '' ? key.model : t('settings.securityKey.register.default')}
+                    id={key.id}
+                    name={name}
+                    proposed={key.name || key.model || t('settings.securityKey.register.default')}
                     onDone={() => {
                       setRegistering(null);
                       notify(t('settings.securityKey.register.done'));
@@ -229,11 +244,15 @@ function SecurityKeyList({
       {keys.length < max ? (
         <KeyCeremony
           label={t(keys.length === 0 ? 'settings.securityKey.enroll' : 'settings.securityKey.enrollMore')}
-          touch={t('settings.securityKey.enrollTouch')}
+          touches={ENROL_TOUCHES}
           action={(pin) => securityKey.enrollSecurityKey(pin)}
           onDone={() => {
             notify(t('settings.securityKey.added'));
             reload();
+            securityKey.getSecurityKey().then((next) => {
+              const key = next.keys.find((k) => keys.every((old) => old.id !== k.id));
+              setNaming(key === undefined ? null : { key, added: true });
+            }, fail);
           }}
         />
       ) : (
@@ -253,6 +272,17 @@ function SecurityKeyList({
         ) : (
           <p className="m-0 text-xs text-muted">{t('settings.securityKey.keysOnly.active')}</p>
         ))}
+      {naming !== null && (
+        <RenameDialog
+          name={naming.key.name || naming.key.model}
+          hint={t(naming.key.authority ? 'rename.hint.account' : 'rename.hint.key')}
+          added={naming.added}
+          rename={(name) => securityKey.renameSecurityKey(naming.key.id, name).then(reload)}
+          onClose={() => {
+            setNaming(null);
+          }}
+        />
+      )}
       {dialog}
     </>
   );
@@ -265,23 +295,25 @@ function SecurityKeyList({
  */
 function RegisterAuthority({
   securityKey,
-  number,
+  id: keyId,
+  name: current,
   proposed,
   onDone,
   onCancel,
 }: {
   securityKey: SecurityKeyBackend;
-  number: number;
+  id: string;
+  name: string;
   proposed: string;
   onDone: () => void;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState(proposed);
-  const id = `register-key-${String(number)}`;
+  const id = `register-key-${keyId}`;
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-line bg-page px-3 py-2">
-      <p className="m-0 text-xs text-muted">{t('settings.securityKey.register.hint', { number })}</p>
+      <p className="m-0 text-xs text-muted">{t('settings.securityKey.register.hint', { name: current })}</p>
       <Label htmlFor={id}>{t('settings.securityKey.register.name')}</Label>
       <Input
         id={id}
@@ -294,7 +326,7 @@ function RegisterAuthority({
       />
       <KeyCeremony
         label={t('settings.securityKey.register.start')}
-        touch={t('settings.securityKey.register.touch')}
+        touches={REGISTER_TOUCHES}
         primary
         action={(pin) =>
           name.trim() === ''

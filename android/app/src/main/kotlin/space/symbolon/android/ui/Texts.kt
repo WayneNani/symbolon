@@ -15,7 +15,6 @@ import space.symbolon.android.core.CreatedLink
 import space.symbolon.android.core.DiffEntry
 import space.symbolon.android.core.Finding
 import space.symbolon.android.core.IdpOrg
-import space.symbolon.android.core.Overview
 import space.symbolon.android.core.Place
 import space.symbolon.android.core.PlacedLogin
 import space.symbolon.android.core.ShareLinkInfo
@@ -60,6 +59,9 @@ object Texts {
         },
         "Eine offene Rotation braucht ein Gerät, das schreiben darf (symbolon status).".takeIf { s.maintenancePending },
     )
+
+    /** A one-time code in two halves, which are easier to type. */
+    fun totp(code: String): String = if (code.length % 2 == 0) code.chunked(code.length / 2).joinToString(" ") else code
 
     /** The login of an org at its IdP. */
     fun idpLogin(o: IdpOrg, zone: ZoneId = ZoneId.systemDefault()): String = when {
@@ -308,15 +310,15 @@ object Texts {
         )
         "emergency-trustee" -> listOf(
             "Du bist Vertrauensperson. Frag nach, was passiert ist, bevor du etwas freigibst. Freigeben kannst du ab " +
-                "${time(a.until)} im Menü unter „Notfallzugang“.",
+                "${time(a.until)} unter „Sicherheit“ → „Notfallzugang“.",
         )
-        "emergency-more" -> listOf("Alle Anfragen stehen im Menü unter „Notfallzugang“.")
+        "emergency-more" -> listOf("Alle Anfragen stehen unter „Sicherheit“ → „Notfallzugang“.")
         "emergency-unverified" -> listOf(
             "Der Besitzer ist kein Kontakt von dir, oder die Anfrage ist nicht echt. Gib nichts frei.",
         )
         "emergency-truncated-own" -> listOf(
             "Der Server meldet mehr Anfragen, als Symbolon liest; hier können welche fehlen. Hebe den Notfallzugang " +
-                "im Zweifel im Menü unter „Notfallzugang“ auf und frag den Betreiber des Servers.",
+                "im Zweifel unter „Sicherheit“ → „Notfallzugang“ auf und frag den Betreiber des Servers.",
         )
         "emergency-truncated" -> listOf("Der Server meldet mehr Anfragen, als Symbolon liest.")
         "emergency-check-failed" -> listOf(
@@ -365,7 +367,7 @@ object Texts {
         Triple(
             "Notfallzugriff ablehnen?",
             "Symbolon entfernt den Notfallzugang und erneuert die Schlüssel deines Kontos. Alle offenen Anfragen enden " +
-                "damit. Einen neuen Notfallzugang richtest du danach im Menü unter „Notfallzugang“ ein.",
+                "damit. Einen neuen Notfallzugang richtest du danach unter „Sicherheit“ → „Notfallzugang“ ein.",
             "Widersprechen",
         )
     } else {
@@ -412,13 +414,6 @@ object Texts {
         "gehört schon einem Kontakt."
     const val OWNER_CHANGED = "Der Server zeigt für dieses Konto jetzt einen anderen Schlüssel. Es wurde nichts " +
         "angenommen. Vergleiche die Nummer neu, bevor du es noch einmal versuchst."
-
-    /** The menu entry with the number of vaults that wait. */
-    fun waitingMenu(o: Overview?): String = when {
-        o == null || o.waiting == 0 -> "Wartende Tresore"
-        o.moreWaiting -> "Wartende Tresore (mindestens ${o.waiting})"
-        else -> "Wartende Tresore (${o.waiting})"
-    }
 
     fun waitingTitle(v: WaitingVault): String {
         val owner = "(${v.ownerId.take(8)}…)"

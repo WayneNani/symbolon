@@ -11,7 +11,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
@@ -86,7 +85,7 @@ internal fun RequestButtons(a: Alert, title: String, busy: Boolean, vm: AppViewM
     val no = if (a.comesBySelf) "Widersprechen …" else "Ablehnen …"
     val yes = if (a.comesBySelf) "Sofort zulassen …" else "Zulassen …"
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { vm.askRefuse(a) }, enabled = !busy,
+        SideButton(onClick = { vm.askRefuse(a) }, enabled = !busy,
             modifier = Modifier.semantics { contentDescription = "$title: $no" }) { Text(no) }
         if (a.request?.unmatched == false) {
             Button(onClick = { vm.openGrant(a) }, enabled = !busy,

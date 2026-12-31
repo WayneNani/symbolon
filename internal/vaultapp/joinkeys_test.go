@@ -387,7 +387,7 @@ func TestKeyTakeFaults(t *testing.T) {
 	rp, err := ctap.NewRP(s.eng.RPID())
 	must(t, err)
 	r, err = takeConnected(t.Context(), auths[0], rp, s.d.Log().Account(), s.rec.Authority, pk.ID, pk.CredentialID,
-		logs.Hash{}, "")
+		logs.Hash{}, y.app.keyPrompt(""))
 	ctap.CloseAll(auths)
 	must(t, err)
 	wantCode(t, y.app.takeAuthority(s, r, nil), CodeChanged) // the anchor is gone

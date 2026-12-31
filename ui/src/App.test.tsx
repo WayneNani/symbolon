@@ -79,7 +79,7 @@ describe('LockScreen', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Abgebrochen.');
 
     backend.setFailure('unlock', 'unlock-failed');
-    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Mit Systemanmeldung entsperren' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Entsperren fehlgeschlagen. Bitte erneut versuchen.');
     // Giving up the local state is offered only when it is gone, never after another failure.
     expect(screen.queryByRole('button', { name: 'Neu beginnen …' })).toBeNull();
@@ -113,7 +113,7 @@ describe('LockScreen', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Neu beginnen' }));
     expect(await screen.findByText(/^Entsperre jetzt\./)).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    await user.click(unlock);
+    await user.click(screen.getByRole('button', { name: 'Mit Systemanmeldung entsperren' }));
     expect(await screen.findByText('Unbestätigtes Gerät: nur Lesen')).toBeTruthy();
   });
 
@@ -133,14 +133,15 @@ describe('LockScreen', () => {
     expect(screen.queryByText(/^Entsperre jetzt\./)).toBeNull(); // the backend refused: the state is there
   });
 
-  it('disables the button while unlocking', async () => {
+  it('shows that the vault is being unlocked, with no button to press again', async () => {
     const backend = new FakeBackend();
     vi.spyOn(backend, 'unlock').mockReturnValue(pending());
     const user = userEvent.setup();
     render(<App backend={backend} />);
     await user.click(await screen.findByRole('button', { name: 'Mit Systemanmeldung entsperren' }));
-    const busy = screen.getByRole('button', { name: 'Entsperren …' });
-    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Tresor wird entsperrt …')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mit Systemanmeldung entsperren' })).toBeNull();
+    await expectAccessible();
   });
 });
 

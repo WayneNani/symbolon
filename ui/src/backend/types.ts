@@ -570,6 +570,8 @@ export type KeyStorage = 'hardware' | 'prf-device-bound' | 'prf-synced' | 'softw
 export interface DeviceView {
   id: string;
   name: string;
+  /** The name in the account log when the user gave the device another one since (spec/05 SH-8a), "" otherwise. */
+  registered: string;
   kind: DeviceKind;
   keyStorage: KeyStorage;
   current: boolean;
@@ -954,6 +956,10 @@ export const ERROR_CODES = [
   'security-key-last',
   /** In the Flatpak the device broker space.symbolon.Desktop.Hid is missing or does not answer (spec/27 HB-5). */
   'security-key-broker',
+  /** The account has no security key to sign in with (spec/05 SK-7). */
+  'no-account-key',
+  /** The server does not offer what was asked for, such as links (spec/08 §7, spec/18 §7). */
+  'not-offered',
   /** The connected key holds none of this device's credentials: it does not unlock this device (KS-10). */
   'security-key-unknown',
   /** Another security-key ceremony of this app is running. */

@@ -66,16 +66,27 @@ func (s *Session) AcceptOwner(ctx context.Context, vault logs.ID, owner logs.Acc
 // names another one, from before a corrected key change (02 PN-3), would make a new own device accept the wrong key. An
 // account without a record gets one, unless name is empty.
 func (s *Session) RecordContact(ctx context.Context, name string, c logs.AccountRef) error {
-	recorded, stale := s.contactRecords(c)
-	if !recorded && name != "" {
-		stale = map[logs.ID]string{logs.NewID(): name}
+	stale := map[logs.ID]*items.Plain{}
+	held := s.personalRecords(TagContact, LabelAccount, c.Account)
+	for item, r := range held {
+		if !bytes.Equal(r.bytes(LabelIdentity, crypto.KidSize), c.Genesis[:]) {
+			stale[item] = NewContact(r.Name, c)
+		}
 	}
-	for item, name := range stale {
+	if len(held) == 0 && name != "" {
+		stale[logs.NewID()] = NewContact(name, c)
+	}
+	return s.putRecords(ctx, stale)
+}
+
+// putRecords writes records into the personal vault, by item.
+func (s *Session) putRecords(ctx context.Context, records map[logs.ID]*items.Plain) error {
+	for item, p := range records {
 		if err := s.Writable(); err != nil {
 			return err
 		}
 		if err := s.WriteItem(ctx, s.Personal(), item, true, func(*items.RevisionKey, *items.Revision) (*items.Plain, error) {
-			return NewContact(name, c), nil
+			return p, nil
 		}); err != nil {
 			return err
 		}
@@ -83,27 +94,22 @@ func (s *Session) RecordContact(ctx context.Context, name string, c logs.Account
 	return nil
 }
 
-// contactRecords reports whether the account of c has a contact record, and the names of its records that do not hold the
-// genesis of c. An item that cannot be read is no record.
-func (s *Session) contactRecords(c logs.AccountRef) (recorded bool, stale map[logs.ID]string) {
-	stale = map[logs.ID]string{}
+// personalRecords returns the records with a tag whose field label holds id, by item. An item that cannot be read is no record.
+func (s *Session) personalRecords(tag, label string, id logs.ID) map[logs.ID]Record {
+	out := map[logs.ID]Record{}
 	for _, t := range s.Eng.VaultState(s.Personal()).Triples() {
 		rev, err := s.Eng.Open(s.Personal(), logs.ID(t.Item))
 		if err != nil {
 			continue
 		}
 		p, _ := rev.Plain()
-		one := []*items.Plain{p}
-		name, ok := NameOf(tagged(one, TagContact), LabelAccount, c.Account)
-		if !ok {
-			continue
-		}
-		recorded = true
-		if !slices.Contains(Contacts(one), c) {
-			stale[logs.ID(t.Item)] = name
+		for _, r := range tagged([]*items.Plain{p}, tag) {
+			if got, ok := r.ID(label); ok && got == id {
+				out[logs.ID(t.Item)] = r
+			}
 		}
 	}
-	return recorded, stale
+	return out
 }
 
 // Offer is a vault that waits for the user's acceptance of its owner, or why it cannot be offered: with Err only

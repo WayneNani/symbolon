@@ -1,24 +1,19 @@
 package space.symbolon.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -49,9 +44,7 @@ fun AgentListScreen(state: UiState, vm: AppViewModel) {
 
 @Composable
 private fun AgentRow(a: AgentInfo, busy: Boolean, vm: AppViewModel) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("${a.name} · ${Texts.agentState(a)}", style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.semantics { heading() })
+    HolderRow("${a.name} · ${Texts.agentState(a)}") {
         Small(Texts.agentPlace(a))
         for (s in a.secrets) {
             Text(Texts.agentMayAsk(s))
@@ -63,7 +56,6 @@ private fun AgentRow(a: AgentInfo, busy: Boolean, vm: AppViewModel) {
             Text("${Texts.agentRevoke(a)} …")
         }
     }
-    HorizontalDivider()
 }
 
 @Composable
@@ -132,7 +124,7 @@ private fun AgentRequestView(r: AgentRequest, state: UiState, vm: AppViewModel) 
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
+                SideButton(
                     onClick = { vm.decideAgent(false) }, enabled = !state.busy,
                     modifier = Modifier.semantics { contentDescription = "Anfrage von ${r.agent} ablehnen" },
                 ) { Text("Ablehnen") }
@@ -149,8 +141,8 @@ private fun AgentRequestView(r: AgentRequest, state: UiState, vm: AppViewModel) 
 /** A labelled fact of the request. */
 @Composable
 private fun Fact(label: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
+    Panel {
+        Small(label)
         content()
     }
 }

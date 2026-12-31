@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,7 +40,7 @@ private fun LazyListScope.side(title: String, lines: List<String>) {
 @Composable
 private fun Decide(no: String, yes: String?, busy: Boolean, vm: AppViewModel, act: () -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = vm::back, enabled = !busy) { Text(no) }
+        SideButton(onClick = vm::back, enabled = !busy) { Text(no) }
         if (yes != null) Button(onClick = act, enabled = !busy) { Text(yes) }
     }
 }

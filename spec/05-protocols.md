@@ -245,7 +245,9 @@ and hybrid transports are not supported (OI-231).
   the phone): with an empty data
   directory and the RP ID the user gives (default `symbolon.space`, 02 RI-3), which the new device pins (07 RI-7):
   1. `ResolveAccount(handle)`; generate the session key (SV-1); `BeginWebAuthnLogin(account, session_key)` returns
-     the options, the credential list (credential id → authority id) and the server nonce;
+     the options, the credential list (credential id → authority id) and the server nonce. A list without a credential that has an
+     authority id ends the sign-in: the account has no key to sign in with. The apps ask this before the user touches a key for the
+     anchors, and again with fresh options in this step;
   2. the client recomputes `challenge = H(LABEL("webauthn-login") ‖ nonce ‖ session_key)` and refuses options with
      another challenge (SV-3: the assertion must certify the client's own session key, see SK-9);
   3. candidates are the allowed credentials that the server lists with an authority id (PRF passkeys); for each
@@ -764,6 +766,12 @@ held the member's TKs. Grants and rotations always use the member's current iden
   re-created account).
 - SH-8 (names): logs carry no names. Org, group and contact names are records in the personal vault of each user;
   the name of a shared vault is a note inside that vault (members read it).
+- SH-8a (names of own devices and security keys): the account log keeps the name an authority was added with, encrypted and
+  signed (AL-2); no entry changes it. A name the user gives later is a note in the personal vault with the tag
+  `symbolon:authority-name` and the field `authority-id`; its title is the name, trimmed, NFC, at most as long as one in the log.
+  Every confirmed device can write it, a stolen one too, so it is display data only: lists show the name of the log beside it
+  ("added as"), a removal names both before the user confirms, and warnings about an authority name only the one of the log. A key
+  that only unlocks a device has its name in the sealed copy of 07 KS-9.
 - SH-9 (follow-ups, OI-45): the server-side effects that must follow an appended org- or vault-log entry but are
   not part of it (the TK envelopes a `grant` or `rotate` references, the mirror changes of the accounts an entry adds,
   removes or promotes) are follow-ups. The client persists them in its state (07 §2 `outbox`) before it uploads the

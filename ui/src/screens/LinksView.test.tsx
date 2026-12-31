@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { FakeLinks } from '../backend/fake-links';
 import { FakeBackend } from '../backend/fake';
+import { BackendError } from '../backend/types';
 import { expectAccessible, findInDom, renderApp, renderWithBackend } from '../test/helpers';
 import { LinksSection, LinksView, parseFields } from './LinksView';
 
@@ -21,6 +22,19 @@ async function openView(prepare: (links: FakeLinks) => void = () => undefined, o
 }
 
 describe('LinksView', () => {
+  it('says calmly what the server does not offer', async () => {
+    const no = () => Promise.reject(new BackendError('not-offered'));
+    await openView((links) => {
+      links.getRequestInbox = no;
+      links.listRequestLinks = no;
+    });
+    expect(await view().findAllByText('Dein Server bietet das nicht an. Wer ihn betreibt, kann es einschalten.')).toHaveLength(2);
+    expect(view().queryByRole('alert')).toBeNull();
+    expect(view().queryByRole('button', { name: /^(Neue Anfrage|Erneut versuchen)/ })).toBeNull();
+    expect(await view().findByRole('heading', { name: 'Freigabe-Links' })).toBeTruthy(); // offered on its own
+    await expectAccessible();
+  });
+
   it('shows the inbox unconfirmed with concealed values masked, reveals one on request', async () => {
     const { user } = await openView();
     const sub = await view().findByRole('listitem', { name: 'Einsendung Nr. 1' });

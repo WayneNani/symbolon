@@ -147,7 +147,14 @@ export function SetupScreen({ initial, onPaired }: { initial: SetupState; onPair
       <Frame title={t('setup.signin.title')}>
         {modes}
         {keysOnly}
-        <SignInFlow account={account} securityKey={securityKey} onDone={onPaired} />
+        <SignInFlow
+          account={account}
+          securityKey={securityKey}
+          onDone={onPaired}
+          onPair={() => {
+            setMode('pair');
+          }}
+        />
       </Frame>
     );
   }

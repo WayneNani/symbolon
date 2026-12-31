@@ -194,6 +194,13 @@ class TextsAndEditorTest {
     }
 
     @Test
+    fun totpCodesInHalves() {
+        assertEquals("123 456", Texts.totp("123456"))
+        assertEquals("1234 5678", Texts.totp("12345678"))
+        assertEquals("ABCDE", Texts.totp("ABCDE"))
+    }
+
+    @Test
     fun timesOfLinksAndLogins() {
         val l = ShareLinkInfo("l", "active", "2026-11-20T10:00:00Z", "2026-11-27T10:00:00Z", 2, 1, "")
         assertEquals("aktiv · 1 von 2 Aufrufen · gültig bis 27.11.2026 10:00", Texts.link(l, ZoneOffset.UTC))

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +42,7 @@ fun LinksScreen(state: UiState, vm: AppViewModel) {
         item { Section("Anfragen") }
         if (a.requests.isEmpty()) item { Text("Keine Anfragen.") }
         items(a.requests) { RequestRow(it, state.busy, vm) }
-        item { OutlinedButton(onClick = vm::openNewRequest, enabled = !state.busy) { Text("Neue Anfrage …") } }
+        item { SideButton(onClick = vm::openNewRequest, enabled = !state.busy) { Text("Neue Anfrage …") } }
         item { Section("Geteilte Links") }
         if (state.links.isEmpty()) item { Text("Keine Links. Einen Eintrag teilst du auf seiner Seite.") }
         items(state.links) { ShareRow(it, state.busy, vm) }
@@ -67,10 +66,7 @@ private fun AnswerRow(s: Submission, revealed: Map<AnswerField, String>, busy: B
                     Text(value ?: "••••••••", fontFamily = if (f.concealed) FontFamily.Monospace else FontFamily.Default)
                 }
                 if (f.concealed) {
-                    val action = if (value == null) "Anzeigen" else "Verbergen"
-                    TextButton(onClick = { vm.toggleAnswer(s, i) },
-                        modifier = Modifier.semantics { contentDescription = "$spoken: ${f.name} ${action.lowercase()}" },
-                    ) { Text(action) }
+                    ShowAction("$spoken: ${f.name}", value != null) { vm.toggleAnswer(s, i) }
                 }
             }
         }
@@ -152,7 +148,7 @@ fun NewRequestScreen(state: UiState, vm: AppViewModel) {
             }
         }
         if (fields.size < MOST_FIELDS) {
-            item { OutlinedButton(onClick = { fields = fields + ("" to false) }) { Text("Feld hinzufügen") } }
+            item { SideButton(onClick = { fields = fields + ("" to false) }) { Text("Feld hinzufügen") } }
         }
         item { Choice("Tresor", vault?.name.orEmpty(), vaults.map { it to it.name }) { vault = it } }
         item { Choice("Gültig", shareHours.first { it.first == hours }.second, shareHours) { hours = it } }

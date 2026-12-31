@@ -68,7 +68,7 @@ class ConsentViewModelTest {
     fun acceptsAnOwnerWithANameAfterTheSafetyNumber() = test {
         val b = FakeBackend(withTotp = false).apply { waiting = listOf(stranger, stranger.copy(id = "aaaaaaaa02")) }
         val vm = unlocked(b)
-        assertEquals("Wartende Tresore (2)", Texts.waitingMenu(vm.state.value.overview))
+        assertEquals(2, vm.state.value.overview!!.waiting)
         vm.openWaiting()
         advanceUntilIdle()
         assertEquals(Screen.Waiting, vm.state.value.screen)

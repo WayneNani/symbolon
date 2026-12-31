@@ -100,6 +100,12 @@ linters:
           deny:
             - pkg: github.com/WayneNani/symbolon/internal/ctap/ctaptest
               desc: "the software security key is for tests only"
+        # The QR code of the desktop app's pairing code (05 PR-9; Android draws its own with ZXing).
+        qr-only-in-vaultapp:
+          files: ["$all", "!**/internal/vaultapp/**"]
+          deny:
+            - pkg: rsc.io/qr
+              desc: "rsc.io/qr only in internal/vaultapp (docs/engineering.md)"
         # The TPM2 key store (spec/07 §2.4a): go-tpm only in the thin client internal/tpm2 (docs/entscheidungen.md
         # 2026-12-21); the client and the store only in the CLI, so that the desktop app and Android do not link
         # go-tpm (07 KS-25).

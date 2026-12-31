@@ -1,6 +1,6 @@
 // End-to-end test of the extension in a real Chromium (OI-133, docs/extension.md "Ende-zu-Ende-Test"): the unpacked
 // extension of dist/chromium with its pinned id, the native-messaging host symbolon-nm installed for a throwaway
-// profile by scripts/install-native-host.sh, and the app logic of internal/vaultapp on the memserver (the test
+// profile by "symbolon-nm install", and the app logic of internal/vaultapp on the memserver (the test
 // binary's TestBrowserE2E, driven over stdin and stdout). The popup is opened as by the toolbar button
 // (Extensions.triggerAction, which also grants activeTab) and driven through a second CDP connection, because
 // Playwright does not attach to extension popups itself. Every wait is on an event or on the DOM, never on time.

@@ -19,13 +19,16 @@ func Dial(path string) (*net.UnixConn, error) {
 	return dial(path, os.Getuid(), peerOf)
 }
 
-// flatpakApp is the application id of the desktop app's Flatpak (packaging/flatpak).
-const flatpakApp = "space.symbolon.Desktop"
-
-// DialBrowser connects the browser's host to the desktop app (spec/14 BX-4). The host runs outside the sandbox of the
-// app's Flatpak, so on Linux it tries that app's socket too when none answers at BrowserPath.
+// DialBrowser connects the browser's host to the desktop app (spec/14 BX-4). The host never runs in the sandbox of
+// the app's Flatpak: FLATPAK_ID, if set, is the browser's (BX-32) and does not count, and on Linux it tries the socket of
+// the app's Flatpak too when none answers at BrowserPath.
 func DialBrowser(getenv func(string) string, goos string) (*net.UnixConn, error) {
-	path, err := BrowserPath(getenv, goos)
+	path, err := BrowserPath(func(key string) string {
+		if key == "FLATPAK_ID" {
+			return ""
+		}
+		return getenv(key)
+	}, goos)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +38,7 @@ func DialBrowser(getenv func(string) string, goos string) (*net.UnixConn, error)
 	}
 	switch goos {
 	case "linux":
-		return Dial(filepath.Join(getenv("XDG_RUNTIME_DIR"), "app", flatpakApp, "symbolon", "browser.sock"))
+		return Dial(filepath.Join(getenv("XDG_RUNTIME_DIR"), "app", FlatpakApp, BrowserDir, "browser.sock"))
 	default:
 		return nil, err
 	}

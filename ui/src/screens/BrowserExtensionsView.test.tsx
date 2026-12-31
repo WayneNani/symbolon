@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { FakeBrowser } from '../backend/fake-browser';
 import { FakeBackend } from '../backend/fake';
@@ -19,9 +19,25 @@ async function openView(prepare: (browser: FakeBrowser) => void = () => undefine
 }
 
 describe('BrowserExtensionsView', () => {
+  it('copies the command that connects the browsers, and shows no steps without one', async () => {
+    const { user, browser } = await openView();
+    await user.click(await view().findByRole('button', { name: 'Befehl kopieren' }));
+    expect(await screen.findByText('Befehl kopiert')).toBeTruthy();
+    expect(browser.copied).toBe(browser.setup);
+    cleanup();
+    await openView((b) => {
+      b.setup = '';
+    });
+    await view().findByText(/Keine Erweiterung gekoppelt/);
+    expect(view().queryByText('Browser verbinden')).toBeNull();
+  });
+
   it('says how to pair when nothing is paired', async () => {
     await openView();
     expect(await view().findByText(/Keine Erweiterung gekoppelt/)).toBeTruthy();
+    const steps = (await view().findByText('Browser verbinden')).closest('details')!;
+    expect(steps.open).toBe(true);
+    expect(within(steps).getByText('/usr/bin/symbolon-nm install')).toBeTruthy();
     await expectAccessible();
   });
 
@@ -35,6 +51,7 @@ describe('BrowserExtensionsView', () => {
     expect(view().getByText('Chrome, Edge oder Chromium')).toBeTruthy();
     expect(view().getByText('safari')).toBeTruthy();
     expect(view().getByText('Gekoppelt am 20.11.2026')).toBeTruthy();
+    expect((await view().findByText('Weiteren Browser verbinden')).closest('details')!.open).toBe(false);
     await expectAccessible();
     await user.click(view().getAllByRole('button', { name: 'Entfernen' })[0]!);
     const dialog = await screen.findByRole('dialog', { name: 'Kopplung entfernen?' });

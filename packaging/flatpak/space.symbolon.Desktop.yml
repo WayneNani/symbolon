@@ -7,7 +7,7 @@
 # Sandbox (least privilege): a window (Wayland, X11 only as fallback), GPU, the network (the Symbolon server), the
 # Secret Service on the session bus (the app keeps its device key in its own collection, spec/07 KS-1) and logind on
 # the system bus (lock on screen lock and suspend, KS-5). No access to the home directory or any other file system:
-# file dialogs show only the sandbox (OI-161). The SSH agent's socket is $XDG_RUNTIME_DIR/app/space.symbolon.Desktop/
+# the file dialogs are those of the desktop portal, which hands over the chosen file only (OI-161). The SSH agent's socket is $XDG_RUNTIME_DIR/app/space.symbolon.Desktop/
 # symbolon/ssh-agent.sock, which the host sees at the same path (internal/agentsock). In the sandbox the app never
 # updates itself (FLATPAK_ID is set, spec/16 UP-14): flatpak updates it.
 #
@@ -75,6 +75,12 @@ modules:
         -ldflags "-s -w -buildid= -X github.com/WayneNani/symbolon/internal/version.Version=${SYMBOLON_VERSION}
         -X github.com/WayneNani/symbolon/internal/version.Commit=${SYMBOLON_COMMIT}"
         -tags desktop,production,webkit2_41 -o /app/bin/symbolon-desktop .
+      # The native-messaging host runs outside this sandbox: static, started from the files of the installed app
+      # (spec/14 BX-32).
+      - export PATH="$PWD/go/bin:$PATH" && cd src && CGO_ENABLED=0 go build -trimpath -buildvcs=false
+        -ldflags "-s -w -buildid= -X github.com/WayneNani/symbolon/internal/version.Version=${SYMBOLON_VERSION}
+        -X github.com/WayneNani/symbolon/internal/version.Commit=${SYMBOLON_COMMIT}"
+        -o /app/bin/symbolon-nm ./cmd/symbolon-nm
       - install -Dm644 src/packaging/flatpak/space.symbolon.Desktop.desktop /app/share/applications/space.symbolon.Desktop.desktop
       - install -Dm644 src/packaging/flatpak/space.symbolon.Desktop.metainfo.xml /app/share/metainfo/space.symbolon.Desktop.metainfo.xml
       - install -Dm644 src/packaging/flatpak/space.symbolon.Desktop.svg /app/share/icons/hicolor/scalable/apps/space.symbolon.Desktop.svg

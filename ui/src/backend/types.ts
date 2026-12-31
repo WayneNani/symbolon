@@ -127,6 +127,12 @@ export interface PairingCode {
   code: string;
 }
 
+/** A QR code to draw: `path` is an SVG path of the dark modules, `size` the units a side with the white border. */
+export interface QRCode {
+  size: number;
+  path: string;
+}
+
 export interface SyncStatus {
   /** "offline": the server could not be reached; "error": a sync was refused (see problem). */
   state: 'ok' | 'offline' | 'error';
@@ -639,6 +645,8 @@ export interface VaultBackend {
   getSetup(): Promise<SetupState>;
   /** Starts pairing this installation as a new device and returns the code to type on another device. */
   startPairing(request: PairingRequest): Promise<PairingCode>;
+  /** The QR code of a pairing code that this device shows (spec 05 PR-9). Rejects "invalid". */
+  pairingQR(code: string): Promise<QRCode>;
   /** Waits until the other device accepted; then the backend is unlocked. Rejects "cancelled" after cancelPairing. */
   awaitPairing(): Promise<void>;
   cancelPairing(): Promise<void>;

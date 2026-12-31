@@ -386,7 +386,7 @@ func shippedApp(ctx context.Context, t *testing.T) {
 			t.Fatalf("the shipped app reports %q:\n%s", bad, out)
 		}
 	}
-	sock := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "app", appID, "symbolon", "browser.sock")
+	sock := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "app", appID, "symbolon-browser", "browser.sock")
 	if fi, err := os.Lstat(sock); err != nil || fi.Mode().Type() != os.ModeSocket {
 		t.Fatalf("browser socket of the shipped app %s: %v", sock, err)
 	}

@@ -285,7 +285,7 @@ wichtigsten:
 | Was der Client prüft | TUF-Kette (Rotation, Rollback, Freeze, Mix-and-Match), Länge und SHA-256 des Downloads, die Offline-Signatur von `SHA256SUMS`, Version neuer als die laufende; nicht cosign/Provenance (OI-165) | cosign bräuchte den Sigstore-Stack im Client; die Reproduzierbarkeit prüft der Owner vor seiner Signatur | 12.4 |
 | Installation | Nur nach Zustimmung (CLI `[y/N]`, Dialog der App); neues Binary neben dem alten, Selbsttest vorher und nachher, atomarer Austausch, `.previous` bleibt, Rückfall bei Fehlschlag; kein Austausch in Flatpak, für Entwicklungs-Builds und in Pfaden ohne Schreibrecht | Keine stillen Updates des Kerns; ein kaputtes Update darf das Werkzeug nicht zerstören | 12.4 |
 | Veröffentlichung | Offline-Dateien in `release/tuf/` per PR, Workflow `tuf` signiert snapshot/timestamp täglich und veröffentlicht auf GitHub Pages (`updates.symbolon.space`); Release-Dateien bleiben Release-Assets | Review für alles Offline-Signierte, kein Server im Homelab nötig, Mirrors sind ohnehin nicht vertrauenswürdig | 12.5 |
-| Flatpak | App-ID `space.symbolon.Desktop`, GNOME-Runtime 50, keine Dateisystem-Rechte, Secret Service und logind als einzige D-Bus-Namen; Updates nur über Flatpak | Kleinste Sandbox, die die App braucht; Dateidialoge ohne Portal sind die bekannte Lücke (OI-161) | 9.3, 12.4 |
+| Flatpak | App-ID `space.symbolon.Desktop`, GNOME-Runtime 50, keine Dateisystem-Rechte, Secret Service und logind als einzige D-Bus-Namen; Updates nur über Flatpak | Kleinste Sandbox, die die App braucht; Dateidialoge seit 2026-12-30 über das Desktop-Portal (OI-161) | 9.3, 12.4 |
 
 ## 2026-11-23 (AP 3.6 Notfallzugriff)
 

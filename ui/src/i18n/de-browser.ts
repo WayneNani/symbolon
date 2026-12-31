@@ -26,6 +26,14 @@ export const deBrowser = {
   'browser.list.hint':
     'Gekoppelte Erweiterungen sehen nur Titel und Benutzernamen der Anmeldungen, die zur aktuellen Seite passen. Ein Passwort geben sie erst nach deiner Auswahl heraus.',
   'browser.list.empty': 'Keine Erweiterung gekoppelt. Starte die Kopplung im Menü der Erweiterung.',
+  'browser.connect': 'Browser verbinden',
+  'browser.connect.more': 'Weiteren Browser verbinden',
+  'browser.connect.command':
+    'Führe diesen Befehl einmal im Terminal aus. Er verbindet die Browser auf diesem Computer mit Symbolon, auch die aus Flatpak.',
+  'browser.connect.copy': 'Befehl kopieren',
+  'browser.connect.copied': 'Befehl kopiert',
+  'browser.connect.restart': 'Starte den Browser neu und installiere dort die Erweiterung.',
+  'browser.connect.pair': 'Öffne das Menü der Erweiterung und wähle „Mit der Desktop-App koppeln“.',
   'browser.list.created': 'Gekoppelt am {date}',
   'browser.list.remove': 'Entfernen',
   'browser.list.remove.title': 'Kopplung entfernen?',

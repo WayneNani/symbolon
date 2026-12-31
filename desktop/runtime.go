@@ -58,10 +58,16 @@ func (r *runtimeShell) OpenURL(url string) error {
 }
 
 func (r *runtimeShell) OpenFile(title string) (string, error) {
+	if path, ok, err := sandboxDialog(r.context(), title, false, ""); ok {
+		return path, err
+	}
 	return runtime.OpenFileDialog(r.context(), runtime.OpenDialogOptions{Title: title})
 }
 
 func (r *runtimeShell) SaveFile(title, name string) (string, error) {
+	if path, ok, err := sandboxDialog(r.context(), title, true, name); ok {
+		return path, err
+	}
 	return runtime.SaveFileDialog(r.context(), runtime.SaveDialogOptions{Title: title, DefaultFilename: name})
 }
 

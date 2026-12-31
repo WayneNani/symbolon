@@ -22,7 +22,21 @@ export class FakeBrowser implements BrowserBackend {
   /** Test hook: the next listExtensions rejects with this code. */
   failList: 'integrity' | null = null;
 
+  /** Test hook: the command of getSetup. */
+  setup = '/usr/bin/symbolon-nm install';
+  /** The command that copySetup copied last. */
+  copied = '';
+
   constructor(private readonly now: () => number = Date.now) {}
+
+  getSetup(): Promise<string> {
+    return Promise.resolve(this.setup);
+  }
+
+  copySetup(): Promise<void> {
+    this.copied = this.setup;
+    return Promise.resolve();
+  }
 
   /** Test hook: an extension asks to pair (as after its reveal). */
   request(caller = 'symbolon@symbolon.space', browser = 'firefox', program = '/usr/lib/firefox/firefox'): string {

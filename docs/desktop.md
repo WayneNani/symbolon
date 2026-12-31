@@ -280,9 +280,9 @@ nie, nur Signaturen.
 
 ## Browser-Erweiterung (AP 2.4)
 
-Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon/browser.sock` (macOS: `~/.symbolon/s/browser.sock`)
+Die App öffnet beim Start den Socket `$XDG_RUNTIME_DIR/symbolon-browser/browser.sock` (macOS: `~/.symbolon/s/browser.sock`)
 für die Browser-Erweiterung (spec/14, `docs/extension.md`). Kopplungen bestätigst du im Dialog der App mit dem Code
-aus der Erweiterung; die Seitenleiste „Browser-Erweiterung“ listet gekoppelte Erweiterungen und entfernt sie.
+aus der Erweiterung; die Seitenleiste „Browser-Erweiterung“ nennt den Befehl, der die Browser verbindet, listet gekoppelte Erweiterungen und entfernt sie.
 „Freigaben“ zeigt je Kopplung, welche Passwörter und Einmalcodes sie bekommen hat (Zeit, Seite, Eintrag, Art; die
 neuesten 100, spec/14 BX-42): Steht dort etwas, das du nicht ausgewählt hast, entferne die Kopplung. Die App schreibt
 den Eintrag vor der Herausgabe, mit `K_state` verschlüsselt in `browser-releases`; lässt er sich nicht schreiben, gibt
@@ -696,8 +696,8 @@ und an den Einträgen und gibt nur diese frei.
   dasselbe Binary.
 - **Flatpak:** `packaging/flatpak/` (App-ID `space.symbolon.Desktop`, dazu der Geräte-Vermittler
   `space.symbolon.Desktop.Hid`), `make flatpak` baut im Container beide Bundles nach `out/flatpak/`. Sandbox ohne
-  Home-Zugriff; Grenzen (Dateidialoge, Schlüsselbund-API, Name des anfragenden
-  Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161. `make flatpak-smoke` prüft beide Bundles
+  Home-Zugriff; die Dateidialoge kommen vom Desktop-Portal, das nur die gewählte Datei freigibt. Grenzen (Schlüsselbund-API,
+  Name des anfragenden Programms beim SSH-Agenten) in `docs/release.md` „Flatpak“ und OI-161. `make flatpak-smoke` prüft beide Bundles
   in der Sandbox: Start der App, Konto anlegen gegen einen Testserver, Secret Service durch den D-Bus-Filter (nicht
   freigegebene Namen bleiben verborgen), den SSH-Agenten von außen und den Weg zum Geräte-Vermittler: Start über
   den Session-Bus beim ersten Aufruf aus der App (ohne `--talk-name`), leere Liste ohne Key, Abgabe des Namens nach

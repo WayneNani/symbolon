@@ -64,10 +64,13 @@ func TestDialPeerCheck(t *testing.T) {
 	}
 }
 
-// TestDialBrowser: the host finds the app as a package and as a Flatpak, the package first.
+// TestDialBrowser: the host finds the app as a package and as a Flatpak, the package first, also in a browser's Flatpak.
 func TestDialBrowser(t *testing.T) {
 	run := shortDir(t)
-	env := func(k string) string { return map[string]string{"XDG_RUNTIME_DIR": run, "HOME": run}[k] }
+	env := func(k string) string {
+		return map[string]string{"XDG_RUNTIME_DIR": run, "HOME": run,
+			"FLATPAK_ID": "org.example.Browser"}[k]
+	}
 	reach := func(goos, want string) {
 		t.Helper()
 		c, err := DialBrowser(env, goos)
@@ -92,10 +95,10 @@ func TestDialBrowser(t *testing.T) {
 		return path
 	}
 	reach("linux", "")
-	flatpak := listen(filepath.Join(run, "app", "space.symbolon.Desktop", "symbolon", "browser.sock"))
+	flatpak := listen(filepath.Join(run, "app", "space.symbolon.Desktop", "symbolon-browser", "browser.sock"))
 	reach("linux", flatpak)
 	reach("darwin", "") // no Flatpak there
-	reach("linux", listen(filepath.Join(run, "symbolon", "browser.sock")))
+	reach("linux", listen(filepath.Join(run, "symbolon-browser", "browser.sock")))
 	if _, err := DialBrowser(env, "windows"); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("windows: %v", err)
 	}

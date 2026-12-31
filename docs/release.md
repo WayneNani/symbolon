@@ -436,8 +436,8 @@ bringt nur das eigene Repository (nächster Abschnitt); ein von Hand installiert
 Sandbox: Fenster (Wayland, X11 nur als Rückfall), GPU, Netz, `org.freedesktop.secrets` (eigene Sammlung im
 Schlüsselbund, spec/07 KS-1) und logind auf dem System-Bus (Sperren bei Bildschirmsperre). **Kein Zugriff auf das
 Home-Verzeichnis.** Der SSH-Agent-Socket liegt in `$XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon/ssh-agent.sock`
-(für den Host unter demselben Pfad sichtbar; `IdentityAgent` entsprechend setzen). Grenzen: Die Dateidialoge von
-Wails v2 sind keine Portale und sehen nur die Sandbox (Anhänge, Import, Export; OI-161); die Bestätigung des
+(für den Host unter demselben Pfad sichtbar; `IdentityAgent` entsprechend setzen). Die Dateidialoge
+(Anhänge, Import, Export) kommen vom Desktop-Portal: Die App bekommt nur die gewählte Datei. Grenze: Die Bestätigung des
 SSH-Agenten kann das anfragende Programm nicht nennen (eigener PID-Namensraum). In der Sandbox aktualisiert sich die
 App nicht selbst; das macht `flatpak update` aus dem eigenen Repository.
 
@@ -521,7 +521,7 @@ prüft dann:
   bis sie dort (mit Begründung in der Spec) nachgetragen ist.
 - **Die ausgelieferte App:** `symbolon-desktop` startet in der Sandbox auf einem Xvfb bis zu ihrem Start-Hook
   (Anfrage an logind), hat den Secret Service durch den D-Bus-Filter gefunden und den Socket der Browser-Erweiterung
-  unter `$XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon/browser.sock` geöffnet.
+  unter `$XDG_RUNTIME_DIR/app/space.symbolon.Desktop/symbolon-browser/browser.sock` geöffnet.
 - **Anmeldung durch die Sandbox:** Ein Treiber, also der Test selbst, läuft per `flatpak run --command=…` in derselben
   Sandbox (er liegt im App-eigenen Verzeichnis `~/.var/app/space.symbolon.Desktop`, das jede App ohne Freigabe sieht,
   es kommt also kein Recht dazu). Er bedient das Backend der App (`internal/vaultapp` mit Secret-Service-Schlüsselspeicher

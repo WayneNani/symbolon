@@ -46,6 +46,7 @@ import {
   type Overview,
   type PairingCode,
   type PairingRequest,
+  type QRCode,
   type SecurityAlert,
   type SetupKind,
   type SetupState,
@@ -426,6 +427,9 @@ export class FakeBackend implements VaultBackend {
     }));
   }
 
+  pairingQR(): Promise<QRCode> {
+    return this.call('pairingQR', false, () => ({ size: 9, path: 'M4 4h1v1h-1z' })); // one module, no code to scan
+  }
   startPairing(request: PairingRequest): Promise<PairingCode> {
     return this.call('startPairing', false, () => {
       if (this.keyStore === null) {

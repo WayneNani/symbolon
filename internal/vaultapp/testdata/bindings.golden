@@ -22,6 +22,7 @@ AwaitPairing() (error)
 BeginKeyPairing(PairingRequest, bool) (KeySetup, error)
 BeginKeySetup(AccountRequest, bool) (KeySetup, error)
 BeginKeySignIn(RecoveryRequest, bool) (KeySetup, error)
+BrowserSetup() (string, error)
 CancelAutoType() (error)
 CancelConfirmation() (error)
 CancelIdPLogin() (error)
@@ -37,6 +38,7 @@ ConfirmByHistory(string, string) (error)
 ConfirmGeneration(int) (error)
 ConfirmRecoveryCodes(string) (RecoveryCodesResult, error)
 CopyAgentCommand() (CopyResult, error)
+CopyBrowserSetup() (error)
 CopyField(string, string) (CopyResult, error)
 CopyInvitation(string) (CopyResult, error)
 CopySshPublicKey(string) (CopyResult, error)
@@ -133,6 +135,7 @@ OffboardMember(string, string) (OffboardResult, error)
 OpenAgentWindow() (string, error)
 OpenEmergency(string, string) (error)
 OpenUrl(string, int) (error)
+PairingQR(string) (QRCode, error)
 PreviewOffboard(string, string) (OffboardPreview, error)
 PreviewOrgPolicy(string, ) ([]PolicySettingView, error)
 PreviewUnshare(string, []string) (RemovalPreview, error)
@@ -312,6 +315,7 @@ PlannedVault {name: string, action: string}
 PolicySettingView {key: string, known: bool, old: *string, new: *string, changed: bool}
 ProposalChange {kind: string, member,omitempty: *string, accountId,omitempty: *string, key,omitempty: *string, keyState,omitempty: *string, oldRole,omitempty: *string, role,omitempty: *string, oldThreshold,omitempty: *number, threshold,omitempty: *number, settings,omitempty: []PolicySettingView, seq,omitempty: *number, hash,omitempty: *string, type,omitempty: *string}
 ProposalView {id: string, status: string, change: *ProposalChange, approvers: []string, threshold: number, forged: number, expiresAt: *string, approvedByMe: bool}
+QRCode {size: number, path: string}
 RecoveryCheck {fingerprint: string}
 RecoveryCodes {remaining: number, total: number}
 RecoveryCodesResult {stored: bool, attemptsLeft: number, removed: number}

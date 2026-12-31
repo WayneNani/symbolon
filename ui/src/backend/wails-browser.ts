@@ -19,6 +19,12 @@ export class WailsBrowser implements BrowserBackend {
     private readonly events: EventsOn,
   ) {}
 
+  getSetup(): Promise<string> {
+    return this.call('BrowserSetup');
+  }
+  copySetup(): Promise<void> {
+    return this.call('CopyBrowserSetup');
+  }
   getPairing(): Promise<BrowserPairingRequest | null> {
     return this.call('GetBrowserPairing');
   }

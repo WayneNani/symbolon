@@ -648,7 +648,7 @@ func TestMethodFails(t *testing.T) {
 	// A request whose match cannot be added (the context ended) fails before the call.
 	done, stop := context.WithCancel(context.Background())
 	stop()
-	if _, err := c.request(done, "", "Start", map[string]dbus.Variant{}); err == nil {
+	if _, err := c.request(done, "", ifRemote, "Start", map[string]dbus.Variant{}); err == nil {
 		t.Fatal("request with a cancelled context")
 	}
 }

@@ -410,9 +410,32 @@ class AgentsViewModelTest {
         assertEquals("agent-remove db", changes(b).last())
         assertEquals(listOf("forgejo"), vm.state.value.agentOnScreen?.secrets?.map { it.handle })
         vm.askExpireAgent(30)
+        b.agentError = ErrorCode.INVALID
+        vm.confirm()
+        runCurrent()
+        assertEquals(AgentTexts.NOT_POSSIBLE, vm.state.value.message)
+        b.agentError = null
+        vm.askExpireAgent(30)
         vm.confirm()
         runCurrent()
         assertEquals("in 30", vm.state.value.agentOnScreen?.expiresAt)
+        // The user goes on while a change is saved: nothing pulls them back.
+        vm.askExpireAgent(90)
+        b.duringCall = {
+            b.duringCall = {}
+            vm.back()
+            vm.back()
+            vm.newItem()
+        }
+        vm.confirm()
+        runCurrent()
+        assertTrue(vm.state.value.screen.toString(), vm.state.value.screen is Screen.Edit)
+        assertEquals("agent-expire 90", changes(b).last())
+        vm.back()
+        vm.openAgentList()
+        runCurrent()
+        vm.openAgent(agentInfo.id)
+        runCurrent()
         // Gone meanwhile: the list.
         b.agentList = emptyList()
         vm.askExpireAgent(0)
@@ -441,6 +464,10 @@ class AgentsViewModelTest {
         assertEquals(43_200, long.withMode(false).now.windowSeconds)
         assertEquals(listOf(AgentRule(listOf("GET", "POST"), "/a"), AgentRule(listOf("GET"), "/b")),
             long.copy(rules = "get /b\n\npost, get  /a").now.allow)
+        assertEquals(listOf(AgentRule(listOf("GET"), "/a,b")), long.copy(rules = "GET /a,b").now.allow)
+        // A value that became short since: only the agent itself can still get it, and that is a change to agree to.
+        val shrunk = AgentForm(agentInfo.secrets[0], agentInfo.secrets[0], db.copy(totp = false))
+        assertTrue(shrunk.ready && shrunk.now.plain && shrunk.now.windowSeconds == 3_600)
         assertTrue(AgentForm.of(build, emptyList()).withField("Name").now.plain)
         assertFalse(AgentForm.of(build, emptyList()).withField("Name").withField("").now.plain)
         val taken = listOf("bau-token", "bau-token-2").map { agentInfo.secrets[0].copy(handle = it) }
@@ -474,9 +501,13 @@ class AgentsViewModelTest {
         runCurrent()
         assertFalse(agentRefusal.destination in vm.state.value.agentForm!!.now.hosts)
         vm.back()
+        b.agentsError = ErrorCode.UNAVAILABLE // back also works without a connection
         vm.back()
         runCurrent()
         assertEquals(Screen.Agents, vm.state.value.screen)
+        b.agentsError = null
+        vm.openAgents()
+        runCurrent()
         // A request to decide came meanwhile: a tap on the refused one does not lead away from it.
         b.agents = listOf(proxyRequest)
         advanceTimeBy(AGENT_POLL_MS)

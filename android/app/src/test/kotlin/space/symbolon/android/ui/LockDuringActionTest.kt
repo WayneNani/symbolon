@@ -649,6 +649,18 @@ class LockDuringActionTest {
         }
     }
 
+    @Test
+    fun aChangeOfAnAgentCutOffByTheLockSaysSo() = world(configure = agents) {
+        unlocked()
+        agent()
+        vm.askExpireAgent(30)
+        io.before = { b.lock() }
+        vm.confirm()
+        settle()
+        assertEquals("Symbolon wurde beim Speichern gesperrt. Prüfe nach dem Entsperren, ob die Änderung da ist.",
+            vm.state.value.message)
+    }
+
     /** How a write ended is known on the lock screen too, in words that name nothing. */
     @Test
     fun theOutcomeOfAWriteOutlivesTheLock() {

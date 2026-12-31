@@ -114,14 +114,13 @@ private fun PickAccess(a: AgentInfo, choices: List<AgentChoice>, vm: AppViewMode
             item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Suchen") }, singleLine = true) }
         }
         items(choices.filter { it.title.contains(query.trim(), ignoreCase = true) }, key = { it.itemId }) { c ->
-            val title = c.title.ifEmpty { "(ohne Titel)" }
             if (c.foreign) {
                 Panel {
-                    Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(c.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Small(AgentTexts.FOREIGN)
                 }
             } else {
-                Rows { Entry(Icons.key, title) { vm.newAccess(c) } }
+                Rows { Entry(Icons.key, c.title) { vm.newAccess(c) } }
             }
         }
     }

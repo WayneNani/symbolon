@@ -403,7 +403,21 @@ func TestChangeAgentSecret(t *testing.T) {
 	}
 	wantCode(t, m.ChangeAgentSecret(a.ID, a.Revision, "gh", nil), CodeInvalid) // the last one
 	must(t, m.SetAgentExpiry(a.ID, a.Revision, 0))
-	if now().ExpiresAt != "" {
+	if a = now(); a.ExpiresAt != "" {
 		t.Fatal("still an end")
+	}
+
+	// Another device takes rights away and this one learns it from its own refused change: the second try, over what it
+	// then shows, does not bring them back.
+	k, err := parseItemID(a.ID)
+	must(t, err)
+	rec := *x.app.s.entries[k].plain.Agent
+	rec.Secrets = slices.Clone(rec.Secrets)
+	rec.Secrets[0].Hosts, rec.Secrets[0].Plain = []string{"github.com"}, false
+	w.phone.put(k.vault, k.item, &items.Plain{Type: items.TypeAgent, Title: "neu", Agent: &rec})
+	wantCode(t, m.SetAgentExpiry(a.ID, a.Revision, 30), CodeChanged)
+	must(t, m.SetAgentExpiry(a.ID, now().Revision, 30))
+	if a = now(); a.Name != "neu" || a.ExpiresAt == "" || a.Secrets[0].Plain || a.Secrets[0].Destination != "github.com" {
+		t.Fatalf("rights came back: %+v", a)
 	}
 }

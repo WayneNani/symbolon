@@ -1722,7 +1722,7 @@ class AppViewModel(
     internal suspend fun <T> Action.call(f: () -> T): T? = call({ messageOf(it) }, f)
 
     companion object {
-        private const val SAVE_CUT_OFF =
+        internal const val SAVE_CUT_OFF =
             "Symbolon wurde beim Speichern gesperrt. Prüfe nach dem Entsperren, ob die Änderung da ist."
 
         const val MIN_TOTP_WAIT = 250L

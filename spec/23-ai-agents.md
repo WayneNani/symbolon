@@ -253,7 +253,7 @@ of this section.
   request swapped while the dialog is open is shown as a new dialog (approval armed anew).
 - AG-31 (refused requests): a request that opened under the record's bundle but asks for a handle, a host or a mode the
   record does not allow (`agent.ErrNotAllowed`) may be shown as refused, so that the human learns why the agent gets
-  nothing. It never raises a dialog or a notification, is not shown beside a request that waits for a decision, and
+  nothing. An unlocked client raises no dialog and no notification for it (a locked one cannot tell, AG-30), it is not shown beside a request that waits for a decision, and
   cannot be decided (AG-10). What it asked for is the agent's own statement: a client may lead from it to the agent's
   record, but takes nothing over from the request into the record, or an agent could write its own rights and leave the
   human only a "yes". Any other refused request is not shown there: nothing proves that the agent made it.

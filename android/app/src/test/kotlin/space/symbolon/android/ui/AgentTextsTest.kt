@@ -146,6 +146,10 @@ class AgentTextsTest {
         assertTrue(AgentTexts.question(AgentConfirm.Remove(agentInfo, db)).second.contains("kennt er weiter"))
         assertFalse(AgentTexts.question(AgentConfirm.Remove(agentInfo, tok)).second.contains("kennt er weiter"))
         assertEquals("„claude-ci“ läuft dann in 30 Tagen ab. Bisher: nie.", AgentTexts.question(AgentConfirm.Expire(agentInfo, 30)).second)
+        val gone = agentInfo.copy(state = "expired", expiresAt = "bald") // a later end gives everything back
+        assertEquals("„claude-ci“ läuft dann in 30 Tagen ab. Bisher: am bald.\n\n+ Er ist dann wieder aktiv und darf wieder fragen nach: " +
+            "Forgejo token; Datenbank.", AgentTexts.question(AgentConfirm.Expire(gone, 30)).second)
+        assertFalse(AgentTexts.done(AgentConfirm.Save(gone, null, tok)).contains("darf jetzt"))
         assertEquals("„claude-ci“ läuft dann nie ab. Bisher: nie.", AgentTexts.question(AgentConfirm.Expire(agentInfo, 0)).second)
     }
 

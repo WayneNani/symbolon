@@ -50,6 +50,8 @@ object AgentTexts {
     const val INVALID = "Das passt noch nicht. Prüfe die Adressen, die erlaubten Aufrufe und den Kurznamen: nur " +
         "Kleinbuchstaben, Ziffern, „-“ und „_“, jeder nur einmal."
 
+    const val NOT_POSSIBLE = "Nicht gespeichert. Vielleicht hat jemand anderes den Eintrag des Agenten zuletzt geändert."
+
     const val REFUSED = "Nicht erlaubt"
     const val RIGHTS = "Rechte ansehen"
 
@@ -108,8 +110,11 @@ object AgentTexts {
         is AgentConfirm.Remove -> Triple("$REMOVE?", "„${c.agent.name}“ darf nicht mehr nach ${name(c.secret)} fragen.\n\n$RUNNING" +
             (if (c.secret.plain) "\n\n$KNOWS" else ""), "Entfernen")
         is AgentConfirm.Expire -> Triple("Ablauf ändern?", "„${c.agent.name}“ läuft dann ${after(c.days)} ab. " +
-            "Bisher: ${expires(c.agent)}.", "Speichern")
+            "Bisher: ${expires(c.agent)}." + (if (expired(c.agent)) "\n\n+ Er ist dann wieder aktiv und darf wieder fragen nach: " +
+                "${c.agent.secrets.joinToString("; ", transform = ::name)}." else ""), "Speichern")
     }
+
+    private fun expired(a: AgentInfo) = a.state == "expired"
 
     private const val STILL_EACH = "Du gibst weiterhin jede Anfrage einzeln frei."
     private const val RUNNING = "Eine laufende Freigabe gilt noch bis zu ihrem Ende."
@@ -146,7 +151,11 @@ object AgentTexts {
     private fun rules(l: List<AgentRule>) = l.joinToString("; ") { "${it.methods.joinToString(", ")} ${it.path}" }
 
     fun done(c: AgentConfirm): String = when (c) {
-        is AgentConfirm.Save -> if (c.was == null) "„${c.agent.name}“ darf jetzt nach ${name(c.now)} fragen." else "Zugriff geändert."
+        is AgentConfirm.Save -> when {
+            c.was != null -> "Zugriff geändert."
+            expired(c.agent) -> "Zugriff gespeichert. „${c.agent.name}“ ist aber abgelaufen."
+            else -> "„${c.agent.name}“ darf jetzt nach ${name(c.now)} fragen."
+        }
         is AgentConfirm.Remove -> "Zugriff entfernt."
         is AgentConfirm.Expire -> "Ablauf geändert."
     }

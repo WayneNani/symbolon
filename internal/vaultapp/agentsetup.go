@@ -122,7 +122,7 @@ func (s *session) agentChoices(vaultID string) ([]AgentChoice, error) {
 		if k.vault != vault {
 			continue
 		}
-		c := AgentChoice{ItemID: itemID(k), Title: e.plain.Title, Fields: []AgentField{},
+		c := AgentChoice{ItemID: itemID(k), Title: s.titleOf(k), Fields: []AgentField{},
 			Foreign: logs.ID(e.rev.Header.Author.Account) != s.d.Log().Account()}
 		add := func(name string) {
 			if v, err := agent.Value(e.plain, name); err == nil {
@@ -180,37 +180,39 @@ func (s *session) agentSecret(vault logs.ID, d AgentSecretDraft, old []items.Age
 
 // agentRecord returns the record that a draft changes and its item, or an empty one of the machine compared last. Only a record
 // of this account counts (AG-6): what another member of the vault wrote is never taken over.
-func (s *session) agentRecord(d AgentDraft) (key, *items.AgentRecord, error) {
+// It is the record of the revision that the engine holds, which the index of the session can lag behind.
+func (s *session) agentRecord(d AgentDraft) (agent.Found, error) {
 	if d.AgentID != "" {
 		e, err := s.item(d.AgentID)
 		if err != nil {
-			return key{}, nil, err
+			return agent.Found{}, err
 		}
 		if !isAgent(e) {
-			return key{}, nil, CodeInvalid
+			return agent.Found{}, CodeInvalid
 		}
 		found, _, err := s.layer().AgentOf(s.agentVaults(), logs.ID(e.plain.Agent.ID))
 		if err == nil && found.Item != e.item {
 			err = CodeInvalid
 		}
-		return e.key, e.plain.Agent, err
+		return found, err
 	}
 	vault, ok := parseID(d.VaultID)
 	if !ok || s.machine == nil {
-		return key{}, nil, CodeNotFound
+		return agent.Found{}, CodeNotFound
 	}
 	found, known, err := s.layer().AgentOf(s.agentVaults(), s.machine.Machine)
 	if err != nil {
-		return key{}, nil, err
+		return agent.Found{}, err
 	}
 	if known { // a registration that broke off after the record was written
 		if found.Vault != vault {
-			return key{}, nil, CodeInvalid
+			return agent.Found{}, CodeInvalid
 		}
-		return key{vault: vault, item: found.Item}, found.Record, nil
+		return found, nil
 	}
 	kid := s.machine.Bundle.Kid()
-	return key{vault: vault, item: logs.NewID()}, &items.AgentRecord{ID: items.ID(s.machine.Machine), Kid: kid[:]}, nil
+	return agent.Found{Vault: vault, Item: logs.NewID(),
+		Record: &items.AgentRecord{ID: items.ID(s.machine.Machine), Kid: kid[:]}}, nil
 }
 
 // saveAgent writes the record of a new or an existing agent.
@@ -264,29 +266,25 @@ func (s *session) changeSecret(vault logs.ID, rec *items.AgentRecord, handle str
 
 // changeAgent writes the record that a draft names after change, which gets a copy of it in a vault.
 func (s *session) changeAgent(ctx context.Context, d AgentDraft, change func(logs.ID, *items.Plain) error) error {
-	k, old, err := s.agentRecord(d)
+	f, err := s.agentRecord(d)
 	if err != nil {
 		return err
 	}
-	seen, _ := s.eng.VaultState(k.vault).Lookup(items.ID(k.item)) // zero for a new item
-	p := &items.Plain{Type: items.TypeAgent}
-	if d.AgentID != "" {
-		if logs.Hash(seen.Blob).String() != d.Revision {
-			return CodeChanged
-		}
-		p.Title = s.entries[k].plain.Title
+	seen, _ := s.eng.VaultState(f.Vault).Lookup(items.ID(f.Item)) // zero for a new item
+	if d.AgentID != "" && logs.Hash(seen.Blob).String() != d.Revision {
+		return CodeChanged
 	}
-	rec := *old
-	rec.Secrets = slices.Clone(old.Secrets)
-	p.Agent = &rec
-	if err := change(k.vault, p); err != nil {
+	rec := *f.Record
+	rec.Secrets = slices.Clone(rec.Secrets)
+	p := &items.Plain{Type: items.TypeAgent, Title: f.Name, Agent: &rec}
+	if err := change(f.Vault, p); err != nil {
 		return err
 	}
 	slices.SortFunc(rec.Secrets, func(a, b items.AgentSecret) int { return cmp.Compare(a.Handle, b.Handle) })
 	if !p.Valid() {
 		return CodeInvalid // before the machine is registered
 	}
-	write := func() error { return s.write(ctx, k.vault, k.item, devicelayer.AgentBuild(p.Title, p.Agent, seen)) }
+	write := func() error { return s.write(ctx, f.Vault, f.Item, devicelayer.AgentBuild(p.Title, p.Agent, seen)) }
 	if d.AgentID != "" {
 		return write()
 	}

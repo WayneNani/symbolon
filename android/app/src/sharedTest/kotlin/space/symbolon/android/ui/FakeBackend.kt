@@ -1008,6 +1008,9 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     var agents: List<AgentRequest> = emptyList()
     var agentsRefused: List<AgentRefusal> = emptyList()
 
+    /** What the listing of them fails with. */
+    var agentsError: ErrorCode? = null
+
     /** The request the core finds under an id at the next decision instead of the listed one (AG-10). */
     var agentSwap: AgentRequest? = null
 
@@ -1018,6 +1021,7 @@ class FakeBackend(var setupKind: String = "ready", withTotp: Boolean = true) : V
     override fun agentRequests(): AgentRequests {
         locked()
         agentListings++
+        agentsError?.let { throw BackendException(it) }
         return AgentRequests(agents, agentsRefused)
     }
 

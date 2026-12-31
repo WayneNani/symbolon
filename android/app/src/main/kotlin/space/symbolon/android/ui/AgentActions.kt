@@ -48,14 +48,17 @@ data class AgentForm(
     val host: String = "",
     val rules: String = draft.allow.joinToString("\n") { "${it.methods.joinToString(", ")} ${it.path}" },
 ) {
-    /** What would be saved. */
-    val now: AgentSecretInfo = draft.copy(hosts = (draft.hosts + words(host).map(::hostOf)).distinct().sorted(),
-        allow = if (draft.totp) emptyList() else rulesOf(rules))
+    /** Whether only the agent itself can get the chosen field: what is short or a one-time code (spec/23 PX-12, AG-23). */
+    val onlyPlain: Boolean = draft.totp || choice?.fields?.any { it.name == draft.field && it.short } == true
+
+    /** What would be saved: the value for the agent itself only for a short time. */
+    val now: AgentSecretInfo = (draft.plain || onlyPlain).let { plain ->
+        draft.copy(hosts = (draft.hosts + words(host).map(::hostOf)).distinct().sorted(), plain = plain,
+            windowSeconds = if (plain) minOf(draft.windowSeconds, LONGEST_PLAIN) else draft.windowSeconds,
+            allow = if (draft.totp) emptyList() else rulesOf(rules))
+    }
 
     val ready: Boolean get() = choice != null && now.hosts.isNotEmpty() && now != was
-
-    /** Whether only the agent itself can get the chosen field: what is short or a one-time code (spec/23 PX-12, AG-23). */
-    val onlyPlain: Boolean get() = now.totp || choice?.fields?.any { it.name == now.field && it.short } == true
 
     /** The longest times of an approval to choose from; also the one there is. */
     val windows: List<Int>
@@ -66,12 +69,10 @@ data class AgentForm(
     fun withWindow(seconds: Int) = copy(draft = draft.copy(windowSeconds = seconds))
     fun withHandle(handle: String) = copy(draft = draft.copy(handle = handle))
 
-    fun withMode(plain: Boolean) = copy(draft = draft.copy(plain = plain,
-        windowSeconds = if (plain) minOf(draft.windowSeconds, LONGEST_PLAIN) else draft.windowSeconds))
+    fun withMode(plain: Boolean) = copy(draft = draft.copy(plain = plain))
 
     /** Another field, null for the one-time code, with the safest mode that works for it. */
-    fun withField(name: String?): AgentForm =
-        copy(draft = draft.copy(field = name.orEmpty(), totp = name == null)).let { it.withMode(it.onlyPlain) }
+    fun withField(name: String?) = copy(draft = draft.copy(field = name.orEmpty(), totp = name == null, plain = false))
 
     companion object {
         val WINDOWS = listOf(300, 900, 3_600, 14_400, 43_200)
@@ -90,9 +91,11 @@ data class AgentForm(
         /** A pasted address as its host: "https://api.github.com/repos" is api.github.com. */
         private fun hostOf(text: String) = text.substringAfter("://").substringBefore('/').lowercase()
 
-        /** One rule per line: methods, then the path. */
-        private fun rulesOf(text: String) = text.lines().map(::words).filter { it.isNotEmpty() }
-            .map { AgentRule(it.dropLast(1).map(String::uppercase).distinct().sorted(), it.last()) }.sortedBy { it.path }
+        /** One rule per line: methods, then the path, which may hold a comma. */
+        private fun rulesOf(text: String) = text.lines().map(String::trim).filter { it.isNotEmpty() }.map { line ->
+            val path = line.takeLastWhile { !it.isWhitespace() }
+            AgentRule(words(line.dropLast(path.length)).map(String::uppercase).distinct().sorted(), path)
+        }.sortedBy { it.path }
 
         /** The title as a handle (a-z 0-9 -) that no other secret of the agent has. */
         private fun freeHandle(title: String, taken: List<String>): String {
@@ -119,18 +122,22 @@ fun AppViewModel.openAgent(id: String): Job = launch {
     if (l.none { it.id == id }) say(AgentTexts.GONE, Notice.Kind.ERROR) else goTo(AgentScreen.Page(id, from)) { it.copy(agentList = l) }
 }
 
-/** Shows an agent as it is now, or the list if it is gone. */
+/** Shows an agent as it is now, or the list if it is gone; a user who went on to another screen stays there. */
 internal suspend fun AppViewModel.showAgent(a: AppViewModel.Action, id: String): Unit = with(a) {
     val before = state.value.screen
     val l = call { backend.agents() } ?: return
     if (state.value.screen != before) return
-    val page = (before as? AgentScreen)?.page?.takeIf { l.any { x -> x.id == id } }
-    show { it.copy(screen = page ?: Screen.AgentList, agentList = l, agentForm = null) }
+    val page = (before as? AgentScreen)?.page
+    if (page?.agentId != id) return Unit.also { show { it.copy(agentList = l) } }
+    show { it.copy(screen = if (l.any { x -> x.id == id }) page else Screen.AgentList, agentList = l, agentForm = null) }
 }
 
 internal fun AppViewModel.backFromAgent(a: AppViewModel.Action, s: AgentScreen): Unit = with(a) {
     when {
-        s is AgentScreen.Page -> if (s.from == Screen.Agents) openAgents() else show { it.copy(screen = Screen.AgentList) }
+        s is AgentScreen.Page -> {
+            show { it.copy(screen = s.from) }
+            if (s.from == Screen.Agents) openAgents()
+        }
         s is AgentScreen.Access && state.value.agentForm?.was == null -> show { it.copy(screen = AgentScreen.Pick(s.page), agentForm = null) }
         else -> show { it.copy(screen = s.page, agentForm = null) }
     }
@@ -185,7 +192,8 @@ internal suspend fun AppViewModel.changeAgent(a: AppViewModel.Action, c: AgentCo
         failed = e.code
         when (e.code) {
             ErrorCode.CHANGED -> AgentTexts.CHANGED
-            ErrorCode.INVALID -> AgentTexts.INVALID
+            ErrorCode.INVALID -> if (c is AgentConfirm.Save) AgentTexts.INVALID else AgentTexts.NOT_POSSIBLE
+            ErrorCode.LOCKED -> AppViewModel.SAVE_CUT_OFF
             else -> AppViewModel.messageOf(e)
         }
     }) {

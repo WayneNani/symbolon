@@ -99,8 +99,8 @@ export class FakeAgents implements AgentBackend {
   static readonly FINGERPRINT = 'H8RT-4MXC-Z2QB-7NJK-W5PD-3VFA-9GYE';
   /** Test hook: what choices returns. */
   items: AgentChoice[] = [
-    { itemId: 'choice-db', title: 'Datenbank', fields: [{ name: '', short: true }], totp: false, foreign: false, brokerId: '', role: null },
-    { itemId: 'choice-forgejo', title: 'Forgejo token', fields: [{ name: '', short: false }], totp: false, foreign: false, brokerId: '', role: null },
+    { itemId: 'choice-db', title: 'Datenbank', fields: [{ name: '', short: true }], totp: false, foreign: false, brokerId: '', broker: '', role: null },
+    { itemId: 'choice-forgejo', title: 'Forgejo token', fields: [{ name: '', short: false }], totp: false, foreign: false, brokerId: '', broker: '', role: null },
     {
       itemId: 'choice-github',
       title: 'GitHub',
@@ -112,11 +112,12 @@ export class FakeAgents implements AgentBackend {
       totp: true,
       foreign: false,
       brokerId: '',
+      broker: '',
       role: null,
     },
-    { itemId: 'choice-npm', title: 'npm von Kim', fields: [{ name: '', short: false }], totp: false, foreign: true, brokerId: '', role: null },
-    { itemId: 'choice-code', title: 'Zweiter Faktor', fields: [], totp: true, foreign: false, brokerId: '', role: null },
-    ...sampleBroker().roles.map((role) => ({ itemId: '', title: role.name, fields: [], totp: false, foreign: false, brokerId: 'b1', role })),
+    { itemId: 'choice-npm', title: 'npm von Kim', fields: [{ name: '', short: false }], totp: false, foreign: true, brokerId: '', broker: '', role: null },
+    { itemId: 'choice-code', title: 'Zweiter Faktor', fields: [], totp: true, foreign: false, brokerId: '', broker: '', role: null },
+    ...sampleBroker().roles.map((role) => ({ itemId: '', title: role.name, fields: [], totp: false, foreign: false, brokerId: 'b1', broker: 'Broker (R7QW-3HXM)', role })),
   ];
   /** Test hook: the brokers, and the vaults one can be given. */
   brokerList: BrokerInfo[] = [sampleBroker()];

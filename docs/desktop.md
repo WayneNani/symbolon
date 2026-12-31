@@ -575,7 +575,7 @@ Programme“, der nur dir gehört. Der Dialog zeigt, was darin liegt: Der Broker
 später dazukommt. Was er Agenten ausstellen darf, liest die App aus dem Eintrag `policy` des Tresors; ändern kannst du diese
 Regeln nur dort, als Text. Im Dialog eines Agenten stehen die Zugänge unter „Zugang hinzufügen“ → „Über den Broker“; bei SSH
 gelten nur Server der Rolle. „Entfernen“ sperrt den Broker am Server und gibt dem Tresor einen neuen Schlüssel. Was er schon
-gelesen hat, kennt er weiter.
+gelesen hat, kennt er weiter, und offene Forgejo-Tokens löschst du danach selbst, denn das macht sonst er.
 
 ## Familie & Organisation (OI-111, OI-344)
 

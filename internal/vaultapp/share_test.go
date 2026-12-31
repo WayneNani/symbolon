@@ -519,6 +519,24 @@ func TestPersonsByName(t *testing.T) {
 	}
 }
 
+// grantMachine lets a machine read a vault of the account, also one that the app would refuse (05 MA-6).
+func (o *other) grantMachine(vault logs.ID) logs.ID {
+	t := o.w.t
+	t.Helper()
+	must(t, o.eng.SyncVaultLog(o.w.ctx, vault))
+	vl, own, mk := o.eng.VaultLog(vault), o.d.Log(), crypto.GenerateAuthorityKeys()
+	last, _ := vl.Entry(vl.Len() - 1)
+	prev, machine := last.Hash(), logs.NewID()
+	grant, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindVault, ID: vault}, Seq: last.Seq + 1, Prev: &prev,
+		Type: logs.TypeGrant, Body: logs.GrantBody{Principal: logs.Principal{Machine: &machine}, Bundle: logs.KeyOf(mk.Bundle()),
+			Role: logs.RoleRead, Envelope: logs.HashOf([]byte("sealed"))},
+		Signers: []logs.Signer{{Account: own.Account(), Ref: own.Head()}}})
+	must(t, err)
+	must(t, o.eng.AppendVault(o.w.ctx, vault, []*logs.Entry{grant.Sign(o.d.Identity())}))
+	o.w.srv.RegisterAgent(machine, own.Account(), mk.Bundle())
+	return machine
+}
+
 // TestShareWithMachines (05 MA-6): a vault that a machine reads takes no account.
 func TestShareWithMachines(t *testing.T) {
 	tm := newTeam(t)
@@ -526,16 +544,7 @@ func TestShareWithMachines(t *testing.T) {
 	v, err := b.CreateVault("Programme", "shared", "")
 	must(t, err)
 	id, _ := parseID(v)
-	must(t, w.phone.eng.SyncVaultLog(w.ctx, id))
-	vl, own, mk := w.phone.eng.VaultLog(id), w.phone.d.Log(), crypto.GenerateAuthorityKeys()
-	last, _ := vl.Entry(vl.Len() - 1)
-	prev, machine := last.Hash(), logs.NewID()
-	grant, err := logs.NewEntry(logs.Draft{Log: logs.LogID{Kind: logs.KindVault, ID: id}, Seq: last.Seq + 1, Prev: &prev,
-		Type: logs.TypeGrant, Body: logs.GrantBody{Principal: logs.Principal{Machine: &machine}, Bundle: logs.KeyOf(mk.Bundle()),
-			Role: logs.RoleRead, Envelope: logs.HashOf([]byte("sealed"))},
-		Signers: []logs.Signer{{Account: own.Account(), Ref: own.Head()}}})
-	must(t, err)
-	must(t, w.phone.eng.AppendVault(w.ctx, id, []*logs.Entry{grant.Sign(w.phone.d.Identity())}))
+	w.phone.grantMachine(id)
 	_, err = b.SyncNow()
 	must(t, err)
 	if a := tm.x.access(v); a.Machines != 1 || len(a.Members) != 0 || !a.Manage {

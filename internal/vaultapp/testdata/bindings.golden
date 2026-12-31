@@ -226,7 +226,7 @@ AccountHistory {head: string, own: string, authorities: []PastAuthority}
 AccountInfo {handle: string, server: string, device: string}
 AccountRequest {server: string, handle: string, deviceName: string, rpId: string, invite: string}
 AgentApproval {id: string, hash: string, confirm: string, agent: string, agentFingerprint: string, secret: string, field: string, handle: string, destination: string, mode: string, windowSeconds: number, allow: []AgentRule, broker: string, sshKey: string, totp: bool, purpose: string, requestedAt: string}
-AgentChoice {itemId: string, title: string, fields: []AgentField, totp: bool, foreign: bool, brokerId: string, role: *BrokerRole}
+AgentChoice {itemId: string, title: string, fields: []AgentField, totp: bool, foreign: bool, brokerId: string, broker: string, role: *BrokerRole}
 AgentDraft {agentId: string, revision: string, name: string, vaultId: string, expiresDays: number, secrets: []AgentSecretDraft}
 AgentField {name: string, short: bool}
 AgentRule {methods: []string, path: string}

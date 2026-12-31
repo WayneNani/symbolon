@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/WayneNani/symbolon/core/client"
+	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
@@ -79,6 +80,13 @@ func TestSetUpBroker(t *testing.T) {
 	if n := len(w.srv.Session(w.phone.acct()).Machines()); n != 0 {
 		t.Fatalf("%d machines registered for a refused vault", n)
 	}
+	waits := w.net.asking
+	w.net.asking = nil
+	wantCode(t, x.b.SaveBroker(vault), CodeNotFound) // it gave up meanwhile
+	if list, err := x.b.GetBrokers(); err != nil || len(list) != 0 {
+		t.Fatalf("a machine that does not wait: %+v %v", list, err)
+	}
+	w.net.asking = waits
 	must(t, x.b.SaveBroker(vault))
 	wantCode(t, x.b.SaveBroker(vault), CodeNotFound) // the machine counts once
 	id, _ := parseID(vault)
@@ -130,6 +138,7 @@ func TestAgentWithBroker(t *testing.T) {
 	must(t, err)
 	n := len(choices)
 	if n < 2 || choices[n-1].BrokerID != broker || choices[n-1].Title != "web" || !choices[n-1].Role.SSH || choices[n-1].Fields == nil ||
+		choices[n-1].Broker != "broker ("+r.Fingerprint()[:9]+")" ||
 		choices[n-2].Role.Name != "idp" || slices.ContainsFunc(choices[:n-2], func(c AgentChoice) bool { return c.Role != nil }) {
 		t.Fatalf("choices %+v", choices)
 	}
@@ -147,7 +156,7 @@ func TestAgentWithBroker(t *testing.T) {
 		"no host":          func(s *AgentSecretDraft) { s.Hosts = nil },
 		"another role":     func(s *AgentSecretDraft) { s.Role = "db" },
 		"another machine":  func(s *AgentSecretDraft) { s.BrokerID = a.Machine.String() },
-		"longer than 1 h":  func(s *AgentSecretDraft) { s.WindowSeconds = 3601 },
+		"longer than role": func(s *AgentSecretDraft) { s.WindowSeconds = 1801 },
 		"no window":        func(s *AgentSecretDraft) { s.WindowSeconds = 0 },
 		"rules for an SSH": func(s *AgentSecretDraft) { s.Allow = token.Allow },
 	} {
@@ -172,19 +181,28 @@ func TestAgentWithBroker(t *testing.T) {
 		t.Fatalf("broker %+v", got)
 	}
 
+	// A change of what the record has is checked against the rules as well.
+	edit := func(change func(s *AgentSecretDraft)) AgentDraft {
+		s := ssh
+		change(&s)
+		return AgentDraft{AgentID: agents[0].ID, Revision: agents[0].Revision, Name: "build", ExpiresDays: -1, Secrets: []AgentSecretDraft{s}}
+	}
+	for _, change := range []func(s *AgentSecretDraft){
+		func(s *AgentSecretDraft) { s.Hosts = []string{"db.example.org"} }, func(s *AgentSecretDraft) { s.WindowSeconds = 3600 },
+	} {
+		wantCode(t, x.b.SaveAgent(edit(change)), CodeInvalid)
+	}
+
 	// The rules are gone: what the record has stays, nothing new.
 	must(t, x.b.MoveToTrash(x.onlyBroker().PolicyID))
-	keep := AgentDraft{AgentID: agents[0].ID, Revision: agents[0].Revision, Name: "build", ExpiresDays: -1, Secrets: []AgentSecretDraft{ssh}}
 	for _, change := range []func(s *AgentSecretDraft){
 		func(s *AgentSecretDraft) { s.Handle = "web2" }, func(s *AgentSecretDraft) { s.Role = "idp" },
-		func(s *AgentSecretDraft) { s.BrokerID = a.Machine.String() },
+		func(s *AgentSecretDraft) { s.BrokerID = a.Machine.String() }, func(s *AgentSecretDraft) { s.WindowSeconds = 300 },
+		func(s *AgentSecretDraft) { s.Hosts = []string{"web-02.example.org"} },
 	} {
-		bad := keep
-		bad.Secrets = []AgentSecretDraft{ssh}
-		change(&bad.Secrets[0])
-		wantCode(t, x.b.SaveAgent(bad), CodeInvalid)
+		wantCode(t, x.b.SaveAgent(edit(change)), CodeInvalid)
 	}
-	must(t, x.b.SaveAgent(keep))
+	must(t, x.b.SaveAgent(edit(func(*AgentSecretDraft) {})))
 	if got := x.app.s.entries[k].plain.Agent.Secrets; len(got) != 1 || !got[0].SSH() {
 		t.Fatalf("kept %+v", got)
 	}
@@ -211,6 +229,11 @@ func TestRemoveBroker(t *testing.T) {
 	if b := x.onlyBroker(); b.Active {
 		t.Fatal("the server still accepts the machine")
 	}
+	choices, err := x.b.GetAgentChoices(vault)
+	must(t, err)
+	if slices.ContainsFunc(choices, func(c AgentChoice) bool { return c.Role != nil }) {
+		t.Fatalf("a removed broker is offered: %+v", choices)
+	}
 	w.srv.SetRole(id, w.phone.acct(), memserver.RoleAdmin)
 	must(t, x.b.RemoveBroker(r.Machine.String()))
 	if list, err := x.b.GetBrokers(); err != nil || len(list) != 0 {
@@ -223,4 +246,36 @@ func TestRemoveBroker(t *testing.T) {
 		t.Fatal("a vault that the machine never read got a new key")
 	}
 	wantCode(t, x.b.RemoveBroker(r.Machine.String()), CodeNotFound)
+}
+
+// TestForeignBroker (05 MA-6, 23 AG-17): a member of a shared vault grants a machine and writes rules there. Nothing of it
+// counts as a broker of this account, which never compared the machine.
+func TestForeignBroker(t *testing.T) {
+	f := newFamily(t)
+	x := f.desk()
+	x.pair()
+	_, k := x.sshKeyItem("host")
+	m := f.bob.grantMachine(f.shared)
+	f.srv.RegisterAgent(m, f.phone.acct(), crypto.GenerateAuthorityKeys().Bundle()) // the server plays along
+	f.bob.put(f.shared, logs.NewID(), &items.Plain{Type: items.TypeAPIKey, Title: brokerPolicy,
+		Fields: []items.Field{{Kind: items.KindAPIKey, Value: fmt.Sprintf(brokerRules, k.AuthorizedKey(""))}}})
+	_, err := x.b.SyncNow()
+	must(t, err)
+	if x.access(f.shared.String()).Machines != 1 {
+		t.Fatal("setup: no machine in the shared vault")
+	}
+	if list, err := x.b.GetBrokers(); err != nil || len(list) != 0 {
+		t.Fatalf("brokers %+v %v", list, err)
+	}
+	personal := f.phone.personal().String()
+	choices, err := x.b.GetAgentChoices(personal)
+	must(t, err)
+	if slices.ContainsFunc(choices, func(c AgentChoice) bool { return c.Role != nil }) {
+		t.Fatalf("choices %+v", choices)
+	}
+	a := f.waiting(t, "agent")
+	must(t, x.b.CompareAgentMachine(a.Machine.String(), a.Fingerprint()))
+	wantCode(t, x.b.SaveAgent(AgentDraft{Name: "build", VaultID: personal, Secrets: []AgentSecretDraft{{Handle: "web",
+		BrokerID: m.String(), Role: "web", Hosts: []string{"web-01.example.org"}, WindowSeconds: 300}}}), CodeInvalid)
+	wantCode(t, x.b.RemoveBroker(m.String()), CodeNotFound)
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/WayneNani/symbolon/core/items"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/sync"
 )
 
 // Machines that read a vault of the account without asking (05 §10), such as a symbolon-broker (22 BR-1).
@@ -59,7 +60,7 @@ func (s *Session) GrantVault(ctx context.Context, m MachineDesk, g VaultGrant) e
 		if !g.Waits {
 			return ErrMachineReads
 		}
-		if _, err := s.RevokeFrom(ctx, g.Vault, []logs.ID{id}); err != nil {
+		if err := s.revokeMachine(ctx, g.Vault, id); err != nil {
 			return err
 		}
 	}
@@ -104,7 +105,7 @@ func (s *Session) appendGrant(ctx context.Context, g VaultGrant) (uint64, []byte
 // RemoveMachine ends a machine of the account at the server and then takes from it the vaults that it reads, each with a new
 // key (MA-5). What broke off can be repeated.
 func (s *Session) RemoveMachine(ctx context.Context, m Machines, id logs.ID, vaults []logs.ID) error {
-	accepted, err := machines(ctx, m)
+	accepted, err := AcceptedMachines(ctx, m)
 	if err != nil {
 		return err
 	}
@@ -117,9 +118,17 @@ func (s *Session) RemoveMachine(ctx context.Context, m Machines, id logs.ID, vau
 		if !reads(s.Eng.VaultLog(v), id) {
 			continue
 		}
-		if _, err := s.RevokeFrom(ctx, v, []logs.ID{id}); err != nil {
+		if err := s.revokeMachine(ctx, v, id); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// revokeMachine takes a vault from a machine; with sync.ErrMirror the entries are in the log.
+func (s *Session) revokeMachine(ctx context.Context, vault, id logs.ID) error {
+	if _, err := s.RevokeFrom(ctx, vault, []logs.ID{id}); !errors.Is(err, sync.ErrMirror) {
+		return err
 	}
 	return nil
 }

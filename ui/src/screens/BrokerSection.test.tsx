@@ -37,13 +37,23 @@ describe('BrokerSection (spec/22 BR-1)', () => {
       a.brokerList = [];
     });
     const vault = await form.findByRole('combobox', { name: 'Tresor, den der Broker lesen darf' });
+    const submit = form.getByRole<HTMLButtonElement>('button', { name: 'Tresor freigeben' });
+    expect(submit.disabled).toBe(true); // no vault is chosen for the user
+    expect(form.queryByText('Darin liegt jetzt')).toBeNull();
+    await user.selectOptions(vault, 'Broker');
     expect(form.getAllByRole('listitem').map((i) => i.textContent)).toEqual(['policy', 'ssh-ca']);
     expect(form.getByText(/^Der Broker liest diesen Tresor, ohne dich zu fragen/)).toBeTruthy();
     await expectAccessible();
     await user.selectOptions(vault, 'CI');
     expect(form.getByText('noch nichts')).toBeTruthy();
     const save = vi.spyOn(agents, 'saveBroker');
-    await user.click(form.getByRole('button', { name: 'Tresor freigeben' }));
+    save.mockRejectedValueOnce(new BackendError('not-found'));
+    await user.click(submit);
+    expect((await form.findByRole('alert')).textContent).toMatch(/^Dieser Rechner wartet nicht mehr/);
+    save.mockRejectedValueOnce(new BackendError('unavailable'));
+    await user.click(submit);
+    expect(await screen.findByText(/nicht erreichbar/)).toBeTruthy();
+    await user.click(submit);
     expect(await screen.findByText('Der Broker liest jetzt den Tresor „CI“')).toBeTruthy();
     expect(save).toHaveBeenCalledWith('ci');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -126,6 +136,25 @@ describe('BrokerSection (spec/22 BR-1)', () => {
     await waitFor(() => {
       expect(view().queryByRole('list')).toBeNull();
     });
+  });
+
+  it('names every vault that a removal takes from the machine', async () => {
+    const { user } = await openView((a) => {
+      const broker = sampleBroker();
+      a.brokerList = [broker, { ...broker, vaultId: 'ci', vault: 'CI', items: [{ ...broker.items[1]!, title: 'ci-token' }] }];
+    });
+    await user.click(await view().findByRole('button', { name: REMOVE }));
+    const ask = await dialog('Broker entfernen?');
+    expect(ask.getByText(/^Er kann „Broker“, „CI“ nicht mehr lesen/)).toBeTruthy();
+    expect(ask.getByText(/auch dort, wo es gilt: ssh-ca, ci-token$/)).toBeTruthy();
+  });
+
+  it('takes the only vault there is', async () => {
+    const { form } = await openVaults((a) => {
+      a.vaults = a.vaults.slice(0, 1);
+    });
+    expect((await form.findByRole<HTMLSelectElement>('combobox')).value).toBe('broker');
+    expect(form.getByRole<HTMLButtonElement>('button', { name: 'Tresor freigeben' }).disabled).toBe(false);
   });
 
   it('can ask again when the brokers cannot be read', async () => {

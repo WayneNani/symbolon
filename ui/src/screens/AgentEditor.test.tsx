@@ -174,7 +174,7 @@ describe('setting up an agent (spec/23 AG-1)', () => {
   it('offers what the rules of a broker allow (spec/23 AG-17, AG-20)', async () => {
     const { user, agents, form } = await openForm((a) => {
       const role = { name: 'admin', ssh: true, hosts: ['web-01.example.org', 'web-02.example.org'], maxSeconds: 1800 };
-      a.items.push({ itemId: '', title: 'admin', fields: [], totp: false, foreign: false, brokerId: 'b1', role });
+      a.items.push({ itemId: '', title: 'admin', fields: [], totp: false, foreign: false, brokerId: 'b1', broker: 'Broker (R7QW-3HXM)', role });
     });
     const add = list(form, 'Zugang hinzufügen');
     expect(within(add).getByRole('group', { name: 'Aus dem Tresor Privat' })).toBeTruthy();
@@ -213,6 +213,20 @@ describe('setting up an agent (spec/23 AG-1)', () => {
       { ...shared, handle: 'gh-issues', role: 'gh-issues', hosts: ['api.github.com'], windowSeconds: 900, allow: [{ methods: ['GET'], path: '/repos/**' }] },
       { ...shared, handle: 'admin', role: 'admin', hosts: ['web-02.example.org'], windowSeconds: 1800, allow: [] },
     ]);
+  });
+
+  it('tells two brokers with the same role apart', async () => {
+    const { user, agents, form } = await openForm((a) => {
+      const role = a.items.find((i) => i.title === 'diag-web');
+      a.items.push({ ...role!, brokerId: 'b2', broker: 'Broker (K4TN-8PXC)' });
+    });
+    const add = list(form, 'Zugang hinzufügen');
+    expect(within(add).getByRole('group', { name: 'Über den Broker Broker (R7QW-3HXM)' })).toBeTruthy();
+    const second = within(within(add).getByRole('group', { name: 'Über den Broker Broker (K4TN-8PXC)' }));
+    await user.selectOptions(add, second.getByRole('option', { name: 'diag-web · web-01.example.org' }));
+    await user.click(form.getByRole('button', { name: 'Agent anlegen' }));
+    await screen.findByText('„build“ ist eingerichtet');
+    expect(agents.saved[0]?.secrets[0]?.brokerId).toBe('b2');
   });
 
   it('starts over in another vault and explains what does not fit', async () => {

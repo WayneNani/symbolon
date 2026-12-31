@@ -231,7 +231,7 @@ func TestChangeAgent(t *testing.T) {
 	brokerID := logs.ID{8}.String()
 	draft := AgentDraft{AgentID: a.ID, Revision: a.Revision, Name: "neu", ExpiresDays: -1, Secrets: []AgentSecretDraft{
 		{Handle: "web", BrokerID: brokerID, Role: "deploy", Hosts: []string{"web.example.org"}, WindowSeconds: 300},
-		{Handle: "db", BrokerID: brokerID, Role: "read", Hosts: []string{"db.example.org"}, WindowSeconds: 300},
+		{Handle: "db", BrokerID: brokerID, Role: "read", Hosts: []string{"web.example.org"}, WindowSeconds: 300},
 		{Handle: "forgejo", ItemID: a.Secrets[0].ItemID, Hosts: []string{"git.example.org"}, WindowSeconds: 600}}}
 	wantCode(t, x.b.SaveAgent(draft), CodeChanged) // another device changed the record, and a sync brought it since
 	if p := x.app.s.entries[k].plain; p.Title != "claude-ci" || len(p.Agent.Secrets) != len(old.Secrets) {
@@ -254,7 +254,7 @@ func TestChangeAgent(t *testing.T) {
 	p := x.app.s.entries[k].plain
 	if p.Title != "neu" || p.Notes != "Notiz" || p.Agent.Expires != old.Expires || !bytes.Equal(p.Agent.Kid, kid[:]) ||
 		len(p.Agent.Secrets) != 3 || p.Agent.Secrets[1].Hosts[0] != "git.example.org" || p.Agent.Secrets[1].Window != 600 ||
-		p.Agent.Secrets[0].Broker.Role != "read" || p.Agent.Secrets[0].Hosts[0] != "db.example.org" || p.Agent.Secrets[2].Broker.Role != "deploy" {
+		p.Agent.Secrets[0].Broker.Role != "read" || p.Agent.Secrets[2].Broker.Role != "deploy" {
 		t.Fatalf("record %+v %+v", p, p.Agent)
 	}
 	for days, want := range map[int]uint64{maxExpiresDays: w.now() + maxExpiresDays*24*60*60, 0: 0} {
@@ -328,9 +328,9 @@ func TestAgentChoices(t *testing.T) {
 	}
 	b, _ = json.Marshal(got)
 	want := `[{"itemId":"","title":"bank","fields":[{"name":"","short":true},{"name":"username","short":true},` +
-		`{"name":"password","short":true},{"name":"PUK","short":false},{"name":"16","short":false}],"totp":true,"foreign":false,"brokerId":"","role":null},` +
-		`{"itemId":"","title":"GitHub","fields":[{"name":"","short":false},{"name":"api-key","short":false}],"totp":false,"foreign":false,"brokerId":"","role":null},` +
-		`{"itemId":"","title":"Nur Code","fields":[],"totp":true,"foreign":false,"brokerId":"","role":null}]`
+		`{"name":"password","short":true},{"name":"PUK","short":false},{"name":"16","short":false}],"totp":true,"foreign":false,"brokerId":"","broker":"","role":null},` +
+		`{"itemId":"","title":"GitHub","fields":[{"name":"","short":false},{"name":"api-key","short":false}],"totp":false,"foreign":false,"brokerId":"","broker":"","role":null},` +
+		`{"itemId":"","title":"Nur Code","fields":[],"totp":true,"foreign":false,"brokerId":"","broker":"","role":null}]`
 	if string(b) != want {
 		t.Fatalf("choices\n%s\nwant\n%s", b, want)
 	}

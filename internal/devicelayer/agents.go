@@ -47,7 +47,7 @@ func (a Agent) State(now uint64) string {
 // a record counts by who wrote it (AG-6): live ones of this account; else, for a machine of the account, live ones of
 // others; else, while the server accepts the machine, those in the trash, from where an agent would work on unseen.
 func (s *Session) Agents(ctx context.Context, m Machines, vaults []logs.ID) ([]Agent, error) {
-	accepted, err := machines(ctx, m)
+	accepted, err := AcceptedMachines(ctx, m)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func (s *Session) EndPurged(ctx context.Context, m Machines, vaults []logs.ID, p
 // endMachine revokes the machine of an agent record; it reports whether the server accepted it until then.
 func endMachine(ctx context.Context, m Machines, p *items.Plain) (bool, error) {
 	id := logs.ID(p.Agent.ID)
-	accepted, err := machines(ctx, m)
+	accepted, err := AcceptedMachines(ctx, m)
 	if !accepted[id] { // no list at all: err
 		return false, err
 	}
@@ -153,8 +153,8 @@ func endMachine(ctx context.Context, m Machines, p *items.Plain) (bool, error) {
 // isAgent reports whether p is an agent record; nil is an item outside the schema.
 func isAgent(p *items.Plain) bool { return p != nil && p.Type == items.TypeAgent }
 
-// machines returns the account's machines, true for those that are not revoked.
-func machines(ctx context.Context, m Machines) (map[logs.ID]bool, error) {
+// AcceptedMachines returns the account's machines, true for those that are not revoked.
+func AcceptedMachines(ctx context.Context, m Machines) (map[logs.ID]bool, error) {
 	list, err := m.ListMachines(ctx)
 	if err != nil {
 		return nil, err

@@ -3,6 +3,7 @@ package vaultapp
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -68,12 +69,17 @@ func (s *session) brokerVault(v *vaultInfo) BrokerVault {
 	return out
 }
 
-// brokerVaults lists the vaults that the account may let a machine read (05 MA-6): its own secrets vaults that nobody else
-// ever held.
+// machineVaults returns the own vaults that nobody else ever held (05 MA-6). In others an admin with a modified client could
+// have granted a machine that this account never compared.
+func (s *session) machineVaults() []*vaultInfo {
+	return slices.DeleteFunc(slices.Clone(s.vaults), func(v *vaultInfo) bool { return machine.OwnerOnly(s.eng.VaultLog(v.id)) != nil })
+}
+
+// brokerVaults lists the vaults that the account may let a machine read.
 func (s *session) brokerVaults() []BrokerVault {
 	out := []BrokerVault{}
-	for _, v := range s.usable() {
-		if vl := s.eng.VaultLog(v.id); vl.Kind() == logs.VaultSecrets && machine.OwnerOnly(vl) == nil {
+	for _, v := range s.machineVaults() {
+		if s.eng.VaultLog(v.id).Kind() == logs.VaultSecrets && !s.halted(v.id) {
 			out = append(out, s.brokerVault(v))
 		}
 	}
@@ -82,20 +88,16 @@ func (s *session) brokerVaults() []BrokerVault {
 
 // brokers lists the machines that read a vault. The server says which of them it accepts.
 func (s *session) brokers(ctx context.Context) ([]BrokerView, error) {
-	registered, err := s.conn.ListMachines(ctx)
+	accepted, err := devicelayer.AcceptedMachines(ctx, s.conn)
 	if err != nil {
 		return nil, err
 	}
 	out := []BrokerView{}
-	for _, v := range s.vaults {
+	for _, v := range s.machineVaults() {
 		id, policy := s.policyOf(v.id)
 		for _, p := range devicelayer.Readers(s.eng.VaultLog(v.id)) {
-			b := BrokerView{MachineID: p.ID.String(), Fingerprint: crypto.Fingerprint(p.Bundle.Kid()), BrokerVault: s.brokerVault(v),
-				PolicyID: id, Valid: policy != nil, Roles: brokerRoles(policy)}
-			for _, r := range registered {
-				b.Active = b.Active || r.Machine == p.ID && !r.Revoked
-			}
-			out = append(out, b)
+			out = append(out, BrokerView{MachineID: p.ID.String(), Fingerprint: crypto.Fingerprint(p.Bundle.Kid()),
+				BrokerVault: s.brokerVault(v), Active: accepted[p.ID], PolicyID: id, Valid: policy != nil, Roles: brokerRoles(policy)})
 		}
 	}
 	return out, nil
@@ -134,41 +136,52 @@ func brokerRoles(p *broker.Policy) []BrokerRole {
 	return out
 }
 
-// brokerChoices lists what agents can get from the brokers of the account.
-func (s *session) brokerChoices() []AgentChoice {
+// brokerChoices lists what agents can get from the brokers that the server accepts.
+func (s *session) brokerChoices(ctx context.Context) ([]AgentChoice, error) {
+	brokers, err := s.brokers(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []AgentChoice
-	for _, v := range s.usable() {
-		for _, p := range devicelayer.Readers(s.eng.VaultLog(v.id)) {
-			_, policy := s.policyOf(v.id)
-			for _, r := range brokerRoles(policy) {
-				out = append(out, AgentChoice{Title: r.Name, Fields: []AgentField{}, BrokerID: p.ID.String(), Role: &r})
-			}
+	for _, b := range brokers {
+		id, _ := parseID(b.VaultID)
+		if !b.Active || s.halted(id) {
+			continue
+		}
+		for _, r := range b.Roles {
+			out = append(out, AgentChoice{Title: r.Name, Fields: []AgentField{}, BrokerID: b.MachineID,
+				Broker: fmt.Sprintf("%s (%.9s)", b.Vault, b.Fingerprint), Role: &r})
 		}
 	}
-	return out
+	return out, nil
 }
 
-// agentBroker returns the broker of a secret: that of the record for a role that it already has, else a role of the broker's
-// rules. Its key is that of the grant, which a device of this account signed after the comparison (MA-1).
-func (s *session) agentBroker(d AgentSecretDraft, old []items.AgentSecret) (*items.AgentBroker, error) {
+// agentBroker returns the broker of a secret. What the record has already stays as it is, also when its role has left the
+// broker's rules; anything new must be in them. The key is that of the grant, which a device of this account signed after the
+// comparison (MA-1).
+func (s *session) agentBroker(d AgentSecretDraft, sec items.AgentSecret, old []items.AgentSecret) (*items.AgentBroker, error) {
 	for _, x := range old {
-		if x.Handle == d.Handle && brokerOf(x) == d.BrokerID && x.Broker.Role == d.Role {
+		if x.Handle == d.Handle && brokerOf(x) == d.BrokerID && x.Broker.Role == d.Role && slices.Equal(slices.Sorted(slices.Values(x.Hosts)), sec.Hosts) &&
+			cmp.Or(x.Window, items.DefaultAgentWindow) == sec.Window {
 			return x.Broker, nil
 		}
 	}
-	for _, v := range s.usable() {
+	for _, v := range s.machineVaults() {
 		_, policy := s.policyOf(v.id)
-		if policy == nil || policy.AgentRoles[d.Role] == nil {
+		if policy == nil || s.halted(v.id) {
 			continue
 		}
-		ssh := policy.AgentRoles[d.Role].SSH
-		if ssh != nil && slices.ContainsFunc(d.Hosts, func(h string) bool { return ssh.Hosts[h] == nil }) {
+		role := policy.AgentRoles[d.Role]
+		if role == nil || float64(d.WindowSeconds) > role.TTL.Seconds() {
+			continue
+		}
+		if role.SSH != nil && slices.ContainsFunc(sec.Hosts, func(h string) bool { return role.SSH.Hosts[h] == nil }) {
 			continue
 		}
 		for _, p := range devicelayer.Readers(s.eng.VaultLog(v.id)) {
 			if p.ID.String() == d.BrokerID {
 				kid := p.Bundle.Kid()
-				return &items.AgentBroker{Machine: items.ID(p.ID), Kid: kid[:], Role: d.Role, SSH: ssh != nil}, nil
+				return &items.AgentBroker{Machine: items.ID(p.ID), Kid: kid[:], Role: d.Role, SSH: role.SSH != nil}, nil
 			}
 		}
 	}
@@ -181,6 +194,9 @@ func (s *session) saveBroker(ctx context.Context, vaultID string) error {
 	i := slices.IndexFunc(vaults, func(v BrokerVault) bool { return v.VaultID == vaultID })
 	if i < 0 || s.machine == nil {
 		return CodeNotFound
+	}
+	if _, err := s.waitingMachine(ctx, s.machine.Machine.String()); err != nil {
+		return err // nobody would take the answer
 	}
 	id, _ := parseID(vaultID)
 	err := s.layer().GrantVault(ctx, s.conn, devicelayer.VaultGrant{Request: s.machine, Typed: s.machine.Fingerprint(), Vault: id,
@@ -195,9 +211,9 @@ func (s *session) saveBroker(ctx context.Context, vaultID string) error {
 func (s *session) removeBroker(ctx context.Context, machineID string) error {
 	id, _ := parseID(machineID)
 	var reads []logs.ID
-	for _, v := range s.recordVaults() {
-		if slices.ContainsFunc(devicelayer.Readers(s.eng.VaultLog(v)), func(p *logs.VaultPrincipal) bool { return p.ID == id }) {
-			reads = append(reads, v)
+	for _, v := range s.machineVaults() {
+		if slices.ContainsFunc(devicelayer.Readers(s.eng.VaultLog(v.id)), func(p *logs.VaultPrincipal) bool { return p.ID == id }) {
+			reads = append(reads, v.id)
 		}
 	}
 	if len(reads) == 0 {

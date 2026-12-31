@@ -48,8 +48,9 @@ Policy kommt dann verspätet an) und den Dienst verweigern. Der Server ist nie a
 ### 1. Host und Maschine
 
 In der Desktop-App: einen Tresor „Für Programme“ nur für den Broker anlegen, dann „KI-Agenten“ → „Broker einrichten …“. Die
-App zeigt einen Befehl, der auf der Broker-VM alles bis zum Start des Dienstes erledigt, sobald du den Fingerabdruck
-verglichen und den Tresor freigegeben hast. Die Einträge aus Schritt 2 und 3 legst du ebenfalls in der App an.
+App zeigt einen Befehl für die Broker-VM. Er wartet, bis du den Fingerabdruck verglichen und den Tresor freigegeben hast,
+nimmt den Tresor an und startet den Dienst neu; der muss dafür schon eingerichtet und aktiviert sein (Schritt 4). Die
+Einträge aus Schritt 2 und 3 legst du ebenfalls in der App an.
 
 Mit der CLI: auf einem Gerät des Eigentümers einen **eigenen Secrets-Tresor** anlegen (nur der Eigentümer, MA-6) und die
 Freigabe starten; sie öffnet das Maschinenfenster (spec/05 MA-7) und wartet bis zu 10 Minuten auf die Maschine:

@@ -143,7 +143,8 @@ AgentBroker = { machine: id,                     # the symbolon-broker's machine
   checks the agent bundle (AG-9); a broker the device cannot find among the account's machines refuses the request.
   The human sees the role and the broker (AG-10). `agent register --broker H=MACHINE:ROLE` pins a machine this device
   compared by fingerprint (`symbolon machine approve`). The desktop app takes the `kid` of the machine's grant in the log of a
-  vault of the own account (05 MA-5): a device of this account signed it after that comparison (MA-1).
+  vault that only the own account ever held (05 MA-6): a device of this account signed it after that comparison (MA-1). In a
+  vault with others, an admin could have granted a machine that this account never compared, so its grants and items do not count.
 
 ## 3. Request
 
@@ -426,8 +427,8 @@ The desktop app also sets up a symbolon-broker (22 BR-1): the machine window wit
 fingerprint typed (MK-2), then one secrets vault that only this account ever held (MA-6), whose items it lists before the grant,
 because the broker reads them without asking. The view shows each machine that reads a vault, with the roles of its policy (the
 one live item titled `policy`), and removes it (`RevokeMachine`, then `revoke` + `rotate`). An agent gets a role of such a
-policy: for SSH only hosts of the role, and a window of at most the role's `ttl`. A role that has left the policy keeps its
-secret in the record until the human removes it.
+policy: for SSH only hosts of the role, and a window of at most the role's `ttl`. A secret that the human leaves as it is stays
+in the record, also when its role has left the policy.
 
 The Android app changes what an existing agent may ask for as the desktop app does, one secret or the expiry at a time
 (`mobile.SetAgentSecret`, `RemoveAgentSecret`, `SetAgentExpiry`): only the secret named is written anew and checked

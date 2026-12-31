@@ -157,8 +157,9 @@ export interface AgentChoice {
   totp: boolean;
   /** Another account wrote the item last: an agent gets it only after this account saved it again (AG-9). */
   foreign: boolean;
-  /** The broker of role; empty for an item. */
+  /** The broker of role, and what tells brokers apart (vault and start of the fingerprint); empty for an item. */
   brokerId: string;
+  broker: string;
   role: BrokerRole | null;
 }
 

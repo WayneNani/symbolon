@@ -257,10 +257,11 @@ function AddSecret({ choices, vault, onAdd }: { choices: AgentChoice[]; vault: s
   if (choices.length === 0) {
     return <p className="m-0 text-muted">{t('agents.form.add.empty')}</p>;
   }
-  const groups = [
-    { label: t('agents.form.add.vault', { vault }), choices: choices.filter((choice) => choice.role === null) },
-    { label: t('agents.form.add.broker'), choices: choices.filter((choice) => choice.role !== null) },
-  ];
+  const brokers = [...new Set(choices.filter((choice) => choice.role !== null).map((choice) => choice.broker))];
+  const groups = ['', ...brokers].map((broker) => ({
+    label: broker === '' ? t('agents.form.add.vault', { vault }) : t(brokers.length === 1 ? 'agents.form.add.broker' : 'agents.form.add.brokers', { broker }),
+    choices: choices.filter((choice) => choice.broker === broker),
+  }));
   return (
     <div className="flex flex-col gap-1">
       <Label htmlFor={id}>{t('agents.form.add')}</Label>

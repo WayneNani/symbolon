@@ -11,6 +11,7 @@ import (
 	"github.com/WayneNani/symbolon/core/crypto"
 	"github.com/WayneNani/symbolon/core/logs"
 	"github.com/WayneNani/symbolon/core/machine"
+	"github.com/WayneNani/symbolon/core/sync"
 	"github.com/WayneNani/symbolon/testing/harness/memserver"
 )
 
@@ -145,5 +146,33 @@ func TestRemoveMachine(t *testing.T) {
 	if reads(w.eng.VaultLog(w.secrets), r.Machine) || w.eng.VaultLog(w.secrets).Epoch() != epoch+1 ||
 		w.eng.VaultLog(w.personal()).Epoch() != personal {
 		t.Fatal("the vaults after the removal")
+	}
+}
+
+// TestMachineMirror (09 RV-9): another device of the account changes the server's list of roles at the same time. The entries
+// are in the log then, so the removal and the new grant go on.
+func TestMachineMirror(t *testing.T) {
+	w := newWorld(t)
+	s, r := w.session(), asking(t, "broker")
+	desk := &serverDesk{w: w}
+	g := VaultGrant{Request: r, Typed: r.Fingerprint(), Vault: w.secrets, Name: "broker", Waits: true, Now: w.now}
+	must(t, s.GrantVault(w.ctx, desk, g))
+	conflicts := 0
+	w.tr.hook = func(m string) error {
+		if m == "SetVaultMember" && conflicts == 0 {
+			conflicts++
+			return sync.ErrConflict
+		}
+		return nil
+	}
+	desk.calls = nil
+	must(t, s.GrantVault(w.ctx, desk, g))
+	if conflicts != 1 || !slices.Equal(desk.calls, []string{"register", "grant", "complete"}) || !reads(w.eng.VaultLog(w.secrets), r.Machine) {
+		t.Fatalf("%d conflicts, %v", conflicts, desk.calls)
+	}
+	conflicts = 0
+	must(t, s.RemoveMachine(w.ctx, desk, r.Machine, []logs.ID{w.secrets}))
+	if conflicts != 1 || reads(w.eng.VaultLog(w.secrets), r.Machine) {
+		t.Fatalf("%d conflicts at the removal", conflicts)
 	}
 }

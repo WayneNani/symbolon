@@ -75,6 +75,7 @@ export const deAgents = {
   'agents.form.add': 'Zugang hinzufügen',
   'agents.form.add.vault': 'Aus dem Tresor {vault}',
   'agents.form.add.broker': 'Über den Broker',
+  'agents.form.add.brokers': 'Über den Broker {broker}',
   'agents.form.add.none': 'Auswählen …',
   'agents.form.add.empty': 'In diesem Tresor ist nichts, was ein Agent benutzen kann.',
   'agents.form.foreign': '{title} (von jemand anderem geändert)',
@@ -128,6 +129,7 @@ export const deAgents = {
   'agents.broker.vault.hint': 'Zur Wahl stehen nur Tresore „Für Programme“, die dir gehören und die du nie geteilt hast.',
   'agents.broker.vault.none':
     'Du hast noch keinen passenden Tresor. Leg in der Seitenleiste einen „Für Programme“ an und fang dann hier neu an. Er muss dir gehören und darf nie geteilt gewesen sein.',
+  'agents.broker.vault.choose': 'Auswählen …',
   'agents.broker.vault.items': 'Darin liegt jetzt',
   'agents.broker.vault.empty': 'noch nichts',
   'agents.broker.vault.warning':
@@ -148,7 +150,7 @@ export const deAgents = {
   'agents.broker.remove.label': 'Broker für {vault} entfernen',
   'agents.broker.remove.title': 'Broker entfernen?',
   'agents.broker.remove.body':
-    'Er kann den Tresor „{vault}“ nicht mehr lesen, und der Tresor bekommt einen neuen Schlüssel. Agenten bekommen über ihn keine neuen Zugänge. Schon ausgestellte gelten bis zu ihrem Ablauf.',
+    'Er kann „{vault}“ nicht mehr lesen, und der Tresor bekommt einen neuen Schlüssel. Agenten bekommen über ihn keine neuen Zugänge. Schon ausgestellte gelten bis zu ihrem Ablauf. Nur Forgejo-Tokens laufen nicht von selbst ab: Lösch dort offene mit dem Namen „symbolon-broker-…“.',
   'agents.broker.remove.known': 'Was er schon gelesen hat, kennt er weiter. Wurde der Rechner übernommen, dann erneuere das auch dort, wo es gilt: {items}',
   'agents.broker.remove.agents': 'Betrifft diese Agenten: {agents}',
   'agents.broker.removed': 'Der Broker ist entfernt',

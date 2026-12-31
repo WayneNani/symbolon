@@ -51,6 +51,7 @@ export function BrokerSection({ agents, known, onOpenItem, onChanged }: BrokerSe
             <BrokerCard
               key={`${broker.machineId}/${broker.vaultId}`}
               broker={broker}
+              lost={state.data.filter((b) => b.machineId === broker.machineId)}
               affected={known.filter((a) => a.state !== 'revoked' && a.secrets.some((s) => s.brokerId === broker.machineId)).map((a) => a.name)}
               remove={() => agents.removeBroker(broker.machineId)}
               onOpenItem={onOpenItem}
@@ -84,6 +85,8 @@ export function BrokerSection({ agents, known, onOpenItem, onChanged }: BrokerSe
 
 interface CardProps {
   broker: BrokerInfo;
+  /** Every vault that the machine reads, which its removal takes from it. */
+  lost: BrokerInfo[];
   /** Names of the agents that get access through it. */
   affected: string[];
   remove: () => Promise<void>;
@@ -91,13 +94,13 @@ interface CardProps {
   onChanged: () => void;
 }
 
-function BrokerCard({ broker, affected, remove, onOpenItem, onChanged }: CardProps) {
+function BrokerCard({ broker, lost, affected, remove, onOpenItem, onChanged }: CardProps) {
   const { t } = useI18n();
   const notify = useToast();
   const fail = useFailure();
   const { ask, dialog } = useConfirm();
   const vault = { vault: broker.vault };
-  const renew = broker.items.filter((item) => item.title !== 'policy').map((item) => titleOf(item, t));
+  const renew = lost.flatMap((b) => b.items).filter((item) => item.title !== 'policy').map((item) => titleOf(item, t));
   const [tone, state, note] = stateOf(broker);
 
   const run = () => {
@@ -134,7 +137,7 @@ function BrokerCard({ broker, affected, remove, onOpenItem, onChanged }: CardPro
           onClick={() => {
             ask({
               title: t('agents.broker.remove.title'),
-              body: t('agents.broker.remove.body', vault),
+              body: t('agents.broker.remove.body', { vault: lost.map((b) => b.vault).join('“, „') }),
               details: (
                 <div className="flex flex-col gap-2 text-sm">
                   {renew.length > 0 && <p className="m-0 text-warn">{t('agents.broker.remove.known', { items: renew.join(', ') })}</p>}
@@ -214,7 +217,7 @@ function BrokerVaultDialog({ agents, onClose, onDone }: { agents: AgentBackend; 
   const { state, reload } = useAsync(load);
   const [chosen, setChosen] = useState('');
   const vaults = state.status === 'ok' ? state.data : [];
-  const vault = vaults.find((v) => v.vaultId === chosen) ?? vaults[0];
+  const vault = vaults.length === 1 ? vaults[0] : vaults.find((v) => v.vaultId === chosen); // of several, the user decides
   return (
     <FormDialog
       title={t('agents.broker.vault.title')}
@@ -226,22 +229,28 @@ function BrokerVaultDialog({ agents, onClose, onDone }: { agents: AgentBackend; 
         notify(t('agents.broker.created', { vault: vault?.vault ?? '' }));
         onDone();
       }}
+      explain={(code) => (code === 'not-found' ? t('agents.machine.gone') : null)}
       onClose={onClose}
     >
       {state.status === 'loading' && <LoadingState />}
       {state.status === 'error' && <ErrorState code={state.code} onRetry={reload} />}
-      {state.status === 'ok' && vault === undefined && <p className="m-0">{t('agents.broker.vault.none')}</p>}
-      {vault !== undefined && (
+      {state.status === 'ok' && vaults.length === 0 && <p className="m-0">{t('agents.broker.vault.none')}</p>}
+      {vaults.length > 0 && (
         <>
           <div className="flex flex-col gap-1">
             <Label htmlFor={id}>{t('agents.broker.vault')}</Label>
             <Select
               id={id}
-              value={vault.vaultId}
+              value={vault?.vaultId ?? ''}
               onChange={(event) => {
                 setChosen(event.target.value);
               }}
             >
+              {vaults.length > 1 && (
+                <option value="" disabled>
+                  {t('agents.broker.vault.choose')}
+                </option>
+              )}
               {vaults.map((v) => (
                 <option key={v.vaultId} value={v.vaultId}>
                   {v.vault}
@@ -250,15 +259,17 @@ function BrokerVaultDialog({ agents, onClose, onDone }: { agents: AgentBackend; 
             </Select>
             <p className="m-0 text-xs text-muted">{t('agents.broker.vault.hint')}</p>
           </div>
-          <div>
-            <p className="m-0 font-semibold">{t('agents.broker.vault.items')}</p>
-            {vault.items.length === 0 && <p className="m-0 text-muted">{t('agents.broker.vault.empty')}</p>}
-            <ul className="m-0 max-h-40 list-disc overflow-y-auto pl-5">
-              {vault.items.map((item, i) => (
-                <li key={i}>{titleOf(item, t)}</li>
-              ))}
-            </ul>
-          </div>
+          {vault !== undefined && (
+            <div>
+              <p className="m-0 font-semibold">{t('agents.broker.vault.items')}</p>
+              {vault.items.length === 0 && <p className="m-0 text-muted">{t('agents.broker.vault.empty')}</p>}
+              <ul className="m-0 max-h-40 list-disc overflow-y-auto pl-5">
+                {vault.items.map((item, i) => (
+                  <li key={i}>{titleOf(item, t)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="m-0 text-warn">{t('agents.broker.vault.warning')}</p>
         </>
       )}

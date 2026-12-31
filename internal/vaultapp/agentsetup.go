@@ -35,9 +35,11 @@ type AgentChoice struct {
 	// TOTP: the item can give one-time codes.
 	TOTP bool `json:"totp"`
 	// Foreign: another account wrote the item last. An agent gets it only after this account saved it again (AG-9).
-	Foreign  bool        `json:"foreign"`
-	BrokerID string      `json:"brokerId"`
-	Role     *BrokerRole `json:"role"`
+	Foreign  bool   `json:"foreign"`
+	BrokerID string `json:"brokerId"`
+	// Broker tells the brokers apart: the vault and the start of the fingerprint.
+	Broker string      `json:"broker"`
+	Role   *BrokerRole `json:"role"`
 }
 
 // AgentField is a field of an AgentChoice.
@@ -119,7 +121,7 @@ func (s *session) compareMachine(ctx context.Context, id, fingerprint string) er
 }
 
 // agentChoices lists the items of a vault with a value for an agent, by title, and then what brokers issue.
-func (s *session) agentChoices(vaultID string) ([]AgentChoice, error) {
+func (s *session) agentChoices(ctx context.Context, vaultID string) ([]AgentChoice, error) {
 	vault, _ := parseID(vaultID) // no vault has the zero id
 	if !slices.Contains(s.agentVaults(), vault) {
 		return nil, CodeNotFound
@@ -152,7 +154,8 @@ func (s *session) agentChoices(vaultID string) ([]AgentChoice, error) {
 	slices.SortFunc(out, func(a, b AgentChoice) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), cmp.Compare(a.ItemID, b.ItemID))
 	})
-	return append(out, s.brokerChoices()...), nil
+	roles, err := s.brokerChoices(ctx)
+	return append(out, roles...), err
 }
 
 // agentSecret builds a secret of the record from the user's input; old are the secrets of the record that it replaces. The
@@ -173,8 +176,7 @@ func (s *session) agentSecret(vault logs.ID, d AgentSecretDraft, old []items.Age
 	}
 	slices.SortFunc(out.Allow, func(a, b items.AgentRule) int { return cmp.Compare(a.Path, b.Path) })
 	if d.BrokerID != "" {
-		d.Hosts = out.Hosts
-		broker, err := s.agentBroker(d, old)
+		broker, err := s.agentBroker(d, out, old)
 		out.Broker = broker
 		return out, err
 	}
@@ -346,7 +348,7 @@ func (b *Bindings) CompareAgentMachine(machineID, fingerprint string) error {
 
 // GetAgentChoices lists what an agent may be allowed to ask for in a vault; never a value.
 func (b *Bindings) GetAgentChoices(vaultID string) ([]AgentChoice, error) {
-	return on(b, func(_ context.Context, s *session) ([]AgentChoice, error) { return s.agentChoices(vaultID) })
+	return on(b, func(ctx context.Context, s *session) ([]AgentChoice, error) { return s.agentChoices(ctx, vaultID) })
 }
 
 // SaveAgent registers the machine compared last as an agent, or changes the record of an existing one (23 AG-1).

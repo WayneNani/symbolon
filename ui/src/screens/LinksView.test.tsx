@@ -49,7 +49,7 @@ describe('LinksView', () => {
     await user.click(within(sub).getByRole('button', { name: 'Passwort zeigen' }));
     expect(await within(sub).findByText(SECRET)).toBeTruthy();
     expect(findInDom(SECRET).attribute).toBe(false);
-    await user.click(within(sub).getByRole('button', { name: 'Verbergen' }));
+    await user.click(within(sub).getByRole('button', { name: 'Passwort verbergen' }));
     expect(findInDom(SECRET).text).toBe(false);
   });
 

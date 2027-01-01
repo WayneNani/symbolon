@@ -10,9 +10,9 @@ import {
   type SecurityReport,
 } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
+import { IconButton } from '../components/iconbutton';
 import { Icon, type IconName } from '../components/icons';
 import { Badge, type Tone } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
 import { useI18n, type I18n, type MessageKey } from '../i18n';
 import { SignInPlaces } from './SignInPlaces';
 import { TransparencySection } from './TransparencyCard';
@@ -229,15 +229,13 @@ function FindingRow({ finding, onOpenItem }: { finding: SecurityFinding; onOpenI
         <b className="block truncate">{finding.title}</b>
         <div className="text-[12.5px] text-muted">{detail}</div>
       </div>
-      <Button
-        size="sm"
-        aria-label={t('security.findingOpen', { title: finding.title })}
+      <IconButton
+        icon="external"
+        label={t('security.findingOpen', { title: finding.title })}
         onClick={() => {
           onOpenItem(finding.itemId);
         }}
-      >
-        {t('detail.open')}
-      </Button>
+      />
     </SmallRow>
   );
 }

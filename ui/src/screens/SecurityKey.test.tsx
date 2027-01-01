@@ -189,8 +189,8 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     const { user, key } = await openSettings({ keys: 2 });
     const items = await waitFor(() => keyList().getAllByRole('listitem'));
     expect(items.map((item) => item.textContent)).toEqual([
-      'Schlüssel 1YubiKey 5 Series · Herkunft bestätigtUmbenennenEntfernenAls Kontoschlüssel registrieren',
-      'Schlüssel 2Herkunft nicht bestätigtUmbenennenEntfernenAls Kontoschlüssel registrieren',
+      'Schlüssel 1YubiKey 5 Series · Herkunft bestätigtAls Kontoschlüssel registrieren',
+      'Schlüssel 2Herkunft nicht bestätigtAls Kontoschlüssel registrieren',
     ]);
     // With the key store's copy the app offers no step 7, so there is nothing to decline.
     expect(card().queryByRole('button', { name: /nur für dieses Gerät verwenden/ })).toBeNull();
@@ -359,7 +359,7 @@ describe('SecurityKeyCard (spec/07 KS-9, KS-11, KS-14b)', () => {
     expect(key.registered).toEqual([{ id: 'fake-key-1', name: 'Schlüssel am Bund' }]);
     expect(screen.getAllByText('Der Schlüssel ist jetzt ein Kontoschlüssel').length).toBeGreaterThan(0);
     const items = keyList().getAllByRole('listitem');
-    expect(items[0]?.textContent).toBe('Schlüssel am BundKontoschlüsselYubiKey 5 Series · Herkunft bestätigtUmbenennenEntfernen');
+    expect(items[0]?.textContent).toBe('Schlüssel am BundKontoschlüsselYubiKey 5 Series · Herkunft bestätigt');
     expect(card().getByText(PENDING)).toBeTruthy(); // key 2 is still open
     await expectAccessible();
 

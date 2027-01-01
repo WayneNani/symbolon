@@ -151,3 +151,31 @@
     background: #fff !important;
   }
 }
+
+/* The label of an icon button, at the pointer and at keyboard focus. */
+[data-tip] {
+  position: relative;
+}
+[data-tip]:is(:hover, :focus-visible)::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 10;
+  max-width: 280px;
+  overflow: hidden;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--panel);
+  font: 12px/1.35 var(--font-sans);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tip 0.1s 0.3s both;
+}
+@keyframes tip {
+  from {
+    opacity: 0;
+  }
+}

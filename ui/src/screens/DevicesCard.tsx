@@ -4,10 +4,10 @@ import type { SettingsBackend } from '../backend/settings-types';
 import type { DeviceView } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
+import { IconButton } from '../components/iconbutton';
 import { RenameDialog } from '../components/rename';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
 import { useI18n } from '../i18n';
 import { useAsync } from '../lib/useAsync';
 import { AddDevice } from './AddDevice';
@@ -66,27 +66,24 @@ export function DevicesCard({ settings }: { settings: SettingsBackend }) {
                   <span className="block text-xs text-muted">{t('settings.devices.registered', { name: d.registered })}</span>
                 )}
               </span>
-              <Button
-                size="sm"
-                aria-label={t('rename.label', { name: d.name })}
+              <IconButton
+                icon="edit"
+                label={t('rename.label', { name: d.name })}
                 onClick={() => {
                   setRenaming(d);
                 }}
-              >
-                {t('rename.title')}
-              </Button>
+              />
               {d.current ? (
                 <Badge>{t('settings.devices.current')}</Badge>
               ) : (
-                <Button
-                  size="sm"
-                  aria-label={t('settings.devices.removeLabel', { name: d.name })}
+                <IconButton
+                  icon="trash"
+                  tone="bad"
+                  label={t('settings.devices.removeLabel', { name: d.name })}
                   onClick={() => {
                     remove(d.id);
                   }}
-                >
-                  {t('settings.devices.remove')}
-                </Button>
+                />
               )}
             </li>
           ))}

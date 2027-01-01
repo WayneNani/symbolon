@@ -3,6 +3,7 @@ import { useBackend } from '../backend/context';
 import type { SecurityKeyBackend } from '../backend/securitykey-types';
 import type { ItemSummary, KeyPasskeys, SignInKind, SignInPlace, VaultSummary } from '../backend/types';
 import { ErrorState } from '../components/common';
+import { IconButton } from '../components/iconbutton';
 import { FormDialog } from '../components/formdialog';
 import { useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
@@ -64,15 +65,13 @@ export function SignInPlaces({ place, onOpenItem, onChanged }: SignInPlacesProps
                     <span className="text-[12.5px] text-muted">{item.kinds.map((kind) => t(`signin.kind.${kind}`)).join(' · ')}</span>
                   </div>
                   {item.only && <Badge tone="warn">{t('places.onlyWay')}</Badge>}
-                  <Button
-                    size="sm"
-                    aria-label={t('security.findingOpen', { title: item.title })}
+                  <IconButton
+                    icon="external"
+                    label={t('security.findingOpen', { title: item.title })}
                     onClick={() => {
                       onOpenItem(item.itemId);
                     }}
-                  >
-                    {t('detail.open')}
-                  </Button>
+                  />
                 </li>
               ))}
             </ul>

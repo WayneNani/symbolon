@@ -117,7 +117,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     await nameKey(user);
     await screen.findByText(SECOND);
     expect(enrollSpy).toHaveBeenCalledWith(FAKE_KEY_PIN);
-    expect(keyItems().map((item) => item.textContent)).toEqual(['Schlüssel 1YubiKey 5 Series · Herkunft bestätigtUmbenennenEntfernen']);
+    expect(keyItems().map((item) => item.textContent)).toEqual(['Schlüssel 1YubiKey 5 Series · Herkunft bestätigt']);
     expect(screen.getByText(SINGLE)).toBeTruthy();
     expect(screen.getByText(HARDWARE)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Zweiten Schlüssel einrichten' })).toBeTruthy();
@@ -190,7 +190,7 @@ describe('account creation with a security key (spec/05 §1.1, 07 KS-14b, KS-14c
     key.nextConfirmed = true;
     await enrolKey(user);
     await screen.findByText(SECOND);
-    expect(keyItems().map((item) => item.textContent)).toEqual(['Schlüssel 1YubiKey 5 Series · Herkunft bestätigtUmbenennenEntfernen']);
+    expect(keyItems().map((item) => item.textContent)).toEqual(['Schlüssel 1YubiKey 5 Series · Herkunft bestätigt']);
     const finish = vi.spyOn(account, 'finishKeySetup');
     await sheetAndConfirm(user, 'Weiter mit einem Schlüssel');
     expect(finish).toHaveBeenCalledOnce();

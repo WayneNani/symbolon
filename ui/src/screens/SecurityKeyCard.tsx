@@ -4,6 +4,7 @@ import type { EnrolledKey, SecurityKeyBackend, SecurityKeyStatus } from '../back
 import { BackendError } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
+import { IconButton } from '../components/iconbutton';
 import { Icon } from '../components/icons';
 import { RenameDialog } from '../components/rename';
 import { useFailure, useToast } from '../components/toast';
@@ -165,25 +166,22 @@ function SecurityKeyList({
                       <span className="ml-2 text-xs text-muted">{t('settings.securityKey.unconfirmed')}</span>
                     )}
                   </span>
-                  <Button
-                    size="sm"
-                    aria-label={t('rename.label', { name })}
+                  <IconButton
+                    icon="edit"
+                    label={t('rename.label', { name })}
                     onClick={() => {
                       setNaming({ key, added: false });
                     }}
-                  >
-                    {t('rename.title')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    aria-label={t('settings.securityKey.removeLabel', { name })}
+                  />
+                  <IconButton
+                    icon="trash"
+                    tone="bad"
+                    label={t('settings.securityKey.removeLabel', { name })}
                     disabled={lastLocked}
                     onClick={() => {
                       remove(key);
                     }}
-                  >
-                    {t('settings.securityKey.remove')}
-                  </Button>
+                  />
                 </span>
                 {key.canRegister && registering !== key.id && (
                   <span className="flex flex-wrap gap-2">

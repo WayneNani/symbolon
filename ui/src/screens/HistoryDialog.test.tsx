@@ -60,8 +60,8 @@ describe('HistoryDialog', () => {
       expect(rows(diffList())).toEqual([
         '−Webseite entfernthttp://git.example.org',
         '+Webseite hinzugefügthttps://git.example.org',
-        '~Passwort geändert••••••••verborgenZeigen',
-        '−Notizen entfernt••••••••verborgenZeigen',
+        '~Passwort geändert••••••••verborgen',
+        '−Notizen entfernt••••••••verborgen',
         '+Einmalcode hinzugefügtgeändert (geheim)',
         '+Passkey hinzugefügtgeändert (geheim)',
       ]);
@@ -101,7 +101,7 @@ describe('HistoryDialog', () => {
     expect(reveal).toHaveBeenCalledWith('forgejo', 1, 4, 'field-2');
     expect(findInDom(OLD_PASSWORD)).toEqual({ text: true, attribute: false, formValue: false });
     expect(findInDom(PASSWORD)).toEqual({ text: true, attribute: false, formValue: false });
-    expect(rows(diffList())[2]).toBe(`~Passwort geändert${OLD_PASSWORD} →  wird zu ${PASSWORD}Verbergen`);
+    expect(rows(diffList())[2]).toBe(`~Passwort geändert${OLD_PASSWORD} →  wird zu ${PASSWORD}`);
     await expectAccessible();
     await user.click(dialog.getByRole('button', { name: 'Passwort verbergen' }));
     expect(findInDom(OLD_PASSWORD).text).toBe(false);

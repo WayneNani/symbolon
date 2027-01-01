@@ -11,6 +11,7 @@ import type {
 import type { VaultSummary } from '../backend/types';
 import { ErrorState, LoadingState } from '../components/common';
 import { useConfirm } from '../components/confirm';
+import { RevealButton } from '../components/iconbutton';
 import { useFailure, useToast } from '../components/toast';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -200,10 +201,9 @@ function Submission({
                 <span className="font-mono break-all whitespace-pre-wrap">{f.concealed ? (shown ?? <Mask />) : f.value}</span>
                 <span>
                   {f.concealed && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={shown === undefined ? t('links.inbox.showLabel', { name: f.name }) : undefined}
+                    <RevealButton
+                      name={f.name}
+                      shown={shown !== undefined}
                       onClick={() => {
                         if (shown !== undefined) {
                           reveal.hide(key);
@@ -213,9 +213,7 @@ function Submission({
                           reveal.show(key, value);
                         }, fail);
                       }}
-                    >
-                      {shown === undefined ? t('links.inbox.show') : t('links.inbox.hide')}
-                    </Button>
+                    />
                   )}
                 </span>
               </li>

@@ -316,7 +316,7 @@ func TestWriteRecord(t *testing.T) {
 	}
 }
 
-// TestWriteImport (11 IE-19): the items are written in heads of importBatch, those with attachments before them. A head
+// TestWriteImport (11 IE-19): the items are written in heads of headItems, those with attachments before them. A head
 // that was only not read back does not end the import: a later one settles it, else the error says that it is saved.
 func TestWriteImport(t *testing.T) {
 	list := func(n int, atts ...importer.Attachment) []importer.Item {
@@ -336,10 +336,10 @@ func TestWriteImport(t *testing.T) {
 		want   error
 	}{
 		{"none", nil, 0, false, nil},
-		{"one head", list(importBatch), 1, false, nil},
-		{"two heads", list(importBatch + 1), 2, false, nil},
+		{"one head", list(headItems), 1, false, nil},
+		{"two heads", list(headItems + 1), 2, false, nil},
 		{"an attachment", list(2, importer.Attachment{Name: "a.txt", MediaType: "text/plain", Data: []byte("abc")}), 2, false, nil},
-		{"settled", list(importBatch + 1), 2, true, nil},
+		{"settled", list(headItems + 1), 2, true, nil},
 		{"unread", list(1), 1, true, ErrSavedUnread},
 	} {
 		t.Run(c.name, func(t *testing.T) {

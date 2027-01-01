@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"time"
 
@@ -59,8 +60,8 @@ func (u *Unread) Next(err error) error {
 // role, short enough for somebody who waits for the answer.
 var writePauses = []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, time.Second, 2 * time.Second}
 
-// importBatch is the number of items of an import written per head (04 SY-5: head records are at most 64 KiB).
-const importBatch = 100
+// headItems is the number of items written per head (04 SY-5: head records are at most 64 KiB).
+const headItems = 100
 
 // Build returns the plaintext of the next revision of an item, sealed under k on top of the accepted revision cur (nil
 // for a new item). It is called again after a lost race.
@@ -93,21 +94,12 @@ func (s *Session) WriteRecord(ctx context.Context, next func() (logs.ID, *items.
 	})
 }
 
-// WriteImport writes the items of an import (11 IE-19): each item with attachments through a head of its own, after their
-// upload over conn (AT-6), the others in batches of importBatch. Every attempt takes fresh item ids.
+// WriteImport writes the items of an import (11 IE-19), split into heads, with the attachments uploaded over conn. Every
+// attempt takes fresh item ids.
 func (s *Session) WriteImport(ctx context.Context, conn sync.AttachmentTransport, vault logs.ID, list []importer.Item,
 	now uint64) error {
-	var heads [][]importer.Item
-	var plain []importer.Item
-	for _, it := range list {
-		if len(it.Attachments) > 0 {
-			heads = append(heads, []importer.Item{it})
-			continue
-		}
-		plain = append(plain, it)
-	}
 	var unread Unread
-	for _, batch := range slices.AppendSeq(heads, slices.Chunk(plain, importBatch)) {
+	for _, batch := range heads(list, func(it importer.Item) bool { return len(it.Attachments) > 0 }) {
 		if err := unread.Next(s.write(ctx, vault, func() error {
 			changes := make([]change, 0, len(batch))
 			for _, it := range batch {
@@ -121,21 +113,56 @@ func (s *Session) WriteImport(ctx context.Context, conn sync.AttachmentTransport
 	return unread.Err
 }
 
-// imported uploads the attachments of an imported item and returns its plaintext.
+// heads splits new items into those that one head holds each: an item with attachments has a head of its own, after their
+// upload (AT-6), the others follow in batches of headItems.
+func heads[T any](list []T, attached func(T) bool) [][]T {
+	var out [][]T
+	var plain []T
+	for _, it := range list {
+		if attached(it) {
+			out = append(out, []T{it})
+			continue
+		}
+		plain = append(plain, it)
+	}
+	return slices.AppendSeq(out, slices.Chunk(plain, headItems))
+}
+
 func imported(ctx context.Context, conn sync.AttachmentTransport, vault logs.ID, it importer.Item, now uint64) Build {
+	p := *it.Plain
+	p.StampPassword(nil, now)
+	files := make([]file, 0, len(it.Attachments))
+	for _, a := range it.Attachments {
+		files = append(files, file{a.Name, a.MediaType, uint64(len(a.Data)),
+			func() (io.Reader, error) { return bytes.NewReader(a.Data), nil }})
+	}
+	return withFiles(ctx, conn, vault, p, files)
+}
+
+// file is the content of an attachment to upload.
+type file struct {
+	name, mediaType string
+	length          uint64
+	open            func() (io.Reader, error)
+}
+
+// withFiles uploads files and returns p, as the plaintext of a new item, with them as its only attachments.
+func withFiles(ctx context.Context, conn sync.AttachmentTransport, vault logs.ID, p items.Plain, files []file) Build {
 	return func(k *items.RevisionKey, _ *items.Revision) (*items.Plain, error) {
-		p := *it.Plain
-		p.StampPassword(nil, now)
-		p.Attachments = nil
-		for _, a := range it.Attachments {
-			ref, err := sync.UploadAttachment(ctx, conn, vault, k, a.Name, a.MediaType, uint64(len(a.Data)),
-				bytes.NewReader(a.Data))
+		q := p
+		q.Attachments = nil
+		for _, f := range files {
+			r, err := f.open()
 			if err != nil {
 				return nil, err
 			}
-			p.Attachments = append(p.Attachments, *ref)
+			ref, err := sync.UploadAttachment(ctx, conn, vault, k, f.name, f.mediaType, f.length, r)
+			if err != nil {
+				return nil, err
+			}
+			q.Attachments = append(q.Attachments, *ref)
 		}
-		return &p, nil
+		return &q, nil
 	}
 }
 

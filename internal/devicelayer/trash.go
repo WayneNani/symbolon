@@ -34,7 +34,7 @@ func (s *Session) Purge(ctx context.Context, conn Purger, vault logs.ID, it item
 }
 
 // PurgeBatch is how many items PurgeExpired takes at most.
-const PurgeBatch = importBatch
+const PurgeBatch = headItems
 
 // PurgeExpired purges items of a vault that are due (TR-3, items.Plain.TrashExpired), all through one head, and returns how many.
 // It makes one attempt: what loses the race for the head is due again the next time.

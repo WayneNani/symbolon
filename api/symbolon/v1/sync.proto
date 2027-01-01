@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package symbolon.v1;
+
+import "buf/validate/validate.proto";
+import "symbolon/authz/v1/authz.proto";
+
+option go_package = "github.com/WayneNani/symbolon/api/gen/symbolon/v1;symbolonv1";
+
+// SyncService answers the reads of one sync in one request (spec/04 SY-11).
+service SyncService {
+  // Read answers several reads, in order and from one state of the database. Each query passes the checks of its own
+  // method (privilege, input rules, IdP gate, access) as if it had been sent alone, and counts as one request against
+  // the limit per client address. What the server refuses or leaves out has no response: the client asks for it alone
+  // and gets the reason there.
+  rpc Read(ReadRequest) returns (ReadResponse) {
+    option (symbolon.authz.v1.privilege) = "authenticated";
+  }
+}
+
+// Query is one read: the path of its method and the encoded request message.
+message Query {
+  string method = 1 [(buf.validate.field).string = {
+    in: [
+      "/symbolon.v1.AccountService/GetAccountLog",
+      "/symbolon.v1.AccountService/GetEnvelopes",
+      "/symbolon.v1.AccountService/GetGossip",
+      "/symbolon.v1.AuthService/ListAuthorities",
+      "/symbolon.v1.EmergencyService/ListEmergencyRequests",
+      "/symbolon.v1.SharingService/GetOrgLog",
+      "/symbolon.v1.SharingService/GetPeerAccountLog",
+      "/symbolon.v1.SharingService/GetVaultEnvelopes",
+      "/symbolon.v1.SharingService/ListVaults",
+      "/symbolon.v1.VaultService/GetHeads",
+      "/symbolon.v1.VaultService/GetVaultLog"
+    ]
+  }];
+  bytes request = 2 [(buf.validate.field).bytes.max_len = 256];
+}
+
+message ReadRequest {
+  repeated Query queries = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 64
+  }];
+}
+
+// Answer holds the encoded response of a query, or nothing.
+message Answer {
+  optional bytes response = 1;
+}
+
+message ReadResponse {
+  // One per query, in order; fewer when the response would grow too large.
+  repeated Answer answers = 1;
+}

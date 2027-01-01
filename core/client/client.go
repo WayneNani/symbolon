@@ -153,6 +153,7 @@ type services struct {
 	agents  symbolonv1connect.AgentServiceClient
 	tlog    symbolonv1connect.TransparencyServiceClient
 	idp     symbolonv1connect.IdPServiceClient
+	sync    symbolonv1connect.SyncServiceClient
 }
 
 // newSession returns a session without credentials whose Connect clients sign requests once it has some.
@@ -187,6 +188,7 @@ func (c *Client) newSession() *Session {
 		agents:  symbolonv1connect.NewAgentServiceClient(hc, c.origin, opts...),
 		tlog:    symbolonv1connect.NewTransparencyServiceClient(hc, c.origin, opts...),
 		idp:     symbolonv1connect.NewIdPServiceClient(hc, c.origin, opts...),
+		sync:    symbolonv1connect.NewSyncServiceClient(hc, c.origin, opts...),
 	}
 	return s
 }

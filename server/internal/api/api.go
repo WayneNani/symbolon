@@ -15,7 +15,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"buf.build/go/protovalidate"
@@ -41,6 +40,9 @@ type Config struct {
 	SessionTTL time.Duration
 	// Public limits the methods declared "public" per client address. Nil means no limit (tests).
 	Public *ratelimit.Limiter
+	// Requests is the limit of every request per client address, which the caller applies. A SyncService.Read takes one
+	// token more from it for every query after the first. Nil means no limit (tests).
+	Requests *ratelimit.Limiter
 	// ShareLinks mounts ShareLinkService (spec/08). The server enables it only when it serves the recipient page.
 	ShareLinks bool
 	// RequestLinks mounts RequestLinkService (spec/18). The server enables it only with SYMBOLON_REQUEST_LINKS=on
@@ -81,6 +83,7 @@ type server struct {
 	keys        *challengeKeys // MAC keys of the stateless sign-in challenges (SV-2a)
 	idp         IdPIssuers
 	now         func() time.Time
+	requests    *ratelimit.Limiter
 	rpID        string // the WebAuthn RP ID (RI-5), reported by GetRelyingParty (RI-8)
 }
 
@@ -93,11 +96,11 @@ const (
 
 // NewHandler serves every Connect service with rate limiting (public methods), the privilege interceptor,
 // validation and the IdP gate (spec/24 IP-14), in that order. Validation runs after authorization, so a caller without access never sees the
-// rules. Paths of no service answer 404.
+// rules.
 func NewHandler(cfg Config) http.Handler {
 	s := &server{st: cfg.Store, wa: cfg.WebAuthn, origin: cfg.Origin, ttl: cfg.SessionTTL, quota: cfg.Attachments,
 		items: cfg.Items, pushOrigins: cfg.PushOrigins, mail: cfg.MailConfirm, log: cfg.Log, idp: cfg.IdP,
-		now: cfg.Now}
+		now: cfg.Now, requests: cfg.Requests}
 	s.keys = &challengeKeys{read: s.st.ChallengeKeys}
 	if cfg.WebAuthn != nil {
 		s.rpID = cfg.WebAuthn.RPID()
@@ -188,21 +191,15 @@ func NewHandler(cfg Config) http.Handler {
 			return symbolonv1connect.NewRequestLinkServiceHandler(requestLinkServer{s}, opts...)
 		})
 	}
-	services := map[string]http.Handler{}
+	routes := services{}
+	mounts = append(mounts, func() (string, http.Handler) {
+		return symbolonv1connect.NewSyncServiceHandler(syncServer{s, routes}, opts...)
+	})
 	for _, mount := range mounts {
 		path, h := mount()
-		services[path] = h
+		routes[path] = h
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Connect paths are /<package>.<Service>/<Method>.
-		if svc, _, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/"); ok {
-			if h, found := services["/"+svc+"/"]; found {
-				h.ServeHTTP(w, r)
-				return
-			}
-		}
-		http.NotFound(w, r)
-	})
+	return routes
 }
 
 // linkProcedures are the anonymous calls of the link pages that share the per-address limit (SL-15, RL-15, MC-12).

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	stdsync "sync"
+	"sync/atomic"
 	"time"
 
 	symbolonv1 "github.com/WayneNani/symbolon/api/gen/symbolon/v1"
@@ -52,6 +53,9 @@ type Session struct {
 	token     []byte
 	key       *crypto.SessionKey
 	expires   time.Time
+
+	ahead   atomic.Pointer[answers] // what Ahead holds, nil outside a sync
+	changes atomic.Uint64           // counts what ends held answers
 }
 
 var _ sync.Transport = (*Session)(nil)
@@ -349,6 +353,11 @@ func (s *Session) SignOut(ctx context.Context) error {
 // after a new sign-in, unless the server refused it for the time of the request proof (SV-11): a new session would
 // be refused the same way, so that is ErrClock with the difference the server claims.
 func unary[Req, Res any](ctx context.Context, s *Session,
+	fn func(context.Context, *Req) (*Res, error), msg *Req) (*Res, error) {
+	return held(ctx, s, msg, func() (*Res, error) { return call(ctx, s, fn, msg) })
+}
+
+func call[Req, Res any](ctx context.Context, s *Session,
 	fn func(context.Context, *Req) (*Res, error), msg *Req) (*Res, error) {
 	res, err := fn(ctx, msg)
 	_, clock := clockRefusal(err)

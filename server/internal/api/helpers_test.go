@@ -116,8 +116,10 @@ type client struct {
 	agents  symbolonv1connect.AgentServiceClient
 	tlog    symbolonv1connect.TransparencyServiceClient
 	idp     symbolonv1connect.IdPServiceClient
+	sync    symbolonv1connect.SyncServiceClient
 
 	genesisHash []byte
+	reads       func(method string, request []byte, status int, response []byte) // sees every request of the client
 }
 
 // anonymous returns clients without a session.
@@ -146,6 +148,7 @@ func (c *client) connect() {
 	c.agents = symbolonv1connect.NewAgentServiceClient(hc, c.e.srv.URL)
 	c.tlog = symbolonv1connect.NewTransparencyServiceClient(hc, c.e.srv.URL)
 	c.idp = symbolonv1connect.NewIdPServiceClient(hc, c.e.srv.URL)
+	c.sync = symbolonv1connect.NewSyncServiceClient(hc, c.e.srv.URL)
 }
 
 // registerMachine registers a fresh machine for the client's account and returns its id and keys.
@@ -208,7 +211,19 @@ func (s signer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r2.ContentLength = int64(len(body))
 	r2.Header.Set(auth.HeaderAuthorization, "Symbolon "+s.c.token)
 	r2.Header.Set(auth.HeaderProof, proof)
-	return http.DefaultTransport.RoundTrip(r2)
+	if s.c.reads == nil {
+		return http.DefaultTransport.RoundTrip(r2)
+	}
+	r2.Header.Set("Accept-Encoding", "identity")
+	res, err := http.DefaultTransport.RoundTrip(r2)
+	if err != nil {
+		return nil, err
+	}
+	got, err := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	res.Body = io.NopCloser(bytes.NewReader(got))
+	s.c.reads(r.URL.Path, body, res.StatusCode, got)
+	return res, err
 }
 
 // signUp creates an account with a fresh device authority and returns its signed-in client.

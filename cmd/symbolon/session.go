@@ -250,6 +250,11 @@ func (x *device) openEngine(stored sync.StoredState) error {
 // (older AK epochs through the ak-prev chain), and syncs the personal vault and every secrets vault of the
 // directory (SY-4: log, keys, heads).
 func (x *device) refresh(ctx context.Context) error {
+	end, err := x.eng.Ahead(ctx, x.conn)
+	if err != nil {
+		return err
+	}
+	defer end()
 	n, err := x.eng.SyncAccount(ctx)
 	if err != nil {
 		return err

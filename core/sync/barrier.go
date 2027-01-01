@@ -35,9 +35,10 @@ func (e *Engine) syncHeads(ctx context.Context, w *ClientState, id ID, v *vaultR
 		if !errors.Is(err, ErrMissing) {
 			return nil, err
 		}
-		if v.log.Len() == known {
+		if v.log.Len() == known && ReadsAgain(ctx) {
 			return nil, err
 		}
+		ctx = Again(ctx)
 	}
 	return nil, fmt.Errorf("%w: the vault log and its heads changed again and again during the sync", ErrConflict)
 }

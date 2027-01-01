@@ -506,9 +506,11 @@ func (q quietWriter) Write(p []byte) (int, error) {
 // recipient page; nothing else.
 func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.Prefix, page *sharePage,
 	quota, items store.Quota, pushOrigins []string, tl *translog.Log, idp api.IdPIssuers, log *slog.Logger) http.Handler {
+	all := ratelimit.New(20, 200) // every request, per client address
 	apiHandler := api.NewHandler(api.Config{
 		Store: st, WebAuthn: wa, Origin: origin, Attachments: quota, Items: items, PushOrigins: pushOrigins, Log: tl,
 		IdP:          idp,
+		Requests:     all,
 		Public:       ratelimit.New(1, 30), // per client address: 30 at once, then 1 per second
 		ShareLinks:   page != nil,
 		RequestLinks: page.requests(),
@@ -516,7 +518,6 @@ func routes(st *store.Store, wa *auth.WebAuthn, origin string, proxies []netip.P
 		ShareOpen:    ratelimit.New(1.0/6, 10), // per client address: 10 at once, then one per 6 s (SL-15, RL-15, MC-12)
 	})
 	authed := auth.Middleware(st, time.Now, apiHandler)
-	all := ratelimit.New(20, 200) // every request, per client address
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := st.Ping(r.Context()); err != nil {

@@ -274,6 +274,28 @@ func TestUnlockRefusals(t *testing.T) {
 	wantCode(t, err, CodeLocked)
 }
 
+// TestSyncAhead (04 SY-11): each sync asks ahead once and ends that, also when it fails; without a connection it stops
+// there instead of waiting for every read.
+func TestSyncAhead(t *testing.T) {
+	w, x := paired(t)
+	sync := func(what string, all int, state string) {
+		t.Helper()
+		before := w.net.ahead.all
+		st, err := x.b.SyncNow()
+		must(t, err)
+		if n := w.net.ahead.all - before; n != all || w.net.ahead.open != 0 || st.State != state {
+			t.Fatalf("%s: asked ahead %d times, %d open, %+v", what, n, w.net.ahead.open, st)
+		}
+	}
+	sync("sync", 1, "ok")
+	w.net.down = client.ErrUnavailable
+	sync("lost connection", 1, "offline")
+	w.net.down, w.net.ahead.err = nil, client.ErrUnavailable
+	sync("no connection", 0, "offline")
+	w.net.ahead.err = nil
+	sync("back", 1, "ok")
+}
+
 func TestOfflineSyncStatus(t *testing.T) {
 	w, x := paired(t)
 	w.net.down = client.ErrUnavailable

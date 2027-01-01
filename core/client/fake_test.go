@@ -120,6 +120,7 @@ func newFake(t *testing.T) *fake {
 			return symbolonv1connect.NewTransparencyServiceHandler(fakeTransparency{f}, opts)
 		},
 		func() (string, http.Handler) { return symbolonv1connect.NewIdPServiceHandler(fakeIdP{f}, opts) },
+		func() (string, http.Handler) { return symbolonv1connect.NewSyncServiceHandler(fakeSync{mux}, opts) },
 	} {
 		path, h := mount()
 		mux.Handle(path, h)

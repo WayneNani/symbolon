@@ -685,6 +685,11 @@ func TestServerRPID(t *testing.T) {
 	}
 	w.anonErr = nil
 	a.initAccount("alice")
+	w.aheadErr = client.ErrUnavailable // the connection breaks at the first request of a sync
+	if r := a.run("", "vault", "list"); r.code == 0 {
+		t.Fatalf("no connection: %+v", r)
+	}
+	w.aheadErr = nil
 	// The server is reconfigured: a paired device keeps the account's RP ID and reports the server's.
 	f.rpID = own
 	b := w.cli()

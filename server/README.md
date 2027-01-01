@@ -230,6 +230,7 @@ policies on `log_entries`, `vault_heads`, `machine_grants` and the fetch functio
 | | ListEmergencyShares, ListEmergencyRequests, ListEmergencyReleases | account.read |
 | IdPService (spec/24: org members; mirror, links and resets by owners and admins through the gate) | SetOrgIdP, ClearOrgIdP, LinkVaultOrg, ResetIdPSubject | vault.write |
 | | GetOrgIdP, PresentIdPAssertion (device-authority sessions only) | vault.read |
+| SyncService (spec/04 SY-11) | Read: several of the reads listed in `sync.proto`, each with the checks of its own RPC | authenticated |
 | PrivacyService | BeginAccountDeletion, DeleteAccount (plus a fresh authority signature, spec/05 §15.1 AD-1) | account.write |
 | | ExportAccountData | account.read |
 | | GetVaultAudit (vault admins only) | vault.read |
@@ -270,6 +271,7 @@ owner's vault (spec/05 §10 MA-4): it may call only the public RPCs, SignOut, th
 | RevokeCredential of an own login-only credential | sign-in | allow | deny | allow | allow | allow | deny |
 | ListAuthorities of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | SignOut | sign-in | allow | allow | allow | allow | allow | allow |
+| Read of several answers (each as its own RPC) | sign-in | allow | allow | allow | allow | allow | allow |
 | AppendAccountLogEntry to the own log | sign-in | allow | deny | allow | allow | allow | deny |
 | GetAccountLog of the own account | sign-in | allow | allow | allow | allow | allow | deny |
 | PutEnvelope for the own account | sign-in | allow | deny | allow | allow | allow | deny |

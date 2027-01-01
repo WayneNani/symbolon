@@ -78,6 +78,7 @@ type world struct {
 	headTamper   func(v logs.ID, out [][]byte) [][]byte              // rewrites head chains account sessions read
 	relayTamper  func([]sync.RelayedProposal) []sync.RelayedProposal // rewrites the relay listing (a lying server, 13 QR-8)
 	blobTamper   func(out []sync.BlobData) []sync.BlobData           // rewrites item revisions account sessions read (a lying server)
+	aheadErr     error                                               // the first request of a sync fails (04 SY-11)
 	envFail      bool                                                // TK envelope uploads to member accounts fail
 	appendFail   logs.Kind                                           // appends to logs of this kind fail ("" none)
 	appendPass   int                                                 // so many appends of that kind still succeed
@@ -140,6 +141,10 @@ type memConnector struct{ w *world }
 type memConn struct {
 	*memserver.Session
 	w *world
+}
+
+func (c memConn) Ahead(context.Context, func(context.Context)) (func(), error) {
+	return func() {}, c.w.aheadErr
 }
 
 // GetTreeHead passes the head through w.treeHead when it is set (an unavailable or lying transparency log).

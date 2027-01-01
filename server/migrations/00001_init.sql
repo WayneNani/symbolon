@@ -4596,10 +4596,10 @@ create function app.tlog_head(out p_size bigint, out p_frontier bytea[])
 language sql stable security definer set search_path = app, pg_temp
 as $$ select t.size, t.frontier from app.tlog_tree t where t.id $$;
 
--- The leaf hashes of the first p_upto leaves in order, for consistency proofs and roots at a size (public).
-create function app.tlog_leaf_hashes(p_upto bigint) returns setof bytea
+-- The leaf hashes with p_from <= index < p_upto in order, for consistency proofs and roots at a size (public).
+create function app.tlog_leaf_hashes(p_from bigint, p_upto bigint) returns setof bytea
 language sql stable security definer set search_path = app, pg_temp
-as $$ select l.leaf_hash from app.tlog_leaves l where l.idx < p_upto order by l.idx $$;
+as $$ select l.leaf_hash from app.tlog_leaves l where l.idx >= p_from and l.idx < p_upto order by l.idx $$;
 
 -- The stored records of an origin (public).
 create function app.tlog_records_of(p_origin text, out p_cosigner text, out p_size bigint, out p_time bigint, out p_note bytea)
@@ -4643,7 +4643,7 @@ $$;
 create policy app_rw_read on app.tlog_leaves for select to app_rw
   using (app.current_account_id() is not null and app.may('account.read'));
 grant select (idx, leaf) on app.tlog_leaves to app_rw;
-grant execute on function app.tlog_head(), app.tlog_leaf_hashes(bigint), app.tlog_records_of(text),
+grant execute on function app.tlog_head(), app.tlog_leaf_hashes(bigint, bigint), app.tlog_records_of(text),
   app.tlog_put_record(text, text, bigint, bigint, bytea), app.tlog_take_resume() to app_rw;
 
 ----------------------------------------------------------------------------------------------------------------------

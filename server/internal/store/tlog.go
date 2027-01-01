@@ -25,8 +25,7 @@ func (s *Store) TreeLeafHashes(ctx context.Context, from, upto int64) ([][]byte,
 	var out [][]byte
 	err := s.tx(ctx, nil, func(tx pgx.Tx) error {
 		// A Query error is also returned by CollectRows (pgx: "allowed to ignore the error returned from Query").
-		rows, _ := tx.Query(ctx, "select h from app.tlog_leaf_hashes($2) with ordinality as l(h, i) where i > $1 order by i",
-			from, upto)
+		rows, _ := tx.Query(ctx, "select app.tlog_leaf_hashes($1, $2)", from, upto)
 		var err error
 		out, err = pgx.CollectRows(rows, pgx.RowTo[[]byte])
 		return err
